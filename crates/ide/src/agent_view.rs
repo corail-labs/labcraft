@@ -93,7 +93,7 @@ impl AgentView {
     pub fn follow(&mut self, steps: &[LastStep], view: &Published, now: f64) {
         self.pending.retain(|_, since| now - *since < DRAWING_WAIT);
         let shown = |function: &str| view.windows().any(|window| window.function.as_deref() == Some(function));
-        self.dots.retain(|function| view.opened.contains(function) && !shown(function));
+        self.dots.retain(|function| view.opened.iter().any(|opened| opened.is_function(function)) && !shown(function));
         let seen = self.see(steps);
         for step in steps.iter().rev().filter(|step| seen.is_none_or(|seen| step.number > seen)) {
             let functions: Vec<&str> =
@@ -107,7 +107,7 @@ impl AgentView {
             for &function in &functions {
                 if shown(function) {
                     self.pending.insert(function.to_owned(), now);
-                } else if view.opened.iter().any(|opened| opened == function) {
+                } else if view.opened.iter().any(|opened| opened.is_function(function)) {
                     self.dots.insert(function.to_owned());
                 }
             }
@@ -206,7 +206,7 @@ mod tests {
         };
         Published {
             functions: vec![listed("a"), listed("b"), listed("c")],
-            opened: opened.iter().map(|function| (*function).to_owned()).collect(),
+            opened: opened.iter().map(|function| labcraft_engine::view::Opened::Function((*function).to_owned())).collect(),
             main: Shown { function: Some(shown.to_owned()), ..Shown::default() },
             ..Published::default()
         }

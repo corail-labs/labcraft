@@ -4,6 +4,7 @@
 
 use craft_ui::docking::{Floating, Layout, Node, Permissions, Workspace};
 use craft_ui::layout::{SplitAxis, SplitSize};
+use labcraft_engine::view::Opened;
 use serde::{Deserialize, Serialize};
 
 /// A pane of the dock.
@@ -18,6 +19,8 @@ pub enum Pane {
     Start,
     /// The tab of a function.
     Function(String),
+    /// The tab of a type, by its file (`Step.lct`), in the view `Text` alone (ide.md 3).
+    Type(String),
 }
 
 /// The panels that `View` shows and hides (`view.toggle_panel`), by the names of commands.md 6.7.
@@ -39,6 +42,8 @@ impl Pane {
         match self {
             Pane::Start => "Start".to_owned(),
             Pane::Function(function) => function.clone(),
+            // The type named from the root, as a function is: `a/Step.lct` is `a.Step`.
+            Pane::Type(file) => file.strip_suffix(".lct").unwrap_or(file).replace('/', "."),
             panel => PANELS.iter().find(|(pane, _, _)| pane == panel).map_or_else(String::new, |(_, _, title)| (*title).to_owned()),
         }
     }
@@ -48,6 +53,37 @@ impl Pane {
             Pane::Function(function) => Some(function),
             _ => None,
         }
+    }
+
+    /// The pane of a tab of the session.
+    pub fn of(tab: &Opened) -> Pane {
+        match tab {
+            Opened::Function(function) => Pane::Function(function.clone()),
+            Opened::Type(file) => Pane::Type(file.clone()),
+        }
+    }
+
+    /// The tab of the session that this pane shows: none for a panel or the start page.
+    pub fn tab(&self) -> Option<Opened> {
+        match self {
+            Pane::Function(function) => Some(Opened::Function(function.clone())),
+            Pane::Type(file) => Some(Opened::Type(file.clone())),
+            _ => None,
+        }
+    }
+
+    /// Whether the pane is the tab of this tab of the session.
+    pub fn is(&self, tab: &Opened) -> bool {
+        match (self, tab) {
+            (Pane::Function(pane), Opened::Function(function)) => pane == function,
+            (Pane::Type(pane), Opened::Type(file)) => pane == file,
+            _ => false,
+        }
+    }
+
+    /// Whether the pane is the tab of a file, a function or a type, which the session holds.
+    pub fn is_tab(&self) -> bool {
+        matches!(self, Pane::Function(_) | Pane::Type(_))
     }
 }
 
@@ -110,7 +146,7 @@ pub fn default_workspace() -> Workspace<Pane> {
 /// back is the default one.
 pub fn to_save(workspace: &Workspace<Pane>) -> Workspace<Pane> {
     let mut saved = workspace.clone();
-    let functions: Vec<Pane> = saved.layout.panels().into_iter().filter(|pane| pane.function().is_some()).cloned().collect();
+    let functions: Vec<Pane> = saved.layout.panels().into_iter().filter(|pane| pane.is_tab()).cloned().collect();
     for pane in functions {
         // The start page takes the place of the tabs, so that the next functions open there; a detached window just
         // closes.
@@ -119,7 +155,7 @@ pub fn to_save(workspace: &Workspace<Pane>) -> Workspace<Pane> {
         }
         let _ = saved.apply(craft_ui::docking::Action::Close { panel: pane }, permissions);
     }
-    saved.hidden.retain(|(pane, _)| pane.function().is_none());
+    saved.hidden.retain(|(pane, _)| !pane.is_tab());
     saved
 }
 
@@ -128,7 +164,7 @@ pub fn to_save(workspace: &Workspace<Pane>) -> Workspace<Pane> {
 pub fn restored(saved: Option<Workspace<Pane>>) -> Workspace<Pane> {
     let default = default_workspace();
     let Some(mut workspace) = saved else { return default };
-    workspace.reconcile(|pane| pane.function().is_none(), permissions, &default);
+    workspace.reconcile(|pane| !pane.is_tab(), permissions, &default);
     if workspace.validate().is_err() { default } else { workspace }
 }
 

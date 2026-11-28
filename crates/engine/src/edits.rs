@@ -1253,11 +1253,9 @@ pub(crate) fn rename_declaration(session: &mut Session, author: &Author, command
     }
     write_changes(session, &changes, false)?;
     let old_name = path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
-    if !is_type {
-        session.view.function_renamed(&shown, &name, &new_shown);
-    }
+    session.view.declaration_renamed(&shown, &name, &new_shown);
     let step = record(session, author, command.label.to_owned(), changes.clone());
-    if let (Some(number), false) = (step, is_type) {
+    if let Some(number) = step {
         let renamed = crate::history::Renamed { from_file: shown.clone(), from_name: old_name, to_file: new_shown.clone(), to_name: name.clone() };
         session.history.mark_renamed(number, renamed);
     }
@@ -1715,9 +1713,9 @@ pub(crate) fn undo(session: &mut Session, author: &Author, params: &Params) -> R
     }
     let before = session.root_check_document()?;
     write_changes(session, &step.changes, true)?;
-    // A function renamed takes its name back, and its tab and its window with it.
+    // A function or a type renamed takes its name back, and its tab and its window with it.
     if let Some(renamed) = &step.renamed {
-        session.view.function_renamed(&renamed.to_file, &renamed.from_name, &renamed.from_file);
+        session.view.declaration_renamed(&renamed.to_file, &renamed.from_name, &renamed.from_file);
     }
     session.history.undo(author.clone());
     let mut extra = Map::new();
@@ -1743,7 +1741,7 @@ pub(crate) fn redo(session: &mut Session, author: &Author) -> Result<Value, Comm
     let before = session.root_check_document()?;
     write_changes(session, &step.changes, false)?;
     if let Some(renamed) = &step.renamed {
-        session.view.function_renamed(&renamed.from_file, &renamed.to_name, &renamed.to_file);
+        session.view.declaration_renamed(&renamed.from_file, &renamed.to_name, &renamed.to_file);
     }
     session.history.redo();
     let mut extra = Map::new();

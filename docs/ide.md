@@ -83,9 +83,20 @@ panels fold first.
 
 ## 3. The tabs of a function
 
-A tab shows one function. A double click on a call, on a file of `Project`, or `Open` in the command palette opens it.
+A tab shows one function, or one type (below). A double click on a call, on a file of `Project`, or `Open` in the command palette opens it.
 A single click on a file opens it as a **preview**: its title in italics, replaced by the next preview, kept when the
 user edits it or double-clicks its title. Preview tabs are a setting of the user, on by default.
+
+**The tab of a type** (#360) shows the `.lct` of one type, named after the type, in the view `Text` alone: no
+`Diagram`, no `Block`, no split. It opens as a function opens: from its line in `Project` (a single click as a preview,
+a double click to keep it), from `labcraft FILE.lct` (cli.md 8), from "Go to definition" on a type (section 7), from a
+problem of its file in `Problems`, and once "New type" has written it. It detaches into a window of its own and docks
+back as the tab of a function does (section 9; decision of the owner, 2026-11-28), and follows `type.rename`. The
+commands of the window name it by its `file` (`view.show_file`, commands.md 6.7). The form of a type (#277) comes later,
+as a second view of the same tab. The views a tab offers, with their icons, come from a registry of `kit-shell`, "kind
+of file → its views" (section 11), which the IDE fills with the views the session gives each kind (`view.set_view`
+refuses another): a `.lcf` has those of the table below, a `.lct` has `Text`. A `.lct` that does not read still opens,
+on its text and its errors, named after its file.
 
 The **views** of a tab are the parts of its file, each its own way:
 
@@ -168,7 +179,7 @@ greyed and says why.
   of the language); Ctrl+Enter or "Create" writes it (`type.create`), and "Pick a type…" makes it an alias of a type of
   the list of notation 2.4. "Rename", or F2 on a line, opens a field in place on it: Enter renames the function or the
   type and its file (`function.rename`, `type.rename`), and a tab or a window that shows the function follows it
-  (decisions of the owner, 2026-11-19). A type opens in no tab before the view `Text` (step 7 of M1).
+  (decisions of the owner, 2026-11-19). A click on a type opens it in its tab (section 3), as a function opens.
 - **`Palette`**: the functions the project can call, grouped by library, with a search field on top that searches as
   quick insertion does (notation 2.6). A function dragged onto the canvas is a node added there (`node.add`).
 - **`Inspector`**: what the selection is (decision of the owner, 2026-11-14):
@@ -233,7 +244,7 @@ lexer of LabCraft itself, so that it never disagrees with `check`; the diagnosti
 hover and in `Problems`; completion of names (functions, values, types, keywords of the section it is in) in a popup,
 opened by typing or by Ctrl+Space, taken with Enter or Tab; the name under the pointer at rest (the signature of a
 function, the type of a value) on hover; "Go to definition" (F12, or Ctrl+click, Cmd+click on a Mac), to the line that binds a
-value or to the tab of a function of the project (a type, whose file has no tab yet, is named with its file); "Format file" (Shift+Alt+F, `file.format`) once the text typed is written; one
+value or to the tab of a function or of a type of the project; "Format file" (Shift+Alt+F, `file.format`) once the text typed is written; one
 cursor; the keys of a text field (notation 2.6). Between two checks, the diagnostics underlined follow what is typed,
 and the error of a text that does not parse is underlined and in `Problems` too.
 Multiple cursors, folding and search come later.
@@ -305,8 +316,8 @@ A chat panel inside the window, and a visible pointer of the agent, are left for
 
 - **One project per window.** `Open folder` and `New project` from a window that shows a project open another window.
   The windows of one project share its session.
-- **Detached windows** (decision of the owner, 2026-11-15). A tab of a function can be detached into a window of the
-  system, and docked back. That window has the views of its function, its own canvas and its own inspector, for its
+- **Detached windows** (decision of the owner, 2026-11-15). A tab of a function, or of a type (section 3), can be
+  detached into a window of the system, and docked back; the window of a type has its text, and `Dock`. That window has the views of its function, its own canvas and its own inspector, for its
   own selection; the menus stay in the window of the project, which keeps `Project`, `Palette`, `Problems` and `Run`.
   Ctrl+Z, in any window of the project, undoes the last step of the project. A layout where the window of the
   project holds only the panels and every function has its own window is a layout like the others, kept by the user.
@@ -348,7 +359,8 @@ documentation, MIT OR Apache-2.0; when they are stable, they are offered to `cra
 
 - the text component (section 7): `kit-text`, with no UI toolkit, and `kit-text-egui`, which paints it;
 - the shell of the window, `kit-shell`: the top bar, the workspaces with their planned entries, the start page,
-  the command palette and its JSON form, the inspector as a list of fields;
+  the command palette and its JSON form, the inspector as a list of fields, and the kinds of file that open in a tab
+  with their views ("kind of file → its views", `kit_shell::kinds`), which the IDE fills (#364);
 - the docking and the detached windows come from `craft-ui` and `craft-window`; the keys from `craft-keymap`, the
   menus from `craft-menu`, the settings from `craft-settings`.
 

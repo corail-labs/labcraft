@@ -5,9 +5,10 @@
 //! is opened by the app, which makes its session (`project.new`, `project.open`), and saved as a zip by the web page
 //! (`project.download`).
 
-use serde_json::{Value, json};
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
 
-use super::{Published, View, Which, Window, choose, compose_report, draw, file_for, known, read_again_if_stale};
+use super::{Published, View, Which, Window, choose_tab, compose_report, draw, file_for, known, read_again_if_stale};
 use crate::error::CommandError;
 use crate::params::Params;
 use crate::session::Session;
@@ -79,6 +80,84 @@ impl ViewKind {
     }
 }
 
+/// What a tab shows (ide.md 3): a function, by its name, or a type, by its file (`Step.lct`), whose one view is `Text`.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Opened {
+    Function(String),
+    Type(String),
+}
+
+impl Opened {
+    /// The function of the tab, when it shows one.
+    pub fn function(&self) -> Option<&str> {
+        match self {
+            Opened::Function(function) => Some(function),
+            Opened::Type(_) => None,
+        }
+    }
+
+    /// The file of the type of the tab, when it shows one.
+    pub fn type_file(&self) -> Option<&str> {
+        match self {
+            Opened::Type(file) => Some(file),
+            Opened::Function(_) => None,
+        }
+    }
+
+    /// What names the tab: the name of its function, or the file of its type.
+    pub fn name(&self) -> &str {
+        match self {
+            Opened::Function(name) | Opened::Type(name) => name,
+        }
+    }
+
+    /// The parameter by which a command of the window names the tab: `function` or `file`.
+    pub fn parameter(&self) -> &'static str {
+        match self {
+            Opened::Function(_) => "function",
+            Opened::Type(_) => "file",
+        }
+    }
+
+    /// The parameters of a command of the window that names the tab.
+    pub fn params(&self) -> Value {
+        let mut params = Map::new();
+        params.insert(self.parameter().to_owned(), Value::String(self.name().to_owned()));
+        Value::Object(params)
+    }
+
+    /// The command that shows the tab: `view.show_function` for a function, `view.show_file` for a type.
+    pub fn show_command(&self) -> &'static str {
+        match self {
+            Opened::Function(_) => "view.show_function",
+            Opened::Type(_) => "view.show_file",
+        }
+    }
+
+    pub fn is_function(&self, name: &str) -> bool {
+        self.function() == Some(name)
+    }
+
+    pub fn is_type(&self, file: &str) -> bool {
+        self.type_file() == Some(file)
+    }
+}
+
+/// The tab of a function is its name, as the tabs were named before types had one: `opened == ["main", "gain"]`.
+impl PartialEq<&str> for Opened {
+    fn eq(&self, name: &&str) -> bool {
+        self.is_function(name)
+    }
+}
+
+/// The views of a tab, by what it shows (ide.md 3): a function has the three of M1, a type `Text` alone.
+pub fn views_of(opened: &Opened) -> &'static [ViewKind] {
+    match opened {
+        Opened::Function(_) => &[ViewKind::Diagram, ViewKind::Text, ViewKind::Block],
+        Opened::Type(_) => &[ViewKind::Text],
+    }
+}
+
 /// How a tab shows its function: a view, and a second one beside it (ide.md 3).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Tab {
@@ -107,33 +186,29 @@ pub fn tab_of(published: &Published, function: &str) -> Tab {
     published.tabs.get(function).copied().unwrap_or_default()
 }
 
-/// Whether the function has a tab, among the tabs of the window of the project or in a window of its own.
-fn has_tab(view: &View, name: &str) -> bool {
-    view.now.opened.iter().any(|opened| opened == name) || view.is_detached(name)
-}
-
 /// What the window keeps of the tabs once some closed: a tab closed has no view, no preview, no selection.
 pub(super) fn forget_closed(view: &mut View) {
     let detached: Vec<String> = view.detached_functions().map(str::to_owned).collect();
     let now = &mut view.now;
     let opened = &now.opened;
-    now.tabs.retain(|function, _| opened.contains(function) || detached.contains(function));
-    view.zooms.retain(|function, _| opened.contains(function) || detached.contains(function));
+    let open = |function: &String| opened.iter().any(|opened| opened.is_function(function)) || detached.contains(function);
+    now.tabs.retain(|function, _| open(function));
+    view.zooms.retain(|function, _| open(function));
     if now.preview.as_ref().is_some_and(|preview| !opened.contains(preview)) {
         now.preview = None;
     }
-    if !opened.contains(&view.main.shown.selection.function) {
+    if !opened.iter().any(|opened| opened.is_function(&view.main.shown.selection.function)) {
         view.main.shown.selection = Selection::default();
     }
 }
 
-/// `view.show_function` with `preview`: the tab of a function shown in preview takes the place of the tab in preview
-/// before it (ide.md 3); a function shown without `preview` keeps its tab.
-pub(super) fn place_tab(view: &mut View, name: &str, preview: bool) {
+/// `view.show_function` or `view.show_file` with `preview`: the tab shown in preview takes the place of the tab in
+/// preview before it (ide.md 3); a tab shown without `preview` stays.
+pub(super) fn place_tab(view: &mut View, tab: &Opened, preview: bool) {
     let now = &mut view.now;
-    let open = now.opened.iter().any(|opened| opened == name);
+    let open = now.opened.contains(tab);
     if !preview {
-        if now.preview.as_deref() == Some(name) {
+        if now.preview.as_ref() == Some(tab) {
             now.preview = None;
         }
         return;
@@ -145,17 +220,60 @@ pub(super) fn place_tab(view: &mut View, name: &str, preview: bool) {
         && let Some(at) = now.opened.iter().position(|opened| *opened == before)
         && let Some(slot) = now.opened.get_mut(at)
     {
-        *slot = name.to_owned();
+        *slot = tab.clone();
         // The tab replaced is closed: its view and its selection go with it.
         forget_closed(view);
     }
-    view.now.preview = Some(name.to_owned());
+    view.now.preview = Some(tab.clone());
+}
+
+/// The tab that a command of the window names, by `function` or by `file` (one of them): a function of the folder, or a
+/// type by its file (`view.show_file`, `view.close_function`, `view.set_view`, `view.detach`, `view.dock`).
+pub(super) fn named(view: &View, params: &Params) -> Result<Opened, CommandError> {
+    match (params.str("function"), params.str("file")) {
+        (Some(_), Some(_)) => Err(CommandError::of("params.invalid", "file", "a tab is named by `function` or by `file`, not both")),
+        (Some(name), None) => known(view, name).map(|()| Opened::Function(name.to_owned())),
+        (None, Some(file)) => tab_of_file(view, file),
+        (None, None) => Err(CommandError::of("params.missing", "function", "`function` or `file` names the tab")),
+    }
+}
+
+/// The tab of a file of the folder open: the function it gives, or its type.
+fn tab_of_file(view: &View, file: &str) -> Result<Opened, CommandError> {
+    if let Some(listed) = view.now.functions.iter().find(|listed| listed.file == file) {
+        return Ok(Opened::Function(listed.function.clone()));
+    }
+    if view.now.types.iter().any(|listed| listed.file == file) {
+        return Ok(Opened::Type(file.to_owned()));
+    }
+    let files: Vec<&str> = view
+        .now
+        .functions
+        .iter()
+        .map(|listed| listed.file.as_str())
+        .chain(view.now.types.iter().map(|listed| listed.file.as_str()))
+        .take(10)
+        .collect();
+    Err(CommandError::of("params.invalid", "file", format!("`{file}` is no function and no type of the folder open")).expecting(&files))
+}
+
+/// Whether the tab is open, among the tabs of the window of the project or in a window of its own.
+fn is_open(view: &View, tab: &Opened) -> bool {
+    view.now.opened.contains(tab) || view.detached_at_tab(tab).is_some()
 }
 
 /// The file of a function that a tab shows: when two files give its name (`a.b.lcf` and `a/b.lcf`), the first that is
 /// drawable, as `view.show_function` chooses it.
 pub fn file_of_tab<'a>(published: &'a Published, function: &str) -> Option<&'a str> {
     file_for(&published.functions, function)
+}
+
+/// The file that a tab shows: that of its function, as [`file_of_tab`] gives it, or that of its type.
+pub fn file_of_opened<'a>(published: &'a Published, tab: &'a Opened) -> Option<&'a str> {
+    match tab {
+        Opened::Function(function) => file_of_tab(published, function),
+        Opened::Type(file) => Some(file),
+    }
 }
 
 /// The workspace of the window (ide.md 6), one of [`WORKSPACES`]: `edit` until one is chosen.
@@ -176,99 +294,123 @@ pub const WORKSPACES: &[(&str, Option<&str>)] = &[("edit", None), ("panel", Some
 fn show_next(view: &mut View, at: usize) {
     let next = view.now.opened.get(at).or_else(|| at.checked_sub(1).and_then(|before| view.now.opened.get(before))).cloned();
     match next {
-        Some(next) => choose(view, &next),
+        Some(next) => choose_tab(view, &next),
         None => view.main = Window::default(),
     }
     draw(view, &Which::Main, false);
 }
 
-/// `view.close_function`: closes the tab of a function; when it was shown, the next tab is, else the one before it. The
-/// tab of a function in a window of its own closes with its window (decision of the owner, 2026-11-16).
+/// What `view.close_function`, `view.detach` and `view.dock` return: the function that the window of the project shows,
+/// or `null` when it shows the start page or a type (`view.get_state` says which).
+fn shown_now(view: &View) -> Value {
+    json!({ "shown": view.main.shown.function })
+}
+
+/// `view.close_function`: closes the tab of a function or of a type; when it was shown, the next tab is, else the one
+/// before it. A tab in a window of its own closes with its window (decision of the owner, 2026-11-16).
 pub fn close_function(session: &mut Session, params: &Params) -> Result<Value, CommandError> {
-    let name = params.text("function")?;
     read_again_if_stale(session);
     let view = &mut session.view;
-    if view.remove_detached(name).is_some() {
+    // A tab whose function or type went away names nothing of the folder: it is named as it was.
+    let tab = match named(view, params) {
+        Ok(tab) => tab,
+        Err(error) => match (params.str("function"), params.str("file")) {
+            (Some(name), None) => Opened::Function(name.to_owned()),
+            (None, Some(file)) if file.ends_with(".lct") => Opened::Type(file.to_owned()),
+            _ => return Err(error),
+        },
+    };
+    if view.remove_detached_tab(&tab).is_some() {
         forget_closed(view);
         compose_report(view);
-        return Ok(json!({ "shown": view.main.shown.function }));
+        return Ok(shown_now(view));
     }
-    let Some(at) = view.now.opened.iter().position(|opened| opened == name) else {
-        let opened: Vec<&str> = view.now.opened.iter().map(String::as_str).take(10).collect();
-        return Err(CommandError::of("params.invalid", "function", format!("`{name}` has no tab open")).expecting(&opened));
+    let Some(at) = view.now.opened.iter().position(|opened| *opened == tab) else {
+        let opened: Vec<&str> = view.now.opened.iter().map(Opened::name).take(10).collect();
+        let part = tab.parameter();
+        return Err(CommandError::of("params.invalid", part, format!("`{}` has no tab open", tab.name())).expecting(&opened));
     };
     view.now.opened.remove(at);
     forget_closed(view);
-    if view.main.shown.function.as_deref() == Some(name) {
+    if view.main.shown.tab().as_ref() == Some(&tab) {
         show_next(view, at);
     } else {
         view.publish();
     }
-    Ok(json!({ "shown": view.main.shown.function }))
+    Ok(shown_now(view))
 }
 
-/// `view.detach`: moves the tab of a function into a window of its own (ide.md 9). The tab shown takes its window with
-/// it: its drawing, its values, its selection and its zoom; the window of the project shows the next tab. A function
-/// already in a window of its own stays there. Returns `{ "shown" }`, the function that the window of the project shows.
+/// `view.detach`: moves the tab of a function or of a type into a window of its own (ide.md 9). The tab shown takes its
+/// window with it: its drawing, its values, its selection and its zoom; the window of the project shows the next tab. A
+/// tab already in a window of its own stays there. Returns `{ "shown" }`, the function that the window of the project
+/// shows.
 pub fn detach(session: &mut Session, params: &Params) -> Result<Value, CommandError> {
-    let name = params.text("function")?;
     read_again_if_stale(session);
     let view = &mut session.view;
-    known(view, name)?;
-    if view.is_detached(name) {
-        return Ok(json!({ "shown": view.main.shown.function }));
+    let tab = named(view, params)?;
+    if view.detached_at_tab(&tab).is_some() {
+        return Ok(shown_now(view));
     }
-    let Some(at) = view.now.opened.iter().position(|opened| opened == name) else {
-        return Err(CommandError::of("params.invalid", "function", format!("`{name}` has no tab open: `view.show_function` opens it")));
+    let Some(at) = view.now.opened.iter().position(|opened| *opened == tab) else {
+        let part = tab.parameter();
+        return Err(CommandError::of("params.invalid", part, format!("`{}` has no tab open: `view.show_file` opens it", tab.name())));
     };
     view.now.opened.remove(at);
     // A tab in its own window is kept: it is no longer a preview.
-    if view.now.preview.as_deref() == Some(name) {
+    if view.now.preview.as_ref() == Some(&tab) {
         view.now.preview = None;
     }
-    let shown = view.main.shown.function.as_deref() == Some(name);
+    let shown = view.main.shown.tab().as_ref() == Some(&tab);
     let window = if shown {
         std::mem::take(&mut view.main)
     } else {
-        Window {
-            shown: super::Shown { function: Some(name.to_owned()), ..super::Shown::default() },
-            file: file_for(&view.now.functions, name).map(str::to_owned),
-            ..Window::default()
+        match &tab {
+            Opened::Function(name) => Window {
+                shown: super::Shown { function: Some(name.clone()), ..super::Shown::default() },
+                file: file_for(&view.now.functions, name).map(str::to_owned),
+                ..Window::default()
+            },
+            Opened::Type(file) => Window { shown: super::Shown { type_file: Some(file.clone()), ..super::Shown::default() }, ..Window::default() },
         }
     };
     view.detached.push(window);
     forget_closed(view);
     if shown {
         show_next(view, at);
+    } else if let Opened::Function(name) = &tab {
+        draw(view, &Which::Detached(name.clone()), false);
     } else {
-        draw(view, &Which::Detached(name.to_owned()), false);
+        view.publish();
     }
-    Ok(json!({ "shown": view.main.shown.function }))
+    Ok(shown_now(view))
 }
 
-/// `view.dock`: moves the tab of a detached function back among the tabs of the window of the project, as its last tab,
-/// shown there with what its window showed. A function whose tab is there already stays. Returns `{ "shown" }`.
+/// `view.dock`: moves the tab of a detached function or type back among the tabs of the window of the project, as its
+/// last tab, shown there with what its window showed. A tab there already stays. Returns `{ "shown" }`.
 pub fn dock(session: &mut Session, params: &Params) -> Result<Value, CommandError> {
-    let name = params.text("function")?;
     read_again_if_stale(session);
     let view = &mut session.view;
-    known(view, name)?;
-    if view.now.opened.iter().any(|opened| opened == name) {
-        return Ok(json!({ "shown": view.main.shown.function }));
+    let tab = named(view, params)?;
+    if view.now.opened.contains(&tab) {
+        return Ok(shown_now(view));
     }
-    let Some(window) = view.remove_detached(name) else {
-        return Err(CommandError::of("params.invalid", "function", format!("`{name}` is not in a window of its own: `view.detach` moves it there")));
+    let Some(window) = view.remove_detached_tab(&tab) else {
+        let part = tab.parameter();
+        return Err(CommandError::of(
+            "params.invalid",
+            part,
+            format!("`{}` is not in a window of its own: `view.detach` moves it there", tab.name()),
+        ));
     };
-    view.now.opened.push(name.to_owned());
+    view.now.opened.push(tab);
     view.main = window;
     forget_closed(view);
     compose_report(view);
-    Ok(json!({ "shown": view.main.shown.function }))
+    Ok(shown_now(view))
 }
 
 /// `view.set_view`.
 pub fn set_view(session: &mut Session, params: &Params) -> Result<Value, CommandError> {
-    let name = params.text("function")?;
     let asked = params.text("view")?;
     let split = params.str("split");
     if asked == "panel" || split == Some("panel") {
@@ -299,10 +441,22 @@ pub fn set_view(session: &mut Session, params: &Params) -> Result<Value, Command
     }
     read_again_if_stale(session);
     let view = &mut session.view;
-    known(view, name)?;
-    if !has_tab(view, name) {
-        return Err(CommandError::of("params.invalid", "function", format!("`{name}` has no tab open: `view.show_function` opens it")));
+    let named = named(view, params)?;
+    if !is_open(view, &named) {
+        let part = named.parameter();
+        return Err(CommandError::of("params.invalid", part, format!("`{}` has no tab open: `view.show_file` opens it", named.name())));
     }
+    // A type has the view `Text` alone (ide.md 3).
+    let views = views_of(&named);
+    if let Some(other) = std::iter::once(first).chain(second).find(|kind| !views.contains(kind)) {
+        let part = if other == first { "view" } else { "split" };
+        let names: Vec<&str> = views.iter().map(|kind| kind.as_str()).collect();
+        return Err(CommandError::of("params.invalid", part, format!("`{}` has no view `{}`", named.name(), other.as_str())).expecting(&names));
+    }
+    let Opened::Function(name) = &named else {
+        return Ok(json!({ "before": { "view": "text", "split": null } }));
+    };
+    let name = name.as_str();
     let tab = Tab { view: first, split: second };
     // `tabs` holds only the tabs whose view is not the diagram alone.
     let block_before = view.shows_block(name);
@@ -396,10 +550,13 @@ pub fn select(session: &mut Session, params: &Params) -> Result<Value, CommandEr
 pub fn get_state(session: &Session) -> Value {
     let view = &session.view;
     let now = &view.now;
-    let tab_entry = |function: &String| {
-        let tab = tab_of(now, function);
-        let file = file_of_tab(now, function);
-        json!({ "function": function, "file": file, "view": tab.view.as_str(), "split": tab.split.map(ViewKind::as_str) })
+    let tab_entry = |opened: &Opened| match opened {
+        Opened::Function(function) => {
+            let tab = tab_of(now, function);
+            let file = file_of_tab(now, function);
+            json!({ "kind": "function", "function": function, "file": file, "view": tab.view.as_str(), "split": tab.split.map(ViewKind::as_str) })
+        }
+        Opened::Type(file) => json!({ "kind": "type", "function": null, "file": file, "view": "text", "split": null }),
     };
     let selected = |list: &[String]| list.iter().take(MAX_SELECTED).cloned().collect::<Vec<_>>();
     let selection_of = |window: &Window| {
@@ -409,7 +566,7 @@ pub fn get_state(session: &Session) -> Value {
         json!({ "nodes": nodes, "wires": wires, "terminals": terminals })
     };
     let main = &view.main;
-    let shown = main.shown.function.as_ref().and_then(|function| now.opened.iter().position(|opened| opened == function));
+    let shown = main.shown.tab().and_then(|tab| now.opened.iter().position(|opened| *opened == tab));
     let mut windows = vec![json!({
         "tabs": now.opened.iter().map(tab_entry).collect::<Vec<_>>(),
         "shown": shown,
@@ -417,9 +574,9 @@ pub fn get_state(session: &Session) -> Value {
         "zoom": main.shown.function.as_ref().and_then(|function| view.zooms.get(function)),
     })];
     for window in &view.detached {
-        let Some(function) = &window.shown.function else { continue };
-        let zoom = view.zooms.get(function);
-        windows.push(json!({ "tabs": [tab_entry(function)], "shown": 0, "selection": selection_of(window), "zoom": zoom }));
+        let Some(tab) = window.shown.tab() else { continue };
+        let zoom = tab.function().and_then(|function| view.zooms.get(function));
+        windows.push(json!({ "tabs": [tab_entry(&tab)], "shown": 0, "selection": selection_of(window), "zoom": zoom }));
     }
     let gesture = view.gesture.map(crate::Gesture::as_str);
     json!({ "workspace": now.workspace.0, "windows": windows, "gesture": gesture, "truncated": false })

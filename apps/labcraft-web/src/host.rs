@@ -276,6 +276,7 @@ fn seen_window(shown: &Shown) -> SeenWindow {
     let selection = &shown.selection;
     SeenWindow {
         function: shown.function.clone(),
+        type_file: shown.type_file.clone(),
         glide: shown.glide,
         kept: shown.kept,
         arms,

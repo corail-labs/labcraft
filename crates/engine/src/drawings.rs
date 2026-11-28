@@ -47,6 +47,9 @@ pub struct Loaded {
     pub checked: Option<Checked>,
     pub names: Interner,
     pub functions: Vec<Function>,
+    /// Every `.lct` file under the folder, read or not, by its name in reports: a type has its tab even when its file
+    /// does not read (ide.md 3).
+    pub type_files: Vec<String>,
     /// The folder, as reports show it; none when it could not be read.
     pub root: Option<String>,
     /// The SHA-256 of each file of the folder that `check` read, by its name in reports: what a trace is judged
@@ -69,9 +72,18 @@ pub fn load(ws: &dyn Workspace, shipped: &Shipped, folder: &Path, lib_paths: &[P
     let host = Host { ws, shipped, lib_paths: &lib_paths, in_the_walk: &in_the_walk, current, limits, seen: None };
     let mut names = Interner::new();
     let Some(root) = roots(ws, &folders, current).into_iter().next() else {
-        return Loaded { report, counts: CheckCounts::default(), checked: None, names, functions: Vec::new(), root: None, hashes: Vec::new() };
+        let (functions, type_files) = (Vec::new(), Vec::new());
+        return Loaded { report, counts: CheckCounts::default(), checked: None, names, functions, type_files, root: None, hashes: Vec::new() };
     };
     let mut functions = functions_of(&root.real, &walked);
+    let type_files: Vec<String> = walked
+        .files
+        .iter()
+        .map(|found| (&found.path, &found.shown))
+        .chain(walked.refused.iter().map(|refused| (&refused.path, &refused.shown)))
+        .filter(|(path, _)| path.extension().is_some_and(|extension| extension == "lct"))
+        .map(|(_, shown)| shown.clone())
+        .collect();
     let has_types = walked.files.iter().any(|found| found.path.extension().is_some_and(|extension| extension == "lct"));
     let mut counts = CheckCounts::default();
     let mut hashes = Vec::new();
@@ -107,7 +119,7 @@ pub fn load(ws: &dyn Workspace, shipped: &Shipped, folder: &Path, lib_paths: &[P
     if functions.is_empty() && has_types {
         report.push(Diagnostic::new(Code::Lc7003, "no function to draw here, only types", root.shown.as_str()));
     }
-    Loaded { report, counts, checked, names, functions, root: Some(root.shown), hashes }
+    Loaded { report, counts, checked, names, functions, type_files, root: Some(root.shown), hashes }
 }
 
 /// Every `.lcf` file under the folder, read or not, named from the folder by its path: `dmm_driver/measure.lcf` is

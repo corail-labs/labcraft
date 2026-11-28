@@ -522,7 +522,10 @@ fn a_trap_restarts_the_worker_with_the_detached_windows() {
     assert_eq!(worker.started, 2);
     let view = shown(&supervisor);
     assert!(view.is_detached("beta") && view.window_of("beta").is_some_and(|window| window.drawing.is_some()), "{:?}", view.opened);
-    assert_eq!((view.main.function.as_deref(), view.opened.as_slice()), (Some("alpha"), ["alpha".to_owned()].as_slice()));
+    assert_eq!(
+        (view.main.function.as_deref(), view.opened.as_slice()),
+        (Some("alpha"), [labcraft_engine::view::Opened::Function("alpha".to_owned())].as_slice())
+    );
     // Its drawing traps: it comes back not drawn, and its window says so.
     poison(&["beta"]);
     command(&mut supervisor, &mut worker, "view.set_standard_view", json!({ "on": true })).ok();

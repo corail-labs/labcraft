@@ -653,6 +653,31 @@ fn catalog() -> Vec<Command> {
             window: true,
         },
         Command {
+            id: "view.show_file",
+            label: "Show File",
+            summary: "Show a function or a type of the open folder in its tab",
+            description: "Shows the function or the type of a file of the open folder in its tab: a function as `view.show_function` shows it, a type in the view `text` alone. Returns, for a function, its entry of `diagrams` in `labcraft-diagram/1`; for a type, `{ \"type\", \"file\" }`.",
+            params: object(
+                &[
+                    ("file", string("A `.lcf` or a `.lct` of the open folder, from its root, its folders joined by `/`.")),
+                    (
+                        "preview",
+                        json!({ "type": "boolean", "description": "Open its tab as a preview, which the next preview replaces.", "default": false }),
+                    ),
+                ],
+                &["file"],
+            ),
+            result: "an entry of labcraft-diagram/1, or { type, file }",
+            errors: CHECK_ERRORS,
+            effects: &[],
+            long: false,
+            planned: None,
+            undoable: false,
+            at_once: false,
+            direct: false,
+            window: true,
+        },
+        Command {
             id: "view.set_standard_view",
             label: "Standard View Everywhere",
             summary: "Show every node in standard view, or not",

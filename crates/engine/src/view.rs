@@ -30,7 +30,7 @@ use crate::workspace::Workspace;
 
 pub mod window;
 
-pub use window::{Selection, Tab, ViewKind, WorkspaceId};
+pub use window::{Opened, Selection, Tab, ViewKind, WorkspaceId, views_of};
 
 /// The view state of a function that its file does not hold (notation 2.1), kept for the session only, by its file,
 /// across changes of the file, by the keys of its nodes (decided at the start of step 6).
@@ -71,8 +71,12 @@ pub struct ListedType {
 /// function.
 #[derive(Clone, Debug, Default)]
 pub struct Shown {
-    /// None in the window of the project when no tab is open; always one in a detached window.
+    /// None in the window of the project when no tab is open or its tab shown is a type; in a detached window, none
+    /// only when it holds a type.
     pub function: Option<String>,
+    /// The file of the type that the window shows (`Step.lct`), in the view `Text` alone (ide.md 3): no drawing, no
+    /// values, no selection.
+    pub type_file: Option<String>,
     pub drawing: Option<Arc<Drawing>>,
     /// Changes with each drawing of this window. One count for all the windows: a function that moves to another
     /// window is never given a count that its canvas has seen.
@@ -98,6 +102,25 @@ pub struct Shown {
     pub selection: Selection,
 }
 
+impl Shown {
+    /// The tab that the window shows, when it shows one.
+    pub fn tab(&self) -> Option<Opened> {
+        match (&self.function, &self.type_file) {
+            (Some(function), _) => Some(Opened::Function(function.clone())),
+            (None, Some(file)) => Some(Opened::Type(file.clone())),
+            (None, None) => None,
+        }
+    }
+
+    /// Whether the window shows this tab.
+    pub fn shows(&self, tab: &Opened) -> bool {
+        match tab {
+            Opened::Function(function) => self.function.as_deref() == Some(function),
+            Opened::Type(file) => self.function.is_none() && self.type_file.as_deref() == Some(file),
+        }
+    }
+}
+
 /// What the windows show, as the session last published it.
 #[derive(Clone, Debug, Default)]
 pub struct Published {
@@ -119,14 +142,14 @@ pub struct Published {
     /// What the window of the project shows. Set in the snapshot only: the session holds the windows apart.
     pub main: Shown,
     /// The tabs of the window of the project.
-    pub opened: Vec<String>,
+    pub opened: Vec<Opened>,
     /// The detached windows, in the order they were detached, each with its function (ide.md 9).
     pub detached: Vec<Shown>,
     pub standard_everywhere: bool,
     /// The view of each tab open, in any window, whose view is not the diagram alone (ide.md 3).
     pub tabs: HashMap<String, Tab>,
-    /// The function whose tab is a preview, replaced by the next one (ide.md 3).
-    pub preview: Option<String>,
+    /// The tab that is a preview, replaced by the next one (ide.md 3).
+    pub preview: Option<Opened>,
     /// The workspace of the window (`view.set_workspace`).
     pub workspace: window::WorkspaceId,
     /// The settings of the user and of the project (commands.md 9.7): the window reads what they give, and the host
@@ -148,6 +171,17 @@ impl Published {
     /// Whether the function is in a window of its own.
     pub fn is_detached(&self, function: &str) -> bool {
         self.detached.iter().any(|shown| shown.function.as_deref() == Some(function))
+    }
+
+    /// Whether this tab is in a window of its own.
+    pub fn is_tab_detached(&self, tab: &Opened) -> bool {
+        self.detached.iter().any(|shown| shown.shows(tab))
+    }
+
+    /// Whether the type of this file has a tab, among the tabs of the window of the project or in a window of its own.
+    pub fn has_type_tab(&self, file: &str) -> bool {
+        let tab = Opened::Type(file.to_owned());
+        self.opened.contains(&tab) || self.is_tab_detached(&tab)
     }
 }
 
@@ -316,9 +350,14 @@ impl View {
         }
     }
 
-    /// Removes a detached window.
-    fn remove_detached(&mut self, function: &str) -> Option<Window> {
-        let at = self.detached_at(function)?;
+    /// Where the detached window of this tab is among the detached ones.
+    fn detached_at_tab(&self, tab: &Opened) -> Option<usize> {
+        self.detached.iter().position(|window| window.shown.shows(tab))
+    }
+
+    /// Removes the detached window of a tab.
+    fn remove_detached_tab(&mut self, tab: &Opened) -> Option<Window> {
+        let at = self.detached_at_tab(tab)?;
         Some(self.detached.remove(at))
     }
 
@@ -363,9 +402,10 @@ impl View {
                 function.clone_from(&new);
             }
         };
-        self.now.opened.iter_mut().for_each(follow);
-        if let Some(preview) = &mut self.now.preview {
-            follow(preview);
+        for opened in self.now.opened.iter_mut().chain(self.now.preview.as_mut()) {
+            if let Opened::Function(function) = opened {
+                follow(function);
+            }
         }
         if let Some(tab) = self.now.tabs.remove(&old) {
             self.now.tabs.insert(new.clone(), tab);
@@ -394,9 +434,47 @@ impl View {
         self.publish();
     }
 
+    /// The function or the type of `file` is renamed `name` in `new_file` (`function.rename`, `type.rename`, their undo
+    /// and redo).
+    pub(crate) fn declaration_renamed(&mut self, file: &str, name: &str, new_file: &str) {
+        if file.ends_with(".lct") {
+            self.type_renamed(file, new_file);
+        } else {
+            self.function_renamed(file, name, new_file);
+        }
+    }
+
+    /// The type of `file` is renamed in `new_file` (`type.rename`): its tab and its window follow it, in their places
+    /// (ide.md 4), before the folder is read again.
+    fn type_renamed(&mut self, file: &str, new_file: &str) {
+        let mut followed = false;
+        for opened in self.now.opened.iter_mut().chain(self.now.preview.as_mut()) {
+            if opened.is_type(file) {
+                *opened = Opened::Type(new_file.to_owned());
+                followed = true;
+            }
+        }
+        for window in std::iter::once(&mut self.main).chain(self.detached.iter_mut()) {
+            if window.shown.type_file.as_deref() == Some(file) {
+                window.shown.type_file = Some(new_file.to_owned());
+                followed = true;
+            }
+        }
+        if let Some(listed) = self.now.types.iter_mut().find(|listed| listed.file == file) {
+            listed.file = new_file.to_owned();
+            if let Some(stem) = Path::new(new_file).file_stem() {
+                listed.name = stem.to_string_lossy().into_owned();
+            }
+            followed = true;
+        }
+        if followed {
+            self.publish();
+        }
+    }
+
     /// The zoom of the canvas of this function, which has a tab.
     pub(crate) fn set_zoom(&mut self, function: &str, zoom: f32) {
-        if self.now.opened.iter().any(|opened| opened == function) || self.is_detached(function) {
+        if self.now.opened.iter().any(|opened| opened.is_function(function)) || self.is_detached(function) {
             self.zooms.insert(function.to_owned(), zoom);
         }
     }
@@ -462,13 +540,41 @@ pub fn show_function(session: &mut Session, params: &Params) -> Result<Value, Co
     read_again_if_stale(session);
     let view = &mut session.view;
     known(view, name)?;
-    let detached = Which::Detached(name.to_owned());
-    if let Some(window) = view.window(&detached) {
-        return Ok(window.entry.clone());
+    Ok(show_a_function(view, name, params.bool("preview")))
+}
+
+/// Shows a function of the folder in its tab, or in its window when it has one of its own; its entry of `diagrams`.
+fn show_a_function(view: &mut View, name: &str, preview: bool) -> Value {
+    if let Some(window) = view.window(&Which::Detached(name.to_owned())) {
+        return window.entry.clone();
     }
-    window::place_tab(view, name, params.bool("preview"));
+    window::place_tab(view, &Opened::Function(name.to_owned()), preview);
     choose(view, name);
-    Ok(draw(view, &Which::Main, false))
+    draw(view, &Which::Main, false)
+}
+
+/// `view.show_file`: shows the function or the type of a file of the folder in its tab, as `view.show_function` shows a
+/// function; a tab in a window of its own stays there. Returns what it shows: for a function, its entry of `diagrams` in
+/// `labcraft-diagram/1`; for a type, `{ "type", "file" }`.
+pub fn show_file(session: &mut Session, params: &Params) -> Result<Value, CommandError> {
+    params.text("file")?;
+    read_again_if_stale(session);
+    let view = &mut session.view;
+    let tab = window::named(view, params)?;
+    let preview = params.bool("preview");
+    match &tab {
+        Opened::Function(name) => Ok(show_a_function(view, name, preview)),
+        Opened::Type(file) => {
+            let name = view.now.types.iter().find(|listed| listed.file == *file).map(|listed| listed.name.clone());
+            let answer = json!({ "type": name, "file": file });
+            if view.detached_at_tab(&tab).is_none() {
+                window::place_tab(view, &tab, preview);
+                choose_tab(view, &tab);
+                draw(view, &Which::Main, false);
+            }
+            Ok(answer)
+        }
+    }
 }
 
 /// `view.set_standard_view`: the setting `view.standard_everywhere` of the user (commands.md 9.7). Returns the value it
@@ -853,9 +959,14 @@ pub fn files_changed(session: &mut Session) {
     // A function whose file went away is no longer shown; what was kept of a file gone goes too.
     let exists = |name: &String, functions: &[Listed]| functions.iter().any(|listed| listed.function == *name);
     let functions = view.now.functions.clone();
-    view.now.opened.retain(|name| exists(name, &functions));
-    // A detached window whose function went away closes.
-    view.detached.retain(|window| window.shown.function.as_ref().is_some_and(|name| exists(name, &functions)));
+    let types: BTreeSet<String> = view.now.types.iter().map(|listed| listed.file.clone()).collect();
+    let still = |tab: &Opened| match tab {
+        Opened::Function(name) => exists(name, &functions),
+        Opened::Type(file) => types.contains(file),
+    };
+    view.now.opened.retain(still);
+    // A detached window whose function or type went away closes.
+    view.detached.retain(|window| window.shown.tab().as_ref().is_some_and(still));
     window::forget_closed(view);
     let files: BTreeSet<&str> = functions.iter().map(|listed| listed.file.as_str()).collect();
     view.views.retain(|file, _| files.contains(file.as_str()));
@@ -865,10 +976,13 @@ pub fn files_changed(session: &mut Session) {
         // same name.
         Some(name) if before.as_ref().is_some_and(|file| functions.iter().any(|listed| listed.function == name && listed.file == *file)) => {}
         Some(name) if exists(&name, &functions) => choose(view, &name),
+        // A type shown while it is there.
+        None if view.main.shown.type_file.as_ref().is_some_and(|file| types.contains(file)) => {}
         _ => match view.now.opened.first().cloned() {
-            Some(name) => choose(view, &name),
+            Some(tab) => choose_tab(view, &tab),
             None => {
                 view.main.shown.function = None;
+                view.main.shown.type_file = None;
                 view.main.file = None;
             }
         },
@@ -948,9 +1062,27 @@ fn choose(view: &mut View, name: &str) {
         main.traced.opened = None;
     }
     main.shown.function = Some(name.to_owned());
+    main.shown.type_file = None;
     main.file = file;
-    if !view.now.opened.iter().any(|opened| opened == name) {
-        view.now.opened.push(name.to_owned());
+    if !view.now.opened.iter().any(|opened| opened.is_function(name)) {
+        view.now.opened.push(Opened::Function(name.to_owned()));
+    }
+}
+
+/// Shows this tab in the window of the project: a function as [`choose`] does, a type in the view `Text`.
+fn choose_tab(view: &mut View, tab: &Opened) {
+    match tab {
+        Opened::Function(name) => choose(view, name),
+        Opened::Type(file) => {
+            let main = &mut view.main;
+            main.traced.opened = None;
+            main.shown.function = None;
+            main.shown.type_file = Some(file.clone());
+            main.file = None;
+            if !view.now.opened.contains(tab) {
+                view.now.opened.push(tab.clone());
+            }
+        }
     }
 }
 
@@ -1158,20 +1290,30 @@ fn needs(loaded: &Loaded, files: &HashMap<&str, usize>, function: &Function) -> 
         .unwrap_or_default()
 }
 
-/// The types of the files of the folder that the check read, by their file.
+/// The types of the folder, by their file: those the check read, and each other `.lct` of the folder.
 fn listed_types(loaded: &Loaded) -> Vec<ListedType> {
-    let Some(checked) = &loaded.checked else { return Vec::new() };
-    let mut found: Vec<ListedType> = checked
-        .files
+    let mut found: Vec<ListedType> = loaded
+        .checked
         .iter()
-        .filter(|file| checked.libraries.get(file.library as usize).is_some_and(|library| library.checked))
-        .filter_map(|file| match &file.file.decl {
-            labcraft_graph::Decl::Type(declared) => {
-                Some(ListedType { name: loaded.names.resolve(declared.name).to_owned(), file: file.shown.clone() })
-            }
-            _ => None,
+        .flat_map(|checked| {
+            checked.files.iter().filter(|file| checked.libraries.get(file.library as usize).is_some_and(|library| library.checked)).filter_map(
+                |file| match &file.file.decl {
+                    labcraft_graph::Decl::Type(declared) => {
+                        Some(ListedType { name: loaded.names.resolve(declared.name).to_owned(), file: file.shown.clone() })
+                    }
+                    _ => None,
+                },
+            )
         })
         .collect();
+    // A `.lct` of the folder that declares no type it reads, or that does not read: named after its file, so that its
+    // tab opens on its text and its errors (ide.md 3).
+    for file in &loaded.type_files {
+        if !found.iter().any(|listed| listed.file == *file) {
+            let stem = file.rsplit_once('/').map_or(file.as_str(), |(_, name)| name);
+            found.push(ListedType { name: stem.strip_suffix(".lct").unwrap_or(stem).to_owned(), file: file.clone() });
+        }
+    }
     found.sort_by(|a, b| a.file.cmp(&b.file));
     found
 }

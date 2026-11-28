@@ -1061,6 +1061,29 @@ fn the_tab_of_a_function_renamed_follows_its_name_through_undo_and_redo() {
     assert_eq!(shown(&session).as_deref(), Some("scale"));
 }
 
+/// The tab of a type renamed follows its file, through undo and redo, as that of a function does (#360).
+#[test]
+fn the_tab_of_a_type_renamed_follows_its_file_through_undo_and_redo() {
+    let (mut session, memory) = called();
+    memory.put("/p/Reading.lct", "labcraft 1\n\ntype Reading = f64\n");
+    ok(&mut session, "view.open", json!({ "folder": "." }));
+    ok(&mut session, "view.show_file", json!({ "file": "Reading.lct" }));
+    let shown = |session: &Session| {
+        let view = session.view.published();
+        (view.main.type_file.clone(), view.opened.iter().filter_map(|tab| tab.type_file().map(str::to_owned)).collect::<Vec<_>>())
+    };
+    let at = |file: &str| (Some(file.to_owned()), vec![file.to_owned()]);
+    ok(&mut session, "type.rename", json!({ "file": "Reading.lct", "name": "Sample" }));
+    session.view.settle();
+    assert_eq!(shown(&session), at("Sample.lct"));
+    ok(&mut session, "history.undo", json!({}));
+    session.view.settle();
+    assert_eq!(shown(&session), at("Reading.lct"));
+    ok(&mut session, "history.redo", json!({}));
+    session.view.settle();
+    assert_eq!(shown(&session), at("Sample.lct"));
+}
+
 /// `bytes`, a primitive added after M0, gives way to a folder `bytes` of the project (`docs/cli.md`, section 3, rule 1):
 /// `node.add` takes the function of the folder, and refuses one the folder does not have, as for any library; with no such
 /// folder, it adds the primitive. `functions.list` lists only what a call would find.

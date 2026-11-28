@@ -7,6 +7,7 @@
 use std::sync::Arc;
 
 use labcraft_diagram::Drawing;
+use labcraft_engine::view::Opened;
 use serde::{Deserialize, Serialize};
 
 /// A folder as the page read it: its name, as the window shows it, its program files, and the folders that no file
@@ -113,13 +114,14 @@ pub struct Seen {
     /// What the window of the project shows, and each detached window (ide.md 9).
     pub main: SeenWindow,
     pub detached: Vec<SeenWindow>,
-    pub opened: Vec<String>,
+    /// The tabs of the window of the project: a function, or a type by its file.
+    pub opened: Vec<Opened>,
     pub standard_everywhere: bool,
     /// The settings of the session (`engine::settings::Stores`), as JSON: `{ "user", "project", "given" }`.
     pub settings: String,
     /// The view of each tab whose view is not the diagram alone: the function, its view, the second view of a split.
     pub tabs: Vec<(String, String, Option<String>)>,
-    pub preview: Option<String>,
+    pub preview: Option<Opened>,
     pub workspace: String,
 }
 
@@ -127,6 +129,8 @@ pub struct Seen {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SeenWindow {
     pub function: Option<String>,
+    /// The file of the type it shows, in the view `Text`, when it shows one.
+    pub type_file: Option<String>,
     pub glide: bool,
     pub kept: bool,
     /// The arm shown of each structure in tabs, by its key.

@@ -26,6 +26,11 @@ use crate::running::RunOn;
 pub enum Asked {
     /// Show this function: in preview after a single click, kept after a double one (ide.md 3).
     Show { function: String, preview: bool },
+    /// Show the type of this file in its tab, in the view `Text` (ide.md 3), in preview or not as `Show`.
+    ShowFile { file: String, preview: bool },
+    /// Show the type of this file in its tab, and this place of its text, lines and columns from 1: a click in
+    /// `Problems`.
+    ShowTypeAt { file: String, at: Option<(u32, u32)> },
     /// Show this function, and in its view `Text` this place of its file, lines and columns from 1: a click in
     /// `Problems`.
     ShowAt { function: String, file: String, line: u32, column: u32 },
@@ -380,22 +385,29 @@ pub fn project(
                         }
                     }
                 }
-                // Its types: a line each, its file on hover; it opens in no tab before the view `Text` (step 7).
+                // Its types: a line each, its file on hover; a click opens it in its tab, in the view `Text`, as a
+                // function opens.
                 for listed in types.get(folders).map_or(&[][..], Vec::as_slice) {
                     if renaming.on(&listed.file) {
                         asked = asked.take().or(renaming.ui(ui, Icon::File, &listed.name));
                         continue;
                     }
+                    let shown = published.main.type_file.as_deref() == Some(listed.file.as_str());
                     let response = ui
                         .horizontal(|ui| {
                             icon::leading(ui, Icon::File, ui.visuals().text_color());
-                            ui.selectable_label(false, RichText::new(format!("type {}", listed.name)))
+                            ui.selectable_label(shown, RichText::new(format!("type {}", listed.name)))
                         })
                         .inner
                         .on_hover_text(&listed.file);
                     response.context_menu(|ui| line_menu(ui, &joined, &listed.file, &listed.name, new, renaming));
                     if (response.hovered() || response.has_focus()) && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::F2)) {
                         renaming.open(&listed.file, &listed.name);
+                    }
+                    if response.double_clicked() {
+                        asked = Some(Asked::ShowFile { file: listed.file.clone(), preview: false });
+                    } else if response.clicked() {
+                        asked = Some(Asked::ShowFile { file: listed.file.clone(), preview: preview_tabs });
                     }
                 }
             };
@@ -981,6 +993,10 @@ pub fn problems(ui: &mut egui::Ui, published: &Published, shown: &Shown, filter:
                             Some(span) => Asked::ShowAt { function, file: diagnostic.file.clone(), line: span.start.line, column: span.start.column },
                             None => Asked::Show { function, preview: false },
                         });
+                    } else if published.types.iter().any(|listed| listed.file == diagnostic.file) {
+                        // A problem of a type: its tab, at its place.
+                        let at = diagnostic.span.map(|span| (span.start.line, span.start.column));
+                        asked = Some(Asked::ShowTypeAt { file: diagnostic.file.clone(), at });
                     }
                 }
             }

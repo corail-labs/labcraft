@@ -469,6 +469,7 @@ impl Session {
             "diagram.svg" => crate::drawings::svg_command(self, params),
             "view.open" => crate::view::open(self, params),
             "view.show_function" => crate::view::show_function(self, params),
+            "view.show_file" => crate::view::show_file(self, params),
             "view.set_standard_view" => crate::view::set_standard_view(self, params),
             "settings.get" => crate::settings::get(self, params, author.is_agent()),
             "settings.set" => crate::settings::set(self, params),

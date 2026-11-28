@@ -1,6 +1,6 @@
 //! `kit-shell`: the shell of the window of an IDE, for any IDE (`docs/ide.md`, section 11): the top bar, the
 //! workspaces with their planned entries, the start page, the command palette and its JSON form, the inspector as
-//! a list of fields, the status bar. On egui; the docking and the detached windows come from `craft-ui` and
+//! a list of fields, the status bar, the kinds of file that open in a tab and their views. On egui; the docking and the detached windows come from `craft-ui` and
 //! `craft-window`, the menus from `craft-menu`.
 //!
 //! It depends on no crate of LabCraft (`cargo xtask layers`): it knows no command, no file and no language. The host
@@ -21,6 +21,7 @@ pub mod frame;
 pub mod fuzzy;
 pub mod icon;
 pub mod inspector;
+pub mod kinds;
 pub mod palette;
 mod planned;
 pub mod start;

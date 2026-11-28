@@ -579,6 +579,7 @@ impl Supervisor {
         let (selected, nodes, wires, terminals) = window.selection.clone();
         Shown {
             function: window.function.clone(),
+            type_file: window.type_file.clone(),
             kept: window.kept || (trapped && drawing.is_some()),
             drawing,
             drawing_generation,

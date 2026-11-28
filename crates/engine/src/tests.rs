@@ -180,6 +180,11 @@ fn session() -> (Session, Arc<Counting>) {
     (session, counting)
 }
 
+/// The tab of a function.
+fn tab(function: &str) -> crate::view::Opened {
+    crate::view::Opened::Function(function.to_owned())
+}
+
 fn ok(session: &mut Session, id: &str, params: Value) -> Value {
     match session.execute(id, &params) {
         Ok(value) => value,
@@ -811,7 +816,7 @@ fn the_viewer_opens_a_folder_of_the_project_and_shows_its_first_function() {
     let view = session.view();
     assert_eq!(
         (view.folder.as_deref(), view.main.function.as_deref(), view.opened.as_slice()),
-        (Some("."), Some("double"), ["double".to_owned()].as_slice())
+        (Some("."), Some("double"), [tab("double")].as_slice())
     );
     assert!(view.main.drawing.is_some() && !view.main.kept);
     let entry = ok(&mut session, "view.show_function", json!({ "function": "double" }));
@@ -924,7 +929,7 @@ fn view_open_shows_the_function_asked_for_and_draws_no_other() {
         session.open_on(asked.map(str::to_owned));
         ok(&mut session, "view.open", json!({ "folder": "." }));
         let view = session.view();
-        assert_eq!((view.main.function.as_deref(), view.opened.clone()), (Some(shown), vec![shown.to_owned()]), "{asked:?}");
+        assert_eq!((view.main.function.as_deref(), view.opened.clone()), (Some(shown), vec![tab(shown)]), "{asked:?}");
         assert_eq!(view.main.drawing.as_ref().map(|drawing| drawing.function.as_str()), Some(shown));
         assert_eq!(ANNOUNCED.with_borrow(Clone::clone), [shown], "{asked:?}");
         // Asked once: the next `view.open` shows the first function.
@@ -1417,16 +1422,13 @@ fn the_commands_of_the_window_keep_the_tabs_their_views_and_the_selection() {
     let state = ok(&mut session, "view.get_state", json!({}));
     assert_eq!(
         state,
-        json!({ "workspace": "edit", "windows": [{ "tabs": [{ "function": "b", "file": "b.lcf", "view": "diagram", "split": null }],
+        json!({ "workspace": "edit", "windows": [{ "tabs": [{ "kind": "function", "function": "b", "file": "b.lcf", "view": "diagram", "split": null }],
                 "shown": 0, "selection": { "nodes": [], "wires": [], "terminals": [] }, "zoom": null }], "gesture": null, "truncated": false })
     );
     // A preview takes the place of the preview before it; shown without `preview`, it stays.
     ok(&mut session, "view.show_function", json!({ "function": "c", "preview": true }));
     ok(&mut session, "view.show_function", json!({ "function": "double", "preview": true }));
-    assert_eq!(
-        (session.view().opened.clone(), session.view().preview.clone()),
-        (vec!["b".to_owned(), "double".to_owned()], Some("double".to_owned()))
-    );
+    assert_eq!((session.view().opened.clone(), session.view().preview.clone()), (vec![tab("b"), tab("double")], Some(tab("double"))));
     ok(&mut session, "view.show_function", json!({ "function": "double" }));
     assert_eq!(session.view().preview, None);
     ok(&mut session, "view.show_function", json!({ "function": "c", "preview": true }));
@@ -1581,7 +1583,7 @@ fn a_tab_detaches_into_a_window_of_its_own_and_docks_back() {
     // The tab shown takes its window with it: its drawing, its selection, its zoom; the project shows the one before it.
     assert_eq!(ok(&mut session, "view.detach", json!({ "function": "double" })), json!({ "shown": "c" }));
     let view = session.view();
-    assert_eq!((view.opened.clone(), view.main.function.clone()), (vec!["b".to_owned(), "c".to_owned()], Some("c".to_owned())));
+    assert_eq!((view.opened.clone(), view.main.function.clone()), (vec![tab("b"), tab("c")], Some("c".to_owned())));
     let detached = view.window_of("double").unwrap();
     assert!(view.is_detached("double") && Arc::ptr_eq(detached.drawing.as_ref().unwrap(), &drawing));
     assert!(view.main.drawing.is_some() && view.main.selection.is_empty());
@@ -1593,7 +1595,7 @@ fn a_tab_detaches_into_a_window_of_its_own_and_docks_back() {
     assert_eq!((&state["windows"][0]["zoom"], state["windows"].as_array().map(Vec::len)), (&json!(0.5), Some(2)));
     assert_eq!(
         state["windows"][1],
-        json!({ "tabs": [{ "function": "double", "file": "double.lcf", "view": "diagram", "split": null }], "shown": 0,
+        json!({ "tabs": [{ "kind": "function", "function": "double", "file": "double.lcf", "view": "diagram", "split": null }], "shown": 0,
                 "selection": { "nodes": ["y"], "wires": [], "terminals": [] }, "zoom": 2.0 })
     );
     // Detached again, it stays; a function without a tab, or unknown, is refused.
@@ -1610,7 +1612,7 @@ fn a_tab_detaches_into_a_window_of_its_own_and_docks_back() {
     ok(&mut session, "view.set_view", json!({ "function": "b", "view": "text" }));
     // Shown again, a detached function stays in its window and opens no tab.
     ok(&mut session, "view.show_function", json!({ "function": "b" }));
-    assert_eq!((session.view().opened.clone(), session.view().main.function.clone()), (vec!["c".to_owned()], Some("c".to_owned())));
+    assert_eq!((session.view().opened.clone(), session.view().main.function.clone()), (vec![tab("c")], Some("c".to_owned())));
     // The trace of a window is named by its function; a function in no window is refused.
     assert!(session.execute("view.open_trace", &json!({ "function": "b" })).is_ok());
     assert_eq!(error(&mut session, "view.open_trace", json!({ "function": "nowhere" })).code, "params.invalid");
@@ -1630,6 +1632,72 @@ fn a_tab_detaches_into_a_window_of_its_own_and_docks_back() {
     counting.memory.remove_file(Path::new("/p/c.lcf")).unwrap();
     session.files_changed();
     assert!(session.view().detached.is_empty() && session.view().opened == ["double"]);
+}
+
+/// The tab of a type (#360; ide.md 3): `view.show_file` opens it in the view `text` alone, the commands of the window
+/// name it by its file, and it closes when its file goes. Expected values worked out by hand from commands.md 6.7.
+#[test]
+fn a_type_opens_in_a_tab_of_its_own_named_by_its_file() {
+    use crate::view::Opened;
+    let (mut session, counting) = session();
+    counting.memory.put("/p/Volts.lct", "labcraft 1\n\ntype Volts = f64[V]\n");
+    counting.memory.put("/p/Other.lct", "labcraft 1\n\ntype Other = bool\n");
+    session.with_window();
+    ok(&mut session, "view.open", json!({ "folder": "." }));
+    let volts = || Opened::Type("Volts.lct".to_owned());
+    let other = || Opened::Type("Other.lct".to_owned());
+    // Shown: its tab after that of `double`, in the window of the project, with no drawing.
+    assert_eq!(ok(&mut session, "view.show_file", json!({ "file": "Volts.lct" })), json!({ "type": "Volts", "file": "Volts.lct" }));
+    let view = session.view();
+    assert_eq!(view.opened, [tab("double"), volts()]);
+    assert_eq!((view.main.function.as_deref(), view.main.type_file.as_deref()), (None, Some("Volts.lct")));
+    assert!(view.main.drawing.is_none());
+    let state = ok(&mut session, "view.get_state", json!({}));
+    assert_eq!(state["windows"][0]["tabs"][1], json!({ "kind": "type", "function": null, "file": "Volts.lct", "view": "text", "split": null }));
+    assert_eq!(state["windows"][0]["shown"], 1);
+    // Its one view is `text`.
+    let refused = error(&mut session, "view.set_view", json!({ "file": "Volts.lct", "view": "diagram" }));
+    assert_eq!((refused.code, refused.parameter.as_deref()), ("params.invalid", Some("view")));
+    let refused = error(&mut session, "view.set_view", json!({ "file": "Volts.lct", "view": "text", "split": "diagram" }));
+    assert_eq!((refused.code, refused.parameter.as_deref()), ("params.invalid", Some("split")));
+    ok(&mut session, "view.set_view", json!({ "file": "Volts.lct", "view": "text" }));
+    // A tab is named by `function` or by `file`, never both; a file of no function and no type is refused.
+    let both = error(&mut session, "view.set_view", json!({ "function": "double", "file": "Volts.lct", "view": "text" }));
+    assert_eq!(both.code, "params.invalid");
+    assert_eq!(error(&mut session, "view.show_file", json!({ "file": "Nowhere.lct" })).code, "params.invalid");
+    // The file of a function shows the function, in the tab it has.
+    ok(&mut session, "view.show_file", json!({ "file": "double.lcf" }));
+    assert_eq!((session.view().main.function.as_deref(), session.view().opened.len()), (Some("double"), 2));
+    // In preview, the next preview takes its place (ide.md 3).
+    ok(&mut session, "view.show_file", json!({ "file": "Other.lct", "preview": true }));
+    assert_eq!((session.view().opened.clone(), session.view().preview.clone()), (vec![tab("double"), volts(), other()], Some(other())));
+    // Detached and docked back, by its file: the last tab, shown.
+    assert_eq!(ok(&mut session, "view.detach", json!({ "file": "Volts.lct" })), json!({ "shown": null }));
+    let view = session.view();
+    assert_eq!(view.opened, [tab("double"), other()]);
+    assert_eq!(view.detached.iter().map(|shown| shown.type_file.as_deref()).collect::<Vec<_>>(), [Some("Volts.lct")]);
+    assert!(view.has_type_tab("Volts.lct"));
+    ok(&mut session, "view.dock", json!({ "file": "Volts.lct" }));
+    let view = session.view();
+    assert_eq!((view.opened.clone(), view.main.type_file.clone()), (vec![tab("double"), other(), volts()], Some("Volts.lct".to_owned())));
+    assert!(view.detached.is_empty());
+    // Closed by its file: `Other` was not shown, `Volts` stays shown.
+    assert_eq!(ok(&mut session, "view.close_function", json!({ "file": "Other.lct" })), json!({ "shown": null }));
+    assert_eq!(session.view().opened, [tab("double"), volts()]);
+    // A text that does not read keeps its tab, named after its file, so that its errors can be fixed there.
+    counting.memory.put("/p/Volts.lct", "labcraft 1\n\ntype Volts =\n");
+    session.files_changed();
+    assert_eq!(session.view().opened, [tab("double"), volts()]);
+    assert!(session.view().types.iter().any(|listed| listed.name == "Volts" && listed.file == "Volts.lct"));
+    counting.memory.put("/p/Broken.lct", "labcraft 1\n\ntype\n");
+    session.files_changed();
+    assert_eq!(ok(&mut session, "view.show_file", json!({ "file": "Broken.lct" })), json!({ "type": "Broken", "file": "Broken.lct" }));
+    ok(&mut session, "view.close_function", json!({ "file": "Broken.lct" }));
+    // Its file gone, its tab closes, and the window of the project shows the first tab left.
+    counting.memory.remove_file(Path::new("/p/Volts.lct")).unwrap();
+    session.files_changed();
+    let view = session.view();
+    assert_eq!((view.opened.clone(), view.main.function.as_deref(), view.main.type_file.as_deref()), (vec![tab("double")], Some("double"), None));
 }
 
 /// `settings.get` and `settings.set` (commands.md 9.7): the project first for a key it may hold, `null` takes a key out,

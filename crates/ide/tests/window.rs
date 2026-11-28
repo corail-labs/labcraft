@@ -11,6 +11,7 @@ use std::sync::Arc;
 use egui::{FontData, FontFamily, Key, Modifiers};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
+use labcraft_engine::view::Opened;
 use labcraft_engine::{Config, Memory, Session, Shipped, Still};
 use labcraft_ide::{Host, Ide, Outward, Prefs, Reply, Snapshot, StartList};
 use labcraft_types::Limits;
@@ -203,7 +204,7 @@ fn a_click_in_project_shows_the_function_in_preview_and_the_next_preview_takes_i
     harness.run_steps(4);
     let view = harness.state().host.snapshot().view;
     assert_eq!(view.main.function.as_deref(), Some("helper"));
-    assert_eq!(view.preview.as_deref(), Some("helper"));
+    assert_eq!(view.preview, Some(Opened::Function("helper".to_owned())));
     assert_eq!(view.opened, ["main", "helper"]);
     // The next preview takes its place.
     harness.get_by_label("broken  (1 error)").click();
@@ -214,7 +215,7 @@ fn a_click_in_project_shows_the_function_in_preview_and_the_next_preview_takes_i
 }
 
 /// `labcraft FILE` (cli.md 8): the function of the file in a tab that stays, as a double click opens it, even after a
-/// preview; a type, whose file has no tab yet, and a file that is no function of the project, are said.
+/// preview; a type in its tab too (#360); a file that is no function and no type of the project is said.
 #[test]
 fn a_file_given_shows_its_function_in_a_tab_that_stays() {
     let mut harness = harness(fake_with(&[
@@ -229,17 +230,132 @@ fn a_file_given_shows_its_function_in_a_tab_that_stays() {
     let view = harness.state().host.snapshot().view;
     assert_eq!(view.main.function.as_deref(), Some("power.check_power"));
     // Its tab stays; the preview of `helper` stays one, until the next preview (ide.md 3).
-    assert_eq!(view.preview.as_deref(), Some("helper"));
+    assert_eq!(view.preview, Some(Opened::Function("helper".to_owned())));
     assert_eq!(view.opened, ["main", "helper", "power.check_power"]);
-    for (file, said) in [
-        ("Volts.lct", "The type `Volts` is defined in `Volts.lct`, which has no tab yet"),
-        ("nowhere.lcf", "`nowhere.lcf` is no function of the project"),
-    ] {
-        let state = harness.state_mut();
-        state.ide.show_file(&state.host, file);
-        harness.run_steps(4);
-        assert!(harness.query_by_label_contains(said).is_some(), "{said}");
+    let state = harness.state_mut();
+    state.ide.show_file(&state.host, "Volts.lct");
+    harness.run_steps(4);
+    let view = harness.state().host.snapshot().view;
+    assert_eq!(view.main.type_file.as_deref(), Some("Volts.lct"));
+    assert_eq!(view.opened.last(), Some(&Opened::Type("Volts.lct".to_owned())));
+    let state = harness.state_mut();
+    state.ide.show_file(&state.host, "nowhere.lcf");
+    harness.run_steps(4);
+    let said = "`nowhere.lcf` is no function and no type of the project";
+    assert!(harness.query_by_label_contains(said).is_some(), "{said}");
+}
+
+const VOLTS: &str = "labcraft 1\n\ntype Volts = f64[V]\n";
+
+/// A type opened from `Project` (#360): its tab, named after it, shows its text in the view `Text` alone; a change typed
+/// there is written to its `.lct` after the pause, as for a function (commands.md 9.1).
+#[test]
+fn a_type_opens_from_project_in_a_tab_that_shows_and_writes_its_text() {
+    let mut harness = harness(fake_with(&[("/p/Volts.lct", VOLTS)]));
+    harness.get_by_label("type Volts").click();
+    harness.run_steps(4);
+    let view = harness.state().host.snapshot().view;
+    assert_eq!(view.main.type_file.as_deref(), Some("Volts.lct"));
+    assert_eq!(view.opened, [Opened::Function("main".to_owned()), Opened::Type("Volts.lct".to_owned())]);
+    // Its tab, its one view, and its text.
+    assert!(harness.query_all_by_label("Volts").count() >= 1, "the tab is named after the type");
+    assert!(harness.query_by_label("Diagram").is_none() && harness.query_by_label("Block").is_none(), "no other view");
+    harness.get_by_label("Text of Volts.lct").click();
+    harness.run_steps(1);
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::End);
+    harness.run_steps(1);
+    harness.get_by_label("Text of Volts.lct").type_text("\n// a note\n");
+    harness.run_steps(5);
+    assert_eq!(file(&harness, "/p/Volts.lct"), Some(format!("{VOLTS}\n// a note\n")));
+    shot(&mut harness, "type-tab");
+}
+
+/// A type with an error has it in `Problems`, and a click there opens its tab (#360).
+#[test]
+fn the_error_of_a_type_is_in_problems_and_opens_its_tab() {
+    let mut harness = harness(fake_with(&[("/p/Bad.lct", "labcraft 1\n\ntype Bad = nowhere\n")]));
+    let problem = harness.query_all_by_label_contains("Bad.lct").count();
+    assert!(problem >= 1, "the error of `Bad.lct` is listed");
+    let report = harness.state().host.snapshot().view.report.clone().unwrap();
+    let error = report.diagnostics().iter().find(|diagnostic| diagnostic.file == "Bad.lct").unwrap();
+    harness.get_by_label_contains(&format!("{}:", error.code().as_str())).click();
+    harness.run_steps(4);
+    assert_eq!(harness.state().host.snapshot().view.main.type_file.as_deref(), Some("Bad.lct"));
+    assert!(harness.query_by_label("Text of Bad.lct").is_some());
+}
+
+/// Go to definition on a type, from the view `Text` of a function, opens the tab of the type (#360).
+#[test]
+fn f12_on_a_type_opens_its_tab() {
+    let uses = "labcraft 1\n\nfn uses(x: Volts) -> (y: Volts) {\n    y = x\n}\n";
+    let mut harness = harness(fake_with(&[("/p/Volts.lct", VOLTS), ("/p/uses.lcf", uses)]));
+    harness.state().host.session.borrow_mut().execute("view.show_function", &json!({ "function": "uses" })).unwrap();
+    harness.state().host.session.borrow_mut().execute("view.set_view", &json!({ "function": "uses", "view": "text" })).unwrap();
+    harness.run_steps(4);
+    harness.get_by_label("Text of uses.lcf").click();
+    harness.run_steps(1);
+    // On `Volts` of `fn uses(x: Volts)`: line 2, column 12.
+    cursor_to(&mut harness, 2, 12);
+    harness.key_press(Key::F12);
+    harness.run_steps(4);
+    assert_eq!(harness.state().host.snapshot().view.main.type_file.as_deref(), Some("Volts.lct"));
+}
+
+/// The tab of a type detaches into a window of its own and docks back, as that of a function; Ctrl+W closes it (#360;
+/// decision of the owner: detached as a function is).
+#[test]
+fn the_tab_of_a_type_detaches_docks_and_closes() {
+    let mut harness = harness(fake_with(&[("/p/Volts.lct", VOLTS)]));
+    let volts = || Opened::Type("Volts.lct".to_owned());
+    run_in_palette(&mut harness, "view.show_file {\"file\": \"Volts.lct\"}");
+    run_in_palette(&mut harness, "view.detach {\"file\": \"Volts.lct\"}");
+    harness.run_steps(4);
+    let view = harness.state().host.snapshot().view;
+    assert!(view.has_type_tab("Volts.lct") && view.opened == ["main"], "{:?}", view.opened);
+    assert!(harness.query_by_label("Text of Volts.lct").is_some(), "the detached window shows its text");
+    // A press in its window gives it focus: Ctrl+W there closes its tab, not the tab of `main`.
+    let place = harness.state().ide.prefs().detached.unwrap().rect;
+    let centre = egui::pos2(place[0] + place[2] / 2.0, place[1] + place[3] / 2.0);
+    harness.hover_at(centre);
+    for pressed in [true, false] {
+        harness.event(egui::Event::PointerButton { pos: centre, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::NONE });
     }
+    harness.run_steps(3);
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::W);
+    harness.run_steps(4);
+    let view = harness.state().host.snapshot().view;
+    assert!(!view.has_type_tab("Volts.lct") && view.opened == ["main"], "{:?}", view.opened);
+    run_in_palette(&mut harness, "view.show_file {\"file\": \"Volts.lct\"}");
+    run_in_palette(&mut harness, "view.detach {\"file\": \"Volts.lct\"}");
+    run_in_palette(&mut harness, "view.dock {\"file\": \"Volts.lct\"}");
+    harness.run_steps(4);
+    let view = harness.state().host.snapshot().view;
+    assert_eq!((view.opened.last(), view.main.type_file.as_deref()), (Some(&volts()), Some("Volts.lct")));
+    assert!(view.detached.is_empty());
+    // Ctrl+W closes the tab shown, a type as a function.
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::W);
+    harness.run_steps(4);
+    assert_eq!(harness.state().host.snapshot().view.opened, ["main"]);
+}
+
+/// The tab of a type renamed takes its new name (`type.rename`), and closes with its file (#360).
+#[test]
+fn the_tab_of_a_type_follows_its_rename_and_closes_with_its_file() {
+    let mut harness = harness(fake_with(&[("/p/Volts.lct", VOLTS)]));
+    harness.get_by_label("type Volts").click();
+    harness.run_steps(4);
+    harness.state().host.session.borrow_mut().execute("type.rename", &json!({ "file": "Volts.lct", "name": "Potential" })).unwrap();
+    harness.run_steps(4);
+    let view = harness.state().host.snapshot().view;
+    assert_eq!(view.main.type_file.as_deref(), Some("Potential.lct"));
+    assert!(harness.query_all_by_label("Potential").count() >= 1, "the tab takes the new name");
+    harness.state().host.session.borrow_mut().execute("file.delete", &json!({ "path": "Potential.lct" })).unwrap();
+    // The app reads the folder again when its files change.
+    harness.state().host.session.borrow_mut().files_changed();
+    harness.run_steps(4);
+    let view = harness.state().host.snapshot().view;
+    assert_eq!(view.opened, ["main"]);
+    assert!(harness.query_by_label("Text of Potential.lct").is_none());
 }
 
 #[test]

@@ -23,7 +23,6 @@
 #![forbid(unsafe_code)]
 
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
 use std::sync::Arc;
 
 use craft_keymap::{Active, CommandRef, Keymap, Platform};
@@ -33,6 +32,7 @@ use craft_ui::docking::{
 };
 use egui::{FontId, RichText};
 use kit_shell::icon::{self, Icon};
+use kit_shell::kinds::{self, Kinds};
 use kit_shell::palette::{self, Chosen, Palette};
 use kit_shell::start::{self, Example, Recent};
 use kit_shell::status::Segment;
@@ -42,8 +42,8 @@ use kit_shell::{Card, Planned};
 use labcraft_editor::{Canvas, Intent, Selection, Shown, Step, Theme};
 use labcraft_engine::settings::{self as keyed, Stores, Values};
 use labcraft_engine::view::{
-    Published, Shown as WindowShown, Tab, ViewKind,
-    window::{file_of_tab, tab_of},
+    Opened, Published, Shown as WindowShown, Tab, ViewKind, views_of,
+    window::{file_of_opened, file_of_tab, tab_of},
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -231,7 +231,7 @@ struct History {
 /// A tab moved or closed by a gesture on the dock, asked of the session: the dock leaves it where the gesture put it
 /// until the view the window reads shows it done, not only until the session answers, which can come before.
 struct Placing {
-    function: String,
+    tab: Opened,
     /// `view.detach`, `view.dock` or `view.close_function`.
     id: &'static str,
     reply: Reply,
@@ -241,8 +241,8 @@ struct Placing {
 impl Placing {
     /// Whether the view shows the request done.
     fn done(&self, view: &Published) -> bool {
-        let opened = view.opened.contains(&self.function);
-        let detached = view.is_detached(&self.function);
+        let opened = view.opened.contains(&self.tab);
+        let detached = view.is_tab_detached(&self.tab);
         match self.id {
             "view.detach" => detached,
             "view.dock" => opened && !detached,
@@ -302,8 +302,8 @@ pub struct Ide {
     keymap: Keymap,
     dispatcher: craft_keymap::egui::Dispatcher,
     palette: Palette,
-    /// The detached function whose window the command palette opened in; none for the window of the project.
-    palette_in: Option<String>,
+    /// The detached tab whose window the command palette opened in; none for the window of the project.
+    palette_in: Option<Opened>,
     card: Card,
     frame: craft_window::Frame,
     /// The look given to egui last (`appearance.look`).
@@ -337,24 +337,26 @@ pub struct Ide {
     /// The field of "Rename" in `Project`, and the answer it waits for (ide.md 4).
     renaming: panels::Renaming,
     renamed: Option<Reply>,
-    /// A function created, by its file: shown once the session lists it.
+    /// A function or a type created, by its file: shown once the session lists it.
     open_created: Option<String>,
-    /// The function asked for by a click on its tab, until the session shows it.
-    asking_show: Option<(String, Reply)>,
-    /// The function shown that the dock last brought to the front.
-    brought: Option<String>,
-    /// The detached function whose window has focus (decision of the owner, 2026-11-16): the keys, the command palette
+    /// The kinds of file that open in a tab, and their views (ide.md 3; #364).
+    kinds: Kinds<ViewKind>,
+    /// The tab asked for by a click on it, until the session shows it.
+    asking_show: Option<(Opened, Reply)>,
+    /// The tab shown that the dock last brought to the front.
+    brought: Option<Opened>,
+    /// The detached tab whose window has focus (decision of the owner, 2026-11-16): the keys, the command palette
     /// and the commands that take the function shown act on it. None for the window of the project.
-    focus: Option<String>,
+    focus: Option<Opened>,
     /// Whether the window of the project had focus at the frame before: it gives it back to the window of the project.
     root_focused: bool,
     /// The detached functions asked of the session by a gesture on the dock, until it answers: the dock leaves them
     /// where the gesture put them.
     placing: Vec<Placing>,
     /// The detached window to bring to the front.
-    raise: Option<String>,
+    raise: Option<Opened>,
     /// The detached windows drawn as windows of the system at the last frame.
-    native: HashSet<String>,
+    native: HashSet<Opened>,
     /// The place of each detached window at the frame before, by the id of its floating window: the one that moves is
     /// the place kept for the next one.
     places_seen: HashMap<u64, Place>,
@@ -472,6 +474,7 @@ impl Ide {
             renamed: None,
             creating: None,
             open_created: None,
+            kinds: kinds(),
             asking_show: None,
             brought: None,
             focus: None,
@@ -531,7 +534,7 @@ impl Ide {
 
     /// The detached function whose window has focus, if it still is detached: the window of the project otherwise.
     pub fn focused(&self, view: &Published) -> Option<String> {
-        self.focus.clone().filter(|function| view.is_detached(function))
+        self.focus.as_ref().and_then(Opened::function).filter(|function| view.is_detached(function)).map(str::to_owned)
     }
 
     /// The questions about the agents attached that wait for the user, as the app holds them (ide.md 8).
@@ -713,10 +716,7 @@ impl Ide {
 
     /// What the window that has focus shows: its detached window, else the window of the project.
     fn target<'a>(&self, view: &'a Published) -> &'a WindowShown {
-        self.focus
-            .as_deref()
-            .and_then(|function| view.detached.iter().find(|shown| shown.function.as_deref() == Some(function)))
-            .unwrap_or(&view.main)
+        self.focus.as_ref().and_then(|tab| view.detached.iter().find(|shown| shown.shows(tab))).unwrap_or(&view.main)
     }
 
     /// The commands of the keys pressed in the viewport of `ctx`: the window of the project, or a detached window of the
@@ -943,7 +943,7 @@ impl Ide {
         }
         // The list of quick insertion opened in a window of the system is drawn there (`Content::window_drawn`): its
         // place is in the frame of that window.
-        let quick_elsewhere = self.quick.as_ref().is_some_and(|list| self.native.contains(&list.function));
+        let quick_elsewhere = self.quick.as_ref().is_some_and(|list| self.native.contains(&Opened::Function(list.function.clone())));
         if let Some(host) = host
             && !quick_elsewhere
         {
@@ -952,14 +952,14 @@ impl Ide {
         if let Some(host) = host {
             self.show_types(ui.ctx(), host, &view);
         }
-        let values_elsewhere = self.values.as_ref().is_some_and(|list| self.native.contains(&list.function));
+        let values_elsewhere = self.values.as_ref().is_some_and(|list| self.native.contains(&Opened::Function(list.function.clone())));
         if let Some(host) = host
             && !values_elsewhere
         {
             self.show_values(ui.ctx(), host);
         }
         // The palette opened in a window of the system is drawn there (`Content::window_drawn`).
-        let elsewhere = self.palette_in.as_ref().is_some_and(|function| self.native.contains(function));
+        let elsewhere = self.palette_in.as_ref().is_some_and(|tab| self.native.contains(tab));
         if !elsewhere && let Some(chosen) = self.palette.show(ui.ctx(), &entries) {
             // A command chosen with the mouse acts on the window the palette opened in, though the click moved the focus.
             self.focus.clone_from(&self.palette_in);
@@ -1004,10 +1004,10 @@ impl Ide {
         match self.agent_view.show_notice(ctx, self.now, undoable, notice_corner) {
             Some(agent_view::Clicked::Show(function)) => {
                 if view.is_detached(&function) {
-                    self.raise = Some(function.clone());
+                    self.raise = Some(Opened::Function(function.clone()));
                 } else if view.main.function.as_deref() != Some(function.as_str()) {
                     let reply = host.send("view.show_function", json!({ "function": function }));
-                    self.asking_show = Some((function.clone(), reply));
+                    self.asking_show = Some((Opened::Function(function.clone()), reply));
                 }
                 if let Some(touched) = self.agent_view.notice.as_ref().and_then(|notice| notice.touched.clone()) {
                     self.agent_view.again = Some((function, touched));
@@ -1026,8 +1026,8 @@ impl Ide {
     fn say_gesture(&mut self, ctx: &egui::Context, host: Option<&dyn Host>, view: &Published) {
         // The text of a tab closed is kept, but no field shows it: it holds nothing.
         let open = |file: &str| {
-            let detached = view.detached.iter().filter_map(|shown| shown.function.as_deref());
-            view.opened.iter().map(String::as_str).chain(detached).any(|function| file_of_tab(view, function) == Some(file))
+            let detached = view.detached.iter().filter_map(WindowShown::tab);
+            view.opened.iter().cloned().chain(detached).any(|tab| file_of_opened(view, &tab) == Some(file))
         };
         // Taken in every frame, so that what a field said in one frame never counts in the next.
         let inspector = kit_shell::inspector::take_typing(ctx);
@@ -1055,9 +1055,9 @@ impl Ide {
             // The detached window under the press, its bar and its tab included, the one in front first: one that
             // floats in this window (the web); a window of the system takes its own focus (`Content::window_drawn`).
             self.focus = self.workspace.layout.floating.iter().rev().filter(|window| !window.minimized).find_map(|window| {
-                let function = window.panels().find_map(Pane::function).filter(|function| !self.native.contains(*function))?;
+                let tab = window.panels().find_map(Pane::tab).filter(|tab| !self.native.contains(tab))?;
                 let [x, y, width, height] = window.rect;
-                egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(width, height)).contains(at).then(|| function.to_owned())
+                egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(width, height)).contains(at).then_some(tab)
             });
         } else if focused && !self.root_focused {
             self.focus = None;
@@ -1066,7 +1066,7 @@ impl Ide {
     }
 
     fn open_palette(&mut self, view: &Published) {
-        self.palette_in = self.focused(view);
+        self.palette_in = self.focus.clone().filter(|tab| view.is_tab_detached(tab));
         self.palette.open();
     }
 
@@ -1146,15 +1146,13 @@ impl Ide {
             self.creating = None;
             match answer {
                 Ok(result) => {
-                    // A type opens in no tab before the view `Text` (step 7).
-                    if !self.new_function.is_type {
-                        self.open_created = result
-                            .get("files")
-                            .and_then(|files| files.get(0))
-                            .and_then(|file| file.get("file"))
-                            .and_then(Value::as_str)
-                            .map(str::to_owned);
-                    }
+                    // A function opens in its tab, and so does a type, in the view `Text`.
+                    self.open_created = result
+                        .get("files")
+                        .and_then(|files| files.get(0))
+                        .and_then(|file| file.get("file"))
+                        .and_then(Value::as_str)
+                        .map(str::to_owned);
                     self.new_function.close();
                 }
                 Err(error) => self.new_function.refused(&error.message),
@@ -1168,13 +1166,17 @@ impl Ide {
                 Err(error) => self.renaming.refused(&error.message),
             }
         }
-        if let Some(file) = &self.open_created
-            && let Some(listed) = view.functions.iter().find(|listed| listed.file == *file)
-        {
-            let function = listed.function.clone();
-            self.open_created = None;
-            let reply = host.send("view.show_function", json!({ "function": function }));
-            self.pending.push(("view.show_function".to_owned(), reply));
+        if let Some(file) = &self.open_created {
+            let tab = match view.functions.iter().find(|listed| listed.file == *file) {
+                Some(listed) => Some(Opened::Function(listed.function.clone())),
+                None => view.types.iter().any(|listed| listed.file == *file).then(|| Opened::Type(file.clone())),
+            };
+            if let Some(tab) = tab {
+                self.open_created = None;
+                let id = tab.show_command();
+                let reply = host.send(id, show_params(&tab, false));
+                self.pending.push((id.to_owned(), reply));
+            }
         }
         let mut failures = Vec::new();
         let mut take = |id: &str, reply: &Reply| match reply.take() {
@@ -1294,8 +1296,8 @@ impl Ide {
         for failure in failures {
             self.say(failure);
         }
-        if let Some((function, reply)) = &self.asking_show
-            && (reply.take().is_some() || view.main.function.as_deref() == Some(function.as_str()))
+        if let Some((tab, reply)) = &self.asking_show
+            && (reply.take().is_some() || view.main.tab().as_ref() == Some(tab))
         {
             self.asking_show = None;
         }
@@ -1354,31 +1356,31 @@ impl Ide {
         }
     }
 
-    /// Asks the session to detach, dock or close the tab of a function, as a gesture on the dock did.
-    fn place(&mut self, host: &dyn Host, id: &'static str, function: String) {
-        let reply = host.send(id, json!({ "function": function }));
-        self.placing.push(Placing { function, id, reply, answered: false });
+    /// Asks the session to detach, dock or close a tab, as a gesture on the dock did.
+    fn place(&mut self, host: &dyn Host, id: &'static str, tab: Opened) {
+        let reply = host.send(id, tab.params());
+        self.placing.push(Placing { tab, id, reply, answered: false });
     }
 
-    fn is_placing(&self, function: &str) -> bool {
-        self.placing.iter().any(|placing| placing.function == function)
+    fn is_placing(&self, tab: &Opened) -> bool {
+        self.placing.iter().any(|placing| placing.tab == *tab)
     }
 
-    /// The tabs of the dock follow the tabs of the session: a function opened has its tab among the tabs of the
-    /// project, a detached one its floating window, a tab closed goes, and the function shown is in front.
+    /// The tabs of the dock follow the tabs of the session: a function or a type opened has its tab among the tabs of
+    /// the project, a detached one its floating window, a tab closed goes, and the tab shown is in front.
     fn sync_tabs(&mut self, ctx: &egui::Context, view: &Published) {
-        let detached: Vec<String> = view.detached.iter().filter_map(|shown| shown.function.clone()).collect();
+        let detached: Vec<Opened> = view.detached.iter().filter_map(WindowShown::tab).collect();
         // A tab docked again by a command: out of its floating window, then among the tabs below.
-        for function in &view.opened {
-            let pane = Pane::Function(function.clone());
-            if !self.is_placing(function) && pane::is_floating(&self.workspace.layout, &pane) {
+        for tab in &view.opened {
+            let pane = Pane::of(tab);
+            if !self.is_placing(tab) && pane::is_floating(&self.workspace.layout, &pane) {
                 let _ = self.workspace.apply(Action::Close { panel: pane }, self.permissions());
             }
         }
-        for function in view.opened.iter().chain(&detached) {
-            let pane = Pane::Function(function.clone());
+        for tab in view.opened.iter().chain(&detached) {
+            let pane = Pane::of(tab);
             // A tab the user just closed stays closed while the session closes it.
-            if self.workspace.layout.contains(&pane) || self.is_placing(function) {
+            if self.workspace.layout.contains(&pane) || self.is_placing(tab) {
                 continue;
             }
             let beside = self.docked_function();
@@ -1391,11 +1393,11 @@ impl Ide {
             }
         }
         // A tab detached by a command: into a floating window, where the last one was (decision of the owner, 2026-11-16).
-        for function in &detached {
-            let pane = Pane::Function(function.clone());
-            if !self.is_placing(function) && !pane::is_floating(&self.workspace.layout, &pane) {
+        for tab in &detached {
+            let pane = Pane::of(tab);
+            if !self.is_placing(tab) && !pane::is_floating(&self.workspace.layout, &pane) {
                 self.float(ctx, pane);
-                self.raise = Some(function.clone());
+                self.raise = Some(tab.clone());
             }
         }
         let gone: Vec<Pane> = self
@@ -1403,7 +1405,7 @@ impl Ide {
             .layout
             .panels()
             .into_iter()
-            .filter(|pane| pane.function().is_some_and(|function| !view.opened.iter().chain(&detached).any(|open| open == function)))
+            .filter(|pane| pane.is_tab() && !view.opened.iter().chain(&detached).any(|open| pane.is(open)))
             .cloned()
             .collect();
         for pane in gone {
@@ -1413,26 +1415,32 @@ impl Ide {
             }
             let _ = self.workspace.apply(Action::Close { panel: pane }, self.permissions());
         }
-        self.workspace.hidden.retain(|(pane, _)| pane.function().is_none());
-        // The function shown comes to the front once, when the session shows it: after that, the start page or a panel
-        // the user brings in front of it stays there.
-        if self.asking_show.is_none() && self.brought != view.main.function {
-            self.brought.clone_from(&view.main.function);
-            if let Some(function) = &view.main.function {
-                let pane = Pane::Function(function.clone());
+        self.workspace.hidden.retain(|(pane, _)| !pane.is_tab());
+        // The tab shown comes to the front once, when the session shows it: after that, the start page or a panel the
+        // user brings in front of it stays there.
+        let brought = match &self.brought {
+            Some(tab) => view.main.shows(tab),
+            None => view.main.tab().is_none(),
+        };
+        if self.asking_show.is_none() && !brought {
+            let shown = view.main.tab();
+            self.brought.clone_from(&shown);
+            if let Some(tab) = &shown {
+                let pane = Pane::of(tab);
                 if self.workspace.layout.panel_state(&pane) == PanelState::Open {
                     let _ = self.workspace.apply(Action::Activate { panel: pane }, self.permissions());
                 }
             }
         }
         // A detached window asked for: to the front, with focus.
-        if let Some(function) = self.raise.take() {
-            let pane = Pane::Function(function.clone());
+        if let Some(tab) = self.raise.take() {
+            let pane = Pane::of(&tab);
             if let Some(_id) = pane::floating_window(&self.workspace.layout, &pane).map(|window| window.id) {
                 #[cfg(feature = "native-windows")]
                 ctx.send_viewport_cmd_to(DockArea::<Pane>::window_viewport(dock_id(), _id), egui::ViewportCommand::Focus);
                 let _ = self.workspace.apply(Action::Activate { panel: pane }, self.permissions());
-                self.focus = Some(function);
+                // The keys and the commands that take the tab shown act on it.
+                self.focus = Some(tab);
             }
         }
     }
@@ -1471,11 +1479,11 @@ impl Ide {
         }
     }
 
-    /// The last tab of a function among the tabs of the project is leaving them: the start page takes its place, so
+    /// The last tab of a file among the tabs of the project is leaving them: the start page takes its place, so
     /// that the centre of the window stays where the tabs open (ide.md 2).
     fn keep_centre(&mut self, pane: &Pane) {
         let layout = &self.workspace.layout;
-        let docked = layout.panels().into_iter().filter(|other| other.function().is_some() && !pane::is_floating(layout, other)).count();
+        let docked = layout.panels().into_iter().filter(|other| other.is_tab() && !pane::is_floating(layout, other)).count();
         if docked == 1 && !pane::is_floating(layout, pane) && !layout.contains(&Pane::Start) {
             let _ = self.workspace.apply(Action::Open { panel: Pane::Start, anchor: Some(pane.clone()) }, self.permissions());
         }
@@ -1492,8 +1500,7 @@ impl Ide {
         let same = |place: &Place, window: &Floating<Pane>| {
             place.rect == window.rect && place.native == window.native && place.monitor == window.monitor && place.monitor_size == window.monitor_size
         };
-        let detached =
-            || self.workspace.layout.floating.iter().filter(|window| !window.minimized && window.panels().any(|pane| pane.function().is_some()));
+        let detached = || self.workspace.layout.floating.iter().filter(|window| !window.minimized && window.panels().any(Pane::is_tab));
         // The window that moved, or that is new, since the frame before.
         let moved = detached().find(|window| !self.places_seen.get(&window.id).is_some_and(|seen| same(seen, window))).map(place_of);
         if moved.is_none() && self.places_seen.len() == detached().count() {
@@ -1636,7 +1643,9 @@ impl Ide {
                 keys::VALUES => ItemState { enabled: project, checked: Some(self.settings.values_shown) },
                 "history.undo" => ItemState { enabled: self.history.undo.is_some(), checked: None },
                 "history.redo" => ItemState { enabled: self.history.redo.is_some(), checked: None },
-                "view.close_function" | keys::FIT | "view.open_trace" | keys::OPEN_TRACE => ItemState { enabled: shown.is_some(), checked: None },
+                // The tab of a type shown closes too.
+                "view.close_function" => ItemState { enabled: shown.is_some() || self.target(view).type_file.is_some(), checked: None },
+                keys::FIT | "view.open_trace" | keys::OPEN_TRACE => ItemState { enabled: shown.is_some(), checked: None },
                 keys::SELECT_ALL
                 | keys::SELECT_UPSTREAM
                 | keys::SELECT_DOWNSTREAM
@@ -1700,9 +1709,10 @@ impl Ide {
 
     /// The status bar: the file shown, the last step; color by type, the zoom. Of the window that has focus.
     fn status(&self, view: &Published) -> (Vec<Segment>, Vec<Segment>) {
-        let shown = self.target(view).function.as_deref();
+        let target = self.target(view);
+        let shown = target.function.as_deref();
         let mut left = Vec::new();
-        if let Some(file) = shown.and_then(|function| file_of_tab(view, function)) {
+        if let Some(file) = shown.and_then(|function| file_of_tab(view, function)).or(target.type_file.as_deref()) {
             left.push(if self.in_memory {
                 Segment::new(format!("{file} · in memory")).hover("The page holds the project in memory: nothing leaves your browser")
             } else {
@@ -1804,42 +1814,36 @@ impl Ide {
         let Content { asked, chosen, commands, palette_chosen, .. } = content;
         // What the gestures on the dock changed: only when there were some.
         let moved = !output.actions.is_empty();
-        let before = if moved { self.functions_in_dock() } else { Vec::new() };
+        let before = if moved { self.tabs_in_dock() } else { Vec::new() };
         for action in output.actions {
             // A tab dragged out of the tabs of the project, into a window of its own.
             if let Action::Float { panel, .. }
             | Action::MoveGroup { panel, to: DockTarget::Float { .. } }
             | Action::MoveColumn { panel, to: DockTarget::Float { .. } } = &action
-                && panel.function().is_some()
+                && panel.is_tab()
             {
                 self.keep_centre(panel);
             }
-            match &action {
-                Action::Activate { panel: Pane::Function(function) }
-                    if view.main.function.as_deref() != Some(function.as_str()) && !view.is_detached(function) =>
-                {
-                    // A click on the title of a tab in preview leaves it in preview (ide.md 3): an edit or a double click keeps it.
-                    let params = if view.preview.as_deref() == Some(function.as_str()) {
-                        json!({ "function": function, "preview": true })
-                    } else {
-                        json!({ "function": function })
-                    };
-                    let reply = host.send("view.show_function", params);
-                    self.asking_show = Some((function.clone(), reply));
-                }
-                _ => {}
+            if let Action::Activate { panel } = &action
+                && let Some(tab) = panel.tab()
+                && view.main.tab().as_ref() != Some(&tab)
+                && !view.is_tab_detached(&tab)
+            {
+                // A click on the title of a tab in preview leaves it in preview (ide.md 3): an edit or a double click keeps it.
+                let reply = host.send(tab.show_command(), show_params(&tab, view.preview.as_ref() == Some(&tab)));
+                self.asking_show = Some((tab, reply));
             }
             if self.workspace.apply(action, self.permissions()).is_ok() {
                 self.prefs_changed = true;
             }
         }
-        // A tab of a function that the dock closed, by its ×, its menu, or the × of its window of the system (decision of
-        // the owner, 2026-11-16: closing a detached window closes the tab).
+        // A tab that the dock closed, by its ×, its menu, or the × of its window of the system (decision of the owner,
+        // 2026-11-16: closing a detached window closes the tab).
         if moved {
-            let after = self.functions_in_dock();
-            for function in before.into_iter().filter(|function| !after.contains(function)) {
-                if view.opened.contains(&function) || view.is_detached(&function) {
-                    self.place(host, "view.close_function", function);
+            let after = self.tabs_in_dock();
+            for tab in before.into_iter().filter(|tab| !after.contains(tab)) {
+                if view.opened.contains(&tab) || view.is_tab_detached(&tab) {
+                    self.place(host, "view.close_function", tab);
                 }
             }
             self.ask_placing(host, view);
@@ -1871,39 +1875,39 @@ impl Ide {
         }
     }
 
-    /// The functions whose tab is in the dock, docked or floating.
-    fn functions_in_dock(&self) -> Vec<String> {
-        self.workspace.layout.panels().into_iter().filter_map(|pane| pane.function().map(str::to_owned)).collect()
+    /// The tabs of functions and of types in the dock, docked or floating.
+    fn tabs_in_dock(&self) -> Vec<Opened> {
+        self.workspace.layout.panels().into_iter().filter_map(Pane::tab).collect()
     }
 
-    /// The tab of a function among the tabs of the project, not in a window of its own: where a new tab goes.
+    /// A tab of a file among the tabs of the project, not in a window of its own: where a new tab goes.
     fn docked_function(&self) -> Option<Pane> {
         let layout = &self.workspace.layout;
-        layout.panels().into_iter().find(|pane| pane.function().is_some() && !pane::is_floating(layout, pane)).cloned()
+        layout.panels().into_iter().find(|pane| pane.is_tab() && !pane::is_floating(layout, pane)).cloned()
     }
 
     /// A tab that the user dragged out of the dock, or back into it, asks the session to detach or to dock it.
     fn ask_placing(&mut self, host: &dyn Host, view: &Published) {
-        let functions: Vec<(String, bool)> = self
+        let tabs: Vec<(Opened, bool)> = self
             .workspace
             .layout
             .panels()
             .into_iter()
-            .filter_map(|pane| pane.function().map(|function| (function.to_owned(), pane::is_floating(&self.workspace.layout, pane))))
+            .filter_map(|pane| pane.tab().map(|tab| (tab, pane::is_floating(&self.workspace.layout, pane))))
             .collect();
-        for (function, floating) in functions {
-            if self.is_placing(&function) {
+        for (tab, floating) in tabs {
+            if self.is_placing(&tab) {
                 continue;
             }
-            let id = match (floating, view.is_detached(&function)) {
-                (true, false) if view.opened.contains(&function) => "view.detach",
+            let id = match (floating, view.is_tab_detached(&tab)) {
+                (true, false) if view.opened.contains(&tab) => "view.detach",
                 (false, true) => "view.dock",
                 _ => continue,
             };
             if id == "view.detach" {
-                self.focus = Some(function.clone());
+                self.focus = Some(tab.clone());
             }
-            self.place(host, id, function);
+            self.place(host, id, tab);
         }
     }
 
@@ -1912,7 +1916,7 @@ impl Ide {
             panels::Asked::Show { function, preview } => {
                 // A detached function comes to the front in its window.
                 if view.is_detached(&function) {
-                    self.raise = Some(function);
+                    self.raise = Some(Opened::Function(function));
                     return;
                 }
                 // Asked again, it comes to the front again, even when it is the function shown.
@@ -1930,6 +1934,26 @@ impl Ide {
                     editing.reveal = Some(editing.place_of(line, column));
                 }
                 self.panel_asked(panels::Asked::Show { function, preview: false }, host, view, outward);
+            }
+            panels::Asked::ShowFile { file, preview } => {
+                let tab = Opened::Type(file);
+                // A detached type comes to the front in its window.
+                if view.is_tab_detached(&tab) {
+                    self.raise = Some(tab);
+                    return;
+                }
+                // Asked again, it comes to the front again, even when it is the tab shown.
+                self.brought = None;
+                self.run(CommandRef::with_params("view.show_file", show_params(&tab, preview)), host, view, outward);
+            }
+            // A place of a type: its view Text is the one it has.
+            panels::Asked::ShowTypeAt { file, at } => {
+                if let Some((line, column)) = at
+                    && let Some(editing) = self.texts.get_mut(&file)
+                {
+                    editing.reveal = Some(editing.place_of(line, column));
+                }
+                self.panel_asked(panels::Asked::ShowFile { file, preview: false }, host, view, outward);
             }
             panels::Asked::Command(id, params) => self.run(CommandRef::with_params(id, params), host, view, outward),
             panels::Asked::Window(id) => self.run(CommandRef::new(id), host, view, outward),
@@ -2043,21 +2067,20 @@ impl Ide {
         self.ask_move(host, &view, function, nodes, by);
     }
 
-    /// Shows the function of `file`, from the root of the project, its folders joined by `/`, in a tab that stays, as a
-    /// double click does (`labcraft FILE`, cli.md 8): its window, when it has one of its own. A type, whose file has no
-    /// tab yet, and a file that is no function of the project, are said.
+    /// Shows the function or the type of `file`, from the root of the project, its folders joined by `/`, in a tab that
+    /// stays, as a double click does (`labcraft FILE`, cli.md 8): its window, when it has one of its own. A file that is
+    /// no function and no type of the project is said.
     pub fn show_file(&mut self, host: &dyn Host, file: &str) {
         let view = host.snapshot().view;
+        let mut outward = Vec::new();
         match function_of_file(file) {
             Some(function) if view.functions.iter().any(|listed| listed.function == function) => {
-                let mut outward = Vec::new();
                 self.panel_asked(panels::Asked::Show { function, preview: false }, Some(host), &view, &mut outward);
             }
-            _ if Path::new(file).extension().is_some_and(|extension| extension == "lct") => {
-                let name = Path::new(file).file_stem().map_or_else(|| file.to_owned(), |stem| stem.to_string_lossy().into_owned());
-                self.say(no_tab(&name, file));
+            _ if view.types.iter().any(|listed| listed.file == file) => {
+                self.panel_asked(panels::Asked::ShowFile { file: file.to_owned(), preview: false }, Some(host), &view, &mut outward);
             }
-            _ => self.say(format!("`{file}` is no function of the project")),
+            _ => self.say(format!("`{file}` is no function and no type of the project")),
         }
     }
 
@@ -2342,6 +2365,10 @@ impl Ide {
         if let Some(file) = &self.text_focus {
             return Some(file.clone());
         }
+        // The tab of a type shown is its text.
+        if let Some(file) = self.target(view).type_file.as_ref().filter(|_| shown.is_none()) {
+            return Some(file.clone()).filter(|file| self.texts.contains_key(file));
+        }
         let function = shown?;
         let tab = tab_of(view, function);
         let texts = tab.view == ViewKind::Text || tab.split == Some(ViewKind::Text);
@@ -2606,7 +2633,7 @@ impl Ide {
             // typed is written.
             keys::FORMAT => {
                 let (Some(host), Some(file)) = (host, self.text_file(view, shown.as_deref())) else {
-                    self.say("Format file: show the view Text of a function");
+                    self.say("Format file: show the view Text of a function, or a type");
                     return;
                 };
                 if let Some(why) = self.texts.get_mut(&file).and_then(|editing| editing.format(host)) {
@@ -2724,8 +2751,8 @@ impl Ide {
                 self.prefs_changed = true;
                 if let Some(host) = host {
                     // Asked by the dock: it leaves them where it put them until the session answers.
-                    for function in view.detached.iter().filter_map(|shown| shown.function.clone()) {
-                        self.place(host, "view.dock", function);
+                    for tab in view.detached.iter().filter_map(WindowShown::tab) {
+                        self.place(host, "view.dock", tab);
                     }
                 }
             }
@@ -2735,11 +2762,16 @@ impl Ide {
                     return;
                 };
                 // What the window fills in: the function shown, and the other state of a toggle.
-                if matches!(id.as_str(), "view.close_function" | "view.set_view" | "view.detach" | "view.dock" | "view.open_trace")
-                    && !params.contains_key("function")
-                    && let Some(function) = &shown
-                {
-                    params.insert("function".to_owned(), json!(function));
+                let names_tab = matches!(id.as_str(), "view.close_function" | "view.set_view" | "view.detach" | "view.dock" | "view.open_trace");
+                if names_tab && !params.contains_key("function") && !params.contains_key("file") {
+                    if let Some(function) = &shown {
+                        params.insert("function".to_owned(), json!(function));
+                    } else if id != "view.open_trace"
+                        && let Some(file) = &self.target(view).type_file
+                    {
+                        // The tab of a type shown, by its file.
+                        params.insert("file".to_owned(), json!(file));
+                    }
                 }
                 if id == "view.set_standard_view" {
                     let on = params.get("on").and_then(Value::as_bool).unwrap_or(!view.standard_everywhere);
@@ -2892,9 +2924,35 @@ const EDITS: &[&str] = &[
     "block.reset",
 ];
 
+/// The kinds of file that open in a tab (ide.md 3; #364): a function, with the views of the session for it, and a
+/// type, with its view `Text` alone; each view with its icon and what its button says.
+fn kinds() -> Kinds<ViewKind> {
+    let view = |id: &ViewKind| {
+        let (icon, hover) = match id {
+            ViewKind::Diagram => (Icon::Diagram, "Diagram"),
+            ViewKind::Text => (Icon::Text, "Text"),
+            ViewKind::Block => (Icon::Block, "Block"),
+        };
+        kinds::View { id: *id, icon, hover }
+    };
+    let mut kinds = Kinds::new();
+    kinds.add("lcf", views_of(&Opened::Function(String::new())).iter().map(view).collect());
+    kinds.add("lct", views_of(&Opened::Type(String::new())).iter().map(view).collect());
+    kinds
+}
+
 /// The file of a function, as the session lists it.
 fn file_of(view: &Published, function: &str) -> Option<String> {
     view.functions.iter().find(|listed| listed.function == function).map(|listed| listed.file.clone())
+}
+
+/// Its parameters, the tab in preview or not (ide.md 3).
+fn show_params(tab: &Opened, preview: bool) -> Value {
+    let mut params = tab.params();
+    if preview && let Some(object) = params.as_object_mut() {
+        object.insert("preview".to_owned(), Value::Bool(true));
+    }
+    params
 }
 
 /// The first error of a file in the report, which `Problems` lists in that order (after the error of a text typed that
@@ -3038,8 +3096,8 @@ enum Going {
     Here(kit_text::lsp_types::Position),
     /// Another function of the project: its tab.
     Function(String),
-    /// A type, whose `.lct` has no tab yet.
-    Type { name: String, file: String },
+    /// A type of the project: its tab, in the view `Text`.
+    Type { file: String },
 }
 
 fn going(view: &Published, from: &str, found: kit_text::lsp_types::GotoDefinitionResponse) -> Option<Going> {
@@ -3056,7 +3114,7 @@ fn going(view: &Published, from: &str, found: kit_text::lsp_types::GotoDefinitio
     if let Some(listed) = view.functions.iter().find(|listed| listed.file == file) {
         return Some(Going::Function(listed.function.clone()));
     }
-    view.types.iter().find(|listed| listed.file == file).map(|listed| Going::Type { name: listed.name.clone(), file: listed.file.clone() })
+    view.types.iter().find(|listed| listed.file == file).map(|listed| Going::Type { file: listed.file.clone() })
 }
 
 /// The function of the `.lcf` file at `file`, from the root of the project, its folders joined by `/`, named as the
@@ -3064,10 +3122,6 @@ fn going(view: &Published, from: &str, found: kit_text::lsp_types::GotoDefinitio
 pub fn function_of_file(file: &str) -> Option<String> {
     let name = file.strip_suffix(".lcf")?;
     (!name.is_empty() && name.split('/').all(|part| !part.is_empty())).then(|| name.replace('/', "."))
-}
-
-fn no_tab(name: &str, file: &str) -> String {
-    format!("The type `{name}` is defined in `{file}`, which has no tab yet")
 }
 
 /// What the dock draws in each pane, and what the windows of the system asked for while it drew them.
@@ -3080,8 +3134,8 @@ struct Content<'a> {
     entries: &'a [palette::Entry],
     asked: Vec<panels::Asked>,
     chosen: Option<start::Chosen>,
-    /// The detached function whose window of the system is being drawn: `window_drawn` closes its pass.
-    drawing: Option<String>,
+    /// The detached tab whose window of the system is being drawn: `window_drawn` closes its pass.
+    drawing: Option<Opened>,
     /// The keys of a window of the system, run once the dock is drawn, and what its palette chose.
     commands: Vec<CommandRef>,
     palette_chosen: Option<Chosen>,
@@ -3092,7 +3146,15 @@ impl DockContent<Pane> for Content<'_> {
         // The panels have a margin; the tab of a function gives its canvas the whole of it.
         match pane {
             Pane::Function(function) if pane::is_floating(&self.ide.workspace.layout, pane) => self.detached(ui, function),
-            Pane::Function(_) => self.body_inside(ui, pane),
+            Pane::Type(file) if pane::is_floating(&self.ide.workspace.layout, pane) => {
+                if ui.ctx().viewport_id() != egui::ViewportId::ROOT {
+                    self.drawing = Some(Opened::Type(file.clone()));
+                    self.ide.native.insert(Opened::Type(file.clone()));
+                }
+                let asked = self.type_tab(ui, file, true);
+                self.asked.extend(asked);
+            }
+            Pane::Function(_) | Pane::Type(_) => self.body_inside(ui, pane),
             _ => {
                 egui::Frame::new().inner_margin(egui::Margin::symmetric(10, 8)).show(ui, |ui| self.body_inside(ui, pane));
             }
@@ -3106,33 +3168,44 @@ impl DockContent<Pane> for Content<'_> {
     fn label(&mut self, _ui: &egui::Ui, pane: &Pane, logical: &str, _font: &FontId, _color: egui::Color32) -> egui::WidgetText {
         // A tab in preview has its title in italics (ide.md 3); one that an agent edited while it was not shown, a dot
         // (ide.md 8).
-        let Pane::Function(function) = pane else { return logical.into() };
-        let text = if self.ide.agent_view.dots.contains(function) { RichText::new(format!("{logical} ●")) } else { RichText::new(logical) };
-        if self.view.preview.as_deref() == Some(function.as_str()) { text.italics().into() } else { text.into() }
+        if !pane.is_tab() {
+            return logical.into();
+        }
+        let dot = pane.function().is_some_and(|function| self.ide.agent_view.dots.contains(function));
+        let text = if dot { RichText::new(format!("{logical} ●")) } else { RichText::new(logical) };
+        if self.view.preview.as_ref().is_some_and(|preview| pane.is(preview)) { text.italics().into() } else { text.into() }
     }
 
     fn permissions(&self, pane: &Pane) -> Permissions {
         pane::permissions_in(pane, pane::is_floating(&self.ide.workspace.layout, pane))
     }
 
-    /// Only the tab of a function becomes a window of the system; the panels float in the window of the project (ide.md
-    /// 9: it keeps them).
+    /// Only the tab of a function or of a type becomes a window of the system; the panels float in the window of the
+    /// project (ide.md 9: it keeps them).
     fn allow_native(&self, pane: &Pane) -> bool {
-        pane.function().is_some()
+        pane.is_tab()
     }
 
     /// A window of its own, which stays shown while another app has focus: not a palette of tools.
     fn window_kind(&self, pane: &Pane) -> WindowKind {
-        if pane.function().is_some() { WindowKind::Normal } else { WindowKind::Palette }
+        if pane.is_tab() { WindowKind::Normal } else { WindowKind::Palette }
     }
 
     /// A detached window of the system was drawn: its keys and its command palette, with its focus.
     fn window_drawn(&mut self, ui: &mut egui::Ui) {
-        let Some(function) = self.drawing.take() else { return };
+        let Some(drawn) = self.drawing.take() else { return };
         let ctx = ui.ctx().clone();
+        // The window of a type: its keys while it has focus, which act on its tab (Ctrl+W closes it).
+        let Opened::Function(function) = drawn else {
+            if ctx.input(|input| input.viewport().focused.unwrap_or(false)) {
+                self.ide.focus = Some(drawn);
+                self.commands.extend(self.ide.key_hits(&ctx).into_iter().filter(|command| command.id != keys::PALETTE));
+            }
+            return;
+        };
         // Its keys while it has focus; its palette, open in it, stays drawn in it when it loses it.
         if ctx.input(|input| input.viewport().focused.unwrap_or(false)) {
-            self.ide.focus = Some(function.clone());
+            self.ide.focus = Some(Opened::Function(function.clone()));
             // Where quick insertion falls is read in the frame of this window.
             self.ide.pointer = ctx.pointer_latest_pos();
             for command in self.ide.key_hits(&ctx) {
@@ -3149,24 +3222,24 @@ impl DockContent<Pane> for Content<'_> {
         if self.ide.values.as_ref().is_some_and(|list| list.function == function) {
             self.ide.show_values(&ctx, self.host);
         }
-        if self.ide.palette_in.as_deref() == Some(function.as_str())
+        if self.ide.palette_in.as_ref().is_some_and(|tab| tab.is_function(&function))
             && let Some(chosen) = self.ide.palette.show(&ctx, self.entries)
         {
             self.palette_chosen = Some(chosen);
         }
     }
 
-    /// The menu of a tab of a function: detach or dock it, close it (decision of the owner, 2026-11-16).
+    /// The menu of a tab of a function or of a type: detach or dock it, close it (decision of the owner, 2026-11-16).
     fn panel_menu(&mut self, ui: &mut egui::Ui, pane: &Pane) {
-        let Pane::Function(function) = pane else { return };
-        let detached = self.view.is_detached(function);
+        let Some(tab) = pane.tab() else { return };
+        let detached = self.view.is_tab_detached(&tab);
         let (id, label) = if detached { ("view.dock", "Dock") } else { ("view.detach", "Detach") };
         if ui.button(label).clicked() {
-            self.asked.push(panels::Asked::Command(id.to_owned(), json!({ "function": function })));
+            self.asked.push(panels::Asked::Command(id.to_owned(), tab.params()));
             ui.close();
         }
         if ui.button("Close").clicked() {
-            self.asked.push(panels::Asked::Command("view.close_function".to_owned(), json!({ "function": function })));
+            self.asked.push(panels::Asked::Command("view.close_function".to_owned(), tab.params()));
             ui.close();
         }
     }
@@ -3218,6 +3291,7 @@ impl Content<'_> {
                 None
             }
             Pane::Function(function) => self.function(ui, function),
+            Pane::Type(file) => self.type_tab(ui, file, false),
         };
         self.asked.extend(asked);
     }
@@ -3241,11 +3315,10 @@ impl Content<'_> {
                 .inner_margin(egui::Margin::same(2))
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing.x = 2.0;
-                    for (kind, icon, hover) in
-                        [(ViewKind::Diagram, Icon::Diagram, "Diagram"), (ViewKind::Text, Icon::Text, "Text"), (ViewKind::Block, Icon::Block, "Block")]
-                    {
-                        if icon::toggle(ui, icon, tab.view == kind && !split, true, hover).clicked() {
-                            asked = Some(panels::Asked::Command("view.set_view".to_owned(), json!({ "function": function, "view": kind.as_str() })));
+                    for shown in self.ide.kinds.views(file_of_tab(view, function).unwrap_or(".lcf")) {
+                        if icon::toggle(ui, shown.icon, tab.view == shown.id && !split, true, shown.hover).clicked() {
+                            let params = json!({ "function": function, "view": shown.id.as_str() });
+                            asked = Some(panels::Asked::Command("view.set_view".to_owned(), params));
                         }
                     }
                     if icon::toggle(ui, Icon::Split, split, true, "Text | Diagram: the text beside the diagram").clicked() {
@@ -3298,7 +3371,7 @@ impl Content<'_> {
             // The actions on the diagram (the zoom is in the status bar): Fit, then the window; arrange and the tools
             // of editing come with their steps.
             if icon::button(ui, Icon::Fit, live && zoom.is_some(), "Fit the diagram to the view").clicked() {
-                self.ide.focus = detached.then(|| function.to_owned());
+                self.ide.focus = detached.then(|| Opened::Function(function.to_owned()));
                 asked = Some(panels::Asked::Window(keys::FIT));
             }
             if detached {
@@ -3328,6 +3401,50 @@ impl Content<'_> {
         asked
     }
 
+    /// The tab of a type (ide.md 3): its toolbar, with its one view and where its window is, and its text. A press in the
+    /// tab of a type that is not shown shows it, as in the tab of a function.
+    fn type_tab(&mut self, ui: &mut egui::Ui, file: &str, detached: bool) -> Option<panels::Asked> {
+        let asked = self.type_toolbar(ui, file, detached);
+        let theme = self.ide.theme();
+        self.text(ui, None, file, theme);
+        let shown = self.view.main.type_file.as_deref() == Some(file);
+        if !detached && !shown && ui.ui_contains_pointer() && ui.input(|input| input.pointer.primary_pressed()) {
+            return asked.or(Some(panels::Asked::ShowFile { file: file.to_owned(), preview: false }));
+        }
+        asked
+    }
+
+    /// The toolbar of the tab of a type: its views, the one of its kind (`Text`), then `Detach` or `Dock`.
+    fn type_toolbar(&mut self, ui: &mut egui::Ui, file: &str, detached: bool) -> Option<panels::Asked> {
+        let tokens = kit_shell::theme::Tokens::of(ui.ctx());
+        let mut asked = None;
+        ui.horizontal(|ui| {
+            egui::Frame::new()
+                .fill(tokens.sunken)
+                .stroke(egui::Stroke::new(1.0, tokens.border))
+                .corner_radius(egui::CornerRadius::same(kit_shell::theme::RADIUS))
+                .inner_margin(egui::Margin::same(2))
+                .show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.x = 2.0;
+                    // Its one view is the one shown.
+                    for shown in self.ide.kinds.views(file) {
+                        let _ = icon::toggle(ui, shown.icon, shown.id == ViewKind::Text, true, shown.hover);
+                    }
+                });
+            ui.separator();
+            let (id, icon, hover) = if detached {
+                ("view.dock", Icon::Dock, "Dock: back among the tabs of the project")
+            } else {
+                ("view.detach", Icon::Detach, "Detach: into a window of its own")
+            };
+            if icon::button(ui, icon, true, hover).clicked() {
+                asked = Some(panels::Asked::Command(id.to_owned(), json!({ "file": file })));
+            }
+        });
+        ui.separator();
+        asked
+    }
+
     /// The tab of a function among the tabs of the project: its toolbar, and the view or the two of a split.
     fn function(&mut self, ui: &mut egui::Ui, function: &str) -> Option<panels::Asked> {
         let shown = self.view.main.function.as_deref() == Some(function);
@@ -3344,8 +3461,8 @@ impl Content<'_> {
     fn detached(&mut self, ui: &mut egui::Ui, function: &str) {
         let viewport = ui.ctx().viewport_id();
         if viewport != egui::ViewportId::ROOT {
-            self.drawing = Some(function.to_owned());
-            self.ide.native.insert(function.to_owned());
+            self.drawing = Some(Opened::Function(function.to_owned()));
+            self.ide.native.insert(Opened::Function(function.to_owned()));
         }
         let asked = self.toolbar(ui, function, true);
         self.asked.extend(asked);
@@ -3397,7 +3514,7 @@ impl Content<'_> {
         match kind {
             ViewKind::Diagram => self.diagram(ui, function, theme),
             ViewKind::Text => match file {
-                Some(file) => self.text(ui, function, file, theme),
+                Some(file) => self.text(ui, Some(function), file, theme),
                 None => {
                     ui.label(RichText::new("This function has no file").weak());
                 }
@@ -3673,11 +3790,12 @@ impl Content<'_> {
         }
     }
 
-    fn text(&mut self, ui: &mut egui::Ui, function: &str, file: &str, theme: Theme) {
+    /// The view `Text` of a file: of a function, or of a type, which has no diagram.
+    fn text(&mut self, ui: &mut egui::Ui, function: Option<&str>, file: &str, theme: Theme) {
         let dark = theme == Theme::Dark;
         // The lines of what is selected in the diagram, tinted (notation 2.5): a node, and a wire's line that gives it
         // and the lines that read it.
-        let lines = self.view.window_of(function).map(selected_lines).unwrap_or_default();
+        let lines = function.and_then(|function| self.view.window_of(function)).map(selected_lines).unwrap_or_default();
         let select = theme.color("select.stroke");
         let tint = select.gamma_multiply(0.18);
         let tints: Vec<(usize, egui::Color32)> =
@@ -3686,7 +3804,8 @@ impl Content<'_> {
         if editing.loading() {
             editing.update(self.host, self.view.checks, self.view.report.as_ref(), self.ide.now, false);
         }
-        let drawing = self.ide.drawn.get(function).and_then(|drawn| drawn.canvas.drawing()).map(|drawing| drawing.as_ref());
+        let drawing =
+            function.and_then(|function| self.ide.drawn.get(function)).and_then(|drawn| drawn.canvas.drawing()).map(|drawing| drawing.as_ref());
         let known = text::Known { callables: &self.ide.callables.list, functions: &self.view.functions, types: &self.view.types, drawing };
         let said = editing.show(ui, dark, select, &tints, &known);
         if let Some(asked) = said.asked {
@@ -3695,7 +3814,7 @@ impl Content<'_> {
         match said.definition.and_then(|found| going(self.view, file, found)) {
             Some(Going::Here(at)) => editing.reveal = Some(kit_text::offset_of(&editing.code.field, at)),
             Some(Going::Function(function)) => self.asked.push(panels::Asked::Show { function, preview: false }),
-            Some(Going::Type { name, file }) => self.ide.say(no_tab(&name, &file)),
+            Some(Going::Type { file }) => self.asked.push(panels::Asked::ShowFile { file, preview: false }),
             None if said.nowhere => self.ide.say("Go to definition: no definition of a value, a function or a type of the project there"),
             None => {}
         }
