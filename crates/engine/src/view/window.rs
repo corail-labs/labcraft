@@ -28,6 +28,7 @@ pub const WINDOW_ONLY: &[&str] = &[
     "view.set_workspace",
     "agents.disconnect",
     "agents.set_policy",
+    "agents.answer_consent",
     "text.save",
     "text.recovered",
     "text.discard",
@@ -36,8 +37,16 @@ pub const WINDOW_ONLY: &[&str] = &[
 /// The commands of the window that the window runs itself, never the session: a project is opened by the app, which
 /// makes its session; it is downloaded by the web page, which saves the zip that its worker writes from the files of
 /// the session (ide.md 12); the layout of the panels is a setting of the user; and the app holds the agents attached.
-pub const RUN_BY_THE_WINDOW: &[&str] =
-    &["project.new", "project.open", "project.download", "view.toggle_panel", "view.reset_layout", "agents.disconnect", "agents.set_policy"];
+pub const RUN_BY_THE_WINDOW: &[&str] = &[
+    "project.new",
+    "project.open",
+    "project.download",
+    "view.toggle_panel",
+    "view.reset_layout",
+    "agents.disconnect",
+    "agents.set_policy",
+    "agents.answer_consent",
+];
 
 /// At most this many items of a selection, in `view.select` and in what `view.get_state` returns *(proposed)*.
 pub const MAX_SELECTED: usize = 1_000;

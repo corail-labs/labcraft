@@ -67,7 +67,9 @@ impl Session {
             lib_paths: lib_paths.clone(),
             limits: Limits::default(),
             shipped: labcraft_cli::shipped(),
-            natives: Vec::new(),
+            // The libraries of the command line, so that a run of the window reaches what `labcraft-cli run` reaches: the
+            // simulator, and the hardware with Real hardware (io.md 9).
+            natives: labcraft_cli::natives(),
             // The real clock: the journal and the history say when (architecture 12.5).
             clock: Arc::new(labcraft_cli::clock::Real::new()),
             process: std::process::id(),
@@ -205,6 +207,9 @@ pub enum Message {
     Gesture(Option<labcraft_engine::Gesture>),
     /// What the session serves to an agent: its tools, and its runs.
     Served(Sender<labcraft_mcp::Served>),
+    /// The question of the window, which the runs of the agents ask before they reach real hardware or a folder
+    /// outside the project (io.md 4).
+    Consent(std::sync::Arc<labcraft_engine::consent::Desk>),
     /// A file watched changed.
     Changed,
     /// The file of `--style` changed.
@@ -413,6 +418,10 @@ fn run(mut session: Session, receiver: &Receiver<Message>, shared: &Mutex<Snapsh
             }
             Message::Served(reply) => {
                 let _ = reply.send(labcraft_mcp::Served::of(&session.engine, true));
+                continue;
+            }
+            Message::Consent(consent) => {
+                session.engine.allow_agents(labcraft_engine::consent::Allowed { consent: Some(consent), ..Default::default() });
                 continue;
             }
             Message::OpenTrace(function, path) => {

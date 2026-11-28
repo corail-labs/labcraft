@@ -26,10 +26,13 @@ struct Fake {
     session: RefCell<Session>,
     /// The files of the project, which the tests read.
     memory: Arc<Memory>,
+    /// The commands the window sent, in order.
+    sent: RefCell<Vec<(String, Value)>>,
 }
 
 impl Host for Fake {
     fn send(&self, id: &str, params: Value) -> Reply {
+        self.sent.borrow_mut().push((id.to_owned(), params.clone()));
         let mut session = self.session.borrow_mut();
         let result = session.execute(id, &params);
         session.look_at_trace();
@@ -85,7 +88,7 @@ fn fake_with(files: &[(&str, &str)]) -> Fake {
     session.with_window();
     session.open_on(Some("main".to_owned()));
     session.execute("view.open", &json!({ "folder": "." })).unwrap();
-    Fake { session: RefCell::new(session), memory }
+    Fake { session: RefCell::new(session), memory, sent: RefCell::default() }
 }
 
 /// The fonts of the app: Hack everywhere, which the canvas needs under its own name.
@@ -1757,4 +1760,168 @@ fn a_double_click_or_open_on_a_call_shows_the_function_called_in_a_tab_that_stay
     assert_eq!(view.main.function.as_deref(), Some("helper"));
     assert_eq!(view.preview, None);
     assert_eq!(view.opened, ["main", "helper"]);
+}
+
+/// The question of the window about what a run of an agent reaches (io.md 4; issue #239), over everything: the client,
+/// the project, the endpoint with the name the program gave (decision of the owner, 2026-11-28), or the folder, and the
+/// three answers, each the command `agents.answer_consent`, which the app takes. The values are those of io.md 4.
+#[test]
+fn a_run_of_an_agent_that_reaches_real_hardware_asks_over_the_window() {
+    use labcraft_engine::consent::{Asked, ConsentAnswer, Reaches};
+    for theme in ["light", "dark"] {
+        let mut harness = harness_with(fake(), prefs_with("appearance.theme", json!(theme)));
+        // A question of `claude` on `/p`.
+        let question = |id: u64, run: &str, reaches: Reaches, seconds_left: u64| Asked {
+            id,
+            run: run.to_owned(),
+            client: "claude".to_owned(),
+            project: Some(PathBuf::from("/p")),
+            reaches,
+            seconds_left,
+        };
+        let given = "TCPIP0::10.0.0.5::5025::SOCKET".to_owned();
+        let endpoint = question(1, "r3", Reaches::Endpoint { endpoint: "tcp:10.0.0.5:5025".to_owned(), given }, 58);
+        harness.state_mut().ide.set_consent_questions(vec![endpoint.clone()]);
+        harness.run_steps(4);
+        for label in ["claude wants to reach real hardware", "tcp:10.0.0.5:5025", "TCPIP0::10.0.0.5::5025::SOCKET", "For this run", "Refuse"] {
+            assert!(harness.query_by_label(label).is_some(), "{label}");
+        }
+        assert!(harness.query_by_label_contains("Its run r3 of /p").is_some());
+        assert!(harness.query_by_label_contains("Refused in 58 s").is_some());
+        shot(&mut harness, &format!("consent-endpoint-{theme}"));
+        harness.get_by_label("Until the window closes").click();
+        harness.run_steps(4);
+        assert_eq!(harness.state_mut().ide.take_agent_asks(), vec![labcraft_ide::agents::Asked::Consent(1, ConsentAnswer::UntilClosed)]);
+        assert!(!harness.state().ide.consent_asked(), "answered: no longer shown while the app still lists it");
+        harness.state_mut().ide.set_consent_questions(vec![endpoint]);
+        harness.run_steps(2);
+        assert!(harness.query_by_label("claude wants to reach real hardware").is_none());
+        // A path: its folder, which the answer covers.
+        let path = Reaches::Path { path: PathBuf::from("/data/bench/run1.csv"), folder: PathBuf::from("/data/bench") };
+        let folder = question(2, "r4", path, 60);
+        harness.state_mut().ide.set_consent_questions(vec![folder]);
+        harness.run_steps(4);
+        assert!(harness.query_by_label("claude wants to reach a folder outside the project").is_some());
+        assert!(harness.query_by_label("/data/bench").is_some());
+        shot(&mut harness, &format!("consent-folder-{theme}"));
+        harness.get_by_label("Refuse").click();
+        harness.run_steps(4);
+        assert_eq!(harness.state_mut().ide.take_agent_asks(), vec![labcraft_ide::agents::Asked::Consent(2, ConsentAnswer::Refuse)]);
+        // The name `net` gives, `host:port`, says nothing more than the endpoint: no row for it (review of #239).
+        let plain = Reaches::Endpoint { endpoint: "tcp:10.0.0.5:5025".to_owned(), given: "10.0.0.5:5025".to_owned() };
+        harness.state_mut().ide.set_consent_questions(vec![question(3, "r5", plain, 60)]);
+        harness.run_steps(4);
+        assert!(harness.query_by_label("tcp:10.0.0.5:5025").is_some());
+        assert!(harness.query_by_label("Name in the program").is_none());
+        // Escape refuses (decision of the owner, 2026-11-28).
+        harness.key_press(Key::Escape);
+        harness.run_steps(4);
+        assert_eq!(harness.state_mut().ide.take_agent_asks(), vec![labcraft_ide::agents::Asked::Consent(3, ConsentAnswer::Refuse)]);
+        assert!(!harness.state().ide.consent_asked());
+    }
+}
+
+/// Real hardware (ide.md 4 and 6; io.md 9): an entry of the `Run` panel beside No simulation, and of the menu `Run`, no
+/// longer planned; chosen, F5 starts `run.start` with no `sim` and `mode: "real_time"` (commands.md 6.4).
+#[test]
+fn real_hardware_is_an_entry_of_the_run_panel_and_of_the_menu() {
+    for theme in ["light", "dark"] {
+        let mut harness = harness_with(fake(), prefs_with("appearance.theme", json!(theme)));
+        let answer = "labcraft 1\n\nuse core\n\nfn answer() -> (y: f64) {\n    y = core.add(1.0, 2.0)\n}\n";
+        harness.state().host.session.borrow_mut().execute("file.write", &json!({ "path": "answer.lcf", "text": answer })).unwrap();
+        run_in_palette(&mut harness, "view.show_function {\"function\": \"answer\"}");
+        harness.run_steps(4);
+        assert_eq!(*harness.state().ide.run_on(), labcraft_ide::RunOn::NoSimulation, "the default");
+        click_role(&mut harness, "Run", egui::accesskit::Role::Tab);
+        harness.run_steps(3);
+        // A host without the native libraries (the web): No simulation alone.
+        harness.get_by_role(egui::accesskit::Role::ComboBox).click();
+        harness.run_steps(3);
+        assert!(harness.query_by_label("Real hardware").is_none(), "not on a host without the native libraries");
+        harness.key_press(Key::Escape);
+        harness.run_steps(3);
+        harness.state_mut().ide.set_reaches_hardware(true);
+        harness.run_steps(3);
+        harness.get_by_role(egui::accesskit::Role::ComboBox).click();
+        harness.run_steps(3);
+        harness.get_by_label("Real hardware").click();
+        harness.run_steps(4);
+        assert_eq!(*harness.state().ide.run_on(), labcraft_ide::RunOn::RealHardware);
+        shot(&mut harness, &format!("run-real-hardware-{theme}"));
+        harness.state().host.sent.borrow_mut().clear();
+        harness.key_press(Key::F5);
+        harness.run_steps(4);
+        let sent = harness.state().host.sent.borrow().clone();
+        let start = sent.iter().find(|(id, _)| id == "run.start").map(|(_, params)| params.clone()).expect("run.start");
+        assert_eq!(start["mode"], "real_time", "{start}");
+        assert!(start.get("sim").is_none(), "{start}");
+        // The menu chooses it too: a second time, No simulation again.
+        from_palette(&mut harness, "ide.real_hardware");
+        assert_eq!(*harness.state().ide.run_on(), labcraft_ide::RunOn::NoSimulation);
+        from_palette(&mut harness, "ide.real_hardware");
+        assert_eq!(*harness.state().ide.run_on(), labcraft_ide::RunOn::RealHardware);
+    }
+    // No longer planned: no card.
+    let keymap = labcraft_ide::keys::keymap(craft_keymap::Platform::Windows);
+    let entries = labcraft_ide::catalog::palette_entries(&keymap, true, true, false, true);
+    let web = labcraft_ide::catalog::palette_entries(&keymap, true, true, false, false);
+    assert!(web.iter().all(|entry| entry.id != "ide.real_hardware"), "not where the host has no native library");
+    assert!(entries.iter().all(|entry| entry.id != "ide.planned.instruments"));
+    let real = entries.iter().find(|entry| entry.id == "ide.real_hardware").expect("an entry of the palette");
+    assert_eq!(real.state, kit_shell::palette::State::Enabled);
+}
+
+/// Whether the command palette is open.
+fn palette_open(harness: &Harness<'_, State>) -> bool {
+    use egui_kittest::kittest::NodeT as _;
+    let placeholder = Some("Search a command, or type an id and a JSON object");
+    harness.query_all_by_role(egui::accesskit::Role::TextInput).any(|node| node.accesskit_node().placeholder() == placeholder)
+}
+
+/// Review of #239, defect 5: Escape on the question refuses it, and reaches nothing else: the command palette, open under
+/// the question, stays open.
+#[test]
+fn escape_on_the_question_reaches_nothing_else() {
+    use labcraft_engine::consent::{Asked, ConsentAnswer, Reaches};
+    let mut harness = harness(fake());
+    harness.key_press(Key::F1);
+    harness.run_steps(3);
+    assert!(palette_open(&harness));
+    let reaches = Reaches::Endpoint { endpoint: "tcp:10.0.0.5:5025".to_owned(), given: "10.0.0.5:5025".to_owned() };
+    let question = Asked { id: 7, run: "r1".to_owned(), client: "claude".to_owned(), project: Some(PathBuf::from("/p")), reaches, seconds_left: 60 };
+    harness.state_mut().ide.set_consent_questions(vec![question]);
+    harness.run_steps(3);
+    harness.key_press(Key::Escape);
+    harness.run_steps(3);
+    assert_eq!(harness.state_mut().ide.take_agent_asks(), vec![labcraft_ide::agents::Asked::Consent(7, ConsentAnswer::Refuse)]);
+    assert!(palette_open(&harness), "the palette did not see Escape");
+}
+
+/// Review of #239, defect 6: F5 on a simulation file looks whether it is still there before it starts: gone, nothing is
+/// sent with it, the choice goes back to No simulation, and the window says why.
+#[test]
+fn f5_never_sends_a_simulation_file_gone() {
+    let answer = "labcraft 1\n\nuse core\n\nfn answer() -> (y: f64) {\n    y = core.add(1.0, 2.0)\n}\n";
+    let mut harness = harness(fake_with(&[("/p/answer.lcf", answer), ("/p/bench.toml", "")]));
+    harness.state_mut().ide.set_reaches_hardware(true);
+    run_in_palette(&mut harness, "view.show_function {\"function\": \"answer\"}");
+    harness.run_steps(4);
+    click_role(&mut harness, "Run", egui::accesskit::Role::Tab);
+    harness.run_steps(4);
+    harness.get_by_role(egui::accesskit::Role::ComboBox).click();
+    harness.run_steps(3);
+    harness.get_by_label("bench.toml").click();
+    harness.run_steps(3);
+    assert_eq!(*harness.state().ide.run_on(), labcraft_ide::RunOn::File("bench.toml".to_owned()));
+    // The file goes; the panel is not shown, so its list is not asked again.
+    click_role(&mut harness, "Problems", egui::accesskit::Role::Tab);
+    harness.run_steps(3);
+    labcraft_engine::Workspace::remove_file(&*harness.state().host.memory, std::path::Path::new("/p/bench.toml")).unwrap();
+    harness.state().host.sent.borrow_mut().clear();
+    harness.key_press(Key::F5);
+    harness.run_steps(6);
+    let sent = harness.state().host.sent.borrow().clone();
+    assert!(sent.iter().all(|(id, _)| id != "run.start"), "{sent:?}");
+    assert_eq!(*harness.state().ide.run_on(), labcraft_ide::RunOn::NoSimulation);
+    assert!(harness.query_by_label_contains("is gone").is_some());
 }

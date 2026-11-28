@@ -545,3 +545,157 @@ fn a_file_to_show_reaches_the_window_with_ai_off_and_makes_no_agent() {
     assert!(channel.agents().take_shows().is_empty());
     assert!(window.close().is_empty(), "the user was asked nothing");
 }
+
+/// The program of the tests of consent: it opens a TCP connection, then closes it (as `labcraft-cli`'s tests of #232).
+const REACH: &str = "labcraft 1\n\nuse net\n\n/// Opens a connection and closes it.\nfn reach(host: string, port: u16) -> (err: error) {\n    c, e1 = net.connect(host, port)\n    err = net.close(c, err: e1)\n}\n";
+
+/// A TCP server on `127.0.0.1` that takes every connection (io.md 7: the CI runs `net` against such a server): its port.
+fn listener() -> u16 {
+    let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            drop(stream);
+        }
+    });
+    port
+}
+
+/// The agents of the window.
+fn agents_of(window: &Window) -> &Agents {
+    window.channel.as_ref().unwrap().agents()
+}
+
+/// The parameters of a run of `reach` against `port`, in real time, waiting `wait`.
+fn reach_params(port: u16, wait: &str) -> Value {
+    json!({ "function": "reach", "mode": "real_time", "wait": wait, "trace": "none", "args": { "host": "127.0.0.1", "port": port } })
+}
+
+/// The question that waits on the desk of the window, once it does.
+fn consent_asked(window: &Window) -> labcraft_engine::consent::Asked {
+    let desk = agents_of(window).desk();
+    for _ in 0..2_000 {
+        if let Some(question) = desk.pending().into_iter().next() {
+            return question;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    panic!("no question came");
+}
+
+/// The run `reach` of `agent`, in real time, with its question answered `answer`, or none asked: its final report.
+fn reach(window: &Window, agent: &mut Client, port: u16, answer: Option<labcraft_engine::consent::ConsentAnswer>) -> Value {
+    // The name its steps are signed with, which the question gives: `claude`, the one client of these tests.
+    let signed = "claude";
+    let params = reach_params(port, "0 s");
+    let started = agent.ok("run_start", params);
+    let run = started["run"].as_str().unwrap().to_owned();
+    if let Some(answer) = answer {
+        let question = consent_asked(window);
+        // io.md 4, the question: the run, the client, the project, the endpoint and the name the program gave.
+        assert_eq!(question.run, run);
+        assert_eq!(question.client, signed);
+        assert!(question.project.as_ref().is_some_and(|project| project.ends_with("project")), "{question:?}");
+        let labcraft_engine::consent::Reaches::Endpoint { endpoint, given } = &question.reaches else { panic!("{question:?}") };
+        assert_eq!(*endpoint, format!("tcp:127.0.0.1:{port}"));
+        assert!(given.contains("127.0.0.1") && given.contains(&port.to_string()), "{given}");
+        // The run waits for the answer.
+        assert_eq!(window.user("run.status", json!({ "run": run }))["status"], "running");
+        assert!(agents_of(window).desk().answer(question.id, answer));
+    }
+    agent.ok("run_wait", json!({ "run": run, "wait": "30 s" }))
+}
+
+fn err_of(report: &Value) -> Value {
+    report["outputs"].as_array().unwrap().iter().find(|output| output["name"] == "err").map(|output| output["value"].clone()).unwrap()
+}
+
+/// Issue #239, "How to check" (io.md 4; ide.md 8): under the policy All, a run of the agent that opens `tcp:127.0.0.1:PORT`
+/// waits for the question of the window. For this run lets it through and a new run asks again; Until the window closes
+/// lets the next runs through without a question, until the client is disconnected; Refuse gives `io.not_allowed`, code
+/// 0, on the wire `err`, and the run goes on to its end (status `error`, spec 8.2). A run of the user asks nothing.
+#[test]
+fn a_run_of_the_agent_asks_the_window_before_it_reaches_a_real_endpoint() {
+    use labcraft_engine::consent::ConsentAnswer;
+    let scratch = Scratch::new("consent");
+    let port = listener();
+    let window = Window::open(&scratch, |_, _| Answer::Policy { policy: Policy::All, keep: false });
+    let mut agent = Client::attach(&window, "claude");
+    agent.ok("file_write", json!({ "path": "reach.lcf", "text": REACH }));
+    let report = reach(&window, &mut agent, port, Some(ConsentAnswer::ThisRun));
+    assert_eq!((report["status"].as_str(), err_of(&report)), (Some("ok"), Value::Null), "{report}");
+    // A new run asks again; Until the window closes holds for the next one.
+    let report = reach(&window, &mut agent, port, Some(ConsentAnswer::UntilClosed));
+    assert_eq!(err_of(&report), Value::Null, "{report}");
+    let report = reach(&window, &mut agent, port, None);
+    assert_eq!(err_of(&report), Value::Null, "no question: {report}");
+    assert!(agents_of(&window).desk().pending().is_empty());
+    // Its policy changed, even to the same one, its answers are forgotten: asked again.
+    let agents = agents_of(&window);
+    let id = agents.connected_list()[0].id;
+    agents.set_policy(id, Policy::All);
+    let report = reach(&window, &mut agent, port, Some(ConsentAnswer::UntilClosed));
+    assert_eq!(err_of(&report), Value::Null, "{report}");
+    // Disconnected, its answers are forgotten: the client attached again is asked, and refused.
+    agents.disconnect(id);
+    assert!(closed(&mut agent));
+    // Its relay, `labcraft-cli mcp`, ends as the window closes the connection: so does this client.
+    drop(agent);
+    // Attached again under the same name `claude`, which it had Until the window closes: it is asked again. While the
+    // old connection ends, a new one signs `claude 2`: it is let go, and the test attaches again, at most for 10 s.
+    let mut again = None;
+    for _ in 0..200 {
+        let client = Client::attach(&window, "claude");
+        if agents_of(&window).connected_list().iter().any(|agent| agent.signed == "claude") {
+            again = Some(client);
+            break;
+        }
+        drop(client);
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let mut agent = again.unwrap_or_else(|| panic!("`claude` attached again under its name: {:?}", agents_of(&window).connected_list()));
+    let report = reach(&window, &mut agent, port, Some(ConsentAnswer::Refuse));
+    let err = err_of(&report);
+    assert_eq!(
+        (report["status"].as_str(), err["category"].as_str(), err["code"].as_i64()),
+        (Some("error"), Some("io.not_allowed"), Some(0)),
+        "{report}"
+    );
+    // A run of the user, the same program: no question (io.md 9).
+    let user = reach_params(port, "30 s");
+    let report = window.user("run.start", user);
+    assert_eq!((report["status"].as_str(), err_of(&report)), (Some("ok"), Value::Null), "{report}");
+    assert!(agents_of(&window).desk().pending().is_empty());
+    window.close();
+}
+
+/// A run of the agent aborted while its question waits ends as any abort, and the question goes (io.md 4).
+#[test]
+fn an_abort_while_the_question_waits_takes_it_away() {
+    let scratch = Scratch::new("consent-abort");
+    let port = listener();
+    let window = Window::open(&scratch, |_, _| Answer::Policy { policy: Policy::All, keep: false });
+    let mut agent = Client::attach(&window, "claude");
+    agent.ok("file_write", json!({ "path": "reach.lcf", "text": REACH }));
+    let params = reach_params(port, "0 s");
+    let run = agent.ok("run_start", params)["run"].as_str().unwrap().to_owned();
+    consent_asked(&window);
+    let report = agent.ok("run_abort", json!({ "run": run }));
+    assert_eq!(report["status"], "aborted", "{report}");
+    assert!(agents_of(&window).desk().pending().is_empty());
+    window.close();
+}
+
+/// Real hardware in the `Run` panel (ide.md 4; io.md 9) starts `run.start` with no `sim` and `mode: "real_time"`; then, by
+/// the table of io.md 3 ("Without `--sim`, real time"), a `SIM::` name is not found: `visa.resource_not_found`, the category
+/// of the library (libs/visa, "Where a name goes"), after the timeout of the open.
+#[test]
+fn on_real_hardware_a_sim_name_is_not_found() {
+    let scratch = Scratch::new("real-hardware");
+    let program = "labcraft 1\n\nuse visa\n\n/// Opens a simulated instrument.\nfn sim_name() -> (err: error) {\n    s, e = visa.open(\"SIM::DMM0\", timeout: 100 ms)\n    err = visa.close(s, err: e)\n}\n";
+    std::fs::write(scratch.project().join("sim_name.lcf"), program).unwrap();
+    let window = Window::open(&scratch, edits);
+    let report = window.user("run.start", json!({ "function": "sim_name", "wait": "30 s", "trace": "none", "mode": "real_time" }));
+    assert_eq!(err_of(&report)["category"], "visa.resource_not_found", "{report}");
+    window.close();
+}

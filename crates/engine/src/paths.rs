@@ -20,6 +20,20 @@ const MAX_LEVELS: usize = 64;
 /// And at most this many bytes *(proposed)*.
 const MAX_PATH: usize = 4096;
 
+/// Why a root is refused (`docs/mcp.md`, 1): the user's home folder, a folder above it, or the root of a drive, from
+/// which an agent would reach every program under it. The same rule bounds `--allow-path` and the folder that an answer
+/// of the window covers (io.md 4).
+pub fn too_wide(root: &Path, home: Option<&Path>) -> Option<&'static str> {
+    if root.parent().is_none() {
+        return Some("is the root of a drive");
+    }
+    match home {
+        Some(home) if home == root => Some("is the home folder"),
+        Some(home) if home.starts_with(root) => Some("holds the home folder"),
+        _ => None,
+    }
+}
+
 /// A path of a command, once judged.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Place {

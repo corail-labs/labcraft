@@ -11,6 +11,10 @@
 //! **Policies kept.** The window gives the agents `ai.policies` (commands.md 9.7) whenever it changes: a client that
 //! has one for this project is given it at its first connection, without a question.
 //!
+//! **What a run reaches.** A run of an agent that opens a real endpoint, or a path outside the project, asks the user
+//! (io.md 4) through the [`Desk`] of the agents, which the session is given as its consent when the channel opens; a
+//! client disconnected, or whose policy changes, has its answers forgotten. The policies never reach the hardware.
+//!
 //! **Runs.** The session of the window never waits for a run of an agent: `run.start` goes to it with `wait` `0 s`,
 //! and the wait, as `run.wait` and `run.trace`, is answered off it, by the runs of the session, also when they come by
 //! `commands.execute`. A call on a run that the server answers at once is judged without waiting: on the agent's own
@@ -26,6 +30,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use labcraft_cli::attach;
+use labcraft_engine::consent::Desk;
 use labcraft_engine::registry::{self, Effect};
 use labcraft_engine::settings::kept_policy;
 use labcraft_engine::{Author, CommandError, Waiter};
@@ -39,8 +44,9 @@ use crate::session::Message;
 /// Why a connection is refused while AI is off (ide.md 8): `labcraft-cli mcp` says it, and stops.
 pub const AI_OFF: &str = "AI is turned off in this window of LabCraft (Settings, AI agents)";
 
-/// How long a question waits for the user's answer *(proposed)* (ide.md 8): unanswered, the agent is refused.
-pub const ANSWER_WAIT: Duration = Duration::from_secs(60);
+/// How long a question waits for the user's answer *(proposed)* (ide.md 8): unanswered, the agent is refused. The same
+/// wait as the question about what a run reaches (io.md 4).
+pub use labcraft_engine::consent::ANSWER_WAIT;
 
 /// The connections served at once *(proposed)*: one more is refused.
 pub const MAX_CONNECTIONS: usize = 16;
@@ -49,8 +55,8 @@ pub const MAX_CONNECTIONS: usize = 16;
 /// that a local process cannot make the window hold threads without end.
 pub const MAX_GREETING: usize = 8;
 
-/// How often a call that waits for the user looks whether its agent still waits.
-const LOOK: Duration = Duration::from_millis(100);
+/// How often a call that waits for the user looks whether its agent still waits: as a question of the desk does.
+use labcraft_engine::consent::LOOK;
 
 /// What the policy of a connection is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -124,7 +130,9 @@ pub struct Agents {
     /// The switch of AI (`ai.enabled`, ide.md 8): off, a connection is refused once it proved it holds the token.
     enabled: AtomicBool,
     /// Asks the window for a frame: a question came or went.
-    wake: Box<dyn Fn() + Send + Sync>,
+    wake: Arc<dyn Fn() + Send + Sync>,
+    /// The questions about what the runs of the agents reach (io.md 4), and the answers that hold for this window.
+    desk: Arc<Desk>,
     /// The files that `labcraft FILE` asked the window to show (cli.md 8), from the root, not taken yet.
     shows: Mutex<Vec<String>>,
 }
@@ -136,6 +144,11 @@ impl Agents {
 
     /// As [`Agents::new`], a question waiting `wait`.
     pub fn waiting(project: &Path, wait: Duration, wake: Box<dyn Fn() + Send + Sync>) -> Agents {
+        let wake: Arc<dyn Fn() + Send + Sync> = Arc::from(wake);
+        let woken = Arc::clone(&wake);
+        // The home folder, canonical as the paths a run reaches are: an answer never covers it (io.md 4).
+        let home = std::env::home_dir().and_then(|home| std::fs::canonicalize(home).ok());
+        let desk = Arc::new(Desk::new(wait, Arc::new(labcraft_cli::clock::Real::new()), Box::new(move || woken())).with_home(home));
         Agents {
             project: project.to_string_lossy().into_owned(),
             wait,
@@ -144,8 +157,19 @@ impl Agents {
             asked: AtomicBool::new(false),
             enabled: AtomicBool::new(true),
             wake,
+            desk,
             shows: Mutex::new(Vec::new()),
         }
+    }
+
+    /// The questions about what the runs of the agents reach, which the window shows and answers (io.md 4).
+    pub fn desk(&self) -> &Arc<Desk> {
+        &self.desk
+    }
+
+    /// The name a connection signs with, once it gave one. The state held.
+    fn signed(state: &mut State, connection: u64) -> Option<String> {
+        state.connection(connection).and_then(|held| held.client.as_ref().map(|(_, signed)| signed.clone()))
     }
 
     /// `labcraft FILE` asks the window to show `file`, from the root (cli.md 8): no agent, so the switch of AI does not
@@ -206,6 +230,9 @@ impl Agents {
     /// The connection closed: its questions go.
     fn disconnected(&self, connection: u64) {
         let mut state = self.lock();
+        if let Some(signed) = Agents::signed(&mut state, connection) {
+            self.desk.forget(&signed);
+        }
         state.connections.retain(|held| held.id != connection);
         state.questions.retain(|waiting| waiting.connection != connection);
         drop(state);
@@ -235,6 +262,9 @@ impl Agents {
     /// The user disconnects an agent, from the pill: its calls are refused, and its connection closes.
     pub fn disconnect(&self, connection: u64) {
         let mut state = self.lock();
+        if let Some(signed) = Agents::signed(&mut state, connection) {
+            self.desk.forget(&signed);
+        }
         if let Some(held) = state.connection(connection) {
             held.refuse();
         }
@@ -251,6 +281,10 @@ impl Agents {
         let mut state = self.lock();
         let Some(held) = state.connection(connection).filter(|held| matches!(held.standing, Standing::Given(_))) else { return };
         held.standing = Standing::Given(policy);
+        // Its answers about the hardware go with its old policy (io.md 4).
+        if let Some((_, signed)) = &held.client {
+            self.desk.forget(signed);
+        }
         for waiting in state.questions.iter_mut().filter(|waiting| waiting.connection == connection && waiting.answer.is_none()) {
             if let Asks::Command { effects, .. } = &waiting.question.asks
                 && !asks(policy, effects)
@@ -273,6 +307,7 @@ impl Agents {
         let mut state = self.lock();
         state.connections.iter_mut().for_each(Connection::refuse);
         state.questions.clear();
+        self.desk.forget_all();
         drop(state);
         self.changed.notify_all();
         self.questions_changed();
@@ -731,6 +766,8 @@ impl Channel {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).map_err(|error| format!("the channel of the agents: {error}"))?;
         let port = listener.local_addr().map_err(|error| error.to_string())?.port();
         let published = attach::publish(folder, root, port)?;
+        // The runs of the agents ask the window (io.md 4): the session is given the desk as its consent.
+        let _ = session.send(Message::Consent(agents.desk.clone()));
         let serving =
             Serving { token: published.token().to_owned(), session, served, agents: agents.clone(), greeting: Arc::new(AtomicUsize::new(0)) };
         let closing = Arc::new(AtomicBool::new(false));

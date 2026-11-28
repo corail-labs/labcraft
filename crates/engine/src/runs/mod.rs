@@ -144,6 +144,8 @@ struct Going {
     /// Settings wait in `live`: the run looks there only then.
     live_waiting: AtomicBool,
     shared: Arc<Shared>,
+    /// The question of the window, for a run of an agent: an abort takes its question away (io.md 4).
+    consent: Mutex<Option<Arc<dyn labcraft_runtime::io::Consent>>>,
 }
 
 /// The settings of `run.set_element` given to a run, which it takes between two nodes, and what it answered for each.
@@ -223,6 +225,24 @@ impl Going {
             live: Mutex::default(),
             live_waiting: AtomicBool::new(false),
             shared: Arc::clone(shared),
+            consent: Mutex::new(None),
+        }
+    }
+
+    /// Asks the run to abort, and takes its question away, if one waits: in deterministic mode the thread of the run is
+    /// the one that waits for the answer, and would not see the abort until it came.
+    fn ask_abort(&self, by: AbortBy) {
+        *self.abort.lock().unwrap_or_else(PoisonError::into_inner) = Some(by);
+        self.wake.wake();
+        self.withdraw_question();
+    }
+
+    /// Takes the question of the run away, if one waits, and refuses those it would still ask: it is aborted, or it
+    /// ended, for any reason (a fault, a timeout), while the work of a call may still wait for an answer (io.md 4).
+    fn withdraw_question(&self) {
+        let consent = self.consent.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        if let Some(consent) = consent {
+            consent.withdraw(&self.id);
         }
     }
 
@@ -478,8 +498,7 @@ impl Runs {
         match found {
             Found::Ended(report) => Ok(parsed(&report)),
             Found::Going(going) => {
-                *going.abort.lock().unwrap_or_else(PoisonError::into_inner) = Some(AbortBy::Request);
-                going.wake.wake();
+                going.ask_abort(AbortBy::Request);
                 loop {
                     let report = self.wait_for(&going, prepare::WAIT_MAX_NS, &Patient);
                     if report.get("status").and_then(Json::as_str) != Some("running") {
@@ -555,8 +574,7 @@ impl Runs {
     /// Aborts the run going, if one is, as when the client goes away (commands.md 4): its report is kept.
     pub fn abort_going(&self) {
         if let Some(going) = self.shared.lock().going.clone() {
-            *going.abort.lock().unwrap_or_else(PoisonError::into_inner) = Some(AbortBy::Interrupt);
-            going.wake.wake();
+            going.ask_abort(AbortBy::Interrupt);
         }
     }
 
@@ -644,6 +662,9 @@ impl Runs {
             going
         };
         given.by = started_by(session, author, &going.id);
+        if matches!(author, Author::Agent(_)) {
+            (*going.consent.lock().unwrap_or_else(PoisonError::into_inner)).clone_from(&session.agents.consent);
+        }
         let ready = match prepare(session, &given, &going.id) {
             Ok(ready) => ready,
             Err(error) => {
@@ -683,6 +704,7 @@ impl Runs {
                 }),
                 trace_file: None,
             });
+            running.withdraw_question();
             shared.lock().end(&running, finished, trace);
             shared.changed.notify_all();
         };

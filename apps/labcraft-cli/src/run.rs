@@ -111,7 +111,7 @@ pub fn run(options: &RunOptions) -> Result<ExitCode, String> {
         lib_paths: options.lib_paths.clone(),
         limits: options.limits.clone(),
         shipped: crate::shipped(),
-        natives: labcraft_libs::natives(),
+        natives: crate::natives(),
         clock: Arc::new(crate::clock::Real::new()),
         process: std::process::id(),
     };

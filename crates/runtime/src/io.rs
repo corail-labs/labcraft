@@ -80,6 +80,13 @@ enum Asked {
 /// that aborts the run takes its question away, by the id of the run.
 pub trait Consent: Send + Sync {
     fn ask(&self, question: &Question<'_>) -> bool;
+
+    /// The run `run` was aborted, or ended for any reason: its question goes, and [`Consent::ask`] returns `false` (io.md
+    /// 4). Called by the host that aborts, on its own thread, since in deterministic mode the thread of the run is the
+    /// one that waits, and by the host as the run ends, when the work of a call may still wait in real time.
+    fn withdraw(&self, run: &str) {
+        let _ = run;
+    }
 }
 
 /// What the question says: the run that asks, by its id (`r3`), the client that started it, the project, and what it would
@@ -101,7 +108,7 @@ pub struct Allowed {
     pub paths: Vec<PathBuf>,
     pub consent: Option<Arc<dyn Consent>>,
     /// Given by a headless `labcraft-cli mcp`, whose options the message of `io.not_allowed` names. Otherwise, with no
-    /// question, the agent is attached to a window that does not ask yet (issue #239), and reaches nothing.
+    /// question, the host neither asks nor was given rights, and the agent reaches nothing.
     pub server: bool,
 }
 
@@ -173,11 +180,12 @@ impl Rights {
         }
         let answers = self.0.answers.lock().unwrap_or_else(PoisonError::into_inner);
         match answer_for(&answers, reach) {
-            Some(Answer::Given(true)) => Judged::Allowed,
             Some(Answer::Given(false)) => Judged::NotAllowed(self.not_allowed(reach)),
-            // A question waits, or none was asked: the work of the call asks, or waits for the answer.
-            Some(Answer::Waiting) | None if allowed.consent.is_some() => Judged::Ask(self.asking(reach.clone())),
-            Some(Answer::Waiting) | None => Judged::NotAllowed(self.not_allowed(reach)),
+            // A question waits, none was asked, or one was allowed: the work of the call asks, or waits for the answer. An
+            // answer that allows is asked of the host again at each open, which answers at once while it holds, so that a
+            // host that forgets it (a client disconnected, its policy changed) reaches a run already going (io.md 4).
+            Some(Answer::Waiting | Answer::Given(true)) | None if allowed.consent.is_some() => Judged::Ask(self.asking(reach.clone())),
+            Some(Answer::Waiting | Answer::Given(true)) | None => Judged::NotAllowed(self.not_allowed(reach)),
         }
     }
 
@@ -191,15 +199,19 @@ impl Rights {
         let key = reach.key();
         let granted = &*self.0;
         let mut answers = granted.answers.lock().unwrap_or_else(PoisonError::into_inner);
+        // A refusal holds for the run; an answer that allows, only for the calls that waited for it: a later one asks again.
+        let mut waited = false;
         loop {
             match answer_for(&answers, reach) {
-                Some(Answer::Given(given)) => return given,
+                Some(Answer::Given(false)) => return false,
+                Some(Answer::Given(true)) if waited => return true,
                 Some(Answer::Waiting) => {
+                    waited = true;
                     #[cfg(test)]
                     granted.waits.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                     answers = granted.changed.wait(answers).unwrap_or_else(PoisonError::into_inner);
                 }
-                None => break,
+                Some(Answer::Given(true)) | None => break,
             }
         }
         answers.insert(key.clone(), Answer::Waiting);
@@ -217,9 +229,9 @@ impl Rights {
             (_, true, _) => "it was not allowed in the window".to_owned(),
             (Reach::Endpoint { endpoint, .. }, false, true) => format!("the server allows it with `--allow-hardware {endpoint}`"),
             (Reach::Path(_), false, true) => "the server allows a folder with `--allow-path DIR`".to_owned(),
-            // Decision of the owner, 2026-11-24, until the window asks.
+            // A host that neither asks nor names options it was not started with (decision of the owner, 2026-11-24).
             (_, false, false) => {
-                "an agent attached to the window of LabCraft reaches no real hardware and no folder outside the project until the window asks (issue #239)".to_owned()
+                "this host neither asks nor was given rights, so an agent reaches no real hardware and no folder outside the project".to_owned()
             }
         };
         NativeOutcome::Fail { category: NOT_ALLOWED, code: 0, message: format!("the run has no right to reach {}: {how}", reach.shown()) }
@@ -267,6 +279,12 @@ impl Drop for Pending<'_> {
 
 /// What the work of a question returns, which [`Context::answered`] reads.
 struct Answered(bool);
+
+/// Whether what a work returned is the answer to a question of io.md 4: the time it waited for the human is no time of
+/// the run (`--max-real-time`; decision of the owner, 2026-11-28).
+pub(crate) fn is_answer(done: &(dyn Any + Send)) -> bool {
+    done.is::<Answered>()
+}
 
 /// What the host says of a run (io.md 7), the same for every library of the run. The default is a run of the human, with no
 /// simulation file and no project.

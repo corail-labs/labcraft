@@ -69,6 +69,7 @@ mod values;
 
 pub use host::{Host, LastStep, Reply, Snapshot};
 pub use pane::Pane;
+pub use running::RunOn;
 
 /// What the window keeps for the user (ide.md 1: the layout is the user's), which the app stores: the keys of the store
 /// of the user (commands.md 9.7), and the state of the window.
@@ -277,10 +278,24 @@ pub struct Ide {
     settings_dialog: settings_dialog::Dialog,
     /// What the app asks the user about the agents attached (ide.md 8).
     agent_questions: agents::Questions,
+    /// The questions about what the runs of the agents reach (io.md 4), as the app holds them.
+    consent_questions: agents::Consents,
+    /// What the runs of the window run on, chosen in `Run` (ide.md 4): No simulation until the user chooses.
+    run_on: running::RunOn,
+    /// The simulation files that `Run` offers.
+    simulations: running::Simulations,
+    /// A run asked on a simulation file, the function and what it runs on, which starts once `project.describe` says the
+    /// file is still there: F5 never sends a file gone.
+    starting: Option<(String, running::RunOn)>,
     /// What the window shows of the agents attached: the pill, the highlights, the dots on the tabs, the notice.
     agent_view: agent_view::AgentView,
     /// Whether the app connects MCP clients (`Connect an AI agent`): the desktop, not the web, which shows nothing of AI.
     connects_agents: bool,
+    /// Whether the session has the native libraries that reach the simulator and the hardware: the desktop, not the web,
+    /// where `Run` offers No simulation alone (io.md 9).
+    reaches_hardware: bool,
+    /// The `Run` panel was shown at the last frame: the simulation files it offers are asked for again then.
+    run_panel_shown: bool,
     connect: connect::Connect,
     workspace: Workspace<Pane>,
     platform: Platform,
@@ -417,8 +432,14 @@ impl Ide {
             settings_kept: None,
             settings_dialog: settings_dialog::Dialog::default(),
             agent_questions: agents::Questions::default(),
+            consent_questions: agents::Consents::default(),
+            run_on: running::RunOn::default(),
+            simulations: running::Simulations::default(),
+            starting: None,
             agent_view: agent_view::AgentView::default(),
             connects_agents: false,
+            reaches_hardware: false,
+            run_panel_shown: false,
             connect: connect::Connect::default(),
             prefs,
             prefs_changed,
@@ -518,6 +539,21 @@ impl Ide {
         self.agent_questions.set(questions);
     }
 
+    /// The questions about what the runs of the agents reach, as the app holds them (io.md 4).
+    pub fn set_consent_questions(&mut self, questions: Vec<labcraft_engine::consent::Asked>) {
+        self.consent_questions.set(questions);
+    }
+
+    /// Whether a question about what a run of an agent reaches waits for the user.
+    pub fn consent_asked(&self) -> bool {
+        self.consent_questions.any()
+    }
+
+    /// What the runs of the window run on (ide.md 4).
+    pub fn run_on(&self) -> &running::RunOn {
+        &self.run_on
+    }
+
     /// The user's answers to the questions about the agents, since the last call.
     pub fn take_agent_answers(&mut self) -> Vec<(u64, agents::Answer)> {
         self.agent_questions.take_answers()
@@ -541,6 +577,12 @@ impl Ide {
     /// The app connects MCP clients to LabCraft (`Connect an AI agent`, ide.md 8): the desktop says so once.
     pub fn set_connects_agents(&mut self, connects: bool) {
         self.connects_agents = connects;
+    }
+
+    /// The session of the app runs programs with the native libraries, on the simulator and on real hardware (io.md 9):
+    /// the desktop says so once; the web, whose session has none, does not, and `Run` offers No simulation alone.
+    pub fn set_reaches_hardware(&mut self, reaches: bool) {
+        self.reaches_hardware = reaches;
     }
 
     /// What `Connect an AI agent` did, a line for each client (mcp.md 9), shown until the user closes it.
@@ -759,10 +801,25 @@ impl Ide {
             self.sync_tabs(ui.ctx(), &view);
             self.take_drawing(&view);
             self.callables.refresh(host, view.checks);
+            // Asked only while `Run` shows them, after each check, or for a run about to start on a file.
+            if (std::mem::take(&mut self.run_panel_shown) || self.starting.is_some()) && self.reaches_hardware {
+                self.simulations.refresh(host, view.checks, &mut self.run_on);
+            }
+            if !self.simulations.waiting()
+                && let Some((function, on)) = self.starting.take()
+            {
+                if on == self.run_on {
+                    self.running = Some(running::Running::start(host, &function, self.now, self.settings.record_values, &on));
+                } else {
+                    self.say(format!("Run {function}: the simulation file `{}` is gone; choose what it runs on in Run", on.label()));
+                }
+            }
         }
         // The keys first, so that a key the keymap takes reaches no widget. A run of Ctrl and the arrows ends before what
         // a key does (notation 2.6).
         // A press of the pointer ends it too: on the top bar, Undo would come before the move.
+        // Escape on the question of a run of an agent is its, and reaches nothing else.
+        self.consent_questions.take_escape(ui.ctx());
         let mut hits = self.key_hits(ui.ctx());
         hits.append(&mut self.asked);
         if (!hits.is_empty() || ui.input(|input| input.pointer.any_pressed()))
@@ -780,7 +837,7 @@ impl Ide {
         }
         let menus = self.menus(&view, host.is_some());
         let entries = if self.palette.is_open() {
-            catalog::palette_entries(&self.keymap, host.is_some(), self.offers_agents(), self.in_memory)
+            catalog::palette_entries(&self.keymap, host.is_some(), self.offers_agents(), self.in_memory, self.reaches_hardware)
         } else {
             Vec::new()
         };
@@ -916,6 +973,10 @@ impl Ide {
         // Over everything, the settings included: the agent waits for the answer.
         if let Some(policies) = self.agent_questions.show(ui.ctx(), &self.prefs.settings) {
             self.write_setting(keyed::AI_POLICIES, policies, false, host, &view, &mut outward);
+        }
+        // What a run of an agent reaches (io.md 4): over everything, as the first connection asks.
+        if let Some(answer) = self.consent_questions.show(ui.ctx()) {
+            self.run(answer, host, &view, &mut outward);
         }
         if let Some(host) = host.filter(|&host| self.agents_shown(Some(host))) {
             self.show_agents(ui.ctx(), host, &snapshot, notice_corner, &mut outward);
@@ -1508,7 +1569,12 @@ impl Ide {
     /// The menus, laid out for the platform, with their keys and their states: those of the function shown act on the
     /// window that has focus.
     fn menus(&self, view: &Published, project: bool) -> MenuBar {
-        let mut bar = craft_menu::layout(&keys::menus(self.offers_agents(), self.in_memory), Target::current(), &LayoutOptions::new("LabCraft")).bar;
+        let mut bar = craft_menu::layout(
+            &keys::menus(self.offers_agents(), self.in_memory, self.reaches_hardware),
+            Target::current(),
+            &LayoutOptions::new("LabCraft"),
+        )
+        .bar;
         craft_menu::apply_keymap(&mut bar, &self.keymap);
         let shown = self.target(view).function.as_deref();
         let tab = shown.map(|function| tab_of(view, function)).unwrap_or_default();
@@ -1549,12 +1615,10 @@ impl Ide {
                     ItemState { enabled: !held, checked }
                 }
                 keys::CONNECT_AGENT => ItemState { enabled: !self.connect.is_open(), checked: None },
-                keys::PLANNED_INSTRUMENTS
-                | keys::PLANNED_PAUSE
-                | keys::PLANNED_BREAKPOINT
-                | keys::PLANNED_WATCH
-                | keys::PLANNED_BUILD
-                | keys::PLANNED_DETACHED_MODE => ItemState { enabled: true, checked: None },
+                keys::REAL_HARDWARE => ItemState { enabled: true, checked: Some(self.run_on == running::RunOn::RealHardware) },
+                keys::PLANNED_PAUSE | keys::PLANNED_BREAKPOINT | keys::PLANNED_WATCH | keys::PLANNED_BUILD | keys::PLANNED_DETACHED_MODE => {
+                    ItemState { enabled: true, checked: None }
+                }
                 keys::RECORD => ItemState { enabled: true, checked: Some(self.settings.record_values) },
                 keys::SETTINGS => ItemState { enabled: true, checked: None },
                 keys::RUN => ItemState { enabled: self.can_run(view, shown).is_ok(), checked: None },
@@ -1869,6 +1933,7 @@ impl Ide {
             }
             panels::Asked::Command(id, params) => self.run(CommandRef::with_params(id, params), host, view, outward),
             panels::Asked::Window(id) => self.run(CommandRef::new(id), host, view, outward),
+            panels::Asked::RunOn(on) => self.run_on = on,
             // Unlike `view.toggle_panel` with `on`, a panel already there behind another tab comes forward too.
             panels::Asked::Reveal(pane) => {
                 self.prefs_changed |= self.workspace.set_visible(pane, true, None, self.permissions()).is_ok();
@@ -2384,12 +2449,24 @@ impl Ide {
                     Ok(()) => {
                         if let Some(function) = function {
                             self.outcomes.remove(&function);
-                            self.running = Some(running::Running::start(host, &function, self.now, self.settings.record_values));
+                            let on = if self.reaches_hardware { self.run_on.clone() } else { running::RunOn::NoSimulation };
+                            if matches!(on, running::RunOn::File(_)) {
+                                // Started once the window knows the file is still there.
+                                self.simulations.ask(host);
+                                self.starting = Some((function, on));
+                            } else {
+                                self.running = Some(running::Running::start(host, &function, self.now, self.settings.record_values, &on));
+                            }
                         }
                     }
                 }
             }
             keys::RECORD => self.set_setting(keyed::RECORD_VALUES, json!(!self.settings.record_values), host, view, outward),
+            // The menu chooses Real hardware, as the `Run` panel does (io.md 9); a second time, No simulation again.
+            keys::REAL_HARDWARE if !self.reaches_hardware => self.say("Real hardware: this window runs no native library"),
+            keys::REAL_HARDWARE => {
+                self.run_on = if self.run_on == running::RunOn::RealHardware { running::RunOn::NoSimulation } else { running::RunOn::RealHardware };
+            }
             keys::SETTINGS => self.settings_dialog.open(),
             keys::CONNECT_AGENT => {
                 if !self.offers_agents() {
@@ -2592,6 +2669,18 @@ impl Ide {
                 Ok(agent) => self.agent_view.asked.push(agents::Asked::Disconnect(agent.id)),
                 Err(why) => self.say(format!("{id}: {why}")),
             },
+            // The question about what a run of an agent reaches is the app's (io.md 4): the window gives it the answer.
+            labcraft_engine::consent::ANSWER_COMMAND => {
+                let question = params.get("question").and_then(Value::as_u64);
+                let answer = params.get("answer").and_then(Value::as_str).and_then(labcraft_engine::consent::ConsentAnswer::named);
+                match (question, answer) {
+                    (Some(question), Some(answer)) => {
+                        self.consent_questions.answered(question);
+                        self.agent_view.asked.push(agents::Asked::Consent(question, answer));
+                    }
+                    _ => self.say("agents.answer_consent: `question` is the number of a question, `answer` one of run, window, refuse"),
+                }
+            }
             agents::SET_POLICY => {
                 let agent = match self.agent_named(params.get("agent").and_then(Value::as_str)) {
                     Ok(agent) => agent,
@@ -3113,7 +3202,14 @@ impl Content<'_> {
             }
             Pane::Run => {
                 let said = self.ide.run_said(focused.function.as_deref(), ui.input(|input| input.time));
-                panels::run(ui, focused, self.ide.settings.values_shown, said.as_ref())
+                self.ide.run_panel_shown = true;
+                // Without the native libraries (the web), No simulation alone.
+                let (on, files) = if self.ide.reaches_hardware {
+                    (self.ide.run_on.clone(), self.ide.simulations.files.as_slice())
+                } else {
+                    (running::RunOn::NoSimulation, [].as_slice())
+                };
+                panels::run(ui, focused, self.ide.settings.values_shown, said.as_ref(), &on, files, self.ide.reaches_hardware)
             }
             Pane::Start => {
                 if let Some(chosen) = self.ide.start_page(ui, self.start) {

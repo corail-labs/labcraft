@@ -1494,6 +1494,21 @@ pub(super) fn catalog() -> Vec<Command> {
             ),
             WINDOW_ERRORS,
         ),
+        // The question of a run of an agent that opens a real endpoint or a path outside the project (io.md 4; #239).
+        window(
+            "agents.answer_consent",
+            "Answer Consent",
+            "Answer the question of a run of an agent about a real endpoint or a folder",
+            "Answers the question that the window shows when a run of an agent attached opens a real endpoint, or a path outside the project or under a hidden name: `run` allows it for this run, `window` for this client until the window closes, `refuse` refuses it, and the open then gets `io.not_allowed`. The answer is kept in no setting. Only the user calls it.",
+            object(
+                &[
+                    ("question", json!({ "type": "integer", "description": "The number of the question, as the window shows it.", "minimum": 1 })),
+                    ("answer", json!({ "type": "string", "description": "The answer.", "enum": ["run", "window", "refuse"] })),
+                ],
+                &["question", "answer"],
+            ),
+            WINDOW_ERRORS,
+        ),
         // The `Text` panel (commands.md 9.1; decision of the owner, 2026-11-21).
         Command {
             effects: &[Effect::Files],

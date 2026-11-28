@@ -291,6 +291,7 @@ impl App {
             shows: Vec::new(),
         };
         app.ide.set_connects_agents(true);
+        app.ide.set_reaches_hardware(true);
         if let Some(problem) = problem {
             app.say_on_start(problem);
         }
@@ -458,6 +459,9 @@ impl App {
             match asked {
                 labcraft_ide::agents::Asked::Disconnect(id) => agents.disconnect(id),
                 labcraft_ide::agents::Asked::Policy(id, policy) => agents.set_policy(id, policy),
+                labcraft_ide::agents::Asked::Consent(question, answer) => {
+                    agents.desk().answer(question, answer);
+                }
             }
         }
         self.ide.set_agents(if ai { agents.connected_list() } else { Vec::new() });
@@ -467,6 +471,10 @@ impl App {
         if let Some(questions) = agents.questions(self.agent_asking) {
             self.agent_asking = !questions.is_empty();
             self.ide.set_agent_questions(questions);
+        }
+        // What the runs of the agents reach (io.md 4): while one waits, its seconds go down.
+        if agents.desk().take_changed() || self.ide.consent_asked() {
+            self.ide.set_consent_questions(agents.desk().pending());
         }
     }
 

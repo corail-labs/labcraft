@@ -27,5 +27,7 @@ pub mod setup;
 pub mod user_settings;
 pub mod walk;
 
+/// Every native library shipped with LabCraft, for a session that runs programs: `run`, `mcp` and the desktop IDE.
+pub use labcraft_libs::natives;
 /// Every library shipped with LabCraft, as `engine` takes them (`labcraft-libs`, which no crate of `crates/` sees).
 pub use labcraft_libs::shipped;

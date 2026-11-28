@@ -20,6 +20,7 @@
 
 mod bound;
 mod catalog;
+pub mod consent;
 pub mod drawings;
 mod edits;
 pub mod error;

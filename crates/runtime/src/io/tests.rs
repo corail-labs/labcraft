@@ -77,15 +77,15 @@ fn an_agent_reaches_what_it_was_allowed_and_nothing_else() {
     assert!(matches!(Context::default().judge(&endpoint("tcp:10.0.0.6:1")), Judged::Allowed));
 }
 
-/// An agent attached to a window that does not ask yet reaches nothing, and is not told of options it was not started with
-/// (decision of the owner, 2026-11-24, until issue #239).
+/// An agent of a host that neither asks nor was given rights reaches nothing, and is not told of options it was not started
+/// with (decision of the owner, 2026-11-24).
 #[test]
-fn an_agent_of_a_window_that_does_not_ask_is_told_so() {
+fn an_agent_of_a_host_that_does_not_ask_is_told_so() {
     for reach in [endpoint("tcp:10.0.0.5:502"), Reach::Path(PathBuf::from("/data/bench/run1.csv"))] {
         let Judged::NotAllowed(outcome) = agent(Allowed::default()).judge(&reach) else { panic!("{reach:?}") };
         assert_eq!(category(&outcome), ("io.not_allowed", 0));
         let NativeOutcome::Fail { message, .. } = outcome else { panic!() };
-        assert!(message.contains("until the window asks") && !message.contains("--allow"), "{message}");
+        assert!(message.contains("neither asks nor was given rights") && !message.contains("--allow"), "{message}");
     }
 }
 
@@ -130,7 +130,10 @@ fn an_answer_holds_for_the_endpoint_for_the_rest_of_the_run() {
         let visa = Reach::Endpoint { endpoint: "tcp:10.0.0.5:5025".to_owned(), given: "TCPIP0::10.0.0.5::5025::SOCKET".to_owned() };
         assert_eq!(answer(&context, &tcp).is_ok(), yes);
         assert_eq!(answer(&context, &visa).is_ok(), yes);
-        assert_eq!(window.asked.load(Ordering::SeqCst), 1);
+        // A refusal holds for the run: not asked again. An answer that allows is asked of the host again at each open, so
+        // that a host that forgets it reaches the run (review of #239); the host answers at once while it holds.
+        let asked = if yes { 2 } else { 1 };
+        assert_eq!(window.asked.load(Ordering::SeqCst), asked);
         // A refusal is `io.not_allowed`, code 0, and says it was refused in the window.
         if !yes {
             let outcome = answer(&context, &tcp).unwrap_err();
@@ -141,7 +144,7 @@ fn an_answer_holds_for_the_endpoint_for_the_rest_of_the_run() {
         // Another run starts with no answer.
         let again = agent(Allowed { consent: Some(Arc::clone(&window) as Arc<dyn Consent>), ..Allowed::default() });
         let _ = answer(&again, &tcp);
-        assert_eq!(window.asked.load(Ordering::SeqCst), 2);
+        assert_eq!(window.asked.load(Ordering::SeqCst), asked + 1);
     }
 }
 
@@ -206,9 +209,10 @@ fn an_answer_for_a_folder_holds_for_what_is_under_it() {
     assert!(answer(&context, &Reach::Path(PathBuf::from("/data"))).is_ok());
     assert!(answer(&context, &Reach::Path(PathBuf::from("/data/a.csv"))).is_ok());
     assert!(answer(&context, &Reach::Path(PathBuf::from("/data/runs/b.csv"))).is_ok());
-    assert_eq!(window.asked.load(Ordering::SeqCst), 1);
+    // Each open asks the host again, which answers at once from its answer for `/data` (review of #239).
+    assert_eq!(window.asked.load(Ordering::SeqCst), 3);
     assert!(answer(&context, &Reach::Path(PathBuf::from("/database/c.csv"))).is_ok());
-    assert_eq!(window.asked.load(Ordering::SeqCst), 2);
+    assert_eq!(window.asked.load(Ordering::SeqCst), 4);
 }
 
 #[test]
@@ -244,4 +248,22 @@ fn a_file_under_a_folder_whose_question_waits_waits_for_its_answer() {
     assert!(context.answered(&folder, one.join().unwrap()).is_ok());
     assert!(context.answered(&file, two.join().unwrap()).is_ok());
     assert_eq!(slow.asked.load(Ordering::SeqCst), 1);
+}
+
+/// Review of #239: a host that stops allowing (its user forgot the answer) reaches a run already going: an open after it
+/// asks the host again and is refused, though an earlier one of the same endpoint was allowed.
+#[test]
+fn an_answer_the_host_forgets_no_longer_holds_in_the_run() {
+    struct Forgets(std::sync::atomic::AtomicBool);
+    impl Consent for Forgets {
+        fn ask(&self, _: &Question<'_>) -> bool {
+            self.0.load(Ordering::SeqCst)
+        }
+    }
+    let host = Arc::new(Forgets(std::sync::atomic::AtomicBool::new(true)));
+    let context = agent(Allowed { consent: Some(Arc::clone(&host) as Arc<dyn Consent>), ..Allowed::default() });
+    let tcp = endpoint("tcp:10.0.0.5:5025");
+    assert!(answer(&context, &tcp).is_ok());
+    host.0.store(false, Ordering::SeqCst);
+    assert!(answer(&context, &tcp).is_err());
 }

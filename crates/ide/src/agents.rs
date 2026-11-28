@@ -3,8 +3,15 @@
 //! the questions; the window shows them, one at a time, over everything, and gives the answers back. A policy that the
 //! user keeps for a client and a project is written in `ai.policies` (commands.md 9.7), which the app reads: it then
 //! answers the first connection without asking.
+//!
+//! **What a run reaches** (io.md 4): a run of an agent that opens a real endpoint, or a path outside the project, waits
+//! while the window asks, with the endpoint and the name the program gave, or the folder (decision of the owner,
+//! 2026-11-28). The questions are those of the [`Desk`](labcraft_engine::consent::Desk) of the app; the window answers
+//! with `agents.answer_consent`, which only it calls.
 
+use craft_keymap::CommandRef;
 use egui::RichText;
+use labcraft_engine::consent::{self, ConsentAnswer, Reaches};
 use labcraft_engine::registry::Effect;
 use labcraft_engine::settings::{AI_POLICIES, keep_policy};
 use serde_json::{Map, Value};
@@ -122,6 +129,8 @@ pub enum Asked {
     Disconnect(u64),
     /// Another policy, for this connection.
     Policy(u64, Policy),
+    /// The answer to the question `u64` about what a run of an agent reaches (io.md 4).
+    Consent(u64, ConsentAnswer),
 }
 
 /// The user's answer.
@@ -259,6 +268,133 @@ fn command(ui: &mut egui::Ui, question: &Question, label: &str, effects: &[Effec
     });
 }
 
+/// The questions about what the runs of the agents reach (io.md 4), as the app holds them, and those answered that it may
+/// still list until it takes the answer.
+#[derive(Debug, Default)]
+pub struct Consents {
+    asked: Vec<consent::Asked>,
+    answered: Vec<u64>,
+    /// Escape was pressed while a question shows: it is refused at the next [`Consents::show`].
+    escaped: bool,
+}
+
+impl Consents {
+    /// The questions that wait, as the app holds them.
+    pub fn set(&mut self, questions: Vec<consent::Asked>) {
+        self.answered.retain(|id| questions.iter().any(|question| question.id == *id));
+        self.asked = questions.into_iter().filter(|question| !self.answered.contains(&question.id)).collect();
+    }
+
+    /// The question `id` was answered: no longer shown.
+    pub fn answered(&mut self, id: u64) {
+        self.answered.push(id);
+        self.asked.retain(|question| question.id != id);
+    }
+
+    /// Whether a question waits.
+    pub fn any(&self) -> bool {
+        !self.asked.is_empty()
+    }
+
+    /// Takes Escape while a question shows, before the keys reach anything else (the palette, the keymap, the canvas):
+    /// it refuses the question (decision of the owner, 2026-11-28).
+    pub fn take_escape(&mut self, ctx: &egui::Context) {
+        if self.any() && ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+            self.escaped = true;
+        }
+    }
+
+    /// Shows the first question that waits, as a modal dialog over everything: the command of the answer chosen.
+    pub fn show(&mut self, ctx: &egui::Context) -> Option<CommandRef> {
+        let question = self.asked.first()?.clone();
+        let mut chosen = None;
+        egui::Modal::new(egui::Id::unique(("ide-consent", question.id))).show(ctx, |ui| {
+            ui.set_width(480.0);
+            chosen = consent_question(ui, &question);
+        });
+        // Escape refuses, as the button does (decision of the owner, 2026-11-28).
+        if std::mem::take(&mut self.escaped) && chosen.is_none() {
+            chosen = Some(ConsentAnswer::Refuse);
+        }
+        ctx.request_repaint_after(std::time::Duration::from_millis(500));
+        // Marked answered by the command, as when the palette runs it.
+        let answer = chosen?;
+        Some(CommandRef::with_params(consent::ANSWER_COMMAND, serde_json::json!({ "question": question.id, "answer": answer.as_str() })))
+    }
+}
+
+/// Whether the name the program gave says more than its endpoint: not when it is the endpoint, nor its end after a `:`
+/// (`net` gives `10.0.0.5:5025` for `tcp:10.0.0.5:5025`, `serial` gives `COM3` for `serial:COM3`).
+pub fn says_more(endpoint: &str, given: &str) -> bool {
+    endpoint != given && !endpoint.strip_suffix(given).is_some_and(|head| head.ends_with(':'))
+}
+
+/// The question of io.md 4: who asks, on which project, what it would reach, and the three answers.
+fn consent_question(ui: &mut egui::Ui, question: &consent::Asked) -> Option<ConsentAnswer> {
+    let title = match &question.reaches {
+        Reaches::Endpoint { .. } => format!("{} wants to reach real hardware", question.client),
+        Reaches::Path { path, folder } if path == folder => format!("{} wants to reach a file", question.client),
+        Reaches::Path { .. } => format!("{} wants to reach a folder outside the project", question.client),
+    };
+    ui.label(RichText::new(title).strong().size(16.0));
+    let project = question.project.as_ref().map(|project| project.to_string_lossy().into_owned()).unwrap_or_default();
+    ui.label(format!("Its run {} of {} waits for your answer.", question.run, shown_folder(&project)));
+    ui.add_space(6.0);
+    egui::Grid::new(("ide-consent-what", question.id)).num_columns(2).spacing([12.0, 4.0]).show(ui, |ui| {
+        let value = |ui: &mut egui::Ui, text: &str| {
+            ui.label(RichText::new(text).monospace().strong());
+            ui.end_row();
+        };
+        match &question.reaches {
+            Reaches::Endpoint { endpoint, given } => {
+                ui.label(RichText::new("Endpoint").weak());
+                value(ui, endpoint);
+                // The name the program gave the transport, only when it says more than the endpoint (owner, 2026-11-28).
+                if says_more(endpoint, given) {
+                    ui.label(RichText::new("Name in the program").weak());
+                    value(ui, given);
+                }
+            }
+            Reaches::Path { path, folder } => {
+                // An answer for that file alone, under a hidden name or in a folder too wide, shows no folder.
+                if path != folder {
+                    ui.label(RichText::new("Folder").weak());
+                    value(ui, shown_folder(&folder.to_string_lossy()));
+                }
+                ui.label(RichText::new("File").weak());
+                value(ui, shown_folder(&path.to_string_lossy()));
+            }
+        }
+    });
+    ui.add_space(4.0);
+    let what = match &question.reaches {
+        Reaches::Endpoint { .. } => "A run reaches a real instrument or device: what it sends can drive the hardware.",
+        Reaches::Path { path, folder } if path == folder => "A run may read and write this file.",
+        Reaches::Path { .. } => "A run may read and write the files under this folder.",
+    };
+    ui.label(RichText::new(what).weak());
+    ui.add_space(8.0);
+    let mut chosen = None;
+    ui.horizontal(|ui| {
+        if ui.button(ConsentAnswer::Refuse.label()).clicked() {
+            chosen = Some(ConsentAnswer::Refuse);
+        }
+        // From the right: For this run, then Until the window closes.
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            for answer in [ConsentAnswer::ThisRun, ConsentAnswer::UntilClosed] {
+                if ui.button(answer.label()).clicked() {
+                    chosen = Some(answer);
+                }
+            }
+        });
+    });
+    ui.add_space(2.0);
+    ui.label(
+        RichText::new(format!("Refused in {} s without an answer; never remembered after the window closes", question.seconds_left)).weak().small(),
+    );
+    chosen
+}
+
 /// A canonical folder as the user knows it: without the `\\?\` that Windows puts before a canonical path.
 pub fn shown_folder(folder: &str) -> &str {
     folder.strip_prefix(r"\\?\").unwrap_or(folder)
@@ -297,6 +433,18 @@ mod tests {
         assert_eq!(questions.take_answers(), vec![(1, Answer::Refuse)]);
         questions.set(vec![connect(2, "cursor")]);
         assert!(questions.answered.is_empty(), "forgotten once the app no longer lists it");
+    }
+
+    /// Review of #239: the name row says nothing new when it is the endpoint or its end after a `:`; a VISA name, or a
+    /// name the transport read otherwise, says more.
+    #[test]
+    fn the_name_given_is_shown_only_when_it_says_more_than_the_endpoint() {
+        assert!(!says_more("tcp:10.0.0.5:5025", "tcp:10.0.0.5:5025"));
+        assert!(!says_more("tcp:10.0.0.5:5025", "10.0.0.5:5025"));
+        assert!(!says_more("serial:COM3", "COM3"));
+        assert!(says_more("tcp:10.0.0.5:5025", "TCPIP0::10.0.0.5::5025::SOCKET"));
+        assert!(says_more("tcp:localhost:502", "LOCALHOST:502"));
+        assert!(says_more("serial:COM3", "OM3"), "not a whole part after `:`");
     }
 
     #[test]

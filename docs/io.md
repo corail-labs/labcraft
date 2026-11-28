@@ -115,23 +115,42 @@ consent covers it (decision of the owner, 2026-11-19):
   `..` and links are resolved; a folder that does not exist, a file, and a folder too wide for a project (mcp.md 1: the
   root of a drive, the home folder or a folder above it) are wrong usage (decisions of the owner, 2026-11-24). Both are
   given by the human who starts the server, in the configuration of the MCP client: no tool, no command and no setting
-  changes them (mcp.md 6). Until the window asks (#239), an agent attached to the IDE reaches no real endpoint and no
-  folder outside the project, and `io.not_allowed` says so (decision of the owner, 2026-11-24).
+  changes them (mcp.md 6).
 - **In the IDE**, a run started by an agent that opens a real endpoint, or a file outside the project, waits, and the
-  window asks: the client, the project, the endpoint (`tcp:10.0.0.5:5025`; the transport that asks knows no VISA
-  name, since `visa` opens it as any program would, so 0.5.0 shows the endpoint alone, decision of the owner,
-  2026-11-26, and #239 may add the name) or the folder, and three answers (decision of the owner, 2026-11-19): **For this
-  run**, **Until the window closes**, **Refuse**. With no answer in 60 s *(proposed)*, it is refused. An answer is never
-  kept in the settings of the user or of the project. Disconnecting the client, or changing its policy, forgets its
-  answers. The policies Ask, Edits and All (ide.md 8) do not reach the hardware: under All, the question is still asked.
-  **While a question waits, the run stops**: in deterministic mode no node runs and its clock does not move, so that
-  the result does not depend on when the human answers (a file outside the project can be asked about in that mode);
-  in real time, the other branches go on, as for any call that waits.
+  window asks, over whatever the user is doing: the client, the project, the endpoint (`tcp:10.0.0.5:5025`) with the
+  name the program gave the transport that asks when it says more than the endpoint (not `10.0.0.5:5025` nor `COM3`,
+  which are its end; the transport knows no VISA name, since `visa` opens it as any program would, decision of the
+  owner, 2026-11-26), or the path and what the answer covers, and three answers (decision of the owner, 2026-11-19):
+  **For this run**, **Until the window closes**, **Refuse**; Escape is Refuse. With no answer in 60 s *(proposed)*, it
+  is refused, and so is every later question of that run, at once and with no question: the user is not at the window,
+  and the run asks nothing more; what an answer already allows still is, and another run asks again (decision of the
+  owner, 2026-11-28).
+  - **An answer for a path covers the folder that holds it**, except for a path under a hidden name (section 5) and
+    for a file whose folder is too wide (the root of a disk, the home folder or a folder above it, the rule of
+    `--allow-path`): there it covers that file alone (decisions of the owner, 2026-11-28). Nor does a folder covered
+    cover the hidden names below it: a path under one asks its own question (decision of the owner, 2026-11-28). Paths are compared once
+    their links, their `..` and their case resolved for the part that exists, the home folder too, so that two names
+    of one file are one; a path whose `..` climbs from a part that does not exist is refused without a question.
+  - **How long an answer holds** (decisions of the owner, 2026-11-28): For this run and Refuse, for the rest of the run,
+    so that a second file of a folder refused is refused without a question; Until the window closes, for the next runs
+    of the client, until the window closes or opens another project. An answer also settles the questions of the client
+    that wait and that it covers. It is never kept in the settings of the user or of the project. Disconnecting the
+    client, or changing its policy, forgets its answers and refuses its questions that wait, as turning AI off does
+    for every client. The policies Ask, Edits and All (ide.md 8) do not reach the hardware: under All, the question is
+    still asked.
+  - **While a question waits, the run stops**: in deterministic mode no node runs and its clock does not move, so that
+    the result does not depend on when the human answers (a file outside the project can be asked about in that mode),
+    and the time it waits is not counted by `--max-real-time` (decision of the owner, 2026-11-28); with no answer, that
+    is one wait of 60 s at most per run, since the run then asks nothing more, and there is no other bound (decision of
+    the owner, 2026-11-28). In real time, the other branches go on, as for any call that waits.
 - **Without the right**, the open fails with `io.not_allowed`, code 0, whose message names the endpoint and how it is
   allowed (`--allow-hardware tcp:10.0.0.5:5025`, or the question of the window). It is an error on a wire, which the
   program handles or reports (spec 7.5), not a crash and not a refused run.
-- **The right is judged at the open**, once per endpoint and per run: the calls on an open connection, port or session
-  do not ask again. A run that is aborted while a question waits ends as any abort (spec 8.2), and the question goes away.
+- **The right is judged at the open**: the calls on an open connection, port or session do not ask again. The window
+  asks once per endpoint or folder and per run, and each open looks at the answers again, so that an answer forgotten
+  (a client disconnected, its policy changed) reaches a run already going; a refusal holds for the run. A run that is
+  aborted while a question waits ends as any abort (spec 8.2), and the question goes away, as it does when the run ends
+  for any other reason (a fault, its timeout); a question it would still ask is refused at once.
 - **The effect `hardware`** (commands.md 1), formerly `instruments`, marks the commands that can reach real hardware or
   files outside the project: `run.start`. It says what a command can do; the question above is what guards it. Since
   what a run writes with `file` is no step of the history, `run.start` is also `destructiveHint` for MCP (mcp.md 2).

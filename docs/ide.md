@@ -216,14 +216,14 @@ it does and, when it is planned, a link:
 | `Debug` | Planned (M5) | Probes, breakpoints, step by step on the diagram |
 | `Build` | Planned (M6) | A standalone executable, a library with a C ABI, a .NET facade |
 
-Planned entries are also where they will be: `Run > Real hardware` (0.5.0, M4, [io.md](io.md) 9: real instruments and
-devices instead of the simulator; they are resources that a program touches, not a target: "target" is kept for `Build`
-and deployment), `Run > Build` (M6), `Pause`,
+Planned entries are also where they will be: `Run > Build` (M6), `Pause`,
 `Breakpoint` and `Watch` in the toolbar of a tab and the `Run` menu (M5), the `Panel` view of a tab (M3), the icon drawn
 by hand in `Block`. A planned entry can never be chosen: a click opens a short card that says what it will
 be and links to its theme in the roadmap or its issue, in the browser. The entries are **data**, a list shipped with
 the IDE (id, label, line, state, milestone: its theme, link), not code per entry; an entry becomes Available in the release that
-ships it.
+ships it. `Run > Real hardware` became one in 0.5.0 ([io.md](io.md) 9): it chooses, as the `Run` panel does (section 4),
+to run on real instruments and devices instead of the simulator; they are resources that a program touches, not a
+target: "target" is kept for `Build` and deployment.
 
 ## 7. The text of a function
 
@@ -263,7 +263,7 @@ on (decision of the owner, 2026-11-15).
   a run of the agent that opens a real endpoint or a file outside the project waits, and the window asks, endpoint by
   endpoint or folder by folder, For this run, Until the window closes, or Refuse; refused or not answered in 60 s
   *(proposed)*, the open gets `io.not_allowed`, an error of the run, not of the command ([io.md](io.md) 4). Those answers
-  are never kept. The answer about the policy is
+  are never kept. Its buttons call the command of the window `agents.answer_consent` ([commands.md](commands.md) 6.7). The answer about the policy is
   kept, if the user wants, for that client and that project, in the settings of the user, never of the project
   (`ai.policies`, commands.md 9.7), keyed by the name the client gives (`clientInfo.name`), so that it answers the
   next connection of that client to that project without asking. The window asks when the client gives its name

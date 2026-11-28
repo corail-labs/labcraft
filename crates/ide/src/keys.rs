@@ -30,8 +30,9 @@ pub const CONNECT_AGENT: &str = "ide.connect_agent";
 /// The inspector and the palette of functions beside the canvas of a detached window (ide.md 9).
 pub const DETACHED_INSPECTOR: &str = "ide.detached_inspector";
 pub const DETACHED_PALETTE: &str = "ide.detached_palette";
+/// Runs on real hardware: no simulation file, in real time (ide.md 4; io.md 9), as the `Run` panel chooses it.
+pub const REAL_HARDWARE: &str = "ide.real_hardware";
 /// The entries to come, each with its card (ide.md 6).
-pub const PLANNED_INSTRUMENTS: &str = "ide.planned.instruments";
 pub const PLANNED_PAUSE: &str = "ide.planned.pause";
 pub const PLANNED_BREAKPOINT: &str = "ide.planned.breakpoint";
 pub const PLANNED_WATCH: &str = "ide.planned.watch";
@@ -173,6 +174,7 @@ pub const WINDOW_ACTIONS: &[(&str, &str)] = &[
     (RUN, "Run the function shown"),
     (STOP, "Stop the run"),
     (RECORD, "Record the values of a run"),
+    (REAL_HARDWARE, "Run on real hardware"),
     (DETACHED_INSPECTOR, "Inspector in detached windows"),
     (DETACHED_PALETTE, "Palette of functions in detached windows"),
     (SELECT_ALL, "Select every node of the frame"),
@@ -292,7 +294,7 @@ pub fn set_view(view: &str, split: Option<&str>) -> CommandRef {
 /// The menus `File`, `Edit`, `View`, `Run`, `Help`, before the layout of the platform: `Connect an AI agent` in `Help`
 /// only with `ai`, where the window shows something of AI (ide.md 8); `Download` in `File` only with `in_memory`, where
 /// the project is held in memory, as on the web (ide.md 12).
-pub fn menus(ai: bool, in_memory: bool) -> MenuBar {
+pub fn menus(ai: bool, in_memory: bool, hardware: bool) -> MenuBar {
     let item = |id: &str, label: &str| Node::Item(Item::new(CommandRef::new(id), label));
     let file = Menu::new(
         "File",
@@ -371,9 +373,11 @@ pub fn menus(ai: bool, in_memory: bool) -> MenuBar {
     view.push(Node::Item(Item::new(CommandRef::new(AUTOPATCH), "Autopatch from the keyboard").check(true)));
     view.push(Node::Item(Item::new(CommandRef::new(INTO_WIRE), "Insert into a wire on a drop").check(true)));
     let view = Menu::new("View", view).role(MenuRole::View);
+    // Real hardware where the host reaches it (io.md 9): not on the web.
+    let real_hardware = hardware.then(|| Node::Item(Item::new(CommandRef::new(REAL_HARDWARE), "Real hardware").check(false)));
     let run = Menu::new(
         "Run",
-        vec![
+        [
             item(RUN, "Run"),
             item(STOP, "Stop"),
             item(PLANNED_PAUSE, "Pause  ·  Planned, M5"),
@@ -385,9 +389,11 @@ pub fn menus(ai: bool, in_memory: bool) -> MenuBar {
             item(PLANNED_BREAKPOINT, "Toggle a breakpoint  ·  Planned, M5"),
             item(PLANNED_WATCH, "Watch a value  ·  Planned, M5"),
             Node::Separator,
-            item(PLANNED_INSTRUMENTS, "Real hardware  ·  Planned, M4"),
-            item(PLANNED_BUILD, "Build  ·  Planned, M6"),
-        ],
+        ]
+        .into_iter()
+        .chain(real_hardware)
+        .chain([item(PLANNED_BUILD, "Build  ·  Planned, M6")])
+        .collect(),
     );
     let mut help = Vec::new();
     if ai {
@@ -427,7 +433,7 @@ mod tests {
     #[test]
     fn download_is_in_the_file_menu_of_a_project_in_memory_only() {
         let file = |in_memory: bool| -> Vec<String> {
-            let bar = menus(false, in_memory);
+            let bar = menus(false, in_memory, true);
             let children = bar.menus.first().map(|menu| menu.children.clone()).unwrap_or_default();
             children
                 .into_iter()

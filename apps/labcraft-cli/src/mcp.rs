@@ -12,18 +12,9 @@ use labcraft_runtime::io::Allowed;
 use crate::args::McpOptions;
 use crate::disk::Disk;
 
-/// Why a root is refused (`docs/mcp.md`, 1): the user's home folder, a folder above it, or the root of a drive, from
-/// which an agent would reach every program under it.
-pub fn too_wide(root: &Path, home: Option<&Path>) -> Option<&'static str> {
-    if root.parent().is_none() {
-        return Some("is the root of a drive");
-    }
-    match home {
-        Some(home) if home == root => Some("is the home folder"),
-        Some(home) if home.starts_with(root) => Some("holds the home folder"),
-        _ => None,
-    }
-}
+/// Why a root is refused (`docs/mcp.md`, 1), the same rule as for `--allow-path` and for the folder an answer of the
+/// window covers (io.md 4): in `engine`, which the window's question uses too.
+pub use labcraft_engine::paths::too_wide;
 
 /// Why `folder` is refused as the root of a project (`docs/mcp.md`, 1), as it is on the disk: for the server and for
 /// the window of the IDE (commands.md 6.7, "The window").
@@ -94,10 +85,9 @@ fn allowed(options: &McpOptions) -> Result<Allowed, String> {
 }
 
 /// What the server says on stderr when it attaches to a window although the human gave rights (decision of the owner,
-/// 2026-11-24): the window allows, endpoint by endpoint and folder by folder (io.md 4), the options are not used, and until
-/// the window asks (#239) an attached agent reaches none.
+/// 2026-11-24): the window allows, endpoint by endpoint and folder by folder (io.md 4), and the options are not used.
 const ASKED_IN_THE_WINDOW: &str = "labcraft-cli mcp: attached to the window of LabCraft, which allows real hardware and outside folders: \
-     --allow-hardware and --allow-path are not used, and until the window asks (issue #239) the runs of the agent reach none";
+     --allow-hardware and --allow-path are not used, and the window asks the user when a run of the agent opens one";
 
 /// What an agent is told when it works on a project that no window shows while windows show others (decision of the
 /// owner, 2026-11-22): its edits are not seen there, and how the user gives it the project they look at.
@@ -158,7 +148,7 @@ fn session_at(options: &McpOptions, root: PathBuf, background: bool) -> Result<S
         lib_paths: options.lib_paths.clone(),
         limits: options.limits.clone(),
         shipped: crate::shipped(),
-        natives: labcraft_libs::natives(),
+        natives: crate::natives(),
         clock: Arc::new(crate::clock::Real::new()),
         process: std::process::id(),
     };

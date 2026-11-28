@@ -388,6 +388,9 @@ pub(super) struct Machine<'p, 'o> {
     jobs: Arc<Mutex<Vec<JobDone>>>,
     /// Calls whose work is on the pool.
     blocked: usize,
+    /// The real time spent waiting for the human's answer to a question of io.md 4, in deterministic mode, where the
+    /// thread of the run waits for it: not counted by `--max-real-time` (decision of the owner, 2026-11-28).
+    asked_ns: u64,
     serial: u64,
     done: Vec<InstanceId>,
     ending: Option<Ending>,
@@ -483,6 +486,7 @@ impl<'p, 'o> Machine<'p, 'o> {
             real_time,
             jobs: Arc::default(),
             blocked: 0,
+            asked_ns: 0,
             serial: 0,
             done: Vec::new(),
             ending: None,
@@ -722,9 +726,14 @@ impl<'p, 'o> Machine<'p, 'o> {
         }
     }
 
+    /// The real time the run took, what `--max-real-time` bounds: less the time it waited for the human's answers.
+    fn real_ns_run(&mut self) -> u64 {
+        self.control.real_ns().saturating_sub(self.asked_ns)
+    }
+
     fn check_real_time(&mut self, ticket: &Ticket) -> Result<(), Halt> {
         let Some(limit) = self.settings.max_real_time else { return Ok(()) };
-        if self.control.real_ns() <= limit {
+        if self.real_ns_run() <= limit {
             return Ok(());
         }
         let fault = Fault::new(
@@ -821,7 +830,7 @@ impl<'p, 'o> Machine<'p, 'o> {
             let seen = self.real_time.as_ref().map(|real| real.wake.seen());
             self.tick();
             // A library that never ends a call, asking to wait 0 ns again and again, is stopped by the real time of the run.
-            if self.settings.max_real_time.is_some_and(|limit| self.control.real_ns() > limit) {
+            if self.settings.max_real_time.is_some_and(|limit| self.real_ns_run() > limit) {
                 break;
             }
             if self.control.grace_over() {
@@ -1419,7 +1428,11 @@ impl<'p, 'o> Machine<'p, 'o> {
             }
             return Ok(false);
         }
+        let before = self.control.real_ns();
         let out = catch_unwind(AssertUnwindSafe(job));
+        if out.as_ref().is_ok_and(|done| crate::io::is_answer(&**done)) {
+            self.asked_ns = self.asked_ns.saturating_add(self.control.real_ns().saturating_sub(before));
+        }
         let Some(slot) = self.natives.get_mut(library) else { return Err(self.halt(instance, node, Fault::bug("a native call of no library"))) };
         let resumed = match out {
             Ok(out) => catch_unwind(AssertUnwindSafe(|| slot.run.resume(id, out))).is_ok(),

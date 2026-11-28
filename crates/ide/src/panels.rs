@@ -19,6 +19,7 @@ use labcraft_types::listing::Typed;
 use serde_json::{Value, json};
 
 use crate::host::{Host, Reply};
+use crate::running::RunOn;
 
 /// What a panel asks the window for.
 #[derive(Clone, Debug, PartialEq)]
@@ -44,6 +45,8 @@ pub enum Asked {
     Rename { file: String, name: String },
     /// The list of types of `terminal` of the function of `file` (notation 2.4): for a new one when `add`, with its default.
     PickType { file: String, terminal: String, default: Option<String>, add: bool },
+    /// What the runs of the window run on, chosen in `Run` (ide.md 4).
+    RunOn(crate::running::RunOn),
 }
 
 /// The field of "New function" or "New type" in the tree of `Project` (ide.md 4): the folder it writes in, from the
@@ -997,10 +1000,40 @@ pub struct RunSaid {
     pub unrecorded: bool,
 }
 
-/// `Run`: the trace of the function shown and how its run ended (the bar of the viewer of M0v, as a panel); `said`,
-/// the run of that function that the window started, going or ended.
-pub fn run(ui: &mut egui::Ui, shown: &Shown, values_shown: bool, said: Option<&RunSaid>) -> Option<Asked> {
+/// `Run`: what the runs of the window run on, among `simulations` (ide.md 4), the trace of the function shown and how its
+/// run ended (the bar of the viewer of M0v, as a panel); `said`, the run of that function that the window started, going
+/// or ended.
+pub fn run(
+    ui: &mut egui::Ui,
+    shown: &Shown,
+    values_shown: bool,
+    said: Option<&RunSaid>,
+    on: &RunOn,
+    simulations: &[String],
+    hardware: bool,
+) -> Option<Asked> {
     let mut asked = None;
+    ui.horizontal(|ui| {
+        ui.label("Run on");
+        let mut chosen = on.clone();
+        egui::ComboBox::from_id_salt("ide-run-on").selected_text(on.label()).show_ui(ui, |ui| {
+            ui.selectable_value(&mut chosen, RunOn::NoSimulation, RunOn::NoSimulation.label());
+            for file in simulations {
+                ui.selectable_value(&mut chosen, RunOn::File(file.clone()), file.as_str());
+            }
+            if hardware {
+                ui.separator();
+                ui.selectable_value(&mut chosen, RunOn::RealHardware, RunOn::RealHardware.label())
+                    .on_hover_text("No simulation file, in real time: real names reach the instruments and devices");
+            }
+        });
+        if chosen != *on {
+            asked = Some(Asked::RunOn(chosen));
+        }
+    });
+    if *on == RunOn::RealHardware {
+        ui.label(RichText::new("Real hardware: real time, no simulation file; a SIM:: name is not found").color(ui.visuals().warn_fg_color));
+    }
     let Some(function) = &shown.function else {
         ui.label(RichText::new("No function shown").weak());
         return None;

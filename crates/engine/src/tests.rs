@@ -1485,6 +1485,8 @@ fn the_window_refuses_an_agent_and_a_selection_of_nothing() {
         // Those the window runs itself too: an agent never changes its own policy, nor disconnects another (#298).
         ("agents.disconnect", json!({ "agent": "cursor" })),
         ("agents.set_policy", json!({ "policy": "all", "keep": true })),
+        // Nor answers the question about what its own run reaches (mcp.md 6; #239).
+        ("agents.answer_consent", json!({ "question": 1, "answer": "window" })),
         ("project.open", json!({ "folder": "/q" })),
     ] {
         let refused = session.execute_as(&agent, id, &params).unwrap_err();

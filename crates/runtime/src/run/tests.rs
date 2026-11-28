@@ -23,6 +23,7 @@ const MS: i64 = 1_000_000;
 /// A library shipped for these tests: `bench.open` gives a handle, `bench.slow` holds the key of its handle for one second,
 /// `bench.block` holds it while work that blocks waits for the gate of the test, `bench.close` closes it and is `always`.
 /// `bench.connect` opens a real name as a transport of M4 does (io.md 3, 4), reaching no hardware: it notes the name.
+/// `bench.touch` reaches a path as `file` would (io.md 5), in both modes, with the right of io.md 4, and notes it.
 const BENCH: &[(&str, &str)] = &[
     ("port.lct", "labcraft 1\n\ntype port = opaque\n"),
     ("open.lcf", "labcraft 1\n\nextern rust(crate: \"test\", function: \"open\")\nfn open(err: error = none) -> (h: port, err: error)\n"),
@@ -33,6 +34,7 @@ const BENCH: &[(&str, &str)] = &[
         "connect.lcf",
         "labcraft 1\n\nextern rust(crate: \"test\", function: \"connect\")\nfn connect(name: string, err: error = none) -> (h: port, err: error)\n",
     ),
+    ("touch.lcf", "labcraft 1\n\nextern rust(crate: \"test\", function: \"touch\")\nfn touch(path: string, err: error = none) -> (err: error)\n"),
 ];
 
 /// What the work of `bench.block` waits for: it never waits more than 30 s, so that a test cannot hang.
@@ -160,6 +162,29 @@ impl BenchRun {
         self.names.remove(&call);
         Step::Done(outcome)
     }
+
+    /// io.md 5: a path outside the project needs the right of io.md 4, in both modes; reaching it is noted.
+    fn touch(&mut self, call: CallId) -> Step {
+        let path = self.names.get(&call).cloned().unwrap_or_default();
+        let reach = Reach::Path(std::path::PathBuf::from(&path));
+        let judged = match self.answers.remove(&call) {
+            Some(done) => self.context.answered(&reach, done),
+            None => match self.context.judge(&reach) {
+                crate::io::Judged::Allowed => Ok(()),
+                crate::io::Judged::NotAllowed(outcome) => Err(outcome),
+                crate::io::Judged::Ask(job) => return Step::Blocking(job),
+            },
+        };
+        self.calls.remove(&call);
+        self.names.remove(&call);
+        Step::Done(match judged {
+            Ok(()) => {
+                self.seen.lock().unwrap().reached.push(path);
+                NativeOutcome::Outputs(vec![Value::NONE])
+            }
+            Err(outcome) => outcome,
+        })
+    }
 }
 
 impl LibraryRun for BenchRun {
@@ -182,6 +207,9 @@ impl LibraryRun for BenchRun {
         let key = Key { library: self.library, id: handle.number };
         if function == "connect" {
             return self.connect(call);
+        }
+        if function == "touch" {
+            return self.touch(call);
         }
         match (function.as_str(), *phase) {
             ("open", _) => {
@@ -1222,7 +1250,7 @@ impl Consent for Answers {
 const TWICE: &str = "labcraft 1\n\nuse bench\nuse errors\n\nfn f() -> (err: error) {\n    a, ea = bench.connect(\"tcp:10.0.0.5:5025\")\n    b, eb = bench.connect(\"tcp:10.0.0.5:5025\")\n    c, ec = bench.connect(\"tcp:10.0.0.6:502\", err: ea)\n    err = errors.merge(ea, eb, ec)\n}\n";
 
 #[test]
-fn the_question_is_asked_once_per_endpoint_and_per_run() {
+fn the_host_is_asked_at_each_open_and_a_refusal_holds_for_the_run() {
     for yes in [true, false] {
         let seen = Arc::default();
         let consent = Arc::new(Answers { yes, asked: Mutex::default() });
@@ -1231,8 +1259,15 @@ fn the_question_is_asked_once_per_endpoint_and_per_run() {
         // io.md 4: the right is judged once per endpoint and per run: `a` and `b` share one question; `c`, after `a`, asks its
         // own, or skips on the error of a refused `a` (spec 7.2).
         let asked = consent.asked.lock().unwrap().clone();
-        let expected: &[&str] = if yes { &["tcp:10.0.0.5:5025", "tcp:10.0.0.6:502"] } else { &["tcp:10.0.0.5:5025"] };
-        assert_eq!(asked, expected, "yes: {yes}");
+        // Allowed, each open asks the host again (review of #239), unless it waited for the answer to another: `a` and `b`
+        // ask once or twice, `c` once. Refused, the refusal holds for the run.
+        if yes {
+            let first = asked.iter().filter(|endpoint| *endpoint == "tcp:10.0.0.5:5025").count();
+            assert!((1..=2).contains(&first), "{asked:?}");
+            assert_eq!(asked.iter().filter(|endpoint| *endpoint == "tcp:10.0.0.6:502").count(), 1, "{asked:?}");
+        } else {
+            assert_eq!(asked, ["tcp:10.0.0.5:5025"]);
+        }
         let reached = seen.lock().unwrap().reached.len();
         if yes {
             assert_eq!(ran.end.status, Status::Ok, "{:?}", ran.end.outputs);
@@ -1254,6 +1289,87 @@ fn in_deterministic_mode_an_agent_is_asked_nothing_for_a_real_name() {
     // io.md 3, the order of the checks: `io.needs_real_time` before any right, so no question whose answer could not be used.
     assert_eq!(category(&ran), "io.needs_real_time");
     assert!(consent.asked.lock().unwrap().is_empty());
+}
+
+/// The question of the window, answered yes after `waits` of real time, as a user who takes time to answer.
+struct Slow {
+    waits: Duration,
+    asked: Mutex<Vec<String>>,
+}
+
+impl Consent for Slow {
+    fn ask(&self, question: &Question<'_>) -> bool {
+        std::thread::sleep(self.waits);
+        let Reach::Path(path) = question.reach else { return false };
+        self.asked.lock().unwrap().push(path.display().to_string());
+        true
+    }
+}
+
+/// io.md 4: while a question waits in deterministic mode, no node runs and the clock of the run does not move, so that the
+/// result does not depend on when the human answers. By hand from the program: `a` waits 1 s of the run clock and ends at
+/// 1000 ms; `t` reaches the path once the question is answered, which took real time, not run time, so it ends at 1000 ms
+/// too; `err` waits 1 s more, to 2000 ms. The issue's 10 s of real time are 300 ms here, which prove the same: real time
+/// spent on the question is no time of the run.
+#[test]
+fn in_deterministic_mode_a_question_that_waits_stops_the_clock_of_the_run() {
+    let source = "labcraft 1\n\nuse bench\nuse time\n\nfn f() -> (err: error) {\n    a = time.wait(1 s)\n    t = bench.touch(\"/outside/log.csv\", err: a)\n    err = time.wait(1 s, err: t)\n}\n";
+    let seen = Arc::default();
+    let consent = Arc::new(Slow { waits: Duration::from_millis(300), asked: Mutex::default() });
+    let context = agent(Allowed { consent: Some(Arc::clone(&consent) as Arc<dyn Consent>), ..Allowed::default() });
+    let ran = run_in(&[("f.lcf", source)], vec![], Settings::default(), &seen, &mut Still, context);
+    assert_eq!(ran.end.status, Status::Ok, "{:?}", ran.end.outputs);
+    assert_eq!(ran.events, ["ran a[] at 1000", "ran t[] at 1000", "ran err[] at 2000"]);
+    assert_eq!(ran.end.clock, 2000 * MS);
+    assert_eq!(*consent.asked.lock().unwrap(), ["/outside/log.csv"]);
+    assert_eq!(seen.lock().unwrap().reached, ["/outside/log.csv"]);
+}
+
+/// A real clock that the test moves, as the host's would.
+struct Ticking(Arc<std::sync::atomic::AtomicU64>);
+
+impl Control for Ticking {
+    fn real_ns(&mut self) -> u64 {
+        self.0.load(std::sync::atomic::Ordering::SeqCst)
+    }
+}
+
+/// The question of the window, answered yes once `waits` of real time passed on the clock of the run.
+struct Advancing {
+    clock: Arc<std::sync::atomic::AtomicU64>,
+    waits: u64,
+}
+
+impl Consent for Advancing {
+    fn ask(&self, _: &Question<'_>) -> bool {
+        self.clock.fetch_add(self.waits, std::sync::atomic::Ordering::SeqCst);
+        true
+    }
+}
+
+/// io.md 4 (decision of the owner, 2026-11-28): the real time a question waits for its answer is no time of the run, so
+/// `--max-real-time` does not count it. By hand: the run allows 10 s of real time; the question waits 20 s of it; the rest
+/// of the run takes none, so the run ends `ok`, where counting the wait would give the fault `LC8006` (cli.md 6.4).
+#[test]
+fn the_wait_for_an_answer_does_not_count_toward_max_real_time() {
+    let source = "labcraft 1
+
+use bench
+use time
+
+fn f() -> (err: error) {
+    a = time.wait(1 s)
+    t = bench.touch(\"/outside/log.csv\", err: a)
+    err = time.wait(1 s, err: t)
+}
+";
+    let clock = Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let consent = Arc::new(Advancing { clock: Arc::clone(&clock), waits: 20_000 * MS as u64 });
+    let context = agent(Allowed { consent: Some(consent as Arc<dyn Consent>), ..Allowed::default() });
+    let settings = Settings { max_real_time: Some(10_000 * MS as u64), ..Settings::default() };
+    let ran = run_in(&[("f.lcf", source)], vec![], settings, &Arc::default(), &mut Ticking(clock), context);
+    assert_eq!(ran.end.status, Status::Ok, "{:?}", ran.end.fault);
+    assert_eq!(ran.events, ["ran a[] at 1000", "ran t[] at 1000", "ran err[] at 2000"]);
 }
 
 #[test]
