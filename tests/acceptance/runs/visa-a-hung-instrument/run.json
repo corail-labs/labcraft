@@ -1,0 +1,5 @@
+{
+  "function": "hung",
+  "folder": "tests/acceptance/runs/visa-a-hung-instrument",
+  "sim": "tests/acceptance/runs/visa-a-hung-instrument/hang.toml"
+}

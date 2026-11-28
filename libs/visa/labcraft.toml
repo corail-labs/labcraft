@@ -1,8 +1,17 @@
-# The VISA library shipped with LabCraft: declarations here, native bodies in its Rust crate (M0b).
+# The VISA library shipped with LabCraft, written in LabCraft over net, serial and its sub-library visa.sim (0.5.0,
+# libs/visa/README.md); only visa.resolve is native, in its Rust crate. Its sessions hold the resources of their
+# transports, whose close is `always`: it marks no function `always` and declares no resource.
 name = "visa"
 version = "0.1.0"
-description = "Sessions on instruments; SIM:: resources answer as the instruments of a simulation file"
-dependencies = []
-always = ["close"]
-resources = ["Session"]
-categories = ["io.closed", "io.timeout", "io.unsupported", "visa.invalid_session", "visa.resource_not_found"]
+description = "Sessions on instruments over TCP, serial ports and the simulated instruments of a simulation file"
+dependencies = ["net", "serial", "visa.sim"]
+always = []
+resources = []
+categories = [
+    "io.closed",
+    "io.invalid_text",
+    "io.timeout",
+    "io.unsupported",
+    "visa.invalid_session",
+    "visa.resource_not_found",
+]

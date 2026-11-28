@@ -1,0 +1,4 @@
+# An instrument that gives its identity.
+[[visa.instrument]]
+resource = "SIM::DEV0"
+idn = "ACME,1"

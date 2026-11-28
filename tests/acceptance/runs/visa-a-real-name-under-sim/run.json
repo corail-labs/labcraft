@@ -1,0 +1,5 @@
+{
+  "function": "real_name",
+  "folder": "tests/acceptance/runs/visa-a-real-name-under-sim",
+  "sim": "tests/acceptance/runs/visa-a-real-name-under-sim/bench.toml"
+}

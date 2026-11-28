@@ -4,7 +4,7 @@ fn scpi.check_errors(session: visa.Session, err: error = none) -> (session: visa
       region (current, i, seen, e) -> (s2, i2, added, e4, stop)
         0 i2 = primitive core.add(i, 1)
         1 full = primitive core.ge(i2, 20)
-        2 text, s2, e2 = native visa.query(current, "SYST:ERR?", e)  skip(err: 2)
+        2 text, s2, e2 = call visa.query(current, "SYST:ERR?", e)  runs
         3 parts = primitive string.split(text, ",")
         4 first, e3 = primitive array.get(parts, 0, e2)  skip(err: 2)
         5 code, e4 = primitive string.to_i32(first, e3)  skip(err: 1)

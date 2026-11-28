@@ -1,0 +1,42 @@
+{
+  "how": "Under `--sim` every name goes to `visa.sim` (libs/visa/README.md, \"Where a name goes\"; io.md 3): `asrl3::instr` is a VISA name, read without case, that reduces to the endpoint `serial:COM3` on every system (io.md 2; README, \"Where a name goes\"), the endpoint of `ASRL3::INSTR` of serial.toml, so `visa.sim.open` finds that instrument (simulation.md 2; 7, `visa:S004`: two real names that reach one endpoint are one resource), with no latency. `visa.set_serial` matches `Session.Simulated` and calls `visa.sim.set_serial`: the instrument has an `ASRL` name, 115200 baud and the default 8 data bits are settings `serial.open` accepts (libs/serial/README.md, `open`), so it changes nothing and gives no error, and sends no command (simulation.md 4, \"Bytes\"; libs/visa/set_serial.lcf). `visa.query` writes `*IDN?` followed by `\\n`, read as `*IDN?` and handled at 0 ms; the instrument answers its `idn`, `SIM,SERIAL,0,1.0` (simulation.md 2 and 4, step 3), which `visa.read` gives without its `\\n` (README, \"Text, bytes and termination\"). `visa.close` closes it with no error, so `err` is `null` and the status is `ok` (spec 7.5, 8.2; commands.md 7). One resource opened, none left open. The instrument is listed under the resource of the file, whichever spelling opened it (README, \"Simulation: `visa.sim`\"; commands.md 7). Nothing takes time, so the run ends at 0 ms. The folder checks with no error and no warning (spec 7.5, 8.1; cli.md 6.1).",
+  "status": "ok",
+  "outputs": [
+    {
+      "name": "idn",
+      "type": "string",
+      "value": "SIM,SERIAL,0,1.0"
+    },
+    {
+      "name": "err",
+      "type": "error",
+      "value": null
+    }
+  ],
+  "clock": {
+    "simulated_ms": 0.0
+  },
+  "resources": {
+    "opened": 1,
+    "open": [],
+    "leaked": []
+  },
+  "instruments": [
+    {
+      "resource": "ASRL3::INSTR",
+      "commands": [
+        {
+          "t_ms": 0.0,
+          "sent": "*IDN?",
+          "answer": "SIM,SERIAL,0,1.0"
+        }
+      ]
+    }
+  ],
+  "check": {
+    "summary": {
+      "errors": 0
+    },
+    "diagnostics": []
+  }
+}

@@ -38,7 +38,7 @@ TCP and serial instruments.
 </p>
 
 The error wire (red) orders the actions and carries the error: if the measurement fails, the
-nodes after it are skipped, except `visa.close`, marked `always`, which still closes the session
+nodes after it pass the error on without acting, except `visa.close`, which still closes the session
 (blue). Values carry their physical unit (`[V]`).
 
 The diagram is drawn from a text file, which is the format itself,

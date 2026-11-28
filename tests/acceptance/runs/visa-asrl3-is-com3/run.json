@@ -1,0 +1,5 @@
+{
+  "function": "serial_name",
+  "folder": "tests/acceptance/runs/visa-asrl3-is-com3",
+  "sim": "tests/acceptance/runs/visa-asrl3-is-com3/serial.toml"
+}

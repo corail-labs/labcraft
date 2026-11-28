@@ -1,0 +1,5 @@
+{
+  "function": "status",
+  "folder": "tests/acceptance/runs/visa-opc-esr-stb",
+  "sim": "<labcraft>/visa/sim/dmm-230V.toml"
+}

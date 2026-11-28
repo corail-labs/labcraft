@@ -815,8 +815,8 @@ terminals (N-15).
   and the pill of a constant its input, 8 after. The width is the largest of 112, the header (12, the name, the
   badges, 12) and each line, rounded up to the grid.
 - **Lines of terminals**: a line holds at most one input, on the left, and one output, on the right.
-- **Pass-through pair on the same line**: an input and an output of the same opaque type (session)
-  or error type share a line, so that the wire crosses the node in a straight line. Pairs are made
+- **Pass-through pair on the same line**: an input and an output of the same type of the resource family
+  (4.1: a session, a struct of sessions) or error type share a line, so that the wire crosses the node in a straight line. Pairs are made
   by name first (an input `to` with the output `to`), then in signature order among the terminals of
   that type that are left. A pair that would cross one made before it, in signature order, is not
   kept: its two terminals are placed like the others. The `err` pair is always on the bottom line,
@@ -1101,7 +1101,7 @@ centred, when that is three times what the name needs *(proposed)*.
 | Enumeration | `enum` | solid, 1.5 | triangle | `wire.data` |
 | Struct | `struct` | sheathed: outline of 4, empty core | double circle | `wire.data` |
 | Array | `[T]`, `[T; n]` | that of `T`, as wide as a struct and 4 at least, with a tick across its width every 8, one per dimension: a cut in a solid wire, a rung in a sheath | that of `T` in brackets | `wire.data` |
-| Session, resource | opaque types, `ref<T>`, `queue<T>` | solid, 2.5 | filled square | `wire.resource` |
+| Session, resource | opaque types, `ref<T>`, `queue<T>`, and a struct or an enumeration that holds a resource (spec 8.1), such as `visa.Session` | solid, 2.5 | filled square | `wire.resource` |
 | Error | `error` | a tape of 4, chevrons `›` cut into it every 8 in the flow direction | chevron | `wire.error` |
 | Order | `after:` | thin dotted | hollow chevron | `wire.order` (muted) |
 | Function | function references (Q-14) | dash-dot | `ƒ` | `wire.data` |
@@ -1371,7 +1371,9 @@ the run writes (`labcraft-trace/1`, [commands.md](commands.md), section 8).
   - An array by its length (`[1 element]`, `[3 elements]`), by its sizes when it has more than one
     dimension (`[3×4]`), or `[… elements]` when the trace cut it without its length; a waveform by its
     samples (`[1000 samples]`); a struct as `{…}`.
-  - A session by its resource (`SIM::DMM0`), and `SIM::DMM0 (closed)` once closed; another opaque
+  - A session by its resource (`SIM::DMM0`), and `SIM::DMM0 (closed)` once closed: an opaque value that has one, or a
+    variant that holds one opaque value and nothing else, as a `visa.Session` does (`visa.Session.Closed` holds none);
+    another opaque
     value, a `ref` or a `queue` by its type (`⟨queue⟩`); a function reference by its name (`ƒ scale`).
   - Every name or text that comes from the trace (a resource, a category, a file or node name in a
     banner) is cut like a string.

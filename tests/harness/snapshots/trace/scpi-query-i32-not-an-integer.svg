@@ -120,11 +120,10 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <polyline points="459,124 499,124" style="fill: none; stroke: var(--node-stroke); stroke-width: 1"/>
 <text x="468.17" y="121.28" font-size="9" style="fill: var(--band-text)">visa</text>
 <rect x="459" y="112" width="40" height="40" rx="2" style="fill: none; stroke: var(--node-stroke); stroke-width: 1"/>
-<text x="465.46" y="134.37" font-size="9" style="fill: var(--node-title)">close</text>
+<text x="465.46" y="141.28" font-size="9" style="fill: var(--node-title)">close</text>
 <rect x="456" y="117" width="6" height="6" style="fill: var(--wire-resource)"/>
 <polygon points="456,141 462,144 456,147 458,144" style="fill: var(--wire-error)"/>
 <polygon points="496,141 502,144 496,147 498,144" style="fill: var(--wire-error)"/>
-<text x="475.99" y="147.65" font-size="10" style="fill: var(--node-title)">▴</text>
 <text x="459" y="105.83" font-size="10" style="fill: var(--ink-muted)">#close:</text>
 </g>
 <g>
@@ -144,21 +143,33 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <polyline points="422.92,152 435,139.92" style="fill: none; stroke: var(--ink-muted); stroke-width: 0.75"/>
 <polyline points="431.41,152 435,148.41" style="fill: none; stroke: var(--ink-muted); stroke-width: 0.75"/>
 </g>
+<g>
+<rect x="459" y="112" width="40" height="40" rx="2" style="fill: var(--node-fill); opacity: 0.6"/>
+<polyline points="459,120.49 467.49,112" style="fill: none; stroke: var(--ink-muted); stroke-width: 0.75"/>
+<polyline points="459,128.98 475.98,112" style="fill: none; stroke: var(--ink-muted); stroke-width: 0.75"/>
+<polyline points="459,137.47 484.47,112" style="fill: none; stroke: var(--ink-muted); stroke-width: 0.75"/>
+<polyline points="459,145.96 492.96,112" style="fill: none; stroke: var(--ink-muted); stroke-width: 0.75"/>
+<polyline points="461.45,152 499,114.45" style="fill: none; stroke: var(--ink-muted); stroke-width: 0.75"/>
+<polyline points="469.94,152 499,122.94" style="fill: none; stroke: var(--ink-muted); stroke-width: 0.75"/>
+<polyline points="478.43,152 499,131.43" style="fill: none; stroke: var(--ink-muted); stroke-width: 0.75"/>
+<polyline points="486.92,152 499,139.92" style="fill: none; stroke: var(--ink-muted); stroke-width: 0.75"/>
+<polyline points="495.41,152 499,148.41" style="fill: none; stroke: var(--ink-muted); stroke-width: 0.75"/>
+</g>
 <g data-value="resource"><title>&quot;SIM::DEV0&quot;</title>
 <rect x="87.16" y="112" width="86.27" height="16" rx="3" style="fill: var(--probe-fill); stroke: var(--probe-stroke); stroke-width: 1"/>
 <text x="91.16" y="123.65" font-size="10" style="fill: var(--node-title)">&quot;SIM::DEV0&quot;</text>
 </g>
-<g data-value="s"><title>{&quot;opaque&quot;:&quot;visa.Session&quot;,&quot;resource&quot;:&quot;SIM::DEV0&quot;,&quot;open&quot;:true}</title>
+<g data-value="s"><title>{&quot;visa.Session.Simulated&quot;:[{&quot;opaque&quot;:&quot;visa.sim.instrument&quot;,&quot;resource&quot;:&quot;SIM::DEV0&quot;,&quot;open&quot;:true}]}</title>
 <rect x="247" y="109.71" width="6.02" height="9.65" style="fill: var(--canvas-fill)"/>
 <text x="313.18" y="117" font-size="10" style="fill: var(--ink-muted)">s</text>
 <rect x="247" y="100" width="62.18" height="16" rx="3" style="fill: var(--probe-fill); stroke: var(--probe-stroke); stroke-width: 1"/>
 <text x="251" y="111.65" font-size="10" style="fill: var(--node-title)">SIM::DEV0</text>
 </g>
-<g data-value="s2"><title>{&quot;opaque&quot;:&quot;visa.Session&quot;,&quot;resource&quot;:&quot;SIM::DEV0&quot;,&quot;open&quot;:true}</title>
+<g data-value="s2"><title>{&quot;visa.Session.Simulated&quot;:[{&quot;opaque&quot;:&quot;visa.sim.instrument&quot;,&quot;resource&quot;:&quot;SIM::DEV0&quot;,&quot;open&quot;:true}]}</title>
 </g>
 <g data-value="e2"><title>{&quot;category&quot;:&quot;string.parse&quot;,&quot;code&quot;:0,&quot;message&quot;:&quot;not an i32: \&quot;abc\&quot;&quot;,&quot;origin&quot;:{&quot;function&quot;:&quot;scpi.query_i32&quot;,&quot;node&quot;:&quot;value&quot;,&quot;file&quot;:&quot;&lt;labcraft&gt;/scpi/query_i32.lcf&quot;,&quot;line&quot;:13,&quot;callers&quot;:[{&quot;function&quot;:&quot;count…</title>
 </g>
-<g data-value="s3"><title>{&quot;opaque&quot;:&quot;visa.Session&quot;,&quot;resource&quot;:&quot;SIM::DEV0&quot;,&quot;open&quot;:true}</title>
+<g data-value="s3"><title>{&quot;visa.Session.Simulated&quot;:[{&quot;opaque&quot;:&quot;visa.sim.instrument&quot;,&quot;resource&quot;:&quot;SIM::DEV0&quot;,&quot;open&quot;:true}]}</title>
 </g>
 <g data-value="e3"><title>{&quot;category&quot;:&quot;string.parse&quot;,&quot;code&quot;:0,&quot;message&quot;:&quot;not an i32: \&quot;abc\&quot;&quot;,&quot;origin&quot;:{&quot;function&quot;:&quot;scpi.query_i32&quot;,&quot;node&quot;:&quot;value&quot;,&quot;file&quot;:&quot;&lt;labcraft&gt;/scpi/query_i32.lcf&quot;,&quot;line&quot;:13,&quot;callers&quot;:[{&quot;function&quot;:&quot;count…</title>
 </g>

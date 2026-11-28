@@ -1,5 +1,75 @@
 labcraft 1
 
-/// Sends a command; a response waits for `visa.read`.
-extern rust(crate: "labcraft-visa", function: "write")
-fn write(session: Session, command: string, err: error = none) -> (session: Session, err: error)
+use bytes
+use core
+use errors
+use net
+use serial
+use visa.sim
+
+/// Sends the command, followed by `\n` unless it ends with one.
+/// Its UTF-8 bytes go in one call of the transport. `visa.invalid_session` on `Closed`; `io.timeout` and `io.closed`
+/// with the codes of VISA, the error of the transport in their `others`. An error received on `err` passes on, and
+/// nothing is sent.
+fn write(session: Session, command: string, err: error = none) -> (session: Session, err: error) {
+    sent, failed = handle err {
+        ok => {
+            newline = bytes.from_string("\n")
+            text = bytes.from_string(command)
+            n = bytes.len(text)
+            last = core.sub(n, 1)
+            start = core.max(last, 0)
+            tail, e1 = bytes.slice(text, start)
+            ended = core.eq(tail, newline)
+            data = match ended {
+                true => yield text
+                false => {
+                    added = bytes.concat(text, newline)
+                    yield added
+                }
+            }
+            s, e2 = match session {
+                Session.Closed => {
+                    closed = errors.make(visa.invalid_session, code: -1073807346, message: "the session is not open: it was never opened, or its open failed")
+                    yield (session, closed)
+                }
+                Session.Tcp(connection) => {
+                    c, e3 = net.write(connection, data, err: e1)
+                    s1 = Session.Tcp(c)
+                    yield (s1, e3)
+                }
+                Session.Serial(port) => {
+                    p, e3 = serial.write(port, data, err: e1)
+                    s1 = Session.Serial(p)
+                    yield (s1, e3)
+                }
+                Session.Simulated(instrument) => {
+                    i, e3 = visa.sim.write(instrument, data, err: e1)
+                    s1 = Session.Simulated(i)
+                    yield (s1, e3)
+                }
+            }
+            // An error of `visa.sim` or of `Closed` already has its code of VISA, and passes on.
+            e4 = handle e2 {
+                ok => yield none
+                code -1073807339 (t) => yield t
+                code -1073807194 (c) => yield c
+                io.timeout(t) => {
+                    made = errors.make(io.timeout, code: -1073807339, message: "the instrument took no more bytes within the timeout of the session")
+                    both = errors.merge(made, t)
+                    yield both
+                }
+                io.closed(c) => {
+                    made = errors.make(io.closed, code: -1073807194, message: "the session is closed")
+                    both = errors.merge(made, c)
+                    yield both
+                }
+                _(other) => yield other
+            }
+            yield (s, e4)
+        }
+        _(received) => yield (session, received)
+    }
+    session = sent
+    err = failed
+}

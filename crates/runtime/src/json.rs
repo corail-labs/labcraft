@@ -266,6 +266,13 @@ fn error_value<'a>(error: &'a ErrorData, callers: &'a [TracePlace<'a>], others: 
     }
 }
 
+/// The callers of a place, innermost first, as those of the origin of an error: `len` of them, of which `callers` holds
+/// those that show ([`ValueWriter::callers`]).
+pub(crate) fn write_callers(writer: &mut ValueWriter<'_>, callers: &[Place], len: usize) {
+    let places: Vec<TracePlace<'_>> = callers.iter().map(place).collect();
+    writer.callers(&places, len);
+}
+
 fn place(place: &Place) -> TracePlace<'_> {
     TracePlace { function: &place.function, node: &place.node, file: &place.file, line: place.line }
 }

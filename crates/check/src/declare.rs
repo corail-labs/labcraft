@@ -253,6 +253,8 @@ struct Pass<'a> {
     function_errors: u64,
     /// A budget of work or a limit made a pass say less (`Checked::cut_short`).
     cut_short: bool,
+    /// Which types hold a resource, for the families of the terminals of the blocks with an outline.
+    holds: crate::places::Holds,
     /// The bodies of the dependencies are checked too, for a run (`docs/architecture.md`, 10.1).
     for_run: bool,
     /// The body being read leaves something unknown because of a mistake that has its diagnostic elsewhere.
@@ -295,6 +297,7 @@ pub(crate) fn declare(
         limits,
         table,
         reports: loaded.iter().map(|_| Report::for_limits(limits)).collect(),
+        holds: crate::places::Holds::default(),
         ids,
         types: Vec::new(),
         index: Vec::new(),

@@ -1,4 +1,4 @@
 fn scpi.query_i32(session: visa.Session, command: string, err: error = none) -> (session: visa.Session, value: i32, err: error)
   region (session, command, err) -> (s, value, e2)
-    0 text, s, e1 = native visa.query(session, command, err)  skip(err: 2)
+    0 text, s, e1 = call visa.query(session, command, err)  runs
     1 value, e2 = primitive string.to_i32(text, e1)  skip(err: 1)

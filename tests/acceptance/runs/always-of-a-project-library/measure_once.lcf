@@ -1,11 +1,16 @@
 labcraft 1
 
+use bytes
 use visa
 
-/// Opens a session, asks one measurement, and closes the session.
-fn measure_once(resource: string, err: error = none) -> (text: string, err: error) {
+/// Opens an instrument, sends one measurement, reads its answer, and closes the instrument.
+fn measure_once(resource: string, err: error = none) -> (data: bytes, err: error) {
+    command = bytes.from_string("MEAS:VOLT:DC?")
     dmm, e1 = visa.open(resource, timeout: 2 s, err: err)
-    text, dmm2, e2 = visa.query(dmm, "MEAS:VOLT:DC?", err: e1)
-    #close: e3 = visa.close(dmm2, err: e2)
-    err = e3
+    dmm2, e2 = visa.write(dmm, command, err: e1)
+    newline = bytes.from_string("\n")
+    answer, dmm3, e3 = visa.read_until(dmm2, newline, err: e2)
+    #close: e4 = visa.close(dmm3, err: e3)
+    data = answer
+    err = e4
 }

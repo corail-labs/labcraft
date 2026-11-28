@@ -8,11 +8,9 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <rect x="19" y="16" width="576" height="176" rx="2" style="fill: none; stroke: var(--frame-stroke); stroke-width: 1"/>
 <text x="31" y="31.65" font-size="10" style="fill: var(--node-title)">fn bench_selftest</text>
 <g data-wire="bench" data-from="fn.bench" data-to="e1.session e2.session">
-<path d="M19 136 L171 136" style="fill: none; stroke: var(--wire-data); stroke-width: 4"/>
-<path d="M19 136 L171 136" style="fill: none; stroke: var(--canvas-fill); stroke-width: 1.6"/>
-<path d="M117.18 136 L117.18 86 Q117.18 80 123.18 80 L312 80 Q318 80 318 86 L318 130 Q318 136 324 136 L395 136" style="fill: none; stroke: var(--wire-data); stroke-width: 4"/>
-<path d="M117.18 136 L117.18 86 Q117.18 80 123.18 80 L312 80 Q318 80 318 86 L318 130 Q318 136 324 136 L395 136" style="fill: none; stroke: var(--canvas-fill); stroke-width: 1.6"/>
-<circle cx="117.18" cy="136" r="3" style="fill: var(--wire-data)"/>
+<path d="M19 136 L171 136" style="fill: none; stroke: var(--wire-resource); stroke-width: 2.5"/>
+<path d="M117.18 136 L117.18 86 Q117.18 80 123.18 80 L312 80 Q318 80 318 86 L318 130 Q318 136 324 136 L395 136" style="fill: none; stroke: var(--wire-resource); stroke-width: 2.5"/>
+<circle cx="117.18" cy="136" r="3" style="fill: var(--wire-resource)"/>
 <rect x="127.92" y="129" width="32.08" height="14" rx="7" style="fill: var(--pill-fill); stroke: var(--pill-stroke); stroke-width: 1"/>
 <text x="131.92" y="139.65" font-size="10" style="fill: var(--pill-text)">.dmm</text>
 <rect x="333.86" y="129" width="50.14" height="14" rx="7" style="fill: var(--pill-fill); stroke: var(--pill-stroke); stroke-width: 1"/>
@@ -34,8 +32,7 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <text x="535" y="157" font-size="10" style="fill: var(--ink-muted)">e2</text>
 </g>
 <g>
-<circle cx="19" cy="136" r="3" style="fill: var(--node-fill); stroke: var(--wire-data); stroke-width: 1.5"/>
-<circle cx="19" cy="136" r="1.5" style="fill: var(--wire-data)"/>
+<rect x="16" y="133" width="6" height="6" style="fill: var(--wire-resource)"/>
 <rect x="23" y="130.18" width="42.1" height="11.64" style="fill: var(--canvas-fill)"/>
 <text x="31" y="139.65" font-size="10" style="fill: var(--node-title)">bench</text>
 <polygon points="16,157 22,160 16,163 18,160" style="fill: var(--wire-error)"/>

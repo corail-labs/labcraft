@@ -1,0 +1,15 @@
+labcraft 1
+
+use scpi
+use visa
+
+/// Reads the voltage, waits for a query that is never answered, then reads the voltage again, with a timeout of 1 s.
+fn hung(err: error = none) -> (first: f64, waited: error, second: f64, err: error) {
+    s, e1 = visa.open("SIM::DMM0", timeout: 1 s, err: err)
+    s2, first, e2 = scpi.query_f64(s, "MEAS:VOLT:DC?", err: e1)
+    w, s3, e3 = visa.query(s2, "WAIT?")
+    s4, second, e4 = scpi.query_f64(s3, "MEAS:VOLT:DC?", err: e2)
+    e5 = visa.close(s4, err: e4)
+    waited = e3
+    err = e5
+}

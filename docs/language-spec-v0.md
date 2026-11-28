@@ -2610,7 +2610,7 @@ type Address = struct { host: string, port: u16 }
 
 **`visa` is written in LabCraft** from 0.5.0 (decision of the owner, 2026-11-24), over `net`, `serial` and its
 sub-library `visa.sim`, the native simulator of the instruments of a simulation file
-([libs/visa](../libs/visa/README.md)); its manifest gains `dependencies = ["net", "serial"]`. Only `visa.resolve` is
+([libs/visa](../libs/visa/README.md)); its manifest gains `dependencies = ["net", "serial", "visa.sim"]`. Only `visa.resolve` is
 native: it says where a name goes in the run (io.md 3), by the code that `--allow-hardware` reduces a name with. A
 session is the enumeration `visa.Session`, not an opaque type, so that each function of `visa` chooses the transport of
 its session with a `match`; `Closed`, its default value, is a session never opened, on which every call but `close` fails with
@@ -2627,7 +2627,7 @@ are written in LabCraft over `visa`, `string` and `bytes`, as `query_f64` is. Th
 `file` are on their pages: [libs/net](../libs/net/README.md), [libs/serial](../libs/serial/README.md),
 [libs/file](../libs/file/README.md).
 
-Until 0.5.0, the `visa` functions are declared with `extern rust` in `libs/visa` (4.1), and its manifest marks
+Before 0.5.0, the `visa` functions were declared with `extern rust` in `libs/visa` (4.1), and its manifest marked
 `visa.close` as `always`. `scpi` is written in LabCraft over `visa`, in `libs/scpi`:
 `query_f64` is a `visa.query` followed by `string.to_f64`. A `scpi` call is therefore atomic only
 per call of a transport (8.1). The proof of concept, retired after M0, read these files; its native bodies stood in for

@@ -326,7 +326,7 @@ fn the_reader_of_the_viewer_reads_the_trace_of_a_run() {
     assert_eq!(trace.end.as_deref(), Some("ok"));
     assert_eq!(trace.input(0), Some(r#""SIM::DMM0""#));
     assert_eq!(trace.input(1), Some(r#""220.0 V""#));
-    assert_eq!(trace.value(1, 0, &[]), Some(r#"{"opaque":"visa.Session","resource":"SIM::DMM0","open":true}"#));
+    assert_eq!(trace.value(1, 0, &[]), Some(r#"{"visa.Session.Simulated":[{"opaque":"visa.sim.instrument","resource":"SIM::DMM0","open":true}]}"#));
     assert_eq!(trace.value(1, 1, &[]), Some("230.071217"));
     assert_eq!(trace.value(3, 0, &[]), Some(r#""230.071217 V""#));
     assert_eq!(trace.value(6, 0, &[]), Some("true"));

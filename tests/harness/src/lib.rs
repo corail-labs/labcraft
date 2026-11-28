@@ -65,7 +65,7 @@ mod tests {
     use wasm_bindgen_test::wasm_bindgen_test as test;
 
     use super::deep::{DEEP, Generator};
-    use super::{DIAGRAMS, Embedded, HOSTILE, PROGRAMS, SNAPSHOTS, TYPE_ERRORS};
+    use super::{DIAGRAMS, Embedded, HOSTILE, MANIFESTS, PROGRAMS, SNAPSHOTS, TYPE_ERRORS};
 
     /// In WASM the stack is the one that `.cargo/config.toml` links.
     #[cfg(target_arch = "wasm32")]
@@ -130,6 +130,7 @@ mod tests {
     #[derive(Default)]
     struct Tree {
         files: Vec<SourceFile>,
+        manifest: Option<String>,
         folders: BTreeMap<String, Tree>,
     }
 
@@ -137,24 +138,31 @@ mod tests {
         fn into_source(self, name: &str) -> LibrarySource {
             LibrarySource {
                 files: self.files,
+                manifest: self.manifest.map(Ok),
                 sub_libraries: self.folders.into_iter().map(|(name, tree)| tree.into_source(&name)).collect(),
                 ..LibrarySource::new(name.to_owned(), name.to_owned(), Origin::Project)
             }
         }
     }
 
-    /// `root` is the start of the path of every file, with its last `/`.
+    /// `root` is the start of the path of every file, with its last `/`. The manifests of the repository under it
+    /// (`MANIFESTS`) go with their folders, as a walk of them would give them.
     fn project<'a>(root: &str, files: impl IntoIterator<Item = &'a Embedded>) -> LibrarySource {
         let mut tree = Tree::default();
-        for file in files {
+        let manifests = MANIFESTS.iter().filter(|manifest| manifest.path.starts_with(root));
+        for file in files.into_iter().chain(manifests) {
             let relative = file.path.strip_prefix(root).unwrap();
             let mut parts: Vec<&str> = relative.split('/').collect();
-            parts.pop();
+            let name = parts.pop();
             let mut folder = &mut tree;
             for part in parts {
                 folder = folder.folders.entry(part.to_owned()).or_default();
             }
-            folder.files.push(SourceFile { shown: relative.to_owned(), content: Content::Bytes(Cow::Borrowed(file.bytes)) });
+            if name == Some("labcraft.toml") {
+                folder.manifest = Some(String::from_utf8_lossy(file.bytes).into_owned());
+            } else {
+                folder.files.push(SourceFile { shown: relative.to_owned(), content: Content::Bytes(Cow::Borrowed(file.bytes)) });
+            }
         }
         tree.into_source("")
     }
@@ -257,7 +265,9 @@ mod tests {
     }
 
     /// Worked out by hand from the files: `check_voltage` calls `visa.open`, `scpi.query_f64` and `visa.close`, and
-    /// `scpi.query_f64` calls `visa.query`; it uses `Verdict`, and `visa.Session` through the signatures of `visa`.
+    /// `scpi.query_f64` calls `visa.query`, which calls `visa.write` and `visa.read`; each function of `visa` calls its
+    /// transports, `net`, `serial` and `visa.sim`, and `visa.open` calls `visa.resolve`. It uses `Verdict`, the types of
+    /// `visa` and those of the transports through their signatures.
     #[test]
     fn a_run_of_check_voltage_reaches_what_its_files_say() {
         let files = PROGRAMS.iter().filter(|program| program.path.starts_with("examples/"));
@@ -267,20 +277,48 @@ mod tests {
         let shown = |files: &[u32]| -> BTreeSet<&str> { files.iter().map(|file| checked.files[*file as usize].shown.as_str()).collect() };
         let functions = [
             "check_voltage.lcf",
-            "<labcraft>/visa/open.lcf",
             "<labcraft>/scpi/query_f64.lcf",
-            "<labcraft>/visa/close.lcf",
+            "<labcraft>/visa/open.lcf",
+            "<labcraft>/visa/resolve.lcf",
             "<labcraft>/visa/query.lcf",
+            "<labcraft>/visa/write.lcf",
+            "<labcraft>/visa/read.lcf",
+            "<labcraft>/visa/close.lcf",
+            "<labcraft>/net/connect.lcf",
+            "<labcraft>/net/write.lcf",
+            "<labcraft>/net/read_until.lcf",
+            "<labcraft>/net/close.lcf",
+            "<labcraft>/serial/open.lcf",
+            "<labcraft>/serial/write.lcf",
+            "<labcraft>/serial/read_until.lcf",
+            "<labcraft>/serial/close.lcf",
+            "<labcraft>/visa/sim/open.lcf",
+            "<labcraft>/visa/sim/write.lcf",
+            "<labcraft>/visa/sim/read_until.lcf",
+            "<labcraft>/visa/sim/close.lcf",
         ];
         assert_eq!(shown(&reach.functions), functions.into_iter().collect());
-        assert_eq!(shown(&reach.types), ["Verdict.lct", "<labcraft>/visa/Session.lct"].into_iter().collect());
+        let types = [
+            "Verdict.lct",
+            "<labcraft>/visa/Session.lct",
+            "<labcraft>/visa/Route.lct",
+            "<labcraft>/visa/Address.lct",
+            "<labcraft>/net/connection.lct",
+            "<labcraft>/serial/port.lct",
+            "<labcraft>/serial/Parity.lct",
+            "<labcraft>/serial/StopBits.lct",
+            "<labcraft>/serial/Flow.lct",
+            "<labcraft>/visa/sim/instrument.lct",
+        ];
+        assert_eq!(shown(&reach.types), types.into_iter().collect());
         // What the manifests say (`libs/visa/labcraft.toml`, `libs/scpi/labcraft.toml`).
         let library = |name: &str| checked.libraries.iter().find(|library| library.name == name).unwrap();
-        let texts = |set: &[labcraft_types::Name]| -> BTreeSet<String> { set.iter().map(|name| names.resolve(*name).to_owned()).collect() };
         let visa = library("visa");
-        assert_eq!(texts(&visa.always), ["close".to_owned()].into_iter().collect());
-        assert_eq!(texts(&visa.resources), ["Session".to_owned()].into_iter().collect());
-        assert_eq!(visa.categories, ["io.closed", "io.timeout", "io.unsupported", "visa.invalid_session", "visa.resource_not_found"]);
+        assert!(visa.always.is_empty() && visa.resources.is_empty(), "written in LabCraft over its transports");
+        assert_eq!(
+            visa.categories,
+            ["io.closed", "io.invalid_text", "io.timeout", "io.unsupported", "visa.invalid_session", "visa.resource_not_found"]
+        );
         let scpi = library("scpi");
         assert!(scpi.always.is_empty() && scpi.resources.is_empty());
         assert_eq!(scpi.categories, ["scpi.instrument_error", "scpi.unexpected_response"]);

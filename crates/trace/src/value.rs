@@ -416,13 +416,7 @@ impl<'a> ValueWriter<'a> {
             self.begin_object();
             self.place_fields(&origin.place);
             self.key("callers");
-            let count = self.begin_array(origin.callers.len());
-            for caller in origin.callers.iter().take(count) {
-                self.begin_object();
-                self.place_fields(caller);
-                self.end();
-            }
-            self.end();
+            self.callers(origin.callers, origin.callers.len());
             self.end();
         }
         if with_others {
@@ -438,6 +432,19 @@ impl<'a> ValueWriter<'a> {
                 self.key("others_more");
                 self.u64(more, None);
             }
+        }
+        self.end();
+    }
+
+    /// The calls that led to a place, innermost first, as the origin of an error gives them: an array of `len` places, cut
+    /// as any array, of which `callers` holds at least those that show (all of them up to [`ARRAY_MAX`], else the first
+    /// [`ARRAY_HEAD`]). A resource of a report gives its own the same way (commands.md 7), keeping only those.
+    pub fn callers(&mut self, callers: &[Place<'_>], len: usize) {
+        let count = self.begin_array(len);
+        for caller in callers.iter().take(count) {
+            self.begin_object();
+            self.place_fields(caller);
+            self.end();
         }
         self.end();
     }

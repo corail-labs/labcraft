@@ -1,0 +1,5 @@
+{
+  "function": "bytes_io",
+  "folder": "tests/acceptance/runs/visa-bytes-under-sim",
+  "sim": "tests/acceptance/runs/visa-bytes-under-sim/dev.toml"
+}

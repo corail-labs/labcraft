@@ -1,31 +1,912 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 230 164" width="230" height="164" font-family="Hack, DejaVu Sans Mono, Menlo, monospace" data-schema="labcraft-diagram/1" data-function="visa.open">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2006 2176" width="2006" height="2176" font-family="Hack, DejaVu Sans Mono, Menlo, monospace" data-schema="labcraft-diagram/1" data-function="visa.open">
 <style>
-svg { --canvas-fill: #F7F7F5; --canvas-grid: #E6E6E2; --node-fill: #FFFFFF; --node-stroke: #777D88; --node-title: #1F2328; --node-active: #15803D; --node-divider: #E1E3E6; --frame-fill-1: #F0F1F3; --frame-fill-2: #E9EBEE; --frame-fill-3: #E2E5E9; --frame-fill-4: #DBDFE4; --frame-stroke: #777D88; --frame-divider: #C9CDD2; --wire-data: #3D4148; --wire-resource: #1A63A4; --wire-error: #AD3A0B; --wire-order: #5C6168; --mark-coercion: #752FEC; --mark-invalid: #BD1E1E; --coercion-fill: #F1EAFE; --ink-muted: #5D6168; --ink-faint: #5D6168; --pill-fill: #F0F1F3; --pill-stroke: #777D88; --pill-text: #3D4148; --probe-fill: #FFF7D6; --probe-stroke: #777D88; --badge-fill: #1F2328; --badge-text: #FFFFFF; --tab-fill: #E1E4E8; --band-fill: #E1E4E8; --band-text: #1F2328; --select-stroke: #0E7490; --ink-light: #FFFFFF; --ink-dark: #1F2328; }
-@media (prefers-color-scheme: dark) { svg { --canvas-fill: #16181C; --canvas-grid: #23262B; --node-fill: #20242A; --node-stroke: #7B8390; --node-title: #ECEFF3; --node-active: #4ADE80; --node-divider: #343A43; --frame-fill-1: #1C1F24; --frame-fill-2: #22262C; --frame-fill-3: #282D34; --frame-fill-4: #2E343C; --frame-stroke: #7B8390; --frame-divider: #434A55; --wire-data: #C5CBD3; --wire-resource: #5BA8F0; --wire-error: #FF8F5E; --wire-order: #A3ABB6; --mark-coercion: #B197FC; --mark-invalid: #FF6E6E; --coercion-fill: #2E2646; --ink-muted: #A3ABB6; --ink-faint: #979EAA; --pill-fill: #2B3038; --pill-stroke: #7B8390; --pill-text: #C5CBD3; --probe-fill: #3A3419; --probe-stroke: #7B8390; --badge-fill: #ECEFF3; --badge-text: #16181C; --tab-fill: #2B3038; --band-fill: #2B3038; --band-text: #ECEFF3; --select-stroke: #22D3EE; --ink-light: #FFFFFF; --ink-dark: #1F2328; } }
+svg { --canvas-fill: #F7F7F5; --canvas-grid: #E6E6E2; --node-fill: #FFFFFF; --node-stroke: #777D88; --node-title: #1F2328; --node-active: #15803D; --node-divider: #E1E3E6; --frame-fill-1: #F0F1F3; --frame-fill-2: #E9EBEE; --frame-fill-3: #E2E5E9; --frame-fill-4: #DBDFE4; --frame-stroke: #777D88; --frame-divider: #C9CDD2; --wire-data: #3D4148; --wire-resource: #1A63A4; --wire-error: #AD3A0B; --wire-order: #5C6168; --mark-coercion: #752FEC; --mark-invalid: #BD1E1E; --coercion-fill: #F1EAFE; --ink-muted: #5D6168; --ink-faint: #5D6168; --pill-fill: #F0F1F3; --pill-stroke: #777D88; --pill-text: #3D4148; --probe-fill: #FFF7D6; --probe-stroke: #777D88; --badge-fill: #1F2328; --badge-text: #FFFFFF; --tab-fill: #E1E4E8; --band-fill: #E1E4E8; --band-text: #1F2328; --select-stroke: #0E7490; --ink-light: #FFFFFF; --ink-dark: #1F2328; --rgb-557F88-557F88: #557F88; }
+@media (prefers-color-scheme: dark) { svg { --canvas-fill: #16181C; --canvas-grid: #23262B; --node-fill: #20242A; --node-stroke: #7B8390; --node-title: #ECEFF3; --node-active: #4ADE80; --node-divider: #343A43; --frame-fill-1: #1C1F24; --frame-fill-2: #22262C; --frame-fill-3: #282D34; --frame-fill-4: #2E343C; --frame-stroke: #7B8390; --frame-divider: #434A55; --wire-data: #C5CBD3; --wire-resource: #5BA8F0; --wire-error: #FF8F5E; --wire-order: #A3ABB6; --mark-coercion: #B197FC; --mark-invalid: #FF6E6E; --coercion-fill: #2E2646; --ink-muted: #A3ABB6; --ink-faint: #979EAA; --pill-fill: #2B3038; --pill-stroke: #7B8390; --pill-text: #C5CBD3; --probe-fill: #3A3419; --probe-stroke: #7B8390; --badge-fill: #ECEFF3; --badge-text: #16181C; --tab-fill: #2B3038; --band-fill: #2B3038; --band-text: #ECEFF3; --select-stroke: #22D3EE; --ink-light: #FFFFFF; --ink-dark: #1F2328; --rgb-557F88-557F88: #557F88; } }
 text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 </style>
-<rect width="230" height="164" style="fill: var(--canvas-fill)"/>
-<rect x="19" y="16" width="192" height="132" rx="2" style="fill: none; stroke: var(--frame-stroke); stroke-width: 1"/>
+<rect width="2006" height="2176" style="fill: var(--canvas-fill)"/>
+<defs>
+<symbol id="icon-450a415aa71b7265" viewBox="0 0 32 32" overflow="hidden">
+<path d="M10.556 20.667l10.889 -4.667l-10.889 -4.667" style="fill: none; stroke: var(--ink-light); stroke-width: 2.33; stroke-linecap: round; stroke-linejoin: round"/>
+</symbol>
+</defs>
+<defs>
+<polygon id="outline-0" points="0,6 0.15,5.23 0.59,4.59 1.23,4.15 2,4 7.17,4 7.94,4.15 8.59,4.59 15.41,11.41 15.85,12.06 16,12.83 16,19.17 15.85,19.94 15.41,20.59 8.59,27.41 7.94,27.85 7.17,28 2,28 1.23,27.85 0.59,27.41 0.15,26.77 0,26"/>
+</defs>
+<rect x="19" y="16" width="1968" height="2144" rx="2" style="fill: none; stroke: var(--frame-stroke); stroke-width: 1"/>
 <text x="31" y="31.65" font-size="10" style="fill: var(--node-title)">fn visa.open</text>
+<g data-wire="err" data-from="fn.err">
+<path d="M19 2096 L147 2096" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
+<path d="M30.1 2097.4 L31.9 2096 L30.1 2094.6 M38.1 2097.4 L39.9 2096 L38.1 2094.6 M46.1 2097.4 L47.9 2096 L46.1 2094.6 M54.1 2097.4 L55.9 2096 L54.1 2094.6 M62.1 2097.4 L63.9 2096 L62.1 2094.6 M70.1 2097.4 L71.9 2096 L70.1 2094.6 M78.1 2097.4 L79.9 2096 L78.1 2094.6 M86.1 2097.4 L87.9 2096 L86.1 2094.6 M94.1 2097.4 L95.9 2096 L94.1 2094.6 M102.1 2097.4 L103.9 2096 L102.1 2094.6 M110.1 2097.4 L111.9 2096 L110.1 2094.6 M118.1 2097.4 L119.9 2096 L118.1 2094.6 M126.1 2097.4 L127.9 2096 L126.1 2094.6 M134.1 2097.4 L135.9 2096 L134.1 2094.6" style="fill: none; stroke: var(--canvas-fill); stroke-width: 0.9"/>
+</g>
+<g data-wire="opened" data-from="opened.opened" data-to="fn.session">
+<path d="M1907 2072 L1987 2072" style="fill: none; stroke: var(--wire-resource); stroke-width: 2.5"/>
+</g>
+<g data-wire="failed" data-from="opened.failed" data-to="fn.err">
+<path d="M1907 2096 L1987 2096" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
+<path d="M1918.1 2097.4 L1919.9 2096 L1918.1 2094.6 M1926.1 2097.4 L1927.9 2096 L1926.1 2094.6 M1934.1 2097.4 L1935.9 2096 L1934.1 2094.6 M1942.1 2097.4 L1943.9 2096 L1942.1 2094.6 M1950.1 2097.4 L1951.9 2096 L1950.1 2094.6 M1958.1 2097.4 L1959.9 2096 L1958.1 2094.6 M1966.1 2097.4 L1967.9 2096 L1966.1 2094.6 M1974.1 2097.4 L1975.9 2096 L1974.1 2094.6" style="fill: none; stroke: var(--canvas-fill); stroke-width: 0.9"/>
+<text x="1911" y="2093" font-size="10" style="fill: var(--ink-muted)">failed</text>
+</g>
+<g data-wire="resource" data-from="fn.resource" data-to="opened.resource">
+<path d="M19 1856 L147 1856" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+</g>
+<g data-wire="timeout" data-from="fn.timeout" data-to="opened.timeout">
+<path d="M19 1880 L147 1880" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+</g>
 <g>
-<rect x="16" y="69.9" width="6" height="4.2" style="fill: var(--wire-data)"/>
-<rect x="23" y="66.18" width="60.16" height="11.64" style="fill: var(--canvas-fill)"/>
-<text x="31" y="75.65" font-size="10" style="fill: var(--node-title)">resource</text>
-<circle cx="19" cy="96" r="3" style="fill: var(--wire-data)"/>
-<rect x="23" y="90.18" width="58.14" height="11.64" style="fill: var(--canvas-fill)"/>
-<text x="31" y="99.65" font-size="10" style="fill: var(--node-title)">timeout</text>
-<rect x="81.14" y="89" width="38.1" height="14" rx="7" style="fill: var(--pill-fill); stroke: var(--pill-stroke); stroke-width: 1"/>
-<text x="85.14" y="99.65" font-size="10" style="fill: var(--pill-text)">◂ 2 s</text>
-<polygon points="16,117 22,120 16,123 18,120" style="fill: var(--wire-error)"/>
-<rect x="23" y="114.18" width="34.06" height="11.64" style="fill: var(--canvas-fill)"/>
-<text x="31" y="123.65" font-size="10" style="fill: var(--node-title)">err</text>
-<rect x="57.06" y="113" width="44.12" height="14" rx="7" style="fill: var(--pill-fill); stroke: var(--pill-stroke); stroke-width: 1"/>
-<text x="61.06" y="123.65" font-size="10" style="fill: var(--pill-text)">◂ none</text>
-<rect x="208" y="93" width="6" height="6" style="fill: var(--wire-resource)"/>
-<rect x="152.86" y="90.18" width="54.14" height="11.64" style="fill: var(--canvas-fill)"/>
-<text x="156.86" y="99.65" font-size="10" style="fill: var(--node-title)">session</text>
-<polygon points="208,117 214,120 208,123 210,120" style="fill: var(--wire-error)"/>
-<rect x="176.94" y="114.18" width="30.06" height="11.64" style="fill: var(--canvas-fill)"/>
-<text x="180.94" y="123.65" font-size="10" style="fill: var(--node-title)">err</text>
+<rect x="16" y="1853.9" width="6" height="4.2" style="fill: var(--wire-data)"/>
+<rect x="23" y="1850.18" width="60.16" height="11.64" style="fill: var(--canvas-fill)"/>
+<text x="31" y="1859.65" font-size="10" style="fill: var(--node-title)">resource</text>
+<circle cx="19" cy="1880" r="3" style="fill: var(--wire-data)"/>
+<rect x="23" y="1874.18" width="58.14" height="11.64" style="fill: var(--canvas-fill)"/>
+<text x="31" y="1883.65" font-size="10" style="fill: var(--node-title)">timeout</text>
+<rect x="81.14" y="1873" width="38.1" height="14" rx="7" style="fill: var(--pill-fill); stroke: var(--pill-stroke); stroke-width: 1"/>
+<text x="85.14" y="1883.65" font-size="10" style="fill: var(--pill-text)">◂ 2 s</text>
+<polygon points="16,2093 22,2096 16,2099 18,2096" style="fill: var(--wire-error)"/>
+<rect x="23" y="2090.18" width="34.06" height="11.64" style="fill: var(--canvas-fill)"/>
+<text x="31" y="2099.65" font-size="10" style="fill: var(--node-title)">err</text>
+<rect x="57.06" y="2089" width="44.12" height="14" rx="7" style="fill: var(--pill-fill); stroke: var(--pill-stroke); stroke-width: 1"/>
+<text x="61.06" y="2099.65" font-size="10" style="fill: var(--pill-text)">◂ none</text>
+<rect x="1984" y="2069" width="6" height="6" style="fill: var(--wire-resource)"/>
+<rect x="1928.86" y="2066.18" width="54.14" height="11.64" style="fill: var(--canvas-fill)"/>
+<text x="1932.86" y="2075.65" font-size="10" style="fill: var(--node-title)">session</text>
+<polygon points="1984,2093 1990,2096 1984,2099 1986,2096" style="fill: var(--wire-error)"/>
+<rect x="1952.94" y="2090.18" width="30.06" height="11.64" style="fill: var(--canvas-fill)"/>
+<text x="1956.94" y="2099.65" font-size="10" style="fill: var(--node-title)">err</text>
+</g>
+<g data-node="opened"><title>handle err</title>
+<rect x="147" y="56" width="1760" height="2088" rx="2" style="fill: var(--frame-fill-1); stroke: var(--wire-error); stroke-width: 1"/>
+<polyline points="159,68 163.8,68" style="fill: none; stroke: var(--wire-error); stroke-width: 1.5"/>
+<polyline points="171,63.2 163.8,63.2 163.8,72.8 171,72.8" style="fill: none; stroke: var(--wire-error); stroke-width: 1.5"/>
+<text x="175" y="71.65" font-size="10" style="fill: var(--node-title)">handle err</text>
+<polygon points="144,2093 150,2096 144,2099 146,2096" style="fill: var(--wire-error)"/>
+<rect x="145" y="1849" width="4" height="14" style="fill: var(--wire-data)"/>
+<rect x="145" y="1873" width="4" height="14" style="fill: var(--wire-data)"/>
+<rect x="1904" y="2069" width="6" height="6" style="fill: var(--wire-resource)"/>
+<polygon points="1904,2093 1910,2096 1904,2099 1906,2096" style="fill: var(--wire-error)"/>
+<path d="M147 1856 L163 1856" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<path d="M147 1880 L163 1880" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<path d="M1883 1816 L1893 1816 Q1899 1816 1899 1822 L1899 2068 Q1899 2072 1903 2072 L1907 2072" style="fill: none; stroke: var(--wire-resource); stroke-width: 2.5"/>
+<path d="M1883 2072 L1907 2072" style="fill: none; stroke: var(--wire-resource); stroke-width: 2.5"/>
+<circle cx="1899" cy="2072" r="3" style="fill: var(--wire-resource)"/>
+<path d="M1883 1904 L1887 1904 Q1891 1904 1891 1908 L1891 2090 Q1891 2096 1897 2096 L1907 2096" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
+<path d="M1889.6 1909.1 L1891 1910.9 L1892.4 1909.1 M1889.6 1917.1 L1891 1918.9 L1892.4 1917.1 M1889.6 1925.1 L1891 1926.9 L1892.4 1925.1 M1889.6 1933.1 L1891 1934.9 L1892.4 1933.1 M1889.6 1941.1 L1891 1942.9 L1892.4 1941.1 M1889.6 1949.1 L1891 1950.9 L1892.4 1949.1 M1889.6 1957.1 L1891 1958.9 L1892.4 1957.1 M1889.6 1965.1 L1891 1966.9 L1892.4 1965.1 M1889.6 1973.1 L1891 1974.9 L1892.4 1973.1 M1889.6 1981.1 L1891 1982.9 L1892.4 1981.1 M1889.6 1989.1 L1891 1990.9 L1892.4 1989.1 M1889.6 1997.1 L1891 1998.9 L1892.4 1997.1 M1889.6 2005.1 L1891 2006.9 L1892.4 2005.1 M1889.6 2013.1 L1891 2014.9 L1892.4 2013.1 M1889.6 2021.1 L1891 2022.9 L1892.4 2021.1 M1889.6 2029.1 L1891 2030.9 L1892.4 2029.1 M1889.6 2037.1 L1891 2038.9 L1892.4 2037.1 M1889.6 2045.1 L1891 2046.9 L1892.4 2045.1 M1889.6 2053.1 L1891 2054.9 L1892.4 2053.1 M1889.6 2061.1 L1891 2062.9 L1892.4 2061.1 M1889.6 2069.1 L1891 2070.9 L1892.4 2069.1 M1889.6 2077.1 L1891 2078.9 L1892.4 2077.1 M1889.6 2085.1 L1891 2086.9 L1892.4 2085.1 M1896.1 2097.4 L1897.9 2096 L1896.1 2094.6" style="fill: none; stroke: var(--frame-fill-1); stroke-width: 0.9"/>
+<path d="M1883 2096 L1907 2096" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
+<path d="M1894.1 2097.4 L1895.9 2096 L1894.1 2094.6" style="fill: none; stroke: var(--frame-fill-1); stroke-width: 0.9"/>
+<circle cx="1891" cy="2096" r="3" style="fill: var(--wire-error)"/>
+</g>
+<g data-arm="ok">
+<rect x="163" y="96" width="1720" height="1904" rx="2" style="fill: var(--frame-fill-2); stroke: var(--wire-error); stroke-width: 1"/>
+<text x="175" y="111.65" font-size="10" style="fill: var(--ink-muted)">ok</text>
+</g>
+<g data-arm="other (received)">
+<rect x="163" y="2016" width="1720" height="112" rx="2" style="fill: var(--frame-fill-2); stroke: var(--wire-error); stroke-width: 1"/>
+<text x="175" y="2031.65" font-size="10" style="fill: var(--ink-muted)">other (received)</text>
+</g>
+<g data-wire="resource" data-to="route.resource s.resource">
+<path d="M163 1856 L241.16 1856 Q247.16 1856 247.16 1862 L247.16 1874.08 Q247.16 1880 253.08 1880 L259 1880" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<path d="M247.16 1856 L304 1856 Q310 1856 310 1850 L310 1814 Q310 1808 316 1808 L339 1808" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<circle cx="247.16" cy="1856" r="3" style="fill: var(--wire-data)"/>
+</g>
+<g data-wire="route" data-from="route.route">
+<path d="M299 1880 L312 1880 Q318 1880 318 1874 L318 154 Q318 148 324 148 L339 148" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+</g>
+<g data-wire="e2" data-from="s.e2" data-to="yield.1">
+<path d="M1627 1904 L1631 1904 Q1635 1904 1635 1900 L1635 1852 Q1635 1848 1639 1848 L1643 1848" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
+<path d="M1636.4 1898.9 L1635 1897.1 L1633.6 1898.9 M1636.4 1890.9 L1635 1889.1 L1633.6 1890.9 M1636.4 1882.9 L1635 1881.1 L1633.6 1882.9 M1636.4 1874.9 L1635 1873.1 L1633.6 1874.9 M1636.4 1866.9 L1635 1865.1 L1633.6 1866.9 M1636.4 1858.9 L1635 1857.1 L1633.6 1858.9" style="fill: none; stroke: var(--frame-fill-2); stroke-width: 0.9"/>
+<path d="M1635 1904 L1883 1904" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
+<path d="M1646.1 1905.4 L1647.9 1904 L1646.1 1902.6 M1654.1 1905.4 L1655.9 1904 L1654.1 1902.6 M1662.1 1905.4 L1663.9 1904 L1662.1 1902.6 M1670.1 1905.4 L1671.9 1904 L1670.1 1902.6 M1678.1 1905.4 L1679.9 1904 L1678.1 1902.6 M1686.1 1905.4 L1687.9 1904 L1686.1 1902.6 M1694.1 1905.4 L1695.9 1904 L1694.1 1902.6 M1702.1 1905.4 L1703.9 1904 L1702.1 1902.6 M1710.1 1905.4 L1711.9 1904 L1710.1 1902.6 M1718.1 1905.4 L1719.9 1904 L1718.1 1902.6 M1726.1 1905.4 L1727.9 1904 L1726.1 1902.6 M1734.1 1905.4 L1735.9 1904 L1734.1 1902.6 M1742.1 1905.4 L1743.9 1904 L1742.1 1902.6 M1750.1 1905.4 L1751.9 1904 L1750.1 1902.6 M1758.1 1905.4 L1759.9 1904 L1758.1 1902.6 M1766.1 1905.4 L1767.9 1904 L1766.1 1902.6 M1774.1 1905.4 L1775.9 1904 L1774.1 1902.6 M1782.1 1905.4 L1783.9 1904 L1782.1 1902.6 M1790.1 1905.4 L1791.9 1904 L1790.1 1902.6 M1798.1 1905.4 L1799.9 1904 L1798.1 1902.6 M1806.1 1905.4 L1807.9 1904 L1806.1 1902.6 M1814.1 1905.4 L1815.9 1904 L1814.1 1902.6 M1822.1 1905.4 L1823.9 1904 L1822.1 1902.6 M1830.1 1905.4 L1831.9 1904 L1830.1 1902.6 M1838.1 1905.4 L1839.9 1904 L1838.1 1902.6 M1846.1 1905.4 L1847.9 1904 L1846.1 1902.6 M1854.1 1905.4 L1855.9 1904 L1854.1 1902.6 M1862.1 1905.4 L1863.9 1904 L1862.1 1902.6 M1870.1 1905.4 L1871.9 1904 L1870.1 1902.6" style="fill: none; stroke: var(--frame-fill-2); stroke-width: 0.9"/>
+<circle cx="1635" cy="1904" r="3" style="fill: var(--wire-error)"/>
+</g>
+<g data-wire="kept" data-from="kept.kept" data-to="yield.0">
+<path d="M1803 1816 L1883 1816" style="fill: none; stroke: var(--wire-resource); stroke-width: 2.5"/>
+</g>
+<g data-wire="timeout" data-to="s.timeout">
+<path d="M163 1880 L233.16 1880 Q239.16 1880 239.16 1874 L239.16 1854 Q239.16 1848 245.16 1848 L320 1848 Q326 1848 326 1854 L326 1874 Q326 1880 332 1880 L339 1880" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+</g>
+<g data-wire="e1" data-from="route.err" data-to="s.e1">
+<path d="M299 1904 L339 1904" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
+<path d="M310.1 1905.4 L311.9 1904 L310.1 1902.6 M318.1 1905.4 L319.9 1904 L318.1 1902.6 M326.1 1905.4 L327.9 1904 L326.1 1902.6" style="fill: none; stroke: var(--frame-fill-2); stroke-width: 0.9"/>
+<text x="303" y="1901" font-size="10" style="fill: var(--ink-muted)">e1</text>
+</g>
+<g data-wire="s" data-from="s.s" data-to="kept.s">
+<path d="M1627 1296 L1631 1296 Q1635 1296 1635 1300 L1635 1708 Q1635 1712 1639 1712 L1643 1712" style="fill: none; stroke: var(--wire-resource); stroke-width: 2.5"/>
+</g>
+<g data-arm="ok">
+<rect x="161" y="1849" width="4" height="14" style="fill: var(--wire-data)"/>
+<rect x="166" y="1850.18" width="61.16" height="11.64" style="fill: var(--frame-fill-2)"/>
+<text x="175" y="1859.65" font-size="10" style="fill: var(--node-title)">resource</text>
+<rect x="161" y="1873" width="4" height="14" style="fill: var(--wire-data)"/>
+<rect x="166" y="1874.18" width="55.14" height="11.64" style="fill: var(--frame-fill-2)"/>
+<text x="175" y="1883.65" font-size="10" style="fill: var(--node-title)">timeout</text>
+<rect x="1880" y="1813" width="6" height="6" style="fill: var(--wire-resource)"/>
+<rect x="1830.88" y="1810.18" width="48.12" height="11.64" style="fill: var(--frame-fill-2)"/>
+<text x="1834.88" y="1819.65" font-size="10" style="fill: var(--node-title)">opened</text>
+<polygon points="1880,1901 1886,1904 1880,1907 1882,1904" style="fill: var(--wire-error)"/>
+<rect x="1830.88" y="1898.18" width="48.12" height="11.64" style="fill: var(--frame-fill-2)"/>
+<text x="1834.88" y="1907.65" font-size="10" style="fill: var(--node-title)">failed</text>
+</g>
+<g data-wire="received" data-to="yield.1">
+<path d="M163 2096 L1883 2096" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
+<path d="M174.1 2097.4 L175.9 2096 L174.1 2094.6 M182.1 2097.4 L183.9 2096 L182.1 2094.6 M190.1 2097.4 L191.9 2096 L190.1 2094.6 M198.1 2097.4 L199.9 2096 L198.1 2094.6 M206.1 2097.4 L207.9 2096 L206.1 2094.6 M214.1 2097.4 L215.9 2096 L214.1 2094.6 M222.1 2097.4 L223.9 2096 L222.1 2094.6 M230.1 2097.4 L231.9 2096 L230.1 2094.6 M238.1 2097.4 L239.9 2096 L238.1 2094.6 M246.1 2097.4 L247.9 2096 L246.1 2094.6 M254.1 2097.4 L255.9 2096 L254.1 2094.6 M262.1 2097.4 L263.9 2096 L262.1 2094.6 M270.1 2097.4 L271.9 2096 L270.1 2094.6 M278.1 2097.4 L279.9 2096 L278.1 2094.6 M286.1 2097.4 L287.9 2096 L286.1 2094.6 M294.1 2097.4 L295.9 2096 L294.1 2094.6 M302.1 2097.4 L303.9 2096 L302.1 2094.6 M310.1 2097.4 L311.9 2096 L310.1 2094.6 M318.1 2097.4 L319.9 2096 L318.1 2094.6 M326.1 2097.4 L327.9 2096 L326.1 2094.6 M334.1 2097.4 L335.9 2096 L334.1 2094.6 M342.1 2097.4 L343.9 2096 L342.1 2094.6 M350.1 2097.4 L351.9 2096 L350.1 2094.6 M358.1 2097.4 L359.9 2096 L358.1 2094.6 M366.1 2097.4 L367.9 2096 L366.1 2094.6 M374.1 2097.4 L375.9 2096 L374.1 2094.6 M382.1 2097.4 L383.9 2096 L382.1 2094.6 M390.1 2097.4 L391.9 2096 L390.1 2094.6 M398.1 2097.4 L399.9 2096 L398.1 2094.6 M406.1 2097.4 L407.9 2096 L406.1 2094.6 M414.1 2097.4 L415.9 2096 L414.1 2094.6 M422.1 2097.4 L423.9 2096 L422.1 2094.6 M430.1 2097.4 L431.9 2096 L430.1 2094.6 M438.1 2097.4 L439.9 2096 L438.1 2094.6 M446.1 2097.4 L447.9 2096 L446.1 2094.6 M454.1 2097.4 L455.9 2096 L454.1 2094.6 M462.1 2097.4 L463.9 2096 L462.1 2094.6 M470.1 2097.4 L471.9 2096 L470.1 2094.6 M478.1 2097.4 L479.9 2096 L478.1 2094.6 M486.1 2097.4 L487.9 2096 L486.1 2094.6 M494.1 2097.4 L495.9 2096 L494.1 2094.6 M502.1 2097.4 L503.9 2096 L502.1 2094.6 M510.1 2097.4 L511.9 2096 L510.1 2094.6 M518.1 2097.4 L519.9 2096 L518.1 2094.6 M526.1 2097.4 L527.9 2096 L526.1 2094.6 M534.1 2097.4 L535.9 2096 L534.1 2094.6 M542.1 2097.4 L543.9 2096 L542.1 2094.6 M550.1 2097.4 L551.9 2096 L550.1 2094.6 M558.1 2097.4 L559.9 2096 L558.1 2094.6 M566.1 2097.4 L567.9 2096 L566.1 2094.6 M574.1 2097.4 L575.9 2096 L574.1 2094.6 M582.1 2097.4 L583.9 2096 L582.1 2094.6 M590.1 2097.4 L591.9 2096 L590.1 2094.6 M598.1 2097.4 L599.9 2096 L598.1 2094.6 M606.1 2097.4 L607.9 2096 L606.1 2094.6 M614.1 2097.4 L615.9 2096 L614.1 2094.6 M622.1 2097.4 L623.9 2096 L622.1 2094.6 M630.1 2097.4 L631.9 2096 L630.1 2094.6 M638.1 2097.4 L639.9 2096 L638.1 2094.6 M646.1 2097.4 L647.9 2096 L646.1 2094.6 M654.1 2097.4 L655.9 2096 L654.1 2094.6 M662.1 2097.4 L663.9 2096 L662.1 2094.6 M670.1 2097.4 L671.9 2096 L670.1 2094.6 M678.1 2097.4 L679.9 2096 L678.1 2094.6 M686.1 2097.4 L687.9 2096 L686.1 2094.6 M694.1 2097.4 L695.9 2096 L694.1 2094.6 M702.1 2097.4 L703.9 2096 L702.1 2094.6 M710.1 2097.4 L711.9 2096 L710.1 2094.6 M718.1 2097.4 L719.9 2096 L718.1 2094.6 M726.1 2097.4 L727.9 2096 L726.1 2094.6 M734.1 2097.4 L735.9 2096 L734.1 2094.6 M742.1 2097.4 L743.9 2096 L742.1 2094.6 M750.1 2097.4 L751.9 2096 L750.1 2094.6 M758.1 2097.4 L759.9 2096 L758.1 2094.6 M766.1 2097.4 L767.9 2096 L766.1 2094.6 M774.1 2097.4 L775.9 2096 L774.1 2094.6 M782.1 2097.4 L783.9 2096 L782.1 2094.6 M790.1 2097.4 L791.9 2096 L790.1 2094.6 M798.1 2097.4 L799.9 2096 L798.1 2094.6 M806.1 2097.4 L807.9 2096 L806.1 2094.6 M814.1 2097.4 L815.9 2096 L814.1 2094.6 M822.1 2097.4 L823.9 2096 L822.1 2094.6 M830.1 2097.4 L831.9 2096 L830.1 2094.6 M838.1 2097.4 L839.9 2096 L838.1 2094.6 M846.1 2097.4 L847.9 2096 L846.1 2094.6 M854.1 2097.4 L855.9 2096 L854.1 2094.6 M862.1 2097.4 L863.9 2096 L862.1 2094.6 M870.1 2097.4 L871.9 2096 L870.1 2094.6 M878.1 2097.4 L879.9 2096 L878.1 2094.6 M886.1 2097.4 L887.9 2096 L886.1 2094.6 M894.1 2097.4 L895.9 2096 L894.1 2094.6 M902.1 2097.4 L903.9 2096 L902.1 2094.6 M910.1 2097.4 L911.9 2096 L910.1 2094.6 M918.1 2097.4 L919.9 2096 L918.1 2094.6 M926.1 2097.4 L927.9 2096 L926.1 2094.6 M934.1 2097.4 L935.9 2096 L934.1 2094.6 M942.1 2097.4 L943.9 2096 L942.1 2094.6 M950.1 2097.4 L951.9 2096 L950.1 2094.6 M958.1 2097.4 L959.9 2096 L958.1 2094.6 M966.1 2097.4 L967.9 2096 L966.1 2094.6 M974.1 2097.4 L975.9 2096 L974.1 2094.6 M982.1 2097.4 L983.9 2096 L982.1 2094.6 M990.1 2097.4 L991.9 2096 L990.1 2094.6 M998.1 2097.4 L999.9 2096 L998.1 2094.6 M1006.1 2097.4 L1007.9 2096 L1006.1 2094.6 M1014.1 2097.4 L1015.9 2096 L1014.1 2094.6 M1022.1 2097.4 L1023.9 2096 L1022.1 2094.6 M1030.1 2097.4 L1031.9 2096 L1030.1 2094.6 M1038.1 2097.4 L1039.9 2096 L1038.1 2094.6 M1046.1 2097.4 L1047.9 2096 L1046.1 2094.6 M1054.1 2097.4 L1055.9 2096 L1054.1 2094.6 M1062.1 2097.4 L1063.9 2096 L1062.1 2094.6 M1070.1 2097.4 L1071.9 2096 L1070.1 2094.6 M1078.1 2097.4 L1079.9 2096 L1078.1 2094.6 M1086.1 2097.4 L1087.9 2096 L1086.1 2094.6 M1094.1 2097.4 L1095.9 2096 L1094.1 2094.6 M1102.1 2097.4 L1103.9 2096 L1102.1 2094.6 M1110.1 2097.4 L1111.9 2096 L1110.1 2094.6 M1118.1 2097.4 L1119.9 2096 L1118.1 2094.6 M1126.1 2097.4 L1127.9 2096 L1126.1 2094.6 M1134.1 2097.4 L1135.9 2096 L1134.1 2094.6 M1142.1 2097.4 L1143.9 2096 L1142.1 2094.6 M1150.1 2097.4 L1151.9 2096 L1150.1 2094.6 M1158.1 2097.4 L1159.9 2096 L1158.1 2094.6 M1166.1 2097.4 L1167.9 2096 L1166.1 2094.6 M1174.1 2097.4 L1175.9 2096 L1174.1 2094.6 M1182.1 2097.4 L1183.9 2096 L1182.1 2094.6 M1190.1 2097.4 L1191.9 2096 L1190.1 2094.6 M1198.1 2097.4 L1199.9 2096 L1198.1 2094.6 M1206.1 2097.4 L1207.9 2096 L1206.1 2094.6 M1214.1 2097.4 L1215.9 2096 L1214.1 2094.6 M1222.1 2097.4 L1223.9 2096 L1222.1 2094.6 M1230.1 2097.4 L1231.9 2096 L1230.1 2094.6 M1238.1 2097.4 L1239.9 2096 L1238.1 2094.6 M1246.1 2097.4 L1247.9 2096 L1246.1 2094.6 M1254.1 2097.4 L1255.9 2096 L1254.1 2094.6 M1262.1 2097.4 L1263.9 2096 L1262.1 2094.6 M1270.1 2097.4 L1271.9 2096 L1270.1 2094.6 M1278.1 2097.4 L1279.9 2096 L1278.1 2094.6 M1286.1 2097.4 L1287.9 2096 L1286.1 2094.6 M1294.1 2097.4 L1295.9 2096 L1294.1 2094.6 M1302.1 2097.4 L1303.9 2096 L1302.1 2094.6 M1310.1 2097.4 L1311.9 2096 L1310.1 2094.6 M1318.1 2097.4 L1319.9 2096 L1318.1 2094.6 M1326.1 2097.4 L1327.9 2096 L1326.1 2094.6 M1334.1 2097.4 L1335.9 2096 L1334.1 2094.6 M1342.1 2097.4 L1343.9 2096 L1342.1 2094.6 M1350.1 2097.4 L1351.9 2096 L1350.1 2094.6 M1358.1 2097.4 L1359.9 2096 L1358.1 2094.6 M1366.1 2097.4 L1367.9 2096 L1366.1 2094.6 M1374.1 2097.4 L1375.9 2096 L1374.1 2094.6 M1382.1 2097.4 L1383.9 2096 L1382.1 2094.6 M1390.1 2097.4 L1391.9 2096 L1390.1 2094.6 M1398.1 2097.4 L1399.9 2096 L1398.1 2094.6 M1406.1 2097.4 L1407.9 2096 L1406.1 2094.6 M1414.1 2097.4 L1415.9 2096 L1414.1 2094.6 M1422.1 2097.4 L1423.9 2096 L1422.1 2094.6 M1430.1 2097.4 L1431.9 2096 L1430.1 2094.6 M1438.1 2097.4 L1439.9 2096 L1438.1 2094.6 M1446.1 2097.4 L1447.9 2096 L1446.1 2094.6 M1454.1 2097.4 L1455.9 2096 L1454.1 2094.6 M1462.1 2097.4 L1463.9 2096 L1462.1 2094.6 M1470.1 2097.4 L1471.9 2096 L1470.1 2094.6 M1478.1 2097.4 L1479.9 2096 L1478.1 2094.6 M1486.1 2097.4 L1487.9 2096 L1486.1 2094.6 M1494.1 2097.4 L1495.9 2096 L1494.1 2094.6 M1502.1 2097.4 L1503.9 2096 L1502.1 2094.6 M1510.1 2097.4 L1511.9 2096 L1510.1 2094.6 M1518.1 2097.4 L1519.9 2096 L1518.1 2094.6 M1526.1 2097.4 L1527.9 2096 L1526.1 2094.6 M1534.1 2097.4 L1535.9 2096 L1534.1 2094.6 M1542.1 2097.4 L1543.9 2096 L1542.1 2094.6 M1550.1 2097.4 L1551.9 2096 L1550.1 2094.6 M1558.1 2097.4 L1559.9 2096 L1558.1 2094.6 M1566.1 2097.4 L1567.9 2096 L1566.1 2094.6 M1574.1 2097.4 L1575.9 2096 L1574.1 2094.6 M1582.1 2097.4 L1583.9 2096 L1582.1 2094.6 M1590.1 2097.4 L1591.9 2096 L1590.1 2094.6 M1598.1 2097.4 L1599.9 2096 L1598.1 2094.6 M1606.1 2097.4 L1607.9 2096 L1606.1 2094.6 M1614.1 2097.4 L1615.9 2096 L1614.1 2094.6 M1622.1 2097.4 L1623.9 2096 L1622.1 2094.6 M1630.1 2097.4 L1631.9 2096 L1630.1 2094.6 M1638.1 2097.4 L1639.9 2096 L1638.1 2094.6 M1646.1 2097.4 L1647.9 2096 L1646.1 2094.6 M1654.1 2097.4 L1655.9 2096 L1654.1 2094.6 M1662.1 2097.4 L1663.9 2096 L1662.1 2094.6 M1670.1 2097.4 L1671.9 2096 L1670.1 2094.6 M1678.1 2097.4 L1679.9 2096 L1678.1 2094.6 M1686.1 2097.4 L1687.9 2096 L1686.1 2094.6 M1694.1 2097.4 L1695.9 2096 L1694.1 2094.6 M1702.1 2097.4 L1703.9 2096 L1702.1 2094.6 M1710.1 2097.4 L1711.9 2096 L1710.1 2094.6 M1718.1 2097.4 L1719.9 2096 L1718.1 2094.6 M1726.1 2097.4 L1727.9 2096 L1726.1 2094.6 M1734.1 2097.4 L1735.9 2096 L1734.1 2094.6 M1742.1 2097.4 L1743.9 2096 L1742.1 2094.6 M1750.1 2097.4 L1751.9 2096 L1750.1 2094.6 M1758.1 2097.4 L1759.9 2096 L1758.1 2094.6 M1766.1 2097.4 L1767.9 2096 L1766.1 2094.6 M1774.1 2097.4 L1775.9 2096 L1774.1 2094.6 M1782.1 2097.4 L1783.9 2096 L1782.1 2094.6 M1790.1 2097.4 L1791.9 2096 L1790.1 2094.6 M1798.1 2097.4 L1799.9 2096 L1798.1 2094.6 M1806.1 2097.4 L1807.9 2096 L1806.1 2094.6 M1814.1 2097.4 L1815.9 2096 L1814.1 2094.6 M1822.1 2097.4 L1823.9 2096 L1822.1 2094.6 M1830.1 2097.4 L1831.9 2096 L1830.1 2094.6 M1838.1 2097.4 L1839.9 2096 L1838.1 2094.6 M1846.1 2097.4 L1847.9 2096 L1846.1 2094.6 M1854.1 2097.4 L1855.9 2096 L1854.1 2094.6 M1862.1 2097.4 L1863.9 2096 L1862.1 2094.6 M1870.1 2097.4 L1871.9 2096 L1870.1 2094.6" style="fill: none; stroke: var(--frame-fill-2); stroke-width: 0.9"/>
+</g>
+<g data-arm="other (received)">
+<polygon points="160,2093 166,2096 160,2099 162,2096" style="fill: var(--wire-error)"/>
+<rect x="167" y="2090.18" width="60.16" height="11.64" style="fill: var(--frame-fill-2)"/>
+<text x="175" y="2099.65" font-size="10" style="fill: var(--node-title)">received</text>
+<rect x="1880" y="2069" width="6" height="6" style="fill: var(--wire-resource)"/>
+<rect x="1766.72" y="2066.18" width="48.12" height="11.64" style="fill: var(--frame-fill-2)"/>
+<text x="1770.72" y="2075.65" font-size="10" style="fill: var(--node-title)">opened</text>
+<rect x="1814.84" y="2065" width="56.16" height="14" rx="7" style="fill: var(--pill-fill); stroke: var(--pill-stroke); stroke-width: 1"/>
+<text x="1818.84" y="2075.65" font-size="10" style="fill: var(--pill-text)">◂ Closed</text>
+<polygon points="1880,2093 1886,2096 1880,2099 1882,2096" style="fill: var(--wire-error)"/>
+<rect x="1830.88" y="2090.18" width="48.12" height="11.64" style="fill: var(--frame-fill-2)"/>
+<text x="1834.88" y="2099.65" font-size="10" style="fill: var(--node-title)">failed</text>
+</g>
+<g data-node="route"><title>resolve</title>
+<rect x="259" y="1872" width="40" height="40" rx="2" style="fill: var(--node-fill); stroke: var(--node-stroke); stroke-width: 1"/>
+<text x="268.17" y="1890.04" font-size="9" style="fill: var(--node-title)">reso</text>
+<text x="270.87" y="1900.52" font-size="9" style="fill: var(--node-title)">lve</text>
+<rect x="256" y="1877.9" width="6" height="4.2" style="fill: var(--wire-data)"/>
+<polygon points="296,1877 302,1880 296,1883" style="fill: var(--wire-data)"/>
+<polygon points="256,1901 262,1904 256,1907 258,1904" style="fill: var(--wire-error)"/>
+<polygon points="296,1901 302,1904 296,1907 298,1904" style="fill: var(--wire-error)"/>
+</g>
+<g data-node="s"><title>match route</title>
+<rect x="339" y="136" width="1288" height="1848" rx="2" style="fill: var(--frame-fill-3); stroke: var(--frame-stroke); stroke-width: 1"/>
+<polyline points="351,148 355.8,148" style="fill: none; stroke: var(--frame-stroke); stroke-width: 1.5"/>
+<polyline points="363,143.2 355.8,143.2 355.8,152.8 363,152.8" style="fill: none; stroke: var(--frame-stroke); stroke-width: 1.5"/>
+<text x="367" y="151.65" font-size="10" style="fill: var(--node-title)">match route</text>
+<polygon points="336,145 342,148 336,151" style="fill: var(--wire-data)"/>
+<rect x="337" y="1873" width="4" height="14" style="fill: var(--wire-data)"/>
+<rect x="337" y="1897" width="4" height="14" style="fill: var(--wire-error)"/>
+<rect x="337" y="1801" width="4" height="14" style="fill: var(--wire-data)"/>
+<rect x="1624" y="1293" width="6" height="6" style="fill: var(--wire-resource)"/>
+<polygon points="1624,1901 1630,1904 1624,1907 1626,1904" style="fill: var(--wire-error)"/>
+<path d="M339 1880 L343 1880 Q347 1880 347 1876 L347 286 Q347 280 353 280 L371 280" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<path d="M339 1880 L343 1880 Q347 1880 347 1876 L347 1142 Q347 1136 353 1136 L371 1136" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<path d="M339 1880 L371 1880" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<circle cx="347" cy="1136" r="3" style="fill: var(--wire-data)"/>
+<circle cx="347" cy="1880" r="3" style="fill: var(--wire-data)"/>
+<path d="M339 1904 L349 1904 Q355 1904 355 1898 L355 310 Q355 304 361 304 L371 304" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
+<path d="M356.4 1898.9 L355 1897.1 L353.6 1898.9 M356.4 1890.9 L355 1889.1 L353.6 1890.9 M356.4 1882.9 L355 1881.1 L353.6 1882.9 M356.4 1874.9 L355 1873.1 L353.6 1874.9 M356.4 1866.9 L355 1865.1 L353.6 1866.9 M356.4 1858.9 L355 1857.1 L353.6 1858.9 M356.4 1850.9 L355 1849.1 L353.6 1850.9 M356.4 1842.9 L355 1841.1 L353.6 1842.9 M356.4 1834.9 L355 1833.1 L353.6 1834.9 M356.4 1826.9 L355 1825.1 L353.6 1826.9 M356.4 1818.9 L355 1817.1 L353.6 1818.9 M356.4 1810.9 L355 1809.1 L353.6 1810.9 M356.4 1802.9 L355 1801.1 L353.6 1802.9 M356.4 1794.9 L355 1793.1 L353.6 1794.9 M356.4 1786.9 L355 1785.1 L353.6 1786.9 M356.4 1778.9 L355 1777.1 L353.6 1778.9 M356.4 1770.9 L355 1769.1 L353.6 1770.9 M356.4 1762.9 L355 1761.1 L353.6 1762.9 M356.4 1754.9 L355 1753.1 L353.6 1754.9 M356.4 1746.9 L355 1745.1 L353.6 1746.9 M356.4 1738.9 L355 1737.1 L353.6 1738.9 M356.4 1730.9 L355 1729.1 L353.6 1730.9 M356.4 1722.9 L355 1721.1 L353.6 1722.9 M356.4 1714.9 L355 1713.1 L353.6 1714.9 M356.4 1706.9 L355 1705.1 L353.6 1706.9 M356.4 1698.9 L355 1697.1 L353.6 1698.9 M356.4 1690.9 L355 1689.1 L353.6 1690.9 M356.4 1682.9 L355 1681.1 L353.6 1682.9 M356.4 1674.9 L355 1673.1 L353.6 1674.9 M356.4 1666.9 L355 1665.1 L353.6 1666.9 M356.4 1658.9 L355 1657.1 L353.6 1658.9 M356.4 1650.9 L355 1649.1 L353.6 1650.9 M356.4 1642.9 L355 1641.1 L353.6 1642.9 M356.4 1634.9 L355 1633.1 L353.6 1634.9 M356.4 1626.9 L355 1625.1 L353.6 1626.9 M356.4 1618.9 L355 1617.1 L353.6 1618.9 M356.4 1610.9 L355 1609.1 L353.6 1610.9 M356.4 1602.9 L355 1601.1 L353.6 1602.9 M356.4 1594.9 L355 1593.1 L353.6 1594.9 M356.4 1586.9 L355 1585.1 L353.6 1586.9 M356.4 1578.9 L355 1577.1 L353.6 1578.9 M356.4 1570.9 L355 1569.1 L353.6 1570.9 M356.4 1562.9 L355 1561.1 L353.6 1562.9 M356.4 1554.9 L355 1553.1 L353.6 1554.9 M356.4 1546.9 L355 1545.1 L353.6 1546.9 M356.4 1538.9 L355 1537.1 L353.6 1538.9 M356.4 1530.9 L355 1529.1 L353.6 1530.9 M356.4 1522.9 L355 1521.1 L353.6 1522.9 M356.4 1514.9 L355 1513.1 L353.6 1514.9 M356.4 1506.9 L355 1505.1 L353.6 1506.9 M356.4 1498.9 L355 1497.1 L353.6 1498.9 M356.4 1490.9 L355 1489.1 L353.6 1490.9 M356.4 1482.9 L355 1481.1 L353.6 1482.9 M356.4 1474.9 L355 1473.1 L353.6 1474.9 M356.4 1466.9 L355 1465.1 L353.6 1466.9 M356.4 1458.9 L355 1457.1 L353.6 1458.9 M356.4 1450.9 L355 1449.1 L353.6 1450.9 M356.4 1442.9 L355 1441.1 L353.6 1442.9 M356.4 1434.9 L355 1433.1 L353.6 1434.9 M356.4 1426.9 L355 1425.1 L353.6 1426.9 M356.4 1418.9 L355 1417.1 L353.6 1418.9 M356.4 1410.9 L355 1409.1 L353.6 1410.9 M356.4 1402.9 L355 1401.1 L353.6 1402.9 M356.4 1394.9 L355 1393.1 L353.6 1394.9 M356.4 1386.9 L355 1385.1 L353.6 1386.9 M356.4 1378.9 L355 1377.1 L353.6 1378.9 M356.4 1370.9 L355 1369.1 L353.6 1370.9 M356.4 1362.9 L355 1361.1 L353.6 1362.9 M356.4 1354.9 L355 1353.1 L353.6 1354.9 M356.4 1346.9 L355 1345.1 L353.6 1346.9 M356.4 1338.9 L355 1337.1 L353.6 1338.9 M356.4 1330.9 L355 1329.1 L353.6 1330.9 M356.4 1322.9 L355 1321.1 L353.6 1322.9 M356.4 1314.9 L355 1313.1 L353.6 1314.9 M356.4 1306.9 L355 1305.1 L353.6 1306.9 M356.4 1298.9 L355 1297.1 L353.6 1298.9 M356.4 1290.9 L355 1289.1 L353.6 1290.9 M356.4 1282.9 L355 1281.1 L353.6 1282.9 M356.4 1274.9 L355 1273.1 L353.6 1274.9 M356.4 1266.9 L355 1265.1 L353.6 1266.9 M356.4 1258.9 L355 1257.1 L353.6 1258.9 M356.4 1250.9 L355 1249.1 L353.6 1250.9 M356.4 1242.9 L355 1241.1 L353.6 1242.9 M356.4 1234.9 L355 1233.1 L353.6 1234.9 M356.4 1226.9 L355 1225.1 L353.6 1226.9 M356.4 1218.9 L355 1217.1 L353.6 1218.9 M356.4 1210.9 L355 1209.1 L353.6 1210.9 M356.4 1202.9 L355 1201.1 L353.6 1202.9 M356.4 1194.9 L355 1193.1 L353.6 1194.9 M356.4 1186.9 L355 1185.1 L353.6 1186.9 M356.4 1178.9 L355 1177.1 L353.6 1178.9 M356.4 1170.9 L355 1169.1 L353.6 1170.9 M356.4 1162.9 L355 1161.1 L353.6 1162.9 M356.4 1154.9 L355 1153.1 L353.6 1154.9 M356.4 1146.9 L355 1145.1 L353.6 1146.9 M356.4 1138.9 L355 1137.1 L353.6 1138.9 M356.4 1130.9 L355 1129.1 L353.6 1130.9 M356.4 1122.9 L355 1121.1 L353.6 1122.9 M356.4 1114.9 L355 1113.1 L353.6 1114.9 M356.4 1106.9 L355 1105.1 L353.6 1106.9 M356.4 1098.9 L355 1097.1 L353.6 1098.9 M356.4 1090.9 L355 1089.1 L353.6 1090.9 M356.4 1082.9 L355 1081.1 L353.6 1082.9 M356.4 1074.9 L355 1073.1 L353.6 1074.9 M356.4 1066.9 L355 1065.1 L353.6 1066.9 M356.4 1058.9 L355 1057.1 L353.6 1058.9 M356.4 1050.9 L355 1049.1 L353.6 1050.9 M356.4 1042.9 L355 1041.1 L353.6 1042.9 M356.4 1034.9 L355 1033.1 L353.6 1034.9 M356.4 1026.9 L355 1025.1 L353.6 1026.9 M356.4 1018.9 L355 1017.1 L353.6 1018.9 M356.4 1010.9 L355 1009.1 L353.6 1010.9 M356.4 1002.9 L355 1001.1 L353.6 1002.9 M356.4 994.9 L355 993.1 L353.6 994.9 M356.4 986.9 L355 985.1 L353.6 986.9 M356.4 978.9 L355 977.1 L353.6 978.9 M356.4 970.9 L355 969.1 L353.6 970.9 M356.4 962.9 L355 961.1 L353.6 962.9 M356.4 954.9 L355 953.1 L353.6 954.9 M356.4 946.9 L355 945.1 L353.6 946.9 M356.4 938.9 L355 937.1 L353.6 938.9 M356.4 930.9 L355 929.1 L353.6 930.9 M356.4 922.9 L355 921.1 L353.6 922.9 M356.4 914.9 L355 913.1 L353.6 914.9 M356.4 906.9 L355 905.1 L353.6 906.9 M356.4 898.9 L355 897.1 L353.6 898.9 M356.4 890.9 L355 889.1 L353.6 890.9 M356.4 882.9 L355 881.1 L353.6 882.9 M356.4 874.9 L355 873.1 L353.6 874.9 M356.4 866.9 L355 865.1 L353.6 866.9 M356.4 858.9 L355 857.1 L353.6 858.9 M356.4 850.9 L355 849.1 L353.6 850.9 M356.4 842.9 L355 841.1 L353.6 842.9 M356.4 834.9 L355 833.1 L353.6 834.9 M356.4 826.9 L355 825.1 L353.6 826.9 M356.4 818.9 L355 817.1 L353.6 818.9 M356.4 810.9 L355 809.1 L353.6 810.9 M356.4 802.9 L355 801.1 L353.6 802.9 M356.4 794.9 L355 793.1 L353.6 794.9 M356.4 786.9 L355 785.1 L353.6 786.9 M356.4 778.9 L355 777.1 L353.6 778.9 M356.4 770.9 L355 769.1 L353.6 770.9 M356.4 762.9 L355 761.1 L353.6 762.9 M356.4 754.9 L355 753.1 L353.6 754.9 M356.4 746.9 L355 745.1 L353.6 746.9 M356.4 738.9 L355 737.1 L353.6 738.9 M356.4 730.9 L355 729.1 L353.6 730.9 M356.4 722.9 L355 721.1 L353.6 722.9 M356.4 714.9 L355 713.1 L353.6 714.9 M356.4 706.9 L355 705.1 L353.6 706.9 M356.4 698.9 L355 697.1 L353.6 698.9 M356.4 690.9 L355 689.1 L353.6 690.9 M356.4 682.9 L355 681.1 L353.6 682.9 M356.4 674.9 L355 673.1 L353.6 674.9 M356.4 666.9 L355 665.1 L353.6 666.9 M356.4 658.9 L355 657.1 L353.6 658.9 M356.4 650.9 L355 649.1 L353.6 650.9 M356.4 642.9 L355 641.1 L353.6 642.9 M356.4 634.9 L355 633.1 L353.6 634.9 M356.4 626.9 L355 625.1 L353.6 626.9 M356.4 618.9 L355 617.1 L353.6 618.9 M356.4 610.9 L355 609.1 L353.6 610.9 M356.4 602.9 L355 601.1 L353.6 602.9 M356.4 594.9 L355 593.1 L353.6 594.9 M356.4 586.9 L355 585.1 L353.6 586.9 M356.4 578.9 L355 577.1 L353.6 578.9 M356.4 570.9 L355 569.1 L353.6 570.9 M356.4 562.9 L355 561.1 L353.6 562.9 M356.4 554.9 L355 553.1 L353.6 554.9 M356.4 546.9 L355 545.1 L353.6 546.9 M356.4 538.9 L355 537.1 L353.6 538.9 M356.4 530.9 L355 529.1 L353.6 530.9 M356.4 522.9 L355 521.1 L353.6 522.9 M356.4 514.9 L355 513.1 L353.6 514.9 M356.4 506.9 L355 505.1 L353.6 506.9 M356.4 498.9 L355 497.1 L353.6 498.9 M356.4 490.9 L355 489.1 L353.6 490.9 M356.4 482.9 L355 481.1 L353.6 482.9 M356.4 474.9 L355 473.1 L353.6 474.9 M356.4 466.9 L355 465.1 L353.6 466.9 M356.4 458.9 L355 457.1 L353.6 458.9 M356.4 450.9 L355 449.1 L353.6 450.9 M356.4 442.9 L355 441.1 L353.6 442.9 M356.4 434.9 L355 433.1 L353.6 434.9 M356.4 426.9 L355 425.1 L353.6 426.9 M356.4 418.9 L355 417.1 L353.6 418.9 M356.4 410.9 L355 409.1 L353.6 410.9 M356.4 402.9 L355 401.1 L353.6 402.9 M356.4 394.9 L355 393.1 L353.6 394.9 M356.4 386.9 L355 385.1 L353.6 386.9 M356.4 378.9 L355 377.1 L353.6 378.9 M356.4 370.9 L355 369.1 L353.6 370.9 M356.4 362.9 L355 361.1 L353.6 362.9 M356.4 354.9 L355 353.1 L353.6 354.9 M356.4 346.9 L355 345.1 L353.6 346.9 M356.4 338.9 L355 337.1 L353.6 338.9 M356.4 330.9 L355 329.1 L353.6 330.9 M356.4 322.9 L355 321.1 L353.6 322.9 M356.4 314.9 L355 313.1 L353.6 314.9 M360.1 305.4 L361.9 304 L360.1 302.6" style="fill: none; stroke: var(--frame-fill-1); stroke-width: 0.9"/>
+<path d="M339 1808 L357 1808 Q363 1808 363 1802 L363 1100 Q363 1096 367 1096 L371 1096" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<path d="M339 1808 L371 1808" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<circle cx="363" cy="1808" r="3" style="fill: var(--wire-data)"/>
+<path d="M1603 232 L1613 232 Q1619 232 1619 238 L1619 1292 Q1619 1296 1623 1296 L1627 1296" style="fill: none; stroke: var(--wire-resource); stroke-width: 2.5"/>
+<path d="M1603 1088 L1613 1088 Q1619 1088 1619 1094 L1619 1292 Q1619 1296 1623 1296 L1627 1296" style="fill: none; stroke: var(--wire-resource); stroke-width: 2.5"/>
+<path d="M1603 1296 L1627 1296" style="fill: none; stroke: var(--wire-resource); stroke-width: 2.5"/>
+<circle cx="1619" cy="1088" r="3" style="fill: var(--wire-resource)"/>
+<circle cx="1619" cy="1296" r="3" style="fill: var(--wire-resource)"/>
+<path d="M1603 304 L1607 304 Q1611 304 1611 308 L1611 1898 Q1611 1904 1617 1904 L1627 1904" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
+<path d="M1609.6 309.1 L1611 310.9 L1612.4 309.1 M1609.6 317.1 L1611 318.9 L1612.4 317.1 M1609.6 325.1 L1611 326.9 L1612.4 325.1 M1609.6 333.1 L1611 334.9 L1612.4 333.1 M1609.6 341.1 L1611 342.9 L1612.4 341.1 M1609.6 349.1 L1611 350.9 L1612.4 349.1 M1609.6 357.1 L1611 358.9 L1612.4 357.1 M1609.6 365.1 L1611 366.9 L1612.4 365.1 M1609.6 373.1 L1611 374.9 L1612.4 373.1 M1609.6 381.1 L1611 382.9 L1612.4 381.1 M1609.6 389.1 L1611 390.9 L1612.4 389.1 M1609.6 397.1 L1611 398.9 L1612.4 397.1 M1609.6 405.1 L1611 406.9 L1612.4 405.1 M1609.6 413.1 L1611 414.9 L1612.4 413.1 M1609.6 421.1 L1611 422.9 L1612.4 421.1 M1609.6 429.1 L1611 430.9 L1612.4 429.1 M1609.6 437.1 L1611 438.9 L1612.4 437.1 M1609.6 445.1 L1611 446.9 L1612.4 445.1 M1609.6 453.1 L1611 454.9 L1612.4 453.1 M1609.6 461.1 L1611 462.9 L1612.4 461.1 M1609.6 469.1 L1611 470.9 L1612.4 469.1 M1609.6 477.1 L1611 478.9 L1612.4 477.1 M1609.6 485.1 L1611 486.9 L1612.4 485.1 M1609.6 493.1 L1611 494.9 L1612.4 493.1 M1609.6 501.1 L1611 502.9 L1612.4 501.1 M1609.6 509.1 L1611 510.9 L1612.4 509.1 M1609.6 517.1 L1611 518.9 L1612.4 517.1 M1609.6 525.1 L1611 526.9 L1612.4 525.1 M1609.6 533.1 L1611 534.9 L1612.4 533.1 M1609.6 541.1 L1611 542.9 L1612.4 541.1 M1609.6 549.1 L1611 550.9 L1612.4 549.1 M1609.6 557.1 L1611 558.9 L1612.4 557.1 M1609.6 565.1 L1611 566.9 L1612.4 565.1 M1609.6 573.1 L1611 574.9 L1612.4 573.1 M1609.6 581.1 L1611 582.9 L1612.4 581.1 M1609.6 589.1 L1611 590.9 L1612.4 589.1 M1609.6 597.1 L1611 598.9 L1612.4 597.1 M1609.6 605.1 L1611 606.9 L1612.4 605.1 M1609.6 613.1 L1611 614.9 L1612.4 613.1 M1609.6 621.1 L1611 622.9 L1612.4 621.1 M1609.6 629.1 L1611 630.9 L1612.4 629.1 M1609.6 637.1 L1611 638.9 L1612.4 637.1 M1609.6 645.1 L1611 646.9 L1612.4 645.1 M1609.6 653.1 L1611 654.9 L1612.4 653.1 M1609.6 661.1 L1611 662.9 L1612.4 661.1 M1609.6 669.1 L1611 670.9 L1612.4 669.1 M1609.6 677.1 L1611 678.9 L1612.4 677.1 M1609.6 685.1 L1611 686.9 L1612.4 685.1 M1609.6 693.1 L1611 694.9 L1612.4 693.1 M1609.6 701.1 L1611 702.9 L1612.4 701.1 M1609.6 709.1 L1611 710.9 L1612.4 709.1 M1609.6 717.1 L1611 718.9 L1612.4 717.1 M1609.6 725.1 L1611 726.9 L1612.4 725.1 M1609.6 733.1 L1611 734.9 L1612.4 733.1 M1609.6 741.1 L1611 742.9 L1612.4 741.1 M1609.6 749.1 L1611 750.9 L1612.4 749.1 M1609.6 757.1 L1611 758.9 L1612.4 757.1 M1609.6 765.1 L1611 766.9 L1612.4 765.1 M1609.6 773.1 L1611 774.9 L1612.4 773.1 M1609.6 781.1 L1611 782.9 L1612.4 781.1 M1609.6 789.1 L1611 790.9 L1612.4 789.1 M1609.6 797.1 L1611 798.9 L1612.4 797.1 M1609.6 805.1 L1611 806.9 L1612.4 805.1 M1609.6 813.1 L1611 814.9 L1612.4 813.1 M1609.6 821.1 L1611 822.9 L1612.4 821.1 M1609.6 829.1 L1611 830.9 L1612.4 829.1 M1609.6 837.1 L1611 838.9 L1612.4 837.1 M1609.6 845.1 L1611 846.9 L1612.4 845.1 M1609.6 853.1 L1611 854.9 L1612.4 853.1 M1609.6 861.1 L1611 862.9 L1612.4 861.1 M1609.6 869.1 L1611 870.9 L1612.4 869.1 M1609.6 877.1 L1611 878.9 L1612.4 877.1 M1609.6 885.1 L1611 886.9 L1612.4 885.1 M1609.6 893.1 L1611 894.9 L1612.4 893.1 M1609.6 901.1 L1611 902.9 L1612.4 901.1 M1609.6 909.1 L1611 910.9 L1612.4 909.1 M1609.6 917.1 L1611 918.9 L1612.4 917.1 M1609.6 925.1 L1611 926.9 L1612.4 925.1 M1609.6 933.1 L1611 934.9 L1612.4 933.1 M1609.6 941.1 L1611 942.9 L1612.4 941.1 M1609.6 949.1 L1611 950.9 L1612.4 949.1 M1609.6 957.1 L1611 958.9 L1612.4 957.1 M1609.6 965.1 L1611 966.9 L1612.4 965.1 M1609.6 973.1 L1611 974.9 L1612.4 973.1 M1609.6 981.1 L1611 982.9 L1612.4 981.1 M1609.6 989.1 L1611 990.9 L1612.4 989.1 M1609.6 997.1 L1611 998.9 L1612.4 997.1 M1609.6 1005.1 L1611 1006.9 L1612.4 1005.1 M1609.6 1013.1 L1611 1014.9 L1612.4 1013.1 M1609.6 1021.1 L1611 1022.9 L1612.4 1021.1 M1609.6 1029.1 L1611 1030.9 L1612.4 1029.1 M1609.6 1037.1 L1611 1038.9 L1612.4 1037.1 M1609.6 1045.1 L1611 1046.9 L1612.4 1045.1 M1609.6 1053.1 L1611 1054.9 L1612.4 1053.1 M1609.6 1061.1 L1611 1062.9 L1612.4 1061.1 M1609.6 1069.1 L1611 1070.9 L1612.4 1069.1 M1609.6 1077.1 L1611 1078.9 L1612.4 1077.1 M1609.6 1085.1 L1611 1086.9 L1612.4 1085.1 M1609.6 1093.1 L1611 1094.9 L1612.4 1093.1 M1609.6 1101.1 L1611 1102.9 L1612.4 1101.1 M1609.6 1109.1 L1611 1110.9 L1612.4 1109.1 M1609.6 1117.1 L1611 1118.9 L1612.4 1117.1 M1609.6 1125.1 L1611 1126.9 L1612.4 1125.1 M1609.6 1133.1 L1611 1134.9 L1612.4 1133.1 M1609.6 1141.1 L1611 1142.9 L1612.4 1141.1 M1609.6 1149.1 L1611 1150.9 L1612.4 1149.1 M1609.6 1157.1 L1611 1158.9 L1612.4 1157.1 M1609.6 1165.1 L1611 1166.9 L1612.4 1165.1 M1609.6 1173.1 L1611 1174.9 L1612.4 1173.1 M1609.6 1181.1 L1611 1182.9 L1612.4 1181.1 M1609.6 1189.1 L1611 1190.9 L1612.4 1189.1 M1609.6 1197.1 L1611 1198.9 L1612.4 1197.1 M1609.6 1205.1 L1611 1206.9 L1612.4 1205.1 M1609.6 1213.1 L1611 1214.9 L1612.4 1213.1 M1609.6 1221.1 L1611 1222.9 L1612.4 1221.1 M1609.6 1229.1 L1611 1230.9 L1612.4 1229.1 M1609.6 1237.1 L1611 1238.9 L1612.4 1237.1 M1609.6 1245.1 L1611 1246.9 L1612.4 1245.1 M1609.6 1253.1 L1611 1254.9 L1612.4 1253.1 M1609.6 1261.1 L1611 1262.9 L1612.4 1261.1 M1609.6 1269.1 L1611 1270.9 L1612.4 1269.1 M1609.6 1277.1 L1611 1278.9 L1612.4 1277.1 M1609.6 1285.1 L1611 1286.9 L1612.4 1285.1 M1609.6 1293.1 L1611 1294.9 L1612.4 1293.1 M1609.6 1301.1 L1611 1302.9 L1612.4 1301.1 M1609.6 1309.1 L1611 1310.9 L1612.4 1309.1 M1609.6 1317.1 L1611 1318.9 L1612.4 1317.1 M1609.6 1325.1 L1611 1326.9 L1612.4 1325.1 M1609.6 1333.1 L1611 1334.9 L1612.4 1333.1 M1609.6 1341.1 L1611 1342.9 L1612.4 1341.1 M1609.6 1349.1 L1611 1350.9 L1612.4 1349.1 M1609.6 1357.1 L1611 1358.9 L1612.4 1357.1 M1609.6 1365.1 L1611 1366.9 L1612.4 1365.1 M1609.6 1373.1 L1611 1374.9 L1612.4 1373.1 M1609.6 1381.1 L1611 1382.9 L1612.4 1381.1 M1609.6 1389.1 L1611 1390.9 L1612.4 1389.1 M1609.6 1397.1 L1611 1398.9 L1612.4 1397.1 M1609.6 1405.1 L1611 1406.9 L1612.4 1405.1 M1609.6 1413.1 L1611 1414.9 L1612.4 1413.1 M1609.6 1421.1 L1611 1422.9 L1612.4 1421.1 M1609.6 1429.1 L1611 1430.9 L1612.4 1429.1 M1609.6 1437.1 L1611 1438.9 L1612.4 1437.1 M1609.6 1445.1 L1611 1446.9 L1612.4 1445.1 M1609.6 1453.1 L1611 1454.9 L1612.4 1453.1 M1609.6 1461.1 L1611 1462.9 L1612.4 1461.1 M1609.6 1469.1 L1611 1470.9 L1612.4 1469.1 M1609.6 1477.1 L1611 1478.9 L1612.4 1477.1 M1609.6 1485.1 L1611 1486.9 L1612.4 1485.1 M1609.6 1493.1 L1611 1494.9 L1612.4 1493.1 M1609.6 1501.1 L1611 1502.9 L1612.4 1501.1 M1609.6 1509.1 L1611 1510.9 L1612.4 1509.1 M1609.6 1517.1 L1611 1518.9 L1612.4 1517.1 M1609.6 1525.1 L1611 1526.9 L1612.4 1525.1 M1609.6 1533.1 L1611 1534.9 L1612.4 1533.1 M1609.6 1541.1 L1611 1542.9 L1612.4 1541.1 M1609.6 1549.1 L1611 1550.9 L1612.4 1549.1 M1609.6 1557.1 L1611 1558.9 L1612.4 1557.1 M1609.6 1565.1 L1611 1566.9 L1612.4 1565.1 M1609.6 1573.1 L1611 1574.9 L1612.4 1573.1 M1609.6 1581.1 L1611 1582.9 L1612.4 1581.1 M1609.6 1589.1 L1611 1590.9 L1612.4 1589.1 M1609.6 1597.1 L1611 1598.9 L1612.4 1597.1 M1609.6 1605.1 L1611 1606.9 L1612.4 1605.1 M1609.6 1613.1 L1611 1614.9 L1612.4 1613.1 M1609.6 1621.1 L1611 1622.9 L1612.4 1621.1 M1609.6 1629.1 L1611 1630.9 L1612.4 1629.1 M1609.6 1637.1 L1611 1638.9 L1612.4 1637.1 M1609.6 1645.1 L1611 1646.9 L1612.4 1645.1 M1609.6 1653.1 L1611 1654.9 L1612.4 1653.1 M1609.6 1661.1 L1611 1662.9 L1612.4 1661.1 M1609.6 1669.1 L1611 1670.9 L1612.4 1669.1 M1609.6 1677.1 L1611 1678.9 L1612.4 1677.1 M1609.6 1685.1 L1611 1686.9 L1612.4 1685.1 M1609.6 1693.1 L1611 1694.9 L1612.4 1693.1 M1609.6 1701.1 L1611 1702.9 L1612.4 1701.1 M1609.6 1709.1 L1611 1710.9 L1612.4 1709.1 M1609.6 1717.1 L1611 1718.9 L1612.4 1717.1 M1609.6 1725.1 L1611 1726.9 L1612.4 1725.1 M1609.6 1733.1 L1611 1734.9 L1612.4 1733.1 M1609.6 1741.1 L1611 1742.9 L1612.4 1741.1 M1609.6 1749.1 L1611 1750.9 L1612.4 1749.1 M1609.6 1757.1 L1611 1758.9 L1612.4 1757.1 M1609.6 1765.1 L1611 1766.9 L1612.4 1765.1 M1609.6 1773.1 L1611 1774.9 L1612.4 1773.1 M1609.6 1781.1 L1611 1782.9 L1612.4 1781.1 M1609.6 1789.1 L1611 1790.9 L1612.4 1789.1 M1609.6 1797.1 L1611 1798.9 L1612.4 1797.1 M1609.6 1805.1 L1611 1806.9 L1612.4 1805.1 M1609.6 1813.1 L1611 1814.9 L1612.4 1813.1 M1609.6 1821.1 L1611 1822.9 L1612.4 1821.1 M1609.6 1829.1 L1611 1830.9 L1612.4 1829.1 M1609.6 1837.1 L1611 1838.9 L1612.4 1837.1 M1609.6 1845.1 L1611 1846.9 L1612.4 1845.1 M1609.6 1853.1 L1611 1854.9 L1612.4 1853.1 M1609.6 1861.1 L1611 1862.9 L1612.4 1861.1 M1609.6 1869.1 L1611 1870.9 L1612.4 1869.1 M1609.6 1877.1 L1611 1878.9 L1612.4 1877.1 M1609.6 1885.1 L1611 1886.9 L1612.4 1885.1 M1609.6 1893.1 L1611 1894.9 L1612.4 1893.1 M1616.1 1905.4 L1617.9 1904 L1616.1 1902.6" style="fill: none; stroke: var(--frame-fill-1); stroke-width: 0.9"/>
+<path d="M1603 1160 L1607 1160 Q1611 1160 1611 1164 L1611 1898 Q1611 1904 1617 1904 L1627 1904" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
+<path d="M1609.6 1165.1 L1611 1166.9 L1612.4 1165.1 M1609.6 1173.1 L1611 1174.9 L1612.4 1173.1 M1609.6 1181.1 L1611 1182.9 L1612.4 1181.1 M1609.6 1189.1 L1611 1190.9 L1612.4 1189.1 M1609.6 1197.1 L1611 1198.9 L1612.4 1197.1 M1609.6 1205.1 L1611 1206.9 L1612.4 1205.1 M1609.6 1213.1 L1611 1214.9 L1612.4 1213.1 M1609.6 1221.1 L1611 1222.9 L1612.4 1221.1 M1609.6 1229.1 L1611 1230.9 L1612.4 1229.1 M1609.6 1237.1 L1611 1238.9 L1612.4 1237.1 M1609.6 1245.1 L1611 1246.9 L1612.4 1245.1 M1609.6 1253.1 L1611 1254.9 L1612.4 1253.1 M1609.6 1261.1 L1611 1262.9 L1612.4 1261.1 M1609.6 1269.1 L1611 1270.9 L1612.4 1269.1 M1609.6 1277.1 L1611 1278.9 L1612.4 1277.1 M1609.6 1285.1 L1611 1286.9 L1612.4 1285.1 M1609.6 1293.1 L1611 1294.9 L1612.4 1293.1 M1609.6 1301.1 L1611 1302.9 L1612.4 1301.1 M1609.6 1309.1 L1611 1310.9 L1612.4 1309.1 M1609.6 1317.1 L1611 1318.9 L1612.4 1317.1 M1609.6 1325.1 L1611 1326.9 L1612.4 1325.1 M1609.6 1333.1 L1611 1334.9 L1612.4 1333.1 M1609.6 1341.1 L1611 1342.9 L1612.4 1341.1 M1609.6 1349.1 L1611 1350.9 L1612.4 1349.1 M1609.6 1357.1 L1611 1358.9 L1612.4 1357.1 M1609.6 1365.1 L1611 1366.9 L1612.4 1365.1 M1609.6 1373.1 L1611 1374.9 L1612.4 1373.1 M1609.6 1381.1 L1611 1382.9 L1612.4 1381.1 M1609.6 1389.1 L1611 1390.9 L1612.4 1389.1 M1609.6 1397.1 L1611 1398.9 L1612.4 1397.1 M1609.6 1405.1 L1611 1406.9 L1612.4 1405.1 M1609.6 1413.1 L1611 1414.9 L1612.4 1413.1 M1609.6 1421.1 L1611 1422.9 L1612.4 1421.1 M1609.6 1429.1 L1611 1430.9 L1612.4 1429.1 M1609.6 1437.1 L1611 1438.9 L1612.4 1437.1 M1609.6 1445.1 L1611 1446.9 L1612.4 1445.1 M1609.6 1453.1 L1611 1454.9 L1612.4 1453.1 M1609.6 1461.1 L1611 1462.9 L1612.4 1461.1 M1609.6 1469.1 L1611 1470.9 L1612.4 1469.1 M1609.6 1477.1 L1611 1478.9 L1612.4 1477.1 M1609.6 1485.1 L1611 1486.9 L1612.4 1485.1 M1609.6 1493.1 L1611 1494.9 L1612.4 1493.1 M1609.6 1501.1 L1611 1502.9 L1612.4 1501.1 M1609.6 1509.1 L1611 1510.9 L1612.4 1509.1 M1609.6 1517.1 L1611 1518.9 L1612.4 1517.1 M1609.6 1525.1 L1611 1526.9 L1612.4 1525.1 M1609.6 1533.1 L1611 1534.9 L1612.4 1533.1 M1609.6 1541.1 L1611 1542.9 L1612.4 1541.1 M1609.6 1549.1 L1611 1550.9 L1612.4 1549.1 M1609.6 1557.1 L1611 1558.9 L1612.4 1557.1 M1609.6 1565.1 L1611 1566.9 L1612.4 1565.1 M1609.6 1573.1 L1611 1574.9 L1612.4 1573.1 M1609.6 1581.1 L1611 1582.9 L1612.4 1581.1 M1609.6 1589.1 L1611 1590.9 L1612.4 1589.1 M1609.6 1597.1 L1611 1598.9 L1612.4 1597.1 M1609.6 1605.1 L1611 1606.9 L1612.4 1605.1 M1609.6 1613.1 L1611 1614.9 L1612.4 1613.1 M1609.6 1621.1 L1611 1622.9 L1612.4 1621.1 M1609.6 1629.1 L1611 1630.9 L1612.4 1629.1 M1609.6 1637.1 L1611 1638.9 L1612.4 1637.1 M1609.6 1645.1 L1611 1646.9 L1612.4 1645.1 M1609.6 1653.1 L1611 1654.9 L1612.4 1653.1 M1609.6 1661.1 L1611 1662.9 L1612.4 1661.1 M1609.6 1669.1 L1611 1670.9 L1612.4 1669.1 M1609.6 1677.1 L1611 1678.9 L1612.4 1677.1 M1609.6 1685.1 L1611 1686.9 L1612.4 1685.1 M1609.6 1693.1 L1611 1694.9 L1612.4 1693.1 M1609.6 1701.1 L1611 1702.9 L1612.4 1701.1 M1609.6 1709.1 L1611 1710.9 L1612.4 1709.1 M1609.6 1717.1 L1611 1718.9 L1612.4 1717.1 M1609.6 1725.1 L1611 1726.9 L1612.4 1725.1 M1609.6 1733.1 L1611 1734.9 L1612.4 1733.1 M1609.6 1741.1 L1611 1742.9 L1612.4 1741.1 M1609.6 1749.1 L1611 1750.9 L1612.4 1749.1 M1609.6 1757.1 L1611 1758.9 L1612.4 1757.1 M1609.6 1765.1 L1611 1766.9 L1612.4 1765.1 M1609.6 1773.1 L1611 1774.9 L1612.4 1773.1 M1609.6 1781.1 L1611 1782.9 L1612.4 1781.1 M1609.6 1789.1 L1611 1790.9 L1612.4 1789.1 M1609.6 1797.1 L1611 1798.9 L1612.4 1797.1 M1609.6 1805.1 L1611 1806.9 L1612.4 1805.1 M1609.6 1813.1 L1611 1814.9 L1612.4 1813.1 M1609.6 1821.1 L1611 1822.9 L1612.4 1821.1 M1609.6 1829.1 L1611 1830.9 L1612.4 1829.1 M1609.6 1837.1 L1611 1838.9 L1612.4 1837.1 M1609.6 1845.1 L1611 1846.9 L1612.4 1845.1 M1609.6 1853.1 L1611 1854.9 L1612.4 1853.1 M1609.6 1861.1 L1611 1862.9 L1612.4 1861.1 M1609.6 1869.1 L1611 1870.9 L1612.4 1869.1 M1609.6 1877.1 L1611 1878.9 L1612.4 1877.1 M1609.6 1885.1 L1611 1886.9 L1612.4 1885.1 M1609.6 1893.1 L1611 1894.9 L1612.4 1893.1 M1616.1 1905.4 L1617.9 1904 L1616.1 1902.6" style="fill: none; stroke: var(--frame-fill-1); stroke-width: 0.9"/>
+<path d="M1603 1904 L1627 1904" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
+<path d="M1614.1 1905.4 L1615.9 1904 L1614.1 1902.6" style="fill: none; stroke: var(--frame-fill-1); stroke-width: 0.9"/>
+<circle cx="1611" cy="1160" r="3" style="fill: var(--wire-error)"/>
+<circle cx="1611" cy="1904" r="3" style="fill: var(--wire-error)"/>
+</g>
+<g data-arm="Route.Simulated(name)">
+<rect x="371" y="176" width="1232" height="160" rx="2" style="fill: var(--frame-fill-4); stroke: var(--frame-stroke); stroke-width: 1"/>
+<text x="383" y="191.65" font-size="10" style="fill: var(--ink-muted)">Simulated(name)</text>
+</g>
+<g data-arm="Route.Tcp(address)">
+<rect x="371" y="352" width="1232" height="872" rx="2" style="fill: var(--frame-fill-4); stroke: var(--frame-stroke); stroke-width: 1"/>
+<text x="383" y="367.65" font-size="10" style="fill: var(--ink-muted)">Tcp(address)</text>
+</g>
+<g data-arm="Route.Serial(name)">
+<rect x="371" y="1240" width="1232" height="728" rx="2" style="fill: var(--frame-fill-4); stroke: var(--frame-stroke); stroke-width: 1"/>
+<text x="383" y="1255.65" font-size="10" style="fill: var(--ink-muted)">Serial(name)</text>
+</g>
+<g data-wire="name" data-to="instrument.resource">
+<path d="M371 256 L443.14 256 Q449.14 256 449.14 262 L449.14 274 Q449.14 280 455.14 280 L467 280" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+</g>
+<g data-wire="timeout" data-to="instrument.timeout">
+<path d="M371 280 L437.14 280 Q441.14 280 441.14 284 L441.14 284 Q441.14 288 445.14 288 L467 288" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+</g>
+<g data-wire="e1" data-to="instrument.err">
+<path d="M371 304 L467 304" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
+<path d="M382.1 305.4 L383.9 304 L382.1 302.6 M390.1 305.4 L391.9 304 L390.1 302.6 M398.1 305.4 L399.9 304 L398.1 302.6 M406.1 305.4 L407.9 304 L406.1 302.6 M414.1 305.4 L415.9 304 L414.1 302.6 M422.1 305.4 L423.9 304 L422.1 302.6 M430.1 305.4 L431.9 304 L430.1 302.6 M438.1 305.4 L439.9 304 L438.1 302.6 M446.1 305.4 L447.9 304 L446.1 302.6 M454.1 305.4 L455.9 304 L454.1 302.6" style="fill: none; stroke: var(--frame-fill-4); stroke-width: 0.9"/>
+</g>
+<g data-wire="instrument" data-from="instrument.instrument" data-to="s1.0">
+<path d="M507 280 L512.5 280 Q518 280 518 274.5 L518 238 Q518 232 524 232 L531 232" style="fill: none; stroke: var(--wire-resource); stroke-width: 2.5"/>
+</g>
+<g data-wire="s1" data-from="s1.value" data-to="yield.0">
+<path d="M587 232 L1603 232" style="fill: none; stroke: var(--wire-resource); stroke-width: 2.5"/>
+<text x="591" y="229" font-size="10" style="fill: var(--ink-muted)">s1</text>
+</g>
+<g data-wire="e3" data-from="instrument.err" data-to="yield.1">
+<path d="M507 304 L1603 304" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
+<path d="M518.1 305.4 L519.9 304 L518.1 302.6 M526.1 305.4 L527.9 304 L526.1 302.6 M534.1 305.4 L535.9 304 L534.1 302.6 M542.1 305.4 L543.9 304 L542.1 302.6 M550.1 305.4 L551.9 304 L550.1 302.6 M558.1 305.4 L559.9 304 L558.1 302.6 M566.1 305.4 L567.9 304 L566.1 302.6 M574.1 305.4 L575.9 304 L574.1 302.6 M582.1 305.4 L583.9 304 L582.1 302.6 M590.1 305.4 L591.9 304 L590.1 302.6 M598.1 305.4 L599.9 304 L598.1 302.6 M606.1 305.4 L607.9 304 L606.1 302.6 M614.1 305.4 L615.9 304 L614.1 302.6 M622.1 305.4 L623.9 304 L622.1 302.6 M630.1 305.4 L631.9 304 L630.1 302.6 M638.1 305.4 L639.9 304 L638.1 302.6 M646.1 305.4 L647.9 304 L646.1 302.6 M654.1 305.4 L655.9 304 L654.1 302.6 M662.1 305.4 L663.9 304 L662.1 302.6 M670.1 305.4 L671.9 304 L670.1 302.6 M678.1 305.4 L679.9 304 L678.1 302.6 M686.1 305.4 L687.9 304 L686.1 302.6 M694.1 305.4 L695.9 304 L694.1 302.6 M702.1 305.4 L703.9 304 L702.1 302.6 M710.1 305.4 L711.9 304 L710.1 302.6 M718.1 305.4 L719.9 304 L718.1 302.6 M726.1 305.4 L727.9 304 L726.1 302.6 M734.1 305.4 L735.9 304 L734.1 302.6 M742.1 305.4 L743.9 304 L742.1 302.6 M750.1 305.4 L751.9 304 L750.1 302.6 M758.1 305.4 L759.9 304 L758.1 302.6 M766.1 305.4 L767.9 304 L766.1 302.6 M774.1 305.4 L775.9 304 L774.1 302.6 M782.1 305.4 L783.9 304 L782.1 302.6 M790.1 305.4 L791.9 304 L790.1 302.6 M798.1 305.4 L799.9 304 L798.1 302.6 M806.1 305.4 L807.9 304 L806.1 302.6 M814.1 305.4 L815.9 304 L814.1 302.6 M822.1 305.4 L823.9 304 L822.1 302.6 M830.1 305.4 L831.9 304 L830.1 302.6 M838.1 305.4 L839.9 304 L838.1 302.6 M846.1 305.4 L847.9 304 L846.1 302.6 M854.1 305.4 L855.9 304 L854.1 302.6 M862.1 305.4 L863.9 304 L862.1 302.6 M870.1 305.4 L871.9 304 L870.1 302.6 M878.1 305.4 L879.9 304 L878.1 302.6 M886.1 305.4 L887.9 304 L886.1 302.6 M894.1 305.4 L895.9 304 L894.1 302.6 M902.1 305.4 L903.9 304 L902.1 302.6 M910.1 305.4 L911.9 304 L910.1 302.6 M918.1 305.4 L919.9 304 L918.1 302.6 M926.1 305.4 L927.9 304 L926.1 302.6 M934.1 305.4 L935.9 304 L934.1 302.6 M942.1 305.4 L943.9 304 L942.1 302.6 M950.1 305.4 L951.9 304 L950.1 302.6 M958.1 305.4 L959.9 304 L958.1 302.6 M966.1 305.4 L967.9 304 L966.1 302.6 M974.1 305.4 L975.9 304 L974.1 302.6 M982.1 305.4 L983.9 304 L982.1 302.6 M990.1 305.4 L991.9 304 L990.1 302.6 M998.1 305.4 L999.9 304 L998.1 302.6 M1006.1 305.4 L1007.9 304 L1006.1 302.6 M1014.1 305.4 L1015.9 304 L1014.1 302.6 M1022.1 305.4 L1023.9 304 L1022.1 302.6 M1030.1 305.4 L1031.9 304 L1030.1 302.6 M1038.1 305.4 L1039.9 304 L1038.1 302.6 M1046.1 305.4 L1047.9 304 L1046.1 302.6 M1054.1 305.4 L1055.9 304 L1054.1 302.6 M1062.1 305.4 L1063.9 304 L1062.1 302.6 M1070.1 305.4 L1071.9 304 L1070.1 302.6 M1078.1 305.4 L1079.9 304 L1078.1 302.6 M1086.1 305.4 L1087.9 304 L1086.1 302.6 M1094.1 305.4 L1095.9 304 L1094.1 302.6 M1102.1 305.4 L1103.9 304 L1102.1 302.6 M1110.1 305.4 L1111.9 304 L1110.1 302.6 M1118.1 305.4 L1119.9 304 L1118.1 302.6 M1126.1 305.4 L1127.9 304 L1126.1 302.6 M1134.1 305.4 L1135.9 304 L1134.1 302.6 M1142.1 305.4 L1143.9 304 L1142.1 302.6 M1150.1 305.4 L1151.9 304 L1150.1 302.6 M1158.1 305.4 L1159.9 304 L1158.1 302.6 M1166.1 305.4 L1167.9 304 L1166.1 302.6 M1174.1 305.4 L1175.9 304 L1174.1 302.6 M1182.1 305.4 L1183.9 304 L1182.1 302.6 M1190.1 305.4 L1191.9 304 L1190.1 302.6 M1198.1 305.4 L1199.9 304 L1198.1 302.6 M1206.1 305.4 L1207.9 304 L1206.1 302.6 M1214.1 305.4 L1215.9 304 L1214.1 302.6 M1222.1 305.4 L1223.9 304 L1222.1 302.6 M1230.1 305.4 L1231.9 304 L1230.1 302.6 M1238.1 305.4 L1239.9 304 L1238.1 302.6 M1246.1 305.4 L1247.9 304 L1246.1 302.6 M1254.1 305.4 L1255.9 304 L1254.1 302.6 M1262.1 305.4 L1263.9 304 L1262.1 302.6 M1270.1 305.4 L1271.9 304 L1270.1 302.6 M1278.1 305.4 L1279.9 304 L1278.1 302.6 M1286.1 305.4 L1287.9 304 L1286.1 302.6 M1294.1 305.4 L1295.9 304 L1294.1 302.6 M1302.1 305.4 L1303.9 304 L1302.1 302.6 M1310.1 305.4 L1311.9 304 L1310.1 302.6 M1318.1 305.4 L1319.9 304 L1318.1 302.6 M1326.1 305.4 L1327.9 304 L1326.1 302.6 M1334.1 305.4 L1335.9 304 L1334.1 302.6 M1342.1 305.4 L1343.9 304 L1342.1 302.6 M1350.1 305.4 L1351.9 304 L1350.1 302.6 M1358.1 305.4 L1359.9 304 L1358.1 302.6 M1366.1 305.4 L1367.9 304 L1366.1 302.6 M1374.1 305.4 L1375.9 304 L1374.1 302.6 M1382.1 305.4 L1383.9 304 L1382.1 302.6 M1390.1 305.4 L1391.9 304 L1390.1 302.6 M1398.1 305.4 L1399.9 304 L1398.1 302.6 M1406.1 305.4 L1407.9 304 L1406.1 302.6 M1414.1 305.4 L1415.9 304 L1414.1 302.6 M1422.1 305.4 L1423.9 304 L1422.1 302.6 M1430.1 305.4 L1431.9 304 L1430.1 302.6 M1438.1 305.4 L1439.9 304 L1438.1 302.6 M1446.1 305.4 L1447.9 304 L1446.1 302.6 M1454.1 305.4 L1455.9 304 L1454.1 302.6 M1462.1 305.4 L1463.9 304 L1462.1 302.6 M1470.1 305.4 L1471.9 304 L1470.1 302.6 M1478.1 305.4 L1479.9 304 L1478.1 302.6 M1486.1 305.4 L1487.9 304 L1486.1 302.6 M1494.1 305.4 L1495.9 304 L1494.1 302.6 M1502.1 305.4 L1503.9 304 L1502.1 302.6 M1510.1 305.4 L1511.9 304 L1510.1 302.6 M1518.1 305.4 L1519.9 304 L1518.1 302.6 M1526.1 305.4 L1527.9 304 L1526.1 302.6 M1534.1 305.4 L1535.9 304 L1534.1 302.6 M1542.1 305.4 L1543.9 304 L1542.1 302.6 M1550.1 305.4 L1551.9 304 L1550.1 302.6 M1558.1 305.4 L1559.9 304 L1558.1 302.6 M1566.1 305.4 L1567.9 304 L1566.1 302.6 M1574.1 305.4 L1575.9 304 L1574.1 302.6 M1582.1 305.4 L1583.9 304 L1582.1 302.6 M1590.1 305.4 L1591.9 304 L1590.1 302.6" style="fill: none; stroke: var(--frame-fill-4); stroke-width: 0.9"/>
+<text x="511" y="301" font-size="10" style="fill: var(--ink-muted)">e3</text>
+</g>
+<g data-arm="Route.Simulated(name)">
+<rect x="368" y="253.9" width="6" height="4.2" style="fill: var(--wire-data)"/>
+<rect x="375" y="250.18" width="36.08" height="11.64" style="fill: var(--frame-fill-4)"/>
+<text x="383" y="259.65" font-size="10" style="fill: var(--node-title)">name</text>
+<rect x="369" y="273" width="4" height="14" style="fill: var(--wire-data)"/>
+<rect x="374" y="274.18" width="55.14" height="11.64" style="fill: var(--frame-fill-4)"/>
+<text x="383" y="283.65" font-size="10" style="fill: var(--node-title)">timeout</text>
+<rect x="369" y="297" width="4" height="14" style="fill: var(--wire-error)"/>
+<rect x="374" y="298.18" width="25.04" height="11.64" style="fill: var(--frame-fill-4)"/>
+<text x="383" y="307.65" font-size="10" style="fill: var(--node-title)">e1</text>
+<rect x="1600" y="229" width="6" height="6" style="fill: var(--wire-resource)"/>
+<rect x="1580.98" y="226.18" width="18.02" height="11.64" style="fill: var(--frame-fill-4)"/>
+<text x="1584.98" y="235.65" font-size="10" style="fill: var(--node-title)">s</text>
+<polygon points="1600,301 1606,304 1600,307 1602,304" style="fill: var(--wire-error)"/>
+<rect x="1574.96" y="298.18" width="24.04" height="11.64" style="fill: var(--frame-fill-4)"/>
+<text x="1578.96" y="307.65" font-size="10" style="fill: var(--node-title)">e2</text>
+</g>
+<g data-wire="host" data-to="parts.text connection.host connection.port message.port shown.address.host">
+<path d="M371 1072 L507 1072" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<path d="M455.16 1072 L455.16 1130 Q455.16 1136 461.16 1136 L507 1136" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<path d="M455.16 1136 L455.16 1140 Q455.16 1144 459.16 1144 L507 1144" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<path d="M455.16 1072 L455.16 846 Q455.16 840 461.16 840 L1037 840 Q1043 840 1043 846 L1043 1074 Q1043 1080 1049 1080 L1131 1080" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<path d="M702 840 L702 1066 Q702 1072 708 1072 L715 1072" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<circle cx="455.16" cy="1072" r="3" style="fill: var(--wire-data)"/>
+<circle cx="455.16" cy="1136" r="3" style="fill: var(--wire-data)"/>
+<circle cx="702" cy="840" r="3" style="fill: var(--wire-data)"/>
+</g>
+<g data-wire="parts" data-from="parts.parts" data-to="count.array">
+<path d="M547 1072 L552.5 1072 Q558 1072 558 1066.5 L558 1030 Q558 1024 564 1024 L571 1024" style="fill: none; stroke: var(--wire-data); stroke-width: 4"/>
+<path d="M547 1072 L552.5 1072 Q558 1072 558 1066.5 L558 1030 Q558 1024 564 1024 L571 1024" style="fill: none; stroke: var(--frame-fill-4); stroke-width: 4; stroke-dasharray: 1 7"/>
+</g>
+<g data-wire="timeout" data-to="connection.timeout">
+<path d="M371 1136 L441.16 1136 Q447.16 1136 447.16 1142 L447.16 1146 Q447.16 1152 453.16 1152 L507 1152" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+</g>
+<g data-wire="connection" data-from="connection.connection" data-to="s1.0">
+<path d="M547 1136 L552.5 1136 Q558 1136 558 1130.5 L558 1094 Q558 1088 564 1088 L571 1088" style="fill: none; stroke: var(--wire-resource); stroke-width: 2.5"/>
+</g>
+<g data-wire="count" data-from="count.length" data-to="v6.a">
+<path d="M611 1024 L667 1024" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+</g>
+<g data-wire="v6" data-from="v6.result">
+<path d="M683 1032 L688.5 1032 Q694 1032 694 1026.5 L694 874 Q694 868 700 868 L715 868" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+</g>
+<g data-wire="resource" data-to="message.resource">
+<path d="M371 1096 L441.16 1096 Q447.16 1096 447.16 1090 L447.16 838 Q447.16 832 453.16 832 L1045 832 Q1051 832 1051 838 L1051 1058 Q1051 1064 1057 1064 L1131 1064" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<text x="725" y="829" font-size="10" style="fill: var(--ink-muted)">resource</text>
+</g>
+<g data-wire="shown" data-from="shown.shown" data-to="message.host">
+<path d="M1035 1072 L1131 1072" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+</g>
+<g data-wire="e3" data-from="connection.err">
+<path d="M547 1160 L1195 1160" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
+<path d="M558.1 1161.4 L559.9 1160 L558.1 1158.6 M566.1 1161.4 L567.9 1160 L566.1 1158.6 M574.1 1161.4 L575.9 1160 L574.1 1158.6 M582.1 1161.4 L583.9 1160 L582.1 1158.6 M590.1 1161.4 L591.9 1160 L590.1 1158.6 M598.1 1161.4 L599.9 1160 L598.1 1158.6 M606.1 1161.4 L607.9 1160 L606.1 1158.6 M614.1 1161.4 L615.9 1160 L614.1 1158.6 M622.1 1161.4 L623.9 1160 L622.1 1158.6 M630.1 1161.4 L631.9 1160 L630.1 1158.6 M638.1 1161.4 L639.9 1160 L638.1 1158.6 M646.1 1161.4 L647.9 1160 L646.1 1158.6 M654.1 1161.4 L655.9 1160 L654.1 1158.6 M662.1 1161.4 L663.9 1160 L662.1 1158.6 M670.1 1161.4 L671.9 1160 L670.1 1158.6 M678.1 1161.4 L679.9 1160 L678.1 1158.6 M686.1 1161.4 L687.9 1160 L686.1 1158.6 M694.1 1161.4 L695.9 1160 L694.1 1158.6 M702.1 1161.4 L703.9 1160 L702.1 1158.6 M710.1 1161.4 L711.9 1160 L710.1 1158.6 M718.1 1161.4 L719.9 1160 L718.1 1158.6 M726.1 1161.4 L727.9 1160 L726.1 1158.6 M734.1 1161.4 L735.9 1160 L734.1 1158.6 M742.1 1161.4 L743.9 1160 L742.1 1158.6 M750.1 1161.4 L751.9 1160 L750.1 1158.6 M758.1 1161.4 L759.9 1160 L758.1 1158.6 M766.1 1161.4 L767.9 1160 L766.1 1158.6 M774.1 1161.4 L775.9 1160 L774.1 1158.6 M782.1 1161.4 L783.9 1160 L782.1 1158.6 M790.1 1161.4 L791.9 1160 L790.1 1158.6 M798.1 1161.4 L799.9 1160 L798.1 1158.6 M806.1 1161.4 L807.9 1160 L806.1 1158.6 M814.1 1161.4 L815.9 1160 L814.1 1158.6 M822.1 1161.4 L823.9 1160 L822.1 1158.6 M830.1 1161.4 L831.9 1160 L830.1 1158.6 M838.1 1161.4 L839.9 1160 L838.1 1158.6 M846.1 1161.4 L847.9 1160 L846.1 1158.6 M854.1 1161.4 L855.9 1160 L854.1 1158.6 M862.1 1161.4 L863.9 1160 L862.1 1158.6 M870.1 1161.4 L871.9 1160 L870.1 1158.6 M878.1 1161.4 L879.9 1160 L878.1 1158.6 M886.1 1161.4 L887.9 1160 L886.1 1158.6 M894.1 1161.4 L895.9 1160 L894.1 1158.6 M902.1 1161.4 L903.9 1160 L902.1 1158.6 M910.1 1161.4 L911.9 1160 L910.1 1158.6 M918.1 1161.4 L919.9 1160 L918.1 1158.6 M926.1 1161.4 L927.9 1160 L926.1 1158.6 M934.1 1161.4 L935.9 1160 L934.1 1158.6 M942.1 1161.4 L943.9 1160 L942.1 1158.6 M950.1 1161.4 L951.9 1160 L950.1 1158.6 M958.1 1161.4 L959.9 1160 L958.1 1158.6 M966.1 1161.4 L967.9 1160 L966.1 1158.6 M974.1 1161.4 L975.9 1160 L974.1 1158.6 M982.1 1161.4 L983.9 1160 L982.1 1158.6 M990.1 1161.4 L991.9 1160 L990.1 1158.6 M998.1 1161.4 L999.9 1160 L998.1 1158.6 M1006.1 1161.4 L1007.9 1160 L1006.1 1158.6 M1014.1 1161.4 L1015.9 1160 L1014.1 1158.6 M1022.1 1161.4 L1023.9 1160 L1022.1 1158.6 M1030.1 1161.4 L1031.9 1160 L1030.1 1158.6 M1038.1 1161.4 L1039.9 1160 L1038.1 1158.6 M1046.1 1161.4 L1047.9 1160 L1046.1 1158.6 M1054.1 1161.4 L1055.9 1160 L1054.1 1158.6 M1062.1 1161.4 L1063.9 1160 L1062.1 1158.6 M1070.1 1161.4 L1071.9 1160 L1070.1 1158.6 M1078.1 1161.4 L1079.9 1160 L1078.1 1158.6 M1086.1 1161.4 L1087.9 1160 L1086.1 1158.6 M1094.1 1161.4 L1095.9 1160 L1094.1 1158.6 M1102.1 1161.4 L1103.9 1160 L1102.1 1158.6 M1110.1 1161.4 L1111.9 1160 L1110.1 1158.6 M1118.1 1161.4 L1119.9 1160 L1118.1 1158.6 M1126.1 1161.4 L1127.9 1160 L1126.1 1158.6 M1134.1 1161.4 L1135.9 1160 L1134.1 1158.6 M1142.1 1161.4 L1143.9 1160 L1142.1 1158.6 M1150.1 1161.4 L1151.9 1160 L1150.1 1158.6 M1158.1 1161.4 L1159.9 1160 L1158.1 1158.6 M1166.1 1161.4 L1167.9 1160 L1166.1 1158.6 M1174.1 1161.4 L1175.9 1160 L1174.1 1158.6 M1182.1 1161.4 L1183.9 1160 L1182.1 1158.6" style="fill: none; stroke: var(--frame-fill-4); stroke-width: 0.9"/>
+<text x="551" y="1157" font-size="10" style="fill: var(--ink-muted)">e3</text>
+</g>
+<g data-wire="s1" data-from="s1.value" data-to="yield.0">
+<path d="M619 1088 L624.5 1088 Q630 1088 630 1082.5 L630 422 Q630 416 636 416 L1549 416 Q1555 416 1555 422 L1555 1082 Q1555 1088 1561 1088 L1603 1088" style="fill: none; stroke: var(--wire-resource); stroke-width: 2.5"/>
+<text x="634" y="413" font-size="10" style="fill: var(--ink-muted)">s1</text>
+</g>
+<g data-wire="e4" data-from="e4.e4" data-to="yield.1">
+<path d="M1547 1160 L1603 1160" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
+<path d="M1558.1 1161.4 L1559.9 1160 L1558.1 1158.6 M1566.1 1161.4 L1567.9 1160 L1566.1 1158.6 M1574.1 1161.4 L1575.9 1160 L1574.1 1158.6 M1582.1 1161.4 L1583.9 1160 L1582.1 1158.6 M1590.1 1161.4 L1591.9 1160 L1590.1 1158.6" style="fill: none; stroke: var(--frame-fill-4); stroke-width: 0.9"/>
+<text x="1551" y="1157" font-size="10" style="fill: var(--ink-muted)">e4</text>
+</g>
+<g data-wire="message" data-from="message.text" data-to="e4.message">
+<path d="M1171 1056 L1176.5 1056 Q1182 1056 1182 1050.5 L1182 990 Q1182 984 1188 984 L1195 984" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+</g>
+<g data-arm="Route.Tcp(address)">
+<circle cx="371" cy="1072" r="3" style="fill: var(--node-fill); stroke: var(--wire-data); stroke-width: 1.5"/>
+<circle cx="371" cy="1072" r="1.5" style="fill: var(--wire-data)"/>
+<rect x="375" y="1066.18" width="54.14" height="11.64" style="fill: var(--frame-fill-4)"/>
+<text x="383" y="1075.65" font-size="10" style="fill: var(--node-title)">address</text>
+<rect x="369" y="1129" width="4" height="14" style="fill: var(--wire-data)"/>
+<rect x="374" y="1130.18" width="55.14" height="11.64" style="fill: var(--frame-fill-4)"/>
+<text x="383" y="1139.65" font-size="10" style="fill: var(--node-title)">timeout</text>
+<rect x="369" y="1089" width="4" height="14" style="fill: var(--wire-data)"/>
+<rect x="374" y="1090.18" width="61.16" height="11.64" style="fill: var(--frame-fill-4)"/>
+<text x="383" y="1099.65" font-size="10" style="fill: var(--node-title)">resource</text>
+<rect x="1600" y="1085" width="6" height="6" style="fill: var(--wire-resource)"/>
+<rect x="1580.98" y="1082.18" width="18.02" height="11.64" style="fill: var(--frame-fill-4)"/>
+<text x="1584.98" y="1091.65" font-size="10" style="fill: var(--node-title)">s</text>
+<polygon points="1600,1157 1606,1160 1600,1163 1602,1160" style="fill: var(--wire-error)"/>
+<rect x="1574.96" y="1154.18" width="24.04" height="11.64" style="fill: var(--frame-fill-4)"/>
+<text x="1578.96" y="1163.65" font-size="10" style="fill: var(--node-title)">e2</text>
+</g>
+<g data-wire="resource" data-to="message.resource">
+<path d="M371 1808 L441.16 1808 Q447.16 1808 447.16 1802 L447.16 1782 Q447.16 1776 453.16 1776 L531 1776" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+</g>
+<g data-wire="name" data-to="message.port port.port">
+<path d="M371 1784 L531 1784" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<path d="M455.16 1784 L455.16 1826 Q455.16 1832 461.16 1832 L531 1832" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<circle cx="455.16" cy="1784" r="3" style="fill: var(--wire-data)"/>
+</g>
+<g data-wire="timeout" data-to="port.timeout">
+<path d="M371 1880 L531 1880" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+</g>
+<g data-wire="e3" data-from="port.err">
+<path d="M571 1904 L603 1904" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
+<path d="M582.1 1905.4 L583.9 1904 L582.1 1902.6 M590.1 1905.4 L591.9 1904 L590.1 1902.6" style="fill: none; stroke: var(--frame-fill-4); stroke-width: 0.9"/>
+<text x="575" y="1901" font-size="10" style="fill: var(--ink-muted)">e3</text>
+</g>
+<g data-wire="port" data-from="port.port" data-to="s1.0">
+<path d="M571 1832 L584 1832 Q590 1832 590 1826 L590 1302 Q590 1296 596 1296 L603 1296" style="fill: none; stroke: var(--wire-resource); stroke-width: 2.5"/>
+</g>
+<g data-wire="s1" data-from="s1.value" data-to="yield.0">
+<path d="M651 1296 L1603 1296" style="fill: none; stroke: var(--wire-resource); stroke-width: 2.5"/>
+<text x="655" y="1293" font-size="10" style="fill: var(--ink-muted)">s1</text>
+</g>
+<g data-wire="e4" data-from="e4.e4" data-to="yield.1">
+<path d="M955 1904 L1603 1904" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
+<path d="M966.1 1905.4 L967.9 1904 L966.1 1902.6 M974.1 1905.4 L975.9 1904 L974.1 1902.6 M982.1 1905.4 L983.9 1904 L982.1 1902.6 M990.1 1905.4 L991.9 1904 L990.1 1902.6 M998.1 1905.4 L999.9 1904 L998.1 1902.6 M1006.1 1905.4 L1007.9 1904 L1006.1 1902.6 M1014.1 1905.4 L1015.9 1904 L1014.1 1902.6 M1022.1 1905.4 L1023.9 1904 L1022.1 1902.6 M1030.1 1905.4 L1031.9 1904 L1030.1 1902.6 M1038.1 1905.4 L1039.9 1904 L1038.1 1902.6 M1046.1 1905.4 L1047.9 1904 L1046.1 1902.6 M1054.1 1905.4 L1055.9 1904 L1054.1 1902.6 M1062.1 1905.4 L1063.9 1904 L1062.1 1902.6 M1070.1 1905.4 L1071.9 1904 L1070.1 1902.6 M1078.1 1905.4 L1079.9 1904 L1078.1 1902.6 M1086.1 1905.4 L1087.9 1904 L1086.1 1902.6 M1094.1 1905.4 L1095.9 1904 L1094.1 1902.6 M1102.1 1905.4 L1103.9 1904 L1102.1 1902.6 M1110.1 1905.4 L1111.9 1904 L1110.1 1902.6 M1118.1 1905.4 L1119.9 1904 L1118.1 1902.6 M1126.1 1905.4 L1127.9 1904 L1126.1 1902.6 M1134.1 1905.4 L1135.9 1904 L1134.1 1902.6 M1142.1 1905.4 L1143.9 1904 L1142.1 1902.6 M1150.1 1905.4 L1151.9 1904 L1150.1 1902.6 M1158.1 1905.4 L1159.9 1904 L1158.1 1902.6 M1166.1 1905.4 L1167.9 1904 L1166.1 1902.6 M1174.1 1905.4 L1175.9 1904 L1174.1 1902.6 M1182.1 1905.4 L1183.9 1904 L1182.1 1902.6 M1190.1 1905.4 L1191.9 1904 L1190.1 1902.6 M1198.1 1905.4 L1199.9 1904 L1198.1 1902.6 M1206.1 1905.4 L1207.9 1904 L1206.1 1902.6 M1214.1 1905.4 L1215.9 1904 L1214.1 1902.6 M1222.1 1905.4 L1223.9 1904 L1222.1 1902.6 M1230.1 1905.4 L1231.9 1904 L1230.1 1902.6 M1238.1 1905.4 L1239.9 1904 L1238.1 1902.6 M1246.1 1905.4 L1247.9 1904 L1246.1 1902.6 M1254.1 1905.4 L1255.9 1904 L1254.1 1902.6 M1262.1 1905.4 L1263.9 1904 L1262.1 1902.6 M1270.1 1905.4 L1271.9 1904 L1270.1 1902.6 M1278.1 1905.4 L1279.9 1904 L1278.1 1902.6 M1286.1 1905.4 L1287.9 1904 L1286.1 1902.6 M1294.1 1905.4 L1295.9 1904 L1294.1 1902.6 M1302.1 1905.4 L1303.9 1904 L1302.1 1902.6 M1310.1 1905.4 L1311.9 1904 L1310.1 1902.6 M1318.1 1905.4 L1319.9 1904 L1318.1 1902.6 M1326.1 1905.4 L1327.9 1904 L1326.1 1902.6 M1334.1 1905.4 L1335.9 1904 L1334.1 1902.6 M1342.1 1905.4 L1343.9 1904 L1342.1 1902.6 M1350.1 1905.4 L1351.9 1904 L1350.1 1902.6 M1358.1 1905.4 L1359.9 1904 L1358.1 1902.6 M1366.1 1905.4 L1367.9 1904 L1366.1 1902.6 M1374.1 1905.4 L1375.9 1904 L1374.1 1902.6 M1382.1 1905.4 L1383.9 1904 L1382.1 1902.6 M1390.1 1905.4 L1391.9 1904 L1390.1 1902.6 M1398.1 1905.4 L1399.9 1904 L1398.1 1902.6 M1406.1 1905.4 L1407.9 1904 L1406.1 1902.6 M1414.1 1905.4 L1415.9 1904 L1414.1 1902.6 M1422.1 1905.4 L1423.9 1904 L1422.1 1902.6 M1430.1 1905.4 L1431.9 1904 L1430.1 1902.6 M1438.1 1905.4 L1439.9 1904 L1438.1 1902.6 M1446.1 1905.4 L1447.9 1904 L1446.1 1902.6 M1454.1 1905.4 L1455.9 1904 L1454.1 1902.6 M1462.1 1905.4 L1463.9 1904 L1462.1 1902.6 M1470.1 1905.4 L1471.9 1904 L1470.1 1902.6 M1478.1 1905.4 L1479.9 1904 L1478.1 1902.6 M1486.1 1905.4 L1487.9 1904 L1486.1 1902.6 M1494.1 1905.4 L1495.9 1904 L1494.1 1902.6 M1502.1 1905.4 L1503.9 1904 L1502.1 1902.6 M1510.1 1905.4 L1511.9 1904 L1510.1 1902.6 M1518.1 1905.4 L1519.9 1904 L1518.1 1902.6 M1526.1 1905.4 L1527.9 1904 L1526.1 1902.6 M1534.1 1905.4 L1535.9 1904 L1534.1 1902.6 M1542.1 1905.4 L1543.9 1904 L1542.1 1902.6 M1550.1 1905.4 L1551.9 1904 L1550.1 1902.6 M1558.1 1905.4 L1559.9 1904 L1558.1 1902.6 M1566.1 1905.4 L1567.9 1904 L1566.1 1902.6 M1574.1 1905.4 L1575.9 1904 L1574.1 1902.6 M1582.1 1905.4 L1583.9 1904 L1582.1 1902.6 M1590.1 1905.4 L1591.9 1904 L1590.1 1902.6" style="fill: none; stroke: var(--frame-fill-4); stroke-width: 0.9"/>
+<text x="959" y="1901" font-size="10" style="fill: var(--ink-muted)">e4</text>
+</g>
+<g data-wire="message" data-from="message.text" data-to="e4.message">
+<path d="M571 1768 L576.5 1768 Q582 1768 582 1762.5 L582 1734 Q582 1728 588 1728 L603 1728" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+</g>
+<g data-arm="Route.Serial(name)">
+<rect x="368" y="1781.9" width="6" height="4.2" style="fill: var(--wire-data)"/>
+<rect x="375" y="1778.18" width="36.08" height="11.64" style="fill: var(--frame-fill-4)"/>
+<text x="383" y="1787.65" font-size="10" style="fill: var(--node-title)">name</text>
+<rect x="369" y="1801" width="4" height="14" style="fill: var(--wire-data)"/>
+<rect x="374" y="1802.18" width="61.16" height="11.64" style="fill: var(--frame-fill-4)"/>
+<text x="383" y="1811.65" font-size="10" style="fill: var(--node-title)">resource</text>
+<rect x="369" y="1873" width="4" height="14" style="fill: var(--wire-data)"/>
+<rect x="374" y="1874.18" width="55.14" height="11.64" style="fill: var(--frame-fill-4)"/>
+<text x="383" y="1883.65" font-size="10" style="fill: var(--node-title)">timeout</text>
+<rect x="1600" y="1293" width="6" height="6" style="fill: var(--wire-resource)"/>
+<rect x="1580.98" y="1290.18" width="18.02" height="11.64" style="fill: var(--frame-fill-4)"/>
+<text x="1584.98" y="1299.65" font-size="10" style="fill: var(--node-title)">s</text>
+<polygon points="1600,1901 1606,1904 1600,1907 1602,1904" style="fill: var(--wire-error)"/>
+<rect x="1574.96" y="1898.18" width="24.04" height="11.64" style="fill: var(--frame-fill-4)"/>
+<text x="1578.96" y="1907.65" font-size="10" style="fill: var(--node-title)">e2</text>
+</g>
+<g data-node="kept"><title>handle e2</title>
+<rect x="1643" y="1616" width="160" height="248" rx="2" style="fill: var(--frame-fill-3); stroke: var(--wire-error); stroke-width: 1"/>
+<polyline points="1655,1628 1659.8,1628" style="fill: none; stroke: var(--wire-error); stroke-width: 1.5"/>
+<polyline points="1667,1623.2 1659.8,1623.2 1659.8,1632.8 1667,1632.8" style="fill: none; stroke: var(--wire-error); stroke-width: 1.5"/>
+<text x="1671" y="1631.65" font-size="10" style="fill: var(--node-title)">handle e2</text>
+<polygon points="1640,1845 1646,1848 1640,1851 1642,1848" style="fill: var(--wire-error)"/>
+<rect x="1641" y="1705" width="4" height="14" style="fill: var(--wire-resource)"/>
+<rect x="1800" y="1813" width="6" height="6" style="fill: var(--wire-resource)"/>
+<path d="M1643 1712 L1659 1712" style="fill: none; stroke: var(--wire-resource); stroke-width: 2.5"/>
+<path d="M1787 1712 L1791 1712 Q1795 1712 1795 1716 L1795 1812 Q1795 1816 1799 1816 L1803 1816" style="fill: none; stroke: var(--wire-resource); stroke-width: 2.5"/>
+<path d="M1787 1816 L1803 1816" style="fill: none; stroke: var(--wire-resource); stroke-width: 2.5"/>
+<circle cx="1795" cy="1816" r="3" style="fill: var(--wire-resource)"/>
+</g>
+<g data-arm="ok">
+<rect x="1659" y="1656" width="128" height="88" rx="2" style="fill: var(--frame-fill-4); stroke: var(--wire-error); stroke-width: 1"/>
+<text x="1671" y="1671.65" font-size="10" style="fill: var(--ink-muted)">ok</text>
+</g>
+<g data-arm="other">
+<rect x="1659" y="1760" width="128" height="88" rx="2" style="fill: var(--frame-fill-4); stroke: var(--wire-error); stroke-width: 1"/>
+<text x="1671" y="1775.65" font-size="10" style="fill: var(--ink-muted)">other</text>
+</g>
+<g data-wire="s" data-to="yield.0">
+<path d="M1659 1712 L1787 1712" style="fill: none; stroke: var(--wire-resource); stroke-width: 2.5"/>
+</g>
+<g data-arm="ok">
+<rect x="1657" y="1705" width="4" height="14" style="fill: var(--wire-resource)"/>
+<rect x="1662" y="1706.18" width="19.02" height="11.64" style="fill: var(--frame-fill-4)"/>
+<text x="1671" y="1715.65" font-size="10" style="fill: var(--node-title)">s</text>
+<rect x="1784" y="1709" width="6" height="6" style="fill: var(--wire-resource)"/>
+<rect x="1746.92" y="1706.18" width="36.08" height="11.64" style="fill: var(--frame-fill-4)"/>
+<text x="1750.92" y="1715.65" font-size="10" style="fill: var(--node-title)">kept</text>
+</g>
+<g data-arm="other">
+<rect x="1784" y="1813" width="6" height="6" style="fill: var(--wire-resource)"/>
+<rect x="1682.76" y="1810.18" width="36.08" height="11.64" style="fill: var(--frame-fill-4)"/>
+<text x="1686.76" y="1819.65" font-size="10" style="fill: var(--node-title)">kept</text>
+<rect x="1718.84" y="1809" width="56.16" height="14" rx="7" style="fill: var(--pill-fill); stroke: var(--pill-stroke); stroke-width: 1"/>
+<text x="1722.84" y="1819.65" font-size="10" style="fill: var(--pill-text)">◂ Closed</text>
+</g>
+<g data-node="instrument"><title>visa.sim.open</title>
+<rect x="467" y="272" width="40" height="40" rx="2" style="fill: var(--node-fill)"/>
+<rect x="467" y="272" width="40" height="12" rx="2" style="fill: var(--band-fill)"/>
+<rect x="467" y="282" width="40" height="2" style="fill: var(--band-fill)"/>
+<polyline points="467,284 507,284" style="fill: none; stroke: var(--node-stroke); stroke-width: 1"/>
+<text x="478.87" y="281.28" font-size="9" style="fill: var(--band-text)">sim</text>
+<rect x="467" y="272" width="40" height="40" rx="2" style="fill: none; stroke: var(--node-stroke); stroke-width: 1"/>
+<text x="476.17" y="301.28" font-size="9" style="fill: var(--node-title)">open</text>
+<rect x="464" y="277.9" width="6" height="4.2" style="fill: var(--wire-data)"/>
+<rect x="504" y="277" width="6" height="6" style="fill: var(--wire-resource)"/>
+<circle cx="467" cy="288" r="3" style="fill: var(--wire-data)"/>
+<polygon points="464,301 470,304 464,307 466,304" style="fill: var(--wire-error)"/>
+<polygon points="504,301 510,304 504,307 506,304" style="fill: var(--wire-error)"/>
+</g>
+<g data-node="s1"><title>Session.Simulated</title>
+<rect x="531" y="224" width="56" height="40" rx="2" style="fill: var(--node-fill); stroke: var(--node-stroke); stroke-width: 1"/>
+<text x="540.04" y="242.04" font-size="9" style="fill: var(--node-title)">Session</text>
+<text x="534.62" y="252.52" font-size="9" style="fill: var(--node-title)">Simulated</text>
+<rect x="528" y="229" width="6" height="6" style="fill: var(--wire-resource)"/>
+<rect x="584" y="229" width="6" height="6" style="fill: var(--wire-resource)"/>
+</g>
+<g data-node="parts"><title>string.split</title>
+<rect x="507" y="1064" width="40" height="40" rx="2" style="fill: var(--node-fill); stroke: var(--node-stroke); stroke-width: 1"/>
+<text x="513.46" y="1087.28" font-size="9" style="fill: var(--node-title)">split</text>
+<rect x="504" y="1069.9" width="6" height="4.2" style="fill: var(--wire-data)"/>
+<rect x="544" y="1069.9" width="6" height="4.2" style="fill: var(--wire-data)"/>
+<polyline points="543.5,1069 541.5,1069 541.5,1075 543.5,1075" style="fill: none; stroke: var(--wire-data); stroke-width: 1.2"/>
+<polyline points="550.5,1069 552.5,1069 552.5,1075 550.5,1075" style="fill: none; stroke: var(--wire-data); stroke-width: 1.2"/>
+<rect x="504" y="1077.9" width="6" height="4.2" style="fill: var(--wire-data)"/>
+<rect x="469.94" y="1073" width="26.06" height="14" rx="7" style="fill: var(--pill-fill); stroke: var(--pill-stroke); stroke-width: 1"/>
+<text x="473.94" y="1083.65" font-size="10" style="fill: var(--pill-text)">&quot;:&quot;</text>
+</g>
+<g data-node="count"><title>array.len</title>
+<rect x="571" y="1016" width="40" height="40" rx="2" style="fill: var(--node-fill); stroke: var(--node-stroke); stroke-width: 1"/>
+<text x="582.87" y="1039.28" font-size="9" style="fill: var(--node-title)">len</text>
+<rect x="568" y="1021.9" width="6" height="4.2" style="fill: var(--wire-data)"/>
+<polyline points="567.5,1021 565.5,1021 565.5,1027 567.5,1027" style="fill: none; stroke: var(--wire-data); stroke-width: 1.2"/>
+<polyline points="574.5,1021 576.5,1021 576.5,1027 574.5,1027" style="fill: none; stroke: var(--wire-data); stroke-width: 1.2"/>
+<circle cx="611" cy="1024" r="3" style="fill: var(--wire-data)"/>
+</g>
+<g data-node="connection"><title>net.connect</title>
+<rect x="507" y="1128" width="40" height="40" rx="2" style="fill: var(--node-fill)"/>
+<rect x="507" y="1128" width="40" height="12" rx="2" style="fill: var(--band-fill)"/>
+<rect x="507" y="1138" width="40" height="2" style="fill: var(--band-fill)"/>
+<polyline points="507,1140 547,1140" style="fill: none; stroke: var(--node-stroke); stroke-width: 1"/>
+<text x="518.87" y="1137.28" font-size="9" style="fill: var(--band-text)">net</text>
+<rect x="507" y="1128" width="40" height="40" rx="2" style="fill: none; stroke: var(--node-stroke); stroke-width: 1"/>
+<text x="516.17" y="1152.04" font-size="9" style="fill: var(--node-title)">conn</text>
+<text x="518.87" y="1162.52" font-size="9" style="fill: var(--node-title)">ect</text>
+<rect x="504" y="1133.9" width="6" height="4.2" style="fill: var(--wire-data)"/>
+<rect x="544" y="1133" width="6" height="6" style="fill: var(--wire-resource)"/>
+<circle cx="507" cy="1144" r="3" style="fill: var(--wire-data)"/>
+<circle cx="507" cy="1152" r="3" style="fill: var(--wire-data)"/>
+<polygon points="504,1157 510,1160 504,1163 506,1160" style="fill: var(--wire-error)"/>
+<polygon points="544,1157 550,1160 544,1163 546,1160" style="fill: var(--wire-error)"/>
+</g>
+<g data-node="s1"><title>Session.Tcp</title>
+<rect x="571" y="1080" width="48" height="40" rx="2" style="fill: var(--node-fill); stroke: var(--node-stroke); stroke-width: 1"/>
+<text x="576.04" y="1098.04" font-size="9" style="fill: var(--node-title)">Session</text>
+<text x="586.87" y="1108.52" font-size="9" style="fill: var(--node-title)">Tcp</text>
+<rect x="568" y="1085" width="6" height="6" style="fill: var(--wire-resource)"/>
+<rect x="616" y="1085" width="6" height="6" style="fill: var(--wire-resource)"/>
+</g>
+<g data-node="v6"><title>core.gt</title>
+<use href="#outline-0" x="667" y="1016" style="fill: var(--rgb-557F88-557F88); stroke: var(--node-stroke); stroke-width: 1"/>
+<use href="#icon-450a415aa71b7265" x="667" y="1024" width="16" height="16"/>
+<circle cx="667" cy="1024" r="3" style="fill: var(--wire-data)"/>
+<circle cx="667" cy="1040" r="3" style="fill: var(--wire-data)"/>
+<polygon points="683,1029 686,1032 683,1035 680,1032" style="fill: var(--wire-data)"/>
+<rect x="641.98" y="1033" width="14.02" height="14" rx="7" style="fill: var(--pill-fill); stroke: var(--pill-stroke); stroke-width: 1"/>
+<text x="645.98" y="1043.65" font-size="10" style="fill: var(--pill-text)">1</text>
+</g>
+<g data-node="shown"><title>match v6</title>
+<rect x="715" y="856" width="320" height="264" rx="2" style="fill: var(--frame-fill-4); stroke: var(--frame-stroke); stroke-width: 1"/>
+<polyline points="727,868 731.8,868" style="fill: none; stroke: var(--frame-stroke); stroke-width: 1.5"/>
+<polyline points="739,863.2 731.8,863.2 731.8,872.8 739,872.8" style="fill: none; stroke: var(--frame-stroke); stroke-width: 1.5"/>
+<text x="743" y="871.65" font-size="10" style="fill: var(--node-title)">match v6</text>
+<polygon points="715,865 718,868 715,871 712,868" style="fill: var(--wire-data)"/>
+<rect x="713" y="1065" width="4" height="14" style="fill: var(--wire-data)"/>
+<rect x="1032" y="1069.9" width="6" height="4.2" style="fill: var(--wire-data)"/>
+<path d="M715 1072 L719 1072 Q723 1072 723 1068 L723 964 Q723 960 727 960 L731 960" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<path d="M715 1072 L731 1072" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<circle cx="723" cy="1072" r="3" style="fill: var(--wire-data)"/>
+<path d="M1019 952 L1023 952 Q1027 952 1027 956 L1027 1068 Q1027 1072 1031 1072 L1035 1072" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<path d="M1019 1072 L1035 1072" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<circle cx="1027" cy="1072" r="3" style="fill: var(--wire-data)"/>
+</g>
+<g data-arm="true">
+<rect x="731" y="896" width="288" height="104" rx="2" style="fill: var(--frame-fill-4); stroke: var(--frame-stroke); stroke-width: 1"/>
+<text x="743" y="911.65" font-size="10" style="fill: var(--ink-muted)">true</text>
+</g>
+<g data-arm="false">
+<rect x="731" y="1016" width="288" height="88" rx="2" style="fill: var(--frame-fill-4); stroke: var(--frame-stroke); stroke-width: 1"/>
+<text x="743" y="1031.65" font-size="10" style="fill: var(--ink-muted)">false</text>
+</g>
+<g data-wire="host" data-to="bracketed.host">
+<path d="M731 960 L907 960" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+</g>
+<g data-wire="bracketed" data-from="bracketed.text" data-to="yield.0">
+<path d="M947 952 L1019 952" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+</g>
+<g data-arm="true">
+<rect x="729" y="953" width="4" height="14" style="fill: var(--wire-data)"/>
+<rect x="734" y="954.18" width="85.25" height="11.64" style="fill: var(--frame-fill-4)"/>
+<text x="743" y="963.65" font-size="10" style="fill: var(--node-title)">address.host</text>
+<rect x="1016" y="949.9" width="6" height="4.2" style="fill: var(--wire-data)"/>
+<rect x="972.9" y="946.18" width="42.1" height="11.64" style="fill: var(--frame-fill-4)"/>
+<text x="976.9" y="955.65" font-size="10" style="fill: var(--node-title)">shown</text>
+</g>
+<g data-wire="host" data-to="yield.0">
+<path d="M731 1072 L1019 1072" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<text x="823.25" y="1069" font-size="10" style="fill: var(--ink-muted)">host</text>
+</g>
+<g data-arm="false">
+<rect x="729" y="1065" width="4" height="14" style="fill: var(--wire-data)"/>
+<rect x="734" y="1066.18" width="85.25" height="11.64" style="fill: var(--frame-fill-4)"/>
+<text x="743" y="1075.65" font-size="10" style="fill: var(--node-title)">address.host</text>
+<rect x="1016" y="1069.9" width="6" height="4.2" style="fill: var(--wire-data)"/>
+<rect x="972.9" y="1066.18" width="42.1" height="11.64" style="fill: var(--frame-fill-4)"/>
+<text x="976.9" y="1075.65" font-size="10" style="fill: var(--node-title)">shown</text>
+</g>
+<g data-node="message"><title>string.format</title>
+<rect x="1131" y="1048" width="40" height="40" rx="2" style="fill: var(--node-fill); stroke: var(--node-stroke); stroke-width: 1"/>
+<text x="1134.75" y="1071.28" font-size="9" style="fill: var(--node-title)">format</text>
+<rect x="1128" y="1053.9" width="6" height="4.2" style="fill: var(--wire-data)"/>
+<rect x="1168" y="1053.9" width="6" height="4.2" style="fill: var(--wire-data)"/>
+<rect x="1128" y="1061.9" width="6" height="4.2" style="fill: var(--wire-data)"/>
+<rect x="1128" y="1069.9" width="6" height="4.2" style="fill: var(--wire-data)"/>
+<circle cx="1131" cy="1080" r="3" style="fill: var(--wire-data)"/>
+<rect x="1063.84" y="1049" width="56.16" height="14" rx="7" style="fill: var(--pill-fill); stroke: var(--pill-stroke); stroke-width: 1"/>
+<text x="1067.84" y="1059.65" font-size="10" style="fill: var(--pill-text)">&quot;{resou…</text>
+</g>
+<g data-node="e4"><title>handle e3</title>
+<rect x="1195" y="432" width="352" height="776" rx="2" style="fill: var(--frame-fill-4); stroke: var(--wire-error); stroke-width: 1"/>
+<polyline points="1207,444 1211.8,444" style="fill: none; stroke: var(--wire-error); stroke-width: 1.5"/>
+<polyline points="1219,439.2 1211.8,439.2 1211.8,448.8 1219,448.8" style="fill: none; stroke: var(--wire-error); stroke-width: 1.5"/>
+<text x="1223" y="447.65" font-size="10" style="fill: var(--node-title)">handle e3</text>
+<polygon points="1192,1157 1198,1160 1192,1163 1194,1160" style="fill: var(--wire-error)"/>
+<rect x="1193" y="977" width="4" height="14" style="fill: var(--wire-data)"/>
+<polygon points="1544,1157 1550,1160 1544,1163 1546,1160" style="fill: var(--wire-error)"/>
+<path d="M1195 984 L1199 984 Q1203 984 1203 980 L1203 636 Q1203 632 1207 632 L1211 632" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<path d="M1195 984 L1199 984 Q1203 984 1203 980 L1203 812 Q1203 808 1207 808 L1211 808" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<path d="M1195 984 L1211 984" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<circle cx="1203" cy="808" r="3" style="fill: var(--wire-data)"/>
+<circle cx="1203" cy="984" r="3" style="fill: var(--wire-data)"/>
+<path d="M1531 528 L1535 528 Q1539 528 1539 532 L1539 1156 Q1539 1160 1543 1160 L1547 1160" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
+<path d="M1537.6 533.1 L1539 534.9 L1540.4 533.1 M1537.6 541.1 L1539 542.9 L1540.4 541.1 M1537.6 549.1 L1539 550.9 L1540.4 549.1 M1537.6 557.1 L1539 558.9 L1540.4 557.1 M1537.6 565.1 L1539 566.9 L1540.4 565.1 M1537.6 573.1 L1539 574.9 L1540.4 573.1 M1537.6 581.1 L1539 582.9 L1540.4 581.1 M1537.6 589.1 L1539 590.9 L1540.4 589.1 M1537.6 597.1 L1539 598.9 L1540.4 597.1 M1537.6 605.1 L1539 606.9 L1540.4 605.1 M1537.6 613.1 L1539 614.9 L1540.4 613.1 M1537.6 621.1 L1539 622.9 L1540.4 621.1 M1537.6 629.1 L1539 630.9 L1540.4 629.1 M1537.6 637.1 L1539 638.9 L1540.4 637.1 M1537.6 645.1 L1539 646.9 L1540.4 645.1 M1537.6 653.1 L1539 654.9 L1540.4 653.1 M1537.6 661.1 L1539 662.9 L1540.4 661.1 M1537.6 669.1 L1539 670.9 L1540.4 669.1 M1537.6 677.1 L1539 678.9 L1540.4 677.1 M1537.6 685.1 L1539 686.9 L1540.4 685.1 M1537.6 693.1 L1539 694.9 L1540.4 693.1 M1537.6 701.1 L1539 702.9 L1540.4 701.1 M1537.6 709.1 L1539 710.9 L1540.4 709.1 M1537.6 717.1 L1539 718.9 L1540.4 717.1 M1537.6 725.1 L1539 726.9 L1540.4 725.1 M1537.6 733.1 L1539 734.9 L1540.4 733.1 M1537.6 741.1 L1539 742.9 L1540.4 741.1 M1537.6 749.1 L1539 750.9 L1540.4 749.1 M1537.6 757.1 L1539 758.9 L1540.4 757.1 M1537.6 765.1 L1539 766.9 L1540.4 765.1 M1537.6 773.1 L1539 774.9 L1540.4 773.1 M1537.6 781.1 L1539 782.9 L1540.4 781.1 M1537.6 789.1 L1539 790.9 L1540.4 789.1 M1537.6 797.1 L1539 798.9 L1540.4 797.1 M1537.6 805.1 L1539 806.9 L1540.4 805.1 M1537.6 813.1 L1539 814.9 L1540.4 813.1 M1537.6 821.1 L1539 822.9 L1540.4 821.1 M1537.6 829.1 L1539 830.9 L1540.4 829.1 M1537.6 837.1 L1539 838.9 L1540.4 837.1 M1537.6 845.1 L1539 846.9 L1540.4 845.1 M1537.6 853.1 L1539 854.9 L1540.4 853.1 M1537.6 861.1 L1539 862.9 L1540.4 861.1 M1537.6 869.1 L1539 870.9 L1540.4 869.1 M1537.6 877.1 L1539 878.9 L1540.4 877.1 M1537.6 885.1 L1539 886.9 L1540.4 885.1 M1537.6 893.1 L1539 894.9 L1540.4 893.1 M1537.6 901.1 L1539 902.9 L1540.4 901.1 M1537.6 909.1 L1539 910.9 L1540.4 909.1 M1537.6 917.1 L1539 918.9 L1540.4 917.1 M1537.6 925.1 L1539 926.9 L1540.4 925.1 M1537.6 933.1 L1539 934.9 L1540.4 933.1 M1537.6 941.1 L1539 942.9 L1540.4 941.1 M1537.6 949.1 L1539 950.9 L1540.4 949.1 M1537.6 957.1 L1539 958.9 L1540.4 957.1 M1537.6 965.1 L1539 966.9 L1540.4 965.1 M1537.6 973.1 L1539 974.9 L1540.4 973.1 M1537.6 981.1 L1539 982.9 L1540.4 981.1 M1537.6 989.1 L1539 990.9 L1540.4 989.1 M1537.6 997.1 L1539 998.9 L1540.4 997.1 M1537.6 1005.1 L1539 1006.9 L1540.4 1005.1 M1537.6 1013.1 L1539 1014.9 L1540.4 1013.1 M1537.6 1021.1 L1539 1022.9 L1540.4 1021.1 M1537.6 1029.1 L1539 1030.9 L1540.4 1029.1 M1537.6 1037.1 L1539 1038.9 L1540.4 1037.1 M1537.6 1045.1 L1539 1046.9 L1540.4 1045.1 M1537.6 1053.1 L1539 1054.9 L1540.4 1053.1 M1537.6 1061.1 L1539 1062.9 L1540.4 1061.1 M1537.6 1069.1 L1539 1070.9 L1540.4 1069.1 M1537.6 1077.1 L1539 1078.9 L1540.4 1077.1 M1537.6 1085.1 L1539 1086.9 L1540.4 1085.1 M1537.6 1093.1 L1539 1094.9 L1540.4 1093.1 M1537.6 1101.1 L1539 1102.9 L1540.4 1101.1 M1537.6 1109.1 L1539 1110.9 L1540.4 1109.1 M1537.6 1117.1 L1539 1118.9 L1540.4 1117.1 M1537.6 1125.1 L1539 1126.9 L1540.4 1125.1 M1537.6 1133.1 L1539 1134.9 L1540.4 1133.1 M1537.6 1141.1 L1539 1142.9 L1540.4 1141.1 M1537.6 1149.1 L1539 1150.9 L1540.4 1149.1" style="fill: none; stroke: var(--frame-fill-1); stroke-width: 0.9"/>
+<path d="M1531 696 L1535 696 Q1539 696 1539 700 L1539 1156 Q1539 1160 1543 1160 L1547 1160" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
+<path d="M1537.6 701.1 L1539 702.9 L1540.4 701.1 M1537.6 709.1 L1539 710.9 L1540.4 709.1 M1537.6 717.1 L1539 718.9 L1540.4 717.1 M1537.6 725.1 L1539 726.9 L1540.4 725.1 M1537.6 733.1 L1539 734.9 L1540.4 733.1 M1537.6 741.1 L1539 742.9 L1540.4 741.1 M1537.6 749.1 L1539 750.9 L1540.4 749.1 M1537.6 757.1 L1539 758.9 L1540.4 757.1 M1537.6 765.1 L1539 766.9 L1540.4 765.1 M1537.6 773.1 L1539 774.9 L1540.4 773.1 M1537.6 781.1 L1539 782.9 L1540.4 781.1 M1537.6 789.1 L1539 790.9 L1540.4 789.1 M1537.6 797.1 L1539 798.9 L1540.4 797.1 M1537.6 805.1 L1539 806.9 L1540.4 805.1 M1537.6 813.1 L1539 814.9 L1540.4 813.1 M1537.6 821.1 L1539 822.9 L1540.4 821.1 M1537.6 829.1 L1539 830.9 L1540.4 829.1 M1537.6 837.1 L1539 838.9 L1540.4 837.1 M1537.6 845.1 L1539 846.9 L1540.4 845.1 M1537.6 853.1 L1539 854.9 L1540.4 853.1 M1537.6 861.1 L1539 862.9 L1540.4 861.1 M1537.6 869.1 L1539 870.9 L1540.4 869.1 M1537.6 877.1 L1539 878.9 L1540.4 877.1 M1537.6 885.1 L1539 886.9 L1540.4 885.1 M1537.6 893.1 L1539 894.9 L1540.4 893.1 M1537.6 901.1 L1539 902.9 L1540.4 901.1 M1537.6 909.1 L1539 910.9 L1540.4 909.1 M1537.6 917.1 L1539 918.9 L1540.4 917.1 M1537.6 925.1 L1539 926.9 L1540.4 925.1 M1537.6 933.1 L1539 934.9 L1540.4 933.1 M1537.6 941.1 L1539 942.9 L1540.4 941.1 M1537.6 949.1 L1539 950.9 L1540.4 949.1 M1537.6 957.1 L1539 958.9 L1540.4 957.1 M1537.6 965.1 L1539 966.9 L1540.4 965.1 M1537.6 973.1 L1539 974.9 L1540.4 973.1 M1537.6 981.1 L1539 982.9 L1540.4 981.1 M1537.6 989.1 L1539 990.9 L1540.4 989.1 M1537.6 997.1 L1539 998.9 L1540.4 997.1 M1537.6 1005.1 L1539 1006.9 L1540.4 1005.1 M1537.6 1013.1 L1539 1014.9 L1540.4 1013.1 M1537.6 1021.1 L1539 1022.9 L1540.4 1021.1 M1537.6 1029.1 L1539 1030.9 L1540.4 1029.1 M1537.6 1037.1 L1539 1038.9 L1540.4 1037.1 M1537.6 1045.1 L1539 1046.9 L1540.4 1045.1 M1537.6 1053.1 L1539 1054.9 L1540.4 1053.1 M1537.6 1061.1 L1539 1062.9 L1540.4 1061.1 M1537.6 1069.1 L1539 1070.9 L1540.4 1069.1 M1537.6 1077.1 L1539 1078.9 L1540.4 1077.1 M1537.6 1085.1 L1539 1086.9 L1540.4 1085.1 M1537.6 1093.1 L1539 1094.9 L1540.4 1093.1 M1537.6 1101.1 L1539 1102.9 L1540.4 1101.1 M1537.6 1109.1 L1539 1110.9 L1540.4 1109.1 M1537.6 1117.1 L1539 1118.9 L1540.4 1117.1 M1537.6 1125.1 L1539 1126.9 L1540.4 1125.1 M1537.6 1133.1 L1539 1134.9 L1540.4 1133.1 M1537.6 1141.1 L1539 1142.9 L1540.4 1141.1 M1537.6 1149.1 L1539 1150.9 L1540.4 1149.1" style="fill: none; stroke: var(--frame-fill-1); stroke-width: 0.9"/>
+<path d="M1531 872 L1535 872 Q1539 872 1539 876 L1539 1156 Q1539 1160 1543 1160 L1547 1160" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
+<path d="M1537.6 877.1 L1539 878.9 L1540.4 877.1 M1537.6 885.1 L1539 886.9 L1540.4 885.1 M1537.6 893.1 L1539 894.9 L1540.4 893.1 M1537.6 901.1 L1539 902.9 L1540.4 901.1 M1537.6 909.1 L1539 910.9 L1540.4 909.1 M1537.6 917.1 L1539 918.9 L1540.4 917.1 M1537.6 925.1 L1539 926.9 L1540.4 925.1 M1537.6 933.1 L1539 934.9 L1540.4 933.1 M1537.6 941.1 L1539 942.9 L1540.4 941.1 M1537.6 949.1 L1539 950.9 L1540.4 949.1 M1537.6 957.1 L1539 958.9 L1540.4 957.1 M1537.6 965.1 L1539 966.9 L1540.4 965.1 M1537.6 973.1 L1539 974.9 L1540.4 973.1 M1537.6 981.1 L1539 982.9 L1540.4 981.1 M1537.6 989.1 L1539 990.9 L1540.4 989.1 M1537.6 997.1 L1539 998.9 L1540.4 997.1 M1537.6 1005.1 L1539 1006.9 L1540.4 1005.1 M1537.6 1013.1 L1539 1014.9 L1540.4 1013.1 M1537.6 1021.1 L1539 1022.9 L1540.4 1021.1 M1537.6 1029.1 L1539 1030.9 L1540.4 1029.1 M1537.6 1037.1 L1539 1038.9 L1540.4 1037.1 M1537.6 1045.1 L1539 1046.9 L1540.4 1045.1 M1537.6 1053.1 L1539 1054.9 L1540.4 1053.1 M1537.6 1061.1 L1539 1062.9 L1540.4 1061.1 M1537.6 1069.1 L1539 1070.9 L1540.4 1069.1 M1537.6 1077.1 L1539 1078.9 L1540.4 1077.1 M1537.6 1085.1 L1539 1086.9 L1540.4 1085.1 M1537.6 1093.1 L1539 1094.9 L1540.4 1093.1 M1537.6 1101.1 L1539 1102.9 L1540.4 1101.1 M1537.6 1109.1 L1539 1110.9 L1540.4 1109.1 M1537.6 1117.1 L1539 1118.9 L1540.4 1117.1 M1537.6 1125.1 L1539 1126.9 L1540.4 1125.1 M1537.6 1133.1 L1539 1134.9 L1540.4 1133.1 M1537.6 1141.1 L1539 1142.9 L1540.4 1141.1 M1537.6 1149.1 L1539 1150.9 L1540.4 1149.1" style="fill: none; stroke: var(--frame-fill-1); stroke-width: 0.9"/>
+<path d="M1531 1048 L1535 1048 Q1539 1048 1539 1052 L1539 1156 Q1539 1160 1543 1160 L1547 1160" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
+<path d="M1537.6 1053.1 L1539 1054.9 L1540.4 1053.1 M1537.6 1061.1 L1539 1062.9 L1540.4 1061.1 M1537.6 1069.1 L1539 1070.9 L1540.4 1069.1 M1537.6 1077.1 L1539 1078.9 L1540.4 1077.1 M1537.6 1085.1 L1539 1086.9 L1540.4 1085.1 M1537.6 1093.1 L1539 1094.9 L1540.4 1093.1 M1537.6 1101.1 L1539 1102.9 L1540.4 1101.1 M1537.6 1109.1 L1539 1110.9 L1540.4 1109.1 M1537.6 1117.1 L1539 1118.9 L1540.4 1117.1 M1537.6 1125.1 L1539 1126.9 L1540.4 1125.1 M1537.6 1133.1 L1539 1134.9 L1540.4 1133.1 M1537.6 1141.1 L1539 1142.9 L1540.4 1141.1 M1537.6 1149.1 L1539 1150.9 L1540.4 1149.1" style="fill: none; stroke: var(--frame-fill-1); stroke-width: 0.9"/>
+<path d="M1531 1160 L1547 1160" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
+<circle cx="1539" cy="696" r="3" style="fill: var(--wire-error)"/>
+<circle cx="1539" cy="872" r="3" style="fill: var(--wire-error)"/>
+<circle cx="1539" cy="1048" r="3" style="fill: var(--wire-error)"/>
+<circle cx="1539" cy="1160" r="3" style="fill: var(--wire-error)"/>
+</g>
+<g data-arm="ok">
+<rect x="1211" y="472" width="320" height="88" rx="2" style="fill: var(--frame-fill-4); stroke: var(--wire-error); stroke-width: 1"/>
+<text x="1223" y="487.65" font-size="10" style="fill: var(--ink-muted)">ok</text>
+</g>
+<g data-arm="io.timeout(t)">
+<rect x="1211" y="576" width="320" height="160" rx="2" style="fill: var(--frame-fill-4); stroke: var(--wire-error); stroke-width: 1"/>
+<text x="1223" y="591.65" font-size="10" style="fill: var(--ink-muted)">io.timeout(t)</text>
+</g>
+<g data-arm="net.host_not_found(t)">
+<rect x="1211" y="752" width="320" height="160" rx="2" style="fill: var(--frame-fill-4); stroke: var(--wire-error); stroke-width: 1"/>
+<text x="1223" y="767.65" font-size="10" style="fill: var(--ink-muted)">net.host_not_found(t)</text>
+</g>
+<g data-arm="net.connection_refused(t)">
+<rect x="1211" y="928" width="320" height="160" rx="2" style="fill: var(--frame-fill-4); stroke: var(--wire-error); stroke-width: 1"/>
+<text x="1223" y="943.65" font-size="10" style="fill: var(--ink-muted)">net.connection_refused(t)</text>
+</g>
+<g data-arm="other (other)">
+<rect x="1211" y="1104" width="320" height="88" rx="2" style="fill: var(--frame-fill-4); stroke: var(--wire-error); stroke-width: 1"/>
+<text x="1223" y="1119.65" font-size="10" style="fill: var(--ink-muted)">other (other)</text>
+</g>
+<g data-arm="ok">
+<polygon points="1528,525 1534,528 1528,531 1530,528" style="fill: var(--wire-error)"/>
+<rect x="1450.84" y="522.18" width="24.04" height="11.64" style="fill: var(--frame-fill-4)"/>
+<text x="1454.84" y="531.65" font-size="10" style="fill: var(--node-title)">e4</text>
+<rect x="1474.88" y="521" width="44.12" height="14" rx="7" style="fill: var(--pill-fill); stroke: var(--pill-stroke); stroke-width: 1"/>
+<text x="1478.88" y="531.65" font-size="10" style="fill: var(--pill-text)">◂ none</text>
+</g>
+<g data-wire="message" data-to="made.message">
+<path d="M1211 632 L1363 632" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+</g>
+<g data-wire="made" data-from="made.err" data-to="both.errs">
+<path d="M1403 648 L1408.5 648 Q1414 648 1414 642.5 L1414 630 Q1414 624 1420 624 L1435 624" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
+<path d="M1415.4 642.9 L1414 641.1 L1412.6 642.9 M1415.4 634.9 L1414 633.1 L1412.6 634.9 M1419.1 625.4 L1420.9 624 L1419.1 622.6 M1427.1 625.4 L1428.9 624 L1427.1 622.6" style="fill: none; stroke: var(--frame-fill-4); stroke-width: 0.9"/>
+</g>
+<g data-wire="t" data-to="both.errs">
+<path d="M1211 696 L1275.14 696 Q1281.14 696 1281.14 702 L1281.14 706 Q1281.14 712 1287.14 712 L1416 712 Q1422 712 1422 706 L1422 654 Q1422 648 1428 648 L1435 648" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
+<path d="M1222.1 697.4 L1223.9 696 L1222.1 694.6 M1230.1 697.4 L1231.9 696 L1230.1 694.6 M1238.1 697.4 L1239.9 696 L1238.1 694.6 M1246.1 697.4 L1247.9 696 L1246.1 694.6 M1254.1 697.4 L1255.9 696 L1254.1 694.6 M1262.1 697.4 L1263.9 696 L1262.1 694.6 M1270.1 697.4 L1271.9 696 L1270.1 694.6 M1279.74 701.1 L1281.14 702.9 L1282.54 701.1 M1286.24 713.4 L1288.04 712 L1286.24 710.6 M1294.24 713.4 L1296.04 712 L1294.24 710.6 M1302.24 713.4 L1304.04 712 L1302.24 710.6 M1310.24 713.4 L1312.04 712 L1310.24 710.6 M1318.24 713.4 L1320.04 712 L1318.24 710.6 M1326.24 713.4 L1328.04 712 L1326.24 710.6 M1334.24 713.4 L1336.04 712 L1334.24 710.6 M1342.24 713.4 L1344.04 712 L1342.24 710.6 M1350.24 713.4 L1352.04 712 L1350.24 710.6 M1358.24 713.4 L1360.04 712 L1358.24 710.6 M1366.24 713.4 L1368.04 712 L1366.24 710.6 M1374.24 713.4 L1376.04 712 L1374.24 710.6 M1382.24 713.4 L1384.04 712 L1382.24 710.6 M1390.24 713.4 L1392.04 712 L1390.24 710.6 M1398.24 713.4 L1400.04 712 L1398.24 710.6 M1406.24 713.4 L1408.04 712 L1406.24 710.6 M1414.24 713.4 L1416.04 712 L1414.24 710.6 M1423.4 706.9 L1422 705.1 L1420.6 706.9 M1423.4 698.9 L1422 697.1 L1420.6 698.9 M1423.4 690.9 L1422 689.1 L1420.6 690.9 M1423.4 682.9 L1422 681.1 L1420.6 682.9 M1423.4 674.9 L1422 673.1 L1420.6 674.9 M1423.4 666.9 L1422 665.1 L1420.6 666.9 M1423.4 658.9 L1422 657.1 L1420.6 658.9 M1427.1 649.4 L1428.9 648 L1427.1 646.6" style="fill: none; stroke: var(--frame-fill-4); stroke-width: 0.9"/>
+<text x="1348.56" y="709" font-size="10" style="fill: var(--ink-muted)">t</text>
+</g>
+<g data-wire="both" data-from="both.err" data-to="yield.0">
+<path d="M1475 624 L1480.5 624 Q1486 624 1486 629.5 L1486 690 Q1486 696 1492 696 L1531 696" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
+<path d="M1484.6 629.1 L1486 630.9 L1487.4 629.1 M1484.6 637.1 L1486 638.9 L1487.4 637.1 M1484.6 645.1 L1486 646.9 L1487.4 645.1 M1484.6 653.1 L1486 654.9 L1487.4 653.1 M1484.6 661.1 L1486 662.9 L1487.4 661.1 M1484.6 669.1 L1486 670.9 L1487.4 669.1 M1484.6 677.1 L1486 678.9 L1487.4 677.1 M1484.6 685.1 L1486 686.9 L1487.4 685.1 M1491.1 697.4 L1492.9 696 L1491.1 694.6 M1499.1 697.4 L1500.9 696 L1499.1 694.6 M1507.1 697.4 L1508.9 696 L1507.1 694.6 M1515.1 697.4 L1516.9 696 L1515.1 694.6 M1523.1 697.4 L1524.9 696 L1523.1 694.6" style="fill: none; stroke: var(--frame-fill-4); stroke-width: 0.9"/>
+</g>
+<g data-arm="io.timeout(t)">
+<polygon points="1208,693 1214,696 1208,699 1210,696" style="fill: var(--wire-error)"/>
+<rect x="1215" y="690.18" width="18.02" height="11.64" style="fill: var(--frame-fill-4)"/>
+<text x="1223" y="699.65" font-size="10" style="fill: var(--node-title)">t</text>
+<rect x="1209" y="625" width="4" height="14" style="fill: var(--wire-data)"/>
+<rect x="1214" y="626.18" width="55.14" height="11.64" style="fill: var(--frame-fill-4)"/>
+<text x="1223" y="635.65" font-size="10" style="fill: var(--node-title)">message</text>
+<polygon points="1528,693 1534,696 1528,699 1530,696" style="fill: var(--wire-error)"/>
+<rect x="1502.96" y="690.18" width="24.04" height="11.64" style="fill: var(--frame-fill-4)"/>
+<text x="1506.96" y="699.65" font-size="10" style="fill: var(--node-title)">e4</text>
+</g>
+<g data-wire="message" data-to="made.message">
+<path d="M1211 808 L1363 808" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+</g>
+<g data-wire="made" data-from="made.err" data-to="both.errs">
+<path d="M1403 824 L1408.5 824 Q1414 824 1414 818.5 L1414 806 Q1414 800 1420 800 L1435 800" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
+<path d="M1415.4 818.9 L1414 817.1 L1412.6 818.9 M1415.4 810.9 L1414 809.1 L1412.6 810.9 M1419.1 801.4 L1420.9 800 L1419.1 798.6 M1427.1 801.4 L1428.9 800 L1427.1 798.6" style="fill: none; stroke: var(--frame-fill-4); stroke-width: 0.9"/>
+</g>
+<g data-wire="t" data-to="both.errs">
+<path d="M1211 872 L1275.14 872 Q1281.14 872 1281.14 878 L1281.14 882 Q1281.14 888 1287.14 888 L1416 888 Q1422 888 1422 882 L1422 830 Q1422 824 1428 824 L1435 824" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
+<path d="M1222.1 873.4 L1223.9 872 L1222.1 870.6 M1230.1 873.4 L1231.9 872 L1230.1 870.6 M1238.1 873.4 L1239.9 872 L1238.1 870.6 M1246.1 873.4 L1247.9 872 L1246.1 870.6 M1254.1 873.4 L1255.9 872 L1254.1 870.6 M1262.1 873.4 L1263.9 872 L1262.1 870.6 M1270.1 873.4 L1271.9 872 L1270.1 870.6 M1279.74 877.1 L1281.14 878.9 L1282.54 877.1 M1286.24 889.4 L1288.04 888 L1286.24 886.6 M1294.24 889.4 L1296.04 888 L1294.24 886.6 M1302.24 889.4 L1304.04 888 L1302.24 886.6 M1310.24 889.4 L1312.04 888 L1310.24 886.6 M1318.24 889.4 L1320.04 888 L1318.24 886.6 M1326.24 889.4 L1328.04 888 L1326.24 886.6 M1334.24 889.4 L1336.04 888 L1334.24 886.6 M1342.24 889.4 L1344.04 888 L1342.24 886.6 M1350.24 889.4 L1352.04 888 L1350.24 886.6 M1358.24 889.4 L1360.04 888 L1358.24 886.6 M1366.24 889.4 L1368.04 888 L1366.24 886.6 M1374.24 889.4 L1376.04 888 L1374.24 886.6 M1382.24 889.4 L1384.04 888 L1382.24 886.6 M1390.24 889.4 L1392.04 888 L1390.24 886.6 M1398.24 889.4 L1400.04 888 L1398.24 886.6 M1406.24 889.4 L1408.04 888 L1406.24 886.6 M1414.24 889.4 L1416.04 888 L1414.24 886.6 M1423.4 882.9 L1422 881.1 L1420.6 882.9 M1423.4 874.9 L1422 873.1 L1420.6 874.9 M1423.4 866.9 L1422 865.1 L1420.6 866.9 M1423.4 858.9 L1422 857.1 L1420.6 858.9 M1423.4 850.9 L1422 849.1 L1420.6 850.9 M1423.4 842.9 L1422 841.1 L1420.6 842.9 M1423.4 834.9 L1422 833.1 L1420.6 834.9 M1427.1 825.4 L1428.9 824 L1427.1 822.6" style="fill: none; stroke: var(--frame-fill-4); stroke-width: 0.9"/>
+<text x="1348.56" y="885" font-size="10" style="fill: var(--ink-muted)">t</text>
+</g>
+<g data-wire="both" data-from="both.err" data-to="yield.0">
+<path d="M1475 800 L1480.5 800 Q1486 800 1486 805.5 L1486 866 Q1486 872 1492 872 L1531 872" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
+<path d="M1484.6 805.1 L1486 806.9 L1487.4 805.1 M1484.6 813.1 L1486 814.9 L1487.4 813.1 M1484.6 821.1 L1486 822.9 L1487.4 821.1 M1484.6 829.1 L1486 830.9 L1487.4 829.1 M1484.6 837.1 L1486 838.9 L1487.4 837.1 M1484.6 845.1 L1486 846.9 L1487.4 845.1 M1484.6 853.1 L1486 854.9 L1487.4 853.1 M1484.6 861.1 L1486 862.9 L1487.4 861.1 M1491.1 873.4 L1492.9 872 L1491.1 870.6 M1499.1 873.4 L1500.9 872 L1499.1 870.6 M1507.1 873.4 L1508.9 872 L1507.1 870.6 M1515.1 873.4 L1516.9 872 L1515.1 870.6 M1523.1 873.4 L1524.9 872 L1523.1 870.6" style="fill: none; stroke: var(--frame-fill-4); stroke-width: 0.9"/>
+</g>
+<g data-arm="net.host_not_found(t)">
+<polygon points="1208,869 1214,872 1208,875 1210,872" style="fill: var(--wire-error)"/>
+<rect x="1215" y="866.18" width="18.02" height="11.64" style="fill: var(--frame-fill-4)"/>
+<text x="1223" y="875.65" font-size="10" style="fill: var(--node-title)">t</text>
+<rect x="1209" y="801" width="4" height="14" style="fill: var(--wire-data)"/>
+<rect x="1214" y="802.18" width="55.14" height="11.64" style="fill: var(--frame-fill-4)"/>
+<text x="1223" y="811.65" font-size="10" style="fill: var(--node-title)">message</text>
+<polygon points="1528,869 1534,872 1528,875 1530,872" style="fill: var(--wire-error)"/>
+<rect x="1502.96" y="866.18" width="24.04" height="11.64" style="fill: var(--frame-fill-4)"/>
+<text x="1506.96" y="875.65" font-size="10" style="fill: var(--node-title)">e4</text>
+</g>
+<g data-wire="message" data-to="made.message">
+<path d="M1211 984 L1363 984" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+</g>
+<g data-wire="made" data-from="made.err" data-to="both.errs">
+<path d="M1403 1000 L1408.5 1000 Q1414 1000 1414 994.5 L1414 982 Q1414 976 1420 976 L1435 976" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
+<path d="M1415.4 994.9 L1414 993.1 L1412.6 994.9 M1415.4 986.9 L1414 985.1 L1412.6 986.9 M1419.1 977.4 L1420.9 976 L1419.1 974.6 M1427.1 977.4 L1428.9 976 L1427.1 974.6" style="fill: none; stroke: var(--frame-fill-4); stroke-width: 0.9"/>
+</g>
+<g data-wire="t" data-to="both.errs">
+<path d="M1211 1048 L1275.14 1048 Q1281.14 1048 1281.14 1054 L1281.14 1058 Q1281.14 1064 1287.14 1064 L1416 1064 Q1422 1064 1422 1058 L1422 1006 Q1422 1000 1428 1000 L1435 1000" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
+<path d="M1222.1 1049.4 L1223.9 1048 L1222.1 1046.6 M1230.1 1049.4 L1231.9 1048 L1230.1 1046.6 M1238.1 1049.4 L1239.9 1048 L1238.1 1046.6 M1246.1 1049.4 L1247.9 1048 L1246.1 1046.6 M1254.1 1049.4 L1255.9 1048 L1254.1 1046.6 M1262.1 1049.4 L1263.9 1048 L1262.1 1046.6 M1270.1 1049.4 L1271.9 1048 L1270.1 1046.6 M1279.74 1053.1 L1281.14 1054.9 L1282.54 1053.1 M1286.24 1065.4 L1288.04 1064 L1286.24 1062.6 M1294.24 1065.4 L1296.04 1064 L1294.24 1062.6 M1302.24 1065.4 L1304.04 1064 L1302.24 1062.6 M1310.24 1065.4 L1312.04 1064 L1310.24 1062.6 M1318.24 1065.4 L1320.04 1064 L1318.24 1062.6 M1326.24 1065.4 L1328.04 1064 L1326.24 1062.6 M1334.24 1065.4 L1336.04 1064 L1334.24 1062.6 M1342.24 1065.4 L1344.04 1064 L1342.24 1062.6 M1350.24 1065.4 L1352.04 1064 L1350.24 1062.6 M1358.24 1065.4 L1360.04 1064 L1358.24 1062.6 M1366.24 1065.4 L1368.04 1064 L1366.24 1062.6 M1374.24 1065.4 L1376.04 1064 L1374.24 1062.6 M1382.24 1065.4 L1384.04 1064 L1382.24 1062.6 M1390.24 1065.4 L1392.04 1064 L1390.24 1062.6 M1398.24 1065.4 L1400.04 1064 L1398.24 1062.6 M1406.24 1065.4 L1408.04 1064 L1406.24 1062.6 M1414.24 1065.4 L1416.04 1064 L1414.24 1062.6 M1423.4 1058.9 L1422 1057.1 L1420.6 1058.9 M1423.4 1050.9 L1422 1049.1 L1420.6 1050.9 M1423.4 1042.9 L1422 1041.1 L1420.6 1042.9 M1423.4 1034.9 L1422 1033.1 L1420.6 1034.9 M1423.4 1026.9 L1422 1025.1 L1420.6 1026.9 M1423.4 1018.9 L1422 1017.1 L1420.6 1018.9 M1423.4 1010.9 L1422 1009.1 L1420.6 1010.9 M1427.1 1001.4 L1428.9 1000 L1427.1 998.6" style="fill: none; stroke: var(--frame-fill-4); stroke-width: 0.9"/>
+<text x="1348.56" y="1061" font-size="10" style="fill: var(--ink-muted)">t</text>
+</g>
+<g data-wire="both" data-from="both.err" data-to="yield.0">
+<path d="M1475 976 L1480.5 976 Q1486 976 1486 981.5 L1486 1042 Q1486 1048 1492 1048 L1531 1048" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
+<path d="M1484.6 981.1 L1486 982.9 L1487.4 981.1 M1484.6 989.1 L1486 990.9 L1487.4 989.1 M1484.6 997.1 L1486 998.9 L1487.4 997.1 M1484.6 1005.1 L1486 1006.9 L1487.4 1005.1 M1484.6 1013.1 L1486 1014.9 L1487.4 1013.1 M1484.6 1021.1 L1486 1022.9 L1487.4 1021.1 M1484.6 1029.1 L1486 1030.9 L1487.4 1029.1 M1484.6 1037.1 L1486 1038.9 L1487.4 1037.1 M1491.1 1049.4 L1492.9 1048 L1491.1 1046.6 M1499.1 1049.4 L1500.9 1048 L1499.1 1046.6 M1507.1 1049.4 L1508.9 1048 L1507.1 1046.6 M1515.1 1049.4 L1516.9 1048 L1515.1 1046.6 M1523.1 1049.4 L1524.9 1048 L1523.1 1046.6" style="fill: none; stroke: var(--frame-fill-4); stroke-width: 0.9"/>
+</g>
+<g data-arm="net.connection_refused(t)">
+<polygon points="1208,1045 1214,1048 1208,1051 1210,1048" style="fill: var(--wire-error)"/>
+<rect x="1215" y="1042.18" width="18.02" height="11.64" style="fill: var(--frame-fill-4)"/>
+<text x="1223" y="1051.65" font-size="10" style="fill: var(--node-title)">t</text>
+<rect x="1209" y="977" width="4" height="14" style="fill: var(--wire-data)"/>
+<rect x="1214" y="978.18" width="55.14" height="11.64" style="fill: var(--frame-fill-4)"/>
+<text x="1223" y="987.65" font-size="10" style="fill: var(--node-title)">message</text>
+<polygon points="1528,1045 1534,1048 1528,1051 1530,1048" style="fill: var(--wire-error)"/>
+<rect x="1502.96" y="1042.18" width="24.04" height="11.64" style="fill: var(--frame-fill-4)"/>
+<text x="1506.96" y="1051.65" font-size="10" style="fill: var(--node-title)">e4</text>
+</g>
+<g data-wire="other" data-to="yield.0">
+<path d="M1211 1160 L1531 1160" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
+<path d="M1222.1 1161.4 L1223.9 1160 L1222.1 1158.6 M1230.1 1161.4 L1231.9 1160 L1230.1 1158.6 M1238.1 1161.4 L1239.9 1160 L1238.1 1158.6 M1246.1 1161.4 L1247.9 1160 L1246.1 1158.6 M1254.1 1161.4 L1255.9 1160 L1254.1 1158.6 M1262.1 1161.4 L1263.9 1160 L1262.1 1158.6 M1270.1 1161.4 L1271.9 1160 L1270.1 1158.6 M1278.1 1161.4 L1279.9 1160 L1278.1 1158.6 M1286.1 1161.4 L1287.9 1160 L1286.1 1158.6 M1294.1 1161.4 L1295.9 1160 L1294.1 1158.6 M1302.1 1161.4 L1303.9 1160 L1302.1 1158.6 M1310.1 1161.4 L1311.9 1160 L1310.1 1158.6 M1318.1 1161.4 L1319.9 1160 L1318.1 1158.6 M1326.1 1161.4 L1327.9 1160 L1326.1 1158.6 M1334.1 1161.4 L1335.9 1160 L1334.1 1158.6 M1342.1 1161.4 L1343.9 1160 L1342.1 1158.6 M1350.1 1161.4 L1351.9 1160 L1350.1 1158.6 M1358.1 1161.4 L1359.9 1160 L1358.1 1158.6 M1366.1 1161.4 L1367.9 1160 L1366.1 1158.6 M1374.1 1161.4 L1375.9 1160 L1374.1 1158.6 M1382.1 1161.4 L1383.9 1160 L1382.1 1158.6 M1390.1 1161.4 L1391.9 1160 L1390.1 1158.6 M1398.1 1161.4 L1399.9 1160 L1398.1 1158.6 M1406.1 1161.4 L1407.9 1160 L1406.1 1158.6 M1414.1 1161.4 L1415.9 1160 L1414.1 1158.6 M1422.1 1161.4 L1423.9 1160 L1422.1 1158.6 M1430.1 1161.4 L1431.9 1160 L1430.1 1158.6 M1438.1 1161.4 L1439.9 1160 L1438.1 1158.6 M1446.1 1161.4 L1447.9 1160 L1446.1 1158.6 M1454.1 1161.4 L1455.9 1160 L1454.1 1158.6 M1462.1 1161.4 L1463.9 1160 L1462.1 1158.6 M1470.1 1161.4 L1471.9 1160 L1470.1 1158.6 M1478.1 1161.4 L1479.9 1160 L1478.1 1158.6 M1486.1 1161.4 L1487.9 1160 L1486.1 1158.6 M1494.1 1161.4 L1495.9 1160 L1494.1 1158.6 M1502.1 1161.4 L1503.9 1160 L1502.1 1158.6 M1510.1 1161.4 L1511.9 1160 L1510.1 1158.6 M1518.1 1161.4 L1519.9 1160 L1518.1 1158.6" style="fill: none; stroke: var(--frame-fill-4); stroke-width: 0.9"/>
+</g>
+<g data-arm="other (other)">
+<polygon points="1208,1157 1214,1160 1208,1163 1210,1160" style="fill: var(--wire-error)"/>
+<rect x="1215" y="1154.18" width="42.1" height="11.64" style="fill: var(--frame-fill-4)"/>
+<text x="1223" y="1163.65" font-size="10" style="fill: var(--node-title)">other</text>
+<polygon points="1528,1157 1534,1160 1528,1163 1530,1160" style="fill: var(--wire-error)"/>
+<rect x="1502.96" y="1154.18" width="24.04" height="11.64" style="fill: var(--frame-fill-4)"/>
+<text x="1506.96" y="1163.65" font-size="10" style="fill: var(--node-title)">e4</text>
+</g>
+<g data-node="bracketed"><title>string.format</title>
+<rect x="907" y="944" width="40" height="40" rx="2" style="fill: var(--node-fill); stroke: var(--node-stroke); stroke-width: 1"/>
+<text x="910.75" y="967.28" font-size="9" style="fill: var(--node-title)">format</text>
+<rect x="904" y="949.9" width="6" height="4.2" style="fill: var(--wire-data)"/>
+<rect x="944" y="949.9" width="6" height="4.2" style="fill: var(--wire-data)"/>
+<rect x="904" y="957.9" width="6" height="4.2" style="fill: var(--wire-data)"/>
+<rect x="839.84" y="945" width="56.16" height="14" rx="7" style="fill: var(--pill-fill); stroke: var(--pill-stroke); stroke-width: 1"/>
+<text x="843.84" y="955.65" font-size="10" style="fill: var(--pill-text)">&quot;[{host…</text>
+</g>
+<g data-node="made"><title>errors.make</title>
+<rect x="1363" y="616" width="40" height="40" rx="2" style="fill: var(--node-fill); stroke: var(--node-stroke); stroke-width: 1"/>
+<text x="1372.17" y="639.28" font-size="9" style="fill: var(--node-title)">make</text>
+<circle cx="1363" cy="624" r="3" style="fill: var(--wire-data)"/>
+<rect x="1360" y="629.9" width="6" height="4.2" style="fill: var(--wire-data)"/>
+<polygon points="1400,645 1406,648 1400,651 1402,648" style="fill: var(--wire-error)"/>
+<rect x="1295.84" y="617" width="56.16" height="14" rx="7" style="fill: var(--pill-fill); stroke: var(--pill-stroke); stroke-width: 1"/>
+<text x="1299.84" y="627.65" font-size="10" style="fill: var(--pill-text)">-107380…</text>
+</g>
+<g data-node="both"><title>errors.merge</title>
+<rect x="1435" y="616" width="40" height="40" rx="2" style="fill: var(--node-fill); stroke: var(--node-stroke); stroke-width: 1"/>
+<text x="1441.46" y="639.28" font-size="9" style="fill: var(--node-title)">merge</text>
+<polygon points="1432,621 1438,624 1432,627 1434,624" style="fill: var(--wire-error)"/>
+<polygon points="1472,621 1478,624 1472,627 1474,624" style="fill: var(--wire-error)"/>
+<polygon points="1432,645 1438,648 1432,651 1434,648" style="fill: var(--wire-error)"/>
+</g>
+<g data-node="made"><title>errors.make</title>
+<rect x="1363" y="792" width="40" height="40" rx="2" style="fill: var(--node-fill); stroke: var(--node-stroke); stroke-width: 1"/>
+<text x="1372.17" y="815.28" font-size="9" style="fill: var(--node-title)">make</text>
+<circle cx="1363" cy="800" r="3" style="fill: var(--wire-data)"/>
+<rect x="1360" y="805.9" width="6" height="4.2" style="fill: var(--wire-data)"/>
+<polygon points="1400,821 1406,824 1400,827 1402,824" style="fill: var(--wire-error)"/>
+<rect x="1295.84" y="793" width="56.16" height="14" rx="7" style="fill: var(--pill-fill); stroke: var(--pill-stroke); stroke-width: 1"/>
+<text x="1299.84" y="803.65" font-size="10" style="fill: var(--pill-text)">-107380…</text>
+</g>
+<g data-node="both"><title>errors.merge</title>
+<rect x="1435" y="792" width="40" height="40" rx="2" style="fill: var(--node-fill); stroke: var(--node-stroke); stroke-width: 1"/>
+<text x="1441.46" y="815.28" font-size="9" style="fill: var(--node-title)">merge</text>
+<polygon points="1432,797 1438,800 1432,803 1434,800" style="fill: var(--wire-error)"/>
+<polygon points="1472,797 1478,800 1472,803 1474,800" style="fill: var(--wire-error)"/>
+<polygon points="1432,821 1438,824 1432,827 1434,824" style="fill: var(--wire-error)"/>
+</g>
+<g data-node="made"><title>errors.make</title>
+<rect x="1363" y="968" width="40" height="40" rx="2" style="fill: var(--node-fill); stroke: var(--node-stroke); stroke-width: 1"/>
+<text x="1372.17" y="991.28" font-size="9" style="fill: var(--node-title)">make</text>
+<circle cx="1363" cy="976" r="3" style="fill: var(--wire-data)"/>
+<rect x="1360" y="981.9" width="6" height="4.2" style="fill: var(--wire-data)"/>
+<polygon points="1400,997 1406,1000 1400,1003 1402,1000" style="fill: var(--wire-error)"/>
+<rect x="1295.84" y="969" width="56.16" height="14" rx="7" style="fill: var(--pill-fill); stroke: var(--pill-stroke); stroke-width: 1"/>
+<text x="1299.84" y="979.65" font-size="10" style="fill: var(--pill-text)">-107380…</text>
+</g>
+<g data-node="both"><title>errors.merge</title>
+<rect x="1435" y="968" width="40" height="40" rx="2" style="fill: var(--node-fill); stroke: var(--node-stroke); stroke-width: 1"/>
+<text x="1441.46" y="991.28" font-size="9" style="fill: var(--node-title)">merge</text>
+<polygon points="1432,973 1438,976 1432,979 1434,976" style="fill: var(--wire-error)"/>
+<polygon points="1472,973 1478,976 1472,979 1474,976" style="fill: var(--wire-error)"/>
+<polygon points="1432,997 1438,1000 1432,1003 1434,1000" style="fill: var(--wire-error)"/>
+</g>
+<g data-node="message"><title>string.format</title>
+<rect x="531" y="1760" width="40" height="40" rx="2" style="fill: var(--node-fill); stroke: var(--node-stroke); stroke-width: 1"/>
+<text x="534.75" y="1783.28" font-size="9" style="fill: var(--node-title)">format</text>
+<rect x="528" y="1765.9" width="6" height="4.2" style="fill: var(--wire-data)"/>
+<rect x="568" y="1765.9" width="6" height="4.2" style="fill: var(--wire-data)"/>
+<rect x="528" y="1773.9" width="6" height="4.2" style="fill: var(--wire-data)"/>
+<rect x="528" y="1781.9" width="6" height="4.2" style="fill: var(--wire-data)"/>
+<rect x="463.84" y="1761" width="56.16" height="14" rx="7" style="fill: var(--pill-fill); stroke: var(--pill-stroke); stroke-width: 1"/>
+<text x="467.84" y="1771.65" font-size="10" style="fill: var(--pill-text)">&quot;{resou…</text>
+</g>
+<g data-node="port"><title>serial.open</title>
+<rect x="531" y="1824" width="40" height="88" rx="2" style="fill: var(--node-fill)"/>
+<rect x="531" y="1824" width="40" height="12" rx="2" style="fill: var(--band-fill)"/>
+<rect x="531" y="1834" width="40" height="2" style="fill: var(--band-fill)"/>
+<polyline points="531,1836 571,1836" style="fill: none; stroke: var(--node-stroke); stroke-width: 1"/>
+<text x="537.46" y="1833.28" font-size="9" style="fill: var(--band-text)">seri…</text>
+<rect x="531" y="1824" width="40" height="88" rx="2" style="fill: none; stroke: var(--node-stroke); stroke-width: 1"/>
+<text x="540.17" y="1877.28" font-size="9" style="fill: var(--node-title)">open</text>
+<rect x="528" y="1829.9" width="6" height="4.2" style="fill: var(--wire-data)"/>
+<rect x="568" y="1829" width="6" height="6" style="fill: var(--wire-resource)"/>
+<circle cx="531" cy="1840" r="3" style="fill: var(--wire-data)"/>
+<circle cx="531" cy="1848" r="3" style="fill: var(--wire-data)"/>
+<polygon points="528,1853 534,1856 528,1859" style="fill: var(--wire-data)"/>
+<polygon points="528,1861 534,1864 528,1867" style="fill: var(--wire-data)"/>
+<polygon points="528,1869 534,1872 528,1875" style="fill: var(--wire-data)"/>
+<circle cx="531" cy="1880" r="3" style="fill: var(--wire-data)"/>
+<circle cx="531" cy="1888" r="3" style="fill: var(--wire-data)"/>
+<polygon points="528,1901 534,1904 528,1907 530,1904" style="fill: var(--wire-error)"/>
+<polygon points="568,1901 574,1904 568,1907 570,1904" style="fill: var(--wire-error)"/>
+</g>
+<g data-node="e4"><title>handle e3</title>
+<rect x="603" y="1352" width="352" height="600" rx="2" style="fill: var(--frame-fill-4); stroke: var(--wire-error); stroke-width: 1"/>
+<polyline points="615,1364 619.8,1364" style="fill: none; stroke: var(--wire-error); stroke-width: 1.5"/>
+<polyline points="627,1359.2 619.8,1359.2 619.8,1368.8 627,1368.8" style="fill: none; stroke: var(--wire-error); stroke-width: 1.5"/>
+<text x="631" y="1367.65" font-size="10" style="fill: var(--node-title)">handle e3</text>
+<polygon points="600,1901 606,1904 600,1907 602,1904" style="fill: var(--wire-error)"/>
+<rect x="601" y="1721" width="4" height="14" style="fill: var(--wire-data)"/>
+<polygon points="952,1901 958,1904 952,1907 954,1904" style="fill: var(--wire-error)"/>
+<path d="M603 1728 L607 1728 Q611 1728 611 1724 L611 1556 Q611 1552 615 1552 L619 1552" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<path d="M603 1728 L619 1728" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<circle cx="611" cy="1728" r="3" style="fill: var(--wire-data)"/>
+<path d="M939 1448 L943 1448 Q947 1448 947 1452 L947 1900 Q947 1904 951 1904 L955 1904" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
+<path d="M945.6 1453.1 L947 1454.9 L948.4 1453.1 M945.6 1461.1 L947 1462.9 L948.4 1461.1 M945.6 1469.1 L947 1470.9 L948.4 1469.1 M945.6 1477.1 L947 1478.9 L948.4 1477.1 M945.6 1485.1 L947 1486.9 L948.4 1485.1 M945.6 1493.1 L947 1494.9 L948.4 1493.1 M945.6 1501.1 L947 1502.9 L948.4 1501.1 M945.6 1509.1 L947 1510.9 L948.4 1509.1 M945.6 1517.1 L947 1518.9 L948.4 1517.1 M945.6 1525.1 L947 1526.9 L948.4 1525.1 M945.6 1533.1 L947 1534.9 L948.4 1533.1 M945.6 1541.1 L947 1542.9 L948.4 1541.1 M945.6 1549.1 L947 1550.9 L948.4 1549.1 M945.6 1557.1 L947 1558.9 L948.4 1557.1 M945.6 1565.1 L947 1566.9 L948.4 1565.1 M945.6 1573.1 L947 1574.9 L948.4 1573.1 M945.6 1581.1 L947 1582.9 L948.4 1581.1 M945.6 1589.1 L947 1590.9 L948.4 1589.1 M945.6 1597.1 L947 1598.9 L948.4 1597.1 M945.6 1605.1 L947 1606.9 L948.4 1605.1 M945.6 1613.1 L947 1614.9 L948.4 1613.1 M945.6 1621.1 L947 1622.9 L948.4 1621.1 M945.6 1629.1 L947 1630.9 L948.4 1629.1 M945.6 1637.1 L947 1638.9 L948.4 1637.1 M945.6 1645.1 L947 1646.9 L948.4 1645.1 M945.6 1653.1 L947 1654.9 L948.4 1653.1 M945.6 1661.1 L947 1662.9 L948.4 1661.1 M945.6 1669.1 L947 1670.9 L948.4 1669.1 M945.6 1677.1 L947 1678.9 L948.4 1677.1 M945.6 1685.1 L947 1686.9 L948.4 1685.1 M945.6 1693.1 L947 1694.9 L948.4 1693.1 M945.6 1701.1 L947 1702.9 L948.4 1701.1 M945.6 1709.1 L947 1710.9 L948.4 1709.1 M945.6 1717.1 L947 1718.9 L948.4 1717.1 M945.6 1725.1 L947 1726.9 L948.4 1725.1 M945.6 1733.1 L947 1734.9 L948.4 1733.1 M945.6 1741.1 L947 1742.9 L948.4 1741.1 M945.6 1749.1 L947 1750.9 L948.4 1749.1 M945.6 1757.1 L947 1758.9 L948.4 1757.1 M945.6 1765.1 L947 1766.9 L948.4 1765.1 M945.6 1773.1 L947 1774.9 L948.4 1773.1 M945.6 1781.1 L947 1782.9 L948.4 1781.1 M945.6 1789.1 L947 1790.9 L948.4 1789.1 M945.6 1797.1 L947 1798.9 L948.4 1797.1 M945.6 1805.1 L947 1806.9 L948.4 1805.1 M945.6 1813.1 L947 1814.9 L948.4 1813.1 M945.6 1821.1 L947 1822.9 L948.4 1821.1 M945.6 1829.1 L947 1830.9 L948.4 1829.1 M945.6 1837.1 L947 1838.9 L948.4 1837.1 M945.6 1845.1 L947 1846.9 L948.4 1845.1 M945.6 1853.1 L947 1854.9 L948.4 1853.1 M945.6 1861.1 L947 1862.9 L948.4 1861.1 M945.6 1869.1 L947 1870.9 L948.4 1869.1 M945.6 1877.1 L947 1878.9 L948.4 1877.1 M945.6 1885.1 L947 1886.9 L948.4 1885.1 M945.6 1893.1 L947 1894.9 L948.4 1893.1" style="fill: none; stroke: var(--frame-fill-1); stroke-width: 0.9"/>
+<path d="M939 1616 L943 1616 Q947 1616 947 1620 L947 1900 Q947 1904 951 1904 L955 1904" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
+<path d="M945.6 1621.1 L947 1622.9 L948.4 1621.1 M945.6 1629.1 L947 1630.9 L948.4 1629.1 M945.6 1637.1 L947 1638.9 L948.4 1637.1 M945.6 1645.1 L947 1646.9 L948.4 1645.1 M945.6 1653.1 L947 1654.9 L948.4 1653.1 M945.6 1661.1 L947 1662.9 L948.4 1661.1 M945.6 1669.1 L947 1670.9 L948.4 1669.1 M945.6 1677.1 L947 1678.9 L948.4 1677.1 M945.6 1685.1 L947 1686.9 L948.4 1685.1 M945.6 1693.1 L947 1694.9 L948.4 1693.1 M945.6 1701.1 L947 1702.9 L948.4 1701.1 M945.6 1709.1 L947 1710.9 L948.4 1709.1 M945.6 1717.1 L947 1718.9 L948.4 1717.1 M945.6 1725.1 L947 1726.9 L948.4 1725.1 M945.6 1733.1 L947 1734.9 L948.4 1733.1 M945.6 1741.1 L947 1742.9 L948.4 1741.1 M945.6 1749.1 L947 1750.9 L948.4 1749.1 M945.6 1757.1 L947 1758.9 L948.4 1757.1 M945.6 1765.1 L947 1766.9 L948.4 1765.1 M945.6 1773.1 L947 1774.9 L948.4 1773.1 M945.6 1781.1 L947 1782.9 L948.4 1781.1 M945.6 1789.1 L947 1790.9 L948.4 1789.1 M945.6 1797.1 L947 1798.9 L948.4 1797.1 M945.6 1805.1 L947 1806.9 L948.4 1805.1 M945.6 1813.1 L947 1814.9 L948.4 1813.1 M945.6 1821.1 L947 1822.9 L948.4 1821.1 M945.6 1829.1 L947 1830.9 L948.4 1829.1 M945.6 1837.1 L947 1838.9 L948.4 1837.1 M945.6 1845.1 L947 1846.9 L948.4 1845.1 M945.6 1853.1 L947 1854.9 L948.4 1853.1 M945.6 1861.1 L947 1862.9 L948.4 1861.1 M945.6 1869.1 L947 1870.9 L948.4 1869.1 M945.6 1877.1 L947 1878.9 L948.4 1877.1 M945.6 1885.1 L947 1886.9 L948.4 1885.1 M945.6 1893.1 L947 1894.9 L948.4 1893.1" style="fill: none; stroke: var(--frame-fill-1); stroke-width: 0.9"/>
+<path d="M939 1792 L943 1792 Q947 1792 947 1796 L947 1900 Q947 1904 951 1904 L955 1904" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
+<path d="M945.6 1797.1 L947 1798.9 L948.4 1797.1 M945.6 1805.1 L947 1806.9 L948.4 1805.1 M945.6 1813.1 L947 1814.9 L948.4 1813.1 M945.6 1821.1 L947 1822.9 L948.4 1821.1 M945.6 1829.1 L947 1830.9 L948.4 1829.1 M945.6 1837.1 L947 1838.9 L948.4 1837.1 M945.6 1845.1 L947 1846.9 L948.4 1845.1 M945.6 1853.1 L947 1854.9 L948.4 1853.1 M945.6 1861.1 L947 1862.9 L948.4 1861.1 M945.6 1869.1 L947 1870.9 L948.4 1869.1 M945.6 1877.1 L947 1878.9 L948.4 1877.1 M945.6 1885.1 L947 1886.9 L948.4 1885.1 M945.6 1893.1 L947 1894.9 L948.4 1893.1" style="fill: none; stroke: var(--frame-fill-1); stroke-width: 0.9"/>
+<path d="M939 1904 L955 1904" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
+<circle cx="947" cy="1616" r="3" style="fill: var(--wire-error)"/>
+<circle cx="947" cy="1792" r="3" style="fill: var(--wire-error)"/>
+<circle cx="947" cy="1904" r="3" style="fill: var(--wire-error)"/>
+</g>
+<g data-arm="ok">
+<rect x="619" y="1392" width="320" height="88" rx="2" style="fill: var(--frame-fill-4); stroke: var(--wire-error); stroke-width: 1"/>
+<text x="631" y="1407.65" font-size="10" style="fill: var(--ink-muted)">ok</text>
+</g>
+<g data-arm="io.timeout(t)">
+<rect x="619" y="1496" width="320" height="160" rx="2" style="fill: var(--frame-fill-4); stroke: var(--wire-error); stroke-width: 1"/>
+<text x="631" y="1511.65" font-size="10" style="fill: var(--ink-muted)">io.timeout(t)</text>
+</g>
+<g data-arm="serial.port_not_found(t)">
+<rect x="619" y="1672" width="320" height="160" rx="2" style="fill: var(--frame-fill-4); stroke: var(--wire-error); stroke-width: 1"/>
+<text x="631" y="1687.65" font-size="10" style="fill: var(--ink-muted)">serial.port_not_found(t)</text>
+</g>
+<g data-arm="other (other)">
+<rect x="619" y="1848" width="320" height="88" rx="2" style="fill: var(--frame-fill-4); stroke: var(--wire-error); stroke-width: 1"/>
+<text x="631" y="1863.65" font-size="10" style="fill: var(--ink-muted)">other (other)</text>
+</g>
+<g data-arm="ok">
+<polygon points="936,1445 942,1448 936,1451 938,1448" style="fill: var(--wire-error)"/>
+<rect x="858.84" y="1442.18" width="24.04" height="11.64" style="fill: var(--frame-fill-4)"/>
+<text x="862.84" y="1451.65" font-size="10" style="fill: var(--node-title)">e4</text>
+<rect x="882.88" y="1441" width="44.12" height="14" rx="7" style="fill: var(--pill-fill); stroke: var(--pill-stroke); stroke-width: 1"/>
+<text x="886.88" y="1451.65" font-size="10" style="fill: var(--pill-text)">◂ none</text>
+</g>
+<g data-wire="message" data-to="made.message">
+<path d="M619 1552 L771 1552" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+</g>
+<g data-wire="made" data-from="made.err" data-to="both.errs">
+<path d="M811 1568 L816.5 1568 Q822 1568 822 1562.5 L822 1550 Q822 1544 828 1544 L843 1544" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
+<path d="M823.4 1562.9 L822 1561.1 L820.6 1562.9 M823.4 1554.9 L822 1553.1 L820.6 1554.9 M827.1 1545.4 L828.9 1544 L827.1 1542.6 M835.1 1545.4 L836.9 1544 L835.1 1542.6" style="fill: none; stroke: var(--frame-fill-4); stroke-width: 0.9"/>
+</g>
+<g data-wire="t" data-to="both.errs">
+<path d="M619 1616 L683.14 1616 Q689.14 1616 689.14 1622 L689.14 1626 Q689.14 1632 695.14 1632 L824 1632 Q830 1632 830 1626 L830 1574 Q830 1568 836 1568 L843 1568" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
+<path d="M630.1 1617.4 L631.9 1616 L630.1 1614.6 M638.1 1617.4 L639.9 1616 L638.1 1614.6 M646.1 1617.4 L647.9 1616 L646.1 1614.6 M654.1 1617.4 L655.9 1616 L654.1 1614.6 M662.1 1617.4 L663.9 1616 L662.1 1614.6 M670.1 1617.4 L671.9 1616 L670.1 1614.6 M678.1 1617.4 L679.9 1616 L678.1 1614.6 M687.74 1621.1 L689.14 1622.9 L690.54 1621.1 M694.24 1633.4 L696.04 1632 L694.24 1630.6 M702.24 1633.4 L704.04 1632 L702.24 1630.6 M710.24 1633.4 L712.04 1632 L710.24 1630.6 M718.24 1633.4 L720.04 1632 L718.24 1630.6 M726.24 1633.4 L728.04 1632 L726.24 1630.6 M734.24 1633.4 L736.04 1632 L734.24 1630.6 M742.24 1633.4 L744.04 1632 L742.24 1630.6 M750.24 1633.4 L752.04 1632 L750.24 1630.6 M758.24 1633.4 L760.04 1632 L758.24 1630.6 M766.24 1633.4 L768.04 1632 L766.24 1630.6 M774.24 1633.4 L776.04 1632 L774.24 1630.6 M782.24 1633.4 L784.04 1632 L782.24 1630.6 M790.24 1633.4 L792.04 1632 L790.24 1630.6 M798.24 1633.4 L800.04 1632 L798.24 1630.6 M806.24 1633.4 L808.04 1632 L806.24 1630.6 M814.24 1633.4 L816.04 1632 L814.24 1630.6 M822.24 1633.4 L824.04 1632 L822.24 1630.6 M831.4 1626.9 L830 1625.1 L828.6 1626.9 M831.4 1618.9 L830 1617.1 L828.6 1618.9 M831.4 1610.9 L830 1609.1 L828.6 1610.9 M831.4 1602.9 L830 1601.1 L828.6 1602.9 M831.4 1594.9 L830 1593.1 L828.6 1594.9 M831.4 1586.9 L830 1585.1 L828.6 1586.9 M831.4 1578.9 L830 1577.1 L828.6 1578.9 M835.1 1569.4 L836.9 1568 L835.1 1566.6" style="fill: none; stroke: var(--frame-fill-4); stroke-width: 0.9"/>
+<text x="756.56" y="1629" font-size="10" style="fill: var(--ink-muted)">t</text>
+</g>
+<g data-wire="both" data-from="both.err" data-to="yield.0">
+<path d="M883 1544 L888.5 1544 Q894 1544 894 1549.5 L894 1610 Q894 1616 900 1616 L939 1616" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
+<path d="M892.6 1549.1 L894 1550.9 L895.4 1549.1 M892.6 1557.1 L894 1558.9 L895.4 1557.1 M892.6 1565.1 L894 1566.9 L895.4 1565.1 M892.6 1573.1 L894 1574.9 L895.4 1573.1 M892.6 1581.1 L894 1582.9 L895.4 1581.1 M892.6 1589.1 L894 1590.9 L895.4 1589.1 M892.6 1597.1 L894 1598.9 L895.4 1597.1 M892.6 1605.1 L894 1606.9 L895.4 1605.1 M899.1 1617.4 L900.9 1616 L899.1 1614.6 M907.1 1617.4 L908.9 1616 L907.1 1614.6 M915.1 1617.4 L916.9 1616 L915.1 1614.6 M923.1 1617.4 L924.9 1616 L923.1 1614.6 M931.1 1617.4 L932.9 1616 L931.1 1614.6" style="fill: none; stroke: var(--frame-fill-4); stroke-width: 0.9"/>
+</g>
+<g data-arm="io.timeout(t)">
+<polygon points="616,1613 622,1616 616,1619 618,1616" style="fill: var(--wire-error)"/>
+<rect x="623" y="1610.18" width="18.02" height="11.64" style="fill: var(--frame-fill-4)"/>
+<text x="631" y="1619.65" font-size="10" style="fill: var(--node-title)">t</text>
+<rect x="617" y="1545" width="4" height="14" style="fill: var(--wire-data)"/>
+<rect x="622" y="1546.18" width="55.14" height="11.64" style="fill: var(--frame-fill-4)"/>
+<text x="631" y="1555.65" font-size="10" style="fill: var(--node-title)">message</text>
+<polygon points="936,1613 942,1616 936,1619 938,1616" style="fill: var(--wire-error)"/>
+<rect x="910.96" y="1610.18" width="24.04" height="11.64" style="fill: var(--frame-fill-4)"/>
+<text x="914.96" y="1619.65" font-size="10" style="fill: var(--node-title)">e4</text>
+</g>
+<g data-wire="message" data-to="made.message">
+<path d="M619 1728 L771 1728" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+</g>
+<g data-wire="made" data-from="made.err" data-to="both.errs">
+<path d="M811 1744 L816.5 1744 Q822 1744 822 1738.5 L822 1726 Q822 1720 828 1720 L843 1720" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
+<path d="M823.4 1738.9 L822 1737.1 L820.6 1738.9 M823.4 1730.9 L822 1729.1 L820.6 1730.9 M827.1 1721.4 L828.9 1720 L827.1 1718.6 M835.1 1721.4 L836.9 1720 L835.1 1718.6" style="fill: none; stroke: var(--frame-fill-4); stroke-width: 0.9"/>
+</g>
+<g data-wire="t" data-to="both.errs">
+<path d="M619 1792 L683.14 1792 Q689.14 1792 689.14 1798 L689.14 1802 Q689.14 1808 695.14 1808 L824 1808 Q830 1808 830 1802 L830 1750 Q830 1744 836 1744 L843 1744" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
+<path d="M630.1 1793.4 L631.9 1792 L630.1 1790.6 M638.1 1793.4 L639.9 1792 L638.1 1790.6 M646.1 1793.4 L647.9 1792 L646.1 1790.6 M654.1 1793.4 L655.9 1792 L654.1 1790.6 M662.1 1793.4 L663.9 1792 L662.1 1790.6 M670.1 1793.4 L671.9 1792 L670.1 1790.6 M678.1 1793.4 L679.9 1792 L678.1 1790.6 M687.74 1797.1 L689.14 1798.9 L690.54 1797.1 M694.24 1809.4 L696.04 1808 L694.24 1806.6 M702.24 1809.4 L704.04 1808 L702.24 1806.6 M710.24 1809.4 L712.04 1808 L710.24 1806.6 M718.24 1809.4 L720.04 1808 L718.24 1806.6 M726.24 1809.4 L728.04 1808 L726.24 1806.6 M734.24 1809.4 L736.04 1808 L734.24 1806.6 M742.24 1809.4 L744.04 1808 L742.24 1806.6 M750.24 1809.4 L752.04 1808 L750.24 1806.6 M758.24 1809.4 L760.04 1808 L758.24 1806.6 M766.24 1809.4 L768.04 1808 L766.24 1806.6 M774.24 1809.4 L776.04 1808 L774.24 1806.6 M782.24 1809.4 L784.04 1808 L782.24 1806.6 M790.24 1809.4 L792.04 1808 L790.24 1806.6 M798.24 1809.4 L800.04 1808 L798.24 1806.6 M806.24 1809.4 L808.04 1808 L806.24 1806.6 M814.24 1809.4 L816.04 1808 L814.24 1806.6 M822.24 1809.4 L824.04 1808 L822.24 1806.6 M831.4 1802.9 L830 1801.1 L828.6 1802.9 M831.4 1794.9 L830 1793.1 L828.6 1794.9 M831.4 1786.9 L830 1785.1 L828.6 1786.9 M831.4 1778.9 L830 1777.1 L828.6 1778.9 M831.4 1770.9 L830 1769.1 L828.6 1770.9 M831.4 1762.9 L830 1761.1 L828.6 1762.9 M831.4 1754.9 L830 1753.1 L828.6 1754.9 M835.1 1745.4 L836.9 1744 L835.1 1742.6" style="fill: none; stroke: var(--frame-fill-4); stroke-width: 0.9"/>
+<text x="756.56" y="1805" font-size="10" style="fill: var(--ink-muted)">t</text>
+</g>
+<g data-wire="both" data-from="both.err" data-to="yield.0">
+<path d="M883 1720 L888.5 1720 Q894 1720 894 1725.5 L894 1786 Q894 1792 900 1792 L939 1792" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
+<path d="M892.6 1725.1 L894 1726.9 L895.4 1725.1 M892.6 1733.1 L894 1734.9 L895.4 1733.1 M892.6 1741.1 L894 1742.9 L895.4 1741.1 M892.6 1749.1 L894 1750.9 L895.4 1749.1 M892.6 1757.1 L894 1758.9 L895.4 1757.1 M892.6 1765.1 L894 1766.9 L895.4 1765.1 M892.6 1773.1 L894 1774.9 L895.4 1773.1 M892.6 1781.1 L894 1782.9 L895.4 1781.1 M899.1 1793.4 L900.9 1792 L899.1 1790.6 M907.1 1793.4 L908.9 1792 L907.1 1790.6 M915.1 1793.4 L916.9 1792 L915.1 1790.6 M923.1 1793.4 L924.9 1792 L923.1 1790.6 M931.1 1793.4 L932.9 1792 L931.1 1790.6" style="fill: none; stroke: var(--frame-fill-4); stroke-width: 0.9"/>
+</g>
+<g data-arm="serial.port_not_found(t)">
+<polygon points="616,1789 622,1792 616,1795 618,1792" style="fill: var(--wire-error)"/>
+<rect x="623" y="1786.18" width="18.02" height="11.64" style="fill: var(--frame-fill-4)"/>
+<text x="631" y="1795.65" font-size="10" style="fill: var(--node-title)">t</text>
+<rect x="617" y="1721" width="4" height="14" style="fill: var(--wire-data)"/>
+<rect x="622" y="1722.18" width="55.14" height="11.64" style="fill: var(--frame-fill-4)"/>
+<text x="631" y="1731.65" font-size="10" style="fill: var(--node-title)">message</text>
+<polygon points="936,1789 942,1792 936,1795 938,1792" style="fill: var(--wire-error)"/>
+<rect x="910.96" y="1786.18" width="24.04" height="11.64" style="fill: var(--frame-fill-4)"/>
+<text x="914.96" y="1795.65" font-size="10" style="fill: var(--node-title)">e4</text>
+</g>
+<g data-wire="other" data-to="yield.0">
+<path d="M619 1904 L939 1904" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
+<path d="M630.1 1905.4 L631.9 1904 L630.1 1902.6 M638.1 1905.4 L639.9 1904 L638.1 1902.6 M646.1 1905.4 L647.9 1904 L646.1 1902.6 M654.1 1905.4 L655.9 1904 L654.1 1902.6 M662.1 1905.4 L663.9 1904 L662.1 1902.6 M670.1 1905.4 L671.9 1904 L670.1 1902.6 M678.1 1905.4 L679.9 1904 L678.1 1902.6 M686.1 1905.4 L687.9 1904 L686.1 1902.6 M694.1 1905.4 L695.9 1904 L694.1 1902.6 M702.1 1905.4 L703.9 1904 L702.1 1902.6 M710.1 1905.4 L711.9 1904 L710.1 1902.6 M718.1 1905.4 L719.9 1904 L718.1 1902.6 M726.1 1905.4 L727.9 1904 L726.1 1902.6 M734.1 1905.4 L735.9 1904 L734.1 1902.6 M742.1 1905.4 L743.9 1904 L742.1 1902.6 M750.1 1905.4 L751.9 1904 L750.1 1902.6 M758.1 1905.4 L759.9 1904 L758.1 1902.6 M766.1 1905.4 L767.9 1904 L766.1 1902.6 M774.1 1905.4 L775.9 1904 L774.1 1902.6 M782.1 1905.4 L783.9 1904 L782.1 1902.6 M790.1 1905.4 L791.9 1904 L790.1 1902.6 M798.1 1905.4 L799.9 1904 L798.1 1902.6 M806.1 1905.4 L807.9 1904 L806.1 1902.6 M814.1 1905.4 L815.9 1904 L814.1 1902.6 M822.1 1905.4 L823.9 1904 L822.1 1902.6 M830.1 1905.4 L831.9 1904 L830.1 1902.6 M838.1 1905.4 L839.9 1904 L838.1 1902.6 M846.1 1905.4 L847.9 1904 L846.1 1902.6 M854.1 1905.4 L855.9 1904 L854.1 1902.6 M862.1 1905.4 L863.9 1904 L862.1 1902.6 M870.1 1905.4 L871.9 1904 L870.1 1902.6 M878.1 1905.4 L879.9 1904 L878.1 1902.6 M886.1 1905.4 L887.9 1904 L886.1 1902.6 M894.1 1905.4 L895.9 1904 L894.1 1902.6 M902.1 1905.4 L903.9 1904 L902.1 1902.6 M910.1 1905.4 L911.9 1904 L910.1 1902.6 M918.1 1905.4 L919.9 1904 L918.1 1902.6 M926.1 1905.4 L927.9 1904 L926.1 1902.6" style="fill: none; stroke: var(--frame-fill-4); stroke-width: 0.9"/>
+</g>
+<g data-arm="other (other)">
+<polygon points="616,1901 622,1904 616,1907 618,1904" style="fill: var(--wire-error)"/>
+<rect x="623" y="1898.18" width="42.1" height="11.64" style="fill: var(--frame-fill-4)"/>
+<text x="631" y="1907.65" font-size="10" style="fill: var(--node-title)">other</text>
+<polygon points="936,1901 942,1904 936,1907 938,1904" style="fill: var(--wire-error)"/>
+<rect x="910.96" y="1898.18" width="24.04" height="11.64" style="fill: var(--frame-fill-4)"/>
+<text x="914.96" y="1907.65" font-size="10" style="fill: var(--node-title)">e4</text>
+</g>
+<g data-node="s1"><title>Session.Serial</title>
+<rect x="603" y="1288" width="48" height="40" rx="2" style="fill: var(--node-fill); stroke: var(--node-stroke); stroke-width: 1"/>
+<text x="608.04" y="1306.04" font-size="9" style="fill: var(--node-title)">Session</text>
+<text x="610.75" y="1316.52" font-size="9" style="fill: var(--node-title)">Serial</text>
+<rect x="600" y="1293" width="6" height="6" style="fill: var(--wire-resource)"/>
+<rect x="648" y="1293" width="6" height="6" style="fill: var(--wire-resource)"/>
+</g>
+<g data-node="made"><title>errors.make</title>
+<rect x="771" y="1536" width="40" height="40" rx="2" style="fill: var(--node-fill); stroke: var(--node-stroke); stroke-width: 1"/>
+<text x="780.17" y="1559.28" font-size="9" style="fill: var(--node-title)">make</text>
+<circle cx="771" cy="1544" r="3" style="fill: var(--wire-data)"/>
+<rect x="768" y="1549.9" width="6" height="4.2" style="fill: var(--wire-data)"/>
+<polygon points="808,1565 814,1568 808,1571 810,1568" style="fill: var(--wire-error)"/>
+<rect x="703.84" y="1537" width="56.16" height="14" rx="7" style="fill: var(--pill-fill); stroke: var(--pill-stroke); stroke-width: 1"/>
+<text x="707.84" y="1547.65" font-size="10" style="fill: var(--pill-text)">-107380…</text>
+</g>
+<g data-node="both"><title>errors.merge</title>
+<rect x="843" y="1536" width="40" height="40" rx="2" style="fill: var(--node-fill); stroke: var(--node-stroke); stroke-width: 1"/>
+<text x="849.46" y="1559.28" font-size="9" style="fill: var(--node-title)">merge</text>
+<polygon points="840,1541 846,1544 840,1547 842,1544" style="fill: var(--wire-error)"/>
+<polygon points="880,1541 886,1544 880,1547 882,1544" style="fill: var(--wire-error)"/>
+<polygon points="840,1565 846,1568 840,1571 842,1568" style="fill: var(--wire-error)"/>
+</g>
+<g data-node="made"><title>errors.make</title>
+<rect x="771" y="1712" width="40" height="40" rx="2" style="fill: var(--node-fill); stroke: var(--node-stroke); stroke-width: 1"/>
+<text x="780.17" y="1735.28" font-size="9" style="fill: var(--node-title)">make</text>
+<circle cx="771" cy="1720" r="3" style="fill: var(--wire-data)"/>
+<rect x="768" y="1725.9" width="6" height="4.2" style="fill: var(--wire-data)"/>
+<polygon points="808,1741 814,1744 808,1747 810,1744" style="fill: var(--wire-error)"/>
+<rect x="703.84" y="1713" width="56.16" height="14" rx="7" style="fill: var(--pill-fill); stroke: var(--pill-stroke); stroke-width: 1"/>
+<text x="707.84" y="1723.65" font-size="10" style="fill: var(--pill-text)">-107380…</text>
+</g>
+<g data-node="both"><title>errors.merge</title>
+<rect x="843" y="1712" width="40" height="40" rx="2" style="fill: var(--node-fill); stroke: var(--node-stroke); stroke-width: 1"/>
+<text x="849.46" y="1735.28" font-size="9" style="fill: var(--node-title)">merge</text>
+<polygon points="840,1717 846,1720 840,1723 842,1720" style="fill: var(--wire-error)"/>
+<polygon points="880,1717 886,1720 880,1723 882,1720" style="fill: var(--wire-error)"/>
+<polygon points="840,1741 846,1744 840,1747 842,1744" style="fill: var(--wire-error)"/>
 </g>
 </svg>

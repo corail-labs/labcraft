@@ -24,7 +24,7 @@ pub const LITERAL_BYTES: usize = 4096;
 mod flow;
 
 use labcraft_check::places::library_named;
-pub use labcraft_check::places::{Base, Family, family};
+pub use labcraft_check::places::{Base, Family, Holds, family};
 
 /// A terminal of a node, as the drawing needs it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -501,6 +501,8 @@ pub struct Builder<'a> {
     callees: HashMap<CalleeKey, Rc<Callee<'a>>>,
     /// The type before each conversion that `check` puts where a line binds a value (spec 3.3), by the target.
     converted: HashMap<Id, TyId>,
+    /// Which types hold a resource, found once for the drawing.
+    holds: Holds,
 }
 
 impl<'a> Builder<'a> {
@@ -509,7 +511,18 @@ impl<'a> Builder<'a> {
         let own = declared.map_or("", |library| library.name.as_str());
         let own_id = declared.map(|library| library.id);
         let converted = file.resolved.coercions().iter().map(|coercion| (coercion.at, coercion.from)).collect();
-        Builder { checked, file, names, own, own_id, fold: false, appearance: crate::Appearance::default(), callees: HashMap::new(), converted }
+        Builder {
+            checked,
+            file,
+            names,
+            own,
+            own_id,
+            fold: false,
+            appearance: crate::Appearance::default(),
+            callees: HashMap::new(),
+            converted,
+            holds: Holds::default(),
+        }
     }
 
     /// Folds the constructions whose fields are all constants, as the viewer does by default (notation 3.1).
@@ -1096,7 +1109,7 @@ impl<'a> Builder<'a> {
         Terminal {
             name,
             ty,
-            family: family(self.types(), &self.checked.libraries, ty),
+            family: family(self.types(), &self.checked.libraries, ty, &self.holds),
             unit: unit(self.types(), ty),
             constant,
             literal: None,

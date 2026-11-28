@@ -77,8 +77,16 @@ fn run_on(bench: &Bench, sim: &str, settings: Settings) -> RunEnd {
 fn run_controlled(bench: &Bench, sim: &str, settings: Settings, control: &mut dyn Control) -> RunEnd {
     let file = simulation::read(sim, 64).unwrap();
     let simulations = file.judge(&[&Visa as &dyn NativeLibrary]).unwrap();
-    let visa = bench.checked.libraries.iter().find(|library| library.name == "visa").unwrap();
-    let natives = [Native { libraries: &[visa.id], native: &Visa, simulation: simulations.first().and_then(Option::as_ref) }];
+    // The library of the native and its sub-libraries (`visa.sim`), as the engine gives them (architecture.md 10.6).
+    let name = Visa.name();
+    let visa: Vec<_> = bench
+        .checked
+        .libraries
+        .iter()
+        .filter(|library| library.name == name || library.name.strip_prefix(name).is_some_and(|rest| rest.starts_with('.')))
+        .map(|library| library.id)
+        .collect();
+    let natives = [Native { libraries: &visa, native: &Visa, simulation: simulations.first().and_then(Option::as_ref) }];
     let given = Run {
         program: &bench.program,
         names: &bench.names,

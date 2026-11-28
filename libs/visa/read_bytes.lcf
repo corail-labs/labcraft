@@ -1,0 +1,69 @@
+labcraft 1
+
+use bytes
+use errors
+use net
+use serial
+use visa.sim
+
+/// Reads exactly `count` bytes, as they are; `io.timeout` if they do not all come, and nothing is taken.
+/// One call of the transport, within the timeout of the session. `visa.invalid_session` on `Closed`; `io.timeout` and
+/// `io.closed` with the codes of VISA, the error of the transport in their `others`. An error received on `err` passes
+/// on, and nothing is read.
+fn read_bytes(
+    session: Session,
+    count: i32,
+    err: error = none,
+) -> (data: bytes, session: Session, err: error) {
+    taken, kept, failed = handle err {
+        ok => {
+            d, s, e1 = match session {
+                Session.Closed => {
+                    closed = errors.make(visa.invalid_session, code: -1073807346, message: "the session is not open: it was never opened, or its open failed")
+                    empty = bytes.from_string("")
+                    yield (empty, session, closed)
+                }
+                Session.Tcp(connection) => {
+                    d1, c, e2 = net.read(connection, count)
+                    s1 = Session.Tcp(c)
+                    yield (d1, s1, e2)
+                }
+                Session.Serial(port) => {
+                    d1, p, e2 = serial.read(port, count)
+                    s1 = Session.Serial(p)
+                    yield (d1, s1, e2)
+                }
+                Session.Simulated(instrument) => {
+                    d1, i, e2 = visa.sim.read(instrument, count)
+                    s1 = Session.Simulated(i)
+                    yield (d1, s1, e2)
+                }
+            }
+            // An error of `visa.sim` or of `Closed` already has its code of VISA, and passes on.
+            e3 = handle e1 {
+                ok => yield none
+                code -1073807339 (t) => yield t
+                code -1073807194 (c) => yield c
+                io.timeout(t) => {
+                    made = errors.make(io.timeout, code: -1073807339, message: "the bytes asked for did not all come within the timeout of the session")
+                    both = errors.merge(made, t)
+                    yield both
+                }
+                io.closed(c) => {
+                    made = errors.make(io.closed, code: -1073807194, message: "the session is closed")
+                    both = errors.merge(made, c)
+                    yield both
+                }
+                _(other) => yield other
+            }
+            yield (d, s, e3)
+        }
+        _(received) => {
+            nothing = bytes.from_string("")
+            yield (nothing, session, received)
+        }
+    }
+    data = taken
+    session = kept
+    err = failed
+}

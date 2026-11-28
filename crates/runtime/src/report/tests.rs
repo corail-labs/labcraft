@@ -111,6 +111,63 @@ fn a_report_writes_each_value_against_its_type() {
     assert!(text.ends_with(r#","check":{}}"#), "{text}");
 }
 
+/// commands.md 7: the `callers` of a resource still open are written as those of the origin of an error, and a list of 70,
+/// past 64, keeps its length and its first 16, as section 5 cuts an array. The resource is given to the end by hand: the
+/// program opens none.
+#[test]
+fn the_callers_of_a_resource_left_open_are_cut_as_a_list() {
+    use std::sync::Arc;
+
+    use crate::native::HandleInfo;
+    use crate::run::Resource;
+    use crate::value::{Handle, Place};
+
+    let files = [("f.lcf", "labcraft 1\n\nfn f() -> (x: i32) {\n    x = 1\n}\n")];
+    let mut names = Interner::new();
+    let (checked, program) = checked(&files, &mut names);
+    let given = Run {
+        program: &program,
+        names: &names,
+        files: &checked.files,
+        natives: &[],
+        inputs: vec![],
+        settings: Settings::default(),
+        context: Context::default(),
+    };
+    let mut end = run(given, &mut Still, &mut Unobserved);
+    let place = |line: u64| Place { function: Arc::from("g"), node: Arc::from("c"), file: Arc::from("g.lcf"), line };
+    let resource = |callers: Vec<Place>, callers_len: usize| Resource {
+        handle: Handle { library: 0, number: 1 },
+        info: Some(HandleInfo { kind: "port", designates: "COM3".to_owned(), open: true }),
+        function: labcraft_ir::FunctionId(0),
+        node: None,
+        origin: None,
+        callers: callers.into(),
+        callers_len,
+        released: false,
+        leaked: false,
+    };
+    // A run keeps only the callers that show: the first 16 of 70.
+    end.resources = vec![resource(vec![place(4), place(9)], 2), resource((1..=16).map(place).collect(), 70)];
+    let text = report_of(&end, &checked, &program, &names);
+    let caller = |line: u64| format!("{{\"function\":\"g\",\"node\":\"c\",\"file\":\"g.lcf\",\"line\":{line}}}");
+    let two = format!("\"callers\":[{},{}]}}", caller(4), caller(9));
+    let head: Vec<String> = (1..=16).map(caller).collect();
+    let cut = format!("\"callers\":{{\"$len\":70,\"$head\":[{}]}}}}", head.join(","));
+    assert!(text.contains(&two), "{text}");
+    assert!(text.contains(&cut), "{text}");
+    assert!(!text.contains(r#""leaked":[],"truncated":true"#), "{text}");
+
+    // 1,000 resources, each with 64 callers of 700 bytes or so: about 45 MB of callers, which share 256 KiB (`CALLERS_MAX`).
+    // Past it, a list is the mark of a cut, and `resources` says `truncated`; the report stays far below its bound.
+    let long = |line: u64| Place { function: Arc::from("f".repeat(200)), node: Arc::from("n".repeat(500)), file: Arc::from("g.lcf"), line };
+    end.resources = (0..1000).map(|_| resource((1..=64).map(long).collect(), 64)).collect();
+    let text = report_of(&end, &checked, &program, &names);
+    assert!(text.contains(r#""leaked":[],"truncated":true}"#), "{}", text.get(..2000).unwrap());
+    assert!(text.contains(r#""callers":{"$cut":true}}"#));
+    assert!(text.len() < 2 << 20, "{}", text.len());
+}
+
 /// commands.md 2: a report stays within its bound however many outputs the function has, and says it was cut; the status
 /// and the clock, which are never cut, are still there. Each of the 200 outputs holds 64 strings of 1,000 tabs, which JSON
 /// writes as 2,000 bytes each: about 128 KiB per value, cut to 64 KiB, so about 13 MB without the bound of 1 MiB given.

@@ -1,0 +1,12 @@
+# A multimeter under a real name, described as SIM::DMM0 is in dmm-230V.toml.
+[[visa.instrument]]
+resource = "TCPIP0::10.0.0.5::5025::SOCKET"
+idn = "SIM,DMM,0,1.0"
+
+[visa.instrument.measure]
+"MEAS:VOLT:DC?" = "voltage"
+
+[visa.instrument.quantity.voltage]
+value = 230.0
+noise = 0.05
+seed = 1

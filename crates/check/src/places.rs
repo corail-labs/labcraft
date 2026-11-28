@@ -4,6 +4,7 @@
 //! the first free place from the top, the `err` pair on the last place. The block grows down by two places while its
 //! places do not hold its terminals.
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet, VecDeque};
 
 use labcraft_format::block::{DEFAULT_TOP, MAX_PLACES, Place, Section, odd_when_middle, place_number, read as read_section};
@@ -51,8 +52,13 @@ impl Family {
     }
 }
 
+/// Which types hold a resource, each found once and kept: a drawing asks the family of every terminal and every wire, so
+/// a type is walked once per drawing (or per check), not once per question.
+#[derive(Debug, Default)]
+pub struct Holds(RefCell<HashMap<TyId, bool>>);
+
 /// The family of a type (notation 4.1).
-pub fn family(types: &TypeTable, libraries: &[DeclaredLibrary], ty: TyId) -> Family {
+pub fn family(types: &TypeTable, libraries: &[DeclaredLibrary], ty: TyId, holds: &Holds) -> Family {
     let mut dimensions: u8 = 0;
     let mut current = ty;
     for _ in 0..64 {
@@ -67,6 +73,8 @@ pub fn family(types: &TypeTable, libraries: &[DeclaredLibrary], ty: TyId) -> Fam
                 current = *element;
                 continue;
             }
+            // A struct or a variant that holds a resource is a resource too (spec 8.1), drawn as one.
+            Ty::Struct(_) | Ty::Enum(_) if holds_resource(types, libraries, current, holds) => Base::Session,
             Ty::Struct(_) | Ty::Waveform(_) => Base::Struct,
             Ty::Enum(_) => Base::Enum,
             Ty::Queue(_) | Ty::Ref(_) => Base::Session,
@@ -86,6 +94,59 @@ pub fn family(types: &TypeTable, libraries: &[DeclaredLibrary], ty: TyId) -> Fam
         return Family { base, dimensions };
     }
     Family { base: Base::Unknown, dimensions }
+}
+
+/// A type to look at, or one whose parts were all looked at.
+enum Visit {
+    Enter(TyId),
+    Leave(TyId, Vec<TyId>),
+}
+
+/// Whether a value of this type holds one of the resource family (notation 4.1: an opaque type, a `ref<T>`, a
+/// `queue<T>`), at any depth: a struct or a variant that holds a resource is a resource too (spec 8.1). Without recursion,
+/// so a chain of declared types as long as a library allows does not overflow the stack; each type is walked once for
+/// `holds`, whatever the order of its fields, and a type met again on its own path (a cycle) holds nothing through it.
+fn holds_resource(types: &TypeTable, libraries: &[DeclaredLibrary], ty: TyId, holds: &Holds) -> bool {
+    let mut known = holds.0.borrow_mut();
+    let mut path = HashSet::new();
+    let mut stack = vec![Visit::Enter(ty)];
+    while let Some(visit) = stack.pop() {
+        match visit {
+            Visit::Enter(at) => {
+                if known.contains_key(&at) || !path.insert(at) {
+                    continue;
+                }
+                let parts: Vec<TyId> = match types.get(at) {
+                    Ty::Queue(_) | Ty::Ref(_) => Vec::new(),
+                    Ty::Named { library, name } => match library_named(libraries, *library).and_then(|library| library.types.get(name)) {
+                        Some(declared) if !declared.opaque && declared.definition != at => vec![declared.definition],
+                        _ => Vec::new(),
+                    },
+                    Ty::Struct(fields) => fields.iter().map(|(_, field)| *field).collect(),
+                    Ty::Enum(variants) => variants.iter().flat_map(|variant| variant.values.iter().copied()).collect(),
+                    Ty::Array { element, .. } => vec![*element],
+                    _ => Vec::new(),
+                };
+                // `Leave` below its parts, so that it comes once they are all known.
+                let enter: Vec<Visit> = parts.iter().map(|part| Visit::Enter(*part)).collect();
+                stack.push(Visit::Leave(at, parts));
+                stack.extend(enter);
+            }
+            Visit::Leave(at, parts) => {
+                let own = match types.get(at) {
+                    Ty::Queue(_) | Ty::Ref(_) => true,
+                    Ty::Named { library, name } => {
+                        library_named(libraries, *library).and_then(|library| library.types.get(name)).is_some_and(|declared| declared.opaque)
+                    }
+                    _ => false,
+                };
+                let held = own || parts.iter().any(|part| known.get(part) == Some(&true));
+                known.insert(at, held);
+                path.remove(&at);
+            }
+        }
+    }
+    known.get(&ty) == Some(&true)
 }
 
 /// The library of an id among those declared.
@@ -136,8 +197,9 @@ pub fn signed<'n>(
     types: &TypeTable,
     libraries: &[DeclaredLibrary],
     values: Option<&[u32]>,
+    holds: &Holds,
 ) -> (Vec<Signed<'n>>, Vec<Signed<'n>>, HashSet<String>) {
-    let slot = |name: Name, ty: TyId, anchor: bool| Signed { name: names.resolve(name), ty, family: family(types, libraries, ty), anchor };
+    let slot = |name: Name, ty: TyId, anchor: bool| Signed { name: names.resolve(name), ty, family: family(types, libraries, ty, holds), anchor };
     let mut counts = values.unwrap_or_default().iter();
     let mut inputs = Vec::with_capacity(function.params.len());
     for param in &function.params {
@@ -681,5 +743,55 @@ fn is_pair<T: Slot>(input: Option<&T>, output: Option<&T>) -> bool {
                 && (input.ty() == output.ty() || (input.family() == Family::ERROR && output.family() == Family::ERROR))
         }
         _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    /// A struct of two fields of the struct below it, 40 levels deep, with no resource: about 2^40 paths, 41 types. Walked
+    /// path by path it would never end; each type looked at once, it ends at once. A `ref` at the bottom is found.
+    #[test]
+    fn a_tree_of_structs_that_shares_its_parts_is_walked_once_per_type() {
+        let mut names = Interner::new();
+        let (a, b) = (names.intern("a"), names.intern("b"));
+        let mut types = TypeTable::new(256);
+        let tree = |types: &mut TypeTable, bottom: Ty| {
+            let mut ty = types.intern(bottom).unwrap();
+            for _ in 0..40 {
+                ty = types.intern(Ty::Struct(vec![(a, ty), (b, ty)])).unwrap();
+            }
+            ty
+        };
+        let plain = tree(&mut types, Ty::Bool);
+        assert!(!holds_resource(&types, &[], plain, &Holds::default()));
+        assert_eq!(family(&types, &[], plain, &Holds::default()).base, Base::Struct);
+        let held = tree(&mut types, Ty::Ref(TyId::ERROR));
+        assert!(holds_resource(&types, &[], held, &Holds::default()));
+    }
+
+    /// A struct that holds a resource 100 levels down and also in a field of its own is a resource, whichever field comes
+    /// first, and the cache gives the same answer to the second question.
+    #[test]
+    fn a_resource_deep_down_is_found_whatever_the_order_of_the_fields() {
+        let mut names = Interner::new();
+        let (a, b, c) = (names.intern("a"), names.intern("b"), names.intern("c"));
+        let mut types = TypeTable::new(256);
+        let reference = types.intern(Ty::Ref(TyId::ERROR)).unwrap();
+        let t = types.intern(Ty::Struct(vec![(c, reference)])).unwrap();
+        let mut deep = t;
+        for _ in 0..100 {
+            deep = types.intern(Ty::Struct(vec![(a, deep)])).unwrap();
+        }
+        let holds = Holds::default();
+        for fields in [vec![(a, deep), (b, t)], vec![(b, t), (a, deep)]] {
+            let s = types.intern(Ty::Struct(fields)).unwrap();
+            assert!(holds_resource(&types, &[], s, &Holds::default()));
+            assert!(holds_resource(&types, &[], s, &holds));
+            assert_eq!(family(&types, &[], s, &holds).base, Base::Session);
+        }
     }
 }

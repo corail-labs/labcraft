@@ -16,6 +16,14 @@ fn main() {
     }
     writeln!(out, "pub static PROGRAMS: &[Embedded] = &[{}];", embedded(&root, &programs)).unwrap();
 
+    // The manifests of these folders, which say what their libraries mark `always` and declare as resources.
+    let mut manifests = Vec::new();
+    for folder in ["examples", "libs", "docs/rfc"] {
+        walk_with(&root.join(folder), &mut manifests, "toml");
+    }
+    manifests.retain(|path| path.file_name().is_some_and(|name| name == "labcraft.toml"));
+    writeln!(out, "pub static MANIFESTS: &[Embedded] = &[{}];", embedded(&root, &manifests)).unwrap();
+
     // The text form of the IR of each function of `PROGRAMS` (`docs/ir.md`, section 8).
     let snapshots = root.join("tests/harness/snapshots");
     println!("cargo::rerun-if-changed={}", snapshots.display());

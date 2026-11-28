@@ -1,9 +1,100 @@
 labcraft 1
 
-/// Opens a session on a resource (`SIM::…`: a simulated instrument).
-extern rust(crate: "labcraft-visa", function: "open")
+use array
+use core
+use errors
+use net
+use serial
+use string
+use visa.sim
+
+/// Opens a session on the instrument with that name; on any failure, the session is `Closed`.
+/// `resolve` says where the name goes in this run, then its transport opens, and keeps `timeout` for each of its reads
+/// and writes. `visa.resource_not_found` if nothing answers to the name within `timeout`, the error of the transport
+/// in its `others`. An error received on `err` passes on, and nothing opens.
 fn open(
     resource: string,
     timeout: duration = 2 s,
     err: error = none,
-) -> (session: Session, err: error)
+) -> (session: Session, err: error) {
+    opened, failed = handle err {
+        ok => {
+            route, e1 = resolve(resource)
+            s, e2 = match route {
+                // A failed `resolve` gives the first variant, whose open it skips: its error passes on.
+                Route.Simulated(name) => {
+                    instrument, e3 = visa.sim.open(name, timeout, err: e1)
+                    s1 = Session.Simulated(instrument)
+                    yield (s1, e3)
+                }
+                Route.Tcp(address) => {
+                    host = address.host
+                    // An IPv6 address is written in brackets in the endpoint (io.md 2).
+                    parts = string.split(host, ":")
+                    count = array.len(parts)
+                    port = address.port
+                    connection, e3 = net.connect(host, port, timeout)
+                    s1 = Session.Tcp(connection)
+                    v6 = core.gt(count, 1)
+                    shown = match v6 {
+                        true => {
+                            bracketed = string.format("[{host}]", host: host)
+                            yield bracketed
+                        }
+                        false => yield host
+                    }
+                    message = string.format("{resource}: nothing answers at tcp:{host}:{port}", resource: resource, host: shown, port: port)
+                    e4 = handle e3 {
+                        ok => yield none
+                        io.timeout(t) => {
+                            made = errors.make(visa.resource_not_found, code: -1073807343, message: message)
+                            both = errors.merge(made, t)
+                            yield both
+                        }
+                        net.host_not_found(t) => {
+                            made = errors.make(visa.resource_not_found, code: -1073807343, message: message)
+                            both = errors.merge(made, t)
+                            yield both
+                        }
+                        net.connection_refused(t) => {
+                            made = errors.make(visa.resource_not_found, code: -1073807343, message: message)
+                            both = errors.merge(made, t)
+                            yield both
+                        }
+                        _(other) => yield other
+                    }
+                    yield (s1, e4)
+                }
+                Route.Serial(name) => {
+                    message = string.format("{resource}: nothing answers at serial:{port}", resource: resource, port: name)
+                    port, e3 = serial.open(name, timeout: timeout)
+                    e4 = handle e3 {
+                        ok => yield none
+                        io.timeout(t) => {
+                            made = errors.make(visa.resource_not_found, code: -1073807343, message: message)
+                            both = errors.merge(made, t)
+                            yield both
+                        }
+                        serial.port_not_found(t) => {
+                            made = errors.make(visa.resource_not_found, code: -1073807343, message: message)
+                            both = errors.merge(made, t)
+                            yield both
+                        }
+                        _(other) => yield other
+                    }
+                    s1 = Session.Serial(port)
+                    yield (s1, e4)
+                }
+            }
+            // On any failure the session is `Closed`, never a handle that was not opened.
+            kept = handle e2 {
+                ok => yield s
+                _ => yield Session.Closed
+            }
+            yield (kept, e2)
+        }
+        _(received) => yield (Session.Closed, received)
+    }
+    session = opened
+    err = failed
+}

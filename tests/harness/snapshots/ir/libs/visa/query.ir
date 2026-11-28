@@ -1,2 +1,4 @@
 fn visa.query(session: Session, command: string, err: error = none) -> (text: string, session: Session, err: error)
-  native query  skip(err: 2)
+  region (session, command, err) -> (answer, s2, e2)
+    0 s1, e1 = call visa.write(session, command, err)  runs
+    1 answer, s2, e2 = call visa.read(s1, e1)  runs

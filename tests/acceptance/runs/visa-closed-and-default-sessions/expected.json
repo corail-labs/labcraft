@@ -1,0 +1,82 @@
+{
+  "how": "`d` is `visa.Session.Closed`, the default value of the enum, a session never opened (libs/visa/Session.lct; spec A.3). `visa.write(d, \"*RST\")` runs its body (spec 7.2): `err` is `none`, so its arm `ok` runs, `bytes.slice` of `*RST` from 3 gives no error (spec A.2), and the `match` takes `Session.Closed`, whose `errors.make` at the node `closed`, line 33 of `<labcraft>/visa/write.lcf`, makes `visa.invalid_session`, code -1073807346, with the message written there; the `handle` that follows passes it on by its arm `_` (libs/visa/write.lcf; README, \"Errors and their codes\"; simulation.md 6). Its caller is the node `d2`, line 16 (commands.md 5 for `origin`, 8 for the name of a node), and nothing merges it, so `others` is empty (spec 7.4): that is `never_opened`. `visa.close(d2)`, on `Closed`, yields the `err` it receives, `none`: `close_of_never_opened` is `null` (libs/visa/close.lcf). `visa.open` of SIM::DMM0, which dmm-230V.toml defines, opens a `visa.sim.instrument` with no error and takes no time (README, \"Where a name goes\"; simulation.md 2, no `latency_ms`), and `visa.close(s, err: e1)` closes it through `visa.sim.close`, `none`, so `err` is `null`. `visa.write(s, \"*RST\", err: e2)` gets `none`, so it calls `visa.sim.write` on that handle, now closed: it gives `io.closed`, code -1073807194 (README, \"Simulation: `visa.sim`\" and \"Errors and their codes\"; simulation.md 6), made at the node `i`, line 47 of `<labcraft>/visa/write.lcf`, under the caller node `s2`, line 20, and passed on unchanged by the arm `code -1073807194` of the `handle`: that is `after_close`; its message is written by the native body, which no document gives, so it is not asserted. Its session passes through (spec 7.2), and `visa.close(s2)` of a closed handle succeeds and does nothing: `second_close` is `null` (simulation.md 6). `err` is `none`, so the status is `ok`, with no `error` (spec 8.2; commands.md 7). One resource was opened and closed (architecture.md 10, resources of the transports). No command reached the instrument, so `instruments` is absent (commands.md 7) and not asserted. Nothing takes time: the run ends at 0 ms. Every `err` output is wired and the two calls on `s` are ordered by `e2`, so the check finds nothing (spec 7.5, 8.1; cli.md 3, 6.1).",
+  "status": "ok",
+  "outputs": [
+    {
+      "name": "after_close",
+      "type": "error",
+      "value": {
+        "category": "io.closed",
+        "code": -1073807194,
+        "origin": {
+          "function": "visa.write",
+          "node": "i",
+          "file": "<labcraft>/visa/write.lcf",
+          "line": 47,
+          "callers": [
+            {
+              "function": "sessions",
+              "node": "s2",
+              "file": "tests/acceptance/runs/visa-closed-and-default-sessions/sessions.lcf",
+              "line": 20
+            }
+          ]
+        },
+        "others": []
+      }
+    },
+    {
+      "name": "second_close",
+      "type": "error",
+      "value": null
+    },
+    {
+      "name": "never_opened",
+      "type": "error",
+      "value": {
+        "category": "visa.invalid_session",
+        "code": -1073807346,
+        "message": "the session is not open: it was never opened, or its open failed",
+        "origin": {
+          "function": "visa.write",
+          "node": "closed",
+          "file": "<labcraft>/visa/write.lcf",
+          "line": 33,
+          "callers": [
+            {
+              "function": "sessions",
+              "node": "d2",
+              "file": "tests/acceptance/runs/visa-closed-and-default-sessions/sessions.lcf",
+              "line": 16
+            }
+          ]
+        },
+        "others": []
+      }
+    },
+    {
+      "name": "close_of_never_opened",
+      "type": "error",
+      "value": null
+    },
+    {
+      "name": "err",
+      "type": "error",
+      "value": null
+    }
+  ],
+  "clock": {
+    "simulated_ms": 0.0
+  },
+  "resources": {
+    "opened": 1,
+    "open": [],
+    "leaked": []
+  },
+  "check": {
+    "summary": {
+      "errors": 0
+    },
+    "diagnostics": []
+  }
+}

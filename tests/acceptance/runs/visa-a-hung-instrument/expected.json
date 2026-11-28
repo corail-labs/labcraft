@@ -1,0 +1,147 @@
+{
+  "how": "hang.toml gives SIM::DMM0 no latency, `WAIT?` in `faults.timeout` and `hang_ms = 500`; `voltage` is 230.0 with no noise, so every read gives 230.0 (simulation.md 2, 3, 5; `python tests/acceptance/runs/noise.py 0 230 0 1`). `visa.open` opens the session at 0 ms with a timeout of 1 s, which each read keeps (libs/visa/README.md, Functions and Sessions). The session goes in a line, so the commands come in the order of the program (spec 5.3). The first `scpi.query_f64` sends `MEAS:VOLT:DC?`, handled at 0 ms, before 500 ms: it answers `230.000000` (simulation.md 4, point 4), read at once, the f64 230.0. `visa.query(s2, \"WAIT?\")` is handled at 0 ms: a query of `faults.timeout` gets no answer (simulation.md 4, point 1), so its read waits the timeout of the session and fails at 1000 ms with `io.timeout`, code -1073807339 (simulation.md 6). That error comes from `visa.sim.read_until` with its code of VISA, so the arm `code -1073807339` of `visa.read` passes it on unchanged (libs/visa/read.lcf; spec 7.3): its origin is the node `d`, line 35 of `<labcraft>/visa/read.lcf`, called by `answer`, line 10 of `<labcraft>/visa/query.lcf`, then by `w`, line 10 of hung.lcf (commands.md 5 and 8); `waited` holds it. The second `scpi.query_f64` gets `e2`, `none`, and sends `MEAS:VOLT:DC?` at 1000 ms, at or after `hang_ms`: the instrument does nothing with it, so its read fails at 2000 ms with `io.timeout` (simulation.md 4, A hung instrument), whose origin is `d` of `visa.read` under `answer` of `visa.query`, `text` of `scpi.query_f64` (line 12 of `<labcraft>/scpi/query_f64.lcf`) and `s4`, line 11 of hung.lcf. `string.to_f64` is skipped and gives 0.0 (spec 7.2). The messages are the simulator's and are not asserted; nothing is merged, so `others` is empty (spec 7.4). `visa.sim.close` is `always`, so the session is closed and `visa.close` passes on the error it receives (README; spec 7.2): `err` holds the second timeout, so the status is `error` and `error` repeats it (spec 7.5, 8.2; commands.md 7). Each command is listed when the instrument handled it, with no latency, and a query never answered has the answer `null` (commands.md 7). The run ends at 2000 ms. Every `err` output is read and the session goes in a line, so the check finds nothing (spec 7.5, 8.1).",
+  "status": "error",
+  "outputs": [
+    {
+      "name": "first",
+      "type": "f64",
+      "value": 230.0
+    },
+    {
+      "name": "waited",
+      "type": "error",
+      "value": {
+        "category": "io.timeout",
+        "code": -1073807339,
+        "origin": {
+          "function": "visa.read",
+          "node": "d",
+          "file": "<labcraft>/visa/read.lcf",
+          "line": 35,
+          "callers": [
+            {
+              "function": "visa.query",
+              "node": "answer",
+              "file": "<labcraft>/visa/query.lcf",
+              "line": 10
+            },
+            {
+              "function": "hung",
+              "node": "w",
+              "file": "tests/acceptance/runs/visa-a-hung-instrument/hung.lcf",
+              "line": 10
+            }
+          ]
+        },
+        "others": []
+      }
+    },
+    {
+      "name": "second",
+      "type": "f64",
+      "value": 0.0
+    },
+    {
+      "name": "err",
+      "type": "error",
+      "value": {
+        "category": "io.timeout",
+        "code": -1073807339,
+        "origin": {
+          "function": "visa.read",
+          "node": "d",
+          "file": "<labcraft>/visa/read.lcf",
+          "line": 35,
+          "callers": [
+            {
+              "function": "visa.query",
+              "node": "answer",
+              "file": "<labcraft>/visa/query.lcf",
+              "line": 10
+            },
+            {
+              "function": "scpi.query_f64",
+              "node": "text",
+              "file": "<labcraft>/scpi/query_f64.lcf",
+              "line": 12
+            },
+            {
+              "function": "hung",
+              "node": "s4",
+              "file": "tests/acceptance/runs/visa-a-hung-instrument/hung.lcf",
+              "line": 11
+            }
+          ]
+        },
+        "others": []
+      }
+    }
+  ],
+  "error": {
+    "category": "io.timeout",
+    "code": -1073807339,
+    "origin": {
+      "function": "visa.read",
+      "node": "d",
+      "file": "<labcraft>/visa/read.lcf",
+      "line": 35,
+      "callers": [
+        {
+          "function": "visa.query",
+          "node": "answer",
+          "file": "<labcraft>/visa/query.lcf",
+          "line": 10
+        },
+        {
+          "function": "scpi.query_f64",
+          "node": "text",
+          "file": "<labcraft>/scpi/query_f64.lcf",
+          "line": 12
+        },
+        {
+          "function": "hung",
+          "node": "s4",
+          "file": "tests/acceptance/runs/visa-a-hung-instrument/hung.lcf",
+          "line": 11
+        }
+      ]
+    },
+    "others": []
+  },
+  "clock": {
+    "simulated_ms": 2000.0
+  },
+  "resources": {
+    "opened": 1,
+    "open": [],
+    "leaked": []
+  },
+  "instruments": [
+    {
+      "resource": "SIM::DMM0",
+      "commands": [
+        {
+          "t_ms": 0.0,
+          "sent": "MEAS:VOLT:DC?",
+          "answer": "230.000000"
+        },
+        {
+          "t_ms": 0.0,
+          "sent": "WAIT?",
+          "answer": null
+        },
+        {
+          "t_ms": 1000.0,
+          "sent": "MEAS:VOLT:DC?",
+          "answer": null
+        }
+      ]
+    }
+  ],
+  "check": {
+    "summary": {
+      "errors": 0
+    },
+    "diagnostics": []
+  }
+}

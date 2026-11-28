@@ -281,11 +281,10 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <polyline points="987,588 1027,588" style="fill: none; stroke: var(--node-stroke); stroke-width: 1"/>
 <text x="996.17" y="585.28" font-size="9" style="fill: var(--band-text)">visa</text>
 <rect x="987" y="576" width="40" height="40" rx="2" style="fill: none; stroke: var(--node-stroke); stroke-width: 1"/>
-<text x="993.46" y="598.37" font-size="9" style="fill: var(--node-title)">close</text>
+<text x="993.46" y="605.28" font-size="9" style="fill: var(--node-title)">close</text>
 <rect x="984" y="581" width="6" height="6" style="fill: var(--wire-resource)"/>
 <polygon points="984,605 990,608 984,611 986,608" style="fill: var(--wire-error)"/>
 <polygon points="1024,605 1030,608 1024,611 1026,608" style="fill: var(--wire-error)"/>
-<text x="1003.99" y="611.65" font-size="10" style="fill: var(--node-title)">▴</text>
 </g>
 <g data-node="mean_a"><title>core.div</title>
 <use href="#outline-0" x="987" y="480" style="fill: var(--rgb-64748B-64748B); stroke: var(--node-stroke); stroke-width: 1"/>
@@ -408,11 +407,10 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <polyline points="987,428 1027,428" style="fill: none; stroke: var(--node-stroke); stroke-width: 1"/>
 <text x="996.17" y="425.28" font-size="9" style="fill: var(--band-text)">visa</text>
 <rect x="987" y="416" width="40" height="40" rx="2" style="fill: none; stroke: var(--node-stroke); stroke-width: 1"/>
-<text x="993.46" y="438.37" font-size="9" style="fill: var(--node-title)">close</text>
+<text x="993.46" y="445.28" font-size="9" style="fill: var(--node-title)">close</text>
 <rect x="984" y="421" width="6" height="6" style="fill: var(--wire-resource)"/>
 <polygon points="984,445 990,448 984,451 986,448" style="fill: var(--wire-error)"/>
 <polygon points="1024,445 1030,448 1024,451 1026,448" style="fill: var(--wire-error)"/>
-<text x="1003.99" y="451.65" font-size="10" style="fill: var(--node-title)">▴</text>
 </g>
 <g data-node="err"><title>errors.merge</title>
 <rect x="1059" y="528" width="40" height="40" rx="2" style="fill: var(--node-fill); stroke: var(--node-stroke); stroke-width: 1"/>
@@ -574,11 +572,11 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <rect x="75.12" y="576" width="56.16" height="16" rx="3" style="fill: var(--probe-fill); stroke: var(--probe-stroke); stroke-width: 1"/>
 <text x="79.12" y="587.65" font-size="10" style="fill: var(--node-title)">0.1 s</text>
 </g>
-<g data-value="dmm_a"><title>{&quot;opaque&quot;:&quot;visa.Session&quot;,&quot;resource&quot;:&quot;SIM::DMM0&quot;,&quot;open&quot;:true}</title>
+<g data-value="dmm_a"><title>{&quot;visa.Session.Simulated&quot;:[{&quot;opaque&quot;:&quot;visa.sim.instrument&quot;,&quot;resource&quot;:&quot;SIM::DMM0&quot;,&quot;open&quot;:true}]}</title>
 <rect x="335" y="564" width="62.18" height="16" rx="3" style="fill: var(--probe-fill); stroke: var(--probe-stroke); stroke-width: 1"/>
 <text x="339" y="575.65" font-size="10" style="fill: var(--node-title)">SIM::DMM0</text>
 </g>
-<g data-value="dmm_b"><title>{&quot;opaque&quot;:&quot;visa.Session&quot;,&quot;resource&quot;:&quot;SIM::DMM1&quot;,&quot;open&quot;:true}</title>
+<g data-value="dmm_b"><title>{&quot;visa.Session.Simulated&quot;:[{&quot;opaque&quot;:&quot;visa.sim.instrument&quot;,&quot;resource&quot;:&quot;SIM::DMM1&quot;,&quot;open&quot;:true}]}</title>
 <rect x="335" y="500" width="62.18" height="16" rx="3" style="fill: var(--probe-fill); stroke: var(--probe-stroke); stroke-width: 1"/>
 <text x="339" y="511.65" font-size="10" style="fill: var(--node-title)">SIM::DMM1</text>
 </g>

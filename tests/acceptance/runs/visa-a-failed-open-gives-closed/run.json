@@ -1,0 +1,5 @@
+{
+  "function": "failed_open",
+  "folder": "tests/acceptance/runs/visa-a-failed-open-gives-closed",
+  "sim": "<labcraft>/visa/sim/dmm-230V.toml"
+}

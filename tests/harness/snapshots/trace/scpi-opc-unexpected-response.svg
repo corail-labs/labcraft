@@ -149,11 +149,10 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <polyline points="339,164 379,164" style="fill: none; stroke: var(--node-stroke); stroke-width: 1"/>
 <text x="348.17" y="161.28" font-size="9" style="fill: var(--band-text)">visa</text>
 <rect x="339" y="152" width="40" height="40" rx="2" style="fill: none; stroke: var(--node-stroke); stroke-width: 1"/>
-<text x="345.46" y="174.37" font-size="9" style="fill: var(--node-title)">close</text>
+<text x="345.46" y="181.28" font-size="9" style="fill: var(--node-title)">close</text>
 <rect x="336" y="157" width="6" height="6" style="fill: var(--wire-resource)"/>
 <polygon points="336,181 342,184 336,187 338,184" style="fill: var(--wire-error)"/>
 <polygon points="376,181 382,184 376,187 378,184" style="fill: var(--wire-error)"/>
-<text x="355.99" y="187.65" font-size="10" style="fill: var(--node-title)">▴</text>
 <text x="339" y="145.83" font-size="10" style="fill: var(--ink-muted)">#close_a:</text>
 </g>
 <g data-node="e6"><title>visa.close</title>
@@ -163,11 +162,10 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <polyline points="339,84.36 379,84.36" style="fill: none; stroke: var(--node-stroke); stroke-width: 1"/>
 <text x="348.17" y="81.64" font-size="9" style="fill: var(--band-text)">visa</text>
 <rect x="339" y="72.36" width="40" height="40" rx="2" style="fill: none; stroke: var(--node-stroke); stroke-width: 1"/>
-<text x="345.46" y="94.73" font-size="9" style="fill: var(--node-title)">close</text>
+<text x="345.46" y="101.64" font-size="9" style="fill: var(--node-title)">close</text>
 <rect x="336" y="77.36" width="6" height="6" style="fill: var(--wire-resource)"/>
 <polygon points="336,101.36 342,104.36 336,107.36 338,104.36" style="fill: var(--wire-error)"/>
 <polygon points="376,101.36 382,104.36 376,107.36 378,104.36" style="fill: var(--wire-error)"/>
-<text x="355.99" y="108.01" font-size="10" style="fill: var(--node-title)">▴</text>
 <text x="339" y="66.19" font-size="10" style="fill: var(--ink-muted)">#close_b:</text>
 </g>
 <g data-node="e7"><title>errors.merge</title>
@@ -187,6 +185,30 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <rect x="241.98" y="69" width="73.02" height="14" rx="7" style="fill: var(--probe-fill); stroke: var(--wire-error); stroke-width: 1"/>
 <text x="245.98" y="79.28" font-size="9" style="fill: var(--wire-error)">scpi.unexpe…</text>
 </g>
+<g>
+<rect x="339" y="152" width="40" height="40" rx="2" style="fill: var(--node-fill); opacity: 0.6"/>
+<polyline points="339,160.49 347.49,152" style="fill: none; stroke: var(--ink-muted); stroke-width: 0.75"/>
+<polyline points="339,168.98 355.98,152" style="fill: none; stroke: var(--ink-muted); stroke-width: 0.75"/>
+<polyline points="339,177.47 364.47,152" style="fill: none; stroke: var(--ink-muted); stroke-width: 0.75"/>
+<polyline points="339,185.96 372.96,152" style="fill: none; stroke: var(--ink-muted); stroke-width: 0.75"/>
+<polyline points="341.45,192 379,154.45" style="fill: none; stroke: var(--ink-muted); stroke-width: 0.75"/>
+<polyline points="349.94,192 379,162.94" style="fill: none; stroke: var(--ink-muted); stroke-width: 0.75"/>
+<polyline points="358.43,192 379,171.43" style="fill: none; stroke: var(--ink-muted); stroke-width: 0.75"/>
+<polyline points="366.92,192 379,179.92" style="fill: none; stroke: var(--ink-muted); stroke-width: 0.75"/>
+<polyline points="375.41,192 379,188.41" style="fill: none; stroke: var(--ink-muted); stroke-width: 0.75"/>
+</g>
+<g>
+<rect x="339" y="72.36" width="40" height="40" rx="2" style="fill: var(--node-fill); opacity: 0.6"/>
+<polyline points="339,80.85 347.49,72.36" style="fill: none; stroke: var(--ink-muted); stroke-width: 0.75"/>
+<polyline points="339,89.34 355.98,72.36" style="fill: none; stroke: var(--ink-muted); stroke-width: 0.75"/>
+<polyline points="339,97.83 364.47,72.36" style="fill: none; stroke: var(--ink-muted); stroke-width: 0.75"/>
+<polyline points="339,106.32 372.96,72.36" style="fill: none; stroke: var(--ink-muted); stroke-width: 0.75"/>
+<polyline points="341.45,112.36 379,74.81" style="fill: none; stroke: var(--ink-muted); stroke-width: 0.75"/>
+<polyline points="349.94,112.36 379,83.3" style="fill: none; stroke: var(--ink-muted); stroke-width: 0.75"/>
+<polyline points="358.43,112.36 379,91.79" style="fill: none; stroke: var(--ink-muted); stroke-width: 0.75"/>
+<polyline points="366.92,112.36 379,100.28" style="fill: none; stroke: var(--ink-muted); stroke-width: 0.75"/>
+<polyline points="375.41,112.36 379,108.77" style="fill: none; stroke: var(--ink-muted); stroke-width: 0.75"/>
+</g>
 <g data-value="first"><title>&quot;SIM::DEV0&quot;</title>
 <rect x="69.1" y="128" width="86.27" height="16" rx="3" style="fill: var(--probe-fill); stroke: var(--probe-stroke); stroke-width: 1"/>
 <text x="73.1" y="139.65" font-size="10" style="fill: var(--node-title)">&quot;SIM::DEV0&quot;</text>
@@ -195,15 +217,15 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <rect x="75.12" y="152" width="86.27" height="16" rx="3" style="fill: var(--probe-fill); stroke: var(--probe-stroke); stroke-width: 1"/>
 <text x="79.12" y="163.65" font-size="10" style="fill: var(--node-title)">&quot;SIM::DEV1&quot;</text>
 </g>
-<g data-value="a"><title>{&quot;opaque&quot;:&quot;visa.Session&quot;,&quot;resource&quot;:&quot;SIM::DEV0&quot;,&quot;open&quot;:true}</title>
+<g data-value="a"><title>{&quot;visa.Session.Simulated&quot;:[{&quot;opaque&quot;:&quot;visa.sim.instrument&quot;,&quot;resource&quot;:&quot;SIM::DEV0&quot;,&quot;open&quot;:true}]}</title>
 </g>
-<g data-value="a2"><title>{&quot;opaque&quot;:&quot;visa.Session&quot;,&quot;resource&quot;:&quot;SIM::DEV0&quot;,&quot;open&quot;:true}</title>
+<g data-value="a2"><title>{&quot;visa.Session.Simulated&quot;:[{&quot;opaque&quot;:&quot;visa.sim.instrument&quot;,&quot;resource&quot;:&quot;SIM::DEV0&quot;,&quot;open&quot;:true}]}</title>
 </g>
 <g data-value="e2"><title>{&quot;category&quot;:&quot;scpi.unexpected_response&quot;,&quot;code&quot;:0,&quot;message&quot;:&quot;*OPC? answered \&quot;done\&quot;, not 1&quot;,&quot;origin&quot;:{&quot;function&quot;:&quot;scpi.wait_complete&quot;,&quot;node&quot;:&quot;e3&quot;,&quot;file&quot;:&quot;&lt;labcraft&gt;/scpi/wait_complete.lcf&quot;,&quot;line&quot;:17,&quot;…</title>
 </g>
-<g data-value="b"><title>{&quot;opaque&quot;:&quot;visa.Session&quot;,&quot;resource&quot;:&quot;SIM::DEV1&quot;,&quot;open&quot;:true}</title>
+<g data-value="b"><title>{&quot;visa.Session.Simulated&quot;:[{&quot;opaque&quot;:&quot;visa.sim.instrument&quot;,&quot;resource&quot;:&quot;SIM::DEV1&quot;,&quot;open&quot;:true}]}</title>
 </g>
-<g data-value="b2"><title>{&quot;opaque&quot;:&quot;visa.Session&quot;,&quot;resource&quot;:&quot;SIM::DEV1&quot;,&quot;open&quot;:true}</title>
+<g data-value="b2"><title>{&quot;visa.Session.Simulated&quot;:[{&quot;opaque&quot;:&quot;visa.sim.instrument&quot;,&quot;resource&quot;:&quot;SIM::DEV1&quot;,&quot;open&quot;:true}]}</title>
 </g>
 <g data-value="e5"><title>{&quot;category&quot;:&quot;scpi.unexpected_response&quot;,&quot;code&quot;:0,&quot;message&quot;:&quot;*OPC? answered \&quot;0\&quot;, not 1&quot;,&quot;origin&quot;:{&quot;function&quot;:&quot;scpi.wait_complete&quot;,&quot;node&quot;:&quot;e3&quot;,&quot;file&quot;:&quot;&lt;labcraft&gt;/scpi/wait_complete.lcf&quot;,&quot;line&quot;:17,&quot;cal…</title>
 </g>

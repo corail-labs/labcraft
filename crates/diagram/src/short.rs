@@ -336,9 +336,33 @@ fn object(raw: &str, ty: &str) -> Option<Short> {
         && value.trim_start().starts_with('[')
         && !ty.starts_with("struct")
     {
+        // A variant that holds one opaque value is shown by it, so a `visa.Session` by its resource (notation 6.1).
+        if let Some((1, false, Some(only))) = elements(value)
+            && is_opaque(only)
+        {
+            return object(only, "");
+        }
         return Short::plain(format!("{}(\u{2026})", cut(key, 40)));
     }
     Short::plain("{\u{2026}}".to_owned())
+}
+
+/// Whether a value is an opaque one, an object with the key `opaque` (commands.md 5).
+fn is_opaque(raw: &str) -> bool {
+    let mut scanner = Scanner::new(raw, DEPTH);
+    if scanner.begin_object().is_err() {
+        return false;
+    }
+    let mut first = true;
+    while let Ok(Some(key)) = scanner.key(&mut first) {
+        if key == "opaque" {
+            return true;
+        }
+        if scanner.value().is_err() {
+            return false;
+        }
+    }
+    false
 }
 
 /// `1.5+2i`, with its unit.
@@ -417,8 +441,13 @@ mod tests {
         );
         assert_eq!(text(r#"{"low":"220.0 V","high":"240.0 V"}"#, "Limits"), "{\u{2026}}");
         // A session by its resource; another opaque value by its type; a function by its name.
-        assert_eq!(text(r#"{"opaque":"visa.Session","resource":"SIM::DMM0","open":true}"#, "visa.Session"), "SIM::DMM0");
-        assert_eq!(text(r#"{"opaque":"visa.Session","resource":"SIM::DMM0","open":false}"#, "visa.Session"), "SIM::DMM0 (closed)");
+        assert_eq!(text(r#"{"opaque":"visa.sim.instrument","resource":"SIM::DMM0","open":true}"#, "visa.sim.instrument"), "SIM::DMM0");
+        assert_eq!(text(r#"{"opaque":"serial.port","resource":"COM3","open":false}"#, "serial.port"), "COM3 (closed)");
+        // A variant that holds one opaque value, as a `visa.Session` does, by that value; one with no value by its name.
+        let session = r#"{"visa.Session.Simulated":[{"opaque":"visa.sim.instrument","resource":"SIM::DMM0","open":false}]}"#;
+        assert_eq!(text(session, "visa.Session"), "SIM::DMM0 (closed)");
+        assert_eq!(text(r#""visa.Session.Closed""#, "visa.Session"), "visa.Session.Closed");
+        assert_eq!(text(r#"{"Held.Two":[{"opaque":"net.connection","open":true},1]}"#, "Held"), "Held.Two(\u{2026})");
         assert_eq!(text(r#"{"opaque":"queue"}"#, "queue[f64]"), "\u{27E8}queue\u{27E9}");
         assert_eq!(text(r#"{"function":"scale"}"#, "fn(f64) -> f64"), "\u{192} scale");
         // An error that carries none shows nothing; one that carries an error, its category.

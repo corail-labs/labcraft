@@ -1,0 +1,59 @@
+labcraft 1
+
+use errors
+use serial
+use visa.sim
+
+/// Gives a serial session other settings, by `serial.configure`, without closing its port.
+/// A simulated instrument with an `ASRL` name takes them with no effect, judged as `serial.open` judges them;
+/// `io.unsupported` on any other session, `visa.invalid_session` on `Closed`, `io.closed` with the code of VISA on a
+/// closed port. An error received on `err` passes on, and nothing changes.
+fn set_serial(
+    session: Session,
+    baud: u32 = 9600,
+    data_bits: u8 = 8,
+    parity: serial.Parity = serial.Parity.None,
+    stop_bits: serial.StopBits = serial.StopBits.One,
+    flow: serial.Flow = serial.Flow.None,
+    err: error = none,
+) -> (session: Session, err: error) {
+    set, failed = handle err {
+        ok => {
+            s, e1 = match session {
+                Session.Closed => {
+                    closed = errors.make(visa.invalid_session, code: -1073807346, message: "the session is not open: it was never opened, or its open failed")
+                    yield (session, closed)
+                }
+                Session.Tcp(connection) => {
+                    other = errors.make(io.unsupported, message: "`set_serial` needs a serial session; this one is TCP")
+                    yield (session, other)
+                }
+                Session.Serial(port) => {
+                    p, e2 = serial.configure(port, baud, data_bits, parity, stop_bits, flow)
+                    s1 = Session.Serial(p)
+                    yield (s1, e2)
+                }
+                Session.Simulated(instrument) => {
+                    i, e2 = visa.sim.set_serial(instrument, baud, data_bits, parity, stop_bits, flow)
+                    s1 = Session.Simulated(i)
+                    yield (s1, e2)
+                }
+            }
+            // An error of `visa.sim` already has its code of VISA, and passes on.
+            e3 = handle e1 {
+                ok => yield none
+                code -1073807194 (c) => yield c
+                io.closed(c) => {
+                    made = errors.make(io.closed, code: -1073807194, message: "the session is closed")
+                    both = errors.merge(made, c)
+                    yield both
+                }
+                _(other) => yield other
+            }
+            yield (s, e3)
+        }
+        _(received) => yield (session, received)
+    }
+    session = set
+    err = failed
+}

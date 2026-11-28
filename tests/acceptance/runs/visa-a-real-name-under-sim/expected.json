@@ -1,0 +1,65 @@
+{
+  "how": "Under `--sim` every name goes to `visa.sim` (libs/visa/README.md, \"Where a name goes\"; io.md 3): `visa.resolve` gives `Route.Simulated` with the name as given, and `visa.sim.open` (libs/visa/open.lcf, line 26) finds the instrument of bench.toml whose resource is `TCPIP0::10.0.0.5::5025::SOCKET` (simulation.md 2), with no latency. `scpi.query_f64` calls `visa.query`, whose `visa.write` sends `MEAS:VOLT:DC?` followed by `\\n`, which the instrument reads as `MEAS:VOLT:DC?` (README, \"Text, bytes and termination\"; simulation.md 4), handled at 0 ms; it reads the quantity `voltage` for the first time: seed 1 gives g = 1.4243480905156507, so the answer is `230.071217` (simulation.md 3 and 4; `noise.py 1 230 0.05 1`). `visa.read` takes it without its `\\n`, and `string.to_f64` gives the f64 230.071217, written with the fewest digits that read back (commands.md 5). `visa.close` closes it and `e3` is `none`, so `err` is `null`. The second `visa.open` has no order with the first chain (spec 8): its name is in no instrument of the file, so `visa.sim.open` fails with `visa.resource_not_found`, code -1073807343, after the timeout of the open, 2 s (simulation.md 6; io.md 3: a real name the file does not describe is not found, never the hardware). It is made at the node `instrument` (named by its first output, commands.md 8), line 26 of `<labcraft>/visa/open.lcf`, called by the node `t`, line 11 of real_name.lcf; it passes unchanged through the arm and the `handle` that gives `Session.Closed`, and `visa.close` of `Closed` yields the error it receives (libs/visa/close.lcf), so `missing` holds it, with nothing merged (spec 7.4). Its message is not given by the documents, so it is not asserted. The status follows only the `err` output (spec 7.5, 8.2; commands.md 7), which is `none`: `ok`. One resource was opened and closed; the failed open opened none. Only the first instrument received a command, listed under the resource of the file (README, \"Simulation: `visa.sim`\"; commands.md 7). The branches overlap on the simulated clock, so the run ends at 2000 ms (spec 8). The folder checks with no error and no warning: every `err` output is wired and the two sessions are two resources (spec 7.5, 8.1; cli.md 6.1).",
+  "status": "ok",
+  "outputs": [
+    {
+      "name": "voltage",
+      "type": "f64",
+      "value": 230.071217
+    },
+    {
+      "name": "missing",
+      "type": "error",
+      "value": {
+        "category": "visa.resource_not_found",
+        "code": -1073807343,
+        "origin": {
+          "function": "visa.open",
+          "node": "instrument",
+          "file": "<labcraft>/visa/open.lcf",
+          "line": 26,
+          "callers": [
+            {
+              "function": "real_name",
+              "node": "t",
+              "file": "tests/acceptance/runs/visa-a-real-name-under-sim/real_name.lcf",
+              "line": 11
+            }
+          ]
+        },
+        "others": []
+      }
+    },
+    {
+      "name": "err",
+      "type": "error",
+      "value": null
+    }
+  ],
+  "clock": {
+    "simulated_ms": 2000.0
+  },
+  "resources": {
+    "opened": 1,
+    "open": [],
+    "leaked": []
+  },
+  "instruments": [
+    {
+      "resource": "TCPIP0::10.0.0.5::5025::SOCKET",
+      "commands": [
+        {
+          "t_ms": 0.0,
+          "sent": "MEAS:VOLT:DC?",
+          "answer": "230.071217"
+        }
+      ]
+    }
+  ],
+  "check": {
+    "summary": {
+      "errors": 0
+    },
+    "diagnostics": []
+  }
+}

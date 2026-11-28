@@ -1,0 +1,64 @@
+{
+  "how": "Deterministic mode, no `mode` given (commands.md 6.4). `visa.open(\"SIM::DMM0\", err: err)` receives `none`, so its arm `ok` runs: under `--sim` `visa.resolve` gives `Route.Simulated(\"SIM::DMM0\")`, and the node `instrument`, line 26 of `<labcraft>/visa/open.lcf`, calls the native `visa.sim.open`, which finds SIM::DMM0 in dmm-230V.toml and opens a `visa.sim.instrument` with no error; an open takes no time, only commands take `latency_ms`, which the file does not give (libs/visa/README.md, \"Where a name goes\"; simulation.md 2; libs/visa/open.lcf). The session is `Session.Simulated(instrument)`, kept by the `handle e2` arm `ok`, and `err` is `none`, so the status is `ok` with no `error` (spec 7.2, 8.2; commands.md 7). Outputs in the order of the signature: `session`, of type `visa.Session`, shown as an enumeration with values whose handle is an opaque value, never closed so `open` is true (commands.md 5; README, \"Functions\"), and `err`, `null`. Resources: the program opened one, the `visa.sim.instrument` that visa.sim declares as a resource (libs/visa/sim/labcraft.toml; spec 8.1), and nothing closes it, so it is still open at the end and listed in `open`; no abort, so `leaked` is empty (commands.md 7, `resources`; spec 8.2). Its entry, in the order commands.md 7 lists the fields: `type` `visa.sim.instrument`; `resource` `SIM::DMM0`, the name as the program gave it; where it was opened, for a session of `visa` the node in `<labcraft>/visa/open.lcf`: function `visa.open`, node `instrument`, its first output (commands.md 8), file `<labcraft>/visa/open.lcf` (cli.md 1); its `callers`, innermost first, as for `origin` (commands.md 5): the one call that led there, the node `s` of `left_open`, whose statement starts on line 7 of the case file, path from the root of the project, which is the repository (commands.md 2; tests/acceptance/README.md). Its `span` is that of the statement of the node, as for `fault` (commands.md 7, rows `resources` and `fault`): `instrument, e3 = visa.sim.open(name, timeout, err: e1)`, from its start, line 26, column 21 after its indentation of twenty spaces, to its exclusive end after the `)`, line 26, column 75, columns counting code points from 1 (cli.md 4.2; counted with a script on the file). No command reached the instrument, so `instruments` is absent (commands.md 7) and not asserted. Nothing waits: the simulated clock stays at 0 ms (spec 8). The `err` of the call is wired to the output, so the check finds nothing (cli.md 6.1, LC4101 in 6.6).",
+  "status": "ok",
+  "outputs": [
+    {
+      "name": "session",
+      "type": "visa.Session",
+      "value": {
+        "visa.Session.Simulated": [
+          {
+            "opaque": "visa.sim.instrument",
+            "resource": "SIM::DMM0",
+            "open": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "err",
+      "type": "error",
+      "value": null
+    }
+  ],
+  "clock": {
+    "simulated_ms": 0.0
+  },
+  "resources": {
+    "opened": 1,
+    "open": [
+      {
+        "type": "visa.sim.instrument",
+        "resource": "SIM::DMM0",
+        "function": "visa.open",
+        "node": "instrument",
+        "file": "<labcraft>/visa/open.lcf",
+        "span": {
+          "start": {
+            "line": 26,
+            "column": 21
+          },
+          "end": {
+            "line": 26,
+            "column": 75
+          }
+        },
+        "callers": [
+          {
+            "function": "left_open",
+            "node": "s",
+            "file": "tests/acceptance/runs/visa-a-session-left-open/left_open.lcf",
+            "line": 7
+          }
+        ]
+      }
+    ],
+    "leaked": []
+  },
+  "check": {
+    "summary": {
+      "errors": 0
+    },
+    "diagnostics": []
+  }
+}

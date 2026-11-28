@@ -152,11 +152,10 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <polyline points="635,172 675,172" style="fill: none; stroke: var(--node-stroke); stroke-width: 1"/>
 <text x="644.17" y="169.28" font-size="9" style="fill: var(--band-text)">visa</text>
 <rect x="635" y="160" width="40" height="40" rx="2" style="fill: none; stroke: var(--node-stroke); stroke-width: 1"/>
-<text x="641.46" y="182.37" font-size="9" style="fill: var(--node-title)">close</text>
+<text x="641.46" y="189.28" font-size="9" style="fill: var(--node-title)">close</text>
 <rect x="632" y="165" width="6" height="6" style="fill: var(--wire-resource)"/>
 <polygon points="632,189 638,192 632,195 634,192" style="fill: var(--wire-error)"/>
 <polygon points="672,189 678,192 672,195 674,192" style="fill: var(--wire-error)"/>
-<text x="651.99" y="195.65" font-size="10" style="fill: var(--node-title)">▴</text>
 <text x="635" y="153.83" font-size="10" style="fill: var(--ink-muted)">#close:</text>
 </g>
 <g data-node="session"><title>visa.open</title>
@@ -195,7 +194,7 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <rect x="490" y="92" width="14.02" height="16" rx="3" style="fill: var(--probe-fill); stroke: var(--probe-stroke); stroke-width: 1"/>
 <text x="494" y="103.65" font-size="10" style="fill: var(--node-title)">1</text>
 </g>
-<g data-value="dmm"><title>{&quot;opaque&quot;:&quot;visa.Session&quot;,&quot;resource&quot;:&quot;SIM::DMM0&quot;,&quot;open&quot;:true}</title>
+<g data-value="dmm"><title>{&quot;visa.Session.Simulated&quot;:[{&quot;opaque&quot;:&quot;visa.sim.instrument&quot;,&quot;resource&quot;:&quot;SIM::DMM0&quot;,&quot;open&quot;:true}]}</title>
 <rect x="488" y="148" width="62.18" height="16" rx="3" style="fill: var(--probe-fill); stroke: var(--probe-stroke); stroke-width: 1"/>
 <text x="492" y="159.65" font-size="10" style="fill: var(--node-title)">SIM::DMM0</text>
 </g>
@@ -203,7 +202,7 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <rect x="234" y="92" width="14.02" height="16" rx="3" style="fill: var(--probe-fill); stroke: var(--probe-stroke); stroke-width: 1"/>
 <text x="238" y="103.65" font-size="10" style="fill: var(--node-title)">0</text>
 </g>
-<g data-value="session"><title>{&quot;opaque&quot;:&quot;visa.Session&quot;,&quot;resource&quot;:&quot;SIM::DMM0&quot;,&quot;open&quot;:true}</title>
+<g data-value="session"><title>{&quot;visa.Session.Simulated&quot;:[{&quot;opaque&quot;:&quot;visa.sim.instrument&quot;,&quot;resource&quot;:&quot;SIM::DMM0&quot;,&quot;open&quot;:true}]}</title>
 <rect x="407" y="148" width="62.18" height="16" rx="3" style="fill: var(--probe-fill); stroke: var(--probe-stroke); stroke-width: 1"/>
 <text x="411" y="159.65" font-size="10" style="fill: var(--node-title)">SIM::DMM0</text>
 </g>
@@ -213,7 +212,7 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <rect x="383" y="100" width="14.02" height="16" rx="3" style="fill: var(--probe-fill); stroke: var(--probe-stroke); stroke-width: 1"/>
 <text x="387" y="111.65" font-size="10" style="fill: var(--node-title)">1</text>
 </g>
-<g data-value="dmm2"><title>{&quot;opaque&quot;:&quot;visa.Session&quot;,&quot;resource&quot;:&quot;SIM::DMM0&quot;,&quot;open&quot;:true}</title>
+<g data-value="dmm2"><title>{&quot;visa.Session.Simulated&quot;:[{&quot;opaque&quot;:&quot;visa.sim.instrument&quot;,&quot;resource&quot;:&quot;SIM::DMM0&quot;,&quot;open&quot;:true}]}</title>
 </g>
 <g data-value="voltage"><title>230.071217</title>
 </g>

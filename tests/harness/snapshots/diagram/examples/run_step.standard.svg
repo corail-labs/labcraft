@@ -8,14 +8,11 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <rect x="19" y="16" width="1368" height="376" rx="2" style="fill: none; stroke: var(--frame-stroke); stroke-width: 1"/>
 <text x="31" y="31.65" font-size="10" style="fill: var(--node-title)">fn run_step</text>
 <g data-wire="bench" data-from="fn.bench" data-to="e1.bank e2.source v.dmm">
-<path d="M19 312 L195 312" style="fill: none; stroke: var(--wire-data); stroke-width: 4"/>
-<path d="M19 312 L195 312" style="fill: none; stroke: var(--canvas-fill); stroke-width: 1.6"/>
-<path d="M117.18 312 L117.18 262 Q117.18 256 123.18 256 L312 256 Q318 256 318 262 L318 306 Q318 312 324 312 L403 312" style="fill: none; stroke: var(--wire-data); stroke-width: 4"/>
-<path d="M117.18 312 L117.18 262 Q117.18 256 123.18 256 L312 256 Q318 256 318 262 L318 306 Q318 312 324 312 L403 312" style="fill: none; stroke: var(--canvas-fill); stroke-width: 1.6"/>
-<path d="M318 256 L536 256 Q542 256 542 250 L542 246 Q542 240 548 240 L627 240" style="fill: none; stroke: var(--wire-data); stroke-width: 4"/>
-<path d="M318 256 L536 256 Q542 256 542 250 L542 246 Q542 240 548 240 L627 240" style="fill: none; stroke: var(--canvas-fill); stroke-width: 1.6"/>
-<circle cx="117.18" cy="312" r="3" style="fill: var(--wire-data)"/>
-<circle cx="318" cy="256" r="3" style="fill: var(--wire-data)"/>
+<path d="M19 312 L195 312" style="fill: none; stroke: var(--wire-resource); stroke-width: 2.5"/>
+<path d="M117.18 312 L117.18 262 Q117.18 256 123.18 256 L312 256 Q318 256 318 262 L318 306 Q318 312 324 312 L403 312" style="fill: none; stroke: var(--wire-resource); stroke-width: 2.5"/>
+<path d="M318 256 L536 256 Q542 256 542 250 L542 246 Q542 240 548 240 L627 240" style="fill: none; stroke: var(--wire-resource); stroke-width: 2.5"/>
+<circle cx="117.18" cy="312" r="3" style="fill: var(--wire-resource)"/>
+<circle cx="318" cy="256" r="3" style="fill: var(--wire-resource)"/>
 <rect x="133.86" y="305" width="50.14" height="14" rx="7" style="fill: var(--pill-fill); stroke: var(--pill-stroke); stroke-width: 1"/>
 <text x="137.86" y="315.65" font-size="10" style="fill: var(--pill-text)">.relays</text>
 <rect x="341.86" y="305" width="50.14" height="14" rx="7" style="fill: var(--pill-fill); stroke: var(--pill-stroke); stroke-width: 1"/>
@@ -96,8 +93,7 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <text x="783" y="357" font-size="10" style="fill: var(--ink-muted)">e3</text>
 </g>
 <g>
-<circle cx="19" cy="312" r="3" style="fill: var(--node-fill); stroke: var(--wire-data); stroke-width: 1.5"/>
-<circle cx="19" cy="312" r="1.5" style="fill: var(--wire-data)"/>
+<rect x="16" y="309" width="6" height="6" style="fill: var(--wire-resource)"/>
 <rect x="23" y="306.18" width="42.1" height="11.64" style="fill: var(--canvas-fill)"/>
 <text x="31" y="315.65" font-size="10" style="fill: var(--node-title)">bench</text>
 <circle cx="19" cy="336" r="3" style="fill: var(--node-fill); stroke: var(--wire-data); stroke-width: 1.5"/>

@@ -1,0 +1,4 @@
+labcraft 1
+
+/// A simulated instrument of the simulation file, opened by its resource name: a handle, not the instrument.
+type instrument = opaque

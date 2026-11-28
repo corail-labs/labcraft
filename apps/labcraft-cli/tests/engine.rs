@@ -61,16 +61,20 @@ fn functions_list_writes_visa_and_scpi_as_appendix_a_does() {
         open["signature"],
         "fn visa.open(resource: string, timeout: duration = 2 s, err: error = none) -> (session: visa.Session, err: error)"
     );
-    assert_eq!(open["doc"], "Opens a session on a resource (`SIM::…`: a simulated instrument).");
+    // The first line of its documentation comment (`libs/visa/open.lcf`).
+    assert_eq!(open["doc"], "Opens a session on the instrument with that name; on any failure, the session is `Closed`.");
     assert_eq!(
         open["categories"],
-        json!(["io.closed", "io.timeout", "io.unsupported", "visa.invalid_session", "visa.resource_not_found"]),
+        json!(["io.closed", "io.invalid_text", "io.timeout", "io.unsupported", "visa.invalid_session", "visa.resource_not_found"]),
         "the categories of its manifest"
     );
     let close = listed["entries"].as_array().unwrap().iter().find(|entry| entry["name"] == "visa.close").unwrap();
-    assert_eq!(close["always"], true, "`always` in its manifest");
+    assert_eq!(close.get("always"), None, "written in LabCraft: no function of `visa` is `always`");
     let session = listed["entries"].as_array().unwrap().iter().find(|entry| entry["name"] == "visa.Session").unwrap();
-    assert_eq!((session["kind"].as_str(), session["signature"].as_str()), (Some("type"), Some("type visa.Session = opaque")));
+    assert_eq!(
+        (session["kind"].as_str(), session["signature"].as_str()),
+        (Some("type"), Some("type visa.Session = enum { Closed, Tcp(net.connection), Serial(serial.port), Simulated(visa.sim.instrument) }"))
+    );
     let scpi = on_examples(|session| ok(session, "functions.list", json!({ "library": "scpi", "filter": "query_f64" })));
     assert_eq!(
         scpi["entries"][0]["signature"],

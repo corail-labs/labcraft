@@ -896,13 +896,14 @@ pub enum NativeOutcome { Outputs(Vec<Value>), Fail { category, code, message } }
   so that a diagnostic points at its key (simulation.md 7), and judges it with its own codes. `cargo xtask codes` also
   checks that the codes of each library equal the table of its document.
 - **Resources** are what the manifest declares (`resources = ["session"]` for `visa` until 0.5.0, then
-  `resources = ["instrument"]` for `visa.sim`). The runtime counts what was opened, what
+  `resources = ["instrument"]` for `visa.sim`, and none for `visa`, whose `Session` holds the handle of a transport). The
+  runtime counts what was opened, what
   stays open and what leaked, for the report (`resources`, commands.md 7), which shows each by what `describe` gives;
   and it calls `release` on what a run leaves open after an abort or a fault.
 
-`labcraft-visa` holds the sessions, the `SIM::` backend of [simulation.md](../libs/visa/simulation.md) (the clock in
-whole nanoseconds, the noise generator, the error queue and the status registers, the faults), and, from 0.5.0, the native
-bodies of `visa.sim`, over the same instruments. The fuzz target `simulation` reads and judges simulation
+`labcraft-visa` holds the handles of `visa.sim`, the `SIM::` backend of [simulation.md](../libs/visa/simulation.md) (the
+clock in whole nanoseconds, the noise generator, the error queue and the status registers, the faults), and the native
+bodies of `visa.sim` and `visa.resolve`, over the same instruments (sessions until 0.5.0). The fuzz target `simulation` reads and judges simulation
 files, and runs every instrument of a file it accepts (`fuzz/README.md`).
 
 **From 0.5.0** (M4; [libs/visa](../libs/visa/README.md), decisions of the owner of 2026-11-24 and
@@ -917,21 +918,21 @@ such as `X\r`, is sent as `X\r\n` and the simulator takes the command `X`, where
 (decision of the owner, 2026-11-28). A real instrument is reached by `labcraft-net` and
 `labcraft-serial`, which know nothing of VISA. What the report counts does change: the resources of the transports
 (`visa.sim.instrument`, `net.connection`, `serial.port`) instead of `visa.session`, since a session is no handle but a
-value that holds one. *Status: `visa.sim` is implemented, beside the native functions of `visa` of M0b, which share its
-instruments and its simulator of 0.5.0 (each `visa.write` still taken as M0 takes it, `X\r` included); `visa.resolve` and `LC8112` are implemented too; `visa` written in LabCraft is specified, not built.*
+value that holds one. *Status: implemented: `visa.sim`, `visa.resolve`, `LC8112`, and `visa` written in LabCraft; the
+native functions of `visa` of M0b are gone.*
 `labcraft-results-log` keeps the results it is given, as the proof of concept did, and the report shows them (`logs`,
 commands.md 7, decision of the owner, 2026-11-09): one entry per call, with its time and the input it holds, whose type in the
 signature the host writes it against; the first 1,000 entries *(proposed)*, each costing the logical size of its value from
 the budget of the run, then a count of the others, so that the log is the start of what the run wrote. A call stepped once it has ended, which only a defect of the
 scheduler does, gets the error `results_log.not_in_progress`.
 
-- **The keys of `visa`:** a call takes the key of its session for all of its length, so it is atomic on its session; a
+- **The keys of `visa.sim`:** a call takes the key of its handle for all of its length, so it is atomic on its handle; a
   command takes the key of its instrument for its latency only, so an instrument handles one command at a time, whichever
-  session sends it, and is free while a session waits for its answer or its timeout (simulation.md 4). A session is the
-  handle `n` of its run, from 1, so the default of a `session`, numbered 0, is no session.
+  handle sends it, and is free while a handle waits for its answer or its timeout (simulation.md 4). A handle is the
+  number `n` of its run, from 1, so the default of a `visa.sim.instrument`, numbered 0, is no handle.
 - **What it keeps for the report:** the first 1,000 commands of each instrument *(proposed)*, then a count of the others;
   of each command and answer, its first 1,000 code points and its length (commands.md 5); each command kept costs its two
-  texts as kept and 64 bytes from the budget of the run, past which commands are counted, not kept. A session holds the
+  texts as kept and 64 bytes from the budget of the run, past which commands are counted, not kept. A handle holds the
   index of its instrument, not its name.
 - **Tests:** `libs/visa/src/tests.rs`, with a small driver that gives the keys and the clock as the scheduler will; the
   expected values worked out by hand, or by a Python script written from simulation.md 3 alone, which gives the factor that

@@ -178,26 +178,25 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <polyline points="587,140 627,140" style="fill: none; stroke: var(--node-stroke); stroke-width: 1"/>
 <text x="596.17" y="137.28" font-size="9" style="fill: var(--band-text)">visa</text>
 <rect x="587" y="128" width="40" height="40" rx="2" style="fill: none; stroke: var(--node-stroke); stroke-width: 1"/>
-<text x="593.46" y="150.37" font-size="9" style="fill: var(--node-title)">close</text>
+<text x="593.46" y="157.28" font-size="9" style="fill: var(--node-title)">close</text>
 <rect x="584" y="133" width="6" height="6" style="fill: var(--wire-resource)"/>
 <polygon points="584,157 590,160 584,163 586,160" style="fill: var(--wire-error)"/>
 <polygon points="624,157 630,160 624,163 626,160" style="fill: var(--wire-error)"/>
-<text x="603.99" y="163.65" font-size="10" style="fill: var(--node-title)">▴</text>
 <text x="587" y="121.83" font-size="10" style="fill: var(--ink-muted)">#close:</text>
 </g>
 <g data-value="resource"><title>&quot;SIM::DEV0&quot;</title>
 <rect x="87.16" y="128" width="86.27" height="16" rx="3" style="fill: var(--probe-fill); stroke: var(--probe-stroke); stroke-width: 1"/>
 <text x="91.16" y="139.65" font-size="10" style="fill: var(--node-title)">&quot;SIM::DEV0&quot;</text>
 </g>
-<g data-value="s"><title>{&quot;opaque&quot;:&quot;visa.Session&quot;,&quot;resource&quot;:&quot;SIM::DEV0&quot;,&quot;open&quot;:true}</title>
+<g data-value="s"><title>{&quot;visa.Session.Simulated&quot;:[{&quot;opaque&quot;:&quot;visa.sim.instrument&quot;,&quot;resource&quot;:&quot;SIM::DEV0&quot;,&quot;open&quot;:true}]}</title>
 </g>
-<g data-value="s2"><title>{&quot;opaque&quot;:&quot;visa.Session&quot;,&quot;resource&quot;:&quot;SIM::DEV0&quot;,&quot;open&quot;:true}</title>
+<g data-value="s2"><title>{&quot;visa.Session.Simulated&quot;:[{&quot;opaque&quot;:&quot;visa.sim.instrument&quot;,&quot;resource&quot;:&quot;SIM::DEV0&quot;,&quot;open&quot;:true}]}</title>
 </g>
-<g data-value="s3"><title>{&quot;opaque&quot;:&quot;visa.Session&quot;,&quot;resource&quot;:&quot;SIM::DEV0&quot;,&quot;open&quot;:true}</title>
+<g data-value="s3"><title>{&quot;visa.Session.Simulated&quot;:[{&quot;opaque&quot;:&quot;visa.sim.instrument&quot;,&quot;resource&quot;:&quot;SIM::DEV0&quot;,&quot;open&quot;:true}]}</title>
 </g>
 <g data-value="esr"><title>32</title>
 </g>
-<g data-value="s4"><title>{&quot;opaque&quot;:&quot;visa.Session&quot;,&quot;resource&quot;:&quot;SIM::DEV0&quot;,&quot;open&quot;:true}</title>
+<g data-value="s4"><title>{&quot;visa.Session.Simulated&quot;:[{&quot;opaque&quot;:&quot;visa.sim.instrument&quot;,&quot;resource&quot;:&quot;SIM::DEV0&quot;,&quot;open&quot;:true}]}</title>
 <rect x="457.02" y="116" width="62.18" height="16" rx="3" style="fill: var(--probe-fill); stroke: var(--probe-stroke); stroke-width: 1"/>
 <text x="461.02" y="127.65" font-size="10" style="fill: var(--node-title)">SIM::DEV0</text>
 </g>
@@ -205,7 +204,7 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <rect x="439" y="124" width="14.02" height="16" rx="3" style="fill: var(--probe-fill); stroke: var(--probe-stroke); stroke-width: 1"/>
 <text x="443" y="135.65" font-size="10" style="fill: var(--node-title)">4</text>
 </g>
-<g data-value="s5"><title>{&quot;opaque&quot;:&quot;visa.Session&quot;,&quot;resource&quot;:&quot;SIM::DEV0&quot;,&quot;open&quot;:true}</title>
+<g data-value="s5"><title>{&quot;visa.Session.Simulated&quot;:[{&quot;opaque&quot;:&quot;visa.sim.instrument&quot;,&quot;resource&quot;:&quot;SIM::DEV0&quot;,&quot;open&quot;:true}]}</title>
 </g>
 <g data-value="count"><title>42</title>
 </g>

@@ -1,0 +1,13 @@
+labcraft 1
+
+use visa
+
+/// Opens a name that the simulation file does not define, then writes on the session that the open gave.
+fn failed_open(err: error = none) -> (open_err: error, write_err: error, err: error) {
+    s, e1 = visa.open("SIM::NOPE", err: err)
+    s2, e2 = visa.write(s, "*RST")
+    e3 = visa.close(s2)
+    open_err = e1
+    write_err = e2
+    err = e3
+}

@@ -34,8 +34,9 @@ The reference of the skill `labcraft-writing`: what a program can say, and the r
 - A **declared type** lives in its own `.lct` file: `type Limits = struct { low: f64[V], high: f64[V] }`.
   Two declared structs or enums are two types, even with the same fields.
 - An **alias** is another name for a type: `type Volts = f64[V]`, `type Readings = [f64[V]]`.
-- **Opaque types** hide what they hold: `visa.Session` is an open connection, used only through the functions
-  of `visa`. A driver library can name it again (`type Bank = visa.Session`): the two names are one type.
+- **Opaque types** hide what they hold: `net.connection` is an open connection, used only through the functions
+  of `net`. `visa.Session` is an enum of the connections of its transports, used through the functions of `visa`.
+  A driver library can name a type again (`type Bank = visa.Session`): the two names are one type.
 - **Default values**, which a skipped node gives (section 8): `false`, `0` in the unit of the type, `""`, an
   empty array, the first variant of an enumeration, each field of a struct at its default, `none`. The default
   of an opaque type is an invalid handle, on which its library fails with an error.
@@ -299,7 +300,8 @@ reading = handle e3 {
   the error, its category, its message and where it came from.
 
 Categories that the shipped libraries give: `visa.resource_not_found`, `visa.invalid_session`, `io.timeout`,
-`io.closed` (a session used after its `close`) (VISA codes), `scpi.instrument_error` (from `scpi.check_errors`), `scpi.unexpected_response` (from
+`io.closed` (a session used after its `close`) (VISA codes), `io.invalid_text` (an answer that is not UTF-8),
+`io.unsupported` (`visa.set_serial` on a TCP session), `scpi.instrument_error` (from `scpi.check_errors`), `scpi.unexpected_response` (from
 `scpi.wait_complete`), `string.parse`,
 `array.index_out_of_range`, `array.negative_size`, `array.unequal_rows`, `core.invalid_function`.
 

@@ -1,0 +1,27 @@
+labcraft 1
+
+use visa
+
+/// Writes on a session after its close and closes it again, then writes on and closes a session never opened.
+fn sessions(
+    err: error = none,
+) -> (
+    after_close: error,
+    second_close: error,
+    never_opened: error,
+    close_of_never_opened: error,
+    err: error,
+) {
+    d = visa.Session.Closed
+    d2, e5 = visa.write(d, "*RST")
+    e6 = visa.close(d2)
+    s, e1 = visa.open("SIM::DMM0", err: err)
+    e2 = visa.close(s, err: e1)
+    s2, e3 = visa.write(s, "*RST", err: e2)
+    e4 = visa.close(s2)
+    after_close = e3
+    second_close = e4
+    never_opened = e5
+    close_of_never_opened = e6
+    err = e2
+}

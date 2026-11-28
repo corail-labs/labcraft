@@ -1,0 +1,11 @@
+labcraft 1
+
+use visa
+
+/// Sets serial settings on an instrument whose name is not serial.
+fn set_serial_on_sim(err: error = none) -> (err: error) {
+    s, e1 = visa.open("SIM::DMM0", err: err)
+    s2, e2 = visa.set_serial(s, baud: 115200, err: e1)
+    e3 = visa.close(s2, err: e2)
+    err = e3
+}

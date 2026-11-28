@@ -1,0 +1,72 @@
+{
+  "how": "In `visa.open` (libs/visa/open.lcf, written in LabCraft, whose body runs, spec 7.2) `err` is `none`, so the arm `ok` runs: under `--sim` every name goes to `visa.sim`, and `SIM::NOPE` is a `SIM::` name, so `resolve` gives `Route.Simulated(\"SIM::NOPE\")` with no error (README, \"Where a name goes\"; io.md 3). dmm-230V.toml defines no such instrument, so `visa.sim.open` fails with `visa.resource_not_found`, code -1073807343, after the timeout of the open, the default 2 s (simulation.md 6; io.md 3), made at the node `instrument`, line 26 of `<labcraft>/visa/open.lcf`, under the caller node `s`, line 7 of `failed_open.lcf` (commands.md 5 for `origin`, 8 for the name of a node); nothing merges it, so `others` is empty (spec 7.4), and its message, written by the native body, is not asserted. The `handle e2` of `open` takes `_` and gives `Session.Closed`, and the error passes on: that is `open_err`. Nothing was opened, so `resources.opened` is 0. `visa.write(s, \"*RST\")` receives no error, so its arm `ok` runs and its `match` takes `Session.Closed`: `errors.make` at the node `closed`, line 33 of `<labcraft>/visa/write.lcf`, makes `visa.invalid_session`, code -1073807346, with the message written there, passed on by the arm `_` of the next `handle`, under the caller node `s2`, line 8 (libs/visa/write.lcf; README, \"Errors and their codes\"; simulation.md 6): that is `write_err`. `visa.close(s2)` on `Closed` yields the `err` it receives, `none` (libs/visa/close.lcf), so `err` is `null` and the status is `ok`, with no `error`: only the `err` output decides it (spec 7.5, 8.2; commands.md 7). No instrument received a command, so `instruments` is absent (commands.md 7) and not asserted. The write and the close take no time, so the run ends at 2000 ms. Every `err` output is wired, so the check finds nothing (spec 7.5, 8.1; cli.md 3, 6.1).",
+  "status": "ok",
+  "outputs": [
+    {
+      "name": "open_err",
+      "type": "error",
+      "value": {
+        "category": "visa.resource_not_found",
+        "code": -1073807343,
+        "origin": {
+          "function": "visa.open",
+          "node": "instrument",
+          "file": "<labcraft>/visa/open.lcf",
+          "line": 26,
+          "callers": [
+            {
+              "function": "failed_open",
+              "node": "s",
+              "file": "tests/acceptance/runs/visa-a-failed-open-gives-closed/failed_open.lcf",
+              "line": 7
+            }
+          ]
+        },
+        "others": []
+      }
+    },
+    {
+      "name": "write_err",
+      "type": "error",
+      "value": {
+        "category": "visa.invalid_session",
+        "code": -1073807346,
+        "message": "the session is not open: it was never opened, or its open failed",
+        "origin": {
+          "function": "visa.write",
+          "node": "closed",
+          "file": "<labcraft>/visa/write.lcf",
+          "line": 33,
+          "callers": [
+            {
+              "function": "failed_open",
+              "node": "s2",
+              "file": "tests/acceptance/runs/visa-a-failed-open-gives-closed/failed_open.lcf",
+              "line": 8
+            }
+          ]
+        },
+        "others": []
+      }
+    },
+    {
+      "name": "err",
+      "type": "error",
+      "value": null
+    }
+  ],
+  "clock": {
+    "simulated_ms": 2000.0
+  },
+  "resources": {
+    "opened": 0,
+    "open": [],
+    "leaked": []
+  },
+  "check": {
+    "summary": {
+      "errors": 0
+    },
+    "diagnostics": []
+  }
+}

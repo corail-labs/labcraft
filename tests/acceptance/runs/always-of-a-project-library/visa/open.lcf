@@ -1,9 +1,9 @@
 labcraft 1
 
-/// Opens a session on a resource (`SIM::…`: a simulated instrument).
-extern rust(crate: "labcraft-visa", function: "open")
+/// Opens the instrument of the simulation file with that name; it keeps `timeout` for each of its reads.
+extern rust(crate: "labcraft-visa", function: "sim_open")
 fn open(
     resource: string,
     timeout: duration = 2 s,
     err: error = none,
-) -> (session: Session, err: error)
+) -> (instrument: instrument, err: error)

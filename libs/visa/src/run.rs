@@ -1,12 +1,11 @@
-//! What one run of `visa` holds: its sessions and the instruments of its simulation, and each call in progress as a state
-//! machine (`docs/architecture.md`, 10.6). What `visa` guarantees (`libs/visa/README.md`) is in its keys: a call takes the
-//! key of its session for all of its length, so it is atomic on its session; a command takes the key of its instrument for
-//! its latency, so an instrument handles one command at a time, whichever session sends it, and is free while a session
-//! waits for its answer (simulation.md 4).
+//! What one run of `visa` holds: the handles of `visa.sim` on the instruments of its simulation, and each call in progress
+//! as a state machine (`docs/architecture.md`, 10.6). What `visa.sim` guarantees (`libs/visa/README.md`, "Simulation:
+//! `visa.sim`") is in its keys: a call takes the key of its handle for all of its length, so it is atomic on its handle; a
+//! command takes the key of its instrument for its latency, so an instrument handles one command at a time, whichever
+//! handle sends it, and is free while a handle waits for its answer (simulation.md 4).
 //!
-//! One run serves the native functions of `visa` (`visa.open` and the others, a `visa.Session`) and those of its
-//! sub-library `visa.sim` (README, "Simulation: `visa.sim`", a `visa.sim.instrument`), over the same instruments: a handle
-//! of either is a session here, which knows its type.
+//! One run serves the native functions of `visa` (`visa.resolve` alone: the rest of `visa` is written in LabCraft) and
+//! those of its sub-library `visa.sim`. A handle on an instrument is a session here.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -24,34 +23,11 @@ const VI_ERROR_RSRC_NFOUND: i64 = -1_073_807_343;
 const VI_ERROR_INV_OBJECT: i64 = -1_073_807_346;
 const VI_ERROR_CONN_LOST: i64 = -1_073_807_194;
 
-/// The type of a handle: a `visa.Session` of the native `visa`, or a `visa.sim.instrument`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Flavor {
-    Session,
-    Instrument,
-}
-
-impl Flavor {
-    /// As [`HandleInfo::kind`] names it, from the library `visa`: the report writes `visa.Session`, `visa.sim.instrument`.
-    fn kind(self) -> &'static str {
-        match self {
-            Flavor::Session => "Session",
-            Flavor::Instrument => "sim.instrument",
-        }
-    }
-
-    /// What a message calls it.
-    fn noun(self) -> &'static str {
-        match self {
-            Flavor::Session => "session",
-            Flavor::Instrument => "instrument",
-        }
-    }
-}
+/// The type of a handle, as [`HandleInfo::kind`] names it from the library `visa`: the report writes `visa.sim.instrument`.
+const KIND: &str = "sim.instrument";
 
 #[derive(Debug)]
 struct Session {
-    flavor: Flavor,
     /// Its instrument, by its index in the bench, which names its resource: a session costs the same whatever it names.
     instrument: usize,
     /// Nanoseconds: what a read with no answer waits.
@@ -79,7 +55,7 @@ enum Phase {
     Instrument,
     /// The latency has passed: the command is handled now.
     Handle,
-    /// The instrument is free again; a query reads its answer.
+    /// The instrument is free again, or was never held: a read takes its bytes, a write is done.
     Read,
     /// A read with no answer waited for its timeout.
     TimedOut,
@@ -93,11 +69,8 @@ enum Kind {
         resource: String,
         timeout: i64,
     },
-    /// `visa.write` of a text, `visa.sim.write` of bytes: one command.
+    /// `visa.sim.write` of bytes: one command.
     Write(Vec<u8>),
-    /// `visa.read`: the whole answer, as text.
-    Read,
-    Query(Vec<u8>),
     /// `visa.sim.read` and `visa.sim.read_until`: bytes of the answer.
     Take(Need),
     /// Why its settings are out of range, when they are.
@@ -111,7 +84,6 @@ enum Kind {
 
 #[derive(Debug)]
 struct VisaCall {
-    flavor: Flavor,
     kind: Kind,
     phase: Phase,
     session: Handle,
@@ -201,16 +173,13 @@ impl VisaRun {
             Some(session) => Err(NativeOutcome::Fail {
                 category: CLOSED,
                 code: VI_ERROR_CONN_LOST,
-                message: format!("{}: the {} is closed", self.resource(session), session.flavor.noun()),
+                message: format!("{}: the instrument is closed", self.resource(session)),
             }),
             None => Err(NativeOutcome::Fail {
                 category: "visa.invalid_session",
                 code: VI_ERROR_INV_OBJECT,
-                message: format!(
-                    "no {}: this one was never opened (the default of a `visa.{}`, or that of an `open` that failed)",
-                    call.flavor.noun(),
-                    call.flavor.kind()
-                ),
+                message: "no instrument: this one was never opened (the default of a `visa.sim.instrument`, or that of an `open` that failed)"
+                    .to_owned(),
             }),
         }
     }
@@ -226,7 +195,6 @@ impl VisaRun {
         let session = Value::Handle(call.session);
         NativeOutcome::Outputs(match call.kind {
             Kind::Open { .. } | Kind::Write(_) | Kind::SetSerial(_) => vec![session, Value::NONE],
-            Kind::Read | Kind::Query(_) => vec![read.unwrap_or_else(|| Value::string(String::new())), session, Value::NONE],
             Kind::Take(_) => vec![read.unwrap_or_else(|| Value::Bytes(Arc::from(&[][..]))), session, Value::NONE],
             Kind::Close | Kind::Refused(_) | Kind::Resolve(_) => vec![Value::NONE],
         })
@@ -253,7 +221,7 @@ impl VisaRun {
             (Kind::Resolve(resource), _) => Step::Done(crate::resolve::route(resource, self.simulated)),
             (Kind::Open { resource, timeout }, Phase::Start) => match key_of(resource).and_then(|key| self.by_key.get(&key).copied()) {
                 Some(instrument) => {
-                    self.sessions.push(Session { flavor: call.flavor, instrument, timeout: *timeout, open: true, answer: None });
+                    self.sessions.push(Session { instrument, timeout: *timeout, open: true, answer: None });
                     call.session = Handle { library: self.library, number: self.sessions.len() as u64 };
                     Step::Done(self.outputs(call, None))
                 }
@@ -298,7 +266,7 @@ impl VisaRun {
                         Step::Done(self.outputs(call, None))
                     }
                     Kind::SetSerial(_) => Step::Done(self.set_serial(call)),
-                    Kind::Read | Kind::Take(_) => {
+                    Kind::Take(_) => {
                         call.phase = Phase::Read;
                         self.next_step(call, cx)
                     }
@@ -323,27 +291,16 @@ impl VisaRun {
                 call.phase = Phase::Read;
                 Step::Release(self.instrument_key(instrument))
             }
-            (Kind::Write(_), Phase::Read) => Step::Done(self.outputs(call, None)),
             (Kind::Take(need), Phase::Read) => match self.take(call.session, need) {
                 Some(outcome) => Step::Done(self.finish_take(call, outcome)),
                 None => self.wait_for_timeout(call),
             },
-            (_, Phase::Read) => match self.session_mut(call.session).and_then(|session| session.answer.take()) {
-                Some(mut answer) => {
-                    // `visa.read` takes all that is left of the answer, without its `\n`.
-                    if answer.last() == Some(&b'\n') {
-                        answer.pop();
-                    }
-                    let text = String::from_utf8(answer).unwrap_or_else(|error| String::from_utf8_lossy(error.as_bytes()).into_owned());
-                    Step::Done(self.outputs(call, Some(Value::string(text))))
-                }
-                None => self.wait_for_timeout(call),
-            },
+            // A write is done once its instrument has handled it.
+            (_, Phase::Read) => Step::Done(self.outputs(call, None)),
             (_, Phase::TimedOut) => {
                 let (resource, timeout) =
                     self.session(call.session).map_or((String::new(), 0), |session| (self.resource(session).to_owned(), session.timeout));
                 let what = match &call.kind {
-                    Kind::Query(command) => format!("no answer to `{}`", shown(&String::from_utf8_lossy(command))),
                     Kind::Take(need) => need.wanted(),
                     _ => "no answer to read".to_owned(),
                 };
@@ -352,9 +309,9 @@ impl VisaRun {
         }
     }
 
-    /// The instrument handles the command of a write or a query, its latency passed (simulation.md 4).
+    /// The instrument handles the command of a write, its latency passed (simulation.md 4).
     fn handle_command(&mut self, call: &VisaCall, instrument: usize, now: i64) {
-        let (Kind::Write(command) | Kind::Query(command)) = &call.kind else { return };
+        let Kind::Write(command) = &call.kind else { return };
         let index = self.index(call.session);
         let (Some(bench), Some(state)) = (&self.bench, self.instruments.get_mut(instrument)) else { return };
         let Some(spec) = bench.instruments.get(instrument) else { return };
@@ -447,9 +404,9 @@ pub(crate) fn resource_not_found(message: String) -> NativeOutcome {
     NativeOutcome::Fail { category: "visa.resource_not_found", code: VI_ERROR_RSRC_NFOUND, message }
 }
 
-/// The function of a call, by the name its `extern rust` gives (`open` for `visa.open`, `sim_open` for `visa.sim.open`),
+/// The function of a call, by the name its `extern rust` gives (`resolve` for `visa.resolve`, `sim_open` for `visa.sim.open`),
 /// with its inputs read.
-fn kind_of(function: &str, inputs: &[Value]) -> Option<(Flavor, Kind)> {
+fn kind_of(function: &str, inputs: &[Value]) -> Option<Kind> {
     let text = || bytes_at(inputs, 1).to_vec();
     let resource = || match inputs.first() {
         Some(Value::String(text)) => text.to_string(),
@@ -469,26 +426,20 @@ fn kind_of(function: &str, inputs: &[Value]) -> Option<(Flavor, Kind)> {
         Err(failure) => Kind::Refused(failure),
     };
     Some(match function {
-        "open" => (Flavor::Session, open()),
-        "write" => (Flavor::Session, Kind::Write(text())),
-        "read" => (Flavor::Session, Kind::Read),
-        "query" => (Flavor::Session, Kind::Query(text())),
-        "close" => (Flavor::Session, Kind::Close),
-        // No handle: its flavor is that of `visa` itself.
-        "resolve" => (Flavor::Session, Kind::Resolve(resource())),
-        "sim_open" => (Flavor::Instrument, open()),
-        "sim_write" => (Flavor::Instrument, Kind::Write(text())),
-        "sim_read" => (Flavor::Instrument, take("read")),
-        "sim_read_until" => (Flavor::Instrument, take("read_until")),
-        "sim_set_serial" => (Flavor::Instrument, Kind::SetSerial(out_of_range(inputs))),
-        "sim_close" => (Flavor::Instrument, Kind::Close),
+        "resolve" => Kind::Resolve(resource()),
+        "sim_open" => open(),
+        "sim_write" => Kind::Write(text()),
+        "sim_read" => take("read"),
+        "sim_read_until" => take("read_until"),
+        "sim_set_serial" => Kind::SetSerial(out_of_range(inputs)),
+        "sim_close" => Kind::Close,
         _ => return None,
     })
 }
 
 impl LibraryRun for VisaRun {
     fn call(&mut self, function: &str, inputs: Vec<Value>) -> Option<CallId> {
-        let (flavor, kind) = kind_of(function, &inputs)?;
+        let kind = kind_of(function, &inputs)?;
         let session = match (&kind, inputs.first()) {
             (Kind::Open { .. }, _) => Handle::INVALID,
             (_, Some(Value::Handle(handle))) => *handle,
@@ -496,7 +447,7 @@ impl LibraryRun for VisaRun {
         };
         let id = CallId(self.next_call);
         self.next_call = self.next_call.saturating_add(1);
-        self.calls.insert(id, VisaCall { flavor, kind, phase: Phase::Start, session });
+        self.calls.insert(id, VisaCall { kind, phase: Phase::Start, session });
         Some(id)
     }
 
@@ -510,7 +461,7 @@ impl LibraryRun for VisaRun {
 
     fn describe(&self, handle: Handle) -> Option<HandleInfo> {
         let session = self.session(handle)?;
-        Some(HandleInfo { kind: session.flavor.kind(), designates: self.resource(session).to_owned(), open: session.open })
+        Some(HandleInfo { kind: KIND, designates: self.resource(session).to_owned(), open: session.open })
     }
 
     /// Closes a session that the run leaves open after an abort or a fault (README, "What `visa` guarantees"). Closing a session

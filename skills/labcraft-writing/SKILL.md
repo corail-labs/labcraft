@@ -96,15 +96,16 @@ What it shows, rule by rule:
 - **The session passes through.** Each call on an instrument takes the session that the call before it gave
   (`psu`, then `psu2`, then `psu3`), and **the error wire goes from each call to the next** (`e1`, `e2`,
   `e3`). The error wire is what orders the actions on a bench, and what carries a failure to the end.
-- **`visa.close` is `always`**: it runs even when its `err` holds an error, and passes that error on. Close
+- **`visa.close` closes even after an error**: written in LabCraft, its body runs when its `err` holds an error,
+  closes the session and passes that error on. Close
   every session you open. `#close:` is a label: it names a node whose outputs say little.
 - **Units are checked.** `scpi.query_f64` gives a bare `f64`; `core.with_unit(raw_v, [V])` says once what it
   is. Then volts times amperes is watts, and an output `power: f64[W]` agrees; adding volts to amperes is
   refused (`LC3002`). A constant carries its unit too: `220 V`, `100 ms`, `0.5 A`. A comparison with a bare
   number is refused: `core.ge(voltage, 0)` is `LC3002`, `core.ge(voltage, 0 V)` says what it means.
-- **After an error, measurements are defaults.** A primitive or a native function (`visa.query`,
+- **After an error, measurements are defaults.** A primitive or a native function (`net.read`,
   `string.to_f64`) whose `err` input holds an error does not run: its outputs take default values (`0.0`, `""`,
-  the first variant of an enumeration) and the error goes on. A function written in LabCraft (`scpi.query_f64`,
+  the first variant of an enumeration) and the error goes on. A function written in LabCraft (`visa.query`, `scpi.query_f64`,
   yours) runs its body, where the same happens node by node: its outputs are what its body gives, defaults where
   they come from skipped nodes (`scpi.query_f64` gives `0.0` and the session it received). Nodes without an
   `err` still run on those: with no instrument, `power` is `0 W`. Only `err` says whether a value

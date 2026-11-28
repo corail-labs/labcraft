@@ -1,0 +1,15 @@
+labcraft 1
+
+use scpi
+use visa
+
+/// Asks `*OPC?`, `*ESR?` and `*STB?` through `visa.query`, then reads the voltage with `scpi.query_f64`.
+fn status(err: error = none) -> (opc: string, esr: string, stb: string, voltage: f64, err: error) {
+    s, e1 = visa.open("SIM::DMM0", err: err)
+    opc, s2, e2 = visa.query(s, "*OPC?", err: e1)
+    esr, s3, e3 = visa.query(s2, "*ESR?", err: e2)
+    stb, s4, e4 = visa.query(s3, "*STB?", err: e3)
+    s5, voltage, e5 = scpi.query_f64(s4, "MEAS:VOLT:DC?", err: e4)
+    e6 = visa.close(s5, err: e5)
+    err = e6
+}

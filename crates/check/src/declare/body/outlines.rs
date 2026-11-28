@@ -126,7 +126,7 @@ impl<'a> Pass<'a> {
     /// that grows that end on a place another line took, then the guards of its outline.
     fn block_at(&self, judged: &Judged, function: &DeclaredFunction, libraries: &[DeclaredLibrary], values: &[u32]) -> Vec<Problem> {
         let section = &judged.section;
-        let (inputs, outputs, optional) = signed(function, self.names, &self.table, libraries, Some(values));
+        let (inputs, outputs, optional) = signed(function, self.names, &self.table, libraries, Some(values), &self.holds);
         let block = Block::of(section, self.names, optional);
         let found = places(&block, &inputs, &outputs);
         if found.inputs.len() != inputs.len() {

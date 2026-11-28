@@ -20,7 +20,7 @@ use labcraft_trace::{ValueWriter, WriteValue};
 use labcraft_types::{Interner, Name, TyId};
 
 use crate::convert::Env;
-use crate::json::{Describe, Json};
+use crate::json::{Describe, Json, write_callers};
 use crate::native::{HandleInfo, LogEntry};
 use crate::run::{AbortBy, Applied, LoopAt, Native, Progress, Resource, RunEnd, SetBy, Status};
 use crate::trace::status_text;
@@ -38,6 +38,9 @@ pub const INSTRUMENTS_MAX: usize = 64;
 pub const COMMANDS_MAX: usize = 1000;
 /// Resources still open, and leaked, shown in a report *(proposed)*: past them, `truncated`.
 pub const RESOURCES_MAX: usize = 1000;
+/// What the `callers` of all the resources of a report take at most *(proposed)*: past it, a list is cut as a value is
+/// (commands.md 5), and `resources` says `truncated`. The resources are never cut otherwise.
+pub const CALLERS_MAX: usize = 256 << 10;
 /// The bound of a result (commands.md 2) *(proposed)*.
 pub const RESULT_MAX: usize = 4 << 20;
 /// The loops of a fault or of an abort shown in a report *(proposed)*: past them, `loops_more`.
@@ -132,9 +135,11 @@ pub fn report(end: &RunEnd, of: &ReportOf<'_>) -> String {
     clock(&mut fixed, of.real_time, end.clock, of.real_ms);
     let mut truncated = false;
     let _ = write!(fixed, ",\"resources\":{{\"opened\":{},\"open\":", end.resources.len());
-    truncated |= resource_list(&mut fixed, of, end.resources.iter().filter(|resource| resource.info.as_ref().is_some_and(|info| info.open)));
+    let mut callers_room = CALLERS_MAX;
+    let open = end.resources.iter().filter(|resource| resource.info.as_ref().is_some_and(|info| info.open));
+    truncated |= resource_list(&mut fixed, of, open, &mut callers_room);
     fixed.push_str(",\"leaked\":");
-    truncated |= resource_list(&mut fixed, of, end.resources.iter().filter(|resource| resource.leaked));
+    truncated |= resource_list(&mut fixed, of, end.resources.iter().filter(|resource| resource.leaked), &mut callers_room);
     if truncated {
         fixed.push_str(",\"truncated\":true");
     }
@@ -383,40 +388,42 @@ fn loops(out: &mut String, of: &ReportOf<'_>, loops: &[LoopAt]) {
     }
 }
 
-/// At most [`RESOURCES_MAX`] resources; whether some were left out.
-fn resource_list<'r>(out: &mut String, of: &ReportOf<'_>, resources: impl Iterator<Item = &'r Resource>) -> bool {
+/// At most [`RESOURCES_MAX`] resources, their `callers` within what is left of `room`; whether some were left out or cut.
+fn resource_list<'r>(out: &mut String, of: &ReportOf<'_>, resources: impl Iterator<Item = &'r Resource>, room: &mut usize) -> bool {
     out.push('[');
-    let mut more = false;
+    let mut cut = false;
     for (shown, resource) in resources.enumerate() {
         if shown == RESOURCES_MAX {
-            more = true;
+            cut = true;
             break;
         }
         if shown > 0 {
             out.push(',');
         }
-        resource_entry(out, of, resource.handle, resource.info.as_ref(), resource.function, resource.node, resource.origin);
+        cut |= resource_entry(out, of, resource, room);
     }
     out.push(']');
-    more
+    cut
 }
 
-/// A resource: its type (`visa.Session`), what it designates (`SIM::DMM0`), and where it was opened.
-fn resource_entry(
-    out: &mut String,
-    of: &ReportOf<'_>,
-    handle: Handle,
-    info: Option<&HandleInfo>,
-    function: FunctionId,
-    node: Option<Name>,
-    origin: Option<Id>,
-) {
-    let library = of.natives.get(handle.library as usize).map_or("", |native| native.native.name());
+/// A resource: its type (`visa.sim.instrument`), what it designates (`SIM::DMM0`), where it was opened, and the calls that
+/// led there, written as those of the origin of an error (commands.md 7), within `room`, which they use up; whether they
+/// were cut.
+fn resource_entry(out: &mut String, of: &ReportOf<'_>, resource: &Resource, room: &mut usize) -> bool {
+    let info = resource.info.as_ref();
+    let library = of.natives.get(resource.handle.library as usize).map_or("", |native| native.native.name());
     let kind = info.map_or("", |info| info.kind);
     let _ =
         write!(out, "{{\"type\":{},\"resource\":{}", quoted(&format!("{library}.{kind}")), quoted(&cut(info.map_or("", |info| &info.designates))));
-    place(out, of, function, node, origin);
+    place(out, of, resource.function, resource.node, resource.origin);
+    out.push_str(",\"callers\":");
+    let start = out.len();
+    let mut writer = ValueWriter::new(out, (*room).min(VALUE_BUDGET));
+    write_callers(&mut writer, &resource.callers, resource.callers_len);
+    let written = writer.finish();
+    *room = room.saturating_sub(out.len() - start);
     out.push('}');
+    written.cut
 }
 
 /// The digits of the largest count a report writes, a `u64`.

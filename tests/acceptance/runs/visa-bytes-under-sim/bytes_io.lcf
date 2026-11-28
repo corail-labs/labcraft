@@ -1,0 +1,17 @@
+labcraft 1
+
+use bytes
+use visa
+
+/// Writes a query as bytes, reads 4 bytes of its answer, asks for more than is left, then reads the rest as text.
+fn bytes_io(err: error = none) -> (first: bytes, too_many: error, rest: string, err: error) {
+    query = bytes.from_string("*IDN?\n")
+    s, e1 = visa.open("SIM::DEV0", err: err)
+    s2, e2 = visa.write_bytes(s, query, err: e1)
+    first, s3, e3 = visa.read_bytes(s2, 4, err: e2)
+    more, s4, e4 = visa.read_bytes(s3, 10)
+    rest, s5, e5 = visa.read(s4, err: e3)
+    e6 = visa.close(s5, err: e5)
+    too_many = e4
+    err = e6
+}

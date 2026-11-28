@@ -9,6 +9,7 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use labcraft_ir::{ConstId, FunctionId, Gather, Node, Program, Region, Skip};
+use labcraft_trace::value::{ARRAY_HEAD, ARRAY_MAX};
 use labcraft_types::{Interner, Name, Ty};
 
 use super::memory::{Memory, NODE_COST};
@@ -332,6 +333,11 @@ struct Opened {
     function: FunctionId,
     node: Option<Name>,
     origin: Option<labcraft_graph::Id>,
+    /// The calls that led to the node, innermost first: only those a report shows, all of them up to `ARRAY_MAX`, else
+    /// the first `ARRAY_HEAD`, so that a deep open keeps 64 places at most, not one per frame above it.
+    callers: Arc<[Place]>,
+    /// How many calls led there.
+    callers_len: usize,
     released: bool,
     leaked: bool,
 }
@@ -940,6 +946,8 @@ impl<'p, 'o> Machine<'p, 'o> {
                     function: opened.function,
                     node: opened.node,
                     origin: opened.origin,
+                    callers: Arc::clone(&opened.callers),
+                    callers_len: opened.callers_len,
                     released: opened.released,
                     leaked: opened.leaked,
                 }
@@ -1527,15 +1535,17 @@ impl<'p, 'o> Machine<'p, 'o> {
 
     fn record_handles(&mut self, instance: InstanceId, node: u32, outputs: &[Value]) {
         let found = self.instance(instance);
-        let function = found.and_then(|found| self.frame(found.frame)).map_or(FunctionId(0), |frame| frame.function);
+        let frame = found.map(|found| found.frame);
+        let function = frame.and_then(|frame| self.frame(frame)).map_or(FunctionId(0), |frame| frame.function);
         let (name, origin) =
             found.and_then(|found| found.region.nodes.get(node as usize)).map_or((None, None), |node| (Some(node.name), Some(node.origin)));
         for handle in handles_in(outputs) {
             if self.opened_index.contains_key(&handle) || self.natives.get(handle.library as usize).is_none() {
                 continue;
             }
+            let (callers, callers_len) = frame.map_or_else(|| (Arc::from([]), 0), |frame| self.callers_shown(frame));
             self.opened_index.insert(handle, self.opened.len());
-            self.opened.push(Opened { handle, function, node: name, origin, released: false, leaked: false });
+            self.opened.push(Opened { handle, function, node: name, origin, callers, callers_len, released: false, leaked: false });
         }
     }
 
@@ -1672,22 +1682,33 @@ impl<'p, 'o> Machine<'p, 'o> {
         places.into()
     }
 
+    /// The callers of a frame that a report shows, innermost first (all up to `ARRAY_MAX`, else the first `ARRAY_HEAD`),
+    /// and how many there are: a walk up the frames that keeps no more than it shows.
+    fn callers_shown(&self, frame: FrameId) -> (Arc<[Place]>, usize) {
+        let sites = || {
+            let mut at = Some(frame);
+            std::iter::from_fn(move || {
+                while let Some(id) = at {
+                    let found = self.frame(id)?;
+                    at = found.parent;
+                    if let Some(site) = &found.site {
+                        return Some(site);
+                    }
+                }
+                None
+            })
+        };
+        let len = sites().count();
+        let shown = if len > ARRAY_MAX { ARRAY_HEAD } else { len };
+        (sites().take(shown).cloned().collect(), len)
+    }
+
     /// The callers of a frame, innermost first, made once for the frame.
     fn callers(&mut self, frame: FrameId) -> Arc<[Place]> {
-        if let Some(callers) = self.frame(frame).and_then(|frame| frame.callers.clone()) {
-            return callers;
-        }
-        let mut places = Vec::new();
-        let mut at = Some(frame);
-        while let Some(id) = at {
-            let Some(found) = self.frame(id) else { break };
-            if let Some(site) = &found.site {
-                places.push(site.clone());
-            }
-            at = found.parent;
-        }
-        let callers: Arc<[Place]> = places.into();
-        if let Some(Some(found)) = self.frames.get_mut(frame) {
+        let callers = self.callers_now(frame);
+        if let Some(Some(found)) = self.frames.get_mut(frame)
+            && found.callers.is_none()
+        {
             found.callers = Some(Arc::clone(&callers));
         }
         callers

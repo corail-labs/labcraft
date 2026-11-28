@@ -1,9 +1,14 @@
 labcraft 1
 
-/// Writes, then reads, without another branch stepping in (8.1).
-extern rust(crate: "labcraft-visa", function: "query")
+/// `write`, then `read`: two calls of the transport, atomic when the program orders the calls on its session.
 fn query(
     session: Session,
     command: string,
     err: error = none,
-) -> (text: string, session: Session, err: error)
+) -> (text: string, session: Session, err: error) {
+    s1, e1 = write(session, command, err: err)
+    answer, s2, e2 = read(s1, err: e1)
+    text = answer
+    session = s2
+    err = e2
+}

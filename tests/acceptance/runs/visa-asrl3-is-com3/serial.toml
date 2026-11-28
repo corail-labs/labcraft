@@ -1,0 +1,4 @@
+# An instrument on a serial port, named as VISA names COM3.
+[[visa.instrument]]
+resource = "ASRL3::INSTR"
+idn = "SIM,SERIAL,0,1.0"

@@ -21,7 +21,7 @@ use crate::fault::Fault;
 use crate::json::Describe;
 use crate::native::{Context, HandleInfo, InstrumentLog, Logs, NativeLibrary, Simulation};
 pub use crate::pool::Pool;
-use crate::value::{Handle, Value};
+use crate::value::{Handle, Place, Value};
 
 mod machine;
 mod memory;
@@ -348,6 +348,10 @@ pub struct Resource {
     pub function: FunctionId,
     pub node: Option<Name>,
     pub origin: Option<Id>,
+    /// The calls that led to that node, innermost first, as for the origin of an error: only those a report shows
+    /// ([`Opened`]), of `callers_len`.
+    pub callers: Arc<[Place]>,
+    pub callers_len: usize,
     /// An abort or a fault closed it through its library.
     pub released: bool,
     /// A call that held it was abandoned when the grace period ended.

@@ -159,9 +159,11 @@ the run, then, in this order:
 6. A write that is not a query and starts with a prefix of `accept` does nothing.
 7. Any other command adds `-113,"Undefined header"` to the queue; if it is a query, it is not answered.
 
-**A hung instrument** (0.5.0): a command that the instrument handles at or after `faults.hang_ms`, on the clock of the
-run, takes its latency and does nothing else: no answer, no error in the queue, no change to a quantity, so the read
-that waits for it ends with its timeout, whatever the query. It tests a program against a device that is lost in the
+**A hung instrument** (0.5.0): a command still takes its latency, and the instrument handles it when that latency has
+passed (decision of the owner, 2026-11-28): handled at or after `faults.hang_ms`, on the clock of the run, it does nothing
+else: no answer, no error in the queue, no change to a quantity, so the read that waits for it ends with its timeout,
+whatever the query. The instrument still received it: it is in `instruments` of the report, at that time, with an
+`answer` of `null` ([commands.md](../../docs/commands.md) 7). It tests a program against a device that is lost in the
 middle of a run, where `faults.timeout` tests one query that never answers.
 
 **Answers and reads.** The answer of a query waits in the session until `visa.read` takes it; `visa.query`

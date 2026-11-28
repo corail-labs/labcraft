@@ -1,11 +1,13 @@
 {
-  "how": "`use visa` finds the sub-folder `visa` of the folder given, rule 2 of cli.md 3, which replaces the shipped `visa` for this project; of its manifest `check` reads `name`, `always` and `resources` (cli.md 3, spec 9), so `close` is `always` and `session` a resource (spec 7.2, 8.1). Its functions are `extern rust` on the crate `labcraft-visa`, linked into the application, so they run as the shipped ones do (spec 4.1, as `results_log` of A.4); their declarations are those of `libs/visa`, so nothing differs from the native bodies (LC4005) and the check finds nothing. `visa.open` of SIM::DMM0, which dmm-timeout.toml defines with no latency, opens a session at 0 ms with the timeout 2 s. `visa.query` sends `MEAS:VOLT:DC?` at 0 ms; it is in `faults.timeout`, so it gets no answer (`answer` null, commands.md 7) and the read waits the timeout of the session, 2000 ms, then fails with `io.timeout`, code -1073807339 (libs/visa/simulation.md 4, 5, 6; libs/visa/README.md, Sessions). Its output `text` takes its default value `\"\"` and `session`, named like its input, passes the session through (spec 7.2). `visa.close`, marked `always` by the project manifest, runs anyway, closes the session and passes on the error it received (spec 7.2), so no resource is left open. `err = e3` holds the error, so the status is `error` and `error` repeats it (spec 7.5, 8.2; commands.md 7). Its origin is the node `text`, named by its first output (commands.md 5 and 8), line 8 of the file, path from the root of the project (tests/acceptance/README.md), `callers` empty since it was made in the top-level function (commands.md 5). The run ends at 2000 ms.",
+  "how": "The folder holds a library `visa`, which replaces the shipped `visa` for this project (cli.md 3, rule 2): its functions are `extern rust` natives of the crate `labcraft-visa`, the bodies of `visa.sim` (spec 4.1; libs/visa/README.md, \"Simulation: `visa.sim`\"), and its manifest, of which `check` reads `name`, `always` and `resources`, marks `close` `always` and `instrument` a resource (cli.md 3, #138; spec 7.2, 8.1). `visa.open` opens SIM::DMM0 of dmm-timeout.toml with no error and takes no time (simulation.md 2, no `latency_ms`). `visa.write` sends the bytes `MEAS:VOLT:DC?`, the command as the instrument reads it (simulation.md 4), handled at 0 ms; it is in `faults.timeout`, so it gets no answer and its `answer` is `null` (simulation.md 4, point 1, and 5; commands.md 7). `visa.read_until` finds no answer waiting, waits the timeout of the session, the 2 s given to the open, and fails with `io.timeout`, code -1073807339, at 2000 ms (simulation.md 4 and 6); its `data` takes the default, empty `bytes`, written `{\"base64\": \"\"}`, and its session passes through (spec 7.2; commands.md 5). The error is made at the node `answer`, line 12 of `measure_once.lcf`, in the top-level function, so `callers` is empty, and nothing merges it (commands.md 5; spec 7.4). `#close` receives that error but is `always`: it runs, closes the instrument and passes on the error it received (spec 7.2), so the one resource opened is closed and none leaked, and `err` holds `io.timeout`: the status is `error`, and `error` repeats it (spec 7.5, 8.2; commands.md 7). The close takes no time, so the run ends at 2000 ms. The folder checks with no error and no warning (cli.md 5, 6.1).",
   "status": "error",
   "outputs": [
     {
-      "name": "text",
-      "type": "string",
-      "value": ""
+      "name": "data",
+      "type": "bytes",
+      "value": {
+        "base64": ""
+      }
     },
     {
       "name": "err",
@@ -15,11 +17,12 @@
         "code": -1073807339,
         "origin": {
           "function": "measure_once",
-          "node": "text",
+          "node": "answer",
           "file": "tests/acceptance/runs/always-of-a-project-library/measure_once.lcf",
-          "line": 8,
+          "line": 12,
           "callers": []
-        }
+        },
+        "others": []
       }
     }
   ],
@@ -28,11 +31,12 @@
     "code": -1073807339,
     "origin": {
       "function": "measure_once",
-      "node": "text",
+      "node": "answer",
       "file": "tests/acceptance/runs/always-of-a-project-library/measure_once.lcf",
-      "line": 8,
+      "line": 12,
       "callers": []
-    }
+    },
+    "others": []
   },
   "clock": {
     "simulated_ms": 2000.0

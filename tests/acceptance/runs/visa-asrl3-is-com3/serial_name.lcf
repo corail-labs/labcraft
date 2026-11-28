@@ -1,0 +1,12 @@
+labcraft 1
+
+use visa
+
+/// Opens `asrl3::instr`, sets its serial settings, then asks for its identity.
+fn serial_name(err: error = none) -> (idn: string, err: error) {
+    s, e1 = visa.open("asrl3::instr", err: err)
+    s2, e2 = visa.set_serial(s, baud: 115200, err: e1)
+    idn, s3, e3 = visa.query(s2, "*IDN?", err: e2)
+    e4 = visa.close(s3, err: e3)
+    err = e4
+}

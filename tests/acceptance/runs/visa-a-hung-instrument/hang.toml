@@ -1,0 +1,13 @@
+# A multimeter that never answers `WAIT?`, and handles no command from 500 ms on.
+[[visa.instrument]]
+resource = "SIM::DMM0"
+
+[visa.instrument.measure]
+"MEAS:VOLT:DC?" = "voltage"
+
+[visa.instrument.quantity.voltage]
+value = 230.0
+
+[visa.instrument.faults]
+timeout = ["WAIT?"]
+hang_ms = 500

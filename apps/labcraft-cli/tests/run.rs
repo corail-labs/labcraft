@@ -678,6 +678,29 @@ fn a_program_of_visa_sim_runs_against_an_instrument_with_a_real_name() {
     assert_eq!(report["resources"]["open"][0]["resource"], json!("TCPIP0::10.0.0.5::5025::SOCKET"), "{report}");
 }
 
+/// A session of `visa` left open (commands.md 7, the row `resources`; decision of the owner, 2026-11-28): its entry is the
+/// node that opened the instrument, inside `visa.open`, and its `callers` lead back to the node of the program. By hand:
+/// `instrument` is the statement on line 26 of `libs/visa/open.lcf` (`grep -n`), and `s` the one on line 7 of `p/left_open.lcf`,
+/// a path as reports write it, from the folder the command runs in.
+#[test]
+fn a_resource_left_open_names_the_node_of_the_program_in_its_callers() {
+    let scratch = Scratch::new("left-open");
+    let folder = scratch.0.join("p");
+    fs::create_dir_all(&folder).unwrap();
+    let case = repository().join("tests/acceptance/runs/visa-a-session-left-open/left_open.lcf");
+    fs::copy(case, folder.join("left_open.lcf")).unwrap();
+    let dmm = repository().join("libs/visa/sim/dmm-230V.toml");
+    let dmm = dmm.to_str().unwrap();
+    let report = report_of(&cli_in(&scratch.0, &["run", "--json", "--no-trace", "--sim", dmm, "p", "left_open"]));
+    let open = &report["resources"]["open"][0];
+    assert_eq!(open["type"], json!("visa.sim.instrument"), "{report}");
+    assert_eq!(open["function"], json!("visa.open"), "{report}");
+    assert_eq!(open["node"], json!("instrument"), "{report}");
+    assert_eq!(open["file"], json!("<labcraft>/visa/open.lcf"), "{report}");
+    assert_eq!(open["span"]["start"]["line"], json!(26), "{report}");
+    assert_eq!(open["callers"], json!([{ "function": "left_open", "node": "s", "file": "p/left_open.lcf", "line": 7 }]), "{report}");
+}
+
 /// Issue #371, point 7: `visa.resolve` through the command line, its route written as commands.md 5 writes an enumeration
 /// with values (an object of one key, `visa.Route.Tcp`, whose value is the array of its values, a struct an object of its
 /// fields) and as libs/visa ("Where a name goes") gives it: without `--sim` a real name to its transport, in deterministic
@@ -781,5 +804,27 @@ fn an_endpoint_described_by_two_libraries_refuses_the_run_at_the_second() {
         assert_eq!(diagnostics.len(), 1, "{name}: {report}");
         assert_eq!(diagnostics[0]["code"], json!("LC8112"), "{name}: {report}");
         assert_eq!(diagnostics[0]["span"]["start"]["line"], json!(5), "{name}: {report}");
+    }
+}
+
+/// cli.md 6.3: `visa.Session`, an enum that holds the connection of a transport, is given by no argument (`LC8107`), with
+/// or without one, and the run is refused.
+#[test]
+fn an_input_of_type_visa_session_takes_no_argument() {
+    let scratch = Scratch::new("session-input");
+    let folder = scratch.0.join("p");
+    fs::create_dir_all(&folder).unwrap();
+    let probe = "labcraft 1\n\nuse visa\n\n/// Closes the session it is given.\nfn probe(session: visa.Session, err: error = none) -> (err: error) {\n    closed = visa.close(session, err: err)\n    err = closed\n}\n";
+    fs::write(scratch.0.join("args.json"), "{ \"session\": \"Closed\" }\n").unwrap();
+    // Without a default, then with one.
+    for written in [probe.to_owned(), probe.replace("session: visa.Session,", "session: visa.Session = visa.Session.Closed,")] {
+        fs::write(folder.join("probe.lcf"), &written).unwrap();
+        for args in [&[][..], &["--args", "args.json"][..]] {
+            let output = cli_in(&scratch.0, &[&["run", "--json", "--no-trace"][..], args, &["p", "probe"][..]].concat());
+            let report = report_of(&output);
+            let codes: Vec<&str> = report["check"]["diagnostics"].as_array().unwrap().iter().map(|d| d["code"].as_str().unwrap()).collect();
+            assert_eq!((report["status"].as_str(), codes), (Some("refused"), vec!["LC8107"]), "{args:?}: {written}: {report}");
+            assert_eq!(output.status.code(), Some(1), "{args:?}: {report}");
+        }
     }
 }

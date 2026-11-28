@@ -1,0 +1,5 @@
+{
+  "function": "left_open",
+  "folder": "tests/acceptance/runs/visa-a-session-left-open",
+  "sim": "<labcraft>/visa/sim/dmm-230V.toml"
+}

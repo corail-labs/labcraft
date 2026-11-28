@@ -1,0 +1,5 @@
+{
+  "function": "set_serial_on_sim",
+  "folder": "tests/acceptance/runs/visa-set-serial-on-sim-is-unsupported",
+  "sim": "<labcraft>/visa/sim/dmm-230V.toml"
+}

@@ -1,0 +1,15 @@
+labcraft 1
+
+use scpi
+use visa
+
+/// Measures on an instrument with a real name, then opens a real name that the simulation file does not describe.
+fn real_name(err: error = none) -> (voltage: f64, missing: error, err: error) {
+    s, e1 = visa.open("TCPIP0::10.0.0.5::5025::SOCKET", err: err)
+    s2, voltage, e2 = scpi.query_f64(s, "MEAS:VOLT:DC?", err: e1)
+    e3 = visa.close(s2, err: e2)
+    t, e4 = visa.open("TCPIP0::10.0.0.6::5025::SOCKET")
+    e5 = visa.close(t, err: e4)
+    missing = e5
+    err = e3
+}

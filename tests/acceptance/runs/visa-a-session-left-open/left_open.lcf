@@ -1,0 +1,10 @@
+labcraft 1
+
+use visa
+
+/// Opens a session and gives it without closing it.
+fn left_open(err: error = none) -> (session: visa.Session, err: error) {
+    s, e1 = visa.open("SIM::DMM0", err: err)
+    session = s
+    err = e1
+}

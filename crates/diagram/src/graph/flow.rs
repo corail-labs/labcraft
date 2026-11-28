@@ -540,7 +540,7 @@ impl<'a> Builder<'a> {
             _ => return Ok(None),
         };
         let Some((defined, end, value, ty)) = flow.defs.get(&def).cloned() else { return Ok(None) };
-        let family = super::family(self.types(), &self.checked.libraries, ty);
+        let family = super::family(self.types(), &self.checked.libraries, ty, &self.holds);
         // The bodies from this one up to the one that defines the value.
         let mut chain = vec![body];
         let mut current = body;

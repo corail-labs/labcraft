@@ -1,0 +1,72 @@
+{
+  "how": "`visa.open` (libs/visa/open.lcf, written in LabCraft, its body runs, spec 7.2) resolves `SIM::DEV0` to `Route.Simulated` under `--sim` (libs/visa/README.md, \"Where a name goes\"), and `visa.sim.open` finds it in dev.toml, at 0 ms with the default timeout of 2 s (README, Functions; simulation.md 2). `visa.write_bytes` gives the bytes of `*IDN?` and a newline to `visa.sim.write`, which reads them as text, the final newline removed, as one command (simulation.md 4, Bytes): `*IDN?` answers `idn`, `ACME,1`, at 0 ms, no latency (simulation.md 2, 4 point 3). The answer waits as a real instrument sends it, `ACME,1` and a newline, 7 bytes. `read_bytes(s2, 4)` takes `ACME` (base64 `QUNNRQ==`, commands.md 5) and leaves 3 bytes; `read_bytes(s3, 10)`, whose `err` is not wired, asks for more than is left, so it waits for the timeout of the session, 2 s, and fails with `io.timeout`, code -1073807339, taking nothing (simulation.md 4, Bytes, and 6). That error comes from `visa.sim.read` with its code of VISA, so the arm `code -1073807339` of `visa.read_bytes` passes it on unchanged (libs/visa/read_bytes.lcf; spec 7.3, the most specific arm): its origin is the node `d1`, line 37 of `<labcraft>/visa/read_bytes.lcf`, called by the node `more`, line 12 of bytes_io.lcf (commands.md 5 and 8), with no `others`; its message is the simulator's and is not asserted. `too_many` holds it. `visa.read(s4, err: e3)` gets `none` and reads the rest, `,1` and the newline, which waits and takes no time, and gives `,1` without the newline (README, Text, bytes and termination; read.lcf). `visa.close` closes the one session, `err` is `none` and the status `ok` (spec 7.2, 8.2): `too_many` is not the `err` output. The one command was handled at 0 ms; the run ends at 2000 ms, after the timeout. The check finds nothing: every `err` output is read, and the session goes in a line (spec 7.5, 8.1).",
+  "status": "ok",
+  "outputs": [
+    {
+      "name": "first",
+      "type": "bytes",
+      "value": {
+        "base64": "QUNNRQ=="
+      }
+    },
+    {
+      "name": "too_many",
+      "type": "error",
+      "value": {
+        "category": "io.timeout",
+        "code": -1073807339,
+        "origin": {
+          "function": "visa.read_bytes",
+          "node": "d1",
+          "file": "<labcraft>/visa/read_bytes.lcf",
+          "line": 37,
+          "callers": [
+            {
+              "function": "bytes_io",
+              "node": "more",
+              "file": "tests/acceptance/runs/visa-bytes-under-sim/bytes_io.lcf",
+              "line": 12
+            }
+          ]
+        },
+        "others": []
+      }
+    },
+    {
+      "name": "rest",
+      "type": "string",
+      "value": ",1"
+    },
+    {
+      "name": "err",
+      "type": "error",
+      "value": null
+    }
+  ],
+  "clock": {
+    "simulated_ms": 2000.0
+  },
+  "resources": {
+    "opened": 1,
+    "open": [],
+    "leaked": []
+  },
+  "instruments": [
+    {
+      "resource": "SIM::DEV0",
+      "commands": [
+        {
+          "t_ms": 0.0,
+          "sent": "*IDN?",
+          "answer": "ACME,1"
+        }
+      ]
+    }
+  ],
+  "check": {
+    "summary": {
+      "errors": 0
+    },
+    "diagnostics": []
+  }
+}

@@ -1,5 +1,6 @@
-# A copy of the visa library in the project (rule 2 of docs/cli.md, section 3): it replaces the shipped one here.
+# A copy of the library visa.sim in the project, named visa (rule 2 of docs/cli.md, section 3): it replaces the shipped
+# visa here, and its functions are the natives of visa.sim in the crate labcraft-visa.
 name = "visa"
 version = "0.1.0"
 always = ["close"]
-resources = ["Session"]
+resources = ["instrument"]

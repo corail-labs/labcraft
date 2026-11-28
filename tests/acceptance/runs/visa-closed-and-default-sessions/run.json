@@ -1,0 +1,5 @@
+{
+  "function": "sessions",
+  "folder": "tests/acceptance/runs/visa-closed-and-default-sessions",
+  "sim": "<labcraft>/visa/sim/dmm-230V.toml"
+}

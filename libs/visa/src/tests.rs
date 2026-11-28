@@ -187,8 +187,9 @@ impl Driver {
         task.done.take().unwrap()
     }
 
+    /// `visa.sim.open`, which must find the instrument.
     fn open(&mut self, resource: &str, timeout: i64) -> Handle {
-        match self.call("open", vec![Value::string(resource), Value::Duration(timeout), Value::NONE]).0 {
+        match self.call("sim_open", vec![Value::string(resource), Value::Duration(timeout), Value::NONE]).0 {
             NativeOutcome::Outputs(outputs) => match outputs.first() {
                 Some(Value::Handle(handle)) => *handle,
                 other => panic!("{other:?}"),
@@ -197,20 +198,36 @@ impl Driver {
         }
     }
 
+    /// What `visa.query` does over `visa.sim` (README, "Text, bytes and termination"): a write of the command, then a read
+    /// up to `\n`, given back without it.
     fn query(&mut self, session: Handle, command: &str) -> Result<String, (String, i64)> {
-        text_of(self.call("query", vec![Value::Handle(session), Value::string(command), Value::NONE]).0)
+        let wrote = self.call("sim_write", vec![Value::Handle(session), bytes(command.as_bytes()), Value::NONE]).0;
+        if let NativeOutcome::Fail { category, code, .. } = wrote {
+            return Err((category.to_owned(), code));
+        }
+        self.read(session)
+    }
+
+    /// `visa.sim.read_until` of `\n`, given back as text without it.
+    fn read(&mut self, session: Handle) -> Result<String, (String, i64)> {
+        text_of(self.call("sim_read_until", read_line(session)).0)
     }
 
     fn write(&mut self, session: Handle, command: &str) {
-        let outcome = self.call("write", vec![Value::Handle(session), Value::string(command), Value::NONE]).0;
+        let outcome = self.call("sim_write", vec![Value::Handle(session), bytes(command.as_bytes()), Value::NONE]).0;
         assert!(matches!(outcome, NativeOutcome::Outputs(_)), "{outcome:?}");
     }
+}
+
+/// The inputs of `visa.sim.read_until(session, "\n")`.
+fn read_line(session: Handle) -> Vec<Value> {
+    vec![Value::Handle(session), bytes(b"\n"), Value::I32(65536), Value::NONE]
 }
 
 fn text_of(outcome: NativeOutcome) -> Result<String, (String, i64)> {
     match outcome {
         NativeOutcome::Outputs(outputs) => match outputs.first() {
-            Some(Value::String(text)) => Ok(text.to_string()),
+            Some(Value::Bytes(data)) => Ok(String::from_utf8(data.strip_suffix(b"\n").unwrap_or(data).to_vec()).unwrap()),
             other => panic!("{other:?}"),
         },
         NativeOutcome::Fail { category, code, .. } => Err((category.to_owned(), code)),
@@ -282,8 +299,7 @@ fn a_query_never_answered_waits_for_the_timeout_of_its_session() {
     let dmm = driver.open("SIM::DMM0", 2_000 * MS);
     assert_eq!(driver.query(dmm, "MEAS:VOLT:DC?"), Err(("io.timeout".to_owned(), -1_073_807_339)));
     assert_eq!(driver.now, 2_000 * MS);
-    let NativeOutcome::Fail { message, .. } = driver.call("read", vec![Value::Handle(dmm), Value::NONE]).0 else { panic!() };
-    assert_eq!(message, "SIM::DMM0: no answer to read within 2 s");
+    assert_eq!(driver.read(dmm), Err(("io.timeout".to_owned(), -1_073_807_339)), "no answer waits");
     assert_eq!(driver.now, 4_000 * MS);
 }
 
@@ -352,7 +368,7 @@ value = 1.0
     assert_eq!(driver.query(psu, "SYST:ERR?"), Ok("-410,\"Query INTERRUPTED\"".to_owned()));
     assert_eq!(driver.query(psu, "SYST:ERR?"), Ok("0,\"No error\"".to_owned()));
     let before = driver.now;
-    let read = driver.call("read", vec![Value::Handle(psu), Value::NONE]).0;
+    let read = driver.call("sim_read_until", read_line(psu)).0;
     assert!(matches!(read, NativeOutcome::Fail { category: "io.timeout", .. }), "{read:?}");
     assert_eq!(driver.now - before, 1_000 * MS);
 }
@@ -370,19 +386,26 @@ timeout = ["HANG?"]
 "#;
     let mut driver = Driver::new(text);
     let (a, b) = (driver.open("SIM::DMM0", 1_000 * MS), driver.open("SIM::DMM0", 1_000 * MS));
-    // By hand: both start at 0; the second waits for the first command, 5 ms, then takes its own 5 ms.
-    let first = driver.start("query", vec![Value::Handle(a), Value::string("*OPC?"), Value::NONE]);
-    let second = driver.start("query", vec![Value::Handle(b), Value::string("*OPC?"), Value::NONE]);
+    // By hand: both writes start at 0; the second waits for the first command, 5 ms, then takes its own 5 ms.
+    let first = driver.start("sim_write", vec![Value::Handle(a), bytes(b"*OPC?"), Value::NONE]);
+    let second = driver.start("sim_write", vec![Value::Handle(b), bytes(b"*OPC?"), Value::NONE]);
     driver.go();
     assert_eq!(driver.tasks[first].done.as_ref().unwrap().1, 5 * MS);
     assert_eq!(driver.tasks[second].done.as_ref().unwrap().1, 10 * MS);
-    // A query that hangs holds its session for its timeout, and the instrument only for its latency: at 10 ms both start; the
-    // hung one has the instrument from 10 to 15 ms, the other from 15 to 20 ms, while the first waits until 1,015 ms.
-    let hung = driver.start("query", vec![Value::Handle(a), Value::string("HANG?"), Value::NONE]);
-    let other = driver.start("query", vec![Value::Handle(b), Value::string("*OPC?"), Value::NONE]);
+    assert_eq!((driver.read(a), driver.read(b)), (Ok("1".to_owned()), Ok("1".to_owned())), "each handle has its answer");
+    // A read that waits holds its handle for its timeout, and not the instrument: at 10 ms the hung command has the
+    // instrument from 10 to 15 ms, the other from 15 to 20 ms, and its answer is read at once; the read of the first,
+    // started at 15 ms, waits until 1,015 ms.
+    let hung = driver.start("sim_write", vec![Value::Handle(a), bytes(b"HANG?"), Value::NONE]);
+    let other = driver.start("sim_write", vec![Value::Handle(b), bytes(b"*OPC?"), Value::NONE]);
+    driver.go_until(15 * MS);
+    assert_eq!(driver.tasks[hung].done.as_ref().unwrap().1, 15 * MS, "a hung command still ends its write");
+    let waits = driver.start("sim_read_until", read_line(a));
     driver.go();
     assert_eq!(driver.tasks[other].done.as_ref().unwrap().1, 20 * MS);
-    assert_eq!(driver.tasks[hung].done.as_ref().unwrap().1, 1_015 * MS);
+    assert_eq!(driver.read(b), Ok("1".to_owned()));
+    assert_eq!(driver.tasks[waits].done.as_ref().unwrap().1, 1_015 * MS);
+    assert!(matches!(driver.tasks[waits].done.as_ref().unwrap().0, NativeOutcome::Fail { category: "io.timeout", .. }));
 }
 
 #[test]
@@ -391,15 +414,15 @@ fn a_session_closed_is_closed_and_one_never_opened_is_invalid() {
     // `visa.invalid_session` with `VI_ERROR_INV_OBJECT` never opened; `close` of either succeeds.
     let mut driver = Driver::new(&shipped("dmm-230V.toml"));
     let dmm = driver.open("SIM::DMM0", 2_000 * MS);
-    assert!(matches!(driver.call("close", vec![Value::Handle(dmm), Value::NONE]).0, NativeOutcome::Outputs(_)));
+    assert!(matches!(driver.call("sim_close", vec![Value::Handle(dmm), Value::NONE]).0, NativeOutcome::Outputs(_)));
     assert_eq!(driver.query(dmm, "*IDN?"), Err(("io.closed".to_owned(), -1_073_807_194)));
     assert_eq!(driver.query(Handle::INVALID, "*IDN?"), Err(("visa.invalid_session".to_owned(), -1_073_807_346)));
     for handle in [dmm, Handle::INVALID] {
-        let closed_again = driver.call("close", vec![Value::Handle(handle), Value::NONE]).0;
+        let closed_again = driver.call("sim_close", vec![Value::Handle(handle), Value::NONE]).0;
         assert!(matches!(closed_again, NativeOutcome::Outputs(_)), "{closed_again:?}");
     }
     let info = driver.run.describe(dmm).unwrap();
-    assert_eq!((info.kind, info.designates.as_str(), info.open), ("Session", "SIM::DMM0", false));
+    assert_eq!((info.kind, info.designates.as_str(), info.open), ("sim.instrument", "SIM::DMM0", false));
     assert!(driver.run.describe(Handle::INVALID).is_none());
 }
 
@@ -416,16 +439,16 @@ fn release_closes_what_a_run_leaves_open() {
 #[test]
 fn a_resource_not_found_waits_for_the_timeout_of_the_open() {
     let mut driver = Driver::new(&shipped("no-instrument.toml"));
-    let outcome = driver.call("open", vec![Value::string("SIM::DMM0"), Value::Duration(2_000 * MS), Value::NONE]).0;
+    let outcome = driver.call("sim_open", vec![Value::string("SIM::DMM0"), Value::Duration(2_000 * MS), Value::NONE]).0;
     assert!(matches!(outcome, NativeOutcome::Fail { category: "visa.resource_not_found", code: -1_073_807_343, .. }));
     assert_eq!(driver.now, 2_000 * MS);
     let mut alone = Driver::without_simulation();
-    let NativeOutcome::Fail { message, .. } = alone.call("open", vec![Value::string("SIM::DMM0"), Value::Duration(MS), Value::NONE]).0 else {
+    let NativeOutcome::Fail { message, .. } = alone.call("sim_open", vec![Value::string("SIM::DMM0"), Value::Duration(MS), Value::NONE]).0 else {
         panic!()
     };
     assert!(message.contains("no instrument is simulated"), "{message}");
     // `no-instrument.toml` is a simulation file without `[visa]`: the message holds for it too (scenario 1, point 3).
-    let NativeOutcome::Fail { message, .. } = driver.call("open", vec![Value::string("SIM::DMM0"), Value::Duration(MS), Value::NONE]).0 else {
+    let NativeOutcome::Fail { message, .. } = driver.call("sim_open", vec![Value::string("SIM::DMM0"), Value::Duration(MS), Value::NONE]).0 else {
         panic!()
     };
     assert!(message.contains("or its file no `[visa]`"), "{message}");
@@ -556,13 +579,12 @@ fn an_interrupted_answer_enters_the_queue_when_its_command_is_handled() {
     let (a, b) = (driver.open("SIM::DMM0", 1_000 * MS), driver.open("SIM::DMM0", 1_000 * MS));
     driver.write(a, "*OPC?");
     assert_eq!(driver.now, 5 * MS);
-    let first = driver.start("query", vec![Value::Handle(b), Value::string("SYST:ERR?"), Value::NONE]);
-    let write = driver.start("write", vec![Value::Handle(a), Value::string("NOP"), Value::NONE]);
+    let first = driver.start("sim_write", vec![Value::Handle(b), bytes(b"SYST:ERR?"), Value::NONE]);
+    let write = driver.start("sim_write", vec![Value::Handle(a), bytes(b"NOP"), Value::NONE]);
     driver.go();
     assert_eq!(driver.tasks[first].done.as_ref().unwrap().1, 10 * MS);
     assert_eq!(driver.tasks[write].done.as_ref().unwrap().1, 15 * MS);
-    let NativeOutcome::Outputs(outputs) = &driver.tasks[first].done.as_ref().unwrap().0 else { panic!() };
-    assert!(matches!(outputs.first(), Some(Value::String(text)) if &**text == "0,\"No error\""));
+    assert_eq!(driver.read(b), Ok("0,\"No error\"".to_owned()), "the answer of `b` waits for its handle");
     assert_eq!(driver.query(b, "SYST:ERR?"), Ok("-410,\"Query INTERRUPTED\"".to_owned()));
 }
 
@@ -571,7 +593,7 @@ fn a_session_released_while_its_call_waits_sends_nothing() {
     let text = "[[visa.instrument]]\nresource = \"SIM::DMM0\"\nlatency_ms = 5\n[visa.instrument.commands]\n\"*OPC?\" = \"1\"\n";
     let mut driver = Driver::new(text);
     let dmm = driver.open("SIM::DMM0", 1_000 * MS);
-    let call = driver.start("query", vec![Value::Handle(dmm), Value::string("*OPC?"), Value::NONE]);
+    let call = driver.start("sim_write", vec![Value::Handle(dmm), bytes(b"*OPC?"), Value::NONE]);
     driver.go_until(1);
     driver.run.release(dmm);
     driver.go();
@@ -583,7 +605,7 @@ fn a_session_released_while_its_call_waits_sends_nothing() {
 fn a_cancelled_call_is_no_longer_in_progress() {
     let mut driver = Driver::new(&shipped("dmm-230V.toml"));
     let dmm = driver.open("SIM::DMM0", 1_000 * MS);
-    let id = driver.run.call("query", vec![Value::Handle(dmm), Value::string("*IDN?"), Value::NONE]).unwrap();
+    let id = driver.run.call("sim_write", vec![Value::Handle(dmm), bytes(b"*IDN?"), Value::NONE]).unwrap();
     driver.run.cancel(id);
     assert!(matches!(driver.run.step(id, CallContext { now: 0 }), Step::Done(NativeOutcome::Fail { .. })));
     assert_eq!(driver.query(dmm, "*IDN?"), Ok("SIM,DMM,0,1.0".to_owned()), "the session is still free");
@@ -879,12 +901,6 @@ fn an_answer_is_read_as_bytes_and_its_rest_waits() {
     assert_eq!(driver.sim_read_until(dmm, b"\n"), Ok(hex(b"230.071217\n")));
     assert!(failed(&driver.sim_write(dmm, &[0xff])).is_none());
     assert_eq!(driver.sim_query(dmm, "SYST:ERR?"), Ok("-113,\"Undefined header\"\n".to_owned()), "bytes not UTF-8 match nothing");
-
-    // `visa.read` of the native `visa` gives what is left, without its `\n`.
-    let session = driver.open("SIM::DMM0", MS);
-    driver.write(session, "*IDN?");
-    let rest = driver.call("read", vec![Value::Handle(session), Value::NONE]).0;
-    assert_eq!(text_of(rest), Ok("SIM,DMM,0,1.0".to_owned()));
 }
 
 #[test]

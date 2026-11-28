@@ -182,11 +182,10 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <polyline points="395,260 435,260" style="fill: none; stroke: var(--node-stroke); stroke-width: 1"/>
 <text x="404.17" y="257.28" font-size="9" style="fill: var(--band-text)">visa</text>
 <rect x="395" y="248" width="40" height="40" rx="2" style="fill: none; stroke: var(--node-stroke); stroke-width: 1"/>
-<text x="401.46" y="270.37" font-size="9" style="fill: var(--node-title)">close</text>
+<text x="401.46" y="277.28" font-size="9" style="fill: var(--node-title)">close</text>
 <rect x="392" y="253" width="6" height="6" style="fill: var(--wire-resource)"/>
 <polygon points="392,277 398,280 392,283 394,280" style="fill: var(--wire-error)"/>
 <polygon points="432,277 438,280 432,283 434,280" style="fill: var(--wire-error)"/>
-<text x="411.99" y="283.65" font-size="10" style="fill: var(--node-title)">▴</text>
 <text x="395" y="241.83" font-size="10" style="fill: var(--ink-muted)">#close_in:</text>
 </g>
 <g data-node="e6"><title>visa.close</title>
@@ -196,11 +195,10 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <polyline points="395,140.36 435,140.36" style="fill: none; stroke: var(--node-stroke); stroke-width: 1"/>
 <text x="404.17" y="137.64" font-size="9" style="fill: var(--band-text)">visa</text>
 <rect x="395" y="128.36" width="40" height="40" rx="2" style="fill: none; stroke: var(--node-stroke); stroke-width: 1"/>
-<text x="401.46" y="150.73" font-size="9" style="fill: var(--node-title)">close</text>
+<text x="401.46" y="157.64" font-size="9" style="fill: var(--node-title)">close</text>
 <rect x="392" y="133.36" width="6" height="6" style="fill: var(--wire-resource)"/>
 <polygon points="392,157.36 398,160.36 392,163.36 394,160.36" style="fill: var(--wire-error)"/>
 <polygon points="432,157.36 438,160.36 432,163.36 434,160.36" style="fill: var(--wire-error)"/>
-<text x="411.99" y="164.01" font-size="10" style="fill: var(--node-title)">▴</text>
 <text x="395" y="122.19" font-size="10" style="fill: var(--ink-muted)">#close_out:</text>
 </g>
 <g data-node="err"><title>errors.merge</title>

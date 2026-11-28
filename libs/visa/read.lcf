@@ -1,5 +1,90 @@
 labcraft 1
 
-/// Reads the pending response; `io.timeout` if there is none.
-extern rust(crate: "labcraft-visa", function: "read")
-fn read(session: Session, err: error = none) -> (text: string, session: Session, err: error)
+use bytes
+use core
+use errors
+use net
+use serial
+use visa.sim
+
+/// Reads an answer up to its `\n`, and gives its text without the `\n` and one `\r` before it.
+/// Within 16 MiB, past which `io.too_long`; `io.timeout` if none comes within the timeout of the session;
+/// `io.invalid_text` for bytes that are not UTF-8, which are taken. `visa.invalid_session` on `Closed`; `io.timeout`
+/// and `io.closed` with the codes of VISA, the error of the transport in their `others`. An error received on `err`
+/// passes on, and nothing is read.
+fn read(session: Session, err: error = none) -> (text: string, session: Session, err: error) {
+    answer, kept, failed = handle err {
+        ok => {
+            newline = bytes.from_string("\n")
+            data, s, e1 = match session {
+                Session.Closed => {
+                    closed = errors.make(visa.invalid_session, code: -1073807346, message: "the session is not open: it was never opened, or its open failed")
+                    yield (newline, session, closed)
+                }
+                Session.Tcp(connection) => {
+                    d, c, e2 = net.read_until(connection, newline, max: 16777216)
+                    s1 = Session.Tcp(c)
+                    yield (d, s1, e2)
+                }
+                Session.Serial(port) => {
+                    d, p, e2 = serial.read_until(port, newline, max: 16777216)
+                    s1 = Session.Serial(p)
+                    yield (d, s1, e2)
+                }
+                Session.Simulated(instrument) => {
+                    d, i, e2 = visa.sim.read_until(instrument, newline, max: 16777216)
+                    s1 = Session.Simulated(i)
+                    yield (d, s1, e2)
+                }
+            }
+            // An error of `visa.sim` or of `Closed` already has its code of VISA, and passes on.
+            e3 = handle e1 {
+                ok => yield none
+                code -1073807339 (t) => yield t
+                code -1073807194 (c) => yield c
+                io.timeout(t) => {
+                    made = errors.make(io.timeout, code: -1073807339, message: "no answer within the timeout of the session")
+                    both = errors.merge(made, t)
+                    yield both
+                }
+                io.closed(c) => {
+                    made = errors.make(io.closed, code: -1073807194, message: "the session is closed")
+                    both = errors.merge(made, c)
+                    yield both
+                }
+                _(other) => yield other
+            }
+            // The answer ends with `\n`, `read_until` keeps it: it goes, and one `\r` before it.
+            line, e4 = handle e3 {
+                ok => {
+                    crlf = bytes.from_string("\r\n")
+                    n = bytes.len(data)
+                    before = core.sub(n, 2)
+                    start = core.max(before, 0)
+                    tail, e5 = bytes.slice(data, start)
+                    ended = core.eq(tail, crlf)
+                    cut = core.select(ended, 2, 1)
+                    length = core.sub(n, cut)
+                    body, e6 = bytes.slice(data, 0, length, err: e5)
+                    t, e7 = bytes.to_string(body, err: e6)
+                    e8 = handle e7 {
+                        ok => yield none
+                        bytes.invalid_text(bad) => {
+                            made = errors.make(io.invalid_text, message: "the answer is not UTF-8 text: read it with `visa.read_bytes`")
+                            both = errors.merge(made, bad)
+                            yield both
+                        }
+                        _(other) => yield other
+                    }
+                    yield (t, e8)
+                }
+                _(f) => yield ("", f)
+            }
+            yield (line, s, e4)
+        }
+        _(received) => yield ("", session, received)
+    }
+    text = answer
+    session = kept
+    err = failed
+}

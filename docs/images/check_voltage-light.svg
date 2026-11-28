@@ -161,11 +161,10 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <polyline points="403,324 443,324" style="fill: none; stroke: var(--node-stroke); stroke-width: 1"/>
 <text x="412.17" y="321.28" font-size="9" style="fill: var(--band-text)">visa</text>
 <rect x="403" y="312" width="40" height="40" rx="2" style="fill: none; stroke: var(--node-stroke); stroke-width: 1"/>
-<text x="409.46" y="334.37" font-size="9" style="fill: var(--node-title)">close</text>
+<text x="409.46" y="341.28" font-size="9" style="fill: var(--node-title)">close</text>
 <rect x="400" y="317" width="6" height="6" style="fill: var(--wire-resource)"/>
 <polygon points="400,341 406,344 400,347 402,344" style="fill: var(--wire-error)"/>
 <polygon points="440,341 446,344 440,347 442,344" style="fill: var(--wire-error)"/>
-<text x="419.99" y="347.65" font-size="10" style="fill: var(--node-title)">▴</text>
 <text x="403" y="305.83" font-size="10" style="fill: var(--ink-muted)">#close:</text>
 </g>
 <g data-node="voltage"><title>core.with_unit</title>

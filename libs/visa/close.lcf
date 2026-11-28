@@ -1,5 +1,27 @@
 labcraft 1
 
-/// Closes the session. Marked `always`: it runs even if an error arrives on its input.
-extern rust(crate: "labcraft-visa", function: "close")
-fn close(session: Session, err: error = none) -> (err: error)
+use net
+use serial
+use visa.sim
+
+/// Closes the transport of the session; on `Closed`, or on a session already closed, it succeeds and does nothing.
+/// The close of each transport is `always`: it runs even after an error, and gives the error it receives on `err`
+/// rather than its own.
+fn close(session: Session, err: error = none) -> (err: error) {
+    closed = match session {
+        Session.Closed => yield err
+        Session.Tcp(connection) => {
+            e1 = net.close(connection, err: err)
+            yield e1
+        }
+        Session.Serial(port) => {
+            e1 = serial.close(port, err: err)
+            yield e1
+        }
+        Session.Simulated(instrument) => {
+            e1 = visa.sim.close(instrument, err: err)
+            yield e1
+        }
+    }
+    err = closed
+}
