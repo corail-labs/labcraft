@@ -526,6 +526,28 @@ fn ai_off_disconnects_the_agents_and_refuses_a_new_one() {
     window.close();
 }
 
+/// Issue #399 (ide.md 8): a client disconnected by the user that keeps its socket open, then a new connection of the
+/// same client: the window freed its name as it refused it, so the new one signs `claude`, without a number.
+#[test]
+fn a_client_disconnected_that_stays_attached_gives_its_name_back_at_once() {
+    let scratch = Scratch::new("name-back");
+    let window = Window::open(&scratch, edits);
+    let mut old = Client::attach(&window, "claude");
+    old.ok("file_read", json!({ "path": "check_voltage.lcf" }));
+    let agents = agents_of(&window);
+    let id = agents.connected_list()[0].id;
+    agents.disconnect(id);
+    // The old client does not close its end: it is kept, open, until the end of the test.
+    let mut again = Client::attach(&window, "claude");
+    again.ok("file_read", json!({ "path": "check_voltage.lcf" }));
+    let listed = agents.connected_list();
+    assert_eq!(listed.iter().map(|agent| agent.signed.as_str()).collect::<Vec<_>>(), ["claude"], "{listed:?}");
+    assert_ne!(listed[0].id, id);
+    assert!(closed(&mut old), "the old connection was closed by the window");
+    drop(old);
+    window.close();
+}
+
 /// `labcraft FILE` for a project that a window shows (cli.md 8): the window is given the file to show, once the proofs
 /// are made, even with AI off, and no agent comes of it; a process that does not hold the token gives it nothing.
 #[test]
@@ -641,19 +663,11 @@ fn a_run_of_the_agent_asks_the_window_before_it_reaches_a_real_endpoint() {
     assert!(closed(&mut agent));
     // Its relay, `labcraft-cli mcp`, ends as the window closes the connection: so does this client.
     drop(agent);
-    // Attached again under the same name `claude`, which it had Until the window closes: it is asked again. While the
-    // old connection ends, a new one signs `claude 2`: it is let go, and the test attaches again, at most for 10 s.
-    let mut again = None;
-    for _ in 0..200 {
-        let client = Client::attach(&window, "claude");
-        if agents_of(&window).connected_list().iter().any(|agent| agent.signed == "claude") {
-            again = Some(client);
-            break;
-        }
-        drop(client);
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    let mut agent = again.unwrap_or_else(|| panic!("`claude` attached again under its name: {:?}", agents_of(&window).connected_list()));
+    // Attached again under the same name `claude`, which it had Until the window closes, and which the disconnection
+    // freed at once (#399): it is asked again.
+    let mut agent = Client::attach(&window, "claude");
+    let listed = agents_of(&window).connected_list();
+    assert_eq!(listed.iter().map(|agent| agent.signed.as_str()).collect::<Vec<_>>(), ["claude"], "{listed:?}");
     let report = reach(&window, &mut agent, port, Some(ConsentAnswer::Refuse));
     let err = err_of(&report);
     assert_eq!(
