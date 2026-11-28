@@ -18,7 +18,7 @@
 
 use std::sync::Arc;
 
-use labcraft_runtime::native::{Described, LibraryCode, LibraryDiagnostic, LibraryRun, NativeLibrary, Section, Simulation, Start};
+use labcraft_runtime::native::{Described, FileEndpoint, LibraryCode, LibraryDiagnostic, LibraryRun, NativeLibrary, Section, Simulation, Start};
 use labcraft_types::Severity;
 
 mod device;
@@ -88,12 +88,12 @@ impl NativeLibrary for Net {
     }
 
     fn resources(&self, simulation: &Simulation) -> Vec<String> {
-        devices(simulation).map(|devices| devices.endpoints()).unwrap_or_default()
+        self.endpoints(simulation).into_iter().map(|endpoint| endpoint.endpoint).collect()
     }
 
     /// Its devices are endpoints of io.md 2 already: `tcp:…` and `udp:…`.
-    fn endpoints(&self, simulation: &Simulation) -> Vec<String> {
-        self.resources(simulation)
+    fn endpoints(&self, simulation: &Simulation) -> Vec<FileEndpoint> {
+        devices(simulation).map(|devices| devices.endpoints()).unwrap_or_default()
     }
 
     fn start_run(&self, start: Start<'_>) -> Box<dyn LibraryRun> {

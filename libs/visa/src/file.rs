@@ -4,10 +4,10 @@
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
-use labcraft_runtime::native::{Described, LibraryDiagnostic, Section};
+use labcraft_runtime::native::{Described, FileEndpoint, LibraryDiagnostic, Section};
 use labcraft_runtime::simulation::{Places, float_of, integer_of, nearest};
 use labcraft_runtime::stream::shown;
-use labcraft_types::Severity;
+use labcraft_types::{Severity, Span};
 use toml::Spanned;
 use toml::de::{DeTable, DeValue};
 
@@ -41,6 +41,12 @@ pub struct Commands {
 }
 
 impl Bench {
+    /// The endpoints of its instruments with a real name, in the order of the file, each at its `resource` (io.md 6,
+    /// `LC8112`): `ASRL3::INSTR` is `serial:COM3`. A `SIM::` name is no endpoint.
+    pub fn endpoints(&self) -> Vec<FileEndpoint> {
+        self.instruments.iter().filter(|spec| !is_sim(&spec.resource)).map(|spec| FileEndpoint { endpoint: spec.key.clone(), at: spec.at }).collect()
+    }
+
     /// Its instruments, in the order of the file.
     pub fn commands(&self) -> Vec<Commands> {
         let sorted = |keys: Vec<&String>| {
@@ -150,6 +156,8 @@ pub(crate) struct InstrumentSpec {
     pub(crate) resource: String,
     /// What a name that opens it reduces to ([`key_of`]): its `SIM::` name, or the endpoint of its real name.
     pub(crate) key: String,
+    /// The place of the value of its `resource` in the file (`LC8112`).
+    pub(crate) at: Span,
     pub(crate) idn: String,
     /// Nanoseconds on the clock of the run.
     pub(crate) latency: i64,
@@ -196,12 +204,17 @@ pub(crate) const RESERVED: &[&str] = &["*IDN?", "SYST:ERR?", "*CLS", "*RST"];
 
 type Value<'a> = Spanned<DeValue<'a>>;
 
+/// Whether a name is a `SIM::` name, compared exactly as in M0: the simulator's own, which reaches no endpoint.
+pub(crate) fn is_sim(resource: &str) -> bool {
+    resource.starts_with("SIM::")
+}
+
 /// What a resource name reduces to, so that two names of one instrument are one (simulation.md 2; README, "Where a name
 /// goes"): a `SIM::` name as it is, compared exactly as in M0; a real name, `TCPIP…::SOCKET` or `ASRL…::INSTR`, to its
 /// endpoint (io.md 2), read without case apart from a path. `None` for any other name: `ASRL0::INSTR`, `hello`, and the
 /// VISA forms that `visa` does not open (VXI-11, HiSLIP, USB, GPIB).
 pub(crate) fn key_of(resource: &str) -> Option<String> {
-    if resource.starts_with("SIM::") { Some(resource.to_owned()) } else { labcraft_runtime::io::endpoint::of_visa(resource) }
+    if is_sim(resource) { Some(resource.to_owned()) } else { labcraft_runtime::io::endpoint::of_visa(resource) }
 }
 
 /// A time of the file in milliseconds, as nanoseconds (simulation.md 3): times 10^6 as an `f64`, then to the nearest integer,
@@ -423,6 +436,7 @@ fn instrument(reader: &mut Reader<'_>, item: &Value<'_>, bench: &mut Bench, writ
         return;
     }
     seen.insert(key.clone(), resource.clone());
+    let at = reader.places.span(resource_value.span());
     let what = format!("`{}`", shown(&resource));
     reader.keys(table, INSTRUMENT_KEYS, &what);
     let idn = match get(table, "idn") {
@@ -473,6 +487,7 @@ fn instrument(reader: &mut Reader<'_>, item: &Value<'_>, bench: &mut Bench, writ
     let mut spec = InstrumentSpec {
         resource,
         key,
+        at,
         idn,
         latency,
         commands: HashMap::new(),

@@ -101,6 +101,23 @@ fn strip_prefix_ignore_case<'a>(text: &'a str, prefix: &str) -> Option<&'a str> 
 /// any other text: `ASRL0::INSTR`, and the VISA forms that come later (VXI-11, HiSLIP, USB, GPIB), which the library tells
 /// apart.
 pub fn of_visa(name: &str) -> Option<String> {
+    Some(match visa_target(name)? {
+        VisaTarget::Tcp { host, port } => tcp_or_udp_text(false, &host, port),
+        VisaTarget::Serial(port) => format!("serial:{port}"),
+    })
+}
+
+/// What a VISA name reaches, before it is written as an endpoint: what `visa.resolve` gives (libs/visa, "Where a name goes").
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum VisaTarget {
+    /// The host in lower case for its ASCII letters, without brackets (`fe80::1`), as `net.connect` takes it.
+    Tcp { host: String, port: u16 },
+    /// The port as `serial.open` takes it: `COM3`, or a path as it is.
+    Serial(String),
+}
+
+/// The target of a VISA name, read as [`of_visa`] reads it; `None` for any other text.
+pub fn visa_target(name: &str) -> Option<VisaTarget> {
     if let Some(rest) = strip_suffix_ignore_case(name, "::SOCKET") {
         let rest = strip_prefix_ignore_case(rest, "TCPIP")?;
         let (board, rest) = rest.split_once("::")?;
@@ -111,14 +128,23 @@ pub fn of_visa(name: &str) -> Option<String> {
         if given.contains(':') && !given.starts_with('[') {
             return None;
         }
-        return Some(tcp_or_udp_text(false, host(given)?, port(digits)?));
+        return Some(VisaTarget::Tcp { host: host(given)?.to_ascii_lowercase(), port: port(digits)? });
     }
     let inner = strip_prefix_ignore_case(strip_suffix_ignore_case(name, "::INSTR")?, "ASRL")?;
     if inner.starts_with('/') {
-        return serial_port(inner).map(|path| format!("serial:{path}"));
+        return serial_port(inner).map(VisaTarget::Serial);
     }
     let leading = inner.bytes().next()?;
-    ((b'1'..=b'9').contains(&leading) && inner.bytes().all(|byte| byte.is_ascii_digit())).then(|| format!("serial:COM{inner}"))
+    ((b'1'..=b'9').contains(&leading) && inner.bytes().all(|byte| byte.is_ascii_digit())).then(|| VisaTarget::Serial(format!("COM{inner}")))
+}
+
+/// A VISA name of a form that comes later in the theme (io.md 2 and 11), which gives `io.unsupported`, not
+/// `resource_not_found`: `GPIB…`, `USB…`, and a `TCPIP…` name that is no `::SOCKET` (VXI-11, HiSLIP, `::INSTR` written or
+/// implied), each with its board number, their words without case.
+pub fn visa_later(name: &str) -> bool {
+    let board = |rest: &str| rest.split_once("::").is_some_and(|(digits, _)| digits.bytes().all(|byte| byte.is_ascii_digit()));
+    let interface = |prefix: &str| strip_prefix_ignore_case(name, prefix).is_some_and(board);
+    interface("GPIB") || interface("USB") || (interface("TCPIP") && strip_suffix_ignore_case(name, "::SOCKET").is_none())
 }
 
 /// The endpoint of `text`: an endpoint of io.md 2 or a VISA name that reduces to one, as `--allow-hardware` takes it
@@ -187,6 +213,39 @@ mod tests {
             "",
         ] {
             assert_eq!(of_text(given), None, "{given:?}");
+        }
+    }
+
+    /// io.md 2 and 11: the forms that come later are told apart from the names that reach nothing, and none of them reaches
+    /// an endpoint, so `visa_target` and `visa_later` never both say yes.
+    #[test]
+    fn a_form_of_visa_name_that_comes_later_is_no_target() {
+        let later = [
+            "TCPIP0::10.0.0.5::INSTR",
+            "tcpip::10.0.0.5::inst0::instr",
+            "TCPIP0::10.0.0.5::inst0",
+            "GPIB0::5",
+            "TCPIP0::10.0.0.5::hislip0::INSTR",
+            "USB0::0x1234::0x5678::SN::INSTR",
+            "gpib0::5::instr",
+            "GPIB::5::INSTR",
+        ];
+        for name in later {
+            assert!(visa_later(name) && visa_target(name).is_none(), "{name}");
+        }
+        let not_later = [
+            "TCPIP0::10.0.0.5::5025::SOCKET",
+            "ASRL3::INSTR",
+            "ASRL0::INSTR",
+            "TCPIPX::h::INSTR",
+            "TCPIP0::10.0.0.5::0::SOCKET",
+            "GPIBX::5::INSTR",
+            "hello",
+            "SIM::DMM0",
+            "",
+        ];
+        for name in not_later {
+            assert!(!visa_later(name), "{name}");
         }
     }
 

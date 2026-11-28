@@ -1,0 +1,2 @@
+fn visa.resolve(resource: string, err: error = none) -> (route: Route, err: error)
+  native resolve  skip(err: 1)

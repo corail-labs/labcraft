@@ -5,7 +5,7 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use labcraft_runtime::native::{Described, LibraryDiagnostic, Section};
+use labcraft_runtime::native::{Described, FileEndpoint, LibraryDiagnostic, Section};
 use labcraft_runtime::stream::{self, Codes, Reader, TomlValue, described_time};
 
 use crate::endpoint;
@@ -43,9 +43,9 @@ impl Devices {
         self.devices.iter().find(|device| device.exchanges.endpoint == endpoint).cloned()
     }
 
-    /// Its endpoints, in the order of the file.
-    pub fn endpoints(&self) -> Vec<String> {
-        self.devices.iter().map(|device| device.exchanges.endpoint.clone()).collect()
+    /// Its endpoints, in the order of the file, each at its value.
+    pub fn endpoints(&self) -> Vec<FileEndpoint> {
+        self.devices.iter().filter_map(|device| device.exchanges.file_endpoint()).collect()
     }
 
     /// What the file defines, for `simulation.describe`: each device in the order of the file, its endpoint, its latency,
@@ -85,7 +85,7 @@ fn device(reader: &mut Reader<'_>, item: &TomlValue<'_>, seen: &mut HashSet<Stri
     let table = reader.table(item, "a device")?;
     let endpoint = stream::endpoint(reader, table, item, seen, "`tcp:HOST:PORT` or `udp:HOST:PORT`", endpoint::of_file);
     let udp = endpoint.as_ref().map(|(_, udp)| *udp);
-    let what = endpoint.as_ref().map_or_else(|| "a device".to_owned(), |(endpoint, _)| format!("`{}`", stream::shown(endpoint)));
+    let what = endpoint.as_ref().map_or_else(|| "a device".to_owned(), |(endpoint, _)| format!("`{}`", stream::shown(&endpoint.endpoint)));
     reader.keys(table, DEVICE_KEYS, &what);
     let mut spec = DeviceSpec { exchanges: stream::exchanges(reader, table, &what), udp: udp.unwrap_or(false), refused: false };
     if let Some((faults, label)) = reader.faults(table, &what, FAULT_KEYS, &mut spec.exchanges) {
@@ -102,6 +102,6 @@ fn device(reader: &mut Reader<'_>, item: &TomlValue<'_>, seen: &mut HashSet<Stri
             }
         }
     }
-    spec.exchanges.endpoint = endpoint?.0;
+    spec.exchanges.place(endpoint?.0);
     Some(spec)
 }

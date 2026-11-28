@@ -1,0 +1,24 @@
+{
+  "how": "`TCPIP0::10.0.0.5::5025::SOCKET` reduces to `tcp:10.0.0.5:5025` (io.md 2), the endpoint of the `net.device`: one endpoint described by `visa` and by `net`, `LC8112` (cli.md 6.6, io.md 6; libs/visa README, `visa.sim`), the only error, and nothing runs (cli.md 6.1).",
+  "status": "refused",
+  "outputs": [],
+  "clock": {
+    "simulated_ms": 0.0
+  },
+  "resources": {
+    "opened": 0,
+    "open": [],
+    "leaked": []
+  },
+  "check": {
+    "summary": {
+      "errors": 1
+    },
+    "diagnostics": [
+      {
+        "code": "LC8112",
+        "severity": "error"
+      }
+    ]
+  }
+}

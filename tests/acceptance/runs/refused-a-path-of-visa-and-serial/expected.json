@@ -1,0 +1,24 @@
+{
+  "how": "`ASRL/dev/ttyUSB0::INSTR` reduces to `serial:/dev/ttyUSB0`, a path compared exactly (io.md 2), which is the endpoint of the `serial.device`: one endpoint described by two libraries, `LC8112` (cli.md 6.6, io.md 6), the only error, and nothing runs (cli.md 6.1).",
+  "status": "refused",
+  "outputs": [],
+  "clock": {
+    "simulated_ms": 0.0
+  },
+  "resources": {
+    "opened": 0,
+    "open": [],
+    "leaked": []
+  },
+  "check": {
+    "summary": {
+      "errors": 1
+    },
+    "diagnostics": [
+      {
+        "code": "LC8112",
+        "severity": "error"
+      }
+    ]
+  }
+}

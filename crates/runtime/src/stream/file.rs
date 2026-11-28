@@ -11,7 +11,7 @@ use toml::de::{DeTable, DeValue};
 
 use super::device::{DeviceSpec, Reply};
 use super::shown;
-use crate::native::{LibraryDiagnostic, Section};
+use crate::native::{FileEndpoint, LibraryDiagnostic, Section};
 use crate::simulation::{Places, float_of, integer_of, nearest};
 
 /// The codes of a library for the problems this reader finds: they are numbered differently in each library.
@@ -281,7 +281,8 @@ pub fn devices<T>(
 }
 
 /// The endpoint of a device, as `parse` reads it (`None`: not an endpoint of the library, whose form `form` says), with
-/// what `parse` gives beside it; `None` once its problem is said: absent, not a text, not an endpoint, or one in `seen`.
+/// what `parse` gives beside it, at its value (`LC8112`); `None` once its problem is said: absent, not a text, not an
+/// endpoint, or one in `seen`.
 pub fn endpoint<X>(
     reader: &mut Reader<'_>,
     table: &DeTable<'_>,
@@ -289,7 +290,7 @@ pub fn endpoint<X>(
     seen: &mut HashSet<String>,
     form: &str,
     parse: impl FnOnce(&str) -> Option<(String, X)>,
-) -> Option<(String, X)> {
+) -> Option<(FileEndpoint, X)> {
     let Some(value) = get(table, "endpoint") else {
         reader.say(reader.codes.endpoint, "a device without `endpoint`".to_owned(), item.span());
         return None;
@@ -306,7 +307,7 @@ pub fn endpoint<X>(
         reader.say(reader.codes.again, format!("the endpoint `{}` is defined again", shown(&endpoint)), value.span());
         return None;
     }
-    Some((endpoint, extra))
+    Some((FileEndpoint { endpoint, at: reader.places.span(value.span()) }, extra))
 }
 
 /// The keys of a device that every stream has, in this order: `latency_ms`, `reply`, then `unknown` or `unknown_hex`. Its

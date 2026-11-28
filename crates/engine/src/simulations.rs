@@ -71,17 +71,19 @@ pub fn describe(session: &mut Session, params: &Params) -> Result<Value, Command
     if let Err(why) = reads_as_simulation(session, &text) {
         return Err(not_simulation("path", &shown, "does not read as a simulation file", &why));
     }
+    let parts = parts(session, &text);
     let mut described_parts = Vec::new();
     let mut diagnostics = Vec::new();
-    for (library, judged) in parts(session, &text) {
+    for (library, judged) in &parts {
         match judged {
             Ok(simulation) => {
-                let description = library.describe(&simulation).map_or(Value::Null, |found| described(&found));
+                let description = library.describe(simulation).map_or(Value::Null, |found| described(&found));
                 described_parts.push(json!({ "library": library.name(), "description": description }));
             }
             Err(found) => diagnostics.extend(found.iter().map(|found| diagnostic(&shown, found))),
         }
     }
+    diagnostics.extend(described_twice(&parts).iter().map(|found| diagnostic(&shown, found)));
     if diagnostics.is_empty() {
         Ok(json!({ "file": shown, "parts": described_parts }))
     } else {
@@ -187,13 +189,19 @@ pub(crate) fn shipped(session: &Session) -> Vec<Listed> {
 }
 
 fn of_text(session: &Session, shown: String, text: &str) -> Listed {
+    let parts = parts(session, text);
     let mut resources = Vec::new();
-    let mut valid = true;
-    for (library, judged) in parts(session, text) {
+    let mut valid = described_twice(&parts).is_empty();
+    for (library, judged) in &parts {
         match judged {
-            Ok(simulation) => resources.extend(library.resources(&simulation)),
+            Ok(simulation) => resources.extend(library.resources(simulation)),
             Err(_) => valid = false,
         }
     }
     Listed { shown, resources, valid }
+}
+
+/// `LC8112` over the parts a library judged without error (io.md 6), as a run refuses the file.
+fn described_twice(parts: &[Part<'_>]) -> Vec<LibraryDiagnostic> {
+    labcraft_runtime::simulation::described_twice(parts.iter().filter_map(|(library, judged)| Some((*library, judged.as_ref().ok()?))))
 }

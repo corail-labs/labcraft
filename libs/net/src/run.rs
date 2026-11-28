@@ -317,7 +317,7 @@ impl NetRun {
 
     /// With `--sim`, the file is the whole bench (io.md 3): a name it does not describe is not found, never reached.
     fn not_found(&self, endpoint: &Endpoint) -> NativeOutcome {
-        stream::not_found(HOST_NOT_FOUND, &endpoint.shown(), "net", self.devices.is_some())
+        stream::not_found(HOST_NOT_FOUND, &endpoint.shown(), &endpoint.text, "net", self.devices.is_some(), &self.context)
     }
 
     /// `close` and `close_udp` succeed on what is closed already, or was never opened; on what is open, they wait for the call

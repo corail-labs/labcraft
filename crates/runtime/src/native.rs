@@ -39,6 +39,14 @@ pub struct Section<'a> {
     pub places: &'a crate::simulation::Places<'a>,
 }
 
+/// An endpoint of io.md 2 that a section of a simulation file describes, as it compares (`serial:COM3`), at the value it was
+/// read from (`endpoint = "serial:com3"`, `resource = "ASRL3::INSTR"`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileEndpoint {
+    pub endpoint: String,
+    pub at: Span,
+}
+
 /// What a library judged of its section and keeps for its runs: its own type, which only it reads.
 pub type Simulation = Box<dyn Any + Send + Sync>;
 
@@ -67,11 +75,12 @@ pub trait NativeLibrary: Send + Sync {
         let _ = simulation;
         Vec::new()
     }
-    /// The endpoints of io.md 2 that its judged section describes (`serial:COM3`, `tcp:10.0.0.7:502`), for every library of
-    /// the run: the host gives their union to each one (`Context::endpoints`), so that `serial.list` under `--sim` gives the
-    /// serial endpoints of the whole file (io.md 6). None by default. Apart from [`NativeLibrary::resources`], which names
-    /// what a file defines as a program opens it: for `visa` its `SIM::` names, which are no endpoints.
-    fn endpoints(&self, simulation: &Simulation) -> Vec<String> {
+    /// The endpoints of io.md 2 that its judged section describes (`serial:COM3`, `tcp:10.0.0.7:502`), each at the value it
+    /// was read from, for every library of the run: the host gives their union to each one (`Context::endpoints`), so that
+    /// `net` and `serial` know an endpoint of `visa` (io.md 6), and refuses the run when two libraries give one (`LC8112`,
+    /// cli.md 6.6). None by default. Apart from [`NativeLibrary::resources`], which names what a file defines as a program
+    /// opens it: for `visa` its `SIM::` names too, which are no endpoints.
+    fn endpoints(&self, simulation: &Simulation) -> Vec<FileEndpoint> {
         let _ = simulation;
         Vec::new()
     }

@@ -783,7 +783,7 @@ pub trait NativeLibrary: Send + Sync {
     fn codes(&self) -> &'static [LibraryCode];                           // `visa:S001`…, for `xtask codes`
     fn simulates(&self) -> bool;                                         // it reads a section of a simulation file
     fn simulate(&self, section: &Section) -> Result<Simulation, Vec<LibraryDiagnostic>>;
-    fn endpoints(&self, simulation: &Simulation) -> Vec<String>;         // the io.md 2 endpoints its section describes
+    fn endpoints(&self, simulation: &Simulation) -> Vec<FileEndpoint>;   // the io.md 2 endpoints its section describes, each at its value
     fn start_run(&self, start: Start<'_>) -> Box<dyn LibraryRun>;
 }
 pub struct Start<'a> {                                                   // what one run of a library is given
@@ -830,7 +830,7 @@ pub enum NativeOutcome { Outputs(Vec<Value>), Fail { category, code, message } }
   segments make 6,400 levels, which overflow a stack of 1 MiB. A parse error of the reader's own limit is `LC0007` too. Then it is parsed, its integers checked to fit in 64 bits, and each library given its table
   (`SimulationFile::judge`). A position is a binary search in `simulation::Places` (the start of each line, and the code
   points before every 1,024 bytes), so a file of many problems is placed in linear time. The codes of the tool that this
-  gives have their rows in cli.md, `LC0007` in section 5, `LC8109` and `LC8110` in 6.6;
+  gives have their rows in cli.md, `LC0007` in section 5, `LC8109`, `LC8110` and `LC8112` in 6.6;
   `cargo xtask codes` checks that each has its row there. A library says its problems in the order of the keys of its
   section, which `toml` sorts: the tool sorts the diagnostics of a run by place (cli.md 4.2).
 
@@ -858,10 +858,11 @@ pub enum NativeOutcome { Outputs(Vec<Value>), Fail { category, code, message } }
   away. A call that waits for a question holds a thread of the pool (10.4) while it waits.
 - **The endpoints of the whole file**: each library says the endpoints of io.md 2 that its section describes
   (`NativeLibrary::endpoints`, none by default; `visa.sim` those of its instruments with a real name, from 0.5.0), and
-  the engine gives their union, sorted, to every library of the run (`Context::endpoints`). An endpoint that two
-  libraries give refuses the run
-  with `LC8112` (cli.md 6.6), at the key of the second in the order of the file, which each library places by the span
-  of the key it read (0.5.0, specified).
+  the engine gives their union, sorted, to every library of the run (`Context::endpoints`), so that `net` and `serial`
+  know an endpoint of `visa` (io.md 6). An endpoint that two libraries give refuses the run with `LC8112` (cli.md 6.6), at
+  the value of the second in the order of the file, which each library places by the span of the value it read
+  (`FileEndpoint`): `SimulationFile::judge` says it once every library has judged its section, and
+  `simulation.describe` and `project.describe` say it by the same function (`simulation::described_twice`).
 - **The order of the checks at an open** is the library's, and the same in every transport (io.md 3): its name first
   (`resource_not_found` for a text that is no name), then `io.unsupported`, then `open_real`, then the open itself.
 - **What a run holds is the library's own** (`LibraryRun`): its sessions and simulated instruments live and end with
@@ -917,7 +918,7 @@ such as `X\r`, is sent as `X\r\n` and the simulator takes the command `X`, where
 `labcraft-serial`, which know nothing of VISA. What the report counts does change: the resources of the transports
 (`visa.sim.instrument`, `net.connection`, `serial.port`) instead of `visa.session`, since a session is no handle but a
 value that holds one. *Status: `visa.sim` is implemented, beside the native functions of `visa` of M0b, which share its
-instruments and its simulator of 0.5.0 (each `visa.write` still taken as M0 takes it, `X\r` included); `visa.resolve`, `LC8112` and `visa` written in LabCraft are specified, not built.*
+instruments and its simulator of 0.5.0 (each `visa.write` still taken as M0 takes it, `X\r` included); `visa.resolve` and `LC8112` are implemented too; `visa` written in LabCraft is specified, not built.*
 `labcraft-results-log` keeps the results it is given, as the proof of concept did, and the report shows them (`logs`,
 commands.md 7, decision of the owner, 2026-11-09): one entry per call, with its time and the input it holds, whose type in the
 signature the host writes it against; the first 1,000 entries *(proposed)*, each costing the logical size of its value from

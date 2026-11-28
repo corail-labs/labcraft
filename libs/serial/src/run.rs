@@ -302,15 +302,22 @@ impl SerialRun {
     }
 
     /// `list` (decisions of the owner, 2026-11-20): on a host without serial ports `io.unsupported`, with `--sim` too; with
-    /// `--sim`, the serial endpoints of the whole file, never the system; else the ports of the system, with no consent.
+    /// `--sim`, the devices of its section, never the system nor an `ASRL` instrument of `visa`; else the ports of the system, with no consent.
     #[cfg_attr(target_arch = "wasm32", expect(unused_variables, reason = "the system lists its ports outside WASM only"))]
     fn list(&mut self, phase: &mut ListPhase, done: Option<Box<dyn Any + Send>>) -> Step {
         if cfg!(target_arch = "wasm32") {
             return Step::Done(io::unsupported("this host has no serial ports"));
         }
         if self.context.simulation_file {
-            // The endpoints of the file are sorted and each once: without their prefix, the ports are too.
-            let ports = self.context.endpoints.iter().filter_map(|endpoint| endpoint.strip_prefix("serial:")).map(str::to_owned).collect();
+            // The devices of its own section (io.md 6), not the `ASRL` instruments of `visa`, which `open` does not find; sorted,
+            // and each once already (`serial:S004`).
+            let mut ports: Vec<String> = self
+                .devices
+                .iter()
+                .flat_map(|devices| devices.endpoints())
+                .filter_map(|endpoint| endpoint.endpoint.strip_prefix("serial:").map(str::to_owned))
+                .collect();
+            ports.sort_unstable();
             return Step::Done(listed(ports));
         }
         #[cfg(not(target_arch = "wasm32"))]
@@ -446,7 +453,7 @@ impl SerialRun {
 
     /// With `--sim`, the file is the whole bench (io.md 3): a name it does not describe is not found, never reached.
     fn not_found(&self, endpoint: &Endpoint) -> NativeOutcome {
-        stream::not_found(PORT_NOT_FOUND, &endpoint.shown(), "serial", self.devices.is_some())
+        stream::not_found(PORT_NOT_FOUND, &endpoint.shown(), &endpoint.text, "serial", self.devices.is_some(), &self.context)
     }
 
     /// `close` succeeds on a port closed already, or never opened; on one that is open, it waits for the call that holds it.

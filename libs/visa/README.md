@@ -4,8 +4,8 @@
 `labcraft-visa`, in `src/`, in deterministic mode and in real time. From release 0.5.0 (M4,
 [docs/io.md](../../docs/io.md)), `visa` is written in LabCraft over `net`, `serial` and its sub-library `visa.sim`, its
 session is the enum `visa.Session`, and it reaches real instruments over TCP and serial (decisions of the owner,
-2026-11-24 and 2026-11-26): `visa.sim` is implemented, and the native functions of M0b share its instruments; the rest is
-specified, not built yet. Values marked (proposed) are starting points.*
+2026-11-24 and 2026-11-26): `visa.sim` and `visa.resolve` are implemented, and the native functions of M0b share the
+instruments of `visa.sim`; the rest is specified, not built yet. Values marked (proposed) are starting points.*
 
 `visa` is the library shipped with LabCraft that opens sessions on instruments, writes commands and reads answers.
 Instrument drivers and `scpi` are libraries over it. Not every instrument goes through VISA: another transport is

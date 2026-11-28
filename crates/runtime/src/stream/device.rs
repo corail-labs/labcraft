@@ -4,8 +4,10 @@
 
 use std::collections::VecDeque;
 
+use labcraft_types::Span;
+
 use super::{Failure, Got, Need, Scan, Taken};
-use crate::native::{Described, bytes_text};
+use crate::native::{Described, FileEndpoint, bytes_text};
 
 /// What a file says of a device, judged: its endpoint, its exchanges, its answer to what matches nothing, and the times of
 /// its faults that every stream has. A library keeps what is its own beside it.
@@ -13,6 +15,8 @@ use crate::native::{Described, bytes_text};
 pub struct DeviceSpec {
     /// As a program reaches it (io.md 2): `tcp:10.0.0.7:502`, `serial:COM3`.
     pub endpoint: String,
+    /// The place of the value of its `endpoint` in the file (`LC8112`).
+    pub at: Option<Span>,
     /// Nanoseconds on the clock of the run.
     pub latency: i64,
     /// In the order of the file.
@@ -34,6 +38,17 @@ pub struct Reply {
 }
 
 impl DeviceSpec {
+    /// Its endpoint, as `stream::endpoint` read it.
+    pub fn place(&mut self, endpoint: FileEndpoint) {
+        self.endpoint = endpoint.endpoint;
+        self.at = Some(endpoint.at);
+    }
+
+    /// Its endpoint at its value, for `LC8112`: every device a section gives was placed.
+    pub fn file_endpoint(&self) -> Option<FileEndpoint> {
+        Some(FileEndpoint { endpoint: self.endpoint.clone(), at: self.at? })
+    }
+
     /// The request at a place of the order of the bytes.
     fn sorted(&self, at: usize) -> Option<&Reply> {
         self.replies.get(*self.order.get(at)?)

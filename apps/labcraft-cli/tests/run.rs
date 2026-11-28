@@ -677,3 +677,109 @@ fn a_program_of_visa_sim_runs_against_an_instrument_with_a_real_name() {
     assert_eq!(report["resources"]["open"][0]["type"], json!("visa.sim.instrument"), "{report}");
     assert_eq!(report["resources"]["open"][0]["resource"], json!("TCPIP0::10.0.0.5::5025::SOCKET"), "{report}");
 }
+
+/// Issue #371, point 7: `visa.resolve` through the command line, its route written as commands.md 5 writes an enumeration
+/// with values (an object of one key, `visa.Route.Tcp`, whose value is the array of its values, a struct an object of its
+/// fields) and as libs/visa ("Where a name goes") gives it: without `--sim` a real name to its transport, in deterministic
+/// mode too; with `--sim` and a file that has no `[visa]`, the name as it was given.
+#[test]
+fn visa_resolve_says_where_a_name_goes() {
+    let scratch = Scratch::new("visa-resolve");
+    let folder = scratch.0.join("p");
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(
+        folder.join("route.lcf"),
+        "labcraft 1\n\nuse visa\n\n/// Where a name goes.\nfn route(resource: string) -> (route: visa.Route, err: error) {\n    route, err = visa.resolve(resource)\n}\n",
+    )
+    .unwrap();
+    fs::write(scratch.0.join("net-only.toml"), "[[net.device]]\nendpoint = \"tcp:10.0.0.7:502\"\n").unwrap();
+    let run = |resource: &str, sim: bool| {
+        let resource = format!("resource={resource}");
+        let mut args = vec!["run", "--json", "--no-trace", "--arg", &resource];
+        if sim {
+            args.extend(["--sim", "net-only.toml"]);
+        }
+        args.extend(["p", "route"]);
+        report_of(&cli_in(&scratch.0, &args))
+    };
+    let report = run("TCPIP0::DMM.Local::05025::socket", false);
+    assert_eq!(output(&report, "route"), json!({ "visa.Route.Tcp": [{ "host": "dmm.local", "port": 5025 }] }), "{report}");
+    assert_eq!(output(&report, "err"), Value::Null, "{report}");
+    assert_eq!(output(&run("asrl3::instr", false), "route"), json!({ "visa.Route.Serial": ["COM3"] }));
+    assert_eq!(output(&run("asrl3::instr", true), "route"), json!({ "visa.Route.Simulated": ["asrl3::instr"] }));
+    let report = run("GPIB0::5::INSTR", true);
+    assert_eq!((&output(&report, "err")["category"], &output(&report, "err")["code"]), (&json!("io.unsupported"), &json!(0)), "{report}");
+    let report = run("hello", false);
+    let err = output(&report, "err");
+    assert_eq!((&err["category"], &err["code"]), (&json!("visa.resource_not_found"), &json!(-1_073_807_343)), "{report}");
+    assert_eq!(report["clock"]["simulated_ms"], json!(0.0), "at once: {report}");
+}
+
+/// Issue #371, points 8 and 9 (io.md 6, cli.md 6.6): an instrument of `visa` with a real name is reached by `visa.open` only.
+/// With `ASRL3::INSTR` and `TCPIP0::10.0.0.5::5025::SOCKET` in the file and no other table, `serial.open("COM3")` is
+/// `serial.port_not_found` and `net.connect("10.0.0.5", 5025)` is `net.host_not_found`, each after the timeout of its open
+/// (2 s by default, both at once: no order between them), each message naming `visa.open`, and `serial.list` gives `[]`.
+/// The endpoints the issue gives as not refused run: `udp:10.0.0.5:5025` beside that `TCPIP` name, `serial:COM3` beside
+/// `ASRL4::INSTR`, `serial:/dev/ttyusb0` beside `ASRL/dev/ttyUSB0::INSTR` (a path compares exactly).
+#[test]
+fn net_and_serial_do_not_open_an_instrument_of_visa() {
+    let scratch = Scratch::new("visa-endpoints");
+    let folder = scratch.0.join("p");
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(
+        folder.join("reach.lcf"),
+        "labcraft 1\n\nuse net\nuse serial\n\n/// Opens what the file gives to visa.\n\
+         fn reach() -> (on_serial: error, on_net: error, ports: [string], err: error) {\n    \
+         port, e1 = serial.open(\"COM3\")\n    \
+         on_serial = serial.close(port, err: e1)\n    \
+         connection, e2 = net.connect(\"10.0.0.5\", 5025)\n    \
+         on_net = net.close(connection, err: e2)\n    \
+         ports, err = serial.list()\n}\n",
+    )
+    .unwrap();
+    let instruments = "[[visa.instrument]]\nresource = \"ASRL3::INSTR\"\n\n[[visa.instrument]]\nresource = \"TCPIP0::10.0.0.5::5025::SOCKET\"\n";
+    fs::write(scratch.0.join("visa.toml"), instruments).unwrap();
+    let report = report_of(&cli_in(&scratch.0, &["run", "--json", "--no-trace", "--sim", "visa.toml", "p", "reach"]));
+    let on_serial = output(&report, "on_serial");
+    assert_eq!(on_serial["category"], json!("serial.port_not_found"), "{report}");
+    assert!(on_serial["message"].as_str().unwrap().contains("visa.open"), "{report}");
+    let on_net = output(&report, "on_net");
+    assert_eq!(on_net["category"], json!("net.host_not_found"), "{report}");
+    assert!(on_net["message"].as_str().unwrap().contains("visa.open"), "{report}");
+    assert_eq!(output(&report, "ports"), json!([]), "{report}");
+    assert_eq!(output(&report, "err"), Value::Null, "{report}");
+    assert_eq!(report["clock"]["simulated_ms"], json!(2000.0), "the two opens wait at once: {report}");
+    // Not one endpoint: the run is not refused.
+    for (sim, other) in [
+        ("TCPIP0::10.0.0.5::5025::SOCKET", "[[net.device]]\nendpoint = \"udp:10.0.0.5:5025\"\n"),
+        ("ASRL4::INSTR", "[[serial.device]]\nendpoint = \"serial:COM3\"\n"),
+        ("ASRL/dev/ttyUSB0::INSTR", "[[serial.device]]\nendpoint = \"serial:/dev/ttyusb0\"\n"),
+    ] {
+        fs::write(scratch.0.join("two.toml"), format!("[[visa.instrument]]\nresource = \"{sim}\"\n\n{other}")).unwrap();
+        let report = report_of(&cli_in(&scratch.0, &["run", "--json", "--no-trace", "--sim", "two.toml", "p", "reach"]));
+        assert_ne!(report["status"], json!("refused"), "{sim}: {report}");
+    }
+}
+
+/// Issue #371, point 8 (cli.md 6.6): `LC8112` at the value of the second in the order of the file, through the command line.
+/// By hand: in both files below the second table's key is on line 5. The corpus of runs has these cases too, worked out by
+/// the oracle; this test adds the place.
+#[test]
+fn an_endpoint_described_by_two_libraries_refuses_the_run_at_the_second() {
+    let scratch = Scratch::new("lc8112");
+    for (name, text) in [
+        ("visa-first.toml", "[[visa.instrument]]\nresource = \"ASRL3::INSTR\"\n\n[[serial.device]]\nendpoint = \"serial:COM3\"\n"),
+        ("serial-first.toml", "[[serial.device]]\nendpoint = \"serial:com3\"\n\n[[visa.instrument]]\nresource = \"asrl3::instr\"\n"),
+        ("net.toml", "[[net.device]]\nendpoint = \"tcp:10.0.0.5:5025\"\n\n[[visa.instrument]]\nresource = \"TCPIP0::10.0.0.5::5025::SOCKET\"\n"),
+    ] {
+        fs::write(scratch.0.join(name), text).unwrap();
+        let sim = scratch.0.join(name);
+        let args = ["run", "--json", "--no-trace", "--sim", sim.to_str().unwrap(), "--arg", "resource=SIM::DMM0", "examples", "check_voltage"];
+        let report = report_of(&cli(&args));
+        assert_eq!(report["status"], json!("refused"), "{name}: {report}");
+        let diagnostics = report["check"]["diagnostics"].as_array().unwrap();
+        assert_eq!(diagnostics.len(), 1, "{name}: {report}");
+        assert_eq!(diagnostics[0]["code"], json!("LC8112"), "{name}: {report}");
+        assert_eq!(diagnostics[0]["span"]["start"]["line"], json!(5), "{name}: {report}");
+    }
+}

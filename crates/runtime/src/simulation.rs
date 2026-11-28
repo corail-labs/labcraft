@@ -1,13 +1,16 @@
 //! The simulation file of a run (cli.md 6.2): TOML, one table per library that simulates, by its name. The tool reads it,
 //! judges it as a file, and gives each library its table, with the place of each key, so that a diagnostic of the library
 //! points at its key (simulation.md 7). What the file is as a whole has a code of the tool: nested too deep (`LC0007`), not
-//! TOML (`LC8109`), a key at its top level that no library claims (`LC8110`).
+//! TOML (`LC8109`), a key at its top level that no library claims (`LC8110`), an endpoint that two libraries describe
+//! (`LC8112`).
 //!
 //! The parser of `toml` recurses on what a file nests, and stops at 80 levels: a simulation file nests at most that, or
 //! `--max-nesting` when it is lower (decision of the owner, 2026-11-09), measured first on the tokens of its lexer, without
 //! recursion; then each integer is checked to fit in 64 bits, with an explicit stack. A position is found in logarithmic time,
 //! so that a file of many problems is placed in linear time.
 
+use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 use std::ops::Range;
 
 use labcraft_types::{Position, Severity, Span};
@@ -16,13 +19,14 @@ use toml::de::{DeTable, DeValue};
 use toml_parser::Source;
 use toml_parser::lexer::TokenKind;
 
-use crate::native::{LibraryDiagnostic, NativeLibrary, Section, Simulation};
+use crate::native::{FileEndpoint, LibraryDiagnostic, NativeLibrary, Section, Simulation};
 
 /// The codes of the tool that reading a simulation file gives (cli.md 5 and 6.6).
 pub const NESTED_TOO_DEEP: &str = "LC0007";
 pub const NOT_TOML: &str = "LC8109";
 pub const NO_LIBRARY: &str = "LC8110";
-pub const CODES: &[&str] = &[NESTED_TOO_DEEP, NOT_TOML, NO_LIBRARY];
+pub const DESCRIBED_TWICE: &str = "LC8112";
+pub const CODES: &[&str] = &[NESTED_TOO_DEEP, NOT_TOML, NO_LIBRARY, DESCRIBED_TWICE];
 
 /// How deep the reader of `toml` goes: past it, it stops, so no `--max-nesting` can take a simulation file further.
 pub const TOML_NESTING: u32 = 80;
@@ -293,8 +297,43 @@ impl<'a> SimulationFile<'a> {
             };
             simulations.push(simulation);
         }
+        let judged = libraries.iter().zip(&simulations).filter_map(|(library, simulation)| Some((*library, simulation.as_ref()?)));
+        problems.extend(described_twice(judged));
         if problems.is_empty() { Ok(simulations) } else { Err(problems) }
     }
+}
+
+/// An endpoint that two libraries describe (`LC8112`, io.md 6): the real port opens once, and the simulator would give two
+/// devices. At the value of the second in the order of the file. One library describes an endpoint once: its own code says
+/// the second (`serial:S004`). Only the sections judged without error take part: a section refused gives no endpoint.
+pub fn described_twice<'a>(judged: impl IntoIterator<Item = (&'a dyn NativeLibrary, &'a Simulation)>) -> Vec<LibraryDiagnostic> {
+    let mut all: Vec<(FileEndpoint, &str)> = judged
+        .into_iter()
+        .flat_map(|(library, simulation)| library.endpoints(simulation).into_iter().map(|endpoint| (endpoint, library.name())))
+        .collect();
+    all.sort_by_key(|(endpoint, _)| endpoint.at);
+    let mut first: HashMap<&str, (&str, Span)> = HashMap::new();
+    let mut problems = Vec::new();
+    for (endpoint, library) in &all {
+        match first.entry(endpoint.endpoint.as_str()) {
+            Entry::Occupied(entry) if entry.get().0 != *library => problems.push(twice(endpoint, entry.get(), library)),
+            Entry::Occupied(_) => {}
+            Entry::Vacant(entry) => {
+                entry.insert((library, endpoint.at));
+            }
+        }
+    }
+    problems
+}
+
+/// `LC8112` at `endpoint`, which `library` describes after `first` did.
+fn twice(endpoint: &FileEndpoint, (other, at): &(&str, Span), library: &str) -> LibraryDiagnostic {
+    let message = format!(
+        "the endpoint `{}` is described by `{other}` (line {}) and again by `{library}`: one library describes an endpoint, since the real one opens once (io.md 6)",
+        labcraft_types::cut_text(&endpoint.endpoint),
+        at.start.line
+    );
+    tool(DESCRIBED_TWICE, message, Some(endpoint.at))
 }
 
 /// The name at the fewest edits, if it is near: at most a third of the longer one.

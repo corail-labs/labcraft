@@ -1,0 +1,8 @@
+{
+  "function": "check_voltage",
+  "folder": "examples",
+  "sim": "tests/acceptance/runs/refused-a-tcp-endpoint-of-visa-and-net/bench.toml",
+  "args": {
+    "resource": "SIM::DMM0"
+  }
+}

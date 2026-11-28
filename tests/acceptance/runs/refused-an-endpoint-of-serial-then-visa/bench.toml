@@ -1,0 +1,5 @@
+[[serial.device]]
+endpoint = "serial:COM3"
+
+[[visa.instrument]]
+resource = "ASRL3::INSTR"

@@ -1,0 +1,8 @@
+{
+  "function": "check_voltage",
+  "folder": "examples",
+  "sim": "tests/acceptance/runs/refused-a-com-port-of-visa-and-serial-in-another-case/bench.toml",
+  "args": {
+    "resource": "SIM::DMM0"
+  }
+}

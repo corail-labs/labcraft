@@ -764,7 +764,7 @@ ships its own format, and the tool does not read it.
 | `LC8109` | error | The simulation file does not read as TOML (syntax, encoding, a key given twice, an integer that does not fit in 64 bits) |
 | `LC8110` | error | A key at the top level of the simulation file names no library that simulates; fix: the nearest name |
 | `LC8111` | error | The functions the run reaches hold more than 2,000,000 terminals of calls in all, or 2,000,000 values passed into structures *(proposed)*: each function is bounded by `LC4008` and `LC4007`, and the run as a whole by this, before anything is built for it (decision of the owner, 2026-11-10). At the function given |
-| `LC8112` | error | (0.5.0) An endpoint of [io.md](io.md) 2 described by two libraries of the simulation file, such as a `serial.device` on `serial:COM3` and a `visa` instrument `ASRL3::INSTR`: the real port opens once, the simulator would give two devices (io.md 6; decision of the owner, 2026-11-24). At the key of the second, in the order of the file |
+| `LC8112` | error | (0.5.0) An endpoint of [io.md](io.md) 2 described by two libraries of the simulation file, such as a `serial.device` on `serial:COM3` and a `visa` instrument `ASRL3::INSTR`: the real port opens once, the simulator would give two devices (io.md 6; decision of the owner, 2026-11-24). At the value of the `endpoint` or `resource` of the second, in the order of the file. Only the sections that a library judges without error take part: a section refused gives no endpoint, so `LC8112` shows once its diagnostics are fixed |
 
 A value that its operation cannot take, a number that its type cannot hold first, is `LC8008` (spec 8.2, Q-25, settled
 2026-11-09).

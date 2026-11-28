@@ -20,7 +20,7 @@
 
 use std::sync::Arc;
 
-use labcraft_runtime::native::{Described, LibraryCode, LibraryDiagnostic, LibraryRun, NativeLibrary, Section, Simulation, Start};
+use labcraft_runtime::native::{Described, FileEndpoint, LibraryCode, LibraryDiagnostic, LibraryRun, NativeLibrary, Section, Simulation, Start};
 use labcraft_types::Severity;
 
 mod endpoint;
@@ -86,11 +86,11 @@ impl NativeLibrary for Serial {
     }
 
     fn resources(&self, simulation: &Simulation) -> Vec<String> {
-        devices(simulation).map(|devices| devices.endpoints()).unwrap_or_default()
+        self.endpoints(simulation).into_iter().map(|endpoint| endpoint.endpoint).collect()
     }
 
     /// Its devices are named by their endpoints of io.md 2: `serial:COM3`.
-    fn endpoints(&self, simulation: &Simulation) -> Vec<String> {
+    fn endpoints(&self, simulation: &Simulation) -> Vec<FileEndpoint> {
         devices(simulation).map(|devices| devices.endpoints()).unwrap_or_default()
     }
 

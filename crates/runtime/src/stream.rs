@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use labcraft_trace::number::duration_text;
 
-use crate::io::{CLOSED, INVALID_ARGUMENT, INVALID_TEXT, TIMEOUT, TOO_LONG};
+use crate::io::{CLOSED, Context, INVALID_ARGUMENT, INVALID_TEXT, TIMEOUT, TOO_LONG};
 use crate::native::{EndpointLogs, NativeOutcome};
 use crate::value::{Handle, Value};
 
@@ -62,9 +62,12 @@ pub fn never_opened(noun: &str, type_name: &str) -> NativeOutcome {
 }
 
 /// With `--sim`, the file is the whole bench (io.md 3): a name it does not describe is `category`, never reached. `section`
-/// is the section of the library, which the file may not have at all.
-pub fn not_found(category: &'static str, label: &str, section: &str, has_section: bool) -> NativeOutcome {
-    let message = if has_section {
+/// is the section of the library, which the file may not have at all. An endpoint that the file gives to another library
+/// (`Context::endpoints`) is an instrument of `visa`, which `visa.open` alone reaches (io.md 6): its message says so.
+pub fn not_found(category: &'static str, label: &str, endpoint: &str, section: &str, has_section: bool, context: &Context) -> NativeOutcome {
+    let message = if context.describes(endpoint) {
+        format!("{label}: the simulation file describes it as an instrument of `visa`, which `{section}` does not open: open it with `visa.open`")
+    } else if has_section {
         format!("{label}: the simulation file describes no such device, and a run with one reaches no hardware")
     } else {
         format!("{label}: no device is simulated: the simulation file (--sim) has no `[{section}]`, and a run with one reaches no hardware")

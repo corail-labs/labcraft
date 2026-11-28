@@ -105,6 +105,8 @@ enum Kind {
     Close,
     /// An argument out of its range: the call fails at once.
     Refused(Failure),
+    /// `visa.resolve` of a name: where it goes in this run, at once.
+    Resolve(String),
 }
 
 #[derive(Debug)]
@@ -128,10 +130,13 @@ pub struct VisaRun {
     next_call: u64,
     /// What the log of all its instruments may still hold: the budget of the run, shared with its other libraries.
     log_budget: LogBudget,
+    /// Whether the run has a simulation file (`Context::simulation_file`), with a section `visa` or not: `visa.resolve`
+    /// sends every name there (README, "Where a name goes").
+    simulated: bool,
 }
 
 impl VisaRun {
-    pub fn new(library: u32, bench: Option<Arc<Bench>>, budget: LogBudget) -> Self {
+    pub fn new(library: u32, bench: Option<Arc<Bench>>, budget: LogBudget, simulated: bool) -> Self {
         let (instruments, quantities, by_key) = match &bench {
             Some(bench) => (
                 bench.instruments.iter().map(Instrument::new).collect(),
@@ -140,7 +145,18 @@ impl VisaRun {
             ),
             None => (Vec::new(), Vec::new(), HashMap::new()),
         };
-        VisaRun { library, bench, instruments, quantities, by_key, sessions: Vec::new(), calls: HashMap::new(), next_call: 0, log_budget: budget }
+        VisaRun {
+            library,
+            bench,
+            instruments,
+            quantities,
+            by_key,
+            sessions: Vec::new(),
+            calls: HashMap::new(),
+            next_call: 0,
+            log_budget: budget,
+            simulated,
+        }
     }
 
     /// The index of the session of a handle of this run: numbers start at 1, so the default of a handle, numbered 0, is none.
@@ -212,7 +228,7 @@ impl VisaRun {
             Kind::Open { .. } | Kind::Write(_) | Kind::SetSerial(_) => vec![session, Value::NONE],
             Kind::Read | Kind::Query(_) => vec![read.unwrap_or_else(|| Value::string(String::new())), session, Value::NONE],
             Kind::Take(_) => vec![read.unwrap_or_else(|| Value::Bytes(Arc::from(&[][..]))), session, Value::NONE],
-            Kind::Close | Kind::Refused(_) => vec![Value::NONE],
+            Kind::Close | Kind::Refused(_) | Kind::Resolve(_) => vec![Value::NONE],
         })
     }
 
@@ -234,6 +250,7 @@ impl VisaRun {
     fn next_step(&mut self, call: &mut VisaCall, cx: CallContext) -> Step {
         match (&call.kind, &call.phase) {
             (Kind::Refused(failure), _) => Step::Done(failure.clone().outcome()),
+            (Kind::Resolve(resource), _) => Step::Done(crate::resolve::route(resource, self.simulated)),
             (Kind::Open { resource, timeout }, Phase::Start) => match key_of(resource).and_then(|key| self.by_key.get(&key).copied()) {
                 Some(instrument) => {
                     self.sessions.push(Session { flavor: call.flavor, instrument, timeout: *timeout, open: true, answer: None });
@@ -260,7 +277,7 @@ impl VisaRun {
                 } else {
                     format!("{resource}: the simulation file has no such instrument")
                 };
-                Step::Done(NativeOutcome::Fail { category: "visa.resource_not_found", code: VI_ERROR_RSRC_NFOUND, message })
+                Step::Done(resource_not_found(message))
             }
             (_, Phase::Start) => match self.open_session(call) {
                 Err(outcome) => self.not_open(call, outcome),
@@ -425,15 +442,21 @@ fn out_of_range(inputs: &[Value]) -> Option<String> {
     }
 }
 
+/// `visa.resource_not_found`, with the code of VISA (README, "Errors and their codes").
+pub(crate) fn resource_not_found(message: String) -> NativeOutcome {
+    NativeOutcome::Fail { category: "visa.resource_not_found", code: VI_ERROR_RSRC_NFOUND, message }
+}
+
 /// The function of a call, by the name its `extern rust` gives (`open` for `visa.open`, `sim_open` for `visa.sim.open`),
 /// with its inputs read.
 fn kind_of(function: &str, inputs: &[Value]) -> Option<(Flavor, Kind)> {
     let text = || bytes_at(inputs, 1).to_vec();
+    let resource = || match inputs.first() {
+        Some(Value::String(text)) => text.to_string(),
+        _ => String::new(),
+    };
     let open = || Kind::Open {
-        resource: match inputs.first() {
-            Some(Value::String(text)) => text.to_string(),
-            _ => String::new(),
-        },
+        resource: resource(),
         timeout: match inputs.get(1) {
             Some(Value::Duration(ns)) => (*ns).max(0),
             _ => 0,
@@ -451,6 +474,8 @@ fn kind_of(function: &str, inputs: &[Value]) -> Option<(Flavor, Kind)> {
         "read" => (Flavor::Session, Kind::Read),
         "query" => (Flavor::Session, Kind::Query(text())),
         "close" => (Flavor::Session, Kind::Close),
+        // No handle: its flavor is that of `visa` itself.
+        "resolve" => (Flavor::Session, Kind::Resolve(resource())),
         "sim_open" => (Flavor::Instrument, open()),
         "sim_write" => (Flavor::Instrument, Kind::Write(text())),
         "sim_read" => (Flavor::Instrument, take("read")),

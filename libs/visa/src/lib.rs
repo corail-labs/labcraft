@@ -1,7 +1,8 @@
 //! L6: the native bodies of the library `visa` (`libs/visa/README.md`) and of its sub-library `visa.sim` (README, "Simulation:
 //! `visa.sim`"), beside their declarations. A session, or an instrument of `visa.sim`, talks to an instrument of the
 //! simulation file (`libs/visa/simulation.md`), by its `SIM::` name or its real one: every wait is on the clock of the run,
-//! and every call is a state machine that the scheduler steps. Real instruments are reached by `net` and `serial`.
+//! and every call is a state machine that the scheduler steps. Real instruments are reached by `net` and `serial`, where
+//! `visa.resolve` sends a real name.
 //!
 //! No crate of `crates/` depends on this one (`cargo xtask libs`): the apps and the harness link it and give it to the run.
 #![deny(
@@ -18,11 +19,12 @@
 
 use std::sync::Arc;
 
-use labcraft_runtime::native::{Described, LibraryCode, LibraryDiagnostic, LibraryRun, NativeLibrary, Section, Simulation, Start};
+use labcraft_runtime::native::{Described, FileEndpoint, LibraryCode, LibraryDiagnostic, LibraryRun, NativeLibrary, Section, Simulation, Start};
 use labcraft_types::Severity;
 
 mod file;
 mod instrument;
+mod resolve;
 mod run;
 #[cfg(test)]
 mod tests;
@@ -88,11 +90,14 @@ impl NativeLibrary for Visa {
             .unwrap_or_default()
     }
 
-    // `endpoints` is the default, none, until `LC8112` and the answers of `net` and `serial` to an endpoint of `visa` (issue
-    // #371, its second pull request): then it gives the endpoints of its instruments with a real name (`serial:COM3`).
+    /// The endpoints of its instruments with a real name (`ASRL3::INSTR` is `serial:COM3`): `net` and `serial` do not open
+    /// them, and a device of theirs on one refuses the run (`LC8112`, io.md 6).
+    fn endpoints(&self, simulation: &Simulation) -> Vec<FileEndpoint> {
+        simulation.downcast_ref::<Arc<Bench>>().map(|bench| bench.endpoints()).unwrap_or_default()
+    }
 
     fn start_run(&self, start: Start<'_>) -> Box<dyn LibraryRun> {
         let bench = start.simulation.and_then(|simulation| simulation.downcast_ref::<Arc<Bench>>()).cloned();
-        Box::new(VisaRun::new(start.library, bench, start.budget))
+        Box::new(VisaRun::new(start.library, bench, start.budget, start.context.simulation_file))
     }
 }

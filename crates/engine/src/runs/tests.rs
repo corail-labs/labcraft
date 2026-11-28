@@ -6,6 +6,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use labcraft_runtime::native::FileEndpoint;
 use labcraft_types::Limits;
 use serde_json::{Value, json};
 
@@ -949,14 +950,18 @@ fn a_report_keeps_the_order_of_its_keys_and_of_the_fields_of_a_struct() {
 
 /// What `run.start` tells the libraries of a run (io.md 7): the project, whether a simulation file was given, who started it.
 fn context_of(session: &Session, author: &crate::Author, params: Value) -> labcraft_runtime::io::Context {
+    match ready_of(session, author, params) {
+        super::prepare::Ready::Run(prepared) => prepared.context,
+        super::prepare::Ready::Refused(report) => panic!("{report}"),
+    }
+}
+
+fn ready_of(session: &Session, author: &crate::Author, params: Value) -> super::prepare::Ready {
     let command = crate::registry::command("run.start").unwrap();
     let params = crate::params::judge(command, &params).unwrap();
     let mut given = super::prepare::given(&params, 64, 1 << 20).unwrap();
     given.by = super::started_by(session, author, "r1");
-    match super::prepare::prepare(session, &given, "r1").unwrap() {
-        super::prepare::Ready::Run(prepared) => prepared.context,
-        super::prepare::Ready::Refused(report) => panic!("{report}"),
-    }
+    super::prepare::prepare(session, &given, "r1").unwrap()
 }
 
 #[test]
@@ -1005,12 +1010,13 @@ impl labcraft_runtime::native::NativeLibrary for Endpoints {
         section: &labcraft_runtime::native::Section<'_>,
     ) -> Result<labcraft_runtime::native::Simulation, Vec<labcraft_runtime::native::LibraryDiagnostic>> {
         let toml::de::DeValue::Table(table) = section.value.get_ref() else { return Err(Vec::new()) };
-        let keys: Vec<String> = table.iter().map(|(key, _)| key.get_ref().to_string()).collect();
+        let keys: Vec<FileEndpoint> =
+            table.iter().map(|(key, _)| FileEndpoint { endpoint: key.get_ref().to_string(), at: section.places.span(key.span()) }).collect();
         Ok(Box::new(keys))
     }
 
-    fn endpoints(&self, simulation: &labcraft_runtime::native::Simulation) -> Vec<String> {
-        simulation.downcast_ref::<Vec<String>>().cloned().unwrap_or_default()
+    fn endpoints(&self, simulation: &labcraft_runtime::native::Simulation) -> Vec<FileEndpoint> {
+        simulation.downcast_ref::<Vec<FileEndpoint>>().cloned().unwrap_or_default()
     }
 
     fn start_run(&self, _: labcraft_runtime::native::Start<'_>) -> Box<dyn labcraft_runtime::native::LibraryRun> {
@@ -1019,16 +1025,41 @@ impl labcraft_runtime::native::NativeLibrary for Endpoints {
 }
 
 /// Decision of the owner (2026-11-20): every library of a run is given the endpoints of the whole simulation file, the union
-/// of those its libraries describe, sorted in code point order, each once (`Context::endpoints`, for `serial.list`). By hand:
-/// `b` gives `serial:COM3` and `tcp:h:1`, `a` gives `serial:COM3` again and `serial:/dev/ttyUSB0`; without a file, none.
+/// of those its libraries describe, sorted in code point order, each once (`Context::endpoints`, for `serial.list` and for
+/// `net` and `serial` before an endpoint of `visa`, io.md 6). By hand: `b` gives `serial:COM3` and `tcp:h:1`, `a` gives
+/// `udp:h:1` and `serial:/dev/ttyUSB0`; without a file, none.
 #[test]
 fn a_run_gives_its_libraries_the_endpoints_of_the_whole_file() {
     let memory = project();
-    memory.put("/p/bench.toml", "[b]\n\"serial:COM3\" = 1\n\"tcp:h:1\" = 1\n[a]\n\"serial:COM3\" = 1\n\"serial:/dev/ttyUSB0\" = 1\n");
+    memory.put("/p/bench.toml", "[b]\n\"serial:COM3\" = 1\n\"tcp:h:1\" = 1\n[a]\n\"udp:h:1\" = 1\n\"serial:/dev/ttyUSB0\" = 1\n");
     let mut session = session(&memory);
     session.config.natives = vec![Arc::new(Endpoints("a")), Arc::new(Endpoints("b"))];
     let context = context_of(&session, &crate::Author::User, json!({ "function": "double", "args": { "x": 1 }, "sim": "bench.toml" }));
-    assert_eq!(*context.endpoints, ["serial:/dev/ttyUSB0".to_owned(), "serial:COM3".to_owned(), "tcp:h:1".to_owned()]);
+    assert_eq!(*context.endpoints, ["serial:/dev/ttyUSB0".to_owned(), "serial:COM3".to_owned(), "tcp:h:1".to_owned(), "udp:h:1".to_owned()]);
     let context = context_of(&session, &crate::Author::User, json!({ "function": "double", "args": { "x": 1 } }));
     assert!(context.endpoints.is_empty());
+}
+
+/// An endpoint that two libraries describe refuses the run, with `LC8112` at the second in the order of the file (cli.md
+/// 6.6, io.md 6), whichever library comes first in the list of the run. By hand: `serial:COM3` is at line 2 under `[b]`
+/// and at line 5 under `[a]`; `tcp:h:1` once only.
+#[test]
+fn an_endpoint_two_libraries_describe_refuses_the_run_at_the_second() {
+    let memory = project();
+    memory.put("/p/bench.toml", "[b]\n\"serial:COM3\" = 1\n\"tcp:h:1\" = 1\n[a]\n\"serial:COM3\" = 1\n");
+    let mut session = session(&memory);
+    for names in [["a", "b"], ["b", "a"]] {
+        session.config.natives =
+            names.into_iter().map(|name| Arc::new(Endpoints(name)) as Arc<dyn labcraft_runtime::native::NativeLibrary>).collect();
+        let super::prepare::Ready::Refused(report) =
+            ready_of(&session, &crate::Author::User, json!({ "function": "double", "args": { "x": 1 }, "sim": "bench.toml" }))
+        else {
+            panic!("the run was not refused")
+        };
+        let report = serde_json::to_value(&report).unwrap();
+        let diagnostics = report["check"]["diagnostics"].as_array().unwrap();
+        assert_eq!(diagnostics.len(), 1, "{report}");
+        assert_eq!(diagnostics[0]["code"], "LC8112");
+        assert_eq!(diagnostics[0]["span"]["start"]["line"], 5, "{report}");
+    }
 }

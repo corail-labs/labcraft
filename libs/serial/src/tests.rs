@@ -90,7 +90,10 @@ impl Driver {
 
     /// A run with `--sim` and this file, in deterministic mode; the engine gives the endpoints of the file.
     fn simulated(text: &str) -> Self {
-        let mut endpoints = judged(text).unwrap().map(|simulation| Serial.endpoints(&simulation)).unwrap_or_default();
+        let mut endpoints: Vec<String> = judged(text)
+            .unwrap()
+            .map(|simulation| Serial.endpoints(&simulation).into_iter().map(|endpoint| endpoint.endpoint).collect())
+            .unwrap_or_default();
         endpoints.sort_unstable();
         endpoints.dedup();
         let endpoints = endpoints.into();
@@ -330,22 +333,18 @@ fn a_device_opened_with_other_settings_never_answers_and_the_report_says_why() {
 }
 
 #[test]
-fn list_under_sim_gives_the_serial_endpoints_of_the_whole_file() {
-    // The issue: under `--sim`, a file with `serial:COM3` and `serial:/dev/ttyUSB0` lists `["/dev/ttyUSB0", "COM3"]`, code point
-    // order (`/` is 0x2F, below `C`, 0x43), without the prefix, each once. The engine gives the endpoints of every library of
-    // the file, sorted and each once (`Context::endpoints`): those that are not serial are left out.
-    let endpoints = ["serial:/dev/ttyUSB0", "serial:COM3", "tcp:10.0.0.7:502"].map(str::to_owned).into();
-    let context = Context { simulation_file: true, endpoints, ..Context::default() };
-    let mut driver = Driver::with(None, Mode::Deterministic, context);
-    assert_eq!(driver.list(), Ok(vec!["/dev/ttyUSB0".to_owned(), "COM3".to_owned()]));
-    assert_eq!(driver.jobs, 0, "the system is not asked for its ports");
-    // A file with no serial endpoint: an empty list, never the ports of the system.
-    let mut driver = Driver::with(None, Mode::RealTime, Context { simulation_file: true, ..Context::default() });
-    assert_eq!(driver.list(), Ok(Vec::new()));
-    assert_eq!(driver.jobs, 0, "in real time either");
-    // Through the file itself.
+fn list_under_sim_gives_the_devices_of_the_section_serial() {
+    // The issue #234: under `--sim`, a file with `serial:COM3` and `serial:/dev/ttyUSB0` lists `["/dev/ttyUSB0", "COM3"]`, code
+    // point order (`/` is 0x2F, below `C`, 0x43), without the prefix, each once; the system is not asked. io.md 6 (issue #371):
+    // the devices of `serial` only, not the `ASRL` instruments of `visa`, whose endpoints the engine gives too.
     let mut driver = Driver::simulated(&format!("{ARDUINO}[[serial.device]]\nendpoint = \"serial:/dev/ttyUSB0\"\n"));
     assert_eq!(driver.list(), Ok(vec!["/dev/ttyUSB0".to_owned(), "COM3".to_owned()]));
+    assert_eq!(driver.jobs, 0, "the system is not asked for its ports");
+    // A file with no serial device: an empty list, never the ports of the system, whatever other libraries describe.
+    let endpoints = ["serial:COM7", "tcp:10.0.0.7:502"].map(str::to_owned).into();
+    let mut driver = Driver::with(None, Mode::RealTime, Context { simulation_file: true, endpoints, ..Context::default() });
+    assert_eq!(driver.list(), Ok(Vec::new()));
+    assert_eq!(driver.jobs, 0, "in real time either");
 }
 
 #[test]
@@ -390,6 +389,26 @@ fn with_sim_a_port_the_file_does_not_describe_is_not_found_after_the_timeout() {
     let mut driver = Driver::simulated(ARDUINO);
     assert_eq!(category(driver.open("COM4")), ("serial.port_not_found".to_owned(), 0));
     assert_eq!(driver.now, 100 * MS);
+}
+
+#[test]
+fn with_sim_the_port_of_an_instrument_of_visa_is_for_visa_open() {
+    // io.md 6 and issue #371 (decisions of the owner, 2026-11-26): with `ASRL3::INSTR` and `TCPIP0::10.0.0.5::5025::SOCKET`
+    // in the file and no other table, the engine gives `serial:COM3` and `tcp:10.0.0.5:5025` to every library: `open("COM3")`
+    // is `serial.port_not_found` after the timeout of the open, its message says to use `visa.open`, and `list` gives `[]`.
+    let endpoints = ["serial:COM3".to_owned(), "tcp:10.0.0.5:5025".to_owned()].into();
+    let mut driver = Driver::with(None, Mode::Deterministic, Context { simulation_file: true, endpoints, ..Context::default() });
+    let (category, code, message) = driver.open("com3").unwrap_err();
+    assert_eq!((category.as_str(), code, driver.now), ("serial.port_not_found", 0, 100 * MS));
+    assert!(message.contains("visa.open"), "{message}");
+    assert_eq!(driver.list(), Ok(Vec::new()));
+    // A port of its own section is listed, the instrument of `visa` still not.
+    let endpoints = ["serial:COM3".to_owned(), "serial:COM4".to_owned()].into();
+    let file = "[[serial.device]]\nendpoint = \"serial:COM4\"\n";
+    let mut driver = Driver::with(Some(file), Mode::Deterministic, Context { simulation_file: true, endpoints, ..Context::default() });
+    assert_eq!(driver.list(), Ok(vec!["COM4".to_owned()]));
+    let (_, _, message) = driver.open("COM5").unwrap_err();
+    assert!(!message.contains("visa.open"), "a port nobody describes: {message}");
 }
 
 #[test]
@@ -474,7 +493,9 @@ fn the_category_of_a_real_error_of_the_open() {
 fn a_file_says_its_devices_and_their_endpoints() {
     let simulation = judged(ARDUINO).unwrap().unwrap();
     assert_eq!(Serial.resources(&simulation), ["serial:COM3"]);
-    assert_eq!(Serial.endpoints(&simulation), ["serial:COM3"]);
+    let endpoints = Serial.endpoints(&simulation);
+    assert_eq!(endpoints.iter().map(|endpoint| endpoint.endpoint.as_str()).collect::<Vec<_>>(), ["serial:COM3"]);
+    assert_eq!(endpoints[0].at.start.line, 3, "at its `endpoint`");
     let described = format!("{:?}", Serial.describe(&simulation).unwrap());
     assert!(described.contains("Text(\"LED ON\\n\")") && described.contains("\"baud\", Null"), "{described}");
 }

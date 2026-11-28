@@ -1,0 +1,8 @@
+{
+  "function": "check_voltage",
+  "folder": "examples",
+  "sim": "tests/acceptance/runs/refused-an-endpoint-of-visa-then-serial/bench.toml",
+  "args": {
+    "resource": "SIM::DMM0"
+  }
+}

@@ -1,0 +1,7 @@
+labcraft 1
+
+/// Where a resource name goes in this run: under `--sim`, every name that `visa` opens goes to the simulation file;
+/// without it, a real name goes to TCP or to a serial port. It reaches no device. `visa.resource_not_found` for a text
+/// that is no name, at once; `io.unsupported` for a form of VISA name that comes later (GPIB, USB, VXI-11, HiSLIP).
+extern rust(crate: "labcraft-visa", function: "resolve")
+fn resolve(resource: string, err: error = none) -> (route: Route, err: error)

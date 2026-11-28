@@ -64,7 +64,7 @@ fn functions_list_writes_visa_and_scpi_as_appendix_a_does() {
     assert_eq!(open["doc"], "Opens a session on a resource (`SIM::…`: a simulated instrument).");
     assert_eq!(
         open["categories"],
-        json!(["io.closed", "io.timeout", "visa.invalid_session", "visa.resource_not_found"]),
+        json!(["io.closed", "io.timeout", "io.unsupported", "visa.invalid_session", "visa.resource_not_found"]),
         "the categories of its manifest"
     );
     let close = listed["entries"].as_array().unwrap().iter().find(|entry| entry["name"] == "visa.close").unwrap();
@@ -132,6 +132,43 @@ fn project_describe_lists_the_shipped_simulation_files_with_their_resources() {
     let root = described["libraries"].as_array().unwrap().iter().find(|library| library["folder"] == ".").unwrap();
     let check_voltage = root["files"].as_array().unwrap().iter().find(|file| file["file"] == "check_voltage.lcf").unwrap();
     assert_eq!(check_voltage["declares"], json!({ "function": "check_voltage" }));
+}
+
+/// An endpoint that two libraries describe (cli.md 6.6, `LC8112`): `simulation.describe` gives the diagnostic a run refuses
+/// the file with, at the value of the second, line 5 by counting, and `project.describe` says the file is not valid.
+#[test]
+fn the_descriptions_of_a_file_say_an_endpoint_that_two_libraries_describe() {
+    let memory = examples_in_memory();
+    memory.put("/p/twice.toml", "[[visa.instrument]]\nresource = \"ASRL3::INSTR\"\n\n[[serial.device]]\nendpoint = \"serial:COM3\"\n");
+    let (described, project) = std::thread::scope(|scope| {
+        std::thread::Builder::new()
+            .stack_size(labcraft_format::STACK_SIZE)
+            .spawn_scoped(scope, || {
+                let config = Config {
+                    root: PathBuf::from("/p"),
+                    lib_paths: Vec::new(),
+                    limits: Limits::default(),
+                    shipped: labcraft_cli::shipped(),
+                    natives: labcraft_libs::natives(),
+                    clock: Arc::new(labcraft_engine::Still),
+                    process: 0,
+                };
+                let workspace: Arc<dyn labcraft_engine::Workspace> = memory.clone();
+                let mut session = Session::new(workspace, config, true).unwrap();
+                (ok(&mut session, "simulation.describe", json!({ "path": "twice.toml" })), ok(&mut session, "project.describe", json!({})))
+            })
+            .unwrap()
+            .join()
+            .unwrap()
+    });
+    let diagnostics = described["diagnostics"].as_array().unwrap_or_else(|| panic!("{described}"));
+    assert_eq!(diagnostics.len(), 1, "{described}");
+    assert_eq!((&diagnostics[0]["code"], &diagnostics[0]["span"]["start"]["line"]), (&json!("LC8112"), &json!(5)));
+    let simulations = project["simulations"].as_array().unwrap();
+    let twice = simulations.iter().find(|file| file["file"] == "twice.toml").unwrap_or_else(|| panic!("{simulations:?}"));
+    assert_eq!(twice["valid"], false);
+    let server = simulations.iter().find(|file| file["file"] == "modbus_tcp/server.toml").unwrap();
+    assert_eq!(server["valid"], true, "a file of one library per endpoint");
 }
 
 /// A run on the disk (commands.md 7 and 8), in a folder of its own, out of the repository: the report of scenario 1 on

@@ -1,0 +1,4 @@
+labcraft 1
+
+/// A host and a port, as `net.connect` takes them: the host in lower case, an IPv6 address without brackets.
+type Address = struct { host: string, port: u16 }

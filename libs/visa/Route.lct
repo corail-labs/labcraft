@@ -1,0 +1,5 @@
+labcraft 1
+
+/// Where a resource name goes in this run (`visa.resolve`): to an instrument of the simulation file, by the name as it
+/// was given; to a TCP socket; or to a serial port, `COM3` or a path.
+type Route = enum { Simulated(string), Tcp(Address), Serial(string) }

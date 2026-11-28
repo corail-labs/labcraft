@@ -303,6 +303,11 @@ impl std::fmt::Debug for Judged {
 }
 
 impl Context {
+    /// Whether the simulation file describes this endpoint, in any library.
+    pub fn describes(&self, endpoint: &str) -> bool {
+        self.endpoints.iter().any(|other| other == endpoint)
+    }
+
     /// The right of the run to reach `reach`: the human has every right; an agent what it was allowed, or what the human
     /// answered in this run, or the question.
     pub fn judge(&self, reach: &Reach) -> Judged {

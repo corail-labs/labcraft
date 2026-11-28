@@ -1018,3 +1018,89 @@ fn a_measure_of_a_status_query_wins_over_the_simulator() {
         assert_eq!(driver.query(dev, query), Ok("7.000000".to_owned()), "{query}");
     }
 }
+
+// ---- `visa.resolve` (README, "Where a name goes"; io.md 2 and 3) ----
+
+/// The category and the code of an error.
+type Failed = (&'static str, i64);
+/// A route as these tests write it: `Simulated(name)`, `Tcp(host, port)`, `Serial(port)`; or the error; and the clock after
+/// the call.
+type Routed = (Result<String, Failed>, i64);
+
+fn route_of(driver: &mut Driver, resource: &str) -> Routed {
+    let (outcome, now) = driver.call("resolve", vec![Value::string(resource), Value::NONE]);
+    let route = match outcome {
+        NativeOutcome::Fail { category, code, .. } => Err((category, code)),
+        NativeOutcome::Outputs(outputs) => {
+            assert!(matches!(outputs.get(1), Some(Value::Error(None))), "{outputs:?}");
+            let Some(Value::Variant(variant)) = outputs.first() else { panic!("{outputs:?}") };
+            Ok(match (variant.index, &variant.values[..]) {
+                (0, [Value::String(name)]) => format!("Simulated({name})"),
+                (1, [Value::Struct(address)]) => match &address[..] {
+                    [Value::String(host), Value::U16(port)] => format!("Tcp({host}, {port})"),
+                    other => panic!("{other:?}"),
+                },
+                (2, [Value::String(port)]) => format!("Serial({port})"),
+                other => panic!("{other:?}"),
+            })
+        }
+    };
+    (route, now)
+}
+
+const NOT_FOUND: Failed = ("visa.resource_not_found", -1_073_807_343);
+const UNSUPPORTED: Failed = ("io.unsupported", 0);
+
+#[test]
+fn resolve_without_a_simulation_file_sends_a_real_name_to_its_transport() {
+    // The values of issue #371, worked out from README ("Where a name goes") and io.md 2: the host in lower case, the port
+    // without zeros in front, `ASRL<n>` to `COM<n>` and a path as it is; no route for a text that is no VISA name, nor for a
+    // form that comes later; at once, the clock unmoved. In deterministic mode (this driver) a real name is still `Tcp`.
+    let mut driver = Driver::without_simulation();
+    let cases: &[(&str, Result<&str, Failed>)] = &[
+        ("TCPIP0::DMM.Local::05025::socket", Ok("Tcp(dmm.local, 5025)")),
+        ("tcpip::10.0.0.5::5025::SOCKET", Ok("Tcp(10.0.0.5, 5025)")),
+        ("TCPIP0::h::0502::SOCKET", Ok("Tcp(h, 502)")),
+        ("TCPIP0::10.0.0.5::5025::SOCKET", Ok("Tcp(10.0.0.5, 5025)")),
+        ("ASRL3::INSTR", Ok("Serial(COM3)")),
+        ("asrl3::instr", Ok("Serial(COM3)")),
+        ("ASRL/dev/ttyUSB0::INSTR", Ok("Serial(/dev/ttyUSB0)")),
+        ("SIM::DMM0", Ok("Simulated(SIM::DMM0)")),
+        ("ASRL0::INSTR", Err(NOT_FOUND)),
+        ("hello", Err(NOT_FOUND)),
+        ("", Err(NOT_FOUND)),
+        ("GPIB0::5::INSTR", Err(UNSUPPORTED)),
+        ("USB0::0x1234::0x5678::SN::INSTR", Err(UNSUPPORTED)),
+        ("TCPIP0::10.0.0.5::inst0::INSTR", Err(UNSUPPORTED)),
+    ];
+    for (resource, expected) in cases {
+        let (route, now) = route_of(&mut driver, resource);
+        assert_eq!(route, expected.map(str::to_owned), "{resource}");
+        assert_eq!(now, 0, "{resource}: at once");
+    }
+}
+
+#[test]
+fn resolve_with_a_simulation_file_sends_every_name_that_visa_opens_to_it() {
+    // Issue #371, from README ("Where a name goes") and io.md 3: with `--sim` and any file, even one with no instrument, a
+    // name that gave `Tcp` or `Serial` is `Simulated`, the name as it was given; the other answers do not change.
+    let mut driver = Driver::new(&shipped("no-instrument.toml"));
+    for resource in ["TCPIP0::DMM.Local::05025::socket", "tcpip::10.0.0.5::5025::SOCKET", "asrl3::instr", "ASRL/dev/ttyUSB0::INSTR", "SIM::DMM0"] {
+        assert_eq!(route_of(&mut driver, resource), (Ok(format!("Simulated({resource})")), 0), "{resource}");
+    }
+    assert_eq!(route_of(&mut driver, "GPIB0::5::INSTR"), (Err(UNSUPPORTED), 0));
+    assert_eq!(route_of(&mut driver, "ASRL0::INSTR"), (Err(NOT_FOUND), 0));
+    assert_eq!(route_of(&mut driver, "hello"), (Err(NOT_FOUND), 0));
+}
+
+#[test]
+fn a_bench_gives_the_endpoints_of_its_real_names_at_their_resource() {
+    // io.md 6 and architecture 10.6: `visa` gives the endpoints of its instruments with a real name, each at its `resource`,
+    // for `LC8112` and for `net` and `serial`; a `SIM::` name is no endpoint. By hand: lines 2 and 6.
+    let file = "[[visa.instrument]]\nresource = \"asrl3::instr\"\n[[visa.instrument]]\nresource = \"SIM::DMM0\"\n\
+                [[visa.instrument]]\nresource = \"TCPIP0::H::05025::SOCKET\"\n";
+    let simulations = read(file, 64).unwrap().judge(&[&Visa]).unwrap();
+    let endpoints = Visa.endpoints(simulations[0].as_ref().unwrap());
+    let found: Vec<(&str, u32)> = endpoints.iter().map(|endpoint| (endpoint.endpoint.as_str(), endpoint.at.start.line)).collect();
+    assert_eq!(found, [("serial:COM3", 2), ("tcp:h:5025", 6)]);
+}

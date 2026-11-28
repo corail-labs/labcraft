@@ -1,0 +1,5 @@
+[[visa.instrument]]
+resource = "TCPIP0::10.0.0.5::5025::SOCKET"
+
+[[net.device]]
+endpoint = "tcp:10.0.0.5:5025"

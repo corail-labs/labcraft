@@ -497,6 +497,20 @@ fn with_sim_an_endpoint_the_file_does_not_describe_is_not_found_after_the_timeou
     assert!(message.contains("no `[net]`"), "{message}");
 }
 
+#[test]
+fn with_sim_the_endpoint_of_an_instrument_of_visa_is_for_visa_open() {
+    // io.md 6 and issue #371 (decisions of the owner, 2026-11-26): with `ASRL3::INSTR` and `TCPIP0::10.0.0.5::5025::SOCKET`
+    // in the file and no other table, `connect("10.0.0.5", 5025)` is `net.host_not_found` after the timeout of the open,
+    // with a message that says to use `visa.open`; another port of that host is not found as any other.
+    let endpoints = ["serial:COM3".to_owned(), "tcp:10.0.0.5:5025".to_owned()].into();
+    let mut driver = Driver::with(None, Mode::Deterministic, Context { simulation_file: true, endpoints, ..Context::default() });
+    let (category, code, message) = driver.connect("10.0.0.5", 5025, 300 * MS).unwrap_err();
+    assert_eq!((category.as_str(), code, driver.now), ("net.host_not_found", 0, 300 * MS));
+    assert!(message.contains("visa.open"), "{message}");
+    let (_, _, message) = driver.connect("10.0.0.5", 5026, MS).unwrap_err();
+    assert!(!message.contains("visa.open"), "{message}");
+}
+
 struct Window {
     yes: bool,
     asked: Mutex<Vec<String>>,

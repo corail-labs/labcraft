@@ -295,6 +295,6 @@ Reserved for later specifications: `LC7xxx` for `diagram`.
     #[test]
     fn the_codes_of_the_simulation_file_have_their_rows() {
         assert_eq!(of_the_simulation_file(include_str!("../../docs/cli.md")), Vec::<String>::new());
-        assert_eq!(of_the_simulation_file("| `LC0007` | error | x |\n").len(), 2);
+        assert_eq!(of_the_simulation_file("| `LC0007` | error | x |\n").len(), 3, "LC8109, LC8110 and LC8112 missing");
     }
 }

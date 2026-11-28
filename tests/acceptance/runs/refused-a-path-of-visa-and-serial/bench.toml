@@ -1,0 +1,5 @@
+[[visa.instrument]]
+resource = "ASRL/dev/ttyUSB0::INSTR"
+
+[[serial.device]]
+endpoint = "serial:/dev/ttyUSB0"
