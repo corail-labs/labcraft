@@ -101,6 +101,9 @@ struct Waiting {
 struct State {
     next: u64,
     connections: Vec<Connection>,
+    /// The connections refused by the window (the user disconnected them, or AI was turned off) whose client has not
+    /// closed its end yet: their id, and the runs they started, aborted as they close. Their names are free.
+    refused: Vec<(u64, Vec<String>)>,
     questions: Vec<Waiting>,
     /// `ai.policies`, as the window last gave it.
     kept: Value,
@@ -114,6 +117,16 @@ impl State {
 
     fn connection(&mut self, id: u64) -> Option<&mut Connection> {
         self.connections.iter_mut().find(|connection| connection.id == id)
+    }
+
+    /// The window refuses the connection `id`: its stream shuts, and its entry goes with its questions, so that its
+    /// name is free at once; its runs are kept until it closes.
+    fn refuse(&mut self, id: u64) {
+        let Some(at) = self.connections.iter().position(|connection| connection.id == id) else { return };
+        let mut held = self.connections.remove(at);
+        held.refuse();
+        self.refused.push((id, held.runs));
+        self.questions.retain(|waiting| waiting.connection != id);
     }
 }
 
@@ -206,7 +219,8 @@ impl Agents {
             return Err(AI_OFF.to_owned());
         }
         let mut state = self.lock();
-        if state.connections.len() >= MAX_CONNECTIONS {
+        // A connection refused holds its thread until its client closes: it still counts.
+        if state.connections.len().saturating_add(state.refused.len()) >= MAX_CONNECTIONS {
             return Err(format!("{MAX_CONNECTIONS} agents are attached already"));
         }
         let id = state.next_id();
@@ -218,12 +232,17 @@ impl Agents {
     fn hold_stream(&self, connection: u64, stream: TcpStream) {
         let mut state = self.lock();
         let off = !self.enabled();
-        if let Some(held) = state.connection(connection) {
-            held.stream = Some(stream);
-            // Refused before its stream was held: by the switch, or by the user.
-            if off || held.standing == Standing::Refused {
-                held.refuse();
-            }
+        let Some(held) = state.connection(connection) else {
+            // Refused before its stream was held, by the switch or by the user: its entry went already.
+            let _ = stream.shutdown(Shutdown::Both);
+            return;
+        };
+        held.stream = Some(stream);
+        if off {
+            state.refuse(connection);
+        } else if held.standing == Standing::Refused {
+            // Refused by the user's answer before its stream was held.
+            held.refuse();
         }
     }
 
@@ -234,6 +253,7 @@ impl Agents {
             self.desk.forget(&signed);
         }
         state.connections.retain(|held| held.id != connection);
+        state.refused.retain(|(held, _)| *held != connection);
         state.questions.retain(|waiting| waiting.connection != connection);
         drop(state);
         self.changed.notify_all();
@@ -259,16 +279,14 @@ impl Agents {
             .collect()
     }
 
-    /// The user disconnects an agent, from the pill: its calls are refused, and its connection closes.
+    /// The user disconnects an agent, from the pill: its calls are refused, its connection closes, and its name is free
+    /// at once, even while its client keeps its end open.
     pub fn disconnect(&self, connection: u64) {
         let mut state = self.lock();
         if let Some(signed) = Agents::signed(&mut state, connection) {
             self.desk.forget(&signed);
         }
-        if let Some(held) = state.connection(connection) {
-            held.refuse();
-        }
-        state.questions.retain(|waiting| waiting.connection != connection);
+        state.refuse(connection);
         drop(state);
         self.changed.notify_all();
         self.questions_changed();
@@ -305,7 +323,8 @@ impl Agents {
             return;
         }
         let mut state = self.lock();
-        state.connections.iter_mut().for_each(Connection::refuse);
+        let ids: Vec<u64> = state.connections.iter().map(|held| held.id).collect();
+        ids.into_iter().for_each(|id| state.refuse(id));
         state.questions.clear();
         self.desk.forget_all();
         drop(state);
@@ -495,14 +514,21 @@ impl Agents {
 
     /// The connection started the run `run`.
     fn started(&self, connection: u64, run: &str) {
-        if let Some(held) = self.lock().connection(connection) {
+        let mut state = self.lock();
+        if let Some(held) = state.connection(connection) {
             held.runs.push(run.to_owned());
+        } else if let Some((_, runs)) = state.refused.iter_mut().find(|(held, _)| *held == connection) {
+            runs.push(run.to_owned());
         }
     }
 
-    /// The runs the connection started.
+    /// The runs the connection started, refused or not.
     fn runs_of(&self, connection: u64) -> Vec<String> {
-        self.lock().connection(connection).map(|held| held.runs.clone()).unwrap_or_default()
+        let mut state = self.lock();
+        if let Some(held) = state.connection(connection) {
+            return held.runs.clone();
+        }
+        state.refused.iter().find(|(held, _)| *held == connection).map(|(_, runs)| runs.clone()).unwrap_or_default()
     }
 
     /// The questions that wait for the user, the oldest first, with the seconds each has left: when they changed since
@@ -1075,6 +1101,38 @@ mod tests {
         assert_eq!(agents.allow(one, &claude, "file.read", &json!({}), &Stopping::default()).unwrap_err().code, "agent.not_allowed");
         assert_eq!(agents.connected().unwrap_err(), AI_OFF);
         agents.set_enabled(true);
+        assert!(agents.connected().is_ok());
+    }
+
+    #[test]
+    fn a_connection_refused_frees_its_name_at_once_and_keeps_its_runs_until_it_closes() {
+        let agents = agents(ANSWER_WAIT);
+        let claude = || Author::Agent("claude".to_owned());
+        let one = agents.connected().unwrap();
+        agents.introduce(one, claude());
+        agents.started(one, "r1");
+        // Disconnected by the user, its client still attached: a new connection of the client takes its name back.
+        agents.disconnect(one);
+        assert!(agents.questions(true).unwrap().is_empty(), "its question goes with it");
+        let two = agents.connected().unwrap();
+        assert_eq!(agents.introduce(two, claude()), claude());
+        // A run it starts meanwhile is its own still, aborted as it closes.
+        agents.started(one, "r2");
+        assert_eq!(agents.runs_of(one), ["r1", "r2"]);
+        assert!(agents.runs_of(two).is_empty());
+        agents.disconnected(one);
+        assert!(agents.runs_of(one).is_empty());
+        // AI turned off, then on: the same, its client still attached.
+        agents.set_enabled(false);
+        agents.set_enabled(true);
+        let three = agents.connected().unwrap();
+        assert_eq!(agents.introduce(three, claude()), claude());
+        // Until it closes, a connection refused counts among those served.
+        for _ in 2..MAX_CONNECTIONS {
+            agents.connected().unwrap();
+        }
+        assert!(agents.connected().is_err());
+        agents.disconnected(two);
         assert!(agents.connected().is_ok());
     }
 
