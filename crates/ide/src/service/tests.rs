@@ -36,7 +36,7 @@ fn callables() -> Vec<Callable> {
     vec![
         callable("core.mul", "function", "fn core.mul(a: T, b: T) -> (product: T)"),
         callable("core.add", "function", "fn core.add(a: T, b: T) -> (sum: T)"),
-        callable("visa.open", "function", "fn visa.open(resource: string) -> (session: visa.session, err: error)"),
+        callable("visa.open", "function", "fn visa.open(resource: string) -> (session: visa.Session, err: error)"),
         callable("double", "function", "fn double(x: f64) -> (y: f64)"),
         state,
     ]

@@ -315,7 +315,7 @@ fn signature_typed(signature: &labcraft_graph::Signature, names: &Interner) -> T
     }
 }
 
-/// What a fit is followed to: an alias to what it names (`psu.session` is a `visa.session`), across the libraries, at
+/// What a fit is followed to: an alias to what it names (`psu.Session` is a `visa.Session`), across the libraries, at
 /// most 16 times.
 fn resolve<'a>(aliases: &'a HashMap<String, SlotFit>, fit: &'a SlotFit) -> &'a SlotFit {
     let mut now = fit;
@@ -409,7 +409,7 @@ fn doc_of(comments: &Attached) -> Vec<String> {
 }
 
 /// Names a type of its own library by the library, as a program that uses it writes it: `session` in `visa` is
-/// `visa.session`. Only a path of one segment that names a type of the library is changed.
+/// `visa.Session`. Only a path of one segment that names a type of the library is changed.
 fn qualify(ty: &mut TypeExpr, library: &[labcraft_types::Name], own: &dyn Fn(labcraft_types::Name) -> bool) {
     match ty {
         TypeExpr::Named(NamedType { path, args, .. }) => {

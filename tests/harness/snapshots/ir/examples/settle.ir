@@ -1,4 +1,4 @@
-fn settle(dmm: visa.session, target: f64[V], tolerance: f64[V], period: duration, timeout: duration, err: error = none) -> (value: f64[V], err: error)
+fn settle(dmm: visa.Session, target: f64[V], tolerance: f64[V], period: duration, timeout: duration, err: error = none) -> (value: f64[V], err: error)
   region (dmm, target, tolerance, period, timeout, err) -> (value, err_out)
     0 t0 = primitive time.now() after(err)
     1 value, err_out = loop (carries 2, collects 0) (0.0 V, err, period, t0, timeout, dmm, target, tolerance)

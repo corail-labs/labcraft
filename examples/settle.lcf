@@ -8,7 +8,7 @@ use visa
 
 /// Measures every `period` until within `tolerance` of `target`, or io.timeout error.
 fn settle(
-    dmm: visa.session,
+    dmm: visa.Session,
     target: f64[V],
     tolerance: f64[V],
     period: duration,

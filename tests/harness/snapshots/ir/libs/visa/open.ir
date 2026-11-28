@@ -1,2 +1,2 @@
-fn visa.open(resource: string, timeout: duration = 2000000000 ns, err: error = none) -> (session: session, err: error)
+fn visa.open(resource: string, timeout: duration = 2000000000 ns, err: error = none) -> (session: Session, err: error)
   native open  skip(err: 2)

@@ -399,7 +399,7 @@ fn a_session_closed_is_closed_and_one_never_opened_is_invalid() {
         assert!(matches!(closed_again, NativeOutcome::Outputs(_)), "{closed_again:?}");
     }
     let info = driver.run.describe(dmm).unwrap();
-    assert_eq!((info.kind, info.designates.as_str(), info.open), ("session", "SIM::DMM0", false));
+    assert_eq!((info.kind, info.designates.as_str(), info.open), ("Session", "SIM::DMM0", false));
     assert!(driver.run.describe(Handle::INVALID).is_none());
 }
 

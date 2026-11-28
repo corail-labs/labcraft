@@ -216,7 +216,7 @@ example, the same through `--json` and MCP (decision of the owner, 2026-11-11):
 | struct, `waveform` | an object, fields in declared order | `{ "t0": …, "dt": "0.001 s", "samples": […] }` |
 | enumeration | a variant without values as a string, `Type.Variant`; with values, an object of one key | `"Verdict.Pass"`, `{ "Reading.Value": ["230.0 V"] }` |
 | `error` | `null` for `none`; otherwise an object (spec 7.1) | below |
-| opaque, function reference | an object that names it, read-only; the default of an opaque type designates nothing, and that of a function type no function (Q-21) | `{ "opaque": "visa.session", "resource": "SIM::DMM0", "open": false }`, `{ "opaque": "visa.session", "open": false }`, `{ "function": "measure" }`, `{ "function": "core.add" }`, `{ "function": null }` |
+| opaque, function reference | an object that names it, read-only; the default of an opaque type designates nothing, and that of a function type no function (Q-21) | `{ "opaque": "visa.Session", "resource": "SIM::DMM0", "open": false }`, `{ "opaque": "visa.Session", "open": false }`, `{ "function": "measure" }`, `{ "function": "core.add" }`, `{ "function": null }` |
 
 ```json
 {
@@ -279,7 +279,7 @@ MCP tool; from M1 a command marked `direct` is a tool of its own, and the MCP se
 | Command | Parameters | Returns |
 |---|---|---|
 | `guide.read` | *`skill`*, *`file`* (`SKILL.md`) | The skills of `skills/`, from the copies built into LabCraft: without `skill`, each skill with its name and the line that says when to use it, followed by the `SKILL.md` of the skill that writes a program, so that one call starts the loop; with one, that file of it, in Markdown. The same files that a client which supports skills installs, so there is one text to keep right. Never reads a path from disk; an unknown skill or file is `params.invalid`, with the choices in `expected`. No skill holds the programs of the acceptance scenarios |
-| `functions.list` | *`library`*, *`filter`*, *`docs`* (`false`) | Every function and type the project can call: primitives (`core`, `string`, `array`, `errors`, `time`, `ui`, `bytes`), shipped libraries (`visa`, `scpi`), and the project's own. Each as a signature written in the language, as appendix A writes it (`fn visa.open(resource: string, timeout: duration = 2 s, err: error = none) -> (session: visa.session, err: error)`), with `always`, its error categories, and the first line of its documentation, or all of it with `docs`. `filter` keeps the names that contain it |
+| `functions.list` | *`library`*, *`filter`*, *`docs`* (`false`) | Every function and type the project can call: primitives (`core`, `string`, `array`, `errors`, `time`, `ui`, `bytes`), shipped libraries (`visa`, `scpi`), and the project's own. Each as a signature written in the language, as appendix A writes it (`fn visa.open(resource: string, timeout: duration = 2 s, err: error = none) -> (session: visa.Session, err: error)`), with `always`, its error categories, and the first line of its documentation, or all of it with `docs`. `filter` keeps the names that contain it |
 
 `guide.read` returns, without `skill`, `{ "skills": [{ "name", "description", "files" }], "skill", "file", "text" }`:
 each skill with the `description` of its `SKILL.md` and the paths of its files, then the `SKILL.md` of
@@ -292,7 +292,7 @@ lists at most 1,000 entries *(proposed)*, primitives and shipped libraries first
 `library` or `filter` narrow it. Each entry is `{ "name", "library", "kind", "signature" }`, `kind` being
 `function` or `type`, with `always`, `categories` and `doc` when they have something to say, each line of `doc` cut
 past 200 code points, as a message is; `library` is `""` for the root, whose functions are named without one; a type of a
-library is named by it in the signatures (`session: visa.session`), as a program that uses it writes it. The
+library is named by it in the signatures (`session: visa.Session`), as a program that uses it writes it. The
 categories of a function of a library are those its manifest declares for the library, which say no more.
 
 Beside its signature, which stays the text to read, each entry gives its types as data, so that a client never reads
@@ -308,10 +308,10 @@ writes it, and `fit` what the rule of fit (spec 3.3, 3.4) judges it by, which ho
   (`A·B`, `√N`, `f64[unit]`);
 - `{ "array": { "variable": "T" }, "dimensions": 2 }`: an array of a type variable, `dimensions` absent when the type
   does not write them; any other array is a `shape`, and so is one in more than 16 arrays *(proposed)*;
-- `{ "shape": "visa.session" }`: any other type, by its text; two such types match when their texts are equal, a `…`
+- `{ "shape": "visa.Session" }`: any other type, by its text; two such types match when their texts are equal, a `…`
   matching any part (`fn(…) -> (…)`, the input of `core.call`, takes any function). An alias
-  is followed to what it names, across libraries: an output of type `psu.session`, an alias of `visa.session`, has the
-  fit `{ "shape": "visa.session" }`, and one of an alias of `f64[mV]` the fit of that number.
+  is followed to what it names, across libraries: an output of type `psu.Session`, an alias of `visa.Session`, has the
+  fit `{ "shape": "visa.Session" }`, and one of an alias of `f64[mV]` the fit of that number.
 
 An input also says, only when it is true, `required` (no default, and not variadic), `variadic`, `named_only` (a
 default after a variadic parameter, wired by name only, R-11) and `literal` (it takes only text written in the call,
@@ -325,14 +325,14 @@ rest is left out and the entry says `truncated`. So `visa.open` is:
   "name": "visa.open",
   "library": "visa",
   "kind": "function",
-  "signature": "fn visa.open(resource: string, timeout: duration = 2 s, err: error = none) -> (session: visa.session, err: error)",
+  "signature": "fn visa.open(resource: string, timeout: duration = 2 s, err: error = none) -> (session: visa.Session, err: error)",
   "inputs": [
     { "name": "resource", "type": "string", "fit": { "base": "string" }, "required": true },
     { "name": "timeout", "type": "duration", "fit": { "base": "duration" } },
     { "name": "err", "type": "error", "fit": { "base": "error" } }
   ],
   "outputs": [
-    { "name": "session", "type": "visa.session", "fit": { "shape": "visa.session" } },
+    { "name": "session", "type": "visa.Session", "fit": { "shape": "visa.Session" } },
     { "name": "err", "type": "error", "fit": { "base": "error" } }
   ],
   "categories": ["io.closed", "io.timeout", "io.unsupported", "visa.invalid_session", "visa.resource_not_found"],
@@ -633,7 +633,7 @@ prints. One example, then the fields.
 | `abort` | no | When `status` is `aborted`: `by` (`request`, `timeout`, `interrupt`), `at_ms` on the clock of the run, `loops` (as below, when the abort came), and `warning`: the instruments are in an unknown state. When a native call was in progress, the run ends after `at_ms`: when that call ends, or when the grace period ends if it is abandoned (spec 8.2); `clock` says when |
 | `loops` | no | When `status` is `running`: each loop going, in the global order of spec 8, each loop before the loops inside it, with its `function`, its `node` (section 8) and its `iteration`, from 0 |
 | `clock` | yes | `simulated_ms` in deterministic mode; `real_ms` always. In real time, the times of the report and of the trace (`at_ms`, `t_ms`) are on the real clock, from the start of the run |
-| `resources` | yes | The resources the run opened (spec 8.1: a session of `visa`, or any opaque type a library declares as one). `opened`: how many; `open`: those still open at its end, each with its `type` (`visa.session`), what it designates (`resource`: `SIM::DMM0`, the name as the program gave it, also for an instrument of `visa.sim` opened by a real name) and where it was opened (`function`, `node`, `file`, `span`), which scenario 1 wants empty; `leaked`: those an abort could not release (spec 8.2), the same way. At most 1,000 of each *(proposed)*, then `"truncated": true` |
+| `resources` | yes | The resources the run opened (spec 8.1: a session of `visa`, or any opaque type a library declares as one). `opened`: how many; `open`: those still open at its end, each with its `type` (`visa.Session`), what it designates (`resource`: `SIM::DMM0`, the name as the program gave it, also for an instrument of `visa.sim` opened by a real name) and where it was opened (`function`, `node`, `file`, `span`), which scenario 1 wants empty; `leaked`: those an abort could not release (spec 8.2), the same way. At most 1,000 of each *(proposed)*, then `"truncated": true` |
 | `instruments` | no | With a simulation: per resource that received a command, in code point order of the resource names so that two seeds give the same list, the commands it received in order, each text cut as a string is (section 5). Each command gives `t_ms`, when the instrument handled it, after its latency; `sent`, the command as the instrument read it (simulation.md, section 4); and `answer`, its answer, or `null` for a command that has none: a write, or a query never answered (a timeout, an unknown query). A resource that received no command is not listed; when none did, or the run has no simulation, the field is absent. At most 64 resources and 1,000 commands per resource in the report *(proposed)*: past them, a resource says `"truncated": true` and how many commands it leaves out in `more`, and `instruments_more` after the list how many resources; the bound of a result (section 2) can shorten it further. From 0.5.0 the field is given for real instruments too, not only with a simulation, and it lists the endpoints that `net` and `serial` reached, simulated or real, by their endpoint (`tcp:10.0.0.7:502`), with one entry per write, its `sent` and an `answer` of `null`, and one per read, its `answer` and a `sent` of `null`, in order, since a stream has no pairs; in text, or in hexadecimal with `"hex": true` ([io.md](io.md) 6). An open of a simulated `serial` device with settings it does not expect is said on its endpoint, listed for it even with no command (decision of the owner, 2026-11-20): `settings`, one item per such open, or (0.5.0) per `serial.configure` to such settings, each with its `t_ms` and, for each setting that differs only (`baud`, `data_bits`, `parity` as `"none"`, `"odd"` or `"even"`, `stop_bits` 1 or 2, `flow` as `"none"`, `"software"` or `"hardware"`), `{"expected": X, "opened": Y}`; at most 1,000 per resource *(proposed)*, then `"truncated": true` and how many it leaves out in `settings_more` |
 | `logs` | no | What libraries kept of the values a run gave them, such as `results_log.append_csv` (spec A.4), which writes no file in M0: `{ "entries": [ … ], "truncated": false }`, one entry per call, in the order of the calls, `{ "library": "results_log", "function": "append_csv", "t_ms": 0.0, "type": "[results_log.StepResult]", "value": … }`, the value as in section 5, with the type of the input of the signature it was given on. At most 1,000 entries for each library *(proposed)*, and what the libraries of a run keep for its report, the commands of `instruments` included, within 16 MiB *(proposed)*, or `--max-memory` when lower, a value counting its logical size (cli.md 6.2): the entries after them are counted, not kept, and `truncated` is then `true`, with their number in `more`, so that the log of each library, as the commands of each instrument, is the start of what it was given, and what they keep stays within that bound. Entries of two libraries come in the order of `t_ms`, then of the libraries. The bound of a result (section 2) can shorten it further |
 | `console` | no | *(0.5.0, [io.md](io.md) 5)* The lines the program wrote with `console.write_line`, in order: `{ "lines": [{ "t_ms": 12.5, "text": "T = 23.5" }], "truncated": false }`, each text cut as a string is (section 5). At most 10,000 lines *(proposed)*, within the budget of `logs`: past them, lines are counted in `more`, not kept. Absent when the run wrote none |
@@ -654,12 +654,12 @@ run can be followed and a cut file still reads.
 
 ```text
 {"schema":"labcraft-trace/1","run":"r2","function":"check_voltage","mode":"deterministic","files":[{"file":"check_voltage.lcf","sha256":"…"},{"file":"Verdict.lct","sha256":"…"},{"file":"<labcraft>/scpi/query_f64.lcf","sha256":"…"},{"file":"<labcraft>/visa/open.lcf","sha256":"…"},…]}
-{"seq":1,"t_ms":0.0,"event":"call","frame":0,"function":"check_voltage","in":[{"name":"resource","type":"string","value":"SIM::DMM0"},{"name":"low","type":"f64[V]","value":"220.0 V"},{"name":"high","type":"f64[V]","value":"240.0 V"},{"name":"err","type":"error","value":null}],"types":{"dmm":"visa.session","e1":"error","dmm2":"visa.session","raw":"f64","e2":"error","measured":"Verdict"}}
+{"seq":1,"t_ms":0.0,"event":"call","frame":0,"function":"check_voltage","in":[{"name":"resource","type":"string","value":"SIM::DMM0"},{"name":"low","type":"f64[V]","value":"220.0 V"},{"name":"high","type":"f64[V]","value":"240.0 V"},{"name":"err","type":"error","value":null}],"types":{"dmm":"visa.Session","e1":"error","dmm2":"visa.Session","raw":"f64","e2":"error","measured":"Verdict"}}
 {"seq":2,"t_ms":0.0,"event":"call","frame":1,"parent":0,"node":"dmm","function":"visa.open","in":[…],"types":{…}}
-{"seq":5,"t_ms":0.0,"frame":0,"node":"dmm","event":"ran","out":{"dmm":{"opaque":"visa.session","resource":"SIM::DMM0","open":true},"e1":null}}
-{"seq":6,"t_ms":0.0,"event":"call","frame":2,"parent":0,"node":"dmm2","function":"scpi.query_f64","in":[{"name":"session","type":"visa.session","value":{"opaque":"visa.session","resource":"SIM::DMM0","open":true}},{"name":"command","type":"string","value":"MEAS:VOLT:DC?"},{"name":"err","type":"error","value":null}],"types":{"text":"string","s":"visa.session","e1":"error","value":"f64","e2":"error"}}
-{"seq":9,"t_ms":0.0,"frame":2,"node":"text","event":"ran","out":{"text":"230.071217","s":{"opaque":"visa.session","resource":"SIM::DMM0","open":true},"e1":null}}
-{"seq":12,"t_ms":0.0,"frame":0,"node":"dmm2","event":"ran","out":{"dmm2":{"opaque":"visa.session","resource":"SIM::DMM0","open":true},"raw":230.071217,"e2":null}}
+{"seq":5,"t_ms":0.0,"frame":0,"node":"dmm","event":"ran","out":{"dmm":{"opaque":"visa.Session","resource":"SIM::DMM0","open":true},"e1":null}}
+{"seq":6,"t_ms":0.0,"event":"call","frame":2,"parent":0,"node":"dmm2","function":"scpi.query_f64","in":[{"name":"session","type":"visa.Session","value":{"opaque":"visa.Session","resource":"SIM::DMM0","open":true}},{"name":"command","type":"string","value":"MEAS:VOLT:DC?"},{"name":"err","type":"error","value":null}],"types":{"text":"string","s":"visa.Session","e1":"error","value":"f64","e2":"error"}}
+{"seq":9,"t_ms":0.0,"frame":2,"node":"text","event":"ran","out":{"text":"230.071217","s":{"opaque":"visa.Session","resource":"SIM::DMM0","open":true},"e1":null}}
+{"seq":12,"t_ms":0.0,"frame":0,"node":"dmm2","event":"ran","out":{"dmm2":{"opaque":"visa.Session","resource":"SIM::DMM0","open":true},"raw":230.071217,"e2":null}}
 {"seq":24,"t_ms":0.0,"frame":0,"node":"measured","event":"arm","arm":"true"}
 {"seq":41,"t_ms":0.0,"event":"end","status":"ok"}
 ```
@@ -1040,7 +1040,7 @@ both files (decisions of the owner, 2026-11-24).
 - **Inputs.** Each value that the nodes read and that is bound outside them (an input of the function, a line, a
   carry, an `in` clause, a pattern) is an input, in the order of the text where the nodes first read it, named as
   the value, with no default, of the type that `check` gives it; the new file imports the library that such a type
-  names (`visa.session`). A value whose type is not known yet, or whose type names a generic variable of the caller,
+  names (`visa.Session`). A value whose type is not known yet, or whose type names a generic variable of the caller,
   is `params.invalid`, and the message names it: wiring it or typing it comes first. An order wire from outside (`after: #beep`) goes to the call.
 - **Outputs.** Each value that the nodes bind and that is read outside them, an output of the function included, is
   an output, in the order of the text, named as the value: the call binds the same names, so what reads them outside

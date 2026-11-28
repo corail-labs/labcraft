@@ -308,8 +308,8 @@ fn the_reader_of_the_viewer_reads_the_trace_of_a_run() {
         source: String::new(),
         inputs: vec![wire("resource", "string"), wire("low", "f64[V]"), wire("high", "f64[V]"), wire("err", "error")],
         nodes: vec![
-            node("dmm", vec![wire("dmm", "visa.session"), wire("e1", "error")]),
-            node("dmm2", vec![wire("dmm2", "visa.session"), wire("raw", "f64"), wire("e2", "error")]),
+            node("dmm", vec![wire("dmm", "visa.Session"), wire("e1", "error")]),
+            node("dmm2", vec![wire("dmm2", "visa.Session"), wire("raw", "f64"), wire("e2", "error")]),
             node("e3", vec![wire("e3", "error")]),
             node("voltage", vec![wire("voltage", "f64[V]")]),
             node("above", vec![wire("above", "bool")]),
@@ -326,7 +326,7 @@ fn the_reader_of_the_viewer_reads_the_trace_of_a_run() {
     assert_eq!(trace.end.as_deref(), Some("ok"));
     assert_eq!(trace.input(0), Some(r#""SIM::DMM0""#));
     assert_eq!(trace.input(1), Some(r#""220.0 V""#));
-    assert_eq!(trace.value(1, 0, &[]), Some(r#"{"opaque":"visa.session","resource":"SIM::DMM0","open":true}"#));
+    assert_eq!(trace.value(1, 0, &[]), Some(r#"{"opaque":"visa.Session","resource":"SIM::DMM0","open":true}"#));
     assert_eq!(trace.value(1, 1, &[]), Some("230.071217"));
     assert_eq!(trace.value(3, 0, &[]), Some(r#""230.071217 V""#));
     assert_eq!(trace.value(6, 0, &[]), Some("true"));

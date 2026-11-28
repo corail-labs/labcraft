@@ -20,24 +20,24 @@ impl Libraries for Shipped {
             return Found::NotFound;
         }
         let mut source = LibrarySource::new("visa".to_owned(), "visa".to_owned(), Origin::Shipped);
-        source.manifest = Some(Ok("name = \"visa\"\nversion = \"1\"\nresources = [\"session\", \"link\"]\n".to_owned()));
+        source.manifest = Some(Ok("name = \"visa\"\nversion = \"1\"\nresources = [\"Session\", \"link\"]\n".to_owned()));
         source.files = vec![
-            file("session.lct", "type session = opaque"),
+            file("Session.lct", "type Session = opaque"),
             file(
                 "query.lcf",
-                "extern rust(crate: \"c\", function: \"q\")\nfn query(session: session, command: string, err: error = none) -> (value: f64, session: session, err: error)",
+                "extern rust(crate: \"c\", function: \"q\")\nfn query(session: Session, command: string, err: error = none) -> (value: f64, session: Session, err: error)",
             ),
-            file("close.lcf", "extern rust(crate: \"c\", function: \"c\")\nfn close(session: session, err: error = none) -> (err: error)"),
+            file("close.lcf", "extern rust(crate: \"c\", function: \"c\")\nfn close(session: Session, err: error = none) -> (err: error)"),
             file(
                 "open.lcf",
-                "extern rust(crate: \"c\", function: \"o\")\nfn open(resource: string, err: error = none) -> (session: session, err: error)",
+                "extern rust(crate: \"c\", function: \"o\")\nfn open(resource: string, err: error = none) -> (session: Session, err: error)",
             ),
             file("link.lct", "type link = opaque"),
-            file("hand.lcf", "extern rust(crate: \"c\", function: \"h\")\nfn hand(s: session, err: error = none) -> (h: link, err: error)"),
+            file("hand.lcf", "extern rust(crate: \"c\", function: \"h\")\nfn hand(s: Session, err: error = none) -> (h: link, err: error)"),
             file("press.lcf", "extern rust(crate: \"c\", function: \"p\")\nfn press(h: link, err: error = none) -> (err: error)"),
             file(
                 "renamed.lcf",
-                "extern rust(crate: \"c\", function: \"r\")\nfn renamed(s: session, err: error = none) -> (other: session, err: error)",
+                "extern rust(crate: \"c\", function: \"r\")\nfn renamed(s: Session, err: error = none) -> (other: Session, err: error)",
             ),
         ];
         Found::Library(source)
@@ -163,7 +163,7 @@ fn for_parallel_takes_no_carry() {
 
 #[test]
 fn an_err_output_wired_nowhere() {
-    let (inputs, outputs) = ("d: visa.session", "y: f64");
+    let (inputs, outputs) = ("d: visa.Session", "y: f64");
     assert_eq!(judged(inputs, outputs, "y, _, _ = visa.query(d, \"a\")"), ["LC4101"], "`_` wires it nowhere");
     assert_eq!(
         messages(inputs, outputs, "y, _, _ = visa.query(d, \"a\")"),
@@ -177,7 +177,7 @@ fn an_err_output_wired_nowhere() {
 
 #[test]
 fn what_wires_an_err_output() {
-    let (inputs, outputs) = ("d: visa.session", "y: f64, err: error");
+    let (inputs, outputs) = ("d: visa.Session", "y: f64, err: error");
     assert_eq!(judged(inputs, outputs, "y, _, err = visa.query(d, \"a\")"), NOTHING, "it binds an output");
     assert_eq!(judged(inputs, outputs, "y, _, e = visa.query(d, \"a\")\nerr = e"), NOTHING);
     assert_eq!(judged(inputs, outputs, "y, _, e = visa.query(d, \"a\")\ne2 = e\nerr = e2"), NOTHING, "through a name");
@@ -206,46 +206,46 @@ const TWO_UNORDERED: &str = "a, _, e1 = visa.query(d, \"a\")\nb, _, e2 = visa.qu
 #[test]
 fn two_nodes_on_a_resource_need_an_order() {
     let outputs = "a: f64, b: f64, err: error";
-    assert_eq!(judged("d: visa.session", outputs, TWO_UNORDERED), ["LC4102"]);
-    assert_eq!(messages("d: visa.session", outputs, TWO_UNORDERED), ["concurrent access to `d`: order by the error wire or `after:` (8.1)"]);
+    assert_eq!(judged("d: visa.Session", outputs, TWO_UNORDERED), ["LC4102"]);
+    assert_eq!(messages("d: visa.Session", outputs, TWO_UNORDERED), ["concurrent access to `d`: order by the error wire or `after:` (8.1)"]);
     let by_error = "a, _, e1 = visa.query(d, \"a\")\nb, _, err = visa.query(d, \"b\", err: e1)";
-    assert_eq!(judged("d: visa.session", outputs, by_error), NOTHING, "the error wire");
+    assert_eq!(judged("d: visa.Session", outputs, by_error), NOTHING, "the error wire");
     let by_after = "a, _, e1 = visa.query(d, \"a\")\nb, _, e2 = visa.query(d, \"b\", after: e1)\nerr = errors.merge(e1, e2)";
-    assert_eq!(judged("d: visa.session", outputs, by_after), NOTHING, "an order wire");
+    assert_eq!(judged("d: visa.Session", outputs, by_after), NOTHING, "an order wire");
     let by_label = "#one: a, _, e1 = visa.query(d, \"a\")\nb, _, e2 = visa.query(d, \"b\", after: #one)\nerr = errors.merge(e1, e2)";
-    assert_eq!(judged("d: visa.session", outputs, by_label), NOTHING, "a label");
+    assert_eq!(judged("d: visa.Session", outputs, by_label), NOTHING, "a label");
 }
 
 #[test]
 fn a_warning_comes_once_per_resource() {
     let body = "a, _, e1 = visa.query(d, \"a\")\nb, _, e2 = visa.query(d, \"b\")\nc, _, e3 = visa.query(d, \"c\")\nerr = errors.merge(e1, e2, e3)";
-    assert_eq!(judged("d: visa.session", "a: f64, b: f64, c: f64, err: error", body), ["LC4102"]);
+    assert_eq!(judged("d: visa.Session", "a: f64, b: f64, c: f64, err: error", body), ["LC4102"]);
 }
 
 #[test]
 fn a_session_that_passes_through_a_node_is_the_same_resource() {
     let body = "a, d2, e1 = visa.query(d, \"a\")\nb, _, e2 = visa.query(d, \"b\", err: e1)\ne3 = visa.close(d2, err: e1)\nerr = errors.merge(e2, e3)";
-    assert_eq!(judged("d: visa.session", "a: f64, b: f64, err: error", body), ["LC4102"], "the session can close during the second query");
+    assert_eq!(judged("d: visa.Session", "a: f64, b: f64, err: error", body), ["LC4102"], "the session can close during the second query");
     let ordered = "a, d2, e1 = visa.query(d, \"a\")\nb, d3, e2 = visa.query(d2, \"b\", err: e1)\nerr = visa.close(d3, err: e2)";
-    assert_eq!(judged("d: visa.session", "a: f64, b: f64, err: error", ordered), NOTHING);
+    assert_eq!(judged("d: visa.Session", "a: f64, b: f64, err: error", ordered), NOTHING);
 }
 
 #[test]
 fn the_name_of_the_output_says_nothing() {
     let body = "s, e1 = visa.renamed(d)\na, _, e2 = visa.query(d, \"a\", err: e1)\ne3 = visa.close(s, err: e1)\nerr = errors.merge(e2, e3)";
-    assert_eq!(judged("d: visa.session", "a: f64, err: error", body), ["LC4102"]);
+    assert_eq!(judged("d: visa.Session", "a: f64, err: error", body), ["LC4102"]);
 }
 
 #[test]
 fn a_node_that_receives_two_sessions_continues_both() {
     let both = [(
         "join.lcf",
-        "use visa\n\nfn join(a: visa.session, b: visa.session) -> (s: visa.session, err: error) {\n    s = a\n    err = visa.close(b)\n}",
+        "use visa\n\nfn join(a: visa.Session, b: visa.Session) -> (s: visa.Session, err: error) {\n    s = a\n    err = visa.close(b)\n}",
     )];
     let body = "s, e1 = join(a, b)\nx, _, e2 = visa.query(a, \"x\", err: e1)\ny, _, e3 = visa.query(s, \"y\", err: e1)\nerr = errors.merge(e2, e3)";
-    assert_eq!(judged_with(&both, "a: visa.session, b: visa.session", "x: f64, y: f64, err: error", body), ["LC4102"]);
+    assert_eq!(judged_with(&both, "a: visa.Session, b: visa.Session", "x: f64, y: f64, err: error", body), ["LC4102"]);
     let distinct = "x, _, e1 = visa.query(a, \"x\")\ny, _, e2 = visa.query(b, \"y\")\nerr = errors.merge(e1, e2)";
-    assert_eq!(judged("a: visa.session, b: visa.session", "x: f64, y: f64, err: error", distinct), NOTHING, "two sessions are two resources");
+    assert_eq!(judged("a: visa.Session, b: visa.Session", "x: f64, y: f64, err: error", distinct), NOTHING, "two sessions are two resources");
 }
 
 #[test]
@@ -258,15 +258,15 @@ fn a_session_opened_here_is_a_resource_of_its_own() {
 #[test]
 fn a_name_for_a_session_and_a_carry_are_the_same_resource() {
     let named = "e = d\na, _, e1 = visa.query(e, \"a\")\nb, _, e2 = visa.query(d, \"b\")\nerr = errors.merge(e1, e2)";
-    assert_eq!(judged("d: visa.session", "a: f64, b: f64, err: error", named), ["LC4102"]);
+    assert_eq!(judged("d: visa.Session", "a: f64, b: f64, err: error", named), ["LC4102"]);
     let carried = "s, x, e1 = loop carry c = d, carry v = 0.0, carry e: error = none {\n    q, c2, e2 = visa.query(c, \"a\", err: e)\n    done = core.ge(q, 1.0)\n    next c = c2\n    next v = q\n    next e = e2\n    until done\n}\ny, _, e3 = visa.query(d, \"b\")\nerr = errors.merge(e1, e3)\n_ = s\nz = core.add(x, y)";
-    assert_eq!(judged("d: visa.session", "z: f64, err: error", carried), ["LC4102"], "the loop and the node after it are not ordered");
+    assert_eq!(judged("d: visa.Session", "z: f64, err: error", carried), ["LC4102"], "the loop and the node after it are not ordered");
 }
 
 #[test]
 fn the_parts_of_a_struct_are_resources_and_the_struct_overlaps_them() {
     let bench = [
-        ("Bench.lct", "use visa\n\ntype Bench = struct { dmm: visa.session, source: visa.session }"),
+        ("Bench.lct", "use visa\n\ntype Bench = struct { dmm: visa.Session, source: visa.Session }"),
         ("use_all.lcf", "fn use_all(b: Bench, err: error = none) -> (err: error) {\n    err = err\n    _ = b\n}"),
     ];
     let inputs = "b: Bench";
@@ -286,25 +286,25 @@ fn the_parts_of_a_struct_are_resources_and_the_struct_overlaps_them() {
 #[test]
 fn two_arms_never_run_together() {
     let arms = "a, err = match s {\n    true => {\n        x, _, e1 = visa.query(d, \"x\")\n        yield (x, e1)\n    }\n    false => {\n        z, _, e2 = visa.query(d, \"z\")\n        yield (z, e2)\n    }\n}";
-    assert_eq!(judged("d: visa.session, s: bool", "a: f64, err: error", arms), NOTHING);
+    assert_eq!(judged("d: visa.Session, s: bool", "a: f64, err: error", arms), NOTHING);
     let inside = "a, err = match s {\n    true => {\n        x, _, e1 = visa.query(d, \"x\")\n        z, _, e2 = visa.query(d, \"z\")\n        all = errors.merge(e1, e2)\n        w = core.add(x, z)\n        yield (w, all)\n    }\n    false => yield (0.0, none)\n}";
-    assert_eq!(judged("d: visa.session, s: bool", "a: f64, err: error", inside), ["LC4102"], "two nodes of one arm do");
+    assert_eq!(judged("d: visa.Session, s: bool", "a: f64, err: error", inside), ["LC4102"], "two nodes of one arm do");
     let outside = "b, _, e0 = visa.query(d, \"b\")\na, e1 = match s {\n    true => {\n        x, _, e2 = visa.query(d, \"x\")\n        yield (x, e2)\n    }\n    false => yield (0.0, none)\n}\nc = core.add(a, b)\nerr = errors.merge(e0, e1)";
-    assert_eq!(judged("d: visa.session, s: bool", "c: f64, err: error", outside), ["LC4102"], "an arm and the outside do");
+    assert_eq!(judged("d: visa.Session, s: bool", "c: f64, err: error", outside), ["LC4102"], "an arm and the outside do");
 }
 
 #[test]
 fn a_structure_is_ordered_by_what_opens_it() {
     let body = "b, _, e0 = visa.query(d, \"b\")\na, err = match s {\n    true => {\n        x, _, e2 = visa.query(d, \"x\", err: e0)\n        yield (x, e2)\n    }\n    false => yield (b, e0)\n}";
-    assert_eq!(judged("d: visa.session, s: bool", "a: f64, err: error", body), NOTHING);
+    assert_eq!(judged("d: visa.Session, s: bool", "a: f64, err: error", body), NOTHING);
 }
 
 #[test]
 fn a_primitive_and_a_construction_do_not_reach_a_resource() {
     let picked = "e = core.select(s, a, b)\nx, _, err = visa.query(e, \"x\")";
-    assert_eq!(judged("a: visa.session, b: visa.session, s: bool", "x: f64, err: error", picked), NOTHING);
+    assert_eq!(judged("a: visa.Session, b: visa.Session, s: bool", "x: f64, err: error", picked), NOTHING);
     let continued = "e = core.select(s, a, b)\nx, _, e1 = visa.query(e, \"x\")\ny, _, e2 = visa.query(a, \"y\")\nerr = errors.merge(e1, e2)";
-    assert_eq!(judged("a: visa.session, b: visa.session, s: bool", "x: f64, y: f64, err: error", continued), ["LC4102"], "what it moves continues");
+    assert_eq!(judged("a: visa.Session, b: visa.Session, s: bool", "x: f64, y: f64, err: error", continued), ["LC4102"], "what it moves continues");
 }
 
 #[test]
@@ -333,13 +333,13 @@ fn two_writes_of_an_element_need_an_order() {
 #[test]
 fn a_body_of_for_parallel_uses_a_resource_from_outside() {
     let shared = "ys, es = for parallel c in cs {\n    y, _, e = visa.query(d, c)\n    collect y\n    collect e\n}";
-    assert_eq!(judged("d: visa.session, cs: [string]", "ys: [f64], es: [error]", shared), ["LC4104"]);
+    assert_eq!(judged("d: visa.Session, cs: [string]", "ys: [f64], es: [error]", shared), ["LC4104"]);
     assert_eq!(
-        messages("d: visa.session, cs: [string]", "ys: [f64], es: [error]", shared),
+        messages("d: visa.Session, cs: [string]", "ys: [f64], es: [error]", shared),
         ["this `for parallel` uses `d`, a resource from outside: its iterations have no order (8.1)"]
     );
     let twice = "ys, es = for parallel c in cs {\n    y, d2, e1 = visa.query(d, c)\n    e = visa.close(d2, err: e1)\n    collect y\n    collect e\n}";
-    assert_eq!(judged("d: visa.session, cs: [string]", "ys: [f64], es: [error]", twice), ["LC4104"], "once per loop");
+    assert_eq!(judged("d: visa.Session, cs: [string]", "ys: [f64], es: [error]", twice), ["LC4104"], "once per loop");
 }
 
 #[test]
@@ -347,7 +347,7 @@ fn a_resource_born_in_the_body_is_its_own() {
     let own = "ys, es = for parallel r in rs {\n    d, e1 = visa.open(r)\n    y, d2, e2 = visa.query(d, \"a\", err: e1)\n    e = visa.close(d2, err: e2)\n    collect y\n    collect e\n}";
     assert_eq!(judged("rs: [string]", "ys: [f64], es: [error]", own), NOTHING);
     let element = "ys, es = for parallel s in ss {\n    y, _, e = visa.query(s, \"a\")\n    collect y\n    collect e\n}";
-    assert_eq!(judged("ss: [visa.session]", "ys: [f64], es: [error]", element), NOTHING, "each iteration has its element");
+    assert_eq!(judged("ss: [visa.Session]", "ys: [f64], es: [error]", element), NOTHING, "each iteration has its element");
 }
 
 #[test]
@@ -407,19 +407,19 @@ const QUERY_THEN_ARMS: [&str; 3] = [
 
 #[test]
 fn an_arm_that_reads_a_wire_does_not_hide_the_other_arm() {
-    assert_eq!(in_any_order("d: visa.session, s: bool", "c: f64, err: error", &QUERY_THEN_ARMS), ["LC4102"]);
+    assert_eq!(in_any_order("d: visa.Session, s: bool", "c: f64, err: error", &QUERY_THEN_ARMS), ["LC4102"]);
     let swapped = QUERY_THEN_ARMS[1].replace("true =>", "HOLD =>").replace("false =>", "true =>").replace("HOLD =>", "false =>");
     let lines = [QUERY_THEN_ARMS[0], swapped.as_str(), QUERY_THEN_ARMS[2]];
-    assert_eq!(in_any_order("d: visa.session, s: bool", "c: f64, err: error", &lines), ["LC4102"], "an arm written first or second");
+    assert_eq!(in_any_order("d: visa.Session, s: bool", "c: f64, err: error", &lines), ["LC4102"], "an arm written first or second");
 }
 
 #[test]
 fn arms_nested_are_judged_by_where_they_part() {
     let body = "a, err = match s {\n    true => {\n        y, e0 = match t {\n            true => {\n                x, _, e1 = visa.query(d, \"x\")\n                yield (x, e1)\n            }\n            false => {\n                z, _, e2 = visa.query(d, \"z\")\n                yield (z, e2)\n            }\n        }\n        yield (y, e0)\n    }\n    false => {\n        w, _, e3 = visa.query(d, \"w\")\n        yield (w, e3)\n    }\n}";
-    assert_eq!(judged("d: visa.session, s: bool, t: bool", "a: f64, err: error", body), NOTHING, "all three part somewhere");
+    assert_eq!(judged("d: visa.Session, s: bool, t: bool", "a: f64, err: error", body), NOTHING, "all three part somewhere");
     let beside = "a, err = match s {\n    true => {\n        y, e0 = match t {\n            true => {\n                x, _, e1 = visa.query(d, \"x\")\n                yield (x, e1)\n            }\n            false => yield (0.0, none)\n        }\n        v, _, e3 = visa.query(d, \"v\")\n        all = errors.merge(e0, e3)\n        w = core.add(y, v)\n        yield (w, all)\n    }\n    false => yield (0.0, none)\n}";
     assert_eq!(
-        judged("d: visa.session, s: bool, t: bool", "a: f64, err: error", beside),
+        judged("d: visa.Session, s: bool, t: bool", "a: f64, err: error", beside),
         ["LC4102"],
         "an inner arm and what stands beside its `match`"
     );
@@ -428,7 +428,7 @@ fn arms_nested_are_judged_by_where_they_part() {
 #[test]
 fn a_whole_struct_stays_to_be_compared_with_its_other_parts() {
     let bench = [
-        ("Bench.lct", "use visa\n\ntype Bench = struct { dmm: visa.session, source: visa.session }"),
+        ("Bench.lct", "use visa\n\ntype Bench = struct { dmm: visa.Session, source: visa.Session }"),
         ("use_all.lcf", "fn use_all(b: Bench, err: error = none) -> (err: error) {\n    err = err\n    _ = b\n}"),
     ];
     let parts = "e0 = use_all(b)\nx, _, e1 = visa.query(b.dmm, \"x\", err: e0)\nt1 = core.add(q, 1.0)\nt2 = core.add(t1, 1.0)\nt3 = core.add(t2, 1.0)\ny, _, e2 = visa.query(b.source, \"y\", after: t3)\nerr = errors.merge(e1, e2)\n_ = x";
@@ -440,7 +440,7 @@ fn a_whole_struct_stays_to_be_compared_with_its_other_parts() {
 #[test]
 fn a_plain_field_of_a_struct_with_a_session_is_no_resource() {
     let rig = [
-        ("Rig.lct", "use visa\n\ntype Rig = struct { dmm: visa.session, limit: f64 }"),
+        ("Rig.lct", "use visa\n\ntype Rig = struct { dmm: visa.Session, limit: f64 }"),
         ("within.lcf", "fn within(x: f64) -> (y: f64) {\n    y = x\n}"),
     ];
     assert_eq!(judged_with(&rig, "r: Rig", "y: f64", "a = within(r.limit)\nb = within(r.limit)\ny = core.add(a, b)"), NOTHING);
@@ -452,15 +452,15 @@ fn a_plain_field_of_a_struct_with_a_session_is_no_resource() {
 
 #[test]
 fn core_call_runs_a_function() {
-    let g = [("g.lcf", "use visa\n\nfn g(s: visa.session, err: error = none) -> (err: error) {\n    err = err\n    _ = s\n}")];
+    let g = [("g.lcf", "use visa\n\nfn g(s: visa.Session, err: error = none) -> (err: error) {\n    err = err\n    _ = s\n}")];
     let body = "e1 = core.call(g, d, none)\ne2 = core.call(g, d, none)\nerr = errors.merge(e1, e2)";
-    assert_eq!(judged_with(&g, "d: visa.session", "err: error", body), ["LC4102"]);
+    assert_eq!(judged_with(&g, "d: visa.Session", "err: error", body), ["LC4102"]);
 }
 
 #[test]
 fn what_a_loop_gives_continues_what_its_next_gives_too() {
     let body = "s, e1 = loop carry c = d, carry e: error = none {\n    q, o2, e2 = visa.query(o, \"a\", err: e)\n    done = core.ge(q, 1.0)\n    next c = o2\n    next e = e2\n    until done\n}\nx, _, e3 = visa.query(s, \"x\", err: e1)\ny, _, e4 = visa.query(o, \"y\", err: e1)\nz = core.add(x, y)\nerr = errors.merge(e3, e4)";
-    assert_eq!(judged("d: visa.session, o: visa.session", "z: f64, err: error", body), ["LC4102"]);
+    assert_eq!(judged("d: visa.Session, o: visa.Session", "z: f64, err: error", body), ["LC4102"]);
 }
 
 #[test]
@@ -481,35 +481,35 @@ fn a_line_that_reads_a_carry_does_not_depend_on_where_its_next_stands() {
         bodies
             .push(format!("s, v, e0 = loop carry c = d, carry v = 0.0, carry e: error = none {{\n{}\n}}\nerr = e0\ny = v\n_ = s", order.join("\n")));
     }
-    let seen: Vec<Vec<&str>> = bodies.iter().map(|body| judged("d: visa.session, o: visa.session", "y: f64, err: error", body)).collect();
+    let seen: Vec<Vec<&str>> = bodies.iter().map(|body| judged("d: visa.Session, o: visa.Session", "y: f64, err: error", body)).collect();
     assert!(seen.windows(2).all(|pair| pair[0] == pair[1]), "{seen:?}");
 }
 
 #[test]
 fn the_element_of_a_parallel_loop_is_still_what_the_array_holds() {
     let then = "ys, es = for parallel s in ss {\n    y, _, e = visa.query(s, \"a\")\n    collect y\n    collect e\n}\none, e0 = array.get(ss, 0)\nx, _, e1 = visa.query(one, \"b\", err: e0)\nz = core.add(x, 1.0)\nerr = e1\n_ = ys\n_ = es\n_ = z";
-    let text = format!("use array\n{USES}\nfn f(ss: [visa.session]) -> (err: error) {{\n{then}\n}}");
+    let text = format!("use array\n{USES}\nfn f(ss: [visa.Session]) -> (err: error) {{\n{then}\n}}");
     let got: Vec<&str> = diagnostics(&[("f.lcf", text.as_str())]).iter().map(|diagnostic| diagnostic.code().as_str()).collect();
     assert_eq!(got, ["LC4102"], "the loop and the node after it use one session");
     let two = "a, ea = for parallel s in ss {\n    y, _, e = visa.query(s, \"a\")\n    collect y\n    collect e\n}\nb, eb = for parallel s in ss {\n    y, _, e = visa.query(s, \"b\")\n    collect y\n    collect e\n}";
-    assert_eq!(judged("ss: [visa.session]", "a: [f64], ea: [error], b: [f64], eb: [error]", two), ["LC4102"], "two loops on one array");
+    assert_eq!(judged("ss: [visa.Session]", "a: [f64], ea: [error], b: [f64], eb: [error]", two), ["LC4102"], "two loops on one array");
 }
 
 #[test]
 fn a_resource_born_in_an_inner_parallel_loop_is_its_own_in_the_outer_one() {
-    let extra = [("g.lcf", "use visa\n\nfn g(ss: [visa.session], err: error = none) -> (err: error) {\n    err = err\n    _ = ss\n}")];
+    let extra = [("g.lcf", "use visa\n\nfn g(ss: [visa.Session], err: error = none) -> (err: error) {\n    err = err\n    _ = ss\n}")];
     let body = "es = for parallel r in rs {\n    ss, oks = for parallel x in rs {\n        d, e0 = visa.open(x)\n        collect d\n        collect e0\n    }\n    e = g(ss)\n    _ = oks\n    collect e\n}";
     assert_eq!(judged_with(&extra, "rs: [string]", "es: [error]", body), NOTHING);
     let outer = "es = for parallel r in rs {\n    oks = for parallel x in rs {\n        y, _, e0 = visa.query(d, x)\n        _ = y\n        collect e0\n    }\n    _ = oks\n    _ = r\n    collect none\n}";
-    assert_eq!(judged_with(&extra, "d: visa.session, rs: [string]", "es: [error]", outer).len(), 2, "both loops use it from outside");
+    assert_eq!(judged_with(&extra, "d: visa.Session, rs: [string]", "es: [error]", outer).len(), 2, "both loops use it from outside");
 }
 
 #[test]
 fn a_warning_waits_for_the_errors_of_its_function() {
     let body = "y, _, e = visa.query(d, \"x\")\nerr = e1";
-    assert_eq!(judged("d: visa.session", "y: f64, err: error", body), ["LC2001"], "the typo is why `e` is not read");
+    assert_eq!(judged("d: visa.Session", "y: f64, err: error", body), ["LC2001"], "the typo is why `e` is not read");
     let twice = "y, _, e = visa.query(d, \"x\")\ny, _, e = visa.query(d, \"x\", err: e)\nerr = e";
-    let got = judged("d: visa.session", "y: f64, err: error", twice);
+    let got = judged("d: visa.Session", "y: f64, err: error", twice);
     assert!(!got.contains(&"LC4101"), "{got:?}");
 }
 
@@ -525,12 +525,12 @@ fn a_cycle_is_said_on_its_first_written_line() {
 #[test]
 fn an_output_of_another_resource_type_starts_a_new_resource() {
     let body = "h, e0 = visa.hand(d)\nx, _, e1 = visa.query(d, \"x\", err: e0)\ne2 = visa.press(h, err: e0)\nerr = errors.merge(e1, e2)";
-    assert_eq!(judged("d: visa.session", "x: f64, err: error", body), NOTHING);
+    assert_eq!(judged("d: visa.Session", "x: f64, err: error", body), NOTHING);
 }
 
 #[test]
 fn a_value_follows_many_sessions() {
-    let inputs: Vec<String> = (0..16).map(|i| format!("s{i}: visa.session")).collect();
+    let inputs: Vec<String> = (0..16).map(|i| format!("s{i}: visa.Session")).collect();
     let items: Vec<String> = (0..16).map(|i| format!("s{i}")).collect();
     for last in ["s15", "s0"] {
         let body = format!(
@@ -546,7 +546,7 @@ fn a_value_follows_many_sessions() {
 #[test]
 fn what_a_warning_names_does_not_depend_on_the_lines() {
     let bench = [
-        ("Bench.lct", "use visa\n\ntype Bench = struct { dmm: visa.session, source: visa.session }"),
+        ("Bench.lct", "use visa\n\ntype Bench = struct { dmm: visa.Session, source: visa.Session }"),
         ("use_b.lcf", "fn use_b(b: Bench, err: error = none) -> (err: error) {\n    err = err\n    _ = b\n}"),
     ];
     let lines = [
@@ -580,12 +580,12 @@ fn what_a_warning_names_does_not_depend_on_the_lines() {
 #[test]
 fn a_parallel_loop_around_another_shares_what_the_array_holds() {
     let nested = "es = for parallel r in rs {\n    oks = for parallel t in ss {\n        y, _, e0 = visa.query(t, r)\n        _ = y\n        collect e0\n    }\n    _ = oks\n    collect none\n}";
-    let got = messages("ss: [visa.session], rs: [string]", "es: [error]", nested);
+    let got = messages("ss: [visa.Session], rs: [string]", "es: [error]", nested);
     assert_eq!(got, ["this `for parallel` uses `ss`, a resource from outside: its iterations have no order (8.1)"], "the outer loop");
     let rows = "es = for parallel row in m {\n    oks = for parallel t in row {\n        y, _, e0 = visa.query(t, \"a\")\n        _ = y\n        collect e0\n    }\n    _ = oks\n    collect none\n}";
-    assert_eq!(judged("m: [[visa.session]]", "es: [error]", rows), NOTHING, "each row is its loop's own, and each element too");
+    assert_eq!(judged("m: [[visa.Session]]", "es: [error]", rows), NOTHING, "each row is its loop's own, and each element too");
     let left = "es = for parallel r in rs {\n    got, oks = for parallel t in ss {\n        collect t\n        collect none\n    }\n    one, e0 = array.get(got, 0)\n    y, _, e1 = visa.query(one, r, err: e0)\n    _ = y\n    _ = oks\n    collect e1\n}";
-    let text = format!("use array\n{USES}\nfn f(ss: [visa.session], rs: [string]) -> (es: [error]) {{\n{left}\n}}");
+    let text = format!("use array\n{USES}\nfn f(ss: [visa.Session], rs: [string]) -> (es: [error]) {{\n{left}\n}}");
     let found: Vec<&str> = diagnostics(&[("f.lcf", text.as_str())]).iter().map(|diagnostic| diagnostic.code().as_str()).collect();
     assert_eq!(found, ["LC4104"], "an element that left its loop, used in the one around it");
 }
@@ -601,21 +601,21 @@ fn a_parallel_loop_names_one_resource_whatever_the_lines() {
     let mut other = lines.to_vec();
     other.swap(0, 1);
     for order in [lines.to_vec(), other] {
-        let got = messages("a: visa.session, c: visa.session, qs: [string]", "ys: [f64], es: [error]", &body(&order));
+        let got = messages("a: visa.Session, c: visa.Session, qs: [string]", "ys: [f64], es: [error]", &body(&order));
         assert_eq!(got, ["this `for parallel` uses `a`, a resource from outside: its iterations have no order (8.1)"]);
     }
 }
 
 #[test]
 fn a_signature_with_an_error_waits_too() {
-    let got = judged("d: visa.session, d: visa.session", "y: f64, er: error", "y, _, err = visa.query(d, \"a\")");
+    let got = judged("d: visa.Session, d: visa.Session", "y: f64, er: error", "y, _, err = visa.query(d, \"a\")");
     assert_eq!(got, ["LC2019"], "the typo in `er` is why the `err` output reads nothing");
 }
 
 #[test]
 fn a_chain_on_a_part_is_searched_once() {
     let bench = [
-        ("Bench.lct", "use visa\n\ntype Bench = struct { dmm: visa.session, source: visa.session }"),
+        ("Bench.lct", "use visa\n\ntype Bench = struct { dmm: visa.Session, source: visa.Session }"),
         ("use_b.lcf", "fn use_b(b: Bench, err: error = none) -> (err: error) {\n    err = err\n    _ = b\n}"),
     ];
     let mut lines = vec!["e0 = use_b(b)".to_owned()];
@@ -624,7 +624,7 @@ fn a_chain_on_a_part_is_searched_once() {
     }
     lines.push("a, _, ea = visa.query(o, \"a\")\nz, _, ez = visa.query(o, \"z\")\n_ = a\n_ = z\nerr = errors.merge(e8000, ea, ez)".to_owned());
     assert_eq!(
-        judged_with(&bench, "b: Bench, o: visa.session", "err: error", &lines.join("\n")),
+        judged_with(&bench, "b: Bench, o: visa.Session", "err: error", &lines.join("\n")),
         ["LC4102"],
         "the work allowed reaches the session `o`"
     );
@@ -633,8 +633,8 @@ fn a_chain_on_a_part_is_searched_once() {
 #[test]
 fn a_part_of_a_part_overlaps_what_holds_it() {
     let deep = [
-        ("Inner.lct", "use visa\n\ntype Inner = struct { a: visa.session, c: visa.session }"),
-        ("Outer.lct", "use visa\n\ntype Outer = struct { sub: Inner, other: visa.session }"),
+        ("Inner.lct", "use visa\n\ntype Inner = struct { a: visa.Session, c: visa.Session }"),
+        ("Outer.lct", "use visa\n\ntype Outer = struct { sub: Inner, other: visa.Session }"),
         ("use_i.lcf", "fn use_i(i: Inner, err: error = none) -> (err: error) {\n    err = err\n    _ = i\n}"),
     ];
     let conflict = "x, _, e0 = visa.query(o.sub.a, \"x\")\ne1 = use_i(o.sub)\ny = x\nerr = errors.merge(e0, e1)";
@@ -646,8 +646,8 @@ fn a_part_of_a_part_overlaps_what_holds_it() {
 #[test]
 fn what_holds_a_resource() {
     let held = [
-        ("Rig.lct", "use visa\n\ntype Rig = struct { d: visa.session }"),
-        ("Held.lct", "use visa\n\ntype Held = enum { One(visa.session), Nothing }"),
+        ("Rig.lct", "use visa\n\ntype Rig = struct { d: visa.Session }"),
+        ("Held.lct", "use visa\n\ntype Held = enum { One(visa.Session), Nothing }"),
         ("use_rigs.lcf", "fn use_rigs(r: [Rig], err: error = none) -> (err: error) {\n    err = err\n    _ = r\n}"),
         ("use_held.lcf", "fn use_held(h: Held, err: error = none) -> (err: error) {\n    err = err\n    _ = h\n}"),
     ];
@@ -659,7 +659,7 @@ fn what_holds_a_resource() {
 #[test]
 fn a_value_bound_out_of_a_variant_is_what_the_variant_holds() {
     let held = [
-        ("Held.lct", "use visa\n\ntype Held = enum { One(visa.session), Nothing }"),
+        ("Held.lct", "use visa\n\ntype Held = enum { One(visa.Session), Nothing }"),
         ("use_held.lcf", "fn use_held(h: Held, err: error = none) -> (err: error) {\n    err = err\n    _ = h\n}"),
     ];
     let body = "y, e1 = match h {\n    Held.One(s) => {\n        x, _, e0 = visa.query(s, \"x\")\n        yield (x, e0)\n    }\n    Held.Nothing => yield (0.0, none)\n}\ne2 = use_held(h)\nerr = errors.merge(e1, e2)";
@@ -669,9 +669,9 @@ fn a_value_bound_out_of_a_variant_is_what_the_variant_holds() {
 #[test]
 fn what_a_structure_gives_continues_what_it_held() {
     let by_match = "e, e0 = match s {\n    true => yield (a, none)\n    false => yield (a, none)\n}\nx, _, e1 = visa.query(e, \"x\", err: e0)\nz, _, e2 = visa.query(a, \"z\", err: e0)\ny = core.add(x, z)\nerr = errors.merge(e1, e2)";
-    assert_eq!(judged("a: visa.session, s: bool", "y: f64, err: error", by_match), ["LC4102"], "what the arms yield");
+    assert_eq!(judged("a: visa.Session, s: bool", "y: f64, err: error", by_match), ["LC4102"], "what the arms yield");
     let by_for = "got = for t in ts {\n    _ = t\n    collect a\n}\nfirst, e0 = array.get(got, 0)\nx, _, e1 = visa.query(first, \"x\", err: e0)\nz, _, e2 = visa.query(a, \"z\", err: e0)\ny = core.add(x, z)\nerr = errors.merge(e1, e2)";
-    let text = format!("use array\n{USES}\nfn f(a: visa.session, ts: [string]) -> (y: f64, err: error) {{\n{by_for}\n}}");
+    let text = format!("use array\n{USES}\nfn f(a: visa.Session, ts: [string]) -> (y: f64, err: error) {{\n{by_for}\n}}");
     let found: Vec<&str> = diagnostics(&[("f.lcf", text.as_str())]).iter().map(|diagnostic| diagnostic.code().as_str()).collect();
     assert_eq!(found, ["LC4102"], "what a loop collects");
 }
@@ -679,10 +679,10 @@ fn what_a_structure_gives_continues_what_it_held() {
 #[test]
 fn a_clause_of_a_for_orders_a_node_and_wires_an_error() {
     let body = "a, _, e1 = visa.query(d, \"a\")\nbs = for x in xs, carry e: error = e1 {\n    b, _, e2 = visa.query(d, x, err: e)\n    next e = e2\n    collect b\n}";
-    assert_eq!(judged("d: visa.session, xs: [string]", "a: f64, bs: [f64]", body).len(), 1, "LC2103: a target is missing");
+    assert_eq!(judged("d: visa.Session, xs: [string]", "a: f64, bs: [f64]", body).len(), 1, "LC2103: a target is missing");
     let right = "a, _, e1 = visa.query(d, \"a\")\nerr, bs = for x in xs, carry e: error = e1 {\n    b, _, e2 = visa.query(d, x, err: e)\n    next e = e2\n    collect b\n}";
     assert_eq!(
-        judged("d: visa.session, xs: [string]", "a: f64, err: error, bs: [f64]", right),
+        judged("d: visa.Session, xs: [string]", "a: f64, err: error, bs: [f64]", right),
         NOTHING,
         "the carry reads `e1`, and the body waits for the clause"
     );
@@ -698,7 +698,7 @@ fn an_err_output_of_a_primitive_counts() {
 #[test]
 fn an_output_that_holds_a_session_can_be_read_back() {
     let body = "s = d\nx, _, e1 = visa.query(s, \"x\")\nz, _, e2 = visa.query(d, \"z\")\ny = core.add(x, z)\nerr = errors.merge(e1, e2)";
-    assert_eq!(judged("d: visa.session", "s: visa.session, y: f64, err: error", body), ["LC4102"], "`s` binds an output, and reading it back is `d`");
+    assert_eq!(judged("d: visa.Session", "s: visa.Session, y: f64, err: error", body), ["LC4102"], "`s` binds an output, and reading it back is `d`");
 }
 
 #[test]
@@ -715,9 +715,9 @@ fn the_order_of_the_lines_changes_no_verdict() {
     let lines = ["a, _, e1 = visa.query(d, \"a\")", "b, _, e2 = visa.query(d, \"b\")", "err = errors.merge(e1, e2)"];
     for (first, second, third) in [(0, 1, 2), (0, 2, 1), (1, 0, 2), (1, 2, 0), (2, 0, 1), (2, 1, 0)] {
         let body = format!("{}\n{}\n{}", lines[first], lines[second], lines[third]);
-        assert_eq!(judged("d: visa.session", "a: f64, b: f64, err: error", &body), ["LC4102"], "{body}");
+        assert_eq!(judged("d: visa.Session", "a: f64, b: f64, err: error", &body), ["LC4102"], "{body}");
         assert_eq!(
-            messages("d: visa.session", "a: f64, b: f64, err: error", &body),
+            messages("d: visa.Session", "a: f64, b: f64, err: error", &body),
             ["concurrent access to `d`: order by the error wire or `after:` (8.1)"]
         );
     }

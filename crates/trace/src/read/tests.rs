@@ -30,7 +30,7 @@ fn expected() -> Expected {
         source: String::new(),
         inputs: vec![wire("resource", "string"), wire("low", "f64[V]")],
         nodes: vec![
-            node("dmm", &[], &[], &[("dmm", "visa.session"), ("e1", "error")]),
+            node("dmm", &[], &[], &[("dmm", "visa.Session"), ("e1", "error")]),
             node("readings", &[], &[], &[("readings", "[f64]")]),
             node("raw", &[READINGS], &[], &[("raw", "f64")]),
             node("v", &[READINGS], &[], &[("v", "string")]),
@@ -41,7 +41,7 @@ fn expected() -> Expected {
 }
 
 const FIRST: &str = r#"{"schema":"labcraft-trace/1","run":"r1","function":"f","mode":"deterministic","files":[{"file":"f.lcf","sha256":"ab"}]}"#;
-const CALL: &str = r#"{"seq":1,"t_ms":0.0,"event":"call","frame":0,"function":"f","in":[{"name":"resource","type":"string","value":"SIM::DMM0"},{"name":"low","type":"f64[V]","value":"220.0 V"}],"types":{"dmm":"visa.session","e1":"error","readings":"[f64]","raw":"f64","v":"string"}}"#;
+const CALL: &str = r#"{"seq":1,"t_ms":0.0,"event":"call","frame":0,"function":"f","in":[{"name":"resource","type":"string","value":"SIM::DMM0"},{"name":"low","type":"f64[V]","value":"220.0 V"}],"types":{"dmm":"visa.Session","e1":"error","readings":"[f64]","raw":"f64","v":"string"}}"#;
 
 fn read(lines: &[&str]) -> Trace {
     read_with(lines, ReadLimits::default())
@@ -62,7 +62,7 @@ fn what_the_writer_writes_the_reader_reads() {
     let resource = |w: &mut ValueWriter<'_>| w.string("SIM::DMM0");
     let low = |w: &mut ValueWriter<'_>| w.f64(220.0, Some("V"));
     let inputs = [Input { name: "resource", ty: "string", value: &resource }, Input { name: "low", ty: "f64[V]", value: &low }];
-    let types = [("dmm", "visa.session"), ("e1", "error"), ("readings", "[f64]"), ("raw", "f64"), ("v", "string")];
+    let types = [("dmm", "visa.Session"), ("e1", "error"), ("readings", "[f64]"), ("raw", "f64"), ("v", "string")];
     writer.event(0, &Event::Call { frame: 0, caller: None, function: "f", inputs: &inputs, types: &types });
     let none = |w: &mut ValueWriter<'_>| w.null();
     let session = |w: &mut ValueWriter<'_>| w.string("SIM::DMM0");

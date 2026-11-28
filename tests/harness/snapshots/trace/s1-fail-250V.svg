@@ -286,11 +286,11 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <rect x="83.34" y="312" width="50.14" height="16" rx="3" style="fill: var(--probe-fill); stroke: var(--probe-stroke); stroke-width: 1"/>
 <text x="87.34" y="323.65" font-size="10" style="fill: var(--node-title)">240 V</text>
 </g>
-<g data-value="dmm"><title>{&quot;opaque&quot;:&quot;visa.session&quot;,&quot;resource&quot;:&quot;SIM::DMM0&quot;,&quot;open&quot;:true}</title>
+<g data-value="dmm"><title>{&quot;opaque&quot;:&quot;visa.Session&quot;,&quot;resource&quot;:&quot;SIM::DMM0&quot;,&quot;open&quot;:true}</title>
 <rect x="255" y="300" width="62.18" height="16" rx="3" style="fill: var(--probe-fill); stroke: var(--probe-stroke); stroke-width: 1"/>
 <text x="259" y="311.65" font-size="10" style="fill: var(--node-title)">SIM::DMM0</text>
 </g>
-<g data-value="dmm2"><title>{&quot;opaque&quot;:&quot;visa.session&quot;,&quot;resource&quot;:&quot;SIM::DMM0&quot;,&quot;open&quot;:true}</title>
+<g data-value="dmm2"><title>{&quot;opaque&quot;:&quot;visa.Session&quot;,&quot;resource&quot;:&quot;SIM::DMM0&quot;,&quot;open&quot;:true}</title>
 </g>
 <g data-value="raw"><title>250.071217</title>
 </g>

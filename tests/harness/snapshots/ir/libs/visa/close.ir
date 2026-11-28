@@ -1,2 +1,2 @@
-fn visa.close(session: session, err: error = none) -> (err: error)
+fn visa.close(session: Session, err: error = none) -> (err: error)
   native close  skip(err: 1)

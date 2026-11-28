@@ -225,7 +225,7 @@ fn remove_target(edit: &mut Edit, statement: &mut Statement, at: usize) -> Resul
     Ok(())
 }
 
-/// A type of a library (`visa.session`, `[visa.session]`) needs its `use` line in the file: it is added.
+/// A type of a library (`visa.Session`, `[visa.Session]`) needs its `use` line in the file: it is added.
 pub(crate) fn use_library_of(edit: &mut Edit, ty: &str) {
     let library = ty.trim().trim_start_matches('[').split_once('.').map(|(first, _)| first.trim()).filter(|first| is_name(first));
     if let Some(library) = library {

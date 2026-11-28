@@ -1,4 +1,4 @@
-fn scpi.wait_complete(session: visa.session, err: error = none) -> (session: visa.session, err: error)
+fn scpi.wait_complete(session: visa.Session, err: error = none) -> (session: visa.Session, err: error)
   region (session, err) -> (s, e3)
     0 text, s, e1 = native visa.query(session, "*OPC?", err)  skip(err: 2)
     1 message = primitive string.format(text, template "*OPC? answered \"{answer}\", not 1")

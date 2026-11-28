@@ -1,2 +1,2 @@
-fn visa.write(session: session, command: string, err: error = none) -> (session: session, err: error)
+fn visa.write(session: Session, command: string, err: error = none) -> (session: Session, err: error)
   native write  skip(err: 2)

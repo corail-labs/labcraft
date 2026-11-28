@@ -40,7 +40,7 @@ fn a_value_of_a_loop_beside_the_reader_is_inside_a_loop() {
 /// wire is there and nothing changes.
 #[test]
 fn an_output_given_by_its_node_is_occupied() {
-    let before = "use visa\n\nfn f(r: string, err: error = none) -> (s: visa.session, err: error) {\n    s, err = visa.open(r, err: err)\n}\n";
+    let before = "use visa\n\nfn f(r: string, err: error = none) -> (s: visa.Session, err: error) {\n    s, err = visa.open(r, err: err)\n}\n";
     refused(before, connect("s.err", "output err"), "wire.occupied");
     let before = text(before);
     let mut files = Files::new();
@@ -53,11 +53,11 @@ fn an_output_given_by_its_node_is_occupied() {
 /// the name that inserting it would have given; the reads of the input `err` stay as they are.
 #[test]
 fn a_node_that_gives_the_output_back_leaves_the_reads_of_the_input() {
-    let before = "use visa\n\nfn f(r: string, err: error = none) -> (s: visa.session, t: visa.session, err: error) {\n    s, e1 = visa.open(r, err: err)\n    t, err = visa.open(r, err: e1)\n}\n";
+    let before = "use visa\n\nfn f(r: string, err: error = none) -> (s: visa.Session, t: visa.Session, err: error) {\n    s, e1 = visa.open(r, err: err)\n    t, err = visa.open(r, err: e1)\n}\n";
     let edited = gives(
         before,
         replace("e1", "output err"),
-        "use visa\n\nfn f(r: string, err: error = none) -> (s: visa.session, t: visa.session, err: error) {\n    s, e1 = visa.open(r, err: err)\n    t, err2 = visa.open(r, err: e1)\n    err = e1\n}\n",
+        "use visa\n\nfn f(r: string, err: error = none) -> (s: visa.Session, t: visa.Session, err: error) {\n    s, e1 = visa.open(r, err: err)\n    t, err2 = visa.open(r, err: e1)\n    err = e1\n}\n",
     );
     assert!(edited.renamed.iter().any(|renamed| renamed.from == "err" && renamed.to == "err2"), "{:?}", edited.renamed);
 }

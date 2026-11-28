@@ -207,11 +207,11 @@ fn a_carry_of_a_type_of_a_library_renames_a_value_named_after_it_but_not_its_own
     let before = "fn f(x: f64) -> () {\n    visa = x\n    #l: _ = loop {\n        until ?\n    }\n}\n";
     gives(
         before,
-        add_carry("dmm", None, Some("visa.session")),
-        "use visa\n\nfn f(x: f64) -> () {\n    #l: dmm = loop carry dmm: visa.session = ? {\n        until ?\n    }\n    visa2 = x\n}\n",
+        add_carry("dmm", None, Some("visa.Session")),
+        "use visa\n\nfn f(x: f64) -> () {\n    #l: dmm = loop carry dmm: visa.Session = ? {\n        until ?\n    }\n    visa2 = x\n}\n",
     );
     // A name that the caller gives is not renamed behind their back: it is refused, as `node.add` refuses it.
-    refused(LOOP, add_carry("visa", None, Some("visa.session")), "name.taken", "name");
+    refused(LOOP, add_carry("visa", None, Some("visa.Session")), "name.taken", "name");
 }
 
 #[test]
@@ -413,7 +413,7 @@ fn a_handle_takes_and_loses_arms_as_a_match_does() {
 
 #[test]
 fn a_carry_of_a_type_of_a_library_uses_that_library() {
-    let judge = Typed([("d", (TypeKind::Other, "visa.session"))].into_iter().collect());
+    let judge = Typed([("d", (TypeKind::Other, "visa.Session"))].into_iter().collect());
     let before =
         text("use core\n\nfn f(xs: [f64]) -> (y: f64) {\n    _ = for v in xs {\n        d = core.abs(v)\n    }\n    s = core.add()\n    y = s\n}\n");
     let mut files = Files::new();
@@ -421,7 +421,7 @@ fn a_carry_of_a_type_of_a_library_uses_that_library() {
     let op = through("d", "s.a", Some(Through::All(Passage::Carry)));
     let edited = apply(&files, &op, &judge, &Limits::default()).unwrap_or_else(|error| panic!("{error:?}"));
     let after = edited.texts.get(FILE).cloned().unwrap_or_default();
-    assert!(after.contains("use core\nuse visa\n") && after.contains("carry d2: visa.session = ?"), "{after}");
+    assert!(after.contains("use core\nuse visa\n") && after.contains("carry d2: visa.Session = ?"), "{after}");
 }
 
 #[test]

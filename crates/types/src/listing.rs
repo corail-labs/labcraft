@@ -152,7 +152,7 @@ mod tests {
             serde_json::json!({ "variable": "N", "bound": "Number" }),
             serde_json::json!({ "numbers": ["A", "B"] }),
             serde_json::json!({ "array": { "variable": "T" }, "dimensions": 2 }),
-            serde_json::json!({ "shape": "visa.session" }),
+            serde_json::json!({ "shape": "visa.Session" }),
         ] {
             let read: Option<SlotFit> = serde_json::from_value(fit.clone()).ok();
             assert_eq!(read.and_then(|read| serde_json::to_value(read).ok()), Some(fit));

@@ -54,7 +54,7 @@ pub fn write_operand(operand: &Operand, names: &Interner, limit: usize) -> Strin
 }
 
 /// A declaration on one line, without its comments, under the name given, which may be qualified: `fn visa.open(resource:
-/// string, timeout: duration = 2 s, err: error = none) -> (session: visa.session, err: error)`, `type Verdict = enum { Pass,
+/// string, timeout: duration = 2 s, err: error = none) -> (session: visa.Session, err: error)`, `type Verdict = enum { Pass,
 /// Fail, Error }`. Stopped once it passes `limit` bytes; what is stopped ends with `…`. The entries of `functions.list`.
 pub fn write_declaration(decl: &Decl, name: &str, names: &Interner, limit: usize) -> String {
     let mut writer = Writer::new(names, limit);
@@ -85,7 +85,7 @@ pub fn write_declaration(decl: &Decl, name: &str, names: &Interner, limit: usize
     writer.out
 }
 
-/// A type on one line, as a signature writes it (`f64[V]`, `[visa.session]`, `fn(f64) -> (f64)`), stopped once it passes
+/// A type on one line, as a signature writes it (`f64[V]`, `[visa.Session]`, `fn(f64) -> (f64)`), stopped once it passes
 /// `limit` bytes; what is stopped ends with `…`. The inputs and outputs of `functions.list`.
 pub fn write_type(ty: &TypeExpr, names: &Interner, limit: usize) -> String {
     let mut writer = Writer::new(names, limit);

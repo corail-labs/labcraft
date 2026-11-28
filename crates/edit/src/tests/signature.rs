@@ -107,7 +107,7 @@ fn a_new_terminal_goes_where_its_position_says() {
 
 #[test]
 fn a_type_of_a_library_brings_its_use() {
-    gives(SIMPLE, add(input("dmm"), "visa.session", None, None), "use visa\n\nfn f(x: f64, dmm: visa.session) -> (y: f64) {\n    y = x\n}\n");
+    gives(SIMPLE, add(input("dmm"), "visa.Session", None, None), "use visa\n\nfn f(x: f64, dmm: visa.Session) -> (y: f64) {\n    y = x\n}\n");
 }
 
 #[test]
@@ -144,11 +144,11 @@ fn an_input_err_goes_beside_the_output_err_that_a_line_gives() {
 /// An output `err` beside the input `err`: what reads `err` reads the input (R-2), and keeps reading it.
 #[test]
 fn an_output_that_shares_the_name_of_an_input_leaves_its_readers_to_the_input() {
-    let given = "use visa\n\nfn h(x: string, err: error = none) -> (s: visa.session, err: error) {\n    s1, e2 = visa.open(x, err: err)\n    s, err = visa.open(x, err: e2)\n}\n";
+    let given = "use visa\n\nfn h(x: string, err: error = none) -> (s: visa.Session, err: error) {\n    s1, e2 = visa.open(x, err: err)\n    s, err = visa.open(x, err: e2)\n}\n";
     let edited = gives(
         given,
         remove(output("err")),
-        "use visa\n\nfn h(x: string, err: error = none) -> (s: visa.session) {\n    s1, e2 = visa.open(x, err: err)\n    s, err2 = visa.open(x, err: e2)\n}\n",
+        "use visa\n\nfn h(x: string, err: error = none) -> (s: visa.Session) {\n    s1, e2 = visa.open(x, err: err)\n    s, err2 = visa.open(x, err: e2)\n}\n",
     );
     assert_eq!(edited.renamed.first().map(|renamed| (renamed.from.as_str(), renamed.to.as_str())), Some(("err", "err2")));
 }
@@ -332,14 +332,14 @@ fn a_type_of_a_library_renames_a_value_named_after_it() {
     let before = "fn f(x: f64) -> (y: f64) {\n    visa = x\n    y = visa\n}\n";
     let edited = gives(
         before,
-        add(input("dmm"), "visa.session", None, None),
-        "use visa\n\nfn f(x: f64, dmm: visa.session) -> (y: f64) {\n    visa2 = x\n    y = visa2\n}\n",
+        add(input("dmm"), "visa.Session", None, None),
+        "use visa\n\nfn f(x: f64, dmm: visa.Session) -> (y: f64) {\n    visa2 = x\n    y = visa2\n}\n",
     );
     let renamed: Vec<(&str, &str)> = edited.renamed.iter().map(|renamed| (renamed.from.as_str(), renamed.to.as_str())).collect();
     assert_eq!(renamed, [("visa", "visa2")]);
     // A terminal that would bear the name of the library is refused, new or not: the callers would change.
-    refused(SIMPLE, add(input("visa"), "visa.session", None, None), "name.taken");
-    refused("fn f(visa: f64) -> (y: f64) {\n    y = visa\n}\n", set_type(input("visa"), "visa.session"), "name.taken");
+    refused(SIMPLE, add(input("visa"), "visa.Session", None, None), "name.taken");
+    refused("fn f(visa: f64) -> (y: f64) {\n    y = visa\n}\n", set_type(input("visa"), "visa.Session"), "name.taken");
 }
 
 // signature.set_type and signature.set_default
@@ -347,7 +347,7 @@ fn a_type_of_a_library_renames_a_value_named_after_it() {
 #[test]
 fn a_type_changes_where_it_is_written() {
     gives(SIMPLE, set_type(input("x"), "f64[V]"), "fn f(x: f64[V]) -> (y: f64) {\n    y = x\n}\n");
-    gives(SIMPLE, set_type(output("y"), "[visa.session]"), "use visa\n\nfn f(x: f64) -> (y: [visa.session]) {\n    y = x\n}\n");
+    gives(SIMPLE, set_type(output("y"), "[visa.Session]"), "use visa\n\nfn f(x: f64) -> (y: [visa.Session]) {\n    y = x\n}\n");
     assert_eq!(refused(SIMPLE, set_type(input("x"), "f64 +"), "params.invalid").parameter, Some("type"));
 }
 

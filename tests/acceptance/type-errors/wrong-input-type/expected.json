@@ -32,7 +32,7 @@
           "to": "value.session"
         }
       ],
-      "expected": "visa.session",
+      "expected": "visa.Session",
       "found": "f64[V]"
     }
   ]

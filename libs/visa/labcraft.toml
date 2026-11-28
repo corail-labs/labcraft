@@ -4,5 +4,5 @@ version = "0.1.0"
 description = "Sessions on instruments; SIM:: resources answer as the instruments of a simulation file"
 dependencies = []
 always = ["close"]
-resources = ["session"]
+resources = ["Session"]
 categories = ["io.closed", "io.timeout", "io.unsupported", "visa.invalid_session", "visa.resource_not_found"]

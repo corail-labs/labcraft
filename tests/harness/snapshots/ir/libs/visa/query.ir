@@ -1,2 +1,2 @@
-fn visa.query(session: session, command: string, err: error = none) -> (text: string, session: session, err: error)
+fn visa.query(session: Session, command: string, err: error = none) -> (text: string, session: Session, err: error)
   native query  skip(err: 2)

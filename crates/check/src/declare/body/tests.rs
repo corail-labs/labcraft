@@ -322,7 +322,7 @@ fn an_unknown_function_and_a_library_without_use() {
 
 #[test]
 fn a_library_without_use_has_one_diagnostic_in_a_file() {
-    let text = "fn f(s: visa.session) -> (x: i32) {\n    a = visa.open(1)\n    b = visa.close(1)\n    x = visa.query(a, b, s)\n}";
+    let text = "fn f(s: visa.Session) -> (x: i32) {\n    a = visa.open(1)\n    b = visa.close(1)\n    x = visa.query(a, b, s)\n}";
     assert_eq!(in_file(text), ["LC2005"], "the signature said it, and the body says nothing more");
     let text = "fn f() -> (x: i32) {\n    a = visa.open(1)\n    x = visa.close(a)\n}";
     assert_eq!(in_file(text), ["LC2005"]);
@@ -668,7 +668,7 @@ fn a_carry_can_have_a_type() {
     assert_eq!(in_body("x = loop carry a: i32 = 1 {\nnext a = 1\nuntil true\n}"), NOTHING);
     assert_eq!(in_body("x = loop carry a: nowhere = 1 {\nnext a = 1\nuntil true\n}"), ["LC2003"]);
     assert_eq!(
-        in_file("fn f() -> (x: i32) {\n    x = loop carry a: visa.session = 1 {\n        next a = 1\n        until true\n    }\n}"),
+        in_file("fn f() -> (x: i32) {\n    x = loop carry a: visa.Session = 1 {\n        next a = 1\n        until true\n    }\n}"),
         ["LC2005"]
     );
     assert_eq!(

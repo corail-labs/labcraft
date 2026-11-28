@@ -34,8 +34,8 @@ The reference of the skill `labcraft-writing`: what a program can say, and the r
 - A **declared type** lives in its own `.lct` file: `type Limits = struct { low: f64[V], high: f64[V] }`.
   Two declared structs or enums are two types, even with the same fields.
 - An **alias** is another name for a type: `type Volts = f64[V]`, `type Readings = [f64[V]]`.
-- **Opaque types** hide what they hold: `visa.session` is an open connection, used only through the functions
-  of `visa`. A driver library can name it again (`type bank = visa.session`): the two names are one type.
+- **Opaque types** hide what they hold: `visa.Session` is an open connection, used only through the functions
+  of `visa`. A driver library can name it again (`type Bank = visa.Session`): the two names are one type.
 - **Default values**, which a skipped node gives (section 8): `false`, `0` in the unit of the type, `""`, an
   empty array, the first variant of an enumeration, each field of a struct at its default, `none`. The default
   of an opaque type is an invalid handle, on which its library fails with an error.
@@ -89,8 +89,8 @@ fn to_volts(raw: f64, gain: f64[V] = 1 V, offset: f64[V] = 0 V) -> (volts: f64[V
 - **A variadic parameter** (`parts: string...`) takes as many positional arguments as given, and is an array
   in the body: `string.concat(a, "-", b)`, `errors.merge(e1, e2, e3)`. An array is not spread into one: call
   the function that takes an array (`string.join`).
-- **Function references**: a parameter can take a function, `measure: fn(visa.session, err: error) ->
-  (f64[V], visa.session, error)`, and the body runs it with `core.call(measure, s, err: e)`. Give it by
+- **Function references**: a parameter can take a function, `measure: fn(visa.Session, err: error) ->
+  (f64[V], visa.Session, error)`, and the body runs it with `core.call(measure, s, err: e)`. Give it by
   name: `retry(measure: read_dc)`. A reference matches its type exactly, with no conversion. No closures.
 - A function may call itself (with a warning, `LC2016`): the run stops at the limit of call depth.
 
@@ -230,10 +230,10 @@ use visa
 
 /// Asks the instrument whether its last operation is complete, every 100 ms, until it is or `attempts` run out.
 fn wait_ready(
-    session: visa.session,
+    session: visa.Session,
     attempts: i32 = 50,
     err: error = none,
-) -> (session: visa.session, err: error) {
+) -> (session: visa.Session, err: error) {
     last, e_out, ready, _ = loop carry s = session, carry e = err, carry ok = false, carry n = 0 {
         answer, s2, e2 = visa.query(s, "*OPC?", err: e)
         complete = core.eq(answer, "1")

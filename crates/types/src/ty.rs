@@ -398,7 +398,7 @@ impl TypeTable {
 
     /// A type as written in the language, units included, cut at [`MAX_TEXT`] code points, as seen
     /// from `viewer`: its own types have no prefix (`Verdict`), and those of other libraries do
-    /// (`visa.session`). The cut is what bounds the work: a type shared many times is small here, and
+    /// (`visa.Session`). The cut is what bounds the work: a type shared many times is small here, and
     /// huge once written. A type unknown because of an error upstream is written `unknown`.
     pub fn display(&self, id: TyId, viewer: LibraryId, names: &Interner) -> String {
         let mut writer = TypeWriter { types: self, viewer, names, out: String::new() };
@@ -811,19 +811,19 @@ mod tests {
     #[test]
     fn a_named_type_is_written_from_where_it_is_seen() {
         let mut f = fixture();
-        let (visa, session, verdict) = (f.names.intern("visa"), f.names.intern("session"), f.names.intern("Verdict"));
+        let (visa, session, verdict) = (f.names.intern("visa"), f.names.intern("Session"), f.names.intern("Verdict"));
         let library = f.table.add_library(visa);
         let root = f.root;
-        f.show(Ty::Named { library, name: session }, "visa.session");
+        f.show(Ty::Named { library, name: session }, "visa.Session");
         f.show(Ty::Named { library: root, name: verdict }, "Verdict");
         let id = f.table.intern(Ty::Named { library, name: session }).unwrap();
-        assert_eq!(f.table.display(id, library, &f.names), "session");
+        assert_eq!(f.table.display(id, library, &f.names), "Session");
     }
 
     #[test]
     fn two_libraries_with_one_name_have_different_types() {
         let mut f = fixture();
-        let (visa, session) = (f.names.intern("visa"), f.names.intern("session"));
+        let (visa, session) = (f.names.intern("visa"), f.names.intern("Session"));
         let (shipped, project) = (f.table.add_library(visa), f.table.add_library(visa));
         let a = f.table.intern(Ty::Named { library: shipped, name: session }).unwrap();
         let b = f.table.intern(Ty::Named { library: project, name: session }).unwrap();

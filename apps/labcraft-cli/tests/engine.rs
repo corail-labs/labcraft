@@ -59,7 +59,7 @@ fn functions_list_writes_visa_and_scpi_as_appendix_a_does() {
     let open = listed["entries"].as_array().unwrap().iter().find(|entry| entry["name"] == "visa.open").unwrap();
     assert_eq!(
         open["signature"],
-        "fn visa.open(resource: string, timeout: duration = 2 s, err: error = none) -> (session: visa.session, err: error)"
+        "fn visa.open(resource: string, timeout: duration = 2 s, err: error = none) -> (session: visa.Session, err: error)"
     );
     assert_eq!(open["doc"], "Opens a session on a resource (`SIM::…`: a simulated instrument).");
     assert_eq!(
@@ -69,17 +69,17 @@ fn functions_list_writes_visa_and_scpi_as_appendix_a_does() {
     );
     let close = listed["entries"].as_array().unwrap().iter().find(|entry| entry["name"] == "visa.close").unwrap();
     assert_eq!(close["always"], true, "`always` in its manifest");
-    let session = listed["entries"].as_array().unwrap().iter().find(|entry| entry["name"] == "visa.session").unwrap();
-    assert_eq!((session["kind"].as_str(), session["signature"].as_str()), (Some("type"), Some("type visa.session = opaque")));
+    let session = listed["entries"].as_array().unwrap().iter().find(|entry| entry["name"] == "visa.Session").unwrap();
+    assert_eq!((session["kind"].as_str(), session["signature"].as_str()), (Some("type"), Some("type visa.Session = opaque")));
     let scpi = on_examples(|session| ok(session, "functions.list", json!({ "library": "scpi", "filter": "query_f64" })));
     assert_eq!(
         scpi["entries"][0]["signature"],
-        "fn scpi.query_f64(session: visa.session, command: string, err: error = none) -> (session: visa.session, value: f64, err: error)"
+        "fn scpi.query_f64(session: visa.Session, command: string, err: error = none) -> (session: visa.Session, value: f64, err: error)"
     );
     let own = on_examples(|session| ok(session, "functions.list", json!({ "library": "dmm_driver" })));
     assert_eq!(
         own["entries"][0]["signature"],
-        "fn dmm_driver.read_dc_volts(session: visa.session, err: error = none) -> (volts: f64[V], session: visa.session, err: error)"
+        "fn dmm_driver.read_dc_volts(session: visa.Session, err: error = none) -> (volts: f64[V], session: visa.Session, err: error)"
     );
 }
 

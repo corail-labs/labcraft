@@ -401,7 +401,7 @@ fn resource_list<'r>(out: &mut String, of: &ReportOf<'_>, resources: impl Iterat
     more
 }
 
-/// A resource: its type (`visa.session`), what it designates (`SIM::DMM0`), and where it was opened.
+/// A resource: its type (`visa.Session`), what it designates (`SIM::DMM0`), and where it was opened.
 fn resource_entry(
     out: &mut String,
     of: &ReportOf<'_>,

@@ -1,2 +1,2 @@
-fn visa.read(session: session, err: error = none) -> (text: string, session: session, err: error)
+fn visa.read(session: Session, err: error = none) -> (text: string, session: Session, err: error)
   native read  skip(err: 1)

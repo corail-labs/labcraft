@@ -162,7 +162,7 @@ fn the_text_ends_with_the_summary() {
 #[test]
 fn a_signature_can_name_the_types_of_a_shipped_library() {
     let folder = Folder::new("shipped-types");
-    folder.file("f.lcf", "labcraft 1\n\nuse visa\n\nfn f(session: visa.session) -> () {}\n");
+    folder.file("f.lcf", "labcraft 1\n\nuse visa\n\nfn f(session: visa.Session) -> () {}\n");
     assert_eq!(folder.codes(&["."]), (0, vec![]));
     folder.file("f.lcf", "labcraft 1\n\nuse visa\n\nfn f(session: visa.nowhere) -> () {}\n");
     assert_eq!(folder.codes(&["."]), (1, vec!["LC2003".to_owned()]));
@@ -171,7 +171,7 @@ fn a_signature_can_name_the_types_of_a_shipped_library() {
 #[test]
 fn a_library_without_use_comes_with_its_fix_in_the_document() {
     let folder = Folder::new("fix-of-a-use");
-    folder.file("f.lcf", "labcraft 1\n\nfn f(session: visa.session) -> () {}\n");
+    folder.file("f.lcf", "labcraft 1\n\nfn f(session: visa.Session) -> () {}\n");
     let (exit, document) = folder.json(&["."]);
     assert_eq!(exit, 1);
     let diagnostic = &document["diagnostics"][0];

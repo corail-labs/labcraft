@@ -43,7 +43,7 @@ pub enum EntryKind {
 pub enum SlotTy {
     /// A type of no parts, judged by the rule of fit.
     Key(FitKey),
-    /// Any other type, by its text with its aliases followed (`relays.bank` is a `visa.session`).
+    /// Any other type, by its text with its aliases followed (`relays.Bank` is a `visa.Session`).
     Named(String),
     /// A type variable bound to numbers (`N: Number`), or what such numbers give (`A·B`, `√N`).
     Numbers,
@@ -82,7 +82,7 @@ pub struct Entry {
 #[derive(Clone, Debug, Default)]
 pub struct Catalog {
     pub entries: Vec<Entry>,
-    /// Each alias to what it names (`psu.session` to `visa.session`).
+    /// Each alias to what it names (`psu.Session` to `visa.Session`).
     aliases: HashMap<String, String>,
     /// Each call to the index of its entry, built once.
     by_call: HashMap<String, usize>,

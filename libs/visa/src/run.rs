@@ -4,7 +4,7 @@
 //! its latency, so an instrument handles one command at a time, whichever session sends it, and is free while a session
 //! waits for its answer (simulation.md 4).
 //!
-//! One run serves the native functions of `visa` (`visa.open` and the others, a `visa.session`) and those of its
+//! One run serves the native functions of `visa` (`visa.open` and the others, a `visa.Session`) and those of its
 //! sub-library `visa.sim` (README, "Simulation: `visa.sim`", a `visa.sim.instrument`), over the same instruments: a handle
 //! of either is a session here, which knows its type.
 
@@ -24,7 +24,7 @@ const VI_ERROR_RSRC_NFOUND: i64 = -1_073_807_343;
 const VI_ERROR_INV_OBJECT: i64 = -1_073_807_346;
 const VI_ERROR_CONN_LOST: i64 = -1_073_807_194;
 
-/// The type of a handle: a `visa.session` of the native `visa`, or a `visa.sim.instrument`.
+/// The type of a handle: a `visa.Session` of the native `visa`, or a `visa.sim.instrument`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Flavor {
     Session,
@@ -32,10 +32,10 @@ enum Flavor {
 }
 
 impl Flavor {
-    /// As [`HandleInfo::kind`] names it, from the library `visa`: the report writes `visa.session`, `visa.sim.instrument`.
+    /// As [`HandleInfo::kind`] names it, from the library `visa`: the report writes `visa.Session`, `visa.sim.instrument`.
     fn kind(self) -> &'static str {
         match self {
-            Flavor::Session => "session",
+            Flavor::Session => "Session",
             Flavor::Instrument => "sim.instrument",
         }
     }

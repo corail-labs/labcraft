@@ -417,8 +417,8 @@ mod tests {
         );
         assert_eq!(text(r#"{"low":"220.0 V","high":"240.0 V"}"#, "Limits"), "{\u{2026}}");
         // A session by its resource; another opaque value by its type; a function by its name.
-        assert_eq!(text(r#"{"opaque":"visa.session","resource":"SIM::DMM0","open":true}"#, "visa.session"), "SIM::DMM0");
-        assert_eq!(text(r#"{"opaque":"visa.session","resource":"SIM::DMM0","open":false}"#, "visa.session"), "SIM::DMM0 (closed)");
+        assert_eq!(text(r#"{"opaque":"visa.Session","resource":"SIM::DMM0","open":true}"#, "visa.Session"), "SIM::DMM0");
+        assert_eq!(text(r#"{"opaque":"visa.Session","resource":"SIM::DMM0","open":false}"#, "visa.Session"), "SIM::DMM0 (closed)");
         assert_eq!(text(r#"{"opaque":"queue"}"#, "queue[f64]"), "\u{27E8}queue\u{27E9}");
         assert_eq!(text(r#"{"function":"scale"}"#, "fn(f64) -> f64"), "\u{192} scale");
         // An error that carries none shows nothing; one that carries an error, its category.

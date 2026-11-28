@@ -5,10 +5,10 @@ use visa
 
 /// SCPI query whose response is a number; `string.parse` if it is not one.
 fn query_f64(
-    session: visa.session,
+    session: visa.Session,
     command: string,
     err: error = none,
-) -> (session: visa.session, value: f64, err: error) {
+) -> (session: visa.Session, value: f64, err: error) {
     text, s, e1 = visa.query(session, command, err: err)
     value, e2 = string.to_f64(text, err: e1)
     session = s

@@ -303,11 +303,11 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <rect x="83.34" y="312" width="50.14" height="16" rx="3" style="fill: var(--probe-fill); stroke: var(--probe-stroke); stroke-width: 1"/>
 <text x="87.34" y="323.65" font-size="10" style="fill: var(--node-title)">240 V</text>
 </g>
-<g data-value="dmm"><title>{&quot;opaque&quot;:&quot;visa.session&quot;,&quot;open&quot;:false}</title>
+<g data-value="dmm"><title>{&quot;opaque&quot;:&quot;visa.Session&quot;,&quot;open&quot;:false}</title>
 </g>
 <g data-value="e1"><title>{&quot;category&quot;:&quot;visa.resource_not_found&quot;,&quot;code&quot;:-1073807343,&quot;message&quot;:&quot;SIM::DMM0: no instrument is simulated: the run has no simulation file (--sim), or its file no `[visa]`&quot;,&quot;origin&quot;:{&quot;function&quot;:&quot;check…</title>
 </g>
-<g data-value="dmm2"><title>{&quot;opaque&quot;:&quot;visa.session&quot;,&quot;open&quot;:false}</title>
+<g data-value="dmm2"><title>{&quot;opaque&quot;:&quot;visa.Session&quot;,&quot;open&quot;:false}</title>
 </g>
 <g data-value="e2"><title>{&quot;category&quot;:&quot;visa.resource_not_found&quot;,&quot;code&quot;:-1073807343,&quot;message&quot;:&quot;SIM::DMM0: no instrument is simulated: the run has no simulation file (--sim), or its file no `[visa]`&quot;,&quot;origin&quot;:{&quot;function&quot;:&quot;check…</title>
 </g>

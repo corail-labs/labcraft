@@ -2,4 +2,4 @@
 name = "visa"
 version = "0.1.0"
 always = ["close"]
-resources = ["session"]
+resources = ["Session"]

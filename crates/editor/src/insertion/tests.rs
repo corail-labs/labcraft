@@ -133,37 +133,37 @@ fn catalog() -> Catalog {
             "visa",
             "visa.open",
             "function",
-            "fn visa.open(resource: string, timeout: duration = 2 s, err: error = none) -> (session: visa.session, err: error)",
+            "fn visa.open(resource: string, timeout: duration = 2 s, err: error = none) -> (session: visa.Session, err: error)",
             json!({
                 "inputs": [
                     { "name": "resource", "type": "string", "fit": { "base": "string" }, "required": true },
                     { "name": "timeout", "type": "duration", "fit": { "base": "duration" } },
                     error_input(),
                 ],
-                "outputs": [{ "name": "session", "type": "visa.session", "fit": { "shape": "visa.session" } }, error_output()],
+                "outputs": [{ "name": "session", "type": "visa.Session", "fit": { "shape": "visa.Session" } }, error_output()],
             }),
         ),
-        listed("visa", "visa.session", "type", "type visa.session = opaque", json!({})),
+        listed("visa", "visa.Session", "type", "type visa.Session = opaque", json!({})),
         listed(
             "psu",
-            "psu.session",
+            "psu.Session",
             "type",
-            "type psu.session = visa.session",
-            json!({ "is": { "type": "visa.session", "fit": { "shape": "visa.session" } } }),
+            "type psu.Session = visa.Session",
+            json!({ "is": { "type": "visa.Session", "fit": { "shape": "visa.Session" } } }),
         ),
-        // The engine follows the alias: the fit of a `psu.session` is that of a `visa.session`.
+        // The engine follows the alias: the fit of a `psu.Session` is that of a `visa.Session`.
         listed(
             "psu",
             "psu.set_voltage",
             "function",
-            "fn psu.set_voltage(source: psu.session, voltage: f64[V], err: error = none) -> (source: psu.session, err: error)",
+            "fn psu.set_voltage(source: psu.Session, voltage: f64[V], err: error = none) -> (source: psu.Session, err: error)",
             json!({
                 "inputs": [
-                    { "name": "source", "type": "psu.session", "fit": { "shape": "visa.session" }, "required": true },
+                    { "name": "source", "type": "psu.Session", "fit": { "shape": "visa.Session" }, "required": true },
                     { "name": "voltage", "type": "f64[V]", "fit": volts_fit(), "required": true },
                     error_input(),
                 ],
-                "outputs": [{ "name": "source", "type": "psu.session", "fit": { "shape": "visa.session" } }, error_output()],
+                "outputs": [{ "name": "source", "type": "psu.Session", "fit": { "shape": "visa.Session" } }, error_output()],
             }),
         ),
         listed(
@@ -192,10 +192,10 @@ fn catalog() -> Catalog {
             "",
             "settle",
             "function",
-            "fn settle(dmm: visa.session, target: f64[V], tolerance: f64[V], period: duration, timeout: duration, err: error = none) -> (value: f64[V], err: error)",
+            "fn settle(dmm: visa.Session, target: f64[V], tolerance: f64[V], period: duration, timeout: duration, err: error = none) -> (value: f64[V], err: error)",
             json!({
                 "inputs": [
-                    { "name": "dmm", "type": "visa.session", "fit": { "shape": "visa.session" }, "required": true },
+                    { "name": "dmm", "type": "visa.Session", "fit": { "shape": "visa.Session" }, "required": true },
                     { "name": "target", "type": "f64[V]", "fit": volts_fit(), "required": true },
                     { "name": "tolerance", "type": "f64[V]", "fit": volts_fit(), "required": true },
                     { "name": "period", "type": "duration", "fit": { "base": "duration" }, "required": true },
@@ -235,9 +235,9 @@ fn the_entries_read_with_their_types() {
     assert_eq!(format.iter().map(|input| &input.ty).collect::<Vec<_>>(), [&SlotTy::Literal]);
     let with_unit = catalog.entry("core.with_unit").map(|entry| entry.inputs.clone()).unwrap_or_default();
     assert_eq!(with_unit.get(1).map(|input| &input.ty), Some(&SlotTy::Literal));
-    // An alias is followed: a `psu.session` is a `visa.session`.
+    // An alias is followed: a `psu.Session` is a `visa.Session`.
     let source = catalog.entry("psu.set_voltage").and_then(|entry| entry.inputs.first().cloned()).map(|input| input.ty);
-    assert_eq!(source, Some(SlotTy::Named("visa.session".to_owned())));
+    assert_eq!(source, Some(SlotTy::Named("visa.Session".to_owned())));
     // A struct is a construction, a variant with values one too, a variant without values a constant.
     assert_eq!(catalog.entry("Step").map(|entry| (entry.kind, entry.inputs.len())), Some((EntryKind::Struct, 5)));
     assert_eq!(catalog.entry("Reading.Value").map(|entry| entry.kind), Some(EntryKind::Variant));
@@ -279,7 +279,7 @@ fn a_based_integer_is_a_constant() {
 #[test]
 fn a_session_goes_to_the_session_of_another_name() {
     let catalog = catalog();
-    let wanted = Wanted { from_output: true, key: Some(FitKey::Shape(7)), text: "visa.session".to_owned(), family: "Session/0".to_owned() };
+    let wanted = Wanted { from_output: true, key: Some(FitKey::Shape(7)), text: "visa.Session".to_owned(), family: "Session/0".to_owned() };
     assert_eq!(calls(&catalog, &catalog.rows("", Some(&wanted), &[])), ["psu.set_voltage", "settle", "core.select"]);
 }
 

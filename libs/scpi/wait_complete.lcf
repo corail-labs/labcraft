@@ -9,7 +9,7 @@ use visa
 /// integer (`+1` and ` 1` are 1). Any other answer, text that is no integer included, is a
 /// `scpi.unexpected_response`, whose message gives it: the error of `string.to_i32` only orders that
 /// check, and is replaced by it.
-fn wait_complete(session: visa.session, err: error = none) -> (session: visa.session, err: error) {
+fn wait_complete(session: visa.Session, err: error = none) -> (session: visa.Session, err: error) {
     text, s, e1 = visa.query(session, "*OPC?", err: err)
     message = string.format("*OPC? answered \"{answer}\", not 1", answer: text)
     value, e2 = string.to_i32(text, err: e1)

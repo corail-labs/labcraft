@@ -10,7 +10,7 @@ use visa
 /// `scpi.instrument_error`, with its code and the response as its message: the first is the main
 /// error, the others go in its `others`. With an error on `err`, nothing is queried and it passes
 /// through; a failure while draining comes before the entries already read.
-fn check_errors(session: visa.session, err: error = none) -> (session: visa.session, err: error) {
+fn check_errors(session: visa.Session, err: error = none) -> (session: visa.Session, err: error) {
     s, _, found, e1 = loop continue_on_error
         carry current = session,
         carry i = 0,

@@ -131,7 +131,7 @@ pub(crate) struct TypeList {
     /// `input x` or `output x`.
     terminal: String,
     purpose: Purpose,
-    /// The types of the project and of its libraries (`Verdict`, `visa.session`), after those of the language.
+    /// The types of the project and of its libraries (`Verdict`, `visa.Session`), after those of the language.
     project: Vec<String>,
     at: egui::Pos2,
     query: String,

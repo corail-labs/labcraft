@@ -853,7 +853,7 @@ impl<'a> Parser<'a, '_> {
         Ok(TypeExpr::Fn(FnType { id, params, outputs }))
     }
 
-    /// `visa.session`, or `name: visa.session`.
+    /// `visa.Session`, or `name: visa.Session`.
     fn fn_arg(&mut self) -> Parse<FnArg> {
         let start = self.start()?;
         if !matches!(self.peek_kind()?, Some(T::Name(_))) {

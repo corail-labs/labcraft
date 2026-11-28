@@ -35,7 +35,7 @@ Without MCP, the command line does the same: `labcraft-cli check --json FOLDER`,
   included: `read_power.lcf` holds `fn read_power`, `Reading.lct` holds `type Reading`.
 - **First line `labcraft 1`**, then the `use` lines, one per library, `core` included, then a `///` comment
   that says what the function does, then the declaration.
-- **Everything from another library is qualified**: `core.mul`, `visa.open`, `visa.session`, after its `use`.
+- **Everything from another library is qualified**: `core.mul`, `visa.open`, `visa.Session`, after its `use`.
   The functions and types of your own library are named alone (`Reading`).
 - **Never write a `layout`, `terminals`, `outline` or `icon` section**: the editor places the nodes and the terminals, and draws
   an icon only when the user asks for one.

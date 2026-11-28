@@ -137,7 +137,7 @@ pub fn extract(
         function.signature = signature;
     }
     clip.file.uses = fragment::needed(&clip, &edit.file.uses)?;
-    // A type of the signature can name a library that the caller does not import (`visa.session` given by `dmm.open`).
+    // A type of the signature can name a library that the caller does not import (`visa.Session` given by `dmm.open`).
     for found in inputs.iter().chain(&outputs) {
         if let Some((library, _)) = found.ty.split_once('.')
             && labcraft_format::is_name(library)

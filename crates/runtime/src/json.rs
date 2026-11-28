@@ -54,7 +54,7 @@ impl<'a> Json<'a> {
         Typed { json: self, value, ty }
     }
 
-    /// The text of a type as a report and the trace write it: `f64[V]`, `visa.session`, `[results_log.StepResult]`.
+    /// The text of a type as a report and the trace write it: `f64[V]`, `visa.Session`, `[results_log.StepResult]`.
     pub fn type_text(&self, ty: TyId) -> String {
         self.env.program.types.display(ty, self.viewer, self.env.names)
     }

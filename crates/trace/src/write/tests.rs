@@ -19,7 +19,7 @@ fn the_example_of_the_catalog_writes_as_it_reads() {
     let session = |w: &mut ValueWriter<'_>| {
         w.begin_object();
         w.key("opaque");
-        w.string("visa.session");
+        w.string("visa.Session");
         w.key("resource");
         w.string("SIM::DMM0");
         w.key("open");
@@ -32,7 +32,7 @@ fn the_example_of_the_catalog_writes_as_it_reads() {
         Input { name: "low", ty: "f64[V]", value: &low },
         Input { name: "err", ty: "error", value: &none },
     ];
-    let types = [("dmm", "visa.session"), ("e1", "error"), ("raw", "f64")];
+    let types = [("dmm", "visa.Session"), ("e1", "error"), ("raw", "f64")];
     writer.event(0, &Event::Call { frame: 0, caller: None, function: "check_voltage", inputs: &inputs, types: &types });
     let caller = Caller { frame: 0, node: "dmm", loops: &[], iter: &[] };
     writer.event(0, &Event::Call { frame: 1, caller: Some(caller), function: "visa.open", inputs: &inputs[..1], types: &[] });
@@ -46,9 +46,9 @@ fn the_example_of_the_catalog_writes_as_it_reads() {
     assert!(!writer.truncated());
     let expected = [
         r#"{"schema":"labcraft-trace/1","run":"r2","function":"check_voltage","mode":"deterministic","files":[{"file":"check_voltage.lcf","sha256":"ab"},{"file":"Verdict.lct","sha256":"cd"}]}"#,
-        r#"{"seq":1,"t_ms":0.0,"event":"call","frame":0,"function":"check_voltage","in":[{"name":"resource","type":"string","value":"SIM::DMM0"},{"name":"low","type":"f64[V]","value":"220.0 V"},{"name":"err","type":"error","value":null}],"types":{"dmm":"visa.session","e1":"error","raw":"f64"}}"#,
+        r#"{"seq":1,"t_ms":0.0,"event":"call","frame":0,"function":"check_voltage","in":[{"name":"resource","type":"string","value":"SIM::DMM0"},{"name":"low","type":"f64[V]","value":"220.0 V"},{"name":"err","type":"error","value":null}],"types":{"dmm":"visa.Session","e1":"error","raw":"f64"}}"#,
         r#"{"seq":2,"t_ms":0.0,"event":"call","frame":1,"parent":0,"node":"dmm","function":"visa.open","in":[{"name":"resource","type":"string","value":"SIM::DMM0"}],"types":{}}"#,
-        r#"{"seq":3,"t_ms":0.0,"event":"ran","frame":0,"node":"dmm","out":{"dmm":{"opaque":"visa.session","resource":"SIM::DMM0","open":true},"e1":null}}"#,
+        r#"{"seq":3,"t_ms":0.0,"event":"ran","frame":0,"node":"dmm","out":{"dmm":{"opaque":"visa.Session","resource":"SIM::DMM0","open":true},"e1":null}}"#,
         r#"{"seq":4,"t_ms":1.5,"event":"ran","frame":0,"node":"raw","iter":[2,0],"out":{"raw":230.071217},"types":{"raw":"f64"}}"#,
         r#"{"seq":5,"t_ms":1.5,"event":"arm","frame":0,"node":"measured","arm":"true"}"#,
         r#"{"seq":6,"t_ms":2.0,"event":"set","frame":0,"element":"stop","value":true,"by":"set"}"#,

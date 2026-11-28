@@ -257,7 +257,7 @@ mod tests {
     }
 
     /// Worked out by hand from the files: `check_voltage` calls `visa.open`, `scpi.query_f64` and `visa.close`, and
-    /// `scpi.query_f64` calls `visa.query`; it uses `Verdict`, and `visa.session` through the signatures of `visa`.
+    /// `scpi.query_f64` calls `visa.query`; it uses `Verdict`, and `visa.Session` through the signatures of `visa`.
     #[test]
     fn a_run_of_check_voltage_reaches_what_its_files_say() {
         let files = PROGRAMS.iter().filter(|program| program.path.starts_with("examples/"));
@@ -273,13 +273,13 @@ mod tests {
             "<labcraft>/visa/query.lcf",
         ];
         assert_eq!(shown(&reach.functions), functions.into_iter().collect());
-        assert_eq!(shown(&reach.types), ["Verdict.lct", "<labcraft>/visa/session.lct"].into_iter().collect());
+        assert_eq!(shown(&reach.types), ["Verdict.lct", "<labcraft>/visa/Session.lct"].into_iter().collect());
         // What the manifests say (`libs/visa/labcraft.toml`, `libs/scpi/labcraft.toml`).
         let library = |name: &str| checked.libraries.iter().find(|library| library.name == name).unwrap();
         let texts = |set: &[labcraft_types::Name]| -> BTreeSet<String> { set.iter().map(|name| names.resolve(*name).to_owned()).collect() };
         let visa = library("visa");
         assert_eq!(texts(&visa.always), ["close".to_owned()].into_iter().collect());
-        assert_eq!(texts(&visa.resources), ["session".to_owned()].into_iter().collect());
+        assert_eq!(texts(&visa.resources), ["Session".to_owned()].into_iter().collect());
         assert_eq!(visa.categories, ["io.closed", "io.timeout", "io.unsupported", "visa.invalid_session", "visa.resource_not_found"]);
         let scpi = library("scpi");
         assert!(scpi.always.is_empty() && scpi.resources.is_empty());

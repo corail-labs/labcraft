@@ -4,7 +4,7 @@ use string
 use visa
 
 /// Closes a named route of the relay matrix (`ROUT:CLOS <route>`).
-fn apply(bank: bank, route: string, err: error = none) -> (bank: bank, err: error) {
+fn apply(bank: Bank, route: string, err: error = none) -> (bank: Bank, err: error) {
     command = string.format("ROUT:CLOS {route}", route: route)
     b, e1 = visa.write(bank, command, err: err)
     bank = b

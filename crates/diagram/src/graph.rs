@@ -48,7 +48,7 @@ pub struct Terminal {
     /// The text of the pill of the wire that reaches it (a field, a conversion): it stands left of the input, as an
     /// inline constant does (notation 3.2).
     pub pill: Option<String>,
-    /// Its exact type as the language writes it (`f64[V]`, `visa.session`), for its tooltip (notation 4.1).
+    /// Its exact type as the language writes it (`f64[V]`, `visa.Session`), for its tooltip (notation 4.1).
     pub ty_text: String,
     /// The default of a parameter that no argument wires, as the text writes it, for its tooltip (notation 3.2).
     pub default: Option<String>,

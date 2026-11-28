@@ -591,11 +591,11 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <rect x="75.12" y="576" width="56.16" height="16" rx="3" style="fill: var(--probe-fill); stroke: var(--probe-stroke); stroke-width: 1"/>
 <text x="79.12" y="587.65" font-size="10" style="fill: var(--node-title)">0.1 s</text>
 </g>
-<g data-value="dmm_a"><title>{&quot;opaque&quot;:&quot;visa.session&quot;,&quot;resource&quot;:&quot;SIM::DMM0&quot;,&quot;open&quot;:true}</title>
+<g data-value="dmm_a"><title>{&quot;opaque&quot;:&quot;visa.Session&quot;,&quot;resource&quot;:&quot;SIM::DMM0&quot;,&quot;open&quot;:true}</title>
 <rect x="335" y="564" width="62.18" height="16" rx="3" style="fill: var(--probe-fill); stroke: var(--probe-stroke); stroke-width: 1"/>
 <text x="339" y="575.65" font-size="10" style="fill: var(--node-title)">SIM::DMM0</text>
 </g>
-<g data-value="dmm_b"><title>{&quot;opaque&quot;:&quot;visa.session&quot;,&quot;resource&quot;:&quot;SIM::DMM1&quot;,&quot;open&quot;:true}</title>
+<g data-value="dmm_b"><title>{&quot;opaque&quot;:&quot;visa.Session&quot;,&quot;resource&quot;:&quot;SIM::DMM1&quot;,&quot;open&quot;:true}</title>
 <rect x="335" y="500" width="62.18" height="16" rx="3" style="fill: var(--probe-fill); stroke: var(--probe-stroke); stroke-width: 1"/>
 <text x="339" y="511.65" font-size="10" style="fill: var(--node-title)">SIM::DMM1</text>
 </g>

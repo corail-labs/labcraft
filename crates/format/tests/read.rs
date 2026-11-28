@@ -814,7 +814,7 @@ fn a_type_keeps_its_written_form() {
 fn types_of_every_form_read() {
     for ty in [
         "f64",
-        "visa.session",
+        "visa.Session",
         "f64[V]",
         "[f64]",
         "[f64; 2]",
@@ -822,7 +822,7 @@ fn types_of_every_form_read() {
         "map<a.b, [c]>",
         "struct { a: f64, b: string }",
         "enum { A, B(f64), C(f64, [string]) }",
-        "fn(visa.session) -> (f64[V], error)",
+        "fn(visa.Session) -> (f64[V], error)",
         "fn(a: f64, f64[V]) -> ()",
         "fn() -> ()",
         "opaque",

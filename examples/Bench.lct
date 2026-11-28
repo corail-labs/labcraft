@@ -4,6 +4,6 @@ use psu
 use relays
 use visa
 
-// `relays.bank` and `psu.session` are opaque types that their libraries declare as aliases of
-// `visa.session` (`type bank = visa.session` in `relays`): `scpi` functions accept them.
-type Bench = struct { dmm: visa.session, relays: relays.bank, source: psu.session }
+// `relays.Bank` and `psu.Session` are opaque types that their libraries declare as aliases of
+// `visa.Session` (`type Bank = visa.Session` in `relays`): `scpi` functions accept them.
+type Bench = struct { dmm: visa.Session, relays: relays.Bank, source: psu.Session }

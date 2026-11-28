@@ -6,9 +6,9 @@ use visa
 
 /// Reads the DC voltage of a multimeter.
 fn read_dc_volts(
-    session: visa.session,
+    session: visa.Session,
     err: error = none,
-) -> (volts: f64[V], session: visa.session, err: error) {
+) -> (volts: f64[V], session: visa.Session, err: error) {
     s, raw, e1 = scpi.query_f64(session, "MEAS:VOLT:DC?", err: err)
     volts = core.with_unit(raw, [V])
     session = s

@@ -1065,7 +1065,7 @@ fn a_node_on_the_line_of_its_structure_moves_from_its_own_place() {
 /// by hand from spec R-2 and 5.2.
 #[test]
 fn reading_a_name_that_is_an_input_and_an_output_reads_the_input() {
-    let before = "use visa\n\nfn f(r: string, err: error = none) -> (s: visa.session, err: error) {\n    s, e1 = visa.open(r, err: err)\n    t, e2 = visa.open(r, err: e1)\n    err = e2\n}\n";
+    let before = "use visa\n\nfn f(r: string, err: error = none) -> (s: visa.Session, err: error) {\n    s, e1 = visa.open(r, err: err)\n    t, e2 = visa.open(r, err: e1)\n    err = e2\n}\n";
     let replace = |from: &str, to: &str| Op::WireConnect {
         file: FILE.to_owned(),
         from: from.to_owned(),
@@ -1082,7 +1082,7 @@ fn reading_a_name_that_is_an_input_and_an_output_reads_the_input() {
     gives(
         before,
         replace("err", "t.err"),
-        "use visa\n\nfn f(r: string, err: error = none) -> (s: visa.session, err: error) {\n    s, e1 = visa.open(r, err: err)\n    t, e2 = visa.open(r, err: err)\n    err = e2\n}\n",
+        "use visa\n\nfn f(r: string, err: error = none) -> (s: visa.Session, err: error) {\n    s, e1 = visa.open(r, err: err)\n    t, e2 = visa.open(r, err: err)\n    err = e2\n}\n",
     );
     // A real cycle is still one.
     refused(before, replace("e2", "s.err"), "wire.cycle");

@@ -61,14 +61,14 @@ fn each_type_has_its_form() {
     let opaque = text(|w| {
         w.begin_object();
         w.key("opaque");
-        w.string("visa.session");
+        w.string("visa.Session");
         w.key("resource");
         w.string("SIM::DMM0");
         w.key("open");
         w.bool(false);
         w.end();
     });
-    assert_eq!(opaque, r#"{"opaque":"visa.session","resource":"SIM::DMM0","open":false}"#);
+    assert_eq!(opaque, r#"{"opaque":"visa.Session","resource":"SIM::DMM0","open":false}"#);
 }
 
 #[test]
