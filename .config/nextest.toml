@@ -1,9 +1,9 @@
 # cargo-nextest (`cargo xtask test`, the job `test` of the workflow `checks`).
 
-# A test that runs on is named every minute, and stopped after fifteen (#418): a test that waits forever fails, named,
-# instead of holding the gate. The slowest test of the workspace took six minutes in a debug build on Windows.
+# A test that runs on is named every minute, and stopped after five (#418): a test that waits forever fails, named,
+# instead of holding the gate.
 [profile.default]
-slow-timeout = { period = "60s", terminate-after = 15 }
+slow-timeout = { period = "60s", terminate-after = 5 }
 
 # The tests of `apps/labcraft/tests/timing.rs` measure the clock: each runs alone, with every thread of the run, so that
 # no other test takes the processor meanwhile, and the time it measured is shown when it passes. A test of that file
@@ -12,3 +12,9 @@ slow-timeout = { period = "60s", terminate-after = 15 }
 filter = 'package(labcraft) & binary(timing)'
 threads-required = 'num-test-threads'
 success-output = 'immediate'
+
+# The tests that took more than two minutes in a debug build on Windows (`cargo xtask ci`, 2026-11-29, other builds
+# running): 368 s and 161 s. Stopped after fifteen.
+[[profile.default.overrides]]
+filter = '(package(labcraft-harness) & test(=runs::the_family_traces_reads_without_a_fault)) | (package(labcraft-cli) & binary(engine) & test(=the_canvas_judges_a_wire_as_wire_connect_does))'
+slow-timeout = { period = "60s", terminate-after = 15 }

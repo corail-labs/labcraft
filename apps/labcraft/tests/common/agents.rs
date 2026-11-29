@@ -2,13 +2,14 @@
 //! session on its thread and its channel open, with a user who answers its questions as the test says.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use labcraft::agents::{Agents, Channel};
 use labcraft::session::{Handle, Opening};
 use labcraft_cli::attach;
+use labcraft_engine::consent::ANSWER_WAIT;
 use labcraft_ide::Host;
 use labcraft_ide::agents::{Answer, Asks};
 use serde_json::Value;
@@ -116,30 +117,53 @@ impl Window {
         self.handle().send(id, params).wait(Duration::from_secs(60)).unwrap().unwrap()
     }
 
-    /// Closes the window: what the user was asked, each question once.
+    /// Closes the window: what the user was asked, each question once. The user, the channel and the session end on a
+    /// thread of their own, so that a wait that runs out leaves nothing behind that drops without a bound.
     pub fn close(mut self) -> Vec<Asks> {
         self.answering.store(false, Ordering::SeqCst);
-        let asked = joined(self.user.take().unwrap(), "the user of the window");
-        // Dropped, the channel joins the thread that accepts, and the handle the thread of the session.
-        let channel = self.channel.take();
-        joined(std::thread::spawn(move || drop(channel)), "the channel of the window, as it closes");
-        let handle = self.handle.take();
-        joined(std::thread::spawn(move || drop(handle)), "the session of the window, as it closes");
-        asked
+        let (user, channel, handle) = (self.user.take().unwrap(), self.channel.take(), self.handle.take());
+        let step = Arc::new(Mutex::new("the user of the window"));
+        let at = step.clone();
+        let closing = std::thread::spawn(move || {
+            let asked = user.join().unwrap_or_else(|payload| std::panic::resume_unwind(payload));
+            // Dropped, the channel joins the thread that accepts, and the handle the thread of the session.
+            *at.lock().unwrap() = "the channel of the window, as it closes";
+            drop(channel);
+            *at.lock().unwrap() = "the session of the window, as it closes";
+            drop(handle);
+            asked
+        });
+        joined_at(closing, || (*step.lock().unwrap()).to_owned())
     }
 }
 
-/// How long a test waits for a thread to end before it fails (#418).
-pub const END_WAIT: Duration = Duration::from_secs(60);
+impl Drop for Window {
+    /// A test that fails leaves its window to close on a thread of its own, so that it never waits on it (#418).
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            let (channel, handle) = (self.channel.take(), self.handle.take());
+            std::thread::spawn(move || drop((channel, handle)));
+        }
+    }
+}
+
+/// How long a test waits for a thread to end before it fails (#418): longer than a question waits for its answer, which
+/// a close or the end of the server may sit out.
+pub const END_WAIT: Duration = ANSWER_WAIT.saturating_add(Duration::from_secs(60));
 
 /// What `thread` returned, once it ended within [`END_WAIT`]; the test fails naming `what` otherwise, the thread left
-/// behind.
-#[expect(clippy::disallowed_methods, reason = "a test of the desktop app, never built for WASM")]
+/// behind. A panic of the thread is the test's.
 pub fn joined<T>(thread: std::thread::JoinHandle<T>, what: &str) -> T {
+    joined_at(thread, || what.to_owned())
+}
+
+/// As [`joined`], `what` said as the thread is at when the wait runs out.
+#[expect(clippy::disallowed_methods, reason = "a test of the desktop app, never built for WASM")]
+fn joined_at<T>(thread: std::thread::JoinHandle<T>, what: impl Fn() -> String) -> T {
     let deadline = Instant::now() + END_WAIT;
     while !thread.is_finished() {
-        assert!(Instant::now() < deadline, "{what} did not end within {} s", END_WAIT.as_secs());
+        assert!(Instant::now() < deadline, "{} did not end within {} s", what(), END_WAIT.as_secs());
         std::thread::sleep(Duration::from_millis(10));
     }
-    thread.join().unwrap()
+    thread.join().unwrap_or_else(|payload| std::panic::resume_unwind(payload))
 }
