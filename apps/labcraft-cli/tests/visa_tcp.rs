@@ -18,7 +18,15 @@ use serde_json::Value;
 const TIMEOUT: Duration = Duration::from_millis(300);
 
 /// The functions the tests run, in one project `p`; each opens the name it is given.
-const PROGRAMS: [(&str, &str); 10] = [
+const PROGRAMS: [(&str, &str); 12] = [
+    (
+        "one_block.lcf",
+        "labcraft 1\n\nuse scpi\nuse visa\n\n/// Reads one block.\nfn one_block(resource: string, err: error = none) -> (err: error) {\n    s, e1 = visa.open(resource, timeout: 300 ms, err: err)\n    s2, _, e2 = scpi.query_block(s, \"DATA?\", err: e1)\n    e3 = visa.close(s2, err: e2)\n    err = e3\n}\n",
+    ),
+    (
+        "block.lcf",
+        "labcraft 1\n\nuse scpi\nuse visa\n\n/// Reads a block, then an answer that is no block, then `*IDN?`.\nfn block(resource: string, err: error = none) -> (data: bytes, bad_err: error, idn: string, err: error) {\n    s, e1 = visa.open(resource, timeout: 300 ms, err: err)\n    s2, data, e2 = scpi.query_block(s, \"DATA?\", err: e1)\n    s3, _, bad_err = scpi.query_block(s2, \"BAD?\", err: e2)\n    idn, s4, e3 = visa.query(s3, \"*IDN?\", err: e2)\n    e4 = visa.close(s4, err: e3)\n    err = e4\n}\n",
+    ),
     (
         "idn.lcf",
         "labcraft 1\n\nuse visa\n\n/// Asks `*IDN?` twice, the second time with its own `\\n`.\nfn idn(resource: string, err: error = none) -> (first: string, second: string, err: error) {\n    s, e1 = visa.open(resource, err: err)\n    first, s2, e2 = visa.query(s, \"*IDN?\", err: e1)\n    second, s3, e3 = visa.query(s2, \"*IDN?\\n\", err: e2)\n    e4 = visa.close(s3, err: e3)\n    err = e4\n}\n",
@@ -217,6 +225,38 @@ fn bytes_are_written_and_read_by_count_and_a_timeout_takes_nothing() {
     assert_eq!(failure(&report, "too_many"), ("io.timeout".to_owned(), -1_073_807_339), "{report}");
     assert_eq!(output(&report, "c")["base64"], "QUI=", "the timeout took nothing: {report}");
     assert_eq!(server.received(), b"#15");
+}
+
+/// Spec A.3, `scpi.query_block` (issue #238): a block followed by `\r\n` is read as one followed by `\n`, a `\n` inside
+/// its bytes is data; an answer that is no block is `scpi.unexpected_response`, and what is left of it, up to its `\n`, is
+/// read, so that `*IDN?` reads its own answer. `he\nlo` in base64 is `aGUKbG8=` (worked out with Python's `base64`).
+#[test]
+fn a_block_ends_with_crlf_and_an_answer_that_is_no_block_is_read_to_its_end() {
+    let scratch = Scratch::new("block");
+    let server = server(b"", &[("DATA?", b"#15he\nlo\r\n"), ("BAD?", b"#15hello\rX\n"), ("*IDN?", b"ACME,1\r\n")], false);
+    let report = scratch.real("block", server.port);
+    assert_eq!(report["status"], "ok", "{report}");
+    assert_eq!(output(&report, "data")["base64"], "aGUKbG8=", "{report}");
+    assert_eq!(failure(&report, "bad_err"), ("scpi.unexpected_response".to_owned(), 0), "{report}");
+    assert_eq!(output(&report, "idn"), "ACME,1", "{report}");
+    assert_eq!(server.received(), b"DATA?\nBAD?\n*IDN?\n");
+}
+
+/// Spec A.3: a length above 16 MiB is `io.too_long` and nothing of the block is read; a length of exactly 16 MiB is read,
+/// and with no bytes behind it ends with the `io.timeout` of `visa.read_bytes`; so does a `\r` with nothing after it.
+#[test]
+fn a_block_above_16_mib_is_too_long_and_a_lone_cr_waits_for_the_timeout() {
+    for (name, answer, category, code) in [
+        ("above", &b"#9016777217\n"[..], "io.too_long", 0),
+        ("at", &b"#9016777216\n"[..], "io.timeout", -1_073_807_339),
+        ("cr", &b"#15hello\r"[..], "io.timeout", -1_073_807_339),
+    ] {
+        let scratch = Scratch::new(&format!("block-{name}"));
+        let server = server(b"", &[("DATA?", answer)], false);
+        let report = scratch.real("one_block", server.port);
+        assert_eq!(failure(&report, "err"), (category.to_owned(), code), "{name}: {report}");
+        drop(server);
+    }
 }
 
 #[test]

@@ -1,0 +1,58 @@
+labcraft 1
+
+/// One block query on each of eleven instruments: a definite-length block, an indefinite one, a short one, an answer that
+/// is no block, a `#` with no digit after it, a block with no `\n` after it, an empty answer, a `#` alone, a length that
+/// is not made of digits, a block of no bytes and a length above 16 MiB; then a block asked with an error on `err`.
+fn blocks() -> (
+    good: bytes,
+    good_err: error,
+    good_identity: string,
+    good_queue: error,
+    indefinite_err: error,
+    indefinite_identity: string,
+    indefinite_queue: error,
+    short_err: error,
+    short_identity: string,
+    short_queue: error,
+    text_err: error,
+    text_identity: string,
+    text_queue: error,
+    no_digit_err: error,
+    no_digit_identity: string,
+    no_digit_queue: error,
+    no_end_err: error,
+    no_end_identity: string,
+    no_end_queue: error,
+    empty_err: error,
+    empty_identity: string,
+    empty_queue: error,
+    mark_err: error,
+    mark_identity: string,
+    mark_queue: error,
+    letter_err: error,
+    letter_identity: string,
+    letter_queue: error,
+    zero: bytes,
+    zero_err: error,
+    zero_identity: string,
+    zero_queue: error,
+    big_err: error,
+    big_identity: string,
+    big_queue: error,
+    received_err: error,
+    waiting: string,
+    waiting_err: error,
+) {
+    _, big_err, big_identity, big_queue = block_then_identify("SIM::DEV10")
+    _, empty_err, empty_identity, empty_queue = block_then_identify("SIM::DEV6")
+    good, good_err, good_identity, good_queue = block_then_identify("SIM::DEV0")
+    _, indefinite_err, indefinite_identity, indefinite_queue = block_then_identify("SIM::DEV1")
+    _, letter_err, letter_identity, letter_queue = block_then_identify("SIM::DEV8")
+    _, mark_err, mark_identity, mark_queue = block_then_identify("SIM::DEV7")
+    _, no_digit_err, no_digit_identity, no_digit_queue = block_then_identify("SIM::DEV4")
+    _, no_end_err, no_end_identity, no_end_queue = block_then_identify("SIM::DEV5")
+    received_err, waiting, waiting_err = received_then_read("SIM::DEV11")
+    _, short_err, short_identity, short_queue = block_then_identify("SIM::DEV2")
+    _, text_err, text_identity, text_queue = block_then_identify("SIM::DEV3")
+    zero, zero_err, zero_identity, zero_queue = block_then_identify("SIM::DEV9")
+}

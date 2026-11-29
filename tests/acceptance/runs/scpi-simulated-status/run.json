@@ -1,0 +1,5 @@
+{
+  "function": "statuses",
+  "folder": "tests/acceptance/runs/scpi-simulated-status",
+  "sim": "tests/acceptance/runs/scpi-simulated-status/dev.toml"
+}

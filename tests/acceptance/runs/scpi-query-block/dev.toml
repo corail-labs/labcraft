@@ -1,0 +1,72 @@
+# Twelve instruments whose `DATA?` answers a block, right or wrong; the last one is asked with an error already on `err`.
+[[visa.instrument]]
+resource = "SIM::DEV0"
+
+[visa.instrument.commands]
+"DATA?" = "#15hello"
+
+[[visa.instrument]]
+resource = "SIM::DEV1"
+
+[visa.instrument.commands]
+"DATA?" = "#0hello"
+
+[[visa.instrument]]
+resource = "SIM::DEV2"
+
+[visa.instrument.commands]
+"DATA?" = "#15hel"
+
+[[visa.instrument]]
+resource = "SIM::DEV3"
+
+[visa.instrument.commands]
+"DATA?" = "hello"
+
+[[visa.instrument]]
+resource = "SIM::DEV4"
+
+[visa.instrument.commands]
+"DATA?" = "#Ahello"
+
+[[visa.instrument]]
+resource = "SIM::DEV5"
+
+[visa.instrument.commands]
+"DATA?" = "#15helloX"
+
+[[visa.instrument]]
+resource = "SIM::DEV6"
+
+[visa.instrument.commands]
+"DATA?" = ""
+
+[[visa.instrument]]
+resource = "SIM::DEV7"
+
+[visa.instrument.commands]
+"DATA?" = "#"
+
+[[visa.instrument]]
+resource = "SIM::DEV8"
+
+[visa.instrument.commands]
+"DATA?" = "#2a"
+
+[[visa.instrument]]
+resource = "SIM::DEV9"
+
+[visa.instrument.commands]
+"DATA?" = "#10"
+
+[[visa.instrument]]
+resource = "SIM::DEV10"
+
+[visa.instrument.commands]
+"DATA?" = "#9999999999"
+
+[[visa.instrument]]
+resource = "SIM::DEV11"
+
+[visa.instrument.commands]
+"DATA?" = "#15hello"

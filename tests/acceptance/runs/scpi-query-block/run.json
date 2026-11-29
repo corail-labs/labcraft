@@ -1,0 +1,5 @@
+{
+  "function": "blocks",
+  "folder": "tests/acceptance/runs/scpi-query-block",
+  "sim": "tests/acceptance/runs/scpi-query-block/dev.toml"
+}

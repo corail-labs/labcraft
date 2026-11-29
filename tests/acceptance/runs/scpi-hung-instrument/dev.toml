@@ -1,0 +1,6 @@
+# An instrument that handles no command from the start of the run.
+[[visa.instrument]]
+resource = "SIM::DEV0"
+
+[visa.instrument.faults]
+hang_ms = 0

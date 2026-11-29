@@ -1,0 +1,17 @@
+labcraft 1
+
+use errors
+use scpi
+use visa
+
+/// Sends `DATA?`, so that its answer waits, then asks a block with an error already on `err`, and reads what waits.
+fn received_then_read(
+    resource: string,
+) -> (received_err: error, waiting: string, waiting_err: error) {
+    before = errors.make(io.closed, message: "an error before the block")
+    s, e1 = visa.open(resource)
+    s2, e2 = visa.write(s, "DATA?", err: e1)
+    s3, _, received_err = scpi.query_block(s2, "DATA?", err: before)
+    waiting, s4, e3 = visa.read(s3, err: e2)
+    #close: waiting_err = visa.close(s4, err: e3)
+}

@@ -1,0 +1,26 @@
+labcraft 1
+
+use scpi
+use visa
+
+/// The status queries that the simulator answers itself: on an instrument with nothing configured, then after a write it
+/// does not know.
+fn statuses() -> (
+    first_esr: i32,
+    first_stb: i32,
+    stb_after: i32,
+    esr_after: i32,
+    esr_again: i32,
+    err: error,
+) {
+    s, e1 = visa.open("SIM::DEV0")
+    s2, e2 = scpi.wait_complete(s, err: e1)
+    s3, first_esr, e3 = scpi.event_status(s2, err: e2)
+    s4, first_stb, e4 = scpi.status_byte(s3, err: e3)
+    s5, e5 = visa.write(s4, "FOO:BAR 1", err: e4)
+    s6, stb_after, e6 = scpi.status_byte(s5, err: e5)
+    s7, esr_after, e7 = scpi.event_status(s6, err: e6)
+    s8, esr_again, e8 = scpi.event_status(s7, err: e7)
+    s9, e9 = scpi.check_errors(s8, err: e8)
+    #close: err = visa.close(s9, err: e9)
+}

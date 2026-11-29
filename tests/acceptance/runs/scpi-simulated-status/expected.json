@@ -1,0 +1,141 @@
+{
+  "how": "SIM::DEV0 has nothing configured: no latency, no `commands`, an empty error queue, the default timeout of 2 s (libs/visa/simulation.md 2, 5; libs/visa/README.md, Functions). The session goes in a line, so the commands come in the order of the program, each handled at 0 ms, and every query is read at once, so no answer is left waiting and no `-410` arises (spec 5.3; simulation.md 4, Answers and reads). The simulator answers the status queries itself (simulation.md 4, point 3, from 0.5.0): `*OPC?` answers `1`, which `string.to_i32` reads as 1, so `scpi.wait_complete` gives `none` (libs/scpi/wait_complete.lcf; spec A.2, A.3). `scpi.event_status` and `scpi.status_byte` are `scpi.query_i32` of `*ESR?` and `*STB?` (spec A.3): with no error yet, the event status register is `0` and the status byte `0`. `FOO:BAR 1` is a write that no key takes, so it adds `-113,\"Undefined header\"` to the queue (simulation.md 4, point 7), its `answer` `null` (commands.md 7); -113 is a command error, from -100 to -199, so it sets bit 32 of the event status register. `*STB?` then answers `4`, since the queue holds an error, and its bit 32 stays 0 (no `*ESE`); `*ESR?` answers `32` and clears the register, so the next `*ESR?` answers `0`. `scpi.check_errors` (libs/scpi/check_errors.lcf) sends `SYST:ERR?`, answered `-113,\"Undefined header\"` and the error removed, so `string.split` at `,` gives `-113` first, read as -113, not 0: `errors.make` makes a `scpi.instrument_error`, code -113, its message the whole answer; the second `SYST:ERR?` answers `0,\"No error\"`, code 0, and the loop stops. `errors.merge(none, one)` and `errors.merge(e1, found)`, with `e1` `none`, give that error with no `others` (spec 7.4). Its origin is the node `one`, line 30 of `<labcraft>/scpi/check_errors.lcf`, called by `s9`, line 24 of statuses.lcf (commands.md 5 and 8). `visa.close` runs its body and `visa.sim.close` is `always`: it closes the session and passes the error on (README; spec 7.2), so `err` holds it, the status is `error` and `error` repeats it (spec 7.5, 8.2; commands.md 7). Integers are exact JSON numbers (commands.md 5). The run ends at 0 ms. Every `err` output is wired and the session goes in a line, so the check finds nothing (spec 7.5, 8.1).",
+  "status": "error",
+  "outputs": [
+    {
+      "name": "first_esr",
+      "type": "i32",
+      "value": 0
+    },
+    {
+      "name": "first_stb",
+      "type": "i32",
+      "value": 0
+    },
+    {
+      "name": "stb_after",
+      "type": "i32",
+      "value": 4
+    },
+    {
+      "name": "esr_after",
+      "type": "i32",
+      "value": 32
+    },
+    {
+      "name": "esr_again",
+      "type": "i32",
+      "value": 0
+    },
+    {
+      "name": "err",
+      "type": "error",
+      "value": {
+        "category": "scpi.instrument_error",
+        "code": -113,
+        "message": "-113,\"Undefined header\"",
+        "origin": {
+          "function": "scpi.check_errors",
+          "node": "one",
+          "file": "<labcraft>/scpi/check_errors.lcf",
+          "line": 30,
+          "callers": [
+            {
+              "function": "statuses",
+              "node": "s9",
+              "file": "tests/acceptance/runs/scpi-simulated-status/statuses.lcf",
+              "line": 24
+            }
+          ]
+        },
+        "others": []
+      }
+    }
+  ],
+  "error": {
+    "category": "scpi.instrument_error",
+    "code": -113,
+    "message": "-113,\"Undefined header\"",
+    "origin": {
+      "function": "scpi.check_errors",
+      "node": "one",
+      "file": "<labcraft>/scpi/check_errors.lcf",
+      "line": 30,
+      "callers": [
+        {
+          "function": "statuses",
+          "node": "s9",
+          "file": "tests/acceptance/runs/scpi-simulated-status/statuses.lcf",
+          "line": 24
+        }
+      ]
+    },
+    "others": []
+  },
+  "clock": {
+    "simulated_ms": 0.0
+  },
+  "resources": {
+    "opened": 1,
+    "open": [],
+    "leaked": []
+  },
+  "instruments": [
+    {
+      "resource": "SIM::DEV0",
+      "commands": [
+        {
+          "t_ms": 0.0,
+          "sent": "*OPC?",
+          "answer": "1"
+        },
+        {
+          "t_ms": 0.0,
+          "sent": "*ESR?",
+          "answer": "0"
+        },
+        {
+          "t_ms": 0.0,
+          "sent": "*STB?",
+          "answer": "0"
+        },
+        {
+          "t_ms": 0.0,
+          "sent": "FOO:BAR 1",
+          "answer": null
+        },
+        {
+          "t_ms": 0.0,
+          "sent": "*STB?",
+          "answer": "4"
+        },
+        {
+          "t_ms": 0.0,
+          "sent": "*ESR?",
+          "answer": "32"
+        },
+        {
+          "t_ms": 0.0,
+          "sent": "*ESR?",
+          "answer": "0"
+        },
+        {
+          "t_ms": 0.0,
+          "sent": "SYST:ERR?",
+          "answer": "-113,\"Undefined header\""
+        },
+        {
+          "t_ms": 0.0,
+          "sent": "SYST:ERR?",
+          "answer": "0,\"No error\""
+        }
+      ]
+    }
+  ],
+  "check": {
+    "summary": {
+      "errors": 0
+    },
+    "diagnostics": []
+  }
+}

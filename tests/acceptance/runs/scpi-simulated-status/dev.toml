@@ -1,0 +1,3 @@
+# An instrument with nothing configured: the simulator answers `*OPC?`, `*ESR?` and `*STB?` itself.
+[[visa.instrument]]
+resource = "SIM::DEV0"

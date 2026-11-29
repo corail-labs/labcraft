@@ -2622,10 +2622,16 @@ within the timeout of the session, for the `1` of `*OPC?`, read as `string.to_i3
 are 1), and fails with `scpi.unexpected_response` on any other answer, text that is no integer included (decision of
 the owner, 2026-11-25); `scpi.event_status` and `scpi.status_byte` are `scpi.query_i32` of `*ESR?` and `*STB?`, whose bits the program
 reads with `core.and` (A.1). `scpi.query_block` writes the command, then reads a definite-length block of IEEE 488.2
-with `visa.read_bytes`: `#`, one digit n from 1 to 9, n digits of a length, that many bytes, and the `\n` after them; it
-gives the bytes, and fails with `scpi.unexpected_response` on anything else (an indefinite block `#0` included). All
-are written in LabCraft over `visa`, `string` and `bytes`, as `query_f64` is. The functions of `net`, `serial` and
-`file` are on their pages: [libs/net](../libs/net/README.md), [libs/serial](../libs/serial/README.md),
+with `visa.read_bytes`: `#`, one digit n from 1 to 9, n digits of a length, that many bytes, and the `\n` after them,
+or `\r\n` as `visa.read` takes them; it gives the bytes, and fails with `scpi.unexpected_response` on anything else (an
+indefinite block `#0` included); what is left of such an answer is then read up to its `\n`, unless that `\n` was read
+already, so that the next query reads its own answer, and an error of that read goes in the `others` of the
+`scpi.unexpected_response`. A length above 16 MiB *(proposed)*, the bound of `visa.read`, is `io.too_long`, and the
+block is not read. Bytes that do not all come within the timeout of the session, a block shorter than its length
+included, are the `io.timeout` of `visa.read_bytes`: a real instrument cannot tell a short block from a slow one, and
+nothing more is read, so what came of the answer may still wait in the session, for the next read to take (decisions of
+the owner, 2026-11-29). All are written in LabCraft over `visa`, `string` and `bytes`, as `query_f64` is. The functions
+of `net`, `serial` and `file` are on their pages: [libs/net](../libs/net/README.md), [libs/serial](../libs/serial/README.md),
 [libs/file](../libs/file/README.md).
 
 Before 0.5.0, the `visa` functions were declared with `extern rust` in `libs/visa` (4.1), and its manifest marked

@@ -1,0 +1,110 @@
+labcraft 1
+
+use bytes
+use core
+use errors
+use string
+use visa
+
+/// SCPI query whose response is a definite-length block of IEEE 488.2: `#`, one digit n from 1 to 9, n digits of a
+/// length, that many bytes, and the `\n` after them (or `\r\n`); gives the bytes. Any other answer, an indefinite block
+/// `#0` included, is a `scpi.unexpected_response`, and what is left of it, up to its `\n`, is read and dropped, so that
+/// the next query reads its own answer. A length above 16 MiB is `io.too_long`, and the block is not read. Bytes that do
+/// not all come within the timeout of the session are the `io.timeout` of `visa.read_bytes`, after which what came of
+/// the answer may wait in the session. With an error, no bytes.
+fn query_block(
+    session: visa.Session,
+    command: string,
+    err: error = none,
+) -> (session: visa.Session, data: bytes, err: error) {
+    nothing = bytes.from_string("")
+    // An answer that is no block is read up to its `\n`, unless that `\n` was read already: its `#` or its first digit, or
+    // one of its digits, or nothing was read for an error received on `err`. An error of that read goes in the `others` of
+    // the `scpi.unexpected_response`.
+    received = handle err {
+        ok => yield false
+        _ => yield true
+    }
+    s1, e1 = visa.write(session, command, err: err)
+    // `#`: a byte read with an error gives 0, which is no `#`, and the error passes on.
+    mark, s2, e2 = visa.read_bytes(s1, 1, err: e1)
+    m, e3 = bytes.read_u8(mark, 0, err: e2)
+    first_newline = core.eq(m, 10)
+    no_mark = core.ne(m, 35)
+    e4 = errors.raise_if(no_mark, scpi.unexpected_response, message: "the answer is no block: it does not start with #", err: e3)
+    // The digit n, from 1 to 9: `#0` is an indefinite block.
+    digit, s3, e5 = visa.read_bytes(s2, 1, err: e4)
+    d, e6 = bytes.read_u8(digit, 0, err: e5)
+    high = core.gt(d, 57)
+    low = core.lt(d, 49)
+    no_digit = core.or(low, high)
+    e7 = errors.raise_if(no_digit, scpi.unexpected_response, message: "the # of the block is not followed by a digit from 1 to 9", err: e6)
+    kept_digit = core.select(no_digit, 49, d)
+    n = core.sub(kept_digit, 48)
+    // The n digits of the length, ASCII digits only.
+    digits, s4, e8 = visa.read_bytes(s3, n, err: e7)
+    second_newline = core.eq(d, 10)
+    early = core.or(first_newline, second_newline)
+    values = bytes.to_array(digits)
+    length, bad, newline = for
+        v in values,
+        carry total = 0,
+        carry refused = false,
+        carry seen = false
+    {
+        is_newline = core.eq(v, 10)
+        either = core.or(seen, is_newline)
+        over = core.gt(v, 57)
+        scaled = core.mul(total, 10)
+        under = core.lt(v, 48)
+        outside = core.or(under, over)
+        any = core.or(refused, outside)
+        kept = core.select(outside, 48, v)
+        value = core.sub(kept, 48)
+        sum = core.add(scaled, value)
+        next refused = any
+        next seen = either
+        next total = sum
+    }
+    // A block holds at most 16 MiB, as `visa.read` reads: a longer one is not read.
+    big = core.gt(length, 16777216)
+    e9 = errors.raise_if(bad, scpi.unexpected_response, message: "the length of the block is not made of digits", err: e8)
+    read_all = core.or(early, newline)
+    ended = core.or(read_all, received)
+    too_long = string.format("the block holds {length} bytes, more than 16 MiB (16,777,216)", length: length)
+    e10 = errors.raise_if(big, io.too_long, message: too_long, err: e9)
+    // The bytes, then the `\n` that ends the answer, or `\r\n`, as `visa.read` reads it.
+    block, s5, e11 = visa.read_bytes(s4, length, err: e10)
+    last, s6, e12 = visa.read_bytes(s5, 1, err: e11)
+    l, e13 = bytes.read_u8(last, 0, err: e12)
+    cr = core.eq(l, 13)
+    s7, end, e14 = match cr {
+        true => {
+            after, s8, e15 = visa.read_bytes(s6, 1, err: e13)
+            a, e16 = bytes.read_u8(after, 0, err: e15)
+            yield (s8, a, e16)
+        }
+        false => yield (s6, l, e13)
+    }
+    no_end = core.ne(end, 10)
+    e17 = errors.raise_if(no_end, scpi.unexpected_response, message: "the block is not followed by the \\n that ends the answer", err: e14)
+    // Any other error, an `io.timeout` included, reads nothing more: what came of the answer may wait in the session.
+    s9, result, e18 = handle e17 {
+        ok => yield (s7, block, e17)
+        scpi.unexpected_response(wrong) => {
+            s10, e19 = match ended {
+                true => yield (s7, wrong)
+                false => {
+                    _, s11, e20 = visa.read(s7)
+                    e21 = errors.merge(wrong, e20)
+                    yield (s11, e21)
+                }
+            }
+            yield (s10, nothing, e19)
+        }
+        _(other) => yield (s7, nothing, other)
+    }
+    session = s9
+    data = result
+    err = e18
+}

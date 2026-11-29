@@ -1,0 +1,98 @@
+{
+  "how": "dev.toml gives SIM::DEV0 no latency and `faults.hang_ms = 0`, so it handles no command of the run (libs/visa/simulation.md 2, 5). Opening is no command: `visa.open` resolves the name to `Route.Simulated` and `visa.sim.open` finds it at 0 ms, with the timeout of 500 ms given, which each read keeps (libs/visa/README.md, Functions, Where a name goes and Sessions). `scpi.wait_complete` sends `*OPC?` with `visa.query` (libs/scpi/wait_complete.lcf; spec A.3): handled at 0 ms, at or after `hang_ms`, it does nothing, so it is listed at 0 ms with an `answer` of `null`, and its read finds no answer waiting, waits the timeout of the session and fails at 500 ms with `io.timeout`, code -1073807339 (simulation.md 4, A hung instrument, and 6; commands.md 7). That error comes from `visa.sim.read_until` with its code of VISA, so the arm `code -1073807339` of `visa.read` passes it on unchanged (libs/visa/read.lcf; spec 7.3, the most specific arm): its origin is the node `d`, line 35 of `<labcraft>/visa/read.lcf`, under `answer` (line 10 of `<labcraft>/visa/query.lcf`), `text` (line 13 of `<labcraft>/scpi/wait_complete.lcf`) and `s2`, line 9 of wait_on_hung.lcf (commands.md 5 and 8); its message is the simulator's and is not asserted, and nothing merges it, so `others` is empty (spec 7.4). In `wait_complete`, `string.to_i32` and `errors.raise_if` are native and receive that error on `err`, so both are skipped and `e3` is it, unchanged; the value 0 that makes `other` true does not matter (spec 7.2). `visa.close` runs its body, and `visa.sim.close` is `always`: it closes the session and passes on the error it received (README; spec 7.2), so nothing is left open and `err` holds the timeout: the status is `error`, and `error` repeats it (spec 7.5, 8.2; commands.md 7). The run ends at 500 ms. The `err` outputs are all wired and the session goes in a line, so the check finds nothing (spec 7.5, 8.1).",
+  "status": "error",
+  "outputs": [
+    {
+      "name": "err",
+      "type": "error",
+      "value": {
+        "category": "io.timeout",
+        "code": -1073807339,
+        "origin": {
+          "function": "visa.read",
+          "node": "d",
+          "file": "<labcraft>/visa/read.lcf",
+          "line": 35,
+          "callers": [
+            {
+              "function": "visa.query",
+              "node": "answer",
+              "file": "<labcraft>/visa/query.lcf",
+              "line": 10
+            },
+            {
+              "function": "scpi.wait_complete",
+              "node": "text",
+              "file": "<labcraft>/scpi/wait_complete.lcf",
+              "line": 13
+            },
+            {
+              "function": "wait_on_hung",
+              "node": "s2",
+              "file": "tests/acceptance/runs/scpi-hung-instrument/wait_on_hung.lcf",
+              "line": 9
+            }
+          ]
+        },
+        "others": []
+      }
+    }
+  ],
+  "error": {
+    "category": "io.timeout",
+    "code": -1073807339,
+    "origin": {
+      "function": "visa.read",
+      "node": "d",
+      "file": "<labcraft>/visa/read.lcf",
+      "line": 35,
+      "callers": [
+        {
+          "function": "visa.query",
+          "node": "answer",
+          "file": "<labcraft>/visa/query.lcf",
+          "line": 10
+        },
+        {
+          "function": "scpi.wait_complete",
+          "node": "text",
+          "file": "<labcraft>/scpi/wait_complete.lcf",
+          "line": 13
+        },
+        {
+          "function": "wait_on_hung",
+          "node": "s2",
+          "file": "tests/acceptance/runs/scpi-hung-instrument/wait_on_hung.lcf",
+          "line": 9
+        }
+      ]
+    },
+    "others": []
+  },
+  "clock": {
+    "simulated_ms": 500.0
+  },
+  "resources": {
+    "opened": 1,
+    "open": [],
+    "leaked": []
+  },
+  "instruments": [
+    {
+      "resource": "SIM::DEV0",
+      "commands": [
+        {
+          "t_ms": 0.0,
+          "sent": "*OPC?",
+          "answer": null
+        }
+      ]
+    }
+  ],
+  "check": {
+    "summary": {
+      "errors": 0
+    },
+    "diagnostics": []
+  }
+}

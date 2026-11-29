@@ -1,0 +1,15 @@
+labcraft 1
+
+use scpi
+use visa
+
+/// Reads the block of `DATA?`, then, whatever it gave, asks `*IDN?` and drains the error queue on the same session.
+fn block_then_identify(
+    resource: string,
+) -> (data: bytes, block_err: error, identity: string, queue_err: error) {
+    s, e1 = visa.open(resource)
+    s2, data, block_err = scpi.query_block(s, "DATA?", err: e1)
+    identity, s3, e3 = visa.query(s2, "*IDN?")
+    s4, e4 = scpi.check_errors(s3, err: e3)
+    #close: queue_err = visa.close(s4, err: e4)
+}

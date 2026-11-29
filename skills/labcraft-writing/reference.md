@@ -300,9 +300,9 @@ reading = handle e3 {
   the error, its category, its message and where it came from.
 
 Categories that the shipped libraries give: `visa.resource_not_found`, `visa.invalid_session`, `io.timeout`,
-`io.closed` (a session used after its `close`) (VISA codes), `io.invalid_text` (an answer that is not UTF-8),
+`io.closed` (a session used after its `close`) (VISA codes), `io.invalid_text` (an answer that is not UTF-8), `io.too_long` (an answer or a block above 16 MiB),
 `io.unsupported` (`visa.set_serial` on a TCP session), `scpi.instrument_error` (from `scpi.check_errors`), `scpi.unexpected_response` (from
-`scpi.wait_complete`), `string.parse`,
+`scpi.wait_complete` and `scpi.query_block`), `string.parse`,
 `array.index_out_of_range`, `array.negative_size`, `array.unequal_rows`, `core.invalid_function`.
 
 ## 9. The panel

@@ -1,0 +1,11 @@
+labcraft 1
+
+use scpi
+use visa
+
+/// Waits for the end of the operations of an instrument that hangs from the start, then closes its session.
+fn wait_on_hung() -> (err: error) {
+    s, e1 = visa.open("SIM::DEV0", timeout: 500 ms)
+    s2, e2 = scpi.wait_complete(s, err: e1)
+    #close: err = visa.close(s2, err: e2)
+}
