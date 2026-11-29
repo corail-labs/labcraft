@@ -19,7 +19,7 @@ use labcraft_types::{Interner, LibraryId, Name};
 
 use crate::fault::Fault;
 use crate::json::Describe;
-use crate::native::{Context, HandleInfo, InstrumentLog, Logs, NativeLibrary, Simulation};
+use crate::native::{ConsoleLines, Context, HandleInfo, InstrumentLog, Logs, NativeLibrary, Simulation};
 pub use crate::pool::Pool;
 use crate::value::{Handle, Place, Value};
 
@@ -246,6 +246,8 @@ pub struct Progress {
     pub opened: usize,
     /// Each loop going, outermost first.
     pub loops: Vec<LoopAt>,
+    /// The lines the program wrote so far with `console.write_line`.
+    pub console: ConsoleLines,
 }
 
 /// A native library of the run, by the ids of its libraries in the table of types, with what it judged of its section of the
@@ -381,6 +383,8 @@ pub struct RunEnd {
     pub instruments: Vec<InstrumentLog>,
     /// What each library kept of the values it was given, by its name.
     pub logs: Vec<(String, Logs)>,
+    /// The lines the program wrote with `console.write_line`.
+    pub console: ConsoleLines,
     pub panel: Vec<Applied>,
     /// Nodes run, skipped ones included.
     pub nodes: u64,

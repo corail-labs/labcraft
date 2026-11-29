@@ -204,9 +204,11 @@ fn console.write_line(text: string) -> ()
 - **It never fails and never asks.** It reaches nothing outside LabCraft, so it needs no consent, and works under
   `--sim`, in both modes and in the browser. It has no `err`, so a line written after an error is still written, which
   is what one wants to see while finding a fault. A host that cannot take a line (a closed stdout) drops it.
-- **A line** is the text given, and a `\n` in it starts another line where it is shown. Two calls that the program does
-  not order come in the global order of spec 8 in deterministic mode, in any order in real time: the console is a
-  resource without a handle, as a file is, and gets no warning.
+- **A line** is the text given, and a `\n` in it starts another line where it is shown. On a terminal, a tab stays a
+  tab, so that a table the program aligns reads, and every other control character shows as an escape (cli.md 4.1),
+  since a `\r` or an escape sequence could hide what was written. Two calls that the program does not order come in the
+  global order of spec 8 in deterministic mode, in any order in real time: the console is a resource without a handle,
+  as a file is, and gets no warning.
 - **Reading a line typed by the human** (stdin, a field of the tab) is not in 0.5.0: the front panel of M3 is how the
   operator gives values.
 

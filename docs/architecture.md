@@ -530,7 +530,7 @@ apps/labcraft-cli ──> mcp ──> engine ──> runtime ──> ir ──> 
 | L4 | `ir` | The dataflow IR: [ir.md](ir.md) |
 | L5 | `runtime` | Values, the scheduler, the interpreter, the primitives, the interface of a native library, the report of a run |
 | L6 | `engine` | The session, the registry of commands, runs as tasks |
-| L6 | `labcraft-visa`, `labcraft-results-log`, `labcraft-net`, `labcraft-serial` | The native crates of the libraries `visa`, `results_log`, `net` and `serial` |
+| L6 | `labcraft-visa`, `labcraft-results-log`, `labcraft-net`, `labcraft-serial`, `labcraft-console` | The native crates of the libraries `visa`, `results_log`, `net`, `serial` and `console` |
 | L7 | `mcp` | The MCP server over stdio, made from the registry |
 
 **A native crate lives beside the declarations it gives bodies to**: `labcraft-visa` in `libs/visa/`,
@@ -775,7 +775,7 @@ each `set`, which `runtime::trace` writes (10.7).
 ### 10.6 Native libraries
 
 *Status: implemented: the interface, `labcraft-visa` and `labcraft-results-log` (step 4), `Blocking` and the pool
-(step 8), the context of a run and `runtime::io`, `runtime::stream`, `labcraft-net` and `labcraft-serial` (M4).* The runtime defines what a library with native functions gives it (`runtime::native`):
+(step 8), the context of a run and `runtime::io`, `runtime::stream`, `labcraft-net`, `labcraft-serial` and `labcraft-console` (M4).* The runtime defines what a library with native functions gives it (`runtime::native`):
 
 ```rust
 pub trait NativeLibrary: Send + Sync {
@@ -810,6 +810,7 @@ pub trait LibraryRun: Send {                                             // its 
     fn release(&mut self, handle: Handle);                               // after an abort or a fault
     fn instruments(&self) -> Vec<InstrumentLog>;                         // the commands each instrument saw, for the report
     fn logs(&self) -> Logs;                                              // what it kept of the values it was given, for the report
+    fn console(&self) -> ConsoleLines;                                   // the lines it kept of the console of the program so far (io.md 5)
 }
 pub enum Step { Done(NativeOutcome), Sleep(i64), Exclusive(Key), Release(Key), Blocking(Job) }
 pub type Job = Box<dyn FnOnce() -> Box<dyn Any + Send> + Send>;          // work that blocks, apart from the run
@@ -843,6 +844,12 @@ pub enum NativeOutcome { Outputs(Vec<Value>), Fail { category, code, message } }
   `--allow-path`, and the `Consent` of the window that asks the rest), nothing until it gives it. `Context` is in
   `runtime::io`, beside what it holds, and `runtime::io::endpoint` reduces a name to its endpoint (io.md 2), the same
   for `net`, `serial`, `visa` and `--allow-hardware`.
+- **The console** (M4, io.md 5, `labcraft-console`) is the first library whose body each host completes: `Console::new()` keeps
+  the lines of the program for the report alone (`LibraryRun::console`, which the run asks for at its end, into `console` of
+  the report, and as it goes, into `Progress::console`, which `run.status` gives: bounded at 10,000 lines within the budget of
+  the run, `ConsoleLines`), and `Console::with_sink` also gives each line, as it is written, to the `Sink` of the host:
+  stderr for `labcraft-cli run`. `labcraft-cli mcp` and the IDE give no sink: the first writes only protocol on stdout, the
+  second reads the field `console` of the report that it asks `run.status` for, every quarter of a second (ide.md 4).
 - **`runtime::io`** is what every transport shares. Its categories (io.md 8), which a manifest declares as any other
   (spec 7.1); `io.not_allowed`, `io.needs_real_time` and `io.unsupported` with code 0. `io::open_real` applies the
   table of io.md 3 to a real name, once the library has read the name and knows it has the transport: with a file,
@@ -967,7 +974,7 @@ a set of the endpoints open or opening), then follows `io::open_real`; a real op
 expect takes the writes and never answers, and the report says which settings differ (`InstrumentLog::settings`).
 `cargo xtask codes` compares `labcraft_serial::CODES` with the table of its README; no real port is in its tests (io.md 7).
 `labcraft_libs::natives()` is the one list of the native libraries shipped, which `labcraft-cli` (`run` and `mcp`), the
-harness and the fuzz targets give a session; the IDE (`apps/labcraft`) and the web host (`apps/labcraft-web`) give none
+harness, the fuzz targets and the IDE (`apps/labcraft`) give a session; the web host (`apps/labcraft-web`) gives none
 yet.
 
 ### 10.7 The trace and the report

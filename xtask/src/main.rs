@@ -365,6 +365,8 @@ fn wasm() -> Result<(), String> {
         "--package",
         "labcraft-runtime",
         "--package",
+        "labcraft-console",
+        "--package",
         "labcraft-net",
         "--package",
         "labcraft-serial",

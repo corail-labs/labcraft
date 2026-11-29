@@ -21,7 +21,7 @@ use labcraft_types::{Interner, Name, TyId};
 
 use crate::convert::Env;
 use crate::json::{Describe, Json, write_callers};
-use crate::native::{HandleInfo, LogEntry};
+use crate::native::{ConsoleLines, HandleInfo, LogEntry};
 use crate::run::{AbortBy, Applied, LoopAt, Native, Progress, Resource, RunEnd, SetBy, Status};
 use crate::trace::status_text;
 use crate::value::Handle;
@@ -228,6 +228,7 @@ pub fn report(end: &RunEnd, of: &ReportOf<'_>) -> String {
     truncated |= cut_check;
     truncated |= instruments(&mut out, end, &mut left);
     truncated |= logs(&mut out, end, of, json, &mut left);
+    truncated |= console(&mut out, &end.console, &mut left);
     if let (Some(trace), Some(least)) = (of.trace, &least_trace) {
         let (text, cut_trace) = trace.within(least.len() + left);
         truncated |= cut_trace;
@@ -263,10 +264,14 @@ pub fn running(progress: &Progress, of: &ReportOf<'_>) -> String {
     clock(&mut out, of.real_time, progress.clock, of.real_ms);
     let _ = write!(out, ",\"resources\":{{\"opened\":{},\"open\":[],\"leaked\":[]}}", progress.opened);
     loops(&mut out, of, &progress.loops);
+    // The lines so far take what the check at its least leaves; the check takes the rest.
+    let least_check = of.check.least();
+    let mut room = of.limit.saturating_sub(out.len() + TAIL + least_check.len() + 9);
+    let cut_console = console(&mut out, &progress.console, &mut room);
     let (check, cut) = of.check.within(of.limit.saturating_sub(out.len() + TAIL));
     out.push_str(",\"check\":");
     out.push_str(&check);
-    if cut {
+    if cut || cut_console {
         out.push_str(",\"truncated\":true");
     }
     out.push('}');
@@ -610,6 +615,46 @@ fn logs(out: &mut String, end: &RunEnd, of: &ReportOf<'_>, json: Json<'_>, left:
         kept += 1;
     }
     let more: u64 = end.logs.iter().map(|(_, logs)| logs.more).fold((entries.len() - kept) as u64, u64::saturating_add);
+    let _ = write!(out, "],\"truncated\":{}", more > 0);
+    if more > 0 {
+        let _ = write!(out, ",\"more\":{more}");
+    }
+    out.push('}');
+    *left = left.saturating_sub(out.len() - start);
+    more > 0
+}
+
+/// The lines of the console, within `left` bytes, their brackets included: `{"lines":[{"t_ms":12.5,"text":"T = 23.5"}],
+/// "truncated":false}`, then `more` for the lines counted, not kept (commands.md 7); whether some were left out. A text is cut as a
+/// string is (commands.md 5). Absent when the program wrote none.
+fn console(out: &mut String, lines: &ConsoleLines, left: &mut usize) -> bool {
+    // `,"console":{"lines":[` … `],"truncated":true,"more":N}`.
+    const FRAME: usize = 80;
+    if lines.is_empty() {
+        return false;
+    }
+    if *left < FRAME {
+        return true;
+    }
+    let room = *left - FRAME;
+    let start = out.len();
+    out.push_str(",\"console\":{\"lines\":[");
+    let mut kept = 0_usize;
+    for line in lines.lines.iter() {
+        let mut entry = String::new();
+        if kept > 0 {
+            entry.push(',');
+        }
+        let _ = write!(entry, "{{\"t_ms\":{},\"text\":", ms(line.at));
+        text(&mut entry, &line.text.kept, line.text.length);
+        entry.push('}');
+        if out.len() - start + entry.len() > room {
+            break;
+        }
+        out.push_str(&entry);
+        kept += 1;
+    }
+    let more = lines.more.saturating_add((lines.lines.len() - kept) as u64);
     let _ = write!(out, "],\"truncated\":{}", more > 0);
     if more > 0 {
         let _ = write!(out, ",\"more\":{more}");

@@ -18,6 +18,7 @@ use labcraft_types::Severity;
 use labcraft_types::listing::Typed;
 use serde_json::{Value, json};
 
+use crate::console::{Console, RunTab};
 use crate::host::{Host, Reply};
 use crate::running::RunOn;
 
@@ -1016,18 +1017,76 @@ pub struct RunSaid {
     pub unrecorded: bool,
 }
 
+/// What the panel `Run` is given besides the window shown.
+pub struct RunPanel<'a> {
+    /// The run of the function shown that the window started, going or ended.
+    pub said: Option<&'a RunSaid>,
+    /// What the runs of the window run on, among `simulations`.
+    pub on: &'a RunOn,
+    pub simulations: &'a [String],
+    pub hardware: bool,
+    /// The lines of that run, for the tab `Console`.
+    pub console: &'a Console,
+}
+
+/// `Run` (ide.md 4): its two tabs, `Run` and `Console`. `Console` lists the lines that the run of the function shown writes with
+/// `console.write_line` as they come, each with its time on the clock of the run; running the function again starts it again
+/// (io.md 5).
+pub fn run(ui: &mut egui::Ui, shown: &Shown, values_shown: bool, panel: &RunPanel<'_>, tab: &mut RunTab) -> Option<Asked> {
+    ui.horizontal(|ui| {
+        ui.selectable_value(tab, RunTab::Run, "Run");
+        let lines = panel.console.lines.len();
+        let label = if lines == 0 { "Console".to_owned() } else { format!("Console ({lines})") };
+        ui.selectable_value(tab, RunTab::Console, label);
+    });
+    ui.separator();
+    match tab {
+        RunTab::Run => run_body(ui, shown, values_shown, panel),
+        RunTab::Console => {
+            console(ui, shown.function.is_some(), panel.said.is_some(), panel.console);
+            None
+        }
+    }
+}
+
+/// The tab `Console`: a row for each line where it is shown, its time then its text, in the font of code, and what the run did not
+/// keep.
+fn console(ui: &mut egui::Ui, function: bool, ran: bool, console: &Console) {
+    if !function {
+        ui.label(RichText::new("No function shown").weak());
+        return;
+    }
+    if console.is_empty() {
+        let said = if ran { "This run wrote no line with console.write_line" } else { "No run of this function yet" };
+        ui.label(RichText::new(said).weak());
+        return;
+    }
+    // Up to 10,000 lines: only the rows in view are laid out, each frame.
+    let count = console.row_count();
+    let height = ui.text_style_height(&egui::TextStyle::Monospace);
+    let scroll = egui::ScrollArea::vertical().auto_shrink([false, false]).stick_to_bottom(true);
+    scroll.show_rows(ui, height, count + usize::from(console.more > 0), |ui, shown| {
+        let spacing = ui.spacing().item_spacing.y;
+        egui::Grid::new("ide-console").num_columns(2).spacing([12.0, spacing]).show(ui, |ui| {
+            for (time, text) in (shown.start..shown.end.min(count)).filter_map(|index| console.row(index)) {
+                let time = time.map(crate::console::time_text).unwrap_or_default();
+                ui.label(RichText::new(time).monospace().weak());
+                ui.label(RichText::new(text).monospace());
+                ui.end_row();
+            }
+        });
+        if console.more > 0 && shown.end > count {
+            let more = format!("{} more line{} not kept", console.more, if console.more == 1 { "" } else { "s" });
+            ui.label(RichText::new(more).color(ui.visuals().warn_fg_color));
+        }
+    });
+}
+
 /// `Run`: what the runs of the window run on, among `simulations` (ide.md 4), the trace of the function shown and how its
 /// run ended (the bar of the viewer of M0v, as a panel); `said`, the run of that function that the window started, going
 /// or ended.
-pub fn run(
-    ui: &mut egui::Ui,
-    shown: &Shown,
-    values_shown: bool,
-    said: Option<&RunSaid>,
-    on: &RunOn,
-    simulations: &[String],
-    hardware: bool,
-) -> Option<Asked> {
+fn run_body(ui: &mut egui::Ui, shown: &Shown, values_shown: bool, panel: &RunPanel<'_>) -> Option<Asked> {
+    let &RunPanel { said, on, simulations, hardware, .. } = panel;
     let mut asked = None;
     ui.horizontal(|ui| {
         ui.label("Run on");

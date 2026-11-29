@@ -240,7 +240,7 @@ pub struct CommandLog {
 
 /// A text of the report: its first 1,000 code points when it is kept (commands.md 5), with its whole length, so that what a
 /// program sends cannot grow the memory of the run beyond `--max-memory`.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LogText {
     pub kept: String,
     /// In code points.
@@ -254,6 +254,59 @@ pub struct LogText {
 pub const KEPT_ENTRIES: usize = 1000;
 /// How much of a text the report shows (commands.md 5).
 pub const KEPT_TEXT: usize = 1000;
+
+/// How many lines of the console the report keeps (decision of the owner, 2026-11-29), within the budget of the run (commands.md 7, `console`): the
+/// lines after them are counted, not kept.
+pub const CONSOLE_LINES: usize = 10_000;
+
+/// One line that a program wrote with `console.write_line` (io.md 5): when, on the clock of the run, and its text as given, cut as
+/// a string is (commands.md 5).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ConsoleLine {
+    /// Nanoseconds on the clock of the run.
+    pub at: i64,
+    pub text: LogText,
+}
+
+/// What the console kept of a run for the report (commands.md 7, `console`): the start of what the program wrote, in order, then
+/// a count. A line costs its text, at most four bytes a code point kept, and 64 bytes from the budget of the run.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ConsoleLines {
+    /// Shared, so that what a run kept is given to each `run.status` without a copy: a line pushed while a copy is held
+    /// copies once.
+    pub lines: std::sync::Arc<Vec<ConsoleLine>>,
+    /// Lines counted, not kept: past [`CONSOLE_LINES`], or the first that did not fit the budget and every one after it.
+    pub more: u64,
+}
+
+impl ConsoleLines {
+    /// Keeps the line, or counts it.
+    pub fn push(&mut self, budget: &LogBudget, at: i64, text: &str) {
+        let written = Written::Text(text);
+        if self.more > 0 || self.lines.len() >= CONSOLE_LINES || !budget.take(written.cost().saturating_add(64)) {
+            self.more = self.more.saturating_add(1);
+            return;
+        }
+        std::sync::Arc::make_mut(&mut self.lines).push(ConsoleLine { at, text: written.kept() });
+    }
+
+    /// Whether the program wrote nothing (the report has no `console` then).
+    pub fn is_empty(&self) -> bool {
+        self.lines.is_empty() && self.more == 0
+    }
+
+    /// Adds what another run of a library kept, after these lines.
+    pub fn append(&mut self, other: ConsoleLines) {
+        let more = self.more.saturating_add(other.more);
+        if self.lines.is_empty() {
+            // The one library that writes the console: its lines are taken as they are, without a copy.
+            self.lines = other.lines;
+        } else {
+            std::sync::Arc::make_mut(&mut self.lines).extend(other.lines.iter().cloned());
+        }
+        self.more = more;
+    }
+}
 
 /// What a library gives the log of a resource: a text, or bytes, which the log writes as text when they are UTF-8 without
 /// control characters other than `\r`, `\n` and `\t`, else in hexadecimal (io.md 6).
@@ -533,6 +586,11 @@ pub trait LibraryRun: Send {
     /// What it kept of the values it was given, for the report.
     fn logs(&self) -> Logs {
         Logs::default()
+    }
+    /// The lines it kept of the console of the program so far (`console`, io.md 5), for the report and for `run.status`: asked
+    /// again as the run goes. None by default.
+    fn console(&self) -> ConsoleLines {
+        ConsoleLines::default()
     }
 }
 

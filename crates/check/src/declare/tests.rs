@@ -663,6 +663,20 @@ fn an_external_function_has_an_err_output() {
     assert!(checked.libraries.first().unwrap().functions.get(&names.intern("f")).unwrap().external);
 }
 
+/// `libs/console/README.md`: `console.write_line` cannot fail, so it has no output, and no `err`. An `extern rust` function with no
+/// output at all is accepted; any other external function, and an `extern rust` one with outputs but no `err`, is not (R-13).
+#[test]
+fn an_extern_rust_function_without_outputs_needs_no_err() {
+    let text = |interface: &str, outputs: &str| {
+        let text = format!("extern {interface}(crate: \"c\", function: \"f\")\nfn f() -> ({outputs})");
+        codes(&[("f.lcf", &text)])
+    };
+    assert_eq!(text("rust", ""), NOTHING);
+    assert_eq!(text("rust", "x: i32"), ["LC4005"]);
+    assert_eq!(text("rust", "err: error"), NOTHING);
+    let python = codes(&[("f.lcf", "extern python(module: \"m\", function: \"f\")\nfn f() -> ()")]);
+    assert_eq!(python, ["LC4005"]);
+}
 #[test]
 fn what_comes_with_a_later_milestone() {
     assert_eq!(function("<T: Number>(a: T) -> (b: T)"), ["LC4006"]);

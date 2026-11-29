@@ -54,6 +54,7 @@ mod block;
 pub mod catalog;
 mod clipboard;
 mod connect;
+mod console;
 pub mod host;
 mod insert;
 pub mod keys;
@@ -67,6 +68,7 @@ pub mod text;
 mod types;
 mod values;
 
+pub use console::{Console, RunTab};
 pub use host::{Host, LastStep, Reply, Snapshot};
 pub use pane::Pane;
 pub use running::RunOn;
@@ -406,6 +408,8 @@ pub struct Ide {
     loaders: bool,
     /// How the last run the window started of each function ended, for the `Run` panel.
     outcomes: HashMap<String, running::Outcome>,
+    /// The tab of the panel `Run` that is shown (ide.md 4); not kept between two launches.
+    run_tab: RunTab,
     /// The copies sent, until their text comes (notation 2.6).
     copying: Vec<clipboard::Copying>,
     /// The pastes sent, by function: the nodes pasted are selected once done.
@@ -507,6 +511,7 @@ impl Ide {
             types: None,
             selecting: Vec::new(),
             running: None,
+            run_tab: RunTab::default(),
             now: 0.0,
             loaders: false,
             outcomes: HashMap::new(),
@@ -1361,10 +1366,23 @@ impl Ide {
                 self.outcomes.insert(function, outcome);
             }
             running::Heard::Failed(message) => {
-                self.running = None;
-                self.outcomes.insert(function.clone(), running::Outcome { said: format!("Failed: {message}"), unrecorded: false });
+                // The lines heard before stay in the tab `Console`.
+                let console = self.running.take().map(running::Running::into_console).unwrap_or_default();
+                let outcome = running::Outcome { said: format!("Failed: {message}"), console, ..running::Outcome::default() };
+                self.outcomes.insert(function.clone(), outcome);
                 self.say(format!("Run {function}: {message}"));
             }
+        }
+    }
+
+    /// The lines of the run of `function` that the window started, going or ended, for the tab `Console` of `Run` (ide.md 4): a run
+    /// started again has its own, which starts empty. None for a function the window never ran.
+    pub fn console_of(&self, function: Option<&str>) -> &Console {
+        static NONE: std::sync::LazyLock<Console> = std::sync::LazyLock::new(Console::default);
+        let Some(function) = function else { return &NONE };
+        match &self.running {
+            Some(running) if running.function == function => running.console(),
+            _ => self.outcomes.get(function).map_or(&*NONE, |outcome| &outcome.console),
         }
     }
 
@@ -3328,7 +3346,12 @@ impl Content<'_> {
                 } else {
                     (running::RunOn::NoSimulation, [].as_slice())
                 };
-                panels::run(ui, focused, self.ide.settings.values_shown, said.as_ref(), &on, files, self.ide.reaches_hardware)
+                let console = self.ide.console_of(focused.function.as_deref());
+                let run = panels::RunPanel { said: said.as_ref(), on: &on, simulations: files, hardware: self.ide.reaches_hardware, console };
+                let mut tab = self.ide.run_tab;
+                let asked = panels::run(ui, focused, self.ide.settings.values_shown, &run, &mut tab);
+                self.ide.run_tab = tab;
+                asked
             }
             Pane::Start => {
                 if let Some(chosen) = self.ide.start_page(ui, self.start) {

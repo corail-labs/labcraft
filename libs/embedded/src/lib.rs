@@ -16,6 +16,7 @@
 use std::borrow::Cow;
 
 use labcraft_check::{Content, LibrarySource, Origin, SourceFile};
+pub use labcraft_console::{Console, Sink};
 
 /// A `.lcf` or `.lct` file of a library, as it is stored.
 #[derive(Debug)]
@@ -61,13 +62,21 @@ pub fn shipped() -> labcraft_engine::Shipped {
 }
 
 /// Every native library shipped with LabCraft (`docs/architecture.md`, 10.6), in one list for what gives a session its
-/// libraries: `labcraft-cli` (`run` and `mcp`), the harness and the fuzz targets; the IDE and the web host give none yet.
-/// `visa`, `net`, `serial` and `results_log` (the native library of the examples). No crate of `crates/` may hold it (`cargo xtask libs`), so it is here, beside the declarations it goes with.
+/// libraries: `labcraft-cli` (`run` and `mcp`), the harness, the fuzz targets and the IDE; the web host gives none yet.
+/// `visa`, `net`, `serial`, `console` and `results_log` (the native library of the examples). No crate of `crates/` may hold it (`cargo xtask libs`), so it is here, beside the declarations it goes with.
+/// Its `console` keeps the lines for the report alone, which is what `labcraft-cli mcp`, the IDE and the harness want;
+/// [`natives_with`] gives it the body of a host that shows them as they come (`labcraft-cli run`).
 pub fn natives() -> Vec<std::sync::Arc<dyn labcraft_runtime::native::NativeLibrary>> {
+    natives_with(Console::new())
+}
+
+/// [`natives`], with the `console` that a host made: its lines go to the sink of that host as they come, and to the report.
+pub fn natives_with(console: Console) -> Vec<std::sync::Arc<dyn labcraft_runtime::native::NativeLibrary>> {
     vec![
         std::sync::Arc::new(labcraft_visa::Visa),
         std::sync::Arc::new(labcraft_net::Net),
         std::sync::Arc::new(labcraft_serial::Serial),
+        std::sync::Arc::new(console),
         std::sync::Arc::new(labcraft_results_log::ResultsLog),
     ]
 }
@@ -104,7 +113,7 @@ mod tests {
     #[test]
     fn the_libraries_are_those_of_the_folder() {
         let names: Vec<&str> = LIBRARIES.iter().map(|library| library.name).collect();
-        assert_eq!(names, ["net", "scpi", "serial", "visa", "visa.sim"]);
+        assert_eq!(names, ["console", "net", "scpi", "serial", "visa", "visa.sim"]);
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
         for library in LIBRARIES {
             let on_disk: BTreeSet<String> = std::fs::read_dir(root.join(library.folder()))
@@ -141,7 +150,7 @@ mod tests {
     #[test]
     fn every_native_library_is_given() {
         let names: Vec<String> = natives().iter().map(|native| native.name().to_owned()).collect();
-        assert_eq!(names, ["visa", "net", "serial", "results_log"]);
+        assert_eq!(names, ["visa", "net", "serial", "console", "results_log"]);
     }
 
     #[test]

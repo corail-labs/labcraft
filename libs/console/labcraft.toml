@@ -1,0 +1,9 @@
+# The library console shipped with LabCraft: the text output of a program (M4, docs/io.md); the declaration here, the native
+# body in its Rust crate, which each host completes with the place its user looks (stderr, the tab Console).
+name = "console"
+version = "0.1.0"
+description = "Lines of text that a program writes, to follow what it does while it runs"
+dependencies = []
+always = []
+resources = []
+categories = []

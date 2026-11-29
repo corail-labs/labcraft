@@ -395,7 +395,8 @@ fn spectrum(samples: [f64[V]], rate: f64[Hz]) -> (magnitude: [f64[V]], err: erro
 
 - **The declaration is the contract.** Types are converted and checked at the boundary, at run
   time. Units cannot be: the declaration asserts them, like `core.with_unit`.
-- **An `err` output is required** (R-13): missing library, exception, timeout.
+- **An `err` output is required** (R-13): missing library, exception, timeout. One exception: an `extern rust` function with no
+  output at all, which cannot fail and has no `err` to give (`console.write_line`, [io.md](io.md) 5).
 - An external function does not exist in the browser (D-22): error at edit time for the web
   target, except a `rust` function whose crate is built for WebAssembly (the simulator of `visa`).
 
@@ -2247,7 +2248,7 @@ What the grammar alone does not say:
 | R-10 | **A `handle` always has a `_` branch** (7.3). |
 | R-11 | **One variadic parameter** per function; it follows all required parameters and precedes all parameters with a default value, which are wired by name only (5.4). Without a variadic parameter, a positional argument can wire a parameter with a default value. A variadic parameter takes positional arguments only. |
 | R-12 | **The `string.format` template is a literal**, written on the node; its fields and the named arguments match exactly, and a field is `{name}` or `{name:format}` (5.4). |
-| R-13 | **An external function has no body and has an output `err: error`** (4.1), with that type written as such: an alias of `error` does not do. |
+| R-13 | **An external function has no body and has an output `err: error`** (4.1), with that type written as such: an alias of `error` does not do. An `extern rust` function with no output at all, which cannot fail, has none (`console.write_line`). |
 | R-14 | **An icon is valid**: grid written `32` in v0, `path` strings conforming to the SVG path syntax, numbers without a unit, a radius or a size above zero, `accent` token of the visual notation (section 8) but `select.stroke` and `node.active`, at most 256 shapes, and 4 096 segments and 64 KiB of path in all; a shape that leaves the grid gives a warning; an icon that is not valid is not drawn, its calls show the label (11.1). |
 | R-15 | **`after:` is the order input of every call** (5.3): it takes a value, a label (`after: #beep`) or a parenthesized list of values and labels (`after: (#beep, e2)`), never a literal, and only once in a call. It counts as a named argument, so a positional one cannot follow it. A variant construction has it too. No parameter is named `after`, nor an argument of a function type. |
 | R-16 | **A call alone is a statement** (`#beep: sound.beep()`, label optional): it binds none of the outputs of the node, and is meant for a function without outputs. If the function has an `err` output, the warning of 7.5 applies. A variant construction can stand alone in the same way. |

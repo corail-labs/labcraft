@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "kit/*", "apps/*", "libs/embedded", "libs/net", "libs/serial", "libs/visa", "examples/results_log", "tests/harness", "xtask"]
+members = ["crates/*", "kit/*", "apps/*", "libs/console", "libs/embedded", "libs/net", "libs/serial", "libs/visa", "examples/results_log", "tests/harness", "xtask"]
 
 [workspace.package]
 version = "0.5.0-dev"
@@ -26,6 +26,7 @@ labcraft-editor = { path = "crates/editor" }
 labcraft-ide = { path = "crates/ide" }
 labcraft-cli = { path = "apps/labcraft-cli" }
 labcraft-libs = { path = "libs/embedded" }
+labcraft-console = { path = "libs/console" }
 labcraft-net = { path = "libs/net" }
 labcraft-serial = { path = "libs/serial" }
 labcraft-visa = { path = "libs/visa" }

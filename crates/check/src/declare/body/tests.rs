@@ -898,7 +898,6 @@ fn a_hole_is_an_input_not_wired() {
 /// Spec 5.1: a hole belongs in a body; in an argument of `extern` or of an element of the panel it is `LC2101` too.
 #[test]
 fn a_hole_outside_a_body_is_an_error() {
-    // `LC4005`: a project does not run its own `extern rust` yet; what matters here is the hole.
     assert!(in_file("extern rust(crate: ?, function: \"f\")\nfn f() -> ()").contains(&"LC2101"));
     assert_eq!(in_file("fn f(x: f64) -> () {}\n\npanel {\n    control x: numeric(label: ?)\n}"), ["LC2101"]);
 }

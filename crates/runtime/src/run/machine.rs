@@ -22,7 +22,7 @@ use super::{
 use crate::convert::{Env, constant, read};
 use crate::fault::{Fault, FaultCode};
 use crate::json::Describe;
-use crate::native::{CallContext, CallId, HandleInfo, Job, Key, LibraryRun, LogBudget, Mode, NativeOutcome, Start, Step};
+use crate::native::{CallContext, CallId, ConsoleLines, HandleInfo, Job, Key, LibraryRun, LogBudget, Mode, NativeOutcome, Start, Step};
 use crate::pool::Work;
 use crate::value::{ErrorData, Handle, Origin, Place, Value};
 
@@ -576,7 +576,7 @@ impl<'p, 'o> Machine<'p, 'o> {
                 self.wake_sleepers();
             }
             if self.control.wants_progress() {
-                let progress = Progress { clock: self.now, opened: self.opened.len(), loops: self.loops_going() };
+                let progress = Progress { clock: self.now, opened: self.opened.len(), loops: self.loops_going(), console: self.console() };
                 self.control.progress(progress);
             }
             if let Some(ticket) = self.ready.pop() {
@@ -966,6 +966,7 @@ impl<'p, 'o> Machine<'p, 'o> {
             }
         }
         instruments.sort_by(|a, b| a.resource.cmp(&b.resource));
+        let console = self.console();
         // The settings in the order they applied, then those that never did: `set` after the end, and `run.set_element`
         // given as the run ended.
         let mut panel = std::mem::take(&mut self.applied);
@@ -988,10 +989,22 @@ impl<'p, 'o> Machine<'p, 'o> {
             resources,
             instruments,
             logs,
+            console,
             panel,
             nodes: self.nodes_run,
             held: self.memory.held(),
         }
+    }
+
+    /// What the libraries of the run kept of the console so far, in the order of the libraries.
+    fn console(&self) -> ConsoleLines {
+        let mut lines = ConsoleLines::default();
+        for slot in &self.natives {
+            if let Ok(kept) = catch_unwind(AssertUnwindSafe(|| slot.run.console())) {
+                lines.append(kept);
+            }
+        }
+        lines
     }
 
     // Faults -------------------------------------------------------------------------------------------------------------

@@ -27,6 +27,7 @@ const TABLE: &[(&str, Class)] = &[
     ("labcraft-diagram", Class::Layer(5)),
     ("labcraft-interop", Class::Layer(5)),
     ("labcraft-engine", Class::Layer(6)),
+    ("labcraft-console", Class::Layer(6)),
     ("labcraft-net", Class::Layer(6)),
     ("labcraft-serial", Class::Layer(6)),
     ("labcraft-visa", Class::Layer(6)),

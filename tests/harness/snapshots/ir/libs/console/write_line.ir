@@ -1,0 +1,2 @@
+fn console.write_line(text: string) -> ()
+  native write_line

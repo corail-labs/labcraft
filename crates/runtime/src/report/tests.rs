@@ -517,3 +517,67 @@ fn settings_that_do_not_fit_are_counted_within_the_room() {
     assert!(super::settings(&mut out, &log, 0, 40, false));
     assert_eq!(out, r#","truncated":true,"settings_more":1"#, "35 bytes and two to close: 37, within 40");
 }
+
+/// commands.md 7, `console`: `{ "lines": [{ "t_ms": 12.5, "text": "T = 23.5" }], "truncated": false }`, in order; the field is
+/// absent when the run wrote none; past the lines kept, `truncated` is true and `more` counts them; a text past 1,000 code points
+/// is cut as a string is (commands.md 5). Each expected text is written by hand from those rules: 12.5 ms is 12,500,000 ns.
+#[test]
+fn the_console_is_a_field_of_lines_with_their_times() {
+    use crate::native::{ConsoleLine, ConsoleLines, LogText};
+    let mut names = Interner::new();
+    let (checked, program) = checked(&[("f.lcf", "labcraft 1\n\nfn f() -> (x: i32) {\n    x = 1\n}\n")], &mut names);
+    let given = Run {
+        program: &program,
+        names: &names,
+        files: &checked.files,
+        natives: &[],
+        inputs: vec![],
+        settings: Settings::default(),
+        context: Context::default(),
+    };
+    let mut end = run(given, &mut Still, &mut Unobserved);
+    let text = report_of(&end, &checked, &program, &names);
+    assert!(!text.contains("\"console\""), "absent when the run wrote none: {text}");
+    let line = |at: i64, text: &str| ConsoleLine { at, text: LogText { kept: text.to_owned(), length: text.chars().count() as u64, hex: false } };
+    end.console = ConsoleLines { lines: vec![line(12_500_000, "T = 23.5"), line(13_000_000, "x\ny \"q\"")].into(), more: 0 };
+    let text = report_of(&end, &checked, &program, &names);
+    assert!(text.contains(r#","console":{"lines":[{"t_ms":12.5,"text":"T = 23.5"},{"t_ms":13.0,"text":"x\ny \"q\""}],"truncated":false}"#), "{text}");
+    // Lines counted, not kept: `more` after `truncated`.
+    end.console.more = 3;
+    let text = report_of(&end, &checked, &program, &names);
+    assert!(text.contains(r#"}],"truncated":true,"more":3}"#), "{text}");
+    assert!(text.ends_with(",\"truncated\":true}"), "the report says it left something out: {text}");
+    // A text of 1,500 code points is kept as its first 1,000 with its length.
+    let head = "é".repeat(1000);
+    end.console = ConsoleLines { lines: vec![ConsoleLine { at: 0, text: LogText { kept: head.clone(), length: 1500, hex: false } }].into(), more: 0 };
+    let text = report_of(&end, &checked, &program, &names);
+    assert!(text.contains(&format!(r#""text":{{"$len":1500,"$head":"{head}"}}"#)), "{text}");
+}
+
+/// commands.md 4 and 7: a run going gives the lines so far in its report, `console` as it is in the final one.
+#[test]
+fn a_run_going_gives_the_lines_so_far() {
+    use crate::native::{ConsoleLine, ConsoleLines, LogText};
+    use crate::run::Progress;
+    let mut names = Interner::new();
+    let (checked, program) = checked(&[("f.lcf", "labcraft 1\n\nfn f() -> (x: i32) {\n    x = 1\n}\n")], &mut names);
+    let of = ReportOf {
+        run: "r1",
+        program: &program,
+        names: &names,
+        files: &checked.files,
+        natives: &[],
+        real_ms: 0,
+        real_time: true,
+        check: &Whole("{}"),
+        trace: None,
+        limit: RESULT_MAX,
+    };
+    let none = super::running(&Progress::default(), &of);
+    assert!(!none.contains("console"), "{none}");
+    let line = ConsoleLine { at: 2_000_000, text: LogText { kept: "hello".to_owned(), length: 5, hex: false } };
+    let progress = Progress { console: ConsoleLines { lines: vec![line].into(), more: 0 }, ..Progress::default() };
+    let text = super::running(&progress, &of);
+    assert!(text.contains(r#""status":"running""#), "{text}");
+    assert!(text.contains(r#","console":{"lines":[{"t_ms":2.0,"text":"hello"}],"truncated":false},"check""#), "{text}");
+}

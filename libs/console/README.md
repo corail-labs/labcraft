@@ -1,7 +1,7 @@
 # `console`: the text output of a program
 
-*Status: specified for release 0.5.0 (M4, [docs/io.md](../../docs/io.md), section 5), not built yet: its declaration
-and its crate `labcraft-console` come with its Rust.*
+*Status: built for release 0.5.0 (M4, [docs/io.md](../../docs/io.md), section 5): its declaration is `write_line.lcf`, its
+crate `labcraft-console`.*
 
 `console` lets a program write lines of text, to follow what it does while it runs: the value read from a board, the
 step of a test, a frame sent. Its one function is native (`extern rust`, spec 4.1), and each host gives its own body,
@@ -13,7 +13,19 @@ always the report of the run (io.md 5, "The console").
 fn console.write_line(text: string) -> ()
 ```
 
-- It has no `err` and never fails: a line written after an error is still written. It needs no consent.
-- The report keeps the lines in its field `console` ([commands.md](../../docs/commands.md) 7), each with its time on
-  the clock of the run, within the bounds of the report.
+- It has no `err` and never fails: a line written after an error is still written. It needs no consent. A function
+  with no output at all is the one case where an `extern rust` declaration has no `err` (spec 4.1, R-13).
+- The report keeps the lines in its field `console` ([commands.md](../../docs/commands.md) 7), each with its time on the
+  clock of the run, within the bounds of the report: 10,000 lines at most, the rest counted in `more`.
 - Reading a line typed by the human is not in 0.5.0.
+
+## The bodies of the hosts
+
+The crate holds the part every host shares: it keeps the lines for the report (a run going gives those so far to
+`run.status`), and gives each one, as it is written, to the `Sink` that the host chose when it made `Console`.
+
+| Host | Body |
+|---|---|
+| `labcraft-cli run` | A sink that writes each line to stderr, `--json` too; a `\n` in a text starts another line there, and on a terminal a tab stays a tab and every other control character shows as an escape (io.md 5, cli.md 4.1) |
+| `labcraft-cli mcp` | No sink: stdout carries the protocol, so the lines are in the report, and `run.status` gives those so far |
+| The IDE | No sink: the tab `Console` reads the field `console` of each `run.status` it asks for (ide.md 4) |

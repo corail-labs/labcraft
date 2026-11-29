@@ -1,0 +1,5 @@
+labcraft 1
+
+/// Writes a line of text to the console of the host and to the report of the run. It never fails and needs no consent.
+extern rust(crate: "labcraft-console", function: "write_line")
+fn write_line(text: string) -> ()

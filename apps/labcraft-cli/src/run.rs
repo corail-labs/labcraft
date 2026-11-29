@@ -10,7 +10,8 @@ use std::io::{IsTerminal as _, Write as _};
 use std::path::Path;
 use std::process::ExitCode;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
+use std::sync::{Mutex, MutexGuard, PoisonError, mpsc};
 
 use labcraft_engine::runs::{CommandLine, Outside};
 use labcraft_engine::workspace::Workspace;
@@ -106,12 +107,18 @@ fn on_interrupt(runs: &Runs) -> Arc<AtomicU32> {
 pub fn run(options: &RunOptions) -> Result<ExitCode, String> {
     let current = Disk.current().and_then(|current| std::fs::canonicalize(current).ok());
     let current = current.as_deref();
+    // The width of the line of progress on stderr, which a line of the console clears before it writes (io.md 5).
+    // Held while the line of progress is written and its width kept, so that a line of the console never comes between.
+    let progress_width = Arc::new(Mutex::new(0_usize));
+    let stderr = ToStderr::start(Arc::clone(&progress_width));
+    let (to_stderr, waiting) = (stderr.to.clone(), Arc::clone(&stderr.waiting));
+    let console = crate::Console::with_sink(Arc::new(stderr));
     let config = Config {
         root: options.folder.clone(),
         lib_paths: options.lib_paths.clone(),
         limits: options.limits.clone(),
         shipped: crate::shipped(),
-        natives: crate::natives(),
+        natives: crate::natives_with(console),
         clock: Arc::new(crate::clock::Real::new()),
         process: std::process::id(),
     };
@@ -147,7 +154,6 @@ pub fn run(options: &RunOptions) -> Result<ExitCode, String> {
         Err(error) => return Err(error.message),
     };
     let progress = !options.json && std::io::stderr().is_terminal();
-    let mut shown_width = 0;
     while report.get("status").and_then(Json::as_str) == Some("running") {
         match presses.load(Ordering::SeqCst) {
             0 => {}
@@ -158,20 +164,139 @@ pub fn run(options: &RunOptions) -> Result<ExitCode, String> {
             }
         }
         if progress {
-            shown_width = show_progress(&report, shown_width);
+            let mut width = held(&progress_width);
+            *width = show_progress(&report, *width);
         }
         report = match runs.execute(session.workspace(), session.root(), "run.wait", &json!({ "wait": EVERY })) {
             Ok(report) => report,
             Err(error) => return Ok(internal_failure(options, &error.message)),
         };
     }
-    if shown_width > 0 {
-        let _ = write!(std::io::stderr(), "\r{}\r", " ".repeat(shown_width));
+    ToStderr::flush(&to_stderr, &waiting);
+    // Only a terminal has a line of progress: on a pipe nobody reads, the thread of the console may hold the width forever.
+    if progress {
+        let shown_width = std::mem::take(&mut *held(&progress_width));
+        if shown_width > 0 {
+            let _ = write!(std::io::stderr(), "\r{}\r", " ".repeat(shown_width));
+        }
     }
     let texts = report.get("run").and_then(Json::as_str).and_then(|id| runs.output_texts(id)).unwrap_or_default();
     labcraft_engine::runs::let_go();
     drop(session);
     Ok(answer(options, &report, &texts))
+}
+
+/// How many bytes of lines may wait for stderr: past them a line is dropped (io.md 5), so that a stderr that nobody reads, or
+/// reads slowly, never holds the run back.
+const WAITING: usize = 16 * 1024 * 1024;
+
+/// What the thread that writes stderr is given.
+enum Out {
+    Line(String),
+    /// Answered once every line before it is written.
+    Flushed(mpsc::Sender<()>),
+}
+
+/// The body of `console` for the command line (`docs/io.md`, section 5): each line of the program on stderr as it comes, since
+/// stdout carries only the report, with `--json` too. A `\n` in a text starts another line. When stderr is a terminal, what a
+/// line could hide there (an escape sequence, a `\r`) shows as an escape, as the human-readable form does (cli.md 4.1), a tab
+/// excepted (io.md 5); a pipe gets the
+/// text as given. A thread of its own writes them: the run never waits for stderr, and a line that finds [`WAITING`] bytes
+/// waiting, or a closed stderr, is dropped.
+struct ToStderr {
+    terminal: bool,
+    to: mpsc::Sender<Out>,
+    waiting: Arc<AtomicUsize>,
+}
+
+impl ToStderr {
+    /// Starts the thread that writes stderr; `progress`, the width of the line of progress, cleared before a line.
+    fn start(progress: Arc<Mutex<usize>>) -> ToStderr {
+        let (to, from) = mpsc::channel::<Out>();
+        let waiting = Arc::new(AtomicUsize::new(0));
+        let written = Arc::clone(&waiting);
+        // A thread that does not start drops every line: the report still keeps them.
+        let _ = std::thread::Builder::new().name("console".to_owned()).spawn(move || {
+            for out in from {
+                match out {
+                    Out::Line(text) => {
+                        let mut progress = held(&progress);
+                        let width = std::mem::take(&mut *progress);
+                        let mut stderr = std::io::stderr().lock();
+                        if width > 0 {
+                            let _ = write!(stderr, "\r{}\r", " ".repeat(width));
+                        }
+                        let _ = stderr.write_all(text.as_bytes());
+                        let _ = stderr.flush();
+                        written.fetch_sub(text.len(), Ordering::SeqCst);
+                    }
+                    Out::Flushed(done) => {
+                        let _ = done.send(());
+                    }
+                }
+            }
+        });
+        ToStderr { terminal: std::io::stderr().is_terminal(), to, waiting }
+    }
+
+    /// Waits for the lines still waiting, as long as stderr takes them: a stderr that took nothing for a second is left.
+    fn flush(to: &mpsc::Sender<Out>, waiting: &AtomicUsize) {
+        let (done, flushed) = mpsc::channel();
+        if to.send(Out::Flushed(done)).is_err() {
+            return;
+        }
+        let mut before = waiting.load(Ordering::SeqCst);
+        loop {
+            match flushed.recv_timeout(std::time::Duration::from_secs(1)) {
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    let now = waiting.load(Ordering::SeqCst);
+                    if now >= before {
+                        return;
+                    }
+                    before = now;
+                }
+                _ => return,
+            }
+        }
+    }
+}
+
+/// One line of the console as a terminal shows it (io.md 5): a tab stays a tab, for a table that the program aligns; every other
+/// control character shows as an escape (cli.md 4.1).
+fn on_terminal(out: &mut String, line: &str) {
+    for (index, part) in line.split('\t').enumerate() {
+        if index > 0 {
+            out.push('\t');
+        }
+        out.push_str(&labcraft_types::printed::printable_line(part));
+    }
+}
+
+/// The width of the line of progress, held: a panic elsewhere leaves a width, which is still right.
+fn held(width: &Mutex<usize>) -> MutexGuard<'_, usize> {
+    width.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+impl crate::Sink for ToStderr {
+    fn line(&self, _at: i64, text: &str) {
+        let mut out = String::new();
+        for line in text.split('\n') {
+            if self.terminal {
+                on_terminal(&mut out, line);
+            } else {
+                out.push_str(line);
+            }
+            out.push('\n');
+        }
+        let size = out.len();
+        if self.waiting.fetch_add(size, Ordering::SeqCst).saturating_add(size) > WAITING {
+            self.waiting.fetch_sub(size, Ordering::SeqCst);
+            return;
+        }
+        if self.to.send(Out::Line(out)).is_err() {
+            self.waiting.fetch_sub(size, Ordering::SeqCst);
+        }
+    }
 }
 
 /// Where the run is, on one line of stderr written again (cli.md 6.7); its width, to clear it.
@@ -388,5 +513,17 @@ fn loops_text(out: &mut String, loops: &Json) {
                 at["iteration"].as_u64().unwrap_or(0) + 1
             ),
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// io.md 5 and cli.md 4.1, by hand: a tab stays a tab; a `\r` (U+000D) and an escape (U+001B) show as Rust writes their
+    /// escapes, `\u{d}` and `\u{1b}`.
+    #[test]
+    fn on_a_terminal_a_tab_stays_and_every_other_control_shows_as_an_escape() {
+        let mut out = String::new();
+        super::on_terminal(&mut out, "a\tb\rc\u{1b}[2J");
+        assert_eq!(out, "a\tb\\u{d}c\\u{1b}[2J");
     }
 }

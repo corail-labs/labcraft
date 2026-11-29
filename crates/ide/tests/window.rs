@@ -29,11 +29,19 @@ struct Fake {
     memory: Arc<Memory>,
     /// The commands the window sent, in order.
     sent: RefCell<Vec<(String, Value)>>,
+    /// The answers of `run.start` and `run.status`, in order, when a test gives them: those of a run that writes to the console,
+    /// which no library of this session gives (the libraries are those of the apps).
+    scripted: RefCell<std::collections::VecDeque<Value>>,
 }
 
 impl Host for Fake {
     fn send(&self, id: &str, params: Value) -> Reply {
         self.sent.borrow_mut().push((id.to_owned(), params.clone()));
+        if matches!(id, "run.start" | "run.status")
+            && let Some(answer) = self.scripted.borrow_mut().pop_front()
+        {
+            return Reply::ready(Ok(answer));
+        }
         let mut session = self.session.borrow_mut();
         let result = session.execute(id, &params);
         session.look_at_trace();
@@ -89,7 +97,7 @@ fn fake_with(files: &[(&str, &str)]) -> Fake {
     session.with_window();
     session.open_on(Some("main".to_owned()));
     session.execute("view.open", &json!({ "folder": "." })).unwrap();
-    Fake { session: RefCell::new(session), memory, sent: RefCell::default() }
+    Fake { session: RefCell::new(session), memory, sent: RefCell::default(), scripted: RefCell::default() }
 }
 
 /// The fonts of the app: Hack everywhere, which the canvas needs under its own name.
@@ -2128,4 +2136,58 @@ fn f5_never_sends_a_simulation_file_gone() {
     assert!(sent.iter().all(|(id, _)| id != "run.start"), "{sent:?}");
     assert_eq!(*harness.state().ide.run_on(), labcraft_ide::RunOn::NoSimulation);
     assert!(harness.query_by_label_contains("is gone").is_some());
+}
+
+/// The lines of a run with `console.write_line`, as the report of `run.status` gives them (commands.md 7): `a` at 0 ms and `b`
+/// at 5 ms of the clock of the run.
+fn console_report(status: &str, lines: usize) -> Value {
+    let all = [json!({ "t_ms": 0.0, "text": "a" }), json!({ "t_ms": 5.0, "text": "b" })];
+    let mut report = json!({ "status": status, "run": "r1", "function": "answer", "clock": { "real_ms": 12.0 } });
+    if lines > 0 {
+        report["console"] = json!({ "lines": &all[..lines], "truncated": false });
+    }
+    report
+}
+
+/// ide.md 4, issue 236: the panel `Run` has a tab `Console`, with the lines of the run of the function shown, each with its time,
+/// as they come; running the function again empties it. Each expected row is worked out by hand from the reports given.
+#[test]
+fn the_console_tab_shows_the_lines_of_the_run_with_their_times_and_a_new_run_empties_it() {
+    for theme in ["light", "dark"] {
+        let mut harness = harness_with(fake(), prefs_with("appearance.theme", json!(theme)));
+        let answer = "labcraft 1\n\nuse core\n\nfn answer() -> (y: f64) {\n    y = core.add(1.0, 2.0)\n}\n";
+        harness.state().host.session.borrow_mut().execute("file.write", &json!({ "path": "answer.lcf", "text": answer })).unwrap();
+        run_in_palette(&mut harness, "view.show_function {\"function\": \"answer\"}");
+        harness.run_steps(4);
+        click_role(&mut harness, "Run", egui::accesskit::Role::Tab);
+        harness.run_steps(3);
+        // The run goes on with one line, then ends with both.
+        *harness.state().host.scripted.borrow_mut() =
+            [console_report("running", 0), console_report("running", 1), console_report("ok", 2)].into_iter().collect();
+        harness.key_press(Key::F5);
+        for _ in 0..200 {
+            harness.run_steps(2);
+            if harness.query_by_label_contains("Ended").is_some() {
+                break;
+            }
+        }
+        harness.run_steps(4);
+        assert!(harness.query_by_label_contains("Ended").is_some(), "the run ended");
+        harness.get_by_label("Console (2)").click();
+        harness.run_steps(3);
+        // Two rows, each with its time: `0 ms` and `a`, `5 ms` and `b`.
+        for label in ["0 ms", "a", "5 ms", "b"] {
+            assert!(harness.query_by_label(label).is_some(), "{label}");
+        }
+        shot(&mut harness, &format!("console-two-lines-{theme}"));
+        // The function runs again: the tab starts empty, and says so until a line comes.
+        *harness.state().host.scripted.borrow_mut() = [console_report("running", 0)].into_iter().collect();
+        harness.key_press(Key::F5);
+        harness.run_steps(6);
+        for label in ["a", "b"] {
+            assert!(harness.query_by_label(label).is_none(), "{label}: emptied by the new run");
+        }
+        assert!(harness.query_by_label("Console").is_some(), "no count when it holds no line");
+        shot(&mut harness, &format!("console-empty-{theme}"));
+    }
 }

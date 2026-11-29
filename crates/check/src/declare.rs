@@ -1025,7 +1025,7 @@ impl<'a> Pass<'a> {
                         icon: None,
                         terminals: None,
                         outline: None,
-                        ..self.declare_function(function.name, &function.signature, scope, None)
+                        ..self.declare_function(function.name, &function.signature, scope, None, false)
                     };
                     keep_the_first(&mut functions, function.name, declared, copy);
                 }
@@ -1035,7 +1035,13 @@ impl<'a> Pass<'a> {
                         icon: None,
                         terminals: None,
                         outline: None,
-                        ..self.declare_function(function.name, &function.signature, scope, Some(function.id))
+                        ..self.declare_function(
+                            function.name,
+                            &function.signature,
+                            scope,
+                            Some(function.id),
+                            self.names.resolve(function.language) == "rust",
+                        )
                     };
                     keep_the_first(&mut functions, function.name, declared, copy);
                 }
@@ -1122,7 +1128,9 @@ impl<'a> Pass<'a> {
     }
 
     /// `external` holds where the `extern` declaration is.
-    fn declare_function(&mut self, name: Name, signature: &'a Signature, scope: Scope<'a>, external: Option<Id>) -> DeclaredFunction {
+    /// `rust`: an `extern rust` function, which may have no outputs at all, as `console.write_line` has none: it cannot fail, so it has no
+    /// `err` to give (`libs/console/README.md`).
+    fn declare_function(&mut self, name: Name, signature: &'a Signature, scope: Scope<'a>, external: Option<Id>, rust: bool) -> DeclaredFunction {
         let scope = Scope { generic: !signature.generics.is_empty(), function: Some(self.names.resolve(name)), ..scope };
         if let Some(generic) = signature.generics.first() {
             self.error(
@@ -1157,7 +1165,7 @@ impl<'a> Pass<'a> {
                     matches!(&written.ty, TypeExpr::Named(named) if named.path.rest.is_empty() && self.names.resolve(named.path.first) == "error");
                 self.names.resolve(output.name) == "err" && (as_such || self.table.has_error(output.ty))
             });
-            if !has_err {
+            if !has_err && !(rust && signature.outputs.is_empty()) {
                 self.error(&scope, Code::Lc4005, "an external function has an output `err: error` (R-13)".to_owned(), id);
             }
         }

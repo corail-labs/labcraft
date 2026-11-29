@@ -10,6 +10,7 @@
 
 use serde_json::{Value, json};
 
+use crate::console::Console;
 use crate::host::{Host, Reply};
 
 /// How often the window asks how the run goes.
@@ -107,6 +108,8 @@ pub struct Running {
     pub started: f64,
     /// Whether it writes its trace (`Record values`).
     record: bool,
+    /// The lines the run wrote so far, as its last report gave them (io.md 5): empty when it starts.
+    console: Console,
 }
 
 /// What the window learns from the session at a frame.
@@ -121,13 +124,15 @@ pub enum Heard {
 }
 
 /// How a run the window started ended, for the `Run` panel.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Outcome {
     /// In a few words, then its outputs, one a line.
     pub said: String,
     /// It ran (it was not refused) and wrote no trace, since `Record values` was off: a trace on the disk is of an
     /// earlier run.
     pub unrecorded: bool,
+    /// The lines it wrote, for the tab `Console`.
+    pub console: Console,
 }
 
 impl Running {
@@ -140,12 +145,31 @@ impl Running {
         params.insert("trace".to_owned(), json!(trace));
         on.add_to(&mut params);
         let asked = host.send("run.start", Value::Object(params));
-        Running { function: function.to_owned(), run: None, asked: Some(asked), next: now, stop: false, started: now, record }
+        Running {
+            function: function.to_owned(),
+            run: None,
+            asked: Some(asked),
+            next: now,
+            stop: false,
+            started: now,
+            record,
+            console: Console::default(),
+        }
     }
 
     /// Asks to stop the run.
     pub fn stop(&mut self) {
         self.stop = true;
+    }
+
+    /// The lines the run wrote so far (io.md 5), for the tab `Console`.
+    pub fn console(&self) -> &Console {
+        &self.console
+    }
+
+    /// The lines the run wrote, once it is let go.
+    pub fn into_console(self) -> Console {
+        self.console
     }
 
     /// Whether stop was asked.
@@ -162,10 +186,18 @@ impl Running {
                 Ok(report) => report,
                 Err(error) => return Heard::Failed(error.message),
             };
+            // A report with no room left for the field `console` keeps the lines heard before: they only grow in a run.
+            if report.get("console").is_some() {
+                self.console = Console::of_report(&report);
+            }
             let status = report.get("status").and_then(Value::as_str);
             if status != Some("running") {
                 let ran = status.is_some_and(|status| status != "refused");
-                return Heard::Ended(Outcome { said: outcome(&report, &self.function), unrecorded: ran && !self.record });
+                return Heard::Ended(Outcome {
+                    said: outcome(&report, &self.function),
+                    unrecorded: ran && !self.record,
+                    console: std::mem::take(&mut self.console),
+                });
             }
             match report.get("run").and_then(Value::as_str) {
                 Some(run) => self.run = Some(run.to_owned()),
@@ -303,7 +335,7 @@ mod tests {
         assert_eq!(host.ids().len(), 2);
         // Asked at 0.7, its answer read at the frame after.
         assert_eq!(running.follow(&host, 0.7), Heard::Going);
-        assert_eq!(running.follow(&host, 0.8), Heard::Ended(Outcome { said: "Ended in 12 ms".to_owned(), unrecorded: true }));
+        assert_eq!(running.follow(&host, 0.8), Heard::Ended(Outcome { said: "Ended in 12 ms".to_owned(), unrecorded: true, ..Outcome::default() }));
     }
 
     #[test]
@@ -316,7 +348,10 @@ mod tests {
         assert_eq!(running.follow(&host, 0.0), Heard::Going);
         assert_eq!(host.ids(), ["run.start", "run.abort"]);
         assert!(!running.stopping());
-        assert_eq!(running.follow(&host, 0.0), Heard::Ended(Outcome { said: "Stopped in 2.5 s".to_owned(), unrecorded: false }));
+        assert_eq!(
+            running.follow(&host, 0.0),
+            Heard::Ended(Outcome { said: "Stopped in 2.5 s".to_owned(), unrecorded: false, ..Outcome::default() })
+        );
     }
 
     #[test]
@@ -324,11 +359,11 @@ mod tests {
         let host = Scripted::new(vec![Ok(json!({ "status": "ok" }))]);
         assert_eq!(
             Running::start(&host, "main", 0.0, false, &RunOn::NoSimulation).follow(&host, 0.0),
-            Heard::Ended(Outcome { said: "Ended".to_owned(), unrecorded: true })
+            Heard::Ended(Outcome { said: "Ended".to_owned(), unrecorded: true, ..Outcome::default() })
         );
         // Refused, it did not run: no trace is not for want of `Record values`.
         let host = Scripted::new(vec![Ok(json!({ "status": "refused" }))]);
-        let refused = Outcome { said: "Not run".to_owned(), unrecorded: false };
+        let refused = Outcome { said: "Not run".to_owned(), unrecorded: false, ..Outcome::default() };
         assert_eq!(Running::start(&host, "main", 0.0, false, &RunOn::NoSimulation).follow(&host, 0.0), Heard::Ended(refused));
         // Going, but with no id to follow it or stop it by.
         let host = Scripted::new(vec![Ok(json!({ "status": "running" }))]);
@@ -383,6 +418,39 @@ mod tests {
         let mut on = RunOn::RealHardware;
         Simulations::default().refresh(&host, 3, &mut on);
         assert_eq!(on, RunOn::RealHardware);
+    }
+
+    /// ide.md 4 and io.md 5, issue 236: the tab `Console` shows the lines of the run with their times as `run.status` gives them, the
+    /// lines so far while it goes and all of them when it ends; a run started again empties it. The reports are written by hand
+    /// from commands.md 7: 0 ms and 5 ms are the times of `a` and `b`.
+    #[test]
+    fn the_console_follows_the_lines_of_the_report_and_a_new_run_starts_it_again() {
+        let lines = |count: usize| {
+            let all = [json!({ "t_ms": 0.0, "text": "a" }), json!({ "t_ms": 5.0, "text": "b" })];
+            json!({ "lines": &all[..count], "truncated": false })
+        };
+        let host = Scripted::new(vec![
+            going("r1"),
+            Ok(json!({ "status": "running", "run": "r1", "console": lines(1) })),
+            Ok(json!({ "status": "ok", "console": lines(2) })),
+        ]);
+        let mut running = Running::start(&host, "main", 0.0, true, &RunOn::NoSimulation);
+        // Started: nothing written yet.
+        assert!(running.console().is_empty());
+        assert_eq!(running.follow(&host, 0.0), Heard::Going);
+        assert!(running.console().is_empty(), "a run that wrote nothing has no field");
+        // The first status: one line so far.
+        assert_eq!(running.follow(&host, 0.3), Heard::Going);
+        assert_eq!(running.follow(&host, 0.3), Heard::Going);
+        assert_eq!(running.console().rows(), [(Some(0.0), "a")]);
+        // The run ends: both lines, each with its time.
+        assert_eq!(running.follow(&host, 0.6), Heard::Going);
+        let Heard::Ended(outcome) = running.follow(&host, 0.6) else { panic!("the run ended") };
+        assert_eq!(outcome.console.rows(), [(Some(0.0), "a"), (Some(5.0), "b")]);
+        // Running the function again empties it.
+        let host = Scripted::new(vec![going("r2")]);
+        let again = Running::start(&host, "main", 1.0, true, &RunOn::NoSimulation);
+        assert!(again.console().is_empty());
     }
 
     #[test]
