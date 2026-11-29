@@ -174,6 +174,28 @@ not a file system (decision of the owner, 2026-11-19).
   with `.` (`.git/hooks/pre-commit`, `.labcraft/config.toml`), as the commands refuse such a path to an agent
   (commands.md 2): a run of an agent must not plant a hook that runs later, nor change the settings of the project.
   Reading is judged as writing: both reach the same files.
+- **Nor does an `--allow-path` folder cover the hidden names below it**, as a folder answered in the window does not
+  (section 4): a path under one needs an `--allow-path` that names that hidden folder, or a folder below it (decision
+  of the owner, 2026-11-29).
+- **Each call of `file` is judged as an open** (section 4, "The right is judged at the open"): `file` holds nothing
+  open, so every call looks at the rights and the answers again, and an answer forgotten reaches a run still going;
+  the window asks once per folder and per run (decision of the owner, 2026-11-29). `file.exists` on a path the run may
+  not read fails as the other calls do: `io.not_allowed` when consent is missing, `file.denied` when the system refuses
+  (decision of the owner, 2026-11-29).
+- **A path with no real form is refused to an agent without a question** (decision of the owner, 2026-11-29): one
+  whose `..` climbs from a part that does not exist, read from the text before Windows takes `..` from it, on every
+  system; one that goes through a link that leads nowhere in its middle. A link that leads nowhere as its last part is
+  taken by `exists`, `delete` and `rename` (either path) as the link itself, judged in its folder: inside the project,
+  no question, and `exists` gives `false, false`; the other calls, which would follow it (a write would make what it
+  leads to), are refused it without a question (decision of the owner, 2026-11-29). A path is under a hidden name
+  when its form as given (its `..` taken from the text) or its real form has one.
+- **Windows forms are refused to an agent from their text, before the system sees them** (decision of the owner,
+  2026-11-29): a name that Windows keeps for a device (`COM1`, `nul.txt`), a `:` in a name (a stream), `\\?\`, `\\.\`
+  and `\??\`, a path relative to the current folder of a drive (`C:`, `C:a.txt`), and a path of another machine
+  (`\\server\share`, `//server/share`, in any form): `io.not_allowed`, code 0, no question.
+- **`delete` and `rename` act on a link itself**, and an agent is judged on both the link and what it leads to; the
+  project folder itself is not inside for them: moving or removing it needs the consent of section 4 (decision of the
+  owner, 2026-11-29).
 - **A file is a resource without a handle** (spec 8.1): each call of `file` is atomic on its file within a run (two
   appends from two branches do not interleave), and a write replaces the file at once, so that a reader never sees
   half of it. Two calls that the program does not order, on one file, are its concern; `check` cannot see that two

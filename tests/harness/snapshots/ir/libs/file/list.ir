@@ -1,0 +1,2 @@
+fn file.list(folder: string, err: error = none) -> (files: [string], folders: [string], err: error)
+  native list  skip(err: 1)

@@ -1,0 +1,5 @@
+labcraft 1
+
+/// Creates the folder and those above it that are missing; one that exists already is no error.
+extern rust(crate: "labcraft-file", function: "create_folder")
+fn create_folder(path: string, err: error = none) -> (err: error)

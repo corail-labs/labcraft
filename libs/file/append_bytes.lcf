@@ -1,0 +1,5 @@
+labcraft 1
+
+/// Adds the bytes at the end of the file, all of them or nothing, creating the file if it does not exist.
+extern rust(crate: "labcraft-file", function: "append_bytes")
+fn append_bytes(path: string, data: bytes, err: error = none) -> (err: error)

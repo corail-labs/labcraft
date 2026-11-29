@@ -24,7 +24,7 @@ fn agent(allowed: Allowed) -> Context {
 fn category(outcome: &NativeOutcome) -> (&'static str, i64) {
     match outcome {
         NativeOutcome::Fail { category, code, .. } => (category, *code),
-        NativeOutcome::Outputs(_) => ("", -1),
+        NativeOutcome::Outputs(_) | NativeOutcome::Memory(_) => ("", -1),
     }
 }
 
@@ -266,4 +266,108 @@ fn an_answer_the_host_forgets_no_longer_holds_in_the_run() {
     assert!(answer(&context, &tcp).is_ok());
     host.0.store(false, Ordering::SeqCst);
     assert!(answer(&context, &tcp).is_err());
+}
+
+/// io.md 5 (decision of the owner, 2026-11-29): an `--allow-path` folder does not cover the hidden names below it, which
+/// need one that names the hidden folder itself, or a folder below it; a hidden name above the folder allowed is the
+/// human's choice, and covers what is below.
+#[test]
+fn allow_path_does_not_cover_the_hidden_names_below_it() {
+    let paths = ["/data", "/p/.git/hooks", "/home/u/.config/bench"].map(PathBuf::from).to_vec();
+    let context = agent(Allowed { paths, server: true, ..Allowed::default() });
+    for allowed in ["/data/runs/a.csv", "/data", "/p/.git/hooks/pre-commit", "/home/u/.config/bench/a.toml"] {
+        assert!(matches!(context.judge(&Reach::Path(PathBuf::from(allowed))), Judged::Allowed), "{allowed}");
+    }
+    for refused in ["/data/.git/config", "/data/runs/.cache/a", "/data/runs/.a.csv", "/p/.git/config", "/p/.git/hooks/.x"] {
+        let Judged::NotAllowed(outcome) = context.judge(&Reach::Path(PathBuf::from(refused))) else { panic!("{refused}") };
+        assert_eq!(category(&outcome), ("io.not_allowed", 0), "{refused}");
+    }
+}
+
+/// io.md 4 (decision of the owner, 2026-11-28): nor does an answer for a folder cover the hidden names below it. A refusal of
+/// `/data` holds for `/data/x.csv` with no question, and `/data/.git/config` asks its own; a question of `/data` that waits
+/// leaves one under a hidden name below it to ask the host, not to wait for that answer.
+#[test]
+fn an_answer_for_a_folder_does_not_cover_the_hidden_names_below_it() {
+    struct ByPath(AtomicUsize);
+    impl Consent for ByPath {
+        fn ask(&self, question: &Question<'_>) -> bool {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            *question.reach != Reach::Path(PathBuf::from("/data"))
+        }
+    }
+    let host = Arc::new(ByPath(AtomicUsize::new(0)));
+    let context = agent(Allowed { consent: Some(Arc::clone(&host) as Arc<dyn Consent>), ..Allowed::default() });
+    assert!(answer(&context, &Reach::Path(PathBuf::from("/data"))).is_err());
+    assert!(answer(&context, &Reach::Path(PathBuf::from("/data/x.csv"))).is_err());
+    assert_eq!(host.0.load(Ordering::SeqCst), 1, "the refusal holds for the folder");
+    assert!(answer(&context, &Reach::Path(PathBuf::from("/data/.git/config"))).is_ok());
+    assert_eq!(host.0.load(Ordering::SeqCst), 2, "asked of its own");
+
+    struct Slow {
+        asked: AtomicUsize,
+        answer: Mutex<()>,
+    }
+    impl Consent for Slow {
+        fn ask(&self, _: &Question<'_>) -> bool {
+            self.asked.fetch_add(1, Ordering::SeqCst);
+            let _held = self.answer.lock().unwrap();
+            true
+        }
+    }
+    let slow = Arc::new(Slow { asked: AtomicUsize::new(0), answer: Mutex::new(()) });
+    let context = agent(Allowed { consent: Some(Arc::clone(&slow) as Arc<dyn Consent>), ..Allowed::default() });
+    let StartedBy::Agent { rights, .. } = &context.started_by else { panic!() };
+    let (folder, hidden) = (Reach::Path(PathBuf::from("/data")), Reach::Path(PathBuf::from("/data/.git/config")));
+    let (Judged::Ask(first), Judged::Ask(second)) = (context.judge(&folder), context.judge(&hidden)) else { panic!() };
+    let held = slow.answer.lock().unwrap();
+    let one = std::thread::spawn(first);
+    while slow.asked.load(Ordering::SeqCst) == 0 {
+        std::thread::yield_now();
+    }
+    let two = std::thread::spawn(second);
+    while slow.asked.load(Ordering::SeqCst) < 2 {
+        std::thread::yield_now();
+    }
+    drop(held);
+    assert!(context.answered(&folder, one.join().unwrap()).is_ok());
+    assert!(context.answered(&hidden, two.join().unwrap()).is_ok());
+    assert_eq!((slow.asked.load(Ordering::SeqCst), rights.waits()), (2, 0), "the hidden path asked the host, and waited for no other answer");
+}
+
+/// The real form of a path (io.md 4 and 5): the part that exists made canonical, then the rest as given; none when the rest
+/// climbs with `..`, or when its first part is a link that leads nowhere.
+#[test]
+fn the_real_form_resolves_what_exists_and_keeps_the_rest() {
+    let root = std::env::temp_dir().join(format!("labcraft-real-form-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("a/b")).unwrap();
+    let root = std::fs::canonicalize(&root).unwrap();
+    assert_eq!(super::real_form(&root.join("a/b")), Some(root.join("a/b")));
+    assert_eq!(super::real_form(&root.join("a/./b/../b/new/deeper")), Some(root.join("a/b/new/deeper")));
+    // A raw text with `..`, which `file` never gives (it reads `..` first): elsewhere `missing/..` does not resolve, so the
+    // `..` is in the rest and there is no form. Windows reads `missing\..` by its text, so that start resolves; the search
+    // by halves then lands on it here, though it may stop short of it in another path, which gives none, on the safe side.
+    assert_eq!(super::real_form(&root.join("a/missing/../b")).is_none(), !cfg!(windows));
+    #[cfg(unix)]
+    let linked = std::os::unix::fs::symlink(root.join("nowhere"), root.join("a/gone"));
+    #[cfg(windows)]
+    let linked = std::os::windows::fs::symlink_dir(root.join("nowhere"), root.join("a/gone"));
+    #[cfg(not(any(unix, windows)))]
+    let linked: std::io::Result<()> = Err(std::io::Error::other("no links"));
+    match linked {
+        Ok(()) => assert_eq!(super::real_form(&root.join("a/gone/x")), None),
+        Err(error) => eprintln!("skipped: the system does not let this test make a link ({error})"),
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// Review of #235: the real form of a path of 32,000 parts is found in a few calls to the system, not one per part.
+#[test]
+#[expect(clippy::disallowed_methods, reason = "a test on the desktop, never in WASM")]
+fn the_real_form_of_a_long_path_is_found_quickly() {
+    let long = std::env::temp_dir().join("a/".repeat(32_000)).join("x.txt");
+    let started = std::time::Instant::now();
+    let _ = super::real_form(&long);
+    assert!(started.elapsed() < std::time::Duration::from_secs(5), "{:?}", started.elapsed());
 }

@@ -115,7 +115,7 @@ impl Driver {
                 .min_by_key(|index| (self.tasks[*index].wake, *index));
             let Some(index) = ready else { break };
             self.now = self.now.max(self.tasks[index].wake);
-            match self.run.step(self.tasks[index].id, CallContext { now: self.now }) {
+            match self.run.step(self.tasks[index].id, CallContext::at(self.now)) {
                 Step::Sleep(ns) => self.tasks[index].wake = self.now + ns,
                 Step::Exclusive(key) => match self.holders.entry(key) {
                     std::collections::hash_map::Entry::Occupied(_) => self.tasks[index].blocked = Some(key),
@@ -156,7 +156,7 @@ impl Driver {
     /// One step of one task.
     fn one(&mut self, index: usize) {
         self.now = self.now.max(self.tasks[index].wake);
-        match self.run.step(self.tasks[index].id, CallContext { now: self.now }) {
+        match self.run.step(self.tasks[index].id, CallContext::at(self.now)) {
             Step::Sleep(ns) => self.tasks[index].wake = self.now + ns,
             Step::Exclusive(key) => match self.holders.entry(key) {
                 std::collections::hash_map::Entry::Occupied(_) => self.tasks[index].blocked = Some(key),
@@ -231,6 +231,7 @@ fn text_of(outcome: NativeOutcome) -> Result<String, (String, i64)> {
             other => panic!("{other:?}"),
         },
         NativeOutcome::Fail { category, code, .. } => Err((category.to_owned(), code)),
+        NativeOutcome::Memory(message) => panic!("LC8005: {message}"),
     }
 }
 
@@ -607,7 +608,7 @@ fn a_cancelled_call_is_no_longer_in_progress() {
     let dmm = driver.open("SIM::DMM0", 1_000 * MS);
     let id = driver.run.call("sim_write", vec![Value::Handle(dmm), bytes(b"*IDN?"), Value::NONE]).unwrap();
     driver.run.cancel(id);
-    assert!(matches!(driver.run.step(id, CallContext { now: 0 }), Step::Done(NativeOutcome::Fail { .. })));
+    assert!(matches!(driver.run.step(id, CallContext::at(0)), Step::Done(NativeOutcome::Fail { .. })));
     assert_eq!(driver.query(dmm, "*IDN?"), Ok("SIM,DMM,0,1.0".to_owned()), "the session is still free");
 }
 
@@ -724,6 +725,7 @@ fn bytes(data: &[u8]) -> Value {
 fn failed(outcome: &NativeOutcome) -> Option<(&'static str, i64)> {
     match outcome {
         NativeOutcome::Fail { category, code, .. } => Some((category, *code)),
+        NativeOutcome::Memory(message) => panic!("LC8005: {message}"),
         NativeOutcome::Outputs(_) => None,
     }
 }
@@ -736,6 +738,7 @@ impl Driver {
                 other => panic!("{other:?}"),
             },
             NativeOutcome::Fail { category, code, .. } => Err((category, code)),
+            NativeOutcome::Memory(message) => panic!("LC8005: {message}"),
         }
     }
 
@@ -751,6 +754,7 @@ impl Driver {
                 other => panic!("{other:?}"),
             },
             NativeOutcome::Fail { category, code, .. } => Err((category, code)),
+            NativeOutcome::Memory(message) => panic!("LC8005: {message}"),
         }
     }
 
@@ -1047,6 +1051,7 @@ fn route_of(driver: &mut Driver, resource: &str) -> Routed {
     let (outcome, now) = driver.call("resolve", vec![Value::string(resource), Value::NONE]);
     let route = match outcome {
         NativeOutcome::Fail { category, code, .. } => Err((category, code)),
+        NativeOutcome::Memory(message) => panic!("LC8005: {message}"),
         NativeOutcome::Outputs(outputs) => {
             assert!(matches!(outputs.get(1), Some(Value::Error(None))), "{outputs:?}");
             let Some(Value::Variant(variant)) = outputs.first() else { panic!("{outputs:?}") };

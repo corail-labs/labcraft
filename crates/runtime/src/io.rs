@@ -62,7 +62,8 @@ impl Reach {
     fn shown(&self) -> String {
         match self {
             Reach::Endpoint { endpoint, .. } => format!("`{endpoint}`"),
-            Reach::Path(path) => format!("`{}`", path.display()),
+            // Without the `\\?\` of a canonical path of Windows, which says nothing to the reader.
+            Reach::Path(path) => format!("`{}`", plain(path).display()),
         }
     }
 }
@@ -173,7 +174,7 @@ impl Rights {
         let allowed = &self.0.allowed;
         let listed = match reach {
             Reach::Endpoint { endpoint, .. } => allowed.endpoints.contains(endpoint),
-            Reach::Path(path) => allowed.paths.iter().any(|folder| path.starts_with(folder)),
+            Reach::Path(path) => allowed.paths.iter().any(|folder| covers(folder, path)),
         };
         if listed {
             return Judged::Allowed;
@@ -234,11 +235,111 @@ impl Rights {
                 "this host neither asks nor was given rights, so an agent reaches no real hardware and no folder outside the project".to_owned()
             }
         };
-        NativeOutcome::Fail { category: NOT_ALLOWED, code: 0, message: format!("the run has no right to reach {}: {how}", reach.shown()) }
+        not_allowed(&format!("{}: {how}", reach.shown()))
     }
 }
 
-/// The answer that holds for `reach`: its own, else for a path the answer for the nearest folder above it, given or awaited.
+/// Whether a folder of `--allow-path`, or one an answer holds for, holds for `path`: `path` is under it, and no name of
+/// `path` below it starts with `.` (io.md 4 and 5): a path under a hidden name needs a right that names that hidden folder,
+/// or a folder below it (decisions of the owner, 2026-11-28 and 2026-11-29).
+pub fn covers(folder: &Path, path: &Path) -> bool {
+    path.strip_prefix(folder).is_ok_and(|below| !hidden(below))
+}
+
+/// Whether `path` holds a name that starts with `.`: a hidden name (io.md 5).
+pub fn hidden(path: &Path) -> bool {
+    path.components().any(|part| matches!(part, std::path::Component::Normal(name) if name.to_string_lossy().starts_with('.')))
+}
+
+/// `io.not_allowed`, code 0 (io.md 4): "the run has no right to reach `what`", where `what` names the endpoint or the path
+/// and, after a colon, how it is allowed or why it is not.
+pub fn not_allowed(what: &str) -> NativeOutcome {
+    NativeOutcome::Fail { category: NOT_ALLOWED, code: 0, message: format!("the run has no right to reach {what}") }
+}
+
+/// `path` in one form, so that two names of one file compare alike (io.md 4 and 5): the part that exists made canonical
+/// (its links, its `..`, its case on a system that ignores it, `\\?\` on Windows), then the rest as given. None when the
+/// rest climbs with `..`, which could leave a folder the run may reach, when nothing of it exists, or when the first part
+/// of the rest is there and does not resolve (a link that leads nowhere, a folder the system does not let it resolve): the
+/// system would follow it where nothing judged it. `file` judges its paths in this form, and the window compares the
+/// answers in it; a host without a file system (WASM) finds none.
+///
+/// The part that exists is found by halves, so a path of `n` parts costs about `log2(n)` calls to the system, not `n`,
+/// and the starts are slices of the path rather than paths built part by part (review of #235: 32,000 parts took 32 s).
+/// That holds for an absolute path with no `..`, what `file` gives after `std::path::absolute` and the window after its
+/// own real form: there a start of `k` parts that resolves has every shorter start resolving too. In a raw text with `..`
+/// a longer start may resolve where a shorter one does not (Windows reads `missing\..` by its text): the search may then
+/// stop short, and the `..` left in the rest gives none, on the side of the refusal.
+pub fn real_form(path: &Path) -> Option<PathBuf> {
+    use std::path::Component;
+    // Every start of the path, the shortest first: the root of an absolute one, or nothing for a relative one.
+    let mut starts: Vec<&Path> = path.ancestors().collect();
+    starts.reverse();
+    let canonical = |at: usize| starts.get(at).filter(|start| !start.as_os_str().is_empty()).and_then(|start| std::fs::canonicalize(start).ok());
+    let last = starts.len().saturating_sub(1);
+    let (mut found, mut known) = (canonical(last), last);
+    if found.is_none() {
+        // `known` resolves, or is the root, or nothing; `missing` does not.
+        let mut missing = last;
+        (found, known) = (canonical(0), 0);
+        while missing - known > 1 {
+            let middle = known + (missing - known) / 2;
+            match canonical(middle) {
+                Some(real) => (found, known) = (Some(real), middle),
+                None => missing = middle,
+            }
+        }
+    }
+    let real = found?;
+    let rest = starts.get(known).and_then(|start| path.strip_prefix(start).ok()).unwrap_or(path);
+    let mut names = Vec::new();
+    for part in rest.components() {
+        match part {
+            Component::Normal(name) => names.push(name),
+            Component::CurDir => {}
+            Component::ParentDir | Component::RootDir | Component::Prefix(_) => return None,
+        }
+    }
+    if let Some(first) = names.first()
+        && std::fs::symlink_metadata(real.join(first)).is_ok()
+    {
+        return None;
+    }
+    Some(if names.is_empty() { real } else { real.join(joined(&names)) })
+}
+
+/// Names joined by the separator of the system, in one string: a `PathBuf` pushed name by name costs on Windows the length
+/// of what it holds at each push.
+fn joined(names: &[&std::ffi::OsStr]) -> std::ffi::OsString {
+    let mut out = std::ffi::OsString::with_capacity(names.iter().map(|name| name.len() + 1).sum());
+    for (at, name) in names.iter().enumerate() {
+        if at > 0 {
+            out.push(std::path::MAIN_SEPARATOR_STR);
+        }
+        out.push(name);
+    }
+    out
+}
+
+/// `path` without the `\\?\` of a canonical path of Windows, when it has one (a disk or a share), so that a path given is
+/// joined to it by the rules of the system: under `\\?\`, `/` and `..` would be names.
+pub fn plain(path: &Path) -> PathBuf {
+    use std::path::{Component, Prefix};
+    let mut parts = path.components();
+    let Some(Component::Prefix(prefix)) = parts.next() else { return path.to_path_buf() };
+    let head = match prefix.kind() {
+        Prefix::VerbatimDisk(disk) => format!("{}:", char::from(disk)),
+        Prefix::VerbatimUNC(server, share) => format!(r"\\{}\{}", server.to_string_lossy(), share.to_string_lossy()),
+        _ => return path.to_path_buf(),
+    };
+    let names: Vec<&std::ffi::OsStr> = parts.filter(|part| !matches!(part, Component::RootDir)).map(|part| part.as_os_str()).collect();
+    let mut out = PathBuf::from(format!("{head}{}", std::path::MAIN_SEPARATOR));
+    out.push(joined(&names));
+    out
+}
+
+/// The answer that holds for `reach`: its own, else for a path the answer for the nearest folder above it that covers it
+/// ([`covers`]), given or awaited.
 fn answer_for(answers: &HashMap<Asked, Answer>, reach: &Reach) -> Option<Answer> {
     if let Some(answer) = answers.get(&reach.key()) {
         return Some(*answer);
@@ -247,7 +348,7 @@ fn answer_for(answers: &HashMap<Asked, Answer>, reach: &Reach) -> Option<Answer>
     answers
         .iter()
         .filter_map(|(asked, answer)| match (asked, answer) {
-            (Asked::Path(folder), answer) if path.starts_with(folder) => Some((folder.components().count(), *answer)),
+            (Asked::Path(folder), answer) if covers(folder, path) => Some((folder.components().count(), *answer)),
             (Asked::Endpoint(_) | Asked::Path(_), _) => None,
         })
         .max_by_key(|(depth, _)| *depth)
@@ -343,9 +444,7 @@ impl Context {
         }
         Err(match &self.started_by {
             StartedBy::Agent { rights, .. } => rights.not_allowed(reach),
-            StartedBy::Human => {
-                NativeOutcome::Fail { category: NOT_ALLOWED, code: 0, message: format!("the run has no right to reach {}", reach.shown()) }
-            }
+            StartedBy::Human => not_allowed(&reach.shown()),
         })
     }
 }

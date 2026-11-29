@@ -1,0 +1,2 @@
+fn file.exists(path: string, err: error = none) -> (exists: bool, folder: bool, err: error)
+  native exists  skip(err: 1)

@@ -1,0 +1,5 @@
+labcraft 1
+
+/// Reads a file whole, as bytes.
+extern rust(crate: "labcraft-file", function: "read_bytes")
+fn read_bytes(path: string, err: error = none) -> (data: bytes, err: error)

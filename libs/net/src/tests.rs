@@ -109,7 +109,7 @@ impl Driver {
             let Some(index) = ready else { break };
             self.now = self.now.max(self.tasks[index].wake);
             let id = self.tasks[index].id;
-            match self.run.step(id, CallContext { now: self.now }) {
+            match self.run.step(id, CallContext::at(self.now)) {
                 Step::Sleep(ns) => {
                     assert!(ns >= 0, "a sleep is not negative");
                     self.tasks[index].wake = self.now + ns;
@@ -155,6 +155,7 @@ impl Driver {
                 other => panic!("{other:?}"),
             },
             NativeOutcome::Fail { category, code, message } => Err((category.to_owned(), code, message)),
+            NativeOutcome::Memory(message) => panic!("LC8005: {message}"),
         }
     }
 
@@ -233,6 +234,7 @@ fn done(outcome: NativeOutcome) -> Result<Vec<Value>, Failed> {
     match outcome {
         NativeOutcome::Outputs(outputs) => Ok(outputs),
         NativeOutcome::Fail { category, code, message } => Err((category.to_owned(), code, message)),
+        NativeOutcome::Memory(message) => panic!("LC8005: {message}"),
     }
 }
 
@@ -883,7 +885,7 @@ fn release_closes_a_simulated_connection_and_cancel_ends_a_call() {
     assert_eq!((info.kind, info.designates.as_str(), info.open), ("connection", "tcp:board.local:23", true));
     let id = driver.run.call("read", vec![Value::Handle(board), Value::I32(1), Value::NONE]).unwrap();
     driver.run.cancel(id);
-    assert!(matches!(driver.run.step(id, CallContext { now: 0 }), Step::Done(NativeOutcome::Fail { .. })));
+    assert!(matches!(driver.run.step(id, CallContext::at(0)), Step::Done(NativeOutcome::Fail { .. })));
     driver.run.release(board);
     assert!(!driver.run.describe(board).unwrap().open);
     assert_eq!(category_of(driver.read(board, 1)), "io.closed");

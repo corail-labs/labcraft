@@ -1,0 +1,2 @@
+fn file.read_bytes(path: string, err: error = none) -> (data: bytes, err: error)
+  native read_bytes  skip(err: 1)

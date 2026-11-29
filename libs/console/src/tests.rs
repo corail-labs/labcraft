@@ -20,7 +20,7 @@ fn start(console: &Console, budget: LogBudget, mode: Mode, context: &Context) ->
 
 fn write(run: &mut dyn LibraryRun, at: i64, text: &str) -> Step {
     let call = run.call("write_line", vec![Value::String(text.into())]).expect("the library has this function");
-    run.step(call, CallContext { now: at })
+    run.step(call, CallContext::at(at))
 }
 
 fn texts(run: &dyn LibraryRun) -> Vec<(i64, String)> {
@@ -142,7 +142,7 @@ fn it_has_one_function_and_no_resource() {
     assert!(Console::new().codes().is_empty());
     // A call stepped twice writes once.
     let call: CallId = run.call("write_line", vec![Value::String("once".into())]).unwrap();
-    run.step(call, CallContext { now: 0 });
-    run.step(call, CallContext { now: 1 });
+    run.step(call, CallContext::at(0));
+    run.step(call, CallContext::at(1));
     assert_eq!(run.console().lines.len(), 1);
 }

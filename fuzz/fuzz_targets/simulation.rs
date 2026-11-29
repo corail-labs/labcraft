@@ -250,7 +250,7 @@ impl Driver<'_> {
         }
         self.calls += 1;
         let Some(call) = self.run.call(function, inputs) else { panic!("visa has {function}") };
-        let step = self.run.step(call, CallContext { now: self.now });
+        let step = self.run.step(call, CallContext::at(self.now));
         self.said.push(format!("{} {function} cancelled after {step:?}", self.now));
         self.run.cancel(call);
     }
@@ -263,7 +263,7 @@ impl Driver<'_> {
         self.calls += 1;
         let Some(call) = self.run.call(function, inputs) else { panic!("visa has {function}") };
         for _ in 0..MAX_STEPS {
-            match self.run.step(call, CallContext { now: self.now }) {
+            match self.run.step(call, CallContext::at(self.now)) {
                 Step::Sleep(ns) => {
                     assert!(ns >= 0, "{function} sleeps {ns} ns");
                     let Some(now) = self.now.checked_add(ns) else { panic!("the clock of the run overflows") };

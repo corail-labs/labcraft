@@ -26,7 +26,7 @@ fn entries(logs: &Logs) -> Vec<(String, i64, String)> {
 /// One call of `append_csv`, stepped at `now`: it ends at its first step.
 fn append(run: &mut Box<dyn LibraryRun>, results: Value, now: i64) {
     let call = run.call("append_csv", vec![results, Value::NONE]).unwrap();
-    match run.step(call, CallContext { now }) {
+    match run.step(call, CallContext::at(now)) {
         Step::Done(NativeOutcome::Outputs(outputs)) => assert!(matches!(outputs.as_slice(), [Value::Error(None)]), "{outputs:?}"),
         other => panic!("{other:?}"),
     }
@@ -89,7 +89,7 @@ fn a_cancelled_call_logs_nothing() {
     let mut run = fresh();
     let call = run.call("append_csv", vec![Value::Bool(true), Value::NONE]).unwrap();
     run.cancel(call);
-    let step = run.step(call, CallContext { now: 0 });
+    let step = run.step(call, CallContext::at(0));
     assert!(matches!(step, Step::Done(NativeOutcome::Fail { category: "results_log.not_in_progress", .. })), "{step:?}");
     assert!(run.logs().entries.is_empty());
     assert_eq!(run.logs().more, 0);

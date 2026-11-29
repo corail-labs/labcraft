@@ -530,7 +530,7 @@ apps/labcraft-cli ──> mcp ──> engine ──> runtime ──> ir ──> 
 | L4 | `ir` | The dataflow IR: [ir.md](ir.md) |
 | L5 | `runtime` | Values, the scheduler, the interpreter, the primitives, the interface of a native library, the report of a run |
 | L6 | `engine` | The session, the registry of commands, runs as tasks |
-| L6 | `labcraft-visa`, `labcraft-results-log`, `labcraft-net`, `labcraft-serial`, `labcraft-console` | The native crates of the libraries `visa`, `results_log`, `net`, `serial` and `console` |
+| L6 | `labcraft-visa`, `labcraft-results-log`, `labcraft-net`, `labcraft-serial`, `labcraft-console`, `labcraft-file` | The native crates of the libraries `visa`, `results_log`, `net`, `serial`, `console` and `file` |
 | L7 | `mcp` | The MCP server over stdio, made from the registry |
 
 **A native crate lives beside the declarations it gives bodies to**: `labcraft-visa` in `libs/visa/`,
@@ -775,7 +775,7 @@ each `set`, which `runtime::trace` writes (10.7).
 ### 10.6 Native libraries
 
 *Status: implemented: the interface, `labcraft-visa` and `labcraft-results-log` (step 4), `Blocking` and the pool
-(step 8), the context of a run and `runtime::io`, `runtime::stream`, `labcraft-net`, `labcraft-serial` and `labcraft-console` (M4).* The runtime defines what a library with native functions gives it (`runtime::native`):
+(step 8), the context of a run and `runtime::io`, `runtime::stream`, `labcraft-net`, `labcraft-serial`, `labcraft-console` and `labcraft-file` (M4).* The runtime defines what a library with native functions gives it (`runtime::native`):
 
 ```rust
 pub trait NativeLibrary: Send + Sync {
@@ -814,7 +814,8 @@ pub trait LibraryRun: Send {                                             // its 
 }
 pub enum Step { Done(NativeOutcome), Sleep(i64), Exclusive(Key), Release(Key), Blocking(Job) }
 pub type Job = Box<dyn FnOnce() -> Box<dyn Any + Send> + Send>;          // work that blocks, apart from the run
-pub enum NativeOutcome { Outputs(Vec<Value>), Fail { category, code, message } }
+pub enum NativeOutcome { Outputs(Vec<Value>), Fail { category, code, message }, Memory(String) } // Memory: the fault `LC8005` at its node
+pub struct CallContext { pub now: i64, pub room: u64 }                 // the clock of the run; the memory it has left (cli.md 6.2)
 ```
 
 - **The library keeps its calls.** A call is a state machine, but the run of its library holds it and steps it
@@ -850,6 +851,17 @@ pub enum NativeOutcome { Outputs(Vec<Value>), Fail { category, code, message } }
   the run, `ConsoleLines`), and `Console::with_sink` also gives each line, as it is written, to the `Sink` of the host:
   stderr for `labcraft-cli run`. `labcraft-cli mcp` and the IDE give no sink: the first writes only protocol on stdout, the
   second reads the field `console` of the report that it asks `run.status` for, every quarter of a second (ide.md 4).
+- **Files** (M4, io.md 5, `labcraft-file`) are real in every mode and under `--sim`. A call resolves its paths once,
+  as `Blocking` work: against the project, then in their real form (`io::real_form`, which the window uses too): the
+  part that exists made canonical, found by halves, and the rest as given; none when that rest climbs with `..` or its
+  first part exists and does not resolve. A run of an agent reaches with no consent what is inside and under no hidden
+  name, in the form given or the real one, and judges the rest with `Context::judge`, at every call; a form that Windows
+  reads otherwise is refused from its text, before that work. The call then takes the keys of what it touches, a hash
+  of each path and of the folders whose entries it changes, in their order, and does its work as `Blocking`: a write
+  goes to a hidden file of the same folder, synced, that then takes the place of the old one, an append is cut back on
+  a failure. A read takes its bytes from the room of the run (`CallContext::room`), shared by the reads in flight,
+  before it reads them, and ends in `NativeOutcome::Memory`, the fault `LC8005` at its node, when they do not fit. The
+  browser gives no native library yet, so `io.unsupported`, which the crate gives under WASM, is not reached there.
 - **`runtime::io`** is what every transport shares. Its categories (io.md 8), which a manifest declares as any other
   (spec 7.1); `io.not_allowed`, `io.needs_real_time` and `io.unsupported` with code 0. `io::open_real` applies the
   table of io.md 3 to a real name, once the library has read the name and knows it has the transport: with a file,
@@ -859,7 +871,7 @@ pub enum NativeOutcome { Outputs(Vec<Value>), Fail { category, code, message } }
   `Blocking` with it, so that in real time the other branches go on while the human answers, and in deterministic mode
   the run stops, its clock with it (io.md 4). `Context::answered` reads what the job returned. **An answer holds for the
   run**: `Rights` keeps one per endpoint and per folder, shared by the libraries of the run, an answer for a folder
-  holding for what is under it, and a second call that asks while the first waits waits for its answer, so that `net`
+  holding for what is under it but the hidden names below it, as an `--allow-path` folder does (`io::covers`), and a second call that asks while the first waits waits for its answer, so that `net`
   and `visa` on one endpoint ask once. The `Question` names the run by its id, its client and its project, which the
   window shows; `Consent::ask` returns `false` when that run is aborted: the host that aborts the run takes its question
   away. A call that waits for a question holds a thread of the pool (10.4) while it waits.

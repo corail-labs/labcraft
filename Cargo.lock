@@ -2286,6 +2286,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "labcraft-file"
+version = "0.5.0-dev"
+dependencies = [
+ "labcraft-runtime",
+]
+
+[[package]]
 name = "labcraft-format"
 version = "0.5.0-dev"
 dependencies = [
@@ -2364,6 +2371,7 @@ dependencies = [
  "labcraft-check",
  "labcraft-console",
  "labcraft-engine",
+ "labcraft-file",
  "labcraft-net",
  "labcraft-results-log",
  "labcraft-runtime",

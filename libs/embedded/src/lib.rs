@@ -63,7 +63,7 @@ pub fn shipped() -> labcraft_engine::Shipped {
 
 /// Every native library shipped with LabCraft (`docs/architecture.md`, 10.6), in one list for what gives a session its
 /// libraries: `labcraft-cli` (`run` and `mcp`), the harness, the fuzz targets and the IDE; the web host gives none yet.
-/// `visa`, `net`, `serial`, `console` and `results_log` (the native library of the examples). No crate of `crates/` may hold it (`cargo xtask libs`), so it is here, beside the declarations it goes with.
+/// `visa`, `net`, `serial`, `console`, `file` and `results_log` (the native library of the examples). No crate of `crates/` may hold it (`cargo xtask libs`), so it is here, beside the declarations it goes with.
 /// Its `console` keeps the lines for the report alone, which is what `labcraft-cli mcp`, the IDE and the harness want;
 /// [`natives_with`] gives it the body of a host that shows them as they come (`labcraft-cli run`).
 pub fn natives() -> Vec<std::sync::Arc<dyn labcraft_runtime::native::NativeLibrary>> {
@@ -77,6 +77,7 @@ pub fn natives_with(console: Console) -> Vec<std::sync::Arc<dyn labcraft_runtime
         std::sync::Arc::new(labcraft_net::Net),
         std::sync::Arc::new(labcraft_serial::Serial),
         std::sync::Arc::new(console),
+        std::sync::Arc::new(labcraft_file::Files),
         std::sync::Arc::new(labcraft_results_log::ResultsLog),
     ]
 }
@@ -113,7 +114,7 @@ mod tests {
     #[test]
     fn the_libraries_are_those_of_the_folder() {
         let names: Vec<&str> = LIBRARIES.iter().map(|library| library.name).collect();
-        assert_eq!(names, ["console", "net", "scpi", "serial", "visa", "visa.sim"]);
+        assert_eq!(names, ["console", "file", "net", "scpi", "serial", "visa", "visa.sim"]);
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
         for library in LIBRARIES {
             let on_disk: BTreeSet<String> = std::fs::read_dir(root.join(library.folder()))
@@ -150,7 +151,7 @@ mod tests {
     #[test]
     fn every_native_library_is_given() {
         let names: Vec<String> = natives().iter().map(|native| native.name().to_owned()).collect();
-        assert_eq!(names, ["visa", "net", "serial", "console", "results_log"]);
+        assert_eq!(names, ["visa", "net", "serial", "console", "file", "results_log"]);
     }
 
     #[test]

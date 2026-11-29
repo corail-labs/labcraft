@@ -1,0 +1,17 @@
+# The library file shipped with LabCraft: real files and folders (M4, docs/io.md, section 5); declarations here, native bodies
+# in its Rust crate.
+name = "file"
+version = "0.1.0"
+description = "Files and folders, as text or as bytes: read, write, append, list, create, rename and delete"
+dependencies = []
+always = []
+resources = []
+categories = [
+    "file.denied",
+    "file.exists",
+    "file.not_empty",
+    "file.not_found",
+    "io.invalid_text",
+    "io.not_allowed",
+    "io.unsupported",
+]

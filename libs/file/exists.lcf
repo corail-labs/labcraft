@@ -1,0 +1,5 @@
+labcraft 1
+
+/// Whether the path is there, and whether it is a folder; a path that is not there is no error.
+extern rust(crate: "labcraft-file", function: "exists")
+fn exists(path: string, err: error = none) -> (exists: bool, folder: bool, err: error)

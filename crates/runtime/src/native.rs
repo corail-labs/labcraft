@@ -168,7 +168,15 @@ impl std::fmt::Debug for Step {
 #[derive(Debug)]
 pub enum NativeOutcome {
     Outputs(Vec<Value>),
-    Fail { category: &'static str, code: i64, message: String },
+    Fail {
+        category: &'static str,
+        code: i64,
+        message: String,
+    },
+    /// The fault `LC8005` at the node of the call (spec 8.2): what the call would make passes the memory left to the run
+    /// ([`CallContext::room`]), as a file read whole that is larger than the run may hold (libs/file). The message says what
+    /// and how large.
+    Memory(String),
 }
 
 /// What the scheduler tells a call when it asks for its next step.
@@ -176,6 +184,16 @@ pub enum NativeOutcome {
 pub struct CallContext {
     /// The clock of the run, in nanoseconds.
     pub now: i64,
+    /// The memory left to the run as the step starts, in bytes, by the logical size of cli.md 6.2: a call that would make a
+    /// larger value ends in [`NativeOutcome::Memory`] rather than make it. Its outputs are counted again when it ends.
+    pub room: u64,
+}
+
+impl CallContext {
+    /// At `now` on the clock of the run, with no bound on the memory: for the tests of a library.
+    pub fn at(now: i64) -> CallContext {
+        CallContext { now, room: u64::MAX }
+    }
 }
 
 /// What a handle designates, for the report (commands.md 7, `resources`).

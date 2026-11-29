@@ -1,0 +1,2 @@
+fn file.append_bytes(path: string, data: bytes, err: error = none) -> (err: error)
+  native append_bytes  skip(err: 2)

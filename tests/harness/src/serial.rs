@@ -16,7 +16,7 @@ fn first(function: &str, inputs: Vec<Value>) -> Option<&'static str> {
     let start = Start { library: 0, simulation: None, budget: LogBudget::new(LOG_BUDGET), mode: Mode::Deterministic, context: &context };
     let mut run = serial.start_run(start);
     let call = run.call(function, inputs).unwrap();
-    match run.step(call, CallContext { now: 0 }) {
+    match run.step(call, CallContext::at(0)) {
         Step::Done(NativeOutcome::Fail { category, code: 0, .. }) => Some(category),
         Step::Done(NativeOutcome::Outputs(_)) => None,
         other => panic!("{other:?}"),

@@ -1,0 +1,5 @@
+labcraft 1
+
+/// Reads a UTF-8 file whole, a byte order mark at its start removed and its line endings as they are; one that is not UTF-8 is `io.invalid_text`.
+extern rust(crate: "labcraft-file", function: "read_text")
+fn read_text(path: string, err: error = none) -> (text: string, err: error)

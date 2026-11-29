@@ -628,6 +628,40 @@ fn a_run_of_the_agent_asks_the_window_before_it_reaches_a_real_endpoint() {
     window.close();
 }
 
+/// The program of the test of files: it writes `text` to `path` (libs/file).
+const PUT: &str = "labcraft 1\n\nuse file\n\n/// Writes `text` to `path`.\nfn put(path: string, text: string) -> (err: error) {\n    err = file.write_text(path, text)\n}\n";
+
+/// Issue #235 through the window (io.md 4 and 5): a run of the agent that writes a file outside the project waits for the
+/// question of the window. The question names the path, in its real form, and the folder that the answer covers, the one
+/// that holds the file. The answer For this run lets the write through. A file of the project asks nothing.
+#[test]
+fn a_run_of_the_agent_asks_the_window_before_it_writes_a_file_outside_the_project() {
+    use labcraft_engine::consent::{ConsentAnswer, Reaches};
+    let scratch = scratch("consent-file");
+    let outside = scratch.0.join("outside");
+    std::fs::create_dir_all(&outside).unwrap();
+    let outside = outside.canonicalize().unwrap();
+    let window = Window::open(&scratch, |_, _| Answer::Policy { policy: Policy::All, keep: false });
+    let mut agent = Client::attach(&window, "claude");
+    agent.ok("file_write", json!({ "path": "put.lcf", "text": PUT }));
+    let args = json!({ "path": "../outside/r.csv", "text": "1" });
+    let started = agent.ok("run_start", json!({ "function": "put", "mode": "real_time", "wait": "0 s", "trace": "none", "args": args }));
+    let run = started["run"].as_str().unwrap().to_owned();
+    let question = consent_asked(&window);
+    assert_eq!((question.run.as_str(), question.client.as_str()), (run.as_str(), "claude"));
+    assert_eq!(question.reaches, Reaches::Path { path: outside.join("r.csv"), folder: outside.clone() });
+    assert!(!outside.join("r.csv").exists(), "the run waits for the answer");
+    assert!(agents_of(&window).desk().answer(question.id, ConsentAnswer::ThisRun));
+    let report = agent.ok("run_wait", json!({ "run": run, "wait": "30 s" }));
+    assert_eq!((report["status"].as_str(), err_of(&report)), (Some("ok"), Value::Null), "{report}");
+    assert_eq!(std::fs::read_to_string(outside.join("r.csv")).unwrap(), "1");
+    let inside = json!({ "function": "put", "wait": "30 s", "trace": "none", "args": { "path": "r.csv", "text": "2" } });
+    let report = agent.ok("run_start", inside);
+    assert_eq!(err_of(&report), Value::Null, "{report}");
+    assert!(agents_of(&window).desk().pending().is_empty(), "no question inside the project");
+    window.close();
+}
+
 /// A run of the agent aborted while its question waits ends as any abort, and the question goes (io.md 4).
 #[test]
 fn an_abort_while_the_question_waits_takes_it_away() {

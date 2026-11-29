@@ -1,0 +1,5 @@
+labcraft 1
+
+/// Adds the text at the end of the file, all of it or nothing, creating the file if it does not exist.
+extern rust(crate: "labcraft-file", function: "append_text")
+fn append_text(path: string, text: string, err: error = none) -> (err: error)

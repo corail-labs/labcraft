@@ -11,6 +11,7 @@ publish.workspace = true
 labcraft-check = { workspace = true }
 labcraft-console = { workspace = true }
 labcraft-engine = { workspace = true }
+labcraft-file = { workspace = true }
 labcraft-net = { workspace = true }
 labcraft-results-log = { workspace = true }
 labcraft-runtime = { workspace = true }

@@ -1,0 +1,5 @@
+labcraft 1
+
+/// The names of the files and of the folders directly in the folder, each in code point order; a link as what it leads to.
+extern rust(crate: "labcraft-file", function: "list")
+fn list(folder: string, err: error = none) -> (files: [string], folders: [string], err: error)

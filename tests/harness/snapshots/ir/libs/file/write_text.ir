@@ -1,0 +1,2 @@
+fn file.write_text(path: string, text: string, err: error = none) -> (err: error)
+  native write_text  skip(err: 2)

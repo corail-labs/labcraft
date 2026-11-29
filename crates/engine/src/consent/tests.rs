@@ -8,9 +8,9 @@ use std::thread::JoinHandle;
 
 use super::*;
 
-/// `text` in the form the desk compares paths in ([`real`]).
+/// `text` in the form the desk compares paths in ([`real_form`]).
 fn form(text: &str) -> PathBuf {
-    real(Path::new(text)).unwrap()
+    real_form(Path::new(text)).unwrap()
 }
 
 /// A clock that the test moves.
@@ -592,4 +592,26 @@ fn after_a_question_unanswered_a_second_waits_for_nothing() {
     assert_eq!(report["status"], "error", "{report}");
     let real_ms = report["clock"]["real_ms"].as_f64().unwrap();
     assert!((300.0..600.0).contains(&real_ms), "one wait, not two: {real_ms} ms");
+}
+
+/// io.md 4 (the rule of `runtime::io::real_form`, accepted by the owner on 2026-11-29): a path through a link that leads
+/// nowhere has no form, since the system would follow the link where no answer judged it: refused, with no question. A test
+/// on a system that does not let it make a link says so and checks nothing.
+#[test]
+fn a_path_through_a_link_that_leads_nowhere_is_refused_without_a_question() {
+    let scratch = Scratch::new("dangling");
+    let (link, nowhere) = (scratch.at("data/gone"), scratch.at("nowhere"));
+    #[cfg(unix)]
+    let made = std::os::unix::fs::symlink(&nowhere, &link);
+    #[cfg(windows)]
+    let made = std::os::windows::fs::symlink_dir(&nowhere, &link);
+    #[cfg(not(any(unix, windows)))]
+    let made: std::io::Result<()> = Err(std::io::Error::other("no links"));
+    if let Err(error) = made {
+        eprintln!("skipped: the system does not let this test make a link ({error})");
+        return;
+    }
+    let (desk, _) = new_desk();
+    assert!(!without_a_question(&desk, "r1", "claude", &Reach::Path(link.join("x.csv"))));
+    assert!(!without_a_question(&desk, "r1", "claude", &Reach::Path(link)));
 }

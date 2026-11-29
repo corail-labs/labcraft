@@ -1367,9 +1367,9 @@ impl<'p, 'o> Machine<'p, 'o> {
         loop {
             let Some(Task { instance, node, state: State::Native(call), .. }) = self.task(task) else { return Ok(()) };
             let (instance, node, library, id) = (*instance, *node, call.library, call.call);
-            let now = self.now;
+            let (now, room) = (self.now, self.memory.room());
             let Some(slot) = self.natives.get_mut(library) else { return Err(self.halt(instance, node, Fault::bug("a native call of no library"))) };
-            let step = match catch_unwind(AssertUnwindSafe(|| slot.run.step(id, CallContext { now }))) {
+            let step = match catch_unwind(AssertUnwindSafe(|| slot.run.step(id, CallContext { now, room }))) {
                 Ok(step) => step,
                 Err(_) => {
                     let fault = panicked(&slot.name);
@@ -1534,6 +1534,12 @@ impl<'p, 'o> Machine<'p, 'o> {
                 let env = self.env();
                 let host = super::nodes::Quiet { room: self.memory.room() };
                 labcraft_ir_outputs(env, call.skip, &call.inputs, &types, error, &host).map_err(|fault| self.halt(instance, node, fault))?
+            }
+            NativeOutcome::Memory(message) => {
+                if self.stopping {
+                    return Ok(());
+                }
+                return Err(self.halt(instance, node, Fault::memory(message)));
             }
         };
         self.finish(instance, node, outputs, false)

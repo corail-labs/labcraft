@@ -1,0 +1,5 @@
+labcraft 1
+
+/// Removes a file or an empty folder; a folder that holds something is `file.not_empty`.
+extern rust(crate: "labcraft-file", function: "delete")
+fn delete(path: string, err: error = none) -> (err: error)

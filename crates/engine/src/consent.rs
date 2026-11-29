@@ -23,7 +23,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use labcraft_runtime::io::{Consent, Question, Reach};
+use labcraft_runtime::io::{Consent, Question, Reach, covers, hidden, real_form};
 
 /// What the app gives the session for the runs of its agents (`Session::allow_agents`), here so that an app that holds a
 /// desk needs no other crate.
@@ -87,14 +87,14 @@ pub enum Reaches {
 }
 
 impl Reaches {
-    /// What `reach` is about, for a run on `project`, the home folder being `home`, both in the form of [`real`]. A path
+    /// What `reach` is about, for a run on `project`, the home folder being `home`, both in the form of [`real_form`]. A path
     /// is taken in that form too, so that what an answer covers compares whatever form the run gave; none when it has no
     /// such form (`..` below what exists), and the open is then refused without a question.
     fn of(reach: &Reach, project: Option<&Path>, home: Option<&Path>) -> Option<Reaches> {
         Some(match reach {
             Reach::Endpoint { endpoint, given } => Reaches::Endpoint { endpoint: endpoint.clone(), given: given.clone() },
             Reach::Path(given) => {
-                let path = real(given)?;
+                let path = real_form(given)?;
                 let folder = covered(&path, project, home).to_path_buf();
                 Reaches::Path { path, folder }
             }
@@ -106,36 +106,9 @@ impl Reaches {
         match (self, other) {
             (Reaches::Endpoint { endpoint: given, .. }, Reaches::Endpoint { endpoint, .. }) => given == endpoint,
             // Not a hidden name below the folder, which asks its own question (decision of the owner, 2026-11-28).
-            (Reaches::Path { folder, .. }, Reaches::Path { path, .. }) => path.strip_prefix(folder).is_ok_and(|below| !hidden(below)),
+            (Reaches::Path { folder, .. }, Reaches::Path { path, .. }) => covers(folder, path),
             (Reaches::Endpoint { .. }, Reaches::Path { .. }) | (Reaches::Path { .. }, Reaches::Endpoint { .. }) => false,
         }
-    }
-}
-
-/// Whether `path` holds a hidden name: a folder or a file whose name starts with `.` (io.md 5).
-fn hidden(path: &Path) -> bool {
-    path.components().any(|part| matches!(part, std::path::Component::Normal(name) if name.to_string_lossy().starts_with('.')))
-}
-
-/// `path` in one form, so that two names of one file compare alike: the part that exists made canonical (its links, its
-/// `..`, its case on a system that ignores it, `\\?\` on Windows), then the rest as given; none when the rest holds `..`,
-/// which could climb out of a folder an answer covers, or when nothing of it exists. A host without a file system (WASM)
-/// has no run that asks.
-pub fn real(path: &Path) -> Option<PathBuf> {
-    let mut existing = path;
-    let mut rest = Vec::new();
-    loop {
-        if let Ok(canonical) = std::fs::canonicalize(existing) {
-            let mut real = canonical;
-            real.extend(rest.iter().rev());
-            return Some(real);
-        }
-        match existing.components().next_back()? {
-            std::path::Component::Normal(name) => rest.push(name.to_os_string()),
-            std::path::Component::CurDir => {}
-            _ => return None,
-        }
-        existing = existing.parent()?;
     }
 }
 
@@ -237,9 +210,9 @@ impl Desk {
     }
 
     /// The home folder of the user, which the app knows: an answer about a path in it, or above it, covers that file
-    /// alone. Taken in the form of [`real`], as the paths it is compared with.
+    /// alone. Taken in the form of [`real_form`], as the paths it is compared with.
     pub fn with_home(mut self, home: Option<PathBuf>) -> Desk {
-        self.home = home.map(|home| real(&home).unwrap_or(home));
+        self.home = home.map(|home| real_form(&home).unwrap_or(home));
         self
     }
 
@@ -339,7 +312,7 @@ impl Desk {
 impl Consent for Desk {
     /// Asks, and waits for the answer, its expiry or the abort of the run: whether it is allowed.
     fn ask(&self, question: &Question<'_>) -> bool {
-        let project = question.project.map(|project| real(project).unwrap_or_else(|| project.to_path_buf()));
+        let project = question.project.map(|project| real_form(project).unwrap_or_else(|| project.to_path_buf()));
         let Some(reaches) = Reaches::of(question.reach, project.as_deref(), self.home.as_deref()) else { return false };
         let mut state = self.lock();
         if state.aborted.iter().any(|run| run == question.run) {

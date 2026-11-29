@@ -1,0 +1,5 @@
+labcraft 1
+
+/// Creates the file, or replaces it whole, at once: a reader sees the old file or the new one. The folder must exist.
+extern rust(crate: "labcraft-file", function: "write_text")
+fn write_text(path: string, text: string, err: error = none) -> (err: error)

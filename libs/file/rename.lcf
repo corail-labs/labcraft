@@ -1,0 +1,5 @@
+labcraft 1
+
+/// Moves a file or a folder; one at `to` already is `file.exists`, and nothing changes.
+extern rust(crate: "labcraft-file", function: "rename")
+fn rename(from: string, to: string, err: error = none) -> (err: error)

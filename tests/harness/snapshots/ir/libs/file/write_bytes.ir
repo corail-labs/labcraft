@@ -1,0 +1,2 @@
+fn file.write_bytes(path: string, data: bytes, err: error = none) -> (err: error)
+  native write_bytes  skip(err: 2)

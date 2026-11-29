@@ -1,0 +1,2 @@
+fn file.create_folder(path: string, err: error = none) -> (err: error)
+  native create_folder  skip(err: 1)

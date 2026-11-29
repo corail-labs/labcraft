@@ -125,7 +125,7 @@ impl Driver {
             let Some(index) = ready else { break };
             self.now = self.now.max(self.tasks[index].wake);
             let id = self.tasks[index].id;
-            match self.run.step(id, CallContext { now: self.now }) {
+            match self.run.step(id, CallContext::at(self.now)) {
                 Step::Sleep(ns) => {
                     assert!(ns >= 0, "a sleep is not negative");
                     self.tasks[index].wake = self.now + ns;
@@ -182,6 +182,7 @@ impl Driver {
                 other => panic!("{other:?}"),
             },
             NativeOutcome::Fail { category, code, message } => Err((category.to_owned(), code, message)),
+            NativeOutcome::Memory(message) => panic!("LC8005: {message}"),
         }
     }
 
@@ -235,6 +236,7 @@ fn done(outcome: NativeOutcome) -> Result<Vec<Value>, Failed> {
     match outcome {
         NativeOutcome::Outputs(outputs) => Ok(outputs),
         NativeOutcome::Fail { category, code, message } => Err((category.to_owned(), code, message)),
+        NativeOutcome::Memory(message) => panic!("LC8005: {message}"),
     }
 }
 
@@ -569,7 +571,7 @@ fn an_open_abandoned_during_settle_closes_its_port() {
         Value::NONE,
     ];
     let id = driver.run.call("open", inputs).unwrap();
-    assert!(matches!(driver.run.step(id, CallContext { now: 0 }), Step::Sleep(ns) if ns == S));
+    assert!(matches!(driver.run.step(id, CallContext::at(0)), Step::Sleep(ns) if ns == S));
     driver.run.cancel(id);
     let port = driver.open("COM3").unwrap();
     assert_eq!(port.number, 2, "the second port of the run; the first is closed");

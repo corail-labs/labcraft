@@ -1,0 +1,2 @@
+fn file.delete(path: string, err: error = none) -> (err: error)
+  native delete  skip(err: 1)

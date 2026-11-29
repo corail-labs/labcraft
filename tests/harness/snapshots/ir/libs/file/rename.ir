@@ -1,0 +1,2 @@
+fn file.rename(from: string, to: string, err: error = none) -> (err: error)
+  native rename  skip(err: 2)

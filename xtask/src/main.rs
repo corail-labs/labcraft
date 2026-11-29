@@ -367,6 +367,8 @@ fn wasm() -> Result<(), String> {
         "--package",
         "labcraft-console",
         "--package",
+        "labcraft-file",
+        "--package",
         "labcraft-net",
         "--package",
         "labcraft-serial",

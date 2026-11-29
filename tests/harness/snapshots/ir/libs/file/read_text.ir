@@ -1,0 +1,2 @@
+fn file.read_text(path: string, err: error = none) -> (text: string, err: error)
+  native read_text  skip(err: 1)

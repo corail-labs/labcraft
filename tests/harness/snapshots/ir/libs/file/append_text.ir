@@ -1,0 +1,2 @@
+fn file.append_text(path: string, text: string, err: error = none) -> (err: error)
+  native append_text  skip(err: 2)
