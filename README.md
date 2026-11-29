@@ -152,6 +152,7 @@ The server is described in [docs/mcp.md](docs/mcp.md), and the skills an agent c
 | [docs/outline.md](docs/outline.md) | Outline of the themes after M1 (M4, M3, M2, M5), what M1 must not block, and what must be decided before the themes beyond M5; not a specification |
 | [docs/acceptance-m0.md](docs/acceptance-m0.md) | The scenarios that say when each part of M0 is done (M0a, M0b, M0v), and what they need written first |
 | [docs/acceptance-m1.md](docs/acceptance-m1.md) | The scenarios that say when M1, the diagram editor, is done |
+| [docs/acceptance-0.5.0.md](docs/acceptance-0.5.0.md) | The scenarios that say when release 0.5.0, the first real bench, is done |
 | [docs/architecture.md](docs/architecture.md) | How the Rust code is arranged, and the order of work: M0a, M0b and M0v (implemented) |
 | [docs/ir.md](docs/ir.md) | The dataflow IR that a checked program is lowered to and the runtime runs: regions, one node per line, origins, invariants (implemented for M0b) |
 | [docs/decisions.md](docs/decisions.md) | The project decisions: options, recommendation, status |
