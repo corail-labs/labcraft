@@ -301,7 +301,7 @@ fn a_com_port_is_not_found_where_there_is_none() {
     let scratch = Scratch::new("asrl");
     let report = scratch.run(&["run", "--json", "--no-trace", "--real-time", "--arg", "resource=ASRL3::INSTR", "p", "refused"]);
     assert_eq!(failure(&report, "open_err"), ("visa.resource_not_found".to_owned(), -1_073_807_343), "{report}");
-    let others: Vec<&str> =
-        output(&report, "open_err")["others"].as_array().unwrap().iter().map(|other| other["category"].as_str().unwrap()).collect();
+    let open_err = output(&report, "open_err");
+    let others: Vec<&str> = open_err["others"].as_array().unwrap().iter().map(|other| other["category"].as_str().unwrap()).collect();
     assert_eq!(others, ["serial.port_not_found"], "{report}");
 }
