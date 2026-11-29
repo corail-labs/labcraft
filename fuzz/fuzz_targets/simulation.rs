@@ -147,19 +147,20 @@ fn exercised(text: &str) -> Vec<String> {
         if index == 0 {
             if let Some(second) = driver.open(&instrument.resource) {
                 for command in ["*IDN?", "*RST"] {
-                    driver.call("write", vec![Value::Handle(second), Value::string(command), Value::NONE]);
+                    driver.write(second, command);
                 }
-                driver.call("read", vec![Value::Handle(second), Value::NONE]);
-                driver.call("write", vec![Value::Handle(second), Value::string("*IDN?"), Value::NONE]);
-                driver.call("read", vec![Value::Handle(second), Value::NONE]);
-                driver.cancelled("query", vec![Value::Handle(second), Value::string("SYST:ERR?"), Value::NONE]);
+                driver.read(second);
+                driver.write(second, "*IDN?");
+                driver.read(second);
+                driver.write(second, "SYST:ERR?");
+                driver.cancelled("sim_read_until", read_line(second));
                 driver.send(second, "SYST:ERR?");
                 driver.run.release(second);
                 let info = driver.run.describe(second);
                 assert!(info.as_ref().is_some_and(|info| !info.open), "released: {info:?}");
             }
         }
-        if driver.call("close", vec![Value::Handle(session), Value::NONE]).is_none() {
+        if driver.call("sim_close", vec![Value::Handle(session), Value::NONE]).is_none() {
             break;
         }
         let info = driver.run.describe(session);
@@ -184,15 +185,20 @@ fn exercised(text: &str) -> Vec<String> {
     said
 }
 
-/// The text of a query that answered.
+/// The text of a query that answered, without its `\n` (libs/visa/README.md, "Simulation: `visa.sim`").
 fn answer_of(outcome: &Option<NativeOutcome>) -> Option<&str> {
     match outcome {
         Some(NativeOutcome::Outputs(outputs)) => match outputs.first() {
-            Some(Value::String(text)) => Some(text),
+            Some(Value::Bytes(data)) => std::str::from_utf8(data).ok().map(|text| text.strip_suffix('\n').unwrap_or(text)),
             _ => None,
         },
         _ => None,
     }
+}
+
+/// The inputs of `visa.sim.read_until` up to `\n`, within 64 KiB.
+fn read_line(instrument: Handle) -> Vec<Value> {
+    vec![Value::Handle(instrument), Value::Bytes(Arc::from(&b"\n"[..])), Value::I32(65536), Value::NONE]
 }
 
 /// What the scheduler of a run does for calls made one at a time: no other call holds a key, so each is given at once.
@@ -206,7 +212,7 @@ struct Driver<'r> {
 impl Driver<'_> {
     /// A session on `resource`, which the file has; `None` once the run has made its calls.
     fn open(&mut self, resource: &str) -> Option<Handle> {
-        match self.call("open", vec![Value::string(resource), Value::Duration(SECOND), Value::NONE])? {
+        match self.call("sim_open", vec![Value::string(resource), Value::Duration(SECOND), Value::NONE])? {
             NativeOutcome::Outputs(outputs) => match outputs.first() {
                 Some(Value::Handle(session)) => {
                     let info = self.run.describe(*session);
@@ -219,10 +225,22 @@ impl Driver<'_> {
         }
     }
 
-    /// A query when the command ends with `?`, else a write.
+    /// A write of the command, then, when it ends with `?`, a read of its answer up to `\n`, as `visa.query` does over
+    /// `visa.sim`: the outcome of the read, or that of a write that failed.
     fn send(&mut self, session: Handle, command: &str) -> Option<NativeOutcome> {
-        let function = if command.ends_with('?') { "query" } else { "write" };
-        self.call(function, vec![Value::Handle(session), Value::string(command), Value::NONE])
+        let wrote = self.write(session, command)?;
+        if !command.ends_with('?') || matches!(wrote, NativeOutcome::Fail { .. }) {
+            return Some(wrote);
+        }
+        self.read(session)
+    }
+
+    fn write(&mut self, session: Handle, command: &str) -> Option<NativeOutcome> {
+        self.call("sim_write", vec![Value::Handle(session), Value::Bytes(Arc::from(command.as_bytes())), Value::NONE])
+    }
+
+    fn read(&mut self, session: Handle) -> Option<NativeOutcome> {
+        self.call("sim_read_until", read_line(session))
     }
 
     /// A call that the run abandons after its first step.
