@@ -23,9 +23,36 @@ pub enum Kind {
     Choice(&'static [&'static str], &'static str),
     /// A table: the name of a library → `"#RRGGBB"` (spec 11.3).
     LibraryColors,
-    /// A table: the name of an MCP client → the canonical folder of a project → `ask`, `edits` or `all`, the policy the
-    /// user kept for it (ide.md 8).
-    Policies,
+    /// A table: the name of an MCP client → a canonical folder → what the user kept for it (ide.md 8).
+    Clients(Leaf),
+}
+
+/// What a table of MCP clients keeps for a client and a canonical folder.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Leaf {
+    /// `ai.policies`: for a client on the folder of a project, `ask`, `edits` or `all`.
+    Policy,
+    /// `ai.projects`: for a client started in a folder, the canonical folder of the project the user chose (mcp.md 1).
+    Project,
+}
+
+impl Leaf {
+    fn holds(self, value: &str) -> bool {
+        match self {
+            Leaf::Policy => POLICIES.contains(&value),
+            Leaf::Project => !value.is_empty() && value.len() <= 4096,
+        }
+    }
+
+    /// Why a table of folders, or a folder, or a value, is refused.
+    fn refused(self, client: &str, folder: Option<&str>) -> String {
+        match (self, folder) {
+            (Leaf::Policy, None) => format!("`{client}` is a table of projects"),
+            (Leaf::Project, None) => format!("`{client}` is a table of folders"),
+            (Leaf::Policy, Some(project)) => format!("the policy of `{client}` on `{project}` is `ask`, `edits` or `all`"),
+            (Leaf::Project, Some(folder)) => format!("the project of `{client}` started in `{folder}` is a folder of 1 to 4096 bytes"),
+        }
+    }
 }
 
 /// A key of the table of commands.md 9.7.
@@ -64,6 +91,7 @@ pub const INTO_WIRE: &str = "editor.into_wire";
 pub const RECORD_VALUES: &str = "run.record_values";
 pub const AI_ENABLED: &str = "ai.enabled";
 pub const AI_POLICIES: &str = "ai.policies";
+pub const AI_PROJECTS: &str = "ai.projects";
 
 /// The policies an agent attached to the IDE may have (ide.md 8), as `ai.policies` writes them.
 pub const POLICIES: [&str; 3] = ["ask", "edits", "all"];
@@ -128,7 +156,14 @@ pub const KEYS: &[Key] = &[
     key(INTO_WIRE, "Insert into a wire on a drop", "A node dropped on a wire goes into it.", Kind::Bool(true), true),
     key(RECORD_VALUES, "Record values", "A run records its values, its trace, for the wires.", Kind::Bool(false), false),
     key(AI_ENABLED, "AI agents", "Off, no agent attaches to the window, and the window shows nothing of AI.", Kind::Bool(true), false),
-    key(AI_POLICIES, "Policies of the agents", "The policy kept for an MCP client on a project.", Kind::Policies, false),
+    key(AI_POLICIES, "Policies of the agents", "The policy kept for an MCP client on a project.", Kind::Clients(Leaf::Policy), false),
+    key(
+        AI_PROJECTS,
+        "Projects of the agents started elsewhere",
+        "The project kept for an MCP client started in a folder that no window shows.",
+        Kind::Clients(Leaf::Project),
+        false,
+    ),
 ];
 
 /// Whether a key is one of the settings of AI and of the agents, which an agent neither reads nor writes (ide.md 8).
@@ -154,7 +189,7 @@ impl Key {
         match self.kind {
             Kind::Bool(on) => Value::Bool(on),
             Kind::Choice(_, default) => Value::String(default.to_owned()),
-            Kind::LibraryColors | Kind::Policies => Value::Object(Map::new()),
+            Kind::LibraryColors | Kind::Clients(_) => Value::Object(Map::new()),
         }
     }
 
@@ -165,7 +200,7 @@ impl Key {
             Kind::Choice(names, _) => (!value.as_str().is_some_and(|name| names.contains(&name)))
                 .then(|| format!("`{}` is one of {}", self.id, names.iter().map(|name| format!("`{name}`")).collect::<Vec<_>>().join(", "))),
             Kind::LibraryColors => library_colors_refused(value).map(|why| format!("`{}`: {why}", self.id)),
-            Kind::Policies => policies_refused(value).map(|why| format!("`{}`: {why}", self.id)),
+            Kind::Clients(leaf) => clients_refused(value, leaf).map(|why| format!("`{}`: {why}", self.id)),
         }
     }
 }
@@ -189,77 +224,120 @@ fn library_colors_refused(value: &Value) -> Option<String> {
     None
 }
 
-/// At most this many clients, and projects for each, in `ai.policies` *(proposed)*.
+/// At most this many clients, and folders for each, in `ai.policies` and `ai.projects` *(proposed)*.
 const MAX_POLICIES: usize = 1_000;
 
-fn policies_refused(value: &Value) -> Option<String> {
+fn clients_refused(value: &Value, leaf: Leaf) -> Option<String> {
     let Some(clients) = value.as_object() else { return Some("a table of MCP clients".to_owned()) };
     if clients.len() > MAX_POLICIES {
         return Some(format!("at most {MAX_POLICIES} clients"));
     }
-    for (client, projects) in clients {
+    for (client, folders) in clients {
         if client.is_empty() || client.len() > 256 {
             return Some("the name of a client holds 1 to 256 bytes".to_owned());
         }
-        let Some(projects) = projects.as_object() else { return Some(format!("`{client}` is a table of projects")) };
-        if projects.len() > MAX_POLICIES {
-            return Some(format!("at most {MAX_POLICIES} projects for `{client}`"));
+        let Some(folders) = folders.as_object() else { return Some(leaf.refused(client, None)) };
+        if folders.len() > MAX_POLICIES {
+            let folders = if leaf == Leaf::Policy { "projects" } else { "folders" };
+            return Some(format!("at most {MAX_POLICIES} {folders} for `{client}`"));
         }
-        for (project, policy) in projects {
-            if project.is_empty() || project.len() > 4096 {
-                return Some("the folder of a project holds 1 to 4096 bytes".to_owned());
+        for (folder, kept) in folders {
+            if folder.is_empty() || folder.len() > 4096 {
+                let folder = if leaf == Leaf::Policy { "the folder of a project" } else { "a folder" };
+                return Some(format!("{folder} holds 1 to 4096 bytes"));
             }
-            if !policy.as_str().is_some_and(|policy| POLICIES.contains(&policy)) {
-                return Some(format!("the policy of `{client}` on `{project}` is `ask`, `edits` or `all`"));
+            if !kept.as_str().is_some_and(|kept| leaf.holds(kept)) {
+                return Some(leaf.refused(client, Some(folder)));
             }
         }
     }
     None
 }
 
-/// The policy that `ai.policies` keeps for `client` on the project at `project`, if it keeps one.
-pub fn kept_policy<'a>(policies: &'a Value, client: &str, project: &str) -> Option<&'a str> {
-    policies.get(client)?.get(project)?.as_str().filter(|policy| POLICIES.contains(policy))
+/// What `table`, a table of MCP clients, keeps for `client` and `folder`, if it is one.
+fn kept_in<'a>(table: &'a Value, leaf: Leaf, client: &str, folder: &str) -> Option<&'a str> {
+    table.get(client)?.get(folder)?.as_str().filter(|kept| leaf.holds(kept))
 }
 
-/// `policies`, a value of `ai.policies`, with `policy` kept for `client` on the project at `project`.
-pub fn keep_policy(policies: &Value, client: &str, project: &str, policy: &str) -> Value {
-    let mut clients = policies.as_object().cloned().unwrap_or_default();
-    let projects = clients.entry(client.to_owned()).or_insert_with(|| json!({}));
-    if !projects.is_object() {
-        *projects = json!({});
+/// What `table` keeps, each as client, folder and value, in the order of the table: those that [`kept_in`] gives.
+fn all_kept(table: &Value, leaf: Leaf) -> Vec<(&str, &str, &str)> {
+    let Some(clients) = table.as_object() else { return Vec::new() };
+    clients
+        .iter()
+        .flat_map(|(client, folders)| {
+            folders
+                .as_object()
+                .into_iter()
+                .flatten()
+                .filter_map(move |(folder, kept)| kept.as_str().filter(|kept| leaf.holds(kept)).map(|kept| (client.as_str(), folder.as_str(), kept)))
+        })
+        .collect()
+}
+
+/// `table` with `value` kept for `client` and `folder`.
+fn keep_in(table: &Value, client: &str, folder: &str, value: &str) -> Value {
+    let mut clients = table.as_object().cloned().unwrap_or_default();
+    let folders = clients.entry(client.to_owned()).or_insert_with(|| json!({}));
+    if !folders.is_object() {
+        *folders = json!({});
     }
-    if let Some(projects) = projects.as_object_mut() {
-        projects.insert(project.to_owned(), json!(policy));
+    if let Some(folders) = folders.as_object_mut() {
+        folders.insert(folder.to_owned(), json!(value));
     }
     Value::Object(clients)
 }
 
-/// `policies` without the policy of `client` on the project at `project`: a client left with none goes, and none left
-/// is `null`, which takes the key out.
-pub fn forget_policy(policies: &Value, client: &str, project: &str) -> Value {
-    let mut clients = policies.as_object().cloned().unwrap_or_default();
-    if let Some(projects) = clients.get_mut(client).and_then(Value::as_object_mut) {
-        projects.remove(project);
-        if projects.is_empty() {
+/// `table` without what it keeps for `client` and `folder`: a client left with nothing goes, and nothing left is `null`,
+/// which takes the key out.
+fn forget_in(table: &Value, client: &str, folder: &str) -> Value {
+    let mut clients = table.as_object().cloned().unwrap_or_default();
+    if let Some(folders) = clients.get_mut(client).and_then(Value::as_object_mut) {
+        folders.remove(folder);
+        if folders.is_empty() {
             clients.remove(client);
         }
     }
     if clients.is_empty() { Value::Null } else { Value::Object(clients) }
 }
 
-/// The policies that `policies` keeps, each as client, project and policy, in the order of the table: those that
-/// [`kept_policy`] would give.
+/// The policy that `ai.policies` keeps for `client` on the project at `project`, if it keeps one.
+pub fn kept_policy<'a>(policies: &'a Value, client: &str, project: &str) -> Option<&'a str> {
+    kept_in(policies, Leaf::Policy, client, project)
+}
+
+/// `policies`, a value of `ai.policies`, with `policy` kept for `client` on the project at `project`.
+pub fn keep_policy(policies: &Value, client: &str, project: &str, policy: &str) -> Value {
+    keep_in(policies, client, project, policy)
+}
+
+/// `policies` without the policy of `client` on the project at `project`.
+pub fn forget_policy(policies: &Value, client: &str, project: &str) -> Value {
+    forget_in(policies, client, project)
+}
+
+/// The policies that `policies` keeps, each as client, project and policy.
 pub fn kept_policies(policies: &Value) -> Vec<(&str, &str, &str)> {
-    let Some(clients) = policies.as_object() else { return Vec::new() };
-    clients
-        .iter()
-        .flat_map(|(client, projects)| {
-            projects.as_object().into_iter().flatten().filter_map(move |(project, policy)| {
-                policy.as_str().filter(|policy| POLICIES.contains(policy)).map(|policy| (client.as_str(), project.as_str(), policy))
-            })
-        })
-        .collect()
+    all_kept(policies, Leaf::Policy)
+}
+
+/// The project that `ai.projects` keeps for `client` started in `folder`, if it keeps one.
+pub fn kept_project<'a>(projects: &'a Value, client: &str, folder: &str) -> Option<&'a str> {
+    kept_in(projects, Leaf::Project, client, folder)
+}
+
+/// `projects`, a value of `ai.projects`, with `project` kept for `client` started in `folder`.
+pub fn keep_project(projects: &Value, client: &str, folder: &str, project: &str) -> Value {
+    keep_in(projects, client, folder, project)
+}
+
+/// `projects` without the project of `client` started in `folder`.
+pub fn forget_project(projects: &Value, client: &str, folder: &str) -> Value {
+    forget_in(projects, client, folder)
+}
+
+/// The projects that `projects` keeps, each as client, folder and project.
+pub fn kept_projects(projects: &Value) -> Vec<(&str, &str, &str)> {
+    all_kept(projects, Leaf::Project)
 }
 
 /// Where the value of a key comes from.
@@ -802,5 +880,31 @@ mod tests {
         assert_eq!(kept_policy(&policies, "Claude Code", "/home/ada/bench"), Some("edits"));
         assert_eq!(kept_policy(&policies, "Claude Code", "/elsewhere"), None);
         assert!(of_ai(AI_POLICIES) && !of_ai(THEME));
+    }
+
+    /// `ai.projects` (ide.md 8; mcp.md 1): a client, the folder it started in, the project the user chose; written as
+    /// tables of tables, read back the same, kept and forgotten as a policy is.
+    #[test]
+    fn the_projects_kept_are_written_read_back_and_forgotten() {
+        let key = find(AI_PROJECTS).unwrap();
+        let projects = json!({ "Codex": { "C:\\threads\\t1": "D:\\bench", "/w/thread": "/p/bench" } });
+        assert_eq!(key.refuses(&projects), None);
+        assert!(key.refuses(&json!({ "Codex": { "/w/thread": "" } })).is_some(), "a project is a folder");
+        assert!(key.refuses(&json!({ "Codex": { "/w/thread": true } })).is_some());
+        assert!(key.refuses(&json!({ "Codex": "/p/bench" })).is_some());
+        assert!(key.refuses(&json!({ "": { "/w": "/p" } })).is_some());
+        let after = Map::from_iter([(AI_PROJECTS.to_owned(), projects.clone())]);
+        let written = write_keys("", &Map::new(), &after).unwrap();
+        assert!(written.starts_with("[ai.projects.Codex]\n"), "{written}");
+        assert_eq!(read_keys(&written).unwrap().get(AI_PROJECTS), Some(&projects), "{written}");
+        assert_eq!(kept_project(&projects, "Codex", "/w/thread"), Some("/p/bench"));
+        assert_eq!(kept_project(&projects, "Codex", "/w/other"), None);
+        assert_eq!(kept_project(&projects, "claude", "/w/thread"), None, "another client");
+        let one = keep_project(&Value::Null, "Codex", "/w/thread", "/p/bench");
+        assert_eq!(one, json!({ "Codex": { "/w/thread": "/p/bench" } }));
+        let two = keep_project(&one, "Codex", "/w/thread", "/p/other");
+        assert_eq!(kept_projects(&two), [("Codex", "/w/thread", "/p/other")], "a second Work here replaces the first");
+        assert_eq!(forget_project(&two, "Codex", "/w/thread"), Value::Null);
+        assert!(of_ai(AI_PROJECTS));
     }
 }

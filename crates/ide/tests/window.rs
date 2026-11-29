@@ -1754,6 +1754,75 @@ fn the_first_connection_of_an_agent_asks_for_a_policy() {
     assert_eq!(harness.state_mut().ide.take_agent_answers(), vec![(3, Answer::Refuse)]);
 }
 
+/// A client started in a folder that no window shows (ide.md 8; #303): the window asks "CLIENT started in FOLDER. Work
+/// on PROJECT instead?", in the dialog of the first connection, with Work here, Leave it in FOLDER and a box that keeps
+/// the answer. Each button calls `agents.answer_project`, which the app takes; a Work here kept is written in
+/// `ai.projects` (client, canonical folder it started in, canonical project), a Leave it never.
+#[test]
+fn a_client_started_elsewhere_is_asked_whether_it_works_here() {
+    use labcraft_ide::agents::{Answer, Asked, Asks, Question};
+    for theme in ["light", "dark"] {
+        let mut harness = harness_with(fake(), prefs_with("appearance.theme", json!(theme)));
+        let question = |id| Question {
+            id,
+            client: "Codex".to_owned(),
+            signed: "Codex".to_owned(),
+            project: "/p".to_owned(),
+            asks: Asks::Project { folder: "/w/thread".to_owned() },
+            seconds_left: 58,
+        };
+        harness.state_mut().ide.set_agent_questions(vec![question(1)]);
+        harness.run_steps(4);
+        assert!(harness.query_by_label("Codex started in /w/thread").is_some());
+        assert!(harness.query_by_label("Work on /p instead?").is_some());
+        assert!(harness.query_by_label_contains("in 58 s without an answer").is_some());
+        shot(&mut harness, &format!("agent-elsewhere-{theme}"));
+        harness.get_by_label("Remember for this client started in this folder").click();
+        harness.run_steps(2);
+        harness.get_by_label("Work here").click();
+        harness.run_steps(4);
+        assert_eq!(harness.state_mut().ide.take_agent_asks(), vec![Asked::Project(1, Answer::Here { keep: true })]);
+        // Kept only once the app says the agent was taken (review of #303).
+        let kept = |harness: &Harness<'_, State>| harness.state().host.snapshot().view.settings.user.get("ai.projects").cloned();
+        assert_eq!(kept(&harness), None, "not kept before the agent is taken");
+        harness.state_mut().ide.keep_project("Codex", "/w/thread", "/p");
+        harness.run_steps(2);
+        assert_eq!(kept(&harness), Some(json!({ "Codex": { "/w/thread": "/p" } })));
+        // Two in one frame: the second builds on the first (review of #303).
+        harness.state_mut().ide.keep_project("Codex", "/w/one", "/p");
+        harness.state_mut().ide.keep_project("Codex", "/w/two", "/p");
+        harness.run_steps(2);
+        assert_eq!(kept(&harness), Some(json!({ "Codex": { "/w/thread": "/p", "/w/one": "/p", "/w/two": "/p" } })));
+        harness.state_mut().ide.keep_project("Codex", "/w/one", "/q");
+        harness.run_steps(2);
+        // Answered: no longer shown while the app still lists it.
+        harness.state_mut().ide.set_agent_questions(vec![question(1)]);
+        harness.run_steps(2);
+        assert!(harness.query_by_label("Work here").is_none());
+        // Leave it, the box ticked: nothing kept.
+        harness.state_mut().ide.set_agent_questions(vec![question(2)]);
+        harness.run_steps(4);
+        harness.get_by_label("Remember for this client started in this folder").click();
+        harness.run_steps(2);
+        harness.get_by_label("Leave it in /w/thread").click();
+        harness.run_steps(4);
+        assert_eq!(harness.state_mut().ide.take_agent_asks(), vec![Asked::Project(2, Answer::Leave)]);
+        let kept_before = json!({ "Codex": { "/w/thread": "/p", "/w/one": "/q", "/w/two": "/p" } });
+        assert_eq!(kept(&harness), Some(kept_before), "a Leave it is never kept");
+        // From the palette: a question that waits is answered, as by its button; one gone is let be.
+        harness.state_mut().ide.set_connects_agents(true);
+        harness.state_mut().ide.set_agent_questions(vec![question(3)]);
+        harness.run_steps(2);
+        run_in_palette(&mut harness, "agents.answer_project {\"question\": 3, \"answer\": \"leave\"}");
+        harness.run_steps(3);
+        assert_eq!(harness.state_mut().ide.take_agent_asks(), vec![Asked::Project(3, Answer::Leave)], "the palette runs it");
+        run_in_palette(&mut harness, "agents.answer_project {\"question\": 9, \"answer\": \"here\"}");
+        harness.run_steps(3);
+        assert!(harness.state_mut().ide.take_agent_asks().is_empty());
+        harness.state_mut().ide.set_connects_agents(false);
+    }
+}
+
 fn gesture(harness: &Harness<'_, State>) -> Option<labcraft_engine::Gesture> {
     harness.state().host.session.borrow().gesture()
 }

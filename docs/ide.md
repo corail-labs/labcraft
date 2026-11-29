@@ -271,7 +271,21 @@ read, a file that gives the port, so that `labcraft-cli mcp` finds the open wind
 the switch of AI off it refuses every agent. With several projects open, each has its channel. `labcraft-cli mcp` attaches to the
 window whose project is its project, `--project DIR` or the current folder (mcp.md 1); when no window shows that
 project, it starts headless, as in M0b, so that an agent never writes into a project other than the one it was started
-on (decision of the owner, 2026-11-15).
+on (decision of the owner, 2026-11-15), unless the user says so in a window, as follows.
+
+- **A client started elsewhere** (decisions of the owner, 2026-11-28). A client with a window of its own may start the
+  server in a folder of its own, not where the user works. When `mcp` starts with no `--project` in a folder that no
+  window shows while windows show other projects, each of those windows asks, over whatever the user is doing, as the
+  first connection asks: "CLIENT started in FOLDER. Work on PROJECT instead?", with **Work here** and **Leave it in
+  FOLDER**, and a box that keeps the answer. Its buttons call the command of the window `agents.answer_project`
+  ([commands.md](commands.md) 6.7). The first Work here takes the agent: the server attaches to that window, which
+  asks next for the policy of that client on PROJECT, unless one is kept, and the other windows take their question
+  away. Leave it takes the question of that window away; when every window has left it, or none answered in 60 s
+  *(proposed)* from the moment the server asked, the server stays headless on its folder, and a Work here given later
+  takes nothing and keeps nothing. Meanwhile the agent waits: `initialize` is answered at once, and its first call of
+  a tool waits for the answer, whose result says on which project it works ([mcp.md](mcp.md) 1 and 4). Kept, a Work here answers the next start of that client in that folder without asking, while a window shows
+  PROJECT and none shows FOLDER (`ai.projects`, commands.md 9.7); a Leave it is never kept. With no window open, with
+  `--project`, or from a window whose switch of AI is off, nothing is asked.
 
 - **The first connection of a client asks** (the one exception to D-18, decided by the owner on 2026-11-15). The
   window names the client and the project, and offers three policies, by the `effects` of each command
@@ -309,8 +323,8 @@ on (decision of the owner, 2026-11-15).
 - **One switch for AI**, in the settings (`ai.enabled`, commands.md 9.7), on by default: off, the agents attached are
   disconnected, and the window takes every trace of AI out of it, the pill and the notices included. The window still
   answers on its channel, to refuse: a `labcraft-cli mcp` started on its project then stops and says why, rather than
-  edit the project from a session of its own (decision of the owner, 2026-11-21). The policies kept are listed under
-  it, each with what removes it.
+  edit the project from a session of its own (decision of the owner, 2026-11-21). The policies kept, and the projects
+  kept for a client started elsewhere, are listed under it, each with what removes it.
 - **Connect an AI agent**, in `Help` and on the start page, writes the entry of the server in the configuration of
   the MCP clients found on the computer, changing nothing else in those files, as `labcraft-cli mcp setup` does with
   the `labcraft-cli` installed beside the IDE ([mcp.md](mcp.md) 9). A dialog then says, a line for each client, what

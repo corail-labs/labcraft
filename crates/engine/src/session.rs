@@ -419,22 +419,7 @@ impl Session {
 
     /// Why a command cannot run now, if it cannot.
     pub fn not_enabled(&self, command: &Command) -> Option<String> {
-        if let Some(planned) = command.planned {
-            return Some(format!("it is planned, and comes with {planned}"));
-        }
-        if command.id.starts_with("run.") {
-            return crate::runs::not_enabled_here().map(str::to_owned);
-        }
-        if crate::view::window::WINDOW_ONLY.contains(&command.id) && !self.has_window {
-            return Some("it is a command of the window of the IDE, and the command line and the MCP server alone have none".to_owned());
-        }
-        if crate::view::window::RUN_BY_THE_WINDOW.contains(&command.id) {
-            return Some("the window of the IDE runs it itself".to_owned());
-        }
-        if command.id.starts_with("history.") && !self.keeps_history {
-            return Some("the command line runs one command per process, with no history to undo".to_owned());
-        }
-        None
+        not_enabled_in(command, self.has_window, self.keeps_history)
     }
 
     fn dispatch(&mut self, author: &Author, command: &Command, params: &Params, waiter: &dyn Waiter) -> Result<Value, CommandError> {
@@ -569,4 +554,25 @@ pub(crate) fn check_of(
 /// `{ "written": … }`, when a command that writes does not check.
 pub(crate) fn written(shown: &str) -> Value {
     json!({ "written": shown })
+}
+
+/// Why `command` cannot run in a session with a window or not, which keeps a history or not: [`Session::not_enabled`],
+/// known without a session, as the tools of a window are listed before one is made (mcp.md 1).
+pub fn not_enabled_in(command: &Command, has_window: bool, keeps_history: bool) -> Option<String> {
+    if let Some(planned) = command.planned {
+        return Some(format!("it is planned, and comes with {planned}"));
+    }
+    if command.id.starts_with("run.") {
+        return crate::runs::not_enabled_here().map(str::to_owned);
+    }
+    if crate::view::window::WINDOW_ONLY.contains(&command.id) && !has_window {
+        return Some("it is a command of the window of the IDE, and the command line and the MCP server alone have none".to_owned());
+    }
+    if crate::view::window::RUN_BY_THE_WINDOW.contains(&command.id) {
+        return Some("the window of the IDE runs it itself".to_owned());
+    }
+    if command.id.starts_with("history.") && !keeps_history {
+        return Some("the command line runs one command per process, with no history to undo".to_owned());
+    }
+    None
 }

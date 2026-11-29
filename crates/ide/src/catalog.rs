@@ -99,9 +99,7 @@ pub fn palette_entries(keymap: &Keymap, project: bool, agents: bool, in_memory: 
     let key = |id: &str| keys::key_of(keymap, &CommandRef::new(id));
     let opens = |id: &str| matches!(id, "project.new" | "project.open");
     let mut entries = Vec::new();
-    for command in registry::commands().iter().filter(|command| {
-        agents || ![crate::agents::DISCONNECT, crate::agents::SET_POLICY, labcraft_engine::consent::ANSWER_COMMAND].contains(&command.id)
-    }) {
+    for command in registry::commands().iter().filter(|command| agents || !command.id.starts_with("agents.")) {
         let on_disk = command.id == keys::DOWNLOAD && !in_memory;
         let state = match command.planned {
             Some(planned) => State::Planned(Planned {

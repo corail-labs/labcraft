@@ -280,6 +280,8 @@ pub struct Ide {
     agent_questions: agents::Questions,
     /// The questions about what the runs of the agents reach (io.md 4), as the app holds them.
     consent_questions: agents::Consents,
+    /// Work here kept for a client started elsewhere, once its agent was taken: client, folder, project.
+    projects_to_keep: Vec<(String, String, String)>,
     /// What the runs of the window run on, chosen in `Run` (ide.md 4): No simulation until the user chooses.
     run_on: running::RunOn,
     /// The simulation files that `Run` offers.
@@ -435,6 +437,7 @@ impl Ide {
             settings_dialog: settings_dialog::Dialog::default(),
             agent_questions: agents::Questions::default(),
             consent_questions: agents::Consents::default(),
+            projects_to_keep: Vec::new(),
             run_on: running::RunOn::default(),
             simulations: running::Simulations::default(),
             starting: None,
@@ -540,6 +543,12 @@ impl Ide {
     /// The questions about the agents attached that wait for the user, as the app holds them (ide.md 8).
     pub fn set_agent_questions(&mut self, questions: Vec<agents::Question>) {
         self.agent_questions.set(questions);
+    }
+
+    /// Keeps Work here for `client` started in `folder` on `project` (`ai.projects`): the app says so once the agent was
+    /// taken by this window, for an answer that asked to keep it (ide.md 8).
+    pub fn keep_project(&mut self, client: &str, folder: &str, project: &str) {
+        self.projects_to_keep.push((client.to_owned(), folder.to_owned(), project.to_owned()));
     }
 
     /// The questions about what the runs of the agents reach, as the app holds them (io.md 4).
@@ -677,6 +686,13 @@ impl Ide {
     fn write_setting(&mut self, key: &str, value: Value, project: bool, host: Option<&dyn Host>, view: &Published, outward: &mut Vec<Outward>) {
         if host.is_some() {
             let scope = if project { "project" } else { "user" };
+            // Held at once too: a second write before the session publishes builds on this one (`ai.policies`, `ai.projects`).
+            if !project {
+                let held = if value.is_null() { None } else { Some(value.clone()) };
+                if keyed::set_user(&mut self.prefs.settings, key, held).is_ok() {
+                    self.prefs_changed = true;
+                }
+            }
             self.run(CommandRef::with_params("settings.set", json!({ "key": key, "value": value, "scope": scope })), host, view, outward);
             return;
         }
@@ -971,8 +987,17 @@ impl Ide {
         self.show_settings(ui.ctx(), host, &view, &mut outward);
         self.connect.show(ui.ctx());
         // Over everything, the settings included: the agent waits for the answer.
-        if let Some(policies) = self.agent_questions.show(ui.ctx(), &self.prefs.settings) {
-            self.write_setting(keyed::AI_POLICIES, policies, false, host, &view, &mut outward);
+        // The projects kept for clients started elsewhere, once their agent was taken.
+        for (client, folder, project) in std::mem::take(&mut self.projects_to_keep) {
+            let kept = self.prefs.settings.get(keyed::AI_PROJECTS).cloned().unwrap_or(Value::Null);
+            let projects = labcraft_engine::settings::keep_project(&kept, &client, &folder, &project);
+            self.write_setting(keyed::AI_PROJECTS, projects, false, host, &view, &mut outward);
+        }
+        match self.agent_questions.show(ui.ctx(), &self.prefs.settings) {
+            Some(agents::Shown::KeepPolicy(policies)) => self.write_setting(keyed::AI_POLICIES, policies, false, host, &view, &mut outward),
+            // The question of a client started elsewhere: its buttons call its command (ide.md 8).
+            Some(agents::Shown::Run(command)) => self.run(command, host, &view, &mut outward),
+            None => {}
         }
         // What a run of an agent reaches (io.md 4): over everything, as the first connection asks.
         if let Some(answer) = self.consent_questions.show(ui.ctx()) {
@@ -2707,6 +2732,27 @@ impl Ide {
                     }
                     _ => self.say("agents.answer_consent: `question` is the number of a question, `answer` one of run, window, refuse"),
                 }
+            }
+            // The question of a client started in a folder that no window shows is the app's (ide.md 8; mcp.md 1): the
+            // window gives it the answer. A Work here to keep is kept once the agent is taken ([`Ide::keep_project`]).
+            agents::ANSWER_PROJECT => {
+                let question = params.get("question").and_then(Value::as_u64);
+                let keep = params.get("keep").and_then(Value::as_bool) == Some(true);
+                let answer = match params.get("answer").and_then(Value::as_str) {
+                    Some("here") => Some(agents::Answer::Here { keep }),
+                    Some("leave") => Some(agents::Answer::Leave),
+                    _ => None,
+                };
+                let (Some(question), Some(answer)) = (question, answer) else {
+                    self.say("agents.answer_project: `question` is the number of a question, `answer` one of here, leave");
+                    return;
+                };
+                // A question already answered, taken by another window or gone is let be.
+                if !self.agent_questions.find(question).is_some_and(|asked| matches!(asked.asks, agents::Asks::Project { .. })) {
+                    return;
+                }
+                self.agent_questions.answered(question);
+                self.agent_view.asked.push(agents::Asked::Project(question, answer));
             }
             agents::SET_POLICY => {
                 let agent = match self.agent_named(params.get("agent").and_then(Value::as_str)) {

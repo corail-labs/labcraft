@@ -8,6 +8,11 @@
 //! while the window asks, with the endpoint and the name the program gave, or the folder (decision of the owner,
 //! 2026-11-28). The questions are those of the [`Desk`](labcraft_engine::consent::Desk) of the app; the window answers
 //! with `agents.answer_consent`, which only it calls.
+//!
+//! **A client started elsewhere** (ide.md 8; mcp.md 1): a server started in a folder that no window shows offers its agent
+//! to the project of the window, which asks "CLIENT started in FOLDER. Work on PROJECT instead?", in the dialog of the
+//! first connection. Its buttons call `agents.answer_project`, which only the window calls; a Work here kept is written in
+//! `ai.projects`.
 
 use craft_keymap::CommandRef;
 use egui::RichText;
@@ -74,6 +79,8 @@ pub enum Asks {
     Connect,
     /// A command that the policy of the client does not let run alone: its label, and what it does.
     Command { label: String, effects: Vec<Effect> },
+    /// A server started in `folder`, a canonical folder that no window shows, offers its agent to this project.
+    Project { folder: String },
 }
 
 /// A question of the app about an agent.
@@ -110,6 +117,8 @@ pub struct Connected {
 /// and a key call.
 pub const DISCONNECT: &str = "agents.disconnect";
 pub const SET_POLICY: &str = "agents.set_policy";
+/// The answer to [`Asks::Project`] (commands.md 6.7), which the buttons of the question call.
+pub const ANSWER_PROJECT: &str = "agents.answer_project";
 
 /// The agent attached that a command names by the name its steps are signed with (`claude`, `claude 2`); by default,
 /// the one agent attached. Why there is none, otherwise.
@@ -131,6 +140,8 @@ pub enum Asked {
     Policy(u64, Policy),
     /// The answer to the question `u64` about what a run of an agent reaches (io.md 4).
     Consent(u64, ConsentAnswer),
+    /// The answer to the question `u64` of a client started elsewhere: [`Answer::Here`] or [`Answer::Leave`].
+    Project(u64, Answer),
 }
 
 /// The user's answer.
@@ -144,6 +155,21 @@ pub enum Answer {
     /// To [`Asks::Command`].
     Allow,
     Refuse,
+    /// To [`Asks::Project`]: Work here, and whether it is kept for that client and that folder once the agent is
+    /// taken; and Leave it in FOLDER.
+    Here {
+        keep: bool,
+    },
+    Leave,
+}
+
+/// What the dialog asks the window to do once the user answered.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Shown {
+    /// A policy kept: the new value of `ai.policies`, which `settings.set` writes.
+    KeepPolicy(Value),
+    /// The command that the buttons of the question of a client started elsewhere call.
+    Run(CommandRef),
 }
 
 /// The questions shown, and the choices being made in the dialog.
@@ -169,9 +195,8 @@ impl Questions {
     }
 
     fn answer(&mut self, id: u64, answer: Answer) {
-        self.answered.push(id);
+        self.answered(id);
         self.answers.push((id, answer));
-        self.asked.retain(|question| question.id != id);
     }
 
     /// The answers given since the last call, for the app.
@@ -184,9 +209,19 @@ impl Questions {
         !self.asked.is_empty()
     }
 
-    /// Shows the first question that waits, as a modal dialog. A policy kept is what `settings.set` must write:
-    /// the new value of `ai.policies`.
-    pub fn show(&mut self, ctx: &egui::Context, settings: &Map<String, Value>) -> Option<Value> {
+    /// The question `id` that waits, if it does.
+    pub fn find(&self, id: u64) -> Option<&Question> {
+        self.asked.iter().find(|question| question.id == id)
+    }
+
+    /// The question `id` was answered by its command: no longer shown, while the app may still list it.
+    pub fn answered(&mut self, id: u64) {
+        self.answered.push(id);
+        self.asked.retain(|question| question.id != id);
+    }
+
+    /// Shows the first question that waits, as a modal dialog: what the window does with the answer, if one was given.
+    pub fn show(&mut self, ctx: &egui::Context, settings: &Map<String, Value>) -> Option<Shown> {
         let question = self.asked.first()?.clone();
         if self.shown != Some(question.id) {
             self.shown = Some(question.id);
@@ -199,21 +234,50 @@ impl Questions {
             match &question.asks {
                 Asks::Connect => self.connect(ui, &question, &mut answer),
                 Asks::Command { label, effects } => command(ui, &question, label, effects, &mut answer),
+                Asks::Project { folder } => self.project(ui, &question, folder, &mut answer),
             }
+            let expiry = if matches!(question.asks, Asks::Project { .. }) { "Left in its folder" } else { "Refused" };
             ui.add_space(2.0);
-            ui.label(RichText::new(format!("Refused in {} s without an answer", question.seconds_left)).weak().small());
+            ui.label(RichText::new(format!("{expiry} in {} s without an answer", question.seconds_left)).weak().small());
         });
         // A second that passes changes the text.
         ctx.request_repaint_after(std::time::Duration::from_millis(500));
         let answer = answer?;
+        // The question of a client started elsewhere is answered by its command, which marks it answered.
+        if matches!(question.asks, Asks::Project { .. }) {
+            let named = if matches!(answer, Answer::Here { .. }) { "here" } else { "leave" };
+            let params = serde_json::json!({ "question": question.id, "answer": named, "keep": self.keep });
+            return Some(Shown::Run(CommandRef::with_params(ANSWER_PROJECT, params)));
+        }
         self.answer(question.id, answer);
         match answer {
             Answer::Policy { policy, keep: true } => {
                 let kept = settings.get(AI_POLICIES).unwrap_or(&Value::Null);
-                Some(keep_policy(kept, &question.client, &question.project, policy.as_str()))
+                Some(Shown::KeepPolicy(keep_policy(kept, &question.client, &question.project, policy.as_str())))
             }
             _ => None,
         }
+    }
+
+    /// The question of a client started in `folder`, which no window shows: Work here, or Leave it there, and a box
+    /// that keeps Work here (ide.md 8).
+    fn project(&mut self, ui: &mut egui::Ui, question: &Question, folder: &str, answer: &mut Option<Answer>) {
+        let (folder, project) = (shown_folder(folder), shown_folder(&question.project));
+        ui.label(RichText::new(format!("{} started in {folder}", question.client)).strong().size(16.0));
+        ui.label(format!("Work on {project} instead?"));
+        ui.add_space(4.0);
+        ui.checkbox(&mut self.keep, "Remember for this client started in this folder");
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            if ui.button(format!("Leave it in {folder}")).clicked() {
+                *answer = Some(Answer::Leave);
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.button("Work here").clicked() {
+                    *answer = Some(Answer::Here { keep: self.keep });
+                }
+            });
+        });
     }
 
     fn connect(&mut self, ui: &mut egui::Ui, question: &Question, answer: &mut Option<Answer>) {

@@ -462,9 +462,14 @@ impl App {
                 labcraft_ide::agents::Asked::Consent(question, answer) => {
                     agents.desk().answer(question, answer);
                 }
+                labcraft_ide::agents::Asked::Project(question, answer) => agents.answer(question, answer),
             }
         }
         self.ide.set_agents(if ai { agents.connected_list() } else { Vec::new() });
+        // A Work here to keep, for a client whose agent this window took (ide.md 8).
+        for (client, folder) in agents.take_kept_offers() {
+            self.ide.keep_project(&client, &folder, agents.project());
+        }
         for (id, answer) in self.ide.take_agent_answers() {
             agents.answer(id, answer);
         }
@@ -478,11 +483,14 @@ impl App {
         }
     }
 
-    /// The policies the user kept (`ai.policies`), to the agents.
+    /// The policies the user kept (`ai.policies`), and the projects kept for clients started elsewhere (`ai.projects`), to
+    /// the agents.
     fn keep_policies(&self) {
         if let Some(channel) = &self.channel {
             let policies = self.ide.prefs().settings.get(keyed::AI_POLICIES).cloned().unwrap_or_else(|| json!({}));
             channel.agents().keep(policies);
+            let projects = self.ide.prefs().settings.get(keyed::AI_PROJECTS).cloned().unwrap_or_else(|| json!({}));
+            channel.agents().keep_projects(projects);
         }
     }
 

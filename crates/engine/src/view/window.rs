@@ -30,6 +30,7 @@ pub const WINDOW_ONLY: &[&str] = &[
     "agents.disconnect",
     "agents.set_policy",
     "agents.answer_consent",
+    "agents.answer_project",
     "text.save",
     "text.recovered",
     "text.discard",
@@ -47,6 +48,7 @@ pub const RUN_BY_THE_WINDOW: &[&str] = &[
     "agents.disconnect",
     "agents.set_policy",
     "agents.answer_consent",
+    "agents.answer_project",
 ];
 
 /// At most this many items of a selection, in `view.select` and in what `view.get_state` returns *(proposed)*.

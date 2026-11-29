@@ -4,54 +4,31 @@
 //! give them.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
+mod common;
+
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpStream;
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::path::Path;
 use std::time::Duration;
 
-use labcraft::agents::{Agents, Channel};
-use labcraft::session::{Handle, Opening};
+use common::agents::{Scratch, Window};
+use labcraft::agents::Agents;
 use labcraft_cli::attach;
 use labcraft_ide::Host;
 use labcraft_ide::agents::{Answer, Asks, Policy};
 use serde_json::{Value, json};
 
-const PROGRAM: &str = include_str!("../../../examples/check_voltage.lcf");
-const VERDICT: &str = include_str!("../../../examples/Verdict.lct");
-
-/// A folder of its own for a test, outside the repository: the project, and the folder of the channel.
-struct Scratch(PathBuf);
+/// A folder of its own for a test: the project, and the folder of the channel.
+fn scratch(name: &str) -> Scratch {
+    let scratch = Scratch::new("agents", name);
+    scratch.add_project("project");
+    scratch
+}
 
 impl Scratch {
-    fn new(name: &str) -> Scratch {
-        let path = std::env::temp_dir().join(format!("labcraft-agents-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&path);
-        std::fs::create_dir_all(path.join("project")).unwrap();
-        std::fs::create_dir_all(path.join("channel")).unwrap();
-        std::fs::write(path.join("project/check_voltage.lcf"), PROGRAM).unwrap();
-        std::fs::write(path.join("project/Verdict.lct"), VERDICT).unwrap();
-        Scratch(path.canonicalize().unwrap())
-    }
-
-    fn project(&self) -> PathBuf {
+    fn project(&self) -> std::path::PathBuf {
         self.0.join("project")
     }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
-/// The window: the session of the project, its agents and their channel, and the user who answers the questions.
-struct Window {
-    channel: Option<Channel>,
-    handle: Option<Handle>,
-    answering: Arc<AtomicBool>,
-    user: Option<std::thread::JoinHandle<Vec<Asks>>>,
 }
 
 impl Window {
@@ -62,53 +39,8 @@ impl Window {
 
     /// As [`Window::open`], an editing command of an agent waiting at most `gesture_wait` for the end of a gesture.
     fn open_waiting(scratch: &Scratch, answer: impl Fn(&Asks, &str) -> Answer + Send + 'static, gesture_wait: Duration) -> Window {
-        let root = scratch.project();
-        let opening = Opening {
-            folder: root.clone(),
-            lib_paths: Vec::new(),
-            user_settings: serde_json::Map::new(),
-            style: None,
-            new: false,
-            function: None,
-            gesture_wait,
-        };
-        let (handle, reply) = Handle::spawn(opening, Box::new(|| {})).unwrap();
-        reply.wait(Duration::from_secs(60)).expect("the project opens").unwrap();
-        let agents = Arc::new(Agents::new(&root, Box::new(|| {})));
-        let channel = Channel::open_in(&scratch.0.join("channel"), &root, handle.sender(), handle.served().unwrap(), agents.clone()).unwrap();
-        assert!(std::ptr::eq(channel.agents(), &*agents));
-        let answering = Arc::new(AtomicBool::new(true));
-        let (asked, going) = (agents.clone(), answering.clone());
-        let user = std::thread::spawn(move || {
-            let mut seen = Vec::new();
-            while going.load(Ordering::SeqCst) {
-                for question in asked.questions(true).unwrap_or_default() {
-                    asked.answer(question.id, answer(&question.asks, &question.signed));
-                    seen.push(question.asks);
-                }
-                std::thread::sleep(Duration::from_millis(5));
-            }
-            seen
-        });
-        Window { channel: Some(channel), handle: Some(handle), answering, user: Some(user) }
-    }
-
-    fn handle(&self) -> &Handle {
-        self.handle.as_ref().unwrap()
-    }
-
-    /// A command of the user, from the window.
-    fn user(&self, id: &str, params: Value) -> Value {
-        self.handle().send(id, params).wait(Duration::from_secs(60)).unwrap().unwrap()
-    }
-
-    /// Closes the window: what the user was asked.
-    fn close(mut self) -> Vec<Asks> {
-        self.answering.store(false, Ordering::SeqCst);
-        let asked = self.user.take().unwrap().join().unwrap();
-        self.channel = None;
-        self.handle = None;
-        asked
+        let user: common::agents::User = Box::new(move |asks, signed| Some(answer(asks, signed)));
+        Window::open_at(&scratch.channel(), &scratch.project(), labcraft::agents::ANSWER_WAIT, gesture_wait, user)
     }
 }
 
@@ -184,6 +116,7 @@ fn edits(asks: &Asks, _: &str) -> Answer {
     match asks {
         Asks::Connect => Answer::Policy { policy: Policy::Edits, keep: false },
         Asks::Command { .. } => Answer::Refuse,
+        Asks::Project { .. } => Answer::Leave,
     }
 }
 
@@ -193,7 +126,7 @@ fn read(path: &Path) -> String {
 
 #[test]
 fn the_agent_edits_through_the_session_of_the_window_signed_with_its_name() {
-    let scratch = Scratch::new("edits");
+    let scratch = scratch("edits");
     let window = Window::open(&scratch, edits);
     let mut agent = Client::attach(&window, "claude");
     let before = read(&scratch.project().join("check_voltage.lcf"));
@@ -214,6 +147,15 @@ fn the_agent_edits_through_the_session_of_the_window_signed_with_its_name() {
     assert_eq!(agent.code("commands_execute", json!({ "id": "view.select", "params": { "nodes": [] } })), "agent.not_allowed");
     // The settings of AI are the user's.
     assert_eq!(agent.code("commands_execute", json!({ "id": "settings.get", "params": { "key": "ai.policies" } })), "agent.not_allowed");
+    // And the projects kept for a client started elsewhere (commands.md 9.7; #303): neither read, nor set, nor listed.
+    assert_eq!(agent.code("commands_execute", json!({ "id": "settings.get", "params": { "key": "ai.projects" } })), "agent.not_allowed");
+    let set = json!({ "id": "settings.set", "params": { "key": "ai.projects", "value": { "claude": { "/w": "/p" } } } });
+    assert_eq!(agent.code("commands_execute", set), "agent.not_allowed");
+    let listed = agent.ok("commands_execute", json!({ "id": "settings.get", "params": {} }));
+    assert!(listed.to_string().contains("appearance.theme") && !listed.to_string().contains("ai."), "{listed}");
+    // Nor chooses the project it works on.
+    let answer = json!({ "id": "agents.answer_project", "params": { "question": 1, "answer": "here" } });
+    assert_eq!(agent.code("commands_execute", answer), "agent.not_allowed");
     let asked = window.close();
     assert_eq!(asked.iter().filter(|asks| **asks == Asks::Connect).count(), 1, "{asked:?}");
     assert!(
@@ -224,7 +166,7 @@ fn the_agent_edits_through_the_session_of_the_window_signed_with_its_name() {
 
 #[test]
 fn the_agent_does_not_undo_a_step_of_the_user() {
-    let scratch = Scratch::new("not-yours");
+    let scratch = scratch("not-yours");
     let window = Window::open(&scratch, edits);
     let mut agent = Client::attach(&window, "claude");
     agent.ok("node_add", json!({ "file": "check_voltage.lcf", "call": "core.not" }));
@@ -236,11 +178,12 @@ fn the_agent_does_not_undo_a_step_of_the_user() {
 
 #[test]
 fn under_ask_an_edit_waits_for_the_user_and_a_refusal_changes_nothing() {
-    let scratch = Scratch::new("ask");
+    let scratch = scratch("ask");
     let window = Window::open(&scratch, |asks, _| match asks {
         Asks::Connect => Answer::Policy { policy: Policy::Ask, keep: false },
         Asks::Command { label, .. } if label == "Add Node" => Answer::Refuse,
         Asks::Command { .. } => Answer::Allow,
+        Asks::Project { .. } => Answer::Leave,
     });
     let mut agent = Client::attach(&window, "claude");
     let before = read(&scratch.project().join("check_voltage.lcf"));
@@ -257,7 +200,7 @@ fn under_ask_an_edit_waits_for_the_user_and_a_refusal_changes_nothing() {
 
 #[test]
 fn a_refused_connection_gets_nothing_and_two_clients_of_one_name_are_numbered() {
-    let scratch = Scratch::new("refused");
+    let scratch = scratch("refused");
     let window = Window::open(&scratch, |asks, client| match (asks, client) {
         (Asks::Connect, "agent 2") => Answer::Refuse,
         (Asks::Connect, _) => Answer::Policy { policy: Policy::All, keep: false },
@@ -283,7 +226,7 @@ const FOREVER: &str = "labcraft 1\n\nuse core\n\n/// Counts for ever.\nfn foreve
 
 #[test]
 fn under_all_a_run_of_the_agent_is_waited_for_off_the_session_and_aborted_as_it_leaves() {
-    let scratch = Scratch::new("runs");
+    let scratch = scratch("runs");
     let window = Window::open(&scratch, |_, _| Answer::Policy { policy: Policy::All, keep: false });
     let mut agent = Client::attach(&window, "claude");
     agent.ok("file_write", json!({ "path": "double.lcf", "text": DOUBLE }));
@@ -315,7 +258,7 @@ const START: &str = "labcraft 1\n\nfn f(x: f64) -> (y: f64) {\n    y = x\n}\n";
 /// Scenario 2, point 1: a node added, wired and given a constant, through the direct tools.
 #[test]
 fn the_agent_adds_a_node_wires_it_and_sets_a_constant() {
-    let scratch = Scratch::new("wire");
+    let scratch = scratch("wire");
     std::fs::write(scratch.project().join("f.lcf"), START).unwrap();
     let window = Window::open(&scratch, edits);
     let mut agent = Client::attach(&window, "claude");
@@ -334,11 +277,12 @@ fn the_agent_adds_a_node_wires_it_and_sets_a_constant() {
 #[test]
 #[expect(clippy::disallowed_methods, reason = "a test of the desktop app, never built for WASM")]
 fn a_wait_through_commands_execute_does_not_hold_the_window_and_an_agent_stops_its_own_run() {
-    let scratch = Scratch::new("own-run");
+    let scratch = scratch("own-run");
     std::fs::write(scratch.project().join("forever.lcf"), FOREVER).unwrap();
     let window = Window::open(&scratch, |asks, _| match asks {
         Asks::Connect => Answer::Policy { policy: Policy::Edits, keep: false },
         Asks::Command { .. } => Answer::Allow,
+        Asks::Project { .. } => Answer::Leave,
     });
     let mut agent = Client::attach(&window, "claude");
     let long = json!({ "function": "forever", "max_iterations": null, "max_nodes": null, "wait": "0 s", "trace": "none" });
@@ -379,7 +323,7 @@ fn wait_until_waiting(window: &Window, agent: Option<&str>) {
 /// gesture ends; a read does not wait; a command whose `expected_revision` is stale by then is `file.stale`.
 #[test]
 fn an_edit_of_the_agent_waits_for_the_end_of_a_gesture_and_is_judged_then() {
-    let scratch = Scratch::new("gesture");
+    let scratch = scratch("gesture");
     let file = scratch.project().join("f.lcf");
     std::fs::write(&file, START).unwrap();
     let window = Window::open(&scratch, edits);
@@ -426,7 +370,7 @@ fn an_edit_of_the_agent_waits_for_the_end_of_a_gesture_and_is_judged_then() {
 /// Scenario 2, point 3: a gesture that lasts longer than the wait gives the agent `gesture.busy`, and nothing changes.
 #[test]
 fn a_gesture_longer_than_the_wait_gives_gesture_busy() {
-    let scratch = Scratch::new("busy");
+    let scratch = scratch("busy");
     let file = scratch.project().join("f.lcf");
     std::fs::write(&file, START).unwrap();
     let window = Window::open_waiting(&scratch, edits, Duration::from_millis(500));
@@ -446,7 +390,7 @@ fn a_gesture_longer_than_the_wait_gives_gesture_busy() {
 /// (mcp.md 4).
 #[test]
 fn an_edit_cancelled_while_it_waits_for_a_gesture_never_runs() {
-    let scratch = Scratch::new("cancel");
+    let scratch = scratch("cancel");
     let file = scratch.project().join("f.lcf");
     std::fs::write(&file, START).unwrap();
     let window = Window::open(&scratch, edits);
@@ -484,10 +428,11 @@ fn closed(client: &mut Client) -> bool {
 /// disconnection, which closes its connection.
 #[test]
 fn the_user_changes_the_policy_of_an_agent_and_disconnects_it() {
-    let scratch = Scratch::new("pill");
+    let scratch = scratch("pill");
     let window = Window::open(&scratch, |asks, _| match asks {
         Asks::Connect => Answer::Policy { policy: Policy::Ask, keep: false },
         Asks::Command { .. } => Answer::Refuse,
+        Asks::Project { .. } => Answer::Leave,
     });
     let mut agent = Client::attach(&window, "claude");
     let agents = window.channel.as_ref().unwrap().agents();
@@ -507,7 +452,7 @@ fn the_user_changes_the_policy_of_an_agent_and_disconnects_it() {
 /// that `labcraft-cli mcp` gives as it stops.
 #[test]
 fn ai_off_disconnects_the_agents_and_refuses_a_new_one() {
-    let scratch = Scratch::new("ai-off");
+    let scratch = scratch("ai-off");
     let window = Window::open(&scratch, edits);
     let mut agent = Client::attach(&window, "claude");
     agent.ok("file_read", json!({ "path": "check_voltage.lcf" }));
@@ -530,7 +475,7 @@ fn ai_off_disconnects_the_agents_and_refuses_a_new_one() {
 /// same client: the window freed its name as it refused it, so the new one signs `claude`, without a number.
 #[test]
 fn a_client_disconnected_that_stays_attached_gives_its_name_back_at_once() {
-    let scratch = Scratch::new("name-back");
+    let scratch = scratch("name-back");
     let window = Window::open(&scratch, edits);
     let mut old = Client::attach(&window, "claude");
     old.ok("file_read", json!({ "path": "check_voltage.lcf" }));
@@ -552,7 +497,7 @@ fn a_client_disconnected_that_stays_attached_gives_its_name_back_at_once() {
 /// are made, even with AI off, and no agent comes of it; a process that does not hold the token gives it nothing.
 #[test]
 fn a_file_to_show_reaches_the_window_with_ai_off_and_makes_no_agent() {
-    let scratch = Scratch::new("show");
+    let scratch = scratch("show");
     let window = Window::open(&scratch, edits);
     let channel = window.channel.as_ref().unwrap();
     channel.agents().set_enabled(false);
@@ -639,7 +584,7 @@ fn err_of(report: &Value) -> Value {
 #[test]
 fn a_run_of_the_agent_asks_the_window_before_it_reaches_a_real_endpoint() {
     use labcraft_engine::consent::ConsentAnswer;
-    let scratch = Scratch::new("consent");
+    let scratch = scratch("consent");
     let port = listener();
     let window = Window::open(&scratch, |_, _| Answer::Policy { policy: Policy::All, keep: false });
     let mut agent = Client::attach(&window, "claude");
@@ -686,7 +631,7 @@ fn a_run_of_the_agent_asks_the_window_before_it_reaches_a_real_endpoint() {
 /// A run of the agent aborted while its question waits ends as any abort, and the question goes (io.md 4).
 #[test]
 fn an_abort_while_the_question_waits_takes_it_away() {
-    let scratch = Scratch::new("consent-abort");
+    let scratch = scratch("consent-abort");
     let port = listener();
     let window = Window::open(&scratch, |_, _| Answer::Policy { policy: Policy::All, keep: false });
     let mut agent = Client::attach(&window, "claude");
@@ -705,7 +650,7 @@ fn an_abort_while_the_question_waits_takes_it_away() {
 /// of the library (libs/visa, "Where a name goes"), after the timeout of the open.
 #[test]
 fn on_real_hardware_a_sim_name_is_not_found() {
-    let scratch = Scratch::new("real-hardware");
+    let scratch = scratch("real-hardware");
     let program = "labcraft 1\n\nuse visa\n\n/// Opens a simulated instrument.\nfn sim_name() -> (err: error) {\n    s, e = visa.open(\"SIM::DMM0\", timeout: 100 ms)\n    err = visa.close(s, err: e)\n}\n";
     std::fs::write(scratch.project().join("sim_name.lcf"), program).unwrap();
     let window = Window::open(&scratch, edits);

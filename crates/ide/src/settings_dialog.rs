@@ -5,7 +5,9 @@
 
 use egui::RichText;
 use kit_shell::settings::{Answer, Control, Group, Row, Tab, View};
-use labcraft_engine::settings::{AI_POLICIES, GROUPS, KEYS, Key, Kind, LIBRARY_COLORS, Stores, find, forget_policy, kept_policies};
+use labcraft_engine::settings::{
+    GROUPS, KEYS, Key, Kind, LIBRARY_COLORS, Leaf, Stores, find, forget_policy, forget_project, kept_policies, kept_projects,
+};
 use serde_json::{Map, Value, json};
 
 /// The width of the dialog, less in a narrow window.
@@ -88,7 +90,7 @@ impl Dialog {
                 let value = shown(key, stores, in_project);
                 match key.kind {
                     Kind::LibraryColors => library_colors(ui, picking, &value, libraries, &mut asked),
-                    Kind::Policies => policies(ui, &value, &mut asked),
+                    Kind::Clients(leaf) => kept(ui, key, leaf, &value, &mut asked),
                     _ => {}
                 }
             });
@@ -143,7 +145,7 @@ fn row(key: &'static Key, stores: &Stores, project: bool) -> Row {
             chosen: names.iter().position(|name| value.as_str() == Some(*name)),
         },
         // Listed under it.
-        Kind::LibraryColors | Kind::Policies => Control::List,
+        Kind::LibraryColors | Kind::Clients(_) => Control::List,
     };
     let from = match (project, hidden) {
         (true, _) => "From the project",
@@ -228,23 +230,45 @@ fn library_colors(ui: &mut egui::Ui, picking: &mut Option<(String, [u8; 3])>, va
     }
 }
 
-/// One row per policy kept, with what removes it (ide.md 8): the next connection of that client to that project asks.
-fn policies(ui: &mut egui::Ui, value: &Value, asked: &mut Vec<Set>) {
-    let kept = kept_policies(value);
-    if kept.is_empty() {
-        ui.label(RichText::new("None kept: the first connection of each client to a project asks").weak());
+/// One row per policy kept, or per project kept for a client started elsewhere, with what removes it (ide.md 8): the
+/// next connection of that client to that project, or its next start in that folder, asks again.
+fn kept(ui: &mut egui::Ui, key: &'static Key, leaf: Leaf, value: &Value, asked: &mut Vec<Set>) {
+    let (rows, empty, again) = match leaf {
+        Leaf::Policy => (
+            kept_policies(value),
+            "None kept: the first connection of each client to a project asks",
+            "Its next connection to this project asks again",
+        ),
+        Leaf::Project => (
+            kept_projects(value),
+            "None kept: a client started in a folder that no window shows asks each time",
+            "Its next start in this folder asks again",
+        ),
+    };
+    if rows.is_empty() {
+        ui.label(RichText::new(empty).weak());
         return;
     }
-    for (client, project, policy) in kept {
+    for (client, folder, kept) in rows {
         ui.horizontal(|ui| {
             ui.add_space(12.0);
             ui.label(RichText::new(client).strong());
-            ui.add(egui::Label::new(RichText::new(crate::agents::shown_folder(project)).weak()).truncate());
+            let shown = match leaf {
+                Leaf::Policy => crate::agents::shown_folder(folder).to_owned(),
+                Leaf::Project => format!("{} → {}", crate::agents::shown_folder(folder), crate::agents::shown_folder(kept)),
+            };
+            ui.add(egui::Label::new(RichText::new(shown).weak()).truncate());
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.small_button("Remove").on_hover_text("Its next connection to this project asks again").clicked() {
-                    asked.push(Set { key: AI_POLICIES, value: forget_policy(value, client, project), project: false });
+                if ui.small_button("Remove").on_hover_text(again).clicked() {
+                    let forgotten = match leaf {
+                        Leaf::Policy => forget_policy(value, client, folder),
+                        Leaf::Project => forget_project(value, client, folder),
+                    };
+                    asked.push(Set { key: key.id, value: forgotten, project: false });
                 }
-                ui.label(crate::block::capital(policy));
+                if leaf == Leaf::Policy {
+                    ui.label(crate::block::capital(kept));
+                }
             });
         });
     }

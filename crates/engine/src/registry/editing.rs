@@ -1519,6 +1519,22 @@ pub(super) fn catalog() -> Vec<Command> {
             ),
             WINDOW_ERRORS,
         ),
+        // The question of a server started in a folder that no window shows (ide.md 8; mcp.md 1; #303).
+        window(
+            "agents.answer_project",
+            "Answer Project",
+            "Answer the question of an agent started in a folder that no window shows",
+            "Answers the question that the window shows when a server started in a folder that no window shows offers its agent to this project: `here` is Work here, and the agent attaches to this window, which asks next for its policy unless one is kept; `leave` is Leave it, and the agent stays on its folder. With `keep`, Work here is kept for that client and that folder in `ai.projects`; a Leave it is never kept. Only the user calls it.",
+            object(
+                &[
+                    ("question", json!({ "type": "integer", "description": "The number of the question, as the window shows it.", "minimum": 1 })),
+                    ("answer", json!({ "type": "string", "description": "The answer.", "enum": ["here", "leave"] })),
+                    ("keep", json!({ "type": "boolean", "description": "Keep Work here for that client and that folder.", "default": false })),
+                ],
+                &["question", "answer"],
+            ),
+            WINDOW_ERRORS,
+        ),
         // The `Text` panel (commands.md 9.1; decision of the owner, 2026-11-21).
         Command {
             effects: &[Effect::Files],

@@ -4,7 +4,7 @@
 use std::io::{BufRead, ErrorKind};
 
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) enum Line {
+pub enum Line {
     /// A line, without its line feed and a `\r` before it.
     Text(Vec<u8>),
     /// A line longer than the bound, dropped.
@@ -14,7 +14,7 @@ pub(crate) enum Line {
 }
 
 /// The next line of `input`, at most `max` bytes. A last line without a line feed counts as a line.
-pub(crate) fn read_line(input: &mut impl BufRead, max: usize) -> Line {
+pub fn read_line(input: &mut impl BufRead, max: usize) -> Line {
     let mut line = Vec::new();
     let mut too_long = false;
     loop {

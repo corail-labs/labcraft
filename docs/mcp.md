@@ -47,6 +47,25 @@ labcraft-cli mcp [--project DIR] [--lib-path DIR]... [--max-report N] [--max-fil
   they show, at most 4 *(proposed)*, and that the user starts the client in that folder or gives `--project`, so that
   the agent asks for it rather than drive the window of LabCraft through its interface (decision of the owner,
   2026-11-22). It never attaches to another project by itself.
+- **Started elsewhere** (decisions of the owner, 2026-11-28). With no `--project`, in a folder that no window shows
+  while windows show other projects, the server first asks those windows whether the agent works on their project
+  instead (ide.md 8). It reads nothing of its folder before the answer. It answers at once, itself, `initialize`,
+  `ping`, `tools/list` and every other call but a call of a tool, as the server would: `tools/list` gives the tools of
+  a server attached to a window, the `view_*` ones included (section 2), the same list for the whole session. A call
+  of a tool that comes before `initialize` is refused at once (`-32600`, send `initialize` first). At `initialize`, it connects to each window as
+  below, its hello naming the client, by the `clientInfo.name` of that `initialize`, and the folder it started in; it
+  holds every call of a tool until a window answers, as much as the queue of section 5 holds. The first window that
+  answers Work here takes the agent: `mcp` sends it the `initialize` of the client and its
+  `notifications/initialized`, as if they came then, keeps the answer of that `initialize` from the client, which has
+  its own, relays the held calls, and is attached from then on; it closes the connections to the other windows, which
+  take their question away. When every window has answered Leave it, or none answered Work here in 60 s
+  *(proposed)* from the moment it asked them, it stays headless on its folder, makes its session there only then, and
+  says so on stderr and in the result of the first held call, with the projects the windows show, not those of files
+  left over by a window that did not close (section 4); a `view_*` tool is then `command.not_enabled`. A Work here
+  that the user kept for that client and that folder
+  (`ai.projects`, commands.md 9.7), and that names a project a window shows, attaches to it without asking; when that
+  window does not take it, the other windows are asked, within the same 60 s. A cancellation of a held call drops it,
+  and the question stays. `--allow-hardware` and `--allow-path` read as before, and attached are not used.
 - **Attached** (M1). A window that shows a project listens on `127.0.0.1`, on a port the system gives, and writes a
   file that only the user can read (mode `0600` on Unix; on Windows, the inherited rights removed and the user alone
   given them): `<hash of the canonical folder of the project>.json` in `labcraft/attach/` of the local data of the user,
@@ -62,6 +81,10 @@ labcraft-cli mcp [--project DIR] [--lib-path DIR]... [--max-report N] [--max-fil
   and refuses it, or does not prove it holds the token, stops the server (exit 2, the reason and the file on stderr), as
   does a window whose switch of AI is off ([ide.md](ide.md) 8): it would otherwise edit the project of a window from a
   session of its own, or give the agent what another process says. When the window closes the connection, `mcp` ends (exit 1).
+  The hello of a server started elsewhere (above) names the client and the folder it started in: once the proofs
+  are made, the window asks the user and answers on the connection, Work here or Leave it, or closes it when its
+  question goes; a window older than that question, which takes the hello as that of an agent, is closed before any
+  MCP, and not asked.
   The same channel takes `labcraft FILE` for a project that the window shows ([cli.md](cli.md) 8): its first line
   names the file to show, from the root, the proofs are made the same way, and the connection ends there, with no MCP
   and no agent.
@@ -130,6 +153,20 @@ labcraft-cli mcp [--project DIR] [--lib-path DIR]... [--max-report N] [--max-fil
 > fix until the report has no error, then `run_start` against a simulation file (`simulation_describe`
 > lists its instruments) and read `status`, `outputs` and `error`.
 > Every diagnostic has a code, the node and the wires at fault, and often a fix.
+
+When the server may ask the windows for the project (section 1, "Started elsewhere"), the instructions end with
+*(proposed)*:
+
+> A window of LabCraft may ask the user whether you work on the project it shows. Your first tool call waits for
+> that answer, and its result says on which project you work.
+
+and the result of that first call starts with a text of its own: on Work here, *(proposed)*
+
+> You work on `PROJECT`, which the user chose in LabCraft; you were started in `FOLDER`. Paths are from `PROJECT`:
+> call `project_describe` to see its files.
+
+and otherwise the note of section 1, on the projects that the windows show. The same text is the field `notice` of its
+structured content, since some clients give the agent that alone. The calls after it carry nothing more.
 
 They name no example and no file of the repository: in scenario 1 the agent has only the server and the
 skills shipped with LabCraft, and `examples/` holds the answer.

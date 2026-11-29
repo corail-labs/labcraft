@@ -98,7 +98,14 @@ fn window(channel: &Path, root: &Path) -> (attach::Published, Arc<AtomicUsize>, 
             let served = Served::of(&session, true);
             let mut executor = Counted { session, calls: counted };
             let output = stream.try_clone().unwrap();
-            let options = labcraft_mcp::Options { viewer: true, version: "window".to_owned(), max_request: labcraft_mcp::MAX_REQUEST, note: None };
+            let options = labcraft_mcp::Options {
+                viewer: true,
+                version: "window".to_owned(),
+                max_request: labcraft_mcp::MAX_REQUEST,
+                note: None,
+                first_result: None,
+                window_tools: None,
+            };
             labcraft_mcp::serve_with(&mut executor, &served, &Open, &mut BufReader::new(stream), Box::new(output), &options);
         })
         .unwrap();
@@ -209,6 +216,77 @@ fn the_window_of_another_project_is_not_attached_to() {
     assert_eq!(code, Some(0), "{stderr}");
     assert_eq!(messages[0]["result"]["serverInfo"]["version"], env!("CARGO_PKG_VERSION"));
     assert_eq!(calls.load(Ordering::SeqCst), 0);
+    drop(published);
+}
+
+/// `--project` names the project (mcp.md 1): a server given it asks no window, though windows show other projects, and
+/// stays headless with the note of the projects they show.
+#[test]
+fn a_server_given_its_project_asks_no_window() {
+    let scratch = Scratch::new("given");
+    let other = scratch.0.join("other");
+    std::fs::create_dir_all(&other).unwrap();
+    std::fs::write(scratch.project().join("f.lcf"), "labcraft 1\n\nfn f() -> () {}\n").unwrap();
+    // A window that never takes a connection: one made would wait in its backlog.
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let published = attach::publish(&scratch.channel(), &other.canonicalize().unwrap(), listener.local_addr().unwrap().port()).unwrap();
+    let project = scratch.project().to_string_lossy().into_owned();
+    let lines = [initialize(), call(2, "file_read", json!({ "path": "f.lcf" }))];
+    let (code, messages, stderr) = mcp_with(&scratch.project(), &scratch.channel(), &["--project", &project], &lines);
+    assert_eq!(code, Some(0), "{stderr}");
+    let instructions = messages[0]["result"]["instructions"].as_str().unwrap();
+    assert!(instructions.contains("which no window of LabCraft shows") && !instructions.contains("asks the user"), "{instructions}");
+    assert_eq!(messages[1]["result"]["content"].as_array().map(Vec::len), Some(1), "no text of its own: {messages:?}");
+    listener.set_nonblocking(true).unwrap();
+    assert_eq!(listener.accept().map(|_| ()).unwrap_err().kind(), std::io::ErrorKind::WouldBlock, "no window was asked");
+    drop(published);
+}
+
+/// A window older than the question of a client started elsewhere (mcp.md 1) takes the hello as that of an agent: it
+/// does not say `asked`, and `mcp` closes it before any MCP; the server stays headless, the result of the held call
+/// starting with the note of mcp.md 1, and says why on stderr.
+#[test]
+fn a_window_older_than_the_question_is_closed_before_any_mcp() {
+    let scratch = Scratch::new("older");
+    let other = scratch.0.join("other");
+    std::fs::create_dir_all(&other).unwrap();
+    std::fs::write(scratch.project().join("f.lcf"), "labcraft 1\n\nfn f() -> () {}\n").unwrap();
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let published = attach::publish(&scratch.channel(), &other.canonicalize().unwrap(), listener.local_addr().unwrap().port()).unwrap();
+    let token = published.token().to_owned();
+    // The window of version 1 before the question: its proofs, then `ok` alone, and MCP.
+    let older = std::thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        let mut writer = stream.try_clone().unwrap();
+        let mut reader = BufReader::new(stream);
+        let mut line = String::new();
+        reader.read_line(&mut line).unwrap();
+        let hello: Value = serde_json::from_str(&line).unwrap();
+        let nonce = "2".repeat(64);
+        let proof = attach::proof("window", hello["nonce"].as_str().unwrap(), &token);
+        writeln!(writer, "{}", json!({ "ok": true, "proof": proof, "nonce": nonce })).unwrap();
+        line.clear();
+        reader.read_line(&mut line).unwrap();
+        writeln!(writer, "{}", json!({ "ok": true })).unwrap();
+        let mut heard = String::new();
+        let _ = std::io::Read::read_to_string(&mut reader, &mut heard);
+        (hello, heard)
+    });
+    let lines = [initialize(), call(2, "file_read", json!({ "path": "f.lcf" }))];
+    let (code, messages, stderr) = mcp(&scratch.project(), &scratch.channel(), &lines);
+    let (hello, heard) = older.join().unwrap();
+    assert_eq!(code, Some(0), "{stderr}");
+    // The hello names the client and the folder it started in.
+    assert_eq!(hello["elsewhere"]["client"], "tester", "{hello}");
+    assert_eq!(hello["elsewhere"]["folder"], scratch.project().to_string_lossy().as_ref(), "{hello}");
+    assert!(heard.is_empty(), "closed before any MCP: {heard}");
+    assert!(stderr.contains("older than the question of a client started elsewhere"), "{stderr}");
+    let instructions = messages[0]["result"]["instructions"].as_str().unwrap();
+    assert!(instructions.ends_with(labcraft_cli::elsewhere::ASKING), "{instructions}");
+    let first = messages[1]["result"]["content"][0]["text"].as_str().unwrap();
+    let shown = labcraft_cli::setup::plain(&scratch.project());
+    assert!(first.starts_with(&format!("This server works on `{shown}`, which no window of LabCraft shows")), "{first}");
+    assert_eq!(messages[1]["result"]["structuredContent"]["text"], "labcraft 1\n\nfn f() -> () {}\n");
     drop(published);
 }
 

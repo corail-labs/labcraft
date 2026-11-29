@@ -61,7 +61,11 @@ pub fn write(before: &Map<String, Value>, after: &Map<String, Value>) -> Result<
 /// The session takes the keys of the user, and writes them each time a command changes them; it does not draw with
 /// them (commands.md 9.7). What is wrong with the file, if anything.
 pub fn give(session: &mut labcraft_engine::Session) -> Option<String> {
-    let (keys, problem) = read();
+    give_read(session, read())
+}
+
+/// As [`give`], the keys and what is wrong with the file as [`read`] gave them.
+pub fn give_read(session: &mut labcraft_engine::Session, (keys, problem): (Map<String, Value>, Option<String>)) -> Option<String> {
     session.set_user_settings(&keys);
     session.draw_without_user_settings();
     session.on_user_settings(Box::new(write));

@@ -18,6 +18,7 @@ pub mod check;
 pub mod clock;
 pub mod diagram;
 pub mod disk;
+pub mod elsewhere;
 pub mod exec;
 pub mod fmt;
 pub mod mcp;

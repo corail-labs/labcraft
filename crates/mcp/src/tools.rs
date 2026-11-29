@@ -24,6 +24,15 @@ pub(crate) fn tools_of(session: &Session, viewer: bool) -> Vec<Tool> {
         .collect()
 }
 
+/// The tools of the session of a window (`tools_of` with a viewer), known without a session: from the registry alone.
+pub(crate) fn tools_of_a_window() -> Vec<Tool> {
+    registry::commands()
+        .iter()
+        .filter(|command| command.direct && labcraft_engine::session::not_enabled_in(command, true, true).is_none())
+        .map(|command| Tool { name: command.id.replace('.', "_"), command })
+        .collect()
+}
+
 /// The entry of `tools/list` of a tool. All four hints are given, since MCP takes a missing `destructiveHint` or
 /// `openWorldHint` as true.
 pub(crate) fn listed(tool: &Tool) -> Json {

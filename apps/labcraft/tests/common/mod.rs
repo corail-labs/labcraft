@@ -1,4 +1,8 @@
-//! What the tests of the viewer share: a folder of their own, and two programs.
+//! What the tests of the viewer share: a folder of their own, and two programs; and those of the agents, their window
+//! ([`agents`]).
+#![allow(dead_code, reason = "each test file uses its part")]
+
+pub mod agents;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};

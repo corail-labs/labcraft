@@ -101,6 +101,17 @@ struct Server {
 
 impl Server {
     fn start(max_request: usize) -> Server {
+        Server::start_with(Options {
+            viewer: false,
+            version: "0.0.0-test".to_owned(),
+            max_request,
+            note: None,
+            first_result: None,
+            window_tools: None,
+        })
+    }
+
+    fn start_with(options: Options) -> Server {
         let memory = Memory::new();
         memory.put("/p/forever.lcf", FOREVER);
         memory.put("/p/double.lcf", DOUBLE);
@@ -123,7 +134,6 @@ impl Server {
             .stack_size(labcraft_format::STACK_SIZE)
             .spawn(move || {
                 let mut input = BufReader::new(Pipe { lines, held: Vec::new(), at: 0 });
-                let options = Options { viewer: false, version: "0.0.0-test".to_owned(), max_request, note: None };
                 serve(session, &mut input, Box::new(written), &options);
             })
             .unwrap();
@@ -159,6 +169,29 @@ impl Drop for Server {
             self.end();
         }
     }
+}
+
+/// A server started elsewhere (mcp.md 1 and 4): its first result of a tool starts with a text of its own, a block of its
+/// own before the object; the protocol calls carry none, and the calls after it carry nothing more.
+#[test]
+fn the_first_result_of_a_tool_starts_with_the_text_given() {
+    let first_result = Some("You work on `/p`.".to_owned());
+    let server = Server::start_with(Options { version: "0.0.0-test".to_owned(), first_result, ..Options::default() });
+    server.request(1, "initialize", json!({ "protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": { "name": "t", "version": "1" } }));
+    assert!(server.out.answer(1)["result"]["instructions"].as_str().is_some_and(|text| !text.contains("You work on")));
+    server.request(2, "tools/list", json!({}));
+    assert!(server.out.answer(2)["result"].get("content").is_none());
+    server.call(3, "file_read", json!({ "path": "double.lcf" }));
+    let first = server.out.answer(3)["result"].clone();
+    assert_eq!(first["content"][0], json!({ "type": "text", "text": "You work on `/p`." }), "{first}");
+    assert_eq!(first["content"][1]["text"].as_str().map(|text| text.starts_with('{')), Some(true), "{first}");
+    assert_eq!(first["structuredContent"]["file"], "double.lcf", "{first}");
+    // A client that gives the agent the structured content alone (Claude Code does) still tells it.
+    assert_eq!(first["structuredContent"]["notice"], "You work on `/p`.", "{first}");
+    server.call(4, "file_read", json!({ "path": "double.lcf" }));
+    let next = server.out.answer(4)["result"].clone();
+    assert_eq!(next["content"].as_array().map(Vec::len), Some(1), "{next}");
+    assert!(next["structuredContent"].get("notice").is_none(), "{next}");
 }
 
 #[test]

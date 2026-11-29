@@ -31,6 +31,9 @@ pub enum Started {
     Refused(String),
     /// A session of its own, and what it tells the agent of the windows that show other projects.
     Headless(Box<Session>, Option<String>),
+    /// Started with no `--project` in a folder that no window shows, while windows show other projects: it asks them
+    /// whether the agent works on their project instead (mcp.md 1).
+    Elsewhere(Box<crate::elsewhere::Asking>),
 }
 
 /// Attaches to the window of the project of `--project` or the current folder (ide.md 8; mcp.md 1), else starts a
@@ -57,10 +60,45 @@ pub fn start(options: &McpOptions) -> Result<Started, String> {
             Err(crate::attach::NotAttached::NoWindow) => {}
         }
     }
-    let note = elsewhere(&root, &crate::attach::other_projects(&root));
-    let mut session = session_at(options, root, true)?;
+    // The folder of the channel is looked at once, and the settings of the user read once.
+    let windows = crate::attach::other_windows(&root);
+    let settings = crate::user_settings::read();
+    lib_paths_given(options)?;
+    if options.project.is_none() && !windows.is_empty() {
+        let rights = !options.allow_hardware.is_empty() || !options.allow_paths.is_empty();
+        let projects = settings.0.get(labcraft_engine::settings::AI_PROJECTS).cloned().unwrap_or_default();
+        let (lib_paths, limits, folder) = (options.lib_paths.clone(), options.limits.clone(), root.clone());
+        let max_nesting = options.limits.max_nesting().saturating_add(labcraft_mcp::NESTING_OF_THE_ENVELOPE);
+        // Made only when it serves: on Work here, the window's session serves the agent.
+        let session = Box::new(move || {
+            let mut session = session_of(lib_paths, limits, folder, true, settings)?;
+            session.allow_agents(allowed);
+            Ok(session)
+        });
+        let asking = crate::elsewhere::Asking {
+            folder: root,
+            windows,
+            projects,
+            wait: crate::elsewhere::ASK_WAIT,
+            session,
+            rights,
+            version: env!("CARGO_PKG_VERSION").to_owned(),
+            max_nesting,
+        };
+        return Ok(Started::Elsewhere(Box::new(asking)));
+    }
+    let note = note_of(&root, &windows);
+    let mut session = session_at(options.lib_paths.clone(), options.limits.clone(), root, true, settings)?;
     session.allow_agents(allowed);
     Ok(Started::Headless(Box::new(session), note))
+}
+
+/// What an agent is told when it works on `root` while `windows` show other projects: [`elsewhere`], naming at most
+/// [`crate::attach::OTHERS_NAMED`] of them.
+pub(crate) fn note_of(root: &Path, windows: &[crate::attach::Entry]) -> Option<String> {
+    let mut others: Vec<String> = windows.iter().map(|entry| entry.project.clone()).collect();
+    others.truncate(crate::attach::OTHERS_NAMED);
+    elsewhere(root, &others)
 }
 
 /// What the human allows the runs of the agent (io.md 4): the endpoints of `--allow-hardware`, and the folders of
@@ -86,12 +124,12 @@ fn allowed(options: &McpOptions) -> Result<Allowed, String> {
 
 /// What the server says on stderr when it attaches to a window although the human gave rights (decision of the owner,
 /// 2026-11-24): the window allows, endpoint by endpoint and folder by folder (io.md 4), and the options are not used.
-const ASKED_IN_THE_WINDOW: &str = "labcraft-cli mcp: attached to the window of LabCraft, which allows real hardware and outside folders: \
+pub(crate) const ASKED_IN_THE_WINDOW: &str = "labcraft-cli mcp: attached to the window of LabCraft, which allows real hardware and outside folders: \
      --allow-hardware and --allow-path are not used, and the window asks the user when a run of the agent opens one";
 
 /// What an agent is told when it works on a project that no window shows while windows show others (decision of the
 /// owner, 2026-11-22): its edits are not seen there, and how the user gives it the project they look at.
-fn elsewhere(root: &Path, others: &[String]) -> Option<String> {
+pub(crate) fn elsewhere(root: &Path, others: &[String]) -> Option<String> {
     let shown: Vec<String> = others.iter().map(|project| format!("`{}`", crate::setup::plain(Path::new(project)))).collect();
     let (first, _) = others.split_first()?;
     Some(format!(
@@ -114,7 +152,8 @@ pub fn session(options: &McpOptions) -> Result<Session, String> {
 /// `background` is: that of `mcp`, and of `exec`, which runs one command.
 pub fn session_on(options: &McpOptions, background: bool) -> Result<Session, String> {
     let root = root_of(options)?;
-    session_at(options, root, background)
+    lib_paths_given(options)?;
+    session_at(options.lib_paths.clone(), options.limits.clone(), root, background, crate::user_settings::read())
 }
 
 /// The canonical root of `--project` or the current folder, which may not be too wide.
@@ -137,23 +176,46 @@ fn root_of(options: &McpOptions) -> Result<PathBuf, String> {
     Ok(root)
 }
 
-fn session_at(options: &McpOptions, root: PathBuf, background: bool) -> Result<Session, String> {
+/// A `--lib-path` that is a file is wrong usage (exit 2).
+fn lib_paths_given(options: &McpOptions) -> Result<(), String> {
     for folder in &options.lib_paths {
         if std::fs::metadata(folder).is_ok_and(|metadata| !metadata.is_dir()) {
             return Err(format!("`{}` is a file, and --lib-path takes a folder", folder.display()));
         }
     }
+    Ok(())
+}
+
+/// The session on `root`, given the settings of the user as [`crate::user_settings::read`] gave them.
+fn session_at(
+    lib_paths: Vec<PathBuf>,
+    limits: labcraft_types::Limits,
+    root: PathBuf,
+    background: bool,
+    settings: (serde_json::Map<String, serde_json::Value>, Option<String>),
+) -> Result<Session, String> {
+    session_of(lib_paths, limits, root, background, settings).map_err(|error| error.message)
+}
+
+/// As [`session_at`], why not as the command error of the session.
+fn session_of(
+    lib_paths: Vec<PathBuf>,
+    limits: labcraft_types::Limits,
+    root: PathBuf,
+    background: bool,
+    settings: (serde_json::Map<String, serde_json::Value>, Option<String>),
+) -> Result<Session, labcraft_engine::CommandError> {
     let config = Config {
         root,
-        lib_paths: options.lib_paths.clone(),
-        limits: options.limits.clone(),
+        lib_paths,
+        limits,
         shipped: crate::shipped(),
         natives: crate::natives(),
         clock: Arc::new(crate::clock::Real::new()),
         process: std::process::id(),
     };
-    let mut session = Session::new(Arc::new(Disk), config, background).map_err(|error| error.message)?;
-    if let Some(problem) = crate::user_settings::give(&mut session) {
+    let mut session = Session::new(Arc::new(Disk), config, background)?;
+    if let Some(problem) = crate::user_settings::give_read(&mut session, settings) {
         let _ = writeln!(std::io::stderr(), "warning: {problem}");
     }
     Ok(session)
@@ -172,6 +234,7 @@ pub fn serve_started(started: Started) -> ExitCode {
             let _ = writeln!(std::io::stderr(), "error: {why}");
             ExitCode::from(2)
         }
+        Started::Elsewhere(asking) => crate::elsewhere::serve(*asking, Box::new(std::io::stdin()), Box::new(std::io::stdout())),
         Started::Attached(stream) => {
             let mut output = std::io::stdout();
             match crate::attach::relay(stream, Box::new(std::io::stdin()), &mut output) {
@@ -189,8 +252,14 @@ pub fn serve_started(started: Started) -> ExitCode {
 /// Serves the session until stdin closes, then lets go of the locks of this process (`engine::runs::let_go`): one
 /// session lives in it.
 pub fn serve(session: Session, note: Option<String>) -> ExitCode {
-    let options =
-        labcraft_mcp::Options { viewer: false, version: env!("CARGO_PKG_VERSION").to_owned(), max_request: labcraft_mcp::MAX_REQUEST, note };
+    let options = labcraft_mcp::Options {
+        viewer: false,
+        version: env!("CARGO_PKG_VERSION").to_owned(),
+        max_request: labcraft_mcp::MAX_REQUEST,
+        note,
+        first_result: None,
+        window_tools: None,
+    };
     let stdin = std::io::stdin();
     let mut input = stdin.lock();
     labcraft_mcp::serve(session, &mut input, Box::new(std::io::stdout()), &options);

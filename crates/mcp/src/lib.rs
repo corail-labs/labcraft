@@ -25,7 +25,7 @@
 )]
 #![forbid(unsafe_code)]
 
-mod lines;
+pub mod lines;
 mod tools;
 
 use std::collections::VecDeque;
@@ -39,7 +39,7 @@ use labcraft_engine::workspace::Workspace;
 use labcraft_engine::{Author, CommandError, JsonProblem, Runs, Session, Waiter};
 use serde_json::{Map, Value as Json, json};
 
-use lines::{Line, read_line};
+pub use lines::{Line, read_line};
 use tools::Tool;
 
 /// The revisions of MCP the server speaks, the latest first (`docs/mcp.md`, 1): not 2025-03-26, which requires batches.
@@ -57,11 +57,103 @@ pub const NESTING_OF_THE_ENVELOPE: u32 = 16;
 pub const MAX_WAITING: usize = 16;
 
 /// The codes of JSON-RPC (`docs/mcp.md`, 3), and the one of a server too busy.
-const PARSE_ERROR: i64 = -32700;
-const INVALID_REQUEST: i64 = -32600;
-const METHOD_NOT_FOUND: i64 = -32601;
+pub const PARSE_ERROR: i64 = -32700;
+pub const INVALID_REQUEST: i64 = -32600;
+pub const METHOD_NOT_FOUND: i64 = -32601;
 const INVALID_PARAMS: i64 = -32602;
-const BUSY: i64 = -32000;
+pub const BUSY: i64 = -32000;
+
+/// What the server says of a request whose method it does not have, with [`METHOD_NOT_FOUND`].
+pub fn no_method(method: &str) -> String {
+    format!("the server has no method `{}`", labcraft_types::cut_text(method))
+}
+
+/// What the server says of a line longer than `max` bytes ([`Line::TooLong`]).
+pub fn too_long(max: usize) -> String {
+    format!("the request is larger than {max} bytes, and was dropped unread")
+}
+
+/// What the server says of a request that finds `waiting` requests of `bytes` bytes waiting already, at most
+/// [`MAX_WAITING`] requests of `max` bytes in all.
+pub fn busy(waiting: usize, bytes: usize, max: usize) -> String {
+    format!(
+        "server busy: {waiting} requests of {bytes} bytes wait already, and at most {MAX_WAITING} requests of {max} bytes in all wait; send this one again once one is answered"
+    )
+}
+
+/// Whether one more request of `line` bytes must wait while `waiting` requests of `bytes` bytes wait already: the server is
+/// busy otherwise.
+pub fn may_wait(waiting: usize, bytes: usize, line: usize, max: usize) -> bool {
+    waiting < MAX_WAITING && bytes.saturating_add(line) <= max
+}
+
+/// A line of the client, read as the server reads it (`docs/mcp.md`, 3 and 5).
+#[derive(Debug, PartialEq)]
+pub enum Message {
+    /// A line of spaces, an answer of the client, or a notification that is not of JSON-RPC 2.0: nothing to do.
+    Nothing,
+    /// What is wrong with it, answered with this id, code and message.
+    Wrong {
+        id: Json,
+        code: i64,
+        message: String,
+    },
+    Notification {
+        method: String,
+        params: Json,
+    },
+    Request {
+        id: Json,
+        method: String,
+        params: Json,
+    },
+}
+
+/// Reads a line of the client, `bytes`, nested at most `max_nesting` levels ([`Served::max_nesting`]).
+pub fn message_of(bytes: &[u8], max_nesting: u32) -> Message {
+    let wrong = |id: &Json, code: i64, message: &str| Message::Wrong { id: id.clone(), code, message: message.to_owned() };
+    if bytes.iter().all(u8::is_ascii_whitespace) {
+        return Message::Nothing;
+    }
+    let Ok(text) = std::str::from_utf8(bytes) else { return wrong(&Json::Null, PARSE_ERROR, "the request is not UTF-8") };
+    let message = match labcraft_engine::read_json(text, max_nesting) {
+        Ok(message) => message,
+        Err(JsonProblem::TooDeep) => {
+            return wrong(&Json::Null, INVALID_REQUEST, &format!("the request nests deeper than {max_nesting} levels (`--max-nesting` and 16)"));
+        }
+        Err(JsonProblem::Malformed(why)) => return wrong(&Json::Null, PARSE_ERROR, &format!("the request is not JSON: {why}")),
+    };
+    let Json::Object(mut message) = message else {
+        let why = if message.is_array() { "a batch of messages is not accepted (MCP from 2025-06-18)" } else { "a message is an object" };
+        return wrong(&Json::Null, INVALID_REQUEST, why);
+    };
+    let id = message.get("id");
+    if let Some(id) = id
+        && !(id.is_string() || id.is_number())
+    {
+        return wrong(&Json::Null, INVALID_REQUEST, "the `id` of a request is a string or a number");
+    }
+    let Some(method) = message.get("method").and_then(Json::as_str) else {
+        // An answer of the client, to a request that the server never sends: nothing to do.
+        if id.is_some() && (message.contains_key("result") || message.contains_key("error")) {
+            return Message::Nothing;
+        }
+        return wrong(id.unwrap_or(&Json::Null), INVALID_REQUEST, "a request has a `method`");
+    };
+    if message.get("jsonrpc").and_then(Json::as_str) != Some("2.0") {
+        // A notification gets no answer, even when it is wrong.
+        return match id {
+            Some(id) => wrong(id, INVALID_REQUEST, "a message of JSON-RPC 2.0 has `\"jsonrpc\": \"2.0\"`"),
+            None => Message::Nothing,
+        };
+    }
+    let (id, method) = (id.cloned(), method.to_owned());
+    let params = message.remove("params").unwrap_or_else(|| Json::Object(Map::new()));
+    match id {
+        None => Message::Notification { method, params },
+        Some(id) => Message::Request { id, method, params },
+    }
+}
 
 /// What the app tells the server.
 pub struct Options {
@@ -73,12 +165,80 @@ pub struct Options {
     pub max_request: usize,
     /// What the server says of where it works, after its instructions: a project that no window shows (mcp.md 1).
     pub note: Option<String>,
+    /// The text that the first result of a tool starts with: on which project the agent of a server started elsewhere
+    /// works (mcp.md 1 and 4).
+    pub first_result: Option<String>,
+    /// Why a tool of the window, which the client was listed while the windows were asked, is not served here: a call of
+    /// it is `command.not_enabled`, with this message, and `tools/list` still gives the tools of a window, the same list
+    /// for the life of the server (mcp.md 1).
+    pub window_tools: Option<String>,
 }
 
 impl Default for Options {
     fn default() -> Options {
-        Options { viewer: false, version: String::new(), max_request: MAX_REQUEST, note: None }
+        Options { viewer: false, version: String::new(), max_request: MAX_REQUEST, note: None, first_result: None, window_tools: None }
     }
+}
+
+/// The instructions of the server that serves `served` (`docs/mcp.md`, 4), then `note`.
+fn instructions_of(served: &Served, note: Option<&str>) -> String {
+    let mut instructions = tools::instructions(&served.tools);
+    if let Some(note) = note {
+        instructions.push(' ');
+        instructions.push_str(note);
+    }
+    instructions
+}
+
+/// The result of `initialize`, whose `params` the client gave: the revision of the protocol, the capabilities, the
+/// name and `version` of the server, and `instructions`.
+pub fn initialize_result(params: &Json, version: &str, instructions: &str) -> Json {
+    let asked = params.get("protocolVersion").and_then(Json::as_str);
+    let [latest, _] = PROTOCOLS;
+    let protocol = PROTOCOLS.into_iter().find(|protocol| Some(*protocol) == asked).unwrap_or(latest);
+    json!({
+        "protocolVersion": protocol,
+        "capabilities": { "tools": { "listChanged": false } },
+        "serverInfo": { "name": "labcraft", "title": "LabCraft", "version": version },
+        "instructions": instructions,
+    })
+}
+
+/// The result of a call of a tool that `error` refused (`docs/mcp.md`, 3): a failed call that the model reads.
+pub fn tool_error(error: CommandError) -> Json {
+    tools::result_of(Err(error))
+}
+
+/// The result of `tools/list` of a server attached to a window, known without a session: what a client started elsewhere
+/// is listed while the windows are asked (mcp.md 1).
+pub fn tools_list_of_a_window() -> Json {
+    tools_list_of(&tools::tools_of_a_window())
+}
+
+fn tools_list_of(tools: &[Tool]) -> Json {
+    json!({ "tools": tools.iter().map(tools::listed).collect::<Vec<_>>() })
+}
+
+/// The instructions of a server, before a session is made, as a window would give them (`docs/mcp.md`, 4); then `note`.
+pub fn instructions_before_a_session(note: Option<&str>) -> String {
+    let mut instructions = tools::instructions(&tools::tools_of_a_window());
+    if let Some(note) = note {
+        instructions.push(' ');
+        instructions.push_str(note);
+    }
+    instructions
+}
+
+/// `result`, a result of `tools/call`, with `text` before what it says: a block of text of its own, first, and the field
+/// `notice` of its structured content, which some clients give the agent in place of the blocks (`docs/mcp.md`, 4).
+fn starting_with(mut result: Json, text: &str) -> Json {
+    if let Some(content) = result.get_mut("content").and_then(Json::as_array_mut) {
+        content.insert(0, json!({ "type": "text", "text": text }));
+    }
+    if let Some(structured) = result.get_mut("structuredContent").and_then(Json::as_object_mut) {
+        structured.insert("notice".to_owned(), Json::String(text.to_owned()));
+    }
+    result
 }
 
 /// What runs the calls of a client (architecture 12.8): a session of its own, headless, or the session of the window,
@@ -172,6 +332,11 @@ pub struct Served {
 }
 
 impl Served {
+    /// How deep a request may nest: `--max-nesting` and the envelope.
+    pub fn max_nesting(&self) -> u32 {
+        self.max_nesting
+    }
+
     /// What `session` serves; `viewer`: a window serves it, and its commands are tools too (`Options::viewer`).
     pub fn of(session: &Session, viewer: bool) -> Served {
         Served {
@@ -214,6 +379,8 @@ struct Shared<'a> {
     runs: Runs,
     /// The author of every call, from the name the client gives at `initialize` (commands.md 9.5).
     author: Mutex<Author>,
+    /// What the first result of a tool starts with, until it is sent ([`Options::first_result`]).
+    first_result: Mutex<Option<String>>,
 }
 
 impl Shared<'_> {
@@ -233,6 +400,16 @@ impl Shared<'_> {
 
     fn answer(&self, id: &Json, result: Json) {
         self.send(&json!({ "jsonrpc": "2.0", "id": id, "result": result }));
+    }
+
+    /// Answers a call of a tool: the first one starts with [`Options::first_result`].
+    fn answer_tool(&self, id: &Json, result: Json) {
+        let first = self.first_result.lock().unwrap_or_else(PoisonError::into_inner).take();
+        let result = match first {
+            Some(text) => starting_with(result, &text),
+            None => result,
+        };
+        self.answer(id, result);
     }
 
     fn fail(&self, id: &Json, code: i64, message: impl Into<String>) {
@@ -298,11 +475,7 @@ pub fn serve_with(
     output: Box<dyn Write + Send + '_>,
     options: &Options,
 ) {
-    let mut instructions = tools::instructions(&served.tools);
-    if let Some(note) = &options.note {
-        instructions.push(' ');
-        instructions.push_str(note);
-    }
+    let instructions = instructions_of(served, options.note.as_deref());
     let shared = Shared {
         out: Mutex::new(output),
         broken: AtomicBool::new(false),
@@ -310,6 +483,7 @@ pub fn serve_with(
         ready: Condvar::new(),
         runs: served.runs.clone(),
         author: Mutex::new(author_of(None)),
+        first_result: Mutex::new(options.first_result.clone()),
     };
     std::thread::scope(|scope| {
         let worker = std::thread::Builder::new()
@@ -394,7 +568,7 @@ fn work(executor: &mut dyn Executor, gate: &dyn Gate, shared: &Shared<'_>, max_n
         shared.queue().current = None;
         // A cancelled request gets no answer (MCP).
         if !job.cancelled.load(Ordering::SeqCst) {
-            shared.answer(&job.id, tools::result_of(outcome));
+            shared.answer_tool(&job.id, tools::result_of(outcome));
         }
     }
 }
@@ -403,8 +577,14 @@ fn work(executor: &mut dyn Executor, gate: &dyn Gate, shared: &Shared<'_>, max_n
 /// with no name, or one that takes the name of the user or of an external write, is `agent`, so that a step is never shown
 /// as the user's when an agent made it.
 fn author_of(name: Option<&str>) -> Author {
+    Author::Agent(client_name(name))
+}
+
+/// The name of a client, from its `clientInfo.name`, as its calls are signed and as `ai.policies` and `ai.projects` key
+/// it: `agent` for none, or for one that takes the name of the user or of an external write.
+pub fn client_name(name: Option<&str>) -> String {
     let name = name.map(str::trim).filter(|name| !name.is_empty() && !["user", "external"].iter().any(|taken| name.eq_ignore_ascii_case(taken)));
-    Author::Agent(name.map_or_else(|| "agent".to_owned(), |name| labcraft_types::cut_text(name).into_owned()))
+    name.map_or_else(|| "agent".to_owned(), |name| labcraft_types::cut_text(name).into_owned())
 }
 
 /// What `commands_execute` reaches is what a tool would: not a command of the window when no viewer serves the session
@@ -449,11 +629,7 @@ impl Reader<'_, '_> {
         while !self.shared.broken.load(Ordering::SeqCst) {
             match read_line(&mut input, self.options.max_request) {
                 Line::End => return,
-                Line::TooLong => self.shared.fail(
-                    &Json::Null,
-                    INVALID_REQUEST,
-                    format!("the request is larger than {} bytes, and was dropped unread", self.options.max_request),
-                ),
+                Line::TooLong => self.shared.fail(&Json::Null, INVALID_REQUEST, too_long(self.options.max_request)),
                 Line::Text(bytes) => self.take(&bytes),
             }
         }
@@ -461,50 +637,11 @@ impl Reader<'_, '_> {
 
     /// One line of the input.
     fn take(&self, bytes: &[u8]) {
-        if bytes.iter().all(u8::is_ascii_whitespace) {
-            return;
-        }
-        let Ok(text) = std::str::from_utf8(bytes) else {
-            return self.shared.fail(&Json::Null, PARSE_ERROR, "the request is not UTF-8");
-        };
-        let message = match labcraft_engine::read_json(text, self.max_nesting) {
-            Ok(message) => message,
-            Err(JsonProblem::TooDeep) => {
-                let message = format!("the request nests deeper than {} levels (`--max-nesting` and 16)", self.max_nesting);
-                return self.shared.fail(&Json::Null, INVALID_REQUEST, message);
-            }
-            Err(JsonProblem::Malformed(why)) => return self.shared.fail(&Json::Null, PARSE_ERROR, format!("the request is not JSON: {why}")),
-        };
-        let Json::Object(mut message) = message else {
-            let why = if message.is_array() { "a batch of messages is not accepted (MCP from 2025-06-18)" } else { "a message is an object" };
-            return self.shared.fail(&Json::Null, INVALID_REQUEST, why);
-        };
-        let id = message.get("id");
-        if let Some(id) = id
-            && !(id.is_string() || id.is_number())
-        {
-            return self.shared.fail(&Json::Null, INVALID_REQUEST, "the `id` of a request is a string or a number");
-        }
-        let Some(method) = message.get("method").and_then(Json::as_str) else {
-            // An answer of the client, to a request that the server never sends: nothing to do.
-            if id.is_some() && (message.contains_key("result") || message.contains_key("error")) {
-                return;
-            }
-            return self.shared.fail(id.unwrap_or(&Json::Null), INVALID_REQUEST, "a request has a `method`");
-        };
-        if message.get("jsonrpc").and_then(Json::as_str) != Some("2.0") {
-            // A notification gets no answer, even when it is wrong.
-            if let Some(id) = id {
-                self.shared.fail(id, INVALID_REQUEST, "a message of JSON-RPC 2.0 has `\"jsonrpc\": \"2.0\"`");
-            }
-            return;
-        }
-        let (id, method) = (id.cloned(), method.to_owned());
-        let params = message.remove("params").unwrap_or_else(|| Json::Object(Map::new()));
-        drop(message);
-        match id {
-            None => self.notified(&method, &params),
-            Some(id) => self.requested(&id, &method, params, bytes),
+        match message_of(bytes, self.max_nesting) {
+            Message::Nothing => {}
+            Message::Wrong { id, code, message } => self.shared.fail(&id, code, message),
+            Message::Notification { method, params } => self.notified(&method, &params),
+            Message::Request { id, method, params } => self.requested(&id, &method, params, bytes),
         }
     }
 
@@ -533,23 +670,14 @@ impl Reader<'_, '_> {
             "initialize" => {
                 let name = params.get("clientInfo").and_then(|info| info.get("name")).and_then(Json::as_str);
                 *self.shared.author.lock().unwrap_or_else(PoisonError::into_inner) = self.gate.introduce(author_of(name));
-                let asked = params.get("protocolVersion").and_then(Json::as_str);
-                let [latest, _] = PROTOCOLS;
-                let version = PROTOCOLS.into_iter().find(|version| Some(*version) == asked).unwrap_or(latest);
-                self.shared.answer(
-                    id,
-                    json!({
-                        "protocolVersion": version,
-                        "capabilities": { "tools": { "listChanged": false } },
-                        "serverInfo": { "name": "labcraft", "title": "LabCraft", "version": self.options.version },
-                        "instructions": self.instructions,
-                    }),
-                );
+                self.shared.answer(id, initialize_result(&params, &self.options.version, self.instructions));
             }
             "ping" => self.shared.answer(id, json!({})),
-            "tools/list" => self.shared.answer(id, json!({ "tools": self.tools.iter().map(tools::listed).collect::<Vec<_>>() })),
+            // A server started elsewhere lists the tools of a window for its whole life (`listChanged: false`).
+            "tools/list" if self.options.window_tools.is_some() => self.shared.answer(id, tools_list_of_a_window()),
+            "tools/list" => self.shared.answer(id, tools_list_of(self.tools)),
             "tools/call" => self.call(id, params, line),
-            _ => self.shared.fail(id, METHOD_NOT_FOUND, format!("the server has no method `{}`", labcraft_types::cut_text(method))),
+            _ => self.shared.fail(id, METHOD_NOT_FOUND, no_method(method)),
         }
     }
 
@@ -558,6 +686,13 @@ impl Reader<'_, '_> {
             return self.shared.fail(id, INVALID_PARAMS, "`tools/call` names its tool in `name`");
         };
         let Some(tool) = self.tools.iter().find(|tool| tool.name == name) else {
+            // A tool of the window, listed while the windows were asked, on a server that stayed on its folder.
+            if let Some(why) = &self.options.window_tools
+                && tools::tools_of_a_window().iter().any(|tool| tool.name == name)
+            {
+                let refused = CommandError::new("command.not_enabled", format!("`{}`: {why}", labcraft_types::cut_text(name)));
+                return self.shared.answer_tool(id, tools::result_of(Err(refused)));
+            }
             let names: Vec<&str> = self.tools.iter().map(|tool| tool.name.as_str()).collect();
             let message = format!("no tool is named `{}`{}", labcraft_types::cut_text(name), labcraft_engine::error::did_you_mean(name, &names));
             return self.shared.fail(id, INVALID_PARAMS, message);
@@ -576,19 +711,15 @@ impl Reader<'_, '_> {
                 .gate
                 .allow_at_once(&author, command, &arguments)
                 .and_then(|()| self.shared.runs.execute(self.ws, self.root, command, &arguments));
-            return self.shared.answer(id, tools::result_of(outcome));
+            return self.shared.answer_tool(id, tools::result_of(outcome));
         }
         // The worker reads the request again: what was read here goes before the request waits.
         drop(arguments);
         drop(params);
         let mut queue = self.shared.queue();
-        if queue.waiting.len() >= MAX_WAITING || queue.waiting_bytes.saturating_add(line.len()) > self.options.max_request {
-            let held = (queue.waiting.len(), queue.waiting_bytes);
+        if !may_wait(queue.waiting.len(), queue.waiting_bytes, line.len(), self.options.max_request) {
+            let message = busy(queue.waiting.len(), queue.waiting_bytes, self.options.max_request);
             drop(queue);
-            let message = format!(
-                "server busy: {} requests of {} bytes wait already, and at most {MAX_WAITING} requests of {} bytes in all wait; send this one again once one is answered",
-                held.0, held.1, self.options.max_request
-            );
             return self.shared.fail(id, BUSY, message);
         }
         queue.waiting_bytes += line.len();

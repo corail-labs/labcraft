@@ -11,6 +11,13 @@
 //! **Policies kept.** The window gives the agents `ai.policies` (commands.md 9.7) whenever it changes: a client that
 //! has one for this project is given it at its first connection, without a question.
 //!
+//! **A client started elsewhere** (ide.md 8; mcp.md 1). A hello with `elsewhere` is a server started in a folder that no
+//! window shows: once the proofs are made, the window asks the user whether its agent works on this project instead, and
+//! the connection waits, looking whether `mcp` closed it (another window took the agent, or its client went). Work here
+//! is told on the connection, and MCP follows, as for any agent, its first result of a tool saying on which project it
+//! works; Leave it is told, and the connection closes; a question gone, or past its wait, closes it. A Work here kept in
+//! `ai.projects`, which the window is given as it is given `ai.policies`, answers without asking.
+//!
 //! **What a run reaches.** A run of an agent that opens a real endpoint, or a path outside the project, asks the user
 //! (io.md 4) through the [`Desk`] of the agents, which the session is given as its consent when the channel opens; a
 //! client disconnected, or whose policy changes, has its answers forgotten. The policies never reach the hardware.
@@ -107,6 +114,8 @@ struct State {
     questions: Vec<Waiting>,
     /// `ai.policies`, as the window last gave it.
     kept: Value,
+    /// `ai.projects`, as the window last gave it.
+    kept_projects: Value,
 }
 
 impl State {
@@ -148,6 +157,9 @@ pub struct Agents {
     desk: Arc<Desk>,
     /// The files that `labcraft FILE` asked the window to show (cli.md 8), from the root, not taken yet.
     shows: Mutex<Vec<String>>,
+    /// The clients started elsewhere, and their folders, whose Work here the user asked to keep and whose agent this
+    /// window took: not kept yet in `ai.projects`.
+    kept_offers: Mutex<Vec<(String, String)>>,
 }
 
 impl Agents {
@@ -172,6 +184,7 @@ impl Agents {
             wake,
             desk,
             shows: Mutex::new(Vec::new()),
+            kept_offers: Mutex::new(Vec::new()),
         }
     }
 
@@ -192,6 +205,17 @@ impl Agents {
         (self.wake)();
     }
 
+    /// The clients started elsewhere, and their folders, whose Work here to keep this window took since the last call: the
+    /// app keeps them in `ai.projects` for this project.
+    pub fn take_kept_offers(&self) -> Vec<(String, String)> {
+        std::mem::take(&mut *self.kept_offers.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    /// The canonical folder of the project of the window, as `ai.policies` and `ai.projects` key it.
+    pub fn project(&self) -> &str {
+        &self.project
+    }
+
     /// The files asked to be shown since the window last took them, the oldest first.
     pub fn take_shows(&self) -> Vec<String> {
         std::mem::take(&mut *self.shows.lock().unwrap_or_else(PoisonError::into_inner))
@@ -210,6 +234,23 @@ impl Agents {
     /// The policies the user kept, `ai.policies` (commands.md 9.7), as the window holds them now.
     pub fn keep(&self, policies: Value) {
         self.lock().kept = policies;
+    }
+
+    /// The projects the user kept for clients started elsewhere, `ai.projects` (commands.md 9.7), as the window holds them now.
+    pub fn keep_projects(&self, projects: Value) {
+        self.lock().kept_projects = projects;
+    }
+
+    /// A server started in `folder`, which no window shows, offers the agent of `client` to this project (mcp.md 1): the
+    /// question asked, its id; none when a Work here that the user kept for that client and that folder names this
+    /// project, and the server said it is kept, which answers it without asking.
+    pub fn offer(&self, connection: u64, client: &str, folder: &str, kept: bool) -> Option<u64> {
+        let mut state = self.lock();
+        let confirmed = labcraft_engine::settings::kept_project(&state.kept_projects, client, folder).is_some_and(|project| project == self.project);
+        if kept && confirmed {
+            return None;
+        }
+        Some(self.ask(&mut state, connection, client, client, Asks::Project { folder: folder.to_owned() }))
     }
 
     /// A connection that proved it holds the token: its id; why it is refused when AI is off, or when
@@ -864,11 +905,14 @@ fn accept(listener: &TcpListener, closing: &AtomicBool, streams: &Streams, servi
 
 /// One connection: the proofs of the token, then MCP until it closes; or a file to show, and nothing after.
 fn serve_connection(mut stream: TcpStream, serving: &Serving) {
-    let (mut connection, mut show) = (None, None);
+    let (mut connection, mut show, mut elsewhere) = (None, None, None);
     let greeted = attach::greet(&mut stream, &serving.token, |hello| {
         match &hello.show {
             Some(file) => show = Some(file.clone()),
-            None => connection = Some(serving.agents.connected()?),
+            None => {
+                connection = Some(serving.agents.connected()?);
+                elsewhere.clone_from(&hello.elsewhere);
+            }
         }
         Ok(())
     });
@@ -884,17 +928,131 @@ fn serve_connection(mut stream: TcpStream, serving: &Serving) {
     if let Ok(held) = stream.try_clone() {
         serving.agents.hold_stream(connection, held);
     }
+    // A client started elsewhere: the user chooses first whether it works here (ide.md 8).
+    let first_result = match (&greeted, &elsewhere) {
+        (Ok(()), Some(offered)) => match offer(&serving.agents, connection, offered, &mut stream) {
+            Some(text) => Some(text),
+            None => {
+                serving.agents.disconnected(connection);
+                return;
+            }
+        },
+        _ => None,
+    };
     if greeted.is_ok()
         && let Ok(output) = stream.try_clone()
     {
-        let options =
-            labcraft_mcp::Options { viewer: true, version: env!("CARGO_PKG_VERSION").to_owned(), max_request: labcraft_mcp::MAX_REQUEST, note: None };
+        let options = labcraft_mcp::Options {
+            viewer: true,
+            version: env!("CARGO_PKG_VERSION").to_owned(),
+            max_request: labcraft_mcp::MAX_REQUEST,
+            note: None,
+            first_result,
+            window_tools: None,
+        };
         let gate = Gating { agents: serving.agents.clone(), connection, served: serving.served.clone() };
         let mut executor = Attached { agents: serving.agents.clone(), connection, session: serving.session.clone(), served: serving.served.clone() };
         let mut input = BufReader::new(stream);
         labcraft_mcp::serve_with(&mut executor, &serving.served, &gate, &mut input, Box::new(output), &options);
     }
     serving.agents.disconnected(connection);
+}
+
+/// Asks the user whether the agent of a server started elsewhere works on this project, and tells `mcp` on `stream`:
+/// what its first result of a tool starts with on Work here; none otherwise, and the connection is to close.
+fn offer(agents: &Arc<Agents>, connection: u64, offered: &attach::Elsewhere, stream: &mut TcpStream) -> Option<String> {
+    let client = labcraft_mcp::client_name(Some(&offered.client));
+    let (here, keep) = match agents.offer(connection, &client, &offered.folder, offered.kept) {
+        None => (true, false),
+        Some(question) => {
+            let closed = Closed::watch(agents, stream)?;
+            let (state, answer) = agents.wait_for(agents.lock(), question, &closed);
+            drop(state);
+            closed.stop();
+            // Unanswered, or `mcp` closed it: the connection closes, and says nothing.
+            match answer? {
+                Answer::Here { keep } => (true, keep),
+                _ => (false, false),
+            }
+        }
+    };
+    attach::tell(stream, here).ok()?;
+    if !here {
+        return None;
+    }
+    // Kept only once `mcp` took the agent here: it then sends the `initialize` of its client, however long it takes to;
+    // another window that took it first, or the end of its wait, closes the connection instead.
+    if keep && taken(stream) {
+        agents.kept_offers.lock().unwrap_or_else(PoisonError::into_inner).push((client, offered.folder.clone()));
+    }
+    Some(labcraft_cli::elsewhere::chosen(Path::new(&agents.project), Path::new(&offered.folder)))
+}
+
+/// Whether `mcp` took the agent after Work here: a first byte comes on the connection, left unread; not when `mcp` closes
+/// it, as it closes every window it did not choose. Bound by the life of the connection alone, which the window closing
+/// or AI turned off ends too.
+fn taken(stream: &TcpStream) -> bool {
+    let mut byte = [0_u8; 1];
+    matches!(stream.peek(&mut byte), Ok(1..))
+}
+
+/// Whether `mcp` closed the connection of a question of a client started elsewhere, which says nothing while the user is
+/// asked: a thread looks at it every [`LOOK`], off the state of the agents, and wakes the question when it closed.
+struct Closed {
+    closed: Arc<AtomicBool>,
+    done: Arc<AtomicBool>,
+    watching: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Closed {
+    /// Watches `stream`, through a clone of it: none when it cannot be cloned or watched.
+    fn watch(agents: &Arc<Agents>, stream: &TcpStream) -> Option<Closed> {
+        let watched = stream.try_clone().ok()?;
+        let (closed, done) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
+        let (seen, stop, woken) = (closed.clone(), done.clone(), Arc::clone(agents));
+        let watching = std::thread::Builder::new()
+            .name("labcraft-agent-offer".to_owned())
+            .spawn(move || {
+                while !stop.load(Ordering::SeqCst) {
+                    if gone(&watched) {
+                        seen.store(true, Ordering::SeqCst);
+                        woken.changed.notify_all();
+                        return;
+                    }
+                    std::thread::sleep(LOOK);
+                }
+            })
+            .ok()?;
+        Some(Closed { closed, done, watching: Some(watching) })
+    }
+
+    /// Stops watching: the stream is blocking again once it returns.
+    fn stop(mut self) {
+        self.done.store(true, Ordering::SeqCst);
+        if let Some(watching) = self.watching.take() {
+            let _ = watching.join();
+        }
+    }
+}
+
+impl Waiter for Closed {
+    fn stopped(&self) -> bool {
+        self.closed.load(Ordering::SeqCst)
+    }
+}
+
+/// Whether `mcp` closed `stream`: looked at without waiting, and without taking what it says.
+fn gone(stream: &TcpStream) -> bool {
+    if stream.set_nonblocking(true).is_err() {
+        return true;
+    }
+    let mut byte = [0_u8; 1];
+    let gone = match stream.peek(&mut byte) {
+        Ok(0) => true,
+        Ok(_) => false,
+        Err(error) => error.kind() != std::io::ErrorKind::WouldBlock,
+    };
+    stream.set_nonblocking(false).is_err() || gone
 }
 
 #[cfg(test)]

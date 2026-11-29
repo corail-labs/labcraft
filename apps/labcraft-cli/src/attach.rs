@@ -18,6 +18,12 @@
 //! **A file to show.** `labcraft FILE`, for a file of a project that a window shows already (cli.md 8), sends the
 //! [`Hello`] with `show`, the file from the root of the project: once the proofs are made, the window shows it and the
 //! connection ends ([`show`]). It is no agent: no MCP follows, and the switch of AI does not refuse it.
+//!
+//! **A client started elsewhere** (mcp.md 1): `mcp` started in a folder that no window shows sends the [`Hello`] with
+//! `elsewhere`, the client and that folder, to each window that shows another project ([`offer`]). Once the proofs are
+//! made, the window says it asks (`asked`), then answers on the connection, `here` or `leave` ([`tell`],
+//! [`answer_of`]), or closes it when its question goes. After `here`, the connection carries MCP. A window older than
+//! the question does not say `asked`: it takes the hello as that of an agent, and `mcp` closes it before any MCP.
 
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
@@ -39,8 +45,8 @@ pub const HELLO_WAIT: Duration = Duration::from_secs(5);
 /// How long `mcp` waits for the window to take the connection and prove it holds the token *(proposed)*.
 pub const CONNECT_WAIT: Duration = Duration::from_secs(2);
 
-/// The longest line of [`Hello`], [`Welcome`] or [`Proof`].
-const MAX_HELLO: u64 = 1024;
+/// The longest line of [`Hello`], [`Welcome`] or [`Proof`]: a hello with `elsewhere` names a folder.
+const MAX_HELLO: u64 = 8 * 1024;
 
 /// The longest file of the channel read.
 const MAX_FILE: u64 = 64 * 1024;
@@ -67,6 +73,22 @@ pub struct Hello {
     /// A file for the window to show, from the root of its project, its folders joined by `/`: then no MCP follows.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub show: Option<String>,
+    /// A server started in a folder that no window shows offers its agent to the project of the window (mcp.md 1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub elsewhere: Option<Elsewhere>,
+}
+
+/// What the hello of a server started elsewhere says: its client and the folder it started in.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Elsewhere {
+    /// The `clientInfo.name` of the `initialize` of the client.
+    pub client: String,
+    /// The canonical folder the server started in.
+    pub folder: String,
+    /// The user kept Work here for that client and that folder on the project of the window (`ai.projects`): the
+    /// window answers `here` without asking, once its own `ai.projects` says so too.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub kept: bool,
 }
 
 /// A line of the window: `ok`, or why not; the first one has its proof and its nonce.
@@ -83,6 +105,13 @@ pub struct Welcome {
     /// agent, being older than `show`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub shown: bool,
+    /// The last line of the proofs, for a hello with `elsewhere`: the window asks the user. A window that does not say it
+    /// is older than the question.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub asked: bool,
+    /// The answer of the user, after `asked`: `here` or `leave`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answer: Option<String>,
 }
 
 /// The client's proof that it holds the token, for the nonce of the window.
@@ -260,26 +289,24 @@ fn run_for_a_while(command: &mut std::process::Command) -> Result<String, String
     }
 }
 
-/// At most this many files of the folder looked at, and projects named, by [`other_projects`] *(proposed)*.
+/// At most this many files of the folder looked at by [`other_windows`], and projects named to an agent *(proposed)*.
 const OTHERS_LOOKED_AT: usize = 64;
-const OTHERS_NAMED: usize = 4;
+pub const OTHERS_NAMED: usize = 4;
 
-/// The projects that the windows of LabCraft show, other than the one at `root`, as their files say, by name: what
-/// `mcp` tells an agent that works on a project no window shows (mcp.md 1).
-pub fn other_projects(root: &Path) -> Vec<String> {
+/// The windows of LabCraft that show a project other than the one at `root`, as their files say, one for each project,
+/// in the order of their projects: those that `mcp` started elsewhere asks (mcp.md 1).
+pub fn other_windows(root: &Path) -> Vec<Entry> {
     let Some(entries) = folder().and_then(|folder| std::fs::read_dir(folder).ok()) else { return Vec::new() };
-    let mut projects: Vec<String> = entries
+    let mut windows: Vec<Entry> = entries
         .flatten()
         .take(OTHERS_LOOKED_AT)
         .filter(|entry| entry.path().extension().is_some_and(|extension| extension == "json"))
         .filter_map(|entry| read_entry(&entry.path()))
-        .map(|entry| entry.project)
-        .filter(|project| Path::new(project) != root)
+        .filter(|entry| Path::new(&entry.project) != root)
         .collect();
-    projects.sort();
-    projects.dedup();
-    projects.truncate(OTHERS_NAMED);
-    projects
+    windows.sort_by(|one, other| one.project.cmp(&other.project));
+    windows.dedup_by(|one, other| one.project == other.project);
+    windows
 }
 
 /// What the file at `path` says, when it reads.
@@ -366,8 +393,28 @@ pub fn greet(stream: &mut TcpStream, token: &str, admit: impl FnOnce(&Hello) -> 
     if let Err(why) = admit(&hello) {
         return refuse(stream, why);
     }
-    write_line(stream, &Welcome { ok: true, shown: hello.show.is_some(), ..Welcome::default() })?;
+    write_line(stream, &Welcome { ok: true, shown: hello.show.is_some(), asked: hello.elsewhere.is_some(), ..Welcome::default() })?;
     stream.set_read_timeout(None).map_err(|error| error.to_string())
+}
+
+/// The window's answer to a hello with `elsewhere`, once the user gave it: `here` (then MCP follows) or `leave`.
+pub fn tell(stream: &mut TcpStream, here: bool) -> Result<(), String> {
+    write_line(stream, &Welcome { ok: true, answer: Some(if here { "here" } else { "leave" }.to_owned()), ..Welcome::default() })
+}
+
+/// Reads the answer of the window to a hello with `elsewhere`, before `deadline`: whether it is `here`. Why not
+/// otherwise: `leave`, or the connection closed, as the window does when its question goes.
+pub fn answer_of(stream: &mut TcpStream, deadline: std::time::Instant) -> Result<bool, String> {
+    let line = read_line_by(stream, deadline)?;
+    let welcome: Welcome = serde_json::from_str(&line).map_err(|_| "the window did not answer as a window".to_owned())?;
+    match welcome.answer.as_deref() {
+        Some("here") if welcome.ok => {
+            stream.set_read_timeout(None).map_err(|error| error.to_string())?;
+            Ok(true)
+        }
+        Some("leave") => Ok(false),
+        _ => Err(welcome.error.unwrap_or_else(|| "the window gave no answer".to_owned())),
+    }
 }
 
 /// Why `mcp` did not attach to a window.
@@ -383,23 +430,30 @@ pub enum NotAttached {
 /// Connects to the window of `entry`: each side proves that it holds the token ([`proof`]), then the connection is
 /// ready for MCP.
 pub fn connect(entry: &Entry) -> Result<TcpStream, NotAttached> {
-    connect_with(entry, None)
+    connect_with(entry, None, None)
+}
+
+/// Offers the agent of a server started elsewhere to the window of `entry` (mcp.md 1): the stream once the window asks
+/// its user, whose answer [`answer_of`] reads. A window older than the question is closed, and refused.
+pub fn offer(entry: &Entry, elsewhere: &Elsewhere) -> Result<TcpStream, NotAttached> {
+    connect_with(entry, None, Some(elsewhere))
 }
 
 /// Asks the window of `entry` to show `file`, from the root of its project, its folders joined by `/` (cli.md 8): done
 /// once the window took it.
 pub fn show(entry: &Entry, file: &str) -> Result<(), NotAttached> {
-    connect_with(entry, Some(file)).map(drop)
+    connect_with(entry, Some(file), None).map(drop)
 }
 
 #[expect(clippy::disallowed_methods, reason = "the command line and the desktop app, never built for WASM")]
-fn connect_with(entry: &Entry, show: Option<&str>) -> Result<TcpStream, NotAttached> {
+fn connect_with(entry: &Entry, show: Option<&str>, elsewhere: Option<&Elsewhere>) -> Result<TcpStream, NotAttached> {
     let address = SocketAddr::from((Ipv4Addr::LOCALHOST, entry.port));
     let mut stream = TcpStream::connect_timeout(&address, CONNECT_WAIT).map_err(|_| NotAttached::NoWindow)?;
     let refused = |why: String| NotAttached::Refused(why);
     let deadline = std::time::Instant::now() + CONNECT_WAIT;
     let nonce = new_token().map_err(refused)?;
-    write_line(&mut stream, &Hello { labcraft_attach: VERSION, nonce: nonce.clone(), show: show.map(str::to_owned) }).map_err(refused)?;
+    let hello = Hello { labcraft_attach: VERSION, nonce: nonce.clone(), show: show.map(str::to_owned), elsewhere: elsewhere.cloned() };
+    write_line(&mut stream, &hello).map_err(refused)?;
     let read = |stream: &mut TcpStream| -> Result<Welcome, NotAttached> {
         let line = read_line_by(stream, deadline).map_err(|why| refused(format!("port {}: {why}", entry.port)))?;
         let welcome: Welcome = serde_json::from_str(&line).map_err(|_| refused(format!("port {} does not speak as a window", entry.port)))?;
@@ -418,6 +472,10 @@ fn connect_with(entry: &Entry, show: Option<&str>) -> Result<TcpStream, NotAttac
     let last = read(&mut stream)?;
     if show.is_some() && !last.shown {
         return Err(refused("the window did not take the file to show: it is older than `labcraft FILE`".to_owned()));
+    }
+    // Dropped, the stream closes before any MCP: the window took the hello as that of an agent.
+    if elsewhere.is_some() && !last.asked {
+        return Err(refused("the window is older than the question of a client started elsewhere, and was not asked".to_owned()));
     }
     stream.set_read_timeout(None).map_err(|error| refused(error.to_string()))?;
     Ok(stream)
