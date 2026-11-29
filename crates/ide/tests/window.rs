@@ -1267,7 +1267,7 @@ fn the_settings_dialog_writes_the_store_of_the_user_or_of_the_project() {
     harness.query_all_by_label("Project").last().unwrap().click();
     harness.run_steps(3);
     // Below the fold of the dialog: clicked through accesskit, as a screen reader would.
-    harness.get_by_label("Drag on the empty canvas pans").click_accesskit();
+    harness.get_by_role_and_label(egui::accesskit::Role::CheckBox, "Drag on the empty canvas pans").click_accesskit();
     harness.run_steps(4);
     let written = harness.state().host.memory.get("/p/.labcraft/config.toml").map(|bytes| String::from_utf8(bytes).unwrap());
     assert_eq!(written.as_deref(), Some("[editor]\ndrag_pans = true\n"));
@@ -1281,6 +1281,25 @@ fn the_settings_dialog_writes_the_store_of_the_user_or_of_the_project() {
     harness.get_by_label("Close").click();
     harness.run_steps(3);
     assert!(harness.query_by_label("Block fill").is_none(), "closed");
+}
+
+/// A search shows the first keys it keeps, from the top of a page scrolled down (ide.md 2).
+#[test]
+fn a_search_of_the_settings_starts_at_the_top_of_the_page() {
+    let mut harness = harness(fake());
+    harness.run_steps(4);
+    harness.get_by_label("Settings").click();
+    harness.run_steps(4);
+    let top = harness.get_by_label("Theme").rect().top();
+    harness.get_by_role_and_label(egui::accesskit::Role::Button, "AI").click();
+    harness.run_steps(4);
+    let field = harness.query_all_by_role(egui::accesskit::Role::TextInput).last().unwrap();
+    field.focus();
+    field.type_text("wire");
+    harness.run_steps(4);
+    // The first match, under the heading of `Appearance` as `Theme` was.
+    let first = harness.get_by_role_and_label(egui::accesskit::Role::Label, "Color wires by type").rect().top();
+    assert!((first - top).abs() < 1.0, "{first} at {top}");
 }
 
 /// A toggle of the menus writes the key of the user (commands.md 9.7), through the session when a project is open.

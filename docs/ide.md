@@ -69,13 +69,21 @@ neutral graphite with an indigo accent, the default; **Lab**, blue slate with a 
 (`View > Lab look`) *(proposed)*. They are only defaults: the user changes them.
 
 **The `Settings` dialog**, opened by the gear of the top bar, `File > Settings` and the start page, is modal over the
-window (decision of the owner, 2026-11-20). It shows the keys of [commands.md](commands.md) 9.7, one section per group
-(`Appearance`, `View`, `Editor`, `Run`), and a field that keeps the keys whose name or help holds what is typed. A
-switch at its top chooses the store it writes, `User` or `Project` (with a project open); in `Project`, a key that a
-project may not hold is greyed, with “User only”. Each key shows its control (a toggle, a choice, a colour), a line of
-help, where its value comes from (`project`, `user` or `default`) and `Reset`, which takes it out of the store shown.
-`Library colors` lists the libraries that the project can call (those of `Palette`), each with the colour the user
-picked, with `Reset`, or “From the code” until they pick one. A change applies at once, by `settings.set`;
+window (decision of the owner, 2026-11-20). Under its title, two tabs choose the store it writes, `User` or `Project`
+(greyed without a project open); under them, a field keeps the keys whose name or help holds what is typed. It shows the
+keys of [commands.md](commands.md) 9.7 on one page, by group, with a **rail** of the groups on its left (`Appearance`,
+`View`, `Editor`, `Run`, and `AI` on the desktop): a click scrolls the page to a group, the group in view is marked, and
+one that the search leaves without a key is greyed. In a narrow window the rail is a strip above the page, and in a
+narrower one each control goes under its title and help. Every key has the same **row**: its title with its line of help
+under it, in a block of one width, then its control (a checkbox; a segmented control for a choice of up to three names,
+a combo box for more); `Library colors` and the policies list theirs under the row. A key that the store shown holds has
+a **marker**, a bar in the accent colour on the left of its row, and `Reset` beside its control, which takes it out of
+that store; a key at its default shows neither. The bar says on hover where the value comes from, `User` or `Project`,
+and in `User` that the project hides it. Beside its control, in `User` a key that the project holds says the project’s
+value, which is in force (“Project: Stay”), and in `Project` a key that only the user holds says “From your settings”.
+In `Project`, a key that a project may not hold is greyed, with “User only” on hover. `Library colors` lists the
+libraries that the project can call (those of `Palette`), each with the colour the user picked, with `Reset`, or “From
+the code” until they pick one. A change applies at once, by `settings.set`;
 `Close` or Escape closes the dialog. The menu items that toggle a setting (`View > Dark theme`, `View > Drag on the empty
 canvas pans`, `Run > Record values` and the others) write the same keys, in the store of the user; one whose key the project
 holds shows the project's value, greyed, and the dialog changes it. The window opens at 1,280 × 800 at least *(proposed)*; under 1,000 pixels of width, the side
@@ -359,7 +367,8 @@ documentation, MIT OR Apache-2.0; when they are stable, they are offered to `cra
 
 - the text component (section 7): `kit-text`, with no UI toolkit, and `kit-text-egui`, which paints it;
 - the shell of the window, `kit-shell`: the top bar, the workspaces with their planned entries, the start page,
-  the command palette and its JSON form, the inspector as a list of fields, and the kinds of file that open in a tab
+  the command palette and its JSON form, the inspector as a list of fields, the settings view (the tabs of the
+  stores, the rail, the row and the marker, section 2), and the kinds of file that open in a tab
   with their views ("kind of file → its views", `kit_shell::kinds`), which the IDE fills (#364);
 - the docking and the detached windows come from `craft-ui` and `craft-window`; the keys from `craft-keymap`, the
   menus from `craft-menu`, the settings from `craft-settings`.

@@ -1,17 +1,24 @@
-//! The `Settings` dialog (ide.md 2; decision of the owner, 2026-11-20): modal over the window, the keys of commands.md
-//! 9.7 by group, a field that keeps those whose name or help holds what is typed, the store it writes (`User` or
-//! `Project`), and for each key its control, its help, where its value comes from and `Reset`. It writes nothing
-//! itself: it says what to set, and the window sets it, by `settings.set` with a project, in its settings without one.
+//! The `Settings` dialog (ide.md 2; decision of the owner, 2026-11-20): modal over the window, the store it writes
+//! (`User` or `Project`), a field that keeps the keys of commands.md 9.7 whose name or help holds what is typed, and
+//! the view of `kit_shell::settings`, which this module gives those keys by group. It writes nothing itself: it says
+//! what to set, and the window sets it, by `settings.set` with a project, in its settings without one.
 
 use egui::RichText;
-use labcraft_engine::settings::{AI_POLICIES, From, GROUPS, KEYS, Key, Kind, LIBRARY_COLORS, Stores, forget_policy, kept_policies};
+use kit_shell::settings::{Answer, Control, Group, Row, Tab, View};
+use labcraft_engine::settings::{AI_POLICIES, GROUPS, KEYS, Key, Kind, LIBRARY_COLORS, Stores, find, forget_policy, kept_policies};
 use serde_json::{Map, Value, json};
+
+/// The width of the dialog, less in a narrow window.
+const WIDTH: f32 = 720.0;
+/// The room between the page and `Close`.
+const FOOTER_GAP: f32 = 6.0;
 
 /// The dialog, open or not.
 #[derive(Debug, Default)]
 pub struct Dialog {
     open: bool,
     search: String,
+    view: View,
     /// The store it writes: the project's, else the user's.
     project: bool,
     /// The colour of a library being picked, sent once the pointer lets go: a drag in the picker is one write.
@@ -30,6 +37,7 @@ impl Dialog {
     pub fn open(&mut self) {
         self.open = true;
         self.search.clear();
+        self.view.reset();
     }
 
     pub fn is_open(&self) -> bool {
@@ -47,47 +55,45 @@ impl Dialog {
             self.project = false;
         }
         let mut close = false;
-        let height = (ctx.content_rect().height() * 0.8).max(240.0);
+        let screen = ctx.content_rect().size();
+        let height = (screen.y * 0.8).max(240.0);
         let modal = egui::Modal::new(egui::Id::unique("ide-settings")).show(ctx, |ui| {
-            ui.set_width(560.0);
-            ui.horizontal(|ui| {
-                ui.label(RichText::new("Settings").strong().size(16.0));
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if project {
-                        ui.selectable_value(&mut self.project, true, "Project")
-                            .on_hover_text("Writes `.labcraft/config.toml`, versioned with the project");
-                        ui.selectable_value(&mut self.project, false, "User").on_hover_text("Writes the settings of this computer");
-                    } else {
-                        ui.label(RichText::new("User").weak()).on_hover_text("Open a project to write its settings");
-                    }
-                });
-            });
-            ui.add(egui::TextEdit::singleline(&mut self.search).hint_text("Search settings").desired_width(f32::INFINITY));
+            ui.set_width((screen.x - 48.0).min(WIDTH));
+            let top = ui.cursor().top();
+            ui.label(RichText::new("Settings").strong().size(16.0));
+            let hover = if project { "Writes `.labcraft/config.toml`, versioned with the project" } else { "Open a project to write its settings" };
+            let stores_tabs = [
+                Tab { title: "User", hover: "Writes the settings of this computer", enabled: true },
+                Tab { title: "Project", hover, enabled: project },
+            ];
+            if let Some(chosen) = kit_shell::settings::tabs(ui, &stores_tabs, usize::from(self.project)) {
+                self.project = chosen == 1;
+                self.picking = None;
+            }
             ui.add_space(4.0);
-            let search = self.search.to_lowercase();
-            // A fixed height: a modal whose size changes moves under the pointer between two frames.
-            egui::ScrollArea::vertical().max_height(height - 120.0).min_scrolled_height(height - 120.0).auto_shrink([false, false]).show(ui, |ui| {
-                let mut any = false;
-                // The web serves no agent (ide.md 12): no setting of AI there.
-                for (group, title) in GROUPS.iter().filter(|(group, _)| *group != "ai" || !cfg!(target_arch = "wasm32")) {
-                    let keys: Vec<&Key> = KEYS.iter().filter(|key| key.group() == *group && matches(key, &search)).collect();
-                    if keys.is_empty() {
-                        continue;
-                    }
-                    any = true;
-                    ui.add_space(6.0);
-                    ui.label(RichText::new(*title).strong());
-                    ui.separator();
-                    for key in keys {
-                        self.row(ui, key, stores, libraries, &mut asked);
-                        ui.add_space(4.0);
-                    }
-                }
-                if !any {
-                    ui.label(RichText::new("No setting holds what is typed").weak());
+            let field = egui::TextEdit::singleline(&mut self.search).hint_text("Search settings").desired_width(f32::INFINITY);
+            // The first keys that a search keeps would else be above a page scrolled down.
+            if ui.add(field).changed() {
+                self.view.reset();
+            }
+            ui.add_space(4.0);
+            let in_project = self.project;
+            let groups = groups(stores, in_project, &self.search.to_lowercase());
+            let picking = &mut self.picking;
+            // The page takes what the header above it and `Close` under it leave.
+            let footer = FOOTER_GAP + ui.spacing().interact_size.y + 2.0 * ui.spacing().item_spacing.y;
+            let page = (height - (ui.cursor().top() - top) - footer).max(0.0);
+            let answers = self.view.show(ui, page, &groups, "No setting holds what is typed", &mut |ui, id| {
+                let Some(key) = find(id) else { return };
+                let value = shown(key, stores, in_project);
+                match key.kind {
+                    Kind::LibraryColors => library_colors(ui, picking, &value, libraries, &mut asked),
+                    Kind::Policies => policies(ui, &value, &mut asked),
+                    _ => {}
                 }
             });
-            ui.add_space(6.0);
+            asked.extend(answers.into_iter().filter_map(|answer| set(answer, in_project)));
+            ui.add_space(FOOTER_GAP);
             ui.horizontal(|ui| {
                 close = ui.button("Close").clicked();
             });
@@ -98,101 +104,127 @@ impl Dialog {
         }
         asked
     }
+}
 
-    fn row(&mut self, ui: &mut egui::Ui, key: &'static Key, stores: &Stores, libraries: &[String], asked: &mut Vec<Set>) {
-        // In `User`, the value of the user's store, which a key of the project would hide; in `Project`, the one in force.
-        let (value, from) = match stores.user.get(key.id) {
-            Some(value) if !self.project => (value.clone(), From::User),
-            None if !self.project => (key.default_value(), From::Default),
-            _ => stores.get(key),
-        };
-        let writable = !self.project || key.project;
-        let held = if self.project { stores.project.contains_key(key.id) } else { stores.user.contains_key(key.id) };
-        let project = self.project;
-        let set = |value| Set { key: key.id, value, project };
-        ui.add_enabled_ui(writable, |ui| {
-            ui.horizontal(|ui| {
-                match key.kind {
-                    Kind::Bool(_) => {
-                        let mut on = value.as_bool().unwrap_or_default();
-                        if ui.checkbox(&mut on, key.title).changed() {
-                            asked.push(set(json!(on)));
-                        }
-                    }
-                    Kind::Choice(names, _) => {
-                        ui.label(key.title);
-                        for name in names {
-                            if ui.selectable_label(value.as_str() == Some(*name), crate::block::capital(name)).clicked()
-                                && value.as_str() != Some(*name)
-                            {
-                                asked.push(set(json!(name)));
-                            }
-                        }
-                    }
-                    // Listed under it.
-                    Kind::LibraryColors | Kind::Policies => {
-                        ui.label(key.title);
+/// The value that the store shown gives `key`: in `User`, that of the user's store, which a key of the project would
+/// hide; in `Project`, the one in force.
+fn shown(key: &Key, stores: &Stores, project: bool) -> Value {
+    if project { stores.get(key).0 } else { stores.user.get(key.id).cloned().unwrap_or_else(|| key.default_value()) }
+}
+
+/// The keys that `search` keeps, by group. The web serves no agent (ide.md 12): no group of AI there.
+fn groups(stores: &Stores, project: bool, search: &str) -> Vec<Group> {
+    GROUPS
+        .iter()
+        .filter(|(group, _)| *group != "ai" || !cfg!(target_arch = "wasm32"))
+        .map(|(group, title)| {
+            let keys = KEYS.iter().filter(|key| key.group() == *group && matches(key, search));
+            Group { title: (*title).to_owned(), rows: keys.map(|key| row(key, stores, project)).collect() }
+        })
+        .collect()
+}
+
+fn row(key: &'static Key, stores: &Stores, project: bool) -> Row {
+    let value = shown(key, stores, project);
+    let in_project = stores.project.contains_key(key.id);
+    let held = if project { in_project } else { stores.user.contains_key(key.id) };
+    // In `User`, the project's value is in force over the user's.
+    let hidden = !project && key.project && in_project;
+    // The other store's say on a key: the value that hides the user's, or where the project's tab takes its own from.
+    let note = if hidden {
+        stores.project.get(key.id).map(|value| format!("Project: {}", said(value)))
+    } else {
+        (project && key.project && !in_project && stores.user.contains_key(key.id)).then(|| "From your settings".to_owned())
+    };
+    let control = match key.kind {
+        Kind::Bool(_) => Control::Toggle(value.as_bool().unwrap_or_default()),
+        Kind::Choice(names, _) => Control::Choice {
+            names: names.iter().map(|name| crate::block::capital(name)).collect(),
+            chosen: names.iter().position(|name| value.as_str() == Some(*name)),
+        },
+        // Listed under it.
+        Kind::LibraryColors | Kind::Policies => Control::List,
+    };
+    let from = match (project, hidden) {
+        (true, _) => "From the project",
+        (false, false) => "From the user",
+        (false, true) => "From the user. The project hides it: its value is in force",
+    };
+    Row {
+        key: key.id,
+        title: key.title.to_owned(),
+        help: key.help.to_owned(),
+        control,
+        held: held.then(|| from.to_owned()),
+        // The colour of each library has its own.
+        reset: held && key.kind != Kind::LibraryColors,
+        note,
+        locked: (project && !key.project).then(|| "User only".to_owned()),
+    }
+}
+
+/// A value of a toggle or of a choice, as a note says it.
+fn said(value: &Value) -> String {
+    match value {
+        Value::Bool(true) => "On".to_owned(),
+        Value::Bool(false) => "Off".to_owned(),
+        value => crate::block::capital(value.as_str().unwrap_or_default()),
+    }
+}
+
+/// What an answer of the view sets.
+fn set(answer: Answer, project: bool) -> Option<Set> {
+    let (id, value) = match answer {
+        Answer::Toggle { key, on } => (key, json!(on)),
+        Answer::Choice { key, chosen } => match find(key)?.kind {
+            Kind::Choice(names, _) => (key, json!(names.get(chosen)?)),
+            _ => return None,
+        },
+        Answer::Reset { key } => (key, Value::Null),
+    };
+    Some(Set { key: id, value, project })
+}
+
+/// One row per library: the colour the user picked, or "From the code" (commands.md 9.7).
+fn library_colors(ui: &mut egui::Ui, picking: &mut Option<(String, [u8; 3])>, value: &Value, libraries: &[String], asked: &mut Vec<Set>) {
+    let given = value.as_object().cloned().unwrap_or_default();
+    let mut names: Vec<String> = libraries.to_vec();
+    names.extend(given.keys().filter(|name| !libraries.contains(name)).cloned());
+    if names.is_empty() {
+        ui.label(RichText::new("No library to call yet").weak());
+        return;
+    }
+    let pressed = ui.input(|input| input.pointer.any_down());
+    for name in names {
+        ui.horizontal(|ui| {
+            ui.add_space(12.0);
+            ui.label(&name);
+            let written = given.get(&name).and_then(Value::as_str).and_then(rgb);
+            let mut colour = match picking {
+                Some((picking, colour)) if *picking == name => *colour,
+                _ => written.unwrap_or([0x64, 0x74, 0x8B]),
+            };
+            if egui::color_picker::color_edit_button_srgb(ui, &mut colour).changed() {
+                *picking = Some((name.clone(), colour));
+            }
+            match written {
+                Some(_) => {
+                    if ui.small_button("Reset").clicked() {
+                        let mut libraries = given.clone();
+                        libraries.remove(&name);
+                        asked.push(colours(libraries));
                     }
                 }
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if !writable {
-                        ui.label(RichText::new("User only").weak().small());
-                    } else if held && key.kind != Kind::LibraryColors && ui.small_button("Reset").clicked() {
-                        asked.push(set(Value::Null));
-                    }
-                    ui.label(RichText::new(from_text(from)).weak().small());
-                });
-            });
-            ui.label(RichText::new(key.help).weak().small());
-            match key.kind {
-                Kind::LibraryColors => self.library_colors(ui, &value, libraries, asked),
-                Kind::Policies => policies(ui, &value, asked),
-                _ => {}
+                None => {
+                    ui.label(RichText::new("From the code").weak().small());
+                }
             }
         });
     }
-
-    /// One row per library: the colour the user picked, or "From the code" (commands.md 9.7).
-    fn library_colors(&mut self, ui: &mut egui::Ui, value: &Value, libraries: &[String], asked: &mut Vec<Set>) {
-        let given = value.as_object().cloned().unwrap_or_default();
-        let mut names: Vec<String> = libraries.to_vec();
-        names.extend(given.keys().filter(|name| !libraries.contains(name)).cloned());
-        if names.is_empty() {
-            ui.label(RichText::new("No library to call yet").weak());
-            return;
-        }
-        let pressed = ui.input(|input| input.pointer.any_down());
-        for name in names {
-            ui.horizontal(|ui| {
-                ui.add_space(12.0);
-                ui.label(&name);
-                let written = given.get(&name).and_then(Value::as_str).and_then(rgb);
-                let mut colour = match &self.picking {
-                    Some((picking, colour)) if *picking == name => *colour,
-                    _ => written.unwrap_or([0x64, 0x74, 0x8B]),
-                };
-                if egui::color_picker::color_edit_button_srgb(ui, &mut colour).changed() {
-                    self.picking = Some((name.clone(), colour));
-                }
-                match written {
-                    Some(_) => {
-                        if ui.small_button("Reset").clicked() {
-                            let mut libraries = given.clone();
-                            libraries.remove(&name);
-                            asked.push(colours(libraries));
-                        }
-                    }
-                    None => {
-                        ui.label(RichText::new("From the code").weak().small());
-                    }
-                }
-            });
-        }
-        if !pressed && let Some((name, colour)) = self.picking.take() {
-            let mut libraries = given;
-            libraries.insert(name, json!(hex(colour)));
-            asked.push(colours(libraries));
-        }
+    if !pressed && let Some((name, colour)) = picking.take() {
+        let mut libraries = given;
+        libraries.insert(name, json!(hex(colour)));
+        asked.push(colours(libraries));
     }
 }
 
@@ -228,14 +260,6 @@ fn matches(key: &Key, search: &str) -> bool {
     search.is_empty() || [key.title, key.help, key.id].iter().any(|text| text.to_lowercase().contains(search))
 }
 
-fn from_text(from: From) -> &'static str {
-    match from {
-        From::Project => "from the project",
-        From::User => "from the user",
-        From::Default => "default",
-    }
-}
-
 /// `#RRGGBB`, in either case, as the key holds it.
 fn rgb(text: &str) -> Option<[u8; 3]> {
     labcraft_diagram::Rgb::parse(text).map(|colour| colour.0)
@@ -257,6 +281,31 @@ mod tests {
         assert!(matches(key, "rectangle"));
         assert!(matches(key, "editor.drag"));
         assert!(!matches(key, "theme"));
+    }
+
+    #[test]
+    fn a_row_shows_what_the_shown_store_holds() {
+        let key = find(labcraft_engine::settings::DRAG_PANS).unwrap();
+        let mut stores = Stores::of_user(&Map::new());
+        let held = |stores: &Stores, project| {
+            let row = row(key, stores, project);
+            (row.held, row.reset, row.note)
+        };
+        assert_eq!(held(&stores, false), (None, false, None));
+        stores.project.insert(key.id.to_owned(), json!(true));
+        assert_eq!(held(&stores, false), (None, false, Some("Project: On".to_owned())));
+        assert_eq!(held(&stores, true), (Some("From the project".to_owned()), true, None));
+        stores.user.insert(key.id.to_owned(), json!(false));
+        let hidden = "From the user. The project hides it: its value is in force".to_owned();
+        assert_eq!(held(&stores, false), (Some(hidden), true, Some("Project: On".to_owned())));
+        stores.project.clear();
+        assert_eq!(held(&stores, true), (None, false, Some("From your settings".to_owned())));
+        let wire = find(labcraft_engine::settings::DRAG_BETWEEN_FRAMES).unwrap();
+        stores.project.insert(wire.id.to_owned(), json!("stay"));
+        assert_eq!(row(wire, &stores, false).note.as_deref(), Some("Project: Stay"));
+        let theme = find(labcraft_engine::settings::THEME).unwrap();
+        assert_eq!(row(theme, &stores, true).locked.as_deref(), Some("User only"));
+        assert_eq!(row(theme, &stores, false).locked, None);
     }
 
     #[test]

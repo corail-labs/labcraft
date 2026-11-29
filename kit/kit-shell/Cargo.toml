@@ -1,6 +1,6 @@
 [package]
 name = "kit-shell"
-description = "The shell of the window of an IDE, for any IDE: top bar, workspaces, start page, command palette, inspector, status bar"
+description = "The shell of the window of an IDE, for any IDE: top bar, workspaces, start page, command palette, inspector, settings, status bar"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -14,6 +14,9 @@ craft-window = { workspace = true }
 egui = { workspace = true }
 egui_extras = { workspace = true }
 serde_json = { workspace = true }
+
+[dev-dependencies]
+egui_kittest = { workspace = true }
 
 [lints]
 workspace = true

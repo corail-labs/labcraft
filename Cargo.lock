@@ -2089,6 +2089,7 @@ dependencies = [
  "craft-window",
  "egui",
  "egui_extras",
+ "egui_kittest",
  "serde_json",
 ]
 
