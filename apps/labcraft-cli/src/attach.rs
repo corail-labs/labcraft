@@ -483,23 +483,25 @@ fn connect_with(entry: &Entry, show: Option<&str>, elsewhere: Option<&Elsewhere>
 
 /// Relays `input` to the window and the window to `output`, until the window closes the connection. When `input`
 /// closes first, the window is told, and its last answers still come: `Ok`. When the window closes first, the agent
-/// is left with no server: an error, and the thread that reads `input` is left behind, as the process ends.
+/// is left with no server: an error, and the thread that reads `input` is left behind, as the process ends. Both ways
+/// go through the socket that connected, shared, never a clone of it: on Windows, the shutdown of a clone made by
+/// `try_clone` failed now and then (`WSAENOTCONN`), the window was never told, and the relay waited for ever (#418).
 pub fn relay(stream: TcpStream, mut input: Box<dyn Read + Send>, output: &mut dyn Write) -> std::io::Result<()> {
-    let mut to_window = stream.try_clone()?;
-    let mut from_window = stream;
+    let from_window = std::sync::Arc::new(stream);
+    let to_window = std::sync::Arc::clone(&from_window);
     let ended = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let input_ended = ended.clone();
     std::thread::Builder::new().name("mcp stdin".to_owned()).spawn(move || {
-        let _ = std::io::copy(&mut input, &mut to_window);
+        let _ = std::io::copy(&mut input, &mut &*to_window);
         input_ended.store(true, std::sync::atomic::Ordering::SeqCst);
         let _ = to_window.shutdown(std::net::Shutdown::Write);
     })?;
-    copy_lines(&mut from_window, output)?;
+    copy_lines(&from_window, output)?;
     if ended.load(std::sync::atomic::Ordering::SeqCst) { Ok(()) } else { Err(std::io::Error::other("the window closed the connection")) }
 }
 
 /// Copies what the window says to `output`, flushed at each line: an agent waits for each answer.
-fn copy_lines(from: &mut TcpStream, output: &mut dyn Write) -> std::io::Result<()> {
+fn copy_lines(mut from: &TcpStream, output: &mut dyn Write) -> std::io::Result<()> {
     let mut buffer = [0_u8; 64 * 1024];
     loop {
         let read = from.read(&mut buffer)?;

@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use labcraft::agents::{Agents, Channel};
 use labcraft::session::{Handle, Opening};
@@ -119,9 +119,27 @@ impl Window {
     /// Closes the window: what the user was asked, each question once.
     pub fn close(mut self) -> Vec<Asks> {
         self.answering.store(false, Ordering::SeqCst);
-        let asked = self.user.take().unwrap().join().unwrap();
-        self.channel = None;
-        self.handle = None;
+        let asked = joined(self.user.take().unwrap(), "the user of the window");
+        // Dropped, the channel joins the thread that accepts, and the handle the thread of the session.
+        let channel = self.channel.take();
+        joined(std::thread::spawn(move || drop(channel)), "the channel of the window, as it closes");
+        let handle = self.handle.take();
+        joined(std::thread::spawn(move || drop(handle)), "the session of the window, as it closes");
         asked
     }
+}
+
+/// How long a test waits for a thread to end before it fails (#418).
+pub const END_WAIT: Duration = Duration::from_secs(60);
+
+/// What `thread` returned, once it ended within [`END_WAIT`]; the test fails naming `what` otherwise, the thread left
+/// behind.
+#[expect(clippy::disallowed_methods, reason = "a test of the desktop app, never built for WASM")]
+pub fn joined<T>(thread: std::thread::JoinHandle<T>, what: &str) -> T {
+    let deadline = Instant::now() + END_WAIT;
+    while !thread.is_finished() {
+        assert!(Instant::now() < deadline, "{what} did not end within {} s", END_WAIT.as_secs());
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    thread.join().unwrap()
 }

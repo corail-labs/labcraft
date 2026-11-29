@@ -16,7 +16,7 @@ use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use common::agents::{PROGRAM, Scratch, Window};
+use common::agents::{PROGRAM, Scratch, Window, joined};
 use labcraft_cli::elsewhere::{ASKING, Asking, chosen};
 use labcraft_engine::consent::ANSWER_WAIT;
 use labcraft_ide::agents::{Answer, Asks, Policy};
@@ -203,7 +203,7 @@ impl Mcp {
     /// Closes the input: its exit.
     fn end(mut self) -> ExitCode {
         self.send = None;
-        self.thread.take().unwrap().join().unwrap()
+        joined(self.thread.take().unwrap(), "the server, its input closed,")
     }
 }
 
