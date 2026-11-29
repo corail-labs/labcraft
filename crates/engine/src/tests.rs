@@ -1119,6 +1119,18 @@ fn the_viewer_shows_the_last_run_of_the_function_and_reads_it_again_when_a_run_r
 }
 
 #[test]
+fn a_manifest_that_changed_since_the_run_does_not_make_its_trace_stale() {
+    // The first line lists the manifests (commands.md 8), but the drawing compares only the files it draws.
+    let (mut session, counting) = session();
+    counting.memory.put("/p/labcraft.toml", "# Now.\n");
+    ok(&mut session, "view.open", json!({ "folder": "." }));
+    let files = [("p/double.lcf", MAIN), ("p/labcraft.toml", "# Then.\n"), ("<labcraft>/visa/labcraft.toml", "# Other.\n")];
+    counting.memory.put("/p/.labcraft/runs/double.trace.jsonl", trace_of("double", &files, 2.0, 4.0));
+    assert!(session.look_at_trace());
+    assert_eq!(session.view().main.trace.as_ref().unwrap().stale, Vec::<String>::new());
+}
+
+#[test]
 fn the_last_run_is_the_most_recent_in_the_folder_or_above_it() {
     let (mut session, counting) = session();
     counting.memory.put("/p/sub/double.lcf", MAIN);

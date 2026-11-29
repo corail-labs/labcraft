@@ -68,6 +68,12 @@ impl Shipped {
         })
     }
 
+    /// The manifest of a shipped library by its name in reports, `<labcraft>/visa/labcraft.toml`: the built-in text.
+    pub fn manifest_file(&self, shown: &str) -> Option<&'static str> {
+        let folder = shown.strip_prefix(PREFIX)?.strip_suffix(crate::walk::MANIFEST)?.strip_suffix('/')?;
+        self.libraries.iter().find(|library| library.folder() == folder).map(|library| library.manifest)
+    }
+
     /// A file by its name in reports, `<labcraft>/visa/sim/bench.toml`: a program or a simulation file.
     pub fn file(&self, shown: &str) -> Option<&'static [u8]> {
         let path = shown.strip_prefix(PREFIX)?;

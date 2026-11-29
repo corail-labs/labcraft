@@ -670,8 +670,14 @@ run can be followed and a cut file still reads.
 The example leaves lines out, and files from the first line.
 
 - **The first line** names the schema, the run, the function and its mode, and each file the run read
-  (the program, its types, the files of the libraries it calls) with its SHA-256, so that a viewer knows
-  whether the trace matches the files it shows.
+  (the program, its types, the files of the libraries it calls, those found through `--lib-path` and the shipped ones
+  included) with its SHA-256, so that a viewer knows
+  whether the trace matches the files it shows. The manifest `labcraft.toml` of each library the run reaches
+  is listed too, since a manifest changes what a run does (`always`, `resources`): after the program files, each
+  once, in the order of the first program file of its library, and shown as they are (`labcraft.toml` for the
+  project's own, `lib/labcraft.toml` for a library of the project, `libs/visa/labcraft.toml` for one found through
+  `--lib-path libs`, `<labcraft>/visa/labcraft.toml` for a shipped one, hashed from its built-in text). A library
+  without a manifest, or whose manifest is not UTF-8 text (`LC0106`), adds none.
 - **A frame** is one call of a function: the `call` event gives it a number, the number of the frame that
   called it (`parent`), the node of the caller and its `iter` there, the function, its inputs (`in`: name,
   type and value of each, in the order of the signature, as the outputs of a report), and the type of each

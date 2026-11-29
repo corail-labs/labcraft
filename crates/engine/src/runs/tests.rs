@@ -43,15 +43,13 @@ fn project() -> Arc<Memory> {
 }
 
 fn session(memory: &Arc<Memory>) -> Session {
-    let config = Config {
-        root: PathBuf::from("/p"),
-        lib_paths: Vec::new(),
-        limits: Limits::default(),
-        shipped: Shipped::default(),
-        natives: Vec::new(),
-        clock: Arc::new(Still),
-        process: 7,
-    };
+    session_with(memory, Shipped::default(), Vec::new())
+}
+
+/// A session on `/p` with the shipped libraries and the `--lib-path` folders given.
+fn session_with(memory: &Arc<Memory>, shipped: Shipped, lib_paths: Vec<PathBuf>) -> Session {
+    let config =
+        Config { root: PathBuf::from("/p"), lib_paths, limits: Limits::default(), shipped, natives: Vec::new(), clock: Arc::new(Still), process: 7 };
     Session::new(Arc::clone(memory) as Arc<dyn Workspace>, config, false).unwrap()
 }
 
@@ -1062,4 +1060,100 @@ fn an_endpoint_two_libraries_describe_refuses_the_run_at_the_second() {
         assert_eq!(diagnostics[0]["code"], "LC8112");
         assert_eq!(diagnostics[0]["span"]["start"]["line"], 5, "{report}");
     }
+}
+
+/// The `files` of the first line of the trace of `main`, as `(file, sha256)`.
+fn traced_files(memory: &Memory) -> Vec<(String, String)> {
+    let trace = String::from_utf8(memory.get("/p/.labcraft/runs/main.trace.jsonl").unwrap()).unwrap();
+    let first: Value = serde_json::from_str(trace.lines().next().unwrap()).unwrap();
+    first["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| (entry["file"].as_str().unwrap().to_owned(), entry["sha256"].as_str().unwrap().to_owned()))
+        .collect()
+}
+
+fn run_main(memory: &Arc<Memory>, shipped: Shipped) {
+    run_main_with(memory, shipped, Vec::new());
+}
+
+/// Runs `main` of `/p`, with the shipped libraries and the `--lib-path` folders given.
+fn run_main_with(memory: &Arc<Memory>, shipped: Shipped, lib_paths: Vec<PathBuf>) {
+    let mut session = session_with(memory, shipped, lib_paths);
+    let report = ok(&mut session, "run.start", json!({ "function": "main" }));
+    assert_eq!(report["status"], "ok", "{report}");
+}
+
+const CALLS_LIB: &str = "labcraft 1\n\nuse lib\n\n/// Calls lib.\nfn main() -> (y: f64) {\n    y = lib.f()\n}\n";
+const LIB_F: &str = "labcraft 1\n\nuse core\n\n/// One.\nfn f() -> (y: f64) {\n    y = core.add(1.0, 0.0)\n}\n";
+const LIB_MANIFEST: &str = "name = \"lib\"\nversion = \"0.1.0\"\n";
+
+#[test]
+fn the_first_line_of_a_trace_lists_the_manifests_of_the_libraries_the_run_reaches_after_its_files() {
+    let memory = Arc::new(Memory::new());
+    memory.put("/p/main.lcf", CALLS_LIB);
+    memory.put("/p/lib/f.lcf", LIB_F);
+    // The texts below are exactly these bytes; the expected hashes come from `printf '<text>' | sha256sum`, not from the program.
+    memory.put("/p/labcraft.toml", "# The manifest of the project.\n");
+    memory.put("/p/lib/labcraft.toml", LIB_MANIFEST);
+    run_main(&memory, Shipped::default());
+    let files = traced_files(&memory);
+    let names: Vec<&str> = files.iter().map(|(file, _)| file.as_str()).collect();
+    // The program files in the order of the reach, then each manifest in the order its library was first reached.
+    assert_eq!(names, ["main.lcf", "lib/f.lcf", "labcraft.toml", "lib/labcraft.toml"], "{files:?}");
+    assert_eq!(files[2].1, "255c6f263843a8a5af0387ed7df22f111412c60fe82ad1ff37b701ea25755bb0");
+    assert_eq!(files[3].1, "02833595532258503cb7522b57d28604aea00fc087122fc6a3e0c2538955af9e");
+}
+
+#[test]
+fn a_library_without_a_manifest_lists_none() {
+    let memory = Arc::new(Memory::new());
+    memory.put("/p/main.lcf", CALLS_LIB);
+    memory.put("/p/lib/f.lcf", LIB_F);
+    run_main(&memory, Shipped::default());
+    let names: Vec<String> = traced_files(&memory).into_iter().map(|(file, _)| file).collect();
+    assert_eq!(names, ["main.lcf", "lib/f.lcf"]);
+}
+
+#[test]
+fn the_manifest_of_a_shipped_library_is_listed_from_its_built_in_text() {
+    let memory = Arc::new(Memory::new());
+    memory.put("/p/main.lcf", "labcraft 1\n\nuse tool\n\n/// Calls tool.\nfn main() -> (y: f64) {\n    y = tool.f()\n}\n");
+    let shipped = Shipped::new(vec![crate::ShippedLibrary {
+        name: "tool",
+        manifest: "name = \"tool\"\nversion = \"0.1.0\"\n",
+        files: vec![crate::ShippedFile { name: "f.lcf", bytes: LIB_F.as_bytes() }],
+        simulations: Vec::new(),
+    }]);
+    run_main(&memory, shipped);
+    let files = traced_files(&memory);
+    let names: Vec<&str> = files.iter().map(|(file, _)| file.as_str()).collect();
+    assert_eq!(names, ["main.lcf", "<labcraft>/tool/f.lcf", "<labcraft>/tool/labcraft.toml"], "{files:?}");
+    // From `printf 'name = "tool"\nversion = "0.1.0"\n' | sha256sum`.
+    assert_eq!(files[2].1, "08a6d98e70f68651c125a4d599083ae5c152ec6563a59cc9bfd8c9d915299070");
+}
+
+#[test]
+fn the_first_line_of_a_trace_lists_the_files_and_the_manifest_of_a_library_found_through_a_lib_path() {
+    let run = |manifest: &str| {
+        let memory = Arc::new(Memory::new());
+        memory.put("/p/main.lcf", CALLS_LIB);
+        memory.put("/vendor/lib/f.lcf", LIB_F);
+        memory.put("/vendor/lib/labcraft.toml", manifest);
+        run_main_with(&memory, Shipped::default(), vec![PathBuf::from("/vendor")]);
+        traced_files(&memory)
+    };
+    // Each expected hash comes from `printf '<exact text>' | sha256sum`, not from the program.
+    let first = run(LIB_MANIFEST);
+    let names: Vec<&str> = first.iter().map(|(file, _)| file.as_str()).collect();
+    // Named as `check` names a file outside the folder; this session has no current folder, so as the lib path is written.
+    assert_eq!(names, ["main.lcf", "/vendor/lib/f.lcf", "/vendor/lib/labcraft.toml"], "{first:?}");
+    // The text of `LIB_F`.
+    assert_eq!(first[1].1, "f240a8155ada8f8cbced99ec67dda4bb5883614935bee9c15226ed03074ec9b1");
+    assert_eq!(first[2].1, "02833595532258503cb7522b57d28604aea00fc087122fc6a3e0c2538955af9e");
+    // A manifest with another text: its hash changes, the program file's does not.
+    let second = run("name = \"lib\"\nversion = \"0.2.0\"\n");
+    assert_eq!(second[1], first[1]);
+    assert_eq!(second[2].1, "80a284507dbb35eff419dfb6f2a2b5b5a777ed3b04cb9ff218de82fb3c68ed15");
 }

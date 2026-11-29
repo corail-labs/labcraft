@@ -126,14 +126,16 @@ fn check_roots(
     let lib_paths = readable_lib_paths(ws, folders, lib_paths, current, &mut report);
     seen.borrow_mut().lib_paths.clone_from(&lib_paths);
     let stamped = purpose.stamp.then_some(&seen);
-    let host = Host { ws, shipped, lib_paths: &lib_paths, in_the_walk: &in_the_walk, current, limits, seen: stamped };
+    // For a run, the files and manifests of the libraries found under `lib_paths`, hashed from what `check` reads, once.
+    let hashed = purpose.for_run.then(|| RefCell::new(Hashed::default()));
+    let host = Host { ws, shipped, lib_paths: &lib_paths, in_the_walk: &in_the_walk, current, limits, seen: stamped, hashes: hashed.as_ref() };
     let mut counts = CheckCounts::default();
     let mut kept = Vec::new();
     let mut hashes = Vec::new();
     for root in &roots {
         let Some(source) = library_of(ws, &root.real, &root.shown, &mut walked, limits, stamped) else { continue };
         if purpose.for_run {
-            hash_files(&source, &mut hashes);
+            hash_files(&source, &mut hashes, true);
         }
         let (folder_report, folder_counts, dependencies, checked) = check_folder(source, &host, limits, &root.shown, purpose.for_run);
         if let (true, Some(checked)) = (purpose.keep, checked) {
@@ -147,16 +149,34 @@ fn check_roots(
             }
         }
     }
+    if let Some(hashed) = hashed {
+        let mut known: HashSet<String> = hashes.iter().map(|(file, _)| file.clone()).collect();
+        // A library and its sub-library can both be found: each name once.
+        hashes.extend(hashed.into_inner().files.into_iter().filter(|(file, _)| known.insert(file.clone())));
+    }
     Checks { report, counts, checked: kept, seen: seen.into_inner(), hashes }
 }
 
-pub(crate) fn hash_files(source: &LibrarySource, hashes: &mut Vec<(String, String)>) {
+/// What a run hashes of the libraries found under `lib_paths`: each library once, however often it is looked up.
+#[derive(Default)]
+pub struct Hashed {
+    files: Vec<(String, String)>,
+    libraries: HashSet<String>,
+}
+
+/// The SHA-256 of each file of `source` and of its sub-libraries, by its shown name, and of their manifests when
+/// `manifests` (a run lists them, commands.md 8; a drawing compares only the files it draws).
+pub(crate) fn hash_files(source: &LibrarySource, hashes: &mut Vec<(String, String)>, manifests: bool) {
     let mut pending = vec![source];
     while let Some(library) = pending.pop() {
         for file in &library.files {
             if let Content::Bytes(bytes) = &file.content {
                 hashes.push((file.shown.clone(), labcraft_trace::sha256_hex(bytes)));
             }
+        }
+        // The manifest of the library, when it has one that read: it changes what a run does (`always`, `resources`).
+        if let (true, Some(Ok(text))) = (manifests, &library.manifest) {
+            hashes.push((labcraft_check::manifest::shown(&library.shown), labcraft_trace::sha256_hex(text.as_bytes())));
         }
         pending.extend(&library.sub_libraries);
     }
@@ -355,6 +375,8 @@ pub struct Host<'a> {
     pub limits: &'a Limits,
     /// What the check looks for under `lib_paths` and reads, for a session that keeps it.
     pub seen: Option<&'a RefCell<Seen>>,
+    /// For a run: where the hashes of the files and manifests of the libraries found under `lib_paths` are noted.
+    pub hashes: Option<&'a RefCell<Hashed>>,
 }
 
 impl Libraries for Host<'_> {
@@ -416,6 +438,12 @@ impl Host<'_> {
                 None => FoundLibrary::NotFound,
             };
         };
+        if let Some(hashed) = self.hashes {
+            let hashed = &mut *hashed.borrow_mut();
+            if hashed.libraries.insert(source.shown.clone()) {
+                hash_files(&source, &mut hashed.files, true);
+            }
+        }
         source.report.merge(walked.report);
         source.checked_elsewhere = checked_elsewhere;
         FoundLibrary::Library(source)

@@ -3,7 +3,7 @@
 //! wrong usage is a command error; what needs the program to be judged is a diagnostic of a `refused` run, and every one
 //! is found, so that one report gives every problem.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -785,13 +785,30 @@ pub(crate) fn prepare(session: &Session, given: &Given, id: &str) -> Result<Read
 
     // The files the run reaches, for the first line of the trace.
     let hashes: HashMap<&str, &str> = run_checked.hashes.iter().map(|(file, sha)| (file.as_str(), sha.as_str())).collect();
-    let files = reached
+    let mut files: Vec<(String, String)> = reached
         .iter()
         .filter_map(|shown| match hashes.get(shown) {
             Some(sha) => Some(((*shown).to_owned(), (*sha).to_owned())),
             None => session.config.shipped.file(shown).map(|bytes| ((*shown).to_owned(), labcraft_trace::sha256_hex(bytes))),
         })
         .collect();
+    // Then the manifest of each library those files belong to that has one, in the order its first file was reached (a
+    // manifest changes what a run does: `always`, `resources`), each once; a shipped one is hashed from its built-in text.
+    let mut listed: HashSet<&str> = HashSet::new();
+    for shown in &reached {
+        let folder = shown.rsplit_once('/').map_or("", |(folder, _)| folder);
+        if !listed.insert(folder) {
+            continue;
+        }
+        let manifest = labcraft_check::manifest::shown(folder);
+        let sha = hashes
+            .get(manifest.as_str())
+            .map(|sha| (*sha).to_owned())
+            .or_else(|| session.config.shipped.manifest_file(&manifest).map(|text| labcraft_trace::sha256_hex(text.as_bytes())));
+        if let Some(sha) = sha {
+            files.push((manifest, sha));
+        }
+    }
     let check = CheckPart::of_report(&report, run_checked.counts, given.deny_warnings, Vec::new());
     let folder_from_root = slashed(folder.strip_prefix(&session.root).unwrap_or(&folder));
     let trace_file = super::task::trace_path(&folder_from_root, &given.function);

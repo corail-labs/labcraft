@@ -69,7 +69,7 @@ pub fn load(ws: &dyn Workspace, shipped: &Shipped, folder: &Path, lib_paths: &[P
     let lib_paths = readable_lib_paths(ws, &folders, lib_paths, current, &mut report);
     let in_the_walk: HashSet<PathBuf> =
         walked.files.iter().map(|found| found.path.clone()).chain(walked.refused.iter().map(|refused| refused.path.clone())).collect();
-    let host = Host { ws, shipped, lib_paths: &lib_paths, in_the_walk: &in_the_walk, current, limits, seen: None };
+    let host = Host { ws, shipped, lib_paths: &lib_paths, in_the_walk: &in_the_walk, current, limits, seen: None, hashes: None };
     let mut names = Interner::new();
     let Some(root) = roots(ws, &folders, current).into_iter().next() else {
         let (functions, type_files) = (Vec::new(), Vec::new());
@@ -89,7 +89,7 @@ pub fn load(ws: &dyn Workspace, shipped: &Shipped, folder: &Path, lib_paths: &[P
     let mut hashes = Vec::new();
     let checked = match library_of(ws, &root.real, &root.shown, &mut walked, limits, None) {
         Some(source) => {
-            crate::folders::hash_files(&source, &mut hashes);
+            crate::folders::hash_files(&source, &mut hashes, false);
             // The blocks of the primitives of `libs/core` are no program (spec A.1): nothing to draw of them. Knowing one
             // formats it, so it is under the same net as `check`.
             let work = || {
