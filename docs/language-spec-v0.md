@@ -16,9 +16,9 @@ follows (events, panel widgets, timed loops, PLC mode).
   version, dependencies: the basis of the package, D-25). In M0 only the libraries shipped with
   LabCraft have one (section 9), with the fields `name`, `version`, `description`, `dependencies`,
   `always` (native functions, 7.2), `resources` (opaque types, 8.1) and `categories` (of errors,
-  7.1); see `libs/visa`. From M1, the table `[mask]` gives the band, the colours and the outline of the blocks of its
-  functions (11.3). From 0.5.0, `check` also reads `name`, `always` and `resources` in the manifest of a user library,
-  and from M1 its `[mask]` (cli.md 3).
+  7.1), and from 0.5.0 `atomic` (functions written in LabCraft, 8.1); see `libs/visa`. From M1, the table `[mask]`
+  gives the band, the colours and the outline of the blocks of its functions (11.3). From 0.5.0, `check` also reads
+  `name`, `always`, `atomic` and `resources` in the manifest of a user library, and from M1 its `[mask]` (cli.md 3).
 - A library contains **functions** and **types**, **one per file** (D-07).
 - A **function** = a signature (inputs, outputs) + a **diagram**. A **panel** can be attached to it
   (D-06).
@@ -921,7 +921,9 @@ fields as a path in v0: `e.code` is rejected, and `handle` is how an error is to
   name their session output like their input.
 - Exception: a native function marked `always` (in the manifest of its library) runs anyway
   (closing a session, switching off a power supply) and passes on the error it received in
-  preference to its own. `always` can only mark native functions.
+  preference to its own. `always` can only mark native functions. From 0.5.0 the manifest can mark functions
+  `atomic` too (8.1), which is the other way round: `atomic` can only mark functions written in LabCraft, since what a
+  native call guarantees on its resource is up to its library (8.1).
 - **`core.call` skips as the function it runs would**, by the `err` input of that function, whatever names the
   function type gives: `fn(duration, error)` and `fn(duration, err: error)` behave alike.
 - **A function written in LabCraft (`.lcf`), from any library, always runs its body**, like a
@@ -1024,13 +1026,52 @@ into its `others`. Nothing is lost. With no error among the arguments, the resul
   state), a TCP connection or a serial port (0.5.0, [io.md](io.md)), a `ref<T>` reference, a panel element read or
   written live (10), a file.
 - **What a call guarantees on its resource is up to its library**, which says it; the runtime adds no
-  lock. `net` and `serial` make each of their calls atomic on its connection or port, and `visa.sim` on its
-  session, a simulated instrument handling one command at a time ([io.md](io.md) 7). A function written in LabCraft is atomic only per call of what it calls:
-  `visa.query`, a write and then a read, is atomic when the program orders the calls on its session
-  ([libs/visa/README.md](../libs/visa/README.md)), until functions marked `atomic` in their library's manifest,
-  for the runtime to hold the resource it receives for its whole body (decision of the owner, 2026-11-26; holding one
-  across several calls the program draws is the access structure of Q-19, release 0.7.0). Two calls that the
-  program does not order, on one resource, are the program's concern: the warning below points them out.
+  lock but that of the functions its library marks `atomic` (below). `net` and `serial` make each of their calls
+  atomic on its connection or port, and `visa.sim` on its session, a simulated instrument handling one command at a
+  time ([io.md](io.md) 7). A function written in LabCraft that is not marked `atomic` is atomic only per call of what
+  it calls: `visa.query`, a write and then a read, is atomic when the program orders the calls on its session
+  ([libs/visa/README.md](../libs/visa/README.md)), until functions marked `atomic` in their library's manifest
+  (below). Two calls that the program does not order, on one resource, are the program's concern: the warning below
+  points them out.
+- **A function marked `atomic`** (0.5.0; decision of the owner, 2026-11-26) holds the resources it receives for its
+  whole body. Its library marks it in its manifest, `atomic = ["query"]`, as it marks its `always` functions (7.2,
+  section 9); only a function written in LabCraft can be marked, and one that receives a resource.
+  - **What it holds.** Each resource that an input of the call is or holds, a struct, a variant or an array included: a
+    `visa.Session` holds the handle of its transport. The lock is that of the handle, not of the value: two copies of a
+    session are one lock, two sessions opened on one instrument are two, and a value that holds no handle, such as
+    `visa.Session.Closed`, or only the invalid handle of a default (7.2), holds none. One lock per handle, held by one
+    call at a time: a mutex, not a counting semaphore.
+  - **Re-entrant for its branch.** The branch of a call is the call and every node its body runs, at any depth: a call
+    made by the body belongs to it, and takes or uses the lock without waiting. So `scpi.query_f64`, atomic, calls
+    `visa.query`, atomic, which calls `visa.write` and `visa.read` on the same session, and none waits. A lock taken
+    again within its branch is released only with the call that took it first. Two nodes of one body that the body
+    does not order, the iterations of a `for parallel` included, share what their call holds; a lock that one of them
+    takes, of a handle its call does not hold, keeps the others out, as for any two branches.
+  - **Who waits.** While a call holds a lock, every native call of another branch that runs on the resource waits, and
+    so does every call of an atomic function of another branch that would take it. A native call that waits takes the
+    lock at its turn, for its own length, as an atomic call takes it for its body, so that nothing comes between the
+    calls of an atomic body. A native call skipped by an error (7.2) runs nothing and waits for nothing; a call of an
+    atomic function always runs its body (7.2), so it takes its locks with an error on its input too; a call of a
+    function written in LabCraft that is not atomic does not wait, its native calls do; a primitive or a construction
+    only moves the value, and never waits. A wait is a wait on the clock of the run. **At its release the lock passes at
+    once** to the call that has waited for it the longest, the first in the global order (8) among those that started to
+    wait at the same time, in both modes, so that a loop that calls again at once does not keep the lock from a call
+    that waited before, and a deterministic run replays exactly (decision of the owner, 2026-11-29).
+  - **Several resources.** A call takes its locks before its body starts, one after the other in a fixed order (the name
+    of the library that made the handle, then its number there), keeping those it has while it waits for the next; its
+    body starts when it holds them all. So two calls that receive two sessions in opposite orders take them in the same
+    order.
+  - **Released at the end of the body**, whatever ends it: an error on its outputs included, as an `always` node runs
+    after an error (7.2). An abort or a fault releases every lock with the run (8.2).
+  - **No deadlock.** A body reaches only the handles its call received, which the call holds already, and those it
+    opens, which no other branch knows: nothing in the language gives a body a handle another way. So a call waits for a
+    lock only to take its own, in the fixed order, before its body starts, or for a handle that a body opened and one of
+    its calls took, and neither closes a cycle of waits (decision of the owner, 2026-11-29). What would give a body such
+    a handle (`ref<T>`, the access structure of Q-19) comes with its own rule for a deadlock. The wait has no other
+    bound: it lasts as long as the body that holds the lock, and only the `--timeout` of the run or an abort ends it
+    sooner.
+  - **It does not order.** `atomic` makes each call whole and does not say that an order exists: the warning below
+    stays. Holding a resource across several calls the program draws is the access structure of Q-19, release 0.7.0.
 - **Warning at edit time** when two nodes receive the same resource with no dependency path between
   them (data, error wire or `after:`), for example two branches that set the same instrument:
   "concurrent access to `dmm`: order by the error wire or `after:`", once per resource. Two nodes in
@@ -1081,7 +1122,8 @@ requested from outside; a fault, found by the runtime.
   leaving a `for` early is Q-22.
 - **Abort, the last resort of the runtime.** Requested from outside: Ctrl-C on the CLI, an MCP
   command, a time limit on the run. No node starts any more, `always` nodes included: an abort has
-  no exception and runs nothing of the diagram. Waits (`time.wait`) end at once. A native call in
+  no exception and runs nothing of the diagram. Waits (`time.wait`, and the wait for the lock of an `atomic` function,
+  8.1) end at once, and the locks the run holds are released with it. A native call in
   progress ends or reaches its own timeout; one that has none, or still runs after a grace period
   of the runtime, is abandoned and its resource is reported as leaked. The grace period counts on the
   clock of the run, simulated in deterministic mode, so that an abort by a time limit replays exactly:
@@ -1093,8 +1135,9 @@ requested from outside; a fault, found by the runtime.
   a session does not switch a supply off.
 - **A fault, found by the runtime.** A fault is not an `error` value that a wire carries: it is a
   failure of the run itself, such as a limit reached (below), a value the runtime cannot represent,
-  or a bug of the runtime. It stops the run like an abort: no node starts any more, the resources
-  are released, no output is reported. The report gives the `fault` status, a code and the node
+  or a bug of the runtime, such as calls that wait for the lock of an `atomic` function (8.1) in deterministic mode
+  with no other task ready or asleep. It stops the run like an abort: no node starts any more, the resources are
+  released, no output is reported. The report gives the `fault` status, a code and the node
   where it happened.
 
 **Limits.** The depth of calls is always limited, to protect the stack: a function may call itself
@@ -1141,7 +1184,7 @@ to it.
 | Running external functions (4.1), except `extern rust`, which runs from M0; they are all read and checked from M0 | M8 |
 | The `panel` section beyond its elements, their kind and their `default:` (widgets, other properties) | M3 |
 | `ref<T>` and its access structure (8.1, Q-19) | M2 |
-| Manifests (1, D-25): the libraries shipped with LabCraft declare their categories, `always` functions, resources and dependencies (`scpi` uses `visa`) from M0; a user library its `always` functions and resources from 0.5.0 (M4, [cli.md](cli.md) 3), and its `[mask]` from M1 (11.3); the rest of the manifests of user libraries, versions and their dependencies | M2 |
+| Manifests (1, D-25): the libraries shipped with LabCraft declare their categories, `always` functions, resources and dependencies (`scpi` uses `visa`) from M0, and their `atomic` functions from 0.5.0 (8.1); a user library its `always` and `atomic` functions and resources from 0.5.0 (M4, [cli.md](cli.md) 3), and its `[mask]` from M1 (11.3); the rest of the manifests of user libraries, versions and their dependencies | M2 |
 | Structures planned outside v0 (6.4): events, queues, notifiers | M2 |
 | Maps and sets (6.4) | M2 |
 | Timed loops, cyclic tasks (6.4) | Horizon 2 |
@@ -1602,7 +1645,7 @@ terminals {
 
 A library says once how the blocks of its functions look, in its manifest (section 1), so that two of its functions
 in a row look alike. The table is read for every library from M1, before the rest of the manifest of a user library
-(its `always` functions and resources from 0.5.0, the rest in M2, section 9):
+(its `always` and `atomic` functions and resources from 0.5.0, the rest in M2, section 9):
 
 ```toml
 [mask]
@@ -1644,9 +1687,10 @@ right terminal { path (0, -4) (-4, 0) (0, 4) }
 - `check` of the library judges the table: a field that the mask does not know, or a value that it refuses (a colour
   that is not `#RRGGBB`, an unknown place, a `band` refused above, an `outline` that does not read or that 11.4 refuses
   as an error), is a warning (`LC0107`) on its line of the manifest, and the field keeps its default. A manifest that is not
-  TOML, or larger than `--max-file-size`, gives a warning (`LC0106`) and no mask. A library without a manifest gets one, holding
+  TOML, or larger than `--max-file-size`, gives a warning (`LC0106`), or the error `LC0105` for a library that cli.md 3
+  names, and no mask. A library without a manifest gets one, holding
   the table alone, from `library.set_mask` ([commands.md](commands.md), 9.4); what else the manifest of a user library
-  holds, beyond `always` and `resources`, comes with M2. Like a `terminals` section, the mask says nothing about running.
+  holds, beyond `always`, `atomic` and `resources`, comes with M2. Like a `terminals` section, the mask says nothing about running.
 
 ### 11.4 Outline of the block (`outline` section, M1)
 

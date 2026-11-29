@@ -57,6 +57,7 @@ pub struct Function {
     pub outputs: Vec<Port>,                // an output's default is that of its type (spec 7.2)
     pub elements: Vec<Element>,            // its panel (spec 10), by ElementId
     pub body: Body,                        // its region, or the native function an `extern` declaration names
+    pub atomic: bool,                      // marked `atomic` in its manifest (spec 8.1, 0.5.0): only with a region
 }
 pub enum Body { Region(Region), Native { library: LibraryId, function: Name, runs: bool, skip: Skip } }
 ```
@@ -72,7 +73,8 @@ pub enum Body { Region(Region), Native { library: LibraryId, function: Name, run
 
 **What lowering reads from `check`**: the bodies of every function the run reaches, those of `scpi` and of a
 `--lib-path` library included; what each path, call and bracket means, the type of each value and the coercions on
-each wire (`Resolved`); the manifests (`always`, `resources`); the defaults of inputs and outputs (spec 7.2); the
+each wire (`Resolved`); the manifests (`always`, `atomic`, `resources`); the defaults of inputs and outputs (spec
+7.2); the
 table of primitive signatures; the canonical order of every body, found in one walk (architecture, section 4).
 `check` gives all of this through what section 10.1 of the architecture calls its interface for runs.
 
@@ -94,6 +96,7 @@ pub struct Node {
     pub origin: StatementId,               // its line
     pub name: Name,                        // as the trace names it: first output, label, or `@line` (commands.md, 8)
     pub skip: Skip,                        // what an error on its `err` input does (section 5)
+    pub holds: Vec<u32>,                   // the inputs whose type is or holds a resource (spec 8.1, 0.5.0), in order
 }
 pub struct Value { pub ty: TyId, pub names: Vec<Name> }        // the names it bears: the first, then each new name
 pub struct Use {
@@ -257,6 +260,16 @@ function and whose other inputs and outputs are those of its type; it reads no n
 `core.call` itself, nor see a `core.call` given another skip, since a generic primitive such as `array.repeat` can take a
 function first too. This is all the runtime needs to know of 7.2.
 
+**A call of an `atomic` function** (spec 8.1, 0.5.0) is a node `Runs` whose function has `atomic`; a `core.call`
+(`ByCallee`) reads it from the function it runs, as it reads its skip. `holds` lists the inputs of a call whose type is
+or holds a resource, by the `resources` of the manifests, for every node that calls a function: a native call, a call
+of a function written in LabCraft, a `core.call` by its function type; it is empty for a primitive that only moves a
+value, a structure, a construction and a constant. At run time the scheduler takes, in those inputs, the handles of a
+resource type, walking each value along its type: an atomic call takes their locks before its body, a native call
+that runs (not skipped, or `always`) waits for those another branch holds, and any other call ignores them
+(architecture, 10.4). `verify` checks that `holds` names exactly the inputs whose type holds a resource, and none on a
+primitive, a structure, a construction or a constant, and that only a function with a region is `atomic`.
+
 ## 6. Origins and positions
 
 - **Every node knows its line** (`origin`: the `Id` of its statement in the file of its function), every use the
@@ -291,6 +304,8 @@ lowering, and so is what `ir::lower` returns as a `LowerError`: what `check` sho
    output.
 8. A parallel `for` has no carry.
 9. A constant holds only constants stored before it, so the table has no cycle.
+10. `holds` names, in increasing order, exactly the inputs whose type is or holds a resource, of a node that calls a
+    function, and nothing on any other node; only a function with a region is `atomic` (0.5.0).
 
 ## 8. Its text form
 
@@ -298,7 +313,9 @@ lowering, and so is what `ir::lower` returns as a `LowerError`: what `check` sho
 of every function of `examples/`, `libs/` and `docs/rfc/` is printed and compared with its snapshot in
 `tests/harness/snapshots/ir/`, natively and in WASM, so that a change of lowering shows in review. Uses are written by the
 name of what they read, fields by their name, a conversion after `as`, constants as the language writes them (a duration
-in nanoseconds), and a native body with its skip. A constant is written up to 80 bytes, the names of its types and
+in nanoseconds), and a native body with its skip. From 0.5.0 a node writes the inputs it `holds` after its skip
+(`holds dmm`), by the name of the value each reads, or by its place (`holds #0`) for a constant or a default, and an
+atomic function is written `atomic fn`. A constant is written up to 80 bytes, the names of its types and
 variants and its brackets included, and then `…` if it goes on: a text is cut between its quotes, so a `…` inside them is
 a character of the text and one after them the cut, and the constant `…` of `array.slice` is the only one that is `…`
 alone. Constants share what they hold, and a name can be as long as its file, so without the cut one use of a
@@ -309,8 +326,8 @@ constant could be written larger than the file; with it, the text form stays wit
 fn check_voltage(resource: string, low: f64[V] = 220.0 V, high: f64[V] = 240.0 V, err: error = none) -> (verdict: Verdict, voltage: f64[V], err: error)
   region (resource, low, high, err) -> (verdict, voltage, e3)
     0 dmm, e1 = call visa.open(resource, 2000000000 ns, err)  runs
-    1 dmm2, raw, e2 = call scpi.query_f64(dmm, "MEAS:VOLT:DC?", e1)  runs
-    2 e3 = call visa.close(dmm2, e2)  runs
+    1 dmm2, raw, e2 = call scpi.query_f64(dmm, "MEAS:VOLT:DC?", e1)  runs  holds dmm
+    2 e3 = call visa.close(dmm2, e2)  runs  holds dmm2
     3 voltage = primitive core.with_unit(raw, [V])
     4 above = primitive core.ge(voltage, low)
     5 below = primitive core.le(voltage, high)

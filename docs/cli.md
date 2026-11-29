@@ -132,12 +132,14 @@ dataflow rules, panel, layout, icon. It writes nothing and does not care whether
 **A library is a folder.** Its files are the `.lcf` and `.lct` files directly in it; each sub-folder
 that holds such files is a sub-library, and is checked as well. Until M2, a manifest is read whole only for
 the libraries shipped with LabCraft (spec, section 9). Of any other `labcraft.toml`, `check` reads only `name`,
-`always` and `resources`, from 0.5.0, so that a function marked `always` runs whichever rule found its library (#138),
-and, from M1, its `[mask]` table, which `check` judges and `diagram` reads to draw the blocks of its functions (spec
-11.3); its other keys are ignored. Such a manifest that cannot be read (not TOML, larger than `--max-file-size`) is
-a warning, `LC0106`, and none of it is read; in a library that declares a native function, which only it may mark
-`always`, it is the error `LC0105` instead, so that a run that reaches that library never goes on without its
-`always` and without a word, even as a dependency. One that reads and says something wrong of `name`, `always` or
+`always`, `atomic` and `resources`, from 0.5.0, so that a function marked `always` runs, and one marked `atomic` holds
+its resources (spec 8.1), whichever rule found its library (#138), and, from M1, its `[mask]` table, which `check`
+judges and `diagram` reads to draw the blocks of its functions (spec 11.3); its other keys are ignored. Such a manifest
+that cannot be read (not TOML, larger than `--max-file-size`) is a warning, `LC0106`, and none of it is read; in a
+library that declares a native function, which only it may mark `always`, or, from 0.5.0, a function written in
+LabCraft that receives a resource, which only it may mark `atomic` (decision of the owner, 2026-11-29), it is the error
+`LC0105` instead, so that a run that reaches that library never goes on without its `always` or its `atomic` and
+without a word, even as a dependency. One that reads and says something wrong of `name`, `always`, `atomic` or
 `resources` is `LC0105`, as for a library shipped with LabCraft; what its `[mask]` cannot say is the warning `LC0107`,
 and the blocks keep that field's default. Its `name` is that of its folder, whatever the path
 that finds it (`visa` for `libs/visa`, which the folder given names `libs.visa`); it may be left out (a manifest that
@@ -383,8 +385,8 @@ section 3), not a diagnostic.
 | `LC0102` | error | Format version not supported: any integer other than the exact text `1`, such as a newer one (`labcraft 99999`), `0` or `01` | 2, 14.2 |
 | `LC0103` | error | Declaration in the wrong kind of file: a `fn` in a `.lct`, a `type` in a `.lcf` | 2 |
 | `LC0104` | error | `panel`, `layout` or `icon` section in a type file, and `terminals` and `outline` from M1 | R-19 |
-| `LC0105` | error | Manifest of a shipped library, or of a library that declares a native function, that cannot be read; manifest of any library that names another library than its folder, gives `name`, `always` or `resources` of the wrong kind (`name = 1`, `always = "close"`), an `always` on something other than a native function of the library, or a resource that is not an opaque type of it | 1, 7.2, 8.1 |
-| `LC0106` | warning | Manifest of a user library without a native function that cannot be read (not TOML, not UTF-8, larger than `--max-file-size`, a symbolic link, an error of the system): none of it is read, neither `always`, nor `resources`, nor `[mask]` | 1, 7.2, 11.3 |
+| `LC0105` | error | Manifest of a shipped library, or of a library that declares a native function or (0.5.0) a function written in LabCraft that receives a resource, that cannot be read; manifest of any library that names another library than its folder, gives `name`, `always`, `atomic` or `resources` of the wrong kind (`name = 1`, `always = "close"`, `atomic = "query"`), an `always` on something other than a native function of the library, an `atomic` (0.5.0) on something other than a function of the library written in LabCraft that receives a resource (spec 8.1), or a resource that is not an opaque type of it | 1, 7.2, 8.1 |
+| `LC0106` | warning | Manifest of a user library without a native function, and without a function that receives a resource (0.5.0), that cannot be read (not TOML, not UTF-8, larger than `--max-file-size`, a symbolic link, an error of the system): none of it is read, neither `always`, nor `atomic`, nor `resources`, nor `[mask]` | 1, 7.2, 8.1, 11.3 |
 | `LC0107` | warning | Table `[mask]` of a manifest that cannot say something: `mask` that is not a table, a field that the mask does not know, a value that it refuses (a colour that is not `#RRGGBB`, a `band_place` other than `inside`, `above` or `hidden`, a `band` empty, of more than 64 characters, or holding a line break or another control character, an `outline` that does not read or that is an error as a section, `LC5016`); the field keeps its default | 11.3 |
 
 ### Syntax: `LC10`

@@ -574,8 +574,8 @@ pub struct Reach { functions: Vec<u32>, types: Vec<u32>, unresolved: Vec<Unresol
   whose warnings `Reach::refuses` counts as those of the folder, by the name the file is shown with. When
   `Checked::bodies` lists fewer diagnostics than it counts, those of a reached file may be among the ones it left out:
   the run is refused all the same, by the counts.
-- **What the manifests say**, normalized and in their order, in each `DeclaredLibrary`: `always`, `resources`,
-  `categories`; and `file`
+- **What the manifests say**, normalized and in their order, in each `DeclaredLibrary`: `always`, `atomic` (0.5.0,
+  spec 8.1), `resources`, `categories`; and `file`
   for each function, `type_files` for each type, by index in `Checked::files`. The **defaults** of inputs are the
   operands of the signatures, typed in `Resolved`; those of outputs are the defaults of their types (spec 7.2).
 - **The table of primitive signatures** is public (`check::primitives`), with the value of each default: `none`, `0`,
@@ -684,6 +684,22 @@ strings, structs and variants are behind an `Arc`, and a change works on a copy 
   and its task sleeps that long, so the waits of parallel branches overlap and the run replays exactly; work that blocks
   runs at once on the thread of the run, as it does without threads. The two modes share all the code but the clock and
   where that work runs.
+- **The locks of `atomic` functions** (spec 8.1, 0.5.0; *status: to do, #374*). The scheduler keeps a table of locks by
+  handle (`Handle`: the library that made it and its number there, taken in the order of the name of the library, then
+  of the number), each with the frame of the call that holds it and the queue of the tasks that wait for it, in the
+  order they started to wait, and in the global order of spec 8 among those that started at one time: at its release the
+  lock passes at once to the first, so that a replay is exact in deterministic mode and a loop that calls again at once
+  does not starve a call that waits. A task knows the frames of its calls (above), so a lock that one of them holds is
+  re-entrant for it, and a call that takes it again takes nothing. A call of an atomic function takes the locks of the
+  handles that its inputs `holds` (ir.md 3) before its body starts, in the order of the handles; a native call that runs
+  waits for those of its own that another branch holds or waits for, and takes them for its own length, so that it comes
+  in its turn among the atomic calls. A frame that ends, by its end or by an error, releases what it took; an abort or a
+  fault drops the table with the run, after the waits have ended (spec 8.2). **Cost:** a native call looks at its inputs
+  only while the table holds a lock or a wait, so a run without an atomic call pays nothing; an atomic call walks what
+  its inputs `holds` once, at its start, which costs as much as those values, as passing them did. **No deadlock to
+  find** (spec 8.1): a body reaches only the handles its call holds or those it opens; a deterministic run in which
+  tasks wait for a lock while none is ready and none sleeps is therefore a bug of the runtime, caught as the fault
+  `LC8004`.
 - **Running compute nodes on several threads**, D-12's blocks on a thread pool, comes when a program needs it (M2 or
   later). Nothing above stops it: the order of spec 8 binds deterministic mode, and a real-time run may run ready
   nodes side by side.
@@ -910,7 +926,10 @@ pub struct CallContext { pub now: i64, pub room: u64 }                 // the cl
   A key is a queue of the
   scheduler that gives it to the call that waits for it first in the global order of spec 8, so that a replay is exact;
   in real time too, since one thread steps every call (decision of the owner, 2026-11-11), and work on the pool keeps the
-  keys of its call. The runtime locks nothing on its own.
+  keys of its call. The runtime locks nothing on its own but the resources of the functions marked `atomic` (spec 8.1,
+  10.4), from 0.5.0. **A lock and a key never deadlock**: a native call waits for the locks of its resources before it
+  starts, so before its first `step` and before it holds a key, and gives its keys back by its end, so a call that holds
+  a key never waits for a lock (decision of the owner, 2026-11-29).
 - **The simulation file** is split by the tool (cli.md 6.2): each library gets its table, with the spans of its keys,
   so that a diagnostic points at its key (simulation.md 7), and judges it with its own codes. `cargo xtask codes` also
   checks that the codes of each library equal the table of its document.

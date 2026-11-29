@@ -149,8 +149,10 @@ The language leaves to each library what a call guarantees on its resources (spe
   program orders the calls on its session, as following the session wire does. Two branches that use one session with
   no order between them get the warning of spec 8.1, and a call of one may then come between the write and the read of
   the other, until functions marked `atomic` (decision of the owner, 2026-11-26): the runtime will then hold the
-  session for the whole body of `query`. Holding a session across several calls the program draws comes with the access
-  structure of release 0.7.0 (theme M2, Q-19).
+  session for the whole body of `query`, and a native call or a call of an atomic function of another branch
+  on that session will wait for it (spec 8.1).
+  Holding a session across several calls the program draws comes with the access structure of release 0.7.0 (theme M2,
+  Q-19).
 - **One command at a time per simulated instrument**, the machine the file describes, whichever session sends it
   ([simulation.md](simulation.md) 4); for a real one, what the instrument does.
 - **After an abort or a fault**, the runtime has each transport release what the run opened (spec 8.2): connections,
