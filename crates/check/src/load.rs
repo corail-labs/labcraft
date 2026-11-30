@@ -1278,10 +1278,23 @@ fn f() -> (n: i32) {
         assert_eq!(codes(root, &atomic_dependency("resources = [\"link\"]\n"), &Limits::default()), ["LC0105"]);
     }
 
-    /// A library with a file that does not read keeps what its manifest says of `atomic`: that file may declare a function
-    /// that receives a resource, so a lost manifest is an error, and a name it may declare is not judged.
+    /// A library with a file that does not read keeps what its manifest says of `atomic`: a name that file may declare is not
+    /// judged, the others are, and a lost manifest is judged on the functions that read (Q3).
     #[test]
     fn a_file_that_does_not_read_keeps_the_judgment_of_atomic() {
+        let lost_in = |files: Vec<SourceFile>| {
+            let mut sub = library("own", files);
+            sub.manifest = Some(Err("it is not UTF-8".into()));
+            let mut root = library("", vec![file("f.lcf", FUNCTION)]);
+            root.sub_libraries.push(sub);
+            let mut codes = codes(root, &atomic_dependency("resources = [\"link\"]\n"), &Limits::default());
+            codes.retain(|code| code.starts_with("LC01"));
+            codes
+        };
+        let keep = file("own/keep.lcf", b"labcraft 1\n\nuse dep\n\nfn keep(l: dep.link) -> (l: dep.link) {\n    l = l\n}\n");
+        let bad = || file("own/bad.lcf", b"labcraft 1\n\nfn bad(");
+        assert_eq!(lost_in(vec![keep, bad()]), ["LC0105"], "`keep` receives a resource");
+        assert_eq!(lost_in(vec![file("own/g.lcf", FUNCTION), bad()]), ["LC0106"], "no function that reads receives one");
         let codes_with = |manifest: &str| {
             let mut root = library("", vec![file("f.lcf", FUNCTION)]);
             let files = vec![
@@ -1297,7 +1310,6 @@ fn f() -> (n: i32) {
             codes.retain(|code| code.starts_with("LC01"));
             codes
         };
-        assert_eq!(codes_with("resources = [\"link\"\n"), ["LC0105"], "lost where `atomic` may mark");
         assert_eq!(codes_with("resources = [\"link\"]\natomic = [\"close\", \"bad\"]\n"), ["LC0105"], "`close` is native; `bad` may be in bad.lcf");
     }
 

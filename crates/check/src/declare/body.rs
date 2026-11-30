@@ -438,9 +438,10 @@ impl<'a> Pass<'a> {
                 said.push(Diagnostic::new(Code::Lc0105, message, path.as_str()));
             }
             if let Some(lost) = &source.manifest.lost {
-                // A file that did not read may declare such a function: when unsure, the manifest is needed.
-                let atomic_able = found.broken
-                    || found.functions.values().any(|function| !function.external && !function.faulty && self.receives_a_resource(context, function));
+                // Judged on the functions that read: one in a file that does not read cannot be called, and that file has
+                // its own diagnostic.
+                let atomic_able =
+                    found.functions.values().any(|function| !function.external && !function.faulty && self.receives_a_resource(context, function));
                 let diagnostic = if atomic_able {
                     let message =
                         format!("{lost}; this library has a function written in LabCraft that receives a resource, which it may mark `atomic`");
