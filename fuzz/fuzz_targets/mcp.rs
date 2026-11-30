@@ -25,6 +25,12 @@ const COUNT: &str = "labcraft 1\n\nuse core\n\n/// Counts to 10.\nfn count() -> 
 const DOUBLE: &str = "labcraft 1\n\nuse core\n\n/// Doubles a number.\nfn double(x: f64) -> (y: f64) {\n    y = core.mul(x, 2)\n}\n";
 
 fn shipped() -> Shipped {
+    // One value for the process, cloned for each input: its clones share the files it read once (#431).
+    static SHIPPED: std::sync::OnceLock<Shipped> = std::sync::OnceLock::new();
+    SHIPPED.get_or_init(new_shipped).clone()
+}
+
+fn new_shipped() -> Shipped {
     let files = |files: &'static [labcraft_libs::File]| files.iter().map(|file| ShippedFile { name: file.name, bytes: file.bytes }).collect();
     Shipped::new(
         labcraft_libs::LIBRARIES

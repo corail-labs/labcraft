@@ -3,6 +3,7 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use unicode_normalization::{UnicodeNormalization, is_nfc};
 
@@ -27,7 +28,20 @@ pub struct Name(u32);
 pub struct Interner {
     indices: HashMap<Arc<str>, u32>,
     names: Vec<Arc<str>>,
+    /// The [`Frozen`] interner this one is a copy of, or a copy of a copy.
+    copied_from: Option<u64>,
 }
+
+/// An interner that no longer changes, so that what was read with it holds in every copy of it: a session reads the
+/// libraries shipped with LabCraft once (#431), and each check starts from a copy.
+#[derive(Debug)]
+pub struct Frozen {
+    names: Interner,
+    id: u64,
+}
+
+/// The next [`Frozen::id`]: one per interner frozen in the process.
+static FROZEN: AtomicU64 = AtomicU64::new(0);
 
 impl Interner {
     pub fn new() -> Self {
@@ -57,6 +71,29 @@ impl Interner {
     pub fn resolve(&self, name: Name) -> &str {
         self.names.get(name.0 as usize).map_or("", AsRef::as_ref)
     }
+
+    /// No name is made in it any more.
+    pub fn freeze(self) -> Frozen {
+        Frozen { names: self, id: FROZEN.fetch_add(1, Ordering::Relaxed) }
+    }
+
+    /// The [`Frozen::id`] of the interner this one is a copy of, or a copy of a copy: every name made with that one means
+    /// the same here.
+    pub fn copied_from(&self) -> Option<u64> {
+        self.copied_from
+    }
+}
+
+impl Frozen {
+    /// Which frozen interner this is, among those of the process.
+    pub fn id(&self) -> u64 {
+        self.id
+    }
+
+    /// An interner that knows every name of this one, under the same [`Name`], and goes on from there.
+    pub fn copy(&self) -> Interner {
+        Interner { copied_from: Some(self.id), ..self.names.clone() }
+    }
 }
 
 #[cfg(test)]
@@ -81,6 +118,20 @@ mod tests {
         assert_eq!(names.find("voltage"), Some(voltage));
         assert_eq!(names.find("power"), None, "finding a name makes none");
         assert_eq!(names.find("power"), None);
+    }
+
+    #[test]
+    fn a_copy_of_a_frozen_interner_keeps_its_names_and_says_where_it_comes_from() {
+        let mut names = Interner::new();
+        let voltage = names.intern("voltage");
+        assert_eq!(names.copied_from(), None);
+        let frozen = names.freeze();
+        let (mut one, mut two) = (frozen.copy(), frozen.copy());
+        assert_eq!((one.copied_from(), two.copied_from()), (Some(frozen.id()), Some(frozen.id())));
+        assert_eq!((one.find("voltage"), two.intern("voltage")), (Some(voltage), voltage));
+        assert_eq!(one.intern("current"), two.intern("power"), "each copy goes on alone");
+        assert_eq!(one.clone().copied_from(), Some(frozen.id()), "a copy of a copy");
+        assert_ne!(Interner::new().freeze().id(), frozen.id());
     }
 
     #[test]

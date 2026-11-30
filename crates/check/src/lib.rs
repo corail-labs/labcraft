@@ -16,6 +16,7 @@
 
 use std::borrow::Cow;
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use labcraft_format::{BodyOrders, canonical_orders};
 use labcraft_graph::{Decl, File, SourceMap, UnitExpr};
@@ -38,6 +39,7 @@ mod terminals;
 pub use declare::{Align, DeclaredFunction, DeclaredLibrary, DeclaredOutput, DeclaredParam, DeclaredType, Format as FieldFormat, Piece};
 pub use declare::{ICON_STROKE, ICON_WIDTHS, MAX_ICON_SHAPES, PathSegment, icon_refused, icon_width, path_segments};
 pub use file_name::{case_key, kept_by_windows};
+pub use load::read_shipped;
 pub use passed_in::{MAX_PASSED_IN, PassedIn, passed_in};
 pub use reach::{Reach, Unresolved};
 pub use resolved::{Coercion, Meaning, PrimitiveLibrary, Resolved, ResolvedCall, Terminal};
@@ -121,8 +123,32 @@ pub struct SourceFile {
 pub enum Content {
     /// A shipped file is embedded in the program, so it costs no copy.
     Bytes(Cow<'static, [u8]>),
+    /// A shipped file that its host has already read, so that a session does not read it again at each check (#431).
+    Read(Arc<ReadFile>),
     /// Its host could not read it and has said so in `diagnostics`: it exists, and what it declares stays unknown.
     Unread,
+}
+
+impl Content {
+    /// Its bytes, when its host could read it.
+    pub fn bytes(&self) -> Option<&[u8]> {
+        match self {
+            Content::Bytes(bytes) => Some(bytes),
+            Content::Read(file) => Some(file.bytes),
+            Content::Unread => None,
+        }
+    }
+}
+
+/// A shipped file as [`read_shipped`] read it. `check` takes what was read when the interner it is given is a copy of
+/// the one that `read_shipped` froze, and reads the bytes otherwise, as it reads a file that is not shipped.
+#[derive(Debug)]
+pub struct ReadFile {
+    bytes: &'static [u8],
+    /// `None` when reading it panicked: `check` reads it again, and says `LC0099` on it.
+    read: Option<labcraft_format::Read>,
+    /// The [`labcraft_types::Frozen::id`] of the interner that made the names of `read`.
+    names: u64,
 }
 
 /// What the layers above read, so that they never resolve again.

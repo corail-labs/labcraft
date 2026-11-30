@@ -42,6 +42,12 @@ const CONSTANTS: &[&str] = &["1", "240 V", "\"MEAS?\"", "Verdict.Pass", "[1, 2]"
 const MADE_UP: &[&str] = &["nothing", "x", "y", "_", "?", "", "a.b.c"];
 
 fn shipped() -> Shipped {
+    // One value for the process, cloned for each input: its clones share the files it read once (#431).
+    static SHIPPED: std::sync::OnceLock<Shipped> = std::sync::OnceLock::new();
+    SHIPPED.get_or_init(new_shipped).clone()
+}
+
+fn new_shipped() -> Shipped {
     let files = |files: &'static [labcraft_libs::File]| files.iter().map(|file| ShippedFile { name: file.name, bytes: file.bytes }).collect();
     Shipped::new(
         labcraft_libs::LIBRARIES

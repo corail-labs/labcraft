@@ -45,7 +45,9 @@ What everything needs, with no knowledge of files.
 
 - `Name`: an identifier or unit name, always normalized (R-20): `Interner::intern` is the only way to
   make one. It is an interned `u32` from an `Interner` the caller owns: a file of 4 MiB can hold
-  2 million occurrences of a name, and a pointer per occurrence would threaten the memory bound.
+  2 million occurrences of a name, and a pointer per occurrence would threaten the memory bound. A frozen
+  interner (`Interner::freeze`) no longer changes: each copy of it knows its names under the same `Name`, and says which
+  one it is a copy of, so that what was read with it can be taken by a check that starts from a copy.
 - `Unit`: 7 exponents in `i8`, a scale (exponents of 2, 3 and 5, which every unit of the table is exact
   in, so that equal units are equal whatever the order of the operations, on every target) and an
   offset for `°C` and `°F` (3.3). The table of named units and prefixes; multiply,
@@ -222,8 +224,9 @@ their types, and M0b runs from it. `Resolved` gives, by `Id`:
 
 Passes, each one over all the files, so that a bad file does not hide the others:
 
-1. **Load:** `format::read` on each file; the set of libraries through `Libraries`, with cycles
-   (`LC2021`). A file that does not parse is marked, and what it declares is known as broken.
+1. **Load:** `format::read` on each file, but a shipped file that its host gives already read (10.8); the set of
+   libraries through `Libraries`, with cycles (`LC2021`). A file that does not parse is marked, and what it declares is
+   known as broken.
 2. **Declarations:** functions and types per library, duplicates, R-1, R-19, bad types.
 3. **Bodies:** names resolved in scopes (inputs, carries, patterns, lines), `use`, calls bound to
    signatures, labels, `after:`, the bounds of each number of a body, a default value or a `default:` (the rest of a `panel`
@@ -1129,7 +1132,9 @@ As in the Craft apps: a **session** and a **registry** of commands (D-18).
   `std::fs`: a folder is listed one entry at a time, since it can hold millions, and a read is bounded before it reads.
 - **The libraries shipped with LabCraft** reach the session as files (`engine::Shipped`), which the app takes from
   `labcraft-libs`, the simulation files of `libs/visa/sim/` included: no crate of `crates/` sees `labcraft-libs`
-  (`cargo xtask libs`).
+  (`cargo xtask libs`). `Shipped` has them all read once, at its first check, by `check::read_shipped`, which then
+  freezes its interner; each check starts from a copy of it (`Shipped::names`) and takes them as they were read
+  (`check::Content::Read`), so that the check after each command does not parse them again. Its clones share what it read.
 - **The skills of `skills/`** are built into `engine` by its `build.rs` (step 9b): a folder with a `SKILL.md` is a
   skill, and each Markdown file of it is served by its path in the folder, so a new file needs nothing declared.
   `engine::guide` holds them and `guide.read` serves them, by exact names, never as paths: they are the documentation

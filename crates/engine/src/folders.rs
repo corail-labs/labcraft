@@ -170,7 +170,7 @@ pub(crate) fn hash_files(source: &LibrarySource, hashes: &mut Vec<(String, Strin
     let mut pending = vec![source];
     while let Some(library) = pending.pop() {
         for file in &library.files {
-            if let Content::Bytes(bytes) = &file.content {
+            if let Some(bytes) = file.content.bytes() {
                 hashes.push((file.shown.clone(), labcraft_trace::sha256_hex(bytes)));
             }
         }
@@ -350,7 +350,7 @@ type OneFolder = (Report, CheckCounts, Vec<DependencyReport>, Option<(Checked, I
 /// A panic that the crate did not catch is a bug, reported on this folder while the others go on.
 fn check_folder(source: LibrarySource, host: &Host<'_>, limits: &Limits, shown: &str, for_run: bool) -> OneFolder {
     let work = || {
-        let mut names = Interner::new();
+        let mut names = host.shipped.names();
         let check = if for_run { check_for_run } else { check };
         let mut checked = check(source, host, &mut names, limits);
         let report = std::mem::replace(&mut checked.report, Report::for_limits(limits));

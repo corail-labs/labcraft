@@ -4,16 +4,43 @@
 use std::any::Any;
 use std::collections::{HashMap, HashSet};
 use std::panic::{self, AssertUnwindSafe};
+use std::sync::Arc;
 
 use labcraft_format::{Read, read};
 use labcraft_graph::{Decl, File, Id, SourceMap, TypeExpr};
-use labcraft_types::{Code, Diagnostic, Interner, Limits, Name, Related, Report, Severity, cut_text, normalize};
+use labcraft_types::{Code, Diagnostic, Frozen, Interner, Limits, Name, Related, Report, Severity, cut_text, normalize};
 
 use crate::file_name::{case_key, kept_by_windows};
 use crate::manifest::{Manifest, UserManifest, shown as manifest_shown};
 use crate::mask::Mask;
 use crate::primitives::PrimitiveLibrary;
-use crate::{Content, DependencyReport, Found, Libraries, LibrarySource, Origin, SourceFile};
+use crate::{Content, DependencyReport, Found, Libraries, LibrarySource, Origin, ReadFile, SourceFile};
+
+/// What is embedded in the tool is not the user's to limit, nor to fix: a shipped file is read with these.
+fn shipped_limits() -> Limits {
+    Limits::default()
+}
+
+/// Reads the files of shipped libraries, given library by library, as a check reads them, with one interner that is then
+/// frozen: a check that starts from a copy of it takes them as they are read here, so that a session reads them once
+/// (#431). A file whose reading panics is read again by each check, which says so on it.
+pub fn read_shipped(libraries: Vec<Vec<&'static [u8]>>) -> (Frozen, Vec<Vec<Arc<ReadFile>>>) {
+    let limits = shipped_limits();
+    let mut names = Interner::new();
+    let mut done = Vec::with_capacity(libraries.len());
+    for files in libraries {
+        let mut library = Vec::with_capacity(files.len());
+        for bytes in files {
+            library.push((bytes, last_resort(|| read(bytes, &mut names, &limits)).ok()));
+        }
+        done.push(library);
+    }
+    let names = names.freeze();
+    let id = names.id();
+    let files =
+        done.into_iter().map(|files| files.into_iter().map(|(bytes, read)| Arc::new(ReadFile { bytes, read, names: id })).collect()).collect();
+    (names, files)
+}
 
 /// `type session = opaque` (3.2).
 fn is_opaque(ty: &TypeExpr, names: &Interner) -> bool {
@@ -207,7 +234,7 @@ impl Loader<'_> {
         // The blocks of the primitives of `libs/core` (spec A.1) are no program: they say nothing here.
         let (blocks, files): (Vec<SourceFile>, Vec<SourceFile>) = files
             .into_iter()
-            .partition(|file| matches!(&file.content, Content::Bytes(bytes) if crate::core_blocks::is_block_file(&file.shown, bytes, self.limits)));
+            .partition(|file| file.content.bytes().is_some_and(|bytes| crate::core_blocks::is_block_file(&file.shown, bytes, self.limits)));
         if checked {
             self.block_files.extend(blocks.into_iter().map(|file| file.shown));
         }
@@ -267,20 +294,24 @@ impl Loader<'_> {
 
     fn read_file(&mut self, file: SourceFile, checked: bool, origin: Origin, budget: &mut Budget, sink: &mut Report) -> LoadedFile {
         let SourceFile { shown, content } = file;
-        let Content::Bytes(bytes) = content else {
+        let Some(size) = content.bytes().map(|bytes| bytes.len() as u64) else {
             return LoadedFile { shown, model: None, imports: HashMap::new() };
         };
-        let size = bytes.len() as u64;
         if budget.over || size > budget.left {
             budget.over = true;
             return LoadedFile { shown, model: None, imports: HashMap::new() };
         }
         budget.left -= size;
-        // What is embedded in the tool is not the user's to limit, nor to fix.
-        let shipped_limits = Limits::default();
+        let shipped_limits = shipped_limits();
         let limits = if origin == Origin::Shipped { &shipped_limits } else { self.limits };
         let names = &mut *self.names;
-        let Read { file, source_map, mut report } = match last_resort(|| read(&bytes, names, limits)) {
+        let already = match &content {
+            // Its names are those of `names`: it was read as it would be here.
+            Content::Read(file) if origin == Origin::Shipped && names.copied_from() == Some(file.names) => file.read.clone(),
+            _ => None,
+        };
+        let reading = || already.unwrap_or_else(|| read(content.bytes().unwrap_or_default(), names, limits));
+        let Read { file, source_map, mut report } = match last_resort(reading) {
             Ok(read) => read,
             Err(payload) => {
                 let bug = self.libraries.last_panic().unwrap_or(payload);
@@ -1015,6 +1046,40 @@ fn f() -> (n: i32) {
         LibrarySource { origin: Origin::Shipped, shown: format!("<labcraft>/{name}"), ..library(name, files) }
     }
 
+    /// #431: a shipped file already read is taken as it is by a check whose interner is a copy of the one that read it.
+    /// Its bytes here do not parse, so a check that read them again would say so.
+    #[test]
+    fn a_shipped_file_already_read_is_not_read_again() {
+        const READ: &[u8] = b"labcraft 1\n\nfn o() -> () {}\n";
+        let mut names = Interner::new();
+        let read = read(READ, &mut names, &Limits::default());
+        let names = names.freeze();
+        let already = Arc::new(ReadFile { bytes: b"not a program", read: Some(read), names: names.id() });
+        let codes_with = |content: Content, origin: Origin, mut interner: Interner| {
+            let libraries = Answering(|name: &str, _| match name {
+                "visa" => Found::Library(LibrarySource {
+                    origin,
+                    ..shipped("visa", vec![SourceFile { shown: "<labcraft>/visa/o.lcf".to_owned(), content: copy(&content) }])
+                }),
+                _ => Found::NotFound,
+            });
+            let root = library("", vec![file("f.lcf", &uses(&["visa"]))]);
+            let mut checked = check(root, &libraries, &mut interner, &Limits::default());
+            for dependency in checked.dependencies {
+                checked.report.merge(dependency.report);
+            }
+            checked.report.finish();
+            checked.report.diagnostics().iter().map(|diagnostic| diagnostic.code().as_str()).collect::<Vec<_>>()
+        };
+        let as_read = codes_with(Content::Bytes(Cow::Borrowed(READ)), Origin::Shipped, Interner::new());
+        let taken = codes_with(Content::Read(Arc::clone(&already)), Origin::Shipped, names.copy());
+        assert_eq!(taken, as_read);
+        let read_again = codes_with(Content::Read(Arc::clone(&already)), Origin::Shipped, Interner::new());
+        assert_ne!(read_again, as_read, "another interner reads the bytes");
+        let not_shipped = codes_with(Content::Read(already), Origin::Project, names.copy());
+        assert_ne!(not_shipped, as_read, "a file that is not shipped is read from its bytes");
+    }
+
     /// `visa` is in a project and shipped, and the shipped `scpi` uses `visa`: the rule of `docs/cli.md`, section 3.
     #[test]
     fn a_shipped_library_sees_only_what_is_shipped() {
@@ -1347,6 +1412,7 @@ fn f() -> (n: i32) {
     fn copy(content: &Content) -> Content {
         match content {
             Content::Bytes(bytes) => Content::Bytes(bytes.clone()),
+            Content::Read(file) => Content::Read(Arc::clone(file)),
             Content::Unread => Content::Unread,
         }
     }

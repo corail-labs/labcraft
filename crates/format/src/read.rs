@@ -42,7 +42,7 @@ pub fn read_outline_mapped(items: &str, names: &mut Interner) -> Result<(Outline
 /// What reading a file gives. `file` is `None` when the report holds an error: a file that does not
 /// parse has no model. The report belongs to this file alone: the caller names it with
 /// `Report::set_file`, then merges it.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Read {
     pub file: Option<File>,
     pub source_map: SourceMap,

@@ -70,7 +70,7 @@ pub fn load(ws: &dyn Workspace, shipped: &Shipped, folder: &Path, lib_paths: &[P
     let in_the_walk: HashSet<PathBuf> =
         walked.files.iter().map(|found| found.path.clone()).chain(walked.refused.iter().map(|refused| refused.path.clone())).collect();
     let host = Host { ws, shipped, lib_paths: &lib_paths, in_the_walk: &in_the_walk, current, limits, seen: None, hashes: None };
-    let mut names = Interner::new();
+    let mut names = shipped.names();
     let Some(root) = roots(ws, &folders, current).into_iter().next() else {
         let (functions, type_files) = (Vec::new(), Vec::new());
         return Loaded { report, counts: CheckCounts::default(), checked: None, names, functions, type_files, root: None, hashes: Vec::new() };
