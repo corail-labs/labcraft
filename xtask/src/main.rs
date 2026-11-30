@@ -10,6 +10,7 @@ mod layers;
 mod libs;
 mod licences;
 mod notices;
+mod packaging;
 mod setup;
 mod unicode;
 mod web;
@@ -30,7 +31,7 @@ commands:
   ci        lint, test, bounds, wasm; stops at the first failure
   setup     installs what ci needs and is missing (the WASM target, wasm-bindgen-test-runner), saying each command;
             checks Python and, on Windows, the path of the repository
-  lint      fmt --check, layers, licences, libs, codes, commands, assets, clean-room, clippy -D warnings
+  lint      fmt --check, layers, licences, libs, codes, commands, assets, clean-room, packaging, clippy -D warnings
   test      the tests of the workspace, through cargo-nextest when it is installed (the test-group clock last, on its
             own), then the doctests
   layers    a crate depends only on lower layers
@@ -41,6 +42,7 @@ commands:
   commands  the registry of engine equals the tables of docs/commands.md, section 6: ids, parameters, which are required, their defaults
   assets    every asset has its line in ATTRIBUTION.md, and every file that it names exists
   clean-room no LabVIEW file in the repository, tracked or about to be added (D-23)
+  packaging every .xml and .wxs file of packaging/ is well formed
   bounds    fmt, check, diagram and run of the cases of scenario 4 stay within their bounds, in release; memory on Linux only
   wasm      format, check, trace, ir, runtime, net, serial, visa, results_log, diagram, engine, editor and labcraft-web build for wasm32-unknown-unknown, and the harness and labcraft-web pass there
   hooks     the Python tests of the hook of the agents (.claude/hooks); not part of ci
@@ -94,6 +96,7 @@ fn main() -> ExitCode {
         Some("web-smoke") => web::smoke(&root()),
         Some("hooks") => hooks::run(&root()),
         Some("clean-room") => clean_room::check(&root()),
+        Some("packaging") => packaging::check(&root()),
         Some("setup") => setup::run(&root()),
         Some("-h" | "--help" | "help") | None => {
             print!("{USAGE}");
@@ -128,6 +131,7 @@ fn lint() -> Result<(), String> {
     check_commands()?;
     check_assets()?;
     clean_room::check(&root())?;
+    packaging::check(&root())?;
     run(&["clippy", "--locked", "--workspace", "--all-targets", "--", "-D", "warnings"])
 }
 

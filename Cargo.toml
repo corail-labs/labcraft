@@ -78,6 +78,8 @@ unicode-normalization = "0.1"
 unicode-properties = { version = "0.1", default-features = false, features = ["general-category"] }
 
 # tooling
+# The XML files of packaging/ are well formed (`cargo xtask packaging`).
+roxmltree = "0.21"
 serde_json = { version = "1", features = ["preserve_order"] }
 zmij = "1"
 wasm-bindgen-test = "0.3"

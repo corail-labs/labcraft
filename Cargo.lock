@@ -5403,6 +5403,7 @@ dependencies = [
  "labcraft-serial",
  "labcraft-types",
  "labcraft-visa",
+ "roxmltree 0.21.2",
  "serde_json",
  "sha2",
  "toml_edit",
