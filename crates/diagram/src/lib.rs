@@ -288,7 +288,7 @@ fn title(kind: &Kind<'_>) -> String {
             None => format!("{ty}.{variant}"),
         },
         Kind::Ui { operation, element } => format!("ui.{operation} {element}"),
-        Kind::Constant { name, value } => format!("{name} = {value}"),
+        Kind::Constant { name, value, .. } => format!("{name} = {value}"),
         Kind::Structure(structure) => structure.header.clone(),
     };
     labcraft_types::cut_text(&text).into_owned()
@@ -538,6 +538,10 @@ fn shapes(
             },
             opens: match &node.kind {
                 Kind::Call { glyph: None, opens, .. } => opens.clone(),
+                _ => String::new(),
+            },
+            literal: match &node.kind {
+                Kind::Constant { literal: Some(literal), .. } => literal.clone(),
                 _ => String::new(),
             },
             values: match (&node.per_value, command_names.get(index).and_then(Option::as_deref)) {

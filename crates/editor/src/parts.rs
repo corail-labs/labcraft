@@ -285,7 +285,8 @@ pub(crate) fn plus_tabs(
 }
 
 /// Where a wire from `source` dropped at `at`, on no terminal, adds a part (notation 2.6): on the inner right edge of a
-/// loop that holds the value, a `collect`, or a `last` with `alt`; on the left edge of a `for` that the value comes into from outside, a clause.
+/// loop that holds the value, a `collect`, or a `last` with `alt`; on that of an arm shown that holds it, a `yield`; on the
+/// left edge of a `for` that the value comes into from outside, a clause.
 pub(crate) fn edge_drop(
     drawing: &Drawing,
     source: &labcraft_diagram::Port,
@@ -311,26 +312,37 @@ pub(crate) fn edge_drop(
     };
     let mut best: Option<(f32, crate::Intent)> = None;
     for (index, body) in drawing.bodies.iter().enumerate() {
-        let Some(owner) = body.owner.filter(|_| body.looping) else { continue };
+        let Some(owner) = body.owner.filter(|_| body.looping || !body.arm.is_empty()) else { continue };
         let Some(node) = drawing.placed.get(owner).filter(|node| !node.name.is_empty()) else { continue };
-        let within = drawing.ports.iter().find(|port| port.placed == Some(owner)).and_then(|port| port.within);
-        if !visible(within) {
-            continue;
-        }
         let (x, y, width, height) = body.frame;
         let (left, right) = (x as f32 / 100.0, (x + width) as f32 / 100.0);
         let (top, bottom) = (y as f32 / 100.0, (y + height) as f32 / 100.0);
         if at.y < top || at.y > bottom {
             continue;
         }
-        // A `collect` reads a value of the loop body itself: one from an arm or an inner loop is taken out by a wire.
+        // A `collect` reads a value of the loop body itself: one from an arm or an inner loop is taken out by a wire; a
+        // `yield`, a value of the arm itself (#380).
         let candidate = if (at.x - right).abs() <= reach && source.body == index {
-            Some(((at.x - right).abs(), crate::Intent::AddCollect { structure: node.name.clone(), value: source.name.clone(), last: alt }))
+            let intent = if body.looping {
+                crate::Intent::AddCollect { structure: node.name.clone(), value: source.name.clone(), last: alt }
+            } else {
+                crate::Intent::AddYield { structure: node.name.clone(), arm: body.arm.clone(), value: source.name.clone() }
+            };
+            Some(((at.x - right).abs(), intent))
         } else if body.each && (at.x - left).abs() <= reach && !inside(source.body, index) {
             Some(((at.x - left).abs(), crate::Intent::AddClause { structure: node.name.clone(), over: Some(source.name.clone()) }))
         } else {
             None
         };
+        // Its structure shown, and in tabs, the arm shown.
+        let within = drawing.ports.iter().find(|port| port.placed == Some(owner)).and_then(|port| port.within);
+        let tabbed = || {
+            let rank = node.holds.iter().position(|&held| held == index);
+            drawing.arms.iter().position(|arm| arm.structure == node.key && Some(arm.arm) == rank)
+        };
+        if candidate.is_none() || !visible(within) || (!body.looping && tabbed().is_some_and(|tabbed| !visible(Some(tabbed)))) {
+            continue;
+        }
         if let Some((distance, intent)) = candidate
             && best.as_ref().is_none_or(|(nearest, _)| distance < *nearest)
         {

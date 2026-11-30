@@ -135,8 +135,10 @@ pub enum Kind<'a> {
     Variant { ty: String, variant: String, library: Option<String> },
     /// `ui.set` or `ui.get`: the operation and the element on two lines.
     Ui { operation: String, element: String },
-    /// A named constant, or a construction whose fields are all constants, folded (notation 3.1).
-    Constant { name: String, value: String },
+    /// A named constant, or a construction whose fields are all constants, folded (notation 3.1). `literal`: the value of
+    /// a named constant as the file writes it, escapes kept, for the field of a double-click on its pill (notation 2.6);
+    /// none for a construction, and above `LITERAL_BYTES`.
+    Constant { name: String, value: String, literal: Option<String> },
     /// A `loop`, a `for`, a `match` or a `handle`: a frame around its bodies (notation 5).
     Structure(Structure),
 }
@@ -1057,7 +1059,7 @@ impl<'a> Builder<'a> {
                 }
                 Rhs::Operand(operand) if is_constant(operand, self.resolved()) => {
                     let name = targets.first().map_or_else(String::new, |target| self.target_text(target));
-                    let kind = Kind::Constant { name, value: self.constant_text(operand) };
+                    let kind = Kind::Constant { name, value: self.constant_text(operand), literal: self.literal(operand) };
                     (kind, Vec::new(), vec![self.output_of(targets, 0, "value")], false, false)
                 }
                 Rhs::Operand(_) => return None,
@@ -1538,10 +1540,7 @@ impl<'a> Builder<'a> {
             },
             _ => Some(self.constant_text(operand)),
         };
-        let literal = constant.as_ref().and_then(|_| {
-            let written = labcraft_format::write_operand(operand, self.names, LITERAL_BYTES);
-            (written.len() < LITERAL_BYTES).then_some(written)
-        });
+        let literal = constant.as_ref().and_then(|_| self.literal(operand));
         let mut terminal = self.terminal(name, ty, constant, false);
         terminal.literal = literal;
         terminal.reads = self.reads(operand);
@@ -1570,6 +1569,14 @@ impl<'a> Builder<'a> {
             }
         }
         found
+    }
+
+    /// A constant as the file writes it, escapes kept, for a field in place (notation 2.6): none when it does not hold in
+    /// `LITERAL_BYTES`, where the writer stops and ends what it wrote with `…`, which a whole constant never does (a `…`
+    /// of a string is inside its quotes).
+    fn literal(&self, operand: &Operand) -> Option<String> {
+        let written = labcraft_format::write_operand(operand, self.names, LITERAL_BYTES);
+        (!written.ends_with('\u{2026}')).then_some(written)
     }
 
     /// An inline constant as the text writes it: a string in quotes with its escapes read, which the drawing shows by
@@ -1630,7 +1637,7 @@ impl<'a> Builder<'a> {
         };
         if self.fold && lit.fields.iter().all(|field| is_constant(&field.value, self.resolved())) {
             let name = targets.first().map_or_else(String::new, |target| self.target_text(target));
-            return (Kind::Constant { name, value: format!("{type_name} {{\u{2026}}}") }, Vec::new());
+            return (Kind::Constant { name, value: format!("{type_name} {{\u{2026}}}"), literal: None }, Vec::new());
         }
         let declared: Vec<Name> = match self.types().get(definition(self.types(), &self.checked.libraries, ty)) {
             Ty::Struct(fields) => fields.iter().map(|(name, _)| *name).collect(),

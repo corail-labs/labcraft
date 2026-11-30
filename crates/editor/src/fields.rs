@@ -19,6 +19,8 @@ pub enum FieldKind {
     /// `input.set_constant` on the input `to`, with `replace`; an empty text clears the constant `held`
     /// (`input.clear_constant`), and does nothing on a dot or a hole.
     Constant { to: String, held: bool },
+    /// `constant.set`: the value of the named constant `constant`, from its pill; an empty text writes nothing (#380).
+    NamedConstant { constant: String },
     /// `node.set_template` on a `string.format`.
     Template { node: String },
     /// `structure.add_arm`: the patterns of a new arm (notation 2.6).
@@ -156,14 +158,15 @@ fn pill_of(texts: &[Written], port: &Port, offset: Vec2) -> Option<Rect> {
 }
 
 /// An input of a node under `unit` that a field edits, with the text it opens with and where (notation 2.6): a pill of
-/// a constant, by the pill of that input (two pills may show the same text), else the dot of a default or a hole near
-/// its terminal; the template of a `string.format`.
+/// a constant, by the pill of that input (two pills may show the same text), else the dot of a default, a hole or an
+/// input that holds nothing near its terminal; the template of a `string.format`.
 pub(crate) fn input_under(drawing: &Drawing, placed: usize, unit: Pos2, offset: Vec2) -> Option<(FieldKind, String, Pos2)> {
     let texts = texts_of(drawing, placed);
     let mut near: Option<(f32, FieldKind, String, Pos2)> = None;
     for port in drawing.ports.iter().filter(|port| port.placed == Some(placed) && port.input && !port.order && !port.name.is_empty()) {
-        // A wire is selected, not edited; a missing input has no dot to double-click.
-        if matches!(port.holds, Holds::Wire | Holds::Missing) {
+        // A wire is selected, not edited. An input that holds nothing opens the field of "Constant…", empty, where the
+        // node takes a constant (#380).
+        if port.holds == Holds::Wire || (port.holds == Holds::Missing && !takes_constant(drawing, port)) {
             continue;
         }
         let Some((held, opens_with)) = opening(port) else { continue };
@@ -484,6 +487,15 @@ impl Canvas {
             self.field = Some(Field::new(kind, text, at, Some(placed)));
             return true;
         }
+        // The pill of a named constant: its value (#380).
+        if let Some(node) = drawing.placed.get(placed).filter(|node| !node.literal.is_empty() && !node.name.is_empty())
+            && let Some(pill) =
+                texts.iter().find(|written| written.capsule != written.rect && written.capsule.translate(offset).expand(2.0).contains(unit))
+        {
+            let kind = FieldKind::NamedConstant { constant: node.name.clone() };
+            self.field = Some(Field::new(kind, node.literal.clone(), pill.capsule.min, Some(placed)));
+            return true;
+        }
         // The label of the node, and the name of a value it gives.
         if let Some(label) = label_of(&drawing, placed)
             && let Some(written) =
@@ -548,7 +560,7 @@ impl Canvas {
         }
         let Some(text) = written else { return };
         let unchanged = text == field.original.trim();
-        let nothing = text.is_empty() && matches!(field.kind, FieldKind::Constant { held: false, .. });
+        let nothing = text.is_empty() && matches!(field.kind, FieldKind::Constant { held: false, .. } | FieldKind::NamedConstant { .. });
         if unchanged || nothing {
             self.close_field();
             return;

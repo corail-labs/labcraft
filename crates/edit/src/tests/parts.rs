@@ -600,3 +600,90 @@ fn set_passage_after_the_code_review() {
         "fn f(xs: [f64]) -> () {\n    #l: b, c = for v in xs, carry b = ? {\n        next b = v\n        last v\n    }\n}\n\nlayout {\n    node #l at (40, 80)\n    wire v -> #l via (61, 11)\n}\n",
     );
 }
+
+// structure.add_yield (#380). Each expected text is written by hand from commands.md 6.7 (`structure.add_yield`, "Out of
+// an arm", "Into a structure that gives nothing"), 9.1 (a hole for each other arm), spec 6.1 (a `yield` of several values
+// in parentheses, one value bare; an arm that holds only its `yield` on one line, as the test of #379 writes it) and N-14
+// (`d2`, `x2`; `value` for a constant).
+
+fn add_yield(structure: &str, arm: &str, value: &str, name: Option<&str>) -> Op {
+    Op::StructureAddYield { file: FILE.to_owned(), structure: owned(structure), arm: owned(arm), value: owned(value), name: name.map(owned) }
+}
+
+const GIVES: &str = "use core\n\nfn f(n: i32, x: f64) -> (y: f64) {\n    #m: y = match n {\n        1 => {\n            d = core.abs(x)\n            yield d\n        }\n        _ => yield x\n    }\n}\n";
+
+#[test]
+fn a_yield_adds_an_output_after_the_others() {
+    let edited = gives(
+        GIVES,
+        add_yield("#m", "1", "d", None),
+        "use core\n\nfn f(n: i32, x: f64) -> (y: f64) {\n    #m: y, d2 = match n {\n        1 => {\n            d = core.abs(x)\n            yield (d, d)\n        }\n        _ => yield (x, ?)\n    }\n}\n",
+    );
+    assert_eq!(edited.names.get("output").map(String::as_str), Some("d2"));
+    // `name` names it; a value from outside that the arm sees, the input `x`; the arm `_` by its pattern.
+    let edited = gives(
+        GIVES,
+        add_yield("#m", "_", "x", Some("level")),
+        "use core\n\nfn f(n: i32, x: f64) -> (y: f64) {\n    #m: y, level = match n {\n        1 => {\n            d = core.abs(x)\n            yield (d, ?)\n        }\n        _ => yield (x, x)\n    }\n}\n",
+    );
+    assert_eq!(edited.names.get("output").map(String::as_str), Some("level"));
+    // A constant, named `value`.
+    gives(
+        GIVES,
+        add_yield("#m", "1", "2.5 V", None),
+        "use core\n\nfn f(n: i32, x: f64) -> (y: f64) {\n    #m: y, value = match n {\n        1 => {\n            d = core.abs(x)\n            yield (d, 2.5 V)\n        }\n        _ => yield (x, ?)\n    }\n}\n",
+    );
+}
+
+#[test]
+fn a_yield_is_the_first_output_of_a_structure_that_gives_nothing() {
+    let before = "fn f(ok: bool, x: f64) -> () {\n    #m: _ = match ok {\n        true => {\n        }\n        false => {\n        }\n    }\n}\n\nlayout {\n    node #m at (10, 10)\n}\n";
+    let edited = gives(
+        before,
+        add_yield("#m", "false", "x", None),
+        "fn f(ok: bool, x: f64) -> () {\n    #m: x2 = match ok {\n        true => yield ?\n        false => yield x\n    }\n}\n\nlayout {\n    node #m at (10, 10)\n}\n",
+    );
+    assert_eq!(edited.names.get("output").map(String::as_str), Some("x2"));
+    // A `handle`, its arm `_`, a constant.
+    gives(
+        "fn f(e: error) -> () {\n    #h: _ = handle e {\n        ok => {\n        }\n        _ => {\n        }\n    }\n}\n",
+        add_yield("#h", "_", "1.5", None),
+        "fn f(e: error) -> () {\n    #h: value = handle e {\n        ok => yield ?\n        _ => yield 1.5\n    }\n}\n",
+    );
+}
+
+#[test]
+fn a_yield_refuses_what_the_arm_cannot_give() {
+    // A name taken in the function, as `structure.add_collect` judges it.
+    refused(GIVES, add_yield("#m", "1", "d", Some("x")), "name.taken", "name");
+    refused(GIVES, add_yield("#m", "1", "d", Some("2x")), "name.invalid", "name");
+    // A value of the other arm: the structure would read its own output, as `wire.connect` says it.
+    refused(GIVES, add_yield("#m", "_", "d", None), "wire.cycle", "value");
+    // The output of the structure, and a value that depends on it.
+    refused(GIVES, add_yield("#m", "_", "y", None), "wire.cycle", "value");
+    let after = "use core\n\nfn f(n: i32, x: f64) -> (y: f64) {\n    #m: y = match n {\n        1 => yield 1.0\n        _ => yield x\n    }\n    z = core.abs(y)\n}\n";
+    refused(after, add_yield("#m", "1", "z", None), "wire.cycle", "value");
+    refused(GIVES, add_yield("#m", "1", "nothing", None), "edit.unknown", "value");
+    refused(GIVES, add_yield("#m", "1", "?", None), "params.invalid", "value");
+    // A path that reads a value is no constant (commands.md 6.7, `structure.add_yield`).
+    refused(GIVES, add_yield("#m", "1", "x.volts", None), "params.invalid", "value");
+    // `d` is a node: `d.volts` names an output it does not have.
+    refused(GIVES, add_yield("#m", "1", "d.volts", None), "edit.unknown", "value");
+    refused(GIVES, add_yield("#m", "2", "x", None), "edit.unknown", "arm");
+    refused(LOOP, add_yield("#l", "_", "x", None), "params.invalid", "structure");
+    refused(GIVES, add_yield("#nothing", "_", "x", None), "edit.unknown", "structure");
+}
+
+/// R-3: the line `a` of the arm hides the outer `a`, which `@6.result` names (line 6 is the first of the body): the arm
+/// cannot see it.
+#[test]
+fn a_yield_refuses_a_value_that_a_name_of_the_arm_hides() {
+    let before = "use core\n\nfn f(n: i32, x: f64) -> (y: f64) {\n    a = core.abs(x)\n    #m: y = match n {\n        1 => {\n            a = core.abs(x)\n            yield a\n        }\n        _ => yield a\n    }\n}\n";
+    refused(before, add_yield("#m", "1", "@6.result", None), "wire.out_of_scope", "value");
+    // The other arm sees it.
+    gives(
+        before,
+        add_yield("#m", "_", "@6.result", None),
+        "use core\n\nfn f(n: i32, x: f64) -> (y: f64) {\n    a = core.abs(x)\n    #m: y, a2 = match n {\n        1 => {\n            a = core.abs(x)\n            yield (a, ?)\n        }\n        _ => yield (a, a)\n    }\n}\n",
+    );
+}

@@ -178,33 +178,49 @@ pub(crate) fn title(drawing: &Drawing) -> Option<(String, Pos2)> {
 /// A text of the terminals of the frame of the function under `unit`: the name of a terminal, or the pill of the default
 /// of an input. The field it opens, its text, and where.
 pub(crate) fn text_under(drawing: &Drawing, unit: Pos2) -> Option<(FieldKind, String, Pos2)> {
+    let (port, text, rect) = label_under(drawing, unit)?;
+    let port = drawing.ports.get(port)?;
+    let terminal = frame_terminal(port)?;
+    if text == port.caption {
+        return Some((FieldKind::TerminalName { terminal }, text, rect.min));
+    }
+    let default = text.strip_prefix(DEFAULT_MARK).filter(|default| !port.input && !default_is_cut(default))?;
+    Some((FieldKind::TerminalDefault { terminal }, default.to_owned(), rect.min))
+}
+
+/// The terminal of the frame of the function whose name, or the pill of whose default, is under `unit`: what a drag
+/// there moves along its edge (notation 2.6, #380). By its index in [`Drawing::ports`].
+pub(crate) fn terminal_by_label(drawing: &Drawing, unit: Pos2) -> Option<usize> {
+    label_under(drawing, unit).map(|(port, ..)| port)
+}
+
+/// The name of a terminal of the frame of the function, or the pill of its default, under `unit`: the terminal by its
+/// index in [`Drawing::ports`], the text and where it is.
+fn label_under(drawing: &Drawing, unit: Pos2) -> Option<(usize, String, egui::Rect)> {
     for group in drawing.groups.iter().filter(|group| group.terminals.is_some() && group.placed.is_none()) {
         for shape in &group.shapes {
             let Shape::Text { x, y, size, width, runs, .. } = shape else { continue };
-            let text: String = runs.iter().map(|run| run.text.as_str()).collect();
             let size = *size as f32 / 100.0;
             let (left, baseline) = (*x as f32 / 100.0, *y as f32 / 100.0);
             let rect = egui::Rect::from_min_max(Pos2::new(left, baseline - size), Pos2::new(left + *width as f32 / 100.0, baseline + size * 0.3));
             if !rect.expand(2.0).contains(unit) {
                 continue;
             }
+            let text: String = runs.iter().map(|run| run.text.as_str()).collect();
             // The terminal of that line: the nearest of the frame of the function.
             // An input and an output may share a row: the nearest on both axes.
             let point = |port: &Port| Pos2::new(port.x as f32, port.y as f32) / 100.0;
-            let port = drawing
+            let (index, port) = drawing
                 .ports
                 .iter()
-                .filter(|port| frame_terminal(port).is_some())
-                .min_by(|a, b| rect.distance_to_pos(point(a)).total_cmp(&rect.distance_to_pos(point(b))))?;
+                .enumerate()
+                .filter(|(_, port)| frame_terminal(port).is_some())
+                .min_by(|(_, a), (_, b)| rect.distance_to_pos(point(a)).total_cmp(&rect.distance_to_pos(point(b))))?;
             if (port.y as f32 / 100.0 - rect.center().y).abs() > 12.0 {
                 continue;
             }
-            let terminal = frame_terminal(port)?;
-            if text == port.caption {
-                return Some((FieldKind::TerminalName { terminal }, text, rect.min));
-            }
-            if let Some(default) = text.strip_prefix(DEFAULT_MARK).filter(|default| !port.input && !default_is_cut(default)) {
-                return Some((FieldKind::TerminalDefault { terminal }, default.to_owned(), rect.min));
+            if text == port.caption || (text.starts_with(DEFAULT_MARK) && !port.input) {
+                return Some((index, text, rect));
             }
         }
     }

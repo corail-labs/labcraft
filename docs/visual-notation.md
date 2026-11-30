@@ -382,7 +382,8 @@ is level with it (decision of the owner, 2026-11-24).
   `layout`). Right-click › Remove the fixed size". Under the same setting, "mark the fixed nodes" (decision of the
   owner, 2026-11-19). Removing the fixed size, in the context menu of the structure or of the edge of the frame of the
   function, deletes the entry (`frame.resize` with no size): the size is automatic again, and the position stays.
-- **The terminals of the frame** are moved by hand along their edge, an input on the left, an output on the right:
+- **The terminals of the frame** are moved by hand along their edge, by their name or with Alt on their dot (2.6), an
+  input on the left, an output on the right:
   they stay on the edge, on the grid of 8, at least 24 apart, and their order can change. Only the terminals moved
   are written, one `input x at y` or `output x at y` each (spec 11). A terminal moved up or down past the frame grows
   it without pushing anything. It has the pin of a fixed node, outside its edge beside it, which says its entry on
@@ -584,12 +585,13 @@ in progress writes nothing (2.4).
 | Drag | the header or the left edge of a structure | `node.move`, as for a node |
 | Drag | the right edge, the bottom edge or the corner of the frame, or of a structure | `frame.resize`, with `inside` for a structure (2.4). Escape during the drag puts it back |
 | Drag | the bottom edge of a variadic call or of an array, in compact view | A value per place of 8 that the edge moves (3.2): down, a hole `?` each, after the last value (`input.add_value`); up, the values from the bottom, a hole or a wired value with its wire or its constant (`input.remove_value`, the last first). One `commands.batch`, one step. An array keeps one element (`[]` has no type of its own), a variadic parameter may keep none (spec 5.4). The preview is in 2.5; Escape during the drag puts it back. No other call takes this drag, nor a block that the `terminals` section of its function draws: they keep the size of their definition (N-6) (decision of the owner, 2026-11-29, #419) |
-| Drag | a terminal of the frame | `terminal.move`, at the drop, on the grid of 8 and at least 24 from the other terminals of its edge (2.4); a mark across the edge shows where it goes. Escape during the drag puts it back |
+| Drag | the name of a terminal of the frame, or the pill of its default; Alt+drag on its dot | `terminal.move`, at the drop, on the grid of 8 and at least 24 from the other terminals of its edge (2.4); a mark across the edge shows where it goes. Escape during the drag puts it back. A drag on its dot draws a wire, as on any terminal (above): from an input of the function to an input of a node, from an output of the function back to an output. The Alt is the one that moves a terminal of a block (2.4). A terminal of the frame, its dot and its name, takes the press before a structure near it. In 0.4.0 a drag on the dot moved the terminal: this change of the meaning of a gesture is an exception to the rule above, decided by the owner, since that drag was the only one on a terminal that drew no wire (2026-11-30, #380) |
 | Drop | a wire from a terminal of a node that holds nothing, on the left edge of the frame (from an input) or its right edge (from an output) | Makes it an input or an output of the function, as "Make an input of the function" does (below) |
 | Alt+drag | a terminal of a block | `block.set_terminal` on the function called, to the place where it is dropped (2.4); the same setting as for a wire |
 | Drag | a terminal, the right edge, the bottom edge or their corner, of the block in the view `Block` | `block.set_terminal`, or `block.set_size`, on the function shown ([ide.md](ide.md) 3). Escape during the drag puts it back |
 | Double-click, or F2 | the name of a node, its label | A field in place: `value.rename` on Enter, nothing on Escape. F2 on a node with no name opens the field of its label above it (`node.set_label`), as "Label…" of its context menu does for any node (decision of the owner, 2026-11-17) |
-| Double-click | a pill of a constant, anywhere on its capsule, a dot of a default, a hole | A field in place: `input.set_constant` on Enter. An empty field on Enter clears a constant (`input.clear_constant`), and does nothing on a dot or a hole. On a dot, the field opens with the default, all of it selected; on the template of a `string.format`, `node.set_template` |
+| Double-click | a pill of a constant, anywhere on its capsule, a dot of a default, a hole, an input of a node that holds nothing | A field in place: `input.set_constant` on Enter. An empty field on Enter clears a constant (`input.clear_constant`), and does nothing on a dot, a hole or an input that holds nothing. On a dot, the field opens with the default, all of it selected; on an input that holds nothing, empty, as "Constant…" opens it (below; #380); on the template of a `string.format`, `node.set_template` |
+| Double-click | the pill of a named constant (3.1) | A field in place for its value, all of it selected: `constant.set` on Enter. The type is not judged there, since a named constant takes its type at each terminal it reaches (spec 3.4): `check` reports a mismatch. An empty field writes nothing; Delete removes the node. A value too long for a field opens none, as for an inline constant: the view `Text` edits it. Its name is renamed by a double-click on the name, as for any value (decisions of the owner, 2026-11-30, #380) |
 | Double-click, or F2 | the name of a terminal of the frame | A field in place: `signature.rename` on Enter, which also renames the calls that name an input (decision of the owner, 2026-11-19) |
 | Double-click, or F2 with nothing selected | the title of the frame of the function (`fn name`) | A field in place: `function.rename` on Enter, which renames its file and every call to it (decision of the owner, 2026-11-19) |
 | Double-click | the pill of the default of an input of the function | A field in place: `signature.set_default` on Enter; an empty field makes the input required |
@@ -691,7 +693,10 @@ structure selected:
   the `_` of the inner right edge of an arm, from a value that the arm sees, or a wire from inside an arm dropped on the
   output `_` of the structure, which stands for the `_` of that arm: `wire.connect` to the structure with `arm`, which adds
   the output, that arm yielding the value and the other arms a hole (commands.md 6.7, "Into a structure that gives
-  nothing"). A wire from that output then takes it further.
+  nothing"). In any `match` or `handle`, a wire from a value of an arm dropped on the inner right edge of that arm,
+  on no terminal, as a loop takes a `collect`: `structure.add_yield`, the same output, after the others (decision of
+  the owner, 2026-11-30, #380). The arm is the one shown in tabs, or, unfolded, the one whose edge it is. A wire from
+  that output then takes it further.
 - **Removing a part.** "Remove carry `x`", "Remove clause `x`", "Remove collect `y`", "Remove last `y`", in the context menu of its
   terminal: `structure.remove_part`. Delete on the terminal still removes only what it holds (its wires, its constant).
 - **Changing how a loop takes a value out.** The context menu of the terminal of a carry, a `collect` or a `last` (`↻`,
@@ -846,8 +851,8 @@ terminals (N-15).
   in full in the tooltip.
 - **Named constant** (`limit = 240 V`, spec 5.1): a small node without a body, the user places it near what it
   feeds. It shows its name, its value in a pill and one output terminal (`limit  240 V ●`), and its wire splits like any
-  other. *(proposed)* It is 24 high: its name in `text.large`, then 8, the pill, 8, and the terminal on its right edge. Dragging a wire from an inline constant to a second terminal makes one. A new name for a wire (`err = e3`) still
-  draws nothing.
+  other. *(proposed)* It is 24 high: its name in `text.large`, then 8, the pill, 8, and the terminal on its right edge. Dragging a wire from an inline constant to a second terminal makes one, and a double-click on its pill edits its
+  value (2.6). A new name for a wire (`err = e3`) still draws nothing.
 - **Constant construction** (`k = Limits { low: 220 V, high: 240 V }`, or a variant with values): when every field is a
   constant and the values fit in a tooltip, it is drawn folded by default, as a small node (`k  Limits {…} ●`). Each node can be
   unfolded into its block; the file does not change, and an exported image shows the block. A field that is a variant

@@ -207,6 +207,9 @@ pub enum Intent {
     /// `structure.add_collect`, or `structure.add_last` with `last`: a wire from inside a loop dropped on its inner right
     /// edge, Alt held for a `last` (notation 2.6).
     AddCollect { structure: String, value: String, last: bool },
+    /// `structure.add_yield`: a wire from a value of an arm of a `match` or a `handle` dropped on the inner right edge of
+    /// that arm, which yields it (notation 2.6, #380). `arm`: its patterns as the text writes them.
+    AddYield { structure: String, arm: String, value: String },
     /// "Make an input of the function", "Make an output of the function" (notation 2.4): `signature.add` of `terminal`
     /// (`input gain`) of type `ty`, then `wire.connect` from `from` to `to`, in one `commands.batch`.
     MakeTerminal { terminal: String, ty: String, from: String, to: String },
@@ -1677,25 +1680,39 @@ impl Canvas {
         let rules = self.rules_with(modifiers.alt);
         if response.drag_started_by(PointerButton::Primary) && frame.offsets.is_none() {
             let from = ctx.input(|input| input.pointer.press_origin()).map(unit_of);
-            // A drag from a terminal draws a wire; Ctrl with it takes the end of its wire (notation 2.6). A terminal of the
-            // frame of the function moves along its edge (notation 2.4). Alt with it moves a terminal of a block, from
-            // step 6 of M1.
+            // A drag from a terminal draws a wire; Ctrl with it takes the end of its wire (notation 2.6). Alt with it moves
+            // a terminal of a block, or one of the frame of the function along its edge (notation 2.4).
             // From the pill of an inline constant, a wire to a second input: a named constant (notation 2.6); the node
             // moves by its body. A press inside the capsule is on the pill, whatever terminal the reach of a small zoom
             // finds; just around it, the terminal goes first.
             let pill = from.filter(|_| !modifiers.alt && !modifiers.command).and_then(|from| fields::pill_under(drawing, from, &visible));
             let inside = pill.filter(|(_, capsule)| from.is_some_and(|from| capsule.contains(from)));
             let port = from.filter(|_| inside.is_none()).and_then(|from| port_at(drawing, from, (6.0 / zoom).max(5.0), &visible));
-            if let (Some(from), Some(port)) = (from, port) {
-                let of_the_function = drawing.ports.get(port).is_some_and(|found| found.frame && found.placed.is_none());
-                if of_the_function {
-                    self.sliding = edge::Sliding::new(drawing, port, edge::State::Dragging, from.y);
-                    self.port_focus = None;
-                    self.drag = Some(Drag::Held);
-                    return;
+            // The same setting as for a wire (notation 2.6): Shift and Alt when Alt alone is the desktop's.
+            let moves_terminal = modifiers.alt && (modifiers.shift || !shown.route_with_shift_alt);
+            // A terminal of the frame of the function moves along its edge by its name, the pill of its default, or Alt on
+            // its dot; a plain drag on its dot draws a wire, as on any terminal (notation 2.6, #380). It goes before a
+            // structure near it.
+            let of_the_function = |port: usize| drawing.ports.get(port).is_some_and(|found| found.frame && found.placed.is_none());
+            // Its name first: at a small zoom, the reach of its dot covers the name beside it; not a dot of a node there, nor
+            // with Ctrl, which takes the end of a wire.
+            let slides = from.and_then(|from| {
+                let free = inside.is_none() && !modifiers.command && port.is_none_or(of_the_function);
+                let by_label = free.then(|| signature::terminal_by_label(drawing, from)).flatten();
+                match (by_label, port) {
+                    (Some(port), _) => Some((from, port)),
+                    (None, Some(port)) if of_the_function(port) => moves_terminal.then_some((from, port)),
+                    _ => None,
                 }
-                // The same setting as for a wire (notation 2.6): Shift and Alt when Alt alone is the desktop's.
-                if modifiers.alt && (modifiers.shift || !shown.route_with_shift_alt) {
+            });
+            if let Some((from, slides)) = slides {
+                self.sliding = edge::Sliding::new(drawing, slides, edge::State::Dragging, from.y);
+                self.port_focus = None;
+                self.drag = Some(Drag::Held);
+                return;
+            }
+            if let (Some(from), Some(port)) = (from, port) {
+                if moves_terminal {
                     match blockdrag::BlockDrag::new(drawing, port, from) {
                         Ok(moving) => self.block_drag = Some(moving),
                         Err(why) if !why.is_empty() => input.intents.push(Intent::Say(why)),

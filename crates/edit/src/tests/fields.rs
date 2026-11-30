@@ -309,3 +309,51 @@ fn set_template_refuses_what_is_no_template_of_a_format() {
     assert_eq!(refused(FORMAT, template("text", "1.0"), "params.invalid").parameter, Some("template"));
     assert_eq!(refused(TWO, template("a", "\"{v}\""), "params.invalid").parameter, Some("node"));
 }
+
+// constant.set (#380)
+
+fn set_named(constant: &str, value: &str) -> Op {
+    Op::ConstantSet { file: FILE.to_owned(), constant: constant.to_owned(), value: value.to_owned() }
+}
+
+/// Commands.md 6.7, `constant.set`: the value of the line changes, and nothing else, its name, the wire that reads it and
+/// its entries of `layout` staying. Written by hand from that row and spec 5.1 (`limit = 240 V` is a named constant).
+#[test]
+fn a_named_constant_takes_a_new_value_and_keeps_its_wires_and_place() {
+    let before = "use core\n\nfn f(x: f64) -> (y: f64) {\n    limit = 240 V\n    a = core.add(x, limit)\n    y = a\n}\n\nlayout {\n    node limit at (10, 20)\n    wire limit -> a.b via (30, 20)\n}\n";
+    let after = "use core\n\nfn f(x: f64) -> (y: f64) {\n    limit = 250 V\n    a = core.add(x, limit)\n    y = a\n}\n\nlayout {\n    node limit at (10, 20)\n    wire limit -> a.b via (30, 20)\n}\n";
+    gives(before, set_named("limit", "250 V"), after);
+    // The type is not judged (spec 3.4): a text where a voltage was is written, and `check` will say it.
+    gives(
+        before,
+        set_named("limit", "\"high\""),
+        "use core\n\nfn f(x: f64) -> (y: f64) {\n    limit = \"high\"\n    a = core.add(x, limit)\n    y = a\n}\n\nlayout {\n    node limit at (10, 20)\n    wire limit -> a.b via (30, 20)\n}\n",
+    );
+}
+
+/// A string, an array, a variant and a hole that the line held are constants too (spec 5.1); `@4` names the line by where
+/// it starts (commands.md 9.2: line 1 is `labcraft 1`, the header takes three lines).
+#[test]
+fn a_named_constant_is_named_as_a_node_and_holds_any_constant() {
+    gives("fn f() -> () {\n    cmd = \"MEAS?\"\n}\n", set_named("cmd", "\"*IDN?\""), "fn f() -> () {\n    cmd = \"*IDN?\"\n}\n");
+    gives("fn f() -> () {\n    cmd = \"MEAS?\"\n}\n", set_named("@4", "\"*IDN?\""), "fn f() -> () {\n    cmd = \"*IDN?\"\n}\n");
+    gives("fn f() -> () {\n    ks = [1, 2]\n}\n", set_named("ks", "[1, 2, 3]"), "fn f() -> () {\n    ks = [1, 2, 3]\n}\n");
+    gives("fn f() -> () {\n    k = ?\n}\n", set_named("k", "2.5 mV"), "fn f() -> () {\n    k = 2.5 mV\n}\n");
+    gives("fn f() -> () {\n    k = 1\n}\n", set_named("k", "Verdict.Pass"), "fn f() -> () {\n    k = Verdict.Pass\n}\n");
+}
+
+/// Commands.md 6.7: `?`, a value, and a line that is not a named constant (a call, a wire, an output bound to a constant,
+/// R-4) are `params.invalid`; a name of no node is `edit.unknown`.
+#[test]
+fn only_a_named_constant_takes_only_a_constant() {
+    let before = "use core\n\nfn f(x: f64) -> (y: f64) {\n    limit = 240 V\n    a = core.add(x, limit)\n    y = a\n}\n";
+    assert_eq!(refused(before, set_named("limit", "?"), "params.invalid").parameter, Some("value"));
+    assert_eq!(refused(before, set_named("limit", " ? "), "params.invalid").parameter, Some("value"));
+    assert_eq!(refused(before, set_named("limit", "x"), "params.invalid").parameter, Some("value"));
+    assert_eq!(refused(before, set_named("limit", "x.volts"), "params.invalid").parameter, Some("value"));
+    assert_eq!(refused(before, set_named("limit", "core.add(1, 2)"), "params.invalid").parameter, Some("value"));
+    assert_eq!(refused(before, set_named("a", "1.0"), "params.invalid").parameter, Some("constant"));
+    assert_eq!(refused(before, set_named("y", "1.0"), "params.invalid").parameter, Some("constant"));
+    assert_eq!(refused("fn f() -> (y: f64) {\n    y = 1.0\n}\n", set_named("y", "2.0"), "params.invalid").parameter, Some("constant"));
+    assert_eq!(refused(before, set_named("nothing", "1.0"), "edit.unknown").parameter, Some("constant"));
+}

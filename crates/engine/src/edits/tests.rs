@@ -1492,3 +1492,31 @@ fn f(x: f64) -> (y: [f64]) {
     ok(&mut session, "input.add_value", json!({ "file": "f.lcf", "to": "k", "count": 256 }));
     assert_eq!(text(&memory, "/p/f.lcf").matches('?').count(), 257);
 }
+
+/// `constant.set` and `structure.add_yield` through the session (commands.md 6.7, #380): one step each, `names.output`
+/// for the yield, and undo gives the text back. Written by hand from those rows, spec 5.1 and 6.1, and N-14 (`x2`).
+#[test]
+fn a_named_constant_is_set_and_a_yield_added_in_one_step_each() {
+    let (mut session, memory) = session();
+    let before = "labcraft 1\n\nfn k(ok: bool, x: f64) -> () {\n    limit = 240 V\n    #m: _ = match ok {\n        true => {\n        }\n        false => {\n        }\n    }\n}\n";
+    memory.put("/p/k.lcf", before);
+    let set = ok(&mut session, "constant.set", json!({ "file": "k.lcf", "constant": "limit", "value": "250 V" }));
+    assert_eq!(set["step"], 1);
+    let set_text = "labcraft 1\n\nfn k(ok: bool, x: f64) -> () {\n    limit = 250 V\n    #m: _ = match ok {\n        true => {\n        }\n        false => {\n        }\n    }\n}\n";
+    assert_eq!(text(&memory, "/p/k.lcf"), set_text);
+    let added = ok(&mut session, "structure.add_yield", json!({ "file": "k.lcf", "structure": "#m", "arm": "true", "value": "x" }));
+    assert_eq!(added["names"]["output"], "x2");
+    assert_eq!(
+        text(&memory, "/p/k.lcf"),
+        "labcraft 1\n\nfn k(ok: bool, x: f64) -> () {\n    limit = 250 V\n    #m: x2 = match ok {\n        true => yield x\n        false => yield ?\n    }\n}\n"
+    );
+    ok(&mut session, "history.undo", json!({}));
+    assert_eq!(text(&memory, "/p/k.lcf"), set_text);
+    ok(&mut session, "history.undo", json!({}));
+    assert_eq!(text(&memory, "/p/k.lcf"), before);
+    let author = Author::User;
+    let error = refused(&mut session, &author, "constant.set", json!({ "file": "k.lcf", "constant": "limit", "value": "?" }));
+    assert_eq!(error.code, "params.invalid");
+    let error = refused(&mut session, &author, "structure.add_yield", json!({ "file": "k.lcf", "structure": "limit", "arm": "_", "value": "x" }));
+    assert_eq!(error.code, "params.invalid");
+}

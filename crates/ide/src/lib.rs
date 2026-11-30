@@ -2917,6 +2917,8 @@ fn field_command(file: &str, kind: labcraft_editor::FieldKind, text: &str, accep
         FieldKind::Constant { to, .. } => {
             ("input.set_constant", json!({ "file": file, "to": to, "value": text, "replace": true, "accept_mismatch": accept_mismatch }))
         }
+        // The value of a named constant: its type is not judged (#380).
+        FieldKind::NamedConstant { constant } => ("constant.set", json!({ "file": file, "constant": constant, "value": text })),
         // The field shows the template between its quotes; a quote typed is one of the text (spec 14.1).
         FieldKind::Template { node } => ("node.set_template", json!({ "file": file, "node": node, "template": quoted(text) })),
         // The parts of a structure (notation 2.6).
@@ -3804,6 +3806,10 @@ impl Content<'_> {
                     let command = if last { "structure.add_last" } else { "structure.add_collect" };
                     self.ide.send_edit(self.host, view, function, command, json!({ "structure": structure, "value": value }));
                 }
+                Intent::AddYield { structure, arm, value } => {
+                    let params = json!({ "structure": structure, "arm": arm, "value": value });
+                    self.ide.send_edit(self.host, view, function, "structure.add_yield", params);
+                }
                 // "Surround with ▸" of the context menu of a node (notation 2.6).
                 Intent::Surround { kind, nodes } => self.ide.surround(self.host, view, function, kind, Some(nodes)),
                 Intent::Extract { nodes } => self.ide.extract(view, function, Some(nodes)),
@@ -4010,6 +4016,8 @@ mod field_tests {
         assert_eq!(set, ("input.set_constant", json!({ "file": "f.lcf", "to": "a.b", "value": "5 V", "replace": true, "accept_mismatch": true })));
         let clear = field_command("f.lcf", FieldKind::Constant { to: "a.b".to_owned(), held: true }, "", false);
         assert_eq!(clear, ("input.clear_constant", json!({ "file": "f.lcf", "to": "a.b" })));
+        let named = field_command("f.lcf", FieldKind::NamedConstant { constant: "limit".to_owned() }, "250 V", false);
+        assert_eq!(named, ("constant.set", json!({ "file": "f.lcf", "constant": "limit", "value": "250 V" })));
         let template = field_command("f.lcf", FieldKind::Template { node: "text".to_owned() }, "{v} V", false);
         assert_eq!(template, ("node.set_template", json!({ "file": "f.lcf", "node": "text", "template": "\"{v} V\"" })));
         // The parts of a structure (notation 2.6).

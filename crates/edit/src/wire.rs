@@ -115,57 +115,24 @@ pub(crate) fn connect(
         ));
     }
     let reader = reader_body(&function, &end);
-    // `node.output` (`#lbl.out`, `@41.out` too) names one value, where its node is: the structures around it take that
-    // value out, not another of its name (9.2). An output with no name gets one there.
-    let mut chosen = None;
-    let named;
-    let from = match from.split_once('.') {
-        Some((node_text, _)) if !node_text.is_empty() => {
-            let loc = node(edit, &function, &NodeName::parse(node_text), "from")?;
-            match resolve_start(edit, judge, &function, from, &loc.body, edited)? {
-                Start::Value(value) => {
-                    named = edit.text(value.name).to_owned();
-                    chosen = Some(value);
-                    named.as_str()
-                }
-                Start::Label(_) => from,
-            }
-        }
-        _ => from,
-    };
     // An order wire does not leave a structure (R-17).
     if matches!(end, End::After(_)) && how.through.is_some() {
         return Err(EditError::new("wire.out_of_scope", "an order wire does not leave a structure (R-17): `through` takes no `after`").of("through"));
     }
-    let lifted = lift(edit, judge, from, chosen.clone(), &reader, how.through, edited)?;
-    let from = lifted.as_deref().unwrap_or(from);
-    let function = edit.body_function()?.clone();
-    // The value that `node.output` named, when nothing lifted it: that one, not another of its name that the reader sees.
-    let start = match (&lifted, chosen) {
-        (None, Some(value)) if !scope::sees(&function, &value, &reader) => return Err(unseen(&function, from, &value, &reader)),
-        (None, Some(value)) => Start::Value(value),
-        _ => resolve_start(edit, judge, &function, from, &reader, edited)?,
-    };
+    let (start, from) = start_seen_from(edit, judge, from, &reader, how.through, edited)?;
+    let from = from.as_str();
     let function = edit.body_function()?.clone();
     if let (Start::Label(_), false) = (&start, matches!(end, End::After(_))) {
         return Err(EditError::invalid("from", format!("`{from}` is a label: a wire from a label is an order wire, to `node.after`")));
     }
-    // The statement that makes what the wire carries: the line of a value, or the node of a label.
-    let made_by = match &start {
-        Start::Value(value) => match &value.bound {
-            Bound::Line(loc, _) => Some(loc.clone()),
-            Bound::Input | Bound::Head(..) => None,
-        },
-        Start::Label(label) => scope::labels(&function).into_iter().find(|(found, _)| found == label).map(|(_, loc)| loc),
-    };
     // A `next` is read by its loop: a value that the loop makes, or that depends on it, would close a cycle; one of its body
     // comes back through the carry (spec 6.2).
     let reader_loc = match &end {
         End::NextBound { loc, .. } => loop_of(loc).ok(),
         _ => end.loc().cloned(),
     };
-    if let (Some(made_by), Some(loc)) = (&made_by, reader_loc.as_ref())
-        && closes_a_cycle(&function, made_by, loc)
+    if let Some(loc) = reader_loc.as_ref()
+        && closes(&function, &start, loc)
     {
         return Err(EditError::new(
             "wire.cycle",
@@ -260,6 +227,125 @@ pub(crate) fn connect(
         }
     }
     judge_types(edit, judge, &format!("a wire from `{from}` to `{to}`"), accept_mismatch)
+}
+
+/// What a wire from `from` starts at, seen from the body `reader`, and the name that the reader then reads. `node.output`
+/// (`#lbl.out`, `@41.out` too) names one value, where its node is: the structures around it take that value out, not
+/// another of its name (9.2), and an output with no name gets one there. A value that the reader does not see is taken
+/// out of the structures around it (`lift`) when it can be.
+fn start_seen_from(
+    edit: &mut Edit,
+    judge: &dyn Judge,
+    from: &str,
+    reader: &[scope::Step],
+    through: Option<&Through>,
+    edited: &mut Edited,
+) -> Result<(Start, String), EditError> {
+    let function = edit.body_function()?.clone();
+    let mut chosen = None;
+    let mut from = from.to_owned();
+    if let Some((node_text, _)) = from.split_once('.')
+        && !node_text.is_empty()
+    {
+        let loc = node(edit, &function, &NodeName::parse(node_text), "from")?;
+        if let Start::Value(value) = resolve_start(edit, judge, &function, &from, &loc.body, edited)? {
+            from = edit.text(value.name).to_owned();
+            chosen = Some(value);
+        }
+    }
+    let lifted = lift(edit, judge, &from, chosen.clone(), reader, through, edited)?;
+    let was_lifted = lifted.is_some();
+    let from = lifted.unwrap_or(from);
+    let function = edit.body_function()?.clone();
+    // The value that `node.output` named, when nothing lifted it: that one, not another of its name that the reader sees.
+    let start = match chosen {
+        Some(value) if !was_lifted && !scope::sees(&function, &value, reader) => return Err(unseen(&function, &from, &value, reader)),
+        Some(value) if !was_lifted => Start::Value(value),
+        _ => resolve_start(edit, judge, &function, &from, reader, edited)?,
+    };
+    Ok((start, from))
+}
+
+/// Whether a wire from `start` into the statement at `reader` closes a cycle (spec 5.2): the statement that makes what it
+/// carries, the line of a value or the node of a label, holds the reader or depends on it.
+fn closes(function: &Function, start: &Start, reader: &Loc) -> bool {
+    let made_by = match start {
+        Start::Value(value) => match &value.bound {
+            Bound::Line(loc, _) => Some(loc.clone()),
+            Bound::Input | Bound::Head(..) => None,
+        },
+        Start::Label(label) => scope::labels(function).into_iter().find(|(found, _)| found == label).map(|(_, loc)| loc),
+    };
+    made_by.is_some_and(|made_by| closes_a_cycle(function, &made_by, reader))
+}
+
+/// `structure.add_yield` (commands.md 6.7): the `match` or `handle` at `loc` gives `value` from its arm `arm`, as a new
+/// output after the others, the other arms a hole for it (9.1). A value is found as `wire.connect` finds the start of a
+/// wire into that `yield`: out of the structures of the arm that hold it ("Out of an arm"), a cycle refused. The output
+/// is `name`, or named after the value (N-14), `value` for a constant: `names.output`.
+pub(crate) fn add_yield(
+    edit: &mut Edit,
+    judge: &dyn Judge,
+    loc: &Loc,
+    arm: usize,
+    value: &str,
+    name: Option<&str>,
+    edited: &mut Edited,
+) -> Result<(), EditError> {
+    let text = value.trim();
+    let as_value = |error: EditError| if error.parameter == Some("from") { error.of("value") } else { error };
+    let (operand, base) = if names_a_value(edit, text)? {
+        let reader = loc.sub(arm);
+        let (start, from) = start_seen_from(edit, judge, text, &reader, None, edited).map_err(as_value)?;
+        let Start::Value(found) = &start else {
+            return Err(EditError::invalid("value", format!("`{}` is a label: a `yield` gives a value", crate::cut(text))));
+        };
+        let first = found.name;
+        if closes(edit.body_function()?, &start, loc) {
+            return Err(EditError::new(
+                "wire.cycle",
+                format!("`{}` is made by the structure or depends on it: it would read its own output (spec 5.2)", crate::cut(&from)),
+            )
+            .of("value"));
+        }
+        (Operand::Path(Path { id: edit.id(), first, rest: Box::new([]) }), from)
+    } else {
+        if text == "?" {
+            return Err(EditError::invalid("value", "a `yield` gives a value or a constant, never `?`: the other arms get the holes"));
+        }
+        let constant = crate::add::read_constant(edit, text)?;
+        // A path that reads a value of the function (`w.v`, `x.volts`) is no constant: as `constant.set`, refused.
+        if !crate::constant::values_read(edit.body_function()?, &constant).is_empty() {
+            return Err(EditError::invalid(
+                "value",
+                format!("`{}` reads a value: give a value by its name, `node.output`, or a constant", crate::cut(text)),
+            ));
+        }
+        (constant, "value".to_owned())
+    };
+    let chosen = taken(edit);
+    let output = match name {
+        Some(text) => crate::names::given(text.trim(), &chosen, "name")?,
+        None => fresh(&base, &chosen),
+    };
+    let output_name = edit.intern(&output);
+    give_as(edit, loc, arm, output_name, operand)?;
+    edited.names.insert("output", output);
+    Ok(())
+}
+
+/// Whether the text of a `value` names a value rather than a constant: a name, `#label.output` or `@N.output`, or
+/// `node.output` of a node of the function. `Verdict.Pass` and `2.5 V` are constants.
+fn names_a_value(edit: &Edit, text: &str) -> Result<bool, EditError> {
+    if labcraft_format::is_name(text) || text.starts_with('#') || text.starts_with('@') {
+        return Ok(true);
+    }
+    let Some((head, rest)) = text.split_once('.') else { return Ok(false) };
+    if !labcraft_format::is_name(head) || !labcraft_format::is_name(rest) {
+        return Ok(false);
+    }
+    let function = edit.body_function()?;
+    Ok(!crate::refs::find_nodes(edit, function, &NodeName::parse(head)).is_empty())
 }
 
 /// A value inside structures that the reader does not see: each structure around it, up to the body that holds the reader
@@ -440,6 +526,16 @@ pub(crate) fn pass(edit: &mut Edit, loc: &Loc, value: Name, passage: Passage, ty
 pub(crate) fn give(edit: &mut Edit, loc: &Loc, arm: usize, value: Name) -> Result<Name, EditError> {
     let output = fresh(edit.text(value), &taken(edit));
     let output = edit.intern(&output);
+    let id = edit.id();
+    give_as(edit, loc, arm, output, Operand::Path(Path { id, first: value, rest: Box::new([]) }))?;
+    Ok(output)
+}
+
+/// The `match` or `handle` at `loc` gives `given` from its arm `arm`, as its new output `output`, after the others: the
+/// other arms yield a hole for it (9.1). On a structure that gives nothing, it is its first output; the entries of `layout`
+/// follow the name of its line (spec 11).
+pub(crate) fn give_as(edit: &mut Edit, loc: &Loc, arm: usize, output: Name, given: Operand) -> Result<(), EditError> {
+    let before = crate::parts::line_name_at(edit, loc);
     let target_id = edit.id();
     let mut holes = Vec::new();
     let function = edit.body_function()?;
@@ -450,7 +546,9 @@ pub(crate) fn give(edit: &mut Edit, loc: &Loc, arm: usize, value: Name) -> Resul
     for _ in 0..arms {
         holes.push(edit.id());
     }
-    let value_id = edit.id();
+    if arm >= arms {
+        return Err(EditError::internal("an arm that went"));
+    }
     let function = edit.body_function_mut()?;
     let Some(StatementKind::Binding { targets, value: Rhs::Match(branching) | Rhs::Handle(branching) }) =
         scope::statement_mut(function, loc).map(|statement| &mut statement.kind)
@@ -462,11 +560,12 @@ pub(crate) fn give(edit: &mut Edit, loc: &Loc, arm: usize, value: Name) -> Resul
     let mut list = if gives_nothing { Vec::new() } else { std::mem::take(targets).into_vec() };
     list.push(Target::Name(target_id, output));
     *targets = list.into_boxed_slice();
+    let mut given = Some(given);
     for (rank, (each, hole)) in branching.arms.iter_mut().zip(holes).enumerate() {
-        let given = if rank == arm { Operand::Path(Path { id: value_id, first: value, rest: Box::new([]) }) } else { Operand::Hole(hole) };
-        each.yields.values.push(given);
+        let yielded = if rank == arm { given.take().unwrap_or(Operand::Hole(hole)) } else { Operand::Hole(hole) };
+        each.yields.values.push(yielded);
     }
-    Ok(output)
+    crate::parts::follow_name(edit, loc, before)
 }
 
 /// The loop whose body holds the statement at `loc`.

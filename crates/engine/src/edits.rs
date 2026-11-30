@@ -42,6 +42,7 @@ pub const MAX_BATCH: usize = 1_000;
 pub const EDITING: &[&str] = &[
     "node.add",
     "constant.add",
+    "constant.set",
     "node.delete",
     "wire.connect",
     "wire.disconnect",
@@ -68,6 +69,7 @@ pub const EDITING: &[&str] = &[
     "structure.add_clause",
     "structure.add_collect",
     "structure.add_last",
+    "structure.add_yield",
     "structure.remove_part",
     "structure.set_passage",
     "structure.set_option",
@@ -271,6 +273,7 @@ fn op_of(session: &Session, id: &str, params: &Params) -> Result<(Op, Target), C
         "constant.add" => {
             Op::ConstantAdd { file, value: params.text("value")?.to_owned(), at: point(params, "at")?, name, within: within(params, "inside", "arm") }
         }
+        "constant.set" => Op::ConstantSet { file, constant: params.text("constant")?.to_owned(), value: params.text("value")?.to_owned() },
         "node.delete" => Op::NodeDelete { file, nodes: texts(params, "nodes")?.unwrap_or_default() },
         "node.move" => Op::NodeMove { file, nodes: texts(params, "nodes")?.unwrap_or_default(), by: required_point(params, "by")? },
         // `size` is required (the schema), and `null` removes the entry (notation 2.4).
@@ -393,6 +396,13 @@ fn op_of(session: &Session, id: &str, params: &Params) -> Result<(Op, Target), C
         "structure.add_last" => {
             Op::StructureAddLast { file, structure: params.text("structure")?.to_owned(), value: params.text("value")?.to_owned(), name }
         }
+        "structure.add_yield" => Op::StructureAddYield {
+            file,
+            structure: params.text("structure")?.to_owned(),
+            arm: params.text("arm")?.to_owned(),
+            value: params.text("value")?.to_owned(),
+            name,
+        },
         "structure.remove_part" => {
             Op::StructureRemovePart { file, structure: params.text("structure")?.to_owned(), part: params.text("part")?.to_owned() }
         }

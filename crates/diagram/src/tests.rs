@@ -629,7 +629,7 @@ fn a_construction_of_constants_is_folded_only_in_the_viewer() {
     assert!(matches!(&exported.nodes[0].kind, Kind::Construction { ty, .. } if ty == "P"));
     assert_eq!(exported.nodes[0].inputs.iter().map(|input| input.name.as_str()).collect::<Vec<_>>(), ["low", "v"]);
     let viewer = Builder::new(&checked, file, &names).folding(true).graph(function, &orders, u64::MAX).unwrap();
-    assert!(matches!(&viewer.nodes[0].kind, Kind::Constant { name, value } if name == "p" && value == "P {\u{2026}}"));
+    assert!(matches!(&viewer.nodes[0].kind, Kind::Constant { name, value, literal: None } if name == "p" && value == "P {\u{2026}}"));
 }
 
 /// Notation 3.2: the name is in the centre of the block, which a band never widens.

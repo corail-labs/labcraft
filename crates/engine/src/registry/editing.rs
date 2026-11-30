@@ -110,6 +110,28 @@ const PART_ERRORS: &[&str] = &[
     "internal",
 ];
 
+/// `structure.add_yield`: a new name, and a value that the structure makes (a cycle) or that the arm cannot see.
+const YIELD_ERRORS: &[&str] = &[
+    "params.unknown",
+    "params.missing",
+    "params.invalid",
+    "path.outside_project",
+    "path.not_found",
+    "path.invalid",
+    "file.unreadable",
+    "file.unwritable",
+    "file.too_large",
+    "file.unparsed",
+    "file.stale",
+    "edit.unknown",
+    "edit.ambiguous",
+    "name.taken",
+    "name.invalid",
+    "wire.cycle",
+    "wire.out_of_scope",
+    "internal",
+];
+
 const CONSTANT_ERRORS: &[&str] = &[
     "params.unknown",
     "params.missing",
@@ -617,6 +639,23 @@ pub(super) fn catalog() -> Vec<Command> {
             true,
         ),
         editing(
+            "constant.set",
+            "Set Constant Value",
+            "Write the value of a named constant: `limit = 250 V`",
+            "Writes the value of the named constant `constant`, named as a node (`limit`), in place of the old one. `value` is a constant as `constant.add` reads it; `?` and what does not read as a constant are `params.invalid`. Its type is not judged, since a named constant takes its type at each terminal it reaches (spec 3.4): `check` reports a mismatch. Its name, its wires and its entry of `layout` stay. A node that is not a named constant (a line whose value is a call, a wire or a value read) is `params.invalid`.",
+            object(
+                &[
+                    ("file", string(FILE)),
+                    ("constant", string("The named constant, as a node is named: `limit`, `#lbl`, `@12`.")),
+                    ("value", string("The new constant, as a file writes it: `250 V`, `\"MEAS?\"`, `Verdict.Fail`.")),
+                    ("expected_revision", revision()),
+                ],
+                &["file", "constant", "value"],
+            ),
+            EDIT_ERRORS,
+            false,
+        ),
+        editing(
             "node.set_label",
             "Set Label",
             "Give a label to the node that starts on a line, or replace it",
@@ -1068,6 +1107,25 @@ pub(super) fn catalog() -> Vec<Command> {
                 &["file", "structure", "value"],
             ),
             PART_ERRORS,
+            false,
+        ),
+        editing(
+            "structure.add_yield",
+            "Add Yield",
+            "Add an output to a `match` or a `handle`, that one arm yields",
+            "Adds an output to a `match` or a `handle` (spec 6.1), after the others: the arm `arm`, by its patterns as the text writes them (`_`, not `other`), yields `value`, and the other arms yield a hole for it, as a wire out of an arm does. On a structure that gives nothing (`_ = match …`), it is its first output. `value` is a value that the arm sees, or a constant; one that the structure makes, or that depends on it, is `wire.cycle`, and one that a name of the arm hides `wire.out_of_scope`. The output is named after the value, or `name`; a name the function already has is `name.taken`. A structure that is not a `match` or a `handle` is `params.invalid`, and an arm it does not have `edit.unknown`. `names.output` gives its output.",
+            object(
+                &[
+                    ("file", string(FILE)),
+                    ("structure", string("The `match` or the `handle`.")),
+                    ("arm", string("The arm that yields the value, by its patterns: `true`, `_`, `1, 3..=5`.")),
+                    ("value", string("The value that the arm yields, or a constant.")),
+                    ("name", string("The name of the output; by default, from the value.")),
+                    ("expected_revision", revision()),
+                ],
+                &["file", "structure", "arm", "value"],
+            ),
+            YIELD_ERRORS,
             false,
         ),
         editing(

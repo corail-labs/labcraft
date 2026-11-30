@@ -10,6 +10,7 @@ use labcraft_types::Name;
 
 use crate::model::Edit;
 use crate::names::{fresh, given, of_output, taken};
+use crate::refs::NodeName;
 use crate::scope::{self, Step};
 use crate::wire::FORMAT;
 use crate::{EditError, Edited, Judge, Kind, Lookup, MAX_COORDINATE, Point};
@@ -146,6 +147,58 @@ pub(crate) fn constant(
     }
     edited.names.insert("node", named);
     Ok(())
+}
+
+/// `constant.set` (commands.md 6.7): the value of the named constant that `constant` names (9.2), in place of the old
+/// one, read as `constant.add` reads it. Its name, its wires and its entry of `layout` stay. Its type is not judged: a
+/// named constant takes its type at each terminal it reaches (spec 3.4), and `check` reports a mismatch.
+pub(crate) fn set_constant(edit: &mut Edit, constant: &str, value: &str) -> Result<(), EditError> {
+    let shown = crate::cut(constant.trim());
+    let name = NodeName::parse(constant.trim());
+    if name.text.is_empty() {
+        return Err(EditError::invalid("constant", "a named constant is named as a node: the name of its line, its label, or `@N`"));
+    }
+    if value.trim() == "?" {
+        return Err(EditError::invalid("value", "a constant is never `?`: delete the node to take it out"));
+    }
+    let function = edit.body_function()?.clone();
+    let loc = crate::refs::node(edit, &function, &name, "constant")?;
+    let statement = scope::statement(&function, &loc).ok_or_else(|| EditError::internal("a node that went"))?;
+    // A line `limit = 240 V` of one name, whose value reads no value of the function; a hole is a constant not written yet.
+    // A line that binds an output of the function to a constant makes no node (R-4).
+    let is_named_constant = match &statement.kind {
+        StatementKind::Binding { targets, value: Rhs::Operand(held) } => match targets.as_ref() {
+            [Target::Name(_, bound)] => {
+                let output = loc.body.is_empty() && function.signature.outputs.iter().any(|output| output.name == *bound);
+                !output && (is_constant(held) || matches!(held, Operand::Hole(_))) && crate::constant::values_read(&function, held).is_empty()
+            }
+            _ => false,
+        },
+        _ => false,
+    };
+    if !is_named_constant {
+        return Err(EditError::invalid(
+            "constant",
+            format!(
+                "`{shown}` is not a named constant: a line whose value is a call, a wire or a value read keeps its value; `constant.add` makes one"
+            ),
+        ));
+    }
+    let operand = read_constant(edit, value)?;
+    if !crate::constant::values_read(&function, &operand).is_empty() {
+        return Err(EditError::invalid(
+            "value",
+            format!("`{}` reads a value of the function: a named constant holds a constant", crate::cut(value.trim())),
+        ));
+    }
+    let function_mut = edit.body_function_mut()?;
+    match scope::statement_mut(function_mut, &loc).map(|statement| &mut statement.kind) {
+        Some(StatementKind::Binding { value: Rhs::Operand(held), .. }) => {
+            *held = operand;
+            Ok(())
+        }
+        _ => Err(EditError::internal("a named constant that went")),
+    }
 }
 
 /// Adds a statement at the end of the body at `body`, before its `yield` when it is an arm.

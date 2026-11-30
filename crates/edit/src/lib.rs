@@ -135,6 +135,12 @@ pub enum Op {
         name: Option<String>,
         within: Within,
     },
+    /// `constant.set`: `value` is a constant written as in a file, for the named constant `constant`.
+    ConstantSet {
+        file: String,
+        constant: String,
+        value: String,
+    },
     /// `node.delete`.
     NodeDelete {
         file: String,
@@ -321,6 +327,14 @@ pub enum Op {
         value: String,
         name: Option<String>,
     },
+    /// `structure.add_yield`: the arm `arm`, by its patterns, yields `value` as a new output.
+    StructureAddYield {
+        file: String,
+        structure: String,
+        arm: String,
+        value: String,
+        name: Option<String>,
+    },
     /// `structure.remove_part`: an arm by its patterns, `carry x`, `in x`, `collect y` or `last y`.
     StructureRemovePart {
         file: String,
@@ -470,6 +484,7 @@ impl Op {
         match self {
             Op::NodeAdd { file, .. }
             | Op::ConstantAdd { file, .. }
+            | Op::ConstantSet { file, .. }
             | Op::NodeDelete { file, .. }
             | Op::WireConnect { file, .. }
             | Op::WireDisconnect { file, .. }
@@ -496,6 +511,7 @@ impl Op {
             | Op::StructureAddClause { file, .. }
             | Op::StructureAddCollect { file, .. }
             | Op::StructureAddLast { file, .. }
+            | Op::StructureAddYield { file, .. }
             | Op::StructureRemovePart { file, .. }
             | Op::StructureSetPassage { file, .. }
             | Op::StructureSetOption { file, .. }
@@ -824,6 +840,7 @@ pub fn apply(files: &Files, op: &Op, judge: &dyn Judge, limits: &Limits) -> Resu
             let body = frame::target(&edit, within, "inside", "arm")?;
             add::constant(&mut edit, value, *at, name.as_deref(), &body, &mut edited)?;
         }
+        Op::ConstantSet { constant, value, .. } => add::set_constant(&mut edit, constant, value)?,
         Op::NodeDelete { nodes, .. } => delete::nodes(&mut edit, judge, nodes)?,
         Op::WireConnect { from, to, arm, replace, accept_mismatch, through, .. } => {
             let how = wire::How { replace: *replace, accept_mismatch: *accept_mismatch, through: through.as_ref() };
@@ -870,6 +887,9 @@ pub fn apply(files: &Files, op: &Op, judge: &dyn Judge, limits: &Limits) -> Resu
         Op::StructureAddLast { structure, value, name, .. } => {
             parts::add_gather(&mut edit, labcraft_graph::Gather::Last, structure, value, name.as_deref(), &mut edited)?;
         }
+        Op::StructureAddYield { structure, arm, value, name, .. } => {
+            parts::add_yield(&mut edit, judge, structure, arm, value, name.as_deref(), &mut edited)?;
+        }
         Op::StructureRemovePart { structure, part, .. } => parts::remove_part(&mut edit, judge, structure, part)?,
         Op::StructureSetPassage { structure, part, to, .. } => parts::set_passage(&mut edit, judge, structure, part, *to, &mut edited)?,
         Op::StructureSetOption { structure, option, on, .. } => parts::set_option(&mut edit, structure, *option, *on)?,
@@ -896,7 +916,8 @@ pub fn apply(files: &Files, op: &Op, judge: &dyn Judge, limits: &Limits) -> Resu
         | Op::ConstantAdd { name, .. }
         | Op::StructureAddClause { name, .. }
         | Op::StructureAddCollect { name, .. }
-        | Op::StructureAddLast { name, .. } => name.as_deref(),
+        | Op::StructureAddLast { name, .. }
+        | Op::StructureAddYield { name, .. } => name.as_deref(),
         _ => None,
     };
     imports::follow(&mut edit, &imported, given, &mut edited)?;

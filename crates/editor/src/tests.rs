@@ -13,6 +13,7 @@ use labcraft_types::{Interner, Limits};
 use super::*;
 
 mod constants;
+mod gestures;
 mod reframing;
 
 struct Nothing;
@@ -265,6 +266,7 @@ fn the_glide_eases_from_the_old_place() {
             size: None,
             callee: String::new(),
             opens: String::new(),
+            literal: String::new(),
             values: String::new(),
             held: Vec::new(),
         }],
@@ -1494,10 +1496,10 @@ fn the_keyboard_draws_a_wire_from_a_terminal() {
 }
 
 /// The terminal in focus belongs to the node selected: another selection takes the focus away, and Space on a terminal
-/// asks for quick insertion (notation 2.6). A drag on a terminal of the frame of the function moves it along its edge
-/// and draws no wire; "accept it" from a wired input replaces what it holds.
+/// asks for quick insertion (notation 2.6). Alt and a drag on a terminal of the frame of the function move it along its
+/// edge; "accept it" from a wired input replaces what it holds.
 #[test]
-fn the_focus_of_a_terminal_follows_the_selection_and_a_drag_on_the_frame_draws_no_wire() {
+fn the_focus_of_a_terminal_follows_the_selection_and_alt_and_a_drag_on_the_frame_moves_it() {
     let ctx = context();
     install_fonts(&ctx);
     let mut canvas = Canvas::new();
@@ -1515,11 +1517,12 @@ fn the_focus_of_a_terminal_follows_the_selection_and_a_drag_on_the_frame_draws_n
     let a = showing(&selecting(&["a"], &[], &[]));
     frame_shown(&ctx, &mut canvas, 0.4, Vec::new(), &a);
     assert_eq!(canvas.port_focus(), None);
-    // From `x`, a terminal of the frame: no wire; it moves along its edge, up by 48 to the place on the grid of 8 nearest
-    // there, from the origin of the frame (notation 2.4, spec 11). `flag` is below it: that place is free.
+    // From `x`, a terminal of the frame, Alt and a drag move it along its edge, up by 48 to the place on the grid of 8
+    // nearest there, from the origin of the frame (notation 2.4, spec 11). `flag` is below it: that place is free. A plain
+    // drag draws a wire (#380, tests/gestures.rs).
     let x = port_of(&drawn, "x", false);
     let origin = drawn.bodies[0].origin.1 as f32 / 100.0;
-    let intents = drag_with(&ctx, &mut canvas, (x, x - Vec2::new(0.0, 48.0)), 1.0, &a);
+    let intents = drag_holding(&ctx, &mut canvas, (x, x - Vec2::new(0.0, 48.0)), 1.0, egui::Modifiers::ALT, &a);
     let expected = ((x.y - origin - 48.0) / 8.0).round() as i64 * 8;
     assert_eq!(intents, vec![Intent::MoveTerminal { terminal: "input x".to_owned(), y: expected }]);
     // From the input `b.b`, which holds `2.0`, back to `flag`, a bool, with "accept it": written, replacing the constant.
@@ -2324,14 +2327,16 @@ fn a_terminal_dragged_goes_on_over_a_new_drawing() {
     let shown = Shown::default();
     let x = port_of(&drawn, "x", false);
     let to = x - Vec2::new(0.0, 48.0);
-    let button =
-        |at, pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };
+    // Alt and a drag on its dot move it (notation 2.6).
+    let alt = egui::Modifiers::ALT;
+    let button = |at, pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: alt };
+    let held = egui::Event::ModifiersChanged(alt);
     frame_shown(&ctx, &mut canvas, 0.0, Vec::new(), &shown);
-    frame_shown(&ctx, &mut canvas, 0.1, vec![egui::Event::PointerMoved(x), button(x, true)], &shown);
-    frame_shown(&ctx, &mut canvas, 0.2, vec![egui::Event::PointerMoved(x - Vec2::new(0.0, 20.0))], &shown);
+    frame_shown(&ctx, &mut canvas, 0.1, vec![held.clone(), egui::Event::PointerMoved(x), button(x, true)], &shown);
+    frame_shown(&ctx, &mut canvas, 0.2, vec![held.clone(), egui::Event::PointerMoved(x - Vec2::new(0.0, 20.0))], &shown);
     canvas.set_drawing(drawn.clone(), false);
-    frame_shown(&ctx, &mut canvas, 0.3, vec![egui::Event::PointerMoved(to)], &shown);
-    let (_, _, intents) = frame_shown(&ctx, &mut canvas, 0.4, vec![egui::Event::PointerMoved(to), button(to, false)], &shown);
+    frame_shown(&ctx, &mut canvas, 0.3, vec![held.clone(), egui::Event::PointerMoved(to)], &shown);
+    let (_, _, intents) = frame_shown(&ctx, &mut canvas, 0.4, vec![held, egui::Event::PointerMoved(to), button(to, false)], &shown);
     let origin = drawn.bodies[0].origin.1 as f32 / 100.0;
     let expected = ((x.y - origin - 48.0) / 8.0).round() as i64 * 8;
     assert_eq!(intents, vec![Intent::MoveTerminal { terminal: "input x".to_owned(), y: expected }]);

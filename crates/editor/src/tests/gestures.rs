@@ -1,0 +1,214 @@
+//! Four gestures tried first that did nothing (#380; notation 2.4, 2.6; decisions of the owner, 2026-11-30). What is
+//! expected is worked out by hand from those rules: a double-click on an input that holds nothing opens the field of
+//! "Constant…", empty; one on the pill of a named constant opens its value as the file writes it, for `constant.set`; a
+//! wire from a value of an arm dropped on the inner right edge of that arm asks for `structure.add_yield` of that arm,
+//! by its patterns as the text writes them; a plain drag from the dot of a terminal of the frame draws a wire, and a drag
+//! on its name, or Alt and a drag on its dot, moves it.
+
+use super::*;
+
+/// `core.add` with its second input left out (`LC2101`): an input that holds nothing.
+const MISSING: &str = "labcraft 1\n\nuse core\n\nfn main(x: f64) -> (y: f64) {\n    a = core.add(x)\n    y = a\n}\n";
+
+/// A named constant, `k = 2.5`, that feeds `core.mul`.
+const NAMED: &str = "labcraft 1\n\nuse core\n\nfn main(x: f64) -> (y: f64) {\n    k = 2.5\n    y = core.mul(x, k)\n}\n";
+
+/// The texts of the node `name`, where each starts on its baseline, and the capsule around it (or `Rect::NOTHING`), in
+/// units, read from the drawing itself.
+fn texts_of_node(drawing: &Drawing, name: &str) -> Vec<(String, Pos2, Rect)> {
+    let placed = drawing.placed.iter().position(|node| node.name == name).unwrap_or_else(|| panic!("no node {name}"));
+    let shapes: Vec<&labcraft_diagram::Shape> =
+        drawing.groups.iter().filter(|group| group.placed == Some(placed) && group.is_node()).flat_map(|group| &group.shapes).collect();
+    let capsules: Vec<Rect> = shapes
+        .iter()
+        .filter_map(|shape| match shape {
+            labcraft_diagram::Shape::Rect { x, y, width, height, paint, .. } if paint.fill_token() == Some("pill.fill") => {
+                Some(Rect::from_min_size(Pos2::new(*x as f32, *y as f32) / 100.0, Vec2::new(*width as f32, *height as f32) / 100.0))
+            }
+            _ => None,
+        })
+        .collect();
+    let mut found = Vec::new();
+    for shape in shapes {
+        if let labcraft_diagram::Shape::Text { x, y, runs, .. } = shape {
+            let text: String = runs.iter().map(|run| run.text.as_str()).collect();
+            let at = Pos2::new(*x as f32, *y as f32) / 100.0;
+            let capsule = capsules.iter().find(|capsule| capsule.x_range().contains(at.x + 1.0) && capsule.y_range().contains(at.y - 2.0));
+            found.push((text, at, capsule.copied().unwrap_or(Rect::NOTHING)));
+        }
+    }
+    found
+}
+
+/// A double-click on the dot of `a.b`, which holds nothing, opens the field of "Constant…", empty (notation 2.6).
+#[test]
+fn a_double_click_on_an_input_that_holds_nothing_opens_an_empty_field() {
+    let drawn = drawing(MISSING, &ViewState::default());
+    let port = drawn.ports.iter().find(|port| port.name == "a.b" && port.input).expect("the input a.b");
+    assert_eq!(port.holds, labcraft_diagram::Holds::Missing);
+    let (ctx, mut canvas) = canvas_of(&drawn);
+    let intents = double_click(&ctx, &mut canvas, port_of(&drawn, "a.b", true), 0.1);
+    assert!(intents.iter().all(|intent| !matches!(intent, Intent::Field { .. })), "{intents:?}");
+    assert_eq!(
+        canvas.field.as_ref().map(|field| (field.kind.clone(), field.text.clone())),
+        Some((FieldKind::Constant { to: "a.b".to_owned(), held: false }, String::new()))
+    );
+}
+
+/// The pill of `k = 2.5` opens a field for its value, `2.5` as the file writes it, which `constant.set` writes; its name
+/// still opens the field of its name (notation 2.6).
+#[test]
+fn a_double_click_on_the_pill_of_a_named_constant_opens_its_value() {
+    let drawn = drawing(NAMED, &ViewState::default());
+    let node = drawn.placed.iter().find(|node| node.name == "k").expect("the named constant k");
+    assert_eq!(node.literal, "2.5");
+    let texts = texts_of_node(&drawn, "k");
+    let pill = texts.iter().find(|(text, _, capsule)| text == "2.5" && *capsule != Rect::NOTHING).map(|(.., capsule)| *capsule).expect("its pill");
+    let (ctx, mut canvas) = canvas_of(&drawn);
+    double_click(&ctx, &mut canvas, pill.center(), 0.1);
+    assert_eq!(
+        canvas.field.as_ref().map(|field| (field.kind.clone(), field.text.clone())),
+        Some((FieldKind::NamedConstant { constant: "k".to_owned() }, "2.5".to_owned()))
+    );
+    // Its name: a rename, as before.
+    canvas.close_field();
+    let (_, name, _) = texts.iter().find(|(text, _, capsule)| text == "k" && *capsule == Rect::NOTHING).expect("its name");
+    double_click(&ctx, &mut canvas, *name + Vec2::new(2.0, -4.0), 1.0);
+    assert_eq!(canvas.field.as_ref().map(|field| field.kind.clone()), Some(FieldKind::Rename { value: "k".to_owned() }));
+}
+
+/// The inner right edge of the body of the arm `patterns` of the structure `y`, in units: its x, and a height in it at
+/// least 16 from every terminal of that edge.
+fn arm_edge(drawing: &Drawing, patterns: &str) -> Pos2 {
+    let (index, body) = drawing.bodies.iter().enumerate().find(|(_, body)| body.arm == patterns).expect("the arm");
+    let (x, y, width, height) = body.frame;
+    let right = (x + width) as f32 / 100.0;
+    let (top, bottom) = (y as f32 / 100.0, (y + height) as f32 / 100.0);
+    let edge: Vec<f32> = drawing.ports.iter().filter(|port| port.body == index && port.frame).map(|port| port.y as f32 / 100.0).collect();
+    let free = (0..)
+        .map(|step| top + 8.0 + step as f32 * 4.0)
+        .take_while(|at| *at < bottom)
+        .find(|at| edge.iter().all(|port| (port - at).abs() >= 16.0))
+        .expect("a free height on the edge");
+    Pos2::new(right, free)
+}
+
+/// A wire from `a`, a value of the arm `1`, dropped on the inner right edge of that arm asks for `structure.add_yield`
+/// of `y`, arm `1`, value `a` (notation 2.6, "An output of a `match` or a `handle`").
+#[test]
+fn a_wire_from_an_arm_dropped_on_its_right_edge_asks_for_a_yield() {
+    let drawn = drawing(ARMS, &ViewState::default());
+    let (ctx, mut canvas) = canvas_of(&drawn);
+    let to = arm_edge(&drawn, "1");
+    let intents = drag_with(&ctx, &mut canvas, (port_of(&drawn, "a", false), to), 1.0, &Shown::default());
+    assert_eq!(intents, vec![Intent::AddYield { structure: "y".to_owned(), arm: "1".to_owned(), value: "a".to_owned() }]);
+}
+
+/// In tabs, the edge of an arm that is not shown takes nothing; the arm shown takes it.
+#[test]
+fn an_arm_in_tabs_takes_a_yield_only_when_shown() {
+    let tabs = drawing(ARMS, &ViewState { tabs: true, ..ViewState::default() });
+    let source = tabs.ports.iter().find(|port| port.name == "a" && !port.input).expect("the output a");
+    let at = arm_edge(&tabs, "1");
+    let second = tabs.arms.iter().position(|arm| arm.arm == 1).expect("the second arm in tabs");
+    let hidden = parts::edge_drop(&tabs, source, at, 6.0, false, &|within| within != Some(second));
+    assert_eq!(hidden, None);
+    let shown = parts::edge_drop(&tabs, source, at, 6.0, false, &|_| true);
+    assert_eq!(shown, Some(Intent::AddYield { structure: "y".to_owned(), arm: "1".to_owned(), value: "a".to_owned() }));
+}
+
+/// Where the name of the terminal of the frame `caption` is drawn, in units: the middle of its text.
+fn name_of_terminal(drawing: &Drawing, caption: &str) -> Pos2 {
+    drawing
+        .groups
+        .iter()
+        .filter(|group| group.terminals.is_some() && group.placed.is_none())
+        .flat_map(|group| &group.shapes)
+        .find_map(|shape| match shape {
+            labcraft_diagram::Shape::Text { x, y, size, width, runs, .. }
+                if runs.iter().map(|run| run.text.as_str()).collect::<String>() == caption =>
+            {
+                Some(Pos2::new((*x + *width / 2) as f32 / 100.0, (*y - i64::from(*size) / 3) as f32 / 100.0))
+            }
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("no name {caption}"))
+}
+
+/// From the dot of `x`, an input of the function, a plain drag draws a wire to `a.b`, which holds `1.0` (replaced); Alt
+/// and a drag on the dot, or a drag on its name, move it along its edge, up by 48 to the place on the grid of 8 nearest
+/// there, from the origin of the frame (notation 2.4, spec 11). From the dot of the output `y`, a wire back to `a`.
+#[test]
+fn a_terminal_of_the_frame_draws_a_wire_from_its_dot_and_moves_by_its_name() {
+    let ctx = context();
+    install_fonts(&ctx);
+    let mut canvas = Canvas::new();
+    let drawn = drawing(WIRED, &ViewState::default());
+    canvas.set_drawing(drawn.clone(), false);
+    canvas.set_viewport(1.0, Vec2::ZERO);
+    let shown = Shown::default();
+    frame_shown(&ctx, &mut canvas, 0.0, Vec::new(), &shown);
+    let x = port_of(&drawn, "x", false);
+    let intents = drag_with(&ctx, &mut canvas, (x, port_of(&drawn, "a.b", true)), 1.0, &shown);
+    assert_eq!(intents, vec![wiring_of("x", "a.b", true)]);
+    let intents = drag_with(&ctx, &mut canvas, (port_of(&drawn, "output y", true), port_of(&drawn, "a", false)), 2.0, &shown);
+    assert_eq!(intents, vec![wiring_of("a", "output y", true)]);
+    let origin = drawn.bodies[0].origin.1 as f32 / 100.0;
+    let expected = ((x.y - origin - 48.0) / 8.0).round() as i64 * 8;
+    let moved = vec![Intent::MoveTerminal { terminal: "input x".to_owned(), y: expected }];
+    let intents = drag_holding(&ctx, &mut canvas, (x, x - Vec2::new(0.0, 48.0)), 3.0, egui::Modifiers::ALT, &shown);
+    assert_eq!(intents, moved);
+    let name = name_of_terminal(&drawn, "x");
+    let intents = drag_with(&ctx, &mut canvas, (name, name - Vec2::new(0.0, 48.0)), 4.0, &shown);
+    assert_eq!(intents, moved);
+}
+
+/// At a zoom of 0.25, the reach of the dot of `x` (24 units) covers its name, 12 from it: a drag on the name still moves
+/// it, since the name goes first (notation 2.6).
+#[test]
+fn a_drag_on_the_name_of_a_terminal_of_the_frame_moves_it_at_a_small_zoom() {
+    let ctx = context();
+    install_fonts(&ctx);
+    let mut canvas = Canvas::new();
+    let drawn = drawing(WIRED, &ViewState::default());
+    canvas.set_drawing(drawn.clone(), false);
+    canvas.set_viewport(0.25, Vec2::ZERO);
+    let shown = Shown::default();
+    frame_shown(&ctx, &mut canvas, 0.0, Vec::new(), &shown);
+    let name = name_of_terminal(&drawn, "x");
+    let x = port_of(&drawn, "x", false);
+    // On the screen, a unit is a quarter of a point: 48 units up are 12 points.
+    let screen = |unit: Pos2| Pos2::new(unit.x * 0.25, unit.y * 0.25);
+    let intents = drag_with(&ctx, &mut canvas, (screen(name), screen(name) - Vec2::new(0.0, 12.0)), 1.0, &shown);
+    let origin = drawn.bodies[0].origin.1 as f32 / 100.0;
+    let expected = ((x.y - origin - 48.0) / 8.0).round() as i64 * 8;
+    assert_eq!(intents, vec![Intent::MoveTerminal { terminal: "input x".to_owned(), y: expected }]);
+}
+
+/// A named constant too long for a field (`LITERAL_BYTES`, 4096) carries no literal: a double-click on its pill opens
+/// nothing, as for an inline constant (notation 2.6).
+#[test]
+fn a_named_constant_too_long_for_a_field_has_no_literal() {
+    let long = format!("labcraft 1\n\nfn main() -> (y: string) {{\n    k = \"{}\"\n    y = k\n}}\n", "a".repeat(5000));
+    let drawn = drawing(&long, &ViewState::default());
+    let node = drawn.placed.iter().find(|node| node.name == "k").expect("the named constant k");
+    assert_eq!(node.literal, "");
+}
+
+/// Alt and a drag on the dot of the output `y` of the function move it along the right edge (notation 2.6).
+#[test]
+fn alt_and_a_drag_on_the_dot_of_an_output_of_the_frame_move_it() {
+    let ctx = context();
+    install_fonts(&ctx);
+    let mut canvas = Canvas::new();
+    let drawn = drawing(WIRED, &ViewState::default());
+    canvas.set_drawing(drawn.clone(), false);
+    canvas.set_viewport(1.0, Vec2::ZERO);
+    let shown = Shown::default();
+    frame_shown(&ctx, &mut canvas, 0.0, Vec::new(), &shown);
+    let y = port_of(&drawn, "output y", true);
+    let intents = drag_holding(&ctx, &mut canvas, (y, y + Vec2::new(0.0, 48.0)), 1.0, egui::Modifiers::ALT, &shown);
+    let origin = drawn.bodies[0].origin.1 as f32 / 100.0;
+    let expected = ((y.y - origin + 48.0) / 8.0).round() as i64 * 8;
+    assert_eq!(intents, vec![Intent::MoveTerminal { terminal: "output y".to_owned(), y: expected }]);
+}

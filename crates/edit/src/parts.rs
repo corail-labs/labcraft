@@ -469,6 +469,23 @@ pub(crate) fn add_gather(
     Ok(())
 }
 
+/// `structure.add_yield`: a new output of a `match` or a `handle`, which the arm `arm`, named by its patterns, yields
+/// (commands.md 6.7). An arm that the structure does not have is `edit.unknown`, as for `structure.set_patterns`.
+pub(crate) fn add_yield(
+    edit: &mut Edit,
+    judge: &dyn Judge,
+    structure: &str,
+    arm: &str,
+    value: &str,
+    name: Option<&str>,
+    edited: &mut Edited,
+) -> Result<(), EditError> {
+    let (loc, mut statement) = structure_at(edit, structure)?;
+    let branching = branching_of(&mut statement, structure)?;
+    let index = arm_named(edit, branching, structure, arm)?;
+    crate::wire::add_yield(edit, judge, &loc, index, value, name, edited)
+}
+
 /// What `part` names.
 enum Part {
     Arm(String),

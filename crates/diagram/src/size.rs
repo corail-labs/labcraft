@@ -737,7 +737,7 @@ impl Sizer {
     pub fn size(&self, node: &Node<'_>, band: Option<&ShownText>, icon: Option<usize>) -> Sized {
         let standard = self.standard_everywhere || node.standard;
         let mut sized = match &node.kind {
-            Kind::Constant { name, value } => self.constant(name, value),
+            Kind::Constant { name, value, .. } => self.constant(name, value),
             Kind::Call { qualified, short, block, .. } => {
                 if standard {
                     self.standard(node, qualified)

@@ -839,6 +839,11 @@ pub struct Placed {
     /// `view.functions` lists.
     #[cfg_attr(feature = "serde", serde(default))]
     pub opens: String,
+    /// For a named constant, its value as the file writes it, escapes kept: what the field of a double-click on its pill
+    /// opens with, which `constant.set` writes (notation 2.6). Empty for another node, a construction folded, and a value
+    /// above `LITERAL_BYTES`.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub literal: String,
     /// For a variadic call or an array in compact view, what `input.add_value` takes as `to`: the variadic parameter
     /// (`e3.errs`) or the array (`k`). Its bottom edge then adds and removes values (notation 2.6). Empty otherwise.
     #[cfg_attr(feature = "serde", serde(default))]
