@@ -628,6 +628,36 @@ fn two_of_one_name() {
     assert_eq!(type_of("fn(i32, i32) -> ()"), NOTHING, "arguments without a name");
 }
 
+/// The mistakes that a cut report only counts (`Report::count_only`) leave the report that a report listing them all
+/// gives, cut by hand: names that repeat and unknown types, more than twice the default cut, in parameters, in an output
+/// and in a struct, with distinct names and known types among them.
+#[test]
+fn mistakes_only_counted_give_the_report_of_a_cut_by_hand() {
+    let params: Vec<String> = (0..1_500).map(|index| format!("a{}: {}", index % 7, ["b", "f64", "c"][index % 3])).collect();
+    let fields: Vec<String> = (0..500).map(|index| format!("s{}: b", index % 2)).collect();
+    let text = format!("fn f({}) -> (x: b, x: i32, y: struct {{ {} }}) {{}}", params.join(", "), fields.join(", "));
+    let report_of = |max_report| {
+        let mut limits = Limits::default();
+        limits.max_report = max_report;
+        let root = source("", &[("f.lcf", &text)]);
+        let mut report = check(root, &Nothing, &mut Interner::new(), &limits).report;
+        report.finish();
+        report
+    };
+    let (all, cut, none) = (report_of(usize::MAX), report_of(Limits::default().max_report), report_of(0));
+    assert!(all.errors() > 3_000, "{}", all.errors());
+    // Errors only: the order of a cut is then that of the report.
+    assert_eq!(all.warnings(), 0);
+    let by_hand = all.diagnostics().get(..Limits::default().max_report).unwrap_or_default();
+    assert_eq!(cut.diagnostics(), by_hand);
+    assert!(none.diagnostics().is_empty());
+    for report in [&cut, &none] {
+        assert_eq!((report.errors(), report.warnings()), (all.errors(), all.warnings()));
+        assert_eq!(report.counts_of("f.lcf"), all.counts_of("f.lcf"));
+        assert_eq!(report.keeping_from_drawing("f.lcf"), all.keeping_from_drawing("f.lcf"));
+    }
+}
+
 #[test]
 fn no_parameter_is_named_after() {
     assert_eq!(function("(after: i32) -> ()"), ["LC2105"]);

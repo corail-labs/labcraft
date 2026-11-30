@@ -365,20 +365,28 @@ impl Report {
     }
 
     /// Whether a diagnostic of this code, in this file and starting there, can only be counted, whatever its message:
-    /// a cut has kept `max_report` diagnostics that all come before it, and no file keeps its first ones apart. Counted
+    /// the report lists none (`max_report` 0), or a cut has kept `max_report` diagnostics that all come before it. Counted
     /// then, as [`Report::push`] would count it, so the caller need not make it: millions of mistakes in one file cost
     /// little more than their count.
-    pub fn count_only(&mut self, code: Code, file: &str, start: Option<Position>) -> bool {
-        let severity = code.severity();
-        let after = self
-            .last_kept
-            .as_deref()
-            .is_some_and(|last| (severity, file, start) > (last.severity, last.file.as_str(), last.span.map(|span| span.start)));
-        if !after || self.per_file() > 0 {
+    ///
+    /// The caller gives the code, the file and the start of the span of the very diagnostic that it does not make; with
+    /// any other, the report would not be the one `push` leaves. `start` is asked only once a cut has begun. Never where
+    /// the first diagnostics of each file are kept apart (`Limits::keep_per_file`, which `engine::drawings::load` sets for
+    /// `diagram`, the IDE and the web page): they need the whole diagnostic, so there every one is made and pushed.
+    pub fn count_only(&mut self, code: Code, file: &str, start: impl FnOnce() -> Option<Position>) -> bool {
+        if self.per_file() > 0 {
             return false;
         }
-        self.tally(code, severity, file);
-        true
+        let severity = code.severity();
+        let only = match self.last_kept.as_deref() {
+            _ if self.max_report == 0 => true,
+            Some(last) => (severity, file, start()) > (last.severity, last.file.as_str(), last.span.map(|span| span.start)),
+            None => false,
+        };
+        if only {
+            self.tally(code, severity, file);
+        }
+        only
     }
 
     /// Names the file of the diagnostics that have none yet: a crate that reads bytes does not know
@@ -590,6 +598,8 @@ pub struct FmtDocument<'a> {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
     use serde_json::json;
 
     use super::*;
@@ -980,36 +990,57 @@ mod tests {
         assert_eq!((kept.errors(), kept.warnings()), (pruned.errors(), pruned.warnings()));
     }
 
-    /// `count_only` leaves the report that `push` leaves: its list, its counts by file and what keeps a function from
-    /// being drawn. It refuses while the first diagnostics of each file are kept apart, which need the whole diagnostic.
+    /// Pushes `items` into one report, and into another only those that `count_only` does not count; both must say the
+    /// same: list, counts of every file, what keeps a function of each file from being drawn. Gives how many were only
+    /// counted.
+    fn counted_as_pushed(items: &[Diagnostic], max_report: usize) -> usize {
+        let (mut pushed, mut counted) = (Report::new(max_report), Report::new(max_report));
+        let mut only = 0;
+        for item in items {
+            pushed.push(item.clone());
+            if counted.count_only(item.code, &item.file, || item.span.map(|span| span.start)) {
+                only += 1;
+            } else {
+                counted.push(item.clone());
+            }
+        }
+        let counts = |report: &Report| report.file_counts().map(|(file, counts)| (file.to_owned(), counts)).collect::<BTreeMap<_, _>>();
+        assert_eq!(counts(&pushed), counts(&counted));
+        for file in items.iter().map(|item| item.file.as_str()).collect::<BTreeSet<_>>() {
+            assert_eq!(pushed.keeping_from_drawing(file), counted.keeping_from_drawing(file), "{file}");
+        }
+        pushed.finish();
+        counted.finish();
+        assert_eq!(pushed, counted);
+        only
+    }
+
+    /// `count_only` leaves the report that `push` leaves. A diagnostic of the file and the start of the last one kept is
+    /// not only counted, whatever its code or its message: it may come before it. It refuses while the first diagnostics
+    /// of each file are kept apart, which need the whole diagnostic.
     #[test]
     fn counting_only_gives_the_same_report_as_pushing() {
         let unknown = (1..=3_000).map(|line| diagnostic(Code::Lc2003, "u.lcf", at(line, 1), "unknown type `b`"));
         let items: Vec<Diagnostic> = many(5_000).chain(unknown).collect();
-        let (mut pushed, mut counted) = (Report::new(10), Report::new(10));
-        let mut only = 0;
-        for item in items.iter().cloned() {
-            pushed.push(item.clone());
-            if counted.count_only(item.code, &item.file, item.span.map(|span| span.start)) {
-                only += 1;
-            } else {
-                counted.push(item);
-            }
-        }
+        let only = counted_as_pushed(&items, 10);
         assert!(only > 7_000, "{only}");
-        for file in ["u.lcf", "0.lcf", "49.lcf"] {
-            assert_eq!(pushed.counts_of(file), counted.counts_of(file), "{file}");
-            assert_eq!(pushed.keeping_from_drawing(file), counted.keeping_from_drawing(file), "{file}");
+        assert_eq!(counted_as_pushed(&items, 0), items.len(), "a report that lists none only counts");
+        // The twenty-first fills a cut of 10, which keeps the lines 1 to 10, so the line 22 is only counted; then one on
+        // line 10, which comes before the last kept.
+        let filled = || (1..=22).map(|line| diagnostic(Code::Lc3002, "p.lcf", at(line, 1), "m"));
+        for last in [diagnostic(Code::Lc2003, "p.lcf", at(10, 1), "m"), diagnostic(Code::Lc3002, "p.lcf", at(10, 1), "a")] {
+            let items: Vec<Diagnostic> = filled().chain([last.clone()]).collect();
+            assert_eq!(counted_as_pushed(&items, 10), 1, "{last:?}");
+            let mut report = Report::new(10);
+            items.into_iter().for_each(|item| report.push(item));
+            report.finish();
+            assert_eq!(report.diagnostics().last(), Some(&last));
         }
-        assert_eq!(counted.keeping_from_drawing("u.lcf"), [Code::Lc2003]);
-        pushed.finish();
-        counted.finish();
-        assert_eq!(pushed, counted);
         let mut limits = Limits::default();
         (limits.keep_per_file, limits.max_report) = (5, 10);
         let mut apart = Report::for_limits(&limits);
         for item in items {
-            assert!(!apart.count_only(item.code, &item.file, item.span.map(|span| span.start)));
+            assert!(!apart.count_only(item.code, &item.file, || item.span.map(|span| span.start)));
             apart.push(item);
         }
     }

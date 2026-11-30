@@ -481,7 +481,7 @@ impl<'a> Pass<'a> {
     /// Whether a diagnostic of this code on `id` can only be counted, counted then (`Report::count_only`): its message
     /// need not be made. A function of millions of parameters can have millions of mistakes.
     fn only_counted(&mut self, scope: &Scope<'_>, code: Code, id: Id) -> bool {
-        let start = scope.model.source_map.span(id).map(|span| span.start);
+        let start = || scope.model.source_map.span(id).map(|span| span.start);
         self.reports.get_mut(scope.library).is_some_and(|report| report.count_only(code, &scope.file.shown, start))
     }
 
