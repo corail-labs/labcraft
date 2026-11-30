@@ -11,7 +11,11 @@ macro_rules! keywords {
     ($($variant:ident = $text:literal,)*) => {
         /// The reserved words (spec 14.1). Contextual words are ordinary names: the parser reads them
         /// where the syntax expects them.
+        ///
+        /// Four bytes wide, as a [`Name`]: what a [`TokenKind`] holds then starts at one place, and the parser copies a
+        /// token, millions of times in a large file, in whole words (#353).
         #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+        #[repr(u32)]
         pub enum Keyword {
             $($variant,)*
         }
@@ -154,16 +158,24 @@ fn is_default_ignorable(c: char) -> bool {
     )
 }
 
+/// In ASCII, the letters are `A` to `Z` and `a` to `z`, and there is no mark and nothing ignorable: the tables of Unicode
+/// are searched only beyond it, where they are needed, since a file can hold millions of names (#353).
 fn is_letter(c: char) -> bool {
+    if c.is_ascii() {
+        return c.is_ascii_alphabetic();
+    }
     c.general_category_group() == GeneralCategoryGroup::Letter && !is_default_ignorable(c)
 }
 
 fn is_mark(c: char) -> bool {
-    c.general_category_group() == GeneralCategoryGroup::Mark && !is_default_ignorable(c)
+    !c.is_ascii() && c.general_category_group() == GeneralCategoryGroup::Mark && !is_default_ignorable(c)
 }
 
 fn is_name_char(c: char) -> bool {
-    is_letter(c) || c.is_ascii_digit() || c == '_' || is_mark(c)
+    if c.is_ascii() {
+        return c.is_ascii_alphanumeric() || c == '_';
+    }
+    is_letter(c) || is_mark(c)
 }
 
 /// The length of a `BASED` literal at the start of `text` (spec 14.1): `0x` then a hexadecimal digit, then those and `_`,
@@ -211,11 +223,23 @@ pub struct Lexer<'a, 'b> {
     names: &'b mut Interner,
     report: &'b mut Report,
     failed: bool,
+    /// The names met last, by their text as written: a file says the same names again and again, and one found here
+    /// costs neither its normalization nor the hash of the interner (#353). `names` only grows, so they stay its names.
+    recent: [Option<(&'a str, Name)>; RECENT],
+}
+
+/// How many names [`Lexer`] keeps at hand.
+const RECENT: usize = 64;
+
+/// Where a name written so goes among [`Lexer::recent`]: FNV-1a of its bytes.
+fn recent_slot(text: &str) -> usize {
+    let hash = text.bytes().fold(0x811c_9dc5_u32, |hash, byte| (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193));
+    hash as usize % RECENT
 }
 
 impl<'a, 'b> Lexer<'a, 'b> {
     pub fn new(text: &'a str, names: &'b mut Interner, report: &'b mut Report) -> Self {
-        Lexer { rest: text, position: Position { line: 1, column: 1 }, names, report, failed: false }
+        Lexer { rest: text, position: Position { line: 1, column: 1 }, names, report, failed: false, recent: [None; RECENT] }
     }
 
     /// How far the lexer has read: once the tokens end, where the file ends, spaces included.
@@ -291,10 +315,23 @@ impl<'a, 'b> Lexer<'a, 'b> {
     fn name_or_keyword(&mut self) -> TokenKind<'a> {
         let start = self.rest;
         self.take_while(is_name_char);
-        let text = normalize(self.since(start));
+        let written = self.since(start);
+        let slot = recent_slot(written);
+        if let Some(Some((text, name))) = self.recent.get(slot)
+            && *text == written
+        {
+            return TokenKind::Name(*name);
+        }
+        let text = normalize(written);
         match Keyword::from_text(&text) {
             Some(keyword) => TokenKind::Keyword(keyword),
-            None => TokenKind::Name(self.names.intern(&text)),
+            None => {
+                let name = self.names.intern(&text);
+                if let Some(recent) = self.recent.get_mut(slot) {
+                    *recent = Some((written, name));
+                }
+                TokenKind::Name(name)
+            }
         }
     }
 
@@ -595,6 +632,33 @@ mod tests {
         let kinds: Vec<TokenKind> = Lexer::new("\u{00E9} e\u{0301} a", &mut names, &mut report).map(|item| item.unwrap().kind).collect();
         assert_eq!(kinds[0], kinds[1]);
         assert_ne!(kinds[0], kinds[2]);
+    }
+
+    /// More names than the lexer keeps at hand, again and again, and in two spellings: each stays itself (#353).
+    #[test]
+    fn names_kept_at_hand_stay_themselves() {
+        let written: Vec<String> = (0..3 * RECENT).map(|index| format!("n{index}")).collect();
+        let text = format!("{0} {0} e\u{0301} \u{00E9} fn", written.join(" "));
+        let lexed = tokens(&text);
+        let expected: Vec<String> = written.iter().chain(&written).map(|name| format!("name:{name}")).collect();
+        assert_eq!(lexed[..expected.len()], expected);
+        assert_eq!(lexed[expected.len()..], ["name:\u{00E9}", "name:\u{00E9}", "kw:fn"]);
+    }
+
+    /// The tables of Unicode, which the lexer skips in ASCII (#353), say the same there.
+    #[test]
+    fn letters_and_marks_of_ascii_are_those_of_unicode() {
+        for c in '\0'..='\u{7F}' {
+            let group = c.general_category_group();
+            assert_eq!(is_letter(c), group == GeneralCategoryGroup::Letter, "{c:?}");
+            assert_eq!(is_mark(c), group == GeneralCategoryGroup::Mark, "{c:?}");
+            assert_eq!(
+                is_name_char(c),
+                group == GeneralCategoryGroup::Letter || group == GeneralCategoryGroup::Mark || c.is_ascii_digit() || c == '_',
+                "{c:?}"
+            );
+            assert!(!is_default_ignorable(c), "{c:?}");
+        }
     }
 
     #[test]

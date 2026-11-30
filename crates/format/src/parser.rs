@@ -267,6 +267,10 @@ impl<'a> Parser<'a, '_> {
     // Comments and line endings.
 
     fn take_pending(&mut self) -> Vec<Comment> {
+        // Most items have no comment, and a list can hold a million of them.
+        if self.pending.is_empty() {
+            return Vec::new();
+        }
         self.pending.drain(..).map(|pending| pending.comment).collect()
     }
 
