@@ -407,8 +407,8 @@ which writes only under `.labcraft/runs/` and can also be `inline`; `wait` exist
 section 1). `schedule_seed` is a number, or a string of digits beyond 2^53−1. Ranges and defaults are
 written once, in [cli.md](cli.md), section 6.2.
 
-**What `run.start` judges as the command line does.** An unknown function, a `folder` or a `sim` file
-that does not exist or does not read, a `sim` that is not a simulation file (not TOML, `LC8109`; a key of no library,
+**What `run.start` judges as the command line does.** An unknown function, an `extern` one (`LC8113`), a `folder` or a
+`sim` file that does not exist or does not read, a `sim` that is not a simulation file (not TOML, `LC8109`; a key of no library,
 `LC8110`; decision of the owner, 2026-11-10), an argument or a setting that does not convert, give the report of a
 `refused` run with the diagnostic of cli.md, section 6.6, as `labcraft-cli run` does, not a command error:
 an agent reads one answer, whichever way it calls. A call that breaks the other rules of section 2 (a path out of
@@ -633,7 +633,7 @@ prints. One example, then the fields.
 | Field | Always | Content |
 |---|---|---|
 | `schema`, `run`, `function`, `mode` | yes | `mode`: `deterministic` or `real_time` |
-| `status` | yes | `ok`, `error`, `aborted`, `fault` (spec 8.2); `running` while it goes on (section 4); `refused` when `check` found an error in what the run can reach (or, under `deny_warnings`, a warning in a file of the folder that the run can reach), or the function is unknown, or an argument, a setting or the simulation file was refused, and nothing ran (cli.md, section 6.1). `labcraft-cli run` exits with 1 on `refused`, as `check` does on an error |
+| `status` | yes | `ok`, `error`, `aborted`, `fault` (spec 8.2); `running` while it goes on (section 4); `refused` when `check` found an error in what the run can reach (or, under `deny_warnings`, a warning in a file of the folder that the run can reach), or the function is unknown or `extern`, or an argument, a setting or the simulation file was refused, and nothing ran (cli.md, section 6.1). `labcraft-cli run` exits with 1 on `refused`, as `check` does on an error |
 | `outputs` | yes | The outputs of the function, in the order of its signature, each with its type and its value (section 5); `[]` when it did not finish (`aborted`, `fault`, `refused`). Those that the bound of a result leaves no room for, even with their value cut, are counted in `outputs_more` (section 2) |
 | `error` | no | When `status` is `error`: the error on the `err` output, as in section 5, repeated here so that it is found without looking for the output |
 | `fault` | no | When `status` is `fault`: `code` (an `LC` code, family `LC80`, cli.md, section 6.6), `message`, `function`, `node` (`null` for a fault at no node), `file`, `span` (that of the statement of the node, from its start to its end, a loop or an arm with its body; `null` with `node`), `loops`, the loops around it as below, at most 1,000 *(proposed)*, then `loops_more`, and for `LC8001` `iteration`, that of the loop itself which would pass the limit, from 0 |

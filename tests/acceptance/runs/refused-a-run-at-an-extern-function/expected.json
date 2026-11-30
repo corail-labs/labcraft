@@ -1,0 +1,24 @@
+{
+  "how": "`write` is declared `extern rust` (spec 4.1), and a run starts only at a function written in LabCraft: `LC8113`, at its declaration, and, as for `LC8101`, nothing is reached and no argument or setting is judged against it (cli.md 6.6, 6.1; commands.md 6.4, \"What `run.start` judges\"), so the run is refused, nothing runs, no resource is opened and the simulated clock stays at 0 ms (cli.md 6.1, point 1; commands.md 7). The folder otherwise checks with no diagnostic (cli.md 3, 5): the declaration has its `err: error` output (R-13, so no `LC4005` for it), and `check` cannot compare it with a native body, since no crate of `crates/` sees the native crates (architecture 10, L6; spec 4.1: the declaration is the contract, checked at the boundary at run time, which is never reached here); `session` is an opaque type of the library, a name the language does not keep (spec 3.2, LC2022), which an output may bear (R-1); a library with a native function and no manifest has nothing to read, as `examples/results_log` (cli.md 3, LC0105, LC0106). So `LC8113` is the only diagnostic.",
+  "status": "refused",
+  "outputs": [],
+  "clock": {
+    "simulated_ms": 0.0
+  },
+  "resources": {
+    "opened": 0,
+    "open": [],
+    "leaked": []
+  },
+  "check": {
+    "summary": {
+      "errors": 1
+    },
+    "diagnostics": [
+      {
+        "code": "LC8113",
+        "severity": "error"
+      }
+    ]
+  }
+}

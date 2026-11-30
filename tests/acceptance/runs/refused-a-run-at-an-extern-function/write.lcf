@@ -1,0 +1,5 @@
+labcraft 1
+
+/// Sends a command; its input `session` was lost, so no input holds an opaque type.
+extern rust(crate: "labcraft-visa", function: "write")
+fn write(timeout: duration = 2 s, err: error = none) -> (session: session, err: error)

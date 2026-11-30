@@ -94,6 +94,7 @@ up to your function. Here `sweep_current` (in the skill `labcraft-writing`) ran 
 | Code | Cause | Fix |
 |---|---|---|
 | `LC8101` | No function of that name in the folder | The name as `project_describe` lists it, `driver.measure` for a sub-folder |
+| `LC8113` | The function is `extern`: a run starts only at a function written in LabCraft | Run a function that calls it |
 | `LC8102` | An argument names no input | The names of the signature |
 | `LC8103` | A required input has no argument | Give it, or give the input a default |
 | `LC8104` | A value does not read as its type | `"Mode.Fast"` or `"Fast"` for an enumeration, a JSON array for an array |

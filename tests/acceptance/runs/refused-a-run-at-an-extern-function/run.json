@@ -1,0 +1,5 @@
+{
+  "function": "write",
+  "folder": "tests/acceptance/runs/refused-a-run-at-an-extern-function",
+  "sim": "<labcraft>/visa/sim/bench.toml"
+}

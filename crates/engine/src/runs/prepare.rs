@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use labcraft_check::Checked;
+use labcraft_graph::Decl;
 use labcraft_ir::{ElementId, Program, Refused, lower_for_run};
 use labcraft_runtime::io::{Context, StartedBy};
 use labcraft_runtime::native::NativeLibrary;
@@ -651,6 +652,18 @@ pub(crate) fn prepare(session: &Session, given: &Given, id: &str) -> Result<Read
             CheckPart::of_report(&report, run_checked.counts, given.deny_warnings, by_place(problems)).with_unlisted(arguments.unknown_counted.get());
         return Ok(Ready::Refused(refused_in(id, &given.function, given.real_time, check)));
     };
+    // A function of the library, but declared `extern`: no run starts at it (`LC8113`), and, as for an unknown one, nothing
+    // is reached and no argument is judged. At its declaration.
+    if let Some(file) = checked.files.get(start)
+        && let Decl::Extern(function) = &file.file.decl
+    {
+        let message = format!("`{}` is an `extern` function: a run starts only at a function written in LabCraft", given.function);
+        problems.insert(0, diagnostic("LC8113", &message, &file.shown, file.source_map.span(function.id), None));
+        report.finish();
+        let check =
+            CheckPart::of_report(&report, run_checked.counts, given.deny_warnings, by_place(problems)).with_unlisted(arguments.unknown_counted.get());
+        return Ok(Ready::Refused(refused_in(id, &given.function, given.real_time, check)));
+    }
 
     // What the run reaches: the diagnostics of the bodies of its dependencies join the report.
     let reach = checked.reach(start);

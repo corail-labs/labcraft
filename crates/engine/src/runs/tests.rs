@@ -193,6 +193,27 @@ fn an_unknown_function_and_an_unknown_element_are_diagnostics_not_command_errors
     assert_eq!(report["panel"][0]["by"], "set");
 }
 
+/// Issue #187: a run at an `extern` function, here one with no opaque input that `LC8107` would refuse, is refused with
+/// `LC8113` before anything runs, not a fault of the runtime (`LC8004`). By hand from cli.md 6.6: the only diagnostic, in
+/// the file of the function at its declaration, which starts at `extern` on line 4 (spec 14, `extern_decl`); the arguments
+/// are not judged against it, so an unknown one adds no `LC8102`.
+#[test]
+fn a_run_at_an_extern_function_is_refused() {
+    let memory = project();
+    memory.put(
+        "/p/write.lcf",
+        "labcraft 1\n\n/// Sends a command.\nextern rust(crate: \"labcraft-visa\", function: \"write\")\nfn write(timeout: duration = 2 s, err: error = none) -> (err: error)\n",
+    );
+    let mut session = session(&memory);
+    for args in [json!({}), json!({ "nope": 1 })] {
+        let report = ok(&mut session, "run.start", json!({ "function": "write", "args": args, "trace": "none" }));
+        assert_eq!(codes(&report), ["LC8113"], "{report}");
+        let diagnostic = &report["check"]["diagnostics"][0];
+        assert_eq!((&diagnostic["file"], &diagnostic["span"]["start"]["line"]), (&json!("write.lcf"), &json!(4)), "{report}");
+        assert_eq!(report["outputs"], json!([]));
+    }
+}
+
 #[test]
 fn what_the_command_line_calls_wrong_usage_is_a_command_error() {
     let memory = project();

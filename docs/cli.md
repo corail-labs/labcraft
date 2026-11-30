@@ -583,7 +583,8 @@ Exit codes (section 1): 0 `ok`; 1 `error` or `refused`; 2 wrong usage; 3 `aborte
 **The diagnostics of a run** (`LC81`, the simulation file) join those of `check` in `check.diagnostics`
 and count in `check.summary`. Each has a file: the file of the function for an input, an argument or an
 element, located at its name in the signature or the panel (at the signature for an unknown input); the
-simulation file for its own problems; `FOLDER` itself, with no position, for an unknown `FUNCTION`.
+simulation file for its own problems; `FOLDER` itself, with no position, for an unknown `FUNCTION`; the file of the
+function, at its declaration, for an `extern` one.
 
 ### 6.2 Options
 
@@ -767,6 +768,7 @@ ships its own format, and the tool does not read it.
 | `LC8110` | error | A key at the top level of the simulation file names no library that simulates; fix: the nearest name |
 | `LC8111` | error | The functions the run reaches hold more than 2,000,000 terminals of calls in all, or 2,000,000 values passed into structures *(proposed)*: each function is bounded by `LC4008` and `LC4007`, and the run as a whole by this, before anything is built for it (decision of the owner, 2026-11-10). At the function given |
 | `LC8112` | error | (0.5.0) An endpoint of [io.md](io.md) 2 described by two libraries of the simulation file, such as a `serial.device` on `serial:COM3` and a `visa` instrument `ASRL3::INSTR`: the real port opens once, the simulator would give two devices (io.md 6; decision of the owner, 2026-11-24). At the value of the `endpoint` or `resource` of the second, in the order of the file. Only the sections that a library judges without error take part: a section refused gives no endpoint, so `LC8112` shows once its diagnostics are fixed |
+| `LC8113` | error | `FUNCTION` is a function of the library declared `extern` (spec 4.1), at which a run does not start: only a function written in LabCraft does (decision of the owner, 2026-11-16). At its declaration; as for `LC8101`, nothing is reached, and the arguments and settings are not judged against it |
 
 A value that its operation cannot take, a number that its type cannot hold first, is `LC8008` (spec 8.2, Q-25, settled
 2026-11-09).
