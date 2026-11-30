@@ -344,7 +344,8 @@ impl<'c> Lowering<'c> {
         let library = checked.libraries.get(key.library as usize).ok_or_else(|| self.bug(file, "a function of no library"))?;
         let name = self.names.resolve(key.name);
         let shown = if library.name.is_empty() { name.to_owned() } else { format!("{}.{name}", library.name) };
-        let atomic = library.atomic.contains(&key.name);
+        // Only a function with a region: `check` refuses `atomic` on a native one (spec 8.1).
+        let atomic = library.atomic.contains(&key.name) && matches!(body, Body::Region(_));
         Ok(Function { key, library: library.id, shown: shown.into(), file: file_index, inputs, outputs, elements, body, atomic })
     }
 

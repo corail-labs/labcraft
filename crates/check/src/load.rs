@@ -362,7 +362,7 @@ impl Loader<'_> {
         }
         self.judge_the_marks(&read.always, &read.resources, &path, files, sink);
         let mask = text.map_or_else(|_| Mask::default(), |text| self.read_mask(text, &path, checked, sink));
-        Manifest { always: read.always, atomic: read.atomic, resources: read.resources, mask, ..Manifest::default() }
+        Manifest { always: read.always, atomic: read.atomic, atomic_wrong: read.atomic_wrong, resources: read.resources, mask, ..Manifest::default() }
     }
 
     /// `always` marks native functions of the library, and `resources` names opaque types of it, each an `LC0105`
@@ -1276,6 +1276,29 @@ fn f() -> (n: i32) {
         let mut root = library("", vec![file("f.lcf", FUNCTION)]);
         root.sub_libraries.push(sub);
         assert_eq!(codes(root, &atomic_dependency("resources = [\"link\"]\n"), &Limits::default()), ["LC0105"]);
+    }
+
+    /// A library with a file that does not read keeps what its manifest says of `atomic`: that file may declare a function
+    /// that receives a resource, so a lost manifest is an error, and a name it may declare is not judged.
+    #[test]
+    fn a_file_that_does_not_read_keeps_the_judgment_of_atomic() {
+        let codes_with = |manifest: &str| {
+            let mut root = library("", vec![file("f.lcf", FUNCTION)]);
+            let files = vec![
+                file("dep/close.lcf", CLOSE),
+                file("dep/link.lct", LINK),
+                file("dep/hold.lcf", HOLD),
+                file("dep/bad.lcf", b"labcraft 1\n\nfn bad("),
+            ];
+            let mut sub = library("dep", files);
+            sub.manifest = Some(Ok(manifest.to_owned()));
+            root.sub_libraries.push(sub);
+            let mut codes = codes(root, &Nothing, &Limits::default());
+            codes.retain(|code| code.starts_with("LC01"));
+            codes
+        };
+        assert_eq!(codes_with("resources = [\"link\"\n"), ["LC0105"], "lost where `atomic` may mark");
+        assert_eq!(codes_with("resources = [\"link\"]\natomic = [\"close\", \"bad\"]\n"), ["LC0105"], "`close` is native; `bad` may be in bad.lcf");
     }
 
     fn copy(content: &Content) -> Content {

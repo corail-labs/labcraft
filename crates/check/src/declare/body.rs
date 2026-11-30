@@ -406,13 +406,17 @@ impl<'a> Pass<'a> {
     /// What the manifests say of `atomic` (spec 8.1), which only the types can judge: it marks a function of its library
     /// written in LabCraft that receives a resource, and anything else is `LC0105`. The manifest of a user library that
     /// could not be read is `LC0105` in a library that has such a function, which it may mark, and `LC0106` elsewhere
-    /// (cli.md 3; decision of the owner, 2026-11-29).
+    /// (cli.md 3; decision of the owner, 2026-11-29). A library whose `atomic` says something wrong, or whose manifest is
+    /// lost where `atomic` could mark, refuses a run that reaches it (`atomic_refused`), so that no run goes on without its
+    /// `atomic` and without a word.
     fn judge_atomic(&mut self, declared: &[DeclaredLibrary], context: &mut Context<'_, 'a>) {
         let loaded = self.loaded;
         for (library, source) in loaded.iter().enumerate() {
             let Some(found) = declared.get(library) else { continue };
-            // A file that did not read has its own diagnostic, and may hold the function named here.
-            if found.broken || (source.manifest.atomic.is_empty() && source.manifest.lost.is_none()) {
+            if source.manifest.atomic_wrong {
+                self.atomic_refused.insert(library);
+            }
+            if source.manifest.atomic.is_empty() && source.manifest.lost.is_none() {
                 continue;
             }
             let path = crate::manifest::shown(&source.shown);
@@ -420,6 +424,8 @@ impl<'a> Pass<'a> {
             for text in &source.manifest.atomic {
                 let function = self.names.find(&normalize(text)).and_then(|name| found.functions.get(&name));
                 let why = match function {
+                    // A file that did not read has its own diagnostic, and may declare the function named here.
+                    None if found.broken => continue,
                     None => "is no function of it",
                     Some(function) if function.external => "is a native function, whose library says what its calls guarantee",
                     Some(function) if function.faulty || self.receives_a_resource(context, function) => continue,
@@ -432,8 +438,9 @@ impl<'a> Pass<'a> {
                 said.push(Diagnostic::new(Code::Lc0105, message, path.as_str()));
             }
             if let Some(lost) = &source.manifest.lost {
-                let atomic_able =
-                    found.functions.values().any(|function| !function.external && !function.faulty && self.receives_a_resource(context, function));
+                // A file that did not read may declare such a function: when unsure, the manifest is needed.
+                let atomic_able = found.broken
+                    || found.functions.values().any(|function| !function.external && !function.faulty && self.receives_a_resource(context, function));
                 let diagnostic = if atomic_able {
                     let message =
                         format!("{lost}; this library has a function written in LabCraft that receives a resource, which it may mark `atomic`");
@@ -446,6 +453,9 @@ impl<'a> Pass<'a> {
                 if source.checked || atomic_able {
                     said.push(diagnostic);
                 }
+            }
+            if said.iter().any(|diagnostic| diagnostic.code() == Code::Lc0105) {
+                self.atomic_refused.insert(library);
             }
             if let Some(report) = self.reports.get_mut(library) {
                 for diagnostic in said {

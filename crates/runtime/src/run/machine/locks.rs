@@ -10,7 +10,7 @@ use std::cmp::Ordering;
 use std::collections::BinaryHeap;
 use std::rc::Rc;
 
-use labcraft_ir::{ConstValue, Node, NodeKind, Region, Skip};
+use labcraft_ir::{Body, ConstValue, Node, NodeKind, Region, Skip};
 use labcraft_types::{Ty, TyId};
 
 use super::{FrameId, Halt, LoopLink, Machine, Parent, Ready, State, Task, TaskId};
@@ -81,15 +81,13 @@ pub(in crate::run) enum Then<'p> {
 }
 
 impl<'p> Machine<'p, '_> {
-    /// Whether a call by this node may take or wait for a lock: a call of an atomic function always, any other call only
-    /// while the table holds a lock, so that a run without an atomic call pays nothing.
+    /// Whether a call by this node may take or wait for a lock: a call of an atomic function always, a native call only while
+    /// the table holds a lock, so that a run without an atomic call pays nothing; a call of a function written in LabCraft
+    /// that is not atomic never waits, its native calls do (spec 8.1).
     pub(in crate::run) fn may_lock(&self, node: &Node, inputs: &[Value]) -> bool {
-        if !self.locks.is_empty() {
-            return true;
-        }
         let program = self.program;
         let callee = match &node.kind {
-            NodeKind::Call { function, .. } => Some(*function),
+            NodeKind::Call { function, .. } | NodeKind::Native { function, .. } => Some(*function),
             _ if node.skip == Skip::ByCallee => match inputs.first() {
                 Some(Value::Function(id)) => match program.constants.get(id.0 as usize).map(|constant| &constant.value) {
                     Some(ConstValue::Function(function)) => Some(*function),
@@ -99,7 +97,11 @@ impl<'p> Machine<'p, '_> {
             },
             _ => None,
         };
-        callee.and_then(|function| program.functions.get(function.0 as usize)).is_some_and(|function| function.atomic)
+        match callee.and_then(|function| program.functions.get(function.0 as usize)) {
+            Some(function) if function.atomic => true,
+            Some(function) => matches!(function.body, Body::Native { .. }) && !self.locks.is_empty(),
+            None => false,
+        }
     }
 
     /// The handles of a resource type in the inputs that the node `holds` (ir.md 5), each value walked along its type, in
@@ -129,10 +131,24 @@ impl<'p> Machine<'p, '_> {
                         pending.extend(variant.values.iter().zip(declared.values.iter().copied()));
                     }
                 }
-                // An item of an array of more than one dimension is itself an array of the same element.
-                (Ty::Array { element, .. }, Value::Array(items)) => pending
-                    .extend(items.items().iter().map(|item| (item, if matches!(item, Value::Array(_) | Value::Grid(_)) { ty } else { *element }))),
-                (Ty::Array { element, .. }, Value::Grid(grid)) => pending.extend(grid.items().iter().map(|item| (item, *element))),
+                // An array at any depth: an item that is itself an array keeps the type of the whole, the others take its
+                // innermost element, which is no array (`[[visa.Session]]`, `[visa.Session; 2]`).
+                (Ty::Array { .. }, Value::Array(_) | Value::Grid(_)) => {
+                    let element = innermost(env, ty);
+                    let items = match value {
+                        Value::Array(items) => items.items(),
+                        Value::Grid(grid) => grid.items(),
+                        _ => &[],
+                    };
+                    pending.extend(items.iter().map(|item| (item, if matches!(item, Value::Array(_) | Value::Grid(_)) { ty } else { element })));
+                }
+                // A waveform is `t0`, `dt`, `samples` (value.rs). A `queue<T>` or a `ref<T>` has no value at run time before M2,
+                // so nothing of theirs is walked.
+                (Ty::Waveform(element), Value::Struct(values)) => {
+                    if let Some(Value::Array(samples)) = values.get(2) {
+                        pending.extend(samples.items().iter().map(|sample| (sample, *element)));
+                    }
+                }
                 _ => {}
             }
         }
@@ -250,4 +266,14 @@ impl<'p> Machine<'p, '_> {
         }
         false
     }
+}
+
+/// The element of an array type that is itself no array, through every dimension.
+fn innermost(env: crate::convert::Env<'_>, ty: TyId) -> TyId {
+    let mut current = ty;
+    // The table interns its types, so an array type never holds itself: the walk ends.
+    while let Ty::Array { element, .. } = env.ty(current) {
+        current = *element;
+    }
+    current
 }

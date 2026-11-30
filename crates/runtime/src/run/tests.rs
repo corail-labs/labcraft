@@ -689,9 +689,14 @@ fn two_calls_on_one_key_take_turns() {
     assert_eq!(ran.events, ["ran h[] at 0", "ran a[] at 1000", "ran ca[] at 1000", "ran b[] at 2000", "ran err[] at 2000"]);
 }
 
-/// A project whose `hold` is marked `atomic` (spec 8.1): two `bench.slow` on its port, 2 s in all.
+/// A project whose `hold` and `nested` are marked `atomic` (spec 8.1): two `bench.slow` on its port, 2 s in all, the port
+/// of `nested` in an array of arrays.
 const ATOMIC: &[(&str, &str)] = &[
-    ("labcraft.toml", "atomic = [\"hold\"]\n"),
+    ("labcraft.toml", "atomic = [\"hold\", \"nested\"]\n"),
+    (
+        "nested.lcf",
+        "labcraft 1\n\nuse array\nuse bench\n\nfn nested(hs: [[bench.port]], err: error = none) -> (err: error) {\n    row, e1 = array.get(hs, 0, err: err)\n    h, e2 = array.get(row, 0, err: e1)\n    h1, e3 = bench.slow(h, err: e2)\n    _, e4 = bench.slow(h1, err: e3)\n    err = e4\n}\n",
+    ),
     (
         "hold.lcf",
         "labcraft 1\n\nuse bench\n\nfn hold(h: bench.port, err: error = none) -> (h: bench.port, err: error) {\n    h1, e1 = bench.slow(h, err: err)\n    h2, e2 = bench.slow(h1, err: e1)\n    h = h2\n    err = e2\n}\n",
@@ -715,6 +720,19 @@ fn a_native_call_of_another_branch_waits_for_the_whole_body_of_an_atomic_call() 
         ran.events,
         ["ran h[] at 0", "ran h1[] at 1000", "ran h2[] at 2000", "ran a[] at 2000", "ran b[] at 3000", "ran both[] at 3000", "ran err[] at 3000"]
     );
+}
+
+#[test]
+fn an_array_of_arrays_holds_the_lock_of_its_resources() {
+    let source = "labcraft 1\n\nuse bench\nuse errors\n\nfn f() -> (err: error) {\n    h, e1 = bench.open()\n    a = nested([[h]], err: e1)\n    b, eb = bench.slow(h, err: e1)\n    both = errors.merge(a, eb)\n    err = bench.close(b, err: both)\n}\n";
+    let ran = run_atomic(source, Settings::default(), &Arc::default());
+    assert_eq!(ran.end.status, Status::Ok);
+    // Spec 8.1: an array at any depth holds its resources. `a` takes the lock of `h` at 0, through `[[h]]`, and its two calls
+    // run 0–1 s and 1–2 s; `b` waits for the lock until `a` ends at 2 s, and runs 2–3 s; `close` at 3 s.
+    assert_eq!(ran.end.clock, 3000 * MS);
+    let ends: Vec<&str> =
+        ran.events.iter().map(String::as_str).filter(|event| event.starts_with("ran a[]") || event.starts_with("ran b[]")).collect();
+    assert_eq!(ends, ["ran a[] at 2000", "ran b[] at 3000"]);
 }
 
 #[test]

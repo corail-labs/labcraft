@@ -38,6 +38,9 @@ pub struct Manifest {
     /// it has a function written in LabCraft that receives a resource, which only the types can say (cli.md 3).
     #[serde(skip)]
     pub(crate) lost: Option<String>,
+    /// Its `atomic` is of the wrong kind (`atomic = "query"`): a run that reaches the library is refused (cli.md 3).
+    #[serde(skip)]
+    pub(crate) atomic_wrong: bool,
 }
 
 /// A field read apart.
@@ -65,6 +68,8 @@ pub struct UserManifest {
     pub always: Vec<String>,
     pub atomic: Vec<String>,
     pub resources: Vec<String>,
+    /// Its `atomic` is of the wrong kind, and is read as absent.
+    pub atomic_wrong: bool,
     /// What one of these keys says that it cannot say, each in one line, for `LC0105`: that key is then read as absent.
     pub wrong: Vec<String>,
 }
@@ -80,7 +85,9 @@ impl UserManifest {
             Some(other) => read.wrong.push(format!("`name` must be a string, and is {}", other.type_str())),
         }
         read.always = strings(&table, "always", &mut read.wrong);
+        let before = read.wrong.len();
         read.atomic = strings(&table, "atomic", &mut read.wrong);
+        read.atomic_wrong = read.wrong.len() > before;
         read.resources = strings(&table, "resources", &mut read.wrong);
         Ok(read)
     }
@@ -138,6 +145,7 @@ mod tests {
             always: vec!["close".to_owned()],
             atomic: vec!["query".to_owned()],
             resources: vec!["session".to_owned()],
+            atomic_wrong: false,
             wrong: Vec::new(),
         };
         assert_eq!(read, expected);
@@ -151,6 +159,7 @@ mod tests {
         assert!(UserManifest::parse("always = [\"close\"").is_err());
         let read = UserManifest::parse("name = 1\nalways = \"close\"\natomic = \"query\"\nresources = [\"session\", 2]\n").unwrap();
         assert_eq!((read.name, read.always, read.atomic, read.resources), (None, Vec::new(), Vec::new(), Vec::new()));
+        assert!(read.atomic_wrong);
         assert_eq!(
             read.wrong,
             [
