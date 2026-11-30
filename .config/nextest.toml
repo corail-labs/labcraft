@@ -5,9 +5,27 @@
 [profile.default]
 slow-timeout = { period = "60s", terminate-after = 5 }
 
+# The tests that bound a duration from above, against a budget, one at a time. `cargo xtask test` runs them last, on
+# their own (`-E 'group(clock)'`), after every other test (`-E 'not group(clock)'`): `threads-required` keeps the other
+# tests out, not the windows, servers and processes that they leave closing, which took the processor while the clock
+# was read (#420). A test that only bounds a duration from below, or a wait that only turns a hang into a failure, far
+# above what it waits for, stays out. Each file named here checks that this filter still names its tests (`in_the_clock_group` of
+# `apps/labcraft/tests/common`).
+[test-groups]
+clock = { max-threads = 1 }
+
+[[profile.default.overrides]]
+filter = '''
+  (package(labcraft) & binary(timing))
+  | (package(labcraft) & binary(elsewhere) & test(=the_wait_does_not_start_again_for_the_other_windows))
+  | (package(labcraft) & binary(agents) & test(=a_wait_through_commands_execute_does_not_hold_the_window_and_an_agent_stops_its_own_run))
+  | (package(labcraft) & binary(session) & test(=a_new_run_shows_its_values_within_a_second_and_a_trace_draws_nothing_again))
+'''
+test-group = 'clock'
+
 # The tests of `apps/labcraft/tests/timing.rs` measure the clock: each runs alone, with every thread of the run, so that
-# no other test takes the processor meanwhile, and the time it measured is shown when it passes. A test of that file
-# checks that this filter still names it.
+# no other test takes the processor meanwhile, even in a run of every test at once, and the time it measured is shown
+# when it passes. A test of that file checks that this filter still names it.
 [[profile.default.overrides]]
 filter = 'package(labcraft) & binary(timing)'
 threads-required = 'num-test-threads'

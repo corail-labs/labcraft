@@ -304,6 +304,16 @@ fn a_wait_through_commands_execute_does_not_hold_the_window_and_an_agent_stops_i
     window.close();
 }
 
+/// The test above tells an answer within 2 s from one held until the wait of the agent ends: it runs last and alone
+/// (`.config/nextest.toml`).
+#[test]
+fn the_runner_runs_the_measured_answer_last_and_alone() {
+    common::in_the_clock_group(Some((
+        stringify!(a_wait_through_commands_execute_does_not_hold_the_window_and_an_agent_stops_its_own_run),
+        a_wait_through_commands_execute_does_not_hold_the_window_and_an_agent_stops_its_own_run,
+    )));
+}
+
 fn revision_of(path: &Path) -> String {
     labcraft_engine::revision(&std::fs::read(path).unwrap())
 }

@@ -30,3 +30,18 @@ impl Drop for Folder {
 
 pub const ONE: &str = "labcraft 1\n\nuse core\n\nfn main(x: f64) -> (y: f64) {\n    y = core.add(x, 1.0)\n}\n";
 pub const TWO: &str = "labcraft 1\n\nuse core\n\nfn main(x: f64) -> (y: f64) {\n    a = core.mul(x, 2.0)\n    y = core.add(a, 1.0)\n}\n";
+
+/// The test-group `clock` of `.config/nextest.toml`, which runs last and alone, names `test` of this binary, or the whole
+/// binary for `None`: renamed or moved, a test that bounds a duration from above would run beside the others again
+/// without a word from nextest (#420). The name comes with the function, so that renaming it does not build.
+pub fn in_the_clock_group(test: Option<(&str, fn())>) {
+    let config = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.config/nextest.toml")).unwrap();
+    let binary = format!("package({}) & binary({})", env!("CARGO_PKG_NAME"), env!("CARGO_CRATE_NAME"));
+    let clause = match test {
+        Some((name, _)) => format!("({binary} & test(={name}))"),
+        None => format!("({binary})"),
+    };
+    assert!(config.contains("clock = { max-threads = 1 }"), "`.config/nextest.toml` has no group `clock` of one thread");
+    let group = config.split("[[profile.default.overrides]]").find(|block| block.contains("test-group = 'clock'"));
+    assert!(group.is_some_and(|block| block.contains(&clause)), "the group `clock` of `.config/nextest.toml` has no `{clause}`");
+}

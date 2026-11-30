@@ -359,7 +359,9 @@ fn mcp_ends_when_the_window_closes() {
     // Stdin stays open: the process ends by itself.
     let _stdin = child.stdin.take();
     let mut ended = None;
-    for _ in 0..200 {
+    // Up to 30 s: the bound only tells an end from a wait for stdin, which never comes; a loaded machine can take
+    // seconds to end a process (#420).
+    for _ in 0..1200 {
         if let Some(status) = child.try_wait().unwrap() {
             ended = Some(status);
             break;

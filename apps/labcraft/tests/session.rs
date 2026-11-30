@@ -325,6 +325,15 @@ fn a_new_run_shows_its_values_within_a_second_and_a_trace_draws_nothing_again() 
     assert_eq!(session.snapshot().view.main.drawing_generation, drawn, "a trace is no program file");
 }
 
+/// The test above bounds the time to see a new run: it runs last and alone (`.config/nextest.toml`).
+#[test]
+fn the_runner_runs_the_measured_run_last_and_alone() {
+    common::in_the_clock_group(Some((
+        stringify!(a_new_run_shows_its_values_within_a_second_and_a_trace_draws_nothing_again),
+        a_new_run_shows_its_values_within_a_second_and_a_trace_draws_nothing_again,
+    )));
+}
+
 /// The session of a project on its thread, opened.
 pub fn spawn(folder: &Path, lib_paths: Vec<PathBuf>, style: Option<PathBuf>, new: bool) -> Handle {
     let opening = Opening {

@@ -31,7 +31,8 @@ commands:
   setup     installs what ci needs and is missing (the WASM target, wasm-bindgen-test-runner), saying each command;
             checks Python and, on Windows, the path of the repository
   lint      fmt --check, layers, licences, libs, codes, commands, assets, clean-room, clippy -D warnings
-  test      the tests of the workspace, through cargo-nextest when it is installed, then the doctests
+  test      the tests of the workspace, through cargo-nextest when it is installed (the test-group clock last, on its
+            own), then the doctests
   layers    a crate depends only on lower layers
   licences  no GPL, LGPL or AGPL dependency (D-23)
   libs      no crate of crates/ depends on libs/ or on a native crate of examples/, and none embeds their files but
@@ -131,13 +132,24 @@ fn lint() -> Result<(), String> {
 }
 
 /// cargo-nextest runs the test binaries side by side, where `cargo test` runs them one after the other; without it the
-/// gate still runs every test. nextest does not run doctests.
+/// gate still runs every test. The test-group `clock` of `.config/nextest.toml`, the tests that bound a duration from
+/// above, runs last and on its own, so that nothing an earlier test left closing takes the processor while they read the
+/// clock (#420); both runs go to the end, and the command says which failed. nextest does not run doctests.
 fn test() -> Result<(), String> {
     let nextest = cargo().args(["nextest", "--version"]).stdout(Stdio::null()).stderr(Stdio::null()).status();
     if !nextest.is_ok_and(|status| status.success()) {
         return run(&["test", "--locked", "--workspace"]);
     }
-    run(&["nextest", "run", "--locked", "--workspace", "--no-fail-fast"])?;
+    let runs = [("every test but the group `clock`", "not group(clock)"), ("the group `clock`, last and alone", "group(clock)")];
+    let failed: Vec<String> = runs
+        .into_iter()
+        .filter_map(|(what, filter)| {
+            run(&["nextest", "run", "--locked", "--workspace", "--no-fail-fast", "-E", filter]).err().map(|error| format!("{what}: {error}"))
+        })
+        .collect();
+    if !failed.is_empty() {
+        return Err(failed.join("\n"));
+    }
     run(&["test", "--locked", "--workspace", "--doc"])
 }
 

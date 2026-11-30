@@ -1,7 +1,8 @@
 //! The times of the viewer through its watchers and the thread of the session, without a window (scenario 6, point 3):
 //! a change to a new drawing within 200 ms *(proposed)*. They measure the clock, so they run alone: in a binary of their
 //! own, which `cargo test` runs apart since it runs one binary at a time, one test at a time (`ALONE`); under
-//! cargo-nextest, each with every thread of the run (`.config/nextest.toml`). Beside the other tests, on a runner of the
+//! cargo-nextest, each with every thread of the run, and in `cargo xtask test` after every other test, in the group
+//! `clock` (`.config/nextest.toml`). Beside the other tests, on a runner of the
 //! CI, they took 400 ms. A shared runner is still slow now and then, with no change of the code measured: each test
 //! meets the 200 ms in one of three attempts (`within_budget`), and its checks in every attempt.
 
@@ -28,10 +29,11 @@ const ATTEMPTS: usize = 3;
 /// The wait before an attempt after the first, so that it does not start in the same slow moment of the runner.
 const BETWEEN: Duration = Duration::from_secs(1);
 
-/// The filter of `.config/nextest.toml` names this binary: renamed or moved, the tests would run beside the others again
-/// without a word from nextest.
+/// The filters of `.config/nextest.toml` name this binary, alone and in the group `clock`, last: renamed or moved, the
+/// tests would run beside the others again without a word from nextest.
 #[test]
 fn the_runner_still_runs_these_tests_alone() {
+    common::in_the_clock_group(None);
     let config = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.config/nextest.toml")).unwrap();
     let filter = format!("filter = 'package({}) & binary({})'", env!("CARGO_PKG_NAME"), env!("CARGO_CRATE_NAME"));
     assert!(config.contains(&filter), "`.config/nextest.toml` has no `{filter}`");

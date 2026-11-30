@@ -541,6 +541,15 @@ fn the_wait_does_not_start_again_for_the_other_windows() {
     assert!(matches!(window_b.close().as_slice(), [Asks::Project { .. }]), "the other window was asked");
 }
 
+/// The test above tells 1.5 s from 2.5 s on the clock: it runs last and alone (`.config/nextest.toml`).
+#[test]
+fn the_runner_runs_the_measured_wait_last_and_alone() {
+    common::in_the_clock_group(Some((
+        stringify!(the_wait_does_not_start_again_for_the_other_windows),
+        the_wait_does_not_start_again_for_the_other_windows,
+    )));
+}
+
 /// A call of a tool before `initialize` is refused at once (decision of the owner on #303), and no window is asked for
 /// it; the `initialize` after it starts the question as usual.
 #[test]
