@@ -151,6 +151,13 @@ pub struct ReadFile {
     names: u64,
 }
 
+impl ReadFile {
+    /// What it declares, in the names of the interner that [`read_shipped`] froze; `None` when it did not read.
+    pub fn file(&self) -> Option<&labcraft_graph::File> {
+        self.read.as_ref()?.file.as_ref()
+    }
+}
+
 /// What the layers above read, so that they never resolve again.
 #[derive(Debug)]
 pub struct Checked {

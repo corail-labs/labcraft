@@ -8,6 +8,8 @@ use std::sync::{Arc, OnceLock};
 use labcraft_check::{Content, LibrarySource, Origin, ReadFile, SourceFile};
 use labcraft_types::{Frozen, Interner};
 
+use crate::functions::Entry;
+
 /// How a shipped file is named in reports and in the paths of commands.
 pub const PREFIX: &str = "<labcraft>/";
 
@@ -34,6 +36,8 @@ pub struct Shipped {
     libraries: Vec<ShippedLibrary>,
     /// Every file read once, at the first check, for this value and its clones (#431).
     read: Arc<OnceLock<ReadAll>>,
+    /// What `functions.list` gives of them, made once from `read` (#439).
+    entries: Arc<OnceLock<Vec<Entry>>>,
 }
 
 /// The files of the libraries, by library and by file in their order, as `check::read_shipped` read them.
@@ -55,7 +59,18 @@ impl Shipped {
             library.files.sort_by_key(|file| file.name);
             library.simulations.sort_by_key(|file| file.name);
         }
-        Shipped { libraries, read: Arc::default() }
+        Shipped { libraries, read: Arc::default(), entries: Arc::default() }
+    }
+
+    /// Each library with its files as they were read once, and a copy of the interner that made their names.
+    pub(crate) fn read_libraries(&self) -> (Interner, impl Iterator<Item = (&ShippedLibrary, &[Arc<ReadFile>])>) {
+        let read = self.read_all();
+        (read.names.copy(), self.libraries.iter().zip(read.files.iter().map(Vec::as_slice)))
+    }
+
+    /// The entries of `functions.list` for the shipped libraries, made at the first call for this value and its clones.
+    pub(crate) fn entries(&self) -> &[Entry] {
+        self.entries.get_or_init(|| crate::functions::shipped_entries(self))
     }
 
     /// The interner a check starts from, so that it takes the files of [`Shipped::source`] as they are already read.
@@ -148,6 +163,18 @@ mod tests {
         assert!(names.is_some());
         assert_eq!(clone.names().copied_from(), names);
         assert_ne!(Shipped::new(Vec::new()).names().copied_from(), names, "another value reads its own");
+    }
+
+    /// #439: `functions.list` makes the entries of the shipped libraries once for a value and its clones.
+    #[test]
+    fn the_entries_of_the_shipped_libraries_are_made_once() {
+        let file = ShippedFile { name: "open.lcf", bytes: b"labcraft 1\n\nfn open() -> () {}\n" };
+        let shipped = Shipped::new(vec![ShippedLibrary { name: "visa", manifest: "", files: vec![file], simulations: Vec::new() }]);
+        let clone = shipped.clone();
+        let entries = shipped.entries();
+        assert_eq!(entries.iter().map(|entry| entry.name.as_str()).collect::<Vec<_>>(), ["visa.open"]);
+        assert!(std::ptr::eq(entries, shipped.entries()), "made once");
+        assert!(std::ptr::eq(entries, clone.entries()), "and once for its clones");
     }
 
     /// The checks of a session and of a drawing start from the names of [`Shipped`], or they would read its files again.

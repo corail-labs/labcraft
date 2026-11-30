@@ -17,6 +17,11 @@ fn repository() -> PathBuf {
 
 /// A session on `examples/`, on a thread as large as the work needs, as the apps run it.
 fn on_examples<T: Send>(work: impl FnOnce(&mut Session) -> T + Send) -> T {
+    on_examples_with(Limits::default(), work)
+}
+
+/// [`on_examples`], with the limits of a user.
+fn on_examples_with<T: Send>(limits: Limits, work: impl FnOnce(&mut Session) -> T + Send) -> T {
     std::thread::scope(|scope| {
         std::thread::Builder::new()
             .stack_size(labcraft_format::STACK_SIZE)
@@ -24,7 +29,7 @@ fn on_examples<T: Send>(work: impl FnOnce(&mut Session) -> T + Send) -> T {
                 let config = Config {
                     root: repository().join("examples"),
                     lib_paths: Vec::new(),
-                    limits: Limits::default(),
+                    limits,
                     shipped: labcraft_cli::shipped(),
                     natives: labcraft_libs::natives(),
                     clock: Arc::new(labcraft_engine::Still),
@@ -51,6 +56,21 @@ fn library_check_gives_what_labcraft_cli_check_json_gives() {
     let from_the_session = on_examples(|session| ok(session, "library.check", json!({})));
     assert_eq!(from_the_session, from_the_command_line);
     assert_eq!(from_the_session["status"], "ok", "{from_the_session}");
+}
+
+/// #439: a shipped file is read with the limits that `check` gives it, not those of the user. `libs/visa/open.lcf` is
+/// larger than 1 KiB, and `visa.open` is still listed, as `check` still accepts a
+/// call to it; the entries of `visa` are those of a session with the default limits.
+#[test]
+fn functions_list_gives_the_shipped_libraries_whatever_the_limits_of_the_user() {
+    let open = std::fs::metadata(repository().join("libs").join("visa").join("open.lcf")).unwrap().len();
+    let mut limits = Limits::default();
+    limits.max_file_size = 1024;
+    assert!(open > limits.max_file_size, "open.lcf is {open} bytes");
+    let listed = on_examples_with(limits, |session| ok(session, "functions.list", json!({ "library": "visa" })));
+    let names: Vec<&str> = listed["entries"].as_array().unwrap().iter().filter_map(|entry| entry["name"].as_str()).collect();
+    assert!(names.contains(&"visa.open"), "{names:?}");
+    assert_eq!(listed, on_examples(|session| ok(session, "functions.list", json!({ "library": "visa" }))));
 }
 
 #[test]

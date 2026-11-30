@@ -7,13 +7,14 @@ use std::collections::HashMap;
 use labcraft_check::manifest::Manifest;
 use labcraft_check::primitives::{PRIMITIVES, ParamKind, Primitive, PrimitiveLibrary, PrimitiveOutput, PrimitiveParam, PrimitiveTy, Variables};
 use labcraft_graph::{Attached, CommentKind, Decl, File, Generic, NamedType, Param, Path as NamePath, TypeExpr};
+use labcraft_types::Interner;
 use labcraft_types::listing::{Slot, SlotFit, Typed, VariantSlots};
-use labcraft_types::{Interner, Limits};
 use serde_json::{Value, json};
 
 use crate::error::CommandError;
 use crate::params::Params;
 use crate::session::Session;
+use crate::shipped::Shipped;
 
 /// At most this many entries *(proposed)*, primitives and shipped libraries first.
 pub const MAX_ENTRIES: usize = 1000;
@@ -25,15 +26,23 @@ pub const MAX_TYPED: usize = 64 * 1024;
 /// An array of a type variable is an `array` in at most this many arrays *(proposed)*; in more, a `shape`.
 const MAX_ARRAYS: usize = 16;
 
-struct Entry {
+#[derive(Clone)]
+pub(crate) struct Entry {
     library: String,
-    name: String,
+    pub(crate) name: String,
     kind: &'static str,
     signature: String,
     always: bool,
     categories: Vec<String>,
     doc: Vec<String>,
     typed: Typed,
+}
+
+/// Its name only: [`Shipped`] keeps every entry of the shipped libraries, and its `Debug` should not print them all.
+impl std::fmt::Debug for Entry {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Entry").field("name", &self.name).finish_non_exhaustive()
+    }
 }
 
 /// The categories of the errors that a primitive can make itself (spec, appendix A and 7.2).
@@ -486,14 +495,15 @@ fn entries_of(library: &str, files: &[&File], names: &mut Interner, manifest: Op
     entries
 }
 
-/// The shipped libraries, each file read alone, as `check` reads a dependency for its declarations.
-fn shipped_entries(session: &Session, limits: &Limits) -> Vec<Entry> {
+/// The shipped libraries, from their files as the checks of the session take them: read once, with the limits that
+/// `check` gives a shipped file, not those of the user (#439). [`Shipped::entries`] keeps them. A file that did not read
+/// lists nothing: `check` says why on it.
+pub(crate) fn shipped_entries(shipped: &Shipped) -> Vec<Entry> {
+    let (mut names, libraries) = shipped.read_libraries();
     let mut entries = Vec::new();
-    for library in session.config.shipped.libraries() {
-        let mut names = Interner::new();
-        let files: Vec<File> = library.files.iter().filter_map(|file| labcraft_format::read(file.bytes, &mut names, limits).file).collect();
+    for (library, read) in libraries {
+        let files: Vec<&File> = read.iter().filter_map(|file| file.file()).collect();
         let manifest = Manifest::parse(library.manifest).ok();
-        let files: Vec<&File> = files.iter().collect();
         entries.extend(entries_of(library.name, &files, &mut names, manifest.as_ref()));
     }
     entries
@@ -525,7 +535,6 @@ pub fn list(session: &mut Session, params: &Params) -> Result<Value, CommandErro
     let library = params.str("library");
     let filter = params.str("filter").unwrap_or_default();
     let docs = params.bool("docs");
-    let limits = session.config.limits.clone();
     let primitives = PRIMITIVES.iter().map(|primitive| Entry {
         library: primitive.library.as_str().to_owned(),
         name: format!("{}.{}", primitive.library.as_str(), primitive.name),
@@ -537,7 +546,7 @@ pub fn list(session: &mut Session, params: &Params) -> Result<Value, CommandErro
         typed: primitive_typed(primitive),
     });
     let mut all: Vec<Entry> = primitives.collect();
-    all.extend(shipped_entries(session, &limits));
+    all.extend(session.config.shipped.entries().iter().cloned());
     let (project, replaced) = project_entries(session)?;
     // A primitive added after M0 gives way to a library of its name, of the project or of a `--lib-path` (docs/cli.md,
     // section 3, rule 1); the entries of that library come after.
