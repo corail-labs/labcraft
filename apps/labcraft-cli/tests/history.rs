@@ -1,5 +1,5 @@
-//! The history of a session on the disk (commands.md 9.1, architecture 12.5): what `Memory`, whose names are compared
-//! exactly, cannot show. Expected values are written by hand.
+//! The history of a session on the disk (commands.md 9.1, architecture 12.5), and the names of its folders: what
+//! `Memory`, whose names are compared exactly, cannot show. Expected values are written by hand.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -78,6 +78,23 @@ fn a_rename_of_the_case_alone_is_undone_and_redone() {
         assert!(listed["steps"].as_array().unwrap().iter().all(|step| step["author"] == "user"), "no external write: {listed}");
     });
     assert_eq!(fs::read_to_string(root.join("gain.lcf")).unwrap(), GAIN);
+}
+
+/// On a file system that compares names without their case, `TOOLS/time.lcf` is a file of the library `tools`, whose
+/// `a.lcf` imports `time`: `function.create` refuses it with `name.taken` (R-1, commands.md 6.7) and writes nothing.
+/// Elsewhere `TOOLS` is another folder, and there is nothing to show.
+#[test]
+fn a_folder_written_in_another_case_is_the_same_library() {
+    let root = folder("library-case");
+    fs::create_dir(root.join("tools")).unwrap();
+    let waits = "labcraft 1\n\nuse time\n\nfn a(err: error = none) -> (err: error) {\n    err = time.wait(1 s, err: err)\n}\n";
+    fs::write(root.join("tools").join("a.lcf"), waits).unwrap();
+    if !root.join("TOOLS").exists() {
+        return;
+    }
+    let refused = on(&root, |session| session.execute("function.create", &json!({ "path": "TOOLS/time.lcf" })).unwrap_err());
+    assert_eq!((refused.code, refused.parameter.as_deref()), ("name.taken", Some("path")), "{}", refused.message);
+    assert_eq!(names(&root.join("tools")), ["a.lcf"]);
 }
 
 /// Headless, with no watch of the files: a write by another program is a step at the next command, and undo gives the

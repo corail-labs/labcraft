@@ -896,31 +896,64 @@ fn the_error_chain_becomes_err_and_a_taken_name_is_refused() {
     assert!(made.starts_with("labcraft 1\n\nuse core\n\nfn plus_one(a: f64) -> (y: f64) {\n    y = core.add(a, 1.0)\n}\n"), "{made}");
 }
 
+/// A function of `v`, with nothing to import, from which a node is extracted.
+const ADDS: &str = "labcraft 1\n\nuse core\n\nfn v(x: f64) -> (y: f64) {\n    y = core.add(x, 1.0)\n}\n";
+
+/// In the library of `folder` (`""`, the root, or `tools/`), which holds `v.lcf` and `f.lcf`: a node of `v` extracted
+/// as `name`, a new function `name` and `f` renamed `name` are each `name.taken`, and nothing is written.
+#[track_caller]
+fn taken_by_an_import(session: &mut Session, memory: &Memory, folder: &str, name: &str) {
+    let user = Author::User;
+    let (v, f) = (format!("/p/{folder}v.lcf"), format!("/p/{folder}f.lcf"));
+    let before = (text(memory, &v), text(memory, &f));
+    let extracted = refused(session, &user, "function.extract", json!({ "file": format!("{folder}v.lcf"), "nodes": ["y"], "name": name }));
+    assert_eq!((extracted.code, extracted.parameter.as_deref()), ("name.taken", Some("name")), "{}", extracted.message);
+    let created = refused(session, &user, "function.create", json!({ "path": format!("{folder}{name}.lcf") }));
+    assert_eq!((created.code, created.parameter.as_deref()), ("name.taken", Some("path")), "{}", created.message);
+    let renamed = refused(session, &user, "function.rename", json!({ "file": format!("{folder}f.lcf"), "name": name }));
+    assert_eq!((renamed.code, renamed.parameter.as_deref()), ("name.taken", Some("name")), "{}", renamed.message);
+    // One message for the three, as R-1 gives one reason.
+    assert_eq!((&extracted.message, &created.message), (&renamed.message, &renamed.message));
+    assert_eq!(memory.get(format!("/p/{folder}{name}.lcf")), None);
+    assert_eq!((text(memory, &v), text(memory, &f)), before);
+}
+
 /// A function cannot bear the name of a library that any file of its library imports (R-1, #339): `u.lcf` imports
 /// `time`, so no function of the root may be named `time`, whether extracted, created or renamed; nothing is written. The
 /// folder `tools` is a library of its own, whose files import nothing: there the name is free.
 #[test]
 fn a_name_that_another_file_of_the_library_imports_is_taken() {
     let (mut session, memory) = called();
-    let waits = "labcraft 1\n\nuse time\n\nfn u(err: error = none) -> (err: error) {\n    err = time.wait(1 s, err: err)\n}\n";
-    memory.put("/p/u.lcf", waits);
-    let adds = "labcraft 1\n\nuse core\n\nfn v(x: f64) -> (y: f64) {\n    y = core.add(x, 1.0)\n}\n";
-    memory.put("/p/v.lcf", adds);
-    let user = Author::User;
-    let extracted = refused(&mut session, &user, "function.extract", json!({ "file": "v.lcf", "nodes": ["y"], "name": "time" }));
-    assert_eq!((extracted.code, extracted.parameter.as_deref()), ("name.taken", Some("name")));
-    let created = refused(&mut session, &user, "function.create", json!({ "path": "time.lcf" }));
-    assert_eq!((created.code, created.parameter.as_deref()), ("name.taken", Some("path")));
-    let renamed = refused(&mut session, &user, "function.rename", json!({ "file": "f.lcf", "name": "time" }));
-    assert_eq!((renamed.code, renamed.parameter.as_deref()), ("name.taken", Some("name")));
-    assert_eq!(memory.get("/p/time.lcf"), None);
-    assert_eq!(
-        (text(&memory, "/p/v.lcf"), text(&memory, "/p/f.lcf"), text(&memory, "/p/main.lcf")),
-        (adds.to_owned(), CALLED.to_owned(), CALLER.to_owned())
-    );
-    // Another library: the name is free.
+    memory.put("/p/u.lcf", "labcraft 1\n\nuse time\n\nfn u(err: error = none) -> (err: error) {\n    err = time.wait(1 s, err: err)\n}\n");
+    memory.put("/p/v.lcf", ADDS);
+    taken_by_an_import(&mut session, &memory, "", "time");
+    assert_eq!(text(&memory, "/p/main.lcf"), CALLER);
     ok(&mut session, "function.create", json!({ "path": "tools/time.lcf" }));
     assert_eq!(text(&memory, "/p/tools/time.lcf"), "labcraft 1\n\nfn time() -> () {}\n");
+}
+
+/// The same inside a sub-library, whose own file `a.lcf` imports `time` (R-1): the root, whose files import nothing, is
+/// another library, where the name is free.
+#[test]
+fn a_name_that_a_file_of_a_sub_library_imports_is_taken_there_alone() {
+    let (mut session, memory) = called();
+    memory.put("/p/tools/a.lcf", "labcraft 1\n\nuse time\n\nfn a(err: error = none) -> (err: error) {\n    err = time.wait(1 s, err: err)\n}\n");
+    memory.put("/p/tools/v.lcf", ADDS);
+    memory.put("/p/tools/f.lcf", CALLED);
+    taken_by_an_import(&mut session, &memory, "tools/", "time");
+    ok(&mut session, "function.create", json!({ "path": "time.lcf" }));
+    assert_eq!(text(&memory, "/p/time.lcf"), "labcraft 1\n\nfn time() -> () {}\n");
+}
+
+/// Names are compared normalized (R-20): `use café`, written composed (NFC), takes `café` written decomposed (NFD), an
+/// `e` and a combining acute accent, which is the same name.
+#[test]
+fn a_name_that_a_file_imports_is_taken_whatever_its_normalization() {
+    let (mut session, memory) = called();
+    memory.put("/p/caf\u{e9}/x.lcf", "labcraft 1\n\nfn x() -> () {}\n");
+    memory.put("/p/u.lcf", "labcraft 1\n\nuse caf\u{e9}\n\nfn u() -> () {}\n");
+    memory.put("/p/v.lcf", ADDS);
+    taken_by_an_import(&mut session, &memory, "", "cafe\u{301}");
 }
 
 /// A project of `f` and a caller `main`, which names the input `gain` of `f`.

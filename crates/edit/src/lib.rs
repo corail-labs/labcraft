@@ -21,7 +21,7 @@
 )]
 #![forbid(unsafe_code)]
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use labcraft_types::{Diagnostic, Limits};
 
@@ -661,13 +661,19 @@ pub trait Judge {
         None
     }
 
-    /// The libraries that the files of the library of `file` import, each by the first name of its `use` (`a` for
-    /// `use a.b`): a function or a type of that library cannot bear one of them (R-1). `file`, as the project shows its
-    /// path, need not exist yet: its folder is its library.
-    fn library_imports(&self, file: &str) -> BTreeSet<String> {
-        let _ = file;
-        BTreeSet::new()
+    /// Whether a file of the library of `file` imports a library `name`, by the first name of its `use` (`a` for `use
+    /// a.b`), the names compared normalized (R-20): a function or a type of that library cannot bear it (R-1). `file`, as
+    /// the project shows its path, need not exist yet: its folder is its library, as the file system names it.
+    fn imports_library(&self, file: &str, name: &str) -> bool {
+        let _ = (file, name);
+        false
     }
+}
+
+/// `name.taken` of `parameter`: a function cannot bear the name of a library that a file of its library imports (R-1).
+pub fn imported_name(name: &str, parameter: &'static str) -> EditError {
+    EditError::new("name.taken", format!("`{}` is the name of a library that a file of the library imports: choose another name", cut(name)))
+        .of(parameter)
 }
 
 /// The type of a value, as far as a structure needs it (commands.md 9.6), and as the check writes it (`f64[V]`).

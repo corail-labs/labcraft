@@ -754,19 +754,21 @@ impl Judge for SessionJudge<'_> {
             .map(|found| found.shown.clone())
     }
 
-    fn library_imports(&self, file: &str) -> BTreeSet<String> {
-        // A library is a folder.
-        fn folder(shown: &str) -> &str {
-            shown.rsplit_once('/').map_or("", |(folder, _)| folder)
-        }
-        let Some((checked, names)) = self.checked() else { return BTreeSet::new() };
+    fn imports_library(&self, file: &str, name: &str) -> bool {
+        // A library is a folder, as the system names it: where names are compared without their case, `TOOLS/f.lcf`,
+        // which does not exist yet, is of the library `tools`. A folder that does not exist holds no file.
+        let root = &self.session.root;
+        let Some(Ok(real)) = root.join(file).parent().map(|folder| self.session.ws.canonicalize(folder)) else { return false };
+        let Ok(within) = real.strip_prefix(root) else { return false };
+        let library = within.components().map(|part| part.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/");
+        let Some((checked, names)) = self.checked() else { return false };
+        let name = labcraft_types::normalize(name);
         checked
             .files
             .iter()
-            .filter(|found| folder(&found.shown) == folder(file))
+            .filter(|found| found.shown.rsplit_once('/').map_or("", |(folder, _)| folder) == library)
             .flat_map(|found| &found.file.uses)
-            .map(|used| names.resolve(used.path.first).to_owned())
-            .collect()
+            .any(|used| names.resolve(used.path.first) == name)
     }
 
     fn errors(&self, file: &str, text: &str) -> Vec<Diagnostic> {
@@ -1106,11 +1108,10 @@ pub(crate) fn create_function(session: &mut Session, author: &Author, command: &
     let imported = {
         let kept = session.kept_root().ok_or_else(|| CommandError::internal("the check of the root is not kept"))?;
         let memory = BTreeMap::new();
-        SessionJudge { session, kept: &kept.checked, memory: &memory, typed: Default::default() }.library_imports(&shown).contains(&name)
+        SessionJudge { session, kept: &kept.checked, memory: &memory, typed: Default::default() }.imports_library(&shown, &name)
     };
     if imported {
-        let message = format!("`{name}` is the name of a library that a file of the library imports: a function cannot bear it (R-1)");
-        return Err(CommandError::of("name.taken", "path", message));
+        return Err(command_error(labcraft_edit::imported_name(&name, "path")));
     }
     if text.len() as u64 > session.config.limits.max_file_size {
         return Err(CommandError::of("file.too_large", "doc", "the new function would be over the limit of `--max-file-size`"));

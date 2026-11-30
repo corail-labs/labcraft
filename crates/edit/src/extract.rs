@@ -213,19 +213,15 @@ fn rename_items(items: &mut [(labcraft_graph::LayoutItem, bool)], from: Name, to
 /// `name.taken`.
 fn refuse_taken(edit: &Edit, judge: &dyn Judge, path: &str, name: &str) -> Result<(), EditError> {
     let taken_by_callable = matches!(judge.callable(path, name), Lookup::Found(found) if matches!(found.kind, Kind::Function | Kind::Struct));
-    let library = edit.file.uses.iter().any(|used| edit.text(used.path.rest.last().copied().unwrap_or(used.path.first)) == name)
-        || judge.library_imports(path).contains(name);
+    let library = edit.file.uses.iter().any(|used| edit.text(used.path.rest.last().copied().unwrap_or(used.path.first)) == name);
+    if library || judge.imports_library(path, name) {
+        return Err(crate::imported_name(name, "name"));
+    }
     let function = edit.body_function()?;
     let value = scope::values(function).iter().any(|value| edit.text(value.name) == name)
         || function.signature.generics.iter().any(|generic| edit.text(generic.name) == name);
-    if taken_by_callable || judge.type_file(path, name).is_some() || library || value {
-        let what = if library {
-            "a library that a file of the library imports"
-        } else if value {
-            "a value of the function"
-        } else {
-            "a function or a type of the library"
-        };
+    if taken_by_callable || judge.type_file(path, name).is_some() || value {
+        let what = if value { "a value of the function" } else { "a function or a type of the library" };
         return Err(EditError::new("name.taken", format!("`{name}` is the name of {what}: choose another name")).of("name"));
     }
     Ok(())
