@@ -1,0 +1,107 @@
+{
+  "how": "latency.toml gives SIM::DMM0 a latency of 10 ms per command, the quantity `voltage` at 230.0 with no noise, read by `MEAS:VOLT:DC?`, and `FOO?` in `faults.timeout` (simulation.md 2, 3, 5). `visa.open` sends no command and takes no time, and its session keeps the timeout of 2 s for each read (libs/visa/README.md, Sessions; libs/visa/sim/open.lcf). `visa.query` is marked `atomic` in the manifest of `visa` (libs/visa/labcraft.toml; libs/visa/README.md, What `visa` guarantees), a function written in LabCraft, a `visa.write` then a `visa.read` (libs/visa/query.lcf), that receives a `visa.Session`, whose variant `Simulated` holds the handle `visa.sim.instrument` (spec 8.1, What it holds). Its calls `a` and `b` are both ready at 0 ms, and `a` comes first: the canonical order puts the ordinary line `a` before `b`, by name (spec 5.2, Algorithm; spec 8, Global order); `a` takes the lock of the handle, and `b`, an atomic call of another branch that would take it, waits (spec 8.1, Who waits). The write of `FOO?` is handled at 10 ms, after its latency, and gets no answer (simulation.md 4 point 1), so the read of `a` waits the timeout of the session from 10 ms and fails at 2010 ms with `io.timeout`, code -1073807339 (simulation.md 4, Answers and reads, and 6), made by the native `visa.sim.read_until` at the node `d` of `visa.read`, line 35 of `<labcraft>/visa/read.lcf`, the node of the call that failed (commands.md 5, 8, node). Its arm `code -1073807339 (t) => yield t`, the most specific, passes it on unchanged, and the arm `_(f)` gives the text `\"\"` (libs/visa/read.lcf; spec 7.3). Its callers, innermost first: `answer`, line 10 of `<labcraft>/visa/query.lcf`, then `a`, line 9 of two_queries.lcf, a path from the root of the project (commands.md 2, 5; cli.md 1, Paths in reports). The body of `a` ends at 2010 ms with that error on its outputs and releases the lock, which passes at once to `b` (spec 8.1, Released at the end of the body, At its release the lock passes at once). The instrument has been free since 10 ms and holds no answer, so nothing is discarded; `MEAS:VOLT:DC?` is handled at 2020 ms and answers 230.0 with 6 decimals, `230.000000`, which the read takes at once and gives without its `\\n` (simulation.md 3, 4 points 4, One command at a time; libs/visa/read.lcf). `errors.merge(ea, eb)` makes the timeout the main error, with `others` empty since `eb` is `none` (spec 7.4). `visa.close(sa, err: both)` runs after it, at 2020 ms: its `visa.sim.close` is `always`, closes the instrument and gives the error it received (libs/visa/close.lcf; spec 7.2), so `err` holds the timeout, the status is `error` and `error` repeats it (spec 7.5, 8.2; commands.md 7). The close takes no time, so the run ends at 2020 ms, with the one instrument opened closed. Each command is listed at the time the instrument handled it, the query never answered with the answer `null` (commands.md 7). `a` and `b` receive the session `s` with no dependency path between them, and `atomic` does not order, so `check` gives the warning `LC4102` once, on `s`; `sa` continues `s` into `visa.close`, which depends on `a` through `sa` and on `b` through `both`, so nothing else counts; every `err` output of a call is read, so no `LC4101` (spec 5.3, 7.5, 8.1, It does not order, Warning at edit time, What continues a resource; cli.md 5, LC4101, LC4102).",
+  "status": "error",
+  "outputs": [
+    {
+      "name": "first",
+      "type": "string",
+      "value": ""
+    },
+    {
+      "name": "second",
+      "type": "string",
+      "value": "230.000000"
+    },
+    {
+      "name": "err",
+      "type": "error",
+      "value": {
+        "category": "io.timeout",
+        "code": -1073807339,
+        "origin": {
+          "function": "visa.read",
+          "node": "d",
+          "file": "<labcraft>/visa/read.lcf",
+          "line": 35,
+          "callers": [
+            {
+              "function": "visa.query",
+              "node": "answer",
+              "file": "<labcraft>/visa/query.lcf",
+              "line": 10
+            },
+            {
+              "function": "two_queries",
+              "node": "a",
+              "file": "tests/acceptance/runs/atomic-visa-query-an-error-releases-the-lock/two_queries.lcf",
+              "line": 9
+            }
+          ]
+        },
+        "others": []
+      }
+    }
+  ],
+  "error": {
+    "category": "io.timeout",
+    "code": -1073807339,
+    "origin": {
+      "function": "visa.read",
+      "node": "d",
+      "file": "<labcraft>/visa/read.lcf",
+      "line": 35,
+      "callers": [
+        {
+          "function": "visa.query",
+          "node": "answer",
+          "file": "<labcraft>/visa/query.lcf",
+          "line": 10
+        },
+        {
+          "function": "two_queries",
+          "node": "a",
+          "file": "tests/acceptance/runs/atomic-visa-query-an-error-releases-the-lock/two_queries.lcf",
+          "line": 9
+        }
+      ]
+    },
+    "others": []
+  },
+  "clock": {
+    "simulated_ms": 2020.0
+  },
+  "resources": {
+    "opened": 1,
+    "open": [],
+    "leaked": []
+  },
+  "instruments": [
+    {
+      "resource": "SIM::DMM0",
+      "commands": [
+        {
+          "t_ms": 10.0,
+          "sent": "FOO?",
+          "answer": null
+        },
+        {
+          "t_ms": 2020.0,
+          "sent": "MEAS:VOLT:DC?",
+          "answer": "230.000000"
+        }
+      ]
+    }
+  ],
+  "check": {
+    "summary": {
+      "errors": 0,
+      "warnings": 1
+    },
+    "diagnostics": [
+      {
+        "code": "LC4102",
+        "severity": "warning"
+      }
+    ]
+  }
+}

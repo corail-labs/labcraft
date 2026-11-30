@@ -31,8 +31,8 @@ the new primitives (`bytes`, the bitwise operations) are in the spec, appendix A
 - **`visa` is written in LabCraft too** (decision of the owner, 2026-11-24): it is no transport but a way to name
   instruments, which resolves a name and calls `net`, `serial`, or its sub-library `visa.sim` for the simulated
   instruments ([libs/visa](../libs/visa/README.md)). What that costs is written there: a session becomes the enum
-  `visa.Session`, and `visa.query`, a write and then a read, is atomic only when the program orders the calls on its
-  session (section 7).
+  `visa.Session`, and `visa.query`, a write and then a read, is marked `atomic` so that it holds its session from the one
+  to the other (section 7).
 
 ## 2. Endpoints
 
@@ -308,8 +308,8 @@ response_hex = "0001 0000 0007 01 03 04 00e6 0019"
   connection, so a write from another branch waits for it. A simulated instrument handles one command at a time,
   whichever session sends it, and a read waiting on one session does not hold it (libs/visa/simulation.md, section 4). Reading and writing one connection from two branches at once
   comes with the events of M2 *(proposed)*. A function written in LabCraft over a transport is atomic only per call of
-  the transport: `visa.query` and `scpi.query_f64` are, when the program orders the calls on their session, which the
-  warning of spec 8.1 asks, until functions marked `atomic` (decision of the owner, 2026-11-26); holding a resource
+  the transport, unless its library marks it `atomic` (spec 8.1; decision of the owner, 2026-11-26): `visa.query` and
+  the functions of `scpi` are marked, so the runtime holds their session for their whole body; holding a resource
   across several drawn calls comes with the access structure of release 0.7.0 (Q-19; libs/visa, "What `visa`
   guarantees").
 - **After an abort or a fault**, the runtime has each library release what the run opened (spec 8.2): connections
@@ -390,8 +390,8 @@ simulation files (the `Text` view is enough), and reading a file into a declared
 Q-15), which needs the generics of M2.
 
 **`visa` in LabCraft from 0.5.0** (decision of the owner, 2026-11-24, which replaces that of 2026-11-19 to weigh it
-after M2). What stopped it is answered in [libs/visa](../libs/visa/README.md): `visa.query` is atomic only when the
-program orders the calls on its session, until functions marked `atomic` (decision of the owner, 2026-11-26), and
+after M2). What stopped it is answered in [libs/visa](../libs/visa/README.md): `visa.query` is marked `atomic`, so the
+runtime holds its session from its write to its read (spec 8.1; decision of the owner, 2026-11-26), and
 holding a session across several drawn calls comes with the access structure of 0.7.0 (Q-19); the simulated instruments keep their
 commands and answers in the report, since `visa.sim` is their transport; and `visa` makes the codes of VISA again in
 LabCraft from the errors of `net` and `serial`. A later form of VISA name (VXI-11, HiSLIP, USBTMC over a `usb`

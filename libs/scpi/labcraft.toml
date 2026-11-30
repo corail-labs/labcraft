@@ -1,8 +1,18 @@
-# The SCPI library shipped with LabCraft, written in LabCraft over `visa`.
+# The SCPI library shipped with LabCraft, written in LabCraft over `visa`. Each of its functions writes then reads, and
+# is `atomic`: it holds its session for its whole body (spec 8.1).
 name = "scpi"
 version = "0.1.0"
 description = "Queries and the error queue of SCPI instruments"
 dependencies = ["visa"]
 always = []
+atomic = [
+    "check_errors",
+    "event_status",
+    "query_block",
+    "query_f64",
+    "query_i32",
+    "status_byte",
+    "wait_complete",
+]
 resources = []
 categories = ["scpi.instrument_error", "scpi.unexpected_response"]

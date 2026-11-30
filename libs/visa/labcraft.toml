@@ -1,11 +1,13 @@
 # The VISA library shipped with LabCraft, written in LabCraft over net, serial and its sub-library visa.sim (0.5.0,
 # libs/visa/README.md); only visa.resolve is native, in its Rust crate. Its sessions hold the resources of their
-# transports, whose close is `always`: it marks no function `always` and declares no resource.
+# transports, whose close is `always`: it marks no function `always` and declares no resource. `query` is `atomic`: it
+# holds its session from its write to its read (spec 8.1).
 name = "visa"
 version = "0.1.0"
 description = "Sessions on instruments over TCP, serial ports and the simulated instruments of a simulation file"
 dependencies = ["net", "serial", "visa.sim"]
 always = []
+atomic = ["query"]
 resources = []
 categories = [
     "io.closed",

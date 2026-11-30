@@ -1,0 +1,18 @@
+labcraft 1
+
+use errors
+use visa
+
+/// Two `visa.query` on one session that nothing orders, then the error queue of the instrument.
+fn two_queries(err: error = none) -> (voltage: string, current: string, queue: string, err: error) {
+    s, e1 = visa.open("SIM::DMM0", timeout: 2 s, err: err)
+    a, sa, ea = visa.query(s, "MEAS:VOLT:DC?", err: e1)
+    b, _, eb = visa.query(s, "MEAS:CURR:DC?", err: e1)
+    both = errors.merge(ea, eb)
+    q, s2, e2 = visa.query(sa, "SYST:ERR?", err: both)
+    e3 = visa.close(s2, err: e2)
+    voltage = a
+    current = b
+    queue = q
+    err = e3
+}

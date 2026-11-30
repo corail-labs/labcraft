@@ -1,0 +1,5 @@
+{
+  "function": "two_queries",
+  "folder": "tests/acceptance/runs/atomic-visa-query-two-branches",
+  "sim": "tests/acceptance/runs/atomic-visa-query-two-branches/latency.toml"
+}

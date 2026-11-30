@@ -1,0 +1,5 @@
+{
+  "function": "measure",
+  "folder": "tests/acceptance/runs/atomic-scpi-query-f64-re-entrant",
+  "sim": "tests/acceptance/runs/atomic-scpi-query-f64-re-entrant/latency.toml"
+}

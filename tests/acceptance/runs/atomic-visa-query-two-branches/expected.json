@@ -1,0 +1,68 @@
+{
+  "how": "latency.toml gives SIM::DMM0 a latency of 10 ms per command and no noise: `MEAS:VOLT:DC?` reads 230.0 and `MEAS:CURR:DC?` 2.0, answered with 6 decimals, `230.000000` and `2.000000` (simulation.md 2, 3, 4 point 4). `visa.open` sends no command and takes no time (libs/visa/open.lcf; simulation.md 2, `latency_ms` is per command). `visa.query` is marked `atomic` in the manifest of `visa` (libs/visa/labcraft.toml; libs/visa/README.md, What `visa` guarantees), a function written in LabCraft, a `visa.write` then a `visa.read` (libs/visa/query.lcf), that receives a `visa.Session`, the variant `Simulated` holding the handle `visa.sim.instrument` (spec 8.1, What it holds). Its calls `a` and `b` are both ready at 0 ms; `a` comes first in the global order, since the canonical order puts the ordinary line `a` before `b`, by name (spec 5.2, Algorithm; spec 8, Global order), so `a` takes the lock of the handle and `b`, an atomic call of another branch that would take it, waits (spec 8.1, Who waits). The write of `a` is handled at 10 ms, after its latency, and its read takes the answer waiting at once (simulation.md 4, Answers and reads; libs/visa/README.md, `visa.sim`); the body of `a` ends at 10 ms and the lock passes at once to `b` (spec 8.1, Released at the end of the body, At its release the lock passes at once). The write of `b` is handled at 20 ms, the instrument free since 10 ms (simulation.md 4, One command at a time), and no command came between the write and the read of `a`, so no answer is discarded and no `-410` enters the queue (simulation.md 4). `errors.merge` of two `none` is `none` (spec 7.4); `visa.query(sa, \"SYST:ERR?\")` waits for it, takes the free lock at 20 ms, and is handled at 30 ms: the queue is empty, so `0,\"No error\"` (simulation.md 4 point 3). `visa.read` gives each answer without its `\\n` (libs/visa/read.lcf). `visa.close` takes no time and gives `none`, so `err` is `null`, the status `ok`, the one instrument opened is closed, and the run ends at 30 ms (spec 7.2, 8.2; commands.md 5, 7). Each command is listed at the time the instrument handled it, after its latency, as it read it (commands.md 7). `a` and `b` receive the session `s` with no dependency path between them, and `atomic` does not order, so `check` gives the warning `LC4102` once, on the resource `s`; `q` depends on `b` through `both` and on `a` through `sa`, and `e3` on `q`, so nothing else counts; every `err` output is read, so no `LC4101` (spec 8.1, It does not order, Warning at edit time; spec 7.5; cli.md 5, LC4101, LC4102).",
+  "status": "ok",
+  "outputs": [
+    {
+      "name": "voltage",
+      "type": "string",
+      "value": "230.000000"
+    },
+    {
+      "name": "current",
+      "type": "string",
+      "value": "2.000000"
+    },
+    {
+      "name": "queue",
+      "type": "string",
+      "value": "0,\"No error\""
+    },
+    {
+      "name": "err",
+      "type": "error",
+      "value": null
+    }
+  ],
+  "clock": {
+    "simulated_ms": 30.0
+  },
+  "resources": {
+    "opened": 1,
+    "open": [],
+    "leaked": []
+  },
+  "instruments": [
+    {
+      "resource": "SIM::DMM0",
+      "commands": [
+        {
+          "t_ms": 10.0,
+          "sent": "MEAS:VOLT:DC?",
+          "answer": "230.000000"
+        },
+        {
+          "t_ms": 20.0,
+          "sent": "MEAS:CURR:DC?",
+          "answer": "2.000000"
+        },
+        {
+          "t_ms": 30.0,
+          "sent": "SYST:ERR?",
+          "answer": "0,\"No error\""
+        }
+      ]
+    }
+  ],
+  "check": {
+    "summary": {
+      "errors": 0,
+      "warnings": 1
+    },
+    "diagnostics": [
+      {
+        "code": "LC4102",
+        "severity": "warning"
+      }
+    ]
+  }
+}

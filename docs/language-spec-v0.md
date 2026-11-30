@@ -1029,10 +1029,11 @@ into its `others`. Nothing is lost. With no error among the arguments, the resul
   lock but that of the functions its library marks `atomic` (below). `net` and `serial` make each of their calls
   atomic on its connection or port, and `visa.sim` on its session, a simulated instrument handling one command at a
   time ([io.md](io.md) 7). A function written in LabCraft that is not marked `atomic` is atomic only per call of what
-  it calls: `visa.query`, a write and then a read, is atomic when the program orders the calls on its session
-  ([libs/visa/README.md](../libs/visa/README.md)), until functions marked `atomic` in their library's manifest
-  (below). Two calls that the program does not order, on one resource, are the program's concern: the warning below
-  points them out.
+  it calls. `visa.query`, a write and then a read, is marked `atomic` (below), and so is each function of `scpi`: no
+  call of another branch on that session comes between the calls of their body
+  ([libs/visa/README.md](../libs/visa/README.md)).
+  Two calls that the program does not order, on one resource, are still the program's concern, since which runs first
+  is not said: the warning below points them out.
 - **A function marked `atomic`** (0.5.0; decision of the owner, 2026-11-26) holds the resources it receives for its
   whole body. Its library marks it in its manifest, `atomic = ["query"]`, as it marks its `always` functions (7.2,
   section 9); only a function written in LabCraft can be marked, and one that receives a resource.
@@ -2662,7 +2663,8 @@ session is the enumeration `visa.Session`, not an opaque type, so that each func
 its session with a `match`; `Closed`, its default value, is a session never opened, on which every call but `close` fails with
 `visa.invalid_session`; `close` succeeds. `visa.close` is no `always` function, since none written in LabCraft is (7.2): its body runs
 even after an error, and the close of each transport is `always`. `visa.query` is a `visa.write` and then a
-`visa.read`, so it is atomic when the program orders the calls on its session (8.1). `scpi.wait_complete` waits,
+`visa.read`, marked `atomic` in the manifest of `visa`: it holds its session from the write to the read (8.1), as
+each function of `scpi`, all marked `atomic`, holds it for its body. `scpi.wait_complete` waits,
 within the timeout of the session, for the `1` of `*OPC?`, read as `string.to_i32` reads an integer (A.2: `+1` and ` 1`
 are 1), and fails with `scpi.unexpected_response` on any other answer, text that is no integer included (decision of
 the owner, 2026-11-25); `scpi.event_status` and `scpi.status_byte` are `scpi.query_i32` of `*ESR?` and `*STB?`, whose bits the program
@@ -2681,8 +2683,8 @@ of `net`, `serial` and `file` are on their pages: [libs/net](../libs/net/README.
 
 Before 0.5.0, the `visa` functions were declared with `extern rust` in `libs/visa` (4.1), and its manifest marked
 `visa.close` as `always`. `scpi` is written in LabCraft over `visa`, in `libs/scpi`:
-`query_f64` is a `visa.query` followed by `string.to_f64`. A `scpi` call is therefore atomic only
-per call of a transport (8.1). The proof of concept, retired after M0, read these files; its native bodies stood in for
+`query_f64` is a `visa.query` followed by `string.to_f64`. A `scpi` call was therefore atomic only
+per call of `visa` (8.1). The proof of concept, retired after M0, read these files; its native bodies stood in for
 the crate of `visa`.
 
 ### A.4 Libraries of the examples

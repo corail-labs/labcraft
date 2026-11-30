@@ -1,6 +1,6 @@
 labcraft 1
 
-/// `write`, then `read`: two calls of the transport, atomic when the program orders the calls on its session.
+/// `write`, then `read`: two calls of the transport, marked `atomic`, so that it holds its session from one to the other.
 fn query(
     session: Session,
     command: string,

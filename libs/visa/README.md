@@ -145,12 +145,12 @@ The language leaves to each library what a call guarantees on its resources (spe
 
 - **Each call of a transport is atomic** on its connection, port or instrument (libs/net, libs/serial, `visa.sim`
   below): `write`, `read`, `write_bytes`, `read_bytes`, `set_serial` and `close` are one call of their transport each.
-- **`query` is a `write` and then a `read`**, two calls (decision of the owner, 2026-11-24): it is atomic when the
-  program orders the calls on its session, as following the session wire does. Two branches that use one session with
-  no order between them get the warning of spec 8.1, and a call of one may then come between the write and the read of
-  the other, until functions marked `atomic` (decision of the owner, 2026-11-26): the runtime will then hold the
-  session for the whole body of `query`, and a native call or a call of an atomic function of another branch
-  on that session will wait for it (spec 8.1).
+- **`query` is a `write` and then a `read`**, two calls (decision of the owner, 2026-11-24), **marked `atomic`** in
+  the manifest (spec 8.1; decision of the owner, 2026-11-26): the runtime holds the session for the whole body of
+  `query`, and a native call or a call of an atomic function of another branch on that session waits for it, so that
+  nothing comes between the write and the read. So do the functions of `scpi`, all marked `atomic`. Two branches that
+  use one session with no order between them still get the warning of spec 8.1: which of their queries comes first is
+  not said.
   Holding a session across several calls the program draws comes with the access structure of release 0.7.0 (theme M2,
   Q-19).
 - **One command at a time per simulated instrument**, the machine the file describes, whichever session sends it

@@ -167,7 +167,8 @@ whatever the query. The instrument still received it: it is in `instruments` of 
 middle of a run, where `faults.timeout` tests one query that never answers.
 
 **Answers and reads.** The answer of a query waits in the session until `visa.read` takes it; `visa.query`
-is a write followed by a read. A read with no answer waiting waits for the timeout of the session, then
+is a write followed by a read, `atomic` on its session (spec 8.1), so that only another session can come between
+them. A read with no answer waiting waits for the timeout of the session, then
 fails (section 6): so does the read of a query that is never answered. A read with an answer waiting takes
 no time. A new command sent while an answer is still waiting discards it, and adds
 `-410,"Query INTERRUPTED"` to the queue when the instrument handles that command, before step 1: the queue follows the order

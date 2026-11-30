@@ -1,4 +1,4 @@
-fn scpi.query_block(session: visa.Session, command: string, err: error = none) -> (session: visa.Session, data: bytes, err: error)
+atomic fn scpi.query_block(session: visa.Session, command: string, err: error = none) -> (session: visa.Session, data: bytes, err: error)
   region (session, command, err) -> (s9, result, e18)
     0 nothing = primitive bytes.from_string("")
     1 received = handle (err)

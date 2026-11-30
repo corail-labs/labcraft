@@ -1,4 +1,4 @@
-fn scpi.check_errors(session: visa.Session, err: error = none) -> (session: visa.Session, err: error)
+atomic fn scpi.check_errors(session: visa.Session, err: error = none) -> (session: visa.Session, err: error)
   region (session, err) -> (s, merged)
     0 s, _, found, e1 = loop continue_on_error (carries 4, collects 0) (session, 0, none, err)
       region (current, i, seen, e) -> (s2, i2, added, e4, stop)
