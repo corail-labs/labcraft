@@ -3,8 +3,8 @@
 use labcraft_types::{Ty, TyId};
 
 use crate::{
-    Body, Clause, ConstValue, Conversion, Function, Gather, Node, NodeKind, Order, Pattern, PortOf, Program, Region, Skip, Source, Static, Use,
-    VERSION,
+    Body, Clause, ConstValue, Conversion, Function, Gather, Holds, Node, NodeKind, Order, Pattern, PortOf, Program, Region, Skip, Source, Static,
+    Use, VERSION,
 };
 
 /// One invariant that a program breaks, in one of its functions.
@@ -17,7 +17,7 @@ pub struct Violation {
 
 /// Every violation of the invariants of `docs/ir.md`, section 7, in the order found.
 pub fn verify(program: &Program) -> Vec<Violation> {
-    let mut checker = Checker { program, violations: Vec::new(), function: None };
+    let mut checker = Checker { program, violations: Vec::new(), function: None, holds: Holds::default() };
     if program.version != VERSION {
         checker.say(format!("version {} where this crate makes {VERSION}", program.version));
     }
@@ -33,6 +33,7 @@ struct Checker<'p> {
     program: &'p Program,
     violations: Vec<Violation>,
     function: Option<u32>,
+    holds: Holds,
 }
 
 /// What a use may name, in the region it is read in.
@@ -251,6 +252,9 @@ impl Checker<'_> {
             if let Some(default) = element.default {
                 self.constant(default, "an element");
             }
+        }
+        if function.atomic && !matches!(function.body, Body::Region(_)) {
+            self.say("an atomic function without a region".to_owned());
         }
         let region = match &function.body {
             Body::Region(region) => region,
@@ -539,6 +543,7 @@ impl Checker<'_> {
             }
         }
         self.skip(node);
+        self.holds(node);
     }
 
     /// The values passed in are the last inputs and the last arguments, with the same types; the carries come before them.
@@ -582,6 +587,23 @@ impl Checker<'_> {
         let inputs: Vec<TyId> = node.inputs.iter().map(|input| input.ty).collect();
         let outputs: Vec<TyId> = node.outputs.iter().map(|output| output.ty).collect();
         self.skip_against(&node.skip, &inputs, &outputs, "a node");
+    }
+
+    /// Rule 10: `holds` names, in increasing order, exactly the inputs whose type is or holds a resource, of a node that calls a
+    /// function, and nothing on any other node (spec 8.1).
+    fn holds(&mut self, node: &Node) {
+        let calls = matches!(node.kind, NodeKind::Call { .. } | NodeKind::Native { .. }) || node.skip == Skip::ByCallee;
+        let mut expected = Vec::new();
+        if calls {
+            for (index, input) in node.inputs.iter().enumerate() {
+                if self.program.holds_resource(input.ty, &mut self.holds) {
+                    expected.push(u32::try_from(index).unwrap_or(u32::MAX));
+                }
+            }
+        }
+        if node.holds != expected {
+            self.say(format!("a node that holds the inputs {:?}, where its inputs that hold a resource are {expected:?}", node.holds));
+        }
     }
 
     /// `core.call`: a primitive whose first input is a function, whose other inputs and outputs are those of its type (4).

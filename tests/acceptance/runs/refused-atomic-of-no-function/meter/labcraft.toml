@@ -1,0 +1,4 @@
+# `atomic` names `query`, which is no function of this library.
+name = "meter"
+version = "0.1.0"
+atomic = ["query"]

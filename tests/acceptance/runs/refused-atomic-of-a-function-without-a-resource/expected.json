@@ -1,0 +1,24 @@
+{
+  "how": "The manifest of the library `meter` of the project gives `atomic = [\"scale\"]`, and `scale` is written in LabCraft but receives only an `f64`, no resource (spec 8.1, \"only a function written in LabCraft can be marked, and one that receives a resource\"): the error `LC0105` (cli.md 5, LC0105). `ask_once` calls `meter.ask`, so the error is in what the run can reach: the run is refused and nothing runs (cli.md 6.1, point 1; commands.md 7). It is the only diagnostic.",
+  "status": "refused",
+  "outputs": [],
+  "clock": {
+    "simulated_ms": 0.0
+  },
+  "resources": {
+    "opened": 0,
+    "open": [],
+    "leaked": []
+  },
+  "check": {
+    "summary": {
+      "errors": 1
+    },
+    "diagnostics": [
+      {
+        "code": "LC0105",
+        "severity": "error"
+      }
+    ]
+  }
+}

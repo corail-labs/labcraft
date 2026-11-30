@@ -1,0 +1,8 @@
+labcraft 1
+
+use meter
+
+/// Doubles 2.0 through `meter.scale`.
+fn double() -> (y: f64) {
+    y = meter.scale(2.0)
+}

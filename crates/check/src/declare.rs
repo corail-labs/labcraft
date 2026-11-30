@@ -44,10 +44,15 @@ pub struct DeclaredLibrary {
     /// What its manifest says, normalized (R-20), in its order: the native functions that run even when `err` holds an error (7.2), the
     /// opaque types that are resources (8.1), and the categories of its errors (7.1). Only a shipped library has one in M0.
     pub always: Vec<Name>,
+    /// The functions written in LabCraft that hold the resources they receive for their whole body (8.1, 0.5.0).
+    pub atomic: Vec<Name>,
     pub resources: Vec<Name>,
     pub categories: Vec<String>,
     /// What the `[mask]` of its manifest says (spec 11.3).
     pub mask: crate::mask::Mask,
+    /// What its manifest says of `atomic` is wrong, or its manifest is lost where `atomic` could mark (`LC0105`): a run that
+    /// reaches the library is refused, rather than go on without its `atomic` (`docs/cli.md`, 3; spec 8.1).
+    pub atomic_refused: bool,
     /// A file of it did not read, or a bug stopped one: a name that it does not seem to have may still be its own, and
     /// that has its diagnostic.
     pub broken: bool,
@@ -265,6 +270,8 @@ struct Pass<'a> {
     /// alone (`Resolved::outputs_of`): a call of four bytes to a function of a million outputs costs nothing more.
     function_outputs: HashMap<(u32, Name), Arc<[TyId]>>,
     type_outputs: HashMap<TyId, Arc<[TyId]>>,
+    /// The libraries, by index, whose manifest says something wrong of `atomic` (`DeclaredLibrary::atomic_refused`).
+    atomic_refused: HashSet<usize>,
 }
 
 /// What the declaration of one file needs of it, made once: a file can hold millions of `use` lines and of types.
@@ -321,15 +328,21 @@ pub(crate) fn declare(
         bodies: Report::for_limits(limits),
         function_outputs: HashMap::new(),
         type_outputs: HashMap::new(),
+        atomic_refused: HashSet::new(),
     };
     pass.gather();
     pass.find_cycles();
     pass.find_kinds();
     pass.measure();
     pass.resolve_types();
-    let declared = pass.declare_all();
+    let mut declared = pass.declare_all();
     let resolved = pass.check_bodies(&declared, &primitives);
-    let Pass { table, reports, cut_short, bodies, .. } = pass;
+    let Pass { table, reports, cut_short, bodies, atomic_refused, .. } = pass;
+    for library in atomic_refused {
+        if let Some(library) = declared.get_mut(library) {
+            library.atomic_refused = true;
+        }
+    }
     for (library, own) in loaded.iter_mut().zip(reports) {
         if library.checked {
             report.merge(own);
@@ -1061,6 +1074,7 @@ impl<'a> Pass<'a> {
         let broken_names = self.broken.get(library).cloned().unwrap_or(Broken { all: true, names: HashSet::new() });
         let normalized = |list: &[String]| -> Vec<Name> { list.iter().filter_map(|text| self.names.find(text)).collect() };
         let always = normalized(&source.manifest.always);
+        let atomic = normalized(&source.manifest.atomic);
         let resources = normalized(&source.manifest.resources);
         DeclaredLibrary {
             name: source.name.clone(),
@@ -1070,9 +1084,11 @@ impl<'a> Pass<'a> {
             type_files,
             checked: source.checked,
             always,
+            atomic,
             resources,
             categories: source.manifest.categories.iter().map(|category| normalize(category).into_owned()).collect(),
             mask: source.manifest.mask.clone(),
+            atomic_refused: false,
             broken: broken_names.any(),
             broken_names,
         }

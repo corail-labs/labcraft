@@ -1,0 +1,4 @@
+{
+  "function": "ask_once",
+  "folder": "tests/acceptance/runs/refused-atomic-of-a-function-without-a-resource"
+}

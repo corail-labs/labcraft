@@ -1,0 +1,4 @@
+# Not TOML: the list of `atomic` is never closed.
+name = "meter"
+version = "0.1.0"
+atomic = ["ask"

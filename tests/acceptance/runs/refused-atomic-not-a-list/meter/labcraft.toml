@@ -1,0 +1,4 @@
+# `atomic` given as a text, not as a list of names.
+name = "meter"
+version = "0.1.0"
+atomic = "ask"

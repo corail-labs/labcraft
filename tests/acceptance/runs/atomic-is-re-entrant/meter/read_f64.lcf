@@ -1,0 +1,16 @@
+labcraft 1
+
+use string
+use visa
+
+/// A query whose answer is a number, through `ask` on the same session; marked `atomic` too.
+fn read_f64(
+    session: visa.Session,
+    command: string,
+    err: error = none,
+) -> (session: visa.Session, value: f64, err: error) {
+    text, s, e1 = ask(session, command, err: err)
+    value, e2 = string.to_f64(text, err: e1)
+    session = s
+    err = e2
+}

@@ -1,0 +1,12 @@
+labcraft 1
+
+use bytes
+use visa.sim
+
+/// Sends one command to a simulated instrument: the native write of `visa.sim`.
+extern rust(crate: "labcraft-visa", function: "sim_write")
+fn send(
+    instrument: visa.sim.instrument,
+    data: bytes,
+    err: error = none,
+) -> (instrument: visa.sim.instrument, err: error)

@@ -1,0 +1,14 @@
+# A multimeter that takes 10 ms for each command and measures a voltage and a current, without noise.
+[[visa.instrument]]
+resource = "SIM::DMM0"
+latency_ms = 10
+
+[visa.instrument.measure]
+"MEAS:VOLT:DC?" = "voltage"
+"MEAS:CURR:DC?" = "current"
+
+[visa.instrument.quantity.voltage]
+value = 230.0
+
+[visa.instrument.quantity.current]
+value = 2.0

@@ -1,0 +1,4 @@
+# `atomic` names `send`, a native function of this library that receives a resource.
+name = "meter"
+version = "0.1.0"
+atomic = ["send"]

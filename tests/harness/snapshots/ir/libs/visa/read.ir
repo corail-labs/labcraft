@@ -7,13 +7,13 @@ fn visa.read(session: Session, err: error = none) -> (text: string, session: Ses
           arm Closed (newline, session) -> (newline, session, closed)
             0 closed = primitive errors.make(-1073807346, "the session is not open: it was never opened, or its open failed", visa.invalid_session)
           arm Tcp binds 1 (connection, newline, session) -> (d, s1, e2)
-            0 d, c, e2 = native net.read_until(connection, newline, 16777216, none)  skip(err: 3)
+            0 d, c, e2 = native net.read_until(connection, newline, 16777216, none)  skip(err: 3)  holds connection
             1 s1 = construct Session.Tcp(c)
           arm Serial binds 1 (port, newline, session) -> (d, s1, e2)
-            0 d, p, e2 = native serial.read_until(port, newline, 16777216, none)  skip(err: 3)
+            0 d, p, e2 = native serial.read_until(port, newline, 16777216, none)  skip(err: 3)  holds port
             1 s1 = construct Session.Serial(p)
           arm Simulated binds 1 (instrument, newline, session) -> (d, s1, e2)
-            0 d, i, e2 = native visa.sim.read_until(instrument, newline, 16777216, none)  skip(err: 3)
+            0 d, i, e2 = native visa.sim.read_until(instrument, newline, 16777216, none)  skip(err: 3)  holds instrument
             1 s1 = construct Session.Simulated(i)
         2 e3 = handle (e1)
           arm ok () -> (none)

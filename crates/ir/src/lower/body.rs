@@ -513,7 +513,18 @@ impl<'f> Walk<'_, '_, 'f> {
             });
         }
         let name = self.node_name(statement);
-        Ok(Some(Node { kind: built.kind, inputs: built.inputs, outputs, after, position, origin: statement.id, name, skip: built.skip }))
+        // A node that calls a function: a native call, a call of a function written in LabCraft, a `core.call` (ir.md 5).
+        let calls = matches!(built.kind, NodeKind::Call { .. } | NodeKind::Native { .. }) || matches!(built.skip, Skip::ByCallee);
+        let mut holds = Vec::new();
+        if calls {
+            for (index, input) in built.inputs.iter().enumerate() {
+                if self.lowering.holds_resource(input.ty) {
+                    holds.push(u32::try_from(index).map_err(|_| self.bug("a call of more than 2^32 inputs"))?);
+                }
+            }
+        }
+        let (kind, inputs, skip) = (built.kind, built.inputs, built.skip);
+        Ok(Some(Node { kind, inputs, outputs, after, position, origin: statement.id, name, skip, holds }))
     }
 
     fn output_value(&mut self, target: &Target) -> Value {

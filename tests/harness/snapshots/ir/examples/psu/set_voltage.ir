@@ -2,4 +2,4 @@ fn psu.set_voltage(source: visa.Session, voltage: f64[V], err: error = none) -> 
   region (source, voltage, err) -> (s, e1)
     0 volts = primitive core.unitless(voltage, [V])
     1 command = primitive string.format(volts, template "VOLT {volts:.6}")
-    2 s, e1 = call visa.write(source, command, err)  runs
+    2 s, e1 = call visa.write(source, command, err)  runs  holds source

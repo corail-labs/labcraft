@@ -1,0 +1,24 @@
+{
+  "how": "The manifest of the library `meter` of the project is not TOML (its list `atomic` never closes), and `meter` declares `ask`, a function written in LabCraft that receives a `visa.Session`, a resource since it holds the handle `visa.sim.instrument` (spec 8.1): such a library may mark it `atomic`, so its unreadable manifest is the error `LC0105`, not the warning `LC0106` (cli.md 3, decision of the owner, 2026-11-29; cli.md 5, LC0105 and LC0106). `ask_once` calls `meter.ask`, so the error is in what the run can reach: the run is refused and nothing runs (cli.md 6.1, point 1; commands.md 7). It is the only diagnostic.",
+  "status": "refused",
+  "outputs": [],
+  "clock": {
+    "simulated_ms": 0.0
+  },
+  "resources": {
+    "opened": 0,
+    "open": [],
+    "leaked": []
+  },
+  "check": {
+    "summary": {
+      "errors": 1
+    },
+    "diagnostics": [
+      {
+        "code": "LC0105",
+        "severity": "error"
+      }
+    ]
+  }
+}

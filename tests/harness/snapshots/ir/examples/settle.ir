@@ -6,7 +6,7 @@ fn settle(dmm: visa.Session, target: f64[V], tolerance: f64[V], period: duration
         0 e1 = primitive time.wait(period, e)  skip(err: 1)
         1 t = primitive time.elapsed(t0)
         2 late = primitive core.gt(t as f64[s], timeout as f64[s])
-        3 x, _, e2 = call dmm_driver.read_dc_volts(dmm, e1)  runs
+        3 x, _, e2 = call dmm_driver.read_dc_volts(dmm, e1)  runs  holds dmm
         4 gap = primitive core.sub(x, target)
         5 dist = primitive core.abs(gap)
         6 stable = primitive core.le(dist, tolerance)

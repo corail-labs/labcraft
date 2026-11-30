@@ -1,5 +1,6 @@
 //! The scheduler (`docs/architecture.md`, 10.4): the ready nodes by their position, the sleepers by their time, the keys of
-//! native calls, the frames of calls and the instances of regions, and how a run winds down after an abort or a fault.
+//! native calls, the locks of `atomic` functions (`locks`), the frames of calls and the instances of regions, and how a run
+//! winds down after an abort or a fault.
 
 use std::any::Any;
 use std::cmp::{Ordering, Reverse};
@@ -25,6 +26,10 @@ use crate::json::Describe;
 use crate::native::{CallContext, CallId, ConsoleLines, HandleInfo, Job, Key, LibraryRun, LogBudget, Mode, NativeOutcome, Start, Step};
 use crate::pool::Work;
 use crate::value::{ErrorData, Handle, Origin, Place, Value};
+
+mod locks;
+
+pub(super) use locks::{Lock, Locking, Owner, Then};
 
 pub(super) type InstanceId = usize;
 pub(super) type TaskId = usize;
@@ -204,6 +209,8 @@ pub(super) struct Frame {
     site: Option<Place>,
     /// The callers of an error made in this frame, made once.
     callers: Option<Arc<[Place]>>,
+    /// The locks of `atomic` functions this call took (spec 8.1), released when it ends.
+    locks: Vec<Handle>,
 }
 
 /// A node that does not end when it starts.
@@ -224,6 +231,8 @@ pub(super) enum State<'p> {
     /// `time.wait` sleeps.
     Wait,
     Native(NativeCall<'p>),
+    /// A call of an atomic function, or a native call, that waits for the locks of its resources before it starts (8.1).
+    Locking(Box<Locking<'p>>),
     Loop(LoopState<'p>),
     For(ForState<'p>),
 }
@@ -234,6 +243,8 @@ pub(super) struct NativeCall<'p> {
     /// The number of the work it gave the pool, while that work goes on.
     pub(super) blocked: Option<u64>,
     pub(super) held: Vec<Key>,
+    /// The locks of `atomic` functions it waited for, which it holds for its own length (spec 8.1).
+    pub(super) locks: Vec<Handle>,
     /// The inputs as the skip reads them, for the outputs of a call that fails (spec 7.2).
     pub(super) inputs: Vec<Value>,
     pub(super) skip: &'p Skip,
@@ -379,6 +390,12 @@ pub(super) struct Machine<'p, 'o> {
     pub(super) native_of: HashMap<labcraft_types::LibraryId, usize>,
     holders: HashMap<Key, TaskId>,
     waiting: HashMap<Key, BinaryHeap<Waiter>>,
+    /// The locks of `atomic` functions, by handle (spec 8.1, 10.4): empty in a run without an atomic call.
+    locks: HashMap<Handle, Lock>,
+    /// Which types hold a resource, found once each.
+    holds: labcraft_ir::Holds,
+    /// The owner that each native call that waits for a lock is given.
+    next_owner: u64,
     opened: Vec<Opened>,
     opened_index: HashMap<Handle, usize>,
     /// The settings of `set`, by time, of which those before `next_setting` have applied.
@@ -483,6 +500,9 @@ impl<'p, 'o> Machine<'p, 'o> {
             native_of,
             holders: HashMap::new(),
             waiting: HashMap::new(),
+            locks: HashMap::new(),
+            holds: labcraft_ir::Holds::default(),
+            next_owner: 0,
             opened: Vec::new(),
             opened_index: HashMap::new(),
             panel,
@@ -590,13 +610,13 @@ impl<'p, 'o> Machine<'p, 'o> {
             if let Some(seen) = seen {
                 let until = [wake, next_setting, self.settings.timeout].into_iter().flatten().min();
                 if until.is_none() && self.blocked == 0 {
-                    return Err(self.halt_at(None, Fault::bug("the run waits for nothing, and its function has not ended")));
+                    return Err(self.waits_for_nothing());
                 }
                 self.wait(seen, until);
                 continue;
             }
             let Some(wake) = wake else {
-                return Err(self.halt_at(None, Fault::bug("the run waits for nothing, and its function has not ended")));
+                return Err(self.waits_for_nothing());
             };
             let next = [Some(wake), next_setting, self.settings.timeout].into_iter().flatten().min().unwrap_or(wake);
             self.now = self.now.max(next);
@@ -758,14 +778,28 @@ impl<'p, 'o> Machine<'p, 'o> {
     fn run_ticket(&mut self, ticket: Ticket) -> Result<(), Halt> {
         match ticket.what {
             Ready::Start { instance, node } => super::nodes::start(self, instance, node, ticket.pos),
-            Ready::Resume(task) => match self.task(task).map(|task| matches!(task.state, State::Wait)) {
-                Some(true) => {
+            Ready::Resume(task) => match self.task(task).map(|task| &task.state) {
+                Some(State::Wait) => {
                     let Some(task) = self.take_task(task) else { return Ok(()) };
                     self.finish(task.instance, task.node, vec![Value::NONE], false)
                 }
-                Some(false) => self.step_native(task),
+                Some(State::Locking(_)) => self.take_locks(task),
+                Some(_) => self.step_native(task),
                 None => Ok(()),
             },
+        }
+    }
+
+    /// No task is ready or asleep, and the function has not ended: a bug of the runtime (`LC8004`), at a call that waits for
+    /// a lock if one does, since no deadlock can wait for one (spec 8.1, architecture 10.4).
+    fn waits_for_nothing(&self) -> Halt {
+        let waiting = self.tasks.iter().flatten().find(|task| matches!(task.state, State::Locking(_)));
+        match waiting {
+            Some(task) => {
+                let message = "calls wait for the lock of an `atomic` function while no task is ready or asleep (spec 8.1)";
+                self.halt(task.instance, task.node, Fault::bug(message))
+            }
+            None => self.halt_at(None, Fault::bug("the run waits for nothing, and its function has not ended")),
         }
     }
 
@@ -822,6 +856,8 @@ impl<'p, 'o> Machine<'p, 'o> {
     /// resource the run opened is released by its library.
     fn wind_down(&mut self) {
         self.stopping = true;
+        // The waits for a lock end at once, and the table goes with the run (spec 8.2).
+        self.locks.clear();
         let deadline = self.now.saturating_add(self.settings.grace.max(0)).min(CLOCK_END);
         let natives: Vec<Ticket> = self.ready.drain().into_iter().filter(|ticket| self.is_native(ticket.what)).collect();
         for ticket in natives {
@@ -1328,6 +1364,7 @@ impl<'p, 'o> Machine<'p, 'o> {
         function: &str,
         inputs: Vec<Value>,
         failed: (Vec<Value>, &'p Skip),
+        locks: Vec<Handle>,
     ) -> Result<(), Halt> {
         let Some(slot) = self.natives.get_mut(library) else { return Err(self.halt(instance, node, Fault::bug("a native call of no library"))) };
         let started = catch_unwind(AssertUnwindSafe(|| slot.run.call(function, inputs)));
@@ -1357,7 +1394,7 @@ impl<'p, 'o> Machine<'p, 'o> {
             instance,
             node,
             pos,
-            state: State::Native(NativeCall { library, call, blocked: None, held: Vec::new(), inputs, skip }),
+            state: State::Native(NativeCall { library, call, blocked: None, held: Vec::new(), locks, inputs, skip }),
         });
         self.step_native(task)
     }
@@ -1415,6 +1452,9 @@ impl<'p, 'o> Machine<'p, 'o> {
                     let Some(Task { state: State::Native(call), .. }) = self.take_task(task) else { return Ok(()) };
                     for key in &call.held {
                         self.give(*key);
+                    }
+                    for handle in &call.locks {
+                        self.release_lock(*handle);
                     }
                     for value in &call.inputs {
                         self.memory.release(value);
@@ -1479,6 +1519,9 @@ impl<'p, 'o> Machine<'p, 'o> {
         }
         for key in &call.held {
             self.give(*key);
+        }
+        for handle in &call.locks {
+            self.release_lock(*handle);
         }
         for value in &call.inputs {
             self.memory.release(value);
@@ -1597,7 +1640,7 @@ impl<'p, 'o> Machine<'p, 'o> {
             }
             panel.push(value);
         }
-        let frame = Frame { function, number: self.next_frame, depth, panel, parent, site, callers: None };
+        let frame = Frame { function, number: self.next_frame, depth, panel, parent, site, callers: None, locks: Vec::new() };
         self.next_frame += 1;
         Ok(match self.free_frames.pop() {
             Some(id) => {
@@ -1621,6 +1664,10 @@ impl<'p, 'o> Machine<'p, 'o> {
         let Some(frame) = self.frames.get_mut(id).and_then(Option::take) else { return };
         for value in frame.panel.iter().flatten() {
             self.memory.release(value);
+        }
+        // Released at the end of the body, whatever ends it (spec 8.1).
+        for handle in &frame.locks {
+            self.release_lock(*handle);
         }
         self.memory.refund(NODE_COST);
         self.free_frames.push(id);

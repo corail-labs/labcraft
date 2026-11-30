@@ -1,0 +1,4 @@
+# A library of the project with two functions marked `atomic` (spec 8.1), one calling the other on the same session.
+name = "meter"
+version = "0.1.0"
+atomic = ["ask", "read_f64"]

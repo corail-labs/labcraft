@@ -1,4 +1,4 @@
 fn dmm_driver.read_dc_volts(session: visa.Session, err: error = none) -> (volts: f64[V], session: visa.Session, err: error)
   region (session, err) -> (volts, s, e1)
-    0 s, raw, e1 = call scpi.query_f64(session, "MEAS:VOLT:DC?", err)  runs
+    0 s, raw, e1 = call scpi.query_f64(session, "MEAS:VOLT:DC?", err)  runs  holds session
     1 volts = primitive core.with_unit(raw, [V])

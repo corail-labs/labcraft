@@ -1,0 +1,43 @@
+{
+  "how": "latency.toml gives SIM::DMM0 a latency of 10 ms per command and `voltage` 230.0 with no noise (simulation.md 2, 3). `visa.open` sends no command and takes no time. `meter.read_f64` and `meter.ask` are both marked `atomic`, each a function written in LabCraft that receives a `visa.Session`, which holds the handle `visa.sim.instrument` (spec 8.1; cli.md 3). The call of `read_f64` takes the lock of the handle at 0 ms; the call of `ask` in its body belongs to its branch, so it takes the lock again without waiting, and its native calls run (spec 8.1, Re-entrant for its branch). `MEAS:VOLT:DC?` is handled at 10 ms, after its latency, and answers `230.000000` (simulation.md 4 point 4), which the read takes at once (simulation.md 4, Answers and reads); `string.to_f64` reads the f64 230.0 (spec A.2). Both bodies end at 10 ms and release the lock (spec 8.1, Released at the end of the body); `visa.close` takes no time and gives `none`, so `err` is `none`, the status `ok`, and the run ends at 10 ms (spec 7.2, 8.2; commands.md 7). The command is listed at the time the instrument handled it (commands.md 7). The session goes in a line and every `err` output is read, so the check finds nothing (spec 7.5, 8.1).",
+  "status": "ok",
+  "outputs": [
+    {
+      "name": "voltage",
+      "type": "f64",
+      "value": 230.0
+    },
+    {
+      "name": "err",
+      "type": "error",
+      "value": null
+    }
+  ],
+  "clock": {
+    "simulated_ms": 10.0
+  },
+  "resources": {
+    "opened": 1,
+    "open": [],
+    "leaked": []
+  },
+  "instruments": [
+    {
+      "resource": "SIM::DMM0",
+      "commands": [
+        {
+          "t_ms": 10.0,
+          "sent": "MEAS:VOLT:DC?",
+          "answer": "230.000000"
+        }
+      ]
+    }
+  ],
+  "check": {
+    "summary": {
+      "errors": 0,
+      "warnings": 0
+    },
+    "diagnostics": []
+  }
+}
