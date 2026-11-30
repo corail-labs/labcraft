@@ -149,6 +149,9 @@ pub struct Checked {
     /// A budget of work or a limit made a pass say less than it would have: past them, what is said can depend on the order of
     /// the lines and entries, which `fmt` changes. Nothing that a user sees; the fuzzing of `check` reads it.
     pub cut_short: bool,
+    /// The files of the folder given and its sub-libraries that `check` left out as the blocks of the primitives of
+    /// `libs/core` (spec A.1), by their name in reports: no program, so nothing to draw or run.
+    pub block_files: Vec<String>,
 }
 
 #[derive(Debug)]
@@ -193,7 +196,7 @@ pub fn check_for_run(root: LibrarySource, libraries: &dyn Libraries, names: &mut
 
 fn check_with(root: LibrarySource, libraries: &dyn Libraries, names: &mut Interner, limits: &Limits, for_run: bool) -> Checked {
     let mut report = Report::for_limits(limits);
-    let (mut loaded, unreadable) = load::load(root, libraries, names, limits, &mut report);
+    let (mut loaded, unreadable, block_files) = load::load(root, libraries, names, limits, &mut report);
     let mut declared = declare::declare(&mut loaded, libraries, names, limits, &mut report, for_run);
     let dependencies = load::dependency_reports(&mut loaded, unreadable);
     let mut counts = CheckCounts::default();
@@ -287,6 +290,7 @@ fn check_with(root: LibrarySource, libraries: &dyn Libraries, names: &mut Intern
         bodies: declared.bodies,
         for_run,
         cut_short: declared.cut_short,
+        block_files,
     }
 }
 

@@ -67,16 +67,26 @@ pub(crate) enum Target {
 }
 
 /// The libraries of a run: the folder given and its sub-libraries first, then what they use. What a dependency that
-/// could not be read has to say comes back apart from `report`.
+/// could not be read has to say comes back apart from `report`, and so do the files of the folder given and its
+/// sub-libraries left out as blocks of `libs/core`, by their name in reports.
 pub(crate) fn load(
     root: LibrarySource,
     libraries: &dyn Libraries,
     names: &mut Interner,
     limits: &Limits,
     report: &mut Report,
-) -> (Vec<Library>, Vec<DependencyReport>) {
-    let mut loader =
-        Loader { libraries, names, limits, report, loaded: Vec::new(), project: HashMap::new(), found: HashMap::new(), unreadable: Vec::new() };
+) -> (Vec<Library>, Vec<DependencyReport>, Vec<String>) {
+    let mut loader = Loader {
+        libraries,
+        names,
+        limits,
+        report,
+        loaded: Vec::new(),
+        project: HashMap::new(),
+        found: HashMap::new(),
+        unreadable: Vec::new(),
+        block_files: Vec::new(),
+    };
     loader.add_root(root);
     // What a `use` finds joins the end of the list: a chain of libraries costs no stack.
     let mut next = 0;
@@ -85,8 +95,8 @@ pub(crate) fn load(
         next += 1;
     }
     loader.report_cycles();
-    let Loader { loaded, unreadable, .. } = loader;
-    (loaded, unreadable)
+    let Loader { loaded, unreadable, block_files, .. } = loader;
+    (loaded, unreadable, block_files)
 }
 
 /// What the dependencies have to say, once the passes that read them are done.
@@ -110,6 +120,8 @@ struct Loader<'a> {
     project: HashMap<String, usize>,
     found: HashMap<(String, Origin), Target>,
     unreadable: Vec<DependencyReport>,
+    /// The files of the folder given and its sub-libraries left out as blocks of `libs/core`.
+    block_files: Vec<String>,
 }
 
 /// What the files of one library, or of the folder given and its sub-libraries, may still take.
@@ -193,10 +205,12 @@ impl Loader<'_> {
     fn add(&mut self, source: LibrarySource, name: String, checked: bool, budget: &mut Budget) -> Option<usize> {
         let LibrarySource { name: folder, shown, files, manifest, origin, report: met, checked_elsewhere, .. } = source;
         // The blocks of the primitives of `libs/core` (spec A.1) are no program: they say nothing here.
-        let files: Vec<SourceFile> = files
+        let (blocks, files): (Vec<SourceFile>, Vec<SourceFile>) = files
             .into_iter()
-            .filter(|file| !matches!(&file.content, Content::Bytes(bytes) if crate::core_blocks::is_block_file(&file.shown, bytes, self.limits)))
-            .collect();
+            .partition(|file| matches!(&file.content, Content::Bytes(bytes) if crate::core_blocks::is_block_file(&file.shown, bytes, self.limits)));
+        if checked {
+            self.block_files.extend(blocks.into_iter().map(|file| file.shown));
+        }
         let mut sink = Report::for_limits(self.limits);
         if checked {
             sink.merge(met);
@@ -789,6 +803,19 @@ mod tests {
         assert_eq!(checked.report.errors() + checked.report.warnings(), 0);
         assert_eq!((checked.counts.libraries, checked.counts.functions, checked.counts.types), (2, 2, 1));
         assert_eq!(checked.files.len(), 3);
+    }
+
+    /// The files left out as blocks of `libs/core` (spec A.1) come back by their name in reports, those of the
+    /// sub-libraries too; a file named like one that is not its canonical form is a program.
+    #[test]
+    fn the_block_files_are_given_back() {
+        let text = |name: &str| crate::core_blocks::FILES.iter().find(|&&(listed, _)| listed == name).map_or("", |&(_, text)| text);
+        let mut root = library("", vec![file("add.lcf", text("add").as_bytes()), file("max.lcf", FUNCTION)]);
+        root.sub_libraries.push(library("ops", vec![file("ops/pow.lcf", format!("\u{FEFF}{}", text("pow")).as_bytes())]));
+        let checked = check(root, &Nothing, &mut Interner::new(), &Limits::default());
+        assert_eq!(checked.block_files, ["add.lcf", "ops/pow.lcf"]);
+        let files: Vec<&str> = checked.files.iter().map(|file| file.shown.as_str()).collect();
+        assert_eq!(files, ["max.lcf"]);
     }
 
     #[test]

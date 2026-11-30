@@ -199,7 +199,8 @@ pub fn check(root: LibrarySource, libraries: &dyn Libraries, names: &mut Interne
 pub struct Checked { report: Report, dependencies: Vec<DependencyReport>, counts: CheckCounts,
                       files: Vec<CheckedFile>, types: TypeTable,
                       libraries: Vec<DeclaredLibrary>,             // what each library declares, by name
-                      bodies: Report, for_run: bool }              // for a run (10.1)
+                      bodies: Report, for_run: bool,               // for a run (10.1)
+                      block_files: Vec<String> }                   // left out as blocks of `libs/core` (spec A.1)
 pub struct CheckedFile { shown: String, file: File, source_map: SourceMap, resolved: Resolved,
                          library: u32, orders: Option<BodyOrders>, counts: FileCounts }
 pub struct DependencyReport { shown: String, report: Report }      // merged once per `shown`

@@ -134,6 +134,14 @@ const CASES: &[Case] = &[
     Case { name: "targets", folders: targets, fmt: true, diagram: false, seconds: SECONDS, codes: Some((&[], &["LC2103"])) },
     Case { name: "chain-of-calls", folders: chain_of_calls, fmt: true, diagram: false, seconds: SECONDS, codes: Some((&[], &[])) },
     Case {
+        name: "chain-of-calls-named-like-a-primitive",
+        folders: chain_of_calls_named_like_a_primitive,
+        fmt: false,
+        diagram: false,
+        seconds: SECONDS,
+        codes: Some((&[], &[])),
+    },
+    Case {
         name: "an-entry-per-parameter",
         folders: an_entry_per_parameter,
         fmt: true,
@@ -983,6 +991,14 @@ fn targets() -> Vec<Folder> {
 
 fn chain_of_calls() -> Vec<Folder> {
     alone("f.lcf", filled(&format!("{HEAD}fn f() -> () {{\n    c0 = 1\n"), |index| format!("    c{} = core.add(c{index}, 2)\n", index + 1), "}\n"))
+}
+
+/// In `pow.lcf`, the name of a block of `libs/core`: `check` formats it once more, to tell that it is no block (spec A.1).
+fn chain_of_calls_named_like_a_primitive() -> Vec<Folder> {
+    alone(
+        "pow.lcf",
+        filled(&format!("{HEAD}fn pow() -> () {{\n    c0 = 1\n"), |index| format!("    c{} = core.add(c{index}, 2)\n", index + 1), "}\n"),
+    )
 }
 
 /// A wire entry on each parameter.
