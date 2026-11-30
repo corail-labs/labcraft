@@ -52,13 +52,64 @@ NI (D-23). Its pieces that another IDE can use are written for that from the sta
   bar, its edges resize the window); on macOS the system, its title bar see-through over the top bar; elsewhere
   `craft-window` decides. `LABCRAFT_TITLEBAR=system` keeps the frame of the system, `=app` asks for the IDE's.
 - **Left: what the user takes.** `Project` (the tree of the folder) and `Palette` (the functions to place), two tabs
-  of one dock.
+  of one dock (until the activity bar, below).
 - **Centre: the tabs of the functions**, each with its views (section 3).
 - **Right: what is selected.** `Inspector` (section 4).
 - **Bottom: what happens.** `Problems` and `Run`.
 - **The status bar**: the file shown and whether it is written; the last step of the history and its author
   ([commands.md](commands.md) 9.1); in the `Text` view, the line and the column; color by type
   (notation 4.3); the zoom.
+
+**The bars of icons** *(proposed)* (decisions of the owner, 2026-11-30, #445). The layout above gains what the IDEs its
+users know have, without moving its areas:
+
+```text
+┌─────────────────────────────────────────────────────────────────────────────────────┐
+│ top bar: … │ project — search │ ◧ ⬓ ◨ │ agent ⚙ ?                                   │
+├───┬───────────┬───────────────────────────────────────────────────┬─────────────┬───┤
+│ ▤ │ Project   │ check_voltage × │ read_voltage ×                  │ Inspector   │ ⓘ │
+│ ▦ │           │ toolbar of the tab                                │             │ ◌ │
+│ ⑂ │           │                                                   │             │ … │
+│ ◌ │           │                    canvas                         │             │   │
+│ … │           ├───────────────────────────────────────────────────┤             │   │
+│ ▷ │           │ Problems │ Run                                    │             │   │
+│ ! │           │                                                   │             │   │
+├───┴───────────┴───────────────────────────────────────────────────┴─────────────┴───┤
+│ file · saved │ last step and its author         │ Simulation │ color by type │ zoom │
+└─────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+In the drawing, on the left `▤` is `Project`, `▦` `Palette`, `⑂` `Git`, `▷` `Run` and `!` `Problems`; on the right `ⓘ`
+is `Inspector`; `◌` marks a Planned entry, greyed (`Targets` on the left, `Agent` on the right).
+
+- **An activity bar on the left**, a column of icons, in place of the tabs `Project` · `Palette` of the dock: `Project`,
+  `Palette`, `Git`, then `Targets`, greyed and Planned (M6). `Targets` says where the program runs (D-24); it is a view
+  of its own, not part of `Project`, since the same program runs on the simulator, on the hardware and on a target. The
+  workspace `Build` (section 6) makes what the program becomes; both lead to M6. A click on an icon shows its view in
+  the side bar, and the icon of the view shown is highlighted; a click on that icon folds the side bar. At the bottom of
+  the bar, the panels of the bottom area: `Run`, and `Problems` with the number of errors on its icon; a click shows
+  the panel, a click on the panel shown folds the bottom area. After the views, "…" and a right click on the bar open
+  the list of the views, checked, to choose those the bar shows, and "Reset the bar"; a view hidden from the bar stays
+  in `View`, with its key, and in the command palette. Each view can still be moved and docked elsewhere (`craft-ui`).
+  Its header has a menu ⋮ of its own actions.
+- **A bar of icons on the right**: `Inspector`, then `Agent`, greyed and Planned: a chat with the agent inside the
+  window, over the Agent Client Protocol (ACP, section 13), its card linking to #445; today an agent attaches over MCP,
+  "Connect an AI agent" (section 8). A click on the icon shown folds the right area, as on the left; "…" as on the
+  left. The `Inspector` toggle of the toolbar of a tab (section 3) stays only in a detached window (section 9).
+- **The top bar** gains three toggles, after the field of the command palette: the left area, the bottom area and the
+  right area, each folded or shown. Its colour is the background of the window, as the two bars of icons, with no line
+  under it, at the edge of the bars or between their groups: only the panels stand out of the background. It is a token
+  of the look, in each look and theme.
+- **The status bar** gains on its right, before color by type, what a run of the function would use (as the `Run` panel
+  chooses, section 4): `Simulation`, `No simulation`, or `Real hardware` ([io.md](io.md) 9), only the last tinted; a
+  click shows the `Run` panel. Its middle shows the last step and its author, and gives way to the help on the
+  modifiers (#357) while the pointer is over the canvas.
+- **Dialogs**: their content scrolls, their buttons stay at the bottom, always in view (the piece is in `kit-shell`).
+
+Each of these is a command, added to [commands.md](commands.md) 6.7 when it is built: the three toggles of the areas,
+the views of the bars (`view.toggle_panel` gains `git`, then `targets` and `agent`), the choice of the views of a bar
+and "Reset the bar"; the view of `Palette` is a setting of the user (9.7). `View > Reset layout` also brings back the
+bars, their views and the areas shown.
 
 Every panel can be moved, docked elsewhere, folded or closed (`craft-ui`, docking); `View > Reset layout` brings back
 the layout above.
@@ -169,7 +220,8 @@ input (`LC8103`, cli.md 6.6). The `Run` panel says the run going, how it ended a
 user and off by default, makes a run write its trace (`trace: file`, commands.md 6.4), whose values show on the wires
 (notation 6.1); off, a run writes none. `Pause`, `Breakpoint` and `Watch` follow, planned (M5, section 6).
 Then the actions on the function shown: `Fit` in M1 step 1, then arranging, detaching (section 9) and the tools of
-editing as their steps bring them. Then the `Inspector` toggle, the same in a tab and in a detached window: in a tab it
+editing as their steps bring them. Then the `Inspector` toggle, the same in a tab and in a detached window (with the bars of icons, only in a detached
+window, section 2, proposed): in a tab it
 shows or hides the `Inspector` panel of the window of the project (`view.toggle_panel`), in a detached window its own
 inspector (section 9). After a run that wrote no trace, the `Run` panel says so, and says that a trace still shown, with
 the values on the wires, is of an earlier run. The zoom stays in the status bar. On the web, where runs cannot go (D-22), `Run` is
@@ -188,8 +240,21 @@ greyed and says why.
   the list of notation 2.4. "Rename", or F2 on a line, opens a field in place on it: Enter renames the function or the
   type and its file (`function.rename`, `type.rename`), and a tab or a window that shows the function follows it
   (decisions of the owner, 2026-11-19). A click on a type opens it in its tab (section 3), as a function opens.
+  *(proposed)* (decisions of the owner, 2026-11-30, #445): a filter field on top, as `Palette` has, keeps the lines
+  whose name holds what is typed and the folders that hold one; the right click of a function gains "Run", which
+  opens it and runs it as `Run` of its tab does (section 3), greyed when that one is (an input with no default, the
+  web); a type has none.
 - **`Palette`**: the functions the project can call, grouped by library, with a search field on top that searches as
   quick insertion does (notation 2.6). A function dragged onto the canvas is a node added there (`node.add`).
+  *(proposed)* (decisions of the owner, 2026-11-30, #445): three views of the same functions, chosen in a menu ⋮ after
+  the search field and kept for the user: **blocks and names**, the default, a grid of each function drawn as its call
+  draws it (its outline, its icon, its band), about 1.25 times its size on the canvas *(proposed)*, its name under
+  it; **blocks only**, the same grid, tighter, the name on hover; and **list**, the lines of today. The palette of the right click on the empty canvas
+  (notation 2.4) has the same three, blocks only by default, and its own choice.
+- **`Git`** *(proposed)* (decision of the owner, 2026-11-30, #445): the branch, the files changed and the commit, from
+  the activity bar (section 2). Later, the diff of a function drawn: its two diagrams, what changed marked, which the
+  text of a `.lcf` makes possible; its own issue when it comes. A folder that is not in a repository shows a line that
+  says so; on the web, which holds the project in memory (section 12), the view is not there.
 - **`Inspector`**: what the selection is (decision of the owner, 2026-11-14):
   - one node: its function, its signature, its documentation, the help of each parameter, its values of the last run,
     whether it is fixed, with "Remove the fixed position";
@@ -237,7 +302,7 @@ it does and, when it is planned, a link:
 
 Planned entries are also where they will be: `Run > Build` (M6), `Pause`,
 `Breakpoint` and `Watch` in the toolbar of a tab and the `Run` menu (M5), the `Panel` view of a tab (M3), the icon drawn
-by hand in `Block`. A planned entry can never be chosen: a click opens a short card that says what it will
+by hand in `Block`, and, with the bars of icons *(proposed)*, `Targets` (M6) and `Agent` (#445, section 2). A planned entry can never be chosen: a click opens a short card that says what it will
 be and links to its theme in the roadmap or its issue, in the browser. The entries are **data**, a list shipped with
 the IDE (id, label, line, state, milestone: its theme, link), not code per entry; an entry becomes Available in the release that
 ships it. `Run > Real hardware` became one in 0.5.0 ([io.md](io.md) 9): it chooses, as the `Run` panel does (section 4),
@@ -415,7 +480,11 @@ shown.
 ## 13. Left for later
 
 - Drawing the icon by hand in `Block`, with a throwaway HTML prototype first.
-- A chat with the agent inside the window, and a visible pointer of the agent that acts out its commands.
+- A chat with the agent inside the window, over ACP, in the view `Agent` of the bar of icons on the right (section 2),
+  and a visible pointer of the agent that acts out its commands.
+- Trusting a project before a run that touches the world (#444).
+- A view `Hardware`, the instruments and the ports of the project (resources, not targets), decided with 0.5.0.
+- Keymap profiles (VS Code, JetBrains), a local history of the saves, a list of the features with their state.
 - Multiple cursors, folding and search in the text; a language server for the editors of others, built on the same
   language service.
 - Named layouts, and a layout per workspace.

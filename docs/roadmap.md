@@ -88,6 +88,7 @@ of its wires and the signatures of its nodes; M0b and M0v then run in parallel.
 | — | Libraries | The libraries shipped with LabCraft that need no new capability of the runtime: computing, analysis, files read into a type, logging, tests (`math`, `stats`, `signal`, `fit`, `csv`, `json`, `log`, `test`…); many wait for the generics and the units in the signatures of M2 |
 | — | Distribution | An installer for Windows, signed from the first release after its certificate arrives (#255); an archive or a package for Linux; the macOS archives built and tried by the CI, signed and notarized later (an issue open to contributors). Until the first signed installer, the archives of a release are not signed for the platforms, and a release after `v0.3.0-m0` is planned to add a signed provenance to their checksums |
 | — | Tooling | What the project is built and checked with: the CI, `xtask`, the fuzzing, the hooks for agents, the welcome of contributors |
+| — | IDE layout | What the IDEs its users know have, in the window of M1 without moving its areas (#445, [ide.md](ide.md) 2 and 4, then 3, 5 and 9; proposed): the bars of icons, `Git`, the grid of `Palette`, breadcrumbs, Back and Forward, Ctrl+P, real detached windows (#185) and every function in its window. Specified first; built when the owner decides |
 
 The table is in the order of work. After the editor come real I/O and the panel, before the full
 language: a user then drives a real bench or device, first through the agent and the command line, then
