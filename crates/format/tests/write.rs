@@ -781,6 +781,9 @@ fn a_layout_entry_that_names_no_node_is_removed() {
         "wire z.x -> b.y via (1, 1)",
         // A wire starts at the value it carries, never at a terminal (spec 11).
         "wire b.x -> b",
+        "wire b.1 -> c",
+        "wire b.x.1 -> c",
+        "wire z -> b.x.1",
     ] {
         let result = formatted(&entry(stale));
         assert_eq!(result.text, with_nodes("").trim_end_matches('\n').to_owned() + "\n", "{stale}");
@@ -833,6 +836,21 @@ fn a_layout_entry_that_names_an_input_or_an_output_stays_for_check() {
         assert_eq!(result.text, function.trim_end_matches('\n').to_owned() + "\n", "{stale}");
         assert_eq!(result.codes, [Code::Lc5004], "{stale}");
     }
+}
+
+#[test]
+fn a_wire_entry_that_ends_at_a_place_stays() {
+    // `k.1` and `t.parts.2` (spec 11, 14): `fmt` keeps them, ordered as any wire entry by the text of their references,
+    // in code point order, so `t.parts.10` before `t.parts.2` (spec 5.2). Worked out by hand from those rules.
+    let function = "labcraft 1\n\nfn f(x: f64, z: f64) -> (y: [f64]) {\n    k = [x, z]\n    t = g(x, x, z)\n    y = k\n}\n\n";
+    assert_canonical(
+        &format!("{function}layout {{\nwire z -> k.1 via (20,20)\nwire x -> t.parts.10\nwire x -> t.parts.2\nwire x -> k.0\n}}\n"),
+        &format!("{function}layout {{\n    wire x -> k.0\n    wire x -> t.parts.10\n    wire x -> t.parts.2\n    wire z -> k.1 via (20, 20)\n}}\n"),
+    );
+    let text = format!("{function}layout {{\n    wire z -> k.1 via (20, 20)\n}}\n");
+    assert_eq!(formatted(&text).codes, []);
+    // Spec 5.2 writes the coordinates in plain decimal, not a place: its digits keep their spelling.
+    assert_stays(&format!("{function}layout {{\n    wire x -> k.00\n    wire x -> t.parts.1_0\n}}\n"));
 }
 
 #[test]

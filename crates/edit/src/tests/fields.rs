@@ -127,9 +127,36 @@ fn a_value_removed_moves_the_ones_after_it_up() {
     gives(before, remove("t.parts.0"), "use string\n\nfn f(x: string) -> (y: string) {\n    t = string.concat(\"a\", x)\n    y = t\n}\n");
     // With its wire.
     gives(before, remove("t.parts.1"), "use string\n\nfn f(x: string) -> (y: string) {\n    t = string.concat(\"a\", \"b\")\n    y = t\n}\n");
-    // The parser does not read yet a `wire` entry that names a place (`k.1`, `t.parts.1`, spec 14): no entry to move up.
     let array = "fn f(x: f64) -> (y: [f64]) {\n    k = [x, 3.0, x]\n    y = k\n}\n";
     gives(array, remove("k.0"), "fn f(x: f64) -> (y: [f64]) {\n    k = [3.0, x]\n    y = k\n}\n");
+}
+
+#[test]
+fn the_wire_entries_that_name_a_place_after_the_one_removed_move_up() {
+    // `k.3` names the fourth element, which becomes the third (spec 11): its entry says `k.2`; the entry of the element
+    // removed goes with its wire. In the order of spec 5.2, by the text of their references.
+    let array = "fn f(x: f64, z: f64) -> (y: [f64]) {\n    k = [x, 3.0, z, x]\n    y = k\n}\n\n\
+                 layout {\n    wire x -> k.0 via (1, 1)\n    wire x -> k.3 via (2, 2)\n    wire z -> k.2 via (3, 3)\n}\n";
+    gives(
+        array,
+        remove("k.0"),
+        "fn f(x: f64, z: f64) -> (y: [f64]) {\n    k = [3.0, z, x]\n    y = k\n}\n\nlayout {\n    wire x -> k.2 via (2, 2)\n    wire z -> k.1 via (3, 3)\n}\n",
+    );
+    // Before them, by the place in the variadic parameter: `parts.0` is `"b"`, after `first`.
+    let concat = "use string\n\nfn f(x: string, z: string) -> (y: string) {\n    t = string.concat(\"a\", \"b\", x, z)\n    y = t\n}\n\n\
+                  layout {\n    wire x -> t.parts.1 via (1, 1)\n    wire z -> t.parts.2 via (2, 2)\n}\n";
+    gives(
+        concat,
+        remove("t.parts.0"),
+        "use string\n\nfn f(x: string, z: string) -> (y: string) {\n    t = string.concat(\"a\", x, z)\n    y = t\n}\n\n\
+         layout {\n    wire x -> t.parts.0 via (1, 1)\n    wire z -> t.parts.1 via (2, 2)\n}\n",
+    );
+    // The one removed, with its wire and its entry; the one after it moves up.
+    gives(
+        concat,
+        remove("t.parts.1"),
+        "use string\n\nfn f(x: string, z: string) -> (y: string) {\n    t = string.concat(\"a\", \"b\", z)\n    y = t\n}\n\nlayout {\n    wire z -> t.parts.1 via (2, 2)\n}\n",
+    );
 }
 
 #[test]

@@ -722,7 +722,8 @@ pub struct NodeRef {
     pub name: Name,
 }
 
-/// `count` or `mean.b`. A wire starts at a value, with no terminal (spec 11): `check` says so of `raw.session`.
+/// `count` or `mean.b`. A wire starts at a value, with no terminal (spec 11): `check` says so of `raw.session`. A terminal
+/// can be a place, held as one name as the editing commands name it: `1` for `k.1`, `errs.1` for `e3.errs.1`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TerminalRef {
     pub id: Id,

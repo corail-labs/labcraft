@@ -1948,8 +1948,26 @@ impl<'a> Parser<'a, '_> {
     fn terminal_ref(&mut self) -> Parse<TerminalRef> {
         let start = self.start()?;
         let node = self.node_ref()?;
-        let terminal = if self.eat(T::Dot)? { Some(self.name("the name of a terminal")?.0) } else { None };
+        let terminal = if self.eat(T::Dot)? { Some(self.terminal()?) } else { None };
         Ok(TerminalRef { id: self.place(start), node, terminal })
+    }
+
+    /// After the `.` of a reference: an input by its name (`sq.b`), a value of a variadic parameter by its place in it
+    /// (`e3.errs.1`), or an input without a name by its number (`k.1`), spec 11. A place is kept with its parameter, as one
+    /// name, as the editing commands name the input (commands.md 9.2); its digits keep their spelling.
+    fn terminal(&mut self) -> Parse<Name> {
+        if let Some(T::Int(digits)) = self.peek_kind()? {
+            self.bump();
+            return Ok(self.intern(digits));
+        }
+        let (name, _) = self.name("the name or the number of a terminal")?;
+        if !self.eat(T::Dot)? {
+            return Ok(name);
+        }
+        let Some(T::Int(digits)) = self.peek_kind()? else { return Err(self.unexpected("the place of a value of the parameter")) };
+        self.bump();
+        let place = format!("{}.{digits}", self.resolve(name));
+        Ok(self.intern(&place))
     }
 
     fn view(&mut self) -> Parse<View> {
