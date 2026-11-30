@@ -334,15 +334,24 @@ impl Report {
     /// Every diagnostic enters here, so its long texts and lists are always bounded.
     pub fn push(&mut self, mut diagnostic: Diagnostic) {
         diagnostic.bound_texts_and_lists();
-        if diagnostic.code.keeps_from_drawing() {
-            let file = diagnostic.file.clone();
-            self.keep_from_drawing(&file, [diagnostic.code]);
-        }
         if self.per_file() > 0 {
             let file = diagnostic.file.clone();
             self.keep_of_file(&file, [diagnostic.clone()]);
         }
-        let counts = match diagnostic.severity {
+        self.tally(diagnostic.code, diagnostic.severity, &diagnostic.file);
+        if self.last_kept.as_ref().is_some_and(|last| keep_order(&diagnostic, last).is_ge()) {
+            return;
+        }
+        self.diagnostics.push(diagnostic);
+        self.prune_when_full();
+    }
+
+    /// What every diagnostic leaves, kept or not: its count, and whether it keeps its function from being drawn.
+    fn tally(&mut self, code: Code, severity: Severity, file: &str) {
+        if code.keeps_from_drawing() {
+            self.keep_from_drawing(file, [code]);
+        }
+        let counts = match severity {
             Severity::Error => {
                 self.errors += 1;
                 FileCounts { errors: 1, warnings: 0 }
@@ -352,12 +361,24 @@ impl Report {
                 FileCounts { errors: 0, warnings: 1 }
             }
         };
-        self.count(&diagnostic.file, counts);
-        if self.last_kept.as_ref().is_some_and(|last| keep_order(&diagnostic, last).is_ge()) {
-            return;
+        self.count(file, counts);
+    }
+
+    /// Whether a diagnostic of this code, in this file and starting there, can only be counted, whatever its message:
+    /// a cut has kept `max_report` diagnostics that all come before it, and no file keeps its first ones apart. Counted
+    /// then, as [`Report::push`] would count it, so the caller need not make it: millions of mistakes in one file cost
+    /// little more than their count.
+    pub fn count_only(&mut self, code: Code, file: &str, start: Option<Position>) -> bool {
+        let severity = code.severity();
+        let after = self
+            .last_kept
+            .as_deref()
+            .is_some_and(|last| (severity, file, start) > (last.severity, last.file.as_str(), last.span.map(|span| span.start)));
+        if !after || self.per_file() > 0 {
+            return false;
         }
-        self.diagnostics.push(diagnostic);
-        self.prune_when_full();
+        self.tally(code, severity, file);
+        true
     }
 
     /// Names the file of the diagnostics that have none yet: a crate that reads bytes does not know
@@ -957,6 +978,40 @@ mod tests {
         pruned.finish();
         assert_eq!(kept.diagnostics(), pruned.diagnostics());
         assert_eq!((kept.errors(), kept.warnings()), (pruned.errors(), pruned.warnings()));
+    }
+
+    /// `count_only` leaves the report that `push` leaves: its list, its counts by file and what keeps a function from
+    /// being drawn. It refuses while the first diagnostics of each file are kept apart, which need the whole diagnostic.
+    #[test]
+    fn counting_only_gives_the_same_report_as_pushing() {
+        let unknown = (1..=3_000).map(|line| diagnostic(Code::Lc2003, "u.lcf", at(line, 1), "unknown type `b`"));
+        let items: Vec<Diagnostic> = many(5_000).chain(unknown).collect();
+        let (mut pushed, mut counted) = (Report::new(10), Report::new(10));
+        let mut only = 0;
+        for item in items.iter().cloned() {
+            pushed.push(item.clone());
+            if counted.count_only(item.code, &item.file, item.span.map(|span| span.start)) {
+                only += 1;
+            } else {
+                counted.push(item);
+            }
+        }
+        assert!(only > 7_000, "{only}");
+        for file in ["u.lcf", "0.lcf", "49.lcf"] {
+            assert_eq!(pushed.counts_of(file), counted.counts_of(file), "{file}");
+            assert_eq!(pushed.keeping_from_drawing(file), counted.keeping_from_drawing(file), "{file}");
+        }
+        assert_eq!(counted.keeping_from_drawing("u.lcf"), [Code::Lc2003]);
+        pushed.finish();
+        counted.finish();
+        assert_eq!(pushed, counted);
+        let mut limits = Limits::default();
+        (limits.keep_per_file, limits.max_report) = (5, 10);
+        let mut apart = Report::for_limits(&limits);
+        for item in items {
+            assert!(!apart.count_only(item.code, &item.file, item.span.map(|span| span.start)));
+            apart.push(item);
+        }
     }
 
     /// What a cut report drops at once is compared with what it kept, which `set_file` names too.

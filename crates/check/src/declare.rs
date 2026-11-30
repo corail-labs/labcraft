@@ -77,8 +77,10 @@ impl Broken {
     }
 
     /// Whether a file that did not read may declare this name.
+    /// The key is made only when there is a name to find: a type that is unknown in every one of millions of parameters
+    /// would make it millions of times.
     pub fn may_declare(&self, name: &str) -> bool {
-        self.all || self.names.contains(&case_key(name))
+        self.all || (!self.names.is_empty() && self.names.contains(&case_key(name)))
     }
 }
 
@@ -474,6 +476,13 @@ impl<'a> Pass<'a> {
         if let Some(report) = self.reports.get_mut(library) {
             report.push(diagnostic);
         }
+    }
+
+    /// Whether a diagnostic of this code on `id` can only be counted, counted then (`Report::count_only`): its message
+    /// need not be made. A function of millions of parameters can have millions of mistakes.
+    fn only_counted(&mut self, scope: &Scope<'_>, code: Code, id: Id) -> bool {
+        let start = scope.model.source_map.span(id).map(|span| span.start);
+        self.reports.get_mut(scope.library).is_some_and(|report| report.count_only(code, &scope.file.shown, start))
     }
 
     fn error(&mut self, scope: &Scope<'_>, code: Code, message: String, id: Id) {
@@ -1248,6 +1257,9 @@ impl<'a> Pass<'a> {
                 continue;
             };
             twice = true;
+            if self.only_counted(scope, Code::Lc2019, *id) {
+                continue;
+            }
             let text = self.names.resolve(*name);
             let related = vec![Related {
                 message: format!("`{text}` is first declared here"),
@@ -1379,7 +1391,9 @@ impl<'a> Pass<'a> {
         let args: Vec<TyId> = named.args.iter().map(|arg| self.resolve(arg, scope)).collect();
         match self.lookup(scope, &named.path) {
             Lookup::Unknown => {
-                self.error(scope, Code::Lc2003, format!("unknown type `{}`", text()), named.path.id);
+                if !self.only_counted(scope, Code::Lc2003, named.path.id) {
+                    self.error(scope, Code::Lc2003, format!("unknown type `{}`", text()), named.path.id);
+                }
                 TyId::ERROR
             }
             Lookup::NotImported(library) => {
