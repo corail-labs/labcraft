@@ -179,7 +179,7 @@ impl<'a> Parser<'a, '_> {
     }
 
     fn intern(&mut self, text: &str) -> Name {
-        self.lexer.names().intern(text)
+        self.lexer.intern(text)
     }
 
     /// Takes a place in the source map, from `start` to the last token consumed.
@@ -267,7 +267,8 @@ impl<'a> Parser<'a, '_> {
     // Comments and line endings.
 
     fn take_pending(&mut self) -> Vec<Comment> {
-        // Most items have no comment, and a list can hold a million of them.
+        // Most items have no comment. Draining an empty vector allocates nothing, but its call and its bookkeeping, at
+        // each item of a list of a million, cost 4 % of `read` (#353).
         if self.pending.is_empty() {
             return Vec::new();
         }

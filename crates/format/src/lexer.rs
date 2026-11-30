@@ -12,8 +12,11 @@ macro_rules! keywords {
         /// The reserved words (spec 14.1). Contextual words are ordinary names: the parser reads them
         /// where the syntax expects them.
         ///
-        /// Four bytes wide, as a [`Name`]: what a [`TokenKind`] holds then starts at one place, and the parser copies a
-        /// token, millions of times in a large file, in whole words (#353).
+        /// Four bytes wide, as a [`Name`], though a byte would hold it: the size of a [`Token`] is the same, but a keyword
+        /// then lies at byte 4 of a [`TokenKind`], as a name does, instead of byte 1. With two places, a copy of a token
+        /// moves bytes 1 to 7 as two overlapping words, which the processor cannot forward from the stores that wrote
+        /// them, and the parser copies tokens millions of times: `read` of 4 MiB of parameters took 0.43 s instead of
+        /// 0.28 s (#353).
         #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
         #[repr(u32)]
         pub enum Keyword {
@@ -224,8 +227,12 @@ pub struct Lexer<'a, 'b> {
     report: &'b mut Report,
     failed: bool,
     /// The names met last, by their text as written: a file says the same names again and again, and one found here
-    /// costs neither its normalization nor the hash of the interner (#353). `names` only grows, so they stay its names.
+    /// costs neither its normalization nor the hash of the interner (#353). `names` only grows ([`Lexer::intern`]), so they
+    /// stay its names.
     recent: [Option<(&'a str, Name)>; RECENT],
+    /// How many names `recent` gave: the tests see that it serves.
+    #[cfg(test)]
+    hits: usize,
 }
 
 /// How many names [`Lexer`] keeps at hand.
@@ -239,7 +246,16 @@ fn recent_slot(text: &str) -> usize {
 
 impl<'a, 'b> Lexer<'a, 'b> {
     pub fn new(text: &'a str, names: &'b mut Interner, report: &'b mut Report) -> Self {
-        Lexer { rest: text, position: Position { line: 1, column: 1 }, names, report, failed: false, recent: [None; RECENT] }
+        Lexer {
+            rest: text,
+            position: Position { line: 1, column: 1 },
+            names,
+            report,
+            failed: false,
+            recent: [None; RECENT],
+            #[cfg(test)]
+            hits: 0,
+        }
     }
 
     /// How far the lexer has read: once the tokens end, where the file ends, spaces included.
@@ -248,8 +264,14 @@ impl<'a, 'b> Lexer<'a, 'b> {
     }
 
     /// The interner it was given, which its reader needs too while it holds the lexer.
-    pub fn names(&mut self) -> &mut Interner {
+    pub fn names(&self) -> &Interner {
         self.names
+    }
+
+    /// Interns a name in that interner. Only this changes it while the lexer holds it, and only by adding names: the
+    /// names in `recent` stay its names.
+    pub fn intern(&mut self, text: &str) -> Name {
+        self.names.intern(text)
     }
 
     fn peek(&self) -> Option<char> {
@@ -320,6 +342,10 @@ impl<'a, 'b> Lexer<'a, 'b> {
         if let Some(Some((text, name))) = self.recent.get(slot)
             && *text == written
         {
+            #[cfg(test)]
+            {
+                self.hits += 1;
+            }
             return TokenKind::Name(*name);
         }
         let text = normalize(written);
@@ -634,15 +660,33 @@ mod tests {
         assert_ne!(kinds[0], kinds[2]);
     }
 
-    /// More names than the lexer keeps at hand, again and again, and in two spellings: each stays itself (#353).
+    /// The kinds of the tokens of `text`, how many names came from `recent`, and the interner.
+    fn kinds_and_hits(text: &str) -> (Vec<TokenKind<'_>>, usize, Interner) {
+        let (mut names, mut report) = (Interner::new(), Report::new(10));
+        let mut lexer = Lexer::new(text, &mut names, &mut report);
+        let kinds = lexer.by_ref().map(|item| item.unwrap().kind).collect();
+        let hits = lexer.hits;
+        (kinds, hits, names)
+    }
+
+    /// More names than the lexer keeps at hand, twice: each is the name the interner gives its text (#353).
     #[test]
     fn names_kept_at_hand_stay_themselves() {
         let written: Vec<String> = (0..3 * RECENT).map(|index| format!("n{index}")).collect();
-        let text = format!("{0} {0} e\u{0301} \u{00E9} fn", written.join(" "));
-        let lexed = tokens(&text);
-        let expected: Vec<String> = written.iter().chain(&written).map(|name| format!("name:{name}")).collect();
-        assert_eq!(lexed[..expected.len()], expected);
-        assert_eq!(lexed[expected.len()..], ["name:\u{00E9}", "name:\u{00E9}", "kw:fn"]);
+        let text = format!("{0} {0}", written.join(" "));
+        let (kinds, _, names) = kinds_and_hits(&text);
+        let expected: Vec<TokenKind> = written.iter().chain(&written).map(|name| T::Name(names.find(name).unwrap())).collect();
+        assert_eq!(kinds, expected);
+    }
+
+    /// A name met again comes from `recent`, as the same name; its other spelling is the same name too, and a keyword
+    /// never comes from it. By hand: the second and third `x` and the second `e\u{0301}` are found there.
+    #[test]
+    fn a_name_met_again_is_the_same_name_without_the_interner() {
+        let (kinds, hits, names) = kinds_and_hits("x x x e\u{0301} e\u{0301} \u{00E9} fn fn");
+        let (x, e) = (T::Name(names.find("x").unwrap()), T::Name(names.find("\u{00E9}").unwrap()));
+        assert_eq!(kinds, [x, x, x, e, e, e, T::Keyword(Keyword::Fn), T::Keyword(Keyword::Fn)]);
+        assert_eq!(hits, 3);
     }
 
     /// The tables of Unicode, which the lexer skips in ASCII (#353), say the same there.
