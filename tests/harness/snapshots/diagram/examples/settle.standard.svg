@@ -117,10 +117,9 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 </g>
 <g data-wire="x" data-from="x.volts" data-to="gap.a next.v">
 <path d="M891 304 L904 304 Q910 304 910 298 L910 206 Q910 200 916 200 L939 200" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
-<path d="M910 200 L910 126 Q910 120 916 120 L1600 120 Q1606 120 1606 126 L1606 154 Q1606 160 1612 160 L1691 160" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<path d="M910 200 L910 134 Q910 128 916 128 L1600 128 Q1606 128 1606 134 L1606 154 Q1606 160 1612 160 L1691 160" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
 <circle cx="910" cy="200" r="3" style="fill: var(--wire-data)"/>
 <text x="895" y="301" font-size="10" style="fill: var(--ink-muted)">x</text>
-<text x="1254.99" y="117" font-size="10" style="fill: var(--ink-muted)">x</text>
 </g>
 <g data-wire="target" data-to="gap.b">
 <path d="M339 208 L435.44 208 Q441.44 208 441.44 202 L441.44 150 Q441.44 144 447.44 144 L920 144 Q926 144 926 150 L926 218 Q926 224 932 224 L939 224" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
@@ -134,7 +133,8 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <path d="M1315 200 L1339 200" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
 </g>
 <g data-wire="tolerance" data-to="stable.b">
-<path d="M339 232 L443.44 232 Q449.44 232 449.44 226 L449.44 134 Q449.44 128 455.44 128 L1320 128 Q1326 128 1326 134 L1326 218 Q1326 224 1332 224 L1339 224" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<path d="M339 232 L443.44 232 Q449.44 232 449.44 226 L449.44 126 Q449.44 120 455.44 120 L1320 120 Q1326 120 1326 126 L1326 218 Q1326 224 1332 224 L1339 224" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<text x="860.63" y="117" font-size="10" style="fill: var(--ink-muted)">tolerance</text>
 </g>
 <g data-wire="stable" data-from="stable.result" data-to="done.a">
 <path d="M1459 200 L1483 200" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>

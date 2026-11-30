@@ -43,6 +43,7 @@ pub(crate) mod series;
 mod signature;
 mod sizing;
 pub mod touched;
+mod values;
 pub(crate) mod view;
 pub(crate) mod wiring;
 
@@ -179,6 +180,10 @@ pub enum Intent {
     Drop { call: String, at: (i64, i64), within: InFrame, into: Option<String> },
     /// What the status bar says, and a screen reader announces (notation 2.6): why a drop wrote nothing.
     Say(String),
+    /// The values of a variadic call or an array (notation 2.6), in one `commands.batch` labelled `label`: `add` holes
+    /// after its last value (`input.add_value` with `to`, `e3.errs` or `k`), then each of `remove` removed, in that
+    /// order (`input.remove_value`, `e3.errs.2`), the last first.
+    Values { to: String, add: usize, remove: Vec<String>, label: String },
     /// "Surround with ▸" of the context menu of a node (notation 2.6): the host surrounds `nodes` (the node right-clicked,
     /// or the selection that holds it) with a structure of this kind (`match`, `handle`, `for`, `loop`), and first asks for
     /// its value where it needs one.
@@ -343,6 +348,8 @@ pub struct Canvas {
     alt_held: bool,
     /// A frame resized by its edge (notation 2.6).
     resizing: Option<Resizing>,
+    /// The bottom edge of a variadic call or an array dragged (notation 2.6).
+    growing: Option<values::Growing>,
     /// A terminal of the frame of the function moved along its edge, or asked of the host and not drawn yet (notation 2.4).
     sliding: Option<edge::Sliding>,
     /// A terminal of a block moved by Alt and a drag (notation 2.4).
@@ -494,6 +501,8 @@ struct Frame {
     wire_under: Option<usize>,
     /// The edge or the header of a frame under the pointer, and what a press there takes (notation 2.6).
     grip: Option<(sizing::Target, Grip)>,
+    /// The block whose bottom edge under the pointer adds and removes values (notation 2.6).
+    values_edge: Option<usize>,
 }
 
 impl Frame {
@@ -564,6 +573,7 @@ impl Canvas {
             rerouting: None,
             alt_held: false,
             resizing: None,
+            growing: None,
             sliding: None,
             block_drag: None,
             wire_context: None,
@@ -642,8 +652,10 @@ impl Canvas {
         }
         self.context = None;
         self.wire_context = None;
-        // A size asked for is in the new drawing; a resize under way ends, its frame drawn anew. So does a terminal moved.
+        // A size asked for is in the new drawing; a resize under way ends, its frame drawn anew. So does a terminal moved,
+        // and the values of a block.
         self.resizing = None;
+        self.growing = None;
         self.sliding = match self.sliding.take() {
             Some(sliding) if sliding.state != edge::State::Asked => sliding.again(&drawing),
             _ => None,
@@ -752,6 +764,9 @@ impl Canvas {
         }
         if self.resizing.as_ref().is_some_and(|resizing| resizing.state == sizing::State::Asked) {
             self.resizing = None;
+        }
+        if self.growing.as_ref().is_some_and(|growing| growing.state == sizing::State::Asked) {
+            self.growing = None;
         }
         if self.sliding.as_ref().is_some_and(|sliding| sliding.state == edge::State::Asked) {
             self.sliding = None;
@@ -905,7 +920,9 @@ impl Canvas {
             Some(Gesture::Wire)
         } else if self.rerouting.as_ref().is_some_and(|rerouting| rerouting.state == rerouting::State::Dragging) {
             Some(Gesture::Route)
-        } else if self.resizing.as_ref().is_some_and(|resizing| resizing.state == sizing::State::Dragging) {
+        } else if self.resizing.as_ref().is_some_and(|resizing| resizing.state == sizing::State::Dragging)
+            || self.growing.as_ref().is_some_and(|growing| growing.state == sizing::State::Dragging)
+        {
             Some(Gesture::Resize)
         } else if self.sliding.as_ref().is_some_and(|sliding| sliding.state != edge::State::Asked) || self.block_drag.is_some() {
             Some(Gesture::Move)
@@ -1047,7 +1064,10 @@ impl Canvas {
         }
         let mark_fixed = shown.mark_fixed;
         let grip = at.filter(|_| offsets.is_none()).and_then(|unit| grip_under(&drawing, &self.index, &groups, unit, zoom, &visible_arm));
-        Frame { rect, drawing, theme, ctx, now, arms, values, offsets, moving, mark_fixed, groups, at, hovered, wire_under, grip }
+        let values_edge = at
+            .filter(|_| offsets.is_none() && grip.is_none())
+            .and_then(|unit| values_edge_under(&drawing, &self.index, &groups, unit, zoom, &visible_arm));
+        Frame { rect, drawing, theme, ctx, now, arms, values, offsets, moving, mark_fixed, groups, at, hovered, wire_under, grip, values_edge }
     }
 
     /// The input of a frame: the tabs, the selectors and their fields, the selection by the pointer and the keys.
@@ -1425,7 +1445,15 @@ impl Canvas {
         let mut part = None;
         let mut make = false;
         let (mut constant, mut clear) = (None, None);
+        let mut remove_value = false;
+        // A value of a variadic parameter or an element of an array, right-clicked (notation 2.6).
+        let value_port =
+            context_port.filter(|&port| frame.drawing.ports.get(port).is_some_and(|found| found.placed == Some(placed) && found.removable));
         response.context_menu(|ui| {
+            if value_port.is_some() && ui.add(egui::Button::new("Remove value").shortcut_text("Delete")).clicked() {
+                remove_value = true;
+                ui.close();
+            }
             if !opens.is_empty() && ui.button(format!("Open {opens}")).clicked() {
                 open = true;
                 ui.close();
@@ -1499,14 +1527,20 @@ impl Canvas {
                     }
                 }
                 // Also on a constant too long for a field.
+                // On a value of a variadic parameter or an element of an array, Delete removes the value itself.
+                let key = if value_port.is_some() { "" } else { "Delete" };
                 if matches!(found.holds, labcraft_diagram::Holds::Constant(_))
-                    && ui.add(egui::Button::new("Remove the constant").shortcut_text("Delete")).clicked()
+                    && ui.add(egui::Button::new("Remove the constant").shortcut_text(key)).clicked()
                 {
                     clear = Some(found.name.clone());
                     ui.close();
                 }
             }
         });
+        if remove_value && let Some((name, label)) = value_port.and_then(|port| values::remove_one(&frame.drawing, port)) {
+            input.intents.push(Intent::Values { to: String::new(), add: 0, remove: vec![name], label });
+            self.context = None;
+        }
         if make && let Some(intent) = context_port.and_then(|port| signature::make(&frame.drawing, port)) {
             input.intents.push(intent);
             self.context = None;
@@ -1698,6 +1732,37 @@ impl Canvas {
             self.resizing = Some(resizing);
             self.port_focus = None;
             self.drag = Some(Drag::Held);
+        }
+        // A drag on the bottom edge of a variadic call or an array adds or removes its values (notation 2.6).
+        if response.drag_started_by(PointerButton::Primary)
+            && frame.offsets.is_none()
+            && self.wiring.is_none()
+            && self.drag.is_none()
+            && let Some(from) = ctx.input(|input| input.pointer.press_origin()).map(unit_of)
+            && let Some(placed) = values_edge_under(drawing, &self.index, &frame.groups, from, zoom, &visible)
+            && let Some(growing) = values::Growing::new(drawing, placed, from)
+        {
+            self.growing = Some(growing);
+            self.port_focus = None;
+            self.drag = Some(Drag::Held);
+        }
+        if let Some(growing) = self.growing.as_mut().filter(|growing| growing.state == sizing::State::Dragging) {
+            if let Some(at) = response.interact_pointer_pos() {
+                growing.set_at(unit_of(at));
+                ctx.request_repaint();
+            }
+            if response.drag_stopped_by(PointerButton::Primary) {
+                if growing.changed() {
+                    let (to, add, remove) = growing.commands(drawing);
+                    let label = growing.said(drawing);
+                    growing.state = sizing::State::Asked;
+                    input.intents.push(Intent::Values { to, add, remove, label });
+                } else {
+                    self.growing = None;
+                }
+                self.drag = None;
+            }
+            return;
         }
         if let Some(sliding) = self.sliding.as_mut().filter(|sliding| sliding.state == edge::State::Dragging) {
             if let Some(at) = response.interact_pointer_pos() {
@@ -2102,6 +2167,9 @@ impl Canvas {
                 self.drag = Some(Drag::Held);
             } else if self.resizing.as_ref().is_some_and(|resizing| resizing.state == sizing::State::Dragging) {
                 self.resizing = None;
+                self.drag = Some(Drag::Held);
+            } else if self.growing.as_ref().is_some_and(|growing| growing.state == sizing::State::Dragging) {
+                self.growing = None;
                 self.drag = Some(Drag::Held);
             } else if self.sliding.as_ref().is_some_and(|sliding| sliding.state == edge::State::Dragging) {
                 self.sliding = None;
@@ -2652,6 +2720,55 @@ impl Canvas {
         }
     }
 
+    /// The bottom edge of a variadic call or an array dragged (notation 2.6): the block where it goes, outlined in
+    /// `select.stroke`, the holes the drop adds, dashed, and the terminals of what it removes ringed in `mark.invalid`,
+    /// dashed, with what the drop does beside the pointer.
+    fn paint_growing(&self, painter: &egui::Painter, frame: &Frame, growing: &values::Growing, theme: Theme, to_screen: &dyn Fn(Vec2) -> Pos2) {
+        let (drawing, zoom) = (&frame.drawing, self.viewport.zoom);
+        let select = theme.color("select.stroke");
+        let invalid = theme.color("mark.invalid");
+        let area = growing.area();
+        let shown = Rect::from_min_max(to_screen(area.min.to_vec2()), to_screen(area.max.to_vec2()));
+        painter.rect(
+            shown,
+            style::radius() as f32 / 100.0 * zoom,
+            select.gamma_multiply(0.06),
+            egui::Stroke::new(1.5, select),
+            egui::StrokeKind::Inside,
+        );
+        let dashed = |centre: Pos2, radius: f32, colour: Color32| {
+            let points: Vec<Pos2> = (0..=24)
+                .map(|step| {
+                    let angle = step as f32 / 24.0 * std::f32::consts::TAU;
+                    centre + Vec2::new(angle.cos(), angle.sin()) * radius
+                })
+                .collect();
+            painter.extend(egui::Shape::dashed_line(&points, egui::Stroke::new(1.5, colour), 2.5 * zoom, 2.0 * zoom));
+        };
+        for at in growing.holes(drawing) {
+            // A hole where a constant would sit, 12 to the left of its terminal (notation 2.5).
+            let centre = to_screen(at.to_vec2() - Vec2::new(12.0, 0.0));
+            dashed(centre, 7.0 * zoom, select);
+            painter.text(centre, egui::Align2::CENTER_CENTER, "?", egui::FontId::monospace((9.0 * zoom).max(6.0)), select);
+        }
+        for &port in growing.removed() {
+            if let Some(found) = drawing.ports.get(port) {
+                dashed(to_screen(wiring::centre(found).to_vec2()), 6.0 * zoom, invalid);
+            }
+        }
+        if let Some(at) = frame.at {
+            let colour = if growing.removed().is_empty() { select } else { invalid };
+            painter.text(
+                to_screen(at.to_vec2()) + Vec2::new(14.0, 10.0),
+                egui::Align2::LEFT_TOP,
+                growing.said(drawing),
+                egui::FontId::proportional(12.0),
+                colour,
+            );
+        }
+        frame.ctx.set_cursor_icon(egui::CursorIcon::ResizeVertical);
+    }
+
     /// Where a frame is taken (notation 2.6, decision of the owner, 2026-11-18): on a structure hovered by its header or its
     /// edges, or selected, a grip at the start of its header and a corner at the bottom right; the edge under the
     /// pointer lit, 6 units wide. The box where a resize goes, while it goes.
@@ -2685,6 +2802,10 @@ impl Canvas {
                 frame.ctx.set_cursor_icon(egui::CursorIcon::ResizeVertical);
             }
         }
+        if let Some(growing) = &self.growing {
+            self.paint_growing(painter, frame, growing, theme, to_screen);
+            return;
+        }
         if let Some(resizing) = &self.resizing {
             let area = screen(resizing.area());
             painter.rect(
@@ -2712,6 +2833,12 @@ impl Canvas {
                 }
             }
             paint_corner(painter, to_screen(area.max.to_vec2()), zoom, muted);
+        }
+        if let Some(area) = frame.values_edge.filter(|_| self.drag.is_none()).and_then(|placed| select::node_rect(drawing, placed)) {
+            let band = Rect::from_min_max(Pos2::new(area.min.x, area.max.y - 2.0), Pos2::new(area.max.x, area.max.y + 2.0));
+            painter.rect_filled(screen(band), 0.0, select.gamma_multiply(0.35));
+            frame.ctx.set_cursor_icon(egui::CursorIcon::ResizeVertical);
+            return;
         }
         let Some((target, grip)) = frame.grip.filter(|_| self.drag.is_none()) else { return };
         let area = match target {
@@ -2960,6 +3087,23 @@ fn grip_under(
         return None;
     }
     sizing::grip_at(drawing, index, at, (6.0 / zoom).max(4.0), visible)
+}
+
+/// The block whose bottom edge is under `at`, when no terminal and no wire is (notation 2.6).
+fn values_edge_under(
+    drawing: &Drawing,
+    index: &Index,
+    groups: &[usize],
+    at: Pos2,
+    zoom: f32,
+    visible: &dyn Fn(Option<usize>) -> bool,
+) -> Option<usize> {
+    // The edge first, through the index: the scans of the terminals and the wires only near one. Their reach stops short
+    // of the edge, so that the last value, a place above it, never hides it when zoomed out.
+    let placed = values::edge_at(drawing, index, at, visible)?;
+    let clear =
+        port_at(drawing, at, 5.0, visible).is_none() && select::wire_at(drawing, groups, at, (5.0 / zoom).clamp(WIRE_REACH, 5.0), visible).is_none();
+    clear.then_some(placed)
 }
 
 /// The terminal nearest `at` within `reach` units, shown, that a command wires.

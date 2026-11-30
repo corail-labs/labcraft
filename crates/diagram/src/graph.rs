@@ -21,6 +21,18 @@ const CONSTANT_BYTES: usize = 1024;
 /// edited in the view `Text`.
 pub const LITERAL_BYTES: usize = 4096;
 
+/// The label of the node of an array that holds wires (`[a, b]`), drawn as a construction (notation 3.2).
+pub const ARRAY: &str = "[ ]";
+
+/// What gives a node one place per value (notation 3.2).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PerValue {
+    /// A call, by the name of its variadic parameter (spec 5.4), which may take no value.
+    Param(String),
+    /// An array (`[a, b]`), which keeps one element: `[]` has no type of its own.
+    Array,
+}
+
 mod flow;
 
 use labcraft_check::places::library_named;
@@ -304,6 +316,9 @@ pub struct Node<'a> {
     pub after: bool,
     /// The `layout` section gives it `view standard`.
     pub standard: bool,
+    /// A call to a function with a variadic parameter, or an array: in compact view, one place per value it gives, no
+    /// place left empty, one at least (notation 3.2).
+    pub per_value: Option<PerValue>,
     /// The view that its entry of the `layout` section writes, if any (spec 11): what the inspector shows.
     pub view: Option<View>,
     pub inputs: Vec<Terminal>,
@@ -412,6 +427,13 @@ struct Callee<'a> {
     file: Option<String>,
     /// The name of a function of the folder given or of one of its sub-libraries, as the IDE lists it; empty for another.
     opens: String,
+}
+
+impl Callee<'_> {
+    /// Its variadic parameter, by its name (spec 5.4); none when it has none.
+    fn variadic(&self) -> Option<PerValue> {
+        self.params.iter().find(|param| param.variadic).map(|param| PerValue::Param(param.name.clone()))
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -623,6 +645,7 @@ impl<'a> Builder<'a> {
             always: callee.always,
             after: false,
             standard: false,
+            per_value: callee.variadic(),
             view: None,
             inputs,
             outputs,
@@ -1029,7 +1052,7 @@ impl<'a> Builder<'a> {
                 // step 4); an array of constants stays a constant.
                 Rhs::Operand(operand @ Operand::Array(_, values)) if !self.reads(operand).is_empty() => {
                     let inputs = values.iter().enumerate().map(|(index, value)| self.input(index.to_string(), value, None)).collect();
-                    let kind = Kind::Construction { ty: "[ ]".to_owned(), library: None };
+                    let kind = Kind::Construction { ty: ARRAY.to_owned(), library: None };
                     (kind, inputs, vec![self.output_of(targets, 0, "value")], false, false)
                 }
                 Rhs::Operand(operand) if is_constant(operand, self.resolved()) => {
@@ -1049,6 +1072,11 @@ impl<'a> Builder<'a> {
             }
             StatementKind::Gather(_, _) | StatementKind::Until(_) => return None,
         };
+        let per_value = match (&kind, &statement.kind) {
+            (Kind::Construction { ty, .. }, _) if ty == ARRAY => Some(PerValue::Array),
+            (_, StatementKind::Binding { value: Rhs::Call(call), .. } | StatementKind::Call(call)) => self.variadic_of(call),
+            _ => None,
+        };
         Some(Node {
             kind,
             key: self.key(statement),
@@ -1064,6 +1092,7 @@ impl<'a> Builder<'a> {
             always,
             after,
             standard: false,
+            per_value,
             view: None,
             inputs,
             outputs,
@@ -1122,6 +1151,15 @@ impl<'a> Builder<'a> {
             place: None,
             expects: Expects::Type,
         }
+    }
+
+    /// The variadic parameter of the function that the call calls, by its name (spec 5.4); none when it has none.
+    fn variadic_of(&mut self, call: &Call) -> Option<PerValue> {
+        let callee = self.resolved().call(call.id).map_or(Meaning::None, |resolved| resolved.callee);
+        if !matches!(callee, Meaning::Function { .. } | Meaning::Primitive { .. }) {
+            return None;
+        }
+        self.callee(callee).variadic()
     }
 
     /// A call: its kind, its inputs and outputs in signature order, `always`, `after:`.

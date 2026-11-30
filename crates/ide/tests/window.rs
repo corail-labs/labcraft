@@ -2221,3 +2221,111 @@ fn main(x: f64) -> (y: f64) {
         assert!(harness.query_all_by_value("1.5").count() > before, "{left} points left of the terminal: no field");
     }
 }
+
+/// Three error chains, the third place a hole (notation 2.6, #419). Each expected text is written by hand from
+/// commands.md 9 (`input.add_value`, `input.remove_value`) and spec 5.1.
+const MERGE: &str = "labcraft 1\n\nuse errors\n\nfn main(e1: error, e2: error, e3: error) -> (err: error) {\n    err = errors.merge(e1, e2, ?)\n}\n";
+
+/// From units of the canvas to the screen, read off the element of the node `err` and its box in the drawing.
+fn merge_to_screen(harness: &Harness<'_, State>) -> impl Fn(egui::Pos2) -> egui::Pos2 + use<> {
+    use egui_kittest::kittest::NodeT as _;
+    let drawing = harness.state().host.session.borrow().view().main.drawing.clone().unwrap();
+    let placed = drawing.placed.iter().find(|placed| placed.name == "err").unwrap();
+    let rect = harness
+        .query_all_by_label("err, errors.merge")
+        .find(|node| node.accesskit_node().role() == egui::accesskit::Role::ListBoxOption)
+        .unwrap()
+        .rect();
+    let scale = rect.width() / (placed.width as f32 / 100.0);
+    let origin = rect.min - egui::vec2(placed.x as f32, placed.y as f32) / 100.0 * scale;
+    move |at: egui::Pos2| origin + at.to_vec2() * scale
+}
+
+/// The middle of the bottom edge of `err`, in units, and where a port named `name` is.
+fn merge_points(harness: &Harness<'_, State>, port: &str) -> (egui::Pos2, egui::Pos2) {
+    let drawing = harness.state().host.session.borrow().view().main.drawing.clone().unwrap();
+    let placed = drawing.placed.iter().find(|placed| placed.name == "err").unwrap();
+    let edge = egui::pos2((placed.x + placed.width / 2) as f32, (placed.y + placed.height) as f32) / 100.0;
+    let found = drawing.ports.iter().find(|found| found.name == port).map_or(edge, |found| egui::pos2(found.x as f32, found.y as f32) / 100.0);
+    (edge, found)
+}
+
+#[test]
+fn the_bottom_edge_of_a_variadic_call_adds_and_removes_values_in_one_step() {
+    let mut harness = harness(fake_with(&[("/p/main.lcf", MERGE)]));
+    harness.run_steps(4);
+    let screen = merge_to_screen(&harness);
+    let (edge, _) = merge_points(&harness, "");
+    // Down two places: two holes, one step.
+    drag_from(&mut harness, screen(edge), screen(edge + egui::vec2(0.0, 16.0)));
+    assert_eq!(text_of(&harness, "/p/main.lcf"), MERGE.replace("merge(e1, e2, ?)", "merge(e1, e2, ?, ?, ?)"));
+    undo(&mut harness);
+    assert_eq!(text_of(&harness, "/p/main.lcf"), MERGE, "one step");
+    // Up two places: the hole, then `e2` and its wire.
+    harness.run_steps(4);
+    let screen = merge_to_screen(&harness);
+    let (edge, _) = merge_points(&harness, "");
+    drag_from(&mut harness, screen(edge), screen(edge - egui::vec2(0.0, 16.0)));
+    assert_eq!(text_of(&harness, "/p/main.lcf"), MERGE.replace("merge(e1, e2, ?)", "merge(e1)"));
+    undo(&mut harness);
+    assert_eq!(text_of(&harness, "/p/main.lcf"), MERGE, "one step");
+}
+
+#[test]
+fn escape_during_a_drag_of_the_bottom_edge_writes_nothing() {
+    let mut harness = harness(fake_with(&[("/p/main.lcf", MERGE)]));
+    harness.run_steps(4);
+    let screen = merge_to_screen(&harness);
+    let (edge, _) = merge_points(&harness, "");
+    let (from, to) = (screen(edge), screen(edge + egui::vec2(0.0, 24.0)));
+    let button =
+        |at, pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };
+    for events in [
+        vec![egui::Event::PointerMoved(from), button(from, true)],
+        vec![egui::Event::PointerMoved(from + (to - from) / 2.0)],
+        vec![
+            egui::Event::PointerMoved(to),
+            egui::Event::Key { key: Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE },
+        ],
+        vec![egui::Event::PointerMoved(to), button(to, false)],
+    ] {
+        harness.input_mut().events.extend(events);
+        harness.run_steps(1);
+    }
+    harness.run_steps(4);
+    assert_eq!(text_of(&harness, "/p/main.lcf"), MERGE);
+}
+
+#[test]
+fn a_wire_dropped_on_a_hole_fills_it() {
+    let mut harness = harness(fake_with(&[("/p/main.lcf", MERGE)]));
+    harness.run_steps(4);
+    let screen = merge_to_screen(&harness);
+    let (_, hole) = merge_points(&harness, "err.errs.2");
+    let drawing = harness.state().host.session.borrow().view().main.drawing.clone().unwrap();
+    let e3 = drawing.ports.iter().find(|port| port.frame && !port.input && port.name == "e3").unwrap();
+    // From the hole back to the value, as from any input (notation 2.6): a terminal of the frame dragged moves instead.
+    drag_from(&mut harness, screen(hole), screen(egui::pos2(e3.x as f32, e3.y as f32) / 100.0));
+    assert_eq!(text_of(&harness, "/p/main.lcf"), MERGE.replace("merge(e1, e2, ?)", "merge(e1, e2, e3)"));
+}
+
+#[test]
+fn remove_value_of_the_menu_of_a_terminal_removes_a_value_in_the_middle() {
+    let mut harness = harness(fake_with(&[("/p/main.lcf", MERGE)]));
+    harness.run_steps(4);
+    let screen = merge_to_screen(&harness);
+    let (_, second) = merge_points(&harness, "err.errs.1");
+    // On the terminal, just inside the block, so that the menu is that of its node.
+    let at = screen(second + egui::vec2(3.0, 0.0));
+    let button = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Secondary, pressed, modifiers: egui::Modifiers::NONE };
+    harness.input_mut().events.extend([egui::Event::PointerMoved(at), button(true)]);
+    harness.run_steps(1);
+    harness.input_mut().events.push(button(false));
+    harness.run_steps(3);
+    // The entry shows its key (notation 2.6).
+    click_role(&mut harness, "Remove value Delete", egui::accesskit::Role::Button);
+    harness.run_steps(4);
+    assert_eq!(text_of(&harness, "/p/main.lcf"), MERGE.replace("merge(e1, e2, ?)", "merge(e1, ?)"));
+    undo(&mut harness);
+    assert_eq!(text_of(&harness, "/p/main.lcf"), MERGE, "one step");
+}

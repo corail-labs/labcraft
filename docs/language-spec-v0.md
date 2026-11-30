@@ -1592,7 +1592,8 @@ terminals {
   mean the other one.
 - **The author writes only what differs.** The lines are placed first. Then each terminal that no line names takes
   its default side, inputs on the left and outputs on the right, in signature order, on the first place that no line
-  took, from the top: a pass-through pair on one place, the `err` pair on the last place of the left and right sides,
+  took, from the top: a pass-through pair on one place, the `err` pair on the last place of the left and right sides
+  (a value of a variadic parameter is never its input, visual notation 3.1),
   an optional input on the top side when the left side is full. Without a section, the block is drawn as visual
   notation 3.2 says, unless the function gives it an outline (11.4).
 - **The middle is always a place.** A side that holds a terminal on `middle` has an odd number of places: `left 4`

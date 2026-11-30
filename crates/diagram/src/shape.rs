@@ -608,6 +608,9 @@ pub struct Port {
     pub caption: String,
     /// Its type, by its index in [`Drawing::types`]; none when `check` does not know it, which takes anything.
     pub ty: Option<usize>,
+    /// A value of a variadic parameter or an element of an array: what `input.remove_value` removes (notation 2.6).
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub removable: bool,
     /// For an input of a type variable that another input settles (`core.sub(size, b)`): its type is that of the other,
     /// which a wire meets rather than fits (spec 3.4, `u16` and `i32` give an `i32`). False for another terminal.
     #[cfg_attr(feature = "serde", serde(default))]
@@ -836,6 +839,10 @@ pub struct Placed {
     /// `view.functions` lists.
     #[cfg_attr(feature = "serde", serde(default))]
     pub opens: String,
+    /// For a variadic call or an array in compact view, what `input.add_value` takes as `to`: the variadic parameter
+    /// (`e3.errs`) or the array (`k`). Its bottom edge then adds and removes values (notation 2.6). Empty otherwise.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub values: String,
     /// The places of its block that the lines of the section of its function hold, by side (`top`, `left`, `right`) and
     /// place: a terminal moved by hand cannot take them (notation 2.4). Empty otherwise.
     #[cfg_attr(feature = "serde", serde(default))]

@@ -27,24 +27,25 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <text x="314.48" y="109" font-size="10" style="fill: var(--ink-muted)">e1</text>
 </g>
 <g data-wire="ea" data-from="a.err" data-to="both.errs">
-<path d="M403 176 L408.5 176 Q414 176 414 170.5 L414 110 Q414 104 420 104 L435 104" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
-<path d="M415.4 170.9 L414 169.1 L412.6 170.9 M415.4 162.9 L414 161.1 L412.6 162.9 M415.4 154.9 L414 153.1 L412.6 154.9 M415.4 146.9 L414 145.1 L412.6 146.9 M415.4 138.9 L414 137.1 L412.6 138.9 M415.4 130.9 L414 129.1 L412.6 130.9 M415.4 122.9 L414 121.1 L412.6 122.9 M415.4 114.9 L414 113.1 L412.6 114.9 M419.1 105.4 L420.9 104 L419.1 102.6 M427.1 105.4 L428.9 104 L427.1 102.6" style="fill: none; stroke: var(--canvas-fill); stroke-width: 0.9"/>
-<text x="418" y="101" font-size="10" style="fill: var(--ink-muted)">ea</text>
+<path d="M403 176 L408.5 176 Q414 176 414 170.5 L414 126 Q414 120 420 120 L435 120" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
+<path d="M415.4 170.9 L414 169.1 L412.6 170.9 M415.4 162.9 L414 161.1 L412.6 162.9 M415.4 154.9 L414 153.1 L412.6 154.9 M415.4 146.9 L414 145.1 L412.6 146.9 M415.4 138.9 L414 137.1 L412.6 138.9 M415.4 130.9 L414 129.1 L412.6 130.9 M419.1 121.4 L420.9 120 L419.1 118.6 M427.1 121.4 L428.9 120 L427.1 118.6" style="fill: none; stroke: var(--canvas-fill); stroke-width: 0.9"/>
 </g>
 <g data-wire="eb" data-from="b.err" data-to="both.errs">
 <path d="M403 112 L416 112 Q422 112 422 118 L422 122 Q422 128 428 128 L435 128" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
 <path d="M414.1 113.4 L415.9 112 L414.1 110.6 M420.6 117.1 L422 118.9 L423.4 117.1 M427.1 129.4 L428.9 128 L427.1 126.6" style="fill: none; stroke: var(--canvas-fill); stroke-width: 0.9"/>
 </g>
 <g data-wire="sa" data-from="a.session" data-to="e2.session">
-<path d="M403 160 L488 160 Q494 160 494 154 L494 110 Q494 104 500 104 L507 104" style="fill: none; stroke: var(--wire-resource); stroke-width: 2.5"/>
+<path d="M403 160 L480 160 Q486 160 486 154 L486 110 Q486 104 492 104 L507 104" style="fill: none; stroke: var(--wire-resource); stroke-width: 2.5"/>
+<text x="490" y="101" font-size="10" style="fill: var(--ink-muted)">sa</text>
 </g>
 <g data-wire="both" data-from="both.err" data-to="e2.err">
-<path d="M475 104 L480.5 104 Q486 104 486 109.5 L486 122 Q486 128 492 128 L507 128" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
-<path d="M484.6 109.1 L486 110.9 L487.4 109.1 M484.6 117.1 L486 118.9 L487.4 117.1 M491.1 129.4 L492.9 128 L491.1 126.6 M499.1 129.4 L500.9 128 L499.1 126.6" style="fill: none; stroke: var(--canvas-fill); stroke-width: 0.9"/>
+<path d="M475 120 L490 120 Q494 120 494 124 L494 124 Q494 128 498 128 L507 128" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
+<path d="M486.1 121.4 L487.9 120 L486.1 118.6 M499.1 129.4 L500.9 128 L499.1 126.6" style="fill: none; stroke: var(--canvas-fill); stroke-width: 0.9"/>
 </g>
 <g data-wire="a" data-from="a.text" data-to="fn.first">
 <path d="M403 152 L416 152 Q422 152 422 158 L422 162 Q422 168 428 168 L560 168 Q566 168 566 162 L566 134 Q566 128 572 128 L643 128" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
 <text x="407" y="149" font-size="10" style="fill: var(--ink-muted)">a</text>
+<text x="490.99" y="165" font-size="10" style="fill: var(--ink-muted)">a</text>
 </g>
 <g data-wire="b" data-from="b.text" data-to="fn.second">
 <path d="M403 88 L410 88 Q414 88 414 84 L414 84 Q414 80 418 80 L568 80 Q574 80 574 86 L574 146 Q574 152 580 152 L643 152" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
@@ -124,10 +125,10 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <text x="299.84" y="107.65" font-size="10" style="fill: var(--pill-text)">&quot;MEAS:V…</text>
 </g>
 <g data-node="both"><title>errors.merge</title>
-<rect x="435" y="96" width="40" height="40" rx="2" style="fill: var(--node-fill); stroke: var(--node-stroke); stroke-width: 1"/>
-<text x="441.46" y="119.28" font-size="9" style="fill: var(--node-title)">merge</text>
-<polygon points="432,101 438,104 432,107 434,104" style="fill: var(--wire-error)"/>
-<polygon points="472,101 478,104 472,107 474,104" style="fill: var(--wire-error)"/>
+<rect x="435" y="112" width="40" height="24" rx="2" style="fill: var(--node-fill); stroke: var(--node-stroke); stroke-width: 1"/>
+<text x="441.46" y="127.28" font-size="9" style="fill: var(--node-title)">merge</text>
+<polygon points="432,117 438,120 432,123 434,120" style="fill: var(--wire-error)"/>
+<polygon points="472,117 478,120 472,123 474,120" style="fill: var(--wire-error)"/>
 <polygon points="432,125 438,128 432,131 434,128" style="fill: var(--wire-error)"/>
 </g>
 <g data-node="e2"><title>visa.close</title>

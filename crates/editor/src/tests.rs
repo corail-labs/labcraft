@@ -265,6 +265,7 @@ fn the_glide_eases_from_the_old_place() {
             size: None,
             callee: String::new(),
             opens: String::new(),
+            values: String::new(),
             held: Vec::new(),
         }],
         ..Drawing::default()
@@ -2940,4 +2941,111 @@ fn main(c: bool, v: f64) -> (y: f64) {
         through: Vec::new(),
     };
     assert_eq!(intents, vec![expected]);
+}
+
+/// Three error chains joined, the last place a hole (notation 2.6, #419).
+const MERGE: &str = "labcraft 1\n\nuse errors\n\nfn main(e1: error, e2: error) -> (err: error) {\n    err = errors.merge(e1, e2, ?)\n}\n";
+
+/// The middle of the bottom edge of the node `name`, in units.
+fn bottom_of(drawing: &Drawing, name: &str) -> Pos2 {
+    let placed = drawing.placed.iter().find(|placed| placed.name == name).unwrap();
+    Pos2::new((placed.x + placed.width / 2) as f32 / 100.0, (placed.y + placed.height) as f32 / 100.0)
+}
+
+#[test]
+fn the_bottom_edge_of_a_variadic_call_adds_holes_down_and_removes_values_up() {
+    let ctx = context();
+    install_fonts(&ctx);
+    let mut canvas = Canvas::new();
+    let drawn = drawing(MERGE, &ViewState::default());
+    let placed = drawn.placed.iter().find(|placed| placed.name == "err").unwrap();
+    assert_eq!(placed.values, "err.errs");
+    // Three values, 8 + 16 + 8 high (notation 3.2).
+    assert_eq!(placed.height, 3200);
+    canvas.set_drawing(drawn.clone(), false);
+    canvas.set_viewport(1.0, Vec2::ZERO);
+    let none = Shown::default();
+    frame_shown(&ctx, &mut canvas, 0.0, Vec::new(), &none);
+    let edge = bottom_of(&drawn, "err");
+    // Down 17: two places of 8, two holes.
+    let intents = drag_with(&ctx, &mut canvas, (edge, edge + Vec2::new(0.0, 17.0)), 1.0, &none);
+    let added = Intent::Values { to: "err.errs".to_owned(), add: 2, remove: Vec::new(), label: "Add 2 holes".to_owned() };
+    assert_eq!(intents, vec![added]);
+    canvas.cancel_move();
+    // Up two places: the hole, then `e2` with its wire, the last first.
+    let intents = drag_with(&ctx, &mut canvas, (edge, edge - Vec2::new(0.0, 16.0)), 2.0, &none);
+    let removed = Intent::Values {
+        to: "err.errs".to_owned(),
+        add: 0,
+        remove: vec!["err.errs.2".to_owned(), "err.errs.1".to_owned()],
+        label: "Remove a hole and `e2` with its wire".to_owned(),
+    };
+    assert_eq!(intents, vec![removed]);
+    canvas.cancel_move();
+    // Back where it started: nothing.
+    let intents = drag_with(&ctx, &mut canvas, (edge, edge + Vec2::new(3.0, 3.0)), 3.0, &none);
+    assert!(!intents.iter().any(|intent| matches!(intent, Intent::Values { .. } | Intent::Move { .. })), "{intents:?}");
+}
+
+#[test]
+fn escape_puts_the_bottom_edge_back() {
+    let ctx = context();
+    install_fonts(&ctx);
+    let mut canvas = Canvas::new();
+    let drawn = drawing(MERGE, &ViewState::default());
+    canvas.set_drawing(drawn.clone(), false);
+    canvas.set_viewport(1.0, Vec2::ZERO);
+    let none = Shown::default();
+    frame_shown(&ctx, &mut canvas, 0.0, Vec::new(), &none);
+    let edge = bottom_of(&drawn, "err");
+    let button =
+        |at, pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };
+    let far = edge + Vec2::new(0.0, 24.0);
+    let mut intents = Vec::new();
+    for (at, events) in [
+        vec![egui::Event::PointerMoved(edge), button(edge, true)],
+        vec![egui::Event::PointerMoved(edge + Vec2::new(0.0, 12.0))],
+        vec![egui::Event::PointerMoved(far), key(egui::Key::Escape, egui::Modifiers::NONE)],
+        vec![egui::Event::PointerMoved(far), button(far, false)],
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        intents.extend(frame_shown(&ctx, &mut canvas, 0.2 + at as f64 * 0.1, events, &none).2);
+    }
+    assert!(!intents.iter().any(|intent| matches!(intent, Intent::Values { .. } | Intent::Move { .. })), "{intents:?}");
+}
+
+#[test]
+fn the_bottom_edge_of_another_call_moves_it() {
+    let ctx = context();
+    install_fonts(&ctx);
+    let mut canvas = Canvas::new();
+    let drawn = drawing(ROW, &ViewState::default());
+    assert!(drawn.placed.iter().all(|placed| placed.values.is_empty()));
+    canvas.set_drawing(drawn.clone(), false);
+    canvas.set_viewport(1.0, Vec2::ZERO);
+    let none = Shown::default();
+    frame_shown(&ctx, &mut canvas, 0.0, Vec::new(), &none);
+    let edge = bottom_of(&drawn, "b") - Vec2::new(0.0, 1.0);
+    let intents = drag_with(&ctx, &mut canvas, (edge, edge + Vec2::new(0.0, 16.0)), 1.0, &none);
+    assert!(!intents.iter().any(|intent| matches!(intent, Intent::Values { .. })), "{intents:?}");
+    assert!(intents.iter().any(|intent| matches!(intent, Intent::Move { .. })), "{intents:?}");
+}
+
+#[test]
+fn delete_on_a_value_in_focus_removes_it() {
+    let mut canvas = Canvas::new();
+    let drawn = drawing(MERGE, &ViewState::default());
+    canvas.set_drawing(drawn.clone(), false);
+    let at = |name: &str| drawn.ports.iter().position(|port| port.input && port.name == name);
+    canvas.port_focus = at("err.errs.1");
+    assert_eq!(canvas.value_in_focus(), Some(("err.errs.1".to_owned(), "Remove `e2` with its wire".to_owned())));
+    canvas.port_focus = at("err.errs.2");
+    assert_eq!(canvas.value_in_focus(), Some(("err.errs.2".to_owned(), "Remove a hole".to_owned())));
+    // An input of another node keeps the meaning of Delete of today.
+    let row = drawing(ROW, &ViewState::default());
+    canvas.set_drawing(row.clone(), false);
+    canvas.port_focus = row.ports.iter().position(|port| port.input && !port.name.is_empty());
+    assert_eq!(canvas.value_in_focus(), None);
 }

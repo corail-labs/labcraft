@@ -1468,3 +1468,27 @@ fn a_rename_written_by_a_command_keeps_the_entries_of_its_node() {
     ok(&mut session, "file.write", json!({ "path": "f.lcf", "text": renamed_in_the_body(), "check": false }));
     assert_eq!(text(&memory, "/p/f.lcf"), FOLLOWED);
 }
+
+/// `count` of `input.add_value` (commands.md): 1 when absent, a whole number from 1 to 256; another is `params.invalid`,
+/// and writes nothing.
+#[test]
+fn add_value_takes_a_count_from_1_to_256() {
+    let (mut session, memory) = session();
+    let array = "labcraft 1
+
+fn f(x: f64) -> (y: [f64]) {
+    k = [x]
+    y = k
+}
+";
+    memory.put("/p/f.lcf", array);
+    for count in [json!(0), json!(257), json!(2.5), json!("2"), json!(-1)] {
+        let error = refused(&mut session, &Author::User, "input.add_value", json!({ "file": "f.lcf", "to": "k", "count": count }));
+        assert_eq!(error.code, "params.invalid", "{count}");
+    }
+    assert_eq!(text(&memory, "/p/f.lcf"), array);
+    ok(&mut session, "input.add_value", json!({ "file": "f.lcf", "to": "k" }));
+    assert_eq!(text(&memory, "/p/f.lcf"), array.replace("[x]", "[x, ?]"));
+    ok(&mut session, "input.add_value", json!({ "file": "f.lcf", "to": "k", "count": 256 }));
+    assert_eq!(text(&memory, "/p/f.lcf").matches('?').count(), 257);
+}

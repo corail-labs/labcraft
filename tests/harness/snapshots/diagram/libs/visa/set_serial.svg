@@ -466,8 +466,8 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <text x="1058.96" y="683.65" font-size="10" style="fill: var(--node-title)">e3</text>
 </g>
 <g data-wire="made" data-from="made.err" data-to="both.errs">
-<path d="M955 800 L960.5 800 Q966 800 966 794.5 L966 782 Q966 776 972 776 L987 776" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
-<path d="M967.4 794.9 L966 793.1 L964.6 794.9 M967.4 786.9 L966 785.1 L964.6 786.9 M971.1 777.4 L972.9 776 L971.1 774.6 M979.1 777.4 L980.9 776 L979.1 774.6" style="fill: none; stroke: var(--frame-fill-4); stroke-width: 0.9"/>
+<path d="M955 800 L962 800 Q966 800 966 796 L966 796 Q966 792 970 792 L987 792" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
+<path d="M971.1 793.4 L972.9 792 L971.1 790.6 M979.1 793.4 L980.9 792 L979.1 790.6" style="fill: none; stroke: var(--frame-fill-4); stroke-width: 0.9"/>
 </g>
 <g data-wire="c" data-to="both.errs">
 <path d="M739 848 L767.02 848 Q773.02 848 773.02 854 L773.02 858 Q773.02 864 779.02 864 L968 864 Q974 864 974 858 L974 806 Q974 800 980 800 L987 800" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
@@ -475,8 +475,8 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <text x="870.5" y="861" font-size="10" style="fill: var(--ink-muted)">c</text>
 </g>
 <g data-wire="both" data-from="both.err" data-to="yield.0">
-<path d="M1027 776 L1032.5 776 Q1038 776 1038 781.5 L1038 842 Q1038 848 1044 848 L1083 848" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
-<path d="M1036.6 781.1 L1038 782.9 L1039.4 781.1 M1036.6 789.1 L1038 790.9 L1039.4 789.1 M1036.6 797.1 L1038 798.9 L1039.4 797.1 M1036.6 805.1 L1038 806.9 L1039.4 805.1 M1036.6 813.1 L1038 814.9 L1039.4 813.1 M1036.6 821.1 L1038 822.9 L1039.4 821.1 M1036.6 829.1 L1038 830.9 L1039.4 829.1 M1036.6 837.1 L1038 838.9 L1039.4 837.1 M1043.1 849.4 L1044.9 848 L1043.1 846.6 M1051.1 849.4 L1052.9 848 L1051.1 846.6 M1059.1 849.4 L1060.9 848 L1059.1 846.6 M1067.1 849.4 L1068.9 848 L1067.1 846.6 M1075.1 849.4 L1076.9 848 L1075.1 846.6" style="fill: none; stroke: var(--frame-fill-4); stroke-width: 0.9"/>
+<path d="M1027 792 L1032.5 792 Q1038 792 1038 797.5 L1038 842 Q1038 848 1044 848 L1083 848" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
+<path d="M1036.6 797.1 L1038 798.9 L1039.4 797.1 M1036.6 805.1 L1038 806.9 L1039.4 805.1 M1036.6 813.1 L1038 814.9 L1039.4 813.1 M1036.6 821.1 L1038 822.9 L1039.4 821.1 M1036.6 829.1 L1038 830.9 L1039.4 829.1 M1036.6 837.1 L1038 838.9 L1039.4 837.1 M1043.1 849.4 L1044.9 848 L1043.1 846.6 M1051.1 849.4 L1052.9 848 L1051.1 846.6 M1059.1 849.4 L1060.9 848 L1059.1 846.6 M1067.1 849.4 L1068.9 848 L1067.1 846.6 M1075.1 849.4 L1076.9 848 L1075.1 846.6" style="fill: none; stroke: var(--frame-fill-4); stroke-width: 0.9"/>
 </g>
 <g data-arm="io.closed(c)">
 <polygon points="736,845 742,848 736,851 738,848" style="fill: var(--wire-error)"/>
@@ -584,10 +584,10 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <polyline points="839.84,784 912,784" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
 </g>
 <g data-node="both"><title>errors.merge</title>
-<rect x="987" y="768" width="40" height="40" rx="2" style="fill: var(--node-fill); stroke: var(--node-stroke); stroke-width: 1"/>
-<text x="993.46" y="791.28" font-size="9" style="fill: var(--node-title)">merge</text>
-<polygon points="984,773 990,776 984,779 986,776" style="fill: var(--wire-error)"/>
-<polygon points="1024,773 1030,776 1024,779 1026,776" style="fill: var(--wire-error)"/>
+<rect x="987" y="784" width="40" height="24" rx="2" style="fill: var(--node-fill); stroke: var(--node-stroke); stroke-width: 1"/>
+<text x="993.46" y="799.28" font-size="9" style="fill: var(--node-title)">merge</text>
+<polygon points="984,789 990,792 984,795 986,792" style="fill: var(--wire-error)"/>
+<polygon points="1024,789 1030,792 1024,795 1026,792" style="fill: var(--wire-error)"/>
 <polygon points="984,797 990,800 984,803 986,800" style="fill: var(--wire-error)"/>
 </g>
 </svg>

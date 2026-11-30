@@ -211,7 +211,7 @@ are the nodes that a `layout` section does not place (spec 11).
   chain on the grid of 8 of its frame, counted from its origin (spec 11), and each column across on it too, the channel
   before a column growing by less than 8, so that the nodes it places, the nodes moved by hand and the segments dragged
   share one grid (2.4; decisions of the owner, 2026-11-24 and 2026-11-25). Two nodes stacked 24 apart leave no lane between them; above them all is always free.
-  The shortest tracks are laid first. In a body so large that the searches for lanes would read more than its budget
+  The shortest tracks are laid first; of two of one length, the one that starts further right. In a body so large that the searches for lanes would read more than its budget
   (architecture 11.3), the tracks laid past it go over the nodes. A wire that goes back to the left runs over the
   nodes and the other tracks, 8 above where another wire ends in the channels at its ends. A secondary error wire
   runs 16 below the chain. In a channel, a wire that enters at the height where another leaves (within 8) has its vertical left of
@@ -503,6 +503,13 @@ list of diagnostics. The shape of a mark doubles its color (principle
 
 **Inserting, fixing, branching.**
 
+- **The bottom edge of a variadic call or an array** (2.6): under the pointer, a band of 4 across it in
+  `select.stroke` and the resize cursor. While it moves, the block is outlined where it goes, the holes it adds are
+  drawn dashed in `select.stroke` where they will sit, and the terminals of the values it removes are ringed in
+  `mark.invalid`, dashed; beside the pointer, what the drop does ("Add 2 holes", "Remove a hole and `e2` with its
+  wire"), which is also the label of its step of undo, shown in the status bar once done. Nothing asks: Ctrl+Z puts it
+  back (decision of the owner, 2026-11-29, #419).
+
 - **The ghost of an insertion**: a function taken from the palette follows the pointer as its block, outlined dashed in
   `select.stroke`. Over a wire it can take, that wire is drawn in `select.stroke`; releasing it there inserts the node into
   the wire (`node.add` with `into`, one step of undo), and the required inputs it leaves unwired are drawn as holes.
@@ -576,6 +583,7 @@ in progress writes nothing (2.4).
 | Alt+drag | a wire | Starts a branch at a junction (2.5). The setting "drag on a wire" on `branch` swaps this row and the one above. The modifier is a setting, Shift+Alt, for a desktop that keeps Alt+drag to move windows |
 | Drag | the header or the left edge of a structure | `node.move`, as for a node |
 | Drag | the right edge, the bottom edge or the corner of the frame, or of a structure | `frame.resize`, with `inside` for a structure (2.4). Escape during the drag puts it back |
+| Drag | the bottom edge of a variadic call or of an array, in compact view | A value per place of 8 that the edge moves (3.2): down, a hole `?` each, after the last value (`input.add_value`); up, the values from the bottom, a hole or a wired value with its wire or its constant (`input.remove_value`, the last first). One `commands.batch`, one step. An array keeps one element (`[]` has no type of its own), a variadic parameter may keep none (spec 5.4). The preview is in 2.5; Escape during the drag puts it back. No other call takes this drag, nor a block that the `terminals` section of its function draws: they keep the size of their definition (N-6) (decision of the owner, 2026-11-29, #419) |
 | Drag | a terminal of the frame | `terminal.move`, at the drop, on the grid of 8 and at least 24 from the other terminals of its edge (2.4); a mark across the edge shows where it goes. Escape during the drag puts it back |
 | Drop | a wire from a terminal of a node that holds nothing, on the left edge of the frame (from an input) or its right edge (from an output) | Makes it an input or an output of the function, as "Make an input of the function" does (below) |
 | Alt+drag | a terminal of a block | `block.set_terminal` on the function called, to the place where it is dropped (2.4); the same setting as for a wire |
@@ -586,7 +594,7 @@ in progress writes nothing (2.4).
 | Double-click, or F2 with nothing selected | the title of the frame of the function (`fn name`) | A field in place: `function.rename` on Enter, which renames its file and every call to it (decision of the owner, 2026-11-19) |
 | Double-click | the pill of the default of an input of the function | A field in place: `signature.set_default` on Enter; an empty field makes the input required |
 | Double-click | the body of a call to a function of the project | Opens that function in a tab that stays, or in its window when it has one; "Open `name`" of the context menu of the node does the same. A function of the project is one of the folder given or of one of its sub-libraries: a call to a primitive, or to a function of a library shipped with LabCraft or given by `--lib-path`, opens nothing, and its menu has no such entry (decision of the owner, 2026-11-25) |
-| Right-click | a node, a wire, a terminal | The context menu of what it is on, each entry with its key. On a terminal of a node that holds nothing, "Make an input of the function" or "Make an output of the function": `signature.add` and `wire.connect` in one `commands.batch`, one step, the terminal named after it (N-14, numbered when the name is taken) and of its type; greyed when its type is not known. On an input of a node, "Constant…" (Enter, except on a wired input, where Enter selects the wire): the field of the double-click (below), empty on an input that is wired or holds nothing, `input.set_constant` on Enter, which replaces its wire in the same step; and "Remove the constant" (Delete) on one that holds a constant, even one too long for a field, `input.clear_constant`. Neither is offered on `after:`, on the template of a `string.format` or on an input of a structure. A right-click on the pill of a constant, or on the terminal of an input outside the box of its node, opens the menu of that node, on that input (decisions of the owner, 2026-11-29) |
+| Right-click | a node, a wire, a terminal | The context menu of what it is on, each entry with its key. On a terminal of a node that holds nothing, "Make an input of the function" or "Make an output of the function": `signature.add` and `wire.connect` in one `commands.batch`, one step, the terminal named after it (N-14, numbered when the name is taken) and of its type; greyed when its type is not known. On an input of a node, "Constant…" (Enter, except on a wired input, where Enter selects the wire): the field of the double-click (below), empty on an input that is wired or holds nothing, `input.set_constant` on Enter, which replaces its wire in the same step; and "Remove the constant" (Delete) on one that holds a constant, even one too long for a field, `input.clear_constant`. Neither is offered on `after:`, on the template of a `string.format` or on an input of a structure. A right-click on the pill of a constant, or on the terminal of an input outside the box of its node, opens the menu of that node, on that input (decisions of the owner, 2026-11-29). On a value of a variadic parameter or an element of an array but the only one, "Remove value" (Delete): `input.remove_value`, the values after it move up one place (#419) |
 | Right-click | the edge of the frame, a terminal of the frame | "Add input" and "Add output": a field in place on that edge for its name (`name`, or `name = default` for an input), then the list of types, searched as quick insertion searches, the types of the language first, then those of the project and its libraries; a unit typed by its name gives the number of that unit (`mV` gives `f64[mV]`; `ohm`, `u` and `deg` spell `Ω`, `µ` and `°`), any named unit of spec 3.3 with its prefixes; the type chosen is `signature.add`. `name: type` typed in full adds it at once. On a terminal of the frame, also "Rename", "Type…" (the same list, `signature.set_type`), "Default…" (an input) and "Remove" (`signature.remove`), and "Remove the fixed position" on a terminal that `layout` places (decisions of the owner, 2026-11-19) |
 | Right-click | the empty canvas | The palette of functions (2.4); setting: "menu first" |
 | Drop | from the panel `Palette` ([ide.md](ide.md), 4) | `node.add` with `at`, where it is dropped; over a wire, into it (2.5) |
@@ -597,7 +605,7 @@ in progress writes nothing (2.4).
 |---|---|
 | Space | Quick insertion (below) |
 | Ctrl+Shift+P, F1 | The command palette |
-| Delete, Backspace | Deletes the selection: `node.delete` for nodes, `wire.disconnect` for wires, one step. On a terminal, it removes what the terminal holds (its wires, its constant); an input or an output of the function itself is removed only from its context menu (`signature.remove`) |
+| Delete, Backspace | Deletes the selection: `node.delete` for nodes, `wire.disconnect` for wires, one step. On a terminal, it removes what the terminal holds (its wires, its constant); on a value of a variadic parameter or an element of an array (but the only one) in focus, the value itself, with its wire or its constant (`input.remove_value`, #419); an input or an output of the function itself is removed only from its context menu (`signature.remove`) |
 | Ctrl+C, Ctrl+X, Ctrl+V, Ctrl+D | Copy, cut, paste, duplicate (below) |
 | Ctrl+Z; Ctrl+Y, Ctrl+Shift+Z | Undo; redo ([commands.md](commands.md), 9.1) |
 | Ctrl+A | Selects every node of the frame that holds the focus |
@@ -823,8 +831,10 @@ terminals (N-15).
   that type that are left. A pair that would cross one made before it, in signature order, is not
   kept: its two terminals are placed like the others. The `err` pair is always on the bottom line,
   even when `err` is not last in the signature (it is last by convention): lines are made as if `err`
-  were last in both lists, so the error chain runs along the bottom of the nodes. A function with an
-  error output and no error input (`errors.merge`) has its error output alone on the bottom line.
+  were last in both lists, so the error chain runs along the bottom of the nodes. A value of a variadic parameter is
+  never the input of the `err` pair: the values of `errors.merge` take the lines from the top, in order, and its output
+  `err` pairs with the first, as any error pair does (decision of the owner, 2026-11-29, #419). So a value added or
+  removed never moves the others.
 - **The other terminals**: the pairs fix their lines, in signature order. Before the first pair,
   between two pairs and after the last, the inputs and the outputs that lie there in their own
   lists fill lines side by side, in signature order; when one side has more, the rest take lines of
@@ -908,7 +918,8 @@ When the function comes from another library, a **band** at the top of the block
   the band then goes in the widest gap between them, cut to it, and is not drawn when not one cell holds there. A
   block too low for its band, lower than twice its height (with the default style, `left 1`, 16 high, and `left 0`, 8),
   draws a band `inside` above, as it leaves no room under it; `hidden` stays hidden, and a block with a top side keeps
-  it inside, as above, where a block of 8 shows only its colour *(proposed)*.
+  it inside, as above, where a block of 8 shows only its colour *(proposed)*. A compact block without a section that is as low, a variadic call of one value (16 high), draws its band above
+  the same way (#419; decision of the owner, 2026-11-30).
   How the rounding of the block joins a band above
   (A4c) is judged on renders.
 - **Block** *(proposed)*: `node.square` wide, 40 units, whatever its label, its band or its lines, so that a node
@@ -952,7 +963,11 @@ When the function comes from another library, a **band** at the top of the block
   last place, 8 above the lower edge. So a line has the same height on every block, whatever follows it, and two
   functions in a row join by a straight wire: `duration` and `err` at 8 and 32 in a block of 40; three lines and `err`
   at 8, 16, 24 and 32. When the lines do not hold, the block grows by two places, every input on the left, an optional
-  one too: v0 has no top side. From M1 the `terminals` section of the function (spec 11.2, N-15) sets the size of the
+  one too: v0 has no top side. A **variadic call or an array** (`errors.merge`, `string.concat`, `[a, b]`) is the
+  exception: it takes exactly its lines, one place each, none empty, one at least (16, 24, 32 high for one, two, three
+  values), and grows or shrinks by one place per value, so that its bottom edge stays just under its last value and
+  follows the hand (when its outputs take more lines than its inputs, those lines set its height) (2.6; decision of the owner, 2026-11-29, #419). A function whose `terminals` section places its
+  terminals keeps the size of its section (spec 11.2). From M1 the `terminals` section of the function (spec 11.2, N-15) sets the size of the
   block and the place of each terminal on its grid, and an optional input goes to the top side when the left side is
   full. A pill (an inline constant, or the pill of its wire, 3.3, 4.2) is 14 high and lies where a
   wire would, 8 left of the terminal; when it would overlap the pill of a line above, it steps outward, its right end 8
@@ -1604,7 +1619,7 @@ IDE, the diagram takes its colors from this table.
 | N-3 | Repeated wire names: from what length? | 400 units; to tune on `station` |
 | N-4 | Primitives: closed list of glyphs or extensible by a library? | **Settled (2026-11-08):** closed, the table of 3.2; `neg` and `sqrt` added |
 | N-5 | Units and origin of the canvas in the `layout` section | **Settled (2026-11-02):** those of section 2, written in spec 11 |
-| N-6 | Layout stability when a signature changes (terminals added) | The top-left corner is fixed, the node grows downward. **Retained (2026-11-10):** in compact view the size of a node comes from the definition of what it calls, never from what a call wires: every terminal of the signature is drawn, an optional input unwired too, the lines take their places (3.2) whatever they carry, and the label, the band and the pills never make a block larger (3.2). A block grows only when the signature changes, or with what a call gives beyond its parameters (the values of a variadic parameter, the fields of `string.format`, what `core.call` passes): down by two places (16) when its lines no longer hold (3.2), never across, so that its top-left corner and its width stay; the lines are counted from the top, so they keep their height, and the `err` pair, on the last place, moves down with the block. This holds for a node that the `layout` section places; a node placed automatically follows 2.1 |
+| N-6 | Layout stability when a signature changes (terminals added) | The top-left corner is fixed, the node grows downward. **Retained (2026-11-10):** in compact view the size of a node comes from the definition of what it calls, never from what a call wires: every terminal of the signature is drawn, an optional input unwired too, the lines take their places (3.2) whatever they carry, and the label, the band and the pills never make a block larger (3.2). A block grows only when the signature changes, or with what a call gives beyond its parameters (the values of a variadic parameter, the fields of `string.format`, what `core.call` passes): down by two places (16) when its lines no longer hold (3.2), never across, so that its top-left corner and its width stay; the lines are counted from the top, so they keep their height, and the `err` pair, on the last place, moves down with the block. This holds for a node that the `layout` section places; a node placed automatically follows 2.1. **Retained (2026-11-29, #419):** a variadic call or an array, without a `terminals` section, has one place per line, none empty, one at least, and grows and shrinks by one place (3.2) |
 | N-7 | Does automatic layout keep the error chain straight? | **Settled (2026-11-08): yes, at every level** (2.1). The main error chain occupies one horizontal line, at the bottom of the nodes it crosses, through every structure on it; every other node goes above it, and only error wires leave it downward. Columns follow the order of dependencies. Tried on `check_voltage` and `settle` (`tools/lcf-figcraft`, retired after M0, which did not keep the line straight through a `match`) |
 | N-8 | Accessibility: keyboard traversal of the diagram and through AccessKit (D-03) | Traversal order = canonical form of the text (spec 5.2). **Settled (2026-11-15):** for M1 (2.6): the focus is the selection, Tab in the order of the text, the arrows to the nearest node, Enter down to the terminals and into a structure, W to wire, Ctrl+arrows to move, an AccessKit element for each node and terminal, named from what 2.5 draws |
 | N-9 | Unfolded view of a `match` or `handle`: where does the output wire start when each branch produces the value? How to draw an outer value used in several branches? | **Settled (2026-11-08):** the output of each branch joins a vertical bus along the inner right edge of the frame, which leads to the output terminal, so that the drawing says that every branch gives the value; an outer value read by several branches enters by its notch, then a vertical bus along the inner left edge; one bus per value, in the order of the outputs, the error output on the bottom line like the frame's (5.2) |

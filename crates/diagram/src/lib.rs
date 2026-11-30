@@ -540,6 +540,16 @@ fn shapes(
                 Kind::Call { glyph: None, opens, .. } => opens.clone(),
                 _ => String::new(),
             },
+            values: match (&node.per_value, command_names.get(index).and_then(Option::as_deref)) {
+                // Not a block that the `terminals` section of its function draws: it keeps the size of its section.
+                (Some(per_value), Some(name)) if !node.standard && !name.is_empty() && !matches!(&node.kind, Kind::Call { block: Some(_), .. }) => {
+                    match per_value {
+                        graph::PerValue::Array => name.to_owned(),
+                        graph::PerValue::Param(param) => format!("{name}.{param}"),
+                    }
+                }
+                _ => String::new(),
+            },
             held: sized.held.iter().map(|(side, place)| (side.word().to_owned(), *place)).collect(),
             reach: sized.reach,
         });

@@ -121,9 +121,13 @@ impl Canvas {
         Some(Quick { at: Some(at), within, screen: to_screen(unit), source: Source::Nothing })
     }
 
-    /// The wires that Delete on a terminal removes (notation 2.6): of a terminal of the frame (`input x`, `output y`) or
-    /// of the terminal in focus, as `wire.disconnect` names them. An input of a node, or an output of the function, has
-    /// its one wire; an output of a node, or an input of the function, every wire of its value.
+    /// The value of a variadic parameter or the element of an array in focus, as `input.remove_value` names it, and the
+    /// label of its step: Delete removes it, and the values after it move up (notation 2.6).
+    pub fn value_in_focus(&self) -> Option<(String, String)> {
+        let drawing = self.drawing.as_ref()?;
+        crate::values::remove_one(drawing, self.port_focus?)
+    }
+
     /// The input in focus when it holds a constant, as `input.clear_constant` names it: Delete takes the constant out
     /// (notation 2.6).
     pub fn constant_in_focus(&self) -> Option<String> {
@@ -132,6 +136,9 @@ impl Canvas {
         (port.input && matches!(port.holds, Holds::Constant(_)) && port.never.is_empty() && !port.name.is_empty()).then(|| port.name.clone())
     }
 
+    /// The wires that Delete on a terminal removes (notation 2.6): of a terminal of the frame (`input x`, `output y`) or
+    /// of the terminal in focus, as `wire.disconnect` names them. An input of a node, or an output of the function, has
+    /// its one wire; an output of a node, or an input of the function, every wire of its value.
     pub fn wires_of_terminal(&self, terminal: Option<&str>) -> Vec<String> {
         let Some(drawing) = self.drawing.as_ref() else { return Vec::new() };
         let port = match terminal {

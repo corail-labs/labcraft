@@ -15,6 +15,7 @@ use crate::graph::{Base, Family, Glyph, Kind, Node, Terminal};
 use crate::shape::{Detail, IconDrawing, IconDrawn, IconItem, IconShape, Paint, Run, Shape, Token, token_of};
 use crate::style;
 use labcraft_check::outline::{Drawn, Frame, crossing, draw};
+use labcraft_check::places::Slot as _;
 
 /// The three sizes of text (notation 2.3), in force.
 pub fn large() -> u32 {
@@ -505,13 +506,14 @@ struct Places {
 /// The places of a compact block `width` wide and at least `least` high, a multiple of the grid: its lines from the top,
 /// one per place, `node.pitch` apart, the first 8 below the top, the line of the `err` pair on the last place, so that a line has the same height on every
 /// block whatever follows it. When they do not hold, the block grows by two places; every input stays on the left (the
-/// top side comes with the `terminals` section, M1).
+/// top side comes with the `terminals` section, M1). A variadic call or an array has exactly one place per line.
 fn places(node: &Node<'_>, least: i64) -> Places {
     let (grid, pitch) = (style::grid(), style::compact_pitch());
     let lines = lines(&node.inputs, &node.outputs);
-    let height = grown(lines.len(), least);
+    // A variadic call or an array: as tall as its lines, one place each, none empty, whatever `least` asks.
+    let height = if node.per_value.is_some() { exact(lines.len()) } else { grown(lines.len(), least) };
     let error = |line: &Line| {
-        line.0.and_then(|input| node.inputs.get(input)).is_some_and(|terminal| terminal.family.base == Base::Error)
+        line.0.and_then(|input| node.inputs.get(input)).is_some_and(|terminal| terminal.family.base == Base::Error && terminal.anchor())
             || line.1.and_then(|output| node.outputs.get(output)).is_some_and(|terminal| terminal.family.base == Base::Error)
     };
     let count = lines.len();
@@ -520,11 +522,17 @@ fn places(node: &Node<'_>, least: i64) -> Places {
     Places { lines, ys, height }
 }
 
+/// The height of a compact node of exactly `count` places, one at least: 8 above the first, `node.pitch` between two, 8
+/// below the last.
+fn exact(count: usize) -> i64 {
+    let (grid, pitch) = (style::grid(), style::compact_pitch());
+    grid + (count.max(1) as i64 - 1).saturating_mul(pitch) + grid
+}
+
 /// The height of a compact node of `count` places, `least` at least: 8 above the first place and 8 below the last, `node.pitch`
 /// between two, growing by two places at a time (notation 3.2).
 fn grown(count: usize, least: i64) -> i64 {
-    let (grid, pitch) = (style::grid(), style::compact_pitch());
-    grown_to(grid + (count.max(1) as i64 - 1).saturating_mul(pitch) + grid, least)
+    grown_to(exact(count), least)
 }
 
 /// The height of a compact node that `needed` must hold, `least` at least, growing by two places at a time (notation 3.2).
@@ -869,7 +877,24 @@ impl Sizer {
         };
         let band = band.map(|band| Text::measured(band.clone(), small()));
         let mut shapes = Vec::new();
-        let top = body(inks, band.as_ref(), band_insets(node), width, side, &mut shapes);
+        // A block too low for its band, lower than twice its height (a variadic call of one or two values, notation 3.2),
+        // draws it above, on the block, without moving it, as a block that its section places does (#419).
+        let band_height = style::band_height();
+        let above = band.as_ref().filter(|_| side < 2 * band_height);
+        if let Some(text) = above {
+            let radius = style::radius();
+            shapes.push(Shape::Rect {
+                x: 0,
+                y: -band_height,
+                width,
+                height: band_height + radius,
+                radius,
+                paint: Paint::inks(Some(inks.band), Some(inks.stroke), style::outline()),
+            });
+            shapes.push(text.centred(width / 2, -band_height / 2, inks.band_text));
+        }
+        let inside = if above.is_some() { None } else { band.as_ref() };
+        let top = body(inks, inside, band_insets(node), width, side, &mut shapes);
         // In the centre of what the band leaves.
         let centre = top + (side - top) / 2;
         match icon {
@@ -885,7 +910,8 @@ impl Sizer {
         }
         let drawn = self.terminals(node, &places, width, &mut shapes);
         let order = self.compact_marks(node, width, side, inks.ink, &mut shapes);
-        compact(width, side, shapes, drawn, order)
+        let raised = if above.is_some() { band_height } else { 0 };
+        Sized { above: raised, ..compact(width, side, shapes, drawn, order) }
     }
 
     /// A compact block whose function places its terminals (spec 11.2, notation 3.2): as large as its places, each

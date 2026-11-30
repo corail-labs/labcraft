@@ -353,6 +353,48 @@ fn a_block_of_five_lines_grows_by_two_places() {
     }
 }
 
+/// Notation 3.2 (#419): a variadic call or an array has one place per value, none empty, one at least, and grows by one
+/// place at a time; its values take the places from the top, the last error one too (spec 11.2: a value of a variadic
+/// parameter is never the `err` pair). Heights worked out by hand: 8 above the first place, 8 between two, 8 below.
+#[test]
+fn a_variadic_call_or_an_array_is_as_tall_as_its_values() {
+    let merge = |args: &str| {
+        let source = format!("labcraft 1\n\nuse errors\n\nfn main(e: error) -> (err: error) {{\n    err = errors.merge({args})\n}}\n");
+        let (checked, names) = checked(&[("main.lcf", &source)]);
+        let graph = graph(&checked, &names, "main.lcf");
+        Sizer::new(false).size(&graph.nodes[0], None, None)
+    };
+    // No value: one place, for its output, 16 high.
+    assert_eq!(merge("").height, 1600);
+    assert_eq!(merge("e").height, 1600);
+    let two = merge("e, e");
+    assert_eq!((two.width, two.height), (4000, 2400));
+    assert_eq!(two.inputs, [(0, 800), (0, 1600)]);
+    // Three values on places 1, 2, 3, not 1, 2, 4; the output beside the first.
+    let three = merge("e, e, e");
+    assert_eq!(three.height, 3200);
+    assert_eq!(three.inputs, [(0, 800), (0, 1600), (0, 2400)]);
+    assert_eq!(three.outputs, [(4000, 800)]);
+    // Five: 8 + 32 + 8 = 48, one place more than four, not two.
+    let five = merge("e, e, e, e, e");
+    assert_eq!(five.height, 4800);
+    assert_eq!(five.inputs, [(0, 800), (0, 1600), (0, 2400), (0, 3200), (0, 4000)]);
+    // An array of wires: the same rule.
+    let source = "labcraft 1\n\nfn main(x: f64) -> (y: [f64]) {\n    y = [x, x]\n}\n";
+    let (checked, names) = checked(&[("main.lcf", source)]);
+    let graph = graph(&checked, &names, "main.lcf");
+    let array = Sizer::new(false).size(&graph.nodes[0], None, None);
+    assert_eq!(array.height, 2400);
+    assert_eq!(array.inputs, [(0, 800), (0, 1600)]);
+    // A variadic parameter named `err` is no `err` pair either: its values stay in order from the top.
+    let main = "labcraft 1\n\nfn main(a: error, b: error) -> (e: error) {\n    e = gather(a, b, a)\n}\n";
+    let gather = "labcraft 1\n\nuse errors\n\nfn gather(err: error...) -> (e: error) {\n    e = errors.merge()\n}\n";
+    let (two, names) = crate::tests::checked(&[("main.lcf", main), ("gather.lcf", gather)]);
+    let drawn = crate::tests::graph(&two, &names, "main.lcf");
+    let gather = Sizer::new(false).size(&drawn.nodes[0], None, None);
+    assert_eq!(gather.inputs, [(0, 800), (0, 1600), (0, 2400)]);
+}
+
 /// Notation 3.2: a construction, an oblong, takes the places of a square: its five fields from the top, 8 apart, then
 /// two places more, 56 high.
 #[test]

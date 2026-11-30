@@ -230,6 +230,12 @@ pub enum Op {
         /// The arm of a `yield` that `to` names.
         arm: Option<String>,
     },
+    /// `input.add_value`: holes after the last value of a variadic parameter or the last element of an array.
+    InputAddValue {
+        file: String,
+        to: String,
+        count: usize,
+    },
     /// `input.remove_value`: a value of a variadic parameter or an element of an array.
     InputRemoveValue {
         file: String,
@@ -477,6 +483,7 @@ impl Op {
             | Op::WireRoute { file, .. }
             | Op::InputSetConstant { file, .. }
             | Op::InputClearConstant { file, .. }
+            | Op::InputAddValue { file, .. }
             | Op::InputRemoveValue { file, .. }
             | Op::ValueRename { file, .. }
             | Op::NodeSetLabel { file, .. }
@@ -838,6 +845,7 @@ pub fn apply(files: &Files, op: &Op, judge: &dyn Judge, limits: &Limits) -> Resu
             constant::set(&mut edit, judge, to, arm.as_deref(), value, *replace, *accept_mismatch)?;
         }
         Op::InputClearConstant { to, arm, .. } => constant::clear(&mut edit, judge, to, arm.as_deref())?,
+        Op::InputAddValue { to, count, .. } => constant::add_value(&mut edit, judge, to, *count)?,
         Op::InputRemoveValue { to, .. } => constant::remove_value(&mut edit, judge, to)?,
         Op::ValueRename { value, name, .. } => rename::value(&mut edit, value, name, &mut edited)?,
         Op::NodeSetLabel { line, label, .. } => rename::set_label(&mut edit, *line, label, &mut edited)?,

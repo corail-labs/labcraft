@@ -232,8 +232,8 @@ pub fn lines<T: Slot>(inputs: &[T], outputs: &[T]) -> Vec<Line> {
     // last error output.
     let error_input = inputs
         .iter()
-        .position(|terminal| terminal.name() == "err" && terminal.family().base == Base::Error)
-        .or_else(|| inputs.iter().rposition(|terminal| terminal.family() == Family::ERROR));
+        .position(|terminal| terminal.name() == "err" && terminal.family().base == Base::Error && terminal.anchor())
+        .or_else(|| inputs.iter().rposition(|terminal| terminal.family() == Family::ERROR && terminal.anchor()));
     let error_output = outputs
         .iter()
         .position(|terminal| terminal.name() == "err" && terminal.family().base == Base::Error)

@@ -139,6 +139,44 @@ fn remove_value_takes_only_a_value_of_a_list() {
     refused(array, remove("k.2"), "edit.unknown");
 }
 
+// input.add_value
+
+fn add(to: &str, count: usize) -> Op {
+    Op::InputAddValue { file: FILE.to_owned(), to: to.to_owned(), count }
+}
+
+#[test]
+fn holes_go_after_the_last_value_of_a_variadic_parameter() {
+    let before = "use string\n\nfn f(x: string) -> (y: string) {\n    t = string.concat(\"a\", x)\n    y = t\n}\n";
+    gives(before, add("t.parts", 1), "use string\n\nfn f(x: string) -> (y: string) {\n    t = string.concat(\"a\", x, ?)\n    y = t\n}\n");
+    gives(before, add("t.parts", 2), "use string\n\nfn f(x: string) -> (y: string) {\n    t = string.concat(\"a\", x, ?, ?)\n    y = t\n}\n");
+    // A call that gives nothing yet: the `string.concat` of these tests has a required `first` before `parts`, which
+    // gets a hole too, as `wire.connect` to `t.parts.0` gives it one.
+    let none = "use string\n\nfn f(x: string) -> (y: string) {\n    t = string.concat()\n    y = x\n}\n";
+    gives(none, add("t.parts", 1), "use string\n\nfn f(x: string) -> (y: string) {\n    t = string.concat(?, ?)\n    y = x\n}\n");
+    // Several at once: after the value that goes first, in order.
+    gives(none, add("t.parts", 3), "use string\n\nfn f(x: string) -> (y: string) {\n    t = string.concat(?, ?, ?, ?)\n    y = x\n}\n");
+    gives(before, add("t.parts", 3), "use string\n\nfn f(x: string) -> (y: string) {\n    t = string.concat(\"a\", x, ?, ?, ?)\n    y = t\n}\n");
+}
+
+#[test]
+fn holes_go_after_the_last_element_of_an_array() {
+    let array = "fn f(x: f64) -> (y: [f64]) {\n    k = [x, 3.0]\n    y = k\n}\n";
+    gives(array, add("k", 2), "fn f(x: f64) -> (y: [f64]) {\n    k = [x, 3.0, ?, ?]\n    y = k\n}\n");
+}
+
+#[test]
+fn add_value_takes_only_a_variadic_parameter_or_an_array() {
+    // `b` of `core.add` is no variadic parameter, and `a` is a call, no array.
+    refused(TWO, add("a.b", 1), "params.invalid");
+    refused(TWO, add("a", 1), "params.invalid");
+    // A value is named by the parameter, not by its place.
+    refused(TWO, add("a.b.0", 1), "params.invalid");
+    refused(TWO, add("nope", 1), "edit.unknown");
+    let concat = "use string\n\nfn f(x: string) -> (y: string) {\n    t = string.concat(\"a\", x)\n    y = t\n}\n";
+    refused(concat, add("t.nope", 1), "edit.unknown");
+}
+
 // value.rename
 
 #[test]

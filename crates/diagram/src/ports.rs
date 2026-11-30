@@ -131,6 +131,10 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
                 name: to,
                 caption: terminal.name.clone(),
                 ty: None,
+                // A value of a variadic parameter, or an element of an array, whose node names it; not the only element of
+                // an array, which keeps one (`[]` has no type of its own).
+                removable: !name.is_empty()
+                    && (terminal.place.is_some() || (node.per_value == Some(crate::graph::PerValue::Array) && node.inputs.len() > 1)),
                 meets,
                 bound,
                 literal: terminal.literal.clone().unwrap_or_default(),
@@ -171,6 +175,7 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
                 name: from,
                 caption: terminal.name.clone(),
                 ty: None,
+                removable: false,
                 meets: false,
                 bound: None,
                 literal: String::new(),
@@ -203,6 +208,7 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
                 name: if name.is_empty() { String::new() } else { format!("{name}.after") },
                 caption: "after".to_owned(),
                 ty: None,
+                removable: false,
                 meets: false,
                 bound: None,
                 literal: String::new(),
@@ -296,6 +302,7 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
                     name,
                     caption: terminal.terminal.name.clone(),
                     ty: None,
+                    removable: false,
                     meets: false,
                     bound: None,
                     literal: String::new(),

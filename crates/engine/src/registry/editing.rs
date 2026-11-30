@@ -671,6 +671,26 @@ pub(super) fn catalog() -> Vec<Command> {
             false,
         ),
         editing(
+            "input.add_value",
+            "Add Value",
+            "Add holes after the last value of a variadic parameter or the last element of an array",
+            "Adds `count` holes `?` after the last value of a variadic parameter (`e3.errs`) or the last element of an array (`k`), the pair of `input.remove_value`: a drag of the bottom edge of the block calls it (notation 2.6). Each hole is `LC2101` until a wire or a constant fills it. Another input is `params.invalid`; an unknown node, `edit.unknown`.",
+            object(
+                &[
+                    ("file", string(FILE)),
+                    ("to", string("The variadic parameter, `e3.errs`, or the array, `k`.")),
+                    (
+                        "count",
+                        json!({ "type": "integer", "description": "How many holes.", "minimum": 1, "maximum": crate::edits::MAX_ADDED, "default": 1 }),
+                    ),
+                    ("expected_revision", revision()),
+                ],
+                &["file", "to"],
+            ),
+            EDIT_ERRORS,
+            false,
+        ),
+        editing(
             "input.remove_value",
             "Remove Value",
             "Remove a value of a variadic parameter or an element of an array",

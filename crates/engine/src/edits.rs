@@ -30,6 +30,9 @@ use crate::registry::{self, Command};
 use crate::session::{Session, check_of};
 use crate::workspace::{Entry, Metadata, Read, Workspace};
 
+/// The most holes one `input.add_value` adds (`count`), far more than a drag of the bottom edge asks.
+pub(crate) const MAX_ADDED: usize = 256;
+
 /// At most this many diagnostics in a result *(proposed)*, then `truncated` (commands.md 9.3).
 pub const MAX_DIAGNOSTICS: usize = 200;
 /// At most this many commands in one `commands.batch` *(proposed)*.
@@ -52,6 +55,7 @@ pub const EDITING: &[&str] = &[
     "wire.route",
     "input.set_constant",
     "input.clear_constant",
+    "input.add_value",
     "input.remove_value",
     "value.rename",
     "node.set_label",
@@ -321,6 +325,17 @@ fn op_of(session: &Session, id: &str, params: &Params) -> Result<(Op, Target), C
             arm: params.str("arm").map(str::to_owned),
         },
         "input.clear_constant" => Op::InputClearConstant { file, to: params.text("to")?.to_owned(), arm: params.str("arm").map(str::to_owned) },
+        "input.add_value" => {
+            let count = match params.get("count") {
+                None => 1,
+                Some(_) => params
+                    .u64("count")
+                    .and_then(|count| usize::try_from(count).ok())
+                    .filter(|count| (1..=MAX_ADDED).contains(count))
+                    .ok_or_else(|| CommandError::of("params.invalid", "count", format!("`count` is a whole number from 1 to {MAX_ADDED}")))?,
+            };
+            Op::InputAddValue { file, to: params.text("to")?.to_owned(), count }
+        }
         "input.remove_value" => Op::InputRemoveValue { file, to: params.text("to")?.to_owned() },
         "value.rename" => Op::ValueRename { file, value: params.text("value")?.to_owned(), name: params.text("name")?.to_owned() },
         "node.set_label" => {

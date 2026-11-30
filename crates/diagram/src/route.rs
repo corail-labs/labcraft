@@ -256,15 +256,16 @@ pub fn plan(body: &BodyIn<'_>) -> Plan {
         .collect();
     let straight = |wire: usize| plan.straight.get(wire).copied().unwrap_or(false);
     let reach = |wire: usize| if straight(wire) { None } else { body.ends.get(wire).copied().flatten().map(|ends| ends.to_column) };
-    // The tracks: the shortest spans first, nearest the nodes.
+    // The tracks: the shortest spans first, nearest the nodes; of two of one span, the one that starts further right
+    // (#419: in `wiring.select_then_for`, the other order made a move inside the `for` change the slots before it).
     let mut nets: Vec<NetPlan> = Vec::new();
-    let mut spans: Vec<(usize, usize, usize)> = Vec::new();
+    let mut spans: Vec<(usize, std::cmp::Reverse<usize>, usize)> = Vec::new();
     for wires in by_source.into_values() {
         let Some(first) = wires.first().and_then(|&wire| body.ends.get(wire).copied().flatten()) else { continue };
         let farthest = wires.iter().filter_map(|&wire| reach(wire)).max().unwrap_or(0);
         let index = nets.len();
         if farthest > first.from_column + 1 {
-            spans.push((farthest - first.from_column, first.from_column, index));
+            spans.push((farthest - first.from_column, std::cmp::Reverse(first.from_column), index));
         }
         nets.push(NetPlan { wires, source: first.from, source_column: first.from_column, first: None, track: None, drops: BTreeMap::new() });
     }
@@ -307,7 +308,7 @@ pub fn plan(body: &BodyIn<'_>) -> Plan {
     let mut laid: Vec<(usize, usize, i64)> = Vec::new();
     let mut work = 0usize;
     let budget = LANE_WORK.0.saturating_add(LANE_WORK.1.saturating_mul(held(0, channels.saturating_sub(1)).saturating_add(body.ends.len())));
-    for &(_, from_column, index) in &spans {
+    for &(_, std::cmp::Reverse(from_column), index) in &spans {
         let Some(net) = nets.get_mut(index) else { continue };
         let farthest = net.wires.iter().filter_map(|&wire| reach(wire)).max().unwrap_or(0);
         let error = net.wires.iter().any(|&wire| body.sources.get(wire).is_some_and(|(_, family)| *family == Family::ERROR));

@@ -437,8 +437,8 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <text x="954.96" y="443.65" font-size="10" style="fill: var(--node-title)">e3</text>
 </g>
 <g data-wire="made" data-from="made.err" data-to="both.errs">
-<path d="M851 560 L856.5 560 Q862 560 862 554.5 L862 542 Q862 536 868 536 L883 536" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
-<path d="M863.4 554.9 L862 553.1 L860.6 554.9 M863.4 546.9 L862 545.1 L860.6 546.9 M867.1 537.4 L868.9 536 L867.1 534.6 M875.1 537.4 L876.9 536 L875.1 534.6" style="fill: none; stroke: var(--frame-fill-4); stroke-width: 0.9"/>
+<path d="M851 560 L858 560 Q862 560 862 556 L862 556 Q862 552 866 552 L883 552" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
+<path d="M867.1 553.4 L868.9 552 L867.1 550.6 M875.1 553.4 L876.9 552 L875.1 550.6" style="fill: none; stroke: var(--frame-fill-4); stroke-width: 0.9"/>
 </g>
 <g data-wire="t" data-to="both.errs">
 <path d="M635 608 L663.02 608 Q669.02 608 669.02 614 L669.02 618 Q669.02 624 675.02 624 L864 624 Q870 624 870 618 L870 566 Q870 560 876 560 L883 560" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
@@ -446,8 +446,8 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <text x="766.5" y="621" font-size="10" style="fill: var(--ink-muted)">t</text>
 </g>
 <g data-wire="both" data-from="both.err" data-to="yield.0">
-<path d="M923 536 L928.5 536 Q934 536 934 541.5 L934 602 Q934 608 940 608 L979 608" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
-<path d="M932.6 541.1 L934 542.9 L935.4 541.1 M932.6 549.1 L934 550.9 L935.4 549.1 M932.6 557.1 L934 558.9 L935.4 557.1 M932.6 565.1 L934 566.9 L935.4 565.1 M932.6 573.1 L934 574.9 L935.4 573.1 M932.6 581.1 L934 582.9 L935.4 581.1 M932.6 589.1 L934 590.9 L935.4 589.1 M932.6 597.1 L934 598.9 L935.4 597.1 M939.1 609.4 L940.9 608 L939.1 606.6 M947.1 609.4 L948.9 608 L947.1 606.6 M955.1 609.4 L956.9 608 L955.1 606.6 M963.1 609.4 L964.9 608 L963.1 606.6 M971.1 609.4 L972.9 608 L971.1 606.6" style="fill: none; stroke: var(--frame-fill-4); stroke-width: 0.9"/>
+<path d="M923 552 L928.5 552 Q934 552 934 557.5 L934 602 Q934 608 940 608 L979 608" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
+<path d="M932.6 557.1 L934 558.9 L935.4 557.1 M932.6 565.1 L934 566.9 L935.4 565.1 M932.6 573.1 L934 574.9 L935.4 573.1 M932.6 581.1 L934 582.9 L935.4 581.1 M932.6 589.1 L934 590.9 L935.4 589.1 M932.6 597.1 L934 598.9 L935.4 597.1 M939.1 609.4 L940.9 608 L939.1 606.6 M947.1 609.4 L948.9 608 L947.1 606.6 M955.1 609.4 L956.9 608 L955.1 606.6 M963.1 609.4 L964.9 608 L963.1 606.6 M971.1 609.4 L972.9 608 L971.1 606.6" style="fill: none; stroke: var(--frame-fill-4); stroke-width: 0.9"/>
 </g>
 <g data-arm="io.timeout(t)">
 <polygon points="632,605 638,608 632,611 634,608" style="fill: var(--wire-error)"/>
@@ -458,8 +458,8 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <text x="954.96" y="611.65" font-size="10" style="fill: var(--node-title)">e3</text>
 </g>
 <g data-wire="made" data-from="made.err" data-to="both.errs">
-<path d="M851 736 L856.5 736 Q862 736 862 730.5 L862 718 Q862 712 868 712 L883 712" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
-<path d="M863.4 730.9 L862 729.1 L860.6 730.9 M863.4 722.9 L862 721.1 L860.6 722.9 M867.1 713.4 L868.9 712 L867.1 710.6 M875.1 713.4 L876.9 712 L875.1 710.6" style="fill: none; stroke: var(--frame-fill-4); stroke-width: 0.9"/>
+<path d="M851 736 L858 736 Q862 736 862 732 L862 732 Q862 728 866 728 L883 728" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
+<path d="M867.1 729.4 L868.9 728 L867.1 726.6 M875.1 729.4 L876.9 728 L875.1 726.6" style="fill: none; stroke: var(--frame-fill-4); stroke-width: 0.9"/>
 </g>
 <g data-wire="c" data-to="both.errs">
 <path d="M635 784 L663.02 784 Q669.02 784 669.02 790 L669.02 794 Q669.02 800 675.02 800 L864 800 Q870 800 870 794 L870 742 Q870 736 876 736 L883 736" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
@@ -467,8 +467,8 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <text x="766.5" y="797" font-size="10" style="fill: var(--ink-muted)">c</text>
 </g>
 <g data-wire="both" data-from="both.err" data-to="yield.0">
-<path d="M923 712 L928.5 712 Q934 712 934 717.5 L934 778 Q934 784 940 784 L979 784" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
-<path d="M932.6 717.1 L934 718.9 L935.4 717.1 M932.6 725.1 L934 726.9 L935.4 725.1 M932.6 733.1 L934 734.9 L935.4 733.1 M932.6 741.1 L934 742.9 L935.4 741.1 M932.6 749.1 L934 750.9 L935.4 749.1 M932.6 757.1 L934 758.9 L935.4 757.1 M932.6 765.1 L934 766.9 L935.4 765.1 M932.6 773.1 L934 774.9 L935.4 773.1 M939.1 785.4 L940.9 784 L939.1 782.6 M947.1 785.4 L948.9 784 L947.1 782.6 M955.1 785.4 L956.9 784 L955.1 782.6 M963.1 785.4 L964.9 784 L963.1 782.6 M971.1 785.4 L972.9 784 L971.1 782.6" style="fill: none; stroke: var(--frame-fill-4); stroke-width: 0.9"/>
+<path d="M923 728 L928.5 728 Q934 728 934 733.5 L934 778 Q934 784 940 784 L979 784" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
+<path d="M932.6 733.1 L934 734.9 L935.4 733.1 M932.6 741.1 L934 742.9 L935.4 741.1 M932.6 749.1 L934 750.9 L935.4 749.1 M932.6 757.1 L934 758.9 L935.4 757.1 M932.6 765.1 L934 766.9 L935.4 765.1 M932.6 773.1 L934 774.9 L935.4 773.1 M939.1 785.4 L940.9 784 L939.1 782.6 M947.1 785.4 L948.9 784 L947.1 782.6 M955.1 785.4 L956.9 784 L955.1 782.6 M963.1 785.4 L964.9 784 L963.1 782.6 M971.1 785.4 L972.9 784 L971.1 782.6" style="fill: none; stroke: var(--frame-fill-4); stroke-width: 0.9"/>
 </g>
 <g data-arm="io.closed(c)">
 <polygon points="632,781 638,784 632,787 634,784" style="fill: var(--wire-error)"/>
@@ -590,10 +590,10 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <polyline points="735.84,544 808,544" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
 </g>
 <g data-node="both"><title>errors.merge</title>
-<rect x="883" y="528" width="40" height="40" rx="2" style="fill: var(--node-fill); stroke: var(--node-stroke); stroke-width: 1"/>
-<text x="889.46" y="551.28" font-size="9" style="fill: var(--node-title)">merge</text>
-<polygon points="880,533 886,536 880,539 882,536" style="fill: var(--wire-error)"/>
-<polygon points="920,533 926,536 920,539 922,536" style="fill: var(--wire-error)"/>
+<rect x="883" y="544" width="40" height="24" rx="2" style="fill: var(--node-fill); stroke: var(--node-stroke); stroke-width: 1"/>
+<text x="889.46" y="559.28" font-size="9" style="fill: var(--node-title)">merge</text>
+<polygon points="880,549 886,552 880,555 882,552" style="fill: var(--wire-error)"/>
+<polygon points="920,549 926,552 920,555 922,552" style="fill: var(--wire-error)"/>
 <polygon points="880,557 886,560 880,563 882,560" style="fill: var(--wire-error)"/>
 </g>
 <g data-node="made"><title>errors.make</title>
@@ -609,10 +609,10 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <polyline points="735.84,720 808,720" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
 </g>
 <g data-node="both"><title>errors.merge</title>
-<rect x="883" y="704" width="40" height="40" rx="2" style="fill: var(--node-fill); stroke: var(--node-stroke); stroke-width: 1"/>
-<text x="889.46" y="727.28" font-size="9" style="fill: var(--node-title)">merge</text>
-<polygon points="880,709 886,712 880,715 882,712" style="fill: var(--wire-error)"/>
-<polygon points="920,709 926,712 920,715 922,712" style="fill: var(--wire-error)"/>
+<rect x="883" y="720" width="40" height="24" rx="2" style="fill: var(--node-fill); stroke: var(--node-stroke); stroke-width: 1"/>
+<text x="889.46" y="735.28" font-size="9" style="fill: var(--node-title)">merge</text>
+<polygon points="880,725 886,728 880,731 882,728" style="fill: var(--wire-error)"/>
+<polygon points="920,725 926,728 920,731 922,728" style="fill: var(--wire-error)"/>
 <polygon points="880,733 886,736 880,739 882,736" style="fill: var(--wire-error)"/>
 </g>
 <g data-node="nothing"><title>bytes.from_string</title>

@@ -2,7 +2,7 @@
 //! a wire is; `input.clear_constant` takes it out as `wire.disconnect` takes a wire out (9.1); `input.remove_value`
 //! removes a value of a variadic parameter or an element of an array, and the values after it move up one place.
 
-use labcraft_graph::{LayoutKind, Operand, Rhs, StatementKind};
+use labcraft_graph::{Arg, LayoutKind, Operand, Rhs, StatementKind};
 
 use crate::add::read_constant;
 use crate::delete::{callee, leave_out_holes};
@@ -10,7 +10,7 @@ use crate::model::Edit;
 use crate::places::{Slot, args_mut, operand, operand_mut};
 use crate::refs::{InputName, Part};
 use crate::scope;
-use crate::wire::{End, add_arg, add_field, forget_wire, format_call, input_name, judge_types, occupied, resolve_end, statement_node};
+use crate::wire::{End, add_arg, add_field, call_args, forget_wire, format_call, input_name, judge_types, occupied, resolve_end, statement_node};
 use crate::{EditError, Judge, cut};
 
 /// The values of the function that an operand reads: a wire, `p.volts` included (spec 11). A constant reads none; a
@@ -205,6 +205,63 @@ pub(crate) fn remove_value(edit: &mut Edit, judge: &dyn Judge, to: &str) -> Resu
     }
     move_up(edit, &statement, &prefix, removed_at);
     Ok(())
+}
+
+/// `input.add_value`: `count` holes after the last value of a variadic parameter (`e3.errs`) or the last element of an
+/// array (`k`). The pair of `input.remove_value`.
+pub(crate) fn add_value(edit: &mut Edit, judge: &dyn Judge, to: &str, count: usize) -> Result<(), EditError> {
+    let not_variadic = || EditError::invalid("to", format!("`{}` is no variadic parameter nor an array: name one, `e3.errs` or `k`", cut(to)));
+    let InputName::Node(node, part) = InputName::parse(to, "to")? else { return Err(not_variadic()) };
+    match part {
+        Part::Name(param) => {
+            // Where `wire.connect` adds a value, found once: each hole goes after the last.
+            let function = edit.body_function()?.clone();
+            let first = InputName::Node(node, Part::Variadic(param.clone(), 0));
+            let loc = match resolve_end(edit, judge, &function, &first, None, None)? {
+                End::Slot(loc, Slot::Arg(_)) | End::NewArg { loc, .. } => loc,
+                _ => return Err(not_variadic()),
+            };
+            let statement = scope::statement(&function, &loc).ok_or_else(|| EditError::internal("a node that went"))?;
+            let callable = callee(edit, judge, statement).ok_or_else(|| EditError::internal("a parameter of a call that the check does not know"))?;
+            let index = callable.inputs.iter().position(|input| input.name == param && input.variadic).ok_or_else(not_variadic)?;
+            // The first as `wire.connect` adds one, the holes the parameters before it need with it; the others right after
+            // it, in one pass.
+            let hole = Operand::Hole(edit.id());
+            add_arg(edit, &loc, &callable, index, true, hole)?;
+            let more: Vec<Arg> = (1..count)
+                .map(|_| {
+                    let id = edit.id();
+                    Arg::Value { id, name: None, value: Operand::Hole(id) }
+                })
+                .collect();
+            let args = call_args(edit, &loc)?;
+            let after = args.iter().take_while(|arg| matches!(arg, Arg::Value { name: None, .. })).count();
+            let mut list = std::mem::take(args).into_vec();
+            list.splice(after..after, more);
+            *args = list.into_boxed_slice();
+            Ok(())
+        }
+        Part::Alone => {
+            let function = edit.body_function()?.clone();
+            let first = InputName::Node(node.clone(), Part::Index(0));
+            let loc = match resolve_end(edit, judge, &function, &first, None, None) {
+                Ok(End::Slot(loc, Slot::Element(_))) => loc,
+                // An unknown node is `edit.unknown`; a node that is no array, `params.invalid`.
+                Err(error) if crate::refs::find_nodes(edit, &function, &node).is_empty() => return Err(error),
+                _ => return Err(not_variadic()),
+            };
+            let holes: Vec<Operand> = (0..count).map(|_| Operand::Hole(edit.id())).collect();
+            let function_mut = edit.body_function_mut()?;
+            match scope::statement_mut(function_mut, &loc).map(|statement| &mut statement.kind) {
+                Some(StatementKind::Binding { value: Rhs::Operand(Operand::Array(_, values)), .. }) => {
+                    values.extend(holes);
+                    Ok(())
+                }
+                _ => Err(EditError::internal("an array that went")),
+            }
+        }
+        _ => Err(not_variadic()),
+    }
 }
 
 /// The `wire` entries that name a value after the one removed name it one place up: `parts.3` becomes `parts.2`.

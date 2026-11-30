@@ -2235,6 +2235,24 @@ impl Ide {
         self.edits.push((function.to_owned(), reply, None));
     }
 
+    /// The values of a variadic call or an array (notation 2.6), in one `commands.batch` labelled `label`, one step:
+    /// `add` holes after the last value of `to` (`input.add_value`), then each of `remove` (`input.remove_value`).
+    #[allow(clippy::too_many_arguments)]
+    fn send_values(&mut self, host: &dyn Host, view: &Published, function: &str, to: &str, add: usize, remove: &[String], label: &str) {
+        let Some(file) = file_of(view, function) else { return };
+        if let Some(why) = self.diagram_locked(view, &file, true) {
+            self.say(why);
+            return;
+        }
+        let mut commands = Vec::new();
+        if add > 0 {
+            commands.push(json!({ "id": "input.add_value", "params": { "file": file, "to": to, "count": add } }));
+        }
+        commands.extend(remove.iter().map(|value| json!({ "id": "input.remove_value", "params": { "file": file, "to": value } })));
+        let reply = host.send("commands.batch", json!({ "commands": commands, "label": label }));
+        self.edits.push((function.to_owned(), reply, None));
+    }
+
     /// "Add clause…" of a `for` (notation 2.6): the list of the values that its frame sees, as surrounding with a `for`
     /// lists them, where the `for` is.
     fn add_clause(&mut self, view: &Published, function: &str, structure: String) {
@@ -2360,6 +2378,14 @@ impl Ide {
         let Some(window) = view.window_of(function) else { return };
         let selection = canvas_shown(window, &self.settings).selection;
         let Some(drawn) = self.drawn.get(function) else { return };
+        // A value of a variadic parameter or an element of an array in focus goes, with its wire or its constant, and the
+        // values after it move up (notation 2.6).
+        if selection.is_empty()
+            && let Some((to, label)) = drawn.canvas.value_in_focus()
+        {
+            self.send_values(host, view, function, "", 0, &[to], &label);
+            return;
+        }
         let mut wires: Vec<String> = selection.wires.clone();
         for terminal in &selection.terminals {
             wires.extend(drawn.canvas.wires_of_terminal(Some(terminal)));
@@ -3803,6 +3829,10 @@ impl Content<'_> {
                 }
                 Intent::ClearConstant { to } => {
                     self.ide.send_edit(self.host, view, function, "input.clear_constant", json!({ "to": to }));
+                }
+                // The bottom edge of a variadic call or an array, or "Remove value" (notation 2.6): one step.
+                Intent::Values { to, add, remove, label } => {
+                    self.ide.send_values(self.host, view, function, &to, add, &remove, &label);
                 }
                 Intent::RemoveTerminal { terminal } => {
                     self.ide.send_edit(self.host, view, function, "signature.remove", json!({ "terminal": terminal }));
