@@ -45,20 +45,29 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Every workflow, with any finding an error. The version and the SHA-256 of its archive are those of its release,
-      # https://github.com/rhysd/actionlint/releases/tag/v1.7.12. Without shellcheck and pyflakes, which the runner has
-      # at no version of ours: the findings are those of this version alone.
-      - name: Workflows, with actionlint
+      # Every workflow, with any finding an error. The versions and the SHA-256 of the archives are those of their
+      # releases, https://github.com/rhysd/actionlint/releases/tag/v1.7.12 and
+      # https://github.com/koalaman/shellcheck/releases/tag/v0.11.0 (the Linux x86_64 archive). actionlint gives each
+      # `run:` step to shellcheck, which the runner has at no version of ours: ours is the one that is checked. Without
+      # pyflakes, for the same reason.
+      - name: Workflows, with actionlint and shellcheck
         env:
           VERSION: 1.7.12
           SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+          SHELLCHECK_VERSION: 0.11.0
+          SHELLCHECK_SHA256: 8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198
         run: |
           archive="$RUNNER_TEMP/actionlint.tar.gz"
           curl --fail --silent --show-error --location --output "$archive" \
             "https://github.com/rhysd/actionlint/releases/download/v$VERSION/actionlint_${VERSION}_linux_amd64.tar.gz"
           echo "$SHA256  $archive" | sha256sum --check --strict
           tar -xzf "$archive" -C "$RUNNER_TEMP" actionlint
-          "$RUNNER_TEMP/actionlint" -shellcheck= -pyflakes=
+          shellcheck_archive="$RUNNER_TEMP/shellcheck.tar.xz"
+          curl --fail --silent --show-error --location --output "$shellcheck_archive" \
+            "https://github.com/koalaman/shellcheck/releases/download/v$SHELLCHECK_VERSION/shellcheck-v$SHELLCHECK_VERSION.linux.x86_64.tar.xz"
+          echo "$SHELLCHECK_SHA256  $shellcheck_archive" | sha256sum --check --strict
+          tar -xJf "$shellcheck_archive" -C "$RUNNER_TEMP" --strip-components=1 "shellcheck-v$SHELLCHECK_VERSION/shellcheck"
+          "$RUNNER_TEMP/actionlint" -shellcheck="$RUNNER_TEMP/shellcheck" -pyflakes=
       # The PowerShell of packaging/ parses; its XML files are read by `cargo xtask lint` (xtask/src/packaging.rs).
       - name: PowerShell scripts of packaging
         run: pwsh -NoProfile -File .github/scripts/parse-powershell.ps1 packaging

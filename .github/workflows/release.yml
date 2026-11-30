@@ -149,11 +149,11 @@ jobs:
           set -eu
           cp -R "dist/$NAME" try
           cd try
-          ./labcraft-cli$EXE version
-          ./labcraft-cli$EXE check examples
-          ./labcraft-cli$EXE run --sim sim/dmm-230V.toml --arg resource=SIM::DMM0 examples check_voltage
+          "./labcraft-cli$EXE" version
+          "./labcraft-cli$EXE" check examples
+          "./labcraft-cli$EXE" run --sim sim/dmm-230V.toml --arg resource=SIM::DMM0 examples check_voltage
           test -f examples/.labcraft/runs/check_voltage.trace.jsonl
-          ./labcraft$EXE --version
+          "./labcraft$EXE" --version
       # The MSI, from the folder of the archive (packaging/windows/labcraft.wxs). Its version has no suffix: Windows
       # Installer reads three numbers, so `0.4.0-dev` is built as 0.4.0. WiX 5, under MS-RL alone: from 6 on, its
       # releases come with the Open Source Maintenance Fee of FireGiant, and 7 asks to accept its EULA.
