@@ -1,6 +1,7 @@
-//! On any library, a run of its first function ends with a report, under small limits: never a panic, never a bug of the
-//! runtime caught (`LC8004`), always one of the statuses of spec 8.2 or `refused`; and two runs of the same library give the
-//! same report, the real time aside (D-12). Scenario 4: runs of fuzzed programs, every outcome a report.
+//! On any library, a run of its first function written in LabCraft, or of its first `extern` one when it has none (refused,
+//! `LC8113`), ends with a report, under small limits: never a panic, never a bug of the runtime caught (`LC8004`), always
+//! one of the statuses of spec 8.2 or `refused`; and two runs of the same library give the same report, the real time aside
+//! (D-12). Scenario 4: runs of fuzzed programs, every outcome a report.
 //!
 //! The input is a library of up to 32 files separated by two NUL bytes, as for the target `check`; each file is named after
 //! what it declares, or `f<N>`. The run goes through `engine::run_to_end`, as in WASM, against the simulated instruments of
@@ -41,31 +42,33 @@ fn new_shipped() -> Shipped {
     )
 }
 
-/// The files of the library, each named after what it declares, and the first function declared.
+/// The files of the library, each named after what it declares, and the function to run: the first one written in LabCraft,
+/// so that the runtime is fuzzed, or else the first `extern` one, which a run refuses (`LC8113`, issue #187).
 fn library(bytes: &[u8]) -> (Vec<(String, Vec<u8>)>, Option<String>) {
     let mut files: Vec<(String, Vec<u8>)> = Vec::new();
     let mut first = None;
+    let mut first_extern = None;
     // Two NUL bytes separate files, as for `check`; a file that reads holds none (`LC0005`), so each NUL splits the same.
     for (index, file) in bytes.split(|byte| *byte == 0).filter(|part| !part.is_empty()).take(FILES).enumerate() {
         let mut names = Interner::new();
-        let (stem, kind) = match read(file, &mut names, &Limits::default()).file.map(|file| file.decl) {
-            Some(Decl::Type(ty)) => (names.resolve(ty.name).to_owned(), "lct"),
-            Some(Decl::Function(function)) => (names.resolve(function.name).to_owned(), "lcf"),
-            Some(Decl::Extern(function)) => (names.resolve(function.name).to_owned(), "lcf"),
-            None => (String::new(), "lcf"),
+        let (stem, kind, is_extern) = match read(file, &mut names, &Limits::default()).file.map(|file| file.decl) {
+            Some(Decl::Type(ty)) => (names.resolve(ty.name).to_owned(), "lct", false),
+            Some(Decl::Function(function)) => (names.resolve(function.name).to_owned(), "lcf", false),
+            Some(Decl::Extern(function)) => (names.resolve(function.name).to_owned(), "lcf", true),
+            None => (String::new(), "lcf", false),
         };
         let taken = |name: &str| files.iter().any(|(held, _)| held == name);
         let name = if !stem.is_empty() && !taken(&format!("{stem}.{kind}")) { format!("{stem}.{kind}") } else { format!("f{index}.{kind}") };
         if taken(&name) {
             continue;
         }
-        // The first function, an `extern` one too, which a run refuses (`LC8113`, issue #187).
-        if kind == "lcf" && !stem.is_empty() && first.is_none() {
-            first = Some(stem);
+        let slot = if is_extern { &mut first_extern } else { &mut first };
+        if kind == "lcf" && !stem.is_empty() && slot.is_none() {
+            *slot = Some(stem);
         }
         files.push((name, file.to_vec()));
     }
-    (files, first)
+    (files, first.or(first_extern))
 }
 
 /// The report, without what depends on the speed of the machine.

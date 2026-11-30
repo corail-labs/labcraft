@@ -632,14 +632,16 @@ pub(crate) fn prepare(session: &Session, given: &Given, id: &str) -> Result<Read
         return Ok(Ready::Refused(refused_in(id, &given.function, given.real_time, check)));
     };
 
-    // The function, named from the folder.
+    // The function, named from the folder; the nearest names are those a run can start at, not an `extern` one (`LC8113`).
     let Some(start) = checked.function_named(&given.function, &names) else {
+        let runnable =
+            |file: Option<u32>| file.and_then(|file| checked.files.get(file as usize)).is_some_and(|file| !matches!(file.file.decl, Decl::Extern(_)));
         let known: Vec<String> = checked
             .libraries
             .iter()
             .filter(|library| library.checked)
             .flat_map(|library| {
-                library.functions.iter().filter(|(_, function)| function.file.is_some()).map(move |(name, _)| (library.name.clone(), *name))
+                library.functions.iter().filter(|(_, function)| runnable(function.file)).map(move |(name, _)| (library.name.clone(), *name))
             })
             .map(|(library, name)| if library.is_empty() { names.resolve(name).to_owned() } else { format!("{library}.{}", names.resolve(name)) })
             .collect();
@@ -652,13 +654,14 @@ pub(crate) fn prepare(session: &Session, given: &Given, id: &str) -> Result<Read
             CheckPart::of_report(&report, run_checked.counts, given.deny_warnings, by_place(problems)).with_unlisted(arguments.unknown_counted.get());
         return Ok(Ready::Refused(refused_in(id, &given.function, given.real_time, check)));
     };
-    // A function of the library, but declared `extern`: no run starts at it (`LC8113`), and, as for an unknown one, nothing
-    // is reached and no argument is judged. At its declaration.
+    // A function of the library, but declared `extern`: no run starts at it (`LC8113`), at its declaration, and nothing is
+    // reached. Its signature reads, so the arguments are judged against it (cli.md 6.1, step 2).
     if let Some(file) = checked.files.get(start)
         && let Decl::Extern(function) = &file.file.decl
     {
         let message = format!("`{}` is an `extern` function: a run starts only at a function written in LabCraft", given.function);
         problems.insert(0, diagnostic("LC8113", &message, &file.shown, file.source_map.span(function.id), None));
+        problems.extend(judge_signature(&checked, &names, start, &arguments, &given.function, &file.shown, max_nesting));
         report.finish();
         let check =
             CheckPart::of_report(&report, run_checked.counts, given.deny_warnings, by_place(problems)).with_unlisted(arguments.unknown_counted.get());
