@@ -583,7 +583,7 @@ impl Resources {
 }
 
 /// Whether a value of this type holds a resource: a type that a manifest declares, or a struct, a variant or an array with one in it.
-fn holds_resource(pass: &Pass<'_>, context: &mut Context<'_, '_>, ty: TyId) -> bool {
+pub(super) fn holds_resource(pass: &Pass<'_>, context: &mut Context<'_, '_>, ty: TyId) -> bool {
     if context.facts.resources.is_empty() || ty == TyId::ERROR {
         return false;
     }

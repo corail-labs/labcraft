@@ -28,7 +28,14 @@ impl World {
         let mut types = TypeTable::new(64);
         let library = types.add_library(names.intern("main"));
         World {
-            program: Program { version: VERSION, functions: Vec::new(), constants: Vec::new(), types, definitions: HashMap::new() },
+            program: Program {
+                version: VERSION,
+                functions: Vec::new(),
+                constants: Vec::new(),
+                types,
+                definitions: HashMap::new(),
+                resources: Default::default(),
+            },
             names,
             library,
         }

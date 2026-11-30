@@ -1,0 +1,24 @@
+{
+  "how": "The manifest of the library `meter` of the project gives `atomic = [\"send\"]`, and `send` is an `extern rust` function of `meter`, a native function, even though it receives a resource, a `visa.sim.instrument`: `atomic` can only mark functions written in LabCraft (spec 7.2, 8.1), so it is the error `LC0105` (cli.md 5, LC0105, \"an `atomic` on something other than a function of the library written in LabCraft that receives a resource\"). `ask_once` calls `meter.ask`, so the error is in what the run can reach: the run is refused and nothing runs (cli.md 6.1, point 1; commands.md 7). It is the only diagnostic.",
+  "status": "refused",
+  "outputs": [],
+  "clock": {
+    "simulated_ms": 0.0
+  },
+  "resources": {
+    "opened": 0,
+    "open": [],
+    "leaked": []
+  },
+  "check": {
+    "summary": {
+      "errors": 1
+    },
+    "diagnostics": [
+      {
+        "code": "LC0105",
+        "severity": "error"
+      }
+    ]
+  }
+}

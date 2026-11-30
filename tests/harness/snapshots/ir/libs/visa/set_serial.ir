@@ -8,10 +8,10 @@ fn visa.set_serial(session: Session, baud: u32 = 9600, data_bits: u8 = 8, parity
           arm Tcp binds 1 (connection, session, baud, data_bits, parity, stop_bits, flow) -> (session, other)
             0 other = primitive errors.make(0, "`set_serial` needs a serial session; this one is TCP", io.unsupported)
           arm Serial binds 1 (port, session, baud, data_bits, parity, stop_bits, flow) -> (s1, e2)
-            0 p, e2 = native serial.configure(port, baud, data_bits, parity, stop_bits, flow, none)  skip(err: 6)
+            0 p, e2 = native serial.configure(port, baud, data_bits, parity, stop_bits, flow, none)  skip(err: 6)  holds port
             1 s1 = construct Session.Serial(p)
           arm Simulated binds 1 (instrument, session, baud, data_bits, parity, stop_bits, flow) -> (s1, e2)
-            0 i, e2 = native visa.sim.set_serial(instrument, baud, data_bits, parity, stop_bits, flow, none)  skip(err: 6)
+            0 i, e2 = native visa.sim.set_serial(instrument, baud, data_bits, parity, stop_bits, flow, none)  skip(err: 6)  holds instrument
             1 s1 = construct Session.Simulated(i)
         1 e3 = handle (e1)
           arm ok () -> (none)

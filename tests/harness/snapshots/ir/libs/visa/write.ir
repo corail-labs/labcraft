@@ -17,13 +17,13 @@ fn visa.write(session: Session, command: string, err: error = none) -> (session:
           arm Closed (session, data, e1) -> (session, closed)
             0 closed = primitive errors.make(-1073807346, "the session is not open: it was never opened, or its open failed", visa.invalid_session)
           arm Tcp binds 1 (connection, session, data, e1) -> (s1, e3)
-            0 c, e3 = native net.write(connection, data, e1)  skip(err: 2)
+            0 c, e3 = native net.write(connection, data, e1)  skip(err: 2)  holds connection
             1 s1 = construct Session.Tcp(c)
           arm Serial binds 1 (port, session, data, e1) -> (s1, e3)
-            0 p, e3 = native serial.write(port, data, e1)  skip(err: 2)
+            0 p, e3 = native serial.write(port, data, e1)  skip(err: 2)  holds port
             1 s1 = construct Session.Serial(p)
           arm Simulated binds 1 (instrument, session, data, e1) -> (s1, e3)
-            0 i, e3 = native visa.sim.write(instrument, data, e1)  skip(err: 2)
+            0 i, e3 = native visa.sim.write(instrument, data, e1)  skip(err: 2)  holds instrument
             1 s1 = construct Session.Simulated(i)
         9 e4 = handle (e2)
           arm ok () -> (none)

@@ -32,7 +32,7 @@ pub(crate) struct Library {
     /// The errors of a dependency, kept apart: several folders given can read one dependency.
     pub(crate) report: Report,
     pub(crate) checked_elsewhere: bool,
-    /// What its manifest says, once read: all of it for a shipped library, only `always`, `resources` and `[mask]` for
+    /// What its manifest says, once read: all of it for a shipped library, only `always`, `atomic`, `resources` and `[mask]` for
     /// another one before M2, and nothing for a manifest that does not read.
     pub(crate) manifest: Manifest,
 }
@@ -332,7 +332,7 @@ impl Loader<'_> {
         mask
     }
 
-    /// What `check` reads of the manifest of a user library (`docs/cli.md`, section 3): `name`, `always` and
+    /// What `check` reads of the manifest of a user library (`docs/cli.md`, section 3): `name`, `always`, `atomic` and
     /// `resources`, so that a function marked `always` runs whichever rule found its library. `name` is compared with the
     /// name of the folder itself, `folder`, normalized: one folder can be `libs.visa` from the folder given and `visa`
     /// from a `--lib-path` (cli.md 3). The folder given has no name, since no `use` can name it: its manifest may say
@@ -351,15 +351,17 @@ impl Loader<'_> {
             Ok(read) => read,
             Err(why) => {
                 // Only a native function can be `always`: in a library that has one, a manifest lost changes the run, and
-                // a run that reaches it must not go on as if nothing was said (owner, 2026-11-19).
+                // a run that reaches it must not go on as if nothing was said (owner, 2026-11-19). Only a function written
+                // in LabCraft that receives a resource can be `atomic`, which the types say: judged with them
+                // (`Pass::judge_atomic`; owner, 2026-11-29).
                 let native = files.iter().any(|file| file.model.as_ref().is_some_and(|model| matches!(model.file.decl, Decl::Extern(_))));
-                let (code, then) = if native {
-                    (Code::Lc0105, "this library has a native function, which it may mark `always`")
-                } else {
-                    (Code::Lc0106, "neither its `always`, nor its `resources`, nor its `[mask]` is read")
-                };
-                say(sink, checked, Diagnostic::new(code, format!("cannot read this manifest: {why}; {then}"), path));
-                return Manifest::default();
+                let lost = format!("cannot read this manifest: {why}");
+                if native {
+                    let message = format!("{lost}; this library has a native function, which it may mark `always`");
+                    sink.push(Diagnostic::new(Code::Lc0105, message, path));
+                    return Manifest::default();
+                }
+                return Manifest { lost: Some(lost), ..Manifest::default() };
             }
         };
         for wrong in &read.wrong {
@@ -374,7 +376,7 @@ impl Loader<'_> {
         }
         self.judge_the_marks(&read.always, &read.resources, &path, files, sink);
         let mask = text.map_or_else(|_| Mask::default(), |text| self.read_mask(text, &path, checked, sink));
-        Manifest { always: read.always, resources: read.resources, mask, ..Manifest::default() }
+        Manifest { always: read.always, atomic: read.atomic, atomic_wrong: read.atomic_wrong, resources: read.resources, mask, ..Manifest::default() }
     }
 
     /// `always` marks native functions of the library, and `resources` names opaque types of it, each an `LC0105`
@@ -1248,6 +1250,98 @@ fn f() -> (n: i32) {
         let mut checked = library("", vec![file("f.lcf", FUNCTION)]);
         checked.manifest = Some(Err("it is not UTF-8".into()));
         assert_eq!(codes(checked, &Nothing, &Limits::default()), ["LC0106"]);
+    }
+
+    const LINK: &[u8] = b"labcraft 1\n\ntype link = opaque\n";
+    const HOLD: &[u8] = b"labcraft 1\n\nfn hold(l: [link]) -> (l: [link]) {\n    l = l\n}\n";
+
+    /// A library of the user found by `--lib-path`, with a native function, an opaque type, a function written in LabCraft
+    /// that receives an array of it, and this manifest.
+    fn atomic_dependency(manifest: &str) -> impl Libraries {
+        let manifest = manifest.to_owned();
+        Answering(move |_: &str, _| {
+            let files = vec![
+                file("libs/dep/close.lcf", CLOSE),
+                file("libs/dep/open.lcf", FUNCTION),
+                file("libs/dep/link.lct", LINK),
+                file("libs/dep/hold.lcf", HOLD),
+            ];
+            Found::Library(LibrarySource { manifest: Some(Ok(manifest.clone())), ..library("dep", files) })
+        })
+    }
+
+    /// `atomic` marks a function of its library written in LabCraft that receives a resource (spec 8.1, 0.5.0).
+    #[test]
+    fn atomic_marks_a_function_written_in_labcraft_that_receives_a_resource() {
+        let root = || library("", vec![file("f.lcf", &uses(&["dep"]))]);
+        let codes_with = |manifest: &str| codes(root(), &atomic_dependency(manifest), &Limits::default());
+        assert_eq!(codes_with("resources = [\"link\"]\natomic = [\"hold\"]\n"), Vec::<&str>::new(), "an array of a resource holds it");
+        assert_eq!(codes_with("resources = [\"link\"]\natomic = \"hold\"\n"), ["LC0105"], "not a list");
+        assert_eq!(codes_with("resources = [\"link\"]\natomic = [\"nowhere\"]\n"), ["LC0105"], "no function of it");
+        assert_eq!(codes_with("resources = [\"link\"]\natomic = [\"close\"]\n"), ["LC0105"], "a native function");
+        assert_eq!(codes_with("resources = [\"link\"]\natomic = [\"open\"]\n"), ["LC0105"], "it receives no resource");
+        assert_eq!(codes_with("atomic = [\"hold\"]\n"), ["LC0105"], "`link` is no resource without `resources`");
+        let checked = check(root(), &atomic_dependency("resources = [\"link\"]\natomic = [\"hold\"]\n"), &mut Interner::new(), &Limits::default());
+        let dep = checked.libraries.iter().find(|declared| declared.name == "dep").map(|declared| declared.atomic.len());
+        assert_eq!(dep, Some(1));
+    }
+
+    /// Q3 of #374 (owner, 2026-11-29): a manifest lost in a library that has a function written in LabCraft that receives a
+    /// resource is an error, as in a library with a native function; a dependency's too.
+    #[test]
+    fn a_manifest_lost_where_atomic_can_mark_is_an_error() {
+        let with_a_resource = |root_files: Vec<SourceFile>| {
+            let mut root = library("", root_files);
+            let mut sub = library("dep", vec![file("dep/link.lct", LINK), file("dep/hold.lcf", HOLD)]);
+            sub.manifest = Some(Ok("resources = [\"link\"\n".to_owned()));
+            root.sub_libraries.push(sub);
+            codes(root, &Nothing, &Limits::default())
+        };
+        // Its own `link` is no resource once its manifest is lost: what it receives is a resource of another library.
+        assert_eq!(with_a_resource(vec![file("f.lcf", FUNCTION)]), ["LC0106"]);
+        let mut root = library("", vec![file("f.lcf", &uses(&["dep"]))]);
+        root.manifest = Some(Err("it is not UTF-8".into()));
+        assert_eq!(codes(root, &atomic_dependency("resources = [\"link\"]\n"), &Limits::default()), ["LC0106"]);
+        let mut sub = library("own", vec![file("own/keep.lcf", b"labcraft 1\n\nuse dep\n\nfn keep(l: dep.link) -> (l: dep.link) {\n    l = l\n}\n")]);
+        sub.manifest = Some(Err("it is not UTF-8".into()));
+        let mut root = library("", vec![file("f.lcf", FUNCTION)]);
+        root.sub_libraries.push(sub);
+        assert_eq!(codes(root, &atomic_dependency("resources = [\"link\"]\n"), &Limits::default()), ["LC0105"]);
+    }
+
+    /// A library with a file that does not read keeps what its manifest says of `atomic`: a name that file may declare is not
+    /// judged, the others are, and a lost manifest is judged on the functions that read (Q3).
+    #[test]
+    fn a_file_that_does_not_read_keeps_the_judgment_of_atomic() {
+        let lost_in = |files: Vec<SourceFile>| {
+            let mut sub = library("own", files);
+            sub.manifest = Some(Err("it is not UTF-8".into()));
+            let mut root = library("", vec![file("f.lcf", FUNCTION)]);
+            root.sub_libraries.push(sub);
+            let mut codes = codes(root, &atomic_dependency("resources = [\"link\"]\n"), &Limits::default());
+            codes.retain(|code| code.starts_with("LC01"));
+            codes
+        };
+        let keep = file("own/keep.lcf", b"labcraft 1\n\nuse dep\n\nfn keep(l: dep.link) -> (l: dep.link) {\n    l = l\n}\n");
+        let bad = || file("own/bad.lcf", b"labcraft 1\n\nfn bad(");
+        assert_eq!(lost_in(vec![keep, bad()]), ["LC0105"], "`keep` receives a resource");
+        assert_eq!(lost_in(vec![file("own/g.lcf", FUNCTION), bad()]), ["LC0106"], "no function that reads receives one");
+        let codes_with = |manifest: &str| {
+            let mut root = library("", vec![file("f.lcf", FUNCTION)]);
+            let files = vec![
+                file("dep/close.lcf", CLOSE),
+                file("dep/link.lct", LINK),
+                file("dep/hold.lcf", HOLD),
+                file("dep/bad.lcf", b"labcraft 1\n\nfn bad("),
+            ];
+            let mut sub = library("dep", files);
+            sub.manifest = Some(Ok(manifest.to_owned()));
+            root.sub_libraries.push(sub);
+            let mut codes = codes(root, &Nothing, &Limits::default());
+            codes.retain(|code| code.starts_with("LC01"));
+            codes
+        };
+        assert_eq!(codes_with("resources = [\"link\"]\natomic = [\"close\", \"bad\"]\n"), ["LC0105"], "`close` is native; `bad` may be in bad.lcf");
     }
 
     fn copy(content: &Content) -> Content {

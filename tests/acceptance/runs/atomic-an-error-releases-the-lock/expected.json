@@ -1,0 +1,107 @@
+{
+  "how": "latency.toml gives SIM::DMM0 a latency of 10 ms per command, `voltage` 230.0 with no noise, and `FOO?` in `faults.timeout` (simulation.md 2, 3, 5). `visa.open` sends no command and takes no time; it keeps the timeout of 2 s for each read (libs/visa/README.md, Sessions). `meter.ask` is marked `atomic`, a function written in LabCraft that receives a `visa.Session`, which holds the handle `visa.sim.instrument` (spec 8.1; cli.md 3). Its calls `a` and `b` are both ready at 0 ms and `a` comes first, the line `a` before `b` in the canonical order (spec 5.2; spec 8, Global order): `a` takes the lock of the handle and `b` waits (spec 8.1, Who waits). `FOO?` is handled at 10 ms, after its latency, and gets no answer (simulation.md 4 point 1), so the read of `a` waits the timeout of the session and fails at 2010 ms with `io.timeout`, code -1073807339 (simulation.md 4 and 6), made by `visa.sim.read_until` at the node `d`, line 35 of `<labcraft>/visa/read.lcf`, whose arm `code -1073807339` passes it on unchanged, and whose text is `\"\"` (libs/visa/read.lcf; spec 7.3); its callers are `answer`, line 12 of meter/ask.lcf, then `a`, line 10 of two_queries.lcf (commands.md 5). The body of `a` ends at 2010 ms with that error on its outputs and releases the lock, which passes at once to `b` (spec 8.1, Released at the end of the body, Who waits). `MEAS:VOLT:DC?` is handled at 2020 ms and answers `230.000000`, read at once (simulation.md 4). `errors.merge(ea, eb)` makes the timeout the main error, with nothing in `others` (spec 7.4); `visa.close`, whose close of `visa.sim` is `always`, closes the session and passes it on (libs/visa/README.md; spec 7.2), so `err` holds it, the status is `error` and `error` repeats it (spec 7.5, 8.2; commands.md 7). The close takes no time, so the run ends at 2020 ms. Each command is listed at the time the instrument handled it, and the query never answered has the answer `null` (commands.md 7). `a` and `b` receive the session `s` with no dependency between them, so `check` gives `LC4102` once, the only diagnostic (spec 8.1, It does not order, Warning at edit time; cli.md 5); every `err` output is read (spec 7.5).",
+  "status": "error",
+  "outputs": [
+    {
+      "name": "first",
+      "type": "string",
+      "value": ""
+    },
+    {
+      "name": "second",
+      "type": "string",
+      "value": "230.000000"
+    },
+    {
+      "name": "err",
+      "type": "error",
+      "value": {
+        "category": "io.timeout",
+        "code": -1073807339,
+        "origin": {
+          "function": "visa.read",
+          "node": "d",
+          "file": "<labcraft>/visa/read.lcf",
+          "line": 35,
+          "callers": [
+            {
+              "function": "meter.ask",
+              "node": "answer",
+              "file": "tests/acceptance/runs/atomic-an-error-releases-the-lock/meter/ask.lcf",
+              "line": 12
+            },
+            {
+              "function": "two_queries",
+              "node": "a",
+              "file": "tests/acceptance/runs/atomic-an-error-releases-the-lock/two_queries.lcf",
+              "line": 10
+            }
+          ]
+        },
+        "others": []
+      }
+    }
+  ],
+  "error": {
+    "category": "io.timeout",
+    "code": -1073807339,
+    "origin": {
+      "function": "visa.read",
+      "node": "d",
+      "file": "<labcraft>/visa/read.lcf",
+      "line": 35,
+      "callers": [
+        {
+          "function": "meter.ask",
+          "node": "answer",
+          "file": "tests/acceptance/runs/atomic-an-error-releases-the-lock/meter/ask.lcf",
+          "line": 12
+        },
+        {
+          "function": "two_queries",
+          "node": "a",
+          "file": "tests/acceptance/runs/atomic-an-error-releases-the-lock/two_queries.lcf",
+          "line": 10
+        }
+      ]
+    },
+    "others": []
+  },
+  "clock": {
+    "simulated_ms": 2020.0
+  },
+  "resources": {
+    "opened": 1,
+    "open": [],
+    "leaked": []
+  },
+  "instruments": [
+    {
+      "resource": "SIM::DMM0",
+      "commands": [
+        {
+          "t_ms": 10.0,
+          "sent": "FOO?",
+          "answer": null
+        },
+        {
+          "t_ms": 2020.0,
+          "sent": "MEAS:VOLT:DC?",
+          "answer": "230.000000"
+        }
+      ]
+    }
+  ],
+  "check": {
+    "summary": {
+      "errors": 0,
+      "warnings": 1
+    },
+    "diagnostics": [
+      {
+        "code": "LC4102",
+        "severity": "warning"
+      }
+    ]
+  }
+}

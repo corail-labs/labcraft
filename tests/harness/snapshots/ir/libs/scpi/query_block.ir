@@ -4,13 +4,13 @@ fn scpi.query_block(session: visa.Session, command: string, err: error = none) -
     1 received = handle (err)
       arm ok () -> (false)
       arm _ () -> (true)
-    2 s1, e1 = call visa.write(session, command, err)  runs
-    3 mark, s2, e2 = call visa.read_bytes(s1, 1, e1)  runs
+    2 s1, e1 = call visa.write(session, command, err)  runs  holds session
+    3 mark, s2, e2 = call visa.read_bytes(s1, 1, e1)  runs  holds s1
     4 m, e3 = primitive bytes.read_u8(mark, 0, e2)  skip(err: 2)
     5 first_newline = primitive core.eq(m, 10)
     6 no_mark = primitive core.ne(m, 35)
     7 e4 = primitive errors.raise_if(no_mark, "the answer is no block: it does not start with #", e3, scpi.unexpected_response)  skip(err: 2)
-    8 digit, s3, e5 = call visa.read_bytes(s2, 1, e4)  runs
+    8 digit, s3, e5 = call visa.read_bytes(s2, 1, e4)  runs  holds s2
     9 d, e6 = primitive bytes.read_u8(digit, 0, e5)  skip(err: 2)
     10 high = primitive core.gt(d, 57)
     11 low = primitive core.lt(d, 49)
@@ -18,7 +18,7 @@ fn scpi.query_block(session: visa.Session, command: string, err: error = none) -
     13 e7 = primitive errors.raise_if(no_digit, "the # of the block is not followed by a digit from 1 to 9", e6, scpi.unexpected_response)  skip(err: 2)
     14 kept_digit = primitive core.select(no_digit, 49, d)
     15 n = primitive core.sub(kept_digit, 48)
-    16 digits, s4, e8 = call visa.read_bytes(s3, n as i32, e7)  runs
+    16 digits, s4, e8 = call visa.read_bytes(s3, n as i32, e7)  runs  holds s3
     17 second_newline = primitive core.eq(d, 10)
     18 early = primitive core.or(first_newline, second_newline)
     19 values = primitive bytes.to_array(digits)
@@ -40,13 +40,13 @@ fn scpi.query_block(session: visa.Session, command: string, err: error = none) -
     24 ended = primitive core.or(read_all, received)
     25 too_long = primitive string.format(length, template "the block holds {length} bytes, more than 16 MiB (16,777,216)")
     26 e10 = primitive errors.raise_if(big, too_long, e9, io.too_long)  skip(err: 2)
-    27 block, s5, e11 = call visa.read_bytes(s4, length, e10)  runs
-    28 last, s6, e12 = call visa.read_bytes(s5, 1, e11)  runs
+    27 block, s5, e11 = call visa.read_bytes(s4, length, e10)  runs  holds s4
+    28 last, s6, e12 = call visa.read_bytes(s5, 1, e11)  runs  holds s5
     29 l, e13 = primitive bytes.read_u8(last, 0, e12)  skip(err: 2)
     30 cr = primitive core.eq(l, 13)
     31 s7, end, e14 = match (cr, s6, e13, l)
       arm true (s6, e13, l) -> (s8, a, e16)
-        0 after, s8, e15 = call visa.read_bytes(s6, 1, e13)  runs
+        0 after, s8, e15 = call visa.read_bytes(s6, 1, e13)  runs  holds s6
         1 a, e16 = primitive bytes.read_u8(after, 0, e15)  skip(err: 2)
       arm false (s6, e13, l) -> (s6, l, e13)
     32 no_end = primitive core.ne(end, 10)
@@ -57,6 +57,6 @@ fn scpi.query_block(session: visa.Session, command: string, err: error = none) -
         0 s10, e19 = match (ended, s7, wrong)
           arm true (s7, wrong) -> (s7, wrong)
           arm false (s7, wrong) -> (s11, e21)
-            0 _, s11, e20 = call visa.read(s7, none)  runs
+            0 _, s11, e20 = call visa.read(s7, none)  runs  holds s7
             1 e21 = primitive errors.merge(wrong, e20)
       arm _ binds 1 (other, s7, block, e17, ended, nothing) -> (s7, nothing, other)

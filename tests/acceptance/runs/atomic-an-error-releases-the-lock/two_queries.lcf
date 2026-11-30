@@ -1,0 +1,17 @@
+labcraft 1
+
+use errors
+use meter
+use visa
+
+/// Two queries on one session that nothing orders, each through `meter.ask`: the first is never answered.
+fn two_queries(err: error = none) -> (first: string, second: string, err: error) {
+    s, e1 = visa.open("SIM::DMM0", timeout: 2 s, err: err)
+    a, sa, ea = meter.ask(s, "FOO?", err: e1)
+    b, _, eb = meter.ask(s, "MEAS:VOLT:DC?", err: e1)
+    both = errors.merge(ea, eb)
+    e2 = visa.close(sa, err: both)
+    first = a
+    second = b
+    err = e2
+}

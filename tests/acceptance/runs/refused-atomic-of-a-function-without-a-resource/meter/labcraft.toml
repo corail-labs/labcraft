@@ -1,0 +1,4 @@
+# `atomic` names `scale`, a function written in LabCraft that receives no resource.
+name = "meter"
+version = "0.1.0"
+atomic = ["scale"]

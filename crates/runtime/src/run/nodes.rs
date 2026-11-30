@@ -9,13 +9,13 @@ use labcraft_check::primitives::primitive;
 use labcraft_ir::{Body, ConstId, ConstValue, FunctionId, Node, NodeKind, Pattern, Region, Skip};
 use labcraft_types::{Ty, TyId};
 
-use super::machine::{Clause, ForState, Gathered, Halt, InstanceId, LoopLink, LoopState, Machine, Parent, State, Task, memory_fault};
+use super::machine::{Clause, ForState, Gathered, Halt, InstanceId, LoopLink, LoopState, Machine, Owner, Parent, State, Task, Then, memory_fault};
 use super::position::{Pos, child};
 use super::{Caller, SetBy};
 use crate::convert::{Env, constant, grid, integer};
 use crate::fault::{Fault, FaultCode};
 use crate::primitives::{self, Call, Host, Outcome, outputs_on_error};
-use crate::value::{Value, VariantValue};
+use crate::value::{Handle, Value, VariantValue};
 
 /// A host that only answers `room`, for the outputs of a node that skips or fails.
 pub(super) struct Quiet {
@@ -122,14 +122,17 @@ pub(super) fn start(machine: &mut Machine<'_, '_>, instance: InstanceId, index: 
             outputs_on_error(machine.env(), &node.skip, &inputs, &types, None, &host).map_err(|fault| machine.halt(instance, index, fault))?;
         return machine.finish(instance, index, outputs, true);
     }
-    let result = run_node(machine, instance, index, node, inputs, pos);
+    // The handles whose locks the call takes or waits for (spec 8.1), looked for only where one can be.
+    let handles = if node.holds.is_empty() || !machine.may_lock(node, &inputs) { Vec::new() } else { machine.handles_held(node, &inputs) };
+    let result = run_node(machine, instance, index, node, inputs, pos, handles);
     result.map_err(|fault| machine.halt(instance, index, fault)).and_then(|halt| match halt {
         Some(halt) => Err(halt),
         None => Ok(()),
     })
 }
 
-/// Runs a node by its kind. `Ok(Some)` is a fault already located elsewhere.
+/// Runs a node by its kind. `Ok(Some)` is a fault already located elsewhere. `handles` are those of its resources whose locks
+/// a call takes or waits for.
 fn run_node<'p>(
     machine: &mut Machine<'p, '_>,
     instance: InstanceId,
@@ -137,6 +140,7 @@ fn run_node<'p>(
     node: &'p Node,
     inputs: Vec<Value>,
     pos: Pos,
+    handles: Vec<Handle>,
 ) -> Result<Option<Halt>, Fault> {
     let env = machine.env();
     let located = |result: Result<(), Halt>| -> Result<Option<Halt>, Fault> { Ok(result.err()) };
@@ -169,10 +173,12 @@ fn run_node<'p>(
                 statics,
                 variadic: *variadic,
             };
-            primitive_call(machine, instance, index, pos, *library, machine.names.resolve(*name), call, &node.skip)
+            primitive_call(machine, instance, index, pos, *library, machine.names.resolve(*name), call, &node.skip, handles)
         }
-        NodeKind::Native { function, variadic } => native(machine, instance, index, pos, *function, inputs, *variadic, &node.skip),
-        NodeKind::Call { function, variadic } => located(call_function(machine, instance, index, pos, *function, gathered(inputs, *variadic)?)),
+        NodeKind::Native { function, variadic } => native(machine, instance, index, pos, *function, inputs, *variadic, &node.skip, handles),
+        NodeKind::Call { function, variadic } => {
+            located(call_function(machine, instance, index, pos, *function, gathered(inputs, *variadic)?, handles))
+        }
         NodeKind::Loop { continue_on_error, carries, region, gathers } => {
             let carries = *carries as usize;
             if inputs.len() < carries {
@@ -363,6 +369,7 @@ fn primitive_call<'p>(
     name: &str,
     mut call: Call<'p>,
     skip: &Skip,
+    handles: Vec<Handle>,
 ) -> Result<Option<Halt>, Fault> {
     let frame = machine.instance(instance).map(|found| found.frame).ok_or_else(|| Fault::bug("a node of a region that has ended"))?;
     let outcome = {
@@ -384,7 +391,8 @@ fn primitive_call<'p>(
         }
         Outcome::Call { function, inputs } => {
             let Value::Function(id) = function else { return Err(Fault::bug("`core.call` of a value that is no function")) };
-            reference(machine, instance, index, pos, id, inputs, call.input_types.split_off(1.min(call.input_types.len())), call.output_types)
+            let input_types = call.input_types.split_off(1.min(call.input_types.len()));
+            reference(machine, instance, index, pos, id, inputs, input_types, call.output_types, handles)
         }
     }
 }
@@ -401,6 +409,7 @@ fn reference<'p>(
     inputs: Vec<Value>,
     input_types: Vec<TyId>,
     output_types: Vec<TyId>,
+    handles: Vec<Handle>,
 ) -> Result<Option<Halt>, Fault> {
     let program = machine.program;
     let found = program.constants.get(id.0 as usize).ok_or_else(|| Fault::bug("a reference to no constant"))?;
@@ -408,14 +417,14 @@ fn reference<'p>(
         ConstValue::Function(function) => {
             let callee = program.functions.get(function.0 as usize).ok_or_else(|| Fault::bug("a reference to no function"))?;
             match &callee.body {
-                Body::Region(_) => Ok(call_function(machine, instance, index, pos, *function, inputs).err()),
+                Body::Region(_) => Ok(call_function(machine, instance, index, pos, *function, inputs, handles).err()),
                 Body::Native { skip, .. } => {
                     if skips(skip, &inputs) {
                         let host = Quiet { room: machine.memory.room() };
                         let outputs = outputs_on_error(machine.env(), skip, &inputs, &output_types, None, &host)?;
                         return Ok(machine.finish(instance, index, outputs, true).err());
                     }
-                    native_body(machine, instance, index, pos, *function, inputs.clone(), (inputs, skip))
+                    native_body(machine, instance, index, pos, *function, inputs.clone(), (inputs, skip), handles)
                 }
             }
         }
@@ -430,7 +439,7 @@ fn reference<'p>(
             let function = frame_function(machine, instance)?;
             let viewer = program.functions.get(function.0 as usize).map(|function| function.library).ok_or_else(|| Fault::bug("no function"))?;
             let call = Call { env: machine.env(), viewer, inputs, input_types, output_types, statics: &[], variadic };
-            primitive_call(machine, instance, index, pos, *library, text, call, skip)
+            primitive_call(machine, instance, index, pos, *library, text, call, skip, Vec::new())
         }
         ConstValue::InvalidFunction { defaults } => invalid_function(machine, instance, index, defaults, &inputs, &input_types, &output_types),
         _ => Err(Fault::bug("a function reference that designates no function")),
@@ -536,11 +545,13 @@ fn native<'p>(
     inputs: Vec<Value>,
     variadic: Option<labcraft_ir::Variadic>,
     skip: &'p Skip,
+    handles: Vec<Handle>,
 ) -> Result<Option<Halt>, Fault> {
     let call_inputs = gathered(inputs.clone(), variadic)?;
-    native_body(machine, instance, index, pos, function, call_inputs, (inputs, skip))
+    native_body(machine, instance, index, pos, function, call_inputs, (inputs, skip), handles)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn native_body<'p>(
     machine: &mut Machine<'p, '_>,
     instance: InstanceId,
@@ -549,6 +560,7 @@ fn native_body<'p>(
     function: FunctionId,
     inputs: Vec<Value>,
     failed: (Vec<Value>, &'p Skip),
+    handles: Vec<Handle>,
 ) -> Result<Option<Halt>, Fault> {
     let program = machine.program;
     let callee = program.functions.get(function.0 as usize).ok_or_else(|| Fault::bug("a call of no function"))?;
@@ -576,7 +588,14 @@ fn native_body<'p>(
         return Err(Fault::bug(format!("no native library runs `{}`", callee.shown)));
     };
     let name = machine.names.resolve(*name);
-    Ok(machine.start_native(instance, index, pos, slot, name, inputs, failed).err())
+    // A native call that runs waits for the locks of its resources that another branch holds, before it starts, and then
+    // holds them for its own length (spec 8.1).
+    if let Some(from) = machine.instance(instance).map(|found| found.frame).filter(|from| machine.must_wait(*from, &handles)) {
+        let owner = machine.native_owner();
+        let then = Then::Native { library: slot, function: name, inputs, failed };
+        return Ok(machine.lock_then((instance, index, pos), owner, from, handles, then).err());
+    }
+    Ok(machine.start_native(instance, index, pos, slot, name, inputs, failed, Vec::new()).err())
 }
 
 /// A call of a function written in LabCraft: a frame one deeper, whose body runs as an instance.
@@ -587,6 +606,7 @@ fn call_function<'p>(
     pos: Pos,
     function: FunctionId,
     inputs: Vec<Value>,
+    handles: Vec<Handle>,
 ) -> Result<(), Halt> {
     let program = machine.program;
     let fail = |machine: &Machine<'p, '_>, fault: Fault| machine.halt(instance, index, fault);
@@ -611,8 +631,13 @@ fn call_function<'p>(
     let site = machine.place(caller_function, node);
     let frame = machine.new_frame(function, Some(parent), Some(site), depth, &inputs).map_err(|fault| fail(machine, fault))?;
     let number = machine.frame(frame).map_or(0, |frame| frame.number);
-    let handles = super::machine::Described(&machine.natives);
-    machine.observer.call(machine.now, number, Some(Caller { frame: caller_number, node, iter: &iter }), function, &inputs, &handles);
+    let described = super::machine::Described(&machine.natives);
+    machine.observer.call(machine.now, number, Some(Caller { frame: caller_number, node, iter: &iter }), function, &inputs, &described);
+    // An atomic call takes the locks of its resources before its body starts, an error on its input included (spec 8.1).
+    if callee.atomic && !handles.is_empty() {
+        let then = Then::Body { frame, region, inputs, loops };
+        return machine.lock_then((instance, index, pos), Owner::Frame(number), frame, handles, then);
+    }
     let task = machine.new_task(Task { instance, node: index, pos: Rc::clone(&pos), state: State::Call { frame } });
     machine.new_instance(region, inputs, frame, pos, Rc::from([]), loops, Parent::Task(task)).map_err(|fault| fail(machine, fault))?;
     Ok(())

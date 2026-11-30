@@ -1,8 +1,8 @@
 fn check_voltage(resource: string, low: f64[V] = 220.0 V, high: f64[V] = 240.0 V, err: error = none) -> (verdict: Verdict, voltage: f64[V], err: error)
   region (resource, low, high, err) -> (verdict, voltage, e3)
     0 dmm, e1 = call visa.open(resource, 2000000000 ns, err)  runs
-    1 dmm2, raw, e2 = call scpi.query_f64(dmm, "MEAS:VOLT:DC?", e1)  runs
-    2 e3 = call visa.close(dmm2, e2)  runs
+    1 dmm2, raw, e2 = call scpi.query_f64(dmm, "MEAS:VOLT:DC?", e1)  runs  holds dmm
+    2 e3 = call visa.close(dmm2, e2)  runs  holds dmm2
     3 voltage = primitive core.with_unit(raw, [V])
     4 above = primitive core.ge(voltage, low)
     5 below = primitive core.le(voltage, high)

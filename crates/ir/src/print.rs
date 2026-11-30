@@ -72,7 +72,8 @@ impl<'p> Printer<'p> {
             })
             .collect();
         let outputs: Vec<String> = function.outputs.iter().map(|port| format!("{}: {}", self.name(port.name), self.ty(port.ty))).collect();
-        let _ = writeln!(out, "fn {}({}) -> ({})", function.shown, inputs.join(", "), outputs.join(", "));
+        let atomic = if function.atomic { "atomic " } else { "" };
+        let _ = writeln!(out, "{atomic}fn {}({}) -> ({})", function.shown, inputs.join(", "), outputs.join(", "));
         for element in &function.elements {
             let ty = element.ty.map_or_else(|| "untyped".to_owned(), |ty| self.ty(ty));
             let default = element.default.map_or_else(String::new, |default| format!(" = {}", self.constant(default)));
@@ -252,6 +253,19 @@ impl<'p> Printer<'p> {
             let _ = write!(line, " after({})", after.join(", "));
         }
         line.push_str(&self.skip_text(&node.skip));
+        if !node.holds.is_empty() {
+            // By the name of the value each reads, or by its place for a constant or a default (ir.md 8).
+            let held: Vec<String> = node
+                .holds
+                .iter()
+                .map(|input| match node.inputs.get(*input as usize).map(|used| &used.source) {
+                    Some(Source::Arg(index)) => self.arg_name(region, *index as usize),
+                    Some(Source::Out { node, output }) => self.output_name(region, *node, *output),
+                    _ => format!("#{input}"),
+                })
+                .collect();
+            let _ = write!(line, "  holds {}", held.join(", "));
+        }
         line
     }
 

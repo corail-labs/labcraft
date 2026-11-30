@@ -2,7 +2,7 @@
 //! function it can reach, each lowered once, through a work list. A function is walked once to find its shape (`shape`), then
 //! its bodies are lowered innermost first (`body`), so nothing recurses on what a file nests.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
 use labcraft_check::primitives::{ParamKind, primitive};
@@ -11,7 +11,9 @@ use labcraft_graph::{Arg, Constant as Written, Decl, Id, Operand, Signature};
 use labcraft_types::{Interner, LibraryId, Name, NumberKind, Ty, TyId, TypeTable, Unit};
 
 use crate::constant::literal_number;
-use crate::{Body, ConstId, ConstValue, Constant, Element, Function, FunctionId, FunctionKey, Port, PortOf, Program, Skip, VERSION, Value, Variadic};
+use crate::{
+    Body, ConstId, ConstValue, Constant, Element, Function, FunctionId, FunctionKey, Holds, Port, PortOf, Program, Skip, VERSION, Value, Variadic,
+};
 
 mod body;
 mod shape;
@@ -120,7 +122,7 @@ pub(crate) fn lower_within(
             definitions.insert(declared.ty, lowering.definition(declared.ty));
         }
     }
-    Ok(Program { version: VERSION, functions, constants: lowering.constants, types: lowering.types, definitions })
+    Ok(Program { version: VERSION, functions, constants: lowering.constants, types: lowering.types, definitions, resources: lowering.resources })
 }
 
 /// A constant as a key, so that each one is stored once: a float by its bits.
@@ -199,6 +201,9 @@ pub(crate) struct Lowering<'c> {
     /// The outputs of the calls written alone, by the list of types that `check` shares between the calls of one callee (by
     /// its address, which stays while `checked` is borrowed): one list of values for all of them.
     alone_outputs: HashMap<(usize, usize), Arc<[Value]>>,
+    /// The opaque types that the manifests declare as resources (spec 8.1), and which types hold one, found once each.
+    resources: HashSet<TyId>,
+    holds: Holds,
 }
 
 /// The named constants of a function: what an operand that names one stands for, as `[a1, a1]` holds `a1`.
@@ -207,6 +212,13 @@ pub(crate) type Literals<'f> = HashMap<Id, &'f Operand>;
 impl<'c> Lowering<'c> {
     fn new(checked: &'c Checked, names: &'c mut Interner) -> Self {
         let library_of = checked.libraries.iter().enumerate().map(|(index, library)| (library.id, index)).collect();
+        let resources = checked
+            .libraries
+            .iter()
+            .flat_map(|library| library.resources.iter().filter_map(|name| library.types.get(name)))
+            .filter(|declared| declared.opaque)
+            .map(|declared| declared.ty)
+            .collect();
         Lowering {
             checked,
             names,
@@ -221,7 +233,17 @@ impl<'c> Lowering<'c> {
             literal_ids: HashMap::new(),
             default_ids: HashMap::new(),
             alone_outputs: HashMap::new(),
+            resources,
+            holds: Holds::default(),
         }
+    }
+
+    /// Whether a value of this type is or holds a resource (spec 8.1).
+    pub(crate) fn holds_resource(&mut self, ty: TyId) -> bool {
+        let mut holds = std::mem::take(&mut self.holds);
+        let found = holds.of(ty, &self.types, &self.resources, |named| self.definition(named));
+        self.holds = holds;
+        found
     }
 
     pub(crate) fn bug(&self, file: &CheckedFile, message: impl Into<String>) -> LowerError {
@@ -322,7 +344,9 @@ impl<'c> Lowering<'c> {
         let library = checked.libraries.get(key.library as usize).ok_or_else(|| self.bug(file, "a function of no library"))?;
         let name = self.names.resolve(key.name);
         let shown = if library.name.is_empty() { name.to_owned() } else { format!("{}.{name}", library.name) };
-        Ok(Function { key, library: library.id, shown: shown.into(), file: file_index, inputs, outputs, elements, body })
+        // Only a function with a region: `check` refuses `atomic` on a native one (spec 8.1).
+        let atomic = library.atomic.contains(&key.name) && matches!(body, Body::Region(_));
+        Ok(Function { key, library: library.id, shown: shown.into(), file: file_index, inputs, outputs, elements, body, atomic })
     }
 
     fn elements(&mut self, file: &'c CheckedFile, inputs: &[Port], outputs: &[Port]) -> Result<Vec<Element>, LowerError> {

@@ -1,0 +1,8 @@
+labcraft 1
+
+use core
+
+/// Doubles a reading.
+fn scale(x: f64) -> (y: f64) {
+    y = core.mul(x, 2.0)
+}
