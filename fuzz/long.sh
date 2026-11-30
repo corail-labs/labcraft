@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# The long run before a tag (`README.md`): one target for HOURS hours, in parts of one hour, each with its own output.
+# The long run before a tag (`README.md`): one target for HOURS hours, in parts of one hour of fuzzing, each with its
+# own output.
 # A part that stopped early (`run.sh` exit 3) is run again. A timeout is run again alone: if it passes, the clock or the
 # load made it, and the part is run again; if it times out again, or on any other failure, the target stops.
 #

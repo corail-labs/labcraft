@@ -42,8 +42,14 @@ share one. `side_by_side.sh` runs `run.sh` for each target at once, keeps each o
 them one after the other when all have ended, or when the job stops it, and fails when one of them failed, naming it.
 Run on a machine with fewer CPUs than targets, the targets share them and each fuzzes less in its 60 s.
 
-`run.sh` runs one target, for a number of seconds. It also fails, with exit 3, when
-libFuzzer stopped before 90% of the time, which it calls a success when its clock jumps. The time is read from
+`run.sh` runs one target, for a number of seconds of fuzzing: with one worker they count from the end of the reading of
+the seeds, so that a slower reading (more seeds, a slower check) does not eat them. libFuzzer has no option for that:
+`run.sh` gives it twice the time more to read the seeds, and stops it with SIGINT once it has fuzzed the time given, on
+which libFuzzer prints its stats and exits 72, a run that passed; stopped so, it skips the check of LeakSanitizer at its
+exit, and still looks for a leak input by input. It fails with exit 4 when the seeds took more than twice the time,
+so that libFuzzer fuzzed less than 90% of it, and with exit 1 when `run.sh` could not find it to stop it. It also fails,
+with exit 3, when libFuzzer stopped by itself before 90% of the time it was given (three times the time asked, with one
+worker), which it calls a success when its clock jumps. The time is read from
 `/proc/uptime`, which setting the clock does not move; it still counts a suspend, and without it (macOS) the check
 cannot see a jump. It fails with exit 4 when libFuzzer fuzzed less than a tenth of the time: it does not cut the reading
 of the seeds short, and a run that spent its time there ends as a success. `bash fuzz/run.sh <target> --replay <file>` runs one input again, alone, with the same limits. `--release` with debug assertions and AddressSanitizer are the defaults of `cargo fuzz`.
@@ -63,14 +69,14 @@ again alone, with `--replay`, before believing it.
 
 **The long run before a tag** (8 hours per target, scenario 4) is `bash fuzz/long.sh <target> 8` for each target, on a
 machine of your own that does not sleep, since a job on a GitHub runner stops at 6 hours. The targets can run side by
-side. `long.sh` runs `run.sh` in parts of one hour, and counts an hour only when its part succeeded:
+side. `long.sh` runs `run.sh` in parts of one hour of fuzzing, and counts an hour only when its part succeeded:
 
 - a part that stopped early is run again;
 - a timeout is run again alone: if it passes, the clock or the load made it, and the part is run again; if it times
   out again, the target stops, as on a crash.
 
-Each part starts by running the whole of `corpus/<target>` again, within its hour: with ten thousand inputs, `check`
-spends several minutes there. `target/long/<target>.log` has one line for each part, `target/long/<target>.<N>.out` the
+Each part starts by running the whole of `corpus/<target>` again, before its hour of fuzzing: with ten thousand inputs,
+`check` spends several minutes there, and a part that spends more than two hours there fails. `target/long/<target>.log` has one line for each part, `target/long/<target>.<N>.out` the
 output of part `N`, and `target/long/<target>.<N>.<artifact>.out` that of a timeout run again alone. `corpus/<target>`
 stays between parts and between runs, so the run can also be done in several sittings: a later sitting goes on with the
 next `N`. In Docker Desktop, from the root of the repository:
@@ -84,8 +90,7 @@ then the commands of "Running it" above, and `bash fuzz/long.sh <target> 8`.
 **On several cores**, the hours can be spread over workers, which counts in worker-hours: `FUZZ_FORK=<N> bash
 fuzz/run.sh <target> <seconds>` runs `N` workers at once (the fork mode of libFuzzer), in one sitting. Give each worker
 a core of its own. libFuzzer first reads the seeds in one process, within `<seconds>` (25 minutes for `diagram`,
-with the corpus of a run of 8 hours); they count as the time of one worker, as in each
-part of `long.sh`, which reads the corpus again within its hour. `run.sh` prints the worker-hours of the run. In that mode libFuzzer goes on past a timeout: at the end `run.sh` runs again alone each timeout written during
+with the corpus of a run of 8 hours); they count as the time of one worker. `run.sh` prints the worker-hours of the run. In that mode libFuzzer goes on past a timeout: at the end `run.sh` runs again alone each timeout written during
 the run, keeps its output in `target/<target>.<artifact>.out`, and fails if one times out alone too. A crash, an
 out-of-memory or a leak stops the run, as with one worker, but on a seed libFuzzer only writes its file and goes on:
 `run.sh` also fails on any other file written during the run, but a slow unit.
