@@ -754,6 +754,21 @@ impl Judge for SessionJudge<'_> {
             .map(|found| found.shown.clone())
     }
 
+    fn library_imports(&self, file: &str) -> BTreeSet<String> {
+        // A library is a folder.
+        fn folder(shown: &str) -> &str {
+            shown.rsplit_once('/').map_or("", |(folder, _)| folder)
+        }
+        let Some((checked, names)) = self.checked() else { return BTreeSet::new() };
+        checked
+            .files
+            .iter()
+            .filter(|found| folder(&found.shown) == folder(file))
+            .flat_map(|found| &found.file.uses)
+            .map(|used| names.resolve(used.path.first).to_owned())
+            .collect()
+    }
+
     fn errors(&self, file: &str, text: &str) -> Vec<Diagnostic> {
         let session = self.session;
         let mut files = self.memory.clone();
@@ -1072,7 +1087,8 @@ struct Other {
 }
 
 /// `function.create` (commands.md 6.7): a new `.lcf` holding `fn name() -> () {}`, named after its file (R-22), one
-/// step of history. An existing file is `path.exists`.
+/// step of history. An existing file is `path.exists`; a name of a library that a file of its library imports is
+/// `name.taken` (R-1).
 pub(crate) fn create_function(session: &mut Session, author: &Author, command: &Command, params: &Params) -> Result<Value, CommandError> {
     judge_revisions(session, params)?;
     let (path, shown, exists) = paths::in_project(&*session.ws, &session.root, params.text("path")?, "path", Wanted::File)?;
@@ -1085,6 +1101,17 @@ pub(crate) fn create_function(session: &mut Session, author: &Author, command: &
     crate::files::refuse_case_twin(session, &path, &shown, "path", None)?;
     let name = path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
     let text = labcraft_edit::new_function(&name, params.str("doc"), &session.config.limits).map_err(command_error)?;
+    let root = session.root.clone();
+    session.checked(&root)?;
+    let imported = {
+        let kept = session.kept_root().ok_or_else(|| CommandError::internal("the check of the root is not kept"))?;
+        let memory = BTreeMap::new();
+        SessionJudge { session, kept: &kept.checked, memory: &memory, typed: Default::default() }.library_imports(&shown).contains(&name)
+    };
+    if imported {
+        let message = format!("`{name}` is the name of a library that a file of the library imports: a function cannot bear it (R-1)");
+        return Err(CommandError::of("name.taken", "path", message));
+    }
     if text.len() as u64 > session.config.limits.max_file_size {
         return Err(CommandError::of("file.too_large", "doc", "the new function would be over the limit of `--max-file-size`"));
     }

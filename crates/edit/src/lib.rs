@@ -21,7 +21,7 @@
 )]
 #![forbid(unsafe_code)]
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use labcraft_types::{Diagnostic, Limits};
 
@@ -659,6 +659,14 @@ pub trait Judge {
     fn type_file(&self, file: &str, path: &str) -> Option<String> {
         let _ = (file, path);
         None
+    }
+
+    /// The libraries that the files of the library of `file` import, each by the first name of its `use` (`a` for
+    /// `use a.b`): a function or a type of that library cannot bear one of them (R-1). `file`, as the project shows its
+    /// path, need not exist yet: its folder is its library.
+    fn library_imports(&self, file: &str) -> BTreeSet<String> {
+        let _ = file;
+        BTreeSet::new()
     }
 }
 

@@ -896,6 +896,33 @@ fn the_error_chain_becomes_err_and_a_taken_name_is_refused() {
     assert!(made.starts_with("labcraft 1\n\nuse core\n\nfn plus_one(a: f64) -> (y: f64) {\n    y = core.add(a, 1.0)\n}\n"), "{made}");
 }
 
+/// A function cannot bear the name of a library that any file of its library imports (R-1, #339): `u.lcf` imports
+/// `time`, so no function of the root may be named `time`, whether extracted, created or renamed; nothing is written. The
+/// folder `tools` is a library of its own, whose files import nothing: there the name is free.
+#[test]
+fn a_name_that_another_file_of_the_library_imports_is_taken() {
+    let (mut session, memory) = called();
+    let waits = "labcraft 1\n\nuse time\n\nfn u(err: error = none) -> (err: error) {\n    err = time.wait(1 s, err: err)\n}\n";
+    memory.put("/p/u.lcf", waits);
+    let adds = "labcraft 1\n\nuse core\n\nfn v(x: f64) -> (y: f64) {\n    y = core.add(x, 1.0)\n}\n";
+    memory.put("/p/v.lcf", adds);
+    let user = Author::User;
+    let extracted = refused(&mut session, &user, "function.extract", json!({ "file": "v.lcf", "nodes": ["y"], "name": "time" }));
+    assert_eq!((extracted.code, extracted.parameter.as_deref()), ("name.taken", Some("name")));
+    let created = refused(&mut session, &user, "function.create", json!({ "path": "time.lcf" }));
+    assert_eq!((created.code, created.parameter.as_deref()), ("name.taken", Some("path")));
+    let renamed = refused(&mut session, &user, "function.rename", json!({ "file": "f.lcf", "name": "time" }));
+    assert_eq!((renamed.code, renamed.parameter.as_deref()), ("name.taken", Some("name")));
+    assert_eq!(memory.get("/p/time.lcf"), None);
+    assert_eq!(
+        (text(&memory, "/p/v.lcf"), text(&memory, "/p/f.lcf"), text(&memory, "/p/main.lcf")),
+        (adds.to_owned(), CALLED.to_owned(), CALLER.to_owned())
+    );
+    // Another library: the name is free.
+    ok(&mut session, "function.create", json!({ "path": "tools/time.lcf" }));
+    assert_eq!(text(&memory, "/p/tools/time.lcf"), "labcraft 1\n\nfn time() -> () {}\n");
+}
+
 /// A project of `f` and a caller `main`, which names the input `gain` of `f`.
 fn called() -> (Session, Arc<Memory>) {
     let memory = Arc::new(Memory::new());

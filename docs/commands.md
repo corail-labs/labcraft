@@ -522,9 +522,9 @@ caller (spec 11.2, 11.3, 11.4). A function or a library that the project does no
 
 | Command | Parameters | What it does |
 |---|---|---|
-| `function.create` | `path`, *`doc`*, *`expected_revision`* | Writes a new function, `fn name() -> () {}`, named after its file (R-22). An existing file is `path.exists` |
+| `function.create` | `path`, *`doc`*, *`expected_revision`* | Writes a new function, `fn name() -> () {}`, named after its file (R-22). An existing file is `path.exists`; a name of a library that any file of its library imports is `name.taken` (R-1) |
 | `function.extract` | `file`, `nodes`, `name`, *`expected_revision`* | Moves the nodes, of one frame, into a new function `name`, in the folder of `file`, and puts a call to it in their place, one step over both files; see 9.8. What the nodes read from outside becomes its inputs, what they give outside its outputs, named as the values. `names.function`, `names.file` and `names.node` give what it made |
-| `function.rename` | `file`, `name`, *`expected_revision`* | Renames the function and its file, in its folder (R-22). It updates every call and every reference to it in the project, in the same step (decision of the owner, 2026-11-15): a call (`f(…)`, `lib.f(…)`, `a.b.f(…)` from a sub-library) and a function passed as a value (`measure: f`), but not a value of the function that holds it whose name it bears (spec 4). A new name that a file it changes already gives a value, a generic variable or a library it uses, which would read the renamed uses as that, is `name.taken`, and nothing is written (decision of the owner, 2026-11-19). `names.file` gives its new file; a name whose file exists is `path.exists`. The tabs and the windows that show the function follow it |
+| `function.rename` | `file`, `name`, *`expected_revision`* | Renames the function and its file, in its folder (R-22). It updates every call and every reference to it in the project, in the same step (decision of the owner, 2026-11-15): a call (`f(…)`, `lib.f(…)`, `a.b.f(…)` from a sub-library) and a function passed as a value (`measure: f`), but not a value of the function that holds it whose name it bears (spec 4). A new name that a file it changes already gives a value, a generic variable or a library it uses, which would read the renamed uses as that, is `name.taken`, and nothing is written (decision of the owner, 2026-11-19); so is a name of a library that any file of its library imports (R-1). `names.file` gives its new file; a name whose file exists is `path.exists`. The tabs and the windows that show the function follow it |
 | `function.set_doc` | `file`, `doc`, *`expected_revision`* | Writes the documentation comment (`///`); an empty text removes it |
 | `signature.add` | `file`, `terminal`, `type`, *`default`* (required), *`position`* (the last, before `err`), *`expected_revision`* | Adds an input (`input x`) or an output (`output x`). Callers are not changed: a new required input gives each of them `LC2101`. An output named like a value that a line of the body of the function binds is given by that line, as the text writes it (spec 5.2). A `type` of a library adds its `use`, and renames a value named after that library (9.2) |
 | `signature.remove` | `file`, `terminal`, *`expected_revision`* | Removes an input or an output, and its wires in the body: what read the input becomes unwired or gets a hole (9.1), and its entry of `layout` and its line of `terminals` (spec 11, 11.2). Callers are not changed: `check` shows each of them |
@@ -1045,9 +1045,9 @@ both files (decisions of the owner, 2026-11-24).
   `use` lines that its body needs, the signature, and the lines of the nodes in the order of the text, what each
   holds (constants, the nodes inside a structure) and the order wires between them; no documentation comment. A
   `name` that is not an identifier or is a keyword is `name.invalid`; one that a function or a type of the library
-  already bears, that names a library that the file imports, or that the caller gives a value or a generic variable,
-  which would read the call as that (as for `function.rename`), is `name.taken`; an existing file is `path.exists`.
-  Nothing is written then.
+  already bears, that names a library that any file of the library imports (R-1), or that the caller gives a value or
+  a generic variable, which would read the call as that (as for `function.rename`), is `name.taken`; an existing file
+  is `path.exists`. Nothing is written then.
 - **Inputs.** Each value that the nodes read and that is bound outside them (an input of the function, a line, a
   carry, an `in` clause, a pattern) is an input, in the order of the text where the nodes first read it, named as
   the value, with no default, of the type that `check` gives it; the new file imports the library that such a type

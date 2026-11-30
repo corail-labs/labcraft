@@ -1107,7 +1107,7 @@ pub(super) fn catalog() -> Vec<Command> {
             "function.create",
             "Create Function",
             "Write a new function, `fn name() -> () {}`",
-            "Writes a new function, `fn name() -> () {}`, named after its file (R-22). An existing file is `path.exists`.",
+            "Writes a new function, `fn name() -> () {}`, named after its file (R-22). An existing file is `path.exists`; a name of a library that any file of its library imports is `name.taken` (R-1).",
             object(
                 &[
                     ("path", string("The new `.lcf`, from the root of the project, written with `/`.")),
