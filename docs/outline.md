@@ -79,8 +79,13 @@ the mouse in the IDE.
   the undo of M1 (part 1, point 1). The detached windows of M1 (1b) give an operator front panel in its own window, with
   no extra work.
 - **List of the v1 elements**: the six of M0 (`button`, `switch`, `numeric`, `text_box`, `led`, `chart`) plus `graph`
-  (XY), `table`, `enum` (drop-down list), an `error` indicator, `tabs` and a container (group frame). Gauges, user-made
-  controls and rich decorations: later.
+  (XY), `table`, `enum` (drop-down list), an `error` indicator, `tabs` and a container (group frame). Gauges and rich
+  decorations: later; widgets made by a user: below and part 3.
+- **Room for widgets made by a user**: the widget kinds in a registry, each declared as data; every widget, built-in
+  ones included, drawn through a display list (what to draw, as plain data, rather than calls to egui), the interface
+  that a plugin will have (part 3, row "New widgets by plugin").
+- **A widget composed in LabCraft** (a group of elements reused under a name): the specification of M3 says how; the
+  widget itself comes after 0.6.0. Direction: the panel of a function used as a sub-panel, which keeps R-19 (spec 14.7).
 - **Writing**: the place of the elements in the `layout` of the panel, their look in `panel` (arguments that `check`
   does not judge, spec 10); the look changes during the run by `ui.set` of a property (the colour of a `led`).
 - **Modes of `button`** (Q-30): latching until read (M0), true while held, a press seen on release.
@@ -181,7 +186,7 @@ No design of M6 and later, nor of the plugins: only what must be decided before 
 | **LabCraft plugins** (M9): nodes, transports, widgets, value views provided by a WASM component, and a LabCraft program itself compiled as a component | A plugin that acts outside the commands; permissions invented apart; hard-coded extension points | M1: everything is a command, with its `effects` (commands.md 1); the policies of the attached agent (ide.md 8) are the model for the permissions of a plugin (`files`, `run`, real hardware of M4). M3: the widget kinds in a registry (row below). M4: the transports behind `NativeLibrary`. The same component model (WIT) as the Craft apps, so that a component serves both sides when the ABIs allow | D-16, D-27 |
 | Runtime on a microcontroller, Cortex-M (after v1, D-24) | A scheduler or an interpreter that assumes threads, a real clock or loading from the text | M4 (blocking real-time I/O): threads of D-12 behind a trait, values and primitives separable from loading | D-12, D-24 |
 | Binding to an installed VISA, C calls (M8) | — | Not in release 0.5.0 (2026-11-18): a separate library, later in M4, its `unsafe` an exception that the repository would name (not decided); the rest of the `extern` in M8 (spec 4.1) | D-14, D-17 |
-| New widgets by plugin (M9) | Element kinds hard-coded in a `match` | M3: kinds in a registry, qualified names `lib.kind` reserved for libraries and plugins | D-16 |
+| New widgets by plugin (M9), made by a user of LabCraft | Element kinds hard-coded in a `match`; a kind that only Rust code can describe; widgets that draw straight with egui, which does not cross a WASM boundary; a front panel or a run that needs the widget | M3: kinds in a registry, qualified names `lib.kind` reserved for libraries and plugins; a kind declared as data, that `check`, the CLI and MCP read without running the widget; every widget, built-in ones included, drawn through the display list a plugin will have; a widget missing or failing drawn as a generic one, and the run goes on. What a kind declares, what the display list holds and how a missing widget is said: the specification of M3 | D-16 |
 | Web HMI served by an executable (M10 or later), remote panel and debug (horizon 2) | A runtime → interface channel in shared memory, specific to the process of the IDE | M3: the channel carries serializable messages (like the trace), bounded in rate, that another process or a page can receive; M5: the debug already goes through commands, so through the control channel | D-13, D-18 |
 | `timed loop`, `cyclic task` (horizon 2) | — | Out of M2 (spec 6.4) | D-24, D-26 |
 | Tags shared between programs (horizon 2) | — | M2: `ref<T>` in a program; between programs, the tag engine (D-04, staging) | D-04 |
