@@ -2191,3 +2191,33 @@ fn the_console_tab_shows_the_lines_of_the_run_with_their_times_and_a_new_run_emp
         shot(&mut harness, &format!("console-empty-{theme}"));
     }
 }
+
+/// A double click anywhere on the pill of a constant opens its field in the window (#351, the owner's reflex,
+/// 2026-11-29): on its text (24 points left of the terminal of `a.b`), on the end of its capsule past the text (12
+/// points), and on the terminal. At 100 %, the pill of `1.5` ends 8 units left of its terminal (notation 3.2) and its
+/// text 15 units left of it, so 12 points is on the capsule and not on the text.
+#[test]
+fn a_double_click_anywhere_on_a_pill_opens_its_field_in_the_window() {
+    let main = "labcraft 1
+
+use core
+
+fn main(x: f64) -> (y: f64) {
+    b = core.mul(x, 2.0)
+    a = core.add(b, 1.5)
+    y = a
+}
+";
+    let button =
+        |at, pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };
+    for left in [0.0f32, 12.0, 24.0] {
+        let mut harness = harness(fake_with(&[("/p/main.lcf", main)]));
+        harness.run_steps(4);
+        let (on, _) = canvas_element(&harness, "input b of a, f64, constant 1.5");
+        let at = on - egui::vec2(left, 0.0);
+        let before = harness.query_all_by_value("1.5").count();
+        harness.input_mut().events.extend([egui::Event::PointerMoved(at), button(at, true), button(at, false), button(at, true), button(at, false)]);
+        harness.run_steps(6);
+        assert!(harness.query_all_by_value("1.5").count() > before, "{left} points left of the terminal: no field");
+    }
+}

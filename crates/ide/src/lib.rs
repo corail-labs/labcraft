@@ -2857,6 +2857,29 @@ impl Ide {
     }
 }
 
+/// The `commands.batch` of a pill dropped on a second input (notation 2.6), one step: the named constant `name`, then a
+/// wire from it to the input `first` that held it, which replaces that constant, and one to `second` with `replace` and
+/// `accept_mismatch`; each input by its name and its arm.
+#[allow(clippy::too_many_arguments)]
+fn named_constant_batch(
+    file: &str,
+    value: &str,
+    name: &str,
+    at: (i64, i64),
+    within: &labcraft_editor::InFrame,
+    first: &(String, Option<String>),
+    second: &(String, Option<String>),
+    (replace, accept_mismatch): (bool, bool),
+) -> Value {
+    let add = insert::within(json!({ "file": file, "value": value, "name": name, "at": [at.0, at.1] }), within);
+    let wire = |(to, arm): &(String, Option<String>), replace: bool, accept_mismatch: bool| {
+        let params = json!({ "file": file, "from": name, "to": to, "replace": replace, "accept_mismatch": accept_mismatch });
+        json!({ "id": "wire.connect", "params": insert::with_arm(params, arm.as_deref()) })
+    };
+    let commands = json!([{ "id": "constant.add", "params": add }, wire(first, true, false), wire(second, replace, accept_mismatch)]);
+    json!({ "commands": commands, "label": "Make Constant" })
+}
+
 /// The command of a field in place (notation 2.6, commands.md 6.7).
 fn field_command(file: &str, kind: labcraft_editor::FieldKind, text: &str, accept_mismatch: bool) -> (&'static str, Value) {
     use labcraft_editor::FieldKind;
@@ -3770,6 +3793,17 @@ impl Content<'_> {
                         self.ide.edits.push((function.to_owned(), reply, None));
                     }
                 }
+                // A pill dropped on a second input (notation 2.6): one step.
+                Intent::NamedConstant { value, name, at, within, first, second, replace, accept_mismatch } => {
+                    if let Some(file) = file_of(view, function) {
+                        let batch = named_constant_batch(&file, &value, &name, at, &within, &first, &second, (replace, accept_mismatch));
+                        let reply = self.host.send("commands.batch", batch);
+                        self.ide.edits.push((function.to_owned(), reply, None));
+                    }
+                }
+                Intent::ClearConstant { to } => {
+                    self.ide.send_edit(self.host, view, function, "input.clear_constant", json!({ "to": to }));
+                }
                 Intent::RemoveTerminal { terminal } => {
                     self.ide.send_edit(self.host, view, function, "signature.remove", json!({ "terminal": terminal }));
                 }
@@ -3894,6 +3928,46 @@ impl Content<'_> {
 mod field_tests {
     use super::*;
     use labcraft_editor::FieldKind;
+
+    /// A pill dropped on a second input (notation 2.6, #280): the batch leaves the named constant `b2 = 1.0` read by both
+    /// inputs, and one undo gives the file back as it was. Worked out by hand from spec 5.1 and commands.md 6.7.
+    #[test]
+    fn a_named_constant_from_a_pill_is_one_step() {
+        let text = "labcraft 1\n\nuse core\n\nfn main(x: f64) -> (y: f64, z: f64) {\n    a = core.add(x, 1.0)\n    b = core.mul(x, 2.0)\n    y = a\n    z = b\n}\n";
+        let memory = std::sync::Arc::new(labcraft_engine::Memory::new());
+        memory.put("/p/main.lcf", text);
+        let config = labcraft_engine::Config {
+            root: std::path::PathBuf::from("/p"),
+            lib_paths: Vec::new(),
+            limits: labcraft_types::Limits::default(),
+            shipped: labcraft_engine::Shipped::default(),
+            natives: Vec::new(),
+            clock: std::sync::Arc::new(labcraft_engine::Still),
+            process: 0,
+        };
+        let mut session = labcraft_engine::Session::new(memory, config, false).unwrap();
+        let batch = named_constant_batch(
+            "main.lcf",
+            "1.0",
+            "b2",
+            (16, 8),
+            &labcraft_editor::InFrame::default(),
+            &("a.b".to_owned(), None),
+            &("b.b".to_owned(), None),
+            (true, false),
+        );
+        session.execute("commands.batch", &batch).unwrap();
+        let read = |session: &mut labcraft_engine::Session| {
+            let read = session.execute("file.read", &json!({ "path": "main.lcf" })).unwrap();
+            read.get("text").and_then(Value::as_str).unwrap_or_default().to_owned()
+        };
+        let after = read(&mut session);
+        for line in ["b2 = 1.0", "a = core.add(x, b2)", "b = core.mul(x, b2)"] {
+            assert!(after.contains(line), "{line} in {after}");
+        }
+        session.execute("history.undo", &json!({})).unwrap();
+        assert_eq!(read(&mut session), text);
+    }
 
     /// The command of each field in place (notation 2.6, commands.md 6.7), written by hand.
     #[test]

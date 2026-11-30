@@ -5,7 +5,7 @@
 //! `wire.connect`, which judges the wire again (architecture 12.6).
 
 use egui::{Pos2, Vec2};
-use labcraft_diagram::{Drawing, Holds, Port, Refusal, Verdict, occupied, wiring};
+use labcraft_diagram::{Drawing, Holds, Port, Refusal, Verdict, constant_wiring, occupied, wiring};
 
 /// A terminal within this many units of the pointer takes a wire dropped there *(proposed)*, or 10 points on the screen
 /// when that is more.
@@ -35,6 +35,9 @@ pub(crate) enum Taken {
     Input(usize),
     /// Every wire of this output's value, by the inputs they reach: they come from another output.
     Readers(Vec<usize>),
+    /// The inline constant of the input [`Wiring::from`], from its pill: it becomes a named constant that feeds both
+    /// inputs (notation 2.6). The pill's top-left corner and the middle of its right edge, in hundredths.
+    Constant { corner: (i64, i64), start: (i64, i64) },
 }
 
 pub(crate) struct Wiring {
@@ -99,6 +102,18 @@ impl Wiring {
     pub fn new(drawing: &Drawing, from: usize, at: Pos2, state: State) -> Option<Wiring> {
         drawing.ports.get(from).filter(|port| !port.name.is_empty())?;
         Some(Wiring { from, taken: Taken::Nothing, verdicts: wiring(drawing, from), at, over: None, state, asked_at: None, branch: None })
+    }
+
+    /// A drag from the pill of the inline constant of the input `from`, whose box is `pill` in units (notation 2.6).
+    pub fn constant(drawing: &Drawing, from: usize, pill: egui::Rect, at: Pos2) -> Option<Wiring> {
+        let port = drawing.ports.get(from)?;
+        if !crate::fields::takes_constant(drawing, port) || port.literal.is_empty() || !matches!(port.holds, Holds::Constant(_)) {
+            return None;
+        }
+        // The named constant goes in the frame of its node, which a command must name (commands.md 9.2).
+        crate::frames::in_frame_of(drawing, port.body)?;
+        let taken = Taken::Constant { corner: hundredths(pill.min), start: hundredths(pill.right_center()) };
+        Some(Wiring { from, taken, verdicts: constant_wiring(drawing, from), at, over: None, state: State::Dragging, asked_at: None, branch: None })
     }
 
     /// Ctrl and a drag on a wired terminal: the end of its wire (an input), or every wire of its value (an output).
@@ -173,7 +188,7 @@ impl Wiring {
         let wire = drawing.groups.get(group)?.wire.as_ref()?;
         let source = drawing.ports.iter().position(|port| !port.input && port.group == Some(group) && !port.name.is_empty())?;
         let origin = drawing.bodies.get(wire.body)?.origin;
-        let point = ((at.x * 100.0).round() as i64, (at.y * 100.0).round() as i64);
+        let point = hundredths(at);
         let reach = (reach * 100.0).round() as i64;
         let snap = |value: i64, start: i64, low: i64, high: i64| {
             let snapped = crate::rerouting::snap(value, start);
@@ -332,6 +347,7 @@ impl Wiring {
         match &self.taken {
             // Every reader, from the output under the pointer.
             Taken::Readers(readers) => readers.iter().filter_map(|&reader| drawing.ports.get(reader)).map(|reader| (end, centre(reader))).collect(),
+            Taken::Constant { start, .. } => vec![(unit(*start), end)],
             _ if start.input => vec![(end, centre(start))],
             _ => vec![(centre(start), end)],
         }
@@ -376,8 +392,34 @@ impl Wiring {
                     })
                     .collect(),
             },
+            Taken::Constant { corner, .. } => return named_constant(drawing, start, end, *corner, replace, accept_mismatch),
         })
     }
+}
+
+/// The named constant that a pill dropped on `second` makes (notation 2.6): the constant of `first`, named after that
+/// input (N-14, numbered when taken), where its pill was, on the grid of the frame of its node.
+fn named_constant(drawing: &Drawing, first: &Port, second: &Port, corner: (i64, i64), replace: bool, accept_mismatch: bool) -> Option<crate::Intent> {
+    if first.literal.is_empty() || first.name == second.name {
+        return None;
+    }
+    let within = crate::frames::in_frame_of(drawing, first.body)?;
+    let name = crate::signature::fresh(crate::signature::base_name(&first.caption, "constant"), &crate::signature::shown_names(drawing));
+    let origin = drawing.bodies.get(first.body).map_or((0, 0), |body| body.origin);
+    // On the grid of 8 of its frame, in units from its origin.
+    let on_grid = |value: i64, origin: i64| crate::rerouting::unit(crate::rerouting::snap(value, origin) - origin);
+    let at = (on_grid(corner.0, origin.0), on_grid(corner.1, origin.1));
+    let arm = |port: &Port| (!port.arm.is_empty()).then(|| port.arm.clone());
+    Some(crate::Intent::NamedConstant {
+        value: first.literal.clone(),
+        name,
+        at,
+        within,
+        first: (first.name.clone(), arm(first)),
+        second: (second.name.clone(), arm(second)),
+        replace,
+        accept_mismatch,
+    })
 }
 
 /// Ctrl and a drag out of a loop: refused, a new wire takes the value out (notation 2.6).
@@ -540,9 +582,13 @@ pub(crate) fn unit((x, y): (i64, i64)) -> Pos2 {
     Pos2::new(x as f32, y as f32) / 100.0
 }
 
+/// A point in units, in hundredths, rounded: the inverse of [`unit`].
+pub(crate) fn hundredths(at: Pos2) -> (i64, i64) {
+    ((at.x * 100.0).round() as i64, (at.y * 100.0).round() as i64)
+}
+
 /// The square route from `from` to `to`, in units, as the preview of a drag routes a wire (notation 2.5).
 pub(crate) fn route(from: Pos2, to: Pos2) -> Vec<Pos2> {
-    let hundredths = |at: Pos2| ((at.x * 100.0).round() as i64, (at.y * 100.0).round() as i64);
     labcraft_diagram::square(hundredths(from), hundredths(to)).into_iter().map(unit).collect()
 }
 

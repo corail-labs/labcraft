@@ -539,6 +539,46 @@ pub fn wiring(drawing: &Drawing, from: usize) -> Vec<Option<Verdict>> {
         .collect()
 }
 
+/// What each input would do with a wire drawn from the inline constant of the input `from`, which becomes a named
+/// constant in the body of its node (visual notation 2.6): by its index in [`Drawing::ports`], none for `from` itself and
+/// for what is no input that a command wires. The named constant has no input, so it closes no cycle. Its type is not
+/// judged here: a named constant takes its type at each terminal it reaches (spec 3.4), so `wire.connect` decides
+/// whether the literal fits. An input that does not see the body of `from` refuses it: the constant would leave a loop
+/// or an arm, which would give the structure an output (commands.md 6.7).
+pub fn constant_wiring(drawing: &Drawing, from: usize) -> Vec<Option<Verdict>> {
+    let Some(start) = drawing.ports.get(from) else { return vec![None; drawing.ports.len()] };
+    let values = Values::of(drawing);
+    // The named constant as a source: of the type of `from`, in its body, under a name that nothing binds.
+    let source = Port { input: false, frame: false, order: false, name: String::new(), holds: Holds::Nothing, ..start.clone() };
+    drawing
+        .ports
+        .iter()
+        .enumerate()
+        .map(|(index, port)| {
+            if index == from || !port.input || port.order || port.name.is_empty() || port.placed.is_none() {
+                return None;
+            }
+            // Seen from the input: the body of `from` or one around it.
+            if !chain(drawing, port.body).contains(&start.body) {
+                return Some(Verdict::Refused {
+                    refusal: Refusal {
+                        code: "wire.out_of_scope",
+                        message: "the constant is inside a structure that this input does not see: drop it on an input that sees it".to_owned(),
+                    },
+                    wrong_type: false,
+                });
+            }
+            Some(match judge(drawing, &values, &source, port, false) {
+                // The literal takes the type of each terminal: `wire.connect` judges it.
+                Verdict::Refused { wrong_type: true, .. } => {
+                    Verdict::Takes { replaces: matches!(port.holds, Holds::Wire | Holds::Constant(_)), exits: Vec::new() }
+                }
+                verdict => verdict,
+            })
+        })
+        .collect()
+}
+
 /// The terminals `_` of the arms of the `match`es and `handle`s that give nothing (`_ = match …` without a `yield`, spec
 /// 6.1), by their index in [`Drawing::ports`], each with its structure: a wire to one adds an output, which that arm yields
 /// (commands.md 6.7, "Into a structure that gives nothing"). `wire.connect` names it by the structure and the patterns of

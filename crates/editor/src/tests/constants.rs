@@ -1,0 +1,259 @@
+//! Constants from the canvas (#280; notation 2.6, "Constant…" of the menu of an input, Enter on an input in focus, and
+//! the drag from a pill). What is expected is worked out by hand from those rules: the field opens with the constant as
+//! the file writes it, the default, or nothing; a pill dropped on a second input names the constant after the input it
+//! came from (N-14: `b` is taken by a node, so `b2`), puts it where the pill was on the grid of 8, and wires both
+//! inputs, the first one replacing its constant.
+
+use super::*;
+
+const TWO: &str = "labcraft 1\n\nuse core\n\nfn main(x: f64, flag: bool) -> (y: f64, z: f64) {\n    a = core.add(x, 1.0)\n    b = core.mul(x, 2.0)\n    y = a\n    z = b\n}\n";
+
+fn index_of(drawing: &Drawing, name: &str) -> usize {
+    drawing.ports.iter().position(|port| port.name == name && port.input).unwrap_or_else(|| panic!("no input {name}"))
+}
+
+/// The pill of the input `name`, in units, read from the drawing itself and not through the editor: the capsule in
+/// `pill.fill` of its node that lies left of its terminal and level with it (notation 3.2: the pill stands where a wire
+/// would, left of the terminal).
+fn pill_of(drawing: &Drawing, name: &str) -> Rect {
+    let port = drawing.ports.get(index_of(drawing, name)).unwrap();
+    let point = port_of(drawing, name, true);
+    drawing
+        .groups
+        .iter()
+        .filter(|group| group.placed == port.placed)
+        .flat_map(|group| &group.shapes)
+        .filter_map(|shape| match shape {
+            labcraft_diagram::Shape::Rect { x, y, width, height, paint, .. } if paint.fill_token() == Some("pill.fill") => {
+                Some(Rect::from_min_size(Pos2::new(*x as f32, *y as f32) / 100.0, Vec2::new(*width as f32, *height as f32) / 100.0))
+            }
+            _ => None,
+        })
+        .filter(|capsule| capsule.max.x <= point.x && capsule.y_range().contains(point.y))
+        .min_by(|a, b| (point.x - a.max.x).total_cmp(&(point.x - b.max.x)))
+        .unwrap_or_else(|| panic!("no pill left of {name}"))
+}
+
+/// "Constant…" opens the field of the double-click on any input of a node: the constant it holds, empty on a wired one;
+/// none on an output.
+#[test]
+fn the_field_of_an_input_opens_on_what_it_holds() {
+    let drawn = drawing(TWO, &ViewState::default());
+    let field = |name: &str| fields::input_field(&drawn, index_of(&drawn, name)).map(|(kind, text, ..)| (kind, text));
+    assert_eq!(field("a.b"), Some((FieldKind::Constant { to: "a.b".to_owned(), held: true }, "1.0".to_owned())));
+    assert_eq!(field("a.a"), Some((FieldKind::Constant { to: "a.a".to_owned(), held: false }, String::new())));
+    let output = drawn.ports.iter().position(|port| port.name == "a" && !port.input).unwrap();
+    assert!(fields::input_field(&drawn, output).is_none());
+    // The field opens where the pill is.
+    let (.., at, _) = fields::input_field(&drawn, index_of(&drawn, "a.b")).unwrap();
+    assert_eq!(at, pill_of(&drawn, "a.b").min);
+    let mut canvas = Canvas::new();
+    canvas.set_drawing(drawn.clone(), false);
+    assert!(canvas.edit_input(index_of(&drawn, "a.a")));
+    assert_eq!(canvas.field.as_ref().map(|field| (field.kind.clone(), field.text.clone())), field("a.a"));
+}
+
+/// Enter on an input in focus that holds a constant opens its field; on a wired one it selects the wire instead.
+#[test]
+fn enter_on_an_input_in_focus_opens_its_field() {
+    let ctx = context();
+    install_fonts(&ctx);
+    let mut canvas = Canvas::new();
+    let drawn = drawing(TWO, &ViewState::default());
+    canvas.set_drawing(drawn.clone(), false);
+    canvas.set_viewport(1.0, Vec2::ZERO);
+    let b = showing(&selecting(&["b"], &[], &[]));
+    // The focus comes with a click on `b`, Enter takes it to its first input, `b.a`, and Down to `b.b`.
+    frame_shown(&ctx, &mut canvas, 0.0, Vec::new(), &b);
+    click_with(&ctx, &mut canvas, centre_of(&drawn, "b"), 0.05, egui::Modifiers::NONE, &b);
+    frame_shown(&ctx, &mut canvas, 0.2, vec![key(egui::Key::Enter, egui::Modifiers::NONE)], &b);
+    frame_shown(&ctx, &mut canvas, 0.3, vec![key(egui::Key::ArrowDown, egui::Modifiers::NONE)], &b);
+    assert_eq!(canvas.port_focus(), Some(("b.b".to_owned(), true)));
+    let (_, _, intents) = frame_shown(&ctx, &mut canvas, 0.4, vec![key(egui::Key::Enter, egui::Modifiers::NONE)], &b);
+    assert!(intents.is_empty(), "{intents:?}");
+    assert_eq!(
+        canvas.field.as_ref().map(|field| (field.kind.clone(), field.text.clone())),
+        Some((FieldKind::Constant { to: "b.b".to_owned(), held: true }, "2.0".to_owned()))
+    );
+}
+
+/// A drag from the pill of `a.b` to `b.b` asks for the named constant `b2 = 1.0` that feeds both; dropped on the
+/// empty canvas or on its own input, nothing.
+#[test]
+fn a_pill_dragged_to_a_second_input_makes_a_named_constant() {
+    let ctx = context();
+    install_fonts(&ctx);
+    let mut canvas = Canvas::new();
+    let drawn = drawing(TWO, &ViewState::default());
+    canvas.set_drawing(drawn.clone(), false);
+    canvas.set_viewport(1.0, Vec2::ZERO);
+    let none = Shown::default();
+    frame_shown(&ctx, &mut canvas, 0.0, Vec::new(), &none);
+    let pill = pill_of(&drawn, "a.b");
+    // Where the pill was, on the grid of 8 of the frame of the function.
+    let origin = drawn.bodies.first().map_or((0, 0), |body| body.origin);
+    let snap = |value: f32, origin: i64| ((value - origin as f32 / 100.0) / 8.0).round() as i64 * 8;
+    let at = (snap(pill.min.x, origin.0), snap(pill.min.y, origin.1));
+    let intents = drag_with(&ctx, &mut canvas, (pill.center(), port_of(&drawn, "b.b", true)), 0.2, &none);
+    let expected = Intent::NamedConstant {
+        value: "1.0".to_owned(),
+        name: "b2".to_owned(),
+        at,
+        within: InFrame::default(),
+        first: ("a.b".to_owned(), None),
+        second: ("b.b".to_owned(), None),
+        replace: true,
+        accept_mismatch: false,
+    };
+    assert_eq!(intents, vec![expected]);
+    canvas.cancel_wire();
+    // To the wired input `a.a`: it replaces the wire.
+    let intents = drag_with(&ctx, &mut canvas, (pill.center(), port_of(&drawn, "a.a", true)), 1.0, &none);
+    assert!(
+        matches!(intents.as_slice(), [Intent::NamedConstant { second, replace: true, .. }] if *second == ("a.a".to_owned(), None)),
+        "{intents:?}"
+    );
+    canvas.cancel_wire();
+    // Nowhere: nothing is written, and the node does not move.
+    let intents = drag_with(&ctx, &mut canvas, (pill.center(), pill.center() + Vec2::new(0.0, 200.0)), 2.0, &none);
+    assert!(intents.is_empty(), "{intents:?}");
+    // Back on its own input: nothing.
+    let intents = drag_with(&ctx, &mut canvas, (pill.center(), port_of(&drawn, "a.b", true)), 3.0, &none);
+    assert!(intents.iter().all(|intent| !matches!(intent, Intent::NamedConstant { .. })), "{intents:?}");
+}
+
+/// A right-click on the pill of a constant, outside the box of its node, opens the menu of that node on that input, so
+/// that "Constant…" is there (the reflex of the owner, 2026-11-29).
+#[test]
+fn a_right_click_on_a_pill_opens_the_menu_of_its_input() {
+    let ctx = context();
+    install_fonts(&ctx);
+    let mut canvas = Canvas::new();
+    let drawn = drawing(TWO, &ViewState::default());
+    canvas.set_drawing(drawn.clone(), false);
+    canvas.set_viewport(1.0, Vec2::ZERO);
+    let none = Shown::default();
+    frame_shown(&ctx, &mut canvas, 0.0, Vec::new(), &none);
+    let at = pill_of(&drawn, "a.b").center();
+    let button = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Secondary, pressed, modifiers: egui::Modifiers::NONE };
+    frame_shown(&ctx, &mut canvas, 0.1, vec![egui::Event::PointerMoved(at), button(true)], &none);
+    frame_shown(&ctx, &mut canvas, 0.15, vec![button(false)], &none);
+    let port = index_of(&drawn, "a.b");
+    assert_eq!(canvas.context_port, Some(port));
+    assert_eq!(canvas.context, drawn.ports.get(port).and_then(|found| found.placed));
+}
+
+/// A double click anywhere on the pill of a constant opens its field, also on its far end, more than 8 units from the
+/// terminal; just left of the pill, on the empty canvas, nothing opens (#351).
+#[test]
+fn a_double_click_anywhere_on_a_pill_opens_its_field() {
+    let text = "labcraft 1\n\nuse core\n\nfn main(x: f64) -> (y: f64) {\n    y = core.add(x, 1234567.125)\n}\n";
+    let drawn = drawing(text, &ViewState::default());
+    let pill = pill_of(&drawn, "y.b");
+    let terminal = port_of(&drawn, "y.b", true);
+    let far = Pos2::new(pill.min.x + 2.0, pill.center().y);
+    assert!(far.distance(terminal) > 8.0, "the far end of the pill is {} from its terminal", far.distance(terminal));
+    let (ctx, mut canvas) = canvas_of(&drawn);
+    double_click(&ctx, &mut canvas, far, 0.2);
+    assert_eq!(
+        canvas.field.as_ref().map(|field| (field.kind.clone(), field.text.clone())),
+        Some((FieldKind::Constant { to: "y.b".to_owned(), held: true }, "1234567.125".to_owned()))
+    );
+    let (ctx, mut canvas) = canvas_of(&drawn);
+    double_click(&ctx, &mut canvas, Pos2::new(pill.min.x - 6.0, pill.center().y), 0.2);
+    assert!(canvas.field.is_none());
+}
+
+const IN_ARM: &str = "labcraft 1\n\nuse core\n\nfn main(x: f64, on: bool) -> (y: f64) {\n    y = match on {\n        true => {\n            s = core.add(x, 1.5)\n            yield s\n        }\n        false => yield x\n    }\n}\n";
+
+/// Inside a structure, the pill is over the frame of that structure: a double click on it still opens its field, and a
+/// right-click the menu of its node, not of the structure.
+#[test]
+fn a_pill_inside_a_structure_is_its_input_not_the_structure() {
+    let drawn = drawing(IN_ARM, &ViewState::default());
+    let pill = pill_of(&drawn, "s.b");
+    let (ctx, mut canvas) = canvas_of(&drawn);
+    double_click(&ctx, &mut canvas, pill.center(), 0.2);
+    assert_eq!(canvas.field.as_ref().map(|field| field.kind.clone()), Some(FieldKind::Constant { to: "s.b".to_owned(), held: true }));
+    let (ctx, mut canvas) = canvas_of(&drawn);
+    let at = pill.center();
+    let button = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Secondary, pressed, modifiers: egui::Modifiers::NONE };
+    frame_with(&ctx, &mut canvas, 0.1, vec![egui::Event::PointerMoved(at), button(true)]);
+    frame_with(&ctx, &mut canvas, 0.15, vec![button(false)]);
+    let port = index_of(&drawn, "s.b");
+    assert_eq!(canvas.context_port, Some(port));
+    assert_eq!(canvas.context, drawn.ports.get(port).and_then(|found| found.placed));
+}
+
+/// Enter on a wired input in focus selects its wire, as before: the field is for the other inputs (notation 2.6).
+#[test]
+fn enter_on_a_wired_input_in_focus_selects_its_wire() {
+    let ctx = context();
+    install_fonts(&ctx);
+    let mut canvas = Canvas::new();
+    let drawn = drawing(TWO, &ViewState::default());
+    canvas.set_drawing(drawn.clone(), false);
+    canvas.set_viewport(1.0, Vec2::ZERO);
+    let b = showing(&selecting(&["b"], &[], &[]));
+    frame_shown(&ctx, &mut canvas, 0.0, Vec::new(), &b);
+    click_with(&ctx, &mut canvas, centre_of(&drawn, "b"), 0.05, egui::Modifiers::NONE, &b);
+    frame_shown(&ctx, &mut canvas, 0.2, vec![key(egui::Key::Enter, egui::Modifiers::NONE)], &b);
+    assert_eq!(canvas.port_focus(), Some(("b.a".to_owned(), true)));
+    let (_, _, intents) = frame_shown(&ctx, &mut canvas, 0.3, vec![key(egui::Key::Enter, egui::Modifiers::NONE)], &b);
+    assert!(matches!(intents.as_slice(), [Intent::Select(_)]), "{intents:?}");
+    assert!(canvas.field.is_none());
+}
+
+/// The inputs of a structure take no constant from the canvas (decision of the owner, 2026-11-29): the initial value of
+/// a carry has no "Constant…", and its pill is not dragged.
+#[test]
+fn the_inputs_of_a_structure_take_no_constant_from_the_canvas() {
+    let text = "labcraft 1\n\nuse core\n\nfn main(x: f64) -> (y: f64) {\n    y = for i in 0..10, carry s = 0.0 {\n        next s = core.add(s, x)\n    }\n}\n";
+    let drawn = drawing(text, &ViewState::default());
+    let carry = index_of(&drawn, "y.s");
+    assert!(matches!(drawn.ports.get(carry).map(|port| &port.holds), Some(labcraft_diagram::Holds::Constant(_))));
+    assert!(fields::input_field(&drawn, carry).is_none());
+    let port = drawn.ports.get(carry).unwrap();
+    assert!(!fields::takes_constant(&drawn, port));
+    // Its pill, left of its terminal, is no pill that a drag takes.
+    let point = port_of(&drawn, "y.s", true);
+    assert!(fields::pill_under(&drawn, point - Vec2::new(12.0, 0.0), &|_| true).is_none());
+}
+
+/// A pill inside an arm dropped on an input outside the structure: refused, and why; nothing is written, since the
+/// constant would leave the arm and give the `match` an output (commands.md 6.7).
+#[test]
+fn a_pill_dropped_outside_its_structure_is_refused() {
+    let text = "labcraft 1\n\nuse core\n\nfn main(x: f64, on: bool) -> (y: f64, z: f64) {\n    y = match on {\n        true => {\n            s = core.add(x, 1.5)\n            yield s\n        }\n        false => yield x\n    }\n    z = core.mul(x, 3.0)\n}\n";
+    let ctx = context();
+    install_fonts(&ctx);
+    let mut canvas = Canvas::new();
+    let drawn = drawing(text, &ViewState::default());
+    canvas.set_drawing(drawn.clone(), false);
+    canvas.set_viewport(1.0, Vec2::ZERO);
+    let none = Shown::default();
+    frame_shown(&ctx, &mut canvas, 0.0, Vec::new(), &none);
+    let intents = drag_with(&ctx, &mut canvas, (pill_of(&drawn, "s.b").center(), port_of(&drawn, "z.b", true)), 0.2, &none);
+    assert!(matches!(intents.as_slice(), [Intent::Say(text)] if text.contains("does not see")), "{intents:?}");
+}
+
+/// Zoomed out, the reach of a terminal covers its pill: a press inside the capsule still takes the pill.
+#[test]
+fn zoomed_out_a_press_inside_a_pill_takes_the_pill() {
+    let ctx = context();
+    install_fonts(&ctx);
+    let mut canvas = Canvas::new();
+    let drawn = drawing(TWO, &ViewState::default());
+    canvas.set_drawing(drawn.clone(), false);
+    let zoom = 0.25;
+    canvas.set_viewport(zoom, Vec2::ZERO);
+    let none = Shown::default();
+    frame_shown(&ctx, &mut canvas, 0.0, Vec::new(), &none);
+    let screen = |unit: Pos2| (unit.to_vec2() * zoom).to_pos2();
+    let pill = pill_of(&drawn, "a.b");
+    // The right end of the capsule, within 24 units of the terminal: the reach of a terminal at 25 %.
+    let press = Pos2::new(pill.max.x - 1.0, pill.center().y);
+    assert!(press.distance(port_of(&drawn, "a.b", true)) < 24.0);
+    let intents = drag_with(&ctx, &mut canvas, (screen(press), screen(port_of(&drawn, "b.b", true))), 0.2, &none);
+    assert!(matches!(intents.as_slice(), [Intent::NamedConstant { .. }]), "{intents:?}");
+}

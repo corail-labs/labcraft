@@ -4,8 +4,9 @@
 //! nothing. A command that refuses leaves the field open, its text kept, a red border and the message under it.
 
 use egui::{Pos2, Rect, Vec2};
-use labcraft_diagram::{Drawing, Holds, Shape};
+use labcraft_diagram::{Drawing, Holds, Port, Shape};
 
+use crate::wiring::centre;
 use crate::{Canvas, Frame, Input, Intent};
 
 /// What a field writes, and the command that the host sends for it.
@@ -66,19 +67,33 @@ impl Field {
 pub(crate) struct Written {
     pub rect: Rect,
     pub text: String,
+    /// The capsule drawn around it when it is the pill of a constant (`pill.fill`), else its own box: the whole pill takes
+    /// a click, not only its text.
+    pub capsule: Rect,
 }
 
 /// The texts of the group of a node.
 pub(crate) fn texts_of(drawing: &Drawing, placed: usize) -> Vec<Written> {
     let mut found = Vec::new();
     for group in drawing.groups.iter().filter(|group| group.placed == Some(placed) && group.is_node()) {
+        let capsules: Vec<Rect> = group
+            .shapes
+            .iter()
+            .filter_map(|shape| match shape {
+                Shape::Rect { x, y, width, height, paint, .. } if paint.fill_token() == Some("pill.fill") => {
+                    Some(Rect::from_min_size(Pos2::new(*x as f32, *y as f32) / 100.0, Vec2::new(*width as f32, *height as f32) / 100.0))
+                }
+                _ => None,
+            })
+            .collect();
         for shape in &group.shapes {
             if let Shape::Text { x, y, size, width, runs, .. } = shape {
                 let text: String = runs.iter().map(|run| run.text.as_str()).collect();
                 let size = *size as f32 / 100.0;
                 let (left, baseline) = (*x as f32 / 100.0, *y as f32 / 100.0);
                 let rect = Rect::from_min_max(Pos2::new(left, baseline - size), Pos2::new(left + *width as f32 / 100.0, baseline + size * 0.3));
-                found.push(Written { rect, text });
+                let capsule = capsules.iter().copied().find(|capsule| capsule.contains(rect.center())).unwrap_or(rect);
+                found.push(Written { rect, text, capsule });
             }
         }
     }
@@ -102,6 +117,44 @@ pub fn unquoted(literal: &str) -> String {
     inner.unwrap_or(literal).to_owned()
 }
 
+/// Where a field opens on an input with no pill, from its terminal, in units.
+const BESIDE: Vec2 = Vec2::new(24.0, 6.0);
+
+/// The widest a pill of an inline constant is drawn, in units: its text is cut at 40 cells (notation 2.3), with room
+/// to spare. A pill further left of its terminal is not looked for.
+const WIDEST_PILL: f32 = 400.0;
+
+/// Whether an input takes a constant from the canvas (notation 2.6): an input of a node, named, not `after:` nor the
+/// template of a `string.format`, nor an input of a structure (decision of the owner, 2026-11-29).
+pub(crate) fn takes_constant(drawing: &Drawing, port: &Port) -> bool {
+    let of_a_node = port.placed.and_then(|placed| drawing.placed.get(placed)).is_some_and(|node| node.holds.is_empty());
+    port.input && !port.frame && !port.order && !port.name.is_empty() && port.never.is_empty() && of_a_node
+}
+
+/// Whether "Constant…" and Enter open a field on the input (notation 2.6), without reading where.
+pub(crate) fn opens_field(drawing: &Drawing, port: &Port) -> bool {
+    takes_constant(drawing, port) && opening(port).is_some()
+}
+
+/// What the field of an input opens with, as the file writes it, and whether it holds a constant (notation 2.6): its
+/// constant, its default, or nothing on a hole, a wire or a missing input. None for a constant too long for a field, and
+/// for what holds nothing that a field edits.
+fn opening(port: &Port) -> Option<(bool, String)> {
+    match &port.holds {
+        Holds::Constant(_) if port.literal.is_empty() => None,
+        Holds::Constant(_) => Some((true, port.literal.clone())),
+        Holds::Default(text) => Some((false, text.clone())),
+        Holds::Hole | Holds::Wire | Holds::Missing => Some((false, String::new())),
+        Holds::Nothing => None,
+    }
+}
+
+/// The pill of the constant of `port` among the texts of its node, moved by `offset`.
+fn pill_of(texts: &[Written], port: &Port, offset: Vec2) -> Option<Rect> {
+    let Holds::Constant(shown) = &port.holds else { return None };
+    pill_rect(texts, shown, centre(port) + offset, offset)
+}
+
 /// An input of a node under `unit` that a field edits, with the text it opens with and where (notation 2.6): a pill of
 /// a constant, by the pill of that input (two pills may show the same text), else the dot of a default or a hole near
 /// its terminal; the template of a `string.format`.
@@ -109,22 +162,13 @@ pub(crate) fn input_under(drawing: &Drawing, placed: usize, unit: Pos2, offset: 
     let texts = texts_of(drawing, placed);
     let mut near: Option<(f32, FieldKind, String, Pos2)> = None;
     for port in drawing.ports.iter().filter(|port| port.placed == Some(placed) && port.input && !port.order && !port.name.is_empty()) {
-        let point = Pos2::new(port.x as f32, port.y as f32) / 100.0 + offset;
-        // The pill shows the constant with its escapes read, and cut; the field edits it as the file writes it
-        // (`Port::literal`), and does not open on one too long for it.
-        let (text, held, opens_with) = match &port.holds {
-            Holds::Constant(_) if port.literal.is_empty() => continue,
-            Holds::Constant(text) => (text.clone(), true, port.literal.clone()),
-            Holds::Default(text) => (text.clone(), false, text.clone()),
-            Holds::Hole => (String::new(), false, String::new()),
-            Holds::Wire | Holds::Nothing | Holds::Missing => continue,
-        };
-        // The pill of this input: of the texts that read so, the one nearest its terminal.
-        let pill = texts
-            .iter()
-            .filter(|written| held && written.text == text)
-            .map(|written| written.rect.translate(offset))
-            .min_by(|a, b| a.right_center().distance(point).total_cmp(&b.right_center().distance(point)));
+        // A wire is selected, not edited; a missing input has no dot to double-click.
+        if matches!(port.holds, Holds::Wire | Holds::Missing) {
+            continue;
+        }
+        let Some((held, opens_with)) = opening(port) else { continue };
+        let point = centre(port) + offset;
+        let pill = pill_of(&texts, port, offset);
         let distance = match pill {
             Some(rect) if rect.expand(2.0).contains(unit) => 0.0,
             _ => point.distance(unit),
@@ -132,7 +176,7 @@ pub(crate) fn input_under(drawing: &Drawing, placed: usize, unit: Pos2, offset: 
         if distance > 6.0 || near.as_ref().is_some_and(|(best, ..)| *best <= distance) {
             continue;
         }
-        let at = pill.map_or(point - Vec2::new(24.0, 6.0), |rect| rect.min) - offset;
+        let at = pill.map_or(point - BESIDE, |rect| rect.min) - offset;
         let (kind, text) = if port.never.is_empty() {
             (FieldKind::Constant { to: port.name.clone(), held }, opens_with)
         } else {
@@ -144,6 +188,50 @@ pub(crate) fn input_under(drawing: &Drawing, placed: usize, unit: Pos2, offset: 
         near = Some((distance, kind, text, at));
     }
     near.map(|(_, kind, text, at)| (kind, text, at))
+}
+
+/// The pill of an input that shows `text` and whose terminal is at `point`: of the texts that read so in a capsule, left
+/// of the terminal, the one nearest it (two pills may show the same text), moved by `offset`. A title or a name that
+/// reads like the constant is no pill.
+fn pill_rect(texts: &[Written], text: &str, point: Pos2, offset: Vec2) -> Option<Rect> {
+    texts
+        .iter()
+        .filter(|written| written.capsule != written.rect && shows(&written.text, text))
+        .map(|written| written.capsule.translate(offset))
+        .filter(|capsule| capsule.max.x <= point.x + 2.0)
+        .min_by(|a, b| a.right_center().distance(point).total_cmp(&b.right_center().distance(point)))
+}
+
+/// Whether a pill that reads `written` shows the constant `text`: as it is, or cut, its start then `…` (notation 3.2).
+fn shows(written: &str, text: &str) -> bool {
+    written == text || written.strip_suffix('…').is_some_and(|start| !start.is_empty() && text.starts_with(start))
+}
+
+/// The pill of an inline constant of a node under `unit`, which a drag takes to a second input (notation 2.6): its input,
+/// by its index in [`Drawing::ports`], and its box in units. The texts of a node are read only for an input whose pill
+/// could be there, left of its terminal and level with it.
+pub(crate) fn pill_under(drawing: &Drawing, unit: Pos2, visible: &dyn Fn(Option<usize>) -> bool) -> Option<(usize, Rect)> {
+    drawing.ports.iter().enumerate().find_map(|(index, port)| {
+        let point = centre(port);
+        let near = unit.x <= point.x + 2.0 && unit.x >= point.x - WIDEST_PILL && (unit.y - point.y).abs() <= 16.0;
+        if !near || !takes_constant(drawing, port) || !matches!(opening(port), Some((true, _))) || !visible(port.within) {
+            return None;
+        }
+        let pill = pill_of(&texts_of(drawing, port.placed?), port, Vec2::ZERO)?;
+        pill.expand(2.0).contains(unit).then_some((index, pill))
+    })
+}
+
+/// The field of the input `port` of a node (notation 2.6): what it opens with, where, and on which node. The constant it
+/// holds as the file writes it, on its pill; its default, all of it selected; empty on a hole, a wire or nothing. None for
+/// what takes no constant: an output, `after:`, the template of a `string.format`, and a constant too long for a field.
+pub(crate) fn input_field(drawing: &Drawing, port: usize) -> Option<(FieldKind, String, Pos2, usize)> {
+    let port = drawing.ports.get(port).filter(|port| takes_constant(drawing, port))?;
+    let placed = port.placed?;
+    let (held, text) = opening(port)?;
+    let pill = if held { pill_of(&texts_of(drawing, placed), port, Vec2::ZERO) } else { None };
+    let at = pill.map_or(centre(port) - BESIDE, |pill| pill.min);
+    Some((FieldKind::Constant { to: port.name.clone(), held }, text, at, placed))
 }
 
 /// The label of a node, `#close`, when it has one.
@@ -253,6 +341,18 @@ impl Canvas {
         true
     }
 
+    /// "Constant…" of the context menu of an input of a node, or Enter on one in focus (notation 2.6): the field of the
+    /// double-click, also on an input that is wired or holds nothing. False when the input takes no constant.
+    pub(crate) fn edit_input(&mut self, port: usize) -> bool {
+        if self.waiting() {
+            return false;
+        }
+        let Some(drawing) = self.drawing.as_ref() else { return false };
+        let Some((kind, text, at, placed)) = input_field(drawing, port) else { return false };
+        self.field = Some(Field::new(kind, text, at, Some(placed)));
+        true
+    }
+
     /// A field of a terminal of the frame of the function (notation 2.4): to rename it, type it, give it a default, or a
     /// new one on an edge. A new one writes what Enter has, even the text it opened with.
     pub(crate) fn edit_terminal(&mut self, kind: FieldKind, text: String, at: Pos2) -> bool {
@@ -356,12 +456,24 @@ impl Canvas {
             self.field = Some(Field::new(kind, text, at, None));
             return true;
         }
-        let Some(placed) = frame.hovered.or_else(|| {
-            drawing.ports.iter().filter(|port| port.input && frame.visible(port.within)).find_map(|port| {
-                let at = Pos2::new(port.x as f32, port.y as f32) / 100.0 + frame.offset_of(port.placed);
-                (at.distance(unit) <= 8.0).then_some(port.placed).flatten()
+        let Some(placed) = frame
+            .hovered
+            .or_else(|| {
+                drawing.ports.iter().filter(|port| port.input && frame.visible(port.within)).find_map(|port| {
+                    let at = centre(port) + frame.offset_of(port.placed);
+                    (at.distance(unit) <= 8.0).then_some(port.placed).flatten()
+                })
             })
-        }) else {
+            .or_else(|| {
+                // Anywhere on the pill of a constant, which lies outside the box of its node (#351); not while nodes
+                // glide, where the pills are drawn away from their place in the drawing.
+                let still = frame.offsets.is_none();
+                still
+                    .then(|| pill_under(&drawing, unit, &|within| frame.visible(within)))
+                    .flatten()
+                    .and_then(|(port, _)| drawing.ports.get(port)?.placed)
+            })
+        else {
             return false;
         };
         let offset = frame.offset_of(Some(placed));

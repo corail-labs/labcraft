@@ -183,7 +183,7 @@ fn nothing(source: &Source) -> &'static str {
 /// What the search field says while it is empty.
 fn hint(source: &Source) -> &'static str {
     match source {
-        Source::Nothing => "Insert a function, a type or a constant",
+        Source::Nothing => "A function, a type or a value: 240 V",
         Source::Terminal { wanted, .. } if !wanted.from_output => "What gives this input its value",
         Source::Terminal { .. } | Source::Node { .. } => "What takes this value",
         Source::Wire { .. } => "What goes into this wire",

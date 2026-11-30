@@ -205,6 +205,22 @@ pub enum Intent {
     /// "Make an input of the function", "Make an output of the function" (notation 2.4): `signature.add` of `terminal`
     /// (`input gain`) of type `ty`, then `wire.connect` from `from` to `to`, in one `commands.batch`.
     MakeTerminal { terminal: String, ty: String, from: String, to: String },
+    /// A drag from the pill of an inline constant dropped on a second input (notation 2.6): `constant.add` of `value`
+    /// named `name`, at `at` in units of the frame `within`, then `wire.connect` from it to the input `first` that held
+    /// it, which it replaces, and to `second`, with `replace` and `accept_mismatch`; each input by its name and the arm
+    /// of a `yield` it is; in one `commands.batch`, one step.
+    NamedConstant {
+        value: String,
+        name: String,
+        at: (i64, i64),
+        within: InFrame,
+        first: (String, Option<String>),
+        second: (String, Option<String>),
+        replace: bool,
+        accept_mismatch: bool,
+    },
+    /// "Remove the constant" of the context menu of an input of a node (notation 2.6): `input.clear_constant` of `to`.
+    ClearConstant { to: String },
     /// `signature.remove`: "Remove" of the menu of a terminal of the frame of the function.
     RemoveTerminal { terminal: String },
     /// `terminal.move`: a terminal of the frame of the function (`input x`) to the height `y`, in units from the origin of
@@ -1313,11 +1329,20 @@ impl Canvas {
             self.wire_context = frame.ctx.input(|input| input.pointer.interact_pos()).map(unit_of).and_then(|at| {
                 select::wire_at(&frame.drawing, &frame.groups, at, reach, &visible).filter(|&group| !routed(&frame.drawing, group).is_empty())
             });
-            self.context = frame.hovered.filter(|_| self.wire_context.is_none());
             // The tab and the terminal under the pointer, for the parts of a structure (notation 2.6).
             let at = frame.ctx.input(|input| input.pointer.interact_pos()).map(unit_of);
             self.context_at = at;
             let port = at.and_then(|at| port_at(&frame.drawing, at, (6.0 / self.viewport.zoom).max(5.0), &visible));
+            // The pill of an inline constant stands for its input, and an input of a node, outside its box, for its node
+            // (notation 2.6, "Constant…").
+            // Not while nodes glide, where the pills are drawn away from their place in the drawing.
+            let pill =
+                at.filter(|_| frame.offsets.is_none()).and_then(|at| fields::pill_under(&frame.drawing, at, &visible).map(|found| (found, at)));
+            let inside = pill.filter(|((_, capsule), at)| capsule.contains(*at)).map(|((port, _), _)| port);
+            let target = inside.or(port).or(pill.map(|((port, _), _)| port));
+            let input_of =
+                target.and_then(|port| frame.drawing.ports.get(port)).filter(|found| found.input && !found.frame).and_then(|found| found.placed);
+            self.context = frame.hovered.or(input_of).filter(|_| self.wire_context.is_none());
             self.terminal_context = port
                 .filter(|_| self.wire_context.is_none() && self.context.is_none())
                 .filter(|&port| frame.drawing.ports.get(port).and_then(signature::frame_terminal).is_some());
@@ -1332,7 +1357,7 @@ impl Canvas {
                     (tab.kind == TabKind::Tab && area.contains(at)).then(|| frame.drawing.arms.get(tab.arm).map(|arm| arm.arm)).flatten()
                 })
             });
-            self.context_port = at.and_then(|at| port_at(&frame.drawing, at, (6.0 / self.viewport.zoom).max(5.0), &visible));
+            self.context_port = target;
         }
         if let Some(group) = self.wire_context {
             let wires = routed(&frame.drawing, group);
@@ -1399,6 +1424,7 @@ impl Canvas {
         let (context_arm, context_port) = (self.context_arm, self.context_port);
         let mut part = None;
         let mut make = false;
+        let (mut constant, mut clear) = (None, None);
         response.context_menu(|ui| {
             if !opens.is_empty() && ui.button(format!("Open {opens}")).clicked() {
                 open = true;
@@ -1456,9 +1482,41 @@ impl Canvas {
                     ui.close();
                 }
             }
+            // An input of the node that takes a constant (notation 2.6), with its key: Enter opens the field, unless the
+            // input is wired, where Enter selects its wire.
+            if let Some((port, found)) = context_port
+                .and_then(|port| Some((port, frame.drawing.ports.get(port)?)))
+                .filter(|(_, found)| found.placed == Some(placed) && fields::takes_constant(&frame.drawing, found))
+            {
+                if fields::opens_field(&frame.drawing, found) {
+                    let mut button = egui::Button::new("Constant…");
+                    if found.holds != labcraft_diagram::Holds::Wire {
+                        button = button.shortcut_text("Enter");
+                    }
+                    if ui.add(button).clicked() {
+                        constant = Some(port);
+                        ui.close();
+                    }
+                }
+                // Also on a constant too long for a field.
+                if matches!(found.holds, labcraft_diagram::Holds::Constant(_))
+                    && ui.add(egui::Button::new("Remove the constant").shortcut_text("Delete")).clicked()
+                {
+                    clear = Some(found.name.clone());
+                    ui.close();
+                }
+            }
         });
         if make && let Some(intent) = context_port.and_then(|port| signature::make(&frame.drawing, port)) {
             input.intents.push(intent);
+            self.context = None;
+        }
+        if let Some(port) = constant {
+            self.edit_input(port);
+            self.context = None;
+        }
+        if let Some(to) = clear {
+            input.intents.push(Intent::ClearConstant { to });
             self.context = None;
         }
         match part {
@@ -1588,7 +1646,12 @@ impl Canvas {
             // A drag from a terminal draws a wire; Ctrl with it takes the end of its wire (notation 2.6). A terminal of the
             // frame of the function moves along its edge (notation 2.4). Alt with it moves a terminal of a block, from
             // step 6 of M1.
-            let port = from.and_then(|from| port_at(drawing, from, (6.0 / zoom).max(5.0), &visible));
+            // From the pill of an inline constant, a wire to a second input: a named constant (notation 2.6); the node
+            // moves by its body. A press inside the capsule is on the pill, whatever terminal the reach of a small zoom
+            // finds; just around it, the terminal goes first.
+            let pill = from.filter(|_| !modifiers.alt && !modifiers.command).and_then(|from| fields::pill_under(drawing, from, &visible));
+            let inside = pill.filter(|(_, capsule)| from.is_some_and(|from| capsule.contains(from)));
+            let port = from.filter(|_| inside.is_none()).and_then(|from| port_at(drawing, from, (6.0 / zoom).max(5.0), &visible));
             if let (Some(from), Some(port)) = (from, port) {
                 let of_the_function = drawing.ports.get(port).is_some_and(|found| found.frame && found.placed.is_none());
                 if of_the_function {
@@ -1610,6 +1673,12 @@ impl Canvas {
                 }
                 self.wiring =
                     if modifiers.command { Wiring::taking(drawing, port, from) } else { Wiring::new(drawing, port, from, wiring::State::Dragging) };
+                if self.wiring.is_some() {
+                    self.port_focus = None;
+                    self.drag = Some(Drag::Held);
+                }
+            } else if let (Some(from), Some((port, pill))) = (from, pill) {
+                self.wiring = Wiring::constant(drawing, port, pill, from);
                 if self.wiring.is_some() {
                     self.port_focus = None;
                     self.drag = Some(Drag::Held);
@@ -2200,7 +2269,14 @@ impl Canvas {
                     self.port_focus = None;
                     input.intents.push(Intent::Select(self.index.name(drawing, &found)));
                 }
-                _ => input.intents.push(Intent::Say("Constants, defaults and holes are edited from M1 step 4".to_owned())),
+                // A constant, a default, a hole or nothing: the field of the input (notation 2.6).
+                _ if self.edit_input(focus) => self.port_focus = None,
+                // A field waits for its answer: it keeps the keys.
+                _ if self.field_open() => {}
+                _ if fields::takes_constant(drawing, port) && matches!(port.holds, labcraft_diagram::Holds::Constant(_)) => {
+                    input.intents.push(Intent::Say("This constant is too long to edit here: edit it in the view Text".to_owned()));
+                }
+                _ => input.intents.push(Intent::Say("This terminal takes no constant".to_owned())),
             }
             return true;
         }

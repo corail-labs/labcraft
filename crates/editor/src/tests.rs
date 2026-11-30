@@ -12,6 +12,7 @@ use labcraft_types::{Interner, Limits};
 
 use super::*;
 
+mod constants;
 mod reframing;
 
 struct Nothing;
