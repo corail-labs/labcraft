@@ -3461,3 +3461,18 @@ fn main(x: f64, c: i32) -> (v: f64) {
     };
     assert_eq!((selector(&drawing_of(main)), selector(&moved)), (1200, 1200));
 }
+
+/// A terminal of the frame that several wires reach or leave is the port of the first of them, in the order of the body
+/// (#260): `y` bound twice, by `a` then by `b`, holds the wire of `a`; `a`, read twice, is read.
+#[test]
+fn a_terminal_of_the_frame_is_the_port_of_its_first_wire() {
+    let text = "labcraft 1\n\nfn main(a: f64, b: f64) -> (y: f64, z: f64) {\n    y = a\n    y = b\n    z = a\n}\n";
+    let (checked, names) = checked(&[("main.lcf", text)]);
+    let Drawn::Drawing(drawing) = draw(&checked, index_of(&checked, "main.lcf"), &names, &ViewState::default(), &DiagramLimits::default()) else {
+        panic!("not drawn")
+    };
+    let port = |name: &str| drawing.ports.iter().find(|port| port.frame && port.name == name).unwrap_or_else(|| panic!("no port {name}"));
+    let output = port("output y");
+    assert_eq!((output.value.as_str(), &output.holds), ("a", &crate::shape::Holds::Wire));
+    assert!(port("a").read);
+}
