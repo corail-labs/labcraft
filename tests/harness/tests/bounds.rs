@@ -6,7 +6,8 @@
 //! most 2 s and 512 MB for 20,000 nodes, the default of `--max-diagram-nodes`, and 1 s for 1,000 nodes and 2,000 wires.
 //! `diagram` times the drawing of each function of the folder after `check`, which is not counted, on the corpus and on
 //! cases built to cost the most: wires over many columns, a value or an error read everywhere, a chain of structures,
-//! crossings in one channel, a waypoint for every wire.
+//! crossings in one channel, a waypoint for every wire. `load` times what `labcraft-cli diagram` and the viewer do before
+//! they draw, `engine::drawings::load`: the folder read, checked, and its functions to draw, on the cases of `LOADED`.
 //!
 //! Scenario 4, point 3, for runs (decisions of the owner, 2026-11-11): `run.start` of a program built to cost the most, up
 //! to a default limit of the run, takes at most 2 s and 512 MB, and a run that fills its memory at most `--max-memory` and 30 %.
@@ -52,6 +53,7 @@ enum Tool {
     Fmt,
     Check,
     Diagram,
+    Load,
     Run,
     Trace,
 }
@@ -62,11 +64,16 @@ impl Tool {
             Tool::Fmt => "fmt",
             Tool::Check => "check",
             Tool::Diagram => "diagram",
+            Tool::Load => "load",
             Tool::Run => "run",
             Tool::Trace => "trace",
         }
     }
 }
+
+/// The cases whose load for a drawing is timed: a file named like a block of `libs/core` costs it a format more than
+/// `check` of another name, which it must pay once, not again for the drawing (spec A.1).
+const LOADED: &[&str] = &["chain-of-calls-named-like-a-primitive"];
 
 /// A folder to check, as its files.
 type Folder = Vec<(String, Vec<u8>)>;
@@ -481,8 +488,11 @@ fn every_case_stays_within_the_bounds() {
     let mut over = Vec::new();
     println!("{:<38} {:<6} {:>8} {:>8}", "case", "", "seconds", "MB");
     for case in CASES {
-        for command in [Tool::Fmt, Tool::Check, Tool::Diagram] {
-            if (command == Tool::Fmt && !case.fmt) || (command == Tool::Diagram && !case.diagram) {
+        for command in [Tool::Fmt, Tool::Check, Tool::Load, Tool::Diagram] {
+            if (command == Tool::Fmt && !case.fmt)
+                || (command == Tool::Load && !LOADED.contains(&case.name))
+                || (command == Tool::Diagram && !case.diagram)
+            {
                 continue;
             }
             let mut measure = run(case.name, command);
@@ -611,6 +621,7 @@ fn one_case() {
     let command = match command {
         "fmt" => Tool::Fmt,
         "diagram" => Tool::Diagram,
+        "load" => Tool::Load,
         _ => Tool::Check,
     };
     let folders = (case.folders)();
@@ -676,6 +687,23 @@ fn work(folder: Folder, command: Tool, drawn: bool, codes: &mut BTreeSet<&'stati
                 longest = longest.max(start.elapsed());
             }
             return longest;
+        }
+        Tool::Load => {
+            let memory = labcraft_engine::Memory::new();
+            for (name, bytes) in folder {
+                memory.put(format!("/bounds/{name}"), bytes);
+            }
+            let shipped = labcraft_libs::shipped();
+            // The folder held in memory is not counted: only what `diagram` does once it has it.
+            let start = Instant::now();
+            let mut loaded = labcraft_engine::drawings::load(&memory, &shipped, std::path::Path::new("/bounds"), &[], &limits, None);
+            loaded.report.finish();
+            let took = start.elapsed();
+            // Its function is one to draw, so that a load that took it for a block cannot pass for a fast one.
+            let functions: Vec<&str> = loaded.functions.iter().map(|function| function.name.as_str()).collect();
+            assert_eq!(functions, ["pow"]);
+            codes.extend(loaded.report.diagnostics().iter().map(|diagnostic| diagnostic.code().as_str()));
+            return took;
         }
         // A run is measured by `run_bound`, on a session of `engine`, and a trace by `trace_bound`.
         Tool::Run | Tool::Trace => {}
@@ -993,7 +1021,8 @@ fn chain_of_calls() -> Vec<Folder> {
     alone("f.lcf", filled(&format!("{HEAD}fn f() -> () {{\n    c0 = 1\n"), |index| format!("    c{} = core.add(c{index}, 2)\n", index + 1), "}\n"))
 }
 
-/// In `pow.lcf`, the name of a block of `libs/core`: `check` formats it once more, to tell that it is no block (spec A.1).
+/// In `pow.lcf`, the name of a block of `libs/core`: `check` formats it once more, to tell that it is no block (spec A.1),
+/// and the load for a drawing takes what `check` told (`Checked::block_files`).
 fn chain_of_calls_named_like_a_primitive() -> Vec<Folder> {
     alone(
         "pow.lcf",

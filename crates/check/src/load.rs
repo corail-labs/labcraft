@@ -806,13 +806,17 @@ mod tests {
     }
 
     /// The files left out as blocks of `libs/core` (spec A.1) come back by their name in reports, those of the
-    /// sub-libraries too; a file named like one that is not its canonical form is a program.
+    /// sub-libraries too, not those of a dependency; a file named like one that is not its canonical form is a program.
     #[test]
     fn the_block_files_are_given_back() {
         let text = |name: &str| crate::core_blocks::FILES.iter().find(|&&(listed, _)| listed == name).map_or("", |&(_, text)| text);
-        let mut root = library("", vec![file("add.lcf", text("add").as_bytes()), file("max.lcf", FUNCTION)]);
+        let mut root = library("", vec![file("add.lcf", text("add").as_bytes()), file("max.lcf", &uses(&["dep"]))]);
         root.sub_libraries.push(library("ops", vec![file("ops/pow.lcf", format!("\u{FEFF}{}", text("pow")).as_bytes())]));
-        let checked = check(root, &Nothing, &mut Interner::new(), &Limits::default());
+        let dependency = Answering(|_: &str, _| {
+            Found::Library(library("dep", vec![file("libs/dep/sub.lcf", text("sub").as_bytes()), file("libs/dep/g.lcf", FUNCTION)]))
+        });
+        let checked = check(root, &dependency, &mut Interner::new(), &Limits::default());
+        assert!(checked.libraries.iter().any(|declared| declared.name == "dep"), "the dependency is read");
         assert_eq!(checked.block_files, ["add.lcf", "ops/pow.lcf"]);
         let files: Vec<&str> = checked.files.iter().map(|file| file.shown.as_str()).collect();
         assert_eq!(files, ["max.lcf"]);
