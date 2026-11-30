@@ -229,6 +229,16 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
         let placed = of.owner.and_then(|owner| context.placed_of.get(owner).copied().flatten());
         // The structure that holds the body, as a command names it.
         let owner_name = of.owner.and_then(|owner| context.command_names.get(owner).cloned().flatten()).unwrap_or_default();
+        // The first wire at each terminal of the frame, found once for all: a function can have tens of thousands of them.
+        let mut at_edge: HashMap<graph::End, &graph::Wire> = HashMap::new();
+        for wire in &of.wires {
+            if let graph::End::Left(_) = wire.from {
+                at_edge.entry(wire.from).or_insert(wire);
+            }
+            if let graph::End::Right(_) = wire.to {
+                at_edge.entry(wire.to).or_insert(wire);
+            }
+        }
         for (right, terminals, heights) in [(false, &of.left, &frame.left), (true, &of.right, &frame.right)] {
             let x = if right { frame.x + frame.width } else { frame.x };
             for (index, (terminal, &height)) in terminals.iter().zip(heights).enumerate() {
@@ -270,8 +280,7 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
                     (Edge::Last, true) if is_plain(caption) && !caption.contains(' ') => format!("last {caption}"),
                     _ => String::new(),
                 };
-                let wire =
-                    of.wires.iter().find(|wire| if right { wire.to == graph::End::Right(index) } else { wire.from == graph::End::Left(index) });
+                let wire = at_edge.get(&if right { graph::End::Right(index) } else { graph::End::Left(index) }).copied();
                 let value = match (input, wire) {
                     (true, Some(wire)) => value_of(&wire.name),
                     (false, _) => terminal.terminal.name.clone(),

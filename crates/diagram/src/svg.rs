@@ -34,18 +34,27 @@ impl Theme {
 
 /// `value / 10^scale` in its shortest decimal form, without an exponent.
 pub fn decimal(value: i128, scale: u32) -> String {
-    let negative = value < 0;
+    // The digits, then the text made once: an SVG writes hundreds of thousands of numbers (#260).
     let digits = value.unsigned_abs().to_string();
     let scale = scale as usize;
-    let (whole, fraction) = if digits.len() > scale {
-        let (whole, fraction) = digits.split_at(digits.len() - scale);
-        (whole.to_owned(), fraction.to_owned())
-    } else {
-        ("0".to_owned(), format!("{digits:0>scale$}"))
+    let (whole, fraction) = match digits.len().checked_sub(scale).filter(|&whole| whole > 0) {
+        Some(whole) => digits.split_at_checked(whole).unwrap_or((&digits, "")),
+        None => ("0", digits.as_str()),
     };
     let fraction = fraction.trim_end_matches('0');
-    let sign = if negative && (whole != "0" || !fraction.is_empty()) { "-" } else { "" };
-    if fraction.is_empty() { format!("{sign}{whole}") } else { format!("{sign}{whole}.{fraction}") }
+    // A fraction shorter than the scale starts with zeros.
+    let zeros = if fraction.is_empty() { 0 } else { scale.saturating_sub(digits.len()) };
+    let mut text = String::with_capacity(whole.len() + zeros + fraction.len() + 2);
+    if value < 0 && (whole != "0" || !fraction.is_empty()) {
+        text.push('-');
+    }
+    text.push_str(whole);
+    if !fraction.is_empty() {
+        text.push('.');
+        text.extend(std::iter::repeat_n('0', zeros));
+        text.push_str(fraction);
+    }
+    text
 }
 
 /// A length in hundredths of a unit.
@@ -516,6 +525,11 @@ mod tests {
         assert_eq!(n(i64::MAX), "92233720368547758.07");
         assert_eq!(decimal(15, 1), "1.5");
         assert_eq!(decimal(7, 0), "7");
+        // Fewer digits than the scale: zeros after the point, those at the end left out.
+        assert_eq!(decimal(5, 3), "0.005");
+        assert_eq!(decimal(-50, 3), "-0.05");
+        assert_eq!(decimal(0, 2), "0");
+        assert_eq!(decimal(-100, 2), "-1");
     }
 
     #[test]

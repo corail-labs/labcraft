@@ -6,8 +6,9 @@
 //! most 2 s and 512 MB for 20,000 nodes, the default of `--max-diagram-nodes`, and 1 s for 1,000 nodes and 2,000 wires.
 //! `diagram` times the drawing of each function of the folder after `check`, which is not counted, on the corpus and on
 //! cases built to cost the most: wires over many columns, a value or an error read everywhere, a chain of structures,
-//! crossings in one channel, a waypoint for every wire. `load` times what `labcraft-cli diagram` and the viewer do before
-//! they draw, `engine::drawings::load`: the folder read, checked, and its functions to draw, on the cases of `LOADED`.
+//! crossings in one channel, a waypoint for every wire, a call of 60,000 targets. `load` times what `labcraft-cli diagram`
+//! and the viewer do before they draw, `engine::drawings::load`: the folder read, checked, and its functions to draw, on the
+//! cases of `LOADED`.
 //!
 //! Scenario 4, point 3, for runs (decisions of the owner, 2026-11-11): `run.start` of a program built to cost the most, up
 //! to a default limit of the run, takes at most 2 s and 512 MB, and a run that fills its memory at most `--max-memory` and 30 %.
@@ -244,6 +245,14 @@ const CASES: &[Case] = &[
     Case { name: "drawn-waypoints-for-every-wire", folders: drawn_waypoints, fmt: false, diagram: true, seconds: SECONDS, codes: None },
     Case { name: "drawn-match-of-many-arms", folders: drawn_match_of_many_arms, fmt: false, diagram: true, seconds: SECONDS, codes: None },
     Case { name: "drawn-calls-of-huge-icons", folders: drawn_calls_of_huge_icons, fmt: false, diagram: true, seconds: SECONDS, codes: None },
+    Case {
+        name: "drawn-call-of-60000-targets",
+        folders: drawn_call_of_60000_targets,
+        fmt: false,
+        diagram: true,
+        seconds: SECONDS,
+        codes: Some((&[], &["LC2103"])),
+    },
     Case {
         name: "drawn-1000-nodes-2000-wires",
         folders: drawn_1000_nodes_2000_wires,
@@ -1211,6 +1220,14 @@ fn drawn_calls_of_huge_icons() -> Vec<Folder> {
     let calls: String = (0..4).map(|k| format!("    y{k} = f{k}(x)\n")).collect();
     files.push(("main.lcf".to_owned(), format!("labcraft 1\n\nfn main(x: f64) -> () {{\n{calls}}}\n").into_bytes()));
     vec![files]
+}
+
+/// One call of 60,000 targets, each an output of the function (#260): `check` refuses it (`LC2103`), the drawing still shows
+/// them all, each output of the node wired to its terminal on the right of the frame.
+fn drawn_call_of_60000_targets() -> Vec<Folder> {
+    let outputs: Vec<String> = (0..60_000).map(|k| format!("y{k}: f64")).collect();
+    let targets: Vec<String> = (0..60_000).map(|k| format!("y{k}")).collect();
+    alone("many.lcf", format!("{HEAD}fn many(a: f64, b: f64) -> ({}) {{\n    {} = core.min(a, b)\n}}\n", outputs.join(", "), targets.join(", ")))
 }
 
 /// Pairs of values swapped between two calls, all in two columns: crossings in one channel, each a cycle that jogs.
