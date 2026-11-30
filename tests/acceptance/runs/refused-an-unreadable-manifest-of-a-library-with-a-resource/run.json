@@ -1,0 +1,4 @@
+{
+  "function": "ask_once",
+  "folder": "tests/acceptance/runs/refused-an-unreadable-manifest-of-a-library-with-a-resource"
+}

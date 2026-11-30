@@ -196,6 +196,7 @@ fn check_with(root: LibrarySource, libraries: &dyn Libraries, names: &mut Intern
     let (mut loaded, unreadable) = load::load(root, libraries, names, limits, &mut report);
     let mut declared = declare::declare(&mut loaded, libraries, names, limits, &mut report, for_run);
     let dependencies = load::dependency_reports(&mut loaded, unreadable);
+    let manifests: Vec<String> = loaded.iter().map(|library| manifest::shown(&library.shown)).collect();
     let mut counts = CheckCounts::default();
     let mut files = Vec::new();
     // By library, the index in `files` of each of its files, `None` for one that is not there.
@@ -275,6 +276,10 @@ fn check_with(root: LibrarySource, libraries: &dyn Libraries, names: &mut Intern
             add(&mut counts, *more);
         }
         file.counts = counts;
+    }
+    for (library, manifest) in declared.libraries.iter_mut().zip(&manifests) {
+        let errors = report.counts_of(manifest).errors + said.get(manifest.as_str()).map_or(0, |counts| counts.errors);
+        library.manifest_refused = errors > 0;
     }
     drop(said);
     Checked {

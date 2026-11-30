@@ -117,6 +117,25 @@ fn an_error_in_a_body_that_the_run_reaches_refuses_it() {
     assert_eq!(checked.bodies.diagnostics()[0].code().as_str(), "LC2002", "unknown function (`docs/cli.md`, section 5)");
 }
 
+/// `docs/cli.md`, 3: a run that reaches a library whose manifest has an error never goes on without its `always` or its
+/// `atomic`; one that does not reach it is not refused.
+#[test]
+fn an_error_in_the_manifest_of_a_library_the_run_reaches_refuses_it() {
+    let sub = || {
+        let mut sub = folder("sub", vec![file("sub/g.lcf", &function("g", &[], "(x: i32) -> (r: i32)", &["r = x"]))]);
+        sub.manifest = Some(Ok("atomic = \"g\"\n".to_owned()));
+        sub
+    };
+    let calls_sub = function("f", &["sub"], "() -> (r: i32)", &["r = sub.g(1)"]);
+    let alone = function("other", &[], "() -> (r: i32)", &["r = 1"]);
+    let mut root = folder("", vec![file("f.lcf", &calls_sub), file("other.lcf", &alone)]);
+    root.sub_libraries.push(sub());
+    let (checked, names) = for_run(root, &Dependency(Vec::new()));
+    assert_eq!(checked.report.errors(), 1, "LC0105");
+    assert!(checked.reach(checked.function_named("f", &names).unwrap()).refuses(&checked, false));
+    assert!(!checked.reach(checked.function_named("other", &names).unwrap()).refuses(&checked, false));
+}
+
 #[test]
 fn an_error_in_a_body_that_the_run_does_not_reach_does_not_refuse_it() {
     let root = folder("", vec![file("f.lcf", &function("f", &["dep"], "() -> (r: i32)", CALLS_G))]);

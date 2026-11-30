@@ -299,10 +299,14 @@ impl LibraryRun for BenchRun {
     }
 }
 
-/// The files of a project; the run starts at the first.
+/// The files of a project, and its manifest if one is named `labcraft.toml`; the run starts at the first.
 fn checked(files: &[(&str, &str)], names: &mut Interner) -> Checked {
     let mut root = LibrarySource::new(String::new(), String::new(), Origin::Project);
     for (shown, text) in files {
+        if *shown == "labcraft.toml" {
+            root.manifest = Some(Ok((*text).to_owned()));
+            continue;
+        }
         root.files.push(SourceFile { shown: (*shown).to_owned(), content: Content::Bytes(Cow::Owned(text.as_bytes().to_vec())) });
     }
     let checked = check_for_run(root, &Shipped, names, &Limits::default());
@@ -683,6 +687,61 @@ fn two_calls_on_one_key_take_turns() {
     // `b` holds it, since `close` takes no key here: 2 s in all.
     assert_eq!(ran.end.clock, 2000 * MS);
     assert_eq!(ran.events, ["ran h[] at 0", "ran a[] at 1000", "ran ca[] at 1000", "ran b[] at 2000", "ran err[] at 2000"]);
+}
+
+/// A project whose `hold` is marked `atomic` (spec 8.1): two `bench.slow` on its port, 2 s in all.
+const ATOMIC: &[(&str, &str)] = &[
+    ("labcraft.toml", "atomic = [\"hold\"]\n"),
+    (
+        "hold.lcf",
+        "labcraft 1\n\nuse bench\n\nfn hold(h: bench.port, err: error = none) -> (h: bench.port, err: error) {\n    h1, e1 = bench.slow(h, err: err)\n    h2, e2 = bench.slow(h1, err: e1)\n    h = h2\n    err = e2\n}\n",
+    ),
+];
+
+fn run_atomic(source: &str, settings: Settings, seen: &Arc<Mutex<Seen>>) -> Ran {
+    let files: Vec<(&str, &str)> = std::iter::once(("f.lcf", source)).chain(ATOMIC.iter().copied()).collect();
+    run_files(&files, vec![], settings, seen)
+}
+
+#[test]
+fn a_native_call_of_another_branch_waits_for_the_whole_body_of_an_atomic_call() {
+    let source = "labcraft 1\n\nuse bench\nuse errors\n\nfn f() -> (err: error) {\n    h, e1 = bench.open()\n    a, ea = hold(h, err: e1)\n    b, eb = bench.slow(h, err: e1)\n    both = errors.merge(ea, eb)\n    err = bench.close(a, err: both)\n}\n";
+    let ran = run_atomic(source, Settings::default(), &Arc::default());
+    assert_eq!(ran.end.status, Status::Ok);
+    // `a` comes first in the global order and takes the lock of `h` at 0: its two calls run 0–1 s and 1–2 s. `b` waits for
+    // the lock, not only for the key, which the first call of `a` gives back at 1 s: it runs 2–3 s, and `close` at 3 s.
+    assert_eq!(ran.end.clock, 3000 * MS);
+    assert_eq!(
+        ran.events,
+        ["ran h[] at 0", "ran h1[] at 1000", "ran h2[] at 2000", "ran a[] at 2000", "ran b[] at 3000", "ran both[] at 3000", "ran err[] at 3000"]
+    );
+}
+
+#[test]
+fn a_released_lock_goes_to_the_call_that_waited_the_longest() {
+    let source = "labcraft 1\n\nuse bench\nuse errors\nuse time\n\nfn f() -> (err: error) {\n    h, e1 = bench.open()\n    a, ea = hold(h, err: e1)\n    w = time.wait(500 ms, err: e1)\n    b, eb = hold(h, err: w)\n    c, ec = hold(h, err: e1)\n    ab = errors.merge(ea, eb)\n    all = errors.merge(ab, ec)\n    err = bench.close(a, err: all)\n}\n";
+    let ran = run_atomic(source, Settings::default(), &Arc::default());
+    assert_eq!(ran.end.status, Status::Ok);
+    // `a` holds the lock 0–2 s; `c` waits from 0, `b` from 500 ms, though `b` comes first in the global order: at 2 s the
+    // lock goes to `c`, 2–4 s, then to `b`, 4–6 s (decision of the owner, 2026-11-29).
+    assert_eq!(ran.end.clock, 6000 * MS);
+    let ends: Vec<&str> =
+        ran.events.iter().map(String::as_str).filter(|event| ["ran a[]", "ran b[]", "ran c[]"].iter().any(|call| event.starts_with(call))).collect();
+    assert_eq!(ends, ["ran a[] at 2000", "ran c[] at 4000", "ran b[] at 6000"]);
+}
+
+#[test]
+fn an_abort_ends_a_wait_for_a_lock_at_once() {
+    let seen = Arc::default();
+    let source = "labcraft 1\n\nuse bench\nuse errors\n\nfn f() -> (err: error) {\n    h, e1 = bench.open()\n    a, ea = hold(h, err: e1)\n    b, eb = hold(h, err: e1)\n    both = errors.merge(ea, eb)\n    err = bench.close(a, err: both)\n}\n";
+    let settings = Settings { timeout: Some(500 * MS), ..Settings::default() };
+    let ran = run_atomic(source, settings, &seen);
+    assert_eq!(ran.end.status, Status::Aborted);
+    // Spec 8.2: `b`, which waits for the lock, ends at once; the call of `a` in progress ends at 1 s, within the grace; the
+    // runtime then releases `h`, which no call that waits holds as leaked.
+    assert_eq!(ran.end.clock, 1000 * MS);
+    assert_eq!(seen.lock().unwrap().released, [1]);
+    assert!(ran.end.resources[0].released && !ran.end.resources[0].leaked);
 }
 
 #[test]

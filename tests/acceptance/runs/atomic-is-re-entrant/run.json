@@ -1,0 +1,5 @@
+{
+  "function": "measure",
+  "folder": "tests/acceptance/runs/atomic-is-re-entrant",
+  "sim": "tests/acceptance/runs/atomic-is-re-entrant/latency.toml"
+}

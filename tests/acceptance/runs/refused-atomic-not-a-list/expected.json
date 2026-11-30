@@ -1,0 +1,24 @@
+{
+  "how": "The manifest of the library `meter` of the project gives `atomic = \"ask\"`, a text and not a list of names: `atomic` of the wrong kind, the error `LC0105` (cli.md 3, \"One that reads and says something wrong of ... `atomic` ... is `LC0105`\"; cli.md 5, LC0105, `atomic = \"query\"`). `ask_once` calls `meter.ask`, so the error is in what the run can reach: the run is refused and nothing runs (cli.md 6.1, point 1; commands.md 7). It is the only diagnostic.",
+  "status": "refused",
+  "outputs": [],
+  "clock": {
+    "simulated_ms": 0.0
+  },
+  "resources": {
+    "opened": 0,
+    "open": [],
+    "leaked": []
+  },
+  "check": {
+    "summary": {
+      "errors": 1
+    },
+    "diagnostics": [
+      {
+        "code": "LC0105",
+        "severity": "error"
+      }
+    ]
+  }
+}

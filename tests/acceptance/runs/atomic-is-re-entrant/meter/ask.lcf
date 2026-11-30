@@ -1,0 +1,16 @@
+labcraft 1
+
+use visa
+
+/// `visa.write`, then `visa.read`, on one session; marked `atomic` in the manifest of its library.
+fn ask(
+    session: visa.Session,
+    command: string,
+    err: error = none,
+) -> (text: string, session: visa.Session, err: error) {
+    s1, e1 = visa.write(session, command, err: err)
+    answer, s2, e2 = visa.read(s1, err: e1)
+    text = answer
+    session = s2
+    err = e2
+}

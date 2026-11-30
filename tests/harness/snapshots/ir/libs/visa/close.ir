@@ -3,8 +3,8 @@ fn visa.close(session: Session, err: error = none) -> (err: error)
     0 closed = match (session, err)
       arm Closed (err) -> (err)
       arm Tcp binds 1 (connection, err) -> (e1)
-        0 e1 = native net.close(connection, err)  skip(err: 1, always)
+        0 e1 = native net.close(connection, err)  skip(err: 1, always)  holds connection
       arm Serial binds 1 (port, err) -> (e1)
-        0 e1 = native serial.close(port, err)  skip(err: 1, always)
+        0 e1 = native serial.close(port, err)  skip(err: 1, always)  holds port
       arm Simulated binds 1 (instrument, err) -> (e1)
-        0 e1 = native visa.sim.close(instrument, err)  skip(err: 1, always)
+        0 e1 = native visa.sim.close(instrument, err)  skip(err: 1, always)  holds instrument

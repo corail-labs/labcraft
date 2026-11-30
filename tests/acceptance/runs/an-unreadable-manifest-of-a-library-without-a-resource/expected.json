@@ -1,0 +1,31 @@
+{
+  "how": "The manifest of the library `meter` of the project is not TOML (its list `atomic` never closes), and `meter` declares neither a native function nor a function that receives a resource: `scale` receives an `f64` (spec 8.1). So it is the warning `LC0106` and none of the manifest is read, `atomic` included, so `scale` is not atomic (cli.md 3; cli.md 5, LC0106). A warning does not refuse the run, which has no `deny_warnings` (cli.md 6.1, point 1; commands.md 6.4). `double` calls `meter.scale(2.0)`, which gives `core.mul(2.0, 2.0)`, 4.0 exactly in binary64, an `f64` with no unit written `4.0` (commands.md 5). The function has no `err` output, so the status is `ok` (spec 8.2; commands.md 7); nothing is opened and nothing takes time, so the clock stays at 0 ms. `LC0106` is the only diagnostic.",
+  "status": "ok",
+  "outputs": [
+    {
+      "name": "y",
+      "type": "f64",
+      "value": 4.0
+    }
+  ],
+  "clock": {
+    "simulated_ms": 0.0
+  },
+  "resources": {
+    "opened": 0,
+    "open": [],
+    "leaked": []
+  },
+  "check": {
+    "summary": {
+      "errors": 0,
+      "warnings": 1
+    },
+    "diagnostics": [
+      {
+        "code": "LC0106",
+        "severity": "warning"
+      }
+    ]
+  }
+}

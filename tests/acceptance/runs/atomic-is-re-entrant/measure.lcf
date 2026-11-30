@@ -1,0 +1,13 @@
+labcraft 1
+
+use meter
+use visa
+
+/// Opens the multimeter, reads its voltage through `meter.read_f64`, and closes it.
+fn measure(err: error = none) -> (voltage: f64, err: error) {
+    s, e1 = visa.open("SIM::DMM0", timeout: 2 s, err: err)
+    s1, v, e2 = meter.read_f64(s, "MEAS:VOLT:DC?", err: e1)
+    e3 = visa.close(s1, err: e2)
+    voltage = v
+    err = e3
+}

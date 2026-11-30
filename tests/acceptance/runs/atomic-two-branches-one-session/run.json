@@ -1,0 +1,5 @@
+{
+  "function": "two_queries",
+  "folder": "tests/acceptance/runs/atomic-two-branches-one-session",
+  "sim": "tests/acceptance/runs/atomic-two-branches-one-session/latency.toml"
+}

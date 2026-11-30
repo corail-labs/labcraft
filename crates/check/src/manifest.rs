@@ -1,5 +1,5 @@
 //! The `labcraft.toml` of a library (spec, sections 1 and 9). That of a library shipped with LabCraft is read whole; of
-//! any other, only `name`, `always`, `resources` and `[mask]` until M2 (`docs/cli.md`, section 3), its other keys ignored.
+//! any other, only `name`, `always`, `atomic`, `resources` and `[mask]` until M2 (`docs/cli.md`, section 3), its other keys ignored.
 
 use serde::{Deserialize, Deserializer};
 use toml::{Table, Value};
@@ -19,6 +19,9 @@ pub struct Manifest {
     /// Native functions that run even when `err` holds an error (spec 7.2).
     #[serde(default)]
     pub always: Vec<String>,
+    /// Functions written in LabCraft that hold the resources they receive for their whole body (spec 8.1, 0.5.0).
+    #[serde(default)]
+    pub atomic: Vec<String>,
     /// Opaque types that are resources (spec 8.1).
     #[serde(default)]
     pub resources: Vec<String>,
@@ -31,6 +34,10 @@ pub struct Manifest {
     /// What its `[mask]` says, read by `check` for every library.
     #[serde(skip)]
     pub mask: Mask,
+    /// Why the manifest of a user library without a native function could not be read: `LC0105` or `LC0106` by whether
+    /// it has a function written in LabCraft that receives a resource, which only the types can say (cli.md 3).
+    #[serde(skip)]
+    pub(crate) lost: Option<String>,
 }
 
 /// A field read apart.
@@ -50,12 +57,13 @@ impl Manifest {
     }
 }
 
-/// What `check` reads of the manifest of a user library: `name`, when it is given, and the lists `always` and
+/// What `check` reads of the manifest of a user library: `name`, when it is given, and the lists `always`, `atomic` and
 /// `resources`. A mask alone (spec 11.3) has no `name`.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct UserManifest {
     pub name: Option<String>,
     pub always: Vec<String>,
+    pub atomic: Vec<String>,
     pub resources: Vec<String>,
     /// What one of these keys says that it cannot say, each in one line, for `LC0105`: that key is then read as absent.
     pub wrong: Vec<String>,
@@ -72,6 +80,7 @@ impl UserManifest {
             Some(other) => read.wrong.push(format!("`name` must be a string, and is {}", other.type_str())),
         }
         read.always = strings(&table, "always", &mut read.wrong);
+        read.atomic = strings(&table, "atomic", &mut read.wrong);
         read.resources = strings(&table, "resources", &mut read.wrong);
         Ok(read)
     }
@@ -105,10 +114,11 @@ mod tests {
 
     #[test]
     fn a_manifest_gives_its_fields() {
-        let text = "name = \"a\"\nversion = \"1\"\nalways = [\"close\"]\nresources = [\"session\"]\n";
+        let text = "name = \"a\"\nversion = \"1\"\nalways = [\"close\"]\natomic = [\"query\"]\nresources = [\"session\"]\n";
         let manifest = Manifest::parse(text).unwrap();
         assert_eq!((manifest.name.as_str(), manifest.version.as_str()), ("a", "1"));
         assert_eq!((manifest.always, manifest.resources), (vec!["close".to_owned()], vec!["session".to_owned()]));
+        assert_eq!(manifest.atomic, ["query"]);
         assert!(manifest.dependencies.is_empty() && manifest.categories.is_empty());
     }
 
@@ -120,11 +130,16 @@ mod tests {
     }
 
     #[test]
-    fn a_user_manifest_gives_three_keys_and_ignores_the_others() {
-        let text = "name = \"a\"\nversion = \"1\"\nnonsense = 1\nalways = [\"close\"]\nresources = [\"session\"]\n[mask]\nband = \"A\"\n";
+    fn a_user_manifest_gives_four_keys_and_ignores_the_others() {
+        let text = "name = \"a\"\nversion = \"1\"\nnonsense = 1\nalways = [\"close\"]\natomic = [\"query\"]\nresources = [\"session\"]\n[mask]\nband = \"A\"\n";
         let read = UserManifest::parse(text).unwrap();
-        let expected =
-            UserManifest { name: Some("a".to_owned()), always: vec!["close".to_owned()], resources: vec!["session".to_owned()], wrong: Vec::new() };
+        let expected = UserManifest {
+            name: Some("a".to_owned()),
+            always: vec!["close".to_owned()],
+            atomic: vec!["query".to_owned()],
+            resources: vec!["session".to_owned()],
+            wrong: Vec::new(),
+        };
         assert_eq!(read, expected);
         assert_eq!(UserManifest::parse("").unwrap(), UserManifest::default());
         assert_eq!(UserManifest::parse("[mask]\nband = \"A\"\n").unwrap(), UserManifest::default());
@@ -134,13 +149,14 @@ mod tests {
     fn a_user_manifest_that_is_not_toml_is_refused_and_a_key_of_the_wrong_kind_is_wrong() {
         assert!(UserManifest::parse("name = ").is_err());
         assert!(UserManifest::parse("always = [\"close\"").is_err());
-        let read = UserManifest::parse("name = 1\nalways = \"close\"\nresources = [\"session\", 2]\n").unwrap();
-        assert_eq!((read.name, read.always, read.resources), (None, Vec::new(), Vec::new()));
+        let read = UserManifest::parse("name = 1\nalways = \"close\"\natomic = \"query\"\nresources = [\"session\", 2]\n").unwrap();
+        assert_eq!((read.name, read.always, read.atomic, read.resources), (None, Vec::new(), Vec::new(), Vec::new()));
         assert_eq!(
             read.wrong,
             [
                 "`name` must be a string, and is integer",
                 "`always` must be an array of strings, and is string",
+                "`atomic` must be an array of strings, and is string",
                 "`resources` must be an array of strings"
             ]
         );

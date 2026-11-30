@@ -1,0 +1,5 @@
+{
+  "function": "two_queries",
+  "folder": "tests/acceptance/runs/atomic-an-error-releases-the-lock",
+  "sim": "tests/acceptance/runs/atomic-an-error-releases-the-lock/latency.toml"
+}

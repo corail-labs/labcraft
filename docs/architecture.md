@@ -684,7 +684,7 @@ strings, structs and variants are behind an `Arc`, and a change works on a copy 
   and its task sleeps that long, so the waits of parallel branches overlap and the run replays exactly; work that blocks
   runs at once on the thread of the run, as it does without threads. The two modes share all the code but the clock and
   where that work runs.
-- **The locks of `atomic` functions** (spec 8.1, 0.5.0; *status: to do, #374*). The scheduler keeps a table of locks by
+- **The locks of `atomic` functions** (spec 8.1, 0.5.0; *status: implemented, #374*). The scheduler keeps a table of locks by
   handle (`Handle`: the library that made it and its number there, taken in the order of the name of the library, then
   of the number), each with the frame of the call that holds it and the queue of the tasks that wait for it, in the
   order they started to wait, and in the global order of spec 8 among those that started at one time: at its release the

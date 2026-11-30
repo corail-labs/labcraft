@@ -47,6 +47,7 @@ pub struct Program {
     pub constants: Vec<Constant>,          // by ConstId, shared by all functions, each one once
     pub types: TypeTable,                  // from `check`: every TyId below is in it
     pub definitions: HashMap<TyId, Option<TyId>>,  // what each type of a `.lct` file stands for; None: opaque
+    pub resources: HashSet<TyId>,          // the opaque types the manifests declare as resources (spec 8.1, 0.5.0)
 }
 pub struct Function {
     pub key: FunctionKey,                  // library (as `check` numbers it) and name

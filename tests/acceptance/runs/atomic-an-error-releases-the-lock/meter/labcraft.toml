@@ -1,0 +1,4 @@
+# A library of the project whose query is marked `atomic` (spec 8.1): a call holds its session for its whole body.
+name = "meter"
+version = "0.1.0"
+atomic = ["ask"]

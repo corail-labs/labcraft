@@ -15,7 +15,7 @@
 )]
 #![forbid(unsafe_code)]
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use labcraft_check::PrimitiveLibrary;
@@ -61,6 +61,60 @@ pub struct Program {
     pub types: TypeTable,
     /// What each type declared in a `.lct` file of the run stands for, through its aliases: `None` for an opaque type.
     pub definitions: HashMap<TyId, Option<TyId>>,
+    /// The opaque types that a manifest declares as resources (spec 8.1): what [`Node::holds`] and the locks of an atomic
+    /// call read.
+    pub resources: HashSet<TyId>,
+}
+
+impl Program {
+    /// Whether a value of this type is or holds a resource (spec 8.1), through what its named types stand for.
+    pub fn holds_resource(&self, ty: TyId, holds: &mut Holds) -> bool {
+        holds.of(ty, &self.types, &self.resources, |named| self.definitions.get(&named).copied().flatten())
+    }
+}
+
+/// Whether each type met so far holds a resource, found once for each: a struct can have a million fields, and be passed a
+/// million times.
+#[derive(Debug, Default)]
+pub struct Holds {
+    known: HashMap<TyId, bool>,
+}
+
+impl Holds {
+    /// Whether a value of `ty` is or holds one of `resources`: a struct, a variant or an array with one in it, at any depth,
+    /// walked with a stack of its own. `defined` gives what a named type stands for, `None` for an opaque one.
+    pub fn of(&mut self, ty: TyId, types: &TypeTable, resources: &HashSet<TyId>, defined: impl Fn(TyId) -> Option<TyId>) -> bool {
+        if resources.is_empty() || ty == TyId::ERROR {
+            return false;
+        }
+        if let Some(known) = self.known.get(&ty) {
+            return *known;
+        }
+        let mut seen = HashSet::new();
+        let mut pending = vec![ty];
+        let mut found = false;
+        while let Some(current) = pending.pop() {
+            if !seen.insert(current) {
+                continue;
+            }
+            if resources.contains(&current) || self.known.get(&current) == Some(&true) {
+                found = true;
+                break;
+            }
+            if self.known.contains_key(&current) {
+                continue;
+            }
+            match types.get(current) {
+                Ty::Named { .. } => pending.extend(defined(current).filter(|definition| *definition != current)),
+                Ty::Array { element, .. } | Ty::Waveform(element) | Ty::Queue(element) | Ty::Ref(element) => pending.push(*element),
+                Ty::Struct(fields) => pending.extend(fields.iter().map(|(_, field)| *field)),
+                Ty::Enum(variants) => pending.extend(variants.iter().flat_map(|variant| variant.values.iter().copied())),
+                _ => {}
+            }
+        }
+        self.known.insert(ty, found);
+        found
+    }
 }
 
 /// A function by its library, as `check` numbers them (`Checked::libraries`), and its name.
@@ -85,6 +139,9 @@ pub struct Function {
     /// Its panel (spec 10), by [`ElementId`], in the order of the section.
     pub elements: Vec<Element>,
     pub body: Body,
+    /// Marked `atomic` in the manifest of its library (spec 8.1, 0.5.0): a call holds the resources it receives for its whole
+    /// body. Only a function with a region.
+    pub atomic: bool,
 }
 
 /// An input or an output of a signature.
@@ -216,6 +273,9 @@ pub struct Node {
     pub name: Name,
     /// What an error on its `err` input does (`docs/ir.md`, section 5).
     pub skip: Skip,
+    /// Of a node that calls a function, the inputs whose type is or holds a resource (spec 8.1, 0.5.0), in increasing order:
+    /// where the locks of `atomic` functions are looked for (`docs/ir.md`, section 5). Empty on any other node.
+    pub holds: Vec<u32>,
 }
 
 /// A value, defined once: by an argument of its region, or by an output of one of its nodes.

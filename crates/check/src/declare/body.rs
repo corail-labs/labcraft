@@ -332,6 +332,7 @@ impl<'a> Pass<'a> {
         let known_libraries =
             loaded.iter().filter(|library| library.checked && !library.name.is_empty()).map(|library| library.name.as_str()).collect();
         let mut context = Context { declared, primitives, callables: HashMap::new(), facts, known_libraries };
+        self.judge_atomic(declared, &mut context);
         let mut all = Vec::with_capacity(loaded.len());
         for (library, source) in loaded.iter().enumerate() {
             let mut resolved = Vec::with_capacity(source.files.len());
@@ -400,6 +401,63 @@ impl<'a> Pass<'a> {
         }
         self.judge_blocks(declared, &all);
         all
+    }
+
+    /// What the manifests say of `atomic` (spec 8.1), which only the types can judge: it marks a function of its library
+    /// written in LabCraft that receives a resource, and anything else is `LC0105`. The manifest of a user library that
+    /// could not be read is `LC0105` in a library that has such a function, which it may mark, and `LC0106` elsewhere
+    /// (cli.md 3; decision of the owner, 2026-11-29).
+    fn judge_atomic(&mut self, declared: &[DeclaredLibrary], context: &mut Context<'_, 'a>) {
+        let loaded = self.loaded;
+        for (library, source) in loaded.iter().enumerate() {
+            let Some(found) = declared.get(library) else { continue };
+            // A file that did not read has its own diagnostic, and may hold the function named here.
+            if found.broken || (source.manifest.atomic.is_empty() && source.manifest.lost.is_none()) {
+                continue;
+            }
+            let path = crate::manifest::shown(&source.shown);
+            let mut said = Vec::new();
+            for text in &source.manifest.atomic {
+                let function = self.names.find(&normalize(text)).and_then(|name| found.functions.get(&name));
+                let why = match function {
+                    None => "is no function of it",
+                    Some(function) if function.external => "is a native function, whose library says what its calls guarantee",
+                    Some(function) if function.faulty || self.receives_a_resource(context, function) => continue,
+                    Some(_) => "receives no resource",
+                };
+                let message = format!(
+                    "`atomic` can only mark a function of this library written in LabCraft that receives a resource, and `{}` {why} (spec 8.1)",
+                    cut_text(text)
+                );
+                said.push(Diagnostic::new(Code::Lc0105, message, path.as_str()));
+            }
+            if let Some(lost) = &source.manifest.lost {
+                let atomic_able =
+                    found.functions.values().any(|function| !function.external && !function.faulty && self.receives_a_resource(context, function));
+                let diagnostic = if atomic_able {
+                    let message =
+                        format!("{lost}; this library has a function written in LabCraft that receives a resource, which it may mark `atomic`");
+                    Diagnostic::new(Code::Lc0105, message, path.as_str())
+                } else {
+                    let message = format!("{lost}; neither its `always`, nor its `atomic`, nor its `resources`, nor its `[mask]` is read");
+                    Diagnostic::new(Code::Lc0106, message, path.as_str())
+                };
+                // A dependency says its errors, not its warnings (cli.md 3).
+                if source.checked || atomic_able {
+                    said.push(diagnostic);
+                }
+            }
+            if let Some(report) = self.reports.get_mut(library) {
+                for diagnostic in said {
+                    report.push(diagnostic);
+                }
+            }
+        }
+    }
+
+    /// Whether an input of the function is or holds a resource (spec 8.1).
+    fn receives_a_resource(&self, context: &mut Context<'_, 'a>, function: &DeclaredFunction) -> bool {
+        function.params.iter().any(|param| flow::holds_resource(self, context, param.ty))
     }
 
     /// Gives the library the report of the bodies of the dependencies for one body, and returns its own: one report for all of

@@ -50,7 +50,9 @@ impl Reach {
         };
         self.functions.iter().chain(&self.types).any(|file| {
             let counts = checked.counts_of(*file as usize);
-            if counts.errors > 0 {
+            // An error in the manifest of its library too: the run would go on without its `always` or its `atomic` (cli.md 3).
+            let library = checked.files.get(*file as usize).and_then(|file| checked.libraries.get(file.library as usize));
+            if counts.errors > 0 || library.is_some_and(|library| library.manifest_refused) {
                 return true;
             }
             let Some(reached) = checked.files.get(*file as usize).filter(|_| deny_warnings) else { return false };

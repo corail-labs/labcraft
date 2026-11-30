@@ -1,0 +1,10 @@
+# A multimeter that takes 10 ms for each command and measures a voltage, without noise.
+[[visa.instrument]]
+resource = "SIM::DMM0"
+latency_ms = 10
+
+[visa.instrument.measure]
+"MEAS:VOLT:DC?" = "voltage"
+
+[visa.instrument.quantity.voltage]
+value = 230.0

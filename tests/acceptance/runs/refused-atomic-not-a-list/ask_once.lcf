@@ -1,0 +1,13 @@
+labcraft 1
+
+use meter
+use visa
+
+/// Opens the multimeter, sends one query through `meter.ask`, and closes it.
+fn ask_once(err: error = none) -> (text: string, err: error) {
+    s, e1 = visa.open("SIM::DMM0", timeout: 2 s, err: err)
+    t, s1, e2 = meter.ask(s, "MEAS:VOLT:DC?", err: e1)
+    e3 = visa.close(s1, err: e2)
+    text = t
+    err = e3
+}
