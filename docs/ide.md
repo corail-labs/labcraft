@@ -462,8 +462,19 @@ A chat panel inside the window, and a visible pointer of the agent, are left for
   undoes the last step of the project. `Problems` and `Run` follow that window; the inspector of the window of the
   project stays on its function. Each window shows the values of the last run of its function.
 - **Every function in its window**, a mode that detaches every tab, the new ones too, is planned: shown in the top bar,
-  beside the button of the theme, since it changes the interface and not one function, and in `View`, with its card, until the windows of the system that `craft-ui` opens have their place in the
-  taskbar, minimize and maximize (craft-libs#1903).
+  beside the button of the theme, since it changes the interface and not one function, and in `View`, with its card,
+  until the windows of the system that the IDE opens have their place in the taskbar, minimize and maximize
+  (craft-libs#1903). *(proposed)* (decisions of the owner, 2026-11-30, #445): that comes first, a detached window
+  becoming a real window of the system once the IDE takes `craft-libs` from a fork (#185, step 4); then the mode is
+  built, a setting of the user, off by default, a key of [commands.md](commands.md) 9.7 added when it is built.
+- **With several windows** *(proposed)* (decisions of the owner, 2026-11-30 and 2026-12-01, #445): the agent stays with
+  the window of the project (sections 2 and 8); each window, the window of the project included, has its own inspector,
+  for its own selection. The history of Back and Forward (section 3) is the project's, one for all its windows: a jump
+  made in a detached window opens the function as a double click does, and Back brings the window it came from to the
+  front, or the window of the project when that one is closed.
+- **`Panel` beside `Diagram`** *(proposed)* (decision of the owner, 2026-11-30, #445): the front panel of a function
+  (M3) and its diagram, side by side, are a split of its tab, as `Text` and `Diagram` are (section 3), in a tab or in
+  a detached window. Two windows for one function come only if users ask for them again.
 - On the web there is one window of the browser: a detached tab becomes a panel floating in it.
 
 ## 10. Start, new and open
