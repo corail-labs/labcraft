@@ -1244,8 +1244,10 @@ fn structure_shapes(
             };
             let tabs = if in_tabs {
                 let captions: Vec<&str> = node.bodies.iter().filter_map(|&index| graph.bodies.get(index)).map(|body| body.caption.as_str()).collect();
-                // At the bottom of their row: a gap under the band, of `tabs.row` less `tabs.height`.
-                let row = (at.x + style::label_start(), at.y - over + style::frame_header() + style::tab_row() - style::tab_height());
+                // At the bottom of their row: a gap under the band, of `tabs.row` less `tabs.height`, none when a tab is
+                // higher than its row (each value is set alone, notation 10).
+                let gap = (style::tab_row() - style::tab_height()).max(0);
+                let row = (at.x + style::label_start(), at.y - over + style::frame_header() + gap);
                 // A line across the frame under the tabs: the arm shown starts below it, and its tab opens onto it.
                 shapes.push(divider(row.1 + style::tab_height()));
                 tab_row(&captions, row, width - 2 * style::label_start(), stroke, frame_fill(depth))

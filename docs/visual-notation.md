@@ -1241,7 +1241,7 @@ chain crosses the frame in a straight line (2.1).
   points at where it started, 8 long and 10 wide (2 and 2.5 times its width), a gap of 4 (its width) before the start:
   one mark, large enough to read at the zoom where the line is a few pixels wide, and the corner stays round; a
   `match` or a `handle` a line of `frame.choice_edge` (2), so that a node (1), a choice (2) and a loop (4 and its head)
-  never look alike. The head stands 3 above the box, as a terminal straddles an edge. The frame of the function keeps
+  never look alike. The head stands 5 above the top of the box, 3 beyond the outside of its line, as a terminal straddles an edge. The frame of the function keeps
   a plain line of 1, with no band.
 
 - **Names of the terminals of a frame** (of the function, of a loop, of a branch): inside, by their terminal. A wire
@@ -1316,7 +1316,8 @@ chain crosses the frame in a straight line (2.1).
   branch moves nothing around it. A tab bar in the header lists the branches (`true`, `false`;
   `Init`, `WaitDut` …, the variant alone (3.3); `_` is written `other`). A branch with several patterns is one
   tab, which lists them (`1, other`). The displayed branch is highlighted. *(proposed)* The tabs stand at the bottom
-  of a row of 24 under the header, each 20 high and 4 apart, so 4 under the band, from where the header starts (its
+  of a row of 24 under the header, each 20 high and 4 apart, so 4 under the band (none if a tab is set higher than its
+  row), from where the header starts (its
   mark, 5), above a line in `frame.divider` across the frame at the bottom of the tabs: the tab of the branch shown open at the bottom onto the
   branch, in the fill of the frame and outlined like the frame, so that it reads as the top of the branch below it; the
   others outlined with `frame.divider`, their text in `ink.muted` (decided by the owner on mock-ups, 2026-12-01). The
@@ -1324,8 +1325,8 @@ chain crosses the frame in a straight line (2.1).
   hold in it, a **selector** stands for them, `‹ WaitDut ▾ 2/5 ›`: its two steps as wide as a tab is high, and a
   title of 13 cells at least, 134.27 with the values of section 10, which is all the tabs can widen the frame; `‹` and `›` show the
   branch before and after, round, and a click on the title lists the branches to choose one *(proposed)*. The
-  title of the selector stays filled with `tab.fill`. A branch has no title of its own in tabs, and starts 8 under the
-  tabs; all the branches start from one corner, moved down so that their error chains meet on one line: the frame is
+  title of the selector stays filled with `tab.fill`. A branch has no title of its own in tabs, and its frame starts `frame.pad` (16) under
+  the tabs; all the branches start from one corner, moved down so that their error chains meet on one line: the frame is
   as high as the lowest.
   For a structure in tabs, the zone that takes the structure (2.6) ends at the bottom of the tabs; under them, down to
   the edge of the frame, is the canvas of the arm shown (decided 2026-11-25).

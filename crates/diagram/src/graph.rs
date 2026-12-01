@@ -159,7 +159,7 @@ pub struct Structure {
     pub header: String,
     /// `continue_on_error`, a badge in the header (notation 5.1).
     pub badge: Option<&'static str>,
-    /// `for parallel`: a double frame (notation 5.1).
+    /// `for parallel`: the mark `⇉` (notation 5.1).
     pub parallel: bool,
     /// For each input of the node, its terminals on the left of its bodies (a register, an `in`, a notch), as the
     /// index of the body among the node's bodies and the index of the terminal: only the bodies that have one, so that

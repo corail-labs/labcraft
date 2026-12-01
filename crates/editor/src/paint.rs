@@ -328,7 +328,6 @@ fn geometry(shape: &Shape, theme: Theme, step: f32) -> Vec<Painted2> {
             vec![Painted2::Path(PathShape { points, closed: *closed, fill, stroke: PathStroke::from(stroke) })]
         }
         Shape::Wire { points, style } => wire(points, style, theme, step),
-        // Painted with its tessellator, its arrows being concave (`Painted::of`).
         Shape::Text { .. } | Shape::Icon { .. } | Shape::Outline { .. } => Vec::new(),
     }
 }
