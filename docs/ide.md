@@ -96,10 +96,10 @@ is `Inspector`; `◌` marks a Planned entry, greyed (`Targets` on the left, `Age
   window, over the Agent Client Protocol (ACP, section 13), its card linking to #445; today an agent attaches over MCP,
   "Connect an AI agent" (section 8). A click on the icon shown folds the right area, as on the left; "…" as on the
   left. The `Inspector` toggle of the toolbar of a tab (section 3) stays only in a detached window (section 9).
-- **The top bar** gains three toggles, after the field of the command palette: the left area, the bottom area and the
-  right area, each folded or shown. Its colour is the background of the window, as the two bars of icons, with no line
-  under it, at the edge of the bars or between their groups: only the panels stand out of the background. It is a token
-  of the look, in each look and theme.
+- **The top bar** gains two arrows, Back and Forward, before the field of the command palette (section 3), and three
+  toggles after it: the left area, the bottom area and the right area, each folded or shown. Its colour is the
+  background of the window, as the two bars of icons, with no line under it, at the edge of the bars or between their
+  groups: only the panels stand out of the background. It is a token of the look, in each look and theme.
 - **The status bar** gains on its right, before color by type, what a run of the function would use (as the `Run` panel
   chooses, section 4): `Simulation`, `No simulation`, or `Real hardware` ([io.md](io.md) 9), only the last tinted; a
   click shows the `Run` panel. Its middle shows the last step and its author, and gives way to the help on the
@@ -145,6 +145,36 @@ panels fold first.
 A tab shows one function, or one type (below). A double click on a call, on a file of `Project`, or `Open` in the command palette opens it.
 A single click on a file opens it as a **preview**: its title in italics, replaced by the next preview, kept when the
 user edits it or double-clicks its title. Preview tabs are a setting of the user, on by default.
+
+**Closing tabs and moving between them** *(proposed)* (decisions of the owner, 2026-11-30 and 2026-12-01, #445):
+
+- **The menu of a tab**, a right click on its title: Close (Ctrl+W), Close Others, Close to the Right, Close All. Each
+  closes the tabs as Ctrl+W closes one; the tabs of the detached windows are not among them.
+- **Ctrl+Tab** goes through the tabs in the order of their use, the last used first, the functions of the detached
+  windows among them (section 9); it is Control on macOS too, where Cmd+Tab belongs to the system. While Ctrl is held,
+  a list of them shows, each with its icon and its library; each Tab moves down it, Shift+Tab up, and releasing Ctrl
+  opens the one chosen, bringing its window to the front when it has one; Ctrl+Shift+Tab opens the list at its bottom.
+  Escape closes the list and changes nothing.
+- **Breadcrumbs**, a line under the toolbar of each tab and of each detached window: the library, the function, then
+  the structures and the arms that hold the node selected, down to that node, each part with its icon (the folder of
+  `Project`, the icon of the function, the icon of the structure, the arm by its label as the selector of the
+  structure shows it). A click on a part lists its neighbours: the libraries of the project, the functions of that
+  library, the arms of that structure, the nodes of that frame; one chosen opens or is selected, as a click in
+  `Project` or on the canvas does. With nothing selected, the line ends at the function; with several nodes or a wire,
+  at the frame that holds them. The tab of a type has the library and the type.
+- **Back and Forward** (Alt+Left, Alt+Right, and the arrows of the top bar, section 2) go through the jumps that took
+  the user from a function to another, and the function and the selection where each started: a double click on a
+  call, "Go to definition" (F12, section 7), a function chosen with Ctrl+P (section 5), a click in `Problems`, a
+  function chosen from the list of a breadcrumb. A click on the title of a tab, Ctrl+Tab, or a node chosen in the same
+  function, is not a jump. A jump back to a tab that was closed opens its function again; the history follows a
+  rename, as the tabs do, and skips a function that no longer exists. It is kept for the session, never written. On
+  the web, where the browser keeps these keys, the arrows of the top bar remain. On the canvas, these keys extended
+  the selection upstream and downstream: that moves to Shift+Alt+Left and Shift+Alt+Right (notation 2.6).
+- **Keys are shown for the platform**: ⇧⌘P on macOS, Ctrl+Shift+P elsewhere, in the menus, the command palette and
+  the tooltips, from the one description of the keys (`craft-keymap`; notation 2.6, Cmd for Ctrl and Option for Alt).
+
+Close is `view.close_function` ([commands.md](commands.md) 6.7). Close Others, Close to the Right, Close All, Back,
+Forward and the choice of a part of the breadcrumbs are added to 6.7 as commands when they are built.
 
 **The tab of a type** (#360) shows the `.lct` of one type, named after the type, in the view `Text` alone: no
 `Diagram`, no `Block`, no split. It opens as a function opens: from its line in `Project` (a single click as a preview,
@@ -284,6 +314,20 @@ label, with its key, searched as quick insertion searches; Enter runs it, and a 
 them in a small form. Typed as an id followed by a JSON object, `node.add {"call": "core.ge"}`, it runs that command
 with those parameters, and a badge says whether the object is valid before Enter. The commands that the user cannot
 run now are listed, greyed, with the reason; the planned entries (section 6) are listed too.
+
+**Ctrl+P** *(proposed)* (decisions of the owner, 2026-11-30 and 2026-12-01, #445) opens the same field, as one
+palette whose first character chooses what it lists, as in VS Code. Ctrl+Shift+P, F1 and a click on the field of the
+top bar open it with `>` typed, so that they still list the commands:
+
+| Typed first | Lists | Enter |
+|---|---|---|
+| nothing | the functions and the types of the project and of its libraries, by their name or their file, the recent first | opens it in its tab, a jump (section 3) |
+| `>` | the commands; `>` followed by an id and a JSON object runs that command, as this section says above | runs it, as this section says above |
+| `@` | the nodes of the diagram shown, by their name, their label or the function they call | selects the node and brings it into view |
+| `:` | a line of the `Text` view of the function shown, by its number | opens `Text` on that line |
+
+Backspace over the first character goes back to the list of the project. Each list is searched as quick insertion
+searches (notation 2.6).
 
 ## 6. Workspaces and what is planned
 

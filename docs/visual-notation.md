@@ -612,14 +612,17 @@ in progress writes nothing (2.4).
 | Ctrl+Z; Ctrl+Y, Ctrl+Shift+Z | Undo; redo ([commands.md](commands.md), 9.1) |
 | Ctrl+A | Selects every node of the frame that holds the focus |
 | Shift+Alt+F | Arrange (2.4): the selection, or the whole function when nothing is selected, as Format Document in VS Code |
-| Alt+Left, Alt+Right | Adds to the selection what feeds it (upstream) or what it feeds (downstream), one level per press; Shift with it, every level |
+| Shift+Alt+Left, Shift+Alt+Right | *(proposed)* Adds to the selection what feeds it (upstream) or what it feeds (downstream), one level per press; Ctrl+Shift+Alt with them, every level. Built on Alt+Left and Alt+Right, Shift with them for every level, until Back and Forward take Alt+Left and Alt+Right ([ide.md](ide.md) 3). Shift+Alt changes meaning, from every level to one: an exception to the rule above, decided by the owner, so that Alt+arrows mean Back and Forward as in the IDEs its users know (2026-11-30, #445) |
+| Ctrl+P | The palette of the project: functions, types and files; `>` commands, `@` nodes, `:` a line ([ide.md](ide.md) 5) *(proposed)* |
+| Ctrl+Tab, Ctrl+Shift+Tab | The tabs in the order of their use, Control on macOS too ([ide.md](ide.md) 3) *(proposed)* |
 | F8, Shift+F8 | Moves the focus to the next or the previous diagnostic, on what it names (2.5) |
 | Escape | Cancels the gesture in progress; otherwise goes up one level (a terminal to its node, a node inside a structure to that structure); otherwise clears the selection |
 | Tab, the arrows, Enter, W, Ctrl+arrows | Moving around and wiring without a pointer (below) |
 
 Shift+[ and Shift+] were set aside for upstream and downstream: on an AZERTY keyboard, `[` and `]` need AltGr.
-The editor of M1 is the desktop application; in a browser, some of these keys (Ctrl+Shift+P in Firefox, Alt+Left for
-Back, Ctrl+D for a bookmark, Alt and a letter) belong to the browser, and F1 is there for the palette.
+The editor of M1 is the desktop application; in a browser, some of these keys (Ctrl+Shift+P in Firefox, Alt+Left and
+Alt+Right for Back and Forward, Ctrl+P to print, Ctrl+Tab between the tabs of the browser, Ctrl+D for a bookmark, Alt
+and a letter) belong to the browser, and F1 is there for the palette, the arrows of the top bar for Back and Forward.
 
 **A field in place** writes on Enter, and on a click elsewhere: what was typed is never lost; Escape writes nothing. A command that refuses leaves the field open with its text, a border in `mark.invalid` and the message under it (decisions of the owner, 2026-11-17). Enter on a text unchanged writes nothing. The field of a template shows it
 between its quotes, which the IDE writes back, a `"` typed escaped; a label is unique among the labels (R-17), and may
