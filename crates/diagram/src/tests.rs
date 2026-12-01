@@ -1654,16 +1654,12 @@ fn in_tabs_the_arms_lie_on_one_another_in_a_frame_as_large_as_the_largest() {
     let frame = &tabs.placed[structure];
     assert!(tabs.tabs.windows(2).all(|pair| pair[0].y == pair[1].y && pair[0].x + pair[0].width < pair[1].x));
     assert!(tabs.tabs.iter().all(|tab| tab.x > frame.x && tab.x + tab.width < frame.x + frame.width));
-    // Each arm its box, all from one corner, and the frame holds the largest; the nodes of the second arm are within it.
-    let boxes: Vec<(i64, i64, i64, i64)> = tabs
-        .groups
-        .iter()
-        .filter(|group| group.arm.is_some())
-        .map(|group| match group.shapes.first() {
-            Some(Shape::Rect { x, y, width, height, .. }) => (*x, *y, *width, *height),
-            other => panic!("{other:?}"),
-        })
-        .collect();
+    // One wall: an arm draws no box (notation 5.2). Each arm its place, all from one corner, and the frame holds the
+    // largest; the nodes of the second arm are within it.
+    assert!(
+        tabs.groups.iter().filter(|group| group.arm.is_some()).all(|group| group.shapes.iter().all(|shape| !matches!(shape, Shape::Rect { .. })))
+    );
+    let boxes: Vec<(i64, i64, i64, i64)> = frame.holds.iter().map(|&body| tabs.bodies[body].frame).collect();
     assert_eq!(boxes.len(), 3);
     assert!(boxes.iter().all(|&(x, y, width, _)| (x, y, width) == (boxes[0].0, boxes[0].1, boxes[0].2)));
     let deepest = boxes.iter().map(|&(_, y, _, height)| y + height).max().unwrap();
@@ -1831,7 +1827,8 @@ fn the_frame_of_the_function_has_no_fill_and_its_wires_leave_the_centre_of_its_t
     // `y` on the right, from where its route ends to the half terminal and its outline.
     let ground = ground_of("y");
     assert_eq!((ground.token, ground.x + ground.width), ("canvas.fill", left + width - 400));
-    // The terminals of the arms of a `match`, two levels down, on the fill of their frames.
+    // The terminals of the arms of a `match`, one level down: an arm has no box, it is on the fill of the frame of its
+    // `match` (notation 5.2).
     let arms = drawn_with(&ViewState::default());
     let tokens: std::collections::BTreeSet<&str> = arms
         .groups
@@ -1843,7 +1840,7 @@ fn the_frame_of_the_function_has_no_fill_and_its_wires_leave_the_centre_of_its_t
             _ => None,
         })
         .collect();
-    assert_eq!(tokens.into_iter().collect::<Vec<_>>(), ["frame.fill.2"]);
+    assert_eq!(tokens.into_iter().collect::<Vec<_>>(), ["frame.fill.1"]);
 }
 
 /// Notation 5.2: the number of arms never sets the width of the frame. Nine arms that each yield a constant: their row of
@@ -2122,10 +2119,10 @@ fn header_of(shapes: &[Shape]) -> (i64, i64, Vec<(usize, &'static str)>) {
     (*frame, title, marks)
 }
 
-/// Each structure shows the mark of its family before its title, in the color of its frame, and the title follows it:
-/// 12 from the edge (`place.label_start`), a mark of 12 (`frame.mark`) and a gap of 4 (`node.padding`), 28 in all. A
-/// return arc of 16 points and its head of 3; a stem of 2 and a bracket of 4; two arrows of a line and a head each. The
-/// frame of the function has no mark, its title at 12 (notation 5, 10).
+/// Each structure but a loop shows the mark of its family before its title, in the color of its frame, and the title
+/// follows it: 12 from the edge (`place.label_start`), a mark of 12 (`frame.mark`) and a gap of 4 (`node.padding`), 28
+/// in all. A stem of 2 and a bracket of 4; two arrows of a line and a head each. A `loop` or a `for` has none, its edge
+/// says it, and its title is at 12, as that of the frame of the function (notation 5, 10).
 #[test]
 fn a_structure_shows_the_mark_of_its_family_before_its_title() {
     let main = "labcraft 1\n\nuse core\n\nfn main(xs: [f64], s: bool, err: error = none) -> (ys: [f64], z: f64, w: bool, v: f64, err: error) {\n    ys = for parallel x in xs {\n        y = core.neg(x)\n        collect y\n    }\n    z = match s {\n        true => yield 1.0\n        false => yield 2.0\n    }\n    w = loop carry a = s {\n        next a = a\n        until a\n    }\n    v, e2 = core.div(1.0, 2.0, err)\n    k = handle e2 {\n        ok => yield 0.0\n        _ => yield 1.0\n    }\n    err = none\n}\n";
@@ -2133,26 +2130,128 @@ fn a_structure_shows_the_mark_of_its_family_before_its_title() {
     let Drawn::Drawing(drawing) = draw(&checked, index_of(&checked, "main.lcf"), &names, &ViewState::default(), &DiagramLimits::default()) else {
         panic!("{:?}", checked.report.diagnostics())
     };
-    for (node, marks) in [
-        ("ys", vec![(2, "frame.stroke"), (3, "frame.stroke"), (2, "frame.stroke"), (3, "frame.stroke")]),
-        ("z", vec![(2, "frame.stroke"), (4, "frame.stroke")]),
-        ("w", vec![(16, "frame.stroke"), (3, "frame.stroke")]),
-        ("k", vec![(2, "wire.error"), (4, "wire.error")]),
+    for (node, start, marks) in [
+        ("ys", 2800, vec![(2, "frame.stroke"), (3, "frame.stroke"), (2, "frame.stroke"), (3, "frame.stroke")]),
+        ("z", 2800, vec![(2, "frame.stroke"), (4, "frame.stroke")]),
+        ("w", 1200, Vec::new()),
+        ("k", 2800, vec![(2, "wire.error"), (4, "wire.error")]),
     ] {
         let group = drawing.groups.iter().find(|group| group.node == node && group.arm.is_none()).unwrap();
         let (frame, title, found) = header_of(&group.shapes);
-        assert_eq!(title - frame, 2800, "{node}");
+        assert_eq!(title - frame, start, "{node}");
         assert_eq!(found, marks, "{node}");
     }
     let (frame, title, found) = header_of(&drawing.loose);
     assert_eq!((title - frame, found), (1200, Vec::new()));
 }
 
-/// The mark widens the header that sets the width of a frame: `loop` (4 cells at 10, 24.08) and its badge
-/// `continue_on_error` (8, then 17 cells at 10, 102.35, and 4 on each side), after 12, the mark and its gap (16), and
-/// before 12: 182.43, 184 on the grid of 8 (without the mark, 166.43 and 168).
+/// Notation 5 (#462): every structure has a band under its header, `frame.band` and `frame.band.error` for a `handle`,
+/// and the edge of its family: a loop the snake, one open line of 4 in `frame.stroke` and its head filled in it, and no
+/// mark but for `for parallel` (`⇉`, two lines and two heads of 1.5); a `match` or a `handle` a line of 2, in
+/// `wire.error` for a `handle`, and its mark (two lines of 1.5); corners of 6 (notation 10). Unfolded, a `match` of two
+/// arms draws one line across it in `frame.divider`, and no box for an arm. The frame of the function keeps a line of 1
+/// and no band.
 #[test]
-fn the_mark_widens_the_header_of_a_frame() {
+fn a_structure_has_a_band_and_the_edge_of_its_family() {
+    let main = "labcraft 1\n\nuse core\n\nfn main(xs: [f64], s: bool, err: error = none) -> (ys: [f64], z: f64, w: bool, v: f64, err: error) {\n    ys = for parallel x in xs {\n        y = core.neg(x)\n        collect y\n    }\n    z = match s {\n        true => yield 1.0\n        false => yield 2.0\n    }\n    w = loop carry a = s {\n        next a = a\n        until a\n    }\n    v, e2 = core.div(1.0, 2.0, err)\n    k = handle e2 {\n        ok => yield 0.0\n        _ => yield 1.0\n    }\n    err = none\n}\n";
+    let (checked, names) = checked(&[("main.lcf", main)]);
+    let Drawn::Drawing(drawing) = draw(&checked, index_of(&checked, "main.lcf"), &names, &ViewState::default(), &DiagramLimits::default()) else {
+        panic!("{:?}", checked.report.diagnostics())
+    };
+    let shapes_of = |node: &str| &drawing.groups.iter().find(|group| group.node == node && group.arm.is_none()).unwrap().shapes;
+    // (node, band, edge: Ok(the lines of its mark) for a loop, else the stroke of a line of 2, lines of its mark)
+    for (node, band, edge, marks) in [
+        ("ys", "frame.band", Ok(()), 4),
+        ("w", "frame.band", Ok(()), 0),
+        ("z", "frame.band", Err("frame.stroke"), 2),
+        ("k", "frame.band.error", Err("wire.error"), 2),
+    ] {
+        let shapes = shapes_of(node);
+        let bands = shapes.iter().filter(|shape| matches!(shape, Shape::Rect { paint, .. } if paint.fill_token() == Some(band))).count();
+        assert_eq!(bands, 2, "{node}");
+        let snakes = shapes.iter().filter(|shape| matches!(shape, Shape::Poly { closed: false, paint, .. } if paint.width == 400)).count();
+        let heads = shapes
+            .iter()
+            .filter(|shape| matches!(shape, Shape::Poly { closed: true, points, paint } if points.len() == 3 && paint.fill_token() == Some("frame.stroke")))
+            .count();
+        let lines: Vec<(i64, i64, &str)> = shapes
+            .iter()
+            .filter_map(|shape| match shape {
+                Shape::Rect { radius, paint, .. } if paint.fill.is_none() => Some((*radius, paint.width, paint.stroke_token().unwrap())),
+                _ => None,
+            })
+            .collect();
+        let mark = shapes.iter().filter(|shape| matches!(shape, Shape::Poly { paint, .. } if paint.width == 150)).count();
+        assert_eq!(mark, marks, "{node}");
+        match edge {
+            Ok(()) => {
+                assert_eq!((snakes, heads), (1, 1), "{node}");
+                assert!(lines.is_empty(), "{node}");
+            }
+            Err(stroke) => {
+                assert_eq!((snakes, heads), (0, 0), "{node}");
+                assert_eq!(lines, [(600, 200, stroke)], "{node}");
+            }
+        }
+    }
+    let dividers = |node: &str| {
+        shapes_of(node).iter().filter(|shape| matches!(shape, Shape::Poly { paint, .. } if paint.stroke_token() == Some("frame.divider"))).count()
+    };
+    assert_eq!((dividers("z"), dividers("k")), (1, 1));
+    assert!(
+        drawing.groups.iter().filter(|group| group.arm.is_some()).all(|group| group.shapes.iter().all(|shape| !matches!(shape, Shape::Rect { .. })))
+    );
+    assert!(matches!(drawing.loose.first(), Some(Shape::Rect { radius: 200, paint, .. }) if paint.width == 100 && paint.fill.is_none()));
+    assert!(drawing.loose.iter().all(|shape| !matches!(shape, Shape::Rect { paint, .. } if paint.fill_token() == Some("frame.band"))));
+}
+
+/// The snake of a loop (notation 5.1), worked out by hand for a box of 100 by 60 with corners of 6 and a line of 4: it
+/// starts on the top at 24 (the corner 6, then 6, the head 8 and the gap 4), goes round clockwise, each corner by three
+/// points of its arc at 22.5, 45 and 67.5 degrees (6 times 0.383, 0.707 and 0.924 is 2.29, 4.24 and 5.54, in whole
+/// hundredths), and stops at 12, where its head starts: 8 long to 20, 10 wide.
+#[test]
+fn a_loop_is_a_snake_that_bites_its_tail() {
+    let frame = crate::place::FrameAt { x: 0, y: 0, width: 10000, height: 6000, ..crate::place::FrameAt::default() };
+    let shapes = crate::snake(&frame, "frame.stroke");
+    let [Shape::Poly { points, closed: false, paint }, Shape::Poly { points: head, closed: true, paint: fill }] = shapes.as_slice() else {
+        panic!("{shapes:?}")
+    };
+    assert_eq!((paint.width, paint.stroke_token(), fill.fill_token()), (400, Some("frame.stroke"), Some("frame.stroke")));
+    assert_eq!(
+        points,
+        &[
+            (2400, 0),
+            (9400, 0),
+            (9629, 46),
+            (9824, 176),
+            (9954, 371),
+            (10000, 600),
+            (10000, 5400),
+            (9954, 5629),
+            (9824, 5824),
+            (9629, 5954),
+            (9400, 6000),
+            (600, 6000),
+            (371, 5954),
+            (176, 5824),
+            (46, 5629),
+            (0, 5400),
+            (0, 600),
+            (46, 371),
+            (176, 176),
+            (371, 46),
+            (600, 0),
+            (1200, 0),
+        ]
+    );
+    assert_eq!(head, &[(2000, 0), (1200, 500), (1200, -500)]);
+}
+
+/// A `loop` has no mark, its edge says it (notation 5): the header that sets the width of its frame is `loop` (4 cells
+/// at 10, 24.08) and its badge `continue_on_error` (8, then 17 cells at 10, 102.35, and 4 on each side), after 12 and
+/// before 12: 166.43, 168 on the grid of 8 (with the mark of a `for parallel` and its gap, 16 more).
+#[test]
+fn a_loop_has_no_mark_before_its_title() {
     let main = "labcraft 1\n\nfn main(s: bool) -> (z: bool) {\n    z = loop continue_on_error carry a = s {\n        next a = a\n        until a\n    }\n}\n";
     let (checked, names) = checked(&[("main.lcf", main)]);
     let Drawn::Drawing(drawing) = draw(&checked, index_of(&checked, "main.lcf"), &names, &ViewState::default(), &DiagramLimits::default()) else {
@@ -2160,7 +2259,7 @@ fn the_mark_widens_the_header_of_a_frame() {
     };
     let group = drawing.groups.iter().find(|group| group.node == "z").unwrap();
     let Some(Shape::Rect { width, .. }) = group.shapes.first() else { panic!() };
-    assert_eq!(*width, 18_400);
+    assert_eq!(*width, 16_800);
 }
 
 /// The corners of a polyline, worked by hand from notation 4.1: radius 6 (600 hundredths) at most, half of a short side at

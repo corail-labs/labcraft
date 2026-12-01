@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 574 648" width="574" height="648" font-family="Hack, DejaVu Sans Mono, Menlo, monospace" data-schema="labcraft-diagram/1" data-function="masks">
 <style>
-svg { --canvas-fill: #F7F7F5; --canvas-grid: #E6E6E2; --node-fill: #FFFFFF; --node-stroke: #777D88; --node-title: #1F2328; --node-active: #15803D; --node-divider: #E1E3E6; --frame-fill-1: #F0F1F3; --frame-fill-2: #E9EBEE; --frame-fill-3: #E2E5E9; --frame-fill-4: #DBDFE4; --frame-stroke: #777D88; --frame-divider: #C9CDD2; --wire-data: #3D4148; --wire-resource: #1A63A4; --wire-error: #AD3A0B; --wire-order: #5C6168; --mark-coercion: #752FEC; --mark-invalid: #BD1E1E; --coercion-fill: #F1EAFE; --ink-muted: #5D6168; --ink-faint: #5D6168; --pill-fill: #F0F1F3; --pill-stroke: #777D88; --pill-text: #3D4148; --probe-fill: #FFF7D6; --probe-stroke: #777D88; --badge-fill: #1F2328; --badge-text: #FFFFFF; --tab-fill: #E1E4E8; --band-fill: #E1E4E8; --band-text: #1F2328; --select-stroke: #0E7490; --ink-light: #FFFFFF; --ink-dark: #1F2328; --rgb-64748B-64748B: #64748B; }
-@media (prefers-color-scheme: dark) { svg { --canvas-fill: #16181C; --canvas-grid: #23262B; --node-fill: #20242A; --node-stroke: #7B8390; --node-title: #ECEFF3; --node-active: #4ADE80; --node-divider: #343A43; --frame-fill-1: #1C1F24; --frame-fill-2: #22262C; --frame-fill-3: #282D34; --frame-fill-4: #2E343C; --frame-stroke: #7B8390; --frame-divider: #434A55; --wire-data: #C5CBD3; --wire-resource: #5BA8F0; --wire-error: #FF8F5E; --wire-order: #A3ABB6; --mark-coercion: #B197FC; --mark-invalid: #FF6E6E; --coercion-fill: #2E2646; --ink-muted: #A3ABB6; --ink-faint: #979EAA; --pill-fill: #2B3038; --pill-stroke: #7B8390; --pill-text: #C5CBD3; --probe-fill: #3A3419; --probe-stroke: #7B8390; --badge-fill: #ECEFF3; --badge-text: #16181C; --tab-fill: #2B3038; --band-fill: #2B3038; --band-text: #ECEFF3; --select-stroke: #22D3EE; --ink-light: #FFFFFF; --ink-dark: #1F2328; --rgb-64748B-64748B: #64748B; } }
+svg { --canvas-fill: #F7F7F5; --canvas-grid: #E6E6E2; --node-fill: #FFFFFF; --node-stroke: #777D88; --node-title: #1F2328; --node-active: #15803D; --node-divider: #E1E3E6; --frame-fill-1: #F0F1F3; --frame-fill-2: #E9EBEE; --frame-fill-3: #E2E5E9; --frame-fill-4: #DBDFE4; --frame-stroke: #777D88; --frame-divider: #C9CDD2; --frame-band: #E1E4E8; --frame-band-error: #E7D7D3; --wire-data: #3D4148; --wire-resource: #1A63A4; --wire-error: #AD3A0B; --wire-order: #5C6168; --mark-coercion: #752FEC; --mark-invalid: #BD1E1E; --coercion-fill: #F1EAFE; --ink-muted: #5D6168; --ink-faint: #5D6168; --pill-fill: #F0F1F3; --pill-stroke: #777D88; --pill-text: #3D4148; --probe-fill: #FFF7D6; --probe-stroke: #777D88; --badge-fill: #1F2328; --badge-text: #FFFFFF; --tab-fill: #E1E4E8; --band-fill: #E1E4E8; --band-text: #1F2328; --select-stroke: #0E7490; --ink-light: #FFFFFF; --ink-dark: #1F2328; --rgb-64748B-64748B: #64748B; }
+@media (prefers-color-scheme: dark) { svg { --canvas-fill: #16181C; --canvas-grid: #23262B; --node-fill: #20242A; --node-stroke: #7B8390; --node-title: #ECEFF3; --node-active: #4ADE80; --node-divider: #343A43; --frame-fill-1: #1C1F24; --frame-fill-2: #22262C; --frame-fill-3: #282D34; --frame-fill-4: #2E343C; --frame-stroke: #7B8390; --frame-divider: #434A55; --frame-band: #2B3038; --frame-band-error: #3C2F2C; --wire-data: #C5CBD3; --wire-resource: #5BA8F0; --wire-error: #FF8F5E; --wire-order: #A3ABB6; --mark-coercion: #B197FC; --mark-invalid: #FF6E6E; --coercion-fill: #2E2646; --ink-muted: #A3ABB6; --ink-faint: #979EAA; --pill-fill: #2B3038; --pill-stroke: #7B8390; --pill-text: #C5CBD3; --probe-fill: #3A3419; --probe-stroke: #7B8390; --badge-fill: #ECEFF3; --badge-text: #16181C; --tab-fill: #2B3038; --band-fill: #2B3038; --band-text: #ECEFF3; --select-stroke: #22D3EE; --ink-light: #FFFFFF; --ink-dark: #1F2328; --rgb-64748B-64748B: #64748B; } }
 text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 </style>
 <rect width="574" height="648" style="fill: var(--canvas-fill)"/>
@@ -67,34 +67,36 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <text x="518.92" y="607.65" font-size="10" style="fill: var(--node-title)">word</text>
 </g>
 <g data-node="digit"><title>match byte</title>
-<rect x="299" y="204" width="136" height="248" rx="2" style="fill: var(--frame-fill-1); stroke: var(--frame-stroke); stroke-width: 1"/>
+<rect x="299" y="204" width="136" height="248" rx="6" style="fill: var(--frame-fill-1)"/>
+<rect x="299" y="204" width="136" height="24" rx="6" style="fill: var(--frame-band)"/>
+<rect x="299" y="216" width="136" height="12" style="fill: var(--frame-band)"/>
+<rect x="299" y="204" width="136" height="248" rx="6" style="fill: none; stroke: var(--frame-stroke); stroke-width: 2"/>
 <polyline points="311,216 315.8,216" style="fill: none; stroke: var(--frame-stroke); stroke-width: 1.5"/>
 <polyline points="323,211.2 315.8,211.2 315.8,220.8 323,220.8" style="fill: none; stroke: var(--frame-stroke); stroke-width: 1.5"/>
 <text x="327" y="219.65" font-size="10" style="fill: var(--node-title)">match byte</text>
 <circle cx="299" cy="216" r="3" style="fill: var(--wire-data)"/>
 <circle cx="435" cy="404" r="3" style="fill: var(--wire-data)"/>
+<polyline points="300,340 434,340" style="fill: none; stroke: var(--frame-divider); stroke-width: 1"/>
 <path d="M419 300 L423 300 Q427 300 427 304 L427 400 Q427 404 431 404 L435 404" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
 <path d="M419 404 L435 404" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
 <circle cx="427" cy="404" r="3" style="fill: var(--wire-data)"/>
 </g>
 <g data-arm="0x30..=0x39">
-<rect x="315" y="244" width="104" height="88" rx="2" style="fill: var(--frame-fill-2); stroke: var(--frame-stroke); stroke-width: 1"/>
 <text x="327" y="259.65" font-size="10" style="fill: var(--ink-muted)">0x30..=0x39</text>
 </g>
 <g data-arm="other">
-<rect x="315" y="348" width="104" height="88" rx="2" style="fill: var(--frame-fill-2); stroke: var(--frame-stroke); stroke-width: 1"/>
 <text x="327" y="363.65" font-size="10" style="fill: var(--ink-muted)">other</text>
 </g>
 <g data-arm="0x30..=0x39">
 <circle cx="419" cy="300" r="3" style="fill: var(--wire-data)"/>
-<rect x="338.84" y="294.18" width="42.1" height="11.64" style="fill: var(--frame-fill-2)"/>
+<rect x="338.84" y="294.18" width="42.1" height="11.64" style="fill: var(--frame-fill-1)"/>
 <text x="342.84" y="303.65" font-size="10" style="fill: var(--node-title)">digit</text>
 <rect x="380.94" y="293" width="26.06" height="14" rx="7" style="fill: var(--pill-fill); stroke: var(--pill-stroke); stroke-width: 1"/>
 <text x="384.94" y="303.65" font-size="10" style="fill: var(--pill-text)">◂ 1</text>
 </g>
 <g data-arm="other">
 <circle cx="419" cy="404" r="3" style="fill: var(--wire-data)"/>
-<rect x="338.84" y="398.18" width="42.1" height="11.64" style="fill: var(--frame-fill-2)"/>
+<rect x="338.84" y="398.18" width="42.1" height="11.64" style="fill: var(--frame-fill-1)"/>
 <text x="342.84" y="407.65" font-size="10" style="fill: var(--node-title)">digit</text>
 <rect x="380.94" y="397" width="26.06" height="14" rx="7" style="fill: var(--pill-fill); stroke: var(--pill-stroke); stroke-width: 1"/>
 <text x="384.94" y="407.65" font-size="10" style="fill: var(--pill-text)">◂ 0</text>
@@ -133,7 +135,7 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <circle cx="389.22" cy="168" r="3" style="fill: var(--wire-data)"/>
 </g>
 <g>
-<rect x="315" y="348" width="104" height="88" rx="2" style="fill: var(--frame-fill-2); opacity: 0.6"/>
+<rect x="315" y="348" width="104" height="88" rx="2" style="fill: var(--frame-fill-1); opacity: 0.6"/>
 </g>
 <g data-value="byte"><title>55</title>
 <rect x="63.08" y="208" width="44.12" height="16" rx="3" style="fill: var(--probe-fill); stroke: var(--probe-stroke); stroke-width: 1"/>

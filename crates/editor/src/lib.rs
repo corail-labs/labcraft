@@ -404,16 +404,10 @@ const WHEEL_STEP: f32 = 40.0;
 /// A wire is hit within this many units of its route *(proposed)*, or 5 points on the screen when that is more
 /// (architecture 12.4).
 const WIRE_REACH: f32 = 4.0;
-/// How high the header of a structure is, in units, as a press reads it (`select::inner_rect`): that of its first body,
-/// from the top of its box; for a structure in tabs, down to the bottom of its row of tabs, because what is under the row
-/// is the top of the arm shown (its margin, its wires), which is canvas.
-fn header_of(drawing: &Drawing, placed: usize) -> f32 {
-    let Some(found) = drawing.placed.get(placed) else { return 0.0 };
-    if let Some(bottom) = select::tabs_bottom(drawing, placed) {
-        return bottom - found.y as f32 / 100.0;
-    }
-    let body = found.holds.first().and_then(|&body| Some((select::body_rect(drawing, body)?, drawing.bodies.get(body)?.header)));
-    body.map_or(0.0, |(area, header)| area.min.y - found.y as f32 / 100.0 + header as f32 / 100.0)
+/// How high the band of a structure is, in units (notation 5): what lights up when the pointer can take it, and where
+/// its grip shows. Its tabs, under the band, are not lit.
+fn band_height() -> f32 {
+    style::frame_header() as f32 / 100.0
 }
 
 /// The corner of a frame that resizes it (notation 2.6): three short diagonals inside its bottom-right corner.
@@ -2843,7 +2837,7 @@ impl Canvas {
         for placed in shown {
             let Some(area) = select::node_rect(drawing, placed) else { continue };
             // Two columns of three dots, in the header before its mark.
-            let middle = area.min.y + header_of(drawing, placed) / 2.0;
+            let middle = area.min.y + band_height() / 2.0;
             for column in [2.5, 5.5] {
                 for row in [-3.0, 0.0, 3.0] {
                     painter.circle_filled(to_screen(Vec2::new(area.min.x + column, middle + row)), dot, muted);
@@ -2870,7 +2864,7 @@ impl Canvas {
         match grip {
             Grip::Move => {
                 let left = Rect::from_min_max(area.min, Pos2::new(area.min.x + band, area.max.y));
-                let header = target.map_or(0.0, |placed| header_of(drawing, placed)).max(sizing::EDGE_BAND);
+                let header = target.map_or(0.0, |_| band_height()).max(sizing::EDGE_BAND);
                 let top = Rect::from_min_max(area.min, Pos2::new(area.max.x, area.min.y + header));
                 painter.rect_filled(screen(left), 0.0, lit);
                 painter.rect_filled(screen(top), 0.0, lit);
@@ -2969,8 +2963,16 @@ impl Canvas {
         let Some(entering) = &moving.entering else { return };
         let Some(area) = select::body_rect(&frame.drawing, entering.body) else { return };
         let zoom = self.viewport.zoom;
-        let area = Rect::from_min_max(to_screen(area.min.to_vec2()), to_screen(area.max.to_vec2())).expand(3.0 * zoom);
         let width = (style::mark_width() as f32 / 100.0 * zoom).max(1.0);
+        // It stops at the band of its structure, which it leaves free (notation 5), with its line under it.
+        let drawing = &frame.drawing;
+        let band = drawing.bodies.get(entering.body).and_then(|body| body.owner).and_then(|owner| drawing.placed.get(owner));
+        let band = band.map(|placed| (placed.y + style::frame_header()) as f32 / 100.0).filter(|&band| band > area.min.y);
+        let area = Rect::from_min_max(to_screen(area.min.to_vec2()), to_screen(area.max.to_vec2())).expand(3.0 * zoom);
+        let area = match band {
+            Some(band) => Rect::from_min_max(Pos2::new(area.min.x, to_screen(Vec2::new(0.0, band)).y + width), area.max),
+            None => area,
+        };
         let (ink, text) = match &entering.verdict {
             Reframing::Takes { leaving } => {
                 painter.rect_stroke(area, 0.0, egui::Stroke::new(width, theme.color("select.stroke")), egui::StrokeKind::Outside);

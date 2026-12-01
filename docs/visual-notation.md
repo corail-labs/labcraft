@@ -224,9 +224,9 @@ are the nodes that a `layout` section does not place (spec 11).
   reached from 8 above what is above the node, and the label of that block starts right of it. A junction point is a
   disc of radius 3. A trunk is drawn once: each branch from where it leaves the others.
 - **The margins of a `match` or a `handle`** *(proposed)*. A value that enters by a notch of the frame goes on to the
-  notch of each arm that reads it, and what each arm yields to the output of the frame: a vertical each in the margin
-  between the edge and the boxes of the arms, 8 apart, the margin 16 wide at least and 8 more for each other
-  vertical. On the right, the later outputs stand further left.
+  name of the value in each arm that reads it (an arm has no notch of its own, 5.2), and what each arm yields to the
+  output of the frame: a vertical each in the margin between the edge and where the arms start, 8 apart, the margin 16
+  wide at least and 8 more for each other vertical. On the right, the later outputs stand further left.
 - The order of preference is the fewest crossings, then the shortest length, then the fewest bends.
   Ties are broken by the order of the signature and by the names, as for placement. These are
   preferences that a fixed procedure follows as well as it can, not an exact optimum, which large
@@ -354,8 +354,9 @@ is level with it (decision of the owner, 2026-11-24).
   edge or its corner, as the frame of the function is: `frame ys size (w, h)` (spec 11), by whole steps of the grid of
   8; below the size of its content, it stops. Its edges take the pointer 6 units inside its box, wider than its
   outline; inside that, its body is canvas. On a structure whose header or edge is under the pointer, or selected, a
-  grip of two columns of three dots shows at the start of its header and a corner of three short diagonals at its
-  bottom right, in `ink.muted`, and the edge under the pointer is lit in `select.stroke`; the pointer says what a
+  grip of two columns of three dots shows at the start of its band and a corner of three short diagonals at its
+  bottom right, in `ink.muted`, and the edge under the pointer is lit in `select.stroke` (for the header, its band
+  alone, not its tabs); the pointer says what a
   press takes (a hand to move, an arrow to resize). The corner of the frame of the function shows when its edge is
   under the pointer (decisions of the owner, 2026-11-18). Arrange on a structure removes its size.
 - **Moving nodes into another frame.** A drag of nodes released with the pointer over another frame (the frame around,
@@ -516,8 +517,8 @@ list of diagnostics. The shape of a mark doubles its color (principle
   the wire (`node.add` with `into`, one step of undo), and the required inputs it leaves unwired are drawn as holes.
   Elsewhere, a free node.
 - **A frame that would take a drag** (2.4, "Moving nodes into another frame"): while nodes dragged have the pointer
-  over a frame other than their own, its outline is drawn in `select.stroke`, 3 outside it, and the nodes are previewed
-  where the drop puts them. A frame that refuses them is outlined in `mark.invalid`, dashed, and the reason sits beside
+  over a frame other than their own, its outline is drawn in `select.stroke`, 3 outside it and down to the band of its structure, which it leaves
+  free (5), and the nodes are previewed where the drop puts them. A frame that refuses them is outlined in `mark.invalid`, dashed, and the reason sits beside
   the pointer, as for a refused wire; releasing there writes nothing, the nodes go back, and the status bar says why.
   The mark of a loop's passage (`•]`, `[•]`, `↻`) shows beside the pointer when a value would leave a loop.
 - **A fixed node** (2.4): the pin (`pin` of Lucide) in `ink.muted`, 16 across, on the top-left corner of its body;
@@ -1220,8 +1221,9 @@ enumeration is close to `node.active` (9.1).
 
 A structure is a **frame** with, as header, the keyword of the text (`loop continue_on_error`,
 `for x in readings`, `match state`, `handle e6`), after a **mark of its family**, so that the kind of a structure
-still reads when a zoom (7) makes its title too small: a circular arrow `↻` for a loop (`loop`, `for`), a stem that
-splits at a right angle `-⊏` for a choice (`match`, `handle`), two arrows `⇉` for `for parallel`. The mark stands in a
+still reads when a zoom (7) makes its title too small: a stem that splits at a right angle `-⊏` for a choice (`match`,
+`handle`), two arrows `⇉` for `for parallel`; a loop (`loop`, `for`) has none, its edge says it (below, the snake;
+decided by the owner on mock-ups, 2026-12-01). The mark stands in a
 square of `frame.mark` (12), 12 from the left edge (`place.label_start`), in the middle of the header; the title follows
 4 further (`node.padding`), and the width that the header asks of the frame counts both. It is drawn in lines of 1.5, in
 the color of the frame (that of an error for a `handle`). A shape in a corner, not a styled frame (D-23), and not a color, since the background says the
@@ -1229,6 +1231,18 @@ depth (decided 2026-11-12 on renders, size 2026-11-13 on `station`). The frame o
 are terminals on the right edge, in
 the order of the text, except its error output, which is always on the bottom line, so that the error
 chain crosses the frame in a straight line (2.1).
+
+- **The box of a structure** (decided by the owner on mock-ups, 2026-12-01, #462): corners of `frame.radius` (6), and
+  its header, `frame.header` high, on a band of `frame.band` (`frame.band.error` for a `handle`), its top corners
+  rounded as the frame's, so that a structure reads as one object and its header as the place to take it. Its edge
+  says its family at every zoom: a loop (`loop`, `for`) **the snake that bites its tail**, a line of `frame.loop_edge`
+  (4) that starts on the top, goes round clockwise (to the right on the top, down on the right, to the left on the
+  bottom, up on the left), back over the top-left corner, and stops 6 after it (1.5 times its width) on a head that
+  points at where it started, 8 long and 10 wide (2 and 2.5 times its width), a gap of 4 (its width) before the start:
+  one mark, large enough to read at the zoom where the line is a few pixels wide, and the corner stays round; a
+  `match` or a `handle` a line of `frame.choice_edge` (2), so that a node (1), a choice (2) and a loop (4 and its head)
+  never look alike. The head stands 3 above the box, as a terminal straddles an edge. The frame of the function keeps
+  a plain line of 1, with no band.
 
 - **Names of the terminals of a frame** (of the function, of a loop, of a branch): inside, by their terminal. A wire
   leaves a terminal from its centre and runs under its name, which lies on a ground of the fill of the frame, from an
@@ -1246,12 +1260,13 @@ chain crosses the frame in a straight line (2.1).
 - **Nesting**: frames contain each other; the background darkens by one step per level (token
   `frame.fill.n`). The frame of the function is drawn, with no fill: its title and its terminals are on it, on the
   canvas (`canvas.fill`), and a structure in its body is the first level, `frame.fill.1`; from the fifth level on, the
-  background stays `frame.fill.4` *(proposed)*.
+  background stays `frame.fill.4` *(proposed)*. The arms of a `match` or a `handle` have no box of their own: they are
+  at the level of its frame, and a structure in an arm one level below it (5.2).
 
 ### 5.1 `loop` and `for`
 
 ```text
-        ┌─ ↻ loop ─────────────────────────────┐
+        ┌─ loop ───────────────────────────────┐
  0 V ──┤↻├ v ─────── …               … ── next v ┤↻├───── value
         │                             until ◆  │
  err ──┤↻├ e ───›─── …               … ─›─ next e ┤↻├───›── err_out
@@ -1290,7 +1305,7 @@ chain crosses the frame in a straight line (2.1).
 - **Error register**: box in error style, on the bottom line of the frame; it is a reminder that the loop stops when it contains
   an error (spec 6.3). **`continue_on_error`**: badge in the header, since it changes this default
   behavior.
-- **`for parallel`**: header `for parallel`, double-line frame, and the mark `⇉` instead of `↻` (5).
+- **`for parallel`**: header `for parallel`, the snake of a loop, and the mark `⇉`, which tells it from a `for` (5).
 
 ### 5.2 `match` and `handle`
 
@@ -1300,30 +1315,38 @@ chain crosses the frame in a straight line (2.1).
 - **One branch at a time**: the frame is as large as its largest branch, so that showing another
   branch moves nothing around it. A tab bar in the header lists the branches (`true`, `false`;
   `Init`, `WaitDut` …, the variant alone (3.3); `_` is written `other`). A branch with several patterns is one
-  tab, which lists them (`1, other`). The displayed branch is highlighted. *(proposed)* The tabs stand in a row
-  of 24 under the header, each 20 high and 4 apart, from where the header starts (its mark, 5): the branch shown filled with
-  `tab.fill` and outlined like the frame, the others outlined with `frame.divider`, their text in `ink.muted`. The
+  tab, which lists them (`1, other`). The displayed branch is highlighted. *(proposed)* The tabs stand at the bottom
+  of a row of 24 under the header, each 20 high and 4 apart, so 4 under the band, from where the header starts (its
+  mark, 5), above a line in `frame.divider` across the frame at the bottom of the tabs: the tab of the branch shown open at the bottom onto the
+  branch, in the fill of the frame and outlined like the frame, so that it reads as the top of the branch below it; the
+  others outlined with `frame.divider`, their text in `ink.muted` (decided by the owner on mock-ups, 2026-12-01). The
   number of branches never sets the width of the frame, which its branches and its title set: when the tabs do not
   hold in it, a **selector** stands for them, `‹ WaitDut ▾ 2/5 ›`: its two steps as wide as a tab is high, and a
   title of 13 cells at least, 134.27 with the values of section 10, which is all the tabs can widen the frame; `‹` and `›` show the
   branch before and after, round, and a click on the title lists the branches to choose one *(proposed)*. The
-  box of a branch has no title of its own, 8 at its top, and the boxes of all the branches start from one corner,
-  moved down so that their error chains meet on one line: the frame is as high as the lowest.
+  title of the selector stays filled with `tab.fill`. A branch has no title of its own in tabs, and starts 8 under the
+  tabs; all the branches start from one corner, moved down so that their error chains meet on one line: the frame is
+  as high as the lowest.
   For a structure in tabs, the zone that takes the structure (2.6) ends at the bottom of the tabs; under them, down to
-  the frame of the arm shown, is the canvas of that arm (decided 2026-11-25).
-  A bound value (`Reading.Value(v)`, `io.timeout(err)`) appears as a terminal on the inner left
-  edge of that branch.
+  the edge of the frame, is the canvas of the arm shown (decided 2026-11-25).
+- **One wall** (decided by the owner on mock-ups, 2026-12-01, #462): a branch has no box of its own, only its place in
+  the frame, which keeps the background of the frame (5, nesting). An outer value crosses one edge, the frame's, at
+  its notch, then goes by the bus of the margin (2.2) to its name in the branch, with no second notch.
+  A bound value (`Reading.Value(v)`, `io.timeout(err)`) appears as a terminal at the left of that branch, where it
+  starts.
 - **`yield`**: each branch wires the same output terminals on the right edge. A terminal that a
   branch does not wire is impossible (the text forbids it), so there is nothing to flag here.
-- **Unfolded view**: all branches stacked vertically, each with its title. This is how exported
+- **Unfolded view**: all branches stacked vertically, each with its title in `ink.muted`, 12 right of where the
+  branch starts, so right of the buses of the margin, and a line in `frame.divider` across the frame halfway between
+  two branches. This is how exported
   images and printouts are rendered, and an editor mode. The last branch in the text sits at the
   bottom, on the axis of the error chain; the others are stacked above it, each with its own straight
   error chain, joined to the error output of the frame. The output of each branch joins a vertical
   bus along the inner right edge, which leads to the output terminal; an outer value read by several
   branches enters by its notch, then a vertical bus along the inner left edge (N-9). After a run, the
   branches that the run did not take are muted (6.1).
-- **`handle`**: same frame, edge in error style; the tabs are the categories (`ok`,
-  `dmm.overload`, `visa.*`, a code, `other`).
+- **`handle`**: same frame, edge and band in error style (`wire.error`, `frame.band.error`); the tabs are the
+  categories (`ok`, `dmm.overload`, `visa.*`, a code, `other`).
 
 ## 6. Run-time states
 
@@ -1508,7 +1531,8 @@ M0v (1340 × 560 units *(proposed)*), as it reports the figure of stability (2.1
 real diagrams (with the throwaway `tools/lcf-figcraft`, retired after M0): `ink.muted`, `ink.faint` (secondary text), `node.divider`,
 `frame.divider`, `pill.fill`, `pill.stroke`, `pill.text` (inline constants, fields),
 `coercion.fill`, `badge.fill`, `badge.text`, `tab.fill`, `band.fill`, `band.text` (library band of the
-compact view, 3.2), `select.stroke` (the node or wire selected in the viewer, 6.1), `ink.light`, `ink.dark` (the two inks of a
+compact view, 3.2), `frame.band`, `frame.band.error` (the band under the header of a structure and of a `handle`, 5),
+`select.stroke` (the node or wire selected in the viewer, 6.1), `ink.light`, `ink.dark` (the two inks of a
 text or an icon on a colour that a file writes, the same in both themes, M1). Their values are LabCraft's own, in a light theme and a dark theme (the table
 below), with no reference to another editor's palette (D-23). Whatever library draws the panels of the
 IDE, the diagram takes its colors from this table.
@@ -1517,10 +1541,12 @@ IDE, the diagram takes its colors from this table.
   mark token, and every text token (`node.title`, `ink.muted`, `ink.faint`, `pill.text`), against
   `canvas.fill` and each `frame.fill`; and every text on its own fill: `node.title`, `ink.muted` and
   `ink.faint` on `node.fill`, `pill.text` on `pill.fill`, `badge.text` on `badge.fill`, `band.text` on
-  `band.fill`, `node.title` and `ink.muted` on `tab.fill` (a tab, an iteration selector), and the texts of a value bubble (`node.title`, `ink.muted`,
+  `band.fill`, `node.title` on `frame.band` and `frame.band.error` (the title of a structure), `node.title` and
+  `ink.muted` on `tab.fill` (a tab, an iteration selector), and the texts of a value bubble (`node.title`, `ink.muted`,
   `wire.error`, `mark.invalid`) on `probe.fill`.
 - **Outlines of at least 3:1**, checked by the same test: `node.stroke`, `frame.stroke`, `pill.stroke`,
-  `probe.stroke`, `node.active` and `select.stroke` against `canvas.fill` and each `frame.fill`, in both themes. A node, a pill or a
+  `probe.stroke`, `node.active` and `select.stroke` against `canvas.fill` and each `frame.fill`, in both themes, and
+  the edge and mark of a structure on its band, `frame.stroke` on `frame.band` and `wire.error` on `frame.band.error`. A node, a pill or a
   structure is told from its background by its outline, at every level. The dividers inside a node or
   a frame (`node.divider`, `frame.divider`) are decoration and stay outside the rule.
 - **"Muted" does not exempt from contrast.** `wire.order` is told apart by its pattern (thin
@@ -1567,7 +1593,9 @@ IDE, the diagram takes its colors from this table.
     setting "Block fill").
 - **Where the values come from.** The light values of the first list of tokens come from the board
   `design/visual-notation-v0.figcraft`; the light values of the supporting tokens and all the dark ones
-  from `build_notation.py` of `tools/lcf-figcraft` (retired after M0); `band.fill`, `band.text` and `probe.stroke` (the value of `node.stroke`) are new, and `select.stroke` (2026-11-13), a cyan told apart from the blue of `wire.resource` and the green of `node.active`. Changed on
+  from `build_notation.py` of `tools/lcf-figcraft` (retired after M0); `band.fill`, `band.text` and `probe.stroke` (the value of `node.stroke`) are new, and `select.stroke` (2026-11-13), a cyan told apart from the blue of `wire.resource` and the green of `node.active`; `frame.band` (2026-12-01) takes the
+  values of `tab.fill`, and `frame.band.error` those of `frame.fill.1` mixed with `wire.error` at 14 %, channel by
+  channel and rounded (`#F0F1F3` and `#AD3A0B` give `#E7D7D3`; `#1C1F24` and `#FF8F5E` give `#3C2F2C`). Changed on
   2026-11-08 for the two rules above: in the light theme, `frame.fill.1..4`, `wire.resource`,
   `wire.error`, `wire.order`, `mark.coercion`, `mark.invalid`, `ink.muted`, `ink.faint` (now that of
   `ink.muted`), `node.stroke`, `frame.stroke` and `pill.stroke`; in the dark theme, `frame.fill.1..4`,
@@ -1589,6 +1617,8 @@ IDE, the diagram takes its colors from this table.
 | `frame.fill.4` | `#DBDFE4` | `#2E343C` |
 | `frame.stroke` | `#777D88` | `#7B8390` |
 | `frame.divider` | `#C9CDD2` | `#434A55` |
+| `frame.band` | `#E1E4E8` | `#2B3038` |
+| `frame.band.error` | `#E7D7D3` | `#3C2F2C` |
 | `wire.data` | `#3D4148` | `#C5CBD3` |
 | `wire.resource` | `#1A63A4` | `#5BA8F0` |
 | `wire.error` | `#AD3A0B` | `#FF8F5E` |
@@ -1645,8 +1675,9 @@ give them, and the section that says what they are; the colours are those of sec
 gives one of these numbers, this table is the reference, and a test checks it against the code: another value is a
 reviewed change of both. Other numbers are still written in the code of a shape or of a size, and are not here yet;
 among them, the room around
-the glyph of a primitive and between a block and its label, the height of an inline constant, the inset of a double
-frame, the brackets of a terminal of an array, the junctions, the core of a struct wire and the size of a chevron.
+the glyph of a primitive and between a block and its label, the height of an inline constant, the brackets of a
+terminal of an array, the junctions, the core of a struct wire, the size of a chevron, and the head of the snake of a loop
+(2 and 2.5 times as long and wide as the edge, 1.5 times its width after the corner, a gap of its width).
 
 The desktop viewer can try other values on the drawing it shows: `labcraft --style FILE` (`docs/cli.md`, 8) reads a file
 of values in TOML, a table per section of this list (`[place]`, `stack = 24`) and `[colors.light]`, `[colors.dark]` for
@@ -1693,6 +1724,9 @@ always draws with the defaults. Only the colours may become a choice of the deve
 | `frame.header` | 24 units | 16 to 128 | 5 | The title of a structure. |
 | `frame.pad` | 16 units | 0 to 64 | 5 | Inside a frame, on each side. |
 | `frame.mark` | 12 units | 4 to 40 | 5 | The mark of the family of a structure, before its title. |
+| `frame.radius` | 6 units | 0 to 16 | 5 | The corners of a structure. |
+| `frame.loop_edge` | 4 units | 3 to 12 | 5.1 | The edge of a loop, which bites its tail. |
+| `frame.choice_edge` | 2 units | 1 to 8 | 5.2 | The edge of a `match` or a `handle`. |
 | `frame.arm_header` | 24 units | 0 to 96 | 5.2 | The title of an arm of a `match` or `handle` unfolded. |
 | `frame.arm_gap` | 16 units | 0 to 64 | 5.2 | Between two arms unfolded. |
 | `tabs.row` | 24 units | 12 to 96 | 5.2 | The row of tabs of a `match` or `handle` in tabs. |

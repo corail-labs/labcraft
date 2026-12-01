@@ -427,7 +427,7 @@ fn shapes(
             &Text::new(&function_title(&body.caption), crate::size::any_text(), crate::size::large()),
             None,
             None,
-            "frame.stroke",
+            ("frame.stroke", "frame.band"),
         );
     }
     // The wires of each body, drawn over its frame and under its nodes.
@@ -442,14 +442,8 @@ fn shapes(
     let edges = |body: usize, placed: Option<usize>, hints: &mut Vec<Hint>| -> Option<Group> {
         let (Some(of), Some(frame)) = (graph.bodies.get(body), placement.frames.get(body)) else { return None };
         hints.extend(frame_hints(graph, body, frame, placed, within(body)));
-        let shapes = frame_terminals(of, frame);
-        let arm = of
-            .owner
-            .and_then(|owner| graph.nodes.get(owner))
-            .filter(
-                |owner| matches!(&owner.kind, Kind::Structure(structure) if matches!(structure.kind, StructureKind::Match | StructureKind::Handle)),
-            )
-            .map(|_| of.pattern.clone());
+        let arm = is_arm(graph, of).then(|| of.pattern.clone());
+        let shapes = frame_terminals(of, frame, arm.is_some());
         (!shapes.is_empty()).then(|| Group {
             node: String::new(),
             title: String::new(),
@@ -777,10 +771,37 @@ fn selector_least() -> i64 {
 /// The tabs of a `match` or a `handle` in tabs (notation 5.2), in the row under its header, from `x` at `y`, in the width
 /// `room`: a tab per arm when they hold; else a selector, `‹ State.Init ▾ 1/5 ›`, its steps to the arm before and after,
 /// its title a list of the arms, each part shown with the arm it stands for.
-fn tab_row(captions: &[&str], (x, y): (i64, i64), room: i64, stroke: Token) -> Vec<TabShapes> {
+fn tab_row(captions: &[&str], (x, y): (i64, i64), room: i64, stroke: Token, fill: Token) -> Vec<TabShapes> {
     let height = style::tab_height();
     let middle = y + height / 2;
-    let rect = |x: i64, width: i64, paint| Shape::Rect { x, y, width, height, radius: 300, paint };
+    const RADIUS: i64 = 300;
+    let rect = |x: i64, width: i64, paint| Shape::Rect { x, y, width, height, radius: RADIUS, paint };
+    // The tab of the arm shown is open at the bottom, onto the arm: its outline with its top corners rounded (a corner
+    // by one point on its arc), down to the line under the row, which the fill of the frame hides between its sides.
+    let open = |x: i64, width: i64| {
+        let (r, c, outline) = (RADIUS, RADIUS * 29 / 100, style::outline());
+        let points = vec![
+            (x, y + height),
+            (x, y + r),
+            (x + c, y + c),
+            (x + r, y),
+            (x + width - r, y),
+            (x + width - c, y + c),
+            (x + width, y + r),
+            (x + width, y + height),
+        ];
+        vec![
+            Shape::Rect {
+                x: x + outline,
+                y: y + height - outline,
+                width: width - 2 * outline,
+                height: 2 * outline,
+                radius: 0,
+                paint: Paint::fill(fill),
+            },
+            Shape::Poly { points, closed: false, paint: Paint::stroke(stroke, outline) },
+        ]
+    };
     let row: i64 = captions.iter().map(|caption| tab_width(caption) + style::tab_gap()).sum::<i64>() - style::tab_gap();
     let mut tabs = Vec::new();
     if row <= room {
@@ -788,11 +809,8 @@ fn tab_row(captions: &[&str], (x, y): (i64, i64), room: i64, stroke: Token) -> V
         for (rank, caption) in captions.iter().enumerate() {
             let text = Text::new(caption, crate::size::any_text(), crate::size::medium());
             let width = tab_width(caption);
-            // The arm shown filled *(proposed)*.
-            let shown = vec![
-                rect(tab_x, width, Paint::both("tab.fill", stroke, style::outline())),
-                text.shown_from(tab_x + style::padding(), middle, "node.title", shape::Detail::Title),
-            ];
+            let mut shown = open(tab_x, width);
+            shown.push(text.shown_from(tab_x + style::padding(), middle, "node.title", shape::Detail::Title));
             let other = vec![
                 rect(tab_x, width, Paint::stroke("frame.divider", style::outline())),
                 text.shown_from(tab_x + style::padding(), middle, "ink.muted", shape::Detail::Title),
@@ -869,25 +887,20 @@ struct TabShapes {
     caption: String,
 }
 
-/// A frame: its box, its title in its header, a badge.
-fn frame_shapes(frame: &place::FrameAt, title: &Text, badge: Option<&str>, family: Option<Family>, stroke: Token) -> Vec<Shape> {
-    let mut shapes = Vec::new();
-    let double = family == Some(Family::Parallel);
-    // The frame of the function has no fill: it is drawn on the canvas, and the first structure takes the first level
-    // (notation 5, 8).
-    let paint =
-        if frame.depth > 0 { Paint::both(frame_fill(frame.depth), stroke, style::outline()) } else { Paint::stroke(stroke, style::outline()) };
-    shapes.push(Shape::Rect { x: frame.x, y: frame.y, width: frame.width, height: frame.height, radius: style::radius(), paint });
-    if double {
-        shapes.push(Shape::Rect {
-            x: frame.x + 300,
-            y: frame.y + 300,
-            width: frame.width - 600,
-            height: frame.height - 600,
+/// A frame: its box, its title in its header, a badge. The frame of the function is a plain outline on the canvas (notation
+/// 5, 8); a structure has its fill, a band under its header in `band`, and the edge of its family (notation 5).
+fn frame_shapes(frame: &place::FrameAt, title: &Text, badge: Option<&str>, family: Option<Family>, (stroke, band): (Token, Token)) -> Vec<Shape> {
+    let mut shapes = match family {
+        None => vec![Shape::Rect {
+            x: frame.x,
+            y: frame.y,
+            width: frame.width,
+            height: frame.height,
             radius: style::radius(),
             paint: Paint::stroke(stroke, style::outline()),
-        });
-    }
+        }],
+        Some(family) => structure_edge(frame, family, stroke, band),
+    };
     let middle = frame.y + frame.header / 2;
     let mut start = frame.x + style::label_start();
     if let Some(family) = family {
@@ -911,14 +924,71 @@ fn frame_shapes(frame: &place::FrameAt, title: &Text, badge: Option<&str>, famil
     shapes
 }
 
-/// The family of a structure, which a mark before its title shows at every zoom (notation 5).
+/// The box of a structure (notation 5): its fill, a band under its header, and its edge: a line of `frame.choice_edge`
+/// for a `match` or a `handle`, the snake of a loop ([`snake`]).
+fn structure_edge(frame: &place::FrameAt, family: Family, stroke: Token, band: Token) -> Vec<Shape> {
+    let (x, y, width, height) = (frame.x, frame.y, frame.width, frame.height);
+    let radius = style::frame_radius();
+    let fill = frame_fill(frame.depth);
+    let mut shapes = vec![Shape::Rect { x, y, width, height, radius, paint: Paint::fill(fill) }];
+    let header = frame.header.min(height);
+    if header > 0 {
+        // Its top corners rounded as the frame's, its bottom straight.
+        let half = header / 2;
+        shapes.push(Shape::Rect { x, y, width, height: header, radius, paint: Paint::fill(band) });
+        shapes.push(Shape::Rect { x, y: y + half, width, height: header - half, radius: 0, paint: Paint::fill(band) });
+    }
+    if family == Family::Choice {
+        shapes.push(Shape::Rect { x, y, width, height, radius, paint: Paint::stroke(stroke, style::choice_edge()) });
+    } else {
+        shapes.extend(snake(frame, stroke));
+    }
+    shapes
+}
+
+/// The edge of a loop (notation 5.1): a line of `frame.loop_edge` round its box, clockwise from its top, back over its
+/// top-left corner to a head that points at where the line starts, a gap before it: the snake that bites its tail. The
+/// head is 2.5 times as wide as the line and 2 times as long, 1.5 times its width after the corner, and the gap is its
+/// width (10, 8, 6 and 4 for a line of 4). A rounded corner goes through three points of its arc, every 22.5 degrees.
+fn snake(frame: &place::FrameAt, stroke: Token) -> Vec<Shape> {
+    let (x, y, width, height) = (frame.x, frame.y, frame.width, frame.height);
+    let edge = style::loop_edge();
+    let r = style::frame_radius().min(width / 2).min(height / 2).max(0);
+    let (head_width, head_long) = (edge * 5 / 2, edge * 2);
+    let neck = x + r + edge * 3 / 2;
+    let tip = neck + head_long;
+    let tail = (tip + edge).min(x + width - r).max(tip);
+    // A corner from the direction `from` to the direction `to`, both from its centre, by the cosine and the sine of
+    // 22.5, 45 and 67.5 degrees, in thousandths.
+    const ARC: [(i64, i64); 3] = [(924, 383), (707, 707), (383, 924)];
+    let corner = |(cx, cy): (i64, i64), (fx, fy): (i64, i64), (tx, ty): (i64, i64)| {
+        ARC.map(|(cos, sin)| (cx + r * (cos * fx + sin * tx) / 1000, cy + r * (cos * fy + sin * ty) / 1000))
+    };
+    let (right, bottom) = (x + width, y + height);
+    let mut points = vec![(tail, y), (right - r, y)];
+    points.extend(corner((right - r, y + r), (0, -1), (1, 0)));
+    points.extend([(right, y + r), (right, bottom - r)]);
+    points.extend(corner((right - r, bottom - r), (1, 0), (0, 1)));
+    points.extend([(right - r, bottom), (x + r, bottom)]);
+    points.extend(corner((x + r, bottom - r), (0, 1), (-1, 0)));
+    points.extend([(x, bottom - r), (x, y + r)]);
+    points.extend(corner((x + r, y + r), (-1, 0), (0, -1)));
+    points.extend([(x + r, y), (neck, y)]);
+    let head = vec![(tip, y), (neck, y + head_width / 2), (neck, y - head_width / 2)];
+    vec![
+        Shape::Poly { points, closed: false, paint: Paint::stroke(stroke, edge) },
+        Shape::Poly { points: head, closed: true, paint: Paint::fill(stroke) },
+    ]
+}
+
+/// The family of a structure, which its edge and a mark before its title show at every zoom (notation 5).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Family {
-    /// `loop`, `for`: a return arc, `↻`.
+    /// `loop`, `for`: no mark, its edge says it (the snake).
     Loop,
     /// `match`, `handle`: a stem that splits at a right angle, `-⊏`.
     Choice,
-    /// `for parallel`: two arrows, `⇉`, with the double frame.
+    /// `for parallel`: the snake, and two arrows, `⇉`, which tell it from a `for`.
     Parallel,
 }
 
@@ -937,32 +1007,14 @@ impl Family {
     }
 }
 
-/// What the mark of a family takes before the title: its square and a gap, or nothing without a mark.
+/// What the mark of a family takes before the title: its square and a gap, or nothing without a mark (the function,
+/// a loop).
 fn mark_room(family: Option<Family>) -> i64 {
-    family.map_or(0, |_| style::frame_mark() + style::padding())
+    match family {
+        None | Some(Family::Loop) => 0,
+        Some(Family::Choice | Family::Parallel) => style::frame_mark() + style::padding(),
+    }
 }
-
-/// The points of the return arc on a circle of 1000, in thousandths, every 20 degrees from -20 to 280, clockwise on
-/// the canvas (y down): the gap is at the top right, where the arrow head points. Written out, so that every platform
-/// draws the same numbers.
-const ARC: [(i64, i64); 16] = [
-    (940, -342),
-    (1000, 0),
-    (940, 342),
-    (766, 643),
-    (500, 866),
-    (174, 985),
-    (-174, 985),
-    (-500, 866),
-    (-766, 643),
-    (-940, 342),
-    (-1000, 0),
-    (-940, -342),
-    (-766, -643),
-    (-500, -866),
-    (-174, -985),
-    (174, -985),
-];
 
 /// The mark of a family in a square of `frame.mark` centred on `(cx, cy)`, in the color of the frame (notation 5).
 fn family_mark(family: Family, cx: i64, cy: i64, stroke: Token) -> Vec<Shape> {
@@ -971,16 +1023,7 @@ fn family_mark(family: Family, cx: i64, cy: i64, stroke: Token) -> Vec<Shape> {
     let at = |x: i64, y: i64| (cx + x * side / 1000, cy + y * side / 1000);
     let line = |points: Vec<(i64, i64)>| Shape::Poly { points, closed: false, paint: Paint::stroke(stroke, 150) };
     match family {
-        Family::Loop => {
-            // A circle of 400, 100 below the middle, and an arrow head of 250 at its end, along the arc there: the
-            // direction of a clockwise circle at (x, y) is (-y, x).
-            let on_arc = |(x, y): (i64, i64)| at(x * 400 / 1000, 100 + y * 400 / 1000);
-            let Some(&(x, y)) = ARC.last() else { return Vec::new() };
-            let (dx, dy) = (-y * 250 / 1000, x * 250 / 1000);
-            let end = (x * 400 / 1000, 100 + y * 400 / 1000);
-            let head = vec![at(end.0 - dy, end.1 + dx), at(end.0 + dx, end.1 + dy), at(end.0 + dy, end.1 - dx)];
-            vec![line(ARC.iter().copied().map(on_arc).collect()), line(head)]
-        }
+        Family::Loop => Vec::new(),
         Family::Choice => vec![line(vec![at(-500, 0), at(-100, 0)]), line(vec![at(500, -400), at(-100, -400), at(-100, 400), at(500, 400)])],
         Family::Parallel => [-300, 300]
             .into_iter()
@@ -993,14 +1036,17 @@ fn family_mark(family: Family, cx: i64, cy: i64, stroke: Token) -> Vec<Shape> {
 /// of the body, which leave a terminal from its centre: the terminal covers the end of its wire, and the name with its
 /// unit lies on a ground of the fill of the frame, from the terminal to where the wire was routed from, so that the
 /// wire shows when the name does not (notation 7).
-fn frame_terminals(body: &graph::BodyOf, frame: &place::FrameAt) -> Vec<Shape> {
+fn frame_terminals(body: &graph::BodyOf, frame: &place::FrameAt, arm: bool) -> Vec<Shape> {
     let mut shapes = Vec::new();
     let height = size::line_height(crate::size::medium());
     for (side, terminals, heights) in [(false, &body.left, &frame.left), (true, &body.right, &frame.right)] {
         let x = if side { frame.x + frame.width } else { frame.x };
         for (terminal, &at_height) in terminals.iter().zip(heights) {
             let y = frame.y + at_height;
-            shapes.extend(edge_terminal(terminal, x, y));
+            // An outer value crosses one edge, the frame's: an arm has no notch of its own, only the name (notation 5.2).
+            if !(arm && terminal.edge == graph::Edge::Notch) {
+                shapes.extend(edge_terminal(terminal, x, y));
+            }
             let label = place::TerminalLabel::of(terminal);
             let width = label.width();
             let start = if side { x - style::label_start() - width } else { x + style::label_start() };
@@ -1136,13 +1182,14 @@ fn structure_shapes(
     in_tabs: bool,
 ) -> (Vec<Shape>, Vec<ArmShapes>, Vec<TabShapes>) {
     let title = Text::new(&structure.header, crate::size::any_text(), crate::size::large());
-    let stroke = if structure.kind == StructureKind::Handle { "wire.error" } else { "frame.stroke" };
+    // A `handle` in error style: its edge, its band (notation 5.2).
+    let (stroke, band) = if structure.kind == StructureKind::Handle { ("wire.error", "frame.band.error") } else { ("frame.stroke", "frame.band") };
     match structure.kind {
         StructureKind::Loop | StructureKind::For => {
             let Some(frame) = node.bodies.first().and_then(|index| placement.frames.get(*index)) else {
                 return (Vec::new(), Vec::new(), Vec::new());
             };
-            let mut shapes = frame_shapes(frame, &title, structure.badge, Some(Family::of(structure)), stroke);
+            let mut shapes = frame_shapes(frame, &title, structure.badge, Some(Family::of(structure)), (stroke, band));
             // The inputs follow the clauses, as the left of the frame does: the start of a range is in its box, not on a pill.
             let left = node.bodies.first().and_then(|index| graph.bodies.get(*index)).map_or(&[][..], |body| &body.left[..]);
             for (index, (input, &(_, y))) in node.inputs.iter().zip(inputs).enumerate() {
@@ -1157,7 +1204,8 @@ fn structure_shapes(
             (shapes, Vec::new(), Vec::new())
         }
         StructureKind::Match | StructureKind::Handle => {
-            let depth = node.bodies.first().and_then(|index| placement.frames.get(*index)).map_or(1, |frame| frame.depth.saturating_sub(1));
+            // Its arms have no box: they are at the level of its frame (notation 5.2).
+            let depth = node.bodies.first().and_then(|index| placement.frames.get(*index)).map_or(1, |frame| frame.depth);
             // Below its lowest arm, which is the last unfolded.
             let height = node
                 .bodies
@@ -1176,7 +1224,7 @@ fn structure_shapes(
                 depth,
                 ..place::FrameAt::default()
             };
-            let mut shapes = frame_shapes(&outer, &title, structure.badge, Some(Family::of(structure)), stroke);
+            let mut shapes = frame_shapes(&outer, &title, structure.badge, Some(Family::of(structure)), (stroke, band));
             // The selector, then the notches of the outer values that the arms read.
             for (index, (input, &(x, y))) in node.inputs.iter().zip(inputs).enumerate() {
                 let edge = if index == 0 { graph::Edge::Input } else { graph::Edge::Notch };
@@ -1186,29 +1234,44 @@ fn structure_shapes(
                 shapes.extend(size::terminal(output.family, at.x + x, at.y + y, 100, output.ignored));
             }
             let mut arms = Vec::new();
+            // A line across the frame: under the tabs, between two arms unfolded.
+            // Inside the edge, which it does not cover.
+            let inset = style::choice_edge() / 2;
+            let divider = |y: i64| Shape::Poly {
+                points: vec![(at.x + inset, y), (at.x + width - inset, y)],
+                closed: false,
+                paint: Paint::stroke("frame.divider", style::outline()),
+            };
             let tabs = if in_tabs {
                 let captions: Vec<&str> = node.bodies.iter().filter_map(|&index| graph.bodies.get(index)).map(|body| body.caption.as_str()).collect();
-                tab_row(&captions, (at.x + style::label_start(), at.y - over + style::frame_header()), width - 2 * style::label_start(), stroke)
+                // At the bottom of their row: a gap under the band, of `tabs.row` less `tabs.height`.
+                let row = (at.x + style::label_start(), at.y - over + style::frame_header() + style::tab_row() - style::tab_height());
+                // A line across the frame under the tabs: the arm shown starts below it, and its tab opens onto it.
+                shapes.push(divider(row.1 + style::tab_height()));
+                tab_row(&captions, row, width - 2 * style::label_start(), stroke, frame_fill(depth))
             } else {
                 Vec::new()
             };
+            // One wall: an arm has no box, only its title where its box begins; unfolded, a line across the frame halfway
+            // between two arms (notation 5.2).
+            let mut above: Option<i64> = None;
             for &index in &node.bodies {
                 let (Some(body), Some(frame)) = (graph.bodies.get(index), placement.frames.get(index)) else { continue };
-                let mut shapes = Vec::new();
-                let caption = Text::new(&body.caption, crate::size::any_text(), crate::size::medium());
-                let fill = frame_fill(frame.depth);
-                shapes.push(Shape::Rect {
-                    x: frame.x,
-                    y: frame.y,
-                    width: frame.width,
-                    height: frame.height,
-                    radius: style::radius(),
-                    paint: Paint::both(fill, stroke, style::outline()),
-                });
+                let mut arm_shapes = Vec::new();
                 if !in_tabs {
-                    shapes.push(caption.shown_from(frame.x + style::label_start(), frame.y + frame.header / 2, "ink.muted", shape::Detail::Title));
+                    if let Some(bottom) = above {
+                        shapes.push(divider((bottom + frame.y) / 2));
+                    }
+                    above = Some(frame.y + frame.height);
+                    let caption = Text::new(&body.caption, crate::size::any_text(), crate::size::medium());
+                    arm_shapes.push(caption.shown_from(
+                        frame.x + style::label_start(),
+                        frame.y + frame.header / 2,
+                        "ink.muted",
+                        shape::Detail::Title,
+                    ));
                 }
-                arms.push((body.pattern.clone(), shapes));
+                arms.push((body.pattern.clone(), arm_shapes));
             }
             (shapes, arms, tabs)
         }
@@ -1316,6 +1379,7 @@ fn command_names(graph: &Graph<'_>) -> Vec<Option<String>> {
 fn frame_hints(graph: &Graph<'_>, body: usize, frame: &place::FrameAt, placed: Option<usize>, within: Option<usize>) -> Vec<Hint> {
     let mut hints = Vec::new();
     let Some(of) = graph.bodies.get(body) else { return hints };
+    let arm = is_arm(graph, of);
     let mut converted: HashMap<usize, &str> = HashMap::new();
     for (index, wire) in of.wires.iter().enumerate() {
         if let (graph::End::Right(terminal), Some(conversion)) =
@@ -1327,6 +1391,10 @@ fn frame_hints(graph: &Graph<'_>, body: usize, frame: &place::FrameAt, placed: O
     for (side, terminals, heights) in [(false, &of.left, &frame.left), (true, &of.right, &frame.right)] {
         let x = if side { frame.x + frame.width } else { frame.x };
         for (index, (terminal, &height)) in terminals.iter().zip(heights).enumerate() {
+            // An arm has no notch of its own (notation 5.2): nothing there to hover.
+            if arm && terminal.edge == graph::Edge::Notch {
+                continue;
+            }
             let mut hint = hint_at(&terminal.terminal, (x, frame.y + height), edge_reach(terminal, Some(side)).max(700), placed, within);
             if side && let Some(conversion) = converted.get(&index) {
                 hint.text.push_str("\nconverted: ");
@@ -1342,6 +1410,13 @@ fn frame_hints(graph: &Graph<'_>, body: usize, frame: &place::FrameAt, placed: O
         }
     }
     hints
+}
+
+/// Whether a body is an arm of a `match` or a `handle`, which has no box and no notch of its own (notation 5.2).
+fn is_arm(graph: &Graph<'_>, of: &graph::BodyOf) -> bool {
+    of.owner.and_then(|owner| graph.nodes.get(owner)).is_some_and(
+        |owner| matches!(&owner.kind, Kind::Structure(structure) if matches!(structure.kind, StructureKind::Match | StructureKind::Handle)),
+    )
 }
 
 /// The branches of a wire as drawn: one that leaves a terminal of the frame, or reaches one, goes on to its centre,

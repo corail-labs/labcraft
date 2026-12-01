@@ -28,6 +28,8 @@ pub const TOKENS: &[TokenValue] = &[
     token("frame.fill.4", "#DBDFE4", "#2E343C"),
     token("frame.stroke", "#777D88", "#7B8390"),
     token("frame.divider", "#C9CDD2", "#434A55"),
+    token("frame.band", "#E1E4E8", "#2B3038"),
+    token("frame.band.error", "#E7D7D3", "#3C2F2C"),
     token("wire.data", "#3D4148", "#C5CBD3"),
     token("wire.resource", "#1A63A4", "#5BA8F0"),
     token("wire.error", "#AD3A0B", "#FF8F5E"),
@@ -91,8 +93,10 @@ pub fn contrasts() -> Vec<(&'static str, &'static str, f64)> {
         "pill.text",
     ];
     const OUTLINES: [&str; 6] = ["node.stroke", "frame.stroke", "pill.stroke", "probe.stroke", "node.active", "select.stroke"];
-    const OWN: [(&str, &str); 12] = [
+    const OWN: [(&str, &str); 14] = [
         ("node.title", "node.fill"),
+        ("node.title", "frame.band"),
+        ("node.title", "frame.band.error"),
         ("ink.muted", "node.fill"),
         ("ink.faint", "node.fill"),
         ("pill.text", "pill.fill"),
@@ -111,6 +115,8 @@ pub fn contrasts() -> Vec<(&'static str, &'static str, f64)> {
         pairs.extend(OUTLINES.iter().map(|outline| (*outline, background, 3.0)));
     }
     pairs.extend(OWN.iter().map(|(ink, fill)| (*ink, *fill, 4.5)));
+    // The mark of the family and the edge of a structure, on its band (notation 5): outlines.
+    pairs.extend([("frame.stroke", "frame.band", 3.0), ("wire.error", "frame.band.error", 3.0)]);
     pairs
 }
 
@@ -154,7 +160,7 @@ mod tests {
     #[test]
     fn the_contrasts_of_notation_8_hold() {
         assert_eq!(crate::style::contrast_problems(&crate::style::Style::default()), Vec::<String>::new());
-        assert_eq!(contrasts().len(), 5 * 22 + 12);
+        assert_eq!(contrasts().len(), 5 * 22 + 14 + 2);
     }
 
     /// The ratio of WCAG 2, by hand: white on black 21:1, a colour on itself 1:1, `#777777` on white 4.48:1.

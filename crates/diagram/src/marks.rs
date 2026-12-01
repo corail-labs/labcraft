@@ -158,7 +158,8 @@ fn outline(drawing: &Drawing, node: &str) -> Option<Shape> {
         y: placed.y - style::mark_around(),
         width: placed.width + 2 * style::mark_around(),
         height: placed.height + 2 * style::mark_around(),
-        radius: style::radius() + style::mark_around(),
+        // Around a structure, its corners are those of its frame (notation 5).
+        radius: if placed.holds.is_empty() { style::radius() } else { style::frame_radius() } + style::mark_around(),
         paint: Paint::stroke("mark.invalid", style::mark_width()),
     })
 }

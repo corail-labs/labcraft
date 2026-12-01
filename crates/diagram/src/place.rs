@@ -60,7 +60,8 @@ pub struct NodeAt {
     pub rank: u32,
 }
 
-/// Where the frame of a body is: the function's, a loop's (the frame of its structure), an arm's box.
+/// Where the frame of a body is: the function's, a loop's (the frame of its structure), an arm's place in its `match`,
+/// which draws no box of its own (notation 5.2).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FrameAt {
     pub x: i64,
@@ -295,15 +296,12 @@ fn place_with(
             if let Some(slot) = placement.nodes.get_mut(node) {
                 *slot = Some(absolute);
             }
-            // The arms of a `match` are boxes inside its frame: one level deeper.
-            let deeper = match graph.nodes.get(node).map(|node| &node.kind) {
-                Some(Kind::Structure(structure)) if matches!(structure.kind, StructureKind::Match | StructureKind::Handle) => 2,
-                _ => 1,
-            };
+            // A body is one level deeper than the body around its structure; the arms of a `match` have no box of their
+            // own, so they take the level of its frame (notation 5.2).
             for &inner in graph.nodes.get(node).map_or(&[][..], |node| node.bodies.as_slice()) {
                 let (dx, dy, _) = offsets.get(inner).copied().unwrap_or_default();
                 if let Some(corner) = corners.get_mut(inner) {
-                    *corner = (absolute.x + dx, absolute.y + dy, depth + deeper);
+                    *corner = (absolute.x + dx, absolute.y + dy, depth + 1);
                 }
             }
         }
@@ -395,8 +393,8 @@ fn size_structure(graph: &Graph<'_>, node: usize, bodies: &mut [BodyPlace], offs
                 Some(y + placed.left.get(left).copied()?)
             });
             let outer_outputs = frame_outputs(found.outputs.len(), height, last.map(|&(y, placed)| (y, placed)));
-            // Between the edge of the frame and the boxes of the arms: a value that enters by a notch goes on to the notch
-            // of each arm that reads it, and what each arm yields to the output of the frame, a vertical each where they
+            // Between the edge of the frame and where the arms start: a value that enters by a notch goes on to its name in
+            // each arm that reads it, and what each arm yields to the output of the frame, a vertical each where they
             // are not at one height.
             let entering: Vec<(i64, Vec<i64>)> = block
                 .inputs
@@ -447,7 +445,7 @@ fn size_structure(graph: &Graph<'_>, node: usize, bodies: &mut [BodyPlace], offs
     }
 }
 
-/// A `match` or a `handle` in tabs (notation 5.2): its arms on one another, each its box from the same corner, their
+/// A `match` or a `handle` in tabs (notation 5.2): its arms on one another, each from the same corner, their
 /// error chains on one axis, in a frame as large as the largest; the wires of its margins, each arm its own, so that the
 /// arm shown is drawn as if it were alone.
 fn tabs_block(

@@ -1380,7 +1380,8 @@ layout {
   or a wiring that the file cannot write.
 - **Coordinates** are in canvas units: 1 unit = 1 logical pixel at 100% zoom, y pointing down (visual
   notation, section 2), from the origin of the frame that holds what they place: the frame of the
-  function, of a loop, or the box of an arm. The origin is the top-left corner of the frame that the
+  function, of a loop, or of an arm (the place of an arm in its `match`, which has no box of its own: visual notation
+  5.2). The origin is the top-left corner of the frame that the
   automatic placement draws when the section has no entry for that frame. A frame that grows up or to the
   left to hold what it holds keeps its origin, so a coordinate can be negative: moving a node above the
   frame rewrites the line of that node alone. `node x at (40, 80)` places the top-left corner of the node

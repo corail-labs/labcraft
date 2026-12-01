@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1198 672" width="1198" height="672" font-family="Hack, DejaVu Sans Mono, Menlo, monospace" data-schema="labcraft-diagram/1" data-function="two_benches">
 <style>
-svg { --canvas-fill: #F7F7F5; --canvas-grid: #E6E6E2; --node-fill: #FFFFFF; --node-stroke: #777D88; --node-title: #1F2328; --node-active: #15803D; --node-divider: #E1E3E6; --frame-fill-1: #F0F1F3; --frame-fill-2: #E9EBEE; --frame-fill-3: #E2E5E9; --frame-fill-4: #DBDFE4; --frame-stroke: #777D88; --frame-divider: #C9CDD2; --wire-data: #3D4148; --wire-resource: #1A63A4; --wire-error: #AD3A0B; --wire-order: #5C6168; --mark-coercion: #752FEC; --mark-invalid: #BD1E1E; --coercion-fill: #F1EAFE; --ink-muted: #5D6168; --ink-faint: #5D6168; --pill-fill: #F0F1F3; --pill-stroke: #777D88; --pill-text: #3D4148; --probe-fill: #FFF7D6; --probe-stroke: #777D88; --badge-fill: #1F2328; --badge-text: #FFFFFF; --tab-fill: #E1E4E8; --band-fill: #E1E4E8; --band-text: #1F2328; --select-stroke: #0E7490; --ink-light: #FFFFFF; --ink-dark: #1F2328; --rgb-557F88-557F88: #557F88; --rgb-64748B-64748B: #64748B; --rgb-686B9E-686B9E: #686B9E; }
-@media (prefers-color-scheme: dark) { svg { --canvas-fill: #16181C; --canvas-grid: #23262B; --node-fill: #20242A; --node-stroke: #7B8390; --node-title: #ECEFF3; --node-active: #4ADE80; --node-divider: #343A43; --frame-fill-1: #1C1F24; --frame-fill-2: #22262C; --frame-fill-3: #282D34; --frame-fill-4: #2E343C; --frame-stroke: #7B8390; --frame-divider: #434A55; --wire-data: #C5CBD3; --wire-resource: #5BA8F0; --wire-error: #FF8F5E; --wire-order: #A3ABB6; --mark-coercion: #B197FC; --mark-invalid: #FF6E6E; --coercion-fill: #2E2646; --ink-muted: #A3ABB6; --ink-faint: #979EAA; --pill-fill: #2B3038; --pill-stroke: #7B8390; --pill-text: #C5CBD3; --probe-fill: #3A3419; --probe-stroke: #7B8390; --badge-fill: #ECEFF3; --badge-text: #16181C; --tab-fill: #2B3038; --band-fill: #2B3038; --band-text: #ECEFF3; --select-stroke: #22D3EE; --ink-light: #FFFFFF; --ink-dark: #1F2328; --rgb-557F88-557F88: #557F88; --rgb-64748B-64748B: #64748B; --rgb-686B9E-686B9E: #686B9E; } }
+svg { --canvas-fill: #F7F7F5; --canvas-grid: #E6E6E2; --node-fill: #FFFFFF; --node-stroke: #777D88; --node-title: #1F2328; --node-active: #15803D; --node-divider: #E1E3E6; --frame-fill-1: #F0F1F3; --frame-fill-2: #E9EBEE; --frame-fill-3: #E2E5E9; --frame-fill-4: #DBDFE4; --frame-stroke: #777D88; --frame-divider: #C9CDD2; --frame-band: #E1E4E8; --frame-band-error: #E7D7D3; --wire-data: #3D4148; --wire-resource: #1A63A4; --wire-error: #AD3A0B; --wire-order: #5C6168; --mark-coercion: #752FEC; --mark-invalid: #BD1E1E; --coercion-fill: #F1EAFE; --ink-muted: #5D6168; --ink-faint: #5D6168; --pill-fill: #F0F1F3; --pill-stroke: #777D88; --pill-text: #3D4148; --probe-fill: #FFF7D6; --probe-stroke: #777D88; --badge-fill: #1F2328; --badge-text: #FFFFFF; --tab-fill: #E1E4E8; --band-fill: #E1E4E8; --band-text: #1F2328; --select-stroke: #0E7490; --ink-light: #FFFFFF; --ink-dark: #1F2328; --rgb-557F88-557F88: #557F88; --rgb-64748B-64748B: #64748B; --rgb-686B9E-686B9E: #686B9E; }
+@media (prefers-color-scheme: dark) { svg { --canvas-fill: #16181C; --canvas-grid: #23262B; --node-fill: #20242A; --node-stroke: #7B8390; --node-title: #ECEFF3; --node-active: #4ADE80; --node-divider: #343A43; --frame-fill-1: #1C1F24; --frame-fill-2: #22262C; --frame-fill-3: #282D34; --frame-fill-4: #2E343C; --frame-stroke: #7B8390; --frame-divider: #434A55; --frame-band: #2B3038; --frame-band-error: #3C2F2C; --wire-data: #C5CBD3; --wire-resource: #5BA8F0; --wire-error: #FF8F5E; --wire-order: #A3ABB6; --mark-coercion: #B197FC; --mark-invalid: #FF6E6E; --coercion-fill: #2E2646; --ink-muted: #A3ABB6; --ink-faint: #979EAA; --pill-fill: #2B3038; --pill-stroke: #7B8390; --pill-text: #C5CBD3; --probe-fill: #3A3419; --probe-stroke: #7B8390; --badge-fill: #ECEFF3; --badge-text: #16181C; --tab-fill: #2B3038; --band-fill: #2B3038; --band-text: #ECEFF3; --select-stroke: #22D3EE; --ink-light: #FFFFFF; --ink-dark: #1F2328; --rgb-557F88-557F88: #557F88; --rgb-64748B-64748B: #64748B; --rgb-686B9E-686B9E: #686B9E; } }
 text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 </style>
 <rect width="1198" height="672" style="fill: var(--canvas-fill)"/>
@@ -168,10 +168,12 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <text x="239.88" y="531.65" font-size="10" style="fill: var(--pill-text)">500 ms</text>
 </g>
 <g data-node="n_a"><title>loop</title>
-<rect x="427" y="384" width="512" height="256" rx="2" style="fill: var(--frame-fill-1); stroke: var(--frame-stroke); stroke-width: 1"/>
-<polyline points="449.51,395.57 449.8,397.2 449.51,398.83 448.67,400.28 447.4,401.35 445.82,401.92 444.18,401.92 442.6,401.35 441.33,400.28 440.49,398.83 440.2,397.2 440.49,395.57 441.33,394.12 442.6,393.05 444.18,392.48 445.82,392.48" style="fill: none; stroke: var(--frame-stroke); stroke-width: 1.5"/>
-<polyline points="445.31,395.43 448.78,392.99 446.34,389.52" style="fill: none; stroke: var(--frame-stroke); stroke-width: 1.5"/>
-<text x="455" y="399.65" font-size="10" style="fill: var(--node-title)">loop</text>
+<rect x="427" y="384" width="512" height="256" rx="6" style="fill: var(--frame-fill-1)"/>
+<rect x="427" y="384" width="512" height="24" rx="6" style="fill: var(--frame-band)"/>
+<rect x="427" y="396" width="512" height="12" style="fill: var(--frame-band)"/>
+<polyline points="451,384 933,384 935.29,384.46 937.24,385.76 938.54,387.71 939,390 939,634 938.54,636.29 937.24,638.24 935.29,639.54 933,640 433,640 430.71,639.54 428.76,638.24 427.46,636.29 427,634 427,390 427.46,387.71 428.76,385.76 430.71,384.46 433,384 439,384" style="fill: none; stroke: var(--frame-stroke); stroke-width: 4"/>
+<polygon points="447,384 439,389 439,379" style="fill: var(--frame-stroke)"/>
+<text x="439" y="399.65" font-size="10" style="fill: var(--node-title)">loop</text>
 <rect x="389.94" y="457" width="26.06" height="14" rx="7" style="fill: var(--pill-fill); stroke: var(--pill-stroke); stroke-width: 1"/>
 <text x="393.94" y="467.65" font-size="10" style="fill: var(--pill-text)">0.0</text>
 <rect x="389.94" y="481" width="26.06" height="14" rx="7" style="fill: var(--pill-fill); stroke: var(--pill-stroke); stroke-width: 1"/>
@@ -294,10 +296,12 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <circle cx="1003" cy="496" r="3" style="fill: var(--wire-data)"/>
 </g>
 <g data-node="n_b"><title>loop</title>
-<rect x="427" y="104" width="520" height="256" rx="2" style="fill: var(--frame-fill-1); stroke: var(--frame-stroke); stroke-width: 1"/>
-<polyline points="449.51,115.57 449.8,117.2 449.51,118.83 448.67,120.28 447.4,121.35 445.82,121.92 444.18,121.92 442.6,121.35 441.33,120.28 440.49,118.83 440.2,117.2 440.49,115.57 441.33,114.12 442.6,113.05 444.18,112.48 445.82,112.48" style="fill: none; stroke: var(--frame-stroke); stroke-width: 1.5"/>
-<polyline points="445.31,115.43 448.78,112.99 446.34,109.52" style="fill: none; stroke: var(--frame-stroke); stroke-width: 1.5"/>
-<text x="455" y="119.65" font-size="10" style="fill: var(--node-title)">loop</text>
+<rect x="427" y="104" width="520" height="256" rx="6" style="fill: var(--frame-fill-1)"/>
+<rect x="427" y="104" width="520" height="24" rx="6" style="fill: var(--frame-band)"/>
+<rect x="427" y="116" width="520" height="12" style="fill: var(--frame-band)"/>
+<polyline points="451,104 941,104 943.29,104.46 945.24,105.76 946.54,107.71 947,110 947,354 946.54,356.29 945.24,358.24 943.29,359.54 941,360 433,360 430.71,359.54 428.76,358.24 427.46,356.29 427,354 427,110 427.46,107.71 428.76,105.76 430.71,104.46 433,104 439,104" style="fill: none; stroke: var(--frame-stroke); stroke-width: 4"/>
+<polygon points="447,104 439,109 439,99" style="fill: var(--frame-stroke)"/>
+<text x="439" y="119.65" font-size="10" style="fill: var(--node-title)">loop</text>
 <rect x="389.94" y="177" width="26.06" height="14" rx="7" style="fill: var(--pill-fill); stroke: var(--pill-stroke); stroke-width: 1"/>
 <text x="393.94" y="187.65" font-size="10" style="fill: var(--pill-text)">0.0</text>
 <rect x="389.94" y="201" width="26.06" height="14" rx="7" style="fill: var(--pill-fill); stroke: var(--pill-stroke); stroke-width: 1"/>

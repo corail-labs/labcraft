@@ -41,6 +41,8 @@ pub(super) const TOKENS: &[&str] = &[
     "canvas.fill",
     "canvas.grid",
     "coercion.fill",
+    "frame.band",
+    "frame.band.error",
     "frame.divider",
     "frame.stroke",
     "ink.dark",

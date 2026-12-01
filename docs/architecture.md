@@ -1470,7 +1470,8 @@ pub fn svg_not_drawn(function: &FunctionRef, diagnostics: &[Diagnostic], theme: 
 - **Every branch is placed.** A structure shown in tabs is as large as its largest branch (2.1, 5.2), so the
   `Drawing` holds the shapes of every branch, and the tab shown is chosen when painting, from `Shown`: picking a
   tab, choosing an iteration (the tab follows the branch the run took, 6.1) or hiding the values places nothing.
-  In tabs, the boxes of the arms start from one corner, moved down so that their error chains meet on one axis, and
+  In tabs, the arms (which draw no box of their own: notation 5.2) start from one corner, moved down so that their
+  error chains meet on one axis, and
   each arm draws its own wires in the margins of the frame. `Drawing::arms` lists the arms in tabs, each with the
   key of its structure and the arm in tabs around it; each `Group` names the innermost arm that holds it
   (`within`) and the node it draws (`placed`), which glides with it; `Drawing::tabs` gives each tab, its place for a
