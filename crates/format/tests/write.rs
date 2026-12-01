@@ -849,8 +849,12 @@ fn a_wire_entry_that_ends_at_a_place_stays() {
     );
     let text = format!("{function}layout {{\n    wire z -> k.1 via (20, 20)\n}}\n");
     assert_eq!(formatted(&text).codes, []);
-    // Spec 5.2 writes the coordinates in plain decimal, not a place: its digits keep their spelling.
-    assert_stays(&format!("{function}layout {{\n    wire x -> k.00\n    wire x -> t.parts.1_0\n}}\n"));
+    // A place is written in plain decimal, as a coordinate (spec 5.2): `00` is `0`, `1_0` is `10`. One past the largest
+    // `u32` is past the inputs of any node, held as that number (decision of the owner, #205).
+    assert_canonical(
+        &format!("{function}layout {{\n    wire x -> k.00\n    wire x -> t.parts.1_0\n    wire z -> k.99999999999\n}}\n"),
+        &format!("{function}layout {{\n    wire x -> k.0\n    wire x -> t.parts.10\n    wire z -> k.4294967295\n}}\n"),
+    );
 }
 
 #[test]

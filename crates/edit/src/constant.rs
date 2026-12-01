@@ -2,7 +2,7 @@
 //! a wire is; `input.clear_constant` takes it out as `wire.disconnect` takes a wire out (9.1); `input.remove_value`
 //! removes a value of a variadic parameter or an element of an array, and the values after it move up one place.
 
-use labcraft_graph::{Arg, LayoutKind, Operand, Rhs, StatementKind};
+use labcraft_graph::{Arg, LayoutKind, Operand, Rhs, StatementKind, Terminal};
 
 use crate::add::read_constant;
 use crate::delete::{callee, leave_out_holes};
@@ -267,32 +267,28 @@ pub(crate) fn add_value(edit: &mut Edit, judge: &dyn Judge, to: &str, count: usi
 /// The `wire` entries that name a value after the one removed name it one place up: `parts.3` becomes `parts.2`.
 fn move_up(edit: &mut Edit, statement: &labcraft_graph::Statement, prefix: &str, removed_at: usize) {
     let Some((node, is_label)) = statement_node(statement) else { return };
-    let mut renames = Vec::new();
-    if let Some(layout) = &edit.file.layout {
-        for item in &layout.items {
-            let LayoutKind::Wire { to, .. } = &item.kind else { continue };
-            let Some(terminal) = to.terminal else { continue };
-            if to.node.name != node || to.node.is_label != is_label {
-                continue;
-            }
-            let text = edit.text(terminal);
-            let Some(place) = text.strip_prefix(prefix).and_then(|rest| rest.parse::<usize>().ok()) else { continue };
-            if place > removed_at {
-                renames.push((terminal, format!("{prefix}{}", place - 1)));
-            }
+    // The parameter whose values move up (`parts`), none for an array; a place is a number (spec 5.2), so `parts.03` is `parts.3`.
+    let param = prefix.strip_suffix('.').map(|param| edit.names.find(param));
+    // The place of an entry among those that move: none for an entry of another node or another input.
+    let place_of = |to: &labcraft_graph::TerminalRef| -> Option<u32> {
+        if to.node.name != node || to.node.is_label != is_label {
+            return None;
         }
-    }
-    let renames: Vec<_> = renames.into_iter().map(|(from, to)| (from, edit.intern(&to))).collect();
+        match (to.terminal?, param) {
+            (Terminal::Place(place), None) => Some(place),
+            (Terminal::Value { param: name, place }, Some(Some(param))) if name == param => Some(place),
+            _ => None,
+        }
+    };
     let Some(layout) = &mut edit.file.layout else { return };
+    // An entry left at the place removed would name the value after it: it goes with that place.
+    layout.items.retain(|item| !matches!(&item.kind, LayoutKind::Wire { to, .. } if place_of(to).is_some_and(|place| place as usize == removed_at)));
     for item in &mut layout.items {
         let LayoutKind::Wire { to, .. } = &mut item.kind else { continue };
-        if to.node.name != node || to.node.is_label != is_label {
-            continue;
-        }
-        if let Some(terminal) = to.terminal
-            && let Some((_, renamed)) = renames.iter().find(|(from, _)| *from == terminal)
-        {
-            to.terminal = Some(*renamed);
-        }
+        let Some(place) = place_of(to).filter(|place| *place as usize > removed_at) else { continue };
+        to.terminal = to.terminal.map(|terminal| match terminal {
+            Terminal::Value { param, .. } => Terminal::Value { param, place: place - 1 },
+            _ => Terminal::Place(place - 1),
+        });
     }
 }

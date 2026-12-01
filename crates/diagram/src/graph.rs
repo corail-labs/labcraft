@@ -11,7 +11,7 @@ use labcraft_check::{Checked, CheckedFile, DeclaredLibrary, Meaning, PrimitiveLi
 use labcraft_format::{BodyOrders, canonical_orders, write_operand};
 use labcraft_graph::{
     Arg, Body, Call, Decl, File, Function, Icon, Id, LayoutKind, Numeral, NumeralKind, Operand, Rhs, Signature, Statement, StatementKind, StructLit,
-    Target, View,
+    Target, Terminal as Reference, View,
 };
 use labcraft_types::{Interner, LibraryId, Name, Ty, TyId, TypeTable, cut_text};
 
@@ -819,6 +819,9 @@ impl<'a> Builder<'a> {
             Some(if numeral.negative { -value } else { value } * 100)
         };
         let mut index: Option<WiresByReader> = None;
+        // The points that the entries without a place give to several wires each: bounded, since `[x, x, …]` can have a
+        // million elements and a route thousands of points. Past the bound, those wires take their automatic route.
+        let mut spread = 0_usize;
         for item in &layout.items {
             let LayoutKind::Wire { from, to, via } = &item.kind else { continue };
             if via.is_empty() {
@@ -831,7 +834,9 @@ impl<'a> Builder<'a> {
                 true => format!("#{}", self.names.resolve(from.node.name)),
                 false => self.names.resolve(from.node.name).to_owned(),
             };
-            let input = to.terminal.map(|name| self.names.resolve(name).to_owned());
+            let entry = to.terminal;
+            // An input named, not numbered: a parameter (all the values of a variadic one), a field, a carry, `after`.
+            let input = entry.and_then(Reference::name).map(|name| self.names.resolve(name).to_owned());
             let node = match flow.designations.get(&(to.node.is_label, to.node.name)).map(Vec::as_slice) {
                 Some(&[node]) => Some(node),
                 _ => None,
@@ -873,19 +878,21 @@ impl<'a> Builder<'a> {
                     };
                     let index = at;
                     let fits = match wire.to {
-                        End::Node { node: reader, terminal } if Some(reader) == node => input.as_ref().is_none_or(|input| {
-                            graph.nodes.get(reader).and_then(|reader| reader.inputs.get(terminal)).is_some_and(|terminal| &terminal.name == input)
-                        }),
-                        End::Order(reader) if Some(reader) == node => input.as_ref().is_none_or(|input| input == "after"),
-                        End::Right(at) if body == 0 && node.is_none() && input.is_none() => {
+                        End::Node { node: reader, terminal } if Some(reader) == node => {
+                            entry.is_none_or(|entry| graph.nodes.get(reader).is_some_and(|reader| input_fits(reader, terminal, entry, self.names)))
+                        }
+                        End::Order(reader) if Some(reader) == node => entry.is_none() || input.as_deref() == Some("after"),
+                        End::Right(at) if body == 0 && node.is_none() && entry.is_none() => {
                             frame.right.get(at).is_some_and(|terminal| Some(&terminal.terminal.name) == output.as_ref())
                         }
                         // `next x` at its input `x`; `until`, `collect` and `yield` have no name.
-                        End::Right(at) if body != 0 && frame.owner.is_some() && frame.owner == node => input.as_ref().is_none_or(|input| {
-                            frame.right.get(at).is_some_and(|terminal| {
+                        End::Right(at) if body != 0 && frame.owner.is_some() && frame.owner == node => match (entry, &input) {
+                            (None, _) => true,
+                            (Some(_), Some(input)) => frame.right.get(at).is_some_and(|terminal| {
                                 terminal.edge == Edge::Register && terminal.terminal.name.strip_prefix("next ") == Some(input.as_str())
-                            })
-                        }),
+                            }),
+                            (Some(_), None) => false,
+                        },
                         _ => false,
                     };
                     if fits {
@@ -893,14 +900,38 @@ impl<'a> Builder<'a> {
                     }
                 }
             }
+            // One value that reaches a node twice through inputs without a name (`[x, x]`, a variadic parameter) is one wire
+            // for an entry that does not number its place: the route is the route of each (spec 11).
+            if found.len() > 1 && !entry.is_some_and(|entry| entry.place().is_some()) {
+                let counted = |&(body, at): &(usize, usize)| -> Option<(usize, usize, Option<&str>)> {
+                    let End::Node { node, terminal } = graph.bodies.get(body)?.wires.get(at)?.to else { return None };
+                    let reader = graph.nodes.get(node)?;
+                    let input = reader.inputs.get(terminal)?;
+                    if input.place.is_some() {
+                        return Some((body, node, Some(input.name.as_str())));
+                    }
+                    numbered(reader, terminal).then_some((body, node, None))
+                };
+                let first = found.first().and_then(counted);
+                if first.is_some() && found.iter().all(|one| counted(one) == first) {
+                    spread = spread.saturating_add(found.len().saturating_mul(points.len()));
+                    if spread <= SPREAD_POINTS {
+                        for one in found {
+                            vias.insert(one, points.clone());
+                        }
+                    }
+                    continue;
+                }
+            }
             // With several wires, an entry without a terminal designates the one that reaches an input without a name.
-            if found.len() > 1 && input.is_none() {
+            if found.len() > 1 && entry.is_none() {
                 found.retain(|&(body, at)| {
                     let Some(frame) = graph.bodies.get(body) else { return false };
                     match frame.wires.get(at).map(|wire| wire.to) {
-                        Some(End::Node { node, terminal }) => {
-                            graph.nodes.get(node).and_then(|node| node.inputs.get(terminal)).is_some_and(|terminal| terminal.name.is_empty())
-                        }
+                        Some(End::Node { node, terminal }) => graph
+                            .nodes
+                            .get(node)
+                            .is_some_and(|node| node.inputs.get(terminal).is_some_and(|input| input.name.is_empty()) || numbered(node, terminal)),
                         Some(End::Right(right)) if body != 0 => frame.right.get(right).is_some_and(|terminal| terminal.edge != Edge::Register),
                         _ => false,
                     }
@@ -1828,5 +1859,38 @@ pub fn orders_of(file: &CheckedFile, function: &Function, names: &Interner) -> B
     match &file.orders {
         Some(orders) => orders.clone(),
         None => canonical_orders(&function.body, &function.signature, names),
+    }
+}
+
+/// The most points that the entries without a place copy to the wires they each route (spec 11): a hundred thousand, the
+/// points of 400 routes of the 256 points that `wire.route` writes at most.
+const SPREAD_POINTS: usize = 100_000;
+
+/// Whether the input `terminal` of `node` is an input without a name that a `layout` entry numbers (spec 11): an element of
+/// an array, a value of a variant, by its place among them; the selector of a `match` or a `handle`, at place 0
+/// (commands.md 9.2). What `core.call` passes, or a field of `string.format`, is not numbered.
+fn numbered(node: &Node<'_>, terminal: usize) -> bool {
+    match &node.kind {
+        Kind::Variant { .. } => node.inputs.get(terminal).is_some_and(|input| input.place.is_none()),
+        Kind::Construction { ty, .. } => ty == ARRAY,
+        Kind::Structure(structure) => terminal == 0 && matches!(structure.kind, StructureKind::Match | StructureKind::Handle),
+        _ => false,
+    }
+}
+
+/// Whether the input `terminal` of `node` is the one that the end of a `wire` entry names after its `.` (spec 11).
+fn input_fits(node: &Node<'_>, terminal: usize, entry: Reference, names: &Interner) -> bool {
+    let Some(input) = node.inputs.get(terminal) else { return false };
+    match entry {
+        // Every value of a variadic parameter, which counts as one wire when they are one value (spec 11).
+        Reference::Name(name) => input.name == names.resolve(name),
+        Reference::Value { param, place } => input.name == names.resolve(param) && input.place == Some(place as usize),
+        Reference::Place(place) => {
+            numbered(node, terminal)
+                && match &node.kind {
+                    Kind::Structure(_) => place == 0,
+                    _ => Reference::place_of(&input.name) == Some(place),
+                }
+        }
     }
 }

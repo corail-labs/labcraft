@@ -11,7 +11,7 @@ use std::rc::Rc;
 use labcraft_format::coordinate_value;
 use labcraft_graph::{
     Arg, Body, Call, Clause, ClauseKind, Function, Id, Layout, LayoutItem, LayoutKind, NodeRef, Numeral, NumeralKind, Operand, OrderRef, Panel,
-    PanelDirection, Rhs, Signature, Statement, StatementKind, Target as Line, TerminalRef,
+    PanelDirection, Rhs, Signature, Statement, StatementKind, Target as Line, Terminal as Entry, TerminalRef,
 };
 use labcraft_types::{Code, Interner, Name, Related, Report, cut_text};
 
@@ -91,7 +91,9 @@ pub(super) fn judge_sections<'a>(
                     if let LayoutKind::Wire { from, to, .. } = &item.kind {
                         mentioned.insert((from.node.name, from.node.is_label));
                         // An input can bear the name of a value from outside, which crosses there.
-                        mentioned.extend(to.terminal.map(|input| (input, false)));
+                        if let Some(input) = to.terminal.and_then(Entry::name) {
+                            mentioned.insert((input, false));
+                        }
                     }
                 }
                 let limit = scope.model.source_map.len().saturating_mul(WIRES_PER_PLACE).max(MIN_WIRES);
@@ -243,26 +245,40 @@ impl<'a> Sections<'_, 'a> {
         let mut designated: HashMap<Designated, Id> = HashMap::with_capacity(layout.items.len());
         let items = u64::try_from(layout.items.len().saturating_add(wires.list.len())).unwrap_or(u64::MAX);
         let mut work = items.saturating_mul(WORK_PER_ITEM).max(MIN_WORK);
+        // The wires at a place that an entry numbers, by the wire that they count as for an entry that does not (11).
+        let mut numbered: HashMap<Counted, Id> = HashMap::new();
         for item in &layout.items {
-            let found = match &item.kind {
-                LayoutKind::Frame { node: None, .. } => Some(Designated::Frame(None)),
-                LayoutKind::Frame { node: Some(node), .. } => self.frame_entry(item, node, wires),
-                LayoutKind::Terminal { output, name, .. } => self.terminal_entry(item, *output, *name, &frame),
-                LayoutKind::Node { node, .. } => self.node_entry(item, node, wires),
-                LayoutKind::Wire { from, to, .. } => self.wire_entry(item, from, to, wires, &mut work),
+            let (found, counted) = match &item.kind {
+                LayoutKind::Frame { node: None, .. } => (Some(Designated::Frame(None)), None),
+                LayoutKind::Frame { node: Some(node), .. } => (self.frame_entry(item, node, wires), None),
+                LayoutKind::Terminal { output, name, .. } => (self.terminal_entry(item, *output, *name, &frame), None),
+                LayoutKind::Node { node, .. } => (self.node_entry(item, node, wires), None),
+                LayoutKind::Wire { from, to, .. } => match self.wire_entry(item, from, to, wires, &mut work) {
+                    Some((found, counted)) => (Some(found), counted),
+                    None => (None, None),
+                },
             };
             let Some(found) = found else { continue };
-            if let Some(first) = designated.get(&found).copied() {
+            // One value that reaches a node twice through inputs without a name is one wire for an entry that does not number its
+            // place, and so is designated by an entry that numbers either (11).
+            let first = designated.get(&found).copied().or_else(|| match found {
+                Designated::Places(key) => numbered.get(&key).copied(),
+                _ => counted.and_then(|key| designated.get(&Designated::Places(key)).copied()),
+            });
+            if let Some(first) = first {
                 let what = match found {
                     Designated::Frame(_) => "frame",
                     Designated::Terminal(..) => "terminal",
                     Designated::Node(_) => "node",
-                    Designated::Wire(_) => "wire",
+                    Designated::Wire(_) | Designated::Places(_) => "wire",
                 };
                 let related = vec![self.here(format!("the first entry for this {what}"), first)];
                 self.say(Code::Lc5007, format!("a second entry for the same {what}: a {what} has at most one entry (11)"), item.id, related);
             } else {
                 designated.insert(found, item.id);
+                if let Some(key) = counted {
+                    numbered.entry(key).or_insert(item.id);
+                }
             }
         }
     }
@@ -270,6 +286,11 @@ impl<'a> Sections<'_, 'a> {
     fn reference(&self, node: NodeRef) -> String {
         let name = self.text(node.name);
         if node.is_label { format!("#{name}") } else { name }
+    }
+
+    /// What follows the `.` of a reference: `b`, `1`, `errs.1`.
+    fn entry_text(&self, terminal: Entry) -> String {
+        cut_text(&terminal.text(self.names())).into_owned()
     }
 
     /// What a name that designates no node is, for the message.
@@ -351,10 +372,18 @@ impl<'a> Sections<'_, 'a> {
         }
     }
 
-    fn wire_entry(&mut self, item: &'a LayoutItem, from: &TerminalRef, to: &TerminalRef, wires: &Wires, work: &mut u64) -> Option<Designated> {
+    /// What a `wire` entry designates, and the wire that a wire at a place counts as for an entry that does not number it.
+    fn wire_entry(
+        &mut self,
+        item: &'a LayoutItem,
+        from: &TerminalRef,
+        to: &TerminalRef,
+        wires: &Wires,
+        work: &mut u64,
+    ) -> Option<(Designated, Option<Counted>)> {
         let (start, end) = (self.reference(from.node), self.reference(to.node));
         if let Some(terminal) = from.terminal {
-            let terminal = self.text(terminal);
+            let terminal = self.entry_text(terminal);
             let message =
                 format!("`wire {start}.{terminal} -> …` names no wire: a wire starts at the name of the value it carries, without a terminal (11)");
             self.say(Code::Lc5004, message, item.id, Vec::new());
@@ -376,10 +405,11 @@ impl<'a> Sections<'_, 'a> {
         if wires.overflow {
             return None;
         }
+        let named = to.terminal.and_then(Entry::name);
         // `after` is the order input of every call (R-15); a carry, a field or a value can bear that name too.
-        let after = to.terminal.is_some_and(|input| self.names().resolve(input) == "after");
+        let after = named.is_some_and(|input| self.names().resolve(input) == "after");
         // An input can be the name of a value from outside, under any of its names.
-        let crossing = to.terminal.and_then(|input| wires.starts.get(&(input, false)));
+        let crossing = named.and_then(|input| wires.starts.get(&(input, false)));
         let (mut matched, mut unnamed) = (Matched::default(), Matched::default());
         for start in starts.as_slice() {
             for end in ends {
@@ -397,15 +427,18 @@ impl<'a> Sections<'_, 'a> {
                     let Some(wire) = wires.list.get(*index as usize) else { continue };
                     let fits = match (to.terminal, wire.input) {
                         (None, _) => true,
-                        (Some(input), Input::Named(name)) => name == input,
-                        (Some(_), Input::After) => after,
-                        (Some(_), Input::Crossing(value)) => crossing.is_some_and(|names| names.contains(&Start::Value(value))),
-                        (Some(_), Input::Unnamed) => false,
+                        (Some(Entry::Name(input)), Input::Named(name) | Input::Value(name, _)) => name == input,
+                        (Some(Entry::Name(_)), Input::After) => after,
+                        (Some(Entry::Name(_)), Input::Crossing(value)) => crossing.is_some_and(|names| names.contains(&Start::Value(value))),
+                        (Some(Entry::Place(wanted)), Input::Place(place)) => place == wanted,
+                        (Some(Entry::Value { param, place: wanted }), Input::Value(name, place)) => name == param && place == wanted,
+                        (Some(_), _) => false,
                     };
                     if fits {
-                        matched.push(*index);
-                        if wire.input == Input::Unnamed {
-                            unnamed.push(*index);
+                        let key = (wire.start, wire.end, wire.frame, wire.input.unplaced());
+                        matched.push(key, *index);
+                        if matches!(wire.input, Input::Unnamed | Input::Place(_)) {
+                            unnamed.push(key, *index);
                         }
                     }
                 }
@@ -420,19 +453,28 @@ impl<'a> Sections<'_, 'a> {
             return self.one_of(item, &matched, &start, &end, wires);
         };
         if matched.count == 0 && !ends.iter().any(|candidate| wires.has_input(*candidate, input, after)) {
-            let input = self.text(input);
-            let message = format!("`wire {start} -> {end}.{input}` names no wire: `{end}` has no input `{input}` (11)");
+            let input = self.entry_text(input);
+            let message = match to.terminal {
+                Some(Entry::Name(_)) | None => format!("`wire {start} -> {end}.{input}` names no wire: `{end}` has no input `{input}` (11)"),
+                Some(_) => format!("`wire {start} -> {end}.{input}` names no wire: `{end}` has no input at that place, which counts from 0 (11)"),
+            };
             self.say(Code::Lc5004, message, item.id, Vec::new());
             return None;
         }
-        let end = format!("{end}.{}", self.text(input));
+        let end = format!("{end}.{}", self.entry_text(input));
         self.one_of(item, &matched, &start, &end, wires)
     }
 
-    /// The one wire that an entry matches.
-    fn one_of(&mut self, item: &'a LayoutItem, matched: &Matched, start: &str, end: &str, wires: &Wires) -> Option<Designated> {
+    /// The one wire that an entry matches, or the wires that count as one.
+    fn one_of(&mut self, item: &'a LayoutItem, matched: &Matched, start: &str, end: &str, wires: &Wires) -> Option<(Designated, Option<Counted>)> {
         match (matched.count, matched.sample.as_slice()) {
-            (1, [only]) => Some(Designated::Wire(*only)),
+            (1, [only]) => {
+                let counted = only.key.filter(|key| matches!(key.3, Input::Place(_) | Input::Value(..)));
+                match (only.more, counted) {
+                    (true, Some(key)) => Some((Designated::Places(key), None)),
+                    _ => Some((Designated::Wire(only.first as usize), counted)),
+                }
+            }
             (0, _) => {
                 let message = format!("`wire {start} -> {end}` names no wire: `{start}` does not go to `{end}` (11)");
                 self.say(Code::Lc5006, message, item.id, Vec::new());
@@ -441,9 +483,9 @@ impl<'a> Sections<'_, 'a> {
             (count, sample) => {
                 let mut inputs: Vec<String> = sample
                     .iter()
-                    .filter_map(|index| wires.list.get(*index))
+                    .filter_map(|group| wires.list.get(group.first as usize))
                     .filter_map(|wire| wires.input_text(wire.input, self.names()))
-                    .map(|input| format!("`{end}.{}`", cut_text(input)))
+                    .map(|input| format!("`{end}.{}`", cut_text(&input)))
                     .collect();
                 inputs.sort();
                 inputs.dedup();
@@ -457,21 +499,51 @@ impl<'a> Sections<'_, 'a> {
     }
 }
 
-/// The wires that an entry matches: how many, and the first few, which is all that a message needs.
+/// A wire as an entry that does not number a place counts it: one value that reaches a node twice through inputs without a name is
+/// one wire (11).
+type Counted = (Start, End, u32, Input);
+
+/// The wires that an entry matches: how many, and the first few, which is all that a message needs; each with the wires that count
+/// as the same one.
 #[derive(Default)]
 struct Matched {
     count: usize,
-    sample: Vec<usize>,
+    sample: Vec<Group>,
+    /// The wire counted last, and whether it is in `sample`.
+    last: Option<(Counted, bool)>,
+}
+
+/// The wires that count as one: the first, its key, and whether there are more.
+#[derive(Clone, Copy)]
+struct Group {
+    first: u32,
+    key: Option<Counted>,
+    more: bool,
 }
 
 impl Matched {
     const SAMPLE: usize = 5;
 
-    fn push(&mut self, index: u32) {
-        self.count = self.count.saturating_add(1);
-        if self.sample.len() < Self::SAMPLE {
-            self.sample.push(index as usize);
+    /// The list of wires holds each once: only a place makes two of them count as one, and the wires of one value to the places of one
+    /// node come one after the other, as the node reads them, so a comparison with the last one is enough: a million elements cost no
+    /// hash each.
+    fn push(&mut self, key: Counted, index: u32) {
+        let placed = matches!(key.3, Input::Place(_) | Input::Value(..));
+        if let Some((last, sampled)) = self.last
+            && placed
+            && last == key
+        {
+            if let (true, Some(group)) = (sampled, self.sample.last_mut()) {
+                group.more = true;
+            }
+            return;
         }
+        self.count = self.count.saturating_add(1);
+        let sampled = self.sample.len() < Self::SAMPLE;
+        if sampled {
+            self.sample.push(Group { first: index, key: Some(key), more: false });
+        }
+        self.last = Some((key, sampled));
     }
 }
 
@@ -494,6 +566,8 @@ enum Designated {
     Terminal(bool, Name),
     Node(Id),
     Wire(usize),
+    /// The wires of one value to the places of one node, which an entry that does not number its place counts as one (11).
+    Places(Counted),
 }
 
 /// Where a wire starts: a value, through the names that a line `x = y` gives it, or the label that an `after:` names.
@@ -518,12 +592,27 @@ enum End {
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum Input {
     Named(Name),
+    /// A value of a variadic parameter, by its place in it, from 0 (11).
+    Value(Name, u32),
+    /// An input without a name that is numbered (11): an element of an array, a value of a variant, the selector of a `match`.
+    Place(u32),
     After,
     /// Where a value from outside crosses the edge of a structure, by that value: once [`Wires`] is made, the value whose second names
     /// `x = y` gives. The input bears each of its names.
     Crossing(Id),
-    /// The selector of a `match` or a `handle`, an element of an array, what goes to `until`, `collect` or `yield`.
+    /// What goes to `until`, `collect` or `yield`, or to an output.
     Unnamed,
+}
+
+impl Input {
+    /// The input without its place, as an entry that does not number one counts it.
+    fn unplaced(self) -> Input {
+        match self {
+            Input::Value(name, _) => Input::Value(name, u32::MAX),
+            Input::Place(_) => Input::Place(u32::MAX),
+            other => other,
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -550,8 +639,8 @@ enum Callee {
     Primitive(PrimitiveLibrary, Name),
 }
 
-/// The parameters of a callee, in order and as a set.
-type Params = (Rc<[Name]>, Rc<HashSet<Name>>);
+/// The parameters of a callee, in order and as a set, and the place of its variadic parameter.
+type Params = (Rc<[Name]>, Rc<HashSet<Name>>, Option<u32>);
 
 /// The wires of a function as the diagram draws them, and what a layout entry can name.
 /// A set that most often holds one thing, which then costs no allocation of its own: a function can have a million names.
@@ -627,15 +716,27 @@ struct Wires {
     inputs: HashMap<End, HashSet<Input>>,
     /// The parameters of a call, shared by the calls of one function: a function can have a million of them.
     params: HashMap<End, Rc<HashSet<Name>>>,
+    /// How many places a node numbers (11): its inputs without a name (`None`), the values of its variadic parameter. A count,
+    /// not a set: an array can have a million elements.
+    places: Places,
     /// The name of each value, for a message about where it crosses an edge.
     names: HashMap<Id, Name>,
 }
 
+/// How many places a node numbers, by the node and the variadic parameter (`None` for its inputs without a name).
+type Places = HashMap<(End, Option<Name>), u32>;
+
 impl Wires {
     /// Whether a node has an input that an entry names `input`, even one that no wire reaches.
-    fn has_input(&self, end: End, input: Name, after: bool) -> bool {
+    fn has_input(&self, end: End, input: Entry, after: bool) -> bool {
         let inputs = self.inputs.get(&end);
         let has = |candidate: Input| inputs.is_some_and(|inputs| inputs.contains(&candidate));
+        let numbers = |param: Option<Name>, place: u32| self.places.get(&(end, param)).is_some_and(|count| place < *count);
+        let input = match input {
+            Entry::Name(name) => name,
+            Entry::Place(place) => return numbers(None, place),
+            Entry::Value { param, place } => return numbers(Some(param), place),
+        };
         (after && self.calls.contains(&end))
             || has(Input::Named(input))
             || self.params.get(&end).is_some_and(|params| params.contains(&input))
@@ -644,11 +745,13 @@ impl Wires {
             })
     }
 
-    fn input_text<'n>(&self, input: Input, names: &'n Interner) -> Option<&'n str> {
+    fn input_text(&self, input: Input, names: &Interner) -> Option<String> {
         match input {
-            Input::Named(name) => Some(names.resolve(name)),
-            Input::After => Some("after"),
-            Input::Crossing(value) => self.names.get(&value).map(|name| names.resolve(*name)),
+            Input::Named(name) => Some(names.resolve(name).to_owned()),
+            Input::Value(name, place) => Some(format!("{}.{place}", names.resolve(name))),
+            Input::Place(place) => Some(place.to_string()),
+            Input::After => Some("after".to_owned()),
+            Input::Crossing(value) => self.names.get(&value).map(|name| names.resolve(*name).to_owned()),
             Input::Unnamed => None,
         }
     }
@@ -702,6 +805,7 @@ struct Builder<'r, 'w, 'a> {
     structures: HashSet<Id>,
     inputs: HashMap<End, HashSet<Input>>,
     params: HashMap<End, Rc<HashSet<Name>>>,
+    places: Places,
     calls: HashSet<End>,
     callees: HashMap<Callee, Params>,
     /// What the wires of which are made, by the id of what defines it; `None` on the first walk, which makes none.
@@ -754,6 +858,7 @@ impl<'r, 'w, 'a> Builder<'r, 'w, 'a> {
             structures: HashSet::new(),
             inputs: HashMap::new(),
             params: HashMap::new(),
+            places: HashMap::new(),
             calls: HashSet::new(),
             callees: HashMap::new(),
             wanted,
@@ -785,7 +890,7 @@ impl<'r, 'w, 'a> Builder<'r, 'w, 'a> {
 impl<'a> Builder<'_, '_, 'a> {
     /// Once every line `x = y` is known, since the order of lines has no meaning (5.2): a wire read as `x` is the wire of `y`.
     fn finish(self, signature: &'a Signature) -> Wires {
-        let Builder { defined, labels, aliases, list: read, nodes, structures, inputs, params, calls, overflow, .. } = self;
+        let Builder { defined, labels, aliases, list: read, nodes, structures, inputs, params, places, calls, overflow, .. } = self;
         let mut roots = HashMap::with_capacity(aliases.len());
         let mut starts: HashMap<(Name, bool), Few<Start>> = HashMap::with_capacity(defined.len());
         for (id, (name, _)) in &defined {
@@ -843,7 +948,7 @@ impl<'a> Builder<'_, '_, 'a> {
         for param in &signature.params {
             frame.insert(param.name, "an input");
         }
-        Wires { list, between, crossings, overflow, starts, calls, frame, ends, nodes, structures, inputs, params, names }
+        Wires { list, between, crossings, overflow, starts, calls, frame, ends, nodes, structures, inputs, params, places, names }
     }
 
     fn new_frame(&mut self, parent: u32, structure: Id) -> u32 {
@@ -964,7 +1069,9 @@ impl<'a> Builder<'_, '_, 'a> {
             }
             Rhs::Match(branching) | Rhs::Handle(branching) => {
                 self.structures.insert(statement.id);
-                self.read(&branching.selector, node, Input::Unnamed, frame);
+                // The selector is its input without a name, at place 0 (commands.md 9.2).
+                self.number(node, None, 0);
+                self.read(&branching.selector, node, Input::Place(0), frame);
                 for arm in &branching.arms {
                     let inner = self.new_frame(frame, statement.id);
                     for pattern in arm.patterns() {
@@ -1029,7 +1136,17 @@ impl<'a> Builder<'_, '_, 'a> {
                     {
                         self.aliases.insert(output, value);
                     }
-                    self.read(operand, End::Output(*name), Input::Unnamed, frame);
+                    match operand {
+                        // An array of wires is drawn as a node with an input per element, at its place (11), as `y = k` for `k = […]`.
+                        Operand::Array(_, values) => {
+                            let end = End::Output(*name);
+                            for (place, value) in (0_u32..).zip(values) {
+                                self.number(end, None, place);
+                                self.read(value, end, Input::Place(place), frame);
+                            }
+                        }
+                        _ => self.read(operand, End::Output(*name), Input::Unnamed, frame),
+                    }
                 }
                 // `x = y`: the wire of `y` goes on under a second name (5.1). `k = step.low` reads a field: `k` is a value of its own, whose wire
                 // starts here. Either way the wire of `y` or `step` enters this frame.
@@ -1041,7 +1158,14 @@ impl<'a> Builder<'_, '_, 'a> {
                         self.enter(value, frame);
                     }
                 }
-                // A constant node: an array of wires is built here.
+                // A constant node: an array of wires is built here, each element at its place (11).
+                (_, Operand::Array(_, values)) => {
+                    let node = End::Node(statement.id);
+                    for (place, value) in (0_u32..).zip(values) {
+                        self.number(node, None, place);
+                        self.read(value, node, Input::Place(place), frame);
+                    }
+                }
                 _ => self.read(operand, End::Node(statement.id), Input::Unnamed, frame),
             },
             Line::Skip(_) => {}
@@ -1052,26 +1176,42 @@ impl<'a> Builder<'_, '_, 'a> {
         self.calls.insert(node);
         let resolved = self.resolved.call(call.id);
         let params = resolved.and_then(|resolved| self.params(resolved.callee));
-        if let Some((_, known)) = &params {
+        if let Some((_, known, _)) = &params {
             self.params.insert(node, Rc::clone(known));
         }
         let terminals = resolved.map_or(&[][..], |resolved| &resolved.terminals[..]);
+        let variant = resolved.is_some_and(|resolved| matches!(resolved.callee, Meaning::Variant { .. }));
+        // The values given so far to the variadic parameter: the next one is at that place (11).
+        let mut variadic = 0_u32;
         for (index, arg) in call.args.iter().enumerate() {
             match arg {
                 Arg::Value { name, value, .. } => {
                     if let Some(name) = name
-                        && !params.as_ref().is_some_and(|(_, known)| known.contains(name))
+                        && !params.as_ref().is_some_and(|(_, known, _)| known.contains(name))
                     {
                         // A field of `string.format` is an input that only its argument names; the others are in `params`.
                         self.inputs.entry(node).or_default().insert(Input::Named(*name));
                     }
-                    let input = match (name, terminals.get(index)) {
-                        (Some(name), _) => Input::Named(*name),
-                        (None, Some(Terminal::Param(position))) => {
-                            params.as_ref().and_then(|(params, _)| params.get(*position as usize)).map_or(Input::Unnamed, |name| Input::Named(*name))
-                        }
-                        (None, _) => Input::Unnamed,
+                    let input = match (name, terminals.get(index), &params) {
+                        (Some(name), _, _) => Input::Named(*name),
+                        (None, Some(Terminal::Param(position)), Some((list, _, at))) => match list.get(*position as usize) {
+                            Some(param) if *at == Some(*position) => {
+                                let input = Input::Value(*param, variadic);
+                                variadic = variadic.saturating_add(1);
+                                input
+                            }
+                            Some(param) => Input::Named(*param),
+                            None => Input::Unnamed,
+                        },
+                        // A value of a variant, by its place among them (11); no other call numbers its inputs.
+                        (None, Some(Terminal::Param(position)), None) if variant => Input::Place(*position),
+                        (None, _, _) => Input::Unnamed,
                     };
+                    match input {
+                        Input::Value(param, place) => self.number(node, Some(param), place),
+                        Input::Place(place) => self.number(node, None, place),
+                        _ => {}
+                    }
                     self.read(value, node, input, frame);
                 }
                 Arg::After { refs, .. } => {
@@ -1090,6 +1230,12 @@ impl<'a> Builder<'_, '_, 'a> {
         }
     }
 
+    /// `place` is a place that `node` numbers, of `param` or among its inputs without a name (11).
+    fn number(&mut self, node: End, param: Option<Name>, place: u32) {
+        let count = self.places.entry((node, param)).or_insert(0);
+        *count = (*count).max(place.saturating_add(1));
+    }
+
     /// The names of the parameters of what a call reaches, in order and as a set, made once for each.
     fn params(&mut self, callee: Meaning) -> Option<Params> {
         let key = match callee {
@@ -1097,19 +1243,25 @@ impl<'a> Builder<'_, '_, 'a> {
             Meaning::Primitive { library, name } => Callee::Primitive(library, name),
             _ => return None,
         };
-        if let Some((list, set)) = self.callees.get(&key) {
-            return Some((Rc::clone(list), Rc::clone(set)));
+        if let Some((list, set, variadic)) = self.callees.get(&key) {
+            return Some((Rc::clone(list), Rc::clone(set), *variadic));
         }
-        let params: Rc<[Name]> = match key {
+        let place = |position: Option<usize>| position.and_then(|position| u32::try_from(position).ok());
+        let (params, variadic): (Rc<[Name]>, Option<u32>) = match key {
             Callee::Function(library, name) => {
                 let function = self.context.declared.get(library as usize)?.functions.get(&name)?;
-                function.params.iter().map(|param| param.name).collect()
+                (function.params.iter().map(|param| param.name).collect(), place(function.params.iter().position(|param| param.variadic)))
             }
-            Callee::Primitive(library, name) => self.context.primitives.get(library, name)?.params.iter().map(|(name, _)| *name).collect(),
+            Callee::Primitive(library, name) => {
+                let primitive = self.context.primitives.get(library, name)?;
+                let variadic =
+                    self.context.primitives.signature(library, name).and_then(|signature| signature.params.iter().position(|param| param.variadic));
+                (primitive.params.iter().map(|(name, _)| *name).collect(), place(variadic))
+            }
         };
         let set: Rc<HashSet<Name>> = Rc::new(params.iter().copied().collect());
-        self.callees.insert(key, (Rc::clone(&params), Rc::clone(&set)));
-        Some((params, set))
+        self.callees.insert(key, (Rc::clone(&params), Rc::clone(&set), variadic));
+        Some((params, set, variadic))
     }
 
     fn read(&mut self, operand: &'a Operand, end: End, input: Input, frame: u32) {

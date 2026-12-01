@@ -142,11 +142,27 @@ fn the_wire_entries_that_name_a_place_after_the_one_removed_move_up() {
         remove("k.0"),
         "fn f(x: f64, z: f64) -> (y: [f64]) {\n    k = [3.0, z, x]\n    y = k\n}\n\nlayout {\n    wire x -> k.2 via (2, 2)\n    wire z -> k.1 via (3, 3)\n}\n",
     );
-    // Before them, by the place in the variadic parameter: `parts.0` is `"b"`, after `first`.
+    // Before them, by the place in the variadic parameter: `parts.0` is `"b"`, after `first` in the `string.concat` of these tests.
     let concat = "use string\n\nfn f(x: string, z: string) -> (y: string) {\n    t = string.concat(\"a\", \"b\", x, z)\n    y = t\n}\n\n\
                   layout {\n    wire x -> t.parts.1 via (1, 1)\n    wire z -> t.parts.2 via (2, 2)\n}\n";
     gives(
         concat,
+        remove("t.parts.0"),
+        "use string\n\nfn f(x: string, z: string) -> (y: string) {\n    t = string.concat(\"a\", x, z)\n    y = t\n}\n\n\
+         layout {\n    wire x -> t.parts.0 via (1, 1)\n    wire z -> t.parts.1 via (2, 2)\n}\n",
+    );
+    // The element removed is a constant, which no wire reaches: an entry at its place goes too, or it would name the next one.
+    let constant = "fn f(x: f64, z: f64) -> (y: [f64]) {\n    k = [x, 3.0, z]\n    y = k\n}\n\n\
+                    layout {\n    wire x -> k.1 via (1, 1)\n    wire z -> k.2 via (2, 2)\n}\n";
+    gives(
+        constant,
+        remove("k.1"),
+        "fn f(x: f64, z: f64) -> (y: [f64]) {\n    k = [x, z]\n    y = k\n}\n\nlayout {\n    wire z -> k.1 via (2, 2)\n}\n",
+    );
+    // A place is a number (spec 5.2): `parts.0_2` is `parts.2`, and moves up as such.
+    let spelled = concat.replace("t.parts.2", "t.parts.0_2");
+    gives(
+        &spelled,
         remove("t.parts.0"),
         "use string\n\nfn f(x: string, z: string) -> (y: string) {\n    t = string.concat(\"a\", x, z)\n    y = t\n}\n\n\
          layout {\n    wire x -> t.parts.0 via (1, 1)\n    wire z -> t.parts.1 via (2, 2)\n}\n",

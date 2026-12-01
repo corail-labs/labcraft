@@ -1511,6 +1511,34 @@ fn a_via_is_kept() {
     assert!(!drawing.bodies[0].from_file);
 }
 
+/// An entry that ends at a place routes the wire to that input (spec 11): an element of an array, a value of a variadic
+/// parameter or of a variant, the selector of a `match`. One value that reaches a node twice through inputs without a name
+/// is one wire for an entry without the number, which routes each. Worked out by hand from spec 11.
+#[test]
+fn a_via_to_a_place_is_kept() {
+    let main = "labcraft 1\n\nuse string\n\nfn main(x: string, z: string, n: i64) -> (y: [string], w: [string], s: string, r: f64, v: Reading) {\n    \
+                k = [x, z]\n    d = [x, x]\n    t = string.concat(z, x, x)\n    m = match n {\n        _ => yield 1.0\n    }\n    \
+                q = Reading.Pair(z, x)\n    y = k\n    w = d\n    s = t\n    r = m\n    v = q\n}\n";
+    let reading = "labcraft 1\n\ntype Reading = enum { Pair(string, string), Empty }\n";
+    let routed = |value: &str, entry: &str| -> Vec<String> {
+        let text = format!("{main}\nlayout {{\n    {entry} via (1, 30)\n}}\n");
+        let drawing = drawing_with(&[("main.lcf", &text), ("Reading.lct", reading)]);
+        let wire = wire_of(&drawing, value).wire.clone().unwrap();
+        wire.vias.iter().zip(&wire.entries).filter(|(via, _)| **via).filter_map(|(_, entry)| entry.clone()).collect()
+    };
+    assert_eq!(routed("x", "wire x -> k.0"), ["x -> k.0"]);
+    assert_eq!(routed("z", "wire z -> k.1"), ["z -> k.1"]);
+    assert_eq!(routed("x", "wire x -> d.1"), ["x -> d.1"]);
+    assert_eq!(routed("x", "wire x -> d"), ["x -> d.0", "x -> d.1"]);
+    assert_eq!(routed("x", "wire x -> t.parts.2"), ["x -> t.parts.2"]);
+    assert_eq!(routed("x", "wire x -> t.parts"), ["x -> t.parts.1", "x -> t.parts.2"]);
+    assert_eq!(routed("x", "wire x -> t"), ["x -> t.parts.1", "x -> t.parts.2"]);
+    assert_eq!(routed("x", "wire x -> q.1"), ["x -> q.1"]);
+    assert_eq!(routed("n", "wire n -> m.0"), ["n -> m"]);
+    // `02` is the place 2 (spec 5.2).
+    assert_eq!(routed("x", "wire x -> t.parts.02"), ["x -> t.parts.2"]);
+}
+
 /// The paths of the readers of a value, in the order of its wires.
 fn reader_paths(drawing: &crate::Drawing, value: &str) -> Vec<Vec<(i64, i64)>> {
     wire_of(drawing, value).wire.as_ref().unwrap().readers.iter().map(|(_, path)| path.clone()).collect()

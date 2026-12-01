@@ -2,7 +2,7 @@
 //! `@N`, the line where it starts; an input as the end of a wire, a wire by `value -> node` or `value -> node.input`, a
 //! terminal by `output x`.
 
-use labcraft_graph::{Function, StatementKind};
+use labcraft_graph::{Function, StatementKind, Terminal};
 
 use crate::EditError;
 use crate::model::Edit;
@@ -69,7 +69,8 @@ impl InputName {
             .filter(|piece| !piece.is_empty())
             .ok_or_else(|| EditError::invalid(parameter, "an input is named `node`, `node.input` or `output x`"))?;
         let rest: Vec<&str> = pieces.collect();
-        let number = |piece: &str| piece.parse::<usize>().ok();
+        // A place is read as the file reads it (spec 5.2): `0_2` is 2.
+        let number = |piece: &str| Terminal::place_of(piece).map(|place| place as usize);
         let part = match rest.as_slice() {
             [] => Part::Alone,
             ["next", name] => Part::Next((*name).to_owned()),
@@ -90,6 +91,20 @@ impl InputName {
         };
         Ok(InputName::Node(NodeName::parse(node), part))
     }
+}
+
+/// The end of a `wire` entry for an input as a command names it (9.2): a place is a number, read as the file reads it (spec 11,
+/// 5.2).
+pub(crate) fn entry_of(edit: &mut Edit, text: &str) -> Terminal {
+    if let Some(place) = Terminal::place_of(text) {
+        return Terminal::Place(place);
+    }
+    if let Some((param, piece)) = text.split_once('.')
+        && let Some(place) = Terminal::place_of(piece)
+    {
+        return Terminal::Value { param: edit.intern(param), place };
+    }
+    Terminal::Name(edit.intern(text))
 }
 
 /// `value -> node`, `value -> node.input`.

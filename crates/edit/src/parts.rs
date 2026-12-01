@@ -748,7 +748,8 @@ fn forget_routes(edit: &mut Edit, node: Option<(Name, bool)>, terminal: Option<N
     let (Some((node, is_label)), Some(layout)) = (node, &mut edit.file.layout) else { return };
     layout.items.retain(|item| match &item.kind {
         LayoutKind::Wire { from: start, to, .. } if to.node.name == node && to.node.is_label == is_label => match (terminal, from) {
-            (Some(terminal), _) => to.terminal != Some(terminal),
+            // A value of a variadic parameter goes with its parameter.
+            (Some(terminal), _) => to.terminal.and_then(labcraft_graph::Terminal::param) != Some(terminal),
             (None, Some(value)) => !(to.terminal.is_none() && !start.node.is_label && start.node.name == value),
             (None, None) => true,
         },

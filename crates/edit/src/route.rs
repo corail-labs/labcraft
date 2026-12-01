@@ -1,7 +1,7 @@
 //! `wire.route` (commands.md 6.7): the `wire … via` entry of a wire (spec 11); and the junction of a branch, which
 //! follows its trunk after every command (notation 2.4, 2.5; decision of the owner, 2026-11-17).
 
-use labcraft_graph::{Attached, Layout, LayoutItem, LayoutKind, NodeRef, Numeral, TerminalRef};
+use labcraft_graph::{Attached, Layout, LayoutItem, LayoutKind, NodeRef, Numeral, Terminal, TerminalRef};
 
 use crate::add::coordinate;
 use crate::layout::{designate, value_of};
@@ -22,6 +22,19 @@ fn parts(name: &str) -> Option<(&str, &str, Option<&str>)> {
         None => (end, None),
     };
     Some((value.trim(), node, input))
+}
+
+/// The input of a wire as a command names it, its place in plain decimal as the file writes it (spec 5.2): `parts.02` is `parts.2`.
+fn plain(input: &str) -> String {
+    let (param, piece) = match input.rsplit_once('.') {
+        Some((param, piece)) => (Some(param), piece),
+        None => (None, input),
+    };
+    match (param, Terminal::place_of(piece)) {
+        (Some(param), Some(place)) => format!("{param}.{place}"),
+        (None, Some(place)) => place.to_string(),
+        _ => input.to_owned(),
+    }
 }
 
 /// Whether two names of nodes of `edit` name the same node: the same text, or the label and the name of the line of one
@@ -45,7 +58,10 @@ fn named<'a>(edit: &Edit, drawn: &[&'a WireDrawn], value: &str, node: &str, inpu
         .iter()
         .copied()
         .filter(|candidate| {
-            parts(&candidate.name).is_some_and(|(v, n, i)| v == value && input.is_none_or(|input| Some(input) == i) && same_node(edit, n, node))
+            parts(&candidate.name).is_some_and(|(v, n, i)| {
+                // The selector of a `match` is drawn without its place, `n -> m`, and an entry names it `m.0` too (commands.md 9.2).
+                v == value && input.is_none_or(|input| Some(input) == i || (input == "0" && i.is_none())) && same_node(edit, n, node)
+            })
         })
         .collect();
     if found.len() > 1 && input.is_none() {
@@ -112,7 +128,7 @@ fn shown(edit: &Edit, node: &NodeRef) -> String {
 type Texts = (String, String, Option<String>);
 
 fn texts_of(edit: &Edit, from: &TerminalRef, to: &TerminalRef) -> Texts {
-    (shown(edit, &from.node), shown(edit, &to.node), to.terminal.map(|name| edit.text(name).to_owned()))
+    (shown(edit, &from.node), shown(edit, &to.node), to.terminal.map(|terminal| terminal.text(&edit.names)))
 }
 
 /// The wire drawn that an entry designates, read as spec 11 reads it, its nodes read in `edit`: none when it designates
@@ -137,7 +153,7 @@ pub(crate) fn entry_names(edit: &Edit, of_value: &ByValue<'_>, from: &TerminalRe
         return designated(edit, of_value, &texts).is_some_and(|found| found.name == drawn);
     }
     let Some((v, n, i)) = parts(wire) else { return false };
-    v == texts.0 && texts.2.as_deref() == i && same_node(edit, n, &texts.1)
+    v == texts.0 && texts.2 == i.map(plain) && same_node(edit, n, &texts.1)
 }
 
 /// `wire.route`: the wire named goes through the points of `via`, in the frame of the wire (spec 11): its `wire … via`
@@ -161,7 +177,7 @@ pub(crate) fn route(edit: &mut Edit, judge: &dyn Judge, wire: &str, via: &[Point
     let found = chosen(edit, &of_value, wire)?.clone();
     let Some((value, node, input)) = parts(&found.name) else { return Err(EditError::internal("a wire drawn with no name")) };
     if input.is_some_and(|input| !labcraft_format::is_name(input)) {
-        return Err(EditError::invalid("wire", "the `layout` section does not number the values of a variadic parameter yet (spec 11)"));
+        return Err(EditError::invalid("wire", "`wire.route` does not write an entry that ends at a place yet (spec 11): edit the `layout` section"));
     }
     // The input only when the value reaches that node by several wires (spec 11).
     let alone = of_value
@@ -191,7 +207,7 @@ pub(crate) fn route(edit: &mut Edit, judge: &dyn Judge, wire: &str, via: &[Point
         NodeRef { id: edit.id(), is_label: designation.is_label, name: designation.name }
     };
     let terminal = match input.as_deref() {
-        Some(input) if !alone => Some(edit.intern(input)),
+        Some(input) if !alone => Some(crate::refs::entry_of(edit, input)),
         _ => None,
     };
     let from = TerminalRef { id: edit.id(), node: node_ref(edit, &value), terminal: None };

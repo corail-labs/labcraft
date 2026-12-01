@@ -410,7 +410,8 @@ fn rewrite(
             LayoutKind::Frame { node: Some(node), .. } | LayoutKind::Node { node, .. } => refs.push((*node, None)),
             LayoutKind::Wire { from, to, .. } => {
                 refs.push((from.node, None));
-                refs.push((to.node, to.terminal.map(|terminal| (to.id, terminal))));
+                // A structure names an input by a value, never by a place.
+                refs.push((to.node, to.terminal.and_then(labcraft_graph::Terminal::name).map(|name| (to.id, name))));
             }
             LayoutKind::Frame { node: None, .. } | LayoutKind::Terminal { .. } => {}
         }

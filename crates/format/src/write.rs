@@ -16,8 +16,8 @@ use labcraft_graph::{
     Anchor, Arg, Arm, Attached, Binding, BlockPlace, Body, Branching, Call, Carry, Clause, ClauseKind, Comment, CommentKind, Constant, Coordinate,
     Decl, EnumType, Exponent, Extern, Field, File, FnType, For, ForIn, Function, Generic, Icon, IconItem, IconShape, IntBound, Layout, LayoutItem,
     LayoutKind, Loop, NamedType, NodeRef, Numeral, NumeralKind, Operand, OrderRef, Outline, OutlineItem, OutlineKind, Output, Panel, PanelDirection,
-    PanelItem, Param, Path, Pattern, Point, Rhs, Signature, Signed, Statement, StatementKind, StructLit, StructType, Target, TerminalRef, Terminals,
-    TerminalsItem, TerminalsKind, TypeDecl, TypeExpr, UnitExpr, UnitOp, UnitTerm, VariantDecl, View,
+    PanelItem, Param, Path, Pattern, Point, Rhs, Signature, Signed, Statement, StatementKind, StructLit, StructType, Target, Terminal, TerminalRef,
+    Terminals, TerminalsItem, TerminalsKind, TypeDecl, TypeExpr, UnitExpr, UnitOp, UnitTerm, VariantDecl, View,
 };
 use labcraft_types::{Interner, Limits, Name};
 
@@ -128,8 +128,8 @@ pub fn write_constant(constant: &Constant, names: &Interner, limit: usize) -> St
     writer.out
 }
 
-/// The text of a reference of the `layout` section: `#close`, `mean.b`.
-pub(crate) fn reference_text(node: NodeRef, terminal: Option<Name>, names: &Interner) -> String {
+/// The text of a reference of the `layout` section: `#close`, `mean.b`, `k.1`, `e3.errs.1`; a place in plain decimal (5.2).
+pub(crate) fn reference_text(node: NodeRef, terminal: Option<Terminal>, names: &Interner) -> String {
     let mut text = String::new();
     if node.is_label {
         text.push('#');
@@ -137,7 +137,7 @@ pub(crate) fn reference_text(node: NodeRef, terminal: Option<Name>, names: &Inte
     text.push_str(names.resolve(node.name));
     if let Some(terminal) = terminal {
         text.push('.');
-        text.push_str(names.resolve(terminal));
+        text.push_str(&terminal.text(names));
     }
     text
 }
@@ -1131,9 +1131,18 @@ impl<'a> Writer<'a> {
 
     fn terminal_ref(&mut self, terminal: TerminalRef) {
         self.node_ref(terminal.node);
-        if let Some(name) = terminal.terminal {
-            self.push(".");
-            self.name(name);
+        match terminal.terminal {
+            None => {}
+            Some(Terminal::Name(name)) => {
+                self.push(".");
+                self.name(name);
+            }
+            Some(Terminal::Place(place)) => self.push(&format!(".{place}")),
+            Some(Terminal::Value { param, place }) => {
+                self.push(".");
+                self.name(param);
+                self.push(&format!(".{place}"));
+            }
         }
     }
 

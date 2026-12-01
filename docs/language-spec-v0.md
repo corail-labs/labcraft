@@ -588,7 +588,8 @@ has one text:
   point order on the text of the reference (so `#close` comes before `dmm`). Ties keep
   the written order, and so do the points after `via`. A coordinate that is an integer literal in
   the range (section 11) is written in plain decimal: `1_000` becomes `1000`, `-0` becomes `0`.
-  Any other coordinate (`5.0`, `1e3`) is an error for `check` and keeps its spelling.
+  Any other coordinate (`5.0`, `1e3`) is an error for `check` and keeps its spelling. The place of an input that a
+  `wire` entry numbers (section 11) is written in plain decimal too: `k.02` and `k.0_2` become `k.2`.
 - **Items of `terminals`** (M1): `top`, then `left`, then the lines of the terminals in signature order, the inputs
   then the outputs (a line that names no terminal after them, in written order), then `band`, `color`, `fill` and
   `stroke`.
@@ -1434,8 +1435,9 @@ layout {
   an element of an array or a value of a variant (`wire x -> k.1` for `k = [y, x]`); after its parameter, by its
   place in it, for a value of a variadic parameter (`wire e -> e3.errs.1` for `e3 = errors.merge(e1, e)`). So each
   of two wires of one value to one node has its own route: `wire x -> k.0` and `wire x -> k.1` for `k = [x, x]`. A
-  number past the inputs of the node designates nothing (`LC5004`), and an entry without the number for a wire that
-  an entry with it also designates makes two entries for one wire (`LC5007`). `wire stop -> n` is the
+  number past the inputs of the node designates nothing (`LC5004`), one too large to count as well (read, and
+  written by `fmt`, as 4294967295), and an entry without the number for a wire that an entry with it also designates
+  makes two entries for one wire (`LC5007`). `wire stop -> n` is the
   part inside, from the notch to `until`, and `wire stop -> n.stop` the part outside, for
   `n = loop … { … until stop }`. The outputs of a structure need no name: each is a value of its own
   (`total`, `count`).

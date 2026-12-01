@@ -304,6 +304,21 @@ fn an_input_renamed_is_renamed_in_the_calls_that_name_it() {
 }
 
 #[test]
+fn a_variadic_input_renamed_is_renamed_in_the_entries_of_its_values() {
+    // `wire k -> r.parts.1` names the second value of `parts` (spec 11): it follows the rename; `r.1` names no parameter.
+    let called = "fn f(parts: f64...) -> (y: f64) {\n    y = 1.0\n}\n";
+    let caller = "fn main(k: f64) -> (r: f64) {\n    r = f(1.0, k)\n}\n\nlayout {\n    wire k -> r.parts.1 via (10, 10)\n    wire k -> r.parts via (20, 20)\n}\n";
+    let edited = run_project(called, &[(CALLER, caller)], rename(input("parts"), "values")).unwrap_or_else(|error| panic!("{error:?}"));
+    assert_eq!(
+        edited.texts.get(CALLER).map(String::as_str),
+        Some(
+            text("fn main(k: f64) -> (r: f64) {\n    r = f(1.0, k)\n}\n\nlayout {\n    wire k -> r.values via (20, 20)\n    wire k -> r.values.1 via (10, 10)\n}\n")
+                .as_str()
+        )
+    );
+}
+
+#[test]
 fn a_call_by_position_and_a_call_of_another_function_stay() {
     let by_position = "fn main() -> (r: f64) {\n    r = f(1, 2)\n}\n";
     let other = "use core\n\nfn other(gain: f64) -> (r: f64) {\n    r = core.abs(gain)\n}\n";

@@ -722,13 +722,66 @@ pub struct NodeRef {
     pub name: Name,
 }
 
-/// `count` or `mean.b`. A wire starts at a value, with no terminal (spec 11): `check` says so of `raw.session`. A terminal
-/// can be a place, held as one name as the editing commands name it: `1` for `k.1`, `errs.1` for `e3.errs.1`.
+/// `count` or `mean.b`. A wire starts at a value, with no terminal (spec 11): `check` says so of `raw.session`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TerminalRef {
     pub id: Id,
     pub node: NodeRef,
-    pub terminal: Option<Name>,
+    pub terminal: Option<Terminal>,
+}
+
+/// After the `.` of a reference (spec 11): an input by its name (`sq.b`), an input without a name by its place among them
+/// (`k.1`), or a value of a variadic parameter by its place in it (`e3.errs.1`). A place is a number, written in plain
+/// decimal (spec 5.2): `k.02` is `k.2`. One too large for a `u32` is held as `u32::MAX`, past the inputs of any node.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Terminal {
+    Name(Name),
+    Place(u32),
+    Value { param: Name, place: u32 },
+}
+
+impl Terminal {
+    /// The number of a place, from its digits: `02` and `0_2` are `2` (spec 5.2). One too large for a `u32` is `u32::MAX`, past
+    /// the inputs of any node (`LC5004`). `None` for a text that is not an `INT` (spec 14.1).
+    pub fn place_of(digits: &str) -> Option<u32> {
+        if !digits.starts_with(|first: char| first.is_ascii_digit()) || !digits.bytes().all(|byte| byte.is_ascii_digit() || byte == b'_') {
+            return None;
+        }
+        Some(digits.bytes().filter(u8::is_ascii_digit).fold(0_u32, |place, digit| place.saturating_mul(10).saturating_add(u32::from(digit - b'0'))))
+    }
+
+    /// What follows the `.` of a reference, as the file and the commands write it: `b`, `1`, `errs.1`, a place in plain decimal.
+    pub fn text(self, names: &labcraft_types::Interner) -> String {
+        match self {
+            Terminal::Name(name) => names.resolve(name).to_owned(),
+            Terminal::Place(place) => place.to_string(),
+            Terminal::Value { param, place } => format!("{}.{place}", names.resolve(param)),
+        }
+    }
+
+    /// The input named, for an entry that names it and numbers no place: `b` for `sq.b`.
+    pub fn name(self) -> Option<Name> {
+        match self {
+            Terminal::Name(name) => Some(name),
+            Terminal::Place(_) | Terminal::Value { .. } => None,
+        }
+    }
+
+    /// The name of the input, for an entry that names one: `b` for `sq.b`, `errs` for `e3.errs.1`.
+    pub fn param(self) -> Option<Name> {
+        match self {
+            Terminal::Name(name) | Terminal::Value { param: name, .. } => Some(name),
+            Terminal::Place(_) => None,
+        }
+    }
+
+    /// The place, for an entry that numbers one: `1` for `k.1` or `e3.errs.1`.
+    pub fn place(self) -> Option<u32> {
+        match self {
+            Terminal::Place(place) | Terminal::Value { place, .. } => Some(place),
+            Terminal::Name(_) => None,
+        }
+    }
 }
 
 /// Coordinates keep their text: `check` refuses `5.0` or `1e3` (`LC5005`), and `fmt` keeps them.

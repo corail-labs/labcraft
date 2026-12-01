@@ -6,7 +6,8 @@ use std::collections::BTreeSet;
 
 use labcraft_format::{format, is_name, read};
 use labcraft_graph::{
-    Arg, Attached, Comment, CommentKind, Constant, LayoutKind, Operand, OrderRef, Output, Param, Rhs, StatementKind, Target, TypeExpr,
+    Arg, Attached, Comment, CommentKind, Constant, LayoutKind, Operand, OrderRef, Output, Param, Rhs, StatementKind, Target, Terminal as Entry,
+    TypeExpr,
 };
 use labcraft_types::{Limits, Name};
 
@@ -578,11 +579,18 @@ fn rename_in_calls(edit: &mut Edit, judge: &dyn Judge, target: &str, from: &str,
     }
     if let Some(layout) = &mut edit.file.layout {
         for item in &mut layout.items {
-            if let LayoutKind::Wire { to: end, .. } = &mut item.kind
-                && end.terminal == Some(from_name)
-                && nodes.contains(&(end.node.name, end.node.is_label))
-            {
-                end.terminal = Some(to_name);
+            let LayoutKind::Wire { to: end, .. } = &mut item.kind else { continue };
+            if !nodes.contains(&(end.node.name, end.node.is_label)) {
+                continue;
+            }
+            // An input by its name, or a value of a variadic parameter by its place in it (`e3.errs.1`, spec 11).
+            let renamed = match end.terminal {
+                Some(Entry::Name(name)) if name == from_name => Some(Entry::Name(to_name)),
+                Some(Entry::Value { param, place }) if param == from_name => Some(Entry::Value { param: to_name, place }),
+                _ => None,
+            };
+            if let Some(renamed) = renamed {
+                end.terminal = Some(renamed);
                 changed = true;
             }
         }

@@ -18,8 +18,8 @@ use labcraft_graph::{
     Comment, CommentKind, Constant, Coordinate, Corner, Decl, EnumType, Exponent, Extern, Field, FieldInit, File, FnArg, FnType, For, ForIn,
     Function, Gather, Generic, Icon, IconItem, IconShape, Id, IntBound, Label, Layout, LayoutItem, LayoutKind, Loop, NamedType, NodeRef, Numeral,
     NumeralKind, Offset, Operand, OrderRef, Outline, OutlineItem, OutlineKind, Output, Panel, PanelDirection, PanelItem, Param, Path, Pattern, Point,
-    Rhs, Signature, Signed, SourceMap, Statement, StatementKind, StructLit, StructType, Target, TerminalRef, Terminals, TerminalsItem, TerminalsKind,
-    TypeDecl, TypeExpr, UnitExpr, UnitOp, UnitTerm, Use, VariantDecl, View, Yield,
+    Rhs, Signature, Signed, SourceMap, Statement, StatementKind, StructLit, StructType, Target, Terminal, TerminalRef, Terminals, TerminalsItem,
+    TerminalsKind, TypeDecl, TypeExpr, UnitExpr, UnitOp, UnitTerm, Use, VariantDecl, View, Yield,
 };
 use labcraft_types::{Code, Diagnostic, Fix, Interner, Limits, Name, Position, Report, Span};
 
@@ -1952,22 +1952,20 @@ impl<'a> Parser<'a, '_> {
         Ok(TerminalRef { id: self.place(start), node, terminal })
     }
 
-    /// After the `.` of a reference: an input by its name (`sq.b`), a value of a variadic parameter by its place in it
-    /// (`e3.errs.1`), or an input without a name by its number (`k.1`), spec 11. A place is kept with its parameter, as one
-    /// name, as the editing commands name the input (commands.md 9.2); its digits keep their spelling.
-    fn terminal(&mut self) -> Parse<Name> {
+    /// After the `.` of a reference (spec 11): an input by its name (`sq.b`), an input without a name by its place among
+    /// them (`k.1`), or a value of a variadic parameter by its place in it (`e3.errs.1`).
+    fn terminal(&mut self) -> Parse<Terminal> {
         if let Some(T::Int(digits)) = self.peek_kind()? {
             self.bump();
-            return Ok(self.intern(digits));
+            return Ok(Terminal::Place(Terminal::place_of(digits).unwrap_or(u32::MAX)));
         }
         let (name, _) = self.name("the name or the number of a terminal")?;
         if !self.eat(T::Dot)? {
-            return Ok(name);
+            return Ok(Terminal::Name(name));
         }
         let Some(T::Int(digits)) = self.peek_kind()? else { return Err(self.unexpected("the place of a value of the parameter")) };
         self.bump();
-        let place = format!("{}.{digits}", self.resolve(name));
-        Ok(self.intern(&place))
+        Ok(Terminal::Value { param: name, place: Terminal::place_of(digits).unwrap_or(u32::MAX) })
     }
 
     fn view(&mut self) -> Parse<View> {

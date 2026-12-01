@@ -192,6 +192,50 @@ fn a_wire_has_one_entry() {
     assert_eq!(wires("wire e1 -> err\nwire e1 -> err"), ["LC5007"]);
 }
 
+/// An element of an array by its place among them, a value of a variadic parameter by its place in it, the selector of a
+/// `match` at place 0 (spec 11, commands.md 9.2). Worked out by hand from spec 11.
+const PLACES: &str = "use string\n\nfn f(x: string, z: string, n: i64) -> (y: [string], w: [string], s: string, r: f64) {\n    \
+k = [x, z]\n    d = [x, x]\n    t = string.concat(z, x, x)\n    m = match n {\n        _ => yield 1.0\n    }\n    b = core.add(n, 1)\n    \
+y = k\n    w = d\n    s = t\n    r = m\n}";
+
+#[test]
+fn a_wire_entry_can_end_at_a_place() {
+    for entry in ["wire x -> k.0", "wire z -> k.1", "wire x -> d.1", "wire x -> t.parts.2", "wire z -> t.parts.0", "wire n -> m.0", "wire x -> k.00"]
+    {
+        assert_eq!(with(PLACES, &format!("layout {{\n    {entry}\n}}")), NOTHING, "{entry}");
+    }
+    // A place past the inputs of the node, one too large for any (held as the largest `u32`), a place of a parameter that is
+    // not variadic, a place on a call with no input without a name: nothing (decision of the owner, #205).
+    for entry in ["wire z -> k.2", "wire z -> k.99999999999", "wire x -> t.parts.3", "wire n -> b.a.0", "wire x -> t.1", "wire n -> m.1"] {
+        assert_eq!(with(PLACES, &format!("layout {{\n    {entry}\n}}")), ["LC5004"], "{entry}");
+    }
+    // An array of wires bound to an output is drawn as a node with an input per element, as `y = k`.
+    let output = "fn f(x: f64, z: f64) -> (y: [f64]) {\n    y = [x, z]\n}";
+    assert_eq!(with(output, "layout {\n    wire z -> y.1\n}"), NOTHING);
+    assert_eq!(with(output, "layout {\n    wire z -> y.2\n}"), ["LC5004"]);
+    // At a place that the value does not reach.
+    assert_eq!(with(PLACES, "layout {\n    wire x -> k.1\n}"), ["LC5006"]);
+}
+
+#[test]
+fn one_value_twice_through_inputs_without_a_name_is_one_wire_without_the_number() {
+    // `[x, x]` and two values of `parts`: one wire for an entry that does not number its place (spec 11), not two.
+    for entry in ["wire x -> d", "wire x -> t.parts", "wire x -> t"] {
+        assert_eq!(with(PLACES, &format!("layout {{\n    {entry}\n}}")), NOTHING, "{entry}");
+    }
+    // And an entry with the number designates it too: two entries for one wire.
+    for entries in [
+        "wire x -> d\n    wire x -> d.1",
+        "wire x -> t.parts.1\n    wire x -> t.parts",
+        "wire x -> k\n    wire x -> k.0",
+        "wire n -> m\n    wire n -> m.0",
+    ] {
+        assert_eq!(with(PLACES, &format!("layout {{\n    {entries}\n}}")), ["LC5007"], "{entries}");
+    }
+    // Each place has its own route.
+    assert_eq!(with(PLACES, "layout {\n    wire x -> d.0\n    wire x -> d.1\n    wire x -> t.parts.1\n    wire x -> t.parts.2\n}"), NOTHING);
+}
+
 #[test]
 fn the_messages_say_what_to_write() {
     let found = judged(&format!("use time\n\n{WIRES}\n\nlayout {{\n    wire k -> total\n    wire raw.x -> mean\n}}"));

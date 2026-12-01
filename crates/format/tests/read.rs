@@ -6,7 +6,7 @@ use deep::{DEEP, deep_array_type, deep_loop, in_body, nested};
 use labcraft_format::{Read, STACK_SIZE, read};
 use labcraft_graph::{
     Arg, Constant, Decl, File, Function, Gather, LayoutKind, Numeral, NumeralKind, Operand, OrderRef, Pattern, Rhs, Statement, StatementKind, Target,
-    TypeExpr, UnitOp, UnitTerm,
+    Terminal, TypeExpr, UnitOp, UnitTerm,
 };
 use labcraft_types::{Code, Interner, Limits, Position, Span};
 
@@ -1128,7 +1128,7 @@ fn every_item_of_the_sections_reads() {
 #[test]
 fn a_wire_entry_can_end_at_a_place() {
     // `terminal_ref` of spec 14: an element of an array by its number, a value of a variadic parameter by its place in it
-    // (spec 11), each held as one name, as a command names the input (commands.md 9.2).
+    // (spec 11); a place is a number, so `1_0` is 10 and `007` is 7 (spec 5.2).
     let reading = Reading::of(
         "labcraft 1\nfn f() -> () {}\nlayout {\nwire z -> k.1 via (20, 20)\nwire x -> t.parts.2\nwire x -> #m.errs.1_0\nwire x -> k.007\n}\n",
     );
@@ -1138,10 +1138,15 @@ fn a_wire_entry_can_end_at_a_place() {
         .iter()
         .map(|item| {
             let LayoutKind::Wire { to, .. } = &item.kind else { panic!() };
-            (reading.text(to.node.name).to_owned(), reading.text(to.terminal.unwrap()).to_owned())
+            let terminal = match to.terminal.unwrap() {
+                Terminal::Name(name) => reading.text(name).to_owned(),
+                Terminal::Place(place) => format!("place {place}"),
+                Terminal::Value { param, place } => format!("{} place {place}", reading.text(param)),
+            };
+            (reading.text(to.node.name).to_owned(), terminal)
         })
         .collect();
-    let expected = [("k", "1"), ("t", "parts.2"), ("m", "errs.1_0"), ("k", "007")];
+    let expected = [("k", "place 1"), ("t", "parts place 2"), ("m", "errs place 10"), ("k", "place 7")];
     assert_eq!(ends, expected.map(|(node, terminal)| (node.to_owned(), terminal.to_owned())));
     let LayoutKind::Wire { to, via, .. } = &layout.items[0].kind else { panic!() };
     assert!(!to.node.is_label);

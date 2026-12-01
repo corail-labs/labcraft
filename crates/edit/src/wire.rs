@@ -1053,7 +1053,8 @@ fn from_output(edit: &Edit, function: &Function, from: &str, output: &str) -> Re
 /// names none when the value no longer reaches the node.
 pub(crate) fn forget_wire(edit: &mut Edit, value: Name, node: Option<(Name, bool)>, input: Option<&str>) {
     let Some((node, is_label)) = node else { return };
-    let input = input.map(|text| edit.names.find(text));
+    // Read once, as the file reads the end of an entry.
+    let input = input.map(|text| crate::refs::entry_of(edit, text));
     let still_reaches = edit.function().is_some_and(|function| {
         scope::all(function).into_iter().any(|loc| {
             scope::statement(function, &loc).is_some_and(|statement| {
@@ -1067,10 +1068,7 @@ pub(crate) fn forget_wire(edit: &mut Edit, value: Name, node: Option<(Name, bool
     layout.items.retain(|item| match &item.kind {
         LayoutKind::Wire { from, to, .. } => {
             let this = from.node.name == value && to.node.name == node && to.node.is_label == is_label;
-            let named_input = match (to.terminal, input) {
-                (Some(terminal), Some(Some(input))) => terminal == input,
-                _ => false,
-            };
+            let named_input = to.terminal.is_some() && to.terminal == input;
             !(this && (named_input || (to.terminal.is_none() && !still_reaches)))
         }
         LayoutKind::Node { .. } | LayoutKind::Frame { .. } | LayoutKind::Terminal { .. } => true,
