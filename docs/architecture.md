@@ -870,7 +870,9 @@ pub struct CallContext { pub now: i64, pub room: u64 }                 // the cl
   the app gave `engine::Session::allow_agents` (`io::Allowed`: the endpoints of `--allow-hardware`, the folders of
   `--allow-path`, and the `Consent` of the window that asks the rest), nothing until it gives it. `Context` is in
   `runtime::io`, beside what it holds, and `runtime::io::endpoint` reduces a name to its endpoint (io.md 2), the same
-  for `net`, `serial`, `visa` and `--allow-hardware`.
+  for `net`, `serial`, `visa` and `--allow-hardware`. `runtime::io::serial_lines_refused` is the rule of the lines of a
+  serial port (libs/serial, `dtr` and `rts`) for `serial` and `visa.sim`, which are of one layer and do not depend on
+  each other; it names `serial.Flow` by the places of its values, and a test of `serial` holds them to `Flow.lct`.
 - **The console** (M4, io.md 5, `labcraft-console`) is the first library whose body each host completes: `Console::new()` keeps
   the lines of the program for the report alone (`LibraryRun::console`, which the run asks for at its end, into `console` of
   the report, and as it goes, into `Progress::console`, which `run.status` gives: bounded at 10,000 lines within the budget of

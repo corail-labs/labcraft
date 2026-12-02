@@ -101,8 +101,9 @@ by `\n` ([simulation.md](simulation.md) 4).
 - **`write_bytes` and `read_bytes`** move bytes as they are, with no termination: the data of a SCPI binary block, a
   frame of a protocol of the instrument. `read_bytes` is the `read` of its transport: all `count` bytes, or
   `io.timeout` and nothing taken.
-- **A serial session** opens at 9600 baud, 8 data bits, no parity, one stop bit, no flow control, with no `settle`,
-  until `set_serial` changes them.
+- **A serial session** opens at 9600 baud, 8 data bits, no parity, one stop bit, no flow control, DTR and RTS up
+  (libs/serial, `dtr` and `rts`), with no `settle`, until `set_serial` changes them. An Agilent E3645A power supply, for
+  one, takes `set_serial(stop_bits: serial.StopBits.Two, flow: serial.Flow.DtrDsr)`.
 
 ## Errors and their codes
 
@@ -182,6 +183,7 @@ fn visa.sim.set_serial(instrument: visa.sim.instrument, baud: u32 = 9600, data_b
                        parity: serial.Parity = serial.Parity.None,
                        stop_bits: serial.StopBits = serial.StopBits.One,
                        flow: serial.Flow = serial.Flow.None,
+                       dtr: bool = true, rts: bool = true,
                        err: error = none) -> (instrument: visa.sim.instrument, err: error)
 fn visa.sim.close(instrument: visa.sim.instrument, err: error = none) -> (err: error)   // always (spec 7.2)
 ```

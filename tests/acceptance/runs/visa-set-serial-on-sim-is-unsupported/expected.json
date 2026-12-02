@@ -1,5 +1,5 @@
 {
-  "how": "`visa.open` opens SIM::DMM0 of dmm-230V.toml with no error and no latency (libs/visa/README.md, \"Where a name goes\"; simulation.md 2). `visa.set_serial` (libs/visa/set_serial.lcf) matches `Session.Simulated` and calls `visa.sim.set_serial`, which fails with `io.unsupported` on an instrument whose name is not `ASRL` (simulation.md 4, \"Bytes\"; README, \"Functions\"), with code 0, the code of `io.unsupported` in every library (io.md 7). It is made at the node `i` (named by its first output, commands.md 8), line 37 of `<labcraft>/visa/set_serial.lcf`, called by the node `s2`, line 8 of set_serial_on_sim.lcf (commands.md 5); the `handle e1` of set_serial.lcf takes it by `_` and yields it unchanged, and nothing merges it, so `others` is empty (spec 7.4). Its message is not given by the documents, so it is not asserted. The instrument passes through the failed call (spec 7.2, an output named as an input), so `visa.close` gets `Session.Simulated`: `visa.sim.close` is `always`, closes the instrument and passes on the error it received (spec 7.2; libs/visa/close.lcf). `err` holds `io.unsupported`, so the status is `error` and `error` repeats it (spec 7.5, 8.2; commands.md 7). One resource opened, none left open. No command reached the instrument, so `instruments` is absent and not asserted (commands.md 7). Nothing takes time, so the run ends at 0 ms. The folder checks with no error and no warning (spec 7.5, 8.1; cli.md 6.1).",
+  "how": "In `visa.open` (libs/visa/open.lcf, whose body runs, spec 7.2) `err` is `none`: under `--sim` every name goes to `visa.sim`, so `resolve` gives `Route.Simulated(\"SIM::DMM0\")` (libs/visa/README.md, \"Where a name goes\"; io.md 3), and `visa.sim.open` finds that instrument of dmm-230V.toml at once, with no error: one resource opened (simulation.md 2; commands.md 7, `resources`). `visa.set_serial` (libs/visa/set_serial.lcf) receives no error, so its arm `ok` runs and its `match` takes `Session.Simulated`: `visa.sim.set_serial` on an instrument whose name is not an `ASRL` name fails with `io.unsupported` (simulation.md 4, \"Bytes\"; README, \"Functions\", `set_serial`; libs/visa/sim/set_serial.lcf), code 0, which no transport gives, in every library (io.md 7; README, \"Errors and their codes\", \"Any other\"). It is made at the node `i`, line 39 of `<labcraft>/visa/set_serial.lcf`, under the caller node `s2`, line 8 of `set_serial_on_sim.lcf` (commands.md 5 for `origin`, 8 for the name of a node); its output `instrument` has the name of its input, so it passes the open instrument through (spec 7.2, 5.3). The `handle e1` of `set_serial` takes `_` for it (neither its code nor `io.closed`), so it passes on unchanged, with no `others` (spec 7.3, 7.4); its message, written by the native body, is not asserted. `visa.close` runs its body (spec 7.2): its `match` takes `Session.Simulated` and `visa.sim.close`, marked `always`, closes the instrument and gives the error it received (spec 7.2; libs/visa/close.lcf), so none is left open. That error is on `err`, so the status is `error` and the report repeats it in `error` (spec 7.5; commands.md 7). No instrument received a command, so `instruments` is absent and not asserted (commands.md 7). Nothing takes time, so the run ends at 0 ms. Every `err` output is wired, so the check finds nothing (spec 7.5, 8.1; cli.md 6.1).",
   "status": "error",
   "outputs": [
     {
@@ -12,7 +12,7 @@
           "function": "visa.set_serial",
           "node": "i",
           "file": "<labcraft>/visa/set_serial.lcf",
-          "line": 37,
+          "line": 39,
           "callers": [
             {
               "function": "set_serial_on_sim",
@@ -33,7 +33,7 @@
       "function": "visa.set_serial",
       "node": "i",
       "file": "<labcraft>/visa/set_serial.lcf",
-      "line": 37,
+      "line": 39,
       "callers": [
         {
           "function": "set_serial_on_sim",

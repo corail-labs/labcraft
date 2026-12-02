@@ -382,12 +382,12 @@ USBTMC, the binding to an installed VISA (its C API, loaded at run time: `unsafe
 repository names; how `unsafe` is allowed is not decided, craft-ecosystem.md), GPIB through an adapter (D-17);
 Modbus RTU (CRC-16 by the bitwise operations; frames cut by the length that the function code announces, not by the
 silence of 3.5 characters, which is hard to hold from a diagram), MQTT, CAN, DAQmx, `i2c`/`spi`, an Arduino board as a
-slave; a raw `usb` library, on which USBTMC can be written in LabCraft, as Modbus TCP on `net`. Also later: the lines
-of a serial port (DTR, RTS, break), a listening TCP server, UDP broadcast, the discovery of devices (USB VID and PID,
-which `serial2` does not give), a bench where some devices are simulated and others real (below), wildcards in
-`--allow-hardware`, patterns in the requests of a simulated device, SRQ as events (M2), a dedicated interface for the
-simulation files (the `Text` view is enough), and reading a file into a declared type (`csv`, `json`, `config` of
-Q-15), which needs the generics of M2.
+slave; a raw `usb` library, on which USBTMC can be written in LabCraft, as Modbus TCP on `net`. Also later: break, and
+reading the lines of a serial port (CTS, DSR, RI, CD; DTR and RTS are set by `dtr` and `rts` from 0.5.0, #290), a
+listening TCP server, UDP broadcast, the discovery of devices (USB VID and PID, which `serial2` does not give), a bench
+where some devices are simulated and others real (below), wildcards in `--allow-hardware`, patterns in the requests of a
+simulated device, SRQ as events (M2), a dedicated interface for the simulation files (the `Text` view is enough), and
+reading a file into a declared type (`csv`, `json`, `config` of Q-15), which needs the generics of M2.
 
 **`visa` in LabCraft from 0.5.0** (decision of the owner, 2026-11-24, which replaces that of 2026-11-19 to weigh it
 after M2). What stopped it is answered in [libs/visa](../libs/visa/README.md): `visa.query` is marked `atomic`, so the

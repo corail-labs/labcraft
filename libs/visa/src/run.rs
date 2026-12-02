@@ -10,7 +10,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use labcraft_runtime::io::{CLOSED, INVALID_ARGUMENT, UNSUPPORTED};
+use labcraft_runtime::io::{CLOSED, INVALID_ARGUMENT, UNSUPPORTED, serial_lines_refused};
 use labcraft_runtime::native::{CallContext, CallId, HandleInfo, InstrumentLog, Key, LibraryRun, LogBudget, NativeOutcome, Step};
 use labcraft_runtime::stream::{Failure, Got, Need, Op, Scan, bytes_at, op_of, shown};
 use labcraft_runtime::{Handle, Value};
@@ -378,10 +378,16 @@ impl VisaRun {
     }
 }
 
-/// What is out of range in the settings of `set_serial(instrument, baud, data_bits, parity, stop_bits, flow, err)`, as
-/// `serial.open` says it (libs/serial/README.md, `open`): `baud` above 0, `data_bits` 5 to 8. The enumerations are what
-/// their types allow.
+/// What is out of range in the settings of `set_serial(instrument, baud, data_bits, parity, stop_bits, flow, dtr, rts,
+/// err)`, as `serial.open` says it (libs/serial/README.md, `open`, `dtr` and `rts`): `baud` above 0, `data_bits` 5 to 8,
+/// and no line set `false` that the flow control drives (`serial_lines_refused` of the runtime, the rule of `serial`). The
+/// enumerations are what their types allow.
 fn out_of_range(inputs: &[Value]) -> Option<String> {
+    let flow = match inputs.get(5) {
+        Some(Value::Variant(variant)) => variant.index,
+        _ => 0,
+    };
+    let up = |at: usize| !matches!(inputs.get(at), Some(Value::Bool(false)));
     let baud = match inputs.get(1) {
         Some(Value::U32(baud)) => *baud,
         _ => 9600,
@@ -395,7 +401,7 @@ fn out_of_range(inputs: &[Value]) -> Option<String> {
     } else if !(5..=8).contains(&data_bits) {
         Some(format!("`data_bits` is 5 to 8, and this is {data_bits}"))
     } else {
-        None
+        serial_lines_refused(flow, up(6), up(7)).map(str::to_owned)
     }
 }
 

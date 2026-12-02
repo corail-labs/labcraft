@@ -19,12 +19,13 @@ pub(crate) enum StopBits {
     Two,
 }
 
-/// `serial.Flow`: XON/XOFF, RTS/CTS.
+/// `serial.Flow`: XON/XOFF, RTS/CTS, DTR/DSR.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Flow {
     None,
     Software,
     Hardware,
+    DtrDsr,
 }
 
 /// Each value of `serial.Parity`, in the order of its declaration, with its word in a file and in the report.
@@ -32,7 +33,8 @@ pub(crate) const PARITY: [(&str, Parity); 3] = [("none", Parity::None), ("odd", 
 /// Each value of `serial.StopBits`, in the order of its declaration, with its number.
 const STOP_BITS: [(i64, StopBits); 2] = [(1, StopBits::One), (2, StopBits::Two)];
 /// Each value of `serial.Flow`, in the order of its declaration, with its word.
-pub(crate) const FLOW: [(&str, Flow); 3] = [("none", Flow::None), ("software", Flow::Software), ("hardware", Flow::Hardware)];
+pub(crate) const FLOW: [(&str, Flow); 4] =
+    [("none", Flow::None), ("software", Flow::Software), ("hardware", Flow::Hardware), ("dtr_dsr", Flow::DtrDsr)];
 
 /// The value at `index` of its declaration, as a variant carries it.
 fn of_index<K, T: Copy>(table: &[(K, T)], index: u32) -> Option<T> {
@@ -81,7 +83,8 @@ impl Flow {
 /// The lowest and highest `data_bits` of `open`.
 pub(crate) const DATA_BITS: std::ops::RangeInclusive<u8> = 5..=8;
 
-/// What an open gives.
+/// What an open gives. `dtr` and `rts` are the lines a program asks for (README, `dtr` and `rts`): a simulated device has no
+/// lines, and does not judge them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Settings {
     /// Above 0.
@@ -91,6 +94,10 @@ pub(crate) struct Settings {
     pub(crate) parity: Parity,
     pub(crate) stop_bits: StopBits,
     pub(crate) flow: Flow,
+    /// Not `false` with `DtrDsr`, whose handshake drives DTR (`serial_lines_refused` of the runtime).
+    pub(crate) dtr: bool,
+    /// Not `false` with `Hardware`, whose handshake drives RTS.
+    pub(crate) rts: bool,
 }
 
 /// What a simulated device expects: each setting it names; one it does not name is any.

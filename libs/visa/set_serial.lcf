@@ -15,6 +15,8 @@ fn set_serial(
     parity: serial.Parity = serial.Parity.None,
     stop_bits: serial.StopBits = serial.StopBits.One,
     flow: serial.Flow = serial.Flow.None,
+    dtr: bool = true,
+    rts: bool = true,
     err: error = none,
 ) -> (session: Session, err: error) {
     set, failed = handle err {
@@ -29,12 +31,12 @@ fn set_serial(
                     yield (session, other)
                 }
                 Session.Serial(port) => {
-                    p, e2 = serial.configure(port, baud, data_bits, parity, stop_bits, flow)
+                    p, e2 = serial.configure(port, baud, data_bits, parity, stop_bits, flow, dtr, rts)
                     s1 = Session.Serial(p)
                     yield (s1, e2)
                 }
                 Session.Simulated(instrument) => {
-                    i, e2 = visa.sim.set_serial(instrument, baud, data_bits, parity, stop_bits, flow)
+                    i, e2 = visa.sim.set_serial(instrument, baud, data_bits, parity, stop_bits, flow, dtr, rts)
                     s1 = Session.Simulated(i)
                     yield (s1, e2)
                 }

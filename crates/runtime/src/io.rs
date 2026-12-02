@@ -507,5 +507,21 @@ pub fn unsupported(what: &str) -> NativeOutcome {
     NativeOutcome::Fail { category: UNSUPPORTED, code: 0, message: what.to_owned() }
 }
 
+/// The place of `Hardware` in the declaration of `serial.Flow` (libs/serial/Flow.lct), as a variant carries it.
+pub const SERIAL_FLOW_HARDWARE: u32 = 2;
+/// The place of `DtrDsr` in the declaration of `serial.Flow`.
+pub const SERIAL_FLOW_DTR_DSR: u32 = 3;
+
+/// Why `dtr` or `rts` set `false` cannot go with the flow control at `flow` (its place in `serial.Flow`): the handshake of
+/// the flow control drives that line (libs/serial/README.md, `dtr` and `rts`; decision of the owner, 2026-12-02). Here, so
+/// that `serial.open`, `serial.configure` and `visa.sim.set_serial` judge with one rule and one message.
+pub fn serial_lines_refused(flow: u32, dtr: bool, rts: bool) -> Option<&'static str> {
+    match flow {
+        SERIAL_FLOW_DTR_DSR if !dtr => Some("`dtr` is `false`, but the flow control `DtrDsr` drives DTR: leave `dtr` at `true`"),
+        SERIAL_FLOW_HARDWARE if !rts => Some("`rts` is `false`, but the flow control `Hardware` drives RTS: leave `rts` at `true`"),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests;

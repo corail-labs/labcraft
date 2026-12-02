@@ -947,6 +947,30 @@ fn set_serial_is_for_an_instrument_with_an_asrl_name() {
 }
 
 #[test]
+fn set_serial_refuses_a_line_down_that_its_flow_control_drives() {
+    // libs/serial/README.md, `dtr` and `rts` (decision of the owner, 2026-12-02, #290): a simulated instrument judges the lines
+    // as `serial.open` does. By hand: `DtrDsr` (the fourth `serial.Flow`) drives DTR, `Hardware` (the third) RTS; a line down
+    // with another flow control, or the other line down, is taken.
+    let mut driver = Driver::new(&dmm_named("ASRL3::INSTR"));
+    let dmm = driver.sim_open("ASRL3::INSTR", MS).unwrap();
+    let flow = |index: u32| Value::Variant(std::sync::Arc::new(labcraft_runtime::VariantValue { index, values: Box::new([]) }));
+    let set = |index: u32, dtr: bool, rts: bool| {
+        vec![Value::Handle(dmm), Value::U32(9600), Value::U8(8), flow(0), flow(0), flow(index), Value::Bool(dtr), Value::Bool(rts), Value::NONE]
+    };
+    let refused = Some(("io.invalid_argument", 0));
+    for (index, dtr, rts, expected) in [
+        (3, false, true, refused),
+        (2, true, false, refused),
+        (3, true, false, None),
+        (2, false, true, None),
+        (0, false, false, None),
+        (3, true, true, None),
+    ] {
+        assert_eq!(failed(&driver.call("sim_set_serial", set(index, dtr, rts)).0), expected, "{index} {dtr} {rts}");
+    }
+}
+
+#[test]
 fn a_handle_of_visa_sim_that_is_not_open() {
     let mut driver = Driver::new(&shipped("dmm-230V.toml"));
     let dmm = driver.sim_open("SIM::DMM0", MS).unwrap();

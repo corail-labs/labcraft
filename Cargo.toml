@@ -68,8 +68,9 @@ ctrlc = "3.4"
 dirs = "7"
 # The token of the control channel, new at each launch (ide.md 8).
 getrandom = "0.3"
-# Serial ports (libs/serial), `BSD-2-Clause OR Apache-2.0`, taken under Apache-2.0 (docs/io.md, 11).
-serial2 = "0.2.39"
+# Serial ports (libs/serial), `BSD-2-Clause OR Apache-2.0`, taken under Apache-2.0 (docs/io.md, 11). The feature `windows`
+# gives the DCB of a port, for the lines and the DTR/DSR handshake (libs/serial/README.md, `flow`, `dtr` and `rts`).
+serial2 = { version = "0.2.39", features = ["windows"] }
 notify = { version = "8", default-features = false, features = ["macos_fsevent"] }
 postcard = { version = "1", default-features = false, features = ["alloc"] }
 # The text of the `Text` panel (kit-text; decision of the owner, 2026-11-21). Lines end at LF only, as `format` reads

@@ -12,5 +12,7 @@ fn set_serial(
     parity: serial.Parity = serial.Parity.None,
     stop_bits: serial.StopBits = serial.StopBits.One,
     flow: serial.Flow = serial.Flow.None,
+    dtr: bool = true,
+    rts: bool = true,
     err: error = none,
 ) -> (instrument: instrument, err: error)

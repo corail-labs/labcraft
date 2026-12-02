@@ -32,7 +32,7 @@ fn visa.open(resource: string, timeout: duration = 2000000000 ns, err: error = n
               arm _ binds 1 (other, message) -> (other)
           arm Serial binds 1 (name, timeout, e1, resource) -> (s1, e4)
             0 message = primitive string.format(resource, name, template "{resource}: nothing answers at serial:{port}")
-            1 port, e3 = native serial.open(name, 9600, 8, serial.Parity.None, serial.StopBits.One, serial.Flow.None, timeout, 0 ns, none)  skip(err: 8)
+            1 port, e3 = native serial.open(name, 9600, 8, serial.Parity.None, serial.StopBits.One, serial.Flow.None, true, true, timeout, 0 ns, none)  skip(err: 10)
             2 e4 = handle (e3, message)
               arm ok (message) -> (none)
               arm io.timeout binds 1 (t, message) -> (both)

@@ -2627,6 +2627,7 @@ fn visa.set_serial(session: visa.Session, baud: u32 = 9600, data_bits: u8 = 8,
                    parity: serial.Parity = serial.Parity.None,
                    stop_bits: serial.StopBits = serial.StopBits.One,
                    flow: serial.Flow = serial.Flow.None,
+                   dtr: bool = true, rts: bool = true,
                    err: error = none) -> (session: visa.Session, err: error)
 fn visa.resolve(resource: string,
                 err: error = none) -> (route: visa.Route, err: error)   // native

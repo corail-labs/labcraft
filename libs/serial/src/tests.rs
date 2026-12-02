@@ -64,12 +64,14 @@ struct Opened {
     parity: u32,
     stop_bits: u32,
     flow: u32,
+    dtr: bool,
+    rts: bool,
     timeout: i64,
     settle: i64,
 }
 
-/// The defaults of `open` (README): 9600, 8, none, one, none, 2 s, 0 s.
-const DEFAULTS: Opened = Opened { baud: 9600, data_bits: 8, parity: 0, stop_bits: 0, flow: 0, timeout: 2 * S, settle: 0 };
+/// The defaults of `open` (README): 9600, 8, none, one, none, DTR and RTS up, 2 s, 0 s.
+const DEFAULTS: Opened = Opened { baud: 9600, data_bits: 8, parity: 0, stop_bits: 0, flow: 0, dtr: true, rts: true, timeout: 2 * S, settle: 0 };
 
 fn variant(index: u32) -> Value {
     Value::Variant(Arc::new(VariantValue { index, values: Box::new([]) }))
@@ -172,6 +174,8 @@ impl Driver {
             variant(opened.parity),
             variant(opened.stop_bits),
             variant(opened.flow),
+            Value::Bool(opened.dtr),
+            Value::Bool(opened.rts),
             Value::Duration(opened.timeout),
             Value::Duration(opened.settle),
             Value::NONE,
@@ -463,6 +467,53 @@ fn the_arguments_of_open_are_judged() {
 }
 
 #[test]
+fn a_line_down_that_the_flow_control_drives_is_refused() {
+    // README, `dtr` and `rts` (decision of the owner, 2026-12-02, #290): `DtrDsr` (the fourth `serial.Flow`) drives DTR and
+    // `Hardware` (the third) RTS, so `false` on that line is `io.invalid_argument`, code 0, at once, at the open and at a
+    // `configure`, and the message names the line. Any other line down is taken; a simulated device has no lines, and the
+    // ARDUINO of io.md 6 names no `flow`, so it answers at each.
+    let mut driver = Driver::simulated(ARDUINO);
+    let refused = [(Opened { flow: 3, dtr: false, ..DEFAULTS }, "`dtr`"), (Opened { flow: 2, rts: false, ..DEFAULTS }, "`rts`")];
+    for (opened, line) in refused {
+        let (category, code, message) = driver.open_with("COM3", opened).unwrap_err();
+        assert_eq!((category.as_str(), code), ("io.invalid_argument", 0), "{message}");
+        assert!(message.contains(line), "{message}");
+    }
+    assert_eq!(driver.now, 0);
+    let taken = [
+        Opened { flow: 3, rts: false, ..DEFAULTS },
+        Opened { flow: 2, dtr: false, ..DEFAULTS },
+        Opened { dtr: false, rts: false, ..DEFAULTS },
+        Opened { flow: 3, ..DEFAULTS },
+    ];
+    for opened in taken {
+        let port = driver.open_with("COM3", Opened { timeout: 100 * MS, ..opened }).unwrap();
+        assert_eq!(driver.ask(port), Ok("23.5".to_owned()), "{:?}", (opened.flow, opened.dtr, opened.rts));
+        for (settings, _) in refused {
+            let (category, code, message) = driver.configure_with(port, settings).unwrap_err();
+            assert_eq!((category.as_str(), code), ("io.invalid_argument", 0), "{message}");
+        }
+        driver.close(port).unwrap();
+    }
+}
+
+#[test]
+fn a_device_of_the_file_can_expect_the_dtr_dsr_handshake() {
+    // README, "Simulation": `flow = "dtr_dsr"` is the word of `DtrDsr`. A device that expects it is deaf to an open with no
+    // flow control, and the report says `flow`: expected "dtr_dsr", opened "none"; opened with it, it answers.
+    let file = "[[serial.device]]\nendpoint = \"serial:COM3\"\nflow = \"dtr_dsr\"\n\
+                [[serial.device.reply]]\nrequest = \"TEMP?\\n\"\nresponse = \"23.5\\r\\n\"\n";
+    let mut driver = Driver::simulated(file);
+    let port = driver.open("COM3").unwrap();
+    assert_eq!(category(driver.ask(port)), ("io.timeout".to_owned(), 0));
+    driver.close(port).unwrap();
+    let differ = &driver.run.instruments()[0].settings[0].differ;
+    assert_eq!(differ, &[SettingDiff { name: "flow", expected: Setting::Text("dtr_dsr"), opened: Setting::Text("none") }]);
+    let port = driver.open_with("COM3", Opened { flow: 3, timeout: 100 * MS, ..DEFAULTS }).unwrap();
+    assert_eq!(driver.ask(port), Ok("23.5".to_owned()));
+}
+
+#[test]
 fn a_name_compares_by_its_form() {
     // io.md 2: `COM<n>`, n from 1, without case, written upper case; any other name exactly.
     assert_eq!(of_call("com3").unwrap().text, "serial:COM3");
@@ -566,6 +617,8 @@ fn an_open_abandoned_during_settle_closes_its_port() {
         variant(0),
         variant(0),
         variant(0),
+        Value::Bool(true),
+        Value::Bool(true),
         Value::Duration(100 * MS),
         Value::Duration(S),
         Value::NONE,
@@ -602,7 +655,7 @@ fn the_checks_of_an_open_follow_io_md_3() {
     use crate::settings::{Flow, Parity, Settings, StopBits};
     let endpoint = of_call("COM3").unwrap();
     let wrong: Result<Settings, String> = Err("a baud rate of 0".to_owned());
-    let right = Ok(Settings { baud: 9600, data_bits: 8, parity: Parity::None, stop_bits: StopBits::One, flow: Flow::None });
+    let right = Ok(Settings { baud: 9600, data_bits: 8, parity: Parity::None, stop_bits: StopBits::One, flow: Flow::None, dtr: true, rts: true });
     let category = |result: Result<Settings, NativeOutcome>| match result {
         Err(NativeOutcome::Fail { category, code: 0, .. }) => category,
         other => panic!("{other:?}"),
@@ -626,6 +679,8 @@ impl Driver {
             variant(settings.parity),
             variant(settings.stop_bits),
             variant(settings.flow),
+            Value::Bool(settings.dtr),
+            Value::Bool(settings.rts),
             Value::NONE,
         ];
         done(self.call("configure", inputs).0).map(|outputs| assert!(matches!(outputs.first(), Some(Value::Handle(handle)) if *handle == port)))
@@ -754,4 +809,53 @@ fn configure_to_several_settings_that_differ_is_one_item_in_the_order_of_open() 
             SettingDiff { name: "parity", expected: Setting::Text("none"), opened: Setting::Text("even") },
         ]
     );
+}
+
+#[test]
+fn the_runtime_knows_the_places_of_the_flow_controls_that_drive_a_line() {
+    // `serial_lines_refused` of the runtime names `serial.Flow` by place, for `visa.sim.set_serial` too: the places of
+    // Flow.lct, `None, Software, Hardware, DtrDsr`.
+    use crate::settings::Flow;
+    use labcraft_runtime::io::{SERIAL_FLOW_DTR_DSR, SERIAL_FLOW_HARDWARE};
+    assert_eq!(Flow::of_index(SERIAL_FLOW_HARDWARE), Some(Flow::Hardware));
+    assert_eq!(Flow::of_index(SERIAL_FLOW_DTR_DSR), Some(Flow::DtrDsr));
+}
+
+#[test]
+fn the_dcb_gets_the_lines_and_the_handshakes_asked() {
+    // README, `flow`, `dtr` and `rts`, on Windows; the DCB of Win32 (learn.microsoft.com, "DCB structure"): `fBinary` bit 0,
+    // `fOutxCtsFlow` bit 2, `fOutxDsrFlow` bit 3, `fDtrControl` bits 4-5, `fRtsControl` bits 12-13; a control is 0 disable,
+    // 1 enable, 2 handshake. By hand from those places: no flow, both up = 0x1011 (with `fBinary`); `Hardware` = RTS 2 (0x2000)
+    // and CTS flow (0x4) with DTR up (0x10); `DtrDsr` = DTR 2 (0x20) and DSR flow (0x8) with RTS up (0x1000); both down =
+    // `fBinary` alone. The bits of `serial2` for its RTS/CTS (`RTS_CONTROL_TOGGLE`, 0x3000, and CTS flow) are replaced.
+    use crate::real::dcb_lines;
+    use crate::settings::{Flow, Parity, Settings, StopBits};
+    let settings =
+        |flow: Flow, dtr: bool, rts: bool| Settings { baud: 9600, data_bits: 8, parity: Parity::None, stop_bits: StopBits::One, flow, dtr, rts };
+    assert_eq!(dcb_lines(0x1, settings(Flow::None, true, true)), 0x1011);
+    assert_eq!(dcb_lines(0x1, settings(Flow::None, false, false)), 0x1);
+    assert_eq!(dcb_lines(0x1 | 0x3000 | 0x4, settings(Flow::Hardware, true, true)), 0x1 | 0x2000 | 0x4 | 0x10);
+    assert_eq!(dcb_lines(0x1, settings(Flow::DtrDsr, true, true)), 0x1 | 0x20 | 0x8 | 0x1000);
+    assert_eq!(dcb_lines(0x1 | 0x20 | 0x8, settings(Flow::DtrDsr, true, false)), 0x1 | 0x20 | 0x8);
+    assert_eq!(dcb_lines(0x1 | 0x20 | 0x8, settings(Flow::Software, false, true)), 0x1 | 0x1000);
+}
+
+#[test]
+fn outside_windows_a_line_is_set_when_it_changes_or_leaves_its_handshake() {
+    // README, `dtr` and `rts`: the system raises both lines at the open and keeps them across a change of settings, so a line
+    // is set only when it is to change; RTS also when the flow control leaves `Hardware`, under which the system moved it.
+    // By hand: after an open (both up), the defaults set nothing; `dtr: false` sets DTR down; from `Hardware` to `None`,
+    // RTS is set up though it was up.
+    use crate::real::lines_to_set;
+    use crate::settings::{Flow, Parity, Settings, StopBits};
+    let settings =
+        |flow: Flow, dtr: bool, rts: bool| Settings { baud: 9600, data_bits: 8, parity: Parity::None, stop_bits: StopBits::One, flow, dtr, rts };
+    let opened = settings(Flow::None, true, true);
+    assert_eq!(lines_to_set(settings(Flow::None, true, true), opened), (None, None));
+    assert_eq!(lines_to_set(settings(Flow::DtrDsr, true, true), opened), (None, None));
+    assert_eq!(lines_to_set(settings(Flow::None, false, true), opened), (Some(false), None));
+    assert_eq!(lines_to_set(settings(Flow::None, true, false), opened), (None, Some(false)));
+    assert_eq!(lines_to_set(settings(Flow::None, true, true), settings(Flow::None, false, false)), (Some(true), Some(true)));
+    assert_eq!(lines_to_set(settings(Flow::None, true, true), settings(Flow::Hardware, true, true)), (None, Some(true)));
+    assert_eq!(lines_to_set(settings(Flow::Hardware, true, true), settings(Flow::Hardware, true, true)), (None, None));
 }

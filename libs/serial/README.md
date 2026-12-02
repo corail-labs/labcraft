@@ -16,12 +16,14 @@ fn serial.open(port: string, baud: u32 = 9600, data_bits: u8 = 8,
                parity: serial.Parity = serial.Parity.None,
                stop_bits: serial.StopBits = serial.StopBits.One,
                flow: serial.Flow = serial.Flow.None,
+               dtr: bool = true, rts: bool = true,
                timeout: duration = 2 s, settle: duration = 0 s,
                err: error = none) -> (port: serial.port, err: error)
 fn serial.configure(port: serial.port, baud: u32 = 9600, data_bits: u8 = 8,
                     parity: serial.Parity = serial.Parity.None,
                     stop_bits: serial.StopBits = serial.StopBits.One,
                     flow: serial.Flow = serial.Flow.None,
+                    dtr: bool = true, rts: bool = true,
                     err: error = none) -> (port: serial.port, err: error)
 fn serial.write(port: serial.port, data: bytes,
                 err: error = none) -> (port: serial.port, err: error)
@@ -41,7 +43,7 @@ fn serial.close(port: serial.port, err: error = none) -> (err: error)   // alway
 ```text
 type serial.Parity = enum { None, Odd, Even }
 type serial.StopBits = enum { One, Two }
-type serial.Flow = enum { None, Software, Hardware }     // XON/XOFF; RTS/CTS
+type serial.Flow = enum { None, Software, Hardware, DtrDsr }     // XON/XOFF; RTS/CTS; DTR/DSR
 ```
 
 `serial.port` is an opaque type and a resource (`resources = ["port"]`, spec 8.1); `close` is `always`. The writes and
@@ -63,15 +65,33 @@ instead of a connection.
   that has no `COM` ports, it says to name the port by its path (`/dev/ttyS2`, or `ASRL/dev/ttyS2::INSTR` through
   `visa`); under `--sim`, for the port of a `visa` instrument of the file, it comes after the timeout of the open, as for a
   port the file does not describe (io.md 3), and says to open it with `visa.open`.
-- **`settle`**: many boards (an Arduino, an ESP32) reset when the DTR line of their port changes, and what they print
-  as they start is not an answer. `open` then waits `settle`, and empties the input, before it gives the port. On the
-  clock of the run, so a simulated board waits too. Whether opening a port moves DTR depends on the system: on
-  Windows it stays down, and an Arduino Uno does not reset (trial of 2026-11-21: `settle` 0 s, an answer in 17 ms);
-  on Linux the open raises it, so the Uno should restart *(to be measured: about 2 s)*.
+- **`flow`**: `None`; `Software`, XON/XOFF; `Hardware`, RTS/CTS: the port holds RTS up while it can receive, and sends
+  only while CTS is up; `DtrDsr` (0.5.0, #467), the same with DTR and DSR, the handshake of many instruments (an Agilent
+  E3645A power supply, which lowers its DTR while it handles a command). On Windows the system does both handshakes. Linux
+  and macOS have none on DTR/DSR, so `serial` does it: DTR stays up, and each write waits for DSR to be up before it
+  sends, within the timeout of the port, else `io.timeout`; after it, the write waits until its bytes are out and two
+  characters more, so that the next one looks at DSR once the device had time to lower it. The wait is for each write,
+  not for each byte, which is enough for commands shorter than the buffer of the device; a port whose system does not
+  read DSR (a pseudo-terminal) refuses `DtrDsr` with `io.invalid_argument`. *(Written from the documents of the systems,
+  not tried yet: the trial of 2026-12-02 was on Windows.)*
+- **`dtr` and `rts`** (0.5.0, decision of the owner, 2026-12-02, #290): the state of the DTR and RTS lines, up by default
+  on every system, as most terminals leave them, and as a device with a handshake needs them. A line that the flow
+  control drives (`rts` with `Hardware`, `dtr` with `DtrDsr`) belongs to the handshake: `false` there is
+  `io.invalid_argument`. On Windows a line set `false` stays down from the open. On Linux and macOS the system raises
+  both lines as it opens the port, before they can be set, so `false` lowers them right after: a short pulse remains.
+- **`settle`**: many boards (an Arduino, an ESP32) reset when the DTR line of their port rises, and what they print as
+  they start is not an answer. `open` then waits `settle`, and empties the input, before it gives the port. On the
+  clock of the run, so a simulated board waits too. With `dtr` up, the default, an Arduino Uno resets at the open: on
+  Linux (WSL 2, 2026-11-29) its banner came 1.80 s after the open, and `settle` 2 s was the first to get its answer 3
+  times out of 3; on Windows (2026-12-02) it came 1.60 s after the open, `settle` 0 s and 1 s read it instead of the
+  answer, and `settle` 2 s got the answer 3 times out of 3. With `dtr: false` on Windows, it does not reset (`settle` 0 s,
+  an answer in 17 to 19 ms, 2026-11-21, and 12 ms on 2026-12-02); on Linux the pulse of the open resets it
+  anyway.
 - **`configure`** (0.5.0, decision of the owner, 2026-11-26) gives an open port other settings, in the ranges of
-  `open`, without closing it: the board behind it does not reset, and the bytes that wait in its input stay there. It
-  fails as `open` does for a setting out of range, and with `io.closed` on a port closed or never opened. Outside
-  Windows, the system gives the new settings once the bytes written have gone out: with `flow` `"hardware"` and a
+  `open`, without closing it: the bytes that wait in its input stay there. Its `dtr` and `rts` set the lines as `open`
+  does, up by default: a board reset by DTR resets when `configure` raises a line that was down, and not when the line
+  stays up. It fails as `open` does for a setting out of range, and with `io.closed` on a port closed or never opened.
+  Outside Windows, the system gives the new settings once the bytes written have gone out: with `flow` `Hardware` and a
   device that holds CTS low, the call does not end. `visa.set_serial` is written over it
   ([libs/visa](../visa/README.md)).
 
@@ -101,7 +121,8 @@ with the settings it expects if any, in the format of [io.md 6](../../docs/io.md
 | `serial:S007` | error | A request that equals another request of the same device, or is the start of one (io.md 6) |
 | `serial:S008` | error | More than 256 devices, or 10,000 exchanges in one device *(proposed)* |
 
-`parity` is `"none"`, `"odd"` or `"even"`, `stop_bits` 1 or 2, `flow` `"none"`, `"software"` or `"hardware"`. A device
+`parity` is `"none"`, `"odd"` or `"even"`, `stop_bits` 1 or 2, `flow` `"none"`, `"software"`, `"hardware"` or
+`"dtr_dsr"`. A simulated device has no lines: it takes any `dtr` and `rts`, and a file does not name them. A device
 has one fault, `hang_ms` (decision of the owner, 2026-11-20): `refused` and `close_ms` are `net`'s, and `serial:S001`
 here. An open with settings the device does not expect gets no response from it, and the report says so in the field
 `settings` of its endpoint in `instruments` ([commands.md](../../docs/commands.md) 7). A device judges the settings the

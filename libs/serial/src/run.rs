@@ -9,7 +9,7 @@ use std::any::Any;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use labcraft_runtime::io::{self, CLOSED, INVALID_ARGUMENT, Open, open_real};
+use labcraft_runtime::io::{self, CLOSED, INVALID_ARGUMENT, Open, open_real, serial_lines_refused};
 use labcraft_runtime::native::{
     CallContext, CallId, Context, EndpointLogs, HandleInfo, InstrumentLog, Key, LibraryRun, LogBudget, Mode, NativeOutcome, Step,
 };
@@ -659,13 +659,15 @@ fn real_job(port: &real::Port, op: &Op, call: &TransferCall) -> labcraft_runtime
     Box::new(move || Box::new(work()) as Box<dyn Any + Send>)
 }
 
-/// The settings of `open(port, baud, data_bits, parity, stop_bits, flow, …)`, or of `configure(port, …)` with the same
-/// places: `baud` above 0 and `data_bits` 5 to 8 (`libs/serial/README.md`, `open`), else why not.
+/// The settings of `open(port, baud, data_bits, parity, stop_bits, flow, dtr, rts, …)`, or of `configure(port, …)` with
+/// the same places: `baud` above 0, `data_bits` 5 to 8, and no line set `false` that the flow control drives
+/// (`libs/serial/README.md`, `open`, `dtr` and `rts`), else why not.
 fn settings_of(inputs: &[Value]) -> Result<Settings, String> {
     let variant = |at: usize| match inputs.get(at) {
         Some(Value::Variant(variant)) => variant.index,
         _ => 0,
     };
+    let line = |at: usize| !matches!(inputs.get(at), Some(Value::Bool(false)));
     let baud = match inputs.get(1) {
         Some(Value::U32(baud)) => *baud,
         _ => 0,
@@ -683,7 +685,11 @@ fn settings_of(inputs: &[Value]) -> Result<Settings, String> {
     let parity = Parity::of_index(variant(3)).ok_or("no such `serial.Parity`")?;
     let stop_bits = StopBits::of_index(variant(4)).ok_or("no such `serial.StopBits`")?;
     let flow = Flow::of_index(variant(5)).ok_or("no such `serial.Flow`")?;
-    Ok(Settings { baud, data_bits, parity, stop_bits, flow })
+    let (dtr, rts) = (line(6), line(7));
+    if let Some(why) = serial_lines_refused(variant(5), dtr, rts) {
+        return Err(why.to_owned());
+    }
+    Ok(Settings { baud, data_bits, parity, stop_bits, flow, dtr, rts })
 }
 
 impl LibraryRun for SerialRun {
@@ -704,8 +710,8 @@ impl LibraryRun for SerialRun {
                     _ => String::new(),
                 },
                 settings: settings_of(&inputs),
-                timeout: duration(6),
-                settle: duration(7),
+                timeout: duration(8),
+                settle: duration(9),
                 phase: OpenPhase::Start,
             })),
             "close" => Body::Close(CloseCall { handle, held: false }),
