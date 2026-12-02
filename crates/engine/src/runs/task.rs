@@ -26,7 +26,7 @@ use super::convert::{Converter, Types};
 use super::parts::InlineTrace;
 use super::prepare::{Prepared, Supplied, TraceMode, judge_setting};
 use crate::error::CommandError;
-use crate::walk::io_text;
+use crate::walk::{io_text, shown_of};
 use crate::workspace::{Held, Kind, Workspace};
 
 /// The events of an inline trace *(proposed)*: past them, `truncated`.
@@ -454,13 +454,13 @@ pub(crate) fn labcraft_folder(ws: &dyn Workspace, root: &Path) -> Result<(), Str
 /// Makes the folder of the trace (and `.labcraft/.gitignore` holding `*` when it makes `.labcraft`), refuses one that a link
 /// leads elsewhere, holds the lock of the process there, and removes the `.partial` files of the function that this
 /// session left or that a process that no longer runs left (decisions of the owner, 2026-11-10 and 2026-11-11).
-fn trace_file(ws: &Arc<dyn Workspace>, root: &Path, shown: &str, display: &str, tag: Tag, id: &str) -> TraceFile {
+fn trace_file(ws: &Arc<dyn Workspace>, root: &Path, shown: &str, tag: Tag, id: &str) -> TraceFile {
     let mut last = root.to_path_buf();
     last.extend(shown.split('/'));
     let partial_shown = partial_of(shown, tag, id);
     let mut partial = root.to_path_buf();
     partial.extend(partial_shown.split('/'));
-    let mut file = TraceFile { shown: display.to_owned(), last: last.clone(), partial, error: None };
+    let mut file = TraceFile { shown: shown.to_owned(), last: last.clone(), partial, error: None };
     let ws_arc = ws;
     let ws: &dyn Workspace = &**ws;
     let Some(folder) = last.parent().map(Path::to_path_buf) else {
@@ -539,7 +539,7 @@ pub(crate) fn execute(
         files,
         trace,
         trace_file: under,
-        trace_shown,
+        trace_display,
         trace_to,
         texts: want_texts,
         real_time,
@@ -593,7 +593,14 @@ pub(crate) fn execute(
         TraceMode::File => {
             let mut file = match &trace_to {
                 Some(at) => trace_file_at(ws, at, tag, &id),
-                None => trace_file(ws, root, &under, &trace_shown, tag, &id),
+                None => {
+                    let mut file = trace_file(ws, root, &under, tag, &id);
+                    // Show the path once its parent folder exists, on the first run too.
+                    if let Some((path, current)) = trace_display {
+                        file.shown = shown_of(&**ws, &path, None, Some(&current));
+                    }
+                    file
+                }
             };
             let sink: Box<dyn Write + Send> = if file.error.is_none() {
                 match ws.create(&file.partial) {

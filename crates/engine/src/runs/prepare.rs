@@ -69,8 +69,8 @@ pub(crate) struct Prepared {
     pub trace: TraceMode,
     /// The file of the last trace of the function, from the root (`task::trace_path`).
     pub trace_file: String,
-    /// How the trace file is shown in the report: from the root, or from the current folder of the command line.
-    pub trace_shown: String,
+    /// The default trace path as typed and the current folder to show it from, for the command line.
+    pub trace_display: Option<(PathBuf, PathBuf)>,
     /// `--trace FILE`: the trace goes there instead (decision of the owner, 2026-11-11).
     pub trace_to: Option<Outside>,
     /// Whether to keep the text of each output (`CommandLine::texts`).
@@ -828,15 +828,10 @@ pub(crate) fn prepare(session: &Session, given: &Given, id: &str) -> Result<Read
     let check = CheckPart::of_report(&report, run_checked.counts, given.deny_warnings, Vec::new());
     let folder_from_root = slashed(folder.strip_prefix(&session.root).unwrap_or(&folder));
     let trace_file = super::task::trace_path(&folder_from_root, &given.function);
-    let trace_shown = match (&given.line.trace, given.line.current.is_some()) {
-        (Some(outside), _) => outside.shown.clone(),
-        (None, true) => {
-            let mut path = given.line.folder.clone().unwrap_or_else(|| session.root.clone());
-            path.extend(trace_file.split('/'));
-            shown_of(&*session.ws, &path, None, Some(&current))
-        }
-        (None, false) => trace_file.clone(),
-    };
+    let trace_display = given.line.current.as_ref().map(|current| {
+        let folder = given.line.folder.as_deref().unwrap_or(&session.root);
+        (folder.join(&trace_file), current.clone())
+    });
     Ok(Ready::Run(Box::new(Prepared {
         id: id.to_owned(),
         function: given.function.clone(),
@@ -850,7 +845,7 @@ pub(crate) fn prepare(session: &Session, given: &Given, id: &str) -> Result<Read
         files,
         trace: given.trace,
         trace_file,
-        trace_shown,
+        trace_display,
         trace_to: given.line.trace.clone(),
         texts: given.line.texts,
         real_time: given.real_time,

@@ -282,6 +282,20 @@ fn project(scratch: &Scratch) -> PathBuf {
 }
 
 #[test]
+fn the_default_trace_is_shown_from_the_current_folder_on_every_run() {
+    let scratch = Scratch::new("first-trace");
+    let folder = project(&scratch);
+    assert!(!folder.join(".labcraft").exists());
+    // cli.md 1: p/../p is p under the current folder, even before the trace directory exists.
+    for _ in 0..2 {
+        let output = cli_in(&scratch.0, &["run", "--json", "--arg", "x=1.5", "p/../p", "double"]);
+        assert_eq!(output.status.code(), Some(0));
+        assert_eq!(report_of(&output)["trace"]["file"], "p/.labcraft/runs/double.trace.jsonl");
+        assert!(folder.join(".labcraft/runs/double.trace.jsonl").is_file());
+    }
+}
+
+#[test]
 fn a_trace_goes_under_the_folder_or_to_the_file_given() {
     let scratch = Scratch::new("trace");
     let folder = project(&scratch);
