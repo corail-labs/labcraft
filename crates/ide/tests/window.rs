@@ -8,7 +8,7 @@ use std::cell::RefCell;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use egui::{FontData, FontFamily, Key, Modifiers};
+use egui::{FontData, Key, Modifiers};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use labcraft_engine::view::Opened;
@@ -101,26 +101,37 @@ fn fake_with(files: &[(&str, &str)]) -> Fake {
 }
 
 /// The fonts of the app: Hack everywhere, which the canvas needs under its own name.
-fn install_fonts(ctx: &egui::Context) {
-    use craft_ui_fonts::{Family, I18nScripts, SystemFonts, UiFonts};
-    let notation = FontFamily::Name(labcraft_editor::FAMILY.into());
-    UiFonts::new(&I18nScripts)
-        .app_face("Hack", FontData::from_static(labcraft_editor::HACK), &[FontFamily::Proportional, FontFamily::Monospace, notation])
+fn install_runtime(ctx: &egui::Context) {
+    use craft_ui_fonts::{Family, FontRef, I18nScripts, SystemFonts, UiFonts};
+    let fonts = UiFonts::new(&I18nScripts)
+        .app_face(
+            "Hack",
+            FontData::from_static(labcraft_editor::HACK),
+            &[FontRef::proportional(), FontRef::monospace(), FontRef::named(labcraft_editor::FAMILY)],
+        )
         .family(Family::named(labcraft_editor::FAMILY).monospaced())
-        .system_fonts(SystemFonts::Off)
-        .install(ctx);
+        .system_fonts(SystemFonts::Off);
+    let spec = craft_ui_contract::InstallSpec::new(craft_host::target::ShellInfo::default(), Arc::new(craft_window::system::NoWindows));
+    craft_ui_shell::shell::embed::install(ctx, spec, &fonts).unwrap();
 }
 
-/// `craft_ui::fonts`, under a name that says what it is for here.
+/// Runs `n` frames, handing the Craft runtime its commands before each one, as the app does before each frame.
+fn steps(harness: &mut Harness<'_, State>, n: usize) {
+    for _ in 0..n {
+        let ctx = harness.ctx.clone();
+        harness.state_mut().ide.before_input(&ctx);
+        harness.step();
+    }
+}
+
+/// `craft_ui_contract::fonts`, under a name that says what it is for here.
 mod craft_ui_fonts {
-    pub use craft_ui::fonts::*;
+    pub use craft_ui_contract::fonts::*;
 }
 
 struct State {
     ide: Ide,
     host: Fake,
-    /// The fonts are installed by the first frame, and taken from the next one.
-    fonts: bool,
     /// What the window asked the app for, every frame together.
     outward: Vec<Outward>,
     /// What the app gives the start page: `in_memory` as the web page gives it.
@@ -139,23 +150,23 @@ fn prefs_with(key: &str, value: Value) -> Prefs {
 }
 
 fn harness_with(host: Fake, prefs: Prefs) -> Harness<'static, State> {
-    let ide = Ide::new(&egui::Context::default(), prefs, craft_window::Frame::Desktop);
-    let mut builder = Harness::builder().with_size(egui::vec2(1280.0, 800.0));
+    // The runtime is installed before the first pass the harness runs, and fed for it too.
+    let ctx = egui::Context::default();
+    install_runtime(&ctx);
+    let mut ide = Ide::new(&ctx, prefs);
+    ide.before_input(&ctx);
+    let mut builder = Harness::builder().with_size(egui::vec2(1280.0, 800.0)).with_context(ctx).allow_missing_glyphs();
     if std::env::var_os("LABCRAFT_IDE_SHOT").is_some() {
         builder = builder.wgpu();
     }
     let mut harness = builder.build_ui_state(
         |ui, state: &mut State| {
-            if !std::mem::replace(&mut state.fonts, true) {
-                install_fonts(ui.ctx());
-                return;
-            }
             let outward = state.ide.show(ui, Some(&state.host), &state.start);
             state.outward.extend(outward);
         },
-        State { ide, host, fonts: false, outward: Vec::new(), start: StartList::default() },
+        State { ide, host, outward: Vec::new(), start: StartList::default() },
     );
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     harness
 }
 
@@ -209,14 +220,14 @@ fn a_project_opens_with_its_panels_and_the_function_shown_in_its_tab() {
 fn a_click_in_project_shows_the_function_in_preview_and_the_next_preview_takes_its_place() {
     let mut harness = harness(fake());
     harness.get_by_label("helper").click();
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     let view = harness.state().host.snapshot().view;
     assert_eq!(view.main.function.as_deref(), Some("helper"));
     assert_eq!(view.preview, Some(Opened::Function("helper".to_owned())));
     assert_eq!(view.opened, ["main", "helper"]);
     // The next preview takes its place.
     harness.get_by_label("broken  (1 error)").click();
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     let view = harness.state().host.snapshot().view;
     assert_eq!(view.opened, ["main", "broken"]);
     shot(&mut harness, "preview");
@@ -231,10 +242,10 @@ fn a_file_given_shows_its_function_in_a_tab_that_stays() {
         ("/p/Volts.lct", "labcraft 1\n\ntype Volts = f64[V]\n"),
     ]));
     harness.get_by_label("helper").click();
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     let state = harness.state_mut();
     state.ide.show_file(&state.host, "power/check_power.lcf");
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     let view = harness.state().host.snapshot().view;
     assert_eq!(view.main.function.as_deref(), Some("power.check_power"));
     // Its tab stays; the preview of `helper` stays one, until the next preview (ide.md 3).
@@ -242,13 +253,13 @@ fn a_file_given_shows_its_function_in_a_tab_that_stays() {
     assert_eq!(view.opened, ["main", "helper", "power.check_power"]);
     let state = harness.state_mut();
     state.ide.show_file(&state.host, "Volts.lct");
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     let view = harness.state().host.snapshot().view;
     assert_eq!(view.main.type_file.as_deref(), Some("Volts.lct"));
     assert_eq!(view.opened.last(), Some(&Opened::Type("Volts.lct".to_owned())));
     let state = harness.state_mut();
     state.ide.show_file(&state.host, "nowhere.lcf");
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     let said = "`nowhere.lcf` is no function and no type of the project";
     assert!(harness.query_by_label_contains(said).is_some(), "{said}");
 }
@@ -261,7 +272,7 @@ const VOLTS: &str = "labcraft 1\n\ntype Volts = f64[V]\n";
 fn a_type_opens_from_project_in_a_tab_that_shows_and_writes_its_text() {
     let mut harness = harness(fake_with(&[("/p/Volts.lct", VOLTS)]));
     harness.get_by_label("type Volts").click();
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     let view = harness.state().host.snapshot().view;
     assert_eq!(view.main.type_file.as_deref(), Some("Volts.lct"));
     assert_eq!(view.opened, [Opened::Function("main".to_owned()), Opened::Type("Volts.lct".to_owned())]);
@@ -269,11 +280,11 @@ fn a_type_opens_from_project_in_a_tab_that_shows_and_writes_its_text() {
     assert!(harness.query_all_by_label("Volts").count() >= 1, "the tab is named after the type");
     assert!(harness.query_by_label("Diagram").is_none() && harness.query_by_label("Block").is_none(), "no other view");
     harness.get_by_label("Text of Volts.lct").click();
-    harness.run_steps(1);
+    steps(&mut harness, 1);
     harness.key_press_modifiers(Modifiers::COMMAND, Key::End);
-    harness.run_steps(1);
+    steps(&mut harness, 1);
     harness.get_by_label("Text of Volts.lct").type_text("\n// a note\n");
-    harness.run_steps(5);
+    steps(&mut harness, 5);
     assert_eq!(file(&harness, "/p/Volts.lct"), Some(format!("{VOLTS}\n// a note\n")));
     shot(&mut harness, "type-tab");
 }
@@ -287,7 +298,7 @@ fn the_error_of_a_type_is_in_problems_and_opens_its_tab() {
     let report = harness.state().host.snapshot().view.report.clone().unwrap();
     let error = report.diagnostics().iter().find(|diagnostic| diagnostic.file == "Bad.lct").unwrap();
     harness.get_by_label_contains(&format!("{}:", error.code().as_str())).click();
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     assert_eq!(harness.state().host.snapshot().view.main.type_file.as_deref(), Some("Bad.lct"));
     assert!(harness.query_by_label("Text of Bad.lct").is_some());
 }
@@ -299,13 +310,13 @@ fn f12_on_a_type_opens_its_tab() {
     let mut harness = harness(fake_with(&[("/p/Volts.lct", VOLTS), ("/p/uses.lcf", uses)]));
     harness.state().host.session.borrow_mut().execute("view.show_function", &json!({ "function": "uses" })).unwrap();
     harness.state().host.session.borrow_mut().execute("view.set_view", &json!({ "function": "uses", "view": "text" })).unwrap();
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     harness.get_by_label("Text of uses.lcf").click();
-    harness.run_steps(1);
+    steps(&mut harness, 1);
     // On `Volts` of `fn uses(x: Volts)`: line 2, column 12.
     cursor_to(&mut harness, 2, 12);
     harness.key_press(Key::F12);
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     assert_eq!(harness.state().host.snapshot().view.main.type_file.as_deref(), Some("Volts.lct"));
 }
 
@@ -317,7 +328,7 @@ fn the_tab_of_a_type_detaches_docks_and_closes() {
     let volts = || Opened::Type("Volts.lct".to_owned());
     run_in_palette(&mut harness, "view.show_file {\"file\": \"Volts.lct\"}");
     run_in_palette(&mut harness, "view.detach {\"file\": \"Volts.lct\"}");
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     let view = harness.state().host.snapshot().view;
     assert!(view.has_type_tab("Volts.lct") && view.opened == ["main"], "{:?}", view.opened);
     assert!(harness.query_by_label("Text of Volts.lct").is_some(), "the detached window shows its text");
@@ -328,21 +339,21 @@ fn the_tab_of_a_type_detaches_docks_and_closes() {
     for pressed in [true, false] {
         harness.event(egui::Event::PointerButton { pos: centre, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::NONE });
     }
-    harness.run_steps(3);
+    steps(&mut harness, 3);
     harness.key_press_modifiers(Modifiers::COMMAND, Key::W);
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     let view = harness.state().host.snapshot().view;
     assert!(!view.has_type_tab("Volts.lct") && view.opened == ["main"], "{:?}", view.opened);
     run_in_palette(&mut harness, "view.show_file {\"file\": \"Volts.lct\"}");
     run_in_palette(&mut harness, "view.detach {\"file\": \"Volts.lct\"}");
     run_in_palette(&mut harness, "view.dock {\"file\": \"Volts.lct\"}");
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     let view = harness.state().host.snapshot().view;
     assert_eq!((view.opened.last(), view.main.type_file.as_deref()), (Some(&volts()), Some("Volts.lct")));
     assert!(view.detached.is_empty());
     // Ctrl+W closes the tab shown, a type as a function.
     harness.key_press_modifiers(Modifiers::COMMAND, Key::W);
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     assert_eq!(harness.state().host.snapshot().view.opened, ["main"]);
 }
 
@@ -351,16 +362,16 @@ fn the_tab_of_a_type_detaches_docks_and_closes() {
 fn the_tab_of_a_type_follows_its_rename_and_closes_with_its_file() {
     let mut harness = harness(fake_with(&[("/p/Volts.lct", VOLTS)]));
     harness.get_by_label("type Volts").click();
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     harness.state().host.session.borrow_mut().execute("type.rename", &json!({ "file": "Volts.lct", "name": "Potential" })).unwrap();
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     let view = harness.state().host.snapshot().view;
     assert_eq!(view.main.type_file.as_deref(), Some("Potential.lct"));
     assert!(harness.query_all_by_label("Potential").count() >= 1, "the tab takes the new name");
     harness.state().host.session.borrow_mut().execute("file.delete", &json!({ "path": "Potential.lct" })).unwrap();
     // The app reads the folder again when its files change.
     harness.state().host.session.borrow_mut().files_changed();
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     let view = harness.state().host.snapshot().view;
     assert_eq!(view.opened, ["main"]);
     assert!(harness.query_by_label("Text of Potential.lct").is_none());
@@ -370,13 +381,13 @@ fn the_tab_of_a_type_follows_its_rename_and_closes_with_its_file() {
 fn the_command_palette_opens_with_its_key_and_runs_a_command_typed_as_json() {
     let mut harness = harness(fake());
     harness.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::P);
-    harness.run_steps(3);
+    steps(&mut harness, 3);
     // The one field shown: `Palette`, which has one too, is behind `Project`.
     palette_field(&harness).type_text("view.set_view {\"function\": \"main\", \"view\": \"text\"}");
-    harness.run_steps(3);
+    steps(&mut harness, 3);
     assert!(harness.query_by_label_contains("valid: Enter runs it").is_some());
     harness.key_press(Key::Enter);
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     let view = harness.state().host.snapshot().view;
     assert_eq!(view.tabs.get("main").map(|tab| tab.view.as_str()), Some("text"));
     shot(&mut harness, "text");
@@ -387,22 +398,22 @@ fn a_panel_closed_comes_back_from_view() {
     let mut harness = harness(fake());
     let state = harness.state_mut();
     let before = state.ide.prefs().layout.unwrap();
-    assert!(before.layout.contains(&labcraft_ide::Pane::Run));
+    assert!(before.layout().contains(&labcraft_ide::Pane::Run));
     harness.key_press(Key::F1);
-    harness.run_steps(3);
+    steps(&mut harness, 3);
     palette_field(&harness).type_text("view.toggle_panel {\"panel\": \"run\"}");
-    harness.run_steps(2);
+    steps(&mut harness, 2);
     harness.key_press(Key::Enter);
-    harness.run_steps(3);
-    assert!(!harness.state().ide.prefs().layout.unwrap().layout.contains(&labcraft_ide::Pane::Run));
+    steps(&mut harness, 3);
+    assert!(!harness.state().ide.prefs().layout.unwrap().layout().contains(&labcraft_ide::Pane::Run));
     assert!(harness.state_mut().ide.take_prefs_changed());
     harness.key_press(Key::F1);
-    harness.run_steps(3);
+    steps(&mut harness, 3);
     palette_field(&harness).type_text("view.toggle_panel {\"panel\": \"run\"}");
-    harness.run_steps(2);
+    steps(&mut harness, 2);
     harness.key_press(Key::Enter);
-    harness.run_steps(3);
-    assert!(harness.state().ide.prefs().layout.unwrap().layout.contains(&labcraft_ide::Pane::Run));
+    steps(&mut harness, 3);
+    assert!(harness.state().ide.prefs().layout.unwrap().layout().contains(&labcraft_ide::Pane::Run));
 }
 
 /// The field of the command palette: the inspector has fields of its own (ide.md 4).
@@ -418,11 +429,11 @@ fn palette_field<'h>(harness: &'h Harness<'_, State>) -> egui_kittest::Node<'h> 
 /// Types a command in the palette, `id {json}`, and runs it.
 fn run_in_palette(harness: &mut Harness<'_, State>, typed: &str) {
     harness.key_press(Key::F1);
-    harness.run_steps(3);
+    steps(harness, 3);
     palette_field(harness).type_text(typed);
-    harness.run_steps(2);
+    steps(harness, 2);
     harness.key_press(Key::Enter);
-    harness.run_steps(4);
+    steps(harness, 4);
 }
 
 #[test]
@@ -431,7 +442,7 @@ fn the_start_page_stays_in_front_of_the_function_shown() {
     assert!(harness.query_by_label_contains("Open folder").is_none());
     run_in_palette(&mut harness, "ide.home {}");
     // Frames after, the session still shows `main`, and the start page is still the one in front.
-    harness.run_steps(6);
+    steps(&mut harness, 6);
     assert_eq!(harness.state().host.snapshot().view.main.function.as_deref(), Some("main"));
     assert!(harness.query_by_label_contains("Open folder").is_some(), "the start page went behind the function");
     shot(&mut harness, "home");
@@ -452,12 +463,12 @@ fn the_palette_gives_the_folder_typed_to_the_app() {
 fn download_asks_the_app_for_the_zip_of_a_project_in_memory_only() {
     let mut harness = harness(fake());
     harness.state_mut().ide.ask("project.download");
-    harness.run_steps(3);
+    steps(&mut harness, 3);
     assert!(!harness.state().outward.contains(&Outward::Download));
     assert!(harness.query_by_label_contains("web page only").is_some(), "the window says why");
     harness.state_mut().start.in_memory = true;
     harness.state_mut().ide.ask("project.download");
-    harness.run_steps(3);
+    steps(&mut harness, 3);
     assert_eq!(harness.state().outward, [Outward::Download]);
 }
 
@@ -468,12 +479,12 @@ fn a_tab_detaches_into_a_floating_window_and_docks_back() {
     let mut harness = harness(fake());
     run_in_palette(&mut harness, "view.show_function {\"function\": \"helper\"}");
     run_in_palette(&mut harness, "view.detach {\"function\": \"helper\"}");
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     let view = harness.state().host.snapshot().view;
     assert!(view.is_detached("helper") && view.opened == ["main"], "{:?}", view.opened);
     assert_eq!(view.main.function.as_deref(), Some("main"));
     let layout = harness.state().ide.prefs().layout.unwrap();
-    assert!(!layout.layout.contains(&labcraft_ide::Pane::Function("helper".to_owned())), "the tab of a function is never saved");
+    assert!(!layout.layout().contains(&labcraft_ide::Pane::Function("helper".to_owned())), "the tab of a function is never saved");
     // The detached window draws its function, and its inspector names it.
     assert!(view.window_of("helper").is_some_and(|window| window.drawing.is_some()));
     assert!(harness.query_all_by_label("helper").count() >= 2, "the title of the window and its inspector");
@@ -495,23 +506,23 @@ fn a_tab_detaches_into_a_floating_window_and_docks_back() {
         pressed: false,
         modifiers: Modifiers::NONE,
     });
-    harness.run_steps(3);
+    steps(&mut harness, 3);
     assert_eq!(harness.state().ide.focused(&harness.state().host.snapshot().view).as_deref(), Some("helper"));
     // Ctrl+W closes the tab of the window that has focus: the detached window closes, with its tab (ide.md 9).
     harness.key_press_modifiers(Modifiers::COMMAND, Key::W);
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     let view = harness.state().host.snapshot().view;
     assert!(view.detached.is_empty() && view.opened == ["main"], "{:?}", view.opened);
     // Detached again, then docked back: it is the last tab of the project, shown.
     run_in_palette(&mut harness, "view.show_function {\"function\": \"helper\"}");
     run_in_palette(&mut harness, "view.detach {\"function\": \"helper\"}");
     run_in_palette(&mut harness, "view.dock {\"function\": \"helper\"}");
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     let view = harness.state().host.snapshot().view;
     assert!(view.detached.is_empty() && view.opened == ["main", "helper"], "{:?}", view.opened);
     assert_eq!(view.main.function.as_deref(), Some("helper"));
-    let layout = &harness.state().ide.prefs().layout.unwrap().layout;
-    assert!(layout.floating.is_empty(), "no floating window is left");
+    let layout = harness.state().ide.prefs().layout.unwrap();
+    assert!(layout.layout().floating.is_empty(), "no floating window is left");
 }
 
 /// `view.reset_layout` docks every detached tab again (commands.md 6.7), and no floating window is left.
@@ -520,14 +531,14 @@ fn reset_layout_docks_the_detached_tabs() {
     let mut harness = harness(fake());
     run_in_palette(&mut harness, "view.show_function {\"function\": \"helper\"}");
     run_in_palette(&mut harness, "view.detach {\"function\": \"helper\"}");
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     assert!(harness.state().host.snapshot().view.is_detached("helper"));
     run_in_palette(&mut harness, "view.reset_layout {}");
-    harness.run_steps(6);
+    steps(&mut harness, 6);
     let view = harness.state().host.snapshot().view;
     assert!(view.detached.is_empty() && view.opened == ["main", "helper"], "{:?}", view.opened);
     let state = harness.state_mut();
-    assert!(state.ide.prefs().layout.unwrap().layout.floating.is_empty(), "no floating window is left");
+    assert!(state.ide.prefs().layout.unwrap().layout().floating.is_empty(), "no floating window is left");
 }
 
 /// F5 runs the function shown (decisions of the owner, 2026-11-16): `run.start`, followed to its end; with "Record
@@ -546,12 +557,12 @@ fn answer() -> (y: f64) {
 ";
         harness.state().host.session.borrow_mut().execute("file.write", &json!({ "path": "answer.lcf", "text": answer })).unwrap();
         run_in_palette(&mut harness, "view.show_function {\"function\": \"answer\"}");
-        harness.run_steps(4);
+        steps(&mut harness, 4);
         assert!(harness.state().host.snapshot().view.main.trace.is_none(), "no run yet");
         harness.key_press(Key::F5);
         let mut ended = None;
         for _ in 0..200 {
-            harness.run_steps(2);
+            steps(&mut harness, 2);
             let status = harness.state().host.session.borrow_mut().execute("run.status", &json!({})).unwrap();
             if status["status"] != "running" {
                 ended = Some(status);
@@ -559,7 +570,7 @@ fn answer() -> (y: f64) {
             }
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
-        harness.run_steps(4);
+        steps(&mut harness, 4);
         assert_eq!(ended.expect("the run ended")["status"], "ok");
         let view = harness.state().host.snapshot().view;
         match (record, view.main.trace.as_ref()) {
@@ -578,29 +589,29 @@ fn click_role(harness: &mut Harness<'_, State>, label: &str, role: egui::accessk
         .find(|node| node.accesskit_node().role() == role)
         .unwrap_or_else(|| panic!("no {role:?} named {label}"))
         .click();
-    harness.run_steps(3);
+    steps(harness, 3);
 }
 
 #[test]
 fn the_inspector_button_of_a_tab_hides_and_shows_the_inspector_panel() {
     let mut harness = harness(fake());
-    harness.run_steps(4);
-    assert!(harness.state().ide.prefs().layout.unwrap().layout.contains(&labcraft_ide::Pane::Inspector));
+    steps(&mut harness, 4);
+    assert!(harness.state().ide.prefs().layout.unwrap().layout().contains(&labcraft_ide::Pane::Inspector));
     click_role(&mut harness, "Inspector", egui::accesskit::Role::Button);
-    assert!(!harness.state().ide.prefs().layout.unwrap().layout.contains(&labcraft_ide::Pane::Inspector));
+    assert!(!harness.state().ide.prefs().layout.unwrap().layout().contains(&labcraft_ide::Pane::Inspector));
     click_role(&mut harness, "Inspector", egui::accesskit::Role::Button);
-    assert!(harness.state().ide.prefs().layout.unwrap().layout.contains(&labcraft_ide::Pane::Inspector));
+    assert!(harness.state().ide.prefs().layout.unwrap().layout().contains(&labcraft_ide::Pane::Inspector));
 }
 
 #[test]
 fn a_planned_workspace_opens_its_card() {
     let mut harness = harness(fake());
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     // The line of the workspace is on its button (its hover) and, once clicked, in its card.
     let line = "controls and indicators of a function";
     assert_eq!(harness.query_all_by_label_contains(line).count(), 1);
     harness.query_by_label_contains("Workspace Panel: planned, M3").expect("the button of the workspace Panel").click();
-    harness.run_steps(3);
+    steps(&mut harness, 3);
     assert_eq!(harness.query_all_by_label_contains(line).count(), 2);
 }
 
@@ -617,7 +628,7 @@ fn answer() -> (y: f64) {
 ";
     harness.state().host.session.borrow_mut().execute("file.write", &json!({ "path": "answer.lcf", "text": answer })).unwrap();
     run_in_palette(&mut harness, "view.show_function {\"function\": \"answer\"}");
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     click_role(&mut harness, "Run", egui::accesskit::Role::Tab);
     let stale = "of an earlier run";
     for record in [true, false] {
@@ -626,13 +637,13 @@ fn answer() -> (y: f64) {
         }
         harness.key_press(Key::F5);
         for _ in 0..200 {
-            harness.run_steps(2);
+            steps(&mut harness, 2);
             if harness.query_by_label_contains("Ended").is_some() {
                 break;
             }
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
-        harness.run_steps(4);
+        steps(&mut harness, 4);
         assert!(harness.query_by_label_contains("Ended").is_some(), "record {record}: the run ended");
         assert_eq!(harness.query_by_label_contains(stale).is_some(), !record, "record {record}");
     }
@@ -651,12 +662,12 @@ fn twice(x: f64, k: f64 = 2.0) -> (y: f64) {
 ";
     harness.state().host.session.borrow_mut().execute("file.write", &json!({ "path": "twice.lcf", "text": twice })).unwrap();
     run_in_palette(&mut harness, "view.show_function {\"function\": \"twice\"}");
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     let listed = harness.state().host.snapshot().view.functions.iter().find(|listed| listed.function == "twice").cloned();
     assert_eq!(listed.map(|listed| listed.needs), Some(vec!["x".to_owned()]), "only the input with no default");
     // F5 starts no run, and says why (the hover of the greyed Run says the same).
     harness.key_press(Key::F5);
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     let status = harness.state().host.session.borrow_mut().execute("run.status", &json!({}));
     assert!(matches!(&status, Err(error) if error.code == "run.unknown"), "no run started: {status:?}");
     assert!(harness.query_by_label_contains("`x` has no default value").is_some(), "said in the window");
@@ -668,11 +679,11 @@ fn click_at(harness: &mut Harness<'_, State>, at: egui::Pos2, modifiers: egui::M
     events.push(egui::Event::ModifiersChanged(modifiers));
     events.push(egui::Event::PointerMoved(at));
     events.push(egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed: true, modifiers });
-    harness.run_steps(1);
+    steps(harness, 1);
     harness.input_mut().events.push(egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed: false, modifiers });
-    harness.run_steps(1);
+    steps(harness, 1);
     harness.input_mut().events.push(egui::Event::ModifiersChanged(egui::Modifiers::NONE));
-    harness.run_steps(3);
+    steps(harness, 3);
 }
 
 /// The element of the canvas of this name in the tree of AccessKit: its centre, and whether it is selected.
@@ -692,7 +703,7 @@ fn selection(harness: &Harness<'_, State>) -> labcraft_engine::view::Selection {
 #[test]
 fn a_click_on_a_node_selects_it_in_the_session_and_the_inspector_and_the_keys_follow() {
     let mut harness = harness(fake());
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     // Each node of the canvas is an element of the tree, named by its name and what it calls (notation 2.6).
     let (on_a, selected) = canvas_element(&harness, "a, core.mul");
     assert!(!selected);
@@ -710,10 +721,10 @@ fn a_click_on_a_node_selects_it_in_the_session_and_the_inspector_and_the_keys_fo
     assert!(harness.query_by_label("2 nodes").is_some());
     // The canvas has the keyboard: Escape selects nothing, Ctrl+A every node of the frame.
     harness.key_press(egui::Key::Escape);
-    harness.run_steps(3);
+    steps(&mut harness, 3);
     assert!(selection(&harness).nodes.is_empty());
     harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
-    harness.run_steps(3);
+    steps(&mut harness, 3);
     assert_eq!(selection(&harness).nodes, ["a", "y"]);
     shot(&mut harness, "selection");
 }
@@ -721,20 +732,20 @@ fn a_click_on_a_node_selects_it_in_the_session_and_the_inspector_and_the_keys_fo
 #[test]
 fn a_text_field_keeps_its_keys_once_the_canvas_has_lost_the_focus() {
     let mut harness = harness(fake());
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     let (on_a, _) = canvas_element(&harness, "a, core.mul");
     click_at(&mut harness, on_a, egui::Modifiers::NONE);
     assert_eq!(selection(&harness).nodes, ["a"]);
     // The field of the command palette takes the focus: Ctrl+A is its own, not the canvas's (notation 2.6: the focus
     // decides).
     harness.key_press(Key::F1);
-    harness.run_steps(3);
+    steps(&mut harness, 3);
     // The field of the palette has the focus; the fields of the inspector (X, Y) are text inputs too.
     use egui_kittest::kittest::NodeT as _;
     let focused = harness.query_all_by_role(egui::accesskit::Role::TextInput).any(|node| node.accesskit_node().is_focused());
     assert!(focused, "the field of the palette");
     harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
-    harness.run_steps(3);
+    steps(&mut harness, 3);
     assert_eq!(selection(&harness).nodes, ["a"], "Ctrl+A in the field selects no node");
 }
 
@@ -743,7 +754,7 @@ fn a_text_field_keeps_its_keys_once_the_canvas_has_lost_the_focus() {
 #[test]
 fn a_function_that_no_longer_draws_keeps_its_drawing_under_a_band_until_it_draws_again() {
     let mut harness = harness(fake());
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     let band = "Not drawn since the last change";
     assert!(harness.query_by_label(band).is_none());
     // `a` selected before: the session keeps it on the drawing kept.
@@ -754,7 +765,7 @@ fn a_function_that_no_longer_draws_keeps_its_drawing_under_a_band_until_it_draws
     let broken = MAIN.replace("core.mul(x, 2.0)", "core.mul(nowhere, 2.0)");
     harness.state().host.session.borrow_mut().execute("file.write", &json!({ "path": "main.lcf", "text": broken })).unwrap();
     harness.state().host.session.borrow_mut().files_changed();
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     assert!(harness.state().host.session.borrow().view().main.kept);
     assert!(harness.query_by_label(band).is_some(), "the band");
     // Its first error: the code and the place of `nowhere`, line 6, column 18 of the text written above.
@@ -763,14 +774,14 @@ fn a_function_that_no_longer_draws_keeps_its_drawing_under_a_band_until_it_draws
     click_role(&mut harness, "Run", egui::accesskit::Role::Tab);
     assert!(harness.query_by_label("Errors only").is_none());
     harness.query_by_label("Show in Problems ›").expect("the end of the band").click();
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     assert!(harness.query_by_label("Errors only").is_some(), "Problems in front");
     shot(&mut harness, "kept");
     run_in_palette(&mut harness, "view.toggle_panel {\"panel\": \"problems\", \"on\": false}");
-    harness.run_steps(3);
-    assert!(!harness.state().ide.prefs().layout.unwrap().layout.contains(&labcraft_ide::Pane::Problems));
+    steps(&mut harness, 3);
+    assert!(!harness.state().ide.prefs().layout.unwrap().layout().contains(&labcraft_ide::Pane::Problems));
     harness.query_by_label("Show in Problems ›").expect("the end of the band").click();
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     assert!(harness.query_by_label("Errors only").is_some(), "Problems shown again");
     // Read only: a click on a node of the drawing kept changes nothing, and Delete, from its key or the palette, on the
     // selection kept, edits nothing.
@@ -778,25 +789,25 @@ fn a_function_that_no_longer_draws_keeps_its_drawing_under_a_band_until_it_draws
     click_at(&mut harness, on_y, egui::Modifiers::NONE);
     assert_eq!(selection(&harness).nodes, ["a"], "the drawing kept is not the file: no gesture on it");
     harness.key_press(Key::Delete);
-    harness.run_steps(3);
+    steps(&mut harness, 3);
     // `ide.delete`: Delete from the palette, on the selection.
     let delete = "ide.delete";
     run_in_palette(&mut harness, delete);
-    harness.run_steps(3);
+    steps(&mut harness, 3);
     assert_eq!(text_of(&harness, "/p/main.lcf"), broken, "nothing of the window edits it");
     // Drawn again: the band goes, and the same command edits the file.
     harness.state().host.session.borrow_mut().execute("file.write", &json!({ "path": "main.lcf", "text": MAIN })).unwrap();
     harness.state().host.session.borrow_mut().files_changed();
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     assert!(harness.query_by_label(band).is_none(), "the band goes");
     // The palette stays open on the refusal.
     harness.key_press(Key::Escape);
-    harness.run_steps(3);
+    steps(&mut harness, 3);
     let (on_y, _) = canvas_element(&harness, "y, core.add");
     click_at(&mut harness, on_y, egui::Modifiers::NONE);
     assert_eq!(selection(&harness).nodes, ["y"], "and the drawing can be edited again");
     run_in_palette(&mut harness, delete);
-    harness.run_steps(3);
+    steps(&mut harness, 3);
     assert_ne!(text_of(&harness, "/p/main.lcf"), MAIN, "the command that was refused");
 }
 
@@ -828,17 +839,17 @@ fn surround_with_from_the_context_menu_makes_each_kind() {
     ];
     for (kind, typed, body) in cases {
         let mut harness = harness(fake_with(&[("/p/main.lcf", main)]));
-        harness.run_steps(4);
+        steps(&mut harness, 4);
         let (on_a, _) = canvas_element(&harness, "a, core.mul");
         let button =
             |pressed| egui::Event::PointerButton { pos: on_a, button: egui::PointerButton::Secondary, pressed, modifiers: egui::Modifiers::NONE };
         harness.input_mut().events.extend([egui::Event::PointerMoved(on_a), button(true)]);
-        harness.run_steps(1);
+        steps(&mut harness, 1);
         harness.input_mut().events.push(button(false));
-        harness.run_steps(3);
+        steps(&mut harness, 3);
         let submenu = harness.get_by_label("Surround with").rect().center();
         harness.input_mut().events.push(egui::Event::PointerMoved(submenu));
-        harness.run_steps(4);
+        steps(&mut harness, 4);
         let item = harness
             .query_all_by_label(kind)
             .find(|node| node.accesskit_node().role() == egui::accesskit::Role::Button)
@@ -865,17 +876,17 @@ fn surround_with_from_the_context_menu_makes_each_kind() {
 fn make_a_function_from_the_context_menu_asks_its_name() {
     let main = "labcraft 1\n\nuse core\n\nfn main(x: f64) -> (y: f64) {\n    a = core.mul(x, 2.0)\n    y = core.add(a, 1.0)\n}\n";
     let mut harness = harness(fake_with(&[("/p/main.lcf", main)]));
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     let (on_a, _) = canvas_element(&harness, "a, core.mul");
     let button =
         |pressed| egui::Event::PointerButton { pos: on_a, button: egui::PointerButton::Secondary, pressed, modifiers: egui::Modifiers::NONE };
     harness.input_mut().events.extend([egui::Event::PointerMoved(on_a), button(true)]);
-    harness.run_steps(1);
+    steps(&mut harness, 1);
     harness.input_mut().events.push(button(false));
-    harness.run_steps(3);
+    steps(&mut harness, 3);
     let item = harness.get_by_label("Make a function…").rect().center();
     click_at(&mut harness, item, egui::Modifiers::NONE);
-    harness.run_steps(3);
+    steps(&mut harness, 3);
     assert!(harness.query_all_by_value("new_function").next().is_some(), "the name proposed");
     shot(&mut harness, "make-a-function");
     // `main` is taken: the field stays, and says why.
@@ -902,15 +913,15 @@ fn drag_from(harness: &mut Harness<'_, State>, from: egui::Pos2, to: egui::Pos2)
         vec![egui::Event::PointerMoved(to), button(to, false)],
     ] {
         harness.input_mut().events.extend(events);
-        harness.run_steps(1);
+        steps(harness, 1);
     }
-    harness.run_steps(4);
+    steps(harness, 4);
 }
 
 #[test]
 fn a_node_dragged_is_fixed_where_it_goes_and_its_fixed_position_is_removed_from_the_inspector() {
     let mut harness = harness(fake());
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     let before = harness.state().host.session.borrow().view().main.drawing.clone().unwrap();
     let a = before.placed.iter().position(|placed| placed.name == "a").unwrap();
     let (x, y) = before.in_frame(a).unwrap();
@@ -927,10 +938,10 @@ fn a_node_dragged_is_fixed_where_it_goes_and_its_fixed_position_is_removed_from_
     assert!(dx > 0 && dy > 0 && x1 % 8 == 0 && y1 % 8 == 0, "moved by ({dx}, {dy}) to ({x1}, {y1})");
     // The session drew it again, fixed there: the inspector says so, and removing the fixed position gives the file back.
     harness.state().host.session.borrow_mut().files_changed();
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     assert!(harness.query_by_label("Fixed").is_some(), "the inspector says the node is fixed");
     click_role(&mut harness, "Remove the fixed position", egui::accesskit::Role::Button);
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     assert_eq!(text_of(&harness, "/p/main.lcf"), MAIN);
     shot(&mut harness, "move");
 }
@@ -941,7 +952,7 @@ fn a_node_dragged_is_fixed_where_it_goes_and_its_fixed_position_is_removed_from_
 #[test]
 fn a_wire_dragged_between_two_terminals_is_written() {
     let mut harness = harness(fake());
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     let (from, _) = canvas_element(&harness, "output result of a, f64");
     let (to, _) = canvas_element(&harness, "input b of y, f64, constant 1.0");
     drag_from(&mut harness, from, to);
@@ -953,14 +964,14 @@ fn a_wire_dragged_between_two_terminals_is_written() {
 /// Types `text` into the field that has the keyboard, then Enter.
 fn type_then_enter(harness: &mut Harness<'_, State>, text: &str) {
     harness.input_mut().events.push(egui::Event::Text(text.to_owned()));
-    harness.run_steps(2);
+    steps(harness, 2);
     harness.key_press(Key::Enter);
-    harness.run_steps(4);
+    steps(harness, 4);
 }
 
 fn undo(harness: &mut Harness<'_, State>) {
     harness.state().host.session.borrow_mut().execute("history.undo", &json!({})).unwrap();
-    harness.run_steps(2);
+    steps(harness, 2);
 }
 
 /// A wire from the output of `a` dropped on the empty canvas opens quick insertion, filtered; `core.abs` chosen falls
@@ -968,7 +979,7 @@ fn undo(harness: &mut Harness<'_, State>) {
 #[test]
 fn a_wire_dropped_on_the_empty_canvas_inserts_a_node_already_wired() {
     let mut harness = harness(fake());
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     let (from, _) = canvas_element(&harness, "output result of a, f64");
     drag_from(&mut harness, from, from + egui::vec2(40.0, 200.0));
     assert!(harness.query_by_label("core.abs").is_some(), "the list holds what takes the wire");
@@ -988,11 +999,11 @@ fn a_wire_dropped_on_the_empty_canvas_inserts_a_node_already_wired() {
 #[test]
 fn space_on_a_node_selected_inserts_its_next_node_wired_to_it() {
     let mut harness = harness(fake());
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     let (on_a, _) = canvas_element(&harness, "a, core.mul");
     click_at(&mut harness, on_a, Modifiers::NONE);
     harness.key_press(Key::Space);
-    harness.run_steps(3);
+    steps(&mut harness, 3);
     type_then_enter(&mut harness, "abs");
     let text = text_of(&harness, "/p/main.lcf");
     assert!(text.contains("    a = core.mul(x, 2.0)\n    abs = core.abs(a)\n    y = core.add(a, 1.0)\n"), "{text}");
@@ -1003,13 +1014,13 @@ fn space_on_a_node_selected_inserts_its_next_node_wired_to_it() {
 #[test]
 fn space_on_a_wire_selected_inserts_a_node_into_it() {
     let mut harness = harness(fake());
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     let (on_a, _) = canvas_element(&harness, "a, core.mul");
     click_at(&mut harness, on_a, Modifiers::NONE);
     harness.state().host.session.borrow_mut().execute("view.select", &json!({ "function": "main", "wires": ["a -> y.a"] })).unwrap();
-    harness.run_steps(3);
+    steps(&mut harness, 3);
     harness.key_press(Key::Space);
-    harness.run_steps(3);
+    steps(&mut harness, 3);
     assert!(harness.query_by_label("core.lt").is_none(), "what gives no number back does not go into the wire");
     type_then_enter(&mut harness, "abs");
     let wired = MAIN.replace("    y = core.add(a, 1.0)\n", "    abs = core.abs(a)\n    y = core.add(abs, 1.0)\n");
@@ -1020,11 +1031,11 @@ fn space_on_a_wire_selected_inserts_a_node_into_it() {
 #[test]
 fn delete_removes_the_node_selected() {
     let mut harness = harness(fake());
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     let (on_a, _) = canvas_element(&harness, "a, core.mul");
     click_at(&mut harness, on_a, Modifiers::NONE);
     harness.key_press(Key::Delete);
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     let text = text_of(&harness, "/p/main.lcf");
     assert!(!text.contains("core.mul") && text.contains("    y = core.add("), "the node goes, its reader stays: {text}");
     undo(&mut harness);
@@ -1036,13 +1047,13 @@ fn delete_removes_the_node_selected() {
 #[test]
 fn backspace_removes_the_wire_selected() {
     let mut harness = harness(fake());
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     let (on_a, _) = canvas_element(&harness, "a, core.mul");
     click_at(&mut harness, on_a, Modifiers::NONE);
     harness.state().host.session.borrow_mut().execute("view.select", &json!({ "function": "main", "wires": ["a -> y.a"] })).unwrap();
-    harness.run_steps(3);
+    steps(&mut harness, 3);
     harness.key_press(Key::Backspace);
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     assert_eq!(text_of(&harness, "/p/main.lcf"), MAIN.replace("core.add(a, 1.0)", "core.add(?, 1.0)"));
     undo(&mut harness);
     assert_eq!(text_of(&harness, "/p/main.lcf"), MAIN, "one step");
@@ -1052,11 +1063,11 @@ fn backspace_removes_the_wire_selected() {
 #[test]
 fn space_on_the_empty_canvas_inserts_a_node_where_the_pointer_is() {
     let mut harness = harness(fake());
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     let (on_a, _) = canvas_element(&harness, "a, core.mul");
     click_at(&mut harness, on_a + egui::vec2(40.0, 200.0), Modifiers::NONE);
     harness.key_press(Key::Space);
-    harness.run_steps(3);
+    steps(&mut harness, 3);
     assert!(harness.query_by_label("core.not").is_some(), "no wire filters the list");
     type_then_enter(&mut harness, "abs");
     let text = text_of(&harness, "/p/main.lcf");
@@ -1091,11 +1102,11 @@ layout {
 #[test]
 fn without_autopatch_space_on_a_node_inserts_it_unwired() {
     let mut harness = harness_with(fake(), prefs_with(labcraft_engine::settings::AUTOPATCH, json!(false)));
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     let (on_a, _) = canvas_element(&harness, "a, core.mul");
     click_at(&mut harness, on_a, Modifiers::NONE);
     harness.key_press(Key::Space);
-    harness.run_steps(3);
+    steps(&mut harness, 3);
     type_then_enter(&mut harness, "abs");
     let text = text_of(&harness, "/p/main.lcf");
     assert!(
@@ -1113,7 +1124,7 @@ fn without_autopatch_space_on_a_node_inserts_it_unwired() {
 #[test]
 fn a_constant_typed_in_the_list_goes_on_the_input() {
     let mut harness = harness(fake());
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     let (from, _) = canvas_element(&harness, "input b of y, f64, constant 1.0");
     drag_from(&mut harness, from, from + egui::vec2(-200.0, 200.0));
     type_then_enter(&mut harness, "2.5");
@@ -1140,7 +1151,7 @@ layout {"
 #[test]
 fn a_function_dragged_from_the_palette_is_added_where_it_falls_or_into_a_wire() {
     let mut harness = harness(fake());
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     use egui_kittest::kittest::NodeT as _;
     let (from, _) = canvas_element(&harness, "output result of a, f64");
     let (to, _) = canvas_element(&harness, "input a of y, wired from a");
@@ -1156,7 +1167,7 @@ fn a_function_dragged_from_the_palette_is_added_where_it_falls_or_into_a_wire() 
     };
     click_at(&mut harness, field, Modifiers::NONE);
     harness.input_mut().events.push(egui::Event::Text("core.abs".to_owned()));
-    harness.run_steps(3);
+    steps(&mut harness, 3);
     let row = |harness: &Harness<'_, State>| harness.query_all_by_label("core.abs").map(|node| node.rect().center()).next().unwrap();
     let start = row(&harness);
     drag_from(&mut harness, start, from + (to - from) / 2.0);
@@ -1193,7 +1204,7 @@ fn block_harness() -> Harness<'static, State> {
     let host = &harness.state().host;
     host.send("view.show_function", json!({ "function": "psu.set" })).take().unwrap().unwrap();
     host.send("view.set_view", json!({ "function": "psu.set", "view": "block" })).take().unwrap().unwrap();
-    harness.run_steps(6);
+    steps(&mut harness, 6);
     harness
 }
 
@@ -1214,9 +1225,9 @@ fn the_template_chosen_in_the_view_block_writes_the_outline() {
     let mut harness = block_harness();
     // The first list of the view: the outline.
     harness.query_all_by_role(egui::accesskit::Role::ComboBox).next().expect("the list of the outline").click();
-    harness.run_steps(3);
+    steps(&mut harness, 3);
     harness.get_by_label("D").click();
-    harness.run_steps(6);
+    steps(&mut harness, 6);
     let text = text_of(&harness, "/p/psu/set.lcf");
     assert!(
         text.contains(
@@ -1228,7 +1239,7 @@ fn the_template_chosen_in_the_view_block_writes_the_outline() {
     );
     // The drawing that the session publishes holds the block as the file now says it.
     harness.state().host.session.borrow_mut().files_changed();
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     let view = harness.state().host.snapshot().view;
     let own = view.main.drawing.as_ref().and_then(|drawing| drawing.block.as_ref()).expect("the block of the drawing");
     assert_eq!(own.written.outline, Some(labcraft_diagram::OutlineChoice::Template("d".to_owned())));
@@ -1239,7 +1250,7 @@ fn the_template_chosen_in_the_view_block_writes_the_outline() {
 fn reset_in_the_view_block_removes_the_sections() {
     let mut harness = block_harness();
     harness.get_by_label("Reset the block").click();
-    harness.run_steps(6);
+    steps(&mut harness, 6);
     let text = text_of(&harness, "/p/psu/set.lcf");
     assert!(!text.contains("terminals {"), "{text}");
 }
@@ -1247,11 +1258,11 @@ fn reset_in_the_view_block_removes_the_sections() {
 /// Runs a command of the palette, by its id and its JSON.
 fn from_palette(harness: &mut Harness<'_, State>, text: &str) {
     harness.key_press(Key::F1);
-    harness.run_steps(3);
+    steps(harness, 3);
     palette_field(harness).type_text(text);
-    harness.run_steps(2);
+    steps(harness, 2);
     harness.key_press(Key::Enter);
-    harness.run_steps(4);
+    steps(harness, 4);
 }
 
 /// The `Settings` dialog (ide.md 2): a choice and a toggle write the store shown, the user's or the project's, by
@@ -1259,35 +1270,35 @@ fn from_palette(harness: &mut Harness<'_, State>, text: &str) {
 #[test]
 fn the_settings_dialog_writes_the_store_of_the_user_or_of_the_project() {
     let mut harness = harness(fake());
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     // The gear of the top bar.
     harness.get_by_label("Settings").click();
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     assert!(harness.query_by_label("Block fill").is_some(), "open");
     shot(&mut harness, "settings");
     harness.get_by_label("Neutral").click();
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     let settings = harness.state().host.snapshot().view.settings.clone();
     assert_eq!(settings.user.get("appearance.block_fill"), Some(&json!("neutral")));
     assert_eq!(harness.state().ide.prefs().settings.get("appearance.block_fill"), Some(&json!("neutral")), "kept by the window");
     assert!(harness.state_mut().ide.take_prefs_changed());
     // The switch of the dialog, drawn after the tab `Project` of the dock.
     harness.query_all_by_label("Project").last().unwrap().click();
-    harness.run_steps(3);
+    steps(&mut harness, 3);
     // Below the fold of the dialog: clicked through accesskit, as a screen reader would.
     harness.get_by_role_and_label(egui::accesskit::Role::CheckBox, "Drag on the empty canvas pans").click_accesskit();
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     let written = harness.state().host.memory.get("/p/.labcraft/config.toml").map(|bytes| String::from_utf8(bytes).unwrap());
     assert_eq!(written.as_deref(), Some("[editor]\ndrag_pans = true\n"));
     assert!(!harness.state().ide.prefs().settings.contains_key("editor.drag_pans"), "the user's store is not written");
     shot(&mut harness, "settings-project");
     // `Reset` takes the key out of the store shown.
     harness.get_by_label("Reset").click_accesskit();
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     let written = harness.state().host.memory.get("/p/.labcraft/config.toml").map(|bytes| String::from_utf8(bytes).unwrap());
     assert_eq!(written.as_deref(), Some(""));
     harness.get_by_label("Close").click();
-    harness.run_steps(3);
+    steps(&mut harness, 3);
     assert!(harness.query_by_label("Block fill").is_none(), "closed");
 }
 
@@ -1295,16 +1306,16 @@ fn the_settings_dialog_writes_the_store_of_the_user_or_of_the_project() {
 #[test]
 fn a_search_of_the_settings_starts_at_the_top_of_the_page() {
     let mut harness = harness(fake());
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     harness.get_by_label("Settings").click();
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     let top = harness.get_by_label("Theme").rect().top();
     harness.get_by_role_and_label(egui::accesskit::Role::Button, "AI").click();
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     let field = harness.query_all_by_role(egui::accesskit::Role::TextInput).last().unwrap();
     field.focus();
     field.type_text("wire");
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     // The first match, under the heading of `Appearance` as `Theme` was.
     let first = harness.get_by_role_and_label(egui::accesskit::Role::Label, "Color wires by type").rect().top();
     assert!((first - top).abs() < 1.0, "{first} at {top}");
@@ -1314,7 +1325,7 @@ fn a_search_of_the_settings_starts_at_the_top_of_the_page() {
 #[test]
 fn a_toggle_of_the_menus_writes_the_key_of_the_user() {
     let mut harness = harness(fake());
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     from_palette(&mut harness, "ide.dark");
     let settings = harness.state().host.snapshot().view.settings.clone();
     assert_eq!(settings.user.get("appearance.theme"), Some(&json!("dark")));
@@ -1327,18 +1338,18 @@ fn a_toggle_of_the_menus_writes_the_key_of_the_user() {
 #[test]
 fn the_status_bar_switches_color_by_type_and_the_drawing_follows() {
     let mut harness = harness(fake());
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     let drawn = |harness: &Harness<'_, State>| {
         let snapshot = harness.state().host.snapshot();
         snapshot.view.windows().filter_map(|window| window.drawing.as_ref()).map(|drawing| drawing.by_type).collect::<Vec<_>>()
     };
     assert_eq!(drawn(&harness), vec![true], "on by default");
     harness.get_by_label("Types in colour").click();
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     assert_eq!(harness.state().host.snapshot().view.settings.user.get("appearance.color_by_type"), Some(&json!(false)));
     assert_eq!(drawn(&harness), vec![false]);
     harness.get_by_label("Types in one ink").click();
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     assert_eq!(drawn(&harness), vec![true]);
 }
 
@@ -1351,7 +1362,7 @@ fn a_toggle_whose_key_the_project_holds_is_not_enabled() {
 drag_pans = true
 ",
     )]));
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     from_palette(&mut harness, "Drag on the empty canvas pans");
     let settings = harness.state().host.snapshot().view.settings.clone();
     assert_eq!(settings.user.get("editor.drag_pans"), None, "the user's store is not written");
@@ -1362,7 +1373,7 @@ drag_pans = true
 #[test]
 fn the_keys_of_the_user_reach_the_session() {
     let mut harness = harness_with(fake(), prefs_with("editor.drag_pans", json!(true)));
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     let settings = harness.state().host.snapshot().view.settings.clone();
     assert!(settings.given);
     assert_eq!(settings.user.get("editor.drag_pans"), Some(&json!(true)));
@@ -1372,11 +1383,11 @@ fn the_keys_of_the_user_reach_the_session() {
 fn text_of_main() -> Harness<'static, State> {
     let mut harness = harness(fake());
     harness.state().host.session.borrow_mut().execute("view.set_view", &json!({ "function": "main", "view": "text" })).unwrap();
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     harness.get_by_label("Text of main.lcf").click();
-    harness.run_steps(1);
+    steps(&mut harness, 1);
     harness.key_press_modifiers(Modifiers::COMMAND, Key::End);
-    harness.run_steps(1);
+    steps(&mut harness, 1);
     harness
 }
 
@@ -1389,9 +1400,9 @@ fn file(harness: &Harness<'_, State>, path: &str) -> Option<String> {
 fn a_text_typed_is_written_after_a_pause_when_it_parses() {
     let mut harness = text_of_main();
     harness.get_by_label("Text of main.lcf").type_text("\n// a note\n");
-    harness.run_steps(1);
+    steps(&mut harness, 1);
     assert_eq!(file(&harness, "/p/main.lcf").as_deref(), Some(MAIN), "not before the pause");
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     assert_eq!(file(&harness, "/p/main.lcf"), Some(format!("{MAIN}\n// a note\n")));
     let history = harness.state().host.session.borrow_mut().execute("history.list", &json!({})).unwrap();
     assert_eq!(history["steps"][0]["label"], "Edit Text", "{history}");
@@ -1418,17 +1429,17 @@ layout {
 ";
     let mut harness = harness(fake_with(&[("/p/main.lcf", main)]));
     harness.state().host.session.borrow_mut().execute("view.set_view", &json!({ "function": "main", "view": "text" })).unwrap();
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     harness.get_by_label("Text of main.lcf").click();
-    harness.run_steps(1);
+    steps(&mut harness, 1);
     harness.key_press_modifiers(Modifiers::COMMAND, Key::Home);
     for _ in 0..5 {
         harness.key_press(Key::ArrowDown);
     }
     harness.key_press(Key::Home);
-    harness.run_steps(1);
+    steps(&mut harness, 1);
     harness.get_by_label("Text of main.lcf").type_text("volt");
-    harness.run_steps(5);
+    steps(&mut harness, 5);
     let expected = "labcraft 1
 
 use core
@@ -1446,7 +1457,7 @@ layout {
     assert_eq!(file(&harness, "/p/main.lcf").as_deref(), Some(expected));
     let history = harness.state().host.session.borrow_mut().execute("history.list", &json!({})).unwrap();
     assert_eq!(history["steps"].as_array().map(Vec::len), Some(1), "one step: {history}");
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     assert_eq!(file(&harness, "/p/main.lcf").as_deref(), Some(expected), "the field holds what was written: no second write");
     assert!(harness.query_by_label_contains("changed").is_none(), "no banner of a file changed under the text");
 }
@@ -1457,26 +1468,26 @@ layout {
 fn a_text_that_does_not_parse_is_kept_and_locks_the_diagram() {
     let mut harness = text_of_main();
     harness.get_by_label("Text of main.lcf").type_text("fn (");
-    harness.run_steps(5);
+    steps(&mut harness, 5);
     assert_eq!(file(&harness, "/p/main.lcf").as_deref(), Some(MAIN));
     assert_eq!(file(&harness, "/p/.labcraft/recovery/main.lcf"), Some(format!("{MAIN}fn (")));
     assert!(harness.query_by_label_contains("The text does not read").is_some());
     harness.state().host.session.borrow_mut().execute("view.set_view", &json!({ "function": "main", "view": "text", "split": "diagram" })).unwrap();
-    harness.run_steps(3);
+    steps(&mut harness, 3);
     assert!(harness.query_by_label_contains("fix it in the view Text").is_some(), "the diagram says why it cannot be edited");
     shot(&mut harness, "text-unparsed");
     // Nor does a command of the palette edit it.
     run_in_palette(&mut harness, "node.add {\"file\": \"main.lcf\", \"call\": \"core.abs\"}");
-    harness.run_steps(3);
+    steps(&mut harness, 3);
     assert_eq!(file(&harness, "/p/main.lcf").as_deref(), Some(MAIN), "refused while the text does not read");
     // Fixed: written, the copy gone, the banners gone. The split gave the field another place: it takes the focus again.
     harness.get_by_label("Text of main.lcf").click();
-    harness.run_steps(1);
+    steps(&mut harness, 1);
     harness.key_press_modifiers(Modifiers::COMMAND, Key::End);
     for _ in 0..4 {
         harness.key_press(Key::Backspace);
     }
-    harness.run_steps(5);
+    steps(&mut harness, 5);
     assert_eq!(file(&harness, "/p/.labcraft/recovery/main.lcf"), None);
     // The banner of the view goes; the notice of the refused command stays until dismissed.
     assert!(harness.query_by_label_contains("The file keeps the last text that read").is_none());
@@ -1487,10 +1498,10 @@ fn a_text_that_does_not_parse_is_kept_and_locks_the_diagram() {
 fn ctrl_z_in_the_text_undoes_the_field() {
     let mut harness = text_of_main();
     harness.get_by_label("Text of main.lcf").type_text("// x");
-    harness.run_steps(5);
+    steps(&mut harness, 5);
     assert_eq!(file(&harness, "/p/main.lcf"), Some(format!("{MAIN}// x")));
     harness.key_press_modifiers(Modifiers::COMMAND, Key::Z);
-    harness.run_steps(5);
+    steps(&mut harness, 5);
     // The field went back, and its text was written again: two steps, none undone by the history.
     assert_eq!(file(&harness, "/p/main.lcf").as_deref(), Some(MAIN));
     let history = harness.state().host.session.borrow_mut().execute("history.list", &json!({})).unwrap();
@@ -1508,9 +1519,9 @@ fn the_text_follows_a_file_changed_elsewhere() {
         session.execute("file.write", &json!({ "path": "main.lcf", "text": changed })).unwrap();
         session.files_changed();
     }
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     harness.get_by_label("Text of main.lcf").type_text("// y");
-    harness.run_steps(5);
+    steps(&mut harness, 5);
     assert_eq!(file(&harness, "/p/main.lcf"), Some(format!("{changed}// y")));
 }
 
@@ -1520,12 +1531,12 @@ fn a_recovered_text_is_offered_back() {
     let fake = fake_with(&[]);
     fake.memory.put("/p/.labcraft/recovery/main.lcf", format!("{MAIN}fn ("));
     let mut harness = harness(fake);
-    harness.run_steps(2);
+    steps(&mut harness, 2);
     assert!(harness.query_by_label_contains("A text that did not read was kept for `main.lcf`").is_some());
     harness.state().host.session.borrow_mut().execute("view.set_view", &json!({ "function": "main", "view": "text" })).unwrap();
-    harness.run_steps(3);
+    steps(&mut harness, 3);
     harness.get_by_label("Take it back").click();
-    harness.run_steps(5);
+    steps(&mut harness, 5);
     assert!(harness.query_by_label_contains("The text does not read").is_some());
     assert_eq!(file(&harness, "/p/main.lcf").as_deref(), Some(MAIN));
 }
@@ -1536,20 +1547,20 @@ fn a_recovered_text_is_offered_back() {
 fn a_file_changed_while_typing_offers_the_file_or_the_text() {
     let mut harness = text_of_main();
     harness.get_by_label("Text of main.lcf").type_text("// mine");
-    harness.run_steps(1);
+    steps(&mut harness, 1);
     let changed = MAIN.replace("2.0", "3.0");
     {
         let mut session = harness.state().host.session.borrow_mut();
         session.execute("file.write", &json!({ "path": "main.lcf", "text": changed })).unwrap();
         session.files_changed();
     }
-    harness.run_steps(5);
+    steps(&mut harness, 5);
     assert!(harness.query_by_label_contains("The file changed while you typed").is_some());
     assert_eq!(file(&harness, "/p/main.lcf"), Some(changed.clone()), "not written over");
     assert_eq!(file(&harness, "/p/.labcraft/recovery/main.lcf"), Some(format!("{MAIN}// mine")), "kept");
     shot(&mut harness, "text-stale");
     harness.get_by_label("Keep my text").click();
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     assert_eq!(file(&harness, "/p/main.lcf"), Some(format!("{MAIN}// mine")));
     assert!(harness.query_by_label_contains("The file changed while you typed").is_none());
 }
@@ -1559,24 +1570,24 @@ fn a_file_changed_while_typing_offers_the_file_or_the_text() {
 fn show_the_file_takes_the_file_and_keeps_the_text_in_the_undo() {
     let mut harness = text_of_main();
     harness.get_by_label("Text of main.lcf").type_text("// mine");
-    harness.run_steps(1);
+    steps(&mut harness, 1);
     let changed = MAIN.replace("2.0", "3.0");
     {
         let mut session = harness.state().host.session.borrow_mut();
         session.execute("file.write", &json!({ "path": "main.lcf", "text": changed })).unwrap();
         session.files_changed();
     }
-    harness.run_steps(5);
+    steps(&mut harness, 5);
     harness.get_by_label("Show the file").click();
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     assert!(harness.query_by_label_contains("The file changed while you typed").is_none());
     assert_eq!(file(&harness, "/p/main.lcf"), Some(changed));
     assert_eq!(file(&harness, "/p/.labcraft/recovery/main.lcf"), Some(format!("{MAIN}// mine")), "kept");
     // One Ctrl+Z in the view gives the text typed back, which is then written.
     harness.get_by_label("Text of main.lcf").click();
-    harness.run_steps(1);
+    steps(&mut harness, 1);
     harness.key_press_modifiers(Modifiers::COMMAND, Key::Z);
-    harness.run_steps(5);
+    steps(&mut harness, 5);
     assert_eq!(file(&harness, "/p/main.lcf"), Some(format!("{MAIN}// mine")));
 }
 
@@ -1590,12 +1601,12 @@ fn a_file_with_cr_lf_is_written_at_the_first_pause() {
     fake.session.borrow_mut().files_changed();
     let mut harness = harness(fake);
     harness.state().host.session.borrow_mut().execute("view.set_view", &json!({ "function": "main", "view": "text" })).unwrap();
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     harness.get_by_label("Text of main.lcf").click();
-    harness.run_steps(1);
+    steps(&mut harness, 1);
     harness.key_press_modifiers(Modifiers::COMMAND, Key::End);
     harness.get_by_label("Text of main.lcf").type_text("// z");
-    harness.run_steps(5);
+    steps(&mut harness, 5);
     assert!(harness.query_by_label_contains("The file changed while you typed").is_none());
     assert_eq!(file(&harness, "/p/main.lcf"), Some(format!("{MAIN}// z")), "written, its line endings LF");
 }
@@ -1609,7 +1620,7 @@ fn cursor_to(harness: &mut Harness<'_, State>, line: usize, column: usize) {
     for _ in 0..column {
         harness.key_press(Key::ArrowRight);
     }
-    harness.run_steps(1);
+    steps(harness, 1);
 }
 
 /// The error of a text typed that does not parse is in `Problems`, before the diagnostics of its file (step 7b).
@@ -1617,7 +1628,7 @@ fn cursor_to(harness: &mut Harness<'_, State>, line: usize, column: usize) {
 fn the_error_of_a_text_typed_is_in_problems() {
     let mut harness = text_of_main();
     harness.get_by_label("Text of main.lcf").type_text("fn (");
-    harness.run_steps(5);
+    steps(&mut harness, 5);
     assert!(harness.query_by_label_contains("The text typed does not read").is_some(), "in Problems");
     shot(&mut harness, "text-unparsed-underlined");
 }
@@ -1630,17 +1641,17 @@ fn the_field_keeps_the_focus_as_a_banner_comes_and_goes() {
     let mut harness = text_of_main();
     let focused = |harness: &Harness<'_, State>| harness.get_by_label("Text of main.lcf").accesskit_node().is_focused();
     harness.input_mut().events.push(egui::Event::Text("\nfn (".to_owned()));
-    harness.run_steps(5);
+    steps(&mut harness, 5);
     assert!(harness.query_by_label_contains("The text does not read").is_some(), "the banner shows");
     assert!(focused(&harness), "focused under the banner");
     harness.input_mut().events.push(egui::Event::Text("x".to_owned()));
-    harness.run_steps(5);
+    steps(&mut harness, 5);
     assert_eq!(file(&harness, "/p/.labcraft/recovery/main.lcf"), Some(format!("{MAIN}\nfn (x")));
     // Back to the text that reads: the banner goes, and the field still has the keyboard.
     for _ in 0.."\nfn (x".len() {
         harness.key_press(Key::Backspace);
     }
-    harness.run_steps(5);
+    steps(&mut harness, 5);
     assert!(harness.query_by_label_contains("The text does not read").is_none(), "the banner went");
     assert!(focused(&harness), "focused once the banner went");
 }
@@ -1651,11 +1662,11 @@ fn the_field_keeps_the_focus_as_a_banner_comes_and_goes() {
 fn completion_opens_as_a_name_is_typed_and_enter_takes_it() {
     let mut harness = text_of_main();
     harness.get_by_label("Text of main.lcf").type_text("\nus");
-    harness.run_steps(2);
+    steps(&mut harness, 2);
     assert!(harness.query_by_label("use").is_some(), "the list shows `use`");
     shot(&mut harness, "text-completion");
     harness.key_press(Key::Enter);
-    harness.run_steps(5);
+    steps(&mut harness, 5);
     // `use` alone does not parse: the text is kept, and holds the word taken, with no line ending added by Enter.
     assert_eq!(file(&harness, "/p/.labcraft/recovery/main.lcf"), Some(format!("{MAIN}\nuse")));
 }
@@ -1669,9 +1680,9 @@ fn ctrl_space_lists_the_values_of_the_body_first() {
     harness.key_press(Key::End);
     harness.key_press(Key::Enter);
     harness.key_press_modifiers(Modifiers::CTRL, Key::Space);
-    harness.run_steps(2);
+    steps(&mut harness, 2);
     harness.key_press(Key::Enter);
-    harness.run_steps(5);
+    steps(&mut harness, 5);
     let expected = MAIN.replace("    y = core.add(a, 1.0)\n", "    y = core.add(a, 1.0)\n    a\n");
     assert_eq!(file(&harness, "/p/.labcraft/recovery/main.lcf"), Some(expected), "a line `a` alone does not parse: kept");
 }
@@ -1683,10 +1694,10 @@ fn f12_goes_to_the_binding_of_a_value() {
     // On `a` in `    y = core.add(a, 1.0)`: line 6, column 17.
     cursor_to(&mut harness, 6, 17);
     harness.key_press(Key::F12);
-    harness.run_steps(2);
+    steps(&mut harness, 2);
     // The cursor is at `a` of `    a = core.mul(x, 2.0)`: what is typed goes there.
     harness.get_by_label("Text of main.lcf").type_text("z");
-    harness.run_steps(5);
+    steps(&mut harness, 5);
     assert_eq!(file(&harness, "/p/main.lcf"), Some(MAIN.replace("    a = core.mul", "    za = core.mul")));
 }
 
@@ -1696,7 +1707,7 @@ fn shift_alt_f_formats_the_file_once_the_text_is_written() {
     let mut harness = text_of_main();
     harness.get_by_label("Text of main.lcf").type_text("\n\n");
     harness.key_press_modifiers(Modifiers::SHIFT | Modifiers::ALT, Key::F);
-    harness.run_steps(6);
+    steps(&mut harness, 6);
     // The canonical form ends the file with one line ending (spec 5.2).
     assert_eq!(file(&harness, "/p/main.lcf").as_deref(), Some(MAIN));
     let history = harness.state().host.session.borrow_mut().execute("history.list", &json!({})).unwrap();
@@ -1710,7 +1721,7 @@ fn a_diagnostic_is_underlined_and_its_message_shows_on_hover() {
     let mut harness = harness(fake());
     harness.state().host.session.borrow_mut().execute("view.show_function", &json!({ "function": "broken" })).unwrap();
     harness.state().host.session.borrow_mut().execute("view.set_view", &json!({ "function": "broken", "view": "text" })).unwrap();
-    harness.run_steps(6);
+    steps(&mut harness, 6);
     let field = harness.get_by_label("Text of broken.lcf").rect();
     // `nowhere` on line 5 (from 0), at columns 17 to 24: the pointer on its fourth character. The gutter is five
     // characters wide (three digits and two spaces), in the monospace face of 13 points.
@@ -1718,7 +1729,7 @@ fn a_diagnostic_is_underlined_and_its_message_shows_on_hover() {
     let row = harness.ctx.fonts_mut(|fonts| fonts.row_height(&egui::FontId::monospace(13.0)));
     let at = egui::pos2(field.min.x + glyph * (5.0 + 20.5), field.min.y + row * 5.5);
     harness.input_mut().events.push(egui::Event::PointerMoved(at));
-    harness.run_steps(40);
+    steps(&mut harness, 40);
     assert!(harness.query_by_label_contains("error[LC").is_some(), "the message of the diagnostic, as the hover writes it");
     shot(&mut harness, "text-hover");
 }
@@ -1738,15 +1749,15 @@ fn the_first_connection_of_an_agent_asks_for_a_policy() {
         seconds_left: 58,
     };
     harness.state_mut().ide.set_agent_questions(vec![question(1)]);
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     assert!(harness.query_by_label("Claude Code 2 wants to connect").is_some(), "asked, by the name it signs with");
     shot(&mut harness, "agent-connect");
     harness.get_by_label("Edits").click();
-    harness.run_steps(2);
+    steps(&mut harness, 2);
     harness.get_by_label("Remember for this client and this project").click();
-    harness.run_steps(2);
+    steps(&mut harness, 2);
     harness.get_by_label("Connect").click();
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     assert_eq!(harness.state_mut().ide.take_agent_answers(), vec![(1, Answer::Policy { policy: Policy::Edits, keep: true })]);
     let kept = harness.state().host.snapshot().view.settings.user.get("ai.policies").cloned();
     assert_eq!(kept, Some(json!({ "Claude Code": { "/p": "edits" } })));
@@ -1754,11 +1765,11 @@ fn the_first_connection_of_an_agent_asks_for_a_policy() {
     let command =
         Question { asks: Asks::Command { label: "Start Run".to_owned(), effects: vec![labcraft_engine::registry::Effect::Run] }, ..question(3) };
     harness.state_mut().ide.set_agent_questions(vec![command]);
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     assert!(harness.query_by_label("Claude Code 2 asks: Start Run").is_some());
     shot(&mut harness, "agent-command");
     harness.get_by_label("Refuse").click();
-    harness.run_steps(3);
+    steps(&mut harness, 3);
     assert_eq!(harness.state_mut().ide.take_agent_answers(), vec![(3, Answer::Refuse)]);
 }
 
@@ -1780,52 +1791,52 @@ fn a_client_started_elsewhere_is_asked_whether_it_works_here() {
             seconds_left: 58,
         };
         harness.state_mut().ide.set_agent_questions(vec![question(1)]);
-        harness.run_steps(4);
+        steps(&mut harness, 4);
         assert!(harness.query_by_label("Codex started in /w/thread").is_some());
         assert!(harness.query_by_label("Work on /p instead?").is_some());
         assert!(harness.query_by_label_contains("in 58 s without an answer").is_some());
         shot(&mut harness, &format!("agent-elsewhere-{theme}"));
         harness.get_by_label("Remember for this client started in this folder").click();
-        harness.run_steps(2);
+        steps(&mut harness, 2);
         harness.get_by_label("Work here").click();
-        harness.run_steps(4);
+        steps(&mut harness, 4);
         assert_eq!(harness.state_mut().ide.take_agent_asks(), vec![Asked::Project(1, Answer::Here { keep: true })]);
         // Kept only once the app says the agent was taken (review of #303).
         let kept = |harness: &Harness<'_, State>| harness.state().host.snapshot().view.settings.user.get("ai.projects").cloned();
         assert_eq!(kept(&harness), None, "not kept before the agent is taken");
         harness.state_mut().ide.keep_project("Codex", "/w/thread", "/p");
-        harness.run_steps(2);
+        steps(&mut harness, 2);
         assert_eq!(kept(&harness), Some(json!({ "Codex": { "/w/thread": "/p" } })));
         // Two in one frame: the second builds on the first (review of #303).
         harness.state_mut().ide.keep_project("Codex", "/w/one", "/p");
         harness.state_mut().ide.keep_project("Codex", "/w/two", "/p");
-        harness.run_steps(2);
+        steps(&mut harness, 2);
         assert_eq!(kept(&harness), Some(json!({ "Codex": { "/w/thread": "/p", "/w/one": "/p", "/w/two": "/p" } })));
         harness.state_mut().ide.keep_project("Codex", "/w/one", "/q");
-        harness.run_steps(2);
+        steps(&mut harness, 2);
         // Answered: no longer shown while the app still lists it.
         harness.state_mut().ide.set_agent_questions(vec![question(1)]);
-        harness.run_steps(2);
+        steps(&mut harness, 2);
         assert!(harness.query_by_label("Work here").is_none());
         // Leave it, the box ticked: nothing kept.
         harness.state_mut().ide.set_agent_questions(vec![question(2)]);
-        harness.run_steps(4);
+        steps(&mut harness, 4);
         harness.get_by_label("Remember for this client started in this folder").click();
-        harness.run_steps(2);
+        steps(&mut harness, 2);
         harness.get_by_label("Leave it in /w/thread").click();
-        harness.run_steps(4);
+        steps(&mut harness, 4);
         assert_eq!(harness.state_mut().ide.take_agent_asks(), vec![Asked::Project(2, Answer::Leave)]);
         let kept_before = json!({ "Codex": { "/w/thread": "/p", "/w/one": "/q", "/w/two": "/p" } });
         assert_eq!(kept(&harness), Some(kept_before), "a Leave it is never kept");
         // From the palette: a question that waits is answered, as by its button; one gone is let be.
         harness.state_mut().ide.set_connects_agents(true);
         harness.state_mut().ide.set_agent_questions(vec![question(3)]);
-        harness.run_steps(2);
+        steps(&mut harness, 2);
         run_in_palette(&mut harness, "agents.answer_project {\"question\": 3, \"answer\": \"leave\"}");
-        harness.run_steps(3);
+        steps(&mut harness, 3);
         assert_eq!(harness.state_mut().ide.take_agent_asks(), vec![Asked::Project(3, Answer::Leave)], "the palette runs it");
         run_in_palette(&mut harness, "agents.answer_project {\"question\": 9, \"answer\": \"here\"}");
-        harness.run_steps(3);
+        steps(&mut harness, 3);
         assert!(harness.state_mut().ide.take_agent_asks().is_empty());
         harness.state_mut().ide.set_connects_agents(false);
     }
@@ -1840,26 +1851,26 @@ fn gesture(harness: &Harness<'_, State>) -> Option<labcraft_engine::Gesture> {
 #[test]
 fn the_window_says_a_drag_and_a_text_typed_while_they_go() {
     let mut harness = harness(fake());
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     let (on_a, _) = canvas_element(&harness, "a, core.mul");
     let button =
         |at, pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };
     let to = on_a + egui::vec2(60.0, 40.0);
     harness.input_mut().events.extend([egui::Event::PointerMoved(on_a), button(on_a, true)]);
-    harness.run_steps(1);
+    steps(&mut harness, 1);
     harness.input_mut().events.push(egui::Event::PointerMoved(on_a + egui::vec2(30.0, 20.0)));
-    harness.run_steps(1);
+    steps(&mut harness, 1);
     assert_eq!(gesture(&harness), Some(labcraft_engine::Gesture::Move));
     harness.input_mut().events.extend([egui::Event::PointerMoved(to), button(to, false)]);
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     assert_eq!(gesture(&harness), None);
     // A text: from the first key not written to its writing.
     let mut harness = text_of_main();
     assert_eq!(gesture(&harness), None, "a field with the focus holds nothing");
     harness.get_by_label("Text of main.lcf").type_text("\n// a note\n");
-    harness.run_steps(1);
+    steps(&mut harness, 1);
     assert_eq!(gesture(&harness), Some(labcraft_engine::Gesture::Field));
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     assert_eq!(file(&harness, "/p/main.lcf"), Some(format!("{MAIN}\n// a note\n")));
     assert_eq!(gesture(&harness), None);
 }
@@ -1870,10 +1881,10 @@ fn the_window_says_a_drag_and_a_text_typed_while_they_go() {
 fn a_text_that_does_not_parse_holds_the_lock_until_its_tab_closes() {
     let mut harness = text_of_main();
     harness.get_by_label("Text of main.lcf").type_text("fn (");
-    harness.run_steps(5);
+    steps(&mut harness, 5);
     assert_eq!(gesture(&harness), Some(labcraft_engine::Gesture::Field));
     harness.state().host.session.borrow_mut().execute("view.close_function", &json!({ "function": "main" })).unwrap();
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     assert_eq!(gesture(&harness), None);
 }
 
@@ -1886,7 +1897,7 @@ fn an_edit_of_an_agent_shows_in_its_pill_its_notice_and_its_highlight_and_the_no
     assert!(harness.query_by_label("No agent").is_some());
     let claude = Connected { id: 1, client: "claude".to_owned(), signed: "claude".to_owned(), project: "/p".to_owned(), policy: Some(Policy::Edits) };
     harness.state_mut().ide.set_agents(vec![claude]);
-    harness.run_steps(2);
+    steps(&mut harness, 2);
     assert!(harness.query_by_label("● claude · Edits").is_some());
     let before = text_of(&harness, "/p/main.lcf");
     let agent = labcraft_engine::Author::Agent("claude".to_owned());
@@ -1895,10 +1906,10 @@ fn an_edit_of_an_agent_shows_in_its_pill_its_notice_and_its_highlight_and_the_no
         let mut session = harness.state().host.session.borrow_mut();
         session.execute_as(&agent, "node.add", &json!({ "file": "main.lcf", "call": "core.not" })).unwrap();
     }
-    harness.run_steps(2);
+    steps(&mut harness, 2);
     // Its file, written, is drawn again once the watcher of the app sees it: after the step.
     harness.state().host.session.borrow_mut().files_changed();
-    harness.run_steps(2);
+    steps(&mut harness, 2);
     assert!(harness.query_by_label_contains("in main").is_some(), "the notice says what it did, and where");
     assert!(harness.state_mut().ide.shown_canvas("main").unwrap().0.highlighted().is_some_and(|touched| !touched.nodes.is_empty()));
     click_role(&mut harness, "Undo", egui::accesskit::Role::Button);
@@ -1906,7 +1917,7 @@ fn an_edit_of_an_agent_shows_in_its_pill_its_notice_and_its_highlight_and_the_no
     assert!(harness.query_by_label_contains("in main").is_none(), "and the notice goes");
     // AI off: no pill.
     let mut off = harness_with(fake(), prefs_with(labcraft_engine::settings::AI_ENABLED, json!(false)));
-    off.run_steps(2);
+    steps(&mut off, 2);
     assert!(off.query_by_label("No agent").is_none());
     assert!(!off.state().ide.ai_enabled());
 }
@@ -1921,7 +1932,7 @@ fn a_double_click_or_open_on_a_call_shows_the_function_called_in_a_tab_that_stay
     let primary = egui::PointerButton::Primary;
     // The double click.
     let mut harness = harness(fake_with(&[("/p/main.lcf", main)]));
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     let (on_a, _) = canvas_element(&harness, "a, helper");
     harness.input_mut().events.extend([
         egui::Event::PointerMoved(on_a),
@@ -1930,14 +1941,14 @@ fn a_double_click_or_open_on_a_call_shows_the_function_called_in_a_tab_that_stay
         button(on_a, primary, true),
         button(on_a, primary, false),
     ]);
-    harness.run_steps(6);
+    steps(&mut harness, 6);
     let view = harness.state().host.snapshot().view;
     assert_eq!(view.main.function.as_deref(), Some("helper"));
     assert_eq!(view.preview, None, "a double click keeps the tab");
     assert_eq!(view.opened, ["main", "helper"]);
     // A double click on a primitive opens nothing.
     let mut harness = self::harness(fake_with(&[("/p/main.lcf", main)]));
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     let (on_y, _) = canvas_element(&harness, "y, core.add");
     harness.input_mut().events.extend([
         egui::Event::PointerMoved(on_y),
@@ -1946,26 +1957,26 @@ fn a_double_click_or_open_on_a_call_shows_the_function_called_in_a_tab_that_stay
         button(on_y, primary, true),
         button(on_y, primary, false),
     ]);
-    harness.run_steps(6);
+    steps(&mut harness, 6);
     assert_eq!(harness.state().host.snapshot().view.opened, ["main"]);
     // "Open helper" of the menu of the call; the primitive has no such entry.
     let secondary = egui::PointerButton::Secondary;
     let mut harness = self::harness(fake_with(&[("/p/main.lcf", main)]));
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     let (on_y, _) = canvas_element(&harness, "y, core.add");
     harness.input_mut().events.extend([egui::Event::PointerMoved(on_y), button(on_y, secondary, true)]);
-    harness.run_steps(1);
+    steps(&mut harness, 1);
     harness.input_mut().events.push(button(on_y, secondary, false));
-    harness.run_steps(3);
+    steps(&mut harness, 3);
     assert!(harness.query_by_label("Label…").is_some(), "the menu of the primitive is open");
     assert!(harness.query_by_label_contains("Open ").is_none(), "no entry for a primitive");
     harness.key_press(Key::Escape);
-    harness.run_steps(3);
+    steps(&mut harness, 3);
     let (on_a, _) = canvas_element(&harness, "a, helper");
     harness.input_mut().events.extend([egui::Event::PointerMoved(on_a), button(on_a, secondary, true)]);
-    harness.run_steps(1);
+    steps(&mut harness, 1);
     harness.input_mut().events.push(button(on_a, secondary, false));
-    harness.run_steps(3);
+    steps(&mut harness, 3);
     let item = harness.get_by_label("Open helper").rect().center();
     click_at(&mut harness, item, egui::Modifiers::NONE);
     let view = harness.state().host.snapshot().view;
@@ -1994,7 +2005,7 @@ fn a_run_of_an_agent_that_reaches_real_hardware_asks_over_the_window() {
         let given = "TCPIP0::10.0.0.5::5025::SOCKET".to_owned();
         let endpoint = question(1, "r3", Reaches::Endpoint { endpoint: "tcp:10.0.0.5:5025".to_owned(), given }, 58);
         harness.state_mut().ide.set_consent_questions(vec![endpoint.clone()]);
-        harness.run_steps(4);
+        steps(&mut harness, 4);
         for label in ["claude wants to reach real hardware", "tcp:10.0.0.5:5025", "TCPIP0::10.0.0.5::5025::SOCKET", "For this run", "Refuse"] {
             assert!(harness.query_by_label(label).is_some(), "{label}");
         }
@@ -2002,32 +2013,32 @@ fn a_run_of_an_agent_that_reaches_real_hardware_asks_over_the_window() {
         assert!(harness.query_by_label_contains("Refused in 58 s").is_some());
         shot(&mut harness, &format!("consent-endpoint-{theme}"));
         harness.get_by_label("Until the window closes").click();
-        harness.run_steps(4);
+        steps(&mut harness, 4);
         assert_eq!(harness.state_mut().ide.take_agent_asks(), vec![labcraft_ide::agents::Asked::Consent(1, ConsentAnswer::UntilClosed)]);
         assert!(!harness.state().ide.consent_asked(), "answered: no longer shown while the app still lists it");
         harness.state_mut().ide.set_consent_questions(vec![endpoint]);
-        harness.run_steps(2);
+        steps(&mut harness, 2);
         assert!(harness.query_by_label("claude wants to reach real hardware").is_none());
         // A path: its folder, which the answer covers.
         let path = Reaches::Path { path: PathBuf::from("/data/bench/run1.csv"), folder: PathBuf::from("/data/bench") };
         let folder = question(2, "r4", path, 60);
         harness.state_mut().ide.set_consent_questions(vec![folder]);
-        harness.run_steps(4);
+        steps(&mut harness, 4);
         assert!(harness.query_by_label("claude wants to reach a folder outside the project").is_some());
         assert!(harness.query_by_label("/data/bench").is_some());
         shot(&mut harness, &format!("consent-folder-{theme}"));
         harness.get_by_label("Refuse").click();
-        harness.run_steps(4);
+        steps(&mut harness, 4);
         assert_eq!(harness.state_mut().ide.take_agent_asks(), vec![labcraft_ide::agents::Asked::Consent(2, ConsentAnswer::Refuse)]);
         // The name `net` gives, `host:port`, says nothing more than the endpoint: no row for it (review of #239).
         let plain = Reaches::Endpoint { endpoint: "tcp:10.0.0.5:5025".to_owned(), given: "10.0.0.5:5025".to_owned() };
         harness.state_mut().ide.set_consent_questions(vec![question(3, "r5", plain, 60)]);
-        harness.run_steps(4);
+        steps(&mut harness, 4);
         assert!(harness.query_by_label("tcp:10.0.0.5:5025").is_some());
         assert!(harness.query_by_label("Name in the program").is_none());
         // Escape refuses (decision of the owner, 2026-11-28).
         harness.key_press(Key::Escape);
-        harness.run_steps(4);
+        steps(&mut harness, 4);
         assert_eq!(harness.state_mut().ide.take_agent_asks(), vec![labcraft_ide::agents::Asked::Consent(3, ConsentAnswer::Refuse)]);
         assert!(!harness.state().ide.consent_asked());
     }
@@ -2042,27 +2053,27 @@ fn real_hardware_is_an_entry_of_the_run_panel_and_of_the_menu() {
         let answer = "labcraft 1\n\nuse core\n\nfn answer() -> (y: f64) {\n    y = core.add(1.0, 2.0)\n}\n";
         harness.state().host.session.borrow_mut().execute("file.write", &json!({ "path": "answer.lcf", "text": answer })).unwrap();
         run_in_palette(&mut harness, "view.show_function {\"function\": \"answer\"}");
-        harness.run_steps(4);
+        steps(&mut harness, 4);
         assert_eq!(*harness.state().ide.run_on(), labcraft_ide::RunOn::NoSimulation, "the default");
         click_role(&mut harness, "Run", egui::accesskit::Role::Tab);
-        harness.run_steps(3);
+        steps(&mut harness, 3);
         // A host without the native libraries (the web): No simulation alone.
         harness.get_by_role(egui::accesskit::Role::ComboBox).click();
-        harness.run_steps(3);
+        steps(&mut harness, 3);
         assert!(harness.query_by_label("Real hardware").is_none(), "not on a host without the native libraries");
         harness.key_press(Key::Escape);
-        harness.run_steps(3);
+        steps(&mut harness, 3);
         harness.state_mut().ide.set_reaches_hardware(true);
-        harness.run_steps(3);
+        steps(&mut harness, 3);
         harness.get_by_role(egui::accesskit::Role::ComboBox).click();
-        harness.run_steps(3);
+        steps(&mut harness, 3);
         harness.get_by_label("Real hardware").click();
-        harness.run_steps(4);
+        steps(&mut harness, 4);
         assert_eq!(*harness.state().ide.run_on(), labcraft_ide::RunOn::RealHardware);
         shot(&mut harness, &format!("run-real-hardware-{theme}"));
         harness.state().host.sent.borrow_mut().clear();
         harness.key_press(Key::F5);
-        harness.run_steps(4);
+        steps(&mut harness, 4);
         let sent = harness.state().host.sent.borrow().clone();
         let start = sent.iter().find(|(id, _)| id == "run.start").map(|(_, params)| params.clone()).expect("run.start");
         assert_eq!(start["mode"], "real_time", "{start}");
@@ -2097,14 +2108,14 @@ fn escape_on_the_question_reaches_nothing_else() {
     use labcraft_engine::consent::{Asked, ConsentAnswer, Reaches};
     let mut harness = harness(fake());
     harness.key_press(Key::F1);
-    harness.run_steps(3);
+    steps(&mut harness, 3);
     assert!(palette_open(&harness));
     let reaches = Reaches::Endpoint { endpoint: "tcp:10.0.0.5:5025".to_owned(), given: "10.0.0.5:5025".to_owned() };
     let question = Asked { id: 7, run: "r1".to_owned(), client: "claude".to_owned(), project: Some(PathBuf::from("/p")), reaches, seconds_left: 60 };
     harness.state_mut().ide.set_consent_questions(vec![question]);
-    harness.run_steps(3);
+    steps(&mut harness, 3);
     harness.key_press(Key::Escape);
-    harness.run_steps(3);
+    steps(&mut harness, 3);
     assert_eq!(harness.state_mut().ide.take_agent_asks(), vec![labcraft_ide::agents::Asked::Consent(7, ConsentAnswer::Refuse)]);
     assert!(palette_open(&harness), "the palette did not see Escape");
 }
@@ -2117,21 +2128,21 @@ fn f5_never_sends_a_simulation_file_gone() {
     let mut harness = harness(fake_with(&[("/p/answer.lcf", answer), ("/p/bench.toml", "")]));
     harness.state_mut().ide.set_reaches_hardware(true);
     run_in_palette(&mut harness, "view.show_function {\"function\": \"answer\"}");
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     click_role(&mut harness, "Run", egui::accesskit::Role::Tab);
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     harness.get_by_role(egui::accesskit::Role::ComboBox).click();
-    harness.run_steps(3);
+    steps(&mut harness, 3);
     harness.get_by_label("bench.toml").click();
-    harness.run_steps(3);
+    steps(&mut harness, 3);
     assert_eq!(*harness.state().ide.run_on(), labcraft_ide::RunOn::File("bench.toml".to_owned()));
     // The file goes; the panel is not shown, so its list is not asked again.
     click_role(&mut harness, "Problems", egui::accesskit::Role::Tab);
-    harness.run_steps(3);
+    steps(&mut harness, 3);
     labcraft_engine::Workspace::remove_file(&*harness.state().host.memory, std::path::Path::new("/p/bench.toml")).unwrap();
     harness.state().host.sent.borrow_mut().clear();
     harness.key_press(Key::F5);
-    harness.run_steps(6);
+    steps(&mut harness, 6);
     let sent = harness.state().host.sent.borrow().clone();
     assert!(sent.iter().all(|(id, _)| id != "run.start"), "{sent:?}");
     assert_eq!(*harness.state().ide.run_on(), labcraft_ide::RunOn::NoSimulation);
@@ -2158,23 +2169,23 @@ fn the_console_tab_shows_the_lines_of_the_run_with_their_times_and_a_new_run_emp
         let answer = "labcraft 1\n\nuse core\n\nfn answer() -> (y: f64) {\n    y = core.add(1.0, 2.0)\n}\n";
         harness.state().host.session.borrow_mut().execute("file.write", &json!({ "path": "answer.lcf", "text": answer })).unwrap();
         run_in_palette(&mut harness, "view.show_function {\"function\": \"answer\"}");
-        harness.run_steps(4);
+        steps(&mut harness, 4);
         click_role(&mut harness, "Run", egui::accesskit::Role::Tab);
-        harness.run_steps(3);
+        steps(&mut harness, 3);
         // The run goes on with one line, then ends with both.
         *harness.state().host.scripted.borrow_mut() =
             [console_report("running", 0), console_report("running", 1), console_report("ok", 2)].into_iter().collect();
         harness.key_press(Key::F5);
         for _ in 0..200 {
-            harness.run_steps(2);
+            steps(&mut harness, 2);
             if harness.query_by_label_contains("Ended").is_some() {
                 break;
             }
         }
-        harness.run_steps(4);
+        steps(&mut harness, 4);
         assert!(harness.query_by_label_contains("Ended").is_some(), "the run ended");
         harness.get_by_label("Console (2)").click();
-        harness.run_steps(3);
+        steps(&mut harness, 3);
         // Two rows, each with its time: `0 ms` and `a`, `5 ms` and `b`.
         for label in ["0 ms", "a", "5 ms", "b"] {
             assert!(harness.query_by_label(label).is_some(), "{label}");
@@ -2183,7 +2194,7 @@ fn the_console_tab_shows_the_lines_of_the_run_with_their_times_and_a_new_run_emp
         // The function runs again: the tab starts empty, and says so until a line comes.
         *harness.state().host.scripted.borrow_mut() = [console_report("running", 0)].into_iter().collect();
         harness.key_press(Key::F5);
-        harness.run_steps(6);
+        steps(&mut harness, 6);
         for label in ["a", "b"] {
             assert!(harness.query_by_label(label).is_none(), "{label}: emptied by the new run");
         }
@@ -2212,12 +2223,12 @@ fn main(x: f64) -> (y: f64) {
         |at, pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };
     for left in [0.0f32, 12.0, 24.0] {
         let mut harness = harness(fake_with(&[("/p/main.lcf", main)]));
-        harness.run_steps(4);
+        steps(&mut harness, 4);
         let (on, _) = canvas_element(&harness, "input b of a, f64, constant 1.5");
         let at = on - egui::vec2(left, 0.0);
         let before = harness.query_all_by_value("1.5").count();
         harness.input_mut().events.extend([egui::Event::PointerMoved(at), button(at, true), button(at, false), button(at, true), button(at, false)]);
-        harness.run_steps(6);
+        steps(&mut harness, 6);
         assert!(harness.query_all_by_value("1.5").count() > before, "{left} points left of the terminal: no field");
     }
 }
@@ -2253,7 +2264,7 @@ fn merge_points(harness: &Harness<'_, State>, port: &str) -> (egui::Pos2, egui::
 #[test]
 fn the_bottom_edge_of_a_variadic_call_adds_and_removes_values_in_one_step() {
     let mut harness = harness(fake_with(&[("/p/main.lcf", MERGE)]));
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     let screen = merge_to_screen(&harness);
     let (edge, _) = merge_points(&harness, "");
     // Down two places: two holes, one step.
@@ -2262,7 +2273,7 @@ fn the_bottom_edge_of_a_variadic_call_adds_and_removes_values_in_one_step() {
     undo(&mut harness);
     assert_eq!(text_of(&harness, "/p/main.lcf"), MERGE, "one step");
     // Up two places: the hole, then `e2` and its wire.
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     let screen = merge_to_screen(&harness);
     let (edge, _) = merge_points(&harness, "");
     drag_from(&mut harness, screen(edge), screen(edge - egui::vec2(0.0, 16.0)));
@@ -2274,7 +2285,7 @@ fn the_bottom_edge_of_a_variadic_call_adds_and_removes_values_in_one_step() {
 #[test]
 fn escape_during_a_drag_of_the_bottom_edge_writes_nothing() {
     let mut harness = harness(fake_with(&[("/p/main.lcf", MERGE)]));
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     let screen = merge_to_screen(&harness);
     let (edge, _) = merge_points(&harness, "");
     let (from, to) = (screen(edge), screen(edge + egui::vec2(0.0, 24.0)));
@@ -2290,16 +2301,16 @@ fn escape_during_a_drag_of_the_bottom_edge_writes_nothing() {
         vec![egui::Event::PointerMoved(to), button(to, false)],
     ] {
         harness.input_mut().events.extend(events);
-        harness.run_steps(1);
+        steps(&mut harness, 1);
     }
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     assert_eq!(text_of(&harness, "/p/main.lcf"), MERGE);
 }
 
 #[test]
 fn a_wire_dropped_on_a_hole_fills_it() {
     let mut harness = harness(fake_with(&[("/p/main.lcf", MERGE)]));
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     let screen = merge_to_screen(&harness);
     let (_, hole) = merge_points(&harness, "err.errs.2");
     let drawing = harness.state().host.session.borrow().view().main.drawing.clone().unwrap();
@@ -2312,19 +2323,19 @@ fn a_wire_dropped_on_a_hole_fills_it() {
 #[test]
 fn remove_value_of_the_menu_of_a_terminal_removes_a_value_in_the_middle() {
     let mut harness = harness(fake_with(&[("/p/main.lcf", MERGE)]));
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     let screen = merge_to_screen(&harness);
     let (_, second) = merge_points(&harness, "err.errs.1");
     // On the terminal, just inside the block, so that the menu is that of its node.
     let at = screen(second + egui::vec2(3.0, 0.0));
     let button = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Secondary, pressed, modifiers: egui::Modifiers::NONE };
     harness.input_mut().events.extend([egui::Event::PointerMoved(at), button(true)]);
-    harness.run_steps(1);
+    steps(&mut harness, 1);
     harness.input_mut().events.push(button(false));
-    harness.run_steps(3);
+    steps(&mut harness, 3);
     // The entry shows its key (notation 2.6).
     click_role(&mut harness, "Remove value Delete", egui::accesskit::Role::Button);
-    harness.run_steps(4);
+    steps(&mut harness, 4);
     assert_eq!(text_of(&harness, "/p/main.lcf"), MERGE.replace("merge(e1, e2, ?)", "merge(e1, ?)"));
     undo(&mut harness);
     assert_eq!(text_of(&harness, "/p/main.lcf"), MERGE, "one step");

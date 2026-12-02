@@ -47,7 +47,9 @@ NI (D-23). Its pieces that another IDE can use are written for that from the sta
   interface (a sun or a moon that switches to the light or the dark theme, as in the other Craft apps, then the mode
   “Every function in its window” of section 9) and, where the desktop draws none, the buttons of the window. An empty part of the bar moves the window, a double click
   maximizes it. On macOS the menus are those of the system bar, and the bar leaves room for the buttons of the
-  system; elsewhere they open from the bar. One description of the menus, as data, gives both (`craft-menu`). Who
+  system; elsewhere they open from the bar, and the keys of the Craft runtime reach them as in the other Craft apps:
+  F10 or Alt alone puts the focus on the bar, Alt and the access key of a menu opens it, F6 moves between the regions
+  of the window (decision of the owner, 2026-12-02). One description of the menus, as data, gives both (`craft-menu`). Who
   draws the frame: on Windows the IDE, as the other Craft apps and VS Code do (its buttons at the right end of the
   bar, its edges resize the window); on macOS the system, its title bar see-through over the top bar; elsewhere
   `craft-window` decides. `LABCRAFT_TITLEBAR=system` keeps the frame of the system, `=app` asks for the IDE's.
@@ -504,8 +506,8 @@ documentation, MIT OR Apache-2.0; when they are stable, they are offered to `cra
   the command palette and its JSON form, the inspector as a list of fields, the settings view (the tabs of the
   stores, the rail, the row and the marker, section 2), and the kinds of file that open in a tab
   with their views ("kind of file → its views", `kit_shell::kinds`), which the IDE fills (#364);
-- the docking and the detached windows come from `craft-ui` and `craft-window`; the keys from `craft-keymap`, the
-  menus from `craft-menu`, the settings from `craft-settings`.
+- the docking and the detached windows come from `craft-ui` and `craft-window`; the keys from `craft-keymap` and the
+  Craft runtime, the menus from `craft-menu`, the settings from `craft-settings`.
 
 The canvas stays LabCraft's (`editor`), embeddable in another Craft app (D-27). Whether these pieces become a UI kit of
 their own is decided when a second IDE starts.

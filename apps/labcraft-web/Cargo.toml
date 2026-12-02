@@ -21,7 +21,9 @@ serde_json = { workspace = true }
 
 # The page and the worker: only in the browser. Natively, the library is the part tested without one.
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-craft-ui = { workspace = true }
+craft-host = { workspace = true }
+craft-ui-contract = { workspace = true }
+craft-ui-shell = { workspace = true }
 craft-window = { workspace = true }
 eframe = { workspace = true }
 egui = { workspace = true }

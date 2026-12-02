@@ -22,8 +22,8 @@ use std::time::Instant;
 
 use craft_dialogs::{Answer, Dialogs, FileDialog};
 use craft_settings::{Location, Settings, SettingsStore};
-use craft_ui::fonts::{Family, I18nScripts, SystemFonts, UiFonts};
-use egui::{FontData, FontFamily};
+use craft_ui_contract::fonts::{Family, FontRef, I18nScripts, SystemFonts, UiFonts};
+use egui::FontData;
 use kit_shell::start::Recent;
 use labcraft::agents::{Agents, Channel};
 use labcraft::args::{self, Asked, Options};
@@ -166,7 +166,10 @@ fn main() -> ExitCode {
     {
         return ExitCode::SUCCESS;
     }
-    let frame = frame(craft_window::Choice::probe(craft_window::Prefix::new("LABCRAFT")));
+    // Who draws the frame (ide.md 2, "the top bar is the title bar"): the app's bar where the desktop allows it, as VS
+    // Code does; `LABCRAFT_TITLEBAR=system` (or `app`) overrides it.
+    let backend = craft_host::target::Backend::from_env();
+    let decision = craft_window::policy::decide_for(craft_window::Prefix::new("LABCRAFT"), backend, craft_window::policy::TitleBarPref::Integrated);
     let viewport = egui::ViewportBuilder::default().with_title("LabCraft").with_inner_size([1400.0, 860.0]).with_min_inner_size([640.0, 400.0]);
     // The icon of the window and of the taskbar: the filled icon of the logo. A PNG that does not read leaves the default.
     let viewport = match eframe::icon_data::from_png_bytes(include_bytes!("../../../assets/brand/labcraft-256.png")) {
@@ -174,14 +177,24 @@ fn main() -> ExitCode {
         Err(_) => viewport,
     };
     // On macOS the system keeps its buttons and frame, and the content reaches under a see-through title bar, so the
-    // top bar is the title bar there too (as craft-anything does).
-    let viewport = if cfg!(target_os = "macos") && frame.decorations() {
-        viewport.with_fullsize_content_view(true).with_titlebar_shown(false).with_title_shown(false)
-    } else {
-        viewport
-    };
-    let native = eframe::NativeOptions { viewport: craft_window::decorate(viewport, &frame), ..eframe::NativeOptions::default() };
-    let started = eframe::run_native("labcraft", native, Box::new(move |creation| Ok(Box::new(App::new(&creation.egui_ctx, options, frame)))));
+    // top bar is the title bar there too.
+    let native = eframe::NativeOptions { viewport: craft_window::policy::apply(viewport, &decision.frame), ..eframe::NativeOptions::default() };
+    let started = eframe::run_native(
+        "labcraft",
+        native,
+        Box::new(move |creation| {
+            // The Craft runtime (craft-framework.md 2.2), then the fonts of the window.
+            let ctx = creation.egui_ctx.clone();
+            let system = craft_ui_contract::runtime::env::SystemReader::start(move || ctx.request_repaint());
+            let shell = craft_host::target::ShellInfo::default().backend(backend).double_click(craft_window::desktop::double_click());
+            let install = craft_ui_contract::InstallSpec::new(shell, Arc::new(craft_window::system::SystemWindows))
+                .frame(decision)
+                .system(system)
+                .app_id("labcraft");
+            craft_ui_shell::shell::embed::install(&creation.egui_ctx, install, &fonts())?;
+            Ok(Box::new(App::new(&creation.egui_ctx, options)))
+        }),
+    );
     match started {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
@@ -196,15 +209,6 @@ fn main() -> ExitCode {
 fn shown_by_its_window(folder: &Path, file: &str) -> bool {
     let Ok(root) = std::fs::canonicalize(folder) else { return false };
     labcraft_cli::attach::find(&root).is_some_and(|entry| labcraft_cli::attach::show(&entry, file).is_ok())
-}
-
-/// Who draws the frame (ide.md 2, "the top bar is the title bar"). On Windows the app draws it, as VS Code does, so
-/// the top bar is the only bar; elsewhere `craft-window` decides. `LABCRAFT_TITLEBAR=system` (or `app`) overrides both.
-fn frame(choice: craft_window::Choice) -> craft_window::Frame {
-    if cfg!(windows) && choice.overridden().is_none() {
-        return craft_window::Frame::App(craft_window::Layout::default());
-    }
-    choice.into_frame()
 }
 
 /// What a dialog was asked for.
@@ -253,8 +257,7 @@ struct App {
 }
 
 impl App {
-    fn new(ctx: &egui::Context, options: Options, frame: craft_window::Frame) -> App {
-        install_fonts(ctx);
+    fn new(ctx: &egui::Context, options: Options) -> App {
         let (mut prefs, _) = SettingsStore::<Prefs>::open(Location::Auto);
         let (mut keys, problem) = labcraft_cli::user_settings::read();
         let mut taken = prefs.get().clone();
@@ -271,10 +274,10 @@ impl App {
             window.settings.insert(keyed::THEME.to_owned(), json!(theme_name(theme)));
         }
         let wake = ctx.clone();
-        let dialogs = Dialogs::new(Arc::new(move || wake.request_repaint()));
+        let dialogs = Dialogs::new(craft_dialogs::Wake::new(move || wake.request_repaint()));
         let examples = examples::BUNDLED.iter().map(|bundled| labcraft_ide::catalog::example(bundled.name)).collect();
         let mut app = App {
-            ide: Ide::new(ctx, window, frame),
+            ide: Ide::new(ctx, window),
             options,
             channel: None,
             channel_opening: None,
@@ -634,12 +637,18 @@ impl App {
 }
 
 impl eframe::App for App {
+    fn raw_input_hook(&mut self, ctx: &egui::Context, _: &mut egui::RawInput) {
+        self.ide.before_input(ctx);
+    }
+
     fn logic(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
         self.take_shows(ctx);
+        craft_ui_shell::shell::embed::logic(ctx, || craft_ui_shell::shell::embed::CloseDecision::Close);
     }
 
     #[expect(clippy::disallowed_methods, reason = "the desktop app, never built for WASM, where the clock traps")]
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        craft_ui_shell::shell::embed::before_ui(ui.ctx(), frame);
         let ctx = ui.ctx().clone();
         let now = ctx.input(|input| input.time);
         if let Some(timing) = &mut self.timing {
@@ -903,13 +912,12 @@ impl Timing {
 }
 
 /// The fonts of the window (architecture 11.5): Inter for the panels, Hack for the notation and the text, then the fonts
-/// of the system for what they lack. egui is built without its default fonts.
-fn install_fonts(ctx: &egui::Context) {
-    let notation = FontFamily::Name(labcraft_editor::FAMILY.into());
+/// of the system for what they lack. egui is built without its default fonts. The runtime installs them
+/// (`embed::install`).
+fn fonts() -> UiFonts<'static> {
     UiFonts::new(&I18nScripts)
-        .app_face("Inter", FontData::from_static(INTER), &[FontFamily::Proportional])
-        .app_face("Hack", FontData::from_static(labcraft_editor::HACK), &[FontFamily::Monospace, notation])
+        .app_face("Inter", FontData::from_static(INTER), &[FontRef::proportional()])
+        .app_face("Hack", FontData::from_static(labcraft_editor::HACK), &[FontRef::monospace(), FontRef::named(labcraft_editor::FAMILY)])
         .family(Family::named(labcraft_editor::FAMILY).monospaced())
         .system_fonts(SystemFonts::AfterCraft)
-        .install(ctx);
 }

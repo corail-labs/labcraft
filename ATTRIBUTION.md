@@ -17,13 +17,11 @@ too.
 | `assets/icons/lucide/app-window.svg` | The Lucide icon `app-window`, an icon of the window (`kit/kit-shell/src/icon.rs`) | Lucide Contributors; Cole Bemis (Feather) | `icons/app-window.svg` of the npm package `lucide-static` 0.460.0, https://unpkg.com/lucide-static@0.460.0/, unchanged | ISC (parts MIT, from Feather): `assets/icons/lucide/LICENSE-Lucide.txt` |
 | `assets/icons/lucide/circle-dot.svg` | The Lucide icon `circle-dot`, an icon of the window (`kit/kit-shell/src/icon.rs`) | Lucide Contributors; Cole Bemis (Feather) | `icons/circle-dot.svg` of the npm package `lucide-static` 0.460.0, https://unpkg.com/lucide-static@0.460.0/, unchanged | ISC (parts MIT, from Feather): `assets/icons/lucide/LICENSE-Lucide.txt` |
 | `assets/icons/lucide/columns-2.svg` | The Lucide icon `columns-2`, an icon of the window (`kit/kit-shell/src/icon.rs`) | Lucide Contributors; Cole Bemis (Feather) | `icons/columns-2.svg` of the npm package `lucide-static` 0.460.0, https://unpkg.com/lucide-static@0.460.0/, unchanged | ISC (parts MIT, from Feather): `assets/icons/lucide/LICENSE-Lucide.txt` |
-| `assets/icons/lucide/copy.svg` | The Lucide icon `copy`, an icon of the window (`kit/kit-shell/src/icon.rs`) | Lucide Contributors; Cole Bemis (Feather) | `icons/copy.svg` of the npm package `lucide-static` 0.460.0, https://unpkg.com/lucide-static@0.460.0/, unchanged | ISC (parts MIT, from Feather): `assets/icons/lucide/LICENSE-Lucide.txt` |
 | `assets/icons/lucide/eye.svg` | The Lucide icon `eye`, an icon of the window (`kit/kit-shell/src/icon.rs`) | Lucide Contributors; Cole Bemis (Feather) | `icons/eye.svg` of the npm package `lucide-static` 0.460.0, https://unpkg.com/lucide-static@0.460.0/, unchanged | ISC (parts MIT, from Feather): `assets/icons/lucide/LICENSE-Lucide.txt` |
 | `assets/icons/lucide/file-code.svg` | The Lucide icon `file-code`, an icon of the window (`kit/kit-shell/src/icon.rs`) | Lucide Contributors; Cole Bemis (Feather) | `icons/file-code.svg` of the npm package `lucide-static` 0.460.0, https://unpkg.com/lucide-static@0.460.0/, unchanged | ISC (parts MIT, from Feather): `assets/icons/lucide/LICENSE-Lucide.txt` |
 | `assets/icons/lucide/folder.svg` | The Lucide icon `folder`, an icon of the window (`kit/kit-shell/src/icon.rs`) | Lucide Contributors; Cole Bemis (Feather) | `icons/folder.svg` of the npm package `lucide-static` 0.460.0, https://unpkg.com/lucide-static@0.460.0/, unchanged | ISC (parts MIT, from Feather): `assets/icons/lucide/LICENSE-Lucide.txt` |
 | `assets/icons/lucide/gauge.svg` | The Lucide icon `gauge`, an icon of the window (`kit/kit-shell/src/icon.rs`) | Lucide Contributors; Cole Bemis (Feather) | `icons/gauge.svg` of the npm package `lucide-static` 0.460.0, https://unpkg.com/lucide-static@0.460.0/, unchanged | ISC (parts MIT, from Feather): `assets/icons/lucide/LICENSE-Lucide.txt` |
 | `assets/icons/lucide/house.svg` | The Lucide icon `house`, an icon of the window (`kit/kit-shell/src/icon.rs`) | Lucide Contributors; Cole Bemis (Feather) | `icons/house.svg` of the npm package `lucide-static` 0.460.0, https://unpkg.com/lucide-static@0.460.0/, unchanged | ISC (parts MIT, from Feather): `assets/icons/lucide/LICENSE-Lucide.txt` |
-| `assets/icons/lucide/minus.svg` | The Lucide icon `minus`, an icon of the window (`kit/kit-shell/src/icon.rs`) | Lucide Contributors; Cole Bemis (Feather) | `icons/minus.svg` of the npm package `lucide-static` 0.460.0, https://unpkg.com/lucide-static@0.460.0/, unchanged | ISC (parts MIT, from Feather): `assets/icons/lucide/LICENSE-Lucide.txt` |
 | `assets/icons/lucide/moon.svg` | The Lucide icon `moon`, an icon of the window (`kit/kit-shell/src/icon.rs`) | Lucide Contributors; Cole Bemis (Feather) | `icons/moon.svg` of the npm package `lucide-static` 0.460.0, https://unpkg.com/lucide-static@0.460.0/, unchanged | ISC (parts MIT, from Feather): `assets/icons/lucide/LICENSE-Lucide.txt` |
 | `assets/icons/lucide/panel-left.svg` | The Lucide icon `panel-left`, an icon of the window (`kit/kit-shell/src/icon.rs`) | Lucide Contributors; Cole Bemis (Feather) | `icons/panel-left.svg` of the npm package `lucide-static` 0.460.0, https://unpkg.com/lucide-static@0.460.0/, unchanged | ISC (parts MIT, from Feather): `assets/icons/lucide/LICENSE-Lucide.txt` |
 | `assets/icons/lucide/panel-right.svg` | The Lucide icon `panel-right`, an icon of the window (`kit/kit-shell/src/icon.rs`) | Lucide Contributors; Cole Bemis (Feather) | `icons/panel-right.svg` of the npm package `lucide-static` 0.460.0, https://unpkg.com/lucide-static@0.460.0/, unchanged | ISC (parts MIT, from Feather): `assets/icons/lucide/LICENSE-Lucide.txt` |
@@ -88,3 +86,23 @@ too.
 | `design/visual-notation-v0.figcraft` | The board of the visual notation, version 0 (`docs/visual-notation.md`) | The LabCraft authors | Drawn for LabCraft in FigCraft | MIT OR Apache-2.0, as the repository |
 | `design/notation.figcraft` | The component library of the notation: terminals, primitives, pills, nodes, structures, wire families, theme tokens (`docs/visual-notation.md`) | The LabCraft authors | Drawn for LabCraft in FigCraft | MIT OR Apache-2.0, as the repository |
 | `design/editing-states.figcraft` | The six sheets of the editing states and of color by type (`docs/visual-notation.md`, 2.5 and 4.3) | The LabCraft authors | Drawn for LabCraft in FigCraft | MIT OR Apache-2.0, as the repository |
+
+## Faces that a dependency embeds
+
+`craft-ui` (craft-libs, at the revision `Cargo.lock` names) embeds these faces in the desktop app and the web page, deflated,
+as the fallbacks of the fonts of the window behind Hack and Inter (`docs/architecture.md`, 11.5). The build script of its
+crate `craft-ui-contract` makes them from `epaint_default_fonts` 0.37.0 and from its own `fonts/inter`; `cargo xtask
+layers` lets that build script, and nothing else, read `epaint_default_fonts`. They are not files of this repository.
+
+- **Inter 4.001 Regular and SemiBold**, subset to Latin, Greek and Cyrillic, SHA-256
+  `68042b1e1e8f25e38a1c305812d3649b278b6824ac64cfeb1e578599eed38f7f` and
+  `eabf648eec1ac288bb64d934ce00cd2900d2c3163668bfe1200c64d3fa8b4faf`: The Inter Project Authors; craft-libs
+  `crates/ui-contract/fonts/inter/`; SIL Open Font License 1.1 (`OFL.txt` beside them).
+- **Hack 3.003 Regular**, the same file as `assets/fonts/Hack-Regular.ttf` (SHA-256
+  `15f55cc0c85a2988d2b4b3a8cdb5d77fdfbaf319e1bb5309d725db9818fb7125`): its line above.
+- **Ubuntu Light**, SHA-256 `80307b8da7649aa4ee4d484b232140e3ce1ec0ca093073d3c53c8f5a5ced7a70`: Canonical Ltd. (Dalton
+  Maag); `fonts/Ubuntu-Light.ttf` of `epaint_default_fonts` 0.37.0; Ubuntu Font Licence 1.0 (`fonts/UFL.txt` of that
+  crate).
+- **egui-icons**, five glyphs of emoji-icon-font (the logos of `egui::special_emojis`), SHA-256
+  `122806555c73df7cef55aa1d945289ae27fbc4dbbd31abbb4204ee0cda829cc8`: John Slegers, subset by the egui authors;
+  `fonts/egui-icons.ttf` of `epaint_default_fonts` 0.37.0; MIT (`fonts/emoji-icon-font-mit-license.txt` of that crate).

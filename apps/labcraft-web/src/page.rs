@@ -12,8 +12,8 @@
 
 mod smoke;
 
-use craft_ui::fonts::{Family, I18nScripts, UiFonts};
-use egui::{FontData, FontFamily};
+use craft_ui_contract::fonts::{Family, FontRef, I18nScripts, UiFonts};
+use egui::FontData;
 use js_sys::Uint8Array;
 use labcraft_engine::settings;
 use labcraft_ide::{Host, Ide, Outward, Prefs, StartList};
@@ -21,6 +21,7 @@ use serde_json::{Value, json};
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::rc::Rc;
+use std::sync::Arc;
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::{Closure, JsValue};
 use wasm_bindgen_futures::{JsFuture, spawn_local};
@@ -67,7 +68,19 @@ pub fn start() {
             options.wgpu_options.wgpu_setup = eframe::egui_wgpu::WgpuSetup::CreateNew(setup);
         }
         let runner = eframe::WebRunner::new();
-        let started = runner.start(canvas, options, Box::new(|creation| Ok(Box::new(Page::new(creation))))).await;
+        let started = runner
+            .start(
+                canvas,
+                options,
+                Box::new(|creation| {
+                    // The Craft runtime (craft-framework.md 2.2), then the fonts of the page.
+                    let install =
+                        craft_ui_contract::InstallSpec::new(craft_host::target::ShellInfo::default(), Arc::new(craft_window::system::SystemWindows));
+                    craft_ui_shell::shell::embed::install(&creation.egui_ctx, install, &fonts())?;
+                    Ok(Box::new(Page::new(creation)))
+                }),
+            )
+            .await;
         let loading = document.get_element_by_id("loading");
         match (started, loading) {
             (Ok(()), Some(loading)) => loading.remove(),
@@ -182,7 +195,6 @@ fn guard_leaving() {
 impl Page {
     fn new(creation: &eframe::CreationContext<'_>) -> Page {
         let ctx = creation.egui_ctx.clone();
-        install_fonts(&ctx);
         let prefs = read_prefs();
         let user_settings = Value::Object(prefs.settings.clone()).to_string();
         let backend = creation.wgpu_render_state.as_ref().map(|state| format!("{:?}", state.adapter.get_info().backend)).unwrap_or_default();
@@ -192,7 +204,7 @@ impl Page {
         let examples = BUNDLED.iter().map(|bundled| labcraft_ide::catalog::example(bundled.name)).collect();
         let mut page = Page {
             // The browser draws the frame of its window.
-            ide: Ide::new(&ctx, prefs, craft_window::Frame::Desktop),
+            ide: Ide::new(&ctx, prefs),
             shared: Shared::new(Supervisor::new(user_settings)),
             inbox,
             running: None,
@@ -397,6 +409,14 @@ impl Page {
 }
 
 impl eframe::App for Page {
+    fn raw_input_hook(&mut self, ctx: &egui::Context, _: &mut egui::RawInput) {
+        self.ide.before_input(ctx);
+    }
+
+    fn logic(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+        craft_ui_shell::shell::embed::logic(ctx, || craft_ui_shell::shell::embed::CloseDecision::Close);
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.take_incoming();
         loop {
@@ -482,14 +502,12 @@ fn spawn(number: u64, inbox: &Inbox) -> Result<Running, String> {
 }
 
 /// The fonts of the window (architecture 11.5): Inter for the panels, Hack for the notation and `Problems`. A character
-/// that they lack shows in its cells as a missing glyph.
-fn install_fonts(ctx: &egui::Context) {
-    let notation = FontFamily::Name(labcraft_editor::FAMILY.into());
+/// that they lack shows in its cells as a missing glyph. The runtime installs them (`embed::install`).
+fn fonts() -> UiFonts<'static> {
     UiFonts::new(&I18nScripts)
-        .app_face("Inter", FontData::from_static(INTER), &[FontFamily::Proportional])
-        .app_face("Hack", FontData::from_static(labcraft_editor::HACK), &[FontFamily::Monospace, notation])
+        .app_face("Inter", FontData::from_static(INTER), &[FontRef::proportional()])
+        .app_face("Hack", FontData::from_static(labcraft_editor::HACK), &[FontRef::monospace(), FontRef::named(labcraft_editor::FAMILY)])
         .family(Family::named(labcraft_editor::FAMILY).monospaced())
-        .install(ctx);
 }
 
 fn storage() -> Option<web_sys::Storage> {

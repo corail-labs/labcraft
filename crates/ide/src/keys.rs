@@ -3,7 +3,7 @@
 //! the same command. Each entry is a command of the session (commands.md 6.7), or an action of the window itself,
 //! named `ide.*`, which the window runs and the session never sees.
 
-use craft_keymap::{Bindable, Binding, CommandRef, Keymap, Platform, Scope, Scopes};
+use craft_keymap::{Binding, CommandDef, CommandRef, Keymap, Platform, Scope, Scopes};
 use craft_menu::{Item, Menu, MenuBar, MenuRole, Node};
 use serde_json::json;
 
@@ -220,23 +220,23 @@ fn binding(text: &str) -> Option<Binding> {
     Binding::parse(text).ok()
 }
 
-fn bindable(command: CommandRef, label: &str, keys: &[&str]) -> Bindable {
-    keys.iter().filter_map(|key| binding(key)).fold(Bindable::new(command, label, Scope::app()), Bindable::with_default)
+fn bindable(command: CommandRef, label: &str, keys: &[&str]) -> CommandDef {
+    keys.iter().filter_map(|key| binding(key)).fold(CommandDef::new(command, label, Scope::app()), CommandDef::with_default)
 }
 
 /// A key that acts on the canvas that has the focus only (notation 2.6: the focus decides).
-fn on_canvas(id: &str, label: &str, keys: &[&str]) -> Option<Bindable> {
+fn on_canvas(id: &str, label: &str, keys: &[&str]) -> Option<CommandDef> {
     in_scope(DIAGRAM_SCOPE, id, label, keys)
 }
 
 /// A key that acts on the view `Text` that has the focus only.
-fn on_text(id: &str, label: &str, keys: &[&str]) -> Option<Bindable> {
+fn on_text(id: &str, label: &str, keys: &[&str]) -> Option<CommandDef> {
     in_scope(TEXT_SCOPE, id, label, keys)
 }
 
-fn in_scope(scope: &str, id: &str, label: &str, keys: &[&str]) -> Option<Bindable> {
+fn in_scope(scope: &str, id: &str, label: &str, keys: &[&str]) -> Option<CommandDef> {
     let scope = Scope::new(scope)?;
-    Some(keys.iter().filter_map(|key| binding(key)).fold(Bindable::new(CommandRef::new(id), label, scope), Bindable::with_default))
+    Some(keys.iter().filter_map(|key| binding(key)).fold(CommandDef::new(CommandRef::new(id), label, scope), CommandDef::with_default))
 }
 
 /// The keymap of the window, with the keys of notation 2.6 by default.
@@ -273,7 +273,105 @@ pub fn keymap(platform: Platform) -> Keymap {
     ];
     let catalog = catalog.into_iter().chain(canvas.into_iter().flatten()).collect();
     // A key of the canvas never acts when the canvas does not have the focus, nor one of the view Text out of it.
+    // While a field types, only its plain keys wait (Shift+Alt+F formats the view `Text`), as craft-keymap did before
+    // its default became `CommandKeysOnly`: a key that typed a character (AltGr) stays the field's (`crate::dispatch`).
     Keymap::new(catalog, Scopes::new().with_panel(DIAGRAM_SCOPE).with_panel(TEXT_SCOPE).with_panel_fallthrough(false), platform)
+        .with_typing_rule(craft_keymap::TypingRule::PlainKeysWait)
+}
+
+/// The chords the canvas keeps from the Craft runtime (notation 2.6): the keys of the scope `Diagram` in [`keymap`], and
+/// the arrows it reads with no command of its own (select by the arrows, move by Ctrl and Ctrl+Shift), which would
+/// otherwise be the runtime's nudges and moves.
+static CANVAS_CLAIMS: std::sync::LazyLock<Vec<craft_keymap::Chord>> = std::sync::LazyLock::new(|| {
+    let arrows = ["Left", "Right", "Up", "Down"];
+    let held = ["", "Cmd+", "Cmd+Shift+"];
+    let moves = held.iter().flat_map(|held| arrows.iter().map(move |arrow| format!("{held}{arrow}")));
+    // The default keys do not depend on the platform, which decides only how they are matched.
+    let diagram: Vec<craft_keymap::Chord> = keymap(Platform::Windows)
+        .catalog()
+        .iter()
+        .filter(|def| def.scope.as_str() == DIAGRAM_SCOPE)
+        .flat_map(|def| def.defaults.iter().map(|binding| binding.trigger.chord))
+        .collect();
+    moves.filter_map(|text| craft_keymap::Chord::parse(&text).ok()).chain(diagram).collect()
+});
+
+/// The keys of a canvas, as the window declares it to the Craft runtime (`host_canvas`): Tab and Shift+Tab move through
+/// its nodes, its claims stay in egui's input for it, and Escape and Enter are its own while it has the focus.
+pub fn canvas_keys() -> craft_ui_contract::runtime::focus::KeyUse {
+    use craft_ui_contract::runtime::focus::{KeepKeys, KeyUse};
+    KeyUse::CANVAS.with_keep(KeepKeys::Tab).with_claims(CANVAS_CLAIMS.as_slice())
+}
+
+/// The commands of the menu of a tab (`Ide::panel_rows`) with no key and no entry in the menus, and their labels.
+const PANEL_ROWS: &[(&str, &str)] = &[("view.detach", "Detach"), ("view.dock", "Dock")];
+
+/// What the Craft runtime knows of the window's commands, from the keymap and the menus laid out with their states: each
+/// command an app-scope def whose keys the window runs itself (`Dispatch::App`, `crate::dispatch`), so that the menu
+/// bar shows their chords and the runtime matches none of them; and the state of each entry of the menus (enabled,
+/// checked), which the menu bar reads. `generation` changes when they do. The commands of `silenced`, which other Craft
+/// crates linked into the app bind (`foreign_commands`), lose their keys.
+pub fn runtime_catalog(
+    keymap: &Keymap,
+    bar: &MenuBar,
+    silenced: &[String],
+    generation: u64,
+) -> (Option<craft_ui_contract::runtime::commands::AppCatalog>, craft_ui_contract::runtime::commands::CommandStates) {
+    use craft_menu::ItemKind;
+    use craft_ui_contract::runtime::commands::{AppCatalog, CommandState, CommandStates, Dispatch};
+    let mut seen = std::collections::HashSet::new();
+    let mut defs = Vec::new();
+    for def in keymap.catalog() {
+        if seen.insert(def.command.key_text().into_owned()) {
+            let mut app = CommandDef::new(def.command.clone(), def.label.clone(), Scope::app()).with_dispatch(Dispatch::App);
+            app.defaults.clone_from(&def.defaults);
+            defs.push(app);
+        }
+    }
+    let mut states = CommandStates::new();
+    for item in bar.items() {
+        if seen.insert(item.command.key_text().into_owned()) {
+            defs.push(CommandDef::new(item.command.clone(), item.label.clone(), Scope::app()).with_dispatch(Dispatch::App));
+        }
+        let state = CommandState::new().enabled(item.enabled);
+        let state = match item.kind {
+            ItemKind::Check(checked) | ItemKind::Radio(checked) => state.checked(checked),
+            _ => state,
+        };
+        states.set(item.command.clone(), state);
+    }
+    // The rows of the menu of a tab that neither the keymap nor the menus hold: their label comes from here.
+    for (id, label) in PANEL_ROWS {
+        if seen.insert((*id).to_owned()) {
+            defs.push(CommandDef::new(CommandRef::new(*id), *label, Scope::app()).with_dispatch(Dispatch::App));
+        }
+    }
+    let catalog = AppCatalog::new(defs, generation).ok();
+    (catalog.map(|catalog| silenced.iter().fold(catalog, |catalog, id| catalog.replace_defaults(id.clone(), Vec::new()))), states)
+}
+
+/// The commands of the app scope, and of the scope of the window's region (`ShellRegion::window()`), that the Craft
+/// crates linked into the app bind to keys of their own (the blend modes of `craft-ui-patterns` on Shift+Alt+letters,
+/// the screen modes of `craft-ui-shell` on F), as the runtime's keymap holds them: none is LabCraft's, so they lose
+/// their keys, and the window's keys stay its own. The runtime's own commands stay: Tab, F6, F10, Quit
+/// (`window.*`) and the edit commands of its editors (`edit.*`).
+pub fn foreign_commands(runtime: &Keymap, own: &craft_ui_contract::runtime::commands::AppCatalog) -> Vec<String> {
+    let own: std::collections::HashSet<&str> = own.defs().iter().map(|def| def.command.id.as_str()).collect();
+    let mut foreign: Vec<String> = runtime
+        .catalog()
+        .iter()
+        .filter(|def| {
+            use craft_ui_contract::runtime::commands::CommandSet as _;
+            let window = def.scope.as_str() == craft_ui_shell::shell::ScreenModeCommands::SCOPE.name();
+            (def.scope.is_app() || window) && !def.defaults.is_empty()
+        })
+        .map(|def| def.command.id.as_str())
+        .filter(|id| !own.contains(id) && !id.starts_with("window.") && !id.starts_with("edit."))
+        .map(str::to_owned)
+        .collect();
+    foreign.sort();
+    foreign.dedup();
+    foreign
 }
 
 /// The key of a command, as the platform shows it.
@@ -401,12 +499,36 @@ pub fn menus(ai: bool, in_memory: bool, hardware: bool) -> MenuBar {
     }
     help.push(item(ABOUT, "About LabCraft"));
     let help = Menu::new("Help", help).role(MenuRole::Help);
-    MenuBar { menus: vec![file, edit, view, run, help], documents: Vec::new() }
+    MenuBar::new(vec![file, edit, view, run, help])
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_rows_of_the_menu_of_a_tab_are_commands_of_the_window() {
+        let (catalog, _) = runtime_catalog(&keymap(Platform::Windows), &menus(false, false, true), &[], 1);
+        let catalog = catalog.expect("the catalog of the window");
+        for (id, label) in [("view.detach", "Detach"), ("view.dock", "Dock"), ("view.close_function", "Close the tab")] {
+            let def = catalog.defs().iter().find(|def| def.command.id == id);
+            assert_eq!(def.map(|def| def.label.as_str()), Some(label), "{id}");
+        }
+    }
+
+    #[test]
+    fn the_canvas_claims_the_keys_of_its_scope_and_the_arrows_it_moves_by() {
+        let claims: Vec<String> = CANVAS_CLAIMS.iter().map(ToString::to_string).collect();
+        let claimed = |text: &str| craft_keymap::Chord::parse(text).is_ok_and(|chord| CANVAS_CLAIMS.contains(&chord));
+        for key in ["Cmd+A", "Shift+Alt+F", "W", "Space", "Delete", "Backspace", "F2", "Cmd+C", "Cmd+X", "Cmd+V", "Cmd+D"] {
+            assert!(claimed(key), "{key}: {claims:?}");
+        }
+        for held in ["", "Cmd+", "Cmd+Shift+", "Alt+", "Shift+Alt+"] {
+            assert!(claimed(&format!("{held}Left")) && claimed(&format!("{held}Right")), "{held}: {claims:?}");
+        }
+        // A key of the view Text alone is not the canvas's.
+        assert!(!claimed("F12"));
+    }
 
     #[test]
     fn every_default_key_reads() {

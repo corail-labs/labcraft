@@ -142,8 +142,6 @@ impl Tokens {
 
 /// Radii, in points.
 pub const RADIUS: u8 = 6;
-/// The height of the top bar, the title bar of the window (ide.md 2).
-pub const TOP_BAR: f32 = 36.0;
 
 /// Gives egui the look, in both themes; [`Tokens::of`] gives it back.
 pub fn install(ctx: &egui::Context, look: Look) {
@@ -222,8 +220,8 @@ fn apply(style: &mut egui::Style, t: &Tokens) {
     .into();
 }
 
-/// A frame for a bar of the window (top, status), in the colour of the chrome; the panel draws the line on the side of
-/// the content. No margin on the right: the buttons of the window, when the app draws them, reach its corner.
+/// A frame for the status bar, in the colour of the chrome; the panel draws the line on the side of the content. The
+/// top bar is the title bar of the runtime, which paints itself.
 pub fn bar_frame(t: &Tokens) -> egui::Frame {
-    egui::Frame::new().fill(t.chrome).inner_margin(egui::Margin { left: 8, right: 0, top: 0, bottom: 0 })
+    egui::Frame::new().fill(t.chrome)
 }

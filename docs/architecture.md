@@ -379,14 +379,16 @@ follows the `main` branch of another organization, and its job name would replac
 check required on `main`. Our jobs take the same steps, split into parts that run side by side (section 8), with
 their actions pinned by commit.
 
-**Where `craft-libs` comes from.** Every crate of `craft-libs` comes from our fork,
-[`corail-labs/craft-libs`](https://github.com/corail-labs/craft-libs), pinned to one revision of its branch `labcraft`
-(`Cargo.toml`); one revision for all of them, so that no crate is built twice. The `main` of the fork follows
-`storytold/craft-libs`. A change of the docking (or of any other crate) is a commit on the branch `labcraft`, then a
-pull request here that moves the revision. A change that is not ours alone also goes to `storytold/craft-libs` as a pull
-request from its own branch, and we never wait on its merge. D-03 is unchanged (egui and `craft-libs`). The branch
-`labcraft` holds one change of ours: the corner radius of the docked panels (`DockStyle::corner_radius`), which the
-IDE sets to the radius of `kit_shell::theme`, proposed upstream as storytold/craft-libs#1955.
+**Where `craft-libs` comes from.** Every crate of `craft-libs` comes from upstream,
+[`storytold/craft-libs`](https://github.com/storytold/craft-libs), pinned to one revision for all of them
+(`Cargo.toml`), so that no crate is built twice; the egui fork of the suite moves with it (section 11.4). LabCraft takes
+the crates it uses directly (`craft-ui-contract`, `craft-ui-shell`, `craft-ui-panels`, `craft-ui-patterns`,
+`craft-ui-widgets`, `craft-menu`, `craft-keymap`…), not the facades `craft-ui` and `craft`; the facade `craft-ui`, and
+`craft-cloud-ui` with it, still come in through `craft-menu`, which depends on it. The revision moves to upstream `main`
+once per release, in a pull request of its own (#463). Between two moves no change of ours goes into `craft-libs`: what
+LabCraft needs goes to upstream as a pull request from its own branch of upstream `main`, nothing here waits on its
+merge, and the next move takes it. Our fork, [`corail-labs/craft-libs`](https://github.com/corail-labs/craft-libs),
+stays for an urgent fix only. D-03 is unchanged (egui and `craft-libs`).
 
 ## 8. Tests
 
@@ -452,7 +454,7 @@ glibc), Windows x64 (the C runtime linked in) and macOS, Apple Silicon and Intel
 Each archive holds the binaries, our licences and `ATTRIBUTION.md` with the licences it names, the examples, the
 simulated instruments of `visa`, and `THIRD-PARTY-LICENSES.txt`: `cargo xtask notices` writes there the licences of
 the crates built in for that target, those that the apps reach through normal dependencies, with the licence files
-each ships. A copy of the archive is tried as the note says: `check` of the examples, the run of `check_voltage`, its
+each ships, and the faces that `craft-ui` embeds from a build dependency with the licences of those faces. A copy of the archive is tried as the note says: `check` of the examples, the run of `check_voltage`, its
 trace, `labcraft --version`. The web viewer is built and tried as in the job `web`, and zipped with the same
 notices. The last job, for a tag pushed only, makes a draft release with the archives and their `SHA256SUMS`, marked
 pre-release when the version has a suffix (the tags up to `v0.3.0-m0`; from `v0.4.0` on, a release is a full one), and stops when a release of the tag exists already; the owner reads the
@@ -1650,11 +1652,13 @@ leaves out every path under a hidden name below what it watches, which a walk ne
   watches), the viewer says so and looks at the files every second.
 - **Fonts.** `craft-ui`'s `UiFonts` installs them: Hack first in the family of the notation, Inter Regular for
   the panels, which the developer can change (notation 2.3), then the faces of `craft-fonts` when the build embeds
-  them, the fonts of the system and the emoji. egui and eframe are built without `default_fonts`, which
-  `cargo xtask layers` checks in the features of the graph. Hack (MIT and the Bitstream Vera licence) and Inter
-  (OFL-1.1) are in `assets/fonts/` with their licences, and every face that a build embeds, those of
-  `craft-fonts` and the emoji face included, has its line in `ATTRIBUTION.md`, which `cargo xtask assets` checks in
-  `ci`.
+  them, the fonts of the system and the emoji. egui and eframe are built without `default_fonts`; behind those faces,
+  `craft-ui` embeds egui's default faces (Hack, Ubuntu Light, egui-icons) and its subset of Inter, deflated, which the
+  build script of its crate `craft-ui-contract` makes from `epaint_default_fonts`. `cargo xtask layers` checks both in
+  the graph: no `default_fonts` feature, and no crate but that build script reading `epaint_default_fonts`. Hack (MIT
+  and the Bitstream Vera licence) and Inter (OFL-1.1) are in `assets/fonts/` with their licences, and every face that
+  a build embeds, those of `craft-fonts`, the emoji face and those of `craft-ui` included, has its line in
+  `ATTRIBUTION.md`; `cargo xtask assets` checks in `ci` the lines of the files of this repository.
 
 **`apps/labcraft-web`**, the same viewer in the browser: eframe on WebGPU or WebGL2. The session runs in a Web
 Worker, and the page sends it the same commands as JSON. The page keeps the files it gave the worker, so that a
@@ -2117,9 +2121,10 @@ pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gestur
   language service (diagnostics, completions, hover, definitions, in the types of `lsp-types`), with no UI toolkit
   (ide.md 7). **`kit-text-egui`** paints it and takes its keys. **`kit-shell`**: the top bar, the workspaces
   with its planned entries, the start page, the command palette and its JSON form, the inspector as a list of fields,
-  the kinds of file that open in a tab and their views (`kinds`; ide.md 3 and 11), on egui and `craft-ui`. Docking and detached windows come from `craft-ui` (a detached window is a
-  floating window of its dock, a window of the system with its feature `native-windows`, which the desktop app turns
-  on), the frame of the window from `craft-window`, menus from `craft-menu`.
+  the kinds of file that open in a tab and their views (`kinds`; ide.md 3 and 11), on egui and `craft-ui`. Docking and detached windows come from `craft-ui-panels` and `craft-ui-patterns` (a detached window is a
+  floating window of its dock, a window of the system with the feature `native-windows` of `ide`, which the desktop app
+  turns on); the frame of the window and its title bar from the Craft runtime (`craft-ui-shell`: `ShellRegion::window()`
+  and `TitleBar`), what `craft-window` decides of it on each desktop, menus from `craft-menu`.
 - **`ide`** is the window of LabCraft on these pieces: the views of a tab (`Diagram`, `Text`, `Block`, `Split`), the
   panels (`Project`, `Palette`, `Inspector`, `Problems`, `Run`), the language service of `kit-text` made of the lexer
   of `format` and the check of the session, the canvas of `editor`, and what turns intents and keys into commands of
@@ -2131,7 +2136,7 @@ pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gestur
   of the project and the notices of the app; `set_zoom(function, zoom)`, the zoom of the canvas of a function with a
   tab, which is no command (step 1b: each window has its canvas). What only
   an app does, the window asks for as `Outward`: a new project, a folder to open, a recent project, an example, a
-  link, a trace anywhere on the disk. The layout is a `Workspace<Pane>` of `craft-ui`, kept in the settings of the
+  link, a trace anywhere on the disk. The layout is a `Workspace<Pane>` of `craft-behavior`, kept in the settings of the
   user without the tabs of functions, which are the session's (`opened`): the window follows them each frame. The
   start page is a tab of its own, the house of the top bar brings it back, and it gives way to the first function
   opened in its place. The actions that only the window has are named `ide.*` (the command palette, the start page,

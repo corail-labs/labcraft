@@ -1,9 +1,10 @@
 //! `cargo xtask notices TARGET OUT`: the licences of the crates built into the binaries of a release for `TARGET`, in
 //! one text file that each archive carries (`docs/architecture.md`, section 8). The crates are those that the apps of
-//! the release depend on for that target, through normal dependencies (not build or dev ones), less ours (path
-//! packages). For each: its name, version, SPDX expression and repository, then the licence files it ships, or those
-//! at the root of its git checkout when the crate is a folder of a larger repository. A text shipped by several crates
-//! is printed once and referred to after.
+//! the release depend on for that target, through normal dependencies (not build or dev ones, but for the build
+//! dependencies whose files a build script embeds, `EMBEDDED_BUILD`), less ours (path packages). For each: its name,
+//! version, SPDX expression and repository, then the licence files it ships, or those at the root of its git checkout
+//! when the crate is a folder of a larger repository, and the licences of the faces it embeds (`EMBEDDED_LICENCES`). A
+//! text shipped by several crates is printed once and referred to after.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -15,6 +16,18 @@ use serde_json::Value;
 pub fn roots(target: &str) -> &'static [&'static str] {
     if target.starts_with("wasm32") { &["labcraft-web"] } else { &["labcraft", "labcraft-cli"] }
 }
+
+/// The build dependencies whose files the build script of a crate embeds in the binary, as (crate, dependency): they are
+/// reached as a normal dependency is. `craft-ui-contract` deflates egui's default faces into the fonts of `craft-ui`
+/// (`ATTRIBUTION.md`, "Faces that a dependency embeds").
+const EMBEDDED_BUILD: &[(&str, &str)] = &[("craft-ui-contract", "epaint_default_fonts")];
+
+/// The licences of the faces a crate embeds, which no licence file of its folder by name holds: paths in its folder,
+/// whose texts the licences of those faces ask to go with them.
+const EMBEDDED_LICENCES: &[(&str, &[&str])] = &[
+    ("craft-ui-contract", &["fonts/inter/OFL.txt"]),
+    ("epaint_default_fonts", &["fonts/Hack-Regular.txt", "fonts/UFL.txt", "fonts/egui-icons.txt", "fonts/emoji-icon-font-mit-license.txt"]),
+];
 
 pub struct Crate {
     pub name: String,
@@ -29,8 +42,8 @@ pub struct Crate {
     pub git: bool,
 }
 
-/// The crates that `roots` reach through normal dependencies in the resolve of `metadata`, ours left out; sorted by
-/// name and version.
+/// The crates that `roots` reach through normal dependencies in the resolve of `metadata`, and the build dependencies of
+/// `EMBEDDED_BUILD`, ours left out; sorted by name and version.
 pub fn reached(metadata: &Value, roots: &[&str]) -> Result<Vec<Crate>, String> {
     let packages = metadata["packages"].as_array().ok_or("metadata: no packages")?;
     let by_id: BTreeMap<&str, &Value> = packages.iter().filter_map(|p| Some((p["id"].as_str()?, p))).collect();
@@ -47,10 +60,12 @@ pub fn reached(metadata: &Value, roots: &[&str]) -> Result<Vec<Crate>, String> {
         seen.insert(id);
         stack.push(id);
     }
+    let name_of = |id: &str| by_id.get(id).and_then(|package| package["name"].as_str()).unwrap_or_default();
     while let Some(id) = stack.pop() {
         for dep in deps.get(id).and_then(|d| d.as_array()).into_iter().flatten() {
             let normal = dep["dep_kinds"].as_array().is_some_and(|kinds| kinds.iter().any(|k| k["kind"].is_null()));
-            if let (true, Some(pkg)) = (normal, dep["pkg"].as_str())
+            let embedded = EMBEDDED_BUILD.contains(&(name_of(id), name_of(dep["pkg"].as_str().unwrap_or_default())));
+            if let (true, Some(pkg)) = (normal || embedded, dep["pkg"].as_str())
                 && seen.insert(pkg)
             {
                 stack.push(pkg);
@@ -96,8 +111,17 @@ fn licence_files(folder: &Path) -> Vec<PathBuf> {
 }
 
 /// The licence files of a crate: in its folder, or, for a crate of a git checkout that ships none, in the nearest
-/// folder above that has some, up to the root of the checkout.
+/// folder above that has some, up to the root of the checkout; then the licences of the faces it embeds
+/// (`EMBEDDED_LICENCES`), which must be there.
 pub fn files_of(krate: &Crate) -> Vec<PathBuf> {
+    let mut files = shipped(krate);
+    let embedded = EMBEDDED_LICENCES.iter().filter(|(name, _)| *name == krate.name).flat_map(|(_, paths)| paths.iter());
+    files.extend(embedded.map(|path| krate.folder.join(path)));
+    files
+}
+
+/// The licence files a crate ships, by name ([`files_of`]).
+fn shipped(krate: &Crate) -> Vec<PathBuf> {
     let mut folder = krate.folder.as_path();
     loop {
         let files = licence_files(folder);
@@ -237,6 +261,37 @@ mod tests {
         };
         let out = render("t", &[(sibling("d", vec!["D".to_owned()]), vec![]), (sibling("e", vec![]), vec![])]);
         assert!(out.contains("e 1.0.0\nLicence: MIT\nRepository: https://r\n\nThis crate ships no licence file; its licence is the one named above.\nCopyright: the authors of its repository, as d names them: D."), "{out}");
+    }
+
+    #[test]
+    fn the_faces_a_build_script_embeds_are_reached_with_their_licences() {
+        let graph = serde_json::json!({
+            "packages": [
+                {"id": "app", "name": "labcraft", "version": "0.5.0", "source": null, "manifest_path": "/w/apps/labcraft/Cargo.toml"},
+                {"id": "cli", "name": "labcraft-cli", "version": "0.5.0", "source": null, "manifest_path": "/w/apps/labcraft-cli/Cargo.toml"},
+                {"id": "ui", "name": "craft-ui-contract", "version": "0.1.0", "source": "git+https://c#r", "manifest_path": "/g/crates/ui-contract/Cargo.toml"},
+                {"id": "other", "name": "other", "version": "1.0.0", "source": "registry+https://x", "manifest_path": "/r/other/Cargo.toml"},
+                {"id": "fonts", "name": "epaint_default_fonts", "version": "0.37.0", "source": "registry+https://x", "manifest_path": "/r/fonts/Cargo.toml"},
+                {"id": "tool", "name": "tool", "version": "1.0.0", "source": "registry+https://x", "manifest_path": "/r/tool/Cargo.toml"}
+            ],
+            "resolve": {"nodes": [
+                {"id": "app", "deps": [{"pkg": "ui", "dep_kinds": [{"kind": null}]}, {"pkg": "other", "dep_kinds": [{"kind": null}]}]},
+                {"id": "cli", "deps": []},
+                {"id": "ui", "deps": [{"pkg": "fonts", "dep_kinds": [{"kind": "build"}]}]},
+                {"id": "other", "deps": [{"pkg": "tool", "dep_kinds": [{"kind": "build"}]}]},
+                {"id": "fonts", "deps": []},
+                {"id": "tool", "deps": []}
+            ]}
+        });
+        let crates = reached(&graph, roots("x86_64-pc-windows-msvc")).unwrap();
+        let names: Vec<&str> = crates.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(names, ["craft-ui-contract", "epaint_default_fonts", "other"]);
+        let fonts = files_of(&crates[1]);
+        for licence in ["fonts/UFL.txt", "fonts/emoji-icon-font-mit-license.txt", "fonts/Hack-Regular.txt"] {
+            assert!(fonts.contains(&Path::new("/r/fonts").join(licence)), "{licence}: {fonts:?}");
+        }
+        assert!(files_of(&crates[0]).contains(&Path::new("/g/crates/ui-contract").join("fonts/inter/OFL.txt")));
+        assert!(files_of(&crates[2]).is_empty());
     }
 
     #[test]

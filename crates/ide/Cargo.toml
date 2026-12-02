@@ -8,9 +8,17 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+craft-behavior = { workspace = true }
+craft-host = { workspace = true }
 craft-keymap = { workspace = true }
 craft-menu = { workspace = true }
-craft-ui = { workspace = true, features = ["serde"] }
+craft-theme = { workspace = true }
+craft-ui-contract = { workspace = true }
+craft-ui-panels = { workspace = true }
+craft-ui-patterns = { workspace = true }
+craft-ui-shell = { workspace = true }
+craft-ui-widgets = { workspace = true }
+craft-tracked = { workspace = true }
 craft-window = { workspace = true }
 egui = { workspace = true }
 kit-shell = { workspace = true }
@@ -29,7 +37,7 @@ serde_json = { workspace = true }
 default = []
 # The tab of a function detaches into a window of the system (ide.md 9): the desktop app turns it on; the web, which has
 # one window of the browser, floats it in the page.
-native-windows = ["craft-ui/native-windows"]
+native-windows = []
 
 [dev-dependencies]
 egui_kittest = { workspace = true }

@@ -53,7 +53,7 @@ const KIT_WITHOUT_UI: &[&str] = &["kit-text"];
 
 /// Nothing below the interface depends on a UI toolkit (`docs/craft-ecosystem.md`). A name ending in
 /// `*` is a prefix.
-const UI_CRATES: &[&str] = &["egui*", "eframe", "winit", "wgpu*", "rfd", "craft-ui", "craft-window", "craft-keymap"];
+const UI_CRATES: &[&str] = &["egui*", "eframe", "winit", "wgpu*", "rfd", "craft-ui*", "craft-window", "craft-keymap"];
 const FIRST_UI_LAYER: u8 = 7;
 
 fn class(package: &str) -> Option<Class> {
@@ -150,24 +150,41 @@ fn kit(krate: &Crate) -> Vec<String> {
 
 /// egui and eframe are built without their default fonts (architecture 11.5): the canvas and the app install theirs,
 /// each with its line in `ATTRIBUTION.md`. A crate that enables them, through any feature of the graph, would embed
-/// faces that no line names.
+/// faces that no line names. One crate may read `epaint_default_fonts`, from its build script only: `craft-ui-contract`,
+/// which embeds egui's default faces deflated as the fallbacks of `craft-ui`'s fonts, each with its line in
+/// `ATTRIBUTION.md`.
 pub fn default_fonts(metadata: &Value) -> Result<Vec<String>, String> {
     let packages = metadata["packages"].as_array().ok_or("metadata: no packages")?;
+    let name_of = |id: &str| packages.iter().find(|package| package["id"] == id).and_then(|package| package["name"].as_str());
     let mut violations = Vec::new();
-    for package in packages {
-        if package["name"] == "epaint_default_fonts" {
-            violations.push("epaint_default_fonts is in the graph: a crate builds egui, epaint or eframe with `default_fonts`".to_owned());
-        }
-    }
+    let mut read = false;
     for node in metadata["resolve"]["nodes"].as_array().into_iter().flatten() {
         let id = node["id"].as_str().unwrap_or_default();
         let features: Vec<&str> = node["features"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
         if features.contains(&"default_fonts") {
             violations.push(format!("{id}: built with `default_fonts`"));
         }
+        for dependency in node["deps"].as_array().into_iter().flatten() {
+            if name_of(dependency["pkg"].as_str().unwrap_or_default()) != Some("epaint_default_fonts") {
+                continue;
+            }
+            read = true;
+            let kinds: Vec<&str> =
+                dependency["dep_kinds"].as_array().into_iter().flatten().map(|kind| kind["kind"].as_str().unwrap_or("normal")).collect();
+            let build_only = !kinds.is_empty() && kinds.iter().all(|kind| *kind == "build");
+            if name_of(id) != Some(FONTS_READER) || !build_only {
+                violations.push(format!("{id} -> epaint_default_fonts: only the build script of {FONTS_READER} reads egui's default faces"));
+            }
+        }
+    }
+    if !read && packages.iter().any(|package| package["name"] == "epaint_default_fonts") {
+        violations.push("epaint_default_fonts is in the graph: a crate builds egui, epaint or eframe with `default_fonts`".to_owned());
     }
     Ok(violations)
 }
+
+/// The crate whose build script deflates egui's default faces (`default_fonts`).
+const FONTS_READER: &str = "craft-ui-contract";
 
 #[cfg(test)]
 mod tests {
@@ -191,6 +208,30 @@ mod tests {
             "resolve": { "nodes": [{ "id": "egui 0.37", "features": ["default_fonts"] }] }
         });
         assert_eq!(default_fonts(&fonts).map(|found| found.len()), Ok(2));
+    }
+
+    /// The graph of `cargo metadata` where `from` depends on `epaint_default_fonts` as `kind` (`null` for a normal
+    /// dependency).
+    fn reading_the_faces(from: &str, kind: serde_json::Value) -> Value {
+        serde_json::json!({
+            "packages": [{ "id": "a", "name": from }, { "id": "f", "name": "epaint_default_fonts" }],
+            "resolve": { "nodes": [
+                { "id": "a", "features": [], "deps": [{ "name": "epaint_default_fonts", "pkg": "f", "dep_kinds": [{ "kind": kind, "target": null }] }] },
+                { "id": "f", "features": [], "deps": [] }
+            ] }
+        })
+    }
+
+    #[test]
+    fn only_the_build_script_of_craft_ui_contract_reads_the_default_faces() {
+        assert_eq!(default_fonts(&reading_the_faces("craft-ui-contract", "build".into())), Ok(Vec::new()));
+        for (from, kind) in
+            [("craft-ui-contract", serde_json::Value::Null), ("craft-ui-widgets", "build".into()), ("kit-shell", serde_json::Value::Null)]
+        {
+            let found = default_fonts(&reading_the_faces(from, kind.clone())).unwrap_or_default();
+            assert_eq!(found.len(), 1, "{from} as {kind}: {found:?}");
+            assert!(found[0].contains("only the build script of craft-ui-contract"), "{found:?}");
+        }
     }
 
     #[test]
@@ -229,7 +270,9 @@ mod tests {
 
     #[test]
     fn a_ui_toolkit_waits_for_the_ui_layer() {
-        for toolkit in ["egui", "egui_extras", "eframe", "winit", "wgpu", "wgpu-core", "rfd", "craft-ui", "craft-window", "craft-keymap"] {
+        for toolkit in
+            ["egui", "egui_extras", "eframe", "winit", "wgpu", "wgpu-core", "rfd", "craft-ui", "craft-ui-shell", "craft-window", "craft-keymap"]
+        {
             assert_eq!(violations("labcraft-diagram", &[(toolkit, false)]).len(), 1, "{toolkit}");
         }
         assert!(violations("labcraft-editor", &[("egui", false)]).is_empty());

@@ -4,8 +4,9 @@
 
 use std::sync::OnceLock;
 
-use craft_ui::icons::{SvgIconSet, SvgStyle};
 use egui::{Color32, Rect, Response, Sense, Vec2};
+use std::collections::HashMap;
+use std::sync::Arc;
 
 /// An icon of the shell.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -14,10 +15,6 @@ pub enum Icon {
     Undo,
     Redo,
     Close,
-    Minimize,
-    Maximize,
-    /// Two squares, one behind the other: the window is maximized, a click restores it.
-    Restore,
     /// The views of a tab (ide.md 3): two nodes and a wire.
     Diagram,
     /// Lines of text.
@@ -139,13 +136,11 @@ const LUCIDE: &[(&str, &[u8])] = &[
     ("app-window", include_bytes!("../../../assets/icons/lucide/app-window.svg")),
     ("circle-dot", include_bytes!("../../../assets/icons/lucide/circle-dot.svg")),
     ("columns-2", include_bytes!("../../../assets/icons/lucide/columns-2.svg")),
-    ("copy", include_bytes!("../../../assets/icons/lucide/copy.svg")),
     ("eye", include_bytes!("../../../assets/icons/lucide/eye.svg")),
     ("file-code", include_bytes!("../../../assets/icons/lucide/file-code.svg")),
     ("folder", include_bytes!("../../../assets/icons/lucide/folder.svg")),
     ("gauge", include_bytes!("../../../assets/icons/lucide/gauge.svg")),
     ("house", include_bytes!("../../../assets/icons/lucide/house.svg")),
-    ("minus", include_bytes!("../../../assets/icons/lucide/minus.svg")),
     ("moon", include_bytes!("../../../assets/icons/lucide/moon.svg")),
     ("panel-left", include_bytes!("../../../assets/icons/lucide/panel-left.svg")),
     ("panel-right", include_bytes!("../../../assets/icons/lucide/panel-right.svg")),
@@ -173,9 +168,6 @@ impl Icon {
             Icon::Undo => "undo-2",
             Icon::Redo => "redo-2",
             Icon::Close => "x",
-            Icon::Minimize => "minus",
-            Icon::Maximize => "square",
-            Icon::Restore => "copy",
             Icon::Diagram => "workflow",
             Icon::Text => "text",
             Icon::Block => "square-function",
@@ -202,10 +194,29 @@ impl Icon {
     }
 }
 
+/// The SVG of each icon, by its Lucide name, with the URI the image loader keys it by: made once for the life of the
+/// app, so that a paint does not allocate it again.
+type Icons = HashMap<&'static str, (&'static str, Arc<[u8]>)>;
+
 /// The icons, prepared once: white, so that a tint gives each its colour, with a stroke a little thinner than Lucide's 2.
-fn icons() -> &'static SvgIconSet {
-    static ICONS: OnceLock<SvgIconSet> = OnceLock::new();
-    ICONS.get_or_init(|| SvgIconSet::new(LUCIDE, SvgStyle { current_color: "white", stroke_width: Some("1.75") }, "bytes://kit-shell/lucide/", "x"))
+fn icons() -> &'static Icons {
+    static ICONS: OnceLock<Icons> = OnceLock::new();
+    ICONS.get_or_init(|| {
+        LUCIDE
+            .iter()
+            .map(|(name, bytes)| {
+                let text = String::from_utf8_lossy(bytes).replace("currentColor", "white").replace("stroke-width=\"2\"", "stroke-width=\"1.75\"");
+                let uri: &'static str = Box::leak(format!("bytes://kit-shell/lucide/{name}.svg").into_boxed_str());
+                (*name, (uri, Arc::from(text.into_bytes())))
+            })
+            .collect()
+    })
+}
+
+/// The image of the icon named `name`, or of `x` for a name the set does not hold; none if neither is there.
+fn source(name: &str) -> Option<egui::ImageSource<'static>> {
+    let (uri, bytes) = icons().get(name).or_else(|| icons().get("x"))?;
+    Some(egui::ImageSource::Bytes { uri: (*uri).into(), bytes: egui::load::Bytes::Shared(Arc::clone(bytes)) })
 }
 
 /// Installs the loader of the SVG files of the icons on the context: once, before the first icon is drawn.
@@ -215,5 +226,7 @@ pub fn install(ctx: &egui::Context) {
 
 /// Paints `icon` within `rect`, in `colour`.
 pub fn paint(ui: &egui::Ui, rect: Rect, icon: Icon, colour: Color32) {
-    egui::Image::new(icons().source(icon.lucide())).tint(colour).fit_to_exact_size(rect.size()).paint_at(ui, rect);
+    if let Some(source) = source(icon.lucide()) {
+        egui::Image::new(source).tint(colour).fit_to_exact_size(rect.size()).paint_at(ui, rect);
+    }
 }
