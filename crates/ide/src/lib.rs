@@ -381,6 +381,11 @@ pub struct Ide {
     /// The detached functions asked of the session by a gesture on the dock, until it answers: the dock leaves them
     /// where the gesture put them.
     placing: Vec<Placing>,
+    /// A gesture on the dock moved a pane since the order of the tabs of the strip and of the session last agreed: the
+    /// session takes the order of the strip (ide.md 3), else the strip takes the order of the session.
+    dragged: bool,
+    /// The replies of the `view.move_tab` asked of the session to take the order of the strip, until each has come.
+    ordering: Option<Vec<Reply>>,
     /// The detached window to bring to the front.
     raise: Option<Opened>,
     /// The detached windows drawn as windows of the system at the last frame.
@@ -528,6 +533,8 @@ impl Ide {
             focus: None,
             root_focused: true,
             placing: Vec::new(),
+            dragged: false,
+            ordering: None,
             raise: None,
             native: HashSet::new(),
             places_seen: HashMap::new(),
@@ -929,6 +936,7 @@ impl Ide {
             self.take_clips(ui.ctx(), host);
             self.follow_run(host, ui.ctx());
             self.sync_tabs(ui.ctx(), &view);
+            self.sync_order(host, &view);
             self.take_drawing(&view);
             self.callables.refresh(host, view.checks);
             // Asked only while `Run` shows them, after each check, or for a run about to start on a file.
@@ -1787,6 +1795,9 @@ impl Ide {
                 "history.redo" => item_state(self.history.redo.is_some(), None),
                 // The tab of a type shown closes too.
                 "view.close_function" => item_state(shown.is_some() || self.target(view).type_file.is_some(), None),
+                // On the tabs of the window of the project (ide.md 3).
+                "view.close_others" | "view.close_to_the_right" => item_state(view.main.tab().is_some(), None),
+                "view.close_all" => item_state(!view.opened.is_empty(), None),
                 keys::FIT | "view.open_trace" | keys::OPEN_TRACE => item_state(shown.is_some(), None),
                 keys::SELECT_ALL
                 | keys::SELECT_UPSTREAM
@@ -1939,7 +1950,8 @@ impl Ide {
         // The dock reports its gestures as actions, which the window applies below: what they change around them (the
         // start page, the session) is decided before (decision of the owner, 2026-11-16).
         // The menu of a tab has the window's own Close, which goes through the session (`panel_rows`).
-        let config = DockConfig::default().native_windows(cfg!(feature = "native-windows")).close_menu_items(false);
+        // A tab closes by its × and a middle click too (#278).
+        let config = DockConfig::default().native_windows(cfg!(feature = "native-windows")).close_menu_items(false).tab_close_buttons(true);
         let output =
             egui::CentralPanel::default().show(ui, |ui| DockArea::new("Dock", Bind::given(workspace), &specs, &mut content, config).show(ui)).inner;
         let Content { asked, chosen, commands, palette_chosen, .. } = content;
@@ -1948,6 +1960,9 @@ impl Ide {
         // What the gestures on the dock changed: only when there were some.
         let actions: Vec<Action<Pane>> = output.actions.into_iter().chain(output.requested).collect();
         let moved = !actions.is_empty();
+        if actions.iter().any(|action| !matches!(action, Action::Activate { .. })) {
+            self.dragged = true;
+        }
         let before = if moved { self.tabs_in_dock() } else { Vec::new() };
         for action in actions {
             // A tab dragged out of the tabs of the project, into a window of its own.
@@ -2012,6 +2027,99 @@ impl Ide {
     /// The tabs of functions and of types in the dock, docked or floating.
     fn tabs_in_dock(&self) -> Vec<Opened> {
         self.workspace.layout().panels().into_iter().filter_map(Pane::tab).collect()
+    }
+
+    /// The tabs of the window of the project keep one order, the one the user sees (ide.md 3). After a gesture on the
+    /// dock, the session takes the order of the strip, by one `view.move_tab` for a tab dragged; otherwise the strip
+    /// takes the order of the session, a group at a time, and where it cannot (a tab of another group) the session
+    /// takes the order of the strip.
+    fn sync_order(&mut self, host: &dyn Host, view: &Published) {
+        // The moves asked: until each has its answer, and the next snapshot shows them.
+        if let Some(replies) = &mut self.ordering {
+            let mut refused = Vec::new();
+            replies.retain(|reply| match reply.take() {
+                None => true,
+                Some(Ok(_)) => false,
+                Some(Err(error)) => {
+                    refused.push(error.message);
+                    false
+                }
+            });
+            let answered = replies.is_empty();
+            for message in refused {
+                self.say(format!("view.move_tab: {message}"));
+            }
+            if answered {
+                self.ordering = None;
+            }
+            return;
+        }
+        let (docked, session) = self.orders(view);
+        if docked == session {
+            self.dragged = false;
+            return;
+        }
+        if !std::mem::take(&mut self.dragged) {
+            self.strip_follows(&session, view);
+            let (docked, session) = self.orders(view);
+            if docked == session {
+                return;
+            }
+        }
+        // The session takes the order of the strip: the tabs of the strip, in their order, in the places they hold.
+        let mut slots: Vec<usize> = docked.iter().filter_map(|tab| view.opened.iter().position(|open| open == tab)).collect();
+        slots.sort_unstable();
+        let mut asked = view.opened.clone();
+        for (slot, tab) in slots.into_iter().zip(&docked) {
+            if let Some(place) = asked.get_mut(slot) {
+                place.clone_from(tab);
+            }
+        }
+        let replies = moves(&view.opened, &asked).into_iter().map(|(tab, to)| {
+            let mut params = tab.params();
+            if let Value::Object(params) = &mut params {
+                params.insert("to".to_owned(), json!(to));
+            }
+            host.send("view.move_tab", params)
+        });
+        self.ordering = Some(replies.collect());
+    }
+
+    /// The tabs of the window of the project docked, in the order of the strip, and in the order of the session.
+    fn orders(&self, view: &Published) -> (Vec<Opened>, Vec<Opened>) {
+        let layout = self.workspace.layout();
+        let docked: Vec<Opened> = layout
+            .panels()
+            .into_iter()
+            .filter(|pane| !pane::is_floating(layout, pane))
+            .filter_map(Pane::tab)
+            .filter(|tab| view.opened.contains(tab))
+            .collect();
+        let session = view.opened.iter().filter(|tab| docked.contains(tab)).cloned().collect();
+        (docked, session)
+    }
+
+    /// The strip takes the order of the session in each group of tabs whose order differs, and each group keeps the tab
+    /// it showed.
+    fn strip_follows(&mut self, session: &[Opened], view: &Published) {
+        for (group, active) in pane::groups(self.workspace.layout()) {
+            let tabs: Vec<Pane> = session.iter().map(Pane::of).filter(|pane| group.contains(pane)).collect();
+            let now: Vec<&Pane> = group.iter().filter(|pane| tabs.contains(pane)).collect();
+            if now.iter().copied().eq(tabs.iter()) {
+                continue;
+            }
+            for pair in tabs.windows(2).rev() {
+                if let [moved, before] = pair {
+                    let to = craft_behavior::dock::DockPlacement::tab(Some(before.clone()));
+                    let _ = self.dock_apply(Action::move_beside(moved.clone(), before.clone(), to));
+                }
+            }
+            // A move shows the tab moved: the group shows again the tab it showed, the tab of the session when it is there.
+            let shown = view.main.tab().map(|tab| Pane::of(&tab)).filter(|pane| group.contains(pane));
+            if let Some(pane) = shown.or(active) {
+                let _ = self.dock_apply(Action::activate(pane));
+            }
+        }
     }
 
     /// A tab of a file among the tabs of the project, not in a window of its own: where a new tab goes.
@@ -2941,7 +3049,16 @@ impl Ide {
                 };
                 // What the window fills in: the function shown, and the other state of a toggle.
                 let names_tab = matches!(id.as_str(), "view.close_function" | "view.set_view" | "view.detach" | "view.dock" | "view.open_trace");
-                if names_tab && !params.contains_key("function") && !params.contains_key("file") {
+                let unnamed = !params.contains_key("function") && !params.contains_key("file");
+                // Close Others and Close to the Right keep a tab of the window of the project: the one it shows.
+                if matches!(id.as_str(), "view.close_others" | "view.close_to_the_right")
+                    && unnamed
+                    && let Some(tab) = view.main.tab()
+                    && let Value::Object(named) = tab.params()
+                {
+                    params.extend(named);
+                }
+                if names_tab && unnamed {
                     if let Some(function) = &shown {
                         params.insert("function".to_owned(), json!(function));
                     } else if id != "view.open_trace"
@@ -3371,12 +3488,45 @@ impl DockPanels<Pane> for Content<'_> {
     /// The menu of a tab of a function or of a type: detach or dock it, close it (decision of the owner, 2026-11-16).
     fn panel_rows(&mut self, pane: &Pane) -> Vec<PanelRow> {
         let Some(tab) = pane.tab() else { return Vec::new() };
-        let place = if self.view.is_tab_detached(&tab) { "view.dock" } else { "view.detach" };
-        vec![
+        let detached = self.view.is_tab_detached(&tab);
+        let place = if detached { "view.dock" } else { "view.detach" };
+        let mut rows = vec![
             PanelRow::Command(CommandRef::with_params(place, tab.params())),
             PanelRow::Command(CommandRef::with_params("view.close_function", tab.params())),
-        ]
+        ];
+        // The tabs of the detached windows are not among those the others close (ide.md 3).
+        if !detached {
+            rows.extend([
+                PanelRow::Command(CommandRef::with_params("view.close_others", tab.params())),
+                PanelRow::Command(CommandRef::with_params("view.close_to_the_right", tab.params())),
+                PanelRow::Command(CommandRef::new("view.close_all")),
+            ]);
+        }
+        rows
     }
+}
+
+/// The moves that make `now` read as `asked`, each a tab and its place: one when a single tab moved, as a drag does.
+fn moves(now: &[Opened], asked: &[Opened]) -> Vec<(Opened, usize)> {
+    let single = asked.iter().enumerate().find(|(_, tab)| {
+        let without = |order: &[Opened]| order.iter().filter(|other| other != tab).cloned().collect::<Vec<_>>();
+        without(now) == without(asked)
+    });
+    if let Some((to, tab)) = single {
+        return vec![(tab.clone(), to)];
+    }
+    let mut now = now.to_vec();
+    let mut moves = Vec::new();
+    for (to, tab) in asked.iter().enumerate() {
+        if let Some(at) = now.iter().position(|open| open == tab)
+            && at != to
+        {
+            let moved = now.remove(at);
+            now.insert(to, moved);
+            moves.push((tab.clone(), to));
+        }
+    }
+    moves
 }
 
 /// The state of an entry of the menus.
@@ -3411,7 +3561,7 @@ impl PanelSpecs<Pane> for Specs {
     }
 
     fn permissions(&self, pane: &Pane) -> Permissions {
-        pane::permissions_in(pane, self.floating.contains(pane))
+        pane::permissions_drawn(pane, self.floating.contains(pane))
     }
 }
 

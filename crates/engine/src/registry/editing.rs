@@ -236,6 +236,9 @@ const HISTORY_ERRORS: &[&str] =
 /// The largest number of a step that `history.undo` takes, the largest integer that JSON keeps exact.
 const MAX_STEP: u64 = (1 << 53) - 1;
 
+/// The largest place of a tab that `view.move_tab` takes in its schema: the session refuses one past its last tab.
+const MAX_TABS: u64 = MAX_STEP;
+
 const RESULT: &str = "the result of an edit: `step`, `files` and their revisions, `names`, `renamed`, `diagnostics`, `summary`";
 
 pub(super) fn revision() -> Value {
@@ -1494,6 +1497,54 @@ pub(super) fn catalog() -> Vec<Command> {
             object(
                 &[("function", string("The function whose tab is open, or `file`.")), ("file", string("The `.lcf` or the `.lct` of the tab."))],
                 &[],
+            ),
+            WINDOW_ERRORS,
+        ),
+        window(
+            "view.close_others",
+            "Close Other Tabs",
+            "Close the other tabs of the window of the project",
+            "Closes every tab of the window of the project but that of the function, or of the type of `file`, which is shown when the tab shown was closed; the detached windows stay. Returns `{ \"shown\" }`.",
+            object(
+                &[("function", string("The function whose tab is kept, or `file`.")), ("file", string("The `.lcf` or the `.lct` of the tab kept."))],
+                &[],
+            ),
+            WINDOW_ERRORS,
+        ),
+        window(
+            "view.close_to_the_right",
+            "Close Tabs to the Right",
+            "Close the tabs after a tab of the window of the project",
+            "Closes the tabs of the window of the project after that of the function, or of the type of `file`, which is shown when the tab shown was closed; the detached windows stay. Returns `{ \"shown\" }`.",
+            object(
+                &[
+                    ("function", string("The function whose tab ends the tabs kept, or `file`.")),
+                    ("file", string("The `.lcf` or the `.lct` of that tab.")),
+                ],
+                &[],
+            ),
+            WINDOW_ERRORS,
+        ),
+        window(
+            "view.close_all",
+            "Close All Tabs",
+            "Close every tab of the window of the project",
+            "Closes every tab of the window of the project; the start page is shown when a tab was. The detached windows stay. Returns `{ \"shown\" }`.",
+            object(&[], &[]),
+            WINDOW_ERRORS,
+        ),
+        window(
+            "view.move_tab",
+            "Move Tab",
+            "Move a tab of the window of the project to another place among its tabs",
+            "Moves the tab of the function, or of the type of `file`, to the place `to` among the tabs of the window of the project, the first being 0, as a drag of its title does; the tabs between move by one. Returns `{ \"before\" }`, the place it had.",
+            object(
+                &[
+                    ("function", string("The function whose tab moves, or `file`.")),
+                    ("file", string("The `.lcf` or the `.lct` of the tab.")),
+                    ("to", integer("Its new place, 0 for the first; at most the number of tabs less one.", 0, MAX_TABS, None)),
+                ],
+                &["to"],
             ),
             WINDOW_ERRORS,
         ),

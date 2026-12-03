@@ -22,6 +22,7 @@ use crate::params::{self, Params};
 use crate::registry::{self, Command};
 use crate::runs::{Clock, Patient, Runs, Waiter};
 use crate::shipped::Shipped;
+use crate::view::window::{self, Closing};
 use crate::workspace::Workspace;
 use crate::{catalog, files, functions, project, simulations};
 
@@ -461,6 +462,10 @@ impl Session {
             "view.set_state" => crate::view::set_state(self, params),
             "view.open_trace" => crate::view::open_trace(self, params),
             "view.close_function" => crate::view::window::close_function(self, params),
+            "view.close_others" => window::close_tabs(self, params, Closing::Others),
+            "view.close_to_the_right" => window::close_tabs(self, params, Closing::ToTheRight),
+            "view.close_all" => window::close_tabs(self, params, Closing::All),
+            "view.move_tab" => window::move_tab(self, params),
             "view.set_view" => crate::view::window::set_view(self, params),
             "view.set_workspace" => crate::view::window::set_workspace(self, params),
             "view.select" => crate::view::window::select(self, params),

@@ -22,6 +22,10 @@ pub const WINDOW_ONLY: &[&str] = &[
     "view.select",
     "view.set_view",
     "view.close_function",
+    "view.close_others",
+    "view.close_to_the_right",
+    "view.close_all",
+    "view.move_tab",
     "view.detach",
     "view.dock",
     "view.toggle_panel",
@@ -313,25 +317,13 @@ fn shown_now(view: &View) -> Value {
 pub fn close_function(session: &mut Session, params: &Params) -> Result<Value, CommandError> {
     read_again_if_stale(session);
     let view = &mut session.view;
-    // A tab whose function or type went away names nothing of the folder: it is named as it was.
-    let tab = match named(view, params) {
-        Ok(tab) => tab,
-        Err(error) => match (params.str("function"), params.str("file")) {
-            (Some(name), None) => Opened::Function(name.to_owned()),
-            (None, Some(file)) if file.ends_with(".lct") => Opened::Type(file.to_owned()),
-            _ => return Err(error),
-        },
-    };
+    let tab = named_open(view, params)?;
     if view.remove_detached_tab(&tab).is_some() {
         forget_closed(view);
         compose_report(view);
         return Ok(shown_now(view));
     }
-    let Some(at) = view.now.opened.iter().position(|opened| *opened == tab) else {
-        let opened: Vec<&str> = view.now.opened.iter().map(Opened::name).take(10).collect();
-        let part = tab.parameter();
-        return Err(CommandError::of("params.invalid", part, format!("`{}` has no tab open", tab.name())).expecting(&opened));
-    };
+    let at = position_of(view, &tab, "has no tab open")?;
     view.now.opened.remove(at);
     forget_closed(view);
     if view.main.shown.tab().as_ref() == Some(&tab) {
@@ -340,6 +332,96 @@ pub fn close_function(session: &mut Session, params: &Params) -> Result<Value, C
         view.publish();
     }
     Ok(shown_now(view))
+}
+
+/// The tab that a command that closes it names: as [`named`], but a tab whose function or type went away names nothing
+/// of the folder, and is named as it was.
+fn named_open(view: &View, params: &Params) -> Result<Opened, CommandError> {
+    named(view, params).or_else(|error| match (params.str("function"), params.str("file")) {
+        (Some(name), None) => Ok(Opened::Function(name.to_owned())),
+        (None, Some(file)) if file.ends_with(".lct") => Ok(Opened::Type(file.to_owned())),
+        _ => Err(error),
+    })
+}
+
+/// Where the tab is among the tabs of the window of the project; else `params.invalid`, `` `NAME` `` followed by
+/// `missing`, with the tabs open.
+fn position_of(view: &View, tab: &Opened, missing: &str) -> Result<usize, CommandError> {
+    view.now.opened.iter().position(|opened| opened == tab).ok_or_else(|| {
+        let opened: Vec<&str> = view.now.opened.iter().map(Opened::name).take(10).collect();
+        CommandError::of("params.invalid", tab.parameter(), format!("`{}` {missing}", tab.name())).expecting(&opened)
+    })
+}
+
+/// The tabs that `view.close_others`, `view.close_to_the_right` and `view.close_all` close, among the tabs of the
+/// window of the project (ide.md 3).
+#[derive(Clone, Copy)]
+pub enum Closing {
+    /// All but the tab named.
+    Others,
+    /// Those after the tab named.
+    ToTheRight,
+    /// All of them.
+    All,
+}
+
+/// `view.close_others`, `view.close_to_the_right` and `view.close_all`: close tabs of the window of the project as
+/// `view.close_function` closes one; the tabs of the detached windows are not among them (ide.md 3). When the tab shown
+/// is closed, the tab named is shown, or the start page after `view.close_all`. Returns `{ "shown" }`.
+pub fn close_tabs(session: &mut Session, params: &Params, closing: Closing) -> Result<Value, CommandError> {
+    read_again_if_stale(session);
+    let view = &mut session.view;
+    let named_at = |view: &View| -> Result<(Opened, usize), CommandError> {
+        let tab = named_open(view, params)?;
+        let at = position_of(view, &tab, "has no tab among the tabs of the window of the project")?;
+        Ok((tab, at))
+    };
+    let (kept, retained) = match closing {
+        Closing::All => (None, Vec::new()),
+        Closing::Others => {
+            let (tab, _) = named_at(view)?;
+            (Some(tab.clone()), vec![tab])
+        }
+        Closing::ToTheRight => {
+            let (tab, at) = named_at(view)?;
+            (Some(tab), view.now.opened.iter().take(at + 1).cloned().collect())
+        }
+    };
+    let shown = view.main.shown.tab();
+    let shown_closed = shown.as_ref().is_some_and(|shown| view.now.opened.contains(shown) && !retained.contains(shown));
+    view.now.opened = retained;
+    forget_closed(view);
+    if shown_closed {
+        match &kept {
+            Some(tab) => choose_tab(view, tab),
+            None => view.main = Window::default(),
+        }
+        draw(view, &Which::Main, false);
+    } else {
+        view.publish();
+    }
+    Ok(shown_now(view))
+}
+
+/// `view.move_tab`: moves a tab of the window of the project to the place `to` among its tabs, the first being 0, as the
+/// user drags it there (ide.md 3); the tabs between move by one. The tab shown stays shown. Returns `{ "before" }`, the
+/// place it had.
+pub fn move_tab(session: &mut Session, params: &Params) -> Result<Value, CommandError> {
+    read_again_if_stale(session);
+    let view = &mut session.view;
+    let tab = named_open(view, params)?;
+    let at = position_of(view, &tab, "has no tab among the tabs of the window of the project")?;
+    let last = view.now.opened.len().saturating_sub(1);
+    let to =
+        params.u64("to").and_then(|to| usize::try_from(to).ok()).filter(|to| *to <= last).ok_or_else(|| {
+            CommandError::of("params.invalid", "to", format!("the window of the project has {} tabs: `to` is 0 to {last}", last + 1))
+        })?;
+    if to != at {
+        let moved = view.now.opened.remove(at);
+        view.now.opened.insert(to, moved);
+        view.publish();
+    }
+    Ok(json!({ "before": at }))
 }
 
 /// `view.detach`: moves the tab of a function or of a type into a window of its own (ide.md 9). The tab shown takes its

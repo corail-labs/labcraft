@@ -525,6 +525,130 @@ fn a_tab_detaches_into_a_floating_window_and_docks_back() {
     assert!(layout.layout().floating.is_empty(), "no floating window is left");
 }
 
+/// The tab of a function, by its title in the tab strip.
+fn tab_centre(harness: &Harness<'_, State>, title: &str) -> egui::Pos2 {
+    use egui_kittest::kittest::NodeT as _;
+    harness
+        .query_all_by_label(title)
+        .find(|node| node.accesskit_node().role() == egui::accesskit::Role::Tab)
+        .unwrap_or_else(|| panic!("no tab {title}"))
+        .rect()
+        .center()
+}
+
+/// A tab closes by its ×, by a middle click on its title, and by the items of its menu (ide.md 3, #278); the panels
+/// have no ×. Each goes through the session, as `view.close_function` and its kin say.
+#[test]
+fn a_tab_closes_by_its_cross_a_middle_click_and_its_menu() {
+    let opened = |harness: &Harness<'_, State>| harness.state().host.snapshot().view.opened.clone();
+    let mut harness = harness(fake());
+    run_in_palette(&mut harness, "view.show_function {\"function\": \"helper\"}");
+    run_in_palette(&mut harness, "view.show_function {\"function\": \"broken\"}");
+    steps(&mut harness, 4);
+    assert_eq!(opened(&harness), ["main", "helper", "broken"]);
+    assert!(harness.query_by_label("Close main").is_some(), "a tab has a ×");
+    for panel in ["Project", "Inspector", "Problems"] {
+        assert!(harness.query_by_label(&format!("Close {panel}")).is_none(), "the panel {panel} has none");
+    }
+    shot(&mut harness, "tab-close");
+    // The × of a tab not shown: the tab shown stays.
+    click_role(&mut harness, "Close helper", egui::accesskit::Role::Button);
+    steps(&mut harness, 3);
+    assert_eq!(opened(&harness), ["main", "broken"]);
+    assert_eq!(harness.state().host.snapshot().view.main.function.as_deref(), Some("broken"));
+    // A middle click on the title of the tab shown: the one before it is shown.
+    let at = tab_centre(&harness, "broken");
+    click_with(&mut harness, at, egui::PointerButton::Middle, Modifiers::NONE);
+    assert_eq!(opened(&harness), ["main"]);
+    assert_eq!(harness.state().host.snapshot().view.main.function.as_deref(), Some("main"));
+    // Close Others from the menu of a tab, a right click on its title.
+    run_in_palette(&mut harness, "view.show_function {\"function\": \"helper\"}");
+    run_in_palette(&mut harness, "view.show_function {\"function\": \"broken\"}");
+    steps(&mut harness, 4);
+    let at = tab_centre(&harness, "helper");
+    click_with(&mut harness, at, egui::PointerButton::Secondary, Modifiers::NONE);
+    for item in ["Close to the Right", "Close All"] {
+        assert!(harness.query_by_label(item).is_some(), "the menu has {item}");
+    }
+    let item = harness.get_by_label("Close Others").rect().center();
+    click_at(&mut harness, item, Modifiers::NONE);
+    steps(&mut harness, 3);
+    assert_eq!(opened(&harness), ["helper"]);
+    assert_eq!(harness.state().host.snapshot().view.main.function.as_deref(), Some("helper"));
+}
+
+/// The titles of the tabs of functions on the strip, left to right.
+fn strip(harness: &Harness<'_, State>, functions: &[&str]) -> Vec<String> {
+    use egui_kittest::kittest::NodeT as _;
+    let mut tabs: Vec<(f32, String)> = functions
+        .iter()
+        .filter_map(|title| {
+            let tab = harness.query_all_by_label(title).find(|node| node.accesskit_node().role() == egui::accesskit::Role::Tab)?;
+            Some((tab.rect().center().x, (*title).to_owned()))
+        })
+        .collect();
+    tabs.sort_by(|a, b| a.0.total_cmp(&b.0));
+    tabs.into_iter().map(|(_, title)| title).collect()
+}
+
+/// The title of the tab the strip shows, among the tabs of functions.
+fn shown_tab(harness: &Harness<'_, State>) -> String {
+    use egui_kittest::kittest::NodeT as _;
+    harness
+        .query_all_by_role(egui::accesskit::Role::Tab)
+        .find(|node| {
+            node.accesskit_node().is_selected() == Some(true)
+                && ["main", "helper", "broken", "other"].contains(&node.accesskit_node().label().as_deref().unwrap_or(""))
+        })
+        .and_then(|node| node.accesskit_node().label())
+        .unwrap_or_default()
+}
+
+/// The order of the tabs is the one the user sees (ide.md 3): a preview takes the place of the preview before it on the
+/// strip as in the session, a tab dragged along the strip moves in the session, and Close to the Right closes what is
+/// on the right of the tab on the strip.
+#[test]
+fn the_tabs_keep_the_order_of_the_strip_and_close_to_the_right_follows_it() {
+    let names = ["main", "helper", "broken", "other"];
+    let other = HELPER.replace("helper", "other");
+    let mut harness = harness(fake_with(&[("/p/other.lcf", other.as_str())]));
+    let opened = |harness: &Harness<'_, State>| harness.state().host.snapshot().view.opened.clone();
+    // `helper` in preview, then `broken` kept, then `other` in preview, in the place of `helper`.
+    run_in_palette(&mut harness, "view.show_function {\"function\": \"helper\", \"preview\": true}");
+    run_in_palette(&mut harness, "view.show_function {\"function\": \"broken\"}");
+    run_in_palette(&mut harness, "view.show_function {\"function\": \"other\", \"preview\": true}");
+    steps(&mut harness, 4);
+    assert_eq!(opened(&harness), ["main", "other", "broken"]);
+    assert_eq!(strip(&harness, &names), ["main", "other", "broken"], "the strip shows the order of the session");
+    assert_eq!(harness.state().host.snapshot().view.main.function.as_deref(), Some("other"));
+    assert_eq!(shown_tab(&harness), "other", "the strip shows the tab the session shows");
+    // `main` dragged to the right of `broken`: the session follows, by one move.
+    harness.state().host.sent.borrow_mut().clear();
+    let (from, to) = (tab_centre(&harness, "main"), tab_centre(&harness, "broken") + egui::vec2(30.0, 0.0));
+    drag_from(&mut harness, from, to);
+    steps(&mut harness, 4);
+    assert_eq!(strip(&harness, &names), ["other", "broken", "main"]);
+    assert_eq!(opened(&harness), ["other", "broken", "main"], "the session takes the order of the strip");
+    let moves: Vec<Value> =
+        harness.state().host.sent.borrow().iter().filter(|(id, _)| id == "view.move_tab").map(|(_, params)| params.clone()).collect();
+    assert_eq!(moves, [json!({ "function": "main", "to": 2 })]);
+    // Moved by the session, from the command palette: the strip follows.
+    run_in_palette(&mut harness, "view.move_tab {\"function\": \"main\", \"to\": 0}");
+    steps(&mut harness, 4);
+    assert_eq!(strip(&harness, &names), ["main", "other", "broken"]);
+    assert_eq!(opened(&harness), ["main", "other", "broken"]);
+    run_in_palette(&mut harness, "view.move_tab {\"function\": \"main\", \"to\": 2}");
+    steps(&mut harness, 4);
+    // Close to the Right of `other` closes `broken` and `main`, on its right.
+    let at = tab_centre(&harness, "other");
+    click_with(&mut harness, at, egui::PointerButton::Secondary, Modifiers::NONE);
+    let item = harness.get_by_label("Close to the Right").rect().center();
+    click_at(&mut harness, item, Modifiers::NONE);
+    steps(&mut harness, 3);
+    assert_eq!(opened(&harness), ["other"]);
+    assert_eq!(strip(&harness, &names), ["other"]);
+}
+
 /// `view.reset_layout` docks every detached tab again (commands.md 6.7), and no floating window is left.
 #[test]
 fn reset_layout_docks_the_detached_tabs() {
@@ -675,12 +799,17 @@ fn twice(x: f64, k: f64 = 2.0) -> (y: f64) {
 
 /// A press and a release of the primary button at `at`, with `modifiers`.
 fn click_at(harness: &mut Harness<'_, State>, at: egui::Pos2, modifiers: egui::Modifiers) {
+    click_with(harness, at, egui::PointerButton::Primary, modifiers);
+}
+
+/// A press and release of `button` at `at`, with `modifiers` held.
+fn click_with(harness: &mut Harness<'_, State>, at: egui::Pos2, button: egui::PointerButton, modifiers: egui::Modifiers) {
     let events = &mut harness.input_mut().events;
     events.push(egui::Event::ModifiersChanged(modifiers));
     events.push(egui::Event::PointerMoved(at));
-    events.push(egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed: true, modifiers });
+    events.push(egui::Event::PointerButton { pos: at, button, pressed: true, modifiers });
     steps(harness, 1);
-    harness.input_mut().events.push(egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed: false, modifiers });
+    harness.input_mut().events.push(egui::Event::PointerButton { pos: at, button, pressed: false, modifiers });
     steps(harness, 1);
     harness.input_mut().events.push(egui::Event::ModifiersChanged(egui::Modifiers::NONE));
     steps(harness, 3);

@@ -246,6 +246,10 @@ pub fn keymap(platform: Platform) -> Keymap {
         bindable(CommandRef::new("project.new"), "New project…", &["Cmd+N"]),
         bindable(CommandRef::new("project.open"), "Open folder…", &["Cmd+O"]),
         bindable(CommandRef::new("view.close_function"), "Close the tab", &["Cmd+W"]),
+        // The menu of a tab (ide.md 3), without keys.
+        bindable(CommandRef::new("view.close_others"), "Close Others", &[]),
+        bindable(CommandRef::new("view.close_to_the_right"), "Close to the Right", &[]),
+        bindable(CommandRef::new("view.close_all"), "Close All", &[]),
         bindable(CommandRef::new("history.undo"), "Undo", &["Cmd+Z"]),
         bindable(CommandRef::new("history.redo"), "Redo", &["Cmd+Y", "Cmd+Shift+Z"]),
         bindable(CommandRef::new(FIT), "Fit", &["Cmd+0"]),
@@ -510,7 +514,14 @@ mod tests {
     fn the_rows_of_the_menu_of_a_tab_are_commands_of_the_window() {
         let (catalog, _) = runtime_catalog(&keymap(Platform::Windows), &menus(false, false, true), &[], 1);
         let catalog = catalog.expect("the catalog of the window");
-        for (id, label) in [("view.detach", "Detach"), ("view.dock", "Dock"), ("view.close_function", "Close the tab")] {
+        for (id, label) in [
+            ("view.detach", "Detach"),
+            ("view.dock", "Dock"),
+            ("view.close_function", "Close the tab"),
+            ("view.close_others", "Close Others"),
+            ("view.close_to_the_right", "Close to the Right"),
+            ("view.close_all", "Close All"),
+        ] {
             let def = catalog.defs().iter().find(|def| def.command.id == id);
             assert_eq!(def.map(|def| def.label.as_str()), Some(label), "{id}");
         }

@@ -87,7 +87,8 @@ impl Pane {
     }
 }
 
-/// Every pane can move, float and close; a panel closed is hidden, and `View` brings it back where it was.
+/// Every pane can move, float and close; a panel closed is hidden, and `View` brings it back where it was. The dock
+/// draws a docked panel without a × ([`permissions_drawn`]).
 pub fn permissions(_pane: &Pane) -> Permissions {
     Permissions::default()
 }
@@ -96,6 +97,32 @@ pub fn permissions(_pane: &Pane) -> Permissions {
 /// holds one function, and a function never joins a window of panels (ide.md 9; decision of the owner, 2026-11-16).
 pub fn permissions_in(pane: &Pane, floating: bool) -> Permissions {
     if floating { permissions(pane).accepts_tabs(false).accepts_splits(false) } else { permissions(pane) }
+}
+
+/// The permissions the dock draws a pane with: as [`permissions_in`], but a docked panel shows no ×, and a middle click
+/// does not close it (#278), as the tab of a function or a type does; a floating one closes with its window. The window
+/// applies the dock's actions with [`permissions_in`], where a panel stays closable: `View` hides it with them.
+pub fn permissions_drawn(pane: &Pane, floating: bool) -> Permissions {
+    let permissions = permissions_in(pane, floating);
+    if pane.is_tab() || floating { permissions } else { permissions.closable(false) }
+}
+
+/// The groups of tabs of the split tree, in the order they read: the panes of each, in their order, and the pane it shows.
+/// The tabs of the functions are among them; a pane docked in a column of a side is not.
+pub fn groups(layout: &Layout<Pane>) -> Vec<(Vec<Pane>, Option<Pane>)> {
+    let mut groups = Vec::new();
+    let mut visit: Vec<&Node<Pane>> = layout.root.iter().collect();
+    while let Some(node) = visit.pop() {
+        match node {
+            Node::Split { first, second, .. } => {
+                visit.push(second);
+                visit.push(first);
+            }
+            Node::Tabs { panels, active, .. } => groups.push((panels.clone(), panels.get(*active).cloned())),
+            _ => {}
+        }
+    }
+    groups
 }
 
 /// The panes in a floating window of the layout.

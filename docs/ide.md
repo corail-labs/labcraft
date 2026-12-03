@@ -175,8 +175,18 @@ user edits it or double-clicks its title. Preview tabs are a setting of the user
 - **Keys are shown for the platform**: ⇧⌘P on macOS, Ctrl+Shift+P elsewhere, in the menus, the command palette and
   the tooltips, from the one description of the keys (`craft-keymap`; notation 2.6, Cmd for Ctrl and Option for Alt).
 
-Close is `view.close_function` ([commands.md](commands.md) 6.7). Close Others, Close to the Right, Close All, Back,
-Forward and the choice of a part of the breadcrumbs are added to 6.7 as commands when they are built.
+Close is `view.close_function`, Close Others `view.close_others`, Close to the Right `view.close_to_the_right`, Close
+All `view.close_all` ([commands.md](commands.md) 6.7). Back, Forward and the choice of a part of the breadcrumbs are
+added to 6.7 as commands when they are built.
+
+**The × of a tab** (#278): a tab of a function or of a type has a × that closes it, as Ctrl+W does; a middle click on
+its title closes it too. A docked panel has none: `View` hides it. A panel in a floating window keeps one, as its
+window does.
+
+**The order of the tabs** is the order the user sees: a tab opened goes last, a preview takes the place of the
+preview before it, and a tab dragged along the strip moves there (`view.move_tab`). With the tabs split in two groups,
+the order reads the first group, then the second; a tab opened goes last of the group it opens in, and a tab keeps its
+group when a command moves it. "To the right" and "the next tab" follow this order.
 
 **The tab of a type** (#360) shows the `.lct` of one type, named after the type, in the view `Text` alone: no
 `Diagram`, no `Block`, no split. It opens as a function opens: from its line in `Project` (a single click as a preview,

@@ -1408,6 +1408,64 @@ fn a_tab_picked_gives_way_to_the_arm_the_run_took_when_another_trace_arrives() {
     assert_eq!(session.view().main.arms.get(&structure), Some(&0), "a new trace: the arm the run took");
 }
 
+/// Close Others, Close to the Right, Close All and a tab moved (ide.md 3, commands.md 6.7): the tabs of the window of the
+/// project; the tab named is shown when the tab shown went; a detached window stays. Expected values worked out by hand
+/// from commands.md 6.7.
+#[test]
+fn close_others_to_the_right_and_all_and_move_tab_keep_the_tabs_of_the_window_of_the_project() {
+    let (mut session, counting) = session();
+    for name in ["b", "c", "d"] {
+        counting.memory.put(format!("/p/{name}.lcf"), MAIN.replace("double", name));
+    }
+    session.with_window();
+    ok(&mut session, "view.open", json!({ "folder": "." }));
+    let open_all = |session: &mut Session| {
+        for name in ["b", "c", "d", "double"] {
+            ok(session, "view.show_function", json!({ "function": name }));
+        }
+    };
+    open_all(&mut session);
+    assert_eq!(session.view().opened, ["b", "c", "d", "double"]);
+    // Others: `c` stays, and is shown since `double`, shown, went.
+    assert_eq!(ok(&mut session, "view.close_others", json!({ "function": "c" })), json!({ "shown": "c" }));
+    assert_eq!(session.view().opened, ["c"]);
+    // All: the start page.
+    assert_eq!(ok(&mut session, "view.close_all", json!({})), json!({ "shown": null }));
+    assert!(session.view().opened.is_empty());
+    // To the right of `c`, with `b` shown: `b` stays shown.
+    open_all(&mut session);
+    ok(&mut session, "view.show_function", json!({ "function": "b" }));
+    assert_eq!(ok(&mut session, "view.close_to_the_right", json!({ "function": "c" })), json!({ "shown": "b" }));
+    assert_eq!(session.view().opened, ["b", "c"]);
+    // To the right of `b`, with `c` shown: `b` is shown.
+    ok(&mut session, "view.show_function", json!({ "function": "c" }));
+    assert_eq!(ok(&mut session, "view.close_to_the_right", json!({ "function": "b" })), json!({ "shown": "b" }));
+    assert_eq!(session.view().opened, ["b"]);
+    // A detached window is not among them.
+    ok(&mut session, "view.show_function", json!({ "function": "d" }));
+    ok(&mut session, "view.detach", json!({ "function": "d" }));
+    assert_eq!(error(&mut session, "view.close_others", json!({ "function": "d" })).code, "params.invalid");
+    assert_eq!(ok(&mut session, "view.close_all", json!({})), json!({ "shown": null }));
+    assert!(session.view().opened.is_empty() && session.view().main.drawing.is_none());
+    assert!(session.view().is_detached("d"));
+    assert_eq!(error(&mut session, "view.close_to_the_right", json!({ "function": "b" })).code, "params.invalid");
+    // A tab moved: the tabs between move by one, the tab shown stays shown; a place past the last tab is refused.
+    open_all(&mut session);
+    assert_eq!(session.view().opened, ["b", "c", "double"]);
+    assert_eq!(ok(&mut session, "view.move_tab", json!({ "function": "double", "to": 0 })), json!({ "before": 2 }));
+    assert_eq!(session.view().opened, ["double", "b", "c"]);
+    assert_eq!(session.view().main.function.as_deref(), Some("double"));
+    assert_eq!(ok(&mut session, "view.move_tab", json!({ "function": "b", "to": 2 })), json!({ "before": 1 }));
+    assert_eq!(session.view().opened, ["double", "c", "b"]);
+    assert_eq!(error(&mut session, "view.move_tab", json!({ "function": "b", "to": 3 })).code, "params.invalid");
+    assert_eq!(error(&mut session, "view.move_tab", json!({ "function": "d", "to": 0 })).code, "params.invalid", "detached");
+    // An attached agent: the window's alone.
+    let agent = crate::Author::Agent("claude".to_owned());
+    for id in ["view.close_others", "view.close_to_the_right", "view.close_all", "view.move_tab"] {
+        assert_eq!(session.execute_as(&agent, id, &json!({})).unwrap_err().code, "agent.not_allowed", "{id}");
+    }
+}
+
 /// The commands of the window (commands.md 6.7, "The window"): enabled only in a session that a window shows; the view
 /// of a tab, the preview, closing a tab, the selection and the workspace, in what `view.get_state` returns.
 #[test]
