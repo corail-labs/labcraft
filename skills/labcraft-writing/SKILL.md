@@ -5,7 +5,7 @@ description: Use when writing or changing a LabCraft program (a function in a .l
 
 # Writing a LabCraft program
 
-LabCraft is a graphical dataflow language for test benches. Its programs are text files, and the text is the
+LabCraft is a graphical dataflow language. Its programs are text files, and the text is the
 diagram that the user sees: each line is a node, each name is a wire. Write it so that the drawing reads well:
 one step per line, names that say what a wire carries.
 

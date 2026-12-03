@@ -89,7 +89,7 @@ pub(crate) fn result_of(outcome: Result<Json, CommandError>) -> Json {
 pub(crate) fn instructions(tools: &[Tool]) -> String {
     let guide = if tools.iter().any(|tool| tool.command.id == "guide.read") { "`guide_read` once, " } else { "" };
     format!(
-        "LabCraft is a graphical dataflow language for test benches; its programs are text files. A library is a folder: \
+        "LabCraft is a graphical dataflow language; its programs are text files. A library is a folder: \
          one function per `.lcf` file, one type per `.lct` file, each file named after what it declares. Loop: {guide}\
          `functions_list` to see what you can call, `project_describe` to see the files and the simulation files, \
          `file_write` (it checks the library and returns the diagnostics), fix until the report has no error, then \

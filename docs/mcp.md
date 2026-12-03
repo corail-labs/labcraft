@@ -146,7 +146,7 @@ labcraft-cli mcp [--project DIR] [--lib-path DIR]... [--max-report N] [--max-fil
 
 **Instructions** of the server, given to the client at `initialize` (the text, *proposed*):
 
-> LabCraft is a graphical dataflow language for test benches; its programs are text files. A library is
+> LabCraft is a graphical dataflow language; its programs are text files. A library is
 > a folder: one function per `.lcf` file, one type per `.lct` file, each file named after what it
 > declares. Loop: `guide_read` once, `functions_list` to see what you can call, `project_describe` to see
 > the files and the simulation files, `file_write` (it checks the library and returns the diagnostics),
