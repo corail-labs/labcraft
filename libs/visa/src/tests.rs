@@ -1093,6 +1093,19 @@ fn route_of(driver: &mut Driver, resource: &str) -> Routed {
     (route, now)
 }
 
+#[test]
+fn a_name_that_visa_does_not_open_names_the_serial_form_with_n() {
+    // `ASRL3::INSTR` in the help text read like a literal name rather than the shape it is: the serial form
+    // takes a number, so the message says `ASRL<n>::INSTR`.
+    for resource in ["hello", "GPIB0::5::INSTR"] {
+        let NativeOutcome::Fail { message, .. } = crate::resolve::route(resource, false) else {
+            panic!("{resource}: expected a failure");
+        };
+        assert!(message.contains("ASRL<n>::INSTR"), "{resource}: {message}");
+        assert!(!message.contains("ASRL3::INSTR"), "{resource}: {message}");
+    }
+}
+
 const NOT_FOUND: Failed = ("visa.resource_not_found", -1_073_807_343);
 const UNSUPPORTED: Failed = ("io.unsupported", 0);
 

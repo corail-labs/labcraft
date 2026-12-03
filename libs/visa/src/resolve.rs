@@ -31,13 +31,13 @@ pub(crate) fn route(resource: &str, simulated: bool) -> NativeOutcome {
         Some(Some(VisaTarget::Serial(port))) => variant(SERIAL, Value::string(port)),
         Some(None) if visa_later(resource) => {
             return unsupported(&format!(
-                "`{}`: this form of VISA name (GPIB, USB, VXI-11, HiSLIP) comes later; `visa` opens `TCPIP0::HOST::PORT::SOCKET`, `ASRL3::INSTR` and `ASRL/dev/ttyUSB0::INSTR`",
+                "`{}`: this form of VISA name (GPIB, USB, VXI-11, HiSLIP) comes later; `visa` opens `TCPIP0::HOST::PORT::SOCKET`, `ASRL<n>::INSTR` and `ASRL/dev/ttyUSB0::INSTR`",
                 shown(resource)
             ));
         }
         Some(None) => {
             return resource_not_found(format!(
-                "`{}` is no resource name that `visa` opens: `SIM::NAME`, `TCPIP0::HOST::PORT::SOCKET`, `ASRL3::INSTR` (`n` from 1) or `ASRL/dev/ttyUSB0::INSTR`",
+                "`{}` is no resource name that `visa` opens: `SIM::NAME`, `TCPIP0::HOST::PORT::SOCKET`, `ASRL<n>::INSTR` (`n` from 1) or `ASRL/dev/ttyUSB0::INSTR`",
                 shown(resource)
             ));
         }
