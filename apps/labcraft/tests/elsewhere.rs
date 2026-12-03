@@ -336,7 +336,14 @@ fn leave_it_everywhere_or_no_answer_leaves_the_agent_headless_with_the_note() {
         assert_eq!(refused["isError"], true, "{case}: {refused}");
         assert_eq!(refused["structuredContent"]["error"]["code"], "command.not_enabled", "{case}: {refused}");
         let message = refused["structuredContent"]["error"]["message"].as_str().unwrap().to_owned();
-        assert!(message.contains("stayed headless") && message.contains(&labcraft_cli::setup::plain(&scratch.folder("thread"))), "{message}");
+        assert!(message.contains("stayed headless"), "{message}");
+        // The message is bounded (`labcraft_types::MAX_TEXT`, cut at a character and ending with `…`), so with a long
+        // temporary folder the path it names is cut too: what it keeps is a start of the path, and the test checks that
+        // part, not the whole path (issue 481).
+        let folder = labcraft_cli::setup::plain(&scratch.folder("thread"));
+        let named = message.split("stayed headless on `").nth(1).and_then(|rest| rest.split('`').next()).unwrap_or_default();
+        let kept = named.strip_suffix('…').unwrap_or(named);
+        assert!(!kept.is_empty() && folder.starts_with(kept), "the message names `{named}`, not a start of `{folder}`: {message}");
         assert_eq!(mcp.end(), ExitCode::SUCCESS);
         for window in [window_a, window_b] {
             until_unasked(&window, case);
