@@ -33,7 +33,8 @@ fn file.delete(path: string, err: error = none) -> (err: error)
   permissions; a file the system does not let be written is `file.denied`, and stays as it was. A crash can leave such
   a hidden file (decision of the owner, 2026-11-29).
 - **`append_text`** and **`append_bytes`** add at the end, creating the file if it does not exist: a log of results
-  line by line. Each call adds all its text or nothing: on a failure, the file is cut back to its length before, or
+  line by line. The text goes in as it is given: no end of line is added, so a line ends with the `\n` that the program
+  puts in it. Each call adds all its text or nothing: on a failure, the file is cut back to its length before, or
   removed when the call made it (decision of the owner, 2026-11-29).
 - **`exists`** says whether the path is there, and whether it is a folder. It does not fail on a path that is not
   there; it fails on one it may not read. It follows a link: one that leads nowhere is not there, `false, false`

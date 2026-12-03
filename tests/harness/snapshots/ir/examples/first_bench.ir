@@ -1,0 +1,18 @@
+fn first_bench(host: string = "10.0.0.7", port: u16 = 502, unit: u8 = 1, supply: string = "ASRL3::INSTR", path: string = "results.txt") -> (registers: [u16], identity: string, measured: f64, err: error)
+  region (host, port, unit, supply, path) -> (registers, identity, measured, err)
+    0 registers, err13 = call modbus_tcp.read_from(host, port, unit, 0, 2, none)  runs
+    1 session, err2 = call visa.open(supply, 2000000000 ns, none)  runs
+    2 session2, err3 = call visa.set_serial(session, 9600, 8, serial.Parity.None, serial.StopBits.Two, serial.Flow.DtrDsr, true, true, err2)  runs  holds session
+    3 session3, err4 = call visa.write(session2, "SYST:REM", err3)  runs  holds session2
+    4 identity, session5, err5 = call visa.query(session3, "*IDN?", err4)  runs  holds session3
+    5 session4, err6 = call visa.write(session5, "VOLT 5", err5)  runs  holds session5
+    6 session6, err8 = call visa.write(session4, "OUTP ON", err6)  runs  holds session4
+    7 err7 = primitive time.wait(500000000 ns, err8)  skip(err: 1)
+    8 session7, measured, err9 = call scpi.query_f64(session6, "MEAS:VOLT?", err7)  runs  holds session6
+    9 session8, err11 = call visa.write(session7, "OUTP OFF", err9)  runs  holds session7
+    10 err10 = call visa.close(session8, err11)  runs  holds session8
+    11 err12 = primitive errors.merge(err10, err13)
+    12 text = primitive string.format(registers, measured, template "{registers} {measured:.4}")
+    13 text2 = primitive string.concat(text, "\n")
+    14 err = native file.append_text(path, text2, err12)  skip(err: 2)
+    15 #write_line: native console.write_line(text)

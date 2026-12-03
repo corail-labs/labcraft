@@ -1,8 +1,8 @@
 # Real I/O (M4)
 
 *Specification of the theme M4 for release 0.5.0, decided with the owner on 2026-11-19; `visa` written in LabCraft
-over the transports, 2026-11-24 and 2026-11-26. State: built in part, as the page of each library says; the rest
-specified, not built.
+over the transports, 2026-11-24 and 2026-11-26. State: implemented for 0.5.0 (tag `v0.5.0`), except what section 11
+leaves for later.
 A value marked (proposed) is a starting point, settled when the Rust is written. The goal and the place of the theme are
 in [outline.md](outline.md) (M4) and [roadmap.md](roadmap.md) ("Releases", 0.5.0).*
 

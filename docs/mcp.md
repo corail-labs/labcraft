@@ -1,7 +1,9 @@
 # The MCP server
 
-*Last updated: 2026-11-19. Status: milestone M0b: implemented in `labcraft-mcp` and `labcraft-cli mcp` (step 9a),
-with `guide_read` and the skills of [skills/](../skills/README.md) it serves (step 9b).*
+*Last updated: 2026-12-03. Status: milestone M0b: implemented in `labcraft-mcp` and `labcraft-cli mcp` (step 9a),
+with `guide_read` and the skills of [skills/](../skills/README.md) it serves (step 9b); the server attached to the
+window and `mcp setup` for 0.4.0 (tag `v0.4.0`); what an agent may reach of real hardware and files (section 6,
+[io.md](io.md) 4 and 5) for 0.5.0 (tag `v0.5.0`).*
 
 `labcraft-cli mcp` lets an agent write, check, run and fix LabCraft programs on its own (D-18). It is a
 thin layer over the commands of [commands.md](commands.md): each tool is one command, with its

@@ -1,0 +1,39 @@
+labcraft 1
+
+use array
+use console
+use errors
+use file
+use modbus_tcp
+use scpi
+use serial
+use string
+use time
+use visa
+
+/// The first real bench: reads two holding registers from a Modbus TCP server, sets a power supply on a serial port
+/// to 5 V and measures it, and appends one line of both to `path`, only when both devices answered.
+fn first_bench(
+    host: string = "10.0.0.7",
+    port: u16 = 502,
+    unit: u8 = 1,
+    supply: string = "ASRL3::INSTR",
+    path: string = "results.txt",
+) -> (registers: [u16], identity: string, measured: f64, err: error) {
+    registers, err13 = modbus_tcp.read_from(host, port, unit, count: 2)
+    session, err2 = visa.open(supply)
+    session2, err3 = visa.set_serial(session, stop_bits: serial.StopBits.Two, err: err2, flow: serial.Flow.DtrDsr)
+    session3, err4 = visa.write(session2, "SYST:REM", err: err3)
+    identity, session5, err5 = visa.query(session3, "*IDN?", err: err4)
+    session4, err6 = visa.write(session5, "VOLT 5", err: err5)
+    session6, err8 = visa.write(session4, command: "OUTP ON", err: err6)
+    err7 = time.wait(500 ms, err8)
+    session7, measured, err9 = scpi.query_f64(session6, "MEAS:VOLT?", err: err7)
+    session8, err11 = visa.write(session7, "OUTP OFF", err: err9)
+    err10 = visa.close(session8, err11)
+    err12 = errors.merge(err10, err13)
+    text = string.format("{registers} {measured:.4}", registers: registers, measured: measured)
+    text2 = string.concat(text, "\n")
+    err = file.append_text(path, text2, err12)
+    #write_line: console.write_line(text)
+}

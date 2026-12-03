@@ -5,8 +5,8 @@
 
 *From release 0.5.0 (M4, [docs/io.md](../../docs/io.md)), implemented by `visa.sim`: an instrument may have a real
 name; `*OPC?`, `*ESR?` and `*STB?`; `faults.hang_ms`; an answer read as bytes and a command written as bytes, which
-`visa.read_bytes` and `visa.write_bytes` will reach once `visa` is written in LabCraft. Each is marked "(0.5.0)" where
-it is written. The simulator is then the sub-library `visa.sim`, which `visa`, written in LabCraft, calls for every
+`visa.read_bytes` and `visa.write_bytes` reach, `visa` being written in LabCraft. Each is marked "(0.5.0)" where
+it is written. The simulator is the sub-library `visa.sim`, which `visa`, written in LabCraft, calls for every
 name under `--sim` ([README](README.md), "Where a name goes" and "Simulation: `visa.sim`"); the format of the file, how
 an instrument answers and the times do not change, each write staying one command. A call on a session that was
 closed gives `io.closed`, as a real session does, and `close` of a closed session succeeds (section 6).*
