@@ -23,13 +23,15 @@ const AT_ONCE: Duration = Duration::from_millis(1);
 
 /// The category of an error of the open (`libs/serial/README.md`, `open`), from its kind alone, so that it is the same on
 /// every system: a port that does not exist is not found; one open elsewhere, which Windows says as access denied, or that
-/// the system will not give (no right to it on Linux), is busy; a setting the system refuses is an invalid argument; a
-/// timeout is `io.timeout`; any other error, such as a name that is no port (a file that is not a terminal), is not found.
+/// the system will not give (no right to it on Linux), is busy; a setting the system refuses is an invalid argument, and so
+/// is the `Other` of `serial2`, which it gives only for settings (outside Windows, when the system set something else than
+/// asked, which it reads back); a timeout is `io.timeout`; any other error, such as a name that is no port (a file that is
+/// not a terminal), is not found.
 pub(crate) fn open_category(kind: ErrorKind) -> &'static str {
     match kind {
         ErrorKind::NotFound => PORT_NOT_FOUND,
         ErrorKind::PermissionDenied | ErrorKind::ResourceBusy => PORT_BUSY,
-        ErrorKind::InvalidInput | ErrorKind::InvalidData | ErrorKind::Unsupported => INVALID_ARGUMENT,
+        ErrorKind::InvalidInput | ErrorKind::InvalidData | ErrorKind::Unsupported | ErrorKind::Other => INVALID_ARGUMENT,
         ErrorKind::TimedOut | ErrorKind::WouldBlock => TIMEOUT,
         _ => PORT_NOT_FOUND,
     }
@@ -43,7 +45,8 @@ fn open_error(error: &std::io::Error, endpoint: &str) -> Failure {
     } else {
         ""
     };
-    Failure { category: open_category(error.kind()), code: code(error), message: format!("{endpoint}: {error}{hint}") }
+    let refused = if error.kind() == ErrorKind::Other { "the system refuses these settings: " } else { "" };
+    Failure { category: open_category(error.kind()), code: code(error), message: format!("{endpoint}: {refused}{error}{hint}") }
 }
 
 /// The ports the system has (`libs/serial/README.md`, `list`): their names, as an endpoint writes them (`COM3`), sorted in

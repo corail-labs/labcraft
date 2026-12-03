@@ -532,14 +532,17 @@ fn a_name_compares_by_its_form() {
 #[test]
 fn the_category_of_a_real_error_of_the_open() {
     // Decision of the coordinator (issue #234, point 7): not found, busy or access denied (Windows gives a second open as
-    // access denied, io.md 11), a setting the system refuses, a timeout; any other error is not found.
+    // access denied, io.md 11), a setting the system refuses, a timeout; any other error is not found. The `Other` of
+    // `serial2` is a refused setting (#390): it gives it only for settings, such as the ones the system set otherwise.
     use crate::real::open_category;
     assert_eq!(open_category(ErrorKind::NotFound), "serial.port_not_found");
     assert_eq!(open_category(ErrorKind::PermissionDenied), "serial.port_busy");
     assert_eq!(open_category(ErrorKind::ResourceBusy), "serial.port_busy");
     assert_eq!(open_category(ErrorKind::InvalidInput), "io.invalid_argument");
     assert_eq!(open_category(ErrorKind::TimedOut), "io.timeout");
-    assert_eq!(open_category(ErrorKind::Other), "serial.port_not_found");
+    assert_eq!(open_category(ErrorKind::Other), "io.invalid_argument");
+    assert_eq!(open_category(ErrorKind::BrokenPipe), "serial.port_not_found");
+    assert_eq!(open_category(ErrorKind::Interrupted), "serial.port_not_found");
 }
 
 #[test]
