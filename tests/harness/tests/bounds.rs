@@ -76,6 +76,15 @@ impl Tool {
 /// `check` of another name, which it must pay once, not again for the drawing (spec A.1).
 const LOADED: &[&str] = &["chain-of-calls-named-like-a-primitive"];
 
+/// The cases whose drawing must be refused, and with which code: a case named `drawn-` must draw each of its functions,
+/// and a case listed here must be refused, so that a case cannot pass for a fast one by ending on another refusal.
+const REFUSED: &[(&str, &str)] = &[("template-over-the-budget-of-terminals", "LC7002")];
+
+/// The code that the drawing of `name` must be refused with, if any.
+fn refused_code(name: &str) -> Option<&'static str> {
+    REFUSED.iter().find(|(case, _)| *case == name).map(|(_, code)| *code)
+}
+
 /// A folder to check, as its files.
 type Folder = Vec<(String, Vec<u8>)>;
 
@@ -220,6 +229,14 @@ const CASES: &[Case] = &[
         diagram: false,
         seconds: LIBRARY_SECONDS,
         codes: Some((&[], &[])),
+    },
+    Case {
+        name: "template-over-the-budget-of-terminals",
+        folders: template_over_the_budget_of_terminals,
+        fmt: true,
+        diagram: true,
+        seconds: SECONDS,
+        codes: Some((&[], &["LC2106"])),
     },
     Case { name: "drawn-chain-of-20000-nodes", folders: drawn_chain, fmt: false, diagram: true, seconds: SECONDS, codes: None },
     Case {
@@ -517,12 +534,23 @@ fn every_case_stays_within_the_bounds() {
                 }
             }
             let (seconds, peak, codes) = measure;
-            if let (Some((fmt, check)), false) = (case.codes, command == Tool::Diagram) {
-                let expected = if command == Tool::Fmt { fmt } else { check };
-                let expected: BTreeSet<String> = expected.iter().map(|code| (*code).to_owned()).collect();
-                if codes != expected {
-                    over.push(format!("{} {}: codes {codes:?}, expected {expected:?}", case.name, command.name()));
-                }
+            // The codes a case must end with: what `fmt` and `check` report, and, for the drawing of a case of `REFUSED`,
+            // those of `check` and the code it is refused with.
+            let expected: Option<BTreeSet<String>> = match command {
+                Tool::Fmt => case.codes.map(|(fmt, _)| fmt.iter().map(|code| (*code).to_owned()).collect()),
+                Tool::Check => case.codes.map(|(_, check)| check.iter().map(|code| (*code).to_owned()).collect()),
+                Tool::Diagram => refused_code(case.name).map(|code| {
+                    let mut expected: BTreeSet<String> =
+                        case.codes.map(|(_, check)| check.iter().map(|code| (*code).to_owned()).collect()).unwrap_or_default();
+                    expected.insert(code.to_owned());
+                    expected
+                }),
+                Tool::Load | Tool::Run | Tool::Trace => None,
+            };
+            if let Some(expected) = expected
+                && codes != expected
+            {
+                over.push(format!("{} {}: codes {codes:?}, expected {expected:?}", case.name, command.name()));
             }
             let shown = peak.map_or_else(|| "-".to_owned(), |bytes| (bytes / (1024 * 1024)).to_string());
             let listed: Vec<&str> = codes.iter().map(String::as_str).collect();
@@ -634,13 +662,15 @@ fn one_case() {
         _ => Tool::Check,
     };
     let folders = (case.folders)();
-    // A case built for the drawing must draw each of its functions, or it would pass for a fast one.
+    // A case built for the drawing must draw each of its functions, or it would pass for a fast one; a case of `REFUSED`
+    // must be refused, with its code.
     let drawn = name.starts_with("drawn-");
+    let refused = refused_code(name);
     let (slowest, codes) = std::thread::Builder::new()
         .stack_size(STACK_SIZE)
         .spawn(move || {
             let mut codes = BTreeSet::new();
-            let slowest = folders.into_iter().map(|folder| work(folder, command, drawn, &mut codes)).max().unwrap_or_default();
+            let slowest = folders.into_iter().map(|folder| work(folder, command, drawn, refused, &mut codes)).max().unwrap_or_default();
             (slowest, codes)
         })
         .unwrap()
@@ -652,7 +682,7 @@ fn one_case() {
 
 /// What the program does on one folder, as far as the crates go.
 #[expect(clippy::disallowed_methods, reason = "a native test, never built for WASM, where the clock traps")]
-fn work(folder: Folder, command: Tool, drawn: bool, codes: &mut BTreeSet<&'static str>) -> Duration {
+fn work(folder: Folder, command: Tool, drawn: bool, refused: Option<&'static str>, codes: &mut BTreeSet<&'static str>) -> Duration {
     let limits = Limits::default();
     let start = Instant::now();
     match command {
@@ -689,8 +719,21 @@ fn work(folder: Folder, command: Tool, drawn: bool, codes: &mut BTreeSet<&'stati
                     match draw(&checked, index, &names, &view, &DiagramLimits::default()) {
                         Drawn::Drawing(drawing) => {
                             std::hint::black_box(svg(&drawing, Theme::Both));
+                            assert!(
+                                refused.is_none() || !matches!(file.file.decl, Decl::Function(_)),
+                                "{} is drawn, and must be refused with {refused:?}",
+                                file.shown
+                            );
                         }
-                        Drawn::NotDrawn(_) => assert!(!drawn || !matches!(file.file.decl, Decl::Function(_)), "{} is not drawn", file.shown),
+                        Drawn::NotDrawn(diagnostics) => {
+                            if let Some(code) = refused {
+                                let reported: BTreeSet<&str> = diagnostics.iter().map(|diagnostic| diagnostic.code().as_str()).collect();
+                                assert!(reported.contains(code), "{} is refused with {reported:?}, and must be refused with {code}", file.shown);
+                                codes.insert(code);
+                            } else {
+                                assert!(!drawn || !matches!(file.file.decl, Decl::Function(_)), "{} is not drawn", file.shown);
+                            }
+                        }
                     }
                 }
                 longest = longest.max(start.elapsed());
@@ -1178,6 +1221,15 @@ fn library_of_100000_files() -> Vec<Folder> {
 const DRAWN: usize = 19_990;
 
 /// A chain of nodes, one per column.
+/// One `string.format` whose template holds one field more than the budget of terminals of the default drawing (five for
+/// each of `--max-diagram-nodes`, so 100,000), and no argument: `check` reports one `LC2106` for the fields with no
+/// argument, and the drawing stops at the budget with `LC7002`.
+fn template_over_the_budget_of_terminals() -> Vec<Folder> {
+    let budget = DiagramLimits::DEFAULT_NODES * 5;
+    let fields: String = (0..=budget).map(|field| format!("{{f{field}}} ")).collect();
+    alone("f.lcf", format!("labcraft 1\n\nuse string\n\nfn f() -> (t: string) {{\n    t = string.format(\"{fields}\")\n}}\n"))
+}
+
 fn drawn_chain() -> Vec<Folder> {
     let lines: String = (1..DRAWN).map(|k| format!("    v{k} = core.add(v{}, 1.0)\n", k - 1)).collect();
     alone("f.lcf", format!("{HEAD}fn f() -> () {{\n    v0 = core.neg(1.0)\n{lines}}}\n"))
