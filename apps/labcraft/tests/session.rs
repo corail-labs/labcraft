@@ -9,11 +9,14 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use labcraft::session::{Handle, Opening, Session};
-use labcraft_ide::Host;
+use labcraft_ide::{Heard, Host, RunOn, Running};
 use serde_json::{Value, json};
 
 mod common;
 use common::{Folder, ONE, TWO};
+
+/// A run of the window with two outputs: an `error` with nothing in it, and a `string`.
+const TEXTS: &str = "labcraft 1\n\nfn main() -> (err: error, s: string) {\n    err = none\n    s = \"hi\"\n}\n";
 
 const BROKEN: &str = "labcraft 1\n\nuse core\n\nfn main(x: f64) -> (y: f64) {\n    y = core.add(nowhere, 1.0)\n}\n";
 
@@ -323,6 +326,30 @@ fn a_new_run_shows_its_values_within_a_second_and_a_trace_draws_nothing_again() 
     // Looked at every second; a loaded runner may take longer.
     assert!(start.elapsed() < Duration::from_millis(2500), "{:?}", start.elapsed());
     assert_eq!(session.snapshot().view.main.drawing_generation, drawn, "a trace is no program file");
+}
+
+/// Review of #493: the panel of a run shows the text that the engine keeps for each output, the one `labcraft-cli run`
+/// writes (cli.md 6.7): an `error` with nothing in it is `none`, and a `string` is a constant of the language, between
+/// quotes. Both are read from the engine through the session, which keeps them for the window, and not worked out again
+/// in the window. The first line of the outcome carries the time of the run, which this test does not check.
+#[test]
+#[expect(clippy::disallowed_methods, reason = "a native test, never built for WASM, where the clock traps")]
+fn a_run_of_the_window_shows_the_texts_the_engine_kept() {
+    let folder = Folder::new(&[("main.lcf", TEXTS)]);
+    let session = spawn(&folder.0, Vec::new(), None, false);
+    let mut running = Running::start(&session, "main", 0.0, false, &RunOn::NoSimulation);
+    let start = Instant::now();
+    let said = loop {
+        match running.follow(&session, start.elapsed().as_secs_f64()) {
+            Heard::Ended(outcome) => break outcome.said,
+            Heard::Going => std::thread::sleep(Duration::from_millis(5)),
+            Heard::Failed(message) => panic!("the run failed: {message}"),
+        }
+        assert!(start.elapsed() < Duration::from_secs(30), "the run never ended");
+    };
+    let mut lines = said.lines();
+    assert!(lines.next().is_some_and(|first| first.starts_with("Ended")), "{said}");
+    assert_eq!(lines.collect::<Vec<&str>>(), ["err = none", "s = \"hi\""], "{said}");
 }
 
 /// The test above bounds the time to see a new run: it runs last and alone (`.config/nextest.toml`).

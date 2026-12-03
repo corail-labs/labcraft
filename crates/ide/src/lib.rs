@@ -76,9 +76,9 @@ mod types;
 mod values;
 
 pub use console::{Console, RunTab};
-pub use host::{Host, LastStep, Reply, Snapshot};
+pub use host::{Host, LastStep, Reply, Snapshot, Texts};
 pub use pane::Pane;
-pub use running::RunOn;
+pub use running::{Heard, Outcome, RunOn, Running};
 
 /// What the window keeps for the user (ide.md 1: the layout is the user's), which the app stores: the keys of the store
 /// of the user (commands.md 9.7), and the state of the window.

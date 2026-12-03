@@ -327,13 +327,10 @@ impl Host for Handle {
         true
     }
 
-    fn output_texts(&self, run: &str) -> Vec<Option<String>> {
-        let (sender, reply) = mpsc::channel();
-        if self.sender.send(Message::OutputTexts(run.to_owned(), sender)).is_err() {
-            return Vec::new();
-        }
-        // The session answers at once, unless it is busy with a command: then the panel keeps the JSON form.
-        reply.recv_timeout(Duration::from_secs(1)).unwrap_or_default()
+    fn output_texts(&self, run: &str) -> labcraft_ide::Texts {
+        let (sender, texts) = labcraft_ide::Texts::channel();
+        let _ = self.sender.send(Message::OutputTexts(run.to_owned(), sender));
+        texts
     }
 }
 

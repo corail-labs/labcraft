@@ -91,6 +91,35 @@ impl Reply {
     }
 }
 
+/// The text of each output of a run, asked when the run ends and taken at a later frame, as the result of a command is:
+/// the window never waits on its session (architecture 12.7).
+pub struct Texts(Receiver<Vec<Option<String>>>);
+
+impl Texts {
+    /// A request, and the sender that answers it.
+    pub fn channel() -> (Sender<Vec<Option<String>>>, Texts) {
+        let (sender, receiver) = mpsc::channel();
+        (sender, Texts(receiver))
+    }
+
+    /// Texts already there, as a session that runs nothing gives none (the page of `labcraft-web`, D-22).
+    pub fn ready(texts: Vec<Option<String>>) -> Texts {
+        let (sender, answered) = Texts::channel();
+        let _ = sender.send(texts);
+        answered
+    }
+
+    /// The texts, once they come.
+    pub fn take(&self) -> Option<Vec<Option<String>>> {
+        match self.0.try_recv() {
+            Ok(texts) => Some(texts),
+            Err(TryRecvError::Empty) => None,
+            // The session went before it answered: no text, and the panel keeps the JSON form of each value.
+            Err(TryRecvError::Disconnected) => Some(Vec::new()),
+        }
+    }
+}
+
 /// A session, as the window reaches it.
 pub trait Host {
     /// Sends a command, signed by the window; its result comes on the reply.
@@ -118,10 +147,10 @@ pub trait Host {
 
     /// The text of each output of a run that ended, in the order of its signature, as the language writes a constant
     /// (cli.md 6.7): the same text the command line writes, so that the panel shows what it shows. `None` for an output
-    /// that has no text, which holds a session or a function; empty where the session runs nothing (the page of
+    /// that has no text, which holds a session or a function; none at all where the session runs nothing (the page of
     /// `labcraft-web`, D-22).
-    fn output_texts(&self, run: &str) -> Vec<Option<String>> {
+    fn output_texts(&self, run: &str) -> Texts {
         let _ = run;
-        Vec::new()
+        Texts::ready(Vec::new())
     }
 }
