@@ -258,7 +258,7 @@ The view of each tab, and its split, are view state (spec 11): kept for the user
 mode, the name of each on hover); then, apart, the run of the function: `Run` (F5), which runs it with `run.start` and
 follows the run to its end, and `Stop` (Shift+F5), `run.abort`; one run at a time, as the session has (commands.md 4).
 `Run` gives no arguments yet: it is greyed for a function with an input that has no default, its hover naming the
-input (`LC8103`, cli.md 6.6). The `Run` panel says the run going, how it ended and its outputs. `Record values`, a toggle kept in the settings of the
+input (`LC8103`, cli.md 6.6), and for a function declared `extern`, which has no body to run (`LC8113`, cli.md 6.6). The `Run` panel says the run going, how it ended and its outputs. `Record values`, a toggle kept in the settings of the
 user and off by default, makes a run write its trace (`trace: file`, commands.md 6.4), whose values show on the wires
 (notation 6.1); off, a run writes none. `Pause`, `Breakpoint` and `Watch` follow, planned (M5, section 6).
 Then the actions on the function shown: `Fit` in M1 step 1, then arranging, detaching (section 9) and the tools of

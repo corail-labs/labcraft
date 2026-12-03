@@ -801,6 +801,63 @@ fn twice(x: f64, k: f64 = 2.0) -> (y: f64) {
     assert!(harness.query_by_label_contains("`x` has no default value").is_some(), "said in the window");
 }
 
+/// The `Listed` of `function`, as the window lists the folder.
+fn listed_in(harness: &Harness<'_, State>, function: &str) -> Option<labcraft_engine::view::Listed> {
+    harness.state().host.snapshot().view.functions.iter().find(|listed| listed.function == function).cloned()
+}
+
+#[test]
+fn run_is_greyed_for_an_extern_function() {
+    let mut harness = harness(fake());
+    // An external function has no body (spec 4.1): a run starts only at a function written in LabCraft (`LC8113`).
+    let external = "labcraft 1
+
+extern rust(crate: \"labcraft-visa\", function: \"write\")
+fn write(timeout: duration = 2 s, err: error = none) -> (err: error)
+";
+    harness.state().host.session.borrow_mut().execute("file.write", &json!({ "path": "write.lcf", "text": external })).unwrap();
+    run_in_palette(&mut harness, "view.show_function {\"function\": \"write\"}");
+    steps(&mut harness, 4);
+    assert_eq!(listed_in(&harness, "write").map(|listed| listed.external), Some(true), "the mark of an external function");
+    // F5 starts no run, and says why (the hover of the greyed Run says the same).
+    harness.key_press(Key::F5);
+    steps(&mut harness, 4);
+    let status = harness.state().host.session.borrow_mut().execute("run.status", &json!({}));
+    assert!(matches!(&status, Err(error) if error.code == "run.unknown"), "no run started: {status:?}");
+    assert!(!harness.state().host.sent.borrow().iter().any(|(id, _)| id == "run.start"), "no run is asked for");
+    assert!(harness.query_by_label_contains("is an extern function").is_some(), "said in the window");
+}
+
+#[test]
+fn run_is_live_for_a_function_written_beside_an_extern_one() {
+    let mut harness = harness(fake());
+    let external = "labcraft 1
+
+extern rust(crate: \"labcraft-visa\", function: \"write\")
+fn write(timeout: duration = 2 s, err: error = none) -> (err: error)
+";
+    // No input, so no reason but the one this test rules out could refuse its run.
+    let doubled = "labcraft 1
+
+use core
+
+fn doubled() -> (y: f64) {
+    y = core.mul(2.0, 2.0)
+}
+";
+    harness.state().host.session.borrow_mut().execute("file.write", &json!({ "path": "write.lcf", "text": external })).unwrap();
+    harness.state().host.session.borrow_mut().execute("file.write", &json!({ "path": "doubled.lcf", "text": doubled })).unwrap();
+    run_in_palette(&mut harness, "view.show_function {\"function\": \"doubled\"}");
+    steps(&mut harness, 4);
+    assert_eq!(listed_in(&harness, "write").map(|listed| listed.external), Some(true), "the mark of the external function beside it");
+    assert_eq!(listed_in(&harness, "doubled").map(|listed| listed.external), Some(false), "written in LabCraft");
+    // F5 asks for the run: the reason of the external function is not the reason of this one.
+    harness.key_press(Key::F5);
+    steps(&mut harness, 4);
+    let asked = harness.state().host.sent.borrow().iter().any(|(id, params)| id == "run.start" && params["function"] == json!("doubled"));
+    assert!(asked, "the run of `doubled` is asked for");
+}
+
 /// A press and a release of the primary button at `at`, with `modifiers`.
 fn click_at(harness: &mut Harness<'_, State>, at: egui::Pos2, modifiers: egui::Modifiers) {
     click_with(harness, at, egui::PointerButton::Primary, modifiers);

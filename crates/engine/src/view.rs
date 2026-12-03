@@ -14,6 +14,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use labcraft_check::DeclaredFunction;
 use labcraft_diagram::style::{self, Style};
 use labcraft_diagram::{Choice, DiagramLimits, Drawing, Judged, Overlay, ViewState};
 use labcraft_trace::Trace;
@@ -58,6 +59,8 @@ pub struct Listed {
     pub warnings: u64,
     /// Its inputs with no default, in their order: a run started with no argument cannot give them (`LC8103`).
     pub needs: Vec<String>,
+    /// Declared `extern` (spec 4.1): it has no body, so no run starts at it (`LC8113`).
+    pub external: bool,
 }
 
 /// A type of the folder, as the tree of the window lists it.
@@ -1290,6 +1293,16 @@ fn needs(loaded: &Loaded, files: &HashMap<&str, usize>, function: &Function) -> 
         .unwrap_or_default()
 }
 
+/// Whether `function` is declared `extern` (spec 4.1): it has no body, so no run starts at it (`LC8113`).
+fn external(loaded: &Loaded, files: &HashMap<&str, usize>, function: &Function) -> bool {
+    let Some(checked) = loaded.checked.as_ref() else { return false };
+    let library =
+        files.get(function.shown.as_str()).and_then(|index| checked.files.get(*index)).and_then(|file| checked.libraries.get(file.library as usize));
+    let declared: Option<&DeclaredFunction> =
+        function.name.rsplit('.').next().and_then(|name| loaded.names.find(name)).and_then(|name| library?.functions.get(&name));
+    declared.is_some_and(|declared| declared.external)
+}
+
 /// The types of the folder, by their file: those the check read, and each other `.lct` of the folder.
 fn listed_types(loaded: &Loaded) -> Vec<ListedType> {
     let mut found: Vec<ListedType> = loaded
@@ -1334,6 +1347,7 @@ fn listed(loaded: &Loaded) -> Vec<Listed> {
                 errors: counts.errors,
                 warnings: counts.warnings,
                 needs: needs(loaded, &files, function),
+                external: external(loaded, &files, function),
             }
         })
         .collect()

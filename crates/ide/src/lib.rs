@@ -1854,6 +1854,12 @@ impl Ide {
             return Err(format!("Run: here, {why}"));
         }
         let Some(function) = function else { return Err("Run: no function shown".to_owned()) };
+        // An external function has no body (spec 4.1): a run starts only at a function written in LabCraft (`LC8113`).
+        if let Some(listed) = view.functions.iter().find(|listed| listed.function == function)
+            && listed.external
+        {
+            return Err(format!("Run: {function} is an extern function; a run starts only at a function written in LabCraft (LC8113)"));
+        }
         // Arguments cannot be given from the window yet: a function that needs one would be refused (`LC8103`).
         if let Some(listed) = view.functions.iter().find(|listed| listed.function == function)
             && !listed.needs.is_empty()

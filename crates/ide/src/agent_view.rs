@@ -203,6 +203,7 @@ mod tests {
             errors: 0,
             warnings: 0,
             needs: Vec::new(),
+            external: false,
         };
         Published {
             functions: vec![listed("a"), listed("b"), listed("c")],

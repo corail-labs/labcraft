@@ -1180,7 +1180,7 @@ mod tests {
     use super::*;
 
     fn listed(function: &str, file: &str) -> Listed {
-        Listed { function: function.to_owned(), file: file.to_owned(), drawable: true, errors: 0, warnings: 0, needs: Vec::new() }
+        Listed { function: function.to_owned(), file: file.to_owned(), drawable: true, errors: 0, warnings: 0, needs: Vec::new(), external: false }
     }
 
     #[test]
