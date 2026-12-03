@@ -124,9 +124,11 @@ ci` runs the checks of the Rust code.
 1. Every change goes through a pull request, the maintainers' too, linked to its issue (above; a maintainer links one when there is one). Keep it to one topic
    and fill the template: what you checked, with the commands and their output; the `checks` workflow must be green.
    `cargo xtask setup` installs what `cargo xtask ci` needs. GitHub requires only its job `checks`, so that a
-   broken nightly or runner can never block `main`, but a red job `windows`, a red `fuzz` workflow or a red
-   `release` workflow also stops the merge unless a maintainer decides otherwise for that pull request
-   ([fuzz/README.md](fuzz/README.md)).
+   broken nightly or runner can never block `main`, but a red job `windows`, a red `fuzz` workflow, a red
+   `release` workflow or a red `pr-body` workflow also stops the merge unless a maintainer decides otherwise for that
+   pull request ([fuzz/README.md](fuzz/README.md)). `pr-body` reads the description: every box of the checklist of
+   the template must be there, its text kept (a note may follow it), and the boxes of D-23 and of the licences
+   ticked; it runs again when you edit the description.
 2. Pull requests are squash-merged: the title becomes the commit on `main`, so give it a short
    English subject line.
 3. Saying that an AI agent helped is accepted, not required: a `Co-Authored-By:` trailer is fine, and so is

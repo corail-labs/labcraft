@@ -1,0 +1,49 @@
+name: pr-body
+
+# The description of a pull request keeps every box of the checklist of the template, and ticks the two of the clean
+# room (`cargo xtask pr-body`, xtask/src/pr_body.rs). Its own workflow, so that an edit of the description runs this
+# check alone, not the whole of `checks`.
+#
+# `synchronize`, since a push may change the template; `edited` also fires for an edit of the title, and the job still
+# runs then: a skipped run would stand on the commit in place of a red one.
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions:
+  contents: read
+
+# A newer event of a pull request replaces its older run.
+concurrency:
+  group: pr-body-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pr-body:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # The same as the job `lint` of `checks`, whose cache this job restores: the key of the cache hashes them.
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: rustup toolchain install --no-self-update
+      # The cache that the job `lint` saves on main, which holds the dependencies of xtask built (rust-cache leaves out
+      # the crates of the workspace); this job never saves one, since it runs on pull requests only. A miss only
+      # builds them again.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: lint
+          save-if: false
+      # The description is text that anyone writes: it comes through the environment into a file, and never into the
+      # script, where `${{ }}` would let it run as shell. A pull request opened without a description has none.
+      - name: The checklist of the description
+        env:
+          BODY: ${{ github.event.pull_request.body }}
+        run: |
+          printf '%s\n' "$BODY" > "$RUNNER_TEMP/description.md"
+          cargo xtask pr-body "$RUNNER_TEMP/description.md"
