@@ -11,7 +11,7 @@ use crate::places::{Slot, args_mut, operand, operand_mut};
 use crate::refs::{InputName, Part};
 use crate::scope;
 use crate::wire::{End, add_arg, add_field, call_args, forget_wire, format_call, input_name, judge_types, occupied, resolve_end, statement_node};
-use crate::{EditError, Judge, cut};
+use crate::{EditError, Edited, Judge, cut};
 
 /// The values of the function that an operand reads: a wire, `p.volts` included (spec 11). A constant reads none; a
 /// variant such as `Verdict.Pass` names a type, not a value.
@@ -36,6 +36,7 @@ fn forget_read(edit: &mut Edit, judge: &dyn Judge, statement: &labcraft_graph::S
 }
 
 /// `input.set_constant`.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn set(
     edit: &mut Edit,
     judge: &dyn Judge,
@@ -44,6 +45,7 @@ pub(crate) fn set(
     value: &str,
     replace: bool,
     accept_mismatch: bool,
+    edited: &mut Edited,
 ) -> Result<(), EditError> {
     if value.trim() == "?" {
         return Err(EditError::invalid("value", "a constant is never `?`: `input.clear_constant` is what leaves a hole"));
@@ -73,6 +75,8 @@ pub(crate) fn set(
                 let read = values_read(&function, held);
                 forget_read(edit, judge, statement, *slot, &read);
             }
+            // A library that the constant names comes in with it (commands.md 9.2), once what the input held is forgotten.
+            crate::imports::import_operand(edit, judge, &constant, None, edited)?;
             let function_mut = edit.body_function_mut()?;
             let place = scope::statement_mut(function_mut, loc).and_then(|statement| operand_mut(statement, *slot));
             let Some(place) = place else { return Err(EditError::internal("a place that went")) };
@@ -82,15 +86,23 @@ pub(crate) fn set(
             let statement = scope::statement(&function, loc).cloned().ok_or_else(|| EditError::internal("a node that went"))?;
             let callable =
                 callee(edit, judge, &statement).ok_or_else(|| EditError::internal("a parameter of a call that the check does not know"))?;
+            crate::imports::import_operand(edit, judge, &constant, None, edited)?;
             add_arg(edit, loc, &callable, *param, variadic.is_some(), constant)?;
         }
-        End::Field { loc, field } => add_field(edit, loc, field, constant)?,
-        End::Next { loc, carry } => crate::wire::add_next(edit, loc, *carry, constant)?,
+        End::Field { loc, field } => {
+            crate::imports::import_operand(edit, judge, &constant, None, edited)?;
+            add_field(edit, loc, field, constant)?;
+        }
+        End::Next { loc, carry } => {
+            crate::imports::import_operand(edit, judge, &constant, None, edited)?;
+            crate::wire::add_next(edit, loc, *carry, constant)?;
+        }
         End::NextBound { loc, carry } => {
             if !replace {
                 return Err(EditError::new("wire.occupied", format!("`{}` is set by a node: pass `replace` to replace it", cut(to))).of("to"));
             }
             crate::wire::unbind_next(edit, loc, *carry)?;
+            crate::imports::import_operand(edit, judge, &constant, None, edited)?;
             crate::wire::add_next(edit, &crate::wire::loop_of(loc)?, *carry, constant)?;
         }
     }

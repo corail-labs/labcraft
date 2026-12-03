@@ -332,6 +332,7 @@ pub(crate) fn follow_name(edit: &mut Edit, loc: &Loc, before: Option<(Name, bool
 /// `structure.add_carry`.
 pub(crate) fn add_carry(
     edit: &mut Edit,
+    judge: &dyn Judge,
     structure: &str,
     name: &str,
     initial: Option<&str>,
@@ -353,7 +354,12 @@ pub(crate) fn add_carry(
         None => None,
     };
     let value = match initial {
-        Some(text) => operand_of(edit, text, &loc.body, &loc, "initial")?,
+        Some(text) => {
+            let value = operand_of(edit, text, &loc.body, &loc, "initial")?;
+            // A constant that names a library brings its `use` (commands.md 9.2); a value read, a bare name, names none.
+            crate::imports::import_operand(edit, judge, &value, Some(&name), edited)?;
+            value
+        }
         None if ty.is_none() => {
             return Err(EditError::invalid("type", "a carry that starts from a hole needs `type`: its type is on its line alone (spec 6.2)"));
         }
@@ -446,6 +452,7 @@ pub(crate) fn add_clause(
 /// `structure.add_collect` and `structure.add_last`.
 pub(crate) fn add_gather(
     edit: &mut Edit,
+    judge: &dyn Judge,
     gather: Gather,
     structure: &str,
     value: &str,
@@ -455,6 +462,8 @@ pub(crate) fn add_gather(
     let (loc, mut statement) = structure_at(edit, structure)?;
     clauses_of(&mut statement, structure)?;
     let collected = operand_of(edit, value, &loc.sub(0), &loc, "value")?;
+    // A constant that names a library brings its `use` (commands.md 9.2); a value read, a bare name, names none.
+    crate::imports::import_operand(edit, judge, &collected, name.map(str::trim), edited)?;
     let chosen = taken(edit);
     let name = match name {
         Some(text) => given(text.trim(), &chosen, "name")?,

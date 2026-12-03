@@ -233,8 +233,8 @@ fn type_of(edit: &mut Edit, text: &str) -> Result<TypeExpr, EditError> {
 }
 
 /// A default value in text, as a file writes it after `=` (spec 4, R-21): a constant, a variant with its values, a struct
-/// of constants. A bare name is a value, not a constant.
-fn default_of(edit: &mut Edit, text: &str) -> Result<Constant, EditError> {
+/// of constants. A bare name is a value, not a constant. A library that it names comes in with it (commands.md 9.2).
+fn default_of(edit: &mut Edit, judge: &dyn Judge, text: &str, input: Option<&str>, edited: &mut Edited) -> Result<Constant, EditError> {
     let shown = cut(text);
     let trimmed = text.trim();
     if trimmed.is_empty() || trimmed.contains(['\n', '\r']) {
@@ -261,7 +261,10 @@ fn default_of(edit: &mut Edit, text: &str) -> Result<Constant, EditError> {
         Some(Constant::Operand(Operand::Hole(_))) | None => {
             Err(EditError::invalid("default", format!("`{shown}` is not one constant of the language")))
         }
-        Some(constant) => Ok(constant.clone()),
+        Some(constant) => {
+            crate::imports::import_constant(edit, judge, constant, input, edited)?;
+            Ok(constant.clone())
+        }
     }
 }
 
@@ -283,6 +286,7 @@ pub(crate) fn find(edit: &Edit, terminal: &Terminal) -> Result<usize, EditError>
 /// `signature.add`.
 pub(crate) fn add(
     edit: &mut Edit,
+    judge: &dyn Judge,
     terminal: &Terminal,
     ty: &str,
     default: Option<&str>,
@@ -294,7 +298,7 @@ pub(crate) fn add(
     let name = edit.intern(terminal.name());
     match terminal {
         Terminal::Input(_) => {
-            let default = default.map(|text| default_of(edit, text)).transpose()?;
+            let default = default.map(|text| default_of(edit, judge, text, Some(terminal.name()), edited)).transpose()?;
             let function = edit.body_function()?;
             let last_is_error = function.signature.params.last().is_some_and(|param| is_error(edit, &param.ty));
             let at = place_of(function.signature.params.len(), last_is_error, position)?;
@@ -312,6 +316,18 @@ pub(crate) fn add(
             let id = edit.id();
             edit.body_function_mut()?.signature.outputs.insert(at, Output { id, comments: Attached::default(), name, ty });
         }
+    }
+    // The new terminal cannot bear the name of a library that its type or its default imports (R-1): it was not there,
+    // so there is nothing to rename first, and nothing is written.
+    if crate::imports::imported(edit).contains(terminal.name()) {
+        return Err(EditError::new(
+            "name.taken",
+            format!(
+                "`{}` is the name of a library that this command imports, which no value can bear (R-1): choose another name",
+                cut(terminal.name())
+            ),
+        )
+        .of("terminal"));
     }
     edited.names.insert("terminal", terminal.shown());
     Ok(())
@@ -669,12 +685,18 @@ pub(crate) fn set_type(edit: &mut Edit, terminal: &Terminal, ty: &str) -> Result
 }
 
 /// `signature.set_default`: `None` makes the input required.
-pub(crate) fn set_default(edit: &mut Edit, terminal: &Terminal, default: Option<&str>) -> Result<(), EditError> {
+pub(crate) fn set_default(
+    edit: &mut Edit,
+    judge: &dyn Judge,
+    terminal: &Terminal,
+    default: Option<&str>,
+    edited: &mut Edited,
+) -> Result<(), EditError> {
     if matches!(terminal, Terminal::Output(_)) {
         return Err(EditError::invalid("terminal", "an output has no default value: only an input has one (spec 4)"));
     }
     let at = find(edit, terminal)?;
-    let default = default.map(|text| default_of(edit, text)).transpose()?;
+    let default = default.map(|text| default_of(edit, judge, text, None, edited)).transpose()?;
     if let Some(param) = edit.body_function_mut()?.signature.params.get_mut(at) {
         if param.variadic && default.is_some() {
             return Err(EditError::invalid("terminal", format!("`{}` is variadic: it takes no default value (spec 5.4)", cut(terminal.name()))));

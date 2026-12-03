@@ -15,20 +15,25 @@ const START: &str = "labcraft 1\n\nfn f(x: f64) -> (y: f64) {\n    y = x\n}\n";
 /// Not canonical: undo must give these bytes back.
 const LOOSE: &str = "labcraft 1\n\nfn g(x: f64) -> (y: f64) {\n  y   =   x\n}\n";
 
-fn session() -> (Session, Arc<Memory>) {
-    let memory = Arc::new(Memory::new());
-    memory.put("/p/f.lcf", START);
-    memory.put("/p/g.lcf", LOOSE);
-    memory.put("/p/notes.toml", "");
-    let config = Config {
+/// The configuration of the tests, the project in `/p`, with these lib paths.
+fn config(lib_paths: Vec<PathBuf>) -> Config {
+    Config {
         root: PathBuf::from("/p"),
-        lib_paths: Vec::new(),
+        lib_paths,
         limits: Limits::default(),
         shipped: Shipped::default(),
         natives: Vec::new(),
         clock: Arc::new(Still),
         process: 0,
-    };
+    }
+}
+
+fn session() -> (Session, Arc<Memory>) {
+    let memory = Arc::new(Memory::new());
+    memory.put("/p/f.lcf", START);
+    memory.put("/p/g.lcf", LOOSE);
+    memory.put("/p/notes.toml", "");
+    let config = config(Vec::new());
     let ws: Arc<dyn Workspace> = memory.clone();
     (Session::new(ws, config, false).unwrap_or_else(|error| panic!("{error:?}")), memory)
 }
@@ -505,7 +510,7 @@ fn wires_of(session: &mut Session, file: &str, text: &str) -> Vec<labcraft_edit:
     session.checked(&root).unwrap();
     let kept = session.kept_root().unwrap();
     let memory = std::collections::BTreeMap::new();
-    let judge = super::SessionJudge { session, kept: &kept.checked, memory: &memory, typed: Default::default() };
+    let judge = super::SessionJudge { session, kept: &kept.checked, memory: &memory, typed: Default::default(), with_use_known: Default::default() };
     judge.wires(file, text)
 }
 
@@ -626,7 +631,7 @@ fn absolute_of(session: &mut Session, file: &str, text: &str) -> std::collection
     session.checked(&root).unwrap();
     let kept = session.kept_root().unwrap();
     let memory = std::collections::BTreeMap::new();
-    let judge = super::SessionJudge { session, kept: &kept.checked, memory: &memory, typed: Default::default() };
+    let judge = super::SessionJudge { session, kept: &kept.checked, memory: &memory, typed: Default::default(), with_use_known: Default::default() };
     let places = judge.places(file, text);
     // In the frame of the function: the place of a node of the body, less where it is on the canvas.
     let origin =
@@ -961,15 +966,7 @@ fn called() -> (Session, Arc<Memory>) {
     let memory = Arc::new(Memory::new());
     memory.put("/p/f.lcf", CALLED);
     memory.put("/p/main.lcf", CALLER);
-    let config = Config {
-        root: PathBuf::from("/p"),
-        lib_paths: Vec::new(),
-        limits: Limits::default(),
-        shipped: Shipped::default(),
-        natives: Vec::new(),
-        clock: Arc::new(Still),
-        process: 0,
-    };
+    let config = config(Vec::new());
     let ws: Arc<dyn Workspace> = memory.clone();
     (Session::new(ws, config, false).unwrap_or_else(|error| panic!("{error:?}")), memory)
 }
@@ -1171,15 +1168,6 @@ fn a_library_bytes_of_a_lib_path_replaces_the_primitive_too() {
     memory.put("/p/f.lcf", "labcraft 1\n\nuse bytes\n\nfn f(x: f64) -> (y: f64) {\n    y = x\n}\n");
     memory.put("/p/g.lcf", START.replace("fn f(", "fn g(").as_str());
     memory.put("/lib/bytes/len.lcf", "labcraft 1\n\nfn len() -> (n: i32) {\n    n = 2\n}\n");
-    let config = |lib_paths: Vec<PathBuf>| Config {
-        root: PathBuf::from("/p"),
-        lib_paths,
-        limits: Limits::default(),
-        shipped: Shipped::default(),
-        natives: Vec::new(),
-        clock: Arc::new(Still),
-        process: 0,
-    };
     let ws: Arc<dyn Workspace> = memory.clone();
     let mut session = Session::new(ws.clone(), config(vec![PathBuf::from("/lib")]), false).unwrap_or_else(|error| panic!("{error:?}"));
     for file in ["f.lcf", "g.lcf"] {
@@ -1519,4 +1507,65 @@ fn a_named_constant_is_set_and_a_yield_added_in_one_step_each() {
     assert_eq!(error.code, "params.invalid");
     let error = refused(&mut session, &author, "structure.add_yield", json!({ "file": "k.lcf", "structure": "limit", "arm": "_", "value": "x" }));
     assert_eq!(error.code, "params.invalid");
+}
+
+/// #474, scenario 1 of the 0.5.0 acceptance: a variant of a library that the file does not import, given to an input,
+/// brings its `use` line in the same step (commands.md 9.2, "A library that a command imports"), so `check` has no error,
+/// and one undo takes both away. Written by hand from commands.md 6.7 and 9.2 and spec 4 (`lib.Type.Variant`).
+#[test]
+fn a_constant_of_a_library_not_imported_brings_its_use_and_one_undo_takes_both() {
+    let (mut session, memory) = session();
+    memory.put("/p/serial/StopBits.lct", "labcraft 1\n\ntype StopBits = enum { One, Two }\n");
+    memory.put(
+        "/p/visa/set_serial.lcf",
+        "labcraft 1\n\nuse serial\n\nfn set_serial(stop_bits: serial.StopBits) -> (done: bool) {\n    done = true\n}\n",
+    );
+    let before = "labcraft 1\n\nuse visa\n\nfn s() -> (done: bool) {\n    done = visa.set_serial()\n}\n";
+    memory.put("/p/s.lcf", before);
+    let set = ok(&mut session, "input.set_constant", json!({ "file": "s.lcf", "to": "done.stop_bits", "value": "serial.StopBits.Two" }));
+    assert_eq!(
+        text(&memory, "/p/s.lcf"),
+        "labcraft 1\n\nuse serial\nuse visa\n\nfn s() -> (done: bool) {\n    done = visa.set_serial(serial.StopBits.Two)\n}\n"
+    );
+    assert_eq!(set["summary"]["errors"], 0, "{set}");
+    assert_eq!(set["renamed"], json!([]));
+    ok(&mut session, "history.undo", json!({}));
+    assert_eq!(text(&memory, "/p/s.lcf"), before);
+    assert_eq!(session.execute("history.undo", &json!({})).map_err(|error| error.code), Err("history.empty"));
+}
+
+/// #474, rule B (decision of the owner, 2026-12-03): a library of a lib path that no file uses yet is known too, so its
+/// constant brings its `use`; a path whose first name names no library known is written as it is. By hand, from
+/// commands.md 9.2 and 6.7 (`constant.add`, its name `constant`, numbered when taken: N-14).
+#[test]
+fn a_constant_of_a_library_of_a_lib_path_brings_its_use_and_an_unknown_one_none() {
+    let memory = Arc::new(Memory::new());
+    let before = "labcraft 1\n\nfn s(x: f64) -> (y: f64) {\n    y = x\n}\n";
+    memory.put("/p/s.lcf", before);
+    memory.put("/lib/serial/StopBits.lct", "labcraft 1\n\ntype StopBits = enum { One, Two }\n");
+    let ws: Arc<dyn Workspace> = memory.clone();
+    let mut session = Session::new(ws, config(vec![PathBuf::from("/lib")]), false).unwrap_or_else(|error| panic!("{error:?}"));
+    ok(&mut session, "constant.add", json!({ "file": "s.lcf", "value": "q.T.V" }));
+    assert_eq!(text(&memory, "/p/s.lcf"), "labcraft 1\n\nfn s(x: f64) -> (y: f64) {\n    constant = q.T.V\n    y = x\n}\n");
+    let added = ok(&mut session, "constant.add", json!({ "file": "s.lcf", "value": "serial.StopBits.Two" }));
+    assert_eq!(
+        text(&memory, "/p/s.lcf"),
+        "labcraft 1\n\nuse serial\n\nfn s(x: f64) -> (y: f64) {\n    constant = q.T.V\n    constant2 = serial.StopBits.Two\n    y = x\n}\n"
+    );
+    assert_eq!(added["names"]["node"], "constant2");
+}
+
+/// #474: the library of a constant is the longest prefix of its path that names one, a sub-library that no file uses
+/// yet included: `a.b.T.V` with `a.b` under a lib path gives `use a.b`, not `use a` (commands.md 9.2, spec 4: `use a.b`
+/// imports the sub-library `b` of `a`). By hand, from those and `constant.add` (6.7).
+#[test]
+fn a_constant_of_a_sub_library_of_a_lib_path_brings_the_use_of_the_sub_library() {
+    let memory = Arc::new(Memory::new());
+    memory.put("/p/s.lcf", "labcraft 1\n\nfn s(x: f64) -> (y: f64) {\n    y = x\n}\n");
+    memory.put("/lib/a/b/T.lct", "labcraft 1\n\ntype T = enum { V, W }\n");
+    let ws: Arc<dyn Workspace> = memory.clone();
+    let mut session = Session::new(ws, config(vec![PathBuf::from("/lib")]), false).unwrap_or_else(|error| panic!("{error:?}"));
+    let added = ok(&mut session, "constant.add", json!({ "file": "s.lcf", "value": "a.b.T.V" }));
+    assert_eq!(text(&memory, "/p/s.lcf"), "labcraft 1\n\nuse a.b\n\nfn s(x: f64) -> (y: f64) {\n    constant = a.b.T.V\n    y = x\n}\n");
+    assert_eq!(added["summary"]["errors"], 0, "{added}");
 }

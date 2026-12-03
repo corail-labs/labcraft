@@ -5,6 +5,19 @@ use serde_json::{Value, json};
 
 use super::{Command, Effect, boolean, integer, object, one_of, string};
 
+/// A description that ends with what a constant naming a library does (commands.md 9.2, #474): the same sentence in
+/// each command that writes one, `what` naming the constant (`constant`, or `default` for the default of an input).
+macro_rules! imports_its_library {
+    ($description:literal, $what:literal) => {
+        concat!(
+            $description,
+            " A ",
+            $what,
+            " of a library that the file does not import (`serial.StopBits.Two`) adds its `use`, and renames a value named after that library (`renamed`)."
+        )
+    };
+}
+
 const FILE: &str = "The `.lcf` of the function, from the root of the project, written with `/`.";
 const REVISION: &str = "For each file the command may write, the revision it expects (`sha256:…`, from the `files` of an earlier result): a file that changed since is `file.stale`, and nothing is written.";
 
@@ -316,7 +329,10 @@ pub(super) fn catalog() -> Vec<Command> {
             "constant.add",
             "Add Constant",
             "Add a named constant: `limit = 240 V`",
-            "Adds a named constant to the body of the function (spec 5.1). `value` is a constant written as in a file: a literal, an array of them, or a variant without values. A bare name is a value, not a constant. It is named `constant`, numbered when taken, or `name`. `at` fixes it there. `inside` names a structure and `arm` an arm of it, by its patterns, for a node inside it.",
+            imports_its_library!(
+                "Adds a named constant to the body of the function (spec 5.1). `value` is a constant written as in a file: a literal, an array of them, or a variant without values. A bare name is a value, not a constant. It is named `constant`, numbered when taken, or `name`. `at` fixes it there. `inside` names a structure and `arm` an arm of it, by its patterns, for a node inside it.",
+                "constant"
+            ),
             object(
                 &[
                     ("file", string(FILE)),
@@ -645,7 +661,10 @@ pub(super) fn catalog() -> Vec<Command> {
             "constant.set",
             "Set Constant Value",
             "Write the value of a named constant: `limit = 250 V`",
-            "Writes the value of the named constant `constant`, named as a node (`limit`), in place of the old one. `value` is a constant as `constant.add` reads it; `?` and what does not read as a constant are `params.invalid`. Its type is not judged, since a named constant takes its type at each terminal it reaches (spec 3.4): `check` reports a mismatch. Its name, its wires and its entry of `layout` stay. A node that is not a named constant (a line whose value is a call, a wire or a value read) is `params.invalid`.",
+            imports_its_library!(
+                "Writes the value of the named constant `constant`, named as a node (`limit`), in place of the old one. `value` is a constant as `constant.add` reads it; `?` and what does not read as a constant are `params.invalid`. Its type is not judged, since a named constant takes its type at each terminal it reaches (spec 3.4): `check` reports a mismatch. Its name, its wires and its entry of `layout` stay. A node that is not a named constant (a line whose value is a call, a wire or a value read) is `params.invalid`.",
+                "constant"
+            ),
             object(
                 &[
                     ("file", string(FILE)),
@@ -679,7 +698,10 @@ pub(super) fn catalog() -> Vec<Command> {
             "input.set_constant",
             "Set Constant",
             "Write a constant on an input",
-            "Writes a constant on the input (spec 5.1). For an input that is already wired or that holds a constant, and for a constant of a type that the input does not take, `replace` and `accept_mismatch` act as in `wire.connect`.",
+            imports_its_library!(
+                "Writes a constant on the input (spec 5.1). For an input that is already wired or that holds a constant, and for a constant of a type that the input does not take, `replace` and `accept_mismatch` act as in `wire.connect`.",
+                "constant"
+            ),
             object(
                 &[
                     ("file", string(FILE)),
@@ -1043,7 +1065,10 @@ pub(super) fn catalog() -> Vec<Command> {
             "structure.add_carry",
             "Add Carry",
             "Add `carry name = initial` to a loop",
-            "Adds `carry name = initial` to a loop (spec 6.2), and its output. Without `initial`, the carry starts from a hole, and then needs `type`. Its `next` has no line until it is wired: `check` says so.",
+            imports_its_library!(
+                "Adds `carry name = initial` to a loop (spec 6.2), and its output. Without `initial`, the carry starts from a hole, and then needs `type`. Its `next` has no line until it is wired: `check` says so.",
+                "constant"
+            ),
             object(
                 &[
                     ("file", string(FILE)),
@@ -1080,7 +1105,7 @@ pub(super) fn catalog() -> Vec<Command> {
             "structure.add_collect",
             "Add Collect",
             "Add `collect value` to a loop",
-            "Adds `collect value` to a loop, and its output.",
+            imports_its_library!("Adds `collect value` to a loop, and its output.", "constant"),
             object(
                 &[
                     ("file", string(FILE)),
@@ -1098,7 +1123,10 @@ pub(super) fn catalog() -> Vec<Command> {
             "structure.add_last",
             "Add Last",
             "Add `last value` to a loop",
-            "Adds `last value` to a loop, and its output: the value at the last iteration, which needs no initial value.",
+            imports_its_library!(
+                "Adds `last value` to a loop, and its output: the value at the last iteration, which needs no initial value.",
+                "constant"
+            ),
             object(
                 &[
                     ("file", string(FILE)),
@@ -1242,7 +1270,10 @@ pub(super) fn catalog() -> Vec<Command> {
             "signature.add",
             "Add Terminal",
             "Add an input or an output to a function",
-            "Adds an input (`input x`) or an output (`output x`). Callers are not changed: a new required input gives each of them `LC2101`. An output named like a value that a line of the body binds is given by that line.",
+            imports_its_library!(
+                "Adds an input (`input x`) or an output (`output x`). Callers are not changed: a new required input gives each of them `LC2101`. An output named like a value that a line of the body binds is given by that line.",
+                "default"
+            ),
             object(
                 &[
                     ("file", string(FILE)),
@@ -1307,7 +1338,7 @@ pub(super) fn catalog() -> Vec<Command> {
             "signature.set_default",
             "Set Terminal Default",
             "Set the default value of an input",
-            "Sets the default value of an input (a constant, spec 4); `null` makes the input required.",
+            imports_its_library!("Sets the default value of an input (a constant, spec 4); `null` makes the input required.", "default"),
             object(
                 &[
                     ("file", string(FILE)),

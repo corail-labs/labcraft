@@ -73,6 +73,20 @@ impl Judge for Table {
     fn template(&self, literal: &str) -> Result<Vec<String>, String> {
         labcraft_check::template_read(&labcraft_check::read_escapes(literal))
     }
+
+    /// The libraries this table knows, `a.b` a sub-library of `a`: the longest prefix of the path that one names. What
+    /// they hold, for a path whose first name is also a value: `serial.StopBits` and its variants, `visa.read`, the type
+    /// `T` of `a.b` and its variant `V`; `file` holds nothing named here.
+    fn library_of_path(&self, _: &str, path: &str, of_a_value: bool) -> Option<String> {
+        const KNOWN: &[&str] = &["a", "a.b", "file", "serial", "visa"];
+        const FOUND: &[&str] = &["serial.StopBits.One", "serial.StopBits.Two", "visa.read", "a.b.T.V"];
+        let names: Vec<&str> = path.split('.').collect();
+        let library = (1..names.len())
+            .rev()
+            .map(|end| names.iter().take(end).copied().collect::<Vec<_>>().join("."))
+            .find(|prefix| KNOWN.contains(&prefix.as_str()))?;
+        (!of_a_value || FOUND.contains(&path)).then_some(library)
+    }
 }
 
 pub(super) const FILE: &str = "f.lcf";
@@ -1489,6 +1503,7 @@ mod block;
 mod fields;
 mod fragment;
 mod frames;
+mod imports;
 mod parts;
 mod reframe;
 mod signature;

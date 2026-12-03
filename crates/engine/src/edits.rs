@@ -591,11 +591,64 @@ struct SessionJudge<'a> {
     /// The last check that `value_type` made of a text that is not the one on the disk, with that file and text: a
     /// structure asks the type of several values of one text (commands.md 9.6).
     typed: std::cell::RefCell<Option<Typed>>,
+    /// By the first name of a path: the check with `use` of that name, none when no library may bear it
+    /// (`library_of_path`).
+    with_use_known: std::cell::RefCell<BTreeMap<String, Option<FoldersChecked>>>,
+}
+
+/// The library of the check that `name` names, `a.b` for a sub-library (spec 4), and its place; the root, whose name is
+/// empty, is never named.
+fn library_named<'c>(checked: &'c Checked, name: &str) -> Option<(usize, &'c DeclaredLibrary)> {
+    checked.libraries.iter().enumerate().find(|(_, library)| !library.name.is_empty() && library.name == name)
+}
+
+/// Whether `path` names something that the library `library` of the check holds, after its name: a function or a type
+/// (`visa.read`), or a variant of an enumeration (`serial.StopBits.Two`).
+fn holds(checked: &Checked, names: &Interner, library: &str, path: &str) -> bool {
+    let Some((_, declared)) = library_named(checked, library) else { return false };
+    let Some(rest) = path.strip_prefix(library).and_then(|rest| rest.strip_prefix('.')) else { return false };
+    match rest.split_once('.') {
+        None => names.find(rest).is_some_and(|name| declared.functions.contains_key(&name) || declared.types.contains_key(&name)),
+        Some((type_name, variant)) => names
+            .find(type_name)
+            .and_then(|name| declared.types.get(&name))
+            .is_some_and(|found| matches!(checked.types.get(found.definition), Ty::Enum(variants) if variants.iter().any(|candidate| names.resolve(candidate.name) == variant))),
+    }
 }
 
 impl SessionJudge<'_> {
     fn checked(&self) -> Option<&(Checked, Interner)> {
         self.kept.checked.first()
+    }
+
+    /// Whether `library` (`serial`, `a.b`) is a library that the project knows, seen from `file`: none when it is not;
+    /// when it is, whether it holds the rest of `path`, or true when `of_a_value` is not asked (`library_of_path`). A
+    /// library delivered with LabCraft or of a lib path that no file uses yet is found by a check of `file` with its
+    /// `use`, as for `node.add`: only a name that one of them bears is worth that check, made once per command, its answer
+    /// kept whatever it is.
+    fn library_holds(&self, file: &str, library: &str, path: &str, of_a_value: bool) -> Option<bool> {
+        let answer =
+            |(checked, names): &(Checked, Interner)| library_named(checked, library).map(|_| !of_a_value || holds(checked, names, library, path));
+        if let Some(found) = self.checked().and_then(answer) {
+            return Some(found);
+        }
+        if let Some(primitive_library) = PrimitiveLibrary::from_name(library) {
+            let rest = path.strip_prefix(library).and_then(|rest| rest.strip_prefix('.')).unwrap_or_default();
+            return Some(!of_a_value || primitive(primitive_library, rest).is_some());
+        }
+        let mut known = self.with_use_known.borrow_mut();
+        let kept = known.entry(library.to_owned()).or_insert_with(|| {
+            let config = &self.session.config;
+            let ws = &self.session.ws;
+            let folder = library.replace('.', "/");
+            let may_be = config.shipped.find(library).is_some()
+                || config
+                    .lib_paths
+                    .iter()
+                    .any(|root| ws.metadata(&root.join(&folder)).is_ok_and(|found| found.kind == crate::workspace::Kind::Folder));
+            if may_be { self.with_use(file, library) } else { None }
+        });
+        kept.as_ref()?.checked.first().and_then(answer)
     }
 }
 
@@ -744,7 +797,7 @@ impl Judge for SessionJudge<'_> {
             // `lib.f`, `a.b.f` of a sub-library (spec 4).
             [prefix @ .., _] => {
                 let named = prefix.join(".");
-                checked.libraries.iter().find(|library| !library.name.is_empty() && library.name == named)?
+                library_named(checked, &named)?.1
             }
             [] => return None,
         };
@@ -764,7 +817,7 @@ impl Judge for SessionJudge<'_> {
             [_] => checked.files.iter().find(|candidate| candidate.shown == file).map(|found| found.library)?,
             [prefix @ .., _] => {
                 let named = prefix.join(".");
-                u32::try_from(checked.libraries.iter().position(|library| !library.name.is_empty() && library.name == named)?).ok()?
+                u32::try_from(library_named(checked, &named)?.0).ok()?
             }
             [] => return None,
         };
@@ -794,6 +847,20 @@ impl Judge for SessionJudge<'_> {
             .filter(|found| found.shown.rsplit_once('/').map_or("", |(folder, _)| folder) == library)
             .flat_map(|found| &found.file.uses)
             .any(|used| names.resolve(used.path.first) == name)
+    }
+
+    fn library_of_path(&self, file: &str, path: &str, of_a_value: bool) -> Option<String> {
+        // The prefixes of the path, the longest first, the whole path left out: `a.b`, then `a`, for `a.b.T.V`. The first
+        // that names a library is the library; for the first name of a value, only when the rest of the path is found
+        // there.
+        let mut prefix = path;
+        while let Some((shorter, _)) = prefix.rsplit_once('.') {
+            if let Some(holding) = self.library_holds(file, shorter, path, of_a_value) {
+                return holding.then(|| shorter.to_owned());
+            }
+            prefix = shorter;
+        }
+        None
     }
 
     fn errors(&self, file: &str, text: &str) -> Vec<Diagnostic> {
@@ -888,7 +955,7 @@ impl Judge for SessionJudge<'_> {
 /// What `call` names in the check, seen from `file`.
 fn find_in(checked: &Checked, names: &Interner, file: &str, segments: &[&str]) -> Option<Callable> {
     let local = checked.files.iter().find(|candidate| candidate.shown == file).and_then(|found| checked.libraries.get(found.library as usize));
-    let library_named = |name: &str| checked.libraries.iter().find(|library| !library.name.is_empty() && library.name == name);
+    let library_named = |name: &str| library_named(checked, name).map(|(_, library)| library);
     fn function_in<'l>(library: &'l DeclaredLibrary, names: &Interner, name: &str) -> Option<&'l DeclaredFunction> {
         names.find(name).and_then(|name| library.functions.get(&name))
     }
@@ -946,7 +1013,7 @@ impl SessionJudge<'_> {
 
     /// A check of the root where `file` also uses `library`, when the file reads and the library is not used yet.
     fn with_use(&self, file: &str, library: &str) -> Option<FoldersChecked> {
-        if !labcraft_format::is_name(library)
+        if !library.split('.').all(labcraft_format::is_name)
             || self.checked().is_some_and(|(checked, _)| checked.libraries.iter().any(|found| found.name == library))
         {
             return None;
@@ -1029,7 +1096,7 @@ fn reading<T>(
     session.checked(&root)?;
     let kept = session.kept_root().ok_or_else(|| CommandError::internal("the check of the root is not kept"))?;
     let memory = BTreeMap::new();
-    let judge = SessionJudge { session, kept: &kept.checked, memory: &memory, typed: Default::default() };
+    let judge = SessionJudge { session, kept: &kept.checked, memory: &memory, typed: Default::default(), with_use_known: Default::default() };
     let mut files = Files::new();
     files.insert(&target.shown, &text);
     read(&files, &target.shown, &judge, &session.config.limits).map_err(command_error)
@@ -1061,7 +1128,7 @@ fn apply_one(session: &mut Session, id: &str, params: &Params, texts: &mut Texts
     session.checked(&root)?;
     let edited = {
         let kept = session.kept_root().ok_or_else(|| CommandError::internal("the check of the root is not kept"))?;
-        let judge = SessionJudge { session, kept: &kept.checked, memory: &memory, typed: Default::default() };
+        let judge = SessionJudge { session, kept: &kept.checked, memory: &memory, typed: Default::default(), with_use_known: Default::default() };
         let mut files = Files::new();
         for (shown, _, text) in texts.files.values() {
             files.insert(shown, text);
@@ -1133,7 +1200,8 @@ pub(crate) fn create_function(session: &mut Session, author: &Author, command: &
     let imported = {
         let kept = session.kept_root().ok_or_else(|| CommandError::internal("the check of the root is not kept"))?;
         let memory = BTreeMap::new();
-        SessionJudge { session, kept: &kept.checked, memory: &memory, typed: Default::default() }.imports_library(&shown, &name)
+        SessionJudge { session, kept: &kept.checked, memory: &memory, typed: Default::default(), with_use_known: Default::default() }
+            .imports_library(&shown, &name)
     };
     if imported {
         return Err(command_error(labcraft_edit::imported_name(&name, "path")));
@@ -1197,7 +1265,7 @@ pub(crate) fn extract_function(session: &mut Session, author: &Author, command: 
     session.checked(&root)?;
     let edited = {
         let kept = session.kept_root().ok_or_else(|| CommandError::internal("the check of the root is not kept"))?;
-        let judge = SessionJudge { session, kept: &kept.checked, memory: &memory, typed: Default::default() };
+        let judge = SessionJudge { session, kept: &kept.checked, memory: &memory, typed: Default::default(), with_use_known: Default::default() };
         let mut files = Files::new();
         files.insert(&target.shown, &text);
         labcraft_edit::extract(&files, &target.shown, &nodes, &name, &wanted, &judge, &session.config.limits).map_err(command_error)?
@@ -1262,7 +1330,7 @@ pub(crate) fn rename_declaration(session: &mut Session, author: &Author, command
     session.checked(&root)?;
     let edited = {
         let kept = session.kept_root().ok_or_else(|| CommandError::internal("the check of the root is not kept"))?;
-        let judge = SessionJudge { session, kept: &kept.checked, memory: &memory, typed: Default::default() };
+        let judge = SessionJudge { session, kept: &kept.checked, memory: &memory, typed: Default::default(), with_use_known: Default::default() };
         let mut files = Files::new();
         files.insert(&shown, &text);
         for other in &others {

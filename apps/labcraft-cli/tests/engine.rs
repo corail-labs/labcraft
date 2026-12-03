@@ -894,3 +894,50 @@ fn the_canvas_judges_a_move_into_another_frame_as_node_reframe_does() {
             .unwrap();
     });
 }
+
+/// #474, with the library `serial` delivered with LabCraft, which no file of the project uses: a constant of it brings
+/// its `use`, and the value `serial` takes the suffix of N-14 (R-1), so `check` has no error; when the library holds no
+/// `Nope`, `serial.Nope.X` reads the value, written as it is (decision of the owner, 2026-12-03). By hand, from
+/// commands.md 9.2 and 6.7 (`constant.add`) and `libs/serial/StopBits.lct` (`One`, `Two`).
+#[test]
+fn a_constant_of_the_serial_delivered_with_labcraft_brings_its_use() {
+    let memory = Arc::new(labcraft_engine::Memory::new());
+    memory.put("/p/t.lcf", "labcraft 1\n\nfn t(x: f64) -> (y: f64) {\n    serial = x\n    y = serial\n}\n");
+    memory.put("/p/s.lcf", "labcraft 1\n\nfn s(x: f64) -> (y: f64) {\n    serial = x\n    y = serial\n}\n");
+    memory.put("/p/u.lcf", "labcraft 1\n\nfn u(x: f64, close: f64) -> (y: f64) {\n    y = x\n}\n");
+    let (added, as_is) = std::thread::scope(|scope| {
+        std::thread::Builder::new()
+            .stack_size(labcraft_format::STACK_SIZE)
+            .spawn_scoped(scope, || {
+                let config = Config {
+                    root: PathBuf::from("/p"),
+                    lib_paths: Vec::new(),
+                    limits: Limits::default(),
+                    shipped: labcraft_cli::shipped(),
+                    natives: labcraft_libs::natives(),
+                    clock: Arc::new(labcraft_engine::Still),
+                    process: 0,
+                };
+                let workspace: Arc<dyn labcraft_engine::Workspace> = memory.clone();
+                let mut session = Session::new(workspace, config, true).unwrap();
+                let added = ok(&mut session, "constant.add", json!({ "file": "t.lcf", "value": "serial.StopBits.Two" }));
+                let as_is = ok(&mut session, "constant.add", json!({ "file": "s.lcf", "value": "serial.Nope.X" }));
+                // The longest prefix that names a library: the sub-library `visa.sim`, which no file uses, not `visa`.
+                ok(&mut session, "signature.set_default", json!({ "file": "u.lcf", "terminal": "input close", "default": "visa.sim.close" }));
+                (added, as_is)
+            })
+            .unwrap()
+            .join()
+            .unwrap()
+    });
+    let text = |path: &str| String::from_utf8(memory.get(path).unwrap_or_default()).unwrap();
+    assert_eq!(
+        text("/p/t.lcf"),
+        "labcraft 1\n\nuse serial\n\nfn t(x: f64) -> (y: f64) {\n    constant = serial.StopBits.Two\n    serial2 = x\n    y = serial2\n}\n"
+    );
+    assert_eq!(added["renamed"], json!([{ "file": "t.lcf", "from": "serial", "to": "serial2" }]));
+    assert_eq!(added["summary"]["errors"], 0, "{added}");
+    assert_eq!(text("/p/s.lcf"), "labcraft 1\n\nfn s(x: f64) -> (y: f64) {\n    serial = x\n    constant = serial.Nope.X\n    y = serial\n}\n");
+    assert_eq!(as_is["renamed"], json!([]));
+    assert_eq!(text("/p/u.lcf"), "labcraft 1\n\nuse visa.sim\n\nfn u(x: f64, close: f64 = visa.sim.close) -> (y: f64) {\n    y = x\n}\n");
+}

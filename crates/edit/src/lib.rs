@@ -691,6 +691,17 @@ pub trait Judge {
         let _ = (file, name);
         false
     }
+
+    /// The library that a path of a constant names, seen from `file` (commands.md 9.2): the longest of its prefixes, the
+    /// whole path left out, that names a library the project knows, its own, one delivered with LabCraft or one of its
+    /// lib paths, whether `file` imports it or not: `serial` for `serial.StopBits.Two`, `a.b` for `a.b.T.V`. None when
+    /// its first name names no library (`Verdict.Pass`, `p.volts`). When `of_a_value`, the first name is also a value of
+    /// the function: the path names the library only if the rest of it names something of that library (a function, a
+    /// type, a variant of an enumeration); otherwise it reads a field of the value (`file.volts`), and it is None.
+    fn library_of_path(&self, file: &str, path: &str, of_a_value: bool) -> Option<String> {
+        let _ = (file, path, of_a_value);
+        None
+    }
 }
 
 /// `name.taken` of `parameter`: a function cannot bear the name of a library that a file of its library imports (R-1).
@@ -838,9 +849,9 @@ pub fn apply(files: &Files, op: &Op, judge: &dyn Judge, limits: &Limits) -> Resu
         }
         Op::ConstantAdd { value, at, name, within, .. } => {
             let body = frame::target(&edit, within, "inside", "arm")?;
-            add::constant(&mut edit, value, *at, name.as_deref(), &body, &mut edited)?;
+            add::constant(&mut edit, judge, value, *at, name.as_deref(), &body, &mut edited)?;
         }
-        Op::ConstantSet { constant, value, .. } => add::set_constant(&mut edit, constant, value)?,
+        Op::ConstantSet { constant, value, .. } => add::set_constant(&mut edit, judge, constant, value, &mut edited)?,
         Op::NodeDelete { nodes, .. } => delete::nodes(&mut edit, judge, nodes)?,
         Op::WireConnect { from, to, arm, replace, accept_mismatch, through, .. } => {
             let how = wire::How { replace: *replace, accept_mismatch: *accept_mismatch, through: through.as_ref() };
@@ -859,7 +870,7 @@ pub fn apply(files: &Files, op: &Op, judge: &dyn Judge, limits: &Limits) -> Resu
         }
         Op::WireRoute { wire, via, .. } => route::route(&mut edit, judge, wire, via, &mut edited)?,
         Op::InputSetConstant { to, arm, value, replace, accept_mismatch, .. } => {
-            constant::set(&mut edit, judge, to, arm.as_deref(), value, *replace, *accept_mismatch)?;
+            constant::set(&mut edit, judge, to, arm.as_deref(), value, *replace, *accept_mismatch, &mut edited)?;
         }
         Op::InputClearConstant { to, arm, .. } => constant::clear(&mut edit, judge, to, arm.as_deref())?,
         Op::InputAddValue { to, count, .. } => constant::add_value(&mut edit, judge, to, *count)?,
@@ -878,14 +889,14 @@ pub fn apply(files: &Files, op: &Op, judge: &dyn Judge, limits: &Limits) -> Resu
         Op::StructureAddArm { structure, patterns, .. } => parts::add_arm(&mut edit, structure, patterns, &mut edited)?,
         Op::StructureSetPatterns { structure, arm, patterns, .. } => parts::set_patterns(&mut edit, structure, arm, patterns, &mut edited)?,
         Op::StructureAddCarry { structure, name, initial, ty, .. } => {
-            parts::add_carry(&mut edit, structure, name, initial.as_deref(), ty.as_deref(), &mut edited)?;
+            parts::add_carry(&mut edit, judge, structure, name, initial.as_deref(), ty.as_deref(), &mut edited)?;
         }
         Op::StructureAddClause { structure, over, name, .. } => parts::add_clause(&mut edit, judge, structure, over, name.as_deref(), &mut edited)?,
         Op::StructureAddCollect { structure, value, name, .. } => {
-            parts::add_gather(&mut edit, labcraft_graph::Gather::Collect, structure, value, name.as_deref(), &mut edited)?;
+            parts::add_gather(&mut edit, judge, labcraft_graph::Gather::Collect, structure, value, name.as_deref(), &mut edited)?;
         }
         Op::StructureAddLast { structure, value, name, .. } => {
-            parts::add_gather(&mut edit, labcraft_graph::Gather::Last, structure, value, name.as_deref(), &mut edited)?;
+            parts::add_gather(&mut edit, judge, labcraft_graph::Gather::Last, structure, value, name.as_deref(), &mut edited)?;
         }
         Op::StructureAddYield { structure, arm, value, name, .. } => {
             parts::add_yield(&mut edit, judge, structure, arm, value, name.as_deref(), &mut edited)?;
@@ -895,13 +906,13 @@ pub fn apply(files: &Files, op: &Op, judge: &dyn Judge, limits: &Limits) -> Resu
         Op::StructureSetOption { structure, option, on, .. } => parts::set_option(&mut edit, structure, *option, *on)?,
         Op::FunctionSetDoc { doc, .. } => signature::set_doc(&mut edit, doc)?,
         Op::SignatureAdd { terminal, ty, default, position, .. } => {
-            signature::add(&mut edit, terminal, ty, default.as_deref(), *position, &mut edited)?;
+            signature::add(&mut edit, judge, terminal, ty, default.as_deref(), *position, &mut edited)?;
         }
         Op::SignatureRemove { terminal, .. } => signature::remove(&mut edit, judge, terminal, &mut edited)?,
         // Handled above, since it changes the callers too.
         Op::SignatureRename { .. } => return Err(EditError::internal("`signature.rename` goes through its own path")),
         Op::SignatureSetType { terminal, ty, .. } => signature::set_type(&mut edit, terminal, ty)?,
-        Op::SignatureSetDefault { terminal, default, .. } => signature::set_default(&mut edit, terminal, default.as_deref())?,
+        Op::SignatureSetDefault { terminal, default, .. } => signature::set_default(&mut edit, judge, terminal, default.as_deref(), &mut edited)?,
         Op::BlockSetTerminal { terminal, at, .. } => block::set_terminal(&mut edit, terminal, *at, &mut edited)?,
         Op::BlockSetSize { top, left, .. } => block::set_size(&mut edit, *top, *left)?,
         Op::BlockSetBand { band, .. } => block::set_band(&mut edit, *band)?,

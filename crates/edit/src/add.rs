@@ -121,6 +121,7 @@ pub(crate) fn node(
 
 pub(crate) fn constant(
     edit: &mut Edit,
+    judge: &dyn Judge,
     value: &str,
     at: Option<Point>,
     name: Option<&str>,
@@ -128,6 +129,7 @@ pub(crate) fn constant(
     edited: &mut Edited,
 ) -> Result<(), EditError> {
     let operand = read_constant(edit, value)?;
+    crate::imports::import_operand(edit, judge, &operand, name, edited)?;
     let taken = taken(edit);
     let named = match name {
         Some(text) => given(text, &taken, "name")?,
@@ -152,7 +154,7 @@ pub(crate) fn constant(
 /// `constant.set` (commands.md 6.7): the value of the named constant that `constant` names (9.2), in place of the old
 /// one, read as `constant.add` reads it. Its name, its wires and its entry of `layout` stay. Its type is not judged: a
 /// named constant takes its type at each terminal it reaches (spec 3.4), and `check` reports a mismatch.
-pub(crate) fn set_constant(edit: &mut Edit, constant: &str, value: &str) -> Result<(), EditError> {
+pub(crate) fn set_constant(edit: &mut Edit, judge: &dyn Judge, constant: &str, value: &str, edited: &mut Edited) -> Result<(), EditError> {
     let shown = crate::cut(constant.trim());
     let name = NodeName::parse(constant.trim());
     if name.text.is_empty() {
@@ -185,7 +187,8 @@ pub(crate) fn set_constant(edit: &mut Edit, constant: &str, value: &str) -> Resu
         ));
     }
     let operand = read_constant(edit, value)?;
-    if !crate::constant::values_read(&function, &operand).is_empty() {
+    crate::imports::import_operand(edit, judge, &operand, None, edited)?;
+    if !crate::constant::values_read(edit.body_function()?, &operand).is_empty() {
         return Err(EditError::invalid(
             "value",
             format!("`{}` reads a value of the function: a named constant holds a constant", crate::cut(value.trim())),
@@ -257,15 +260,19 @@ fn path_of(edit: &mut Edit, segments: &[&str]) -> Path {
     Path { id, first, rest: names.into_boxed_slice() }
 }
 
-/// The `use` line that a call of another library needs.
-pub(crate) fn add_use(edit: &mut Edit, library: &str) {
-    let name = edit.intern(library);
-    if edit.file.uses.iter().any(|used| used.path.first == name && used.path.rest.is_empty()) {
-        return;
+/// The `use` line that a call of another library needs, `library` as a `use` writes it (`visa`, `a.b`). Whether the file
+/// did not have it.
+pub(crate) fn add_use(edit: &mut Edit, library: &str) -> bool {
+    let mut names = library.split('.').map(|name| edit.intern(name));
+    let Some(first) = names.next() else { return false };
+    let rest: Box<[Name]> = names.collect();
+    if edit.file.uses.iter().any(|used| used.path.first == first && used.path.rest == rest) {
+        return false;
     }
     let id = edit.id();
     let path_id = edit.id();
-    edit.file.uses.push(Use { id, path: Path { id: path_id, first: name, rest: Box::new([]) }, line: None });
+    edit.file.uses.push(Use { id, path: Path { id: path_id, first, rest }, line: None });
+    true
 }
 
 /// A coordinate as `layout` writes it.
