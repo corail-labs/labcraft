@@ -8,7 +8,7 @@
 //! `<labcraft>/`, given as `sim`; or Real hardware, with no simulation file and in real time (`mode: "real_time"`), so that
 //! real names reach the hardware and a `SIM::` name is not found (io.md 3).
 
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use crate::console::Console;
 use crate::host::{Host, Reply};
@@ -255,19 +255,105 @@ pub fn outcome(report: &Value, function: &str) -> String {
         }
         other => format!("Ended: {other}"),
     };
-    // Its outputs, one a line, each cut to a line that the panel holds.
+    // Its outputs, one a line, each in the text of its value (spec 5.4) and cut to a line that the panel holds.
     let outputs = report.get("outputs").and_then(Value::as_array).into_iter().flatten().map(|output| {
-        let value = output.get("value").map(|value| match value {
-            Value::String(text) => format!("{text:?}"),
-            other => other.to_string(),
-        });
-        let mut line = format!("{} = {}", text(output, "name"), value.unwrap_or_default());
+        let value = output.get("value").map(|value| text_of(&text(output, "type"), value)).unwrap_or_default();
+        let mut line = format!("{} = {}", text(output, "name"), value);
         if line.chars().count() > 120 {
             line = line.chars().take(119).collect::<String>() + "…";
         }
         line
     });
     std::iter::once(said).chain(outputs).collect::<Vec<_>>().join("\n")
+}
+
+/// The text of a value of type `ty`, as spec 5.4 gives it and `labcraft-cli run` writes it: a run shows the text of its
+/// values, so that what it shows and what a program writes agree. The report gives each value against its type
+/// (commands.md 5); the text is worked out from the two, not from the JSON alone.
+fn text_of(ty: &str, value: &Value) -> String {
+    text_in(ty, value, false)
+}
+
+/// The text of `value` of type `ty`; `inside` when it is inside an array, a struct or a variant, where a `string` is
+/// written as a literal, between quotes (spec 5.4).
+fn text_in(ty: &str, value: &Value, inside: bool) -> String {
+    match value {
+        Value::Null => "none".to_owned(),
+        // A value that the report cuts whole is shown in its JSON form, as the command line shows it (cli.md 6.7).
+        Value::Object(object) if cut(object) => value.to_string(),
+        Value::Object(error) if ty == "error" => error_text(error),
+        // A struct, a waveform, an opaque: the type text of the output does not give the types of its fields, so its
+        // JSON form is the only text that does not guess.
+        Value::Object(_) => value.to_string(),
+        Value::Array(items) => array_text(ty, items),
+        Value::String(text) if ty == "string" => {
+            if inside {
+                literal(text)
+            } else {
+                text.clone()
+            }
+        }
+        // A number with a unit, a `duration`, a `timestamp` and a variant come as the language writes them already.
+        Value::String(text) => text.clone(),
+        Value::Bool(flag) => flag.to_string(),
+        Value::Number(number) => number.to_string(),
+    }
+}
+
+/// Whether the report cut the value whole (commands.md 5): an array or a string over its budget keeps its length and its
+/// head, and a `bytes` shows `{"$cut": true}`.
+fn cut(object: &Map<String, Value>) -> bool {
+    ["$cut", "$len", "$head"].iter().any(|key| object.contains_key(*key))
+}
+
+/// An array in brackets, its elements after a comma and a space, each the text of its own type: `[230, 25]`,
+/// `[1.0 V, 0.2 V]`, `["a", "b"]`. An `[f64; 2]` is an array of rows, each row an array (commands.md 5).
+fn array_text(ty: &str, items: &[Value]) -> String {
+    let element = ty.strip_prefix('[').and_then(|inner| inner.strip_suffix(']')).map(|inner| inner.split(';').next().unwrap_or_default().trim());
+    let said: Vec<String> = items.iter().map(|item| text_in(element.unwrap_or_default(), item, true)).collect();
+    format!("[{}]", said.join(", "))
+}
+
+/// A `string` inside an array, a struct or a variant: between quotes, with its escapes, as a literal of the language
+/// (spec 5.4, 14.1). A control character, which no file holds, is written `\u{1b}` (spec 2).
+fn literal(text: &str) -> String {
+    let mut said = String::from("\"");
+    for character in text.chars() {
+        match character {
+            '"' => said.push_str("\\\""),
+            '\\' => said.push_str("\\\\"),
+            '\n' => said.push_str("\\n"),
+            '\r' => said.push_str("\\r"),
+            '\t' => said.push_str("\\t"),
+            control if control.is_control() => said.push_str(&format!("\\u{{{:x}}}", control as u32)),
+            other => said.push(other),
+        }
+    }
+    said.push('"');
+    said
+}
+
+/// An `error`: `none` has no text of its own; otherwise its category, its code when it is not 0 and its message when
+/// there is one, then each error merged into it after `; ` (spec 5.4, 7.1).
+fn error_text(error: &Map<String, Value>) -> String {
+    let text = |key: &str| error.get(key).and_then(Value::as_str).unwrap_or_default();
+    let mut said = text("category").to_owned();
+    let code = error.get("code").and_then(Value::as_i64).unwrap_or_default();
+    if code != 0 {
+        said.push_str(&format!(" ({code})"));
+    }
+    let message = text("message");
+    if !message.is_empty() {
+        said.push_str(": ");
+        said.push_str(message);
+    }
+    for other in error.get("others").and_then(Value::as_array).into_iter().flatten() {
+        if let Value::Object(other) = other {
+            said.push_str("; ");
+            said.push_str(&error_text(other));
+        }
+    }
+    said
 }
 
 #[cfg(test)]
@@ -470,6 +556,47 @@ mod tests {
         assert_eq!(outcome(&fault, "main"), "Fault: LC8001 too many iterations");
         assert_eq!(outcome(&json!({ "status": "error", "error": { "message": "no reply" } }), "main"), "Ended with an error: no reply");
         let outputs = json!({ "status": "ok", "outputs": [{ "name": "y", "value": 3.0 }, { "name": "s", "value": "hi" }] });
-        assert_eq!(outcome(&outputs, "main"), "Ended\ny = 3.0\ns = \"hi\"");
+        assert_eq!(outcome(&outputs, "main"), "Ended\ny = 3.0\ns = hi");
+    }
+
+    /// The outputs of the panel are the texts of their values, not their JSON (spec 5.4; issue 493): an `error` with
+    /// nothing in it is `none`, an array is in brackets with a comma and a space, a number keeps its unit. Each expected
+    /// text here is worked out from spec 5.4 and the form of each value in commands.md 5, not from the output of a run.
+    #[test]
+    fn an_output_shows_the_text_of_its_value() {
+        let ended = |outputs: Value| outcome(&json!({ "status": "ok", "outputs": outputs }), "main");
+        // An `error` with nothing in it is `none`.
+        assert_eq!(ended(json!([{ "name": "err", "type": "error", "value": null }])), "Ended\nerr = none");
+        // Otherwise its category, its code when it is not 0, and its message when there is one.
+        let timeout = json!({ "category": "io.timeout", "code": -1073807339, "message": "no answer", "others": [] });
+        assert_eq!(ended(json!([{ "name": "err", "type": "error", "value": timeout }])), "Ended\nerr = io.timeout (-1073807339): no answer");
+        // A category with a code of 0 and no message is the category alone.
+        let overload = json!({ "category": "dmm.overload", "code": 0, "others": [] });
+        assert_eq!(ended(json!([{ "name": "err", "type": "error", "value": overload }])), "Ended\nerr = dmm.overload");
+        // Each error merged into it comes after `; `.
+        let merged = json!({ "category": "io.timeout", "code": -1073807339, "message": "no answer",
+            "others": [{ "category": "dmm.overload", "code": 0, "others": [] }] });
+        assert_eq!(
+            ended(json!([{ "name": "err", "type": "error", "value": merged }])),
+            "Ended\nerr = io.timeout (-1073807339): no answer; dmm.overload"
+        );
+        // An array in brackets, its elements after a comma and a space, each the text of its type; a `string` inside it
+        // is a literal, between quotes.
+        assert_eq!(ended(json!([{ "name": "registers", "type": "[i32]", "value": [230, 25] }])), "Ended\nregisters = [230, 25]");
+        assert_eq!(ended(json!([{ "name": "names", "type": "[string]", "value": ["a", "b"] }])), "Ended\nnames = [\"a\", \"b\"]");
+        assert_eq!(
+            ended(json!([{ "name": "rows", "type": "[f64; 2]", "value": [[1.0, 2.0], [3.0, 4.0]] }])),
+            "Ended\nrows = [[1.0, 2.0], [3.0, 4.0]]"
+        );
+        // A number keeps its unit, which the report writes in the unit of the type.
+        assert_eq!(ended(json!([{ "name": "measured", "type": "f64[V]", "value": "230.0 V" }])), "Ended\nmeasured = 230.0 V");
+        // A `string` output is its text alone, with no quotes.
+        assert_eq!(ended(json!([{ "name": "identity", "type": "string", "value": "SIM,PSU,0,1.0" }])), "Ended\nidentity = SIM,PSU,0,1.0");
+        // The cut of a line at 120 characters stays.
+        let long = "x".repeat(200);
+        let line = ended(json!([{ "name": "s", "type": "string", "value": long }]));
+        let shown = line.lines().nth(1).unwrap_or_default();
+        assert_eq!(shown.chars().count(), 120);
+        assert!(shown.ends_with('…'));
     }
 }
