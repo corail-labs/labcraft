@@ -513,11 +513,15 @@ fn a_tab_detaches_into_a_floating_window_and_docks_back() {
     steps(&mut harness, 4);
     let view = harness.state().host.snapshot().view;
     assert!(view.detached.is_empty() && view.opened == ["main"], "{:?}", view.opened);
-    // Detached again, then docked back: it is the last tab of the project, shown.
+    // Detached again, then docked back once its window is drawn: it is the last tab of the project, shown, and no
+    // longer in a window (the layout forgets the window it left, or the tab would open there again).
     run_in_palette(&mut harness, "view.show_function {\"function\": \"helper\"}");
     run_in_palette(&mut harness, "view.detach {\"function\": \"helper\"}");
+    steps(&mut harness, 4);
+    assert_eq!(harness.state().ide.floating(), [labcraft_ide::Pane::Function("helper".to_owned())]);
     run_in_palette(&mut harness, "view.dock {\"function\": \"helper\"}");
     steps(&mut harness, 4);
+    assert!(harness.state().ide.floating().is_empty(), "{:?}", harness.state().ide.floating());
     let view = harness.state().host.snapshot().view;
     assert!(view.detached.is_empty() && view.opened == ["main", "helper"], "{:?}", view.opened);
     assert_eq!(view.main.function.as_deref(), Some("helper"));

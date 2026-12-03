@@ -464,21 +464,24 @@ A chat panel inside the window, and a visible pointer of the agent, are left for
   own selection; the menus stay in the window of the project, which keeps `Project`, `Palette`, `Problems` and `Run`.
   Ctrl+Z, in any window of the project, undoes the last step of the project. A layout where the window of the
   project holds only the panels and every function has its own window is a layout like the others, kept by the user.
+- **A real window of the system** (decisions of the owner, 2026-11-30 and 2026-12-03, #185 and #463). A detached window
+  has its place in the taskbar, minimizes and maximizes as the other windows of the desktop do, and has a bar of its
+  own: the mark of LabCraft, the name of its function or of its type in the middle, and, where the desktop draws none,
+  the buttons of the window. An empty part of the bar moves the window and a double click acts as the desktop says, as
+  on the top bar (section 2). The window, not the dock, draws it: no tab strip, no title row of the dock over it.
 - **A detached window, in use** (decisions of the owner, 2026-11-16). It holds one function: a tab dropped on it is
   refused. Its toolbar has the views, `Fit`, `Dock`, and two toggles: its inspector, on the right and shown until the
   user hides it, and the palette of functions, on the left and hidden until the user shows it. A tab is detached by
   `Detach` in its toolbar or its menu, by the command palette, or by dragging it out of the window, and docked again by
-  `Dock`, by dragging it back, or by `view.reset_layout`; closing the window closes the tab. A detached window opens
-  where the last one was, a second screen included. The window that has focus is the one the keys, the command palette
-  and the commands that take the function shown act on (`Fit`, a view, Ctrl+W, a trace opened by hand); Ctrl+Z still
-  undoes the last step of the project. `Problems` and `Run` follow that window; the inspector of the window of the
-  project stays on its function. Each window shows the values of the last run of its function.
-- **Every function in its window**, a mode that detaches every tab, the new ones too, is planned: shown in the top bar,
-  beside the button of the theme, since it changes the interface and not one function, and in `View`, with its card,
-  until the windows of the system that the IDE opens have their place in the taskbar, minimize and maximize
-  (craft-libs#1903). *(proposed)* (decisions of the owner, 2026-11-30, #445): that comes first, a detached window
-  becoming a real window of the system once the IDE takes `craft-libs` from a fork (#185, step 4); then the mode is
-  built, a setting of the user, off by default, a key of [commands.md](commands.md) 9.7 added when it is built.
+  `Dock` or by `view.reset_layout` (on the web, by dragging it back too); closing the window closes the tab. A detached
+  window opens where the last one was, at its size, maximized when it was, a second screen included. The window that
+  has focus is the one the keys, the command palette and the commands that take the function shown act on (`Fit`, a
+  view, Ctrl+W, a trace opened by hand); Ctrl+Z still undoes the last step of the project. `Problems` and `Run` follow
+  that window; the inspector of the window of the project stays on its function. Each window shows the values of the last run of its function.
+- **Every function in its window**, a mode that detaches every tab, the new ones too, is planned (#472): shown in the
+  top bar, beside the button of the theme, since it changes the interface and not one function, and in `View`, with its
+  card. *(proposed)* (decisions of the owner, 2026-11-30, #445): a setting of the user, off by default, a key of
+  [commands.md](commands.md) 9.7 added when it is built.
 - **With several windows** *(proposed)* (decisions of the owner, 2026-11-30 and 2026-12-01, #445): the agent stays with
   the window of the project (sections 2 and 8); each window, the window of the project included, has its own inspector,
   for its own selection. The history of Back and Forward (section 3) is the project's, one for all its windows: a jump
@@ -516,7 +519,8 @@ documentation, MIT OR Apache-2.0; when they are stable, they are offered to `cra
   the command palette and its JSON form, the inspector as a list of fields, the settings view (the tabs of the
   stores, the rail, the row and the marker, section 2), and the kinds of file that open in a tab
   with their views ("kind of file → its views", `kit_shell::kinds`), which the IDE fills (#364);
-- the docking and the detached windows come from `craft-ui` and `craft-window`; the keys from `craft-keymap` and the
+- the docking and the detached windows come from `craft-ui` and `craft-window`, the bar of a detached window from
+  `kit-shell`; the keys from `craft-keymap` and the
   Craft runtime, the menus from `craft-menu`, the settings from `craft-settings`.
 
 The canvas stays LabCraft's (`editor`), embeddable in another Craft app (D-27). Whether these pieces become a UI kit of

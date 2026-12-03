@@ -2122,12 +2122,15 @@ pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gestur
 
 - **`kit-text`**: the text, the selection, the undo of the field, and two traits, one that colours a line and the
   language service (diagnostics, completions, hover, definitions, in the types of `lsp-types`), with no UI toolkit
-  (ide.md 7). **`kit-text-egui`** paints it and takes its keys. **`kit-shell`**: the top bar, the workspaces
-  with its planned entries, the start page, the command palette and its JSON form, the inspector as a list of fields,
-  the kinds of file that open in a tab and their views (`kinds`; ide.md 3 and 11), on egui and `craft-ui`. Docking and detached windows come from `craft-ui-panels` and `craft-ui-patterns` (a detached window is a
-  floating window of its dock, a window of the system with the feature `native-windows` of `ide`, which the desktop app
-  turns on); the frame of the window and its title bar from the Craft runtime (`craft-ui-shell`: `ShellRegion::window()`
-  and `TitleBar`), what `craft-window` decides of it on each desktop, menus from `craft-menu`.
+  (ide.md 7). **`kit-text-egui`** paints it and takes its keys. **`kit-shell`**: the top bar, the workspaces with its
+  planned entries, the start page, the command palette and its JSON form, the inspector as a list of fields, the window
+  of one document (`document`), the kinds of file that open in a tab and their views (`kinds`; ide.md 3 and 11), on egui
+  and `craft-ui`. Docking and detached windows come from `craft-ui-panels` and `craft-ui-patterns` (a detached tab is a
+  floating window of the dock, which keeps its place; with the feature `native-windows` of `ide`, which the desktop app
+  turns on, `ide` draws it in a window of the system of its own, `kit_shell::document` (a `DocumentWindow` of
+  `craft-ui-shell` with a bar like the top bar), and the dock does not draw it; on the web the dock floats it in the
+  page); the frame of the window and its title bar from the Craft runtime (`craft-ui-shell`: `ShellRegion::window()` and
+  `TitleBar`), what `craft-window` decides of it on each desktop, menus from `craft-menu`.
 - **`ide`** is the window of LabCraft on these pieces: the views of a tab (`Diagram`, `Text`, `Block`, `Split`), the
   panels (`Project`, `Palette`, `Inspector`, `Problems`, `Run`), the language service of `kit-text` made of the lexer
   of `format` and the check of the session, the canvas of `editor`, and what turns intents and keys into commands of

@@ -4,10 +4,11 @@
 //! to the session of its project through [`Host`], and asks the app, through [`Outward`], for what only an app does:
 //! opening a project, a dialog, a link.
 //!
-//! The tab of a function can be detached into a window of its own (ide.md 9): a floating window of the dock, which is a
-//! window of the system with the feature `native-windows` (the desktop) and a panel floating in the page without it (the
-//! web). The session holds which functions are detached (`view.detach`, `view.dock`); the dock follows it, and a tab
-//! dragged out or back asks it.
+//! The tab of a function can be detached into a window of its own (ide.md 9): a floating window of the dock, which keeps
+//! its place. With the feature `native-windows` (the desktop) the window draws it in a window of the system of its own,
+//! a document window in the taskbar, and the dock does not draw it; without it (the web) the dock floats it in the
+//! page. The session holds which functions are detached (`view.detach`, `view.dock`); the dock follows it, and a tab
+//! dragged out asks it, or dragged back on the web.
 //!
 //! Step 1: read-only. The gestures that edit come with the steps after (architecture 12.11).
 #![deny(
@@ -22,16 +23,17 @@
 )]
 #![forbid(unsafe_code)]
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use craft_behavior::dock::{Action, Floating, PanelState, Permissions, Target as DockTarget, Workspace};
 use craft_behavior::placement::Placement;
-use craft_host::target::WindowKind;
+use craft_host::target::WindowState;
 use craft_keymap::{Active, CommandRef, Keymap, Platform};
 use craft_menu::{ItemState, LayoutOptions, MenuBar, Target};
 use craft_ui_contract::contract::{Bind, BodyCx, Tracked};
-use craft_ui_panels::docking::{DockConfig, DockPanels, PanelSpec, PanelSpecs};
+use craft_ui_contract::runtime::windows::{WindowAction, WindowHost};
+use craft_ui_panels::docking::{DockConfig, DockPanels, HidePanels, PanelKey, PanelSpec, PanelSpecs, native};
 use craft_ui_patterns::patterns::dock::DockArea;
 use craft_ui_widgets::menu::PanelRow;
 use egui::{FontId, RichText};
@@ -316,10 +318,15 @@ pub struct Ide {
     connect: connect::Connect,
     /// The layout of the dock, one value kept across frames: the dock edits it in place.
     workspace: Arc<Workspace<Pane>>,
-    /// The OS window of each detached tab that has one, as the dock said at the last frame.
+    /// The OS window of each detached tab that has one, as it was drawn at the last frame.
     windows: Vec<(Pane, egui::ViewportId)>,
+    /// Where each window of the system of a detached tab was at the last frame (`Content::own_window`).
+    window_places: HashMap<Pane, egui::Rect>,
     /// What the dock reads of each pane, kept while it does not change.
     specs: Tracked<Specs>,
+    /// The panes the dock draws when the window draws the detached tabs in windows of its own (`Content::own_window`):
+    /// all but those, kept while it does not change.
+    dock_shown: Tracked<BTreeSet<PanelKey>>,
     /// The menus as the top bar shows them.
     menu_bar: Tracked<MenuBar>,
     /// The commands of the window as the Craft runtime knows them (`keys::runtime_catalog`), and the state of each entry
@@ -496,7 +503,9 @@ impl Ide {
             prefs_changed,
             workspace,
             windows: Vec::new(),
+            window_places: HashMap::new(),
             specs: Tracked::default(),
+            dock_shown: Tracked::default(),
             menu_bar: Tracked::default(),
             catalog: None,
             foreign: None,
@@ -591,6 +600,11 @@ impl Ide {
     /// The detached function whose window has focus, if it still is detached: the window of the project otherwise.
     pub fn focused(&self, view: &Published) -> Option<String> {
         self.focus.as_ref().and_then(Opened::function).filter(|function| view.is_detached(function)).map(str::to_owned)
+    }
+
+    /// The panes in a floating window of the dock, as its layout holds them now: the detached tabs.
+    pub fn floating(&self) -> Vec<Pane> {
+        pane::floating(self.workspace.layout())
     }
 
     /// The questions about the agents attached that wait for the user, as the app holds them (ide.md 8).
@@ -999,7 +1013,7 @@ impl Ide {
             },
             Tool {
                 icon: Icon::DetachedMode,
-                hover: "Every function in its window: planned, after craft-libs#1903".to_owned(),
+                hover: "Every function in its window: planned, #472".to_owned(),
                 command: keys::PLANNED_DETACHED_MODE.to_owned(),
                 planned: true,
             },
@@ -1016,8 +1030,8 @@ impl Ide {
                 top_bar::show(
                     ui,
                     &Bar {
-                        // The logo: the filled icon and the name (ATTRIBUTION.md).
-                        mark: Some(egui::include_image!("../../../assets/brand/favicon.svg")),
+                        // The logo: the mark and the name.
+                        mark: Some(brand_mark()),
                         name: "labcraft",
                         menus: &self.menu_bar,
                         undo: (self.history.undo.is_some(), self.history.undo.clone()),
@@ -1533,11 +1547,13 @@ impl Ide {
     /// the project, a detached one its floating window, a tab closed goes, and the tab shown is in front.
     fn sync_tabs(&mut self, ctx: &egui::Context, view: &Published) {
         let detached: Vec<Opened> = view.detached.iter().filter_map(WindowShown::tab).collect();
-        // A tab docked again by a command: out of its floating window, then among the tabs below.
+        // A tab docked again by a command: out of its floating window, then among the tabs below. The layout forgets the
+        // window it leaves, or opening the tab again would put it back there.
         for tab in &view.opened {
             let pane = Pane::of(tab);
             if !self.is_placing(tab) && pane::is_floating(self.workspace.layout(), &pane) {
-                let _ = self.dock_apply(Action::close(pane));
+                let _ = self.dock_apply(Action::close(pane.clone()));
+                Arc::make_mut(&mut self.workspace).forget_hidden(|closed| *closed == pane);
             }
         }
         for tab in view.opened.iter().chain(&detached) {
@@ -1933,6 +1949,28 @@ impl Ide {
         if *self.specs != specs {
             self.specs = Tracked::new(specs);
         }
+        // A detached tab is a window of the system the window draws itself, with its bar and the buttons of the window
+        // (ide.md 9), where the app opens windows of the system: the dock keeps its place and draws the others. On the
+        // web it floats in the page, a window of the dock, and so it does where the window of the project covers the screen
+        // (full screen, or maximized on Wayland) or the desktop does not say where windows are.
+        // A tab dragged out of the tabs stays with the dock while the button is held, so that the drag goes on: a window of
+        // the system gets no press that began in another window. It takes its window once the button is released.
+        let held = ui.input(|input| input.pointer.any_down());
+        let system = WindowHost::of(ui.ctx());
+        let own: Vec<Pane> = if cfg!(feature = "native-windows") && system.opens_windows() && system.positions_reported() {
+            let opened = |pane: &Pane| self.windows.iter().any(|(shown, _)| shown == pane);
+            pane::floating(self.workspace.layout()).into_iter().filter(|pane| pane.is_tab() && (!held || opened(pane))).collect()
+        } else {
+            Vec::new()
+        };
+        if !own.is_empty() {
+            let dock_shown: BTreeSet<PanelKey> =
+                self.workspace.layout().panels().into_iter().filter(|pane| !own.contains(pane)).map(PanelKey::of).collect();
+            if *self.dock_shown != dock_shown {
+                self.dock_shown = Tracked::new(dock_shown);
+            }
+        }
+        let dock_shown = std::mem::take(&mut self.dock_shown);
         let workspace = Arc::clone(&self.workspace);
         let specs = std::mem::take(&mut self.specs);
         let mut content = Content {
@@ -1951,14 +1989,27 @@ impl Ide {
         // start page, the session) is decided before (decision of the owner, 2026-11-16).
         // The menu of a tab has the window's own Close, which goes through the session (`panel_rows`).
         // A tab closes by its × and a middle click too (#278).
-        let config = DockConfig::default().native_windows(cfg!(feature = "native-windows")).close_menu_items(false).tab_close_buttons(true);
-        let output =
-            egui::CentralPanel::default().show(ui, |ui| DockArea::new("Dock", Bind::given(workspace), &specs, &mut content, config).show(ui)).inner;
+        // The windows of the dock float in the window of the project, which keeps the panels (ide.md 9); the window of the
+        // system of a detached tab is the window's own (`Content::own_window`).
+        let config = DockConfig::default().native_windows(false).close_menu_items(false).tab_close_buttons(true);
+        let hide = if own.is_empty() { HidePanels::None } else { HidePanels::Except(&dock_shown) };
+        let output = egui::CentralPanel::default()
+            .show(ui, |ui| DockArea::new("Dock", Bind::given(workspace), &specs, &mut content, config).hide(hide).show(ui))
+            .inner;
+        let mut windows = output.windows;
+        let mut own_actions = Vec::new();
+        for pane in &own {
+            if let Some(viewport) = content.own_window(ui, pane, &mut own_actions) {
+                windows.push((pane.clone(), viewport));
+            }
+        }
         let Content { asked, chosen, commands, palette_chosen, .. } = content;
+        self.window_places.retain(|pane, _| own.contains(pane));
         self.specs = specs;
-        self.windows = output.windows;
-        // What the gestures on the dock changed: only when there were some.
-        let actions: Vec<Action<Pane>> = output.actions.into_iter().chain(output.requested).collect();
+        self.dock_shown = dock_shown;
+        self.windows = windows;
+        // What the gestures on the dock and the windows of the detached tabs changed: only when there were some.
+        let actions: Vec<Action<Pane>> = output.actions.into_iter().chain(output.requested).chain(own_actions).collect();
         let moved = !actions.is_empty();
         if actions.iter().any(|action| !matches!(action, Action::Activate { .. })) {
             self.dragged = true;
@@ -3465,19 +3516,7 @@ impl DockPanels<Pane> for Content<'_> {
     fn body(&mut self, pane: &Pane, ui: &mut egui::Ui, _: &mut BodyCx<'_>) {
         // The panels have a margin; the tab of a function gives its canvas the whole of it.
         match pane {
-            Pane::Function(function) if pane::is_floating(self.ide.workspace.layout(), pane) => {
-                self.detached(ui, function);
-                self.window_drawn(ui);
-            }
-            Pane::Type(file) if pane::is_floating(self.ide.workspace.layout(), pane) => {
-                if ui.ctx().viewport_id() != egui::ViewportId::ROOT {
-                    self.drawing = Some(Opened::Type(file.clone()));
-                    self.ide.native.insert(Opened::Type(file.clone()));
-                }
-                let asked = self.type_tab(ui, file, true);
-                self.asked.extend(asked);
-                self.window_drawn(ui);
-            }
+            Pane::Function(_) | Pane::Type(_) if pane::is_floating(self.ide.workspace.layout(), pane) => self.detached_body(ui, pane),
             Pane::Function(_) | Pane::Type(_) => self.body_inside(ui, pane),
             _ => {
                 egui::Frame::new().inner_margin(egui::Margin::symmetric(10, 8)).show(ui, |ui| self.body_inside(ui, pane));
@@ -3534,7 +3573,19 @@ fn item_state(enabled: bool, checked: Option<bool>) -> ItemState {
     ItemState::default().enabled(enabled).checked(checked)
 }
 
-/// What the dock reads of each pane: its title, where it may go, the kind of its window of the system.
+/// The title of a pane: a tab that an agent edited while it was not shown has a dot (ide.md 8), on its tab and on the
+/// bar of its window.
+fn titled(pane: &Pane, dot: bool) -> String {
+    if dot { format!("{} ●", pane.title()) } else { pane.title() }
+}
+
+/// The mark of LabCraft: the filled icon of the logo (ATTRIBUTION.md), on the top bar and on the bar of a detached
+/// window.
+fn brand_mark() -> egui::ImageSource<'static> {
+    egui::include_image!("../../../assets/brand/favicon.svg")
+}
+
+/// What the dock reads of each pane: its title and where it may go.
 #[derive(Clone, Debug, Default, PartialEq, craft_ui_contract::contract::PlainData)]
 struct Specs {
     /// The panes in a floating window.
@@ -3552,12 +3603,7 @@ impl Specs {
 
 impl PanelSpecs<Pane> for Specs {
     fn spec(&self, pane: &Pane) -> PanelSpec {
-        // A tab that an agent edited while it was not shown has a dot (ide.md 8).
-        let title = if self.dots.contains(pane) { format!("{} ●", pane.title()) } else { pane.title() };
-        // Only the tab of a function or of a type becomes a window of the system, a window of its own that stays shown
-        // while another app has focus; the panels float in the window of the project (ide.md 9: it keeps them).
-        let kind = if pane.is_tab() { WindowKind::Document } else { WindowKind::Tool };
-        PanelSpec::new(title).host_body().allow_native(pane.is_tab()).window_kind(kind)
+        PanelSpec::new(titled(pane, self.dots.contains(pane))).host_body()
     }
 
     fn permissions(&self, pane: &Pane) -> Permissions {
@@ -3566,6 +3612,61 @@ impl PanelSpecs<Pane> for Specs {
 }
 
 impl Content<'_> {
+    /// What a detached tab shows in its window: the function with its toolbar, or the type.
+    fn detached_body(&mut self, ui: &mut egui::Ui, pane: &Pane) {
+        match pane {
+            Pane::Function(function) => self.detached(ui, function),
+            Pane::Type(file) => {
+                if ui.ctx().viewport_id() != egui::ViewportId::ROOT {
+                    self.drawing = Some(Opened::Type(file.clone()));
+                    self.ide.native.insert(Opened::Type(file.clone()));
+                }
+                let asked = self.type_tab(ui, file, true);
+                self.asked.extend(asked);
+            }
+            _ => return,
+        }
+        self.window_drawn(ui);
+    }
+
+    /// The window of the system of a detached tab, which the window draws rather than the dock (ide.md 9): a document
+    /// window, in the taskbar, with a bar of its own (the mark, the name of the tab, the buttons of the window) over
+    /// what the tab shows. It opens where the layout keeps its place, and the layout records where the user puts it, as
+    /// the dock does for its windows; its Close closes the tab. Returns its viewport once it is open.
+    fn own_window(&mut self, ui: &mut egui::Ui, pane: &Pane, actions: &mut Vec<Action<Pane>>) -> Option<egui::ViewportId> {
+        let ctx = ui.ctx().clone();
+        // A window that opens takes the place the layout keeps, on the screens connected now; from then on its place
+        // and its size are the user's (`kit_shell::document`).
+        let open = self.ide.windows.iter().any(|(shown, _)| shown == pane);
+        let place = if open { None } else { Some(native::restore(&ctx, pane::floating_window(self.ide.workspace.layout(), pane)?)) };
+        let dot = pane.function().is_some_and(|function| self.ide.agent_view.dots.contains(function));
+        let title = titled(pane, dot);
+        let document = kit_shell::document::Document { mark: brand_mark(), name: "labcraft", title: &title, place };
+        let shown = kit_shell::document::show(ui, ("detached", pane), &document, |ui| self.detached_body(ui, pane));
+        if shown.close {
+            actions.push(Action::close_window(pane.clone()));
+        }
+        let viewport = shown.viewport?;
+        let window = pane::floating_window(self.ide.workspace.layout(), pane)?;
+        let host = WindowHost::of(&ctx);
+        let facts = host.facts(viewport);
+        // Where the window is: recorded once it holds still for a pass, so that a move is recorded when it ends, and
+        // never while it is minimized, when the system puts it out of the screens.
+        let at = facts.as_ref().filter(|facts| facts.state != WindowState::Minimized).map(|facts| facts.outer.unwrap_or(facts.inner));
+        let before = match at {
+            Some(at) => self.ide.window_places.insert(pane.clone(), at),
+            None => self.ide.window_places.remove(pane),
+        };
+        if !open && window.native.as_ref().is_some_and(|placement| placement.maximized) {
+            // It opens at its size, then maximized as it was left (ide.md 9).
+            host.act(viewport, WindowAction::SetMaximized(true));
+        } else if at.is_some() && before == at {
+            // Recorded as the dock records its windows; the size is the window's own.
+            actions.extend(native::reported(&ctx, window, viewport, |rect| rect));
+        }
+        Some(viewport)
+    }
+
     /// A detached window of the system was drawn: its keys and its command palette, with its focus.
     fn window_drawn(&mut self, ui: &mut egui::Ui) {
         let Some(drawn) = self.drawing.take() else { return };

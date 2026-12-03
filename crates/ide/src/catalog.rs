@@ -69,9 +69,9 @@ pub fn planned(id: &str) -> Option<Planned> {
     match id {
         keys::PLANNED_DETACHED_MODE => Some(card(
             "Every function in its window",
-            "A mode where each function opens in a window of its own, the new ones too, once those windows have their place in the taskbar, minimize and maximize",
-            "After craft-libs#1903",
-            "https://github.com/storytold/craft-libs/issues/1903".to_owned(),
+            "A mode where each function opens in a window of its own, the new ones too",
+            "#472",
+            "https://github.com/corail-labs/labcraft/issues/472".to_owned(),
         )),
         keys::PLANNED_PAUSE => Some(card("Pause", "Pausing a run between two nodes, and going on", "M5", ROADMAP.to_owned())),
         keys::PLANNED_BREAKPOINT => {

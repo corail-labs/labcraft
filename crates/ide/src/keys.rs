@@ -43,7 +43,7 @@ pub const RUN: &str = "ide.run";
 pub const STOP: &str = "ide.stop";
 /// Whether a run records its values (its trace, `trace: file`), off by default (decision of the owner, 2026-11-16).
 pub const RECORD: &str = "ide.record_values";
-/// Every function in a window of its own, planned until the windows of the system are real ones (craft-libs#1903).
+/// Every function in a window of its own, planned (#472).
 pub const PLANNED_DETACHED_MODE: &str = "ide.planned.detached_mode";
 /// The selection on the canvas that has the focus (notation 2.6): every node of its frame, what feeds it, what it feeds.
 pub const SELECT_ALL: &str = "ide.select_all";

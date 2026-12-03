@@ -90,14 +90,19 @@ pub fn show(ui: &mut egui::Ui, bar: &Bar) -> Vec<Answer> {
     answers
 }
 
+/// The mark of the IDE, 16 points square, named `NAME logo` for the readers of the screen.
+pub(crate) fn mark(ui: &mut egui::Ui, mark: &egui::ImageSource<'_>, name: &str) {
+    ui.add(egui::Image::new(mark.clone()).fit_to_exact_size(Vec2::splat(16.0)).alt_text(format!("{name} logo")));
+}
+
 /// The start of the bar: the mark, the name, the house, the menus, undo and redo, the workspaces; then, in the room
 /// left before the end of the bar, the field of the palette.
 fn leading(ui: &mut egui::Ui, bar: &Bar) -> Vec<Answer> {
     let mut answers = Vec::new();
     ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
         ui.spacing_mut().item_spacing = Vec2::new(6.0, 0.0);
-        if let Some(mark) = &bar.mark {
-            ui.add(egui::Image::new(mark.clone()).fit_to_exact_size(Vec2::splat(16.0)).alt_text(format!("{} logo", bar.name)));
+        if let Some(shown) = &bar.mark {
+            mark(ui, shown, bar.name);
         }
         ui.label(RichText::new(bar.name).strong());
         if icon::button(ui, Icon::Home, true, "Start page").clicked() {
