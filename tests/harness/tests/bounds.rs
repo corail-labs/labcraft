@@ -1220,7 +1220,6 @@ fn library_of_100000_files() -> Vec<Folder> {
 
 const DRAWN: usize = 19_990;
 
-/// A chain of nodes, one per column.
 /// One `string.format` whose template holds one field more than the budget of terminals of the default drawing (five for
 /// each of `--max-diagram-nodes`, so 100,000), and no argument: `check` reports one `LC2106` for the fields with no
 /// argument, and the drawing stops at the budget with `LC7002`.
@@ -1230,6 +1229,7 @@ fn template_over_the_budget_of_terminals() -> Vec<Folder> {
     alone("f.lcf", format!("labcraft 1\n\nuse string\n\nfn f() -> (t: string) {{\n    t = string.format(\"{fields}\")\n}}\n"))
 }
 
+/// A chain of nodes, one per column.
 fn drawn_chain() -> Vec<Folder> {
     let lines: String = (1..DRAWN).map(|k| format!("    v{k} = core.add(v{}, 1.0)\n", k - 1)).collect();
     alone("f.lcf", format!("{HEAD}fn f() -> () {{\n    v0 = core.neg(1.0)\n{lines}}}\n"))
