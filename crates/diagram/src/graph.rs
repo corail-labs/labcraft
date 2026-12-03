@@ -107,8 +107,8 @@ pub enum Expects {
     Variable { variable: usize, bound: Option<labcraft_types::Bound> },
     /// A parameter whose type the call settles: any value.
     Any,
-    /// An input that no wire reaches yet, and why: the template of `string.format`, which takes only text written in it
-    /// (spec 5.4), or the fields of a template, wired from step 4 of M1.
+    /// An input that no wire reaches, and why: the template of `string.format`, which takes only text written in it
+    /// (spec 5.4), or an argument that no parameter nor field names (what `core.call` passes, one too many).
     Never(&'static str),
 }
 
@@ -429,6 +429,8 @@ struct Callee<'a> {
     file: Option<String>,
     /// The name of a function of the folder given or of one of its sub-libraries, as the IDE lists it; empty for another.
     opens: String,
+    /// The position of the template of `string.format`, whose fields are its other inputs (spec 5.4); none for another.
+    template: Option<usize>,
 }
 
 impl Callee<'_> {
@@ -527,6 +529,9 @@ pub struct Builder<'a> {
     converted: HashMap<Id, TyId>,
     /// Which types hold a resource, found once for the drawing.
     holds: Holds,
+    /// How many terminals the node being built may have before the graph passes its budget (`LC7002`): what a node of
+    /// many terminals of its own, the fields of a template, stops building at.
+    room: u64,
 }
 
 impl<'a> Builder<'a> {
@@ -546,6 +551,7 @@ impl<'a> Builder<'a> {
             callees: HashMap::new(),
             converted,
             holds: Holds::default(),
+            room: u64::MAX,
         }
     }
 
@@ -739,7 +745,10 @@ impl<'a> Builder<'a> {
             let mut unnamed = 0usize;
             for &line in order {
                 let Some(statement) = body.statements.get(line) else { continue };
-                let Some(mut node) = self.node(statement) else { continue };
+                self.room = max_terminals.saturating_sub(counts.terminals);
+                let built = self.node(statement);
+                self.room = u64::MAX;
+                let Some(mut node) = built else { continue };
                 node.body = index;
                 let designation = match (statement.label, first_name(statement)) {
                     (Some(label), _) => format!("#{}", self.text(label.name)),
@@ -1294,6 +1303,7 @@ impl<'a> Builder<'a> {
             block: None,
             file: None,
             opens: String::new(),
+            template: None,
         };
         // The parameters: name, whether it is a wire at all (not a unit, a category, an element), its type or its family.
         match callee {
@@ -1441,6 +1451,7 @@ impl<'a> Builder<'a> {
                             default: param.default.map(|default| default.text().to_owned()),
                         })
                         .collect();
+                    found.template = primitive.open.then(|| primitive.params.iter().position(|param| param.name == "template")).flatten();
                     found.outputs = primitive.outputs.map_or_else(Vec::new, |outputs| outputs.iter().map(|&output| output.to_owned()).collect());
                 }
                 found.glyph = (library == PrimitiveLibrary::Core).then(|| sign_of(self.names.resolve(name))).flatten();
@@ -1474,9 +1485,10 @@ impl<'a> Builder<'a> {
     }
 
     /// The inputs of a call in the order of its parameters: an argument wired, or given as a constant; a variadic parameter
-    /// gives one per argument; an argument of no parameter (the fields of `string.format`, what `core.call` passes) comes
-    /// last. A parameter that no argument wires is still a terminal, a default or not (notation 3.2); a unit, a category or
-    /// an element is no terminal. In time, the arguments and the parameters, which `LC4008` bounds.
+    /// gives one per argument; then the fields of the template of `string.format`, in its order, wired or not; an argument
+    /// of no parameter nor field (what `core.call` passes) comes last. A parameter that no argument wires is still a
+    /// terminal, a default or not (notation 3.2); a unit, a category or an element is no terminal. In time, the arguments,
+    /// the parameters, which `LC4008` bounds, and the fields of the template.
     fn inputs(&self, call: &Call, callee: &Callee<'_>, wiring: &dyn Fn(usize) -> Option<Wiring>) -> Vec<Terminal> {
         // The arguments that a parameter takes, by its position then their own; the free ones, in their order.
         let mut wired: Vec<(usize, usize, &Operand)> = Vec::new();
@@ -1526,13 +1538,105 @@ impl<'a> Builder<'a> {
         for free in unwired {
             self.unwired(callee, free, &mut inputs);
         }
-        for (index, name, operand) in free {
-            let name = name.map_or_else(|| index.to_string(), |name| self.text(name));
-            let mut input = self.input(name, operand, None);
-            input.expects = Expects::Never("a field of a template is wired from M1 step 4, with its template");
-            inputs.push(input);
+        let Some(position) = callee.template else {
+            // What `core.call` passes, an argument too many, of an unknown name or of an unknown callee, in its order.
+            for (index, name, operand) in free {
+                let name = name.map_or_else(|| index.to_string(), |name| self.text(name));
+                inputs.push(self.not_named(name, operand));
+            }
+            return inputs;
+        };
+        // The template, found as `wire.connect` finds it: the argument at its place when given by position, or the first
+        // named `template`; not a positional argument after a named one (`LC2104`), which `check` still binds.
+        let template = call.args.iter().enumerate().find_map(|(index, arg)| match arg {
+            Arg::Value { name: None, value, .. } if index == position => Some(value),
+            Arg::Value { name: Some(name), value, .. } if self.names.resolve(*name) == "template" => Some(value),
+            _ => None,
+        });
+        // Its fields, read as `wire.connect` reads them (R-12): a template that does not read has none, so that the
+        // canvas offers no field that the command refuses.
+        let mut fields = match template {
+            Some(Operand::Text(_, text)) => labcraft_check::template_read(&read_escapes(text)).unwrap_or_default(),
+            _ => Vec::new(),
+        };
+        // No more terminals than pass the budget of the drawing (`LC7002`): one more than its room, and the graph stops at
+        // this node, whatever the number of fields.
+        let room = usize::try_from(self.room).unwrap_or(usize::MAX).saturating_add(1).saturating_sub(inputs.len());
+        fields.truncate(room);
+        // Each field with the argument that gives it, the first of its name, found by its whole name: a template may have
+        // many fields.
+        let mut by_name: HashMap<&str, usize> = HashMap::with_capacity(free.len());
+        for (at, &(_, name, _)) in free.iter().enumerate() {
+            if let Some(name) = name {
+                by_name.entry(self.names.resolve(name)).or_insert(at);
+            }
+        }
+        // The names of the ports of the node, each once, as commands name them (commands.md 9.2).
+        let mut ports: HashSet<String> = HashSet::new();
+        let mut used = vec![false; free.len()];
+        // Each field once, in the order of the template: a terminal each, wired or not, named after the field (spec 5.4,
+        // N-6), which a wire or a constant gives by its name (commands.md 9.4).
+        for field in fields {
+            let given = by_name.get(field.as_str()).and_then(|&at| free.get(at).map(|&(_, _, operand)| (at, operand)));
+            let (shown, cut) = shown_name(field);
+            // Two fields that differ only after the cut are one terminal.
+            if !ports.insert(shown.clone()) {
+                continue;
+            }
+            let mut terminal = match given {
+                Some((at, operand)) => {
+                    if let Some(used) = used.get_mut(at) {
+                        *used = true;
+                    }
+                    self.input(shown, operand, None)
+                }
+                None => self.field(shown),
+            };
+            if cut {
+                terminal.expects = Expects::Never(TOO_LONG);
+            }
+            inputs.push(terminal);
+        }
+        // What no field names, in its order, which `check` refuses: one by its name still takes a wire, as `wire.connect`
+        // gives it (commands.md 9.4), unless a port of the node already bears that name; one by its position takes none.
+        for ((index, name, operand), used) in free.into_iter().zip(used) {
+            if used {
+                continue;
+            }
+            let Some(name) = name else {
+                inputs.push(self.not_named(index.to_string(), operand));
+                continue;
+            };
+            let (shown, cut) = shown_name(self.names.resolve(name).to_owned());
+            let terminal = if cut {
+                let mut terminal = self.input(shown, operand, None);
+                terminal.expects = Expects::Never(TOO_LONG);
+                terminal
+            } else if ports.insert(shown.clone()) {
+                self.input(shown, operand, None)
+            } else {
+                self.not_named(shown, operand)
+            };
+            inputs.push(terminal);
         }
         inputs
+    }
+
+    /// An argument that no parameter of the callee names, nor a field of its template: what `core.call` passes, one too
+    /// many, one of an unknown name or of an unknown callee, a second one of a name. Drawn where the call gives it, it takes
+    /// no wire.
+    fn not_named(&self, name: String, operand: &Operand) -> Terminal {
+        let mut input = self.input(name, operand, None);
+        input.expects = Expects::Never("no parameter of the callee, nor a field of its template, names this argument: it takes no wire");
+        input
+    }
+
+    /// The terminal of a field of a template that no argument gives yet: of no type until a value reaches it, and it takes
+    /// any (spec 5.4).
+    fn field(&self, name: String) -> Terminal {
+        let mut terminal = self.terminal(name, TyId::ERROR, None, false);
+        terminal.expects = Expects::Any;
+        terminal
     }
 
     /// A parameter that no argument wires: a terminal of its type, or of the family of its table for a primitive; a
@@ -1722,6 +1826,17 @@ struct Param {
     /// What a parameter of a primitive takes; none for a declared parameter.
     takes: Option<Expects>,
     default: Option<String>,
+}
+
+/// What a port whose name the drawing cut says: no command can name it (commands.md 9.2).
+const TOO_LONG: &str = "its name is longer than the drawing shows, so no command names it: it takes no wire";
+
+/// A name as the drawing shows it, cut as every text is, and whether it was cut.
+fn shown_name(name: String) -> (String, bool) {
+    match cut_text(&name) {
+        std::borrow::Cow::Borrowed(_) => (name, false),
+        std::borrow::Cow::Owned(cut) => (cut, true),
+    }
 }
 
 /// The family of a parameter of a primitive, as its table gives it (spec appendix A): what a terminal that no argument

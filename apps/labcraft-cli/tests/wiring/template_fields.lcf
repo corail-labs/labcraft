@@ -1,0 +1,13 @@
+labcraft 1
+
+use string
+
+/// The fields of templates (#475): fields that no argument gives yet, a template that does not read, arguments that no
+/// field names, by position and by name. `check` refuses each of them (`LC2106`); the canvas must still judge a wire to
+/// them as `wire.connect` does.
+fn template_fields(x: f64, n: i32) -> (a: string, b: string, c: string, d: string) {
+    a = string.format("{u} {v:.4}")
+    b = string.format("{u} {v w}", u: x)
+    c = string.format("{u}", n)
+    d = string.format("{u}", w: x)
+}

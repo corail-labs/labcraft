@@ -1094,6 +1094,22 @@ fn a_wire_dragged_between_two_terminals_is_written() {
     shot(&mut harness, "wire");
 }
 
+/// A field of a template that no argument gives yet has its terminal, and a wire dragged onto it gives the field by its
+/// name (spec 5.4, commands.md 9.4, #475): the text written by hand from R-11, the named argument after the template.
+/// The `layout` that follows is not read.
+#[test]
+fn a_wire_dragged_to_a_field_of_a_template_gives_that_field() {
+    let main = "labcraft 1\n\nuse string\n\nfn main(x: f64) -> (t: string) {\n    t = string.format(\"{a} {b:.4}\")\n}\n";
+    let mut harness = harness(fake_with(&[("/p/main.lcf", main)]));
+    steps(&mut harness, 4);
+    let (from, _) = canvas_element(&harness, "input x, f64");
+    let (to, _) = canvas_element(&harness, "input b of t, required input, not wired");
+    drag_from(&mut harness, from, to);
+    let text = text_of(&harness, "/p/main.lcf");
+    let wired = "labcraft 1\n\nuse string\n\nfn main(x: f64) -> (t: string) {\n    t = string.format(\"{a} {b:.4}\", b: x)\n}\n";
+    assert!(text.strip_prefix(wired).is_some_and(|rest| rest.is_empty() || rest.starts_with("\nlayout {")), "{text}");
+}
+
 /// Types `text` into the field that has the keyboard, then Enter.
 fn type_then_enter(harness: &mut Harness<'_, State>, text: &str) {
     harness.input_mut().events.push(egui::Event::Text(text.to_owned()));

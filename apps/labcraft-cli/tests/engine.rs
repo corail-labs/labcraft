@@ -323,7 +323,7 @@ fn examples_in_memory() -> Arc<labcraft_engine::Memory> {
 }
 
 /// The examples, and the library `wiring` of the cases that the editor met on an example of 0.5.0 (`tests/wiring`): a
-/// `match` then a `for`, a `for` in an arm, an output bound by a labelled node.
+/// `match` then a `for`, a `for` in an arm, an output bound by a labelled node; and the fields of templates (#475).
 fn examples_and_wiring_cases() -> Arc<labcraft_engine::Memory> {
     let memory = examples_in_memory();
     put_folder(&memory, &repository().join("apps/labcraft-cli/tests/wiring"), "/p/wiring");
@@ -548,8 +548,8 @@ fn scenario_5_moving_a_node_changes_one_entry_of_layout() {
                 }
                 // The three `s` of the arms of `station` are named by their line: they get a label (commands.md 9.2).
                 assert!(moved > 50 && labels >= 3, "{moved} nodes moved, {labels} labelled");
-                // The four functions of the wiring cases, each moved down then up.
-                assert_eq!(wiring_cases, 8, "the wiring cases are drawn");
+                // The five functions of the wiring cases, each moved down then up.
+                assert_eq!(wiring_cases, 10, "the wiring cases are drawn");
                 eprintln!("scenario 5: {moved} nodes moved, {labels} labelled, of which {frames_moved} moved their frame");
             })
             .unwrap()
@@ -568,8 +568,8 @@ fn scenario_5_moving_a_node_changes_one_entry_of_layout() {
 /// the command, which judges again at the drop (architecture 12.4), and counted: an input that takes a family whatever
 /// its unit or a type that the call settles, the canvas taking it, where `check` alone knows what the new wire changes
 /// downstream; a value whose name the reader sees in another body, which the canvas refuses for the port drawn and the
-/// command takes for the value that the name gives; and a field of a template that the call does not give yet,
-/// which the canvas refuses.
+/// command takes for the value that the name gives; and an argument that no parameter nor field names, which both
+/// refuse, each with its own code. A field of a template, given or not, is judged like any input (#475).
 #[test]
 fn the_canvas_judges_a_wire_as_wire_connect_does() {
     let memory = examples_and_wiring_cases();
@@ -725,8 +725,9 @@ fn the_canvas_judges_a_wire_as_wire_connect_does() {
                             // A name of several arms is the one that the reader sees, for the command (9.2).
                             || (said == "wire.cycle" && named_twice(&from))
                             // The template of a `string.format` (`node.template`, a name that no field takes: spec 5.4) is refused by the
-                            // command too; the field of a template that the call does not give yet is wired from M1 step 4.
-                            || (!target.never.is_empty() && !target.name.ends_with(".template"));
+                            // command too, with the same code; an argument that no parameter nor field names, by the command
+                            // with its own (`edit.unknown`), and any other answer is reported.
+                            || (!target.never.is_empty() && !target.name.ends_with(".template") && did == "edit.unknown");
                         if left {
                             *counts.entry("left to the command".to_owned()).or_insert(0) += 1;
                         } else if said != did {
@@ -742,7 +743,7 @@ fn the_canvas_judges_a_wire_as_wire_connect_does() {
                 }
                 eprintln!("{counts:?}");
                 assert!(wrong.is_empty(), "{} of {}:\n{}", wrong.len(), counts.values().sum::<usize>(), wrong.join("\n"));
-                assert_eq!(wiring_cases, 4, "the four functions of the wiring cases are drawn");
+                assert_eq!(wiring_cases, 5, "the five functions of the wiring cases are drawn");
                 // Each verdict is met, agreed on.
                 // A wire out of a loop is no longer refused (commands.md 6.7, `through`): the examples hold few other
                 // values out of scope.

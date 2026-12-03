@@ -1115,6 +1115,127 @@ fn a_value_too_many_for_a_variant_is_drawn() {
     assert_eq!(graph.nodes[0].inputs.iter().map(|input| input.name.as_str()).collect::<Vec<_>>(), ["0", "1"]);
 }
 
+/// Each field of a template is an input of its own, wired or not, named after the field without its format, once, in the
+/// order of the template (spec 5.4, #475); a wire or a constant names it `t.b` (commands.md 9.4), and it takes any value.
+/// The names written by hand from the templates.
+#[test]
+fn each_field_of_a_template_is_an_input_wired_or_not() {
+    let main = |call: &str| format!("labcraft 1\n\nuse string\n\nfn main(x: f64) -> (t: string) {{\n    t = {call}\n}}\n");
+    for (call, fields) in [
+        ("string.format(\"{a} {b:.4}\")", ["a", "b"]),
+        // Wired, the field keeps the place of the template, not that of its argument.
+        ("string.format(\"{a} {b:.4}\", b: x)", ["a", "b"]),
+        ("string.format(\"{a} {b:.4}\", b: x, a: 1.5)", ["a", "b"]),
+        // A field written twice is one terminal (spec 5.4).
+        ("string.format(\"{a} {b:.4} {a:x}\")", ["a", "b"]),
+    ] {
+        let text = main(call);
+        let (checked, names) = checked(&[("main.lcf", &text)]);
+        let graph = graph(&checked, &names, "main.lcf");
+        let inputs: Vec<&str> = graph.nodes[0].inputs.iter().map(|input| input.name.as_str()).collect();
+        assert_eq!(inputs, ["template", fields[0], fields[1]], "{call}");
+        let Drawn::Drawing(drawing) = draw(&checked, index_of(&checked, "main.lcf"), &names, &ViewState::default(), &DiagramLimits::default()) else {
+            panic!()
+        };
+        let ports: Vec<_> = drawing.ports.iter().filter(|port| port.input && port.name.starts_with("t.")).collect();
+        let named: Vec<&str> = ports.iter().map(|port| port.name.as_str()).collect();
+        assert_eq!(named, ["t.template", "t.a", "t.b"], "{call}");
+        // The template takes no wire; its fields do.
+        let never: Vec<bool> = ports.iter().map(|port| port.never.is_empty()).collect();
+        assert_eq!(never, [false, true, true], "{call}");
+    }
+}
+
+/// The fields of a template stop building at the budget of terminals (`LC7002`, cli.md 7.6): a `string.format` of 20 fields
+/// and no arguments, under a budget of 10, builds its template and 10 fields, one input more than the room, and its output:
+/// 12 terminals, not the 22 of all its fields. Worked out by hand from the room of the node (10, the first node).
+#[test]
+fn the_fields_of_a_template_stop_at_the_budget_of_terminals() {
+    let template: Vec<String> = (0..20).map(|k| format!("{{f{k}}}")).collect();
+    let main = format!("labcraft 1\n\nuse string\n\nfn main(x: f64) -> (t: string) {{\n    t = string.format(\"{}\")\n}}\n", template.join(" "));
+    let (checked, names) = checked(&[("main.lcf", &main)]);
+    let file = &checked.files[index_of(&checked, "main.lcf")];
+    let function = function_of(file).unwrap();
+    let orders = orders_of(file, function, &names);
+    let Err(crate::graph::TooLarge(counts)) = Builder::new(&checked, file, &names).graph(function, &orders, 10) else { panic!("drawn") };
+    assert_eq!((counts.nodes, counts.terminals), (1, 12));
+    // Room for all of them: 22.
+    assert!(Builder::new(&checked, file, &names).graph(function, &orders, 22).is_ok());
+    let drawn = draw(&checked, index_of(&checked, "main.lcf"), &names, &ViewState::default(), &DiagramLimits { max_nodes: 2 });
+    assert_eq!(codes(&drawn), [Code::Lc7002]);
+}
+
+/// A `string.format` grows down with its fields (N-6, notation 3.2): a square of 40 up to four lines, the template and three
+/// fields; then by two places, 40 x 56 for five or six lines, 40 x 72 for seven. Its one output never makes a line more.
+/// Worked out by hand from notation 3.2, in hundredths.
+#[test]
+fn a_template_with_more_fields_makes_a_taller_block() {
+    let main = |template: &str| format!("labcraft 1\n\nuse string\n\nfn main(x: f64) -> (t: string) {{\n    t = string.format(\"{template}\")\n}}\n");
+    let size = |template: &str| {
+        let text = main(template);
+        let (checked, names) = checked(&[("main.lcf", &text)]);
+        let placed = &placed_of(&checked, &names, "main.lcf")["t"];
+        (placed.width, placed.height)
+    };
+    assert_eq!(size("{a}"), (4000, 4000));
+    assert_eq!(size("{a} {b} {c}"), (4000, 4000));
+    assert_eq!(size("{a} {b} {c} {d}"), (4000, 5600));
+    assert_eq!(size("{a} {b} {c} {d} {e}"), (4000, 5600));
+    assert_eq!(size("{a} {b} {c} {d} {e} {f}"), (4000, 7200));
+}
+
+/// A field is named as every text is cut (architecture: 200 characters), as the name of its argument is: a field of 250
+/// characters given by its argument is that argument's terminal, not a field unwired beside an argument too many. No
+/// command names it by its cut name (commands.md 9.2), so it takes no wire, given or not.
+#[test]
+fn a_long_field_is_cut_as_its_argument_is_and_takes_no_wire() {
+    let long = "a".repeat(250);
+    for (args, wired) in [(format!(", {long}: x"), true), (String::new(), false)] {
+        let text = format!("labcraft 1\n\nuse string\n\nfn main(x: f64) -> (t: string) {{\n    t = string.format(\"{{{long}}}\"{args})\n}}\n");
+        let (checked, names) = checked(&[("main.lcf", &text)]);
+        assert_eq!(checked.report.diagnostics().is_empty(), wired, "{:?}", checked.report.diagnostics());
+        let graph = graph(&checked, &names, "main.lcf");
+        // The template, then one input, its name 199 characters and `…`, wired from `x` when given.
+        let inputs: Vec<(usize, bool)> = graph.nodes[0].inputs.iter().map(|input| (input.name.chars().count(), !input.reads.is_empty())).collect();
+        assert_eq!(inputs, [(8, false), (200, wired)]);
+        let field = &graph.nodes[0].inputs[1];
+        assert!(field.name.ends_with('\u{2026}'));
+        assert!(matches!(field.expects, crate::graph::Expects::Never(_)), "{:?}", field.expects);
+    }
+}
+
+/// The canvas offers what `wire.connect` takes (commands.md 9.4): a template that does not read (R-12) has no field
+/// terminal; an argument that no field names takes a wire by its name, as the command gives it, and none by its position
+/// (`edit.unknown`). Names written by hand.
+#[test]
+fn a_template_that_does_not_read_has_no_field_and_an_argument_by_position_takes_no_wire() {
+    let main = |call: &str| format!("labcraft 1\n\nuse string\n\nfn main(x: f64) -> (t: string) {{\n    t = {call}\n}}\n");
+    for (call, expected) in [
+        ("string.format(\"{a} {b c}\")", vec![("t.template", false)]),
+        ("string.format(\"{a} {b c}\", a: x)", vec![("t.template", false), ("t.a", true)]),
+        ("string.format(\"{a}\", x)", vec![("t.template", false), ("t.a", true), ("t.1", false)]),
+        ("string.format(\"{a}\", b: x)", vec![("t.template", false), ("t.a", true), ("t.b", true)]),
+        // A field given twice (`LC2102`): the second argument of its name takes no wire.
+        ("string.format(\"{a}\", a: x, a: x)", vec![("t.template", false), ("t.a", true), ("t.a", false)]),
+        // A template by position after a named argument (`LC2104`), which neither `check` nor the command takes for the
+        // template: no field, and that argument by its position, `1`, takes no wire.
+        ("string.format(b: x, \"{a} {b}\")", vec![("t.template", false), ("t.b", true), ("t.1", false)]),
+    ] {
+        let text = main(call);
+        let (checked, names) = checked(&[("main.lcf", &text)]);
+        let Drawn::Drawing(drawing) = draw(&checked, index_of(&checked, "main.lcf"), &names, &ViewState::default(), &DiagramLimits::default()) else {
+            panic!()
+        };
+        let ports: Vec<(&str, bool)> = drawing
+            .ports
+            .iter()
+            .filter(|port| port.input && port.name.starts_with("t."))
+            .map(|port| (port.name.as_str(), port.never.is_empty()))
+            .collect();
+        assert_eq!(ports, expected, "{call}");
+    }
+}
+
 // Placement (notation 2.1, and the numbers decided at step 3 of M0v: 24 between stacked nodes, 40 above the axis for a
 // column with no node of the chain, a frame at the margin of 16).
 
