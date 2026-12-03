@@ -391,6 +391,15 @@ fn a_string_default_says_it_goes_between_quotes() {
         set_default(input("serial"), Some("\"ASRL3::INSTR\"")),
         "fn f(serial: string = \"ASRL3::INSTR\") -> (y: string) {\n    y = serial\n}\n",
     );
+    // The suggestion is a literal that reads: a quote and a backslash are escaped as spec 14.1 writes them.
+    for (typed, suggested) in [("say \"hi\"", "\"say \\\"hi\\\"\""), ("C:\\data", "\"C:\\\\data\"")] {
+        let error = refused(TEXTUAL, set_default(input("serial"), Some(typed)), "params.invalid");
+        assert!(error.message.contains(&format!("`{suggested}`")), "{typed}: {}", error.message);
+    }
+    // A text that already opens with a quote keeps the message of the parser, which names the fault inside it.
+    let error = refused(TEXTUAL, set_default(input("serial"), Some("\"C:\\data\"")), "params.invalid");
+    assert!(!error.message.contains("between quotes"), "{}", error.message);
+    assert!(!error.message.contains("`\"\""), "{}", error.message);
     // An input of another type keeps its own message: no mention of quotes.
     let error = refused(SIMPLE, set_default(input("x"), Some("COM3")), "params.invalid");
     assert!(!error.message.contains("between quotes"), "{}", error.message);
