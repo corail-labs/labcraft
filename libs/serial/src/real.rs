@@ -64,51 +64,101 @@ pub(crate) fn list() -> Result<Vec<String>, Failure> {
 }
 
 /// A port as a stream reads it, with the timeouts it was given last, in whole milliseconds as `serial2` gives them to the
-/// system: each is given again only when it changes; and the settings it was given last, for its lines and its writes.
+/// system: each is given again only when it changes; the settings it was given last, for its lines and its writes; and,
+/// for `DtrDsr` outside Windows, when the bytes of its last write were out, from which the next write keeps [`GUARD`].
 pub(crate) struct Wired {
     port: SerialPort,
     read_ms: Option<u128>,
     write_ms: Option<u128>,
     settings: Settings,
+    drained_at: Option<Instant>,
 }
 
-/// The longest pause between two looks at DSR ([`Wired::wait_for_dsr`]).
+/// The longest pause between two looks at DSR while it is down ([`wait_for_dsr`]).
 const DSR_PAUSE: Duration = Duration::from_millis(16);
+
+/// `DtrDsr` outside Windows (README, `flow`; decision of the owner, 2026-12-03, #473): how long after the bytes of a write
+/// are out the device may still lower DSR for them. An Agilent E3645A at 9600 baud keeps it up 8 to 12 ms after the drain
+/// (Linux under WSL, through USB/IP), then lowers it while it handles the command.
+pub(crate) const GUARD: Duration = Duration::from_millis(30);
+
+/// What the `DtrDsr` handshake outside Windows needs of a port: its DSR line, and a clock to wait on. A real port reads the
+/// line and the clock of the system; a test scripts both.
+pub(crate) trait Handshake {
+    /// Whether DSR is up.
+    fn dsr(&self) -> std::io::Result<bool>;
+    /// The time now.
+    fn now(&self) -> Instant;
+    /// Waits `pause`.
+    fn sleep(&self, pause: Duration);
+}
+
+impl Handshake for SerialPort {
+    fn dsr(&self) -> std::io::Result<bool> {
+        self.read_dsr()
+    }
+
+    #[expect(clippy::disallowed_methods, reason = "never built for WASM, where the clock traps: a real port needs the real clock")]
+    fn now(&self) -> Instant {
+        Instant::now()
+    }
+
+    fn sleep(&self, pause: Duration) {
+        std::thread::sleep(pause);
+    }
+}
+
+/// `DtrDsr` outside Windows, before a write (README, `flow`): waits up to `wait` for the device to be ready, so that a
+/// device that lowers its DTR while it is busy gets nothing until it is ready; `TimedOut` when DSR stays down, which the
+/// write counts against its timeout as any other; else what is left of `wait`, for the write itself.
+///
+/// `drained_at` is when the bytes of the previous write were out. Until [`GUARD`] after it, DSR is looked at each
+/// millisecond, even while it is up, since the device may not have lowered it yet; the guard ends with `wait`, so a DSR
+/// that stays up never makes the write fail. Once DSR is down, it is looked at again after 1 ms, then after twice as long
+/// each time up to [`DSR_PAUSE`]: a device busy for a few milliseconds is not kept waiting, and one that stays down costs
+/// some sixty looks a second. A write that comes after the guard only waits for DSR to be up, as the first one. That the
+/// system reads DSR on this port was checked when the flow control was set ([`set_lines`]), so an error here is the port
+/// going away.
+pub(crate) fn wait_for_dsr(lines: &impl Handshake, wait: Duration, drained_at: Option<Instant>) -> std::io::Result<Duration> {
+    let since = lines.now();
+    let left = |now: Instant| wait.saturating_sub(now.saturating_duration_since(since)).max(AT_ONCE);
+    let guard_end = drained_at.and_then(|at| at.checked_add(GUARD)).unwrap_or(since);
+    let guard_end = since.checked_add(wait).map_or(guard_end, |end_of_wait| guard_end.min(end_of_wait));
+    while lines.dsr()? {
+        let now = lines.now();
+        if now >= guard_end {
+            return Ok(left(now));
+        }
+        lines.sleep(AT_ONCE.min(guard_end.saturating_duration_since(now)));
+    }
+    let mut pause = AT_ONCE;
+    loop {
+        if lines.now().saturating_duration_since(since) >= wait {
+            return Err(std::io::Error::new(ErrorKind::TimedOut, "DSR stayed down"));
+        }
+        lines.sleep(pause);
+        pause = (pause * 2).min(DSR_PAUSE);
+        if lines.dsr()? {
+            return Ok(left(lines.now()));
+        }
+    }
+}
 
 impl Wired {
     fn new(port: SerialPort, settings: Settings) -> Self {
-        Wired { port, read_ms: None, write_ms: None, settings }
-    }
-
-    /// `DtrDsr` outside Windows (README, `flow`): waits up to `wait` for DSR to be up, so that a device that lowers its DTR
-    /// while it is busy gets nothing until it is ready; `TimedOut` when it stays down, which the write counts against its
-    /// timeout as any other; else what is left of `wait`, for the write itself. It looks again after 1 ms, then after
-    /// twice as long each time up to [`DSR_PAUSE`]: a device busy for a few milliseconds is not kept waiting, and one that
-    /// stays down costs some sixty looks a second. That the system reads DSR on this port was checked when the flow control
-    /// was set ([`set_lines`]), so an error here is the port going away.
-    #[expect(clippy::disallowed_methods, reason = "never built for WASM, where the clock traps: a real port needs the real clock")]
-    fn wait_for_dsr(&self, wait: Duration) -> std::io::Result<Duration> {
-        let since = Instant::now();
-        let mut pause = AT_ONCE;
-        while !self.port.read_dsr()? {
-            if since.elapsed() >= wait {
-                return Err(std::io::Error::new(ErrorKind::TimedOut, "DSR stayed down"));
-            }
-            std::thread::sleep(pause);
-            pause = (pause * 2).min(DSR_PAUSE);
-        }
-        Ok(wait.saturating_sub(since.elapsed()).max(AT_ONCE))
+        Wired { port, read_ms: None, write_ms: None, settings, drained_at: None }
     }
 
     /// `DtrDsr` outside Windows, after a write: the system takes the bytes before they go out, so the next write would look
     /// at DSR before the device had them. Waits until they are out (`tcdrain`, which ends: no flow control of the system
-    /// holds them), then two character times, the time a device takes to lower its DTR once a command is in; so the next
-    /// look at DSR sees it.
-    fn drained(&self) -> std::io::Result<()> {
+    /// holds them), and notes when, for the guard of the next write ([`wait_for_dsr`]); but not after a part of a write
+    /// (`whole` false), whose rest follows and which the device has not started to handle: the guard of the write before
+    /// it still holds.
+    fn drained(&mut self, whole: bool) -> std::io::Result<()> {
         self.port.flush()?;
-        // Two characters of 12 bits at most (start, 8 data, parity, 2 stop), and at least 1 ms.
-        let nanos = 24_000_000_000_u64 / u64::from(self.settings.baud.max(1));
-        std::thread::sleep(Duration::from_nanos(nanos).max(AT_ONCE));
+        if whole {
+            self.drained_at = Some(self.port.now());
+        }
         Ok(())
     }
 }
@@ -129,14 +179,14 @@ impl Wire for Wired {
     fn write_within(&mut self, data: &[u8], wait: Duration) -> std::io::Result<usize> {
         let mut wait = wait.max(AT_ONCE);
         if !cfg!(windows) && self.settings.flow == Flow::DtrDsr {
-            wait = self.wait_for_dsr(wait)?;
+            wait = wait_for_dsr(&self.port, wait, self.drained_at)?;
         }
         if self.write_ms != Some(wait.as_millis()) && self.port.set_write_timeout(wait).is_ok() {
             self.write_ms = Some(wait.as_millis());
         }
         let written = self.port.write(data)?;
         if !cfg!(windows) && self.settings.flow == Flow::DtrDsr {
-            self.drained()?;
+            self.drained(written == data.len())?;
         }
         Ok(written)
     }

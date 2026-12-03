@@ -69,11 +69,15 @@ instead of a connection.
   only while CTS is up; `DtrDsr` (0.5.0, #467), the same with DTR and DSR, the handshake of many instruments (an Agilent
   E3645A power supply, which lowers its DTR while it handles a command). On Windows the system does both handshakes. Linux
   and macOS have none on DTR/DSR, so `serial` does it: DTR stays up, and each write waits for DSR to be up before it
-  sends, within the timeout of the port, else `io.timeout`; after it, the write waits until its bytes are out and two
-  characters more, so that the next one looks at DSR once the device had time to lower it. The wait is for each write,
-  not for each byte, which is enough for commands shorter than the buffer of the device; a port whose system does not
-  read DSR (a pseudo-terminal) refuses `DtrDsr` with `io.invalid_argument`. *(Written from the documents of the systems,
-  not tried yet: the trial of 2026-12-02 was on Windows.)*
+  sends, within the timeout of the port, else `io.timeout`; after it, the write waits until its bytes are out. A device
+  may lower DSR some milliseconds after a command is in, not at once: an Agilent E3645A at 9600 baud keeps it up 8 to
+  12 ms after the bytes are out (measured on Linux under WSL, through USB/IP), and loses a command sent in that time.
+  So a write that comes less than a **guard window of 30 ms** after the bytes of the previous write were out looks at
+  DSR until those 30 ms are over; if DSR falls during them, the write waits for it to rise again, within the timeout of
+  the port, as above (decision of the owner, 2026-12-03, #473). The guard ends with the timeout: a DSR that stays up
+  never makes a write fail. A write that comes later pays nothing more: it only waits for DSR to be up. The wait is
+  for each write, not for each byte, which is enough for commands shorter than the buffer of the device; a port whose
+  system does not read DSR (a pseudo-terminal) refuses `DtrDsr` with `io.invalid_argument`.
 - **`dtr` and `rts`** (0.5.0, decision of the owner, 2026-12-02, #290): the state of the DTR and RTS lines, up by default
   on every system, as most terminals leave them, and as a device with a handshake needs them. A line that the flow
   control drives (`rts` with `Hardware`, `dtr` with `DtrDsr`) belongs to the handshake: `false` there is

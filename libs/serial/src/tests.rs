@@ -859,3 +859,88 @@ fn outside_windows_a_line_is_set_when_it_changes_or_leaves_its_handshake() {
     assert_eq!(lines_to_set(settings(Flow::None, true, true), settings(Flow::Hardware, true, true)), (None, Some(true)));
     assert_eq!(lines_to_set(settings(Flow::Hardware, true, true), settings(Flow::Hardware, true, true)), (None, None));
 }
+
+/// A port whose DSR is scripted, on a clock that moves only when the handshake sleeps: DSR is up but from `down` to `up`
+/// (milliseconds after `base`); each look at it is counted.
+struct ScriptedDsr {
+    base: std::time::Instant,
+    now: std::cell::Cell<std::time::Duration>,
+    down: u64,
+    up: u64,
+    looks: std::cell::Cell<usize>,
+}
+
+impl ScriptedDsr {
+    #[expect(clippy::disallowed_methods, reason = "a test, never built for WASM: only the base of a fake clock")]
+    fn new(start_ms: u64, down: u64, up: u64) -> Self {
+        let now = std::cell::Cell::new(std::time::Duration::from_millis(start_ms));
+        ScriptedDsr { base: std::time::Instant::now(), now, down, up, looks: std::cell::Cell::new(0) }
+    }
+
+    fn ms(&self) -> u128 {
+        self.now.get().as_millis()
+    }
+}
+
+impl crate::real::Handshake for ScriptedDsr {
+    fn dsr(&self) -> std::io::Result<bool> {
+        self.looks.set(self.looks.get() + 1);
+        let ms = self.ms();
+        Ok(!(u128::from(self.down) <= ms && ms < u128::from(self.up)))
+    }
+
+    fn now(&self) -> std::time::Instant {
+        self.base + self.now.get()
+    }
+
+    fn sleep(&self, pause: std::time::Duration) {
+        self.now.set(self.now.get() + pause);
+    }
+}
+
+#[test]
+fn dtr_dsr_keeps_a_guard_window_after_each_write() {
+    // README, `flow` (decision of the owner, 2026-12-03, #473): outside Windows, a write that comes less than 30 ms after
+    // the drain of the previous one looks at DSR each millisecond until those 30 ms are over, and once DSR falls it waits
+    // for it to rise, looking after 1, 2, 4, 8 then 16 ms; a later write only waits for DSR up. The drain ends at 0 ms;
+    // every value below is worked out by hand from that rule, on a clock that moves only by the pauses.
+    use crate::real::{GUARD, wait_for_dsr};
+    use std::time::Duration;
+    let ms = Duration::from_millis;
+    assert_eq!(GUARD, ms(30));
+    let never = u64::MAX;
+
+    // As the E3645A: up until 10 ms after the drain, down until 42 ms. The write comes at 1 ms: looks at 1, 2, …, 10 (down
+    // there), then at 11, 13, 17, 25, 41 (down) and 57 (up): it sends at 57 ms, never while DSR is down, with 1000 − 56 ms
+    // of its wait left, after 16 looks.
+    let port = ScriptedDsr::new(1, 10, 42);
+    let drained = Some(port.base);
+    assert_eq!(wait_for_dsr(&port, ms(1000), drained).unwrap(), ms(944));
+    assert_eq!((port.ms(), port.looks.get()), (57, 16));
+
+    // DSR stays up: the write at 5 ms looks at 5, 6, …, 30 (26 looks) and sends at the end of the guard, 975 ms left.
+    let port = ScriptedDsr::new(5, never, never);
+    assert_eq!(wait_for_dsr(&port, ms(1000), Some(port.base)).unwrap(), ms(975));
+    assert_eq!((port.ms(), port.looks.get()), (30, 26));
+
+    // A write at 40 ms, after the guard, and the first write of a port, with DSR up: one look, no wait, the whole wait left.
+    let port = ScriptedDsr::new(40, never, never);
+    assert_eq!(wait_for_dsr(&port, ms(1000), Some(port.base)).unwrap(), ms(1000));
+    assert_eq!((port.ms(), port.looks.get()), (40, 1));
+    let port = ScriptedDsr::new(0, never, never);
+    assert_eq!(wait_for_dsr(&port, ms(1000), None).unwrap(), ms(1000));
+    assert_eq!((port.ms(), port.looks.get()), (0, 1));
+
+    // A wait shorter than the guard ends the guard: the write at 0 ms with 10 ms to wait and DSR up looks at 0, …, 10 and
+    // sends, with the least wait left, 1 ms; it does not fail.
+    let port = ScriptedDsr::new(0, never, never);
+    assert_eq!(wait_for_dsr(&port, ms(10), Some(port.base)).unwrap(), ms(1));
+    assert_eq!((port.ms(), port.looks.get()), (10, 11));
+
+    // DSR falls at 10 ms and stays down, 100 ms to wait from 0 ms: looks after 11, 13, 17, 25, 41, 57, 73, 89 and 105 ms,
+    // where the wait is over: `TimedOut`, which the write counts against its timeout.
+    let port = ScriptedDsr::new(0, 10, never);
+    let error = wait_for_dsr(&port, ms(100), Some(port.base)).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::TimedOut);
+    assert_eq!(port.ms(), 105);
+}
