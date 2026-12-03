@@ -84,7 +84,8 @@ that rule it does not forbid it. Contributions are licensed MIT OR Apache-2.0, i
   (`apps/labcraft-cli/tests/fmt.rs`, `crates/format/tests/round_trip.rs`); the
   corpora must be sound (`apps/labcraft-cli/tests/corpora.rs`). Code blocks containing `…` are illustrative
   fragments and are skipped. A grammar the spec gives before the parser reads it goes in
-  `AHEAD_OF_THE_PARSER` of `doc_blocks.rs`; the test fails when such a block starts to read: remove the entry.
+  `AHEAD_OF_THE_PARSER` of `doc_blocks.rs` and of `round_trip.rs`; the first fails when such a block starts to read:
+  remove the entry from both.
   The grammar exists once: spec section 14 (EBNF).
 - An expected value in a test or a corpus never comes from the output of the program under test: work
   it out by hand or with another tool, and say how. For a case of `tests/acceptance/`, its `expected.json` is

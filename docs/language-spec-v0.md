@@ -535,7 +535,7 @@ has one text:
   - none between the name of a function, a type, a variant, a category, a library, a panel kind, the
     wildcard `_` or the `fn` of a function type and the `(`, `[` or `<` that follows it
     (`core.add(a, b)`, `f64[V]`, `mean<T: Number>(values: [T])`, `io.timeout(err)`, `_(err)`,
-    `numeric(format: "0.000")`, `fn(visa.Session)`); one after any other keyword, a number, or a
+    `numeric(format: ".3")`, `fn(visa.Session)`); one after any other keyword, a number, or a
     word of the `layout`, `terminals`, `outline` and `icon` sections (`yield (a, b)`, `code -1073807339 (err)`,
     `at (40, 80)`, `rect (2, 4)`, `path (0, 0)`); one on each side of the `+` and `-` of an `outline` coordinate
     (`w - 8`, `x + 2`), none after the minus of a negative number (`(0, -2)`);
@@ -585,8 +585,8 @@ has one text:
 - **Items of `layout`**: the `frame size` item, the `frame … size` items of the structures by name, the `input` items,
   then the `output` items, each in signature order (an entry that names no terminal after those of its kind), then the
   `node` items by name, then the `wire` items by source and destination, the `frame`, `node` and `wire` items in code
-  point order on the text of the reference (so `#close` comes before `dmm`). Ties keep
-  the written order, and so do the points after `via`. A coordinate that is an integer literal in
+  point order on the text of the reference (so `#close` comes before `dmm`), then the `element` items (11.5, 0.6.0)
+  by name in code point order. Ties keep the written order, and so do the points after `via`. A coordinate that is an integer literal in
   the range (section 11) is written in plain decimal: `1_000` becomes `1000`, `-0` becomes `0`.
   Any other coordinate (`5.0`, `1e3`) is an error for `check` and keeps its spelling. The place of an input that a
   `wire` entry numbers (section 11) is written in plain decimal too: `k.02` and `k.0_2` become `k.2`.
@@ -1170,8 +1170,8 @@ deterministic mode, a press of Stop (Q-20) and a time limit are dated on the sim
 test replays them exactly.
 
 **Panel elements belong to their call** (10): a loop in a subfunction does not see the
-`stop_switch` of its caller, and must receive what it needs to stop. How a Stop reaches the loops
-of subfunctions is Q-24.
+`stop_switch` of its caller, and must receive what it needs to stop. From 0.6.0, the caller can pass its element to the
+subfunction, as a parameter of kind element (10.1, Q-24); a condition that the subfunction computes is another way.
 
 ## 9. What M0 implements
 
@@ -1184,7 +1184,8 @@ to it.
 |---|---|
 | Generic functions and types written by the user (3.5); the built-in primitives are generic from M0 | M2 |
 | Running external functions (4.1), except `extern rust`, which runs from M0; they are all read and checked from M0 | M8 |
-| The `panel` section beyond its elements, their kind and their `default:` (widgets, other properties) | M3 |
+| The `panel` section beyond its elements, their kind and their `default:`: the kinds `graph`, `dropdown` and `error`, the other arguments of section 10 (`mode:` of a `button` among them), the `element` entries of `layout` (11.5), the parameters of kind element (10.1) | 0.6.0 (M3) |
+| The containers of the panel (11.5), a property of an element changed by the program, the kinds of a library | M3, after 0.6.0 |
 | `ref<T>` and its access structure (8.1, Q-19) | M2 |
 | Manifests (1, D-25): the libraries shipped with LabCraft declare their categories, `always` functions, resources and dependencies (`scpi` uses `visa`) from M0, and their `atomic` functions from 0.5.0 (8.1); a user library its `always` and `atomic` functions and resources from 0.5.0 (M4, [cli.md](cli.md) 3), and its `[mask]` from M1 (11.3); the rest of the manifests of user libraries, versions and their dependencies | M2 |
 | Structures planned outside v0 (6.4): events, queues, notifiers | M2 |
@@ -1219,49 +1220,76 @@ this document uses are in appendix A.
 
 ## 10. Panel (`panel` section)
 
-Widgets are detailed for M3. The model is fixed from v0, because it affects semantics: a loop that
-reads a Stop button, a graph updated at each iteration.
+The model is fixed from v0, because it affects semantics: a loop that reads a Stop button, a graph updated at each
+iteration. The widgets come with 0.6.0 (theme M3, [acceptance-0.6.0.md](acceptance-0.6.0.md)).
 
 The section lists the elements and their kind: `control resource: text_box`,
-`indicator verdict: led`, `indicator voltage: numeric(format: "0.000")`. Their placement on the
-panel will go in the `layout` section; its syntax comes with M3 (section 9). In M0 the kinds are
-`button`, `switch`, `numeric`, `text_box`, `led` and `chart`; another kind gives a warning, and only
-`default:` is checked among the arguments. How an element looks (colours, scales) is the choice of the developer: those
-arguments come with M3, and `check` never judges them.
+`indicator verdict: led`, `indicator voltage: numeric(format: ".3")`. Their place on the panel is in the `layout`
+section (11.5). In M0 the kinds are `button`, `switch`, `numeric`, `text_box`, `led` and `chart`; 0.6.0 adds `graph`,
+`dropdown` and `error`. Another kind gives a warning (`LC5003`): the element works, and the panel draws it as a plain box
+with its name and its value.
+
+**The kinds.** Each kind says the types it shows, whether it can be a control, an indicator or both, and the arguments
+it takes. An element of a kind in a direction the kind does not take is an error (`LC5020`).
+
+| Kind | Shows | Control | Indicator | Arguments, besides `default:` and `label:` |
+|---|---|---|---|---|
+| `numeric` | a number, with or without a unit, a complex number, a `duration` | yes | yes | `format:` |
+| `text_box` | a `string` | yes | yes | |
+| `button` | a `bool` | yes | no | `mode:` |
+| `switch` | a `bool` | yes | yes | |
+| `dropdown` | an enumeration whose variants hold no values, by the name of the variant | yes | yes | |
+| `led` | a `bool` or an enumeration, by the name of the variant | no | yes | |
+| `chart` | a number, which it adds to its history, an array of numbers (`[f64]`, `[f64; 2]`, not `[[f64]]`), a `waveform` | no | yes | `history:` |
+| `graph` | the points of curves over one x (below) | no | yes | |
+| `error` | an `error`: `none`, or its category, its code and its message (7.1) | no | yes | |
+
+A `chart` draws values over time: each value set is added to its history, which keeps its last `history:` points (500
+by default), and an array adds its values in order, one row of a `[f64; 2]` per curve. A `graph` draws curves over one
+x, all set at once: a struct whose fields are arrays of numbers, the first field the x of the points and each other a
+curve, with the names of the fields and their units on the axes; or a `[f64; 2]`, its first row the x and each other row
+a curve. A curve longer or shorter than the x is drawn on the points they share.
+
+**The arguments.** `default:` (below) and `mode:` (of a `button`) change what the program reads, so `check` judges them,
+and a mistake there is an error. The others say how the element looks, which is the choice of the developer, and a run
+never depends on them: `label:`, the text shown with the element (its name by default); `format:` of a `numeric`, the
+format of a field of `string.format` (5.4), such as `".3"` or `".2 mV"`; `history:` of a `chart`, an integer from 1 to
+100,000. An argument that the kind does not take, or a value that it cannot show (a unit of another dimension in
+`format:`), gives a warning (`LC5021`), and the element is drawn as if it were not written. The kinds and their arguments
+are one table, which `check`, the runtime and the panel read; a later release adds kinds and arguments without changing
+what an element already written means. 0.6.0 is the one exception, said in its release note (decision of the owner,
+2026-12-03): an element in a direction its kind does not take, and a `mode:` that M0 did not read, which 0.5.0
+accepted, are errors from 0.6.0 (`LC5020`, `LC5022`).
 
 **The type of an element.** An element has one type, which the first of these gives:
 
 1. The input or the output of its name; of both, a `control` the input and an `indicator` the output.
-2. Its kind, when that kind holds one type: `bool` for a `button` or a `switch`, `string` for a `text_box`.
+2. Its kind, when that kind holds one type: `bool` for a `button` or a `switch`, `string` for a `text_box`, `error` for an
+   `error`.
 3. Its `default:`, with its own type (3.4).
+4. From 0.6.0, the element parameter it is passed to (10.1): the `T` of `name: element T`; of several, the first in
+   the order of the text, and the others must be the same type (`LC5024`).
 
 A wire written to such an element converts to that type as on a terminal (3.3, 3.4): `default: 1 V` says volts, and wires of
 `f64[V]` and `f64[mV]` both go there. With `default: 0.5`, a wire that has a unit is an error on the default, and `0.5 V` says what
 is meant; with `default: 0`, so is a wire of `f32` or `f64`, and `0.0` says what is meant. `ui.get` and `ui.set` give the type of the
 element.
 
-**An element that the diagram reads says its type** in one of these three ways: a `ui.get` on any other is an error on the element,
+**An element that the diagram reads says its type** in one of these four ways: a `ui.get` on any other is an error on the element,
 since a value is read before anything is written. So an accumulator, which reads an element and writes back what it computes, has a
 `default:`.
 
 An element that the diagram never reads takes its type from what its `ui.set` nodes write, and each of them gives what it was given.
 The diagram has no order, so none comes first: wires of different types are an error on the element, `f64[V]` and `f64[mV]` included,
 since nothing says which unit it shows. The developer converts one of them, or gives a `default:`. A constant takes the type of the
-wires, as on a terminal (3.4, 3.5); with no wire, constants have their own type and must agree. With no `ui.set`, it is an error on the
-element. A kind that M0 does not know takes any type, and with none of these its type stays unknown, with only the warning about the
+wires, as on a terminal (3.4, 3.5); with no wire, constants have their own type and must agree. With no `ui.set`, and passed to no element parameter, it is an error on
+the element. A kind that M0 does not know takes any type, and with none of these its type stays unknown, with only the warning about the
 kind. A type written on a call, `ui.get<T>`, is checked against a type that the element says, and does not give it one. On an element
 that its wires give a type to, it is the type of that value, as on a generic primitive (3.5).
 
-Each kind shows these types. A kind that does not show the type of the input or the output of its name is an error on the
-element; a wire that it refuses is an error on that wire, and a `default:` an error on the default.
-
-| Kind | Shows |
-|---|---|
-| `numeric` | a number, with or without a unit, a complex number, a `duration` |
-| `text_box` | a `string` |
-| `button`, `switch` | a `bool` |
-| `led` | a `bool` or an enumeration, by the name of the variant |
-| `chart` | a number, which it adds to its history, an array of numbers (`[f64]`, `[f64; 2]`, not `[[f64]]`), a `waveform` |
+Each kind shows the types of the table above. A kind that does not show the type of the input or the output of its name is
+an error on the element; a wire that it refuses is an error on that wire, and a `default:` an error on the default. A kind
+that holds one type (`button`, `switch`, `text_box`, `error`) gives it to the element (rule 2).
 
 **One element, one name.** An element holds its whole value, whatever its type: `ui.set(limits, value)` writes the struct, and
 `ui.set(limits.high, x)` is refused. A field is read after `ui.get`, as on any wire. An array or a struct goes through the same rules. Two values that live apart are two
@@ -1278,8 +1306,8 @@ library:
 - `shown = ui.set(element, value)` writes it and returns the value, to order what follows
   (`after: shown`).
 
-The first parameter of `ui.get` and `ui.set` is of kind *element*: it names a panel element, even
-if an input or an output of the function has the same name (R-1).
+The first parameter of `ui.get` and `ui.set` is of kind *element*: it names a panel element, or an element parameter of
+the function (10.1), even if an input or an output of the function has the same name (R-1).
 
 In a loop, these nodes run at each iteration: this is how a Stop button is read or a graph is fed.
 An element that is neither an input nor an output exists only live. `ui.get` has no `err` input:
@@ -1289,14 +1317,23 @@ Two kinds of element hold a boolean that the user presses:
 
 - a **`switch`** keeps its value until it is changed again, by the user, a command or `ui.set`. It
   is the element that stops several loops: each one reads it;
-- a **`button`** is latching: a press stays true until its first read, then returns to false, so
-  that it is not missed between two iterations. Only one read sees a press: two `ui.get` of the
-  same button give a warning at edit time ("only one of these reads sees a press: use a switch"),
-  once per button. Two reads in different arms of a `match` or `handle` never run together and do
-  not count.
+- a **`button`** says what its press is by its `mode:` (Q-30), one of three words:
+  - `latched`, the default and the behaviour of M0: a press stays true until its first read, then returns to false,
+    so that it is not missed between two iterations;
+  - `held`: true while it is held down, false once released; a read sees the button as it is at that moment, and a
+    press shorter than the period of the loop can be missed;
+  - `released`: a press counts when the button is released, and then stays true until its first read, as a latched
+    press does; held down and not yet released, it reads false.
 
-When a press takes effect (on press, on release, while pressed), which LabVIEW's mechanical actions
-also distinguish, is left to M3, with a real panel.
+  A press of a `latched` or a `released` button is seen by one read only: two `ui.get` of the same button give a
+  warning at edit time ("only one of these reads sees a press: use a switch"), once per button; two reads in different
+  arms of a `match` or `handle` never run together and do not count. A `mode:` that is not one of the three words, or
+  `mode:` on another kind, is an error (`LC5022`). A command presses and releases a button as the user does: `true`
+  presses it, `false` releases it; a `latched` button has nothing to release, so `false` is refused there
+  ([cli.md](cli.md) 6.4).
+
+These modes match three of the mechanical actions of a LabVIEW Boolean: latch when pressed (`latched`), latch when
+released (`released`) and switch until released (`held`). A `switch` is the switch when pressed.
 
 ```text
 labcraft 1
@@ -1355,6 +1392,71 @@ warning (8.1).
 **Events (M2).** The `events` structure will react to changes of the same elements, without
 polling in a loop. The panel of M3 has none: its elements are read in a loop, as in M0
 ([outline.md](outline.md)).
+
+### 10.1 An element passed to a subfunction (0.6.0)
+
+Panel elements belong to their call (8.2): a subfunction does not see the panel of its caller. A function receives an
+element of its caller as a parameter of kind element, `name: element T` (Q-24): the caller wires one of its own elements
+there, and the subfunction reads it with `ui.get` and writes it with `ui.set`, as it would an element of its own. It is
+the same element: a press that the subfunction reads is not seen again by the caller, and a value that the subfunction
+sets is what the panel of the caller shows.
+
+```text
+labcraft 1
+
+use core
+use time
+use ui
+
+/// Counts the periods until the caller's `stop` is pressed, and shows the count on the caller's `shown`.
+fn count_until_stop(
+    period: duration,
+    stop: element bool,
+    shown: element i32,
+    err: error = none,
+) -> (count: i32, err: error) {
+    count, err_out = loop carry n = 0, carry e = err {
+        e1 = time.wait(period, err: e)
+        m = core.add(n, 1)
+        put = ui.set(shown, m, after: e1)
+        halt = ui.get(stop, after: put)
+        next e = e1
+        next n = m
+        until halt
+    }
+    err = err_out
+}
+```
+
+The caller writes the name of its element as the argument, `n, e2 = count_until_stop(100 ms, stop: stop_button, shown:
+progress, err: e1)`, where `stop_button` is a `button` of its panel and `progress` a `numeric` indicator.
+
+- **The argument names an element** of the panel of the caller, or an element parameter of the caller, which passes it
+  further down; the name designates the element even if a value has it (R-1). Anything else, a value, a literal, a
+  field, is an error (`LC5023`), and a name that is neither an element nor a value `LC2010`.
+- **The type is exactly `T`**, units included: the two functions read and write one value, so nothing converts between
+  them. An element that says another type (rules 1 to 3 of 10) is an error (`LC5024`); one that says none takes `T`
+  (rule 4).
+- **Where it can be.** An element parameter has no default and is not variadic: the grammar has neither for it (14.2).
+  An `extern` function has none, and a function that has one cannot be referenced as a value (section 4), since
+  `core.call` has no element to give: each is an error (`LC5023`).
+- **In the subfunction**, the parameter is not a value: `ui.get`, `ui.set` and the element parameters of the functions it
+  calls name it, nothing else. No element of its own panel, and no value, has its name (`LC5001`, R-1).
+- **The kind is that of the caller**: a `button` keeps its mode, a `chart` its history. The warnings on an element
+  (`LC4103`, `LC4105`) count the nodes of one function.
+- **Run directly**, by the CLI, MCP or the IDE, a function has no caller: each element parameter is then an element of its
+  own that exists only live, with the default value of its type (7.2), set by `--set` and `run.set_element` as the other
+  elements are; the panel draws no widget for it.
+- **An element stays static** in 0.6.0: it is not a value on a wire, so it is never put in an array or a struct,
+  returned, or chosen by a `match`. Making it a value later would widen this rule without changing a program written
+  under it.
+
+On the diagram, the argument is a tag with the name of the element, wired to the terminal of the parameter (visual
+notation 3.1).
+
+An element passed down is one way among others to stop the loops of a subfunction: a condition that the subfunction
+computes (a count, a time, a measure) is another; from M2, a cancel token, a notifier or a queue will be others
+([outline.md](outline.md)). The language gives these means side by side and imposes none of them.
 
 ## 11. Layout (`layout` section)
 
@@ -1788,6 +1890,64 @@ outline {
 - `outline` starts the section, and `path`, `round`, `template` and `terminal` mean something only in it, with the
   `top`, `left` and `right` of 11.2 (14.1).
 
+### 11.5 The places of the panel (0.6.0)
+
+The `layout` section also keeps where the elements of the panel are (section 10), as it keeps where the nodes are: what
+the panel shows, the file keeps.
+
+```text
+fn monitor(…) -> (…) { … }
+
+panel {
+    control stop_button: button
+    indicator live_voltage: chart(history: 500)
+}
+
+layout {
+    element live_voltage at (0, 0) size (480, 240)
+    element stop_button at (0, 248)
+}
+```
+
+- **The panel is a surface of its own**, apart from the frame of the diagram. `element x at (x, y)` places the top-left
+  corner of the element `x`, in the units of the canvas (11), from the top-left corner of the panel, y pointing down;
+  `size (w, h)` gives its size, and without it the element has the size its kind draws by default. The box of an
+  element holds its label and its widget.
+- **An element with an entry is fixed**; the others are placed automatically, from the file alone, in one column, in the
+  order of the `panel` section, at their default size: the first at x = 0 and y = 0, or 8 under the lowest bottom edge
+  of the fixed elements when there are some, and each next one 8 under the one before: a vertical stack.
+  Moving an element by hand writes its entry alone; an element that an agent adds without a place stays free until
+  someone moves it. The editor puts places and sizes on a grid of 8; the file holds any integer.
+- **A size smaller than the least size of the kind** is drawn at that least size, and the editor never writes one. A
+  size that is not above zero, and a coordinate outside the range of 11, are errors (`LC5005`). An entry that names no
+  element of the panel is a warning (`LC5004`), and two entries for one element an error (`LC5007`), as for nodes. An
+  element parameter (10.1) is no element of this panel and has no entry.
+- **The panel has the size of its elements**: the box that holds (0, 0) and all its elements, with a margin of 16
+  around it. A window larger than it shows it at its top-left corner, at that size; a smaller one scrolls: nothing is
+  scaled ([ide.md](ide.md) 3).
+- **Containers come later.** The places of a panel are a tree of containers: in 0.6.0 the panel itself is the only one,
+  where each element has its own place, as on a canvas. `stack`, `grid`, `tabs` and `group` are kept for the containers
+  that come after 0.6.0 (a stack, a grid whose rows and columns follow the size of the window, tabs, a frame around a
+  group of elements), each an item of this section with its elements inside: an item that starts with one of these words
+  is read to the end of its line, or to the `}` that closes a `{` it opens, and is a feature planned for later
+  (`LC4006`). What arranges the elements never changes what the program does (10).
+
+**The sizes of the kinds** *(proposed: step 4 of 0.6.0 sets them with the snapshots of the widgets)*, label included,
+on the grid of 8:
+
+| Kind | Default size | Least size |
+|---|---|---|
+| `numeric`, `dropdown` | (144, 48) | (64, 40) |
+| `text_box` | (160, 48) | (64, 40) |
+| `button` | (96, 40) | (48, 24) |
+| `switch` | (64, 48) | (48, 40) |
+| `led` | (64, 48) | (24, 40) |
+| `chart`, `graph` | (320, 200) | (120, 96) |
+| `error` | (240, 80) | (120, 48) |
+| a kind that the table does not hold | (144, 48) | (64, 40) |
+- `element` starts an entry only in this section (14.1). An agent writes these entries only through the editing
+  commands, as the other entries (11).
+
 ## 12. Complete example: PASS/FAIL multimeter
 
 `Verdict` is not a type of the language: it is defined in the project. LabCraft has no built-in
@@ -2081,6 +2241,9 @@ Contextual words, reserved only where the syntax expects them and ordinary ident
 - `opaque`: the whole type of a `type` declaration (3.2);
 - `control`, `indicator`: a `panel` item;
 - `node`, `wire`, `at`, `via`, `view`, `standard`, `compact`, `frame`, `size`, `input`, `output`: a `layout` item;
+  from 0.6.0, `element` too (11.5), and `stack`, `grid`, `tabs` and `group`, kept for the containers of the panel;
+- `element`: the type of a parameter, when a type follows it (`stop: element bool`, 10.1, 0.6.0); a type named
+  `element` stays a type where it stands alone;
 - `rect`, `circle`, `line`, `path`, `text`, `at`, `radius`, `size`, `width`, `fill`, `accent`: an `icon` item;
 - `terminals`: the start of a section, after the declaration (M1, 11.2). It came after the first release, so it is
   contextual, unlike `panel`, `layout` and `icon` (above);
@@ -2140,7 +2303,8 @@ fn_sig        = "fn" IDENT [ generics ]
 generics      = "<" generic { "," generic } ">" ;
 generic       = IDENT [ ":" path ] ;     (* T: Number; T is a whole type, unit included (3.5).
                                             A variable for a unit alone, f64[U]: Q-12 *)
-param         = IDENT ":" type_expr ( [ "=" constant ] | "..." ) ;  (* "..." : variadic (5.4) *)
+param         = IDENT ":" type_expr ( [ "=" constant ] | "..." )   (* "..." : variadic (5.4) *)
+              | IDENT ":" "element" type_expr ;           (* an element of the caller, 10.1 (0.6.0) *)
 constant      = call | struct_lit | operand ;           (* a default value; which of them are
                                                             constants is for R-21 *)
 output        = IDENT ":" type_expr ;
@@ -2245,7 +2409,10 @@ layout_item    = "frame" [ node_ref ] "size" point       (* the frame of the fun
                                                              a structure named `size`: frame size size (…) *)
                | ( "input" | "output" ) IDENT "at" number  (* a terminal, its height on its edge *)
                | "node" node_ref ( "at" point [ view ] | view )
-               | "wire" terminal_ref "->" terminal_ref [ "via" point { point } ] ;
+               | "wire" terminal_ref "->" terminal_ref [ "via" point { point } ]
+               | "element" IDENT "at" point [ "size" point ]   (* a panel element, 11.5 (0.6.0) *)
+               | ( "stack" | "grid" | "tabs" | "group" ) …     (* kept for the containers: read to the end of its
+                                                                  line or to its closing "}", LC4006, 11.5 *) ;
 view           = "view" ( "standard" | "compact" ) ;
 terminal_ref   = node_ref [ "." ( IDENT [ "." INT ] | INT ) ] ;
                                            (* wire x -> sq.b, e -> e3.errs.1, x -> k.1 (M1);
@@ -2285,7 +2452,7 @@ What the grammar alone does not say:
 
 | # | Rule |
 |---|---|
-| R-1 | **A path is resolved by names**: library (`visa.open`), variant (`State.Init`), field (`step.low`), error category (`io.timeout` in `errors.raise_if`) or panel element (`stop_button` in `ui.get`: a parameter of kind *element* names a panel element, even if an input or an output has the same name; section 10). Unit names are resolved only inside `[ ]` and right after a number (R-5). In a function, a value cannot have the name of a library that its file imports (`a` for `use a.b`), of a type of its library (except an opaque type or an alias of one, 3.2; the base types of 3.1 do not count, as in `time.wait(duration: duration)`), or of a panel element that is neither an input nor an output. A function or a type cannot have the name of a library that any file of its library imports (`a` for `use a.b` here too), since a type is visible in all of them: otherwise `core.Pass` in one file would depend on another file. A value can have the name of a function: as an operand the name designates the value, and in a call the function. In a path, the longest library imported comes first: with `use a.T`, `a.T.V` is `V` in that library, even if `a` has a type `T`. |
+| R-1 | **A path is resolved by names**: library (`visa.open`), variant (`State.Init`), field (`step.low`), error category (`io.timeout` in `errors.raise_if`) or panel element (`stop_button` in `ui.get`: a parameter of kind *element* names a panel element, or an element parameter of the function, even if an input or an output has the same name; section 10; the same for the argument of an element parameter, 10.1). Unit names are resolved only inside `[ ]` and right after a number (R-5). In a function, a value cannot have the name of a library that its file imports (`a` for `use a.b`), of a type of its library (except an opaque type or an alias of one, 3.2; the base types of 3.1 do not count, as in `time.wait(duration: duration)`), or of a panel element that is neither an input nor an output, or of an element parameter (10.1). A function or a type cannot have the name of a library that any file of its library imports (`a` for `use a.b` here too), since a type is visible in all of them: otherwise `core.Pass` in one file would depend on another file. A value can have the name of a function: as an operand the name designates the value, and in a call the function. In a path, the longest library imported comes first: with `use a.T`, `a.T.V` is `V` in that library, even if `a` has a type `T`. |
 | R-2 | **An output is bound exactly once and can be read back** (`voltage` in section 12), with the type of its signature. **Exception, a name that is both input and output** (`err`): reading it designates the input; the binding `err = …` designates the output. |
 | R-3 | **A sub-body can hide an outer name**: a carry (`carry err = err`), an `in` clause, a pattern or a line of an arm or a loop body. In that body, the name designates what it binds there, and outside it the outer name. None of these can take a name that R-1 refuses. In the body of the function nothing is hidden: a line with the name of an output binds that output (R-2), and a line with the name of an input alone is a value defined twice. |
 | R-4 | **Binding an output, `next x = …`, `collect` or `last` does not create a node**: they are terminals (function output, carry, output array, last value). |
@@ -2335,13 +2502,13 @@ What the grammar alone does not say:
 | Q-21 | Default values not covered by 7.2 | **Settled for `timestamp` and function references (2026-11-10, 7.2)**: 1970-01-01T00:00:00Z, the origin of the clock of a deterministic run; a reference that designates no function and fails when called (`core.invalid_function`). Open: `ref<T>` and `queue<T>` (an invalid reference, like an opaque type?), with M2 |
 | Q-22 | Leaving a `for` early | A `for` has no `until` (R-6), so it cannot end on Stop or on a condition; a `loop` with an index carry does it today (8.2). An `until` in `for`, or a `break`? **For M2** (2026-11-14, [outline.md](outline.md)): the form is chosen with its specification |
 | Q-23 | Unicode normalization | **Settled (2026-11-04): one spelling (R-20).** NFC alone does not unify `µ` (U+00B5, U+03BC), hence the explicit rule; NFKC would go too far by rewriting compatibility characters |
-| Q-24 | Stopping the loops of a subfunction | Panel elements belong to their call (8.2, 10): a loop in a subfunction (`wait_dut`, `settle`) does not see the caller's Stop. Pass a reference to the element, a stop token, or let a subfunction read its caller's panel? **Direction chosen (2026-11-14), for M3:** the element is passed, as a parameter of kind element (for example `stop: element bool`) that the caller wires with its own element, and the subfunction reads it with `ui.get`; its syntax comes with the specification of M3 |
+| Q-24 | Stopping the loops of a subfunction | Panel elements belong to their call (8.2, 10): a loop in a subfunction (`wait_dut`, `settle`) does not see the caller's Stop. Pass a reference to the element, a stop token, or let a subfunction read its caller's panel? **Settled for 0.6.0 (2026-11-28):** the element is passed, as a parameter of kind element, `stop: element bool`, that the caller wires with its own element, and the subfunction reads it with `ui.get` and writes it with `ui.set` (10.1). It is static in 0.6.0: never a value on a wire. It is one way among others, beside a condition the subfunction computes and, from M2, a cancel token, a notifier or a queue. Open: an element as a free value (in an array, a struct, returned), which would widen 10.1 without breaking it |
 | Q-25 | Fault or error at run time | **Settled (2026-11-09): a fault** (8.2, `LC8008`) for an integer that overflows, `core.to_i32` and `core.round_to_i32` of `nan` or out of range, and a `duration` that is not finite or does not fit; and the empty separator of `string.split`. An `error` on `err` would add a terminal to every arithmetic node; a default or a value that wraps would look measured |
 | Q-26 | Name of a function and name of its file | **Settled (2026-11-08): the file bears the name of what it declares (R-22).** Option A of this question: the declaration keeps its name in the file and the format does not change; a renamed copy has one error, `LC2023`, with two fixes, since only the user knows which name was meant. Option B, the name of the file alone, was set aside: an excerpt or a diff would no longer say its name, and a file renamed outside the editor would silently break every call. A type is named exactly as a function is (`Verdict.lct`): no rule turns `StepResult` into `step_result`. Names that file systems would confuse or refuse are errors on every system (`LC2024`, `LC2025`) |
 | Q-27 | From `[[f64]]` to `[f64; 2]` | Settled: `array.from_rows` and `array.to_rows` (appendix A). A constant takes the type expected if its rows have one length; an array of wires never does, so nothing fails at run time without an `err` (3.1). |
 | Q-28 | Dictionary and set | Names settled (2026-11-08): `map<K, V>` and `set<T>`, refused to types until M2 (3.2), the names of LabVIEW, Rust, Java, Go and C++ rather than `dict`. To write for M2, with the generics: the types a key can have (an `f64`? a unit?); an order of iteration that is deterministic (order of insertion, or sorted keys); `get` of a missing key, with an error category as for `array.get`; the cost of a copy on a wire (D-11); how a map is drawn and how a literal is written |
 | Q-29 | Constants shared outside a function | Nothing declares a constant outside a function today: `limit = 240 V` lives in one body (5.1), so neither `math.pi` nor a limit common to several functions of a project can be written. **Option A (preferred):** a declaration of its own, one per file as for a type (R-22), named by a path (`math.pi`) and drawn as a constant, with no node; its values are those of R-21, with their units; it needs a file kind or a contextual word at the head of its file (14.1, new words). **Option B:** a function with no input (`math.pi()`), with no change to the grammar, but a node on the diagram for a fixed value. To settle with how the viewer of M0v draws a named constant that feeds several nodes |
-| Q-30 | Modes of a `button` | In M0 a `button` is latching: a press stays true until its first read (10). Other modes are likely (true while held, a press seen on release…), and with them what setting a button to `false` from a command does; until then a command can only press it ([cli.md](cli.md), section 6.4). **For M3** (2026-11-14): three modes, latching until read (M0), true while held, and a press seen on release |
+| Q-30 | Modes of a `button` | In M0 a `button` is latching: a press stays true until its first read (10). Other modes are likely (true while held, a press seen on release…), and with them what setting a button to `false` from a command does; until then a command can only press it ([cli.md](cli.md), section 6.4). **Settled for 0.6.0 (2026-11-28):** `button(mode: latched \| held \| released)`, `latched` by default, judged by `check`; a command presses with `true` and releases with `false`, which a `latched` button refuses (10, [cli.md](cli.md) 6.4) |
 | Q-31 | A third kind of input: recommended | Two kinds today: an input without a default is required (`LC2101` when it is not wired), one with a default is optional (visual notation 2.5). A recommended input would have a default and give a warning when it is not wired, with a mark of its own on its terminal. **Not in M1 (2026-11-15):** no case needs it yet beyond `err`, and each kind doubles the cases to test. To reopen on a real case |
 
 ## Appendix A. Library signatures (v0)

@@ -2,11 +2,13 @@
 
 *Last updated: 2026-12-03. Status: implemented for M0a (sections 1 to 9), M0b (section 10) and M0v
 (section 11); M0 is tagged `v0.3.0-m0`. Section 12, M1, is implemented for 0.4.0 (tag `v0.4.0`). The real I/O of
-0.5.0 (tag `v0.5.0`) is described in [io.md](io.md) and the pages of its libraries.*
+0.5.0 (tag `v0.5.0`) is described in [io.md](io.md) and the pages of its libraries. Section 13, the panel of 0.6.0, is
+written before its code.*
 
 How the Rust code is arranged. Sections 1 to 9: M0a, the crates `types`, `graph`, `format` and `check`, the app
 `labcraft-cli`, and `xtask`. Section 10: M0b, the crates `ir`, `runtime`, `engine` and `mcp`, and the native crate of
-`visa`. Section 11: M0v, the crates `trace`, `diagram` and `editor`, and the viewers. Section 12: M1, an outline. It is written for whoever
+`visa`. Section 11: M0v, the crates `trace`, `diagram` and `editor`, and the viewers. Section 12: M1, an outline. Section 13:
+0.6.0, the panel. It is written for whoever
 implements them, person or agent. The contract
 to meet is elsewhere: [spec](language-spec-v0.md), [command line](cli.md),
 [acceptance scenarios 2, 4, 5](acceptance-m0.md), [corpora](../tests/acceptance/README.md). The layers
@@ -2355,3 +2357,140 @@ stay.
 9. **Before the tag.** The scenarios of [acceptance-m1.md](acceptance-m1.md) by hand, 60 frames/s while editing, 8
    hours of fuzzing of the editing commands, the web page (`Download`), the release; before them, the rename made in
    the text that keeps its node (spec 11, #212).
+
+## 13. 0.6.0: the panel
+
+*Written with step 0 of 0.6.0 (2026-12-03), from the decisions of the owner of 2026-11-28, 2026-11-30 and 2026-12-03.
+The contract is in the [spec](language-spec-v0.md) (10 the kinds and the modes of a `button`, 10.1 an element passed
+to a subfunction, 11.5 the places of the panel, 14.6), [commands.md](commands.md) (9.9), [ide.md](ide.md) (3 the view
+`Panel`, 9 the operator window) and [visual-notation.md](visual-notation.md) (3.1); the scenarios are
+[acceptance-0.6.0.md](acceptance-0.6.0.md). What follows is the arrangement of the code; a signature is a sketch until its
+step is written.*
+
+The rules of M0 and M1 hold: the file is the truth, an edit is a command of `engine`, and the run never waits for who
+watches it. The panel adds one thing that M1 did not have: values that leave a run while it goes, at the rate of the
+window and not of the program.
+
+### 13.1 Crates and layers
+
+| Layer | Crate | In 0.6.0 |
+|---|---|---|
+| L0 | `types` | A module `panel`: the table of the kinds as data (13.2), and the automatic place of an element (spec 11.5), which `engine` needs to fix an element that was free |
+| L1, L2 | `graph`, `format` | The `element` entries of `layout`, the parameter `name: element T`, the words kept for the containers |
+| L3 | `check` | The kinds from the table: what each shows, its directions and its arguments (`LC5020` to `LC5022`); the element parameters (`LC5023`, `LC5024`, `LC2010`), resolved by name as `ui.get` resolves its element |
+| L4 | `ir` | `Static::Element` for an element parameter: the element of the caller, given at the call ([ir.md](ir.md)) |
+| L4 | `edit` | The operations of the `panel.*` commands on the text |
+| L5 | `runtime` | The modes of a `button` read from the table, not from the name of the kind; the history of a `chart` kept by the run; an element parameter that reads and writes the element of the frame of the caller; the panel of the top-level call kept for the window (13.3) |
+| L6 | `engine` | `run.panel`, the `panel.*` commands, `view.operator_window`, the view `Panel` and its workspace, the setting `panel.operator_window`, the real time of a run whose panel is operated (ide.md 3) |
+| L7 | **`panel`** (new) | Draws and edits a panel, as `editor` draws and edits a diagram: from the panel that `engine` gives, to the display list of each element, its egui painting, its AccessKit node, and the intents of the gestures. No dependency on `engine`, so that the executable of M6 draws a panel with it (D-13, D-15) |
+| L8 | `ide` | The view `Panel` in a tab and in a split, the `Palette` of the kinds, the inspector of an element, the operator window; `Running` reads `run.panel` |
+| apps | `labcraft`, `labcraft-web` | The operator window on the desktop; the view `Panel` on the web, with no value of a run |
+
+`panel` joins the list of `cargo xtask wasm`, and `cargo xtask layers` places it at L7, beside `editor`, which it does
+not depend on.
+
+### 13.2 The kinds, as data
+
+One table says what each kind of spec 10 is, read by `check`, the runtime, the panel and the window, so that they
+never disagree (today `check` has its own `enum Kind`, and the runtime knows a `button` by its name). It is data, a
+file of the crate `types` read once, not a `match` per kind: a kind that a library or a plugin brings later (`lib.kind`,
+M9) is declared in the same form, and `check`, the CLI and MCP read it without running its widget.
+
+For each kind: its name; the types it shows, as patterns of types (a number with or without a unit, a `bool`, an
+enumeration whose variants hold no values, a struct of arrays of numbers…); whether it can be a control, an indicator,
+or both; its arguments, each with its type, its default, and whether `check` judges it (`default:`, `mode:`) or only the
+drawing reads it (`label:`, `format:`, `history:`); what it does with a value at run time (`chart` adds to a history,
+`button` follows its mode); its default size and its least size; its AccessKit role; the widget that draws it. A kind
+that the table does not hold keeps `LC5003` and is drawn as a plain box with its name and its value: a widget that is
+missing never stops a run, nor the drawing of the rest of the panel.
+
+### 13.3 The values of the panel, from the run to the window
+
+The runtime keeps the state of the panel of each call (10.5), and the trace writes each `set` when `Record values` is
+on. 0.6.0 adds, for the top-level call only (ide.md 3), a **store of the panel** that the window reads while the run
+goes, without the trace:
+
+- **Kept by the run.** For each element: its last value, the time it was set on the clock of the run, how (`program`,
+  `set`, `run.set_element`), and a sequence number that each change takes from one counter of the run; for a `chart`,
+  its history, at most `history:` points, each with its number. The memory is that of one value per element and of the
+  histories, whatever the rate of the program: a `ui.set` at 10 kHz replaces a value, it queues nothing. It counts in the
+  memory of the run (`LC8005`), as the panel already does.
+- **Read by the window**, through `run.panel` and `since` (commands.md 9.9): the elements changed after `since`, each
+  once, with its last value, and the points that a `chart` added. A window calls it once per frame, so it receives at
+  most one value per element per frame, the last one. The store is behind a lock that the run takes to write a value
+  and a reader to copy what changed; neither waits longer than that copy, and the run never waits for a window that is
+  slow or gone.
+- **Serializable and independent of the host.** What `run.panel` returns is JSON (commands.md 5), whose message names
+  an element by a path (`stop_button`, and later `reading.ok` for a part of a composed element), the frame of its call
+  and the time of the run: the same for the window of the IDE, an agent, and later another process or a page that
+  shows a panel from afar (outline.md, Beyond M5). In 0.6.0 only the window of the IDE shows it, in the process of the
+  session: no network.
+- **Back to the run**, a control operated is `run.set_element` (6.4), the way the commands already take, with its
+  refusals and its event of the trace. The events of M2 will take the same identity (element, frame, time) for a
+  "value changed".
+
+`Running` of `ide`, which follows a run by `run.status` every 0.25 s, also calls `run.panel` once per frame while a view
+`Panel` or the operator window shows the function run; the values on the wires still come from the trace.
+
+### 13.4 The crate `panel`
+
+As `editor` takes the shapes of `diagram` and gives intents (12.6), `panel` takes a panel and gives intents:
+
+- **In**: the elements of the function as `engine` gives them (`engine::view::panel`), each with its name, kind,
+  direction, arguments, place and size (written, or the automatic place of `types::panel`), and its value of the run
+  when there is one; the table of the kinds; the theme.
+- **The display list.** Each widget turns an element and its value into a list of what to draw, in data: rectangles,
+  lines, polylines, circles, texts, each with a token of the theme, never an egui call. One painter turns the lists into
+  egui shapes. Every widget, the nine of 0.6.0 included, draws that way, which is the interface a widget of a plugin will
+  have (M9, outline.md), and which an SVG of the panel can use later. A chart of 100,000 points draws at most one point
+  per pixel of its width (the least and the most of the points behind each column), so its list has the size of the
+  widget, not of the history.
+- **Out**: intents, as those of the canvas: select, move by, resize, drop a kind from the palette, operate a control
+  (a value, a press, a release), which `ide` turns into commands. A gesture in progress (a drag, a value typed and not
+  entered yet) is the only state of its own.
+- **Accessibility**: each element allocates its own response, with a stable id from its name and the role of its kind
+  (D-03), as the nodes of the canvas do.
+
+### 13.5 The window
+
+`ViewKind::Panel` joins `Diagram`, `Text` and `Block` in `engine::view::window`, and the workspace `panel` its list as
+available. The `Palette` of the view lists the table of the kinds; the inspector of an element builds its fields from
+the arguments of its kind, so that a kind added to the table needs no code in `ide`. The operator window is a window of
+the system as a detached one is (12.7, #463), with a layout of its own: the bar, `Run`, `Abort`, the panel; it shows
+the run of the session, whatever the tab shown in the window of the project.
+
+### 13.6 Tests
+
+| What | How |
+|---|---|
+| The kinds, the arguments, the modes (scenario 4) | Unit tests of the table; cases of `tests/acceptance/type-errors/` for `LC5020` to `LC5024`; run cases of `tests/acceptance/runs/` per mode, driven by `--set`, their `expected.json` worked out by the oracle agent from the documents alone |
+| An element passed to a subfunction (scenario 5) | Run cases and type-error cases, by the oracle agent; `examples/soak/` checks and runs on its simulation file |
+| The store of the panel (scenario 6) | A run whose loop does `ui.set` with no wait, read by `run.panel` every 16 ms on the clock of the test: one entry per element per read, the last value, the memory of the run flat, every `set` in the trace with `Record values`; each answer read back after a round trip through its JSON |
+| The `panel.*` commands | Unit tests per command, the expected texts written by hand; undo byte for byte, as 12.10; the fuzz of `edit` runs them with the others, 8 hours before the tag |
+| The widgets (scenario 8) | Snapshots with `egui_kittest`, under Linux only (the fonts of the other systems differ): each kind, as control and indicator where it is both, in the light and the dark theme, at rest and with a value, against a reference image of the repository. A reference is made once and looked at by the owner before it is kept; a test never writes one, and a change of one is a change of the pull request that the owner looks at, as any expected value (`AGENTS.md`). The AccessKit tree of each is read in the same tests |
+| The window | As 12.10: the view `Panel` and the operator window driven through the `Host` of a session on `Memory`, what they show read from the AccessKit tree; `web-smoke` opens the view on the page |
+| 60 frames/s (scenario 6) | By hand, on the reference machine, before the tag |
+
+### 13.7 Order of work
+
+Each step ends with something the owner tries; one worktree per issue, one pull request at a time before the owner.
+Two lanes go side by side, the language (1, 2, 3, then 6a) and the window (4, then 5, 6b, 7), and meet at 5.
+
+0. **The documents.** The spec, [cli.md](cli.md), [commands.md](commands.md) 9.9, [ide.md](ide.md), the visual
+   notation, this section, [acceptance-0.6.0.md](acceptance-0.6.0.md), the roadmap.
+1. **One table of kinds.** `types::panel` and its data; `check` and the runtime read it; `graph`, `dropdown` and `error`;
+   `button(mode:)`, `--set` of a `held` or a `released` button. Needs 0.
+2. **An element passed to a subfunction.** The parameter in `graph`, `format`, `check`, `ir` and the runtime; the tag on
+   the diagram. Needs 0.
+3. **The store of the panel.** `run.panel`, `Running` that reads it. Needs 1.
+4. **The crate `panel`.** The display list and its painter, AccessKit, the snapshots: 4a `numeric`, `text_box`, `led`,
+   `switch`, `button`; 4b `chart`, `graph`; 4c `dropdown`, `error`. Needs 0.
+5. **The view `Panel`.** `ViewKind::Panel`, the workspace, the split, the places read or automatic, the values of a run,
+   the controls operated, the real time of ide.md 3; the web without values. Needs 3 and 4.
+6. **Editing the panel.** 6a, headless: the `panel.*` commands in `edit` and `engine`, in the fuzz (needs 0 and 1); 6b,
+   the gestures, the `Palette` of the kinds and the inspector (needs 5).
+7. **The operator window.** `view.operator_window`, the setting of the project, the arguments from the controls, the
+   run started by the user. Needs 5.
+8. **Before the tag.** `examples/soak/` and its simulation file, the scenarios of [acceptance-0.6.0.md](acceptance-0.6.0.md)
+   by hand, a review of the style of the panel, 8 hours of fuzzing of `edit`, the release, whose note says what 0.5.0
+   accepted and 0.6.0 refuses (`LC5020`, `LC5022`, spec 10). Needs 1 to 7.

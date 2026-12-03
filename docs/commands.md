@@ -393,7 +393,7 @@ How the session keeps its checks is written in the architecture of M0b (section 
 6.3), and `set` too; `sim`, a simulation file; `set`, panel elements and the time on the clock of the run at which each is set, `[{ "element": "stop_switch", "value": true, "at": "5 s" }]` (Q-20, cli.md, section 6.4); `schedule_seed`, the seed of the order among ready nodes (scenario 3); `trace`: `file` (the default, so that whoever watches the viewer sees the values of every run on the wires), `inline` or `none` (section 8) |
 | `run.wait` | *`run`*, *`wait`* (`30 s`) | The final report, or `running` again |
 | `run.status` | *`run`* | The report so far, at once: `running` with the clock and where each loop is, or the final report |
-| `run.set_element` | *`run`*, `element`, `value` | Sets a panel element of the running top-level function (spec 10, Q-20), in real time only: in deterministic mode the time a call arrives would date the change, and a run would no longer replay, so a change is given to `run.start` by `set`, at its time on the simulated clock, and this command is not enabled. The element and its value follow the rules of `--set` (cli.md, section 6.4); the change is seen by the reads that start after it. The run is going, so a setting that `--set` would refuse is a command error, `params.invalid`, whose `message` gives the code of cli.md, section 6.6 (`LC8108: …`, `LC8104: …`), and the run goes on; so is a value that does not fit in the memory of the run (`LC8005: …`), which counts each value its `panel` keeps until it ends (decision of the owner, 2026-11-11). On a deterministic run, `command.not_enabled`. It returns once the run has taken the setting, between two nodes: its entry of `panel` (section 7), with `run`, as `{ "run": "r3", "element": "stop_switch", "value": true, "at_ms": 5012.25, "by": "run.set_element", "applied": true }`; a setting given as the run ends is never taken, and its entry says `"at_ms": null, "applied": false` (decision of the owner, 2026-11-11) |
+| `run.set_element` | *`run`*, `element`, `value` | Sets a panel element of the running top-level function (spec 10, Q-20), in real time only: in deterministic mode the time a call arrives would date the change, and a run would no longer replay, so a change is given to `run.start` by `set`, at its time on the simulated clock, and this command is not enabled. The element and its value follow the rules of `--set` (cli.md, section 6.4); the change is seen by the reads that start after it. The run is going, so a setting that `--set` would refuse is a command error, `params.invalid`, whose `message` gives the code of cli.md, section 6.6 (`LC8108: …`, `LC8104: …`), and the run goes on; so is a value that does not fit in the memory of the run (`LC8005: …`), which counts each value its `panel` keeps until it ends (decision of the owner, 2026-11-11). On a deterministic run, `command.not_enabled`. It returns once the run has taken the setting, between two nodes: its entry of `panel` (section 7), with `run`, as `{ "run": "r3", "element": "stop_switch", "value": true, "at_ms": 5012.25, "by": "run.set_element", "applied": true }`; a setting given as the run ends is never taken, and its entry says `"at_ms": null, "applied": false` (decision of the owner, 2026-11-11). From 0.6.0, the window sets an element by this command when the user operates a control of the panel (9.9) |
 | `run.abort` | *`run`* | Aborts the run (spec 8.2) and returns its final report, status `aborted`. A run that has already ended is left as it is, and its final report is returned with its own status (section 4) |
 | `run.trace` | *`run`* or *`function`*, *`folder`* (the root), *`frame`*, *`node`*, *`event`*, *`from`* (1), *`limit`* (500) | Reads the trace written by a run (section 8), in pages: the events from number `from` that match the filters, at most `limit` (at most 2,000 *proposed*), with the first line of the trace, the `call` events of the frames they belong to, so that every value decodes, and `next`, the number to give as `from` for the next page, or `null`. `run` reads the trace of that run, or the one going; `function`, the last trace of that function run from `folder`; neither, the run of the session. `node` keeps the events of the nodes of that name, `frame` those of one frame, `event` those of one kind. A run with `trace: none`, or whose trace is no longer the last of its function, gives `run.unknown` with the reason |
 
@@ -580,7 +580,7 @@ what the window shows are `agent.not_allowed` too (ide.md 8).
 | `view.close_to_the_right` | *`function`* or *`file`*, as in `view.close_others` | Closes the tabs of the window of the project after this one, as `view.close_others` does. Returns `{ "shown" }` |
 | `view.close_all` | | Closes every tab of the window of the project, as `view.close_others` does, even when none is open; when one was shown, the start page is. Returns `{ "shown" }` |
 | `view.move_tab` | *`function`* or *`file`* (as in `view.close_others`), `to` | Moves the tab to the place `to` among the tabs of the window of the project, the first being 0, as a drag of its title does (ide.md 3); the tabs between move by one, and the tab shown stays shown. With the tabs split in groups, the tab keeps its group: the window puts it back among the tabs of its group, in the order asked. A place past the last tab is `params.invalid`. Returns `{ "before" }`, the place it had |
-| `view.set_view` | *`function`* or *`file`* (as in `view.close_function`), `view`, *`split`* (`null`) | Shows the function in its tab with that view, and with `split` the second view beside it: `text` with `diagram` or with `block`. The tab of a type has `text` alone: another view is `params.invalid`. `panel` is `command.not_enabled` until M3; another pair is `params.invalid` |
+| `view.set_view` | *`function`* or *`file`* (as in `view.close_function`), `view`, *`split`* (`null`) | Shows the function in its tab with that view, and with `split` the second view beside it: `text` with `diagram` or with `block`. The tab of a type has `text` alone: another view is `params.invalid`. `panel` is `command.not_enabled` until 0.6.0, which adds it, alone or with `diagram` or `text` (9.9); another pair is `params.invalid` |
 | `view.detach` | *`function`* (a function whose tab is open) or *`file`* (as in `view.close_function`) | Moves the tab of the function, or of the type, into a window of its own (ide.md 9), with what it shows: its drawing, its values, its selection, its zoom, or the text of the type; on the web, a floating panel. When it was shown, the window of the project shows the next tab, else the one before it. A tab already in a window of its own stays there. Returns `{ "shown" }`, the function that the window of the project shows, or `null` |
 | `view.dock` | *`function`* (a function in a window of its own) or *`file`* (as in `view.close_function`) | Moves it back among the tabs of the window of the project, as its last tab, shown there with what its window showed; its window closes. A tab there already stays. Returns `{ "shown" }` |
 | `view.toggle_panel` | `panel`, *`on`* (the other state) | Shows or hides `project`, `palette`, `inspector`, `problems` or `run` |
@@ -1099,6 +1099,52 @@ both files (decisions of the owner, 2026-11-24).
 - `names.function` gives the name of the new function, `names.file` its file, and `names.node` the call, as a command
   names it; `files` gives both files. Undo removes the new file and gives the caller back, byte for byte (9.1).
   Like `function.create`, it makes a file: `commands.batch` refuses it.
+
+### 9.9 The panel (0.6.0)
+
+The commands that 0.6.0 adds for the panel ([ide.md](ide.md) 3 and 9; spec 10, 10.1 and 11.5). They are written here
+first; each joins the catalog of section 6, and the registry of `engine`, with the step that builds it
+([architecture.md](architecture.md) 13.7), and the key below joins the table of 9.7.
+
+**The values of a run.** The window shows the elements of a run through `run.panel`, and sets one through
+`run.set_element` (6.4) when the user operates a control: a click and a call of an agent are the same for the run,
+with the same refusals and the same event of the trace. `true` presses a `button` and `false` releases it, following
+its mode (spec 10). An agent reads the panel with the same command as the window.
+
+| Command | Parameters | Returns |
+|---|---|---|
+| `run.panel` | *`run`*, *`since`* (0) | The values of the elements of the panel of the top-level function (spec 10), while the run goes and after it ends, until the next run of the session: `{ "run", "seq", "ended", "elements": [{ "element", "frame", "value", "at_ms", "by" }] }`. Each element comes at most once, with its last value, when it changed after `since`; `since: 0` gives every element, one never set with its default and `"at_ms": null`. A `chart` gives the points it added after `since`, at most its `history:`, as `"points"` in place of `"value"`, and `"from_start": true` when they are its whole history. `seq` is the `since` of the next call. `element` is a path, one name in 0.6.0 (a part of a composed element will be `reading.ok`); `frame` is the frame of the call (section 8), the top-level call in 0.6.0; `at_ms` and `by` are as in `panel` (section 7), `by` being `program` for a `ui.set`. An answer holds at most 4 MiB of JSON *(proposed)*: when more changed, it gives the elements in the order of their changes up to that size, with `"more": true`, and its `seq` is where the next call goes on; one element larger than that comes alone in its answer. It reads and never waits, in either mode: a window calls it once per frame, and who watches never slows the run (architecture 13.3). No run: `run.unknown` |
+
+**The window.** `view.set_view` takes `panel`, alone or with `diagram` or `text` as the second view of a split, and
+`view.get_state` gives `panel` as a view.
+
+| Command | Parameters | Returns |
+|---|---|---|
+| `view.operator_window` | *`function`* (the function of the tab shown) | Opens the operator window of the function (ide.md 9): its panel alone, live, with `Run` and `Abort`, and no editing; on the web, a floating panel. It is a window of the run, not of a tab: the tab of the function stays where it is, and closing the window closes no tab. One operator window per project: a call shows the function asked in it and brings it to the front. Returns `{ "function" }` |
+
+**Editing the panel**, on the `panel` section and the `element` entries of `layout`, on the model of `block.*`: each
+command is one step of the one history of the project, beside the steps of the diagram, takes *`expected_revision`*
+(6.7), and an agent has it under its policy (ide.md 8). Elements are named by their name (9.2); a place and a size are
+in the units of the canvas, on the grid of 8.
+
+| Command | Parameters | What it does |
+|---|---|---|
+| `panel.add` | `file`, `kind`, `direction` (`control` or `indicator`), *`name`* (the kind, numbered when taken: `numeric_2`), *`at`* (placed automatically), *`expected_revision`* | Adds the item `direction name: kind` to the `panel` section, and with `at` its `element` entry, at the nearest point of the grid. A kind that the table of spec 10 does not hold, or a direction that it does not take (`LC5020`), is `params.invalid`. Returns `{ "element" }` |
+| `panel.delete` | `file`, `elements`, *`expected_revision`* | Removes the items and their `element` entries. The `ui.get` and `ui.set` nodes that name an element stay, and `check` gives them `LC2010`; an element with the name of an input or an output leaves the input or the output as it is |
+| `panel.move` | `file`, `elements`, `by`, *`expected_revision`* | Moves the elements by about `[dx, dy]` and fixes each one, as `node.move` does: the first one named to the nearest point of the grid, the others by as much. A free element gets its entry at its automatic place, moved |
+| `panel.free` | `file`, `elements`, *`expected_revision`* | Removes their `element` entries: they are placed automatically again (spec 11.5), at the size of their kind |
+| `panel.resize` | `file`, `element`, `size` (`[w, h]`, or `null`), *`expected_revision`* | Writes the `size` of its entry, on the grid, at least the least size of its kind; `null` removes it. A free element gets its entry at its automatic place |
+| `panel.rename` | `file`, `element`, `name`, *`expected_revision`* | Renames the element, its entry, and in its function the `ui.get` and `ui.set` nodes and the arguments of element parameters (spec 10.1) that name it, in one step. An element with the name of an input or an output is renamed with it, as `signature.rename` does, its callers included |
+| `panel.set_kind` | `file`, `element`, `kind`, *`direction`* (as it is), *`expected_revision`* | Writes the kind and the direction of the element, and keeps the arguments that the new kind takes. A kind that does not show the type that `check` gives the element (`LC5011`), or a direction that the kind does not take (`LC5020`) or that the name forbids (`LC5002`), is `params.invalid`, whose message gives the code |
+| `panel.set_argument` | `file`, `element`, `argument`, `value` (`null` removes it), *`expected_revision`* | Writes `argument: value` in the item, in its place, or last; `value` is a constant as an argument holds it (spec 10). A `default:` of the wrong type or where none can be (`LC3017`, `LC5012`) and a `mode:` that is not a word of spec 10 (`LC5022`) are `params.invalid`; an argument of how the element looks is written as given, and `check` judges it (`LC5021`) |
+
+The fuzz of `edit` (architecture 12.10) runs these commands with the others.
+
+**The setting.**
+
+| Key | Values | Default | Project | What it does |
+|---|---|---|---|---|
+| `panel.operator_window` | a function, named as in 6.5, or `""` | `""` | yes | The operator window of that function opens with the project (ide.md 9) |
 
 ## 10. Left for later
 

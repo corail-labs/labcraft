@@ -206,10 +206,10 @@ The **views** of a tab are the parts of its file, each its own way:
 | `Diagram` | The body of the function and its `layout` (the canvas, notation 2) | Yes, the default |
 | `Text` | The whole file (section 7) | Yes |
 | `Block` | What a caller sees: the `terminals`, `outline` and `icon` sections and the band (spec 11.1 to 11.4) | Yes: the block enlarged and at its real size, its terminals and its edges dragged, its outline, band, size and colours chosen beside it. Drawing the icon by hand comes later |
-| `Panel` | The front panel of the function (D-06) | Planned (M3) |
+| `Panel` | The front panel of the function (D-06): its elements, their places and their values (below) | No: from 0.6.0 |
 
 **Split** shows two views of one function side by side, each with its own scroll: `Text` and `Diagram`, `Text` and
-`Block`. A change in one is in the other as soon as the text reads (commands.md 9.1). `Text` with `Block` is how a
+`Block`, and from 0.6.0 `Panel` and `Diagram` or `Panel` and `Text`. A change in one is in the other as soon as the text reads (commands.md 9.1). `Text` with `Block` is how a
 developer writes an icon or an outline in M1: the block redraws at real size and enlarged while they type, with the
 warnings of `check` under the text.
 
@@ -252,6 +252,44 @@ appearance (`appearance.block_fill`, `appearance.color_by_type`, the colours of 
 of the owner, 2026-11-25). A function that has
 never drawn has no drawing to keep: its frame shows its name and lists its diagnostics instead.
 
+**The view `Panel`** (0.6.0; decisions of the owner, 2026-11-28 and 2026-12-03) shows the front panel of the function:
+each element of its `panel` section drawn by its kind (spec 10), with its label, at its place of `layout` or placed
+automatically (spec 11.5), on a ground of its own, with no grid shown. The panel has the size of its elements; a view
+larger than it shows it at its top-left corner, at that size, and a smaller one scrolls: nothing is scaled. The
+containers that a window resized will rearrange (a grid, a stack, tabs) come after 0.6.0.
+
+- **Outside a run, the view edits.** An element is dragged from the `Palette`, which in this view lists the kinds of
+  spec 10, each as a control and as an indicator where the kind is both (`panel.add`, its name typed in place as the
+  name of a node is); a click selects it, a drag moves it and fixes it on the grid of 8 (`panel.move`), its handles
+  resize it (`panel.resize`), Delete removes the selection (`panel.delete`), and the keys of the selection and of the
+  move are those of the canvas (notation 2.6). The `Inspector` shows the element selected: its name (`panel.rename`),
+  its kind among those that show its type and its direction (`panel.set_kind`), its label and the arguments of its
+  kind, each a field (`panel.set_argument`; `mode:` a list of the three words), its place and its size, with "Remove the
+  fixed position" (`panel.free`). A starting value is its `default:`, or the default of its input in the signature:
+  the file is the truth, and a value typed into a control outside a run is not kept. Each change is one command of
+  [commands.md](commands.md) 9.9 and one step of the one history of the project, which holds the steps of the diagram
+  too, in the order they were made: Ctrl+Z undoes the last, whichever view made it.
+- **During a run, the view operates.** The elements show the values of the run as they come (`run.panel`, commands.md
+  9.9), each at most once per frame of the window, the last value set; a `chart` keeps its history until the next run,
+  which clears it when it starts. A control is operated as a user expects: a click on a `button` presses it (held, it
+  is pressed until the pointer is released, for a `held` or a `released` button), a `switch` flips, a `numeric`, a
+  `text_box` or a `dropdown` takes its value when it is entered (Enter, or the focus that leaves it); each is
+  `run.set_element`, as an agent does it. An indicator is never edited. Editing waits for the end of the run, and the
+  values stay shown after it, until the next run or a change of the file.
+- **The panel is live without `Record values`**: the values come from the run, not from its trace, which only
+  `Record values` writes. From 0.6.0, `Run` runs in real time a function whose diagram reads one of its elements live
+  (`ui.get` of an element that is no input) or passes one to an element parameter (spec 10.1), on a simulation file too, since only a run in real time can be operated
+  while it goes ([commands.md](commands.md) 6.4); the others run as before.
+- **Only the panel of the function run**, the top-level function: a subfunction shows its own panel when its tab shows
+  it, at rest; the panels of the calls of a run come with the debugger (M5).
+- **Keys and accessibility.** Each element is an element of the AccessKit tree, with a role from its kind (a button, a
+  switch, a spin button for a `numeric` control, a text field, a list box for a `dropdown`, a label for an indicator, an
+  image with its last value for a `chart` or a `graph`) and the name of its label. Tab goes through the controls in the
+  order of their places, top to bottom then left to right; Space presses a `button` and flips a `switch`; the arrows
+  change a `numeric` by its last digit shown and a `dropdown` by a variant. In the view that edits, Tab goes through the
+  elements and the arrows move the selection, as on the canvas.
+- **On the web**, the view shows and edits the panel; it runs nothing (D-22), so it shows no value of a run.
+
 The view of each tab, and its split, are view state (spec 11): kept for the user, never in the file.
 
 **The toolbar of a tab**, one thin line above its views: the views first, as a group of icons of which one is on (a
@@ -292,7 +330,8 @@ greyed and says why.
   the search field and kept for the user: **blocks and names**, the default, a grid of each function drawn as its call
   draws it (its outline, its icon, its band), about 1.25 times its size on the canvas *(proposed)*, its name under
   it; **blocks only**, the same grid, tighter, the name on hover; and **list**, the lines of today. The palette of the right click on the empty canvas
-  (notation 2.4) has the same three, blocks only by default, and its own choice.
+  (notation 2.4) has the same three, blocks only by default, and its own choice. From 0.6.0, when the view that has the
+  focus is `Panel`, the palette lists the kinds of the elements instead (section 3).
 - **`Git`** *(proposed)* (decision of the owner, 2026-11-30, #445): the branch, the files changed and the commit, from
   the activity bar (section 2). Later, the diff of a function drawn: its two diagrams, what changed marked, which the
   text of a `.lcf` makes possible; its own issue when it comes. A folder that is not in a repository shows a line that
@@ -352,7 +391,7 @@ it does and, when it is planned, a link:
 | Workspace | State in M1 | What it is |
 |---|---|---|
 | `Edit` | Current | Draw, wire and run functions; text and block side by side |
-| `Panel` | Planned (M3) | The front panel: controls and indicators of a function |
+| `Panel` | Available from 0.6.0 | The front panel: a tab opens in the view `Panel`, beside `Diagram` in a split; the `Palette` lists the kinds of the elements and the `Inspector` shows the element selected (section 3) |
 | `Debug` | Planned (M5) | Probes, breakpoints, step by step on the diagram |
 | `Build` | Planned (M6) | A standalone executable, a library with a C ABI, a .NET facade |
 
@@ -487,9 +526,23 @@ A chat panel inside the window, and a visible pointer of the agent, are left for
   for its own selection. The history of Back and Forward (section 3) is the project's, one for all its windows: a jump
   made in a detached window opens the function as a double click does, and Back brings the window it came from to the
   front, or the window of the project when that one is closed.
-- **`Panel` beside `Diagram`** *(proposed)* (decision of the owner, 2026-11-30, #445): the front panel of a function
-  (M3) and its diagram, side by side, are a split of its tab, as `Text` and `Diagram` are (section 3), in a tab or in
-  a detached window. Two windows for one function come only if users ask for them again.
+- **`Panel` beside `Diagram`** (decision of the owner, 2026-11-30, #445; 0.6.0): the front panel of a function
+  and its diagram, side by side, are a split of its tab, as `Text` and `Diagram` are (section 3), in a tab or in
+  a detached window. Two windows to edit one function come only if users ask for them again.
+- **The operator window** (0.6.0; decisions of the owner, 2026-11-28 and 2026-12-03): the panel of a function for
+  the one who runs a test, a window of the run and not of a tab, so the rule above, which is about editing, does not
+  forbid it. `View ▸ Operator window` (`view.operator_window`) opens it for the function of the tab shown, and the
+  setting of the project `panel.operator_window` opens it with the project ([commands.md](commands.md) 9.9). It is a
+  real window of the system, as a detached one; its bar has the mark of LabCraft and the name of the function, then
+  `Run` and `Abort`, and under it the panel alone, as the view `Panel` draws it, at its size or scrolled, with no
+  diagram, no menu, no palette and no editing: a click never selects nor moves. Before a run, the operator sets the
+  controls: those that are inputs give the arguments of the run (an input with no default must be set before `Run`
+  is enabled; one that has no element on the panel keeps `Run` greyed, and the bar names it), the others their value at its start (`set` at 0 s, commands.md 6.4). `Run` runs the function in real
+  time, on what the `Run` panel of the window of the project chooses (a simulation file, or Real hardware, which the
+  bar names): a run started there is started by the user, and asks no question ([io.md](io.md) 9). The Stop of a test
+  is an element of its panel, which the program reads to end cleanly (spec 8.2); `Abort` comes after it, apart, and is
+  `run.abort`. The values, the controls and the keys are those of the view `Panel` during a run. One operator window
+  per project; closing it closes no tab and stops no run. On the web, it is a floating panel, with `Run` greyed.
 - On the web there is one window of the browser: a detached tab becomes a panel floating in it.
 
 ## 10. Start, new and open
@@ -550,6 +603,10 @@ shown.
 
 ## 13. Left for later
 
+- The containers of the panel (a grid and a stack that follow the size of the window, tabs, a frame around a group,
+  spec 11.5), a property of an element changed by the program, the kinds of a library, a value typed into a control
+  kept as its default, an element dragged from the panel to the diagram as its `ui.get` or `ui.set`: theme M3, after
+  0.6.0.
 - Drawing the icon by hand in `Block`, with a throwaway HTML prototype first.
 - A chat with the agent inside the window, over ACP, in the view `Agent` of the bar of icons on the right (section 2),
   and a visible pointer of the agent that acts out its commands.

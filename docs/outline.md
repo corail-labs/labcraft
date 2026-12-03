@@ -67,7 +67,9 @@ integers). Release 0.5.0 holds TCP, UDP and serial, and a `console` for the text
 
 ### M3: front panel
 
-*Outlined 2026-11-14, revised 2026-11-18. State: outline.*
+*Outlined 2026-11-14, revised 2026-11-18, specified for release 0.6.0 2026-12-03. State: the slice of 0.6.0 is
+specified (spec 10, 10.1 and 11.5; [ide.md](ide.md) 3 and 9; [commands.md](commands.md) 9.9;
+[architecture.md](architecture.md) 13; [acceptance-0.6.0.md](acceptance-0.6.0.md)); the rest of the theme stays an outline.*
 
 **Goal.** An operator starts a test from a front panel: buttons, values, graphs, Stop; the front panel is edited with
 the mouse in the IDE.
@@ -79,22 +81,27 @@ the mouse in the IDE.
   the undo of M1 (part 1, point 1). The detached windows of M1 (1b) give an operator front panel in its own window, with
   no extra work.
 - **List of the v1 elements**: the six of M0 (`button`, `switch`, `numeric`, `text_box`, `led`, `chart`) plus `graph`
-  (XY), `table`, `enum` (drop-down list), an `error` indicator, `tabs` and a container (group frame). Gauges and rich
-  decorations: later; widgets made by a user: below and part 3.
+  (XY), `table`, `dropdown` (a list of the variants of an enumeration), an `error` indicator, `tabs` and a container (group frame). Release 0.6.0
+  holds the six, `graph`, `dropdown` and `error` (spec 10); `table`, `tabs` and the containers (a stack, a grid, a frame,
+  whose words spec 11.5 reserves) come after it. Gauges and rich decorations: later; widgets made by a user: below and
+  part 3.
 - **Room for widgets made by a user**: the widget kinds in a registry, each declared as data; every widget, built-in
   ones included, drawn through a display list (what to draw, as plain data, rather than calls to egui), the interface
   that a plugin will have (part 3, row "New widgets by plugin").
 - **A widget composed in LabCraft** (a group of elements reused under a name): the specification of M3 says how; the
-  widget itself comes after 0.6.0. Direction: the panel of a function used as a sub-panel, which keeps R-19 (spec 14.7).
+  widget itself comes after 0.6.0. Direction: the panel of a function used as a sub-panel, which keeps R-19 (spec 14.7);
+  `run.panel` already names an element by a path, so that a part of a composed element has its own
+  ([commands.md](commands.md) 9.9).
 - **Writing**: the place of the elements in the `layout` of the panel, their look in `panel` (arguments that `check`
   does not judge, spec 10); the look changes during the run by `ui.set` of a property (the colour of a `led`).
-- **Modes of `button`** (Q-30): latching until read (M0), true while held, a press seen on release.
+- **Modes of `button`** (Q-30): latching until read (M0), true while held, a press seen on release: `mode:` of
+  spec 10, in 0.6.0.
 - **Runtime → interface channel** bounded in rate (D-13): a `ui.set` at 10 kHz does not freeze the IDE; the trace keeps
   everything when `Record values` is on (off by default, ide.md 3: without it, a run writes no trace).
 - **No events**: the elements are read in a loop, as in M0. The channel is designed so that the events of M2 plug into
   it (the runtime already receives "value changed").
 - **Stop of a subfunction** (Q-24): a parameter of kind *element* (`stop: element bool`), which the caller wires with
-  its element; the subfunction reads it by `ui.get`.
+  its element; the subfunction reads it by `ui.get` (spec 10.1, in 0.6.0).
 - Accessibility: an AccessKit `Role` and a name per element, keyboard navigation.
 
 **Out.** Standalone executable with its front panel (M6), web HMI served by an executable (M10 or later), remote panel

@@ -6,8 +6,9 @@ The language was described and tried out by a throwaway Python proof of concept,
 milestone in Rust, is done in its three parts, M0a, M0b and M0v ([order of work](architecture.md#9-order-of-work); for M0b, [10.11](architecture.md#1011-tests-and-the-order-of-work); for M0v, [11.7](architecture.md#117-order-of-work)),
 with the tags `v0.1.0-m0a`, `v0.2.0-m0b` and `v0.3.0-m0`, the first release with binaries. Release 0.4.0, the
 editor, is tagged `v0.4.0` ([acceptance-m1.md](acceptance-m1.md)), and release 0.5.0, the first real bench, `v0.5.0`
-([acceptance-0.5.0.md](acceptance-0.5.0.md)). This page says where the project stands, what the themes and the
-releases are, and how the Rust code is organized.
+([acceptance-0.5.0.md](acceptance-0.5.0.md)). The next, 0.6.0, the bench has its panel, is specified
+([acceptance-0.6.0.md](acceptance-0.6.0.md)), and its code follows ([architecture.md](architecture.md), 13.7). This page
+says where the project stands, what the themes and the releases are, and how the Rust code is organized.
 
 ## Where we are: 0.5.0, the first real bench
 
@@ -15,9 +16,9 @@ releases are, and how the Rust code is organized.
 |---|---|
 | Vision ([vision.md](vision.md)) | First draft |
 | Decisions ([decisions.md](decisions.md)) | D-01 to D-28, all retained |
-| Language and file format ([language-spec-v0.md](language-spec-v0.md)) | First draft with grammar; open questions Q-1 to Q-29 |
+| Language and file format ([language-spec-v0.md](language-spec-v0.md)) | First draft with grammar; open questions Q-1 to Q-31; the panel of 0.6.0 (sections 10, 10.1 and 11.5) written before its code |
 | Command line ([cli.md](cli.md)) | `fmt` and `check`, reports, diagnostic codes: implemented for M0a; `run` and `mcp`: implemented for M0b; `diagram` and the viewer: implemented for M0v; the desktop IDE, `exec` and `mcp setup`: implemented for M1 (0.4.0) |
-| Architecture ([architecture.md](architecture.md)) | The crates of M0a, M0b, M0v and M1 (section 12) as implemented, and the order of work |
+| Architecture ([architecture.md](architecture.md)) | The crates of M0a, M0b, M0v and M1 (section 12) as implemented, and the order of work; those of 0.6.0 (section 13) as planned |
 | Rust code (`crates/`, `apps/`, `libs/embedded`, `libs/visa`, `xtask`, `tests/`, `fuzz/`) | M0a: crates `types`, `graph`, `format`, `check`; the declarations of the shipped libraries; `labcraft-cli fmt` and `check`; acceptance corpora, bounds, fuzzing, WASM build. M0b: crates `trace`, `ir`, `runtime`, `engine`, `mcp`, `labcraft-visa`, and that of `examples/results_log`; `labcraft-cli run` and `mcp`; the corpus of runs, the skills of `skills/`. M0v: crates `diagram`, `editor` (read-only), the module `text` of `types`; `labcraft-cli diagram`; the apps `labcraft` and `labcraft-web`; the snapshots of the drawings. M1 (0.4.0): crates `edit`, `ide` and those of `kit/`; `editor` edits, `engine` keeps the history; `libs/core` gives the blocks of the primitives; the window edits on the desktop and in the browser, with an agent attached; `labcraft-cli exec` and `mcp setup`. M4 (0.5.0): `bytes`, the libraries `net`, `serial`, `file` and `console`, `visa` written in LabCraft over them, `atomic`, `--allow-hardware` and `--allow-path`, the consent of the window and `Real hardware` |
 | Visual notation ([visual-notation.md](visual-notation.md)) | First draft; open questions N-1 to N-15 |
 | Glossary ([glossary.md](glossary.md)) | Kept with the spec |
@@ -35,6 +36,10 @@ Still to write, besides what the acceptance scenarios list under "write first"
   Rust of M1 ([architecture.md](architecture.md), 12.11).
 - **after M1**: outlined. What the themes M4, M3, M2 and M5 hold, what M1 must not block and what must be
   decided before the themes beyond M5 ([outline.md](outline.md)); a theme gets its specification when its work starts.
+- **for 0.6.0**: written. The kinds of the panel, the modes of a `button`, an element passed to a subfunction and the
+  places of the panel (spec 10, 10.1 and 11.5), the view `Panel` and the operator window ([ide.md](ide.md), 3 and 9),
+  their commands ([commands.md](commands.md), 9.9), the crates ([architecture.md](architecture.md), 13) and the
+  scenarios ([acceptance-0.6.0.md](acceptance-0.6.0.md)).
 
 Feedback on the language matters most at this stage: see [CONTRIBUTING.md](../CONTRIBUTING.md).
 
@@ -100,13 +105,13 @@ What M4 to M5 hold is outlined in [outline.md](outline.md), so that the editor b
 
 ### Releases
 
-The next two releases are cut in detail; the later ones are one line each, proposed, and their order and numbers may change.
+0.4.0 and 0.5.0 are released. The next release is cut in detail; the later ones are one line each, proposed, and their order and numbers may change (decision of the owner, 2026-12-03).
 
 | Release | Exit criterion | Slice |
 |---|---|---|
 | **0.4.0**, the editor | The scenarios of [acceptance-m1.md](acceptance-m1.md); and someone outside the project installs LabCraft from the installer on Windows or from the Linux archive, opens an example, changes it in the diagram and runs it on the simulator (waived for 0.4.0, decision of the owner, 2026-11-28); the installer need not be signed for 0.4.0 (decision of the owner, 2026-11-19) | M1 ([acceptance-m1.md](acceptance-m1.md)) and #218, which adds its scenario there; Distribution: the installer for Windows (#255), the archives for Linux and macOS. The first release for people outside the project |
 | **0.5.0**, the first real bench | A program drawn in the IDE talks to a real device over TCP (Modbus TCP, for example) and to another over a serial port; the same program runs on a `--sim` file without changing a line; an attached agent touches the hardware only after the human has said yes ([acceptance-0.5.0.md](acceptance-0.5.0.md)) | M4 ([io.md](io.md)): TCP, UDP and serial, `net`, `serial`, `file`, `console`, `bytes`, the bitwise operations and hexadecimal integers, consent, `visa` on TCP and serial, the extended `scpi`, Modbus TCP, #138. Its work goes on in parallel with M1; it is released after 0.4.0 |
-| 0.6.0, the bench has its panel | An operator starts a test from a front panel: buttons, values, graphs, Stop | M3 |
+| **0.6.0**, the bench has its panel | An operator starts a test from a front panel, with buttons, values, graphs and Stop, on the simulation and on the bench power supply of 0.5.0; the developer draws that panel with the mouse in the IDE ([acceptance-0.6.0.md](acceptance-0.6.0.md)) | M3: nine kinds of element (`numeric`, `text_box`, `button`, `switch`, `dropdown`, `led`, `chart`, `graph`, `error`) from one table of kinds; the three modes of a `button` (Q-30); an element passed to a subfunction (Q-24); the places of the panel, containers reserved; `run.panel`, the values of a run at the rate of the window; the view `Panel`, live during a run and edited outside it (`panel.*`); the operator window; the crate `panel` and its snapshots ([architecture.md](architecture.md), 13). After 0.6.0, in M3: `table`, `tabs`, the containers, the properties changed by the program, the kinds of a library, a composed element |
 | 0.7.0, several loops | Acquisition, HMI and log in loops that talk to each other | M2: communication |
 | 0.8.0, libraries and generics | A generic function and a user library with its manifest | M2: types and libraries |
 | 0.9.0, the debugger | See the program run and stop it where one wants, the human as well as the agent | M5 |
@@ -165,7 +170,7 @@ As in the Craft apps: a crate depends only on strictly lower layers, checked by
 | L5 | `interop` | C ABI, .NET, Python |
 | L6 | `engine` | Session, command registry, undo, journal, crash reports |
 | L6 | native crates of libraries | The bodies of `extern rust` functions, beside their library: `libs/visa`, `examples/results_log` ([architecture](architecture.md), section 10) |
-| L7 | `editor`, `mcp`, `codegen` | Reusable egui diagram canvas that a Craft app can embed (D-27), read-only in M0v and editable from M1; MCP server; Cranelift and building executables and DLLs |
+| L7 | `editor`, `panel`, `mcp`, `codegen` | Reusable egui diagram canvas that a Craft app can embed (D-27), read-only in M0v and editable from M1; the front panel, drawn through a display list and edited, from 0.6.0 ([architecture](architecture.md), 13.4); MCP server; Cranelift and building executables and DLLs |
 | L8 | `ide` | The window of the IDE, once for the desktop and the web (panels, inspector, later the debugger), on the canvas of `editor` |
 | kit | `kit-text`, `kit-text-egui`, `kit-shell` | The pieces of the window that are not about LabCraft, for other IDEs: they depend on no crate of LabCraft ([ide.md](ide.md), 11) |
 | apps | `labcraft`, `labcraft-cli`, `labcraft-web` | Desktop, CLI, browser |
@@ -219,4 +224,5 @@ LabCraft/
 
 ## Next
 
-M1, the diagram editor: the specifications listed above come first, then the Rust, on the `editor` canvas of M0v.
+0.6.0, the bench has its panel: its documents are written, and its code follows the order of
+[architecture.md](architecture.md), 13.7, in two lanes, the language and the window, that meet at the view `Panel`.

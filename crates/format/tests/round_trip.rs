@@ -32,6 +32,10 @@ fn files_under(folders: &[&str]) -> Vec<PathBuf> {
     files
 }
 
+/// The blocks that `AHEAD_OF_THE_PARSER` of `doc_blocks.rs` lists, whose grammar the parser does not read yet: that test
+/// says when one starts to read, and its entry goes from both lists.
+const AHEAD_OF_THE_PARSER: &[&str] = &["stop: element bool"];
+
 /// The whole files among the code blocks of the spec. A block with `…` is an illustration.
 fn spec_files() -> Vec<String> {
     let spec = fs::read_to_string(repository().join("docs/language-spec-v0.md")).unwrap().replace("\r\n", "\n");
@@ -40,6 +44,7 @@ fn spec_files() -> Vec<String> {
         .skip(1)
         .filter_map(|rest| rest.split("```").next())
         .filter(|block| block.starts_with("labcraft ") && !block.contains('…'))
+        .filter(|block| !AHEAD_OF_THE_PARSER.iter().any(|ahead| block.contains(*ahead)))
         .map(str::to_owned)
         .collect();
     assert!(blocks.len() >= 3, "{} blocks", blocks.len());

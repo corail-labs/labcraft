@@ -414,7 +414,7 @@ section 3), not a diagnostic.
 | `LC2007` | error | Unknown variant, also a pattern written without its type or with an unknown one | 3.2 |
 | `LC2008` | error | Unknown unit, in a `string.format` template too, where a unit with an invisible character counts as unknown | 3.3 |
 | `LC2009` | error | Unknown named argument, a name given to a variadic parameter, or to a value of a variant | 4, 5.4 |
-| `LC2010` | error | Unknown panel element in `ui.get` or `ui.set` | 10, R-1 |
+| `LC2010` | error | Unknown panel element in `ui.get` or `ui.set`, or (0.6.0) in the argument of an element parameter: a name that is no element of the panel and no element parameter of the function | 10, 10.1, R-1 |
 | `LC2011` | error | Unknown label in `after:` | R-15 |
 | `LC2012` | error | Value defined twice in a body | 5.1 |
 | `LC2013` | error | Function or type defined twice in a library, or a function and a type with the same name. A copy in a file of another name, when the name has its own file, has `LC2023` instead | 4, R-22 |
@@ -479,7 +479,7 @@ section 3), not a diagnostic.
 | `LC4003` | error | Carry with no `next` (on its declaration), or with two (on the second one). Not on a loop where a `next` names no carry, which has its `LC2018`, nor on a `for parallel`, which has its `LC4004` | R-6 |
 | `LC4004` | error | `for parallel` with a carry, once per loop | 6.2 |
 | `LC4005` | error | External function without an `err` output (but an `extern rust` function with no output at all), or that differs from its native body | R-13, 4.1 |
-| `LC4006` | error | Feature planned for a later milestone: generic function or type written by the user, `ref<T>`, `queue<T>`, `event`, `notifier`, `map`, `set`… | 9 |
+| `LC4006` | error | Feature planned for a later milestone: generic function or type written by the user, `ref<T>`, `queue<T>`, `event`, `notifier`, `map`, `set`…; from 0.6.0, a `layout` item that starts with `stack`, `grid`, `tabs` or `group`, the containers of the panel (spec 11.5) | 9, 11.5 |
 | `LC4007` | error | More than 1,000,000 values passed into the structures of a function *(proposed)*, each counted once on its frame and once in each region, each arm of a `match` or a `handle`. Once per function, on the structure that weighs the most in what was counted, with its weight | 6, scenario 4 |
 | `LC4008` | error | More than 1,000,000 terminals in the calls of a function *(proposed)*: an input per parameter of what each calls, a default included, per value of a variadic parameter and per free terminal, and an output per output, a call written alone included. Once per function, on the call that has the most among those counted when the limit is passed, the first in the file of those that have as many. A call of a function whose signature has an error is not counted | 4, scenario 4 |
 | `LC4101` | warning | `err` output of a call wired nowhere: `_`, a name that nothing reads, or a call alone. An order wire is a wire | 7.5 |
@@ -493,16 +493,16 @@ section 3), not a diagnostic.
 
 | Code | Severity | Problem | Spec |
 |---|---|---|---|
-| `LC5001` | error | Panel element declared twice | 10 |
+| `LC5001` | error | Panel element declared twice, or (0.6.0) with the name of an element parameter of its function | 10, 10.1 |
 | `LC5002` | error | `control` with the name of an output only, or `indicator` with the name of an input only | 10 |
-| `LC5003` | warning | Panel kind that M0 does not know (section 10); the element works without a widget | 10 |
-| `LC5004` | warning | Layout entry that names nothing: a `node` entry on no node (an input, an output, a line such as `k = step.low`), a `frame … size` entry on no structure, a `wire` entry that starts at no value or label, ends at no node or output, names an input that the node does not have (a place past its inputs included), or starts with a terminal (`raw.session`). An `input` or `output` entry on no input or output of that kind. Every entry of an `extern`. `fmt` removes those that a single file can tell (spec 11) | 11 |
-| `LC5005` | error | Coordinate that is not an integer literal in the range, written in decimal (`5.0`, `1e3`, `2000000`, `0x10`) | 11, 3.4 |
+| `LC5003` | warning | Panel kind that LabCraft does not know (section 10); the element works, drawn as a plain box with its name and its value | 10 |
+| `LC5004` | warning | Layout entry that names nothing: a `node` entry on no node (an input, an output, a line such as `k = step.low`), a `frame … size` entry on no structure, a `wire` entry that starts at no value or label, ends at no node or output, names an input that the node does not have (a place past its inputs included), or starts with a terminal (`raw.session`). An `input` or `output` entry on no input or output of that kind. An `element` entry on no element of the panel (0.6.0, spec 11.5). Every entry of an `extern`. `fmt` removes those that a single file can tell (spec 11) | 11 |
+| `LC5005` | error | Coordinate that is not an integer literal in the range, written in decimal (`5.0`, `1e3`, `2000000`, `0x10`); from 0.6.0, the `size` of an `element` entry that is not above zero | 11, 11.5, 3.4 |
 | `LC5006` | warning | Layout entry that is ambiguous (a `node` or `frame … size` entry on a name defined in several bodies, a `wire` entry that matches several wires: naming the input settles it), or a `wire` entry whose value and node exist with no wire between them | 11 |
-| `LC5007` | error | Two layout entries for the same node, wire, terminal or frame, `node x at (…)` and `node x view standard` included | 11 |
+| `LC5007` | error | Two layout entries for the same node, wire, terminal, frame or (0.6.0) panel element, `node x at (…)` and `node x view standard` included | 11, 11.5 |
 | `LC5008` | error | Invalid icon: a grid not written `32`, `path` syntax, a radius or a size not above zero, `inf` or `nan`, a number not written in decimal (`0x10`, spec 3.4), an `accent` token that is not in the visual notation, section 8, or is `select.stroke` or `node.active`, more than 256 shapes, or more than 4,096 segments or 64 KiB of path in all *(proposed)*. Its calls show the label instead (spec 11.1) | R-14 |
 | `LC5009` | warning | Icon shape that leaves the grid: what it draws goes below 0 or above 32, a text by its box in the font of the notation (11.1) | R-14 |
-| `LC5010` | error | Panel element that does not say its type (not an input or an output, a kind that holds several types, no `default:`) and that a `ui.get` reads, or that no `ui.set` writes, when the function has no other mistake, which may be a `ui.set` that nothing could bind. Not for a kind that M0 does not know, which has only `LC5003`, nor on an `extern`, which has no diagram | 10 |
+| `LC5010` | error | Panel element that does not say its type (not an input or an output, a kind that holds several types, no `default:`, from 0.6.0 passed to no element parameter) and that a `ui.get` reads, or that no `ui.set` writes, when the function has no other mistake, which may be a `ui.set` that nothing could bind. Not for a kind that M0 does not know, which has only `LC5003`, nor on an `extern`, which has no diagram | 10 |
 | `LC5011` | error | Panel kind that does not show the type of the input or the output of its name: a wire that it refuses is `LC3001`, a `default:` `LC3017` | 10 |
 | `LC5012` | error | `default:` on an input or an output, whether or not its signature has a default, or given twice | 10 |
 | `LC5013` | error | Panel element that receives wires or constants of different types, `f64[V]` and `f64[mV]` included. On the element, naming at most five values. Not when its name, its kind or its `default:` gives the type, where each one goes to that type as on a terminal | 10 |
@@ -512,6 +512,11 @@ section 3), not a diagnostic.
 | `LC5017` | warning | Outline that breaks a guard at a size that the block takes, in its section or at a call: it crosses itself, the body or a piece; a corner outside the box `w` × `h`; a piece outside its bounds; a side with a piece and a terminal with no straight edge 4 on each side of it; a terminal that the outline does not meet within 4 of the box; an anchor that names no terminal it can. On the item, in the file of the function or in the manifest of the mask of its library, once whatever the number of calls and functions; the block is drawn ordinary at that size | 11.4 |
 | `LC5018` | warning | Colour of a `terminals` section whose string is not `"#RRGGBB"` (`color`, `fill` or `stroke`): the line does not apply | 11.2 |
 | `LC5019` | warning | Icon `width` outside 0.25 to 8: drawn at the nearest bound | 11.1 |
+| `LC5020` | error | (0.6.0) Panel element in a direction its kind does not take: a `control` that is a `led`, a `chart`, a `graph` or an `error`, an `indicator` that is a `button` | 10 |
+| `LC5021` | warning | (0.6.0) Argument of a panel element that its kind does not take, or a value that it cannot show (`history: 0`, a `format:` that is no format of 5.4 or whose unit has another dimension): the element is drawn as if it were not written. On the argument | 10 |
+| `LC5022` | error | (0.6.0) `mode:` that is not `latched`, `held` or `released`, given twice, or on a kind other than `button`; fix: the nearest word | 10 |
+| `LC5023` | error | (0.6.0) Parameter of kind element where it cannot be: in an `extern` function, or in a function referenced as a value (spec 4); or the argument of an element parameter that is not the name of an element: the name of a value, a literal, a field. A default or `...` on one does not parse (spec 14.2). On the parameter, or on the argument | 10.1 |
+| `LC5024` | error | (0.6.0) Element passed to an element parameter whose type is not exactly the type of the parameter, units included, or whose type is not settled. On the argument, with both types | 10.1 |
 
 ### `fmt`: `LC60`
 
@@ -705,14 +710,15 @@ point 4), real otherwise. The time is after the last `@`, so a value may hold on
 note=a@b@0s`); `@0s` sets it before the first node runs.
 
 - **Which elements.** Any element of the panel of the function that is run (spec 10) and that is not an
-  input or an output of it: panel elements belong to their call (spec 8.2), and a subfunction's are out of
-  reach (Q-24). An element with the name of an input is set with `--arg`, since it is read once, at the
+  input or an output of it, and from 0.6.0 its element parameters, which are elements of its own when it is run
+  directly (spec 10.1): panel elements belong to their call (spec 8.2), and a subfunction's are out of reach. An element with the name of an input is set with `--arg`, since it is read once, at the
   start; one with the name of an output is written by the function. An element whose type `check` could
   not settle cannot be set. Each of these gets `LC8108`.
 - **What a setting does**, as a user's action on the panel would: a `switch` keeps the value until
-  something changes it again; a `button` set to `true` is a press, which stays true until its first
-  read (spec 10). A `button` set to `false` gets `LC8108` in M0: what it does depends on the mode of the
-  button, and the modes of a button are still open (spec, Q-30). Any other element holds the value
+  something changes it again; a `button` set to `true` is pressed, and set to `false` released, what it then reads
+  following its mode (spec 10): `--set stop=true@1s --set stop=false@3s` holds a `held` button down for 2 s, and a
+  `released` button counts the press at 3 s. A `latched` button, the default, has nothing to release: its press stays
+  true until its first read, and `false` gets `LC8108`. Any other element holds the value
   until the diagram or another setting changes it. The value converts as an argument does (6.3), to the
   type of the element.
 - **When it is seen.** Before the nodes ready at that time run, so the reads made at `TIME` see it
@@ -759,12 +765,12 @@ ships its own format, and the tool does not read it.
 | `LC8009` | error | Fault: the bytes of the values the nodes made, in all, pass `--max-made`. Gives the node, and the bytes made |
 | `LC8101` | error | `FUNCTION` is not a function of the library; fix: the nearest names |
 | `LC8102` | error | An `--arg`, a key of `--args` or of `args` names no input of the function; fix: the nearest names |
-| `LC8103` | error | An input with no default has no `--arg` |
+| `LC8103` | error | An input with no default has no `--arg`; an element parameter (spec 10.1) is not such an input: `--set` sets it, and without it it has the default value of its type |
 | `LC8104` | error | A value does not read as its type (for a number with a unit or a `duration`, a JSON value that is neither a number nor a string: `true`, `null`), or as JSON where JSON is needed, or nests too deep; an `--args` file that is not a JSON object, or that gives a key twice |
 | `LC8105` | error | A value has no unit (a JSON number, or a text without one), or a unit of another dimension, for a type with a unit or a `duration` |
 | `LC8106` | error | A value is out of the range of its type (`300` for a `u8`, `1e999`), or an integer is not exact |
 | `LC8107` | error | An input whose type holds an opaque type or a function reference, which an argument cannot give; it replaces `LC8103` for such an input |
-| `LC8108` | error | A `--set` names no panel element of the function, an element that is an input or an output, or one whose type is not settled, or sets a `button` to `false` |
+| `LC8108` | error | A `--set` names no panel element of the function, an element that is an input or an output, or one whose type is not settled, or sets a `latched` `button` to `false` |
 | `LC8109` | error | The simulation file does not read as TOML (syntax, encoding, a key given twice, an integer that does not fit in 64 bits) |
 | `LC8110` | error | A key at the top level of the simulation file names no library that simulates; fix: the nearest name |
 | `LC8111` | error | The functions the run reaches hold more than 2,000,000 terminals of calls in all, or 2,000,000 values passed into structures *(proposed)*: each function is bounded by `LC4008` and `LC4007`, and the run as a whole by this, before anything is built for it (decision of the owner, 2026-11-10). At the function given |

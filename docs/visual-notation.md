@@ -865,6 +865,13 @@ terminals (N-15).
   terminal for it, since it is no wire. An element named like an input or an output of the function is also that terminal of the
   function, and selecting an element selects its nodes and terminals. The default of an input has one field in the inspector,
   shared with the pill on its terminal, since it belongs to the signature.
+- **An element passed to a subfunction** (spec 10.1, 0.6.0; decision of the owner, 2026-11-28): the argument of an element
+  parameter is a tag, a small box with the icon of the kind of the element and its name, placed automatically a little
+  before the terminal of the parameter and wired to it; never an inline pill, which would read as a value. It has no entry in
+  `layout`, and moves with the call. Its wire is thin, in the colour of the family of the type of the element, since
+  what it carries is the element and not a value; nothing else starts from the tag. In the subfunction, the parameter is a
+  terminal of the frame with the same mark and no wire: its `ui.get` and `ui.set` nodes name it on their face. *(proposed)*:
+  the shape of the tag and of its wire is settled when step 2 of 0.6.0 draws it.
 - **`led` on a panel** (spec 10): until the developer chooses, grey when off and one accent colour, neither green nor red, when
   on, with the name of the variant on an enumeration. No default gives a colour a meaning: colours by position would make a
   `Fail` green.

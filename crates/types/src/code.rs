@@ -158,6 +158,12 @@ codes! {
     Lc5017 = "LC5017" Warning,
     Lc5018 = "LC5018" Warning,
     Lc5019 = "LC5019" Warning,
+    // 0.6.0, the panel (spec 10 and 10.1): written with the documents, given by `check` from steps 1 and 2.
+    Lc5020 = "LC5020" Error,
+    Lc5021 = "LC5021" Warning,
+    Lc5022 = "LC5022" Error,
+    Lc5023 = "LC5023" Error,
+    Lc5024 = "LC5024" Error,
     Lc6001 = "LC6001" Error,
     Lc6002 = "LC6002" Warning,
     Lc6003 = "LC6003" Error,
