@@ -91,8 +91,10 @@ Every complete code block of the spec and of `skills/`, and every file in `examp
 examples, the RFC programs (`docs/rfc/`) and the shipped libraries (`libs/`) must check, and all of them must be in
 canonical form (spec 5.2). Rust tests check this, as part of `cargo xtask ci`, which the `checks` workflow runs on
 every pull request; a pull request that changes only prose skips the parts that build and run code
-(`docs/architecture.md`, section 8). The hooks of the agents (`.claude/hooks/`) have Python tests, with the
-standard library only: `cargo xtask hooks` runs them.
+(`docs/architecture.md`, section 8), and `cargo xtask ci --changed` does the same on your machine: it asks
+`.github/scripts/code-changed.sh`, runs the lint of the documents alone for such a branch, and says what it skipped.
+The hooks of the agents (`.claude/hooks/`) have Python tests, with the standard library only: `cargo xtask hooks` runs
+them.
 The tests include the corpora of `tests/acceptance/`, which say what `check` and `fmt` must report.
 An expected value in a test or a corpus never comes from the output of the program under test: work it
 out by hand or with another tool, and say how.

@@ -28,7 +28,8 @@ const USAGE: &str = "\
 usage: cargo xtask <command>
 
 commands:
-  ci        lint, test, bounds, wasm; stops at the first failure
+  ci        lint, test, bounds, wasm; stops at the first failure; --changed asks `.github/scripts/code-changed.sh`
+            whether the branch changes only prose, and then runs the lint of the documents alone
   setup     installs what ci needs and is missing (the WASM target, wasm-bindgen-test-runner), saying each command;
             checks Python and, on Windows, the path of the repository
   lint      fmt --check, layers, licences, libs, codes, commands, assets, clean-room, packaging, clippy -D warnings
@@ -67,8 +68,9 @@ const WASM_ENGINE_STACK: &str = "--stack-size=492";
 
 fn main() -> ExitCode {
     let command = std::env::args().nth(1);
+    let flag = std::env::args().nth(2);
     let result = match command.as_deref() {
-        Some("ci") => ci(),
+        Some("ci") => ci(flag.as_deref()),
         Some("lint") => lint(),
         Some("test") => test(),
         Some("layers") => check_layers(),
@@ -115,11 +117,113 @@ fn main() -> ExitCode {
 
 /// The whole gate. The workflow `checks` runs its parts in jobs of their own, side by side: `lint`, `test`, and `bounds`
 /// with `wasm`.
-fn ci() -> Result<(), String> {
+fn whole() -> Result<(), String> {
     lint()?;
     test()?;
     bounds()?;
     wasm()
+}
+
+/// `ci`, and with `--changed` the question of what the branch changes (issue 458): the workflow `checks` already skips
+/// the jobs that build and run code for a pull request that changes only prose (#145), and this does the same on the
+/// machine of the person who sends it.
+fn ci(flag: Option<&str>) -> Result<(), String> {
+    match flag {
+        None => whole(),
+        Some("--changed") => changed(),
+        Some(other) => Err(format!("ci takes nothing, or `--changed`, not `{other}`\n\n{USAGE}")),
+    }
+}
+
+/// `ci --changed`: the files the branch changes, against `origin/main` and not committed, go to
+/// `.github/scripts/code-changed.sh checks`, which alone holds the rule of what is prose. Its `code=false` runs the parts
+/// of `lint` that read the documents and says what it skipped; `code=true`, no file, a script that fails, or no `bash`
+/// runs the whole gate (issue 458).
+fn changed() -> Result<(), String> {
+    let files = match changed_files() {
+        Ok(files) => files,
+        Err(why) => {
+            println!("ci --changed: {why}: the whole gate runs");
+            return whole();
+        }
+    };
+    if files.is_empty() {
+        println!("ci --changed: no file changed against origin/main, and none uncommitted: the whole gate runs");
+        return whole();
+    }
+    println!("ci --changed: {} file(s) changed against origin/main and uncommitted", files.len());
+    let script = root().join(".github/scripts/code-changed.sh");
+    match changes_code(&script, &files) {
+        Ok(false) => {
+            println!(
+                "ci --changed: the branch changes only prose, as `{}` says: fmt, layers, licences, libs, clippy, test, \
+                 bounds and wasm are skipped, and the workflow `checks` skips them too (#145)",
+                script.display()
+            );
+            lint_documents()
+        }
+        Ok(true) => {
+            println!("ci --changed: the branch changes code: the whole gate runs");
+            whole()
+        }
+        Err(why) => {
+            println!("ci --changed: {why}: the whole gate runs");
+            whole()
+        }
+    }
+}
+
+/// The parts of `lint` that read the documents, which a branch that changes only prose can still break (issue 458).
+fn lint_documents() -> Result<(), String> {
+    check_codes()?;
+    check_commands()?;
+    check_assets()?;
+    clean_room::check(&root())?;
+    packaging::check(&root())
+}
+
+/// The files the branch changes: those against `origin/main`, those not committed, and the new ones, each once.
+fn changed_files() -> Result<Vec<String>, String> {
+    let mut files: Vec<String> = Vec::new();
+    for args in [["diff", "--name-only", "origin/main...HEAD"], ["diff", "--name-only", "HEAD"], ["ls-files", "--others", "--exclude-standard"]] {
+        let what = format!("git {}", args.join(" "));
+        let output = Command::new("git").args(args).current_dir(root()).output().map_err(|error| format!("{what}: {error}"))?;
+        if !output.status.success() {
+            return Err(format!("{what}: {}", String::from_utf8_lossy(&output.stderr).trim()));
+        }
+        for file in String::from_utf8_lossy(&output.stdout).lines().map(str::trim).filter(|file| !file.is_empty()) {
+            if !files.iter().any(|known| known == file) {
+                files.push(file.to_owned());
+            }
+        }
+    }
+    Ok(files)
+}
+
+/// Whether `files` change code, as the workflow `checks` decides it: the rule is `script`, which is asked rather than
+/// copied. `Err` when `bash` is not there, when the script fails, or when it gives no answer: each of those means the
+/// whole gate (issue 458).
+fn changes_code(script: &Path, files: &[String]) -> Result<bool, String> {
+    let answer = std::env::temp_dir().join(format!("labcraft-code-changed-{}.out", std::process::id()));
+    let status = Command::new("bash")
+        .arg(script)
+        .arg("checks")
+        .current_dir(root())
+        .env("EVENT", "pull_request")
+        .env("CHANGED_FILES", files.join("\n"))
+        .env("GITHUB_OUTPUT", &answer)
+        .status()
+        .map_err(|error| format!("`bash` is needed for `{}`: {error}", script.display()))?;
+    let said = std::fs::read_to_string(&answer).unwrap_or_default();
+    let _ = std::fs::remove_file(&answer);
+    if !status.success() {
+        return Err(format!("`{}` failed ({status})", script.display()));
+    }
+    match said.lines().filter_map(|line| line.strip_prefix("code=")).next_back() {
+        Some("true") => Ok(true),
+        Some("false") => Ok(false),
+        _ => Err(format!("`{}` gave no answer", script.display())),
+    }
 }
 
 fn lint() -> Result<(), String> {
@@ -500,6 +604,40 @@ fn root() -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::passed_tests;
+
+    /// `ci --changed` asks `.github/scripts/code-changed.sh`, which alone holds the rule of what is prose, and reads its
+    /// answer: only prose runs the lint of the documents, and code runs the whole gate (issue 458).
+    #[test]
+    fn only_prose_is_the_answer_of_the_script_of_the_workflow() {
+        use super::{changes_code, root};
+        let script = root().join(".github/scripts/code-changed.sh");
+        let Ok(prose) = changes_code(&script, &["docs/ide.md".to_owned()]) else {
+            eprintln!("no `bash`: the whole gate runs, as the command says");
+            return;
+        };
+        assert!(!prose, "a Markdown document that no Rust string names is prose");
+        assert_eq!(changes_code(&script, &["crates/ide/src/lib.rs".to_owned()]), Ok(true), "a Rust file is code");
+        assert_eq!(changes_code(&script, &["docs/visual-notation.md".to_owned()]), Ok(true), "a document a test reads is code");
+    }
+
+    /// A script that fails, one that gives no answer and one that is not there each mean the whole gate (issue 458).
+    #[test]
+    fn a_script_that_fails_or_says_nothing_means_the_whole_gate() {
+        use super::changes_code;
+        let dir = std::env::temp_dir().join(format!("xtask-code-changed-{}", std::process::id()));
+        let failing = dir.join("failing.sh");
+        let silent = dir.join("silent.sh");
+        if std::fs::create_dir_all(&dir).is_err()
+            || std::fs::write(&failing, "#!/usr/bin/env bash\necho 'code=false' >> \"$GITHUB_OUTPUT\"\nexit 3\n").is_err()
+            || std::fs::write(&silent, "#!/usr/bin/env bash\nexit 0\n").is_err()
+        {
+            return;
+        }
+        let files = ["docs/ide.md".to_owned()];
+        assert!(changes_code(&failing, &files).is_err(), "a script that fails");
+        assert!(changes_code(&silent, &files).is_err(), "a script that says nothing");
+        assert!(changes_code(&dir.join("missing.sh"), &files).is_err(), "a script that is not there");
+    }
 
     #[test]
     fn the_passed_tests_add_up_over_the_results() {

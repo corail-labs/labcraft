@@ -57,7 +57,9 @@ are in English (D-21).
    commands you ran and their output, or a picture for a change that shows: the template asks for each. When `ci`
    does not fit your machine (too little memory or time), run at least `cargo xtask lint`, which builds the whole
    workspace with clippy, and `cargo test -p CRATE` for each crate you changed; say in the pull request what you did
-   not run.
+   not run. A branch that changes only prose may run `cargo xtask ci --changed`: it asks
+   `.github/scripts/code-changed.sh`, and when the branch changes only prose it runs the lint of the documents alone
+   and says what it skipped.
 5. **Commit or push only when the person you work for asks.** Never push to `main`, which is protected: one branch
    per topic, then a pull request that fills the template (`.github/pull_request_template.md`): with `gh pr create`,
    give `--body-file` a copy of it, its headings kept and every box answered: a box you cannot tick stays empty, with
