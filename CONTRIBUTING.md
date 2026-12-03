@@ -29,10 +29,13 @@ I want to contribute to LabCraft (https://github.com/corail-labs/labcraft) with 
 5. Run cargo xtask setup. Do what the issue asks and nothing it puts out of scope;
    ask me before you change any other behaviour.
 6. Run cargo xtask ci and the commands of the issue's "How to check", and show me
-   their output.
-7. When I agree, push a branch to my fork and open a pull request whose body is
-   .github/pull_request_template.md filled in, every box answered: "Closes #N",
-   what changed, the commands you ran and their output.
+   their output. If ci does not fit this machine, run at least cargo xtask lint
+   and the tests of each crate you changed, and tell me what did not run.
+7. When I agree, push a branch to my fork and open a pull request with
+   gh pr create --body-file, the body a copy of .github/pull_request_template.md
+   filled in, its headings kept and every box answered (one you cannot tick
+   stays empty, with the reason): "Closes #N", what changed, the commands you
+   ran and their output.
 ```
 
 **Claiming an issue.** Comment "I'm working on this" on the issue before you start. The claim holds 7 days, and each

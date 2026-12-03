@@ -54,10 +54,15 @@ are in English (D-21).
 3. **Do what the issue asks, and no more.** Ask the person you work for before you change a behaviour that the issue
    does not name, or a rule of the language, the file format or a command.
 4. **Prove it.** Run `cargo xtask ci` (`cargo xtask setup` installs what it needs), and give in the pull request the
-   commands you ran and their output, or a picture for a change that shows: the template asks for each.
+   commands you ran and their output, or a picture for a change that shows: the template asks for each. When `ci`
+   does not fit your machine (too little memory or time), run at least `cargo xtask lint`, which builds the whole
+   workspace with clippy, and `cargo test -p CRATE` for each crate you changed; say in the pull request what you did
+   not run.
 5. **Commit or push only when the person you work for asks.** Never push to `main`, which is protected: one branch
-   per topic, then a pull request that fills the template (`.github/pull_request_template.md`). The `checks`
-   workflow must be green.
+   per topic, then a pull request that fills the template (`.github/pull_request_template.md`): with `gh pr create`,
+   give `--body-file` a copy of it, its headings kept and every box answered: a box you cannot tick stays empty, with
+   the reason beside it. A body written without the template misses the lines on D-23 and the licences, and the pull
+   request waits for them. The `checks` workflow must be green.
 6. **A maintainer merges**, by squash, with `gh pr merge --squash --match-head-commit HEAD_SHA` on the head whose
    checks are green; never with `--admin`, never through `gh api`. GitHub requires only the job `checks`, but a red
    `fuzz`, a red job `windows` or a red `release` (which runs on a pull request that changes it or a note of
@@ -108,6 +113,14 @@ nightly, under Linux: `fuzz/README.md` says how to run it, and what to do when i
 The Craft rules apply (see `docs/craft-ecosystem.md`): never crash (no `unwrap`, `expect`, `panic!` or
 `unsafe` in production code), everything is a command, layered crates, never break the WASM build,
 every asset attributed. `docs/architecture.md` says how the code is arranged.
+
+Three mistakes that reviews keep finding:
+
+- A new item never goes between a doc comment, or the attributes under it, and the item it documents.
+- What a lower crate already computes (the text of a value, a diagnostic, a rule) is asked of it, not computed again
+  higher up: two places drift apart.
+- The window never waits for its session: it sends a command and takes the reply on a later frame, when it comes
+  (`docs/architecture.md`, 12.7).
 
 ## Working economically
 
