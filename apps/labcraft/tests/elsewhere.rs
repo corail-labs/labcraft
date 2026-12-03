@@ -342,8 +342,12 @@ fn leave_it_everywhere_or_no_answer_leaves_the_agent_headless_with_the_note() {
         // part, not the whole path (issue 481).
         let folder = labcraft_cli::setup::plain(&scratch.folder("thread"));
         let named = message.split("stayed headless on `").nth(1).and_then(|rest| rest.split('`').next()).unwrap_or_default();
-        let kept = named.strip_suffix('…').unwrap_or(named);
-        assert!(!kept.is_empty() && folder.starts_with(kept), "the message names `{named}`, not a start of `{folder}`: {message}");
+        match named.strip_suffix('…') {
+            // The message was cut (`MAX_TEXT`): what it kept is a start of the folder.
+            Some(kept) => assert!(!kept.is_empty() && folder.starts_with(kept), "the message names `{named}`, not a start of `{folder}`: {message}"),
+            // Nothing was cut, so the message has to name the whole folder: a short one (`/tmp`) is named whole.
+            None => assert_eq!(named, folder, "{message}"),
+        }
         assert_eq!(mcp.end(), ExitCode::SUCCESS);
         for window in [window_a, window_b] {
             until_unasked(&window, case);
