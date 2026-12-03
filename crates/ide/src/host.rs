@@ -115,4 +115,13 @@ pub trait Host {
     fn serves_agents(&self) -> bool {
         false
     }
+
+    /// The text of each output of a run that ended, in the order of its signature, as the language writes a constant
+    /// (cli.md 6.7): the same text the command line writes, so that the panel shows what it shows. `None` for an output
+    /// that has no text, which holds a session or a function; empty where the session runs nothing (the page of
+    /// `labcraft-web`, D-22).
+    fn output_texts(&self, run: &str) -> Vec<Option<String>> {
+        let _ = run;
+        Vec::new()
+    }
 }

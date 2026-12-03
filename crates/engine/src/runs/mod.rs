@@ -626,8 +626,8 @@ impl Runs {
 
     /// Starts a run on a thread of its own, and waits for it up to `wait`.
     #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn start(&self, session: &Session, author: &Author, params: &Params, waiter: &dyn Waiter) -> Result<Json, CommandError> {
-        self.start_with(session, author, params, CommandLine::default(), waiter)
+    pub(crate) fn start(&self, session: &Session, author: &Author, params: &Params, texts: bool, waiter: &dyn Waiter) -> Result<Json, CommandError> {
+        self.start_with(session, author, params, CommandLine { texts, ..Default::default() }, waiter)
     }
 
     /// As [`Runs::start`], with what the command line gives beyond the parameters.

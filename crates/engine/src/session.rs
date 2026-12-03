@@ -65,6 +65,9 @@ pub struct Session {
     pub(crate) keeps_history: bool,
     /// Whether a window of the IDE shows it (`with_window`).
     pub(crate) has_window: bool,
+    /// Whether the runs of the session keep the text of each output, for the window that shows them (cli.md 6.7, review of
+    /// #493): the command line keeps them for its human form, and the page of `labcraft-web` runs nothing (D-22).
+    pub(crate) keeps_texts: bool,
     /// The bytes of its last write to each file, which tell an external write (architecture 12.5).
     pub(crate) known: crate::external::Known,
     /// The journal of its commands (architecture 12.5).
@@ -102,6 +105,7 @@ impl Session {
             history: crate::history::History::default(),
             keeps_history: true,
             has_window: false,
+            keeps_texts: false,
             known: crate::external::Known::default(),
             journal,
             wrote_now: Vec::new(),
@@ -304,6 +308,13 @@ impl Session {
         self.has_window = true;
     }
 
+    /// A session whose runs keep the text of each output, which the panel of the window shows (cli.md 6.7; review of
+    /// #493): the same text the command line writes, so that the two agree by construction. The page of `labcraft-web`
+    /// runs nothing and asks for none (D-22).
+    pub fn keep_texts(&mut self) {
+        self.keeps_texts = true;
+    }
+
     /// What a run that an agent starts may reach (io.md 4): the endpoints of `--allow-hardware`, the folders of
     /// `--allow-path`, the question of the window. Without it, nothing.
     pub fn allow_agents(&mut self, allowed: Allowed) {
@@ -473,7 +484,7 @@ impl Session {
             "view.dock" => crate::view::window::dock(self, params),
             "view.get_state" => Ok(crate::view::window::get_state(self)),
             #[cfg(not(target_arch = "wasm32"))]
-            "run.start" => self.runs.start(self, author, params, waiter),
+            "run.start" => self.runs.start(self, author, params, self.keeps_texts, waiter),
             "run.wait" | "run.status" | "run.abort" | "run.set_element" | "run.trace" => {
                 let max_nesting = self.config.limits.max_nesting();
                 self.runs.dispatch(&*self.ws, &self.root, command.id, params, max_nesting, waiter)

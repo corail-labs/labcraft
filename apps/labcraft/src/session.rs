@@ -77,6 +77,8 @@ impl Session {
         let mut engine = labcraft_engine::Session::new(Arc::new(Disk), config, false)
             .map_err(|error| CommandError { parameter: Some("folder".to_owned()), ..error })?;
         engine.with_window();
+        // The panel shows the text of each output, which the command line writes too (cli.md 6.7; review of #493).
+        engine.keep_texts();
         engine.set_user_settings(user_settings);
         let mut session = Session {
             engine,
@@ -214,6 +216,8 @@ pub enum Message {
     Changed,
     /// The file of `--style` changed.
     StyleChanged,
+    /// The text of each output of a run that ended (cli.md 6.7), and where to send them.
+    OutputTexts(String, Sender<Vec<Option<String>>>),
     Stop,
 }
 
@@ -322,6 +326,15 @@ impl Host for Handle {
     fn serves_agents(&self) -> bool {
         true
     }
+
+    fn output_texts(&self, run: &str) -> Vec<Option<String>> {
+        let (sender, reply) = mpsc::channel();
+        if self.sender.send(Message::OutputTexts(run.to_owned(), sender)).is_err() {
+            return Vec::new();
+        }
+        // The session answers at once, unless it is busy with a command: then the panel keeps the JSON form.
+        reply.recv_timeout(Duration::from_secs(1)).unwrap_or_default()
+    }
 }
 
 impl Drop for Handle {
@@ -429,6 +442,11 @@ fn run(mut session: Session, receiver: &Receiver<Message>, shared: &Mutex<Snapsh
             }
             Message::Zoom(function, zoom) => {
                 session.set_zoom(&function, zoom);
+                continue;
+            }
+            Message::OutputTexts(run, reply) => {
+                // A run the session does not know, or one that kept no text, gives none.
+                let _ = reply.send(session.engine.runs().output_texts(&run).unwrap_or_default());
                 continue;
             }
             Message::UserSettings(keys) => {
