@@ -537,6 +537,8 @@ impl Supervisor {
                 warnings: listed.warnings,
                 // The page runs nothing (D-22): what a run needs is never asked there.
                 needs: Vec::new(),
+                // Nor is whether it is `extern`: that too only a run asks.
+                external: false,
             })
             .collect();
         self.published = Arc::new(Published {
