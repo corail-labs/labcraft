@@ -932,8 +932,10 @@ saying so (decision of the owner, 2026-11-15).
 - **The author of a call** is its client. A command from the window of the IDE is the user's. A command from an MCP
   client, attached to the IDE or not, is the agent's; two MCP clients are two authors, each its own. A client is
   named by the `clientInfo.name` it gives at `initialize`; one with no name, or named `user` or `external`, is
-  `agent`, so that a step of an agent is never shown as the user's. Two clients of one name attached to a window at
-  once are numbered: the second is `agent 2` (or `claude 2`), the third `agent 3`.
+  `agent`, so that a step of an agent is never shown as the user's. The name is cut past 200 code points, as a message
+  is, then to at most 256 bytes at a character, ending with `…`, the bound of a client in `ai.policies` (9.7).
+  Two clients of one name attached to a window at once are numbered: the second is `agent 2` (or `claude 2`), the
+  third `agent 3`.
 - **Undo.** Called by an agent, `history.undo` undoes the last step only when that step is its own. Otherwise it is
   `history.not_yours`, and the message names the author and the label of that step. Called by an agent,
   `history.redo` redoes only a step that this agent undid, so that it never brings back what the user chose to

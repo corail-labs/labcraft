@@ -580,11 +580,25 @@ fn author_of(name: Option<&str>) -> Author {
     Author::Agent(client_name(name))
 }
 
+/// The bytes of a client name that a key of `ai.policies` and `ai.projects` holds (`crates/engine/src/settings.rs`).
+const MAX_CLIENT_BYTES: usize = 256;
+
 /// The name of a client, from its `clientInfo.name`, as its calls are signed and as `ai.policies` and `ai.projects` key
-/// it: `agent` for none, or for one that takes the name of the user or of an external write.
+/// it: `agent` for none, or for one that takes the name of the user or of an external write. It is cut as a text of a
+/// report is, then to at most 256 bytes at a character, ending with `…`, so that the settings can always key it.
 pub fn client_name(name: Option<&str>) -> String {
     let name = name.map(str::trim).filter(|name| !name.is_empty() && !["user", "external"].iter().any(|taken| name.eq_ignore_ascii_case(taken)));
-    name.map_or_else(|| "agent".to_owned(), |name| labcraft_types::cut_text(name).into_owned())
+    name.map_or_else(|| "agent".to_owned(), |name| cut_to_key(labcraft_types::cut_text(name).into_owned()))
+}
+
+/// `name` itself when it holds at most `MAX_CLIENT_BYTES` bytes; otherwise its longest start that leaves room for `…`.
+fn cut_to_key(name: String) -> String {
+    if name.len() <= MAX_CLIENT_BYTES {
+        return name;
+    }
+    let room = MAX_CLIENT_BYTES - '\u{2026}'.len_utf8();
+    let end = name.char_indices().map(|(start, _)| start).take_while(|&start| start <= room).last().unwrap_or(0);
+    format!("{}\u{2026}", name.get(..end).unwrap_or_default())
 }
 
 /// What `commands_execute` reaches is what a tool would: not a command of the window when no viewer serves the session

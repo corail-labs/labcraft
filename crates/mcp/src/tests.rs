@@ -584,6 +584,36 @@ fn each_call_is_signed_with_the_name_of_the_client() {
     assert_eq!((refused["isError"].clone(), refused["structuredContent"]["error"]["code"].clone()), (json!(true), json!("command.not_enabled")));
 }
 
+/// A name that the server takes can always key `ai.policies` (1 to 256 bytes): a longer one is cut at a character.
+#[test]
+fn a_client_name_longer_than_256_bytes_is_cut_so_that_its_policy_can_be_kept() {
+    // 100 characters of 3 bytes: 300 bytes, under the 200 code points of a text of a report.
+    let long = "\u{540d}".repeat(100);
+    let client = crate::client_name(Some(&long));
+    assert_eq!(client, format!("{}\u{2026}", "\u{540d}".repeat(84)));
+    assert_eq!(client.len(), 255);
+    // 129 characters of 2 bytes (258) keep 126 of them and `…`, 255 bytes; 128 of them, 256 bytes, are kept whole.
+    assert_eq!(crate::client_name(Some(&"\u{e9}".repeat(129))), format!("{}\u{2026}", "\u{e9}".repeat(126)));
+    assert_eq!(crate::client_name(Some(&"\u{e9}".repeat(128))), "\u{e9}".repeat(128));
+    // Cut at 200 code points first: 300 characters of 4 bytes keep 199 and `…`, then 63 and `…`.
+    assert_eq!(crate::client_name(Some(&"\u{10348}".repeat(300))), format!("{}\u{2026}", "\u{10348}".repeat(63)));
+
+    let policies = labcraft_engine::settings::keep_policy(&Json::Null, &client, "/p", "edits");
+    let mut keys = serde_json::Map::new();
+    let kept = labcraft_engine::settings::set_user(&mut keys, labcraft_engine::settings::AI_POLICIES, Some(policies));
+    assert!(kept.is_ok(), "{kept:?}");
+    assert_eq!(labcraft_engine::settings::kept_policy(&keys["ai.policies"], &client, "/p"), Some("edits"));
+
+    // The calls are signed with that same name.
+    let server = Server::start(crate::MAX_REQUEST);
+    server.request(1, "initialize", json!({ "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": { "name": long, "version": "1" } }));
+    server.out.answer(1);
+    server.call(2, "node_add", json!({ "file": "double.lcf", "call": "core.add" }));
+    assert_eq!(server.out.answer(2)["result"]["isError"], false);
+    server.call(3, "commands_execute", json!({ "id": "history.list" }));
+    assert_eq!(server.out.answer(3)["result"]["structuredContent"]["steps"][0]["author"], json!(client));
+}
+
 #[test]
 fn a_client_with_no_name_or_the_name_of_another_author_is_agent() {
     for (name, author) in [(None, "agent"), (Some(""), "agent"), (Some(" User "), "agent"), (Some("external"), "agent"), (Some("codex"), "codex")] {
