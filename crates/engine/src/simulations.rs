@@ -198,6 +198,10 @@ fn of_text(session: &Session, shown: String, text: &str) -> Listed {
             Err(_) => valid = false,
         }
     }
+    // A run refuses a file that is not valid, so the file defines no resource for it.
+    if !valid {
+        resources.clear();
+    }
     Listed { shown, resources, valid }
 }
 

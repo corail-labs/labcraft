@@ -69,6 +69,39 @@ impl NativeLibrary for Fake {
     }
 }
 
+/// A second library that simulates as `Fake` does, under another name, so that one file can hold two parts.
+struct Other;
+
+impl NativeLibrary for Other {
+    fn name(&self) -> &str {
+        "other"
+    }
+
+    fn codes(&self) -> &'static [LibraryCode] {
+        &[]
+    }
+
+    fn simulates(&self) -> bool {
+        true
+    }
+
+    fn simulate(&self, section: &Section<'_>) -> Result<Simulation, Vec<LibraryDiagnostic>> {
+        Fake.simulate(section)
+    }
+
+    fn describe(&self, simulation: &Simulation) -> Option<Described> {
+        Fake.describe(simulation)
+    }
+
+    fn resources(&self, simulation: &Simulation) -> Vec<String> {
+        Fake.resources(simulation)
+    }
+
+    fn start_run(&self, _: Start<'_>) -> Box<dyn LibraryRun> {
+        unimplemented_run()
+    }
+}
+
 #[allow(clippy::panic)]
 fn unimplemented_run() -> Box<dyn LibraryRun> {
     panic!("no run in these tests")
@@ -532,6 +565,30 @@ fn project_describe_lists_libraries_files_simulations_and_the_summary() {
     );
     assert_eq!(described["summary"]["functions"], 2);
     assert_eq!(described["truncated"], false);
+}
+
+/// A file that a run refuses, because a library refused its part, defines no resource for that run:
+/// `project.describe` lists it with none, whatever the other parts define.
+#[test]
+fn project_describe_lists_no_resource_for_a_file_that_is_not_valid() {
+    let counting = Arc::new(Counting { memory: project(), reads: AtomicUsize::new(0), panic_on: None });
+    counting.memory.put("/p/refused.toml", "[fake]\ninstrument = \"SIM::A\"\n\n[other]\nkey = 1\n");
+    counting.memory.put("/p/both.toml", "[fake]\ninstrument = \"SIM::C\"\n\n[other]\ninstrument = \"SIM::D\"\n");
+    let config = Config {
+        root: PathBuf::from("/p"),
+        lib_paths: Vec::new(),
+        limits: Limits::default(),
+        shipped: Shipped::default(),
+        natives: vec![Arc::new(Fake), Arc::new(Other)],
+        clock: Arc::new(Later),
+        process: 0,
+    };
+    let mut session = Session::new(counting, config, false).unwrap();
+    let described = ok(&mut session, "project.describe", json!({}));
+    let simulations = described["simulations"].as_array().cloned().unwrap_or_default();
+    let listed = |file: &str| simulations.iter().find(|listed| listed["file"] == file).cloned().unwrap_or_default();
+    assert_eq!(listed("refused.toml"), json!({ "file": "refused.toml", "resources": [], "valid": false }));
+    assert_eq!(listed("both.toml"), json!({ "file": "both.toml", "resources": ["SIM::C", "SIM::D"], "valid": true }));
 }
 
 #[test]
