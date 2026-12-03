@@ -374,3 +374,24 @@ fn a_default_is_set_and_removed() {
     assert_eq!(refused(SIMPLE, set_default(input("x"), Some("y")), "params.invalid").parameter, Some("default"));
     assert_eq!(refused(SIMPLE, set_default(input("x"), Some("(")), "params.invalid").parameter, Some("default"));
 }
+
+/// A `string` input whose default is typed without its quotes says how to write it, the text quoted as the suggestion:
+/// a person who draws and does not write the file has no reason to guess it (spec 2, 4).
+#[test]
+fn a_string_default_says_it_goes_between_quotes() {
+    const TEXTUAL: &str = "fn f(serial: string) -> (y: string) {\n    y = serial\n}\n";
+    for typed in ["ASRL3::INSTR", "10.0.0.7", "COM3"] {
+        let error = refused(TEXTUAL, set_default(input("serial"), Some(typed)), "params.invalid");
+        assert_eq!(error.parameter, Some("default"));
+        assert!(error.message.contains(&format!("`\"{typed}\"`")), "{typed}: {}", error.message);
+    }
+    // With its quotes, it is a constant of the type and is taken.
+    gives(
+        TEXTUAL,
+        set_default(input("serial"), Some("\"ASRL3::INSTR\"")),
+        "fn f(serial: string = \"ASRL3::INSTR\") -> (y: string) {\n    y = serial\n}\n",
+    );
+    // An input of another type keeps its own message: no mention of quotes.
+    let error = refused(SIMPLE, set_default(input("x"), Some("COM3")), "params.invalid");
+    assert!(!error.message.contains("between quotes"), "{}", error.message);
+}
