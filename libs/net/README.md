@@ -43,7 +43,9 @@ one, so that a wire from a UDP socket into `read_line` is refused when it is dra
 - **`connect`** opens a TCP connection to the endpoint `tcp:HOST:PORT` (io.md 2), within `timeout`, which the connection
   then keeps for each of its reads and writes. It fails with `net.host_not_found` (a name that does not resolve),
   `net.connection_refused`, `io.timeout`, or the errors of io.md 3 and 4 (`io.not_allowed`, `io.needs_real_time`,
-  `io.unsupported`).
+  `io.unsupported`). On Windows a refusal takes about 2 s, as the system tries again before it gives up, so with the
+  default `timeout` a stopped server gives `io.timeout`, not `net.connection_refused`; a program that must tell the two
+  apart gives a longer `timeout`.
 - **`open_udp`** opens a UDP socket bound to `local_port` (0: one the system chooses) and connected to the endpoint
   `udp:HOST:PORT`: `send` sends one datagram to it, and `receive` takes one datagram from it, those of other senders
   being dropped, as a connected socket does. Broadcast and a socket that listens to anyone come later (io.md 11).
