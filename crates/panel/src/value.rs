@@ -77,11 +77,10 @@ pub fn chosen(variants: &[String], value: Option<&Value>) -> Option<usize> {
 /// writes it.
 pub fn error_text(value: &Value) -> String {
     let Value::Object(fields) = value else { return if value.is_null() { "none".to_owned() } else { text(value) } };
-    let mut written = headline(fields);
-    if let Some(message) = message(fields) {
-        written.push_str(": ");
-        written.push_str(&message);
-    }
+    let category = fields.get("category").map(text).unwrap_or_default();
+    let code = code_text(fields);
+    let msg = message(fields).unwrap_or_default();
+    let mut written = labcraft_types::error_text(&category, &code, &msg);
     for other in others(fields) {
         written.push_str("; ");
         written.push_str(&error_text(other));
@@ -109,11 +108,13 @@ pub fn error_lines(value: &Value) -> (String, Option<String>) {
 /// string of digits (commands.md 5).
 fn headline(fields: &serde_json::Map<String, Value>) -> String {
     let category = fields.get("category").map(text).unwrap_or_default();
-    let code = fields.get("code").filter(|code| (code.is_number() || code.is_string()) && text(code) != "0");
-    match code {
-        Some(code) => format!("{category} ({})", text(code)),
-        None => category,
-    }
+    let code = code_text(fields);
+    labcraft_types::error_text(&category, &code, "")
+}
+
+/// The code of an error as text when it is a number or a string, else empty.
+fn code_text(fields: &serde_json::Map<String, Value>) -> String {
+    fields.get("code").filter(|code| code.is_number() || code.is_string()).map(text).unwrap_or_default()
 }
 
 /// The message of an error, when it has one: a message that a report cut comes as its head and `…` ([`text`]).

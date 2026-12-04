@@ -529,13 +529,6 @@ pub fn error_text(error: Option<&ErrorData>) -> String {
 }
 
 fn one_error(error: &ErrorData) -> String {
-    let mut text = error.category.to_string();
-    if error.code != 0 {
-        let _ = write!(text, " ({})", error.code);
-    }
-    if !error.message.is_empty() {
-        text.push_str(": ");
-        text.push_str(&error.message);
-    }
-    text
+    let code = error.code.to_string();
+    labcraft_types::error_text(&error.category, &code, &error.message)
 }

@@ -89,6 +89,26 @@ fn where_it_is(diagnostic: &Diagnostic) -> Option<String> {
     }
 }
 
+/// One `error` as `string.format` writes it (`docs/language-spec-v0.md`, section 5.4): its category, its code in
+/// parentheses when it is neither empty nor `"0"`, and its message after `": "` when it is not empty
+/// (`io.timeout (-1073807339): no answer`).
+///
+/// The code is taken as text because a code beyond ±(2^53−1) arrives as a string in JSON (`docs/commands.md`,
+/// section 5).
+pub fn error_text(category: &str, code: &str, message: &str) -> String {
+    let mut out = category.to_owned();
+    if !code.is_empty() && code != "0" {
+        out.push_str(" (");
+        out.push_str(code);
+        out.push(')');
+    }
+    if !message.is_empty() {
+        out.push_str(": ");
+        out.push_str(message);
+    }
+    out
+}
+
 /// The diagnostics, each as section 4.1 writes it.
 pub fn diagnostics_text(report: &Report) -> String {
     let mut out = String::new();
@@ -167,5 +187,16 @@ mod tests {
         for shown in ["\u{00E9}", "\u{03BC}", "\u{2027}", "\u{202F}", "\u{2065}", "\u{206A}"] {
             assert_eq!(printable(shown), shown);
         }
+    }
+
+    /// Spec 5.4 (`io.timeout (-1073807339): no answer; dmm.overload`), worked out by hand from the spec.
+    #[test]
+    fn one_error_writes_category_nonzero_code_and_nonempty_message() {
+        assert_eq!(error_text("io.timeout", "-1073807339", "no answer"), "io.timeout (-1073807339): no answer");
+        assert_eq!(error_text("dmm.overload", "0", ""), "dmm.overload");
+        assert_eq!(error_text("io.timeout", "0", "no answer"), "io.timeout: no answer");
+        assert_eq!(error_text("io.timeout", "", "no answer"), "io.timeout: no answer");
+        assert_eq!(error_text("io.timeout", "-1073807339", ""), "io.timeout (-1073807339)");
+        assert_eq!(error_text("io.error", "9007199254740993", "large"), "io.error (9007199254740993): large");
     }
 }
