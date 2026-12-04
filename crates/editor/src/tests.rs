@@ -15,6 +15,7 @@ use super::*;
 mod constants;
 mod gestures;
 mod reframing;
+mod scrolling;
 
 struct Nothing;
 
@@ -936,9 +937,11 @@ fn a_zoom_moved_by_the_host_settles_as_a_gesture() {
     install_fonts(&ctx);
     let mut canvas = Canvas::new();
     canvas.set_drawing(drawing(ARMS, &ViewState::default()), false);
+    // The scroll bars that always show ask for no frame of their fade.
+    let shown = Shown { scroll_bars_always: true, ..Shown::default() };
     let repaint_after = |time: f64, canvas: &mut Canvas| {
         let output = ctx.run_ui(input(time), |ui| {
-            canvas.show(ui, Theme::Light, &Shown::default());
+            canvas.show(ui, Theme::Light, &shown);
         });
         let delay = output.viewport_output.get(&egui::ViewportId::ROOT).map(|viewport| viewport.repaint_delay);
         output.drop_without_applying_deltas();

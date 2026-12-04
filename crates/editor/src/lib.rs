@@ -38,6 +38,7 @@ mod parts;
 mod pins;
 mod quick;
 pub(crate) mod rerouting;
+mod scroll;
 pub(crate) mod select;
 pub(crate) mod series;
 mod signature;
@@ -122,6 +123,9 @@ pub struct Shown {
     /// The setting "drag between frames" on `stay` (notation 2.4): a plain drag of nodes released over another frame
     /// keeps them in their frame, and Shift with it moves them into it. Off by default: a plain drag moves them.
     pub stay_between_frames: bool,
+    /// The setting "scroll bars" on `always` (notation 2.6): the scroll bars of the canvas show whenever the drawing
+    /// goes past the view. Off by default (`auto`): they show while the pointer is over the canvas or the view moves.
+    pub scroll_bars_always: bool,
 }
 
 impl Shown {
@@ -301,6 +305,8 @@ pub struct Canvas {
     index: Index,
     glide: Option<Glide>,
     reduced_motion: bool,
+    /// The scroll bars (notation 2.6).
+    bars: scroll::Bars,
     painter: Painter,
     /// The list of the arms of a selector, open: its structure, by its index in [`Drawing::placed`], and the corner it
     /// opens from, in units, so that it follows a pan and a zoom (notation 5.2).
@@ -500,6 +506,8 @@ struct Frame {
     grip: Option<(sizing::Target, Grip)>,
     /// The block whose bottom edge under the pointer adds and removes values (notation 2.6).
     values_edge: Option<usize>,
+    /// What the drawing covers, in units, with the banner of the values (notation 6.1): the extent of the scroll bars.
+    bounds: Rect,
 }
 
 impl Frame {
@@ -547,6 +555,7 @@ impl Canvas {
             index: Index::default(),
             glide: None,
             reduced_motion: false,
+            bars: scroll::Bars::default(),
             list: None,
             painter: Painter::default(),
             values: None,
@@ -911,6 +920,7 @@ impl Canvas {
         }
         self.input(ui, &response, &frame, shown, &mut input);
         let response = self.paint(ui, response, &frame, theme, &input);
+        self.paint_bars(ui, &frame, shown);
         self.describe(ui, &response, &frame);
         // Never the same iteration twice while its values are on their way.
         let iteration = input.iteration.filter(|asked| self.asked.as_ref() != Some(asked));
@@ -977,7 +987,12 @@ impl Canvas {
         }
         // The middle button pans, and the primary one when the setting says so (notation 2.6).
         let pan = response.dragged_by(PointerButton::Middle) || (response.dragged_by(PointerButton::Primary) && self.drag == Some(Drag::Pan));
-        self.viewport.read_input(&ctx, response, rect, &drawing, room, under_wheel.is_some(), pan);
+        // The scroll bars first, over the canvas; the wheel pans over them too.
+        let bounds = view::bounds(&drawing, room);
+        let view = (self.viewport.zoom, &mut self.viewport.origin);
+        let over_bar =
+            self.viewport.fitted && self.bars.read_input(ui, response.id, rect, bounds, view, now, (shown.scroll_bars_always, self.reduced_motion));
+        self.viewport.read_input(&ctx, response, rect, &drawing, room, under_wheel.is_some(), (pan, over_bar));
         // A frame when the zoom has settled, to lay its texts out again at the zoom itself.
         if let Some(left) = self.viewport.settles_in(now) {
             ctx.request_repaint_after(std::time::Duration::from_secs_f64(left));
@@ -1072,7 +1087,25 @@ impl Canvas {
         let values_edge = at
             .filter(|_| offsets.is_none() && grip.is_none())
             .and_then(|unit| values_edge_under(&drawing, &self.index, &groups, unit, zoom, &visible_arm));
-        Frame { rect, drawing, theme, ctx, now, arms, values, offsets, moving, mark_fixed, groups, at, hovered, wire_under, grip, values_edge }
+        Frame {
+            rect,
+            drawing,
+            theme,
+            ctx,
+            now,
+            arms,
+            values,
+            offsets,
+            moving,
+            mark_fixed,
+            groups,
+            at,
+            hovered,
+            wire_under,
+            grip,
+            values_edge,
+            bounds,
+        }
     }
 
     /// The input of a frame: the tabs, the selectors and their fields, the selection by the pointer and the keys.
@@ -2737,6 +2770,13 @@ impl Canvas {
             }
             (None, None) => response,
         }
+    }
+
+    /// Paints the scroll bars over the canvas (notation 2.6).
+    fn paint_bars(&mut self, ui: &Ui, frame: &Frame, shown: &Shown) {
+        let view = (self.viewport.zoom, self.viewport.origin);
+        let modes = (shown.scroll_bars_always, self.reduced_motion);
+        self.bars.paint(&ui.painter_at(frame.rect), frame.rect, frame.bounds, view, frame.now, modes, frame.theme);
     }
 
     /// The bottom edge of a variadic call or an array dragged (notation 2.6): the block where it goes, outlined in

@@ -44,7 +44,8 @@ impl Viewport {
     /// Pans and zooms as the pointer says; fits the drawing the first time, with `above` units over it, and as wide as
     /// `width` when that is more: the banner of the values of a run (notation 6.1).
     /// `wheel_taken`: the wheel turns an iteration selector, and does not scroll (notation 6.1); it still zooms with Ctrl.
-    /// `pan`: the drag under way pans (the middle button, or the setting "drag on the empty canvas pans").
+    /// `pan`: the drag under way pans (the middle button, or the setting "drag on the empty canvas pans"); `over_bar`: the
+    /// pointer is over a scroll bar, where the wheel pans as over the canvas.
     #[allow(clippy::too_many_arguments)]
     pub fn read_input(
         &mut self,
@@ -54,7 +55,7 @@ impl Viewport {
         drawing: &Drawing,
         (above, width): (f32, f32),
         wheel_taken: bool,
-        pan: bool,
+        (pan, over_bar): (bool, bool),
     ) {
         let now = ctx.input(|input| input.time);
         if std::mem::take(&mut self.zoom_moved) {
@@ -62,7 +63,7 @@ impl Viewport {
         }
         let sized = rect.width() > 0.0 && rect.height() > 0.0;
         if !self.fitted && sized {
-            let size = Vec2::new((drawing.width as f32 / 100.0).max(width), drawing.height as f32 / 100.0 + above);
+            let size = bounds(drawing, (above, width)).size();
             let zoom = (rect.width() / size.x.max(1.0)).min(rect.height() / size.y.max(1.0)).clamp(MIN_ZOOM, 1.0);
             self.zoom = zoom;
             // Centred, or from its corner when it is larger than the canvas.
@@ -76,7 +77,7 @@ impl Viewport {
         if pan {
             self.origin -= response.drag_delta() / self.zoom;
         }
-        if response.hovered() {
+        if response.hovered() || over_bar {
             let (scroll, factor, pointer) = ctx.input(|input| (input.smooth_scroll_delta, input.zoom_delta(), input.pointer.hover_pos()));
             if factor != 1.0 {
                 let anchor = pointer.unwrap_or(rect.center());
@@ -109,6 +110,13 @@ impl Viewport {
         let octaves = (self.zoom.log2() * STEPS_PER_OCTAVE).round() / STEPS_PER_OCTAVE;
         octaves.exp2()
     }
+}
+
+/// What the drawing covers, in units: its extent, with `above` units over it and as wide as `width` when that is more, the
+/// banner of the values of a run (notation 6.1).
+pub fn bounds(drawing: &Drawing, (above, width): (f32, f32)) -> Rect {
+    let size = Vec2::new((drawing.width as f32 / 100.0).max(width), drawing.height as f32 / 100.0 + above);
+    Rect::from_min_size(Pos2::new(0.0, -above), size)
 }
 
 /// Each node from its old place to its new one (notation 2.1).

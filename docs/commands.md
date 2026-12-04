@@ -1037,6 +1037,7 @@ saying so (decision of the owner, 2026-11-15).
 | `view.standard_everywhere` | boolean | `false` | no | Every node in standard view (visual notation 3); `view.set_standard_view` writes it |
 | `view.values_shown` | boolean | `true` | no | The values of the last run on the wires (visual notation 6.1) |
 | `view.preview_tabs` | boolean | `true` | no | A single click on a file opens it as a preview (ide.md 3) |
+| `view.scroll_bars` | `auto`, `always` | `auto` | no | When the scroll bars of the canvas show: `auto` while the pointer is over it or the view moves, `always` whenever the drawing goes past the view (visual notation 2.6, "Scroll bars") |
 | `editor.drag_pans` | boolean | `false` | yes | A drag on the empty canvas pans; off, it selects with a rectangle (visual notation 2.6) |
 | `editor.fix_every_node` | boolean | `false` | yes | A move fixes every free node of the function (visual notation 2.4) |
 | `editor.mark_fixed` | boolean | `true` | no | A pin on each fixed node (visual notation 2.4) |

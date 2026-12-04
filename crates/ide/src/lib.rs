@@ -3441,6 +3441,7 @@ fn canvas_shown(window: &WindowShown, settings: &Values) -> Shown {
         route_with_shift_alt: settings.route_with_shift_alt,
         into_wire: settings.into_wire,
         stay_between_frames: settings.stay_between_frames,
+        scroll_bars_always: settings.scroll_bars_always,
     }
 }
 

@@ -2613,3 +2613,53 @@ fn remove_value_of_the_menu_of_a_terminal_removes_a_value_in_the_middle() {
     undo(&mut harness);
     assert_eq!(text_of(&harness, "/p/main.lcf"), MERGE, "one step");
 }
+
+/// Six rows of fourteen calls each: wider and taller than the canvas at 200 %.
+fn wide_and_tall() -> String {
+    let mut text = String::from("labcraft 1\n\nuse core\n\nfn main(x: f64) -> (");
+    text.push_str(&(0..6).map(|row| format!("y{row}: f64")).collect::<Vec<_>>().join(", "));
+    text.push_str(") {\n");
+    for row in 0..6 {
+        let mut last = "x".to_owned();
+        for step in 0..14 {
+            let name = format!("r{row}s{step}");
+            text.push_str(&format!("    {name} = core.neg({last})\n"));
+            last = name;
+        }
+        text.push_str(&format!("    y{row} = core.neg({last})\n"));
+    }
+    text.push_str("}\n");
+    text
+}
+
+/// The scroll bars of the canvas (notation 2.6, #383), in the window, in both themes: at 200 % both show while the
+/// pointer is over the canvas, and a click on the horizontal track after its thumb pans to the right. The view only:
+/// nothing goes to the session.
+#[test]
+fn the_canvas_shows_its_scroll_bars_and_a_click_on_a_track_pans() {
+    for theme in ["light", "dark"] {
+        let main = wide_and_tall();
+        let mut harness = harness_with(fake_with(&[("/p/main.lcf", &main)]), prefs_with("appearance.theme", json!(theme)));
+        steps(&mut harness, 4);
+        let viewport = |harness: &Harness<'_, State>| harness.state().ide.viewport("main").unwrap();
+        let label = format!("{:.0} %", viewport(&harness).0 * 100.0);
+        harness.get_by_label(&label).click();
+        steps(&mut harness, 3);
+        menu_entry(&harness, "200 %").click();
+        steps(&mut harness, 4);
+        let canvas = harness.get_by_label("Diagram of main").rect();
+        harness.input_mut().events.push(egui::Event::PointerMoved(canvas.center()));
+        steps(&mut harness, 3);
+        let steps_before = harness.state().host.session.borrow().steps_done().count();
+        let before = viewport(&harness);
+        // The horizontal track runs along the bottom edge, 2 points in, 8 high; its right end is past the thumb.
+        click_at(&mut harness, egui::pos2(canvas.max.x - 20.0, canvas.max.y - 6.0), Modifiers::NONE);
+        let after = viewport(&harness);
+        assert_eq!(after.0, 2.0);
+        assert!(after.1.x > before.1.x && after.1.y == before.1.y, "{before:?} then {after:?}");
+        assert_eq!(harness.state().host.session.borrow().steps_done().count(), steps_before);
+        harness.input_mut().events.push(egui::Event::PointerMoved(canvas.center()));
+        steps(&mut harness, 3);
+        shot(&mut harness, &format!("scroll-bars-{theme}"));
+    }
+}

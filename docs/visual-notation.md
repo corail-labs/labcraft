@@ -576,6 +576,8 @@ in progress writes nothing (2.4).
 | Shift+click, Ctrl+click | a node, a wire | Adds it to the selection, or removes it |
 | Drag | the empty canvas | Selects the nodes that the rectangle touches. Setting: "drag on the empty canvas pans", Shift+drag then selects |
 | Middle drag, wheel, two fingers | anywhere | Pans; Shift+wheel pans sideways; Ctrl+wheel or a pinch zooms around the pointer, as the viewer does |
+| Drag | the thumb of a scroll bar | Pans along its axis, the thumb staying under the pointer (below, "Scroll bars") |
+| Click | the track of a scroll bar, before or after its thumb | Pans by one page, the length of the view, toward the click, no further than the end of the bar |
 | Drag | a node, or the selection | `node.move`, which fixes what it moves (2.4), by whole steps of the grid of 8, the node held landing on the grid of its frame and the others going as far: the preview shows them where the drop puts them. From a node of the selection, the nodes of the selection in its frame move, the others stay (decision of the owner, 2026-11-17); from another node, that node, which the drag selects. Released with the pointer over another frame, `node.reframe`: the nodes go into it (2.4, "Moving nodes into another frame"), and Alt held at the drop takes the other passage out of a loop; Shift held at the drop keeps them in their frame. Escape during the drag puts them back |
 | Drag | an output | Draws a wire to an input (2.5): `wire.connect`. Released on the empty canvas, it opens quick insertion, filtered (below) |
 | Drag | the pill of an inline constant of a node | Draws a wire from the constant to a second input of a node (3.1, "Named constant"). A press inside the capsule is on the pill, even where the reach of a terminal covers it at a small zoom. Dropped on an input that sees the frame of the first, the constant becomes a named constant that feeds both inputs: `constant.add` where the pill was, on the grid, named after the input it came from (N-14, numbered when taken), and two `wire.connect`, in one `commands.batch`, one step. The type is not judged before the drop, since a named constant takes its type at each terminal it reaches (spec 3.4): `wire.connect` judges it, and a refusal writes nothing and says why. An input outside the loop or the arm of the first refuses it, since the constant would give that structure an output (commands.md 6.7). The second input loses its wire or its constant, as with any wire dropped on it (2.4); dropped anywhere else, nothing is written. Escape during the drag cancels it. The node moves by its body, not by its pills (decisions of the owner, 2026-11-29) |
@@ -601,6 +603,16 @@ in progress writes nothing (2.4).
 | Right-click | the edge of the frame, a terminal of the frame | "Add input" and "Add output": a field in place on that edge for its name (`name`, or `name = default` for an input), then the list of types, searched as quick insertion searches, the types of the language first, then those of the project and its libraries; a unit typed by its name gives the number of that unit (`mV` gives `f64[mV]`; `ohm`, `u` and `deg` spell `Ω`, `µ` and `°`), any named unit of spec 3.3 with its prefixes; the type chosen is `signature.add`. `name: type` typed in full adds it at once. On a terminal of the frame, also "Rename", "Type…" (the same list, `signature.set_type`), "Default…" (an input) and "Remove" (`signature.remove`), and "Remove the fixed position" on a terminal that `layout` places (decisions of the owner, 2026-11-19) |
 | Right-click | the empty canvas | The palette of functions (2.4); setting: "menu first" |
 | Drop | from the panel `Palette` ([ide.md](ide.md), 4) | `node.add` with `at`, where it is dropped; over a wire, into it (2.5) |
+
+**Scroll bars.** A thin bar at the right edge of the canvas and one at its bottom, over the drawing, show where the view
+is and how much lies outside it, as in a code editor (#383). A bar covers the drawing (its extent, every frame and wire,
+and the banner of the values of a run, 6.1) together with the view: its thumb is the share of that the view shows, at
+its place along it, 24 points long at least. A view panned past the drawing lengthens the bar, which shortens back once
+the view returns. A bar whose axis shows the whole drawing is hidden. The thumbs follow every pan and zoom, by a gesture
+or by the IDE (`Fit`, a zoom of the status bar), and a drag of a thumb or a click on a track (above) moves the view
+only: no command, no step of undo. Their colours come from the theme (`ink.muted`, faint for the track). Setting:
+"scroll bars", `auto` by default: the bars show while the pointer is over the canvas or the view moves, and fade out a
+second after; `always` keeps them whenever the drawing goes past the view (decisions of the owner, 2026-12-04).
 
 **With the keyboard**, on the canvas.
 

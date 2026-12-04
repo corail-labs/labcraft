@@ -1576,7 +1576,8 @@ at the inputs of the node hovered or selected, and the values of a wire over the
 trace that `set_values` gives with the overlay, worked out once per wire, in its tooltip or pinned. The selection was
 the canvas's own, as the hover is, until step 2a of M1 made it the host's (12.6). Without the folds. Drag pans (the
 middle button from step 2a of M1), the wheel scrolls, the wheel with Ctrl or a pinch zooms around the pointer, between 5 % and
-400 %; the first drawing is fitted, at 100 % at most (notation 7), and a new one keeps the viewport. Tested without a
+400 %; the first drawing is fitted, at 100 % at most (notation 7), and a new one keeps the viewport. Scroll bars show where the
+view is and move it (notation 2.6, `editor::scroll`, #383). Tested without a
 window (`editor` tests, and every function of the repository painted in both themes, unfolded and in tabs, each arm
 shown, at three zooms, in `tests/harness`); 60 frames/s is measured by hand before the tag (11.6).*
 

@@ -78,6 +78,7 @@ pub const COLOR_BY_TYPE: &str = "appearance.color_by_type";
 pub const STANDARD_EVERYWHERE: &str = "view.standard_everywhere";
 pub const VALUES_SHOWN: &str = "view.values_shown";
 pub const PREVIEW_TABS: &str = "view.preview_tabs";
+pub const SCROLL_BARS: &str = "view.scroll_bars";
 pub const DRAG_PANS: &str = "editor.drag_pans";
 pub const FIX_EVERY_NODE: &str = "editor.fix_every_node";
 pub const MARK_FIXED: &str = "editor.mark_fixed";
@@ -126,6 +127,13 @@ pub const KEYS: &[Key] = &[
     key(STANDARD_EVERYWHERE, "Standard view everywhere", "Every node in standard view, its terminals named.", Kind::Bool(false), false),
     key(VALUES_SHOWN, "Values on the wires", "The values of the last run on the wires.", Kind::Bool(true), false),
     key(PREVIEW_TABS, "Preview tabs", "A single click on a file opens it as a preview.", Kind::Bool(true), false),
+    key(
+        SCROLL_BARS,
+        "Scroll bars",
+        "Auto: the scroll bars of the canvas show while the pointer is over it or the view moves. Always: whenever the diagram goes past the view.",
+        Kind::Choice(&["auto", "always"], "auto"),
+        false,
+    ),
     key(DRAG_PANS, "Drag on the empty canvas pans", "Off, a drag on the empty canvas selects with a rectangle.", Kind::Bool(false), true),
     key(FIX_EVERY_NODE, "Fix every node at the first move", "A move fixes every free node of the function.", Kind::Bool(false), true),
     key(MARK_FIXED, "Mark the fixed nodes", "A pin on each fixed node.", Kind::Bool(true), false),
@@ -413,6 +421,7 @@ impl Stores {
             standard_everywhere: on(STANDARD_EVERYWHERE),
             values_shown: on(VALUES_SHOWN),
             preview_tabs: on(PREVIEW_TABS),
+            scroll_bars_always: named(SCROLL_BARS) == "always",
             drag_pans: on(DRAG_PANS),
             fix_every_node: on(FIX_EVERY_NODE),
             mark_fixed: on(MARK_FIXED),
@@ -464,6 +473,8 @@ pub struct Values {
     pub standard_everywhere: bool,
     pub values_shown: bool,
     pub preview_tabs: bool,
+    /// `view.scroll_bars` is `always`: the scroll bars of the canvas show whenever the diagram goes past the view.
+    pub scroll_bars_always: bool,
     pub drag_pans: bool,
     pub fix_every_node: bool,
     pub mark_fixed: bool,
