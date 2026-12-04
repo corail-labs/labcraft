@@ -968,10 +968,11 @@ pub(crate) fn node_name_of(edit: &Edit, judge: &dyn Judge, function: &Function, 
 fn to_output(edit: &mut Edit, judge: &dyn Judge, value: &Value, output: Name, replace: bool, edited: &mut Edited) -> Result<(), EditError> {
     let function = edit.body_function()?.clone();
     let output_text = edit.text(output).to_owned();
+    let same_input = value.name == output && matches!(value.bound, Bound::Input);
     // The node that binds the output gives it already: the wire is there, which only `replace` passes, as for an input
-    // (commands.md 6.7, `wire.occupied`). The input of the same name (R-2) is #195.
-    if value.name == output {
-        if !replace && !matches!(value.bound, Bound::Input) {
+    // (commands.md 6.7, `wire.occupied`). A same-named input still needs a binding such as `err = err` (R-2).
+    if value.name == output && !same_input {
+        if !replace {
             return Err(EditError::new(
                 "wire.occupied",
                 format!("the output `{output_text}` is already given by its node: pass `replace` to replace it"),
@@ -987,6 +988,9 @@ fn to_output(edit: &mut Edit, judge: &dyn Judge, value: &Value, output: Name, re
             return Err(
                 EditError::new("wire.occupied", format!("the output `{output_text}` already gets `{what}`: pass `replace` to replace it")).of("to")
             );
+        }
+        if same_input && held == output {
+            return Ok(());
         }
         edit.body_function_mut()?.body.statements.remove(index);
     } else if let Some(bound) = bound_by_name(edit, &function, &output_text) {
