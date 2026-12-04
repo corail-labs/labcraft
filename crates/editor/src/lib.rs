@@ -732,6 +732,7 @@ impl Canvas {
         self.viewport.zoom = zoom.clamp(MIN_ZOOM, MAX_ZOOM);
         self.viewport.origin = origin;
         self.viewport.fitted = true;
+        self.viewport.asked = None;
     }
 
     /// As `set_viewport`, but a new zoom counts as moving, as a gesture's does: its shapes are tessellated at a step of
@@ -746,6 +747,13 @@ impl Canvas {
     /// The whole drawing in `size`, at 100 % at most (notation 7), at the next frame.
     pub fn fit(&mut self) {
         self.viewport.fitted = false;
+        self.viewport.asked = None;
+    }
+
+    /// `zoom` (1 for 100 %) around the centre of the canvas, at the next frame (notation 7): the point at the centre stays
+    /// there. A fit asked before it is done first.
+    pub fn zoom_to(&mut self, zoom: f32) {
+        self.viewport.asked = Some(zoom);
     }
 
     /// Whether a glide is under way.

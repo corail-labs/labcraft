@@ -16,6 +16,10 @@ pub const DOWNLOAD: &str = "project.download";
 pub const PALETTE: &str = "ide.palette";
 pub const HOME: &str = "ide.home";
 pub const FIT: &str = "ide.fit";
+/// The canvas at 100 %, around the centre of the view (notation 7, #476).
+pub const ZOOM_ACTUAL: &str = "ide.zoom_actual";
+/// The canvas at `{ "zoom": 0.5 }` (1 for 100 %), around the centre of the view: the menu of the zoom of the status bar.
+pub const ZOOM: &str = "ide.zoom";
 pub const DARK: &str = "ide.dark";
 /// The `Settings` dialog (ide.md 2).
 pub const SETTINGS: &str = "ide.settings";
@@ -165,6 +169,7 @@ pub const WINDOW_ACTIONS: &[(&str, &str)] = &[
     (PALETTE, "Command palette"),
     (HOME, "Start page"),
     (FIT, "Fit the diagram to the view"),
+    (ZOOM_ACTUAL, "Actual size: zoom to 100 %"),
     (SETTINGS, "Settings…"),
     (DARK, "Dark theme"),
     (LAB, "Lab look (slate, teal)"),
@@ -253,6 +258,8 @@ pub fn keymap(platform: Platform) -> Keymap {
         bindable(CommandRef::new("history.undo"), "Undo", &["Cmd+Z"]),
         bindable(CommandRef::new("history.redo"), "Redo", &["Cmd+Y", "Cmd+Shift+Z"]),
         bindable(CommandRef::new(FIT), "Fit", &["Cmd+0"]),
+        // Not on the web, where Ctrl+1 shows the first tab of the browser: the menu of the zoom gives 100 %.
+        bindable(CommandRef::new(ZOOM_ACTUAL), "Actual size", &(if cfg!(target_arch = "wasm32") { vec![] } else { vec!["Cmd+1"] })),
         // Not on the web, where runs cannot go (D-22) and F5 reloads the page.
         bindable(CommandRef::new(RUN), "Run", &(if cfg!(target_arch = "wasm32") { vec![] } else { vec!["F5"] })),
         bindable(CommandRef::new(STOP), "Abort", &(if cfg!(target_arch = "wasm32") { vec![] } else { vec!["Shift+F5"] })),
@@ -459,6 +466,7 @@ pub fn menus(ai: bool, in_memory: bool, hardware: bool) -> MenuBar {
     view.push(Node::Item(Item::new(set_view("block", None), "Block")));
     view.push(Node::Separator);
     view.push(item(FIT, "Fit"));
+    view.push(item(ZOOM_ACTUAL, "Actual size"));
     view.push(item(PLANNED_DETACHED_MODE, "Every function in its window  ·  Planned"));
     view.push(Node::Item(Item::new(CommandRef::new("view.set_standard_view"), "Standard view everywhere").check(false)));
     view.push(Node::Item(Item::new(CommandRef::new(VALUES), "Values on the wires").check(true)));
@@ -563,7 +571,7 @@ mod tests {
             &["Cmd+W"],
             &["Cmd+Z"],
             &["Cmd+Y", "Cmd+Shift+Z"],
-            &["Cmd+0"],
+            &["Cmd+0", "Cmd+1"],
             &["Cmd+A"],
             &["Alt+Left", "Alt+Right", "Shift+Alt+Left", "Shift+Alt+Right"],
             &["W", "Space", "Delete", "Backspace", "Shift+Alt+F", "F12"],

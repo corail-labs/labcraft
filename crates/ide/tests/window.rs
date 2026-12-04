@@ -1559,6 +1559,73 @@ fn the_status_bar_switches_color_by_type_and_the_drawing_follows() {
     assert_eq!(drawn(&harness), vec![true]);
 }
 
+/// The entry of an open menu whose text starts with `text`, its key after it: the last such node, after the segment
+/// that shows the same text.
+fn menu_entry<'a>(harness: &'a Harness<'_, State>, text: &'a str) -> egui_kittest::Node<'a> {
+    use egui_kittest::kittest::NodeT as _;
+    harness
+        .query_all_by_label_contains(text)
+        .rfind(|node| {
+            let node = node.accesskit_node();
+            node.role() == egui::accesskit::Role::Button && node.label().is_some_and(|label| label.starts_with(text))
+        })
+        .unwrap_or_else(|| panic!("no entry {text}"))
+}
+
+/// Ctrl+1 and the menu of the zoom of the status bar (ide.md 2, #476): `Fit`, `100 %`, 50 % and 200 %, each around the
+/// centre of the view. Worked out by hand: a zoom `z` with the point `o` at the top-left of a canvas of size `s` has at
+/// its centre the point `o + s / 2z`, which the new zoom keeps there. Nothing goes to the session.
+#[test]
+fn ctrl_1_and_the_menu_of_the_zoom_keep_the_centre_of_the_view() {
+    let mut harness = harness(fake());
+    steps(&mut harness, 4);
+    let canvas = harness.get_by_label("Diagram of main").rect().size();
+    let viewport = |harness: &Harness<'_, State>| harness.state().ide.viewport("main").unwrap();
+    let centre = |(zoom, origin): (f32, egui::Vec2)| origin + canvas / (2.0 * zoom);
+    let steps_before = harness.state().host.session.borrow().steps_done().count();
+    let (fitted, _) = viewport(&harness);
+    let segment = |harness: &Harness<'_, State>| format!("{:.0} %", viewport(harness).0 * 100.0);
+    // An entry of the menu of the zoom, or Ctrl+1 for none; then the zoom, and the centre kept.
+    let zoom = |harness: &mut Harness<'_, State>, entry: Option<&str>, wanted: f32| {
+        let before = viewport(harness);
+        match entry {
+            Some(entry) => {
+                harness.get_by_label(&segment(harness)).click();
+                steps(harness, 3);
+                menu_entry(harness, entry).click();
+            }
+            None => harness.key_press_modifiers(Modifiers::COMMAND, Key::Num1),
+        }
+        steps(harness, 4);
+        let after = viewport(harness);
+        assert_eq!(after.0, wanted, "{entry:?}");
+        assert!((centre(after) - centre(before)).length() < 0.01, "{entry:?}: {:?} then {:?}", centre(before), centre(after));
+    };
+    harness.get_by_label(&segment(&harness)).click();
+    steps(&mut harness, 3);
+    for entry in ["Fit", "100 %", "50 %", "200 %"] {
+        menu_entry(&harness, entry);
+    }
+    shot(&mut harness, "zoom-menu");
+    harness.key_press(Key::Escape);
+    steps(&mut harness, 3);
+    zoom(&mut harness, Some("200 %"), 2.0);
+    zoom(&mut harness, None, 1.0);
+    zoom(&mut harness, Some("50 %"), 0.5);
+    zoom(&mut harness, Some("100 %"), 1.0);
+    zoom(&mut harness, Some("200 %"), 2.0);
+    // `Fit`, from 200 %, gives back the zoom of the first frame.
+    assert_ne!(viewport(&harness).0, fitted);
+    harness.get_by_label(&segment(&harness)).click();
+    steps(&mut harness, 3);
+    menu_entry(&harness, "Fit").click();
+    steps(&mut harness, 4);
+    assert_eq!(viewport(&harness).0, fitted);
+    // The view only: no step of undo, and no file written.
+    assert_eq!(harness.state().host.session.borrow().steps_done().count(), steps_before);
+    assert_eq!(harness.state().host.memory.get("/p/main.lcf").as_deref(), Some(MAIN.as_bytes()));
+}
+
 /// A toggle whose key the project holds shows the project's value and is not enabled: the dialog changes it (ide.md 2).
 #[test]
 fn a_toggle_whose_key_the_project_holds_is_not_enabled() {

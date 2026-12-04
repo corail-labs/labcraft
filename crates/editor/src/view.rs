@@ -30,11 +30,13 @@ pub struct Viewport {
     pub changed: f64,
     /// The host moved the zoom, as a gesture does: the next frame counts it as changed then.
     pub zoom_moved: bool,
+    /// A zoom the host asked for, 1 for 100 %, which the next frame sets around the centre of the canvas.
+    pub asked: Option<f32>,
 }
 
 impl Default for Viewport {
     fn default() -> Self {
-        Viewport { zoom: 1.0, origin: Vec2::ZERO, fitted: false, changed: f64::NEG_INFINITY, zoom_moved: false }
+        Viewport { zoom: 1.0, origin: Vec2::ZERO, fitted: false, changed: f64::NEG_INFINITY, zoom_moved: false, asked: None }
     }
 }
 
@@ -58,7 +60,8 @@ impl Viewport {
         if std::mem::take(&mut self.zoom_moved) {
             self.changed = now;
         }
-        if !self.fitted && rect.width() > 0.0 && rect.height() > 0.0 {
+        let sized = rect.width() > 0.0 && rect.height() > 0.0;
+        if !self.fitted && sized {
             let size = Vec2::new((drawing.width as f32 / 100.0).max(width), drawing.height as f32 / 100.0 + above);
             let zoom = (rect.width() / size.x.max(1.0)).min(rect.height() / size.y.max(1.0)).clamp(MIN_ZOOM, 1.0);
             self.zoom = zoom;
@@ -67,6 +70,9 @@ impl Viewport {
             self.fitted = true;
             self.changed = now;
         }
+        if sized && let Some(zoom) = self.asked.take() {
+            self.zoom_about(zoom, rect.size() / 2.0, now);
+        }
         if pan {
             self.origin -= response.drag_delta() / self.zoom;
         }
@@ -74,14 +80,19 @@ impl Viewport {
             let (scroll, factor, pointer) = ctx.input(|input| (input.smooth_scroll_delta, input.zoom_delta(), input.pointer.hover_pos()));
             if factor != 1.0 {
                 let anchor = pointer.unwrap_or(rect.center());
-                let before = self.origin + (anchor - rect.min) / self.zoom;
-                self.zoom = (self.zoom * factor).clamp(MIN_ZOOM, MAX_ZOOM);
-                self.origin = before - (anchor - rect.min) / self.zoom;
-                self.changed = now;
+                self.zoom_about(self.zoom * factor, anchor - rect.min, now);
             } else if scroll != Vec2::ZERO && !wheel_taken {
                 self.origin -= scroll / self.zoom;
             }
         }
+    }
+
+    /// `zoom`, the point of the drawing `anchor` from the top-left corner of the canvas staying there.
+    fn zoom_about(&mut self, zoom: f32, anchor: Vec2, now: f64) {
+        let kept = self.origin + anchor / self.zoom;
+        self.zoom = zoom.clamp(MIN_ZOOM, MAX_ZOOM);
+        self.origin = kept - anchor / self.zoom;
+        self.changed = now;
     }
 
     /// How long until the zoom settles, when it has just changed.

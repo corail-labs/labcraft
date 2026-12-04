@@ -127,7 +127,7 @@ pub fn palette_entries(keymap: &Keymap, project: bool, agents: bool, in_memory: 
     for (id, label) in
         keys::WINDOW_ACTIONS.iter().filter(|(id, _)| (agents || *id != keys::CONNECT_AGENT) && (hardware || *id != keys::REAL_HARDWARE))
     {
-        let state = if !project && matches!(*id, keys::FIT | keys::VALUES | keys::OPEN_TRACE | keys::RUN | keys::STOP) {
+        let state = if !project && matches!(*id, keys::FIT | keys::ZOOM_ACTUAL | keys::VALUES | keys::OPEN_TRACE | keys::RUN | keys::STOP) {
             State::Disabled("Open a project first".to_owned())
         } else if let Some(why) = labcraft_engine::runs::not_enabled_here().filter(|_| matches!(*id, keys::RUN | keys::STOP)) {
             State::Disabled(why.to_owned())

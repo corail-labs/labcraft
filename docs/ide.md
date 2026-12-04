@@ -60,7 +60,9 @@ NI (D-23). Its pieces that another IDE can use are written for that from the sta
 - **Bottom: what happens.** `Problems` and `Run`.
 - **The status bar**: the file shown and whether it is written; the last step of the history and its author
   ([commands.md](commands.md) 9.1); in the `Text` view, the line and the column; color by type
-  (notation 4.3); the zoom.
+  (notation 4.3); the zoom, which a click opens on its menu: `Fit` (Ctrl+0), then `100 %` (Ctrl+1), 50 % and 200 %,
+  each around the centre of the view (notation 7), on the canvas of the window that has focus. Like Ctrl+wheel, they
+  move the view only: no command of the program, no step of undo.
 
 **The bars of icons** *(proposed)* (decisions of the owner, 2026-11-30, #445). The layout above gains what the IDEs its
 users know have, without moving its areas:
@@ -514,7 +516,7 @@ A chat panel inside the window, and a visible pointer of the agent, are left for
   `Detach` in its toolbar or its menu, by the command palette, or by dragging it out of the window, and docked again by
   `Dock` or by `view.reset_layout` (on the web, by dragging it back too); closing the window closes the tab. A detached
   window opens where the last one was, at its size, maximized when it was, a second screen included. The window that
-  has focus is the one the keys, the command palette and the commands that take the function shown act on (`Fit`, a
+  has focus is the one the keys, the command palette and the commands that take the function shown act on (`Fit`, `Actual size`, a
   view, Ctrl+W, a trace opened by hand); Ctrl+Z still undoes the last step of the project. `Problems` and `Run` follow
   that window; the inspector of the window of the project stays on its function. Each window shows the values of the last run of its function.
 - **Every function in its window**, a mode that detaches every tab, the new ones too, is planned (#472): shown in the

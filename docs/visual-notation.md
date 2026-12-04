@@ -612,6 +612,7 @@ in progress writes nothing (2.4).
 | Ctrl+C, Ctrl+X, Ctrl+V, Ctrl+D | Copy, cut, paste, duplicate (below) |
 | Ctrl+Z; Ctrl+Y, Ctrl+Shift+Z | Undo; redo ([commands.md](commands.md), 9.1) |
 | Ctrl+A | Selects every node of the frame that holds the focus |
+| Ctrl+0; Ctrl+1 | `Fit`: the whole function in the view, at 100 % at most; `Actual size`: 100 %, around the centre of the view; in the window that has focus, as the menu of the zoom of the status bar ([ide.md](ide.md) 2) |
 | Shift+Alt+F | Arrange (2.4): the selection, or the whole function when nothing is selected, as Format Document in VS Code |
 | Shift+Alt+Left, Shift+Alt+Right | *(proposed)* Adds to the selection what feeds it (upstream) or what it feeds (downstream), one level per press; Ctrl+Shift+Alt with them, every level. Built on Alt+Left and Alt+Right, Shift with them for every level, until Back and Forward take Alt+Left and Alt+Right ([ide.md](ide.md) 3). Shift+Alt changes meaning, from every level to one: an exception to the rule above, decided by the owner, so that Alt+arrows mean Back and Forward as in the IDEs its users know (2026-11-30, #445) |
 | Ctrl+P | The palette of the project: functions, types and files; `>` commands, `@` nodes, `:` a line ([ide.md](ide.md) 5) *(proposed)* |
@@ -622,8 +623,9 @@ in progress writes nothing (2.4).
 
 Shift+[ and Shift+] were set aside for upstream and downstream: on an AZERTY keyboard, `[` and `]` need AltGr.
 The editor of M1 is the desktop application; in a browser, some of these keys (Ctrl+Shift+P in Firefox, Alt+Left and
-Alt+Right for Back and Forward, Ctrl+P to print, Ctrl+Tab between the tabs of the browser, Ctrl+D for a bookmark, Alt
-and a letter) belong to the browser, and F1 is there for the palette, the arrows of the top bar for Back and Forward.
+Alt+Right for Back and Forward, Ctrl+P to print, Ctrl+Tab between the tabs of the browser, Ctrl+D for a bookmark,
+Ctrl+1 for the first tab, Alt and a letter) belong to the browser, and F1 is there for the palette, the arrows of the
+top bar for Back and Forward, the menu of the zoom for 100 %.
 
 **A field in place** writes on Enter, and on a click elsewhere: what was typed is never lost; Escape writes nothing. A command that refuses leaves the field open with its text, a border in `mark.invalid` and the message under it (decisions of the owner, 2026-11-17). Enter on a text unchanged writes nothing. The field of a template shows it
 between its quotes, which the IDE writes back, a `"` typed escaped; a label is unique among the labels (R-17), and may

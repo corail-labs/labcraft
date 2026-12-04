@@ -41,7 +41,7 @@ use kit_shell::icon::{self, Icon};
 use kit_shell::kinds::{self, Kinds};
 use kit_shell::palette::{self, Chosen, Palette};
 use kit_shell::start::{self, Example, Recent};
-use kit_shell::status::Segment;
+use kit_shell::status::{Entry, Segment};
 use kit_shell::top_bar::{self, Answer, Bar, Tool};
 use kit_shell::workspaces::Asked as WorkspaceAsked;
 use kit_shell::{Card, Planned};
@@ -607,6 +607,11 @@ impl Ide {
         pane::floating(self.workspace.layout())
     }
 
+    /// The zoom of the canvas of `function` (1 for 100 %) and the point of its drawing at the top-left corner, in units.
+    pub fn viewport(&self, function: &str) -> Option<(f32, egui::Vec2)> {
+        self.drawn.get(function).map(|drawn| drawn.canvas.viewport())
+    }
+
     /// The questions about the agents attached that wait for the user, as the app holds them (ide.md 8).
     pub fn set_agent_questions(&mut self, questions: Vec<agents::Question>) {
         self.agent_questions.set(questions);
@@ -1088,8 +1093,8 @@ impl Ide {
             .show(ui, |ui| kit_shell::status::show(ui, &status.0, &status.1));
         // The notice of an agent stands over the right end of the status bar.
         let notice_corner = status_bar.response.rect.right_top();
-        if let Some(command) = status_bar.inner {
-            self.run(CommandRef::new(command), host, &view, &mut outward);
+        if let Some((command, params)) = status_bar.inner {
+            self.run(CommandRef::with_params(command, params), host, &view, &mut outward);
         }
         match host {
             None => {
@@ -1814,7 +1819,7 @@ impl Ide {
                 // On the tabs of the window of the project (ide.md 3).
                 "view.close_others" | "view.close_to_the_right" => item_state(view.main.tab().is_some(), None),
                 "view.close_all" => item_state(!view.opened.is_empty(), None),
-                keys::FIT | "view.open_trace" | keys::OPEN_TRACE => item_state(shown.is_some(), None),
+                keys::FIT | keys::ZOOM_ACTUAL | "view.open_trace" | keys::OPEN_TRACE => item_state(shown.is_some(), None),
                 keys::SELECT_ALL
                 | keys::SELECT_UPSTREAM
                 | keys::SELECT_DOWNSTREAM
@@ -1904,7 +1909,15 @@ impl Ide {
         }
         if let Some(drawn) = shown.and_then(|function| self.drawn.get(function)) {
             let (zoom, _) = drawn.canvas.viewport();
-            right.push(Segment::new(format!("{:.0} %", zoom * 100.0)).hover("Fit the diagram to the view").command(keys::FIT));
+            // A click opens the zooms (#476): `Fit`, `100 %`, then 50 % and 200 %.
+            let key = |id: &str| keys::key_of(&self.keymap, &CommandRef::new(id));
+            let menu = vec![
+                Entry::new("Fit", key(keys::FIT), keys::FIT, Value::Null),
+                Entry::new("100 %", key(keys::ZOOM_ACTUAL), keys::ZOOM_ACTUAL, Value::Null),
+                Entry::new("50 %", None, keys::ZOOM, json!({ "zoom": 0.5 })),
+                Entry::new("200 %", None, keys::ZOOM, json!({ "zoom": 2.0 })),
+            ];
+            right.push(Segment::new(format!("{:.0} %", zoom * 100.0)).hover("The zoom: click for Fit, 100 %, 50 % and 200 %").menu(menu));
         }
         (left, right)
     }
@@ -2461,6 +2474,13 @@ impl Ide {
         }
     }
 
+    /// The canvas of `shown` at `zoom` (1 for 100 %), around the centre of its view (notation 7, #476).
+    fn zoom_shown(&mut self, shown: Option<&str>, zoom: f32) {
+        if let Some(drawn) = shown.and_then(|function| self.drawn.get_mut(function)) {
+            drawn.canvas.zoom_to(zoom);
+        }
+    }
+
     /// Why the window does not edit the function of `file` now, if it does not: its text does not parse, and nothing of
     /// the window edits it (commands.md 9.1); or, for a command on what the canvas shows (`on_drawing`: the selection, the
     /// function shown, the inspector), it no longer draws, and the drawing kept is not the file (ide.md 3).
@@ -2849,6 +2869,13 @@ impl Ide {
             keys::FIT => {
                 if let Some(drawn) = shown.as_ref().and_then(|function| self.drawn.get_mut(function)) {
                     drawn.canvas.fit();
+                }
+            }
+            // The view only, as Ctrl+wheel: no command of the program, no step of undo.
+            keys::ZOOM_ACTUAL => self.zoom_shown(shown.as_deref(), 1.0),
+            keys::ZOOM => {
+                if let Some(zoom) = params.get("zoom").and_then(Value::as_f64).filter(|zoom| zoom.is_finite() && *zoom > 0.0) {
+                    self.zoom_shown(shown.as_deref(), zoom as f32);
                 }
             }
             keys::DETACHED_INSPECTOR => {

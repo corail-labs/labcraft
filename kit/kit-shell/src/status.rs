@@ -1,7 +1,8 @@
 //! The status bar (ide.md 2): short segments on the left (the file shown, the last step), and on the right (the
-//! colour by type, the zoom). A segment with a command runs it when clicked.
+//! colour by type, the zoom). A segment with a command runs it when clicked; one with a menu opens it.
 
 use egui::RichText;
+use serde_json::Value;
 
 /// A segment of the bar.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -12,6 +13,23 @@ pub struct Segment {
     pub command: Option<String>,
     /// In the top bar, a click opens a menu under the segment: the bar answers its command with where it is.
     pub opens: bool,
+    /// In the status bar, a click opens these entries, in place of running `command`.
+    pub menu: Vec<Entry>,
+}
+
+/// An entry of the menu of a segment: its text, its key, and the command it runs, with its parameters.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Entry {
+    pub text: String,
+    pub key: Option<String>,
+    pub command: String,
+    pub params: Value,
+}
+
+impl Entry {
+    pub fn new(text: impl Into<String>, key: Option<String>, command: impl Into<String>, params: Value) -> Entry {
+        Entry { text: text.into(), key, command: command.into(), params }
+    }
 }
 
 impl Segment {
@@ -34,10 +52,17 @@ impl Segment {
         self.opens = true;
         self
     }
+
+    /// A click opens these entries (the status bar).
+    pub fn menu(mut self, entries: Vec<Entry>) -> Segment {
+        self.menu = entries;
+        self
+    }
 }
 
-/// Shows the bar in `ui`, a bottom panel; the command of the segment clicked.
-pub fn show(ui: &mut egui::Ui, left: &[Segment], right: &[Segment]) -> Option<String> {
+/// Shows the bar in `ui`, a bottom panel; the command of the segment or of the entry clicked, with its parameters
+/// (`null` for a segment).
+pub fn show(ui: &mut egui::Ui, left: &[Segment], right: &[Segment]) -> Option<(String, Value)> {
     let mut clicked = None;
     ui.horizontal(|ui| {
         for (at, segment) in left.iter().enumerate() {
@@ -58,14 +83,27 @@ pub fn show(ui: &mut egui::Ui, left: &[Segment], right: &[Segment]) -> Option<St
     clicked
 }
 
-fn one(ui: &mut egui::Ui, segment: &Segment) -> Option<String> {
+fn one(ui: &mut egui::Ui, segment: &Segment) -> Option<(String, Value)> {
     let text = RichText::new(&segment.text).small();
-    let mut response = match &segment.command {
-        Some(_) => ui.add(egui::Button::new(text).frame(false)),
-        None => ui.label(text),
-    };
+    let mut response =
+        if segment.command.is_some() || !segment.menu.is_empty() { ui.add(egui::Button::new(text).frame(false)) } else { ui.label(text) };
     if let Some(hover) = &segment.hover {
         response = response.on_hover_text(hover.as_str());
     }
-    if response.clicked() { segment.command.clone() } else { None }
+    if segment.menu.is_empty() {
+        return segment.command.clone().filter(|_| response.clicked()).map(|command| (command, Value::Null));
+    }
+    let mut chosen = None;
+    egui::Popup::menu(&response).show(|ui| {
+        for entry in &segment.menu {
+            let mut button = egui::Button::new(entry.text.as_str());
+            if let Some(key) = &entry.key {
+                button = button.shortcut_text(key.as_str());
+            }
+            if ui.add(button).clicked() {
+                chosen = Some((entry.command.clone(), entry.params.clone()));
+            }
+        }
+    });
+    chosen
 }
