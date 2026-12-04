@@ -172,7 +172,7 @@ pub const WINDOW_ACTIONS: &[(&str, &str)] = &[
     (VALUES, "Values of the run on the wires"),
     (OPEN_TRACE, "Open a trace…"),
     (RUN, "Run the function shown"),
-    (STOP, "Stop the run"),
+    (STOP, "Abort the run"),
     (RECORD, "Record the values of a run"),
     (REAL_HARDWARE, "Run on real hardware"),
     (DETACHED_INSPECTOR, "Inspector in detached windows"),
@@ -255,7 +255,7 @@ pub fn keymap(platform: Platform) -> Keymap {
         bindable(CommandRef::new(FIT), "Fit", &["Cmd+0"]),
         // Not on the web, where runs cannot go (D-22) and F5 reloads the page.
         bindable(CommandRef::new(RUN), "Run", &(if cfg!(target_arch = "wasm32") { vec![] } else { vec!["F5"] })),
-        bindable(CommandRef::new(STOP), "Stop", &(if cfg!(target_arch = "wasm32") { vec![] } else { vec!["Shift+F5"] })),
+        bindable(CommandRef::new(STOP), "Abort", &(if cfg!(target_arch = "wasm32") { vec![] } else { vec!["Shift+F5"] })),
     ];
     let canvas = [
         on_canvas(SELECT_ALL, "Select all", &["Cmd+A"]),
@@ -481,7 +481,7 @@ pub fn menus(ai: bool, in_memory: bool, hardware: bool) -> MenuBar {
         "Run",
         [
             item(RUN, "Run"),
-            item(STOP, "Stop"),
+            item(STOP, "Abort"),
             item(PLANNED_PAUSE, "Pause  ·  Planned, M5"),
             Node::Item(Item::new(CommandRef::new(RECORD), "Record values").check(false)),
             Node::Separator,
@@ -525,6 +525,19 @@ mod tests {
             let def = catalog.defs().iter().find(|def| def.command.id == id);
             assert_eq!(def.map(|def| def.label.as_str()), Some(label), "{id}");
         }
+    }
+
+    #[test]
+    fn the_command_that_ends_a_run_is_an_abort() {
+        // 0.6.0 gives Stop to an element of a program (spec 8.2, ide.md 9): the button of the tab bar, its row in
+        // the menu and its entry in the keys say Abort, and only the id `ide.stop` and the key keep their names.
+        let label = WINDOW_ACTIONS.iter().find(|(id, _)| *id == STOP).map(|(_, label)| *label);
+        assert_eq!(label, Some("Abort the run"), "the palette and the hover of the button");
+        let (catalog, _) = runtime_catalog(&keymap(Platform::Windows), &menus(false, false, true), &[], 1);
+        let catalog = catalog.expect("the catalog of the window");
+        let def = catalog.defs().iter().find(|def| def.command.id == STOP).expect("the command of the run");
+        assert_eq!(def.label, "Abort", "the menu and the list of keys");
+        assert_eq!(key_of(&keymap(Platform::Windows), &CommandRef::new(STOP)).as_deref(), Some("Shift+F5"));
     }
 
     #[test]

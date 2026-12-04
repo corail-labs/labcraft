@@ -2828,7 +2828,7 @@ impl Ide {
             }
             keys::STOP => match &mut self.running {
                 Some(running) => running.stop(),
-                None => self.say("Stop: no run going"),
+                None => self.say("Abort: no run going"),
             },
             keys::ABOUT => self.card.open(Planned {
                 label: format!("LabCraft {}", env!("CARGO_PKG_VERSION")),
@@ -3804,7 +3804,7 @@ impl Content<'_> {
                     }
                 });
             ui.separator();
-            // The run of the function (decisions of the owner, 2026-11-16): Run and Stop; pause, breakpoint and watch to
+            // The run of the function (decisions of the owner, 2026-11-16): Run and Abort; pause, breakpoint and watch to
             // come, each opening its card.
             let key = |id: &str| keys::key_of(&self.ide.keymap, &CommandRef::new(id)).map(|key| format!(" ({key})")).unwrap_or_default();
             let can_run = self.ide.can_run(view, Some(function));
@@ -3816,7 +3816,7 @@ impl Content<'_> {
                 asked = Some(panels::Asked::Command(keys::RUN.to_owned(), json!({ "function": function })));
             }
             let stoppable = self.ide.running.as_ref().is_some_and(|running| running.function == function && !running.stopping());
-            if icon::button(ui, Icon::Stop, stoppable, &format!("Stop the run{}", key(keys::STOP))).clicked() {
+            if icon::button(ui, Icon::Stop, stoppable, &format!("Abort the run{}", key(keys::STOP))).clicked() {
                 asked = Some(panels::Asked::Window(keys::STOP));
             }
             let record = self.ide.settings.record_values;
