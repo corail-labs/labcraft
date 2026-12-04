@@ -1,0 +1,13 @@
+labcraft 1
+
+use ui
+
+/// Gives its `stop` to `middle`, which passes it on, then reads `stop` again.
+fn top() -> (reads: i32, again: bool) {
+    reads = middle(halt: stop)
+    again = ui.get(stop, after: reads)
+}
+
+panel {
+    control stop: button
+}

@@ -1273,3 +1273,23 @@ fn a_huge_name_in_a_message_is_cut() {
     let reading = Reading::of(&format!("labcraft 1\n{name}\n"));
     assert!(reading.read.report.diagnostics()[0].message.chars().count() <= labcraft_types::MAX_TEXT + 1);
 }
+
+#[test]
+fn an_element_parameter_reads_with_its_type_and_a_type_named_element_stays_a_type() {
+    let reading = Reading::of("labcraft 1\nfn f(stop: element bool, trend: element f64[A], x: element, n: i32) -> () {}\n");
+    let params = &reading.function().signature.params;
+    assert_eq!(params.iter().map(|param| param.element).collect::<Vec<_>>(), [true, true, false, false]);
+    assert!(matches!(&params[1].ty, TypeExpr::Named(_)));
+    // `x: element` is a parameter of the type named `element` (14.1).
+    match &params[2].ty {
+        TypeExpr::Named(named) => assert_eq!(reading.text(named.path.first), "element"),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn an_element_parameter_has_neither_a_default_nor_a_variadic_mark() {
+    for bad in ["stop: element bool = true", "parts: element string...", "stop: element bool = 1 V"] {
+        assert_code(&format!("labcraft 1\nfn f({bad}) -> () {{}}\n"), Code::Lc1001);
+    }
+}

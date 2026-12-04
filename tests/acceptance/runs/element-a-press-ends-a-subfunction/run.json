@@ -1,0 +1,11 @@
+{
+  "function": "stops",
+  "folder": "tests/acceptance/runs/element-a-press-ends-a-subfunction",
+  "set": [
+    {
+      "element": "stop",
+      "value": true,
+      "at": "250 ms"
+    }
+  ]
+}

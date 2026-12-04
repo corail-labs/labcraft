@@ -16,7 +16,7 @@ use crate::{EditError, Edited, Judge, cut};
 /// The values of the function that an operand reads: a wire, `p.volts` included (spec 11). A constant reads none; a
 /// variant such as `Verdict.Pass` names a type, not a value.
 pub(crate) fn values_read(function: &labcraft_graph::Function, held: &Operand) -> Vec<labcraft_types::Name> {
-    let params = function.signature.params.iter().map(|param| param.name);
+    let params = function.signature.params.iter().filter(|param| !param.element).map(|param| param.name);
     let mut found: Vec<labcraft_types::Name> = Vec::new();
     // A name bound in several arms is one value read.
     for name in params.chain(scope::values(function).into_iter().map(|value| value.name)) {
@@ -54,6 +54,7 @@ pub(crate) fn set(
     let function = edit.body_function()?.clone();
     let end = resolve_end(edit, judge, &function, &InputName::parse(to, "to")?, None, arm)?;
     refuse_template(edit, &function, &end)?;
+    refuse_element(edit, judge, &function, &end, "to")?;
     match &end {
         End::Output(_) => {
             return Err(EditError::invalid(
@@ -109,6 +110,46 @@ pub(crate) fn set(
     judge_types(edit, judge, &format!("the constant `{}` on `{}`", cut(value.trim()), cut(to)), accept_mismatch)
 }
 
+/// The argument of an element parameter is the name of an element (spec 10.1): no wire and no constant gives it, and the
+/// commands that would write one *(proposed, an issue of 0.6.0)* do not exist yet: the text writes it.
+pub(crate) fn refuse_element(
+    edit: &Edit,
+    judge: &dyn Judge,
+    function: &labcraft_graph::Function,
+    end: &End,
+    parameter: &'static str,
+) -> Result<(), EditError> {
+    if let Some(name) = element_parameter(edit, judge, function, end) {
+        return Err(EditError::invalid(
+            parameter,
+            format!(
+                "`{}` is an element parameter: it takes the name of an element of the panel, which the text writes, not a wire or a constant (spec 10.1)",
+                cut(&name)
+            ),
+        ));
+    }
+    Ok(())
+}
+
+/// The element parameter whose argument the end is, by its name.
+fn element_parameter(edit: &Edit, judge: &dyn Judge, function: &labcraft_graph::Function, end: &End) -> Option<String> {
+    let (loc, at) = match end {
+        End::Slot(loc, slot @ Slot::Arg(_)) => (loc, Err(*slot)),
+        End::NewArg { loc, param, .. } => (loc, Ok(*param)),
+        _ => return None,
+    };
+    let statement = scope::statement(function, loc)?;
+    let callable = callee(edit, judge, statement)?;
+    let input = match at {
+        Ok(position) => callable.inputs.get(position),
+        Err(slot) => {
+            let name = input_name(edit, judge, statement, slot)?;
+            callable.inputs.iter().find(|input| input.name == name)
+        }
+    }?;
+    input.element.then(|| input.name.clone())
+}
+
 /// The template of a `string.format` is written by `node.set_template` alone.
 fn refuse_template(edit: &Edit, function: &labcraft_graph::Function, end: &End) -> Result<(), EditError> {
     if is_template(edit, function, end) {
@@ -139,6 +180,7 @@ pub(crate) fn clear(edit: &mut Edit, judge: &dyn Judge, to: &str, arm: Option<&s
     let end = resolve_end(edit, judge, &function, &InputName::parse(to, "to")?, None, arm)?;
     let no_constant = || EditError::invalid("to", format!("`{}` holds no constant", cut(to)));
     refuse_template(edit, &function, &end)?;
+    refuse_element(edit, judge, &function, &end, "to")?;
     let End::Slot(loc, slot) = end else { return Err(no_constant()) };
     let statement = scope::statement(&function, &loc).ok_or_else(|| EditError::internal("a node that went"))?;
     match operand(statement, slot) {

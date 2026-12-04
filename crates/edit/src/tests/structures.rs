@@ -526,3 +526,24 @@ fn a_wire_to_the_yield_of_a_structure_that_gives_nothing_adds_an_output() {
     };
     refused_with(&typed(&[]), before, constant, "params.invalid", "to");
 }
+
+// An element parameter (spec 10.1).
+
+#[test]
+fn a_call_that_passes_an_element_is_not_extracted() {
+    let before = text("fn f(x: i32) -> (reads: i32) {\n    reads = wait_for(stop: halt, n: x)\n}\n\npanel {\n    control halt: button\n}\n");
+    let mut files = Files::new();
+    files.insert(FILE, &before);
+    let error = crate::extract(&files, FILE, &["reads".to_owned()], "waits", "waits.lcf", &Table, &Limits::default()).unwrap_err();
+    assert_eq!((error.code, error.parameter), ("params.invalid", Some("nodes")), "{error:?}");
+    assert!(error.message.contains("passes an element"), "{error:?}");
+}
+
+#[test]
+fn the_values_of_a_function_leave_out_its_element_parameters() {
+    let source = text("use ui\n\nfn f(stop: element bool, n: i32) -> (x: bool) {\n    x = ui.get(stop)\n}\n");
+    let edit = crate::model::Edit::read(FILE, &source, &Limits::default()).unwrap();
+    let values = crate::scope::values(edit.body_function().unwrap());
+    let names: Vec<&str> = values.iter().map(|value| edit.text(value.name)).collect();
+    assert!(names.contains(&"n") && names.contains(&"x") && !names.contains(&"stop"), "{names:?}");
+}

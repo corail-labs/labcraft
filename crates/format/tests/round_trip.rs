@@ -34,7 +34,7 @@ fn files_under(folders: &[&str]) -> Vec<PathBuf> {
 
 /// The blocks that `AHEAD_OF_THE_PARSER` of `doc_blocks.rs` lists, whose grammar the parser does not read yet: that test
 /// says when one starts to read, and its entry goes from both lists.
-const AHEAD_OF_THE_PARSER: &[&str] = &["stop: element bool"];
+const AHEAD_OF_THE_PARSER: &[&str] = &[];
 
 /// The whole files among the code blocks of the spec. A block with `…` is an illustration.
 fn spec_files() -> Vec<String> {

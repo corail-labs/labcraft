@@ -1,0 +1,11 @@
+{
+  "function": "top",
+  "folder": "tests/acceptance/runs/element-passed-on-through-two-calls",
+  "set": [
+    {
+      "element": "stop",
+      "value": true,
+      "at": "250 ms"
+    }
+  ]
+}

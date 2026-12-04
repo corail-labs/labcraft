@@ -78,6 +78,8 @@ struct Plan<'a> {
     /// The panel elements that a `ui.get` reads and that a `ui.set` writes, wherever those nodes are (spec 10).
     elements_read: HashSet<Id>,
     elements_written: HashSet<Id>,
+    /// The elements that calls pass to element parameters, in the order of the text (10.1).
+    elements_passed: Vec<panel::Passed>,
     names: &'a Interner,
 }
 
@@ -92,6 +94,7 @@ impl<'a> Plan<'a> {
             collect_targets: HashMap::new(),
             elements_read: HashSet::new(),
             elements_written: HashSet::new(),
+            elements_passed: Vec::new(),
             names,
         };
         plan.body(&function.body, None, resolved);
@@ -134,6 +137,9 @@ impl<'a> Plan<'a> {
             } else {
                 self.elements_read.insert(node.element);
             }
+        }
+        if let Some(call) = call {
+            panel::passed_by(call, resolved, &mut self.elements_passed);
         }
         let is_structure = matches!(value, Some(Rhs::Match(_) | Rhs::Handle(_) | Rhs::For(_) | Rhs::Loop(_)));
         let first = self.add(statement, if is_structure { Phase::Open } else { Phase::Whole });
@@ -421,6 +427,10 @@ struct Typer<'p, 'c, 'w, 'a> {
     /// The elements of the panel, by the id of the item, with the order of the section (spec 10).
     elements: HashMap<Id, panel::Element<'a>>,
     element_order: Vec<Id>,
+    /// The element parameters of the function, by the id of the parameter, with their type (10.1).
+    element_parameters: HashMap<Id, TyId>,
+    /// The names of the elements of the panel and of the element parameters: what the field of an element starts with (10.1).
+    element_names: HashSet<Name>,
     /// What the line of the call being typed binds, so that a generic node of constants can take its type from there (3.5).
     call_targets: Option<&'a [Line]>,
     /// How many levels below this one a constant of rows was looked at already: so that a deep one costs its size and not its size
@@ -455,6 +465,7 @@ pub(super) fn type_function<'a>(
     let collect_targets = plan.as_mut().map_or_else(HashMap::new, |plan| std::mem::take(&mut plan.collect_targets));
     let elements_read = plan.as_mut().map_or_else(HashSet::new, |plan| std::mem::take(&mut plan.elements_read));
     let elements_written = plan.as_mut().map_or_else(HashSet::new, |plan| std::mem::take(&mut plan.elements_written));
+    let elements_passed = plan.as_mut().map_or_else(Vec::new, |plan| std::mem::take(&mut plan.elements_passed));
     let mut typer = Typer {
         pass,
         context,
@@ -478,6 +489,8 @@ pub(super) fn type_function<'a>(
         collect_targets,
         elements: HashMap::new(),
         element_order: Vec::new(),
+        element_parameters: HashMap::new(),
+        element_names: HashSet::new(),
         call_targets: None,
         rows_covered: 0,
         rectangular: HashMap::new(),
@@ -485,7 +498,7 @@ pub(super) fn type_function<'a>(
     };
     typer.defaults(signature, declaration);
     typer.signature(signature, declaration);
-    typer.open_panel(signature, &elements_read);
+    typer.open_panel(signature, &elements_read, &elements_passed);
     for step in plan.iter().flat_map(Plan::in_order) {
         typer.step(step);
     }
@@ -577,6 +590,12 @@ impl<'p, 'c, 'w, 'a> Typer<'p, 'c, 'w, 'a> {
         for (param, declared) in signature.params.iter().zip(&declared.params) {
             let ty = if declared.variadic { self.array_of(declared.ty, param.id) } else { declared.ty };
             self.resolved.set_type(param.id, ty);
+            if declared.element {
+                // An element, not a value: no wire starts from it (10.1).
+                self.element_parameters.insert(param.id, ty);
+                self.element_names.insert(param.name);
+                continue;
+            }
             self.origins.insert(param.id, Origin::Function(param.name));
         }
         for (output, declared) in signature.outputs.iter().zip(&declared.outputs) {
@@ -1210,7 +1229,7 @@ impl<'p, 'c, 'w, 'a> Typer<'p, 'c, 'w, 'a> {
         let declared = self.context.declared;
         let function = declared.get(library as usize).and_then(|source| source.functions.get(&name));
         let ty = match function {
-            Some(function) if !function.faulty && !function.generic => {
+            Some(function) if !function.faulty && !function.generic && function.element_parameter.is_none() => {
                 let params = function
                     .params
                     .iter()
@@ -2158,7 +2177,14 @@ impl<'p, 'c, 'w, 'a> Typer<'p, 'c, 'w, 'a> {
             if let (Arg::Value { value, .. }, Terminal::Param(position)) = (arg, terminal)
                 && let Some(param) = function.params.get(*position as usize)
             {
-                self.check_input(value, param.ty, self.pass.names.resolve(param.name));
+                if param.element {
+                    // An `extern` one has its `LC5023` where it is declared.
+                    if !function.external {
+                        self.element_argument(value, param.ty, param.name);
+                    }
+                } else {
+                    self.check_input(value, param.ty, self.pass.names.resolve(param.name));
+                }
             }
         }
         let Some(targets) = wanted else {

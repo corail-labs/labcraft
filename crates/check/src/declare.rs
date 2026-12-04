@@ -118,6 +118,8 @@ pub struct DeclaredFunction {
     /// The default of each parameter as the text writes it, stopped past 200 bytes: what the tooltip of a terminal that
     /// no argument wires says (notation 3.2), whichever library declares it.
     pub defaults: Vec<Option<String>>,
+    /// Where its first element parameter is written (10.1): what a reference to it, which cannot be a value, shows (`LC5023`).
+    pub element_parameter: Option<Related>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -126,6 +128,8 @@ pub struct DeclaredParam {
     pub ty: TyId,
     pub has_default: bool,
     pub variadic: bool,
+    /// `name: element T` (spec 10.1): an element of the caller, of type `ty`.
+    pub element: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -1175,6 +1179,7 @@ impl<'a> Pass<'a> {
                 ty: self.signature_type(&param.ty, &scope, param.id),
                 has_default: param.default.is_some(),
                 variadic: param.variadic,
+                element: param.element,
             })
             .collect();
         let outputs: Vec<DeclaredOutput> = signature
@@ -1182,6 +1187,14 @@ impl<'a> Pass<'a> {
             .iter()
             .map(|output| DeclaredOutput { name: output.name, ty: self.signature_type(&output.ty, &scope, output.id) })
             .collect();
+        if external.is_some() {
+            // A native body has no element to give (10.1).
+            for param in signature.params.iter().filter(|param| param.element) {
+                let message =
+                    "an `extern` function has no element parameter: only a function written in LabCraft reads the panel of its caller (10.1)";
+                self.error(&scope, Code::Lc5023, message.to_owned(), param.id);
+            }
+        }
         if let Some(id) = external {
             // A type with an error inside has its diagnostic, and what it would have been stays unknown. The type is written
             // as such (R-13): an alias of `error` does not do.
@@ -1199,6 +1212,11 @@ impl<'a> Pass<'a> {
             .iter()
             .map(|param| param.default.as_ref().map(|default| labcraft_format::write_constant(default, self.names, labcraft_types::MAX_TEXT)))
             .collect();
+        let element_parameter = signature.params.iter().find(|param| param.element).map(|param| Related {
+            message: format!("`{}` is an element parameter", cut_text(self.names.resolve(param.name))),
+            file: scope.file.shown.clone(),
+            span: scope.model.source_map.span(param.id),
+        });
         DeclaredFunction {
             params,
             outputs,
@@ -1210,6 +1228,7 @@ impl<'a> Pass<'a> {
             terminals: None,
             outline: None,
             defaults,
+            element_parameter,
         }
     }
 

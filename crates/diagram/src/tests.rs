@@ -119,6 +119,7 @@ fn terminal(name: &str, ty: labcraft_types::TyId, base: Base) -> Terminal {
         ignored: false,
         reads: Vec::new(),
         pill: None,
+        element: None,
         ty_text: String::new(),
         default: None,
         traced: None,
@@ -3723,4 +3724,39 @@ fn a_terminal_of_the_frame_is_the_port_of_its_first_wire() {
     let output = port("output y");
     assert_eq!((output.value.as_str(), &output.holds), ("a", &crate::shape::Holds::Wire));
     assert!(port("a").read);
+}
+
+const PASSES_AN_ELEMENT: &str =
+    "labcraft 1\n\nfn top() -> (reads: i32) {\n    reads = wait_for(stop: halt)\n}\n\npanel {\n    control halt: button\n}\n";
+const TAKES_AN_ELEMENT: &str =
+    "labcraft 1\n\nuse ui\n\nfn wait_for(stop: element bool, n: i32 = 1) -> (reads: i32) {\n    pressed = ui.get(stop)\n    reads = n\n}\n";
+
+/// Notation 3.1 and spec 10.1: the frame terminal of an element parameter is the mark of an element, not an input, and the
+/// argument of such a parameter is a tag with the name of the element, with no wire to it.
+#[test]
+fn an_element_parameter_has_a_mark_at_the_frame_and_a_tag_and_no_wire_at_a_call() {
+    let (checked, names) = checked(&[("top.lcf", PASSES_AN_ELEMENT), ("wait_for.lcf", TAKES_AN_ELEMENT)]);
+    // The callee: `stop` is an element terminal, `n` an input.
+    let callee = graph(&checked, &names, "wait_for.lcf");
+    let edges: Vec<(&str, crate::graph::Edge)> =
+        callee.bodies[0].left.iter().map(|terminal| (terminal.terminal.name.as_str(), terminal.edge)).collect();
+    assert_eq!(edges, [("stop", crate::graph::Edge::Element), ("n", crate::graph::Edge::Input)]);
+    // The caller: the argument of `stop` carries the element, the argument of nothing else does.
+    let caller = graph(&checked, &names, "top.lcf");
+    let call = caller.nodes.iter().position(|node| matches!(&node.kind, Kind::Call { qualified, .. } if qualified == "wait_for")).unwrap();
+    let inputs = &caller.nodes[call].inputs;
+    let tagged: Vec<(&str, Option<&str>)> = inputs.iter().map(|input| (input.name.as_str(), input.element.as_deref())).collect();
+    assert_eq!(tagged[0], ("stop", Some("halt")));
+    assert!(tagged[1..].iter().all(|(_, element)| element.is_none()), "{tagged:?}");
+    // No wire ends at the terminal of the element.
+    let wired =
+        caller.bodies[0].wires.iter().any(|wire| matches!(wire.to, crate::graph::End::Node { node, terminal } if node == call && terminal == 0));
+    assert!(!wired);
+    // Nor does the SVG draw one: no wire is named for the element, and none goes to it.
+    let Drawn::Drawing(drawing) = draw(&checked, index_of(&checked, "top.lcf"), &names, &ViewState::default(), &DiagramLimits::default()) else {
+        panic!()
+    };
+    let text = svg(&drawing, crate::Theme::Light);
+    assert!(!text.contains("data-wire=\"halt\"") && !text.contains("data-wire=\"stop\""), "{text}");
+    assert!(drawing.groups.iter().filter_map(|group| group.wire.as_ref()).all(|wire| wire.to.iter().all(|to| !to.ends_with(".stop"))));
 }

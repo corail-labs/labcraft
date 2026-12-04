@@ -414,11 +414,11 @@ section 3), not a diagnostic.
 | `LC2007` | error | Unknown variant, also a pattern written without its type or with an unknown one | 3.2 |
 | `LC2008` | error | Unknown unit, in a `string.format` template too, where a unit with an invisible character counts as unknown | 3.3 |
 | `LC2009` | error | Unknown named argument, a name given to a variadic parameter, or to a value of a variant | 4, 5.4 |
-| `LC2010` | error | Unknown panel element in `ui.get` or `ui.set`, or (0.6.0) in the argument of an element parameter: a name that is no element of the panel and no element parameter of the function | 10, 10.1, R-1 |
+| `LC2010` | error | Unknown panel element in `ui.get` or `ui.set`, or (0.6.0) in the argument of an element parameter: a name that is no element of the panel and no element parameter of the function. For an element parameter, on the name written as the argument, after `stop:`, with `to` the input (`reads.stop`) | 10, 10.1, R-1 |
 | `LC2011` | error | Unknown label in `after:` | R-15 |
 | `LC2012` | error | Value defined twice in a body | 5.1 |
 | `LC2013` | error | Function or type defined twice in a library, or a function and a type with the same name. A copy in a file of another name, when the name has its own file, has `LC2023` instead | 4, R-22 |
-| `LC2014` | error | Value with the name of a library that its file imports, of a type of its library or of a live panel element; function or type with the name of a library that any file of its library imports, on the declaration, with the `use` in `related` | R-1 |
+| `LC2014` | error | Value with the name of a library that its file imports, of a type of its library, of a live panel element or (0.6.0) of an element parameter, an output included; function or type with the name of a library that any file of its library imports, on the declaration, with the `use` in `related` | R-1 |
 | `LC2015` | error | Label used twice in a function | R-17 |
 | `LC2016` | warning | Function that calls itself, directly or across files: a run stops at the limit of call depth (8.2). Only a call counts, not a function reference | 8.2 |
 | `LC2017` | error | Type that contains itself. A cycle of types that passes through a `use` gives only `LC2021`, since its libraries are in a cycle too | 3.2 |
@@ -515,8 +515,8 @@ section 3), not a diagnostic.
 | `LC5020` | error | (0.6.0) Panel element in a direction its kind does not take: a `control` that is a `led`, a `chart`, a `graph` or an `error`, an `indicator` that is a `button`. On the whole element, `control enabled: led` | 10 |
 | `LC5021` | warning | (0.6.0) Argument of a panel element that its kind does not take, or a value that it cannot show (`history: 0`, a `format:` that is no format of 5.4 or whose unit has another dimension), an argument without a name or `after:`, or one given twice, whose first counts: the element is drawn as if it were not written. On the whole argument, its name and its value: `history: 0` | 10 |
 | `LC5022` | error | (0.6.0) `mode:` that is not `latched`, `held` or `released`, given twice, or on a kind of the table other than `button`. On the whole argument, `mode: pressed`; fix: the nearest word, which replaces the value alone | 10 |
-| `LC5023` | error | (0.6.0) Parameter of kind element where it cannot be: in an `extern` function, or in a function referenced as a value (spec 4); or the argument of an element parameter that is not the name of an element: the name of a value, a literal, a field. A default or `...` on one does not parse (spec 14.2). On the parameter, or on the argument | 10.1 |
-| `LC5024` | error | (0.6.0) Element passed to an element parameter whose type is not exactly the type of the parameter, units included, or whose type is not settled. On the argument, with both types | 10.1 |
+| `LC5023` | error | (0.6.0) Parameter of kind element where it cannot be: in an `extern` function, or in a function referenced as a value (spec 4); or the argument of an element parameter that is not the name of an element: the name of a value, a literal, a field. A default or `...` on one does not parse (spec 14.2). In an `extern`, on the whole parameter, `stop: element bool`; on a function referenced as a value, on the reference, its element parameter in `related`; on an argument, on what is written after `stop:`, with `to` the input (`reads.stop`), and for a value its wire too: `value`, `from` | 10.1 |
+| `LC5024` | error | (0.6.0) Element passed to an element parameter whose type is not exactly the type of the parameter, units included, or whose type is not settled, or whose kind does not show that type. On the name written as the argument, after `trend:`, with `to` the input (`shown.trend`) and both types | 10.1 |
 
 ### `fmt`: `LC60`
 

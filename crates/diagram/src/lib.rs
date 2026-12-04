@@ -1163,6 +1163,8 @@ fn edge_terminal(terminal: &graph::FrameTerminal, x: i64, y: i64) -> Vec<Shape> 
                 text.centred(x + 700 - width / 2, y + more / 2, "node.title"),
             ]
         }
+        // An element parameter: the mark of an element across the edge, which no wire leaves (notation 3.1).
+        graph::Edge::Element => size::element_mark(family, x, y, style::terminal() * 12 / 10),
         _ => size::terminal(family, x, y, 100, false),
     }
 }
@@ -1404,7 +1406,7 @@ fn frame_hints(graph: &Graph<'_>, body: usize, frame: &place::FrameAt, placed: O
             }
             // The terminals of the function, which `view.select` names; an input and an output of one name (R-2) apart.
             hint.selects = match terminal.edge {
-                graph::Edge::Input if body == 0 => Some(format!("input {}", terminal.terminal.name)),
+                graph::Edge::Input | graph::Edge::Element if body == 0 => Some(format!("input {}", terminal.terminal.name)),
                 graph::Edge::Output if body == 0 => Some(format!("output {}", terminal.terminal.name)),
                 _ => None,
             };

@@ -307,7 +307,12 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
                     frame: true,
                     notch: terminal.edge == Edge::Notch,
                     family: family_key(terminal.terminal.family),
-                    never: String::new(),
+                    // An element parameter is no value: its `ui.get` and `ui.set` nodes name it (spec 10.1).
+                    never: if terminal.edge == Edge::Element {
+                        "an element parameter is no value: a `ui.get` reads it and a `ui.set` writes it, naming it (10.1)".to_owned()
+                    } else {
+                        String::new()
+                    },
                     name,
                     caption: terminal.terminal.name.clone(),
                     ty: None,

@@ -1,0 +1,13 @@
+labcraft 1
+
+use ui
+
+/// Lets `plots` draw on `current`, a chart that this function never writes, then reads it.
+fn draws() -> (count: i32, last: f64[A]) {
+    count = plots(trend: current)
+    last = ui.get(current, after: count)
+}
+
+panel {
+    indicator current: chart
+}

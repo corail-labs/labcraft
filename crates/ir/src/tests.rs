@@ -881,3 +881,83 @@ fn mid(x: f64) -> (z: f64) {
     let Err(Refused::TooLarge { counted, .. }) = refused else { panic!("not refused") };
     assert_eq!(counted, 4, "stops at `top`, before `mid`");
 }
+
+const TOP: &str = "labcraft 1
+
+use ui
+
+fn top() -> (reads: i32, again: bool) {
+    reads = wait_for(stop: stop)
+    again = ui.get(stop, after: reads)
+}
+
+panel {
+    control stop: button
+}
+";
+
+const WAIT_FOR: &str = "labcraft 1
+
+use core
+use ui
+
+fn wait_for(stop: element bool, limit: i32 = 3) -> (reads: i32) {
+    pressed = ui.get(stop)
+    reads = core.add(limit, 1, after: pressed)
+}
+";
+
+fn index_of(program: &Program, name: &str) -> usize {
+    program.functions.iter().position(|function| &*function.shown == name).unwrap()
+}
+
+/// 10.1 and `docs/ir.md`: an element parameter is no input; it is an element with no kind and its place among the element
+/// parameters, and the call passes the element of the caller in the same place of its `statics`.
+#[test]
+fn an_element_parameter_is_an_element_and_a_call_passes_one_static_for_it() {
+    let (program, names) = lowered(&[("top.lcf", TOP), ("wait_for.lcf", WAIT_FOR)]);
+    let callee = &program.functions[index_of(&program, "wait_for")];
+    // Only `limit` is an input.
+    assert_eq!(callee.inputs.iter().map(|port| names.resolve(port.name)).collect::<Vec<_>>(), ["limit"]);
+    assert_eq!(callee.elements.len(), 1);
+    let element = &callee.elements[0];
+    assert_eq!(names.resolve(element.name), "stop");
+    assert!(element.kind.is_none() && element.passed == Some(0) && element.port.is_none());
+    // The caller's own `stop` is a button, passed by no one.
+    let caller = &program.functions[index_of(&program, "top")];
+    assert_eq!(caller.elements.len(), 1);
+    assert!(caller.elements[0].kind.is_some() && caller.elements[0].passed.is_none());
+    let crate::Body::Region(region) = &caller.body else { panic!() };
+    let statics: Vec<&Vec<crate::Static>> = region
+        .nodes
+        .iter()
+        .filter_map(|node| match &node.kind {
+            NodeKind::Call { statics, .. } => Some(statics),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(statics.len(), 1);
+    assert!(matches!(statics[0].as_slice(), [crate::Static::Element(element)] if element.0 == 0), "{statics:?}");
+    // The text form says both.
+    let text = print_function(&program, crate::FunctionId(index_of(&program, "top") as u32), &names);
+    assert!(text.contains("element stop: button"), "{text}");
+}
+
+#[test]
+fn the_verifier_sees_a_wrong_count_of_statics_or_a_static_that_is_no_element() {
+    let (program, _) = lowered(&[("top.lcf", TOP), ("wait_for.lcf", WAIT_FOR)]);
+    let top = index_of(&program, "top");
+    let violations = |change: &dyn Fn(&mut Vec<crate::Static>)| -> Vec<String> {
+        let mut program = program.clone();
+        let crate::Body::Region(region) = &mut program.functions[top].body else { panic!() };
+        for node in &mut region.nodes {
+            if let NodeKind::Call { statics, .. } = &mut node.kind {
+                change(statics);
+            }
+        }
+        verify(&program).into_iter().map(|violation| violation.message).collect()
+    };
+    assert!(violations(&|statics| statics.clear()).iter().any(|message| message.contains("passes 0 elements")));
+    assert!(violations(&|statics| statics.push(statics[0].clone())).iter().any(|message| message.contains("passes 2 elements")));
+    assert!(violations(&|statics| statics[0] = crate::Static::Element(crate::ElementId(9))).iter().any(|message| message.contains("no element")));
+}

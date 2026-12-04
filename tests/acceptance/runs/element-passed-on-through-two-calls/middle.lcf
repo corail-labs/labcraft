@@ -1,0 +1,6 @@
+labcraft 1
+
+/// Passes the element `halt` of its caller on to `wait_for`.
+fn middle(halt: element bool) -> (reads: i32) {
+    reads = wait_for(stop: halt)
+}

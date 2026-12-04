@@ -1338,3 +1338,12 @@ fn an_outline_that_does_not_read_is_a_syntax_error() {
 fn outline_and_its_words_stay_names_outside_the_section() {
     assert_stays("labcraft 1\n\nfn f(outline: f64, w: f64) -> (template: f64) {\n    template = core.add(outline, w)\n}\n");
 }
+
+#[test]
+fn an_element_parameter_is_written_back_unchanged() {
+    assert_stays("labcraft 1\n\nfn f(stop: element bool, trend: element f64[A], x: element, n: i32) -> () {}\n");
+    assert_canonical(
+        "labcraft 1\n\nfn f(stop:element   bool,trend :element f64[A]) -> () {}\n",
+        "labcraft 1\n\nfn f(stop: element bool, trend: element f64[A]) -> () {}\n",
+    );
+}

@@ -690,7 +690,7 @@ The example leaves lines out, and files from the first line.
   whose manifest is not UTF-8 text (`LC0106`), adds none.
 - **A frame** is one call of a function: the `call` event gives it a number, the number of the frame that
   called it (`parent`), the node of the caller and its `iter` there, the function, its inputs (`in`: name,
-  type and value of each, in the order of the signature, as the outputs of a report), and the type of each
+  type and value of each, in the order of the signature, an element parameter left out since it holds no value, as the outputs of a report), and the type of each
   value its body binds, by name (`next.n` for a carry), so that the values that follow decode alone
   (section 5). A name that two bodies bind with different types (two arms, spec 11) is left out of
   `types`, and each `ran` that binds it gives its type in a `types` of its own. Frame 0 is the top-level
@@ -708,7 +708,10 @@ The example leaves lines out, and files from the first line.
   of the type that `types` gives); `skipped` (an error on its `err` input, spec 7.2; `out` gives the defaults and the
   error passed on); `call` (a call to a function written in LabCraft begins: its nodes follow, then the
   `ran` of the calling node); `arm` (a `match` or `handle` took `arm`, written as its pattern); `set` (a
-  panel element changed by `ui.set`, `set` or `run.set_element`: `element`, `value`, `by`); `truncated`;
+  panel element changed by `ui.set`, `set` or `run.set_element`: `element`, `value`, `by`; the element where it lives,
+  in the frame of the call it belongs to, whichever function writes it: a subfunction that writes the element of its
+  caller through an element parameter, spec 10.1, gives the name of that element and the frame of that caller, decision
+  of the owner, 2026-12-04); `truncated`;
   `end` (the last line, with the status; absent if the process died).
 - **`t_ms`** is the clock of the run when the event happened: simulated in deterministic mode. Events come in
   the order the run made them: among the nodes ready at one time, the global order of spec 8, or the order drawn from

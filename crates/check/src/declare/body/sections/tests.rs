@@ -1142,3 +1142,11 @@ fn the_warning_and_the_error_of_an_argument_are_on_the_argument() {
     let column = |d: &labcraft_types::Diagnostic| d.span.map(|span| span.start.column);
     assert!(column(&said[0]) > Some(5), "after the name of the kind, on the argument: {:?}", said[0].span);
 }
+
+#[test]
+fn an_item_of_the_panel_cannot_take_the_name_of_an_element_parameter() {
+    // 10.1: the parameter names an element of the caller, and one name is one element.
+    let function = "use ui\n\nfn f(stop: element bool) -> (x: bool) {\n    x = ui.get(stop)\n}";
+    assert_eq!(with(function, "panel {\n    control stop: button\n}"), ["LC5001"]);
+    assert_eq!(with(function, "panel {\n    control other: button\n}"), [] as [&str; 0]);
+}

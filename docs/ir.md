@@ -54,7 +54,7 @@ pub struct Function {
     pub library: LibraryId,                // its library in the table of types
     pub shown: Box<str>,                   // as reports and the trace name it: `scpi.query_f64`
     pub file: u32,                         // the file it was read from, by its index in `Checked::files`
-    pub inputs: Vec<Port>,                 // the signature, in order: name, type, default (ConstId) if any
+    pub inputs: Vec<Port>,                 // the signature, in order, its element parameters left out: name, type, default (ConstId) if any
     pub outputs: Vec<Port>,                // an output's default is that of its type (spec 7.2)
     pub elements: Vec<Element>,            // its panel (spec 10), by ElementId
     pub body: Body,                        // its region, or the native function an `extern` declaration names
@@ -72,6 +72,12 @@ pub enum Body { Region(Region), Native { library: LibraryId, function: Name, run
   output it is the element of, if any. An element that no node reads or writes, and
   that nothing else gives a type, has none, and no default. It belongs to its call: each call of the
   function has its own state of it (spec 8.2, 10), which the runtime keeps, not the IR.
+- **An element parameter** (`stop: element bool`, spec 10.1, 0.6.0) is no input, since it carries no value: it is an
+  element of its function, after the items of its panel, with no kind (the kind is that of the element of the caller),
+  the type of the parameter, the default of that type, and `passed`, its place among the element parameters. A call
+  gives the element of its caller in the same place of its `statics` (section 4), and the runtime reads and writes
+  that element, in the frame of the call that it belongs to, however deep it was passed. For the function that a run
+  starts, which has no caller, it is an element of its own, which exists only live.
 
 **What lowering reads from `check`**: the bodies of every function the run reaches, those of `scpi` and of a
 `--lib-path` library included; what each path, call and bracket means, the type of each value and the coercions on
@@ -180,7 +186,7 @@ function it calls.
 | `Constant` | one constant | one | |
 | `Primitive { library, name, statics, variadic }` | as above | its outputs | |
 | `Native { function: FunctionId, variadic }` | as above, for an `extern` function (section 2) | its outputs | |
-| `Call { function: FunctionId, variadic }` | as above, for a function written in LabCraft | its outputs | |
+| `Call { function: FunctionId, variadic, statics }` | as above, for a function written in LabCraft, its element parameters left out | its outputs | |
 | `Construct { ty, variant }` | the fields of a struct or a `waveform` (`t0`, `dt`, `samples`), in declaration order, or the values of a variant | one | |
 | `BuildArray` | one per item, in order | one | |
 | `Loop { continue_on_error, carries, gathers, region }` | *c* initial carries, then *k* values from outside | *c* final carries, then one output per `collect` or `last`, in the order of their lines | one |
@@ -191,7 +197,8 @@ function it calls.
 - **`statics`** are the arguments of kind *unit*, *category* and *element* (R-1, R-5): `[V]`, `io.timeout`,
   `stop_switch` as an `ElementId`, and the template of `string.format`, its escapes read. They are data of the node,
   never wires: `ui.get(stop_switch)` reads no wire named `stop_switch`, and the inputs of `string.format` are the fields
-  of its template only.
+  of its template only. Those of a `Call` are the elements of the caller that it passes to the element parameters of
+  its function, a `Static::Element` each, in their order (spec 10.1).
 - **A line that makes a node of a value**: a named constant (`limit = 240 V`) or a function as a value (`g = scale`) is
   a `Constant` node; a variant without values on its own line (`s = State.Init`) is a `Construct`.
 - **The region of a `Loop`** has *c* + *k* arguments: the current value of each carry, then the values passed in.
@@ -308,6 +315,9 @@ lowering, and so is what `ir::lower` returns as a `LowerError`: what `check` sho
 9. A constant holds only constants stored before it, so the table has no cycle.
 10. `holds` names, in increasing order, exactly the inputs whose type is or holds a resource, of a node that calls a
     function, and nothing on any other node; only a function with a region is `atomic` (0.5.0).
+11. The element parameters of a function have the places 0 to *n* − 1, each once, and no kind and no port; a `Call`
+    has one static per element parameter of its function, in their order, each an element of the caller of exactly
+    the type of the parameter at its place (0.6.0).
 
 ## 8. Its text form
 
@@ -317,7 +327,10 @@ of every function of `examples/`, `libs/` and `docs/rfc/` is printed and compare
 name of what they read, fields by their name, a conversion after `as`, constants as the language writes them (a duration
 in nanoseconds), and a native body with its skip. From 0.5.0 a node writes the inputs it `holds` after its skip
 (`holds dmm`), by the name of the value each reads, or by its place (`holds #0`) for a constant or a default, and an
-atomic function is written `atomic fn`. A constant is written up to 80 bytes, the names of its types and
+atomic function is written `atomic fn`. From 0.6.0 the line of a function leaves its element parameters out, as its
+inputs do; each is written among the elements, with `element` in place of a kind and its place after it
+(`element stop: element bool = false (passed 0)`), and a call writes the elements it passes after its inputs, each as
+`element` and its name (`call wait_for(element stop)`). A constant is written up to 80 bytes, the names of its types and
 variants and its brackets included, and then `…` if it goes on: a text is cut between its quotes, so a `…` inside them is
 a character of the text and one after them the cut, and the constant `…` of `array.slice` is the only one that is `…`
 alone. Constants share what they hold, and a name can be as long as its file, so without the cut one use of a

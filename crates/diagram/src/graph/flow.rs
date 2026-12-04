@@ -61,7 +61,8 @@ impl<'a> Builder<'a> {
             .enumerate()
             .map(|(index, param)| {
                 let ty = declared.and_then(|declared| declared.params.get(index)).map_or(TyId::ERROR, |param| param.ty);
-                let mut terminal = self.frame_terminal(self.text(param.name), ty, Edge::Input);
+                let edge = if param.element { Edge::Element } else { Edge::Input };
+                let mut terminal = self.frame_terminal(self.text(param.name), ty, edge);
                 terminal.terminal.constant = param.default.as_ref().map(|default| match default {
                     Constant::Operand(operand) => self.constant_text(operand),
                     // A variant with data shows alone too (notation 3.3).

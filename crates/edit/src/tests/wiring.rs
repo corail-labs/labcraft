@@ -61,3 +61,39 @@ fn a_node_that_gives_the_output_back_leaves_the_reads_of_the_input() {
     );
     assert!(edited.renamed.iter().any(|renamed| renamed.from == "err" && renamed.to == "err2"), "{:?}", edited.renamed);
 }
+
+// An element parameter (spec 10.1): its argument is the name of an element, which the text writes.
+
+const ELEMENT_CALL: &str = "fn f(x: i32) -> (reads: i32) {\n    reads = wait_for(stop: halt, n: x)\n}\n\npanel {\n    control halt: button\n}\n";
+const ELEMENT_UNPASSED: &str = "fn f(x: i32) -> (reads: i32) {\n    reads = wait_for(n: x)\n}\n";
+
+#[test]
+fn no_wire_and_no_constant_gives_an_element_parameter() {
+    for before in [ELEMENT_CALL, ELEMENT_UNPASSED] {
+        // The argument is written, or is a place still to fill.
+        let error = refused(before, connect("x", "reads.stop"), "params.invalid");
+        assert!(error.message.contains("element parameter"), "{error:?}");
+        assert_eq!(error.parameter, Some("to"));
+        let constant = Op::InputSetConstant {
+            file: FILE.to_owned(),
+            to: "reads.stop".to_owned(),
+            value: "true".to_owned(),
+            replace: true,
+            accept_mismatch: false,
+            arm: None,
+        };
+        let error = refused(before, constant, "params.invalid");
+        assert!(error.message.contains("element parameter"), "{error:?}");
+    }
+}
+
+/// What no wire and no constant gives, no command takes away either: the element passed stays as the text writes it.
+#[test]
+fn the_element_passed_is_neither_disconnected_nor_cleared() {
+    let disconnect = Op::WireDisconnect { file: FILE.to_owned(), wire: "halt -> reads.stop".to_owned(), arm: None };
+    let error = refused(ELEMENT_CALL, disconnect, "params.invalid");
+    assert!(error.message.contains("element parameter"), "{error:?}");
+    let clear = Op::InputClearConstant { file: FILE.to_owned(), to: "reads.stop".to_owned(), arm: None };
+    let error = refused(ELEMENT_CALL, clear, "params.invalid");
+    assert!(error.message.contains("element parameter"), "{error:?}");
+}

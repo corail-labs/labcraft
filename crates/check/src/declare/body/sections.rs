@@ -170,8 +170,10 @@ impl<'a> Sections<'_, 'a> {
     // The panel (10).
 
     fn panel(&mut self, panel: &'a Panel, signature: &'a Signature) {
-        let inputs: HashSet<Name> = signature.params.iter().map(|param| param.name).collect();
+        let inputs: HashSet<Name> = signature.params.iter().filter(|param| !param.element).map(|param| param.name).collect();
         let outputs: HashSet<Name> = signature.outputs.iter().map(|output| output.name).collect();
+        // An element parameter names the element of the caller (10.1).
+        let passed: HashMap<Name, Id> = signature.params.iter().filter(|param| param.element).map(|param| (param.name, param.id)).collect();
         let mut first: HashMap<Name, Id> = HashMap::with_capacity(panel.items.len());
         // Made once: a file can hold millions of elements of an unknown kind.
         let kinds = panel::names().map(|name| format!("`{name}`")).collect::<Vec<_>>().join(", ");
@@ -181,6 +183,11 @@ impl<'a> Sections<'_, 'a> {
             if let Some(earlier) = first.get(&item.name).copied() {
                 let related = vec![self.here(format!("`{element}` is first declared here"), earlier)];
                 self.say(Code::Lc5001, format!("the panel element `{element}` is declared twice: one element, one name (10)"), item.id, related);
+            } else if let Some(parameter) = passed.get(&item.name).copied() {
+                let related = vec![self.here(format!("`{element}` is an element parameter here"), parameter)];
+                let message =
+                    format!("the panel element `{element}` has the name of an element parameter of its function: one element, one name (10.1)");
+                self.say(Code::Lc5001, message, item.id, related);
             } else {
                 first.insert(item.name, item.id);
             }

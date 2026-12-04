@@ -291,6 +291,10 @@ impl<'c> Lowering<'c> {
         let Some(declared) = self.declared(library, name) else { return Err(self.bug(file, "a function that its library does not declare")) };
         let mut inputs = Vec::with_capacity(signature.params.len());
         for (param, declared) in signature.params.iter().zip(&declared.params) {
+            // An element of the caller, which carries no value (10.1).
+            if param.element {
+                continue;
+            }
             let ty = Some(file.resolved.ty(param.id)).filter(|ty| *ty != TyId::ERROR).unwrap_or(declared.ty);
             let default = match &param.default {
                 Some(written) => Some(self.written_constant(file, written, ty, &Literals::new())?),
@@ -303,7 +307,8 @@ impl<'c> Lowering<'c> {
             let default = Some(self.default_of(declared.ty, file)?);
             outputs.push(Port { name: output.name, ty: declared.ty, default, variadic: false, origin: output.id });
         }
-        if inputs.len() != signature.params.len() || outputs.len() != signature.outputs.len() {
+        let values = signature.params.iter().filter(|param| !param.element).count();
+        if inputs.len() != values || outputs.len() != signature.outputs.len() {
             return Err(self.bug(file, "a signature that its declaration does not match"));
         }
         Ok((inputs, outputs))
@@ -350,9 +355,9 @@ impl<'c> Lowering<'c> {
     }
 
     fn elements(&mut self, file: &'c CheckedFile, inputs: &[Port], outputs: &[Port]) -> Result<Vec<Element>, LowerError> {
-        let Some(panel) = &file.file.panel else { return Ok(Vec::new()) };
-        let mut elements = Vec::with_capacity(panel.items.len());
-        for item in &panel.items {
+        let items = file.file.panel.as_ref().map_or(&[][..], |panel| &panel.items[..]);
+        let mut elements = Vec::with_capacity(items.len());
+        for item in items {
             let input = inputs.iter().position(|port| port.name == item.name);
             let output = outputs.iter().position(|port| port.name == item.name);
             // Of an input and an output of one name, an indicator shows the output (10).
@@ -377,7 +382,19 @@ impl<'c> Lowering<'c> {
                 }),
             };
             let press = labcraft_check::press_of(item, self.names);
-            elements.push(Element { name: item.name, kind: item.kind, press, ty, default, port, origin: item.id });
+            elements.push(Element { name: item.name, kind: Some(item.kind), press, ty, default, port, passed: None, origin: item.id });
+        }
+        // Its element parameters, after the items of its panel: of the type of the parameter, and its default when the function is
+        // run directly (10.1).
+        let params = Self::signature_of(file).map_or(&[][..], |signature| &signature.params[..]);
+        for (place, param) in params.iter().filter(|param| param.element).enumerate() {
+            let ty = Some(file.resolved.ty(param.id)).filter(|ty| *ty != TyId::ERROR);
+            let default = match ty {
+                Some(ty) => Some(self.default_of(ty, file)?),
+                None => None,
+            };
+            let passed = Some(index_u32(place));
+            elements.push(Element { name: param.name, kind: None, press: None, ty, default, port: None, passed, origin: param.id });
         }
         Ok(elements)
     }

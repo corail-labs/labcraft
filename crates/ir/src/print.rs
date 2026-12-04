@@ -83,7 +83,9 @@ impl<'p> Printer<'p> {
                 None => String::new(),
             };
             let press = element.press.map_or_else(String::new, |press| format!("(mode: {})", press.word()));
-            let _ = writeln!(out, "  element {}: {}{press} {ty}{default}{port}", self.name(element.name), self.name(element.kind));
+            let kind = element.kind.map_or_else(|| "element".to_owned(), |kind| self.name(kind).to_owned());
+            let passed = element.passed.map_or_else(String::new, |place| format!(" (passed {place})"));
+            let _ = writeln!(out, "  element {}: {kind}{press} {ty}{default}{port}{passed}", self.name(element.name));
         }
         match &function.body {
             Body::Native { library: _, function: native, runs, skip } => {
@@ -221,7 +223,14 @@ impl<'p> Printer<'p> {
                 format!("primitive {}.{}({})", library.as_str(), self.name(*name), all.join(", "))
             }
             NodeKind::Native { function, .. } => format!("native {}({inputs})", self.shown(function.0)),
-            NodeKind::Call { function, .. } => format!("call {}({inputs})", self.shown(function.0)),
+            NodeKind::Call { function, statics, .. } => {
+                let mut all: Vec<String> = Vec::new();
+                if !inputs.is_empty() {
+                    all.push(inputs);
+                }
+                all.extend(statics.iter().map(|item| self.static_text(item)));
+                format!("call {}({})", self.shown(function.0), all.join(", "))
+            }
             NodeKind::Construct { ty, variant } => match variant {
                 Some(variant) => format!("construct {}.{}({inputs})", self.ty(*ty), self.variant_name(*ty, *variant)),
                 None => format!("construct {} {{{inputs}}}", self.ty(*ty)),

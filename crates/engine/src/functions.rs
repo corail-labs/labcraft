@@ -271,11 +271,20 @@ impl Scope<'_> {
         params
             .iter()
             .enumerate()
-            .map(|(rank, param)| Slot {
-                required: param.default.is_none() && !param.variadic,
-                variadic: param.variadic,
-                named_only: param.default.is_some() && variadic_at.is_some_and(|at| at < rank),
-                ..self.slot(Some(param.name), &param.ty)
+            .map(|(rank, param)| {
+                // An element of the caller, written by its name as a literal is, never a wire (spec 10.1).
+                let slot = if param.element {
+                    let text = format!("element {}", self.text(&param.ty));
+                    Slot { literal: true, ..slot(self.names.resolve(param.name), text, None) }
+                } else {
+                    self.slot(Some(param.name), &param.ty)
+                };
+                Slot {
+                    required: param.default.is_none() && !param.variadic,
+                    variadic: param.variadic,
+                    named_only: param.default.is_some() && variadic_at.is_some_and(|at| at < rank),
+                    ..slot
+                }
             })
             .collect()
     }

@@ -203,8 +203,11 @@ pub(super) struct Frame {
     pub(super) function: FunctionId,
     pub(super) number: u64,
     pub(super) depth: u32,
-    /// By element: what the panel of this call holds (spec 10), which is what a read sees.
+    /// By element: what the panel of this call holds (spec 10), which is what a read sees. An element parameter holds nothing here.
     pub(super) panel: Vec<Option<Value>>,
+    /// By element parameter, in their order: the frame and the element where it lives, which a read or a write reaches (spec 10.1).
+    /// Empty for the function that the run starts, whose element parameters are elements of its own.
+    passed: Vec<(FrameId, labcraft_ir::ElementId)>,
     /// The `released` buttons held down and not released yet, which read `false` until then (spec 10).
     down: Vec<labcraft_ir::ElementId>,
     parent: Option<FrameId>,
@@ -562,7 +565,7 @@ impl<'p, 'o> Machine<'p, 'o> {
         if inputs.len() != function.inputs.len() {
             return Err(self.halt_at(None, Fault::bug("the inputs of a run, not those of its function")));
         }
-        let frame = self.new_frame(top, None, None, 1, &inputs).map_err(|fault| self.halt_at(None, fault))?;
+        let frame = self.new_frame(top, None, None, 1, &inputs, Vec::new()).map_err(|fault| self.halt_at(None, fault))?;
         let number = self.frame(frame).map_or(0, |frame| frame.number);
         self.observer.call(self.now, number, None, top, &inputs, &Described(&self.natives));
         self.new_instance(region, inputs, frame, root(), Rc::from([]), None, Parent::Top).map_err(|fault| self.halt_at(None, fault))?;
@@ -1614,7 +1617,8 @@ impl<'p, 'o> Machine<'p, 'o> {
 
     // Frames, panels and errors ------------------------------------------------------------------------------------------
 
-    /// A frame for a call: its panel starts from its inputs and the defaults of its elements (spec 10).
+    /// A frame for a call: its panel starts from its inputs and the defaults of its elements (spec 10). `passed` are the elements of
+    /// its callers that its element parameters are, where each lives (10.1).
     pub(super) fn new_frame(
         &mut self,
         function: FunctionId,
@@ -1622,6 +1626,7 @@ impl<'p, 'o> Machine<'p, 'o> {
         site: Option<Place>,
         depth: u32,
         inputs: &[Value],
+        passed: Vec<(FrameId, labcraft_ir::ElementId)>,
     ) -> Result<FrameId, Fault> {
         let declared = self.program.functions.get(function.0 as usize).ok_or_else(|| Fault::bug("a call of no function"))?;
         if !self.memory.charge(NODE_COST) {
@@ -1630,6 +1635,8 @@ impl<'p, 'o> Machine<'p, 'o> {
         let mut panel = Vec::with_capacity(declared.elements.len());
         for element in &declared.elements {
             let value = match (element.port, element.default) {
+                // That of a caller, which holds its value.
+                _ if element.passed.is_some_and(|place| (place as usize) < passed.len()) => None,
                 (Some(labcraft_ir::PortOf::Input(index)), _) => inputs.get(index as usize).cloned(),
                 (_, Some(default)) => Some(constant(self.env(), default)?),
                 _ => None,
@@ -1641,7 +1648,8 @@ impl<'p, 'o> Machine<'p, 'o> {
             }
             panel.push(value);
         }
-        let frame = Frame { function, number: self.next_frame, depth, panel, down: Vec::new(), parent, site, callers: None, locks: Vec::new() };
+        let frame =
+            Frame { function, number: self.next_frame, depth, panel, passed, down: Vec::new(), parent, site, callers: None, locks: Vec::new() };
         self.next_frame += 1;
         Ok(match self.free_frames.pop() {
             Some(id) => {
@@ -1674,6 +1682,18 @@ impl<'p, 'o> Machine<'p, 'o> {
         self.free_frames.push(id);
     }
 
+    /// Where an element of the panel of a frame lives: an element parameter is the element of a caller, which the call found (10.1).
+    pub(super) fn owner(&self, frame: FrameId, element: labcraft_ir::ElementId) -> (FrameId, labcraft_ir::ElementId) {
+        let Some(found) = self.frame(frame) else { return (frame, element) };
+        let place = self
+            .program
+            .functions
+            .get(found.function.0 as usize)
+            .and_then(|function| function.elements.get(element.0 as usize))
+            .and_then(|declared| declared.passed);
+        place.and_then(|place| found.passed.get(place as usize).copied()).unwrap_or((frame, element))
+    }
+
     /// How an element of the panel of a frame reads a press, if it is a `button` (spec 10).
     fn press(&self, frame: FrameId, element: labcraft_ir::ElementId) -> Result<Option<Press>, Fault> {
         let function = self.frame(frame).map(|frame| frame.function).ok_or_else(|| Fault::bug("a panel of no call"))?;
@@ -1687,6 +1707,7 @@ impl<'p, 'o> Machine<'p, 'o> {
 
     /// Reads an element of the panel of a frame: the press of a `latched` or a `released` button is seen by one read (spec 10).
     pub(super) fn element(&mut self, frame: FrameId, element: labcraft_ir::ElementId) -> Result<Value, Fault> {
+        let (frame, element) = self.owner(frame, element);
         let taken = self.press(frame, element)?.is_some_and(Press::is_taken_by_a_read);
         let Some(Some(frame)) = self.frames.get_mut(frame) else { return Err(Fault::bug("a panel of no call")) };
         let slot = frame.panel.get_mut(element.0 as usize).ok_or_else(|| Fault::bug("an element that its panel has not"))?;
@@ -1701,6 +1722,8 @@ impl<'p, 'o> Machine<'p, 'o> {
     /// the user does (decision of the owner, 2026-12-04): a `released` button reads `false` while it is held down, and its press counts
     /// when it is released. The trace keeps what was written.
     pub(super) fn set_element(&mut self, frame: FrameId, element: labcraft_ir::ElementId, value: Value, by: SetBy) -> Result<(), Fault> {
+        // The trace names the element where it lives, in the frame of its call (decision of the owner, 2026-12-04).
+        let (frame, element) = self.owner(frame, element);
         let press = self.press(frame, element)?;
         let now = self.now;
         let Some(Some(found)) = self.frames.get_mut(frame) else { return Err(Fault::bug("a panel of no call")) };

@@ -1,0 +1,35 @@
+{
+  "schema": "labcraft-check/1",
+  "status": "error",
+  "summary": {
+    "errors": 1,
+    "warnings": 0
+  },
+  "diagnostics": [
+    {
+      "code": "LC2010",
+      "severity": "error",
+      "file": "waits.lcf",
+      "span": {
+        "start": {
+          "line": 5,
+          "column": 28
+        },
+        "end": {
+          "line": 5,
+          "column": 39
+        }
+      },
+      "function": "waits",
+      "node": {
+        "name": "reads",
+        "text": "reads = wait_for(stop: stop_button)"
+      },
+      "wires": [
+        {
+          "to": "reads.stop"
+        }
+      ]
+    }
+  ]
+}

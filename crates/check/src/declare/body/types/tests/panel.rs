@@ -716,3 +716,46 @@ fn a_format_of_an_element_without_a_type_says_nothing_more() {
         "the second is the warning, not the first"
     );
 }
+
+// An element parameter (spec 10.1).
+
+const READS: &str = "use ui\n\nfn read_trend(trend: element f64[A]) -> (x: f64[A]) {\n    x = ui.get(trend)\n}";
+
+#[test]
+fn an_element_passed_to_a_function_that_reads_it_takes_its_type() {
+    // Rule 4 of 10: the chart has no default and no wire of its own, and says its type through the parameter that reads it:
+    // the number `f64[A]`, as the parameter is written. No `LC5010`.
+    let caller = "fn f() -> (y: f64[A]) {\n    y = read_trend(trend: current)\n}\n\npanel {\n    indicator current: chart\n}\n";
+    let callee = format!("{READS}\n");
+    let files = [("f.lcf", caller), ("read_trend.lcf", callee.as_str())];
+    assert_eq!(diagnostics(&files), []);
+    let checked = run(&files);
+    let file = checked.files.iter().find(|file| file.file.panel.is_some()).unwrap();
+    let item = &file.file.panel.as_ref().unwrap().items[0];
+    let expected = Ty::Number { kind: NumberKind::F64, unit: parse_unit("A", 8).unwrap() };
+    assert_eq!(checked.types.get(file.resolved.ty(item.id)), &expected);
+}
+
+#[test]
+fn an_element_passed_to_nothing_that_reads_it_still_needs_a_type() {
+    let caller = "fn f() -> () {\n    _ = 1\n}\n\npanel {\n    indicator current: chart\n}\n";
+    assert_eq!(codes(&[("f.lcf", caller)]), ["LC5010"]);
+}
+
+/// A variant, a function and a literal that holds a value are no element (spec 10.1, docs/cli.md `LC5023`): one diagnostic each,
+/// and the value read inside the literal is read.
+#[test]
+fn a_variant_a_function_or_an_array_is_no_element() {
+    let callee = "fn take(stop: element bool) -> (n: i32) {\n    n = 1\n}\n";
+    let state = "type State = enum { Idle, Busy }\n";
+    let caller =
+        "fn f(a: bool) -> (r1: i32, r2: i32, r3: i32) {\n    r1 = take(stop: State.Idle)\n    r2 = take(stop: take)\n    r3 = take(stop: [a])\n}\n";
+    assert_eq!(codes(&[("take.lcf", callee), ("State.lct", state), ("f.lcf", caller)]), ["LC5023", "LC5023", "LC5023"]);
+}
+
+/// An output is a value, and no value bears the name of an element parameter (R-1, 10.1).
+#[test]
+fn an_output_named_like_an_element_parameter_is_refused() {
+    let f = "use ui\n\nfn f(stop: element bool) -> (stop: bool) {\n    stop = ui.get(stop)\n}\n";
+    assert_eq!(codes(&[("f.lcf", f)]), ["LC2014"]);
+}

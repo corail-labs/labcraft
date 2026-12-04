@@ -176,8 +176,8 @@ fn run_node<'p>(
             primitive_call(machine, instance, index, pos, *library, machine.names.resolve(*name), call, &node.skip, handles)
         }
         NodeKind::Native { function, variadic } => native(machine, instance, index, pos, *function, inputs, *variadic, &node.skip, handles),
-        NodeKind::Call { function, variadic } => {
-            located(call_function(machine, instance, index, pos, *function, gathered(inputs, *variadic)?, handles))
+        NodeKind::Call { function, variadic, statics } => {
+            located(call_function(machine, instance, index, pos, (*function, statics), gathered(inputs, *variadic)?, handles))
         }
         NodeKind::Loop { continue_on_error, carries, region, gathers } => {
             let carries = *carries as usize;
@@ -417,7 +417,7 @@ fn reference<'p>(
         ConstValue::Function(function) => {
             let callee = program.functions.get(function.0 as usize).ok_or_else(|| Fault::bug("a reference to no function"))?;
             match &callee.body {
-                Body::Region(_) => Ok(call_function(machine, instance, index, pos, *function, inputs, handles).err()),
+                Body::Region(_) => Ok(call_function(machine, instance, index, pos, (*function, &[]), inputs, handles).err()),
                 Body::Native { skip, .. } => {
                     if skips(skip, &inputs) {
                         let host = Quiet { room: machine.memory.room() };
@@ -598,13 +598,14 @@ fn native_body<'p>(
     Ok(machine.start_native(instance, index, pos, slot, name, inputs, failed, Vec::new()).err())
 }
 
-/// A call of a function written in LabCraft: a frame one deeper, whose body runs as an instance.
+/// A call of a function written in LabCraft: a frame one deeper, whose body runs as an instance. `statics` are the elements of the
+/// caller that it passes to its element parameters (spec 10.1).
 fn call_function<'p>(
     machine: &mut Machine<'p, '_>,
     instance: InstanceId,
     index: u32,
     pos: Pos,
-    function: FunctionId,
+    (function, statics): (FunctionId, &[labcraft_ir::Static]),
     inputs: Vec<Value>,
     handles: Vec<Handle>,
 ) -> Result<(), Halt> {
@@ -629,7 +630,13 @@ fn call_function<'p>(
     }
     let Some(node) = found_node(machine, instance, index) else { return Err(fail(machine, Fault::bug("no such node"))) };
     let site = machine.place(caller_function, node);
-    let frame = machine.new_frame(function, Some(parent), Some(site), depth, &inputs).map_err(|fault| fail(machine, fault))?;
+    // Each element where it lives: one that the caller was passed is that of its own caller, however deep (10.1).
+    let mut passed = Vec::with_capacity(statics.len());
+    for item in statics {
+        let labcraft_ir::Static::Element(element) = item else { return Err(fail(machine, Fault::bug("a call that passes no element"))) };
+        passed.push(machine.owner(parent, *element));
+    }
+    let frame = machine.new_frame(function, Some(parent), Some(site), depth, &inputs, passed).map_err(|fault| fail(machine, fault))?;
     let number = machine.frame(frame).map_or(0, |frame| frame.number);
     let described = super::machine::Described(&machine.natives);
     machine.observer.call(machine.now, number, Some(Caller { frame: caller_number, node, iter: &iter }), function, &inputs, &described);

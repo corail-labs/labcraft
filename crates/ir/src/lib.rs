@@ -161,8 +161,8 @@ pub struct Port {
 #[derive(Clone, Debug)]
 pub struct Element {
     pub name: Name,
-    /// `switch`, `button`, `numeric`…
-    pub kind: Name,
+    /// `switch`, `button`, `numeric`…; `None` for an element parameter, whose kind is that of the element of the caller.
+    pub kind: Option<Name>,
     /// How a `button` reads a press, from its `mode:` (spec 10); `None` for another kind.
     pub press: Option<Press>,
     /// As `check` settled it: `None` for an element that no node reads or writes, and that nothing else gives a type.
@@ -172,6 +172,9 @@ pub struct Element {
     pub default: Option<ConstId>,
     /// The input or the output it is the element of.
     pub port: Option<PortOf>,
+    /// An element parameter (spec 10.1), by its place among those of its function: a call gives the element of its caller in
+    /// the same place of its `statics`. For the function that the run starts, an element of its own, which exists only live.
+    pub passed: Option<u32>,
     pub origin: Id,
 }
 
@@ -359,10 +362,12 @@ pub enum NodeKind {
         function: FunctionId,
         variadic: Option<Variadic>,
     },
-    /// A function written in LabCraft.
+    /// A function written in LabCraft. `statics` are the elements of the caller that it passes to its element parameters, in
+    /// their order (spec 10.1): a `Static::Element` each.
     Call {
         function: FunctionId,
         variadic: Option<Variadic>,
+        statics: Vec<Static>,
     },
     /// A struct, its fields in declaration order; or a variant, by its index, with its values.
     Construct {

@@ -1,0 +1,33 @@
+{
+  "how": "Scenario 5 of acceptance-0.6.0, point 3. `stop` is a `button` of `top` with no `mode:`, so `latched`, of type `bool` from its kind (spec 10, rule 2). `top` passes it to `middle` as `halt`, and `middle` passes its element parameter on to `wait_for` as `stop`, so `wait_for` reads the element of `top` (spec 10.1: the argument may be an element parameter of the caller, which passes it further down; the type is `bool` all the way). Each iteration of the `loop` of `wait_for` waits 100 ms before its read, so the reads are at 100, 200 and 300 ms (spec 6.3, 8). The press set at 250 ms (cli.md 6.4) is seen by the read at 300 ms, which ends the loop after three `next n = m` from `carry n = 0`: `reads` is 3, passed back through `middle`. The press is cleared by that read, so the read of `top` after the call, at 300 ms, sees false (spec 10, `latched`; 10.1). The run ends at 300 ms; nothing opens a resource; the setting applies at 250 ms, by `set` (commands.md 7, `panel`).",
+  "status": "ok",
+  "outputs": [
+    {
+      "name": "reads",
+      "type": "i32",
+      "value": 3
+    },
+    {
+      "name": "again",
+      "type": "bool",
+      "value": false
+    }
+  ],
+  "clock": {
+    "simulated_ms": 300.0
+  },
+  "resources": {
+    "opened": 0,
+    "open": [],
+    "leaked": []
+  },
+  "panel": [
+    {
+      "element": "stop",
+      "value": true,
+      "at_ms": 250.0,
+      "by": "set",
+      "applied": true
+    }
+  ]
+}

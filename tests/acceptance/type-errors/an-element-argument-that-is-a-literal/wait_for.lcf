@@ -1,0 +1,16 @@
+labcraft 1
+
+use core
+use time
+use ui
+
+/// Reads the element `stop` of its caller every 100 ms, and counts the reads until one sees it true.
+fn wait_for(stop: element bool) -> (reads: i32) {
+    reads = loop carry n = 0 {
+        m = core.add(n, 1)
+        waited = time.wait(100 ms)
+        pressed = ui.get(stop, after: waited)
+        next n = m
+        until pressed
+    }
+}

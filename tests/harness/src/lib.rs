@@ -195,10 +195,11 @@ mod tests {
             .map_or_else(Vec::new, |list| list.iter().map(|item| serde_json::json!({ "file": item["file"], "span": item["span"] })).collect())
     }
 
-    /// Scenario 2, and scenario 4 of 0.6.0: each program gives its one diagnostic, as the program does, here with no command line.
+    /// Scenario 2, and scenarios 4 and 5 of 0.6.0: each program gives its one diagnostic, as the program does, here with no
+    /// command line.
     #[test]
     fn the_programs_of_scenario_2_give_their_one_diagnostic() {
-        assert_eq!(TYPE_ERRORS.len(), 12);
+        assert_eq!(TYPE_ERRORS.len(), 19);
         for case in TYPE_ERRORS {
             let expected: serde_json::Value = serde_json::from_str(case.expected).unwrap();
             let mut names = Interner::new();

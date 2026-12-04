@@ -870,8 +870,12 @@ terminals (N-15).
   before the terminal of the parameter and wired to it; never an inline pill, which would read as a value. It has no entry in
   `layout`, and moves with the call. Its wire is thin, in the colour of the family of the type of the element, since
   what it carries is the element and not a value; nothing else starts from the tag. In the subfunction, the parameter is a
-  terminal of the frame with the same mark and no wire: its `ui.get` and `ui.set` nodes name it on their face. *(proposed)*:
-  the shape of the tag and of its wire is settled when step 2 of 0.6.0 draws it.
+  terminal of the frame with the same mark and no wire: its `ui.get` and `ui.set` nodes name it on their face. The tag is
+  as high as a pill, with straight sides (corners of a node) and an outline of 1 in the colour of the family; its mark,
+  then the name; it ends 16 before its terminal, and its wire is 1 wide. In standard view it stands outside the block
+  too, as in compact view: it is no value, which a row would show. *(proposed)*: until the panel draws the kinds (step 4
+  of 0.6.0), the mark is the same for every kind, a square with a smaller square inside, and the terminal of the frame
+  shows it 12 wide.
 - **`led` on a panel** (spec 10): until the developer chooses, grey when off and one accent colour, neither green nor red, when
   on, with the name of the variant on an enumeration. No default gives a colour a meaning: colours by position would make a
   `Fail` green.

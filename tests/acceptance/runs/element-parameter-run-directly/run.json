@@ -1,0 +1,11 @@
+{
+  "function": "wait_for",
+  "folder": "tests/acceptance/runs/element-parameter-run-directly",
+  "set": [
+    {
+      "element": "stop",
+      "value": true,
+      "at": "250 ms"
+    }
+  ]
+}

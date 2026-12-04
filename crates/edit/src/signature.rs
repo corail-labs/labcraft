@@ -324,7 +324,7 @@ pub(crate) fn add(
             let last_is_error = function.signature.params.last().is_some_and(|param| is_error(edit, &param.ty));
             let at = place_of(function.signature.params.len(), last_is_error, position)?;
             let id = edit.id();
-            let param = Param { id, comments: Attached::default(), name, ty, default, variadic: false };
+            let param = Param { id, comments: Attached::default(), name, ty, default, variadic: false, element: false };
             edit.body_function_mut()?.signature.params.insert(at, param);
         }
         Terminal::Output(_) => {
@@ -723,6 +723,12 @@ pub(crate) fn set_default(
         None => None,
     };
     if let Some(param) = edit.body_function_mut()?.signature.params.get_mut(at) {
+        if param.element && default.is_some() {
+            return Err(EditError::invalid(
+                "terminal",
+                format!("`{}` is an element parameter: it takes no default value (spec 10.1)", cut(terminal.name())),
+            ));
+        }
         if param.variadic && default.is_some() {
             return Err(EditError::invalid("terminal", format!("`{}` is variadic: it takes no default value (spec 5.4)", cut(terminal.name()))));
         }

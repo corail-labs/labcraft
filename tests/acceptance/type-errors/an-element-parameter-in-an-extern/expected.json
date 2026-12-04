@@ -1,0 +1,26 @@
+{
+  "schema": "labcraft-check/1",
+  "status": "error",
+  "summary": {
+    "errors": 1,
+    "warnings": 0
+  },
+  "diagnostics": [
+    {
+      "code": "LC5023",
+      "severity": "error",
+      "file": "beep.lcf",
+      "span": {
+        "start": {
+          "line": 5,
+          "column": 9
+        },
+        "end": {
+          "line": 5,
+          "column": 27
+        }
+      },
+      "function": "beep"
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+labcraft 1
+
+use ui
+
+/// Waits in `wait_for` for a press of `stop`, then reads `stop` again.
+fn stops() -> (reads: i32, again: bool) {
+    reads = wait_for(stop: stop)
+    again = ui.get(stop, after: reads)
+}
+
+panel {
+    control stop: button
+}

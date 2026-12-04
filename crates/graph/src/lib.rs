@@ -194,6 +194,8 @@ pub struct Param {
     pub ty: TypeExpr,
     pub default: Option<Constant>,
     pub variadic: bool,
+    /// `name: element T` (spec 10.1): an element of the caller, of type `ty`. It has no default and is not variadic.
+    pub element: bool,
 }
 
 /// What follows the `=` of a parameter (spec, R-21). The grammar reads a path or a call, and `check` says whether it is a

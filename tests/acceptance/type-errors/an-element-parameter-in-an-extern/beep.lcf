@@ -1,0 +1,5 @@
+labcraft 1
+
+/// Beeps until `stop` is pressed.
+extern rust(crate: "labcraft_beep", function: "beep")
+fn beep(stop: element bool) -> (err: error)

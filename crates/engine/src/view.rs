@@ -1282,14 +1282,22 @@ fn entry_of(name: &str, file: &str, drawn: bool, nodes: Option<u64>, codes: &[Co
     entry
 }
 
-/// The inputs of `function` with no default, as `check` declared them; none when it did not declare it.
+/// The inputs of `function` with no default, as `check` declared them, its element parameters left out: run directly, each is an
+/// element of its own (spec 10.1); none when it did not declare it.
 fn needs(loaded: &Loaded, files: &HashMap<&str, usize>, function: &Function) -> Vec<String> {
     let Some(checked) = loaded.checked.as_ref() else { return Vec::new() };
     let library =
         files.get(function.shown.as_str()).and_then(|index| checked.files.get(*index)).and_then(|file| checked.libraries.get(file.library as usize));
     let declared = function.name.rsplit('.').next().and_then(|name| loaded.names.find(name)).and_then(|name| library?.functions.get(&name));
     declared
-        .map(|declared| declared.params.iter().filter(|param| !param.has_default).map(|param| loaded.names.resolve(param.name).to_owned()).collect())
+        .map(|declared| {
+            declared
+                .params
+                .iter()
+                .filter(|param| !param.has_default && !param.element)
+                .map(|param| loaded.names.resolve(param.name).to_owned())
+                .collect()
+        })
         .unwrap_or_default()
 }
 

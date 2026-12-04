@@ -136,7 +136,7 @@ impl<'f> Walk<'_, '_, 'f> {
         };
         let (origin, order) = match holder {
             Holder::Function => {
-                for (param, port) in self.function.signature.params.iter().zip(self.inputs) {
+                for (param, port) in self.function.signature.params.iter().filter(|param| !param.element).zip(self.inputs) {
                     arg(&mut scope, param.id, port.ty, self.names_of(param.id, Some(param.name)), &mut args);
                 }
                 (self.function.id, self.orders_of(self.function.id, true)?)
@@ -713,12 +713,24 @@ impl<'f> Walk<'_, '_, 'f> {
     fn function_call(&mut self, call: &'f Call, bound: &ResolvedCall, library: u32, name: Name, scope: &Scope) -> Result<Built, LowerError> {
         let function = self.lowering.function_id(library, name, self.file)?;
         let (ports, outputs) = self.lowering.signature(function).cloned().ok_or_else(|| self.bug("a function with no signature"))?;
-        let external = self.lowering.declared(library, name).is_some_and(|declared| declared.external);
+        let declared = self.lowering.declared(library, name).ok_or_else(|| self.bug("a call of a function that is not declared"))?;
+        let (external, passed): (bool, Vec<bool>) = (declared.external, declared.params.iter().map(|param| param.element).collect());
         let mut inputs = Vec::with_capacity(ports.len());
         let mut variadic = None;
-        let by_position = wired(call, bound, ports.len());
-        for (position, port) in ports.iter().enumerate() {
+        let mut statics = Vec::new();
+        let by_position = wired(call, bound, passed.len());
+        let mut ports_left = ports.iter();
+        for (position, is_element) in passed.iter().enumerate() {
             let wired = by_position.get(position).cloned().unwrap_or_default();
+            if *is_element {
+                // The element of the caller: one of its panel, or an element parameter that it passes on (10.1).
+                let Some(Operand::Path(path)) = wired.first() else { return Err(self.bug("an element argument that is no path")) };
+                let Meaning::Element(item) = self.file.resolved.of(path.id) else { return Err(self.bug("an element argument of no element")) };
+                let element = self.element_ids.get(&item).copied().ok_or_else(|| self.bug("an element of no panel"))?;
+                statics.push(Static::Element(element));
+                continue;
+            }
+            let Some(port) = ports_left.next() else { return Err(self.bug("a call with more inputs than its function")) };
             if port.variadic {
                 let start = index_u32(inputs.len());
                 for value in &wired {
@@ -736,7 +748,7 @@ impl<'f> Walk<'_, '_, 'f> {
             }
         }
         if !external {
-            return Ok(Built { kind: NodeKind::Call { function, variadic }, inputs, skip: Skip::Runs, outputs: None });
+            return Ok(Built { kind: NodeKind::Call { function, variadic, statics }, inputs, skip: Skip::Runs, outputs: None });
         }
         let always = self.lowering.checked.libraries.get(library as usize).is_some_and(|library| library.always.contains(&name));
         let input_names: Vec<Name> = ports.iter().map(|port| port.name).collect();

@@ -683,16 +683,34 @@ impl<'a> Parser<'a, '_> {
         let start = self.start()?;
         let (name, _) = self.name("the name of a parameter")?;
         self.expect(T::Colon, "`:`")?;
-        let ty = self.type_expr()?;
+        let (ty, element) = self.param_type()?;
         let mut default = None;
         let mut variadic = false;
-        if self.eat(T::Equals)? {
-            default = Some(self.constant()?);
-        } else if self.eat(T::Ellipsis)? {
-            variadic = true;
+        // An element parameter has neither (14.2): what follows it is then unexpected.
+        if !element {
+            if self.eat(T::Equals)? {
+                default = Some(self.constant()?);
+            } else if self.eat(T::Ellipsis)? {
+                variadic = true;
+            }
         }
         let id = self.place(start);
-        Ok(Param { id, comments: Attached::default(), name, ty, default, variadic })
+        Ok(Param { id, comments: Attached::default(), name, ty, default, variadic, element })
+    }
+
+    /// The type of a parameter, and whether it is `element T` (10.1): the contextual word `element` with a type after it.
+    /// Alone, or before `.`, `<` or the end of the parameter, `element` is the name of a type (14.1).
+    fn param_type(&mut self) -> Parse<(TypeExpr, bool)> {
+        let Some(Token { kind: T::Name(word), span }) = self.peek()? else { return Ok((self.type_expr()?, false)) };
+        if self.resolve(word) != "element" {
+            return Ok((self.type_expr()?, false));
+        }
+        self.bump();
+        if matches!(self.peek_kind()?, Some(T::Name(_) | T::LeftBracket | T::Keyword(K::Struct | K::Enum | K::Fn))) {
+            return Ok((self.type_expr()?, true));
+        }
+        let path = self.path_from(word, span.start)?;
+        Ok((TypeExpr::Named(self.named_type(path, span.start)?), false))
     }
 
     /// `constant`: a path, a call and a struct construction read as in a statement, and `check` says which are constants (R-21).

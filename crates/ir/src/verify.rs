@@ -17,7 +17,8 @@ pub struct Violation {
 
 /// Every violation of the invariants of `docs/ir.md`, section 7, in the order found.
 pub fn verify(program: &Program) -> Vec<Violation> {
-    let mut checker = Checker { program, violations: Vec::new(), function: None, holds: Holds::default() };
+    let passed = program.functions.iter().map(element_parameter_types).collect();
+    let mut checker = Checker { program, violations: Vec::new(), function: None, holds: Holds::default(), passed };
     if program.version != VERSION {
         checker.say(format!("version {} where this crate makes {VERSION}", program.version));
     }
@@ -34,6 +35,24 @@ struct Checker<'p> {
     violations: Vec<Violation>,
     function: Option<u32>,
     holds: Holds,
+    /// The types of the element parameters of each function, by its id and their place: found once, whatever the number of calls.
+    passed: Vec<Vec<Option<TyId>>>,
+}
+
+/// How many element parameters a function has (spec 10.1).
+fn element_parameters(function: &Function) -> usize {
+    function.elements.iter().filter(|element| element.passed.is_some()).count()
+}
+
+/// The types of the element parameters of a function, by their place.
+fn element_parameter_types(function: &Function) -> Vec<Option<TyId>> {
+    let mut types = vec![None; element_parameters(function)];
+    for element in &function.elements {
+        if let Some(slot) = element.passed.and_then(|place| types.get_mut(place as usize)) {
+            *slot = element.ty;
+        }
+    }
+    types
 }
 
 /// What a use may name, in the region it is read in.
@@ -237,9 +256,17 @@ impl Checker<'_> {
                 self.constant(default, "a port");
             }
         }
+        let passed = element_parameters(function);
+        let mut seen = vec![false; passed];
         for element in &function.elements {
             if let Some(ty) = element.ty {
                 self.known_ty(ty, "an element");
+            }
+            // An element parameter has a place among them, and no kind and no port: those of the caller's element count.
+            let misplaced = element.passed.is_some_and(|place| place as usize >= passed);
+            let twice = element.passed.and_then(|place| seen.get_mut(place as usize)).is_some_and(|seen| std::mem::replace(seen, true));
+            if misplaced || twice || (element.passed.is_some() && (element.port.is_some() || element.kind.is_some())) {
+                self.say("an element parameter out of place".to_owned());
             }
             let port_exists = match element.port {
                 Some(PortOf::Input(input)) => (input as usize) < function.inputs.len(),
@@ -424,11 +451,37 @@ impl Checker<'_> {
                     self.say("a construction with other than one output".to_owned());
                 }
             }
-            NodeKind::Call { function: callee, variadic } | NodeKind::Native { function: callee, variadic } => {
-                let Some(callee) = self.program.functions.get(callee.0 as usize) else {
+            NodeKind::Call { function: callee, variadic, .. } | NodeKind::Native { function: callee, variadic } => {
+                let callee_id = callee.0 as usize;
+                let Some(callee) = self.program.functions.get(callee_id) else {
                     self.say(format!("a call of function {}, which does not exist", callee.0));
                     return;
                 };
+                let statics: &[Static] = match &node.kind {
+                    NodeKind::Call { statics, .. } => statics,
+                    _ => &[],
+                };
+                let passed = self.passed.get(callee_id).map_or(0, Vec::len);
+                if statics.len() != passed {
+                    self.say(format!("a call that passes {} elements to a function of {passed} element parameters", statics.len()));
+                }
+                for (place, item) in statics.iter().enumerate() {
+                    let given = match item {
+                        Static::Element(element) => function.elements.get(element.0 as usize),
+                        _ => None,
+                    };
+                    let Some(given) = given else {
+                        self.say("a call that passes what is no element of its function".to_owned());
+                        continue;
+                    };
+                    // The element passed has exactly the type of the parameter (spec 10.1).
+                    let wanted = self.passed.get(callee_id).and_then(|types| types.get(place)).copied().flatten();
+                    if let (Some(given), Some(wanted)) = (given.ty, wanted)
+                        && !self.same(given, wanted)
+                    {
+                        self.say("a call that passes an element of another type than its element parameter".to_owned());
+                    }
+                }
                 let mut expected = Vec::new();
                 for port in &callee.inputs {
                     match (port.variadic, variadic) {

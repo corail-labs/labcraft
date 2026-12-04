@@ -1,0 +1,10 @@
+labcraft 1
+
+/// Gives `wait_for` a name that is neither an element nor a value.
+fn waits() -> (reads: i32) {
+    reads = wait_for(stop: stop_button)
+}
+
+panel {
+    control stop: button
+}

@@ -64,7 +64,7 @@ pub fn extract(
         fragment::clip(&edit, judge, nodes, "moved into a function")?;
     let function = edit.body_function()?.clone();
     let frame: BodyPath = outer.first().map(|loc| loc.body.clone()).unwrap_or_default();
-    refuse_panel(&edit, &function, &held)?;
+    refuse_panel(&edit, judge, &function, &held)?;
 
     // What enters: each value read from outside, as the frame sees it, with its type.
     let mut values: HashMap<Name, Vec<Value>> = HashMap::new();
@@ -228,7 +228,7 @@ fn refuse_taken(edit: &Edit, judge: &dyn Judge, path: &str, name: &str) -> Resul
 }
 
 /// A node that reads or writes a panel element stays with its call (spec 8.2, Q-24).
-fn refuse_panel(edit: &Edit, function: &labcraft_graph::Function, held: &HashSet<Loc>) -> Result<(), EditError> {
+fn refuse_panel(edit: &Edit, judge: &dyn Judge, function: &labcraft_graph::Function, held: &HashSet<Loc>) -> Result<(), EditError> {
     for loc in held {
         let Some(statement) = scope::statement(function, loc) else { continue };
         let call = match &statement.kind {
@@ -240,6 +240,15 @@ fn refuse_panel(edit: &Edit, function: &labcraft_graph::Function, held: &HashSet
             return Err(EditError::invalid(
                 "nodes",
                 "a node that reads or writes a panel element stays with the function of its panel: the elements belong to their call (spec 8.2)",
+            ));
+        }
+        // A call that passes an element passes one of this panel, which the new function would not have (spec 10.1).
+        if let crate::Lookup::Found(callable) = judge.callable(&edit.path, &crate::wire::edit_node_text(edit, call))
+            && callable.inputs.iter().any(|input| input.element)
+        {
+            return Err(EditError::invalid(
+                "nodes",
+                "a call that passes an element of the panel stays with the function of its panel: the elements belong to their call (spec 8.2, 10.1)",
             ));
         }
     }

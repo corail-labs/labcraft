@@ -455,7 +455,7 @@ impl<'a> Writer<'a> {
 
     fn param(&mut self, param: &Param, flat: bool) {
         self.name(param.name);
-        self.push(": ");
+        self.push(if param.element { ": element " } else { ": " });
         self.type_expr(&param.ty, 1, flat);
         if let Some(default) = &param.default {
             self.push(" = ");

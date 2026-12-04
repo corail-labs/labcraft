@@ -1,0 +1,28 @@
+{
+  "how": "Scenario 5 of acceptance-0.6.0, point 5. Run directly, `wait_for` has no caller: its element parameter `stop` is an element of its own that exists only live, with the default value of `bool`, false, and `set` sets it as any other element (spec 10.1, 7.2; cli.md 6.4). It is no `button`, so it holds the value set until something changes it (cli.md 6.4). Each iteration of the `loop` waits 100 ms before its read, so the reads are at 100, 200 and 300 ms (spec 6.3, 8): false, false, then true, since the setting applies at 250 ms. The read at 300 ms ends the loop after three `next n = m` from `carry n = 0`, so `reads` is 3 (spec 6.2, 6.3). The run ends at 300 ms; nothing opens a resource; the setting applies at 250 ms, by `set` (commands.md 7, `panel`).",
+  "status": "ok",
+  "outputs": [
+    {
+      "name": "reads",
+      "type": "i32",
+      "value": 3
+    }
+  ],
+  "clock": {
+    "simulated_ms": 300.0
+  },
+  "resources": {
+    "opened": 0,
+    "open": [],
+    "leaked": []
+  },
+  "panel": [
+    {
+      "element": "stop",
+      "value": true,
+      "at_ms": 250.0,
+      "by": "set",
+      "applied": true
+    }
+  ]
+}

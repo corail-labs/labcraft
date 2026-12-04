@@ -1,0 +1,6 @@
+labcraft 1
+
+/// Takes `wait_for` as a value, which `core.call` could not give an element.
+fn refers() -> (f: fn() -> (i32)) {
+    f = wait_for
+}

@@ -1615,3 +1615,90 @@ fn a_default_true_is_the_state_of_the_button_at_the_start() {
     // Not held down at the start, so the release counts nothing.
     assert_eq!(seen(", mode: released"), ["true", "false", "false"], "released: the press is read once");
 }
+
+// Element parameters (spec 10.1): the element of the top is reached through any depth of calls.
+
+const WAIT_FOR: &str = "labcraft 1\n\nuse core\nuse time\nuse ui\n\nfn wait_for(stop: element bool) -> (reads: i32) {\n    reads = loop carry n = 0 {\n        m = core.add(n, 1)\n        waited = time.wait(100 ms)\n        pressed = ui.get(stop, after: waited)\n        next n = m\n        until pressed\n    }\n}\n";
+const MIDDLE: &str = "labcraft 1\n\nfn middle(halt: element bool) -> (reads: i32) {\n    reads = inner(stop: halt)\n}\n";
+const INNER: &str = "labcraft 1\n\nuse core\nuse time\nuse ui\n\nfn inner(stop: element bool) -> (reads: i32) {\n    reads = loop carry n = 0 {\n        m = core.add(n, 1)\n        waited = time.wait(100 ms)\n        pressed = ui.get(stop, after: waited)\n        next n = m\n        until pressed\n    }\n}\n";
+const TOP: &str = "labcraft 1\n\nfn top() -> (reads: i32) {\n    reads = middle(halt: press)\n}\n\npanel {\n    control press: button\n}\n";
+
+/// The `set` events the run told: frame, element, time in ms and what set it.
+#[derive(Default)]
+struct Sets(Vec<SetSeen>);
+
+type SetSeen = (u64, u32, i64, SetBy);
+
+impl Observer for Sets {
+    fn set(&mut self, at: i64, frame: u64, element: ElementId, _: &Value, by: SetBy, _: &dyn crate::json::Describe) {
+        self.0.push((frame, element.0, at / MS, by));
+    }
+}
+
+fn run_sets(files: &[(&str, &str)], settings: Settings) -> (RunEnd, Vec<SetSeen>, Interner) {
+    let mut names = Interner::new();
+    let checked = checked(files, &mut names);
+    let start = checked.files.iter().position(|file| file.shown == files[0].0).unwrap();
+    let program = lower_for_run(&checked, start, &mut names).unwrap();
+    let mut sets = Sets::default();
+    let run = Run { program: &program, names: &names, files: &checked.files, natives: &[], inputs: vec![], settings, context: Context::default() };
+    let end = run_observed(run, &mut sets);
+    (end, sets.0, names)
+}
+
+fn run_observed(run_it: Run<'_>, sets: &mut Sets) -> RunEnd {
+    run(run_it, &mut Still, sets)
+}
+
+#[test]
+fn a_press_passed_through_three_levels_is_seen_by_the_innermost_and_traced_at_the_top() {
+    let settings = Settings {
+        panel: vec![PanelSetting { element: ElementId(0), value: Value::Bool(true), at: 250 * MS, by: SetBy::Set }],
+        ..Settings::default()
+    };
+    let (end, sets, _) = run_sets(&[("top.lcf", TOP), ("middle.lcf", MIDDLE), ("inner.lcf", INNER)], settings);
+    assert_eq!(end.status, Status::Ok);
+    // Reads at 100, 200 and 300 ms; the press at 250 ms is the third read's, as for a switch in the loop above.
+    assert_eq!(end.clock, 300 * MS);
+    assert!(matches!(end.outputs[0], Value::I32(3)), "{:?}", end.outputs);
+    // Frame 0 is the top and element 0 its `press`: the trace names where the element lives, not the frame that reads it.
+    assert_eq!(sets, [(0, 0, 250, SetBy::Set)]);
+}
+
+#[test]
+fn a_function_with_an_element_parameter_run_directly_takes_a_set_on_its_own_element() {
+    let settings = Settings {
+        panel: vec![PanelSetting { element: ElementId(0), value: Value::Bool(true), at: 250 * MS, by: SetBy::Set }],
+        ..Settings::default()
+    };
+    let (end, sets, _) = run_sets(&[("wait_for.lcf", WAIT_FOR)], settings);
+    assert_eq!(end.status, Status::Ok);
+    assert_eq!(end.clock, 300 * MS);
+    assert!(matches!(end.outputs[0], Value::I32(3)), "{:?}", end.outputs);
+    assert!(end.panel[0].applied);
+    assert_eq!(sets, [(0, 0, 250, SetBy::Set)]);
+}
+
+#[test]
+fn a_write_of_an_element_parameter_two_levels_down_is_traced_at_the_top() {
+    let writer = "labcraft 1\n\nuse ui\n\nfn writer(lamp: element bool) -> (done: bool) {\n    done = ui.set(lamp, true)\n}\n";
+    let relay = "labcraft 1\n\nfn relay(lamp: element bool) -> (done: bool) {\n    done = writer(lamp: lamp)\n}\n";
+    let top = "labcraft 1\n\nuse ui\n\nfn top() -> (on: bool) {\n    done = relay(lamp: light)\n    on = ui.get(light, after: done)\n}\n\npanel {\n    indicator light: led\n}\n";
+    let (end, sets, _) = run_sets(&[("top.lcf", top), ("relay.lcf", relay), ("writer.lcf", writer)], Settings::default());
+    assert_eq!(end.status, Status::Ok);
+    assert!(matches!(end.outputs[0], Value::Bool(true)), "{:?}", end.outputs);
+    assert_eq!(sets, [(0, 0, 0, SetBy::Program)]);
+}
+
+/// A callee with an element of its own writes the second element of its caller: each write goes to its own element, by its place
+/// (spec 10.1). The caller's elements are `first` (0) and `second` (1) in the order of its panel; the callee's own `mine` is its 0.
+#[test]
+fn an_element_passed_from_a_second_place_beside_an_element_of_the_callee() {
+    let writer = "labcraft 1\n\nuse ui\n\nfn writer(lamp: element bool) -> (done: bool) {\n    own = ui.set(mine, true)\n    done = ui.set(lamp, true, after: own)\n}\n\npanel {\n    indicator mine: led\n}\n";
+    let top = "labcraft 1\n\nuse ui\n\nfn top() -> (a: bool, b: bool) {\n    done = writer(lamp: second)\n    a = ui.get(first, after: done)\n    b = ui.get(second, after: done)\n}\n\npanel {\n    indicator first: led(default: false)\n    indicator second: led\n}\n";
+    let (end, sets, _) = run_sets(&[("top.lcf", top), ("writer.lcf", writer)], Settings::default());
+    assert_eq!(end.status, Status::Ok);
+    assert!(matches!(end.outputs.as_slice(), [Value::Bool(false), Value::Bool(true)]), "{:?}", end.outputs);
+    // The callee's own element in its frame (1), then the caller's second element in the frame of the run (0).
+    assert_eq!(sets, [(1, 0, 0, SetBy::Program), (0, 1, 0, SetBy::Program)]);
+}

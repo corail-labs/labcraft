@@ -17,7 +17,7 @@ impl Libraries for Nothing {
 }
 
 fn input(name: &str, required: bool) -> Input {
-    Input { name: name.to_owned(), required, variadic: false, named_only: false }
+    Input { name: name.to_owned(), required, variadic: false, named_only: false, element: false }
 }
 
 /// Signatures from a table, as the documents give them (spec A.1, 5.4), and the errors of the real check, which knows
@@ -44,10 +44,15 @@ impl Judge for Table {
             "string.format" => function(Some("string"), vec![input("template", true), input("values", false)], &["text"]),
             "string.concat" => function(
                 Some("string"),
-                vec![input("first", true), Input { name: "parts".to_owned(), required: false, variadic: true, named_only: false }],
+                vec![input("first", true), Input { name: "parts".to_owned(), required: false, variadic: true, named_only: false, element: false }],
                 &["text"],
             ),
             "g" => function(None, vec![input("a", true), input("b", false)], &["r"]),
+            "wait_for" => function(
+                None,
+                vec![Input { name: "stop".to_owned(), required: true, variadic: false, named_only: false, element: true }, input("n", false)],
+                &["reads"],
+            ),
             "Point" => Lookup::Found(Callable {
                 kind: Kind::Struct,
                 library: None,

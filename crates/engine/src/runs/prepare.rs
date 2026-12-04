@@ -902,7 +902,8 @@ fn judge_signature(
     };
     let definitions = definitions_of(checked);
     let converter = Converter { types: Types { table: &checked.types, definitions: &definitions, names, viewer: library.id }, max_nesting };
-    let inputs: Vec<&str> = declared.params.iter().map(|param| names.resolve(param.name)).collect();
+    // An element parameter is no input: run directly, it is an element of its own (spec 10.1).
+    let inputs: Vec<&str> = declared.params.iter().filter(|param| !param.element).map(|param| names.resolve(param.name)).collect();
     let at = |arg: Option<&Arg>, fallback: Option<Span>| match arg.and_then(|arg| arg.at.as_ref()) {
         Some((file, span)) => (file.clone(), Some(*span)),
         None => (file_shown.to_owned(), fallback),
@@ -917,7 +918,8 @@ fn judge_signature(
             problems.push(diagnostic("LC8102", &message, &file, span, near));
         }
     }
-    for (index, (param, name)) in declared.params.iter().zip(&inputs).enumerate() {
+    for (index, param) in declared.params.iter().enumerate().filter(|(_, param)| !param.element) {
+        let name = names.resolve(param.name);
         let arg = arguments.get(name);
         let problem = if converter.holds_opaque(param.ty) {
             Some(Problem { code: "LC8107", message: OPAQUE.to_owned() })

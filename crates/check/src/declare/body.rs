@@ -55,6 +55,10 @@ struct Callable {
     generics: Option<usize>,
     /// Its signature has an error of its own, and a call says nothing more about it.
     faulty: bool,
+    /// A function written in LabCraft, whose element parameters take an element of the caller (10.1), not a primitive.
+    written: bool,
+    /// A function written in LabCraft with an element parameter, which cannot be a value (10.1): said once, for every reference.
+    passes_elements: bool,
 }
 
 impl Callable {
@@ -72,12 +76,18 @@ impl Callable {
             }
         }
         let params = params.into_iter().map(|(name, kind, _, _)| (name, kind)).collect();
-        Callable { params, by_name, required, variadic, outputs, open, generics, faulty }
+        Callable { params, by_name, required, variadic, outputs, open, generics, faulty, written: false, passes_elements: false }
     }
 
     fn of_function(function: &DeclaredFunction) -> Self {
-        let params = function.params.iter().map(|param| (param.name, ParamKind::Value, param.has_default, param.variadic)).collect();
-        Callable::new(params, Some(function.outputs.len()), false, if function.generic { None } else { Some(0) }, function.faulty)
+        let params = function
+            .params
+            .iter()
+            .map(|param| (param.name, if param.element { ParamKind::Element } else { ParamKind::Value }, param.has_default, param.variadic))
+            .collect();
+        let generics = if function.generic { None } else { Some(0) };
+        let passes_elements = function.params.iter().any(|param| param.element);
+        Callable { written: true, passes_elements, ..Callable::new(params, Some(function.outputs.len()), false, generics, function.faulty) }
     }
 }
 
@@ -653,9 +663,9 @@ impl<'p, 'w, 'a> Walker<'p, 'w, 'a> {
             self.say_with(Code::Lc2014, message, id, vec![related], Vec::new());
         } else if let Some(element) = self.live.get(&name).copied() {
             let text = self.text(name);
-            let related = vec![self.here(format!("the panel element `{text}` is declared here"), element)];
+            let related = vec![self.here(format!("the element `{text}` is declared here"), element)];
             let message = format!(
-                "a value cannot bear the name `{text}`: this function has a panel element of that name, neither an input nor an output (R-1)"
+                "a value cannot bear the name `{text}`: this function has an element of that name, an element parameter or an element of its panel that is neither an input nor an output (R-1, 10.1)"
             );
             self.say_with(Code::Lc2014, message, id, related, Vec::new());
         }
@@ -808,11 +818,21 @@ impl<'p, 'w, 'a> Walker<'p, 'w, 'a> {
     fn declare_signature(&mut self, signature: &'a Signature) {
         let mut own: HashSet<Name> = HashSet::with_capacity(signature.params.len() + signature.outputs.len());
         for param in &signature.params {
-            if own.insert(param.name) {
+            if param.element {
+                // Before the items of the panel: it names the parameter, and an item of its name has its `LC5001` (10.1).
+                self.elements.entry(param.name).or_insert(param.id);
+                self.live.entry(param.name).or_insert(param.id);
+            } else if own.insert(param.name) {
                 self.values.insert(param.name, Value { id: param.id, body: SIGNATURE_BODY, carry: false });
             }
         }
         for output in &signature.outputs {
+            if let Some(element) = self.elements.get(&output.name).copied() {
+                let text = self.text(output.name);
+                let related = vec![self.here(format!("the element parameter `{text}` is declared here"), element)];
+                let message = format!("an output cannot bear the name `{text}`: it is the name of an element parameter of this function (R-1, 10.1)");
+                self.say_with(Code::Lc2014, message, output.id, related, Vec::new());
+            }
             if self.outputs.insert(output.name, output.id).is_none() && own.insert(output.name) {
                 self.values.insert(output.name, Value { id: output.id, body: SIGNATURE_BODY, carry: false });
             }
@@ -1245,6 +1265,23 @@ impl<'p, 'w, 'a> Walker<'p, 'w, 'a> {
         }
     }
 
+    /// `LC5023`: a function with an element parameter referenced as a value (10.1), with that parameter in `related`.
+    fn judge_reference(&mut self, callable: &Callable, meaning: Meaning, id: Id) {
+        if callable.passes_elements {
+            let message = "a function with an element parameter cannot be a value: `core.call` has no element of the panel to give it (10.1)";
+            let related = match meaning {
+                Meaning::Function { library, name } => self
+                    .context
+                    .declared
+                    .get(library as usize)
+                    .and_then(|source| source.functions.get(&name))
+                    .and_then(|function| function.element_parameter.clone()),
+                _ => None,
+            };
+            self.say_with(Code::Lc5023, message.to_owned(), id, related.into_iter().collect(), Vec::new());
+        }
+    }
+
     /// A value first, so a value can bear the name of a function; then a function reference, or a variant.
     fn value_path(&mut self, path: &'a Path) {
         if let Some(value) = self.read(path.first) {
@@ -1255,7 +1292,11 @@ impl<'p, 'w, 'a> Walker<'p, 'w, 'a> {
         let unknown =
             |path: &Path| format!("unknown value `{}`: nothing in this body, its signature or its library has this name", path_text(path, names));
         match self.find_named(path) {
-            Named::Function(meaning, _) | Named::Variant(meaning) => self.resolved.set(path.id, meaning),
+            Named::Function(meaning, callable) => {
+                self.judge_reference(&callable, meaning, path.id);
+                self.resolved.set(path.id, meaning);
+            }
+            Named::Variant(meaning) => self.resolved.set(path.id, meaning),
             Named::NoVariant(ty) => {
                 let text = path_text(path, names);
                 self.say(Code::Lc2007, format!("unknown variant `{text}`: `{ty}` has no such variant"), path.id);
@@ -1288,7 +1329,10 @@ impl<'p, 'w, 'a> Walker<'p, 'w, 'a> {
                         return;
                     }
                     match self.find_in(self.scope.library, *name, Named::Unknown) {
-                        Named::Function(Meaning::Function { library, name }, _) => self.resolved.set(id, Meaning::ArrayOfFunction { library, name }),
+                        Named::Function(Meaning::Function { library, name }, callable) => {
+                            self.judge_reference(&callable, Meaning::Function { library, name }, id);
+                            self.resolved.set(id, Meaning::ArrayOfFunction { library, name });
+                        }
                         Named::AlreadySaid => {}
                         _ => {
                             let text = self.text(*name);
@@ -1366,7 +1410,8 @@ impl<'p, 'w, 'a> Walker<'p, 'w, 'a> {
                     return;
                 }
                 UnitTerm::Named { name, exponent: None } => match self.find_in(self.scope.library, *name, Named::Unknown) {
-                    Named::Function(Meaning::Function { library, name }, _) => {
+                    Named::Function(Meaning::Function { library, name }, callable) => {
+                        self.judge_reference(&callable, Meaning::Function { library, name }, id);
                         self.resolved.set(id, Meaning::ArrayOfFunction { library, name });
                         return;
                     }
@@ -1382,7 +1427,11 @@ impl<'p, 'w, 'a> Walker<'p, 'w, 'a> {
     fn constant_path(&mut self, path: &'a Path) {
         let names = self.names();
         match self.find_named(path) {
-            Named::Function(meaning, _) | Named::Variant(meaning) => self.resolved.set(path.id, meaning),
+            Named::Function(meaning, callable) => {
+                self.judge_reference(&callable, meaning, path.id);
+                self.resolved.set(path.id, meaning);
+            }
+            Named::Variant(meaning) => self.resolved.set(path.id, meaning),
             Named::NoVariant(ty) => {
                 let text = path_text(path, names);
                 self.say(Code::Lc2007, format!("unknown variant `{text}`: `{ty}` has no such variant"), path.id);
@@ -1770,10 +1819,30 @@ impl<'p, 'w, 'a> Walker<'p, 'w, 'a> {
                 Operand::Path(path) => self.resolved.set(path.id, Meaning::Category),
                 other => self.say(Code::Lc3001, "this parameter takes an error category, such as `io.timeout`".to_owned(), other.id()),
             },
+            ParamKind::Element if callable.written => self.element_argument(value),
             ParamKind::Element => match value {
                 Operand::Path(path) => self.panel_element(path),
                 other => self.say(Code::Lc3001, "this parameter takes the name of a panel element".to_owned(), other.id()),
             },
+        }
+    }
+
+    /// The argument of an element parameter (10.1): an element of this function, by its name even if a value has it (R-1). A value,
+    /// or a field of one, is resolved as a value, so that pass 4, which says what is wrong with the argument (`LC5023`, `LC2010`), gives
+    /// its wire.
+    fn element_argument(&mut self, value: &'a Operand) {
+        match value {
+            Operand::Path(path) if path.rest.is_empty() && self.elements.contains_key(&path.first) => self.panel_element(path),
+            Operand::Path(path) => {
+                if let Some(value) = self.read(path.first) {
+                    self.resolved.set(path.id, Meaning::Value(value.id));
+                } else if let Named::Function(meaning, _) | Named::Variant(meaning) = self.find_named(path) {
+                    self.resolved.set(path.id, meaning);
+                }
+            }
+            Operand::Hole(id) => self.hole(*id),
+            // A literal: what it holds is read as anywhere else.
+            other => self.value_operand(other),
         }
     }
 

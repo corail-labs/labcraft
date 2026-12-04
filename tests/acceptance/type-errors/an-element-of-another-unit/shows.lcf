@@ -1,0 +1,10 @@
+labcraft 1
+
+/// Gives `show` an element of milliamperes where it takes one of amperes.
+fn shows() -> (shown: f64[A]) {
+    shown = show(trend: current)
+}
+
+panel {
+    indicator current: numeric(default: 0.0 mA)
+}

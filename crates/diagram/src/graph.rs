@@ -60,6 +60,9 @@ pub struct Terminal {
     /// The text of the pill of the wire that reaches it (a field, a conversion): it stands left of the input, as an
     /// inline constant does (notation 3.2).
     pub pill: Option<String>,
+    /// The name of the element of the caller that the argument of an element parameter names (spec 10.1): a tag a little
+    /// before the input, wired to it (notation 3.1). No wire of a value reaches it.
+    pub element: Option<String>,
     /// Its exact type as the language writes it (`f64[V]`, `visa.Session`), for its tooltip (notation 4.1).
     pub ty_text: String,
     /// The default of a parameter that no argument wires, as the text writes it, for its tooltip (notation 3.2).
@@ -213,6 +216,9 @@ pub enum Edge {
     Range,
     /// An outer value read inside, where its wire crosses the edge.
     Notch,
+    /// An element parameter of the function (spec 10.1): the mark of an element, and no wire, since its `ui.get` and
+    /// `ui.set` nodes name it on their face (notation 3.1).
+    Element,
     /// A value that the pattern of an arm binds.
     Bound,
     /// `collect value`: `[•]`.
@@ -1187,6 +1193,7 @@ impl<'a> Builder<'a> {
             ignored,
             reads: Vec::new(),
             pill: None,
+            element: None,
             ty_text: self.own_id.map_or_else(String::new, |own| self.types().display(ty, own, self.names)),
             default: None,
             traced: None,
@@ -1318,6 +1325,7 @@ impl<'a> Builder<'a> {
                         .map(|(position, param)| Param {
                             name: self.text(param.name),
                             is_wire: true,
+                            element: param.element,
                             ty: Some(param.ty),
                             family: None,
                             variadic: param.variadic,
@@ -1409,6 +1417,7 @@ impl<'a> Builder<'a> {
                         .map(|param| Param {
                             name: param.name.to_owned(),
                             is_wire: param.kind == ParamKind::Value,
+                            element: false,
                             ty: None,
                             family: Some(primitive_family(param.ty)),
                             variadic: param.variadic,
@@ -1468,6 +1477,7 @@ impl<'a> Builder<'a> {
                     .map(|(index, &ty)| Param {
                         name: index.to_string(),
                         is_wire: true,
+                        element: false,
                         ty: Some(ty),
                         family: None,
                         variadic: false,
@@ -1521,6 +1531,9 @@ impl<'a> Builder<'a> {
             };
             if param.is_wire {
                 let mut input = self.input(param.name.clone(), operand, param.ty);
+                if param.element {
+                    self.element_argument(&mut input, operand);
+                }
                 if let (true, Some(text)) = (param.fixed, &param.ty_text) {
                     input.ty_text.clone_from(text);
                 }
@@ -1622,6 +1635,17 @@ impl<'a> Builder<'a> {
         inputs
     }
 
+    /// The argument of an element parameter (spec 10.1): the tag of the element that it names. A value or a constant there
+    /// has its diagnostic, and is drawn as it is written.
+    fn element_argument(&self, input: &mut Terminal, operand: &Operand) {
+        if let Operand::Path(path) = operand
+            && matches!(self.resolved().of(path.id), Meaning::Element(_))
+        {
+            input.element = Some(cut_text(&path_text(path, self.names)).into_owned());
+        }
+        input.expects = Expects::Never(ELEMENT);
+    }
+
     /// An argument that no parameter of the callee names, nor a field of its template: what `core.call` passes, one too
     /// many, one of an unknown name or of an unknown callee, a second one of a name. Drawn where the call gives it, it takes
     /// no wire.
@@ -1661,6 +1685,9 @@ impl<'a> Builder<'a> {
             Some(_) => Expects::Any,
         };
         terminal.default.clone_from(&param.default);
+        if param.element {
+            terminal.expects = Expects::Never(ELEMENT);
+        }
         terminal
     }
 
@@ -1815,6 +1842,8 @@ impl<'a> Builder<'a> {
 struct Param {
     name: String,
     is_wire: bool,
+    /// An element parameter (spec 10.1): its terminal takes the tag of an element, never a wire.
+    element: bool,
     ty: Option<TyId>,
     family: Option<Family>,
     variadic: bool,
@@ -1827,6 +1856,9 @@ struct Param {
     takes: Option<Expects>,
     default: Option<String>,
 }
+
+/// What the terminal of an element parameter says to a wire (spec 10.1).
+const ELEMENT: &str = "an element parameter takes an element of the panel, written by its name, not a wire (10.1)";
 
 /// What a port whose name the drawing cut says: no command can name it (commands.md 9.2).
 const TOO_LONG: &str = "its name is longer than the drawing shows, so no command names it: it takes no wire";

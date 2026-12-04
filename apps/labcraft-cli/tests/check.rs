@@ -565,7 +565,7 @@ fn places(related: &Value) -> Value {
 fn the_programs_of_scenario_2_give_their_one_diagnostic() {
     let root = repository().join("tests/acceptance/type-errors");
     let cases: Vec<PathBuf> = fs::read_dir(&root).unwrap().map(|entry| entry.unwrap().path()).filter(|path| path.is_dir()).collect();
-    assert_eq!(cases.len(), 12);
+    assert_eq!(cases.len(), 19);
     for case in cases {
         let name = case.file_name().unwrap().to_str().unwrap().to_owned();
         let expected: Value = serde_json::from_slice(&fs::read(case.join("expected.json")).unwrap()).unwrap();
@@ -592,7 +592,7 @@ fn the_programs_of_scenario_2_give_their_one_diagnostic() {
 }
 
 /// "Each code marked `S2` in `docs/cli.md` has one case" (`tests/acceptance/README.md`); the other cases are those of the kinds
-/// of the panel, one per code too.
+/// of the panel, one per code too, and those of the element parameters, several for one code (scenario 5 of 0.6.0).
 #[test]
 fn each_code_marked_s2_has_one_case() {
     let root = repository();
@@ -605,6 +605,10 @@ fn each_code_marked_s2_has_one_case() {
         if path.is_dir() {
             let expected: Value = serde_json::from_slice(&fs::read(path.join("expected.json")).unwrap()).unwrap();
             let code = expected["diagnostics"][0]["code"].as_str().unwrap().to_owned();
+            let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+            if name.starts_with("an-element-") || name == "a-function-with-an-element-parameter-as-a-value" {
+                continue;
+            }
             assert!(cases.insert(code), "{}", path.display());
         }
     }

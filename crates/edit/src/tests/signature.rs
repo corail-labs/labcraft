@@ -404,3 +404,11 @@ fn a_string_default_says_it_goes_between_quotes() {
     let error = refused(SIMPLE, set_default(input("x"), Some("COM3")), "params.invalid");
     assert!(!error.message.contains("between quotes"), "{}", error.message);
 }
+
+#[test]
+fn an_element_parameter_takes_no_default() {
+    let before = "use ui\n\nfn f(stop: element bool) -> (x: bool) {\n    x = ui.get(stop)\n}\n";
+    let error = refused(before, set_default(input("stop"), Some("true")), "params.invalid");
+    assert!(error.message.contains("element parameter"), "{error:?}");
+    assert_eq!(error.parameter, Some("terminal"));
+}

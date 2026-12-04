@@ -1,0 +1,6 @@
+labcraft 1
+
+/// Gives `wait_for` a value where it takes an element.
+fn waits(armed: bool) -> (reads: i32) {
+    reads = wait_for(stop: armed)
+}

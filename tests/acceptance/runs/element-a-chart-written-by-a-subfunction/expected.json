@@ -1,0 +1,24 @@
+{
+  "how": "Scenario 5 of acceptance-0.6.0, point 2. `current` is a `chart` of `draws` with no `default:`, which `draws` never writes, so its type is the `T` of the element parameter it is passed to, `f64[A]` (spec 10, rule 4; 10.1). The `for` runs its three iterations one after the other (spec 6.2), each waiting 100 ms, then writing its value to the element of `draws` through `trend` (spec 10.1), at 100, 200 and 300 ms (spec 8), then adding 1 to the carry: `count` is 3. `draws` reads `current` after the call, at 300 ms, and `ui.get` gives the current value of the element, the last one set, 1.5 A, of the type of the element (spec 10, Live; A.2), written as a string in the unit of the type (commands.md 5). The run ends at 300 ms; nothing opens a resource, and no setting is given, so the report has no `panel`.",
+  "status": "ok",
+  "outputs": [
+    {
+      "name": "count",
+      "type": "i32",
+      "value": 3
+    },
+    {
+      "name": "last",
+      "type": "f64[A]",
+      "value": "1.5 A"
+    }
+  ],
+  "clock": {
+    "simulated_ms": 300.0
+  },
+  "resources": {
+    "opened": 0,
+    "open": [],
+    "leaked": []
+  }
+}

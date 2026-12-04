@@ -1,0 +1,10 @@
+labcraft 1
+
+/// Gives `wait_for` a field of an element where it takes an element.
+fn waits() -> (reads: i32) {
+    reads = wait_for(stop: limits.armed)
+}
+
+panel {
+    control limits: switch
+}

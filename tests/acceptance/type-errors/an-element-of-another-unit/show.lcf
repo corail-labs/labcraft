@@ -1,0 +1,8 @@
+labcraft 1
+
+use ui
+
+/// Shows a current on the element `trend` of its caller.
+fn show(trend: element f64[A]) -> (shown: f64[A]) {
+    shown = ui.set(trend, 1.5 A)
+}

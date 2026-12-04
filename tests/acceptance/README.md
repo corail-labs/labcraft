@@ -16,7 +16,8 @@ An `expected.json` is worked out from the documents, never taken from the output
 
 One folder per case, one error in each. The cases of `LC5020`, `LC5021` and `LC5022` are those of scenario 4 of
 [acceptance-0.6.0.md](../../docs/acceptance-0.6.0.md), the kinds of the panel: `LC5021` is a warning, whose case has that
-one diagnostic and the status `ok`. From inside the folder, `labcraft-cli check --json .` must
+one diagnostic and the status `ok`. Those of `LC2010`, `LC5023` and `LC5024` are those of scenario 5, the element
+parameters, several for `LC5023`, one for each way of getting it wrong. From inside the folder, `labcraft-cli check --json .` must
 give `expected.json`:
 
 - `schema`, `status`, `summary.errors` and `summary.warnings` are compared; the other counts are not;

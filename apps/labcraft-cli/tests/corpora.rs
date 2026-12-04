@@ -46,7 +46,8 @@ fn codes() -> BTreeMap<String, (String, bool)> {
     found
 }
 
-/// The cases of scenario 2 are those of its codes; the others are those of scenario 4 of 0.6.0, the kinds of the panel.
+/// The cases of scenario 2 are those of its codes; the others are those of scenarios 4 and 5 of 0.6.0, the kinds of the panel
+/// and the element parameters, which has several cases of one code.
 #[test]
 fn each_code_of_scenario_2_has_one_case() {
     let s2: BTreeSet<String> = codes().into_iter().filter(|(_, (_, s2))| *s2).map(|(code, _)| code).collect();
@@ -55,7 +56,9 @@ fn each_code_of_scenario_2_has_one_case() {
         cases("type-errors").iter().map(|case| expected(case)["diagnostics"][0]["code"].as_str().unwrap().to_owned()).collect();
     found.sort();
     let panel = ["LC5020", "LC5021", "LC5022"].map(str::to_owned);
-    let mut wanted: Vec<String> = s2.into_iter().chain(panel).collect();
+    // Scenario 5, point 4: a value, a literal, a field, an `extern`, a reference; no element; another unit.
+    let elements = ["LC5023", "LC5023", "LC5023", "LC5023", "LC5023", "LC2010", "LC5024"].map(str::to_owned);
+    let mut wanted: Vec<String> = s2.into_iter().chain(panel).chain(elements).collect();
     wanted.sort();
     assert_eq!(found, wanted);
 }
@@ -64,9 +67,16 @@ fn each_code_of_scenario_2_has_one_case() {
 #[test]
 fn the_span_points_at_the_fault() {
     let want = [
+        ("a-function-with-an-element-parameter-as-a-value", "wait_for"),
         ("a-led-as-a-control", "control enabled: led"),
         ("a-mode-that-is-no-mode", "mode: pressed"),
         ("an-argument-the-kind-does-not-take", "history: 100"),
+        ("an-element-argument-of-no-element", "stop_button"),
+        ("an-element-argument-that-is-a-field", "limits.armed"),
+        ("an-element-argument-that-is-a-literal", "true"),
+        ("an-element-argument-that-is-a-value", "armed"),
+        ("an-element-of-another-unit", "current"),
+        ("an-element-parameter-in-an-extern", "stop: element bool"),
         ("arms-that-disagree", "yield \"none\""),
         ("carry-whose-type-changes", "next n"),
         ("function-reference-of-the-wrong-signature", "scale"),
@@ -81,14 +91,14 @@ fn the_span_points_at_the_fault() {
     assert_eq!(names, want.iter().map(|(name, _)| (*name).to_owned()).collect::<Vec<_>>());
     for (name, text) in want {
         let case = repository().join("tests/acceptance/type-errors").join(name);
-        assert_eq!(covered(&case, &expected(&case)["diagnostics"][0]["span"]), text, "{name}");
+        let diagnostic = &expected(&case)["diagnostics"][0];
+        assert_eq!(covered(&case, &diagnostic["file"], &diagnostic["span"]), text, "{name}");
     }
 }
 
-/// The text a span of one line covers in the file of the diagnostic; columns count characters from 1.
-fn covered(case: &Path, span: &Value) -> String {
-    let file = expected(case)["diagnostics"][0]["file"].as_str().unwrap().to_owned();
-    let source = fs::read_to_string(case.join(file)).unwrap();
+/// The text a span of one line covers in a file of the case; columns count characters from 1.
+fn covered(case: &Path, file: &Value, span: &Value) -> String {
+    let source = fs::read_to_string(case.join(file.as_str().unwrap())).unwrap();
     let (line, end_line) = (span["start"]["line"].as_u64().unwrap(), span["end"]["line"].as_u64().unwrap());
     assert_eq!(line, end_line, "{}: a span of one line", case.display());
     let text: Vec<char> = source.split('\n').nth(usize::try_from(line).unwrap() - 1).unwrap().chars().collect();
@@ -138,10 +148,11 @@ fn the_reports_of_scenario_2_use_what_the_cli_defines() {
         assert_eq!((&report["schema"], &report["status"]), (&Value::from("labcraft-check/1"), &Value::from(status)), "{}", case.display());
         assert_eq!(report["summary"]["errors"], u64::from(error), "{}", case.display());
         assert_eq!(report["summary"]["warnings"], u64::from(!error), "{}", case.display());
-        let mut spans = vec![&diagnostic["span"]];
-        spans.extend(diagnostic["related"].as_array().into_iter().flatten().map(|related| &related["span"]));
-        for span in spans {
-            let text = covered(&case, span);
+        // A related place can be in another file: the element parameter of the function that a reference names.
+        let mut spans = vec![(&diagnostic["file"], &diagnostic["span"])];
+        spans.extend(diagnostic["related"].as_array().into_iter().flatten().map(|related| (&related["file"], &related["span"])));
+        for (file, span) in spans {
+            let text = covered(&case, file, span);
             assert!(!text.trim().is_empty() && text == text.trim(), "{}: span covers {text:?}", case.display());
         }
         let file = diagnostic["file"].as_str().unwrap();

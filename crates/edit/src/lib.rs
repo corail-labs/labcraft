@@ -613,6 +613,8 @@ pub struct Input {
     pub variadic: bool,
     /// After a variadic parameter, a parameter is wired by name only (R-11).
     pub named_only: bool,
+    /// An element parameter (spec 10.1): it takes the name of an element, which neither a wire nor a constant gives.
+    pub element: bool,
 }
 
 /// What `Judge::callable` finds.

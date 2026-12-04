@@ -187,8 +187,14 @@ pub(crate) struct Value {
 
 /// Every value of the function.
 pub(crate) fn values(function: &Function) -> Vec<Value> {
-    let mut found: Vec<Value> =
-        function.signature.params.iter().map(|param| Value { name: param.name, bound: Bound::Input, seen_in: Vec::new() }).collect();
+    // An element parameter is no value (spec 10.1).
+    let mut found: Vec<Value> = function
+        .signature
+        .params
+        .iter()
+        .filter(|param| !param.element)
+        .map(|param| Value { name: param.name, bound: Bound::Input, seen_in: Vec::new() })
+        .collect();
     for loc in all(function) {
         let Some(statement) = statement(function, &loc) else { continue };
         if let StatementKind::Binding { targets, .. } = &statement.kind {

@@ -7,10 +7,11 @@
 
 use std::collections::{HashMap, HashSet};
 
-use labcraft_graph::{Arg, Call, Id, Numeral, NumeralKind, Operand, PanelDirection, PanelItem, Signature, Statement};
+use labcraft_graph::{Arg, Call, Id, Numeral, NumeralKind, Operand, PanelDirection, PanelItem, Path, Signature, Statement};
 use labcraft_types::panel::{self, Kind, Shows, Takes};
 use labcraft_types::{Code, Edit, Fix, Interner, Name, Ty, TyId, Unit, Wire, cut_text};
 
+use super::super::super::path_text;
 use super::super::definition_of;
 use super::{Details, Label, Out, Typer, Within, read_escapes};
 use crate::primitives::PrimitiveLibrary;
@@ -38,6 +39,27 @@ pub(super) struct Element<'a> {
     against_default: HashSet<TyId>,
     wires: Vec<Writer<'a>>,
     constants: Vec<Writer<'a>>,
+}
+
+/// An element that a call passes to an element parameter (10.1): the element, and the type that the parameter gives it.
+pub(super) struct Passed {
+    element: Id,
+    library: u32,
+    function: Name,
+    position: u32,
+}
+
+/// The elements that this call passes to element parameters, in the order of its arguments.
+pub(super) fn passed_by(call: &Call, resolved: &Resolved, passed: &mut Vec<Passed>) {
+    let Some(bound) = resolved.call(call.id) else { return };
+    let Meaning::Function { library, name } = bound.callee else { return };
+    for (arg, terminal) in call.args.iter().zip(&bound.terminals) {
+        if let (Arg::Value { value: Operand::Path(path), .. }, Terminal::Param(position)) = (arg, terminal)
+            && let Meaning::Element(element) = resolved.of(path.id)
+        {
+            passed.push(Passed { element, library, function: name, position: *position });
+        }
+    }
 }
 
 /// What a node of `ui` holds.
@@ -97,11 +119,20 @@ fn default_of<'a>(item: &'a PanelItem, names: &Interner) -> Option<&'a Operand> 
 impl<'a> Typer<'_, '_, '_, 'a> {
     /// What the name, the kind or the `default:` of each element gives, before the diagram is walked. `read` and `written` say which
     /// elements have a `ui.get` and a `ui.set`.
-    pub(super) fn open_panel(&mut self, signature: &'a Signature, read: &HashSet<Id>) {
+    pub(super) fn open_panel(&mut self, signature: &'a Signature, read: &HashSet<Id>, passed: &[Passed]) {
         let Some(panel) = &self.scope.model.file.panel else { return };
         let mut inputs: HashMap<Name, TyId> = HashMap::with_capacity(signature.params.len());
-        for param in &signature.params {
+        for param in signature.params.iter().filter(|param| !param.element) {
             inputs.entry(param.name).or_insert_with(|| self.resolved.ty(param.id));
+        }
+        // Rule 4: the first element parameter that an element is passed to, in the order of the text.
+        let mut given: HashMap<Id, TyId> = HashMap::new();
+        for passing in passed {
+            if !given.contains_key(&passing.element)
+                && let Some(ty) = self.parameter_type(passing)
+            {
+                given.insert(passing.element, ty);
+            }
         }
         let mut outputs: HashMap<Name, TyId> = HashMap::with_capacity(signature.outputs.len());
         for output in &signature.outputs {
@@ -113,6 +144,7 @@ impl<'a> Typer<'_, '_, '_, 'a> {
             if !seen.insert(item.name) {
                 continue;
             }
+            self.element_names.insert(item.name);
             // It has its `LC5001`, and which item counts would depend on their order, which `fmt` changes.
             if twice.contains(&item.name) {
                 let element =
@@ -146,6 +178,8 @@ impl<'a> Typer<'_, '_, '_, 'a> {
             } else if let Some(default) = default {
                 gave_default = Some(default);
                 Some(self.type_of_default(item, default, kind))
+            } else if let Some(ty) = given.get(&item.id).copied() {
+                Some(ty)
             } else if read.contains(&item.id) {
                 // What it gives stays unknown: a kind that the table does not hold has only its warning.
                 if let Some(kind) = kind.filter(|_| self.function.is_some()) {
@@ -444,6 +478,79 @@ impl<'a> Typer<'_, '_, '_, 'a> {
         ty
     }
 
+    /// The type of the element parameter that a call passes an element to, when its function has no mistake of its own.
+    fn parameter_type(&self, passing: &Passed) -> Option<TyId> {
+        let declared = self.context.declared;
+        let function = declared.get(passing.library as usize)?.functions.get(&passing.function)?;
+        if function.faulty || function.generic {
+            return None;
+        }
+        function.params.get(passing.position as usize).filter(|param| param.element).map(|param| param.ty)
+    }
+
+    /// The argument of an element parameter (10.1): the name of an element, not a value, a field or a literal (`LC5023`), nor a name
+    /// that is no element (`LC2010`), each with its wire to the input (`docs/cli.md`).
+    pub(super) fn element_argument(&mut self, value: &'a Operand, expected: TyId, parameter: Name) {
+        let why = "an element parameter takes the name of an element of this panel, or of an element parameter of this function (10.1)";
+        let (code, message) = match value {
+            Operand::Path(path) => {
+                let meaning = self.resolved.of(path.id);
+                if let Meaning::Element(element) = meaning {
+                    self.judge_element_argument(path, element, expected, parameter);
+                    return;
+                }
+                let text = cut_text(&path_text(path, self.pass.names)).into_owned();
+                let field = !path.rest.is_empty();
+                let what = match meaning {
+                    Meaning::Value(_) | Meaning::None if field && (self.element_names.contains(&path.first) || meaning != Meaning::None) => {
+                        Some("a field")
+                    }
+                    Meaning::Value(_) => Some("a value"),
+                    Meaning::Function { .. } | Meaning::Primitive { .. } => Some("a function"),
+                    Meaning::Variant { .. } => Some("a variant"),
+                    _ => None,
+                };
+                match what {
+                    Some(what) => (Code::Lc5023, format!("`{text}` is {what}, and {why}")),
+                    None => (Code::Lc2010, format!("unknown panel element `{text}`: {why}")),
+                }
+            }
+            Operand::Hole(_) => return,
+            _ => (Code::Lc5023, format!("this is a literal, and {why}")),
+        };
+        let wires = vec![self.wire_of(value, self.input_terminal(self.pass.names.resolve(parameter)))];
+        self.say(code, message, value.id(), Details { wires, ..Details::default() });
+    }
+
+    /// The element passed, which pass 3 resolved: it has exactly the type of the parameter, units included, since the two functions
+    /// read and write one value (`LC5024`, 10.1). A kind that does not show that type is the same mistake.
+    fn judge_element_argument(&mut self, path: &Path, element: Id, expected: TyId, parameter: Name) {
+        let found = self.resolved.ty(element);
+        // What is unknown has its diagnostic.
+        if self.pass.table.has_error(expected) || self.pass.table.has_error(found) {
+            return;
+        }
+        let to = |typer: &Self| vec![Wire { value: None, from: None, to: Some(typer.input_terminal(typer.text(parameter))) }];
+        let (name, parameter) = (cut_text(self.text(path.first)).into_owned(), cut_text(self.text(parameter)).into_owned());
+        if !self.pass.table.matches(found, expected) {
+            let (expected, found) = (self.show(expected), self.show(found));
+            let message = format!(
+                "`{name}` is `{found}`, and the parameter `{parameter}` is `element {expected}`: an element passed down has exactly the type of the parameter, units included (10.1)"
+            );
+            let wires = to(self);
+            self.say(Code::Lc5024, message, path.id, Details { wires, expected: Some(expected), found: Some(found), ..Details::default() });
+            return;
+        }
+        let Some(item) = self.elements.get(&element).map(|element| element.item) else { return };
+        let Some(kind) = panel::kind(self.text(item.kind)) else { return };
+        if !self.kind_accepts(kind, expected) {
+            let (expected, shows, kind) = (self.show(expected), kind.shows_text, self.text(item.kind));
+            let message = format!("`{name}` is a `{kind}`, which shows {shows}, and the parameter `{parameter}` is `element {expected}` (10, 10.1)");
+            let wires = to(self);
+            self.say(Code::Lc5024, message, path.id, Details { wires, expected: Some(expected), ..Details::default() });
+        }
+    }
+
     /// A node of `ui`. It gives the type of its element, or for an element that its wires give a type to, what this node was given (10).
     pub(super) fn ui_call(&mut self, call: &'a Call) -> Vec<Out<'a>> {
         let Some(node) = ui_node(call, self.resolved, self.pass.names) else {
@@ -459,7 +566,10 @@ impl<'a> Typer<'_, '_, '_, 'a> {
         let ty = match self.elements.get(&node.element).map(|element| element.ty) {
             Some(Some(ty)) => self.at_known_element(call, &node, ty, written),
             Some(None) => self.at_free_element(&node, written),
-            None => TyId::ERROR,
+            None => match self.element_parameters.get(&node.element).copied() {
+                Some(ty) => self.at_known_element(call, &node, ty, written),
+                None => TyId::ERROR,
+            },
         };
         vec![Out { ty, label: Label::Text("value"), operand: None }]
     }

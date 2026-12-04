@@ -663,6 +663,7 @@ fn inputs_of(function: &DeclaredFunction, names: &Interner) -> Vec<Input> {
             required: !param.has_default && !param.variadic,
             variadic: param.variadic,
             named_only: variadic_at.is_some_and(|at| index > at),
+            element: param.element,
         })
         .collect()
 }
@@ -692,7 +693,7 @@ fn type_callable(
             library: used.map(str::to_owned),
             inputs: fields
                 .iter()
-                .map(|(name, _)| Input { name: names.resolve(*name).to_owned(), required: true, variadic: false, named_only: false })
+                .map(|(name, _)| Input { name: names.resolve(*name).to_owned(), required: true, variadic: false, named_only: false, element: false })
                 .collect(),
             outputs: vec![type_name.to_owned()],
         }),
@@ -704,7 +705,11 @@ fn type_callable(
             Some(Callable {
                 kind: Kind::Variant,
                 library: used.map(str::to_owned),
-                inputs: found.values.iter().map(|_| Input { name: String::new(), required: true, variadic: false, named_only: false }).collect(),
+                inputs: found
+                    .values
+                    .iter()
+                    .map(|_| Input { name: String::new(), required: true, variadic: false, named_only: false, element: false })
+                    .collect(),
                 outputs: vec![type_name.to_owned()],
             })
         }
@@ -752,6 +757,7 @@ impl SessionJudge<'_> {
                             required: param.default.is_none() && !param.variadic,
                             variadic: param.variadic,
                             named_only: variadic_at.is_some_and(|at| index > at),
+                            element: false,
                         })
                         .collect(),
                     outputs: found.outputs.unwrap_or(&[]).iter().map(|output| (*output).to_owned()).collect(),

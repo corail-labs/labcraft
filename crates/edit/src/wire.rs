@@ -114,6 +114,7 @@ pub(crate) fn connect(
             format!("the template of `string.format` is text written in the call: no wire reaches `{to}`; `node.set_template` writes it (spec 5.4)"),
         ));
     }
+    crate::constant::refuse_element(edit, judge, &function, &end, "to")?;
     let reader = reader_body(&function, &end);
     // An order wire does not leave a structure (R-17).
     if matches!(end, End::After(_)) && how.through.is_some() {
@@ -636,6 +637,9 @@ pub(crate) fn disconnect(edit: &mut Edit, judge: &dyn Judge, wire: &str, arm: Op
             Ok(())
         }
         Found::Reader { name, label, reader, input, node } => {
+            if let Reader::Slot(loc, slot) = &reader {
+                crate::constant::refuse_element(edit, judge, &function, &End::Slot(loc.clone(), *slot), "wire")?;
+            }
             take_out(edit, judge, name, label, std::slice::from_ref(&reader))?;
             let input = (!input.is_empty()).then_some(input.as_str());
             forget_wire(edit, name, node, input);
