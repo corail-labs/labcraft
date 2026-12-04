@@ -1,0 +1,16 @@
+{
+  "function": "reads",
+  "folder": "tests/acceptance/runs/refused-a-latched-button-set-to-false",
+  "set": [
+    {
+      "element": "stop",
+      "value": true,
+      "at": "250 ms"
+    },
+    {
+      "element": "stop",
+      "value": false,
+      "at": "550 ms"
+    }
+  ]
+}

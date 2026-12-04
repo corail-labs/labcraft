@@ -13,15 +13,15 @@ use labcraft_graph::{
     Arg, Body, Call, Clause, ClauseKind, Function, Id, Layout, LayoutItem, LayoutKind, NodeRef, Numeral, NumeralKind, Operand, OrderRef, Panel,
     PanelDirection, Rhs, Signature, Statement, StatementKind, Target as Line, Terminal as Entry, TerminalRef,
 };
-use labcraft_types::{Code, Interner, Name, Related, Report, cut_text};
+use labcraft_types::{Code, Diagnostic, Fix, Interner, Name, Related, Report, cut_text, panel};
 
 use super::super::{Pass, Scope};
 use super::Context;
-use super::types::panel::known_kind;
 use crate::load::at;
 use crate::primitives::PrimitiveLibrary;
 use crate::resolved::{Meaning, Resolved, Terminal};
 
+mod arguments;
 mod icon;
 
 pub use icon::{ICON_STROKE, ICON_WIDTHS, MAX_ICON_SHAPES, PathSegment, icon_refused, icon_width, path_segments};
@@ -59,6 +59,10 @@ pub(in crate::declare) fn only_this_pass(code: Code) -> bool {
             | Code::Lc5017
             | Code::Lc5018
             | Code::Lc5019
+            | Code::Lc5020
+            // Pass 5 also says it, of a `format:` against the type of its element.
+            | Code::Lc5021
+            | Code::Lc5022
     )
 }
 
@@ -140,10 +144,21 @@ impl<'a> Sections<'_, 'a> {
     }
 
     fn say(&mut self, code: Code, message: String, id: Id, related: Vec<Related>) {
-        let mut diagnostic = at(code, message, &self.scope.file.shown, &self.scope.model.source_map, id);
-        diagnostic.function = self.scope.function.map(|name| cut_text(name).into_owned());
+        let mut diagnostic = self.diagnostic(code, message, id);
         diagnostic.related = related;
         self.pass.push(self.scope.library, diagnostic);
+    }
+
+    fn say_with_fixes(&mut self, code: Code, message: String, id: Id, fixes: Vec<Fix>) {
+        let mut diagnostic = self.diagnostic(code, message, id);
+        diagnostic.fixes = fixes;
+        self.pass.push(self.scope.library, diagnostic);
+    }
+
+    fn diagnostic(&self, code: Code, message: String, id: Id) -> Diagnostic {
+        let mut diagnostic = at(code, message, &self.scope.file.shown, &self.scope.model.source_map, id);
+        diagnostic.function = self.scope.function.map(|name| cut_text(name).into_owned());
+        diagnostic
     }
 
     fn here(&self, message: String, id: Id) -> Related {
@@ -158,6 +173,8 @@ impl<'a> Sections<'_, 'a> {
         let inputs: HashSet<Name> = signature.params.iter().map(|param| param.name).collect();
         let outputs: HashSet<Name> = signature.outputs.iter().map(|output| output.name).collect();
         let mut first: HashMap<Name, Id> = HashMap::with_capacity(panel.items.len());
+        // Made once: a file can hold millions of elements of an unknown kind.
+        let kinds = panel::names().map(|name| format!("`{name}`")).collect::<Vec<_>>().join(", ");
         for item in &panel.items {
             let element = self.text(item.name);
             // Each item is judged on its own as well: which one comes second depends on their order, which `fmt` changes.
@@ -182,13 +199,22 @@ impl<'a> Sections<'_, 'a> {
                 }
                 PanelDirection::Control | PanelDirection::Indicator => {}
             }
-            if !known_kind(self.names().resolve(item.kind)) {
+            let Some(kind) = panel::kind(self.names().resolve(item.kind)) else {
+                // It takes any argument: a later release, or a library, may give it some (decision of the owner, 2026-12-04).
                 let kind = self.text(item.kind);
-                let message = format!(
-                    "`{kind}` is not a panel kind of M0, so `{element}` has no widget: the kinds are `button`, `switch`, `numeric`, `text_box`, `led` and `chart` (10)"
-                );
+                let message = format!("`{kind}` is not a panel kind, so `{element}` has no widget: the kinds are {kinds} (10)");
                 self.say(Code::Lc5003, message, item.id, Vec::new());
+                continue;
+            };
+            let control = item.direction == PanelDirection::Control;
+            if !kind.takes_direction(control) {
+                let (is, other) = if control { ("control", "indicator") } else { ("indicator", "control") };
+                // The element of an input or an output has its direction from the signature (`LC5002`).
+                let way = if input || output { String::new() } else { format!("make it an `{other}`, or ") };
+                let message = format!("a `{}` is no {is}, so `{element}` cannot be one: {way}choose a kind that a {is} takes (10)", kind.name);
+                self.say(Code::Lc5020, message, item.id, Vec::new());
             }
+            self.panel_arguments(item, kind);
         }
     }
 

@@ -1,0 +1,46 @@
+{
+  "how": "Scenario 4, point 1. `stop` is a `button` with no `mode:`, so `latched` (spec 10, the default); its kind gives it the type `bool` (spec 10, rule 2). The `for` runs its ten iterations one after the other (spec 6.2, parallel only on request), each waiting 100 ms before its read (`after: waited`), so the reads are at 100, 200, ..., 1000 ms on the simulated clock (spec 8, discrete-event clock). A press set at 250 ms stays true until its first read, at 300 ms, then returns to false (spec 10; cli.md 6.4); the press at 650 ms is read at 700 ms. `collect` keeps the reads in order (spec 6.2). The run ends with the last read, at 1000 ms; nothing opens a resource. Each setting applies at its time, by `set`, in the order applied (commands.md 7, `panel`).",
+  "status": "ok",
+  "outputs": [
+    {
+      "name": "seen",
+      "type": "[bool]",
+      "value": [
+        false,
+        false,
+        true,
+        false,
+        false,
+        false,
+        true,
+        false,
+        false,
+        false
+      ]
+    }
+  ],
+  "clock": {
+    "simulated_ms": 1000.0
+  },
+  "resources": {
+    "opened": 0,
+    "open": [],
+    "leaked": []
+  },
+  "panel": [
+    {
+      "element": "stop",
+      "value": true,
+      "at_ms": 250.0,
+      "by": "set",
+      "applied": true
+    },
+    {
+      "element": "stop",
+      "value": true,
+      "at_ms": 650.0,
+      "by": "set",
+      "applied": true
+    }
+  ]
+}

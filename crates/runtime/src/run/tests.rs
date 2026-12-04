@@ -1482,3 +1482,136 @@ fn after_an_abort_during_work_that_blocks_each_open_resource_is_released_once_or
     let flags: Vec<(bool, bool)> = ran.end.resources.iter().map(|resource| (resource.released, resource.leaked)).collect();
     assert_eq!(flags, [(false, true), (true, false)]);
 }
+
+// The modes of a button (spec 10) ------------------------------------------------------------------------------------------
+
+/// Five reads of a `button`, at 0, 100, 200, 300 and 400 ms, its `mode:` as written; the outputs are what each read saw.
+fn button_reads(mode: &str) -> String {
+    format!(
+        "labcraft 1\n\nuse time\nuse ui\n\nfn f() -> (a: bool, b: bool, c: bool, d: bool, e: bool) {{\n    a = ui.get(go)\n    w1 = time.wait(100 ms, after: a)\n    b = ui.get(go, after: w1)\n    w2 = time.wait(100 ms, err: w1)\n    c = ui.get(go, after: w2)\n    w3 = time.wait(100 ms, err: w2)\n    d = ui.get(go, after: w3)\n    w4 = time.wait(100 ms, err: w3)\n    e = ui.get(go, after: w4)\n}}\n\npanel {{\n    control go: button{mode}\n}}\n"
+    )
+}
+
+/// What the five reads saw when the button is written at these times (ms), as `PanelSetting`s of `--set`. No time is that of a read.
+fn button_seen(mode: &str, written: &[(i64, bool)]) -> Vec<String> {
+    let panel =
+        written.iter().map(|(at, value)| PanelSetting { element: ElementId(0), value: Value::Bool(*value), at: at * MS, by: SetBy::Set }).collect();
+    let ran = run_with(&button_reads(mode), vec![], Settings { panel, ..Settings::default() }, &Arc::default());
+    assert_eq!(ran.end.status, Status::Ok, "{:?}", ran.end.fault);
+    assert!(ran.end.panel.iter().all(|applied| applied.applied), "every setting is before the last read");
+    ran.outputs()
+}
+
+#[test]
+fn a_latched_button_is_read_true_once() {
+    // A press at 50 ms is true for the read of 100 ms, and false for the next ones (the behaviour of M0).
+    for mode in ["", "(mode: latched)"] {
+        assert_eq!(button_seen(mode, &[(50, true)]), ["false", "true", "false", "false", "false"], "{mode}");
+        // Pressed twice before a read, it is still one press.
+        assert_eq!(button_seen(mode, &[(50, true), (60, true)]), ["false", "true", "false", "false", "false"], "{mode}");
+        // Pressed again after a read: one more read.
+        assert_eq!(button_seen(mode, &[(50, true), (150, true)]), ["false", "true", "true", "false", "false"], "{mode}");
+        // A `false` written is a value like another, as in M0: it replaces a press that nothing has read.
+        assert_eq!(button_seen(mode, &[(50, true), (80, false)]), ["false"; 5], "{mode}");
+        assert_eq!(button_seen(mode, &[]), ["false"; 5], "{mode}: never pressed");
+    }
+}
+
+#[test]
+fn a_held_button_is_read_as_it_is() {
+    // Down from 50 to 250 ms: the reads of 100 and 200 ms see it, none resets it, and the read of 300 ms sees it released.
+    assert_eq!(button_seen("(mode: held)", &[(50, true), (250, false)]), ["false", "true", "true", "false", "false"]);
+    // Never released: true for every read after the press.
+    assert_eq!(button_seen("(mode: held)", &[(150, true)]), ["false", "false", "true", "true", "true"]);
+    // A press shorter than the time between two reads is not seen, as of a hand too quick for a poll.
+    assert_eq!(button_seen("(mode: held)", &[(110, true), (120, false)]), ["false"; 5]);
+    assert_eq!(button_seen("(mode: held)", &[]), ["false"; 5]);
+}
+
+#[test]
+fn a_released_button_counts_a_press_when_it_is_released() {
+    // Down from 50 to 250 ms reads `false` while it is down; its release at 250 ms makes the read of 300 ms `true`, once.
+    assert_eq!(button_seen("(mode: released)", &[(50, true), (250, false)]), ["false", "false", "false", "true", "false"]);
+    // Never released: it never counts.
+    assert_eq!(button_seen("(mode: released)", &[(50, true)]), ["false"; 5]);
+    // Pressed and released between two reads: the next read is `true`, and the one after `false`.
+    assert_eq!(button_seen("(mode: released)", &[(110, true), (120, false)]), ["false", "false", "true", "false", "false"]);
+    // A release that was no press changes nothing.
+    assert_eq!(button_seen("(mode: released)", &[(50, false)]), ["false"; 5]);
+    assert_eq!(button_seen("(mode: released)", &[(50, false), (150, true), (160, false)]), ["false", "false", "true", "false", "false"]);
+}
+
+#[test]
+fn a_press_of_a_released_button_that_no_read_took_stays() {
+    // Pressed and released at 50 and 60 ms (`true` until read), pressed again at 70 ms: the read of 100 ms takes the first press,
+    // the second is held down, so the read of 200 ms sees `false`, and its release at 250 ms is seen at 300 ms.
+    let seen = button_seen("(mode: released)", &[(50, true), (60, false), (70, true), (250, false)]);
+    assert_eq!(seen, ["false", "true", "false", "true", "false"]);
+    // Pressed again before the read, and not released: the first press still counts.
+    assert_eq!(button_seen("(mode: released)", &[(50, true), (60, false), (70, true)]), ["false", "true", "false", "false", "false"]);
+    // Two presses released before one read are one `true`: the press is a state of the element, not a count.
+    assert_eq!(button_seen("(mode: released)", &[(50, true), (60, false), (70, true), (80, false)]), ["false", "true", "false", "false", "false"]);
+}
+
+#[test]
+fn a_run_set_element_presses_and_releases_as_a_setting() {
+    let down = Live { tag: 1, element: ElementId(0), value: Value::Bool(true) };
+    let up = Live { tag: 2, element: ElementId(0), value: Value::Bool(false) };
+    let mut control = Virtual { live: vec![(150 * MS as u64, down), (250 * MS as u64, up)], ..Virtual::default() };
+    let ran = run_real(&button_reads("(mode: released)"), real_time(0), &Arc::default(), &mut control);
+    assert_eq!(ran.end.status, Status::Ok, "{:?}", ran.end.fault);
+    assert_eq!(ran.outputs(), ["false", "false", "false", "true", "false"]);
+    assert_eq!(ran.end.panel.iter().map(|applied| (applied.setting.by, applied.applied)).collect::<Vec<_>>(), [(SetBy::RunSetElement, true); 2]);
+    let mut control =
+        Virtual { live: vec![(150 * MS as u64, Live { tag: 3, element: ElementId(0), value: Value::Bool(true) })], ..Virtual::default() };
+    let ran = run_real(&button_reads("(mode: held)"), real_time(0), &Arc::default(), &mut control);
+    assert_eq!(ran.outputs(), ["false", "false", "true", "true", "true"], "held: it stays down");
+}
+
+/// A program that writes the button with `ui.set` and reads it at once: whoever writes presses with `true` and releases with `false`.
+fn button_written(mode: &str) -> String {
+    format!(
+        "labcraft 1\n\nuse ui\n\nfn f() -> (a: bool, b: bool, c: bool) {{\n    t = true\n    s1 = ui.set(go, t)\n    a = ui.get(go, after: s1)\n    n = false\n    s2 = ui.set(go, n, after: a)\n    b = ui.get(go, after: s2)\n    c = ui.get(go, after: b)\n}}\n\npanel {{\n    control go: button{mode}\n}}\n"
+    )
+}
+
+#[test]
+fn a_button_written_by_the_program_follows_its_mode() {
+    let seen = |mode: &str| {
+        let ran = run_with(&button_written(mode), vec![], Settings::default(), &Arc::default());
+        assert_eq!(ran.end.status, Status::Ok, "{mode}: {:?}", ran.end.fault);
+        ran.outputs()
+    };
+    assert_eq!(seen("(mode: released)"), ["false", "true", "false"], "pressed by `true`, counted by `false`, taken once");
+    assert_eq!(seen("(mode: held)"), ["true", "false", "false"], "down, then up");
+    assert_eq!(seen(""), ["true", "false", "false"], "latched: read once, then the `false` written");
+}
+
+/// A `false` that the program writes on a `latched` button clears a press not read yet (spec 10), so a program can reset it.
+#[test]
+fn a_false_written_clears_a_latched_press_not_read_yet() {
+    let program = "labcraft 1\n\nuse ui\n\nfn f() -> (a: bool) {\n    a = ui.get(go, after: s)\n    n = false\n    s = ui.set(go, n)\n}\n\npanel {\n    control go: button(default: true)\n}\n";
+    let ran = run_with(program, vec![], Settings::default(), &Arc::default());
+    assert_eq!(ran.end.status, Status::Ok, "{:?}", ran.end.fault);
+    assert_eq!(ran.outputs(), ["false"]);
+}
+
+/// `default: true` is the state of a button when the call starts (spec 10): held down for `held`, a press not read yet for
+/// `latched` and `released`. Two reads, then a release written by the program, then a third read.
+#[test]
+fn a_default_true_is_the_state_of_the_button_at_the_start() {
+    let program = |mode: &str| {
+        format!(
+            "labcraft 1\n\nuse ui\n\nfn f() -> (a: bool, b: bool, c: bool) {{\n    a = ui.get(go)\n    b = ui.get(go, after: a)\n    n = false\n    s = ui.set(go, n, after: b)\n    c = ui.get(go, after: s)\n}}\n\npanel {{\n    control go: button(default: true{mode})\n}}\n"
+        )
+    };
+    let seen = |mode: &str| {
+        let ran = run_with(&program(mode), vec![], Settings::default(), &Arc::default());
+        assert_eq!(ran.end.status, Status::Ok, "{mode}: {:?}", ran.end.fault);
+        ran.outputs()
+    };
+    assert_eq!(seen(""), ["true", "false", "false"], "latched: the press is read once");
+    assert_eq!(seen(", mode: held"), ["true", "true", "false"], "held down until released");
+    // Not held down at the start, so the release counts nothing.
+    assert_eq!(seen(", mode: released"), ["true", "false", "false"], "released: the press is read once");
+}

@@ -1,0 +1,46 @@
+{
+  "how": "Scenario 4, point 3. `stop` is a `button(mode: released)`, of type `bool` by its kind (spec 10, rule 2). The `for` runs its ten iterations one after the other (spec 6.2), each waiting 100 ms before its read (`after: waited`), so the reads are at 100, 200, ..., 1000 ms on the simulated clock (spec 8). `true` at 250 ms presses the button and `false` at 550 ms releases it (cli.md 6.4); held down and not yet released it reads false, and the press counts at the release, then stays true until its first read (spec 10), so the reads at 300, 400 and 500 ms see false, the read at 600 ms sees true, and the later ones false. `collect` keeps the reads in order (spec 6.2). The run ends with the last read, at 1000 ms; nothing opens a resource. Each setting applies at its time, by `set`, in the order applied (commands.md 7, `panel`).",
+  "status": "ok",
+  "outputs": [
+    {
+      "name": "seen",
+      "type": "[bool]",
+      "value": [
+        false,
+        false,
+        false,
+        false,
+        false,
+        true,
+        false,
+        false,
+        false,
+        false
+      ]
+    }
+  ],
+  "clock": {
+    "simulated_ms": 1000.0
+  },
+  "resources": {
+    "opened": 0,
+    "open": [],
+    "leaked": []
+  },
+  "panel": [
+    {
+      "element": "stop",
+      "value": true,
+      "at_ms": 250.0,
+      "by": "set",
+      "applied": true
+    },
+    {
+      "element": "stop",
+      "value": false,
+      "at_ms": 550.0,
+      "by": "set",
+      "applied": true
+    }
+  ]
+}

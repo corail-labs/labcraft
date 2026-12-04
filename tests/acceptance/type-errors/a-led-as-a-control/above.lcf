@@ -1,0 +1,15 @@
+labcraft 1
+
+use core
+
+/// Says whether the voltage is above 5 V, when the check is enabled.
+fn above(voltage: f64[V], enabled: bool = true) -> (high: bool) {
+    over = core.gt(voltage, 5 V)
+    high = core.and(over, enabled)
+}
+
+panel {
+    control voltage: numeric
+    control enabled: led
+    indicator high: led
+}

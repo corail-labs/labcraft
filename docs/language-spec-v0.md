@@ -1227,7 +1227,8 @@ The section lists the elements and their kind: `control resource: text_box`,
 `indicator verdict: led`, `indicator voltage: numeric(format: ".3")`. Their place on the panel is in the `layout`
 section (11.5). In M0 the kinds are `button`, `switch`, `numeric`, `text_box`, `led` and `chart`; 0.6.0 adds `graph`,
 `dropdown` and `error`. Another kind gives a warning (`LC5003`): the element works, and the panel draws it as a plain box
-with its name and its value.
+with its name and its value; its arguments other than `default:` are not judged, since a later release or a library may
+give the kind some.
 
 **The kinds.** Each kind says the types it shows, whether it can be a control, an indicator or both, and the arguments
 it takes. An element of a kind in a direction the kind does not take is an error (`LC5020`).
@@ -1283,7 +1284,7 @@ An element that the diagram never reads takes its type from what its `ui.set` no
 The diagram has no order, so none comes first: wires of different types are an error on the element, `f64[V]` and `f64[mV]` included,
 since nothing says which unit it shows. The developer converts one of them, or gives a `default:`. A constant takes the type of the
 wires, as on a terminal (3.4, 3.5); with no wire, constants have their own type and must agree. With no `ui.set`, and passed to no element parameter, it is an error on
-the element. A kind that M0 does not know takes any type, and with none of these its type stays unknown, with only the warning about the
+the element. A kind that the table does not hold takes any type, and with none of these its type stays unknown, with only the warning about the
 kind. A type written on a call, `ui.get<T>`, is checked against a type that the element says, and does not give it one. On an element
 that its wires give a type to, it is the type of that value, as on a generic primitive (3.5).
 
@@ -1328,9 +1329,11 @@ Two kinds of element hold a boolean that the user presses:
   A press of a `latched` or a `released` button is seen by one read only: two `ui.get` of the same button give a
   warning at edit time ("only one of these reads sees a press: use a switch"), once per button; two reads in different
   arms of a `match` or `handle` never run together and do not count. A `mode:` that is not one of the three words, or
-  `mode:` on another kind, is an error (`LC5022`). A command presses and releases a button as the user does: `true`
-  presses it, `false` releases it; a `latched` button has nothing to release, so `false` is refused there
-  ([cli.md](cli.md) 6.4).
+  `mode:` on another kind of the table, is an error (`LC5022`). A command presses and releases a button as the user
+  does: `true` presses it, `false` releases it; a `latched` button has nothing to release, so `false` is refused there
+  ([cli.md](cli.md) 6.4). A `ui.set` presses and releases it the same way, except that a `false` on a `latched` button
+  is taken: it clears a press not read yet, so that a program can reset its button. Its `default: true` is its state
+  when the call starts: held down for `held`, a press not read yet for `latched` and `released`.
 
 These modes match three of the mechanical actions of a LabVIEW Boolean: latch when pressed (`latched`), latch when
 released (`released`) and switch until released (`held`). A `switch` is the switch when pressed.

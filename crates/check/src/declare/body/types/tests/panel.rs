@@ -4,10 +4,13 @@ use labcraft_types::{Diagnostic, NumberKind, Ty, Unit, parse_unit};
 
 use super::{NOTHING, codes, diagnostics, run};
 
-const TYPES: [(&str, &str); 3] = [
+const TYPES: [(&str, &str); 6] = [
     ("Verdict.lct", "type Verdict = enum { Pass, Fail }"),
     ("Limits.lct", "type Limits = struct { low: f64[V], high: f64[V] }"),
     ("Reading.lct", "type Reading = enum { Value(f64[V]), Overload }"),
+    ("Curves.lct", "type Curves = struct { x: [f64], y: [f64[V]] }"),
+    ("Mixed.lct", "type Mixed = struct { x: [f64], name: string }"),
+    ("Rows.lct", "type Rows = struct { x: [[f64]], y: [f64] }"),
 ];
 
 /// A function with these inputs and outputs, this body and these lines of `panel`.
@@ -185,7 +188,9 @@ fn a_number_without_a_unit_and_a_wire_with_one() {
 #[test]
 fn a_read_needs_an_element_that_says_its_type() {
     for kind in ["numeric", "chart", "led"] {
-        assert_eq!(judged("", "x: f64", "x = ui.get(a)", &format!("control a: {kind}")), ["LC5010"], "{kind}: what it gives stays unknown");
+        // A `chart` and a `led` are no control (`LC5020`, pass 6): they are read as indicators.
+        let direction = if kind == "numeric" { "control" } else { "indicator" };
+        assert_eq!(judged("", "x: f64", "x = ui.get(a)", &format!("{direction} a: {kind}")), ["LC5010"], "{kind}: what it gives stays unknown");
         assert_eq!(
             judged("v: f64", "x: f64", "_ = ui.set(a, v)\nx = ui.get(a)", &format!("indicator a: {kind}")),
             ["LC5010"],
@@ -330,7 +335,12 @@ fn a_kind_refuses_a_type() {
     assert_eq!(judged("l: Limits", "", "", "control l: numeric"), ["LC5011"]);
     assert_eq!(judged("n: i32", "", "", "control n: text_box"), ["LC5011"]);
     assert_eq!(judged("n: i32", "", "", "control n: button"), ["LC5011"]);
-    assert_eq!(judged("n: string", "", "", "control n: chart"), ["LC5011"]);
+    assert_eq!(judged("x: string", "n: string", "n = x", "indicator n: chart"), ["LC5011"]);
+}
+
+/// An output of this type, shown by an indicator of this kind: `led`, `chart`, `graph` and `error` are no control (`LC5020`, 10).
+fn indicated(kind: &str, ty: &str) -> Vec<&'static str> {
+    judged(&format!("x: {ty}"), &format!("v: {ty}"), "v = x", &format!("indicator v: {kind}"))
 }
 
 #[test]
@@ -339,23 +349,71 @@ fn what_each_kind_shows() {
     assert_eq!(judged("v: i32", "", "", "control v: numeric"), NOTHING);
     assert_eq!(judged("v: duration", "", "", "control v: numeric"), NOTHING);
     assert_eq!(judged("v: c128", "", "", "control v: numeric"), NOTHING);
-    assert_eq!(judged("v: Verdict", "", "", "control v: led"), NOTHING);
-    assert_eq!(judged("v: Reading", "", "", "control v: led"), NOTHING, "a variant with values shows its name");
-    assert_eq!(judged("v: bool", "", "", "control v: led"), NOTHING);
-    assert_eq!(judged("v: f64[V]", "", "", "control v: chart"), NOTHING);
-    assert_eq!(judged("v: [f64[V]]", "", "", "control v: chart"), NOTHING);
-    assert_eq!(judged("v: [f64; 2]", "", "", "control v: chart"), NOTHING);
-    assert_eq!(judged("v: [f64; 3]", "", "", "control v: chart"), ["LC5011"]);
-    assert_eq!(judged("v: waveform<f64[V]>", "", "", "control v: chart"), NOTHING);
-    assert_eq!(judged("v: [[f64]]", "", "", "control v: chart"), ["LC5011"]);
-    assert_eq!(judged("v: [string]", "", "", "control v: chart"), ["LC5011"]);
-    assert_eq!(judged("v: Limits", "", "", "control v: led"), ["LC5011"]);
+    assert_eq!(indicated("led", "Verdict"), NOTHING);
+    assert_eq!(indicated("led", "Reading"), NOTHING, "a variant with values shows its name");
+    assert_eq!(indicated("led", "bool"), NOTHING);
+    assert_eq!(indicated("chart", "f64[V]"), NOTHING);
+    assert_eq!(indicated("chart", "[f64[V]]"), NOTHING);
+    assert_eq!(indicated("chart", "[f64; 2]"), NOTHING);
+    assert_eq!(indicated("chart", "[f64; 3]"), ["LC5011"]);
+    assert_eq!(indicated("chart", "waveform<f64[V]>"), NOTHING);
+    assert_eq!(indicated("chart", "[[f64]]"), ["LC5011"]);
+    assert_eq!(indicated("chart", "[string]"), ["LC5011"]);
+    assert_eq!(indicated("led", "Limits"), ["LC5011"]);
+}
+
+#[test]
+fn a_dropdown_shows_an_enumeration_without_values() {
+    assert_eq!(judged("v: Verdict", "", "", "control v: dropdown"), NOTHING);
+    assert_eq!(indicated("dropdown", "Verdict"), NOTHING, "as an indicator too");
+    assert_eq!(judged("v: Reading", "", "", "control v: dropdown"), ["LC5011"], "a variant holds a value");
+    assert_eq!(judged("v: bool", "", "", "control v: dropdown"), ["LC5011"]);
+    assert_eq!(judged("v: i32", "", "", "control v: dropdown"), ["LC5011"]);
+    assert_eq!(judged("v: Verdict", "", "", "control v: dropdown(default: Verdict.Pass)"), ["LC5012"], "no default beside an input");
+    assert_eq!(judged("", "", NO_BODY, "indicator a: dropdown(default: Verdict.Pass)"), NOTHING, "a default says the type");
+    assert_eq!(judged("", "", NO_BODY, "indicator a: dropdown(default: Reading.Overload)"), ["LC3017"], "an enumeration with values");
+    assert_eq!(judged("", "", NO_BODY, "indicator a: dropdown(default: true)"), ["LC3017"]);
+}
+
+#[test]
+fn a_graph_shows_curves_or_a_matrix() {
+    assert_eq!(indicated("graph", "Curves"), NOTHING, "a struct of arrays of numbers");
+    assert_eq!(indicated("graph", "[f64; 2]"), NOTHING);
+    assert_eq!(indicated("graph", "[f32; 2]"), NOTHING);
+    assert_eq!(indicated("graph", "[f64]"), ["LC5011"], "one dimension is a chart");
+    assert_eq!(indicated("graph", "[[f64]]"), ["LC5011"], "an array of arrays is no matrix of numbers here");
+    assert_eq!(indicated("graph", "[f64; 3]"), ["LC5011"]);
+    assert_eq!(indicated("graph", "Mixed"), ["LC5011"], "a field is no array");
+    assert_eq!(indicated("graph", "Rows"), ["LC5011"], "a field of two dimensions");
+    assert_eq!(indicated("graph", "Limits"), ["LC5011"], "fields are numbers, not arrays");
+    assert_eq!(indicated("graph", "f64"), ["LC5011"]);
+    assert_eq!(indicated("graph", "waveform<f64[V]>"), ["LC5011"]);
+    assert_eq!(indicated("chart", "Curves"), ["LC5011"], "a chart takes none of them");
+    assert_eq!(judged("v: Curves", "", "", "control v: numeric"), ["LC5011"]);
+}
+
+/// A kind that shows one type gives it to an element that is neither input nor output, as `button` gives `bool` (10, rule 2).
+#[test]
+fn an_error_shows_the_error_type() {
+    assert_eq!(indicated("error", "error"), NOTHING);
+    assert_eq!(indicated("error", "string"), ["LC5011"]);
+    assert_eq!(indicated("error", "bool"), ["LC5011"]);
+    assert_eq!(indicated("error", "Verdict"), ["LC5011"]);
+    assert_eq!(indicated("led", "error"), ["LC5011"]);
+    assert_eq!(judged("", "", NO_BODY, "indicator e: error"), NOTHING, "it says its type itself, so no `LC5010`");
+    assert_eq!(judged("", "x: error", "x = ui.get(e)", "indicator e: error"), NOTHING, "and a read gives an `error`");
+    assert_eq!(judged("", "x: string", "x = ui.get(e)", "indicator e: error"), ["LC3003"]);
+    assert_eq!(judged("err: error", "", "_ = ui.set(e, err)", "indicator e: error"), NOTHING);
+    assert_eq!(judged("v: f64", "", "_ = ui.set(e, v)", "indicator e: error"), ["LC3001"], "a number goes to no `error`");
+    assert_eq!(judged("", "", NO_BODY, "indicator e: error(default: 1)"), ["LC3017"]);
+    let text = program("", "", NO_BODY, "indicator e: error\nindicator s: switch");
+    assert_eq!(types_of(&text), [Ty::ErrorValue, Ty::Bool], "for what reads the file next");
 }
 
 #[test]
 fn an_alias_says_what_it_names() {
-    let of = |inputs: &str, panel: &str| {
-        let text = program(inputs, "", "", panel);
+    let of = |inputs: &str, outputs: &str, body: &str, panel: &str| {
+        let text = program(inputs, outputs, body, panel);
         codes(&[
             ("f.lcf", text.as_str()),
             ("Volts.lct", "type Volts = f64[V]"),
@@ -364,10 +422,11 @@ fn an_alias_says_what_it_names() {
             ("M.lct", "type M = [Volts]"),
         ])
     };
-    assert_eq!(of("v: Volts", "control v: numeric"), NOTHING);
-    assert_eq!(of("v: B", "control v: led"), NOTHING);
-    assert_eq!(of("v: M", "control v: chart"), NOTHING);
-    assert_eq!(of("v: B", "control v: numeric"), ["LC5011"]);
+    assert_eq!(of("v: Volts", "", "", "control v: numeric"), NOTHING);
+    assert_eq!(of("x: B", "v: B", "v = x", "indicator v: led"), NOTHING);
+    assert_eq!(of("x: M", "v: M", "v = x", "indicator v: chart"), NOTHING);
+    assert_eq!(of("v: B", "", "", "control v: numeric"), ["LC5011"]);
+    assert_eq!(of("x: B", "v: B", "v = x", "indicator v: dropdown"), NOTHING, "an alias of an enumeration");
 }
 
 #[test]
@@ -399,7 +458,7 @@ fn a_default_goes_with_the_kind() {
 
 #[test]
 fn a_default_has_no_fix_that_adds_a_node() {
-    for (inputs, panel) in [("v: f64", "indicator t: button(default: 1)"), ("v: i32", "indicator t: numeric(default: \"x\")")] {
+    for (inputs, panel) in [("v: f64", "control t: button(default: 1)"), ("v: i32", "indicator t: numeric(default: \"x\")")] {
         let said = found(inputs, "", NO_BODY, panel);
         assert_eq!(said[0].code().as_str(), "LC3017");
         assert!(said[0].fixes.iter().all(|fix| !fix.title.contains("Convert")), "{:?}", said[0].fixes);
@@ -589,4 +648,71 @@ fn an_extern_has_no_body_to_read() {
     assert_eq!(of("control a: numeric(default: 1)"), ["LC5012"]);
     assert_eq!(of("indicator g: numeric(default: nope)"), ["LC3017"], "a constant");
     assert_eq!(of("indicator g: led(default: 1)"), ["LC3017"]);
+}
+
+/// Every diagnostic of the file, the warnings of pass 6 included, which `judged` leaves out.
+fn said_in_all(inputs: &str, outputs: &str, body: &str, panel: &str) -> Vec<Diagnostic> {
+    let text = program(inputs, outputs, body, panel);
+    let mut files = vec![("f.lcf", text.as_str())];
+    files.extend_from_slice(&TYPES);
+    let mut report = run(&files).report;
+    report.finish();
+    report.diagnostics().to_vec()
+}
+
+fn warned(inputs: &str, outputs: &str, body: &str, panel: &str) -> Vec<&'static str> {
+    said_in_all(inputs, outputs, body, panel).iter().map(|diagnostic| diagnostic.code().as_str()).collect()
+}
+
+/// The `format:` of an element against its type (spec 10, 5.4): the unit must have the dimension of the type, and the letter must be able
+/// to show it. The types are those of the signature, so no diagram is needed.
+#[test]
+fn a_format_goes_with_the_type_of_its_element() {
+    let volts = |format: &str| warned("v: f64[V]", "", "", &format!("control v: numeric(format: \"{format}\")"));
+    assert_eq!(volts(".3"), NOTHING);
+    assert_eq!(volts(".3 V"), NOTHING);
+    assert_eq!(volts(".3 mV"), NOTHING, "a unit that converts");
+    assert_eq!(volts("e"), NOTHING);
+    assert_eq!(volts(".3 A"), ["LC5021"], "another dimension");
+    assert_eq!(volts("x"), ["LC5021"], "a hexadecimal letter shows an integer without a unit");
+    assert_eq!(volts("d"), ["LC5021"], "so does `d`");
+    let count = |format: &str| warned("n: i32", "", "", &format!("control n: numeric(format: \"{format}\")"));
+    assert_eq!(count("x"), NOTHING);
+    assert_eq!(count("04d"), NOTHING);
+    assert_eq!(count(".3 V"), ["LC5021"], "a count has no dimension to convert");
+    // One mistake, one diagnostic: a type that the kind refuses has its `LC5011`, and its format nothing more.
+    assert_eq!(warned("n: string", "", "", "control n: numeric(format: \"x\")"), ["LC5011"]);
+    let time = warned("d: duration", "", "", "control d: numeric(format: \".1 ms\")");
+    assert_eq!(time, NOTHING, "a `duration` counts as `f64[s]`");
+    assert_eq!(warned("d: duration", "", "", "control d: numeric(format: \".1 V\")"), ["LC5021"]);
+}
+
+#[test]
+fn the_warning_of_a_format_is_on_the_argument() {
+    let said = said_in_all("v: f64[V]", "", "", "control v: numeric(format: \".3 A\")");
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert_eq!(said[0].code().as_str(), "LC5021");
+    assert!(said[0].message.contains("format:") && said[0].message.contains("f64[V]") && said[0].message.contains("A"), "{}", said[0].message);
+    assert!(said[0].node.is_none(), "it is on the panel");
+    // The text is the span of the argument, which `panel.rs` of pass 5 has in common with the arguments of pass 6.
+    assert!(said[0].span.is_some(), "{:?}", said[0]);
+}
+
+/// A format that does not read is said once, by pass 6, whatever the type.
+#[test]
+fn a_format_that_does_not_read_is_said_once() {
+    assert_eq!(warned("v: f64[V]", "", "", "control v: numeric(format: \".3 nonsense\")"), ["LC5021"]);
+    assert_eq!(warned("v: f64[V]", "", "", "control v: numeric(format: \"%%\")"), ["LC5021"]);
+    assert_eq!(warned("v: f64[V]", "", "", "control v: numeric(format: 5)"), ["LC5021"], "not a text");
+}
+
+/// Only the first `format:` counts, and an element whose type is unknown says nothing of its format.
+#[test]
+fn a_format_of_an_element_without_a_type_says_nothing_more() {
+    assert_eq!(warned("", "", NO_BODY, "indicator a: numeric(format: \".3 A\")"), ["LC5010"]);
+    assert_eq!(
+        warned("v: f64[V]", "", "", "control v: numeric(format: \".3 mV\", format: \".3 A\")"),
+        ["LC5021"],
+        "the second is the warning, not the first"
+    );
 }

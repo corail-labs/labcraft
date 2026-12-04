@@ -20,6 +20,7 @@ use std::sync::Arc;
 
 use labcraft_check::PrimitiveLibrary;
 use labcraft_graph::Id;
+use labcraft_types::panel::Press;
 use labcraft_types::{LibraryId, Name, NumberKind, Ty, TyId, TypeTable, Unit};
 
 mod constant;
@@ -162,6 +163,8 @@ pub struct Element {
     pub name: Name,
     /// `switch`, `button`, `numeric`…
     pub kind: Name,
+    /// How a `button` reads a press, from its `mode:` (spec 10); `None` for another kind.
+    pub press: Option<Press>,
     /// As `check` settled it: `None` for an element that no node reads or writes, and that nothing else gives a type.
     pub ty: Option<TyId>,
     /// That of its input, which a required input does not have; its `default:`; or the default of its type (spec 7.2, 10).

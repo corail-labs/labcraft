@@ -46,6 +46,7 @@ fn codes() -> BTreeMap<String, (String, bool)> {
     found
 }
 
+/// The cases of scenario 2 are those of its codes; the others are those of scenario 4 of 0.6.0, the kinds of the panel.
 #[test]
 fn each_code_of_scenario_2_has_one_case() {
     let s2: BTreeSet<String> = codes().into_iter().filter(|(_, (_, s2))| *s2).map(|(code, _)| code).collect();
@@ -53,13 +54,19 @@ fn each_code_of_scenario_2_has_one_case() {
     let mut found: Vec<String> =
         cases("type-errors").iter().map(|case| expected(case)["diagnostics"][0]["code"].as_str().unwrap().to_owned()).collect();
     found.sort();
-    assert_eq!(found, s2.into_iter().collect::<Vec<_>>());
+    let panel = ["LC5020", "LC5021", "LC5022"].map(str::to_owned);
+    let mut wanted: Vec<String> = s2.into_iter().chain(panel).collect();
+    wanted.sort();
+    assert_eq!(found, wanted);
 }
 
 /// The text each span covers, read by hand in each program.
 #[test]
 fn the_span_points_at_the_fault() {
     let want = [
+        ("a-led-as-a-control", "control enabled: led"),
+        ("a-mode-that-is-no-mode", "mode: pressed"),
+        ("an-argument-the-kind-does-not-take", "history: 100"),
         ("arms-that-disagree", "yield \"none\""),
         ("carry-whose-type-changes", "next n"),
         ("function-reference-of-the-wrong-signature", "scale"),
@@ -114,19 +121,23 @@ fn the_ends_of_a_wire_are_those_of_the_cli() {
     }
 }
 
+/// Each program has one diagnostic: an error, or for a case of scenario 4 of 0.6.0, a warning (`LC5021`), which leaves the
+/// status `ok` (cli.md 3).
 #[test]
 fn the_reports_of_scenario_2_use_what_the_cli_defines() {
     let codes = codes();
     for case in cases("type-errors") {
         let report = expected(&case);
-        assert_eq!((&report["schema"], &report["status"]), (&Value::from("labcraft-check/1"), &Value::from("error")), "{}", case.display());
-        assert_eq!(report["summary"]["errors"], 1, "{}", case.display());
-        assert_eq!(report["summary"]["warnings"], 0, "{}", case.display());
         let diagnostics = report["diagnostics"].as_array().unwrap();
         assert_eq!(diagnostics.len(), 1, "{}", case.display());
         let diagnostic = &diagnostics[0];
         let code = diagnostic["code"].as_str().unwrap();
         assert_eq!(codes.get(code).map(|(severity, _)| severity.as_str()), diagnostic["severity"].as_str(), "{}", case.display());
+        let error = diagnostic["severity"] == "error";
+        let status = if error { "error" } else { "ok" };
+        assert_eq!((&report["schema"], &report["status"]), (&Value::from("labcraft-check/1"), &Value::from(status)), "{}", case.display());
+        assert_eq!(report["summary"]["errors"], u64::from(error), "{}", case.display());
+        assert_eq!(report["summary"]["warnings"], u64::from(!error), "{}", case.display());
         let mut spans = vec![&diagnostic["span"]];
         spans.extend(diagnostic["related"].as_array().into_iter().flatten().map(|related| &related["span"]));
         for span in spans {
@@ -135,7 +146,10 @@ fn the_reports_of_scenario_2_use_what_the_cli_defines() {
         }
         let file = diagnostic["file"].as_str().unwrap();
         let source = fs::read_to_string(case.join(file)).unwrap();
-        assert!(source.lines().any(|line| Some(line.trim()) == diagnostic["node"]["text"].as_str()), "{}: node text", case.display());
+        // A diagnostic of the panel has no node.
+        if let Some(node) = diagnostic["node"]["text"].as_str() {
+            assert!(source.lines().any(|line| line.trim() == node), "{}: node text", case.display());
+        }
         for wire in diagnostic["wires"].as_array().into_iter().flatten() {
             assert!(wire.as_object().unwrap().keys().all(|key| matches!(key.as_str(), "value" | "from" | "to")), "{}", case.display());
             for end in ["from", "to"].iter().filter_map(|key| wire[*key].as_str()) {

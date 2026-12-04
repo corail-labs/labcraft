@@ -1,0 +1,26 @@
+{
+  "schema": "labcraft-check/1",
+  "status": "ok",
+  "summary": {
+    "errors": 0,
+    "warnings": 1
+  },
+  "diagnostics": [
+    {
+      "code": "LC5021",
+      "severity": "warning",
+      "file": "above.lcf",
+      "span": {
+        "start": {
+          "line": 11,
+          "column": 30
+        },
+        "end": {
+          "line": 11,
+          "column": 42
+        }
+      },
+      "function": "above"
+    }
+  ]
+}

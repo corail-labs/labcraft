@@ -37,6 +37,7 @@ mod tests;
 
 pub(crate) use coverage::read_escapes;
 pub(super) use template::Shown;
+pub(super) use template::format_mistake;
 pub use template::{Align, Format, Piece};
 pub(crate) use template::{template_fields, template_pieces, template_read};
 
@@ -489,6 +490,7 @@ pub(super) fn type_function<'a>(
         typer.step(step);
     }
     typer.close_panel(&elements_written);
+    typer.judge_formats();
 }
 
 fn line_name(target: &Line) -> Option<Name> {

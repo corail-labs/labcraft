@@ -12,6 +12,7 @@ use labcraft_graph::{
     Arg, Body, Branching, Call, Clause, ClauseKind, Function, Id, Operand, OrderRef, PanelItem, Pattern, Rhs, Signature, Statement, StatementKind,
     Target as Line,
 };
+use labcraft_types::panel::Press;
 use labcraft_types::text::grouped;
 use labcraft_types::{Code, Diagnostic, Name, Related, Ty, TyId, cut_text};
 
@@ -1379,12 +1380,13 @@ impl<'a> Flow<'_, '_, '_, 'a, '_> {
         }
     }
 
-    /// 10: `LC4105`, once per element. Two reads in different arms never run together.
+    /// 10: `LC4105`, once per element, for a button whose press one read takes (`latched`, `released`). Two reads in different arms
+    /// never run together.
     fn judge_buttons(&mut self, resources: &Resources) {
         let names = self.names();
         for element in &resources.read_order {
             let Some(item) = self.items.get(element) else { continue };
-            if names.resolve(item.kind) != "button" {
+            if !crate::press_of(item, names).is_some_and(Press::is_taken_by_a_read) {
                 continue;
             }
             let Some(reads) = resources.reads.get(element) else { continue };

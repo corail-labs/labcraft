@@ -1,0 +1,16 @@
+{
+  "function": "reads",
+  "folder": "tests/acceptance/runs/button-latched",
+  "set": [
+    {
+      "element": "stop",
+      "value": true,
+      "at": "250 ms"
+    },
+    {
+      "element": "stop",
+      "value": true,
+      "at": "650 ms"
+    }
+  ]
+}

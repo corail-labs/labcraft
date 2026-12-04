@@ -16,6 +16,7 @@ pub mod integer;
 mod limits;
 pub mod listing;
 mod name;
+pub mod panel;
 pub mod printed;
 mod report;
 pub mod text;

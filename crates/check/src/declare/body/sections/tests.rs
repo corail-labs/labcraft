@@ -921,3 +921,224 @@ fn a_function_with_its_own_outline_is_not_judged_against_the_mask_outline() {
     let own = "fn f(a: f64) -> (y: f64) {\n    y = a\n}\n\noutline {\n    template block\n}";
     assert_eq!(judged_with_manifest(manifest, &[("f.lcf", own)]), []);
 }
+
+// The arguments and the direction of an element, against the table of the kinds (10).
+
+/// Inputs `on`, `level`, `m` and `e`, outputs `ok`, `shown`, `grid` and `err`: one of each type that a kind shows.
+const KINDS_FUNCTION: &str = "fn f(m: [f64; 2], on: bool, level: f64 = 1.0, e: error = none) -> (ok: bool, shown: f64, grid: [f64; 2], err: error) {\n    ok = on\n    shown = level\n    grid = m\n    err = e\n}";
+
+fn element(panel: &str) -> Vec<&'static str> {
+    with(KINDS_FUNCTION, &format!("panel {{\n{panel}\n}}"))
+}
+
+/// The full text of the file as `judged` reads it, and what it said, with its fixes.
+fn said_with_fixes(text: &str) -> (String, Vec<labcraft_types::Diagnostic>) {
+    let mut names = Interner::new();
+    let text = format!("labcraft 1\n\nuse core\n\n{text}\n");
+    let file = SourceFile { shown: "f.lcf".to_owned(), content: Content::Bytes(Cow::Owned(text.clone().into_bytes())) };
+    let source = LibrarySource { files: vec![file], ..LibrarySource::new(String::new(), String::new(), Origin::Project) };
+    let mut report = check(source, &Nothing, &mut names, &Limits::default()).report;
+    report.finish();
+    (text, report.diagnostics().to_vec())
+}
+
+/// The text after an edit, whose columns count the code points of the file from 1 (`Position`).
+fn edited(text: &str, edit: &labcraft_types::Edit) -> String {
+    let offset = |position: labcraft_types::Position| {
+        let line_start: usize = text.split_inclusive('\n').take(position.line as usize - 1).map(str::len).sum();
+        let rest = text.get(line_start..).unwrap_or_default();
+        line_start + rest.char_indices().nth(position.column as usize - 1).map_or(rest.len(), |(index, _)| index)
+    };
+    let (start, end) = (offset(edit.span.start), offset(edit.span.end));
+    format!("{}{}{}", text.get(..start).unwrap_or_default(), edit.text, text.get(end..).unwrap_or_default())
+}
+
+#[test]
+fn a_kind_that_is_no_control_has_no_control() {
+    assert_eq!(element("    control on: led"), ["LC5020"]);
+    assert_eq!(element("    control level: chart"), ["LC5020"]);
+    assert_eq!(element("    control m: graph"), ["LC5020"]);
+    assert_eq!(element("    control e: error"), ["LC5020"]);
+    assert_eq!(element("    control level: led"), ["LC5011", "LC5020"], "the type is its own mistake");
+}
+
+#[test]
+fn a_button_is_no_indicator() {
+    assert_eq!(element("    indicator ok: button"), ["LC5020"]);
+    let said = judged(&format!("{KINDS_FUNCTION}\n\npanel {{\n    indicator ok: button\n}}"));
+    assert!(said[0].1.contains("button") && said[0].1.contains("ok") && said[0].1.contains("indicator"), "{}", said[0].1);
+}
+
+#[test]
+fn a_kind_goes_in_the_direction_it_takes() {
+    assert_eq!(element("    control on: button\n    control on: switch"), ["LC5001"], "twice is the name, nothing of the direction");
+    for panel in [
+        "    control on: button",
+        "    control on: switch",
+        "    control level: numeric",
+        "    control on: dropdown(default: nope)",
+        "    indicator ok: switch",
+        "    indicator ok: led",
+        "    indicator shown: numeric",
+        "    indicator shown: chart",
+        "    indicator grid: graph",
+        "    indicator err: error",
+        "    control level: numeric\n    indicator ok: led",
+    ] {
+        let said = element(panel);
+        assert!(!said.contains(&"LC5020"), "{panel}: {said:?}");
+    }
+    assert_eq!(element("    control on: switch\n    indicator ok: switch\n    indicator grid: graph\n    indicator err: error"), NOTHING);
+    // The kind dropdown takes both: an input that is no enumeration is `LC5011`, and no direction.
+    assert_eq!(element("    indicator ok: dropdown"), ["LC5011"]);
+}
+
+#[test]
+fn an_unknown_kind_has_no_direction_and_no_argument_judged() {
+    assert_eq!(element("    indicator shown: gauge"), ["LC5003"]);
+    assert_eq!(element("    control level: gauge(mode: x, history: 0, format: 5, 7, label: 1)"), ["LC5003"], "it takes any argument");
+    assert_eq!(element("    indicator shown: dial(mode: x, mode: y, history: 0)"), ["LC5003"]);
+    assert_eq!(element("    control on: led_bar"), ["LC5003"], "no kind of this name, so no direction");
+    let said = judged(&format!("{KINDS_FUNCTION}\n\npanel {{\n    indicator shown: gauge\n}}"));
+    assert_eq!(said.len(), 1);
+    for kind in ["numeric", "text_box", "button", "switch", "dropdown", "led", "chart", "graph", "error"] {
+        assert!(said[0].1.contains(&format!("`{kind}`")), "the message lists `{kind}`: {}", said[0].1);
+    }
+    assert!(said[0].1.contains("gauge") && !said[0].1.contains("M0"), "{}", said[0].1);
+}
+
+#[test]
+fn an_argument_that_the_kind_does_not_take_is_a_warning() {
+    assert_eq!(element("    control level: numeric(history: 10)"), ["LC5021"]);
+    assert_eq!(element("    indicator ok: led(format: \"d\")"), ["LC5021"]);
+    assert_eq!(element("    control on: button(history: 3)"), ["LC5021"]);
+    assert_eq!(element("    control on: switch(format: \"d\")"), ["LC5021"]);
+    assert_eq!(element("    indicator shown: chart(format: \".3\")"), ["LC5021"], "a chart takes `history:`, not `format:`");
+    assert_eq!(element("    indicator shown: numeric(max: 10)"), ["LC5021"], "an argument of another version");
+    assert_eq!(element("    control level: numeric(label: \"Level\", format: \".3\")"), NOTHING);
+    assert_eq!(element("    indicator shown: chart(label: \"Level\", history: 100)"), NOTHING);
+    assert_eq!(element("    control on: button(label: \"Stop\", mode: held)"), NOTHING);
+    let said = judged(&format!("{KINDS_FUNCTION}\n\npanel {{\n    control level: numeric(history: 10)\n}}"));
+    assert!(said[0].1.contains("history") && said[0].1.contains("numeric"), "{}", said[0].1);
+}
+
+#[test]
+fn a_positional_argument_and_an_after_are_warned() {
+    assert_eq!(element("    control level: numeric(5)"), ["LC5021"]);
+    assert_eq!(element("    control level: numeric(\"Level\")"), ["LC5021"]);
+    assert_eq!(element("    control level: numeric(after: level)"), ["LC5021"], "what it shows has no order");
+    assert_eq!(element("    control level: numeric(5, label: \"a\")"), ["LC5021"]);
+}
+
+#[test]
+fn an_argument_given_twice_is_warned_but_default_and_mode() {
+    assert_eq!(element("    control level: numeric(label: \"a\", label: \"b\")"), ["LC5021"], "the second");
+    assert_eq!(element("    indicator shown: chart(history: 10, history: 20)"), ["LC5021"]);
+    assert_eq!(element("    control level: numeric(label: \"a\", format: \".3\", label: \"b\", format: \"d\")"), ["LC5021", "LC5021"]);
+    // `default:` twice is `LC5012` of the types; `mode:` twice is `LC5022`: neither is this warning.
+    let twice = element("    control on: button(default: false, default: true)");
+    assert!(!twice.contains(&"LC5021"), "{twice:?}");
+    assert_eq!(element("    control on: button(mode: held, mode: held)"), ["LC5022"]);
+}
+
+#[test]
+fn a_label_is_a_text() {
+    assert_eq!(element("    control level: numeric(label: \"Level\")"), NOTHING);
+    assert_eq!(element("    control level: numeric(label: 5)"), ["LC5021"]);
+    assert_eq!(element("    control level: numeric(label: level)"), ["LC5021"]);
+    assert_eq!(element("    control level: numeric(label: true)"), ["LC5021"]);
+    assert_eq!(element("    indicator ok: led(label: 1.5 V)"), ["LC5021"]);
+}
+
+#[test]
+fn a_history_is_an_integer_from_1_to_100000_without_a_unit() {
+    let history = |value: &str| element(&format!("    indicator shown: chart(history: {value})"));
+    for good in ["1", "500", "100000"] {
+        assert_eq!(history(good), NOTHING, "{good}");
+    }
+    for bad in ["0", "100001", "-1", "1.5", "5 ms", "5.0", "\"5\"", "true", "level"] {
+        assert_eq!(history(bad), ["LC5021"], "{bad}");
+    }
+}
+
+#[test]
+fn a_format_is_a_format_of_a_field_of_string_format() {
+    let format = |value: &str| element(&format!("    control level: numeric(format: {value})"));
+    assert_eq!(format("\".3\""), NOTHING);
+    assert_eq!(format("\"+.2e\""), NOTHING);
+    assert_eq!(format("\"08.3f\""), NOTHING);
+    for bad in ["5", "level", "true", "\".3.4\"", "\"w\"", "\".3 nonsense\"", "\"%\""] {
+        assert_eq!(format(bad), ["LC5021"], "{bad}");
+    }
+}
+
+#[test]
+fn a_mode_is_one_of_three_words() {
+    let mode = |value: &str| element(&format!("    control on: button(mode: {value})"));
+    for good in ["latched", "held", "released"] {
+        assert_eq!(mode(good), NOTHING, "{good}");
+    }
+    for bad in ["pressed", "toggle", "5", "true", "\"held\"", "\"latched\"", "Held", "held.x"] {
+        assert_eq!(mode(bad), ["LC5022"], "{bad}");
+    }
+    assert_eq!(element("    control on: button(mode: held, mode: released)"), ["LC5022"], "twice");
+    assert_eq!(element("    control on: button(mode: wrong, mode: held)"), ["LC5022", "LC5022"], "the first is wrong, the second is twice");
+}
+
+#[test]
+fn a_mode_is_the_argument_of_a_button_only() {
+    for kind in ["switch", "text_box"] {
+        let panel = format!("    control on: {kind}(mode: held)");
+        let said = element(&panel);
+        assert!(said.contains(&"LC5022") && !said.contains(&"LC5021"), "{kind}: {said:?}");
+    }
+    assert_eq!(element("    control level: numeric(mode: held)"), ["LC5022"]);
+    assert_eq!(element("    indicator ok: led(mode: latched)"), ["LC5022"]);
+    assert_eq!(element("    indicator shown: chart(mode: held)"), ["LC5022"]);
+    // A mode that is no word on a kind that takes none says that the kind takes none, not the fix of a word.
+    let (_, said) = said_with_fixes(&format!("{KINDS_FUNCTION}\n\npanel {{\n    control level: numeric(mode: nope)\n}}"));
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].message.contains("button") && said[0].fixes.is_empty(), "{:?}", said[0]);
+}
+
+#[test]
+fn the_fix_of_a_mode_writes_the_nearest_word() {
+    for (written, nearest) in
+        [("hold", "held"), ("helld", "held"), ("latch", "latched"), ("release", "released"), ("Latched", "latched"), ("\"held\"", "held")]
+    {
+        let program = format!("{KINDS_FUNCTION}\n\npanel {{\n    control on: button(mode: {written})\n}}");
+        let (text, said) = said_with_fixes(&program);
+        assert_eq!(said.len(), 1, "{written}: {said:?}");
+        assert_eq!(said[0].code().as_str(), "LC5022");
+        let fix = &said[0].fixes[0];
+        assert!(fix.title.contains(&format!("mode: {nearest}")), "{written}: {}", fix.title);
+        assert_eq!(fix.edits.len(), 1, "{written}");
+        assert_eq!(fix.edits[0].text, nearest, "{written}");
+        // Applied, it says the word, and the file has no `LC5022` left.
+        let fixed = edited(&text, &fix.edits[0]);
+        assert!(fixed.contains(&format!("button(mode: {nearest})")), "{written}: {fixed}");
+        let (_, again) = said_with_fixes(fixed.trim_start_matches("labcraft 1\n\nuse core\n\n").trim_end());
+        assert!(again.iter().all(|diagnostic| diagnostic.code().as_str() != "LC5022"), "{written}: {again:?}");
+    }
+}
+
+#[test]
+fn a_mode_of_no_word_has_a_fix_for_a_value_that_is_no_word_at_all() {
+    // No text to compare: the nearest word to an empty text is the shortest (`held`), whatever the value is. The fix writes a word.
+    let (text, said) = said_with_fixes(&format!("{KINDS_FUNCTION}\n\npanel {{\n    control on: button(mode: 5)\n}}"));
+    let written = &said[0].fixes[0].edits[0].text;
+    assert!(labcraft_types::panel::Press::WORDS.contains(&written.as_str()), "{written}");
+    assert!(edited(&text, &said[0].fixes[0].edits[0]).contains(&format!("button(mode: {written})")));
+}
+
+#[test]
+fn the_warning_and_the_error_of_an_argument_are_on_the_argument() {
+    let (_, said) =
+        said_with_fixes(&format!("{KINDS_FUNCTION}\n\npanel {{\n    control level: numeric(history: 10)\n    control on: button(mode: nope)\n}}"));
+    assert_eq!(said.iter().map(|d| d.code().as_str()).collect::<Vec<_>>(), ["LC5021", "LC5022"]);
+    // Line 1 `labcraft 1`, 2 empty, 3 `use core`, 4 empty, the function takes 6 lines, 11 empty, 12 `panel {`: the elements are 13 and 14.
+    assert_eq!(said[0].span.map(|span| span.start.line), Some(13));
+    assert_eq!(said[1].span.map(|span| span.start.line), Some(14));
+    let column = |d: &labcraft_types::Diagnostic| d.span.map(|span| span.start.column);
+    assert!(column(&said[0]) > Some(5), "after the name of the kind, on the argument: {:?}", said[0].span);
+}

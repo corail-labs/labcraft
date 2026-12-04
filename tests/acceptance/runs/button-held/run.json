@@ -1,0 +1,16 @@
+{
+  "function": "reads",
+  "folder": "tests/acceptance/runs/button-held",
+  "set": [
+    {
+      "element": "stop",
+      "value": true,
+      "at": "250 ms"
+    },
+    {
+      "element": "stop",
+      "value": false,
+      "at": "550 ms"
+    }
+  ]
+}

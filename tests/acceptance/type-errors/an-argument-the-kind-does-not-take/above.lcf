@@ -1,0 +1,13 @@
+labcraft 1
+
+use core
+
+/// Says whether the voltage is above 5 V.
+fn above(voltage: f64[V]) -> (high: bool) {
+    high = core.gt(voltage, 5 V)
+}
+
+panel {
+    control voltage: numeric(history: 100)
+    indicator high: led
+}

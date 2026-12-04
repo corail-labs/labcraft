@@ -1,0 +1,17 @@
+labcraft 1
+
+use time
+use ui
+
+/// Reads the button `stop` after each wait of 100 ms, ten times, and keeps what each read saw.
+fn reads(rounds: [i32] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) -> (seen: [bool]) {
+    seen = for round in rounds {
+        waited = time.wait(100 ms)
+        pressed = ui.get(stop, after: waited)
+        collect pressed
+    }
+}
+
+panel {
+    control stop: button(mode: released)
+}

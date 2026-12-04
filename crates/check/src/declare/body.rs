@@ -143,6 +143,9 @@ struct TypeFacts {
     resources: HashSet<TyId>,
     /// Whether a type holds one, once for each: a struct can have a million fields, and be read a million times.
     holds: HashMap<TyId, bool>,
+    /// Whether a kind of the panel shows a type, by the name of the kind and the id of the type: a `graph` walks the fields of a
+    /// struct, a `dropdown` the variants of an enumeration, and a million `ui.set` can write it.
+    accepted: HashMap<(&'static str, TyId), bool>,
 }
 
 /// What a value is, and in which body.

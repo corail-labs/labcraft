@@ -1,0 +1,24 @@
+{
+  "how": "Scenario 4, point 1. `stop` is a `button(mode: latched)`: a latched button has nothing to release, so the setting `false` at 550 ms is refused with `LC8108` (spec 10; cli.md 6.4 and 6.6). A refused setting refuses the run before any node runs (cli.md 6.1, point 2; commands.md 7, `status`): no outputs, the clock at 0, nothing opened. The run diagnostic joins those of `check` and counts in its summary (cli.md 6.1); the program itself checks clean (one read of the button, the `err` of `time.wait` read by `after:`), so `LC8108` is the only diagnostic.",
+  "status": "refused",
+  "outputs": [],
+  "clock": {
+    "simulated_ms": 0.0
+  },
+  "resources": {
+    "opened": 0,
+    "open": [],
+    "leaked": []
+  },
+  "check": {
+    "summary": {
+      "errors": 1
+    },
+    "diagnostics": [
+      {
+        "code": "LC8108",
+        "severity": "error"
+      }
+    ]
+  }
+}

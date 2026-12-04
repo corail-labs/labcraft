@@ -1,0 +1,27 @@
+{
+  "schema": "labcraft-check/1",
+  "status": "error",
+  "summary": {
+    "errors": 1,
+    "warnings": 0
+  },
+  "diagnostics": [
+    {
+      "code": "LC5022",
+      "severity": "error",
+      "file": "armed.lcf",
+      "span": {
+        "start": {
+          "line": 11,
+          "column": 25
+        },
+        "end": {
+          "line": 11,
+          "column": 38
+        }
+      },
+      "function": "armed",
+      "fix_mentions": "released"
+    }
+  ]
+}

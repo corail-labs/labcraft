@@ -244,7 +244,7 @@ Passes, each one over all the files, so that a bad file does not hide the others
 5. **Dataflow:** cycles, outputs bound once, carries, the values passed into structures (`LC4007`, counted in `passed_in.rs`
    as `labcraft-ir` builds them, and stopped a little past the limit), the terminals of the calls (`LC4008`, in `terminals.rs`,
    the same way); then the warnings of 7.5, 8.1 and 10.
-6. **Panel, layout, icon:** kinds that M0 does not know, elements declared twice or of the wrong direction, references to nodes, coordinates, the icon (R-14: grid,
+6. **Panel, layout, icon:** kinds that the table of the kinds does not hold (13.2), their directions and arguments, elements declared twice or of the wrong direction, references to nodes, coordinates, the icon (R-14: grid,
    a validator of the SVG path syntax, a table of `accent` tokens). A `wire` entry is matched against the wires of the function, one per frame (spec 11): each
    value read, with the input it reaches, and for a value from outside a structure, one more wire per edge it crosses. The entries of a function wait for its
    errors, as the warnings of pass 5 do: a name with a mistake reads nothing. In `declare/body/sections.rs`, the icon in `sections/icon.rs`.
@@ -2392,8 +2392,8 @@ not depend on.
 ### 13.2 The kinds, as data
 
 One table says what each kind of spec 10 is, read by `check`, the runtime, the panel and the window, so that they
-never disagree (today `check` has its own `enum Kind`, and the runtime knows a `button` by its name). It is data, a
-file of the crate `types` read once, not a `match` per kind: a kind that a library or a plugin brings later (`lib.kind`,
+never disagree (before 0.6.0, `check` had its own `enum Kind`, and the runtime knew a `button` by its name). It is data,
+static in the crate `types`, not a `match` per kind: a kind that a library or a plugin brings later (`lib.kind`,
 M9) is declared in the same form, and `check`, the CLI and MCP read it without running its widget.
 
 For each kind: its name; the types it shows, as patterns of types (a number with or without a unit, a `bool`, an
@@ -2484,7 +2484,7 @@ Two lanes go side by side, the language (1, 2, 3, then 6a) and the window (4, th
    the diagram. Needs 0.
 3. **The store of the panel.** `run.panel`, `Running` that reads it. Needs 1.
 4. **The crate `panel`.** The display list and its painter, AccessKit, the snapshots: 4a `numeric`, `text_box`, `led`,
-   `switch`, `button`; 4b `chart`, `graph`; 4c `dropdown`, `error`. Needs 0.
+   `switch`, `button`; 4b `chart`, `graph`; 4c `dropdown`, `error`. Needs 1, whose table of the kinds it draws.
 5. **The view `Panel`.** `ViewKind::Panel`, the workspace, the split, the places read or automatic, the values of a run,
    the controls operated, the real time of ide.md 3; the web without values. Needs 3 and 4.
 6. **Editing the panel.** 6a, headless: the `panel.*` commands in `edit` and `engine`, in the fuzz (needs 0 and 1); 6b,

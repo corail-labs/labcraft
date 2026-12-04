@@ -19,7 +19,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use labcraft_format::{BodyOrders, canonical_orders};
-use labcraft_graph::{Decl, File, SourceMap, UnitExpr};
+use labcraft_graph::{Arg, Decl, File, Operand, PanelItem, SourceMap, UnitExpr};
+use labcraft_types::panel::Press;
 use labcraft_types::{CheckCounts, Diagnostic, FileCounts, Interner, Limits, Report, TypeTable, Unit, UnitError};
 
 pub mod core_blocks;
@@ -335,6 +336,29 @@ pub fn unit_of(expr: &UnitExpr, names: &Interner) -> Result<Unit, UnitError> {
 /// The text of a string literal, as it runs: its escapes read (14.1).
 pub fn read_escapes(text: &str) -> Cow<'_, str> {
     declare::read_escapes(text)
+}
+
+/// How a `button` reads a press, from the word of its first `mode:` (spec 10); `None` for an element of another kind. A `mode:` that
+/// `check` refuses (`LC5022`) reads as the default.
+pub fn press_of(item: &PanelItem, names: &Interner) -> Option<Press> {
+    let word = first_argument(item, labcraft_types::panel::MODE.name, names).and_then(|value| mode_word(value, names));
+    labcraft_types::panel::press(names.resolve(item.kind), word)
+}
+
+/// The first argument of this name of a panel element, which is the one that counts (spec 10).
+pub(crate) fn first_argument<'i>(item: &'i PanelItem, name: &str, names: &Interner) -> Option<&'i Operand> {
+    item.args.iter().flatten().find_map(|arg| match arg {
+        Arg::Value { name: Some(own), value, .. } if names.resolve(*own) == name => Some(value),
+        _ => None,
+    })
+}
+
+/// The word that an argument such as `mode:` writes, when it is a word; whether the argument takes it is another question.
+pub(crate) fn mode_word<'n>(value: &Operand, names: &'n Interner) -> Option<&'n str> {
+    match value {
+        Operand::Path(path) if path.rest.is_empty() => Some(names.resolve(path.first)),
+        _ => None,
+    }
 }
 
 /// The fields of a `string.format` template whose escapes are read, each once, in the order they first appear: the order

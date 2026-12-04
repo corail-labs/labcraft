@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use labcraft_ir::{ConstId, FunctionId, Gather, Node, Program, Region, Skip};
 use labcraft_trace::value::{ARRAY_HEAD, ARRAY_MAX};
+use labcraft_types::panel::Press;
 use labcraft_types::{Interner, Name, Ty};
 
 use super::memory::{Memory, NODE_COST};
@@ -202,8 +203,10 @@ pub(super) struct Frame {
     pub(super) function: FunctionId,
     pub(super) number: u64,
     pub(super) depth: u32,
-    /// By element: what the panel of this call holds (spec 10).
+    /// By element: what the panel of this call holds (spec 10), which is what a read sees.
     pub(super) panel: Vec<Option<Value>>,
+    /// The `released` buttons held down and not released yet, which read `false` until then (spec 10).
+    down: Vec<labcraft_ir::ElementId>,
     parent: Option<FrameId>,
     /// The node of the caller that made this call.
     site: Option<Place>,
@@ -423,7 +426,6 @@ pub(super) struct Machine<'p, 'o> {
     files: &'p [labcraft_check::CheckedFile],
     inputs: Vec<Value>,
     pub(super) err_name: Option<Name>,
-    pub(super) button: Option<Name>,
     /// A library that panicked as its run started.
     broken: Option<String>,
 }
@@ -521,7 +523,6 @@ impl<'p, 'o> Machine<'p, 'o> {
             files,
             inputs,
             err_name: names.find("err"),
-            button: names.find("button"),
             broken,
         }
     }
@@ -1640,7 +1641,7 @@ impl<'p, 'o> Machine<'p, 'o> {
             }
             panel.push(value);
         }
-        let frame = Frame { function, number: self.next_frame, depth, panel, parent, site, callers: None, locks: Vec::new() };
+        let frame = Frame { function, number: self.next_frame, depth, panel, down: Vec::new(), parent, site, callers: None, locks: Vec::new() };
         self.next_frame += 1;
         Ok(match self.free_frames.pop() {
             Some(id) => {
@@ -1673,42 +1674,58 @@ impl<'p, 'o> Machine<'p, 'o> {
         self.free_frames.push(id);
     }
 
-    /// Reads an element of the panel of a frame: a `button` that is pressed is seen by one read (spec 10).
-    pub(super) fn element(&mut self, frame: FrameId, element: labcraft_ir::ElementId) -> Result<Value, Fault> {
+    /// How an element of the panel of a frame reads a press, if it is a `button` (spec 10).
+    fn press(&self, frame: FrameId, element: labcraft_ir::ElementId) -> Result<Option<Press>, Fault> {
         let function = self.frame(frame).map(|frame| frame.function).ok_or_else(|| Fault::bug("a panel of no call"))?;
-        let kind = self
+        Ok(self
             .program
             .functions
             .get(function.0 as usize)
             .and_then(|function| function.elements.get(element.0 as usize))
-            .map(|element| element.kind);
-        let button = kind.is_some() && kind == self.button;
+            .and_then(|element| element.press))
+    }
+
+    /// Reads an element of the panel of a frame: the press of a `latched` or a `released` button is seen by one read (spec 10).
+    pub(super) fn element(&mut self, frame: FrameId, element: labcraft_ir::ElementId) -> Result<Value, Fault> {
+        let taken = self.press(frame, element)?.is_some_and(Press::is_taken_by_a_read);
         let Some(Some(frame)) = self.frames.get_mut(frame) else { return Err(Fault::bug("a panel of no call")) };
         let slot = frame.panel.get_mut(element.0 as usize).ok_or_else(|| Fault::bug("an element that its panel has not"))?;
         let value = slot.clone().ok_or_else(|| Fault::bug("an element whose type is not settled, read"))?;
-        if button && matches!(value, Value::Bool(true)) {
+        if taken && matches!(value, Value::Bool(true)) {
             *slot = Some(Value::Bool(false));
         }
         Ok(value)
     }
 
+    /// Writes an element of the panel of a frame. Whoever writes a `button` presses it with `true` and releases it with `false`, as
+    /// the user does (decision of the owner, 2026-12-04): a `released` button reads `false` while it is held down, and its press counts
+    /// when it is released. The trace keeps what was written.
     pub(super) fn set_element(&mut self, frame: FrameId, element: labcraft_ir::ElementId, value: Value, by: SetBy) -> Result<(), Fault> {
-        if !self.memory.hold(&value) {
-            return Err(memory_fault("a panel element", crate::value::logical_size(&value)));
-        }
+        let press = self.press(frame, element)?;
         let now = self.now;
-        let Some(Some(found)) = self.frames.get_mut(frame) else {
-            self.memory.release(&value);
-            return Err(Fault::bug("a panel of no call"));
-        };
+        let Some(Some(found)) = self.frames.get_mut(frame) else { return Err(Fault::bug("a panel of no call")) };
         let number = found.number;
-        let Some(slot) = found.panel.get_mut(element.0 as usize) else {
-            self.memory.release(&value);
-            return Err(Fault::bug("an element that its panel has not"));
+        let Some(slot) = found.panel.get_mut(element.0 as usize) else { return Err(Fault::bug("an element that its panel has not")) };
+        let read = match (press, &value) {
+            (Some(press), Value::Bool(pressed)) => {
+                let was_down = found.down.contains(&element);
+                let (down, read) = press.on_write(was_down, *pressed);
+                if down && !was_down {
+                    found.down.push(element);
+                } else if was_down && !down {
+                    found.down.retain(|held| *held != element);
+                }
+                read.map(Value::Bool)
+            }
+            _ => Some(value.clone()),
         };
-        let old = slot.replace(value.clone());
-        if let Some(old) = old {
-            self.memory.release(&old);
+        if let Some(read) = read {
+            if !self.memory.hold(&read) {
+                return Err(memory_fault("a panel element", crate::value::logical_size(&read)));
+            }
+            if let Some(old) = slot.replace(read) {
+                self.memory.release(&old);
+            }
         }
         self.observer.set(now, number, element, &value, by, &Described(&self.natives));
         Ok(())

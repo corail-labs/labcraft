@@ -8,64 +8,16 @@
 use std::collections::{HashMap, HashSet};
 
 use labcraft_graph::{Arg, Call, Id, Numeral, NumeralKind, Operand, PanelDirection, PanelItem, Signature, Statement};
+use labcraft_types::panel::{self, Kind, Shows, Takes};
 use labcraft_types::{Code, Edit, Fix, Interner, Name, Ty, TyId, Unit, Wire, cut_text};
 
 use super::super::definition_of;
-use super::{Details, Label, Out, Typer, Within};
+use super::{Details, Label, Out, Typer, Within, read_escapes};
 use crate::primitives::PrimitiveLibrary;
 use crate::resolved::{Meaning, Resolved, Terminal};
 
 /// The wires that a diagnostic names.
 const WIRES_SHOWN: usize = 5;
-
-/// The kinds of M0 (spec 10). Another one has no widget and accepts everything (`LC5003`).
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Kind {
-    Numeric,
-    TextBox,
-    Button,
-    Switch,
-    Led,
-    Chart,
-}
-
-/// Whether M0 knows this kind (`LC5003` otherwise).
-pub(in crate::declare) fn known_kind(text: &str) -> bool {
-    Kind::of(text).is_some()
-}
-
-impl Kind {
-    fn of(text: &str) -> Option<Self> {
-        match text {
-            "numeric" => Some(Kind::Numeric),
-            "text_box" => Some(Kind::TextBox),
-            "button" => Some(Kind::Button),
-            "switch" => Some(Kind::Switch),
-            "led" => Some(Kind::Led),
-            "chart" => Some(Kind::Chart),
-            _ => None,
-        }
-    }
-
-    /// What a message says that this kind shows.
-    fn shows(self) -> &'static str {
-        match self {
-            Kind::Numeric => "a number",
-            Kind::TextBox => "a `string`",
-            Kind::Button | Kind::Switch => "a `bool`",
-            Kind::Led => "a `bool` or an enumeration",
-            Kind::Chart => "a number, an array of numbers or a `waveform`",
-        }
-    }
-
-    /// A `default:` that the fix of `LC5010` can name, since this kind shows it.
-    fn example_default(self) -> &'static str {
-        match self {
-            Kind::Led => "default: false",
-            _ => "default: 0 V",
-        }
-    }
-}
 
 /// A value that a `ui.set` gives an element that its wires give a type to.
 #[derive(Clone, Copy)]
@@ -172,7 +124,7 @@ impl<'a> Typer<'_, '_, '_, 'a> {
             let default = default_of(item, self.pass.names);
             let refused = default.is_some_and(|default| refused_constant(default, self.resolved));
             let default = default.filter(|_| !refused);
-            let kind = Kind::of(self.text(item.kind));
+            let kind = panel::kind(self.text(item.kind));
             // Of an input and an output of one name, which can differ: a control reads the input, an indicator shows the output (10).
             let (first, second) = match item.direction {
                 PanelDirection::Control => (&inputs, &outputs),
@@ -183,11 +135,8 @@ impl<'a> Typer<'_, '_, '_, 'a> {
                 // Its `default:` has its `LC5012`.
                 self.judge_kind_of_name(item, kind, ty);
                 Some(ty)
-            } else if let Some(ty) = match kind {
-                Some(Kind::Button | Kind::Switch) => Some(self.plain(Ty::Bool)),
-                Some(Kind::TextBox) => Some(self.plain(Ty::String)),
-                _ => None,
-            } {
+            } else if let Some(ty) = kind.and_then(Kind::one_type) {
+                let ty = self.plain(ty);
                 if let Some(default) = default {
                     self.judge_panel_default(item.name, default, ty);
                 }
@@ -198,7 +147,7 @@ impl<'a> Typer<'_, '_, '_, 'a> {
                 gave_default = Some(default);
                 Some(self.type_of_default(item, default, kind))
             } else if read.contains(&item.id) {
-                // What it gives stays unknown: a kind that M0 does not know has only its warning.
+                // What it gives stays unknown: a kind that the table does not hold has only its warning.
                 if let Some(kind) = kind.filter(|_| self.function.is_some()) {
                     let name = cut_text(self.text(item.name)).into_owned();
                     let message = format!(
@@ -219,9 +168,10 @@ impl<'a> Typer<'_, '_, '_, 'a> {
         }
     }
 
-    fn say_without_type(&mut self, item: &'a PanelItem, message: String, name: &str, kind: Kind) {
-        let fixes =
-            vec![Fix { title: format!("Give `{name}` a `default:` that says its type, such as `{}`", kind.example_default()), edits: Vec::new() }];
+    fn say_without_type(&mut self, item: &'a PanelItem, message: String, name: &str, kind: &Kind) {
+        let fixes = kind.example_default.map_or_else(Vec::new, |example| {
+            vec![Fix { title: format!("Give `{name}` a `default:` that says its type, such as `{example}`"), edits: Vec::new() }]
+        });
         self.say(Code::Lc5010, message, item.id, Details { fixes, ..Details::default() });
     }
 
@@ -241,7 +191,7 @@ impl<'a> Typer<'_, '_, '_, 'a> {
                 continue;
             }
             let (item, wires, mut constants) = (element.item, std::mem::take(&mut element.wires), std::mem::take(&mut element.constants));
-            let kind = Kind::of(self.text(item.kind));
+            let kind = panel::kind(self.text(item.kind));
             if !written.contains(&id) {
                 // An `extern` has no diagram to write it.
                 if let Some(kind) = kind.filter(|_| clean && self.function.is_some()) {
@@ -276,6 +226,31 @@ impl<'a> Typer<'_, '_, '_, 'a> {
             };
             (self.statement, self.node) = (None, None);
             self.resolved.set_type(item.id, ty);
+        }
+    }
+
+    /// The `format:` of each element against its type, once the walk has given it (`LC5021`, 10). Only the first `format:` counts; one
+    /// that does not read has its warning from pass 6.
+    pub(super) fn judge_formats(&mut self) {
+        let Some(section) = &self.scope.model.file.panel else { return };
+        (self.statement, self.node) = (None, None);
+        for item in &section.items {
+            let Some(kind) = panel::kind(self.text(item.kind)) else { continue };
+            let Some(format) = kind.arguments.iter().find(|argument| argument.takes == Takes::Format) else { continue };
+            let first = item.args.iter().flatten().find_map(|arg| match arg {
+                Arg::Value { id, name: Some(name), value } if self.text(*name) == format.name => Some((*id, value)),
+                _ => None,
+            });
+            let Some((id, Operand::Text(_, text))) = first else { continue };
+            let ty = self.resolved.ty(item.id);
+            // A type that the kind refuses has its own diagnostic: one mistake, one diagnostic.
+            if !self.kind_accepts(kind, ty) {
+                continue;
+            }
+            if let Some(why) = self.format_refused(&read_escapes(text), ty) {
+                let message = format!("`format:` cannot show this element: {why}, so it is drawn as if it were not written (10, 5.4)");
+                self.say(Code::Lc5021, message, id, Details::default());
+            }
         }
     }
 
@@ -321,7 +296,7 @@ impl<'a> Typer<'_, '_, '_, 'a> {
 
     /// The type that these values agree on, or `None` when none of them has one. No value is first: each one that the kind refuses is wrong
     /// by itself, and those that differ are a mistake of the element, which then has no type (`TyId::ERROR`).
-    fn type_of_values(&mut self, item: &'a PanelItem, kind: Option<Kind>, values: &[Writer<'a>]) -> Option<TyId> {
+    fn type_of_values(&mut self, item: &'a PanelItem, kind: Option<&'static Kind>, values: &[Writer<'a>]) -> Option<TyId> {
         let mut accepted: Vec<Writer<'a>> = Vec::new();
         for value in values {
             // Unknown, also in part, as in `[x]`: it has its diagnostic, or the file has one, and it says nothing of the others.
@@ -343,37 +318,52 @@ impl<'a> Typer<'_, '_, '_, 'a> {
         Some(TyId::ERROR)
     }
 
-    fn judge_kind_of_name(&mut self, item: &'a PanelItem, kind: Option<Kind>, ty: TyId) {
+    fn judge_kind_of_name(&mut self, item: &'a PanelItem, kind: Option<&'static Kind>, ty: TyId) {
         let Some(kind) = kind else { return };
         if self.kind_accepts(kind, ty) {
             return;
         }
-        let (name, shown, shows) = (cut_text(self.text(item.name)).into_owned(), self.show(ty), kind.shows());
+        let (name, shown, shows) = (cut_text(self.text(item.name)).into_owned(), self.show(ty), kind.shows_text);
         let kind_text = self.text(item.kind);
         let message = format!("`{name}` has the type `{shown}` from the signature, and a `{kind_text}` shows {shows}");
         self.say(Code::Lc5011, message, item.id, Details { found: Some(shown), ..Details::default() });
     }
 
     /// Whether a widget of this kind can show this type. What is unknown has its diagnostic.
-    fn kind_accepts(&mut self, kind: Kind, ty: TyId) -> bool {
+    fn kind_accepts(&mut self, kind: &'static Kind, ty: TyId) -> bool {
         if self.pass.table.has_error(ty) {
             return true;
         }
+        if let Some(known) = self.context.facts.accepted.get(&(kind.name, ty)) {
+            return *known;
+        }
         let definition = definition_of(self.pass, self.context, ty);
-        match kind {
-            Kind::Numeric => self.is_number(definition),
-            Kind::TextBox => matches!(self.pass.table.get(definition), Ty::String),
-            Kind::Button | Kind::Switch => matches!(self.pass.table.get(definition), Ty::Bool),
-            Kind::Led => matches!(self.pass.table.get(definition), Ty::Bool | Ty::Enum(_)),
-            Kind::Chart => match self.pass.table.get(definition) {
-                Ty::Waveform(_) => true,
-                Ty::Array { element, dimensions } => {
-                    let (element, dimensions) = (*element, *dimensions);
-                    let element = definition_of(self.pass, self.context, element);
-                    dimensions <= 2 && self.is_number(element)
-                }
-                _ => self.is_number(definition),
-            },
+        let accepted = kind.shows.iter().any(|shows| self.shows(*shows, definition));
+        self.context.facts.accepted.insert((kind.name, ty), accepted);
+        accepted
+    }
+
+    /// Whether a type, as its definition, is of this pattern of the table of the kinds (10).
+    fn shows(&mut self, shows: Shows, definition: TyId) -> bool {
+        match (shows, self.pass.table.get(definition)) {
+            (Shows::Number, _) => self.is_number(definition),
+            (Shows::String, Ty::String) | (Shows::Bool, Ty::Bool) | (Shows::Error, Ty::ErrorValue) | (Shows::Waveform, Ty::Waveform(_)) => true,
+            (Shows::Enum { plain }, Ty::Enum(variants)) => !plain || variants.iter().all(|variant| variant.values.is_empty()),
+            (Shows::Numbers { least, most }, Ty::Array { element, dimensions }) => {
+                let (element, dimensions) = (*element, *dimensions);
+                let element = definition_of(self.pass, self.context, element);
+                (least..=most).contains(&dimensions) && self.is_number(element)
+            }
+            // The x, then the curves: each field an array of numbers of one dimension.
+            (Shows::Curves, Ty::Struct(fields)) => {
+                let fields: Vec<TyId> = fields.iter().map(|(_, field)| *field).collect();
+                !fields.is_empty()
+                    && fields.into_iter().all(|field| {
+                        let definition = definition_of(self.pass, self.context, field);
+                        self.shows(Shows::Numbers { least: 1, most: 1 }, definition)
+                    })
+            }
+            _ => false,
         }
     }
 
@@ -394,10 +384,10 @@ impl<'a> Typer<'_, '_, '_, 'a> {
     }
 
     /// `LC3001` on the value, with its node.
-    fn refuse(&mut self, item: &'a PanelItem, kind: Option<Kind>, value: &Writer<'a>) {
+    fn refuse(&mut self, item: &'a PanelItem, kind: Option<&'static Kind>, value: &Writer<'a>) {
         let Some(kind) = kind else { return };
         self.at_node(value.statement);
-        let (name, found, shows) = (cut_text(self.text(item.name)).into_owned(), self.show(value.found), kind.shows());
+        let (name, found, shows) = (cut_text(self.text(item.name)).into_owned(), self.show(value.found), kind.shows_text);
         let message = format!("`{name}` is a `{}`, which shows {shows}, and this is `{found}`", self.text(item.kind));
         let wires = vec![self.wire_of(value.value, self.input_terminal("value"))];
         self.say(Code::Lc3001, message, value.value.id(), Details { wires, found: Some(found), ..Details::default() });
@@ -434,7 +424,7 @@ impl<'a> Typer<'_, '_, '_, 'a> {
     }
 
     /// The type of a `default:` alone, which goes with the kind.
-    fn type_of_default(&mut self, item: &'a PanelItem, default: &'a Operand, kind: Option<Kind>) -> TyId {
+    fn type_of_default(&mut self, item: &'a PanelItem, default: &'a Operand, kind: Option<&'static Kind>) -> TyId {
         let around = std::mem::replace(&mut self.within, Within::Panel(item.name));
         let before = self.errors();
         let ty = self.value_of(default, None);
@@ -444,7 +434,7 @@ impl<'a> Typer<'_, '_, '_, 'a> {
             return TyId::ERROR;
         }
         if ty != TyId::ERROR && kind.is_some_and(|kind| !self.kind_accepts(kind, ty)) {
-            let shows = kind.map_or("", Kind::shows);
+            let shows = kind.map_or("", |kind| kind.shows_text);
             let (name, found) = (cut_text(self.text(item.name)).into_owned(), self.show(ty));
             let message = format!("`{name}` is a `{}`, which shows {shows}, and this is `{found}`", self.text(item.kind));
             let wires = vec![Wire { value: None, from: None, to: Some(format!("panel.{name}")) }];

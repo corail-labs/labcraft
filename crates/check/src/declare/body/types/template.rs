@@ -253,6 +253,20 @@ fn read_format<'t>(format: &'t str, position: usize, say: Say<'_>) -> Result<For
     Ok(Format { fill: fill_char, align, plus, alternate, zero, width, decimals, letter, unit })
 }
 
+/// The first mistake of the `format:` of a panel element, which is the format of a field of `string.format` without its braces
+/// (spec 10, 5.4), or `None`.
+pub(in crate::declare::body) fn format_mistake(format: &str) -> Option<String> {
+    let mut first = None;
+    let message = match read_format(format, 1, &mut |mistake| {
+        first.get_or_insert(mistake.message);
+    }) {
+        Ok(_) => first,
+        Err(mistake) => Some(mistake.message),
+    };
+    // The messages are those of a template, whose fields have a place: a `format:` is one field alone.
+    message.map(|message| message.replace("the field 1", "the format"))
+}
+
 fn align_of(c: char) -> Option<Align> {
     match c {
         '<' => Some(Align::Left),
@@ -516,31 +530,52 @@ impl<'a> Typer<'_, '_, '_, 'a> {
         }
     }
 
-    /// One diagnostic for each cause and each name, however many forms of it the template writes: `{a:x} {a:d}` has one thing to fix.
-    fn judge_field<'f>(&mut self, field: &'f Field<'_>, operand: &'a Operand, said: &mut HashSet<(&'f str, Refusal)>) {
-        let ty = self.resolved.ty(operand.id());
+    /// Why a format does not show a value of this type, if it does not; nothing for a type that is unknown.
+    fn refusal(&mut self, needs_an_integer: bool, needs_a_number: bool, unit: Option<Unit>, ty: TyId) -> Option<Refusal> {
         if ty == TyId::ERROR {
-            return;
+            return None;
         }
         let shown = self.shown(ty);
         if shown.unknown {
-            return;
+            return None;
         }
         let converts = |unit: &Unit| match shown.dimension {
             Dimension::One(own) => own.same_dimension(unit),
             Dimension::None | Dimension::Several => false,
         };
-        let refusal = if shown.refused.is_some() {
-            Refusal::NoText
-        } else if field.needs_an_integer && !(shown.has_a_number && shown.only_integers) {
-            Refusal::NotAnInteger
-        } else if field.needs_a_number && !shown.has_a_number {
-            Refusal::NoNumber
-        } else if field.unit.is_some_and(|(unit, _)| !converts(&unit)) {
-            Refusal::OtherUnit
+        if shown.refused.is_some() {
+            Some(Refusal::NoText)
+        } else if needs_an_integer && !(shown.has_a_number && shown.only_integers) {
+            Some(Refusal::NotAnInteger)
+        } else if needs_a_number && !shown.has_a_number {
+            Some(Refusal::NoNumber)
+        } else if unit.is_some_and(|unit| !converts(&unit)) {
+            Some(Refusal::OtherUnit)
         } else {
-            return;
-        };
+            None
+        }
+    }
+
+    /// What the `format:` of a panel element cannot show of its type (spec 10, 5.4), as the end of a message; nothing for a format that
+    /// does not read, which pass 6 says.
+    pub(super) fn format_refused(&mut self, text: &str, ty: TyId) -> Option<String> {
+        let format = read_format(text, 1, &mut |_| {}).ok()?;
+        let refusal = self.refusal(format.needs_an_integer(), format.needs_a_number(), format.unit.map(|(unit, _)| unit), ty)?;
+        let found = self.show(ty);
+        Some(match (refusal, format.unit) {
+            (Refusal::NoText, _) => format!("`{found}` has no text to show"),
+            (Refusal::NotAnInteger, _) => format!("its letter shows an integer without a unit, and the element is `{found}`"),
+            (Refusal::NoNumber, _) => format!("it applies to numbers, and the element is `{found}`, which holds none"),
+            (Refusal::OtherUnit, Some((_, written))) => format!("the element is `{found}`, which does not convert to `{}` (3.3)", cut_text(written)),
+            (Refusal::OtherUnit, None) => format!("the element is `{found}`"),
+        })
+    }
+
+    /// One diagnostic for each cause and each name, however many forms of it the template writes: `{a:x} {a:d}` has one thing to fix.
+    fn judge_field<'f>(&mut self, field: &'f Field<'_>, operand: &'a Operand, said: &mut HashSet<(&'f str, Refusal)>) {
+        let ty = self.resolved.ty(operand.id());
+        let Some(refusal) = self.refusal(field.needs_an_integer, field.needs_a_number, field.unit.map(|(unit, _)| unit), ty) else { return };
+        let shown = self.shown(ty);
         let name = field.name.as_ref();
         if !said.insert((name, refusal)) {
             return;

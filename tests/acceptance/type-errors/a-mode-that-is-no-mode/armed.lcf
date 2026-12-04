@@ -1,0 +1,13 @@
+labcraft 1
+
+use ui
+
+/// Whether the operator has armed the test.
+fn armed() -> (yes: bool) {
+    yes = ui.get(arm)
+}
+
+panel {
+    control arm: button(mode: pressed)
+    indicator yes: led
+}

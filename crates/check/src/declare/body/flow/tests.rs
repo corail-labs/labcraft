@@ -370,6 +370,28 @@ fn two_reads_of_a_button() {
     assert_eq!(judged_panel("y: bool", arms, "    control stop: button"), NOTHING, "only one of them runs");
 }
 
+/// Only a press that a read takes (`latched`, `released`) is seen by one read alone: a `held` button is the state of the hand, as a
+/// switch (10).
+#[test]
+fn two_reads_of_a_button_by_its_mode() {
+    let two = "x = ui.get(stop)
+z = ui.get(stop)
+y = core.or(x, z)";
+    assert_eq!(judged_panel("y: bool", two, "    control stop: button(mode: held)"), NOTHING);
+    assert_eq!(judged_panel("y: bool", two, "    control stop: button(mode: released)"), ["LC4105"]);
+    assert_eq!(judged_panel("y: bool", two, "    control stop: button(mode: latched)"), ["LC4105"]);
+    assert_eq!(judged_panel("y: bool", two, "    control stop: button(label: \"Stop\")"), ["LC4105"], "no mode is `latched`");
+    assert_eq!(judged_panel("y: bool", two, "    control stop: button(label: \"Stop\", mode: held)"), NOTHING, "wherever the mode is written");
+    // A mode that is no word is `LC5022` of pass 6 too, and reads as the default here.
+    assert_eq!(judged_panel("y: bool", two, "    control stop: button(mode: nope)"), ["LC4105", "LC5022"]);
+    assert_eq!(judged_panel("y: bool", two, "    control stop: button(mode: \"held\")"), ["LC4105", "LC5022"], "a text is no word, so the default");
+    let more = "x = ui.get(stop)
+z = ui.get(stop)
+w = ui.get(stop)
+y = core.or(x, z)";
+    assert_eq!(judged_panel("y: bool", more, "    control stop: button(mode: held)"), NOTHING, "three reads too");
+}
+
 /// Every order of these lines says the same (5.2).
 fn in_any_order(inputs: &str, outputs: &str, lines: &[&str]) -> Vec<&'static str> {
     fn orders(lines: &[String]) -> Vec<Vec<String>> {

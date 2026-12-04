@@ -783,11 +783,19 @@ impl crate::Clock for Real {
     }
 }
 
-#[expect(clippy::disallowed_methods, reason = "a test of real time, natively")]
 fn real_session() -> Session {
+    real_session_with(&[])
+}
+
+/// A session in real time, with these files besides `poll` and `sleep`.
+#[expect(clippy::disallowed_methods, reason = "a test of real time, natively")]
+fn real_session_with(files: &[(&str, String)]) -> Session {
     let memory = Memory::new();
     memory.put("/p/poll.lcf", POLL);
     memory.put("/p/sleep.lcf", SLEEP);
+    for (name, text) in files {
+        memory.put(format!("/p/{name}"), text.as_str());
+    }
     let config = Config {
         root: PathBuf::from("/p"),
         lib_paths: Vec::new(),
@@ -1247,4 +1255,98 @@ fn an_unknown_argument_of_a_function_with_no_input_is_at_its_declaration() {
         assert_eq!(unknown["file"], "f.lcf", "{report}");
         assert_eq!(unknown["span"], json!({ "start": { "line": 3, "column": 1 }, "end": { "line": 3, "column": 1 } }), "{report}");
     }
+}
+
+/// A function that reads one button, written with this `mode:` (the whole argument, or nothing).
+fn button_function(name: &str, mode: &str) -> String {
+    format!(
+        "labcraft 1\n\nuse ui\n\n/// Reads a button.\nfn {name}() -> (on: bool) {{\n    on = ui.get(go)\n}}\n\npanel {{\n    control go: button{mode}\n}}\n"
+    )
+}
+
+/// Spec 10 and cli.md 6.4: a `--set` of `false` has nothing to release on a `latched` button, and is a release on a `held` or a
+/// `released` one.
+#[test]
+fn a_false_set_on_a_button_is_refused_for_a_latched_one_only() {
+    let memory = project();
+    for (name, mode) in [
+        ("press_held", "(mode: held)"),
+        ("press_released", "(mode: released)"),
+        ("press_latched", "(mode: latched)"),
+        ("press_default", ""),
+        ("press_label", "(label: \"Go\")"),
+    ] {
+        memory.put(format!("/p/{name}.lcf"), button_function(name, mode));
+    }
+    let mut session = session(&memory);
+    let set = |session: &mut Session, name: &str, value: Value| {
+        ok(session, "run.start", json!({ "function": name, "set": [{ "element": "go", "value": value, "at": "0 s" }], "trace": "none" }))
+    };
+    for name in ["press_held", "press_released"] {
+        let report = set(&mut session, name, json!(false));
+        assert_eq!(report["status"], "ok", "{name}: {report}");
+        assert_eq!(report["outputs"][0]["value"], false, "{name}: nothing was pressed");
+        assert_eq!(report["panel"][0]["applied"], true, "{name}");
+    }
+    for name in ["press_latched", "press_default", "press_label"] {
+        let report = set(&mut session, name, json!(false));
+        assert_eq!(codes(&report), ["LC8108"], "{name}");
+        let message = report["check"]["diagnostics"][0]["message"].as_str().unwrap();
+        assert!(message.contains("`go`") && message.contains("latched"), "{name}: {message}");
+    }
+    // A JSON text is no `bool` (only `--set` gives text, cli.md 6.4): it is `LC8104`, not a press or a release.
+    assert_eq!(codes(&set(&mut session, "press_latched", json!("false"))), ["LC8104"]);
+    // A press is taken by every mode: a `held` button read at once sees it, the others are pressed too.
+    assert_eq!(set(&mut session, "press_held", json!(true))["outputs"][0]["value"], true);
+    assert_eq!(set(&mut session, "press_latched", json!(true))["outputs"][0]["value"], true);
+    assert_eq!(set(&mut session, "press_default", json!(true))["outputs"][0]["value"], true);
+    assert_eq!(set(&mut session, "press_released", json!(true))["outputs"][0]["value"], false, "a `released` button counts when it is released");
+}
+
+/// Polls a button until it is read true, so that the run lasts while a test sets it.
+fn button_poll(name: &str, mode: &str) -> String {
+    format!(
+        "labcraft 1
+
+use core
+use time
+use ui
+
+/// Counts until the button is read true.
+fn {name}() -> (n: f64, err: error) {{
+    n, err = loop carry n = 0.0, carry e = none {{
+        e1 = time.wait(10 ms, err: e)
+        go = ui.get(stop, after: e1)
+        next n = core.add(n, 1.0)
+        next e = e1
+        until go
+    }}
+}}
+
+panel {{
+    control stop: button{mode}
+}}
+"
+    )
+}
+
+/// The same judgement as `--set`, said as `params.invalid` by `run.set_element` (commands.md 6.4), and the run goes on.
+#[test]
+fn run_set_element_of_false_follows_the_mode_of_the_button() {
+    let files = [("hold.lcf", button_poll("hold", "(mode: held)")), ("latch.lcf", button_poll("latch", ""))];
+    let mut session = real_session_with(&files);
+    let running = ok(&mut session, "run.start", json!({ "function": "latch", "mode": "real_time", "wait": "0 s", "trace": "none" }));
+    assert_eq!(running["status"], "running", "{running}");
+    let refused = session.execute("run.set_element", &json!({ "element": "stop", "value": false })).unwrap_err();
+    assert_eq!((refused.code, refused.parameter.as_deref()), ("params.invalid", Some("element")));
+    assert!(refused.message.starts_with("LC8108: ") && refused.message.contains("latched"), "{}", refused.message);
+    ok(&mut session, "run.set_element", json!({ "element": "stop", "value": true }));
+    assert_eq!(ok(&mut session, "run.wait", json!({ "wait": "10 s" }))["status"], "ok");
+
+    let running = ok(&mut session, "run.start", json!({ "function": "hold", "mode": "real_time", "wait": "0 s", "trace": "none" }));
+    assert_eq!(running["status"], "running", "{running}");
+    let entry = ok(&mut session, "run.set_element", json!({ "element": "stop", "value": false }));
+    assert_eq!(entry["applied"], true, "a release of a held button: {entry}");
+    ok(&mut session, "run.set_element", json!({ "element": "stop", "value": true }));
+    assert_eq!(ok(&mut session, "run.wait", json!({ "wait": "10 s" }))["status"], "ok");
 }

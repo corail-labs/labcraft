@@ -986,8 +986,10 @@ pub(crate) fn judge_setting(
         Supplied::Json(json) => *json == Json::Bool(false),
         Supplied::Text(text) => text.trim() == "false",
     };
-    if names.resolve(declared.kind) == "button" && off {
-        let message = format!("`{element}` is a button: setting it to `false` is not taken in M0, the modes of a button being open (spec, Q-30)");
+    if declared.press.is_some_and(|press| !press.takes_a_release()) && off {
+        let message = format!(
+            "`{element}` is a `latched` button, whose press stays true until its first read: it has nothing to release, so `false` is refused (spec 10)"
+        );
         return refused("LC8108", message, origin);
     }
     let element_id = ElementId(

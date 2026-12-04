@@ -82,7 +82,8 @@ impl<'p> Printer<'p> {
                 Some(PortOf::Output(output)) => format!(" (output {output})"),
                 None => String::new(),
             };
-            let _ = writeln!(out, "  element {}: {} {ty}{default}{port}", self.name(element.name), self.name(element.kind));
+            let press = element.press.map_or_else(String::new, |press| format!("(mode: {})", press.word()));
+            let _ = writeln!(out, "  element {}: {}{press} {ty}{default}{port}", self.name(element.name), self.name(element.kind));
         }
         match &function.body {
             Body::Native { library: _, function: native, runs, skip } => {

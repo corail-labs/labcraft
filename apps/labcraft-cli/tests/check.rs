@@ -559,18 +559,18 @@ fn places(related: &Value) -> Value {
     Value::Array(list)
 }
 
-/// Each program of this corpus has one error, and the report says what `expected.json` says: everything but the text of
-/// `message` and `fixes`. `fix_mentions` is not a field of the report: some fix must mention that text, or each of these texts.
+/// Each program of this corpus has one diagnostic, an error but for a warning of the panel (`LC5021`), and the report says
+/// what `expected.json` says: everything but the text of `message` and `fixes`. `fix_mentions` is not a field of the report: some fix must mention that text, or each of these texts.
 #[test]
 fn the_programs_of_scenario_2_give_their_one_diagnostic() {
     let root = repository().join("tests/acceptance/type-errors");
     let cases: Vec<PathBuf> = fs::read_dir(&root).unwrap().map(|entry| entry.unwrap().path()).filter(|path| path.is_dir()).collect();
-    assert_eq!(cases.len(), 9);
+    assert_eq!(cases.len(), 12);
     for case in cases {
         let name = case.file_name().unwrap().to_str().unwrap().to_owned();
         let expected: Value = serde_json::from_slice(&fs::read(case.join("expected.json")).unwrap()).unwrap();
         let (exit, document) = json_in(&case, &["."]);
-        assert_eq!(exit, 1, "{name}");
+        assert_eq!(exit, i32::from(expected["status"] == "error"), "{name}");
         assert_eq!(document["schema"], expected["schema"], "{name}");
         assert_eq!(document["status"], expected["status"], "{name}");
         assert_eq!(document["summary"]["errors"], expected["summary"]["errors"], "{name}");
@@ -591,7 +591,8 @@ fn the_programs_of_scenario_2_give_their_one_diagnostic() {
     }
 }
 
-/// "Each code marked `S2` in `docs/cli.md` has one case" (`tests/acceptance/README.md`).
+/// "Each code marked `S2` in `docs/cli.md` has one case" (`tests/acceptance/README.md`); the other cases are those of the kinds
+/// of the panel, one per code too.
 #[test]
 fn each_code_marked_s2_has_one_case() {
     let root = repository();
@@ -607,7 +608,8 @@ fn each_code_marked_s2_has_one_case() {
             assert!(cases.insert(code), "{}", path.display());
         }
     }
-    assert_eq!(marked, cases);
+    let panel: BTreeSet<String> = ["LC5020", "LC5021", "LC5022"].map(str::to_owned).into();
+    assert_eq!(marked.union(&panel).cloned().collect::<BTreeSet<_>>(), cases);
 }
 
 fn expected_codes(expected: &Value) -> BTreeSet<String> {

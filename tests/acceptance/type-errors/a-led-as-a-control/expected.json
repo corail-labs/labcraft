@@ -1,0 +1,26 @@
+{
+  "schema": "labcraft-check/1",
+  "status": "error",
+  "summary": {
+    "errors": 1,
+    "warnings": 0
+  },
+  "diagnostics": [
+    {
+      "code": "LC5020",
+      "severity": "error",
+      "file": "above.lcf",
+      "span": {
+        "start": {
+          "line": 13,
+          "column": 5
+        },
+        "end": {
+          "line": 13,
+          "column": 25
+        }
+      },
+      "function": "above"
+    }
+  ]
+}

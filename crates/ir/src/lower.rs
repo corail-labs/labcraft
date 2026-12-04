@@ -376,7 +376,8 @@ impl<'c> Lowering<'c> {
                     None => self.default_of(ty, file)?,
                 }),
             };
-            elements.push(Element { name: item.name, kind: item.kind, ty, default, port, origin: item.id });
+            let press = labcraft_check::press_of(item, self.names);
+            elements.push(Element { name: item.name, kind: item.kind, press, ty, default, port, origin: item.id });
         }
         Ok(elements)
     }

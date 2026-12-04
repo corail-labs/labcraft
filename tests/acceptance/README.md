@@ -14,7 +14,9 @@ An `expected.json` is worked out from the documents, never taken from the output
 
 ## `type-errors/`: scenario 2
 
-One folder per case, one error in each. From inside the folder, `labcraft-cli check --json .` must
+One folder per case, one error in each. The cases of `LC5020`, `LC5021` and `LC5022` are those of scenario 4 of
+[acceptance-0.6.0.md](../../docs/acceptance-0.6.0.md), the kinds of the panel: `LC5021` is a warning, whose case has that
+one diagnostic and the status `ok`. From inside the folder, `labcraft-cli check --json .` must
 give `expected.json`:
 
 - `schema`, `status`, `summary.errors` and `summary.warnings` are compared; the other counts are not;
@@ -22,7 +24,7 @@ give `expected.json`:
 - `fix_mentions` is not a field of the report: some fix of the diagnostic must mention that text, or each of a list of texts;
 - `related` is compared by `file` and `span`.
 
-Every program is in canonical form and has exactly one error, so a second diagnostic is a failure
+Every program is in canonical form and has exactly one diagnostic, so a second one is a failure
 ("one error, one diagnostic"). Each code marked `S2` in `docs/cli.md` has one case. `apps/labcraft-cli/tests/check.rs`
 runs them, through the program, and `tests/harness` with no command line, natively and in WASM.
 
