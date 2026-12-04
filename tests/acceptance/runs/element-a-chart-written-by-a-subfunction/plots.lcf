@@ -7,9 +7,9 @@ use ui
 /// Adds three currents to the element `trend` of its caller, one every 100 ms.
 fn plots(trend: element f64[A]) -> (count: i32) {
     count = for value in [0.5 A, 1.0 A, 1.5 A], carry n = 0 {
+        m = core.add(n, 1)
         waited = time.wait(100 ms)
         shown = ui.set(trend, value, after: waited)
-        m = core.add(n, 1, after: shown)
         next n = m
     }
 }
