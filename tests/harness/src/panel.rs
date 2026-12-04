@@ -21,6 +21,7 @@ fn the_widgets_of_4a_draw_in_wasm() {
         arguments: vec![("label".to_owned(), "Voltage".to_owned())],
         place: Rect { x: 0, y: 0, size: kind(kind_name).unwrap().size },
         value: Some(value),
+        variants: Vec::new(),
     };
     let texts = |shapes: Vec<Shape>| -> Vec<String> {
         shapes.into_iter().filter_map(|shape| if let Shape::Text { text, .. } = shape { Some(text) } else { None }).collect()
@@ -48,6 +49,7 @@ fn the_plots_draw_in_wasm() {
         arguments,
         place: Rect { x: 0, y: 0, size: kind(kind_name).unwrap().size },
         value: Some(value),
+        variants: Vec::new(),
     };
     let chart = |points: usize| {
         let history = (0..points).map(|i| json!(format!("{} V", 230.0 + (i as f64 / 50.0).sin()))).collect();
@@ -69,4 +71,24 @@ fn the_plots_draw_in_wasm() {
         let each = (js_sys::Date::now() - start) / f64::from(times);
         wasm_bindgen_test::console_log!("a chart of {points} points: {each:.3} ms a display list");
     }
+}
+
+/// A `dropdown` and an `error` draw in WASM: the name of the variant, and the category and the message of the error.
+#[test]
+fn the_widgets_of_4c_draw_in_wasm() {
+    let element = |kind_name: &str, value| Element {
+        name: "x".to_owned(),
+        kind: kind_name.to_owned(),
+        control: true,
+        arguments: Vec::new(),
+        place: Rect { x: 0, y: 0, size: kind(kind_name).unwrap().size },
+        value: Some(value),
+        variants: vec!["Mode.Off".to_owned(), "Mode.Fast".to_owned()],
+    };
+    let texts = |shapes: Vec<Shape>| -> Vec<String> {
+        shapes.into_iter().filter_map(|shape| if let Shape::Text { text, .. } = shape { Some(text) } else { None }).collect()
+    };
+    assert_eq!(texts(display_list(&element("dropdown", json!("Mode.Fast")), Look::default())), ["x", "Fast"]);
+    let error = json!({ "category": "io.timeout", "code": 0, "message": "no answer", "origin": {}, "others": [] });
+    assert_eq!(texts(display_list(&Element { control: false, ..element("error", error) }, Look::default())), ["x", "io.timeout", "no answer"]);
 }

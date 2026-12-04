@@ -20,6 +20,12 @@ pub const ARROWS: f32 = 16.0;
 const TRACK: (f32, f32) = (36.0, 20.0);
 /// The radius of a `led`.
 const LED: f32 = 9.0;
+/// The height of a row of the list of a `dropdown`, the most rows it shows at once, and the room around them.
+pub const ROW: f32 = 24.0;
+pub const ROWS: usize = 8;
+const LIST_PAD: f32 = 3.0;
+/// The radius of the mark of an `error`.
+const MARK: f32 = 5.0;
 
 /// How an element is shown this frame, besides its value: what the gestures of the user do to it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -30,10 +36,12 @@ pub struct Look<'a> {
     pub held: bool,
     /// The text typed into a `numeric` or a `text_box`, not entered yet.
     pub typed: Option<&'a str>,
+    /// The list of a `dropdown`, open.
+    pub open: bool,
 }
 
 /// The display list of an element, in the box of its size: drawn by the widget that the table of the kinds names, or as a
-/// plain box for a kind that the table does not hold, or whose widget is not written yet (step 4c of 0.6.0).
+/// plain box for a kind that the table does not hold.
 pub fn display_list(element: &Element, look: Look<'_>) -> Vec<Shape> {
     let size = (element.place.size.width as f32, element.place.size.height as f32);
     match element.widget() {
@@ -44,7 +52,9 @@ pub fn display_list(element: &Element, look: Look<'_>) -> Vec<Shape> {
         Some(Widget::Led) => led(element, size),
         Some(Widget::Chart) => plot::chart(element, size),
         Some(Widget::Graph) => plot::graph(element, size),
-        Some(Widget::Dropdown | Widget::Error) | None => other(element, size),
+        Some(Widget::Dropdown) => dropdown(element, look, size),
+        Some(Widget::Error) => error(element, size),
+        None => other(element, size),
     }
 }
 
@@ -69,15 +79,26 @@ fn focus(around: Area, radius: f32) -> Shape {
     Shape::Rect { area: ring, radius: radius + 2.0, fill: None, stroke: Some(stroke("select.stroke", 2.0)) }
 }
 
+/// The field of a `numeric`, a `text_box` or a `dropdown`, under its label: with an outline for a control and none for an
+/// indicator; and the width left for its text, less the room of what ends a control (`trailing`: its arrows, a chevron).
+fn field_box(element: &Element, (width, height): (f32, f32), trailing: bool) -> (Area, Shape, f32) {
+    let boxed = under_label(width, height);
+    let (fill, outline) = if element.control { ("panel.field", Some(stroke("panel.field.stroke", 1.0))) } else { ("panel.readout", None) };
+    let room = boxed.width - 2.0 * PAD - if trailing { ARROWS + PAD } else { 0.0 };
+    (boxed, Shape::Rect { area: boxed, radius: 4.0, fill: Some(fill), stroke: outline }, room)
+}
+
+/// The x of the middle of what ends a field: the arrows of a `numeric`, the chevron of a `dropdown`.
+fn trailing_x(boxed: Area) -> f32 {
+    boxed.x + boxed.width - ARROWS / 2.0 - 2.0
+}
+
 /// A `numeric` or a `text_box`: its label, then its field, with an outline for a control and none for an indicator; a
 /// `numeric` control has its arrows at the end of its field.
 fn field(element: &Element, look: Look<'_>, (width, height): (f32, f32), align: Align) -> Vec<Shape> {
-    let mut shapes = vec![label(element, width)];
-    let boxed = under_label(width, height);
     let arrows = element.control && element.widget() == Some(Widget::Numeric);
-    let (fill, outline) = if element.control { ("panel.field", Some(stroke("panel.field.stroke", 1.0))) } else { ("panel.readout", None) };
-    shapes.push(Shape::Rect { area: boxed, radius: 4.0, fill: Some(fill), stroke: outline });
-    let room = boxed.width - 2.0 * PAD - if arrows { ARROWS + PAD } else { 0.0 };
+    let (boxed, field, room) = field_box(element, (width, height), arrows);
+    let mut shapes = vec![label(element, width), field];
     let middle = boxed.center().y;
     let start = point(boxed.x + PAD, middle);
     // A value being typed starts where the user types it, at the start of the field.
@@ -91,7 +112,7 @@ fn field(element: &Element, look: Look<'_>, (width, height): (f32, f32), align: 
     };
     shapes.push(Shape::Text { anchor, align, size: VALUE_SIZE, token: "panel.text", text: shown, width: room.max(0.0), caret });
     if arrows {
-        let x = boxed.x + boxed.width - ARROWS / 2.0 - 2.0;
+        let x = trailing_x(boxed);
         let arrow = |dy: f32| {
             let tip = middle + dy * 7.0;
             let base = middle + dy * 3.0;
@@ -167,6 +188,96 @@ fn led(element: &Element, (width, height): (f32, f32)) -> Vec<Shape> {
     shapes
 }
 
+/// A `dropdown`: its label, then the name of its variant in a field, with an outline and a chevron at its end for a control,
+/// up while its list is open, and as a readout for an indicator.
+fn dropdown(element: &Element, look: Look<'_>, (width, height): (f32, f32)) -> Vec<Shape> {
+    let (boxed, field, room) = field_box(element, (width, height), element.control);
+    let middle = boxed.center().y;
+    let shown = element.value.as_ref().and_then(value::variant).unwrap_or_default();
+    let mut shapes = vec![label(element, width), field, text(point(boxed.x + PAD, middle), Align::Start, VALUE_SIZE, "panel.text", shown, room)];
+    if element.control {
+        let x = trailing_x(boxed);
+        let dy = if look.open { -1.0 } else { 1.0 };
+        shapes.push(Shape::Polyline {
+            points: vec![point(x - 4.0, middle - dy * 2.0), point(x, middle + dy * 2.0), point(x + 4.0, middle - dy * 2.0)],
+            stroke: stroke("panel.label", 1.5),
+        });
+    }
+    if look.focused {
+        shapes.push(focus(boxed, 4.0));
+    }
+    shapes
+}
+
+/// Where the list of a `dropdown` that shows `rows` variants is, from the top-left corner of the box of its element: under
+/// it, as wide; over it, with `above`, where the window has no room under it.
+pub fn list_area(element: &Element, rows: usize, above: bool) -> Area {
+    let (width, height) = (element.place.size.width as f32, element.place.size.height as f32);
+    let tall = rows as f32 * ROW + 2.0 * LIST_PAD;
+    area(0.0, if above { -tall - 2.0 } else { height + 2.0 }, width, tall)
+}
+
+/// Where the `row`-th row shown of a list is: what a click hits and what is drawn.
+pub fn row_area(list: Area, row: usize) -> Area {
+    area(list.x, list.y + LIST_PAD + row as f32 * ROW, list.width, ROW)
+}
+
+/// How many rows the list of a `dropdown` shows from its `first` variant.
+pub fn rows_shown(element: &Element, first: usize) -> usize {
+    element.variants.len().saturating_sub(first).min(ROWS)
+}
+
+/// The list of an open `dropdown`: its variants by name, at most [`ROWS`] from `first`, the one at `lit` in the colour of
+/// what is on, and a bar that says where the rows shown are when there are more.
+pub fn variant_list(element: &Element, lit: usize, first: usize, above: bool) -> Vec<Shape> {
+    let count = element.variants.len();
+    let first = first.min(count.saturating_sub(ROWS));
+    let rows = rows_shown(element, first);
+    let list = list_area(element, rows, above);
+    let more = count > ROWS;
+    let room = list.width - 2.0 * PAD - if more { PAD } else { 0.0 };
+    let mut shapes = vec![Shape::Rect { area: list, radius: 4.0, fill: Some("panel.field"), stroke: Some(stroke("panel.field.stroke", 1.0)) }];
+    for (row, variant) in element.variants.iter().enumerate().skip(first).take(rows) {
+        let at = row_area(list, row - first);
+        let ink = if row == lit {
+            shapes.push(Shape::Rect { area: area(at.x + 2.0, at.y, at.width - 4.0, ROW), radius: 3.0, fill: Some("panel.accent"), stroke: None });
+            "panel.accent.text"
+        } else {
+            "panel.text"
+        };
+        shapes.push(text(point(PAD, at.center().y), Align::Start, VALUE_SIZE, ink, value::short_name(variant), room));
+    }
+    if more {
+        let track = list.height - 2.0 * LIST_PAD;
+        let x = list.width - 4.0;
+        let top = list.y + LIST_PAD + track * first as f32 / count as f32;
+        let bottom = top + track * rows as f32 / count as f32;
+        shapes.push(Shape::Line { from: point(x, top), to: point(x, bottom), stroke: stroke("panel.label", 3.0) });
+    }
+    shapes
+}
+
+/// An `error`: its label, then a readout with a mark and its first line, `none` or its category and its code, and the
+/// errors merged into it as `+N`; under it, its message, where there is room. Nothing in the readout without a value.
+fn error(element: &Element, (width, height): (f32, f32)) -> Vec<Shape> {
+    let boxed = under_label(width, height);
+    let mut shapes = vec![label(element, width), Shape::Rect { area: boxed, radius: 4.0, fill: Some("panel.readout"), stroke: None }];
+    let Some(shown) = element.value.as_ref() else { return shapes };
+    let (headline, message) = value::error_lines(shown);
+    // Two lines of 20 where the readout has room for them (the default size), one in the middle otherwise.
+    let two = message.is_some() && boxed.height >= 44.0;
+    let first = if two { boxed.center().y - 10.0 } else { boxed.center().y };
+    let mark = point(boxed.x + PAD + MARK, first);
+    let (fill, edge) = if shown.is_null() { ("panel.off", Some(stroke("panel.field.stroke", 1.0))) } else { ("panel.error", None) };
+    shapes.push(Shape::Circle { center: mark, radius: MARK, fill: Some(fill), stroke: edge });
+    let x = mark.x + MARK + PAD;
+    shapes.push(text(point(x, first), Align::Start, VALUE_SIZE, "panel.text", &headline, boxed.width - x - PAD));
+    if let Some(message) = message.filter(|_| two) {
+        shapes.push(text(point(x, first + 20.0), Align::Start, LABEL_SIZE, "panel.label", &message, boxed.width - x - PAD));
+    }
+    shapes
+}
+
 /// A kind that the table does not hold: its label, then its value in a field of an indicator.
 fn other(element: &Element, (width, height): (f32, f32)) -> Vec<Shape> {
     let boxed = under_label(width, height);
@@ -185,11 +296,13 @@ pub fn takes_a_release(element: &Element) -> bool {
 }
 
 /// What an assistive technology reads for an element of this value: its text; for a plot, an image, its last value
-/// (ide.md 3).
+/// (ide.md 3); for a `dropdown`, the name of its variant; for an `error`, all of it, as `string.format` writes it.
 pub(crate) fn spoken(element: &Element, shown: &serde_json::Value) -> String {
     match element.widget() {
         Some(Widget::Chart) => plot::last_value(shown),
         Some(Widget::Graph) => plot::summary(shown),
+        Some(Widget::Dropdown) => value::variant(shown).map_or_else(|| value::text(shown), str::to_owned),
+        Some(Widget::Error) => value::error_text(shown),
         _ => value::text(shown),
     }
 }

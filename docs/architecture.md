@@ -2439,7 +2439,7 @@ As `editor` takes the shapes of `diagram` and gives intents (12.6), `panel` take
 
 - **In**: the elements of the function as `engine` gives them (`engine::view::panel`), each with its name, kind,
   direction, arguments, place and size (written, or the automatic place of `types::panel`), and its value of the run
-  when there is one; the table of the kinds; the theme.
+  when there is one, and the variants of the enumeration of a `dropdown`; the table of the kinds; the theme.
 - **The display list.** Each widget turns an element and its value into a list of what to draw, in data: rectangles,
   lines, polylines, circles, texts, each with a token of the theme, never an egui call. One painter turns the lists into
   egui shapes. Every widget, the nine of 0.6.0 included, draws that way, which is the interface a widget of a plugin will
@@ -2448,7 +2448,8 @@ As `editor` takes the shapes of `diagram` and gives intents (12.6), `panel` take
   ends on the last value), so its list has the size of the widget, not of the history.
 - **Out**: intents, as those of the canvas: select, move by, resize, drop a kind from the palette, operate a control
   (a value, a press, a release), which `ide` turns into commands. A gesture in progress (a drag, a value typed and not
-  entered yet) is the only state of its own.
+  entered yet, the list of a `dropdown` open) is the only state of its own. The list of a `dropdown` is drawn on a layer
+  of egui above the panel, so that it shows over the elements under it and past the edge of the panel.
 - **Accessibility**: each element allocates its own response, with a stable id from its name and the role of its kind
   (D-03), as the nodes of the canvas do.
 

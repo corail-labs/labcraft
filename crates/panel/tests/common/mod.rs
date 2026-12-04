@@ -25,7 +25,7 @@ pub struct State {
 /// An element at its default size, or at 144 by 48 for a kind that the table does not hold.
 pub fn element(name: &str, kind: &str, control: bool, (x, y): (i64, i64), value: Option<Value>) -> Element {
     let size = labcraft_types::panel::kind(kind).map_or(Size { width: 144, height: 48 }, |kind| kind.size);
-    Element { name: name.to_owned(), kind: kind.to_owned(), control, arguments: Vec::new(), place: Rect { x, y, size }, value }
+    Element { name: name.to_owned(), kind: kind.to_owned(), control, arguments: Vec::new(), place: Rect { x, y, size }, value, variants: Vec::new() }
 }
 
 pub fn with(mut element: Element, argument: &str, value: &str) -> Element {

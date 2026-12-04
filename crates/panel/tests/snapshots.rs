@@ -44,7 +44,21 @@ fn sweep() -> Value {
     json!({ "voltage": volts, "diode": diode, "resistor": resistor })
 }
 
-/// Each kind, as control and as indicator where it is both, with the value it shows.
+/// A `dropdown` of the modes of a supply, as `run.panel` names its variants.
+fn modes(element: Element) -> Element {
+    Element { variants: ["Mode.Off", "Mode.Standby", "Mode.Constant_voltage", "Mode.Constant_current"].map(str::to_owned).to_vec(), ..element }
+}
+
+/// An error of a timeout, with an overload merged into it (spec 7.4).
+fn timeout() -> Value {
+    json!({
+        "category": "io.timeout", "code": -1073807339, "message": "no answer to `MEAS:VOLT:DC?` within 2 s", "origin": {},
+        "others": [{ "category": "dmm.overload", "code": 0, "message": "", "origin": {}, "others": [] }]
+    })
+}
+
+/// Each kind, as control and as indicator where it is both, with the value it shows; a case whose name ends in `-open` is
+/// shown with its list open.
 fn cases() -> Vec<(&'static str, Element, Value)> {
     vec![
         ("numeric-control", with(element("voltage", "numeric", true, (0, 0), None), "label", "Voltage"), json!("230.03 V")),
@@ -66,6 +80,13 @@ fn cases() -> Vec<(&'static str, Element, Value)> {
         ),
         ("chart-indicator-least", sized(with(element("live_voltage", "chart", false, (0, 0), None), "history", "200"), (120, 96)), history(false)),
         ("graph-indicator-least", sized(element("sweep", "graph", false, (0, 0), None), (120, 96)), sweep()),
+        ("dropdown-control", modes(with(element("mode", "dropdown", true, (0, 0), None), "label", "Mode")), json!("Mode.Constant_voltage")),
+        ("dropdown-indicator", modes(element("state", "dropdown", false, (0, 0), None)), json!("Mode.Standby")),
+        ("dropdown-control-least", sized(modes(element("mode", "dropdown", true, (0, 0), None)), (64, 40)), json!("Mode.Standby")),
+        ("dropdown-control-open", modes(with(element("mode", "dropdown", true, (0, 0), None), "label", "Mode")), json!("Mode.Standby")),
+        ("error-indicator", element("fault", "error", false, (0, 0), None), timeout()),
+        ("error-indicator-none", element("fault", "error", false, (0, 0), None), json!(null)),
+        ("error-indicator-least", sized(element("fault", "error", false, (0, 0), None), (120, 48)), timeout()),
         ("other-indicator", element("level", "dial", false, (0, 0), None), json!(3)),
     ]
 }
@@ -77,14 +98,26 @@ fn each_image(mut take: impl FnMut(String, &mut egui_kittest::Harness<'static, c
     for (name, element, value) in cases() {
         for (theme, egui_theme, theme_name) in [(Theme::Light, egui::Theme::Light, "light"), (Theme::Dark, egui::Theme::Dark, "dark")] {
             for (state, shown) in [("rest", None), ("value", Some(value.clone()))] {
+                let open = name.ends_with("-open");
                 let elements = vec![Element { value: shown, ..element.clone() }];
-                let size = labcraft_panel::size(&elements).0 + egui::vec2(16.0, 16.0);
+                // Room for the list, which is drawn past the panel: its rows, 3 around them, 2 from the element.
+                let list = if open {
+                    let list = labcraft_panel::widgets::list_area(&element, labcraft_panel::widgets::rows_shown(&element, 0), false);
+                    list.y + list.height - element.place.size.height as f32
+                } else {
+                    0.0
+                };
+                let size = labcraft_panel::size(&elements).0 + egui::vec2(16.0, 16.0 + list);
                 let harness = harness.get_or_insert_with(|| common::harness(common::builder(&elements).wgpu(), Vec::new(), theme, true));
                 harness.ctx.set_theme(egui_theme);
                 harness.set_size(size);
                 let shown = harness.state_mut();
-                (shown.elements, shown.theme) = (elements, theme);
+                (shown.elements, shown.theme, shown.panel) = (elements, theme, labcraft_panel::Panel::default());
                 harness.run_steps(2);
+                if open {
+                    common::named(harness, element.label()).click_accesskit();
+                    harness.run_steps(2);
+                }
                 take(format!("{name}-{theme_name}-{state}"), harness);
             }
         }

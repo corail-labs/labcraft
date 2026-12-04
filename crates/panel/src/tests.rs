@@ -4,7 +4,7 @@ use labcraft_types::panel::{Rect, Size};
 use serde_json::{Value, json};
 
 use crate::list::{Align, Shape};
-use crate::{Element, Look, display_list, size, value};
+use crate::{Element, Look, display_list, size, value, widgets};
 
 fn element(kind: &str, control: bool, value: Option<Value>) -> Element {
     let (width, height) = labcraft_types::panel::kind(kind).map_or((144, 48), |kind| (kind.size.width, kind.size.height));
@@ -15,6 +15,7 @@ fn element(kind: &str, control: bool, value: Option<Value>) -> Element {
         arguments: Vec::new(),
         place: Rect { x: 0, y: 0, size: Size { width, height } },
         value,
+        variants: Vec::new(),
     }
 }
 
@@ -35,7 +36,7 @@ fn fills(shapes: &[Shape]) -> Vec<&str> {
 /// Every token that a widget names is one of the theme (notation 8): none is drawn magenta.
 #[test]
 fn every_token_of_every_widget_is_of_the_theme() {
-    let looks = [Look::default(), Look { focused: true, held: true, typed: Some("1") }];
+    let looks = [Look::default(), Look { focused: true, held: true, typed: Some("1"), open: true }];
     let values = [
         None,
         Some(json!(true)),
@@ -43,12 +44,18 @@ fn every_token_of_every_widget_is_of_the_theme() {
         Some(json!("Verdict.Pass")),
         Some(json!([1, 2, [[3, 4], [5, 6], [7], [8], [9], [10], [11]]])),
         Some(json!({ "t": [0, 1], "a": [1, 2], "b": [2, 3] })),
+        Some(json!(null)),
+        Some(json!({ "category": "io.timeout", "code": 1, "message": "late", "others": [{ "category": "dmm.overload" }] })),
     ];
-    for kind in ["numeric", "text_box", "button", "switch", "led", "chart", "graph", "dial"] {
+    let variants: Vec<String> = (0..12).map(|n| format!("Mode.M{n}")).collect();
+    for kind in ["numeric", "text_box", "button", "switch", "led", "chart", "graph", "dropdown", "error", "dial"] {
         for control in [true, false] {
             for value in &values {
                 for look in looks {
-                    for shape in display_list(&element(kind, control, value.clone()), look) {
+                    let element = Element { variants: variants.clone(), ..element(kind, control, value.clone()) };
+                    let mut shapes = display_list(&element, look);
+                    shapes.extend(widgets::variant_list(&element, 5, 4, false));
+                    for shape in shapes {
                         let tokens = match &shape {
                             Shape::Rect { fill, stroke, .. } | Shape::Circle { fill, stroke, .. } => [*fill, stroke.map(|stroke| stroke.token)],
                             Shape::Line { stroke, .. } | Shape::Polyline { stroke, .. } => [Some(stroke.token), None],
@@ -86,7 +93,7 @@ fn a_numeric_shows_its_label_and_its_value() {
 #[test]
 fn a_value_typed_is_shown_with_a_caret() {
     let text_box = element("text_box", true, Some(json!("MEAS?")));
-    let shapes = display_list(&text_box, Look { focused: true, held: false, typed: Some("*IDN") });
+    let shapes = display_list(&text_box, Look { focused: true, typed: Some("*IDN"), ..Look::default() });
     assert!(shapes.iter().any(|shape| matches!(shape, Shape::Text { text, caret: true, align: Align::Start, .. } if text == "*IDN")));
     assert!(shapes.iter().any(|shape| matches!(shape, Shape::Rect { stroke: Some(stroke), .. } if stroke.token == "select.stroke")));
 }
@@ -136,6 +143,109 @@ fn another_kind_is_a_plain_box() {
     let shapes = display_list(&element("dial", false, Some(json!(3))), Look::default());
     assert_eq!(texts(&shapes), ["x", "3"]);
     assert_eq!(fills(&shapes), ["panel.readout"]);
+}
+
+fn polylines(shapes: &[Shape]) -> Vec<Vec<f32>> {
+    shapes
+        .iter()
+        .filter_map(|shape| if let Shape::Polyline { points, .. } = shape { Some(points.iter().map(|p| p.y).collect()) } else { None })
+        .collect()
+}
+
+fn dropdown(control: bool, value: Option<Value>, variants: &[&str]) -> Element {
+    Element { variants: variants.iter().map(|variant| (*variant).to_owned()).collect(), ..element("dropdown", control, value) }
+}
+
+/// A `dropdown` shows the name of its variant (spec 10): a control in a field with a chevron at its end, down, up while its
+/// list is open, its middle at 18 + 30 / 2 = 33; an indicator as a readout, without one.
+#[test]
+fn a_dropdown_shows_its_variant() {
+    let control = dropdown(true, Some(json!("Mode.Fast")), &["Mode.Off", "Mode.Fast"]);
+    let shapes = display_list(&control, Look::default());
+    assert_eq!(texts(&shapes), ["x", "Fast"]);
+    assert_eq!(fills(&shapes), ["panel.field"]);
+    assert_eq!(polylines(&shapes), [[31.0, 35.0, 31.0]]);
+    assert_eq!(polylines(&display_list(&control, Look { open: true, ..Look::default() })), [[35.0, 31.0, 35.0]]);
+    let indicator = dropdown(false, Some(json!("Mode.Fast")), &[]);
+    let shapes = display_list(&indicator, Look::default());
+    assert_eq!(texts(&shapes), ["x", "Fast"]);
+    assert_eq!(fills(&shapes), ["panel.readout"]);
+    assert!(polylines(&shapes).is_empty());
+    assert_eq!(texts(&display_list(&dropdown(true, None, &[]), Look::default())), ["x", ""]);
+}
+
+/// The list of a `dropdown` of 48 high is under it, from 50: 3 rows of 24 and 3 around, so 78 high, the one lit at
+/// 50 + 3 + 2 * 24 = 101. Of 12 variants it shows 8 from the first asked, at most from the fifth, with a bar where they are:
+/// on a track of 8 * 24 = 192 from 53, from 53 + 192 * 4 / 12 = 117 to 117 + 192 * 8 / 12 = 245.
+#[test]
+fn the_list_of_a_dropdown_shows_its_variants() {
+    let three = dropdown(true, Some(json!("Mode.Fast")), &["Mode.Off", "Mode.Slow", "Mode.Fast"]);
+    let shapes = widgets::variant_list(&three, 2, 0, false);
+    assert_eq!(texts(&shapes), ["Off", "Slow", "Fast"]);
+    assert_eq!(fills(&shapes), ["panel.field", "panel.accent"]);
+    assert!(matches!(shapes.first(), Some(Shape::Rect { area, .. }) if (area.y, area.height) == (50.0, 78.0)));
+    assert!(shapes.iter().any(|shape| matches!(shape, Shape::Rect { fill: Some("panel.accent"), area, .. } if area.y == 101.0)));
+    assert!(shapes.iter().any(|shape| matches!(shape, Shape::Text { token: "panel.accent.text", text, .. } if text == "Fast")));
+    assert!(shapes.iter().all(|shape| !matches!(shape, Shape::Line { .. })));
+
+    let names: Vec<String> = (0..12).map(|n| format!("Mode.M{n}")).collect();
+    let twelve = Element { variants: names, ..three };
+    let shapes = widgets::variant_list(&twelve, 5, 10, false);
+    assert_eq!(texts(&shapes), ["M4", "M5", "M6", "M7", "M8", "M9", "M10", "M11"]);
+    let bar = shapes.iter().find_map(|shape| if let Shape::Line { from, to, .. } = shape { Some((from.y, to.y)) } else { None });
+    assert_eq!(bar, Some((117.0, 245.0)));
+}
+
+/// An `error` with nothing shows an empty readout; `none`, a grey mark and `none`; an error, a red mark, its category, its
+/// code and `+1` for the error merged into it, its message under them; at its least size (30 high under its label), the
+/// first line alone.
+#[test]
+fn an_error_shows_its_category_and_its_message() {
+    let shapes = display_list(&element("error", false, None), Look::default());
+    assert_eq!((texts(&shapes), fills(&shapes)), (vec!["x"], vec!["panel.readout"]));
+    let shapes = display_list(&element("error", false, Some(json!(null))), Look::default());
+    assert_eq!((texts(&shapes), fills(&shapes)), (vec!["x", "none"], vec!["panel.readout", "panel.off"]));
+    let timeout = json!({
+        "category": "io.timeout", "code": -1073807339, "message": "no answer", "origin": {},
+        "others": [{ "category": "dmm.overload", "code": 0, "message": "", "origin": {}, "others": [] }]
+    });
+    let shapes = display_list(&element("error", false, Some(timeout.clone())), Look::default());
+    assert_eq!(texts(&shapes), ["x", "io.timeout (-1073807339) +1", "no answer"]);
+    assert_eq!(fills(&shapes), ["panel.readout", "panel.error"]);
+    let least = Element { place: Rect { x: 0, y: 0, size: Size { width: 120, height: 48 } }, ..element("error", false, Some(timeout)) };
+    assert_eq!(texts(&display_list(&least, Look::default())), ["x", "io.timeout (-1073807339) +1"]);
+}
+
+/// As spec 5.4 writes an error, its example: `io.timeout (-1073807339): no answer; dmm.overload`; a code of 0 and an empty
+/// message are left out.
+#[test]
+fn an_error_is_spoken_as_string_format_writes_it() {
+    let timeout = json!({
+        "category": "io.timeout", "code": -1073807339, "message": "no answer", "origin": {},
+        "others": [{ "category": "dmm.overload", "code": 0, "message": "", "origin": {}, "others": [] }]
+    });
+    assert_eq!(value::error_text(&timeout), "io.timeout (-1073807339): no answer; dmm.overload");
+    assert_eq!(value::error_text(&json!(null)), "none");
+    // A report keeps 32 merged errors and counts the others (commands.md 5): 1 kept and 67 left out make `+68`.
+    let many = json!({
+        "category": "io.timeout", "code": 0, "message": "", "origin": {},
+        "others": [{ "category": "dmm.overload", "code": 0, "message": "", "origin": {}, "others": [] }], "others_more": 67
+    });
+    assert_eq!(value::error_text(&many), "io.timeout; dmm.overload; and 67 more");
+    assert_eq!(value::error_lines(&many), ("io.timeout +68".to_owned(), None));
+    // A code beyond 2^53 - 1 comes as a string; a message cut by a report as its head.
+    let big = json!({ "category": "x.y", "code": "9007199254740993", "message": { "$len": 4000, "$head": "abc" }, "others": [] });
+    assert_eq!(value::error_text(&big), "x.y (9007199254740993): abc…");
+}
+
+/// The variant chosen is the one written alike, or else the one of the same name.
+#[test]
+fn the_variant_chosen_is_found_by_its_name() {
+    let variants = ["Mode.Off".to_owned(), "Mode.Fast".to_owned()];
+    assert_eq!(value::chosen(&variants, Some(&json!("Mode.Fast"))), Some(1));
+    assert_eq!(value::chosen(&variants, Some(&json!("lib.Mode.Fast"))), Some(1));
+    assert_eq!(value::chosen(&variants, Some(&json!("Mode.Slow"))), None);
+    assert_eq!(value::chosen(&variants, None), None);
 }
 
 /// The panel holds (0, 0) and every element, with 16 around (spec 11.5): one at (0, 0) of 144 by 48 gives 176 by 80;

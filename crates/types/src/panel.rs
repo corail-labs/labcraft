@@ -214,7 +214,7 @@ pub struct Kind {
     pub run: Run,
     /// The widget that draws it.
     pub widget: Widget,
-    /// Label included, on the grid of 8 (spec 11.5): set with the snapshots of the widgets, *(proposed for the kinds of step 4c)*.
+    /// Label included, on the grid of 8 (spec 11.5): set with the snapshots of the widgets.
     pub size: Size,
     /// A smaller size is drawn at this one.
     pub least: Size,

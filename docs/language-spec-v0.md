@@ -1937,7 +1937,7 @@ layout {
 
 **The sizes of the kinds**, label included, on the grid of 8, set with the snapshots of the widgets: those of `numeric`,
 `text_box`, `button`, `switch`, `led` and a kind that the table does not hold at step 4a of 0.6.0, those of `chart` and
-`graph` at step 4b; *(proposed: step 4c sets the others)*:
+`graph` at step 4b, those of `dropdown` and `error` at step 4c:
 
 | Kind | Default size | Least size |
 |---|---|---|

@@ -69,6 +69,7 @@ pub const TOKENS: &[TokenValue] = &[
     token("panel.accent.text", "#FFFFFF", "#16181C"),
     token("panel.off", "#C3C8CF", "#3E444E"),
     token("panel.grid", "#C9CDD3", "#3A404A"),
+    token("panel.error", "#BD1E1E", "#FF6E6E"),
     token("panel.curve.1", "#2556C4", "#7AA2FF"),
     token("panel.curve.2", "#B4410A", "#FB923C"),
     token("panel.curve.3", "#0F766E", "#2DD4BF"),
@@ -115,7 +116,7 @@ pub fn contrasts() -> Vec<(&'static str, &'static str, f64)> {
         "pill.text",
     ];
     // The panel (0.6.0): each text on the fills it is drawn on, the outline of a field and the colour of a state that is on.
-    const PANEL: [(&str, &str, f64); 21] = [
+    const PANEL: [(&str, &str, f64); 23] = [
         // The ticks of a plot, and its curves, on its ground.
         ("panel.label", "panel.readout", 4.5),
         ("panel.curve.1", "panel.readout", 3.0),
@@ -124,6 +125,10 @@ pub fn contrasts() -> Vec<(&'static str, &'static str, f64)> {
         ("panel.curve.4", "panel.readout", 3.0),
         ("panel.curve.5", "panel.readout", 3.0),
         ("panel.curve.6", "panel.readout", 3.0),
+        // The mark of an `error` that holds one.
+        ("panel.error", "panel.readout", 3.0),
+        // The outline of the mark of an `error` that holds `none`.
+        ("panel.field.stroke", "panel.readout", 3.0),
         ("panel.text", "panel.fill", 4.5),
         ("panel.text", "panel.field", 4.5),
         ("panel.text", "panel.readout", 4.5),
@@ -208,7 +213,7 @@ mod tests {
     #[test]
     fn the_contrasts_of_notation_8_hold() {
         assert_eq!(crate::style::contrast_problems(&crate::style::Style::default()), Vec::<String>::new());
-        assert_eq!(contrasts().len(), 5 * 22 + 21 + 2 + 14);
+        assert_eq!(contrasts().len(), 5 * 22 + 23 + 2 + 14);
     }
 
     /// The ratio of WCAG 2, by hand: white on black 21:1, a colour on itself 1:1, `#777777` on white 4.48:1.

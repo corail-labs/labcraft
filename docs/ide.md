@@ -274,9 +274,13 @@ containers that a window resized will rearrange (a grid, a stack, tabs) come aft
 - **During a run, the view operates.** The elements show the values of the run as they come (`run.panel`, commands.md
   9.9), each at most once per frame of the window, the last value set; a `chart` keeps its history until the next run,
   which clears it when it starts. A control is operated as a user expects: a click on a `button` presses it (held, it
-  is pressed until the pointer is released, for a `held` or a `released` button), a `switch` flips, a `numeric`, a
-  `text_box` or a `dropdown` takes its value when it is entered (Enter, or the focus that leaves it), what is typed taking
+  is pressed until the pointer is released, for a `held` or a `released` button), a `switch` flips, a `numeric` or a
+  `text_box` takes its value when it is entered (Enter, or the focus that leaves it), what is typed taking
   the place of the value shown, the caret at its end, Escape cancelling it, and a `numeric` left empty sending nothing;
+  a `dropdown` opens its list under it on a click, Space or Enter, over the rest of the panel (or over it, where the
+  window has more room there), and sends the variant clicked, or the one the arrows light when Enter or Space is pressed;
+  Escape, a press elsewhere, or the focus that leaves it, closes the list and sends nothing, and a press on another
+  control also operates it, as it would with no list open;
   Space or Enter on a `button` presses it as the pointer does; each is `run.set_element`, as an agent does it. An indicator is never edited. Editing waits for the end of the run, and the
   values stay shown after it, until the next run or a change of the file.
 - **The panel is live without `Record values`**: the values come from the run, not from its trace, which only
@@ -286,11 +290,13 @@ containers that a window resized will rearrange (a grid, a stack, tabs) come aft
 - **Only the panel of the function run**, the top-level function: a subfunction shows its own panel when its tab shows
   it, at rest; the panels of the calls of a run come with the debugger (M5).
 - **Keys and accessibility.** Each element is an element of the AccessKit tree, with a role from its kind (a button, a
-  switch, a spin button for a `numeric` control, a text field, a list box for a `dropdown`, a label for an indicator, an
-  image for a `chart` or a `graph`, with the last value of a `chart` and how many curves and points a `graph` draws) and
-  the name of its label. Tab goes through the controls in the order of their places, top to bottom then left to right;
+  switch, a spin button for a `numeric` control, a text field, a combo box for a `dropdown` control, which says whether
+  its list is open, a label for an indicator, a status for a `led` and an `error`, which says the whole error as
+  `string.format` writes it, an image for a `chart` or a `graph`, with the last value of a `chart` and how many curves
+  and points a `graph` draws) and the name of its label. Tab goes through the controls in the order of their places, top to bottom then left to right;
   Space presses a `button` and flips a `switch`; the arrows
-  change a `numeric` by its last digit shown and a `dropdown` by a variant. In the view that edits, Tab goes through the
+  change a `numeric` by its last digit shown and a `dropdown` by a variant (one with no variant yet goes to the first
+  with ↓ and to the last with ↑). In the view that edits, Tab goes through the
   elements and the arrows move the selection, as on the canvas.
 - **On the web**, the view shows and edits the panel; it runs nothing (D-22), so it shows no value of a run.
 

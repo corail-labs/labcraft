@@ -52,7 +52,82 @@ pub fn variant(value: &Value) -> Option<&str> {
         Value::Object(fields) if fields.len() == 1 => fields.keys().next()?.as_str(),
         _ => return None,
     };
-    Some(written.rsplit('.').next().unwrap_or(written))
+    Some(short_name(written))
+}
+
+/// The name of a variant without its type: `Pass` for `Verdict.Pass` or `lib.Verdict.Pass`.
+pub fn short_name(written: &str) -> &str {
+    written.rsplit('.').next().unwrap_or(written)
+}
+
+/// Which of the variants of a `dropdown` a value is: the one written alike (`"Mode.Fast"`), or else the one of the same
+/// name (`Fast`), the type being written in another way.
+pub fn chosen(variants: &[String], value: Option<&Value>) -> Option<usize> {
+    let value = value?;
+    if let Some(index) = value.as_str().and_then(|written| variants.iter().position(|variant| variant == written)) {
+        return Some(index);
+    }
+    let name = variant(value)?;
+    variants.iter().position(|variant| short_name(variant) == name)
+}
+
+/// An `error` as `string.format` writes it (spec 5.4): `none`, or its category, its code when it is not 0, its message
+/// when there is one, then each error merged into it after `; `: `io.timeout (-1073807339): no answer; dmm.overload`; the
+/// merged errors that a report left out (`others_more`, commands.md 5) as `; and N more`. A value that is no error, as JSON
+/// writes it.
+pub fn error_text(value: &Value) -> String {
+    let Value::Object(fields) = value else { return if value.is_null() { "none".to_owned() } else { text(value) } };
+    let mut written = headline(fields);
+    if let Some(message) = message(fields) {
+        written.push_str(": ");
+        written.push_str(&message);
+    }
+    for other in others(fields) {
+        written.push_str("; ");
+        written.push_str(&error_text(other));
+    }
+    let left_out = left_out(fields);
+    if left_out > 0 {
+        written.push_str(&format!("; and {left_out} more"));
+    }
+    written
+}
+
+/// The two lines of an `error` shown: `none`, or its category and its code, then `+N` for the N errors merged into it;
+/// and its message, when there is one.
+pub fn error_lines(value: &Value) -> (String, Option<String>) {
+    let Value::Object(fields) = value else { return (error_text(value), None) };
+    let mut first = headline(fields);
+    let merged = (others(fields).len() as u64).saturating_add(left_out(fields));
+    if merged > 0 {
+        first.push_str(&format!(" +{merged}"));
+    }
+    (first, message(fields))
+}
+
+/// The category of an error and its code when it is not 0: `io.timeout (-1073807339)`; a code beyond ±(2^53−1) comes as a
+/// string of digits (commands.md 5).
+fn headline(fields: &serde_json::Map<String, Value>) -> String {
+    let category = fields.get("category").map(text).unwrap_or_default();
+    let code = fields.get("code").filter(|code| (code.is_number() || code.is_string()) && text(code) != "0");
+    match code {
+        Some(code) => format!("{category} ({})", text(code)),
+        None => category,
+    }
+}
+
+/// The message of an error, when it has one: a message that a report cut comes as its head and `…` ([`text`]).
+fn message(fields: &serde_json::Map<String, Value>) -> Option<String> {
+    fields.get("message").map(text).filter(|message| !message.is_empty())
+}
+
+/// How many merged errors a report left out of `others` (commands.md 5).
+fn left_out(fields: &serde_json::Map<String, Value>) -> u64 {
+    fields.get("others_more").and_then(Value::as_u64).unwrap_or(0)
+}
+
+fn others(fields: &serde_json::Map<String, Value>) -> &[Value] {
+    fields.get("others").and_then(Value::as_array).map_or(&[], Vec::as_slice)
 }
 
 /// The value of a `bool`, `false` for none.

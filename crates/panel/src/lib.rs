@@ -67,6 +67,9 @@ pub struct Element {
     /// Its value, in the JSON of commands.md 5: of the run when there is one, otherwise its starting value, or none. For a
     /// `chart`, its history: an array of the values set, oldest first, its starting value too, `[0.0]` ([`plot`]).
     pub value: Option<Value>,
+    /// The variants of the enumeration of a `dropdown`, in the order of its type, each as commands.md 5 writes it
+    /// (`"Mode.Fast"`); empty for another kind.
+    pub variants: Vec<String>,
 }
 
 impl Element {
@@ -107,6 +110,11 @@ impl Element {
     fn intent(&self, act: Act) -> Intent {
         Intent::Operate { element: self.name.clone(), act }
     }
+
+    /// A `dropdown` set to its variant at `index`.
+    fn choose(&self, index: usize) -> Option<Intent> {
+        self.variants.get(index).map(|variant| self.intent(Act::Set(Value::String(variant.clone()))))
+    }
 }
 
 /// What a gesture on the panel asks for; the host makes it a command.
@@ -143,12 +151,42 @@ pub fn size(elements: &[Element]) -> (Vec2, Vec2) {
 }
 
 /// The gestures in progress on a panel: the only state the panel keeps, as a gesture of the canvas.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Panel {
     /// The element being typed into, and what is typed.
     typed: Option<(String, String)>,
     /// The `button` held down, by the pointer or by Space.
     held: Option<String>,
+    /// The `dropdown` whose list is open.
+    open: Option<Open>,
+}
+
+/// The list of a `dropdown`, open: the variant lit in it, the first one shown, what the wheel scrolled short of a row, and
+/// where its field was on the screen the frame before.
+#[derive(Clone, Debug, PartialEq)]
+struct Open {
+    element: String,
+    lit: usize,
+    first: usize,
+    scrolled: f32,
+    field: Option<Rect>,
+}
+
+impl Open {
+    /// Lights `lit`, and scrolls the list as little as it takes to show it.
+    fn light(&mut self, lit: usize) {
+        self.lit = lit;
+        self.first = self.first.min(lit).max((lit + 1).saturating_sub(widgets::ROWS));
+    }
+
+    /// Scrolls the list down by `rows`, up when negative, within its `count` variants; what is short of a row waits for the
+    /// next turn of the wheel.
+    fn scroll(&mut self, rows: f32, count: usize) {
+        self.scrolled += rows;
+        let whole = self.scrolled.trunc();
+        self.scrolled -= whole;
+        self.first = self.first.saturating_add_signed(whole as isize).min(count.saturating_sub(widgets::ROWS));
+    }
 }
 
 impl Panel {
@@ -175,7 +213,8 @@ impl Panel {
             let id = element_id(ui.scope_id(), &element.name);
             let operated = operable && element.operable();
             let response = ui.interact(rect, id, if operated { Sense::click() } else { Sense::hover() });
-            accessible(ui, &response, element);
+            let lit = self.open.as_ref().filter(|open| open.element == element.name).map(|open| open.lit);
+            accessible(ui, &response, element, lit);
             if operated {
                 self.operate(ui, &response, (rect, element, elements), &mut intents);
             }
@@ -184,10 +223,21 @@ impl Panel {
         if self.held.as_ref().is_some_and(|held| !elements.iter().any(|element| element.name == *held)) {
             self.held = None;
         }
+        // A list closes when its element is gone, or when the focus goes anywhere but its field or its rows (Tab); a press on
+        // a row, which egui may take the focus from the field for, keeps it open.
+        if let Some(open) = &self.open {
+            let field = element_id(ui.scope_id(), &open.element);
+            let gone = !elements.iter().any(|element| element.name == open.element);
+            let mine = |id: Id| id == field || (0..open.first + widgets::ROWS).any(|row| id == field.with("list").with(row));
+            if gone || focus.is_some_and(|focus| !mine(focus)) {
+                self.open = None;
+            }
+        }
         if !operable {
             // A run that ends takes the gestures with it: a value typed and not entered is not sent to the next one.
             self.held = None;
             self.typed = None;
+            self.open = None;
         }
         let painter = ui.painter_at(ground);
         painter.rect_filled(ground, 0.0, theme.color("panel.fill"));
@@ -197,10 +247,78 @@ impl Panel {
                 focused: operable && element.operable() && focus == Some(element_id(ui.scope_id(), &element.name)),
                 held: self.held.as_deref() == Some(element.name.as_str()),
                 typed: self.typed.as_ref().filter(|(name, _)| *name == element.name).map(|(_, typed)| typed.as_str()),
+                open: self.is_open(element),
             };
             paint::paint(&painter, origin + element.corner(), &display_list(element, look), (theme, texts));
         }
+        if let Some(element) = self.open.as_ref().and_then(|open| elements.iter().find(|element| element.name == open.element)) {
+            self.list(ui, origin, element, (theme, texts), &mut intents);
+        }
         intents
+    }
+
+    fn is_open(&self, element: &Element) -> bool {
+        self.open.as_ref().is_some_and(|open| open.element == element.name)
+    }
+
+    /// The list of the open `dropdown`, under its field and over the rest of the panel, on a layer of its own, or over its
+    /// field where the window has more room there: a click on a variant sends it and gives the focus back to the field, the
+    /// pointer over one lights it, the wheel scrolls it, and a press anywhere else closes it, as does a field that moves (what
+    /// holds the panel scrolled).
+    fn list(&mut self, ui: &Ui, origin: egui::Pos2, element: &Element, (theme, texts): (Theme, bool), intents: &mut Vec<Intent>) {
+        let Some(open) = self.open.as_mut() else { return };
+        let corner = origin + element.corner();
+        let field = Rect::from_min_size(corner, place_size(element));
+        if open.field.replace(field).is_some_and(|before| before != field) {
+            self.open = None;
+            return;
+        }
+        let count = element.variants.len();
+        // The variants may have changed while the list was open.
+        open.first = open.first.min(count.saturating_sub(widgets::ROWS));
+        open.lit = open.lit.min(count.saturating_sub(1));
+        let shown = widgets::rows_shown(element, open.first);
+        let on_screen = |area: list::Area| Rect::from_min_size(corner + vec2(area.x, area.y), vec2(area.width, area.height));
+        let window = ui.ctx().content_rect();
+        let below = on_screen(widgets::list_area(element, shown, false));
+        let above = below.max.y > window.max.y && field.min.y - window.min.y > window.max.y - field.max.y;
+        let area = widgets::list_area(element, shown, above);
+        let list = on_screen(area);
+        if ui.rect_contains_pointer(list) {
+            // Down the list for a wheel turned down, one row for each row of its distance, before its rows are hit; the list
+            // takes the wheel, so that what holds the panel does not scroll with it.
+            let wheel = ui.ctx().input_mut(|input| std::mem::take(&mut input.smooth_scroll_delta.y));
+            open.scroll(-wheel / widgets::ROW, count);
+        }
+        let id = element_id(ui.scope_id(), &element.name).with("list");
+        let mut chosen = None;
+        // Not moved by egui to stay in the window: what is hit and what is drawn are where the list is.
+        egui::Area::new(id).order(egui::Order::Foreground).fixed_pos(list.min).constrain(false).interactable(true).show(ui.ctx(), |ui| {
+            let _ = ui.allocate_exact_size(list.size(), Sense::hover());
+            for row in 0..shown {
+                let index = open.first + row;
+                let response = ui.interact(on_screen(widgets::row_area(area, row)), id.with(index), Sense::click());
+                // The pointer lights what it moves over: one at rest leaves the arrows to light another.
+                if response.hovered() && ui.input(|input| input.pointer.delta() != Vec2::ZERO) {
+                    open.lit = index;
+                }
+                if response.clicked() {
+                    chosen = Some(index);
+                }
+            }
+            paint::paint(ui.painter(), corner, &widgets::variant_list(element, open.lit, open.first, above), (theme, texts));
+        });
+        if let Some(index) = chosen {
+            self.open = None;
+            intents.extend(element.choose(index));
+            // egui gives up the focus on a press elsewhere: it goes back to the field, as on a combo box of the system.
+            ui.memory_mut(|memory| memory.request_focus(element_id(ui.scope_id(), &element.name)));
+            return;
+        }
+        let pressed = ui.input(|input| input.pointer.any_pressed().then(|| input.pointer.interact_pos()).flatten());
+        if pressed.is_some_and(|at| !list.contains(at) && !field.contains(at)) {
+            self.open = None;
+        }
     }
 
     /// The gestures on a control that has the focus or the pointer.
@@ -243,7 +361,69 @@ impl Panel {
                 }
             }
             Some(Widget::Numeric | Widget::TextBox) => self.type_into(ui, response, rect, element, intents),
+            Some(Widget::Dropdown) => self.choose(ui, response, element, intents),
             _ => {}
+        }
+    }
+
+    /// A `dropdown`: a click, Space or Enter opens its list, or closes it, Space and Enter sending the variant lit; the
+    /// arrows send the variant before or after the one chosen, or light another when the list is open; Escape closes it.
+    fn choose(&mut self, ui: &Ui, response: &egui::Response, element: &Element, intents: &mut Vec<Intent>) {
+        let count = element.variants.len();
+        let chosen = || value::chosen(&element.variants, element.value.as_ref());
+        // egui makes a click of Space or Enter on the element that has the focus, and of the action of a screen reader.
+        if response.clicked() {
+            let keys = ui.input(|input| input.key_pressed(Key::Space) || input.key_pressed(Key::Enter));
+            match self.open.take_if(|open| open.element == element.name) {
+                Some(open) if keys => intents.extend(element.choose(open.lit)),
+                Some(_) => {}
+                None if count > 0 => {
+                    let mut open = Open { element: element.name.clone(), lit: 0, first: 0, scrolled: 0.0, field: None };
+                    open.light(chosen().unwrap_or(0));
+                    self.open = Some(open);
+                }
+                None => {}
+            }
+        }
+        if !response.has_focus() {
+            return;
+        }
+        let is_open = self.is_open(element);
+        ui.memory_mut(|memory| {
+            memory.set_focus_lock_filter(response.id, EventFilter { horizontal_arrows: false, vertical_arrows: true, tab: false, escape: is_open });
+        });
+        let keys: Vec<Key> = ui.input(|input| {
+            input.events.iter().filter_map(|event| if let Event::Key { key, pressed: true, .. } = event { Some(*key) } else { None }).collect()
+        });
+        let mut from = chosen();
+        for key in keys {
+            let up = match key {
+                Key::ArrowUp => true,
+                Key::ArrowDown => false,
+                Key::Escape => {
+                    self.open = None;
+                    continue;
+                }
+                _ => continue,
+            };
+            match self.open.as_mut().filter(|open| open.element == element.name) {
+                Some(open) => open.light(if up { open.lit.saturating_sub(1) } else { (open.lit + 1).min(count.saturating_sub(1)) }),
+                // Closed, it goes from the variant chosen to its neighbour, and stops at either end; from none, to the first
+                // going down and to the last going up.
+                None => {
+                    let next = match from {
+                        Some(index) if up => index.checked_sub(1),
+                        Some(index) => Some(index + 1).filter(|next| *next < count),
+                        None if up => count.checked_sub(1),
+                        None => (count > 0).then_some(0),
+                    };
+                    if let Some(next) = next {
+                        // Several arrows in one frame go on from the variant sent, which the run has not given back yet.
+                        from = Some(next);
+                        intents.extend(element.choose(next));
+                    }
+                }
+            }
         }
     }
 
@@ -325,8 +505,10 @@ fn entered(element: &Element, typed: &str) -> Option<Act> {
     (!typed.trim().is_empty()).then(|| Act::Set(value::typed_number(typed)))
 }
 
-/// The node of an element in the AccessKit tree: the role of its kind, the name of its label, and its value.
-fn accessible(ui: &Ui, response: &egui::Response, element: &Element) {
+/// The node of an element in the AccessKit tree: the role of its kind, the name of its label, and its value; a `dropdown`
+/// control says whether its list is open, and while it is, gives the variant lit in it (`lit`) as its value, so that a
+/// screen reader says what Enter would send.
+fn accessible(ui: &Ui, response: &egui::Response, element: &Element, lit: Option<usize>) {
     // The role and the state through egui, which places the node; the name and the value on the node, since egui gives a
     // label its text as its value. Each is built only when AccessKit is on.
     response.widget_info(|| {
@@ -336,9 +518,13 @@ fn accessible(ui: &Ui, response: &egui::Response, element: &Element) {
     });
     let _ = ui.ctx().accesskit_node_builder(response.id, |node| {
         node.set_label(element.label());
-        match &element.value {
-            Some(shown) => node.set_value(widgets::spoken(element, shown)),
-            None => node.clear_value(),
+        match (lit.and_then(|lit| element.variants.get(lit)), &element.value) {
+            (Some(variant), _) => node.set_value(value::short_name(variant)),
+            (None, Some(shown)) => node.set_value(widgets::spoken(element, shown)),
+            (None, None) => node.clear_value(),
+        }
+        if element.control && element.widget() == Some(Widget::Dropdown) {
+            node.set_expanded(lit.is_some());
         }
     });
 }
