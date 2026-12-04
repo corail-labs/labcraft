@@ -139,7 +139,7 @@ fn values(style: &style::Style, written: &std::collections::BTreeSet<(style::Rgb
     TOKENS
         .iter()
         .zip(&style.colors)
-        .filter(|(token, _)| by_type || !crate::theme::is_type(token.name))
+        .filter(|(token, _)| (by_type || !crate::theme::is_type(token.name)) && !crate::theme::is_panel(token.name))
         .map(|(token, (light, night))| format!("{}: {};", variable(token.name), style::written(if dark { *night } else { *light })))
         .chain(written.iter().map(|&(light, night)| {
             format!("{}: {};", colour_variable(Colour::Written(light, night)), style::written(if dark { night } else { light }))

@@ -34,6 +34,7 @@ const TABLE: &[(&str, Class)] = &[
     ("labcraft-visa", Class::Layer(6)),
     ("labcraft-results-log", Class::Layer(6)),
     ("labcraft-editor", Class::Layer(7)),
+    ("labcraft-panel", Class::Layer(7)),
     ("labcraft-ide", Class::Layer(8)),
     ("labcraft-mcp", Class::Layer(7)),
     ("labcraft-codegen", Class::Layer(7)),
@@ -50,6 +51,10 @@ const TABLE: &[(&str, Class)] = &[
 
 /// The crates of `kit/` that depend on no UI toolkit either (architecture 12.1).
 const KIT_WITHOUT_UI: &[&str] = &["kit-text"];
+
+/// Dependencies that the layers allow and the architecture does not: `panel` draws a panel without `engine`, so that the
+/// executable of M6 draws one with it (architecture 13.1).
+const FORBIDDEN: &[(&str, &str)] = &[("labcraft-panel", "labcraft-engine")];
 
 /// Nothing below the interface depends on a UI toolkit (`docs/craft-ecosystem.md`). A name ending in
 /// `*` is a prefix.
@@ -107,6 +112,9 @@ pub fn check(crates: &[Crate]) -> Vec<String> {
         }
         let Class::Layer(layer) = class else { continue };
         for dependency in krate.dependencies.iter().filter(|dependency| dependency.name != krate.name) {
+            if FORBIDDEN.contains(&(krate.name.as_str(), dependency.name.as_str())) {
+                violations.push(format!("{} -> {}: not this one, whatever its layer (architecture 13.1)", krate.name, dependency.name));
+            }
             if dependency.local {
                 match self::class(&dependency.name) {
                     Some(Class::Layer(target)) if target < layer => {}
@@ -302,6 +310,15 @@ mod tests {
         assert!(violations("labcraft-ide", &[("kit-shell", true), ("labcraft-engine", true)]).is_empty());
         // The window is above the canvas it shows (decision of the owner, 2026-11-16).
         assert!(violations("labcraft-ide", &[("labcraft-editor", true), ("labcraft-mcp", true)]).is_empty());
+    }
+
+    #[test]
+    fn the_panel_draws_without_the_engine() {
+        let found = violations("labcraft-panel", &[("labcraft-engine", true)]);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].contains("labcraft-panel -> labcraft-engine"), "{found:?}");
+        assert!(violations("labcraft-panel", &[("labcraft-diagram", true), ("labcraft-types", true), ("egui", false)]).is_empty());
+        assert_eq!(violations("labcraft-panel", &[("labcraft-editor", true)]).len(), 1);
     }
 
     #[test]

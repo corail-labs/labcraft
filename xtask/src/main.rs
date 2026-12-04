@@ -46,7 +46,7 @@ commands:
   clean-room no LabVIEW file in the repository, tracked or about to be added (D-23)
   packaging every .xml and .wxs file of packaging/ is well formed
   bounds    fmt, check, diagram and run of the cases of scenario 4 stay within their bounds, in release; memory on Linux only
-  wasm      format, check, trace, ir, runtime, net, serial, visa, results_log, diagram, engine, editor and labcraft-web build for wasm32-unknown-unknown, and the harness and labcraft-web pass there
+  wasm      format, check, trace, ir, runtime, net, serial, visa, results_log, diagram, engine, editor, panel and labcraft-web build for wasm32-unknown-unknown, and the harness and labcraft-web pass there
   hooks     the Python tests of the hook of the agents (.claude/hooks); not part of ci
   web       clippy for WASM of labcraft-web, then trunk build --release into target/web; not part of ci
   web-serve serves target/web on http://127.0.0.1:8770/, to try the viewer in a browser; not part of ci
@@ -558,6 +558,8 @@ fn wasm() -> Result<(), String> {
         "labcraft-engine",
         "--package",
         "labcraft-editor",
+        "--package",
+        "labcraft-panel",
         "--package",
         "labcraft-ide",
         "--package",

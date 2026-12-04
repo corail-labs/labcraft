@@ -19,6 +19,7 @@ labcraft-diagram = { workspace = true, features = ["serde"] }
 labcraft-engine = { workspace = true }
 labcraft-ir = { workspace = true }
 labcraft-libs = { workspace = true }
+labcraft-panel = { workspace = true }
 labcraft-runtime = { workspace = true }
 labcraft-trace = { workspace = true }
 labcraft-visa = { workspace = true }

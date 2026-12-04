@@ -1,0 +1,20 @@
+[package]
+name = "labcraft-panel"
+description = "LabCraft L7: draws and operates the front panel of a function, as editor draws a diagram"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+egui = { workspace = true }
+labcraft-diagram = { workspace = true }
+labcraft-types = { workspace = true }
+serde_json = { workspace = true }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+egui_kittest = { workspace = true, features = ["snapshot"] }
+
+[lints]
+workspace = true

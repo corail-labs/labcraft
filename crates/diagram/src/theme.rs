@@ -58,11 +58,26 @@ pub const TOKENS: &[TokenValue] = &[
     token("type.enum", "#346D17", "#55B326"),
     token("type.struct", "#815A0E", "#CF9117"),
     token("type.function", "#94476E", "#C78CAA"),
+    token("panel.fill", "#F1F2F4", "#191C21"),
+    token("panel.field", "#FFFFFF", "#0F1114"),
+    token("panel.field.stroke", "#777D88", "#7B8390"),
+    token("panel.readout", "#E3E6EA", "#262A31"),
+    token("panel.button", "#E1E4E8", "#2E333B"),
+    token("panel.text", "#1F2328", "#ECEFF3"),
+    token("panel.label", "#5D6168", "#A3ABB6"),
+    token("panel.accent", "#2556C4", "#7AA2FF"),
+    token("panel.accent.text", "#FFFFFF", "#16181C"),
+    token("panel.off", "#C3C8CF", "#3E444E"),
 ];
 
 /// Whether `token` is the token of a family in the mode of color by type (notation 4.3).
 pub fn is_type(token: &str) -> bool {
     token.starts_with("type.")
+}
+
+/// Whether `token` is a token of the panel (notation 8, 0.6.0), which no drawing of a diagram paints.
+pub fn is_panel(token: &str) -> bool {
+    token.starts_with("panel.")
 }
 
 /// The name of the CSS variable of a token: `wire.error` gives `--wire-error` (notation 8).
@@ -92,6 +107,23 @@ pub fn contrasts() -> Vec<(&'static str, &'static str, f64)> {
         "ink.faint",
         "pill.text",
     ];
+    // The panel (0.6.0): each text on the fills it is drawn on, the outline of a field and the colour of a state that is on.
+    const PANEL: [(&str, &str, f64); 14] = [
+        ("panel.text", "panel.fill", 4.5),
+        ("panel.text", "panel.field", 4.5),
+        ("panel.text", "panel.readout", 4.5),
+        ("panel.text", "panel.button", 4.5),
+        ("panel.label", "panel.fill", 4.5),
+        ("panel.accent.text", "panel.accent", 4.5),
+        ("panel.field.stroke", "panel.fill", 3.0),
+        ("panel.field.stroke", "panel.field", 3.0),
+        ("panel.field.stroke", "panel.button", 3.0),
+        ("panel.accent", "panel.fill", 3.0),
+        ("panel.accent", "panel.field", 3.0),
+        ("panel.label", "panel.field", 3.0),
+        ("select.stroke", "panel.fill", 3.0),
+        ("select.stroke", "panel.field", 3.0),
+    ];
     const OUTLINES: [&str; 6] = ["node.stroke", "frame.stroke", "pill.stroke", "probe.stroke", "node.active", "select.stroke"];
     const OWN: [(&str, &str); 14] = [
         ("node.title", "node.fill"),
@@ -117,6 +149,7 @@ pub fn contrasts() -> Vec<(&'static str, &'static str, f64)> {
     pairs.extend(OWN.iter().map(|(ink, fill)| (*ink, *fill, 4.5)));
     // The mark of the family and the edge of a structure, on its band (notation 5): outlines.
     pairs.extend([("frame.stroke", "frame.band", 3.0), ("wire.error", "frame.band.error", 3.0)]);
+    pairs.extend(PANEL.iter().copied());
     pairs
 }
 
@@ -160,7 +193,7 @@ mod tests {
     #[test]
     fn the_contrasts_of_notation_8_hold() {
         assert_eq!(crate::style::contrast_problems(&crate::style::Style::default()), Vec::<String>::new());
-        assert_eq!(contrasts().len(), 5 * 22 + 14 + 2);
+        assert_eq!(contrasts().len(), 5 * 22 + 14 + 2 + 14);
     }
 
     /// The ratio of WCAG 2, by hand: white on black 21:1, a colour on itself 1:1, `#777777` on white 4.48:1.

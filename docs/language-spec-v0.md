@@ -1935,12 +1935,14 @@ layout {
   is read to the end of its line, or to the `}` that closes a `{` it opens, and is a feature planned for later
   (`LC4006`). What arranges the elements never changes what the program does (10).
 
-**The sizes of the kinds** *(proposed: step 4 of 0.6.0 sets them with the snapshots of the widgets)*, label included,
-on the grid of 8:
+**The sizes of the kinds**, label included, on the grid of 8, set with the snapshots of the widgets: those of `numeric`,
+`text_box`, `button`, `switch`, `led` and a kind that the table does not hold at step 4a of 0.6.0; *(proposed: steps 4b
+and 4c set the others)*:
 
 | Kind | Default size | Least size |
 |---|---|---|
-| `numeric`, `dropdown` | (144, 48) | (64, 40) |
+| `numeric` | (144, 48) | (64, 40) |
+| `dropdown` | (144, 48) | (64, 40) |
 | `text_box` | (160, 48) | (64, 40) |
 | `button` | (96, 40) | (48, 24) |
 | `switch` | (64, 48) | (48, 40) |

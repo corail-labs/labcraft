@@ -1609,6 +1609,17 @@ IDE, the diagram takes its colors from this table.
   `ink.muted`), `node.stroke`, `frame.stroke` and `pill.stroke`; in the dark theme, `frame.fill.1..4`,
   `mark.invalid`, `ink.faint`, `pill.stroke` and `probe.fill`. They were tried on the mock-ups of
   2026-11-09, and are judged again on the canvas of M0v.
+- **Tokens of the panel (0.6.0)**, *(proposed: step 4 of 0.6.0, judged on the snapshots of the widgets)*, which only
+  the panel paints, so no SVG of a diagram defines them: `panel.fill` (the ground of the panel), `panel.field` and
+  `panel.field.stroke` (the field of a control), `panel.readout` (the field of an indicator, which has no outline, so
+  that a control and an indicator are told apart), `panel.button` (a `button` at rest), `panel.text` (a value),
+  `panel.label` (the label of an element), `panel.accent` and `panel.accent.text` (what is on: a `switch`, a `led`, a
+  `button` pressed, in one colour that is neither green nor red, 3.1), `panel.off` (a `led` that is off); the focus is
+  `select.stroke`. The test of contrast holds them too: `panel.text` on `panel.fill`, `panel.field`, `panel.readout`
+  and `panel.button`, `panel.label` on `panel.fill` and `panel.accent.text` on `panel.accent` at 4.5:1;
+  `panel.field.stroke` on `panel.fill`, `panel.field` and `panel.button`, `panel.accent` and `select.stroke` on
+  `panel.fill` and `panel.field`, and `panel.label` on `panel.field` (the arrows of a `numeric`, the knob of a `switch`
+  that is off), at 3:1.
 
 | Token | Light | Dark |
 |---|---|---|
@@ -1655,6 +1666,16 @@ IDE, the diagram takes its colors from this table.
 | `type.enum` | `#346D17` | `#55B326` |
 | `type.struct` | `#815A0E` | `#CF9117` |
 | `type.function` | `#94476E` | `#C78CAA` |
+| `panel.fill` | `#F1F2F4` | `#191C21` |
+| `panel.field` | `#FFFFFF` | `#0F1114` |
+| `panel.field.stroke` | `#777D88` | `#7B8390` |
+| `panel.readout` | `#E3E6EA` | `#262A31` |
+| `panel.button` | `#E1E4E8` | `#2E333B` |
+| `panel.text` | `#1F2328` | `#ECEFF3` |
+| `panel.label` | `#5D6168` | `#A3ABB6` |
+| `panel.accent` | `#2556C4` | `#7AA2FF` |
+| `panel.accent.text` | `#FFFFFF` | `#16181C` |
+| `panel.off` | `#C3C8CF` | `#3E444E` |
 
 ## 9. Open questions
 

@@ -1,0 +1,78 @@
+//! Scenario 8, point 2 (`docs/acceptance-0.6.0.md`): a snapshot of each kind, as control and indicator where it is both, in
+//! the light and the dark theme, at rest and with a value, against its reference image in `tests/snapshots/`. Compared under
+//! Linux only, where the CI renders them in software (the fonts and the rasterizers of the other systems differ), and only
+//! with `LABCRAFT_PANEL_SNAPSHOTS=1`, which the CI sets: the references are those of lavapipe (`mesa-vulkan-drivers`), which
+//! a machine without it, or with another Vulkan, does not render alike. A test
+//! never writes a reference: `UPDATE_SNAPSHOTS=1` makes them, and the owner looks at each before it is kept (architecture
+//! 13.6).
+//!
+//! With `LABCRAFT_PANEL_SHOT` set to a folder, on any system, the same images are rendered there too, for a person to look
+//! at, never compared.
+
+mod common;
+
+use common::{element, with};
+use labcraft_panel::{Element, Theme};
+use serde_json::{Value, json};
+
+/// Each kind of 4a, as control and as indicator where it is both, with the value it shows.
+fn cases() -> Vec<(&'static str, Element, Value)> {
+    vec![
+        ("numeric-control", with(element("voltage", "numeric", true, (0, 0), None), "label", "Voltage"), json!("230.03 V")),
+        ("numeric-indicator", element("current", "numeric", false, (0, 0), None), json!("-0.0015 A")),
+        ("text_box-control", element("command", "text_box", true, (0, 0), None), json!("MEAS:VOLT:DC?")),
+        ("text_box-indicator", element("identity", "text_box", false, (0, 0), None), json!("A very long answer that is cut")),
+        ("button-control", with(element("stop", "button", true, (0, 0), None), "label", "Stop"), json!(true)),
+        ("switch-control", element("output", "switch", true, (0, 0), None), json!(true)),
+        ("switch-indicator", element("enabled", "switch", false, (0, 0), None), json!(true)),
+        ("led-indicator", element("limit", "led", false, (0, 0), None), json!(true)),
+        ("led-indicator-enum", element("verdict", "led", false, (0, 0), None), json!("Verdict.Pass")),
+        ("other-indicator", element("level", "dial", false, (0, 0), None), json!(3)),
+    ]
+}
+
+/// Shows each image of each case, one element alone, in one theme, without a value (`rest`) or with it (`value`), all in one
+/// harness, which is never dropped: the lavapipe of Mesa 23 crashes the process when its last device is destroyed.
+fn each_image(mut take: impl FnMut(String, &mut egui_kittest::Harness<'static, common::State>)) {
+    let mut harness: Option<egui_kittest::Harness<'static, common::State>> = None;
+    for (name, element, value) in cases() {
+        for (theme, egui_theme, theme_name) in [(Theme::Light, egui::Theme::Light, "light"), (Theme::Dark, egui::Theme::Dark, "dark")] {
+            for (state, shown) in [("rest", None), ("value", Some(value.clone()))] {
+                let elements = vec![Element { value: shown, ..element.clone() }];
+                let size = labcraft_panel::size(&elements).0 + egui::vec2(16.0, 16.0);
+                let harness = harness.get_or_insert_with(|| common::harness(common::builder(&elements).wgpu(), Vec::new(), theme, true));
+                harness.ctx.set_theme(egui_theme);
+                harness.set_size(size);
+                let shown = harness.state_mut();
+                (shown.elements, shown.theme) = (elements, theme);
+                harness.run_steps(2);
+                take(format!("{name}-{theme_name}-{state}"), harness);
+            }
+        }
+    }
+    std::mem::forget(harness);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn every_kind_of_4a_looks_as_its_reference() {
+    if std::env::var_os("LABCRAFT_PANEL_SNAPSHOTS").is_none_or(|on| on != "1") {
+        eprintln!("the snapshots of the panel are compared with LABCRAFT_PANEL_SNAPSHOTS=1 only");
+        return;
+    }
+    let mut failed = Vec::new();
+    each_image(|name, harness| {
+        if let Err(error) = harness.try_snapshot(&name) {
+            failed.push(error.to_string());
+        }
+    });
+    assert!(failed.is_empty(), "{}", failed.join("\n"));
+}
+
+#[test]
+fn the_images_for_a_person() {
+    let Some(folder) = std::env::var_os("LABCRAFT_PANEL_SHOT") else { return };
+    let folder = std::path::PathBuf::from(folder);
+    std::fs::create_dir_all(&folder).unwrap();
+    each_image(|name, harness| harness.render().unwrap().save(folder.join(format!("{name}.png"))).unwrap());
+}

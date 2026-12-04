@@ -38,6 +38,9 @@ mod editing;
 mod engine;
 
 #[cfg(test)]
+mod panel;
+
+#[cfg(test)]
 mod routing;
 
 #[cfg(test)]

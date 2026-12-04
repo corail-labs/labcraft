@@ -23,6 +23,7 @@ labcraft-diagram = { path = "crates/diagram" }
 labcraft-engine = { path = "crates/engine" }
 labcraft-mcp = { path = "crates/mcp" }
 labcraft-editor = { path = "crates/editor" }
+labcraft-panel = { path = "crates/panel" }
 labcraft-ide = { path = "crates/ide" }
 labcraft-cli = { path = "apps/labcraft-cli" }
 labcraft-libs = { path = "libs/embedded" }

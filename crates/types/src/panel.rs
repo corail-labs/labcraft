@@ -161,8 +161,8 @@ fn edit_distance(a: &[char], b: &str) -> usize {
     previous.last().copied().unwrap_or(0)
 }
 
-/// The role of a widget, as AccessKit names it, which the crate `panel` gives its node *(proposed: step 4 of 0.6.0 sets it with
-/// the widgets)*.
+/// The role of a widget, as AccessKit names it, which the crate `panel` gives its node: set with the widgets of `numeric`,
+/// `text_box`, `button`, `switch` and `led` (step 4a of 0.6.0), *(proposed for the others: steps 4b and 4c)*.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Role {
     SpinButton,
@@ -173,6 +173,21 @@ pub enum Role {
     Label,
     Status,
     Figure,
+}
+
+/// The widget that draws a kind, which the crate `panel` turns into its drawing function (architecture 13.2): data here, so
+/// that a kind names its widget in the table, and a kind of a library one day names one of its own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Widget {
+    Numeric,
+    TextBox,
+    Button,
+    Switch,
+    Dropdown,
+    Led,
+    Chart,
+    Graph,
+    Error,
 }
 
 /// A size on the panel, in the units of the canvas (spec 11).
@@ -196,7 +211,10 @@ pub struct Kind {
     /// Its arguments, `default:` and `label:` first.
     pub arguments: &'static [Argument],
     pub run: Run,
-    /// Label included, on the grid of 8 *(proposed: step 4 of 0.6.0 sets the sizes with the snapshots of the widgets)*.
+    /// The widget that draws it.
+    pub widget: Widget,
+    /// Label included, on the grid of 8 (spec 11.5): set with the snapshots of the widgets, *(proposed for the kinds of steps 4b
+    /// and 4c)*.
     pub size: Size,
     /// A smaller size is drawn at this one.
     pub least: Size,
@@ -254,6 +272,7 @@ pub static KINDS: &[Kind] = &[
         indicator: Some(Role::Label),
         arguments: &[DEFAULT, LABEL, FORMAT],
         run: Run::Value,
+        widget: Widget::Numeric,
         size: size(144, 48),
         least: size(64, 40),
         example_default: Some("default: 0 V"),
@@ -266,6 +285,7 @@ pub static KINDS: &[Kind] = &[
         indicator: Some(Role::Label),
         arguments: PLAIN,
         run: Run::Value,
+        widget: Widget::TextBox,
         size: size(160, 48),
         least: size(64, 40),
         example_default: Some("default: \"\""),
@@ -278,6 +298,7 @@ pub static KINDS: &[Kind] = &[
         indicator: None,
         arguments: &[DEFAULT, LABEL, MODE],
         run: Run::Press,
+        widget: Widget::Button,
         size: size(96, 40),
         least: size(48, 24),
         example_default: Some("default: false"),
@@ -290,6 +311,7 @@ pub static KINDS: &[Kind] = &[
         indicator: Some(Role::Switch),
         arguments: PLAIN,
         run: Run::Value,
+        widget: Widget::Switch,
         size: size(64, 48),
         least: size(48, 40),
         example_default: Some("default: false"),
@@ -302,6 +324,7 @@ pub static KINDS: &[Kind] = &[
         indicator: Some(Role::Label),
         arguments: PLAIN,
         run: Run::Value,
+        widget: Widget::Dropdown,
         size: size(144, 48),
         least: size(64, 40),
         example_default: Some("default: Mode.Off"),
@@ -314,6 +337,7 @@ pub static KINDS: &[Kind] = &[
         indicator: Some(Role::Status),
         arguments: PLAIN,
         run: Run::Value,
+        widget: Widget::Led,
         size: size(64, 48),
         least: size(24, 40),
         example_default: Some("default: false"),
@@ -326,6 +350,7 @@ pub static KINDS: &[Kind] = &[
         indicator: Some(Role::Figure),
         arguments: &[DEFAULT, LABEL, HISTORY],
         run: Run::History,
+        widget: Widget::Chart,
         size: size(320, 200),
         least: size(120, 96),
         example_default: Some("default: 0 V"),
@@ -338,6 +363,7 @@ pub static KINDS: &[Kind] = &[
         indicator: Some(Role::Figure),
         arguments: PLAIN,
         run: Run::Value,
+        widget: Widget::Graph,
         size: size(320, 200),
         least: size(120, 96),
         // A constant becomes a `[f64; 2]` only where one is expected (spec 3.2), and a `default:` alone expects nothing.
@@ -351,6 +377,7 @@ pub static KINDS: &[Kind] = &[
         indicator: Some(Role::Status),
         arguments: PLAIN,
         run: Run::Value,
+        widget: Widget::Error,
         size: size(240, 80),
         least: size(120, 48),
         example_default: None,

@@ -273,8 +273,9 @@ containers that a window resized will rearrange (a grid, a stack, tabs) come aft
   9.9), each at most once per frame of the window, the last value set; a `chart` keeps its history until the next run,
   which clears it when it starts. A control is operated as a user expects: a click on a `button` presses it (held, it
   is pressed until the pointer is released, for a `held` or a `released` button), a `switch` flips, a `numeric`, a
-  `text_box` or a `dropdown` takes its value when it is entered (Enter, or the focus that leaves it); each is
-  `run.set_element`, as an agent does it. An indicator is never edited. Editing waits for the end of the run, and the
+  `text_box` or a `dropdown` takes its value when it is entered (Enter, or the focus that leaves it), what is typed taking
+  the place of the value shown, the caret at its end, Escape cancelling it, and a `numeric` left empty sending nothing;
+  Space or Enter on a `button` presses it as the pointer does; each is `run.set_element`, as an agent does it. An indicator is never edited. Editing waits for the end of the run, and the
   values stay shown after it, until the next run or a change of the file.
 - **The panel is live without `Record values`**: the values come from the run, not from its trace, which only
   `Record values` writes. From 0.6.0, `Run` runs in real time a function whose diagram reads one of its elements live
