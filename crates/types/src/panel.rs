@@ -162,7 +162,8 @@ fn edit_distance(a: &[char], b: &str) -> usize {
 }
 
 /// The role of a widget, as AccessKit names it, which the crate `panel` gives its node: set with the widgets of `numeric`,
-/// `text_box`, `button`, `switch` and `led` (step 4a of 0.6.0), *(proposed for the others: steps 4b and 4c)*.
+/// `text_box`, `button`, `switch` and `led` (step 4a of 0.6.0), `chart` and `graph` (4b), *(proposed for the others: step
+/// 4c)*.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Role {
     SpinButton,
@@ -213,8 +214,7 @@ pub struct Kind {
     pub run: Run,
     /// The widget that draws it.
     pub widget: Widget,
-    /// Label included, on the grid of 8 (spec 11.5): set with the snapshots of the widgets, *(proposed for the kinds of steps 4b
-    /// and 4c)*.
+    /// Label included, on the grid of 8 (spec 11.5): set with the snapshots of the widgets, *(proposed for the kinds of step 4c)*.
     pub size: Size,
     /// A smaller size is drawn at this one.
     pub least: Size,

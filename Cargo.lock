@@ -3197,6 +3197,7 @@ name = "labcraft-harness"
 version = "0.6.0-dev"
 dependencies = [
  "egui",
+ "js-sys",
  "labcraft-check",
  "labcraft-diagram",
  "labcraft-editor",

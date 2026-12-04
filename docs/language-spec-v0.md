@@ -1248,8 +1248,8 @@ it takes. An element of a kind in a direction the kind does not take is an error
 A `chart` draws values over time: each value set is added to its history, which keeps its last `history:` points (500
 by default), and an array adds its values in order, one row of a `[f64; 2]` per curve. A `graph` draws curves over one
 x, all set at once: a struct whose fields are arrays of numbers, the first field the x of the points and each other a
-curve, with the names of the fields and their units on the axes; or a `[f64; 2]`, its first row the x and each other row
-a curve. A curve longer or shorter than the x is drawn on the points they share.
+curve, the name of the first field and its unit under the curves and those of the others in a legend; or a `[f64; 2]`,
+its first row the x and each other row a curve. A curve longer or shorter than the x is drawn on the points they share.
 
 **The arguments.** `default:` (below) and `mode:` (of a `button`) change what the program reads, so `check` judges them,
 and a mistake there is an error. The others say how the element looks, which is the choice of the developer, and a run
@@ -1936,8 +1936,8 @@ layout {
   (`LC4006`). What arranges the elements never changes what the program does (10).
 
 **The sizes of the kinds**, label included, on the grid of 8, set with the snapshots of the widgets: those of `numeric`,
-`text_box`, `button`, `switch`, `led` and a kind that the table does not hold at step 4a of 0.6.0; *(proposed: steps 4b
-and 4c set the others)*:
+`text_box`, `button`, `switch`, `led` and a kind that the table does not hold at step 4a of 0.6.0, those of `chart` and
+`graph` at step 4b; *(proposed: step 4c sets the others)*:
 
 | Kind | Default size | Least size |
 |---|---|---|

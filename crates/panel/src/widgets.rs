@@ -5,7 +5,7 @@ use labcraft_types::panel::{Press, Widget};
 
 use crate::Element;
 use crate::list::{Align, Area, Point, Shape, Stroke, Token, area, point, stroke};
-use crate::value;
+use crate::{plot, value};
 
 /// The height of the label over the widget of an element, and the room under it.
 pub const LABEL: f32 = 18.0;
@@ -33,7 +33,7 @@ pub struct Look<'a> {
 }
 
 /// The display list of an element, in the box of its size: drawn by the widget that the table of the kinds names, or as a
-/// plain box for a kind that the table does not hold, or whose widget is not written yet (steps 4b and 4c of 0.6.0).
+/// plain box for a kind that the table does not hold, or whose widget is not written yet (step 4c of 0.6.0).
 pub fn display_list(element: &Element, look: Look<'_>) -> Vec<Shape> {
     let size = (element.place.size.width as f32, element.place.size.height as f32);
     match element.widget() {
@@ -42,21 +42,24 @@ pub fn display_list(element: &Element, look: Look<'_>) -> Vec<Shape> {
         Some(Widget::Button) => button(element, look, size),
         Some(Widget::Switch) => switch(element, look, size),
         Some(Widget::Led) => led(element, size),
-        Some(Widget::Dropdown | Widget::Chart | Widget::Graph | Widget::Error) | None => other(element, size),
+        Some(Widget::Chart) => plot::chart(element, size),
+        Some(Widget::Graph) => plot::graph(element, size),
+        Some(Widget::Dropdown | Widget::Error) | None => other(element, size),
     }
 }
 
 /// The text of the label of an element, on the first line of its box.
-fn label(element: &Element, width: f32) -> Shape {
+pub(crate) fn label(element: &Element, width: f32) -> Shape {
     text(point(0.0, LABEL / 2.0 - 1.0), Align::Start, LABEL_SIZE, "panel.label", element.label(), width)
 }
 
-fn text(anchor: Point, align: Align, size: f32, token: Token, text: &str, width: f32) -> Shape {
+/// One line of text of a widget, cut at `width`.
+pub(crate) fn text(anchor: Point, align: Align, size: f32, token: Token, text: &str, width: f32) -> Shape {
     Shape::Text { anchor, align, size, token, text: text.to_owned(), width: width.max(0.0), caret: false }
 }
 
 /// Where the widget of an element is, under its label.
-fn under_label(width: f32, height: f32) -> Area {
+pub(crate) fn under_label(width: f32, height: f32) -> Area {
     area(0.0, LABEL, width, (height - LABEL).max(1.0))
 }
 
@@ -179,4 +182,14 @@ fn other(element: &Element, (width, height): (f32, f32)) -> Vec<Shape> {
 /// nothing to release (cli.md 6.4).
 pub fn takes_a_release(element: &Element) -> bool {
     labcraft_types::panel::press(&element.kind, element.argument("mode")).is_some_and(Press::takes_a_release)
+}
+
+/// What an assistive technology reads for an element of this value: its text; for a plot, an image, its last value
+/// (ide.md 3).
+pub(crate) fn spoken(element: &Element, shown: &serde_json::Value) -> String {
+    match element.widget() {
+        Some(Widget::Chart) => plot::last_value(shown),
+        Some(Widget::Graph) => plot::summary(shown),
+        _ => value::text(shown),
+    }
 }

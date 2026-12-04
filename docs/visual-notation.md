@@ -1620,10 +1620,13 @@ IDE, the diagram takes its colors from this table.
   `panel.field.stroke` (the field of a control), `panel.readout` (the field of an indicator, which has no outline, so
   that a control and an indicator are told apart), `panel.button` (a `button` at rest), `panel.text` (a value),
   `panel.label` (the label of an element), `panel.accent` and `panel.accent.text` (what is on: a `switch`, a `led`, a
-  `button` pressed, in one colour that is neither green nor red, 3.1), `panel.off` (a `led` that is off); the focus is
-  `select.stroke`. The test of contrast holds them too: `panel.text` on `panel.fill`, `panel.field`, `panel.readout`
-  and `panel.button`, `panel.label` on `panel.fill` and `panel.accent.text` on `panel.accent` at 4.5:1;
-  `panel.field.stroke` on `panel.fill`, `panel.field` and `panel.button`, `panel.accent` and `select.stroke` on
+  `button` pressed, in one colour that is neither green nor red, 3.1), `panel.off` (a `led` that is off), `panel.grid`
+  (the grid of a `chart` or a `graph`, at its ticks), `panel.curve.1` to `panel.curve.6` (the curves of a plot, in
+  order, again from the first past the sixth, the first in the colour of `panel.accent`); the focus is `select.stroke`.
+  The test of contrast holds them too: `panel.text` on `panel.fill`, `panel.field`, `panel.readout` and `panel.button`,
+  `panel.label` on `panel.fill` and on `panel.readout` (the ticks of a plot), and `panel.accent.text` on `panel.accent`,
+  at 4.5:1; each curve on `panel.readout`, and `panel.field.stroke` on `panel.fill`, `panel.field` and `panel.button`,
+  `panel.accent` and `select.stroke` on
   `panel.fill` and `panel.field`, and `panel.label` on `panel.field` (the arrows of a `numeric`, the knob of a `switch`
   that is off), at 3:1.
 
@@ -1682,6 +1685,13 @@ IDE, the diagram takes its colors from this table.
 | `panel.accent` | `#2556C4` | `#7AA2FF` |
 | `panel.accent.text` | `#FFFFFF` | `#16181C` |
 | `panel.off` | `#C3C8CF` | `#3E444E` |
+| `panel.grid` | `#C9CDD3` | `#3A404A` |
+| `panel.curve.1` | `#2556C4` | `#7AA2FF` |
+| `panel.curve.2` | `#B4410A` | `#FB923C` |
+| `panel.curve.3` | `#0F766E` | `#2DD4BF` |
+| `panel.curve.4` | `#A2189E` | `#F07CF0` |
+| `panel.curve.5` | `#4D7C0F` | `#A3E635` |
+| `panel.curve.6` | `#6B4F2A` | `#D9B77E` |
 
 ## 9. Open questions
 

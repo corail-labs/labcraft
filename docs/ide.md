@@ -287,8 +287,9 @@ containers that a window resized will rearrange (a grid, a stack, tabs) come aft
   it, at rest; the panels of the calls of a run come with the debugger (M5).
 - **Keys and accessibility.** Each element is an element of the AccessKit tree, with a role from its kind (a button, a
   switch, a spin button for a `numeric` control, a text field, a list box for a `dropdown`, a label for an indicator, an
-  image with its last value for a `chart` or a `graph`) and the name of its label. Tab goes through the controls in the
-  order of their places, top to bottom then left to right; Space presses a `button` and flips a `switch`; the arrows
+  image for a `chart` or a `graph`, with the last value of a `chart` and how many curves and points a `graph` draws) and
+  the name of its label. Tab goes through the controls in the order of their places, top to bottom then left to right;
+  Space presses a `button` and flips a `switch`; the arrows
   change a `numeric` by its last digit shown and a `dropdown` by a variant. In the view that edits, Tab goes through the
   elements and the arrows move the selection, as on the canvas.
 - **On the web**, the view shows and edits the panel; it runs nothing (D-22), so it shows no value of a run.

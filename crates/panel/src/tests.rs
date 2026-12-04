@@ -36,8 +36,15 @@ fn fills(shapes: &[Shape]) -> Vec<&str> {
 #[test]
 fn every_token_of_every_widget_is_of_the_theme() {
     let looks = [Look::default(), Look { focused: true, held: true, typed: Some("1") }];
-    let values = [None, Some(json!(true)), Some(json!("230.03 V")), Some(json!("Verdict.Pass"))];
-    for kind in ["numeric", "text_box", "button", "switch", "led", "dial"] {
+    let values = [
+        None,
+        Some(json!(true)),
+        Some(json!("230.03 V")),
+        Some(json!("Verdict.Pass")),
+        Some(json!([1, 2, [[3, 4], [5, 6], [7], [8], [9], [10], [11]]])),
+        Some(json!({ "t": [0, 1], "a": [1, 2], "b": [2, 3] })),
+    ];
+    for kind in ["numeric", "text_box", "button", "switch", "led", "chart", "graph", "dial"] {
         for control in [true, false] {
             for value in &values {
                 for look in looks {

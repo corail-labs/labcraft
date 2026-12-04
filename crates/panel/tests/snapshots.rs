@@ -15,7 +15,36 @@ use common::{element, with};
 use labcraft_panel::{Element, Theme};
 use serde_json::{Value, json};
 
-/// Each kind of 4a, as control and as indicator where it is both, with the value it shows.
+/// An element at another size than that of its kind.
+fn sized(mut element: Element, (width, height): (i64, i64)) -> Element {
+    element.place.size = labcraft_types::panel::Size { width, height };
+    element
+}
+
+/// The history of a `chart`: 200 values of a voltage that rises and swings, in volts; with `two`, each value set is a row
+/// per curve, the second the first halved and shifted.
+fn history(two: bool) -> Value {
+    let voltage = |i: usize| {
+        let t = i as f64 / 200.0;
+        ((228.0 + 4.0 * t + 1.5 * (t * 25.0).sin()) * 100.0).round() / 100.0
+    };
+    Value::Array(
+        (0..200)
+            .map(|i| if two { json!([[voltage(i)], [(voltage(i) - 228.0) / 2.0 + 229.0]]) } else { json!(format!("{} V", voltage(i))) })
+            .collect(),
+    )
+}
+
+/// A `graph` of a struct: a sweep of 0 to 10 V, the current through a diode and a resistor, each named with its unit.
+fn sweep() -> Value {
+    let volts: Vec<f64> = (0..=50).map(|i| f64::from(i) / 5.0).collect();
+    let diode: Vec<Value> = volts.iter().map(|v| json!(format!("{} mA", ((((v - 8.0) / 0.6).exp()) * 1000.0).round() / 1000.0))).collect();
+    let resistor: Vec<Value> = volts.iter().map(|v| json!(format!("{} mA", (v * 2.0 * 1000.0).round() / 1000.0))).collect();
+    let volts: Vec<Value> = volts.iter().map(|v| json!(format!("{v:?} V"))).collect();
+    json!({ "voltage": volts, "diode": diode, "resistor": resistor })
+}
+
+/// Each kind, as control and as indicator where it is both, with the value it shows.
 fn cases() -> Vec<(&'static str, Element, Value)> {
     vec![
         ("numeric-control", with(element("voltage", "numeric", true, (0, 0), None), "label", "Voltage"), json!("230.03 V")),
@@ -27,6 +56,16 @@ fn cases() -> Vec<(&'static str, Element, Value)> {
         ("switch-indicator", element("enabled", "switch", false, (0, 0), None), json!(true)),
         ("led-indicator", element("limit", "led", false, (0, 0), None), json!(true)),
         ("led-indicator-enum", element("verdict", "led", false, (0, 0), None), json!("Verdict.Pass")),
+        ("chart-indicator", with(element("live_voltage", "chart", false, (0, 0), None), "history", "200"), history(false)),
+        ("chart-indicator-curves", with(element("rails", "chart", false, (0, 0), None), "history", "200"), history(true)),
+        ("graph-indicator", element("sweep", "graph", false, (0, 0), None), sweep()),
+        (
+            "graph-indicator-rows",
+            element("response", "graph", false, (0, 0), None),
+            json!([[0, 1, 2, 3, 4, 5, 6], [0, 0.8, 0.95, 1.0, 0.97, 1.0, 1.0]]),
+        ),
+        ("chart-indicator-least", sized(with(element("live_voltage", "chart", false, (0, 0), None), "history", "200"), (120, 96)), history(false)),
+        ("graph-indicator-least", sized(element("sweep", "graph", false, (0, 0), None), (120, 96)), sweep()),
         ("other-indicator", element("level", "dial", false, (0, 0), None), json!(3)),
     ]
 }
@@ -55,7 +94,7 @@ fn each_image(mut take: impl FnMut(String, &mut egui_kittest::Harness<'static, c
 
 #[cfg(target_os = "linux")]
 #[test]
-fn every_kind_of_4a_looks_as_its_reference() {
+fn every_kind_looks_as_its_reference() {
     if std::env::var_os("LABCRAFT_PANEL_SNAPSHOTS").is_none_or(|on| on != "1") {
         eprintln!("the snapshots of the panel are compared with LABCRAFT_PANEL_SNAPSHOTS=1 only");
         return;

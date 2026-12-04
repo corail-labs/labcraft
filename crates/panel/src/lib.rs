@@ -21,6 +21,7 @@
 
 pub mod list;
 mod paint;
+pub mod plot;
 pub mod value;
 pub mod widgets;
 
@@ -63,7 +64,8 @@ pub struct Element {
     pub arguments: Vec<(String, String)>,
     /// Where it is on the panel and at what size: its entry of `layout`, or its automatic place (`types::panel::places`).
     pub place: panel::Rect,
-    /// Its value, in the JSON of commands.md 5: of the run when there is one, otherwise its starting value, or none.
+    /// Its value, in the JSON of commands.md 5: of the run when there is one, otherwise its starting value, or none. For a
+    /// `chart`, its history: an array of the values set, oldest first, its starting value too, `[0.0]` ([`plot`]).
     pub value: Option<Value>,
 }
 
@@ -335,7 +337,7 @@ fn accessible(ui: &Ui, response: &egui::Response, element: &Element) {
     let _ = ui.ctx().accesskit_node_builder(response.id, |node| {
         node.set_label(element.label());
         match &element.value {
-            Some(shown) => node.set_value(value::text(shown)),
+            Some(shown) => node.set_value(widgets::spoken(element, shown)),
             None => node.clear_value(),
         }
     });

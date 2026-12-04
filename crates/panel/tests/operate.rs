@@ -15,7 +15,7 @@ fn operate(element: &str, act: Act) -> Intent {
     Intent::Operate { element: element.to_owned(), act }
 }
 
-/// One element of each kind of 4a, as a control and as an indicator where the kind is both, in two columns.
+/// One element of each kind of 4a and 4b, as a control and as an indicator where the kind is both, in two columns.
 fn bench() -> Vec<labcraft_panel::Element> {
     vec![
         with(element("voltage", "numeric", true, (0, 0), Some(json!("230.03 V"))), "label", "Voltage"),
@@ -28,6 +28,8 @@ fn bench() -> Vec<labcraft_panel::Element> {
         element("enabled", "switch", false, (72, 160), Some(json!(true))),
         element("verdict", "led", false, (144, 160), Some(json!("Verdict.Pass"))),
         element("dial", "dial", false, (0, 216), Some(json!(3))),
+        element("trend", "chart", false, (0, 272), Some(json!([1, "2.0 V"]))),
+        element("sweep", "graph", false, (328, 272), Some(json!([[0, 1, 2], [3, 4, 5]]))),
     ]
 }
 
@@ -43,6 +45,9 @@ fn each_element_has_the_role_of_its_kind_and_the_name_of_its_label() {
     assert_eq!(role(Role::Status, "verdict"), Some("Verdict.Pass".to_owned()));
     // A kind that the table does not hold is a label with its value.
     assert_eq!(role(Role::Label, "dial"), Some("3".to_owned()));
+    // A plot is an image with its last value (ide.md 3).
+    assert_eq!(role(Role::Figure, "trend"), Some("2.0 V".to_owned()));
+    assert_eq!(role(Role::Figure, "sweep"), Some("1 curve, 3 points".to_owned()));
     assert_eq!(named_as(&harness, Role::Switch, "output").accesskit_node().toggled(), Some(Toggled::False));
     assert_eq!(named_as(&harness, Role::Switch, "enabled").accesskit_node().toggled(), Some(Toggled::True));
 }

@@ -31,6 +31,7 @@ egui = { workspace = true }
 labcraft-editor = { workspace = true }
 
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+js-sys = { workspace = true }
 wasm-bindgen-test = { workspace = true }
 
 [lints]

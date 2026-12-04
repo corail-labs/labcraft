@@ -2442,9 +2442,9 @@ As `editor` takes the shapes of `diagram` and gives intents (12.6), `panel` take
 - **The display list.** Each widget turns an element and its value into a list of what to draw, in data: rectangles,
   lines, polylines, circles, texts, each with a token of the theme, never an egui call. One painter turns the lists into
   egui shapes. Every widget, the nine of 0.6.0 included, draws that way, which is the interface a widget of a plugin will
-  have (M9, outline.md), and which an SVG of the panel can use later. A chart of 100,000 points draws at most one point
-  per pixel of its width (the least and the most of the points behind each column), so its list has the size of the
-  widget, not of the history.
+  have (M9, outline.md), and which an SVG of the panel can use later. A chart of 100,000 points draws at most four points
+  per pixel of its width (the first, the least, the most and the last of the points behind each column, so that the line
+  ends on the last value), so its list has the size of the widget, not of the history.
 - **Out**: intents, as those of the canvas: select, move by, resize, drop a kind from the palette, operate a control
   (a value, a press, a release), which `ide` turns into commands. A gesture in progress (a drag, a value typed and not
   entered yet) is the only state of its own.
