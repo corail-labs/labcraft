@@ -229,7 +229,7 @@ pub fn outcome(report: &Value, function: &str) -> String {
         .unwrap_or_default();
     let said = match report.get("status").and_then(Value::as_str).unwrap_or_default() {
         "ok" => format!("Ended{took}"),
-        "aborted" => format!("Stopped{took}"),
+        "aborted" => format!("Aborted{took}"),
         "error" => {
             let error = report.get("error").map(|error| text(error, "message")).filter(|message| !message.is_empty());
             format!("Ended with an error{took}{}", error.map(|message| format!(": {message}")).unwrap_or_default())
@@ -350,7 +350,7 @@ mod tests {
         assert!(!running.stopping());
         assert_eq!(
             running.follow(&host, 0.0),
-            Heard::Ended(Outcome { said: "Stopped in 2.5 s".to_owned(), unrecorded: false, ..Outcome::default() })
+            Heard::Ended(Outcome { said: "Aborted in 2.5 s".to_owned(), unrecorded: false, ..Outcome::default() })
         );
     }
 

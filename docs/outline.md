@@ -32,7 +32,7 @@ Seven constraints on M1, drawn from the themes below.
    scenario 7 of `acceptance-m1.md`. To revisit if M1 shows that a name is not enough (Q-10).
 4. **The IDE window has panels to add** (docking of `craft-ui`): `Panel` (M3) and `Debug` (M5) are "Planned" workspaces
    (ide.md 6), `Panel` is also a view of a tab, and `Pause`, `Breakpoint` and `Watch` are "Planned" entries of the tab
-   bar and of the `Run` menu. The bar has a `Stop` (Shift+F5) which is `run.abort` (ide.md 3): an abort. The Stop
+   bar and of the `Run` menu. The bar has an `Abort` (Shift+F5) which is `run.abort` (ide.md 3): an abort. The Stop
    element of the front panel (spec 8.2) stays the clean end of a loop; the two coexist.
 5. **The selection is read, the agent does not set it**: `view.get_state` gives it to the agent, `view.select` is
    refused to it (ide.md 8, commands.md 6.7); it designates by names (commands.md 9.2). In M5, the agent sets a probe or
