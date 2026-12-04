@@ -513,14 +513,29 @@ fn a_file_to_show_reaches_the_window_with_ai_off_and_makes_no_agent() {
     channel.agents().set_enabled(false);
     let entry = attach::read_entry(&channel.file()).unwrap();
     attach::show(&entry, "check_voltage.lcf").unwrap();
+    assert_eq!(shows_once_there(channel.agents(), 1), ["check_voltage.lcf"]);
     attach::show(&entry, "Verdict.lct").unwrap();
-    assert_eq!(channel.agents().take_shows(), ["check_voltage.lcf", "Verdict.lct"]);
+    assert_eq!(shows_once_there(channel.agents(), 1), ["Verdict.lct"]);
     assert!(channel.agents().take_shows().is_empty(), "each is taken once");
     assert!(channel.agents().connected_list().is_empty(), "no agent");
     let forged = attach::Entry { token: "0".repeat(64), ..entry };
     assert!(matches!(attach::show(&forged, "check_voltage.lcf"), Err(attach::NotAttached::Refused(_))));
     assert!(channel.agents().take_shows().is_empty());
     assert!(window.close().is_empty(), "the user was asked nothing");
+}
+
+/// The files the window was asked to show, gathered until there are `count`: the server records a file once it has
+/// answered its client, so `attach::show` can return before the file is there (#382).
+#[expect(clippy::disallowed_methods, reason = "a test of the desktop app, never built for WASM")]
+fn shows_once_there(agents: &Agents, count: usize) -> Vec<String> {
+    let since = std::time::Instant::now();
+    let mut shows = agents.take_shows();
+    while shows.len() < count {
+        assert!(since.elapsed() < Duration::from_secs(10), "the window has {count} files to show, not {shows:?}");
+        std::thread::sleep(Duration::from_millis(10));
+        shows.extend(agents.take_shows());
+    }
+    shows
 }
 
 /// The program of the tests of consent: it opens a TCP connection, then closes it (as `labcraft-cli`'s tests of #232).
