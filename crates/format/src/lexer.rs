@@ -263,6 +263,11 @@ impl<'a, 'b> Lexer<'a, 'b> {
         self.position
     }
 
+    /// The text it has not read yet: where a token it gave ends, when that token is the last one it gave.
+    pub fn rest(&self) -> &'a str {
+        self.rest
+    }
+
     /// The interner it was given, which its reader needs too while it holds the lexer.
     pub fn names(&self) -> &Interner {
         self.names

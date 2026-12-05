@@ -376,6 +376,13 @@ impl Ids {
                         self.point(point);
                     }
                 }
+                LayoutKind::Element { at, size, .. } => {
+                    self.point(at);
+                    if let Some(size) = size {
+                        self.point(size);
+                    }
+                }
+                LayoutKind::Container { .. } => {}
             }
         }
     }

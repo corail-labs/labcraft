@@ -184,7 +184,8 @@ fn canonicalize_layout(file: &mut File, ordered: bool, map: &SourceMap, names: &
             let mut starts = nodes.clone();
             add_values(&function.body, &mut starts);
             let inputs = function.signature.params.iter().map(|param| param.name).collect();
-            Some(Known { nodes, starts, inputs, outputs })
+            let elements = file.panel.iter().flat_map(|panel| &panel.items).map(|item| item.name).collect();
+            Some(Known { nodes, starts, inputs, outputs, elements })
         }
         Decl::Extern(_) => Some(Known::default()),
         // A section in a type file is the business of `check` (`LC0104`).
@@ -216,6 +217,13 @@ fn canonicalize_layout(file: &mut File, ordered: bool, map: &SourceMap, names: &
                     plain_point(point, names);
                 }
             }
+            LayoutKind::Element { at, size, .. } => {
+                plain_point(at, names);
+                if let Some(size) = size {
+                    plain_point(size, names);
+                }
+            }
+            LayoutKind::Container { .. } => {}
         }
     }
     let names: &Interner = names;
@@ -230,7 +238,8 @@ fn canonicalize_layout(file: &mut File, ordered: bool, map: &SourceMap, names: &
         }
     }
     // The frame of the function, those of the structures by name, the inputs then the outputs in signature order (an
-    // entry that names no terminal after those of its kind), the nodes, the wires (spec 5.2).
+    // entry that names no terminal after those of its kind), the nodes, the wires, the elements of the panel by name, then the
+    // items kept for the containers of the panel in their written order (spec 5.2).
     layout.items.sort_by_cached_key(|item| match &item.kind {
         LayoutKind::Frame { node: None, .. } => (0_u8, 0, String::new(), String::new()),
         LayoutKind::Frame { node: Some(node), .. } => (1_u8, 0, reference_text(*node, None, names), String::new()),
@@ -240,6 +249,8 @@ fn canonicalize_layout(file: &mut File, ordered: bool, map: &SourceMap, names: &
         }
         LayoutKind::Node { node, .. } => (4_u8, 0, reference_text(*node, None, names), String::new()),
         LayoutKind::Wire { from, to, .. } => (5_u8, 0, reference_text(from.node, from.terminal, names), reference_text(to.node, to.terminal, names)),
+        LayoutKind::Element { name, .. } => (6_u8, 0, names.resolve(*name).to_owned(), String::new()),
+        LayoutKind::Container { .. } => (7_u8, 0, String::new(), String::new()),
     });
     if layout.items.is_empty() && layout.end.is_empty() && nothing_attached(&layout.comments) {
         file.layout = None;
@@ -375,9 +386,13 @@ fn report_stale_entry(item: &LayoutItem, map: &SourceMap, names: &Interner, repo
         LayoutKind::Wire { from, to, .. } => {
             format!("wire {} -> {}", reference_text(from.node, from.terminal, names), reference_text(to.node, to.terminal, names))
         }
+        LayoutKind::Element { name, .. } => format!("element {}", names.resolve(*name)),
+        // Never left out (`names_what_is_known`).
+        LayoutKind::Container { .. } => return,
     };
+    let on = if matches!(item.kind, LayoutKind::Element { .. }) { "the panel" } else { "the diagram" };
     let mut diagnostic =
-        Diagnostic::new(Code::Lc5004, format!("`{what}` names nothing on the diagram of this function, so canonical form leaves it out"), "");
+        Diagnostic::new(Code::Lc5004, format!("`{what}` names nothing on {on} of this function, so canonical form leaves it out"), "");
     if let Some(span) = map.span(item.id) {
         diagnostic = diagnostic.with_span(span);
     }
@@ -394,6 +409,8 @@ struct Known {
     /// The inputs and the outputs of the function: what an `input` or an `output` entry names.
     inputs: HashSet<Name>,
     outputs: HashSet<Name>,
+    /// The elements of the panel: what an `element` entry names.
+    elements: HashSet<Name>,
 }
 
 fn names_what_is_known(item: &LayoutItem, known: &Known) -> bool {
@@ -405,6 +422,9 @@ fn names_what_is_known(item: &LayoutItem, known: &Known) -> bool {
         LayoutKind::Frame { node: Some(node), .. } | LayoutKind::Node { node, .. } => is(&known.nodes, node),
         // A wire starts at the value it carries, never at a terminal (`raw.session`): one file is enough to see it.
         LayoutKind::Wire { from, to, .. } => from.terminal.is_none() && is(&known.starts, &from.node) && is(&known.nodes, &to.node),
+        LayoutKind::Element { name, .. } => known.elements.contains(name),
+        // Refused by `check` (`LC4006`), never left out: what it holds is kept for the containers that come later.
+        LayoutKind::Container { .. } => true,
     }
 }
 

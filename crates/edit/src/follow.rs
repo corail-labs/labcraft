@@ -413,7 +413,7 @@ fn rewrite(
                 // A structure names an input by a value, never by a place.
                 refs.push((to.node, to.terminal.and_then(labcraft_graph::Terminal::name).map(|name| (to.id, name))));
             }
-            LayoutKind::Frame { node: None, .. } | LayoutKind::Terminal { .. } => {}
+            LayoutKind::Frame { node: None, .. } | LayoutKind::Terminal { .. } | LayoutKind::Element { .. } | LayoutKind::Container { .. } => {}
         }
     }
     // The structures of the new text, by the names that designate them: an input of one is named by a carry, an `in`

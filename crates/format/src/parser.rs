@@ -14,12 +14,12 @@
 //! recursive step. Tokens are read one at a time, since a file of 16 MiB can hold 8 million of them.
 
 use labcraft_graph::{
-    Anchor, Arg, Arm, ArrayType, Attached, BandPlace, Binding, BlockPlace, BlockSide, Body, Branching, Call, Carry, Clause, ClauseKind, ColourRole,
-    Comment, CommentKind, Constant, Coordinate, Corner, Decl, EnumType, Exponent, Extern, Field, FieldInit, File, FnArg, FnType, For, ForIn,
-    Function, Gather, Generic, Icon, IconItem, IconShape, Id, IntBound, Label, Layout, LayoutItem, LayoutKind, Loop, NamedType, NodeRef, Numeral,
-    NumeralKind, Offset, Operand, OrderRef, Outline, OutlineItem, OutlineKind, Output, Panel, PanelDirection, PanelItem, Param, Path, Pattern, Point,
-    Rhs, Signature, Signed, SourceMap, Statement, StatementKind, StructLit, StructType, Target, Terminal, TerminalRef, Terminals, TerminalsItem,
-    TerminalsKind, TypeDecl, TypeExpr, UnitExpr, UnitOp, UnitTerm, Use, VariantDecl, View, Yield,
+    Anchor, Arg, Arm, ArrayType, Attached, BandPlace, Binding, BlockPlace, BlockSide, Body, Branching, CONTAINER_WORDS, Call, Carry, Clause,
+    ClauseKind, ColourRole, Comment, CommentKind, Constant, Coordinate, Corner, Decl, EnumType, Exponent, Extern, Field, FieldInit, File, FnArg,
+    FnType, For, ForIn, Function, Gather, Generic, Icon, IconItem, IconShape, Id, IntBound, Label, Layout, LayoutItem, LayoutKind, Loop, NamedType,
+    NodeRef, Numeral, NumeralKind, Offset, Operand, OrderRef, Outline, OutlineItem, OutlineKind, Output, Panel, PanelDirection, PanelItem, Param,
+    Path, Pattern, Point, Rhs, Signature, Signed, SourceMap, Statement, StatementKind, StructLit, StructType, Target, Terminal, TerminalRef,
+    Terminals, TerminalsItem, TerminalsKind, TypeDecl, TypeExpr, UnitExpr, UnitOp, UnitTerm, Use, VariantDecl, View, Yield,
 };
 use labcraft_types::{Code, Diagnostic, Fix, Interner, Limits, Name, Position, Report, Span};
 
@@ -1932,12 +1932,75 @@ impl<'a> Parser<'a, '_> {
                 }
             }
             LayoutKind::Wire { from, to, via }
+        } else if self.eat_word("element")? {
+            let (name, _) = self.name("the name of a panel element")?;
+            if !self.eat_word("at")? {
+                return Err(self.unexpected("`at`"));
+            }
+            let at = self.point()?;
+            let size = if self.eat_word("size")? { Some(self.point()?) } else { None };
+            LayoutKind::Element { name, at, size }
+        } else if let Some(word) = self.container_word()? {
+            LayoutKind::Container { text: self.container(word)? }
         } else {
-            return Err(self.unexpected("`frame`, `input`, `output`, `node` or `wire`"));
+            return Err(self.unexpected("`frame`, `input`, `output`, `node`, `wire` or `element`"));
         };
         let id = self.place(start);
         let comments = self.end_item(before)?;
         Ok(LayoutItem { id, comments, kind })
+    }
+
+    /// The word of [`CONTAINER_WORDS`] that the next token is, if it is one.
+    fn container_word(&mut self) -> Parse<Option<&'static str>> {
+        Ok(match self.peek_kind()? {
+            Some(T::Name(name)) => {
+                let text = self.resolve(name);
+                CONTAINER_WORDS.into_iter().find(|word| *word == text)
+            }
+            _ => None,
+        })
+    }
+
+    /// An item kept for the containers of the panel (11.5), at its first word: its tokens as written, to the end of its line,
+    /// which a `{` it opens carries to the line of the `}` that closes it, with what is inside, comments and line endings
+    /// included. A comment at the end of its last line is the item's, as for any item.
+    fn container(&mut self, word: &str) -> Parse<Box<str>> {
+        let after_word = self.lexer.rest();
+        self.bump();
+        let mut end = after_word;
+        let mut depth = 0_u32;
+        // The `{` that the item opens first, for the message of a file that ends inside it.
+        let mut first_open = None;
+        loop {
+            let Some(token) = self.raw()? else {
+                if let Some(span) = first_open.filter(|_| depth > 0) {
+                    return Err(failure(Code::Lc1002, format!("file ends inside this `{{` of `{word}`, which no `}}` closes"), span));
+                }
+                break;
+            };
+            match token.kind {
+                T::Newline | T::Comment(_) | T::Doc(_) | T::RightBrace if depth == 0 => break,
+                T::LeftBrace => {
+                    first_open = first_open.filter(|_| depth > 0).or(Some(token.span));
+                    depth = depth.saturating_add(1);
+                }
+                T::RightBrace => depth = depth.saturating_sub(1),
+                _ => {}
+            }
+            end = self.lexer.rest();
+            self.bump();
+        }
+        let inside = after_word.get(..after_word.len().saturating_sub(end.len())).unwrap_or_default();
+        // Written with line feeds and no space at the end of a line, as the rest of the file (5.2).
+        let mut text = String::with_capacity(word.len() + inside.len());
+        text.push_str(word);
+        for (index, line) in inside.split('\n').enumerate() {
+            if index > 0 {
+                text.push('\n');
+            }
+            text.push_str(line.trim_end());
+        }
+        Ok(text.into_boxed_str())
     }
 
     /// After `frame`: `size`, the frame of the function, or the structure it sizes then `size` (`frame ys size`, and

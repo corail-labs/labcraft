@@ -586,7 +586,8 @@ has one text:
   then the `output` items, each in signature order (an entry that names no terminal after those of its kind), then the
   `node` items by name, then the `wire` items by source and destination, the `frame`, `node` and `wire` items in code
   point order on the text of the reference (so `#close` comes before `dmm`), then the `element` items (11.5, 0.6.0)
-  by name in code point order. Ties keep the written order, and so do the points after `via`. A coordinate that is an integer literal in
+  by name in code point order, then the items kept for the containers (11.5), as written and in their written order.
+  Ties keep the written order, and so do the points after `via`. A coordinate that is an integer literal in
   the range (section 11) is written in plain decimal: `1_000` becomes `1000`, `-0` becomes `0`.
   Any other coordinate (`5.0`, `1e3`) is an error for `check` and keeps its spelling. The place of an input that a
   `wire` entry numbers (section 11) is written in plain decimal too: `k.02` and `k.0_2` become `k.2`.
@@ -1932,8 +1933,9 @@ layout {
   where each element has its own place, as on a canvas. `stack`, `grid`, `tabs` and `group` are kept for the containers
   that come after 0.6.0 (a stack, a grid whose rows and columns follow the size of the window, tabs, a frame around a
   group of elements), each an item of this section with its elements inside: an item that starts with one of these words
-  is read to the end of its line, or to the `}` that closes a `{` it opens, and is a feature planned for later
-  (`LC4006`). What arranges the elements never changes what the program does (10).
+  is read as tokens (14.1) to the end of its line, which a `{` it opens carries to the line of the `}` that closes it,
+  and is a feature planned for later (`LC4006`); `fmt` keeps its text as written, but for the line endings and the spaces
+  at the end of a line (5.2). What arranges the elements never changes what the program does (10).
 
 **The sizes of the kinds**, label included, on the grid of 8, set with the snapshots of the widgets: those of `numeric`,
 `text_box`, `button`, `switch`, `led` and a kind that the table does not hold at step 4a of 0.6.0, those of `chart` and

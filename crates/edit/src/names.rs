@@ -252,7 +252,7 @@ pub(crate) fn rename_in_layout(edit: &mut Edit, from: Name, to: Name, is_label: 
     for item in &mut layout.items {
         match &mut item.kind {
             // The terminals of the frame are renamed with the signature (`signature.rename`).
-            LayoutKind::Frame { node: None, .. } | LayoutKind::Terminal { .. } => {}
+            LayoutKind::Frame { node: None, .. } | LayoutKind::Terminal { .. } | LayoutKind::Element { .. } | LayoutKind::Container { .. } => {}
             LayoutKind::Frame { node: Some(node), .. } | LayoutKind::Node { node, .. } => {
                 if node.is_label == is_label && node.name == from {
                     node.name = to;

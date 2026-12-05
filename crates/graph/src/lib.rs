@@ -708,7 +708,23 @@ pub enum LayoutKind {
         to: TerminalRef,
         via: Vec<Point>,
     },
+    /// `element x at (x, y)` or `element x at (x, y) size (w, h)`: where an element of the panel is, from the top-left
+    /// corner of the panel, and its size (spec 11.5). `check` judges the coordinates and the size (`LC5005`).
+    Element {
+        name: Name,
+        at: Point,
+        size: Option<Point>,
+    },
+    /// An item that starts with `stack`, `grid`, `tabs` or `group`, kept for the containers of the panel (spec 11.5): its
+    /// text as written, from that word to the end of its line or to the `}` that closes a `{` it opens. `check` refuses it
+    /// (`LC4006`).
+    Container {
+        text: Box<str>,
+    },
 }
+
+/// The words that start an item of `layout` kept for the containers of the panel (spec 11.5).
+pub const CONTAINER_WORDS: [&str; 4] = ["stack", "grid", "tabs", "group"];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum View {

@@ -101,12 +101,14 @@ the same error.
 spec); names and units in their one spelling (R-20); `use` lines; the order of lines; the layout of
 the text; the items of `panel` and `layout`; layout entries that name nothing (`LC5004`): a `node` entry
 on no node, a `wire` entry that starts at no name that the function binds or label, or at a terminal
-(`raw.session`), or ends at no node, an `input` or an `output` entry on no input or output of that kind.
+(`raw.session`), or ends at no node, an `input` or an `output` entry on no input or output of that kind, an
+`element` entry on no element of the panel (0.6.0).
 An entry that names an input or an output of the function, or a line such as `k = step.low`, which a single
 file cannot tell from a constant, stays for `check` (spec 11).
 
 **Layout entries outside a function.** An `extern` file has no node, so `fmt` removes all of its
-entries, even those that name a parameter (`LC5004`). In a type file it removes none: the section
+entries, even those that name a parameter (`LC5004`); an item kept for the containers of the panel stays, for `check` to
+refuse (`LC4006`). In a type file it removes none: the section
 stays for `check` to refuse (`LC0104`).
 
 **What it never changes:** the text of strings and comments (apart from the space after `//` and
@@ -496,7 +498,7 @@ section 3), not a diagnostic.
 | `LC5001` | error | Panel element declared twice, or (0.6.0) with the name of an element parameter of its function | 10, 10.1 |
 | `LC5002` | error | `control` with the name of an output only, or `indicator` with the name of an input only | 10 |
 | `LC5003` | warning | Panel kind that LabCraft does not know (section 10); the element works, drawn as a plain box with its name and its value, and its arguments other than `default:` are not judged | 10 |
-| `LC5004` | warning | Layout entry that names nothing: a `node` entry on no node (an input, an output, a line such as `k = step.low`), a `frame … size` entry on no structure, a `wire` entry that starts at no value or label, ends at no node or output, names an input that the node does not have (a place past its inputs included), or starts with a terminal (`raw.session`). An `input` or `output` entry on no input or output of that kind. An `element` entry on no element of the panel (0.6.0, spec 11.5). Every entry of an `extern`. `fmt` removes those that a single file can tell (spec 11) | 11 |
+| `LC5004` | warning | Layout entry that names nothing: a `node` entry on no node (an input, an output, a line such as `k = step.low`), a `frame … size` entry on no structure, a `wire` entry that starts at no value or label, ends at no node or output, names an input that the node does not have (a place past its inputs included), or starts with a terminal (`raw.session`). An `input` or `output` entry on no input or output of that kind. An `element` entry on no element of the panel (0.6.0, spec 11.5). Every entry of an `extern` but an item kept for the containers (`LC4006`). `fmt` removes those that a single file can tell (spec 11) | 11 |
 | `LC5005` | error | Coordinate that is not an integer literal in the range, written in decimal (`5.0`, `1e3`, `2000000`, `0x10`); from 0.6.0, the `size` of an `element` entry that is not above zero | 11, 11.5, 3.4 |
 | `LC5006` | warning | Layout entry that is ambiguous (a `node` or `frame … size` entry on a name defined in several bodies, a `wire` entry that matches several wires: naming the input settles it), or a `wire` entry whose value and node exist with no wire between them | 11 |
 | `LC5007` | error | Two layout entries for the same node, wire, terminal, frame or (0.6.0) panel element, `node x at (…)` and `node x view standard` included | 11, 11.5 |

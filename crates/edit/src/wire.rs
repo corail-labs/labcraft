@@ -1075,7 +1075,11 @@ pub(crate) fn forget_wire(edit: &mut Edit, value: Name, node: Option<(Name, bool
             let named_input = to.terminal.is_some() && to.terminal == input;
             !(this && (named_input || (to.terminal.is_none() && !still_reaches)))
         }
-        LayoutKind::Node { .. } | LayoutKind::Frame { .. } | LayoutKind::Terminal { .. } => true,
+        LayoutKind::Node { .. }
+        | LayoutKind::Frame { .. }
+        | LayoutKind::Terminal { .. }
+        | LayoutKind::Element { .. }
+        | LayoutKind::Container { .. } => true,
     });
 }
 

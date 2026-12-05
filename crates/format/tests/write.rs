@@ -1347,3 +1347,60 @@ fn an_element_parameter_is_written_back_unchanged() {
         "labcraft 1\n\nfn f(stop: element bool, trend: element f64[A]) -> () {}\n",
     );
 }
+
+/// A function with a panel of two elements, then `section`.
+fn with_elements(section: &str) -> String {
+    format!("labcraft 1\n\nfn f() -> () {{}}\n\npanel {{\n    control stop: button\n    indicator v: chart\n}}\n\n{section}")
+}
+
+#[test]
+fn an_element_entry_goes_after_the_wires_by_name() {
+    assert_canonical(
+        &with_elements("layout {\nelement v at ( 0 , 0 ) size (480,240)\nelement stop at (0_0, 248)\nframe size (100, 100)\n}\n"),
+        &with_elements("layout {\n    frame size (100, 100)\n    element stop at (0, 248)\n    element v at (0, 0) size (480, 240)\n}\n"),
+    );
+    // What `check` refuses keeps its spelling.
+    assert_stays(&with_elements("layout {\n    element v at (1.5, 0) size (0, -8)\n}\n"));
+}
+
+#[test]
+fn an_element_entry_that_names_no_element_is_removed() {
+    for stale in ["element nowhere at (0, 0)", "element f at (0, 0) size (8, 8)"] {
+        let result = formatted(&with_elements(&format!("layout {{\n    {stale}\n}}\n")));
+        assert_eq!(result.text, with_elements("").trim_end_matches('\n').to_owned() + "\n", "{stale}");
+        assert_eq!(result.codes, [Code::Lc5004], "{stale}");
+    }
+    // A comment keeps it.
+    assert_stays(&with_elements("layout {\n    // kept\n    element nowhere at (0, 0)\n}\n"));
+}
+
+#[test]
+fn a_container_is_kept_as_written_after_the_elements() {
+    // To the end of its line, or to the `}` that closes a `{` it opens, comments and line endings included (11.5).
+    assert_canonical(
+        &with_elements("layout {\ngrid  2 x 2 (a,b) // on the grid\nelement v at (0, 0)\n}\n"),
+        &with_elements("layout {\n    element v at (0, 0)\n    grid  2 x 2 (a,b) // on the grid\n}\n"),
+    );
+    let section =
+        "layout {\n    element v at (0, 0)\n    stack vertical {\n        stop\n  // inside\n        tabs { v }\n    } // after\n    group {}\n}\n";
+    assert_stays(&with_elements(section));
+    assert_eq!(formatted(&with_elements(section)).codes, []);
+    assert_eq!(formatted(&with_elements(&section.replace('\n', "\r\n"))).text, with_elements(section));
+    // No line ends with a space (5.2); what follows the `}` on its line is the item's; the `}` of the section ends it.
+    assert_canonical(&with_elements("layout {\n    group {   \n  stop  \n} b   \n}\n"), &with_elements("layout {\n    group {\n  stop\n} b\n}\n"));
+    assert_canonical(&with_elements("layout { stack a }\n"), &with_elements("layout {\n    stack a\n}\n"));
+}
+
+#[test]
+fn a_container_that_is_never_closed_stops_the_reading_at_its_brace() {
+    let mut names = Interner::new();
+    // The `}` of the section would close the `{` of `group`: here the file ends before any.
+    let text = with_elements("layout {\n    group {\n    element v at (0, 0)\n");
+    let result = format(text.as_bytes(), &mut names, &Limits::default());
+    assert_eq!(result.text, None);
+    let codes: Vec<Code> = result.report.diagnostics().iter().map(|diagnostic| diagnostic.code()).collect();
+    assert_eq!(codes, [Code::Lc1002]);
+    // `labcraft 1`, a blank line, `fn`, a blank line, four lines of `panel`, a blank line, `layout {`: the `{` of `group` is on line 11.
+    let line = result.report.diagnostics().first().and_then(|diagnostic| diagnostic.span).map(|span| span.start.line);
+    assert_eq!(line, Some(11), "{:?}", result.report.diagnostics());
+}

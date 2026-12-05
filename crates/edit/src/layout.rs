@@ -509,7 +509,11 @@ pub(crate) fn arrange(
         refs::split_wire(name).map_err(|error| error.of("wires"))?;
         let names = |item: &LayoutItem| match &item.kind {
             LayoutKind::Wire { from, to, .. } => crate::route::entry_names(edit, &of_value, from, to, name, None),
-            LayoutKind::Node { .. } | LayoutKind::Frame { .. } | LayoutKind::Terminal { .. } => false,
+            LayoutKind::Node { .. }
+            | LayoutKind::Frame { .. }
+            | LayoutKind::Terminal { .. }
+            | LayoutKind::Element { .. }
+            | LayoutKind::Container { .. } => false,
         };
         let routed = drawn.is_some() || edit.file.layout.as_ref().is_some_and(|layout| layout.items.iter().any(names));
         if !routed {
@@ -551,7 +555,11 @@ pub(crate) fn arrange(
                     *at = None;
                 }
             }
-            LayoutKind::Wire { .. } | LayoutKind::Frame { .. } | LayoutKind::Terminal { .. } => {}
+            LayoutKind::Wire { .. }
+            | LayoutKind::Frame { .. }
+            | LayoutKind::Terminal { .. }
+            | LayoutKind::Element { .. }
+            | LayoutKind::Container { .. } => {}
         }
     }
     // A structure arranged takes its automatic size again, and the frame of the function with the whole function.
@@ -571,7 +579,7 @@ pub(crate) fn arrange(
             };
             !(whole || terminals.iter().any(named))
         }
-        LayoutKind::Node { .. } | LayoutKind::Frame { .. } => true,
+        LayoutKind::Node { .. } | LayoutKind::Frame { .. } | LayoutKind::Element { .. } | LayoutKind::Container { .. } => true,
         LayoutKind::Wire { from, to, .. } => {
             let between = named.contains(&from.node.name) && named.contains(&to.node.name);
             let routed = resolved.iter().any(|(wire, drawn)| crate::route::entry_names(edit, &of_value, from, to, wire, drawn.as_deref()));

@@ -1118,6 +1118,25 @@ impl<'a> Writer<'a> {
                     self.list(via, " ", |writer, point| writer.point(*point));
                 }
             }
+            LayoutKind::Element { name, at, size } => {
+                self.push("element ");
+                self.name(*name);
+                self.push(" at ");
+                self.point(*at);
+                if let Some(size) = size {
+                    self.push(" size ");
+                    self.point(*size);
+                }
+            }
+            LayoutKind::Container { text } => {
+                // Line by line, so that the width is that of its last line.
+                for (index, line) in text.split('\n').enumerate() {
+                    if index > 0 {
+                        self.newline();
+                    }
+                    self.push(line);
+                }
+            }
         }
         self.end_line(item.comments.line.as_deref());
     }

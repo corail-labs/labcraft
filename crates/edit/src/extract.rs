@@ -468,7 +468,7 @@ fn forget_held(edit: &mut Edit, function: &labcraft_graph::Function, held: &Hash
             let from_inside = if from.node.is_label { labels_inside.contains(&from.node.name) } else { values_inside.contains(&from.node.name) };
             !from_inside && !is_held(&to.node)
         }
-        LayoutKind::Frame { node: None, .. } | LayoutKind::Terminal { .. } => true,
+        LayoutKind::Frame { node: None, .. } | LayoutKind::Terminal { .. } | LayoutKind::Element { .. } | LayoutKind::Container { .. } => true,
     });
 }
 

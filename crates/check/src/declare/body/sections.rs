@@ -10,8 +10,8 @@ use std::rc::Rc;
 
 use labcraft_format::coordinate_value;
 use labcraft_graph::{
-    Arg, Body, Call, Clause, ClauseKind, Function, Id, Layout, LayoutItem, LayoutKind, NodeRef, Numeral, NumeralKind, Operand, OrderRef, Panel,
-    PanelDirection, Rhs, Signature, Statement, StatementKind, Target as Line, Terminal as Entry, TerminalRef,
+    Arg, Body, CONTAINER_WORDS, Call, Clause, ClauseKind, Function, Id, Layout, LayoutItem, LayoutKind, NodeRef, Numeral, NumeralKind, Operand,
+    OrderRef, Panel, PanelDirection, Rhs, Signature, Statement, StatementKind, Target as Line, Terminal as Entry, TerminalRef,
 };
 use labcraft_types::{Code, Diagnostic, Fix, Interner, Name, Related, Report, cut_text, panel};
 
@@ -87,6 +87,9 @@ pub(super) fn judge_sections<'a>(
     }
     if let Some(layout) = &file.layout {
         sections.coordinates(layout);
+        if function.is_some() {
+            sections.elements(layout, file.panel.as_ref());
+        }
         match function {
             None => sections.no_diagram(layout),
             Some(function) if clean => {
@@ -238,6 +241,22 @@ impl<'a> Sections<'_, 'a> {
                 LayoutKind::Frame { size, .. } => std::slice::from_ref(size),
                 LayoutKind::Node { at, .. } => at.as_slice(),
                 LayoutKind::Wire { via, .. } => via.as_slice(),
+                LayoutKind::Element { at, size, .. } => {
+                    if let Some(size) = size {
+                        for numeral in [size.x, size.y] {
+                            self.size(numeral, size.id);
+                        }
+                    }
+                    std::slice::from_ref(at)
+                }
+                LayoutKind::Container { text } => {
+                    let word = CONTAINER_WORDS.into_iter().find(|word| text.starts_with(word)).unwrap_or_default();
+                    let message = format!(
+                        "`{word}` is kept for the containers of the panel, which come after 0.6.0: place each element with its own `element` entry for now (11.5)"
+                    );
+                    self.say(Code::Lc4006, message, item.id, Vec::new());
+                    continue;
+                }
             };
             for point in points {
                 for numeral in [point.x, point.y] {
@@ -256,6 +275,39 @@ impl<'a> Sections<'_, 'a> {
         }
     }
 
+    /// The size of an element: a coordinate above zero (11.5).
+    fn size(&mut self, numeral: Numeral, id: Id) {
+        if !self.is_coordinate(numeral) {
+            self.coordinate(numeral, id);
+        } else if let NumeralKind::Int(text) = numeral.kind
+            && (numeral.negative || coordinate_value(self.names().resolve(text)) == Some(0))
+        {
+            let text = numeral_text(numeral, self.names());
+            let message = format!("`{text}` is no size: the width and the height of an element are above zero (11.5)");
+            self.say(Code::Lc5005, message, id, Vec::new());
+        }
+    }
+
+    /// The `element` entries (11.5): each names an element of the panel (`LC5004`), and an element has at most one (`LC5007`).
+    fn elements(&mut self, layout: &'a Layout, panel: Option<&'a Panel>) {
+        let elements: HashSet<Name> = panel.iter().flat_map(|panel| &panel.items).map(|item| item.name).collect();
+        let mut first: HashMap<Name, Id> = HashMap::new();
+        for item in &layout.items {
+            let LayoutKind::Element { name, .. } = item.kind else { continue };
+            if !elements.contains(&name) {
+                let shown = self.text(name);
+                let message = format!("`element {shown}` names nothing: the panel has no element `{shown}` (11.5)");
+                self.say(Code::Lc5004, message, item.id, Vec::new());
+            } else if let Some(first) = first.get(&name).copied() {
+                let related = vec![self.here("the first entry for this element".to_owned(), first)];
+                let message = "a second entry for the same element: an element has at most one entry (11.5)".to_owned();
+                self.say(Code::Lc5007, message, item.id, related);
+            } else {
+                first.insert(name, item.id);
+            }
+        }
+    }
+
     fn is_coordinate(&self, numeral: Numeral) -> bool {
         match numeral.kind {
             NumeralKind::Int(text) => coordinate_value(self.names().resolve(text)).is_some(),
@@ -263,9 +315,9 @@ impl<'a> Sections<'_, 'a> {
         }
     }
 
-    /// An `extern` has no diagram, so its entries name nothing.
+    /// An `extern` has no diagram, so its entries name nothing; an item kept for the containers has its `LC4006`.
     fn no_diagram(&mut self, layout: &'a Layout) {
-        for item in &layout.items {
+        for item in layout.items.iter().filter(|item| !matches!(item.kind, LayoutKind::Container { .. })) {
             let message = "an `extern` function has no diagram, so this entry names nothing: `fmt` removes it (11)".to_owned();
             self.say(Code::Lc5004, message, item.id, Vec::new());
         }
@@ -290,6 +342,8 @@ impl<'a> Sections<'_, 'a> {
                     Some((found, counted)) => (Some(found), counted),
                     None => (None, None),
                 },
+                // Judged by `elements` and `coordinates`, whatever the diagram holds.
+                LayoutKind::Element { .. } | LayoutKind::Container { .. } => (None, None),
             };
             let Some(found) = found else { continue };
             // One value that reaches a node twice through inputs without a name is one wire for an entry that does not number its

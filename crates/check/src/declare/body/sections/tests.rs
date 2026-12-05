@@ -1150,3 +1150,56 @@ fn an_item_of_the_panel_cannot_take_the_name_of_an_element_parameter() {
     assert_eq!(with(function, "panel {\n    control stop: button\n}"), ["LC5001"]);
     assert_eq!(with(function, "panel {\n    control other: button\n}"), [] as [&str; 0]);
 }
+
+// The layout: elements of the panel (11.5).
+
+/// A function with a panel of two elements, then the entries.
+fn layout_of_elements(entries: &str) -> Vec<&'static str> {
+    with(
+        "fn f(a: f64, b: f64) -> (y: f64) {\n    y = a\n}",
+        &format!("panel {{\n    control a: numeric\n    indicator y: chart\n}}\n\nlayout {{\n{entries}\n}}"),
+    )
+}
+
+#[test]
+fn an_element_entry_names_an_element_of_the_panel() {
+    for entry in ["element a at (0, 0)", "element y at (-8, 1_000_000) size (480, 240)", "element y at (0, 0) size (1, 1)"] {
+        assert_eq!(layout_of_elements(entry), NOTHING, "{entry}");
+    }
+    // An input with no element, a name the file gives nothing, and the function are no elements of the panel.
+    for entry in ["element b at (0, 0)", "element nowhere at (0, 0)", "element f at (0, 0)"] {
+        assert_eq!(layout_of_elements(entry), ["LC5004"], "{entry}");
+    }
+}
+
+#[test]
+fn an_element_has_one_entry() {
+    assert_eq!(layout_of_elements("element y at (0, 0)\nelement y at (0, 8) size (8, 8)"), ["LC5007"]);
+}
+
+#[test]
+fn the_place_of_an_element_is_a_coordinate_and_its_size_is_above_zero() {
+    for entry in ["element y at (1.5, 0)", "element y at (0, 1000001)", "element y at (0, 0) size (0x10, 8)", "element y at (0, 0) size (8, 1000001)"]
+    {
+        assert_eq!(layout_of_elements(entry), ["LC5005"], "{entry}");
+    }
+    for size in ["(0, 8)", "(8, -0)", "(-8, 8)"] {
+        assert_eq!(layout_of_elements(&format!("element y at (0, 0) size {size}")), ["LC5005"], "{size}");
+    }
+    assert_eq!(layout_of_elements("element y at (0, 0) size (0, -1)"), ["LC5005", "LC5005"]);
+}
+
+#[test]
+fn a_container_is_kept_for_later() {
+    for item in ["stack vertical { a y }", "grid 2 x 1", "tabs {\n}", "group"] {
+        assert_eq!(layout_of_elements(item), ["LC4006"], "{item}");
+    }
+}
+
+#[test]
+fn an_extern_has_no_place_for_its_elements() {
+    let function = "extern rust(crate: \"c\", function: \"f\")\nfn f(a: f64) -> (err: error)";
+    assert_eq!(with(function, "panel {\n    control a: numeric\n}\n\nlayout {\n    element a at (0, 0)\n}"), ["LC5004"]);
+    // A container is kept for later there too, and `fmt` leaves it.
+    assert_eq!(with(function, "layout {\n    stack { a }\n}"), ["LC4006"]);
+}
