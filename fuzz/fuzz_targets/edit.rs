@@ -36,8 +36,20 @@ const PROJECT: &[(&str, &str)] = &[
 
 /// The files a command names: those of the project, and some that are not.
 const FILES: &[&str] = &["check_voltage.lcf", "settle.lcf", "projectile.lcf", "Verdict.lct", "none.lcf", "../out.lcf", ""];
-const CALLS: &[&str] =
-    &["core.add", "core.mul", "core.ge", "string.format", "visa.open", "settle", "Verdict.Pass", "check_voltage", "ui.get", "ui.set", "nothing.here", "core"];
+const CALLS: &[&str] = &[
+    "core.add",
+    "core.mul",
+    "core.ge",
+    "string.format",
+    "visa.open",
+    "settle",
+    "Verdict.Pass",
+    "check_voltage",
+    "ui.get",
+    "ui.set",
+    "nothing.here",
+    "core",
+];
 const CONSTANTS: &[&str] = &["1", "240 V", "\"MEAS?\"", "Verdict.Pass", "[1, 2]", "x", "?", "1 +", ""];
 const MADE_UP: &[&str] = &["nothing", "x", "y", "_", "?", "", "a.b.c", "element"];
 const KINDS: &[&str] = &["numeric", "button", "switch", "led", "chart", "graph", "dropdown", "error", "text_box", "dial", ""];
