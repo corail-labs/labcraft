@@ -8,7 +8,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use labcraft_check::primitives::{PRIMITIVES, PrimitiveLibrary, primitive};
+use labcraft_check::primitives::{PRIMITIVES, ParamKind, PrimitiveLibrary, primitive};
 use labcraft_check::{Checked, DeclaredFunction, DeclaredLibrary};
 use labcraft_diagram::{DiagramLimits, Drawn, style};
 use labcraft_edit::{
@@ -820,7 +820,7 @@ impl SessionJudge<'_> {
                             required: param.default.is_none() && !param.variadic,
                             variadic: param.variadic,
                             named_only: variadic_at.is_some_and(|at| index > at),
-                            element: false,
+                            element: param.kind == ParamKind::Element,
                         })
                         .collect(),
                     outputs: found.outputs.unwrap_or(&[]).iter().map(|output| (*output).to_owned()).collect(),

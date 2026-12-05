@@ -20,6 +20,10 @@ fn input(name: &str, required: bool) -> Input {
     Input { name: name.to_owned(), required, variadic: false, named_only: false, element: false }
 }
 
+fn element(name: &str) -> Input {
+    Input { name: name.to_owned(), required: true, variadic: false, named_only: false, element: true }
+}
+
 /// Signatures from a table, as the documents give them (spec A.1, 5.4), and the errors of the real check, which knows
 /// `core` without a library.
 pub(super) struct Table;
@@ -47,6 +51,9 @@ impl Judge for Table {
                 vec![input("first", true), Input { name: "parts".to_owned(), required: false, variadic: true, named_only: false, element: false }],
                 &["text"],
             ),
+            // As `engine` describes them (#549): `element` is of kind element (appendix A).
+            "ui.get" => function(Some("ui"), vec![element("element")], &["value"]),
+            "ui.set" => function(Some("ui"), vec![element("element"), input("value", true)], &["value"]),
             "g" => function(None, vec![input("a", true), input("b", false)], &["r"]),
             "wait_for" => function(
                 None,
@@ -402,6 +409,17 @@ fn a_node_into_the_wire_of_an_output_takes_the_name_of_the_output() {
         TWO,
         into("core.abs", "b -> y"),
         "use core\n\nfn f(x: f64) -> (y: f64) {\n    a = core.add(x, 1)\n    b = core.mul(a, 2)\n    y = core.abs(b)\n}\n",
+    );
+}
+
+#[test]
+fn a_ui_set_into_a_wire_takes_the_value_and_leaves_its_element_out() {
+    // The element names an element: no wire gives it (#549), so the value enters `value`. The element is left out, and
+    // `value` named (commands.md 9.1: an input left out is left out, a hole only before a positional argument).
+    gives(
+        "fn f(x: bool) -> (y: bool) {\n    y = x\n}\n",
+        into("ui.set", "x -> y"),
+        "use ui\n\nfn f(x: bool) -> (y: bool) {\n    y = ui.set(value: x)\n}\n",
     );
 }
 

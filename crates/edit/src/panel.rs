@@ -334,16 +334,11 @@ fn rename_in_body(edit: &mut Edit, judge: &dyn Judge, from: Name, to: Name) -> R
             continue;
         }
         let callee = crate::wire::edit_node_text(edit, call);
-        let elements = known.entry(callee).or_insert_with_key(|callee| {
-            if callee == "ui.get" || callee == "ui.set" {
-                return vec![(0, "element".to_owned())];
+        let elements = known.entry(callee).or_insert_with_key(|callee| match judge.callable(&edit.path, callee) {
+            Lookup::Found(callable) => {
+                callable.inputs.iter().enumerate().filter(|(_, input)| input.element).map(|(at, input)| (at, input.name.clone())).collect()
             }
-            match judge.callable(&edit.path, callee) {
-                Lookup::Found(callable) => {
-                    callable.inputs.iter().enumerate().filter(|(_, input)| input.element).map(|(at, input)| (at, input.name.clone())).collect()
-                }
-                Lookup::Unknown(_) => Vec::new(),
-            }
+            Lookup::Unknown(_) => Vec::new(),
         });
         let mut positional = 0;
         for (at, arg) in call.args.iter().enumerate() {
