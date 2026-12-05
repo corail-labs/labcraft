@@ -220,6 +220,33 @@ mod tests {
         assert!(decode::<ToWorker>(&bytes).unwrap_err().contains("1 bytes too many"));
     }
 
+    /// The value of a panel element is JSON, which `postcard` cannot read back by itself: it goes as its text, and comes back
+    /// the same, a chart with its history and a number with a unit.
+    #[test]
+    fn a_panel_element_with_its_value_reads_back_the_same() {
+        use labcraft_diagram::panel::Element;
+        use labcraft_types::panel::{Rect, Size};
+        let element = |value: Option<serde_json::Value>, text: Option<&str>| Element {
+            name: "limit".to_owned(),
+            kind: "numeric".to_owned(),
+            control: true,
+            arguments: vec![("format".to_owned(), ".1 kV".to_owned())],
+            place: Rect { x: 0, y: 8, size: Size { width: 144, height: 48 } },
+            value,
+            text: text.map(str::to_owned),
+            variants: Arc::from(["Mode.Fast".to_owned()]),
+        };
+        for element in [
+            element(Some(serde_json::json!("230.0 V")), Some("0.2 kV")),
+            element(Some(serde_json::json!([0.0, 1.5, [1, 2]])), None),
+            element(Some(serde_json::json!({ "category": "io", "code": 3 })), None),
+            element(None, None),
+        ] {
+            let bytes = encode(&element).unwrap();
+            assert_eq!(decode::<Element>(&bytes), Ok(element));
+        }
+    }
+
     #[test]
     fn a_folder_takes_the_changes_of_the_worker() {
         let file = |path: &str, text: &str| File { path: path.to_owned(), bytes: text.as_bytes().to_vec() };

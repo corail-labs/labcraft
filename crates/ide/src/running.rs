@@ -112,6 +112,8 @@ pub struct Running {
     console: Console,
     /// The run that ended, and the texts of its outputs, which the session gives at a later frame.
     finishing: Option<Finishing>,
+    /// Started with `mode: "real_time"`.
+    real_time: bool,
 }
 
 /// A run that ended, whose texts the session is still to give: the outcome is shown once they are there, so that the
@@ -149,14 +151,20 @@ pub struct Outcome {
 }
 
 impl Running {
-    /// Starts a run of `function` on `on`; `record`, whether it writes its trace (its values on the wires).
-    pub fn start(host: &dyn Host, function: &str, now: f64, record: bool, on: &RunOn) -> Running {
+    /// Starts a run of `function` on `on`; `record`, whether it writes its trace (its values on the wires); `live`, whether
+    /// it reads its panel while it runs, which runs it in real time, on a simulation file too, so that its panel can be
+    /// operated (ide.md 3).
+    pub fn start(host: &dyn Host, function: &str, now: f64, record: bool, on: &RunOn, live: bool) -> Running {
         let trace = if record { "file" } else { "none" };
         let mut params = serde_json::Map::new();
         params.insert("function".to_owned(), json!(function));
         params.insert("wait".to_owned(), json!("0 s"));
         params.insert("trace".to_owned(), json!(trace));
         on.add_to(&mut params);
+        let real_time = live || *on == RunOn::RealHardware;
+        if live {
+            params.insert("mode".to_owned(), json!("real_time"));
+        }
         let asked = host.send("run.start", Value::Object(params));
         Running {
             function: function.to_owned(),
@@ -168,7 +176,13 @@ impl Running {
             record,
             console: Console::default(),
             finishing: None,
+            real_time,
         }
+    }
+
+    /// Whether it runs in real time: only such a run takes `run.set_element`, so only its panel is operated.
+    pub fn real_time(&self) -> bool {
+        self.real_time
     }
 
     /// The id of the run, once the session gave it.
@@ -379,7 +393,7 @@ mod tests {
     #[test]
     fn a_run_is_started_with_no_wait_then_followed_to_its_end() {
         let host = Scripted::new(vec![going("r1"), going("r1"), Ok(json!({ "status": "ok", "clock": { "real_ms": 12.0 } }))]);
-        let mut running = Running::start(&host, "main", 0.0, false, &RunOn::NoSimulation);
+        let mut running = Running::start(&host, "main", 0.0, false, &RunOn::NoSimulation, false);
         assert_eq!(host.asked.borrow()[0].1, json!({ "function": "main", "wait": "0 s", "trace": "none" }));
         // The answer of `run.start`: the run goes on, asked again after a quarter of a second, not before.
         assert_eq!(running.follow(&host, 0.0), Heard::Going);
@@ -401,7 +415,7 @@ mod tests {
     #[test]
     fn stop_aborts_the_run_once_its_id_is_known() {
         let host = Scripted::new(vec![going("r2"), Ok(json!({ "status": "aborted", "clock": { "real_ms": 2500.0 } }))]);
-        let mut running = Running::start(&host, "main", 0.0, true, &RunOn::NoSimulation);
+        let mut running = Running::start(&host, "main", 0.0, true, &RunOn::NoSimulation, false);
         assert_eq!(host.asked.borrow()[0].1["trace"], "file");
         running.stop();
         // `run.start` answers first; then `run.abort`, at once, not after the quarter of a second.
@@ -419,24 +433,24 @@ mod tests {
     #[test]
     fn a_run_that_ends_within_the_start_or_fails_says_so() {
         let host = Scripted::new(vec![Ok(json!({ "status": "ok" }))]);
-        let mut running = Running::start(&host, "main", 0.0, false, &RunOn::NoSimulation);
+        let mut running = Running::start(&host, "main", 0.0, false, &RunOn::NoSimulation, false);
         assert_eq!(running.follow(&host, 0.0), Heard::Going, "the report is there, the texts are not");
         assert_eq!(running.follow(&host, 0.0), Heard::Ended(Outcome { said: "Ended".to_owned(), unrecorded: true, ..Outcome::default() }));
         // Refused, it did not run: no trace is not for want of `Record values`. A refused run has no id to ask texts of.
         let host = Scripted::new(vec![Ok(json!({ "status": "refused" }))]);
         let refused = Outcome { said: "Not run".to_owned(), unrecorded: false, ..Outcome::default() };
-        let mut running = Running::start(&host, "main", 0.0, false, &RunOn::NoSimulation);
+        let mut running = Running::start(&host, "main", 0.0, false, &RunOn::NoSimulation, false);
         assert_eq!(running.follow(&host, 0.0), Heard::Going);
         assert_eq!(running.follow(&host, 0.0), Heard::Ended(refused));
         assert!(host.asked_texts.borrow().is_empty());
         // Going, but with no id to follow it or stop it by.
         let host = Scripted::new(vec![Ok(json!({ "status": "running" }))]);
         assert!(
-            matches!(Running::start(&host, "main", 0.0, false, &RunOn::NoSimulation).follow(&host, 0.0), Heard::Failed(message) if message.contains("no id"))
+            matches!(Running::start(&host, "main", 0.0, false, &RunOn::NoSimulation, false).follow(&host, 0.0), Heard::Failed(message) if message.contains("no id"))
         );
         let host = Scripted::new(vec![Err(CommandError::internal("boom"))]);
         assert!(
-            matches!(Running::start(&host, "main", 0.0, false, &RunOn::NoSimulation).follow(&host, 0.0), Heard::Failed(message) if message.contains("boom"))
+            matches!(Running::start(&host, "main", 0.0, false, &RunOn::NoSimulation, false).follow(&host, 0.0), Heard::Failed(message) if message.contains("boom"))
         );
     }
 
@@ -446,7 +460,7 @@ mod tests {
     fn what_a_run_runs_on_is_given_to_run_start() {
         let started = |on: RunOn| {
             let host = Scripted::new(vec![going("r1")]);
-            Running::start(&host, "main", 0.0, false, &on);
+            Running::start(&host, "main", 0.0, false, &on, false);
             host.asked.borrow()[0].1.clone()
         };
         assert_eq!(started(RunOn::NoSimulation), json!({ "function": "main", "wait": "0 s", "trace": "none" }));
@@ -498,7 +512,7 @@ mod tests {
             Ok(json!({ "status": "running", "run": "r1", "console": lines(1) })),
             Ok(json!({ "status": "ok", "console": lines(2) })),
         ]);
-        let mut running = Running::start(&host, "main", 0.0, true, &RunOn::NoSimulation);
+        let mut running = Running::start(&host, "main", 0.0, true, &RunOn::NoSimulation, false);
         // Started: nothing written yet.
         assert!(running.console().is_empty());
         assert_eq!(running.follow(&host, 0.0), Heard::Going);
@@ -514,7 +528,7 @@ mod tests {
         assert_eq!(outcome.console.rows(), [(Some(0.0), "a"), (Some(5.0), "b")]);
         // Running the function again empties it.
         let host = Scripted::new(vec![going("r2")]);
-        let again = Running::start(&host, "main", 1.0, true, &RunOn::NoSimulation);
+        let again = Running::start(&host, "main", 1.0, true, &RunOn::NoSimulation, false);
         assert!(again.console().is_empty());
     }
 
@@ -576,7 +590,7 @@ mod tests {
     fn the_texts_of_the_outputs_come_at_a_later_frame() {
         let report = json!({ "status": "ok", "outputs": [{ "name": "err", "type": "error", "value": null }] });
         let host = Scripted::with_texts(vec![going("r1"), Ok(report)], &["none"]);
-        let mut running = Running::start(&host, "main", 0.0, false, &RunOn::NoSimulation);
+        let mut running = Running::start(&host, "main", 0.0, false, &RunOn::NoSimulation, false);
         assert_eq!(running.follow(&host, 0.0), Heard::Going);
         assert!(host.asked_texts.borrow().is_empty(), "nothing is asked while the run goes");
         assert_eq!(running.follow(&host, 0.3), Heard::Going);

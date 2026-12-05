@@ -61,6 +61,8 @@ pub struct Listed {
     pub needs: Vec<String>,
     /// Declared `extern` (spec 4.1): it has no body, so no run starts at it (`LC8113`).
     pub external: bool,
+    /// It reads its panel while it runs (`check::Resolved::reads_panel_live`): `Run` runs it in real time (ide.md 3).
+    pub live: bool,
 }
 
 /// A type of the folder, as the tree of the window lists it.
@@ -1148,7 +1150,11 @@ fn render_in(view: &View, loaded: &Loaded, name: &str, file: &str) -> Option<(Ar
             }
             if view.shows(name, window::ViewKind::Panel) {
                 // As for the block: a bug of the tool leaves the view without its panel, and says so.
-                let work = || labcraft_diagram::panel::own_panel(checked, index, &loaded.names);
+                let work = || {
+                    let mut elements = labcraft_diagram::panel::own_panel(checked, index, &loaded.names);
+                    starting_values(&mut elements, checked, index, &loaded.names);
+                    elements
+                };
                 match std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)) {
                     Ok(elements) => drawing.panel = Some(elements),
                     Err(_) => {
@@ -1169,6 +1175,32 @@ fn render_in(view: &View, loaded: &Loaded, name: &str, file: &str) -> Option<(Ar
         let picture = Arc::new(picture);
         Some((picture, drawn, entry_of(name, file, drawn, nodes, &codes), added))
     })
+}
+
+/// At most this many bytes of the text of the starting value of an element.
+const STARTING_LIMIT: usize = 64 * 1024;
+
+/// Gives the elements of a panel their starting values (ide.md 3): its panel lowered alone, as a run would start it, and
+/// the values written by the runtime. A function that does not lower, which `check` says why, shows them without values.
+fn starting_values(
+    elements: &mut [labcraft_diagram::panel::Element],
+    checked: &labcraft_check::Checked,
+    index: usize,
+    names: &labcraft_types::Interner,
+) {
+    if elements.is_empty() {
+        return;
+    }
+    // Lowering may name what it meets: on a copy, so that the names of the session stay those its check gave.
+    let mut names = names.clone();
+    let Ok(program) = labcraft_ir::lower_panel(checked, index, &mut names) else { return };
+    let mut starting: HashMap<String, labcraft_runtime::report::Starting> =
+        labcraft_runtime::report::panel_start(&program, &names, STARTING_LIMIT).into_iter().map(|start| (start.element.clone(), start)).collect();
+    for element in elements {
+        let Some(start) = starting.remove(&element.name) else { continue };
+        element.value = serde_json::from_str(&start.value).ok();
+        element.text = start.text;
+    }
 }
 
 /// Draws the function of each window.
@@ -1318,6 +1350,12 @@ fn needs(loaded: &Loaded, files: &HashMap<&str, usize>, function: &Function) -> 
         .unwrap_or_default()
 }
 
+/// Whether `function` reads its panel while it runs, as `check` found it.
+fn live(loaded: &Loaded, files: &HashMap<&str, usize>, function: &Function) -> bool {
+    let checked = loaded.checked.as_ref();
+    files.get(function.shown.as_str()).and_then(|index| checked?.files.get(*index)).is_some_and(|file| file.resolved.reads_panel_live())
+}
+
 /// Whether `function` is declared `extern` (spec 4.1): it has no body, so no run starts at it (`LC8113`).
 fn external(loaded: &Loaded, files: &HashMap<&str, usize>, function: &Function) -> bool {
     let Some(checked) = loaded.checked.as_ref() else { return false };
@@ -1373,6 +1411,7 @@ fn listed(loaded: &Loaded) -> Vec<Listed> {
                 warnings: counts.warnings,
                 needs: needs(loaded, &files, function),
                 external: external(loaded, &files, function),
+                live: live(loaded, &files, function),
             }
         })
         .collect()

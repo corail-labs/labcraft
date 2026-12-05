@@ -17,6 +17,7 @@ fn element(kind: &str, control: bool, value: Option<Value>) -> Element {
         arguments: Vec::new(),
         place: Rect { x: 0, y: 0, size: Size { width, height } },
         value,
+        text: None,
         variants: Arc::from([]),
     }
 }
@@ -308,4 +309,25 @@ fn a_number_typed_is_sent_as_a_number_and_a_literal_as_text() {
     assert_eq!(value::typed_number("0.5"), json!(0.5));
     assert_eq!(value::typed_number("230 V"), json!("230 V"));
     assert_eq!(value::typed_number("inf"), json!("inf"));
+}
+
+/// A `numeric` with a `format:` shows the text the runtime wrote with it, and steps its last digit shown (ide.md 3, decision
+/// 45 of the owner): `"0.23 kV"` up is `"0.24 kV"`, sent as a value typed is; `"1.20"` up is `1.21`, a number. A text that
+/// does not read as a number (a letter of hexadecimal) steps the value. Without a text, the value as JSON writes it.
+#[test]
+fn a_numeric_with_a_format_shows_and_steps_its_text() {
+    let with = |value: Value, text: Option<&str>| Element { text: text.map(str::to_owned), ..element("numeric", true, Some(value)) };
+    assert_eq!(value::shown(&with(json!("230.0 V"), Some("0.23 kV"))), "0.23 kV");
+    assert_eq!(value::shown(&with(json!(1.2), None)), "1.2");
+    assert_eq!(value::step_shown(&with(json!("230.0 V"), Some("0.23 kV")), true), Some(json!("0.24 kV")));
+    assert_eq!(value::step_shown(&with(json!(1.2), Some("1.20")), true), Some(json!(1.21)));
+    assert_eq!(value::step_shown(&with(json!(1.2), Some("  1.20")), false), Some(json!(1.19)), "a width pads it");
+    assert_eq!(value::step_shown(&with(json!(31), Some("0x1f")), true), Some(json!(32)));
+    // Another base is no decimal of the value: 5 written `101` with `b` goes to 6; a sign is no part of the number.
+    assert_eq!(value::step_shown(&with(json!(5), Some("101")), true), Some(json!(6)));
+    assert_eq!(value::step_shown(&with(json!(1.5), Some("+1.50")), true), Some(json!(1.51)));
+    // An integer steps by one, whatever decimals its format shows: `3` shown `3.00` goes to `4`, `"3 V"` to `"4 V"`.
+    assert_eq!(value::step_shown(&with(json!(3), Some("3.00")), true), Some(json!(4)));
+    assert_eq!(value::step_shown(&with(json!("3 V"), Some("3.00 V")), true), Some(json!("4 V")));
+    assert_eq!(value::step_shown(&with(json!(1.2), None), true), Some(json!(1.3)));
 }

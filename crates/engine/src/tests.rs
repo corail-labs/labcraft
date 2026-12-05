@@ -1989,3 +1989,39 @@ fn the_view_panel_gets_the_elements_and_the_workspace_panel_opens_on_it() {
     assert_eq!((&tabs[1]["function"], &tabs[1]["view"], &tabs[1]["split"]), (&json!("b"), &json!("panel"), &json!("diagram")));
     assert_eq!(state["workspace"], "panel");
 }
+
+/// Out of a run, the view `Panel` shows the starting values (ide.md 3): the default of the input of the element, its `default:`,
+/// or the default of its type; a `chart` its history of that one value; a `numeric` with a `format:` the text `string.format`
+/// writes with it (5.4). And the list of the functions says which reads its panel live (spec 10.1, ide.md 3). The values are
+/// worked out by hand from commands.md 5 and spec 5.4: 230 V in an `f64[V]` is `"230.0 V"`, and `.1 kV` writes 0.23 kV
+/// with one decimal.
+#[test]
+fn the_view_panel_shows_the_starting_values_and_the_list_says_who_reads_live() {
+    let memory = Memory::new();
+    memory.put(
+        "/p/a.lcf",
+        "labcraft 1\n\nuse ui\n\nfn a(limit: f64[V] = 230 V) -> (y: f64) {\n    level = ui.get(gain)\n    y = ui.set(trend, level)\n}\n\n\
+         panel {\n    control limit: numeric(format: \".1 kV\")\n    control gain: numeric(default: 1.5)\n    indicator trend: chart\n    \
+         indicator y: numeric\n}\n",
+    );
+    memory.put("/p/b.lcf", "labcraft 1\n\nfn b(x: f64 = 1.0) -> (y: f64) {\n    y = x\n}\n\npanel {\n    control x: numeric\n}\n");
+    let mut session = session_on(Arc::new(memory));
+    session.with_window();
+    ok(&mut session, "view.open", json!({ "folder": "." }));
+    ok(&mut session, "view.show_function", json!({ "function": "a" }));
+    ok(&mut session, "view.set_view", json!({ "function": "a", "view": "panel" }));
+    let elements = session.view().main.drawing.as_ref().and_then(|drawing| drawing.panel.clone()).unwrap_or_default();
+    let shown: Vec<(&str, Option<Value>, Option<&str>)> =
+        elements.iter().map(|element| (element.name.as_str(), element.value.clone(), element.text.as_deref())).collect();
+    assert_eq!(
+        shown,
+        [
+            ("limit", Some(json!("230.0 V")), Some("0.2 kV")),
+            ("gain", Some(json!(1.5)), None),
+            ("trend", Some(json!([0.0])), None),
+            ("y", Some(json!(0.0)), None),
+        ]
+    );
+    let live: Vec<(&str, bool)> = session.view().functions.iter().map(|listed| (listed.function.as_str(), listed.live)).collect();
+    assert_eq!(live, [("a", true), ("b", false)], "`a` reads `gain`, which is no input; `b` reads its input at the start");
+}

@@ -1255,7 +1255,7 @@ its first row the x and each other row a curve. A curve longer or shorter than t
 **The arguments.** `default:` (below) and `mode:` (of a `button`) change what the program reads, so `check` judges them,
 and a mistake there is an error. The others say how the element looks, which is the choice of the developer, and a run
 never depends on them: `label:`, the text shown with the element (its name by default); `format:` of a `numeric`, the
-format of a field of `string.format` (5.4), such as `".3"` or `".2 mV"`; `history:` of a `chart`, an integer from 1 to
+format of a field of `string.format` (5.4), such as `".3"` or `".2 mV"`, with no brace; `history:` of a `chart`, an integer from 1 to
 100,000. An argument that the kind does not take, or a value that it cannot show (a unit of another dimension in
 `format:`), gives a warning (`LC5021`), and the element is drawn as if it were not written. The kinds and their arguments
 are one table, which `check`, the runtime and the panel read; a later release adds kinds and arguments without changing
@@ -1923,7 +1923,9 @@ layout {
   Moving an element by hand writes its entry alone; an element that an agent adds without a place stays free until
   someone moves it. The editor puts places and sizes on a grid of 8; the file holds any integer.
 - **A size smaller than the least size of the kind** is drawn at that least size, and the editor never writes one. A
-  size that is not above zero, and a coordinate outside the range of 11, are errors (`LC5005`). An entry that names no
+  size that is not above zero, and a coordinate outside the range of 11, are errors (`LC5005`); the panel is still drawn,
+  an entry whose `at` is refused leaving its element placed automatically, and one whose `size` is refused giving its
+  element the default size of its kind (decision of the owner, 2026-12-05). An entry that names no
   element of the panel is a warning (`LC5004`), and two entries for one element an error (`LC5007`), as for nodes. An
   element parameter (10.1) is no element of this panel and has no entry.
 - **The panel has the size of its elements**: the box that holds (0, 0) and all its elements, with a margin of 16

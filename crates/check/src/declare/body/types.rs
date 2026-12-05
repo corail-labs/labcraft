@@ -37,7 +37,7 @@ mod tests;
 
 pub(crate) use coverage::read_escapes;
 pub(super) use template::Shown;
-pub(super) use template::format_mistake;
+pub(crate) use template::format_mistake;
 pub use template::{Align, Format, Piece};
 pub(crate) use template::{template_fields, template_pieces, template_read};
 
@@ -466,6 +466,19 @@ pub(super) fn type_function<'a>(
     let elements_read = plan.as_mut().map_or_else(HashSet::new, |plan| std::mem::take(&mut plan.elements_read));
     let elements_written = plan.as_mut().map_or_else(HashSet::new, |plan| std::mem::take(&mut plan.elements_written));
     let elements_passed = plan.as_mut().map_or_else(Vec::new, |plan| std::mem::take(&mut plan.elements_passed));
+    // A read is live when a user can set what it reads while the call goes: a control that is no input, which is read once at
+    // the start of the call (10), or an element parameter, whose element is the caller's. An indicator is set by the program
+    // alone (decision of the owner, 2026-12-05).
+    let inputs: HashSet<Name> = signature.params.iter().filter(|param| !param.element).map(|param| param.name).collect();
+    let items = scope.model.file.panel.as_ref().map_or(&[][..], |panel| &panel.items[..]);
+    let not_live: HashSet<Id> = items
+        .iter()
+        .filter(|item| item.direction == labcraft_graph::PanelDirection::Indicator || inputs.contains(&item.name))
+        .map(|item| item.id)
+        .collect();
+    if !elements_passed.is_empty() || elements_read.iter().any(|id| !not_live.contains(id)) {
+        resolved.read_panel_live();
+    }
     let mut typer = Typer {
         pass,
         context,

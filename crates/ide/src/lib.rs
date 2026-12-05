@@ -443,6 +443,11 @@ pub struct Ide {
     running: Option<running::Running>,
     /// The values of the panel of the last run the window started, kept until it starts another (architecture 13.3).
     panel_values: Option<panel_values::PanelValues>,
+    /// The `run.set_element` sent from the panel, by element, whose answers are to come.
+    settings_asked: Vec<(String, Reply)>,
+    /// By function, the elements of its panel with the values of the run, and what they were merged from: the run, the
+    /// answers taken of it and the drawing.
+    panel_shown: HashMap<String, (MergedFrom, Arc<[labcraft_panel::Element]>)>,
     /// A view of the panel showed the run at the last frame: its values are read at this one.
     panel_values_wanted: bool,
     /// The time of the frame, on the clock of egui.
@@ -577,6 +582,8 @@ impl Ide {
             selecting: Vec::new(),
             running: None,
             panel_values: None,
+            settings_asked: Vec::new(),
+            panel_shown: HashMap::new(),
             panel_values_wanted: false,
             run_tab: RunTab::default(),
             now: 0.0,
@@ -964,7 +971,7 @@ impl Ide {
             self.follow_texts(host, &view, ui.ctx());
             self.take_clips(ui.ctx(), host);
             self.follow_run(host, ui.ctx());
-            self.follow_panel_values(host, ui.ctx());
+            self.follow_panel_values(host, view.checks, ui.ctx());
             self.sync_tabs(ui.ctx(), &view);
             self.sync_order(host, &view);
             self.take_drawing(&view);
@@ -977,7 +984,8 @@ impl Ide {
                 && let Some((function, on)) = self.starting.take()
             {
                 if on == self.run_on {
-                    self.running = Some(running::Running::start(host, &function, self.now, self.settings.record_values, &on));
+                    self.running =
+                        Some(running::Running::start(host, &function, self.now, self.settings.record_values, &on, reads_live(&view, &function)));
                 } else {
                     self.say(format!("Run {function}: the simulation file `{}` is gone; choose what it runs on in Run", on.label()));
                 }
@@ -1510,7 +1518,14 @@ impl Ide {
         let Some(running) = &mut self.running else { return };
         ctx.request_repaint_after(std::time::Duration::from_secs_f64(running::EVERY));
         let function = running.function.clone();
-        match running.follow(host, ctx.input(|input| input.time)) {
+        let heard = running.follow(host, ctx.input(|input| input.time));
+        // A run that ends at its first answer still has its values to read, after it.
+        if let Some(run) = running.run()
+            && self.panel_values.as_ref().is_none_or(|values| values.run != run)
+        {
+            self.panel_values = Some(panel_values::PanelValues::new(&function, run));
+        }
+        match heard {
             running::Heard::Going => {}
             running::Heard::Ended(outcome) => {
                 self.running = None;
@@ -1527,15 +1542,24 @@ impl Ide {
     }
 
     /// Reads the values of the panel of the run the window started, once a frame while a view of its panel shows it (`run.panel`,
-    /// architecture 13.3): a run that has its id takes the place of the last one.
-    fn follow_panel_values(&mut self, host: &dyn Host, ctx: &egui::Context) {
-        if let Some(running) = &self.running
-            && let Some(run) = running.run()
-            && self.panel_values.as_ref().is_none_or(|values| values.run != run)
-        {
-            self.panel_values = Some(panel_values::PanelValues::new(&running.function, run));
+    /// architecture 13.3): a run that has its id takes the place of the last one. After the run, its values stay until a check
+    /// of the session, which a change of the file makes (ide.md 3). Takes the answers of `run.set_element`.
+    fn follow_panel_values(&mut self, host: &dyn Host, checks: u64, ctx: &egui::Context) {
+        self.take_settings();
+        let going = self.running.as_ref().and_then(running::Running::run).map(str::to_owned);
+        let Some(values) = &mut self.panel_values else {
+            self.panel_shown.clear();
+            return;
+        };
+        // The merged elements of another run are no longer shown.
+        self.panel_shown.retain(|_, (from, _)| from.0 == values.run);
+        if going.as_ref().is_some_and(|run| *run == values.run) || values.checks.is_none() {
+            values.checks = Some(checks);
+        } else if values.checks != Some(checks) {
+            self.panel_values = None;
+            self.panel_shown.clear();
+            return;
         }
-        let Some(values) = &mut self.panel_values else { return };
         if std::mem::take(&mut self.panel_values_wanted) && !values.ended() {
             values.follow(host);
             ctx.request_repaint();
@@ -1545,6 +1569,42 @@ impl Ide {
     /// The values of the panel of the last run the window started of `function`, as `run.panel` gave them so far.
     pub fn panel_values(&self, function: &str) -> Option<&panel_values::PanelValues> {
         self.panel_values.as_ref().filter(|values| values.function == function)
+    }
+
+    /// The run of the window, whose panel a user operates: going, in real time, and of `function`.
+    fn operated_run(&self, function: &str) -> Option<String> {
+        let running = self.running.as_ref().filter(|running| running.function == function && running.real_time())?;
+        running.run().map(str::to_owned)
+    }
+
+    /// A control operated on the panel of the run going: `run.set_element`, as an agent does it (ide.md 3).
+    fn set_element(&mut self, host: &dyn Host, run: &str, intent: labcraft_panel::Intent) {
+        let labcraft_panel::Intent::Operate { element, act } = intent;
+        let value = match act {
+            labcraft_panel::Act::Set(value) => value,
+            labcraft_panel::Act::Press => Value::Bool(true),
+            labcraft_panel::Act::Release => Value::Bool(false),
+        };
+        let reply = host.send("run.set_element", json!({ "run": run, "element": element, "value": value }));
+        self.settings_asked.push((element, reply));
+    }
+
+    /// Takes the answers of `run.set_element`: a refusal is said, as the window says what a command refused.
+    fn take_settings(&mut self) {
+        let mut said = Vec::new();
+        self.settings_asked.retain(|(element, reply)| match reply.take() {
+            None => true,
+            Some(Ok(_)) => false,
+            // The run ended before the value came: nothing to say.
+            Some(Err(error)) if matches!(error.code, "run.not_running" | "run.unknown") => false,
+            Some(Err(error)) => {
+                said.push(format!("{element}: {}", error.message));
+                false
+            }
+        });
+        for text in said {
+            self.say(text);
+        }
     }
 
     /// A view of the panel shows the run of the window at this frame: its values are read at the next one.
@@ -2864,7 +2924,14 @@ impl Ide {
                                 self.simulations.ask(host);
                                 self.starting = Some((function, on));
                             } else {
-                                self.running = Some(running::Running::start(host, &function, self.now, self.settings.record_values, &on));
+                                self.running = Some(running::Running::start(
+                                    host,
+                                    &function,
+                                    self.now,
+                                    self.settings.record_values,
+                                    &on,
+                                    reads_live(view, &function),
+                                ));
                             }
                         }
                     }
@@ -3584,6 +3651,16 @@ struct Content<'a> {
     /// The keys of a window of the system, run once the dock is drawn, and what its palette chose.
     commands: Vec<CommandRef>,
     palette_chosen: Option<Chosen>,
+}
+
+/// What the elements of a panel with the values of a run were merged from: the run, the answers of `run.panel` taken of it,
+/// and the drawing, held so that its address is never that of another.
+type MergedFrom = (String, u64, Arc<labcraft_diagram::Drawing>);
+
+/// Whether `function` reads its panel while it runs, as `check` found it: `Run` runs it in real time, so that its panel can
+/// be operated (ide.md 3).
+fn reads_live(view: &Published, function: &str) -> bool {
+    view.functions.iter().any(|listed| listed.function == function && listed.live)
 }
 
 impl DockPanels<Pane> for Content<'_> {
@@ -4372,11 +4449,52 @@ impl Content<'_> {
             return;
         }
         let theme = if theme == Theme::Dark { labcraft_panel::Theme::Dark } else { labcraft_panel::Theme::Light };
+        // The values of the last run of the function, over its starting values: those of the run going, or kept after it. Merged
+        // again only when an answer or the drawing changed: a `chart` of 100,000 values is not copied at each frame.
+        let merged: Option<Arc<[labcraft_panel::Element]>> = match self.ide.panel_values(function) {
+            Some(values) => {
+                let key = (values.run.clone(), values.generation, drawing.clone());
+                let same = |(run, generation, drawn): &MergedFrom| *run == key.0 && *generation == key.1 && Arc::ptr_eq(drawn, &key.2);
+                match self.ide.panel_shown.get(function).filter(|(kept, _)| same(kept)) {
+                    Some((_, merged)) => Some(merged.clone()),
+                    None => {
+                        let merged: Arc<[labcraft_panel::Element]> = elements
+                            .iter()
+                            .map(|element| match values.value(&element.name) {
+                                Some(value) => labcraft_panel::Element {
+                                    value: Some(value.clone()),
+                                    text: values.text(&element.name).map(str::to_owned),
+                                    ..element.clone()
+                                },
+                                None => element.clone(),
+                            })
+                            .collect();
+                        self.ide.panel_shown.insert(function.to_owned(), (key, merged.clone()));
+                        Some(merged)
+                    }
+                }
+            }
+            None => {
+                self.ide.panel_shown.remove(function);
+                None
+            }
+        };
+        let shown = merged.as_deref().unwrap_or(elements);
+        // While the run goes, and after it until every change it made is read.
+        if self.ide.panel_values(function).is_some_and(|values| !values.ended())
+            || self.ide.running.as_ref().is_some_and(|running| running.function == function)
+        {
+            self.ide.want_panel_values();
+        }
+        let operated = self.ide.operated_run(function);
         let pane = self.ide.panels.entry(function.to_owned()).or_default();
-        egui::ScrollArea::both().auto_shrink(false).show(ui, |ui| {
-            // Out of a run, no control is operated: the panel asks nothing.
-            let _ = pane.show(ui, elements, theme, false);
-        });
+        let intents = egui::ScrollArea::both().auto_shrink(false).show(ui, |ui| pane.show(ui, shown, theme, operated.is_some())).inner;
+        // Out of a run in real time, no control is operated: the panel asks nothing.
+        if let Some(run) = operated {
+            for intent in intents {
+                self.ide.set_element(self.host, &run, intent);
+            }
+        }
     }
 
     /// The view `Text` of a file: of a function, or of a type, which has no diagram.

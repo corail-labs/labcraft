@@ -361,8 +361,18 @@ pub fn panel_answer(program: &Program, names: &Interner, run: &str, read: &Panel
             }
             None => {
                 out.push_str("\"value\":");
+                let before = out.len();
                 spent = write(&mut out, changed.value.as_ref(), room);
+                let left = room.saturating_sub(out.len() - before);
                 out.push(',');
+                // The text of a `numeric` with its `format:`, which the window shows as it is (commands.md 6.4).
+                let format = declared.and_then(|declared| declared.format.as_deref());
+                if let (Some(format), Some(value), Some(top), false) = (format, changed.value.as_ref(), top, spent) {
+                    let env = Env { program, names };
+                    if let Some(text) = crate::text::formatted(env, top.library, value, ty, format, left) {
+                        let _ = write!(out, "\"text\":{},", quoted(&text));
+                    }
+                }
             }
         }
         let at = changed.at.map_or_else(|| "null".to_owned(), ms);
@@ -388,6 +398,41 @@ pub fn panel_answer(program: &Program, names: &Interner, run: &str, read: &Panel
     let fields = format!("\"seq\":{seq},\"ended\":{},\"more\":{more},", read.ended);
     out.insert_str(head, &fields);
     out
+}
+
+/// The starting value of an element of a panel, out of a run (ide.md 3).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Starting {
+    pub element: String,
+    /// Its text in the JSON of commands.md 5; for a `chart`, an array of that one value, as its history.
+    pub value: String,
+    /// The text of a `numeric` with its `format:`, as `run.panel` gives it.
+    pub text: Option<String>,
+}
+
+/// The starting values of the panel of `program.functions[0]`, as `labcraft_ir::lower_panel` gives it: of each element of
+/// its `panel` section that has a type, the default its input gives, its `default:`, or the default of its type (spec 10),
+/// each written within `limit` bytes; one that does not fit has none. An element parameter has none: it exists only live.
+pub fn panel_start(program: &Program, names: &Interner, limit: usize) -> Vec<Starting> {
+    let Some(top) = program.functions.first() else { return Vec::new() };
+    let env = Env { program, names };
+    let json = Json { env, viewer: top.library, handles: &crate::json::NoHandles };
+    let mut starting = Vec::new();
+    for element in top.elements.iter().filter(|element| element.kind.is_some()) {
+        let (Some(ty), Some(default)) = (element.ty, element.default) else { continue };
+        let Ok(value) = crate::convert::constant(env, default) else { continue };
+        let mut out = String::new();
+        let mut writer = ValueWriter::whole(&mut out, limit);
+        json.typed(&value, ty).write_value(&mut writer);
+        if writer.finish().cut {
+            continue;
+        }
+        let text = element.format.as_deref().and_then(|format| crate::text::formatted(env, top.library, &value, ty, format, limit));
+        // A `chart` shows its history, which holds its starting value alone until the run sets it (spec 10).
+        let value = if element.history.is_some() { format!("[{out}]") } else { out };
+        starting.push(Starting { element: names.resolve(element.name).to_owned(), value, text });
+    }
+    starting
 }
 
 /// What an answer of `run.panel` keeps for the end of an element and its own fields.

@@ -105,7 +105,7 @@ fn field(element: &Element, look: Look<'_>, (width, height): (f32, f32), align: 
     let (shown, anchor, align, caret) = match look.typed {
         Some(typed) => (typed.to_owned(), start, Align::Start, true),
         None => {
-            let shown = element.value.as_ref().map(value::text).unwrap_or_default();
+            let shown = value::shown(element);
             let anchor = if align == Align::End { point(start.x + room, middle) } else { start };
             (shown, anchor, align, false)
         }
@@ -303,6 +303,6 @@ pub(crate) fn spoken(element: &Element, shown: &serde_json::Value) -> String {
         Some(Widget::Graph) => plot::summary(shown),
         Some(Widget::Dropdown) => value::variant(shown).map_or_else(|| value::text(shown), str::to_owned),
         Some(Widget::Error) => value::error_text(shown),
-        _ => value::text(shown),
+        _ => element.text.clone().unwrap_or_else(|| value::text(shown)),
     }
 }

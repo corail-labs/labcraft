@@ -2,6 +2,25 @@
 
 use serde_json::Value;
 
+/// The text that an element shows of its value: the text the runtime wrote with its `format:` when it has one (spec 10),
+/// otherwise [`text`].
+pub fn shown(element: &crate::Element) -> String {
+    element.text.clone().unwrap_or_else(|| element.value.as_ref().map(text).unwrap_or_default())
+}
+
+/// Its value changed by the last digit it shows (ide.md 3), as a value typed is sent ([`typed_number`]): of the text of its
+/// `format:` when that text is the value written in decimal ([`step`]), in its own unit or in another one; otherwise of its
+/// value. An integer steps its value, by one: the decimals a format shows of it are not its own; and a text in another base
+/// (`101` for 5, with `b`) is no decimal of it.
+pub fn step_shown(element: &crate::Element, up: bool) -> Option<Value> {
+    let value = element.value.as_ref();
+    let text =
+        element.text.as_deref().map(|text| text.trim().trim_start_matches('+')).filter(|text| value.is_some_and(|value| decimal_of(text, value)));
+    let formatted = text.and_then(|text| step(&Value::String(text.to_owned()), up));
+    let formatted = formatted.as_ref().and_then(Value::as_str).map(typed_number);
+    formatted.or_else(|| element.value.as_ref().and_then(|value| step(value, up)))
+}
+
 /// The text of a value as a widget shows it: a number or a string as JSON writes it (a number with a unit is already the
 /// text of the language, `"230.03 V"`), a complex number as `re + im i`, a value that a report cut (`$len`, `$head`)
 /// as its head and `…`, anything else as compact JSON.
@@ -198,4 +217,45 @@ pub fn typed_number(typed: &str) -> Value {
         Some(number) => Value::Number(number),
         None => Value::String(typed.to_owned()),
     }
+}
+
+/// A value of an integer type: commands.md 5 writes every float with a fraction or an exponent (`12.0`, `1e16`), so a number,
+/// or the number of a text with a unit, written without either is an integer.
+fn integer(value: &Value) -> bool {
+    match value {
+        Value::Number(number) => number.is_i64() || number.is_u64(),
+        Value::String(text) => {
+            let number = text.split(' ').next().unwrap_or_default();
+            !number.is_empty() && number.trim_start_matches('-').bytes().all(|byte| byte.is_ascii_digit())
+        }
+        _ => false,
+    }
+}
+
+/// Whether `text`, a number and its unit, writes `value` in decimal: in another unit (a format converts it, `0.2 kV` for
+/// `230.0 V`), or in the same one rounded to the decimals it shows. Not for an integer.
+fn decimal_of(text: &str, value: &Value) -> bool {
+    if integer(value) {
+        return false;
+    }
+    let split = |written: &str| {
+        let mut parts = written.splitn(2, ' ');
+        (parts.next().unwrap_or_default().to_owned(), parts.next().unwrap_or_default().to_owned())
+    };
+    let (number, unit) = split(text);
+    let (own, own_unit) = match value {
+        Value::Number(number) => (number.to_string(), String::new()),
+        Value::String(written) => split(written),
+        _ => return false,
+    };
+    let (Ok(shown), Ok(own)) = (number.parse::<f64>(), own.parse::<f64>()) else { return false };
+    if number.contains(['e', 'E']) || !shown.is_finite() {
+        return false;
+    }
+    if unit != own_unit {
+        return true;
+    }
+    let decimals = number.split_once('.').map_or(0, |(_, fraction)| fraction.len());
+    let half = 0.5 * 10f64.powi(-i32::try_from(decimals).unwrap_or(i32::MAX));
+    (shown - own).abs() <= half * (1.0 + 1e-9)
 }

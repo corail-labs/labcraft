@@ -759,3 +759,39 @@ fn an_output_named_like_an_element_parameter_is_refused() {
     let f = "use ui\n\nfn f(stop: element bool) -> (stop: bool) {\n    stop = ui.get(stop)\n}\n";
     assert_eq!(codes(&[("f.lcf", f)]), ["LC2014"]);
 }
+
+/// Whether each function of `files` reads its panel while it runs, by the file that declares it.
+fn live(files: &[(&str, &str)]) -> Vec<(String, bool)> {
+    let checked = run(files);
+    assert_eq!(diagnostics(files), [], "the files check");
+    checked.files.iter().map(|file| (file.shown.clone(), file.resolved.reads_panel_live())).collect()
+}
+
+/// A function reads its panel live when the diagram reads an element that is no input, or passes one to an element parameter
+/// (ide.md 3, spec 10.1): the window runs it in real time. An element with the name of an input is read once, at the start.
+#[test]
+fn a_function_that_reads_its_panel_live_is_found() {
+    let read = program("", "x: f64", "x = ui.get(level)", "control level: numeric(default: 0.0)");
+    assert_eq!(live(&[("f.lcf", read.as_str())]), [("f.lcf".to_owned(), true)]);
+    let input = program("period: f64[s] = 200 ms", "x: f64[s]", "x = ui.get(period)", "control period: numeric");
+    assert_eq!(live(&[("f.lcf", input.as_str())]), [("f.lcf".to_owned(), false)], "an input is read at the start");
+    let written = program("", "", "ui.set(count, 1)", "indicator count: numeric(default: 0)");
+    assert_eq!(live(&[("f.lcf", written.as_str())]), [("f.lcf".to_owned(), false)], "a function that only writes its panel");
+    let indicator = program("", "x: f64", "x = ui.get(shown)", "indicator shown: numeric(default: 0.0)");
+    assert_eq!(live(&[("f.lcf", indicator.as_str())]), [("f.lcf".to_owned(), false)], "only the program sets an indicator");
+    let caller = "fn f() -> (y: f64[A]) {\n    y = read_trend(trend: current)\n}\n\npanel {\n    indicator current: chart\n}\n";
+    let callee = format!("{READS}\n");
+    let mut found = live(&[("f.lcf", caller), ("read_trend.lcf", callee.as_str())]);
+    found.sort();
+    assert_eq!(found, [("f.lcf".to_owned(), true), ("read_trend.lcf".to_owned(), true)], "passed, and an element parameter read");
+}
+
+/// A brace in a `format:` would end the field of its template, even as its fill: a warning, and no text (decision of the owner,
+/// 2026-12-05).
+#[test]
+fn a_brace_in_a_format_is_refused() {
+    let volts = |format: &str| warned("v: f64[V]", "", "", &format!("control v: numeric(format: \"{format}\")"));
+    assert_eq!(volts("}>8.2"), ["LC5021"]);
+    assert_eq!(volts("{<8.2"), ["LC5021"]);
+    assert_eq!(volts("*>8.2"), NOTHING);
+}

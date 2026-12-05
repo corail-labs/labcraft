@@ -204,6 +204,7 @@ mod tests {
             warnings: 0,
             needs: Vec::new(),
             external: false,
+            live: false,
         };
         Published {
             functions: vec![listed("a"), listed("b"), listed("c")],

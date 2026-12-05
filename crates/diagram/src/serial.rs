@@ -87,3 +87,20 @@ pub(crate) mod segments {
         Ok(Vec::<Read>::deserialize(deserializer)?.into_iter().map(|Read(segment)| segment).collect())
     }
 }
+
+/// A JSON value as its text: the page and its worker speak `postcard`, which cannot read a `serde_json::Value` back, since it
+/// does not say its own shape.
+pub(crate) mod json_text {
+    use super::*;
+
+    pub(crate) fn serialize<S: Serializer>(value: &Option<serde_json::Value>, serializer: S) -> Result<S::Ok, S::Error> {
+        value.as_ref().map(serde_json::Value::to_string).serialize(serializer)
+    }
+
+    pub(crate) fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<serde_json::Value>, D::Error> {
+        match Option::<String>::deserialize(deserializer)? {
+            Some(text) => serde_json::from_str(&text).map(Some).map_err(D::Error::custom),
+            None => Ok(None),
+        }
+    }
+}

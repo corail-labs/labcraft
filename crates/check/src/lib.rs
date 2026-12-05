@@ -352,6 +352,16 @@ pub fn history_of(item: &PanelItem, names: &Interner) -> Option<usize> {
     labcraft_types::panel::history(names.resolve(item.kind), written)
 }
 
+/// The format of a field of `string.format` that the first `format:` of an element writes (spec 10, 5.4), its escapes read;
+/// `None` for a kind that takes none, and for one that `check` warns of (`LC5021`), which is drawn as if it were not written.
+pub fn format_of(item: &PanelItem, resolved: &Resolved, names: &Interner) -> Option<String> {
+    let kind = labcraft_types::panel::kind(names.resolve(item.kind))?;
+    let argument = kind.arguments.iter().find(|argument| argument.takes == labcraft_types::panel::Takes::Format)?;
+    let Operand::Text(_, text) = first_argument(item, argument.name, names)? else { return None };
+    let format = read_escapes(text).into_owned();
+    (!resolved.format_refused(item.id) && declare::format_mistake(&format).is_none()).then_some(format)
+}
+
 /// An integer written without a unit, as its sign and its digits; `None` for anything else.
 pub(crate) fn integer_written<'n>(value: &Operand, names: &'n Interner) -> Option<(bool, &'n str)> {
     let Operand::Number(_, numeral, None) = value else { return None };

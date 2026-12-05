@@ -539,6 +539,7 @@ impl Supervisor {
                 needs: Vec::new(),
                 // Nor is whether it is `extern`: that too only a run asks.
                 external: false,
+                live: false,
             })
             .collect();
         self.published = Arc::new(Published {
