@@ -1509,6 +1509,7 @@ mod fields;
 mod fragment;
 mod frames;
 mod imports;
+mod panel;
 mod parts;
 mod reframe;
 mod signature;

@@ -1569,3 +1569,97 @@ fn a_constant_of_a_sub_library_of_a_lib_path_brings_the_use_of_the_sub_library()
     assert_eq!(text(&memory, "/p/s.lcf"), "labcraft 1\n\nuse a.b\n\nfn s(x: f64) -> (y: f64) {\n    constant = a.b.T.V\n    y = x\n}\n");
     assert_eq!(added["summary"]["errors"], 0, "{added}");
 }
+
+// The panel (commands.md 6.7, "The panel"; spec 10, 11.5). The texts expected are written by hand from them: canonical
+// form puts the controls, then the indicators by name, and the `element` entries by name (spec 5.2); a place goes to the
+// nearest point of the grid of 8.
+
+#[test]
+fn the_panel_is_edited_by_commands_and_undo_gives_back_every_byte() {
+    let (mut session, memory) = session();
+    // (3, 5) goes to (0, 8).
+    let added = ok(&mut session, "panel.add", json!({ "file": "g.lcf", "kind": "numeric", "direction": "control", "name": "x", "at": [3, 5] }));
+    assert_eq!(added["names"], json!({ "element": "x" }));
+    let added = ok(&mut session, "panel.add", json!({ "file": "g.lcf", "kind": "led", "direction": "indicator" }));
+    assert_eq!(added["names"], json!({ "element": "led" }));
+    ok(&mut session, "panel.add", json!({ "file": "g.lcf", "kind": "chart", "direction": "indicator", "name": "trend" }));
+    ok(&mut session, "panel.set_argument", json!({ "file": "g.lcf", "element": "led", "argument": "label", "value": "\"Alarm\"" }));
+    // A JSON number is written as it is.
+    ok(&mut session, "panel.set_argument", json!({ "file": "g.lcf", "element": "trend", "argument": "history", "value": 200 }));
+    // `x` is fixed at (0, 8), 48 high: the free ones go from 64, `led` (48 high) then `trend` at (0, 120). (300, 100) goes
+    // to (304, 104), above the least size of a `chart`, (120, 96).
+    ok(&mut session, "panel.resize", json!({ "file": "g.lcf", "element": "trend", "size": [300, 100] }));
+    // `x` shows the input: they are renamed together.
+    let renamed = ok(&mut session, "panel.rename", json!({ "file": "g.lcf", "element": "x", "name": "gain" }));
+    assert_eq!(renamed["names"], json!({ "element": "gain" }));
+    let edited = "labcraft 1\n\nfn g(gain: f64) -> (y: f64) {\n    y = gain\n}\n\npanel {\n    control gain: numeric\n    indicator led: led(label: \"Alarm\")\n    indicator trend: chart(history: 200)\n}\n\nlayout {\n    element gain at (0, 8)\n    element trend at (0, 120) size (304, 104)\n}\n";
+    assert_eq!(text(&memory, "/p/g.lcf"), edited);
+    let freed = "labcraft 1\n\nfn g(gain: f64) -> (y: f64) {\n    y = gain\n}\n\npanel {\n    control gain: numeric\n    indicator trend: chart(history: 200)\n}\n";
+    ok(&mut session, "panel.free", json!({ "file": "g.lcf", "elements": ["gain", "trend"] }));
+    ok(&mut session, "panel.set_kind", json!({ "file": "g.lcf", "element": "led", "kind": "switch" }));
+    ok(&mut session, "panel.delete", json!({ "file": "g.lcf", "elements": ["led"] }));
+    assert_eq!(text(&memory, "/p/g.lcf"), freed);
+    for _ in 0..10 {
+        ok(&mut session, "history.undo", json!({}));
+    }
+    assert_eq!(text(&memory, "/p/g.lcf"), LOOSE, "the text that was not canonical comes back byte for byte");
+    assert_eq!(session.execute("history.undo", &json!({})).map_err(|error| error.code), Err("history.empty"));
+}
+
+#[test]
+fn a_batch_of_panel_commands_is_one_step() {
+    let (mut session, memory) = session();
+    let batch = json!({ "commands": [
+        { "id": "panel.add", "params": { "file": "f.lcf", "kind": "switch", "direction": "control", "name": "stop" } },
+        { "id": "panel.set_argument", "params": { "file": "f.lcf", "element": "stop", "argument": "label", "value": "\"Stop\"" } },
+        { "id": "panel.move", "params": { "file": "f.lcf", "elements": ["stop"], "by": [16, 0] } },
+    ] });
+    let result = ok(&mut session, "commands.batch", batch);
+    assert_eq!(result["step"], 1);
+    let after = format!("{START}\npanel {{\n    control stop: switch(label: \"Stop\")\n}}\n\nlayout {{\n    element stop at (16, 0)\n}}\n");
+    assert_eq!(text(&memory, "/p/f.lcf"), after);
+    ok(&mut session, "history.undo", json!({}));
+    assert_eq!(text(&memory, "/p/f.lcf"), START, "one undo takes all of it back");
+}
+
+#[test]
+fn the_parameters_of_the_panel_commands_are_judged() {
+    let (mut session, memory) = session();
+    let user = Author::User;
+    let error = refused(&mut session, &user, "panel.add", json!({ "file": "f.lcf", "kind": "numeric" }));
+    assert_eq!((error.code, error.parameter.as_deref()), ("params.missing", Some("direction")));
+    let error = refused(&mut session, &user, "panel.add", json!({ "file": "f.lcf", "kind": "numeric", "direction": "sideways" }));
+    assert_eq!((error.code, error.parameter.as_deref()), ("params.invalid", Some("direction")));
+    let error = refused(&mut session, &user, "panel.add", json!({ "file": "f.lcf", "kind": "led", "direction": "control" }));
+    assert_eq!((error.code, error.parameter.as_deref()), ("params.invalid", Some("direction")));
+    ok(&mut session, "panel.add", json!({ "file": "f.lcf", "kind": "button", "direction": "control", "name": "go" }));
+    let error = refused(&mut session, &user, "panel.set_argument", json!({ "file": "f.lcf", "element": "go", "argument": "mode", "value": {} }));
+    assert_eq!((error.code, error.parameter.as_deref()), ("params.invalid", Some("value")));
+    let error = refused(&mut session, &user, "panel.set_kind", json!({ "file": "f.lcf", "element": "go", "kind": "switch", "direction": "up" }));
+    assert_eq!((error.code, error.parameter.as_deref()), ("params.invalid", Some("direction")));
+    let error = refused(&mut session, &user, "panel.move", json!({ "file": "f.lcf", "elements": ["stop"], "by": [8, 8] }));
+    assert_eq!(error.code, "edit.unknown");
+    // `null` on a free element: nothing to remove, nothing written.
+    let before = text(&memory, "/p/f.lcf");
+    ok(&mut session, "panel.resize", json!({ "file": "f.lcf", "element": "go", "size": null }));
+    assert_eq!(text(&memory, "/p/f.lcf"), before);
+}
+
+#[test]
+fn a_default_that_names_a_library_not_imported_brings_its_use() {
+    // commands.md 9.2: the constant `serial.StopBits.Two` of the library `serial` of the project adds `use serial`.
+    let (mut session, memory) = session();
+    memory.put("/p/serial/StopBits.lct", "labcraft 1\n\ntype StopBits = enum { One, Two }\n");
+    ok(&mut session, "panel.add", json!({ "file": "f.lcf", "kind": "dropdown", "direction": "control", "name": "stop_bits" }));
+    ok(&mut session, "panel.set_argument", json!({ "file": "f.lcf", "element": "stop_bits", "argument": "default", "value": "serial.StopBits.Two" }));
+    let after = "labcraft 1\n\nuse serial\n\nfn f(x: f64) -> (y: f64) {\n    y = x\n}\n\npanel {\n    control stop_bits: dropdown(default: serial.StopBits.Two)\n}\n";
+    assert_eq!(text(&memory, "/p/f.lcf"), after);
+    // A JSON number with an exponent goes as a text.
+    let error = refused(
+        &mut session,
+        &Author::User,
+        "panel.set_argument",
+        json!({ "file": "f.lcf", "element": "stop_bits", "argument": "label", "value": 1e300 }),
+    );
+    assert_eq!((error.code, error.parameter.as_deref()), ("params.invalid", Some("value")));
+}

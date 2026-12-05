@@ -1004,6 +1004,148 @@ pub(super) fn catalog() -> Vec<Command> {
             false,
         ),
         editing(
+            "panel.add",
+            "Add Panel Element",
+            "Add an element to the panel of the function",
+            "Adds the item `direction name: kind` to the `panel` section (spec 10), in the order of canonical form (spec 5.2), and with `at` its `element` entry of `layout`, at the nearest point of the grid of 8 (spec 11.5); without it, the element is placed automatically. `name` is by default the kind, numbered when an element, an input or an output has it (`numeric_2`); an element with the name of an input or an output shows it. A kind that the table of spec 10 does not hold, or a direction that it does not take (`LC5020`), is `params.invalid`; so is a `name` given that the element cannot bear (`LC5001`, `LC5002`, `LC5011`, `LC5012`). `names.element` gives its name.",
+            object(
+                &[
+                    ("file", string(FILE)),
+                    ("kind", string("The kind of the element, from the table of spec 10: `numeric`, `button`, `chart`…")),
+                    (
+                        "direction",
+                        json!({ "type": "string", "description": "Whether the element is a control or an indicator.", "enum": ["control", "indicator"] }),
+                    ),
+                    ("name", string("The name of the element; by default, the kind, numbered when taken.")),
+                    (
+                        "at",
+                        position("Where to fix it, `[x, y]` in canvas units from the top-left corner of the panel; placed automatically without it."),
+                    ),
+                    ("expected_revision", revision()),
+                ],
+                &["file", "kind", "direction"],
+            ),
+            NAMING_ERRORS,
+            false,
+        ),
+        editing(
+            "panel.delete",
+            "Delete Panel Elements",
+            "Remove elements from the panel of the function",
+            "Removes the items of the `panel` section and their `element` entries. The `ui.get` and `ui.set` nodes that name an element stay, and `check` gives them `LC2010`; an element with the name of an input or an output leaves the input or the output as it is.",
+            object(
+                &[("file", string(FILE)), ("elements", names("The elements to remove.")), ("expected_revision", revision())],
+                &["file", "elements"],
+            ),
+            EDIT_ERRORS,
+            false,
+        ),
+        editing(
+            "panel.move",
+            "Move Panel Elements",
+            "Move elements of the panel by an offset, and fix them",
+            "Moves the elements by about `[dx, dy]` and fixes each one, as `node.move` does: the first one named to the nearest point of the grid of 8, the others by as much. A free element gets its entry at its automatic place, moved; an element keeps its size.",
+            object(
+                &[
+                    ("file", string(FILE)),
+                    ("elements", names("The elements to move.")),
+                    ("by", position("The offset `[dx, dy]`, in canvas units.")),
+                    ("expected_revision", revision()),
+                ],
+                &["file", "elements", "by"],
+            ),
+            EDIT_ERRORS,
+            false,
+        ),
+        editing(
+            "panel.free",
+            "Free Panel Elements",
+            "Remove the fixed position of elements of the panel",
+            "Removes their `element` entries: they are placed automatically again (spec 11.5), at the size of their kind.",
+            object(&[("file", string(FILE)), ("elements", names("The elements to free.")), ("expected_revision", revision())], &["file", "elements"]),
+            EDIT_ERRORS,
+            false,
+        ),
+        editing(
+            "panel.resize",
+            "Resize Panel Element",
+            "Write the size of an element of the panel",
+            "Writes the `size` of the `element` entry, on the grid of 8, at least the least size of its kind (spec 11.5); `null` removes it, and the element takes the size of its kind. A free element gets its entry at its automatic place.",
+            object(
+                &[
+                    ("file", string(FILE)),
+                    ("element", string("The element to resize.")),
+                    (
+                        "size",
+                        json!({ "type": ["array", "null"], "items": { "type": "integer" }, "minItems": 2, "maxItems": 2, "description": "The size `[w, h]`, in canvas units; `null` removes it." }),
+                    ),
+                    ("expected_revision", revision()),
+                ],
+                &["file", "element", "size"],
+            ),
+            EDIT_ERRORS,
+            false,
+        ),
+        editing(
+            "panel.rename",
+            "Rename Panel Element",
+            "Rename an element of the panel, and what names it",
+            "Renames the element, its entry, and in its function the `ui.get` and `ui.set` nodes and the arguments of element parameters (spec 10.1) that name it, in one step. An element with the name of an input or an output is renamed with it, as `signature.rename` does, its callers included. A name that the element cannot bear (`LC5001`, `LC5002`, `LC5011`, `LC5012`) is `params.invalid`. `names.element` gives its name.",
+            object(
+                &[
+                    ("file", string(FILE)),
+                    ("element", string("The element to rename.")),
+                    ("name", string("Its new name.")),
+                    ("expected_revision", revision()),
+                ],
+                &["file", "element", "name"],
+            ),
+            NAMING_ERRORS,
+            false,
+        ),
+        editing(
+            "panel.set_kind",
+            "Set Panel Element Kind",
+            "Change the kind and the direction of an element of the panel",
+            "Writes the kind and the direction of the element, and keeps the arguments that the new kind takes. A kind that the table of spec 10 does not hold, a kind that does not show the type that `check` gives the element (`LC5011`, `LC3017`, `LC3001`), or a direction that the kind does not take (`LC5020`) or that the name forbids (`LC5002`), is `params.invalid`, whose message gives the code.",
+            object(
+                &[
+                    ("file", string(FILE)),
+                    ("element", string("The element.")),
+                    ("kind", string("Its new kind, from the table of spec 10.")),
+                    (
+                        "direction",
+                        json!({ "type": "string", "description": "Its new direction; as it is without it.", "enum": ["control", "indicator"] }),
+                    ),
+                    ("expected_revision", revision()),
+                ],
+                &["file", "element", "kind"],
+            ),
+            EDIT_ERRORS,
+            false,
+        ),
+        editing(
+            "panel.set_argument",
+            "Set Panel Element Argument",
+            "Write or remove an argument of an element of the panel",
+            "Writes `argument: value` in the item, in its place, or last; `value` is a constant as an argument holds it (spec 10): a text as the file writes it (`\"Start\"`, `0.5 V`, `held`), or a JSON integer or boolean; `null` removes it. A constant that names a library that the file does not import adds its `use` (9.2). A `default:` of the wrong type or where none can be (`LC3017`, `LC5012`) and a `mode:` that is not a word of spec 10 (`LC5022`) are `params.invalid`; an argument of how the element looks is written as given, and `check` judges it (`LC5021`).",
+            object(
+                &[
+                    ("file", string(FILE)),
+                    ("element", string("The element.")),
+                    ("argument", string("The name of the argument: `default`, `label`, `mode`, `format`, `history`…")),
+                    (
+                        "value",
+                        json!({ "type": ["string", "integer", "boolean", "null"], "description": "The value as the file writes it, or a JSON integer or boolean; `null` removes the argument." }),
+                    ),
+                    ("expected_revision", revision()),
+                ],
+                &["file", "element", "argument", "value"],
+            ),
+            EDIT_ERRORS,
+            false,
+        ),
+        editing(
             "structure.surround",
             "Surround With Structure",
             "Put nodes in a new `match`, `handle`, `for` or `loop`, or make an empty one",
@@ -1304,7 +1446,7 @@ pub(super) fn catalog() -> Vec<Command> {
             "signature.rename",
             "Rename Terminal",
             "Rename an input or an output, and the calls that name it",
-            "Renames an input or an output in the body, in `layout` and in the line of `terminals` that names it. It also updates the calls that name it in the project (`high: 250 V`), and their `wire` entries (`wire x -> c.high`), in the same step.",
+            "Renames an input or an output in the body, in `layout`, in the line of `terminals` that names it, and in the element of the panel that shows it (a `control` for an input, an `indicator` for an output), as `panel.rename` renames it. It also updates the calls that name it in the project (`high: 250 V`), and their `wire` entries (`wire x -> c.high`), in the same step.",
             object(
                 &[
                     ("file", string(FILE)),

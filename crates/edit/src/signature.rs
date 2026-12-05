@@ -649,7 +649,11 @@ pub(crate) fn rename_everywhere(
     let mut edited = Edited::default();
     let mut edit = Edit::read(path, text, limits)?;
     let function_name = edit.text(edit.body_function()?.name).to_owned();
+    // The element that shows it (spec 10, rule 1), while the signature still has the terminal by its name.
+    crate::panel::rename_with_terminal(&mut edit, judge, terminal, new)?;
     rename_terminal(&mut edit, terminal, new, &mut edited)?;
+    // A live element of the new name would show the terminal now.
+    crate::panel::refuse_rebinding(&edit, judge)?;
     let input = matches!(terminal, Terminal::Input(_)) && terminal.name() != new;
     if input {
         // A function that calls itself.
