@@ -78,9 +78,9 @@ const BODY_WORDS: [&str; 17] = [
 ];
 const PANEL_WORDS: [&str; 2] = ["control", "indicator"];
 const LAYOUT_WORDS: [&str; 11] = ["node", "wire", "at", "via", "view", "standard", "compact", "frame", "size", "input", "output"];
-const TERMINALS_WORDS: [&str; 14] =
-    ["top", "left", "right", "last", "middle", "input", "output", "band", "hidden", "inside", "above", "color", "fill", "stroke"];
-const OUTLINE_WORDS: [&str; 7] = ["path", "round", "template", "terminal", "top", "left", "right"];
+const TERMINALS_WORDS: [&str; 15] =
+    ["top", "left", "right", "bottom", "last", "middle", "input", "output", "band", "hidden", "inside", "above", "color", "fill", "stroke"];
+const OUTLINE_WORDS: [&str; 8] = ["path", "round", "template", "terminal", "top", "left", "right", "bottom"];
 const ICON_WORDS: [&str; 11] = ["rect", "circle", "line", "path", "text", "at", "radius", "size", "width", "fill", "accent"];
 
 /// What a token is, as far as the service needs.

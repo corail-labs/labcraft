@@ -870,12 +870,12 @@ pub(super) fn catalog() -> Vec<Command> {
             "block.set_terminal",
             "Set Block Terminal",
             "Write the place of a terminal on the block of a function",
-            "Writes the line `side place name` of the `terminals` section (spec 11.2). `terminal` is `input x` or `output x`; `side` is `top`, `left` or `right`; `place` is a number, `last` or `middle`. A terminal has one line: a new place replaces the old one. `null` removes the line, and the section when nothing is left in it. A place outside its side, one that another line holds, the place of `after:` (`top 1`), or a change that would leave another line unable to apply, is `params.invalid`; a place that a terminal holds by default is free, and that terminal takes the first free place.",
+            "Writes the line `side place name` of the `terminals` section (spec 11.2). `terminal` is `input x` or `output x`; `side` is `top`, `left`, `right` or `bottom`; `place` is a number, `last` or `middle`. A terminal has one line: a new place replaces the old one. `null` removes the line, and the section when nothing is left in it. A place outside its side, one that another line holds, the place of `after:` (`top 1`), or a change that would leave another line unable to apply, is `params.invalid`; a place that a terminal holds by default is free, and that terminal takes the first free place.",
             object(
                 &[
                     ("file", string(FILE)),
                     ("terminal", string("The terminal: `input x` or `output x`.")),
-                    ("side", json!({ "type": "string", "description": "The side of the block.", "enum": ["top", "left", "right"] })),
+                    ("side", json!({ "type": "string", "description": "The side of the block.", "enum": ["top", "left", "right", "bottom"] })),
                     (
                         "place",
                         json!({ "type": ["integer", "string", "null"], "description": "A number, `last` or `middle`; `null` removes the line." }),

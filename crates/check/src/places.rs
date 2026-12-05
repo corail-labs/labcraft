@@ -416,19 +416,21 @@ impl Places {
             BlockSide::Top => (along, 0),
             BlockSide::Left => (0, along),
             BlockSide::Right => (self.width(), along),
+            BlockSide::Bottom => (along, self.height()),
         }
     }
 
-    /// Whether a terminal is on the top side: the band then stays inside, and the label goes below (notation 3.2).
-    pub fn has_top_side(&self) -> bool {
-        self.inputs.iter().chain(&self.outputs).any(|(side, _)| *side == BlockSide::Top)
+    /// Whether a terminal is on that side. On the top side, the band stays inside and the label goes below; on the
+    /// bottom side, the `always` mark looks for a free place (notation 3.2, #254).
+    pub fn has_side(&self, wanted: BlockSide) -> bool {
+        self.inputs.iter().chain(&self.outputs).any(|(side, _)| *side == wanted)
     }
 
     /// Whether a line of the section holds its terminal on its place at this size: one that another line took, or that
     /// the block cannot hold, leaves its terminal to the defaults.
     pub fn holds<T: Slot>(&self, line: &Placed, inputs: &[T], outputs: &[T]) -> bool {
         let (list, placed) = if line.output { (outputs, &self.outputs) } else { (inputs, &self.inputs) };
-        let count = if line.side == BlockSide::Top { self.top } else { self.left };
+        let count = if line.side.horizontal() { self.top } else { self.left };
         let Some(index) = list.iter().position(|terminal| terminal.name() == line.name) else { return false };
         placed.get(index).is_some_and(|&at| at == (line.side, place_number(line.place, count)))
     }
@@ -453,7 +455,7 @@ pub fn places<T: Slot>(block: &Block, inputs: &[T], outputs: &[T]) -> Places {
     let numbered = block
         .lines
         .iter()
-        .filter(|line| line.side != BlockSide::Top)
+        .filter(|line| !line.side.horizontal())
         .filter_map(|line| match line.place {
             Place::Number(number) => Some(number),
             Place::Last | Place::Middle => None,
@@ -512,13 +514,15 @@ pub fn places<T: Slot>(block: &Block, inputs: &[T], outputs: &[T]) -> Places {
 struct Free {
     top: u32,
     left: u32,
-    /// The places taken, by side (top, left, right), each from 1: a flag per place, which a large block checks in constant
-    /// time without hashing.
-    taken: [Vec<bool>; 3],
-    /// Below each, no place is free: on the top side, the left side, the right side, and both of the last two.
+    /// The places taken, by side (top, left, right, bottom), each from 1: a flag per place, which a large block checks in
+    /// constant time without hashing.
+    taken: [Vec<bool>; 4],
+    /// Below each, no place is free: on the top side, the left side, the right side, the bottom side, and both the left
+    /// and the right.
     from_top: u32,
     from_left: u32,
     from_right: u32,
+    from_bottom: u32,
     from_both: u32,
 }
 
@@ -528,6 +532,7 @@ fn side_index(side: BlockSide) -> usize {
         BlockSide::Top => 0,
         BlockSide::Left => 1,
         BlockSide::Right => 2,
+        BlockSide::Bottom => 3,
     }
 }
 
@@ -546,7 +551,7 @@ impl Free {
     /// The places taken, by side and place.
     fn held(&self) -> Vec<(BlockSide, u32)> {
         let mut held = Vec::new();
-        for side in [BlockSide::Top, BlockSide::Left, BlockSide::Right] {
+        for side in BlockSide::ALL {
             let flags = self.taken.get(side_index(side)).map_or(&[][..], Vec::as_slice);
             held.extend(
                 flags.iter().enumerate().filter(|(_, taken)| **taken).filter_map(|(place, _)| u32::try_from(place).ok()).map(|place| (side, place)),
@@ -556,7 +561,7 @@ impl Free {
     }
 
     fn count(&self, side: BlockSide) -> u32 {
-        if side == BlockSide::Top { self.top } else { self.left }
+        if side.horizontal() { self.top } else { self.left }
     }
 
     fn is_free(&self, side: BlockSide, place: u32) -> bool {
@@ -575,6 +580,7 @@ impl Free {
             BlockSide::Top => self.from_top,
             BlockSide::Left => self.from_left,
             BlockSide::Right => self.from_right,
+            BlockSide::Bottom => self.from_bottom,
         };
         while place <= self.count(side) && !self.is_free(side, place) {
             place += 1;
@@ -583,6 +589,7 @@ impl Free {
             BlockSide::Top => self.from_top = place,
             BlockSide::Left => self.from_left = place,
             BlockSide::Right => self.from_right = place,
+            BlockSide::Bottom => self.from_bottom = place,
         }
         (place <= self.count(side)).then_some(place)
     }
@@ -622,8 +629,8 @@ impl<T: Slot> Terminals<'_, T> {
     fn attempt(&self, top: u32, left: u32) -> Option<Places> {
         let (block, node_inputs, node_outputs, lines) = (self.block, self.inputs, self.outputs, self.lines);
         let flags = |count: u32| vec![false; count as usize + 1];
-        let taken = [flags(top), flags(left), flags(left)];
-        let mut free = Free { top, left, taken, from_top: 1, from_left: 1, from_right: 1, from_both: 1 };
+        let taken = [flags(top), flags(left), flags(left), flags(top)];
+        let mut free = Free { top, left, taken, from_top: 1, from_left: 1, from_right: 1, from_bottom: 1, from_both: 1 };
         let mut inputs: Vec<Option<(BlockSide, u32)>> = vec![None; node_inputs.len()];
         let mut outputs: Vec<Option<(BlockSide, u32)>> = vec![None; node_outputs.len()];
         // The lines of the section, in order: one that the block cannot hold now leaves its terminal to the defaults.

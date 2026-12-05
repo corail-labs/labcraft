@@ -594,8 +594,9 @@ has one text:
 - **Items of `terminals`** (M1): `top`, then `left`, then the lines of the terminals in signature order, the inputs
   then the outputs (a line that names no terminal after them, in written order), then `band`, `color`, `fill` and
   `stroke`.
-- **Items of `outline`** (M1): `template` or `path`, then the pieces of the `top`, `left` and `right` sides, in that
-  order, as in `terminals`; each item on one line, a piece with one space inside its braces (`right terminal { path (0, -2) (8, -2) (8, 2) (0, 2) }`).
+- **Items of `outline`** (M1): `template` or `path`, then the pieces of the `top`, `left`, `right` and `bottom`
+  sides, in that order; each item on one line, a piece with one space inside its braces
+  (`right terminal { path (0, -2) (8, -2) (8, 2) (0, 2) }`).
 - **Items of `icon`** keep their written order: a shape is drawn over the ones before it.
 - **An empty `panel`, `layout`, `terminals` or `outline` section**, with neither an item nor a comment, is removed.
 - **Comments**: `//` and `///` are followed by at least one space, or by nothing when the comment
@@ -1681,41 +1682,45 @@ terminals {
   join by a straight wire. The pitch is a constant of the notation, never a value of the style, since the section
   counts in places. `top N` gives the top side `N` places and the block a width of (N + 1) × 8; `left N` gives the
   left side `N` places and the block a height of (N + 1) × 8 (`top 5`, `left 3`: 48 × 32). The right side has as
-  many places as the left; the bottom side has none. A place is counted from 1, from the top on the left and right
-  sides, from the left on the top side. A size is between 1 and 64 on the top side, and between 0 and 64 on
-  the left *(proposed)*: `top 1` leaves the top side only the place of `after:`, and `left 0` gives the left and right
-  sides no place, for a block whose terminals are all on its top side (`top 5`, `left 0`: 48 × 8), which grows as any
-  other when a terminal has no place; a block is 16 × 8 at the least. The center of a small block, and its band, fit
+  many places as the left, and the bottom side as many as the top: there is no `bottom N` line (#254). A place is
+  counted from 1, from the top on the left and right sides, from the left on the top and bottom sides. A size is
+  between 1 and 64 on the top side, and between 0 and 64 on the left *(proposed)*: `top 1` leaves the top side only
+  the place of `after:`, and `left 0` gives the left and right sides no place, for a block whose terminals are all on
+  its top and bottom sides (`top 5`, `left 0`: 48 × 8), which grows as any other when a terminal has no place; a block
+  is 16 × 8 at the least. The center of a small block, and its band, fit
   as visual notation 3.2 says, and whether a small block still reads is the choice of its author, as for an outline
   (11.4). A size outside its range is drawn at the nearest bound. Without `top`, the top
   side has the places of the width that visual notation 3.2 gives, rounded down (4 in a block of 40); without `left`, the left and right sides have the places that their terminals need (3.2).
 - **The first place of the top side is kept for `after:`** (R-15), which any call can wire and which visual notation
-  3.2 draws there.
+  3.2 draws there. The first place of the bottom side is free.
 - **A line per terminal that leaves its default place**: a side, a place and the terminal (`left middle x`). The
   place is a number, `last` (the last place of the side) or `middle` (the place in the middle of the side). Any
-  terminal can go on any of the three sides: an input on the right, or an output on the left or the top, carries a
-  mark of direction (visual notation 3.2). The terminal is named as in `layout` (11): by its name, or by `input x` or
-  `output x` when `x` is both an input and an output (`err`, a pass-through pair, R-2). The name alone then means the
-  input on `left` or `top` and the output on `right`, and the pair moves together, its other terminal to the same
-  place of the facing side (`right 2 err` puts both on place 2), unless a line names each of its two terminals or the
-  side is the top one. `input` or `output` may name any terminal; `fmt` keeps it only where the name alone would
-  mean the other one.
+  terminal can go on any of the four sides: an input on the right or the bottom, or an output on the left or the
+  top, carries a mark of direction (visual notation 3.2). The terminal is named as in `layout` (11): by its name, or
+  by `input x` or `output x` when `x` is both an input and an output (`err`, a pass-through pair, R-2). The name
+  alone then means the input on `left` or `top` and the output on `right` or `bottom`, and the pair moves together,
+  its other terminal to the same place of the facing side (`right 2 err` puts both on place 2), unless a line names
+  each of its two terminals or the side is the top or the bottom one: `bottom 3 err` moves the output alone, and the
+  input keeps its place; with `top 3 err` too, the error chain runs down the block (#254). `input` or `output` may
+  name any terminal; `fmt` keeps it only where the name alone would mean the other one.
 - **The author writes only what differs.** The lines are placed first. Then each terminal that no line names takes
   its default side, inputs on the left and outputs on the right, in signature order, on the first place that no line
   took, from the top: a pass-through pair on one place, the `err` pair on the last place of the left and right sides
   (a value of a variadic parameter is never its input, visual notation 3.1),
-  an optional input on the top side when the left side is full. Without a section, the block is drawn as visual
-  notation 3.2 says, unless the function gives it an outline (11.4).
+  an optional input on the top side when the left side is full. No terminal goes to the bottom side by default: only
+  a line puts one there, so a section without a `bottom` line draws the block as before (#254). Without a section,
+  the block is drawn as visual notation 3.2 says, unless the function gives it an outline (11.4).
 - **The middle is always a place.** A side that holds a terminal on `middle` has an odd number of places: `left 4`
-  then gives 5. So the middle never falls between two places, off the grid.
+  then gives 5. So the middle never falls between two places, off the grid. The top and the bottom side share their
+  number, as the left and the right do: `bottom middle x` with `top 4` gives both sides 5.
 - **A block grows only down.** When its places do not hold its terminals, the left and right sides grow by two
-  places; the top side never changes. A variadic parameter takes a place per value that a call gives, from its own
-  place, skipping the places that lines took, and the terminals placed by default after it move down along. `middle`
-  and `last` are counted on the grown side, so they follow it: the single input of a funnel stays in the middle. A
-  line that gives a number keeps its place. A side with `middle` keeps an odd number of places. The block has the
-  size of the section at every call, with that exception (N-6) and the width of `core.with_unit` and `core.unitless`,
-  which their unit gives (visual notation 3.2). A variadic parameter on the top side is a
-  warning, and goes back to the left.
+  places; the top and the bottom side never change. A variadic parameter takes a place per value that a call gives, from
+  its own place, skipping the places that lines took, and the terminals placed by default after it move down along.
+  `middle` and `last` are counted on the grown side, so they follow it: the single input of a funnel stays in the
+  middle. A line that gives a number keeps its place. A side with `middle` keeps an odd number of places. The block has
+  the size of the section at every call, with that exception (N-6) and the width of `core.with_unit` and
+  `core.unitless`, which their unit gives (visual notation 3.2). A variadic parameter on the top or the bottom
+  side is a warning, and goes back to the left.
 - **`band hidden`, `band inside` or `band above`** sets the band of this function, when it differs from the mask of
   its library (11.3); `inside` is the default (visual notation 3.2). A block with a top side, one whose section puts a
   terminal there (an `after:` does not count), draws a band `above` inside, so that the terminals of that side stay on
@@ -1749,8 +1754,8 @@ terminals {
 - **Reading by an agent**: like `layout` and `icon`, the section says nothing about running; the CLI and the MCP
   server leave it out by default, and an agent writes it only on request. In the editor, a terminal of a call moved
   to a place writes the line in the file of the function called (visual notation 2.4).
-- `top`, `left`, `right`, `last`, `middle`, `input`, `output`, `band`, `hidden`, `inside`, `above`, `color`, `fill`
-  and `stroke` mean something only in the section, and stay names everywhere else (14.1).
+- `top`, `left`, `right`, `bottom`, `last`, `middle`, `input`, `output`, `band`, `hidden`, `inside`, `above`,
+  `color`, `fill` and `stroke` mean something only in the section, and stay names everywhere else (14.1).
 
 ### 11.3 Library mask (`[mask]` of the manifest, M1)
 
@@ -1824,23 +1829,24 @@ outline {
 
 - **The body.** `path` and its corners, at least three, joined in their order and closed from the last to the first.
   Each coordinate is an integer, `w` or `h` (the width and the height of the block, 11.2), or the name of a terminal
-  (its place: its height on the left or right side, its distance from the left on the top side), each with an optional
-  `+ N` or `- N`. There is no other arithmetic: the outline follows the block as it grows, and a middle is a place
-  (`middle`, 11.2) that a terminal anchors, never `h/2`. Every integer is between 0 and 1,024 *(proposed)*, written
-  in plain decimal, as in `layout` (5.2): `1_6` becomes `16`, `x + 0` becomes `x`. `round N` after a corner rounds
-  that corner with an arc of radius `N`, 1 to 16, reduced to half of the shorter of its two edges, as the radius of a
-  `rect` (11.1).
+  (its place: its height on the left or right side, its distance from the left on the top or bottom side), each with an
+  optional `+ N` or `- N`. There is no other arithmetic: the outline follows the block as it grows, and a middle is a
+  place (`middle`, 11.2) that a terminal anchors, never `h/2`. Every integer is between 0 and 1,024 *(proposed)*,
+  written in plain decimal, as in `layout` (5.2): `1_6` becomes `16`, `x + 0` becomes `x`. `round N` after a corner
+  rounds that corner with an arc of radius `N`, 1 to 16, reduced to half of the shorter of its two edges, as the radius
+  of a `rect` (11.1).
 - **Anchors.** `w` and `h` always mean the size: a terminal named `w` or `h` is not an anchor. A terminal is named as
   in a line of `terminals` (11.2), but by its name alone, which means the input when the name is both an input and an
-  output. A terminal of the left or right side anchors a second coordinate (a height), one of the top side a first
-  one. A variadic parameter is not an anchor: its places change from call to call, and a piece follows them. The
+  output. A terminal of the left or right side anchors a second coordinate (a height), one of the top or bottom side a
+  first one. A variadic parameter is not an anchor: its places change from call to call, and a piece follows them. The
   output of a pair split across two sides is not an anchor either: the input stands for the pair.
-- **Pieces.** `left terminal { path … }`, and the same for `right` and `top`, at most one for each side: a piece drawn
-  once and repeated at each terminal of that side, wherever 11.2 places it, so that a variadic parameter gets one per
-  value with nothing more written. It sits on the straight edge of the body that its place crosses outermost on that
-  side: a vertical edge for the left and right sides, a horizontal one for the top. Its points are counted from the
-  point where the place meets that edge: the first coordinate outward (inward below 0), from -8 to 8; the second along
-  the edge, from -4 to 4, from the top on the left and right sides, from the left on the top side. Its first and last
+- **Pieces.** `left terminal { path … }`, and the same for `right`, `top` and `bottom`, at most one for each side: a
+  piece drawn once and repeated at each terminal of that side, wherever 11.2 places it, so that a variadic parameter
+  gets one per value with nothing more written. It sits on the straight edge of the body that its place crosses
+  outermost on that side: a vertical edge for the left and right sides, a horizontal one for the top and the bottom. Its
+  points are counted from the point where the place meets that edge: the first coordinate outward (inward below 0), from
+  -8 to 8; the second along the edge, from -4 to 4, from the top on the left and right sides, from the left on the top
+  and bottom sides. Its first and last
   points are on the edge (0 outward), at least three in all, and its second coordinate never decreases, so that it
   stays in the row of its place. The piece is spliced into the body: its points replace that stretch of the edge, so
   the outline is the body with its pieces. A place without a terminal keeps the straight edge. The `after:` terminal
@@ -1892,7 +1898,7 @@ outline {
   `terminals` (11.2), the CLI and the MCP server leave the section out by default, and an agent writes it only on
   request.
 - `outline` starts the section, and `path`, `round`, `template` and `terminal` mean something only in it, with the
-  `top`, `left` and `right` of 11.2 (14.1).
+  `top`, `left`, `right` and `bottom` of 11.2 (14.1).
 
 ### 11.5 The places of the panel (0.6.0)
 
@@ -2259,12 +2265,12 @@ Contextual words, reserved only where the syntax expects them and ordinary ident
 - `rect`, `circle`, `line`, `path`, `text`, `at`, `radius`, `size`, `width`, `fill`, `accent`: an `icon` item;
 - `terminals`: the start of a section, after the declaration (M1, 11.2). It came after the first release, so it is
   contextual, unlike `panel`, `layout` and `icon` (above);
-- `top`, `left`, `right`, `last`, `middle`, `input`, `output`, `band`, `hidden`, `inside`, `above`, `color`, `fill`,
-  `stroke`: a `terminals` item;
+- `top`, `left`, `right`, `bottom`, `last`, `middle`, `input`, `output`, `band`, `hidden`, `inside`, `above`, `color`,
+  `fill`, `stroke`: a `terminals` item;
 - `outline`: the start of a section, after the declaration and the sections before it (M1, 11.4), contextual for the
   same reason;
-- `path`, `round`, `template`, `terminal`, `top`, `left`, `right`: an `outline` item. `w` and `h` are names, which an
-  `outline` coordinate reads as the size of the block (11.4).
+- `path`, `round`, `template`, `terminal`, `top`, `left`, `right`, `bottom`: an `outline` item. `w` and `h` are names,
+  which an `outline` coordinate reads as the size of the block (11.4).
 
 **New words.** From the first release of LabCraft, a version published with its program, a structure or
 a declaration that comes later takes a contextual word wherever its place allows one, so that a program
@@ -2434,7 +2440,7 @@ point          = "(" number "," number ")" ;
 
 terminals_section = "terminals" "{" { terminals_item } "}" ;        (* M1, 11.2 *)
 terminals_item = ( "top" | "left" ) INT                  (* the number of places of a side *)
-               | ( "top" | "left" | "right" ) place [ "input" | "output" ] IDENT
+               | ( "top" | "left" | "right" | "bottom" ) place [ "input" | "output" ] IDENT
                                                          (* a terminal on a place *)
                | "band" ( "hidden" | "inside" | "above" )
                | ( "color" | "fill" | "stroke" ) STRING ;  (* "#RRGGBB", 11.2 *)
@@ -2442,7 +2448,7 @@ place          = INT | "last" | "middle" ;
 
 outline_section = "outline" "{" { outline_item } "}" ;           (* M1, 11.4 *)
 outline_item   = "path" corner corner corner { corner }  (* the body, closed *)
-               | ( "top" | "left" | "right" ) "terminal" "{" "path" offset offset offset { offset } "}"
+               | ( "top" | "left" | "right" | "bottom" ) "terminal" "{" "path" offset offset offset { offset } "}"
                                                          (* a piece at each terminal of a side *)
                | "template" IDENT ;                      (* d, primitive or block *)
 corner         = "(" coordinate "," coordinate ")" [ "round" INT ] ;

@@ -264,7 +264,7 @@ fn piece_refused(points: &[(i64, i64)]) -> Option<String> {
 }
 
 /// A terminal of the block at the size it takes: its side, its place (a height on the left and the right, a distance
-/// from the left on the top), its name, and whether it anchors a coordinate (a variadic parameter does not).
+/// from the left on the top and the bottom), its name, and whether it anchors a coordinate (a variadic parameter does not).
 #[derive(Clone, Copy, Debug)]
 pub struct At<'t> {
     pub side: BlockSide,
@@ -291,7 +291,7 @@ impl<'t> Frame<'t> {
         for (output, list, at) in [(false, inputs, &places.inputs), (true, outputs, &places.outputs)] {
             for (terminal, place) in list.iter().zip(at) {
                 let (x, y) = places.at(*place);
-                let along = if place.0 == BlockSide::Top { x } else { y };
+                let along = if place.0.horizontal() { x } else { y };
                 terminals.push(At { side: place.0, along, name: terminal.name(), output, anchor: terminal.anchor() });
             }
         }
@@ -300,7 +300,7 @@ impl<'t> Frame<'t> {
 }
 
 /// An outline drawn at one size: its points, closed, where each terminal of the frame starts, and how far it reaches
-/// outside the box on the left, the right and the top.
+/// outside the box on the left, the right, the top and the bottom.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Drawn {
     pub points: Vec<(i64, i64)>,
@@ -308,6 +308,7 @@ pub struct Drawn {
     pub left: i64,
     pub right: i64,
     pub top: i64,
+    pub bottom: i64,
 }
 
 /// The outline at the size of `frame`: `None` for the ordinary block, the problems of the guards that it breaks there.
@@ -378,6 +379,7 @@ pub fn draw(read: &Read, frame: &Frame<'_>) -> Result<Option<Drawn>, Vec<Problem
                     BlockSide::Left => (level - out, terminal.along + along),
                     BlockSide::Right => (level + out, terminal.along + along),
                     BlockSide::Top => (terminal.along + along, level - out),
+                    BlockSide::Bottom => (terminal.along + along, level + out),
                 })
                 .collect();
             if let Some(list) = spliced.get_mut(edge) {
@@ -436,7 +438,7 @@ pub fn draw(read: &Read, frame: &Frame<'_>) -> Result<Option<Drawn>, Vec<Problem
     let columns_of_body = Buckets::new(&body_segments, |(a, b)| (a.0.min(b.0), a.0.max(b.0)), w);
     // The pieces of the left and the right sides by row, for the piece that faces each.
     let rows: HashMap<(BlockSide, i64), usize> =
-        order.iter().enumerate().filter(|(_, entry)| entry.4 != BlockSide::Top).map(|(at, entry)| ((entry.4, entry.5), at)).collect();
+        order.iter().enumerate().filter(|(_, entry)| !entry.4.horizontal()).map(|(at, entry)| ((entry.4, entry.5), at)).collect();
     let (mut own, mut others): (Vec<Segment>, Vec<Segment>) = (Vec::new(), Vec::new());
     for (at, &(piece, start, end, host, side, along)) in order.iter().enumerate() {
         // Its own segments, from its first point to its last: what joins it to the edge lies on the edge.
@@ -447,8 +449,8 @@ pub fn draw(read: &Read, frame: &Frame<'_>) -> Result<Option<Drawn>, Vec<Problem
         others.clear();
         // The body near it, when the piece reaches into its box at all.
         if near(&body_box) {
-            let buckets = if side == BlockSide::Top { &columns_of_body } else { &rows_of_body };
-            let (from, to) = if side == BlockSide::Top { (low.0, high.0) } else { (low.1, high.1) };
+            let buckets = if side.horizontal() { &columns_of_body } else { &rows_of_body };
+            let (from, to) = if side.horizontal() { (low.0, high.0) } else { (low.1, high.1) };
             others.extend(
                 buckets
                     .near(from, to)
@@ -477,7 +479,7 @@ pub fn draw(read: &Read, frame: &Frame<'_>) -> Result<Option<Drawn>, Vec<Problem
             }
             // On a side without a piece, the body near its place: a piece sits on its own side.
             None => {
-                let buckets = if terminal.side == BlockSide::Top { &columns_of_body } else { &rows_of_body };
+                let buckets = if terminal.side.horizontal() { &columns_of_body } else { &rows_of_body };
                 outermost(
                     buckets.near(terminal.along, terminal.along).filter_map(|index| body_segments.get(index).copied()),
                     terminal.side,
@@ -489,6 +491,7 @@ pub fn draw(read: &Read, frame: &Frame<'_>) -> Result<Option<Drawn>, Vec<Problem
             BlockSide::Left => found.0 <= INSIDE,
             BlockSide::Right => found.0 >= w - INSIDE,
             BlockSide::Top => found.1 <= INSIDE,
+            BlockSide::Bottom => found.1 >= h - INSIDE,
         };
         match found.filter(|found| inside(*found)) {
             Some(found) => starts.push(found),
@@ -507,7 +510,7 @@ pub fn draw(read: &Read, frame: &Frame<'_>) -> Result<Option<Drawn>, Vec<Problem
     let (low, high) = outline
         .iter()
         .fold(((0, 0), (w, h)), |(low, high), point| ((low.0.min(point.0), low.1.min(point.1)), (high.0.max(point.0), high.1.max(point.1))));
-    Ok(Some(Drawn { left: -low.0, right: high.0 - w, top: -low.1, points: outline, starts }))
+    Ok(Some(Drawn { left: -low.0, right: high.0 - w, top: -low.1, bottom: high.1 - h, points: outline, starts }))
 }
 
 /// Where the outline crosses the place `along` of `side`, outermost: for the `after:` terminal, which starts there
@@ -564,7 +567,7 @@ struct Splice {
 /// Two pieces in a row overlap when the first ends past where the second starts, in the direction of their edge.
 fn overlaps(a: &Splice, b: &Splice, forward: bool) -> bool {
     let reach = |splice: &Splice, last: bool| {
-        let along = splice.points.iter().map(|point| if splice.side == BlockSide::Top { point.0 } else { point.1 });
+        let along = splice.points.iter().map(|point| if splice.side.horizontal() { point.0 } else { point.1 });
         if last == forward { along.max() } else { along.min() }
     };
     match (reach(a, true), reach(b, false)) {
@@ -585,8 +588,8 @@ fn push(outline: &mut Vec<(i64, i64)>, point: (i64, i64)) {
     }
 }
 
-/// A coordinate at the size of `frame`: an anchor of the left or the right side gives a height, of the top a distance
-/// from the left, so a terminal anchors only the coordinate of its side (`axis`: `Top` for the first, `Left` for the
+/// A coordinate at the size of `frame`: an anchor of the left or the right side gives a height, of the top or the bottom
+/// a distance from the left, so a terminal anchors only the coordinate of its side (`axis`: `Top` for the first, `Left` for the
 /// second).
 fn resolve(coordinate: &Length, frame: &Frame<'_>, axis: BlockSide) -> Result<i64, String> {
     let base = match &coordinate.base {
@@ -598,13 +601,13 @@ fn resolve(coordinate: &Length, frame: &Frame<'_>, axis: BlockSide) -> Result<i6
             let found = frame
                 .terminals
                 .iter()
-                .filter(|terminal| terminal.name == name && terminal.anchor && (terminal.side == BlockSide::Top) == (axis == BlockSide::Top))
+                .filter(|terminal| terminal.name == name && terminal.anchor && terminal.side.horizontal() == axis.horizontal())
                 .min_by_key(|terminal| terminal.output);
             match found {
                 Some(terminal) => terminal.along,
                 None => {
-                    let which = if axis == BlockSide::Top {
-                        "the top side, for a first coordinate"
+                    let which = if axis.horizontal() {
+                        "the top or the bottom side, for a first coordinate"
                     } else {
                         "the left or the right side, for a second coordinate"
                     };
@@ -660,7 +663,7 @@ impl Edge {
 fn host(edges: &[Edge], facing: &[bool], side: BlockSide, along: i64) -> Option<usize> {
     let mut best: Option<(usize, i64)> = None;
     for (index, edge) in edges.iter().enumerate() {
-        let fits = if side == BlockSide::Top { edge.horizontal() } else { edge.vertical() };
+        let fits = if side.horizontal() { edge.horizontal() } else { edge.vertical() };
         let (low, high) = edge.span();
         if !fits || along < low || along > high || !facing.get(index).copied().unwrap_or(false) {
             continue;
@@ -669,7 +672,7 @@ fn host(edges: &[Edge], facing: &[bool], side: BlockSide, along: i64) -> Option<
         let better = match (best, side) {
             (None, _) => true,
             (Some((_, other)), BlockSide::Left | BlockSide::Top) => level < other,
-            (Some((_, other)), BlockSide::Right) => level > other,
+            (Some((_, other)), BlockSide::Right | BlockSide::Bottom) => level > other,
         };
         if better {
             best = Some((index, level));
@@ -683,7 +686,7 @@ fn host(edges: &[Edge], facing: &[bool], side: BlockSide, along: i64) -> Option<
 /// Whether the body lies on the inner side of an edge for `side`: a point just outside its middle, towards `side`, is
 /// outside the body.
 fn faces(edge: &Edge, body: &[Point], side: BlockSide) -> bool {
-    let fits = if side == BlockSide::Top { edge.horizontal() } else { edge.vertical() };
+    let fits = if side.horizontal() { edge.horizontal() } else { edge.vertical() };
     if !fits {
         return false;
     }
@@ -695,6 +698,7 @@ fn faces(edge: &Edge, body: &[Point], side: BlockSide) -> bool {
         BlockSide::Left => (level - 1, middle),
         BlockSide::Right => (level + 1, middle),
         BlockSide::Top => (middle, level - 1),
+        BlockSide::Bottom => (middle, level + 1),
     };
     !inside_doubled(body, beside)
 }
@@ -894,13 +898,14 @@ fn overlap_beyond_point(first: Segment, second: Segment) -> bool {
 }
 
 /// The outermost point where segments meet the place `along` of `side`: the least x on a line across the block at that
-/// height for the left side, the greatest for the right, the least y on a line down at that distance for the top.
+/// height for the left side, the greatest for the right, the least y on a line down at that distance for the top, the
+/// greatest for the bottom.
 fn outermost(segments: impl Iterator<Item = Segment>, side: BlockSide, along: i64) -> Option<(i64, i64)> {
     let mut best: Option<(i64, i64)> = None;
     for (a, b) in segments {
-        // Across: along y for the left and the right sides, along x for the top.
+        // Across: along y for the left and the right sides, along x for the top and the bottom.
         let (a_along, a_across, b_along, b_across) = match side {
-            BlockSide::Top => (a.0, a.1, b.0, b.1),
+            BlockSide::Top | BlockSide::Bottom => (a.0, a.1, b.0, b.1),
             BlockSide::Left | BlockSide::Right => (a.1, a.0, b.1, b.0),
         };
         if along < a_along.min(b_along) || along > a_along.max(b_along) {
@@ -919,9 +924,10 @@ fn outermost(segments: impl Iterator<Item = Segment>, side: BlockSide, along: i6
                 (Some(found), BlockSide::Left) => across < found.0,
                 (Some(found), BlockSide::Right) => across > found.0,
                 (Some(found), BlockSide::Top) => across < found.1,
+                (Some(found), BlockSide::Bottom) => across > found.1,
             };
             if better {
-                best = Some(if side == BlockSide::Top { (along, across) } else { (across, along) });
+                best = Some(if side.horizontal() { (along, across) } else { (across, along) });
             }
         }
     }

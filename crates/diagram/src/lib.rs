@@ -1496,6 +1496,8 @@ fn wire_groups(
     for &node in &of.nodes {
         let (Some(Some(at)), Some(found)) = (placement.nodes.get(node), sized.get(node)) else { continue };
         obstacles.rect(at.x - found.left, at.y - found.above, at.x + found.width + found.right, at.y + found.height + found.below);
+        // And the block itself: the lanes of its bottom side run inside what the node reserves, under it (#254).
+        obstacles.rect(at.x, at.y, at.x + found.width, at.y + found.height);
         // The terminals of the frames of a structure reach past its edges.
         for &inner in graph.nodes.get(node).map_or(&[][..], |found| &found.bodies[..]) {
             if let (Some(inner_of), Some(frame)) = (graph.bodies.get(inner), placement.frames.get(inner)) {

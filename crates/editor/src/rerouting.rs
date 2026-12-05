@@ -66,10 +66,10 @@ impl Rerouting {
         let path = &wire.readers.get(reader)?.1;
         let (a, b) = (*path.get(segment)?, *path.get(segment + 1)?);
         let vertical = a.0 == b.0;
-        // The last vertical into a terminal on the top edge has nowhere to go, nor the horizontal at the height it is
-        // reached from, which the drawing keeps.
-        let into_top = matches!((path.len().checked_sub(2).and_then(|at| path.get(at)), path.last()), (Some(a), Some(b)) if a.0 == b.0);
-        if into_top && segment + 3 >= path.len() {
+        // The last vertical into a terminal on the top or the bottom edge has nowhere to go, nor the horizontal at the
+        // height it is reached from, which the drawing keeps.
+        let into_edge = matches!((path.len().checked_sub(2).and_then(|at| path.get(at)), path.last()), (Some(a), Some(b)) if a.0 == b.0);
+        if into_edge && segment + 3 >= path.len() {
             return None;
         }
         Some(Rerouting { group, reader, segment, vertical, from: at, by: 0, state: State::Dragging, asked_at: None })

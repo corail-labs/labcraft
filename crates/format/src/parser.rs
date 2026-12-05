@@ -2076,7 +2076,7 @@ impl<'a> Parser<'a, '_> {
         let (before, start) = self.section_start()?;
         self.bump();
         self.open_section()?;
-        let (items, end) = self.section_items("`top`, `left`, `right`, `band`, `color`, `fill`, `stroke` or `}`", Self::terminals_item)?;
+        let (items, end) = self.section_items("`top`, `left`, `right`, `bottom`, `band`, `color`, `fill`, `stroke` or `}`", Self::terminals_item)?;
         self.bump();
         let id = self.place(start);
         let comments = self.end_item(before)?;
@@ -2115,7 +2115,7 @@ impl<'a> Parser<'a, '_> {
                 _ => None,
             };
             let Some(side) = word.and_then(|word| BlockSide::from_word(self.resolve(word))) else {
-                return Err(self.unexpected("`top`, `left`, `right`, `band`, `color`, `fill` or `stroke`"));
+                return Err(self.unexpected("`top`, `left`, `right`, `bottom`, `band`, `color`, `fill` or `stroke`"));
             };
             self.bump();
             let place = match self.peek_kind()? {
@@ -2128,8 +2128,9 @@ impl<'a> Parser<'a, '_> {
                 _ => return Err(self.unexpected("a number of places, a place (a number, `last` or `middle`)")),
             };
             match (place, self.peek_kind()?) {
-                // `top 5`, `left 3`: the size of a side; the right side has as many places as the left.
-                (BlockPlace::Number(places), next) if side != BlockSide::Right && !matches!(next, Some(T::Name(_))) => {
+                // `top 5`, `left 3`: the size of a side; the right side has as many places as the left, the bottom
+                // side as the top (#254).
+                (BlockPlace::Number(places), next) if matches!(side, BlockSide::Top | BlockSide::Left) && !matches!(next, Some(T::Name(_))) => {
                     TerminalsKind::Size { side, places }
                 }
                 _ => {
@@ -2159,7 +2160,7 @@ impl<'a> Parser<'a, '_> {
         let (before, start) = self.section_start()?;
         self.bump();
         self.open_section()?;
-        let (items, end) = self.section_items("`path`, `template`, `top`, `left`, `right` or `}`", Self::outline_item)?;
+        let (items, end) = self.section_items("`path`, `template`, `top`, `left`, `right`, `bottom` or `}`", Self::outline_item)?;
         self.bump();
         let id = self.place(start);
         let comments = self.end_item(before)?;
@@ -2184,7 +2185,7 @@ impl<'a> Parser<'a, '_> {
                 _ => None,
             };
             let Some(side) = word.and_then(|word| BlockSide::from_word(self.resolve(word))) else {
-                return Err(self.unexpected("`path`, `template`, `top`, `left` or `right`"));
+                return Err(self.unexpected("`path`, `template`, `top`, `left`, `right` or `bottom`"));
             };
             self.bump();
             if !self.eat_word("terminal")? {

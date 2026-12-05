@@ -2915,6 +2915,161 @@ terminals {
     assert!(sized.above >= 4 * gap, "{}", sized.above);
 }
 
+// The bottom side (spec 11.2, notation 3.2, #254). Worked out by hand: `g(x) -> (n)` is 40 × 40 with 4 places on each
+// side; `h(a, err) -> (n, err)` has `a` and `n` on place 1 (8) and the `err` pair on the last place, 4 (32).
+
+/// The chevrons of a block, in `ink.muted`: the marks of direction (notation 3.2).
+fn chevrons(sized: &crate::size::Sized) -> Vec<Vec<(i64, i64)>> {
+    sized
+        .shapes
+        .iter()
+        .filter_map(|shape| match shape {
+            Shape::Poly { points, closed: false, paint } if paint.stroke_token() == Some("ink.muted") => Some(points.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_terminal_moved_to_the_bottom_is_drawn_there() {
+    // `bottom 3 x`: 3 × 8 = 24 from the left, on the bottom edge, 40 down.
+    let sized = g_sized("\nterminals {\n    bottom 3 x\n}\n");
+    assert_eq!((sized.inputs, sized.outputs), (vec![(2400, 4000)], vec![(4000, 800)]));
+    assert!(!sized.top_side);
+    // Place 1 of the bottom side is free: 8 from the left. `top 5` gives the bottom 5 places: the last is 40.
+    assert_eq!(g_sized("\nterminals {\n    bottom 1 x\n}\n").inputs, [(800, 4000)]);
+    assert_eq!(g_sized("\nterminals {\n    top 5\n    bottom last x\n}\n").inputs, [(4000, 4000)]);
+    // An output on the bottom.
+    assert_eq!(g_sized("\nterminals {\n    bottom 2 n\n}\n").outputs, [(1600, 4000)]);
+}
+
+#[test]
+fn a_pair_named_alone_on_the_bottom_moves_its_output_alone() {
+    // `bottom 3 err`: the output on the bottom, 24; the input keeps the last place of the left side, 32.
+    let sized = h_sized("\nterminals {\n    bottom 3 err\n}\n");
+    assert_eq!(sized.inputs, [(0, 800), (0, 3200)]);
+    assert_eq!(sized.outputs, [(4000, 800), (2400, 4000)]);
+    // With `top 3 err` too, and `left 1`: 40 × 16, the error chain runs down the block, `a` and `n` on the one place.
+    let sized = h_sized("\nterminals {\n    left 1\n    top 3 err\n    bottom 3 err\n}\n");
+    assert_eq!((sized.width, sized.height), (4000, 1600));
+    assert_eq!(sized.inputs, [(0, 800), (2400, 0)]);
+    assert_eq!(sized.outputs, [(4000, 800), (2400, 1600)]);
+}
+
+#[test]
+fn an_input_on_the_bottom_carries_a_mark_and_an_output_none() {
+    // The mark points up into the block, 4 outside the terminal: its tip 3 + 4 - 1.5 = 5.5 below the edge.
+    let input = chevrons(&g_sized("\nterminals {\n    bottom 3 x\n}\n"));
+    assert_eq!(input, [vec![(2150, 4850), (2400, 4550), (2650, 4850)]]);
+    assert!(chevrons(&g_sized("\nterminals {\n    bottom 3 n\n}\n")).is_empty());
+}
+
+#[test]
+fn the_label_of_a_block_with_a_bottom_side_goes_above_it_or_below_its_lanes() {
+    let label = |sized: &crate::size::Sized| {
+        sized
+            .shapes
+            .iter()
+            .find_map(|shape| match shape {
+                Shape::Text { x, y, runs, .. } if runs.iter().any(|run| run.text == "#lab:") => Some((*x, *y)),
+                _ => None,
+            })
+            .unwrap()
+    };
+    // The bottom side alone: above, as a block without a section.
+    let bottom = block_sized(G, "#lab: r = g(v)", "\nterminals {\n    bottom 3 x\n}\n");
+    let plain = block_sized(G, "#lab: r = g(v)", "");
+    assert!(label(&bottom).1 < 0, "{:?}", label(&bottom));
+    assert_eq!(label(&bottom), label(&plain));
+    // Both sides: below, as with a top side alone, 4 under the lane of `err` on the bottom: the block 16 high, the lane
+    // one wire gap under it, the label's line centred 4 under that, its baseline half a cap height below its middle.
+    let both = block_sized(H, "#lab: r, e2 = h(v, err: e)", "\nterminals {\n    left 1\n    top 3 err\n    bottom 3 err\n}\n");
+    let (gap, size) = (crate::style::wire_gap(), crate::size::medium());
+    let line = crate::size::line_height(size);
+    let cap = labcraft_types::text::scale(u64::from(labcraft_types::text::CAP_HEIGHT), size).unwrap();
+    assert_eq!(label(&both), (0, 1600 + gap + 400 + line / 2 + (cap + 1) / 2));
+    assert_eq!(both.below, gap + 400 + line);
+    // The lane of `err` stays one wire gap under the block, above the label: its wire never crosses it (notation 2.2).
+    assert_eq!(both.lanes.1[1], Some((labcraft_graph::BlockSide::Bottom, 0, 0)));
+    assert_eq!(both.lane_level(labcraft_graph::BlockSide::Bottom, 0, 0), 1600 + gap);
+}
+
+#[test]
+fn a_wire_to_the_bottom_side_has_its_lane_below_the_block() {
+    use labcraft_graph::BlockSide::Bottom;
+    let gap = crate::style::wire_gap();
+    // `x` is wired: one lane below, the first; the node reserves it under the block.
+    let sized = g_sized("\nterminals {\n    bottom 3 x\n}\n");
+    assert_eq!(sized.lanes.0, [Some((Bottom, 0, 0))]);
+    assert_eq!(sized.lanes.1, [None]);
+    assert_eq!(sized.below, gap);
+    assert_eq!(sized.above, 0);
+}
+
+#[test]
+fn a_constant_on_the_bottom_side_is_a_pill_10_below_the_edge() {
+    // `g(1.0)`: the pill from 40 + 10 = 50 down, as high as a pill; the node reserves it below, then the lane that a
+    // terminal off its default side keeps, as on the top side, a wire or not.
+    let sized = block_sized(G, "r = g(1.0)", "\nterminals {\n    bottom 3 x\n}\n");
+    let pill = sized.shapes.iter().find_map(|shape| match shape {
+        Shape::Rect { y, height, paint, .. } if paint.fill_token() == Some("pill.fill") => Some((*y, *height)),
+        _ => None,
+    });
+    assert_eq!(pill, Some((5000, crate::style::pill_height())));
+    assert_eq!(sized.below, 1000 + crate::style::pill_height() + crate::style::wire_gap());
+}
+
+#[test]
+fn the_always_mark_keeps_clear_of_the_bottom_side() {
+    use labcraft_graph::BlockSide::{Bottom, Left};
+    let places = |top: u32, bottom: &[u32]| crate::block::Places {
+        top,
+        left: 2,
+        inputs: bottom.iter().map(|place| (Bottom, *place)).chain([(Left, 1)]).collect(),
+        outputs: Vec::new(),
+        held: Vec::new(),
+    };
+    // Without a bottom side, at the centre of a block of 48.
+    assert_eq!(crate::size::always_place(&places(5, &[]), 4800), (2400, 0));
+    // Place 3, the centre, taken: places 2 and 4 are as near, the left one wins.
+    assert_eq!(crate::size::always_place(&places(5, &[3]), 4800), (1600, 0));
+    // Every place taken: at the centre, 4 higher.
+    assert_eq!(crate::size::always_place(&places(1, &[1]), 1600), (800, 400));
+}
+
+#[test]
+fn the_name_of_an_always_node_gives_way_to_a_raised_mark_it_would_meet() {
+    // `top 1`, `left 1`, `bottom 1 x`: 16 × 16, its one bottom place taken, so the `▴` rises 4. Its line then starts at
+    // 16 - 8 - 5.82 - 4 = -1.82, above the top edge: no room is left above it for a line of the name, which it never
+    // meets (notation 3.2).
+    let callee = format!("labcraft 1\n\n{G}\nterminals {{\n    top 1\n    left 1\n    bottom 1 x\n}}\n");
+    let main = "labcraft 1\n\nfn main(v: f64) -> (r: i64) {\n    r = g(v)\n}\n";
+    let (checked, names) = checked(&[("main.lcf", main), ("g.lcf", &callee)]);
+    assert_eq!(checked.report.errors(), 0, "{:?}", checked.report.diagnostics());
+    let graph = graph(&checked, &names, "main.lcf");
+    let mut node = graph.nodes.iter().find(|node| matches!(node.kind, Kind::Call { .. })).unwrap().clone();
+    node.always = true;
+    let sized = Sizer::new(false).size(&node, None, None);
+    assert_eq!((sized.width, sized.height), (1600, 1600));
+    let title = |run: &crate::shape::Run| run.token == "node.title" && run.text != "▴";
+    let named = sized.shapes.iter().any(|shape| matches!(shape, Shape::Text { runs, .. } if runs.iter().all(title)));
+    assert!(!named, "{:?}", sized.shapes);
+}
+
+#[test]
+fn a_wire_reaches_the_bottom_side_from_below() {
+    let callee = "labcraft 1\n\nfn g(x: f64) -> (n: i64) {\n    n = 1\n}\n\nterminals {\n    bottom 3 x\n}\n";
+    let main = "labcraft 1\n\nfn main(v: f64) -> (r: i64) {\n    r = g(v)\n}\n";
+    let drawing = drawing_with(&[("main.lcf", main), ("g.lcf", callee)]);
+    let node = drawing.placed.iter().find(|placed| placed.width == 4000 && placed.height == 4000).unwrap();
+    let path = reader_paths(&drawing, "v").into_iter().next().unwrap();
+    let (last, before) = (path[path.len() - 1], path[path.len() - 2]);
+    // It ends on the terminal, coming up a vertical from below the block.
+    assert_eq!(last, (node.x + 2400, node.y + 4000));
+    assert_eq!(before.0, last.0);
+    assert!(before.1 > last.1, "{path:?}");
+}
+
 // The outline of a block (spec 11.4). `g(x) -> (n)`: 40 × 40, `x` on the left at 8, `n` on the right at 8. Worked out by
 // hand from 11.4: a piece moves where a terminal starts and how far the block reaches.
 
@@ -2952,7 +3107,13 @@ fn a_block_with_an_outline_draws_it_and_its_terminals_start_on_it() {
     assert_eq!((drawn.0.width, drawn.0.height), (4000, 4000));
     assert_eq!(drawn.0.inputs, [(400, 800)], "the notch: 4 inside");
     assert_eq!(drawn.0.outputs, [(4400, 800)], "the pin: 4 outside");
-    assert_eq!(drawn.0.reach, (0, 400, 0));
+    assert_eq!(drawn.0.reach, (0, 400, 0, 0));
+    // A pin of 6 on the bottom side (#254): `x` at its tip, 6 below the edge, and the block reaches 6 below its box.
+    let pinned = g_outlined(
+        "\nterminals {\n    bottom 3 x\n}\n\noutline {\n    path (0, 0) (w, 0) (w, h) (0, h)\n    bottom terminal { path (0, -3) (6, 0) (0, 3) }\n}\n",
+    );
+    assert_eq!(pinned.0.inputs, [(2400, 4600)]);
+    assert_eq!(pinned.0.reach, (0, 0, 0, 600));
     let expected =
         vec![(0, 0), (4000, 0), (4000, 600), (4400, 600), (4400, 1000), (4000, 1000), (4000, 4000), (0, 4000), (0, 1200), (400, 800), (0, 400)];
     assert!(outline_polygons(&drawn).contains(&expected), "{:?}", outline_polygons(&drawn));

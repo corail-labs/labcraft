@@ -21,10 +21,10 @@ pub struct BlockAt {
 }
 
 impl BlockAt {
-    /// `side` is `top`, `left` or `right`; `place` a number from 1, `last` or `middle`.
+    /// `side` is `top`, `left`, `right` or `bottom`; `place` a number from 1, `last` or `middle`.
     pub fn parse(side: &str, place: &str) -> Result<BlockAt, EditError> {
         let side = BlockSide::from_word(side)
-            .ok_or_else(|| EditError::invalid("side", format!("`{}` is no side: `top`, `left` or `right`", crate::cut(side))))?;
+            .ok_or_else(|| EditError::invalid("side", format!("`{}` is no side: `top`, `left`, `right` or `bottom`", crate::cut(side))))?;
         let place = match place {
             "last" => Place::Last,
             "middle" => Place::Middle,
@@ -90,7 +90,7 @@ pub(crate) fn set_terminal(edit: &mut Edit, terminal: &Terminal, at: Option<Bloc
     };
     // `input` or `output` only where the name alone would mean the other terminal (11.2).
     let both = inputs.contains(&name) && outputs.contains(&name);
-    let alone_means_output = if both { at.side == BlockSide::Right } else { outputs.contains(&name) };
+    let alone_means_output = if both { at.side.means_output() } else { outputs.contains(&name) };
     let which = (alone_means_output != output).then_some(output);
     let place = match at.place {
         Place::Number(number) => BlockPlace::Number(edit.intern(&number.to_string())),

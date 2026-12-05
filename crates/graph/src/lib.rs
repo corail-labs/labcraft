@@ -892,12 +892,14 @@ pub struct Signed {
     pub digits: Name,
 }
 
-/// A side of a compact block that holds terminals: the bottom one has none (spec 11.2).
+/// A side of a compact block that holds terminals (spec 11.2). The bottom side has the places of the top one, and no
+/// size of its own (#254).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum BlockSide {
     Top,
     Left,
     Right,
+    Bottom,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -987,20 +989,35 @@ impl BlockSide {
             BlockSide::Top => "top",
             BlockSide::Left => "left",
             BlockSide::Right => "right",
+            BlockSide::Bottom => "bottom",
         }
     }
 
+    pub const ALL: [BlockSide; 4] = [BlockSide::Top, BlockSide::Left, BlockSide::Right, BlockSide::Bottom];
+
     pub fn from_word(word: &str) -> Option<BlockSide> {
-        [BlockSide::Top, BlockSide::Left, BlockSide::Right].into_iter().find(|side| side.word() == word)
+        BlockSide::ALL.into_iter().find(|side| side.word() == word)
     }
 
-    /// The side across the block, where the other terminal of a pair goes (11.2); the top side has none.
+    /// The side across the block, where the other terminal of a pair goes (11.2); the top and the bottom side have
+    /// none: a pair named alone there moves alone (#254).
     pub fn facing(self) -> Option<BlockSide> {
         match self {
             BlockSide::Left => Some(BlockSide::Right),
             BlockSide::Right => Some(BlockSide::Left),
-            BlockSide::Top => None,
+            BlockSide::Top | BlockSide::Bottom => None,
         }
+    }
+
+    /// The top and the bottom side: their places run from the left and share the number of `top` (11.2).
+    pub fn horizontal(self) -> bool {
+        matches!(self, BlockSide::Top | BlockSide::Bottom)
+    }
+
+    /// Which terminal of a pass-through pair the name alone means on this side: the output on the right and the
+    /// bottom, the input on the left and the top (11.2).
+    pub fn means_output(self) -> bool {
+        matches!(self, BlockSide::Right | BlockSide::Bottom)
     }
 }
 

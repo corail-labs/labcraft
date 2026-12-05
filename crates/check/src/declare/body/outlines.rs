@@ -9,7 +9,7 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use labcraft_format::block::Section;
-use labcraft_graph::{BlockSide, Decl, Id};
+use labcraft_graph::{Decl, Id};
 use labcraft_types::{Code, Name, cut_text};
 
 use super::super::Pass;
@@ -136,7 +136,7 @@ impl<'a> Pass<'a> {
         let mut problems = Vec::new();
         if judged.lines_grow {
             for (line, placed) in section.lines.iter().zip(&block.lines) {
-                if line.side != BlockSide::Top && !found.holds(placed, &inputs, &outputs) {
+                if !line.side.horizontal() && !found.holds(placed, &inputs, &outputs) {
                     let message = format!(
                         "another line took this place on a side that grows to {} places, so `{}` keeps its default place (11.2)",
                         found.left,
