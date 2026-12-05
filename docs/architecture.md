@@ -2434,7 +2434,8 @@ goes, without the trace:
 
 `Running` of `ide` follows a run by `run.status` every 0.25 s; beside it, `ide::panel_values` calls `run.panel` once per
 frame while a view `Panel` or the operator window shows the function run, one call at a time from the `seq` of the last
-answer, and keeps the values after the run ends, until the window starts another; the values on the wires still come
+answer, and keeps the values after the run ends, until the window starts another or the session checks the folder again
+after a change of a file (ide.md 3); the values on the wires still come
 from the trace.
 
 ### 13.4 The crate `panel`
@@ -2443,7 +2444,11 @@ As `editor` takes the shapes of `diagram` and gives intents (12.6), `panel` take
 
 - **In**: the elements of the function as `engine` gives them (`engine::view::panel`), each with its name, kind,
   direction, arguments, place and size (written, or the automatic place of `types::panel`), and its value of the run
-  when there is one, and the variants of the enumeration of a `dropdown`; the table of the kinds; the theme.
+  when there is one, otherwise its starting value (the panel lowered alone by `ir::lower_panel`, its values written by
+  `runtime::report::panel_start`), with the text of a `numeric` that has a `format:` as the runtime writes it, which
+  the panel shows and steps as it is, and the variants of the enumeration of a `dropdown`; the table of the kinds; the
+  theme. Whether a function reads its panel live, which runs it in real time from the window (ide.md 3), is found by
+  `check` (`Resolved::reads_panel_live`).
 - **The display list.** Each widget turns an element and its value into a list of what to draw, in data: rectangles,
   lines, polylines, circles, texts, each with a token of the theme, never an egui call. One painter turns the lists into
   egui shapes. Every widget, the nine of 0.6.0 included, draws that way, which is the interface a widget of a plugin will

@@ -29,7 +29,11 @@ pub struct Element {
     /// Its value, in the JSON of commands.md 5: of the run when there is one, otherwise its starting value (ide.md 3); none
     /// when the host has none to give, as [`own_panel`] has none. For a `chart`, its history: an array of the values set,
     /// oldest first.
+    #[cfg_attr(feature = "serde", serde(with = "crate::shape::serial::json_text"))]
     pub value: Option<Value>,
+    /// The text of its value as the runtime writes it with its `format:` (spec 10, 5.4): the text a `numeric` shows, and
+    /// whose last digit its arrows step; none without a `format:`, or one that cannot write the value.
+    pub text: Option<String>,
     /// The variants of the enumeration of a `dropdown`, in the order of its type, each as commands.md 5 writes it
     /// (`"Mode.Fast"`); empty for another kind. Shared by the dropdowns of one type: a panel of many on an enumeration of
     /// many variants holds them once.
@@ -106,6 +110,7 @@ pub fn own_panel(checked: &Checked, file: usize, names: &Interner) -> Vec<Elemen
                 arguments: item.args.iter().flatten().filter_map(|arg| argument(arg, names)).collect(),
                 place,
                 value: None,
+                text: None,
                 variants,
             }
         })

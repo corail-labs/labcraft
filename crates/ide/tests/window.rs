@@ -77,6 +77,24 @@ fn fake() -> Fake {
 
 /// [`fake`], with more files.
 fn fake_with(files: &[(&str, &str)]) -> Fake {
+    fake_on(files, Arc::new(Still))
+}
+
+/// The real clock, for runs in real time.
+struct Real(std::time::Instant);
+
+impl labcraft_engine::Clock for Real {
+    fn real_ns(&self) -> u64 {
+        u64::try_from(self.0.elapsed().as_nanos()).unwrap_or(u64::MAX)
+    }
+    /// From 1970: no test here asserts the time of day.
+    fn utc_ns(&self) -> i64 {
+        0
+    }
+}
+
+/// [`fake_with`], on `clock`.
+fn fake_on(files: &[(&str, &str)], clock: Arc<dyn labcraft_engine::Clock>) -> Fake {
     let memory = Arc::new(Memory::new());
     memory.put("/p/main.lcf", MAIN);
     memory.put("/p/helper.lcf", HELPER);
@@ -90,7 +108,7 @@ fn fake_with(files: &[(&str, &str)]) -> Fake {
         limits: Limits::default(),
         shipped: Shipped::default(),
         natives: Vec::new(),
-        clock: Arc::new(Still),
+        clock,
         process: 0,
     };
     let mut session = Session::new(memory.clone(), config, false).unwrap();
@@ -2702,4 +2720,118 @@ fn the_view_panel_shows_the_elements_and_says_when_there_is_none() {
     host.send("view.set_view", json!({ "function": "main", "view": "panel" })).take().unwrap().unwrap();
     steps(&mut harness, 6);
     assert!(harness.query_by_label_contains("No element on the panel.").is_some());
+}
+
+/// Sets its `count` with no wait until its `stop` is pressed: it reads its panel live.
+const LIVE: &str = "labcraft 1
+
+use core
+use ui
+
+fn live() -> (n: f64) {
+    n = loop carry i = 0.0 {
+        m = core.add(i, 1.0)
+                            shown = ui.set(count, m)
+        halt = ui.get(stop, after: shown)
+        next i = m
+        until halt
+    }
+}
+
+                    panel {
+    control stop: button
+    indicator count: numeric(format: \".1\")
+}
+";
+
+/// The value that the AccessKit tree gives the element of this label.
+fn spoken(harness: &Harness<'_, State>, label: &'static str) -> Option<String> {
+    harness.query_all(By::new().predicate(move |node| node.label().as_deref() == Some(label))).find_map(|node| node.value())
+}
+
+/// Scenario 9, point 1, and ide.md 3: with `Record values` off, `Run` runs a function that reads its panel live in real time;
+/// its panel shows the values of the run, written with its `format:`, a click on its `button` is `run.set_element`, which
+/// ends the run, and the values stay shown after it, until a change of the file. Out of a run, the starting value.
+#[test]
+#[expect(clippy::disallowed_methods, reason = "a native test, never built for WASM, where the clock traps")]
+fn the_panel_shows_the_run_and_its_button_stops_it() {
+    let mut harness = harness(fake_on(&[("/p/live.lcf", LIVE)], Arc::new(Real(std::time::Instant::now()))));
+    let host = &harness.state().host;
+    host.send("view.show_function", json!({ "function": "live" })).take().unwrap().unwrap();
+    host.send("view.set_view", json!({ "function": "live", "view": "panel" })).take().unwrap().unwrap();
+    steps(&mut harness, 6);
+    // Out of a run: the default of `f64`, written with `.1`.
+    assert_eq!(spoken(&harness, "count").as_deref(), Some("0.0"));
+    harness.state().host.sent.borrow_mut().clear();
+    harness.key_press(Key::F5);
+    steps(&mut harness, 2);
+    let sent = harness.state().host.sent.borrow().clone();
+    let start = sent.iter().find(|(id, _)| id == "run.start").map(|(_, params)| params.clone()).expect("run.start");
+    assert_eq!((&start["mode"], &start["trace"]), (&json!("real_time"), &json!("none")), "{start}");
+    // The values come from the run, without its trace.
+    let mut counted = None;
+    for _ in 0..300 {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        steps(&mut harness, 1);
+        counted = spoken(&harness, "count").filter(|count| count != "0.0");
+        if counted.is_some() {
+            break;
+        }
+    }
+    let counted = counted.expect("the value of the run is shown");
+    assert!(counted.ends_with(".0") && counted.parse::<f64>().is_ok_and(|count| count >= 1.0), "{counted}");
+    harness.get_by_label("stop").click();
+    steps(&mut harness, 2);
+    let pressed = harness
+        .state()
+        .host
+        .sent
+        .borrow()
+        .iter()
+        .any(|(id, params)| id == "run.set_element" && params["element"] == "stop" && params["value"] == true);
+    assert!(pressed, "a click on the button is `run.set_element`");
+    // The run ends on the press, and its last value stays.
+    let mut ended = false;
+    for _ in 0..300 {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        steps(&mut harness, 1);
+        let status = harness.state().host.session.borrow_mut().execute("run.status", &json!({})).ok();
+        if status.is_some_and(|status| status["status"] != "running") {
+            ended = true;
+            break;
+        }
+    }
+    assert!(ended, "the press ends the run");
+    // The window asks `run.status` every 0.25 s of its clock, a frame being 1/60 s: it sees the end within 30 frames.
+    steps(&mut harness, 30);
+    let last = spoken(&harness, "count").expect("a value");
+    assert_ne!(last, "0.0", "the values of the run stay after it");
+    shot(&mut harness, "panel-run");
+    // A change of the file gives the starting values back.
+    let changed = LIVE.replace("format: \".1\"", "format: \".2\"");
+    harness.state().host.session.borrow_mut().execute("file.write", &json!({ "path": "live.lcf", "text": changed })).unwrap();
+    harness.state().host.session.borrow_mut().files_changed();
+    steps(&mut harness, 6);
+    assert_eq!(spoken(&harness, "count").as_deref(), Some("0.00"));
+}
+
+/// Sets its indicator once and ends: a deterministic run, which ends at the answer of `run.start`.
+const ONCE: &str =
+    "labcraft 1\n\nuse ui\n\nfn once() -> (y: f64) {\n    y = ui.set(shown, 42.5)\n}\n\npanel {\n    indicator shown: numeric(format: \".2\")\n}\n";
+
+/// A run that ends at its first answer still shows its values after it (ide.md 3): `42.50`, its value written with `.2`.
+#[test]
+fn the_panel_of_a_run_that_ends_at_once_shows_its_values() {
+    let mut harness = harness(fake_with(&[("/p/once.lcf", ONCE)]));
+    let host = &harness.state().host;
+    host.send("view.show_function", json!({ "function": "once" })).take().unwrap().unwrap();
+    host.send("view.set_view", json!({ "function": "once", "view": "panel" })).take().unwrap().unwrap();
+    steps(&mut harness, 6);
+    assert_eq!(spoken(&harness, "shown").as_deref(), Some("0.00"));
+    harness.key_press(Key::F5);
+    steps(&mut harness, 30);
+    let sent = harness.state().host.sent.borrow().clone();
+    let start = sent.iter().find(|(id, _)| id == "run.start").map(|(_, params)| params.clone()).expect("run.start");
+    assert!(start.get("mode").is_none(), "a function that reads no element runs as before: {start}");
+    assert_eq!(spoken(&harness, "shown").as_deref(), Some("42.50"));
 }

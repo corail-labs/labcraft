@@ -1,6 +1,7 @@
 //! The values of the panel of the run the window started (architecture 13.3): `run.panel` once per frame while a view of the
 //! panel of the run is shown, from the `seq` of its last answer, and never more than one call going. The values on the wires
-//! still come from the trace. Kept after the run ends, until the window starts another run.
+//! still come from the trace. Kept after the run ends, until the window starts another run or the session checks the
+//! folder again, which a change of a file makes (ide.md 3).
 //!
 //! Each element keeps its value as `run.panel` gives it (commands.md 6.4), in the JSON of commands.md 5; a `chart` keeps its
 //! history, an array of the values set, oldest first, as `panel::Element.value` takes it: the points of an answer are added to
@@ -23,13 +24,31 @@ pub struct PanelValues {
     asked: Option<Reply>,
     /// By element: its value, or the history of a `chart`.
     values: HashMap<String, Value>,
+    /// By element: the text of the value of a `numeric` with a `format:`, as the runtime wrote it.
+    texts: HashMap<String, String>,
+    /// The checks of the session seen while the run went: a check after its end is a change of the file, which its values
+    /// give way to (ide.md 3).
+    /// None until the window has seen one.
+    pub checks: Option<u64>,
     /// The run ended and every change it made is read, or the session no longer knows its panel: nothing more to ask.
     done: bool,
+    /// Counts the answers taken: the view merges the values with its elements again only when it moves.
+    pub generation: u64,
 }
 
 impl PanelValues {
     pub fn new(function: &str, run: &str) -> PanelValues {
-        PanelValues { run: run.to_owned(), function: function.to_owned(), since: 0, asked: None, values: HashMap::new(), done: false }
+        PanelValues {
+            run: run.to_owned(),
+            function: function.to_owned(),
+            since: 0,
+            asked: None,
+            values: HashMap::new(),
+            texts: HashMap::new(),
+            checks: None,
+            done: false,
+            generation: 0,
+        }
     }
 
     /// Takes the answer of the session, when it came, and asks for what changed since: called once per frame while a view
@@ -57,9 +76,16 @@ impl PanelValues {
             Some(Value::Array(elements)) => elements,
             _ => Vec::new(),
         };
+        if !elements.is_empty() {
+            self.generation += 1;
+        }
         for mut element in elements {
             let Some(name) = element.get("element").and_then(Value::as_str).map(str::to_owned) else { continue };
             let Some(Value::Array(points)) = element.get_mut("points").map(Value::take) else {
+                match element.get("text").and_then(Value::as_str) {
+                    Some(text) => self.texts.insert(name.clone(), text.to_owned()),
+                    None => self.texts.remove(&name),
+                };
                 self.values.insert(name, element.get_mut("value").map(Value::take).unwrap_or(Value::Null));
                 continue;
             };
@@ -84,6 +110,12 @@ impl PanelValues {
     /// The value of an element of the run, or the history of a `chart`: none before the run gave it.
     pub fn value(&self, element: &str) -> Option<&Value> {
         self.values.get(element)
+    }
+
+    /// The text of the value of a `numeric` with a `format:`, as the runtime wrote it: none before the run gave it, or
+    /// without a `format:` that writes it.
+    pub fn text(&self, element: &str) -> Option<&str> {
+        self.texts.get(element).map(String::as_str)
     }
 
     /// The run ended and the values are those of its end.

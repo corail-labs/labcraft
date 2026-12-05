@@ -18,6 +18,7 @@ fn element(kind: &str, value: Value, arguments: &[(&str, &str)]) -> Element {
         arguments: arguments.iter().map(|(name, value)| ((*name).to_owned(), (*value).to_owned())).collect(),
         place: Rect { x: 0, y: 0, size: Size { width: 320, height: 200 } },
         value: Some(value),
+        text: None,
         variants: Arc::from([]),
     }
 }

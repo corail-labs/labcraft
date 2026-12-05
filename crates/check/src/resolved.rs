@@ -1,7 +1,7 @@
 //! What passes 3 and 4 found out about a file, by `Id`, so that the layers above never resolve again
 //! (`docs/architecture.md`, section 5).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use labcraft_graph::Id;
@@ -100,6 +100,10 @@ pub struct Resolved {
     /// Shared by the calls of one function, or of one function type, written alone: a million of them cost one list.
     outputs: HashMap<Id, Arc<[TyId]>>,
     leans_elsewhere: bool,
+    /// Its function reads its panel while it runs: see [`Resolved::reads_panel_live`].
+    reads_panel_live: bool,
+    /// The panel elements whose `format:` cannot show their type (`LC5021`), by the id of the item.
+    refused_formats: HashSet<Id>,
 }
 
 impl Resolved {
@@ -112,6 +116,8 @@ impl Resolved {
             coercions: Vec::new(),
             outputs: HashMap::new(),
             leans_elsewhere: false,
+            reads_panel_live: false,
+            refused_formats: HashSet::new(),
         }
     }
 
@@ -140,6 +146,26 @@ impl Resolved {
     /// file: a name that a file that did not read may declare, a type with an error. A run cannot lower it (`docs/cli.md`, 6.1).
     pub fn leans_elsewhere(&self) -> bool {
         self.leans_elsewhere
+    }
+
+    pub(crate) fn read_panel_live(&mut self) {
+        self.reads_panel_live = true;
+    }
+
+    /// Its function reads an element of its panel while it runs: a `ui.get` of an element that is no input, or an element passed
+    /// to an element parameter (spec 10.1). The window runs such a function in real time, so that its panel can be operated
+    /// (ide.md 3). False for a function that `check` did not type.
+    pub fn reads_panel_live(&self) -> bool {
+        self.reads_panel_live
+    }
+
+    pub(crate) fn refuse_format(&mut self, item: Id) {
+        self.refused_formats.insert(item);
+    }
+
+    /// The `format:` of the panel element of this id cannot show its type (`LC5021`): it is drawn as if it were not written.
+    pub fn format_refused(&self, item: Id) -> bool {
+        self.refused_formats.contains(&item)
     }
 
     /// What each id of the file means, by the index of the id.

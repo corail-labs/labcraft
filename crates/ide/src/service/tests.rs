@@ -62,6 +62,7 @@ impl Asked {
             warnings: 0,
             needs: Vec::new(),
             external: false,
+            live: false,
         };
         Asked {
             callables: callables(),

@@ -282,6 +282,7 @@ impl<'a> Typer<'_, '_, '_, 'a> {
                 continue;
             }
             if let Some(why) = self.format_refused(&read_escapes(text), ty) {
+                self.resolved.refuse_format(item.id);
                 let message = format!("`format:` cannot show this element: {why}, so it is drawn as if it were not written (10, 5.4)");
                 self.say(Code::Lc5021, message, id, Details::default());
             }

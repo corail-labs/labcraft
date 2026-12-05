@@ -337,7 +337,7 @@ fn a_new_run_shows_its_values_within_a_second_and_a_trace_draws_nothing_again() 
 fn a_run_of_the_window_shows_the_texts_the_engine_kept() {
     let folder = Folder::new(&[("main.lcf", TEXTS)]);
     let session = spawn(&folder.0, Vec::new(), None, false);
-    let mut running = Running::start(&session, "main", 0.0, false, &RunOn::NoSimulation);
+    let mut running = Running::start(&session, "main", 0.0, false, &RunOn::NoSimulation, false);
     let start = Instant::now();
     let said = loop {
         match running.follow(&session, start.elapsed().as_secs_f64()) {

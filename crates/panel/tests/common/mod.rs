@@ -32,6 +32,7 @@ pub fn element(name: &str, kind: &str, control: bool, (x, y): (i64, i64), value:
         arguments: Vec::new(),
         place: Rect { x, y, size },
         value,
+        text: None,
         variants: Arc::from([]),
     }
 }

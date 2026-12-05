@@ -12,7 +12,8 @@ use labcraft_types::{Interner, LibraryId, Name, NumberKind, Ty, TyId, TypeTable,
 
 use crate::constant::literal_number;
 use crate::{
-    Body, ConstId, ConstValue, Constant, Element, Function, FunctionId, FunctionKey, Holds, Port, PortOf, Program, Skip, VERSION, Value, Variadic,
+    Body, ConstId, ConstValue, Constant, Element, Function, FunctionId, FunctionKey, Holds, Port, PortOf, Program, Region, Skip, VERSION, Value,
+    Variadic,
 };
 
 mod body;
@@ -82,6 +83,45 @@ pub fn lower_for_run(checked: &Checked, start: usize, names: &mut Interner) -> R
     lower_within(checked, start, names, MAX_RUN_TERMINALS, MAX_RUN_PASSED_IN)
 }
 
+/// The panel of the function of `checked.files[start]` alone, lowered as a run lowers it but without its body: what the
+/// window shows of it out of a run, each element with its starting value (ide.md 3). `functions[0]` has its inputs, its
+/// outputs and its elements, and an empty region; nothing it calls is lowered. A plain [`labcraft_check::check`] is
+/// enough: no order of a body is read.
+pub fn lower_panel(checked: &Checked, start: usize, names: &mut Interner) -> Result<Program, Refused> {
+    let mut lowering = Lowering::new(checked, names);
+    let file = checked.files.get(start).ok_or_else(|| LowerError { file: String::new(), message: format!("no file at index {start}") })?;
+    let Decl::Function(function) = &file.file.decl else { return Err(lowering.bug(file, "only a function written in LabCraft has a panel").into()) };
+    let id = lowering.function_id(file.library, function.name, file)?;
+    let Some(Pending { key, inputs, outputs, .. }) = lowering.pending.get_mut(id.0 as usize).and_then(Option::take) else {
+        return Err(lowering.bug(file, "a function lowered twice").into());
+    };
+    let elements = lowering.elements(file, &inputs, &outputs)?;
+    let library = checked.libraries.get(key.library as usize).ok_or_else(|| lowering.bug(file, "a function of no library"))?;
+    let file_index = u32::try_from(start).map_err(|_| lowering.bug(file, "too many files"))?;
+    let body = Body::Region(Region { origin: function.id, args: Vec::new(), nodes: Vec::new(), results: Vec::new() });
+    let top = Function { key, library: library.id, shown: "".into(), file: file_index, inputs, outputs, elements, body, atomic: false };
+    let definitions = definitions(&mut lowering, checked);
+    Ok(Program {
+        version: VERSION,
+        functions: vec![top],
+        constants: lowering.constants,
+        types: lowering.types,
+        definitions,
+        resources: lowering.resources,
+    })
+}
+
+/// What each type declared in the libraries stands for.
+fn definitions(lowering: &mut Lowering<'_>, checked: &Checked) -> HashMap<TyId, Option<TyId>> {
+    let mut definitions = HashMap::new();
+    for library in &checked.libraries {
+        for declared in library.types.values() {
+            definitions.insert(declared.ty, lowering.definition(declared.ty));
+        }
+    }
+    definitions
+}
+
 pub(crate) fn lower_within(
     checked: &Checked,
     start: usize,
@@ -116,12 +156,7 @@ pub(crate) fn lower_within(
         }
         functions.push(lowering.function(id)?);
     }
-    let mut definitions = HashMap::new();
-    for library in &checked.libraries {
-        for declared in library.types.values() {
-            definitions.insert(declared.ty, lowering.definition(declared.ty));
-        }
-    }
+    let definitions = definitions(&mut lowering, checked);
     Ok(Program { version: VERSION, functions, constants: lowering.constants, types: lowering.types, definitions, resources: lowering.resources })
 }
 
@@ -383,7 +418,19 @@ impl<'c> Lowering<'c> {
             };
             let press = labcraft_check::press_of(item, self.names);
             let history = labcraft_check::history_of(item, self.names).and_then(|points| u32::try_from(points).ok());
-            elements.push(Element { name: item.name, kind: Some(item.kind), press, history, ty, default, port, passed: None, origin: item.id });
+            let format = labcraft_check::format_of(item, &file.resolved, self.names).map(String::into_boxed_str);
+            elements.push(Element {
+                name: item.name,
+                kind: Some(item.kind),
+                press,
+                history,
+                format,
+                ty,
+                default,
+                port,
+                passed: None,
+                origin: item.id,
+            });
         }
         // Its element parameters, after the items of its panel: of the type of the parameter, and its default when the function is
         // run directly (10.1).
@@ -395,7 +442,18 @@ impl<'c> Lowering<'c> {
                 None => None,
             };
             let passed = Some(index_u32(place));
-            elements.push(Element { name: param.name, kind: None, press: None, history: None, ty, default, port: None, passed, origin: param.id });
+            elements.push(Element {
+                name: param.name,
+                kind: None,
+                press: None,
+                history: None,
+                format: None,
+                ty,
+                default,
+                port: None,
+                passed,
+                origin: param.id,
+            });
         }
         Ok(elements)
     }

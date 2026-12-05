@@ -404,7 +404,7 @@ impl Panel {
             let arrows = Rect::from_min_max(egui::pos2(field.max.x - widgets::ARROWS - 2.0, field.min.y), field.max);
             if let Some(pointer) = response.interact_pointer_pos().filter(|pointer| arrows.contains(*pointer)) {
                 let up = pointer.y < field.center().y;
-                if let Some(moved) = element.value.as_ref().and_then(|value| value::step(value, up)) {
+                if let Some(moved) = value::step_shown(element, up) {
                     intents.push(element.intent(Act::Set(moved)));
                 }
             }
@@ -448,7 +448,7 @@ impl Panel {
                 }
                 Event::Key { key: Key::Escape, pressed: true, .. } if typing => self.typed = None,
                 Event::Key { key: key @ (Key::ArrowUp | Key::ArrowDown), pressed: true, .. } if numeric && !typing => {
-                    if let Some(moved) = element.value.as_ref().and_then(|value| value::step(value, key == Key::ArrowUp)) {
+                    if let Some(moved) = value::step_shown(element, key == Key::ArrowUp) {
                         intents.push(element.intent(Act::Set(moved)));
                     }
                 }

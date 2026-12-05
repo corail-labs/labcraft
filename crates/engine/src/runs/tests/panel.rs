@@ -134,3 +134,22 @@ fn the_panel_of_a_run_is_kept_until_the_next_run() {
     assert_eq!(gone.code, "run.unknown");
     assert_eq!(ok(&mut session, "run.panel", json!({}))["run"], "r2");
 }
+
+/// A `numeric` with a `format:` comes with its text as `string.format` writes it (commands.md 9.9, spec 5.4): `.2` writes
+/// 1.234 with two decimals, `1.23`; a format that cannot write the value (a unit for a number without one, `LC5021`) gives
+/// no text, and the element shows its value as if it were not written. Worked out by hand from spec 5.4.
+#[test]
+fn a_numeric_with_a_format_comes_with_its_text() {
+    let program = "labcraft 1\n\nuse ui\n\n/// Shows two numbers.\nfn show() -> (y: f64) {\n    a = ui.set(volts, 1.234)\n    y = ui.set(other, 1.234, after: a)\n}\n\n\
+                   panel {\n    indicator volts: numeric(format: \".2\")\n    indicator other: numeric(format: \".2 mV\")\n}\n";
+    let memory = Memory::new();
+    memory.put("/p/show.lcf", program);
+    let mut session = session(&std::sync::Arc::new(memory));
+    let ran = ok(&mut session, "run.start", json!({ "function": "show", "trace": "none" }));
+    assert_eq!(ran["status"], "ok", "{ran}");
+    let answer = panel(&mut session, 0);
+    let volts = element(&answer, "volts").unwrap();
+    assert_eq!((&volts["value"], &volts["text"]), (&json!(1.234), &json!("1.23")), "{answer}");
+    let other = element(&answer, "other").unwrap();
+    assert_eq!((&other["value"], other.get("text")), (&json!(1.234), None), "{answer}");
+}

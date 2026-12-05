@@ -21,6 +21,7 @@ fn the_widgets_of_4a_draw_in_wasm() {
         arguments: vec![("label".to_owned(), "Voltage".to_owned())],
         place: Rect { x: 0, y: 0, size: kind(kind_name).unwrap().size },
         value: Some(value),
+        text: None,
         variants: Vec::new().into(),
     };
     let texts = |shapes: Vec<Shape>| -> Vec<String> {
@@ -49,6 +50,7 @@ fn the_plots_draw_in_wasm() {
         arguments,
         place: Rect { x: 0, y: 0, size: kind(kind_name).unwrap().size },
         value: Some(value),
+        text: None,
         variants: Vec::new().into(),
     };
     let chart = |points: usize| {
@@ -83,6 +85,7 @@ fn the_widgets_of_4c_draw_in_wasm() {
         arguments: Vec::new(),
         place: Rect { x: 0, y: 0, size: kind(kind_name).unwrap().size },
         value: Some(value),
+        text: None,
         variants: vec!["Mode.Off".to_owned(), "Mode.Fast".to_owned()].into(),
     };
     let texts = |shapes: Vec<Shape>| -> Vec<String> {

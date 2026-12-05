@@ -1923,7 +1923,9 @@ layout {
   Moving an element by hand writes its entry alone; an element that an agent adds without a place stays free until
   someone moves it. The editor puts places and sizes on a grid of 8; the file holds any integer.
 - **A size smaller than the least size of the kind** is drawn at that least size, and the editor never writes one. A
-  size that is not above zero, and a coordinate outside the range of 11, are errors (`LC5005`). An entry that names no
+  size that is not above zero, and a coordinate outside the range of 11, are errors (`LC5005`); the panel is still drawn,
+  an entry whose `at` is refused leaving its element placed automatically, and one whose `size` is refused giving its
+  element the default size of its kind (decision of the owner, 2026-12-05). An entry that names no
   element of the panel is a warning (`LC5004`), and two entries for one element an error (`LC5007`), as for nodes. An
   element parameter (10.1) is no element of this panel and has no entry.
 - **The panel has the size of its elements**: the box that holds (0, 0) and all its elements, with a margin of 16

@@ -255,7 +255,7 @@ fn read_format<'t>(format: &'t str, position: usize, say: Say<'_>) -> Result<For
 
 /// The first mistake of the `format:` of a panel element, which is the format of a field of `string.format` without its braces
 /// (spec 10, 5.4), or `None`.
-pub(in crate::declare::body) fn format_mistake(format: &str) -> Option<String> {
+pub(crate) fn format_mistake(format: &str) -> Option<String> {
     let mut first = None;
     let message = match read_format(format, 1, &mut |mistake| {
         first.get_or_insert(mistake.message);

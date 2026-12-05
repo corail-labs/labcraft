@@ -7,7 +7,7 @@ use labcraft_types::text::Ink;
 /// A drawing as data, for the web viewer (feature `serde`).
 #[cfg(feature = "serde")]
 #[path = "serial.rs"]
-mod serial;
+pub(crate) mod serial;
 
 /// A token of the theme (notation 8), by its name: `node.fill`.
 pub type Token = &'static str;

@@ -60,6 +60,18 @@ const HEAD: usize = 16;
 /// A string or `bytes` longer than this is cut to it (commands.md 5).
 const CUT_TEXT: usize = 1000;
 
+/// The text of the value of a panel element with its `format:` (spec 10), as `string.format` writes a field with that format
+/// (5.4), within `limit` bytes; `None` for a format that cannot write it, which `check` warns of (`LC5021`): the element is
+/// drawn as if it were not written.
+pub fn formatted(env: Env<'_>, viewer: LibraryId, value: &Value, ty: TyId, format: &str, limit: usize) -> Option<String> {
+    let template = format!("{{v:{format}}}");
+    let pieces = labcraft_check::template_pieces(&template)?;
+    let [labcraft_check::Piece::Field { format, .. }] = pieces.as_slice() else { return None };
+    let mut out = Text::new(limit);
+    Writer { env, viewer, cut: false }.write(&mut out, value, ty, Some(format)).ok()?;
+    Some(out.finish())
+}
+
 /// The text of a value as the language writes a constant (a `string` between quotes), cut as a report cuts it, within
 /// `limit` bytes, past which it ends with `…`; `None` for a value that has no text, which holds a session or a function.
 pub fn constant_text(env: Env<'_>, viewer: LibraryId, value: &Value, ty: TyId, limit: usize) -> Option<String> {

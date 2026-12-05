@@ -37,7 +37,7 @@ mod tests;
 
 pub(crate) use coverage::read_escapes;
 pub(super) use template::Shown;
-pub(super) use template::format_mistake;
+pub(crate) use template::format_mistake;
 pub use template::{Align, Format, Piece};
 pub(crate) use template::{template_fields, template_pieces, template_read};
 
@@ -466,6 +466,13 @@ pub(super) fn type_function<'a>(
     let elements_read = plan.as_mut().map_or_else(HashSet::new, |plan| std::mem::take(&mut plan.elements_read));
     let elements_written = plan.as_mut().map_or_else(HashSet::new, |plan| std::mem::take(&mut plan.elements_written));
     let elements_passed = plan.as_mut().map_or_else(Vec::new, |plan| std::mem::take(&mut plan.elements_passed));
+    // An element with the name of an input is read once, at the start of the call (10): any other read is live.
+    let inputs: HashSet<Name> = signature.params.iter().filter(|param| !param.element).map(|param| param.name).collect();
+    let items = scope.model.file.panel.as_ref().map_or(&[][..], |panel| &panel.items[..]);
+    let at_start: HashSet<Id> = items.iter().filter(|item| inputs.contains(&item.name)).map(|item| item.id).collect();
+    if !elements_passed.is_empty() || elements_read.iter().any(|id| !at_start.contains(id)) {
+        resolved.read_panel_live();
+    }
     let mut typer = Typer {
         pass,
         context,
