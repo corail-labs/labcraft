@@ -79,8 +79,11 @@ fn the_panel_is_read_while_the_run_goes_and_keeps_its_last_values() {
     let report = ok(&mut session, "run.wait", json!({ "wait": "10 s" }));
     assert_eq!(report["status"], "ok", "{report}");
     // Scenario 6, point 3: once the run ends, each element shows the last value set.
-    let end = panel(&mut session, since);
-    assert_eq!(end["ended"], true, "{end}");
+    let ended = panel(&mut session, since);
+    assert_eq!(ended["ended"], true, "{ended}");
+    // From 0, which gives every element, not only what changed since the last read of the loop (that read can
+    // already have seen the final value, leaving nothing new for the read that follows the end).
+    let end = panel(&mut session, 0);
     let count = element(&end, "count").unwrap();
     assert_eq!(count["value"], report["outputs"][0]["value"], "the last `m` set is the count the loop gives");
     let trend = element(&end, "trend").unwrap();
