@@ -40,6 +40,10 @@ const CALLS: &[&str] =
     &["core.add", "core.mul", "core.ge", "string.format", "visa.open", "settle", "Verdict.Pass", "check_voltage", "nothing.here", "core"];
 const CONSTANTS: &[&str] = &["1", "240 V", "\"MEAS?\"", "Verdict.Pass", "[1, 2]", "x", "?", "1 +", ""];
 const MADE_UP: &[&str] = &["nothing", "x", "y", "_", "?", "", "a.b.c"];
+const KINDS: &[&str] = &["numeric", "button", "switch", "led", "chart", "graph", "dropdown", "error", "text_box", "dial", ""];
+const DIRECTIONS: &[&str] = &["control", "indicator", "both"];
+const ARGUMENTS: &[&str] = &["default", "label", "mode", "format", "history", "nothing", ""];
+const ARGUMENT_VALUES: &[&str] = &["held", "pressed", "\"Go\"", "\".3\"", "500", "0.5 V", "true", "[1, 2]", "?", "1)", "a, b: 2", ""];
 
 fn shipped() -> Shipped {
     // One value for the process, cloned for each input: its clones share the files it read once (#431).
@@ -134,7 +138,7 @@ fn input_of(input: &mut Input<'_>, names: &[String]) -> String {
 fn edit(input: &mut Input<'_>, memory: &Memory) -> (&'static str, Json) {
     let file = input.pick(FILES);
     let names = names_of(memory, file);
-    let (id, mut params) = match input.byte() % 5 {
+    let (id, mut params) = match input.byte() % 6 {
         0 => {
             let mut params = json!({ "file": file, "call": input.pick(CALLS) });
             if input.flag() {
@@ -151,12 +155,52 @@ fn edit(input: &mut Input<'_>, memory: &Memory) -> (&'static str, Json) {
             let (from, to) = (name(input, &names), input_of(input, &names));
             ("wire.disconnect", json!({ "file": file, "wire": format!("{from} -> {to}") }))
         }
-        _ => ("constant.add", json!({ "file": file, "value": input.pick(CONSTANTS) })),
+        4 => ("constant.add", json!({ "file": file, "value": input.pick(CONSTANTS) })),
+        _ => panel(input, file, &names),
     };
-    if input.byte() % 4 == 0 {
+    // `name` only where the command takes it, so that the others reach the edit code.
+    if input.byte() % 4 == 0 && (!id.starts_with("panel.") || id == "panel.add") {
         params["name"] = json!(name(input, &names));
     }
     (id, params)
+}
+
+/// A command of the panel (commands.md 6.7, "The panel"), on elements that exist and elements that do not.
+fn panel(input: &mut Input<'_>, file: &str, names: &[String]) -> (&'static str, Json) {
+    let element = name(input, names);
+    // Off the grid too: the commands put places and sizes on it.
+    let point = |input: &mut Input<'_>| json!([i64::from(input.byte()) * 9 - 1024, i64::from(input.byte()) * 9 - 1024]);
+    match input.byte() % 8 {
+        0 => {
+            let mut params = json!({ "file": file, "kind": input.pick(KINDS), "direction": input.pick(DIRECTIONS) });
+            if input.flag() {
+                params["at"] = point(input);
+            }
+            ("panel.add", params)
+        }
+        1 => ("panel.delete", json!({ "file": file, "elements": [element] })),
+        2 => {
+            let other = name(input, names);
+            ("panel.move", json!({ "file": file, "elements": [element, other], "by": point(input) }))
+        }
+        3 => ("panel.free", json!({ "file": file, "elements": [element] })),
+        4 => {
+            let size = if input.flag() { Json::Null } else { point(input) };
+            ("panel.resize", json!({ "file": file, "element": element, "size": size }))
+        }
+        5 => ("panel.rename", json!({ "file": file, "element": element, "name": name(input, names) })),
+        6 => {
+            let mut params = json!({ "file": file, "element": element, "kind": input.pick(KINDS) });
+            if input.flag() {
+                params["direction"] = json!(input.pick(DIRECTIONS));
+            }
+            ("panel.set_kind", params)
+        }
+        _ => {
+            let value = if input.flag() { Json::Null } else { json!(input.pick(ARGUMENT_VALUES)) };
+            ("panel.set_argument", json!({ "file": file, "element": element, "argument": input.pick(ARGUMENTS), "value": value }))
+        }
+    }
 }
 
 /// A revision for `file`: none, the right one, or one that is stale.

@@ -51,15 +51,18 @@ pub(crate) fn fresh(base: &str, taken: &BTreeSet<String>) -> String {
     (first..).map(|n| format!("{stem}{gap}{n}")).find(|name| !taken.contains(name)).unwrap_or_else(|| base.to_owned())
 }
 
+/// One name of the language, or `name.invalid` of `parameter`.
+pub(crate) fn valid(text: &str, parameter: &'static str) -> Result<(), EditError> {
+    if is_name(text) {
+        return Ok(());
+    }
+    Err(EditError::new("name.invalid", format!("`{}` is not a name: a letter, then letters, digits and `_`, and no reserved word", crate::cut(text)))
+        .of(parameter))
+}
+
 /// A name that the caller gives: one name of the language, free in the function.
 pub(crate) fn given(text: &str, taken: &BTreeSet<String>, parameter: &'static str) -> Result<String, EditError> {
-    if !is_name(text) {
-        return Err(EditError::new(
-            "name.invalid",
-            format!("`{}` is not a name: a letter, then letters, digits and `_`, and no reserved word", crate::cut(text)),
-        )
-        .of(parameter));
-    }
+    valid(text, parameter)?;
     if taken.contains(text) {
         return Err(EditError::new("name.taken", format!("`{}` is already a name of this function", crate::cut(text))).of(parameter));
     }

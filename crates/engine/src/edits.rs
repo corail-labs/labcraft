@@ -87,7 +87,45 @@ pub const EDITING: &[&str] = &[
     "block.set_stroke",
     "block.set_outline",
     "block.reset",
+    "panel.add",
+    "panel.delete",
+    "panel.move",
+    "panel.free",
+    "panel.resize",
+    "panel.rename",
+    "panel.set_kind",
+    "panel.set_argument",
 ];
+
+/// `direction`: `control` or `indicator` (commands.md 6.7, `panel.add`); whether it is a control. `None` when it is not
+/// given and not `required`.
+fn direction(params: &Params, required: bool) -> Result<Option<bool>, CommandError> {
+    let invalid = || CommandError::of("params.invalid", "direction", "`direction` is `control` or `indicator`");
+    match params.get("direction").filter(|value| !value.is_null()) {
+        None if required => Err(invalid()),
+        None => Ok(None),
+        Some(Value::String(word)) if word == "control" => Ok(Some(true)),
+        Some(Value::String(word)) if word == "indicator" => Ok(Some(false)),
+        Some(_) => Err(invalid()),
+    }
+}
+
+/// `value` of `panel.set_argument`: a text as the file writes it, or a JSON integer or boolean, written as it is (a JSON
+/// number with a fraction or an exponent would come out spelled otherwise, `1e+300`: it goes as a text); `null` removes
+/// the argument.
+fn argument_value(params: &Params) -> Result<Option<String>, CommandError> {
+    match params.get("value") {
+        None if params.is_null("value") => Ok(None),
+        Some(Value::String(text)) => Ok(Some(text.clone())),
+        Some(Value::Number(number)) if number.is_i64() || number.is_u64() => Ok(Some(number.to_string())),
+        Some(Value::Bool(on)) => Ok(Some(on.to_string())),
+        _ => Err(CommandError::of(
+            "params.invalid",
+            "value",
+            "`value` is the value as the file writes it (`\"Start\"`, `0.5 V`, `held`), a JSON integer or boolean, or `null`",
+        )),
+    }
+}
 
 /// The revision of a file: the SHA-256 of its bytes, `sha256:` and 64 lowercase hexadecimal digits (architecture 12.5).
 pub fn revision(bytes: &[u8]) -> String {
@@ -497,6 +535,31 @@ fn op_of(session: &Session, id: &str, params: &Params) -> Result<(Op, Target), C
             Some(_) => return Err(CommandError::of("params.invalid", "outline", "`outline` is the items, one per line, or `null`".to_owned())),
         },
         "block.reset" => Op::BlockReset { file },
+        "panel.add" => Op::PanelAdd {
+            file,
+            kind: params.text("kind")?.to_owned(),
+            control: direction(params, true)?.unwrap_or(true),
+            name,
+            at: point(params, "at")?,
+        },
+        "panel.delete" => Op::PanelDelete { file, elements: texts(params, "elements")?.unwrap_or_default() },
+        "panel.move" => Op::PanelMove { file, elements: texts(params, "elements")?.unwrap_or_default(), by: required_point(params, "by")? },
+        "panel.free" => Op::PanelFree { file, elements: texts(params, "elements")?.unwrap_or_default() },
+        // `size` is required (the schema), and `null` removes it.
+        "panel.resize" => Op::PanelResize { file, element: params.text("element")?.to_owned(), size: point(params, "size")? },
+        "panel.rename" => Op::PanelRename { file, element: params.text("element")?.to_owned(), name: params.text("name")?.to_owned() },
+        "panel.set_kind" => Op::PanelSetKind {
+            file,
+            element: params.text("element")?.to_owned(),
+            kind: params.text("kind")?.to_owned(),
+            control: direction(params, false)?,
+        },
+        "panel.set_argument" => Op::PanelSetArgument {
+            file,
+            element: params.text("element")?.to_owned(),
+            argument: params.text("argument")?.to_owned(),
+            value: argument_value(params)?,
+        },
         other => return Err(CommandError::internal(format!("`{other}` is no editing command"))),
     };
     Ok((op, target))

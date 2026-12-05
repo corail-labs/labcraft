@@ -1782,29 +1782,33 @@ pub(crate) fn judge_types(edit: &Edit, judge: &dyn Judge, what: &str, accept_mis
     if accept_mismatch {
         return Ok(());
     }
-    let after = edit.render()?;
-    let typed = |diagnostics: Vec<Diagnostic>| -> Vec<Diagnostic> {
-        diagnostics.into_iter().filter(|diagnostic| TYPE_CODES.contains(&diagnostic.code())).collect()
+    let Some(diagnostic) = new_error(edit, judge, TYPE_CODES)? else { return Ok(()) };
+    let types = match (&diagnostic.found, &diagnostic.expected) {
+        (Some(found), Some(expected)) => format!(": `{found}` where `{expected}` is expected"),
+        _ => format!(": {}", diagnostic.message),
     };
+    Err(EditError::new("wire.type_mismatch", format!("{what} has the wrong type{types}; pass `accept_mismatch` to write it anyway")).of("to"))
+}
+
+/// The first error of one of these codes that the text of `edit` now has and the text before did not, each counted as
+/// often as it comes (two of one message are two). The text before is checked only when the text now has one.
+pub(crate) fn new_error(edit: &Edit, judge: &dyn Judge, codes: &[Code]) -> Result<Option<Diagnostic>, EditError> {
+    let of = |diagnostics: Vec<Diagnostic>| -> Vec<Diagnostic> {
+        diagnostics.into_iter().filter(|diagnostic| codes.contains(&diagnostic.code())).collect()
+    };
+    let now = of(judge.errors(&edit.path, &edit.render()?));
+    if now.is_empty() {
+        return Ok(None);
+    }
     let mut before: Vec<(Code, String)> =
-        typed(judge.errors(&edit.path, &edit.original)).into_iter().map(|diagnostic| (diagnostic.code(), diagnostic.message)).collect();
-    for diagnostic in typed(judge.errors(&edit.path, &after)) {
+        of(judge.errors(&edit.path, &edit.original)).into_iter().map(|diagnostic| (diagnostic.code(), diagnostic.message)).collect();
+    for diagnostic in now {
         match before.iter().position(|(code, message)| *code == diagnostic.code() && *message == diagnostic.message) {
             Some(index) => {
                 before.remove(index);
             }
-            None => {
-                let types = match (&diagnostic.found, &diagnostic.expected) {
-                    (Some(found), Some(expected)) => format!(": `{found}` where `{expected}` is expected"),
-                    _ => format!(": {}", diagnostic.message),
-                };
-                return Err(EditError::new(
-                    "wire.type_mismatch",
-                    format!("{what} has the wrong type{types}; pass `accept_mismatch` to write it anyway"),
-                )
-                .of("to"));
-            }
+            None => return Ok(Some(diagnostic)),
         }
     }
-    Ok(())
+    Ok(None)
 }

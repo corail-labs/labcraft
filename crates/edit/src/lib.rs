@@ -38,6 +38,7 @@ mod into;
 mod layout;
 mod model;
 mod names;
+mod panel;
 mod parts;
 mod places;
 mod reframe;
@@ -423,6 +424,56 @@ pub enum Op {
     BlockReset {
         file: String,
     },
+    /// `panel.add`: `direction name: kind`, a `control` when `control`; fixed at `at` when it is given.
+    PanelAdd {
+        file: String,
+        kind: String,
+        control: bool,
+        name: Option<String>,
+        at: Option<Point>,
+    },
+    /// `panel.delete`.
+    PanelDelete {
+        file: String,
+        elements: Vec<String>,
+    },
+    /// `panel.move`: the elements by `by`, each fixed.
+    PanelMove {
+        file: String,
+        elements: Vec<String>,
+        by: Point,
+    },
+    /// `panel.free`: their `element` entries go.
+    PanelFree {
+        file: String,
+        elements: Vec<String>,
+    },
+    /// `panel.resize`: `None` removes the size of its entry.
+    PanelResize {
+        file: String,
+        element: String,
+        size: Option<Point>,
+    },
+    /// `panel.rename`: an element that shows an input or an output is renamed with it, its callers included.
+    PanelRename {
+        file: String,
+        element: String,
+        name: String,
+    },
+    /// `panel.set_kind`: `control` is `None` to keep the direction.
+    PanelSetKind {
+        file: String,
+        element: String,
+        kind: String,
+        control: Option<bool>,
+    },
+    /// `panel.set_argument`: `value` as an argument holds it; `None` removes the argument.
+    PanelSetArgument {
+        file: String,
+        element: String,
+        argument: String,
+        value: Option<String>,
+    },
 }
 
 /// An option of a loop (spec 6.2, 6.3).
@@ -526,7 +577,15 @@ impl Op {
             | Op::BlockSetBand { file, .. }
             | Op::BlockSetColour { file, .. }
             | Op::BlockSetOutline { file, .. }
-            | Op::BlockReset { file } => file,
+            | Op::BlockReset { file }
+            | Op::PanelAdd { file, .. }
+            | Op::PanelDelete { file, .. }
+            | Op::PanelMove { file, .. }
+            | Op::PanelFree { file, .. }
+            | Op::PanelResize { file, .. }
+            | Op::PanelRename { file, .. }
+            | Op::PanelSetKind { file, .. }
+            | Op::PanelSetArgument { file, .. } => file,
         }
     }
 }
@@ -842,6 +901,15 @@ pub fn apply(files: &Files, op: &Op, judge: &dyn Judge, limits: &Limits) -> Resu
     if let Op::SignatureRename { terminal, name, .. } = op {
         return signature::rename_everywhere(files, path, text, terminal, name, judge, limits);
     }
+    // An element that shows an input or an output is renamed with it, as `signature.rename` renames it (spec 10, rule 1).
+    if let Op::PanelRename { element, name, .. } = op
+        && let Some(terminal) = panel::terminal_of(&model::Edit::read(path, text, limits)?, element)?
+    {
+        let mut edited = signature::rename_everywhere(files, path, text, &terminal, name, judge, limits)?;
+        edited.names.remove("terminal");
+        edited.names.insert("element", name.clone());
+        return Ok(edited);
+    }
     let mut edit = model::Edit::read(path, text, limits)?;
     let imported = imports::imported(&edit);
     match op {
@@ -921,6 +989,16 @@ pub fn apply(files: &Files, op: &Op, judge: &dyn Judge, limits: &Limits) -> Resu
         Op::BlockSetColour { role, colour, .. } => block::set_colour(&mut edit, *role, colour.as_deref())?,
         Op::BlockSetOutline { outline, .. } => block::set_outline(&mut edit, outline.as_deref())?,
         Op::BlockReset { .. } => block::reset(&mut edit)?,
+        Op::PanelAdd { kind, control, name, at, .. } => panel::add(&mut edit, judge, kind, *control, name.as_deref(), *at, &mut edited)?,
+        Op::PanelDelete { elements, .. } => panel::delete(&mut edit, elements)?,
+        Op::PanelMove { elements, by, .. } => panel::move_elements(&mut edit, elements, *by)?,
+        Op::PanelFree { elements, .. } => panel::free_elements(&mut edit, elements)?,
+        Op::PanelResize { element, size, .. } => panel::resize(&mut edit, element, *size)?,
+        Op::PanelRename { element, name, .. } => panel::rename(&mut edit, judge, element, name, &mut edited)?,
+        Op::PanelSetKind { element, kind, control, .. } => panel::set_kind(&mut edit, judge, element, kind, *control)?,
+        Op::PanelSetArgument { element, argument, value, .. } => {
+            panel::set_argument(&mut edit, judge, element, argument, value.as_deref(), &mut edited)?
+        }
     }
     // The name that the caller gave to what the command makes: a library that the command imports does not rename it.
     let given = match op {
