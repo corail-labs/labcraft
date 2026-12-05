@@ -225,6 +225,10 @@ fn binding(text: &str) -> Option<Binding> {
     Binding::parse(text).ok()
 }
 
+fn registry_label(id: &'static str) -> &'static str {
+    labcraft_engine::registry::command(id).map_or(id, |command| command.label)
+}
+
 fn bindable(command: CommandRef, label: &str, keys: &[&str]) -> CommandDef {
     keys.iter().filter_map(|key| binding(key)).fold(CommandDef::new(command, label, Scope::app()), CommandDef::with_default)
 }
@@ -251,10 +255,10 @@ pub fn keymap(platform: Platform) -> Keymap {
         bindable(CommandRef::new("project.new"), "New project…", &["Cmd+N"]),
         bindable(CommandRef::new("project.open"), "Open folder…", &["Cmd+O"]),
         bindable(CommandRef::new("view.close_function"), "Close the tab", &["Cmd+W"]),
-        // The menu of a tab (ide.md 3), without keys.
-        bindable(CommandRef::new("view.close_others"), "Close Others", &[]),
-        bindable(CommandRef::new("view.close_to_the_right"), "Close to the Right", &[]),
-        bindable(CommandRef::new("view.close_all"), "Close All", &[]),
+        // The menu of a tab (ide.md 3), without keys; labels come from the engine registry.
+        bindable(CommandRef::new("view.close_others"), registry_label("view.close_others"), &[]),
+        bindable(CommandRef::new("view.close_to_the_right"), registry_label("view.close_to_the_right"), &[]),
+        bindable(CommandRef::new("view.close_all"), registry_label("view.close_all"), &[]),
         bindable(CommandRef::new("history.undo"), "Undo", &["Cmd+Z"]),
         bindable(CommandRef::new("history.redo"), "Redo", &["Cmd+Y", "Cmd+Shift+Z"]),
         bindable(CommandRef::new(FIT), "Fit", &["Cmd+0"]),

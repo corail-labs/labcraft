@@ -1533,7 +1533,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         window(
             "view.close_others",
-            "Close Other Tabs",
+            "Close Others",
             "Close the other tabs of the window of the project",
             "Closes every tab of the window of the project but that of the function, or of the type of `file`, which is shown when the tab shown was closed; the detached windows stay. Returns `{ \"shown\" }`.",
             object(
@@ -1544,7 +1544,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         window(
             "view.close_to_the_right",
-            "Close Tabs to the Right",
+            "Close to the Right",
             "Close the tabs after a tab of the window of the project",
             "Closes the tabs of the window of the project after that of the function, or of the type of `file`, which is shown when the tab shown was closed; the detached windows stay. Returns `{ \"shown\" }`.",
             object(
@@ -1558,7 +1558,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         window(
             "view.close_all",
-            "Close All Tabs",
+            "Close All",
             "Close every tab of the window of the project",
             "Closes every tab of the window of the project; the start page is shown when a tab was. The detached windows stay. Returns `{ \"shown\" }`.",
             object(&[], &[]),
