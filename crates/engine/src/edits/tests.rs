@@ -1663,3 +1663,30 @@ fn a_default_that_names_a_library_not_imported_brings_its_use() {
     );
     assert_eq!((error.code, error.parameter.as_deref()), ("params.invalid", Some("value")));
 }
+
+/// The `Judge` of the session describes the `element` of `ui.get` and `ui.set` as an element parameter, as appendix A
+/// declares it (#549): no wire and no constant gives it, and the text stays as it was.
+#[test]
+fn the_element_of_ui_get_and_ui_set_takes_no_wire_and_no_constant() {
+    const UI: &str = "labcraft 1\n\nuse ui\n\nfn f(x: bool) -> (pressed: bool, shown: bool) {\n    pressed = ui.get(halt)\n    shown = ui.set(lamp, x)\n}\n\npanel {\n    control halt: button\n    indicator lamp: led\n}\n";
+    let memory = Arc::new(Memory::new());
+    memory.put("/p/f.lcf", UI);
+    let ws: Arc<dyn Workspace> = memory.clone();
+    let mut session = Session::new(ws, config(Vec::new()), false).unwrap_or_else(|error| panic!("{error:?}"));
+    for to in ["pressed.element", "shown.element"] {
+        for (id, params) in [
+            ("wire.connect", json!({ "file": "f.lcf", "from": "x", "to": to, "replace": true })),
+            ("input.set_constant", json!({ "file": "f.lcf", "to": to, "value": "true", "replace": true })),
+        ] {
+            let error = refused(&mut session, &Author::User, id, params);
+            assert_eq!(error.code, "params.invalid", "{id} {to}: {}", error.to_json());
+            assert!(error.message.contains("element parameter"), "{id} {to}: {}", error.message);
+        }
+    }
+    assert_eq!(text(&memory, "/p/f.lcf"), UI);
+    // `panel.rename` learns from the same `Judge` where the element is named.
+    ok(&mut session, "panel.rename", json!({ "file": "f.lcf", "element": "halt", "name": "stop" }));
+    ok(&mut session, "panel.rename", json!({ "file": "f.lcf", "element": "lamp", "name": "light" }));
+    let renamed = "labcraft 1\n\nuse ui\n\nfn f(x: bool) -> (pressed: bool, shown: bool) {\n    pressed = ui.get(stop)\n    shown = ui.set(light, x)\n}\n\npanel {\n    control stop: button\n    indicator light: led\n}\n";
+    assert_eq!(text(&memory, "/p/f.lcf"), renamed);
+}

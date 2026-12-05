@@ -212,10 +212,10 @@ fn no_size_removes_the_size_of_the_entry_and_leaves_a_free_element_free() {
 
 #[test]
 fn an_element_that_exists_only_live_is_renamed_where_the_function_names_it() {
-    // Its item, its entry, the `ui.set` that writes it and the argument of the element parameter `stop` of `wait_for`.
+    // Its item, its entry, the `ui.set` that writes it, the `ui.get` that reads it and the argument of the element parameter `stop` of `wait_for`.
     let before = |name: &str| {
         format!(
-            "use ui\n\nfn f(x: i32) -> (reads: i32) {{\n    reads = wait_for(stop: {name}, n: x)\n    shown = ui.set({name}, true)\n}}\n\npanel {{\n    control {name}: switch\n}}\n\nlayout {{\n    element {name} at (0, 0)\n}}\n"
+            "use ui\n\nfn f(x: i32) -> (reads: i32) {{\n    pressed = ui.get({name})\n    reads = wait_for(stop: {name}, n: x)\n    shown = ui.set({name}, true)\n}}\n\npanel {{\n    control {name}: switch\n}}\n\nlayout {{\n    element {name} at (0, 0)\n}}\n"
         )
     };
     let edited = gives(&before("halt"), rename("halt", "stop_button"), &before("stop_button"));
