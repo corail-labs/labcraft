@@ -1843,3 +1843,20 @@ panel {
     ok(&mut session, "history.redo", json!({}));
     assert_eq!(files(&memory), (callee_after, caller.to_owned(), reader_after));
 }
+
+/// Rule (#525, decision of the owner, 2026-12-05): the inspector turns an input with a default into an element parameter
+/// in one `commands.batch`, the default removed first, since an element parameter has none (spec 14.2); one undo gives
+/// the bytes back. Expected text by hand: `stop: bool = false` becomes `stop: element bool`.
+#[test]
+fn an_input_with_a_default_becomes_an_element_parameter_in_one_step() {
+    let before = "labcraft 1\n\nfn f(stop: bool = false) -> (y: bool) {\n    y = stop\n}\n";
+    let (mut session, memory) = bench(&[("f.lcf", before)]);
+    let commands = json!([
+        { "id": "signature.set_default", "params": { "file": "f.lcf", "terminal": "input stop", "default": null } },
+        { "id": "signature.set_type", "params": { "file": "f.lcf", "terminal": "input stop", "type": "element bool" } },
+    ]);
+    ok(&mut session, "commands.batch", json!({ "commands": commands, "label": "Make an element parameter" }));
+    assert_eq!(text(&memory, "/p/f.lcf"), before.replace("stop: bool = false", "stop: element bool"));
+    ok(&mut session, "history.undo", json!({}));
+    assert_eq!(text(&memory, "/p/f.lcf"), before);
+}

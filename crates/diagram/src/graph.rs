@@ -1844,7 +1844,7 @@ struct Param {
 }
 
 /// What the terminal of an element parameter says to a wire (spec 10.1).
-const ELEMENT: &str = "an element parameter takes an element of the panel, written by its name, not a wire (10.1)";
+pub(crate) const ELEMENT: &str = "an element parameter takes an element of the panel, written by its name, not a wire (10.1)";
 
 /// What a port whose name the drawing cut says: no command can name it (commands.md 9.2).
 const TOO_LONG: &str = "its name is longer than the drawing shows, so no command names it: it takes no wire";

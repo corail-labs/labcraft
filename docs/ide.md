@@ -362,7 +362,11 @@ greyed and says why.
   - one wire: its type, its source and its destination, its value of the last run, its `via` line;
   - one terminal of the frame: its name, its type, its default, each a field (`signature.rename`,
     `signature.set_type`, `signature.set_default`), whether it is fixed and its height on its edge (`terminal.move`),
-    with "Remove the fixed position" when it is, and "Remove" (`signature.remove`);
+    with "Remove the fixed position" when it is, and "Remove" (`signature.remove`). An input has a field "Kind",
+    Value or Element (spec 10.1): `signature.set_type` with `element T` or `T`, the type kept; an input with a default
+    loses it in the same step, `signature.set_default` with `null` first in one `commands.batch`, since an element
+    parameter has none; an element parameter shows no default, and the type chosen in the list keeps `element`
+    (decisions of the owner, 2026-12-05, #525);
   - nothing: the function itself, with its signature, its documentation, its icon and its `frame size`; its
     documentation is a field (`function.set_doc`), and "Add input" and "Add output" under the signature take a name and,
     for an input, a default, then the type from the list of types of notation 2.4 (`signature.add`); the type of a

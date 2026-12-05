@@ -643,8 +643,10 @@ pub fn inspector(ui: &mut egui::Ui, published: &Published, shown: &Shown, callab
             return Some(Asked::Command("layout.arrange".to_owned(), json!({ "file": file?, "wires": wires })));
         }
         ([], 0, [terminal]) => {
-            let answer = of_terminal(ui, drawing, terminal)?;
-            return terminal_asked(answer, &file?, terminal);
+            let slot = own_slot(callables, function, terminal);
+            let answer = of_terminal(ui, drawing, terminal, slot)?;
+            let had_default = !labcraft_editor::frame_default(drawing, terminal).is_empty();
+            return terminal_asked(answer, &file?, terminal, slot, had_default);
         }
         (nodes, values, terminals) => {
             let mut fields = Vec::new();
@@ -727,8 +729,26 @@ fn function_asked(answer: inspector::Answer, file: &str) -> Option<Asked> {
     }
 }
 
-/// The command of a field of the inspector of a terminal of the frame of the function (ide.md 4).
-fn terminal_asked(answer: inspector::Answer, file: &str, terminal: &str) -> Option<Asked> {
+/// The type of a terminal of the function (`input stop`) as its signature writes it: `element bool` for an element
+/// parameter (spec 10.1).
+pub(crate) fn own_slot<'a>(callables: &'a Callables, function: &str, terminal: &str) -> Option<&'a str> {
+    let (side, name) = terminal.split_once(' ')?;
+    let typed = &callables.own(function)?.typed;
+    let slots = if side == "input" { &typed.inputs } else { &typed.outputs };
+    slots.iter().find(|slot| slot.name == name).map(|slot| slot.ty.as_str())
+}
+
+/// The type of an element parameter without its `element` (`element bool` gives `bool`); none for a value parameter.
+pub(crate) fn element_type(slot: &str) -> Option<&str> {
+    slot.strip_prefix("element ")
+}
+
+/// The field "Kind" of an input of the function: a value, or an element of the caller (spec 10.1, #525).
+const PARAMETER_KINDS: [&str; 2] = ["Value", "Element"];
+
+/// The command of a field of the inspector of a terminal of the frame of the function (ide.md 4). `slot`: its type as
+/// the signature writes it; `had_default`: whether it has a default, which an element parameter cannot keep.
+fn terminal_asked(answer: inspector::Answer, file: &str, terminal: &str, slot: Option<&str>, had_default: bool) -> Option<Asked> {
     let command = |id: &str, mut params: Value| {
         if let Some(object) = params.as_object_mut() {
             object.insert("file".to_owned(), json!(file));
@@ -750,6 +770,26 @@ fn terminal_asked(answer: inspector::Answer, file: &str, terminal: &str) -> Opti
         inspector::Answer::Integer { key, value } if key == "y" => command("terminal.move", json!({ "y": value })),
         inspector::Answer::Pressed { key } if key == "unfix" => {
             Some(Asked::Command("layout.arrange".to_owned(), json!({ "file": file, "terminals": [terminal] })))
+        }
+        // Value or element (#525): the type stays, `element` before it or not; an input with a default loses it in the same
+        // step, since an element parameter has none (spec 14.2; decision of the owner, 2026-12-05).
+        inspector::Answer::Choice { key, chosen } if key == "kind" => {
+            let slot = slot.filter(|slot| !slot.is_empty())?;
+            let element = PARAMETER_KINDS.get(chosen) == Some(&"Element");
+            let bare = match element_type(slot) {
+                Some(_) if element => return None,
+                Some(bare) => bare,
+                None if element => slot,
+                None => return None,
+            };
+            let ty = if element { format!("element {bare}") } else { bare.to_owned() };
+            let set_type = json!({ "file": file, "terminal": terminal, "type": ty });
+            if !(element && had_default) {
+                return Some(Asked::Command("signature.set_type".to_owned(), set_type));
+            }
+            let clear = json!({ "file": file, "terminal": terminal, "default": null });
+            let commands = json!([{ "id": "signature.set_default", "params": clear }, { "id": "signature.set_type", "params": set_type }]);
+            Some(Asked::Command("commands.batch".to_owned(), json!({ "commands": commands, "label": "Make an element parameter" })))
         }
         inspector::Answer::Pressed { key } if key == "pick type" => {
             Some(Asked::PickType { file: file.to_owned(), terminal: terminal.to_owned(), default: None, add: false })
@@ -877,9 +917,14 @@ fn of_wire(ui: &mut egui::Ui, drawing: &Drawing, overlay: Option<&Overlay>, grou
 
 /// The inspector of one terminal of the frame: its name, its type and its default, as its tooltip gives them, and its
 /// height on its edge, which moves it (`terminal.move`), with "Remove the fixed position" when `layout` fixes it.
-fn of_terminal(ui: &mut egui::Ui, drawing: &Drawing, name: &str) -> Option<inspector::Answer> {
+fn of_terminal(ui: &mut egui::Ui, drawing: &Drawing, name: &str, slot: Option<&str>) -> Option<inspector::Answer> {
     let (side, caption) = name.split_once(' ').unwrap_or(("", name));
     let mut fields = vec![Field::code("Terminal", name), Field::text("Name", "name", caption, "a name")];
+    let element = slot.and_then(element_type).is_some();
+    // An input takes a value or an element of the caller (spec 10.1, #525), once its signature is known.
+    if side == "input" && slot.is_some() {
+        fields.push(Field::choice("Kind", "kind", &PARAMETER_KINDS, usize::from(element)));
+    }
     let mut ty = String::new();
     if let Some(hint) = drawing.hints.iter().find(|hint| hint.selects.as_deref() == Some(name)) {
         let mut lines = hint.text.lines();
@@ -900,8 +945,8 @@ fn of_terminal(ui: &mut egui::Ui, drawing: &Drawing, name: &str) -> Option<inspe
     } else {
         fields.push(Field::button("Type", "pick type", "choose ▾"));
     }
-    // An input of the function: its default, which an empty field removes (spec 4).
-    if side == "input" {
+    // An input of the function: its default, which an empty field removes (spec 4); an element parameter has none (14.2).
+    if side == "input" && !element {
         let default = labcraft_editor::frame_default(drawing, name);
         // A default cut by the drawing is shown, not edited: the field would write it cut.
         if labcraft_editor::default_is_cut(&default) {
@@ -1208,5 +1253,27 @@ mod tests {
         assert!(!alone("main.lcf", &[&main, &helper]));
         assert!(!alone("main.lcf", &[&helper]));
         assert!(!alone("main.lcf", &[]));
+    }
+
+    /// The field "Kind" of an input (#525), its commands written by hand from commands.md 9.4 and the decision of the owner
+    /// (2026-12-05): to an element, `signature.set_type` with `element T`, and with a default, `signature.set_default`
+    /// null first, in one step; back to a value, the bare type; the kind it has already, nothing.
+    #[test]
+    fn the_kind_of_an_input_turns_it_into_an_element_parameter_and_back() {
+        let kind = |chosen: usize| inspector::Answer::Choice { key: "kind".to_owned(), chosen };
+        let asked = terminal_asked(kind(1), "f.lcf", "input stop", Some("bool"), false);
+        let set = json!({ "file": "f.lcf", "terminal": "input stop", "type": "element bool" });
+        assert_eq!(asked, Some(Asked::Command("signature.set_type".to_owned(), set)));
+        let asked = terminal_asked(kind(1), "f.lcf", "input stop", Some("bool"), true);
+        let batch = json!({ "commands": [
+            { "id": "signature.set_default", "params": { "file": "f.lcf", "terminal": "input stop", "default": null } },
+            { "id": "signature.set_type", "params": { "file": "f.lcf", "terminal": "input stop", "type": "element bool" } },
+        ], "label": "Make an element parameter" });
+        assert_eq!(asked, Some(Asked::Command("commands.batch".to_owned(), batch)));
+        let asked = terminal_asked(kind(0), "f.lcf", "input stop", Some("element f64[V]"), false);
+        let back = json!({ "file": "f.lcf", "terminal": "input stop", "type": "f64[V]" });
+        assert_eq!(asked, Some(Asked::Command("signature.set_type".to_owned(), back)));
+        assert_eq!(terminal_asked(kind(1), "f.lcf", "input stop", Some("element bool"), false), None);
+        assert_eq!(terminal_asked(kind(1), "f.lcf", "input stop", None, false), None);
     }
 }

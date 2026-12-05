@@ -3058,3 +3058,49 @@ fn delete_on_a_value_in_focus_removes_it() {
     canvas.port_focus = row.ports.iter().position(|port| port.input && !port.name.is_empty());
     assert_eq!(canvas.value_in_focus(), None);
 }
+
+// Naming an element (notation 2.6, #525): the list of the elements opens on the input of an element parameter, its tag
+// or its hole, and on a `ui.get` or a `ui.set`; a choice is `input.set_element`.
+
+const NAMES_MAIN: &str = "labcraft 1\n\nuse ui\n\nfn main(go: element bool) -> (reads: i32) {\n    reads = wait_for(stop: halt)\n    put = ui.set(count, reads)\n}\n\npanel {\n    control halt: button\n    indicator lamp: led\n    indicator count: numeric\n}\n";
+const NAMES_CALLEE: &str =
+    "labcraft 1\n\nuse ui\n\nfn wait_for(stop: element bool, n: i32 = 1) -> (reads: i32) {\n    pressed = ui.get(stop)\n    reads = n\n}\n";
+
+/// Worked out by hand from spec 10.1: the list of `reads.stop` opens on `halt`, which it names; the arrows skip `count`,
+/// an `i32`, greyed; Down then Enter names `lamp`, the next that fits. Escape closes it and names nothing.
+#[test]
+fn a_double_click_on_a_tag_opens_the_list_of_the_elements_and_a_choice_names_one() {
+    let drawn = drawing_of(&[("main.lcf", NAMES_MAIN), ("wait_for.lcf", NAMES_CALLEE)], &ViewState::default());
+    let call = drawn.placed.iter().position(|node| node.name == "reads").expect("the call");
+    let tag = fields::texts_of(&drawn, call).into_iter().find(|written| written.text == "halt" && written.capsule != written.rect).expect("the tag");
+    let (ctx, mut canvas) = canvas_of(&drawn);
+    let intents = double_click(&ctx, &mut canvas, tag.capsule.center(), 0.2);
+    assert!(!intents.iter().any(|intent| matches!(intent, Intent::Open { .. })), "{intents:?}");
+    assert_eq!(canvas.naming.as_ref().map(|naming| naming.to.as_str()), Some("reads.stop"));
+    let (_, _, intents) = frame_shown(&ctx, &mut canvas, 0.8, vec![key(egui::Key::ArrowDown, egui::Modifiers::NONE)], &Shown::default());
+    assert!(intents.is_empty(), "{intents:?}");
+    let (_, _, intents) = frame_shown(&ctx, &mut canvas, 0.9, vec![key(egui::Key::Enter, egui::Modifiers::NONE)], &Shown::default());
+    assert_eq!(intents, [Intent::SetElement { to: "reads.stop".to_owned(), element: Some("lamp".to_owned()) }]);
+    assert!(canvas.naming.is_none());
+    // Escape closes it, naming nothing.
+    double_click(&ctx, &mut canvas, tag.capsule.center(), 1.2);
+    assert!(canvas.naming.is_some());
+    let (_, _, intents) = frame_shown(&ctx, &mut canvas, 1.8, vec![key(egui::Key::Escape, egui::Modifiers::NONE)], &Shown::default());
+    assert!(intents.is_empty() && canvas.naming.is_none(), "{intents:?}");
+}
+
+/// A `ui.set` opens the list on its face; the terminal of the element parameter in focus opens it with Enter, and gives
+/// Delete what it clears (#525).
+#[test]
+fn a_ui_node_and_a_terminal_in_focus_open_the_list_too() {
+    let drawn = drawing_of(&[("main.lcf", NAMES_MAIN), ("wait_for.lcf", NAMES_CALLEE)], &ViewState::default());
+    let (ctx, mut canvas) = canvas_of(&drawn);
+    double_click(&ctx, &mut canvas, centre_of(&drawn, "put"), 0.2);
+    assert_eq!(canvas.naming.as_ref().map(|naming| naming.to.as_str()), Some("put.element"));
+    frame_shown(&ctx, &mut canvas, 0.8, vec![key(egui::Key::Escape, egui::Modifiers::NONE)], &Shown::default());
+    let stop = drawn.ports.iter().position(|port| port.name == "reads.stop").expect("the terminal");
+    canvas.port_focus = Some(stop);
+    assert_eq!(canvas.element_in_focus().as_deref(), Some("reads.stop"));
+    frame_shown(&ctx, &mut canvas, 1.0, vec![key(egui::Key::Enter, egui::Modifiers::NONE)], &Shown::default());
+    assert_eq!(canvas.naming.as_ref().map(|naming| naming.to.as_str()), Some("reads.stop"));
+}

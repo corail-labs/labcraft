@@ -33,6 +33,7 @@ mod fonts;
 mod frames;
 pub mod insertion;
 pub(crate) mod moving;
+mod naming;
 pub(crate) mod paint;
 mod parts;
 mod pins;
@@ -233,6 +234,9 @@ pub enum Intent {
     },
     /// "Remove the constant" of the context menu of an input of a node (notation 2.6): `input.clear_constant` of `to`.
     ClearConstant { to: String },
+    /// `input.set_element` of `to` (spec 10.1, #525): the element chosen in the list of an input that names one, or none for
+    /// "Remove the element" and Delete, which leave the hole `?`.
+    SetElement { to: String, element: Option<String> },
     /// `signature.remove`: "Remove" of the menu of a terminal of the frame of the function.
     RemoveTerminal { terminal: String },
     /// `terminal.move`: a terminal of the frame of the function (`input x`) to the height `y`, in units from the origin of
@@ -311,6 +315,8 @@ pub struct Canvas {
     /// The list of the arms of a selector, open: its structure, by its index in [`Drawing::placed`], and the corner it
     /// opens from, in units, so that it follows a pan and a zoom (notation 5.2).
     list: Option<(usize, Pos2)>,
+    /// The list of the elements that an input can name, open (notation 2.6, #525).
+    naming: Option<naming::Naming>,
     /// The values of a run over the drawing, and whether they show (notation 6.1).
     values: Option<Values>,
     values_shown: bool,
@@ -557,6 +563,7 @@ impl Canvas {
             reduced_motion: false,
             bars: scroll::Bars::default(),
             list: None,
+            naming: None,
             painter: Painter::default(),
             values: None,
             values_shown: true,
@@ -1190,6 +1197,27 @@ impl Canvas {
                 }
             }
         }
+        // A double-click on an input that names an element, its tag or its hole, or on a `ui.get` or a `ui.set`, opens the
+        // list of the elements (notation 2.6, #525).
+        if let Some(unit) = double.filter(|_| !opened && patterns.is_none() && !self.field_open()) {
+            let offset_of = |placed: usize| frame.offset_of(Some(placed));
+            if let Some(found) = naming::input_at(drawing, unit, &offset_of, &visible) {
+                let placed = drawing.element_inputs.get(found).map(|input| input.placed);
+                self.open_naming(drawing, found, Some(unit - frame.offset_of(placed)));
+                opened = self.naming.is_some();
+            }
+        }
+        if let Some(naming) = &mut self.naming {
+            match naming.show(ctx, drawing, to_screen(naming.at.to_vec2() + frame.offset_of(Some(naming.placed)))) {
+                naming::Closed::Open => opened = true,
+                naming::Closed::Cancelled => self.naming = None,
+                naming::Closed::Picked(element) => {
+                    input.intents.push(Intent::SetElement { to: naming.to.clone(), element: Some(element) });
+                    self.naming = None;
+                    opened = true;
+                }
+            }
+        }
         // A click on a selector: a step back or forward, or the number, which opens a field to type one.
         let shown_values = self.values.as_ref().filter(|_| frame.values.is_some() && frame.offsets.is_none());
         let mut consumed = input.tab.is_some() || opened;
@@ -1376,6 +1404,18 @@ impl Canvas {
         (!on_terminal).then(|| function.clone())
     }
 
+    /// Opens the list of the elements on the input `found` of [`Drawing::element_inputs`] (#525): under `pointer`, in
+    /// units without the glide of its node, else under its terminal, or under the node of a `ui.get` or a `ui.set`.
+    fn open_naming(&mut self, drawing: &Drawing, found: usize, pointer: Option<Pos2>) {
+        let Some(input) = drawing.element_inputs.get(found) else { return };
+        let at = match (pointer, input.port.and_then(|port| drawing.ports.get(port))) {
+            (Some(pointer), _) => pointer + Vec2::new(0.0, 8.0),
+            (None, Some(port)) => wiring::centre(port) + Vec2::new(0.0, 8.0),
+            (None, None) => select::node_rect(drawing, input.placed).map_or(Pos2::ZERO, |node| node.left_bottom()),
+        };
+        self.naming = naming::Naming::new(drawing, found, at);
+    }
+
     /// A right-click on a fixed node opens its menu: "Remove the fixed position"; on a wire routed by hand, "Arrange this
     /// wire" (notation 2.4).
     fn fixed_menu(&mut self, response: &Response, frame: &Frame, shown: &Shown, input: &mut Input) {
@@ -1484,10 +1524,30 @@ impl Canvas {
         let mut make = false;
         let (mut constant, mut clear) = (None, None);
         let mut remove_value = false;
+        // The input that names an element there: the terminal right-clicked, or a `ui.get` or a `ui.set` (#525).
+        let at_port = context_port
+            .filter(|&port| frame.drawing.ports.get(port).is_some_and(|found| found.placed == Some(placed)))
+            .and_then(|port| naming::of_port(&frame.drawing, port));
+        let element_input = at_port.or_else(|| frame.drawing.element_inputs.iter().position(|found| found.placed == placed && found.port.is_none()));
+        let clearable =
+            element_input.and_then(|at| frame.drawing.element_inputs.get(at)).is_some_and(|found| naming::clearable(&frame.drawing, found));
+        let (mut name_element, mut clear_element) = (false, false);
         // A value of a variadic parameter or an element of an array, right-clicked (notation 2.6).
         let value_port =
             context_port.filter(|&port| frame.drawing.ports.get(port).is_some_and(|found| found.placed == Some(placed) && found.removable));
         response.context_menu(|ui| {
+            if element_input.is_some() {
+                // The keys work on a terminal in focus, not on a node of `ui`.
+                let key = |key: &'static str| if at_port.is_some() { key } else { "" };
+                if ui.add(egui::Button::new("Element…").shortcut_text(key("Enter"))).clicked() {
+                    name_element = true;
+                    ui.close();
+                }
+                if clearable && ui.add(egui::Button::new("Remove the element").shortcut_text(key("Delete"))).clicked() {
+                    clear_element = true;
+                    ui.close();
+                }
+            }
             if value_port.is_some() && ui.add(egui::Button::new("Remove value").shortcut_text("Delete")).clicked() {
                 remove_value = true;
                 ui.close();
@@ -1575,6 +1635,15 @@ impl Canvas {
                 }
             }
         });
+        if let Some(found) = element_input.filter(|_| name_element || clear_element) {
+            if clear_element && let Some(to) = frame.drawing.element_inputs.get(found).map(|found| found.to.clone()) {
+                input.intents.push(Intent::SetElement { to, element: None });
+            }
+            if name_element {
+                self.open_naming(&frame.drawing, found, None);
+            }
+            self.context = None;
+        }
         if remove_value && let Some((name, label)) = value_port.and_then(|port| values::remove_one(&frame.drawing, port)) {
             input.intents.push(Intent::Values { to: String::new(), add: 0, remove: vec![name], label });
             self.context = None;
@@ -2379,6 +2448,11 @@ impl Canvas {
         };
         if pressed(egui::Key::Escape) {
             self.port_focus = None;
+            return true;
+        }
+        if let Some(found) = naming::of_port(drawing, focus).filter(|_| pressed(egui::Key::Enter)) {
+            // An input that names an element: the list of the elements (#525).
+            self.open_naming(drawing, found, None);
             return true;
         }
         if pressed(egui::Key::Enter) {

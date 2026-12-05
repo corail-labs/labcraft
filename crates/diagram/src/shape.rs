@@ -722,6 +722,50 @@ pub struct Drawing {
     /// the SVG.
     #[cfg_attr(feature = "serde", serde(default))]
     pub panel: Option<Vec<crate::panel::Element>>,
+    /// What the function can name where an element is named (spec 10.1): the elements of its panel, in their order, then
+    /// its element parameters, in the order of its signature. Not in the SVG.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub nameable: Vec<Nameable>,
+    /// The inputs that name an element (spec 10.1): the argument of each element parameter of a call, and the element of
+    /// each `ui.get` and `ui.set`, which `input.set_element` writes. Not in the SVG.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub element_inputs: Vec<ElementInput>,
+    /// By [`ElementInput::fits`], once for each type of parameter: by [`Drawing::nameable`], whether that one is of the type,
+    /// and of a kind that shows it (`LC5024`). Not in the SVG.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub element_fits: Vec<Vec<bool>>,
+}
+
+/// An element that the function can name (spec 10.1): an element of its panel, or one of its element parameters.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct Nameable {
+    pub name: String,
+    /// Its type as the language writes it; empty when nothing gives it one yet (spec 10, rule 4).
+    pub ty: String,
+    /// Its kind (`button`); empty for an element parameter.
+    pub kind: String,
+}
+
+/// An input that names an element (spec 10.1): what a list of the elements opens on (notation 2.6).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct ElementInput {
+    /// As `input.set_element` names it: `r.stop`, `p.element`.
+    pub to: String,
+    /// Its node, by its index in [`Drawing::placed`].
+    pub placed: usize,
+    /// Its terminal, by its index in [`Drawing::ports`]: the argument of an element parameter; none for a `ui.get` or a
+    /// `ui.set`, which name their element on their face.
+    pub port: Option<usize>,
+    /// The element that it names; empty for a hole, a missing argument, or what names no element.
+    pub named: String,
+    /// The type of the parameter as the language writes it (`element bool` takes `bool`); empty for `ui.get` and
+    /// `ui.set`, and when `check` does not know it.
+    pub ty: String,
+    /// Which of [`Drawing::nameable`] fit, by its index in [`Drawing::element_fits`], shared by the inputs of one type; none
+    /// when every one does, for a `ui.get` or a `ui.set`.
+    pub fits: Option<usize>,
 }
 
 impl Drawing {
