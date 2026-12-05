@@ -804,6 +804,37 @@ top 5 a"
     );
 }
 
+/// Spec 11.2 (#254), worked out by hand on `f(a, err, b) -> (y, err)`: the bottom side has the places of the top one, 4
+/// without `top`, its first place included (`after:` keeps the first of the top side only); a pair named alone there
+/// moves its output alone, as on the top it moves its input alone.
+#[test]
+fn the_bottom_side_has_the_places_of_the_top_one() {
+    assert_eq!(block("bottom 1 a"), NOTHING);
+    assert_eq!(block("bottom 4 a\nbottom 2 b"), NOTHING);
+    assert_eq!(block("top 5\nbottom 5 a"), NOTHING);
+    // `middle` on the bottom makes both sides odd: 4 becomes 5, whose place 5 the top side has too.
+    assert_eq!(block("bottom middle a\ntop 5 b"), NOTHING);
+    // The name alone on the bottom is the output `y`; `y` is no input.
+    assert_eq!(block("bottom 2 y"), NOTHING);
+    // `err` alone on the bottom: the output only, so the left 2 stays free for `a`. On the right it took both.
+    assert_eq!(block("bottom 2 err\nleft 2 a"), NOTHING);
+    assert_eq!(block("top 3 err\nbottom 3 err"), NOTHING);
+    for lines in [
+        // Past the last place of the 4 of the top side, place 0, or a place that another line took.
+        "bottom 5 a",
+        "top 3\nbottom 4 a",
+        "bottom 0 a",
+        "bottom 2 a\nbottom 2 b",
+        // `input y` names no input, `output a` no output.
+        "bottom 2 input y",
+        "bottom 2 output a",
+    ] {
+        assert_eq!(block(lines), ["LC5014"], "{lines}");
+    }
+    // A second line for the input `err`, whatever its side.
+    assert_eq!(block("bottom 2 input err\nleft 2 err"), ["LC5015"]);
+}
+
 // The `outline` section (11.4). `f` has 3 lines of terminals: its block is 40 × 40, `a` on the left at 8, `b` at 16, the
 // `err` pair on the last place, 32, and `y` on the right at 8.
 

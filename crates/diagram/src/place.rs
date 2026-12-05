@@ -1339,9 +1339,9 @@ fn wire_ends(
                 let (column, sized, x, y) = node(index)?;
                 let &(dx, dy) = sized.outputs.get(terminal)?;
                 // An output on the left or the top edge (spec 11.2): out of its side, then over the block to its right edge, on
-                // its own lane above the block, which the node reserves.
+                // its own lane above the block, which the node reserves; one on the bottom edge under the block (#254).
                 if let Some((side, lane, beside)) = sized.lanes.1.get(terminal).copied().flatten() {
-                    let over = y - sized.above + lane;
+                    let over = sized.lane_level(side, lane, y);
                     let right = x + sized.width;
                     let head = if side == labcraft_graph::BlockSide::Left {
                         let out = x + dx - beside;
@@ -1372,9 +1372,13 @@ fn wire_ends(
                 let (column, sized, x, y) = node(index)?;
                 let &(dx, dy) = sized.inputs.get(terminal)?;
                 // An input on the top edge is reached from above; one on the right edge from above too, beside that edge, then
-                // into it (spec 11.2): each on its own lane above the block, which the node reserves.
+                // into it (spec 11.2): each on its own lane above the block, which the node reserves. One on the bottom edge
+                // is reached from below, on its lane under the block (#254).
                 if let Some((side, lane, beside)) = sized.lanes.0.get(terminal).copied().flatten() {
-                    let over = y - sized.above + lane;
+                    if side == labcraft_graph::BlockSide::Bottom {
+                        return Some((column, At { approach: sized.lane_level(side, lane, y), ..At::side(x + dx, y + dy, Side::Bottom) }));
+                    }
+                    let over = sized.lane_level(side, lane, y);
                     if side == labcraft_graph::BlockSide::Right {
                         let beside = x + dx + beside;
                         return Some((column, At { approach: over, foot: Some((x + dx, y + dy)), ..At::side(beside, y + dy, Side::Top) }));

@@ -248,7 +248,7 @@ fn a_new_drawing_glides_then_shows_its_wires() {
 fn the_glide_eases_from_the_old_place() {
     let old = Drawing {
         placed: vec![labcraft_diagram::Placed {
-            reach: (0, 0, 0),
+            reach: (0, 0, 0, 0),
             key: "a".into(),
             x: 1000,
             y: 0,
@@ -2384,6 +2384,11 @@ fn a_terminal_goes_to_the_nearest_side_and_place_of_the_pointer() {
     assert_eq!(to(1.0, 100.0), (blockdrag::Side::Left, 4));
     assert_eq!(to(39.0, 100.0), (blockdrag::Side::Right, 4));
     assert_eq!(to(100.0, 1.0), (blockdrag::Side::Top, 4));
+    // 1 above the bottom edge (y = 39), 25 along: place 3. The bottom side has the places of the top, its first one too
+    // (spec 11.2, #254): 9 along is place 1. Past the last: 4.
+    assert_eq!(to(25.0, 39.0), (blockdrag::Side::Bottom, 3));
+    assert_eq!(to(9.0, 39.0), (blockdrag::Side::Bottom, 1));
+    assert_eq!(to(100.0, 39.0), (blockdrag::Side::Bottom, 4));
     assert!(drag.changed());
 }
 
@@ -2408,9 +2413,28 @@ fn a_side_without_a_free_place_is_never_offered() {
 fn the_free_places_are_all_but_its_own_and_the_first_of_the_top() {
     let (drawing, _, drag, _) = block_drag();
     // A place held by default is free (commands.md 9.4): only the place of `x` itself, left 1, is left out, and top 1, which
-    // is `after:`'s. The top side lists places 2 to 4, then each place of the left and the right in turn.
-    use blockdrag::Side::{Left, Right, Top};
-    assert_eq!(drag.free(&drawing), [(Top, 2), (Top, 3), (Top, 4), (Right, 1), (Left, 2), (Right, 2), (Left, 3), (Right, 3), (Left, 4), (Right, 4)]);
+    // is `after:`'s. The top side lists places 2 to 4, then each place of the left and the right in turn, then the bottom
+    // side its places 1 to 4 (spec 11.2, #254).
+    use blockdrag::Side::{Bottom, Left, Right, Top};
+    assert_eq!(
+        drag.free(&drawing),
+        [
+            (Top, 2),
+            (Top, 3),
+            (Top, 4),
+            (Right, 1),
+            (Left, 2),
+            (Right, 2),
+            (Left, 3),
+            (Right, 3),
+            (Left, 4),
+            (Right, 4),
+            (Bottom, 1),
+            (Bottom, 2),
+            (Bottom, 3),
+            (Bottom, 4)
+        ]
+    );
 }
 
 // The block of the view `Block` (ide.md 3): a drag on a terminal moves it to a place, a drag of an edge changes the size,

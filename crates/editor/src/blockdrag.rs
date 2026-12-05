@@ -35,7 +35,7 @@ fn area(drawing: &Drawing, placed: usize) -> Option<(f32, f32, f32, f32)> {
     Some((found.x as f32 / 100.0, found.y as f32 / 100.0, found.width as f32 / 100.0, found.height as f32 / 100.0))
 }
 
-/// The places of the top side and of the left and right sides of a block of that size.
+/// The places of the top and bottom sides and of the left and right sides of a block of that size.
 fn counts(width: f32, height: f32) -> (u32, u32) {
     let count = |length: f32| ((length / PITCH).round() as i64 - 1).clamp(0, 1_024) as u32;
     (count(width), count(height))
@@ -46,9 +46,18 @@ fn nearest(drawing: &Drawing, placed: usize, at: Pos2) -> Option<(Side, u32)> {
     let (x, y, width, height) = area(drawing, placed)?;
     let (top, left) = counts(width, height);
     // Only the sides that have a place a terminal can take: none on the left and right of `left 0`, none on the top of
-    // `top 1`, whose one place is `after:`'s (spec 11.2).
-    let distances = [(Side::Left, (at.x - x).abs()), (Side::Right, (at.x - x - width).abs()), (Side::Top, (at.y - y).abs())];
-    let open = |side: Side| if side == Side::Top { top >= 2 } else { left >= 1 };
+    // `top 1`, whose one place is `after:`'s (spec 11.2); the bottom side has the places of the top, its first one too.
+    let distances = [
+        (Side::Left, (at.x - x).abs()),
+        (Side::Right, (at.x - x - width).abs()),
+        (Side::Top, (at.y - y).abs()),
+        (Side::Bottom, (at.y - y - height).abs()),
+    ];
+    let open = |side: Side| match side {
+        Side::Top => top >= 2,
+        Side::Bottom => top >= 1,
+        Side::Left | Side::Right => left >= 1,
+    };
     let side = distances.iter().filter(|found| open(found.0)).min_by(|a, b| a.1.total_cmp(&b.1)).map(|found| found.0)?;
     let along = |from: f32, length: u32, least: u32| {
         let place = ((from / PITCH).round() as i64).clamp(i64::from(least), i64::from(length.max(least)));
@@ -57,18 +66,20 @@ fn nearest(drawing: &Drawing, placed: usize, at: Pos2) -> Option<(Side, u32)> {
     Some(match side {
         // The first place of the top side is `after:`'s.
         Side::Top => (Side::Top, along(at.x - x, top, 2)),
+        Side::Bottom => (Side::Bottom, along(at.x - x, top, 1)),
         Side::Left | Side::Right => (side, along(at.y - y, left, 1)),
     })
 }
 
 /// Where a place of a block is, in units.
 pub fn place_at(drawing: &Drawing, placed: usize, (side, place): (Side, u32)) -> Option<Pos2> {
-    let (x, y, width, _) = area(drawing, placed)?;
+    let (x, y, width, height) = area(drawing, placed)?;
     let along = place as f32 * PITCH;
     Some(match side {
         Side::Top => Pos2::new(x + along, y),
         Side::Left => Pos2::new(x, y + along),
         Side::Right => Pos2::new(x + width, y + along),
+        Side::Bottom => Pos2::new(x + along, y + height),
     })
 }
 
@@ -102,12 +113,15 @@ impl BlockDrag {
     }
 
     /// The places of the block where the pointer can drop it: every place but its own, the first of the top side and those
-    /// that the lines of the section hold. A place that another terminal holds by default is free (commands.md 9.4: that
-    /// terminal takes the first free place).
+    /// that the lines of the section hold; the bottom side after the others. A place that another terminal holds by
+    /// default is free (commands.md 9.4: that terminal takes the first free place).
     pub fn free(&self, drawing: &Drawing) -> Vec<(Side, u32)> {
         let Some((_, _, width, height)) = area(drawing, self.placed) else { return Vec::new() };
         let (top, left) = counts(width, height);
-        let sides = (2..=top).map(|place| (Side::Top, place)).chain((1..=left).flat_map(|place| [(Side::Left, place), (Side::Right, place)]));
+        let sides = (2..=top)
+            .map(|place| (Side::Top, place))
+            .chain((1..=left).flat_map(|place| [(Side::Left, place), (Side::Right, place)]))
+            .chain((1..=top).map(|place| (Side::Bottom, place)));
         let held = drawing.placed.get(self.placed).map_or(&[][..], |node| node.held.as_slice());
         sides.filter(|place| *place != self.from && !held.iter().any(|(side, at)| *at == place.1 && side == place.0.word())).collect()
     }

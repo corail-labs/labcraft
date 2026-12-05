@@ -852,14 +852,14 @@ pub struct Placed {
     /// (`e3.errs`) or the array (`k`). Its bottom edge then adds and removes values (notation 2.6). Empty otherwise.
     #[cfg_attr(feature = "serde", serde(default))]
     pub values: String,
-    /// The places of its block that the lines of the section of its function hold, by side (`top`, `left`, `right`) and
-    /// place: a terminal moved by hand cannot take them (notation 2.4). Empty otherwise.
+    /// The places of its block that the lines of the section of its function hold, by side (`top`, `left`, `right`,
+    /// `bottom`) and place: a terminal moved by hand cannot take them (notation 2.4). Empty otherwise.
     #[cfg_attr(feature = "serde", serde(default))]
     pub held: Vec<(String, u32)>,
-    /// How far the outline of its block reaches outside its box, by its pieces (spec 11.4): on the left, the right and
-    /// the top, in hundredths. The marks around a block go around them (notation 3.2).
+    /// How far the outline of its block reaches outside its box, by its pieces (spec 11.4): on the left, the right, the
+    /// top and the bottom, in hundredths. The marks around a block go around them (notation 3.2).
     #[cfg_attr(feature = "serde", serde(default))]
-    pub reach: (i64, i64, i64),
+    pub reach: (i64, i64, i64, i64),
 }
 
 /// The token of a run of text, from its ink (notation 2.3).

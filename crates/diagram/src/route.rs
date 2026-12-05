@@ -24,8 +24,10 @@ use crate::style;
 pub enum Side {
     Left,
     Right,
-    /// The `after:` terminal on the top edge of a compact block: reached from above.
+    /// The `after:` terminal on the top edge of a compact block, or a terminal of that edge: reached from above.
     Top,
+    /// A terminal on the bottom edge of a compact block (spec 11.2, #254): reached from below.
+    Bottom,
 }
 
 /// Where a wire leaves or reaches a terminal.
@@ -34,7 +36,8 @@ pub struct At {
     pub x: i64,
     pub y: i64,
     pub side: Side,
-    /// The height of the horizontal that reaches it: its own height, or above its node for the top edge.
+    /// The height of the horizontal that reaches it: its own height, above its node for the top edge, below it for the
+    /// bottom one.
     pub approach: i64,
     /// A terminal off its default side (spec 11.2): the wire leaves an output on the left or the top edge of its block by
     /// these points, around the block, to where the routing takes it, `(x, y)` on the right edge.
@@ -1122,10 +1125,11 @@ pub fn on_segment(a: (i64, i64), b: (i64, i64), at: (i64, i64)) -> bool {
     (a.0 == b.0 && at.0 == a.0 && within(a.1, b.1, at.1)) || (a.1 == b.1 && at.1 == a.1 && within(a.0, b.0, at.0))
 }
 
-/// The end of a polyline at its reader: from the left at its height, or from above for the top edge.
+/// The end of a polyline at its reader: from the left at its height, from above for the top edge, from below for the
+/// bottom one.
 fn tail(to: &At, points: &mut Vec<(i64, i64)>) {
     match to.side {
-        Side::Top => {
+        Side::Top | Side::Bottom => {
             points.push((to.x, to.approach));
             points.push((to.x, to.y));
         }

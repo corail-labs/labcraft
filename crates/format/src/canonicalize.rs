@@ -280,9 +280,10 @@ fn canonicalize_terminals(file: &mut File, names: &mut Interner) {
                 if let BlockPlace::Number(digits) = place {
                     plain_digits(digits, names);
                 }
-                // The name alone means the input on the left or the top, the output on the right, when it is both.
+                // The name alone means the input on the left or the top, the output on the right or the bottom, when
+                // it is both.
                 let both = inputs.contains_key(name) && outputs.contains_key(name);
-                let alone_means_output = both && *side == BlockSide::Right;
+                let alone_means_output = both && side.means_output();
                 let kept = match *output {
                     Some(true) => !outputs.contains_key(name) || (both && !alone_means_output),
                     Some(false) => !inputs.contains_key(name) || (both && alone_means_output),
@@ -300,7 +301,7 @@ fn canonicalize_terminals(file: &mut File, names: &mut Interner) {
         TerminalsKind::Place { side, output, name, .. } => {
             let means_output = match output {
                 Some(output) => output,
-                None => !inputs.contains_key(&name) || (side == BlockSide::Right && outputs.contains_key(&name)),
+                None => !inputs.contains_key(&name) || (side.means_output() && outputs.contains_key(&name)),
             };
             let found = if means_output { outputs.get(&name) } else { inputs.get(&name) };
             match found {
@@ -316,8 +317,8 @@ fn canonicalize_terminals(file: &mut File, names: &mut Interner) {
     }
 }
 
-/// The `outline` section (5.2): `template` or `path` first, then the pieces of the `top`, `left` and `right` sides, each
-/// kind in written order; integers in plain decimal, `x + 0` written `x`, `-0` written `0` (11.4).
+/// The `outline` section (5.2): `template` or `path` first, then the pieces of the `top`, `left`, `right` and `bottom`
+/// sides, each kind in written order; integers in plain decimal, `x + 0` written `x`, `-0` written `0` (11.4).
 fn canonicalize_outline(file: &mut File, names: &mut Interner) {
     let Some(section) = &mut file.outline else {
         return;
@@ -360,6 +361,7 @@ fn canonicalize_outline(file: &mut File, names: &mut Interner) {
         OutlineKind::Piece { side: BlockSide::Top, .. } => 1,
         OutlineKind::Piece { side: BlockSide::Left, .. } => 2,
         OutlineKind::Piece { side: BlockSide::Right, .. } => 3,
+        OutlineKind::Piece { side: BlockSide::Bottom, .. } => 4,
     });
     if section.items.is_empty() && section.end.is_empty() && nothing_attached(&section.comments) {
         file.outline = None;

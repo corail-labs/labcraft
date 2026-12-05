@@ -40,6 +40,9 @@ fn a_terminal_is_written_where_the_name_alone_says_what_it_is() {
     gives(HEAD, set(output("y"), "left", "2"), &with("    left 2 y\n"));
     gives(HEAD, set(input("b"), "top", "last"), &with("    top last b\n"));
     gives(HEAD, set(input("b"), "left", "middle"), &with("    left middle b\n"));
+    // The bottom side (#254): its first place is free, unlike the top's.
+    gives(HEAD, set(input("a"), "bottom", "1"), &with("    bottom 1 a\n"));
+    gives(HEAD, set(output("y"), "bottom", "last"), &with("    bottom last y\n"));
 }
 
 #[test]
@@ -50,6 +53,9 @@ fn input_and_output_stay_where_the_name_alone_would_mean_the_other_terminal() {
     gives(HEAD, set(output("err"), "left", "2"), &with("    left 2 output err\n"));
     gives(HEAD, set(input("err"), "right", "2"), &with("    right 2 input err\n"));
     gives(HEAD, set(output("err"), "top", "3"), &with("    top 3 output err\n"));
+    // On the bottom, as on the right, alone it means the output (#254).
+    gives(HEAD, set(output("err"), "bottom", "3"), &with("    bottom 3 err\n"));
+    gives(HEAD, set(input("err"), "bottom", "3"), &with("    bottom 3 input err\n"));
 }
 
 #[test]
@@ -78,6 +84,9 @@ fn a_place_is_judged_against_the_side() {
     assert_eq!(refused(&with("    left 3\n"), set(input("a"), "left", "4"), "params.invalid").parameter, Some("place"));
     assert_eq!(refused(&with("    left 3\n"), set(input("a"), "right", "4"), "params.invalid").parameter, Some("place"));
     gives(&with("    top 5\n"), set(input("a"), "top", "5"), &with("    top 5\n    top 5 a\n"));
+    // The bottom side has the places of the top (#254): 5 is past the 4 of a block without `top`, there with `top 5`.
+    assert_eq!(refused(HEAD, set(input("a"), "bottom", "5"), "params.invalid").parameter, Some("place"));
+    gives(&with("    top 5\n"), set(input("a"), "bottom", "5"), &with("    top 5\n    bottom 5 a\n"));
     // `left 4` with a `middle` has 5 places: place 5 is there.
     gives(&with("    left 4\n    left middle a\n"), set(input("b"), "left", "5"), &with("    left 4\n    left middle a\n    left 5 b\n"));
     // Place 0 is no place at all: the parameter is refused as it is read.
