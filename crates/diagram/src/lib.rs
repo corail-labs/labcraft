@@ -25,6 +25,7 @@ use labcraft_types::{Code, Diagnostic, Interner};
 
 mod block;
 mod colour;
+mod elements;
 mod graph;
 mod marks;
 mod names;
@@ -55,8 +56,9 @@ pub use preview::{Preview, preview, square};
 pub use reframing::{Leaving, Reframing, reframing};
 pub use route::{on_segment, prefix_to, simplify};
 pub use shape::{
-    ArmOf, BodyDrawn, CHEVRON_STROKE, COARSE_NODE, Colour, Corner, Detail, Drawing, Ground, Group, Hint, Holds, IconDrawing, IconDrawn, IconItem,
-    IconShape, Mark, Paint, Pattern, Placed, Port, Run, Shape, Tab, TabKind, TerminalsOf, Token, WireOf, WireStyle, chevrons, corners,
+    ArmOf, BodyDrawn, CHEVRON_STROKE, COARSE_NODE, Colour, Corner, Detail, Drawing, ElementInput, Ground, Group, Hint, Holds, IconDrawing, IconDrawn,
+    IconItem, IconShape, Mark, Nameable, Paint, Pattern, Placed, Port, Run, Shape, Tab, TabKind, TerminalsOf, Token, WireOf, WireStyle, chevrons,
+    corners,
 };
 pub use shift::shift_between;
 pub use svg::{FONT_FAMILY, SCHEMA, Theme, svg, svg_with};
@@ -158,6 +160,7 @@ pub fn draw(checked: &Checked, file: usize, names: &Interner, view: &ViewState, 
                 node.standard |= view.standard.contains(&node.stable);
             }
             let mut drawn = drawing(&graph, names, view, Some(&checked.types));
+            elements::fill(checked, checked_file, function, &graph, names, &mut drawn);
             for warning in &mut drawn.warnings {
                 warning.file.clone_from(&checked_file.shown);
             }

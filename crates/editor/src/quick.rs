@@ -136,6 +136,14 @@ impl Canvas {
         (port.input && matches!(port.holds, Holds::Constant(_)) && port.never.is_empty() && !port.name.is_empty()).then(|| port.name.clone())
     }
 
+    /// The input in focus when it names an element, or holds a value or a constant there by mistake, as
+    /// `input.set_element` names it: Delete clears it to the hole `?` (#525).
+    pub fn element_in_focus(&self) -> Option<String> {
+        let drawing = self.drawing.as_ref()?;
+        let found = crate::naming::of_port(drawing, self.port_focus?).and_then(|at| drawing.element_inputs.get(at))?;
+        crate::naming::clearable(drawing, found).then(|| found.to.clone())
+    }
+
     /// The wires that Delete on a terminal removes (notation 2.6): of a terminal of the frame (`input x`, `output y`) or
     /// of the terminal in focus, as `wire.disconnect` names them. An input of a node, or an output of the function, has
     /// its one wire; an output of a node, or an input of the function, every wire of its value.

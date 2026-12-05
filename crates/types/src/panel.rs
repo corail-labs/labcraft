@@ -258,6 +258,17 @@ impl Kind {
         }
     }
 
+    /// Whether an element of type `found` and of this kind (none for an element parameter) can be passed to a parameter
+    /// `element expected` (spec 10.1, `LC5024`): exactly that type, units included, and a kind that shows it. A type that is
+    /// not known, on either side, says nothing: an element that says no type takes `expected` (spec 10, rule 4), and a
+    /// broken type has its own diagnostic. The two tests that `check` judges an element argument by, each with its message.
+    pub fn element_fits(kind: Option<&Kind>, table: &TypeTable, found: TyId, expected: TyId, definition: &mut dyn FnMut(TyId) -> TyId) -> bool {
+        if table.has_error(found) || table.has_error(expected) {
+            return true;
+        }
+        table.matches(found, expected) && kind.is_none_or(|kind| kind.shows_type(table, expected, definition))
+    }
+
     pub fn takes_direction(&self, control: bool) -> bool {
         if control { self.control.is_some() } else { self.indicator.is_some() }
     }

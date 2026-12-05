@@ -131,6 +131,8 @@ pub(crate) struct TypeList {
     /// `input x` or `output x`.
     terminal: String,
     purpose: Purpose,
+    /// For [`Purpose::Set`]: the terminal is an element parameter, which the type chosen keeps (`element T`, spec 10.1).
+    pub element: bool,
     /// The types of the project and of its libraries (`Verdict`, `visa.Session`), after those of the language.
     project: Vec<String>,
     at: egui::Pos2,
@@ -149,7 +151,7 @@ pub(crate) enum Closed {
 
 impl TypeList {
     pub fn new(function: String, file: String, terminal: String, purpose: Purpose, project: Vec<String>, at: egui::Pos2) -> TypeList {
-        TypeList { function, file, terminal, purpose, project, at, query: String::new(), chosen: 0, focused: false }
+        TypeList { function, file, terminal, purpose, element: false, project, at, query: String::new(), chosen: 0, focused: false }
     }
 
     /// The rows for the query: the types that hold it, those of the language first; what is typed, when no row is it.
@@ -181,7 +183,11 @@ impl TypeList {
                 }
                 ("signature.add", params)
             }
-            Purpose::Set => ("signature.set_type", json!({ "file": self.file, "terminal": self.terminal, "type": ty })),
+            Purpose::Set => {
+                // `element T` typed in full is kept as it is.
+                let ty = if self.element && !ty.starts_with("element ") { format!("element {ty}") } else { ty.to_owned() };
+                ("signature.set_type", json!({ "file": self.file, "terminal": self.terminal, "type": ty }))
+            }
             Purpose::Define => ("type.create", json!({ "path": self.file, "definition": ty })),
         }
     }
@@ -310,6 +316,14 @@ mod tests {
         assert_eq!(
             list(Purpose::Set).command("bool"),
             ("signature.set_type", json!({ "file": "main.lcf", "terminal": "input gain", "type": "bool" }))
+        );
+        // An element parameter keeps `element` (spec 10.1, #525).
+        let mut element = list(Purpose::Set);
+        element.element = true;
+        assert_eq!(element.command("bool"), ("signature.set_type", json!({ "file": "main.lcf", "terminal": "input gain", "type": "element bool" })));
+        assert_eq!(
+            element.command("element i32"),
+            ("signature.set_type", json!({ "file": "main.lcf", "terminal": "input gain", "type": "element i32" }))
         );
         assert_eq!(name_and_default("gain = 2"), ("gain".to_owned(), Some("2".to_owned())));
         assert_eq!(name_and_default(" gain "), ("gain".to_owned(), None));

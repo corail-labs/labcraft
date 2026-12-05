@@ -3002,7 +3002,12 @@ impl Ide {
             .map(|callable| if callable.library.is_empty() { callable.name.clone() } else { format!("{}.{}", callable.library, callable.name) })
             .collect();
         let at = self.pointer.or_else(|| self.canvas_rect.map(|rect| rect.center())).unwrap_or_default();
-        self.types = Some(types::TypeList::new(function, file.to_owned(), terminal.to_owned(), purpose, project, at));
+        // The type of an element parameter stays that of an element (spec 10.1, #525).
+        let element =
+            purpose == types::Purpose::Set && panels::own_slot(&self.callables, &function, terminal).and_then(panels::element_type).is_some();
+        let mut list = types::TypeList::new(function, file.to_owned(), terminal.to_owned(), purpose, project, at);
+        list.element = element;
+        self.types = Some(list);
     }
 
     fn show_values(&mut self, ctx: &egui::Context, host: &dyn Host) {
@@ -3076,7 +3081,10 @@ impl Ide {
         for terminal in &selection.terminals {
             wires.extend(drawn.canvas.wires_of_terminal(Some(terminal)));
         }
-        if selection.is_empty() {
+        // An input that names an element is cleared, a value wired there by mistake with it (#525): it takes no
+        // `wire.disconnect`.
+        let element = drawn.canvas.element_in_focus().filter(|_| selection.is_empty());
+        if selection.is_empty() && element.is_none() {
             wires.extend(drawn.canvas.wires_of_terminal(None));
         }
         // A wire that a deleted node gives or reads goes with the node.
@@ -3091,11 +3099,14 @@ impl Ide {
         wires.dedup();
         let mut commands: Vec<Value> =
             wires.iter().map(|wire| json!({ "id": "wire.disconnect", "params": { "file": file, "wire": wire } })).collect();
-        // The constant of the terminal in focus goes too (notation 2.6).
+        // The constant of the terminal in focus goes too (notation 2.6), and the element it names (#525).
         if selection.is_empty()
             && let Some(to) = drawn.canvas.constant_in_focus()
         {
             commands.push(json!({ "id": "input.clear_constant", "params": { "file": file, "to": to } }));
+        }
+        if let Some(to) = element {
+            commands.push(json!({ "id": "input.set_element", "params": { "file": file, "to": to, "element": null } }));
         }
         if !selection.nodes.is_empty() {
             commands.push(json!({ "id": "node.delete", "params": { "file": file, "nodes": selection.nodes } }));
@@ -4768,6 +4779,10 @@ impl Content<'_> {
                 }
                 Intent::ClearConstant { to } => {
                     self.ide.send_edit(self.host, view, function, "input.clear_constant", json!({ "to": to }));
+                }
+                // An element named, or cleared to the hole `?` (#525).
+                Intent::SetElement { to, element } => {
+                    self.ide.send_edit(self.host, view, function, "input.set_element", json!({ "to": to, "element": element }));
                 }
                 // The bottom edge of a variadic call or an array, or "Remove value" (notation 2.6): one step.
                 Intent::Values { to, add, remove, label } => {

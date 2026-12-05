@@ -3761,3 +3761,37 @@ fn an_element_parameter_has_a_mark_at_the_frame_and_a_tag_and_no_wire_at_a_call(
     assert!(!text.contains("data-wire=\"halt\"") && !text.contains("data-wire=\"stop\""), "{text}");
     assert!(drawing.groups.iter().filter_map(|group| group.wire.as_ref()).all(|wire| wire.to.iter().all(|to| !to.ends_with(".stop"))));
 }
+
+const NAMES_ELEMENTS: &str = "labcraft 1\n\nuse ui\n\nfn top(go: element bool) -> (reads: i32) {\n    reads = wait_for(stop: halt)\n    put = ui.set(count, reads)\n}\n\npanel {\n    control halt: button\n    indicator lamp: led\n    indicator count: numeric\n    indicator level: numeric\n}\n";
+
+/// #525 (notation 2.6, spec 10.1): what the function can name, its panel then its element parameters, and the inputs that
+/// name an element with the ones that fit each. Worked out by hand from spec 10 and 10.1: `halt` is a `button`, a `bool`
+/// (rule 2); `lamp` is a `led`, which shows a `bool` or an enumeration, read and written by nothing, so no type is known;
+/// `count` is an `i32`, what its `ui.set` writes; `level`, a `numeric` that nothing reads or writes, has no type; `go` is
+/// `element bool`. The argument of `stop: element bool` takes a `bool` shown by a kind that shows it, or an element that says
+/// no type, which takes it (rule 4): `halt`, `lamp`, `level` and `go`, not `count`. The element of
+/// a `ui.set` takes any (decision of the owner, 2026-12-05).
+#[test]
+fn the_inputs_that_name_an_element_list_the_elements_that_fit() {
+    let (checked, names) = checked(&[("top.lcf", NAMES_ELEMENTS), ("wait_for.lcf", TAKES_AN_ELEMENT)]);
+    let Drawn::Drawing(drawing) = draw(&checked, index_of(&checked, "top.lcf"), &names, &ViewState::default(), &DiagramLimits::default()) else {
+        panic!()
+    };
+    let nameable: Vec<(&str, &str, &str)> =
+        drawing.nameable.iter().map(|found| (found.name.as_str(), found.ty.as_str(), found.kind.as_str())).collect();
+    assert_eq!(
+        nameable,
+        [("halt", "bool", "button"), ("lamp", "", "led"), ("count", "i32", "numeric"), ("level", "", "numeric"), ("go", "bool", "")]
+    );
+    let fits = |input: &crate::ElementInput| input.fits.map(|at| drawing.element_fits[at].as_slice());
+    type Row<'a> = (&'a str, bool, &'a str, &'a str, Option<&'a [bool]>);
+    let inputs: Vec<Row<'_>> = drawing
+        .element_inputs
+        .iter()
+        .map(|input| (input.to.as_str(), input.port.is_some(), input.named.as_str(), input.ty.as_str(), fits(input)))
+        .collect();
+    // `ui.set` takes any: no list of what fits.
+    assert_eq!(inputs, [("reads.stop", true, "halt", "bool", Some(&[true, true, false, true, true][..])), ("put.element", false, "count", "", None)]);
+    let port = drawing.element_inputs[0].port.unwrap();
+    assert_eq!(drawing.ports[port].name, "reads.stop");
+}
