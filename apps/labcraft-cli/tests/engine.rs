@@ -691,15 +691,6 @@ fn the_canvas_judges_a_wire_as_wire_connect_does() {
                         if exits > 0 && did == "takes" {
                             *counts.entry("through".to_owned()).or_insert(0) += 1;
                         }
-                        // An input of the function to the output of its name (R-2) is left to the command, which
-                        // changes nothing.
-                        if to == format!("output {from}") {
-                            *counts.entry("left to the command".to_owned()).or_insert(0) += 1;
-                            if given.as_ref().is_ok_and(|result| !result["step"].is_null()) {
-                                ok(&mut session, "history.undo", json!({}));
-                            }
-                            continue;
-                        }
                         // Without `replace`, a wire that replaces something is refused, and one that does not is written.
                         if let (labcraft_diagram::Verdict::Takes { replaces: true, exits }, Ok(_)) = (&verdict, &given)
                             && exits.is_empty()

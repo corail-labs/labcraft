@@ -2,7 +2,7 @@
 //! input of the name of an output (R-2).
 
 use super::{FILE, connect, gives, refused, text};
-use crate::{Files, Op, Passage, Through, apply};
+use crate::{Files, Op, Passage, Renamed, Through, apply};
 use labcraft_types::Limits;
 
 fn replace(from: &str, to: &str) -> Op {
@@ -47,6 +47,41 @@ fn an_output_given_by_its_node_is_occupied() {
     files.insert(FILE, &before);
     let again = apply(&files, &replace("s.err", "output err"), &super::Table, &Limits::default()).unwrap_or_else(|error| panic!("{error:?}"));
     assert!(again.texts.is_empty(), "{:?}", again.texts);
+}
+
+/// Under R-2 and spec 5.1, `err = err` binds the output to the input without making a node.
+#[test]
+fn wiring_the_input_to_its_occupied_output_requires_replace() {
+    let before = "fn f(err: error, other: error) -> (err: error) {\n    err = other\n}\n";
+    let after = "fn f(err: error, other: error) -> (err: error) {\n    err = err\n}\n";
+    refused(before, connect("err", "output err"), "wire.occupied");
+    gives(before, replace("err", "output err"), after);
+
+    refused(after, connect("err", "output err"), "wire.occupied");
+    let after = text(after);
+    let mut files = Files::new();
+    files.insert(FILE, &after);
+    let again = apply(&files, &replace("err", "output err"), &super::Table, &Limits::default()).unwrap_or_else(|error| panic!("{error:?}"));
+    assert!(again.texts.is_empty(), "{:?}", again.texts);
+}
+
+/// Under R-2 and commands.md 6.7, the input is assigned to its unbound output.
+#[test]
+fn wiring_the_input_to_its_own_output_fills_an_unbound_terminal() {
+    gives("fn f(err: error) -> (err: error) {}\n", connect("err", "output err"), "fn f(err: error) -> (err: error) {\n    err = err\n}\n");
+}
+
+/// Replacing an output binding reports the old node's new name (commands.md 6.7, notation 2.4).
+#[test]
+fn wiring_the_input_to_its_own_output_keeps_the_previous_node() {
+    let before = "use visa\n\nfn f(r: string, err: error = none) -> (s: visa.Session, err: error) {\n    s, err = visa.open(r, err: err)\n}\n";
+    refused(before, connect("err", "output err"), "wire.occupied");
+    let edited = gives(
+        before,
+        replace("err", "output err"),
+        "use visa\n\nfn f(r: string, err: error = none) -> (s: visa.Session, err: error) {\n    s, err2 = visa.open(r, err: err)\n    err = err\n}\n",
+    );
+    assert_eq!(edited.renamed, [Renamed { file: FILE.to_owned(), from: "err".to_owned(), to: "err2".to_owned() }]);
 }
 
 /// R-2: reading `err` reads the input. Another value wired to the output `err`, which a node binds, gives that node back
