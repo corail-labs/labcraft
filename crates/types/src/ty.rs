@@ -405,6 +405,16 @@ impl TypeTable {
         writer.ty(id);
         cut_text(&writer.out).into_owned()
     }
+
+    /// A variant of an enumeration as a value of the JSON of a command writes it (commands.md 5): after the name of its type
+    /// when it has one, as seen from `viewer` (`Mode.Fast`, `psu.Mode.Fast`), alone for an `enum { … }` written in place.
+    pub fn variant_text(&self, ty: TyId, variant: Name, viewer: LibraryId, names: &Interner) -> String {
+        let name = names.resolve(variant);
+        match self.get(ty) {
+            Ty::Named { .. } => format!("{}.{name}", self.display(ty, viewer, names)),
+            _ => name.to_owned(),
+        }
+    }
 }
 
 /// What the rule of fit reads of a type ([`TypeTable::fit_key`]): a number, its kind and unit; `duration`; a type of no

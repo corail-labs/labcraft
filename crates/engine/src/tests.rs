@@ -1565,8 +1565,7 @@ fn the_commands_of_the_window_keep_the_tabs_their_views_and_the_selection() {
         ok(&mut session, "view.set_view", json!({ "function": "c", "view": "text", "split": "diagram" })),
         json!({ "before": { "view": "diagram", "split": null } })
     );
-    for (view, split, code) in [("diagram", "block", "params.invalid"), ("text", "text", "params.invalid"), ("panel", "text", "command.not_enabled")]
-    {
+    for (view, split, code) in [("diagram", "block", "params.invalid"), ("text", "text", "params.invalid"), ("panel", "block", "params.invalid")] {
         let refused = error(&mut session, "view.set_view", json!({ "function": "c", "view": view, "split": split }));
         assert_eq!(refused.code, code, "{view} {split}");
     }
@@ -1586,7 +1585,7 @@ fn the_commands_of_the_window_keep_the_tabs_their_views_and_the_selection() {
     assert_eq!(ok(&mut session, "view.close_function", json!({ "function": "double" })), json!({ "shown": null }));
     assert!(session.view().main.drawing.is_none());
     assert_eq!(error(&mut session, "view.close_function", json!({ "function": "double" })).code, "params.invalid");
-    // `edit` is the workspace of M1; the others are planned.
+    // `edit` is the workspace of M1, `panel` that of 0.6.0; the others are planned.
     assert_eq!(ok(&mut session, "view.set_workspace", json!({ "workspace": "edit" })), json!({ "before": "edit" }));
     let planned = error(&mut session, "view.set_workspace", json!({ "workspace": "debug" }));
     assert!(planned.code == "command.not_enabled" && planned.message.contains("M5"), "{}", planned.message);
@@ -1945,4 +1944,48 @@ fn the_gitignore_of_labcraft_gets_the_lines_it_lacks() {
         ok(&mut session, "settings.set", json!({ "key": "editor.autopatch", "value": false, "scope": "project" }));
         assert_eq!(memory.get("/p/.labcraft/.gitignore").as_deref(), Some(after.as_bytes()), "{before:?}");
     }
+}
+
+/// The view `Panel` (ide.md 3, 6): its elements come with the drawing of a tab that shows it, and the workspace `panel`
+/// opens a tab on the panel, beside the diagram.
+#[test]
+fn the_view_panel_gets_the_elements_and_the_workspace_panel_opens_on_it() {
+    let memory = Memory::new();
+    memory.put(
+        "/p/a.lcf",
+        "labcraft 1\n\nfn a(limit: f64) -> (y: f64) {\n    y = limit\n}\n\npanel {\n    control limit: numeric\n    indicator y: numeric\n}\n\n\
+         layout {\n    element y at (200, 0)\n}\n",
+    );
+    memory.put("/p/b.lcf", "labcraft 1\n\nfn b(x: f64) -> (y: f64) {\n    y = x\n}\n");
+    let mut session = session_on(Arc::new(memory));
+    session.with_window();
+    ok(&mut session, "view.open", json!({ "folder": "." }));
+    ok(&mut session, "view.show_function", json!({ "function": "a" }));
+    let panel = |session: &Session| session.view().main.drawing.as_ref().and_then(|drawing| drawing.panel.clone());
+    // Only a tab that shows the panel has it.
+    assert_eq!(panel(&session), None);
+    assert_eq!(
+        ok(&mut session, "view.set_view", json!({ "function": "a", "view": "panel", "split": "diagram" })),
+        json!({ "before": { "view": "diagram", "split": null } })
+    );
+    let elements = panel(&session).unwrap_or_default();
+    // `y` at its entry; `limit` free, at the top of the column, at the size of a numeric (spec 11.5).
+    let shown: Vec<(&str, i64, i64, i64)> =
+        elements.iter().map(|element| (element.name.as_str(), element.place.x, element.place.y, element.place.size.width)).collect();
+    assert_eq!(shown, [("limit", 0, 56, 144), ("y", 200, 0, 144)]);
+    let state = ok(&mut session, "view.get_state", json!({}));
+    assert_eq!((&state["windows"][0]["tabs"][0]["view"], &state["windows"][0]["tabs"][0]["split"]), (&json!("panel"), &json!("diagram")));
+    // A function without a panel has an empty one.
+    ok(&mut session, "view.show_function", json!({ "function": "b" }));
+    ok(&mut session, "view.set_view", json!({ "function": "b", "view": "panel" }));
+    assert_eq!(panel(&session), Some(Vec::new()));
+    ok(&mut session, "view.set_view", json!({ "function": "b", "view": "diagram" }));
+    ok(&mut session, "view.close_function", json!({ "function": "b" }));
+    // In the workspace `panel`, a tab that opens shows the panel beside the diagram; one already open keeps its view.
+    assert_eq!(ok(&mut session, "view.set_workspace", json!({ "workspace": "panel" })), json!({ "before": "edit" }));
+    ok(&mut session, "view.show_function", json!({ "function": "b" }));
+    let state = ok(&mut session, "view.get_state", json!({}));
+    let tabs = &state["windows"][0]["tabs"];
+    assert_eq!((&tabs[1]["function"], &tabs[1]["view"], &tabs[1]["split"]), (&json!("b"), &json!("panel"), &json!("diagram")));
+    assert_eq!(state["workspace"], "panel");
 }

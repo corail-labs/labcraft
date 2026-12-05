@@ -29,6 +29,7 @@ mod graph;
 mod marks;
 mod names;
 mod own;
+pub mod panel;
 mod place;
 mod ports;
 mod preview;

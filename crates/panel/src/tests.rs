@@ -1,5 +1,7 @@
 //! The display lists and the values, with no window. Every expected value is worked out by hand from the documents.
 
+use std::sync::Arc;
+
 use labcraft_types::panel::{Rect, Size};
 use serde_json::{Value, json};
 
@@ -15,7 +17,7 @@ fn element(kind: &str, control: bool, value: Option<Value>) -> Element {
         arguments: Vec::new(),
         place: Rect { x: 0, y: 0, size: Size { width, height } },
         value,
-        variants: Vec::new(),
+        variants: Arc::from([]),
     }
 }
 
@@ -52,7 +54,7 @@ fn every_token_of_every_widget_is_of_the_theme() {
         for control in [true, false] {
             for value in &values {
                 for look in looks {
-                    let element = Element { variants: variants.clone(), ..element(kind, control, value.clone()) };
+                    let element = Element { variants: variants.clone().into(), ..element(kind, control, value.clone()) };
                     let mut shapes = display_list(&element, look);
                     shapes.extend(widgets::variant_list(&element, 5, 4, false));
                     for shape in shapes {
@@ -153,7 +155,7 @@ fn polylines(shapes: &[Shape]) -> Vec<Vec<f32>> {
 }
 
 fn dropdown(control: bool, value: Option<Value>, variants: &[&str]) -> Element {
-    Element { variants: variants.iter().map(|variant| (*variant).to_owned()).collect(), ..element("dropdown", control, value) }
+    Element { variants: variants.iter().map(|variant| (*variant).to_owned()).collect::<Vec<_>>().into(), ..element("dropdown", control, value) }
 }
 
 /// A `dropdown` shows the name of its variant (spec 10): a control in a field with a chevron at its end, down, up while its
@@ -189,7 +191,7 @@ fn the_list_of_a_dropdown_shows_its_variants() {
     assert!(shapes.iter().all(|shape| !matches!(shape, Shape::Line { .. })));
 
     let names: Vec<String> = (0..12).map(|n| format!("Mode.M{n}")).collect();
-    let twelve = Element { variants: names, ..three };
+    let twelve = Element { variants: names.into(), ..three };
     let shapes = widgets::variant_list(&twelve, 5, 10, false);
     assert_eq!(texts(&shapes), ["M4", "M5", "M6", "M7", "M8", "M9", "M10", "M11"]);
     let bar = shapes.iter().find_map(|shape| if let Shape::Line { from, to, .. } = shape { Some((from.y, to.y)) } else { None });

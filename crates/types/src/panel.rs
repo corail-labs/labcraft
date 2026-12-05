@@ -192,7 +192,7 @@ pub enum Widget {
 }
 
 /// A size on the panel, in the units of the canvas (spec 11).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Size {
     pub width: i64,
     pub height: i64,
@@ -446,7 +446,7 @@ pub struct Entry<'a> {
 }
 
 /// Where an element is drawn on the panel, and at what size.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Rect {
     pub x: i64,
     pub y: i64,

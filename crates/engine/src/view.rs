@@ -323,12 +323,12 @@ impl View {
         self.detached.iter().filter_map(|window| window.shown.function.as_deref())
     }
 
-    /// The window that shows this function.
-    /// Whether the tab of `function` shows the view `Block`, alone or beside `Text` (ide.md 3).
-    pub(crate) fn shows_block(&self, function: &str) -> bool {
-        self.now.tabs.get(function).is_some_and(|tab| tab.view == window::ViewKind::Block || tab.split == Some(window::ViewKind::Block))
+    /// Whether the tab of `function` shows the view `kind`, alone or in a split (ide.md 3).
+    pub(crate) fn shows(&self, function: &str, kind: window::ViewKind) -> bool {
+        self.now.tabs.get(function).is_some_and(|tab| tab.view == kind || tab.split == Some(kind))
     }
 
+    /// The window that shows this function.
     pub(crate) fn which_shows(&self, function: &str) -> Option<Which> {
         if self.main.shown.function.as_deref() == Some(function) {
             return Some(Which::Main);
@@ -1069,6 +1069,10 @@ fn choose(view: &mut View, name: &str) {
     main.file = file;
     if !view.now.opened.iter().any(|opened| opened.is_function(name)) {
         view.now.opened.push(Opened::Function(name.to_owned()));
+        // In the workspace `panel`, a tab opens on the panel of its function (ide.md 6).
+        if view.now.workspace.0 == "panel" {
+            view.now.tabs.entry(name.to_owned()).or_insert(window::PANEL_TAB);
+        }
     }
 }
 
@@ -1127,17 +1131,30 @@ fn render_in(view: &View, loaded: &Loaded, name: &str, file: &str) -> Option<(Ar
         let keeping = loaded.report.keeping_from_drawing(&function.shown);
         let (mut drawing, nodes, codes) =
             drawings::drawing_apart(function, loaded.checked.as_ref(), &files, &loaded.names, &state, &DiagramLimits::default(), keeping, &mut added);
-        // The block of the function alone, for a tab that shows the view `Block` (ide.md 3); an export never has it.
-        if let (true, Some(drawing), Some(checked), Some(&index)) =
-            (view.shows_block(name), drawing.as_mut(), loaded.checked.as_ref(), files.get(file))
-        {
-            // A bug of the tool there leaves the view without its block, and says so; never the session without its drawing.
-            let work = || labcraft_diagram::own_block(checked, index, &loaded.names, &state.appearance, &DiagramLimits::default());
-            match std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)) {
-                Ok(block) => drawing.block = block.map(Box::new),
-                Err(_) => {
-                    let message = format!("internal error, which is a bug of the tool: {}", crate::panics::last_panic());
-                    added.push(labcraft_types::Diagnostic::new(Code::Lc0099, message, function.shown.as_str()));
+        // The block of the function alone and its panel, for a tab that shows the view `Block` or `Panel` (ide.md 3); an
+        // export never has them.
+        if let (Some(drawing), Some(checked), Some(&index)) = (drawing.as_mut(), loaded.checked.as_ref(), files.get(file)) {
+            if view.shows(name, window::ViewKind::Block) {
+                // A bug of the tool there leaves the view without its block, and says so; never the session without its
+                // drawing.
+                let work = || labcraft_diagram::own_block(checked, index, &loaded.names, &state.appearance, &DiagramLimits::default());
+                match std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)) {
+                    Ok(block) => drawing.block = block.map(Box::new),
+                    Err(_) => {
+                        let message = format!("internal error, which is a bug of the tool: {}", crate::panics::last_panic());
+                        added.push(labcraft_types::Diagnostic::new(Code::Lc0099, message, function.shown.as_str()));
+                    }
+                }
+            }
+            if view.shows(name, window::ViewKind::Panel) {
+                // As for the block: a bug of the tool leaves the view without its panel, and says so.
+                let work = || labcraft_diagram::panel::own_panel(checked, index, &loaded.names);
+                match std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)) {
+                    Ok(elements) => drawing.panel = Some(elements),
+                    Err(_) => {
+                        let message = format!("internal error, which is a bug of the tool: {}", crate::panics::last_panic());
+                        added.push(labcraft_types::Diagnostic::new(Code::Lc0099, message, function.shown.as_str()));
+                    }
                 }
             }
         }

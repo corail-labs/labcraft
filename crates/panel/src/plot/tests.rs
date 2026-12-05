@@ -1,6 +1,8 @@
 //! The plots, with no window. Every expected value is worked out by hand from spec 10 and the constants of the module: a
 //! `chart` or a `graph` of 320 by 200 has its curves from x = 44 (the gutter) to 312 (8 from the right edge), 268 wide.
 
+use std::sync::Arc;
+
 use labcraft_types::panel::{Rect, Size};
 use serde_json::{Value, json};
 
@@ -16,7 +18,7 @@ fn element(kind: &str, value: Value, arguments: &[(&str, &str)]) -> Element {
         arguments: arguments.iter().map(|(name, value)| ((*name).to_owned(), (*value).to_owned())).collect(),
         place: Rect { x: 0, y: 0, size: Size { width: 320, height: 200 } },
         value: Some(value),
-        variants: Vec::new(),
+        variants: Arc::from([]),
     }
 }
 

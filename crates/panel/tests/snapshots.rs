@@ -46,7 +46,7 @@ fn sweep() -> Value {
 
 /// A `dropdown` of the modes of a supply, as `run.panel` names its variants.
 fn modes(element: Element) -> Element {
-    Element { variants: ["Mode.Off", "Mode.Standby", "Mode.Constant_voltage", "Mode.Constant_current"].map(str::to_owned).to_vec(), ..element }
+    Element { variants: ["Mode.Off", "Mode.Standby", "Mode.Constant_voltage", "Mode.Constant_current"].map(str::to_owned).into(), ..element }
 }
 
 /// An error of a timeout, with an overload merged into it (spec 7.4).

@@ -406,7 +406,7 @@ it does and, when it is planned, a link:
 | `Build` | Planned (M6) | A standalone executable, a library with a C ABI, a .NET facade |
 
 Planned entries are also where they will be: `Run > Build` (M6), `Pause`,
-`Breakpoint` and `Watch` in the toolbar of a tab and the `Run` menu (M5), the `Panel` view of a tab (M3), the icon drawn
+`Breakpoint` and `Watch` in the toolbar of a tab and the `Run` menu (M5), the icon drawn
 by hand in `Block`, and, with the bars of icons *(proposed)*, `Targets` (M6) and `Agent` (#445, section 2). A planned entry can never be chosen: a click opens a short card that says what it will
 be and links to its theme in the roadmap or its issue, in the browser. The entries are **data**, a list shipped with
 the IDE (id, label, line, state, milestone: its theme, link), not code per entry; an entry becomes Available in the release that

@@ -225,7 +225,7 @@ fn outside_a_run_nothing_is_operated() {
 /// A `dropdown` of three variants as a control, its value the second; another as an indicator; an `error` under them.
 fn choices() -> Vec<labcraft_panel::Element> {
     let variants = |element: labcraft_panel::Element| labcraft_panel::Element {
-        variants: ["Mode.Off", "Mode.Slow", "Mode.Fast"].map(str::to_owned).to_vec(),
+        variants: ["Mode.Off", "Mode.Slow", "Mode.Fast"].map(str::to_owned).into(),
         ..element
     };
     let timeout = json!({ "category": "io.timeout", "code": 5, "message": "no answer", "origin": {}, "others": [] });

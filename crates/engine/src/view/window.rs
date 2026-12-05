@@ -58,14 +58,19 @@ pub const RUN_BY_THE_WINDOW: &[&str] = &[
 /// At most this many items of a selection, in `view.select` and in what `view.get_state` returns *(proposed)*.
 pub const MAX_SELECTED: usize = 1_000;
 
-/// A view of a tab (ide.md 3). `Panel` is planned (M3), and is never one.
+/// A view of a tab (ide.md 3).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ViewKind {
     #[default]
     Diagram,
     Text,
     Block,
+    /// The front panel of the function (0.6.0).
+    Panel,
 }
+
+/// The names of the views, for the message of a view that is none.
+const VIEW_NAMES: [&str; 4] = ["diagram", "text", "block", "panel"];
 
 impl ViewKind {
     pub fn as_str(self) -> &'static str {
@@ -73,6 +78,7 @@ impl ViewKind {
             ViewKind::Diagram => "diagram",
             ViewKind::Text => "text",
             ViewKind::Block => "block",
+            ViewKind::Panel => "panel",
         }
     }
 
@@ -81,8 +87,16 @@ impl ViewKind {
             "diagram" => Some(ViewKind::Diagram),
             "text" => Some(ViewKind::Text),
             "block" => Some(ViewKind::Block),
+            "panel" => Some(ViewKind::Panel),
             _ => None,
         }
+    }
+
+    /// Whether a split shows these two views side by side, either way round (ide.md 3): `text` with `diagram`, `block`
+    /// or `panel`, and `panel` with `diagram`.
+    pub fn beside(self, other: ViewKind) -> bool {
+        use ViewKind::{Block, Diagram, Panel, Text};
+        matches!((self, other), (Text, Diagram | Block | Panel) | (Diagram | Block | Panel, Text) | (Panel, Diagram) | (Diagram, Panel))
     }
 }
 
@@ -156,10 +170,10 @@ impl PartialEq<&str> for Opened {
     }
 }
 
-/// The views of a tab, by what it shows (ide.md 3): a function has the three of M1, a type `Text` alone.
+/// The views of a tab, by what it shows (ide.md 3): a function has the three of M1 and its panel, a type `Text` alone.
 pub fn views_of(opened: &Opened) -> &'static [ViewKind] {
     match opened {
-        Opened::Function(_) => &[ViewKind::Diagram, ViewKind::Text, ViewKind::Block],
+        Opened::Function(_) => &[ViewKind::Diagram, ViewKind::Text, ViewKind::Block, ViewKind::Panel],
         Opened::Type(_) => &[ViewKind::Text],
     }
 }
@@ -292,8 +306,11 @@ impl Default for WorkspaceId {
     }
 }
 
-/// The workspaces of ide.md 6: `edit` is the one of M1, the others are planned.
-pub const WORKSPACES: &[(&str, Option<&str>)] = &[("edit", None), ("panel", Some("M3")), ("debug", Some("M5")), ("build", Some("M6"))];
+/// The workspaces of ide.md 6: `edit` since M1, `panel` since 0.6.0, the others planned.
+pub const WORKSPACES: &[(&str, Option<&str>)] = &[("edit", None), ("panel", None), ("debug", Some("M5")), ("build", Some("M6"))];
+
+/// How a tab opened in the workspace `panel` shows its function: its panel, beside its diagram (ide.md 6).
+pub const PANEL_TAB: Tab = Tab { view: ViewKind::Panel, split: Some(ViewKind::Diagram) };
 
 /// The tabs of the window of the project lost the one at `at`, which it showed: the next tab is shown, else the one
 /// before it, else none.
@@ -497,31 +514,27 @@ pub fn dock(session: &mut Session, params: &Params) -> Result<Value, CommandErro
 pub fn set_view(session: &mut Session, params: &Params) -> Result<Value, CommandError> {
     let asked = params.text("view")?;
     let split = params.str("split");
-    if asked == "panel" || split == Some("panel") {
-        return Err(CommandError::new("command.not_enabled", "the view `panel` is planned, and comes with M3"));
-    }
     let Some(first) = ViewKind::parse(asked) else {
-        return Err(CommandError::of("params.invalid", "view", format!("unknown view `{asked}`")).expecting(&["diagram", "text", "block"]));
+        return Err(CommandError::of("params.invalid", "view", format!("unknown view `{asked}`")).expecting(&VIEW_NAMES));
     };
     let second = match split {
         None => None,
         Some(other) => match ViewKind::parse(other) {
             Some(other) => Some(other),
             None => {
-                return Err(CommandError::of("params.invalid", "split", format!("unknown view `{other}`")).expecting(&["diagram", "text", "block"]));
+                return Err(CommandError::of("params.invalid", "split", format!("unknown view `{other}`")).expecting(&VIEW_NAMES));
             }
         },
     };
-    // `text` beside `diagram` or `block`, either way round (ide.md 3).
-    if let Some(second) = second {
-        let pair = [first, second];
-        if !pair.contains(&ViewKind::Text) || first == second {
-            return Err(CommandError::of(
-                "params.invalid",
-                "split",
-                format!("`{}` cannot be beside `{}`: a split shows `text` with `diagram` or with `block`", second.as_str(), first.as_str()),
-            ));
-        }
+    if let Some(second) = second
+        && !first.beside(second)
+    {
+        let message = format!(
+            "`{}` cannot be beside `{}`: a split shows `text` with `diagram`, `block` or `panel`, or `panel` with `diagram`",
+            second.as_str(),
+            first.as_str()
+        );
+        return Err(CommandError::of("params.invalid", "split", message));
     }
     read_again_if_stale(session);
     let view = &mut session.view;
@@ -543,11 +556,11 @@ pub fn set_view(session: &mut Session, params: &Params) -> Result<Value, Command
     let name = name.as_str();
     let tab = Tab { view: first, split: second };
     // `tabs` holds only the tabs whose view is not the diagram alone.
-    let block_before = view.shows_block(name);
+    // The drawing holds the block alone and the panel only for a tab that shows them: drawn again when the tab comes to one.
+    let extras = |view: &View| [ViewKind::Block, ViewKind::Panel].map(|kind| view.shows(name, kind));
+    let shown_before = extras(view);
     let before = if tab == Tab::default() { view.now.tabs.remove(name) } else { view.now.tabs.insert(name.to_owned(), tab) }.unwrap_or_default();
-    // The drawing holds the block alone only for a tab that shows it: drawn again when the tab comes to it.
-    if !block_before
-        && view.shows_block(name)
+    if extras(view).iter().zip(shown_before).any(|(now, before)| *now && !before)
         && let Some(which) = view.which_shows(name)
     {
         draw(view, &which, false);
@@ -557,7 +570,7 @@ pub fn set_view(session: &mut Session, params: &Params) -> Result<Value, Command
     Ok(json!({ "before": { "view": before.view.as_str(), "split": before.split.map(ViewKind::as_str) } }))
 }
 
-/// `view.set_workspace`: `edit` is the one workspace of M1 (ide.md 6).
+/// `view.set_workspace`: `edit`, or `panel`, in which a tab opens on the panel of its function (ide.md 6).
 pub fn set_workspace(session: &mut Session, params: &Params) -> Result<Value, CommandError> {
     let asked = params.text("workspace")?;
     match WORKSPACES.iter().find(|(id, _)| *id == asked) {

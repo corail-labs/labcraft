@@ -718,6 +718,10 @@ pub struct Drawing {
     /// The block of the function, alone, as its callers see it, for the view `Block` (ide.md 3). Not in the SVG.
     #[cfg_attr(feature = "serde", serde(default))]
     pub block: Option<Box<crate::own::OwnBlock>>,
+    /// The elements of the panel of the function, for the view `Panel` (ide.md 3): empty for a function without one. Not in
+    /// the SVG.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub panel: Option<Vec<crate::panel::Element>>,
 }
 
 impl Drawing {

@@ -828,11 +828,7 @@ impl<'a> Builder<'a> {
     fn vias(&self, graph: &Graph<'_>, flow: &flow::Flow) -> HashMap<(usize, usize), Vec<(i64, i64)>> {
         let mut vias = HashMap::new();
         let Some(layout) = &self.file.file.layout else { return vias };
-        let coordinate = |numeral: &Numeral| -> Option<i64> {
-            let NumeralKind::Int(text) = numeral.kind else { return None };
-            let value = i64::from(labcraft_format::coordinate_value(self.names.resolve(text))?);
-            Some(if numeral.negative { -value } else { value } * 100)
-        };
+        let coordinate = |numeral: &Numeral| coordinate(*numeral, self.names).map(|value| value * 100);
         let mut index: Option<WiresByReader> = None;
         // The points that the entries without a place give to several wires each: bounded, since `[x, x, …]` can have a
         // million elements and a route thousands of points. Past the bound, those wires take their automatic route.
@@ -1004,11 +1000,7 @@ impl<'a> Builder<'a> {
     /// position in hundredths, from the top-left corner of the frame that holds the node.
     fn layout_entries(&self, file: &File) -> Vec<(Designation, Entry)> {
         let Some(layout) = &file.layout else { return Vec::new() };
-        let coordinate = |numeral: &Numeral| -> Option<i64> {
-            let NumeralKind::Int(text) = numeral.kind else { return None };
-            let value = i64::from(labcraft_format::coordinate_value(self.names.resolve(text))?);
-            Some(if numeral.negative { -value } else { value } * 100)
-        };
+        let coordinate = |numeral: &Numeral| coordinate(*numeral, self.names).map(|value| value * 100);
         let mut seen = HashSet::new();
         layout
             .items
@@ -1028,11 +1020,7 @@ impl<'a> Builder<'a> {
     /// a second entry for one frame is `LC5007`, and the first one counts.
     fn frame_entries(&self, file: &File) -> FrameEntries {
         let Some(layout) = &file.layout else { return (None, Vec::new()) };
-        let coordinate = |numeral: &Numeral| -> Option<i64> {
-            let NumeralKind::Int(text) = numeral.kind else { return None };
-            let value = i64::from(labcraft_format::coordinate_value(self.names.resolve(text))?);
-            Some(if numeral.negative { -value } else { value } * 100)
-        };
+        let coordinate = |numeral: &Numeral| coordinate(*numeral, self.names).map(|value| value * 100);
         let (mut function, mut seen, mut structures) = (None, HashSet::new(), Vec::new());
         for item in &layout.items {
             let LayoutKind::Frame { node, size } = &item.kind else { continue };
@@ -1061,9 +1049,7 @@ impl<'a> Builder<'a> {
         }
         for item in &layout.items {
             let LayoutKind::Terminal { output, name, y } = &item.kind else { continue };
-            let NumeralKind::Int(text) = y.kind else { continue };
-            let Some(value) = labcraft_format::coordinate_value(self.names.resolve(text)) else { continue };
-            let height = i64::from(value) * if y.negative { -100 } else { 100 };
+            let Some(height) = coordinate(*y, self.names).map(|value| value * 100) else { continue };
             let (place, list) = match output {
                 false => (inputs.get(name).copied(), &mut found.left),
                 true => (outputs.get(name).copied(), &mut found.right),
@@ -1972,7 +1958,7 @@ pub(crate) fn sign_of(name: &str) -> Option<&'static str> {
 }
 
 /// What a declared type stands for, followed a few times at most: an alias names a type, never itself.
-fn definition(types: &TypeTable, libraries: &[DeclaredLibrary], ty: TyId) -> TyId {
+pub(crate) fn definition(types: &TypeTable, libraries: &[DeclaredLibrary], ty: TyId) -> TyId {
     let mut current = ty;
     for _ in 0..8 {
         let Ty::Named { library, name } = types.get(current) else { return current };
@@ -2040,4 +2026,12 @@ fn input_fits(node: &Node<'_>, terminal: usize, entry: Reference, names: &Intern
                 }
         }
     }
+}
+
+/// A coordinate of `layout` (spec 11): an integer within the range that `check` takes (`LC5005`), with its sign; none
+/// otherwise.
+pub(crate) fn coordinate(numeral: Numeral, names: &Interner) -> Option<i64> {
+    let NumeralKind::Int(digits) = numeral.kind else { return None };
+    let value = i64::from(labcraft_format::coordinate_value(names.resolve(digits))?);
+    Some(if numeral.negative { -value } else { value })
 }

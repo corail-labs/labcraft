@@ -125,11 +125,7 @@ impl<'a> Json<'a> {
                     writer.null();
                     return;
                 };
-                let variant_name = self.env.names.resolve(declared.name);
-                let name = match self.env.program.types.get(ty) {
-                    Ty::Named { .. } => format!("{}.{variant_name}", self.type_text(ty)),
-                    _ => variant_name.to_owned(),
-                };
+                let name = self.env.program.types.variant_text(ty, declared.name, self.viewer, self.env.names);
                 if variant.values.is_empty() {
                     writer.variant(&name);
                     return;

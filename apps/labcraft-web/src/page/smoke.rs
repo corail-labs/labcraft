@@ -1,7 +1,8 @@
 //! `?smoke`, the smoke test of the page (`cargo xtask web-smoke`; scenario 8 of `docs/acceptance-m1.md`): the page
 //! opens the examples, draws, traps its worker and draws again; then, through the host the window talks to, adds a
 //! node and wires it; presses Ctrl+Z twice, which must give the file back byte for byte, and Ctrl+Y twice, which must
-//! give the edit back, as keys that egui hands the window; sets a setting of the user and one of the project; runs
+//! give the edit back, as keys that egui hands the window; sets a setting of the user and one of the project; shows the
+//! view `Panel` of an example, whose elements must come from the worker; runs
 //! `project.download` as the menu does, and posts the zip and the name the page would save it under to the server that
 //! served it, once the zip counts as saved and leaving the page asks nothing; and loads itself again
 //! (`?smoke&reloaded`), where it reads the setting of the user from the session and reports. One step each frame.
@@ -34,6 +35,8 @@ const CALL: &str = "core.not";
 const FROM: &str = "in_range";
 /// The steps of the edit, each one undone and redone: `node.add` and `wire.connect`.
 const STEPS: usize = 2;
+/// The example whose front panel the test shows in the view `Panel` (ide.md 3).
+const PANEL_FUNCTION: &str = "projectile";
 
 pub(super) enum Smoke {
     /// Waits for the first drawing, from the start of the page (the time of egui counts from it).
@@ -71,6 +74,10 @@ enum Step {
     Redo,
     UserSetting,
     ProjectSetting,
+    /// [`PANEL_FUNCTION`] shown; then its view `Panel` asked.
+    Shown,
+    /// Until the drawing that the worker sends holds the elements of its panel.
+    Panel,
     /// Until the page kept the setting of the user in its storage, which the load after reads.
     Stored,
     Download,
@@ -314,8 +321,23 @@ impl Page {
                     "{}; set `{}` = {} for the user and `{}` = {} for the project",
                     editing.said, USER_KEY.0, USER_KEY.1, PROJECT_KEY.0, PROJECT_KEY.1
                 );
-                editing.step = Step::Stored;
-                editing.since = now;
+                editing.reply = Some(self.send("view.show_function", json!({ "function": PANEL_FUNCTION })));
+                editing.step = Step::Shown;
+            }
+            Step::Shown => {
+                let params = json!({ "function": PANEL_FUNCTION, "view": "panel", "split": "diagram" });
+                editing.reply = Some(self.send("view.set_view", params));
+                editing.step = Step::Panel;
+            }
+            Step::Panel => {
+                let snapshot = self.shared.snapshot();
+                let shown = snapshot.view.main.function.as_deref() == Some(PANEL_FUNCTION);
+                let elements = snapshot.view.main.drawing.as_ref().and_then(|drawing| drawing.panel.as_ref()).map_or(0, Vec::len);
+                if shown && elements > 0 {
+                    editing.said = format!("{}; the view `Panel` of `{PANEL_FUNCTION}` came with {elements} elements", editing.said);
+                    editing.step = Step::Stored;
+                    editing.since = now;
+                }
             }
             Step::Stored => {
                 let kept = stored(PREFS_KEY).and_then(|json| serde_json::from_str::<Prefs>(&json).ok());

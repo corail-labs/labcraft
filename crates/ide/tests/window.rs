@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use egui::{FontData, Key, Modifiers};
 use egui_kittest::Harness;
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{By, Queryable};
 use labcraft_engine::view::Opened;
 use labcraft_engine::{Config, Memory, Session, Shipped, Still};
 use labcraft_ide::{Host, Ide, Outward, Prefs, Reply, Snapshot, StartList};
@@ -736,9 +736,9 @@ fn a_planned_workspace_opens_its_card() {
     let mut harness = harness(fake());
     steps(&mut harness, 4);
     // The line of the workspace is on its button (its hover) and, once clicked, in its card.
-    let line = "controls and indicators of a function";
+    let line = "Probes, breakpoints, step by step";
     assert_eq!(harness.query_all_by_label_contains(line).count(), 1);
-    harness.query_by_label_contains("Workspace Panel: planned, M3").expect("the button of the workspace Panel").click();
+    harness.query_by_label_contains("Workspace Debug: planned, M5").expect("the button of the workspace Debug").click();
     steps(&mut harness, 3);
     assert_eq!(harness.query_all_by_label_contains(line).count(), 2);
 }
@@ -2662,4 +2662,44 @@ fn the_canvas_shows_its_scroll_bars_and_a_click_on_a_track_pans() {
         steps(&mut harness, 3);
         shot(&mut harness, &format!("scroll-bars-{theme}"));
     }
+}
+
+/// A function with a front panel (spec 10, 11.5), which the view `Panel` shows (ide.md 3).
+const GAUGE: &str = "labcraft 1
+
+fn gauge(limit: f64) -> (y: f64) {
+    y = limit
+}
+
+panel {
+    control limit: numeric(label: \"Limit\")
+    indicator y: numeric
+}
+
+layout {
+    element y at (200, 0)
+}
+";
+
+#[test]
+fn the_view_panel_shows_the_elements_and_says_when_there_is_none() {
+    let mut harness = harness(fake_with(&[("/p/gauge.lcf", GAUGE)]));
+    let host = &harness.state().host;
+    host.send("view.show_function", json!({ "function": "gauge" })).take().unwrap().unwrap();
+    host.send("view.set_view", json!({ "function": "gauge", "view": "panel", "split": "diagram" })).take().unwrap().unwrap();
+    steps(&mut harness, 6);
+    // Each element by the role of its kind and its label, its `label:` or its name (the query by label alone skips a node
+    // of the role `Label`).
+    let element = |role: egui::accesskit::Role, label: &'static str| {
+        harness.query_all(By::new().role(role).predicate(move |node| node.label().as_deref() == Some(label))).count()
+    };
+    assert_eq!(element(egui::accesskit::Role::SpinButton, "Limit"), 1);
+    assert_eq!(element(egui::accesskit::Role::Label, "y"), 1);
+    shot(&mut harness, "panel");
+    // A function without a panel: its ground says so (decision 64 of the owner).
+    let host = &harness.state().host;
+    host.send("view.show_function", json!({ "function": "main" })).take().unwrap().unwrap();
+    host.send("view.set_view", json!({ "function": "main", "view": "panel" })).take().unwrap().unwrap();
+    steps(&mut harness, 6);
+    assert!(harness.query_by_label_contains("No element on the panel.").is_some());
 }

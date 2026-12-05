@@ -30,8 +30,8 @@ Seven constraints on M1, drawn from the themes below.
    moves the `layout` line (and, in M5, breakpoints and probes); a rename made in the text, written by LabCraft or
    seen by a session, is recognized (the same line once renamed) and keeps the position: step 9 of architecture 12.11,
    scenario 7 of `acceptance-m1.md`. To revisit if M1 shows that a name is not enough (Q-10).
-4. **The IDE window has panels to add** (docking of `craft-ui`): `Panel` (M3) and `Debug` (M5) are "Planned" workspaces
-   (ide.md 6), `Panel` is also a view of a tab, and `Pause`, `Breakpoint` and `Watch` are "Planned" entries of the tab
+4. **The IDE window has panels to add** (docking of `craft-ui`): `Debug` (M5) is a "Planned" workspace and `Panel` an
+   available one since 0.6.0 (ide.md 6), `Panel` is also a view of a tab, and `Pause`, `Breakpoint` and `Watch` are "Planned" entries of the tab
    bar and of the `Run` menu. The bar has an `Abort` (Shift+F5) which is `run.abort` (ide.md 3): an abort. The Stop
    element of the front panel (spec 8.2) stays the clean end of a loop; the two coexist.
 5. **The selection is read, the agent does not set it**: `view.get_state` gives it to the agent, `view.select` is

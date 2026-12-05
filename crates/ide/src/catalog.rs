@@ -40,8 +40,8 @@ pub fn workspaces() -> Vec<Workspace> {
         Workspace {
             id: "panel".to_owned(),
             label: "Panel".to_owned(),
-            line: "The front panel: controls and indicators of a function".to_owned(),
-            state: planned("M3"),
+            line: "The front panel: controls and indicators of a function, beside its diagram".to_owned(),
+            state: Availability::Available,
         },
         Workspace {
             id: "debug".to_owned(),
@@ -81,7 +81,6 @@ pub fn planned(id: &str) -> Option<Planned> {
         keys::PLANNED_BUILD => {
             Some(card("Build", "A standalone executable, a library with a C ABI or a .NET facade, from the project", "M6", ROADMAP.to_owned()))
         }
-        "ide.planned.panel_view" => Some(card("Panel", "The front panel of the function: its controls and indicators", "M3", ROADMAP.to_owned())),
         _ => None,
     }
 }

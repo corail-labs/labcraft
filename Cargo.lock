@@ -3122,6 +3122,7 @@ dependencies = [
  "labcraft-trace",
  "labcraft-types",
  "serde",
+ "serde_json",
  "toml",
 ]
 
@@ -3242,6 +3243,7 @@ dependencies = [
  "labcraft-editor",
  "labcraft-engine",
  "labcraft-format",
+ "labcraft-panel",
  "labcraft-types",
  "serde",
  "serde_json",

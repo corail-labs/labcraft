@@ -29,6 +29,7 @@ labcraft-edit = { workspace = true }
 labcraft-editor = { workspace = true }
 labcraft-engine = { workspace = true }
 labcraft-format = { workspace = true }
+labcraft-panel = { workspace = true }
 labcraft-types = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

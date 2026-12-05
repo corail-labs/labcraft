@@ -27,7 +27,7 @@ pub mod widgets;
 
 use egui::{Color32, Event, EventFilter, Id, ImeEvent, Key, Rect, Sense, Ui, Vec2, vec2};
 use labcraft_diagram::style;
-use labcraft_types::panel::{self, Kind, Role, Widget};
+use labcraft_types::panel::{Role, Widget};
 use serde_json::Value;
 
 pub use widgets::{Look, display_list};
@@ -52,57 +52,25 @@ impl Theme {
     }
 }
 
-/// An element of the panel, as the host gives it.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Element {
-    pub name: String,
-    pub kind: String,
-    /// A control; an indicator otherwise.
-    pub control: bool,
-    /// The arguments written, each as text: a text (`label:`) without its quotes, a word (`mode:`) or a constant as
-    /// written.
-    pub arguments: Vec<(String, String)>,
-    /// Where it is on the panel and at what size: its entry of `layout`, or its automatic place (`types::panel::places`).
-    pub place: panel::Rect,
-    /// Its value, in the JSON of commands.md 5: of the run when there is one, otherwise its starting value, or none. For a
-    /// `chart`, its history: an array of the values set, oldest first, its starting value too, `[0.0]` ([`plot`]).
-    pub value: Option<Value>,
-    /// The variants of the enumeration of a `dropdown`, in the order of its type, each as commands.md 5 writes it
-    /// (`"Mode.Fast"`); empty for another kind.
-    pub variants: Vec<String>,
+/// An element of the panel, as the host gives it: the session computes it with the drawing of the function.
+pub use labcraft_diagram::panel::Element;
+
+/// What the panel reads of an element beside what [`Element`] says of itself.
+trait Hosted {
+    /// Whether a user operates it: a control of a kind that the table holds as a control.
+    fn operable(&self) -> bool;
+    /// The top-left corner of its box, from the (0, 0) of the panel.
+    fn corner(&self) -> Vec2;
+    fn intent(&self, act: Act) -> Intent;
+    /// A `dropdown` set to its variant at `index`.
+    fn choose(&self, index: usize) -> Option<Intent>;
 }
 
-impl Element {
-    pub fn argument(&self, name: &str) -> Option<&str> {
-        self.arguments.iter().find(|(written, _)| written == name).map(|(_, value)| value.as_str())
-    }
-
-    /// The text shown with the element: its `label:`, or its name (spec 10).
-    pub fn label(&self) -> &str {
-        self.argument("label").unwrap_or(&self.name)
-    }
-
-    /// The role of its widget in the AccessKit tree, from the table of the kinds; a kind that the table does not hold, or
-    /// in a direction it does not take, is a label.
-    pub fn role(&self) -> Role {
-        self.kind().and_then(|kind| if self.control { kind.control } else { kind.indicator }).unwrap_or(Role::Label)
-    }
-
-    /// The widget that draws it, from the table of the kinds; none for a kind that the table does not hold.
-    pub fn widget(&self) -> Option<Widget> {
-        self.kind().map(|kind| kind.widget)
-    }
-
-    fn kind(&self) -> Option<&'static Kind> {
-        panel::kind(&self.kind)
-    }
-
-    /// Whether a user operates it: a control of a kind that the table holds as a control.
+impl Hosted for Element {
     fn operable(&self) -> bool {
         self.control && self.kind().is_some_and(|kind| kind.control.is_some())
     }
 
-    /// The top-left corner of its box, from the (0, 0) of the panel.
     fn corner(&self) -> Vec2 {
         vec2(self.place.x as f32, self.place.y as f32)
     }
@@ -111,7 +79,6 @@ impl Element {
         Intent::Operate { element: self.name.clone(), act }
     }
 
-    /// A `dropdown` set to its variant at `index`.
     fn choose(&self, index: usize) -> Option<Intent> {
         self.variants.get(index).map(|variant| self.intent(Act::Set(Value::String(variant.clone()))))
     }

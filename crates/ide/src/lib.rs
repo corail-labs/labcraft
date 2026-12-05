@@ -360,6 +360,8 @@ pub struct Ide {
     drawn: HashMap<String, Drawn>,
     /// The view `Block` of each function, what it keeps between two frames (ide.md 3).
     blocks: HashMap<String, block::BlockPane>,
+    /// The gestures in progress on the panel of each function shown in the view `Panel`.
+    panels: HashMap<String, labcraft_panel::Panel>,
     /// The text of each file that a view `Text` showed, edited there (ide.md 7).
     texts: HashMap<String, text::Editing>,
     /// `text.recovered`, asked once a project is open (architecture 12.6).
@@ -531,6 +533,7 @@ impl Ide {
             asked: Vec::new(),
             drawn: HashMap::new(),
             blocks: HashMap::new(),
+            panels: HashMap::new(),
             texts: HashMap::new(),
             recovery: None,
             recovery_asked: false,
@@ -1268,6 +1271,7 @@ impl Ide {
         self.session = snapshot.session;
         self.drawn.clear();
         self.blocks.clear();
+        self.panels.clear();
         self.texts.clear();
         self.recovery = None;
         self.recovery_asked = false;
@@ -1630,6 +1634,7 @@ impl Ide {
             if let Some(function) = pane.function() {
                 self.drawn.remove(function);
                 self.blocks.remove(function);
+                self.panels.remove(function);
             }
             let _ = self.dock_apply(Action::close(pane));
         }
@@ -3370,6 +3375,7 @@ fn kinds() -> Kinds<ViewKind> {
             ViewKind::Diagram => (Icon::Diagram, "Diagram"),
             ViewKind::Text => (Icon::Text, "Text"),
             ViewKind::Block => (Icon::Block, "Block"),
+            ViewKind::Panel => (Icon::Panel, "Panel"),
         };
         kinds::View { id: *id, icon, hover }
     };
@@ -3847,22 +3853,22 @@ impl Content<'_> {
                 .inner_margin(egui::Margin::same(2))
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing.x = 2.0;
+                    let text_split = split && (tab.view == ViewKind::Text || tab.split == Some(ViewKind::Text));
                     for shown in self.ide.kinds.views(file_of_tab(view, function).unwrap_or(".lcf")) {
-                        if icon::toggle(ui, shown.icon, tab.view == shown.id && !split, true, shown.hover).clicked() {
+                        // Each view the tab shows is lit; a split with `Text` is the toggle of the split.
+                        let lit = !text_split && (tab.view == shown.id || tab.split == Some(shown.id));
+                        if icon::toggle(ui, shown.icon, lit, true, shown.hover).clicked() {
                             let params = json!({ "function": function, "view": shown.id.as_str() });
                             asked = Some(panels::Asked::Command("view.set_view".to_owned(), params));
                         }
                     }
-                    if icon::toggle(ui, Icon::Split, split, true, "Text | Diagram: the text beside the diagram").clicked() {
-                        let params = if split {
+                    if icon::toggle(ui, Icon::Split, text_split, true, "Text | Diagram: the text beside the diagram").clicked() {
+                        let params = if text_split {
                             json!({ "function": function, "view": "diagram" })
                         } else {
                             json!({ "function": function, "view": "text", "split": "diagram" })
                         };
                         asked = Some(panels::Asked::Command("view.set_view".to_owned(), params));
-                    }
-                    if icon::toggle(ui, Icon::Panel, false, true, "Panel: planned, M3").clicked() {
-                        asked = Some(panels::Asked::Window("ide.planned.panel_view"));
                     }
                 });
             ui.separator();
@@ -4052,6 +4058,7 @@ impl Content<'_> {
                 }
             },
             ViewKind::Block => self.block(ui, function, file, theme),
+            ViewKind::Panel => self.panel(ui, function, theme),
         }
     }
 
@@ -4343,6 +4350,33 @@ impl Content<'_> {
                 block::Asked::Say(text) => self.ide.say(text),
             }
         }
+    }
+
+    /// The view `Panel` (ide.md 3): the front panel of the function, at its size, out of a run: its controls take no
+    /// gesture.
+    fn panel(&mut self, ui: &mut egui::Ui, function: &str, theme: Theme) {
+        let Some(drawing) = self.ide.drawn.get(function).and_then(|drawn| drawn.canvas.drawing().cloned()) else {
+            ui.centered_and_justified(|ui| ui.label(RichText::new("Click to show this function").weak()));
+            return;
+        };
+        // A drawing kept from before the file stopped drawing has no panel, or an old one: the view says so, as the diagram
+        // does.
+        let kept = self.view.window_of(function).is_none_or(|window| window.kept);
+        let Some(elements) = drawing.panel.as_deref().filter(|_| !kept) else {
+            let text = if kept { "This function is not drawn now: see Problems" } else { "Drawing…" };
+            ui.centered_and_justified(|ui| ui.label(RichText::new(text).weak()));
+            return;
+        };
+        if elements.is_empty() {
+            ui.centered_and_justified(|ui| ui.label(RichText::new("No element on the panel.").weak()));
+            return;
+        }
+        let theme = if theme == Theme::Dark { labcraft_panel::Theme::Dark } else { labcraft_panel::Theme::Light };
+        let pane = self.ide.panels.entry(function.to_owned()).or_default();
+        egui::ScrollArea::both().auto_shrink(false).show(ui, |ui| {
+            // Out of a run, no control is operated: the panel asks nothing.
+            let _ = pane.show(ui, elements, theme, false);
+        });
     }
 
     /// The view `Text` of a file: of a function, or of a type, which has no diagram.
