@@ -645,6 +645,7 @@ fn call_function<'p>(
         let then = Then::Body { frame, region, inputs, loops };
         return machine.lock_then((instance, index, pos), Owner::Frame(number), frame, handles, then);
     }
+    machine.outputs_at_start(frame, function, region, &inputs).map_err(|fault| fail(machine, fault))?;
     let task = machine.new_task(Task { instance, node: index, pos: Rc::clone(&pos), state: State::Call { frame } });
     machine.new_instance(region, inputs, frame, pos, Rc::from([]), loops, Parent::Task(task)).map_err(|fault| fail(machine, fault))?;
     Ok(())

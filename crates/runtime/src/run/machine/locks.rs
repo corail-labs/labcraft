@@ -225,6 +225,10 @@ impl<'p> Machine<'p, '_> {
                 if let Some(found) = self.frames.get_mut(frame).and_then(Option::as_mut) {
                     found.locks = taken;
                 }
+                // Its body starts now: the outputs that are an input or a constant are produced.
+                if let Some(function) = self.frame(frame).map(|found| found.function) {
+                    self.outputs_at_start(frame, function, region, &inputs).map_err(|fault| self.halt(instance, node, fault))?;
+                }
                 // The task of the call, to which the instance of its body gives its results.
                 let again = self.new_task(Task { instance, node, pos: Rc::clone(&pos), state: State::Call { frame } });
                 self.new_instance(region, inputs, frame, pos, Rc::from([]), loops, Parent::Task(again))

@@ -1300,7 +1300,9 @@ elements, and what arranges them on the panel (tabs, groups) goes in the `layout
 
 **At the call terminals.** An element that has the name of an input of the function is a control:
 its value is read once, at the start of the call, like any input. An element that has the name of
-an output is an indicator: it displays the output when it is produced.
+an output is an indicator: it displays the output when it is produced, as soon as the node that gives it ends, or as the
+call starts for an output that is an input or a constant, even though a caller receives it only when the call ends (8). From
+then on, in every call of the function, a read of the element sees the output.
 
 **Live.** During execution, the diagram reads and writes elements through two nodes of the `ui`
 library:
