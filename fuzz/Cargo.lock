@@ -162,6 +162,7 @@ dependencies = [
  "labcraft-graph",
  "labcraft-trace",
  "labcraft-types",
+ "serde_json",
  "toml",
 ]
 
