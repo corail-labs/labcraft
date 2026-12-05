@@ -65,10 +65,11 @@ mod dispatch;
 pub mod host;
 mod insert;
 pub mod keys;
+mod operator;
 pub mod pane;
 mod panel_edit;
 pub mod panel_values;
-pub mod panels;
+mod panels;
 mod pill;
 mod running;
 pub mod service;
@@ -96,6 +97,9 @@ pub struct Prefs {
     pub settings: Map<String, Value>,
     /// Where the last detached window was: the next one opens there (decision of the owner, 2026-11-16).
     pub detached: Option<Place>,
+    /// Where the operator window was on the desktop: it opens there again (ide.md 9).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub operator: Option<Placement>,
     /// A detached window shows its inspector beside its canvas, and its palette of functions on the other side (decision
     /// of the owner, 2026-11-16: the inspector shown, the palette hidden, until the user changes them).
     pub detached_inspector: bool,
@@ -146,6 +150,7 @@ impl Default for Prefs {
             layout: None,
             settings: Map::new(),
             detached: None,
+            operator: None,
             detached_inspector: true,
             detached_palette: false,
             panel_palette_list: false,
@@ -309,8 +314,12 @@ pub struct Ide {
     /// The simulation files that `Run` offers.
     simulations: running::Simulations,
     /// A run asked on a simulation file, the function and what it runs on, which starts once `project.describe` says the
-    /// file is still there: F5 never sends a file gone.
-    starting: Option<(String, running::RunOn)>,
+    /// file is still there: F5 never sends a file gone. With what the run is given.
+    starting: Option<(String, running::RunOn, running::Given)>,
+    /// The operator window: what the operator set, and the state of its panel (ide.md 9).
+    operator: operator::OperatorWindow,
+    /// The generation of the operator window closed here, hidden until the session publishes it closed.
+    operator_closed: Option<u64>,
     /// What the window shows of the agents attached: the pill, the highlights, the dots on the tabs, the notice.
     agent_view: agent_view::AgentView,
     /// Whether the app connects MCP clients (`Connect an AI agent`): the desktop, not the web, which shows nothing of AI.
@@ -600,6 +609,8 @@ impl Ide {
             selecting: Vec::new(),
             running: None,
             panel_values: None,
+            operator: operator::OperatorWindow::default(),
+            operator_closed: None,
             settings_asked: Vec::new(),
             panel_shown: HashMap::new(),
             panel_values_wanted: false,
@@ -823,7 +834,8 @@ impl Ide {
             self.callables.list.iter().map(|callable| callable.library.clone()).filter(|library| !library.is_empty()).collect();
         libraries.sort();
         libraries.dedup();
-        for set in self.settings_dialog.show(ctx, &stores, host.is_some(), &libraries) {
+        let functions: Vec<String> = view.functions.iter().map(|listed| listed.function.clone()).collect();
+        for set in self.settings_dialog.show(ctx, &stores, host.is_some(), &libraries, &functions) {
             self.write_setting(set.key, set.value, set.project, host, view, outward);
         }
     }
@@ -1004,11 +1016,10 @@ impl Ide {
                 self.simulations.refresh(host, view.checks, &mut self.run_on);
             }
             if !self.simulations.waiting()
-                && let Some((function, on)) = self.starting.take()
+                && let Some((function, on, given)) = self.starting.take()
             {
                 if on == self.run_on {
-                    self.running =
-                        Some(running::Running::start(host, &function, self.now, self.settings.record_values, &on, reads_live(&view, &function)));
+                    self.running = Some(running::Running::start_given(host, &function, self.now, self.settings.record_values, &on, given));
                 } else {
                     self.say(format!("Run {function}: the simulation file `{}` is gone; choose what it runs on in Run", on.label()));
                 }
@@ -1146,7 +1157,10 @@ impl Ide {
                     }
                 });
             }
-            Some(host) => self.dock(ui, host, &view, start, &entries, &mut outward),
+            Some(host) => {
+                self.dock(ui, host, &view, start, &entries, &mut outward);
+                self.show_operator(ui, host, &view, &mut outward);
+            }
         }
         // The list of quick insertion opened in a window of the system is drawn there (`Content::window_drawn`): its
         // place is in the frame of that window.
@@ -1586,6 +1600,9 @@ impl Ide {
         if let Some(run) = running.run()
             && self.panel_values.as_ref().is_none_or(|values| values.run != run)
         {
+            if let Some(before) = &self.panel_values {
+                self.operator.keep(before);
+            }
             self.panel_values = Some(panel_values::PanelValues::new(&function, run));
         }
         match heard {
@@ -1619,6 +1636,7 @@ impl Ide {
         if going.as_ref().is_some_and(|run| *run == values.run) || values.checks.is_none() {
             values.checks = Some(checks);
         } else if values.checks != Some(checks) {
+            self.operator.keep(values);
             self.panel_values = None;
             self.panel_shown.clear();
             return;
@@ -1697,6 +1715,224 @@ impl Ide {
             }
             _ => self.outcomes.get(function).map(|outcome| panels::RunSaid { said: outcome.said.clone(), unrecorded: outcome.unrecorded }),
         }
+    }
+
+    /// Starts a run of `function` with what it is given, on what `Run` chose: on a simulation file, once the window knows the
+    /// file is still there.
+    fn start_run(&mut self, host: &dyn Host, function: String, given: running::Given) {
+        self.outcomes.remove(&function);
+        let on = if self.reaches_hardware { self.run_on.clone() } else { running::RunOn::NoSimulation };
+        if matches!(on, running::RunOn::File(_)) {
+            self.simulations.ask(host);
+            self.starting = Some((function, on, given));
+        } else {
+            self.running = Some(running::Running::start_given(host, &function, self.now, self.settings.record_values, &on, given));
+        }
+    }
+
+    /// The operator window (ide.md 9), while the session holds it open: a window of the system where the app opens them, else
+    /// a window floating in the window of the project (the web). Closing it asks the session, and closes no tab.
+    fn show_operator(&mut self, ui: &mut egui::Ui, host: &dyn Host, view: &Published, outward: &mut Vec<Outward>) {
+        let Some(published) = view.operator.clone() else {
+            self.operator.close();
+            self.operator_closed = None;
+            return;
+        };
+        // Closed here: hidden until the session says so, unless it opens it again meanwhile.
+        if self.operator_closed == Some(published.generation) {
+            return;
+        }
+        self.operator_closed = None;
+        let ctx = ui.ctx().clone();
+        // Brought to the front again by `view.operator_window`.
+        let raised = self.operator.raised != published.raised;
+        let fresh = self.operator.follow(&published.function) || !self.operator.open || raised;
+        self.operator.raised = published.raised;
+        let title = format!("{}: operator", published.function);
+        let system = WindowHost::of(&ctx);
+        let close;
+        let mut asked = None;
+        if cfg!(feature = "native-windows") && system.opens_windows() && system.positions_reported() {
+            let place = (!self.operator.open).then(|| operator::place(&ctx, self.prefs.operator.as_ref()));
+            let document = kit_shell::document::Document { mark: brand_mark(), name: "labcraft", title: &title, place };
+            let shown = kit_shell::document::show(ui, "operator", &document, |ui| asked = self.operator_body(ui, host, view, &published));
+            close = shown.close;
+            if let Some(viewport) = shown.viewport {
+                if fresh {
+                    system.act(viewport, WindowAction::Focus);
+                }
+                // Where the user puts it, kept for the next time it opens.
+                let placement = system.placement(viewport, self.prefs.operator.clone());
+                if placement.is_some() && placement != self.prefs.operator {
+                    self.prefs.operator = placement;
+                    self.prefs_changed = true;
+                }
+            }
+        } else {
+            let mut open = true;
+            let id = egui::Id::unique("ide-operator");
+            if fresh {
+                ctx.move_to_top(egui::LayerId::new(egui::Order::Middle, id));
+            }
+            egui::Window::new(&title)
+                .id(id)
+                .open(&mut open)
+                .default_size(egui::vec2(640.0, 440.0))
+                .constrain(true)
+                .show(&ctx, |ui| asked = self.operator_body(ui, host, view, &published));
+            close = !open;
+        }
+        self.operator.open = true;
+        if close {
+            let reply = host.send("view.close_operator_window", json!({}));
+            self.pending.push(("view.close_operator_window".to_owned(), reply));
+            self.operator_closed = Some(published.generation);
+            self.operator.close();
+            return;
+        }
+        match asked {
+            Some(panels::Asked::Window(keys::RUN)) => self.operator_run(host, view, &published),
+            Some(asked) => self.panel_asked(asked, Some(host), view, outward),
+            None => {}
+        }
+    }
+
+    /// What the operator window shows (ide.md 9): `Run` and `Abort`, what the run runs on and how it goes, then the panel
+    /// alone, as the view `Panel` draws it during a run. No click selects or moves.
+    fn operator_body(
+        &mut self,
+        ui: &mut egui::Ui,
+        host: &dyn Host,
+        view: &Published,
+        published: &labcraft_engine::view::Operator,
+    ) -> Option<panels::Asked> {
+        let function = published.function.as_str();
+        let mut asked = None;
+        // Its keys while it has focus, in a window of the system: Run and Abort; nothing else acts from it.
+        if ui.ctx().viewport_id() != egui::ViewportId::ROOT && ui.input(|input| input.viewport().focused.unwrap_or(false)) {
+            for command in self.key_hits(ui.ctx()) {
+                match command.id.as_str() {
+                    keys::RUN => asked = Some(panels::Asked::Window(keys::RUN)),
+                    // As its button: a run of another function is not its to abort.
+                    keys::STOP if self.running.as_ref().is_some_and(|running| running.function == function) => {
+                        asked = Some(panels::Asked::Window(keys::STOP));
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let elements = self.operator_elements(published);
+        let refused = self.operator_refused(view, function, elements.as_deref());
+        let key = |id: &str| keys::key_of(&self.keymap, &CommandRef::new(id)).map(|key| format!(" ({key})")).unwrap_or_default();
+        egui::Frame::new().inner_margin(egui::Margin::symmetric(8, 6)).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                let hover = match &refused {
+                    Ok(()) => format!("Run {function}{}", key(keys::RUN)),
+                    Err(why) => why.clone(),
+                };
+                // Named for the readers of the screen, as the operator reads them.
+                let named = |response: egui::Response, enabled: bool, label: String| {
+                    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, &label));
+                    response.clicked()
+                };
+                if named(icon::button(ui, Icon::Run, refused.is_ok(), &hover), refused.is_ok(), format!("Run {function}")) {
+                    asked = Some(panels::Asked::Window(keys::RUN));
+                }
+                let abortable = self.running.as_ref().is_some_and(|running| running.function == function && !running.stopping());
+                let abort = icon::button(ui, Icon::Stop, abortable, &format!("Abort the run{}", key(keys::STOP)));
+                if named(abort, abortable, format!("Abort the run of {function}")) {
+                    asked = Some(panels::Asked::Window(keys::STOP));
+                }
+                ui.separator();
+                let on = if self.reaches_hardware { self.run_on.label() } else { running::RunOn::NoSimulation.label() };
+                ui.label(RichText::new(format!("On: {on}")).weak());
+                ui.separator();
+                // How the run goes, or what keeps `Run` greyed.
+                match (self.run_said(Some(function), self.now), &refused) {
+                    (Some(said), _) if self.running.as_ref().is_some_and(|running| running.function == function) => {
+                        ui.label(said.said);
+                    }
+                    (_, Err(why)) => {
+                        ui.label(RichText::new(why).color(ui.visuals().warn_fg_color));
+                    }
+                    (Some(said), Ok(())) => {
+                        ui.label(said.said.lines().next().unwrap_or_default().to_owned());
+                    }
+                    (None, Ok(())) => {}
+                }
+            });
+        });
+        ui.separator();
+        let Some(elements) = elements else {
+            ui.centered_and_justified(|ui| {
+                ui.label(RichText::new("This function does not draw now: see Problems in the window of the project").weak())
+            });
+            return asked;
+        };
+        if elements.is_empty() {
+            ui.centered_and_justified(|ui| ui.label(RichText::new("No element on the panel.").weak()));
+            return asked;
+        }
+        // While the run goes, and after it until every change it made is read.
+        if self.panel_values(function).is_some_and(|values| !values.ended())
+            || self.running.as_ref().is_some_and(|running| running.function == function)
+        {
+            self.want_panel_values();
+        }
+        let theme = if self.settings.dark { labcraft_panel::Theme::Dark } else { labcraft_panel::Theme::Light };
+        let operated = self.operated_run(function);
+        let pane = &mut self.operator.pane;
+        let intents = egui::ScrollArea::both().auto_shrink(false).show(ui, |ui| pane.show(ui, &elements, theme, true)).inner;
+        for intent in intents {
+            match &operated {
+                Some(run) => self.set_element(host, run, intent),
+                // A run of the function that is not operated (it has not given its id yet): nothing is set.
+                None if self.running.as_ref().is_some_and(|running| running.function == function)
+                    || self.starting.as_ref().is_some_and(|(starting, _, _)| *starting == function) => {}
+                None => {
+                    let labcraft_panel::Intent::Operate { element, act } = intent else { continue };
+                    self.operator.operate(&elements, &element, act);
+                }
+            }
+        }
+        asked
+    }
+
+    /// The elements the operator window shows: its panel with the values of its controls and of the last run.
+    fn operator_elements(&mut self, published: &labcraft_engine::view::Operator) -> Option<Arc<[labcraft_panel::Element]>> {
+        let values = self.panel_values.as_ref().filter(|values| values.function == published.function);
+        published.panel.as_ref().map(|panel| self.operator.elements(panel, published.generation, values))
+    }
+
+    /// Why `Run` is greyed in the operator window: what greys it everywhere, then an input that no control gives.
+    fn operator_refused(&self, view: &Published, function: &str, elements: Option<&[labcraft_panel::Element]>) -> Result<(), String> {
+        self.can_start(view, Some(function))?;
+        let Some(listed) = view.functions.iter().find(|listed| listed.function == function) else { return Ok(()) };
+        let Some(elements) = elements else { return Err("Run: the function does not draw now: see Problems".to_owned()) };
+        match self.operator.missing(listed, elements, self.panel_values(function)) {
+            Some(missing) => Err(missing.said()),
+            None => Ok(()),
+        }
+    }
+
+    /// `Run` of the operator window: the arguments from its controls, in real time, on what `Run` of the window of the
+    /// project chose; a run started by the user, which asks no question (io.md 9).
+    fn operator_run(&mut self, host: &dyn Host, view: &Published, published: &labcraft_engine::view::Operator) {
+        let function = published.function.clone();
+        let elements = self.operator_elements(published);
+        if let Err(why) = self.operator_refused(view, &function, elements.as_deref()) {
+            self.say(why);
+            return;
+        }
+        let (Some(listed), Some(panel), Some(elements)) =
+            (view.functions.iter().find(|listed| listed.function == function), published.panel.as_ref(), elements)
+        else {
+            return;
+        };
+        // The values of the run before stay until the new run starts (scenario 1, point 5): its controls give way at once.
+        let before = self.panel_values.as_ref().filter(|values| values.function == function).map(|values| values.run.as_str());
+        let (args, set) = self.operator.start(listed, &elements, panel, before);
+        self.start_run(host, function, running::Given { args, set, real_time: true });
     }
 
     /// Asks the session to detach, dock or close a tab, as a gesture on the dock did.
@@ -1973,6 +2209,7 @@ impl Ide {
                     item_state(shown.is_some(), Some(asked == now))
                 }
                 "view.set_standard_view" => item_state(project, Some(view.standard_everywhere)),
+                "view.operator_window" => item_state(shown.is_some(), None),
                 keys::VALUES => item_state(project, Some(self.settings.values_shown)),
                 "history.undo" => item_state(self.history.undo.is_some(), None),
                 "history.redo" => item_state(self.history.redo.is_some(), None),
@@ -2017,6 +2254,21 @@ impl Ide {
 
     /// Whether the window can run `function` now, or why not.
     fn can_run(&self, view: &Published, function: Option<&str>) -> Result<(), String> {
+        self.can_start(view, function)?;
+        // Arguments cannot be given from a tab: a function that needs one would be refused (`LC8103`); the operator window gives
+        // them from its controls.
+        if let Some(listed) = function.and_then(|function| view.functions.iter().find(|listed| listed.function == function))
+            && !listed.needs.is_empty()
+        {
+            let inputs = listed.needs.iter().map(|name| format!("`{name}`")).collect::<Vec<_>>().join(", ");
+            let have = if listed.needs.len() == 1 { "has" } else { "have" };
+            return Err(format!("Run: {inputs} {have} no default value; the operator window gives them from its controls"));
+        }
+        Ok(())
+    }
+
+    /// Whether a run of `function` can start now, whatever its arguments, or why not.
+    fn can_start(&self, view: &Published, function: Option<&str>) -> Result<(), String> {
         if let Some(why) = labcraft_engine::runs::not_enabled_here() {
             return Err(format!("Run: here, {why}"));
         }
@@ -2027,20 +2279,16 @@ impl Ide {
         {
             return Err(format!("Run: {function} is an extern function; a run starts only at a function written in LabCraft (LC8113)"));
         }
-        // Arguments cannot be given from the window yet: a function that needs one would be refused (`LC8103`).
-        if let Some(listed) = view.functions.iter().find(|listed| listed.function == function)
-            && !listed.needs.is_empty()
-        {
-            let inputs = listed.needs.iter().map(|name| format!("`{name}`")).collect::<Vec<_>>().join(", ");
-            let have = if listed.needs.len() == 1 { "has" } else { "have" };
-            return Err(format!("Run: {inputs} {have} no default value; running with arguments comes later"));
-        }
         if let Some(running) = &self.running {
             return Err(if running.function == function {
                 format!("{function} is running")
             } else {
                 format!("Run: {} is running; one run at a time", running.function)
             });
+        }
+        // A run that waits for its simulation file is one too.
+        if let Some((starting, _, _)) = &self.starting {
+            return Err(format!("Run: {starting} is starting; one run at a time"));
         }
         Ok(())
     }
@@ -3060,22 +3308,8 @@ impl Ide {
                     Err(why) => self.say(why),
                     Ok(()) => {
                         if let Some(function) = function {
-                            self.outcomes.remove(&function);
-                            let on = if self.reaches_hardware { self.run_on.clone() } else { running::RunOn::NoSimulation };
-                            if matches!(on, running::RunOn::File(_)) {
-                                // Started once the window knows the file is still there.
-                                self.simulations.ask(host);
-                                self.starting = Some((function, on));
-                            } else {
-                                self.running = Some(running::Running::start(
-                                    host,
-                                    &function,
-                                    self.now,
-                                    self.settings.record_values,
-                                    &on,
-                                    reads_live(view, &function),
-                                ));
-                            }
+                            let given = running::Given { real_time: reads_live(view, &function), ..running::Given::default() };
+                            self.start_run(host, function, given);
                         }
                     }
                 }
@@ -3390,6 +3624,13 @@ impl Ide {
                     && let Value::Object(named) = tab.params()
                 {
                     params.extend(named);
+                }
+                // The operator window of the function shown (commands.md 9.9).
+                if id == "view.operator_window"
+                    && unnamed
+                    && let Some(function) = &shown
+                {
+                    params.insert("function".to_owned(), json!(function));
                 }
                 if names_tab && unnamed {
                     if let Some(function) = &shown {

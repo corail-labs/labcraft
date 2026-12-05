@@ -25,6 +25,8 @@ pub enum Kind {
     LibraryColors,
     /// A table: the name of an MCP client → a canonical folder → what the user kept for it (ide.md 8).
     Clients(Leaf),
+    /// A function of the project, named as `view.show_function` names it, or `""` for none; the default is `""`.
+    Function,
 }
 
 /// What a table of MCP clients keeps for a client and a canonical folder.
@@ -90,6 +92,7 @@ pub const ROUTE_WITH_SHIFT_ALT: &str = "editor.route_with_shift_alt";
 pub const AUTOPATCH: &str = "editor.autopatch";
 pub const INTO_WIRE: &str = "editor.into_wire";
 pub const RECORD_VALUES: &str = "run.record_values";
+pub const OPERATOR_WINDOW: &str = "panel.operator_window";
 pub const AI_ENABLED: &str = "ai.enabled";
 pub const AI_POLICIES: &str = "ai.policies";
 pub const AI_PROJECTS: &str = "ai.projects";
@@ -98,7 +101,8 @@ pub const AI_PROJECTS: &str = "ai.projects";
 pub const POLICIES: [&str; 3] = ["ask", "edits", "all"];
 
 /// The groups, in the order of the dialog, each with its title.
-pub const GROUPS: &[(&str, &str)] = &[("appearance", "Appearance"), ("view", "View"), ("editor", "Editor"), ("run", "Run"), ("ai", "AI")];
+pub const GROUPS: &[(&str, &str)] =
+    &[("appearance", "Appearance"), ("view", "View"), ("editor", "Editor"), ("run", "Run"), ("panel", "Panel"), ("ai", "AI")];
 
 const fn key(id: &'static str, title: &'static str, help: &'static str, kind: Kind, project: bool) -> Key {
     Key { id, title, help, kind, project }
@@ -163,6 +167,7 @@ pub const KEYS: &[Key] = &[
     key(AUTOPATCH, "Autopatch from the keyboard", "Quick insertion wires the new node to the selection.", Kind::Bool(true), true),
     key(INTO_WIRE, "Insert into a wire on a drop", "A node dropped on a wire goes into it.", Kind::Bool(true), true),
     key(RECORD_VALUES, "Record values", "A run records its values, its trace, for the wires.", Kind::Bool(false), false),
+    key(OPERATOR_WINDOW, "Operator window", "The function whose operator window opens with the project.", Kind::Function, true),
     key(AI_ENABLED, "AI agents", "Off, no agent attaches to the window, and the window shows nothing of AI.", Kind::Bool(true), false),
     key(AI_POLICIES, "Policies of the agents", "The policy kept for an MCP client on a project.", Kind::Clients(Leaf::Policy), false),
     key(
@@ -185,6 +190,12 @@ pub fn find(id: &str) -> Option<&'static Key> {
 }
 
 impl Key {
+    /// Whether only a project holds it: a key that names a function of the folder means nothing in another project
+    /// (decision of the owner, 2026-12-05).
+    pub fn project_only(&self) -> bool {
+        self.kind == Kind::Function
+    }
+
     pub fn group(&self) -> &'static str {
         self.id.split_once('.').map_or(self.id, |(group, _)| group)
     }
@@ -198,6 +209,7 @@ impl Key {
             Kind::Bool(on) => Value::Bool(on),
             Kind::Choice(_, default) => Value::String(default.to_owned()),
             Kind::LibraryColors | Kind::Clients(_) => Value::Object(Map::new()),
+            Kind::Function => Value::String(String::new()),
         }
     }
 
@@ -209,9 +221,14 @@ impl Key {
                 .then(|| format!("`{}` is one of {}", self.id, names.iter().map(|name| format!("`{name}`")).collect::<Vec<_>>().join(", "))),
             Kind::LibraryColors => library_colors_refused(value).map(|why| format!("`{}`: {why}", self.id)),
             Kind::Clients(leaf) => clients_refused(value, leaf).map(|why| format!("`{}`: {why}", self.id)),
+            Kind::Function => (!value.as_str().is_some_and(|name| name.len() <= MAX_FUNCTION))
+                .then(|| format!("`{}` is the name of a function, of at most {MAX_FUNCTION} bytes, or `\"\"`", self.id)),
         }
     }
 }
+
+/// At most this many bytes in the name of a function of a setting, as in a path of the project.
+const MAX_FUNCTION: usize = 4096;
 
 /// At most this many libraries in `appearance.library_colors` *(proposed)*.
 const MAX_LIBRARIES: usize = 1_000;
@@ -391,7 +408,7 @@ impl Stores {
         {
             return (value.clone(), From::Project);
         }
-        match self.user.get(key.id) {
+        match self.user.get(key.id).filter(|_| !key.project_only()) {
             Some(value) => (value.clone(), From::User),
             None => (key.default_value(), From::Default),
         }
@@ -441,7 +458,7 @@ impl Stores {
 /// The keys of a store that a host keeps (the user's), those it does not know or whose value is wrong left out.
 pub fn valid_keys(keys: &Map<String, Value>) -> Map<String, Value> {
     keys.iter()
-        .filter(|(id, value)| find(id).is_some_and(|key| key.refuses(value).is_none()))
+        .filter(|(id, value)| find(id).is_some_and(|key| !key.project_only() && key.refuses(value).is_none()))
         .map(|(id, value)| (id.clone(), value.clone()))
         .collect()
 }
@@ -450,6 +467,9 @@ pub fn valid_keys(keys: &Map<String, Value>) -> Map<String, Value> {
 /// start page, which has no session. What it held, or why the value is refused.
 pub fn set_user(keys: &mut Map<String, Value>, id: &str, value: Option<Value>) -> Result<Option<Value>, String> {
     let Some(key) = find(id) else { return Err(format!("no setting has the key `{id}`")) };
+    if key.project_only() {
+        return Err(format!("`{id}` is the project's: only a project holds it"));
+    }
     if let Some(value) = &value
         && let Some(why) = key.refuses(value)
     {
@@ -702,6 +722,9 @@ pub(crate) fn set(session: &mut Session, params: &Params) -> Result<Value, Comma
     let project = params.get("scope").and_then(Value::as_str) == Some("project");
     if project && !key.project {
         return Err(CommandError::of("params.invalid", "scope", format!("`{}` is the user's: a project may not hold it", key.id)));
+    }
+    if !project && key.project_only() {
+        return Err(CommandError::of("params.invalid", "scope", format!("`{}` is the project's: give `\"scope\": \"project\"`", key.id)));
     }
     let (scope, before) = if project {
         let ws = session.ws.clone();

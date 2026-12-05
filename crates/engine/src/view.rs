@@ -59,6 +59,9 @@ pub struct Listed {
     pub warnings: u64,
     /// Its inputs with no default, in their order: a run started with no argument cannot give them (`LC8103`).
     pub needs: Vec<String>,
+    /// Its inputs, in their order, its element parameters left out: an element of its panel with the name of one gives
+    /// its argument (spec 10).
+    pub inputs: Vec<String>,
     /// Declared `extern` (spec 4.1): it has no body, so no run starts at it (`LC8113`).
     pub external: bool,
     /// It reads its panel while it runs (`check::Resolved::reads_panel_live`): `Run` runs it in real time (ide.md 3).
@@ -160,6 +163,21 @@ pub struct Published {
     /// The settings of the user and of the project (commands.md 9.7): the window reads what they give, and the host
     /// keeps those of the user.
     pub settings: Arc<crate::settings::Stores>,
+    /// The operator window, when it is open (ide.md 9; `view.operator_window`).
+    pub operator: Option<Operator>,
+}
+
+/// The operator window of the project (ide.md 9): a window of the run, of one function, whatever its tabs.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Operator {
+    pub function: String,
+    /// Its panel, each element with its starting value (ide.md 3), worked out again at each check; none while the
+    /// function does not draw, which `check` says why.
+    pub panel: Option<Arc<[labcraft_diagram::panel::Element]>>,
+    /// Changes with each panel worked out, counted as `drawing_generation` is.
+    pub generation: u64,
+    /// Counts the calls of `view.operator_window` on the window already open: each brings it to the front.
+    pub raised: u64,
 }
 
 impl Published {
@@ -415,6 +433,9 @@ impl View {
         if let Some(tab) = self.now.tabs.remove(&old) {
             self.now.tabs.insert(new.clone(), tab);
         }
+        if let Some(operator) = &mut self.now.operator {
+            follow(&mut operator.function);
+        }
         if let Some(zoom) = self.zooms.remove(&old) {
             self.zooms.insert(new.clone(), zoom);
         }
@@ -523,9 +544,18 @@ pub fn open(session: &mut Session, params: &Params) -> Result<Value, CommandErro
     view.main = Window::default();
     view.detached.clear();
     view.now.opened.clear();
+    view.now.operator = None;
     window::forget_closed(view);
     load(session);
+    // The operator window of the function that the project names opens with it (commands.md 9.9); a name that is no
+    // function of the folder opens none.
+    let named = crate::settings::find(crate::settings::OPERATOR_WINDOW).map(|key| session.settings.stores.get(key).0);
     let view = &mut session.view;
+    if let Some(function) =
+        named.as_ref().and_then(Value::as_str).filter(|function| view.now.functions.iter().any(|listed| listed.function == *function))
+    {
+        open_operator(view, function.to_owned());
+    }
     // The function the app asked for, else the first one, so that the window shows something.
     let functions = &view.now.functions;
     let asked = view.open_on.take().filter(|asked| functions.iter().any(|listed| listed.function == *asked));
@@ -1013,7 +1043,46 @@ pub fn files_changed(session: &mut Session) {
             last.program = None;
         }
     }
+    refresh_operator(view);
     compose_report(view);
+}
+
+/// Works out the panel of the operator window again, after a check: a window whose function went away closes, as a detached
+/// window does.
+pub(crate) fn refresh_operator(view: &mut View) {
+    let Some(function) = view.now.operator.as_ref().map(|operator| operator.function.clone()) else { return };
+    view.publish();
+    if !view.now.functions.iter().any(|listed| listed.function == function) {
+        view.now.operator = None;
+        return;
+    }
+    let panel = operator_panel(view, &function);
+    let generation = view.count();
+    if let Some(operator) = &mut view.now.operator {
+        operator.panel = panel;
+        operator.generation = generation;
+    }
+}
+
+/// Opens the operator window on `function`, a function of the folder, with its panel.
+pub(crate) fn open_operator(view: &mut View, function: String) {
+    view.now.operator = Some(Operator { function, panel: None, generation: 0, raised: 0 });
+    refresh_operator(view);
+}
+
+/// The panel of `function` with the starting values of its elements, as the view `Panel` shows it at rest (ide.md 3), from the
+/// folder as it was checked; none while the function does not draw. A bug of the tool there leaves the window without its
+/// panel, never the session without its state.
+fn operator_panel(view: &View, function: &str) -> Option<Arc<[labcraft_diagram::panel::Element]>> {
+    let loaded = view.loaded.as_deref()?;
+    let file = file_for(&view.now.functions, function)?;
+    if !view.now.functions.iter().any(|listed| listed.function == function && listed.file == file && listed.drawable) {
+        return None;
+    }
+    let checked = loaded.checked.as_ref()?;
+    let index = *drawings::files_of(Some(checked)).get(file)?;
+    let work = || panel_at_rest(checked, index, &loaded.names);
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).ok().map(Arc::from)
 }
 
 /// Draws with these values of the notation (`--style`, notation 10); the nodes glide to their new places.
@@ -1150,11 +1219,7 @@ fn render_in(view: &View, loaded: &Loaded, name: &str, file: &str) -> Option<(Ar
             }
             if view.shows(name, window::ViewKind::Panel) {
                 // As for the block: a bug of the tool leaves the view without its panel, and says so.
-                let work = || {
-                    let mut elements = labcraft_diagram::panel::own_panel(checked, index, &loaded.names);
-                    starting_values(&mut elements, checked, index, &loaded.names);
-                    elements
-                };
+                let work = || panel_at_rest(checked, index, &loaded.names);
                 match std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)) {
                     Ok(elements) => drawing.panel = Some(elements),
                     Err(_) => {
@@ -1175,6 +1240,13 @@ fn render_in(view: &View, loaded: &Loaded, name: &str, file: &str) -> Option<(Ar
         let picture = Arc::new(picture);
         Some((picture, drawn, entry_of(name, file, drawn, nodes, &codes), added))
     })
+}
+
+/// The panel of the function of file `index` with the starting values of its elements, as the view `Panel` shows it at rest.
+fn panel_at_rest(checked: &labcraft_check::Checked, index: usize, names: &labcraft_types::Interner) -> Vec<labcraft_diagram::panel::Element> {
+    let mut elements = labcraft_diagram::panel::own_panel(checked, index, names);
+    starting_values(&mut elements, checked, index, names);
+    elements
 }
 
 /// At most this many bytes of the text of the starting value of an element.
@@ -1348,23 +1420,19 @@ fn entry_of(name: &str, file: &str, drawn: bool, nodes: Option<u64>, codes: &[Co
     entry
 }
 
-/// The inputs of `function` with no default, as `check` declared them, its element parameters left out: run directly, each is an
-/// element of its own (spec 10.1); none when it did not declare it.
-fn needs(loaded: &Loaded, files: &HashMap<&str, usize>, function: &Function) -> Vec<String> {
-    let Some(checked) = loaded.checked.as_ref() else { return Vec::new() };
-    let library =
-        files.get(function.shown.as_str()).and_then(|index| checked.files.get(*index)).and_then(|file| checked.libraries.get(file.library as usize));
-    let declared = function.name.rsplit('.').next().and_then(|name| loaded.names.find(name)).and_then(|name| library?.functions.get(&name));
-    declared
-        .map(|declared| {
-            declared
-                .params
-                .iter()
-                .filter(|param| !param.has_default && !param.element)
-                .map(|param| loaded.names.resolve(param.name).to_owned())
-                .collect()
-        })
-        .unwrap_or_default()
+/// The inputs of `function`, as `check` declared them, its element parameters left out: run directly, each is an element
+/// of its own (spec 10.1). Gives those with no default, then all of them; none when it did not declare it.
+fn inputs(loaded: &Loaded, declared: Option<&DeclaredFunction>) -> (Vec<String>, Vec<String>) {
+    let mut needs = Vec::new();
+    let mut inputs = Vec::new();
+    for param in declared.iter().flat_map(|declared| declared.params.iter()).filter(|param| !param.element) {
+        let name = loaded.names.resolve(param.name).to_owned();
+        if !param.has_default {
+            needs.push(name.clone());
+        }
+        inputs.push(name);
+    }
+    (needs, inputs)
 }
 
 /// Whether `function` reads its panel while it runs, as `check` found it.
@@ -1373,14 +1441,12 @@ fn live(loaded: &Loaded, files: &HashMap<&str, usize>, function: &Function) -> b
     files.get(function.shown.as_str()).and_then(|index| checked?.files.get(*index)).is_some_and(|file| file.resolved.reads_panel_live())
 }
 
-/// Whether `function` is declared `extern` (spec 4.1): it has no body, so no run starts at it (`LC8113`).
-fn external(loaded: &Loaded, files: &HashMap<&str, usize>, function: &Function) -> bool {
-    let Some(checked) = loaded.checked.as_ref() else { return false };
+/// `function` as `check` declared it, if it did.
+fn declared<'a>(loaded: &'a Loaded, files: &HashMap<&str, usize>, function: &Function) -> Option<&'a DeclaredFunction> {
+    let checked = loaded.checked.as_ref()?;
     let library =
         files.get(function.shown.as_str()).and_then(|index| checked.files.get(*index)).and_then(|file| checked.libraries.get(file.library as usize));
-    let declared: Option<&DeclaredFunction> =
-        function.name.rsplit('.').next().and_then(|name| loaded.names.find(name)).and_then(|name| library?.functions.get(&name));
-    declared.is_some_and(|declared| declared.external)
+    function.name.rsplit('.').next().and_then(|name| loaded.names.find(name)).and_then(|name| library?.functions.get(&name))
 }
 
 /// The types of the folder, by their file: those the check read, and each other `.lct` of the folder.
@@ -1420,14 +1486,18 @@ fn listed(loaded: &Loaded) -> Vec<Listed> {
         .map(|function: &Function| {
             let counts = loaded.report.counts_of(&function.shown);
             let drawable = files.contains_key(function.shown.as_str()) && loaded.report.keeping_from_drawing(&function.shown).is_empty();
+            let declared = declared(loaded, &files, function);
+            let (needs, inputs) = inputs(loaded, declared);
             Listed {
                 function: function.name.clone(),
                 file: function.shown.clone(),
                 drawable,
                 errors: counts.errors,
                 warnings: counts.warnings,
-                needs: needs(loaded, &files, function),
-                external: external(loaded, &files, function),
+                needs,
+                inputs,
+                // Declared `extern` (spec 4.1): it has no body, so no run starts at it (`LC8113`).
+                external: declared.is_some_and(|declared| declared.external),
                 live: live(loaded, &files, function),
             }
         })

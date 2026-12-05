@@ -480,6 +480,7 @@ pub fn menus(ai: bool, in_memory: bool, hardware: bool) -> MenuBar {
     view.push(Node::Item(Item::new(set_view("text", Some("diagram")), "Text beside the diagram")));
     view.push(Node::Item(Item::new(set_view("block", None), "Block")));
     view.push(Node::Item(Item::new(set_view("panel", Some("diagram")), "Panel beside the diagram")));
+    view.push(Node::Item(Item::new(CommandRef::new("view.operator_window"), "Operator window")));
     view.push(Node::Separator);
     view.push(item(FIT, "Fit"));
     view.push(item(ZOOM_ACTUAL, "Actual size"));

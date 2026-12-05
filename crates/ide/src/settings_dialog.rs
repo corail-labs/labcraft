@@ -47,8 +47,8 @@ impl Dialog {
     }
 
     /// Shows the dialog when it is open: what to set. `project`: a project is open, whose store can be written;
-    /// `libraries`: those that `Library colors` lists.
-    pub fn show(&mut self, ctx: &egui::Context, stores: &Stores, project: bool, libraries: &[String]) -> Vec<Set> {
+    /// `libraries`: those that `Library colors` lists; `functions`, those of the project, which a key that names one offers.
+    pub fn show(&mut self, ctx: &egui::Context, stores: &Stores, project: bool, libraries: &[String], functions: &[String]) -> Vec<Set> {
         let mut asked = Vec::new();
         if !self.open {
             return asked;
@@ -80,7 +80,7 @@ impl Dialog {
             }
             ui.add_space(4.0);
             let in_project = self.project;
-            let groups = groups(stores, in_project, &self.search.to_lowercase());
+            let groups = groups(stores, in_project, &self.search.to_lowercase(), functions);
             let picking = &mut self.picking;
             // The page takes what the header above it and `Close` under it leave.
             let footer = FOOTER_GAP + ui.spacing().interact_size.y + 2.0 * ui.spacing().item_spacing.y;
@@ -94,7 +94,7 @@ impl Dialog {
                     _ => {}
                 }
             });
-            asked.extend(answers.into_iter().filter_map(|answer| set(answer, in_project)));
+            asked.extend(answers.into_iter().filter_map(|answer| set(answer, in_project, functions)));
             ui.add_space(FOOTER_GAP);
             ui.horizontal(|ui| {
                 close = ui.button("Close").clicked();
@@ -115,18 +115,18 @@ fn shown(key: &Key, stores: &Stores, project: bool) -> Value {
 }
 
 /// The keys that `search` keeps, by group. The web serves no agent (ide.md 12): no group of AI there.
-fn groups(stores: &Stores, project: bool, search: &str) -> Vec<Group> {
+fn groups(stores: &Stores, project: bool, search: &str, functions: &[String]) -> Vec<Group> {
     GROUPS
         .iter()
         .filter(|(group, _)| *group != "ai" || !cfg!(target_arch = "wasm32"))
         .map(|(group, title)| {
             let keys = KEYS.iter().filter(|key| key.group() == *group && matches(key, search));
-            Group { title: (*title).to_owned(), rows: keys.map(|key| row(key, stores, project)).collect() }
+            Group { title: (*title).to_owned(), rows: keys.map(|key| row(key, stores, project, functions)).collect() }
         })
         .collect()
 }
 
-fn row(key: &'static Key, stores: &Stores, project: bool) -> Row {
+fn row(key: &'static Key, stores: &Stores, project: bool, functions: &[String]) -> Row {
     let value = shown(key, stores, project);
     let in_project = stores.project.contains_key(key.id);
     let held = if project { in_project } else { stores.user.contains_key(key.id) };
@@ -134,7 +134,7 @@ fn row(key: &'static Key, stores: &Stores, project: bool) -> Row {
     let hidden = !project && key.project && in_project;
     // The other store's say on a key: the value that hides the user's, or where the project's tab takes its own from.
     let note = if hidden {
-        stores.project.get(key.id).map(|value| format!("Project: {}", said(value)))
+        stores.project.get(key.id).map(|value| format!("Project: {}", said(key, value)))
     } else {
         (project && key.project && !in_project && stores.user.contains_key(key.id)).then(|| "From your settings".to_owned())
     };
@@ -146,6 +146,14 @@ fn row(key: &'static Key, stores: &Stores, project: bool) -> Row {
         },
         // Listed under it.
         Kind::LibraryColors | Kind::Clients(_) => Control::List,
+        // None, then the functions of the project, by their names; a name that is no longer one is listed too.
+        Kind::Function => {
+            let named = value.as_str().unwrap_or_default();
+            let names: Vec<String> = function_names(functions, named);
+            // After `None`, so that a function named `None` is told apart from none.
+            let chosen = if named.is_empty() { Some(0) } else { names.iter().skip(1).position(|name| name == named).map(|at| at + 1) };
+            Control::Choice { chosen, names }
+        }
     };
     let from = match (project, hidden) {
         (true, _) => "From the project",
@@ -161,12 +169,29 @@ fn row(key: &'static Key, stores: &Stores, project: bool) -> Row {
         // The colour of each library has its own.
         reset: held && key.kind != Kind::LibraryColors,
         note,
-        locked: (project && !key.project).then(|| "User only".to_owned()),
+        locked: if project { (!key.project).then(|| "User only".to_owned()) } else { key.project_only().then(|| "Project only".to_owned()) },
     }
 }
 
+/// The names a key that names a function offers: `None` first, which takes it out, then the functions of the project, and the
+/// name written when it is no longer one of them.
+fn function_names(functions: &[String], named: &str) -> Vec<String> {
+    let mut names = vec![NONE.to_owned()];
+    names.extend(functions.iter().cloned());
+    if !named.is_empty() && !functions.iter().any(|function| function == named) {
+        names.push(named.to_owned());
+    }
+    names
+}
+
+/// The first name a key that names a function offers.
+const NONE: &str = "None";
+
 /// A value of a toggle or of a choice, as a note says it.
-fn said(value: &Value) -> String {
+fn said(key: &Key, value: &Value) -> String {
+    if key.kind == Kind::Function {
+        return value.as_str().filter(|name| !name.is_empty()).unwrap_or(NONE).to_owned();
+    }
     match value {
         Value::Bool(true) => "On".to_owned(),
         Value::Bool(false) => "Off".to_owned(),
@@ -175,11 +200,14 @@ fn said(value: &Value) -> String {
 }
 
 /// What an answer of the view sets.
-fn set(answer: Answer, project: bool) -> Option<Set> {
+fn set(answer: Answer, project: bool, functions: &[String]) -> Option<Set> {
     let (id, value) = match answer {
         Answer::Toggle { key, on } => (key, json!(on)),
         Answer::Choice { key, chosen } => match find(key)?.kind {
             Kind::Choice(names, _) => (key, json!(names.get(chosen)?)),
+            // `None` writes `""`; a name kept that is no longer a function is written as it was.
+            Kind::Function if chosen == 0 => (key, json!("")),
+            Kind::Function => (key, json!(functions.get(chosen - 1)?)),
             _ => return None,
         },
         Answer::Reset { key } => (key, Value::Null),
@@ -312,7 +340,7 @@ mod tests {
         let key = find(labcraft_engine::settings::DRAG_PANS).unwrap();
         let mut stores = Stores::of_user(&Map::new());
         let held = |stores: &Stores, project| {
-            let row = row(key, stores, project);
+            let row = row(key, stores, project, &[]);
             (row.held, row.reset, row.note)
         };
         assert_eq!(held(&stores, false), (None, false, None));
@@ -326,10 +354,29 @@ mod tests {
         assert_eq!(held(&stores, true), (None, false, Some("From your settings".to_owned())));
         let wire = find(labcraft_engine::settings::DRAG_BETWEEN_FRAMES).unwrap();
         stores.project.insert(wire.id.to_owned(), json!("stay"));
-        assert_eq!(row(wire, &stores, false).note.as_deref(), Some("Project: Stay"));
+        assert_eq!(row(wire, &stores, false, &[]).note.as_deref(), Some("Project: Stay"));
         let theme = find(labcraft_engine::settings::THEME).unwrap();
-        assert_eq!(row(theme, &stores, true).locked.as_deref(), Some("User only"));
-        assert_eq!(row(theme, &stores, false).locked, None);
+        assert_eq!(row(theme, &stores, true, &[]).locked.as_deref(), Some("User only"));
+        let operator = find(labcraft_engine::settings::OPERATOR_WINDOW).unwrap();
+        assert_eq!(row(operator, &stores, false, &[]).locked.as_deref(), Some("Project only"), "only a project holds it");
+        assert_eq!(row(operator, &stores, true, &[]).locked, None);
+        assert_eq!(row(theme, &stores, false, &[]).locked, None);
+    }
+
+    /// `panel.operator_window` (commands.md 9.9): `None`, then the functions of the project; the choice writes the name, and
+    /// `None` writes `""`.
+    #[test]
+    fn the_operator_window_is_chosen_among_the_functions() {
+        let key = find(labcraft_engine::settings::OPERATOR_WINDOW).unwrap();
+        let functions = ["main".to_owned(), "soak".to_owned()];
+        let mut stores = Stores::of_user(&Map::new());
+        stores.project.insert(key.id.to_owned(), json!("soak"));
+        let row = row(key, &stores, true, &functions);
+        let Control::Choice { names, chosen } = row.control else { panic!("a choice") };
+        assert_eq!((names, chosen), (vec!["None".to_owned(), "main".to_owned(), "soak".to_owned()], Some(2)));
+        let chosen = |chosen| set(Answer::Choice { key: key.id, chosen }, true, &functions).map(|set| set.value);
+        assert_eq!((chosen(1), chosen(0)), (Some(json!("main")), Some(json!(""))));
+        assert_eq!(super::row(key, &stores, false, &functions).note.as_deref(), Some("Project: soak"));
     }
 
     #[test]
