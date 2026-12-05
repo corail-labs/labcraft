@@ -2853,10 +2853,15 @@ const PANELLED: &str =
 
 /// The view `Panel` of `panelled`, beside its diagram.
 fn panel_shown() -> Harness<'static, State> {
-    let mut harness = harness(fake_with(&[("/p/panelled.lcf", PANELLED)]));
+    panel_of("panelled", PANELLED)
+}
+
+/// The view `Panel` of the function `name`, the only file of the project, beside its diagram.
+fn panel_of(name: &str, text: &str) -> Harness<'static, State> {
+    let mut harness = harness(fake_with(&[(&format!("/p/{name}.lcf"), text)]));
     let host = &harness.state().host;
-    host.send("view.show_function", json!({ "function": "panelled" })).take().unwrap().unwrap();
-    host.send("view.set_view", json!({ "function": "panelled", "view": "panel", "split": "diagram" })).take().unwrap().unwrap();
+    host.send("view.show_function", json!({ "function": name })).take().unwrap().unwrap();
+    host.send("view.set_view", json!({ "function": name, "view": "panel", "split": "diagram" })).take().unwrap().unwrap();
     steps(&mut harness, 6);
     harness
 }
@@ -2929,6 +2934,57 @@ fn a_click_selects_an_element_and_delete_removes_it() {
     harness.key_press_modifiers(Modifiers::COMMAND, Key::Z);
     steps(&mut harness, 3);
     assert_eq!(text_of(&harness, "/p/panelled.lcf"), PANELLED);
+}
+
+/// ide.md 3: the field Kind of the inspector lists the kinds that show the type of the element in its direction. Worked
+/// out by hand from the table of spec 10: of the indicators, a `numeric` and a `chart` show an `f64`, which `y` is; the
+/// two are side by side, and a `panel.set_kind` to `chart` writes it.
+#[test]
+fn the_kind_of_an_element_is_chosen_among_those_that_show_its_type() {
+    let mut harness = panel_shown();
+    let y = element_rect(&harness, "y");
+    click(&mut harness, y.center());
+    shot(&mut harness, "panel-kinds");
+    let kinds = |harness: &Harness<'static, State>, kind: &str| {
+        harness.query_all(By::new().role(egui::accesskit::Role::Button).predicate(|node| node.label().as_deref() == Some(kind))).count()
+    };
+    for kind in ["numeric", "chart"] {
+        assert_eq!(kinds(&harness, kind), 1, "the field Kind offers `{kind}`");
+    }
+    for kind in ["text_box", "dropdown", "led", "graph", "error"] {
+        assert_eq!(kinds(&harness, kind), 0, "an `f64` does not show in a `{kind}`");
+    }
+    let chart = harness
+        .query_all(By::new().role(egui::accesskit::Role::Button).predicate(|node| node.label().as_deref() == Some("chart")))
+        .next()
+        .expect("the kind `chart`")
+        .rect();
+    click(&mut harness, chart.center());
+    steps(&mut harness, 3);
+    let text = text_of(&harness, "/p/panelled.lcf");
+    assert!(text.contains("    indicator y: chart\n"), "{text}");
+}
+
+/// ide.md 3 (decisions of the owner, 2026-12-05): the field Kind keeps the kind of the element even when it does not show
+/// its type, and lists only the kinds of its direction. Worked out by hand from the table of spec 10: `y`, a `string`
+/// shown in a `numeric` (`LC5011`), offers its `numeric` and the `text_box`; `on`, a `bool` output, offers a `switch`
+/// and a `led`, never a `button`, which is no indicator.
+#[test]
+fn the_kind_field_keeps_a_wrong_kind_and_follows_the_direction() {
+    let text = "labcraft 1\n\nfn wrong(y: string) -> (on: bool) {\n}\n\npanel {\n    indicator on: switch\n    control y: numeric\n}\n";
+    let mut harness = panel_of("wrong", text);
+    let offered = |harness: &Harness<'static, State>| -> Vec<String> {
+        let kinds = ["numeric", "text_box", "button", "switch", "dropdown", "led", "chart", "graph", "error"];
+        let button = |kind: &'static str| By::new().role(egui::accesskit::Role::Button).predicate(move |node| node.label().as_deref() == Some(kind));
+        kinds.into_iter().filter(|kind| harness.query_all(button(kind)).next().is_some()).map(str::to_owned).collect()
+    };
+    let y = element_rect(&harness, "y");
+    click(&mut harness, y.center());
+    shot(&mut harness, "panel-kind-wrong");
+    assert_eq!(offered(&harness), ["numeric", "text_box"]);
+    let on = element_rect(&harness, "on");
+    click(&mut harness, on.center());
+    assert_eq!(offered(&harness), ["switch", "led"]);
 }
 
 /// ide.md 3: F2 opens the field of the name of the element selected; a name refused (`y` is taken) keeps the field open

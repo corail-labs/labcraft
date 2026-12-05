@@ -61,3 +61,35 @@ fn a_size_below_the_least_is_drawn_at_the_least_and_a_size_refused_is_none() {
 fn a_function_without_a_panel_has_no_element() {
     assert_eq!(panel_of(FUNCTION), []);
 }
+
+/// The kinds of each element, from the table of spec 10 in its order (numeric, text_box, button, switch, dropdown, led,
+/// chart, graph, error), whatever their direction: a number shows in a `numeric` and a `chart`; a plain enumeration in a
+/// `dropdown` and a `led`; a `bool` in a `button`, a `switch` and a `led`; a `string` in a `text_box`; an array of numbers
+/// of one dimension in a `chart` only (a `graph` takes two); a declared struct of such arrays in a `graph` only. An element
+/// whose type is not known (`LC5010`: a kind of several types, no input or output of its name, no `ui.set`), or that only
+/// its kind gives (`word`, a `text_box` with no input or output of its name), has every kind.
+#[test]
+fn each_element_has_the_kinds_that_show_its_type() {
+    let function = "labcraft 1\n\nfn f(limit: f64, mode: Mode, on: bool, name: string, trace: [f64], points: Points) -> () {\n}\n\n\
+                    panel {\n    control limit: numeric\n    control mode: dropdown\n    control on: switch\n    control name: text_box\n    \
+                    indicator trace: chart\n    indicator points: graph\n    indicator loose: numeric\n    control word: text_box\n}\n";
+    let points = "labcraft 1\n\ntype Points = struct {\n    x: [f64],\n    y: [f64],\n}\n";
+    let (checked, names) = checked(&[("Mode.lct", MODE), ("Points.lct", points), ("f.lcf", function)]);
+    let elements = own_panel(&checked, index_of(&checked, "f.lcf"), &names);
+    let kinds: Vec<(&str, Vec<&str>)> =
+        elements.iter().map(|element| (element.name.as_str(), element.kinds.iter().map(String::as_str).collect())).collect();
+    let every = vec!["numeric", "text_box", "button", "switch", "dropdown", "led", "chart", "graph", "error"];
+    assert_eq!(
+        kinds,
+        [
+            ("limit", vec!["numeric", "chart"]),
+            ("mode", vec!["dropdown", "led"]),
+            ("on", vec!["button", "switch", "led"]),
+            ("name", vec!["text_box"]),
+            ("trace", vec!["chart"]),
+            ("points", vec!["graph"]),
+            ("loose", every.clone()),
+            ("word", every),
+        ]
+    );
+}

@@ -120,14 +120,17 @@ pub fn of_selection(ui: &mut egui::Ui, published: &Published, shown: &Shown, fun
     }
 }
 
-/// The inspector of one element (ide.md 3): its name, its kind and its direction, its label and the arguments of its
+/// The inspector of one element (ide.md 3): its name, its kind among those that show its type, its direction, its label and the arguments of its
 /// kind, each a field built from the table of the kinds, so that a kind added to the table needs no code here; its place
 /// and its size, with "Remove the fixed position" for an element that has a place in `layout`. `input_default`: for a
 /// control that shows an input, the default of that input, which its field `default` shows and changes
 /// (`signature.set_default`): spec 10 refuses a `default:` there (`LC5012`).
 pub fn inspector(ui: &mut egui::Ui, (element, input_default): (&Element, Option<String>), elements: &[Element], file: &str) -> Option<Asked> {
     let mut fields = vec![Field::text("Name", "name", &element.name, "")];
-    let shown: Vec<&'static Kind> = kinds().filter(|kind| kind.takes_direction(element.control)).collect();
+    // The kinds that show its type in its direction (ide.md 3), and its own, even one that does not (`LC5011`): the field
+    // says what the file writes.
+    let shows = |kind: &Kind| kind.takes_direction(element.control) && element.kinds.iter().any(|name| name == kind.name);
+    let shown: Vec<&'static Kind> = kinds().filter(|kind| kind.name == element.kind || shows(kind)).collect();
     let chosen = shown.iter().position(|kind| kind.name == element.kind).unwrap_or(usize::MAX);
     let names: Vec<&str> = shown.iter().map(|kind| kind.name).collect();
     fields.push(Field::choice("Kind", "kind", &names, chosen));

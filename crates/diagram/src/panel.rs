@@ -2,7 +2,7 @@
 //! its arguments, its place (spec 11.5) and the variants of a `dropdown`. The crate `panel` draws them; a session puts them
 //! in [`crate::Drawing::panel`] for a window that shows the view.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use labcraft_check::{Checked, CheckedFile, read_escapes};
@@ -11,7 +11,7 @@ use labcraft_types::panel::{self, Entry, Kind, Rect, Role, Size, Widget};
 use labcraft_types::{Interner, MAX_TEXT, Name, Ty, TyId};
 use serde_json::Value;
 
-use crate::graph::{coordinate, definition};
+use crate::graph::{coordinate, definition, function_of};
 
 /// An element of the panel, as a host gives it to the crate `panel`.
 #[derive(Clone, Debug, PartialEq)]
@@ -41,6 +41,10 @@ pub struct Element {
     /// (`"Mode.Fast"`); empty for another kind. Shared by the dropdowns of one type: a panel of many on an enumeration of
     /// many variants holds them once.
     pub variants: Arc<[String]>,
+    /// The kinds of the table of spec 10 that show its type, in the order of the table, whatever their direction
+    /// (`Kind::shows_type`): every kind when its type is not known (`LC5010`) or when only its kind gives it (spec 10,
+    /// rule 2), so the inspector offers the kinds that `panel.set_kind` takes. Shared by the elements of one type. Only [`own_panel`] fills it: another host leaves it empty.
+    pub kinds: Arc<[String]>,
 }
 
 // A JSON value holds no NaN, so it equals itself.
@@ -94,18 +98,29 @@ pub fn own_panel(checked: &Checked, file: usize, names: &Interner) -> Vec<Elemen
         })
         .collect();
     let mut shared: HashMap<TyId, Arc<[String]>> = HashMap::new();
+    let mut shown: HashMap<TyId, Arc<[String]>> = HashMap::new();
+    let signature: HashSet<Name> = function_of(file)
+        .map(|function| {
+            function.signature.params.iter().map(|param| param.name).chain(function.signature.outputs.iter().map(|output| output.name)).collect()
+        })
+        .unwrap_or_default();
     section
         .items
         .iter()
         .zip(panel::places(&entries).into_iter().zip(&entries))
         .map(|(item, (place, entry))| {
             let kind = names.resolve(item.kind).to_owned();
+            let ty = file.resolved.ty(item.id);
             let variants = if kind == "dropdown" {
-                let ty = file.resolved.ty(item.id);
                 shared.entry(ty).or_insert_with(|| variants(checked, file, ty, names).into()).clone()
             } else {
                 Arc::from([])
             };
+            // An element whose type only its kind gives (spec 10, rule 2) takes another kind as well: every kind is offered,
+            // as for a type not known, and `panel.set_kind` judges what its wires allow (decision of the owner, 2026-12-05).
+            let from_kind = !signature.contains(&item.name) && panel::kind(&kind).is_some_and(|kind| kind.one_type().is_some());
+            let ty = if from_kind { TyId::ERROR } else { ty };
+            let kinds = shown.entry(ty).or_insert_with(|| kinds_showing(checked, ty).into()).clone();
             Element {
                 name: names.resolve(item.name).to_owned(),
                 kind,
@@ -116,9 +131,16 @@ pub fn own_panel(checked: &Checked, file: usize, names: &Interner) -> Vec<Elemen
                 value: None,
                 text: None,
                 variants,
+                kinds,
             }
         })
         .collect()
+}
+
+/// The kinds of the table that show `ty`, in its order (`Kind::shows_type`).
+fn kinds_showing(checked: &Checked, ty: TyId) -> Vec<String> {
+    let mut follow = |ty: TyId| definition(&checked.types, &checked.libraries, ty);
+    panel::kinds().filter(|kind| kind.shows_type(&checked.types, ty, &mut follow)).map(|kind| kind.name.to_owned()).collect()
 }
 
 /// The place and the size that an `element` entry writes (spec 11.5): a coordinate that `check` refuses (`LC5005`) places

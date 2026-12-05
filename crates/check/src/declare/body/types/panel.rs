@@ -8,8 +8,8 @@
 use std::collections::{HashMap, HashSet};
 
 use labcraft_graph::{Arg, Call, Id, Numeral, NumeralKind, Operand, PanelDirection, PanelItem, Path, Signature, Statement};
-use labcraft_types::panel::{self, Kind, Shows, Takes};
-use labcraft_types::{Code, Edit, Fix, Interner, Name, Ty, TyId, Unit, Wire, cut_text};
+use labcraft_types::panel::{self, Kind, Takes};
+use labcraft_types::{Code, Edit, Fix, Interner, Name, TyId, Unit, Wire, cut_text};
 
 use super::super::super::path_text;
 use super::super::definition_of;
@@ -364,47 +364,16 @@ impl<'a> Typer<'_, '_, '_, 'a> {
         self.say(Code::Lc5011, message, item.id, Details { found: Some(shown), ..Details::default() });
     }
 
-    /// Whether a widget of this kind can show this type. What is unknown has its diagnostic.
+    /// Whether a widget of this kind can show this type: the rule of the table of the kinds (`Kind::shows_type`), which the
+    /// inspector lists the kinds of an element by too. What is unknown has its diagnostic.
     fn kind_accepts(&mut self, kind: &'static Kind, ty: TyId) -> bool {
-        if self.pass.table.has_error(ty) {
-            return true;
-        }
         if let Some(known) = self.context.facts.accepted.get(&(kind.name, ty)) {
             return *known;
         }
-        let definition = definition_of(self.pass, self.context, ty);
-        let accepted = kind.shows.iter().any(|shows| self.shows(*shows, definition));
+        let (pass, context) = (&*self.pass, &mut *self.context);
+        let accepted = kind.shows_type(&pass.table, ty, &mut |ty| definition_of(pass, context, ty));
         self.context.facts.accepted.insert((kind.name, ty), accepted);
         accepted
-    }
-
-    /// Whether a type, as its definition, is of this pattern of the table of the kinds (10).
-    fn shows(&mut self, shows: Shows, definition: TyId) -> bool {
-        match (shows, self.pass.table.get(definition)) {
-            (Shows::Number, _) => self.is_number(definition),
-            (Shows::String, Ty::String) | (Shows::Bool, Ty::Bool) | (Shows::Error, Ty::ErrorValue) | (Shows::Waveform, Ty::Waveform(_)) => true,
-            (Shows::Enum { plain }, Ty::Enum(variants)) => !plain || variants.iter().all(|variant| variant.values.is_empty()),
-            (Shows::Numbers { least, most }, Ty::Array { element, dimensions }) => {
-                let (element, dimensions) = (*element, *dimensions);
-                let element = definition_of(self.pass, self.context, element);
-                (least..=most).contains(&dimensions) && self.is_number(element)
-            }
-            // The x, then the curves: each field an array of numbers of one dimension.
-            (Shows::Curves, Ty::Struct(fields)) => {
-                let fields: Vec<TyId> = fields.iter().map(|(_, field)| *field).collect();
-                !fields.is_empty()
-                    && fields.into_iter().all(|field| {
-                        let definition = definition_of(self.pass, self.context, field);
-                        self.shows(Shows::Numbers { least: 1, most: 1 }, definition)
-                    })
-            }
-            _ => false,
-        }
-    }
-
-    /// A `duration` counts as an `f64[s]` (3.5).
-    fn is_number(&self, definition: TyId) -> bool {
-        matches!(self.pass.table.get(definition), Ty::Number { .. } | Ty::Duration)
     }
 
     fn judge_panel_default(&mut self, name: Name, default: &'a Operand, ty: TyId) {

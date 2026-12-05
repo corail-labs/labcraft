@@ -221,6 +221,7 @@ mod tests {
             value: Some(value),
             text: None,
             variants: Arc::from(Vec::<String>::new()),
+            kinds: Arc::from(Vec::<String>::new()),
         }
     }
 

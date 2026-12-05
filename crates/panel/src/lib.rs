@@ -553,6 +553,7 @@ pub fn sample(kind: &str, control: bool, size: labcraft_types::panel::Size) -> E
         value: None,
         text: None,
         variants: std::sync::Arc::from([]),
+        kinds: std::sync::Arc::from([]),
         fixed: true,
     }
 }

@@ -2,7 +2,7 @@
 //! the panel and the window read, so that they never disagree. A kind that the table does not hold has the warning `LC5003`, takes
 //! any type and any argument, and is drawn as a plain box with its name and its value.
 
-use crate::Ty;
+use crate::{Bound, Ty, TyId, TypeTable};
 
 /// A pattern of the types that a kind shows (spec 10).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -25,6 +25,26 @@ pub enum Shows {
     Curves,
     /// The `error` type.
     Error,
+}
+
+impl Shows {
+    /// Whether a type, as its definition, is of this pattern of the table of the kinds (spec 10).
+    pub fn matches(self, table: &TypeTable, ty: TyId, definition: &mut dyn FnMut(TyId) -> TyId) -> bool {
+        match (self, table.get(ty)) {
+            (Shows::Number, number) => Bound::Number.holds(number),
+            (Shows::String, Ty::String) | (Shows::Bool, Ty::Bool) | (Shows::Error, Ty::ErrorValue) | (Shows::Waveform, Ty::Waveform(_)) => true,
+            (Shows::Enum { plain }, Ty::Enum(variants)) => !plain || variants.iter().all(|variant| variant.values.is_empty()),
+            (Shows::Numbers { least, most }, Ty::Array { element, dimensions }) => {
+                (least..=most).contains(dimensions) && Bound::Number.holds(table.get(definition(*element)))
+            }
+            // The x, then the curves: each field an array of numbers of one dimension.
+            (Shows::Curves, Ty::Struct(fields)) => {
+                !fields.is_empty()
+                    && fields.iter().all(|(_, field)| Shows::Numbers { least: 1, most: 1 }.matches(table, definition(*field), definition))
+            }
+            _ => false,
+        }
+    }
 }
 
 /// What an argument of a kind takes.
@@ -240,6 +260,17 @@ impl Kind {
 
     pub fn takes_direction(&self, control: bool) -> bool {
         if control { self.control.is_some() } else { self.indicator.is_some() }
+    }
+
+    /// Whether a widget of this kind can show this type (spec 10): the one rule that `check` judges an element by and that
+    /// the inspector lists the kinds of an element by. A type that is not known shows in any kind: its diagnostic says what
+    /// is wrong. `definition` follows a declared type to what it stands for, through the libraries that the caller knows.
+    pub fn shows_type(&self, table: &TypeTable, ty: TyId, definition: &mut dyn FnMut(TyId) -> TyId) -> bool {
+        if table.has_error(ty) {
+            return true;
+        }
+        let ty = definition(ty);
+        self.shows.iter().any(|shows| shows.matches(table, ty, definition))
     }
 
     /// A written size, or the default one, never below the least (spec 11.5).

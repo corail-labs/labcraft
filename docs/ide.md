@@ -269,8 +269,10 @@ containers that a window resized will rearrange (a grid, a stack, tabs) come aft
   selection (`panel.delete`), and the keys of the selection and of the move are those of the canvas (notation 2.6). A
   drop, a move, a resize, a delete, a change of kind or "Remove the fixed position" also fixes the free elements exactly
   where they are, in the same step: nothing jumps but what the gesture moves (spec 11.5). The `Inspector` shows the element selected: its name (`panel.rename`),
-  its kind among those that show its type and its direction (`panel.set_kind`), its label and the arguments of its
-  kind, each a field (`panel.set_argument`; `mode:` a list of the three words), its place and its size, with "Remove the
+  its kind among those that show its type and its direction (`panel.set_kind`): every kind of its direction when its
+  type is not known (`LC5010`) or comes from its kind alone (spec 10), and its own kind even when that kind does not
+  show its type (`LC5011`), so the field says what the file writes (decisions of the owner, 2026-12-05); its label and
+  the arguments of its kind, each a field (`panel.set_argument`; `mode:` a list of the three words), its place and its size, with "Remove the
   fixed position" (`panel.free`). The field `default` of a control that shows an input is the default of that input,
   which it changes (`signature.set_default`): spec 10 refuses a `default:` there (`LC5012`). A starting value is its
   `default:`, or the default of its input in the signature:
