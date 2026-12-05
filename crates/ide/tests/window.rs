@@ -2831,9 +2831,10 @@ fn the_panel_of_a_run_that_ends_at_once_shows_its_values() {
     harness.key_press(Key::F5);
     // The answer of `run.start` is the end of the run or, when the run has not ended yet, `running`, and then the window
     // asks `run.status` every 0.25 s of its clock (#556): either way the panel reads its values. Step until it shows them,
-    // with a bound, in place of a fixed number of frames.
+    // with a bound of about 3 s, as the test above, in place of a fixed number of frames.
     let mut shown = None;
     for _ in 0..300 {
+        std::thread::sleep(std::time::Duration::from_millis(10));
         steps(&mut harness, 1);
         shown = spoken(&harness, "shown").filter(|value| value == "42.50");
         if shown.is_some() {
@@ -2843,7 +2844,7 @@ fn the_panel_of_a_run_that_ends_at_once_shows_its_values() {
     let sent = harness.state().host.sent.borrow().clone();
     let start = sent.iter().find(|(id, _)| id == "run.start").map(|(_, params)| params.clone()).expect("run.start");
     assert!(start.get("mode").is_none(), "a function that reads no element runs as before: {start}");
-    assert_eq!(shown.as_deref(), Some("42.50"), "the panel shows the run's value within 300 frames");
+    assert_eq!(shown.as_deref(), Some("42.50"), "the panel shows the value of the run");
 }
 
 /// Two free elements, placed automatically one under the other (spec 11.5): `x` at (0, 0), `y` 8 under it at (0, 56).

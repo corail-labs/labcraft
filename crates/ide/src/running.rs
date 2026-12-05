@@ -265,13 +265,15 @@ impl Running {
             let status = report.get("status").and_then(Value::as_str);
             if status != Some("running") {
                 let ran = status.is_some_and(|status| status != "refused");
-                // A run that ended within its start keeps its id too: its panel still has its values to read (ide.md 3).
-                if self.run.is_none() {
+                // A run that ended within its start keeps its id too: its panel still has its values to read (ide.md 3). A
+                // refused run did not run: the panel keeps the values it shows.
+                if self.run.is_none() && ran {
                     self.run = report.get("run").and_then(Value::as_str).map(str::to_owned);
                 }
                 // The text of each output, which the session kept for the run (cli.md 6.7): the panel shows it as the
                 // command line does. A session that runs nothing gives none (the page of `labcraft-web`, D-22).
-                let texts = match self.run.as_deref() {
+                let run = self.run.as_deref().or_else(|| report.get("run").and_then(Value::as_str));
+                let texts = match run {
                     Some(run) => host.output_texts(run),
                     None => Texts::ready(Vec::new()),
                 };
@@ -492,6 +494,11 @@ mod tests {
         assert_eq!(host.asked_texts.borrow().as_slice(), ["r7"]);
         assert!(matches!(running.follow(&host, 0.0), Heard::Ended(_)));
         assert_eq!(host.ids(), ["run.start"], "an ended run is not asked about again");
+        // Refused, it did not run: its id is not the run whose panel is read, and the panel keeps what it shows.
+        let host = Scripted::new(vec![Ok(json!({ "status": "refused", "run": "r8" }))]);
+        let mut running = Running::start(&host, "once", 0.0, false, &RunOn::NoSimulation, false);
+        assert_eq!(running.follow(&host, 0.0), Heard::Going);
+        assert_eq!(running.run(), None);
     }
 
     /// ide.md 4 and io.md 9: a simulation file is given as `sim`; Real hardware runs with no `sim` and `mode: "real_time"`
