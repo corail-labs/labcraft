@@ -1255,7 +1255,7 @@ its first row the x and each other row a curve. A curve longer or shorter than t
 **The arguments.** `default:` (below) and `mode:` (of a `button`) change what the program reads, so `check` judges them,
 and a mistake there is an error. The others say how the element looks, which is the choice of the developer, and a run
 never depends on them: `label:`, the text shown with the element (its name by default); `format:` of a `numeric`, the
-format of a field of `string.format` (5.4), such as `".3"` or `".2 mV"`; `history:` of a `chart`, an integer from 1 to
+format of a field of `string.format` (5.4), such as `".3"` or `".2 mV"`, with no brace; `history:` of a `chart`, an integer from 1 to
 100,000. An argument that the kind does not take, or a value that it cannot show (a unit of another dimension in
 `format:`), gives a warning (`LC5021`), and the element is drawn as if it were not written. The kinds and their arguments
 are one table, which `check`, the runtime and the panel read; a later release adds kinds and arguments without changing

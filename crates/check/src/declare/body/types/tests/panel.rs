@@ -777,9 +777,21 @@ fn a_function_that_reads_its_panel_live_is_found() {
     assert_eq!(live(&[("f.lcf", input.as_str())]), [("f.lcf".to_owned(), false)], "an input is read at the start");
     let written = program("", "", "ui.set(count, 1)", "indicator count: numeric(default: 0)");
     assert_eq!(live(&[("f.lcf", written.as_str())]), [("f.lcf".to_owned(), false)], "a function that only writes its panel");
+    let indicator = program("", "x: f64", "x = ui.get(shown)", "indicator shown: numeric(default: 0.0)");
+    assert_eq!(live(&[("f.lcf", indicator.as_str())]), [("f.lcf".to_owned(), false)], "only the program sets an indicator");
     let caller = "fn f() -> (y: f64[A]) {\n    y = read_trend(trend: current)\n}\n\npanel {\n    indicator current: chart\n}\n";
     let callee = format!("{READS}\n");
     let mut found = live(&[("f.lcf", caller), ("read_trend.lcf", callee.as_str())]);
     found.sort();
     assert_eq!(found, [("f.lcf".to_owned(), true), ("read_trend.lcf".to_owned(), true)], "passed, and an element parameter read");
+}
+
+/// A brace in a `format:` would end the field of its template, even as its fill: a warning, and no text (decision of the owner,
+/// 2026-12-05).
+#[test]
+fn a_brace_in_a_format_is_refused() {
+    let volts = |format: &str| warned("v: f64[V]", "", "", &format!("control v: numeric(format: \"{format}\")"));
+    assert_eq!(volts("}>8.2"), ["LC5021"]);
+    assert_eq!(volts("{<8.2"), ["LC5021"]);
+    assert_eq!(volts("*>8.2"), NOTHING);
 }

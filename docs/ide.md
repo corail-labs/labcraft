@@ -285,7 +285,7 @@ containers that a window resized will rearrange (a grid, a stack, tabs) come aft
   values stay shown after it, until the next run or a change of the file.
 - **The panel is live without `Record values`**: the values come from the run, not from its trace, which only
   `Record values` writes. From 0.6.0, `Run` runs in real time a function whose diagram reads one of its elements live
-  (`ui.get` of an element that is no input) or passes one to an element parameter (spec 10.1), on a simulation file too, since only a run in real time can be operated
+  (`ui.get` of a control that is no input, which a user can set while it goes; decision of the owner, 2026-12-05) or passes one to an element parameter (spec 10.1), on a simulation file too, since only a run in real time can be operated
   while it goes ([commands.md](commands.md) 6.4); the others run as before.
 - **Only the panel of the function run**, the top-level function: a subfunction shows its own panel when its tab shows
   it, at rest; the panels of the calls of a run come with the debugger (M5).
