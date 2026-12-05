@@ -1,0 +1,381 @@
+//! The view `Panel` edited (ide.md 3, 4): the `Palette` of the kinds of spec 10, the inspector of an element, and the
+//! commands of the gestures of `labcraft_panel`, each a `panel.*` command of commands.md 9.9, or one batch of them.
+
+use egui::RichText;
+use kit_shell::inspector::{self, Field, Section};
+use labcraft_engine::view::{Published, Shown};
+use labcraft_panel::{Dragged, Element, Intent};
+use labcraft_types::panel::{Kind, Shows, Takes, kinds};
+use serde_json::{Value, json};
+
+use crate::panels::Asked;
+
+/// The room around a kind drawn in the `Palette`, and the height of its name under it.
+const CELL_MARGIN: f32 = 6.0;
+const NAME: f32 = 16.0;
+
+/// `Palette` while the view `Panel` has the focus (ide.md 4; decisions of the owner, 2026-12-04 and 2026-12-05): the
+/// kinds of spec 10 in two groups, Controls then Indicators, each drawn as it is on the panel at its least size, its name
+/// under it, or a list of their names, as the menu … after its title chooses; each dragged onto the panel is an element added there.
+pub fn palette(ui: &mut egui::Ui, theme: labcraft_panel::Theme, list: &mut bool) {
+    ui.horizontal(|ui| {
+        ui.label(RichText::new("Elements of the panel").weak());
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.menu_button("…", |ui| {
+                if ui.radio(!*list, "Blocks and names").clicked() {
+                    *list = false;
+                    ui.close();
+                }
+                if ui.radio(*list, "List").clicked() {
+                    *list = true;
+                    ui.close();
+                }
+            });
+        });
+    });
+    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+        for (title, control) in [("Controls", true), ("Indicators", false)] {
+            egui::CollapsingHeader::new(title).default_open(true).show(ui, |ui| {
+                let taken = kinds().filter(|kind| kind.takes_direction(control));
+                if *list {
+                    for kind in taken {
+                        let response = ui.add(egui::Label::new(RichText::new(kind.name).monospace()).sense(egui::Sense::drag()));
+                        dragged_from(ui, response, kind, control);
+                    }
+                } else {
+                    ui.horizontal_wrapped(|ui| {
+                        for kind in taken {
+                            cell(ui, kind, control, theme);
+                        }
+                    });
+                }
+            });
+        }
+    });
+}
+
+/// A kind of the grid: drawn at its least size, its name under it.
+fn cell(ui: &mut egui::Ui, kind: &'static Kind, control: bool, theme: labcraft_panel::Theme) {
+    let least = kind.least;
+    let size = egui::vec2(least.width as f32 + 2.0 * CELL_MARGIN, least.height as f32 + NAME + 2.0 * CELL_MARGIN);
+    let (rect, response) = ui.allocate_exact_size(size, egui::Sense::drag());
+    let painter = ui.painter_at(rect);
+    if response.hovered() {
+        painter.rect_filled(rect, 4.0, ui.visuals().widgets.hovered.weak_bg_fill);
+    }
+    let sample = labcraft_panel::sample(kind.name, control, least);
+    labcraft_panel::draw(&painter, rect.min + egui::vec2(CELL_MARGIN, CELL_MARGIN), &sample, theme);
+    painter.text(
+        egui::pos2(rect.center().x, rect.max.y - CELL_MARGIN),
+        egui::Align2::CENTER_BOTTOM,
+        kind.name,
+        egui::FontId::proportional(11.0),
+        ui.visuals().text_color(),
+    );
+    // In the AccessKit tree, a kind of the palette is a button named after it.
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, kind.name));
+    dragged_from(ui, response, kind, control);
+}
+
+fn dragged_from(ui: &egui::Ui, response: egui::Response, kind: &'static Kind, control: bool) {
+    response.dnd_set_drag_payload(Dragged { kind: kind.name, control });
+    if response.dragged() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+    } else if response.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
+    }
+    response.on_hover_ui(|ui| {
+        ui.label(format!("{} as {}: drag it onto the panel", kind.name, direction_word(control)));
+    });
+}
+
+/// The word of a direction, as the file and the commands write it.
+fn direction_word(control: bool) -> &'static str {
+    if control { "control" } else { "indicator" }
+}
+
+/// The inspector of the elements selected on the panel of `function`: one, its fields; several, how many.
+pub fn of_selection(ui: &mut egui::Ui, published: &Published, shown: &Shown, function: &str) -> Option<Asked> {
+    let elements: &[Element] = shown.drawing.as_deref().and_then(|drawing| drawing.panel.as_deref()).unwrap_or_default();
+    let selected = &shown.selection.elements;
+    let file = published.functions.iter().find(|listed| listed.function == function).map(|listed| listed.file.as_str());
+    match (selected.as_slice(), file) {
+        ([one], Some(file)) => {
+            let element = elements.iter().find(|element| element.name == *one)?;
+            // A control that shows an input of the function: its starting value is the default of that input (spec 10).
+            let input = format!("input {}", element.name);
+            let shows_input = |drawing: &&labcraft_diagram::Drawing| {
+                drawing.ports.iter().any(|port| labcraft_editor::frame_terminal(port).as_deref() == Some(input.as_str()))
+            };
+            let input_default = shown.drawing.as_deref().filter(|_| element.control).filter(shows_input);
+            let input_default = input_default.map(|drawing| labcraft_editor::frame_default(drawing, &input));
+            inspector(ui, (element, input_default), elements, file)
+        }
+        _ => {
+            let count = selected.len();
+            let fields = vec![Field::new("Elements", format!("{count} element{}", if count == 1 { "" } else { "s" }))];
+            inspector::show(ui, "Selection", &[Section { title: None, fields, text: None }]);
+            None
+        }
+    }
+}
+
+/// The inspector of one element (ide.md 3): its name, its kind and its direction, its label and the arguments of its
+/// kind, each a field built from the table of the kinds, so that a kind added to the table needs no code here; its place
+/// and its size, with "Remove the fixed position" for an element that has a place in `layout`. `input_default`: for a
+/// control that shows an input, the default of that input, which its field `default` shows and changes
+/// (`signature.set_default`): spec 10 refuses a `default:` there (`LC5012`).
+pub fn inspector(ui: &mut egui::Ui, (element, input_default): (&Element, Option<String>), elements: &[Element], file: &str) -> Option<Asked> {
+    let mut fields = vec![Field::text("Name", "name", &element.name, "")];
+    let shown: Vec<&'static Kind> = kinds().filter(|kind| kind.takes_direction(element.control)).collect();
+    let chosen = shown.iter().position(|kind| kind.name == element.kind).unwrap_or(usize::MAX);
+    let names: Vec<&str> = shown.iter().map(|kind| kind.name).collect();
+    fields.push(Field::choice("Kind", "kind", &names, chosen));
+    let directions: Vec<bool> =
+        [true, false].into_iter().filter(|control| element.kind().is_none_or(|kind| kind.takes_direction(*control))).collect();
+    let words: Vec<&str> = directions.iter().map(|control| if *control { "Control" } else { "Indicator" }).collect();
+    let chosen = directions.iter().position(|control| *control == element.control).unwrap_or(usize::MAX);
+    fields.push(Field::choice("Direction", "direction", &words, chosen));
+    let mut arguments = Vec::new();
+    for argument in element.kind().map(|kind| kind.arguments).unwrap_or_default() {
+        let written = element.argument(argument.name);
+        let key = format!("argument {}", argument.name);
+        // An element with no `label:` shows its name (spec 10).
+        let hint = if argument.name == "label" { element.name.as_str() } else { argument.default.unwrap_or_default() };
+        let field = match (argument.takes, &input_default) {
+            // A default cut by the drawing is shown, not edited: the field would write it cut.
+            (_, Some(default)) if argument.name == "default" && labcraft_editor::default_is_cut(default) => Field::code(argument.name, default),
+            (_, Some(default)) if argument.name == "default" => Field::text(argument.name, "input default", default, "required"),
+            (Takes::Word(words), _) => {
+                let chosen = written.or(argument.default).and_then(|word| words.iter().position(|w| *w == word)).unwrap_or(usize::MAX);
+                Field::choice(argument.name, key, words, chosen)
+            }
+            (Takes::Integer { .. }, _) => match written.and_then(|written| written.parse::<i64>().ok()).or_else(|| hint.parse().ok()) {
+                Some(value) => Field::integer(argument.name, key, value),
+                None => Field::text(argument.name, key, written.unwrap_or_default(), hint),
+            },
+            (Takes::Value | Takes::Text | Takes::Format, _) => Field::text(argument.name, key, written.unwrap_or_default(), hint),
+        };
+        arguments.push(field);
+    }
+    let place = element.place;
+    let mut layout = vec![
+        Field::integer("x", "x", place.x),
+        Field::integer("y", "y", place.y),
+        Field::integer("Width", "width", place.size.width),
+        Field::integer("Height", "height", place.size.height),
+    ];
+    if element.fixed {
+        layout.push(Field::button("Fixed position", "free", "Remove the fixed position"));
+    }
+    let sections = [
+        Section { title: None, fields, text: None },
+        Section { title: Some("Arguments".to_owned()), fields: arguments, text: None },
+        Section { title: Some("Place".to_owned()), fields: layout, text: None },
+    ];
+    let answer = inspector::show(ui, &format!("Element {}", element.name), &sections)?;
+    asked_of(answer, (element, elements), file, &names, &directions)
+}
+
+/// The command of a field of the inspector of an element.
+fn asked_of(
+    answer: inspector::Answer,
+    (element, elements): (&Element, &[Element]),
+    file: &str,
+    kinds: &[&str],
+    directions: &[bool],
+) -> Option<Asked> {
+    let command = |id: &str, params: Value| {
+        let mut params = with_file(params, file);
+        if let Some(object) = params.as_object_mut() {
+            object.insert("element".to_owned(), json!(element.name));
+        }
+        Some(Asked::Command(id.to_owned(), params))
+    };
+    // A place or a size typed, as the gestures send them: the free elements fixed first, in the same step.
+    let gesture = |intent: Intent| command_of(&intent, file, elements).map(|(id, params)| Asked::Command(id, params));
+    // A kind, a direction, a place removed: they move the free elements under the element too, which are fixed first
+    // (spec 11.5).
+    let placing = |id: &str, params: Value, label: &str| {
+        let (id, params) = fixing(id, params, label, file, elements);
+        Some(Asked::Command(id, params))
+    };
+    let argument = |name: &str, value: Value| command("panel.set_argument", json!({ "argument": name, "value": value }));
+    match answer {
+        inspector::Answer::Text { key, value } if key == "name" => {
+            let name = value.trim();
+            (!name.is_empty() && name != element.name).then(|| command("panel.rename", json!({ "name": name }))).flatten()
+        }
+        // The default of the input that a control shows; an empty field makes the input required (spec 4).
+        inspector::Answer::Text { key, value } if key == "input default" => {
+            let default = if value.trim().is_empty() { Value::Null } else { json!(value.trim()) };
+            let terminal = format!("input {}", element.name);
+            Some(Asked::Command("signature.set_default".to_owned(), with_file(json!({ "terminal": terminal, "default": default }), file)))
+        }
+        inspector::Answer::Choice { key, chosen } if key == "kind" => {
+            placing("panel.set_kind", json!({ "element": element.name, "kind": kinds.get(chosen)? }), "Change Kind")
+        }
+        inspector::Answer::Choice { key, chosen } if key == "direction" => {
+            let direction = direction_word(*directions.get(chosen)?);
+            placing("panel.set_kind", json!({ "element": element.name, "kind": element.kind, "direction": direction }), "Change Kind")
+        }
+        inspector::Answer::Text { key, value } => {
+            let name = key.strip_prefix("argument ")?;
+            let kind = element.kind()?;
+            let takes = kind.argument(name)?.takes;
+            // A text is shown without its quotes: the `default:` of a kind that shows a `string` too.
+            let text = matches!(takes, Takes::Text | Takes::Format) || (takes == Takes::Value && kind.shows == [Shows::String]);
+            let value = match takes {
+                _ if value.trim().is_empty() => Value::Null,
+                _ if text => json!(quoted(&value)),
+                _ => json!(value.trim()),
+            };
+            argument(name, value)
+        }
+        inspector::Answer::Integer { key, value } => match key.as_str() {
+            "x" => gesture(Intent::Move { elements: vec![element.name.clone()], by: (value.saturating_sub(element.place.x), 0) }),
+            "y" => gesture(Intent::Move { elements: vec![element.name.clone()], by: (0, value.saturating_sub(element.place.y)) }),
+            "width" => gesture(Intent::Resize { element: element.name.clone(), size: (value, element.place.size.height) }),
+            "height" => gesture(Intent::Resize { element: element.name.clone(), size: (element.place.size.width, value) }),
+            key => argument(key.strip_prefix("argument ")?, json!(value)),
+        },
+        inspector::Answer::Choice { key, chosen } => {
+            let name = key.strip_prefix("argument ")?;
+            let Takes::Word(words) = element.kind()?.argument(name)?.takes else { return None };
+            argument(name, json!(words.get(chosen)?))
+        }
+        inspector::Answer::Pressed { key } if key == "free" => placing("panel.free", json!({ "elements": [element.name] }), "Remove Fixed Position"),
+        inspector::Answer::Pressed { .. } => None,
+    }
+}
+
+/// A text as the file writes it: between quotes, with its escapes (spec 14.1).
+pub fn quoted(text: &str) -> String {
+    let mut written = String::with_capacity(text.len() + 2);
+    written.push('"');
+    for c in text.chars() {
+        match c {
+            '"' => written.push_str("\\\""),
+            '\\' => written.push_str("\\\\"),
+            '\n' => written.push_str("\\n"),
+            '\t' => written.push_str("\\t"),
+            '\r' => written.push_str("\\r"),
+            c => written.push(c),
+        }
+    }
+    written.push('"');
+    written
+}
+
+/// What a gesture of the panel asks of the session: a command, or a batch of them that is one step. A drop, a move, a
+/// resize and a delete first fix every free element at its place, on the grid, so that none jumps (spec 11.5; decision
+/// of the owner, 2026-12-05). `None` for a selection, which is no edit.
+pub fn command_of(intent: &Intent, file: &str, elements: &[Element]) -> Option<(String, Value)> {
+    let (id, params, label) = match intent {
+        Intent::Move { elements: moving, by } => ("panel.move", json!({ "elements": moving, "by": [by.0, by.1] }), "Move Elements"),
+        Intent::Resize { element, size } => ("panel.resize", json!({ "element": element, "size": [size.0, size.1] }), "Resize Element"),
+        Intent::Drop { kind, control, at } => {
+            ("panel.add", json!({ "kind": kind, "direction": direction_word(*control), "at": [at.0, at.1] }), "Add Element")
+        }
+        // A name places nothing.
+        Intent::Rename { element, name } => {
+            return Some(("panel.rename".to_owned(), with_file(json!({ "element": element, "name": name }), file)));
+        }
+        Intent::Operate { .. } | Intent::Select(_) => return None,
+    };
+    Some(fixing(id, params, label, file, elements))
+}
+
+/// The parameters of a command with the file it edits.
+fn with_file(mut params: Value, file: &str) -> Value {
+    if let Some(object) = params.as_object_mut() {
+        object.insert("file".to_owned(), json!(file));
+    }
+    params
+}
+
+/// `panel.delete` of the elements selected, after the free ones are fixed.
+pub fn delete(selected: &[String], file: &str, elements: &[Element]) -> (String, Value) {
+    fixing("panel.delete", json!({ "elements": selected }), "Delete Elements", file, elements)
+}
+
+/// `id` after a `panel.move` by nothing of every free element, which fixes them where they are (commands.md 9.9), in one
+/// batch, one step; `id` alone when none is free.
+fn fixing(id: &str, params: Value, label: &str, file: &str, elements: &[Element]) -> (String, Value) {
+    let params = with_file(params, file);
+    let free: Vec<&str> = elements.iter().filter(|element| !element.fixed).map(|element| element.name.as_str()).collect();
+    if free.is_empty() {
+        return (id.to_owned(), params);
+    }
+    // One `panel.move` fixes them all: the batch stays far under its 1,000 commands (commands.md 6.7).
+    let fix = json!({ "id": "panel.move", "params": with_file(json!({ "elements": free, "by": [0, 0] }), file) });
+    ("commands.batch".to_owned(), json!({ "commands": [fix, { "id": id, "params": params }], "label": label }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn element(name: &str, fixed: bool) -> Element {
+        Element { name: name.to_owned(), fixed, ..labcraft_panel::sample("numeric", true, labcraft_types::panel::Size { width: 144, height: 48 }) }
+    }
+
+    /// A text is written between quotes with the escapes of spec 14.1: `\"`, `\\`, `\n`, `\t`, `\r`.
+    #[test]
+    fn a_text_is_quoted_with_its_escapes() {
+        assert_eq!(quoted("Voltage"), "\"Voltage\"");
+        assert_eq!(quoted("a \"b\" \\ c\nd\te\r"), "\"a \\\"b\\\" \\\\ c\\nd\\te\\r\"");
+    }
+
+    /// A move fixes the free elements first, in one batch, and a rename fixes nothing (spec 11.5, commands.md 9.9): worked
+    /// out by hand from the decision of the owner of 2026-12-05.
+    #[test]
+    fn a_move_fixes_the_free_elements_in_the_same_step() {
+        let elements = [element("a", false), element("b", true), element("c", false)];
+        let moved = Intent::Move { elements: vec!["b".to_owned()], by: (8, 0) };
+        let (id, params) = command_of(&moved, "m.lcf", &elements).unwrap_or_default();
+        assert_eq!(id, "commands.batch");
+        assert_eq!(
+            params,
+            json!({ "commands": [
+                { "id": "panel.move", "params": { "file": "m.lcf", "elements": ["a", "c"], "by": [0, 0] } },
+                { "id": "panel.move", "params": { "file": "m.lcf", "elements": ["b"], "by": [8, 0] } },
+            ], "label": "Move Elements" })
+        );
+        let renamed = Intent::Rename { element: "a".to_owned(), name: "volts".to_owned() };
+        assert_eq!(
+            command_of(&renamed, "m.lcf", &elements),
+            Some(("panel.rename".to_owned(), json!({ "file": "m.lcf", "element": "a", "name": "volts" })))
+        );
+        let all_fixed = [element("b", true)];
+        assert_eq!(command_of(&moved, "m.lcf", &all_fixed).map(|(id, _)| id), Some("panel.move".to_owned()));
+    }
+
+    /// The field `default` of a control that shows an input changes the default of the input (spec 10, `LC5012`).
+    #[test]
+    fn the_default_of_a_control_of_an_input_is_that_of_the_input() {
+        let elements = [element("gain", true)];
+        let typed = inspector::Answer::Text { key: "input default".to_owned(), value: " 2 V ".to_owned() };
+        let params = json!({ "file": "m.lcf", "terminal": "input gain", "default": "2 V" });
+        assert_eq!(asked_of(typed, (&elements[0], &elements), "m.lcf", &[], &[]), Some(Asked::Command("signature.set_default".to_owned(), params)));
+    }
+
+    /// "Remove the fixed position" and a change of kind fix the other free elements first, in one batch (spec 11.5):
+    /// worked out by hand.
+    #[test]
+    fn a_place_removed_or_a_kind_changed_fixes_the_free_elements_first() {
+        let elements = [element("a", false), element("b", true)];
+        let free = asked_of(inspector::Answer::Pressed { key: "free".to_owned() }, (&elements[1], &elements), "m.lcf", &[], &[]);
+        let fix = json!({ "id": "panel.move", "params": { "file": "m.lcf", "elements": ["a"], "by": [0, 0] } });
+        assert_eq!(
+            free,
+            Some(Asked::Command(
+                "commands.batch".to_owned(),
+                json!({ "commands": [fix, { "id": "panel.free", "params": { "file": "m.lcf", "elements": ["b"] } }], "label": "Remove Fixed Position" })
+            ))
+        );
+        let kind = asked_of(inspector::Answer::Choice { key: "kind".to_owned(), chosen: 0 }, (&elements[1], &elements), "m.lcf", &["text_box"], &[]);
+        let set = json!({ "id": "panel.set_kind", "params": { "file": "m.lcf", "element": "b", "kind": "text_box" } });
+        assert_eq!(kind, Some(Asked::Command("commands.batch".to_owned(), json!({ "commands": [fix, set], "label": "Change Kind" }))));
+    }
+}

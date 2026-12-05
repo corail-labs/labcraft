@@ -59,7 +59,7 @@ pub use fragment::MAX_FRAGMENT;
 pub use frame::Within;
 pub use names::of_type;
 pub use route::MAX_VIA;
-pub use select::selectable;
+pub use select::{Named, selectable};
 pub use signature::{Terminal, new_function};
 pub use whole::{new_type, rename_function, rename_type};
 

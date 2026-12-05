@@ -66,6 +66,7 @@ pub mod host;
 mod insert;
 pub mod keys;
 pub mod pane;
+mod panel_edit;
 pub mod panel_values;
 pub mod panels;
 mod pill;
@@ -99,6 +100,8 @@ pub struct Prefs {
     /// of the owner, 2026-11-16: the inspector shown, the palette hidden, until the user changes them).
     pub detached_inspector: bool,
     pub detached_palette: bool,
+    /// The `Palette` of the view `Panel` lists the kinds by name, not as a grid of their drawings (ide.md 4).
+    pub panel_palette_list: bool,
     /// The insertions of this user, the most recent first, which order quick insertion (notation 2.6): kept on their
     /// machine, with their settings.
     pub recent: Vec<String>,
@@ -145,6 +148,7 @@ impl Default for Prefs {
             detached: None,
             detached_inspector: true,
             detached_palette: false,
+            panel_palette_list: false,
             recent: Vec::new(),
             fields: Fields::default(),
             fields_taken: false,
@@ -424,6 +428,16 @@ pub struct Ide {
     /// The function whose canvas had the keyboard, and the widget of that canvas: the keys of the canvas act on it while
     /// egui still gives it the focus (notation 2.6).
     canvas_focus: Option<(String, egui::Id)>,
+    /// The function whose view `Panel` had the keyboard, and the widget of its ground: Delete, F2 and Ctrl+A act on it.
+    panel_focus: Option<(String, egui::Id)>,
+    /// The function whose view `Panel`, rather than its diagram, was used last: the `Palette` lists the kinds of the
+    /// elements while its tab shows that view (ide.md 4).
+    panel_last: Option<String>,
+    /// The `panel.*` commands of the gestures of a panel, by function: a refusal is said, a move refused goes back, and
+    /// an element dropped opens the field of its name.
+    panel_edits: Vec<(String, Reply, PanelAsked)>,
+    /// The element dropped last on the panel of each function: the field of its name opens once the drawing holds it.
+    panel_naming: HashMap<String, String>,
     /// The gesture of a canvas in this frame, and the gesture last said to the host (architecture 12.5).
     canvas_gesture: Option<labcraft_engine::Gesture>,
     gesture_said: Option<labcraft_engine::Gesture>,
@@ -571,6 +585,10 @@ impl Ide {
             failures: Vec::new(),
             canvas_rect: None,
             canvas_focus: None,
+            panel_focus: None,
+            panel_last: None,
+            panel_edits: Vec::new(),
+            panel_naming: HashMap::new(),
             canvas_gesture: None,
             gesture_said: None,
             waiting: None,
@@ -875,7 +893,10 @@ impl Ide {
         if self.canvas_focus.as_ref().is_some_and(|(_, id)| !ctx.memory(|memory| memory.has_focus(*id))) {
             self.canvas_focus = None;
         }
-        let typing = ctx.egui_wants_keyboard_input() && self.canvas_focus.is_none();
+        if self.panel_focus.as_ref().is_some_and(|(_, id)| !ctx.memory(|memory| memory.has_focus(*id))) {
+            self.panel_focus = None;
+        }
+        let typing = ctx.egui_wants_keyboard_input() && self.canvas_focus.is_none() && self.panel_focus.is_none();
         self.text_focus = self
             .texts
             .values()
@@ -883,6 +904,8 @@ impl Ide {
             .map(|editing| editing.file.clone());
         let panel = match (&self.canvas_focus, &self.text_focus) {
             (Some(_), _) => Some(keys::DIAGRAM_SCOPE),
+            // The view `Panel` takes the keys of the canvas, and keeps those that edit it (`Ide::panel_key`).
+            (None, _) if self.panel_focus.is_some() => Some(keys::DIAGRAM_SCOPE),
             (None, Some(_)) => Some(keys::TEXT_SCOPE),
             (None, None) => None,
         };
@@ -1428,6 +1451,46 @@ impl Ide {
                 false
             }
         });
+        // The commands of the gestures of a panel (ide.md 3): an element dropped is selected, with the field of its name
+        // open; a move or a resize refused, or that changed nothing, goes back; a name refused opens its field again, with
+        // the text typed.
+        let mut dropped = Vec::new();
+        let mut placed_back = Vec::new();
+        let mut renamed_back = Vec::new();
+        self.panel_edits.retain(|(function, reply, asked)| match reply.take() {
+            None => true,
+            Some(Ok(result)) => {
+                if *asked == PanelAsked::Added
+                    && let Some(element) = added_element(&result)
+                {
+                    dropped.push((function.clone(), element));
+                }
+                if result.get("step").is_some_and(Value::is_null) {
+                    placed_back.push(function.clone());
+                }
+                false
+            }
+            Some(Err(error)) => {
+                failures.push(format!("{function}: {}", error.message));
+                placed_back.push(function.clone());
+                if let PanelAsked::Renamed { element, text } = asked {
+                    renamed_back.push((function.clone(), element.clone(), text.clone()));
+                }
+                false
+            }
+        });
+        for (function, element, text) in renamed_back {
+            self.panels.entry(function).or_default().name(&element, &text);
+        }
+        for function in placed_back {
+            if let Some(panel) = self.panels.get_mut(&function) {
+                panel.cancel();
+            }
+        }
+        for (function, element) in dropped {
+            self.ask_panel_select(host, &function, vec![element.clone()]);
+            self.panel_naming.insert(function, element);
+        }
         for function in moved_back {
             if let Some(drawn) = self.drawn.get_mut(&function) {
                 drawn.canvas.cancel_move();
@@ -1579,7 +1642,7 @@ impl Ide {
 
     /// A control operated on the panel of the run going: `run.set_element`, as an agent does it (ide.md 3).
     fn set_element(&mut self, host: &dyn Host, run: &str, intent: labcraft_panel::Intent) {
-        let labcraft_panel::Intent::Operate { element, act } = intent;
+        let labcraft_panel::Intent::Operate { element, act } = intent else { return };
         let value = match act {
             labcraft_panel::Act::Set(value) => value,
             labcraft_panel::Act::Press => Value::Bool(true),
@@ -2803,6 +2866,77 @@ impl Ide {
         self.selecting.push((selection, function.to_owned(), reply));
     }
 
+    /// Whether the panel of `function` can be edited: outside a run of it, and while its diagram can be (ide.md 3).
+    fn panel_editable(&self, view: &Published, function: &str) -> bool {
+        let running = self.running.as_ref().is_some_and(|running| running.function == function);
+        !running && file_of(view, function).is_some_and(|file| self.diagram_locked(view, &file, true).is_none())
+    }
+
+    /// Asks the session for a selection of elements of the panel of `function` (`view.select`, ide.md 3).
+    fn ask_panel_select(&mut self, host: &dyn Host, function: &str, elements: Vec<String>) {
+        let reply = host.send("view.select", json!({ "function": function, "elements": elements }));
+        self.panel_edits.push((function.to_owned(), reply, PanelAsked::Other));
+    }
+
+    /// A gesture of the panel of `function` outside a run (ide.md 3): a selection, or a `panel.*` command, which a drop,
+    /// a move, a resize precede by fixing the free elements where they are, in one step.
+    fn panel_intent(
+        &mut self,
+        host: &dyn Host,
+        view: &Published,
+        function: &str,
+        intent: labcraft_panel::Intent,
+        elements: &[labcraft_panel::Element],
+    ) {
+        if let labcraft_panel::Intent::Select(names) = intent {
+            // What is selected already is not asked again.
+            if names != panel_selected(view, function) {
+                self.ask_panel_select(host, function, names);
+            }
+            return;
+        }
+        let Some(file) = file_of(view, function) else { return };
+        if let Some(why) = self.diagram_locked(view, &file, true) {
+            self.say(why);
+            if let Some(panel) = self.panels.get_mut(function) {
+                panel.cancel();
+            }
+            return;
+        }
+        let asked = match &intent {
+            labcraft_panel::Intent::Drop { .. } => PanelAsked::Added,
+            labcraft_panel::Intent::Rename { element, name } => PanelAsked::Renamed { element: element.clone(), text: name.clone() },
+            _ => PanelAsked::Other,
+        };
+        let Some((id, params)) = panel_edit::command_of(&intent, &file, elements) else { return };
+        let reply = host.send(&id, params);
+        self.panel_edits.push((function.to_owned(), reply, asked));
+    }
+
+    /// The keys of the canvas on the view `Panel` that has the keyboard (ide.md 3): Delete removes the elements selected,
+    /// F2 opens the field of the name of the one selected, Ctrl+A selects every element; the other keys of the canvas act
+    /// on a diagram, not here.
+    fn panel_key(&mut self, host: &dyn Host, view: &Published, function: &str, id: &str) {
+        let Some(file) = file_of(view, function) else { return };
+        let elements = view.window_of(function).and_then(|window| window.drawing.as_deref()).and_then(|drawing| drawing.panel.as_deref());
+        let Some(elements) = elements else { return };
+        let selected = panel_selected(view, function);
+        match id {
+            keys::DELETE if selected.is_empty() => self.say("Delete removes the elements selected: select one"),
+            keys::DELETE => {
+                let (id, params) = panel_edit::delete(selected, &file, elements);
+                let reply = host.send(&id, params);
+                self.panel_edits.push((function.to_owned(), reply, PanelAsked::Other));
+            }
+            keys::RENAME => match selected {
+                [one] => self.panels.entry(function.to_owned()).or_default().name(one, one),
+                _ => self.say("F2 renames the element selected: select one"),
+            },
+            keys::SELECT_ALL => self.ask_panel_select(host, function, elements.iter().map(|element| element.name.clone()).collect()),
+            _ => self.say("This key acts on the diagram: click it first"),
+        }
+    }
+
     /// The file of the view `Text` that a key or a menu acts on: the one that has the keyboard, else that of the function
     /// shown when its tab shows the view `Text`.
     fn text_file(&self, view: &Published, shown: Option<&str>) -> Option<String> {
@@ -2865,6 +2999,15 @@ impl Ide {
         let target = named.or_else(|| shown.as_deref().and_then(|function| file_of(view, function)));
         if edits && let Some(why) = target.and_then(|file| self.diagram_locked(view, &file, on_drawing)) {
             self.say(why);
+            return;
+        }
+        // The keys of the canvas on the view `Panel` that has the keyboard (ide.md 3).
+        if let Some(function) = self.panel_focus.as_ref().map(|(function, _)| function.clone())
+            && keys::on_canvas_only(&id)
+        {
+            if let Some(host) = host {
+                self.panel_key(host, view, &function, &id);
+            }
             return;
         }
         match id.as_str() {
@@ -3585,6 +3728,31 @@ fn without_lines(selection: &Selection) -> Selection {
     }
 }
 
+/// What a `panel.*` command of a gesture is, for its reply.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum PanelAsked {
+    /// `panel.add`: the field of the name of the element opens.
+    Added,
+    /// `panel.rename` of the field of a name: refused, the field opens again with the text typed.
+    Renamed { element: String, text: String },
+    /// Any other: a refusal is said.
+    Other,
+}
+
+/// The element that `panel.add` added, alone or last in a batch (commands.md 6.7, 9.9).
+fn added_element(result: &Value) -> Option<String> {
+    let named = |result: &Value| result.get("names").and_then(|names| names.get("element")).and_then(Value::as_str).map(str::to_owned);
+    named(result).or_else(|| result.get("commands").and_then(Value::as_array).and_then(|commands| commands.iter().rev().find_map(named)))
+}
+
+/// The elements selected on the panel of `function`, as the session holds them (`view.select`).
+fn panel_selected<'a>(view: &'a Published, function: &str) -> &'a [String] {
+    view.window_of(function)
+        .map(|window| &window.selection)
+        .filter(|selection| selection.function == function)
+        .map_or(&[], |selection| selection.elements.as_slice())
+}
+
 /// The parameters of `view.select` for a selection of the canvas of `function`.
 fn select_params(function: &str, selection: &Selection) -> Value {
     json!({ "function": function, "nodes": selection.nodes, "wires": selection.wires, "terminals": selection.terminals })
@@ -3856,6 +4024,23 @@ impl Content<'_> {
         }
     }
 
+    /// `Palette`: the kinds of the elements while the view `Panel` of `function` was used last and its tab shows it, the
+    /// functions otherwise (ide.md 4).
+    fn palette(&mut self, ui: &mut egui::Ui, function: Option<&str>) {
+        let panel = function.filter(|function| self.ide.panel_last.as_deref() == Some(*function)).is_some_and(|function| {
+            let tab = tab_of(self.view, function);
+            tab.view == ViewKind::Panel || tab.split == Some(ViewKind::Panel)
+        });
+        if panel {
+            let theme = if self.ide.theme() == Theme::Dark { labcraft_panel::Theme::Dark } else { labcraft_panel::Theme::Light };
+            let before = self.ide.prefs.panel_palette_list;
+            panel_edit::palette(ui, theme, &mut self.ide.prefs.panel_palette_list);
+            self.ide.prefs_changed |= before != self.ide.prefs.panel_palette_list;
+        } else {
+            panels::palette(ui, &mut self.ide.callables);
+        }
+    }
+
     /// What a pane shows.
     fn body_inside(&mut self, ui: &mut egui::Ui, pane: &Pane) {
         let view = self.view;
@@ -3870,10 +4055,13 @@ impl Content<'_> {
                 &mut self.ide.renaming,
             ),
             Pane::Palette => {
-                panels::palette(ui, &mut self.ide.callables);
+                self.palette(ui, focused.function.as_deref());
                 None
             }
-            Pane::Inspector => panels::inspector(ui, view, &view.main, &self.ide.callables),
+            Pane::Inspector => {
+                let editable = view.main.function.as_deref().is_some_and(|function| self.ide.panel_editable(view, function));
+                panels::inspector(ui, view, &view.main, &self.ide.callables, editable)
+            }
             Pane::Problems => {
                 let unparsed: Vec<panels::Unparsed<'_>> = self
                     .ide
@@ -4086,14 +4274,15 @@ impl Content<'_> {
             && let Some(shown) = view.window_of(function)
         {
             egui::Panel::right(("ide-detached-inspector", function)).resizable(true).default_size(260.0).show(ui, |ui| {
-                egui::Frame::new()
-                    .inner_margin(egui::Margin::symmetric(10, 8))
-                    .show(ui, |ui| self.asked.extend(panels::inspector(ui, view, shown, &self.ide.callables)));
+                egui::Frame::new().inner_margin(egui::Margin::symmetric(10, 8)).show(ui, |ui| {
+                    let editable = self.ide.panel_editable(view, function);
+                    self.asked.extend(panels::inspector(ui, view, shown, &self.ide.callables, editable));
+                });
             });
         }
         if self.ide.prefs.detached_palette {
             egui::Panel::left(("ide-detached-palette", function)).resizable(true).default_size(220.0).show(ui, |ui| {
-                egui::Frame::new().inner_margin(egui::Margin::symmetric(10, 8)).show(ui, |ui| panels::palette(ui, &mut self.ide.callables));
+                egui::Frame::new().inner_margin(egui::Margin::symmetric(10, 8)).show(ui, |ui| self.palette(ui, Some(function)));
             });
         }
         egui::CentralPanel::default().frame(egui::Frame::new()).show(ui, |ui| self.views(ui, function, true));
@@ -4176,6 +4365,9 @@ impl Content<'_> {
         }
         if response.response.has_focus() {
             self.ide.canvas_focus = Some((function.to_owned(), response.response.id));
+            if self.ide.panel_last.as_deref() == Some(function) {
+                self.ide.panel_last = None;
+            }
         } else if self.ide.canvas_focus.as_ref().is_some_and(|(focused, _)| focused == function) {
             self.ide.canvas_focus = None;
         }
@@ -4444,7 +4636,8 @@ impl Content<'_> {
             ui.centered_and_justified(|ui| ui.label(RichText::new(text).weak()));
             return;
         };
-        if elements.is_empty() {
+        let editable = self.ide.panel_editable(self.view, function);
+        if elements.is_empty() && !editable {
             ui.centered_and_justified(|ui| ui.label(RichText::new("No element on the panel.").weak()));
             return;
         }
@@ -4487,6 +4680,36 @@ impl Content<'_> {
             self.ide.want_panel_values();
         }
         let operated = self.ide.operated_run(function);
+        if editable {
+            let selected = panel_selected(self.view, function);
+            let pane = self.ide.panels.entry(function.to_owned()).or_default();
+            // The field of the name of an element dropped, once the drawing holds it (ide.md 3).
+            if let Some(element) = self.ide.panel_naming.get(function).filter(|element| elements.iter().any(|shown| shown.name == **element)) {
+                pane.name(element, element);
+                self.ide.panel_naming.remove(function);
+            }
+            let (intents, response) = egui::ScrollArea::both().auto_shrink(false).show(ui, |ui| pane.edit(ui, shown, theme, selected)).inner;
+            // An empty panel says so, and how to fill it (decision 64 of the owner).
+            if elements.is_empty() {
+                let hint = egui::Rect::from_center_size(response.rect.center(), egui::vec2(response.rect.width().min(420.0), 24.0));
+                ui.put(hint, egui::Label::new(RichText::new("No element on the panel. Drag one from the Palette.").weak()).selectable(false));
+            }
+            // The panel is the document canvas of the view for the Craft runtime: Tab and the arrows are its own.
+            craft_ui_contract::runtime::focus::host_canvas(ui.ctx(), response.id, keys::canvas_keys());
+            if response.has_focus() {
+                self.ide.panel_focus = Some((function.to_owned(), response.id));
+                self.ide.panel_last = Some(function.to_owned());
+            } else if self.ide.panel_focus.as_ref().is_some_and(|(focused, _)| focused == function) {
+                self.ide.panel_focus = None;
+            }
+            if let Some(gesture) = self.ide.panels.get(function).and_then(labcraft_panel::Panel::gesture) {
+                self.ide.canvas_gesture = Some(panel_gesture(gesture));
+            }
+            for intent in intents {
+                self.ide.panel_intent(self.host, self.view, function, intent, elements);
+            }
+            return;
+        }
         let pane = self.ide.panels.entry(function.to_owned()).or_default();
         let intents = egui::ScrollArea::both().auto_shrink(false).show(ui, |ui| pane.show(ui, shown, theme, operated.is_some())).inner;
         // Out of a run in real time, no control is operated: the panel asks nothing.
@@ -4636,6 +4859,16 @@ fn engine_gesture(gesture: labcraft_editor::Gesture) -> labcraft_engine::Gesture
         labcraft_editor::Gesture::Wire => labcraft_engine::Gesture::Wire,
         labcraft_editor::Gesture::Route => labcraft_engine::Gesture::Route,
         labcraft_editor::Gesture::Resize => labcraft_engine::Gesture::Resize,
+    }
+}
+
+/// The gesture of a panel, as `view.get_state` names it (commands.md 9.1).
+fn panel_gesture(gesture: &str) -> labcraft_engine::Gesture {
+    match gesture {
+        "rectangle" => labcraft_engine::Gesture::Rectangle,
+        "move" => labcraft_engine::Gesture::Move,
+        "resize" => labcraft_engine::Gesture::Resize,
+        _ => labcraft_engine::Gesture::Field,
     }
 }
 

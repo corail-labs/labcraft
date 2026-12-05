@@ -193,11 +193,18 @@ pub struct Selection {
     pub nodes: Vec<String>,
     pub wires: Vec<String>,
     pub terminals: Vec<String>,
+    /// The elements of the panel of the function (spec 10), named by their names.
+    pub elements: Vec<String>,
 }
 
 impl Selection {
     pub fn is_empty(&self) -> bool {
-        self.nodes.is_empty() && self.wires.is_empty() && self.terminals.is_empty()
+        self.nodes.is_empty() && self.wires.is_empty() && self.terminals.is_empty() && self.elements.is_empty()
+    }
+
+    /// How many items it holds, all lists together.
+    pub fn len(&self) -> usize {
+        self.nodes.len() + self.wires.len() + self.terminals.len() + self.elements.len()
     }
 }
 
@@ -597,7 +604,7 @@ pub fn select(session: &mut Session, params: &Params) -> Result<Value, CommandEr
     let name = params.text("function")?;
     let mut lists = Vec::new();
     let mut count = 0usize;
-    for part in ["nodes", "wires", "terminals"] {
+    for part in ["nodes", "wires", "terminals", "elements"] {
         let given = params.get(part).and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
         count = count.saturating_add(given.len());
         if count > MAX_SELECTED {
@@ -623,9 +630,9 @@ pub fn select(session: &mut Session, params: &Params) -> Result<Value, CommandEr
             format!("`{name}` is not shown in a window (the window of the project shows `{shown}`): `view.show_function` shows it"),
         ));
     };
-    if let [nodes, wires, terminals] = lists.as_slice() {
+    if let [nodes, wires, terminals, elements] = lists.as_slice() {
         let file = session.view.file_shown(&which).map(str::to_owned);
-        crate::edits::selectable(session, file.as_deref(), nodes, wires, terminals)?;
+        crate::edits::selectable(session, file.as_deref(), nodes, wires, terminals, elements)?;
     }
     let view = &mut session.view;
     let mut lists = lists.into_iter();
@@ -634,11 +641,11 @@ pub fn select(session: &mut Session, params: &Params) -> Result<Value, CommandEr
         nodes: lists.next().unwrap_or_default(),
         wires: lists.next().unwrap_or_default(),
         terminals: lists.next().unwrap_or_default(),
+        elements: lists.next().unwrap_or_default(),
     };
     let Some(window) = view.window_mut(&which) else { return Err(CommandError::internal("the window of the function went away")) };
     window.shown.selection = if selection.is_empty() { Selection::default() } else { selection };
-    let selected = &window.shown.selection;
-    let count = selected.nodes.len() + selected.wires.len() + selected.terminals.len();
+    let count = window.shown.selection.len();
     view.publish();
     Ok(json!({ "selected": count }))
 }
@@ -658,9 +665,10 @@ pub fn get_state(session: &Session) -> Value {
     let selected = |list: &[String]| list.iter().take(MAX_SELECTED).cloned().collect::<Vec<_>>();
     let selection_of = |window: &Window| {
         let selection = Some(&window.shown.selection).filter(|selection| window.shown.function.as_deref() == Some(selection.function.as_str()));
-        let (nodes, wires, terminals) =
-            selection.map(|selection| (selected(&selection.nodes), selected(&selection.wires), selected(&selection.terminals))).unwrap_or_default();
-        json!({ "nodes": nodes, "wires": wires, "terminals": terminals })
+        let (nodes, wires, terminals, elements) = selection
+            .map(|selection| (selected(&selection.nodes), selected(&selection.wires), selected(&selection.terminals), selected(&selection.elements)))
+            .unwrap_or_default();
+        json!({ "nodes": nodes, "wires": wires, "terminals": terminals, "elements": elements })
     };
     let main = &view.main;
     let shown = main.shown.tab().and_then(|tab| now.opened.iter().position(|opened| *opened == tab));

@@ -311,6 +311,17 @@ static CANVAS_CLAIMS: std::sync::LazyLock<Vec<craft_keymap::Chord>> = std::sync:
     moves.filter_map(|text| craft_keymap::Chord::parse(&text).ok()).chain(diagram).collect()
 });
 
+/// The commands of the keys of the scope `Diagram`, which act on the canvas that has the keyboard only.
+static CANVAS_COMMANDS: std::sync::LazyLock<Vec<String>> = std::sync::LazyLock::new(|| {
+    keymap(Platform::Windows).catalog().iter().filter(|def| def.scope.as_str() == DIAGRAM_SCOPE).map(|def| def.command.id.clone()).collect()
+});
+
+/// Whether `id` is the command of a key of the canvas (notation 2.6), which the view `Panel` that has the keyboard takes
+/// in its place (ide.md 3).
+pub fn on_canvas_only(id: &str) -> bool {
+    CANVAS_COMMANDS.iter().any(|command| command == id)
+}
+
 /// The keys of a canvas, as the window declares it to the Craft runtime (`host_canvas`): Tab and Shift+Tab move through
 /// its nodes, its claims stay in egui's input for it, and Escape and Enter are its own while it has the focus.
 pub fn canvas_keys() -> craft_ui_contract::runtime::focus::KeyUse {

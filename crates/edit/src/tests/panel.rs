@@ -165,6 +165,78 @@ fn a_fixed_element_keeps_its_size_when_it_moves_and_a_move_to_nothing_writes_not
     assert_eq!(changed(&before, &move_by(&["gain"], 3, -3)), 0);
 }
 
+/// A move that comes to nothing fixes the free elements where they are (spec 11.5, decision of the owner, 2026-12-05):
+/// `gain` keeps its entry as it is, and `stop`, free at (0, 72) under it (0 + 64 + 8), gets its own.
+#[test]
+fn a_move_to_nothing_fixes_the_free_elements_where_they_are() {
+    let before = with_layout(
+        "    control gain: numeric
+    control stop: switch
+",
+        "    element gain at (0, 0) size (200, 64)
+",
+    );
+    gives(
+        &before,
+        move_by(&["gain", "stop"], 0, 0),
+        &with_layout(
+            "    control gain: numeric
+    control stop: switch
+",
+            "    element gain at (0, 0) size (200, 64)
+    element stop at (0, 72)
+",
+        ),
+    );
+}
+
+/// A move along one axis leaves the other where it is, off the grid: `gain` at (3, 5) moved by (10, 0) goes to (16, 5),
+/// 3 + 10 = 13 to the nearest point of the grid.
+#[test]
+fn a_move_along_one_axis_lands_on_that_axis_alone() {
+    let before = with_layout(
+        "    control gain: numeric
+",
+        "    element gain at (3, 5)
+",
+    );
+    gives(
+        &before,
+        move_by(&["gain"], 10, 0),
+        &with_layout(
+            "    control gain: numeric
+",
+            "    element gain at (16, 5)
+",
+        ),
+    );
+}
+
+/// By exactly nothing, an element off the grid stays where it is: `gain` at (3, 5) is not brought to the grid, and `stop`,
+/// free at (0, 77) under it (5 + 64 + 8), gets its entry there.
+#[test]
+fn a_move_by_nothing_lands_nothing_on_the_grid() {
+    let before = with_layout(
+        "    control gain: numeric
+    control stop: switch
+",
+        "    element gain at (3, 5) size (200, 64)
+",
+    );
+    gives(
+        &before,
+        move_by(&["gain", "stop"], 0, 0),
+        &with_layout(
+            "    control gain: numeric
+    control stop: switch
+",
+            "    element gain at (3, 5) size (200, 64)
+    element stop at (0, 77)
+",
+        ),
+    );
+}
+
 #[test]
 fn a_freed_element_loses_its_entry() {
     let before = with_layout(

@@ -262,12 +262,17 @@ containers that a window resized will rearrange (a grid, a stack, tabs) come aft
 
 - **Outside a run, the view edits.** An element is dragged from the `Palette`, which in this view lists the kinds of
   spec 10, each as a control and as an indicator where the kind is both (`panel.add`, its name typed in place as the
-  name of a node is); a click selects it, a drag moves it and fixes it on the grid of 8 (`panel.move`), its handles
-  resize it (`panel.resize`), Delete removes the selection (`panel.delete`), and the keys of the selection and of the
-  move are those of the canvas (notation 2.6). The `Inspector` shows the element selected: its name (`panel.rename`),
+  name of a node is); a kind that shows several types is written as it is, and `check` says `LC5010` until a `ui.set`,
+  a `ui.get` or a `default:` gives it its type (decision of the owner, 2026-12-05). A click selects an element, a drag
+  moves it and fixes it on the grid of 8 (`panel.move`), its handles resize it (`panel.resize`), Delete removes the
+  selection (`panel.delete`), and the keys of the selection and of the move are those of the canvas (notation 2.6). A
+  drop, a move, a resize, a delete, a change of kind or "Remove the fixed position" also fixes the free elements exactly
+  where they are, in the same step: nothing jumps but what the gesture moves (spec 11.5). The `Inspector` shows the element selected: its name (`panel.rename`),
   its kind among those that show its type and its direction (`panel.set_kind`), its label and the arguments of its
   kind, each a field (`panel.set_argument`; `mode:` a list of the three words), its place and its size, with "Remove the
-  fixed position" (`panel.free`). A starting value is its `default:`, or the default of its input in the signature:
+  fixed position" (`panel.free`). The field `default` of a control that shows an input is the default of that input,
+  which it changes (`signature.set_default`): spec 10 refuses a `default:` there (`LC5012`). A starting value is its
+  `default:`, or the default of its input in the signature:
   the file is the truth, and a value typed into a control outside a run is not kept. Each change is one command of
   [commands.md](commands.md) 9.9 and one step of the one history of the project, which holds the steps of the diagram
   too, in the order they were made: Ctrl+Z undoes the last, whichever view made it.
@@ -341,7 +346,9 @@ greyed and says why.
   draws it (its outline, its icon, its band), about 1.25 times its size on the canvas *(proposed)*, its name under
   it; **blocks only**, the same grid, tighter, the name on hover; and **list**, the lines of today. The palette of the right click on the empty canvas
   (notation 2.4) has the same three, blocks only by default, and its own choice. From 0.6.0, when the view that has the
-  focus is `Panel`, the palette lists the kinds of the elements instead (section 3).
+  focus is `Panel`, the palette lists the kinds of the elements instead (section 3), as a grid in two groups, Controls
+  then Indicators, each kind drawn as it is on the panel at its least size, its name under it, or as a list of their
+  names, chosen in the menu … after its title and kept for the user (decisions of the owner, 2026-12-04 and 2026-12-05, #513).
 - **`Git`** *(proposed)* (decision of the owner, 2026-11-30, #445): the branch, the files changed and the commit, from
   the activity bar (section 2). Later, the diff of a function drawn: its two diagrams, what changed marked, which the
   text of a `.lcf` makes possible; its own issue when it comes. A folder that is not in a repository shows a line that

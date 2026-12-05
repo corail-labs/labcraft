@@ -210,3 +210,23 @@ fn only_a_chart_keeps_a_history() {
     }
     assert_eq!(history("gauge", None), None, "a kind the table does not hold");
 }
+
+#[test]
+fn the_kinds_are_listed_in_the_order_of_the_table_with_their_directions() {
+    // Spec 10, table of the kinds: button is a control only; led, chart, graph and error are indicators only.
+    let listed: Vec<(&str, bool, bool)> = kinds().map(|kind| (kind.name, kind.control.is_some(), kind.indicator.is_some())).collect();
+    assert_eq!(
+        listed,
+        [
+            ("numeric", true, true),
+            ("text_box", true, true),
+            ("button", true, false),
+            ("switch", true, true),
+            ("dropdown", true, true),
+            ("led", false, true),
+            ("chart", false, true),
+            ("graph", false, true),
+            ("error", false, true),
+        ]
+    );
+}

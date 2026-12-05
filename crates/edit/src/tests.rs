@@ -6,7 +6,7 @@ use std::borrow::Cow;
 use labcraft_check::{Content, Found, Libraries, LibrarySource, Origin, SourceFile, check};
 use labcraft_types::{Diagnostic, Interner, Limits, Severity};
 
-use crate::{Callable, EditError, Edited, Files, Input, Judge, Kind, Lookup, Op, Point, apply, selectable};
+use crate::{Callable, EditError, Edited, Files, Input, Judge, Kind, Lookup, Named, Op, Point, apply, selectable};
 
 struct Nothing;
 
@@ -788,7 +788,13 @@ fn select(before: &str, nodes: &[&str], wires: &[&str], terminals: &[&str]) -> R
     let before = text(before);
     let mut files = Files::new();
     files.insert(FILE, &before);
-    selectable(&files, FILE, &names(nodes), &names(wires), &names(terminals), &Table, &Limits::default())
+    selectable(
+        &files,
+        FILE,
+        &Named { nodes: &names(nodes), wires: &names(wires), terminals: &names(terminals), elements: &[] },
+        &Table,
+        &Limits::default(),
+    )
 }
 
 #[track_caller]
@@ -844,9 +850,9 @@ fn selecting_changes_nothing_and_needs_the_file() {
     let mut files = Files::new();
     let before = text(SELECTED);
     files.insert(FILE, &before);
-    let error = selectable(&files, "g.lcf", &[], &[], &[], &Table, &Limits::default()).err().map(|error| error.code);
+    let error = selectable(&files, "g.lcf", &Named::default(), &Table, &Limits::default()).err().map(|error| error.code);
     assert_eq!(error, Some("path.not_found"));
-    assert_eq!(selectable(&files, FILE, &[], &names(&["x -> s"]), &[], &Table, &Limits::default()), Ok(()));
+    assert_eq!(selectable(&files, FILE, &Named { wires: &names(&["x -> s"]), ..Named::default() }, &Table, &Limits::default()), Ok(()));
     assert_eq!(files.get(FILE), Some(before.as_str()));
     // The same wire is still there to unwire.
     assert!(apply(&files, &disconnect("x -> s"), &Table, &Limits::default()).is_ok());

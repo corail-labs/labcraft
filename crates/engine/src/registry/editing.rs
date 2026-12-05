@@ -1631,13 +1631,17 @@ pub(super) fn catalog() -> Vec<Command> {
             "view.select",
             "Select",
             "Set the selection of the window that shows a function",
-            "Sets the selection of the window that shows the function, which `view.get_state` returns; all empty clears it. The function is the one shown, else `params.invalid`; each name names what it has, as an editing command names it (`#close`, `x -> s.b`, `input x`), else `edit.unknown`. The window calls it on each click and rectangle of selection.",
+            "Sets the selection of the window that shows the function, which `view.get_state` returns; all empty clears it. The function is the one shown, else `params.invalid`; each name names what it has, as an editing command names it (`#close`, `x -> s.b`, `input x`, an element of the panel by its name), else `edit.unknown`. The window calls it on each click and rectangle of selection.",
             object(
                 &[
                     ("function", string("The function shown.")),
                     ("nodes", json!({ "type": "array", "description": "The nodes selected.", "items": { "type": "string" } })),
                     ("wires", json!({ "type": "array", "description": "The wires selected.", "items": { "type": "string" } })),
                     ("terminals", json!({ "type": "array", "description": "The terminals selected.", "items": { "type": "string" } })),
+                    (
+                        "elements",
+                        json!({ "type": "array", "description": "The elements of the panel selected, by name.", "items": { "type": "string" } }),
+                    ),
                 ],
                 &["function"],
             ),
