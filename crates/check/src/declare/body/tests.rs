@@ -901,3 +901,18 @@ fn a_hole_outside_a_body_is_an_error() {
     assert!(in_file("extern rust(crate: ?, function: \"f\")\nfn f() -> ()").contains(&"LC2101"));
     assert_eq!(in_file("fn f(x: f64) -> () {}\n\npanel {\n    control x: numeric(label: ?)\n}"), ["LC2101"]);
 }
+
+/// Spec 10.1: reading an element parameter as a value reports `LC2001` naming it as an element parameter and offers `ui.get(...)`.
+#[test]
+fn an_element_parameter_used_as_a_value_says_so_and_offers_ui_get() {
+    let found = diagnostics(&[("gain.lcf", "fn gain(x: element f64) -> (y: f64) {\n    y = x\n}")]);
+    assert_eq!(found.len(), 1);
+    let diagnostic = found.first().unwrap();
+    assert_eq!(diagnostic.code().as_str(), "LC2001");
+    assert_eq!(diagnostic.message, "`x` is an element parameter, not a value: read it with `ui.get(x)`");
+    assert_eq!(diagnostic.fixes.len(), 1);
+    let fix = diagnostic.fixes.first().unwrap();
+    assert_eq!(fix.title, "Read `x` with `ui.get(x)`");
+    assert_eq!(fix.edits.len(), 1);
+    assert_eq!(fix.edits.first().unwrap().text, "ui.get(x)");
+}

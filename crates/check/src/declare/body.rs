@@ -230,6 +230,8 @@ struct Walker<'p, 'w, 'a> {
     outputs: HashMap<Name, Id>,
     /// The panel elements of the function by name, and those that are neither an input nor an output.
     elements: HashMap<Name, Id>,
+    /// The element parameters of the function's own signature (spec 10.1), which cannot be read as values.
+    element_params: HashSet<Name>,
     live: HashMap<Name, Id>,
     body: u32,
     last_body: u32,
@@ -556,6 +558,7 @@ impl<'p, 'w, 'a> Walker<'p, 'w, 'a> {
             all_labels: HashMap::new(),
             outputs: HashMap::new(),
             elements: HashMap::new(),
+            element_params: HashSet::new(),
             live: HashMap::new(),
             body: SIGNATURE_BODY,
             last_body: SIGNATURE_BODY,
@@ -821,6 +824,7 @@ impl<'p, 'w, 'a> Walker<'p, 'w, 'a> {
             if param.element {
                 // Before the items of the panel: it names the parameter, and an item of its name has its `LC5001` (10.1).
                 self.elements.entry(param.name).or_insert(param.id);
+                self.element_params.insert(param.name);
                 self.live.entry(param.name).or_insert(param.id);
             } else if own.insert(param.name) {
                 self.values.insert(param.name, Value { id: param.id, body: SIGNATURE_BODY, carry: false });
@@ -1286,6 +1290,28 @@ impl<'p, 'w, 'a> Walker<'p, 'w, 'a> {
     fn value_path(&mut self, path: &'a Path) {
         if let Some(value) = self.read(path.first) {
             self.resolved.set(path.id, Meaning::Value(value.id));
+            return;
+        }
+        if path.rest.is_empty() && self.element_params.contains(&path.first) {
+            let name = self.text(path.first);
+            let fixes = self
+                .scope
+                .model
+                .source_map
+                .span(path.id)
+                .map(|span| Fix {
+                    title: format!("Read `{name}` with `ui.get({name})`"),
+                    edits: vec![Edit { span, text: format!("ui.get({name})") }],
+                })
+                .into_iter()
+                .collect();
+            self.say_with(
+                Code::Lc2001,
+                format!("`{name}` is an element parameter, not a value: read it with `ui.get({name})`"),
+                path.id,
+                Vec::new(),
+                fixes,
+            );
             return;
         }
         let names = self.names();
