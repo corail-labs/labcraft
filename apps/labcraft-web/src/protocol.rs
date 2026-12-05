@@ -235,6 +235,7 @@ mod tests {
             value,
             text: text.map(str::to_owned),
             variants: Arc::from(["Mode.Fast".to_owned()]),
+            kinds: Arc::from(["numeric".to_owned(), "chart".to_owned()]),
             fixed: true,
         };
         for element in [

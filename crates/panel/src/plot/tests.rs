@@ -20,6 +20,7 @@ fn element(kind: &str, value: Value, arguments: &[(&str, &str)]) -> Element {
         value: Some(value),
         text: None,
         variants: Arc::from([]),
+        kinds: Arc::from([]),
         fixed: false,
     }
 }

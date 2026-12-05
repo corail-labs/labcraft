@@ -19,6 +19,7 @@ fn element(kind: &str, control: bool, value: Option<Value>) -> Element {
         value,
         text: None,
         variants: Arc::from([]),
+        kinds: Arc::from([]),
         fixed: false,
     }
 }
