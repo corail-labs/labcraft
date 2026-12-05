@@ -2829,11 +2829,20 @@ fn the_panel_of_a_run_that_ends_at_once_shows_its_values() {
     steps(&mut harness, 6);
     assert_eq!(spoken(&harness, "shown").as_deref(), Some("0.00"));
     harness.key_press(Key::F5);
-    steps(&mut harness, 30);
+    // The window never waits for its session (architecture.md 12.7): it takes the reply of `run.start` on a later
+    // frame. Step until it has, with a bound, in place of a fixed number of frames.
+    let mut shown = None;
+    for _ in 0..300 {
+        steps(&mut harness, 1);
+        shown = spoken(&harness, "shown").filter(|value| value == "42.50");
+        if shown.is_some() {
+            break;
+        }
+    }
     let sent = harness.state().host.sent.borrow().clone();
     let start = sent.iter().find(|(id, _)| id == "run.start").map(|(_, params)| params.clone()).expect("run.start");
     assert!(start.get("mode").is_none(), "a function that reads no element runs as before: {start}");
-    assert_eq!(spoken(&harness, "shown").as_deref(), Some("42.50"));
+    assert_eq!(shown.as_deref(), Some("42.50"), "the panel shows the run's value within 300 frames");
 }
 
 /// Two free elements, placed automatically one under the other (spec 11.5): `x` at (0, 0), `y` 8 under it at (0, 56).
