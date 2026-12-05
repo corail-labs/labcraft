@@ -265,10 +265,13 @@ impl Running {
             let status = report.get("status").and_then(Value::as_str);
             if status != Some("running") {
                 let ran = status.is_some_and(|status| status != "refused");
+                // A run that ended within its start keeps its id too: its panel still has its values to read (ide.md 3).
+                if self.run.is_none() {
+                    self.run = report.get("run").and_then(Value::as_str).map(str::to_owned);
+                }
                 // The text of each output, which the session kept for the run (cli.md 6.7): the panel shows it as the
                 // command line does. A session that runs nothing gives none (the page of `labcraft-web`, D-22).
-                let run = self.run.as_deref().or_else(|| report.get("run").and_then(Value::as_str));
-                let texts = match run {
+                let texts = match self.run.as_deref() {
                     Some(run) => host.output_texts(run),
                     None => Texts::ready(Vec::new()),
                 };
@@ -475,6 +478,20 @@ mod tests {
         assert!(
             matches!(Running::start(&host, "main", 0.0, false, &RunOn::NoSimulation, false).follow(&host, 0.0), Heard::Failed(message) if message.contains("boom"))
         );
+    }
+
+    /// #556: the answer of `run.start` can already be the end of the run (commands.md 6.4, `wait`). Its id is kept, as for a
+    /// run that goes on, so that its panel is read after it (ide.md 3), and the texts of its outputs are asked of that run.
+    #[test]
+    fn a_run_that_ends_within_the_start_keeps_its_id() {
+        let host = Scripted::with_texts(vec![Ok(json!({ "status": "ok", "run": "r7" }))], &["42.50"]);
+        let mut running = Running::start(&host, "once", 0.0, false, &RunOn::NoSimulation, false);
+        assert_eq!(running.run(), None, "no answer yet");
+        assert_eq!(running.follow(&host, 0.0), Heard::Going);
+        assert_eq!(running.run(), Some("r7"));
+        assert_eq!(host.asked_texts.borrow().as_slice(), ["r7"]);
+        assert!(matches!(running.follow(&host, 0.0), Heard::Ended(_)));
+        assert_eq!(host.ids(), ["run.start"], "an ended run is not asked about again");
     }
 
     /// ide.md 4 and io.md 9: a simulation file is given as `sim`; Real hardware runs with no `sim` and `mode: "real_time"`

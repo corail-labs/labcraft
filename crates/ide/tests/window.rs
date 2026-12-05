@@ -2829,8 +2829,9 @@ fn the_panel_of_a_run_that_ends_at_once_shows_its_values() {
     steps(&mut harness, 6);
     assert_eq!(spoken(&harness, "shown").as_deref(), Some("0.00"));
     harness.key_press(Key::F5);
-    // The window never waits for its session (architecture.md 12.7): it takes the reply of `run.start` on a later
-    // frame. Step until it has, with a bound, in place of a fixed number of frames.
+    // The answer of `run.start` is the end of the run or, when the run has not ended yet, `running`, and then the window
+    // asks `run.status` every 0.25 s of its clock (#556): either way the panel reads its values. Step until it shows them,
+    // with a bound, in place of a fixed number of frames.
     let mut shown = None;
     for _ in 0..300 {
         steps(&mut harness, 1);
