@@ -2439,7 +2439,8 @@ impl Canvas {
         egui::Area::new(egui::Id::unique("labcraft-pinned-values")).order(egui::Order::Foreground).fixed_pos(corner).show(&frame.ctx, |ui| {
             egui::Frame::popup(ui.style()).show(ui, |ui| match &series {
                 Some(series) => {
-                    if let Some(chosen) = series::show(ui, &title, series, theme, true) {
+                    let type_token = series::type_token(&frame.drawing, group);
+                    if let Some(chosen) = series::show(ui, &title, series, theme, type_token, true) {
                         input.iteration = Some((series.key.clone(), chosen));
                     }
                 }
@@ -2762,7 +2763,8 @@ impl Canvas {
                 let series = if readable.is_some() { self.series_of(frame, group) } else { None };
                 match (self.named(frame, group), series) {
                     (Some(title), Some(series)) => response.on_hover_ui_at_pointer(|ui| {
-                        series::show(ui, &title, &series, theme, false);
+                        let type_token = series::type_token(&frame.drawing, group);
+                        series::show(ui, &title, &series, theme, type_token, false);
                     }),
                     (Some(title), None) => response.on_hover_text_at_pointer(title),
                     (None, _) => response,
