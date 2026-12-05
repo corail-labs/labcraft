@@ -1920,8 +1920,11 @@ layout {
 - **An element with an entry is fixed**; the others are placed automatically, from the file alone, in one column, in the
   order of the `panel` section, at their default size: the first at x = 0 and y = 0, or 8 under the lowest bottom edge
   of the fixed elements when there are some, and each next one 8 under the one before: a vertical stack.
-  Moving an element by hand writes its entry alone; an element that an agent adds without a place stays free until
-  someone moves it. The editor puts places and sizes on a grid of 8; the file holds any integer.
+  A gesture of the editor that places an element, takes one away or changes its size (a drop, a move, a resize, a delete,
+  a change of kind, "Remove the fixed position") also fixes, in the same step, every free element at the place it has,
+  so that none jumps but the one the gesture moves ([ide.md](ide.md) 3; decision of the owner, 2026-12-05); the
+  commands write the entries of the elements they name alone, and an element that an agent adds without a place stays free until someone moves it. The editor puts places
+  and sizes on a grid of 8; the file holds any integer.
 - **A size smaller than the least size of the kind** is drawn at that least size, and the editor never writes one. A
   size that is not above zero, and a coordinate outside the range of 11, are errors (`LC5005`); the panel is still drawn,
   an entry whose `at` is refused leaving its element placed automatically, and one whose `size` is refused giving its

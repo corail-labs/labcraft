@@ -26,6 +26,9 @@ pub struct Element {
     pub arguments: Vec<(String, String)>,
     /// Where it is on the panel and at what size: its entry of `layout`, or its automatic place (`types::panel::places`).
     pub place: Rect,
+    /// Fixed: it has an `element` entry with an `at` in `layout` (spec 11.5), so the place is the one written; free
+    /// otherwise, and its place is the automatic one.
+    pub fixed: bool,
     /// Its value, in the JSON of commands.md 5: of the run when there is one, otherwise its starting value (ide.md 3); none
     /// when the host has none to give, as [`own_panel`] has none. For a `chart`, its history: an array of the values set,
     /// oldest first.
@@ -94,8 +97,8 @@ pub fn own_panel(checked: &Checked, file: usize, names: &Interner) -> Vec<Elemen
     section
         .items
         .iter()
-        .zip(panel::places(&entries))
-        .map(|(item, place)| {
+        .zip(panel::places(&entries).into_iter().zip(&entries))
+        .map(|(item, (place, entry))| {
             let kind = names.resolve(item.kind).to_owned();
             let variants = if kind == "dropdown" {
                 let ty = file.resolved.ty(item.id);
@@ -109,6 +112,7 @@ pub fn own_panel(checked: &Checked, file: usize, names: &Interner) -> Vec<Elemen
                 control: item.direction == PanelDirection::Control,
                 arguments: item.args.iter().flatten().filter_map(|arg| argument(arg, names)).collect(),
                 place,
+                fixed: entry.at.is_some(),
                 value: None,
                 text: None,
                 variants,

@@ -1246,6 +1246,13 @@ fn draw_in(view: &mut View, window: &mut Window, glide: bool) -> Value {
         }
         _ => None,
     };
+    // An element that the panel of the file no longer has leaves the selection: a node stays while its name names one, and an
+    // element is known by its name (decision of the owner, 2026-12-05).
+    if let (Some(file), false) = (window.file.as_deref(), window.shown.selection.elements.is_empty())
+        && let Some(names) = panel_names(view, file)
+    {
+        window.shown.selection.elements.retain(|name| names.contains(name.as_str()));
+    }
     let Some((file, (picture, drawn, entry, added))) = rendered else {
         keep_lines(&mut window.shown.selection, before.as_deref(), None);
         window.shown.drawing = None;
@@ -1295,6 +1302,16 @@ fn draw_in(view: &mut View, window: &mut Window, glide: bool) -> Value {
     window.shown.arms = view.views.get(&file).map(|of| of.arms.clone()).unwrap_or_default();
     window.entry = entry.clone();
     entry
+}
+
+/// The names of the elements of the panel of the file, as the check of the folder reads it; none while the folder is not
+/// checked or does not hold the file.
+fn panel_names<'a>(view: &'a View, file: &str) -> Option<std::collections::HashSet<&'a str>> {
+    let loaded = view.loaded.as_deref()?;
+    let checked = loaded.checked.as_ref()?;
+    let index = *drawings::files_of(loaded.checked.as_ref()).get(file)?;
+    let items = checked.files.get(index)?.file.panel.as_ref().map(|section| section.items.as_slice()).unwrap_or_default();
+    Some(items.iter().map(|item| loaded.names.resolve(item.name)).collect())
 }
 
 /// A node named by its line (`@N`, commands.md 9.2) stays in the selection while the same node, known by its key, starts

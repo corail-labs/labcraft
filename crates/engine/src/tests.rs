@@ -1550,7 +1550,7 @@ fn the_commands_of_the_window_keep_the_tabs_their_views_and_the_selection() {
     assert_eq!(
         state,
         json!({ "workspace": "edit", "windows": [{ "tabs": [{ "kind": "function", "function": "b", "file": "b.lcf", "view": "diagram", "split": null }],
-                "shown": 0, "selection": { "nodes": [], "wires": [], "terminals": [] }, "zoom": null }], "gesture": null, "truncated": false })
+                "shown": 0, "selection": { "nodes": [], "wires": [], "terminals": [], "elements": [] }, "zoom": null }], "gesture": null, "truncated": false })
     );
     // A preview takes the place of the preview before it; shown without `preview`, it stays.
     ok(&mut session, "view.show_function", json!({ "function": "c", "preview": true }));
@@ -1693,6 +1693,53 @@ fn a_node_named_by_its_line_is_selected_and_leaves_the_selection_when_its_file_c
     assert_eq!((selection.nodes.as_slice(), selection.wires.len()), (["y".to_owned()].as_slice(), 0));
 }
 
+/// The selection holds elements of the panel (spec 10; decision of the owner, 2026-12-05): named as `panel.*` names them,
+/// counted with the others, returned by `view.get_state`; an element that the file no longer has, renamed or deleted,
+/// leaves the selection (it does not follow a rename: a node does not either).
+#[test]
+fn an_element_of_the_panel_is_selected_and_leaves_the_selection_when_it_is_gone() {
+    let (mut session, counting) = session();
+    counting
+        .memory
+        .put("/p/g.lcf", "labcraft 1\n\nfn g(x: f64) -> (y: f64) {\n    y = x\n}\n\npanel {\n    control x: numeric\n    indicator led: led\n}\n");
+    session.with_window();
+    ok(&mut session, "view.open", json!({ "folder": "." }));
+    ok(&mut session, "view.show_function", json!({ "function": "g" }));
+    // By hand: two elements and the node `y` make three items.
+    let selected = json!({ "function": "g", "nodes": ["y"], "elements": ["x", "led"] });
+    assert_eq!(ok(&mut session, "view.select", selected), json!({ "selected": 3 }));
+    let state = ok(&mut session, "view.get_state", json!({}));
+    assert_eq!(state["windows"][0]["selection"], json!({ "nodes": ["y"], "wires": [], "terminals": [], "elements": ["x", "led"] }));
+    // An element that the panel lacks is `edit.unknown`, on `elements`; a name that is not a text is `params.invalid`.
+    let refused = error(&mut session, "view.select", json!({ "function": "g", "elements": ["ghost"] }));
+    assert_eq!((refused.code, refused.parameter.as_deref()), ("edit.unknown", Some("elements")));
+    let refused = error(&mut session, "view.select", json!({ "function": "g", "elements": [1] }));
+    assert_eq!((refused.code, refused.parameter.as_deref()), ("params.invalid", Some("elements[0]")));
+    // The count of the bound holds the elements too: 1,001 names are refused, on the list that passes it.
+    let many: Vec<String> = (0..1_001).map(|at| format!("e{at}")).collect();
+    let refused = error(&mut session, "view.select", json!({ "function": "g", "elements": many }));
+    assert_eq!((refused.code, refused.parameter.as_deref()), ("params.invalid", Some("elements")));
+    // A function with no panel has no element.
+    ok(&mut session, "view.show_function", json!({ "function": "double" }));
+    let refused = error(&mut session, "view.select", json!({ "function": "double", "elements": ["x"] }));
+    assert_eq!((refused.code, refused.parameter.as_deref()), ("edit.unknown", Some("elements")));
+    ok(&mut session, "view.show_function", json!({ "function": "g" }));
+    ok(&mut session, "view.select", json!({ "function": "g", "elements": ["x", "led"] }));
+    // `led` is renamed: `led` is gone, and `lamp` was never selected, so only `x` stays.
+    ok(&mut session, "panel.rename", json!({ "file": "g.lcf", "element": "led", "name": "lamp" }));
+    session.files_changed();
+    assert_eq!(session.view().main.selection.elements, ["x"]);
+    // `lamp` is selected, then deleted: it leaves; `x` and the node stay.
+    ok(&mut session, "view.select", json!({ "function": "g", "nodes": ["y"], "elements": ["x", "lamp"] }));
+    ok(&mut session, "panel.delete", json!({ "file": "g.lcf", "elements": ["lamp"] }));
+    session.files_changed();
+    let selection = session.view().main.selection.clone();
+    assert_eq!((selection.nodes.as_slice(), selection.elements.as_slice()), (["y".to_owned()].as_slice(), ["x".to_owned()].as_slice()));
+    // Nothing selected clears it.
+    ok(&mut session, "view.select", json!({ "function": "g" }));
+    assert!(session.view().main.selection.is_empty());
+}
+
 /// Step 1b (ide.md 9; decisions of the owner, 2026-11-16): a tab detaches into a window of its own with what it shows,
 /// each window has its drawing, its selection and its zoom, closing the window closes the tab, and it docks back.
 #[test]
@@ -1724,7 +1771,7 @@ fn a_tab_detaches_into_a_window_of_its_own_and_docks_back() {
     assert_eq!(
         state["windows"][1],
         json!({ "tabs": [{ "kind": "function", "function": "double", "file": "double.lcf", "view": "diagram", "split": null }], "shown": 0,
-                "selection": { "nodes": ["y"], "wires": [], "terminals": [] }, "zoom": 2.0 })
+                "selection": { "nodes": ["y"], "wires": [], "terminals": [], "elements": [] }, "zoom": 2.0 })
     );
     // Detached again, it stays; a function without a tab, or unknown, is refused.
     assert_eq!(ok(&mut session, "view.detach", json!({ "function": "double" })), json!({ "shown": "c" }));

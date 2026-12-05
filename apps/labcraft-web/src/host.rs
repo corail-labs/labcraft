@@ -280,7 +280,13 @@ fn seen_window(shown: &Shown) -> SeenWindow {
         glide: shown.glide,
         kept: shown.kept,
         arms,
-        selection: (selection.function.clone(), selection.nodes.clone(), selection.wires.clone(), selection.terminals.clone()),
+        selection: (
+            selection.function.clone(),
+            selection.nodes.clone(),
+            selection.wires.clone(),
+            selection.terminals.clone(),
+            selection.elements.clone(),
+        ),
     }
 }
 

@@ -579,7 +579,7 @@ impl Supervisor {
                 }
             };
         }
-        let (selected, nodes, wires, terminals) = window.selection.clone();
+        let (selected, nodes, wires, terminals, elements) = window.selection.clone();
         Shown {
             function: window.function.clone(),
             type_file: window.type_file.clone(),
@@ -588,7 +588,7 @@ impl Supervisor {
             drawing_generation,
             glide: window.glide,
             arms: window.arms.iter().cloned().collect(),
-            selection: Selection { function: selected, nodes, wires, terminals },
+            selection: Selection { function: selected, nodes, wires, terminals, elements },
             ..Shown::default()
         }
     }

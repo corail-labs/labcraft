@@ -136,6 +136,9 @@ pub fn show(ui: &mut egui::Ui, title: &str, sections: &[Section]) -> Option<Answ
     answer
 }
 
+/// The options of a choice shown side by side; more open in a list.
+const CHOICES_SIDE_BY_SIDE: usize = 3;
+
 /// The text being typed into an integer field, kept by egui while the field has the focus.
 #[derive(Clone, Default)]
 struct Typed(String);
@@ -182,6 +185,18 @@ fn edit(ui: &mut egui::Ui, control: &Control) -> Option<Answer> {
         }
         Control::Choice { key, options, chosen } => {
             let mut answer = None;
+            // A few side by side; more in a list that opens, which keeps the inspector narrow.
+            if options.len() > CHOICES_SIDE_BY_SIDE {
+                let shown = options.get(*chosen).map_or("", String::as_str);
+                egui::ComboBox::from_id_salt(("kit-shell-inspector-choice", key)).selected_text(shown).show_ui(ui, |ui| {
+                    for (at, option) in options.iter().enumerate() {
+                        if ui.selectable_label(at == *chosen, option).clicked() && at != *chosen {
+                            answer = Some(Answer::Choice { key: key.clone(), chosen: at });
+                        }
+                    }
+                });
+                return answer;
+            }
             ui.horizontal(|ui| {
                 for (at, option) in options.iter().enumerate() {
                     if ui.selectable_label(at == *chosen, option).clicked() && at != *chosen {

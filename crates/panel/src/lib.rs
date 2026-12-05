@@ -19,6 +19,7 @@
 )]
 #![forbid(unsafe_code)]
 
+mod edit;
 pub mod list;
 mod paint;
 pub mod plot;
@@ -30,6 +31,7 @@ use labcraft_diagram::style;
 use labcraft_types::panel::{Role, Widget};
 use serde_json::Value;
 
+pub use edit::{Dragged, Grip};
 pub use widgets::{Look, display_list};
 
 /// The room around the elements of a panel (spec 11.5).
@@ -89,6 +91,16 @@ impl Hosted for Element {
 pub enum Intent {
     /// A control operated during a run: `run.set_element` (commands.md 6.4).
     Operate { element: String, act: Act },
+    /// The selection, outside a run: `view.select` with `elements` (commands.md 9.1).
+    Select(Vec<String>),
+    /// The elements dragged, or moved by the keys: `panel.move` (commands.md 9.9), the first one named landing on the grid.
+    Move { elements: Vec<String>, by: (i64, i64) },
+    /// A handle of an element dragged: `panel.resize`.
+    Resize { element: String, size: (i64, i64) },
+    /// A kind of the `Palette` dropped at `at`, on the grid: `panel.add`.
+    Drop { kind: String, control: bool, at: (i64, i64) },
+    /// A name typed in the field of the name of an element: `panel.rename`.
+    Rename { element: String, name: String },
 }
 
 /// What is written to a control.
@@ -105,6 +117,11 @@ pub enum Act {
 /// The size of a panel, in the units of the canvas: the box that holds (0, 0) and all its elements, with a margin of 16
 /// around it (spec 11.5); and where its (0, 0) is in that box.
 pub fn size(elements: &[Element]) -> (Vec2, Vec2) {
+    bounds(elements.iter())
+}
+
+/// [`size`] of elements that are not in one slice: some of them as a gesture of the editor moves them.
+fn bounds<'a>(elements: impl Iterator<Item = &'a Element>) -> (Vec2, Vec2) {
     let (mut least, mut most) = ((0_i64, 0_i64), (0_i64, 0_i64));
     for element in elements {
         let place = element.place;
@@ -126,6 +143,12 @@ pub struct Panel {
     held: Option<String>,
     /// The `dropdown` whose list is open.
     open: Option<Open>,
+    /// A gesture of the editor in progress: a drag, a handle, a rectangle, a run of keys.
+    gesture: Option<edit::Gesture>,
+    /// A move or a resize asked of the host, shown where it lands until the host has it.
+    asked: Option<edit::Asked>,
+    /// The field of the name of an element, open.
+    naming: Option<edit::Naming>,
 }
 
 /// The list of a `dropdown`, open: the variant lit in it, the first one shown, what the wheel scrolled short of a row, and
@@ -160,6 +183,9 @@ impl Panel {
     /// Shows the panel at the top-left corner of the room left in `ui`, at its size: nothing is scaled. With `operable`,
     /// during a run, its controls are operated; otherwise they show their values and take no gesture.
     pub fn show(&mut self, ui: &mut Ui, elements: &[Element], theme: Theme, operable: bool) -> Vec<Intent> {
+        // A run that starts takes the gestures of the editor with it.
+        self.gesture = None;
+        self.naming = None;
         let (size, zero) = size(elements);
         let (ground, _) = ui.allocate_exact_size(size, Sense::hover());
         let origin = ground.min + zero;
@@ -507,6 +533,27 @@ fn egui_role(role: Role) -> egui::accesskit::Role {
         Role::Label => Ak::Label,
         Role::Status => Ak::Status,
         Role::Figure => Ak::Figure,
+    }
+}
+
+/// Draws an element at rest with its top-left corner at `corner`, out of a panel: a kind of the `Palette` of the view
+/// `Panel` (ide.md 4).
+pub fn draw(painter: &egui::Painter, corner: egui::Pos2, element: &Element, theme: Theme) {
+    paint::paint(painter, corner, &display_list(element, Look::default()), (theme, paint::has_fonts(painter)));
+}
+
+/// An element of `kind` at `size`, at (0, 0) and with no value: the ghost of a drop, a kind drawn in the `Palette`.
+pub fn sample(kind: &str, control: bool, size: labcraft_types::panel::Size) -> Element {
+    Element {
+        name: kind.to_owned(),
+        kind: kind.to_owned(),
+        control,
+        arguments: Vec::new(),
+        place: labcraft_types::panel::Rect { x: 0, y: 0, size },
+        value: None,
+        text: None,
+        variants: std::sync::Arc::from([]),
+        fixed: true,
     }
 }
 

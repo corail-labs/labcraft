@@ -33,6 +33,11 @@ fn find(edit: &Edit, element: &str, parameter: &'static str) -> Result<(usize, N
         .expecting(nearest(element, &known)))
 }
 
+/// Whether `element` names an element of the panel (`view.select`): else `edit.unknown`, with the nearest names, on `elements`.
+pub(crate) fn exists(edit: &Edit, element: &str) -> Result<(), EditError> {
+    find(edit, element, "elements").map(|_| ())
+}
+
 /// The items that `elements` names, each once, in the order given.
 fn find_all(edit: &Edit, elements: &[String], parameter: &'static str) -> Result<Vec<(usize, Name)>, EditError> {
     let mut seen = HashSet::new();
@@ -211,18 +216,22 @@ pub(crate) fn free_elements(edit: &mut Edit, elements: &[String]) -> Result<(), 
 }
 
 /// `panel.move`: the first element by about `by`, to the nearest point of the grid, and the others as far, each fixed with
-/// its size kept, as `node.move` moves nodes. A move that comes to nothing changes nothing.
+/// its size kept, as `node.move` moves nodes. A move that comes to nothing fixes the free elements where they are, which
+/// the editor asks before a gesture that would make them jump (spec 11.5), and leaves the fixed ones as they are.
 pub(crate) fn move_elements(edit: &mut Edit, elements: &[String], by: Point) -> Result<(), EditError> {
     let found = find_all(edit, elements, "elements")?;
     let entries = entries(edit);
     let places = places(edit, &entries);
     let from: Vec<(i64, i64)> = found.iter().map(|(index, _)| places.get(*index).copied().unwrap_or_default()).collect();
     let (x, y) = from.first().copied().unwrap_or_default();
-    let landed = (on_grid(x.saturating_add(by.x)).saturating_sub(x), on_grid(y.saturating_add(by.y)).saturating_sub(y));
-    if landed == (0, 0) {
-        return Ok(());
-    }
+    // Along an axis moved by nothing, nothing lands: by `[0, 0]` each element stays exactly where it is, a free one gets
+    // its entry there.
+    let land = |at: i64, by: i64| if by == 0 { 0 } else { on_grid(at.saturating_add(by)).saturating_sub(at) };
+    let landed = (land(x, by.x), land(y, by.y));
     for ((_, name), (x, y)) in found.into_iter().zip(from) {
+        if landed == (0, 0) && entries.contains_key(&name) {
+            continue;
+        }
         let to = Point { x: x.saturating_add(landed.0), y: y.saturating_add(landed.1) };
         in_range(to, "by")?;
         let size = entries.get(&name).and_then(|(_, size)| *size);

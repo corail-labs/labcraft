@@ -602,13 +602,18 @@ fn row(ui: &mut egui::Ui, callable: &Callable, catalog: &Arc<Catalog>) {
 /// one terminal of the frame, several; nothing selected, the function itself, its signature, its documentation and its
 /// frame (decisions of the owner, 2026-11-16). From step 2b, a node's place (`node.place`), its view (`node.set_view`)
 /// and "Remove the fixed position" (`layout.arrange`) change there, each the command of the same gesture (decision of
-/// the owner, 2026-11-17); its name and its constants come with step 4.
-pub fn inspector(ui: &mut egui::Ui, published: &Published, shown: &Shown, callables: &Callables) -> Option<Asked> {
+/// the owner, 2026-11-17); its name and its constants come with step 4. `editable_panel`: whether the elements of the
+/// panel can be edited, outside a run and a lock (ide.md 3).
+pub fn inspector(ui: &mut egui::Ui, published: &Published, shown: &Shown, callables: &Callables, editable_panel: bool) -> Option<Asked> {
     let Some(function) = &shown.function else {
         inspector::show(ui, "Nothing shown", &[]);
         return None;
     };
     let selection = &shown.selection;
+    // Elements of the panel selected (ide.md 3).
+    if selection.function == *function && !selection.elements.is_empty() {
+        return ui.add_enabled_ui(editable_panel, |ui| crate::panel_edit::of_selection(ui, published, shown, function)).inner;
+    }
     let drawing = shown.drawing.as_deref();
     let (Some(drawing), true) = (drawing, selection.function == *function && !selection.is_empty()) else {
         let answer = of_function(ui, published, shown, function, callables)?;

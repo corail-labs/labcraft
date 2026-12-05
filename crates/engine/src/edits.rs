@@ -1142,14 +1142,16 @@ pub(crate) fn selectable(
     nodes: &[String],
     wires: &[String],
     terminals: &[String],
+    elements: &[String],
 ) -> Result<(), CommandError> {
-    if nodes.is_empty() && wires.is_empty() && terminals.is_empty() {
+    let named = labcraft_edit::Named { nodes, wires, terminals, elements };
+    if nodes.is_empty() && wires.is_empty() && terminals.is_empty() && elements.is_empty() {
         return Ok(());
     }
     let Some(file) = file else {
         return Err(CommandError::of("params.invalid", "function", "the function shown has no file, so nothing of it can be selected"));
     };
-    reading(session, file, |files, shown, judge, limits| labcraft_edit::selectable(files, shown, nodes, wires, terminals, judge, limits))
+    reading(session, file, |files, shown, judge, limits| labcraft_edit::selectable(files, shown, &named, judge, limits))
 }
 
 /// What reads the file `file` of the project with the judge of the kept check of the root, writing nothing: `view.select`

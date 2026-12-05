@@ -135,8 +135,8 @@ pub struct SeenWindow {
     pub kept: bool,
     /// The arm shown of each structure in tabs, by its key.
     pub arms: Vec<(String, usize)>,
-    /// The selection: the function, its nodes, wires and terminals.
-    pub selection: (String, Vec<String>, Vec<String>, Vec<String>),
+    /// The selection: the function, its nodes, wires, terminals and panel elements.
+    pub selection: (String, Vec<String>, Vec<String>, Vec<String>, Vec<String>),
 }
 
 /// The functions of the folder and its diagnostics, from one report.
@@ -235,6 +235,7 @@ mod tests {
             value,
             text: text.map(str::to_owned),
             variants: Arc::from(["Mode.Fast".to_owned()]),
+            fixed: true,
         };
         for element in [
             element(Some(serde_json::json!("230.0 V")), Some("0.2 kV")),

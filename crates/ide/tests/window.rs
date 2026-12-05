@@ -2835,3 +2835,156 @@ fn the_panel_of_a_run_that_ends_at_once_shows_its_values() {
     assert!(start.get("mode").is_none(), "a function that reads no element runs as before: {start}");
     assert_eq!(spoken(&harness, "shown").as_deref(), Some("42.50"));
 }
+
+/// Two free elements, placed automatically one under the other (spec 11.5): `x` at (0, 0), `y` 8 under it at (0, 56).
+const PANELLED: &str =
+    "labcraft 1\n\nfn panelled(x: f64) -> (y: f64) {\n    y = x\n}\n\npanel {\n    control x: numeric\n    indicator y: numeric\n}\n";
+
+/// The view `Panel` of `panelled`, beside its diagram.
+fn panel_shown() -> Harness<'static, State> {
+    let mut harness = harness(fake_with(&[("/p/panelled.lcf", PANELLED)]));
+    let host = &harness.state().host;
+    host.send("view.show_function", json!({ "function": "panelled" })).take().unwrap().unwrap();
+    host.send("view.set_view", json!({ "function": "panelled", "view": "panel", "split": "diagram" })).take().unwrap().unwrap();
+    steps(&mut harness, 6);
+    harness
+}
+
+/// Where the element of this label is on the screen.
+fn element_rect(harness: &Harness<'_, State>, label: &'static str) -> egui::Rect {
+    harness.query_all(By::new().predicate(move |node| node.label().as_deref() == Some(label))).last().expect(label).rect()
+}
+
+/// A press at `from`, a drag to `to` in a few moves, and the release there; with `shown`, a picture before the release.
+fn drag(harness: &mut Harness<'_, State>, from: egui::Pos2, to: egui::Pos2, shown: Option<&str>) {
+    harness.hover_at(from);
+    harness.event(egui::Event::PointerButton { pos: from, button: egui::PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE });
+    steps(harness, 2);
+    for step in 1..=4 {
+        harness.hover_at(from + (to - from) * (step as f32 / 4.0));
+        steps(harness, 1);
+    }
+    if let Some(name) = shown {
+        shot(harness, name);
+    }
+    harness.event(egui::Event::PointerButton { pos: to, button: egui::PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE });
+    steps(harness, 3);
+}
+
+fn click(harness: &mut Harness<'_, State>, at: egui::Pos2) {
+    harness.hover_at(at);
+    for pressed in [true, false] {
+        harness.event(egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::NONE });
+    }
+    steps(harness, 3);
+}
+
+/// ide.md 3 and spec 11.5 (decision 73 of the owner, 2026-12-05): a drag moves the element on the grid of 8, and fixes
+/// the free elements where they are in the same step, so that `x` stays at (0, 0); one Ctrl+Z gives the file back byte
+/// for byte. Worked out by hand: `y` at (0, 56) dragged by (161, -53) lands at (160, 0), the nearest point of the grid.
+#[test]
+fn a_drag_moves_an_element_and_fixes_the_free_ones_in_one_step() {
+    let mut harness = panel_shown();
+    let y = element_rect(&harness, "y");
+    drag(&mut harness, y.center(), y.center() + egui::vec2(161.0, -53.0), Some("panel-move"));
+    let text = text_of(&harness, "/p/panelled.lcf");
+    assert!(text.contains("    element x at (0, 0)\n"), "{text}");
+    assert!(text.contains("    element y at (160, 0)\n"), "{text}");
+    let sent = harness.state().host.sent.borrow().clone();
+    let batch = sent.iter().rev().find(|(id, _)| id == "commands.batch").map(|(_, params)| params.clone()).expect("one batch");
+    assert_eq!(batch["commands"][0]["params"]["elements"], json!(["x", "y"]), "{batch}");
+    assert_eq!(batch["commands"][1]["params"]["by"], json!([160, -56]), "{batch}");
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    steps(&mut harness, 3);
+    assert_eq!(text_of(&harness, "/p/panelled.lcf"), PANELLED);
+}
+
+/// ide.md 3: a click selects an element, which the session holds (`view.select` with `elements`) and the `Inspector`
+/// shows; Delete removes it, one step, and the free element left is fixed where it was.
+#[test]
+fn a_click_selects_an_element_and_delete_removes_it() {
+    let mut harness = panel_shown();
+    let x = element_rect(&harness, "x");
+    click(&mut harness, x.center());
+    let view = harness.state().host.snapshot().view;
+    assert_eq!(view.window_of("panelled").map(|window| window.selection.elements.clone()), Some(vec!["x".to_owned()]));
+    assert!(harness.query_by_label("Element x").is_some(), "the inspector shows the element selected");
+    shot(&mut harness, "panel-selected");
+    harness.key_press(Key::Delete);
+    steps(&mut harness, 3);
+    let text = text_of(&harness, "/p/panelled.lcf");
+    assert!(!text.contains("control x"), "{text}");
+    assert!(text.contains("    element y at (0, 56)\n"), "{text}");
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    steps(&mut harness, 3);
+    assert_eq!(text_of(&harness, "/p/panelled.lcf"), PANELLED);
+}
+
+/// ide.md 3: F2 opens the field of the name of the element selected; a name refused (`y` is taken) keeps the field open
+/// with the text typed, and changes nothing.
+#[test]
+fn a_name_refused_keeps_its_field_open() {
+    let mut harness = panel_shown();
+    let x = element_rect(&harness, "x");
+    click(&mut harness, x.center());
+    harness.key_press(Key::F2);
+    steps(&mut harness, 3);
+    harness.event(egui::Event::Text("y".to_owned()));
+    steps(&mut harness, 1);
+    harness.key_press(Key::Enter);
+    steps(&mut harness, 4);
+    assert_eq!(text_of(&harness, "/p/panelled.lcf"), PANELLED);
+    let typed = harness.query_all(By::new().role(egui::accesskit::Role::TextInput)).any(|node| node.value().as_deref() == Some("y"));
+    assert!(typed, "the field is open again with the text typed");
+}
+
+/// ide.md 3 and 4 (decisions 74 and 75 of the owner): with the view `Panel` used last, the `Palette` lists the kinds;
+/// one dragged onto the panel is `panel.add` at the place of its ghost, the field of its name opens, and the name typed
+/// renames it, one step each; the free `x` and `y` are fixed where they are in the step of the drop. Worked out by hand:
+/// the default name is the kind, numbered only when an element, an input or an output has it (commands.md 9.9):
+/// `numeric`; dropped with the pointer 256 right of and 40 under the centre of `x` at (0, 0), its ghost of 144 by 48 has
+/// its centre there, so its corner at (256, 40), on the grid.
+#[test]
+fn a_kind_dragged_from_the_palette_adds_an_element_named_in_place() {
+    let mut harness = panel_shown();
+    let x = element_rect(&harness, "x");
+    // The ground of the panel, right of the elements.
+    click(&mut harness, x.center() + egui::vec2(260.0, 0.0));
+    // `Palette` is behind `Project`.
+    let tab = harness.query_all_by_label("Palette").next().expect("the tab of the palette").rect();
+    click(&mut harness, tab.center());
+    assert!(harness.query_by_label("Elements of the panel").is_some(), "the palette lists the kinds");
+    let numeric = harness
+        .query_all(By::new().role(egui::accesskit::Role::Button).predicate(|node| node.label().as_deref() == Some("numeric")))
+        .next()
+        .expect("the kind `numeric` in the palette")
+        .rect();
+    shot(&mut harness, "panel-palette");
+    drag(&mut harness, numeric.center(), x.center() + egui::vec2(256.0, 40.0), Some("panel-ghost"));
+    steps(&mut harness, 2);
+    shot(&mut harness, "panel-name");
+    let text = text_of(&harness, "/p/panelled.lcf");
+    assert!(text.contains("    control numeric: numeric\n"), "{text}");
+    for entry in [
+        "    element x at (0, 0)
+",
+        "    element y at (0, 56)
+",
+        "    element numeric at (256, 40)
+",
+    ] {
+        assert!(text.contains(entry), "{entry}{text}");
+    }
+    steps(&mut harness, 3);
+    harness.event(egui::Event::Text("volts".to_owned()));
+    steps(&mut harness, 1);
+    harness.key_press(Key::Enter);
+    steps(&mut harness, 3);
+    let text = text_of(&harness, "/p/panelled.lcf");
+    assert!(text.contains("    control volts: numeric\n"), "{text}");
+    for _ in 0..2 {
+        harness.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+        steps(&mut harness, 3);
+    }
+    assert_eq!(text_of(&harness, "/p/panelled.lcf"), PANELLED);
+}
