@@ -8,7 +8,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-use super::{Published, View, Which, Window, choose_tab, compose_report, draw, file_for, known, read_again_if_stale};
+use super::{Published, View, Which, Window, choose_tab, compose_report, draw, file_for, known, open_operator, read_again_if_stale};
 use crate::error::CommandError;
 use crate::params::Params;
 use crate::session::Session;
@@ -493,6 +493,42 @@ pub fn detach(session: &mut Session, params: &Params) -> Result<Value, CommandEr
     Ok(shown_now(view))
 }
 
+/// `view.operator_window`: opens the operator window of a function, by default that of the tab shown (ide.md 9). One per
+/// project: a call shows the function asked in it. A window of the run, not of a tab: no tab opens, moves or closes. Returns
+/// `{ "function" }`.
+pub fn operator_window(session: &mut Session, params: &Params) -> Result<Value, CommandError> {
+    read_again_if_stale(session);
+    let view = &mut session.view;
+    let function =
+        match params.get("function").and_then(Value::as_str) {
+            Some(function) => function.to_owned(),
+            None => view.main.shown.function.clone().ok_or_else(|| {
+                CommandError::of("params.invalid", "function", "the window of the project shows no function: name one in `function`")
+            })?,
+        };
+    known(view, &function)?;
+    match &mut view.now.operator {
+        // Open already: it comes to the front.
+        Some(operator) if operator.function == function => {
+            operator.raised = operator.raised.wrapping_add(1);
+            view.publish();
+        }
+        _ => open_operator(view, function.clone()),
+    }
+    Ok(json!({ "function": function }))
+}
+
+/// `view.close_operator_window`: closes the operator window; no tab closes and no run stops (ide.md 9). Returns
+/// `{ "function" }`, the function it showed, or `null` when none was open.
+pub fn close_operator_window(session: &mut Session) -> Value {
+    let view = &mut session.view;
+    let closed = view.now.operator.take().map(|operator| operator.function);
+    if closed.is_some() {
+        view.publish();
+    }
+    json!({ "function": closed })
+}
+
 /// `view.dock`: moves the tab of a detached function or type back among the tabs of the window of the project, as its
 /// last tab, shown there with what its window showed. A tab there already stays. Returns `{ "shown" }`.
 pub fn dock(session: &mut Session, params: &Params) -> Result<Value, CommandError> {
@@ -684,5 +720,6 @@ pub fn get_state(session: &Session) -> Value {
         windows.push(json!({ "tabs": [tab_entry(&tab)], "shown": 0, "selection": selection_of(window), "zoom": zoom }));
     }
     let gesture = view.gesture.map(crate::Gesture::as_str);
-    json!({ "workspace": now.workspace.0, "windows": windows, "gesture": gesture, "truncated": false })
+    let operator = now.operator.as_ref().map(|operator| &operator.function);
+    json!({ "workspace": now.workspace.0, "windows": windows, "operator": operator, "gesture": gesture, "truncated": false })
 }

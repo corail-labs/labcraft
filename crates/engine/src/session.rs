@@ -482,6 +482,8 @@ impl Session {
             "view.select" => crate::view::window::select(self, params),
             "view.detach" => crate::view::window::detach(self, params),
             "view.dock" => crate::view::window::dock(self, params),
+            "view.operator_window" => crate::view::window::operator_window(self, params),
+            "view.close_operator_window" => Ok(crate::view::window::close_operator_window(self)),
             "view.get_state" => Ok(crate::view::window::get_state(self)),
             #[cfg(not(target_arch = "wasm32"))]
             "run.start" => self.runs.start(self, author, params, self.keeps_texts, waiter),

@@ -14,7 +14,7 @@ use labcraft_types::{Limits, Report};
 use serde_json::{Value, json};
 
 use crate::archive::{self, Entry, Stamp};
-use crate::protocol::{Answer, Changed, Failure, File, Folder, Listed, Listing, Problem, Seen, SeenWindow, ToWorker};
+use crate::protocol::{Answer, Changed, Failure, File, Folder, Listed, Listing, Problem, Seen, SeenOperator, SeenWindow, ToWorker};
 
 /// Where the folder given lies in the memory of the worker: every path of a report is shown from it.
 const ROOT: &str = "/folder";
@@ -33,6 +33,8 @@ pub struct Host {
     on_files: Option<fn(&Changed)>,
     sent: HashMap<String, Arc<Drawing>>,
     listed: Option<Arc<Report>>,
+    /// The generation of the panel of the operator window sent last.
+    operator_sent: Option<u64>,
     files: HashMap<PathBuf, u128>,
 }
 
@@ -201,7 +203,7 @@ impl Host {
                 drawings.push((function.clone(), drawing.clone()));
             }
         }
-        Answer { request, result, seen: seen(view), listing, drawings, files, zip }
+        Answer { request, result, seen: seen(view, &mut self.operator_sent), listing, drawings, files, zip }
     }
 
     /// The files written, renamed or removed since the last answer; not the journal, which is the session's: a new
@@ -238,7 +240,7 @@ fn files(memory: &Memory) -> HashMap<PathBuf, u128> {
 }
 
 /// What the window shows, but the drawing and the listing.
-fn seen(view: &Published) -> Seen {
+fn seen(view: &Published, operator_sent: &mut Option<u64>) -> Seen {
     let mut tabs: Vec<(String, String, Option<String>)> = view
         .tabs
         .iter()
@@ -257,6 +259,16 @@ fn seen(view: &Published) -> Seen {
         tabs,
         preview: view.preview.clone(),
         workspace: view.workspace.0.to_owned(),
+        operator: view.operator.as_ref().map(|operator| {
+            let with_panel = operator_sent.replace(operator.generation) != Some(operator.generation);
+            SeenOperator {
+                function: operator.function.clone(),
+                panel: if with_panel { operator.panel.as_deref().map(<[_]>::to_vec) } else { None },
+                with_panel,
+                generation: operator.generation,
+                raised: operator.raised,
+            }
+        }),
     }
 }
 

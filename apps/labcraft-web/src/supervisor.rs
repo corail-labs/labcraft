@@ -537,6 +537,7 @@ impl Supervisor {
                 warnings: listed.warnings,
                 // The page runs nothing (D-22): what a run needs is never asked there.
                 needs: Vec::new(),
+                inputs: Vec::new(),
                 // Nor is whether it is `extern`: that too only a run asks.
                 external: false,
                 live: false,
@@ -559,6 +560,17 @@ impl Supervisor {
             settings: Arc::new(stores_of(&seen.settings)),
             preview: seen.preview.clone(),
             workspace,
+            operator: seen.operator.as_ref().map(|operator| view::Operator {
+                function: operator.function.clone(),
+                // The panel the page has, unless the worker sent a new one.
+                panel: if operator.with_panel {
+                    operator.panel.clone().map(Arc::from)
+                } else {
+                    self.published.operator.as_ref().filter(|kept| kept.generation == operator.generation).and_then(|kept| kept.panel.clone())
+                },
+                generation: operator.generation,
+                raised: operator.raised,
+            }),
         });
     }
 
