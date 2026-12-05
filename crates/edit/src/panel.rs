@@ -457,7 +457,7 @@ pub(crate) fn refuse_rebinding(edit: &Edit, judge: &dyn Judge) -> Result<(), Edi
 
 /// An error of these codes that the text after the operation has and the text before did not is `params.invalid` of
 /// `parameter`, its message with its code.
-fn refuse_new(edit: &Edit, judge: &dyn Judge, codes: &[Code], parameter: &'static str) -> Result<(), EditError> {
+pub(crate) fn refuse_new(edit: &Edit, judge: &dyn Judge, codes: &[Code], parameter: &'static str) -> Result<(), EditError> {
     match crate::wire::new_error(edit, judge, codes)? {
         Some(diagnostic) => Err(EditError::invalid(parameter, format!("{} ({})", diagnostic.message, diagnostic.code().as_str()))),
         None => Ok(()),

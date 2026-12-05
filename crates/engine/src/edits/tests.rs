@@ -1690,3 +1690,156 @@ fn the_element_of_ui_get_and_ui_set_takes_no_wire_and_no_constant() {
     let renamed = "labcraft 1\n\nuse ui\n\nfn f(x: bool) -> (pressed: bool, shown: bool) {\n    pressed = ui.get(stop)\n    shown = ui.set(light, x)\n}\n\npanel {\n    control stop: button\n    indicator light: led\n}\n";
     assert_eq!(text(&memory, "/p/f.lcf"), renamed);
 }
+
+// Element parameters (#525, spec 10.1): `input.set_element`, `signature.add` and `signature.set_type` with `element T`.
+
+const WAIT_FOR: &str = "labcraft 1\n\nuse ui\n\nfn wait_for(stop: element bool) -> (n: i32) {\n    halt = ui.get(stop)\n    n = 0\n}\n";
+const MAIN: &str = "labcraft 1\n\nfn main(x: bool) -> (n: i32) {\n    r = wait_for(halt)\n    n = r\n}\n\npanel {\n    control gain: numeric(default: 1.5)\n    control halt: button\n    indicator lamp: led\n}\n";
+const READER: &str = "labcraft 1\n\nuse ui\n\nfn reader(x: bool) -> (p: bool, s: bool) {\n    p = ui.get(go)\n    s = ui.set(lamp, x)\n}\n\npanel {\n    control go: switch\n    control halt: button\n    indicator lamp: led\n}\n";
+const SHOWN: &str = "labcraft 1\n\nfn shown(x: bool) -> (y: bool) {\n    y = x\n}\n\npanel {\n    control x: switch\n}\n";
+
+fn bench(files: &[(&str, &str)]) -> (Session, Arc<Memory>) {
+    let memory = Arc::new(Memory::new());
+    for (name, text) in files {
+        memory.put(format!("/p/{name}"), *text);
+    }
+    let ws: Arc<dyn Workspace> = memory.clone();
+    (Session::new(ws, config(Vec::new()), false).unwrap_or_else(|error| panic!("{error:?}")), memory)
+}
+
+/// Rule: `input.set_element` writes the name of an element of the panel as the argument of an element parameter, and it
+/// is one step: undo gives the bytes back, redo replays. Expected text by hand: only `halt` becomes `lamp` (a `led`,
+/// which says no type, takes the `bool` of `stop`, rule 4 of 10).
+#[test]
+fn input_set_element_writes_a_name_and_undo_and_redo_replay_it() {
+    let (mut session, memory) = bench(&[("wait_for.lcf", WAIT_FOR), ("main.lcf", MAIN)]);
+    let result = ok(&mut session, "input.set_element", json!({ "file": "main.lcf", "to": "r.stop", "element": "lamp" }));
+    let after = MAIN.replace("wait_for(halt)", "wait_for(lamp)");
+    assert_eq!(text(&memory, "/p/main.lcf"), after);
+    assert_eq!(result["step"], 1);
+    ok(&mut session, "history.undo", json!({}));
+    assert_eq!(text(&memory, "/p/main.lcf"), MAIN);
+    assert_eq!(text(&memory, "/p/wait_for.lcf"), WAIT_FOR);
+    ok(&mut session, "history.redo", json!({}));
+    assert_eq!(text(&memory, "/p/main.lcf"), after);
+}
+
+/// Rule: a name that is neither an element nor a value is `LC2010`, a value is `LC5023`, an element of another type is
+/// `LC5024` (spec 10.1: `gain` has `default: 1.5`, so `f64`, not `bool`): `params.invalid` with the code in the message,
+/// the file unchanged. `x` is a value of `main`, no element of the panel.
+#[test]
+fn input_set_element_refuses_what_check_would_find_wrong_with_the_code() {
+    let (mut session, memory) = bench(&[("wait_for.lcf", WAIT_FOR), ("main.lcf", MAIN)]);
+    for (element, code) in [("nothing", "LC2010"), ("x", "LC5023"), ("gain", "LC5024")] {
+        let error = refused(&mut session, &Author::User, "input.set_element", json!({ "file": "main.lcf", "to": "r.stop", "element": element }));
+        assert_eq!(error.code, "params.invalid", "{element}: {}", error.to_json());
+        assert!(error.message.contains(code), "{element}: {}", error.message);
+        assert_eq!(text(&memory, "/p/main.lcf"), MAIN, "{element}");
+    }
+    // An `element` that is no name, and an input that is no element parameter.
+    for element in ["1x", "a.b"] {
+        let error = refused(&mut session, &Author::User, "input.set_element", json!({ "file": "main.lcf", "to": "r.stop", "element": element }));
+        assert_eq!((error.code, error.parameter.as_deref()), ("params.invalid", Some("element")), "{element}");
+    }
+    assert_eq!(text(&memory, "/p/main.lcf"), MAIN);
+}
+
+/// Rule: the first argument of `ui.get` and `ui.set` is an element parameter: `input.set_element` names another element
+/// there, and `null` makes it the hole `?` in its place. Expected texts by hand.
+#[test]
+fn input_set_element_works_on_ui_get_and_ui_set() {
+    let (mut session, memory) = bench(&[("reader.lcf", READER)]);
+    ok(&mut session, "input.set_element", json!({ "file": "reader.lcf", "to": "p.element", "element": "halt" }));
+    let first = READER.replace("ui.get(go)", "ui.get(halt)");
+    assert_eq!(text(&memory, "/p/reader.lcf"), first);
+    ok(&mut session, "input.set_element", json!({ "file": "reader.lcf", "to": "s.element", "element": null }));
+    assert_eq!(text(&memory, "/p/reader.lcf"), first.replace("ui.set(lamp, x)", "ui.set(?, x)"));
+    // A hole is no element to clear.
+    let error = refused(&mut session, &Author::User, "input.set_element", json!({ "file": "reader.lcf", "to": "s.element", "element": null }));
+    assert_eq!(error.code, "params.invalid");
+}
+
+/// Rule: `signature.add` with `element T` adds an element parameter; undo and redo. A name an element of the panel has is
+/// `LC5001`: refused, the file unchanged. Expected text by hand (the parameter goes last).
+#[test]
+fn signature_add_with_element_t_is_one_step_and_a_name_of_the_panel_is_lc5001() {
+    let (mut session, memory) = bench(&[("reader.lcf", READER)]);
+    let error =
+        refused(&mut session, &Author::User, "signature.add", json!({ "file": "reader.lcf", "terminal": "input halt", "type": "element bool" }));
+    assert_eq!(error.code, "params.invalid");
+    assert!(error.message.contains("LC5001"), "{}", error.message);
+    assert_eq!(text(&memory, "/p/reader.lcf"), READER);
+    ok(&mut session, "signature.add", json!({ "file": "reader.lcf", "terminal": "input stop", "type": "element bool" }));
+    let after = READER.replace("fn reader(x: bool)", "fn reader(x: bool, stop: element bool)");
+    assert_eq!(text(&memory, "/p/reader.lcf"), after);
+    ok(&mut session, "history.undo", json!({}));
+    assert_eq!(text(&memory, "/p/reader.lcf"), READER);
+    ok(&mut session, "history.redo", json!({}));
+    assert_eq!(text(&memory, "/p/reader.lcf"), after);
+}
+
+/// Rule: `signature.set_type` with `element T` makes an input an element parameter (one step, undo and redo); an input
+/// that an element of the panel names is `LC5001`. Expected text by hand.
+#[test]
+fn signature_set_type_to_element_t_is_one_step_and_a_name_of_the_panel_is_lc5001() {
+    let (mut session, memory) = bench(&[("reader.lcf", READER), ("shown.lcf", SHOWN)]);
+    let error =
+        refused(&mut session, &Author::User, "signature.set_type", json!({ "file": "shown.lcf", "terminal": "input x", "type": "element bool" }));
+    assert_eq!(error.code, "params.invalid");
+    assert!(error.message.contains("LC5001"), "{}", error.message);
+    assert_eq!(text(&memory, "/p/shown.lcf"), SHOWN);
+    ok(&mut session, "signature.set_type", json!({ "file": "reader.lcf", "terminal": "input x", "type": "element bool" }));
+    let after = READER.replace("fn reader(x: bool)", "fn reader(x: element bool)");
+    assert_eq!(text(&memory, "/p/reader.lcf"), after);
+    ok(&mut session, "history.undo", json!({}));
+    assert_eq!(text(&memory, "/p/reader.lcf"), READER);
+    ok(&mut session, "history.redo", json!({}));
+    assert_eq!(text(&memory, "/p/reader.lcf"), after);
+}
+
+/// Rule: `commands.batch` is one step (one undo gives back both files), and a failing command rolls the whole batch back
+/// (commands.md 9.1). The batch makes `stop` of the callee an element parameter, and names another element in the
+/// `ui.get` of a third file; the callers of `wait_for` are not changed (decision 84). Expected texts by hand.
+#[test]
+fn a_batch_of_set_type_and_set_element_is_one_step_and_a_failure_writes_nothing() {
+    let callee = "labcraft 1
+
+fn wait_for(stop: bool) -> (n: i32) {
+    n = 0
+}
+";
+    let caller = "labcraft 1
+
+fn main(x: bool) -> (n: i32) {
+    r = wait_for(x)
+    n = r
+}
+
+panel {
+    control halt: button
+}
+";
+    let (mut session, memory) = bench(&[("wait_for.lcf", callee), ("main.lcf", caller), ("reader.lcf", READER)]);
+    let set_type = json!({ "id": "signature.set_type", "params": { "file": "wait_for.lcf", "terminal": "input stop", "type": "element bool" } });
+    let failing = json!({ "commands": [
+        set_type.clone(),
+        { "id": "wire.connect", "params": { "file": "main.lcf", "from": "nothing", "to": "r.stop" } },
+    ] });
+    let error = refused(&mut session, &Author::User, "commands.batch", failing);
+    assert_eq!((error.code, error.index), ("edit.unknown", Some(1)));
+    assert_eq!((text(&memory, "/p/wait_for.lcf"), text(&memory, "/p/main.lcf")), (callee.to_owned(), caller.to_owned()));
+    let batch = json!({ "commands": [
+        set_type,
+        { "id": "input.set_element", "params": { "file": "reader.lcf", "to": "p.element", "element": "halt" } },
+    ] });
+    let result = ok(&mut session, "commands.batch", batch);
+    assert_eq!(result["step"], 1);
+    let callee_after = callee.replace("stop: bool", "stop: element bool");
+    let reader_after = READER.replace("ui.get(go)", "ui.get(halt)");
+    let files = |memory: &Memory| (text(memory, "/p/wait_for.lcf"), text(memory, "/p/main.lcf"), text(memory, "/p/reader.lcf"));
+    assert_eq!(files(&memory), (callee_after.clone(), caller.to_owned(), reader_after.clone()));
+    ok(&mut session, "history.undo", json!({}));
+    assert_eq!(files(&memory), (callee.to_owned(), caller.to_owned(), READER.to_owned()));
+    ok(&mut session, "history.redo", json!({}));
+    assert_eq!(files(&memory), (callee_after, caller.to_owned(), reader_after));
+}

@@ -36,13 +36,27 @@ const PROJECT: &[(&str, &str)] = &[
 
 /// The files a command names: those of the project, and some that are not.
 const FILES: &[&str] = &["check_voltage.lcf", "settle.lcf", "projectile.lcf", "Verdict.lct", "none.lcf", "../out.lcf", ""];
-const CALLS: &[&str] =
-    &["core.add", "core.mul", "core.ge", "string.format", "visa.open", "settle", "Verdict.Pass", "check_voltage", "nothing.here", "core"];
+const CALLS: &[&str] = &[
+    "core.add",
+    "core.mul",
+    "core.ge",
+    "string.format",
+    "visa.open",
+    "settle",
+    "Verdict.Pass",
+    "check_voltage",
+    "ui.get",
+    "ui.set",
+    "nothing.here",
+    "core",
+];
 const CONSTANTS: &[&str] = &["1", "240 V", "\"MEAS?\"", "Verdict.Pass", "[1, 2]", "x", "?", "1 +", ""];
-const MADE_UP: &[&str] = &["nothing", "x", "y", "_", "?", "", "a.b.c"];
+const MADE_UP: &[&str] = &["nothing", "x", "y", "_", "?", "", "a.b.c", "element"];
 const KINDS: &[&str] = &["numeric", "button", "switch", "led", "chart", "graph", "dropdown", "error", "text_box", "dial", ""];
 const DIRECTIONS: &[&str] = &["control", "indicator", "both"];
 const ARGUMENTS: &[&str] = &["default", "label", "mode", "format", "history", "nothing", ""];
+/// Types of a terminal: of an element parameter (spec 10.1), of a value, and some that are no type.
+const TYPES: &[&str] = &["element bool", "element f64[V]", "element Verdict", "bool", "f64[V]", "element", "element ", "element element bool", ""];
 const ARGUMENT_VALUES: &[&str] = &["held", "pressed", "\"Go\"", "\".3\"", "500", "0.5 V", "true", "[1, 2]", "?", "1)", "a, b: 2", ""];
 
 fn shipped() -> Shipped {
@@ -138,7 +152,7 @@ fn input_of(input: &mut Input<'_>, names: &[String]) -> String {
 fn edit(input: &mut Input<'_>, memory: &Memory) -> (&'static str, Json) {
     let file = input.pick(FILES);
     let names = names_of(memory, file);
-    let (id, mut params) = match input.byte() % 6 {
+    let (id, mut params) = match input.byte() % 7 {
         0 => {
             let mut params = json!({ "file": file, "call": input.pick(CALLS) });
             if input.flag() {
@@ -156,13 +170,35 @@ fn edit(input: &mut Input<'_>, memory: &Memory) -> (&'static str, Json) {
             ("wire.disconnect", json!({ "file": file, "wire": format!("{from} -> {to}") }))
         }
         4 => ("constant.add", json!({ "file": file, "value": input.pick(CONSTANTS) })),
+        5 => element(input, file, &names),
         _ => panel(input, file, &names),
     };
     // `name` only where the command takes it, so that the others reach the edit code.
-    if input.byte() % 4 == 0 && (!id.starts_with("panel.") || id == "panel.add") {
+    let takes_no_name = id.starts_with("input.") || id.starts_with("signature.") || (id.starts_with("panel.") && id != "panel.add");
+    if input.byte() % 4 == 0 && !takes_no_name {
         params["name"] = json!(name(input, &names));
     }
     (id, params)
+}
+
+/// A command on element parameters (spec 10.1): the argument that names an element, and a terminal made one or a value.
+fn element(input: &mut Input<'_>, file: &str, names: &[String]) -> (&'static str, Json) {
+    let side = if input.byte() % 4 == 0 { "output" } else { "input" };
+    match input.byte() % 3 {
+        0 => {
+            let element = if input.flag() { Json::Null } else { json!(name(input, names)) };
+            ("input.set_element", json!({ "file": file, "to": input_of(input, names), "element": element }))
+        }
+        1 => {
+            let terminal = format!("{side} {}", name(input, names));
+            let mut params = json!({ "file": file, "terminal": terminal, "type": input.pick(TYPES) });
+            if input.flag() {
+                params["default"] = json!(input.pick(CONSTANTS));
+            }
+            ("signature.add", params)
+        }
+        _ => ("signature.set_type", json!({ "file": file, "terminal": format!("{side} {}", name(input, names)), "type": input.pick(TYPES) })),
+    }
 }
 
 /// A command of the panel (commands.md 6.7, "The panel"), on elements that exist and elements that do not.

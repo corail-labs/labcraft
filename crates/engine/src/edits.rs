@@ -56,6 +56,7 @@ pub const EDITING: &[&str] = &[
     "wire.route",
     "input.set_constant",
     "input.clear_constant",
+    "input.set_element",
     "input.add_value",
     "input.remove_value",
     "value.rename",
@@ -124,6 +125,15 @@ fn argument_value(params: &Params) -> Result<Option<String>, CommandError> {
             "value",
             "`value` is the value as the file writes it (`\"Start\"`, `0.5 V`, `held`), a JSON integer or boolean, or `null`",
         )),
+    }
+}
+
+/// `element` of `input.set_element`: a name, or `null` for the hole.
+fn element_name(params: &Params) -> Result<Option<String>, CommandError> {
+    match params.get("element") {
+        None if params.is_null("element") => Ok(None),
+        Some(Value::String(name)) => Ok(Some(name.clone())),
+        _ => Err(CommandError::of("params.invalid", "element", "`element` is the name of an element (`stop_button`), or `null`")),
     }
 }
 
@@ -366,6 +376,7 @@ fn op_of(session: &Session, id: &str, params: &Params) -> Result<(Op, Target), C
             arm: params.str("arm").map(str::to_owned),
         },
         "input.clear_constant" => Op::InputClearConstant { file, to: params.text("to")?.to_owned(), arm: params.str("arm").map(str::to_owned) },
+        "input.set_element" => Op::InputSetElement { file, to: params.text("to")?.to_owned(), element: element_name(params)? },
         "input.add_value" => {
             let count = match params.get("count") {
                 None => 1,

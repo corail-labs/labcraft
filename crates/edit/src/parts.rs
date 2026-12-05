@@ -226,15 +226,26 @@ fn remove_target(edit: &mut Edit, statement: &mut Statement, at: usize) -> Resul
 }
 
 /// A type of a library (`visa.Session`, `[visa.Session]`) needs its `use` line in the file: it is added.
-pub(crate) fn use_library_of(edit: &mut Edit, ty: &str) {
-    let library = ty.trim().trim_start_matches('[').split_once('.').map(|(first, _)| first.trim()).filter(|first| is_name(first));
+pub(crate) fn use_library_of(edit: &mut Edit, ty: &TypeExpr) {
+    let library = match ty {
+        TypeExpr::Named(named) if !named.path.rest.is_empty() => Some(named.path.first),
+        TypeExpr::Array(array) => return use_library_of(edit, &array.element),
+        _ => None,
+    };
     if let Some(library) = library {
-        crate::add::add_use(edit, library);
+        let library = edit.text(library).to_owned();
+        crate::add::add_use(edit, &library);
     }
 }
 
-/// A type written as the text writes it (`f64[V]`), read by the grammar.
+/// A type written as the text writes it (`f64[V]`), read by the grammar; an element parameter's (`element bool`) is none.
 pub(crate) fn read_type(edit: &mut Edit, text: &str) -> Option<TypeExpr> {
+    read_param_type(edit, text).filter(|(_, element)| !element).map(|(ty, _)| ty)
+}
+
+/// The type of a parameter as the text writes it, read by the grammar, and whether it is an element parameter's
+/// (`element bool`, spec 10.1).
+pub(crate) fn read_param_type(edit: &mut Edit, text: &str) -> Option<(TypeExpr, bool)> {
     let text = text.trim();
     if text.is_empty() || text.contains(['\n', '\r', '{', '}']) {
         return None;
@@ -244,7 +255,7 @@ pub(crate) fn read_type(edit: &mut Edit, text: &str) -> Option<TypeExpr> {
     let reading = read(wrapped.as_bytes(), &mut edit.names, &limits);
     let labcraft_graph::Decl::Function(function) = reading.file?.decl else { return None };
     let [param] = function.signature.params.as_slice() else { return None };
-    (param.default.is_none() && !param.variadic).then(|| param.ty.clone())
+    (param.default.is_none() && !param.variadic).then(|| (param.ty.clone(), param.element))
 }
 
 /// An operand that a part reads: a value that `frame` sees, by its name, or a constant. A value that the structure at
@@ -351,7 +362,7 @@ pub(crate) fn add_carry(
     let ty = match ty {
         Some(text) => {
             let found = read_type(edit, text).ok_or_else(|| EditError::invalid("type", format!("`{}` is not a type", shown(text))))?;
-            use_library_of(edit, text);
+            use_library_of(edit, &found);
             Some(found)
         }
         None => None,
@@ -998,8 +1009,8 @@ fn gather_into_carry(
         (None, Operand::None(edit.id()))
     } else {
         let ty = shown_type.as_deref().and_then(|text| read_type(edit, text));
-        if let (Some(text), true) = (shown_type.as_deref(), ty.is_some()) {
-            use_library_of(edit, text);
+        if let Some(ty) = &ty {
+            use_library_of(edit, ty);
         }
         (ty, Operand::Hole(edit.id()))
     };

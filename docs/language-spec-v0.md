@@ -1400,7 +1400,7 @@ polling in a loop. The panel of M3 has none: its elements are read in a loop, as
 ### 10.1 An element passed to a subfunction (0.6.0)
 
 Panel elements belong to their call (8.2): a subfunction does not see the panel of its caller. A function receives an
-element of its caller as a parameter of kind element, `name: element T` (Q-24): the caller wires one of its own elements
+element of its caller as a parameter of kind element, `name: element T` (Q-24): the caller names one of its own elements
 there, and the subfunction reads it with `ui.get` and writes it with `ui.set`, as it would an element of its own. It is
 the same element: a press that the subfunction reads is not seen again by the caller, and a value that the subfunction
 sets is what the panel of the caller shows.

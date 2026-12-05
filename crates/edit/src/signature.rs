@@ -9,7 +9,7 @@ use labcraft_graph::{
     Arg, Attached, Comment, CommentKind, Constant, LayoutKind, Operand, OrderRef, Output, Param, Rhs, StatementKind, Target, Terminal as Entry,
     TypeExpr,
 };
-use labcraft_types::{Limits, Name};
+use labcraft_types::{Code, Limits, Name};
 
 use crate::delete::{readers, take_out};
 use crate::model::Edit;
@@ -229,12 +229,27 @@ fn free_name(edit: &Edit, terminal: &Terminal, name: &str, except: Option<Name>,
     Ok(())
 }
 
-/// A type in text, read by the grammar, with the `use` its library needs.
-fn type_of(edit: &mut Edit, text: &str) -> Result<TypeExpr, EditError> {
-    let ty = crate::parts::read_type(edit, text)
+/// What makes an element parameter of an input wrong (spec 10.1, 14.2), and an output never is one.
+fn refuse_element_terminal(terminal: &Terminal, default: bool, variadic: bool) -> Result<(), EditError> {
+    let name = cut(terminal.name());
+    let why = match terminal {
+        Terminal::Output(_) => format!("`{name}` is an output: only an input is an element parameter (spec 10.1)"),
+        Terminal::Input(_) if default => {
+            format!("`{name}` has a default value, which an element parameter never has (spec 10.1): remove it first (`signature.set_default`)")
+        }
+        Terminal::Input(_) if variadic => format!("`{name}` is variadic, which an element parameter never is (spec 10.1)"),
+        Terminal::Input(_) => return Ok(()),
+    };
+    Err(EditError::invalid("type", why))
+}
+
+/// A type in text as a parameter writes it, read by the grammar, with the `use` its library needs; and whether it is
+/// an element parameter's (`element bool`, spec 10.1).
+fn type_of(edit: &mut Edit, text: &str) -> Result<(TypeExpr, bool), EditError> {
+    let (ty, element) = crate::parts::read_param_type(edit, text)
         .ok_or_else(|| EditError::invalid("type", format!("`{}` is not a type of the language (spec 3.2)", cut(text))))?;
-    crate::parts::use_library_of(edit, text);
-    Ok(ty)
+    crate::parts::use_library_of(edit, &ty);
+    Ok((ty, element))
 }
 
 /// A default value in text, as a file writes it after `=` (spec 4, R-21): a constant, a variant with its values, a struct
@@ -315,7 +330,10 @@ pub(crate) fn add(
     edited: &mut Edited,
 ) -> Result<(), EditError> {
     free_name(edit, terminal, terminal.name(), None, true, "terminal")?;
-    let ty = type_of(edit, ty)?;
+    let (ty, element) = type_of(edit, ty)?;
+    if element {
+        refuse_element_terminal(terminal, default.is_some(), false)?;
+    }
     let name = edit.intern(terminal.name());
     match terminal {
         Terminal::Input(_) => {
@@ -324,7 +342,7 @@ pub(crate) fn add(
             let last_is_error = function.signature.params.last().is_some_and(|param| is_error(edit, &param.ty));
             let at = place_of(function.signature.params.len(), last_is_error, position)?;
             let id = edit.id();
-            let param = Param { id, comments: Attached::default(), name, ty, default, variadic: false, element: false };
+            let param = Param { id, comments: Attached::default(), name, ty, default, variadic: false, element };
             edit.body_function_mut()?.signature.params.insert(at, param);
         }
         Terminal::Output(_) => {
@@ -349,6 +367,9 @@ pub(crate) fn add(
             ),
         )
         .of("terminal"));
+    }
+    if element {
+        crate::panel::refuse_new(edit, judge, &[Code::Lc5001], "type")?;
     }
     edited.names.insert("terminal", terminal.shown());
     Ok(())
@@ -689,15 +710,22 @@ pub(crate) fn rename_everywhere(
     Ok(edited)
 }
 
-/// `signature.set_type`.
-pub(crate) fn set_type(edit: &mut Edit, terminal: &Terminal, ty: &str) -> Result<(), EditError> {
+/// `signature.set_type`: `element T` makes an input an element parameter, `T` a value parameter (spec 10.1). Neither the
+/// body nor the callers change: `check` judges what reads the input and what the calls give it.
+pub(crate) fn set_type(edit: &mut Edit, judge: &dyn Judge, terminal: &Terminal, ty: &str) -> Result<(), EditError> {
     let at = find(edit, terminal)?;
-    let ty = type_of(edit, ty)?;
+    let (ty, element) = type_of(edit, ty)?;
+    if element {
+        let param = edit.body_function()?.signature.params.get(at).filter(|_| matches!(terminal, Terminal::Input(_)));
+        let (default, variadic) = param.map_or((false, false), |param| (param.default.is_some(), param.variadic));
+        refuse_element_terminal(terminal, default, variadic)?;
+    }
     let signature = &mut edit.body_function_mut()?.signature;
     match terminal {
         Terminal::Input(_) => {
             if let Some(param) = signature.params.get_mut(at) {
                 param.ty = ty;
+                param.element = element;
             }
         }
         Terminal::Output(_) => {
@@ -705,6 +733,9 @@ pub(crate) fn set_type(edit: &mut Edit, terminal: &Terminal, ty: &str) -> Result
                 output.ty = ty;
             }
         }
+    }
+    if element {
+        crate::panel::refuse_new(edit, judge, &[Code::Lc5001], "type")?;
     }
     Ok(())
 }

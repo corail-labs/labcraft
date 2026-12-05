@@ -502,10 +502,9 @@ pub(crate) fn pass(edit: &mut Edit, loc: &Loc, value: Name, passage: Passage, ty
             let (ty, initial) = if ty == Some("error") {
                 (None, Operand::None(edit.id()))
             } else {
-                let written = ty;
                 let ty = ty.and_then(|text| crate::parts::read_type(edit, text));
-                if let (Some(text), true) = (written, ty.is_some()) {
-                    crate::parts::use_library_of(edit, text);
+                if let Some(ty) = &ty {
+                    crate::parts::use_library_of(edit, ty);
                 }
                 (ty, Operand::Hole(edit.id()))
             };
