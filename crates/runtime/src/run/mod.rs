@@ -28,10 +28,12 @@ mod memory;
 mod nodes;
 mod plan;
 mod position;
+mod store;
 #[cfg(test)]
 mod tests;
 
 pub use memory::NODE_COST;
+pub use store::{Changed, PanelRead, PanelStore, Points};
 
 /// The end of the clock of a run, 2^62 ns, about 146 years *(proposed, cli.md 6.2)*: past it, `LC8007`.
 pub const CLOCK_END: i64 = 1 << 62;
@@ -68,6 +70,9 @@ pub struct Settings {
     pub panel: Vec<PanelSetting>,
     /// A run in real time; deterministic mode without it.
     pub real_time: Option<RealTime>,
+    /// Where the run keeps the panel of its top-level call for whoever watches it while it goes (architecture 13.3); none for a
+    /// run that no one watches.
+    pub store: Option<PanelStore>,
 }
 
 /// What a run in real time is given (spec 8, cli.md 6.2): the pool for the work that blocks, what wakes its scheduler, and the
@@ -149,6 +154,7 @@ impl Default for Settings {
             grace: 5_000_000_000,
             panel: Vec::new(),
             real_time: None,
+            store: None,
         }
     }
 }

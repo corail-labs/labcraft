@@ -1103,7 +1103,7 @@ As in the Craft apps: a **session** and a **registry** of commands (D-18).
   file), then runs it on a thread of `format::STACK_SIZE` and returns its report, or `running` after `wait`; one run at a
   time per session; the last 16 reports are kept. **A caller waits on the run, not in the session**: the runs are an
   `engine::Runs`, shared, which `Session::runs` hands out, and `Runs::execute` answers `run.wait`, `run.status`,
-  `run.abort`, `run.set_element` and `run.trace` without the session, so the MCP server (10.9) answers them while another
+  `run.panel`, `run.abort`, `run.set_element` and `run.trace` without the session, so the MCP server (10.9) answers them while another
   request holds it. A waiter blocks on the condition of the runs; `run.abort`, `run.set_element` and Ctrl-C reach the
   scheduler through `runtime::run::Control`, which also asks the run where it is (`wants_progress`, `progress`), and wake
   it when it waits in real time: the scheduler writes the `running` report, with its clock and its loops, only when someone
@@ -2411,16 +2411,18 @@ The runtime keeps the state of the panel of each call (10.5), and the trace writ
 on. 0.6.0 adds, for the top-level call only (ide.md 3), a **store of the panel** that the window reads while the run
 goes, without the trace:
 
-- **Kept by the run.** For each element: its last value, the time it was set on the clock of the run, how (`program`,
-  `set`, `run.set_element`), and a sequence number that each change takes from one counter of the run; for a `chart`,
-  its history, at most `history:` points, each with its number. The memory is that of one value per element and of the
+- **Kept by the run.** For each element: its last value, as a read of the program sees it, the time it was set on the
+  clock of the run, how (`program`, `set`, `run.set_element`), and a sequence number that each change takes from one
+  counter of the run; for a `chart`, its history, the last values set that hold its `history:` points of each curve,
+  and never more than `history:` values, each with its number. The store is `runtime::run::PanelStore`, which `engine` gives each run and keeps until the next
+  one; the values stay those of the runtime, written in JSON by `runtime::report::panel_answer` when they are read. The memory is that of one value per element and of the
   histories, whatever the rate of the program: a `ui.set` at 10 kHz replaces a value, it queues nothing. It counts in the
   memory of the run (`LC8005`), as the panel already does.
 - **Read by the window**, through `run.panel` and `since` (commands.md 9.9): the elements changed after `since`, each
   once, with its last value, and the points that a `chart` added. A window calls it once per frame, so it receives at
   most one value per element per frame, the last one. The store is behind a lock that the run takes to write a value
-  and a reader to copy what changed; neither waits longer than that copy, and the run never waits for a window that is
-  slow or gone.
+  and a reader to copy what changed, a copy that stops at about what an answer holds; neither waits longer than that copy,
+  and the run never waits for a window that is slow or gone.
 - **Serializable and independent of the host.** What `run.panel` returns is JSON (commands.md 5), whose message names
   an element by a path (`stop_button`, and later `reading.ok` for a part of a composed element), the frame of its call
   and the time of the run: the same for the window of the IDE, an agent, and later another process or a page that
@@ -2430,8 +2432,10 @@ goes, without the trace:
   refusals and its event of the trace. The events of M2 will take the same identity (element, frame, time) for a
   "value changed".
 
-`Running` of `ide`, which follows a run by `run.status` every 0.25 s, also calls `run.panel` once per frame while a view
-`Panel` or the operator window shows the function run; the values on the wires still come from the trace.
+`Running` of `ide` follows a run by `run.status` every 0.25 s; beside it, `ide::panel_values` calls `run.panel` once per
+frame while a view `Panel` or the operator window shows the function run, one call at a time from the `seq` of the last
+answer, and keeps the values after the run ends, until the window starts another; the values on the wires still come
+from the trace.
 
 ### 13.4 The crate `panel`
 

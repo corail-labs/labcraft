@@ -88,6 +88,8 @@ pub struct ValueWriter<'a> {
     /// Whether the top level has its value.
     done: bool,
     written: Written,
+    /// Arrays, strings and `bytes` are written whole, without `$len` and `$head`: only the budget and the depth cut them.
+    whole: bool,
 }
 
 impl<'a> ValueWriter<'a> {
@@ -95,7 +97,13 @@ impl<'a> ValueWriter<'a> {
     /// A budget too small for [`CUT`] still writes it.
     pub fn new(out: &'a mut String, budget: usize) -> Self {
         let start = out.len();
-        Self { out, start, budget, open: Vec::new(), depth: 0, closers: 0, skip: 0, done: false, written: Written::default() }
+        Self { out, start, budget, open: Vec::new(), depth: 0, closers: 0, skip: 0, done: false, written: Written::default(), whole: false }
+    }
+
+    /// A writer that writes arrays, strings and `bytes` whole, as `run.panel` gives the values of a panel, which a widget draws
+    /// (commands.md 9.9): only `budget` and the depth of 64 levels cut a value.
+    pub fn whole(out: &'a mut String, budget: usize) -> Self {
+        Self { whole: true, ..Self::new(out, budget) }
     }
 
     /// Ends the value: what is still open closes, and a value never given is a cut.
@@ -224,7 +232,7 @@ impl<'a> ValueWriter<'a> {
     /// Begins an array of `len` elements, and returns how many of them to give: all of them, the 16 of `$head` past 64,
     /// or none where it was cut.
     pub fn begin_array(&mut self, len: usize) -> usize {
-        let head = len > ARRAY_MAX;
+        let head = !self.whole && len > ARRAY_MAX;
         let text = if head { format!(r#"{{"$len":{len},"$head":["#) } else { "[".to_owned() };
         if !self.begin(Open::Array { first: true, head }, &text) {
             return 0;
@@ -361,6 +369,10 @@ impl<'a> ValueWriter<'a> {
 
     /// A string; past 1,000 code points, `{"$len":…,"$head":"…"}` with the first 1,000.
     pub fn string(&mut self, value: &str) {
+        if self.whole {
+            self.scalar(&quoted(value));
+            return;
+        }
         let len = value.chars().count();
         if len <= TEXT_MAX {
             self.scalar(&quoted(value));
@@ -373,7 +385,7 @@ impl<'a> ValueWriter<'a> {
 
     /// `bytes`, as `{"base64":"…"}`; past 1,000 bytes, `$len` and the first 1,000.
     pub fn bytes(&mut self, value: &[u8]) {
-        if value.len() <= TEXT_MAX {
+        if self.whole || value.len() <= TEXT_MAX {
             self.leaf(&format!(r#"{{"base64":"{}"}}"#, number::base64(value)), 1);
             return;
         }

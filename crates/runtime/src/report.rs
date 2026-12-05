@@ -22,9 +22,9 @@ use labcraft_types::{Interner, Name, TyId};
 use crate::convert::Env;
 use crate::json::{Describe, Json, write_callers};
 use crate::native::{ConsoleLines, HandleInfo, LogEntry};
-use crate::run::{AbortBy, Applied, LoopAt, Native, Progress, Resource, RunEnd, SetBy, Status};
+use crate::run::{AbortBy, Applied, LoopAt, Native, PanelRead, Points, Progress, Resource, RunEnd, SetBy, Status};
 use crate::trace::status_text;
-use crate::value::Handle;
+use crate::value::{Handle, Value};
 
 #[cfg(test)]
 mod tests;
@@ -291,6 +291,114 @@ pub fn panel_entry(of: &ReportOf<'_>, applied: &Applied) -> String {
     let at = if applied.applied { ms(setting.at) } else { "null".to_owned() };
     let _ = write!(out, ",\"at_ms\":{at},\"by\":{},\"applied\":{}}}", quoted(set_by_text(setting.by)), applied.applied);
     out
+}
+
+/// The answer of `run.panel` (commands.md 9.9) for what a read of the store gave: the elements in the order of their changes,
+/// each value whole (decision of the owner, 2026-12-04), within `limit` bytes. When the next element does not fit, the answer
+/// stops before it, says `"more": true`, and its `seq` is that of the last element it gives; the first element is always given,
+/// cut to fit when it is larger than the answer can hold.
+pub fn panel_answer(program: &Program, names: &Interner, run: &str, read: &PanelRead, limit: usize) -> String {
+    let top = program.functions.first();
+    let json = top.map(|top| Json { env: Env { program, names }, viewer: top.library, handles: &crate::json::NoHandles });
+    let mut out = format!("{{\"run\":{},", quoted(run));
+    let head = out.len();
+    out.push_str("\"elements\":[");
+    let mut seq = read.seq;
+    let mut more = false;
+    for (index, changed) in read.elements.iter().enumerate() {
+        let mark = out.len();
+        if index > 0 {
+            out.push(',');
+        }
+        let declared = top.and_then(|top| top.elements.get(changed.element.0 as usize));
+        let name = declared.map_or("", |declared| names.resolve(declared.name));
+        let ty = declared.and_then(|declared| declared.ty).unwrap_or(TyId::ERROR);
+        let _ = write!(out, "{{\"element\":{},\"frame\":{},", quoted(name), read.frame);
+        // What is left for the values, the end of the element and of the answer kept.
+        let room = limit.saturating_sub(out.len() + PANEL_TAIL).max(VALUE_MIN);
+        let write = |out: &mut String, value: Option<&Value>, budget: usize| match (value, json) {
+            (Some(value), Some(json)) => {
+                let mut writer = ValueWriter::whole(out, budget);
+                json.typed(value, ty).write_value(&mut writer);
+                writer.finish().spent
+            }
+            _ => {
+                out.push_str("null");
+                false
+            }
+        };
+        let mut spent = false;
+        match &changed.points {
+            Some(Points { added, from_start, kept }) => {
+                // From the newest: when they do not all fit, the newest that fit are its whole history for the reader, who
+                // draws the last points of a chart; the newest alone is cut when it is larger than the answer.
+                let mut texts: Vec<String> = Vec::new();
+                let mut used = 0usize;
+                for point in added.iter().rev() {
+                    let mut text = String::new();
+                    let cut = write(&mut text, Some(point), room.saturating_sub(used));
+                    if texts.is_empty() && cut {
+                        texts.push(text);
+                        spent = true;
+                        break;
+                    }
+                    if cut || used + text.len() + 1 > room {
+                        spent = true;
+                        break;
+                    }
+                    used += text.len() + 1;
+                    texts.push(text);
+                }
+                let (from_start, kept) = if spent { (true, texts.len()) } else { (*from_start, *kept) };
+                out.push_str("\"points\":[");
+                for (at, text) in texts.iter().rev().enumerate() {
+                    if at > 0 {
+                        out.push(',');
+                    }
+                    out.push_str(text);
+                }
+                let _ = write!(out, "],\"from_start\":{from_start},\"kept\":{kept},");
+            }
+            None => {
+                out.push_str("\"value\":");
+                spent = write(&mut out, changed.value.as_ref(), room);
+                out.push(',');
+            }
+        }
+        let at = changed.at.map_or_else(|| "null".to_owned(), ms);
+        let by = changed.by.map_or_else(|| "null".to_owned(), |by| quoted(panel_by_text(by)));
+        let _ = write!(out, "\"at_ms\":{at},\"by\":{by}}}");
+        if index > 0 && (spent || out.len() + PANEL_TAIL > limit) {
+            out.truncate(mark);
+            more = true;
+            break;
+        }
+        seq = changed.seq;
+        if spent {
+            more = index + 1 < read.elements.len();
+            break;
+        }
+    }
+    // A read that stopped early has more after what it gave, even when all of it fit.
+    more |= read.more && !read.elements.is_empty();
+    if !more {
+        seq = read.seq;
+    }
+    out.push_str("]}");
+    let fields = format!("\"seq\":{seq},\"ended\":{},\"more\":{more},", read.ended);
+    out.insert_str(head, &fields);
+    out
+}
+
+/// What an answer of `run.panel` keeps for the end of an element and its own fields.
+const PANEL_TAIL: usize = 256;
+
+/// How an element was set, as `run.panel` says it: `program` for a `ui.set` (commands.md 9.9).
+fn panel_by_text(by: SetBy) -> &'static str {
+    match by {
+        SetBy::Program => "program",
+        other => set_by_text(other),
+    }
 }
 
 fn set_by_text(by: SetBy) -> &'static str {

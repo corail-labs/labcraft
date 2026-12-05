@@ -1350,3 +1350,5 @@ fn run_set_element_of_false_follows_the_mode_of_the_button() {
     ok(&mut session, "run.set_element", json!({ "element": "stop", "value": true }));
     assert_eq!(ok(&mut session, "run.wait", json!({ "wait": "10 s" }))["status"], "ok");
 }
+
+mod panel;

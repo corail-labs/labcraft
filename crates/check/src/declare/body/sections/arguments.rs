@@ -5,9 +5,9 @@
 
 use std::collections::HashSet;
 
-use labcraft_graph::{Arg, Id, NumeralKind, Operand, PanelItem};
+use labcraft_graph::{Arg, Id, Operand, PanelItem};
 use labcraft_types::panel::{self, Argument, Kind, Takes};
-use labcraft_types::{Code, Edit, Fix, cut_text, integer};
+use labcraft_types::{Code, Edit, Fix, cut_text};
 
 use super::super::read_escapes;
 use super::super::types::format_mistake;
@@ -71,9 +71,7 @@ impl<'a> Sections<'_, 'a> {
     }
 
     fn is_integer_within(&self, value: &Operand, least: i64, most: i64) -> bool {
-        let Operand::Number(_, numeral, None) = value else { return false };
-        let NumeralKind::Int(text) = numeral.kind else { return false };
-        integer::value(numeral.negative, self.names().resolve(text)).is_some_and(|value| (i128::from(least)..=i128::from(most)).contains(&value))
+        crate::integer_written(value, self.names()).and_then(|(negative, digits)| panel::integer_within(negative, digits, least, most)).is_some()
     }
 
     /// An argument that takes one of a few words, as `mode:` of a `button` (`LC5022`): the fix writes the nearest one, or for a value

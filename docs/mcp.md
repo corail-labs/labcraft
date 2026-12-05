@@ -123,7 +123,7 @@ labcraft-cli mcp [--project DIR] [--lib-path DIR]... [--max-report N] [--max-fil
   and `commands_execute`, `commands_batch`, `node_add`, `node_delete`, `constant_add`, `wire_connect`,
   `wire_disconnect`, `input_set_constant`, `value_rename`, `history_undo`, and `view_get_state` when attached
   *(proposed)*: about thirty ([architecture.md](architecture.md), 12.8). Twenty-seven in M1 step 0, twenty-nine from step 4
-  (`input_set_constant` and `value_rename`); `view_get_state` comes with the server attached to the IDE. Headless,
+  (`input_set_constant` and `value_rename`), thirty from step 3 of 0.6.0 (`run_panel`); `view_get_state` comes with the server attached to the IDE. Headless,
   `commands_execute` does not reach a command of the window either (`command.not_enabled`).
 - **The author of every call** is the client, by the `clientInfo.name` it gives at `initialize`: the history signs
   its steps with that name, and an agent undoes only its own ([commands.md](commands.md) 9.5).
@@ -203,7 +203,7 @@ The server reads hostile requests as `check` reads hostile files (scenario 4, fa
   twice is refused at any depth, as in `--args` (cli.md 6.3): `-32700`, as for a line that is not JSON or not
   UTF-8. A batch (a JSON array) is `-32600`. The values of a
   report are cut at 64 levels ([commands.md](commands.md), section 5).
-- **Requests run in order**, except that `ping`, `run_status`, `run_set_element` and `run_abort` answer
+- **Requests run in order**, except that `ping`, `run_status`, `run_panel`, `run_set_element` and `run_abort` answer
   while a `run_start` or a `run_wait` is waiting: an agent can always stop what it started. These never
   wait in the queue. At most 16 other requests wait their turn *(proposed)*; one more gets the JSON-RPC
   error `-32000` ("server busy") at once. Those that wait hold at most the bytes of one request in all,

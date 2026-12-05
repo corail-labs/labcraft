@@ -485,7 +485,7 @@ impl Session {
             "view.get_state" => Ok(crate::view::window::get_state(self)),
             #[cfg(not(target_arch = "wasm32"))]
             "run.start" => self.runs.start(self, author, params, self.keeps_texts, waiter),
-            "run.wait" | "run.status" | "run.abort" | "run.set_element" | "run.trace" => {
+            "run.wait" | "run.status" | "run.panel" | "run.abort" | "run.set_element" | "run.trace" => {
                 let max_nesting = self.config.limits.max_nesting();
                 self.runs.dispatch(&*self.ws, &self.root, command.id, params, max_nesting, waiter)
             }

@@ -382,7 +382,8 @@ impl<'c> Lowering<'c> {
                 }),
             };
             let press = labcraft_check::press_of(item, self.names);
-            elements.push(Element { name: item.name, kind: Some(item.kind), press, ty, default, port, passed: None, origin: item.id });
+            let history = labcraft_check::history_of(item, self.names).and_then(|points| u32::try_from(points).ok());
+            elements.push(Element { name: item.name, kind: Some(item.kind), press, history, ty, default, port, passed: None, origin: item.id });
         }
         // Its element parameters, after the items of its panel: of the type of the parameter, and its default when the function is
         // run directly (10.1).
@@ -394,7 +395,7 @@ impl<'c> Lowering<'c> {
                 None => None,
             };
             let passed = Some(index_u32(place));
-            elements.push(Element { name: param.name, kind: None, press: None, ty, default, port: None, passed, origin: param.id });
+            elements.push(Element { name: param.name, kind: None, press: None, history: None, ty, default, port: None, passed, origin: param.id });
         }
         Ok(elements)
     }

@@ -58,8 +58,9 @@ pub(crate) struct Prepared {
     /// As `run.start` named it, from the folder: `check_voltage`, `dmm_driver.measure`.
     pub function: String,
     pub checked: Checked,
-    pub names: Interner,
-    pub program: Program,
+    /// Shared with the panel of the run, which writes its values with them (`run.panel`).
+    pub names: Arc<Interner>,
+    pub program: Arc<Program>,
     pub inputs: Vec<Value>,
     pub settings: Settings,
     pub natives: Vec<NativeOf>,
@@ -839,8 +840,8 @@ pub(crate) fn prepare(session: &Session, given: &Given, id: &str) -> Result<Read
         id: id.to_owned(),
         function: given.function.clone(),
         checked,
-        names,
-        program,
+        names: Arc::new(names),
+        program: Arc::new(program),
         inputs,
         settings,
         natives,

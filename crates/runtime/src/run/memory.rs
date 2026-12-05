@@ -119,6 +119,17 @@ impl Memory {
         self.hold_counting(value, false)
     }
 
+    /// [`Memory::hold`] for `times` places at once: all of them, or none.
+    pub(crate) fn hold_times(&mut self, value: &Value, times: usize) -> bool {
+        for held in 0..times {
+            if !self.hold(value) {
+                (0..held).for_each(|_| self.release(value));
+                return false;
+            }
+        }
+        true
+    }
+
     /// [`Memory::hold`] for an output of a node, which counts what the node made.
     pub(crate) fn hold_output(&mut self, value: &Value) -> bool {
         self.hold_counting(value, true)

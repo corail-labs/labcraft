@@ -8,8 +8,7 @@
 //! and the last of the points behind each column (architecture 13.4), so a display list has the size of the widget, not of
 //! the history.
 
-use labcraft_types::integer;
-use labcraft_types::panel::{Argument, Takes, kind};
+use labcraft_types::panel::{self, Argument, Takes, kind};
 use serde_json::Value;
 
 use crate::Element;
@@ -121,16 +120,14 @@ fn history_argument() -> Option<(&'static Argument, i64, i64)> {
     }
 }
 
-/// The `history:` of a `chart`: its argument, within the bounds of the table, or the default of the table (spec 10).
+/// The `history:` of a `chart`, as the table of the kinds reads it (spec 10), from its argument as written: an integer of the
+/// language, `100_000` or `0x400` as well as `500`.
 fn history(element: &Element) -> usize {
-    let Some((argument, least, most)) = history_argument() else { return 1 };
-    // As `check` reads it: an integer of the language, `100_000` or `0x400` as well as `500`.
-    let read = |written: &str| {
+    let written = element.argument("history").map(|written| {
         let written = written.trim();
-        let (negative, digits) = written.strip_prefix('-').map_or((false, written), |digits| (true, digits));
-        integer::value(negative, digits).filter(|n| (i128::from(least)..=i128::from(most)).contains(n))
-    };
-    element.argument("history").and_then(read).or_else(|| argument.default.and_then(read)).and_then(|n| usize::try_from(n).ok()).unwrap_or(1)
+        written.strip_prefix('-').map_or((false, written), |digits| (true, digits))
+    });
+    panel::history("chart", written).unwrap_or(1)
 }
 
 /// The elements of an array, none for another value.

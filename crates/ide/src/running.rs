@@ -171,6 +171,11 @@ impl Running {
         }
     }
 
+    /// The id of the run, once the session gave it.
+    pub fn run(&self) -> Option<&str> {
+        self.run.as_deref()
+    }
+
     /// Asks to stop the run.
     pub fn stop(&mut self) {
         self.stop = true;

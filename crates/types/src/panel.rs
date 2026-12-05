@@ -408,6 +408,25 @@ pub fn press(kind_name: &str, mode: Option<&str>) -> Option<Press> {
     Some(mode.and_then(Press::of_word).unwrap_or_default())
 }
 
+/// The integer that an argument which takes [`Takes::Integer`] gives, written as an integer of the language with its sign
+/// (`500`, `100_000`, `0x400`): `None` for another text, or one beyond its bounds, which `check` warns of (`LC5021`, spec 10).
+pub fn integer_within(negative: bool, digits: &str, least: i64, most: i64) -> Option<i64> {
+    crate::integer::value(negative, digits)
+        .filter(|value| (i128::from(least)..=i128::from(most)).contains(value))
+        .and_then(|value| i64::try_from(value).ok())
+}
+
+/// How many points the history of an element of this kind keeps (spec 10): its `history:` when it is written as an integer within
+/// the bounds of the table, given as its sign and its digits, or the default of the table, an argument that is not judged being
+/// drawn as if it were not written; `None` for a kind that keeps no history.
+pub fn history(kind_name: &str, written: Option<(bool, &str)>) -> Option<usize> {
+    let argument = kind(kind_name).filter(|kind| kind.run == Run::History)?.argument(HISTORY.name)?;
+    let Takes::Integer { least, most } = argument.takes else { return None };
+    let read = |(negative, digits): (bool, &str)| integer_within(negative, digits, least, most);
+    let points = written.and_then(read).or_else(|| argument.default.and_then(|default| read((false, default))))?;
+    usize::try_from(points).ok()
+}
+
 fn drawn_size(written: Option<Size>, default: Size, least: Size) -> Size {
     let size = written.unwrap_or(default);
     Size { width: size.width.max(least.width), height: size.height.max(least.height) }

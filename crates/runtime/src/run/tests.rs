@@ -1702,3 +1702,148 @@ fn an_element_passed_from_a_second_place_beside_an_element_of_the_callee() {
     // The callee's own element in its frame (1), then the caller's second element in the frame of the run (0).
     assert_eq!(sets, [(1, 0, 0, SetBy::Program), (0, 1, 0, SetBy::Program)]);
 }
+
+// The store of the panel (architecture 13.3) ---------------------------------------------------------------------------------
+
+/// A loop that sets a `numeric` and a `chart` of 3 points, `n` times, with no wait.
+const SETS: &str = "labcraft 1\n\nuse ui\n\nfn f(n: i32) -> (k: i32) {\n    k = for i in 0..n {\n        shown = ui.set(count, i)\n        drawn = ui.set(trend, i)\n        last i\n    }\n}\n\npanel {\n    indicator count: numeric\n    indicator trend: chart(history: 3)\n}\n";
+
+fn i32_of(value: Option<&Value>) -> i32 {
+    match value {
+        Some(Value::I32(n)) => *n,
+        other => panic!("not an i32: {other:?}"),
+    }
+}
+
+#[test]
+fn a_run_leaves_in_its_store_the_last_value_of_each_element_and_the_history_of_a_chart() {
+    let store = super::PanelStore::default();
+    let settings = Settings { store: Some(store.clone()), ..Settings::default() };
+    let ran = run_with(SETS, vec![Value::I32(1000)], settings, &Arc::default());
+    assert_eq!(ran.end.status, Status::Ok, "{:?}", ran.end.fault);
+    let read = store.read(0, usize::MAX);
+    // By hand: two starting values, then 1,000 iterations of two sets each.
+    assert_eq!(read.seq, 2002);
+    assert!(read.ended);
+    assert_eq!(read.elements.len(), 2, "each element once");
+    let of = |element: u32| read.elements.iter().find(|changed| changed.element == ElementId(element)).unwrap();
+    let count = of(0);
+    assert_eq!((i32_of(count.value.as_ref()), count.by, count.at), (999, Some(SetBy::Program), Some(0)));
+    let trend = of(1);
+    assert_eq!(read.elements.last().map(|changed| changed.seq), Some(2002), "in the order of their changes");
+    let points = trend.points.clone().unwrap_or_default();
+    assert_eq!(points.added.iter().map(|point| i32_of(Some(point))).collect::<Vec<_>>(), [997, 998, 999], "its last 3 points");
+    assert!(points.from_start);
+    assert_eq!(ran.end.held, 0, "what the store holds no longer counts once the run ends");
+}
+
+#[test]
+fn the_memory_of_the_run_does_not_grow_with_the_values_a_chart_is_given() {
+    // Each value set is a new array of 1,000 numbers, some 16 kB: 2,000 of them would pass 1 MiB many times over, while the
+    // history of 500 points keeps one of them.
+    let source = "labcraft 1\n\nuse array\nuse ui\n\nfn f(n: i32) -> (k: i32) {\n    k = for i in 0..n {\n        row, e = array.repeat(i, 1000)\n        drawn = ui.set(trend, row)\n        last i\n    }\n}\n\npanel {\n    indicator trend: chart\n}\n";
+    let store = super::PanelStore::default();
+    let settings = Settings { store: Some(store.clone()), max_memory: 1 << 20, ..Settings::default() };
+    let ran = run_with(source, vec![Value::I32(2000)], settings, &Arc::default());
+    assert_eq!(ran.end.status, Status::Ok, "{:?}", ran.end.fault);
+    assert_eq!(store.read(0, usize::MAX).elements[0].points.clone().unwrap_or_default().kept, 1);
+    assert_eq!(ran.end.held, 0);
+}
+
+#[test]
+fn the_history_of_a_chart_counts_in_the_memory_of_the_run() {
+    // 200 arrays of 1,000 numbers, some 16 kB each: the panel holds the last one, well within 1 MiB; a history of 100,000
+    // points keeps 100 of them, past 1 MiB, so the run that has a store stops with `LC8005`.
+    let source = "labcraft 1\n\nuse array\nuse ui\n\nfn f(n: i32) -> (k: i32) {\n    k = for i in 0..n {\n        row, e = array.repeat(i, 1000)\n        drawn = ui.set(trend, row)\n        last i\n    }\n}\n\npanel {\n    indicator trend: chart(history: 100000)\n}\n";
+    let alone = run_with(source, vec![Value::I32(200)], Settings { max_memory: 1 << 20, ..Settings::default() }, &Arc::default());
+    assert_eq!(alone.end.status, Status::Ok, "{:?}", alone.end.fault);
+    let store = super::PanelStore::default();
+    let settings = Settings { store: Some(store.clone()), max_memory: 1 << 20, ..Settings::default() };
+    let watched = run_with(source, vec![Value::I32(200)], settings, &Arc::default());
+    assert_eq!(watched.fault(), FaultCode::Memory);
+}
+
+#[test]
+fn the_store_shows_a_press_taken_by_a_read() {
+    let source = "labcraft 1\n\nuse ui\n\nfn f() -> (a: bool) {\n    a = ui.get(go)\n}\n\npanel {\n    control go: button(default: true)\n}\n";
+    let store = super::PanelStore::default();
+    let settings = Settings { store: Some(store.clone()), ..Settings::default() };
+    let ran = run_with(source, vec![], settings, &Arc::default());
+    assert_eq!(ran.outputs(), ["true"]);
+    let read = store.read(0, usize::MAX);
+    let go = &read.elements[0];
+    // Pressed when the call starts, then taken by the read (decision of the owner, 2026-12-04).
+    assert_eq!((go.value.clone().map(|value| matches!(value, Value::Bool(false))), go.by, go.at), (Some(true), Some(SetBy::Program), Some(0)));
+}
+
+#[test]
+fn an_element_passed_down_is_set_in_the_store_of_the_top_level_call() {
+    let top = "labcraft 1\n\nfn f() -> (k: i32) {\n    k = put(shown: progress)\n}\n\npanel {\n    indicator progress: numeric\n}\n";
+    let put = "labcraft 1\n\nuse ui\n\nfn put(shown: element i32) -> (k: i32) {\n    seven = 7\n    k = ui.set(shown, seven)\n}\n";
+    let store = super::PanelStore::default();
+    let settings = Settings { store: Some(store.clone()), ..Settings::default() };
+    let ran = run_files(&[("f.lcf", top), ("put.lcf", put)], vec![], settings, &Arc::default());
+    assert_eq!(ran.end.status, Status::Ok, "{:?}", ran.end.fault);
+    let read = store.read(0, usize::MAX);
+    assert_eq!(read.elements.len(), 1, "the panel of the top-level call only");
+    assert_eq!(i32_of(read.elements[0].value.as_ref()), 7);
+}
+
+/// The answer of `run.panel` for a run of [`SETS`], read from `since`, within `limit` bytes.
+fn answer_of(ran: &Ran, store: &super::PanelStore, since: u64, limit: usize) -> serde_json::Value {
+    let text = crate::report::panel_answer(&ran.program, &ran.names, "r1", &store.read(since, usize::MAX), limit);
+    serde_json::from_str(&text).unwrap_or_else(|error| panic!("{error}: {text}"))
+}
+
+#[test]
+fn an_answer_too_large_stops_between_two_elements_and_goes_on_from_there() {
+    let store = super::PanelStore::default();
+    let settings = Settings { store: Some(store.clone()), ..Settings::default() };
+    let ran = run_with(SETS, vec![Value::I32(10)], settings, &Arc::default());
+    let whole = answer_of(&ran, &store, 0, crate::report::RESULT_MAX);
+    // By hand: 2 starting values, then 10 iterations of two sets; the chart, set first each time, comes first.
+    assert_eq!((&whole["seq"], &whole["more"], &whole["ended"]), (&serde_json::json!(22), &serde_json::json!(false), &serde_json::json!(true)));
+    let names = |answer: &serde_json::Value| -> Vec<String> {
+        answer["elements"].as_array().unwrap().iter().map(|element| element["element"].as_str().unwrap().to_owned()).collect()
+    };
+    assert_eq!(names(&whole), ["trend", "count"]);
+    // Room for one element only: the first comes, `more` says the rest, and `seq` is where the next call goes on.
+    let first = answer_of(&ran, &store, 0, 400);
+    assert_eq!((names(&first), &first["more"]), (vec!["trend".to_owned()], &serde_json::json!(true)), "{first}");
+    let next = answer_of(&ran, &store, first["seq"].as_u64().unwrap(), 400);
+    assert_eq!((names(&next), &next["more"], &next["seq"]), (vec!["count".to_owned()], &serde_json::json!(false), &serde_json::json!(22)), "{next}");
+}
+
+#[test]
+fn an_answer_gives_each_value_whole_and_cuts_only_an_element_larger_than_it() {
+    // An array of 100 items, which a report shows as `$len` and `$head`.
+    let source = "labcraft 1\n\nuse array\nuse ui\n\nfn f() -> (k: i32) {\n    row, e = array.repeat(7, 100)\n    drawn = ui.set(trend, row)\n    k = 1\n}\n\npanel {\n    indicator trend: chart\n}\n";
+    let store = super::PanelStore::default();
+    let settings = Settings { store: Some(store.clone()), ..Settings::default() };
+    let ran = run_with(source, vec![], settings, &Arc::default());
+    assert_eq!(ran.end.status, Status::Ok, "{:?}", ran.end.fault);
+    let answer = answer_of(&ran, &store, 0, crate::report::RESULT_MAX);
+    let points = answer["elements"][0]["points"].as_array().unwrap();
+    assert_eq!(points.last().and_then(serde_json::Value::as_array).map(Vec::len), Some(100), "{answer}");
+    // Larger than the answer can hold: alone, and cut to fit.
+    let cut = answer_of(&ran, &store, 0, 300);
+    assert!(cut.to_string().contains("$cut"), "{cut}");
+    assert_eq!(cut["more"], false);
+}
+
+#[test]
+fn a_chart_larger_than_the_answer_gives_its_newest_points_as_its_whole_history() {
+    // Five arrays of 100 items, i then i: some 201 bytes of JSON each. Within 800 bytes, less the 256 the answer keeps for its
+    // end and some 55 for its start, two fit: those of 3 and 4, the newest, which the reader takes as the whole history.
+    let source = "labcraft 1\n\nuse array\nuse ui\n\nfn f() -> (k: i32) {\n    k = for i in 0..5 {\n        row, e = array.repeat(i, 100)\n        drawn = ui.set(trend, row)\n        last i\n    }\n}\n\npanel {\n    indicator trend: chart(history: 500)\n}\n";
+    let store = super::PanelStore::default();
+    let settings = Settings { store: Some(store.clone()), ..Settings::default() };
+    let ran = run_with(source, vec![], settings, &Arc::default());
+    assert_eq!(ran.end.status, Status::Ok, "{:?}", ran.end.fault);
+    let answer = answer_of(&ran, &store, 0, 800);
+    let trend = &answer["elements"][0];
+    let firsts: Vec<_> = trend["points"].as_array().unwrap().iter().map(|point| point[0].clone()).collect();
+    assert_eq!(firsts, [serde_json::json!(3), serde_json::json!(4)], "{answer}");
+    assert_eq!((&trend["from_start"], &trend["kept"], &answer["more"]), (&serde_json::json!(true), &serde_json::json!(2), &serde_json::json!(false)));
+    assert!(!answer.to_string().contains("$cut"), "{answer}");
+}

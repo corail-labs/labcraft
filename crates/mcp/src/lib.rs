@@ -2,7 +2,7 @@
 //! tool per enabled command of the registry, written by hand over `serde_json`, without an async runtime.
 //!
 //! **Two threads.** The caller's thread reads requests, bounded as mcp.md 5 says, and answers at once `initialize`,
-//! `ping`, `tools/list`, and the tools that act on a run without the session (`run_status`, `run_set_element`,
+//! `ping`, `tools/list`, and the tools that act on a run without the session (`run_status`, `run_panel`, `run_set_element`,
 //! `run_abort`), so that an agent can always stop what it started. Every other tool call waits its turn in a queue of 16,
 //! and a worker that holds the session runs them in order. Progress and cancellation are notifications; every message
 //! goes out on the same output, one whole line at a time.

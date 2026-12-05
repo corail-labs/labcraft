@@ -18,8 +18,8 @@ use super::memory::{Memory, NODE_COST};
 use super::plan::Plan;
 use super::position::{Pos, child, compare, root};
 use super::{
-    AbortAt, AbortBy, Applied, CLOCK_END, Control, FaultAt, Live, LoopAt, Observer, Outputs, PanelSetting, Progress, RealTime, Resource, Run, RunEnd,
-    SetBy, Settings, Status,
+    AbortAt, AbortBy, Applied, CLOCK_END, Control, FaultAt, Live, LoopAt, Observer, Outputs, PanelSetting, PanelStore, Progress, RealTime, Resource,
+    Run, RunEnd, SetBy, Settings, Status,
 };
 use crate::convert::{Env, constant, read};
 use crate::fault::{Fault, FaultCode};
@@ -413,6 +413,9 @@ pub(super) struct Machine<'p, 'o> {
     never: Vec<Applied>,
     /// In real time: the pool, what wakes the scheduler, and the time of the start.
     real_time: Option<RealTime>,
+    /// What the store of the panel let go at its last change, given back to the memory of the run: kept to spare a buffer each
+    /// time.
+    gone: Vec<Value>,
     /// The work of the pool that ended, which the scheduler takes when it wakes.
     jobs: Arc<Mutex<Vec<JobDone>>>,
     /// Calls whose work is on the pool.
@@ -515,6 +518,7 @@ impl<'p, 'o> Machine<'p, 'o> {
             applied: Vec::new(),
             never: Vec::new(),
             real_time,
+            gone: Vec::new(),
             jobs: Arc::default(),
             blocked: 0,
             asked_ns: 0,
@@ -566,6 +570,7 @@ impl<'p, 'o> Machine<'p, 'o> {
             return Err(self.halt_at(None, Fault::bug("the inputs of a run, not those of its function")));
         }
         let frame = self.new_frame(top, None, None, 1, &inputs, Vec::new()).map_err(|fault| self.halt_at(None, fault))?;
+        self.start_store(frame).map_err(|fault| self.halt_at(None, fault))?;
         let number = self.frame(frame).map_or(0, |frame| frame.number);
         self.observer.call(self.now, number, None, top, &inputs, &Described(&self.natives));
         self.new_instance(region, inputs, frame, root(), Rc::from([]), None, Parent::Top).map_err(|fault| self.halt_at(None, fault))?;
@@ -1020,6 +1025,7 @@ impl<'p, 'o> Machine<'p, 'o> {
             self.control.applied(tag, None);
             panel.push(Applied { setting: PanelSetting { element, value, at: self.now, by: SetBy::RunSetElement }, applied: false });
         }
+        self.with_store(PanelStore::close);
         RunEnd {
             status,
             outputs,
@@ -1709,11 +1715,19 @@ impl<'p, 'o> Machine<'p, 'o> {
     pub(super) fn element(&mut self, frame: FrameId, element: labcraft_ir::ElementId) -> Result<Value, Fault> {
         let (frame, element) = self.owner(frame, element);
         let taken = self.press(frame, element)?.is_some_and(Press::is_taken_by_a_read);
-        let Some(Some(frame)) = self.frames.get_mut(frame) else { return Err(Fault::bug("a panel of no call")) };
-        let slot = frame.panel.get_mut(element.0 as usize).ok_or_else(|| Fault::bug("an element that its panel has not"))?;
+        let Some(Some(found)) = self.frames.get_mut(frame) else { return Err(Fault::bug("a panel of no call")) };
+        let slot = found.panel.get_mut(element.0 as usize).ok_or_else(|| Fault::bug("an element that its panel has not"))?;
         let value = slot.clone().ok_or_else(|| Fault::bug("an element whose type is not settled, read"))?;
         if taken && matches!(value, Value::Bool(true)) {
             *slot = Some(Value::Bool(false));
+            // The store shows what a read sees: the press taken (decision of the owner, 2026-12-04).
+            if self.store_holds(frame, element) > 0 {
+                if !self.memory.hold(&Value::Bool(false)) {
+                    return Err(memory_fault("a panel element", crate::value::logical_size(&Value::Bool(false))));
+                }
+                let now = self.now;
+                self.with_store(|store, gone| store.take_press(element, now, gone));
+            }
         }
         Ok(value)
     }
@@ -1725,6 +1739,7 @@ impl<'p, 'o> Machine<'p, 'o> {
         // The trace names the element where it lives, in the frame of its call (decision of the owner, 2026-12-04).
         let (frame, element) = self.owner(frame, element);
         let press = self.press(frame, element)?;
+        let holds = self.store_holds(frame, element);
         let now = self.now;
         let Some(Some(found)) = self.frames.get_mut(frame) else { return Err(Fault::bug("a panel of no call")) };
         let number = found.number;
@@ -1743,14 +1758,73 @@ impl<'p, 'o> Machine<'p, 'o> {
             _ => Some(value.clone()),
         };
         if let Some(read) = read {
-            if !self.memory.hold(&read) {
+            // Held by the panel of the call, and by the store that whoever watches the run sees.
+            if !self.memory.hold_times(&read, 1 + holds) {
                 return Err(memory_fault("a panel element", crate::value::logical_size(&read)));
             }
+            let kept = (holds > 0).then(|| read.clone());
             if let Some(old) = slot.replace(read) {
                 self.memory.release(&old);
             }
+            if let Some(kept) = kept {
+                self.with_store(|store, gone| store.set(element, kept, now, by, gone));
+            }
         }
         self.observer.set(now, number, element, &value, by, &Described(&self.natives));
+        Ok(())
+    }
+
+    /// How many places of the store of the panel hold a value set of this element, which the caller holds for them: none for an
+    /// element that the store does not show (not of the top-level call, or a run without a store), one for its value, and one more
+    /// for a `chart`, whose history holds it too.
+    fn store_holds(&self, frame: FrameId, element: labcraft_ir::ElementId) -> usize {
+        if self.settings.store.is_none() {
+            return 0;
+        }
+        let declared = self
+            .frame(frame)
+            .filter(|found| found.parent.is_none())
+            .and_then(|found| self.program.functions.get(found.function.0 as usize))
+            .and_then(|function| function.elements.get(element.0 as usize));
+        declared.map_or(0, |declared| 1 + usize::from(declared.history.is_some()))
+    }
+
+    /// Gives the store of the panel, when the run has one, what `act` does, and gives back to the memory of the run the values the
+    /// store lets go.
+    fn with_store(&mut self, act: impl FnOnce(&PanelStore, &mut Vec<Value>)) {
+        let mut gone = std::mem::take(&mut self.gone);
+        if let Some(store) = &self.settings.store {
+            act(store, &mut gone);
+        }
+        gone.drain(..).for_each(|value| self.memory.release(&value));
+        self.gone = gone;
+    }
+
+    /// The store of the panel, as the top-level call starts: each element with the value it starts with, held for the store, and
+    /// for a `chart` held again for its history.
+    fn start_store(&mut self, frame: FrameId) -> Result<(), Fault> {
+        if self.settings.store.is_none() {
+            return Ok(());
+        }
+        let program = self.program;
+        let Some(found) = self.frame(frame) else { return Ok(()) };
+        let Some(declared) = program.functions.get(found.function.0 as usize) else { return Ok(()) };
+        let (values, number) = (found.panel.clone(), found.number);
+        let mut elements = Vec::with_capacity(values.len());
+        for (value, element) in values.into_iter().zip(&declared.elements) {
+            let keeps = element.history.and_then(|points| usize::try_from(points).ok());
+            if let Some(value) = &value
+                && !self.memory.hold_times(value, 1 + usize::from(keeps.is_some()))
+            {
+                // What it held for the elements before goes back.
+                for (held, keeps) in elements.iter().filter_map(|(held, keeps): &(Option<Value>, Option<usize>)| Some((held.as_ref()?, keeps))) {
+                    (0..1 + usize::from(keeps.is_some())).for_each(|_| self.memory.release(held));
+                }
+                return Err(memory_fault("the panel of a call", crate::value::logical_size(value)));
+            }
+            elements.push((value, keeps));
+        }
+        self.with_store(|store, gone| store.start(number, elements, gone));
         Ok(())
     }
 

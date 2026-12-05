@@ -189,3 +189,24 @@ fn places_do_not_overflow() {
     let entries = [Entry { kind: "numeric", at: Some((0, i64::MAX - 1)), size: None }, Entry { kind: "numeric", at: None, size: None }];
     assert_eq!(places(&entries), [rect(0, i64::MAX - 1, 144, 48), rect(0, i64::MAX, 144, 48)]);
 }
+
+#[test]
+fn a_chart_keeps_the_history_written_within_its_bounds_or_500() {
+    assert_eq!(history("chart", None), Some(500));
+    assert_eq!(history("chart", Some((false, "20"))), Some(20));
+    assert_eq!(history("chart", Some((false, "100_000"))), Some(100_000));
+    assert_eq!(history("chart", Some((false, "0x10"))), Some(16));
+    // Beyond its bounds, or not an integer: drawn as if it were not written (spec 10, `LC5021`).
+    assert_eq!(history("chart", Some((false, "0"))), Some(500));
+    assert_eq!(history("chart", Some((false, "100001"))), Some(500));
+    assert_eq!(history("chart", Some((true, "5"))), Some(500));
+    assert_eq!(history("chart", Some((false, "five"))), Some(500));
+}
+
+#[test]
+fn only_a_chart_keeps_a_history() {
+    for other in ["numeric", "button", "graph", "led"] {
+        assert_eq!(history(other, Some((false, "20"))), None, "{other}");
+    }
+    assert_eq!(history("gauge", None), None, "a kind the table does not hold");
+}

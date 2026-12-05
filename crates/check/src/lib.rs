@@ -345,6 +345,20 @@ pub fn press_of(item: &PanelItem, names: &Interner) -> Option<Press> {
     labcraft_types::panel::press(names.resolve(item.kind), word)
 }
 
+/// How many points the history of an element keeps, from its first `history:` (spec 10); `None` for a kind that keeps none. A
+/// `history:` that is no integer within its bounds, which `check` warns of (`LC5021`), reads as the default.
+pub fn history_of(item: &PanelItem, names: &Interner) -> Option<usize> {
+    let written = first_argument(item, "history", names).and_then(|value| integer_written(value, names));
+    labcraft_types::panel::history(names.resolve(item.kind), written)
+}
+
+/// An integer written without a unit, as its sign and its digits; `None` for anything else.
+pub(crate) fn integer_written<'n>(value: &Operand, names: &'n Interner) -> Option<(bool, &'n str)> {
+    let Operand::Number(_, numeral, None) = value else { return None };
+    let labcraft_graph::NumeralKind::Int(text) = numeral.kind else { return None };
+    Some((numeral.negative, names.resolve(text)))
+}
+
 /// The first argument of this name of a panel element, which is the one that counts (spec 10).
 pub(crate) fn first_argument<'i>(item: &'i PanelItem, name: &str, names: &Interner) -> Option<&'i Operand> {
     item.args.iter().flatten().find_map(|arg| match arg {

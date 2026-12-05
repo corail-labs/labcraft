@@ -238,6 +238,7 @@ fn the_tools_are_the_direct_commands_enabled_without_the_viewer() {
             "run_start",
             "run_wait",
             "run_status",
+            "run_panel",
             "run_set_element",
             "run_abort",
             "run_trace",

@@ -165,6 +165,8 @@ pub struct Element {
     pub kind: Option<Name>,
     /// How a `button` reads a press, from its `mode:` (spec 10); `None` for another kind.
     pub press: Option<Press>,
+    /// How many points a `chart` keeps of the values set, from its `history:` (spec 10); `None` for another kind.
+    pub history: Option<u32>,
     /// As `check` settled it: `None` for an element that no node reads or writes, and that nothing else gives a type.
     pub ty: Option<TyId>,
     /// That of its input, which a required input does not have; its `default:`; or the default of its type (spec 7.2, 10).

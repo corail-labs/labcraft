@@ -68,7 +68,8 @@ pub enum Body { Region(Region), Native { library: LibraryId, function: Name, run
   `extern.unavailable` on `err` in M0; `skip` is what a call of it does with an error (section 5), in the places of its
   own inputs, which a `core.call` of it applies.
 - **An element** has its name, its kind (`switch`, `button`, `numeric`…), for a `button` how it reads a press (its
-  `mode:`, `latched` when none is written), its type as `check` settled it, its default value, and the input or the
+  `mode:`, `latched` when none is written), for a `chart` how many points its history keeps (its `history:`, 500 when
+  none is written), its type as `check` settled it, its default value, and the input or the
   output it is the element of, if any. An element that no node reads or writes, and
   that nothing else gives a type, has none, and no default. It belongs to its call: each call of the
   function has its own state of it (spec 8.2, 10), which the runtime keeps, not the IR.

@@ -66,6 +66,7 @@ pub mod host;
 mod insert;
 pub mod keys;
 pub mod pane;
+pub mod panel_values;
 pub mod panels;
 mod pill;
 mod running;
@@ -438,6 +439,10 @@ pub struct Ide {
     types: Option<types::TypeList>,
     /// The run the window started, followed to its end (decisions of the owner, 2026-11-16).
     running: Option<running::Running>,
+    /// The values of the panel of the last run the window started, kept until it starts another (architecture 13.3).
+    panel_values: Option<panel_values::PanelValues>,
+    /// A view of the panel showed the run at the last frame: its values are read at this one.
+    panel_values_wanted: bool,
     /// The time of the frame, on the clock of egui.
     now: f64,
     /// The loader of the SVG files of the icons is installed on the context that draws the window.
@@ -568,6 +573,8 @@ impl Ide {
             types: None,
             selecting: Vec::new(),
             running: None,
+            panel_values: None,
+            panel_values_wanted: false,
             run_tab: RunTab::default(),
             now: 0.0,
             loaders: false,
@@ -954,6 +961,7 @@ impl Ide {
             self.follow_texts(host, &view, ui.ctx());
             self.take_clips(ui.ctx(), host);
             self.follow_run(host, ui.ctx());
+            self.follow_panel_values(host, ui.ctx());
             self.sync_tabs(ui.ctx(), &view);
             self.sync_order(host, &view);
             self.take_drawing(&view);
@@ -1512,6 +1520,32 @@ impl Ide {
                 self.say(format!("Run {function}: {message}"));
             }
         }
+    }
+
+    /// Reads the values of the panel of the run the window started, once a frame while a view of its panel shows it (`run.panel`,
+    /// architecture 13.3): a run that has its id takes the place of the last one.
+    fn follow_panel_values(&mut self, host: &dyn Host, ctx: &egui::Context) {
+        if let Some(running) = &self.running
+            && let Some(run) = running.run()
+            && self.panel_values.as_ref().is_none_or(|values| values.run != run)
+        {
+            self.panel_values = Some(panel_values::PanelValues::new(&running.function, run));
+        }
+        let Some(values) = &mut self.panel_values else { return };
+        if std::mem::take(&mut self.panel_values_wanted) && !values.ended() {
+            values.follow(host);
+            ctx.request_repaint();
+        }
+    }
+
+    /// The values of the panel of the last run the window started of `function`, as `run.panel` gave them so far.
+    pub fn panel_values(&self, function: &str) -> Option<&panel_values::PanelValues> {
+        self.panel_values.as_ref().filter(|values| values.function == function)
+    }
+
+    /// A view of the panel shows the run of the window at this frame: its values are read at the next one.
+    pub fn want_panel_values(&mut self) {
+        self.panel_values_wanted = true;
     }
 
     /// The lines of the run of `function` that the window started, going or ended, for the tab `Console` of `Run` (ide.md 4): a run

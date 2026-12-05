@@ -82,7 +82,11 @@ impl<'p> Printer<'p> {
                 Some(PortOf::Output(output)) => format!(" (output {output})"),
                 None => String::new(),
             };
-            let press = element.press.map_or_else(String::new, |press| format!("(mode: {})", press.word()));
+            let press = match (element.press, element.history) {
+                (Some(press), _) => format!("(mode: {})", press.word()),
+                (None, Some(points)) => format!("(history: {points})"),
+                (None, None) => String::new(),
+            };
             let kind = element.kind.map_or_else(|| "element".to_owned(), |kind| self.name(kind).to_owned());
             let passed = element.passed.map_or_else(String::new, |place| format!(" (passed {place})"));
             let _ = writeln!(out, "  element {}: {kind}{press} {ty}{default}{port}{passed}", self.name(element.name));

@@ -25,7 +25,9 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 
-use labcraft_runtime::run::{AbortBy, Pool, Wake};
+use labcraft_ir::Program;
+use labcraft_runtime::run::{AbortBy, PanelStore, Pool, Wake};
+use labcraft_types::Interner;
 use serde_json::{Value as Json, json};
 
 pub use prepare::{CommandLine, Outside};
@@ -112,6 +114,17 @@ struct State {
     ended: VecDeque<Ended>,
     /// The run whose trace is the last of its file, by the file from the root.
     traces: HashMap<String, String>,
+    /// The panel of the last run that ran, kept until the next run (commands.md 9.9).
+    panel: Option<Shown>,
+}
+
+/// The panel of a run, as `run.panel` reads it: its store, and what writes its values.
+#[derive(Clone)]
+struct Shown {
+    run: String,
+    store: PanelStore,
+    program: Arc<Program>,
+    names: Arc<Interner>,
 }
 
 /// What names the `.partial` of a run: its process and its session (commands.md 8).
@@ -351,7 +364,7 @@ fn trace_name(mode: prepare::TraceMode) -> &'static str {
 }
 
 impl Runs {
-    /// The commands of runs that need no session: `run.wait`, `run.status`, `run.abort`, `run.set_element` and `run.trace`, judged against
+    /// The commands of runs that need no session: `run.wait`, `run.status`, `run.panel`, `run.abort`, `run.set_element` and `run.trace`, judged against
     /// the registry and bounded as [`Session::execute`] bounds a result. `run.trace` reads through the workspace.
     pub fn execute(&self, ws: &dyn crate::workspace::Workspace, root: &std::path::Path, id: &str, params: &Json) -> Result<Json, CommandError> {
         self.execute_waiting(ws, root, id, params, &Patient)
@@ -367,8 +380,8 @@ impl Runs {
         params: &Json,
         waiter: &dyn Waiter,
     ) -> Result<Json, CommandError> {
-        let Some(command) =
-            registry::command(id).filter(|command| matches!(command.id, "run.wait" | "run.status" | "run.abort" | "run.trace" | "run.set_element"))
+        let Some(command) = registry::command(id)
+            .filter(|command| matches!(command.id, "run.wait" | "run.status" | "run.panel" | "run.abort" | "run.trace" | "run.set_element"))
         else {
             return Err(CommandError::new("command.unknown", format!("`{id}` is not a command of runs that answers without the session")));
         };
@@ -401,6 +414,7 @@ impl Runs {
         match id {
             "run.wait" => self.wait(run, wait_param(params, max_nesting)?, waiter),
             "run.status" => self.status(run),
+            "run.panel" => self.panel(run, params.u64("since").unwrap_or(0)),
             "run.abort" => self.abort(run),
             "run.set_element" => self.set_element(run, params),
             "run.trace" => read::trace(self, ws, root, params),
@@ -513,6 +527,27 @@ impl Runs {
                 }
             }
         }
+    }
+
+    /// The elements of the panel of a run that changed after `since` (commands.md 9.9): a copy of its store, written outside its
+    /// lock, so that the run never waits for it. A run still judged has no panel yet, and gives none.
+    fn panel(&self, id: Option<&str>, since: u64) -> Result<Json, CommandError> {
+        let state = self.shared.lock();
+        let going = state.going.as_ref().map(|going| going.id.clone());
+        let Some(run) = id.map(str::to_owned).or_else(|| going.clone()).or_else(|| state.panel.as_ref().map(|shown| shown.run.clone())) else {
+            return Err(unknown("this session has run nothing yet"));
+        };
+        let shown = state.panel.clone().filter(|shown| shown.run == run);
+        drop(state);
+        let Some(shown) = shown else {
+            if going.as_deref() == Some(run.as_str()) {
+                return Ok(json!({ "run": run, "seq": since, "ended": false, "more": false, "elements": [] }));
+            }
+            return Err(unknown(format!("the panel of `{run}` is not kept: a session keeps the panel of its last run, until the next one")));
+        };
+        let read = shown.store.read(since, labcraft_runtime::report::RESULT_MAX);
+        let answer = labcraft_runtime::report::panel_answer(&shown.program, &shown.names, &shown.run, &read, labcraft_runtime::report::RESULT_MAX);
+        serde_json::from_str(&answer).map_err(|error| CommandError::internal(format!("the answer of `run.panel` is not JSON: {error}")))
     }
 
     /// Sets a panel element of the run going, in real time (commands.md 6.4): the run judges it as `set` is judged, applies it
@@ -676,14 +711,21 @@ impl Runs {
                 return Err(error);
             }
         };
-        let prepared = match ready {
+        let mut prepared = match ready {
             Ready::Refused(report) => {
-                self.shared.lock().end(&going, Finished { report: report.clone(), texts: Vec::new(), trace_file: None }, trace);
+                let mut state = self.shared.lock();
+                state.panel = None;
+                state.end(&going, Finished { report: report.clone(), texts: Vec::new(), trace_file: None }, trace);
+                drop(state);
                 self.shared.changed.notify_all();
                 return Ok(report);
             }
             Ready::Run(prepared) => prepared,
         };
+        let store = PanelStore::default();
+        prepared.settings.store = Some(store.clone());
+        let shown = Shown { run: going.id.clone(), store: store.clone(), program: Arc::clone(&prepared.program), names: Arc::clone(&prepared.names) };
+        self.shared.lock().panel = Some(shown);
         let tag = Tag { process: session.config.process, session: self.shared.session };
         *going.partial.lock().unwrap_or_else(PoisonError::into_inner) = Some(task::partial_of(&prepared.trace_file, tag, &going.id));
         let ws = Arc::clone(&session.ws);
@@ -694,6 +736,8 @@ impl Runs {
         let work = move || {
             let pool = &shared.pool;
             let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| execute(*prepared, &ws, &root, &*clock, &*running, tag, pool)));
+            // A run that a bug of the runtime ended has not said so to its store.
+            store.end();
             let finished = outcome.unwrap_or_else(|_| Finished {
                 texts: Vec::new(),
                 report: json!({
@@ -710,7 +754,10 @@ impl Runs {
         };
         let spawned = std::thread::Builder::new().name(format!("run {}", going.id)).stack_size(labcraft_format::STACK_SIZE).spawn(work);
         if let Err(error) = spawned {
-            self.shared.lock().going = None;
+            let mut state = self.shared.lock();
+            state.going = None;
+            state.panel = None;
+            drop(state);
             self.shared.changed.notify_all();
             return Err(CommandError::internal(format!("the thread of the run could not start: {error}")));
         }
