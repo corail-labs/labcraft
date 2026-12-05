@@ -1748,6 +1748,22 @@ pub(super) fn catalog() -> Vec<Command> {
             WINDOW_ERRORS,
         ),
         window(
+            "view.operator_window",
+            "Operator Window",
+            "Open the operator window of a function: its panel alone, with Run and Abort",
+            "Opens the operator window of the function, by default the one of the tab shown: its panel alone, live, with `Run` and `Abort`, and no editing; on the web, a floating panel. A window of the run, not of a tab: no tab opens, moves or closes. One per project: a call shows the function asked in it. Returns `{ \"function\" }`.",
+            object(&[("function", string("The function, named from the root; by default the one of the tab shown."))], &[]),
+            WINDOW_ERRORS,
+        ),
+        window(
+            "view.close_operator_window",
+            "Close Operator Window",
+            "Close the operator window",
+            "Closes the operator window; no tab closes and no run stops. Returns `{ \"function\" }`, the function it showed, or `null` when none was open.",
+            object(&[], &[]),
+            WINDOW_ERRORS,
+        ),
+        window(
             "view.toggle_panel",
             "Toggle Panel",
             "Show or hide a panel of the window",

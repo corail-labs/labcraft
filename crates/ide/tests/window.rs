@@ -2829,11 +2829,22 @@ fn the_panel_of_a_run_that_ends_at_once_shows_its_values() {
     steps(&mut harness, 6);
     assert_eq!(spoken(&harness, "shown").as_deref(), Some("0.00"));
     harness.key_press(Key::F5);
-    steps(&mut harness, 30);
+    // The answer of `run.start` is the end of the run or, when the run has not ended yet, `running`, and then the window
+    // asks `run.status` every 0.25 s of its clock (#556): either way the panel reads its values. Step until it shows them,
+    // with a bound of about 3 s, as the test above, in place of a fixed number of frames.
+    let mut shown = None;
+    for _ in 0..300 {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        steps(&mut harness, 1);
+        shown = spoken(&harness, "shown").filter(|value| value == "42.50");
+        if shown.is_some() {
+            break;
+        }
+    }
     let sent = harness.state().host.sent.borrow().clone();
     let start = sent.iter().find(|(id, _)| id == "run.start").map(|(_, params)| params.clone()).expect("run.start");
     assert!(start.get("mode").is_none(), "a function that reads no element runs as before: {start}");
-    assert_eq!(spoken(&harness, "shown").as_deref(), Some("42.50"));
+    assert_eq!(shown.as_deref(), Some("42.50"), "the panel shows the value of the run");
 }
 
 /// Two free elements, placed automatically one under the other (spec 11.5): `x` at (0, 0), `y` 8 under it at (0, 56).
@@ -3043,4 +3054,149 @@ fn a_kind_dragged_from_the_palette_adds_an_element_named_in_place() {
         steps(&mut harness, 3);
     }
     assert_eq!(text_of(&harness, "/p/panelled.lcf"), PANELLED);
+}
+
+/// A soak test: its input `volts` has no default and an element; it counts by `volts` until its `stop` is pressed.
+const SOAK: &str = "labcraft 1
+
+use core
+use ui
+
+fn soak(volts: f64) -> (n: f64) {
+    n = loop carry i = 0.0 {
+        m = core.add(i, volts)
+        shown = ui.set(count, m)
+        halt = ui.get(stop, after: shown)
+        next i = m
+        until halt
+    }
+}
+
+panel {
+    control volts: numeric
+    control gain: numeric(default: 1.0)
+    control stop: button
+    indicator count: numeric
+}
+";
+
+/// The status of the last run of the session, once it is no longer running; none after 3 s.
+fn ended(harness: &mut Harness<'_, State>) -> Option<String> {
+    for _ in 0..300 {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        steps(harness, 1);
+        let status = harness.state().host.session.borrow_mut().execute("run.status", &json!({})).ok()?;
+        if status["status"] != "running" {
+            return status["status"].as_str().map(str::to_owned);
+        }
+    }
+    None
+}
+
+/// The `run.start` sent last.
+fn last_start(harness: &Harness<'_, State>) -> Value {
+    let sent = harness.state().host.sent.borrow().clone();
+    sent.iter().rev().find(|(id, _)| id == "run.start").map(|(_, params)| params.clone()).expect("run.start")
+}
+
+/// Scenario 1 of 0.6.0 and ide.md 9: the operator window opens with the project that names it; `Run` waits for the input with
+/// no default; its control gives the argument, and the run goes in real time; Stop ends it `ok`; `Run` again runs with the
+/// same settings; `Abort` ends a run `aborted`. Closing the window asks the session, and closes no tab.
+#[test]
+#[expect(clippy::disallowed_methods, reason = "a native test, never built for WASM, where the clock traps")]
+fn the_operator_window_runs_the_test_from_its_panel() {
+    let fake = fake_on(
+        &[("/p/soak.lcf", SOAK), ("/p/.labcraft/config.toml", "[panel]\noperator_window = \"soak\"\n")],
+        Arc::new(Real(std::time::Instant::now())),
+    );
+    // The setting is read when the session opens its folder: opened again, as the window does when it starts.
+    fake.session.borrow_mut().execute("view.open", &json!({ "folder": "." })).unwrap();
+    let mut harness = harness(fake);
+    steps(&mut harness, 6);
+    assert!(harness.query_by_label_contains("soak: operator").is_some(), "the window opens with the project");
+    assert!(harness.query_by_label_contains("Run: set `volts` first").is_some(), "Run waits for `volts`");
+    shot(&mut harness, "operator-waiting");
+    let tabs = harness.state().host.session.borrow().view().opened.clone();
+    // The operator sets `volts`, then runs.
+    harness.get_by_label("volts").focus();
+    steps(&mut harness, 2);
+    harness.get_by_label("volts").type_text("2");
+    steps(&mut harness, 2);
+    harness.key_press(Key::Enter);
+    steps(&mut harness, 2);
+    assert!(harness.query_by_label_contains("Run: set `volts` first").is_none(), "set, `volts` no longer greys Run");
+    harness.state().host.sent.borrow_mut().clear();
+    harness.get_by_label("Run soak").click();
+    steps(&mut harness, 2);
+    let start = last_start(&harness);
+    assert_eq!((&start["function"], &start["args"]["volts"], &start["mode"]), (&json!("soak"), &json!(2), &json!("real_time")), "{start}");
+    // The values of the run show while it goes; Stop ends it, `ok`.
+    let mut counted = None;
+    for _ in 0..300 {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        steps(&mut harness, 1);
+        counted = spoken(&harness, "count").filter(|count| count != "0");
+        if counted.is_some() {
+            break;
+        }
+    }
+    assert!(counted.is_some(), "the values of the run are shown");
+    // Set while the run goes: `run.set_element` (scenario 1, point 3).
+    harness.get_by_label("gain").focus();
+    steps(&mut harness, 2);
+    harness.key_press(Key::End);
+    for _ in 0..6 {
+        harness.key_press(Key::Backspace);
+    }
+    harness.get_by_label("gain").type_text("5");
+    harness.key_press(Key::Enter);
+    for _ in 0..30 {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        steps(&mut harness, 1);
+    }
+    harness.get_by_label("stop").click();
+    steps(&mut harness, 2);
+    assert_eq!(ended(&mut harness).as_deref(), Some("ok"), "Stop ends the run cleanly");
+    steps(&mut harness, 30);
+    // A check drops the values of the run: each control keeps its last value (decision 80).
+    let checks = harness.state().host.session.borrow().view().checks;
+    harness
+        .state()
+        .host
+        .session
+        .borrow_mut()
+        .execute(
+            "file.write",
+            &json!({ "path": "other.lcf", "text": "labcraft 1
+" }),
+        )
+        .unwrap();
+    // Asked again while it is open: the folder is checked again, and the window comes to the front.
+    let raised = harness.state().host.session.borrow().view().operator.as_ref().map(|operator| operator.raised);
+    harness.state().host.session.borrow_mut().execute("view.operator_window", &json!({ "function": "soak" })).unwrap();
+    let view = harness.state().host.session.borrow().view().clone();
+    assert!(view.checks > checks, "checked again");
+    assert_eq!(view.operator.as_ref().map(|operator| operator.raised), raised.map(|raised| raised + 1));
+    steps(&mut harness, 6);
+    // Run again: the same settings, without a question.
+    harness.get_by_label("Run soak").click();
+    steps(&mut harness, 2);
+    let start = last_start(&harness);
+    assert_eq!(start["args"]["volts"].as_f64(), Some(2.0), "the value the run kept, as it writes it");
+    let gain = start["set"].as_array().and_then(|set| set.iter().find(|set| set["element"] == "gain")).map(|set| set["value"].clone());
+    assert_eq!(gain.as_ref().and_then(Value::as_f64), Some(5.0), "the last value of the run, at 0 s: {start}");
+    for _ in 0..30 {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        steps(&mut harness, 1);
+    }
+    harness.get_by_label("Abort the run of soak").click();
+    steps(&mut harness, 2);
+    assert_eq!(ended(&mut harness).as_deref(), Some("aborted"), "Abort is `run.abort`");
+    steps(&mut harness, 30);
+    shot(&mut harness, "operator");
+    // Closed by the session: the window goes, and no tab closes.
+    harness.state().host.session.borrow_mut().execute("view.close_operator_window", &json!({})).unwrap();
+    steps(&mut harness, 6);
+    assert!(harness.query_by_label_contains("soak: operator").is_none());
+    assert_eq!(harness.state().host.session.borrow().view().opened, tabs);
 }

@@ -1550,7 +1550,7 @@ fn the_commands_of_the_window_keep_the_tabs_their_views_and_the_selection() {
     assert_eq!(
         state,
         json!({ "workspace": "edit", "windows": [{ "tabs": [{ "kind": "function", "function": "b", "file": "b.lcf", "view": "diagram", "split": null }],
-                "shown": 0, "selection": { "nodes": [], "wires": [], "terminals": [], "elements": [] }, "zoom": null }], "gesture": null, "truncated": false })
+                "shown": 0, "selection": { "nodes": [], "wires": [], "terminals": [], "elements": [] }, "zoom": null }], "operator": null, "gesture": null, "truncated": false })
     );
     // A preview takes the place of the preview before it; shown without `preview`, it stays.
     ok(&mut session, "view.show_function", json!({ "function": "c", "preview": true }));
@@ -2071,4 +2071,61 @@ fn the_view_panel_shows_the_starting_values_and_the_list_says_who_reads_live() {
     );
     let live: Vec<(&str, bool)> = session.view().functions.iter().map(|listed| (listed.function.as_str(), listed.live)).collect();
     assert_eq!(live, [("a", true), ("b", false)], "`a` reads `gain`, which is no input; `b` reads its input at the start");
+}
+
+/// The operator window (ide.md 9, commands.md 9.9): one per project, of a function whatever its tabs, with its panel at its
+/// starting values; it opens with the project that names it, follows a rename, and closes when its function goes, as a
+/// detached window does. Closing it closes no tab.
+#[test]
+fn the_operator_window_is_of_the_run_and_not_of_a_tab() {
+    let memory = Arc::new(Memory::new());
+    memory.put("/p/a.lcf", "labcraft 1\n\nfn a(limit: f64 = 2.0) -> (y: f64) {\n    y = limit\n}\n\npanel {\n    control limit: numeric\n}\n");
+    memory.put("/p/b.lcf", "labcraft 1\n\nfn b(x: f64) -> (y: f64) {\n    y = x\n}\n");
+    memory.put("/p/.labcraft/config.toml", "[panel]\noperator_window = \"a\"\n");
+    let mut session = session_on(memory.clone());
+    session.with_window();
+    ok(&mut session, "view.open", json!({ "folder": "." }));
+    // The project names `a`: its window opens with it, with its panel, and no tab of `a` opens for it.
+    let operator = session.view().operator.clone().unwrap();
+    let elements: Vec<(String, Option<Value>)> =
+        operator.panel.iter().flat_map(|panel| panel.iter()).map(|element| (element.name.clone(), element.value.clone())).collect();
+    assert_eq!((operator.function.as_str(), elements), ("a", vec![("limit".to_owned(), Some(json!(2.0)))]));
+    let listed =
+        session.view().functions.iter().map(|listed| (listed.function.clone(), listed.inputs.clone(), listed.needs.clone())).collect::<Vec<_>>();
+    assert_eq!(listed, [("a".to_owned(), vec!["limit".to_owned()], vec![]), ("b".to_owned(), vec!["x".to_owned()], vec!["x".to_owned()])]);
+    assert_eq!(ok(&mut session, "view.get_state", json!({}))["operator"], "a");
+    // One per project: another function takes its place; by default, the function of the tab shown.
+    ok(&mut session, "view.show_function", json!({ "function": "b" }));
+    let opened = session.view().opened.clone();
+    assert_eq!(ok(&mut session, "view.operator_window", json!({})), json!({ "function": "b" }));
+    assert_eq!(session.view().operator.as_ref().map(|operator| operator.function.as_str()), Some("b"));
+    assert_eq!(session.view().opened, opened, "no tab opens or closes");
+    assert_eq!(error(&mut session, "view.operator_window", json!({ "function": "nowhere" })).code, "params.invalid");
+    // Closing it closes no tab; closed, it says so.
+    assert_eq!(ok(&mut session, "view.close_operator_window", json!({})), json!({ "function": "b" }));
+    assert_eq!((session.view().operator.clone(), session.view().opened.clone()), (None, opened));
+    assert_eq!(ok(&mut session, "view.close_operator_window", json!({})), json!({ "function": null }));
+    assert_eq!(ok(&mut session, "view.get_state", json!({}))["operator"], Value::Null);
+    // Only a project holds the key: the user's settings never give it, and `settings.set` refuses it there.
+    let mut user = serde_json::Map::new();
+    user.insert("panel.operator_window".to_owned(), json!("b"));
+    session.set_user_settings(&user);
+    assert!(session.settings.stores.user.is_empty(), "not a key of the user");
+    let refused = error(&mut session, "settings.set", json!({ "key": "panel.operator_window", "value": "b" }));
+    assert_eq!((refused.code, refused.parameter.as_deref()), ("params.invalid", Some("scope")));
+    // A file changed: its panel is worked out again; a file that no longer draws leaves the window without a panel.
+    ok(&mut session, "view.operator_window", json!({ "function": "a" }));
+    let before = session.view().operator.as_ref().map(|operator| operator.generation);
+    memory.put("/p/a.lcf", "labcraft 1\n\nfn a(limit: f64 = 3.0) -> (y: f64) {\n    y = limit\n}\n\npanel {\n    control limit: numeric\n}\n");
+    session.files_changed();
+    let operator = session.view().operator.clone().unwrap();
+    assert!(Some(operator.generation) != before);
+    assert_eq!(operator.panel.as_ref().and_then(|panel| panel[0].value.clone()), Some(json!(3.0)));
+    memory.put("/p/a.lcf", "labcraft 1\n\nfn a(limit: f64 = 3.0) -> (y: f64) {\n    y = \n}\n");
+    session.files_changed();
+    assert_eq!(session.view().operator.as_ref().map(|operator| (operator.function.as_str(), operator.panel.is_none())), Some(("a", true)));
+    // Its function gone, it closes.
+    memory.remove_file(Path::new("/p/a.lcf")).unwrap();
+    session.files_changed();
+    assert_eq!(session.view().operator, None);
 }

@@ -123,6 +123,20 @@ pub struct Seen {
     pub tabs: Vec<(String, String, Option<String>)>,
     pub preview: Option<Opened>,
     pub workspace: String,
+    /// The operator window, when it is open (ide.md 9): on the page, a floating panel, with `Run` greyed.
+    pub operator: Option<SeenOperator>,
+}
+
+/// The operator window: `engine::view::Operator`, its panel at its starting values.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SeenOperator {
+    pub function: String,
+    /// Given only with a new `generation`, as a drawing goes only when it changes: else the page keeps the panel it has.
+    pub panel: Option<Vec<labcraft_diagram::panel::Element>>,
+    /// Whether `panel` is given.
+    pub with_panel: bool,
+    pub generation: u64,
+    pub raised: u64,
 }
 
 /// What one window shows: `engine::view::Shown`, without the drawing, the trace and the values.

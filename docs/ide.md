@@ -136,7 +136,8 @@ a **marker**, a bar in the accent colour on the left of its row, and `Reset` bes
 that store; a key at its default shows neither. The bar says on hover where the value comes from, `User` or `Project`,
 and in `User` that the project hides it. Beside its control, in `User` a key that the project holds says the project’s
 value, which is in force (“Project: Stay”), and in `Project` a key that only the user holds says “From your settings”.
-In `Project`, a key that a project may not hold is greyed, with “User only” on hover. `Library colors` lists the
+In `Project`, a key that a project may not hold is greyed, with “User only” on hover; in `User`, a key that only a project
+holds (`Operator window`) is greyed, with “Project only”. `Library colors` lists the
 libraries that the project can call (those of `Palette`), each with the colour the user picked, with `Reset`, or “From
 the code” until they pick one. A change applies at once, by `settings.set`;
 `Close` or Escape closes the dialog. The menu items that toggle a setting (`View > Dark theme`, `View > Drag on the empty
@@ -562,6 +563,13 @@ A chat panel inside the window, and a visible pointer of the agent, are left for
   is an element of its panel, which the program reads to end cleanly (spec 8.2); `Abort` comes after it, apart, and is
   `run.abort`. The values, the controls and the keys are those of the view `Panel` during a run. One operator window
   per project; closing it closes no tab and stops no run. On the web, it is a floating panel, with `Run` greyed.
+  The values the operator sets are the window's, never written to the file (decisions of the owner, 2026-12-05):
+  before a run a `numeric`, a `text_box`, a `switch` or a `dropdown` is set, and a `button` is operated only while a run
+  goes; a control that is an input gives its argument, another one set away from its starting value is set at 0 s
+  (`set`, commands.md 6.4). A `button` that is an input gives it released, as it is at rest, and never greys `Run`. After the run each control keeps its last value, the operator's or the run's, so that `Run`
+  again runs with the same settings; the indicators start again empty with each run. Its keys are `Run` and `Abort`
+  alone; it has no palette. The session holds it (`view.operator_window`, `view.close_operator_window`, commands.md
+  6.5): it opens again only by the setting of the project, which only a project holds, at the place where the user left it.
 - On the web there is one window of the browser: a detached tab becomes a panel floating in it.
 
 ## 10. Start, new and open
