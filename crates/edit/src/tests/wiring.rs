@@ -146,7 +146,8 @@ fn no_wire_and_no_constant_gives_the_element_of_ui_get_and_ui_set() {
     gives(&constant, replace("x", "shown.value"), before);
 }
 
-/// What no wire and no constant gives, no command takes away either: the element passed stays as the text writes it.
+/// What no wire and no constant gives, neither `wire.disconnect` nor `input.clear_constant` takes away: only
+/// `input.set_element` clears the element passed.
 #[test]
 fn the_element_passed_is_neither_disconnected_nor_cleared() {
     let disconnect = Op::WireDisconnect { file: FILE.to_owned(), wire: "halt -> reads.stop".to_owned(), arm: None };

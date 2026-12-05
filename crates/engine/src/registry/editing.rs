@@ -735,6 +735,26 @@ pub(super) fn catalog() -> Vec<Command> {
             false,
         ),
         editing(
+            "input.set_element",
+            "Set Element Argument",
+            "Name the element passed to an element parameter",
+            "Writes the name of an element as the argument of an element parameter (spec 10.1), of a function or of `ui.get` and `ui.set`, in place of what it held: an element of the panel of the function, or an element parameter of the function, which passes it further down. `null` clears it: the argument becomes the hole `?` (`LC2101`). What `check` would then find wrong is `params.invalid`, whose message gives the code: for a function, a name that is neither an element nor a value (`LC2010`), a value or anything else that is no element (`LC5023`), an element of another type (`LC5024`); for `ui.get` and `ui.set`, a name that is no element (`LC2010`), a value included. So is an input that is no element parameter.",
+            object(
+                &[
+                    ("file", string(FILE)),
+                    ("to", string("The input: `c.stop`, `g.element`.")),
+                    (
+                        "element",
+                        json!({ "type": ["string", "null"], "description": "The name of the element: `stop_button`; `null` leaves a hole." }),
+                    ),
+                    ("expected_revision", revision()),
+                ],
+                &["file", "to", "element"],
+            ),
+            EDIT_ERRORS,
+            false,
+        ),
+        editing(
             "input.add_value",
             "Add Value",
             "Add holes after the last value of a variadic parameter or the last element of an array",
@@ -1413,14 +1433,14 @@ pub(super) fn catalog() -> Vec<Command> {
             "Add Terminal",
             "Add an input or an output to a function",
             imports_its_library!(
-                "Adds an input (`input x`) or an output (`output x`). Callers are not changed: a new required input gives each of them `LC2101`. An output named like a value that a line of the body binds is given by that line.",
+                "Adds an input (`input x`) or an output (`output x`). A `type` written `element T` makes the input an element parameter (spec 10.1), which has no default; an output never is one. Callers are not changed: a new required input gives each of them `LC2101`. An output named like a value that a line of the body binds is given by that line.",
                 "default"
             ),
             object(
                 &[
                     ("file", string(FILE)),
                     ("terminal", string("The terminal: `input x` or `output x`.")),
-                    ("type", string("Its type.")),
+                    ("type", string("Its type: `f64[V]`, or `element bool` for an element parameter.")),
                     ("default", string("Its default value, for an input; without it, the input is required.")),
                     ("position", integer("Its position among the terminals; by default, the last, before `err`.", 0, 1_000, None)),
                     ("expected_revision", revision()),
@@ -1463,12 +1483,12 @@ pub(super) fn catalog() -> Vec<Command> {
             "signature.set_type",
             "Set Terminal Type",
             "Change the type of an input or an output",
-            "Changes the type of an input or an output; `check` judges the wires that it reaches.",
+            "Changes the type of an input or an output; `check` judges the wires that it reaches. `element T` makes an input an element parameter (spec 10.1), `T` a value parameter again; an input with a default or variadic, and an output, never is one. Neither the body nor the callers change: `check` judges them.",
             object(
                 &[
                     ("file", string(FILE)),
                     ("terminal", string("The terminal: `input x` or `output x`.")),
-                    ("type", string("Its new type.")),
+                    ("type", string("Its new type: `f64[V]`, or `element bool` for an element parameter.")),
                     ("expected_revision", revision()),
                 ],
                 &["file", "terminal", "type"],

@@ -400,3 +400,78 @@ fn only_a_named_constant_takes_only_a_constant() {
     assert_eq!(refused("fn f() -> (y: f64) {\n    y = 1.0\n}\n", set_named("y", "2.0"), "params.invalid").parameter, Some("constant"));
     assert_eq!(refused(before, set_named("nothing", "1.0"), "edit.unknown").parameter, Some("constant"));
 }
+
+// input.set_element (spec 10.1)
+
+fn set_element(to: &str, element: Option<&str>) -> Op {
+    Op::InputSetElement { file: FILE.to_owned(), to: to.to_owned(), element: element.map(str::to_owned) }
+}
+
+const PANEL: &str = "\npanel {\n    control halt: button\n    control stop: button\n    indicator lamp: led\n}\n";
+
+fn ui_get(argument: &str) -> String {
+    format!("use ui\n\nfn f(x: bool) -> (y: bool) {{\n    p = ui.get({argument})\n    y = x\n}}\n{PANEL}")
+}
+
+/// Rule: the name of an element is written as the first argument of `ui.get`, in place of what the argument held.
+/// Expected text by hand from spec 10.1 (the argument is the name) and 5.2.
+#[test]
+fn set_element_writes_the_name_in_place_of_the_argument() {
+    gives(&ui_get("halt"), set_element("p.element", Some("stop")), &ui_get("stop"));
+}
+
+/// Rule: when the call does not give the argument yet, it is added by position, as `wire.connect` adds one.
+#[test]
+fn set_element_adds_a_missing_argument() {
+    gives(&ui_get(""), set_element("p.element", Some("halt")), &ui_get("halt"));
+}
+
+/// Rule: `element: null` makes the argument the hole `?`, in its place; a hole or an absent argument is refused.
+#[test]
+fn set_element_null_leaves_a_hole() {
+    gives(&ui_get("halt"), set_element("p.element", None), &ui_get("?"));
+    refused(&ui_get("?"), set_element("p.element", None), "params.invalid");
+    refused(&ui_get(""), set_element("p.element", None), "params.invalid");
+}
+
+/// Rule: a value wire held by the argument goes with its `wire` entry of `layout` (spec 11).
+#[test]
+fn set_element_replaces_a_wire_and_its_entry() {
+    let before = format!("{}\nlayout {{\n    wire x -> p.element via (10, 10)\n}}\n", ui_get("x").trim_end_matches('\n'));
+    let after = ui_get("halt");
+    gives(&before, set_element("p.element", Some("halt")), &after);
+    // The canonical entry names no input when the value reaches the node by one wire (`wire.route`): it goes too.
+    let before = format!("{}\nlayout {{\n    wire x -> p via (10, 10)\n}}\n", ui_get("x").trim_end_matches('\n'));
+    gives(&before, set_element("p.element", Some("halt")), &after);
+}
+
+/// Rule: an input that is no element parameter, and a text that is not one name, are `params.invalid`.
+#[test]
+fn set_element_refuses_a_value_parameter_and_a_text_that_is_no_name() {
+    let before = "use ui\n\nfn f(x: bool) -> (y: bool) {\n    s = ui.set(halt, x)\n    y = s\n}\n\npanel {\n    control halt: button\n}\n";
+    assert_eq!(refused(before, set_element("s.value", Some("halt")), "params.invalid").parameter, Some("to"));
+    for name in ["1x", "a.b", ""] {
+        assert_eq!(refused(&ui_get("halt"), set_element("p.element", Some(name)), "params.invalid").parameter, Some("element"), "{name}");
+    }
+}
+
+/// Rule: a name that is no element is `LC2010`, with the code in the message (`LC5023` and `LC5024` need the file of the
+/// function called, which this one-file check does not have: the tests of the session show them).
+#[test]
+fn set_element_refuses_a_name_that_check_finds_wrong() {
+    let error = refused(&ui_get("halt"), set_element("p.element", Some("nothing")), "params.invalid");
+    assert!(error.message.contains("LC2010"), "{error:?}");
+    // For ui.get a name designates an element even if a value has it (R-1): a value `p` that is no element is `LC2010`.
+    let two = format!("use ui\n\nfn f(x: bool) -> (y: bool) {{\n    p = ui.get(halt)\n    q = ui.get(halt)\n    y = x\n}}\n{PANEL}");
+    let error = refused(&two, set_element("q.element", Some("p")), "params.invalid");
+    assert!(error.message.contains("LC2010"), "{error:?}");
+}
+
+/// Rule: a call that does not give the element parameter yet is given it by position, as `wire.connect` adds an argument.
+/// `wait_for(stop: element, n optional)`: `wait_for()` becomes `wait_for(halt)`, written by hand.
+#[test]
+fn set_element_gives_a_function_its_element() {
+    let before = "fn f(x: bool) -> (y: i32) {\n    w = wait_for()\n    y = 0\n}\n\npanel {\n    control halt: button\n}\n";
+    let after = "fn f(x: bool) -> (y: i32) {\n    w = wait_for(halt)\n    y = 0\n}\n\npanel {\n    control halt: button\n}\n";
+    gives(before, set_element("w.stop", Some("halt")), after);
+}

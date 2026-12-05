@@ -1,8 +1,10 @@
 //! The constants of the inputs (commands.md 6.7): `input.set_constant` writes one where a wire would go, and is judged as
 //! a wire is; `input.clear_constant` takes it out as `wire.disconnect` takes a wire out (9.1); `input.remove_value`
-//! removes a value of a variadic parameter or an element of an array, and the values after it move up one place.
+//! removes a value of a variadic parameter or an element of an array, and the values after it move up one place;
+//! `input.set_element` names the element passed to an element parameter (spec 10.1), which no wire and no constant gives.
 
 use labcraft_graph::{Arg, LayoutKind, Operand, Rhs, StatementKind, Terminal};
+use labcraft_types::Code;
 
 use crate::add::read_constant;
 use crate::delete::{callee, leave_out_holes};
@@ -110,8 +112,65 @@ pub(crate) fn set(
     judge_types(edit, judge, &format!("the constant `{}` on `{}`", cut(value.trim()), cut(to)), accept_mismatch)
 }
 
-/// The argument of an element parameter is the name of an element (spec 10.1): no wire and no constant gives it, and the
-/// commands that would write one *(proposed, an issue of 0.6.0)* do not exist yet: the text writes it.
+/// `input.set_element`: the name of an element as the argument of an element parameter, of a function or of `ui.get` and
+/// `ui.set` (spec 10.1), in place of what it held, a wire's `wire` entry going with it; `None` makes it a hole `?`, which an
+/// element parameter, never optional, keeps (`LC2101`). A name that `check` would then find wrong (`LC2010`, `LC5023`,
+/// `LC5024`) is `params.invalid`, with its code.
+pub(crate) fn set_element(edit: &mut Edit, judge: &dyn Judge, to: &str, element: Option<&str>) -> Result<(), EditError> {
+    let element = element.map(str::trim);
+    let function = edit.body_function()?.clone();
+    let end = resolve_end(edit, judge, &function, &InputName::parse(to, "to")?, None, None)?;
+    if element_parameter(edit, judge, &function, &end).is_none() {
+        return Err(EditError::invalid(
+            "to",
+            format!("`{}` is no element parameter: a wire or a constant gives it (`wire.connect`, `input.set_constant`)", cut(to)),
+        ));
+    }
+    if let Some(name) = element.filter(|name| !labcraft_format::is_name(name)) {
+        return Err(EditError::invalid("element", format!("`{}` is not the name of an element: one name, as the panel writes it", cut(name))));
+    }
+    let no_element = || EditError::invalid("to", format!("`{}` names no element", cut(to)));
+    let id = edit.id();
+    let written = match element {
+        Some(name) => Operand::Path(labcraft_graph::Path { id, first: edit.intern(name), rest: Box::default() }),
+        None => Operand::Hole(id),
+    };
+    match &end {
+        End::Slot(loc, slot) => {
+            let statement = scope::statement(&function, loc).ok_or_else(|| EditError::internal("a node that went"))?;
+            let held = operand(statement, *slot);
+            if element.is_none() && matches!(held, Some(Operand::Hole(_)) | None) {
+                return Err(no_element());
+            }
+            let read = held.map(|held| values_read(&function, held)).unwrap_or_default();
+            let input = input_name(edit, judge, statement, *slot);
+            let node = statement_node(statement);
+            let function_mut = edit.body_function_mut()?;
+            let place = scope::statement_mut(function_mut, loc).and_then(|statement| operand_mut(statement, *slot));
+            let Some(place) = place else { return Err(EditError::internal("a place that went")) };
+            *place = written;
+            // Once the place no longer reads them: an entry that names no input goes when no other place of the node reads
+            // the value (`wire.route`).
+            for name in read {
+                forget_wire(edit, name, node, input.as_deref());
+            }
+        }
+        End::NewArg { loc, param, .. } => {
+            if element.is_none() {
+                return Err(no_element());
+            }
+            let statement = scope::statement(&function, loc).cloned().ok_or_else(|| EditError::internal("a node that went"))?;
+            let callable =
+                callee(edit, judge, &statement).ok_or_else(|| EditError::internal("a parameter of a call that the check does not know"))?;
+            add_arg(edit, loc, &callable, *param, false, written)?;
+        }
+        _ => return Err(EditError::internal("an element parameter that is no argument")),
+    }
+    crate::panel::refuse_new(edit, judge, &[Code::Lc2010, Code::Lc5023, Code::Lc5024], "element")
+}
+
+/// The argument of an element parameter is the name of an element (spec 10.1): no wire and no constant gives it;
+/// `input.set_element` writes it.
 pub(crate) fn refuse_element(
     edit: &Edit,
     judge: &dyn Judge,
@@ -123,7 +182,7 @@ pub(crate) fn refuse_element(
         return Err(EditError::invalid(
             parameter,
             format!(
-                "`{}` is an element parameter: it takes the name of an element of the panel, which the text writes, not a wire or a constant (spec 10.1)",
+                "`{}` is an element parameter: it takes the name of an element of the panel, which `input.set_element` writes, not a wire or a constant (spec 10.1)",
                 cut(&name)
             ),
         ));

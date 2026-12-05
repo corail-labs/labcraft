@@ -237,6 +237,12 @@ pub enum Op {
         /// The arm of a `yield` that `to` names.
         arm: Option<String>,
     },
+    /// `input.set_element`: the name of an element; `None` leaves a hole.
+    InputSetElement {
+        file: String,
+        to: String,
+        element: Option<String>,
+    },
     /// `input.add_value`: holes after the last value of a variadic parameter or the last element of an array.
     InputAddValue {
         file: String,
@@ -549,6 +555,7 @@ impl Op {
             | Op::WireRoute { file, .. }
             | Op::InputSetConstant { file, .. }
             | Op::InputClearConstant { file, .. }
+            | Op::InputSetElement { file, .. }
             | Op::InputAddValue { file, .. }
             | Op::InputRemoveValue { file, .. }
             | Op::ValueRename { file, .. }
@@ -943,6 +950,7 @@ pub fn apply(files: &Files, op: &Op, judge: &dyn Judge, limits: &Limits) -> Resu
             constant::set(&mut edit, judge, to, arm.as_deref(), value, *replace, *accept_mismatch, &mut edited)?;
         }
         Op::InputClearConstant { to, arm, .. } => constant::clear(&mut edit, judge, to, arm.as_deref())?,
+        Op::InputSetElement { to, element, .. } => constant::set_element(&mut edit, judge, to, element.as_deref())?,
         Op::InputAddValue { to, count, .. } => constant::add_value(&mut edit, judge, to, *count)?,
         Op::InputRemoveValue { to, .. } => constant::remove_value(&mut edit, judge, to)?,
         Op::ValueRename { value, name, .. } => rename::value(&mut edit, value, name, &mut edited)?,
@@ -981,7 +989,7 @@ pub fn apply(files: &Files, op: &Op, judge: &dyn Judge, limits: &Limits) -> Resu
         Op::SignatureRemove { terminal, .. } => signature::remove(&mut edit, judge, terminal, &mut edited)?,
         // Handled above, since it changes the callers too.
         Op::SignatureRename { .. } => return Err(EditError::internal("`signature.rename` goes through its own path")),
-        Op::SignatureSetType { terminal, ty, .. } => signature::set_type(&mut edit, terminal, ty)?,
+        Op::SignatureSetType { terminal, ty, .. } => signature::set_type(&mut edit, judge, terminal, ty)?,
         Op::SignatureSetDefault { terminal, default, .. } => signature::set_default(&mut edit, judge, terminal, default.as_deref(), &mut edited)?,
         Op::BlockSetTerminal { terminal, at, .. } => block::set_terminal(&mut edit, terminal, *at, &mut edited)?,
         Op::BlockSetSize { top, left, .. } => block::set_size(&mut edit, *top, *left)?,
