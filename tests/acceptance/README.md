@@ -45,6 +45,9 @@ per case:
   says how its values were found. An object compares the keys it gives, an array every element in order, so an output
   given by its name alone is not compared; numbers compare as numbers. A number of a run in real time, which depends on
   the machine, is given as a range, `{"at_least": 1000, "below": 1500}`.
+- `expected.json` may also give `run_panel`: the answer of `run.panel` (commands.md, section 6.4) once the run has ended,
+  read with no parameter, which compares as a part of the report. WASM, whose run to its end keeps no run to read, skips
+  it.
 
 **A run in real time** (`"mode": "real_time"`, decision of the owner, 2026-11-11) asserts what does not depend on the
 speed of the machine: the status, the outputs, the resources, the commands and answers of each instrument in order but

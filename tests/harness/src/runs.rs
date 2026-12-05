@@ -150,8 +150,28 @@ fn run_case_on(case: &RunCase, memory: &Arc<Memory>) -> Ran {
     #[cfg(target_arch = "wasm32")]
     let report = labcraft_engine::run_to_end(&session, &params);
     let report = report.unwrap_or_else(|error| panic!("{}: a command error: {}", case.name, error.to_json()));
+    #[cfg(not(target_arch = "wasm32"))]
+    let report = with_run_panel(report, &mut session);
     let trace = report["trace"]["file"].as_str().and_then(|file| memory.get(format!("/{file}")));
     Ran { report, trace }
+}
+
+/// The report with what `run.panel` gives once the run has ended, under `run_panel`, which a case compares as a part of it.
+#[cfg(not(target_arch = "wasm32"))]
+fn with_run_panel(mut report: Json, session: &mut Session) -> Json {
+    let panel = session.execute("run.panel", &serde_json::json!({})).unwrap_or_else(|error| error.to_json());
+    if let Some(object) = report.as_object_mut() {
+        object.insert("run_panel".to_owned(), panel);
+    }
+    report
+}
+
+#[cfg(target_arch = "wasm32")]
+fn without_run_panel(mut expected: Json) -> Json {
+    if let Some(object) = expected.as_object_mut() {
+        object.remove("run_panel");
+    }
+    expected
 }
 
 /// What `expected` gives and `actual` does not hold: an object compares the keys it gives (`how` says how the values were
@@ -234,6 +254,9 @@ fn the_corpus_of_runs_gives_its_expected_reports() {
         }
         let expected: Json = serde_json::from_str(case.expected).unwrap_or_else(|error| panic!("{}: expected.json: {error}", case.name));
         assert!(expected.get("how").is_some(), "{}: expected.json says how its values were found", case.name);
+        // A run to its end on this thread keeps no run for `run.panel` to read.
+        #[cfg(target_arch = "wasm32")]
+        let expected = without_run_panel(expected);
         // A run in real time is given three tries for what depends on the speed of the machine, the bound of `clock`, and only
         // for that: the rest must hold on each try (decision of the owner, 2026-11-11).
         let tries = if real_time(&params) { 3 } else { 1 };
@@ -248,8 +271,9 @@ fn the_corpus_of_runs_gives_its_expected_reports() {
             }
             ran = run_case(case);
         }
-        // A field that says how the run ended, or that it was cut, is asserted absent when the case does not give it.
-        for key in ["error", "fault", "abort", "truncated"] {
+        // A field that says how the run ended, that it was cut, or what was set on its panel, is asserted absent when the case
+        // does not give it.
+        for key in ["error", "fault", "abort", "truncated", "panel"] {
             if expected.get(key).is_none() && ran.report.get(key).is_some() {
                 found.push(format!(".{key}: {}, expected none", ran.report[key]));
             }

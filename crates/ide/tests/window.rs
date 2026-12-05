@@ -2828,23 +2828,60 @@ fn the_panel_of_a_run_that_ends_at_once_shows_its_values() {
     host.send("view.set_view", json!({ "function": "once", "view": "panel" })).take().unwrap().unwrap();
     steps(&mut harness, 6);
     assert_eq!(spoken(&harness, "shown").as_deref(), Some("0.00"));
-    harness.key_press(Key::F5);
-    // The answer of `run.start` is the end of the run or, when the run has not ended yet, `running`, and then the window
-    // asks `run.status` every 0.25 s of its clock (#556): either way the panel reads its values. Step until it shows them,
-    // with a bound of about 3 s, as the test above, in place of a fixed number of frames.
-    let mut shown = None;
-    for _ in 0..300 {
-        std::thread::sleep(std::time::Duration::from_millis(10));
-        steps(&mut harness, 1);
-        shown = spoken(&harness, "shown").filter(|value| value == "42.50");
-        if shown.is_some() {
-            break;
-        }
-    }
+    let shown = run_until_shown(&mut harness, "shown", "42.50");
     let sent = harness.state().host.sent.borrow().clone();
     let start = sent.iter().find(|(id, _)| id == "run.start").map(|(_, params)| params.clone()).expect("run.start");
     assert!(start.get("mode").is_none(), "a function that reads no element runs as before: {start}");
     assert_eq!(shown.as_deref(), Some("42.50"), "the panel shows the value of the run");
+}
+
+/// F5, then the frames until the element `label` says `want`, which it gives, or about 3 s.
+fn run_until_shown(harness: &mut Harness<'_, State>, label: &'static str, want: &str) -> Option<String> {
+    harness.key_press(Key::F5);
+    // The answer of `run.start` is the end of the run or, when the run has not ended yet, `running`, and then the window
+    // asks `run.status` every 0.25 s of its clock (#556): either way the panel reads its values. Step until it shows them,
+    // with a bound of about 3 s, as the test above, in place of a fixed number of frames.
+    for _ in 0..300 {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        steps(harness, 1);
+        if let Some(shown) = spoken(harness, label).filter(|value| value == want) {
+            return Some(shown);
+        }
+    }
+    spoken(harness, label)
+}
+
+/// The program of #557: its indicators are its outputs, which no `ui.set` writes.
+const OUTPUTS: &str = "labcraft 1
+
+use core
+
+fn panelled(x: f64 = 100, gain: f64 = 5) -> (y: f64, on: bool) {
+    y = core.mul(x, gain)
+    on = core.gt(y, gain)
+}
+
+panel {
+    control x: numeric
+    control gain: numeric
+    indicator y: numeric(format: \".1\")
+    indicator on: led
+}
+";
+
+/// Spec 10: an indicator that has the name of an output shows it once the run produced it, `500.0`, 100 × 5 written with
+/// `.1` (#557).
+#[test]
+fn the_panel_shows_the_outputs_of_a_run() {
+    let mut harness = harness(fake_with(&[("/p/panelled.lcf", OUTPUTS)]));
+    let host = &harness.state().host;
+    host.send("view.show_function", json!({ "function": "panelled" })).take().unwrap().unwrap();
+    host.send("view.set_view", json!({ "function": "panelled", "view": "panel" })).take().unwrap().unwrap();
+    steps(&mut harness, 6);
+    assert_eq!(spoken(&harness, "y").as_deref(), Some("0.0"));
+    shot(&mut harness, "outputs-before");
+    assert_eq!(run_until_shown(&mut harness, "y", "500.0").as_deref(), Some("500.0"), "the panel shows the output of the run");
+    shot(&mut harness, "outputs-after");
 }
 
 /// Two free elements, placed automatically one under the other (spec 11.5): `x` at (0, 0), `y` 8 under it at (0, 56).

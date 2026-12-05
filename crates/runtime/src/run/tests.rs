@@ -1636,12 +1636,16 @@ impl Observer for Sets {
 }
 
 fn run_sets(files: &[(&str, &str)], settings: Settings) -> (RunEnd, Vec<SetSeen>, Interner) {
+    run_sets_with(files, vec![], settings)
+}
+
+fn run_sets_with(files: &[(&str, &str)], inputs: Vec<Value>, settings: Settings) -> (RunEnd, Vec<SetSeen>, Interner) {
     let mut names = Interner::new();
     let checked = checked(files, &mut names);
     let start = checked.files.iter().position(|file| file.shown == files[0].0).unwrap();
     let program = lower_for_run(&checked, start, &mut names).unwrap();
     let mut sets = Sets::default();
-    let run = Run { program: &program, names: &names, files: &checked.files, natives: &[], inputs: vec![], settings, context: Context::default() };
+    let run = Run { program: &program, names: &names, files: &checked.files, natives: &[], inputs, settings, context: Context::default() };
     let end = run_observed(run, &mut sets);
     (end, sets.0, names)
 }
@@ -1787,6 +1791,60 @@ fn an_element_passed_down_is_set_in_the_store_of_the_top_level_call() {
     let read = store.read(0, usize::MAX);
     assert_eq!(read.elements.len(), 1, "the panel of the top-level call only");
     assert_eq!(i32_of(read.elements[0].value.as_ref()), 7);
+}
+
+#[test]
+fn an_indicator_of_an_output_shows_it_when_it_is_produced() {
+    // The program of #557, then a wait of 100 ms after `on`: `y` and `on` are produced at 0 ms, the call ends at 100 ms.
+    let source = "labcraft 1\n\nuse core\nuse time\n\nfn panelled(x: f64 = 100, gain: f64 = 5) -> (y: f64, on: bool, done: error) {\n    y = core.mul(x, gain)\n    on = core.gt(y, gain)\n    done = time.wait(100 ms, after: on)\n}\n\npanel {\n    control x: numeric\n    control gain: numeric\n    indicator y: numeric\n    indicator on: led\n}\n";
+    let store = super::PanelStore::default();
+    let settings = Settings { store: Some(store.clone()), ..Settings::default() };
+    let (end, sets, _) = run_sets_with(&[("panelled.lcf", source)], vec![Value::F64(100.0), Value::F64(5.0)], settings);
+    assert_eq!(end.status, Status::Ok, "{:?}", end.fault);
+    let read = store.read(0, usize::MAX);
+    let of = |element: u32| read.elements.iter().find(|changed| changed.element == ElementId(element)).unwrap();
+    // By hand: 100 × 5 = 500, and 500 > 5; both when their node ends, at 0 ms, set by the program (decision of the owner).
+    let y = of(2);
+    assert!(matches!(y.value, Some(Value::F64(v)) if v == 500.0), "{:?}", y.value);
+    assert_eq!((y.by, y.at), (Some(SetBy::Program), Some(0)));
+    let on = of(3);
+    assert!(matches!(on.value, Some(Value::Bool(true))), "{:?}", on.value);
+    assert_eq!((on.by, on.at), (Some(SetBy::Program), Some(0)));
+    // Neither the trace nor the report hears it: the store alone (decision of the owner, 2026-12-05).
+    assert_eq!(sets, []);
+    assert!(end.panel.is_empty());
+    assert_eq!(end.held, 0);
+}
+
+#[test]
+fn a_read_of_the_indicator_of_an_output_sees_the_output_once_it_is_produced() {
+    // Without a store as well: what a read sees does not depend on whoever watches (decision of the owner, 2026-12-05).
+    let source = "labcraft 1\n\nuse core\nuse ui\n\nfn f(x: f64 = 3) -> (y: f64, seen: f64) {\n    y = core.mul(x, 2.0)\n    seen = ui.get(y, after: y)\n}\n\npanel {\n    indicator y: numeric\n}\n";
+    for store in [None, Some(super::PanelStore::default())] {
+        let ran = run_with(source, vec![Value::F64(3.0)], Settings { store, ..Settings::default() }, &Arc::default());
+        assert_eq!(ran.outputs(), ["6.0", "6.0"], "by hand: 3 × 2, then the read after it");
+    }
+}
+
+#[test]
+fn a_read_of_the_indicator_of_an_output_sees_it_in_a_call_below_the_top_too() {
+    // The same function called by another: its own panel, which no store shows, still holds the output for its read (spec 10).
+    let top = "labcraft 1\n\nfn top() -> (y: f64, seen: f64) {\n    y, seen = f(x: 3.0)\n}\n";
+    let f = "labcraft 1\n\nuse core\nuse ui\n\nfn f(x: f64) -> (y: f64, seen: f64) {\n    y = core.mul(x, 2.0)\n    seen = ui.get(y, after: y)\n}\n\npanel {\n    indicator y: numeric\n}\n";
+    let ran = run_files(&[("top.lcf", top), ("f.lcf", f)], vec![], Settings::default(), &Arc::default());
+    assert_eq!(ran.outputs(), ["6.0", "6.0"], "by hand: 3 × 2, then the read after it");
+}
+
+#[test]
+fn an_output_that_is_an_input_or_a_constant_shows_as_the_call_starts() {
+    let source = "labcraft 1\n\nuse time\n\nfn f(x: f64 = 2) -> (same: f64, seven: i32, done: error) {\n    same = x\n    seven = 7\n    done = time.wait(100 ms)\n}\n\npanel {\n    indicator same: numeric\n    indicator seven: numeric\n}\n";
+    let store = super::PanelStore::default();
+    let (end, _, _) = run_sets_with(&[("f.lcf", source)], vec![Value::F64(2.0)], Settings { store: Some(store.clone()), ..Settings::default() });
+    assert_eq!(end.status, Status::Ok, "{:?}", end.fault);
+    let read = store.read(0, usize::MAX);
+    assert!(matches!(read.elements[0].value, Some(Value::F64(v)) if v == 2.0), "{:?}", read.elements[0].value);
+    assert!(matches!(read.elements[1].value, Some(Value::I32(7))), "{:?}", read.elements[1].value);
+    assert!(read.elements.iter().all(|changed| changed.by == Some(SetBy::Program) && changed.at == Some(0)));
 }
 
 /// The answer of `run.panel` for a run of [`SETS`], read from `since`, within `limit` bytes.
