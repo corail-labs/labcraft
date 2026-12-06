@@ -4330,7 +4330,8 @@ impl Content<'_> {
             panel_edit::palette(ui, theme, &mut self.ide.prefs.panel_palette_list);
             self.ide.prefs_changed |= before != self.ide.prefs.panel_palette_list;
         } else {
-            panels::palette(ui, &mut self.ide.callables);
+            let file = function.and_then(|function| file_of(self.view, function));
+            panels::palette(ui, &mut self.ide.callables, file.as_deref());
         }
     }
 
@@ -4771,8 +4772,11 @@ impl Content<'_> {
                 // A function of the panel `Palette` dropped on the canvas (notation 2.5).
                 Intent::Drop { call, at, within, into } => {
                     if let Some(file) = file_of(view, function) {
+                        // Where its ghost showed it, fixed, over a wire too (notation 2.5). `node.add` takes `into` with
+                        // `at`, in the units of the frame of that wire, which is the frame under the drop; with `into`, it
+                        // takes no `inside` nor `arm`: the node goes in the frame of the wire.
                         let params = match into {
-                            Some(wire) => json!({ "file": file, "call": call, "into": wire }),
+                            Some(wire) => json!({ "file": file, "call": call, "at": [at.0, at.1], "into": wire }),
                             None => insert::within(json!({ "file": file, "call": call, "at": [at.0, at.1] }), &within),
                         };
                         let reply = self.host.send("node.add", params);

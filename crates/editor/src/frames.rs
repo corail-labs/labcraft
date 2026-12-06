@@ -95,9 +95,7 @@ impl Canvas {
         let (body, frame) = deepest(drawing, &self.index, visible, unit, hit_rect, &|_| true)
             .and_then(|body| in_frame_of(drawing, body).map(|frame| (body, frame)))
             .unwrap_or_default();
-        let origin = drawing.bodies.get(body).map_or((0, 0), |found| found.origin);
-        let snap = |value: f32| ((value / GRID).round() * GRID) as i64;
-        (frame, (snap(unit.x - origin.0 as f32 / 100.0), snap(unit.y - origin.1 as f32 / 100.0)), body)
+        (frame, snapped(drawing, body, unit), body)
     }
 
     /// The values that a structure could look at or go over, with their types (notation 2.6): those that the frame sees,
@@ -177,4 +175,11 @@ impl Canvas {
         let visible = |within: Option<usize>| within.is_none_or(|arm| arms.get(arm).copied().unwrap_or(false));
         Some(self.frame_under(drawing, &visible, unit))
     }
+}
+
+/// A point of the canvas, in units, as a `node … at` of the frame of `body`: from the origin of its body, on the grid.
+pub(crate) fn snapped(drawing: &Drawing, body: usize, unit: Pos2) -> (i64, i64) {
+    let origin = drawing.bodies.get(body).map_or((0, 0), |found| found.origin);
+    let snap = |value: f32| ((value / GRID).round() * GRID) as i64;
+    (snap(unit.x - origin.0 as f32 / 100.0), snap(unit.y - origin.1 as f32 / 100.0))
 }

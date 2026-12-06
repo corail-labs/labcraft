@@ -50,7 +50,7 @@ pub use labcraft_check::{PathSegment, path_segments};
 pub use labcraft_graph::{BlockSide, MAX_PLACES, Rgb};
 pub use labcraft_trace::Trace;
 pub use marks::{MAX_LINES, mark, undrawn};
-pub use own::{BlockFields, OutlineChoice, OwnBlock, written_rgb};
+pub use own::{BlockFields, CallBlock, Insertion, OutlineChoice, OwnBlock, written_rgb};
 pub use ports::{Refusal, Verdict, constant_wiring, occupied, passage_refusal, unnamed_yields, wiring, yield_of_output};
 pub use preview::{Preview, preview, square};
 pub use reframing::{Leaving, Reframing, reframing};
@@ -179,6 +179,13 @@ pub fn draw(checked: &Checked, file: usize, names: &Interner, view: &ViewState, 
 /// by [`draw`], which the CLI and the exports call: they never show it.
 pub fn own_block(checked: &Checked, file: usize, names: &Interner, appearance: &Appearance, limits: &DiagramLimits) -> Option<OwnBlock> {
     own::of(checked, checked.files.get(file)?, names, appearance, limits)
+}
+
+/// One call of `call` alone (`core.add`, `visa.write`, `settle`, as `node.add` names it), as the function of
+/// `checked.files[file]` draws it once added, in `view`: the block that `functions.block` gives for the ghost of a
+/// function dragged from the palette (notation 2.5, commands.md 6.1). None for a name that is no function nor primitive.
+pub fn call_block(checked: &Checked, file: usize, names: &Interner, call: &str, view: &ViewState, limits: &DiagramLimits) -> Option<CallBlock> {
+    own::call(checked, checked.files.get(file)?, names, call, view, limits)
 }
 
 /// A data wire between two nodes of one body, by where its reader reads it: where the figure of stability puts a

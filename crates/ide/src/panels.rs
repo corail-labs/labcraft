@@ -4,12 +4,12 @@
 //! window it is given: the one that has focus, or for the inspector of a detached window, that window (ide.md 9).
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use egui::RichText;
 use kit_shell::icon::{self, Icon};
 use kit_shell::inspector::{self, Field, Section};
-use labcraft_diagram::{Drawing, Overlay};
+use labcraft_diagram::{CallBlock, Drawing, Overlay};
 use labcraft_editor::insertion::{self, Catalog, EntryKind};
 use labcraft_editor::{Dragged, own_name};
 use labcraft_engine::drawings::TracePart;
@@ -474,10 +474,26 @@ pub struct Callables {
     pub search: String,
     /// The catalog of quick insertion and of the palette, read from the list (notation 2.6).
     pub catalog: Arc<Catalog>,
+    /// The block of the function being dragged from the palette, asked of `functions.block` once for the drag: the
+    /// canvas draws it as the ghost once the reply comes (notation 2.5), and never waits for it.
+    ghost: Option<GhostAsked>,
+    /// Why the last block asked for a ghost did not read: the ghost stayed a box. Never shown in the panel, which says
+    /// what `functions.list` says.
+    pub ghost_unread: Option<String>,
+}
+
+/// The block that a drag from the palette asks for: the function, the file it would be added to, where its reply goes,
+/// and the reply once asked.
+struct GhostAsked {
+    call: String,
+    file: String,
+    block: Arc<OnceLock<CallBlock>>,
+    reply: Option<Reply>,
 }
 
 impl Callables {
     pub fn refresh(&mut self, host: &dyn Host, checks: u64) {
+        self.ask_ghost(host);
         if self.checks != Some(checks) && self.asked.is_none() {
             self.checks = Some(checks);
             self.asked = Some(host.send("functions.list", json!({ "docs": true })));
@@ -525,6 +541,27 @@ impl Callables {
         }
     }
 
+    /// The block of the function dragged from the palette: asked at the frame after the drag starts, and given to the drag
+    /// at the frame its reply comes; a reply with no block leaves the ghost a box.
+    fn ask_ghost(&mut self, host: &dyn Host) {
+        let Some(ghost) = self.ghost.as_mut() else { return };
+        let Some(reply) = &ghost.reply else {
+            ghost.reply = Some(host.send("functions.block", json!({ "name": ghost.call, "file": ghost.file })));
+            return;
+        };
+        let Some(result) = reply.take() else { return };
+        // An error of the command, `null`, or a block that does not read leave the box; the last is kept, never shown.
+        let block = result.ok().and_then(|mut value| value.get_mut("block").map(Value::take)).filter(|block| !block.is_null());
+        match block.map(serde_json::from_value::<CallBlock>) {
+            Some(Ok(block)) => {
+                let _ = ghost.block.set(block);
+            }
+            Some(Err(error)) => self.ghost_unread = Some(format!("the block of `{}` does not read: {error}", ghost.call)),
+            None => {}
+        }
+        self.ghost = None;
+    }
+
     /// The entry of a function of the project: its library is the root, `""`.
     pub fn own(&self, function: &str) -> Option<&Callable> {
         self.list.iter().find(|callable| callable.library.is_empty() && callable.name == function)
@@ -532,7 +569,9 @@ impl Callables {
 }
 
 /// `Palette`: the functions to place, by library, searched as quick insertion searches; each dragged onto the canvas.
-pub fn palette(ui: &mut egui::Ui, callables: &mut Callables) {
+/// `file`: the file of the function shown, which a function dragged would be added to, for its ghost. A drop in a window of
+/// its own (ide.md 9) gets the ghost drawn in that file all the same: the same block but for a band, accepted.
+pub fn palette(ui: &mut egui::Ui, callables: &mut Callables, file: Option<&str>) {
     ui.add(egui::TextEdit::singleline(&mut callables.search).hint_text("Search a function").desired_width(f32::INFINITY));
     if let Some(failure) = &callables.failure {
         ui.label(RichText::new(failure).color(ui.visuals().warn_fg_color));
@@ -556,13 +595,13 @@ pub fn palette(ui: &mut egui::Ui, callables: &mut Callables) {
                 let title = if library.is_empty() { "This project" } else { library };
                 egui::CollapsingHeader::new(title).default_open(library.is_empty()).show(ui, |ui| {
                     for callable in listed {
-                        row(ui, callable, &catalog);
+                        row(ui, callable, &catalog, &mut callables.ghost, file);
                     }
                 });
             }
         } else {
             for callable in ranked.iter().filter_map(|&(_, at)| callables.list.get(at)) {
-                row(ui, callable, &catalog);
+                row(ui, callable, &catalog, &mut callables.ghost, file);
             }
         }
         if callables.truncated {
@@ -577,14 +616,19 @@ fn call_of(callable: &Callable) -> String {
 }
 
 /// A row of the palette: dragged onto the canvas, its function is a node added there, or into the wire it is dropped on
-/// (`node.add`, notation 2.5).
-fn row(ui: &mut egui::Ui, callable: &Callable, catalog: &Arc<Catalog>) {
+/// (`node.add`, notation 2.5); the drag asks for its block in `file`, for the ghost.
+fn row(ui: &mut egui::Ui, callable: &Callable, catalog: &Arc<Catalog>, ghost: &mut Option<GhostAsked>, file: Option<&str>) {
     let name = call_of(callable);
     let entry = catalog.index_of(&name).filter(|&at| catalog.entries.get(at).is_some_and(|entry| entry.kind != EntryKind::Constant));
-    let response =
-        ui.add(egui::Label::new(RichText::new(&name).monospace()).sense(if entry.is_some() { egui::Sense::drag() } else { egui::Sense::hover() }));
+    // Not selectable: the drag of a row would select its text.
+    let sense = if entry.is_some() { egui::Sense::drag() } else { egui::Sense::hover() };
+    let response = ui.add(egui::Label::new(RichText::new(&name).monospace()).selectable(false).sense(sense));
     if let Some(entry) = entry {
-        response.dnd_set_drag_payload(Dragged { catalog: catalog.clone(), entry });
+        if response.drag_started() {
+            let dragged = Dragged::new(catalog.clone(), entry);
+            *ghost = file.map(|file| GhostAsked { call: name.clone(), file: file.to_owned(), block: dragged.block.clone(), reply: None });
+            response.dnd_set_drag_payload(dragged);
+        }
         if response.dragged() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
         } else if response.hovered() {

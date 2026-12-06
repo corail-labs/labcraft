@@ -639,6 +639,168 @@ fn functions_list_gives_primitives_then_the_project_as_signatures() {
     assert_eq!(types["entries"][0]["signature"], "type Verdict = enum { Pass, Fail }");
 }
 
+/// A function of a library of the project with a `terminals` section and an icon, for `functions.block`.
+const CELL: &str = "labcraft 1\n\nuse core\n\nfn cell(x: f64, gain: f64 = 1) -> (y: f64) {\n    y = core.mul(x, gain)\n}\n\nterminals {\n    top 3\n    left 3\n}\n\nicon 32 {\n    path \"M4 4l24 24\" width 2\n}\n";
+
+/// A terminal of a block: its caption, whether it is an input, where it is in units from the corner of the block.
+type Terminal = (String, bool, i64, i64);
+
+/// What `functions.block` gives for `name`, in `double.lcf`, read as the IDE reads it; none for `null`.
+fn call_block(session: &mut Session, name: &str) -> Option<labcraft_diagram::CallBlock> {
+    let answer = ok(session, "functions.block", json!({ "name": name, "file": "double.lcf" }));
+    match &answer["block"] {
+        Value::Null => None,
+        // It decodes, or the test fails: nothing swallows an error here.
+        block => Some(serde_json::from_value(block.clone()).unwrap()),
+    }
+}
+
+/// The size of the node of a drawing in units, and each terminal of it by its caption, in units from its corner.
+fn node_of(drawing: &labcraft_diagram::Drawing) -> ((i64, i64), Vec<Terminal>) {
+    let placed = &drawing.placed[0];
+    let ports = drawing
+        .ports
+        .iter()
+        .filter(|port| port.placed == Some(0) && !port.order)
+        .map(|port| (port.caption.clone(), port.input, (port.x - placed.x) / 100, (port.y - placed.y) / 100))
+        .collect();
+    ((placed.width / 100, placed.height / 100), ports)
+}
+
+/// The pills dashed in `select.stroke` among `shapes`, in hundredths: `(x, y, width, height)`.
+fn holes_of<'s>(shapes: impl IntoIterator<Item = &'s labcraft_diagram::Shape>) -> Vec<(i64, i64, i64, i64)> {
+    shapes
+        .into_iter()
+        .filter_map(|shape| match shape {
+            labcraft_diagram::Shape::Rect { x, y, width, height, paint, .. } if paint.dashed && paint.stroke_token() == Some("select.stroke") => {
+                Some((*x, *y, *width, *height))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// `functions.block` draws one call alone as the canvas draws it once added. The expected values are worked out from the
+/// documents, not read from the output: spec 11.2 and visual notation 3.2 make a compact block (N + 1) × 8 wide for `top N`
+/// and as high for `left N`, its terminals on places 8 apart from its corner, `middle` the middle place of a side, `last`
+/// its last one, and a terminal that no line names on the first free place of its default side, inputs left and outputs
+/// right.
+#[test]
+fn functions_block_draws_one_call_alone_as_the_canvas_draws_it() {
+    let (mut session, counting) = session();
+    counting.memory.put("/p/lab/cell.lcf", CELL);
+    // No folder open: the command says so.
+    assert_eq!(error(&mut session, "functions.block", json!({ "name": "core.add", "file": "double.lcf" })).code, "params.invalid");
+    ok(&mut session, "view.open", json!({ "folder": "." }));
+    assert_eq!(error(&mut session, "functions.block", json!({ "name": "core.add", "file": "nowhere.lcf" })).code, "params.invalid");
+    // `core.add` (libs/core/add.lcf): `top 1`, `left 3`, `a` on place 1, `b` on the last, `result` in the middle; 16 × 32.
+    let add = call_block(&mut session, "core.add").unwrap();
+    let (size, ports) = node_of(&add.drawing);
+    assert_eq!(size, (16, 32));
+    assert_eq!(ports, [("a".to_owned(), true, 0, 8), ("b".to_owned(), true, 0, 24), ("result".to_owned(), false, 16, 16)]);
+    // Each parameter by its terminal, in the order of the signature, not by its caption.
+    let caption = |port: Option<usize>| port.and_then(|port| add.drawing.ports.get(port)).map(|port| port.caption.clone());
+    assert_eq!(add.inputs.iter().map(|&port| caption(port)).collect::<Vec<_>>(), [Some("a".to_owned()), Some("b".to_owned())]);
+    assert_eq!(add.outputs.len(), 1);
+    // `lab.cell`: `top 3`, `left 3`, 32 × 32; `x` then `gain` on the first places of the left side, `y` on the first of the
+    // right.
+    let cell = call_block(&mut session, "lab.cell").unwrap();
+    let (size, ports) = node_of(&cell.drawing);
+    assert_eq!(size, (32, 32));
+    assert_eq!(ports, [("x".to_owned(), true, 0, 8), ("gain".to_owned(), true, 0, 16), ("y".to_owned(), false, 32, 8)]);
+    assert_eq!(cell.drawing.icons.len(), 1, "its icon");
+    // The view of a node follows the setting that shows every node in standard view: 112 wide at least (notation 10,
+    // `standard.width`).
+    ok(&mut session, "view.set_standard_view", json!({ "on": true }));
+    let (size, _) = node_of(&call_block(&mut session, "core.add").unwrap().drawing);
+    assert!(size.0 >= 112, "{size:?}");
+    ok(&mut session, "view.set_standard_view", json!({ "on": false }));
+    // A type, or a name that is not there, gives no block.
+    for name in ["Verdict", "core.nowhere", "nowhere"] {
+        assert!(call_block(&mut session, name).is_none(), "{name}");
+    }
+    assert_eq!(error(&mut session, "functions.block", json!({ "file": "double.lcf" })).code, "params.missing");
+}
+
+/// Over a wire, the required inputs that the insertion leaves unwired are holes, placed as the block places a constant
+/// of that input (notation 2.5, 3.2): left of a left input, its right end one step of the grid (8) before the dot of the
+/// terminal (6 across, `node.terminal`), 3 + 8 = 11 left of the terminal, `node.pill_height` 14 high, centred on it;
+/// above a terminal of the top side, its bottom 8 above the edge. The input that takes the wire is no hole, an optional
+/// one neither, and the template of `string.format`, which `node.add` writes empty, is none either. Two pills that would
+/// overlap step outward, as two constants do.
+#[test]
+fn functions_block_draws_the_holes_an_insertion_leaves_where_a_constant_would_sit() {
+    let (mut session, counting) = session();
+    let three = "labcraft 1\n\nfn three(a: f64, b: f64, c: f64, d: f64 = 1) -> (y: f64) {\n    y = a\n}\n";
+    let top = "labcraft 1\n\nfn up(a: f64, b: f64) -> (y: f64) {\n    y = a\n}\n\nterminals {\n    top 3\n    top 2 b\n}\n";
+    counting.memory.put("/p/three.lcf", three);
+    counting.memory.put("/p/up.lcf", top);
+    ok(&mut session, "view.open", json!({ "folder": "." }));
+    let block = call_block(&mut session, "three").unwrap();
+    let shapes = |drawing: &labcraft_diagram::Drawing| drawing.groups.iter().flat_map(|group| &group.shapes).cloned().collect::<Vec<_>>();
+    assert!(holes_of(&shapes(&block.drawing)).is_empty(), "no hole on the empty canvas");
+    // Into `a`: `b` and `c` are holes, `d` has its default; the holes apart from the drawing.
+    let into = block.into[0].as_ref().unwrap();
+    assert!(holes_of(&shapes(&into.drawing)).is_empty(), "the holes are apart");
+    let terminal = |port: Option<usize>| port.and_then(|port| into.drawing.ports.get(port)).map(|port| (port.x, port.y)).unwrap();
+    let mut holes = holes_of(&into.holes);
+    holes.sort_by_key(|hole| hole.1);
+    assert_eq!(holes.len(), 2, "{holes:?}");
+    // `b`, 11 left of its terminal, centred on it; `c`, on the next place, 8 lower, would overlap it (14 high): it steps
+    // outward, its right end one step of the grid (8) left of the start of the pill of `b` (notation 3.2, "their pills
+    // step outward").
+    let ((bx, by), (_, cy)) = (terminal(block.inputs[1]), terminal(block.inputs[2]));
+    assert_eq!((holes[0].0 + holes[0].2, holes[0].1 + holes[0].3 / 2, holes[0].3), (bx - 1100, by, 1400), "the hole of `b`");
+    assert_eq!((holes[1].0 + holes[1].2, holes[1].1 + holes[1].3 / 2, holes[1].3), (holes[0].0 - 800, cy, 1400), "the hole of `c`");
+    // Into `b`: `a` and `c`.
+    assert_eq!(holes_of(&block.into[1].as_ref().unwrap().holes).len(), 2);
+    // A terminal of the top side: its hole above it.
+    let up = call_block(&mut session, "up").unwrap();
+    let into = up.into[0].as_ref().unwrap();
+    let edge = into.drawing.placed[0].y;
+    let holes = holes_of(&into.holes);
+    assert_eq!(holes.len(), 1, "{holes:?}");
+    assert_eq!(holes[0].1 + holes[0].3, edge - 800, "its bottom 8 above the edge");
+    // `string.format`: its template takes no wire and is no hole; its values are variadic.
+    let format = call_block(&mut session, "string.format").unwrap();
+    assert!(format.into.iter().all(Option::is_none), "no input of `string.format` takes a wire into it");
+    assert!(holes_of(&shapes(&format.drawing)).is_empty());
+}
+
+/// A library that the project does not use yet, shipped with LabCraft, is found as `node.add` finds it, which adds its
+/// `use`: its call is drawn, with the band of its library.
+#[test]
+fn functions_block_finds_a_shipped_library_that_the_folder_does_not_use_yet() {
+    let memory = project();
+    let shipped = Shipped::new(vec![crate::ShippedLibrary {
+        name: "tool",
+        manifest: "name = \"tool\"\n",
+        files: vec![crate::ShippedFile { name: "f.lcf", bytes: b"labcraft 1\n\nfn f(x: f64) -> (y: f64) {\n    y = x\n}\n" }],
+        simulations: Vec::new(),
+    }]);
+    let config = Config {
+        root: PathBuf::from("/p"),
+        lib_paths: Vec::new(),
+        limits: Limits::default(),
+        shipped,
+        natives: Vec::new(),
+        clock: Arc::new(Later),
+        process: 0,
+    };
+    let mut session = Session::new(Arc::new(memory), config, false).unwrap();
+    ok(&mut session, "view.open", json!({ "folder": "." }));
+    let block = call_block(&mut session, "tool.f").unwrap();
+    let (_, ports) = node_of(&block.drawing);
+    assert_eq!(ports.iter().map(|port| port.0.as_str()).collect::<Vec<_>>(), ["x", "y"]);
+    let band = block
+        .drawing
+        .groups
+        .iter()
+        .flat_map(|group| &group.shapes)
+        .any(|shape| matches!(shape, labcraft_diagram::Shape::Text { runs, .. } if runs.iter().any(|run| run.text == "tool")));
+    assert!(band, "the band of its library");
+}
+
 /// The inputs and outputs of each entry, as commands.md 6.1 writes them. Each expected value is read by hand from the
 /// signature: of the primitive in spec appendix A, or of the file written here.
 #[test]

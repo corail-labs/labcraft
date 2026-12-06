@@ -2717,15 +2717,15 @@ fn the_ghost_of_a_drop_from_the_palette_is_at_the_pointer_in_every_frame() {
             None => 0,
             Some(_) => drawn.bodies.iter().position(|body| body.owner.is_some() && body.arm == arm).unwrap(),
         };
-        // A point on the grid of that body, 16 units right and down of its origin: the ghost's corner is there, at the
-        // pointer (notation 2.5, "The ghost of an insertion").
+        // A point on the grid of that body, 16 units right and down of its origin: the ghost is centred under it, on the
+        // grid (notation 2.5, "The ghost of an insertion").
         let origin = drawn.bodies[body].origin;
         let unit = Vec2::new(origin.0 as f32, origin.1 as f32) / 100.0 + Vec2::new(16.0, 16.0);
         let (zoom, view) = canvas.viewport();
         let pointer = canvas.rect.min + (unit - view) * zoom;
         let found = canvas.frame_at(&shown, pointer).unwrap().0;
         assert_eq!((found.inside.as_deref(), found.arm.as_deref()), (inside, arm_found), "body {body}");
-        egui::DragAndDrop::set_payload(&ctx, Dragged { catalog: catalog.clone(), entry: 0 });
+        egui::DragAndDrop::set_payload(&ctx, Dragged::new(catalog.clone(), 0));
         let (painted, _, _) = frame_shown(&ctx, &mut canvas, 0.2, vec![egui::Event::PointerMoved(pointer)], &shown);
         let centre = painted
             .iter()
@@ -2734,10 +2734,236 @@ fn the_ghost_of_a_drop_from_the_palette_is_at_the_pointer_in_every_frame() {
                 _ => None,
             })
             .unwrap();
-        let expected = pointer + Vec2::new(GHOST.0, GHOST.1) * zoom / 2.0;
+        // Centred under the pointer, then its corner on the grid of 8 of that body: the pointer is 16 units right and
+        // down of the origin, so the corner goes to the nearest point of the grid to (16 - 48, 16 - 20) = (-32, -4),
+        // (-32, -8) (a half rounds away from zero), and the centre to (16, 12).
+        let expected = canvas.rect.min + (Vec2::new(origin.0 as f32, origin.1 as f32) / 100.0 + Vec2::new(16.0, 12.0) - view) * zoom;
         assert!((centre - expected).length() < 1.0, "body {body}: ghost centred at {centre:?}, expected {expected:?}");
         egui::DragAndDrop::clear_payload(&ctx);
     }
+}
+
+/// Every shape painted, those of a `Shape::Vec` (a dashed line) one by one.
+fn leaves(painted: &[ClippedShape]) -> Vec<Painted> {
+    fn walk(shape: &Painted, out: &mut Vec<Painted>) {
+        match shape {
+            Painted::Vec(shapes) => shapes.iter().for_each(|shape| walk(shape, out)),
+            other => out.push(other.clone()),
+        }
+    }
+    let mut out = Vec::new();
+    painted.iter().for_each(|clipped| walk(&clipped.shape, &mut out));
+    out
+}
+
+/// `main.lcf` drawn among `files`, and one call of `call` alone as `functions.block` gives it for the ghost of a drag from
+/// the palette (`labcraft_diagram::call_block`), in `view`.
+fn drawing_and_block(files: &[(&str, &str)], call: &str, view: &ViewState) -> (Arc<Drawing>, labcraft_diagram::CallBlock) {
+    let mut names = Interner::new();
+    let mut root = LibrarySource::new(String::new(), String::new(), Origin::Project);
+    for (shown, text) in files {
+        root.files.push(SourceFile { shown: (*shown).to_owned(), content: Content::Bytes(Cow::Owned(text.as_bytes().to_vec())) });
+    }
+    let checked = check(root, &Nothing, &mut names, &Limits::default());
+    let main = checked.files.iter().position(|file| file.shown == "main.lcf").unwrap();
+    let Drawn::Drawing(drawing) = draw(&checked, main, &names, view, &DiagramLimits::default()) else { panic!("not drawn") };
+    let block = labcraft_diagram::call_block(&checked, main, &names, call, view, &DiagramLimits::default()).unwrap();
+    (Arc::new(drawing), block)
+}
+
+/// The entry of `core.add` as `functions.list` gives it.
+fn add_listed() -> insertion::Listed {
+    let number = serde_json::json!({ "variable": "N", "bound": "Number" });
+    let typed = serde_json::json!({
+        "inputs": [
+            { "name": "a", "type": "N", "fit": number, "required": true },
+            { "name": "b", "type": "N", "fit": number, "required": true },
+        ],
+        "outputs": [{ "name": "result", "type": "N", "fit": number }],
+    });
+    insertion::Listed {
+        name: "core.add".to_owned(),
+        library: "core".to_owned(),
+        kind: "function".to_owned(),
+        signature: "fn core.add<N: Number>(a: N, b: N) -> (result: N)".to_owned(),
+        typed: serde_json::from_value(typed).unwrap(),
+    }
+}
+
+/// The ghost of a drop from the palette is the block of the function (notation 2.5, "The ghost of an insertion"), on the
+/// grid, and over a wire that takes it, the wire lit, the input that receives it and the output that carries it on
+/// ringed, and the required input left unwired a hole; the drop is `node.add` with `into`.
+///
+/// By hand, from the documents rather than the output: `core.add` (libs/core/add.lcf) writes `top 1` and `left 3`, so its
+/// compact block is (1 + 1) × 8 = 16 wide and (3 + 1) × 8 = 32 high (spec 11.2, notation 3.2); `a` on place 1 of the left
+/// side, 8 under its corner; `b` on the last, 24 under it; `result` in the middle of the right side, at (16, 16). A drop
+/// on the wire `x -> …` of an `f64` puts `x` into `a`, the first input that takes it, and gives `result` back, the first
+/// output that gives it (commands.md 9.2, `node.add` `into`); `b` stays unwired, a hole: the pill `?` where a constant
+/// would sit (notation 2.5, 4), its right end one step of the grid, 8, before the dot of its terminal, which is 6 across
+/// (`node.terminal`), so 3 + 8 = 11 left of the terminal, and `node.pill_height` = 14 high. A ring hugs its terminal:
+/// the radius of its dot, 3, at the zoom, and 2.5 points more. The block is centred under the pointer, then its corner on
+/// the grid of 8 of the frame, which is where the drop puts the node (`at`).
+#[test]
+fn the_ghost_of_a_drop_from_the_palette_is_the_block_with_the_insertion_marked() {
+    let text = "labcraft 1\n\nuse core\n\nfn main(x: f64) -> (y: f64) {\n    y = core.abs(x)\n}\n";
+    let (drawn, block) = drawing_and_block(&[("main.lcf", text)], "core.add", &ViewState::default());
+    let placed = &block.drawing.placed[0];
+    assert_eq!((placed.width, placed.height), (1600, 3200), "the size of its compact block");
+    let catalog = Arc::new(insertion::Catalog::new(&[add_listed()]));
+    let ctx = context();
+    let mut canvas = Canvas::new();
+    canvas.set_drawing(drawn.clone(), false);
+    let shown = Shown { into_wire: true, ..Shown::default() };
+    frame(&ctx, &mut canvas, &shown, input(0.0));
+    let (zoom, view) = canvas.viewport();
+    // A point on the wire of `x`, half way along its first segment.
+    let wire = drawn.groups.iter().position(|group| group.wire.as_ref().is_some_and(|wire| wire.value == "x")).unwrap();
+    let path = &drawn.groups[wire].wire.as_ref().unwrap().readers[0].1;
+    let on_wire = Vec2::new((path[0].0 + path[1].0) as f32, (path[0].1 + path[1].1) as f32) / 200.0;
+    let pointer = canvas.rect.min + (on_wire - view) * zoom;
+    let dragged = Dragged::new(catalog.clone(), 0);
+    let _ = dragged.block.set(block.clone());
+    egui::DragAndDrop::set_payload(&ctx, dragged);
+    let (painted, _, _) = frame_shown(&ctx, &mut canvas, 0.2, vec![egui::Event::PointerMoved(pointer)], &shown);
+    let select = Theme::Light.color("select.stroke");
+    // The dashed outline of the block: the segments of 2 in `select.stroke`, 16 × 32 at the zoom.
+    let outline = leaves(&painted)
+        .iter()
+        .filter_map(|shape| match shape {
+            Painted::LineSegment { points, stroke } if stroke.width == 2.0 && stroke.color == select => {
+                Some(Rect::from_two_pos(points[0], points[1]))
+            }
+            _ => None,
+        })
+        .reduce(|a, b| a.union(b))
+        .unwrap();
+    assert!((outline.size() - Vec2::new(16.0, 32.0) * zoom).length() < 0.5, "{outline:?}");
+    let corner = outline.min;
+    // Under the pointer: its centre within half a step of the grid of it, so the wire runs through the block.
+    let off = (outline.center() - pointer) / zoom;
+    assert!(off.x.abs() <= 4.0 && off.y.abs() <= 4.0, "the ghost is {off:?} off the pointer");
+    // On the grid of 8 of the body of the function.
+    let origin = drawn.bodies[0].origin;
+    let unit = (corner - canvas.rect.min) / zoom + view - Vec2::new(origin.0 as f32, origin.1 as f32) / 100.0;
+    for along in [unit.x, unit.y] {
+        assert!((along / 8.0 - (along / 8.0).round()).abs() < 0.01, "{unit:?} is not on the grid");
+    }
+    // The wire lit: a line of 2 in `select.stroke` along it.
+    let lit = painted.iter().any(|clipped| matches!(&clipped.shape, Painted::Path(path) if path.stroke.color == egui::epaint::ColorMode::Solid(select) && path.stroke.width == 2.0));
+    assert!(lit, "the wire is lit");
+    // `a` and `result` ringed, solid, thin, hugging their dots; the hole of `b`, a pill `?` 11 left of its terminal.
+    let rings: Vec<Pos2> = painted
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            Painted::Circle(circle) if circle.stroke.color == select && circle.fill == egui::Color32::TRANSPARENT => {
+                assert!((circle.radius - (3.0 * zoom + 2.5)).abs() < 0.01 && circle.stroke.width == 1.0, "{circle:?}");
+                Some(circle.center)
+            }
+            _ => None,
+        })
+        .collect();
+    let near = |found: &[Pos2], expected: Pos2| found.iter().any(|at| (*at - expected).length() < 0.5);
+    for expected in [corner + Vec2::new(0.0, 8.0) * zoom, corner + Vec2::new(16.0, 16.0) * zoom] {
+        assert!(near(&rings, expected), "a ring at {expected:?}: {rings:?}");
+    }
+    assert_eq!(rings.len(), 2, "{rings:?}");
+    let holes: Vec<Pos2> = painted
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            Painted::Text(text) if text.galley.job.text == "?" => Some(text.pos + text.galley.size() / 2.0),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(holes.len(), 1, "{holes:?}");
+    let b = corner + Vec2::new(0.0, 24.0) * zoom;
+    assert!((holes[0].y - b.y).abs() < 1.0 && holes[0].x < b.x - 11.0 * zoom, "{holes:?}");
+    // Its outline, dashed and thin, in `select.stroke`, tessellated as the canvas paints a drawing: it ends 11 left of the
+    // terminal, 14 high, around its `?`.
+    let pill = leaves(&painted)
+        .iter()
+        .filter_map(|shape| match shape {
+            Painted::Mesh(mesh) => mesh
+                .vertices
+                .iter()
+                .filter(|vertex| vertex.color == select)
+                .map(|vertex| Rect::from_min_max(vertex.pos, vertex.pos))
+                .reduce(|a, b| a.union(b)),
+            _ => None,
+        })
+        .reduce(|a, b| a.union(b))
+        .unwrap();
+    // Within a point: the tessellator puts a thin line on the middle of a pixel.
+    assert!((pill.max.x - (b.x - 11.0 * zoom)).abs() <= 1.0 && (pill.height() - 14.0 * zoom).abs() <= 1.0, "{pill:?}, terminal {b:?}");
+    assert!(pill.contains(holes[0]), "{pill:?} around {holes:?}");
+    // Released there: `node.add` with `into`, the wire of `x`, the node where the ghost shows it.
+    let release = egui::Event::PointerButton { pos: pointer, button: egui::PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::NONE };
+    let (_, _, intents) = frame_shown(&ctx, &mut canvas, 0.4, vec![release], &shown);
+    let dropped = intents.iter().find_map(|intent| match intent {
+        Intent::Drop { call, into, at, .. } => Some((call.clone(), into.clone(), *at)),
+        _ => None,
+    });
+    let (call, into, at) = dropped.unwrap();
+    assert_eq!(call, "core.add");
+    assert_eq!((at.0 as f32, at.1 as f32), (unit.x.round(), unit.y.round()), "the drop puts the node where its ghost is");
+    assert!(into.as_deref().is_some_and(|into| into.starts_with("x ->")), "{into:?}");
+}
+
+/// Until the host has the block of the function dragged, the ghost is a dashed box of the size of a small node, and the
+/// frame goes on without it; the frame after the reply draws the block instead. Off a wire, no ring and no hole.
+#[test]
+fn the_ghost_is_a_box_until_the_block_comes_and_the_frame_does_not_wait() {
+    let text = "labcraft 1\n\nuse core\n\nfn main(x: f64) -> (y: f64) {\n    y = core.abs(x)\n}\n";
+    let (drawn, block) = drawing_and_block(&[("main.lcf", text)], "core.add", &ViewState::default());
+    let catalog = Arc::new(insertion::Catalog::new(&[add_listed()]));
+    let ctx = context();
+    let mut canvas = Canvas::new();
+    canvas.set_drawing(drawn.clone(), false);
+    let shown = Shown { into_wire: true, ..Shown::default() };
+    frame(&ctx, &mut canvas, &shown, input(0.0));
+    let (zoom, view) = canvas.viewport();
+    // Far below the function, on no wire.
+    let unit = Vec2::new(16.0, drawn.height as f32 / 100.0 + 200.0);
+    let pointer = canvas.rect.min + (unit - view) * zoom;
+    let dragged = Dragged::new(catalog.clone(), 0);
+    let cell = dragged.block.clone();
+    egui::DragAndDrop::set_payload(&ctx, dragged);
+    let select = Theme::Light.color("select.stroke");
+    let outline = |painted: &[ClippedShape]| {
+        leaves(painted)
+            .iter()
+            .filter_map(|shape| match shape {
+                Painted::LineSegment { points, stroke } if stroke.width == 2.0 && stroke.color == select => {
+                    Some(Rect::from_two_pos(points[0], points[1]))
+                }
+                _ => None,
+            })
+            .reduce(|a, b| a.union(b))
+    };
+    let (painted, _, _) = frame_shown(&ctx, &mut canvas, 0.2, vec![egui::Event::PointerMoved(pointer)], &shown);
+    let boxed = outline(&painted).unwrap();
+    assert!((boxed.size() - Vec2::new(GHOST.0, GHOST.1) * zoom).length() < 0.5, "{boxed:?}");
+    assert!(texts(&painted).iter().any(|text| text == "core.add"), "the box says what it calls");
+    // The reply comes: the next frame draws the block, 16 × 32, with nothing ringed off a wire.
+    let _ = cell.set(block);
+    let (painted, _, _) = frame_shown(&ctx, &mut canvas, 0.3, vec![egui::Event::PointerMoved(pointer)], &shown);
+    let boxed = outline(&painted).unwrap();
+    assert!((boxed.size() - Vec2::new(16.0, 32.0) * zoom).length() < 0.5, "{boxed:?}");
+    let rings = painted.iter().filter(|clipped| matches!(&clipped.shape, Painted::Circle(circle) if circle.stroke.color == select)).count();
+    assert_eq!(rings, 0);
+    assert!(!texts(&painted).iter().any(|text| text == "?"), "no hole off a wire");
+    egui::DragAndDrop::clear_payload(&ctx);
+}
+
+/// With the setting that shows every node in standard view, the ghost has the form of a standard node, as the node will
+/// once dropped: at least `standard.width`, 112, wide (notation 10).
+#[test]
+fn the_ghost_follows_the_standard_view_everywhere() {
+    let text = "labcraft 1\n\nuse core\n\nfn main(x: f64) -> (y: f64) {\n    y = core.abs(x)\n}\n";
+    let standard = ViewState { standard_everywhere: true, ..ViewState::default() };
+    let (_, block) = drawing_and_block(&[("main.lcf", text)], "core.add", &standard);
+    assert!(block.drawing.placed[0].width >= 11_200, "{}", block.drawing.placed[0].width);
+    let (_, compact) = drawing_and_block(&[("main.lcf", text)], "core.add", &ViewState::default());
+    assert_eq!(compact.drawing.placed[0].width, 1600);
 }
 
 /// A `match` in tabs: the zone that takes the structure ends at the bottom of the row of tabs, not at the top of the arm

@@ -31,6 +31,7 @@ mod edge;
 mod fields;
 mod fonts;
 mod frames;
+mod ghost;
 pub mod insertion;
 pub(crate) mod moving;
 mod naming;
@@ -435,7 +436,8 @@ fn paint_corner(painter: &egui::Painter, corner: Pos2, zoom: f32, color: Color32
 /// A plain drag that starts within this many units of a wire grabs it for a branch (notation 2.5), or 5 points on the
 /// screen when that is more.
 const BRANCH_REACH: f32 = 4.0;
-/// The ghost of a function dragged from the panel `Palette`, in units *(proposed)*: the size of a small block.
+/// The ghost of a function dragged from the panel `Palette` until the host has its block, in units *(proposed)*: the size
+/// of a small block.
 const GHOST: (f32, f32) = (96.0, 40.0);
 
 /// The values of a run over a drawing, with the box of each of their parts, in units, to find what the viewport shows and
@@ -1302,7 +1304,7 @@ impl Canvas {
         }
         self.show_field(frame, input);
         self.pinned_values(frame, input);
-        self.palette_drop(response, frame, shown, input);
+        let ghost_hint = self.palette_drop(response, frame, shown, input);
         // The tooltip of a terminal under the pointer: its name, its exact type, the default of an input that no argument
         // wires (notation 3.2, 4.1).
         input.hint = frame.at.filter(|_| self.wiring.is_none()).and_then(|unit| {
@@ -1323,53 +1325,53 @@ impl Canvas {
             let fixed = sizing::fixed(drawing, &|placed| self.grid.shown(placed, &|within| frame.visible(within)));
             input.hint = frame.at.and_then(|unit| sizing::corner_under(&fixed, unit)).map(|target| sizing::tooltip(drawing, target));
         }
+        // While a function is dragged from the palette, the name of the one whose block has an icon.
+        if ghost_hint.is_some() {
+            input.hint = ghost_hint;
+        }
     }
 
-    /// A function dragged from the panel `Palette` (notation 2.5): its ghost follows the pointer, outlined dashed in
-    /// `select.stroke`, on the grid; over a wire it can take, that wire shows in `select.stroke`, and the drop inserts the
-    /// node into it; elsewhere the node falls where the ghost is.
-    fn palette_drop(&mut self, response: &Response, frame: &Frame, shown: &Shown, input: &mut Input) {
-        let Some(dragged) = egui::DragAndDrop::payload::<Dragged>(&frame.ctx) else { return };
+    /// A function dragged from the panel `Palette` (notation 2.5): its ghost follows the pointer, its block outlined dashed in
+    /// `select.stroke`, on the grid; over a wire it can take, that wire shows in `select.stroke`, the terminals the insertion
+    /// uses are ringed and the holes it leaves drawn, and the drop inserts the node into it; elsewhere the node falls where
+    /// the ghost is. Returns the tooltip the ghost asks for.
+    fn palette_drop(&mut self, response: &Response, frame: &Frame, shown: &Shown, input: &mut Input) -> Option<String> {
+        let dragged = egui::DragAndDrop::payload::<Dragged>(&frame.ctx)?;
         let rect = frame.rect;
-        let Some(pointer) = frame.ctx.pointer_latest_pos().filter(|at| rect.contains(*at)) else { return };
+        let pointer = frame.ctx.pointer_latest_pos().filter(|at| rect.contains(*at))?;
         let (zoom, origin) = (self.viewport.zoom, self.viewport.origin);
         let unit = (origin + (pointer - rect.min) / zoom).to_pos2();
         let reach = (5.0 / zoom).max(WIRE_REACH);
         let visible = |within: Option<usize>| frame.visible(within);
         let wire_under = select::wire_at(&frame.drawing, &frame.groups, unit, reach, &visible);
         let into = self.dragged_over(&dragged, unit, wire_under, shown.into_wire);
-        // The frame under the pointer, where the ghost is drawn and the node falls.
-        let (within, at, body) = self.frame_body(&frame.drawing, &visible, unit);
+        // The frame under the pointer, where the ghost is drawn and the node falls: the block centred under the pointer,
+        // its corner on the grid of that frame, so that a wire under the pointer runs through it.
+        let (within, _, body) = self.frame_body(&frame.drawing, &visible, unit);
+        let at = frames::snapped(&frame.drawing, body, unit - ghost::size(&dragged) / 2.0);
         if response.dnd_release_payload::<Dragged>().is_some() {
             let call = dragged.catalog.entries.get(dragged.entry).map(|entry| entry.call.clone()).unwrap_or_default();
             input.intents.push(Intent::Drop { call, at, within, into: into.map(|(_, name)| name) });
-            return;
+            return None;
         }
         let to_screen = |unit: Vec2| rect.min + (unit - origin) * zoom;
         let painter =
             frame.ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("labcraft-palette-ghost"))).with_clip_rect(rect);
         let stroke = egui::Stroke::new(2.0, frame.theme.color("select.stroke"));
-        if let Some(wire) = into.and_then(|(group, _)| frame.drawing.groups.get(group)).and_then(|group| group.wire.as_ref()) {
+        if let Some(wire) = into.as_ref().and_then(|(group, _)| frame.drawing.groups.get(*group)).and_then(|group| group.wire.as_ref()) {
             for (_, path) in &wire.readers {
                 let points: Vec<Pos2> = path.iter().map(|&(x, y)| to_screen(Vec2::new(x as f32, y as f32) / 100.0)).collect();
                 painter.add(egui::Shape::line(points, stroke));
             }
         }
-        // The ghost: a block of the size of a small node, on the grid, with what it calls; `at` is in units of the frame
-        // found under the pointer, so its corner adds back the origin of that frame's body.
+        // The ghost, its corner on the grid; `at` is in units of the frame found under the pointer, so its corner adds
+        // back the origin of that frame's body.
         let corner = to_screen(
             Vec2::new(at.0 as f32, at.1 as f32)
                 + frame.drawing.bodies.get(body).map_or(Vec2::ZERO, |body| Vec2::new(body.origin.0 as f32, body.origin.1 as f32) / 100.0),
         );
-        let ghost = Rect::from_min_size(corner, Vec2::new(GHOST.0, GHOST.1) * zoom);
-        painter.add(egui::Shape::dashed_line(
-            &[ghost.left_top(), ghost.right_top(), ghost.right_bottom(), ghost.left_bottom(), ghost.left_top()],
-            stroke,
-            6.0,
-            4.0,
-        ));
-        let call = dragged.catalog.entries.get(dragged.entry).map(|entry| entry.call.as_str()).unwrap_or_default();
-        painter.text(ghost.center(), egui::Align2::CENTER_CENTER, call, egui::FontId::proportional((12.0 * zoom).clamp(9.0, 18.0)), stroke.color);
+        let wanted = into.and_then(|(group, _)| insertion::Wanted::of_wire(&frame.drawing, group));
+        ghost::paint(&painter, &frame.ctx, frame.theme, zoom, corner, &dragged, wanted.as_ref())
     }
 
     /// A run of presses of Ctrl and an arrow ends a second after the last press, or at a press of the pointer or of

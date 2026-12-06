@@ -613,27 +613,7 @@ impl<'a> Builder<'a> {
     pub fn own_block(&mut self, name: Name, statement: Id) -> Graph<'a> {
         let library = self.file.library;
         let callee = self.callee(Meaning::Function { library, name });
-        let declared = self.checked.libraries.get(library as usize).and_then(|declared| declared.functions.get(&name));
-        let mut inputs = Vec::new();
-        for &position in &callee.wires {
-            match callee.params.get(position) {
-                Some(param) if param.variadic => {
-                    let mut terminal = self.of_param(param);
-                    terminal.place = Some(0);
-                    inputs.push(terminal);
-                }
-                _ => self.unwired(&callee, position, &mut inputs),
-            }
-        }
-        let outputs = callee
-            .outputs
-            .iter()
-            .enumerate()
-            .map(|(index, output)| {
-                let ty = declared.and_then(|declared| declared.outputs.get(index)).map_or(TyId::ERROR, |output| output.ty);
-                self.terminal(output.clone(), ty, None, false)
-            })
-            .collect();
+        let outputs = self.output_types(library, name);
         // The band that a caller of another library sees: none for the root library, nor for a primitive one (11.2).
         let band = Some(cut_text(self.own).into_owned()).filter(|own| !own.is_empty() && PrimitiveLibrary::from_name(own).is_none());
         let short = self.text(name);
@@ -648,6 +628,84 @@ impl<'a> Builder<'a> {
             opens: String::new(),
             primitive: callee.primitive,
         };
+        self.alone(&callee, kind, short, self.qualified(name), &outputs, statement)
+    }
+
+    /// The graph of one call of `callee`, a function or a primitive, alone, as a function of the file calls it when it
+    /// is added (`node.add`): its inputs unwired, a variadic parameter with one value, the template of `string.format`
+    /// empty as `node.add` writes it, the band of a library that is not the file's; for the ghost of a function dragged
+    /// from the palette (notation 2.5). With it, the parameter of each input of the node, by its position in the
+    /// signature, and how many parameters the signature has. None for anything else.
+    pub fn call_alone(&mut self, callee: Meaning, statement: Id) -> Option<(Graph<'a>, Vec<usize>, usize)> {
+        let (signature, outputs, qualified, short) = match callee {
+            Meaning::Function { library, name } => {
+                let declared = self.checked.libraries.get(library as usize)?;
+                declared.functions.get(&name)?;
+                let short = self.text(name);
+                let qualified = if declared.name.is_empty() { short.clone() } else { format!("{}.{short}", declared.name) };
+                (self.callee(callee), self.output_types(library, name), cut_text(&qualified).into_owned(), short)
+            }
+            Meaning::Primitive { library, name } => {
+                let short = self.text(name);
+                primitive(library, &short)?;
+                let qualified = format!("{}.{short}", library.as_str());
+                (self.callee(callee), Vec::new(), qualified, short)
+            }
+            _ => return None,
+        };
+        let kind = if signature.primitive == Some(PrimitiveLibrary::Ui) {
+            Kind::Ui { operation: short.clone(), element: String::new() }
+        } else {
+            // As a call draws it: a glyph that needs a unit written is not there yet, and the block is then the ordinary one.
+            let glyph = signature.glyph.filter(|sign| *sign != "unit").map(Glyph::Sign);
+            let block = if signature.glyph.is_some() && glyph.is_none() { None } else { signature.block.clone() };
+            Kind::Call {
+                qualified: qualified.clone(),
+                short: short.clone(),
+                library: signature.band.clone(),
+                glyph,
+                icon: signature.icon,
+                block,
+                file: signature.file.clone(),
+                opens: signature.opens.clone(),
+                primitive: signature.primitive,
+            }
+        };
+        let mut graph = self.alone(&signature, kind, short, qualified, &outputs, statement);
+        let template = signature.template.and_then(|template| signature.wires.iter().position(|&position| position == template));
+        if let Some(input) = template.and_then(|at| graph.nodes.first_mut()?.inputs.get_mut(at)) {
+            input.constant = Some("\"\"".to_owned());
+            input.literal = Some("\"\"".to_owned());
+        }
+        Some((graph, signature.wires.clone(), signature.params.len()))
+    }
+
+    /// The types of the outputs of the function `name` of `library`, as it declares them.
+    fn output_types(&self, library: u32, name: Name) -> Vec<TyId> {
+        let declared = self.checked.libraries.get(library as usize).and_then(|declared| declared.functions.get(&name));
+        declared.map(|declared| declared.outputs.iter().map(|output| output.ty).collect()).unwrap_or_default()
+    }
+
+    /// One node of `kind`, calling `callee`, alone in a body: its inputs unwired, a variadic parameter with one value, its
+    /// outputs of `output_types` (an error type past them).
+    fn alone(&mut self, callee: &Callee<'a>, kind: Kind<'a>, short: String, function: String, output_types: &[TyId], statement: Id) -> Graph<'a> {
+        let mut inputs = Vec::new();
+        for &position in &callee.wires {
+            match callee.params.get(position) {
+                Some(param) if param.variadic => {
+                    let mut terminal = self.of_param(param);
+                    terminal.place = Some(0);
+                    inputs.push(terminal);
+                }
+                _ => self.unwired(callee, position, &mut inputs),
+            }
+        }
+        let outputs = callee
+            .outputs
+            .iter()
+            .enumerate()
+            .map(|(index, output)| self.terminal(output.clone(), output_types.get(index).copied().unwrap_or(TyId::ERROR), None, false))
+            .collect();
         let node = Node {
             kind,
             key: short.clone(),
@@ -684,7 +742,7 @@ impl<'a> Builder<'a> {
             wires: Vec::new(),
         };
         Graph {
-            function: self.qualified(name),
+            function,
             bodies: vec![body],
             nodes: vec![node],
             pills: HashMap::new(),
