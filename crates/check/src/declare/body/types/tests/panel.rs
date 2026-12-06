@@ -258,7 +258,8 @@ fn a_value_unknown_in_part_says_nothing_of_the_others() {
             &["x = ui.get(b)", "_ = ui.set(g, [x])", "p = core.abs(v)", "q = core.abs(w)", "_ = ui.set(g, [p])", "_ = ui.set(g, [q])"],
             panel
         ),
-        ["LC5013"]
+        ["LC5010", "LC5013"],
+        "`b` is read, so it says its type (#584)"
     );
 }
 
@@ -430,17 +431,33 @@ fn an_alias_says_what_it_names() {
 }
 
 #[test]
-fn a_kind_that_m0_does_not_know_accepts_everything() {
+fn a_kind_that_the_table_does_not_hold_takes_any_type() {
     assert_eq!(judged("l: Limits", "", "", "control l: group"), NOTHING);
     assert_eq!(judged("", "", NO_BODY, "control pages: tabs"), NOTHING, "nothing gives it a type, and it is no mistake");
-    assert_eq!(judged("", "x: i32", "x = ui.get(pages)", "control pages: tabs"), NOTHING, "its type stays unknown");
-    assert_eq!(
-        judged("", "", "x = ui.get(pages)\n_ = ui.set(a, x)", "control pages: tabs\nindicator a: numeric"),
-        NOTHING,
-        "what it gives says nothing"
-    );
+    assert_eq!(judged("v: bool", "", "_ = ui.set(lamp, v)", "indicator lamp: gauge"), NOTHING, "what nothing reads needs no type: no `LC5010`");
     assert_eq!(judged("", "", NO_BODY, "indicator a: gauge(default: \"x\")"), NOTHING, "M0 does not know what it shows");
     assert_eq!(judged("v: f64, w: string", "", "_ = ui.set(g, v)\n_ = ui.set(g, w)", "indicator g: gauge"), ["LC5013"], "an element has one type");
+}
+
+/// From 0.6.0, what a `ui.get` reads says its type, whatever its kind: else the run would read an element without one (#584).
+#[test]
+fn a_read_of_a_kind_that_the_table_does_not_hold_needs_a_type() {
+    let said = found("", "yes: bool", "yes = ui.get(arm)", "control arm: bUtton(mode: pressed)");
+    assert_eq!(said.iter().map(|d| d.code().as_str()).collect::<Vec<_>>(), ["LC5010"]);
+    assert!(said[0].message.contains("its kind `bUtton` is not known"), "{}", said[0].message);
+    assert!(said[0].fixes.is_empty(), "no kind, so no `default:` to offer: {:?}", said[0].fixes);
+    assert_eq!(judged("", "yes: bool", "yes = ui.get<bool>(arm)", "control arm: gauge"), ["LC5010"], "what a call writes does not say it");
+    assert_eq!(judged("", "yes: bool", "yes = ui.get(arm)", "control arm: gauge(default: false)"), NOTHING, "a `default:` says it");
+    assert_eq!(judged("yes: bool", "", "_ = ui.get(yes)", "control yes: gauge"), NOTHING, "so does an input of its name");
+    assert_eq!(
+        judged("", "", "x = ui.get(pages)\n_ = ui.set(a, x)", "control pages: tabs\nindicator a: numeric"),
+        ["LC5010"],
+        "what it gives says nothing more"
+    );
+    let callee = "fn take(stop: element bool) -> (n: i32) {\n    n = 1\n}\n";
+    let caller =
+        "use ui\n\nfn f() -> (yes: bool, n: i32) {\n    yes = ui.get(arm)\n    n = take(stop: arm)\n}\n\npanel {\n    control arm: gauge\n}\n";
+    assert_eq!(codes(&[("take.lcf", callee), ("f.lcf", caller)]), NOTHING, "so does the element parameter it is passed to");
 }
 
 #[test]

@@ -265,7 +265,8 @@ containers that a window resized will rearrange (a grid, a stack, tabs) come aft
 - **Outside a run, the view edits.** An element is dragged from the `Palette`, which in this view lists the kinds of
   spec 10, each as a control and as an indicator where the kind is both (`panel.add`, its name typed in place as the
   name of a node is); a kind that shows several types is written as it is, and `check` says `LC5010` until a `ui.set`,
-  a `ui.get` or a `default:` gives it its type (decision of the owner, 2026-12-05). A click selects an element, a drag
+  a `default:` or the element parameter it is passed to gives it its type, which a `ui.get` never does (spec 10; decision
+  of the owner, 2026-12-05). A click selects an element, a drag
   moves it and fixes it on the grid of 8 (`panel.move`), its handles resize it (`panel.resize`), Delete removes the
   selection (`panel.delete`), and the keys of the selection and of the move are those of the canvas (notation 2.6). A
   drop, a move, a resize, a delete, a change of kind or "Remove the fixed position" also fixes the free elements exactly

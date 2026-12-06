@@ -181,11 +181,15 @@ impl<'a> Typer<'_, '_, '_, 'a> {
             } else if let Some(ty) = given.get(&item.id).copied() {
                 Some(ty)
             } else if read.contains(&item.id) {
-                // What it gives stays unknown: a kind that the table does not hold has only its warning.
-                if let Some(kind) = kind.filter(|_| self.function.is_some()) {
+                // A kind that the table does not hold takes any type, so it gives none: the element still has to say it (#584).
+                if self.function.is_some() {
                     let name = cut_text(self.text(item.name)).into_owned();
+                    let why = match kind {
+                        Some(_) => "its kind holds several".to_owned(),
+                        None => format!("its kind `{}` is not known", cut_text(self.text(item.kind))),
+                    };
                     let message = format!(
-                        "`{name}` is read by a `ui.get`, so it has to say its type: it is neither an input nor an output, its kind holds several, and it has no `default:` (10)"
+                        "`{name}` is read by a `ui.get`, so it has to say its type: it is neither an input nor an output, {why}, and it has no `default:` (10)"
                     );
                     self.say_without_type(item, message, &name, kind);
                 }
@@ -202,8 +206,8 @@ impl<'a> Typer<'_, '_, '_, 'a> {
         }
     }
 
-    fn say_without_type(&mut self, item: &'a PanelItem, message: String, name: &str, kind: &Kind) {
-        let fixes = kind.example_default.map_or_else(Vec::new, |example| {
+    fn say_without_type(&mut self, item: &'a PanelItem, message: String, name: &str, kind: Option<&Kind>) {
+        let fixes = kind.and_then(|kind| kind.example_default).map_or_else(Vec::new, |example| {
             vec![Fix { title: format!("Give `{name}` a `default:` that says its type, such as `{example}`"), edits: Vec::new() }]
         });
         self.say(Code::Lc5010, message, item.id, Details { fixes, ..Details::default() });
@@ -233,7 +237,7 @@ impl<'a> Typer<'_, '_, '_, 'a> {
                     let message = format!(
                         "nothing gives `{name}` a type: it is neither an input nor an output, its kind holds several, it has no `default:`, and no `ui.set` writes it (10)"
                     );
-                    self.say_without_type(item, message, &name, kind);
+                    self.say_without_type(item, message, &name, Some(kind));
                 }
                 continue;
             }
