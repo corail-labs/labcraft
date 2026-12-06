@@ -556,6 +556,8 @@ fn shapes(
             },
             held: sized.held.iter().map(|(side, place)| (side.word().to_owned(), *place)).collect(),
             reach: sized.reach,
+            above: sized.above,
+            below: sized.below,
         });
         let placed = Some(drawing.placed.len() - 1);
         let half = style::terminal() / 2;
