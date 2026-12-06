@@ -999,6 +999,72 @@ fn a_rename_stops_at_a_caller_that_does_not_parse() {
     assert_eq!((text(&memory, "/p/f.lcf"), text(&memory, "/p/main.lcf")), (CALLED.to_owned(), CALLER.to_owned()));
 }
 
+/// A later command of a batch sees the signature that an earlier one changed in another file (commands.md 9.1, "applied
+/// in order"; issue #562). The text is worked out by hand: `b` follows `a`, which `y` takes by position, so `wire.connect`
+/// writes it by position too (spec 5.2, as `core.add(x)` above).
+#[test]
+fn a_command_of_a_batch_sees_a_signature_changed_earlier_in_it() {
+    let memory = Arc::new(Memory::new());
+    let callee = "labcraft 1\n\nfn g(a: f64) -> (r: f64) {\n    r = a\n}\n";
+    let caller = "labcraft 1\n\nfn main(x: f64) -> (z: f64) {\n    w = g(x)\n    y = g(x)\n    z = y\n}\n";
+    memory.put("/p/g.lcf", callee);
+    memory.put("/p/main.lcf", caller);
+    let ws: Arc<dyn Workspace> = memory.clone();
+    let mut session = Session::new(ws, config(Vec::new()), false).unwrap_or_else(|error| panic!("{error:?}"));
+    // The second wire is judged as the first, `g.lcf` unchanged in between.
+    let batch = json!({ "commands": [
+        { "id": "signature.add", "params": { "file": "g.lcf", "terminal": "input b", "type": "f64" } },
+        { "id": "wire.connect", "params": { "file": "main.lcf", "from": "x", "to": "y.b" } },
+        { "id": "wire.connect", "params": { "file": "main.lcf", "from": "x", "to": "w.b" } },
+    ] });
+    let result = ok(&mut session, "commands.batch", batch);
+    assert_eq!(text(&memory, "/p/g.lcf"), "labcraft 1\n\nfn g(a: f64, b: f64) -> (r: f64) {\n    r = a\n}\n");
+    assert_eq!(text(&memory, "/p/main.lcf"), "labcraft 1\n\nfn main(x: f64) -> (z: f64) {\n    w = g(x, x)\n    y = g(x, x)\n    z = y\n}\n");
+    assert_eq!(result["summary"]["errors"], 0, "{result}");
+    ok(&mut session, "history.undo", json!({}));
+    assert_eq!((text(&memory, "/p/g.lcf"), text(&memory, "/p/main.lcf")), (callee.to_owned(), caller.to_owned()), "one undo takes both back");
+}
+
+/// What the check says of a file to another (issue #562): its `use` and its signature change it; its body and its
+/// `layout`, which a `node.move` writes, do not.
+#[test]
+fn the_interface_of_a_file_is_its_use_and_its_declaration() {
+    let limits = Limits::default();
+    let start =
+        "labcraft 1\n\nuse core\n\nfn h(x: f64) -> (y: f64) {\n    a = core.mul(x, 2.0)\n    y = a\n}\n\nlayout {\n    node a at (40, 40)\n}\n";
+    let interface = |text: &str| super::interface(text.as_bytes(), &limits);
+    for same in [start.replace("(40, 40)", "(56, 40)"), start.replace("core.mul(x, 2.0)", "core.add(x, 1.0)")] {
+        assert_eq!(interface(&same), interface(start), "{same}");
+    }
+    for other in
+        [start.replace("x: f64)", "x: f64, k: f64)"), start.replace("use core\n", "use core\nuse math\n"), start.replace("(y: f64)", "(y: f32)")]
+    {
+        assert_ne!(interface(&other), interface(start), "{other}");
+    }
+}
+
+/// A file that an earlier command of a batch changed and a later one gave back its text is seen as it is then: `h`
+/// gains `c`, `g` gains `b`, `h` loses `c`; the wire to `z.c` names an input that no longer is (issue #562).
+#[test]
+fn a_file_of_a_batch_changed_back_is_seen_as_it_is_now() {
+    let memory = Arc::new(Memory::new());
+    let caller = "labcraft 1\n\nfn main(x: f64) -> (r: f64) {\n    y = g(x)\n    z = h(x)\n    r = y\n}\n";
+    memory.put("/p/g.lcf", "labcraft 1\n\nfn g(a: f64) -> (r: f64) {\n    r = a\n}\n");
+    memory.put("/p/h.lcf", "labcraft 1\n\nfn h(a: f64) -> (r: f64) {\n    r = a\n}\n");
+    memory.put("/p/main.lcf", caller);
+    let ws: Arc<dyn Workspace> = memory.clone();
+    let mut session = Session::new(ws, config(Vec::new()), false).unwrap_or_else(|error| panic!("{error:?}"));
+    let batch = json!({ "commands": [
+        { "id": "signature.add", "params": { "file": "h.lcf", "terminal": "input c", "type": "f64" } },
+        { "id": "signature.add", "params": { "file": "g.lcf", "terminal": "input b", "type": "f64" } },
+        { "id": "signature.remove", "params": { "file": "h.lcf", "terminal": "input c" } },
+        { "id": "wire.connect", "params": { "file": "main.lcf", "from": "x", "to": "z.c" } },
+    ] });
+    let error = refused(&mut session, &Author::User, "commands.batch", batch);
+    assert_eq!((error.code, error.index), ("edit.unknown", Some(3)), "{}", error.to_json());
+    assert_eq!(text(&memory, "/p/main.lcf"), caller);
+}
+
 #[test]
 fn a_new_required_input_shows_its_callers_unwired() {
     let (mut session, memory) = called();
@@ -1825,8 +1891,10 @@ panel {
         set_type.clone(),
         { "id": "wire.connect", "params": { "file": "main.lcf", "from": "nothing", "to": "r.stop" } },
     ] });
+    // The second command sees `stop` as the first left it, an element parameter, which no wire gives (commands.md,
+    // `wire.connect`; issue #562).
     let error = refused(&mut session, &Author::User, "commands.batch", failing);
-    assert_eq!((error.code, error.index), ("edit.unknown", Some(1)));
+    assert_eq!((error.code, error.index), ("params.invalid", Some(1)));
     assert_eq!((text(&memory, "/p/wait_for.lcf"), text(&memory, "/p/main.lcf")), (callee.to_owned(), caller.to_owned()));
     let batch = json!({ "commands": [
         set_type,
