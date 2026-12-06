@@ -1053,7 +1053,7 @@ saying so (decision of the owner, 2026-11-15).
 | `appearance.theme` | `light`, `dark` | `light` | no | The theme of the window and of the canvas (ide.md 2) |
 | `appearance.look` | `studio`, `lab` | `studio` | no | The look of the window (ide.md 2) |
 | `appearance.reduced_motion` | boolean | `false` | no | No glide (visual notation 2.1) |
-| `appearance.block_fill` | `code`, `neutral` | `code` | no | `neutral` draws every block in the neutral tokens, whatever its `color`, `fill` and `stroke` (spec 11.2) |
+| `appearance.block_fill` | `code`, `neutral` | `code` | no | `neutral` draws every block in the neutral tokens, whatever its `color`, `fill` and `stroke` (spec 11.2), except the D of the primitives of `core`, whose slate is already neutral (spec A.1) |
 | `appearance.library_colors` | a table: library → `"#RRGGBB"` | `{}` | no | The `color` of a library's blocks, in place of that of its mask (spec 11.3), from which the theme derives the band and the tint in both themes, as for a `color` written; a function's own `color` stays |
 | `appearance.color_by_type` | boolean | `true` | no | The data wires, their terminals and their names in the colour of their family (visual notation 4.3) |
 | `view.standard_everywhere` | boolean | `false` | no | Every node in standard view (visual notation 3); `view.set_standard_view` writes it |
