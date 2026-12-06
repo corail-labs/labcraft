@@ -2011,6 +2011,44 @@ fn shift_alt_f_formats_the_file_once_the_text_is_written() {
     assert!(history["steps"].as_array().is_some_and(|steps| steps.len() >= 2), "written, then formatted: {history}");
 }
 
+/// A press of a key with `modifiers`, as egui-winit sends it, then the text it typed.
+fn press_then_text(harness: &mut Harness<'_, State>, physical: Key, modifiers: Modifiers, text: &str) {
+    harness.input_mut().events.push(egui::Event::Key { key: physical, physical_key: Some(physical), pressed: true, repeat: false, modifiers });
+    harness.input_mut().events.push(egui::Event::Text(text.to_owned()));
+    steps(harness, 2);
+}
+
+/// Windows sends a Text event for Shift+Alt+F: the command runs and the `F` is not typed (#538).
+#[test]
+fn shift_alt_f_with_its_text_formats_and_types_nothing() {
+    let mut harness = text_of_main();
+    harness.get_by_label("Text of main.lcf").type_text("\n\n");
+    steps(&mut harness, 2);
+    press_then_text(&mut harness, Key::F, Modifiers::SHIFT | Modifiers::ALT, "F");
+    steps(&mut harness, 6);
+    // With the `F` typed, the text would not parse: it would be neither written nor formatted.
+    assert_eq!(file(&harness, "/p/main.lcf").as_deref(), Some(MAIN), "formatted, with no `F` typed");
+    let history = harness.state().host.session.borrow_mut().execute("history.list", &json!({})).unwrap();
+    assert!(history["steps"].as_array().is_some_and(|steps| steps.len() >= 2), "written, then formatted: {history}");
+}
+
+/// AltGr (the right Alt held) still types its text (#538). egui-winit sends no Alt for it; the press carries Alt here
+/// so that the guard on the right Alt, not the missing modifier, is what keeps the text.
+#[test]
+fn altgr_still_types() {
+    let mut harness = text_of_main();
+    harness.input_mut().events.push(egui::Event::Key {
+        key: Key::AltRight,
+        physical_key: Some(Key::AltRight),
+        pressed: true,
+        repeat: false,
+        modifiers: Modifiers::NONE,
+    });
+    press_then_text(&mut harness, Key::F, Modifiers::SHIFT | Modifiers::ALT, "F");
+    steps(&mut harness, 5);
+    assert_eq!(file(&harness, "/p/.labcraft/recovery/main.lcf"), Some(format!("{MAIN}F")));
+}
+
 /// A diagnostic of the check is underlined in the view, and its message and code show under the pointer at rest (ide.md
 /// 7): `nowhere`, which no line binds, in `broken`.
 #[test]
