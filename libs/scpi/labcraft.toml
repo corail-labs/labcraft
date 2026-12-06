@@ -16,3 +16,8 @@ atomic = [
 ]
 resources = []
 categories = ["scpi.instrument_error", "scpi.unexpected_response"]
+
+[mask]
+band = "SCPI"
+color = "#5D7A6E"
+stroke = "#5D7A6E"

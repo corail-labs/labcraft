@@ -1,0 +1,23 @@
+labcraft 1
+
+/// An error of the category given when `condition` is true, `none` otherwise; the category,
+/// `category: kind category`, is no terminal (appendix A.2).
+/// The block of a primitive of `errors` (appendix A.2): this file gives its terminals and its icon; its signature
+/// is that of appendix A.2, which this one follows as far as the grammar writes it.
+extern rust(crate: "labcraft-runtime", function: "errors.raise_if")
+fn raise_if(condition: bool, message: string = "", err: error = none) -> (err: error)
+
+terminals {
+    top 4
+    left 4
+    fill "#AD3A0B"
+    stroke "#AD3A0B"
+}
+
+icon 32 {
+    path "M9 7.32v2.24" width 1.556
+    path "M8.083 4.291l-4.539 7.579a1.072 1.072 0 0 0 0.916 1.608h9.08a1.072 1.072 0 0 0 0.916 -1.607l-4.539 -7.58a1.072 1.072 0 0 0 -1.833 0z" width 1.556
+    path "M9 11.24h0.006" width 1.556
+    path "M19.044 19.044a2.586 2.217 0 0 1 2.586 -2.217h0.739a2.586 2.217 0 0 1 2.586 2.217a2.217 2.217 0 0 1 -1.478 2.217a2.217 2.956 0 0 0 -1.478 2.956" width 1.556
+    path "M22 27.172l0 0.007" width 1.556
+}

@@ -23,7 +23,6 @@ use labcraft_graph::{Arg, Decl, File, Operand, PanelItem, SourceMap, UnitExpr};
 use labcraft_types::panel::Press;
 use labcraft_types::{CheckCounts, Diagnostic, FileCounts, Interner, Limits, Report, TypeTable, Unit, UnitError};
 
-pub mod core_blocks;
 mod declare;
 mod file_name;
 mod load;
@@ -32,6 +31,7 @@ pub mod mask;
 pub mod outline;
 mod passed_in;
 pub mod places;
+pub mod primitive_blocks;
 pub mod primitives;
 mod reach;
 mod resolved;
@@ -183,8 +183,8 @@ pub struct Checked {
     /// A budget of work or a limit made a pass say less than it would have: past them, what is said can depend on the order of
     /// the lines and entries, which `fmt` changes. Nothing that a user sees; the fuzzing of `check` reads it.
     pub cut_short: bool,
-    /// The files of the folder given and its sub-libraries that `check` left out as the blocks of the primitives of
-    /// `libs/core` (spec A.1), by their name in reports: no program, so nothing to draw or run.
+    /// The files of the folder given and its sub-libraries that `check` left out as the blocks of the primitives
+    /// (spec A.1, A.2), by their name in reports: no program, so nothing to draw or run.
     pub block_files: Vec<String>,
 }
 

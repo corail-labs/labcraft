@@ -93,7 +93,7 @@ pub fn load(ws: &dyn Workspace, shipped: &Shipped, folder: &Path, lib_paths: &[P
             let work = || check(source, &host, &mut names, limits);
             match panic::catch_unwind(AssertUnwindSafe(work)) {
                 Ok(mut checked) => {
-                    // The blocks of the primitives of `libs/core` are no program (spec A.1): nothing to draw of them.
+                    // The blocks of the primitives are no program (spec A.1, A.2): nothing to draw of them.
                     let blocks: HashSet<&str> = checked.block_files.iter().map(String::as_str).collect();
                     functions.retain(|function| !blocks.contains(function.shown.as_str()));
                     report.merge(std::mem::replace(&mut checked.report, Report::for_limits(limits)));

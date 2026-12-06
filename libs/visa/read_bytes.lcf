@@ -67,3 +67,18 @@ fn read_bytes(
     session = kept
     err = failed
 }
+
+terminals {
+    left 3
+    left 2 count
+    right 2 data
+}
+
+icon 48 32 {
+    path "M11 14v-5h-1m8 14v-5h-1" width 2
+    path "M15 9m0 0.5a0.5 0.5 0 0 1 0.5 -0.5h2a0.5 0.5 0 0 1 0.5 0.5v4a0.5 0.5 0 0 1 -0.5 0.5h-2a0.5 0.5 0 0 1 -0.5 -0.5z" width 2
+    path "M10 18m0 0.5a0.5 0.5 0 0 1 0.5 -0.5h2a0.5 0.5 0 0 1 0.5 0.5v4a0.5 0.5 0 0 1 -0.5 0.5h-2a0.5 0.5 0 0 1 -0.5 -0.5z" width 2
+    path "M6 14h0.01m-0.01 9h0.01" width 2
+    path "M34 16a2 2 0 1 0 4 0a2 2 0 0 0 -4 0" width 2
+    path "M45 16c-2.4 4 -5.4 6 -9 6c-3.6 0 -6.6 -2 -9 -6c2.4 -4 5.4 -6 9 -6c3.6 0 6.6 2 9 6" width 2
+}

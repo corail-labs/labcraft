@@ -59,3 +59,27 @@ fn set_serial(
     session = set
     err = failed
 }
+
+terminals {
+    top 8
+    left 3
+    bottom 2 baud
+    bottom 3 data_bits
+    bottom 4 parity
+    bottom 5 stop_bits
+    bottom 6 flow
+    bottom 7 dtr
+    bottom 8 rts
+}
+
+icon 48 32 {
+    path "M26.18 9.46m-2.18 0a2.18 2.18 0 1 0 4.36 0a2.18 2.18 0 1 0 -4.36 0" width 2.18
+    path "M15.28 9.46l8.72 0" width 2.18
+    path "M28.36 9.46l4.36 0" width 2.18
+    path "M19.64 16m-2.18 0a2.18 2.18 0 1 0 4.36 0a2.18 2.18 0 1 0 -4.36 0" width 2.18
+    path "M15.28 16l2.18 0" width 2.18
+    path "M21.82 16l10.9 0" width 2.18
+    path "M29.45 22.54m-2.18 0a2.18 2.18 0 1 0 4.36 0a2.18 2.18 0 1 0 -4.36 0" width 2.18
+    path "M15.28 22.54l11.99 0" width 2.18
+    path "M31.63 22.54l1.09 0" width 2.18
+}

@@ -1212,9 +1212,10 @@ fn the_fields_of_a_template_stop_at_the_budget_of_terminals() {
     assert_eq!(codes(&drawn), [Code::Lc7002]);
 }
 
-/// A `string.format` grows down with its fields (N-6, notation 3.2): a square of 40 up to four lines, the template and three
-/// fields; then by two places, 40 x 56 for five or six lines, 40 x 72 for seven. Its one output never makes a line more.
-/// Worked out by hand from notation 3.2, in hundredths.
+/// A `string.format` grows down with its fields (N-6, notation 3.2): its file of `libs/string` gives it one place
+/// (`left 1`, A.2), and it grows by one place per line, the template and each field, 8 each with 8 more for the edges: 24
+/// high for two lines, 40 for four, 48, 56 and 64 for five, six and seven; 40 wide. Its one output never makes a line
+/// more. Worked out by hand from notation 3.2, in hundredths.
 #[test]
 fn a_template_with_more_fields_makes_a_taller_block() {
     let main = |template: &str| format!("labcraft 1\n\nuse string\n\nfn main(x: f64) -> (t: string) {{\n    t = string.format(\"{template}\")\n}}\n");
@@ -1224,11 +1225,11 @@ fn a_template_with_more_fields_makes_a_taller_block() {
         let placed = &placed_of(&checked, &names, "main.lcf")["t"];
         (placed.width, placed.height)
     };
-    assert_eq!(size("{a}"), (4000, 4000));
+    assert_eq!(size("{a}"), (4000, 2400));
     assert_eq!(size("{a} {b} {c}"), (4000, 4000));
-    assert_eq!(size("{a} {b} {c} {d}"), (4000, 5600));
+    assert_eq!(size("{a} {b} {c} {d}"), (4000, 4800));
     assert_eq!(size("{a} {b} {c} {d} {e}"), (4000, 5600));
-    assert_eq!(size("{a} {b} {c} {d} {e} {f}"), (4000, 7200));
+    assert_eq!(size("{a} {b} {c} {d} {e} {f}"), (4000, 6400));
 }
 
 /// A field is named as every text is cut (architecture: 200 characters), as the name of its argument is: a field of 250
@@ -2988,6 +2989,81 @@ fn a_terminal_moved_to_the_bottom_is_drawn_there() {
     assert_eq!(g_sized("\nterminals {\n    bottom 2 n\n}\n").outputs, [(1600, 4000)]);
 }
 
+/// Notation 3.2, 4.1 (#535): a terminal of the top or the bottom side is turned a quarter, its shape pointing the way its
+/// data go, into the block for an input. The chevron of an error input points right on the left side, its tip half a
+/// terminal (3) right of its centre; on the top side its tip is 3 below its centre, on the bottom side 3 above.
+#[test]
+fn a_terminal_of_the_top_or_the_bottom_side_points_into_the_block() {
+    const Q: &str = "fn q(x: error) -> (n: i64) {\n    n = 1\n}\n";
+    let tips = |terminals: &str| -> (Vec<(i64, i64)>, (i64, i64)) {
+        let sized = block_sized(Q, "r = q(e)", terminals);
+        let polys = sized
+            .shapes
+            .iter()
+            .filter_map(|shape| match shape {
+                Shape::Poly { points, closed: true, .. } if points.len() == 4 => Some(points.clone()),
+                _ => None,
+            })
+            .flatten()
+            .collect();
+        (polys, sized.inputs[0])
+    };
+    let (points, (x, y)) = tips("");
+    assert!(points.contains(&(x + 300, y)), "{points:?}");
+    let (points, (x, y)) = tips("\nterminals {\n    top 2 x\n}\n");
+    assert!(points.contains(&(x, y + 300)) && !points.contains(&(x + 300, y)), "{points:?}");
+    let (points, (x, y)) = tips("\nterminals {\n    bottom 2 x\n}\n");
+    assert!(points.contains(&(x, y - 300)) && !points.contains(&(x + 300, y)), "{points:?}");
+}
+
+/// Notation 3.2 (#535): a pill of the top side has its right end on its terminal, half a pill (7) past it, about the
+/// lead; the pill on its right steps outward, above the first, so that no lead crosses a pill.
+#[test]
+fn the_pills_of_the_top_side_end_on_their_terminals_and_step_up_to_the_right() {
+    const P: &str = "fn p(a: f64, b: f64) -> (n: i64) {\n    n = 1\n}\n";
+    let sized = block_sized(P, "r = p(1.5, 2.5)", "\nterminals {\n    top 4\n    top 2 a\n    top 3 b\n}\n");
+    assert_eq!(sized.inputs, [(1600, 0), (2400, 0)]);
+    let pills: Vec<(i64, i64)> = sized
+        .shapes
+        .iter()
+        .filter_map(|shape| match shape {
+            Shape::Rect { x, y, width, height: 1400, .. } => Some((x + width, *y)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(pills.len(), 2, "{pills:?}");
+    assert_eq!((pills[0].0, pills[1].0), (1600 + 700, 2400 + 700));
+    assert!(pills[1].1 < pills[0].1, "{pills:?}");
+}
+
+/// Notation 3.2 (#535): a call that makes terminals of its own grows past its section by one place per terminal, not
+/// two: `concat` of three values on `left 1` takes three places, (3 + 1) × 8 = 32 high, where another function would
+/// take five (48).
+#[test]
+fn a_variadic_call_on_one_place_grows_by_one_place_per_value() {
+    const V: &str = "fn v(parts: f64...) -> (n: i64) {\n    n = 1\n}\n";
+    let sized = block_sized(V, "r = v(v, v, v)", "\nterminals {\n    left 1\n    right 1 n\n}\n");
+    assert_eq!(sized.height, 3200);
+    assert_eq!(sized.inputs, [(0, 800), (0, 1600), (0, 2400)]);
+}
+
+/// Spec A.2, notation 3.2 (#535): `string.concat` and `errors.merge` are drawn by their files, the ordinary block 40 wide
+/// with their icon, one place per value: 16 high for one, 32 for three; `string.split` is 40 × 40.
+#[test]
+fn the_primitives_of_string_and_errors_have_their_blocks() {
+    let source = "labcraft 1\n\nuse string\nuse errors\n\nfn main(a: string, e: error) -> (t1: string, t3: string, m: error, p: [string]) {\n    t1 = string.concat(a)\n    t3 = string.concat(a, a, a)\n    m = errors.merge(e)\n    p = string.split(a, \",\")\n}\n";
+    let (checked, names) = checked(&[("main.lcf", source)]);
+    let placed = placed_of(&checked, &names, "main.lcf");
+    assert_eq!((placed["t1"].width, placed["t1"].height), (4000, 1600));
+    assert_eq!((placed["t3"].width, placed["t3"].height), (4000, 3200));
+    assert_eq!((placed["m"].width, placed["m"].height), (4000, 1600));
+    assert_eq!((placed["p"].width, placed["p"].height), (4000, 4000));
+    use labcraft_check::primitives::PrimitiveLibrary;
+    for (library, name) in [(PrimitiveLibrary::String, "concat"), (PrimitiveLibrary::Errors, "merge")] {
+        assert!(labcraft_check::primitive_blocks::icon(library, name).is_some(), "{name}");
+    }
+}
+
 #[test]
 fn a_pair_named_alone_on_the_bottom_moves_its_output_alone() {
     // `bottom 3 err`: the output on the bottom, 24; the input keeps the last place of the left side, 32.
@@ -3195,7 +3271,7 @@ fn every_primitive_with_a_glyph_has_its_block() {
     use labcraft_check::primitives::{PRIMITIVES, PrimitiveLibrary};
     for primitive in PRIMITIVES.iter().filter(|primitive| primitive.library == PrimitiveLibrary::Core) {
         let glyph = crate::graph::sign_of(primitive.name).is_some();
-        assert_eq!(glyph, labcraft_check::core_blocks::block(primitive.name).is_some(), "{}", primitive.name);
+        assert_eq!(glyph, labcraft_check::primitive_blocks::block(PrimitiveLibrary::Core, primitive.name).is_some(), "{}", primitive.name);
     }
 }
 
@@ -3325,6 +3401,31 @@ fn the_reader_colours_a_library_or_draws_every_block_neutral() {
     let neutral = crate::Appearance { neutral_blocks: true, ..reader };
     let filled = Some("[mask]\ncolor = \"#9F2F2F\"\nfill = \"#64748B\"\nstroke = \"#102030\"\n");
     assert_eq!(fills(&masked_appearing(filled, own, &neutral).0), fills(&masked(None, "").0));
+}
+
+/// `neutral` (commands.md 9.7) draws the blocks of `string` and `errors` with no colour, as those of a library: their
+/// files give `fill` and `stroke` (spec A.2), which it takes away.
+#[test]
+fn neutral_blocks_take_the_colours_of_string_and_errors_away() {
+    let source = "labcraft 1
+
+use string
+
+fn main(a: string) -> (t: string) {
+    t = string.concat(a)
+}
+";
+    let (checked, names) = checked(&[("main.lcf", source)]);
+    let block = |appearance: &crate::Appearance| {
+        let graph = graph_appearing(&checked, &names, "main.lcf", appearance);
+        match &graph.nodes[0].kind {
+            Kind::Call { block: Some(block), .. } => block.colours,
+            other => panic!("{other:?}"),
+        }
+    };
+    assert_ne!(block(&crate::Appearance::default()), labcraft_format::block::Colours::default());
+    let neutral = crate::Appearance { neutral_blocks: true, ..Default::default() };
+    assert_eq!(block(&neutral), labcraft_format::block::Colours::default());
 }
 
 #[test]

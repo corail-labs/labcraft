@@ -962,7 +962,7 @@ When the function comes from another library, a **band** at the top of the block
 - **Block** *(proposed)*: `node.square` wide, 40 units, whatever its label, its band or its lines, so that a node
   reads as an icon and the blocks of a column line up; as tall as its places need (below), with 8 above
   the first place and 8 below the last one, 40 at least, rounded up to the grid: up to four lines a square of 40; past
-  that, it grows by two places, five or six lines 40 × 56; a `terminals` section sets another size (spec 11.2). Its size comes from the definition of what it calls, never from what a call wires: every terminal of
+  that, it grows by two places, five or six lines 40 × 56; a `terminals` section sets another size (spec 11.2), as the files of `string.format` and `errors.merge` do (one place, then one per line, spec A.2). Its size comes from the definition of what it calls, never from what a call wires: every terminal of
   the signature is drawn, its lines take their places (below), and its label, its band and the pills of its constants never
   make it larger (N-6). A label that does not hold is cut (below): a reason to give the function an icon. A
   construction, a variant constructor and a node of `ui` are not squares: they can have no icon, and their text
@@ -1006,7 +1006,11 @@ When the function comes from another library, a **band** at the top of the block
   exception: it takes exactly its lines, one place each, none empty, one at least (16, 24, 32 high for one, two, three
   values), and grows or shrinks by one place per value, so that its bottom edge stays just under its last value and
   follows the hand (when its outputs take more lines than its inputs, those lines set its height) (2.6; decision of the owner, 2026-11-29, #419). A function whose `terminals` section places its
-  terminals keeps the size of its section (spec 11.2). From M1 the `terminals` section of the function (spec 11.2, N-15) sets the size of the
+  terminals keeps the size of its section (spec 11.2), except a call that makes terminals of its own, the values of a
+  variadic parameter or the fields of a template: past its section, it grows by one place per terminal, not two (by two
+  still when a line of the section is `middle`, which keeps an odd number of places), so that
+  `string.concat`, `string.format` and `errors.merge`, whose files give one place (spec A.2), stay as tall as their lines
+  (decision of the owner, 2026-12-06, #535). From M1 the `terminals` section of the function (spec 11.2, N-15) sets the size of the
   block and the place of each terminal on its grid, and an optional input goes to the top side when the left side is
   full. A pill (an inline constant, or the pill of its wire, 3.3, 4.2) is 14 high and lies where a
   wire would, 8 left of the terminal; when it would overlap the pill of a line above, it steps outward, its right end 8
@@ -1014,10 +1018,14 @@ When the function comes from another library, a **band** at the top of the block
   terminal. The shape of the terminal still tells its family (4.1).
 - **The top and the bottom side, and the direction (M1).** A terminal of the top side is on the top edge, at its place,
   its wire coming down to it; the first place is the `after:` terminal's (below). A constant on it is a pill above it,
-  its bottom 8 above the edge, centred on the terminal; two neighbouring pills step upward, as those of the left side
-  step outward. A terminal of the bottom side (spec 11.2, #254) is on the bottom edge, at its place, its wire coming up
-  to it; a constant on it is a pill below it, its top 10 below the edge, under its mark (below), centred on the
-  terminal; two neighbouring pills step downward. A block with a top side (as above, `after:` aside) draws its label
+  its bottom 8 above the edge. A terminal of the bottom side (spec 11.2, #254) is on the bottom edge, at its place, its
+  wire coming up to it; a constant on it is a pill below it, its top 10 below the edge, under its mark (below). On both
+  sides a pill has its right end on its terminal, its round end about the lead; of two neighbouring pills, the left one
+  stays nearest the block and the one on its right steps outward, upward or downward, past the leads that end on the
+  pills before it, so that no lead crosses a pill (decision of the owner, 2026-12-06, #535); the wire of a terminal
+  on their left, the `after:` terminal or a wired input, may still pass behind a pill. A terminal of the top or
+  the bottom side is turned a quarter about its centre, so that its shape points the way its data go: into the block
+  for an input, out of it for an output (4.1; decision of the owner, 2026-12-06, #535). A block with a top side (as above, `after:` aside) draws its label
   4 below the block instead of above it, clear of those wires, and under the lanes of its bottom side when it has one
   too; a block with a bottom side alone keeps it above (decision of the owner, 2026-12-05). A block that a section makes smaller gives its icon the room that is left, as any block
   does (16 in a D of 16), and leaves it out when none is left, and a label that does not hold on two lines is cut on one,
@@ -1103,6 +1111,27 @@ own on the middle and the others on the free places of the right side from the t
 leave from one point. A terminal where the outline lies more than 4 inside the box (a cut tried with `--style` too deep
 there) breaks a guard of its outline, and the block is drawn ordinary (spec 11.4): no terminal leaves the outline.
 
+**The blocks of `string` and `errors` (#535).** The other primitives of `string` and `errors` (spec A.2) have the
+ordinary block, 40 × 40, no band, from their files in `libs/string` and `libs/errors`: an icon of two parts on its
+square grid, what the value is in the top left corner and what the function does in the bottom right, white on the
+colour of its wire, `fill` and `stroke` alike: `#7F593D`, the brown of `type.text`, for `string`, with the `abc` of
+Tabler Icons and `plus` (`concat`), `braces` (`format`), `arrows-join` (`join`), `arrows-split` (`split`), `decimal`
+(`to_f64`) and `number-123` (`to_i32`); `#AD3A0B`, the red of `wire.error`, for `errors`, with `alert-triangle` and
+`plus` (`make`), `question-mark` (`raise_if`) and `arrows-join` (`merge`). `concat`, `format` and `merge` start from
+one place and grow by one per value (3.2, above); their icon fits what the block leaves. The other outputs take the
+places of the defaults, but that of `join` and `split`, on the second place of the right side (decisions of the owner,
+2026-12-06).
+
+**The blocks of `visa` and `scpi` (#535).** Their mask (spec 11.3) gives their band, `VISA` and `SCPI`, its `color`
+and the `stroke` of their blocks in one shade of slate per library, `#4E6A8A` for `visa` and `#5D7A6E` for `scpi`, on
+the neutral body. A block is 40 × 32 (`left 3`; `set_serial` 72 × 32, `top 8` for its options), with no top side, so that the band keeps the whole width: the session
+and `err` on the first and the last line, the command (or `timeout`, `data`, `count`) on the left side and the value on
+the right one, at the second place; the options of `visa.set_serial` on its bottom side. Its icon, on a grid of
+48 × 32 (spec 11.1), is a Tabler icon drawn with its own stroke (2 on its grid of 24) in the ink of the block: one for
+`open`, `close`, `write`, `read`, `query`, `resolve`, `set_serial` and `wait_complete`, and two side by side, what the
+value is and what the function does with it, for `write_bytes` and `read_bytes` (`binary`, then `pencil` or `eye`) and
+for the queries of `scpi` (what they ask, `f64`, `#` or `ESR`, then `zoom`) (decisions of the owner, 2026-12-06).
+
 **Constant on a primitive input**: the pill lies where a wire would, 8 left of the terminal, as on a block (`◂ 0.5` in
 front of `>`); two neighbouring pills step outward in the same way (above), so the D never grows for its pills.
 
@@ -1183,7 +1212,9 @@ wide, dotted 1.5 and 3; a function wire dashed 6, 3, 1.5, 3. A value read as an 
 trunk is drawn in the style of the value, its junctions in its paint, the order wire dotted from where it leaves the
 trunk, whichever reader comes first (#284).
 
-- A terminal is `node.terminal` across (6 units), centred on the edge of its node.
+- A terminal is `node.terminal` across (6 units), centred on the edge of its node. Its shape points right on the left
+  and the right side; on the top and the bottom side it is turned a quarter, pointing into the block for an input and
+  out of it for an output (3.2, #535).
 - The chevrons of the error wire show **the direction of the order**: this is the wire you follow
   to know what happens before what. Its tape is the heaviest wire of a drawing, as the error chain is its spine (N-7).
 - The exact type (`f64[V]`, `[StepResult]`) is always in the tooltip of the wire and the terminal.
@@ -1731,7 +1762,7 @@ IDE, the diagram takes its colors from this table.
 | N-3 | Repeated wire names: from what length? | 400 units; to tune on `station` |
 | N-4 | Primitives: closed list of glyphs or extensible by a library? | **Settled (2026-11-08):** closed, the table of 3.2; `neg` and `sqrt` added |
 | N-5 | Units and origin of the canvas in the `layout` section | **Settled (2026-11-02):** those of section 2, written in spec 11 |
-| N-6 | Layout stability when a signature changes (terminals added) | The top-left corner is fixed, the node grows downward. **Retained (2026-11-10):** in compact view the size of a node comes from the definition of what it calls, never from what a call wires: every terminal of the signature is drawn, an optional input unwired too, the lines take their places (3.2) whatever they carry, and the label, the band and the pills never make a block larger (3.2). A block grows only when the signature changes, or with what a call gives beyond its parameters (the values of a variadic parameter, the fields of `string.format`, what `core.call` passes): down by two places (16) when its lines no longer hold (3.2), never across, so that its top-left corner and its width stay; the lines are counted from the top, so they keep their height, and the `err` pair, on the last place, moves down with the block. This holds for a node that the `layout` section places; a node placed automatically follows 2.1. **Retained (2026-11-29, #419):** a variadic call or an array, without a `terminals` section, has one place per line, none empty, one at least, and grows and shrinks by one place (3.2) |
+| N-6 | Layout stability when a signature changes (terminals added) | The top-left corner is fixed, the node grows downward. **Retained (2026-11-10):** in compact view the size of a node comes from the definition of what it calls, never from what a call wires: every terminal of the signature is drawn, an optional input unwired too, the lines take their places (3.2) whatever they carry, and the label, the band and the pills never make a block larger (3.2). A block grows only when the signature changes, or with what a call gives beyond its parameters (the values of a variadic parameter, the fields of `string.format`, what `core.call` passes): down by two places (16) when its lines no longer hold (3.2), by one (8) for the values of a variadic parameter and the fields of a template on a side without `middle` (#535), never across, so that its top-left corner and its width stay; the lines are counted from the top, so they keep their height, and the `err` pair, on the last place, moves down with the block. This holds for a node that the `layout` section places; a node placed automatically follows 2.1. **Retained (2026-11-29, #419):** a variadic call or an array, without a `terminals` section, has one place per line, none empty, one at least, and grows and shrinks by one place (3.2) |
 | N-7 | Does automatic layout keep the error chain straight? | **Settled (2026-11-08): yes, at every level** (2.1). The main error chain occupies one horizontal line, at the bottom of the nodes it crosses, through every structure on it; every other node goes above it, and only error wires leave it downward. Columns follow the order of dependencies. Tried on `check_voltage` and `settle` (`tools/lcf-figcraft`, retired after M0, which did not keep the line straight through a `match`) |
 | N-8 | Accessibility: keyboard traversal of the diagram and through AccessKit (D-03) | Traversal order = canonical form of the text (spec 5.2). **Settled (2026-11-15):** for M1 (2.6): the focus is the selection, Tab in the order of the text, the arrows to the nearest node, Enter down to the terminals and into a structure, W to wire, Ctrl+arrows to move, an AccessKit element for each node and terminal, named from what 2.5 draws |
 | N-9 | Unfolded view of a `match` or `handle`: where does the output wire start when each branch produces the value? How to draw an outer value used in several branches? | **Settled (2026-11-08):** the output of each branch joins a vertical bus along the inner right edge of the frame, which leads to the output terminal, so that the drawing says that every branch gives the value; an outer value read by several branches enters by its notch, then a vertical bus along the inner left edge; one bus per value, in the order of the outputs, the error output on the bottom line like the frame's (5.2) |
