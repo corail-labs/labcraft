@@ -1551,23 +1551,27 @@ pub fn input_boxes(drawing: &Drawing, overlay: &Overlay, placed: usize) -> Vec<(
 fn input_bubbles(drawing: &Drawing, overlay: &Overlay, placed: usize) -> Vec<(usize, Area, Vec<Shape>)> {
     let Some(block) = drawing.placed.get(placed) else { return Vec::new() };
     let reach = style::terminal();
-    let mut inputs: Vec<(i64, i64, usize, &Valued)> = Vec::new();
+    let mut left_inputs: Vec<(i64, i64, usize, &Valued)> = Vec::new();
+    let mut top_inputs: Vec<(i64, i64, usize, &Valued)> = Vec::new();
+    let mut bottom_inputs: Vec<(i64, i64, usize, &Valued)> = Vec::new();
     for (index, group) in drawing.groups.iter().enumerate() {
         let (Some(wire), Some(valued)) = (&group.wire, overlay.wires.get(&index)) else { continue };
         for (_, points) in &wire.readers {
-            if let Some(&(x, y)) = points.last()
-                && (x - block.x).abs() <= reach
-                && (block.y..=block.y + block.height).contains(&y)
-            {
-                inputs.push((x, y, index, valued));
+            let Some(&(x, y)) = points.last() else { continue };
+            if (x - block.x).abs() <= reach && (block.y..=block.y + block.height).contains(&y) {
+                left_inputs.push((x, y, index, valued));
+            } else if (y - block.y).abs() <= reach && (block.x..=block.x + block.width).contains(&x) {
+                top_inputs.push((x, y, index, valued));
+            } else if (y - (block.y + block.height)).abs() <= reach && (block.x..=block.x + block.width).contains(&x) {
+                bottom_inputs.push((x, y, index, valued));
             }
         }
     }
-    inputs.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
-    inputs.dedup_by_key(|(x, y, _, _)| (*x, *y));
+    left_inputs.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    left_inputs.dedup_by_key(|(x, y, _, _)| (*x, *y));
     let mut bubbles = Vec::new();
     let mut below: Option<(i64, i64)> = None;
-    for (x, y, group, valued) in inputs {
+    for (x, y, group, valued) in left_inputs {
         let text = Text::new(&valued.text, size::any_text(), size::medium());
         let width = text.width + 2 * style::padding();
         let mut end = x - style::probe_gap();
@@ -1579,6 +1583,27 @@ fn input_bubbles(drawing: &Drawing, overlay: &Overlay, placed: usize) -> Vec<(us
         let area = (end - width, top, end, top + style::probe_height());
         bubbles.push((group, area, bubble_shapes(end - width, top, width, &text, &shown, overlay.stale)));
         below = Some((y, end - width));
+    }
+    // Inputs on the top and bottom edges: beside the vertical wire and outside the pills/lanes of that side (#570).
+    for (mut side_inputs, top) in [
+        (top_inputs, block.y - block.above - style::probe_above() - style::probe_height()),
+        (bottom_inputs, block.y + block.height + block.below + style::probe_above()),
+    ] {
+        side_inputs.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)));
+        side_inputs.dedup_by_key(|(x, y, _, _)| (*x, *y));
+        let mut prev_right: Option<i64> = None;
+        for (x, _, group, valued) in side_inputs {
+            let text = Text::new(&valued.text, size::any_text(), size::medium());
+            let width = text.width + 2 * style::padding();
+            let mut start = x + style::probe_gap();
+            if let Some(right) = prev_right {
+                start = start.max(right + style::probe_gap());
+            }
+            let shown = Short { text: valued.text.clone(), error: valued.error };
+            let area = (start, top, start + width, top + style::probe_height());
+            bubbles.push((group, area, bubble_shapes(start, top, width, &text, &shown, overlay.stale)));
+            prev_right = Some(start + width);
+        }
     }
     bubbles
 }

@@ -2844,6 +2844,51 @@ fn a_variadic_parameter_on_the_top_or_bottom_side_goes_back_to_the_left() {
     }
 }
 
+#[test]
+fn an_input_on_the_top_or_bottom_side_has_a_run_value_bubble() {
+    let g = "fn g(x: f64, k: f64) -> (n: i64) {\n    n = 0\n}\n";
+    let main = "labcraft 1\n\nfn main(v: f64) -> (r: i64) {\n    r = g(v, 1.0)\n}\n";
+    for side in ["top", "bottom"] {
+        let other = format!("labcraft 1\n\n{g}\nterminals {{\n    top 5\n    {side} 2 k\n    {side} 3 x\n}}\n");
+        let (checked, names) = checked(&[("main.lcf", main), ("g.lcf", &other)]);
+        let file = index_of(&checked, "main.lcf");
+        let Drawn::Drawing(drawing) = draw(&checked, file, &names, &ViewState::default(), &DiagramLimits::default()) else { panic!() };
+        let placed = drawing.placed.iter().position(|p| p.name == "r").expect("call node r");
+        let block = &drawing.placed[placed];
+        let mut wires = std::collections::BTreeMap::new();
+        let mut wire_x = None;
+        for (index, group) in drawing.groups.iter().enumerate() {
+            if let Some(wire) = &group.wire {
+                for (_, points) in &wire.readers {
+                    if let Some(&(x, y)) = points.last()
+                        && (block.x..=block.x + block.width).contains(&x)
+                        && ((side == "top" && (y - block.y).abs() <= crate::style::terminal())
+                            || (side == "bottom" && (y - (block.y + block.height)).abs() <= crate::style::terminal()))
+                    {
+                        wire_x = Some(x);
+                        wires.insert(index, crate::Valued { text: "42.0".to_owned(), error: false, title: "42.0".to_owned() });
+                    }
+                }
+            }
+        }
+        let wire_x = wire_x.expect("wire ending on top/bottom edge");
+        let overlay = crate::Overlay { wires, ..crate::Overlay::default() };
+        let boxes = crate::input_boxes(&drawing, &overlay, placed);
+        assert_eq!(boxes.len(), 1, "side={side}");
+        let (_, (left, top, _right, bottom)) = boxes[0];
+        assert!(left > wire_x, "bubble must not cover vertical wire on {side}: left={left}, wire_x={wire_x}");
+        if side == "top" {
+            let limit = block.y - block.above - crate::style::probe_above();
+            assert!(bottom <= limit, "top bubble must sit above top pills/lanes: bottom={bottom}, limit={limit}");
+        } else {
+            let limit = block.y + block.height + block.below + crate::style::probe_above();
+            assert!(top >= limit, "bottom bubble must sit below bottom pills/lanes: top={top}, limit={limit}");
+        }
+        let shapes = crate::inputs_of(&drawing, &overlay, placed);
+        assert!(shapes.iter().any(|s| matches!(s, Shape::Text { runs, .. } if runs.iter().any(|r| r.text == "42.0"))), "side={side}");
+    }
+}
+
 /// The size of the call to `g` with `terminals` added to it, under a band, whatever `check` says of the section.
 fn g_banded(terminals: &str) -> crate::size::Sized {
     call_sized(G, "r = g(v)", terminals, Some("dev"), false)
