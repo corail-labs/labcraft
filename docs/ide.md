@@ -318,7 +318,7 @@ containers that a window resized will rearrange (a grid, a stack, tabs) come aft
   change a `numeric` by its last digit shown and a `dropdown` by a variant (one with no variant yet goes to the first
   with ↓ and to the last with ↑). In the view that edits, Tab goes through the
   elements and the arrows move the selection, as on the canvas.
-- **On the web**, the view shows and edits the panel; it runs nothing (D-22), so it shows no value of a run.
+- **On the web**, the view shows and edits the panel; the page has no run that lasts yet (M10, #599), so it shows no value of a run.
 
 The view of each tab, and its split, are view state (spec 11): kept for the user, never in the file.
 
