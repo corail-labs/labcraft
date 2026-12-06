@@ -1070,6 +1070,7 @@ saying so (decision of the owner, 2026-11-15).
 | `editor.autopatch` | boolean | `true` | yes | Autopatch from the keyboard (visual notation 2.6) |
 | `editor.into_wire` | boolean | `true` | yes | Inserting into a wire (visual notation 2.6) |
 | `run.record_values` | boolean | `false` | no | A run records its values, its trace, for the wires (ide.md 3) |
+| `run.real_time` | boolean | `true` | no | A run of the window goes on the real clock (`mode: "real_time"`); off, on the simulated clock; the operator window runs in real time whatever it says, and `run.start` keeps its own default (ide.md 3) |
 | `ai.enabled` | boolean | `true` | no | The switch of AI: off, no agent attaches to the window, and the window shows nothing of AI (ide.md 8) |
 | `ai.policies` | a table: MCP client → canonical folder of a project → `ask`, `edits` or `all` | `{}` | no | The policy the user kept for a client on a project, which answers its first connection without asking (ide.md 8) |
 | `ai.projects` | a table: MCP client → canonical folder it started in → canonical folder of a project | `{}` | no | The project the user chose, and kept, for a client started in a folder that no window shows: its next start there attaches to the window of that project without asking, while one shows it (ide.md 8; mcp.md 1) |

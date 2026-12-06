@@ -1071,10 +1071,12 @@ pub struct RunSaid {
 pub struct RunPanel<'a> {
     /// The run of the function shown that the window started, going or ended.
     pub said: Option<&'a RunSaid>,
-    /// What the runs of the window run on, among `simulations`.
+    /// The bench the runs of the window run on, among `simulations`.
     pub on: &'a RunOn,
     pub simulations: &'a [String],
     pub hardware: bool,
+    /// The clock of the toolbar: Real hardware is said so only in real time (#578).
+    pub real_time: bool,
     /// The lines of that run, for the tab `Console`.
     pub console: &'a Console,
 }
@@ -1132,31 +1134,37 @@ fn console(ui: &mut egui::Ui, function: bool, ran: bool, console: &Console) {
     });
 }
 
-/// `Run`: what the runs of the window run on, among `simulations` (ide.md 4), the trace of the function shown and how its
+/// `Run`: the bench the runs of the window run on, a simulation file among `simulations` or Real hardware (ide.md 4), the trace of the function shown and how its
 /// run ended (the bar of the viewer of M0v, as a panel); `said`, the run of that function that the window started, going
 /// or ended.
 fn run_body(ui: &mut egui::Ui, shown: &Shown, values_shown: bool, panel: &RunPanel<'_>) -> Option<Asked> {
-    let &RunPanel { said, on, simulations, hardware, .. } = panel;
+    let &RunPanel { said, on, simulations, hardware, real_time, .. } = panel;
     let mut asked = None;
     ui.horizontal(|ui| {
         ui.label("Run on");
         let mut chosen = on.clone();
-        egui::ComboBox::from_id_salt("ide-run-on").selected_text(on.label()).show_ui(ui, |ui| {
-            ui.selectable_value(&mut chosen, RunOn::NoSimulation, RunOn::NoSimulation.label());
+        egui::ComboBox::from_id_salt("ide-run-on").selected_text(on.label(real_time, hardware)).show_ui(ui, |ui| {
             for file in simulations {
                 ui.selectable_value(&mut chosen, RunOn::File(file.clone()), file.as_str());
             }
-            if hardware {
+            if !simulations.is_empty() {
                 ui.separator();
-                ui.selectable_value(&mut chosen, RunOn::RealHardware, RunOn::RealHardware.label())
-                    .on_hover_text("No simulation file, in real time: real names reach the instruments and devices");
             }
+            // No simulation file: Real hardware in real time; on the simulated clock, a computation that no real name reaches.
+            let hover = if real_time && hardware {
+                "No simulation file, in real time: real names reach the instruments and devices"
+            } else if hardware {
+                "No simulation file, on the simulated clock: a real name is not reached (io.needs_real_time); Real hardware in real time"
+            } else {
+                "No simulation file: this window runs no native library"
+            };
+            ui.selectable_value(&mut chosen, RunOn::RealHardware, RunOn::RealHardware.label(real_time, hardware)).on_hover_text(hover);
         });
         if chosen != *on {
             asked = Some(Asked::RunOn(chosen));
         }
     });
-    if *on == RunOn::RealHardware {
+    if on.reaches(real_time, hardware) {
         ui.label(RichText::new("Real hardware: real time, no simulation file; a SIM:: name is not found").color(ui.visuals().warn_fg_color));
     }
     let Some(function) = &shown.function else {

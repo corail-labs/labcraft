@@ -2447,8 +2447,8 @@ As `editor` takes the shapes of `diagram` and gives intents (12.6), `panel` take
   when there is one, otherwise its starting value (the panel lowered alone by `ir::lower_panel`, its values written by
   `runtime::report::panel_start`), with the text of a `numeric` that has a `format:` as the runtime writes it, which
   the panel shows and steps as it is, and the variants of the enumeration of a `dropdown`; the table of the kinds; the
-  theme. Whether a function reads its panel live, which runs it in real time from the window (ide.md 3), is found by
-  `check` (`Resolved::reads_panel_live`).
+  theme. Whether a function reads its panel live, whose controls are operated only in a run in real time (ide.md 3), is
+  found by `check` (`Resolved::reads_panel_live`).
 - **The display list.** Each widget turns an element and its value into a list of what to draw, in data: rectangles,
   lines, polylines, circles, texts, each with a token of the theme, never an egui call. One painter turns the lists into
   egui shapes. Every widget, the nine of 0.6.0 included, draws that way, which is the interface a widget of a plugin will

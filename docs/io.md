@@ -84,7 +84,7 @@ consent covers it (decision of the owner, 2026-11-19):
 - **Real hardware needs real time** (decision of the owner, 2026-11-19): in deterministic mode the clock of the run is
   simulated, and a real device does not wait for it. The open of a real resource in deterministic mode gives
   `io.needs_real_time`, at once, whose message says to run with `--real-time` (`mode: "real_time"` in `run.start`, the
-  entry "Real hardware" in the IDE). The default of `run` does not change.
+  toggle `Real time` of the IDE). The default of `run` does not change.
 - **The simulation of a raw device** (`net`, `serial`) is a list of exchanges (section 6), on the clock of the run, in
   both modes, as the instruments of `visa` are.
 - **A host without the transport** (the browser, a host that does not give it) gives `io.unsupported` at the open,
@@ -355,8 +355,11 @@ appendix A.2).
 
 ## 9. In the IDE
 
-- **The `Run` panel** chooses how the function shown runs (ide.md 4): a simulation file of the project or of
-  `<labcraft>/`, **No simulation**, or **Real hardware**, which runs without `--sim`, in real time. The entry
+- **The `Run` panel** chooses the bench of the function shown (ide.md 4): a simulation file of the project or of
+  `<labcraft>/`, or **Real hardware**, which runs without `--sim`; until the user chooses, the first simulation file
+  of the project, or Real hardware when it has none. The clock is apart, a toggle of the toolbar (ide.md 3), real
+  time by default (#578): Real hardware reaches the hardware only in real time; on the simulated clock it is the run
+  without `--sim` in deterministic mode of the table of section 3, and the window says No simulation. The entry
   `Run > Real hardware` of the menu (ide.md 6) chooses it; it is no longer planned.
 - **A run started by the user** reaches what it opens, with no question. A run started by an attached agent asks
   (section 4), in the window, over whatever the user is doing, as the first connection of a client asks (ide.md 8).

@@ -337,7 +337,7 @@ fn a_new_run_shows_its_values_within_a_second_and_a_trace_draws_nothing_again() 
 fn a_run_of_the_window_shows_the_texts_the_engine_kept() {
     let folder = Folder::new(&[("main.lcf", TEXTS)]);
     let session = spawn(&folder.0, Vec::new(), None, false);
-    let mut running = Running::start(&session, "main", 0.0, false, &RunOn::NoSimulation, false);
+    let mut running = Running::start(&session, "main", 0.0, false, &RunOn::RealHardware, false);
     let start = Instant::now();
     let said = loop {
         match running.follow(&session, start.elapsed().as_secs_f64()) {
@@ -350,6 +350,35 @@ fn a_run_of_the_window_shows_the_texts_the_engine_kept() {
     let mut lines = said.lines();
     assert!(lines.next().is_some_and(|first| first.starts_with("Ended")), "{said}");
     assert_eq!(lines.collect::<Vec<&str>>(), ["err = none", "s = \"hi\""], "{said}");
+}
+
+/// #578, acceptance: Real hardware on the simulated clock (`run.start` with no `sim` and no `mode`, as the window starts it)
+/// is the pure computation: a `visa.open` of a real name ends with `io.needs_real_time` (io.md 3, the table), and nothing
+/// reaches the hardware. Worked out from io.md 3.
+#[test]
+#[expect(clippy::disallowed_methods, reason = "a native test, never built for WASM, where the clock traps")]
+fn real_hardware_on_the_simulated_clock_reaches_no_real_name() {
+    let reach = "labcraft 1
+
+use visa
+
+fn reach() -> (err: error) {
+    session, err = visa.open(\"TCPIP0::192.0.2.1::5025::SOCKET\")
+}
+";
+    let folder = Folder::new(&[("reach.lcf", reach)]);
+    let session = spawn(&folder.0, Vec::new(), None, false);
+    let mut running = Running::start(&session, "reach", 0.0, false, &RunOn::RealHardware, false);
+    let start = Instant::now();
+    let said = loop {
+        match running.follow(&session, start.elapsed().as_secs_f64()) {
+            Heard::Ended(outcome) => break outcome.said,
+            Heard::Going => std::thread::sleep(Duration::from_millis(5)),
+            Heard::Failed(message) => panic!("the run failed: {message}"),
+        }
+        assert!(start.elapsed() < Duration::from_secs(30), "the run never ended");
+    };
+    assert!(said.contains("io.needs_real_time"), "{said}");
 }
 
 /// The test above bounds the time to see a new run: it runs last and alone (`.config/nextest.toml`).
