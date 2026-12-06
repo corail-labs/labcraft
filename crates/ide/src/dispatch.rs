@@ -25,7 +25,8 @@ const TEXT_FIRST: bool = cfg!(target_arch = "wasm32");
 /// A press (not a repeat) that runs a command is removed from the events, with the text it typed when it has no
 /// command modifier. egui's Copy, Cut and Paste events count as their chords outside text fields (Cmd+C, Cmd+X,
 /// Cmd+V; Shift+Delete and Shift+Insert), and a Paste event's text goes with its hit. While `typing`, the text field
-/// keeps the plain clipboard chords and every press that typed text.
+/// keeps the plain clipboard chords and every press that typed text, except off macOS a press with the left Alt held,
+/// which runs its command (#538).
 #[derive(Clone, Debug, Default)]
 pub struct Dispatcher {
     matcher: Matcher,
@@ -52,7 +53,7 @@ impl Dispatcher {
         let mut hits = Vec::new();
         let events = std::mem::take(&mut input.events);
         let text_of = text_of_press(&events, TEXT_FIRST && !active.typing);
-        self.learn(&events, &text_of, platform);
+        let altgr = self.learn(&events, &text_of, platform);
         let mut kept = Vec::with_capacity(events.len());
         let mut drop = vec![false; events.len()];
         // The web build sends both a clipboard key press and the clipboard event it causes. The press decides: its
@@ -72,7 +73,9 @@ impl Dispatcher {
                     let key = key_input(&event, platform, input);
                     if let Some(chord) = self.layout.resolve(&key) {
                         let plain_clip = is_plain_clipboard(chord.key, chord.mods);
-                        let keep = active.typing && (typed.is_some() || plain_clip);
+                        let right_alt = altgr.get(i).copied().unwrap_or(self.right_alt);
+                        let types = typed.is_some() && !alt_runs(platform, key.mods.alt, right_alt);
+                        let keep = active.typing && (types || plain_clip);
                         if keep {
                             if let Some((j, _)) = caused {
                                 mark(&mut caused_taken, j, false);
@@ -125,14 +128,16 @@ impl Dispatcher {
         hits
     }
 
-    /// Teaches the layout what this frame's presses typed.
-    fn learn(&mut self, events: &[Event], text_of: &[Option<usize>], platform: Platform) {
+    /// Teaches the layout what this frame's presses typed, and gives whether right Alt was held at each event.
+    fn learn(&mut self, events: &[Event], text_of: &[Option<usize>], platform: Platform) -> Vec<bool> {
+        let mut held = Vec::with_capacity(events.len());
         for (event, text) in events.iter().zip(text_of) {
             match event {
                 Event::Key { physical_key: Some(EguiKey::AltRight), pressed, .. } => self.right_alt = *pressed,
                 Event::WindowFocused(false) => self.right_alt = false,
                 _ => {}
             }
+            held.push(self.right_alt);
             if self.right_alt {
                 continue;
             }
@@ -141,12 +146,19 @@ impl Dispatcher {
                 self.layout.observe(physical, mods, text);
             }
         }
+        held
     }
 
     fn press(&mut self, input: &KeyInput, now: f64, keymap: &Keymap, active: &craft_keymap::Active) -> Option<CommandRef> {
         let press = Press { input, repeat: false, now, active, outer: &[] };
         self.matcher.press(&self.layout, keymap, &press).map(|hit| hit.command)
     }
+}
+
+/// Whether a press with Alt held runs its command rather than types its text: off macOS, with the left Alt (egui-winit
+/// sends a Text event for it; the right Alt is AltGr and types). Option on macOS types characters.
+fn alt_runs(platform: Platform, alt: bool, right_alt: bool) -> bool {
+    alt && !right_alt && platform != Platform::Mac
 }
 
 /// A press as [`KeyInput::from_egui`] reads it, with the Latin layout's character `input` reports for its key.
@@ -258,5 +270,18 @@ fn clipboard_chord(event: &Event, held: Mods) -> (Key, Mods) {
         Event::Paste(_) if shift_only => (Key::Insert, held),
         Event::Paste(_) => (Key::V, with_cmd),
         _ => (Key::C, with_cmd),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn left_alt_runs_off_macos_only() {
+        assert!(alt_runs(Platform::Windows, true, false));
+        assert!(!alt_runs(Platform::Windows, true, true), "AltGr types");
+        assert!(!alt_runs(Platform::Windows, false, false));
+        assert!(!alt_runs(Platform::Mac, true, false), "Option types");
     }
 }

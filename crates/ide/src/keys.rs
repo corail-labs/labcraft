@@ -294,7 +294,8 @@ pub fn keymap(platform: Platform) -> Keymap {
     let catalog = catalog.into_iter().chain(canvas.into_iter().flatten()).collect();
     // A key of the canvas never acts when the canvas does not have the focus, nor one of the view Text out of it.
     // While a field types, only its plain keys wait (Shift+Alt+F formats the view `Text`), as craft-keymap did before
-    // its default became `CommandKeysOnly`: a key that typed a character (AltGr) stays the field's (`crate::dispatch`).
+    // its default became `CommandKeysOnly`: a key that typed a character (AltGr) stays the field's, except off macOS with
+    // the left Alt held, which runs its command (`crate::dispatch`).
     Keymap::new(catalog, Scopes::new().with_panel(DIAGRAM_SCOPE).with_panel(TEXT_SCOPE).with_panel_fallthrough(false), platform)
         .with_typing_rule(craft_keymap::TypingRule::PlainKeysWait)
 }
