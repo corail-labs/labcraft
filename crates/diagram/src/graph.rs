@@ -131,6 +131,8 @@ pub enum Kind<'a> {
         file: Option<String>,
         /// The function of the project that it calls, by the name the IDE lists; empty for another call.
         opens: String,
+        /// The library of the primitive that it calls, whose icon its file gives (spec A.1, A.2); none for a function.
+        primitive: Option<PrimitiveLibrary>,
     },
     /// A struct construction: the name of its type without its library, which goes to the band.
     Construction { ty: String, library: Option<String> },
@@ -433,6 +435,7 @@ struct Callee<'a> {
     icon: Option<&'a Icon>,
     block: Option<Rc<Block>>,
     file: Option<String>,
+    primitive: Option<PrimitiveLibrary>,
     /// The name of a function of the folder given or of one of its sub-libraries, as the IDE lists it; empty for another.
     opens: String,
     /// The position of the template of `string.format`, whose fields are its other inputs (spec 5.4); none for another.
@@ -643,6 +646,7 @@ impl<'a> Builder<'a> {
             block: callee.block.clone(),
             file: callee.file.clone(),
             opens: String::new(),
+            primitive: callee.primitive,
         };
         let node = Node {
             kind,
@@ -1260,6 +1264,7 @@ impl<'a> Builder<'a> {
                     block,
                     file: signature.file.clone(),
                     opens: signature.opens.clone(),
+                    primitive: signature.primitive,
                 }
             }
         };
@@ -1295,6 +1300,7 @@ impl<'a> Builder<'a> {
             icon: None,
             block: None,
             file: None,
+            primitive: None,
             opens: String::new(),
             template: None,
         };
@@ -1450,10 +1456,18 @@ impl<'a> Builder<'a> {
                     found.outputs = primitive.outputs.map_or_else(Vec::new, |outputs| outputs.iter().map(|&output| output.to_owned()).collect());
                 }
                 found.glyph = (library == PrimitiveLibrary::Core).then(|| sign_of(self.names.resolve(name))).flatten();
-                // Its block, from its file of `libs/core` (spec A.1): the D is drawn by the rules of every block.
-                if found.glyph.is_some() {
-                    found.block = labcraft_check::core_blocks::block(self.names.resolve(name)).map(|block| Rc::new(block.clone()));
-                }
+                found.primitive = Some(library);
+                // Its block, from its file (spec A.1, A.2): the D of `core`, or the ordinary block of `string` and
+                // `errors`, drawn by the rules of every block.
+                // Neutral for a reader who asks it (commands.md 9.7), as the block of a function: the colours of
+                // `string` and `errors`; the slate of the D of `core` stays, as before.
+                found.block = labcraft_check::primitive_blocks::block(library, self.names.resolve(name)).map(|block| {
+                    let mut block = block.clone();
+                    if self.appearance.neutral_blocks && library != PrimitiveLibrary::Core {
+                        block.colours = labcraft_format::block::Colours::default();
+                    }
+                    Rc::new(block)
+                });
             }
             Meaning::Variant { ty, variant } => {
                 found.params = self

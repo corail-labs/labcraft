@@ -339,6 +339,9 @@ pub struct Block {
     pub optional: HashSet<String>,
     /// Its outline (spec 11.4), read: none for the ordinary block.
     pub outline: Option<Read>,
+    /// The inputs that its signature declares, when it is read from one: a call with more or fewer (the values of a
+    /// variadic parameter, the fields of a template) grows one place per terminal (notation 3.2).
+    pub declared_inputs: Option<usize>,
 }
 
 impl Block {
@@ -357,7 +360,7 @@ impl Block {
             .map_or(outline, |mask| mask.outline_of(outline))
             .map(|outline| crate::outline::read(outline, names).0)
             .filter(|read| *read != Read::Block);
-        let block = Block { outline, ..Block::of(&section, names, optional) };
+        let block = Block { outline, declared_inputs: Some(inputs.len()), ..Block::of(&section, names, optional) };
         match mask {
             None => block,
             Some(mask) => Block { band: block.band.or(mask.band_place), colours: block.colours.or(mask.colours), ..block },
@@ -385,6 +388,7 @@ impl Block {
             lines,
             optional,
             outline: None,
+            declared_inputs: None,
         }
     }
 }
@@ -477,11 +481,14 @@ pub fn places<T: Slot>(block: &Block, inputs: &[T], outputs: &[T]) -> Places {
         places
     });
     let left = odd_when_middle(start, middle);
-    // Two places at a time, until they hold: the first size that holds, found by doubling the steps then halving them, so
-    // that a signature of many terminals costs a few attempts, not one per step. A side never needs more places than the
-    // terminals and the highest line.
+    // Two places at a time, until they hold, or one for a call whose terminals it makes itself, without a `middle`: the
+    // values of a variadic parameter, the fields of a template, one place each (notation 3.2). The first size that holds,
+    // found by doubling the steps then halving them, so that a signature of many terminals costs a few attempts, not one
+    // per step. A side never needs more places than the terminals and the highest line.
     let most = u32::try_from(inputs.len().saturating_add(outputs.len())).unwrap_or(u32::MAX).saturating_add(MAX_PLACES).saturating_mul(2);
-    let at = |steps: u32| left.saturating_add(steps.saturating_mul(2));
+    let made = block.declared_inputs.is_some_and(|declared| declared != inputs.len()) || inputs.iter().any(|input| !input.anchor());
+    let pitch = if !middle && made { 1 } else { 2 };
+    let at = |steps: u32| left.saturating_add(steps.saturating_mul(pitch));
     let terminals = Terminals { inputs, outputs, lines: &lines, named: &named, block };
     if let Some(found) = terminals.attempt(top, left) {
         return found;

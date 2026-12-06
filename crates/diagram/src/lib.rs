@@ -343,11 +343,12 @@ fn sizes(
         .map(|(index, node)| {
             // The icon of the function, or of the glyph of a primitive (spec A.1), in the ink of the block (notation 8).
             let icon = match &node.kind {
-                Kind::Call { glyph, icon, block, short, .. } if !(view.standard_everywhere || node.standard) => {
-                    let found = match (glyph, icon) {
-                        (Some(graph::Glyph::Sign(_)), _) => labcraft_check::core_blocks::icon(short),
-                        (None, Some(icon)) => Some((*icon, names)),
-                        _ => None,
+                Kind::Call { glyph, icon, block, short, primitive, .. } if !(view.standard_everywhere || node.standard) => {
+                    let found = match (glyph, icon, primitive) {
+                        (Some(graph::Glyph::Unit { .. }), _, _) => None,
+                        (_, Some(icon), _) => Some((*icon, names)),
+                        (_, None, Some(library)) => labcraft_check::primitive_blocks::icon(*library, short),
+                        (_, None, None) => None,
                     };
                     found.map(|(icon, names)| {
                         let ink = block.as_ref().map_or("node.title", |block| colour::Inks::of(&block.colours).ink);
@@ -545,8 +546,11 @@ fn shapes(
                 _ => String::new(),
             },
             values: match (&node.per_value, command_names.get(index).and_then(Option::as_deref)) {
-                // Not a block that the `terminals` section of its function draws: it keeps the size of its section.
-                (Some(per_value), Some(name)) if !node.standard && !name.is_empty() && !matches!(&node.kind, Kind::Call { block: Some(_), .. }) => {
+                // Not a block that the `terminals` section of a function draws, which can place its values anywhere; a
+                // primitive (`string.concat`, `errors.merge`) takes them from its first place down, one each (A.2).
+                (Some(per_value), Some(name))
+                    if !node.standard && !name.is_empty() && !matches!(&node.kind, Kind::Call { block: Some(_), primitive: None, .. }) =>
+                {
                     match per_value {
                         graph::PerValue::Array => name.to_owned(),
                         graph::PerValue::Param(param) => format!("{name}.{param}"),

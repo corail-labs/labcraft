@@ -18,3 +18,14 @@ fn wait_complete(session: visa.Session, err: error = none) -> (session: visa.Ses
     session = s
     err = e3
 }
+
+terminals {
+    left 3
+}
+
+icon 48 32 {
+    path "M18.005 10.55h11.99" width 2.18
+    path "M18.005 21.45h11.99" width 2.18
+    path "M17.46 24.72v-2.18a6.54 6.54 0 1 1 13.08 0v2.18a1.09 1.09 0 0 1 -1.09 1.09h-10.9a1.09 1.09 0 0 1 -1.09 -1.09z" width 2.18
+    path "M17.46 7.28v2.18a6.54 6.54 0 1 0 13.08 0v-2.18a1.09 1.09 0 0 0 -1.09 -1.09h-10.9a1.09 1.09 0 0 0 -1.09 1.09z" width 2.18
+}

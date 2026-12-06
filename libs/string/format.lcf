@@ -1,0 +1,25 @@
+labcraft 1
+
+/// The template with each field `{name}` replaced by the value of its input (spec 5.4); an input per field,
+/// which no signature writes.
+/// The block of a primitive of `string` (appendix A.2): this file gives its terminals and its icon; its signature
+/// is that of appendix A.2, which this one follows as far as the grammar writes it.
+extern rust(crate: "labcraft-runtime", function: "string.format")
+fn format(template: string) -> (text: string)
+
+terminals {
+    top 4
+    left 1
+    right 1 text
+    fill "#7F593D"
+    stroke "#7F593D"
+}
+
+icon 32 {
+    path "M3.35 12.956v-4.433a1.478 1.478 0 1 1 2.956 0v4.433" width 1.556
+    path "M3.35 10.739h2.956" width 1.556
+    path "M8.522 7.044v4.433a1.478 1.478 0 1 0 2.956 0v-0.739a1.478 1.478 0 1 0 -2.956 0v0.739" width 1.556
+    path "M16.452 10a1.478 1.478 0 0 0 -2.758 0.739v0.739a1.478 1.478 0 0 0 2.753 0.746" width 1.556
+    path "M18.306 16.089a1.478 1.478 0 0 0 -1.478 1.478v2.217a1.478 2.217 0 0 1 -1.478 2.217a1.478 2.217 0 0 1 1.478 2.217v2.217a1.478 1.478 0 0 0 1.478 1.478" width 1.556
+    path "M25.694 16.089a1.478 1.478 0 0 1 1.478 1.478v2.217a1.478 2.217 0 0 0 1.478 2.217a1.478 2.217 0 0 0 -1.478 2.217v2.217a1.478 1.478 0 0 1 -1.478 1.478" width 1.556
+}

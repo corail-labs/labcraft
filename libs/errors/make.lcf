@@ -1,0 +1,23 @@
+labcraft 1
+
+/// An error of the category given, with its code and its message; the category, `category: kind category`,
+/// is no terminal (appendix A.2).
+/// The block of a primitive of `errors` (appendix A.2): this file gives its terminals and its icon; its signature
+/// is that of appendix A.2, which this one follows as far as the grammar writes it.
+extern rust(crate: "labcraft-runtime", function: "errors.make")
+fn make(code: i32 = 0, message: string = "") -> (err: error)
+
+terminals {
+    top 4
+    left 4
+    fill "#AD3A0B"
+    stroke "#AD3A0B"
+}
+
+icon 32 {
+    path "M9 7.32v2.24" width 1.556
+    path "M8.083 4.291l-4.539 7.579a1.072 1.072 0 0 0 0.916 1.608h9.08a1.072 1.072 0 0 0 0.916 -1.607l-4.539 -7.58a1.072 1.072 0 0 0 -1.833 0z" width 1.556
+    path "M9 11.24h0.006" width 1.556
+    path "M22 16.828l0 10.344" width 1.556
+    path "M16.828 22l10.344 0" width 1.556
+}

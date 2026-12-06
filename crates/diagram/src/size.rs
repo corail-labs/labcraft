@@ -375,6 +375,33 @@ pub fn terminal(family: Family, x: i64, y: i64, scale: i64, ignored: bool) -> Ve
     shapes
 }
 
+/// The terminal of an input (`input`) or an output on `side`: on the top or the bottom side, turned a quarter about its
+/// centre, pointing the way its data go, into the block for an input, out of it for an output (notation 3.2, 4.1).
+fn terminal_on(side: BlockSide, input: bool, family: Family, (x, y): (i64, i64), ignored: bool) -> Vec<Shape> {
+    let drawn = terminal(family, x, y, 100, ignored);
+    match side {
+        BlockSide::Top | BlockSide::Bottom => turned(drawn, x, y, (side == BlockSide::Top) == input),
+        BlockSide::Left | BlockSide::Right => drawn,
+    }
+}
+
+/// Shapes turned a quarter about `(x, y)`: `clockwise` points what points right down.
+fn turned(shapes: Vec<Shape>, x: i64, y: i64, clockwise: bool) -> Vec<Shape> {
+    let turn = |(px, py): (i64, i64)| if clockwise { (x - (py - y), y + (px - x)) } else { (x + (py - y), y - (px - x)) };
+    shapes
+        .into_iter()
+        .map(|shape| match shape {
+            Shape::Poly { points, closed, paint } => Shape::Poly { points: points.into_iter().map(turn).collect(), closed, paint },
+            Shape::Rect { x: rx, y: ry, width, height, radius, paint } => {
+                let (cx, cy) = (rx + width / 2, ry + height / 2);
+                let (nx, ny) = turn((cx, cy));
+                Shape::Rect { x: nx - height / 2, y: ny - width / 2, width: height, height: width, radius, paint }
+            }
+            other => other,
+        })
+        .collect()
+}
+
 /// The order terminal of `after:`, a hollow chevron (notation 4.1).
 pub fn order_terminal(x: i64, y: i64) -> Shape {
     let half = style::terminal() / 2;
@@ -705,15 +732,19 @@ pub(crate) fn always_place(places: &crate::block::Places, width: i64) -> (i64, i
 
 /// The pills of the constants of the terminals of the top side (`towards` -1, `edge` 0) or of the bottom side (`towards`
 /// 1, `edge` the height), by the `x` of their terminal: each `first` from the edge (a tag 16), one that would meet a
-/// neighbour stepping away from the block with a lead to its terminal (notation 3.2). How far they reach from the edge.
-fn stack_pills(mut pills: Vec<(i64, Text, Family, Outside)>, edge: i64, towards: i64, first: i64, shapes: &mut Vec<Shape>) -> i64 {
+/// neighbour stepping away from the block with a lead to its terminal (notation 3.2). How far they reach from the edge,
+/// and how far left of the block, past its left edge.
+fn stack_pills(mut pills: Vec<(i64, Text, Family, Outside)>, edge: i64, towards: i64, first: i64, shapes: &mut Vec<Shape>) -> (i64, i64) {
     let half = style::terminal() / 2;
     pills.sort_by_key(|(x, _, _, _)| *x);
     let mut placed: Vec<(i64, i64, i64)> = Vec::new();
-    let mut reach = 0;
+    let (mut reach, mut left) = (0, 0);
     for (x, text, family, outside) in pills {
         let width_of = outside_width(&text, outside);
-        let (start, end) = (x - width_of / 2, x + width_of / 2);
+        // The right end of the pill on its terminal, its round end around the lead (notation 3.2): a neighbour on the
+        // right steps away under it, past the leads that end on the pills before it.
+        let end = x + style::pill_height() / 2;
+        let start = end - width_of;
         let first = if outside == Outside::Tag { 2 * style::grid() } else { first };
         // The distance from the edge to the near side of the pill.
         let mut near = first;
@@ -730,9 +761,10 @@ fn stack_pills(mut pills: Vec<(i64, Text, Family, Outside)>, edge: i64, towards:
             shapes.push(lead(family, (x, at(near)), (x, at(half))));
         }
         reach = reach.max(near + style::pill_height());
+        left = left.max(-start);
         placed.push((start, end, near));
     }
-    reach
+    (reach, left)
 }
 
 /// A compact block (a square or an oblong) from its terminals on their places (notation 3.2).
@@ -1210,7 +1242,7 @@ impl Sizer {
         let mut bottoms: Vec<(i64, Text, Family, Outside)> = Vec::new();
         for (index, (terminal_of, at)) in node.inputs.iter().zip(&places.inputs).enumerate() {
             let (x, y) = start(index).unwrap_or_else(|| places.at(*at));
-            shapes.extend(terminal(terminal_of.family, x, y, 100, false));
+            shapes.extend(terminal_on(at.0, true, terminal_of.family, (x, y), false));
             inputs.push((x, y));
             match at.0 {
                 BlockSide::Left => pills.push((index, x, y)),
@@ -1242,12 +1274,15 @@ impl Sizer {
         }
         // Above a terminal of the top side, its bottom 8 above the edge; below one of the bottom side, its top 10 below
         // the edge, under its mark (notation 3.2, #254).
-        over = over.max(stack_pills(tops, 0, -1, style::grid(), &mut shapes));
-        let under = stack_pills(bottoms, height, 1, style::grid() + 200, &mut shapes);
+        let (over_pills, left_of_tops) = stack_pills(tops, 0, -1, style::grid(), &mut shapes);
+        over = over.max(over_pills);
+        // What the pills reserve below, to the grid: a node placed above another one rests on it by `below`, and stays on
+        // the grid of its frame only if that is (notation 2.2); two pills stepped down reach 42.
+        let (under, left_of_bottoms) = stack_pills(bottoms, height, 1, style::grid() + 200, &mut shapes);
         let mut outputs = Vec::with_capacity(node.outputs.len());
         for (index, (output, at)) in node.outputs.iter().zip(&places.outputs).enumerate() {
             let (x, y) = start(node.inputs.len() + index).unwrap_or_else(|| places.at(*at));
-            shapes.extend(terminal(output.family, x, y, 100, output.ignored));
+            shapes.extend(terminal_on(at.0, false, output.family, (x, y), output.ignored));
             match at.0 {
                 BlockSide::Left => shapes.push(chevron(x - half - 400, y, (-1, 0))),
                 BlockSide::Top => shapes.push(chevron(x, y - half - 400, (0, -1))),
@@ -1257,6 +1292,8 @@ impl Sizer {
             outputs.push((x, y));
         }
         let (left, reaches) = self.outside_pills(node, &pills, &mut shapes);
+        // The pills of the top and the bottom side end on their terminal: they can reach past the left edge too.
+        let left = left.max(left_of_tops).max(left_of_bottoms);
         // The `after:` terminal starts where the outline crosses its place, wherever that is (11.4).
         let after = drawn.as_ref().and_then(|(drawn, _)| crossing(drawn, BlockSide::Top, style::grid()));
         let order = self.compact_marks_at(node, height, after, always, inks.ink, &mut shapes);
@@ -1285,7 +1322,10 @@ impl Sizer {
             drawn.as_ref().map_or((0, 0, 0, 0), |(drawn, _)| (drawn.left, drawn.right, drawn.top, drawn.bottom));
         let (left, right, over) = (left.max(reach_left + half), right.max(reach_right + half), over.max(reach_top));
         // The lanes below run under the pills of the bottom side and the outline.
+        // To the grid: a node placed above another one rests on it by `below`, and stays on the grid of its frame only if
+        // that is (notation 2.2); two pills stepped down reach 42.
         let below = under.max(reach_bottom) + lane_below * gap;
+        let below = (below + style::grid() - 1).div_euclid(style::grid()) * style::grid();
         Sized {
             lanes: (lanes_in, lanes_out),
             held: places.held.clone(),

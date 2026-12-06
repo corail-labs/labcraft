@@ -1724,7 +1724,9 @@ terminals {
   then gives 5. So the middle never falls between two places, off the grid. The top and the bottom side share their
   number, as the left and the right do: `bottom middle x` with `top 4` gives both sides 5.
 - **A block grows only down.** When its places do not hold its terminals, the left and right sides grow by two
-  places; the top and the bottom side never change. A variadic parameter takes a place per value that a call gives, from
+  places, or by one when the call makes terminals of its own (the values of a variadic parameter, the fields of
+  `string.format`) and no line is `middle`, so that such a call is as tall as its lines (#535); the top and the bottom
+  side never change. A variadic parameter takes a place per value that a call gives, from
   its own place, skipping the places that lines took, and the terminals placed by default after it move down along.
   `middle` and `last` are counted on the grown side, so they follow it: the single input of a funnel stays in the
   middle. A line that gives a number keeps its place. A side with `middle` keeps an odd number of places. The block has
@@ -2745,6 +2747,27 @@ optional sign and digits, in the range of `i32`. `errors.make` produces an error
 code; `errors.raise_if` produces an error of the given category when `condition` is true, `none`
 otherwise.
 
+**Blocks of `string` and `errors` (0.6.0).** Each primitive above of `string` and of `errors` has its file in
+`libs/string` and `libs/errors`, as those of `core` drawn as a D have theirs in `libs/core` (A.1), and known as those
+are: no library, no program, embedded by LabCraft and recognised by their name and their canonical form; the two
+files named `to_i32`, of `core` and of `string`, each by its own text. A file declares the terminals of its primitive,
+`extern rust(crate: "labcraft-runtime", function: "string.concat")` then `fn concat(parts: string...) -> (text:
+string)`, with the types that the grammar writes: `string.format` declares its template alone, since an input per field
+is written by no signature, and the category of `errors.make` and `errors.raise_if`, `category: kind category`, is no
+terminal and is left out. Its `terminals` section gives the ordinary block of 40 × 40, `fill` and `stroke` in the colour
+of its family, and its `icon` section the icon of visual notation 3.2; `concat`, `format` and `merge` start from one
+place (`left 1`, their output on `right 1`) and grow by one per terminal (visual notation 3.2):
+
+```text
+terminals {
+    top 4
+    left 1
+    right 1 text
+    fill "#7F593D"
+    stroke "#7F593D"
+}
+```
+
 **`bytes`** (0.5.0, M4): the binary data of frames and of instrument responses ([io.md](io.md)), on the type `bytes`
 (3.1). A protocol is built from these, as the example Modbus TCP of 0.5.0 is: a frame is a `bytes.concat` of
 fields, and a response is read field by field at its position.
@@ -2885,6 +2908,12 @@ Before 0.5.0, the `visa` functions were declared with `extern rust` in `libs/vis
 `query_f64` is a `visa.query` followed by `string.to_f64`. A `scpi` call was therefore atomic only
 per call of `visa` (8.1). The proof of concept, retired after M0, read these files; its native bodies stood in for
 the crate of `visa`.
+
+**Their blocks (0.6.0).** The manifests of `visa` and `scpi` hold a `[mask]` (11.3): the band `VISA` or `SCPI`, its
+`color` and the `stroke` of their blocks. Each function of theirs ends with a `terminals` section, 40 × 32 with no top
+side (`left 3`, the command or the value on the second place of the left or the right side, the options of
+`visa.set_serial` on its bottom side, which `top 8` makes 72 wide), and an `icon 48 32` section (11.1), as visual
+notation 3.2 draws them.
 
 ### A.4 Libraries of the examples
 
