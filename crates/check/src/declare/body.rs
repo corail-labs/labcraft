@@ -1299,9 +1299,12 @@ impl<'p, 'w, 'a> Walker<'p, 'w, 'a> {
                 .model
                 .source_map
                 .span(path.id)
-                .map(|span| Fix {
-                    title: format!("Read `{name}` with `ui.get({name})`"),
-                    edits: vec![Edit { span, text: format!("ui.get({name})") }],
+                .map(|span| {
+                    let mut edits = vec![Edit { span, text: format!("ui.get({name})") }];
+                    if !self.scope.file.imports.contains_key("ui") {
+                        edits.extend(add_use(&self.pass.current.sorted_uses, "ui").edits);
+                    }
+                    Fix { title: format!("Read `{name}` with `ui.get({name})`"), edits }
                 })
                 .into_iter()
                 .collect();
@@ -1636,6 +1639,9 @@ impl<'p, 'w, 'a> Walker<'p, 'w, 'a> {
     /// may be a unit.
     fn bind_nothing(&mut self, call: &'a Call, type_args: Box<[TyId]>) {
         let mut after = false;
+        let mut first_positional = true;
+        let is_ui_access =
+            self.text(call.callee.first) == "ui" && matches!(call.callee.rest.as_ref(), [name] if matches!(self.text(*name), "get" | "set"));
         let mut terminals = Vec::with_capacity(call.args.len());
         for arg in &call.args {
             match arg {
@@ -1643,9 +1649,13 @@ impl<'p, 'w, 'a> Walker<'p, 'w, 'a> {
                     self.walk_after(*id, refs, &mut after);
                     terminals.push(Terminal::Order);
                 }
-                Arg::Value { value, .. } => {
-                    if !matches!(value, Operand::Bracket(..)) {
-                        self.value_operand(value);
+                Arg::Value { name, value, .. } => {
+                    let element_slot = is_ui_access && name.map_or(first_positional, |name| self.text(name) == "element");
+                    first_positional &= name.is_some();
+                    if element_slot && matches!(value, Operand::Path(path) if path.rest.is_empty() && self.element_params.contains(&path.first)) {
+                        self.element_argument(value);
+                    } else {
+                        self.argument_of_unknown_kind(value);
                     }
                     terminals.push(Terminal::Free);
                 }
