@@ -1954,7 +1954,7 @@ impl Ide {
         }
     }
 
-    /// `Run` of the operator window: the arguments from its controls, in real time, on what `Run` of the window of the
+    /// `Run` of the operator window: the values of its controls, in real time, on what `Run` of the window of the
     /// project chose; a run started by the user, which asks no question (io.md 9).
     fn operator_run(&mut self, host: &dyn Host, view: &Published, published: &labcraft_engine::view::Operator) {
         let function = published.function.clone();
@@ -1963,15 +1963,11 @@ impl Ide {
             self.say(why);
             return;
         }
-        let (Some(listed), Some(panel), Some(elements)) =
-            (view.functions.iter().find(|listed| listed.function == function), published.panel.as_ref(), elements)
-        else {
-            return;
-        };
+        let Some(elements) = elements.filter(|_| view.functions.iter().any(|listed| listed.function == function)) else { return };
         // The values of the run before stay until the new run starts (scenario 1, point 5): its controls give way at once.
         let before = self.panel_values.as_ref().filter(|values| values.function == function).map(|values| values.run.as_str());
-        let (args, set) = self.operator.start(listed, &elements, panel, before);
-        self.start_run(host, function, running::Given { args, set, real_time: true });
+        let panel = self.operator.start(&elements, before);
+        self.start_run(host, function, running::Given { panel: Some(panel), real_time: true });
     }
 
     /// Asks the session to detach, dock or close a tab, as a gesture on the dock did.

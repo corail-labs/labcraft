@@ -585,8 +585,9 @@ A chat panel inside the window, and a visible pointer of the agent, are left for
   per project; closing it closes no tab and stops no run. On the web, it is a floating panel, with `Run` greyed.
   The values the operator sets are the window's, never written to the file (decisions of the owner, 2026-12-05):
   before a run a `numeric`, a `text_box`, a `switch` or a `dropdown` is set, and a `button` is operated only while a run
-  goes; a control that is an input gives its argument, another one set away from its starting value is set at 0 s
-  (`set`, commands.md 6.4). A `button` that is an input gives it released, as it is at rest, and never greys `Run`. After the run each control keeps its last value, the operator's or the run's, so that `Run`
+  goes; `Run` gives `run.start` the values of the controls as the window shows them, `panel` (commands.md 6.4), and the
+  session splits them: a control that is an input gives its argument, another one set away from its starting value is set
+  at 0 s. A `button` that is an input gives it released, as it is at rest, and never greys `Run`. After the run each control keeps its last value, the operator's or the run's, so that `Run`
   again runs with the same settings; the indicators start again empty with each run. Its keys are `Run` and `Abort`
   alone; it has no palette. The session holds it (`view.operator_window`, `view.close_operator_window`, commands.md
   6.5): it opens again only by the setting of the project, which only a project holds, at the place where the user left it.
