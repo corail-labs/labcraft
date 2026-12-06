@@ -1264,7 +1264,8 @@ format of a field of `string.format` (5.4), such as `".3"` or `".2 mV"`, with no
 are one table, which `check`, the runtime and the panel read; a later release adds kinds and arguments without changing
 what an element already written means. 0.6.0 is the one exception, said in its release note (decision of the owner,
 2026-12-03): an element in a direction its kind does not take, and a `mode:` that M0 did not read, which 0.5.0
-accepted, are errors from 0.6.0 (`LC5020`, `LC5022`).
+accepted, are errors from 0.6.0 (`LC5020`, `LC5022`); so is a `ui.get` on an element of a kind that the table does not
+hold and that says no type, which 0.5.0 let through to a fault of the run (`LC5010`, decision of the owner, 2026-12-06).
 
 **The type of an element.** An element has one type, which the first of these gives:
 
