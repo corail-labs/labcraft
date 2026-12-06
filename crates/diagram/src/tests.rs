@@ -2833,6 +2833,17 @@ fn the_err_pair_takes_the_last_place_of_its_sides() {
     assert_eq!(sized.inputs, [(2400, 0), (0, 3200)]);
 }
 
+#[test]
+fn a_variadic_parameter_on_the_top_or_bottom_side_goes_back_to_the_left() {
+    let f = "fn f(values: f64...) -> (s: f64) {\n    s = 0.0\n}\n";
+    for side in ["top", "bottom"] {
+        let terminals = format!("\nterminals {{\n    top 5\n    {side} 2 values\n}}\n");
+        let sized = call_sized(f, "s = f(1.0, 2.0, 3.0)", &terminals, None, false);
+        assert_eq!(sized.inputs, [(0, 800), (0, 1600), (0, 2400)], "side={side}");
+        assert!(!sized.top_side, "side={side}");
+    }
+}
+
 /// The size of the call to `g` with `terminals` added to it, under a band, whatever `check` says of the section.
 fn g_banded(terminals: &str) -> crate::size::Sized {
     call_sized(G, "r = g(v)", terminals, Some("dev"), false)
