@@ -1120,6 +1120,7 @@ fn every_item_of_the_sections_reads() {
     assert_eq!(via.len(), 2);
     let icon = file.icon.as_ref().unwrap();
     assert_eq!(reading.text(icon.grid), "32");
+    assert!(icon.height.is_none());
     assert_eq!(icon.items.len(), 5);
     assert!(icon.items[1].fill && icon.items[3].fill);
     assert!(icon.items[2].accent.is_some() && icon.items[3].accent.is_some());

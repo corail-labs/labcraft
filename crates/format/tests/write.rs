@@ -755,6 +755,17 @@ fn a_coordinate_in_the_range_is_written_in_plain_decimal() {
     assert_stays(&with_nodes("icon 32 {\n    rect (1_0, 2) (3, -0) radius 01\n}\n"));
 }
 
+/// A grid that is not square is written width then height; a square one with one number (spec 5.2, 11.1, #580). Each
+/// side keeps its spelling: `check` judges it (`LC5008`).
+#[test]
+fn a_square_grid_of_an_icon_is_written_with_one_number() {
+    assert_stays(&with_nodes("icon 48 32 {\n    line (50, 1) (50, 2)\n}\n"));
+    assert_stays(&with_nodes("icon 32 48 {}\n"));
+    assert_canonical(&with_nodes("icon 32 32 {}\n"), &with_nodes("icon 32 {}\n"));
+    assert_canonical(&with_nodes("icon 48   32 {\n}\n"), &with_nodes("icon 48 32 {}\n"));
+    assert_stays(&with_nodes("icon 32 032 {}\n"));
+}
+
 #[test]
 fn a_layout_entry_that_names_no_node_is_removed() {
     let entry = |text: &str| with_nodes(&format!("layout {{\n    {text}\n}}\n"));

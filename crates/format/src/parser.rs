@@ -2277,13 +2277,20 @@ impl<'a> Parser<'a, '_> {
         };
         self.bump();
         let grid = self.intern(text);
+        let height = match self.peek_kind()? {
+            Some(T::Int(text)) => {
+                self.bump();
+                Some(self.intern(text))
+            }
+            _ => None,
+        };
         self.free = self.free.saturating_sub(1);
         self.open_section()?;
         let (items, end) = self.section_items("a shape or `}`", Self::icon_item)?;
         self.bump();
         let id = self.place(start);
         let comments = self.end_item(before)?;
-        Ok(Icon { id, comments, grid, items, end })
+        Ok(Icon { id, comments, grid, height, items, end })
     }
 
     fn icon_item(&mut self) -> Parse<IconItem> {

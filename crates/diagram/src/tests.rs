@@ -1089,19 +1089,64 @@ fn a_match_is_a_frame_with_its_arms() {
     assert!(svg.contains("<g data-arm=\"1\">") && svg.contains("<g data-arm=\"other\">"));
 }
 
-/// The grid of an icon is a number of the SVG like the others, in its shortest form; a grid not written `32` (`3_2`),
-/// which `check` refuses (`LC5008`), gives way to the label (11.1).
+/// The grid of an icon is the `viewBox` of its symbol, its width then its height; a grid not written in decimal digits
+/// (`3_2`) or past its bounds (`4`), which `check` refuses (`LC5008`), gives way to the label (11.1).
 #[test]
-fn the_grid_of_an_icon_is_written_in_its_shortest_form() {
+fn the_grid_of_an_icon_is_the_view_box_of_its_symbol() {
     let main = "labcraft 1\n\nfn main(x: f64) -> (y: f64) {\n    y = f(x)\n}\n";
-    for (grid, symbols) in [("icon 32", 1), ("icon 3_2", 0)] {
+    for (grid, view_box) in [("icon 32", Some("0 0 32 32")), ("icon 48 32", Some("0 0 48 32")), ("icon 3_2", None), ("icon 4", None)] {
         let f = ICON_OF_F.replace("icon 32", grid);
         let (checked, names) = checked(&[("main.lcf", main), ("f.lcf", &f)]);
         let Drawn::Drawing(drawing) = draw(&checked, index_of(&checked, "main.lcf"), &names, &ViewState::default(), &DiagramLimits::default()) else {
             panic!()
         };
         let text = svg(&drawing, crate::Theme::Both);
-        assert_eq!(text.matches("viewBox=\"0 0 32 32\" overflow=\"hidden\">").count(), symbols, "{grid}");
+        assert_eq!(text.matches("<symbol ").count(), usize::from(view_box.is_some()), "{grid}");
+        if let Some(view_box) = view_box {
+            assert!(text.contains(&format!("viewBox=\"{view_box}\" overflow=\"hidden\">")), "{grid}");
+        }
+    }
+}
+
+/// A grid is drawn whole, scaled to fit what the band leaves and centred (spec 11.1, notation 3.2, #580), worked out by
+/// hand: a block of 40 × 32 (`top 4`, `left 3`) under a band of 12 leaves 40 × 20. A grid of 48 × 32 at 20 / 32 is
+/// 30 × 20, 5 in from each side; a square grid 20 × 20, 10 in, as before; a grid of 16 × 32 10 × 20, 15 in; a grid of
+/// 80 × 32 at 40 / 80 is 40 × 16, 2 down from the band.
+#[test]
+fn a_grid_that_is_not_square_is_scaled_to_fit_and_centred() {
+    let main = "labcraft 1\n\nuse lib\n\nfn main(x: f64) -> (y: i64) {\n    y = lib.g(x)\n}\n";
+    for (grid, drawn, view_box, used) in [
+        ("48 32", (500, 1200, 3000, 2000), "0 0 48 32", "width=\"30\" height=\"20\""),
+        ("32", (1000, 1200, 2000, 2000), "0 0 32 32", "width=\"20\" height=\"20\""),
+        ("16 32", (1500, 1200, 1000, 2000), "0 0 16 32", "width=\"10\" height=\"20\""),
+        ("80 32", (0, 1400, 4000, 1600), "0 0 80 32", "width=\"40\" height=\"16\""),
+    ] {
+        let g = format!("labcraft 1\n\n{G}\nterminals {{\n    top 4\n    left 3\n}}\n\nicon {grid} {{\n    line (0, 0) (16, 32)\n}}\n");
+        let (checked, names) = checked(&[("main.lcf", main), ("lib/g.lcf", &g)]);
+        assert!(checked.report.diagnostics().is_empty(), "{grid}: {:?}", checked.report.diagnostics());
+        let Drawn::Drawing(drawing) = draw(&checked, index_of(&checked, "main.lcf"), &names, &ViewState::default(), &DiagramLimits::default()) else {
+            panic!()
+        };
+        let shapes: Vec<&Shape> = drawing.groups.iter().flat_map(|group| &group.shapes).collect();
+        // The band, 12 high, on top of the block: where the block starts.
+        let (x0, y0) = shapes
+            .iter()
+            .find_map(|shape| match shape {
+                Shape::Rect { x, y, width: 4000, height: 1200, paint, .. } if paint.fill_token() == Some("band.fill") => Some((*x, *y)),
+                _ => None,
+            })
+            .unwrap();
+        let icon = shapes
+            .iter()
+            .find_map(|shape| match shape {
+                Shape::Icon { x, y, width, height, .. } => Some((x - x0, y - y0, *width, *height)),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(icon, drawn, "{grid}");
+        let text = svg(&drawing, crate::Theme::Light);
+        assert!(text.contains(&format!("viewBox=\"{view_box}\"")), "{grid}");
+        assert!(text.contains(used), "{grid}");
     }
 }
 

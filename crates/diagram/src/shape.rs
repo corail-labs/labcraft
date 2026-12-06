@@ -186,12 +186,13 @@ pub enum Shape {
         /// Drawn just before the text.
         ground: Option<Ground>,
     },
-    /// The icon of a function (spec 11.1), drawn in a square of `side` and cut to its grid: `icon` is its index in
+    /// The icon of a function (spec 11.1), its whole grid drawn `width` × `height` and cut to it: `icon` is its index in
     /// `Drawing::icons`, where each icon is once, however many calls show it.
     Icon {
         x: i64,
         y: i64,
-        side: i64,
+        width: i64,
+        height: i64,
         icon: usize,
     },
     /// A wire: an orthogonal polyline, its corners rounded (notation 2), drawn as its family says (notation 4.1).
@@ -323,7 +324,8 @@ pub fn chevrons(points: &[(i64, i64)]) -> Vec<[(i64, i64); 3]> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct IconDrawing {
-    pub grid: String,
+    /// The width and the height of its grid, in units (`icon 48 32`, spec 11.1).
+    pub grid: (u32, u32),
     pub items: Vec<IconItem>,
 }
 

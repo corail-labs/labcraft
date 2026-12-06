@@ -1076,8 +1076,11 @@ pub fn place_number(place: Place, count: u32) -> u32 {
 pub struct Icon {
     pub id: Id,
     pub comments: Attached,
-    /// The text of the size of the grid: `check` evaluates it (`LC5008`).
+    /// The text of the width of the grid, and of its height too when `height` is `None` (`icon 32`): `check`
+    /// evaluates them (`LC5008`, spec 11.1).
     pub grid: Name,
+    /// The text of the height of a grid written with two numbers (`icon 48 32`).
+    pub height: Option<Name>,
     pub items: Vec<IconItem>,
     pub end: Vec<Comment>,
 }

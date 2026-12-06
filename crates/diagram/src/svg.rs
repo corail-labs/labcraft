@@ -319,7 +319,7 @@ fn icons(drawing: &Drawing, out: &mut String) -> Vec<String> {
     let mut written: std::collections::HashMap<u64, Vec<String>> = std::collections::HashMap::new();
     for icon in &drawing.icons {
         let mut body = String::new();
-        attribute("viewBox", &format!("0 0 {} {}", icon.grid, icon.grid), &mut body);
+        attribute("viewBox", &format!("0 0 {} {}", icon.grid.0, icon.grid.1), &mut body);
         body.push_str(" overflow=\"hidden\">\n");
         for item in &icon.items {
             icon_item(item, &mut body);
@@ -383,9 +383,9 @@ fn write_shape(shape: &Shape, icons: &[String], out: &mut String) {
         Shape::Outline { x, y, outline, paint, .. } => {
             let _ = writeln!(out, "<use href=\"#outline-{outline}\" x=\"{}\" y=\"{}\" style=\"{}\"/>", n(*x), n(*y), style(paint));
         }
-        Shape::Icon { x, y, side, icon } => {
+        Shape::Icon { x, y, width, height, icon } => {
             let Some(id) = icons.get(*icon) else { return };
-            let _ = writeln!(out, "<use href=\"#{id}\" x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\"/>", n(*x), n(*y), n(*side), n(*side));
+            let _ = writeln!(out, "<use href=\"#{id}\" x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\"/>", n(*x), n(*y), n(*width), n(*height));
         }
         Shape::Wire { points, style } => wire(points, style, out),
     }
