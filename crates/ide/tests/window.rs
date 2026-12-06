@@ -3356,7 +3356,7 @@ fn the_operator_window_runs_the_test_from_its_panel() {
     harness.get_by_label("Run soak").click();
     steps(&mut harness, 2);
     let start = last_start(&harness);
-    assert_eq!((&start["function"], &start["args"]["volts"], &start["mode"]), (&json!("soak"), &json!(2), &json!("real_time")), "{start}");
+    assert_eq!((&start["function"], &start["panel"]["volts"], &start["mode"]), (&json!("soak"), &json!(2), &json!("real_time")), "{start}");
     // The values of the run show while it goes; Stop ends it, `ok`.
     let mut counted = None;
     for _ in 0..300 {
@@ -3409,9 +3409,8 @@ fn the_operator_window_runs_the_test_from_its_panel() {
     harness.get_by_label("Run soak").click();
     steps(&mut harness, 2);
     let start = last_start(&harness);
-    assert_eq!(start["args"]["volts"].as_f64(), Some(2.0), "the value the run kept, as it writes it");
-    let gain = start["set"].as_array().and_then(|set| set.iter().find(|set| set["element"] == "gain")).map(|set| set["value"].clone());
-    assert_eq!(gain.as_ref().and_then(Value::as_f64), Some(5.0), "the last value of the run, at 0 s: {start}");
+    assert_eq!(start["panel"]["volts"].as_f64(), Some(2.0), "the value the run kept, as it writes it");
+    assert_eq!(start["panel"]["gain"].as_f64(), Some(5.0), "the last value of the run: {start}");
     for _ in 0..30 {
         std::thread::sleep(std::time::Duration::from_millis(10));
         steps(&mut harness, 1);

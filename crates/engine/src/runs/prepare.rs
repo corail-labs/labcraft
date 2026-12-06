@@ -7,8 +7,8 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use labcraft_check::Checked;
-use labcraft_graph::Decl;
+use labcraft_check::{Checked, DeclaredFunction};
+use labcraft_graph::{Decl, PanelDirection, PanelItem};
 use labcraft_ir::{ElementId, Program, Refused, lower_for_run};
 use labcraft_runtime::io::{Context, StartedBy};
 use labcraft_runtime::native::NativeLibrary;
@@ -154,6 +154,8 @@ pub(crate) struct Given {
     pub sim: Option<String>,
     pub args: serde_json::Map<String, Json>,
     pub set: Vec<(String, Supplied, i64)>,
+    /// `panel`, the values of the panel by element (commands.md 6.4), which the run splits into arguments and settings.
+    pub panel: Option<serde_json::Map<String, Json>>,
     pub settings: Settings,
     /// `mode: "real_time"` (spec 8): the limits of iterations and nodes have no default there.
     pub real_time: bool,
@@ -231,6 +233,7 @@ fn bounded(params: &Params, name: &str, max: u64) -> Result<(), CommandError> {
 pub(crate) fn given(params: &Params, max_nesting: u32, max_file_size: u64) -> Result<Given, CommandError> {
     bounded(params, "args", max_file_size)?;
     bounded(params, "set", max_file_size)?;
+    bounded(params, "panel", max_file_size)?;
     let function = params.text("function")?.to_owned();
     if !is_function_path(&function) {
         return Err(invalid("function", format!("`{function}` is not names joined by `.`: `check_voltage`, `dmm_driver.measure`")));
@@ -266,6 +269,18 @@ pub(crate) fn given(params: &Params, max_nesting: u32, max_file_size: u64) -> Re
             Err(problem) => return Err(invalid("set", format!("`{at_text}` is no time of the run, `\"5 s\"`: {}", problem.message))),
         };
         set.push((element.to_owned(), Supplied::Json(setting.get("value").cloned().unwrap_or(Json::Null)), at));
+    }
+    let panel = params.get("panel").and_then(Json::as_object).cloned();
+    if let Some(panel) = &panel {
+        if let Some(name) = panel.keys().find(|name| !labcraft_format::is_name(name)) {
+            return Err(invalid("panel", format!("`{name}` is not a name, so no element has it (spec 14.1)")));
+        }
+        if let Some(name) = panel.keys().find(|name| args.contains_key(*name)) {
+            return Err(invalid("panel", format!("`{name}` is given by `panel` and by `args`: give it in one of them")));
+        }
+        if let Some((name, ..)) = set.iter().find(|(element, ..)| panel.contains_key(element)) {
+            return Err(invalid("panel", format!("`{name}` is given by `panel` and set by `set`: give it in one of them")));
+        }
     }
     let schedule_seed = match params.get("schedule_seed") {
         None | Some(Json::Null) => None,
@@ -318,6 +333,7 @@ pub(crate) fn given(params: &Params, max_nesting: u32, max_file_size: u64) -> Re
         sim: params.str("sim").map(str::to_owned),
         args,
         set,
+        panel,
         settings,
         real_time,
         deny_warnings: params.bool("deny_warnings"),
@@ -614,7 +630,7 @@ pub(crate) fn prepare(session: &Session, given: &Given, id: &str) -> Result<Read
             }
         }
     }
-    let arguments = arguments(session, given, max_nesting, &mut problems);
+    let mut arguments = arguments(session, given, max_nesting, &mut problems);
     let Some((folder, folder_shown)) = folder else {
         return Ok(Ready::Refused(refused_in(
             id,
@@ -655,6 +671,7 @@ pub(crate) fn prepare(session: &Session, given: &Given, id: &str) -> Result<Read
             CheckPart::of_report(&report, run_checked.counts, given.deny_warnings, by_place(problems)).with_unlisted(arguments.unknown_counted.get());
         return Ok(Ready::Refused(refused_in(id, &given.function, given.real_time, check)));
     };
+    let from_panel = split_panel(&checked, &names, start, given, &mut arguments);
     // A function of the library, but declared `extern`: no run starts at it (`LC8113`), at its declaration, and nothing is
     // reached. Its signature reads, so the arguments are judged against it (cli.md 6.1, step 2).
     if let Some(file) = checked.files.get(start)
@@ -761,11 +778,16 @@ pub(crate) fn prepare(session: &Session, given: &Given, id: &str) -> Result<Read
         }
     }
 
-    // The settings of panel elements (cli.md 6.4).
+    // The settings of panel elements (cli.md 6.4): those of `panel` at 0 s, each only where it differs from its starting
+    // value, then those of `set`.
     let mut settings = given.settings.clone();
-    for (element, value, at) in &given.set {
+    let from_set = given.set.iter().map(|(element, value, at)| (element, value, *at, false));
+    for (element, value, at, panel) in from_panel.iter().map(|(element, value)| (element, value, 0, true)).chain(from_set) {
+        if panel && at_rest(env, top, &names, &converter, element, value) {
+            continue;
+        }
         match judge_setting(top, &names, &converter, element, value, &given.function) {
-            Ok((element, value)) => settings.panel.push(PanelSetting { element, value, at: *at, by: SetBy::Set }),
+            Ok((element, value)) => settings.panel.push(PanelSetting { element, value, at, by: SetBy::Set }),
             Err(refused) => {
                 problems.push(diagnostic(refused.problem.code, &refused.problem.message, file_shown, refused.origin.and_then(span_of), None))
             }
@@ -887,9 +909,7 @@ fn judge_signature(
     let mut problems = Vec::new();
     let Some(file) = checked.files.get(start) else { return problems };
     let Some(library) = checked.libraries.get(file.library as usize) else { return problems };
-    let Some(declared) = function.rsplit('.').next().and_then(|name| names.find(name)).and_then(|name| library.functions.get(&name)) else {
-        return problems;
-    };
+    let Some(declared) = declared_function(checked, names, start, function) else { return problems };
     // The declaration holds the same parameter ids the lowered path uses as `port.origin` (cli.md 6.1).
     let params = match &file.file.decl {
         Decl::Function(function) => function.signature.params.as_slice(),
@@ -940,6 +960,51 @@ fn judge_signature(
         }
     }
     problems
+}
+
+/// The declaration of the function of file `start`, named `function` from the root, as `check` found it.
+fn declared_function<'a>(checked: &'a Checked, names: &Interner, start: usize, function: &str) -> Option<&'a DeclaredFunction> {
+    let library = checked.libraries.get(checked.files.get(start)?.library as usize)?;
+    function.rsplit('.').next().and_then(|name| names.find(name)).and_then(|name| library.functions.get(&name))
+}
+
+/// Splits the values of `panel` (commands.md 6.4) as the operator window would: the value of an element that is an input of
+/// the function is its argument, and a `button` that is an input with no default and that neither `panel` nor `args` gives
+/// is given released, `false` (decision of the owner, 2026-12-06); the others come back, to be set at 0 s.
+fn split_panel(checked: &Checked, names: &Interner, start: usize, given: &Given, arguments: &mut Arguments) -> Vec<(String, Supplied)> {
+    let Some(panel) = &given.panel else { return Vec::new() };
+    // Each input, and whether it has a default; an element parameter is no input: run directly, it is an element of its own
+    // (spec 10.1).
+    let inputs: HashMap<&str, bool> = declared_function(checked, names, start, &given.function)
+        .map(|declared| declared.params.iter().filter(|param| !param.element).map(|param| (names.resolve(param.name), param.has_default)).collect())
+        .unwrap_or_default();
+    let mut others = Vec::new();
+    for (name, value) in panel {
+        if inputs.contains_key(name.as_str()) {
+            arguments.put(Arg { name: name.clone(), value: Supplied::Json(value.clone()), at: None });
+        } else {
+            others.push((name.clone(), Supplied::Json(value.clone())));
+        }
+    }
+    let items = checked.files.get(start).and_then(|file| file.file.panel.as_ref()).map(|panel| panel.items.as_slice()).unwrap_or_default();
+    let pressed = |item: &&PanelItem| labcraft_types::panel::press(names.resolve(item.kind), None).is_some();
+    for item in items.iter().filter(|item| item.direction == PanelDirection::Control).filter(pressed) {
+        let name = names.resolve(item.name);
+        if inputs.get(name) == Some(&false) && arguments.get(name).is_none() {
+            arguments.put(Arg { name: name.to_owned(), value: Supplied::Json(Json::Bool(false)), at: None });
+        }
+    }
+    others
+}
+
+/// Whether `value` is the starting value of the element of this name (ide.md 3), which `panel` then leaves out before it is
+/// judged (commands.md 6.4): a value the window shows at rest never refuses a run. An element with no starting value, a
+/// value that does not convert, or one the language cannot compare, is not.
+fn at_rest(env: Env<'_>, top: &labcraft_ir::Function, names: &Interner, converter: &Converter<'_>, element: &str, value: &Supplied) -> bool {
+    let Some(declared) = top.elements.iter().find(|declared| names.resolve(declared.name) == element) else { return false };
+    let (Some(ty), Some(default)) = (declared.ty, declared.default) else { return false };
+    let (Ok(start), Ok(value)) = (constant(env, default), converter.supplied(value, ty)) else { return false };
+    matches!(labcraft_runtime::equal(env, &start, &value), Ok(true))
 }
 
 /// Whether the native library `native` gives the bodies of `library`: its own, or one of its sub-libraries shipped with it

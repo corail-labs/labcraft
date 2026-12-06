@@ -4,8 +4,9 @@
 //!
 //! **The values of the controls** (decisions of the owner, 2026-12-05) are the window's, never written to the file. Before a
 //! run, the operator sets a `numeric`, a `text_box`, a `switch` or a `dropdown`; a `button` is operated only while a run goes.
-//! `Run` gives each control that is an input as an argument, and each other control whose value is not its starting value as
-//! a `set` at 0 s (commands.md 6.4). After the run, each control keeps its last value, the operator's or the run's, so that
+//! `Run` gives `run.start` the value of each control but a `button` as `panel`, and the session splits them (commands.md
+//! 6.4): a control that is an input gives its argument, another one is set at 0 s where it is not at its starting value, and
+//! a `button` that is an input is given released. After the run, each control keeps its last value, the operator's or the run's, so that
 //! `Run` again runs with the same settings; the indicators start again empty with each run.
 //!
 //! What it shows, element by element, the last of these that has a value: its starting value; the value it was given at the
@@ -16,7 +17,7 @@ use std::sync::Arc;
 
 use labcraft_engine::view::Listed;
 use labcraft_panel::{Act, Element};
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 
 use crate::panel_values::PanelValues;
 
@@ -163,35 +164,22 @@ impl OperatorWindow {
         })
     }
 
-    /// What `Run` gives `run.start`, from `shown`, the elements as the window shows them, and `panel`, at their starting
-    /// values: the arguments of the inputs that a control gives, and each other control set away from its starting value, at
-    /// 0 s. What it gives becomes what the controls show until the run answers; what the operator set is given.
-    pub fn start(&mut self, listed: &Listed, shown: &[Element], panel: &[Element], run: Option<&str>) -> (Map<String, Value>, Vec<Value>) {
-        let mut args = Map::new();
-        let mut set = Vec::new();
+    /// What `Run` gives `run.start` as `panel`, from `shown`, the elements as the window shows them: the value of each control
+    /// but a `button`, which only a run takes, and which the session gives released when it is an input. The session splits
+    /// them into arguments and settings (commands.md 6.4). What it gives becomes what the controls show until the run
+    /// answers; what the operator set is given.
+    pub fn start(&mut self, shown: &[Element], run: Option<&str>) -> Map<String, Value> {
+        let mut panel = Map::new();
         self.given.clear();
         self.stale = run.map(str::to_owned);
-        for element in shown.iter().filter(|element| element.control) {
-            // A button that is an input is given released, as it is at rest; another is the run's alone.
-            if element.kind == BUTTON {
-                if listed.inputs.contains(&element.name) {
-                    args.insert(element.name.clone(), element.value.clone().unwrap_or(Value::Bool(false)));
-                }
-                continue;
-            }
+        for element in shown.iter().filter(|element| element.control && element.kind != BUTTON) {
             let Some(value) = &element.value else { continue };
-            if listed.inputs.contains(&element.name) {
-                args.insert(element.name.clone(), value.clone());
-            } else if panel.iter().find(|start| start.name == element.name).and_then(|start| start.value.as_ref()) != Some(value) {
-                set.push(json!({ "element": element.name, "value": value, "at": "0 s" }));
-            } else {
-                continue;
-            }
+            panel.insert(element.name.clone(), value.clone());
             self.given.insert(element.name.clone(), value.clone());
         }
         self.set.clear();
         self.revision = self.revision.wrapping_add(1);
-        (args, set)
+        panel
     }
 }
 
@@ -208,6 +196,8 @@ pub fn place(ctx: &egui::Context, saved: Option<&craft_behavior::placement::Plac
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
 
     fn element(name: &str, kind: &str, control: bool, value: Value) -> Element {
@@ -262,16 +252,17 @@ mod tests {
         window.operate(&shown, "cycles", Act::Set(json!(3)));
         let shown = window.elements(&panel, 0, None);
         assert_eq!(window.missing(&listed(&["volts", "cycles"], &["cycles"]), &shown, None), None);
-        // A button that is an input with no default is given released (decision of the owner, 2026-12-05).
+        // A button that is an input with no default never greys `Run` (decision of the owner, 2026-12-05): the session gives it
+        // released, so `Run` does not give it.
         let stop = listed(&["stop"], &["stop"]);
         assert_eq!(window.missing(&stop, &shown, None), None);
-        assert_eq!(Value::Object(window.start(&stop, &shown, &panel, None).0), json!({ "stop": false }));
+        assert!(!window.start(&shown, None).contains_key("stop"));
     }
 
-    /// The arguments come from the controls that are inputs, a live control set away from its start from `set` at 0 s; a
-    /// button and an indicator give nothing, and a button is not set before a run. Worked out by hand from commands.md 6.4.
+    /// `Run` gives the value of each control as the window shows it, which the session splits (commands.md 6.4); a button and
+    /// an indicator give nothing, and a button is not set before a run. Worked out by hand from ide.md 9.
     #[test]
-    fn run_gives_the_inputs_as_arguments_and_the_other_controls_at_0_s() {
+    fn run_gives_the_values_of_the_controls() {
         let mut window = OperatorWindow::default();
         window.follow("soak");
         let panel = panel();
@@ -282,17 +273,16 @@ mod tests {
         window.operate(&shown, "stop", Act::Set(json!(true)));
         window.operate(&shown, "current", Act::Set(json!(9.0)));
         let shown = window.elements(&panel, 0, None);
-        let (args, set) = window.start(&listed(&["volts", "cycles"], &["cycles"]), &shown, &panel, None);
-        assert_eq!(Value::Object(args), json!({ "volts": 5.0, "cycles": 3 }));
-        assert_eq!(set, [json!({ "element": "fast", "value": true, "at": "0 s" })]);
+        let given = window.start(&shown, None);
+        assert_eq!(Value::Object(given), json!({ "volts": 5.0, "cycles": 3, "fast": true }));
         // What was given shows until the run answers; a function shown again starts with nothing set.
         let shown = window.elements(&panel, 0, None);
         assert_eq!(
             shown.iter().map(|element| element.value.clone().unwrap_or_default()).collect::<Vec<_>>(),
             [json!(5.0), json!(3), json!(true), json!(false), json!(0.0)]
         );
-        let (args, set) = window.start(&listed(&["volts", "cycles"], &["cycles"]), &shown, &panel, None);
-        assert_eq!((Value::Object(args), set.len()), (json!({ "volts": 5.0, "cycles": 3 }), 1), "Run again: the same settings");
+        let given = window.start(&shown, None);
+        assert_eq!(Value::Object(given), json!({ "volts": 5.0, "cycles": 3, "fast": true }), "Run again: the same settings");
         window.follow("other");
         assert_eq!(window.elements(&panel, 0, None)[1].value, Some(json!(0)));
     }

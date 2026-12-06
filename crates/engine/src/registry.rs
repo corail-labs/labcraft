@@ -386,7 +386,7 @@ fn catalog() -> Vec<Command> {
             id: "run.start",
             label: "Start Run",
             summary: "Check a library, then run one of its functions and return its report",
-            description: "Checks the library, then runs the function and returns `labcraft-run/1`, or `running` if it lasts longer than `wait`. `function` is named from the root (`check_voltage`, `dmm_driver.measure`); `args` gives inputs by name; `sim` a simulation file; `set` the panel elements to set and when, on the clock of the run. An unknown function, an argument that does not convert or a simulation file that does not read gives a `refused` report with its diagnostic, not a command error.",
+            description: "Checks the library, then runs the function and returns `labcraft-run/1`, or `running` if it lasts longer than `wait`. `function` is named from the root (`check_voltage`, `dmm_driver.measure`); `args` gives inputs by name; `sim` a simulation file; `set` the panel elements to set and when, on the clock of the run; `panel` the values of the panel, which the run splits into arguments and settings at 0 s. An unknown function, an argument that does not convert or a simulation file that does not read gives a `refused` report with its diagnostic, not a command error.",
             params: object(
                 &[
                     ("function", string("The function to run, named from the root.")),
@@ -404,6 +404,10 @@ fn catalog() -> Vec<Command> {
                             "items": object(&[("element", string("A panel element of the function.")), ("value", json!({ "description": "Its value, in the JSON form of its type." })), ("at", string("A duration from the start of the run: `5 s`."))], &["element", "value", "at"]).schema(),
                             "default": []
                         }),
+                    ),
+                    (
+                        "panel",
+                        json!({ "type": "object", "description": "The values of the panel by element, as the operator window starts a run: an input's is its argument, another element's is set at 0 s where it differs from its starting value; a `button` that is an input with no default and that nothing gives is released. An element named here and in `args` or `set` is refused.", "additionalProperties": true }),
                     ),
                     ("mode", one_of("Deterministic, with a simulated clock, or real time.", &["deterministic", "real_time"], "deterministic")),
                     (

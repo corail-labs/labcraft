@@ -92,10 +92,9 @@ impl Simulations {
 /// What a run is given beside its function and what it runs on.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Given {
-    /// Its arguments, by input (commands.md 6.4).
-    pub args: serde_json::Map<String, Value>,
-    /// The elements of its panel set at its start, as `set` takes them.
-    pub set: Vec<Value>,
+    /// The values of its panel, which the session splits into arguments and settings at 0 s (`panel`, commands.md 6.4): the
+    /// operator window gives them, even none, so that a `button` that is an input is given released.
+    pub panel: Option<serde_json::Map<String, Value>>,
     /// It runs in real time: the clock of the toolbar says so, or the operator window runs it (ide.md 2, 9).
     pub real_time: bool,
 }
@@ -164,8 +163,8 @@ impl Running {
         Running::start_given(host, function, now, record, on, Given { real_time, ..Given::default() })
     }
 
-    /// [`Running::start`], with what the operator window gives the run (ide.md 9): its arguments, the settings of its panel at
-    /// its start, and real time whatever the toolbar says.
+    /// [`Running::start`], with what the operator window gives the run (ide.md 9): the values of its panel, and real time
+    /// whatever the toolbar says.
     pub fn start_given(host: &dyn Host, function: &str, now: f64, record: bool, on: &RunOn, given: Given) -> Running {
         let trace = if record { "file" } else { "none" };
         let mut params = serde_json::Map::new();
@@ -179,11 +178,8 @@ impl Running {
         if real_time {
             params.insert("mode".to_owned(), json!("real_time"));
         }
-        if !given.args.is_empty() {
-            params.insert("args".to_owned(), Value::Object(given.args));
-        }
-        if !given.set.is_empty() {
-            params.insert("set".to_owned(), Value::Array(given.set));
+        if let Some(panel) = given.panel {
+            params.insert("panel".to_owned(), Value::Object(panel));
         }
         let asked = host.send("run.start", Value::Object(params));
         Running {
@@ -522,20 +518,22 @@ mod tests {
         assert!(!RunOn::RealHardware.reaches(false, true) && !RunOn::RealHardware.reaches(true, false) && !file().reaches(true, true));
     }
 
-    /// ide.md 9: the operator window gives `run.start` its arguments, its `set` at 0 s, and real time on a simulation file
+    /// ide.md 9: the operator window gives `run.start` the values of its panel, even none, and real time on a simulation file
     /// too (commands.md 6.4). Worked out from those documents.
     #[test]
     fn what_the_operator_window_gives_goes_to_run_start() {
-        let host = Scripted::new(vec![going("r1")]);
-        let args = serde_json::Map::from_iter([("volts".to_owned(), json!(2.0))]);
-        let set = vec![json!({ "element": "fast", "value": true, "at": "0 s" })];
-        let running = Running::start_given(&host, "soak", 0.0, false, &RunOn::File("bench.toml".to_owned()), Given { args, set, real_time: true });
+        let host = Scripted::new(vec![going("r1"), going("r2")]);
+        let panel = serde_json::Map::from_iter([("volts".to_owned(), json!(2.0)), ("fast".to_owned(), json!(true))]);
+        let on = RunOn::File("bench.toml".to_owned());
+        let running = Running::start_given(&host, "soak", 0.0, false, &on, Given { panel: Some(panel), real_time: true });
         assert!(running.real_time());
         assert_eq!(
             host.asked.borrow()[0].1,
             json!({ "function": "soak", "wait": "0 s", "trace": "none", "sim": "bench.toml", "mode": "real_time",
-                    "args": { "volts": 2.0 }, "set": [{ "element": "fast", "value": true, "at": "0 s" }] })
+                    "panel": { "volts": 2.0, "fast": true } })
         );
+        Running::start_given(&host, "soak", 0.0, false, &on, Given { panel: Some(serde_json::Map::new()), real_time: true });
+        assert_eq!(host.asked.borrow()[1].1["panel"], json!({}));
     }
 
     #[test]
