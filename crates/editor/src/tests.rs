@@ -270,6 +270,8 @@ fn the_glide_eases_from_the_old_place() {
             literal: String::new(),
             values: String::new(),
             held: Vec::new(),
+            above: 0,
+            below: 0,
         }],
         ..Drawing::default()
     };
