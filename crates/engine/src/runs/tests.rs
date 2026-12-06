@@ -1351,5 +1351,47 @@ fn run_set_element_of_false_follows_the_mode_of_the_button() {
     assert_eq!(ok(&mut session, "run.wait", json!({ "wait": "10 s" }))["status"], "ok");
 }
 
+/// Unknown elements in `set`, `--set` and `panel` are said in full up to `--max-report`, then counted (`LC8108`), matching
+/// unknown arguments (`LC8102`).
+#[test]
+fn unknown_panel_settings_are_said_up_to_max_report_then_counted() {
+    let memory = project();
+    let mut limits = Limits::default();
+    limits.max_report = 3;
+    let config = Config {
+        root: PathBuf::from("/p"),
+        lib_paths: Vec::new(),
+        limits,
+        shipped: Shipped::default(),
+        natives: Vec::new(),
+        clock: Arc::new(Still),
+        process: 7,
+    };
+    let mut session = Session::new(Arc::clone(&memory) as Arc<dyn Workspace>, config, false).unwrap();
+
+    let set_entries: Vec<Value> = (0..10).map(|i| json!({ "element": format!("missing_{i}"), "value": true, "at": "0 s" })).collect();
+    let set_report = ok(&mut session, "run.start", json!({ "function": "watch", "set": set_entries, "trace": "none" }));
+    assert_eq!(codes(&set_report), ["LC8108", "LC8108", "LC8108"], "{set_report}");
+    assert_eq!(set_report["check"]["summary"]["errors"], 10, "{set_report}");
+    assert_eq!(set_report["check"]["summary"]["truncated"], true, "{set_report}");
+
+    let mut panel_map = serde_json::Map::new();
+    for i in 0..10 {
+        panel_map.insert(format!("missing_{i}"), json!(true));
+    }
+    let panel_report = ok(&mut session, "run.start", json!({ "function": "watch", "panel": panel_map, "trace": "none" }));
+    assert_eq!(codes(&panel_report), ["LC8108", "LC8108", "LC8108"], "{panel_report}");
+    assert_eq!(panel_report["check"]["summary"]["errors"], 10, "{panel_report}");
+    assert_eq!(panel_report["check"]["summary"]["truncated"], true, "{panel_report}");
+
+    let cli_set: Vec<(String, String, String)> = (0..10).map(|i| (format!("missing_{i}"), "true".to_owned(), "0 s".to_owned())).collect();
+    let line = crate::runs::CommandLine { set: cli_set, ..Default::default() };
+    let cli_report =
+        session.start_run(&json!({ "function": "watch", "trace": "none" }), line).unwrap_or_else(|error| panic!("run.start: {}", error.to_json()));
+    assert_eq!(codes(&cli_report), ["LC8108", "LC8108", "LC8108"], "{cli_report}");
+    assert_eq!(cli_report["check"]["summary"]["errors"], 10, "{cli_report}");
+    assert_eq!(cli_report["check"]["summary"]["truncated"], true, "{cli_report}");
+}
+
 mod from_panel;
 mod panel;
