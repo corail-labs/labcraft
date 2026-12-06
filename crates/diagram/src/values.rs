@@ -1554,16 +1554,27 @@ fn input_bubbles(drawing: &Drawing, overlay: &Overlay, placed: usize) -> Vec<(us
     let mut left_inputs: Vec<(i64, i64, usize, &Valued)> = Vec::new();
     let mut top_inputs: Vec<(i64, i64, usize, &Valued)> = Vec::new();
     let mut bottom_inputs: Vec<(i64, i64, usize, &Valued)> = Vec::new();
+    let mut top_rightmost = None::<i64>;
+    let mut bottom_rightmost = None::<i64>;
     for (index, group) in drawing.groups.iter().enumerate() {
-        let (Some(wire), Some(valued)) = (&group.wire, overlay.wires.get(&index)) else { continue };
+        let Some(wire) = &group.wire else { continue };
+        let valued = overlay.wires.get(&index);
         for (_, points) in &wire.readers {
             let Some(&(x, y)) = points.last() else { continue };
             if (x - block.x).abs() <= reach && (block.y..=block.y + block.height).contains(&y) {
-                left_inputs.push((x, y, index, valued));
+                if let Some(valued) = valued {
+                    left_inputs.push((x, y, index, valued));
+                }
             } else if (y - block.y).abs() <= reach && (block.x..=block.x + block.width).contains(&x) {
-                top_inputs.push((x, y, index, valued));
+                top_rightmost = Some(top_rightmost.map_or(x, |right| right.max(x)));
+                if let Some(valued) = valued {
+                    top_inputs.push((x, y, index, valued));
+                }
             } else if (y - (block.y + block.height)).abs() <= reach && (block.x..=block.x + block.width).contains(&x) {
-                bottom_inputs.push((x, y, index, valued));
+                bottom_rightmost = Some(bottom_rightmost.map_or(x, |right| right.max(x)));
+                if let Some(valued) = valued {
+                    bottom_inputs.push((x, y, index, valued));
+                }
             }
         }
     }
@@ -1584,14 +1595,14 @@ fn input_bubbles(drawing: &Drawing, overlay: &Overlay, placed: usize) -> Vec<(us
         bubbles.push((group, area, bubble_shapes(end - width, top, width, &text, &shown, overlay.stale)));
         below = Some((y, end - width));
     }
-    // Inputs on the top and bottom edges: beside the vertical wire and outside the pills/lanes of that side (#570).
-    for (mut side_inputs, top) in [
-        (top_inputs, block.y - block.above - style::probe_above() - style::probe_height()),
-        (bottom_inputs, block.y + block.height + block.below + style::probe_above()),
+    // Start beyond the last wire on each side to keep adjacent vertical wires clear (#570).
+    for (mut side_inputs, top, rightmost) in [
+        (top_inputs, block.y - block.above - style::probe_above() - style::probe_height(), top_rightmost),
+        (bottom_inputs, block.y + block.height + block.below + style::probe_above(), bottom_rightmost),
     ] {
         side_inputs.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)));
         side_inputs.dedup_by_key(|(x, y, _, _)| (*x, *y));
-        let mut prev_right: Option<i64> = None;
+        let mut prev_right = rightmost;
         for (x, _, group, valued) in side_inputs {
             let text = Text::new(&valued.text, size::any_text(), size::medium());
             let width = text.width + 2 * style::padding();

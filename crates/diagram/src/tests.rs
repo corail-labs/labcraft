@@ -2889,6 +2889,45 @@ fn an_input_on_the_top_or_bottom_side_has_a_run_value_bubble() {
     }
 }
 
+#[test]
+fn run_value_bubbles_clear_adjacent_top_and_bottom_wires() {
+    let main = "labcraft 1\n\nfn main(a: f64, b: f64) -> (r: i64) {\n    r = g(a, b)\n}\n";
+    for side in ["top", "bottom"] {
+        let other = format!(
+            "labcraft 1\n\nfn g(x: f64, y: f64) -> (n: i64) {{\n    n = 0\n}}\n\nterminals {{\n    top 5\n    {side} 2 x\n    {side} 3 y\n}}\n"
+        );
+        let (checked, names) = checked(&[("main.lcf", main), ("g.lcf", &other)]);
+        let file = index_of(&checked, "main.lcf");
+        let Drawn::Drawing(drawing) = draw(&checked, file, &names, &ViewState::default(), &DiagramLimits::default()) else { panic!() };
+        let placed = drawing.placed.iter().position(|p| p.name == "r").expect("call node r");
+        let block = &drawing.placed[placed];
+        let edge = if side == "top" { block.y } else { block.y + block.height };
+        let mut overlay = crate::Overlay::default();
+        let mut columns = Vec::new();
+        for (index, group) in drawing.groups.iter().enumerate() {
+            if let Some(wire) = &group.wire {
+                for (_, points) in &wire.readers {
+                    if let Some(&(x, y)) = points.last()
+                        && (y - edge).abs() <= crate::style::terminal()
+                        && (block.x..=block.x + block.width).contains(&x)
+                    {
+                        columns.push(x);
+                        overlay.wires.insert(index, crate::Valued { text: "12345.0".to_owned(), error: false, title: "12345.0".to_owned() });
+                    }
+                }
+            }
+        }
+        columns.sort_unstable();
+        assert_eq!(columns, [block.x + 1600, block.x + 2400], "side={side}");
+        let boxes = crate::input_boxes(&drawing, &overlay, placed);
+        assert_eq!(boxes.len(), 2, "side={side}");
+        for (_, (left, _, right, _)) in &boxes {
+            assert!(columns.iter().all(|x| x < left || x > right), "bubble covers an adjacent wire on {side}");
+        }
+        assert!(boxes[0].1.2 < boxes[1].1.0, "bubbles overlap on {side}");
+    }
+}
+
 /// The size of the call to `g` with `terminals` added to it, under a band, whatever `check` says of the section.
 fn g_banded(terminals: &str) -> crate::size::Sized {
     call_sized(G, "r = g(v)", terminals, Some("dev"), false)

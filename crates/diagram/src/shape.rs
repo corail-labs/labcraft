@@ -906,9 +906,10 @@ pub struct Placed {
     /// top and the bottom, in hundredths. The marks around a block go around them (notation 3.2).
     #[cfg_attr(feature = "serde", serde(default))]
     pub reach: (i64, i64, i64, i64),
-    /// Room reserved above and below the block for top/bottom pills and wire lanes (notation 3.2), in hundredths.
+    /// Room reserved above the block for top pills and wire lanes (notation 3.2), in hundredths.
     #[cfg_attr(feature = "serde", serde(default))]
     pub above: i64,
+    /// Room reserved below the block for bottom pills and wire lanes (notation 3.2), in hundredths.
     #[cfg_attr(feature = "serde", serde(default))]
     pub below: i64,
 }
