@@ -3633,3 +3633,46 @@ fn a_function_dropped_on_a_wire_inside_a_for_goes_into_it_where_its_ghost_was() 
     assert!(drawing.bodies[added.body].owner.is_some(), "in the body of the `for`");
     assert_eq!((added.x - origin.0, added.y - origin.1), (at[0] * 100, at[1] * 100), "the node has the corner of its ghost");
 }
+
+/// The centre of the element of the canvas, in the tree of AccessKit, named so: a node or a terminal.
+fn terminal_at(harness: &Harness<'_, State>, name: &str) -> egui::Pos2 {
+    canvas_element(harness, name).0
+}
+
+/// Moves the pointer to `at`, with `held` down, and lets the frames pass.
+fn hover(harness: &mut Harness<'_, State>, at: egui::Pos2, held: Modifiers) {
+    harness.input_mut().events.push(egui::Event::ModifiersChanged(held));
+    harness.input_mut().events.push(egui::Event::PointerMoved(at));
+    steps(harness, 3);
+}
+
+/// The status bar names the gestures on what the pointer is over (#357; notation 2.6, ide.md 2): over the wire from `a`
+/// to `y`, those of a wire, and with Alt held only Alt's; over the wired input `a` of `y`, those of a terminal that holds a
+/// wire. The texts are those of the table of gestures, the keys as the platform says them. The setting
+/// `view.gesture_hints` off leaves them out at the same points.
+#[test]
+fn the_status_bar_names_the_gestures_on_what_the_pointer_is_over() {
+    let (alt, ctrl) = if cfg!(target_os = "macos") { ("Option", "Cmd") } else { ("Alt", "Ctrl") };
+    let mut harness = harness(fake());
+    steps(&mut harness, 4);
+    // The wire runs straight from the output of `a` to the input `a` of `y`: its middle is clear of every node.
+    let (from, to) = (terminal_at(&harness, "output result of a, f64"), terminal_at(&harness, "input a of y, wired from a"));
+    let on_wire = egui::pos2((from.x + to.x) / 2.0, from.y);
+    let wire = format!("drag: move a segment · {alt}+drag: branch · click: select · Shift+click: add · {ctrl}+click: add");
+    hover(&mut harness, on_wire, Modifiers::NONE);
+    assert!(harness.query_by_label(&wire).is_some(), "no `{wire}`");
+    shot(&mut harness, "status-hint-wire");
+    hover(&mut harness, on_wire, Modifiers::ALT);
+    assert!(harness.query_by_label(&format!("{alt}+drag: branch")).is_some());
+    assert!(harness.query_by_label_contains("click: select").is_none());
+    shot(&mut harness, "status-hint-wire-alt");
+    let terminal = format!("drag: wire · {ctrl}+drag: move the end of its wire · click: select");
+    hover(&mut harness, to, Modifiers::NONE);
+    assert!(harness.query_by_label(&terminal).is_some(), "no `{terminal}`");
+    shot(&mut harness, "status-hint-terminal");
+    // The setting off: the same point says nothing.
+    let mut off = harness_with(fake(), prefs_with("view.gesture_hints", json!(false)));
+    steps(&mut off, 4);
+    hover(&mut off, on_wire, Modifiers::NONE);
+    assert!(off.query_by_label_contains("drag: ").is_none());
+}

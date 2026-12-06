@@ -613,6 +613,15 @@ in progress writes nothing (2.4).
 | Right-click | the empty canvas | The palette of functions (2.4); setting: "menu first" |
 | Drop | from the panel `Palette` ([ide.md](ide.md), 4) | `node.add` with `at`, where it is dropped; over a wire, into it (2.5) |
 
+**The hints.** The status bar names what the rows above do on what the pointer is over (a node, a wire, a terminal), and
+with a modifier held, the rows of that modifier; its texts are the rows of this table, kept once in the editor
+(`crates/editor/src/hints.rs`) and tied to it by a test, so a gesture added to the table has its hint. It says the
+modifier and the drags as the settings give them ("drag on a wire", Shift+Alt). A row shows only where its target in
+the table holds: `Ctrl+drag` for a wired terminal, `Alt+drag` for a terminal of a block, the edges of a structure for
+their own drag. With part of a combined modifier held (Shift, when the modifier is Shift+Alt), the text shows the rows
+that those keys start, and the cursor changes only when the keys held are exactly those of one drag. Setting: "hints in the status bar",
+on by default ([ide.md](ide.md) 2, [commands.md](commands.md) 9.7; #357).
+
 **Scroll bars.** A thin bar at the right edge of the canvas and one at its bottom, over the drawing, show where the view
 is and how much lies outside it, as in a code editor (#383). A bar covers the drawing (its extent, every frame and wire,
 and the banner of the values of a run, 6.1) together with the view: its thumb is the share of that the view shows, at

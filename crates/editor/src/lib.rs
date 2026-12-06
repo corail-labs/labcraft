@@ -32,6 +32,7 @@ mod fields;
 mod fonts;
 mod frames;
 mod ghost;
+mod hints;
 pub mod insertion;
 pub(crate) mod moving;
 mod naming;
@@ -128,6 +129,9 @@ pub struct Shown {
     /// The setting "scroll bars" on `always` (notation 2.6): the scroll bars of the canvas show whenever the drawing
     /// goes past the view. Off by default (`auto`): they show while the pointer is over the canvas or the view moves.
     pub scroll_bars_always: bool,
+    /// The setting "hints in the status bar" (notation 2.6, ide.md 2): the canvas works out what the gestures would do
+    /// on what the pointer is over, and the cursor of a modifier held. On in the IDE by default; the host says it.
+    pub gesture_hints: bool,
 }
 
 impl Shown {
@@ -313,6 +317,10 @@ pub struct Canvas {
     /// The scroll bars (notation 2.6).
     bars: scroll::Bars,
     painter: Painter,
+    /// The hint for what the pointer is over, for the status bar of the host (notation 2.6).
+    hint: Option<String>,
+    /// The hint of the last frame, to draw another when it changes.
+    hinted: Option<String>,
     /// The list of the arms of a selector, open: its structure, by its index in [`Drawing::placed`], and the corner it
     /// opens from, in units, so that it follows a pan and a zoom (notation 5.2).
     list: Option<(usize, Pos2)>,
@@ -567,6 +575,8 @@ impl Canvas {
             list: None,
             naming: None,
             painter: Painter::default(),
+            hint: None,
+            hinted: None,
             values: None,
             values_shown: true,
             run: None,
@@ -903,6 +913,7 @@ impl Canvas {
         self.rect = rect;
         ui.painter_at(rect).rect_filled(rect, 0.0, theme.color("canvas.fill"));
         let Some(drawing) = self.drawing.clone() else {
+            self.hint = None;
             return CanvasResponse { response, tab: None, iteration: None, hovered: None, intents: Vec::new(), gesture: None };
         };
         if self.found_for.as_ref() != Some(&shown.selection) {
@@ -930,6 +941,7 @@ impl Canvas {
         self.input(ui, &response, &frame, shown, &mut input);
         let response = self.paint(ui, response, &frame, theme, &input);
         self.paint_bars(ui, &frame, shown);
+        self.show_hint(&frame, shown);
         self.describe(ui, &response, &frame);
         // Never the same iteration twice while its values are on their way.
         let iteration = input.iteration.filter(|asked| self.asked.as_ref() != Some(asked));
@@ -2846,6 +2858,89 @@ impl Canvas {
             }
             (None, None) => response,
         }
+    }
+
+    /// What the pointer is over, as a press would take it, in the order of the press (`select_by_pointer`): a terminal of the
+    /// frame by its name, a terminal, the pill of a constant, a grip of an edge, the bottom edge of a variadic, then what
+    /// a click selects: a wire, a node. What a terminal is, wired, of a block, of the frame, is asked of the modules
+    /// that the press asks.
+    fn hint_over(&self, frame: &Frame, held: egui::Modifiers) -> Option<hints::Over> {
+        let (drawing, at) = (&frame.drawing, frame.at.filter(|_| frame.offsets.is_none())?);
+        let zoom = self.viewport.zoom;
+        let visible = |within: Option<usize>| frame.visible(within);
+        let pill = (!held.alt && !held.command).then(|| fields::pill_under(drawing, at, &visible)).flatten();
+        let inside = pill.filter(|(_, capsule)| capsule.contains(at));
+        let port = inside.is_none().then(|| port_at(drawing, at, (6.0 / zoom).max(5.0), &visible)).flatten();
+        let of_the_function = |port: usize| drawing.ports.get(port).is_some_and(|found| found.frame && found.placed.is_none());
+        let by_label = inside.is_none() && !held.command && port.is_none_or(of_the_function);
+        if by_label && signature::terminal_by_label(drawing, at).is_some() {
+            return Some(hints::Over::of(hints::Target::Name));
+        }
+        if let Some((index, found)) = port.and_then(|port| drawing.ports.get(port).map(|found| (port, found))) {
+            let target = if found.input { hints::Target::Input } else { hints::Target::Output };
+            return Some(hints::Over {
+                target,
+                wired: Wiring::taking(drawing, index, at).is_some(),
+                block: blockdrag::BlockDrag::new(drawing, index, at).is_ok(),
+                frame: found.frame && found.placed.is_none(),
+                named: false,
+            });
+        }
+        if pill.is_some() {
+            return Some(hints::Over::of(hints::Target::Pill));
+        }
+        if let Some((_, grip)) = frame.grip {
+            return Some(hints::Over::of(if grip == Grip::Move { hints::Target::Header } else { hints::Target::Resize }));
+        }
+        if frame.values_edge.is_some() {
+            return Some(hints::Over::of(hints::Target::Values));
+        }
+        match select::hit(drawing, &self.index, &frame.groups, at, (5.0 / zoom).max(WIRE_REACH), &visible)? {
+            Hit::Wire(_) => Some(hints::Over::of(hints::Target::Wire)),
+            // The press moves a node only when it has a name (`select_by_pointer`).
+            Hit::Node(placed) => Some(hints::Over {
+                named: drawing.placed.get(placed).is_some_and(|found| !found.name.is_empty()),
+                ..hints::Over::of(hints::Target::Node)
+            }),
+            Hit::Terminal(_) => None,
+        }
+    }
+
+    /// The hint of the status bar for what the pointer is over, and the cursor of the keys held (notation 2.6): none
+    /// while a gesture is under way or nodes glide, or when the setting hides it.
+    fn show_hint(&mut self, frame: &Frame, shown: &Shown) {
+        let busy = self.drag.is_some()
+            || self.moving.is_some()
+            || self.wiring.is_some()
+            || self.rerouting.is_some()
+            || self.resizing.is_some()
+            || self.growing.is_some()
+            || self.sliding.is_some()
+            || self.block_drag.is_some();
+        let held = frame.ctx.input(|input| input.modifiers);
+        let found = (shown.gesture_hints && !busy).then(|| self.hint_over(frame, held)).flatten().and_then(|over| hints::hint(over, held, shown));
+        if let Some(cursor) = found.as_ref().and_then(|found| found.cursor).filter(|_| frame.grip.is_none()) {
+            frame.ctx.set_cursor_icon(cursor);
+        }
+        let text = found.map(|found| found.text);
+        // A change of the hint draws another frame, where the host reads it.
+        if text != self.hinted {
+            self.hinted.clone_from(&text);
+            frame.ctx.request_repaint();
+        }
+        self.hint = text;
+    }
+
+    /// The hint of the status bar for what the pointer was over in the last frame that drew the canvas: the gestures that
+    /// would act on it, or those of the keys held (notation 2.6). None when nothing is under the pointer, a gesture is
+    /// under way, the diagram is read only, or the setting `view.gesture_hints` is off.
+    pub fn hint(&self) -> Option<&str> {
+        self.hint.as_deref()
+    }
+
+    /// The host has read the hint: a frame that does not draw the canvas leaves none (a view that is not the diagram).
+    pub fn clear_hint(&mut self) {
+        self.hint = None;
     }
 
     /// Paints the scroll bars over the canvas (notation 2.6).

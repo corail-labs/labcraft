@@ -81,6 +81,7 @@ pub const STANDARD_EVERYWHERE: &str = "view.standard_everywhere";
 pub const VALUES_SHOWN: &str = "view.values_shown";
 pub const PREVIEW_TABS: &str = "view.preview_tabs";
 pub const SCROLL_BARS: &str = "view.scroll_bars";
+pub const GESTURE_HINTS: &str = "view.gesture_hints";
 pub const DRAG_PANS: &str = "editor.drag_pans";
 pub const FIX_EVERY_NODE: &str = "editor.fix_every_node";
 pub const MARK_FIXED: &str = "editor.mark_fixed";
@@ -137,6 +138,13 @@ pub const KEYS: &[Key] = &[
         "Scroll bars",
         "Auto: the scroll bars of the canvas show while the pointer is over it or the view moves. Always: whenever the diagram goes past the view.",
         Kind::Choice(&["auto", "always"], "auto"),
+        false,
+    ),
+    key(
+        GESTURE_HINTS,
+        "Hints in the status bar",
+        "With the pointer over a node, a wire or a terminal, the status bar names the gestures that act on it.",
+        Kind::Bool(true),
         false,
     ),
     key(DRAG_PANS, "Drag on the empty canvas pans", "Off, a drag on the empty canvas selects with a rectangle.", Kind::Bool(false), true),
@@ -441,6 +449,7 @@ impl Stores {
             values_shown: on(VALUES_SHOWN),
             preview_tabs: on(PREVIEW_TABS),
             scroll_bars_always: named(SCROLL_BARS) == "always",
+            gesture_hints: on(GESTURE_HINTS),
             drag_pans: on(DRAG_PANS),
             fix_every_node: on(FIX_EVERY_NODE),
             mark_fixed: on(MARK_FIXED),
@@ -498,6 +507,8 @@ pub struct Values {
     pub preview_tabs: bool,
     /// `view.scroll_bars` is `always`: the scroll bars of the canvas show whenever the diagram goes past the view.
     pub scroll_bars_always: bool,
+    /// `view.gesture_hints`: the status bar names the gestures on what the pointer is over (notation 2.6).
+    pub gesture_hints: bool,
     pub drag_pans: bool,
     pub fix_every_node: bool,
     pub mark_fixed: bool,
