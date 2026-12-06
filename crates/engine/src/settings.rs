@@ -92,6 +92,7 @@ pub const ROUTE_WITH_SHIFT_ALT: &str = "editor.route_with_shift_alt";
 pub const AUTOPATCH: &str = "editor.autopatch";
 pub const INTO_WIRE: &str = "editor.into_wire";
 pub const RECORD_VALUES: &str = "run.record_values";
+pub const REAL_TIME: &str = "run.real_time";
 pub const OPERATOR_WINDOW: &str = "panel.operator_window";
 pub const AI_ENABLED: &str = "ai.enabled";
 pub const AI_POLICIES: &str = "ai.policies";
@@ -167,6 +168,7 @@ pub const KEYS: &[Key] = &[
     key(AUTOPATCH, "Autopatch from the keyboard", "Quick insertion wires the new node to the selection.", Kind::Bool(true), true),
     key(INTO_WIRE, "Insert into a wire on a drop", "A node dropped on a wire goes into it.", Kind::Bool(true), true),
     key(RECORD_VALUES, "Record values", "A run records its values, its trace, for the wires.", Kind::Bool(false), false),
+    key(REAL_TIME, "Real time", "A run of the window goes on the real clock; off, on the simulated clock.", Kind::Bool(true), false),
     key(OPERATOR_WINDOW, "Operator window", "The function whose operator window opens with the project.", Kind::Function, true),
     key(AI_ENABLED, "AI agents", "Off, no agent attaches to the window, and the window shows nothing of AI.", Kind::Bool(true), false),
     key(AI_POLICIES, "Policies of the agents", "The policy kept for an MCP client on a project.", Kind::Clients(Leaf::Policy), false),
@@ -450,6 +452,7 @@ impl Stores {
             autopatch: on(AUTOPATCH),
             into_wire: on(INTO_WIRE),
             record_values: on(RECORD_VALUES),
+            real_time: on(REAL_TIME),
             ai: on(AI_ENABLED),
         }
     }
@@ -509,6 +512,8 @@ pub struct Values {
     pub autopatch: bool,
     pub into_wire: bool,
     pub record_values: bool,
+    /// `run.real_time`: the clock of a run of the window (ide.md 2, #578); the operator window runs in real time whatever it is.
+    pub real_time: bool,
     /// `ai.enabled`: the switch of AI (ide.md 8).
     pub ai: bool,
 }

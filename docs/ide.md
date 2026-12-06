@@ -105,8 +105,9 @@ is `Inspector`; `◌` marks a Planned entry, greyed (`Targets` on the left, `Age
   background of the window, as the two bars of icons, with no line under it, at the edge of the bars or between their
   groups: only the panels stand out of the background. It is a token of the look, in each look and theme.
 - **The status bar** gains on its right, before color by type, what a run of the function would use (as the `Run` panel
-  chooses, section 4): `Simulation`, `No simulation`, or `Real hardware` ([io.md](io.md) 9), only the last tinted; a
-  click shows the `Run` panel. Its middle shows the last step and its author, and gives way to the help on the
+  chooses, section 4, on the clock of the toolbar, section 3): `Simulation`, `No simulation`, or `Real hardware`
+  ([io.md](io.md) 9), the last only when the run would reach it, in real time, and only it tinted; a click shows the
+  `Run` panel. Its middle shows the last step and its author, and gives way to the help on the
   modifiers (#357) while the pointer is over the canvas.
 - **Dialogs**: their content scrolls, their buttons stay at the bottom, always in view (the piece is in `kit-shell`).
 
@@ -292,9 +293,11 @@ containers that a window resized will rearrange (a grid, a stack, tabs) come aft
   Space or Enter on a `button` presses it as the pointer does; each is `run.set_element`, as an agent does it. An indicator is never edited. Editing waits for the end of the run, and the
   values stay shown after it, until the next run or a change of the file.
 - **The panel is live without `Record values`**: the values come from the run, not from its trace, which only
-  `Record values` writes. From 0.6.0, `Run` runs in real time a function whose diagram reads one of its elements live
-  (`ui.get` of a control that is no input, which a user can set while it goes; decision of the owner, 2026-12-05) or passes one to an element parameter (spec 10.1), on a simulation file too, since only a run in real time can be operated
-  while it goes ([commands.md](commands.md) 6.4); the others run as before.
+  `Record values` writes. Only a run in real time can be operated while it goes ([commands.md](commands.md) 6.4): the
+  clock is the toggle of the toolbar (section 3), which always wins (#578; decision of the owner, 2026-12-06, which
+  replaces that of 2026-12-05 to run in real time a function that reads its panel live). On the simulated clock, a
+  function that reads one of its elements live (`ui.get` of a control that is no input) or passes one to an element
+  parameter (spec 10.1) runs, and its controls cannot be operated while it goes: the hover of the toggle says so.
 - **Only the panel of the function run**, the top-level function: a subfunction shows its own panel when its tab shows
   it, at rest; the panels of the calls of a run come with the debugger (M5).
 - **Keys and accessibility.** Each element is an element of the AccessKit tree, with a role from its kind (a button, a
@@ -316,7 +319,14 @@ follows the run to its end, and `Abort` (Shift+F5), `run.abort`; one run at a ti
 `Run` gives no arguments yet: it is greyed for a function with an input that has no default, its hover naming the
 input (`LC8103`, cli.md 6.6), and for a function declared `extern`, which has no body to run (`LC8113`, cli.md 6.6). The `Run` panel says the run going, how it ended and its outputs. `Record values`, a toggle kept in the settings of the
 user and off by default, makes a run write its trace (`trace: file`, commands.md 6.4), whose values show on the wires
-(notation 6.1); off, a run writes none. `Pause`, `Breakpoint` and `Watch` follow, planned (M5, section 6).
+(notation 6.1); off, a run writes none. `Real time`, a toggle with a clock and a short text that says its state
+(`Real time` or `Simulated`), kept in the settings of the user (`run.real_time`) and on by default, is the clock of a
+run of the window (#578; decisions of the owner, 2026-12-06): on, `run.start` has `mode: "real_time"`, and a wait lasts
+as long as it says; off, the simulated clock, on which a wait costs nothing. It belongs to the run, its subfunctions
+included, and nothing of it is written in the file; it is the command `ide.real_time`, and `Run > Real time` in the
+menu. The window's own: `run.start` keeps `deterministic` as its default, for agents, the command line and the corpora,
+which stay reproducible; the operator window runs in real time whatever it says (section 9). `Pause`, `Breakpoint`
+and `Watch` follow, planned (M5, section 6).
 Then the actions on the function shown: `Fit` in M1 step 1, then arranging, detaching (section 9) and the tools of
 editing as their steps bring them. Then the `Inspector` toggle, the same in a tab and in a detached window (with the bars of icons, only in a detached
 window, section 2, proposed): in a tab it
@@ -377,9 +387,14 @@ greyed and says why.
 - **`Problems`**: the diagnostics of the project, by file, error first; a click opens the function and selects the
   node, or the line in the `Text` view. A filter by severity, and one for the function shown.
 - **`Run`**: the run of the function shown, its status, its report and its trace (the bar of the viewer of M0v, as a
-  panel), and the choice of the simulation file: a file of the project or of `<labcraft>/`, No simulation, or, from
-  0.5.0, **Real hardware**, which runs without a simulation file and in real time, so that real names reach the
-  hardware ([io.md](io.md) 3 and 9). From 0.5.0 it has a tab `Console`, with the lines the run writes with
+  panel), and the choice of the bench alone (#578; the clock is the toggle of the toolbar, section 3): a simulation
+  file of the project or of `<labcraft>/`, or, from 0.5.0, **Real hardware**, which runs without a simulation file.
+  Until the user chooses, the first simulation file of the project, or Real hardware when it has none, so that a
+  project with a simulated bench never reaches the hardware by surprise (decision of the owner, 2026-12-06). In real
+  time, real names reach the hardware ([io.md](io.md) 3 and 9), and a tinted line says so; on the simulated clock,
+  Real hardware is the pure computation of a run with no simulation file, a real name giving `io.needs_real_time`,
+  and the panel says No simulation. Where the host has no native library (the web), the bench with no file is said No
+  simulation. From 0.5.0 it has a tab `Console`, with the lines the run writes with
   `console.write_line`, as they come, each with its time; a new run of the function starts it again ([io.md](io.md) 5).
 
 ## 5. The command palette
@@ -425,7 +440,8 @@ by hand in `Block`, and, with the bars of icons *(proposed)*, `Targets` (M6) and
 be and links to its theme in the roadmap or its issue, in the browser. The entries are **data**, a list shipped with
 the IDE (id, label, line, state, milestone: its theme, link), not code per entry; an entry becomes Available in the release that
 ships it. `Run > Real hardware` became one in 0.5.0 ([io.md](io.md) 9): it chooses, as the `Run` panel does (section 4),
-to run on real instruments and devices instead of the simulator; they are resources that a program touches, not a
+to run on real instruments and devices instead of the simulator, and a second time gives back the simulation file chosen
+last (with none, Real hardware stays); they are resources that a program touches, not a
 target: "target" is kept for `Build` and deployment.
 
 ## 7. The text of a function
@@ -562,8 +578,8 @@ A chat panel inside the window, and a visible pointer of the agent, are left for
   diagram, no menu, no palette and no editing: a click never selects nor moves. Before a run, the operator sets the
   controls: those that are inputs give the arguments of the run (an input with no default must be set before `Run`
   is enabled; one that has no element on the panel keeps `Run` greyed, and the bar names it), the others their value at its start (`set` at 0 s, commands.md 6.4). `Run` runs the function in real
-  time, on what the `Run` panel of the window of the project chooses (a simulation file, or Real hardware, which the
-  bar names): a run started there is started by the user, and asks no question ([io.md](io.md) 9). The Stop of a test
+  time, whatever the toggle of the toolbar says (#578: an operator faces the bench), on the bench the `Run` panel of
+  the window of the project chooses (a simulation file, or Real hardware, which the bar names): a run started there is started by the user, and asks no question ([io.md](io.md) 9). The Stop of a test
   is an element of its panel, which the program reads to end cleanly (spec 8.2); `Abort` comes after it, apart, and is
   `run.abort`. The values, the controls and the keys are those of the view `Panel` during a run. One operator window
   per project; closing it closes no tab and stops no run. On the web, it is a floating panel, with `Run` greyed.

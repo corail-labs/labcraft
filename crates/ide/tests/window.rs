@@ -160,6 +160,12 @@ fn harness(host: Fake) -> Harness<'static, State> {
     harness_with(host, Prefs::default())
 }
 
+/// `prefs` on the simulated clock (#578): the clock of [`fake`] does not move, and a run in real time needs one that does.
+fn simulated(mut prefs: Prefs) -> Prefs {
+    prefs.settings.insert(labcraft_engine::settings::REAL_TIME.to_owned(), json!(false));
+    prefs
+}
+
 /// The settings of the window with one key of the user (commands.md 9.7).
 fn prefs_with(key: &str, value: Value) -> Prefs {
     let mut prefs = Prefs::default();
@@ -692,7 +698,7 @@ fn reset_layout_docks_the_detached_tabs() {
 #[test]
 fn f5_runs_the_function_shown_and_its_values_come_when_recorded() {
     for record in [true, false] {
-        let mut harness = harness_with(fake(), prefs_with(labcraft_engine::settings::RECORD_VALUES, json!(record)));
+        let mut harness = harness_with(fake(), simulated(prefs_with(labcraft_engine::settings::RECORD_VALUES, json!(record))));
         let answer = "labcraft 1
 
 use core
@@ -763,7 +769,7 @@ fn a_planned_workspace_opens_its_card() {
 
 #[test]
 fn a_run_without_record_says_that_the_trace_shown_is_of_an_earlier_run() {
-    let mut harness = harness_with(fake(), prefs_with(labcraft_engine::settings::RECORD_VALUES, json!(true)));
+    let mut harness = harness_with(fake(), simulated(prefs_with(labcraft_engine::settings::RECORD_VALUES, json!(true))));
     let answer = "labcraft 1
 
 use core
@@ -2335,32 +2341,38 @@ fn a_run_of_an_agent_that_reaches_real_hardware_asks_over_the_window() {
     }
 }
 
-/// Real hardware (ide.md 4 and 6; io.md 9): an entry of the `Run` panel beside No simulation, and of the menu `Run`, no
-/// longer planned; chosen, F5 starts `run.start` with no `sim` and `mode: "real_time"` (commands.md 6.4).
+/// Real hardware (ide.md 4 and 6; io.md 9; #578): the bench with no simulation file, the default of a project that has
+/// none, and an entry of the menu `Run`; in real time, the default of the toolbar, F5 starts `run.start` with no `sim`
+/// and `mode: "real_time"` (commands.md 6.4), and the panel says Real hardware. Where the host has no native library
+/// (the web), the same bench is said No simulation.
 #[test]
-fn real_hardware_is_an_entry_of_the_run_panel_and_of_the_menu() {
+fn real_hardware_is_the_bench_with_no_simulation_file() {
     for theme in ["light", "dark"] {
         let mut harness = harness_with(fake(), prefs_with("appearance.theme", json!(theme)));
         let answer = "labcraft 1\n\nuse core\n\nfn answer() -> (y: f64) {\n    y = core.add(1.0, 2.0)\n}\n";
         harness.state().host.session.borrow_mut().execute("file.write", &json!({ "path": "answer.lcf", "text": answer })).unwrap();
         run_in_palette(&mut harness, "view.show_function {\"function\": \"answer\"}");
         steps(&mut harness, 4);
-        assert_eq!(*harness.state().ide.run_on(), labcraft_ide::RunOn::NoSimulation, "the default");
+        assert_eq!(harness.state().ide.bench(), labcraft_ide::RunOn::RealHardware);
         click_role(&mut harness, "Run", egui::accesskit::Role::Tab);
         steps(&mut harness, 3);
-        // A host without the native libraries (the web): No simulation alone.
+        // A host without the native libraries (the web): the bench has no file, and is said No simulation.
         harness.get_by_role(egui::accesskit::Role::ComboBox).click();
         steps(&mut harness, 3);
         assert!(harness.query_by_label("Real hardware").is_none(), "not on a host without the native libraries");
+        assert!(harness.query_by_label_contains("No simulation").is_some());
         harness.key_press(Key::Escape);
         steps(&mut harness, 3);
         harness.state_mut().ide.set_reaches_hardware(true);
-        steps(&mut harness, 3);
+        steps(&mut harness, 6);
+        // No simulation file in the project: Real hardware, in real time, which the panel says.
+        assert_eq!(harness.state().ide.bench(), labcraft_ide::RunOn::RealHardware, "the default with no simulation file");
+        assert!(harness.query_by_label_contains("Real hardware: real time").is_some());
         harness.get_by_role(egui::accesskit::Role::ComboBox).click();
         steps(&mut harness, 3);
-        harness.get_by_label("Real hardware").click();
-        steps(&mut harness, 4);
-        assert_eq!(*harness.state().ide.run_on(), labcraft_ide::RunOn::RealHardware);
+        assert!(harness.query_by_label("No simulation").is_none(), "the entry is gone");
+        harness.key_press(Key::Escape);
+        steps(&mut harness, 3);
         shot(&mut harness, &format!("run-real-hardware-{theme}"));
         harness.state().host.sent.borrow_mut().clear();
         harness.key_press(Key::F5);
@@ -2369,11 +2381,9 @@ fn real_hardware_is_an_entry_of_the_run_panel_and_of_the_menu() {
         let start = sent.iter().find(|(id, _)| id == "run.start").map(|(_, params)| params.clone()).expect("run.start");
         assert_eq!(start["mode"], "real_time", "{start}");
         assert!(start.get("sim").is_none(), "{start}");
-        // The menu chooses it too: a second time, No simulation again.
+        // The menu: no simulation file was chosen, so a second time it stays on Real hardware.
         from_palette(&mut harness, "ide.real_hardware");
-        assert_eq!(*harness.state().ide.run_on(), labcraft_ide::RunOn::NoSimulation);
-        from_palette(&mut harness, "ide.real_hardware");
-        assert_eq!(*harness.state().ide.run_on(), labcraft_ide::RunOn::RealHardware);
+        assert_eq!(harness.state().ide.bench(), labcraft_ide::RunOn::RealHardware);
     }
     // No longer planned: no card.
     let keymap = labcraft_ide::keys::keymap(craft_keymap::Platform::Windows);
@@ -2412,7 +2422,8 @@ fn escape_on_the_question_reaches_nothing_else() {
 }
 
 /// Review of #239, defect 6: F5 on a simulation file looks whether it is still there before it starts: gone, nothing is
-/// sent with it, the choice goes back to No simulation, and the window says why.
+/// sent with it, the choice goes back to the default bench, and the window says why. With #578, the menu `Run > Real
+/// hardware` chooses Real hardware, and a second time the simulation file chosen last.
 #[test]
 fn f5_never_sends_a_simulation_file_gone() {
     let answer = "labcraft 1\n\nuse core\n\nfn answer() -> (y: f64) {\n    y = core.add(1.0, 2.0)\n}\n";
@@ -2426,7 +2437,11 @@ fn f5_never_sends_a_simulation_file_gone() {
     steps(&mut harness, 3);
     harness.get_by_label("bench.toml").click();
     steps(&mut harness, 3);
-    assert_eq!(*harness.state().ide.run_on(), labcraft_ide::RunOn::File("bench.toml".to_owned()));
+    assert_eq!(harness.state().ide.bench(), labcraft_ide::RunOn::File("bench.toml".to_owned()));
+    from_palette(&mut harness, "ide.real_hardware");
+    assert_eq!(harness.state().ide.bench(), labcraft_ide::RunOn::RealHardware);
+    from_palette(&mut harness, "ide.real_hardware");
+    assert_eq!(harness.state().ide.bench(), labcraft_ide::RunOn::File("bench.toml".to_owned()), "the file chosen last");
     // The file goes; the panel is not shown, so its list is not asked again.
     click_role(&mut harness, "Problems", egui::accesskit::Role::Tab);
     steps(&mut harness, 3);
@@ -2436,8 +2451,181 @@ fn f5_never_sends_a_simulation_file_gone() {
     steps(&mut harness, 6);
     let sent = harness.state().host.sent.borrow().clone();
     assert!(sent.iter().all(|(id, _)| id != "run.start"), "{sent:?}");
-    assert_eq!(*harness.state().ide.run_on(), labcraft_ide::RunOn::NoSimulation);
+    assert_eq!(harness.state().ide.bench(), labcraft_ide::RunOn::RealHardware, "no simulation file left");
     assert!(harness.query_by_label_contains("is gone").is_some());
+}
+
+/// #578, review: a simulation file the window showed as its bench by default, never chosen, that is gone at F5 is said so,
+/// as a file chosen is: the run never falls back to Real hardware, in real time, unseen.
+#[test]
+fn f5_never_falls_back_to_real_hardware_from_a_default_file_gone() {
+    let answer = "labcraft 1
+
+use core
+
+fn answer() -> (y: f64) {
+    y = core.add(1.0, 2.0)
+}
+";
+    let mut harness = harness(fake_with(&[("/p/answer.lcf", answer), ("/p/bench.toml", "")]));
+    harness.state_mut().ide.set_reaches_hardware(true);
+    run_in_palette(&mut harness, "view.show_function {\"function\": \"answer\"}");
+    steps(&mut harness, 4);
+    assert_eq!(harness.state().ide.bench(), labcraft_ide::RunOn::File("bench.toml".to_owned()), "the default, known without the Run panel");
+    labcraft_engine::Workspace::remove_file(&*harness.state().host.memory, std::path::Path::new("/p/bench.toml")).unwrap();
+    harness.state().host.sent.borrow_mut().clear();
+    harness.key_press(Key::F5);
+    steps(&mut harness, 6);
+    let sent = harness.state().host.sent.borrow().clone();
+    assert!(sent.iter().all(|(id, _)| id != "run.start"), "{sent:?}");
+    assert!(harness.query_by_label_contains("is gone").is_some());
+    assert_eq!(harness.state().ide.bench(), labcraft_ide::RunOn::RealHardware, "said, then the default of a project with none");
+}
+
+/// #578: the toggle always wins: a function that reads its panel live (`ui.get` of a control that is no input) runs on the
+/// simulated clock when the toolbar says so, with no `mode` (ide.md 3; commands.md 6.4).
+#[test]
+fn a_function_that_reads_its_panel_live_follows_the_toggle() {
+    let peek = "labcraft 1
+
+use ui
+
+fn peek() -> (b: bool) {
+    b = ui.get(stop)
+}
+
+panel {
+    control stop: button
+}
+";
+    let mut harness = harness_with(fake_with(&[("/p/peek.lcf", peek)]), simulated(Prefs::default()));
+    run_in_palette(&mut harness, "view.show_function {\"function\": \"peek\"}");
+    steps(&mut harness, 4);
+    assert!(harness.state().host.snapshot().view.functions.iter().any(|listed| listed.function == "peek" && listed.live), "it reads its panel live");
+    harness.state().host.sent.borrow_mut().clear();
+    harness.key_press(Key::F5);
+    let report = final_report(&mut harness);
+    let sent = harness.state().host.sent.borrow().clone();
+    let start = sent.iter().find(|(id, _)| id == "run.start").map(|(_, params)| params.clone()).expect("run.start");
+    assert!(start.get("mode").is_none(), "{start}");
+    assert_eq!(report["mode"], "deterministic", "{report}");
+}
+
+/// A function that waits two seconds, for the clock of the toolbar (#578).
+const PAUSE: &str = "labcraft 1
+
+use time
+
+fn pause() -> (err: error) {
+    err = time.wait(2 s)
+}
+";
+
+/// Whether the toggle of the clock is on, real time, as the readers of the screen hear it.
+fn real_time_on(harness: &Harness<'_, State>) -> bool {
+    use egui_kittest::kittest::NodeT as _;
+    harness.get_by_label("Real time").accesskit_node().toggled() == Some(egui::accesskit::Toggled::True)
+}
+
+/// The final report of the run the window started, once it ended: `run.status` asked of the session until then.
+fn final_report(harness: &mut Harness<'_, State>) -> Value {
+    for _ in 0..1000 {
+        steps(harness, 1);
+        let status = harness.state().host.session.borrow_mut().execute("run.status", &json!({})).ok();
+        if let Some(status) = status.filter(|status| status["status"] != "running") {
+            return status;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    panic!("the run never ended");
+}
+
+/// #578, acceptance: the clock is a toggle of the toolbar, real time by default. A function that waits 2 s, with no panel,
+/// on the simulation file of the project (the default bench of a project that has one): in real time it lasts about 2 s
+/// and its report says `"mode": "real_time"`; on the simulated clock it ends at once, with `"simulated_ms": 2000`
+/// (commands.md 7). Worked out from the issue and commands.md 6.4 and 7.
+#[test]
+#[expect(clippy::disallowed_methods, reason = "a native test, never built for WASM, where the clock traps")]
+fn the_clock_of_the_toolbar_gives_the_mode_of_the_run() {
+    let fake = fake_on(&[("/p/pause.lcf", PAUSE), ("/p/bench.toml", "")], Arc::new(Real(std::time::Instant::now())));
+    let mut harness = harness(fake);
+    harness.state_mut().ide.set_reaches_hardware(true);
+    run_in_palette(&mut harness, "view.show_function {\"function\": \"pause\"}");
+    steps(&mut harness, 4);
+    assert!(real_time_on(&harness), "real time by default");
+    shot(&mut harness, "clock-real-time");
+    for real_time in [true, false] {
+        if !real_time {
+            // The toggle of the toolbar, by its name, whatever its state.
+            harness.get_by_label("Real time").click();
+            steps(&mut harness, 4);
+            assert!(!real_time_on(&harness), "the toggle says its state");
+            shot(&mut harness, "clock-simulated");
+        }
+        harness.state().host.sent.borrow_mut().clear();
+        let start = std::time::Instant::now();
+        harness.key_press(Key::F5);
+        let report = final_report(&mut harness);
+        let lasted = start.elapsed();
+        let sent = harness.state().host.sent.borrow().clone();
+        let asked = sent.iter().find(|(id, _)| id == "run.start").map(|(_, params)| params.clone()).expect("run.start");
+        assert_eq!(asked["sim"], "bench.toml", "the default bench: the simulation file of the project; {asked}");
+        assert_eq!(report["status"], "ok", "{report}");
+        if real_time {
+            assert_eq!(report["mode"], "real_time", "{report}");
+            assert!(lasted >= std::time::Duration::from_millis(1900), "{lasted:?}");
+        } else {
+            assert_eq!(report["mode"], "deterministic", "{report}");
+            assert_eq!(report["clock"]["simulated_ms"].as_f64(), Some(2000.0), "{report}");
+            assert!(lasted < std::time::Duration::from_millis(1500), "at once: {lasted:?}");
+        }
+    }
+}
+
+/// #578, acceptance: Real hardware on the simulated clock is the pure computation: `run.start` goes with no `sim` and no
+/// `mode` (deterministic, commands.md 6.4), so that a real name gives `io.needs_real_time` (io.md 3; the session test
+/// `real_hardware_on_the_simulated_clock_reaches_no_real_name` runs it), and the panel says No simulation. The clock, a
+/// setting of the user, is kept across a restart: a window opened again on the prefs it left runs on the simulated clock.
+#[test]
+fn real_hardware_on_the_simulated_clock_reaches_nothing() {
+    let answer = "labcraft 1
+
+use core
+
+fn answer() -> (y: f64) {
+    y = core.add(1.0, 2.0)
+}
+";
+    let mut harness = harness(fake_with(&[("/p/answer.lcf", answer)]));
+    harness.state_mut().ide.set_reaches_hardware(true);
+    run_in_palette(&mut harness, "view.show_function {\"function\": \"answer\"}");
+    steps(&mut harness, 4);
+    run_in_palette(&mut harness, "ide.real_time");
+    assert_eq!(harness.state().ide.prefs().settings.get(labcraft_engine::settings::REAL_TIME), Some(&json!(false)));
+    // A restart: a window on the prefs the other kept.
+    let prefs = harness.state().ide.prefs();
+    let mut harness = harness_with(fake_with(&[("/p/answer.lcf", answer)]), prefs);
+    harness.state_mut().ide.set_reaches_hardware(true);
+    run_in_palette(&mut harness, "view.show_function {\"function\": \"answer\"}");
+    steps(&mut harness, 4);
+    assert!(!real_time_on(&harness), "the toggle kept its state");
+    click_role(&mut harness, "Run", egui::accesskit::Role::Tab);
+    steps(&mut harness, 6);
+    assert_eq!(harness.state().ide.bench(), labcraft_ide::RunOn::RealHardware);
+    assert!(harness.query_by_label_contains("Real hardware").is_none(), "no warning: nothing is reached");
+    harness.get_by_role(egui::accesskit::Role::ComboBox).click();
+    steps(&mut harness, 3);
+    assert!(harness.query_by_label("No simulation").is_some(), "said No simulation on the simulated clock");
+    assert!(harness.query_by_label("Real hardware").is_none());
+    harness.key_press(Key::Escape);
+    steps(&mut harness, 3);
+    harness.state().host.sent.borrow_mut().clear();
+    harness.key_press(Key::F5);
+    let report = final_report(&mut harness);
+    let sent = harness.state().host.sent.borrow().clone();
+    let asked = sent.iter().find(|(id, _)| id == "run.start").map(|(_, params)| params.clone()).expect("run.start");
+    assert!(asked.get("mode").is_none() && asked.get("sim").is_none(), "{asked}");
+    assert_eq!(report["mode"], "deterministic", "{report}");
 }
 
 /// The lines of a run with `console.write_line`, as the report of `run.status` gives them (commands.md 7): `a` at 0 ms and `b`
@@ -2749,7 +2937,8 @@ fn spoken(harness: &Harness<'_, State>, label: &'static str) -> Option<String> {
     harness.query_all(By::new().predicate(move |node| node.label().as_deref() == Some(label))).find_map(|node| node.value())
 }
 
-/// Scenario 9, point 1, and ide.md 3: with `Record values` off, `Run` runs a function that reads its panel live in real time;
+/// Scenario 9, point 1, and ide.md 3: with `Record values` off, `Run` on the clock by default runs a function that reads its
+/// panel live in real time;
 /// its panel shows the values of the run, written with its `format:`, a click on its `button` is `run.set_element`, which
 /// ends the run, and the values stay shown after it, until a change of the file. Out of a run, the starting value.
 #[test]
@@ -2822,7 +3011,7 @@ const ONCE: &str =
 /// A run that ends at its first answer still shows its values after it (ide.md 3): `42.50`, its value written with `.2`.
 #[test]
 fn the_panel_of_a_run_that_ends_at_once_shows_its_values() {
-    let mut harness = harness(fake_with(&[("/p/once.lcf", ONCE)]));
+    let mut harness = harness_with(fake_with(&[("/p/once.lcf", ONCE)]), simulated(Prefs::default()));
     let host = &harness.state().host;
     host.send("view.show_function", json!({ "function": "once" })).take().unwrap().unwrap();
     host.send("view.set_view", json!({ "function": "once", "view": "panel" })).take().unwrap().unwrap();
@@ -2831,7 +3020,7 @@ fn the_panel_of_a_run_that_ends_at_once_shows_its_values() {
     let shown = run_until_shown(&mut harness, "shown", "42.50");
     let sent = harness.state().host.sent.borrow().clone();
     let start = sent.iter().find(|(id, _)| id == "run.start").map(|(_, params)| params.clone()).expect("run.start");
-    assert!(start.get("mode").is_none(), "a function that reads no element runs as before: {start}");
+    assert!(start.get("mode").is_none(), "on the simulated clock: {start}");
     assert_eq!(shown.as_deref(), Some("42.50"), "the panel shows the value of the run");
 }
 
@@ -2873,7 +3062,7 @@ panel {
 /// `.1` (#557).
 #[test]
 fn the_panel_shows_the_outputs_of_a_run() {
-    let mut harness = harness(fake_with(&[("/p/panelled.lcf", OUTPUTS)]));
+    let mut harness = harness_with(fake_with(&[("/p/panelled.lcf", OUTPUTS)]), simulated(Prefs::default()));
     let host = &harness.state().host;
     host.send("view.show_function", json!({ "function": "panelled" })).take().unwrap().unwrap();
     host.send("view.set_view", json!({ "function": "panelled", "view": "panel" })).take().unwrap().unwrap();
@@ -3148,7 +3337,8 @@ fn the_operator_window_runs_the_test_from_its_panel() {
     );
     // The setting is read when the session opens its folder: opened again, as the window does when it starts.
     fake.session.borrow_mut().execute("view.open", &json!({ "folder": "." })).unwrap();
-    let mut harness = harness(fake);
+    // On the simulated clock of the toolbar: the operator window runs in real time whatever it says (#578).
+    let mut harness = harness_with(fake, simulated(Prefs::default()));
     steps(&mut harness, 6);
     assert!(harness.query_by_label_contains("soak: operator").is_some(), "the window opens with the project");
     assert!(harness.query_by_label_contains("Run: set `volts` first").is_some(), "Run waits for `volts`");

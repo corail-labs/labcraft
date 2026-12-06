@@ -47,6 +47,9 @@ pub const RUN: &str = "ide.run";
 pub const STOP: &str = "ide.stop";
 /// Whether a run records its values (its trace, `trace: file`), off by default (decision of the owner, 2026-11-16).
 pub const RECORD: &str = "ide.record_values";
+/// The clock of a run of the window, real time or simulated, real time by default (#578; decision of the owner,
+/// 2026-12-06): `run.real_time`.
+pub const REAL_TIME: &str = "ide.real_time";
 /// Every function in a window of its own, planned (#472).
 pub const PLANNED_DETACHED_MODE: &str = "ide.planned.detached_mode";
 /// The selection on the canvas that has the focus (notation 2.6): every node of its frame, what feeds it, what it feeds.
@@ -146,6 +149,7 @@ pub fn setting_of(id: &str) -> Option<&'static str> {
         REDUCED_MOTION => keyed::REDUCED_MOTION,
         VALUES => keyed::VALUES_SHOWN,
         RECORD => keyed::RECORD_VALUES,
+        REAL_TIME => keyed::REAL_TIME,
         DRAG_PANS => keyed::DRAG_PANS,
         FIX_EVERY_NODE => keyed::FIX_EVERY_NODE,
         MARK_FIXED => keyed::MARK_FIXED,
@@ -179,6 +183,7 @@ pub const WINDOW_ACTIONS: &[(&str, &str)] = &[
     (RUN, "Run the function shown"),
     (STOP, "Abort the run"),
     (RECORD, "Record the values of a run"),
+    (REAL_TIME, "Real time: run on the real clock, else on the simulated clock"),
     (REAL_HARDWARE, "Run on real hardware"),
     (DETACHED_INSPECTOR, "Inspector in detached windows"),
     (DETACHED_PALETTE, "Palette of functions in detached windows"),
@@ -509,6 +514,7 @@ pub fn menus(ai: bool, in_memory: bool, hardware: bool) -> MenuBar {
             item(STOP, "Abort"),
             item(PLANNED_PAUSE, "Pause  ·  Planned, M5"),
             Node::Item(Item::new(CommandRef::new(RECORD), "Record values").check(false)),
+            Node::Item(Item::new(CommandRef::new(REAL_TIME), "Real time").check(true)),
             Node::Separator,
             Node::Item(Item::new(CommandRef::with_params("view.open_trace", json!({})), "Values of the last run")),
             item(OPEN_TRACE, "Open a trace…"),
