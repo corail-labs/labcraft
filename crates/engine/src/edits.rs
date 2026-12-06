@@ -658,7 +658,7 @@ type Typed = (String, String, Option<Arc<FoldersChecked>>);
 /// What `edit` asks of the program, from the check of the session (architecture 12.3).
 struct SessionJudge<'a> {
     session: &'a Session,
-    /// The check of the root before the command.
+    /// The check of the root before the command, with the texts of a batch when it changed another file (`Texts::judged`).
     kept: &'a FoldersChecked,
     /// The texts of a batch not written yet.
     memory: &'a BTreeMap<PathBuf, Vec<u8>>,
@@ -1085,10 +1085,7 @@ impl SessionJudge<'_> {
 
     /// A check of the root with these texts in place of those on the disk.
     fn check_with(&self, files: &BTreeMap<PathBuf, Vec<u8>>) -> FoldersChecked {
-        let session = self.session;
-        let overlay = Overlay { inner: &*session.ws, files };
-        let config = &session.config;
-        check_of(&overlay, &config.shipped, &session.root, &session.root, &config.lib_paths, &config.limits)
+        check_root_with(self.session, files)
     }
 
     /// A check of the root where `file` also uses `library`, when the file reads and the library is not used yet.
@@ -1132,16 +1129,97 @@ impl SessionJudge<'_> {
     }
 }
 
+/// A check of the root with these texts in place of those on the disk.
+fn check_root_with(session: &Session, files: &BTreeMap<PathBuf, Vec<u8>>) -> FoldersChecked {
+    let overlay = Overlay { inner: &*session.ws, files };
+    let config = &session.config;
+    check_of(&overlay, &config.shipped, &session.root, &session.root, &config.lib_paths, &config.limits)
+}
+
+/// What the check of the root says of a file to the commands of another (its `use`, its declaration, its panel), as
+/// canonical text: the file without the body of its function, its `layout`, its `terminals` and its outline, which no
+/// command asks of the check for another file. A text that does not read is its own interface.
+fn interface(bytes: &[u8], limits: &labcraft_types::Limits) -> Vec<u8> {
+    let mut names = Interner::new();
+    let Some(mut file) = labcraft_format::read(bytes, &mut names, limits).file else { return bytes.to_vec() };
+    if let labcraft_graph::Decl::Function(function) = &mut file.decl {
+        function.body = labcraft_graph::Body::default();
+    }
+    file.layout = None;
+    file.terminals = None;
+    file.outline = None;
+    labcraft_format::write(&file, &names, limits).map_or_else(|_| bytes.to_vec(), String::into_bytes)
+}
+
+/// The interfaces of a file of a batch (`interface`): of its bytes before, and of the text now, with that text.
+type Interfaces = (Vec<u8>, String, Vec<u8>);
+
+/// The interfaces that the batch changed in the files besides the file of a command, and the check of the root made
+/// with the texts of those files, every other file as on the disk.
+type Judged = (BTreeMap<PathBuf, Vec<u8>>, Arc<FoldersChecked>);
+
 /// The texts of a command or a batch, as they go: the bytes before it, and the text now.
 #[derive(Default)]
 struct Texts {
     /// By path: its name as shown, the bytes before, the text now.
     files: BTreeMap<PathBuf, (String, Vec<u8>, String)>,
+    /// By path, of a file that the batch changed: its interfaces, the one now worked out again only when its text changes.
+    interfaces: BTreeMap<PathBuf, Interfaces>,
+    /// The last check of the root with the texts of the batch: a later command of the batch takes it while the other
+    /// files keep those interfaces (issue #562).
+    judged: Option<Judged>,
 }
 
 impl Texts {
     fn memory(&self) -> BTreeMap<PathBuf, Vec<u8>> {
         self.files.iter().map(|(path, (_, _, text))| (path.clone(), text.as_bytes().to_vec())).collect()
+    }
+
+    /// The interfaces that the commands of a batch before this one changed in the files other than `target`, by path.
+    /// The bytes before are those of the disk, which a batch writes only at its end.
+    fn changed_besides(&mut self, target: &Path, limits: &labcraft_types::Limits) -> BTreeMap<PathBuf, Vec<u8>> {
+        let mut changed = BTreeMap::new();
+        for (path, (_, before, now)) in &self.files {
+            if path == target || before.as_slice() == now.as_bytes() {
+                continue;
+            }
+            let (was, seen, is) = self.interfaces.entry(path.clone()).or_insert_with(|| (interface(before, limits), String::new(), Vec::new()));
+            if seen != now {
+                *is = interface(now.as_bytes(), limits);
+                seen.clone_from(now);
+            }
+            if was != is {
+                changed.insert(path.clone(), is.clone());
+            }
+        }
+        changed
+    }
+
+    /// The check of the root that a command on `target` asks the program of: the kept one, of the disk, while the batch
+    /// changed no interface of another file, so that a command on a file whose callees did not change is not slower
+    /// (a `node.move` in another file changes none); else one with the texts of the batch of the files whose interface
+    /// changed, made once while those interfaces stay (commands.md 9.1, "applied in order"). Every other file is in it as
+    /// on the disk, `target` too, as in the kept check: what an earlier command wrote in it (a `use`) the commands find
+    /// through `memory` (`with_use`, `errors`).
+    fn judged(&mut self, session: &Session, target: &Path) -> Option<Arc<FoldersChecked>> {
+        let changed = self.changed_besides(target, &session.config.limits);
+        if changed.is_empty() {
+            return None;
+        }
+        if let Some((known, checked)) = &self.judged
+            && *known == changed
+        {
+            return Some(checked.clone());
+        }
+        let texts = self
+            .files
+            .iter()
+            .filter(|(path, _)| changed.contains_key(*path))
+            .map(|(path, (_, _, now))| (path.clone(), now.as_bytes().to_vec()))
+            .collect();
+        let checked = Arc::new(check_root_with(session, &texts));
+        self.judged = Some((changed, checked.clone()));
+        Some(checked)
     }
 }
 
@@ -1208,9 +1286,11 @@ fn apply_one(session: &mut Session, id: &str, params: &Params, texts: &mut Texts
     let memory = texts.memory();
     // The check of the root, kept; then read through the session, which the judge borrows as a whole.
     session.checked(&root)?;
+    let judged = texts.judged(session, &target.path);
     let edited = {
-        let kept = session.kept_root().ok_or_else(|| CommandError::internal("the check of the root is not kept"))?;
-        let judge = SessionJudge { session, kept: &kept.checked, memory: &memory, typed: Default::default(), with_use_known: Default::default() };
+        let root = session.kept_root().ok_or_else(|| CommandError::internal("the check of the root is not kept"))?;
+        let checked = judged.as_deref().unwrap_or(&root.checked);
+        let judge = SessionJudge { session, kept: checked, memory: &memory, typed: Default::default(), with_use_known: Default::default() };
         let mut files = Files::new();
         for (shown, _, text) in texts.files.values() {
             files.insert(shown, text);
