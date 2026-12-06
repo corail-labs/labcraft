@@ -14,6 +14,7 @@ use super::*;
 
 mod constants;
 mod gestures;
+mod hints;
 mod reframing;
 mod scrolling;
 

@@ -63,6 +63,14 @@ NI (D-23). Its pieces that another IDE can use are written for that from the sta
   (notation 4.3); the zoom, which a click opens on its menu: `Fit` (Ctrl+0), then `100 %` (Ctrl+1), 50 % and 200 %,
   each around the centre of the view (notation 7), on the canvas of the window that has focus. Like Ctrl+wheel, they
   move the view only: no command of the program, no step of undo.
+  With the pointer over a node, a wire or a terminal of the canvas, the status bar also names the gestures that act on
+  it, as `drag: move a segment · Alt+drag: branch · click: select · Shift+click: add · Ctrl+click: add` over a wire. With a modifier held, it keeps the gestures of that
+  modifier, and the cursor takes the shape of what a drag would do: a cross for a branch, a hand for the end of a wire.
+  A row shows only where its target in the table of gestures holds: `Ctrl+drag` on a wired terminal, `Alt+drag` on a
+  terminal of a block. It says the modifier and the drags as the settings have them: `Shift+Alt` when that is the modifier, the two drags
+  on a wire swapped when "drag on a wire" says so (commands.md 9.7). It says nothing while a gesture is under way, or on a diagram that is read only. The
+  setting "hints in the status bar" (`view.gesture_hints`, on by default) hides it, for the user who knows the
+  gestures. Keyboard shortcuts are not named there: the command palette and the shortcuts window list them.
 
 **The bars of icons** *(proposed)* (decisions of the owner, 2026-11-30, #445). The layout above gains what the IDEs its
 users know have, without moving its areas:

@@ -1175,6 +1175,10 @@ impl Ide {
             }
         }
         let status = self.status(&view);
+        // The canvases that this frame draws say their hint again; one that is not drawn (another view) leaves none.
+        for drawn in self.drawn.values_mut() {
+            drawn.canvas.clear_hint();
+        }
         let status_bar = egui::Panel::bottom("ide-status")
             .frame(kit_shell::theme::bar_frame(&tokens).inner_margin(egui::Margin::symmetric(8, 3)))
             .show(ui, |ui| kit_shell::status::show(ui, &status.0, &status.1));
@@ -2352,6 +2356,10 @@ impl Ide {
                 ("Types in one ink", "Wires in one ink: click for the colour of their type (View › Color wires by type)")
             };
             right.push(Segment::new(text).hover(hover).command(keys::COLOR_BY_TYPE));
+        }
+        // What the pointer was over on the canvas, in the last frame (ide.md 2).
+        if let Some(hint) = shown.and_then(|function| self.drawn.get(function)).and_then(|drawn| drawn.canvas.hint()) {
+            right.insert(0, Segment::new(hint).hover("What the gestures do on what the pointer is over (Settings: Hints in the status bar)"));
         }
         if let Some(drawn) = shown.and_then(|function| self.drawn.get(function)) {
             let (zoom, _) = drawn.canvas.viewport();
@@ -3985,6 +3993,7 @@ fn canvas_shown(window: &WindowShown, settings: &Values) -> Shown {
         into_wire: settings.into_wire,
         stay_between_frames: settings.stay_between_frames,
         scroll_bars_always: settings.scroll_bars_always,
+        gesture_hints: settings.gesture_hints,
     }
 }
 
@@ -4655,11 +4664,13 @@ impl Content<'_> {
             ui.centered_and_justified(|ui| ui.label(RichText::new(text).weak()));
             return;
         }
-        let shown = window.map(|window| canvas_shown(window, &self.ide.settings)).unwrap_or_default();
+        let mut shown = window.map(|window| canvas_shown(window, &self.ide.settings)).unwrap_or_default();
         // It no longer draws: its last drawing stays, dimmed and read only, under a band (ide.md 3).
         let kept = window.is_some_and(|window| window.kept);
         // Either way the drawing is not the file: no gesture edits it.
         let read_only = locked || kept;
+        // No gesture edits it, so the status bar names none.
+        shown.gesture_hints &= !read_only;
         if locked {
             ui.label(RichText::new(TEXT_LOCKED).color(ui.visuals().warn_fg_color));
         }
