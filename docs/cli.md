@@ -407,7 +407,7 @@ section 3), not a diagnostic.
 
 | Code | Severity | Problem | Spec |
 |---|---|---|---|
-| `LC2001` | error | Unknown value, also a path `foo.bar` whose `foo` is known neither as a value nor as a library being checked or a primitive, and a type where a value is expected | 5.2 |
+| `LC2001` | error | Unknown value, also a path `foo.bar` whose `foo` is known neither as a value nor as a library being checked or a primitive, a type where a value is expected, or an element parameter used as a value | 5.2 |
 | `LC2002` | error | Unknown function; for a function of `core` written without the prefix, the fix qualifies it | 4 |
 | `LC2003` | error | Unknown type | 3 |
 | `LC2004` | error | Unknown library in `use` | 4 |
