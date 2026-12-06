@@ -114,9 +114,23 @@ pub(super) fn judge_sections<'a>(
     if let Some(terminals) = &file.terminals {
         let inputs: Vec<Name> = signature.params.iter().map(|param| param.name).collect();
         let outputs: Vec<Name> = signature.outputs.iter().map(|output| output.name).collect();
-        let (_, problems) = labcraft_format::block::read(terminals, &inputs, &outputs, sections.names());
+        let (section, problems) = labcraft_format::block::read(terminals, &inputs, &outputs, sections.names());
         for (code, message, id) in problems {
             sections.say(code, message, id, Vec::new());
+        }
+        // Spec 11.2 / #254: a variadic parameter on the top or bottom side is a warning and goes back to the left.
+        let variadic: HashSet<Name> = signature.params.iter().filter(|param| param.variadic).map(|param| param.name).collect();
+        for line in &section.lines {
+            if line.side.horizontal() && !line.terminal.output && variadic.contains(&line.terminal.name) {
+                let shown = sections.text(line.terminal.name);
+                let side = line.side.word();
+                sections.say(
+                    Code::Lc5014,
+                    format!("the variadic parameter `{shown}` cannot go on the `{side}` side, so it goes back to the left (11.2)"),
+                    line.id,
+                    Vec::new(),
+                );
+            }
         }
         // A side that grows is judged at every size that the block takes, once every body is resolved (`outlines`).
     }

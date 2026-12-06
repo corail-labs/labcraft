@@ -940,6 +940,14 @@ fn a_line_on_a_side_that_grows_is_judged_at_the_size_of_each_call() {
     assert_eq!(judged_files(&[("g.lcf", g), ("five.lcf", five)]), [("g.lcf".to_owned(), "LC5014")]);
 }
 
+#[test]
+fn a_variadic_parameter_on_the_top_or_bottom_side_is_a_warning() {
+    let f = "fn f(values: f64...) -> (s: f64) {\n    s = 0.0\n}";
+    assert_eq!(with(f, "terminals {\n    top 5\n    top 2 values\n}"), ["LC5014"]);
+    assert_eq!(with(f, "terminals {\n    top 5\n    bottom 2 values\n}"), ["LC5014"]);
+    assert_eq!(with(f, "terminals {\n    left 2 values\n}"), NOTHING);
+}
+
 /// The diagnostics (file, line of the span, code) of a library of several files and a manifest.
 fn judged_with_manifest(manifest: &str, files: &[(&str, &str)]) -> Vec<(String, u32, &'static str)> {
     let mut names = Interner::new();

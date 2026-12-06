@@ -448,6 +448,10 @@ pub fn places<T: Slot>(block: &Block, inputs: &[T], outputs: &[T]) -> Places {
         .filter_map(|line| {
             let (own, other) = if line.output { (&by_output, &by_input) } else { (&by_input, &by_output) };
             let terminal = *own.get(line.name.as_str())?;
+            // Spec 11.2 / #254: a variadic parameter on the top or bottom side goes back to the left.
+            if line.side.horizontal() && !line.output && inputs.get(terminal).is_some_and(|slot| !slot.anchor()) {
+                return None;
+            }
             let partner = if line.partner { other.get(line.name.as_str()).copied() } else { None };
             Some(Named { line, terminal, partner })
         })
