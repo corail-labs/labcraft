@@ -514,10 +514,16 @@ list of diagnostics. The shape of a mark doubles its color (principle
   wire"), which is also the label of its step of undo, shown in the status bar once done. Nothing asks: Ctrl+Z puts it
   back (decision of the owner, 2026-11-29, #419).
 
-- **The ghost of an insertion**: a function taken from the palette follows the pointer as its block, outlined dashed in
-  `select.stroke`. Over a wire it can take, that wire is drawn in `select.stroke`; releasing it there inserts the node into
-  the wire (`node.add` with `into`, one step of undo), and the required inputs it leaves unwired are drawn as holes.
-  Elsewhere, a free node.
+- **The ghost of an insertion**: a function taken from the palette follows the pointer as its block, translucent and
+  outlined dashed in `select.stroke`, centred under the pointer and its corner on the grid of 8 of the frame under it;
+  the node falls where the ghost is, fixed there (`node.add` with `at`), over a wire too. Until the IDE has the block,
+  the ghost is a dashed box with the name of the function. It has the form the node will have once dropped: compact, or
+  standard when the IDE preference shows every node in standard view (3). Over a wire it can take, that wire is drawn
+  in `select.stroke`, the two terminals the insertion uses, the input that receives the wire and the output that carries
+  it on, are each ringed in `select.stroke`, a thin solid line close around the terminal, and the required inputs it
+  leaves unwired are holes (4), the pill `?` dashed in `select.stroke` where the block puts a constant of that input;
+  releasing it there inserts the node into the wire (`node.add` with `into`, one step of undo). Its name is in its
+  tooltip, or under the block when it has no icon.
 - **A frame that would take a drag** (2.4, "Moving nodes into another frame"): while nodes dragged have the pointer
   over a frame other than their own, its outline is drawn in `select.stroke`, 3 outside it and down to the band of its structure, which it leaves
   free (5), and the nodes are previewed where the drop puts them. A frame that refuses them is outlined in `mark.invalid`, dashed, and the reason sits beside

@@ -3,14 +3,14 @@
 //! comes from and sends the commands of the block (commands.md 9.4). One more field of the drawing, no command of its
 //! own (decision of the owner, 2026-11-19).
 
-use labcraft_check::{Checked, CheckedFile};
+use labcraft_check::{Checked, CheckedFile, Meaning, PrimitiveLibrary};
 use labcraft_format::block::{Colours, least_sizes};
 use labcraft_graph::{BandPlace, BlockSide, Decl, Outline, OutlineKind, Rgb, TerminalsKind};
 use labcraft_types::{Interner, Name};
 
 use crate::block::Block;
 use crate::graph::{Builder, Kind};
-use crate::shape::Drawing;
+use crate::shape::{Drawing, Paint, Shape};
 use crate::{DiagramLimits, PLACE_PITCH, ViewState, extent, shift};
 
 /// The block of a function, alone.
@@ -103,24 +103,7 @@ pub(crate) fn of(
     }
     let graph = Builder::new(checked, file, names).appearing(appearance).own_block(name, id);
     let view = ViewState { appearance: appearance.clone(), ..ViewState::default() };
-    let mut drawing = crate::drawing(&graph, names, &view, Some(&checked.types));
-    // The frame around it is not the block's.
-    drawing.loose.clear();
-    drawing.bodies.clear();
-    drawing.warnings.clear();
-    // Nor values: a call that no run reaches.
-    drawing.trace = crate::values::TracePlan::default();
-    let (mut left, mut top, mut right, mut bottom) = (i64::MAX, i64::MAX, i64::MIN, i64::MIN);
-    for shape in drawing.groups.iter().flat_map(|group| group.shapes.iter()) {
-        let (x0, y0, x1, y1) = extent(shape);
-        (left, top, right, bottom) = (left.min(x0), top.min(y0), right.max(x1), bottom.max(y1));
-    }
-    if left > right {
-        return None;
-    }
-    shift(&mut drawing, PLACE_PITCH - left, PLACE_PITCH - top);
-    drawing.width = right - left + 2 * PLACE_PITCH;
-    drawing.height = bottom - top + 2 * PLACE_PITCH;
+    let drawing = drawn_alone(&graph, names, &view, checked)?;
     let placed = drawing.placed.first()?;
     let places = |length: i64| u32::try_from(length / PLACE_PITCH - 1).unwrap_or(0);
     let (top_places, left_places) = (places(placed.width), places(placed.height));
@@ -155,6 +138,175 @@ pub(crate) fn of(
     let folder = file.shown.rsplit_once('/').map_or("", |(folder, _)| folder);
     let manifest = labcraft_check::manifest::shown(folder);
     Some(OwnBlock { drawing, library: band.unwrap_or_default(), fixed, manifest, top: top_places, left: left_places, least, written, mask })
+}
+
+/// A graph of one node drawn alone: no frame around it, no values, a margin of one place around what it draws; none when
+/// it draws nothing.
+fn drawn_alone(graph: &crate::graph::Graph<'_>, names: &Interner, view: &ViewState, checked: &Checked) -> Option<Drawing> {
+    let mut drawing = crate::drawing(graph, names, view, Some(&checked.types));
+    // The frame around it is not the block's.
+    drawing.loose.clear();
+    drawing.bodies.clear();
+    drawing.warnings.clear();
+    // Nor values: a call that no run reaches.
+    drawing.trace = crate::values::TracePlan::default();
+    let (mut left, mut top, mut right, mut bottom) = (i64::MAX, i64::MAX, i64::MIN, i64::MIN);
+    for shape in drawing.groups.iter().flat_map(|group| group.shapes.iter()) {
+        let (x0, y0, x1, y1) = extent(shape);
+        (left, top, right, bottom) = (left.min(x0), top.min(y0), right.max(x1), bottom.max(y1));
+    }
+    if left > right {
+        return None;
+    }
+    shift(&mut drawing, PLACE_PITCH - left, PLACE_PITCH - top);
+    drawing.width = right - left + 2 * PLACE_PITCH;
+    drawing.height = bottom - top + 2 * PLACE_PITCH;
+    Some(drawing)
+}
+
+/// One call drawn alone for the ghost of a function dragged from the palette (notation 2.5), and what going into a wire
+/// changes of it: what `functions.block` gives (commands.md 6.1).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct CallBlock {
+    /// The call alone, as it falls on the empty canvas: [`Drawing::placed`] holds it alone.
+    pub drawing: Drawing,
+    /// For each parameter of its signature, in order, its terminal by its index in [`Drawing::ports`], in this drawing and
+    /// in each of `into`; none for a parameter that no wire reaches (a unit, a kind).
+    pub inputs: Vec<Option<usize>>,
+    /// For each output, in order, its terminal.
+    pub outputs: Vec<usize>,
+    /// For each parameter, the call once a wire goes into it (`node.add` with `into`); none for a parameter that cannot
+    /// take the wire: a variadic one, one that takes only a literal.
+    pub into: Vec<Option<Insertion>>,
+}
+
+/// A call once a wire goes into one of its inputs: the required inputs it leaves unwired are holes (notation 2.5, 4).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct Insertion {
+    /// The call, its holes apart.
+    pub drawing: Drawing,
+    /// The holes, each the pill `?` where a constant of its input would sit, as the block places one (3.2), its outline
+    /// dashed in `select.stroke` and its `?` too, in the coordinates of `drawing`.
+    pub holes: Vec<Shape>,
+}
+
+/// The token of the holes that an insertion leaves (notation 2.5).
+const HOLE_TOKEN: &str = "select.stroke";
+
+/// The holes of `drawing`, taken out of it, dashed in [`HOLE_TOKEN`]. They are the pills of the inputs that [`call`]
+/// gives the constant `?`, the only `?` of a call alone: each pill is the one that holds such a `?`.
+fn take_holes(drawing: &mut Drawing) -> Vec<Shape> {
+    let is_mark =
+        |shape: &Shape| matches!(shape, Shape::Text { runs, .. } if matches!(runs.as_slice(), [run] if run.text == "?" && run.token == "pill.text"));
+    let mut holes = Vec::new();
+    for group in &mut drawing.groups {
+        let marks: Vec<(i64, i64)> = group
+            .shapes
+            .iter()
+            .filter_map(|shape| match shape {
+                Shape::Text { x, y, .. } if is_mark(shape) => Some((*x, *y)),
+                _ => None,
+            })
+            .collect();
+        if marks.is_empty() {
+            continue;
+        }
+        let is_pill = |shape: &Shape| match shape {
+            Shape::Rect { x, y, width, height, paint, .. } => {
+                paint.fill_token() == Some("pill.fill")
+                    && marks.iter().any(|&(tx, ty)| (*x..=*x + *width).contains(&tx) && (*y..=*y + *height).contains(&ty))
+            }
+            _ => false,
+        };
+        let (taken, kept): (Vec<Shape>, Vec<Shape>) =
+            std::mem::take(&mut group.shapes).into_iter().partition(|shape| is_mark(shape) || is_pill(shape));
+        group.shapes = kept;
+        holes.extend(taken.into_iter().map(|shape| match shape {
+            Shape::Rect { x, y, width, height, radius, paint } => {
+                Shape::Rect { x, y, width, height, radius, paint: Paint::both("pill.fill", HOLE_TOKEN, paint.width).dashed() }
+            }
+            Shape::Text { x, y, size, width, mut runs, detail, ground } => {
+                runs.iter_mut().for_each(|run| run.token = HOLE_TOKEN);
+                Shape::Text { x, y, size, width, runs, detail, ground }
+            }
+            other => other,
+        }));
+    }
+    holes
+}
+
+/// One call of `call`, a function of the check or a primitive named as `node.add` names it (`core.add`, `visa.write`,
+/// `settle`), alone, as a function of `file` draws it once added, in `view` (the view of a node, the reader's
+/// appearance): the ghost of a function dragged from the palette (notation 2.5). None for a name that is neither, a type,
+/// or a call with more terminals than [`crate::draw`] draws (`LC7002`).
+pub(crate) fn call(
+    checked: &Checked,
+    file: &CheckedFile,
+    names: &Interner,
+    call: &str,
+    view: &ViewState,
+    limits: &DiagramLimits,
+) -> Option<CallBlock> {
+    let statement = match &file.file.decl {
+        Decl::Function(function) => function.id,
+        Decl::Extern(external) => external.id,
+        Decl::Type(ty) => ty.id,
+    };
+    let (library, short) = call.rsplit_once('.').unwrap_or(("", call));
+    // A primitive is not always written in the files checked: its name is interned for this drawing alone.
+    let mut names = names.clone();
+    let name = names.intern(short);
+    let callee = match PrimitiveLibrary::from_name(library).filter(|primitive| !checked.replaces(*primitive)) {
+        Some(primitive) => Meaning::Primitive { library: primitive, name },
+        None => {
+            let index = checked.libraries.iter().position(|declared| declared.name == library)?;
+            Meaning::Function { library: u32::try_from(index).ok()?, name }
+        }
+    };
+    let (mut graph, wires, params) = Builder::new(checked, file, &names).appearing(&view.appearance).call_alone(callee, statement)?;
+    let terminals = graph.nodes.first().map_or(0, |node| (node.inputs.len() + node.outputs.len()) as u64);
+    if terminals > limits.max_nodes.saturating_mul(5) {
+        return None;
+    }
+    let drawing = drawn_alone(&graph, &names, view, checked)?;
+    // The terminals of the node, in the order of its inputs, then of its outputs.
+    let of_node = |input: bool| {
+        drawing.ports.iter().enumerate().filter(move |(_, port)| port.placed == Some(0) && port.input == input && !port.order).map(|(at, _)| at)
+    };
+    let mut inputs = vec![None; params];
+    for (&param, port) in wires.iter().zip(of_node(true)) {
+        if let Some(slot) = inputs.get_mut(param) {
+            *slot = Some(port);
+        }
+    }
+    let outputs = of_node(false).collect();
+    // An input that a wire can reach: no constant (the template of `string.format` has its empty one), not a value of a
+    // variadic parameter, not one that takes only a literal. One that has no default either is `Holds::Missing` once the
+    // node is added: a hole.
+    let takes = |terminal: &crate::graph::Terminal| {
+        terminal.constant.is_none() && terminal.place.is_none() && !matches!(terminal.expects, crate::graph::Expects::Never(_))
+    };
+    let inputs_of = graph.nodes.first().map(|node| node.inputs.clone()).unwrap_or_default();
+    let mut into = vec![None; params];
+    for (wired, &param) in wires.iter().enumerate() {
+        if !inputs_of.get(wired).is_some_and(takes) {
+            continue;
+        }
+        // The other inputs that nothing reaches hold `?`, which the block places as it places a constant (3.2).
+        if let Some(node) = graph.nodes.first_mut() {
+            for (at, (terminal, before)) in node.inputs.iter_mut().zip(&inputs_of).enumerate() {
+                let hole = at != wired && takes(before) && before.default.is_none();
+                terminal.constant = if hole { Some("?".to_owned()) } else { before.constant.clone() };
+            }
+        }
+        if let (Some(mut drawing), Some(slot)) = (drawn_alone(&graph, &names, view, checked), into.get_mut(param)) {
+            let holes = take_holes(&mut drawing);
+            *slot = Some(Insertion { drawing, holes });
+        }
+    }
+    Some(CallBlock { drawing, inputs, outputs, into })
 }
 
 /// The places that the left and right sides need for the terminals that no line places: a block grows down to hold

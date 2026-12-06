@@ -2,10 +2,10 @@
 //! (2.5): the canvas says where the node falls and what wire it comes with; the host shows the list and makes the
 //! commands (`node.add`, `constant.add`, `wire.connect` in one `commands.batch`).
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use egui::Pos2;
-use labcraft_diagram::{Drawing, Holds};
+use labcraft_diagram::{CallBlock, Drawing, Holds};
 
 use crate::insertion::{Catalog, Wanted};
 use crate::{Canvas, Shown, select, wiring};
@@ -46,6 +46,16 @@ pub struct Quick {
 pub struct Dragged {
     pub catalog: Arc<Catalog>,
     pub entry: usize,
+    /// Its block, as `functions.block` draws it, once the host has its reply: the ghost is a dashed box until then, and
+    /// stays one when the reply gives no block. The frame never waits for it (architecture 12.7).
+    pub block: Arc<OnceLock<CallBlock>>,
+}
+
+impl Dragged {
+    /// The entry dragged, its block not there yet.
+    pub fn new(catalog: Arc<Catalog>, entry: usize) -> Dragged {
+        Dragged { catalog, entry, block: Arc::new(OnceLock::new()) }
+    }
 }
 
 /// The grid of a gesture (notation 2.4).

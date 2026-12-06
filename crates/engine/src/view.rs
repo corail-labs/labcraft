@@ -622,6 +622,85 @@ pub fn set_standard_view(session: &mut Session, params: &Params) -> Result<Value
     Ok(json!({ "before": before }))
 }
 
+/// `functions.block` (commands.md 6.1): one call of the function or the primitive `name`, alone, as the function of
+/// `file` in the folder open draws it once `node.add` adds it there, in the view of a node that the settings give
+/// (compact, or standard with `view.standard_everywhere`) and the values of the notation in force, and what going into
+/// a wire changes of it: `{ "block": … }`, a [`labcraft_diagram::CallBlock`], or `null` for a name that gives no block
+/// (a type, a name that is not there). A library that the folder does not use yet (a shipped one, one of `--lib-path`)
+/// is found as `node.add` finds it, which adds its `use`. No folder open, or a file that it does not hold, is
+/// `params.invalid`.
+pub fn function_block(session: &mut Session, params: &Params) -> Result<Value, CommandError> {
+    let name = params.text("name")?.to_owned();
+    let file = params.text("file")?.to_owned();
+    read_again_if_stale(session);
+    let (state, style) = session.view.state_of(&file);
+    let Some(loaded) = session.view.loaded.clone() else {
+        return Err(CommandError::of("params.invalid", "file", format!("`{file}`: no folder is open, `view.open` opens one")));
+    };
+    let index = drawings::files_of(loaded.checked.as_ref()).get(file.as_str()).copied();
+    let (Some(checked), Some(index)) = (loaded.checked.as_ref(), index) else {
+        return Err(CommandError::of("params.invalid", "file", format!("`{file}` is no file of the folder open")));
+    };
+    let library = name.rsplit_once('.').map_or("", |(library, _)| library);
+    let known = library.is_empty()
+        || checked.libraries.iter().any(|declared| declared.name == library)
+        || labcraft_check::PrimitiveLibrary::from_name(library).is_some();
+    let block = if known {
+        call_drawn(checked, index, &loaded.names, &name, &state, &style)?
+    } else {
+        match using(session, library) {
+            Some((checked, names)) => call_drawn(&checked, 0, &names, &name, &state, &style)?,
+            None => None,
+        }
+    };
+    Ok(json!({ "block": block }))
+}
+
+/// A check of one file that uses `library`, with the libraries of the session (`--lib-path`, then the shipped ones):
+/// where a call of a library that the folder does not use yet is drawn, as `node.add` would write it with its `use`. None
+/// when the check holds no such library.
+fn using(session: &Session, library: &str) -> Option<(labcraft_check::Checked, labcraft_types::Interner)> {
+    use labcraft_check::{Content, LibrarySource, Origin, SourceFile};
+    let text = format!("labcraft 1\n\nuse {library}\n\nfn ghost() -> () {{}}\n");
+    let mut root = LibrarySource::new(String::new(), String::new(), Origin::Project);
+    root.files.push(SourceFile { shown: "ghost.lcf".to_owned(), content: Content::Bytes(std::borrow::Cow::Owned(text.into_bytes())) });
+    let in_the_walk = std::collections::HashSet::new();
+    let host = crate::folders::Host {
+        ws: &*session.ws,
+        shipped: &session.config.shipped,
+        lib_paths: &session.config.lib_paths,
+        in_the_walk: &in_the_walk,
+        current: Some(&session.root),
+        limits: &session.config.limits,
+        seen: None,
+        hashes: None,
+    };
+    let mut names = session.config.shipped.names();
+    let work = || labcraft_check::check(root, &host, &mut names, &session.config.limits);
+    let checked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).ok()?;
+    checked.libraries.iter().any(|declared| declared.name == library).then_some((checked, names))
+}
+
+/// [`labcraft_diagram::call_block`] in `checked.files[file]`, as JSON; none when it gives no block. A bug of the tool
+/// there is an `internal` error of the command, never the session stopped.
+fn call_drawn(
+    checked: &labcraft_check::Checked,
+    file: usize,
+    names: &labcraft_types::Interner,
+    name: &str,
+    state: &ViewState,
+    style: &Arc<Style>,
+) -> Result<Option<Value>, CommandError> {
+    let work = || style::scope(style, || labcraft_diagram::call_block(checked, file, names, name, state, &DiagramLimits::default()));
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)) {
+        Ok(Some(block)) => {
+            serde_json::to_value(&block).map(Some).map_err(|error| CommandError::internal(format!("the block does not write as JSON: {error}")))
+        }
+        Ok(None) => Ok(None),
+        Err(_) => Err(CommandError::internal(format!("internal error, which is a bug of the tool: {}", crate::panics::last_panic()))),
+    }
+}
+
 /// The settings changed, or were read: published, and the windows drawn again when what they draw changed.
 pub(crate) fn settings_changed(session: &mut Session) {
     let values = session.settings.drawn().values();

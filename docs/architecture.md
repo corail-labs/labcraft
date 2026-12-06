@@ -2121,12 +2121,17 @@ pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gestur
   back; Tab then goes through the terminals that take the wire, and Enter wires it. Each terminal of a node is an
   element of the tree of AccessKit.
 - **As step 4a writes them.** `Intent::QuickInsert(Quick)`: where the node falls, in units of the frame of the function
-  (none for a node that goes into a wire, placed automatically), where the list opens, and its `Source`: nothing, a
+  (none for a node that quick insertion puts into a wire, placed automatically), where the list opens, and its `Source`: nothing, a
   terminal (a wire dropped on the empty canvas, or Space on the terminal in focus or while a wire is drawn from the
   keyboard), the one node selected (autopatch, its first output) or the wire selected (`into`). `Canvas::quick_insert`
   works it out for Space, which is a key of the host. `Intent::Drop { call, at, into }`: a function dragged from the
-  panel `Palette` (an egui drag and drop, its payload `Dragged`), its ghost on the grid and the wire it would go into
-  shown in `select.stroke`, under the setting "inserting into a wire" (`Shown::into_wire`). `insertion.rs` is the
+  panel `Palette` (an egui drag and drop, its payload `Dragged`), the wire it would go into shown in `select.stroke`,
+  under the setting "inserting into a wire" (`Shown::into_wire`); the node falls where its ghost is, `at` always, with
+  `into` over a wire (`node.add` takes both). The ghost is the block that `functions.block` draws (commands.md 6.1):
+  the IDE asks for it when the drag starts, in the file shown, and puts the reply in `Dragged::block`, a cell that the
+  canvas reads at each frame without waiting for it (12.7), a dashed box until it is there; over a wire, the canvas
+  draws the block that the reply gives for the input that takes the wire, its holes placed by `diagram` as it places a
+  constant, and rings the terminals of the insertion (`editor/src/ghost.rs`). `insertion.rs` is the
   catalog of quick insertion, read from the inputs and outputs that `functions.list` gives as data
   (`labcraft_types::listing`, commands.md 6.1; no signature text is read again): the type of each input and output,
   the type variables and the inputs that take only a literal, the filter of a wire by the rule of fit

@@ -462,6 +462,7 @@ impl Session {
             "text.discard" => crate::text::discard(self, params),
             "project.describe" => project::describe(self),
             "functions.list" => functions::list(self, params),
+            "functions.block" => crate::view::function_block(self, params),
             "simulation.describe" => simulations::describe(self, params),
             "diagram.svg" => crate::drawings::svg_command(self, params),
             "view.open" => crate::view::open(self, params),

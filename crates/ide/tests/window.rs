@@ -1377,7 +1377,7 @@ layout {"
 }
 
 /// A function of the panel `Palette` dragged onto the canvas: on the empty canvas, a node fixed where it falls; onto a
-/// wire that it can take, the node goes into the wire (notation 2.5).
+/// wire that it can take, the node goes into the wire, fixed where it falls too (notation 2.5).
 #[test]
 fn a_function_dragged_from_the_palette_is_added_where_it_falls_or_into_a_wire() {
     let mut harness = harness(fake());
@@ -1402,7 +1402,17 @@ fn a_function_dragged_from_the_palette_is_added_where_it_falls_or_into_a_wire() 
     let start = row(&harness);
     drag_from(&mut harness, start, from + (to - from) / 2.0);
     let wired = MAIN.replace("    y = core.add(a, 1.0)\n", "    abs = core.abs(a)\n    y = core.add(abs, 1.0)\n");
-    assert_eq!(text_of(&harness, "/p/main.lcf"), wired);
+    // Into the wire, and fixed where it fell, as its ghost showed it (`node.add` with `into` and `at`).
+    let text = text_of(&harness, "/p/main.lcf");
+    assert!(
+        text.starts_with(&wired)
+            && text.contains(
+                "
+layout {
+    node abs at ("
+            ),
+        "{text}"
+    );
     undo(&mut harness);
     let start = row(&harness);
     drag_from(&mut harness, start, from + egui::vec2(40.0, 200.0));
@@ -3463,4 +3473,163 @@ fn the_operator_window_runs_the_test_from_its_panel() {
     steps(&mut harness, 6);
     assert!(harness.query_by_label_contains("soak: operator").is_none());
     assert_eq!(harness.state().host.session.borrow().view().opened, tabs);
+}
+
+/// A function of a library of the project, with an icon, for the ghost of a drag from the palette.
+const CELL: &str = "labcraft 1\n\nuse core\n\n/// Scales a reading.\nfn cell(x: f64, gain: f64 = 1) -> (y: f64) {\n    y = core.mul(x, gain)\n}\n\nterminals {\n    top 3\n    left 3\n}\n\nicon 32 {\n    path \"M6 26l20 -20\" width 2\n    path \"M6 6l20 20\" width 2\n}\n";
+
+/// The row of `call` in `Palette`, searched for there.
+fn palette_row(harness: &mut Harness<'_, State>, call: &str) -> egui::Pos2 {
+    use egui_kittest::kittest::NodeT as _;
+    let field = |harness: &Harness<'_, State>| {
+        harness
+            .query_all_by_role(egui::accesskit::Role::TextInput)
+            .find(|node| {
+                // Its placeholder while empty, what was searched before otherwise.
+                let found = node.accesskit_node();
+                found.placeholder() == Some("Search a function") || matches!(found.value().as_deref(), Some("core.add" | "lab.cell"))
+            })
+            .map(|node| node.rect().center())
+            .unwrap_or_else(|| panic!("no search in `Palette`"))
+    };
+    // `Palette` shares its dock with other panels: its tab shows it.
+    let shown = harness.query_all_by_role(egui::accesskit::Role::TextInput).any(|node| {
+        let found = node.accesskit_node();
+        found.placeholder() == Some("Search a function") || matches!(found.value().as_deref(), Some("core.add" | "lab.cell"))
+    });
+    if !shown {
+        let tab = harness.query_all_by_label("Palette").last().map(|node| node.rect().center()).unwrap_or_else(|| panic!("no `Palette`"));
+        click_at(harness, tab, egui::Modifiers::NONE);
+    }
+    // What an earlier search typed goes: the field selected all, then typed over.
+    let at = field(harness);
+    click_at(harness, at, egui::Modifiers::NONE);
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, Key::A);
+    steps(harness, 1);
+    harness.input_mut().events.push(egui::Event::Text(call.to_owned()));
+    steps(harness, 3);
+    harness.get_by_label(call).rect().center()
+}
+
+/// The pointer pressed on `from` and moved to `to`, the button still down: a drag from the palette under way.
+fn drag_to(harness: &mut Harness<'_, State>, from: egui::Pos2, to: egui::Pos2) {
+    let button = egui::Event::PointerButton { pos: from, button: egui::PointerButton::Primary, pressed: true, modifiers: egui::Modifiers::NONE };
+    for events in [
+        vec![egui::Event::PointerMoved(from), button],
+        vec![egui::Event::PointerMoved(from + egui::vec2(8.0, 0.0))],
+        vec![egui::Event::PointerMoved(from + (to - from) / 2.0)],
+        vec![egui::Event::PointerMoved(to)],
+    ] {
+        harness.input_mut().events.extend(events);
+        steps(harness, 1);
+    }
+    steps(harness, 3);
+}
+
+fn release_at(harness: &mut Harness<'_, State>, at: egui::Pos2) {
+    let button = egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::NONE };
+    harness.input_mut().events.extend([egui::Event::PointerMoved(at), button]);
+    steps(harness, 4);
+}
+
+/// A drag from `Palette` asks the session for the block of the function once (`functions.block`), in the file shown, and
+/// the ghost is that block; dropped on a wire that takes it, the node goes into the wire where the ghost showed it
+/// (`node.add` with `into` and `at`, notation 2.5): the node drawn after the drop has the box of the ghost. With
+/// `LABCRAFT_IDE_SHOT`, the ghost of a primitive and of a function with an icon, alone and over a wire, and in standard view.
+#[test]
+fn a_drag_from_the_palette_asks_for_the_block_once_and_drops_into_a_wire() {
+    let mut harness = harness(fake_with(&[("/p/lab/cell.lcf", CELL)]));
+    let (on_a, _) = canvas_element(&harness, "a, core.mul");
+    let (on_y, _) = canvas_element(&harness, "y, core.add");
+    let added = |harness: &Harness<'_, State>| harness.state().host.sent.borrow().iter().filter(|(id, _)| id == "node.add").count();
+    // Alone, below the nodes.
+    let below = egui::pos2((on_a.x + on_y.x) / 2.0, on_a.y.max(on_y.y) + 120.0);
+    for (call, name) in [("core.add", "ghost-core-add"), ("lab.cell", "ghost-lab-cell")] {
+        let row = palette_row(&mut harness, call);
+        drag_to(&mut harness, row, below);
+        shot(&mut harness, name);
+        let asked: Vec<Value> = harness
+            .state()
+            .host
+            .sent
+            .borrow()
+            .iter()
+            .filter(|(id, params)| id == "functions.block" && params["name"] == json!(call))
+            .map(|(_, params)| params.clone())
+            .collect();
+        assert_eq!(asked, [json!({ "name": call, "file": "main.lcf" })], "`{call}` asked once for the drag, in the file shown");
+        // The reply reads as the block the canvas draws: nothing swallows an error here.
+        let reply = harness.state().host.session.borrow_mut().execute("functions.block", &asked[0]).unwrap();
+        let block: labcraft_diagram::CallBlock = serde_json::from_value(reply["block"].clone()).unwrap();
+        assert_eq!(block.drawing.placed.len(), 1);
+        // Released over the palette: nothing is added.
+        let before = added(&harness);
+        release_at(&mut harness, row);
+        assert_eq!(added(&harness), before, "released over the palette, `{call}` adds nothing");
+    }
+    // Over the wire from `a` to `y`: a point on its way, between the two nodes, at the height of `a`.
+    let row = palette_row(&mut harness, "core.add");
+    let on_wire = egui::pos2((on_a.x + on_y.x) / 2.0, on_a.y);
+    drag_to(&mut harness, row, on_wire);
+    shot(&mut harness, "ghost-over-wire");
+    release_at(&mut harness, on_wire);
+    let sent = harness.state().host.sent.borrow().clone();
+    let params = sent.iter().rev().find(|(id, _)| id == "node.add").map(|(_, params)| params.clone()).unwrap();
+    assert!(params["into"].as_str().is_some_and(|into| into.starts_with("a ->")), "{params}");
+    let at = params["at"].as_array().map(|at| at.iter().filter_map(Value::as_i64).collect::<Vec<_>>()).unwrap();
+    assert_eq!(at.len(), 2, "{params}");
+    // The node drawn after the drop has the box of the ghost: its corner at `at` from the origin of the body of the
+    // function, the size of the block of `functions.block`.
+    let block = harness.state().host.session.borrow_mut().execute("functions.block", &json!({ "name": "core.add", "file": "main.lcf" })).unwrap();
+    let block: labcraft_diagram::CallBlock = serde_json::from_value(block["block"].clone()).unwrap();
+    let ghost = &block.drawing.placed[0];
+    let drawing = harness.state().host.session.borrow().view().main.drawing.clone().unwrap();
+    let origin = drawing.bodies[0].origin;
+    let added =
+        drawing.placed.iter().find(|placed| placed.at == Some((at[0] * 100, at[1] * 100))).unwrap_or_else(|| {
+            panic!("no node fixed at {at:?}: {:?}", drawing.placed.iter().map(|placed| (&placed.key, placed.at)).collect::<Vec<_>>())
+        });
+    assert_eq!((added.x - origin.0, added.y - origin.1), (at[0] * 100, at[1] * 100), "the node has the corner of its ghost");
+    assert_eq!((added.width, added.height), (ghost.width, ghost.height), "the node has the size of its ghost");
+    // In standard view everywhere, the ghost has the form of a standard node.
+    harness.state().host.session.borrow_mut().execute("view.set_standard_view", &json!({ "on": true })).unwrap();
+    steps(&mut harness, 4);
+    let row = palette_row(&mut harness, "lab.cell");
+    drag_to(&mut harness, row, below);
+    shot(&mut harness, "ghost-standard-view");
+    release_at(&mut harness, row);
+}
+
+/// A function whose wire `a -> b` lies in the body of a `for`.
+const LOOPED: &str = "labcraft 1\n\nuse core\n\nfn looped(xs: [f64]) -> (ys: [f64]) {\n    ys = for x in xs {\n        a = core.mul(x, 2.0)\n        b = core.abs(a)\n        collect b\n    }\n}\n";
+
+/// Dropped on a wire in the body of a `for`, a function goes into it, fixed where its ghost was: `at` in the units of
+/// the frame of that wire, which the drop is in, and no `inside` with `into` (commands.md 9.2).
+#[test]
+fn a_function_dropped_on_a_wire_inside_a_for_goes_into_it_where_its_ghost_was() {
+    let mut harness = harness(fake_with(&[("/p/looped.lcf", LOOPED)]));
+    run_in_palette(&mut harness, "view.show_function {\"function\": \"looped\"}");
+    let (on_a, _) = canvas_element(&harness, "a, core.mul");
+    let (on_b, _) = canvas_element(&harness, "b, core.abs");
+    let row = palette_row(&mut harness, "core.add");
+    let on_wire = egui::pos2((on_a.x + on_b.x) / 2.0, on_a.y);
+    drag_to(&mut harness, row, on_wire);
+    release_at(&mut harness, on_wire);
+    let sent = harness.state().host.sent.borrow().clone();
+    let params = sent.iter().rev().find(|(id, _)| id == "node.add").map(|(_, params)| params.clone()).unwrap();
+    assert!(params["into"].as_str().is_some_and(|into| into.starts_with("a ->")), "{params}");
+    assert!(params.get("inside").is_none() && params.get("arm").is_none(), "{params}");
+    let text = text_of(&harness, "/p/looped.lcf");
+    assert!(text.contains("core.add(a"), "inserted: {text}");
+    let at = params["at"].as_array().map(|at| at.iter().filter_map(Value::as_i64).collect::<Vec<_>>()).unwrap();
+    // Fixed where its ghost was: at `at` from the origin of the body of the `for`, its frame, once drawn again.
+    harness.state().host.session.borrow_mut().execute("view.show_function", &json!({ "function": "looped" })).unwrap();
+    steps(&mut harness, 4);
+    let drawing = harness.state().host.session.borrow().view().main.drawing.clone().unwrap();
+    let added = drawing.placed.iter().find(|placed| placed.at == Some((at[0] * 100, at[1] * 100))).unwrap_or_else(|| {
+        panic!("{at:?} {:?}", drawing.placed.iter().map(|placed| (&placed.key, placed.at, placed.x, placed.y, placed.body)).collect::<Vec<_>>())
+    });
+    let origin = drawing.bodies[added.body].origin;
+    assert!(drawing.bodies[added.body].owner.is_some(), "in the body of the `for`");
+    assert_eq!((added.x - origin.0, added.y - origin.1), (at[0] * 100, at[1] * 100), "the node has the corner of its ghost");
 }

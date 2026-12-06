@@ -298,11 +298,35 @@ fn fill_and_stroke(paint: &Paint, theme: Theme, step: f32) -> (Color32, Stroke) 
     (fill, stroke)
 }
 
-/// The outline of a rectangle dashed, as the SVG dashes it (`stroke-dasharray: 3 2`): a value of a trace that no longer
-/// matches its files (notation 6.1).
-fn dashed_outline(rect: Rect, stroke: Stroke, step: f32, out: &mut Vec<Painted2>) {
-    let corners = [rect.left_top(), rect.right_top(), rect.right_bottom(), rect.left_bottom(), rect.left_top()];
-    Painted2::dashed_line_many(&corners, stroke, 3.0 * step, 2.0 * step, out);
+/// The outline of a rectangle dashed, its corners rounded by `radius`, as the SVG dashes it (`stroke-dasharray: 3 2`): a
+/// value of a trace that no longer matches its files (notation 6.1), the pill of a hole to come (2.5).
+fn dashed_outline(rect: Rect, radius: f32, stroke: Stroke, step: f32, out: &mut Vec<Painted2>) {
+    let radius = radius.clamp(0.0, rect.width().min(rect.height()) / 2.0);
+    let points: Vec<Pos2> = if radius <= 0.0 {
+        vec![rect.left_top(), rect.right_top(), rect.right_bottom(), rect.left_bottom(), rect.left_top()]
+    } else {
+        // A quarter of a circle at each corner, clockwise from the top right, in steps of 15 degrees.
+        let inset = |corner: Pos2, x: f32, y: f32| corner + Vec2::new(x, y) * radius;
+        let centres = [
+            inset(rect.right_top(), -1.0, 1.0),
+            inset(rect.right_bottom(), -1.0, -1.0),
+            inset(rect.left_bottom(), 1.0, -1.0),
+            inset(rect.left_top(), 1.0, 1.0),
+        ];
+        let mut points: Vec<Pos2> = centres
+            .iter()
+            .enumerate()
+            .flat_map(|(quarter, &centre)| {
+                (0..=6).map(move |step| {
+                    let angle = (quarter as f32 - 1.0 + step as f32 / 6.0) * std::f32::consts::FRAC_PI_2;
+                    centre + Vec2::new(angle.cos(), angle.sin()) * radius
+                })
+            })
+            .collect();
+        points.extend(points.first().copied());
+        points
+    };
+    Painted2::dashed_line_many(&points, stroke, 3.0 * step, 2.0 * step, out);
 }
 
 /// The shapes of epaint for a shape that is not a text or an icon, as the SVG draws it (`diagram::svg`).
@@ -314,7 +338,7 @@ fn geometry(shape: &Shape, theme: Theme, step: f32) -> Vec<Painted2> {
             if paint.dashed {
                 let mut out =
                     vec![Painted2::Rect(RectShape::new(rect, CornerRadius::from(length(*radius, step)), fill, Stroke::NONE, StrokeKind::Middle))];
-                dashed_outline(rect, stroke, step, &mut out);
+                dashed_outline(rect, length(*radius, step), stroke, step, &mut out);
                 return out;
             }
             vec![Painted2::Rect(RectShape::new(rect, CornerRadius::from(length(*radius, step)), fill, stroke, StrokeKind::Middle))]
