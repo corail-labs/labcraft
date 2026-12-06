@@ -335,7 +335,7 @@ fn sizes(
     let sizer = Sizer::new(view.standard_everywhere);
     let bands = bands(graph);
     // Each icon once in the drawing, however many calls show it.
-    let mut icons: HashMap<(*const labcraft_graph::Icon, Token), usize> = HashMap::new();
+    let mut icons: HashMap<(*const labcraft_graph::Icon, Token), size::ShownIcon> = HashMap::new();
     let mut sized: Vec<size::Sized> = graph
         .nodes
         .iter()
@@ -352,8 +352,10 @@ fn sizes(
                     found.map(|(icon, names)| {
                         let ink = block.as_ref().map_or("node.title", |block| colour::Inks::of(&block.colours).ink);
                         *icons.entry((std::ptr::from_ref(icon), ink)).or_insert_with(|| {
-                            icons_drawn.push(size::Sizer::icon(icon, names, ink));
-                            icons_drawn.len() - 1
+                            let drawn = size::Sizer::icon(icon, names, ink);
+                            let grid = drawn.grid;
+                            icons_drawn.push(drawn);
+                            (icons_drawn.len() - 1, grid)
                         })
                     })
                 }
@@ -1296,7 +1298,7 @@ pub fn extent(shape: &Shape) -> (i64, i64, i64, i64) {
             points.iter().fold((i64::MAX, i64::MAX, i64::MIN, i64::MIN), |(a, b, c, d), &(x, y)| (a.min(x), b.min(y), c.max(x), d.max(y)))
         }
         Shape::Text { x, y, size, width, .. } => (*x, y - size::line_height(*size), x + width, *y),
-        Shape::Icon { x, y, side, .. } => (*x, *y, x + side, y + side),
+        Shape::Icon { x, y, width, height, .. } => (*x, *y, x + width, y + height),
         Shape::Outline { x, y, extent: (left, top, right, bottom), .. } => (x + left, y + top, x + right, y + bottom),
         Shape::Wire { points, style } => {
             let half = style.width.max(600) / 2;
@@ -1322,7 +1324,7 @@ pub fn moved(shape: Shape, dx: i64, dy: i64) -> Shape {
             detail,
             ground: ground.map(|ground| Ground { x: ground.x + dx, y: ground.y + dy, ..ground }),
         },
-        Shape::Icon { x, y, side, icon } => Shape::Icon { x: x + dx, y: y + dy, side, icon },
+        Shape::Icon { x, y, width, height, icon } => Shape::Icon { x: x + dx, y: y + dy, width, height, icon },
         Shape::Outline { x, y, outline, extent, paint } => Shape::Outline { x: x + dx, y: y + dy, outline, extent, paint },
         Shape::Wire { points, style } => Shape::Wire { points: points.into_iter().map(|(x, y)| (x + dx, y + dy)).collect(), style },
     }

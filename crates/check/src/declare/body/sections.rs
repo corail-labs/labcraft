@@ -24,7 +24,7 @@ use crate::resolved::{Meaning, Resolved, Terminal};
 mod arguments;
 mod icon;
 
-pub use icon::{ICON_STROKE, ICON_WIDTHS, MAX_ICON_SHAPES, PathSegment, icon_refused, icon_width, path_segments};
+pub use icon::{ICON_GRIDS, ICON_STROKE, ICON_WIDTHS, MAX_ICON_SHAPES, PathSegment, icon_grid, icon_refused, icon_width, path_segments};
 #[cfg(test)]
 mod tests;
 

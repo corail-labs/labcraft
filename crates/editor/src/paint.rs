@@ -173,7 +173,7 @@ struct Text {
     ground: Option<(Rect, Color32)>,
 }
 
-/// An icon: its square, in units, and what it draws, tessellated at the step from the corner of its square.
+/// An icon: the area of its grid, in units, and what it draws, tessellated at the step from the corner of that area.
 struct Icon {
     area: Rect,
     mesh: Arc<Mesh>,
@@ -211,9 +211,10 @@ impl Painted {
                         texts.push(text);
                     }
                 }
-                Shape::Icon { x, y, side, icon } => {
+                Shape::Icon { x, y, width, height, icon } => {
                     if let Some(found) = drawing.icons.get(*icon) {
-                        let area = Rect::from_min_size(Pos2::new(*x as f32 / 100.0, *y as f32 / 100.0), Vec2::splat(*side as f32 / 100.0));
+                        let size = Vec2::new(*width as f32 / 100.0, *height as f32 / 100.0);
+                        let area = Rect::from_min_size(Pos2::new(*x as f32 / 100.0, *y as f32 / 100.0), size);
                         icons.push(icon_of(ctx, &mut tessellator, area, found, theme, step));
                     }
                 }
@@ -248,7 +249,7 @@ impl Painted {
                 painter.add(TextShape::new(origin + text.at.to_vec2() * scale, text.galley.clone(), Color32::PLACEHOLDER));
             }
         }
-        // Each icon cut to its square (spec 11.1).
+        // Each icon cut to its grid (spec 11.1).
         for icon in &self.icons {
             let corner = origin + icon.area.min.to_vec2() * zoom;
             let clipped = painter.with_clip_rect(Rect::from_min_size(corner, icon.area.size() * zoom).intersect(painter.clip_rect()));
@@ -421,7 +422,7 @@ fn text(ctx: &egui::Context, (x, y): (i64, i64), size: u32, width: i64, runs: &[
     Some(Text { at: point(x, y, step) - Vec2::new(0.0, baseline), galley, detail, ground: None })
 }
 
-/// The size of a text of an icon, at most twice its grid: a larger text shows nothing more in its square, and a text
+/// The size of a text of an icon, at most twice the larger side of its grid: a larger text shows nothing more in it, and a text
 /// of size 100,000 would take the font rasteriser seconds, or make it panic.
 const MAX_ICON_TEXT: f64 = 2.0;
 /// A filled path of more points is filled as epaint fills, convex, rather than cut into triangles one ear at a time.
@@ -434,19 +435,22 @@ const ROUND_POINTS: usize = 64;
 /// segments) costs no more mesh than before.
 const MAX_DOTS: usize = 512;
 
-/// An icon tessellated at the step, from the corner of its square: its items in the numbers of its grid, each with its
+/// An icon tessellated at the step, from the corner of its area: its items in the numbers of its grid, each with its
 /// stroke (1.5 without a `width`), ends and joins rounded (spec 11.1) by a dot of the stroke at each point of a line or a path.
 fn icon_of(ctx: &egui::Context, tessellator: &mut Tessellator, area: Rect, icon: &IconDrawing, theme: Theme, step: f32) -> Icon {
     let mut mesh = Mesh::default();
     let mut texts = Vec::new();
-    let grid: f64 = icon.grid.parse().unwrap_or(32.0);
-    let side = area.width() * step;
-    if grid.is_nan() || grid <= 0.0 || side.is_nan() || side <= 0.0 {
+    // The whole grid scaled to fit the area and centred in it, as the SVG draws its `viewBox` (spec 11.1, notation 3.2):
+    // the drawing rounded the area down to a hundredth, which the grid may not fill exactly.
+    let (across, down) = (icon.grid.0 as f32, icon.grid.1 as f32);
+    let (wide, high) = (area.width() * step, area.height() * step);
+    let k = (wide / across).min(high / down);
+    if !k.is_finite() || k <= 0.0 {
         return Icon { area, mesh: Arc::new(mesh), texts };
     }
-    let k = side / grid as f32;
+    let offset = Vec2::new(wide - across * k, high - down * k) / 2.0;
     let mut dots = 0;
-    let at = |(x, y): (f64, f64)| Pos2::new(x as f32 * k, y as f32 * k);
+    let at = |(x, y): (f64, f64)| Pos2::new(x as f32 * k, y as f32 * k) + offset;
     for item in &icon.items {
         let color = theme.color(item.token);
         let stroke = Stroke::new(item.width as f32 / 100.0 * k, color);
@@ -493,7 +497,9 @@ fn icon_of(ctx: &egui::Context, tessellator: &mut Tessellator, area: Rect, icon:
             }
             IconDrawn::Text { x, y, size } => {
                 let IconShape::Text { runs, .. } = &item.shape else { continue };
-                let points = (size.clamp(0.0, MAX_ICON_TEXT * grid) as f32) * k;
+                // At most twice the larger side of its grid.
+                let largest = f64::from(icon.grid.0.max(icon.grid.1));
+                let points = (size.clamp(0.0, MAX_ICON_TEXT * largest) as f32) * k;
                 if points.is_nan() || points <= 0.0 {
                     continue;
                 }

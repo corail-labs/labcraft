@@ -597,6 +597,8 @@ has one text:
 - **Items of `outline`** (M1): `template` or `path`, then the pieces of the `top`, `left`, `right` and `bottom`
   sides, in that order; each item on one line, a piece with one space inside its braces
   (`right terminal { path (0, -2) (8, -2) (8, 2) (0, 2) }`).
+- **The grid of `icon`**: a grid whose two sides are written alike is written with one number, `icon 32 32` becomes
+  `icon 32` (11.1); each side otherwise keeps its spelling.
 - **Items of `icon`** keep their written order: a shape is drawn over the ones before it.
 - **An empty `panel`, `layout`, `terminals` or `outline` section**, with neither an item nor a comment, is removed.
 - **Comments**: `//` and `///` are followed by at least one space, or by nothing when the comment
@@ -1626,25 +1628,31 @@ icon 32 {
 }
 ```
 
-- **Grid**: `icon 32` gives the size of the grid, 32 × 32 in v0, origin at the top left, y pointing
-  down, like the canvas. It is written `32`, as the header is written `1`.
+- **Grid**: `icon 32` gives the size of the grid, 32 × 32, origin at the top left, y pointing
+  down, like the canvas. `icon 48 32` gives a grid that is not square, its width then its height, so that an icon can
+  take the shape of the room that its block leaves it (#580). Each side is an integer from 8 to 256 *(proposed)*, written in decimal digits, as the
+  header is written `1` (`32`, not `032`; `0x20` and `32.0` do not read). A square grid is written with one number: `icon 32 32` is
+  read, and written `icon 32` (5.2). The block draws the whole grid, scaled to fit the room it has and centred (visual
+  notation 3.2).
 - **Shapes**: `rect` (two corners, optional radius), `circle` (center, radius), `line`, `path` (SVG
   path syntax: `M L H V C S Q T A Z`, absolute or relative), `text` (`at`: middle of the baseline), set in the font of the visual notation, Hack, at its `size`
   (notation 2.3), 10 when it is not written.
   The stroke is 1.5 units of the grid wide, with round ends and joins, unless `width` gives the shape its own, from
   0.25 to 8 units *(proposed; decision of the owner, 2026-11-20: wide bounds)*: a stroke outside them is a warning
   (`LC5019`), drawn at the nearest bound. Like every number of the icon, it scales with the icon (`width 4` is 2 on an
-  icon drawn 16 units wide); on a `text`, which has no stroke, it changes nothing. `fill` fills the shape. Numbers are decimals without a unit;
+  icon of a grid of 32 drawn 16 units wide); on a `text`, which has no stroke, it changes nothing. `fill` fills the shape. Numbers are decimals without a unit;
   a radius or a size is above zero. The radius of a `rect` larger than half a side is reduced to it,
   as in SVG.
-- **Leaving the grid** is a warning: what a shape draws, stroke aside, goes below 0 or above 32. A
+- **Leaving the grid** is a warning: what a shape draws, stroke aside, goes below 0, past the width of the grid
+  across or past its height down (above 32 on `icon 32`, a shape at x 50 on `icon 48 32`); a grid that is not valid
+  (`LC5008`) leaves no grid to judge them against. A
   curve or an arc counts by what it draws, not by its control points; a circle by its center and
   radius; a text by its box: as wide as its cells (notation 2.3) times 1233/2048 of its `size`,
   centered on `at`, from 1493/2048 of its `size` above the baseline (the top of the capitals) to
   483/2048 below it.
 - **Size**: at most 256 shapes, and for all the `path` strings together 4 096 segments (`M`, each line, curve or
-  arc, `Z`) and 64 KiB *(proposed)*; past any of them, `LC5008`. An icon is 32 units: more draws no more, and these bounds keep what
-  drawing it costs small, from whatever library it comes.
+  arc, `Z`) and 64 KiB *(proposed)*; past any of them, `LC5008`. A larger grid draws no more, and these bounds keep what drawing it
+  costs small, whatever its grid, from whatever library it comes.
 - **An icon that is not valid gives way to the label**: one with an `LC5008`, or past the bounds above, is not drawn
   at any call, which shows the short label instead. A library that is not checked (a `use` found in a `--lib-path` or
   shipped with LabCraft) is judged by the same rules when it is drawn, without a diagnostic.
@@ -2457,7 +2465,7 @@ corner         = "(" coordinate "," coordinate ")" [ "round" INT ] ;
 coordinate     = INT | IDENT [ ( "+" | "-" ) INT ] ;     (* w, h or a terminal, 11.4 *)
 offset         = "(" [ "-" ] INT "," [ "-" ] INT ")" ;
 
-icon_section   = "icon" INT "{" { icon_item } "}" ;
+icon_section   = "icon" INT [ INT ] "{" { icon_item } "}" ;   (* width, then height *)
 icon_item      = ( "rect" point point [ "radius" number ]
                  | "circle" point number
                  | "line" point point
@@ -2485,7 +2493,7 @@ What the grammar alone does not say:
 | R-11 | **One variadic parameter** per function; it follows all required parameters and precedes all parameters with a default value, which are wired by name only (5.4). Without a variadic parameter, a positional argument can wire a parameter with a default value. A variadic parameter takes positional arguments only. |
 | R-12 | **The `string.format` template is a literal**, written on the node; its fields and the named arguments match exactly, and a field is `{name}` or `{name:format}` (5.4). |
 | R-13 | **An external function has no body and has an output `err: error`** (4.1), with that type written as such: an alias of `error` does not do. An `extern rust` function with no output at all, which cannot fail, has none (`console.write_line`). |
-| R-14 | **An icon is valid**: grid written `32` in v0, `path` strings conforming to the SVG path syntax, numbers without a unit, a radius or a size above zero, `accent` token of the visual notation (section 8) but `select.stroke` and `node.active`, at most 256 shapes, and 4 096 segments and 64 KiB of path in all; a shape that leaves the grid gives a warning; an icon that is not valid is not drawn, its calls show the label (11.1). |
+| R-14 | **An icon is valid**: each side of its grid an integer from 8 to 256 written in decimal digits, `path` strings conforming to the SVG path syntax, numbers without a unit, a radius or a size above zero, `accent` token of the visual notation (section 8) but `select.stroke` and `node.active`, at most 256 shapes, and 4 096 segments and 64 KiB of path in all; a shape that leaves the grid gives a warning; an icon that is not valid is not drawn, its calls show the label (11.1). |
 | R-15 | **`after:` is the order input of every call** (5.3): it takes a value, a label (`after: #beep`) or a parenthesized list of values and labels (`after: (#beep, e2)`), never a literal, and only once in a call. It counts as a named argument, so a positional one cannot follow it. A variant construction has it too. No parameter is named `after`, nor an argument of a function type. |
 | R-16 | **A call alone is a statement** (`#beep: sound.beep()`, label optional): it binds none of the outputs of the node, and is meant for a function without outputs. If the function has an `err` output, the warning of 7.5 applies. A variant construction can stand alone in the same way. |
 | R-17 | **A label is unique in its function** (`#close`): it designates the node in `after:` and in the `layout` section. An `after:` sees a label of its own body or of a body around it, not one inside a sub-body or a neighboring arm, whose node may not run. |

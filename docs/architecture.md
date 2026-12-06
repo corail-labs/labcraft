@@ -1602,7 +1602,7 @@ shown, at three zooms, in `tests/harness`); 60 frames/s is measured by hand befo
   CPU time of a frame is under 5 ms at the 95th percentile while the viewport pans, about 11 ms while the zoom moves,
   and 19 ms at the longest. The galleys of the texts are kept with the meshes, laid out
   again at the end of a zoom, so that a text is never shown scaled for long, and dropped when the atlas of the fonts
-  is reset. An icon is tessellated with its group, cut to its square when painted: a text of an icon at twice its grid
+  is reset. An icon is tessellated with its group, cut to its grid when painted: a text of an icon at twice the larger side of its grid
   at most, a path at `check::MAX_PATH_SEGMENTS` segments *(proposed)*, a filled path closed for its fill and cut into
   triangles one ear at a time, as the SVG fills it, up to 512 points. The tabs are culled as the groups are.
 - **The glide** (2.1): when a new drawing comes, each node goes from its old place to its new one in about 150 ms,

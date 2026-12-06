@@ -973,8 +973,10 @@ When the function comes from another library, a **band** at the top of the block
   variant, or an argument too many for a function, which `check` refuses, still has its input, named by its position
   (`1`), so that the drawing shows where.
 - **Center** of the block, in the middle of what the band leaves: the function's icon (`icon` section,
-  spec 11.1), alone, in a square as large as all the room that the band leaves, the least of the width of the block
-  and of its height under the band (40 in a block of 40 without a band, 28 under one), with no margin of the
+  spec 11.1), alone, as large as all the room that the band leaves allows: its whole grid scaled to fit the width of
+  the block and its height under the band, and centred there, the other side rounded down to a hundredth of a unit
+  (a grid of 32 in a square of 40 in a block of 40 without a band, of 28 under one; a grid of 48 × 32 drawn 30 × 20
+  on a block of 40 × 32 under a band of 12, where a square grid would have 20 × 20, #580), with no margin of the
   notation: the margin is the author's, in the grid of the icon (decided 2026-11-20); cut to its grid, so that a shape that leaves it (`LC5009`) never covers
   the block, a terminal or a wire, each of its texts cut at 40 cells (2.3) to bound what is drawn; otherwise a
   short label: the last segment of the name (`visa.open` → `open`), in `text.label` (9), on two lines at most, each

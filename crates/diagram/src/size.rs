@@ -658,16 +658,31 @@ fn body_of(
     }
 }
 
-/// The icon of a block (notation 3.2), in the middle of what its band leaves, in all that room: the least of its width and
-/// of its height under the band, in every block; the margin is the author's, in the grid of the icon (decided
-/// 2026-11-20). Left out when no room is left.
-fn centred_icon(icon: usize, width: i64, height: i64, top: i64, shapes: &mut Vec<Shape>) {
-    let side = width.min(height - top);
-    if side > 0 {
+/// The icon of a block (notation 3.2), in the middle of what its band leaves, as large as that room allows: its whole grid
+/// scaled to fit the width of the block and its height under the band, the other side rounded down to a hundredth (#580);
+/// the margin is the author's, in the grid of the icon (decided 2026-11-20). Left out when no room is left.
+fn centred_icon((icon, (across, down)): ShownIcon, width: i64, height: i64, top: i64, shapes: &mut Vec<Shape>) {
+    let (room_width, room_height) = (i128::from(width), i128::from(height - top));
+    let (across, down) = (i128::from(across), i128::from(down));
+    // The room is wider than the grid, or as wide: the height fills it; otherwise the width does. A room or a grid of
+    // nothing draws nothing.
+    let drawn = if room_width * down >= room_height * across {
+        (room_height * across).checked_div(down).map(|drawn| (drawn, room_height))
+    } else {
+        (room_width * down).checked_div(across).map(|drawn| (room_width, drawn))
+    };
+    if let Some((drawn_width, drawn_height)) = drawn
+        && let (Ok(drawn_width), Ok(drawn_height)) = (i64::try_from(drawn_width), i64::try_from(drawn_height))
+        && drawn_width > 0
+        && drawn_height > 0
+    {
         let centre = top + (height - top) / 2;
-        shapes.push(Shape::Icon { x: width / 2 - side / 2, y: centre - side / 2, side, icon });
+        shapes.push(Shape::Icon { x: width / 2 - drawn_width / 2, y: centre - drawn_height / 2, width: drawn_width, height: drawn_height, icon });
     }
 }
+
+/// An icon that a block shows: its index in `Drawing::icons`, and the width and the height of its grid (spec 11.1).
+pub type ShownIcon = (usize, (u32, u32));
 
 /// The top of the line of the `▴` of `always`, centred 8 above the bottom of a compact node `height` high (notation 3.2).
 fn always_top(height: i64) -> i64 {
@@ -859,8 +874,8 @@ impl Sizer {
     }
 
     /// The node in its view: its band already chosen for the whole drawing (notation 3.2).
-    /// `icon`: the index in `Drawing::icons` of the icon of what it calls, when it shows one.
-    pub fn size(&self, node: &Node<'_>, band: Option<&ShownText>, icon: Option<usize>) -> Sized {
+    /// `icon`: the index in `Drawing::icons` of the icon of what it calls, and its grid, when it shows one.
+    pub fn size(&self, node: &Node<'_>, band: Option<&ShownText>, icon: Option<ShownIcon>) -> Sized {
         let standard = self.standard_everywhere || node.standard;
         let mut sized = match &node.kind {
             Kind::Constant { name, value, .. } => self.constant(name, value),
@@ -993,7 +1008,7 @@ impl Sizer {
 
     /// A compact block (notation 3.2): `node.square` wide, as tall as its places need and at least as tall as wide, the
     /// icon or the name in its centre. Neither the name nor the band makes it larger.
-    fn square(&self, node: &Node<'_>, short: &str, band: Option<&ShownText>, icon: Option<usize>, inks: &Inks) -> Sized {
+    fn square(&self, node: &Node<'_>, short: &str, band: Option<&ShownText>, icon: Option<ShownIcon>, inks: &Inks) -> Sized {
         let width = block_width();
         let places = places(node, style::square());
         let side = places.height;
@@ -1047,7 +1062,7 @@ impl Sizer {
     /// when the top side holds a terminal.
     /// A primitive of `core` is one, from its file of `libs/core` (spec A.1): its glyph in the centre, and `with_unit` and
     /// `unitless` as wide as their unit, whose width no section gives.
-    fn sectioned(&self, node: &Node<'_>, short: &str, band: Option<&ShownText>, icon: Option<usize>, block: &Block) -> Sized {
+    fn sectioned(&self, node: &Node<'_>, short: &str, band: Option<&ShownText>, icon: Option<ShownIcon>, block: &Block) -> Sized {
         let mut places = crate::block::places(block, node);
         if places.inputs.len() != node.inputs.len() || places.outputs.len() != node.outputs.len() {
             // The block of 40, in the colours of its file all the same: its icon was drawn in their ink.
@@ -1148,7 +1163,7 @@ impl Sizer {
             }
             (Some(text), _) => body_of(&inks, drawn.as_ref(), Some(&text), band_insets(node), width, height, &mut shapes),
         };
-        // The centre: the icon, scaled down to what a small block leaves, never up; else the name, cut to the width.
+        // The centre: the icon, scaled to fit what the band leaves (#580); else the name, cut to the width.
         let centre = top + (height - top) / 2;
         match (glyph, icon) {
             // The glyph of a primitive, struck through for `unitless` (notation 3.2).
@@ -1574,7 +1589,8 @@ impl Sizer {
                 IconItem { shape, drawn, width, fill: item.fill, token }
             })
             .collect();
-        let grid = text_of(icon_number(names.resolve(icon.grid), false));
+        // `check` refused an icon whose grid is not valid, which is never drawn.
+        let grid = labcraft_check::icon_grid(icon, names).unwrap_or((32, 32));
         IconDrawing { grid, items }
     }
 }
@@ -1591,9 +1607,9 @@ fn accent(path: &labcraft_graph::Path, names: &Interner) -> Option<Token> {
 }
 
 /// The decimals of a number of an icon, those of every number of the SVG (cli.md 7.2): a hundredth of a grid of 32
-/// drawn as wide as a block of 40 is little more than a hundredth of a unit.
+/// drawn as wide as a block of 40 is little more than a hundredth of a unit, of a grid of 8 a twentieth.
 const ICON_DECIMALS: u32 = 2;
-/// A million, in hundredths. Beyond it a coordinate is far off a grid of 32 (`LC5009`) and is drawn as a million: the
+/// A million, in hundredths. Beyond it a coordinate is far off any grid (`LC5009`) and is drawn as a million: the
 /// icon is cut to its grid, so nothing that it shows changes, and no number of the SVG needs an exponent (cli.md 7.2).
 const ICON_LIMIT: f64 = 1e8;
 

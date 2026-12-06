@@ -357,11 +357,11 @@ fn the_zoom_decides_what_shows() {
     assert_eq!(count(&at(1.0, 30.0), |shape| matches!(shape, Painted::Rect(_))), 1 + grounds);
 }
 
-/// An icon that `check` only warns about (`LC5009`) draws within its square, quickly: a text of size 100,000, at the
+/// An icon that `check` only warns about (`LC5009`) draws within its grid, quickly: a text of size 100,000, at the
 /// largest zoom, and a filled path left open, which the SVG fills as if closed.
 #[test]
 #[expect(clippy::disallowed_methods, reason = "a native test, never built for WASM, where the clock traps")]
-fn a_hostile_icon_is_drawn_quickly_and_cut_to_its_square() {
+fn a_hostile_icon_is_drawn_quickly_and_cut_to_its_grid() {
     let f = "labcraft 1\n\nfn f(x: f64) -> (y: f64) {\n    y = x\n}\n\nicon 32 {\n    text \"W\" at (16, 30) size 100000\n    path \"M4 4 L28 4 L16 28\" fill\n    path \"M4 28 L16 20 L28 28 L16 4 Z\" fill\n}\n";
     let main = "labcraft 1\n\nfn main(x: f64) -> (y: f64) {\n    y = f(x)\n}\n";
     let drawn = drawing_of(&[("main.lcf", main), ("f.lcf", f)], &ViewState::default());
@@ -387,6 +387,34 @@ fn a_hostile_icon_is_drawn_quickly_and_cut_to_its_square() {
         // Its square is the whole block of 40, which has no band (notation 3.2).
         assert!(largest > 0.0 && largest <= 64.0 * 40.0 / 32.0 * zoom + 0.01, "{largest}");
     }
+}
+
+/// A grid that is not square is painted as the SVG draws it (#580): a grid of 64 × 32 on a block of 40 without a band is
+/// cut to an area of 40 × 20 (40 / 64 = 0.625 of its size), and a filled rect of the whole grid is centred in it.
+#[test]
+fn a_grid_that_is_not_square_is_painted_as_the_svg_draws_it() {
+    let f = "labcraft 1\n\nfn f(x: f64) -> (y: f64) {\n    y = x\n}\n\nicon 64 32 {\n    rect (0, 0) (64, 32) fill\n}\n";
+    let main = "labcraft 1\n\nfn main(x: f64) -> (y: f64) {\n    y = f(x)\n}\n";
+    let drawn = drawing_of(&[("main.lcf", main), ("f.lcf", f)], &ViewState::default());
+    assert_eq!(drawn.icons.len(), 1);
+    let ctx = context();
+    let mut canvas = Canvas::new();
+    canvas.set_drawing(drawn, false);
+    canvas.set_viewport(1.0, Vec2::ZERO);
+    let (shapes, _) = frame(&ctx, &mut canvas, &Shown::default(), input(0.0));
+    let (clip, mesh) = shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            Painted::Mesh(mesh) if (clipped.clip_rect.width() - 40.0).abs() < 0.01 && (clipped.clip_rect.height() - 20.0).abs() < 0.01 => {
+                Some((clipped.clip_rect, mesh.clone()))
+            }
+            _ => None,
+        })
+        .unwrap();
+    let bounds = mesh.vertices.iter().fold(Rect::NOTHING, |bounds, vertex| bounds.union(Rect::from_min_max(vertex.pos, vertex.pos)));
+    assert!((bounds.center() - clip.center()).length() < 0.01, "{bounds:?} {clip:?}");
+    // The rect of the whole grid, 40 × 20, with half its stroke (1.5 × 0.625) and the feathering of epaint outside.
+    assert!(bounds.width() > 40.0 && bounds.width() < 43.0 && bounds.height() > 20.0 && bounds.height() < 23.0, "{bounds:?}");
 }
 
 /// A polygon that is not convex is filled as the SVG fills it: its triangles cover its area, no more.

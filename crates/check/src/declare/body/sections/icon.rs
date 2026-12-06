@@ -1,4 +1,4 @@
-//! The `icon` section (spec 11.1, R-14): a grid written `32`, numbers that are finite, a radius or a size above zero, `path` strings in
+//! The `icon` section (spec 11.1, R-14): a grid of 8 to 256 on each side, numbers that are finite, a radius or a size above zero, `path` strings in
 //! the SVG path syntax, `accent` tokens of the theme (`LC5008`), and shapes that stay in the grid (`LC5009`). What a shape draws counts,
 //! stroke aside: a curve or an arc by its real extent, not by its control points, and a text by its box in the font of the notation
 //! (`types::text`): as wide as its cells as a drawing shows them, from the top of its capitals to its descent.
@@ -9,7 +9,35 @@ use labcraft_types::{Code, Interner, cut_text, text};
 use super::super::read_escapes;
 use super::{Sections, numeral_text};
 
-const GRID: f64 = 32.0;
+/// The sides that a grid may have, in units *(proposed)*: an integer written in decimal digits (11.1).
+pub const ICON_GRIDS: std::ops::RangeInclusive<u32> = 8..=256;
+
+/// The width and the height of the grid of an icon (spec 11.1): `icon 32` is 32 × 32, `icon 48 32` is 48 wide and 32
+/// high. Why its calls show the label instead, when a side is not an integer of [`ICON_GRIDS`] written in decimal digits:
+/// each side that is not, at once.
+pub fn icon_grid(icon: &Icon, names: &Interner) -> Result<(u32, u32), String> {
+    let side = |name| {
+        let text = names.resolve(name);
+        (text.bytes().all(|byte| byte.is_ascii_digit()) && !text.starts_with('0'))
+            .then_some(text)
+            .and_then(|text| text.parse::<u32>().ok())
+            .filter(|value| ICON_GRIDS.contains(value))
+            .ok_or_else(|| format!("`{}`", cut_text(text)))
+    };
+    let width = side(icon.grid);
+    match (width.clone(), icon.height.map_or(width, side)) {
+        (Ok(width), Ok(height)) => Ok((width, height)),
+        (Err(wrong), Ok(_)) | (Ok(_), Err(wrong)) => Err(not_a_side(&wrong, "is not a side")),
+        (Err(first), Err(second)) if icon.height.is_none() || first == second => Err(not_a_side(&first, "is not a side")),
+        (Err(first), Err(second)) => Err(not_a_side(&format!("{first} and {second}"), "are not sides")),
+    }
+}
+
+/// What `icon_grid` says of the sides that are wrong, `wrong` written as the file writes them.
+fn not_a_side(wrong: &str, verb: &str) -> String {
+    let (least, most) = (ICON_GRIDS.start(), ICON_GRIDS.end());
+    format!("{wrong} {verb} of the grid of an icon: a side is an integer from {least} to {most}, written in decimal digits (11.1)")
+}
 
 /// The size of a `text` that does not write one (11.1).
 const TEXT_SIZE: f64 = 10.0;
@@ -87,10 +115,13 @@ pub const MAX_ICON_SHAPES: usize = 256;
 pub const MAX_ICON_PATH_BYTES: usize = 65_536;
 
 pub(super) fn judge(sections: &mut Sections<'_, '_>, icon: &Icon) {
-    let grid = sections.text(icon.grid);
-    if grid != "32" {
-        sections.say(Code::Lc5008, format!("`icon {grid}`: the grid of an icon is written `32` in v0 (11.1)"), icon.id, Vec::new());
-    }
+    let grid = match icon_grid(icon, sections.names()) {
+        Ok(grid) => Some(grid),
+        Err(message) => {
+            sections.say(Code::Lc5008, message, icon.id, Vec::new());
+            None
+        }
+    };
     if icon.items.len() > MAX_ICON_SHAPES {
         let message = format!("an icon of {} shapes: at most {MAX_ICON_SHAPES}, or its calls show the label (11.1)", icon.items.len());
         sections.say(Code::Lc5008, message, icon.id, Vec::new());
@@ -110,7 +141,7 @@ pub(super) fn judge(sections: &mut Sections<'_, '_>, icon: &Icon) {
         sections.say(Code::Lc5008, message, icon.id, Vec::new());
     }
     for item in &icon.items {
-        judge_item(sections, item);
+        judge_item(sections, item, grid);
     }
 }
 
@@ -118,8 +149,8 @@ pub(super) fn judge(sections: &mut Sections<'_, '_>, icon: &Icon) {
 /// a number, a path, an accent, or more than [`MAX_ICON_SHAPES`] shapes, [`MAX_ICON_PATH_BYTES`] bytes or
 /// [`MAX_PATH_SEGMENTS`] segments of path in all. `None` when the icon is drawn. A library that is not checked is never judged: its icons are, by this.
 pub fn icon_refused(icon: &Icon, names: &Interner) -> Option<String> {
-    if names.resolve(icon.grid) != "32" {
-        return Some("its grid is not written `32`".to_owned());
+    if let Err(message) = icon_grid(icon, names) {
+        return Some(message);
     }
     if icon.items.len() > MAX_ICON_SHAPES {
         return Some(format!("more than {MAX_ICON_SHAPES} shapes"));
@@ -169,7 +200,8 @@ fn segments_in_all(icon: &Icon) -> usize {
     total
 }
 
-fn judge_item(sections: &mut Sections<'_, '_>, item: &IconItem) {
+/// One shape of an icon; `grid` is that of the icon, `None` when it is refused (`LC5008`), which leaves no grid to leave.
+fn judge_item(sections: &mut Sections<'_, '_>, item: &IconItem, grid: Option<(u32, u32)>) {
     if let Some(accent) = &item.accent {
         let token: Vec<&str> = accent.segments().map(|name| sections.names().resolve(name)).collect();
         let token = token.join(".");
@@ -207,11 +239,12 @@ fn judge_item(sections: &mut Sections<'_, '_>, item: &IconItem) {
             return;
         }
     };
-    if let Some(extent) = extent
-        && (extent.min_x < -SLACK || extent.min_y < -SLACK || extent.max_x > GRID + SLACK || extent.max_y > GRID + SLACK)
+    if let (Some(extent), Some((width, height))) = (extent, grid)
+        && (extent.min_x < -SLACK || extent.min_y < -SLACK || extent.max_x > f64::from(width) + SLACK || extent.max_y > f64::from(height) + SLACK)
     {
         let (x0, y0, x1, y1) = (shown(extent.min_x), shown(extent.min_y), shown(extent.max_x), shown(extent.max_y));
-        let message = format!("this shape leaves the grid of 32: it draws from ({x0}, {y0}) to ({x1}, {y1}) (11.1)");
+        let of = if width == height { width.to_string() } else { format!("{width} \u{d7} {height}") };
+        let message = format!("this shape leaves the grid of {of}: it draws from ({x0}, {y0}) to ({x1}, {y1}) (11.1)");
         sections.say(Code::Lc5009, message, item.id, Vec::new());
     }
 }
@@ -349,7 +382,7 @@ pub enum PathSegment {
     Close,
 }
 
-/// The most segments of the paths of an icon in all *(proposed)*: an icon is 32 units of grid, and more draws no more;
+/// The most segments of the paths of an icon in all *(proposed)*: a larger grid draws no more;
 /// beyond, its calls show the label (11.1). A canvas keeps at most as many of one path.
 pub const MAX_PATH_SEGMENTS: usize = 4096;
 
@@ -730,7 +763,7 @@ impl Pen {
             delta -= tau;
         }
         if ![cx, cy, rx, ry, start, delta].iter().all(|value| value.is_finite()) {
-            // Numbers that no grid of 32 holds: the extent says it with `LC5009`, a canvas draws the chord.
+            // Numbers that no grid holds: the extent says it with `LC5009`, a canvas draws the chord.
             self.push(PathSegment::Line(to));
             return;
         }

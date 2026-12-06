@@ -1285,6 +1285,13 @@ impl<'a> Writer<'a> {
         self.comment_lines(&icon.comments.before, 0);
         self.push("icon ");
         self.name(icon.grid);
+        // A square grid is written with one number (spec 5.2).
+        if let Some(height) = icon.height
+            && self.names.resolve(height) != self.names.resolve(icon.grid)
+        {
+            self.push(" ");
+            self.name(height);
+        }
         self.push(" ");
         self.section(&icon.items, &icon.end, Self::icon_item);
         self.end_line(icon.comments.line.as_deref());
