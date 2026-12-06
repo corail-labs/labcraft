@@ -394,7 +394,7 @@ pub struct RunEnd {
     pub panel: Vec<Applied>,
     /// Nodes run, skipped ones included.
     pub nodes: u64,
-    /// The logical size still counted when the run ended: 0 when it finished, since its outputs are given back.
+    /// The logical size still counted when the run ended: 0 for every end, since what the run held is given back.
     pub held: u64,
 }
 

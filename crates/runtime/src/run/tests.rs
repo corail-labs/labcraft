@@ -559,8 +559,10 @@ fn the_memory_of_a_run_is_bounded() {
     // 100,000 items of 24 bytes each (16 for a value, 8 for an `f64`): 2.4 MB, past 1 MiB.
     let ran = run_with(source, vec![Value::I32(100_000)], settings.clone(), &Arc::default());
     assert_eq!(ran.fault(), FaultCode::Memory);
+    assert_eq!(ran.end.held, 0);
     let ran = run_with(source, vec![Value::I32(1000)], settings, &Arc::default());
     assert_eq!(ran.end.status, Status::Ok);
+    assert_eq!(ran.end.held, 0);
 }
 
 #[test]
@@ -573,8 +575,10 @@ fn the_bytes_made_count_copies_and_not_changes_in_place() {
     let settings = Settings { max_made: Some(100_000), max_iterations: Some(50), ..Settings::default() };
     let ran = run_with(in_place, vec![], settings.clone(), &Arc::default());
     assert_eq!(ran.fault(), FaultCode::Iterations);
+    assert_eq!(ran.end.held, 0);
     let ran = run_with(copies, vec![], settings.clone(), &Arc::default());
     assert_eq!(ran.fault(), FaultCode::Made);
+    assert_eq!(ran.end.held, 0);
     let message = format!("{:?}", ran.end);
     assert!(message.contains("made 120080 bytes of values, past its limit of 100000"), "{message}");
     // No limit, as in real time by default: the loop reaches its limit of iterations.
@@ -823,6 +827,7 @@ fn a_fault_releases_what_the_run_opened() {
     // `core.to_i32` of 1e20 is beyond the `i32`: `LC8008` (Q-25); `close` does not run, the runtime releases `h`.
     assert_eq!(ran.fault(), FaultCode::OutOfRange);
     assert_eq!(seen.lock().unwrap().released, [1]);
+    assert_eq!(ran.end.held, 0);
 }
 
 #[test]
@@ -1765,6 +1770,7 @@ fn the_history_of_a_chart_counts_in_the_memory_of_the_run() {
     let settings = Settings { store: Some(store.clone()), max_memory: 1 << 20, ..Settings::default() };
     let watched = run_with(source, vec![Value::I32(200)], settings, &Arc::default());
     assert_eq!(watched.fault(), FaultCode::Memory);
+    assert_eq!(watched.end.held, 0);
 }
 
 #[test]

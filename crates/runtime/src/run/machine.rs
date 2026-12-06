@@ -1032,6 +1032,7 @@ impl<'p, 'o> Machine<'p, 'o> {
             panel.push(Applied { setting: PanelSetting { element, value, at: self.now, by: SetBy::RunSetElement }, applied: false });
         }
         self.with_store(PanelStore::close);
+        self.release_open();
         RunEnd {
             status,
             outputs,
@@ -1045,6 +1046,63 @@ impl<'p, 'o> Machine<'p, 'o> {
             panel,
             nodes: self.nodes_run,
             held: self.memory.held(),
+        }
+    }
+
+    /// Gives back the memory still held by instances, frames and tasks left open when a run stops on a fault or an abort.
+    fn release_open(&mut self) {
+        for instance in self.instances.iter_mut().filter_map(Option::take) {
+            for value in instance.slots.iter().skip(instance.free).flatten() {
+                self.memory.release(value);
+            }
+            self.memory.refund(instance.cost);
+        }
+        for frame in self.frames.iter_mut().filter_map(Option::take) {
+            for value in frame.panel.iter().flatten() {
+                self.memory.release(value);
+            }
+            self.memory.refund(NODE_COST);
+        }
+        for task in std::mem::take(&mut self.tasks).into_iter().flatten() {
+            match task.state {
+                State::Native(call) => {
+                    for value in &call.inputs {
+                        self.memory.release(value);
+                    }
+                }
+                State::Loop(state) => {
+                    for value in &state.passed {
+                        self.memory.release(value);
+                    }
+                    self.release_gathered(&state.gathered);
+                }
+                State::For(state) => {
+                    for clause in &state.clauses {
+                        if let Clause::Each(array) = clause {
+                            self.memory.release(array);
+                        }
+                    }
+                    for value in &state.passed {
+                        self.memory.release(value);
+                    }
+                    self.release_gathered(&state.gathered);
+                }
+                State::Call { .. } | State::Arm | State::Wait | State::Locking(_) => {}
+            }
+        }
+    }
+
+    fn release_gathered(&mut self, gathered: &[Gathered]) {
+        for entry in gathered {
+            match entry {
+                Gathered::Each(values) => {
+                    for value in values.iter().flatten() {
+                        self.memory.release(value);
+                    }
+                }
+                Gathered::Last { kept: Some((_, value)), .. } => self.memory.release(value),
+                Gathered::Last { kept: None, .. } => {}
+            }
         }
     }
 
@@ -1671,6 +1729,10 @@ impl<'p, 'o> Machine<'p, 'o> {
             if let Some(value) = &value
                 && !self.memory.hold(value)
             {
+                for held in panel.iter().flatten() {
+                    self.memory.release(held);
+                }
+                self.memory.refund(NODE_COST);
                 return Err(memory_fault("the panel of a call", crate::value::logical_size(value)));
             }
             panel.push(value);
