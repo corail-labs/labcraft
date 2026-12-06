@@ -394,7 +394,10 @@ fn spectrum(samples: [f64[V]], rate: f64[Hz]) -> (magnitude: [f64[V]], err: erro
 | `rust` | `crate`, `function` | A Rust crate linked into the application, from M0: the native functions of the libraries shipped with LabCraft and of the examples (`results_log`, A.4). How a project adds its own crate is for M8. For example `extern rust(crate: "labcraft-net", function: "close")` before `fn close(…)` in `libs/net` |
 
 - **The declaration is the contract.** Types are converted and checked at the boundary, at run
-  time. Units cannot be: the declaration asserts them, like `core.with_unit`.
+  time. Units cannot be: the declaration asserts them, like `core.with_unit`. `check` reads an
+  external function as a signature and does not compare it with its native body; a native
+  function that does not exist, or that does not fit its declaration, is found at run time,
+  when a call of it runs.
 - **An `err` output is required** (R-13): missing library, exception, timeout. One exception: an `extern rust` function with no
   output at all, which cannot fail and has no `err` to give (`console.write_line`, [io.md](io.md) 5).
 - An external function does not exist in the browser (D-22): error at edit time for the web
