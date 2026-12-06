@@ -779,10 +779,21 @@ pub(crate) fn prepare(session: &Session, given: &Given, id: &str) -> Result<Read
     }
 
     // The settings of panel elements (cli.md 6.4): those of `panel` at 0 s, each only where it differs from its starting
-    // value, then those of `set`.
+    // value, then those of `set`. Unknown elements are said in full up to `--max-report`, then counted (`LC8108`).
     let mut settings = given.settings.clone();
+    let known_elements: HashSet<&str> = top.elements.iter().map(|declared| names.resolve(declared.name)).collect();
+    let mut unknown_elements_said: usize = 0;
+    let mut unknown_elements_counted: u64 = 0;
     let from_set = given.set.iter().map(|(element, value, at)| (element, value, *at, false));
     for (element, value, at, panel) in from_panel.iter().map(|(element, value)| (element, value, 0, true)).chain(from_set) {
+        if !known_elements.contains(element.as_str()) {
+            if unknown_elements_said < limits.max_report {
+                unknown_elements_said += 1;
+            } else {
+                unknown_elements_counted += 1;
+                continue;
+            }
+        }
         if panel && at_rest(env, top, &names, &converter, element, value) {
             continue;
         }
@@ -794,9 +805,9 @@ pub(crate) fn prepare(session: &Session, given: &Given, id: &str) -> Result<Read
         }
     }
 
-    if !problems.is_empty() {
-        let check =
-            CheckPart::of_report(&report, run_checked.counts, given.deny_warnings, by_place(problems)).with_unlisted(arguments.unknown_counted.get());
+    let unlisted = arguments.unknown_counted.get().saturating_add(unknown_elements_counted);
+    if !problems.is_empty() || unlisted > 0 {
+        let check = CheckPart::of_report(&report, run_checked.counts, given.deny_warnings, by_place(problems)).with_unlisted(unlisted);
         return Ok(Ready::Refused(refused_in(id, &given.function, given.real_time, check)));
     }
     // The endpoints the file describes, every library's together, for each library of the run (io.md 6: `net` and `serial`
