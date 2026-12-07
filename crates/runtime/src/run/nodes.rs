@@ -776,12 +776,7 @@ fn start_for(machine: &mut Machine<'_, '_>, task: usize) -> Result<(), Halt> {
 /// `last`, in their order.
 fn end_for(machine: &mut Machine<'_, '_>, task: usize) -> Result<(), Halt> {
     let Some(Task { instance, node, state: State::For(state), .. }) = machine.take_task(task) else { return Ok(()) };
-    for clause in &state.clauses {
-        if let Clause::Each(array) = clause {
-            machine.memory.release(array);
-        }
-    }
-    release_all(machine, &state.passed);
+    machine.release_for_held(&state);
     let mut outputs = state.carries;
     gathered_outputs(machine, state.gathered, &mut outputs).map_err(|fault| machine.halt(instance, node, fault))?;
     machine.finish(instance, node, outputs, false)
@@ -791,18 +786,15 @@ fn end_for(machine: &mut Machine<'_, '_>, task: usize) -> Result<(), Halt> {
 /// iteration of each `last`, or the default value of its type when none ran.
 fn gathered_outputs(machine: &mut Machine<'_, '_>, gathered: Vec<Gathered>, outputs: &mut Vec<Value>) -> Result<(), Fault> {
     // Each value held is released first, even when a default fails after it.
+    machine.release_gathered(&gathered);
     let mut failed = None;
     for gathered in gathered {
         match gathered {
             Gathered::Each(values) => {
                 let items: Vec<Value> = values.into_iter().flatten().collect();
-                release_all(machine, &items);
                 outputs.push(Value::array(items));
             }
-            Gathered::Last { kept: Some((_, value)), .. } => {
-                machine.memory.release(&value);
-                outputs.push(value);
-            }
+            Gathered::Last { kept: Some((_, value)), .. } => outputs.push(value),
             Gathered::Last { kept: None, default } => match constant(machine.env(), default) {
                 Ok(value) => outputs.push(value),
                 Err(fault) => failed = failed.or(Some(fault)),
@@ -941,7 +933,7 @@ fn end_iteration(machine: &mut Machine<'_, '_>, task: usize, instance: InstanceI
     keep_gathered(machine, task, iteration, rest);
     if until || failed {
         let Some(Task { state: State::Loop(state), .. }) = machine.take_task(task) else { return Ok(()) };
-        release_all(machine, &state.passed);
+        machine.release_values(&state.passed);
         let mut outputs = next;
         gathered_outputs(machine, state.gathered, &mut outputs).map_err(|fault| machine.halt(instance, node, fault))?;
         return machine.finish(instance, node, outputs, false);
