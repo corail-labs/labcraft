@@ -3891,6 +3891,185 @@ fn the_operator_window_runs_the_test_from_its_panel() {
     assert_eq!(harness.state().host.session.borrow().view().opened, tabs);
 }
 
+/// A function with a `text_box` input and a `numeric` one, both with a default: the operator window of #613.
+const TYPED: &str = "labcraft 1
+
+use core
+
+fn typed(who: string = \"ASRL3::INSTR\", times: f64 = 1.0) -> (twice: f64) {
+    twice = core.add(times, times)
+}
+
+panel {
+    control who: text_box
+    control times: numeric
+    indicator twice: numeric
+}
+";
+
+/// The operator window of `typed`, open; what `Run` gave `run.start` is read with `last_start`.
+#[expect(clippy::disallowed_methods, reason = "a native test, never built for WASM, where the clock traps")]
+fn typed_window() -> Harness<'static, State> {
+    let fake = fake_on(
+        &[("/p/typed.lcf", TYPED), ("/p/.labcraft/config.toml", "[panel]\noperator_window = \"typed\"\n")],
+        Arc::new(Real(std::time::Instant::now())),
+    );
+    fake.session.borrow_mut().execute("view.open", &json!({ "folder": "." })).unwrap();
+    let mut harness = harness_with(fake, simulated(Prefs::default()));
+    steps(&mut harness, 6);
+    assert!(harness.query_by_label_contains("typed: operator").is_some(), "the window opens with the project");
+    harness
+}
+
+/// #613, ide.md 9: what the operator typed before `Run` is what the run gets, whatever ended the typing: a click on `Run` with
+/// the focus still in the field (the release, not the press, takes the focus: the click is the release), Enter, or Tab; and the field
+/// shows it afterwards. Expected values: the text typed, 2 (not the defaults "ASRL3::INSTR" and 1.0).
+#[test]
+fn what_is_typed_before_run_is_what_the_run_gets() {
+    for ending in ["click", "enter", "tab"] {
+        for (field, typed, wanted) in [("who", "ASRL21::INSTR", json!("ASRL21::INSTR")), ("times", "2", json!(2))] {
+            let mut harness = typed_window();
+            harness.get_by_label(field).focus();
+            steps(&mut harness, 2);
+            // The field's text is replaced: select it all first for the numeric, which shows "1".
+            harness.key_press_modifiers(Modifiers::COMMAND, Key::A);
+            harness.key_press(Key::Backspace);
+            harness.get_by_label(field).type_text(typed);
+            steps(&mut harness, 2);
+            match ending {
+                "enter" => {
+                    harness.key_press(Key::Enter);
+                    steps(&mut harness, 2);
+                }
+                "tab" => {
+                    harness.key_press(Key::Tab);
+                    steps(&mut harness, 2);
+                }
+                _ => {}
+            }
+            harness.state().host.sent.borrow_mut().clear();
+            harness.get_by_label("Run typed").click();
+            steps(&mut harness, 3);
+            let start = last_start(&harness);
+            assert_eq!(start["panel"][field], wanted, "{field} by {ending}: {start}");
+            steps(&mut harness, 20);
+            let shown = spoken(&harness, field).unwrap_or_default();
+            // A number shows as a number: 2 as `2.0`, as the default 1.0 does.
+            let wanted = if field == "times" { "2.0" } else { typed };
+            assert_eq!(shown, wanted, "{field} by {ending} shows what was typed");
+        }
+    }
+}
+
+/// The operator window of `soak`, open: `volts` has no default, `gain` has one, `stop` ends the run.
+#[expect(clippy::disallowed_methods, reason = "a native test, never built for WASM, where the clock traps")]
+fn soak_window() -> Harness<'static, State> {
+    let fake = fake_on(
+        &[
+            ("/p/soak.lcf", SOAK),
+            (
+                "/p/.labcraft/config.toml",
+                "[panel]
+operator_window = \"soak\"
+",
+            ),
+        ],
+        Arc::new(Real(std::time::Instant::now())),
+    );
+    fake.session.borrow_mut().execute("view.open", &json!({ "folder": "." })).unwrap();
+    let mut harness = harness_with(fake, simulated(Prefs::default()));
+    steps(&mut harness, 6);
+    assert!(harness.query_by_label_contains("soak: operator").is_some(), "the window opens with the project");
+    harness
+}
+
+/// Types `text` into the control `label`, from the start of its field, with no Enter.
+fn type_into(harness: &mut Harness<'_, State>, label: &'static str, text: &str) {
+    harness.get_by_label(label).focus();
+    steps(harness, 2);
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    harness.key_press(Key::Backspace);
+    harness.get_by_label(label).type_text(text);
+    steps(harness, 2);
+}
+
+/// #613, ide.md 9 and decision 25 of 0.6.0: an input with no default, typed and not entered, enables `Run` at once: one click
+/// runs, with what was typed (2).
+#[test]
+fn one_click_on_run_takes_what_is_typed_in_an_input_with_no_default() {
+    let mut harness = soak_window();
+    assert!(harness.query_by_label_contains("Run: set `volts` first").is_some(), "Run waits for `volts`");
+    type_into(&mut harness, "volts", "2");
+    assert!(harness.query_by_label_contains("Run: set `volts` first").is_none(), "typed, `volts` no longer greys Run");
+    harness.state().host.sent.borrow_mut().clear();
+    harness.get_by_label("Run soak").click();
+    steps(&mut harness, 3);
+    let start = last_start(&harness);
+    assert_eq!(start["panel"]["volts"], json!(2), "{start}");
+}
+
+/// #613: Escape cancels what is typed, so `Run` gives the default of the input ("ASRL3::INSTR"); a `numeric` typed then
+/// emptied is no value either, and gives its default (1.0).
+#[test]
+fn run_gives_the_default_of_a_field_whose_typing_was_cancelled() {
+    let mut harness = typed_window();
+    type_into(&mut harness, "who", "ASRL21::INSTR");
+    harness.key_press(Key::Escape);
+    steps(&mut harness, 2);
+    harness.state().host.sent.borrow_mut().clear();
+    harness.get_by_label("Run typed").click();
+    steps(&mut harness, 3);
+    assert_eq!(last_start(&harness)["panel"]["who"], json!("ASRL3::INSTR"));
+    let mut harness = typed_window();
+    type_into(&mut harness, "times", "2");
+    harness.key_press(Key::Backspace);
+    steps(&mut harness, 2);
+    harness.state().host.sent.borrow_mut().clear();
+    harness.get_by_label("Run typed").click();
+    steps(&mut harness, 3);
+    assert_eq!(last_start(&harness)["panel"]["times"].as_f64(), Some(1.0));
+}
+
+/// The `run.set_element` sent so far, by element, in order.
+fn set_elements(harness: &Harness<'_, State>) -> Vec<String> {
+    let sent = harness.state().host.sent.borrow().clone();
+    sent.iter().filter(|(id, _)| id == "run.set_element").filter_map(|(_, params)| params["element"].as_str().map(str::to_owned)).collect()
+}
+
+/// #613, ide.md 3 and 9: while a run goes, a value typed goes to the run (`run.set_element`) when its field enters it, not to the
+/// values of the window; and a click on the `stop` of the panel, with a value typed in `gain` and not entered, sends the value
+/// first, so that a program that ends on Stop reads it.
+#[test]
+fn a_value_typed_during_a_run_goes_to_the_run_before_a_click_elsewhere() {
+    let mut harness = soak_window();
+    type_into(&mut harness, "volts", "2");
+    harness.key_press(Key::Enter);
+    steps(&mut harness, 2);
+    harness.get_by_label("Run soak").click();
+    steps(&mut harness, 3);
+    for _ in 0..30 {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        steps(&mut harness, 1);
+    }
+    harness.state().host.sent.borrow_mut().clear();
+    type_into(&mut harness, "gain", "5");
+    // `Run` is greyed while the run goes: a greyed button only senses hover, so its click never reaches `operator_run` and this
+    // does not prove the refused-`Run` ordering (that path is the F5 key, only in a native viewport, which the harness cannot
+    // drive). What it proves: the field enters what is typed as its focus leaves it, and it goes to the run,
+    // `run.set_element`, with no second run.
+    harness.get_by_label("Run soak").click();
+    steps(&mut harness, 3);
+    assert!(harness.state().host.sent.borrow().iter().all(|(id, _)| id != "run.start"), "no second run");
+    assert_eq!(set_elements(&harness), ["gain"], "entered, it goes to the run");
+    // A value typed again, then the click on `stop`: the value goes first.
+    harness.state().host.sent.borrow_mut().clear();
+    type_into(&mut harness, "gain", "7");
+    harness.get_by_label("stop").click();
+    steps(&mut harness, 3);
+    assert_eq!(set_elements(&harness), ["gain", "stop"], "the value typed goes before the click on stop");
+    assert_eq!(ended(&mut harness).as_deref(), Some("ok"), "Stop ends the run cleanly");
+}
+
 /// A function of a library of the project, with an icon, for the ghost of a drag from the palette.
 const CELL: &str = "labcraft 1\n\nuse core\n\n/// Scales a reading.\nfn cell(x: f64, gain: f64 = 1) -> (y: f64) {\n    y = core.mul(x, gain)\n}\n\nterminals {\n    top 3\n    left 3\n}\n\nicon 32 {\n    path \"M6 26l20 -20\" width 2\n    path \"M6 6l20 20\" width 2\n}\n";
 

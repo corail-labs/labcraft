@@ -619,7 +619,7 @@ A chat panel inside the window, and a visible pointer of the agent, are left for
   `Run` and `Abort`, and under it the panel alone, as the view `Panel` draws it, at its size or scrolled, with no
   diagram, no menu, no palette and no editing: a click never selects nor moves. Before a run, the operator sets the
   controls: those that are inputs give the arguments of the run (an input with no default must be set before `Run`
-  is enabled; one that has no element on the panel keeps `Run` greyed, and the bar names it), the others their value at its start (`set` at 0 s, commands.md 6.4). `Run` runs the function in real
+  is enabled; one that has no element on the panel keeps `Run` greyed, and the bar names it), the others their value at its start (`set` at 0 s, commands.md 6.4). What was typed into a field is the operator's whatever ended the typing: `Run` takes it even when the click on `Run` is what ends it, and the field shows it during and after the run (#613). Text typed and not entered yet counts as set for `Run`, so an input with no default needs no Enter; a text the run cannot read is refused when `Run` starts, as it is when entered with Enter. `Run` runs the function in real
   time, whatever the toggle of the toolbar says (#578: an operator faces the bench), on the bench the `Run` panel of
   the window of the project chooses (a simulation file, or Real hardware, which the bar names): a run started there is started by the user, and asks no question ([io.md](io.md) 9). The Stop of a test
   is an element of its panel, which the program reads to end cleanly (spec 8.2); `Abort` comes after it, apart, and is

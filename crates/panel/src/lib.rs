@@ -252,6 +252,23 @@ impl Panel {
         intents
     }
 
+    /// The element whose typed value is not entered yet and would be entered: what `Run` of a window counts as set (#613).
+    pub fn pending<'a>(&self, elements: &'a [Element]) -> Option<&'a str> {
+        let (name, typed) = self.typed.as_ref()?;
+        let element = elements.iter().find(|element| element.name == *name)?;
+        entered(element, typed).map(|_| element.name.as_str())
+    }
+
+    /// A value typed and not entered yet is entered now, as the focus leaving its field would (ide.md 3): for a caller that
+    /// is about to read the controls on a gesture of its own (`Run`), which the focus may not have left on this frame (#613).
+    pub fn enter_typed(&mut self, elements: &[Element]) -> Vec<Intent> {
+        if self.pending(elements).is_none() {
+            return Vec::new();
+        }
+        let Some((name, typed)) = self.typed.take() else { return Vec::new() };
+        elements.iter().find(|element| element.name == name).and_then(|element| entered(element, &typed)).into_iter().collect()
+    }
+
     fn is_open(&self, element: &Element) -> bool {
         self.open.as_ref().is_some_and(|open| open.element == element.name)
     }
@@ -319,6 +336,12 @@ impl Panel {
     /// The gestures on a control that has the focus or the pointer.
     fn operate(&mut self, ui: &Ui, response: &egui::Response, (rect, element, elements): (Rect, &Element, &[Element]), intents: &mut Vec<Intent>) {
         if response.clicked() || response.is_pointer_button_down_on() {
+            // A value typed elsewhere is entered before this click acts, so that a program that ends on it reads it (#613).
+            if let Some((name, typed)) = self.typed.take_if(|(name, _)| *name != element.name)
+                && let Some(other) = elements.iter().find(|other| other.name == name)
+            {
+                intents.extend(entered(other, &typed));
+            }
             response.request_focus();
         }
         match element.widget() {

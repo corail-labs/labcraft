@@ -150,8 +150,9 @@ impl OperatorWindow {
     }
 
     /// The first input that keeps `Run` greyed, in the order of the signature: one with no default that no control gives,
-    /// or whose control is not set yet (decision 25 of 0.6.0). `values`, the run of the function, whose controls count as set.
-    pub fn missing(&self, listed: &Listed, elements: &[Element], values: Option<&PanelValues>) -> Option<Missing> {
+    /// or whose control is not set yet (decision 25 of 0.6.0). `values`, the run of the function, whose controls count as set, and `typed`, the control with a value typed that
+    /// is not entered yet (#613).
+    pub fn missing(&self, listed: &Listed, elements: &[Element], values: Option<&PanelValues>, typed: Option<&str>) -> Option<Missing> {
         listed.needs.iter().find_map(|input| {
             let element = elements.iter().find(|element| element.name == *input && element.control);
             let Some(element) = element else { return Some(Missing::NoElement(input.clone())) };
@@ -159,7 +160,10 @@ impl OperatorWindow {
             if element.kind == BUTTON {
                 return None;
             }
-            let set = self.set.contains_key(input) || self.given.contains_key(input) || values.is_some_and(|values| values.value(input).is_some());
+            let set = typed == Some(input.as_str())
+                || self.set.contains_key(input)
+                || self.given.contains_key(input)
+                || values.is_some_and(|values| values.value(input).is_some());
             (!set).then(|| Missing::NotSet(input.clone()))
         })
     }
@@ -248,15 +252,15 @@ mod tests {
         window.follow("soak");
         let panel = panel();
         let shown = window.elements(&panel, 0, None);
-        assert_eq!(window.missing(&listed(&["volts", "cycles"], &["cycles"]), &shown, None), Some(Missing::NotSet("cycles".to_owned())));
-        assert_eq!(window.missing(&listed(&["volts", "count"], &["count"]), &shown, None), Some(Missing::NoElement("count".to_owned())));
+        assert_eq!(window.missing(&listed(&["volts", "cycles"], &["cycles"]), &shown, None, None), Some(Missing::NotSet("cycles".to_owned())));
+        assert_eq!(window.missing(&listed(&["volts", "count"], &["count"]), &shown, None, None), Some(Missing::NoElement("count".to_owned())));
         window.operate(&shown, "cycles", Act::Set(json!(3)));
         let shown = window.elements(&panel, 0, None);
-        assert_eq!(window.missing(&listed(&["volts", "cycles"], &["cycles"]), &shown, None), None);
+        assert_eq!(window.missing(&listed(&["volts", "cycles"], &["cycles"]), &shown, None, None), None);
         // A button that is an input with no default never greys `Run` (decision of the owner, 2026-12-05): the session gives it
         // released, so `Run` does not give it.
         let stop = listed(&["stop"], &["stop"]);
-        assert_eq!(window.missing(&stop, &shown, None), None);
+        assert_eq!(window.missing(&stop, &shown, None, None), None);
         assert!(!window.start(&shown, None).contains_key("stop"));
     }
 
