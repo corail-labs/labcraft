@@ -159,11 +159,49 @@ How a simulated instrument answers:
 A program that reads a live panel element (`ui.get(stop, …)`) gets its default, or what the run sets:
 
 - `set: [{"element": "stop", "value": true, "at": "5 s"}]` in `run_start`, or `--set stop=true@5s`: the element
-  changes at that time on the clock of the run, so a deterministic run replays the press exactly.
-- In real time, `run_set_element {"element": "stop", "value": true}` sets it while the run goes on.
-- `set` names the live elements, not the inputs, the outputs or the indicators of the function (`LC8108`).
+  changes at that time on the clock of the run, so a deterministic run replays the press exactly. The time is
+  after the last `@`; `@0s` sets it before the first node runs. Two settings at one time apply in the order given;
+  one after the end of the run never applies, and the report says so.
+- In real time, `run_set_element {"element": "stop", "value": true}` sets it while the run goes on. In a
+  deterministic run it is not enabled (`command.not_enabled`): give `set` to `run_start`.
 - After a planned Stop the program ends its loops and closes its sessions: expect `ok`, the outputs made before
   the stop, and `resources.open: []`.
+- `run_start` also takes `panel`, the values of the controls by element (`{"volts": 5.0}`), as the operator window
+  starts a run: the value of an input is its argument, any other element is set at 0 s as by `set`. An `indicator`
+  that is not at its starting value is refused (`LC8108`).
+
+**What `set` and `run_set_element` may reach.** Any element of the panel of the function that you run that is not an
+input or an output of it, and its element parameters (`name: element T`), which are elements of its own when the
+function is run directly. A subfunction's own elements are out of reach.
+
+| The element | What happens |
+|---|---|
+| A `control` that exists only live | It is set; a `switch` keeps the value until something changes it |
+| An element with the name of an input | Refused (`LC8108`): use `args`, since it is read once, at the start |
+| An element with the name of an output | Refused (`LC8108`): the function writes it |
+| An `indicator` | Refused (`LC8108`): the function writes it, and an operator cannot |
+| An element whose type `check` could not settle | Refused (`LC8108`) |
+| A `latched` `button` set to `false` | Refused (`LC8108`): it has nothing to release |
+
+The value converts as an argument does, to the type of the element. **Where a refusal shows**: `--set`, `set` and `panel` of `run_start` refuse the run (`status: "refused"`); `run_set_element` on a live run is a command error, `params.invalid`, whose message starts `LC8108: …`, and the run goes on.
+
+**A `button` by its mode.** `true` presses it and `false` releases it; what the program reads follows its mode:
+
+- `latched` (the default): the press stays true until its first read. One `set` to `true` is enough.
+- `held`: two settings hold it down for the time between them. `--set stop=true@1s --set stop=false@3s` holds it
+  for 2 s, and a read between 1 s and 3 s sees `true`.
+- `released`: the same two settings; the press counts at 3 s, when it is released, and stays true until its first
+  read. Held down and not yet released, it reads `false`.
+
+In `run_start`: `set: [{"element": "go", "value": true, "at": "1 s"}, {"element": "go", "value": false, "at": "3 s"}]`.
+
+**Reading the panel.** `run_panel` (the command `run.panel`) gives the values of the elements of the top-level function while
+the run goes and after it ends, until the next run of the session: for each element its last `value`, its `at_ms` and
+`by` (`program` for a `ui.set`), and `text` for a `numeric` with a `format:`. An element comes at most once, with its
+last value; one never set has its default and `"at_ms": null`. A `chart` gives `points`, the values set after `since`
+that its history keeps. Give the `seq` of an answer as the `since` of the next call to read only what changed, and
+read on while `more` is true. It never waits and never slows the run. The report of a run lists each setting in
+`panel` (its time, its value, whether it applied), and the trace has an event `set` for each change.
 
 ## 6. Long runs, timeouts and limits
 
