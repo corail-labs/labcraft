@@ -126,7 +126,9 @@ decision, 2026-11-14; one theme since 2026-11-18, where they were M2a and M2b).
 **Communication**: `queue<T>` (bounded, with timeout, never by name), notifier, `events` structure (front panel
 elements, timeouts, user events; one handler per loop), `ref<T>` and its access structure (Q-19, `check` refuses a
 nested access that it sees), `for` that stops early (Q-22). The scenario put off from M0: two loops by a queue, clean
-stop without loss. In deterministic mode, the events of a test are scripted on the simulated clock.
+stop without loss. In deterministic mode, the events of a test are scripted on the simulated clock. **Release 0.7.0**
+(decisions of the owner, 2026-12-07; [acceptance-0.7.0.md](acceptance-0.7.0.md)) holds all of it but `ref<T>` and its
+access structure, which come later in M2; a "user event" is a notifier named by an arm of `events` (spec 6.5).
 
 **Types and libraries**: user generics, with the units in the signatures (Q-12); `map<K, V>` and `set<T>` (Q-28);
 shared constants (Q-29); manifests of the user libraries (D-25: dependencies; their `always` and `resources` are read from 0.5.0), with their page in

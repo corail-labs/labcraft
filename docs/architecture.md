@@ -3,12 +3,12 @@
 *Last updated: 2026-12-07. Status: implemented for M0a (sections 1 to 9), M0b (section 10) and M0v
 (section 11); M0 is tagged `v0.3.0-m0`. Section 12, M1, is implemented for 0.4.0 (tag `v0.4.0`). The real I/O of
 0.5.0 (tag `v0.5.0`) is described in [io.md](io.md) and the pages of its libraries. Section 13, the panel, is
-implemented for 0.6.0 (tag `v0.6.0`).*
+implemented for 0.6.0 (tag `v0.6.0`). Section 14, the loops of 0.7.0, is written before its code.*
 
 How the Rust code is arranged. Sections 1 to 9: M0a, the crates `types`, `graph`, `format` and `check`, the app
 `labcraft-cli`, and `xtask`. Section 10: M0b, the crates `ir`, `runtime`, `engine` and `mcp`, and the native crate of
 `visa`. Section 11: M0v, the crates `trace`, `diagram` and `editor`, and the viewers. Section 12: M1, an outline. Section 13:
-0.6.0, the panel. It is written for whoever
+0.6.0, the panel. Section 14: 0.7.0, several loops. It is written for whoever
 implements them, person or agent. The contract
 to meet is elsewhere: [spec](language-spec-v0.md), [command line](cli.md),
 [acceptance scenarios 2, 4, 5](acceptance-m0.md), [corpora](../tests/acceptance/README.md). The layers
@@ -665,7 +665,8 @@ strings, structs and variants are behind an `Arc`, and a change works on a copy 
   fields, then its conversion, by the steps that `ir` evaluates constants with: `ir::apply_scale`, `ir::nanoseconds`), and
   `runtime::Writer` its text (spec 5.4), with the number writers of `trace`, so that a report and `string.format` agree.
   The default of a `timestamp` is the origin of the clock, and that of a function type a reference that fails when called
-  (spec 7.2, Q-21); a default that Q-21 has not settled (`queue<T>`, `ref<T>`, M2) has no value.
+  (spec 7.2, Q-21); from 0.7.0 that of a `queue<T>` or a `notifier<T>` is an invalid `Handle` (spec 7.2), and `ref<T>`,
+  which Q-21 has not settled, has no value.
 
 ### 10.4 The scheduler
 
@@ -2516,3 +2517,132 @@ Two lanes go side by side, the language (1, 2, 3, then 6a) and the window (4, th
 8. **Before the tag.** `examples/soak/` and its simulation file, the scenarios of [acceptance-0.6.0.md](acceptance-0.6.0.md)
    by hand, a review of the style of the panel, 8 hours of fuzzing of `edit`, the release, whose note says what 0.5.0
    accepted and 0.6.0 refuses (`LC5020`, `LC5022`, spec 10). Needs 1 to 7.
+
+## 14. 0.7.0: several loops
+
+*Written with step 0 of 0.7.0 (2026-12-07), from the decisions of the owner of 2026-12-07. The contract is in the
+[spec](language-spec-v0.md) (6.2 the `until` of a `for`, 6.3 the carry trap, 6.5 `events`, 8 the statement of
+determinism, 8.1 `atomic` and the waits, 8.3 queues, notifiers and deadlocks, 14.5 and A.5), [cli.md](cli.md) (5 and
+6.4, `--replay`), [commands.md](commands.md) (7, 8 and 9.10) and [visual-notation.md](visual-notation.md) (4.1 and 5.3);
+the scenarios are [acceptance-0.7.0.md](acceptance-0.7.0.md). What follows is the arrangement of the code; a signature
+is a sketch until its step is written.*
+
+The rules of 0.6.0 hold, and one more: a wait for another loop is a task asleep in the scheduler, never a thread that
+blocks. The order of spec 8 then stays a fact of the code, as it is for the locks of `atomic` (10.4), and the runtime
+still builds for WASM.
+
+### 14.1 Crates and layers
+
+| Layer | Crate | In 0.7.0 |
+|---|---|---|
+| L0 | `types` | `Ty::Notifier` beside `Ty::Queue`; the family of a channel for `check::places` and `diagram`; the primitives `queue.*` and `notifier.*` and their signatures, generic in `T` |
+| L1, L2 | `graph`, `format` | `Rhs::Events`, its arms (a source, a name bound, a body) and its canonical form; the `until` of a `For`; the contextual word `timeout` |
+| L3 | `check` | The signatures of A.5 and their type argument; the arms of `events` (R-23, `LC4011`) and their types (R-7); `LC4009`, `LC4010`, `LC4107`, `LC4108`; `LC4004` for an `until` of a `for parallel`; a queue and a notifier out of the resources of `LC4102` |
+| L4 | `ir` | `NodeKind::For` with an `until`; `NodeKind::Events`, its sources resolved (an element of the frame, an element parameter, a notifier value) and its regions |
+| L4 | `edit` | `StructureKind::Events` and its head (`surround.rs`), its arms by their source, `structure.add_until`, `node.set_types` |
+| L5 | `runtime` | The waits on a queue, a notifier and an `events` in `Machine` (14.2); the queue of events of each structure; the fault of a deadlock; the `until` of a `for` in `end_for_iteration` |
+| L1 | `trace` | The `arm` of an `events` and `dropped`; the reader keeps the `set` events (#520), which `--replay` reads |
+| L6 | `engine` | `replay` of `run.start`; `queues`, `events` and `waits` of the report; `structure.add_until`, `node.set_types`; the setting `appearance.channel_color` |
+| L7 | `diagram`, `editor` | The wires of a channel; the `events` frame with its tabs and its mark; the `until` of a `for`; the routing of a wire that leaves one loop for another (#461) |
+| L8 | `ide` | The type of `queue.new` and `notifier.new` asked at the drop; "Surround with ▸ `events`"; the `until` gesture |
+
+No new crate. `libs/queue` and `libs/notifier` hold the files of the blocks of the primitives (spec A.5), as
+`libs/string` does; `cargo xtask libs` keeps its boundary.
+
+### 14.2 Waits in the scheduler
+
+The model is the lock of an `atomic` function (10.4, `run/machine/locks.rs`): a task that cannot go on is not ready and
+not asleep, but waiting in a table, and what frees it makes it ready at the time of the run, in the global order.
+
+- **A queue** is an entry of a table of the run, by the number of its handle: its capacity, its values (a ring of
+  `Value`), whether it is closed, and two lists of waiters, the readers and the writers, each in the order they started
+  to wait and in the global order among those of one time (the `Waiter` of the locks, `(Pos, seq)`). `queue.enqueue` on
+  a queue with room, or with a reader waiting, gives the value at once and makes that reader ready; on a full queue the
+  task waits. `queue.close` makes every waiter ready with `queue.closed`, the readers once the values are gone. A
+  primitive that changes another task cannot be an `Outcome` of `Host` alone (`primitives/mod.rs`): these are
+  operations of the `Machine`, as taking a lock is.
+- **A notifier** is an entry of the same kind: its value, a counter of its sends, the time of the last, and the tasks
+  that wait on it. Each `notifier.wait` keeps the count it saw in its frame, by its node, the iteration of a `for parallel`
+  around it and the notifier it saw it on, so that a node in a loop remembers it from one iteration to the next, two
+  calls of one function each have their own, and a wire that brings another notifier starts again from `initial:`. `notifier.send`
+  makes ready every waiter whose count is behind.
+- **An `events`** registers its sources when its frame starts: for each element, the frame that owns it (an element
+  parameter is that of the caller, `Frame.passed`), so that `apply` (`--set`, `run.set_element`, the window) pushes an
+  event onto the queue of each structure that names it, and `ui.set`, which goes through `put_element` with `SetBy::
+  Program`, pushes none. The queue of a structure is bounded (64, spec 6.5); past it the oldest is dropped, counted for
+  the report and written to the trace. A notifier source is not queued: the structure compares its count, as a
+  `notifier.wait` does, and the oldest of what waits, by time then order of arrival, is taken. The run of the structure
+  takes one event, or waits with the timeout of its `timeout` arm as a sleeper.
+- **A timeout** is a sleeper (`sleep`, the heap of wake-ups): the task waits in the table and sleeps at once; the first
+  of the two that comes takes it out of the other, so that it never runs twice.
+- **A deadlock** is found where `waits_for_nothing` finds the locks today (`LC8004`): in deterministic mode, no task
+  ready, no sleeper, no work on the pool and no setting still to come, while tasks wait. When a wait on a queue, a
+  notifier or an `events` is among them, it is the program's: the fault `LC8010`, whose report lists each wait from the
+  tables (`waits`, commands.md 7). Waits on locks alone stay a bug of the runtime (`LC8004`). In real time nothing is a
+  fault; an abort lists the same `waits`.
+- **An abort or a fault** empties the tables with the run, after the waits have ended (spec 8.2), as for the locks.
+- **Memory.** A value in a queue, the value of a notifier and an event kept count in the memory of the run (`LC8005`),
+  as the panel does, so that a producer that never waits on a large queue still reaches the limit as a fault.
+- **Three notes for `ref<T>`** (spec 8.1, after 0.7.0): the tables share one shape, a resource that tasks wait for in
+  order, which the access structure of Q-19 will reuse as a lock of its own; the list of `waits` covers every kind of
+  wait, so a deadlock of `ref<T>` is reported by the same code; and the property "can wait" that `check` computes for
+  `LC4010` (14.3) is the one its rule of nested access will need.
+
+### 14.3 `check`
+
+- **The signatures** of `queue.*` and `notifier.*` are those of primitives, generic in `T` (spec 3.5): a type argument
+  fixes `T`, and `queue.new` without one takes it from what its line binds, or gives `LC3019`.
+- **`LC4010`** needs to know whether a function can wait: a property of each function written in LabCraft, true when
+  its body holds a waiting primitive or an `events`, or calls a function that can wait, computed over the calls of the
+  library to a fixed point, so that a cycle of calls ends; a call through a reference adds nothing (spec 8.1). The
+  chain of calls of the message is found by walking back what set the property.
+- **`LC4107`**, the carry trap: in the body of a loop, the values that depend on the current value of a carry
+  without going through the value given to its `next`, found by one walk of the dataflow of the body; an `until` among
+  them gives the warning, once per carry.
+- **`LC4108`**: per function, each `queue.new` and what continues its value (a new name, a carry, what a structure
+  gives, as 8.1 follows a resource), the `queue.dequeue` without `timeout:` that read it, and the `queue.close` or the
+  calls of functions written in LabCraft that receive it.
+- **`LC4009` and `LC4011`** come from the walk of the structures (`open_branching`), which knows the loop it is in.
+
+### 14.4 The diagram
+
+`places::family` gives a queue and a notifier the family of a channel, not that of a resource; `diagram` draws their
+wires and terminals (visual notation 4.1). The frame of an `events` is that of a `match` with its own head: no
+selector, a terminal per notifier source and one for the duration of the timeout, tabs from the sources. The `until`
+of a `for` reuses that of a `loop`. A wire of a channel goes from the loop that makes it to the loops that use it,
+across their edges as an outer value does: when two loops stand side by side, the routing of #461 keeps it out of the
+way of the other wires.
+
+### 14.5 Tests
+
+| What | How |
+|---|---|
+| Queues, notifiers, deadlocks (scenarios 5 and 7) | Run cases of `tests/acceptance/runs/` and cases of `tests/acceptance/type-errors/`, their `expected.json` worked out by the oracle agent from the documents alone; unit tests of the tables of the `Machine` (the order of the waiters, a timeout against a wake at the same time, a close while tasks wait); a WASM build of the runtime with its tests (D-22) |
+| `events` (scenario 4) | Run cases driven by `--set` at given times, a `ui.set` that wakes nothing, each mode of a `button`, the bound and what it drops; type-error cases for `LC4009` and `LC4011` |
+| `for … until` (scenario 6) | Run cases and type-error cases; the round trip of `format` |
+| The three loops (scenarios 1 and 3) | The run cases of `examples/soak_bench/`, on its simulation file and on one whose supply stops answering |
+| Replay (scenario 8) | A run in real time driven by `run.set_element` from a `Control` of the tests (10.4), then its trace replayed with `--replay` in deterministic mode: the same outputs, the same arms, the same file |
+| Drawing and editing (scenario 9) | The snapshots of `diagram` for the wires of a channel, an `events` and the `until` of a `for`, looked at by the owner before they are kept; unit tests of `structure.surround` with `events`, `structure.add_arm` on an `events`, `structure.add_until` and `node.set_types`, undo byte for byte |
+| Fuzz | A target that drives `queue.*` and `notifier.*` with random operations, times and closes, against a model written in the test: no panic, no value lost or given twice, no wait left when the model has none; the fuzz of `edit` runs the new commands, 8 hours before the tag |
+
+### 14.6 Order of work
+
+Each step ends with something the owner tries; one worktree per issue, at most two builds at once. Two lanes go side by
+side, the language (1, 2, 3, 5) and the window (4a after 1 and 2, then 4b after 3). The code waits for the tag
+`v0.6.0`, so that it does not cross the last changes of 0.6.0 in `machine.rs`.
+
+0. **The documents.** The spec, [cli.md](cli.md), [commands.md](commands.md), the visual notation, [io.md](io.md),
+   this section, [acceptance-0.7.0.md](acceptance-0.7.0.md), the roadmap.
+1. **A `for` that stops early.** The parser, the canonical form, `check` (`LC4004`, `LC4107` for a `loop` and a `for`),
+   `ir`, the runtime, the `until` drawn on a `for`, `structure.add_until`. Needs 0.
+2. **Queues and notifiers.** `Ty::Notifier`, the primitives and their type argument, `node.set_types`, the tables of
+   14.2, `LC4010`, `LC4108`, `LC8010`, the report, the fuzz target. Needs 0.
+3. **The `events` structure.** The parser, `graph`, `ir`, `check` (`LC4009`, `LC4011`), the queue of a structure and
+   its sources, a notifier as a source, the trace. Needs 2.
+4. **Draw and edit them.** 4a the wires of a channel, the `events` frame, the routing between loops (needs 1 and 2;
+   the tabs of `events` with 3); 4b the gestures: the type at the drop, "Surround with ▸ `events`", the arms, the
+   `until` (needs 3 and 4a). The token `wire.channel` joins the table of visual notation 8 with 4a.
+5. **Replay a run.** The reader of the `set` events (#520), `--replay` and `replay`, `LC8114`. Needs 3.
+6. **Before the tag.** `examples/soak_bench/` and its simulation files, the scenarios of
+   [acceptance-0.7.0.md](acceptance-0.7.0.md) by hand, a review of the style of the channels and of `events`, 8 hours of
+   fuzzing, the release. Needs 1 to 5.

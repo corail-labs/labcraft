@@ -28,7 +28,10 @@ The terms LabCraft uses, with their meaning. Keywords of the language are in `co
 | **variadic parameter** | A parameter that takes any number of arguments (`parts: string...`). |
 | **pass-through pair** | An input and an output of the same session or error type on one line, so the wire crosses the node straight. |
 | **notch** | Where a wire from outside a structure enters its frame. |
-| **the carry trap** | Inside the body, a carry holds its current value, not the one just assigned with `next`. |
+| **the carry trap** | Inside the body, a carry holds its current value, not the one just assigned with `next`; from 0.7.0 `check` warns of an `until` that reads it (`LC4107`, spec 6.3). |
+| **queue** | A bounded channel between loops (`queue<T>`, 0.7.0): each value put in goes to one reader, in order; closing it lets the reader finish (spec 8.3). |
+| **notifier** | A channel that holds its last value (`notifier<T>`, 0.7.0): every reader sees it, and a wait gives a value not seen yet; a `notifier<bool>` can stop loops (spec 8.3). |
+| **`events`** | The structure that waits for an event and runs the arm of its source: a control of the panel, a notifier, or a timeout (spec 6.5, 0.7.0). |
 | **panel** | The front panel attached to a function (`panel` section): controls and indicators. |
 | **compact view**, **standard view** | The two ways a node is drawn: a small shape (the default) with an icon or short label, under a band naming its library when it comes from another one, or a block with named terminals. |
 | **inline constant**, **pill** | A constant written as an argument, drawn on its terminal as a small pill rather than as a node. |

@@ -165,7 +165,8 @@ The server is described in [docs/mcp.md](docs/mcp.md), and the skills an agent c
 | [docs/acceptance-m1.md](docs/acceptance-m1.md) | The scenarios that M1, the diagram editor, passes for 0.4.0 |
 | [docs/acceptance-0.5.0.md](docs/acceptance-0.5.0.md) | The scenarios that release 0.5.0, the first real bench, passes, and what they gave on a real bench |
 | [docs/acceptance-0.6.0.md](docs/acceptance-0.6.0.md) | The scenarios that release 0.6.0, the bench has its panel, passes, and what they gave on a real bench |
-| [docs/architecture.md](docs/architecture.md) | How the Rust code is arranged, and the order of work: M0a, M0b, M0v, M1 and the panel of 0.6.0 (implemented) |
+| [docs/acceptance-0.7.0.md](docs/acceptance-0.7.0.md) | The scenarios that release 0.7.0, several loops, passes |
+| [docs/architecture.md](docs/architecture.md) | How the Rust code is arranged, and the order of work: M0a, M0b, M0v, M1 and the panel of 0.6.0 (implemented), the loops of 0.7.0 (written before their code) |
 | [docs/ir.md](docs/ir.md) | The dataflow IR that a checked program is lowered to and the runtime runs: regions, one node per line, origins, invariants (implemented for M0b) |
 | [docs/decisions.md](docs/decisions.md) | The project decisions: options, recommendation, status |
 | [docs/alternatives.md](docs/alternatives.md) | Existing products and what they teach us |

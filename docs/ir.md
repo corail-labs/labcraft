@@ -142,8 +142,8 @@ pub enum Order { Value(Use), Node(u32) }   // a value of this region, or a node 
   constant `…`, which reaches the end of the array** (decision of the owner, 2026-11-09: the diagram shows `…` on the
   terminal, as appendix A writes it). **The default of a `timestamp`** is `Timestamp(0)`, 1970-01-01T00:00:00Z, and
   **the default of a function type** is `InvalidFunction`, with the default of each output of its type, which a call of it
-  gives (spec 7.2; Q-21, decision of the owner, 2026-11-10). **A default that Q-21 has not settled** (a `queue<T>`, a
-  `ref<T>`, from M2) is `Unsettled`. The default of an opaque type is `InvalidHandle` (7.2). **A literal takes the type of each use** (3.4): the line `k = 0.5` is a node whose output holds the
+  gives (spec 7.2; Q-21, decision of the owner, 2026-11-10). **A default that Q-21 has not settled** (a
+  `ref<T>`, from M2) is `Unsettled`; that of a `queue<T>` or a `notifier<T>` is `InvalidHandle` from 0.7.0 (spec 7.2). The default of an opaque type is `InvalidHandle` (7.2). **A literal takes the type of each use** (3.4): the line `k = 0.5` is a node whose output holds the
   literal, and each use of `k` is the constant evaluated for the type it reaches, so `k` can feed an `f32` and an
   `f64`.
 - **An array written of wires as an argument** (`string.join([a, b])`, and `[x]` for a parameter of kind value,
@@ -362,7 +362,7 @@ that changes them is read with them.
 
 ## 9. Changing it
 
-The IR will grow: generic functions, queues and events (M2), timed loops (horizon 2), `ref<T>`, probes (M5),
+The IR will grow: generic functions, queues, notifiers and events (0.7.0, [architecture.md](architecture.md) 14), timed loops (horizon 2), `ref<T>`, probes (M5),
 the linear IR beside it (M6). A change to it is one pull request that changes together:
 
 - this document;

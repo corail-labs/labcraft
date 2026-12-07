@@ -306,12 +306,14 @@ response_hex = "0001 0000 0007 01 03 04 00e6 0019"
   `Blocking` work of a native call (architecture.md 10.6), while the call waits; the other branches go on.
 - **Each call is atomic on its connection, port or session of `visa.sim`**: a read that waits for its timeout holds its
   connection, so a write from another branch waits for it. A simulated instrument handles one command at a time,
-  whichever session sends it, and a read waiting on one session does not hold it (libs/visa/simulation.md, section 4). Reading and writing one connection from two branches at once
-  comes with the events of M2 *(proposed)*. A function written in LabCraft over a transport is atomic only per call of
+  whichever session sends it, and a read waiting on one session does not hold it (libs/visa/simulation.md, section 4). Reading and writing one connection from two branches at once,
+  and an event when a connection has data, are not promised (decision of the owner, 2026-12-07): the events of 0.7.0
+  come from the panel, a notifier and a timeout (spec 6.5); a loop that reads a connection hands what it reads to
+  the others by a queue (spec 8.3). A function written in LabCraft over a transport is atomic only per call of
   the transport, unless its library marks it `atomic` (spec 8.1; decision of the owner, 2026-11-26): `visa.query` and
   the functions of `scpi` are marked, so the runtime holds their session for their whole body; holding a resource
-  across several drawn calls comes with the access structure of release 0.7.0 (Q-19; libs/visa, "What `visa`
-  guarantees").
+  across several drawn calls comes with the access structure of Q-19, in a release of M2 after 0.7.0 (libs/visa, "What
+  `visa` guarantees").
 - **After an abort or a fault**, the runtime has each library release what the run opened (spec 8.2): connections
   and ports are closed, sessions too. A call in progress ends, or reaches its timeout, within the grace period of the
   runtime, or is abandoned and its resource reported as leaked. Closing a port does not switch off what is behind it.
@@ -389,13 +391,13 @@ slave; a raw `usb` library, on which USBTMC can be written in LabCraft, as Modbu
 reading the lines of a serial port (CTS, DSR, RI, CD; DTR and RTS are set by `dtr` and `rts` from 0.5.0, #290), a
 listening TCP server, UDP broadcast, the discovery of devices (USB VID and PID, which `serial2` does not give), a bench
 where some devices are simulated and others real (below), wildcards in `--allow-hardware`, patterns in the requests of a
-simulated device, SRQ as events (M2), a dedicated interface for the simulation files (the `Text` view is enough), and
+simulated device, SRQ as events (not promised: the events of 0.7.0 have no instrument source, spec 6.5), a dedicated interface for the simulation files (the `Text` view is enough), and
 reading a file into a declared type (`csv`, `json`, `config` of Q-15), which needs the generics of M2.
 
 **`visa` in LabCraft from 0.5.0** (decision of the owner, 2026-11-24, which replaces that of 2026-11-19 to weigh it
 after M2). What stopped it is answered in [libs/visa](../libs/visa/README.md): `visa.query` is marked `atomic`, so the
 runtime holds its session from its write to its read (spec 8.1; decision of the owner, 2026-11-26), and
-holding a session across several drawn calls comes with the access structure of 0.7.0 (Q-19); the simulated instruments keep their
+holding a session across several drawn calls comes with the access structure of Q-19, after 0.7.0; the simulated instruments keep their
 commands and answers in the report, since `visa.sim` is their transport; and `visa` makes the codes of VISA again in
 LabCraft from the errors of `net` and `serial`. A later form of VISA name (VXI-11, HiSLIP, USBTMC over a `usb`
 library) is another route of `visa.resolve` and another branch of its functions, written over its transport; so is a

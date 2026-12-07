@@ -480,17 +480,22 @@ section 3), not a diagnostic.
 | `LC4001` | error | Cycle: a value can be fed back only through a carry. An order wire counts. Once per cycle, on its first written line, naming at most five values; what only waits for a cycle has nothing more to say | 5.2 |
 | `LC4002` | error | Function output not bound (on its declaration), or bound twice (on the second written line, once per output) | R-2 |
 | `LC4003` | error | Carry with no `next` (on its declaration), or with two (on the second one). Not on a loop where a `next` names no carry, which has its `LC2018`, nor on a `for parallel`, which has its `LC4004` | R-6 |
-| `LC4004` | error | `for parallel` with a carry, once per loop | 6.2 |
+| `LC4004` | error | `for parallel` with a carry, or (0.7.0) with an `until`, once per loop | 6.2 |
 | `LC4005` | error | External function without an `err` output (but an `extern rust` function with no output at all), or that differs from its native body | R-13, 4.1 |
-| `LC4006` | error | Feature planned for a later milestone: generic function or type written by the user, `ref<T>`, `queue<T>`, `event`, `notifier`, `map`, `set`…; from 0.6.0, a `layout` item that starts with `stack`, `grid`, `tabs` or `group`, the containers of the panel (spec 11.5) | 9, 11.5 |
-| `LC4007` | error | More than 1,000,000 values passed into the structures of a function *(proposed)*, each counted once on its frame and once in each region, each arm of a `match` or a `handle`. Once per function, on the structure that weighs the most in what was counted, with its weight | 6, scenario 4 |
+| `LC4006` | error | Feature planned for a later milestone: generic function or type written by the user, `ref<T>`, `event`, `map`, `set`…; from 0.6.0, a `layout` item that starts with `stack`, `grid`, `tabs` or `group`, the containers of the panel (spec 11.5) | 9, 11.5 |
+| `LC4007` | error | More than 1,000,000 values passed into the structures of a function *(proposed)*, each counted once on its frame and once in each region, each arm of a `match`, a `handle` or (0.7.0) an `events`. Once per function, on the structure that weighs the most in what was counted, with its weight | 6, scenario 4 |
 | `LC4008` | error | More than 1,000,000 terminals in the calls of a function *(proposed)*: an input per parameter of what each calls, a default included, an element parameter (spec 10.1) not, per value of a variadic parameter and per free terminal, and an output per output, a call written alone included. Once per function, on the call that has the most among those counted when the limit is passed, the first in the file of those that have as many. A call of a function whose signature has an error is not counted | 4, scenario 4 |
+| `LC4009` | error | (0.7.0) A second `events` in the body of one loop, its arms and the arms of its `match` and `handle` included but not the loops inside it, or in the body of a function outside its loops; or an `events` in the body of a `for parallel`. On the second, with the first in `related` | 6.5 |
+| `LC4010` | error | (0.7.0) A wait for another loop in an `atomic` function: `queue.enqueue`, `queue.dequeue`, `notifier.wait` or an `events`, in its body or in a function written in LabCraft that it calls, at any depth, whatever its timeout. Once per wait, on the call of the waiting primitive or on the `events`, each atomic function that reaches it in `related`, at most 16 *(proposed)*, and the chain of calls from the first in the message | 8.1 |
+| `LC4011` | error | (0.7.0) An arm of `events` whose source is an indicator, an element with the name of an input or an output of the function, or a value that is not a `notifier<T>`; a source named by two arms of one `events`; a second `timeout` arm; an `events` with no arm. On the arm, or on the structure for the last | 6.5, R-23 |
 | `LC4101` | warning | `err` output of a call wired nowhere: `_`, a name that nothing reads, or a call alone. An order wire is a wire | 7.5 |
 | `LC4102` | warning | Concurrent access to a resource: two function calls that receive it, with no dependency between them. Once per resource, on the second node, with the first in `related` | 8.1 |
 | `LC4103` | warning | Panel element written by two unordered nodes, once per element | 8.1 |
 | `LC4104` | warning | `for parallel` body that uses a resource from outside, or writes a panel element, once per loop | 8.1 |
-| `LC4105` | warning | Two reads of the same `button`, not in different arms: only one sees a press. Once per element | 10 |
+| `LC4105` | warning | Two reads of the same `button`, not in different arms: only one sees a press. From 0.7.0 also a `ui.get` of a button that an arm of `events` names, which would see a press twice (spec 6.5, 10); two arms in two `events` give none. Once per element | 10 |
 | `LC4106` | warning | `_` that can catch nothing, on a boolean or an enumeration whose values all have their pattern; the fix removes it from a list, and only says to remove its arm when it stands alone, since that arm can decide the type of the others (R-7). Silent when one of the patterns has a diagnostic of its own, a repeated pattern included | R-8 |
+| `LC4107` | warning | (0.7.0, #14) The carry trap: the `until` of a `loop` or a `for` reads a carry by a path that does not pass through the value given to its `next`. Once per carry, on the `until`; the fix names the new value and reads it | 6.3 |
+| `LC4108` | warning | (0.7.0) A queue made by `queue.new` in a function, read there by a `queue.dequeue` with no `timeout:`, that no `queue.close` of that function receives and no call of a function written in LabCraft receives: the loop can wait for ever. Once per queue, on the `queue.dequeue`; the fixes add a `queue.close` after the producer, or a `timeout:` | 8.3 |
 
 ### Panel, layout, icon: `LC50`
 
@@ -553,7 +558,7 @@ report (`labcraft-run/1`, commands.md, section 7) and the same trace (`labcraft-
 
 ```text
 labcraft-cli run [--json] [--deny-warnings] [--lib-path DIR]... [--sim FILE]
-                 [--args FILE] [--arg NAME=VALUE]... [--set ELEMENT=VALUE@TIME]...
+                 [--args FILE] [--arg NAME=VALUE]... [--set ELEMENT=VALUE@TIME]... [--replay TRACE]
                  [--real-time] [--schedule-seed N] [--timeout DURATION]
                  [--max-iterations N] [--max-nodes N] [--max-call-depth N] [--max-memory BYTES]
                  [--max-made BYTES] [--max-real-time DURATION] [--trace FILE | --no-trace] [options] FOLDER FUNCTION
@@ -603,6 +608,7 @@ function, at its declaration, for an `extern` one.
 | `--args FILE` | The values of inputs, as one JSON object, the `args` of MCP (6.3). A path is data, as for `--sim`; the file is bounded by `--max-file-size` |
 | `--arg NAME=VALUE` | The value of an input of the function (6.3), which replaces the one of `--args` for that input. An input with a default may be left out |
 | `--set ELEMENT=VALUE@TIME` | Sets a panel element of the function at a time of the run (6.4) |
+| `--replay TRACE` | (0.7.0) Takes the settings of a trace of an earlier run of the same function, each at its time, as `--set` would (6.4) |
 | `--real-time` | Real time instead of deterministic mode. In real time, iterations, nodes and the bytes made are not limited unless a `--max-` option is given (spec 8.2) |
 | `--schedule-seed N` | Deterministic mode only. The order among the nodes ready at the same time is drawn from `N` (an integer from 0 to 2^64−1) instead of the canonical order of spec 8 (scenario 3, point 1). The noise of simulated instruments does not depend on it: it belongs to each simulated quantity (spec 8) |
 | `--timeout DURATION` | Aborts the run after `DURATION` on its clock: simulated in deterministic mode, real otherwise (spec 8.2, `abort.by` = `timeout`). A finite duration above 0, as for `--max-real-time` |
@@ -622,11 +628,11 @@ The `N` of the `--max-` options is an integer from 1 to 2^63−1, and `none` rem
 process: 16 bytes for each value, and inside it for each element of an array, each field of a struct and
 each value of a variant, so that an empty string or an empty array still costs something; plus the bytes
 of each number by its type (1 for a `bool`, 4 for an `f32`, 8 for an `f64`, an `i64` or a `duration`,
-twice that for a complex number, 16 for a `timestamp`, 8 for a function reference and for an opaque value, 4 for which variant a variant is), and the
+twice that for a complex number, 16 for a `timestamp`, 8 for a function reference, an opaque value, and from 0.7.0 a queue or a notifier, 4 for which variant a variant is), and the
 bytes of a `string` in UTF-8 and of `bytes`. An `error` counts its fields as a struct does. So `array.repeat("", 2147483647)` counts 32 GiB,
 and the limit stops it. A value counts once while some wire holds it, however many share it (D-11), and a
 value given to a panel element by `--set` or `run.set_element` counts until the run ends, since `panel` of the
-report keeps it (decision of the owner, 2026-11-11). Each
+report keeps it (decision of the owner, 2026-11-11). From 0.7.0 a value counts too while a queue or a notifier holds it, and an event while the queue of an `events` keeps it (spec 8.3, 6.5). Each
 region that runs (the body of a call, of an iteration, of an arm), each of its nodes, from when the region starts to
 when it ends, and each frame of a call, counts 256 bytes *(proposed)*, so that a `for parallel` over
 millions of elements reaches the limit as a fault rather than the memory of the process.
@@ -725,12 +731,23 @@ note=a@b@0s`); `@0s` sets it before the first node runs.
   `released` button counts the press at 3 s. A `latched` button, the default, has nothing to release: its press stays
   true until its first read, and `false` gets `LC8108`. Any other element holds the value
   until the diagram or another setting changes it. The value converts as an argument does (6.3), to the
-  type of the element.
+  type of the element. From 0.7.0 each setting is also an event for each `events` structure that names the element
+  (spec 6.5): this is how a test drives a loop that waits for the operator, on the simulated clock.
 - **When it is seen.** Before the nodes ready at that time run, so the reads made at `TIME` see it
   (spec 8, and 6.2 above). Two settings at the same time apply in the order given. A setting after the
   end of the run never applies, and the report says so.
 - **In the report**, `panel` lists each setting with its time, its value, how it came (`set` or
   `run.set_element`) and whether it applied (commands.md, section 7).
+
+**`--replay TRACE`** (0.7.0; decision of the owner, 2026-12-07, #520) takes the settings of a trace
+(`labcraft-trace/1`, commands.md 8) of an earlier run of the same function, in real time or not: each `set` event of
+the top-level call that came from outside (`by` `set` or `run.set_element`; the window sets an element by
+`run.set_element`), with its value and its time, rounded to the nanosecond, as a `--set` of that time. With the
+simulation file of that run, a run in deterministic mode then gets the events that the operator made, in their order:
+the trace of a run on a bench replays on the simulation. A trace of another function, one that does not read as a
+trace, one whose files changed since (their SHA-256 in its first line), or one that is cut gets `LC8114`; the `set` events written
+by the program (`by` `program`) are not settings, and are left out. `--set` given with it applies after the settings
+of the trace of the same time.
 
 MCP takes the same settings in `run.start`, as `set: [{ "element": "stop_switch", "value": true,
 "at": "5 s" }]`, and in real time also sets an element while the run goes, with `run.set_element`
@@ -768,19 +785,21 @@ ships its own format, and the tool does not read it.
 | `LC8007` | error | Fault: the clock of the run would pass 2^62 ns, about 146 years: a wait or a timeout that long, or one that is not finite |
 | `LC8008` | error | Fault: a value that its operation cannot take, where no `err` can say it (spec 8.2, Q-25): a number that its type cannot hold (an integer that overflows, `core.to_i32` or `core.round_to_i32` of `nan` or beyond the `i32`, a `duration` that is not finite or does not fit), a division by 0 of `core.quotient` or `core.remainder`, a negative count of `core.shl` or `core.shr` (0.5.0), or the empty separator of `string.split`, or a call of the default of a function type that has no output of type `error` to say that it designates no function (spec 7.2). Gives the node and the values |
 | `LC8009` | error | Fault: the bytes of the values the nodes made, in all, pass `--max-made`. Gives the node, and the bytes made |
+| `LC8010` | error | (0.7.0) Fault: a deadlock in deterministic mode (spec 8.3). No task is ready or asleep, no setting is still to come, and tasks wait on a queue, a notifier, an `events` or a lock. At the first wait in the global order; `waits` of the report names each loop that waits, and the message the first 16 *(proposed)* and how many others, its function and its node, and what it waits for: the queue (empty or full), the notifier, the sources of the `events`, the lock. A deadlock of locks alone stays `LC8004` |
 | `LC8101` | error | `FUNCTION` is not a function of the library; fix: the nearest names |
 | `LC8102` | error | An `--arg`, a key of `--args` or of `args` names no input of the function; fix: the nearest names |
 | `LC8103` | error | An input with no default has no `--arg`; an element parameter (spec 10.1) is not such an input: `--set` sets it, and without it it has the default value of its type |
 | `LC8104` | error | A value does not read as its type (for a number with a unit or a `duration`, a JSON value that is neither a number nor a string: `true`, `null`), or as JSON where JSON is needed, or nests too deep; an `--args` file that is not a JSON object, or that gives a key twice |
 | `LC8105` | error | A value has no unit (a JSON number, or a text without one), or a unit of another dimension, for a type with a unit or a `duration` |
 | `LC8106` | error | A value is out of the range of its type (`300` for a `u8`, `1e999`), or an integer is not exact |
-| `LC8107` | error | An input whose type holds an opaque type or a function reference, which an argument cannot give; it replaces `LC8103` for such an input |
+| `LC8107` | error | An input whose type holds an opaque type, a function reference, or from 0.7.0 a queue or a notifier, which an argument cannot give; it replaces `LC8103` for such an input |
 | `LC8108` | error | A `--set` names no panel element of the function, an element that is an input, an output or an `indicator` (written by the function), or one whose type is not settled, or sets a `latched` `button` to `false` |
 | `LC8109` | error | The simulation file does not read as TOML (syntax, encoding, a key given twice, an integer that does not fit in 64 bits) |
 | `LC8110` | error | A key at the top level of the simulation file names no library that simulates; fix: the nearest name |
 | `LC8111` | error | The functions the run reaches hold more than 2,000,000 terminals of calls in all, or 2,000,000 values passed into structures *(proposed)*: each function is bounded by `LC4008` and `LC4007`, and the run as a whole by this, before anything is built for it (decision of the owner, 2026-11-10). At the function given |
 | `LC8112` | error | (0.5.0) An endpoint of [io.md](io.md) 2 described by two libraries of the simulation file, such as a `serial.device` on `serial:COM3` and a `visa` instrument `ASRL3::INSTR`: the real port opens once, the simulator would give two devices (io.md 6; decision of the owner, 2026-11-24). At the value of the `endpoint` or `resource` of the second, in the order of the file. Only the sections that a library judges without error take part: a section refused gives no endpoint, so `LC8112` shows once its diagnostics are fixed |
 | `LC8113` | error | `FUNCTION` is a function of the library declared `extern` (spec 4.1), at which a run does not start: only a function written in LabCraft does (decision of the owner, 2026-11-16). At its declaration; nothing is reached |
+| `LC8114` | error | (0.7.0) The trace of `--replay` or of `replay` cannot be replayed: it does not read as `labcraft-trace/1`, its function is not `FUNCTION`, a file it names has changed since (its SHA-256), or it is cut: an event `truncated`, no `end`, or a `set` whose value is cut (`$cut`), since a part of the input would be replayed as the whole. At the trace, with the first file that changed |
 
 A value that its operation cannot take, a number that its type cannot hold first, is `LC8008` (spec 8.2, Q-25, settled
 2026-11-09).
