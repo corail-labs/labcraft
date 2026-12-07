@@ -18,7 +18,7 @@ pub fn roots(target: &str) -> &'static [&'static str] {
 }
 
 /// The build dependencies whose files the build script of a crate embeds in the binary, as (crate, dependency): they are
-/// reached as a normal dependency is. `craft-ui-contract` deflates egui's default faces into the fonts of `craft-ui`
+/// reached as a normal dependency is. `craft-ui-contract` embeds egui's default faces in the fonts of `craft-ui`
 /// (`ATTRIBUTION.md`, "Faces that a dependency embeds").
 const EMBEDDED_BUILD: &[(&str, &str)] = &[("craft-ui-contract", "epaint_default_fonts")];
 
