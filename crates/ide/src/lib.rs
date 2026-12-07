@@ -213,6 +213,9 @@ pub struct Place {
     pub placement: Option<Placement>,
 }
 
+/// The segment of the status bar that shows the `Run` panel: no command of the program, the window answers it.
+const REVEAL_RUN: &str = "status.reveal_run";
+
 /// Where a detached window opens when no window was detached before.
 const FIRST_PLACE: [f32; 4] = [120.0, 90.0, 960.0, 640.0];
 
@@ -700,6 +703,28 @@ impl Ide {
         self.run_on.clone().or_else(first).unwrap_or(running::RunOn::RealHardware)
     }
 
+    /// Where a run of the function shown would go (ide.md 2): none until the simulation files are known, where the bench
+    /// could be the hardware for want of knowing them. Only Real hardware, reached, is tinted. A simulation file chosen
+    /// and gone is said so, as a run would say it.
+    fn bench_segment(&self) -> Option<Segment> {
+        if self.reaches_hardware && !self.simulations.known {
+            return None;
+        }
+        let real_time = self.settings.real_time;
+        let bench = self.bench();
+        let segment = Segment::new(bench.short(real_time, self.reaches_hardware)).command(REVEAL_RUN);
+        Some(match &bench {
+            running::RunOn::File(file) if !self.simulations.files.contains(file) => Segment::new("Simulation file gone")
+                .command(REVEAL_RUN)
+                .hover(format!("The simulation file `{file}` is gone: choose what a run goes on in Run")),
+            running::RunOn::File(file) => segment.hover(format!("A run goes to the simulation {file}: click to show the Run panel")),
+            running::RunOn::RealHardware if bench.reaches(real_time, self.reaches_hardware) => {
+                segment.warn().hover("A run goes to the real instruments and devices: click to show the Run panel")
+            }
+            running::RunOn::RealHardware => segment.hover("A run reaches no instrument: click to show the Run panel"),
+        })
+    }
+
     /// What the window says of its bench, on the clock of the toolbar: Real hardware only where a run reaches it.
     fn bench_label(&self, real_time: bool) -> String {
         self.bench().label(real_time, self.reaches_hardware)
@@ -1042,8 +1067,15 @@ impl Ide {
             self.callables.refresh(host, view.checks, &view.settings);
             // Asked once, so that the default bench is known; then only while `Run` shows them, after each check, or for a
             // run about to start.
-            if (std::mem::take(&mut self.run_panel_shown) || self.starting.is_some() || !self.simulations.known) && self.reaches_hardware {
-                self.simulations.refresh(host, view.checks, &mut self.run_on);
+            let panel = std::mem::take(&mut self.run_panel_shown);
+            if (panel || self.starting.is_some() || !self.simulations.known || self.target(&view).function.is_some()) && self.reaches_hardware {
+                if panel || self.starting.is_some() {
+                    self.simulations.refresh(host, view.checks, &mut self.run_on);
+                } else {
+                    // Only the segment of the status bar reads them: a file chosen and gone stays chosen, and is said so.
+                    let mut chosen = self.run_on.clone();
+                    self.simulations.refresh(host, view.checks, &mut chosen);
+                }
             }
             if !self.simulations.waiting()
                 && let Some((function, chosen, given)) = self.starting.take()
@@ -1188,8 +1220,11 @@ impl Ide {
             .show(ui, |ui| kit_shell::status::show(ui, &status.0, &status.1));
         // The notice of an agent stands over the right end of the status bar.
         let notice_corner = status_bar.response.rect.right_top();
-        if let Some((command, params)) = status_bar.inner {
-            self.run(CommandRef::with_params(command, params), host, &view, &mut outward);
+        match status_bar.inner {
+            // Not a command of the program: the window brings its `Run` panel forward, as its other panels do.
+            Some((command, _)) if command == REVEAL_RUN => self.panel_asked(panels::Asked::Reveal(Pane::Run), host, &view, &mut outward),
+            Some((command, params)) => self.run(CommandRef::with_params(command, params), host, &view, &mut outward),
+            None => {}
         }
         match host {
             None => {
@@ -2337,7 +2372,8 @@ impl Ide {
         Ok(())
     }
 
-    /// The status bar: the file shown, the last step; color by type, the zoom. Of the window that has focus.
+    /// The status bar: the file shown, the last step; where a run would go, the gestures under the pointer, color by
+    /// type, the zoom. Of the window that has focus.
     fn status(&self, view: &Published) -> (Vec<Segment>, Vec<Segment>) {
         let target = self.target(view);
         let shown = target.function.as_deref();
@@ -2354,6 +2390,7 @@ impl Ide {
         }
         let mut right = Vec::new();
         if shown.is_some() {
+            right.extend(self.bench_segment());
             let (text, hover) = if self.settings.by_type {
                 ("Types in colour", "Wires in the colour of their type: click for one ink (View › Color wires by type)")
             } else {
@@ -2730,7 +2767,9 @@ impl Ide {
             panels::Asked::RunOn(on) => self.choose_bench(on),
             // Unlike `view.toggle_panel` with `on`, a panel already there behind another tab comes forward too.
             panels::Asked::Reveal(pane) => {
-                self.prefs_changed |= self.dock_set_visible(pane, true).is_ok();
+                let before = self.workspace.layout().clone();
+                let shown = self.dock_set_visible(pane, true).is_ok();
+                self.prefs_changed |= shown && *self.workspace.layout() != before;
             }
             panels::Asked::PickType { file, terminal, default, add } => {
                 let purpose = if add { types::Purpose::Add { default } } else { types::Purpose::Set };

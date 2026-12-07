@@ -1,5 +1,5 @@
-//! The status bar (ide.md 2): short segments on the left (the file shown, the last step), and on the right (the
-//! colour by type, the zoom). A segment with a command runs it when clicked; one with a menu opens it.
+//! The status bar (ide.md 2): short segments on the left (the file shown, the last step), and on the right (where a run
+//! would go, the colour by type, the zoom). A segment may be tinted with the warning colour of the theme. A segment with a command runs it when clicked; one with a menu opens it.
 
 use egui::RichText;
 use serde_json::Value;
@@ -11,6 +11,8 @@ pub struct Segment {
     pub hover: Option<String>,
     /// What a click runs, by its id; none, the segment only says.
     pub command: Option<String>,
+    /// Tinted with the warning colour of the theme, for what the user must not miss (the status bar only).
+    pub warn: bool,
     /// In the top bar, a click opens a menu under the segment: the bar answers its command with where it is.
     pub opens: bool,
     /// In the status bar, a click opens these entries, in place of running `command`.
@@ -44,6 +46,12 @@ impl Segment {
 
     pub fn command(mut self, id: impl Into<String>) -> Segment {
         self.command = Some(id.into());
+        self
+    }
+
+    /// Tinted with the warning colour of the theme.
+    pub fn warn(mut self) -> Segment {
+        self.warn = true;
         self
     }
 
@@ -84,7 +92,10 @@ pub fn show(ui: &mut egui::Ui, left: &[Segment], right: &[Segment]) -> Option<(S
 }
 
 fn one(ui: &mut egui::Ui, segment: &Segment) -> Option<(String, Value)> {
-    let text = RichText::new(&segment.text).small();
+    let mut text = RichText::new(&segment.text).small();
+    if segment.warn {
+        text = text.color(ui.visuals().warn_fg_color);
+    }
     let mut response =
         if segment.command.is_some() || !segment.menu.is_empty() { ui.add(egui::Button::new(text).frame(false)) } else { ui.label(text) };
     if let Some(hover) = &segment.hover {
