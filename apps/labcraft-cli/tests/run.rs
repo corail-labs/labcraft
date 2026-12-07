@@ -603,6 +603,16 @@ fn the_example_soak_stops_on_its_button() {
     assert_eq!(commands.last().map(|command| &command["sent"]), Some(&json!("OUTP OFF")), "{report}");
 }
 
+/// Cli.md 6.4 (decision of the owner, 2026-12-07, #612): `current` of `soak_test` is an `indicator`, written by the function, so
+/// `--set` refuses it with `LC8108` and nothing runs.
+#[test]
+fn set_of_an_indicator_of_the_example_soak_is_refused() {
+    let args = ["run", "--json", "--no-trace", "--sim", "examples/soak/supply.toml", "--set", "current=1A@1s", "examples", "soak.soak_test"];
+    let report = report_of(&cli(&args));
+    assert_eq!(report["status"], json!("refused"), "{report}");
+    assert_eq!(report["check"]["diagnostics"][0]["code"], json!("LC8108"), "{report}");
+}
+
 /// What `examples/modbus_tcp` refuses (decisions of the owner on #240): a count outside 1..125, which Modbus cannot read
 /// at once, before anything is sent; and a response that is not function 3 with two bytes per register, here function 4
 /// (0x04, high bit clear) answering the request of io.md 6, or one cut short. None gives a register.

@@ -101,7 +101,7 @@ up to your function. Here `sweep_current` (in the skill `labcraft-writing`) ran 
 | `LC8105` | A number with no unit, for a type with one | `"230 V"`, `["1 V", "2 V"]`, `"100 ms"`: a string with its unit |
 | `LC8106` | Out of the range of its type | `300` is not a `u8` |
 | `LC8107` | An input that holds a session or a function | Run a function that opens the session itself |
-| `LC8108` | A `set` that names no live panel element | The elements of the `panel`, not its inputs or outputs |
+| `LC8108` | A `set` of no settable element: an input, an output, an indicator, or a name that is none | The live elements of the `panel`, not its inputs, outputs or indicators |
 | `LC8109`, `LC8110` | The simulation file is not TOML, or has a key of no library | The skill `labcraft-testing` |
 
 **`fault`.** `LC8001`: a `loop` reached its iteration limit, 10,000 by default: its `until` never became true

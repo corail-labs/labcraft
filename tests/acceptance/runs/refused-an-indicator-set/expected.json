@@ -1,0 +1,24 @@
+{
+  "how": "`level` is an `indicator`, written by the function: an operator cannot write one, so `set` refuses it with `LC8108` (cli.md 6.4, 'Which elements', and 6.6; commands.md 6.4; decision of the owner, 2026-12-07, #612). The value `5` would convert to the type of `level` (an `i32`, from the constant 3 that its one `ui.set` writes, spec 10 and 3.4), so the setting is the only problem. A refused setting refuses the run before any node runs (cli.md 6.1, point 2; commands.md 7, `status` and `outputs`): no outputs, the clock at 0, nothing opened. The run diagnostic joins those of `check` and counts in its summary (cli.md 6.1); the program itself checks clean (a `numeric` indicator of an `i32`, never read, written once), so `LC8108` is the only diagnostic.",
+  "status": "refused",
+  "outputs": [],
+  "clock": {
+    "simulated_ms": 0.0
+  },
+  "resources": {
+    "opened": 0,
+    "open": [],
+    "leaked": []
+  },
+  "check": {
+    "summary": {
+      "errors": 1
+    },
+    "diagnostics": [
+      {
+        "code": "LC8108",
+        "severity": "error"
+      }
+    ]
+  }
+}

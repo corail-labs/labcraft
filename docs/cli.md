@@ -713,8 +713,10 @@ note=a@b@0s`); `@0s` sets it before the first node runs.
 
 - **Which elements.** Any element of the panel of the function that is run (spec 10) and that is not an
   input or an output of it, and from 0.6.0 its element parameters, which are elements of its own when it is run
-  directly (spec 10.1): panel elements belong to their call (spec 8.2), and a subfunction's are out of reach. An element with the name of an input is set with `--arg`, since it is read once, at the
-  start; one with the name of an output is written by the function. An element whose type `check` could
+  directly, and are set (spec 10.1; decision of the owner, 2026-12-07, #612): panel elements belong to their call (spec 8.2), and a subfunction's are out of reach. An element with the name of an input is set with `--arg`, since it is read once, at the
+  start; one with the name of an output is written by the function. An `indicator` is written by the
+  function as well, and an operator cannot write one (it takes no gesture): `--set`, `set` and `run.set_element`
+  refuse it, a `control` is set (decision of the owner, 2026-12-07, #612). An element whose type `check` could
   not settle cannot be set. Each of these gets `LC8108`.
 - **What a setting does**, as a user's action on the panel would: a `switch` keeps the value until
   something changes it again; a `button` set to `true` is pressed, and set to `false` released, what it then reads
@@ -772,7 +774,7 @@ ships its own format, and the tool does not read it.
 | `LC8105` | error | A value has no unit (a JSON number, or a text without one), or a unit of another dimension, for a type with a unit or a `duration` |
 | `LC8106` | error | A value is out of the range of its type (`300` for a `u8`, `1e999`), or an integer is not exact |
 | `LC8107` | error | An input whose type holds an opaque type or a function reference, which an argument cannot give; it replaces `LC8103` for such an input |
-| `LC8108` | error | A `--set` names no panel element of the function, an element that is an input or an output, or one whose type is not settled, or sets a `latched` `button` to `false` |
+| `LC8108` | error | A `--set` names no panel element of the function, an element that is an input, an output or an `indicator` (written by the function), or one whose type is not settled, or sets a `latched` `button` to `false` |
 | `LC8109` | error | The simulation file does not read as TOML (syntax, encoding, a key given twice, an integer that does not fit in 64 bits) |
 | `LC8110` | error | A key at the top level of the simulation file names no library that simulates; fix: the nearest name |
 | `LC8111` | error | The functions the run reaches hold more than 2,000,000 terminals of calls in all, or 2,000,000 values passed into structures *(proposed)*: each function is bounded by `LC4008` and `LC4007`, and the run as a whole by this, before anything is built for it (decision of the owner, 2026-11-10). At the function given |

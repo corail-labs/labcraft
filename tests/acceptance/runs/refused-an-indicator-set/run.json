@@ -1,0 +1,11 @@
+{
+  "function": "shows",
+  "folder": "tests/acceptance/runs/refused-an-indicator-set",
+  "set": [
+    {
+      "element": "level",
+      "value": 5,
+      "at": "250 ms"
+    }
+  ]
+}

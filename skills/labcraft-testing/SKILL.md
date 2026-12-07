@@ -161,7 +161,7 @@ A program that reads a live panel element (`ui.get(stop, …)`) gets its default
 - `set: [{"element": "stop", "value": true, "at": "5 s"}]` in `run_start`, or `--set stop=true@5s`: the element
   changes at that time on the clock of the run, so a deterministic run replays the press exactly.
 - In real time, `run_set_element {"element": "stop", "value": true}` sets it while the run goes on.
-- `set` names live elements only, not the inputs or outputs of the function (`LC8108`).
+- `set` names the live elements, not the inputs, the outputs or the indicators of the function (`LC8108`).
 - After a planned Stop the program ends its loops and closes its sessions: expect `ok`, the outputs made before
   the stop, and `resources.open: []`.
 

@@ -428,6 +428,7 @@ impl<'c> Lowering<'c> {
                 ty,
                 default,
                 port,
+                indicator: item.direction == labcraft_graph::PanelDirection::Indicator,
                 passed: None,
                 origin: item.id,
             });
@@ -451,6 +452,7 @@ impl<'c> Lowering<'c> {
                 ty,
                 default,
                 port: None,
+                indicator: false,
                 passed,
                 origin: param.id,
             });
