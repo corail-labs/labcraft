@@ -21,6 +21,9 @@ const MAIN: &str = "labcraft 1\n\nuse core\n\nfn main(x: f64) -> (y: f64) {\n   
 const HELPER: &str = "labcraft 1\n\nuse core\n\n/// Adds one.\nfn helper(x: f64) -> (y: f64) {\n    y = core.add(x, 1.0)\n}\n";
 const BROKEN: &str = "labcraft 1\n\nuse core\n\nfn broken(x: f64) -> (y: f64) {\n    y = core.add(nowhere, 1.0)\n}\n";
 
+/// What the session answers a command.
+type Answer = Result<Value, labcraft_engine::CommandError>;
+
 /// A session of `engine`, answered at once on the thread of the test; after each command it reads the trace of each
 /// window, as the desktop app does (`apps/labcraft/src/session.rs`).
 struct Fake {
@@ -32,6 +35,18 @@ struct Fake {
     /// The answers of `run.start` and `run.status`, in order, when a test gives them: those of a run that writes to the console,
     /// which no library of this session gives (the libraries are those of the apps).
     scripted: RefCell<std::collections::VecDeque<Value>>,
+    /// A command whose replies are held until [`Fake::release`]: a session slow to answer.
+    hold: RefCell<Option<&'static str>>,
+    held: RefCell<Vec<(std::sync::mpsc::Sender<Answer>, Answer)>>,
+}
+
+impl Fake {
+    /// The replies held come; the next ones are held still while `hold` says so.
+    fn release(&self) {
+        for (sender, result) in self.held.borrow_mut().drain(..) {
+            let _ = sender.send(result);
+        }
+    }
 }
 
 impl Host for Fake {
@@ -45,6 +60,11 @@ impl Host for Fake {
         let mut session = self.session.borrow_mut();
         let result = session.execute(id, &params);
         session.look_at_trace();
+        if *self.hold.borrow() == Some(id) {
+            let (sender, reply) = Reply::channel();
+            self.held.borrow_mut().push((sender, result));
+            return reply;
+        }
         Reply::ready(result)
     }
 
@@ -115,7 +135,14 @@ fn fake_on(files: &[(&str, &str)], clock: Arc<dyn labcraft_engine::Clock>) -> Fa
     session.with_window();
     session.open_on(Some("main".to_owned()));
     session.execute("view.open", &json!({ "folder": "." })).unwrap();
-    Fake { session: RefCell::new(session), memory, sent: RefCell::default(), scripted: RefCell::default() }
+    Fake {
+        session: RefCell::new(session),
+        memory,
+        sent: RefCell::default(),
+        scripted: RefCell::default(),
+        hold: RefCell::default(),
+        held: RefCell::default(),
+    }
 }
 
 /// The fonts of the app: Hack everywhere, which the canvas needs under its own name.
@@ -3480,6 +3507,12 @@ const CELL: &str = "labcraft 1\n\nuse core\n\n/// Scales a reading.\nfn cell(x: 
 
 /// The row of `call` in `Palette`, searched for there.
 fn palette_row(harness: &mut Harness<'_, State>, call: &str) -> egui::Pos2 {
+    palette_search(harness, call);
+    harness.get_by_label(call).rect().center()
+}
+
+/// `text` typed in the search field of `Palette`, over what an earlier search typed.
+fn palette_search(harness: &mut Harness<'_, State>, text: &str) {
     use egui_kittest::kittest::NodeT as _;
     let field = |harness: &Harness<'_, State>| {
         harness
@@ -3487,7 +3520,8 @@ fn palette_row(harness: &mut Harness<'_, State>, call: &str) -> egui::Pos2 {
             .find(|node| {
                 // Its placeholder while empty, what was searched before otherwise.
                 let found = node.accesskit_node();
-                found.placeholder() == Some("Search a function") || matches!(found.value().as_deref(), Some("core.add" | "lab.cell"))
+                found.placeholder() == Some("Search a function")
+                    || matches!(found.value().as_deref(), Some("core.add" | "lab.cell" | "lab.wide" | "core"))
             })
             .map(|node| node.rect().center())
             .unwrap_or_else(|| panic!("no search in `Palette`"))
@@ -3495,7 +3529,7 @@ fn palette_row(harness: &mut Harness<'_, State>, call: &str) -> egui::Pos2 {
     // `Palette` shares its dock with other panels: its tab shows it.
     let shown = harness.query_all_by_role(egui::accesskit::Role::TextInput).any(|node| {
         let found = node.accesskit_node();
-        found.placeholder() == Some("Search a function") || matches!(found.value().as_deref(), Some("core.add" | "lab.cell"))
+        found.placeholder() == Some("Search a function") || matches!(found.value().as_deref(), Some("core.add" | "lab.cell" | "lab.wide" | "core"))
     });
     if !shown {
         let tab = harness.query_all_by_label("Palette").last().map(|node| node.rect().center()).unwrap_or_else(|| panic!("no `Palette`"));
@@ -3506,9 +3540,8 @@ fn palette_row(harness: &mut Harness<'_, State>, call: &str) -> egui::Pos2 {
     click_at(harness, at, egui::Modifiers::NONE);
     harness.key_press_modifiers(egui::Modifiers::COMMAND, Key::A);
     steps(harness, 1);
-    harness.input_mut().events.push(egui::Event::Text(call.to_owned()));
+    harness.input_mut().events.push(egui::Event::Text(text.to_owned()));
     steps(harness, 3);
-    harness.get_by_label(call).rect().center()
 }
 
 /// The pointer pressed on `from` and moved to `to`, the button still down: a drag from the palette under way.
@@ -3675,4 +3708,152 @@ fn the_status_bar_names_the_gestures_on_what_the_pointer_is_over() {
     steps(&mut off, 4);
     hover(&mut off, on_wire, Modifiers::NONE);
     assert!(off.query_by_label_contains("drag: ").is_none());
+}
+
+/// A function of a library of the project whose block is 48 × 48 on the canvas: `top 5`, `left 5` (spec 11.2).
+const WIDE: &str = "labcraft 1\n\nfn wide(x: f64) -> (y: f64) {\n    y = x\n}\n\nterminals {\n    top 5\n    left 5\n}\n";
+/// The width of the cell of `lab.wide`, and its height but for its name: 48 × 1.25, and 6 around.
+const WIDE_CELL: f32 = 48.0 * 1.25 + 2.0 * 6.0;
+/// The height of a cell whose block has not come: the block of a primitive, 32 × 1.25 (spec 11.2 for its `left 3`), 6
+/// around, 16 for the name.
+const WAITING_CELL: f32 = 32.0 * 1.25 + 2.0 * 6.0 + 16.0;
+
+/// The cell of `call` in the grid of `Palette`: a button named after it (ide.md 4); none in the list, whose rows are labels.
+fn palette_cell(harness: &Harness<'_, State>, call: &str) -> Option<egui::Rect> {
+    harness
+        .query_all(By::new().role(egui::accesskit::Role::Button).predicate(|node| node.label().as_deref() == Some(call)))
+        .next()
+        .map(|node| node.rect())
+}
+
+/// The batches of blocks that the grid asked for (`functions.block` with `names`), each its names and its file.
+fn grid_asked(harness: &Harness<'_, State>) -> Vec<(Vec<String>, String)> {
+    let sent = harness.state().host.sent.borrow();
+    sent.iter()
+        .filter(|(id, params)| id == "functions.block" && params.get("names").is_some())
+        .map(|(_, params)| {
+            let names = params["names"].as_array().map(|names| names.iter().filter_map(Value::as_str).map(str::to_owned).collect()).unwrap();
+            (names, params["file"].as_str().unwrap_or_default().to_owned())
+        })
+        .collect()
+}
+
+/// ide.md 4 (#541): `Palette` shows the functions as a grid of their blocks by default, each drawn as its call draws it,
+/// 1.25 times its size on the canvas, its name under it; its blocks are asked in one batch for the cells shown, in the
+/// file shown; under the title of its library a cell names the function without it (decision of the owner,
+/// 2026-12-06). The search filters the grid as it filters the list. The menu … after the search field chooses the list,
+/// which asks for no block, and the choice is kept after a restart. Worked out by hand: `core.add` is 16 × 32 on the
+/// canvas (spec 11.2 and notation 3.2 for its `top 1`, `left 3`, as `functions.block` tests it in `engine`), so its block
+/// is 20 × 40 in the grid; `lab.wide` (`top 5`, `left 5`) is 48 × 48 on the canvas, (5 + 1) × 8 each way, 60 × 60 in the
+/// grid, and its cell that and the room of the grid around it (6) and for the name under it (16).
+#[test]
+fn the_palette_shows_a_grid_of_blocks_by_default_and_the_list_from_its_menu() {
+    for theme in ["light", "dark"] {
+        let mut harness =
+            harness_with(fake_with(&[("/p/lab/cell.lcf", CELL), ("/p/lab/wide.lcf", WIDE)]), prefs_with("appearance.theme", json!(theme)));
+        let tab = harness.query_all_by_label("Palette").last().map(|node| node.rect().center()).unwrap();
+        click_at(&mut harness, tab, Modifiers::NONE);
+        steps(&mut harness, 4);
+        // The functions of the project, the group open by default, each a cell, their blocks asked in `main.lcf`.
+        for call in ["main", "helper"] {
+            assert!(palette_cell(&harness, call).is_some(), "the cell of `{call}`");
+        }
+        let asked = grid_asked(&harness);
+        assert!(asked.iter().any(|(names, file)| names.iter().any(|name| name == "helper") && file == "main.lcf"), "{asked:?}");
+        // Under the title of its library, a cell names the function without it; in a search, by its call.
+        harness.get_by_label("lab").click();
+        steps(&mut harness, 4);
+        assert!(palette_cell(&harness, "cell").is_some() && palette_cell(&harness, "lab.cell").is_none(), "`cell` under `lab`");
+        shot(&mut harness, &format!("palette-grid-{theme}"));
+        // The search filters the grid: `lab.wide` there, the functions of the project gone.
+        palette_row(&mut harness, "lab.wide");
+        steps(&mut harness, 3);
+        let wide = palette_cell(&harness, "lab.wide").expect("the cell of `lab.wide`");
+        assert!(palette_cell(&harness, "helper").is_none(), "the search filters the grid");
+        assert_eq!(wide.size(), egui::vec2(WIDE_CELL, WIDE_CELL + 16.0), "the block of `lab.wide` 1.25 times its size, its name under it");
+        palette_search(&mut harness, "core");
+        steps(&mut harness, 4);
+        shot(&mut harness, &format!("palette-grid-core-{theme}"));
+    }
+    let mut harness = harness(fake());
+    let tab = harness.query_all_by_label("Palette").last().map(|node| node.rect().center()).unwrap();
+    click_at(&mut harness, tab, Modifiers::NONE);
+    steps(&mut harness, 2);
+    assert!(!harness.state().ide.prefs().palette_list, "the grid by default");
+    let _ = harness.state_mut().ide.take_prefs_changed();
+    harness.get_by_label("…").click();
+    steps(&mut harness, 2);
+    harness.get_by_label("List").click();
+    steps(&mut harness, 3);
+    assert!(harness.state().ide.prefs().palette_list, "the list chosen");
+    assert!(harness.state_mut().ide.take_prefs_changed(), "kept for the user");
+    palette_row(&mut harness, "core.add");
+    assert!(palette_cell(&harness, "core.add").is_none(), "a row of the list, no cell");
+    shot(&mut harness, "palette-list");
+    // After a restart, with the preferences the app stored: the list, and no block asked.
+    let stored = serde_json::to_value(harness.state().ide.prefs()).unwrap();
+    let prefs: Prefs = serde_json::from_value(stored).unwrap();
+    let mut harness = harness_with(fake(), prefs);
+    let tab = harness.query_all_by_label("Palette").last().map(|node| node.rect().center()).unwrap();
+    click_at(&mut harness, tab, Modifiers::NONE);
+    steps(&mut harness, 4);
+    palette_row(&mut harness, "core.add");
+    assert!(palette_cell(&harness, "core.add").is_none() && palette_cell(&harness, "helper").is_none(), "still the list");
+    assert!(grid_asked(&harness).is_empty(), "the list asks for no block");
+}
+
+/// ide.md 4 (#541): a function dragged from a cell of the grid onto the empty canvas is a node added where it falls
+/// (`node.add`), as from the list.
+#[test]
+fn a_function_dragged_from_the_grid_is_added_where_it_falls() {
+    let mut harness = harness(fake());
+    let (from, _) = canvas_element(&harness, "output result of a, f64");
+    let start = palette_row(&mut harness, "core.abs");
+    let cell = palette_cell(&harness, "core.abs").expect("the cell of `core.abs` in the grid");
+    assert!(cell.contains(start));
+    drag_from(&mut harness, cell.center(), from + egui::vec2(40.0, 200.0));
+    let text = text_of(&harness, "/p/main.lcf");
+    assert!(text.contains("    abs = core.abs()\n") && text.contains("\nlayout {\n    node abs at ("), "{text}");
+}
+
+/// A batch of the grid not answered yet leaves the frames going and the cell a box of the size of a block of a primitive,
+/// asked once; its reply draws the block. A settings change, a new check and another file shown ask again (ide.md 4).
+/// A type has no block: its cell is never asked, and a drag cannot add an alias, so it is no button.
+#[test]
+fn the_grid_asks_again_after_a_setting_a_check_and_a_file_and_never_waits() {
+    let files = [("/p/lab/wide.lcf", WIDE), ("/p/Volts.lct", "labcraft 1\n\ntype Volts = f64[V]\n")];
+    let mut harness = harness(fake_with(&files));
+    *harness.state().host.hold.borrow_mut() = Some("functions.block");
+    palette_row(&mut harness, "lab.wide");
+    // The batch of the functions of the project, shown before the search, comes; that of `lab.wide` is held.
+    harness.state().host.release();
+    steps(&mut harness, 6);
+    let asked = |harness: &Harness<'_, State>, file: &str| {
+        grid_asked(harness).iter().filter(|(names, asked_in)| names.iter().any(|name| name == "lab.wide") && asked_in == file).count()
+    };
+    assert_eq!(asked(&harness, "main.lcf"), 1, "asked once while its reply has not come");
+    assert_eq!(palette_cell(&harness, "lab.wide").map(|cell| cell.height()), Some(WAITING_CELL), "a box until its block comes");
+    *harness.state().host.hold.borrow_mut() = None;
+    harness.state().host.release();
+    steps(&mut harness, 3);
+    assert_eq!(palette_cell(&harness, "lab.wide").map(|cell| cell.size()), Some(egui::vec2(WIDE_CELL, WIDE_CELL + 16.0)), "its block");
+    // A settings change asks again.
+    harness.state().host.send("view.set_standard_view", json!({ "on": true })).take().unwrap().unwrap();
+    steps(&mut harness, 3);
+    assert_eq!(asked(&harness, "main.lcf"), 2, "asked again after a setting");
+    // A new check asks again: an edit, which the watcher of the app reports, as the other tests do.
+    harness.state().host.send("node.add", json!({ "file": "main.lcf", "call": "core.not" })).take().unwrap().unwrap();
+    harness.state().host.session.borrow_mut().files_changed();
+    steps(&mut harness, 3);
+    assert_eq!(asked(&harness, "main.lcf"), 3, "asked again after a check");
+    // Another function shown: drawn in its file.
+    harness.state().host.send("view.show_function", json!({ "function": "helper" })).take().unwrap().unwrap();
+    steps(&mut harness, 3);
+    assert_eq!(asked(&harness, "helper.lcf"), 1, "asked again in the file shown");
+    // A type: a label, never asked.
+    palette_search(&mut harness, "Volts");
+    steps(&mut harness, 3);
+    assert!(palette_cell(&harness, "Volts").is_none(), "no button for a type");
+    assert!(harness.query_by_label("Volts").is_some(), "its cell, a label");
+    assert!(grid_asked(&harness).iter().all(|(names, _)| !names.iter().any(|name| name == "Volts")), "a type never asked");
 }

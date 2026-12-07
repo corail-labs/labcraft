@@ -185,7 +185,13 @@ pub fn own_block(checked: &Checked, file: usize, names: &Interner, appearance: &
 /// `checked.files[file]` draws it once added, in `view`: the block that `functions.block` gives for the ghost of a
 /// function dragged from the palette (notation 2.5, commands.md 6.1). None for a name that is no function nor primitive.
 pub fn call_block(checked: &Checked, file: usize, names: &Interner, call: &str, view: &ViewState, limits: &DiagramLimits) -> Option<CallBlock> {
-    own::call(checked, checked.files.get(file)?, names, call, view, limits)
+    own::call(checked, checked.files.get(file)?, names, call, view, limits, true)
+}
+
+/// The drawing of [`call_block`] alone, without the call once a wire goes into each input, which costs a drawing per
+/// input: what a cell of the grid of the palette shows (ide.md 4).
+pub fn call_drawing(checked: &Checked, file: usize, names: &Interner, call: &str, view: &ViewState, limits: &DiagramLimits) -> Option<Drawing> {
+    own::call(checked, checked.files.get(file)?, names, call, view, limits, false).map(|block| block.drawing)
 }
 
 /// A data wire between two nodes of one body, by where its reader reads it: where the figure of stability puts a

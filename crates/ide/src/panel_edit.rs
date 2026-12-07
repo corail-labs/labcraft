@@ -8,11 +8,8 @@ use labcraft_panel::{Dragged, Element, Intent};
 use labcraft_types::panel::{Kind, Shows, Takes, kinds};
 use serde_json::{Value, json};
 
+use crate::grid;
 use crate::panels::Asked;
-
-/// The room around a kind drawn in the `Palette`, and the height of its name under it.
-const CELL_MARGIN: f32 = 6.0;
-const NAME: f32 = 16.0;
 
 /// `Palette` while the view `Panel` has the focus (ide.md 4; decisions of the owner, 2026-12-04 and 2026-12-05): the
 /// kinds of spec 10 in two groups, Controls then Indicators, each drawn as it is on the panel at its least size, its name
@@ -20,18 +17,7 @@ const NAME: f32 = 16.0;
 pub fn palette(ui: &mut egui::Ui, theme: labcraft_panel::Theme, list: &mut bool) {
     ui.horizontal(|ui| {
         ui.label(RichText::new("Elements of the panel").weak());
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.menu_button("…", |ui| {
-                if ui.radio(!*list, "Blocks and names").clicked() {
-                    *list = false;
-                    ui.close();
-                }
-                if ui.radio(*list, "List").clicked() {
-                    *list = true;
-                    ui.close();
-                }
-            });
-        });
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| grid::views(ui, list));
     });
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
         for (title, control) in [("Controls", true), ("Indicators", false)] {
@@ -57,23 +43,9 @@ pub fn palette(ui: &mut egui::Ui, theme: labcraft_panel::Theme, list: &mut bool)
 /// A kind of the grid: drawn at its least size, its name under it.
 fn cell(ui: &mut egui::Ui, kind: &'static Kind, control: bool, theme: labcraft_panel::Theme) {
     let least = kind.least;
-    let size = egui::vec2(least.width as f32 + 2.0 * CELL_MARGIN, least.height as f32 + NAME + 2.0 * CELL_MARGIN);
-    let (rect, response) = ui.allocate_exact_size(size, egui::Sense::drag());
-    let painter = ui.painter_at(rect);
-    if response.hovered() {
-        painter.rect_filled(rect, 4.0, ui.visuals().widgets.hovered.weak_bg_fill);
-    }
     let sample = labcraft_panel::sample(kind.name, control, least);
-    labcraft_panel::draw(&painter, rect.min + egui::vec2(CELL_MARGIN, CELL_MARGIN), &sample, theme);
-    painter.text(
-        egui::pos2(rect.center().x, rect.max.y - CELL_MARGIN),
-        egui::Align2::CENTER_BOTTOM,
-        kind.name,
-        egui::FontId::proportional(11.0),
-        ui.visuals().text_color(),
-    );
-    // In the AccessKit tree, a kind of the palette is a button named after it.
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, kind.name));
+    let drawing = egui::vec2(least.width as f32, least.height as f32);
+    let response = grid::cell(ui, drawing, kind.name, egui::Sense::drag(), |painter, corner| labcraft_panel::draw(painter, corner, &sample, theme));
     dragged_from(ui, response, kind, control);
 }
 

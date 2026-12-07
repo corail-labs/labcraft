@@ -362,12 +362,16 @@ greyed and says why.
   opens it and runs it as `Run` of its tab does (section 3), greyed when that one is (an input with no default, the
   web); a type has none.
 - **`Palette`**: the functions the project can call, grouped by library, with a search field on top that searches as
-  quick insertion does (notation 2.6). A function dragged onto the canvas is a node added there (`node.add`).
-  *(proposed)* (decisions of the owner, 2026-11-30, #445): three views of the same functions, chosen in a menu ⋮ after
-  the search field and kept for the user: **blocks and names**, the default, a grid of each function drawn as its call
-  draws it (its outline, its icon, its band), about 1.25 times its size on the canvas *(proposed)*, its name under
-  it; **blocks only**, the same grid, tighter, the name on hover; and **list**, the lines of today. The palette of the right click on the empty canvas
-  (notation 2.4) has the same three, blocks only by default, and its own choice. From 0.6.0, when the view that has the
+  quick insertion does (notation 2.6), which filters both its views alike. A function dragged onto the canvas, from
+  either view, is a node added there (`node.add`). Two views of the same functions, chosen in a menu … after the search
+  field and kept for the user with the state of the window (decisions of the owner, 2026-11-30, #445, #541): **blocks
+  and names**, the default, a grid of each function drawn as its call draws it (its outline, its icon, its band), about
+  1.25 times its size on the canvas *(proposed)*, its name under it, grouped by library as the list is, the name
+  without its library under the title of the group (`add` under `core`) and the call in a search (`core.add`), a box of
+  the size of a block of a primitive until its block comes (decisions of the owner, 2026-12-06); a type, or a function
+  that gives no block, is a neutral box with its name, for good (decision of the owner, 2026-12-07); and **list**, the
+  lines of today. *(proposed)* (#445): a third, **blocks only**, the same grid, tighter, the name on hover. The palette
+  of the right click on the empty canvas (notation 2.4) has the same three, blocks only by default, and its own choice. From 0.6.0, when the view that has the
   focus is `Panel`, the palette lists the kinds of the elements instead (section 3), as a grid in two groups, Controls
   then Indicators, each kind drawn as it is on the panel at its least size, its name under it, or as a list of their
   names, chosen in the menu … after its title and kept for the user (decisions of the owner, 2026-12-04 and 2026-12-05, #513).

@@ -3,7 +3,7 @@
 //! `Problems`, the diagnostics by file, error first; `Run`, the trace of the function shown. Each shows the
 //! window it is given: the one that has focus, or for the inspector of a detached window, that window (ide.md 9).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, OnceLock};
 
 use egui::RichText;
@@ -13,12 +13,14 @@ use labcraft_diagram::{CallBlock, Drawing, Overlay};
 use labcraft_editor::insertion::{self, Catalog, EntryKind};
 use labcraft_editor::{Dragged, own_name};
 use labcraft_engine::drawings::TracePart;
+use labcraft_engine::settings::Stores;
 use labcraft_engine::view::{Listed, ListedType, Published, Shown};
 use labcraft_types::Severity;
 use labcraft_types::listing::Typed;
 use serde_json::{Value, json};
 
 use crate::console::{Console, RunTab};
+use crate::grid;
 use crate::host::{Host, Reply};
 use crate::running::RunOn;
 
@@ -480,6 +482,89 @@ pub struct Callables {
     /// Why the last block asked for a ghost did not read: the ghost stayed a box. Never shown in the panel, which says
     /// what `functions.list` says.
     pub ghost_unread: Option<String>,
+    /// The blocks of the grid of the palette (ide.md 4).
+    blocks: Blocks,
+}
+
+/// How many times its size on the canvas a block is drawn in the grid of the palette (ide.md 4).
+const GRID_ZOOM: f32 = 1.25;
+/// The most blocks one `functions.block` of the grid asks for *(proposed)*: about the cells a palette shows at once.
+const BATCH: usize = 64;
+
+/// The file, the check and the settings that the drawings of the grid are drawn for.
+type DrawnFor = (String, u64, Arc<Stores>);
+
+fn same(one: &DrawnFor, other: &DrawnFor) -> bool {
+    one.0 == other.0 && one.1 == other.1 && (Arc::ptr_eq(&one.2, &other.2) || *one.2 == *other.2)
+}
+
+/// The drawings of the grid of the palette (ide.md 4), by call, as `functions.block` with `names` draws them in
+/// `file`: those of the cells shown, asked at the next frame, a batch at a time, and asked again after a check, a change
+/// of the settings or of the file, the drawing before still shown until the new one comes. Until a drawing comes, its
+/// cell is a box; the frame never waits for it (architecture 12.7).
+#[derive(Default)]
+struct Blocks {
+    /// The file they are drawn in, as the palette last gave it.
+    file: Option<String>,
+    /// What the drawings of `fresh` were drawn for.
+    drawn_for: Option<DrawnFor>,
+    /// Each call answered, and its drawing; none for a call that gives no block, whose cell is a neutral box.
+    drawn: HashMap<String, Option<Drawing>>,
+    /// The calls answered for `drawn_for`.
+    fresh: HashSet<String>,
+    /// The calls of a batch that failed for `drawn_for`: asked again at the next frame that comes, never at one asked
+    /// for them, so that a session that keeps failing is not asked at every frame.
+    failed: HashSet<String>,
+    /// The calls whose cells the palette showed at its last frame, each once, in the order shown.
+    wanted: Vec<String>,
+    /// The batch asked, its calls, and what it was asked for.
+    asked: Option<(Reply, Vec<String>, DrawnFor)>,
+}
+
+impl Blocks {
+    /// The reply of the batch asked, once it comes; then the next batch, of the cells shown whose drawing is not fresh.
+    fn refresh(&mut self, host: &dyn Host, checks: u64, settings: &Arc<Stores>) {
+        let wanted = std::mem::take(&mut self.wanted);
+        let Some(file) = self.file.clone() else { return };
+        let now = (file.clone(), checks, settings.clone());
+        if !self.drawn_for.as_ref().is_some_and(|before| same(before, &now)) {
+            // The drawings of the cells shown stay until theirs come; the others go.
+            self.drawn.retain(|call, _| wanted.contains(call));
+            self.fresh.clear();
+            self.failed.clear();
+            self.drawn_for = Some(now.clone());
+        }
+        if let Some((reply, calls, asked_for)) = &self.asked {
+            let Some(result) = reply.take() else { return };
+            // A reply for what is no longer drawn is shown until the new one comes, and asked again.
+            let current = same(asked_for, &now);
+            match result {
+                Ok(value) => {
+                    let drawings = value.get("drawings").and_then(Value::as_object);
+                    for call in calls {
+                        // A drawing that does not read is a neutral box, as one that the session does not give.
+                        let drawing = drawings.and_then(|drawings| drawings.get(call)).cloned();
+                        self.drawn.insert(call.clone(), drawing.and_then(|drawing| serde_json::from_value(drawing).ok()));
+                        if current {
+                            self.fresh.insert(call.clone());
+                        }
+                    }
+                }
+                Err(_) if current => self.failed.extend(calls.iter().cloned()),
+                Err(_) => {}
+            }
+            self.asked = None;
+        }
+        let calls: Vec<String> = wanted.into_iter().filter(|call| !self.fresh.contains(call)).take(BATCH).collect();
+        if !calls.is_empty() {
+            self.asked = Some((host.send("functions.block", json!({ "names": calls, "file": file })), calls, now));
+        }
+    }
+
+    /// A call whose cell shows waits for a batch that no frame will ask, unless one comes: the next frame asks it.
+    fn waiting(&self) -> bool {
+        self.asked.is_none() && self.wanted.iter().any(|call| !self.fresh.contains(call) && !self.failed.contains(call))
+    }
 }
 
 /// The block that a drag from the palette asks for: the function, the file it would be added to, where its reply goes,
@@ -492,8 +577,9 @@ struct GhostAsked {
 }
 
 impl Callables {
-    pub fn refresh(&mut self, host: &dyn Host, checks: u64) {
+    pub fn refresh(&mut self, host: &dyn Host, checks: u64, settings: &Arc<Stores>) {
         self.ask_ghost(host);
+        self.blocks.refresh(host, checks, settings);
         if self.checks != Some(checks) && self.asked.is_none() {
             self.checks = Some(checks);
             self.asked = Some(host.send("functions.list", json!({ "docs": true })));
@@ -568,11 +654,28 @@ impl Callables {
     }
 }
 
-/// `Palette`: the functions to place, by library, searched as quick insertion searches; each dragged onto the canvas.
-/// `file`: the file of the function shown, which a function dragged would be added to, for its ghost. A drop in a window of
-/// its own (ide.md 9) gets the ghost drawn in that file all the same: the same block but for a band, accepted.
-pub fn palette(ui: &mut egui::Ui, callables: &mut Callables, file: Option<&str>) {
-    ui.add(egui::TextEdit::singleline(&mut callables.search).hint_text("Search a function").desired_width(f32::INFINITY));
+/// What `Palette` shows the functions with (ide.md 4): `file`, the file of the function shown, which a function dragged
+/// would be added to, for its ghost; `drawn_in`, the file the blocks of the grid are drawn in, that one or, with none
+/// shown, a file of the project; `list`, the view "list" chosen in the menu …, rather than the grid.
+pub struct Shows<'a> {
+    pub file: Option<&'a str>,
+    pub drawn_in: Option<&'a str>,
+    pub theme: labcraft_editor::Theme,
+    pub list: &'a mut bool,
+}
+
+/// `Palette`: the functions to place, by library, searched as quick insertion searches, in a grid of their blocks, each
+/// with its name under it, or in a list, as the menu … after the search field chooses (ide.md 4); each dragged onto the
+/// canvas. A drop in a window of its own (ide.md 9) gets the ghost drawn in the file shown all the same: the same block
+/// but for a band, accepted.
+pub fn palette(ui: &mut egui::Ui, callables: &mut Callables, shows: Shows<'_>) {
+    let Shows { file, drawn_in, theme, list } = shows;
+    ui.horizontal(|ui| {
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            grid::views(ui, list);
+            ui.add(egui::TextEdit::singleline(&mut callables.search).hint_text("Search a function").desired_width(f32::INFINITY));
+        });
+    });
     if let Some(failure) = &callables.failure {
         ui.label(RichText::new(failure).color(ui.visuals().warn_fg_color));
     }
@@ -585,29 +688,48 @@ pub fn palette(ui: &mut egui::Ui, callables: &mut Callables, file: Option<&str>)
         .collect();
     ranked.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
     let catalog = callables.catalog.clone();
+    let Callables { list: callables_list, ghost, blocks, search, truncated, .. } = callables;
+    blocks.file = drawn_in.map(str::to_owned);
+    let grid = !*list;
+    // `grouped`: under the title of their library, which the names of the grid leave out.
+    let mut shown = |ui: &mut egui::Ui, callables: &mut dyn Iterator<Item = &Callable>, grouped: bool| {
+        if grid {
+            ui.horizontal_wrapped(|ui| {
+                for callable in callables {
+                    let response = cell(ui, callable, (grouped, entry_of(&catalog, callable).is_some()), blocks, theme);
+                    dragged(ui, response, callable, &catalog, ghost, file);
+                }
+            });
+        } else {
+            for callable in callables {
+                // Not selectable: the drag of a row would select its text.
+                let sense = if entry_of(&catalog, callable).is_some() { egui::Sense::drag() } else { egui::Sense::hover() };
+                let response = ui.add(egui::Label::new(RichText::new(call_of(callable)).monospace()).selectable(false).sense(sense));
+                dragged(ui, response, callable, &catalog, ghost, file);
+            }
+        }
+    };
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-        if callables.search.trim().is_empty() {
+        if search.trim().is_empty() {
             let mut by_library: BTreeMap<&str, Vec<&Callable>> = BTreeMap::new();
-            for callable in &callables.list {
+            for callable in callables_list.iter() {
                 by_library.entry(callable.library.as_str()).or_default().push(callable);
             }
             for (library, listed) in by_library {
                 let title = if library.is_empty() { "This project" } else { library };
-                egui::CollapsingHeader::new(title).default_open(library.is_empty()).show(ui, |ui| {
-                    for callable in listed {
-                        row(ui, callable, &catalog, &mut callables.ghost, file);
-                    }
-                });
+                egui::CollapsingHeader::new(title).default_open(library.is_empty()).show(ui, |ui| shown(ui, &mut listed.into_iter(), true));
             }
         } else {
-            for callable in ranked.iter().filter_map(|&(_, at)| callables.list.get(at)) {
-                row(ui, callable, &catalog, &mut callables.ghost, file);
-            }
+            shown(ui, &mut ranked.iter().filter_map(|&(_, at)| callables_list.get(at)), false);
         }
-        if callables.truncated {
+        if *truncated {
             ui.label(RichText::new("The list is cut: search to narrow it").small().weak());
         }
     });
+    // A cell that showed at this frame alone, at the end of a scroll or in a group just opened, is asked at the next.
+    if blocks.waiting() {
+        ui.ctx().request_repaint();
+    }
 }
 
 /// How a call names the callable: `visa.open`, `settle`.
@@ -615,15 +737,58 @@ fn call_of(callable: &Callable) -> String {
     if callable.library.is_empty() || callable.name.contains('.') { callable.name.clone() } else { format!("{}.{}", callable.library, callable.name) }
 }
 
-/// A row of the palette: dragged onto the canvas, its function is a node added there, or into the wire it is dropped on
-/// (`node.add`, notation 2.5); the drag asks for its block in `file`, for the ghost.
-fn row(ui: &mut egui::Ui, callable: &Callable, catalog: &Arc<Catalog>, ghost: &mut Option<GhostAsked>, file: Option<&str>) {
+/// A cell of the grid: the block of the function as its call draws it, `GRID_ZOOM` times its size on the canvas, its
+/// name under it. Until its drawing comes, a box outlined of the size of the block of a primitive; for a type or a call
+/// that gives no block, a neutral box of that size, never asked again (decisions of the owner, 2026-12-06 and
+/// 2026-12-07). The name is the call (`core.add`), or, `grouped` under the title of its library, the name without it
+/// (`add`). A cell that a drag cannot add, `draggable` false, senses only the pointer over it, as a row of the list. A
+/// function whose cell shows and has no drawing for what is drawn now is wanted.
+fn cell(
+    ui: &mut egui::Ui,
+    callable: &Callable,
+    (grouped, draggable): (bool, bool),
+    blocks: &mut Blocks,
+    theme: labcraft_editor::Theme,
+) -> egui::Response {
     let name = call_of(callable);
-    let entry = catalog.index_of(&name).filter(|&at| catalog.entries.get(at).is_some_and(|entry| entry.kind != EntryKind::Constant));
-    // Not selectable: the drag of a row would select its text.
-    let sense = if entry.is_some() { egui::Sense::drag() } else { egui::Sense::hover() };
-    let response = ui.add(egui::Label::new(RichText::new(&name).monospace()).selectable(false).sense(sense));
-    if let Some(entry) = entry {
+    let library = format!("{}.", callable.library);
+    let shown = if grouped && !callable.library.is_empty() { name.strip_prefix(&library).unwrap_or(&name) } else { &name };
+    let function = callable.kind == "function";
+    // Some drawing, a block or none; nothing yet.
+    let drawn = if function { blocks.drawn.get(&name).map(Option::as_ref) } else { Some(None) };
+    let size = drawn.flatten().map_or_else(labcraft_editor::primitive_size, |drawing| labcraft_editor::call_size(Some(drawing))) * GRID_ZOOM;
+    let ctx = ui.ctx().clone();
+    let weak = ui.visuals().widgets.noninteractive.bg_stroke;
+    let sense = if draggable { egui::Sense::drag() } else { egui::Sense::hover() };
+    let response = grid::cell(ui, size, shown, sense, |painter, corner| {
+        let area = egui::Rect::from_min_size(corner, size);
+        match drawn {
+            Some(Some(drawing)) => labcraft_editor::paint_call(painter, &ctx, theme, GRID_ZOOM, corner, drawing),
+            Some(None) => {
+                let stroke = egui::Stroke::new(1.0, theme.color("node.stroke"));
+                painter.rect(area, 3.0, theme.color("node.fill"), stroke, egui::StrokeKind::Inside);
+            }
+            None => {
+                painter.rect_stroke(area, 3.0, weak, egui::StrokeKind::Inside);
+            }
+        }
+    });
+    if function && ui.is_rect_visible(response.rect) && !blocks.wanted.contains(&name) {
+        blocks.wanted.push(name);
+    }
+    response
+}
+
+/// The entry of the catalog that a drag of `callable` adds: none for a constant, which is no node.
+fn entry_of(catalog: &Catalog, callable: &Callable) -> Option<usize> {
+    catalog.index_of(&call_of(callable)).filter(|&at| catalog.entries.get(at).is_some_and(|entry| entry.kind != EntryKind::Constant))
+}
+
+/// A cell of the grid or a row of the list, dragged onto the canvas: its function is a node added there, or into the
+/// wire it is dropped on (`node.add`, notation 2.5); the drag asks for its block in `file`, for the ghost.
+fn dragged(ui: &egui::Ui, response: egui::Response, callable: &Callable, catalog: &Arc<Catalog>, ghost: &mut Option<GhostAsked>, file: Option<&str>) {
+    let name = call_of(callable);
+    if let Some(entry) = entry_of(catalog, callable) {
         if response.drag_started() {
             let dragged = Dragged::new(catalog.clone(), entry);
             *ghost = file.map(|file| GhostAsked { call: name.clone(), file: file.to_owned(), block: dragged.block.clone(), reply: None });

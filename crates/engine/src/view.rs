@@ -626,11 +626,23 @@ pub fn set_standard_view(session: &mut Session, params: &Params) -> Result<Value
 /// `file` in the folder open draws it once `node.add` adds it there, in the view of a node that the settings give
 /// (compact, or standard with `view.standard_everywhere`) and the values of the notation in force, and what going into
 /// a wire changes of it: `{ "block": … }`, a [`labcraft_diagram::CallBlock`], or `null` for a name that gives no block
-/// (a type, a name that is not there). A library that the folder does not use yet (a shipped one, one of `--lib-path`)
-/// is found as `node.add` finds it, which adds its `use`. No folder open, or a file that it does not hold, is
-/// `params.invalid`.
+/// (a type, a name that is not there). With `names` in place of `name`, `{ "drawings": { name: … } }`, the drawing of
+/// the call of each name alone, without what going into a wire changes, `null` for one that gives none or that fails to
+/// draw: what the grid of the `Palette` shows (ide.md 4), one reply for the cells shown, each name drawn once, a library
+/// that the folder does not use checked once for all its names. A library that the folder does not use yet (a shipped
+/// one, one of `--lib-path`) is found as `node.add` finds it, which adds its `use`. No folder open, or a file that it
+/// does not hold, is `params.invalid`.
 pub fn function_block(session: &mut Session, params: &Params) -> Result<Value, CommandError> {
-    let name = params.text("name")?.to_owned();
+    // The registry has judged `names` an array of at most 256 strings.
+    let names: Option<Vec<String>> =
+        params.get("names").and_then(Value::as_array).map(|names| names.iter().filter_map(Value::as_str).map(str::to_owned).collect());
+    let name = params.str("name").map(str::to_owned);
+    let names = match (name, names) {
+        (Some(_), Some(_)) => return Err(CommandError::of("params.invalid", "names", "give `name` or `names`, not both")),
+        (None, None) => return Err(CommandError::of("params.missing", "name", "`name` or `names` is required")),
+        (Some(name), None) => Err(name),
+        (None, Some(names)) => Ok(names),
+    };
     let file = params.text("file")?.to_owned();
     read_again_if_stale(session);
     let (state, style) = session.view.state_of(&file);
@@ -641,19 +653,35 @@ pub fn function_block(session: &mut Session, params: &Params) -> Result<Value, C
     let (Some(checked), Some(index)) = (loaded.checked.as_ref(), index) else {
         return Err(CommandError::of("params.invalid", "file", format!("`{file}` is no file of the folder open")));
     };
-    let library = name.rsplit_once('.').map_or("", |(library, _)| library);
-    let known = library.is_empty()
-        || checked.libraries.iter().any(|declared| declared.name == library)
-        || labcraft_check::PrimitiveLibrary::from_name(library).is_some();
-    let block = if known {
-        call_drawn(checked, index, &loaded.names, &name, &state, &style)?
-    } else {
-        match using(session, library) {
-            Some((checked, names)) => call_drawn(&checked, 0, &names, &name, &state, &style)?,
-            None => None,
+    // The check of each library that the folder does not use, made once for all the names of that library.
+    let mut used: HashMap<String, Option<(labcraft_check::Checked, labcraft_types::Interner)>> = HashMap::new();
+    let mut drawn = |name: &str, whole: bool| {
+        let library = name.rsplit_once('.').map_or("", |(library, _)| library);
+        let known = library.is_empty()
+            || checked.libraries.iter().any(|declared| declared.name == library)
+            || labcraft_check::PrimitiveLibrary::from_name(library).is_some();
+        if known {
+            return call_drawn(checked, index, &loaded.names, name, (&state, &style), whole);
+        }
+        match used.entry(library.to_owned()).or_insert_with(|| using(session, library)) {
+            Some((checked, names)) => call_drawn(checked, 0, names, name, (&state, &style), whole),
+            None => Ok(None),
         }
     };
-    Ok(json!({ "block": block }))
+    match names {
+        Err(name) => Ok(json!({ "block": drawn(&name, true)? })),
+        Ok(names) => {
+            let mut drawings = serde_json::Map::new();
+            for name in names {
+                if !drawings.contains_key(&name) {
+                    // One name that fails to draw is `null`, the others drawn all the same.
+                    let drawing = drawn(&name, false).ok().flatten().unwrap_or(Value::Null);
+                    drawings.insert(name, drawing);
+                }
+            }
+            Ok(json!({ "drawings": drawings }))
+        }
+    }
 }
 
 /// A check of one file that uses `library`, with the libraries of the session (`--lib-path`, then the shipped ones):
@@ -681,21 +709,29 @@ fn using(session: &Session, library: &str) -> Option<(labcraft_check::Checked, l
     checked.libraries.iter().any(|declared| declared.name == library).then_some((checked, names))
 }
 
-/// [`labcraft_diagram::call_block`] in `checked.files[file]`, as JSON; none when it gives no block. A bug of the tool
-/// there is an `internal` error of the command, never the session stopped.
+/// [`labcraft_diagram::call_block`] in `checked.files[file]`, as JSON, or with `whole` false its drawing alone
+/// ([`labcraft_diagram::call_drawing`]); none when it gives no block. A bug of the tool there is an `internal` error of
+/// the command, never the session stopped.
 fn call_drawn(
     checked: &labcraft_check::Checked,
     file: usize,
     names: &labcraft_types::Interner,
     name: &str,
-    state: &ViewState,
-    style: &Arc<Style>,
+    (state, style): (&ViewState, &Arc<Style>),
+    whole: bool,
 ) -> Result<Option<Value>, CommandError> {
-    let work = || style::scope(style, || labcraft_diagram::call_block(checked, file, names, name, state, &DiagramLimits::default()));
+    let limits = DiagramLimits::default();
+    let work = || {
+        style::scope(style, || {
+            if whole {
+                labcraft_diagram::call_block(checked, file, names, name, state, &limits).map(|block| serde_json::to_value(&block))
+            } else {
+                labcraft_diagram::call_drawing(checked, file, names, name, state, &limits).map(|drawing| serde_json::to_value(&drawing))
+            }
+        })
+    };
     match std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)) {
-        Ok(Some(block)) => {
-            serde_json::to_value(&block).map(Some).map_err(|error| CommandError::internal(format!("the block does not write as JSON: {error}")))
-        }
+        Ok(Some(written)) => written.map(Some).map_err(|error| CommandError::internal(format!("the block does not write as JSON: {error}"))),
         Ok(None) => Ok(None),
         Err(_) => Err(CommandError::internal(format!("internal error, which is a bug of the tool: {}", crate::panics::last_panic()))),
     }
