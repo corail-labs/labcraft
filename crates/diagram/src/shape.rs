@@ -720,10 +720,18 @@ pub struct Drawing {
     /// The block of the function, alone, as its callers see it, for the view `Block` (ide.md 3). Not in the SVG.
     #[cfg_attr(feature = "serde", serde(default))]
     pub block: Option<Box<crate::own::OwnBlock>>,
-    /// The elements of the panel of the function, for the view `Panel` (ide.md 3): empty for a function without one. Not in
-    /// the SVG.
+    /// The elements of the panel of the function, for the view `Panel` (ide.md 3): empty for a function without one; also on
+    /// the picture of a function that does not draw. Not in the SVG.
     #[cfg_attr(feature = "serde", serde(default))]
     pub panel: Option<Vec<crate::panel::Element>>,
+    /// The inputs of the function, with [`Drawing::panel`], from the file as it was checked: the field `default` of a control
+    /// that shows one (ide.md 3). Not in the SVG.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub panel_inputs: Vec<crate::panel::Input>,
+    /// A bug of the tool left the view `Panel` without the panel of the function, which `Problems` says (`LC0099`). Not in
+    /// the SVG.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub panel_failed: bool,
     /// What the function can name where an element is named (spec 10.1): the elements of its panel, in their order, then
     /// its element parameters, in the order of its signature. Not in the SVG.
     #[cfg_attr(feature = "serde", serde(default))]

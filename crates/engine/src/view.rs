@@ -93,6 +93,9 @@ pub struct Shown {
     pub glide: bool,
     /// The function is not drawable now: its last drawing stays, with its diagnostics (scenario 6, point 3).
     pub kept: bool,
+    /// Its function was drawn now, and the drawing is not kept from before nor the frame of a function that does not draw:
+    /// only then are values drawn over it.
+    pub drawn: bool,
     /// The arm shown of each structure in tabs: the one the developer picked, else the one the run took (notation 6.1).
     pub arms: HashMap<String, usize>,
     /// The trace whose values show and the iterations chosen, from which the canvas works out the values of a wire over
@@ -233,8 +236,6 @@ struct Window {
     file: Option<String>,
     /// The entry of its function in `labcraft-diagram/1`.
     entry: Value,
-    /// Whether its function was drawn now, and not kept from before: only then are values drawn over it.
-    drawn: bool,
     traced: Traced,
     /// What drawing its function added to the report of the check (`LC7005`), and what reading its trace added.
     drawing_report: Option<Report>,
@@ -837,7 +838,7 @@ fn publish_arms(view: &View, window: &mut Window) {
 /// With `forget_picks`, an iteration selector moved or another trace arrived: the tabs the developer picked give way to
 /// the arms the run took (notation 6.1).
 fn revalue(view: &mut View, window: &mut Window, forget_picks: bool) {
-    let drawing = window.shown.drawing.clone().filter(|_| window.drawn);
+    let drawing = window.shown.drawing.clone().filter(|_| window.shown.drawn);
     let file = window.file.clone().unwrap_or_default();
     let choice = Choice { iterations: view.views.get(&file).map(|of| of.iterations.clone()).unwrap_or_default() };
     let overlay = match (drawing, &window.traced.kept) {
@@ -983,7 +984,7 @@ fn look_at_trace_in(ws: &dyn Workspace, view: &mut View, window: &mut Window) ->
     if let (Some((path, shown)), Some(loaded)) = (&target, &view.loaded)
         && let Some(function) = loaded.functions.iter().find(|function| function.shown == file)
     {
-        let drawing = window.shown.drawing.clone().filter(|_| window.drawn);
+        let drawing = window.shown.drawing.clone().filter(|_| window.shown.drawn);
         // A trace that a run replaces while it is read is read again from its start (`docs/cli.md`, 7.4), a few times.
         let mut before = stamp.clone();
         let mut settled = false;
@@ -1319,8 +1320,11 @@ fn render_in(view: &View, loaded: &Loaded, name: &str, file: &str) -> Option<(Ar
             drawings::drawing_apart(function, loaded.checked.as_ref(), &files, &loaded.names, &state, &DiagramLimits::default(), keeping, &mut added);
         // The block of the function alone and its panel, for a tab that shows the view `Block` or `Panel` (ide.md 3); an
         // export never has them.
-        if let (Some(drawing), Some(checked), Some(&index)) = (drawing.as_mut(), loaded.checked.as_ref(), files.get(file)) {
-            if view.shows(name, window::ViewKind::Block) {
+        let (mut panel, mut panel_inputs, mut panel_failed) = (None, Vec::new(), false);
+        if let (Some(checked), Some(&index)) = (loaded.checked.as_ref(), files.get(file)) {
+            if let Some(drawing) = drawing.as_mut()
+                && view.shows(name, window::ViewKind::Block)
+            {
                 // A bug of the tool there leaves the view without its block, and says so; never the session without its
                 // drawing.
                 let work = || labcraft_diagram::own_block(checked, index, &loaded.names, &state.appearance, &DiagramLimits::default());
@@ -1332,12 +1336,14 @@ fn render_in(view: &View, loaded: &Loaded, name: &str, file: &str) -> Option<(Ar
                     }
                 }
             }
+            // The panel even when the function does not draw: what its file declares, which the view edits (ide.md 3, #611).
             if view.shows(name, window::ViewKind::Panel) {
                 // As for the block: a bug of the tool leaves the view without its panel, and says so.
-                let work = || panel_at_rest(checked, index, &loaded.names);
+                let work = || (panel_at_rest(checked, index, &loaded.names), labcraft_diagram::panel::own_inputs(checked, index, &loaded.names));
                 match std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)) {
-                    Ok(elements) => drawing.panel = Some(elements),
+                    Ok((elements, inputs)) => (panel, panel_inputs) = (Some(elements), inputs),
                     Err(_) => {
+                        panel_failed = true;
                         let message = format!("internal error, which is a bug of the tool: {}", crate::panics::last_panic());
                         added.push(labcraft_types::Diagnostic::new(Code::Lc0099, message, function.shown.as_str()));
                     }
@@ -1345,13 +1351,14 @@ fn render_in(view: &View, loaded: &Loaded, name: &str, file: &str) -> Option<(Ar
             }
         }
         let drawn = drawing.is_some();
-        let picture = if is_empty(&added) {
+        let mut picture = if is_empty(&added) {
             drawings::picture(function, drawing, &loaded.report)
         } else {
             let mut report = loaded.report.clone();
             report.merge(added.clone());
             drawings::picture(function, drawing, &report)
         };
+        (picture.panel, picture.panel_inputs, picture.panel_failed) = (panel, panel_inputs, panel_failed);
         let picture = Arc::new(picture);
         Some((picture, drawn, entry_of(name, file, drawn, nodes, &codes), added))
     })
@@ -1417,7 +1424,7 @@ fn draw_in(view: &mut View, window: &mut Window, glide: bool) -> Value {
     let before = window.shown.drawing.clone();
     // The values of the drawing before are not those of this one: they come once its trace is read.
     window.traced.due = true;
-    window.drawn = false;
+    window.shown.drawn = false;
     window.traced.kept = None;
     window.shown.run = None;
     window.trace_report = None;
@@ -1449,7 +1456,7 @@ fn draw_in(view: &mut View, window: &mut Window, glide: bool) -> Value {
         window.entry = Value::Null;
         return Value::Null;
     };
-    window.drawn = drawn;
+    window.shown.drawn = drawn;
     let shown = if drawn {
         view.last.insert(file.clone(), Last { drawing: picture.clone(), program: view.loaded.clone(), appearance: view.appearance.clone() });
         window.shown.kept = false;
@@ -1457,7 +1464,7 @@ fn draw_in(view: &mut View, window: &mut Window, glide: bool) -> Value {
     } else if let Some(last) = view.last.get(&file) {
         window.shown.kept = true;
         let (kept, program) = (last.drawing.clone(), last.program.clone());
-        if last.appearance == view.appearance {
+        let kept = if last.appearance == view.appearance {
             kept
         } else {
             // The file no longer draws, and the reader changed the appearance since: the drawing kept is drawn again in the
@@ -1477,6 +1484,16 @@ fn draw_in(view: &mut View, window: &mut Window, glide: bool) -> Value {
             let drawing = again.unwrap_or(kept);
             view.last.insert(file.clone(), Last { drawing: drawing.clone(), program, appearance: view.appearance.clone() });
             drawing
+        };
+        // Patched once per change of the panel: the drawing kept holds it after.
+        match with_panel_of(&kept, &picture) {
+            Some(patched) => {
+                if let Some(last) = view.last.get_mut(&file) {
+                    last.drawing = patched.clone();
+                }
+                patched
+            }
+            None => kept,
         }
     } else {
         window.shown.kept = false;
@@ -1489,6 +1506,22 @@ fn draw_in(view: &mut View, window: &mut Window, glide: bool) -> Value {
     window.shown.arms = view.views.get(&file).map(|of| of.arms.clone()).unwrap_or_default();
     window.entry = entry.clone();
     entry
+}
+
+/// The drawing kept of a function that no longer draws, with the panel of its file now, that of `now`: the panel is not the
+/// drawing kept, and the view `Panel` edits it (ide.md 3, #611). None when it has that panel already, or when `now` has none
+/// because no tab shows the view: the elements selected keep the panel they were read from.
+fn with_panel_of(kept: &Arc<Drawing>, now: &Drawing) -> Option<Arc<Drawing>> {
+    let asked = now.panel.is_some() || now.panel_failed;
+    let same = kept.panel == now.panel && kept.panel_inputs == now.panel_inputs && kept.panel_failed == now.panel_failed;
+    if !asked || same {
+        return None;
+    }
+    let mut drawing = Drawing::clone(kept);
+    drawing.panel.clone_from(&now.panel);
+    drawing.panel_inputs.clone_from(&now.panel_inputs);
+    drawing.panel_failed = now.panel_failed;
+    Some(Arc::new(drawing))
 }
 
 /// The names of the elements of the panel of the file, as the check of the folder reads it; none while the folder is not

@@ -3220,10 +3220,11 @@ impl Ide {
         self.selecting.push((selection, function.to_owned(), reply));
     }
 
-    /// Whether the panel of `function` can be edited: outside a run of it, and while its diagram can be (ide.md 3).
+    /// Whether the panel of `function` can be edited: outside a run of it, and while its text does not lock it; the panel is
+    /// the file now, not a drawing kept, so a function that does not draw edits its panel too (ide.md 3, #611).
     fn panel_editable(&self, view: &Published, function: &str) -> bool {
         let running = self.running.as_ref().is_some_and(|running| running.function == function);
-        !running && file_of(view, function).is_some_and(|file| self.diagram_locked(view, &file, true).is_none())
+        !running && file_of(view, function).is_some_and(|file| self.diagram_locked(view, &file, false).is_none())
     }
 
     /// Asks the session for a selection of elements of the panel of `function` (`view.select`, ide.md 3).
@@ -3250,7 +3251,8 @@ impl Ide {
             return;
         }
         let Some(file) = file_of(view, function) else { return };
-        if let Some(why) = self.diagram_locked(view, &file, true) {
+        // The panel is the file now, even while its drawing is kept (ide.md 3, #611).
+        if let Some(why) = self.diagram_locked(view, &file, false) {
             self.say(why);
             if let Some(panel) = self.panels.get_mut(function) {
                 panel.cancel();
@@ -3348,9 +3350,14 @@ impl Ide {
         ) || labcraft_engine::registry::command(&id)
             .is_some_and(|command| command.undoable && !command.window && !command.id.starts_with("history."));
         // A command that names its file or the file it makes acts on the file; one that names none, on what is shown.
-        let named = params.get("file").or_else(|| params.get("path")).and_then(Value::as_str).map(str::to_owned);
-        let on_drawing = named.is_none();
-        let target = named.or_else(|| shown.as_deref().and_then(|function| file_of(view, function)));
+        // A batch of edits of the panel names its file in each of its commands (the Inspector's, `panel_edit::fixing`).
+        let named =
+            params.get("file").or_else(|| params.get("path")).and_then(Value::as_str).map(str::to_owned).or_else(|| panel_batch_file(&id, &params));
+        // A key of the view `Panel` that has the keyboard acts on the panel of its function, which is the file now (ide.md 3,
+        // #611).
+        let on_panel = self.panel_focus.as_ref().map(|(function, _)| function.clone()).filter(|_| keys::on_canvas_only(&id));
+        let on_drawing = named.is_none() && on_panel.is_none();
+        let target = named.or_else(|| on_panel.or_else(|| shown.clone()).and_then(|function| file_of(view, &function)));
         if edits && let Some(why) = target.and_then(|file| self.diagram_locked(view, &file, on_drawing)) {
             self.say(why);
             return;
@@ -3950,6 +3957,21 @@ fn kinds() -> Kinds<ViewKind> {
 /// The file of a function, as the session lists it.
 fn file_of(view: &Published, function: &str) -> Option<String> {
     view.functions.iter().find(|listed| listed.function == function).map(|listed| listed.file.clone())
+}
+
+/// The file of a `commands.batch` whose commands all edit the panel of one file (`panel.*`), as the view `Panel` and its
+/// `Inspector` send them: the panel is the file now, even while the drawing is kept (ide.md 3, #611).
+fn panel_batch_file(id: &str, params: &Map<String, Value>) -> Option<String> {
+    if id != "commands.batch" {
+        return None;
+    }
+    let commands = params.get("commands")?.as_array()?;
+    let mut files = commands.iter().map(|command| {
+        let panel = command.get("id").and_then(Value::as_str).is_some_and(|id| id.starts_with("panel."));
+        command.get("params").and_then(|params| params.get("file")).and_then(Value::as_str).filter(|_| panel)
+    });
+    let first = files.next()??;
+    files.all(|file| file == Some(first)).then(|| first.to_owned())
 }
 
 /// Its parameters, the tab in preview or not (ide.md 3).
@@ -5015,11 +5037,16 @@ impl Content<'_> {
             ui.centered_and_justified(|ui| ui.label(RichText::new("Click to show this function").weak()));
             return;
         };
-        // A drawing kept from before the file stopped drawing has no panel, or an old one: the view says so, as the diagram
-        // does.
-        let kept = self.view.window_of(function).is_none_or(|window| window.kept);
-        let Some(elements) = drawing.panel.as_deref().filter(|_| !kept) else {
-            let text = if kept { "This function is not drawn now: see Problems" } else { "Drawing…" };
+        // The session gives the panel of the file now even when the function does not draw, on the drawing kept too (ide.md 3,
+        // #611). With none, a function that does not draw says so, as the diagram does, and a bug of the tool as the view
+        // `Block` does; one that draws waits for the drawing that holds its panel.
+        let Some(elements) = drawing.panel.as_deref() else {
+            let drawn = self.view.window_of(function).is_some_and(|window| window.drawn);
+            let text = match (drawing.panel_failed, drawn) {
+                (true, _) => "This function has no panel to show now: see Problems",
+                (false, true) => "Drawing…",
+                (false, false) => "This function is not drawn now: see Problems",
+            };
             ui.centered_and_justified(|ui| ui.label(RichText::new(text).weak()));
             return;
         };

@@ -2448,7 +2448,9 @@ from the trace.
 
 As `editor` takes the shapes of `diagram` and gives intents (12.6), `panel` takes a panel and gives intents:
 
-- **In**: the elements of the function as `engine` gives them (`engine::view::panel`), each with its name, kind,
+- **In**: the elements of the function as `engine` gives them (`Drawing::panel` of the drawing that a window shows,
+  from the file as it was checked, with the inputs of the function and their defaults: the picture of a function that
+  never drew and the drawing kept of one that no longer draws hold them too, ide.md 3), each with its name, kind,
   direction, arguments, place and size (written, or the automatic place of `types::panel`), and its value of the run
   when there is one, otherwise its starting value (the panel lowered alone by `ir::lower_panel`, its values written by
   `runtime::report::panel_start`), with the text of a `numeric` that has a `format:` as the runtime writes it, which

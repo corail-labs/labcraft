@@ -2231,6 +2231,83 @@ fn the_view_panel_gets_the_elements_and_the_workspace_panel_opens_on_it() {
     assert_eq!(state["workspace"], "panel");
 }
 
+/// ide.md 3 (decision of the owner, 2026-12-07, #611): a function that does not draw has the panel its file declares; once it
+/// drew, the drawing kept has the panel of the file now, an empty one when the file has none. Worked out by hand: `nowhere`
+/// is an unknown value (`LC2001`), which the drawing cannot get past (cli.md 7.1).
+#[test]
+fn a_function_that_does_not_draw_has_the_panel_of_its_file() {
+    let drawn = "labcraft 1\n\nfn a(x: f64) -> (y: f64) {\n    y = x\n}\n\npanel {\n    control x: numeric\n}\n";
+    let broken = drawn.replace("y = x", "y = nowhere");
+    let memory = Memory::new();
+    memory.put("/p/a.lcf", broken.as_str());
+    let mut session = session_on(Arc::new(memory));
+    session.with_window();
+    ok(&mut session, "view.open", json!({ "folder": "." }));
+    ok(&mut session, "view.show_function", json!({ "function": "a" }));
+    ok(&mut session, "view.set_view", json!({ "function": "a", "view": "panel" }));
+    let panel = |session: &Session| {
+        let drawing = session.view().main.drawing.clone();
+        drawing.and_then(|drawing| drawing.panel.as_ref().map(|panel| panel.iter().map(|element| element.name.clone()).collect::<Vec<_>>()))
+    };
+    assert!(!session.view().main.kept && !session.view().main.drawn, "never drawn: nothing to keep");
+    assert_eq!(panel(&session), Some(vec!["x".to_owned()]));
+    // Drawn, then broken again without its panel: the drawing is kept, with the empty panel of the file.
+    let write = |session: &mut Session, text: &str| {
+        ok(session, "file.write", json!({ "path": "a.lcf", "text": text }));
+        session.files_changed();
+    };
+    write(&mut session, drawn);
+    assert!(session.view().main.drawn);
+    assert_eq!(panel(&session), Some(vec!["x".to_owned()]));
+    write(&mut session, &broken.replace("\npanel {\n    control x: numeric\n}\n", ""));
+    assert!(session.view().main.kept && !session.view().main.drawn, "the drawing is kept");
+    assert_eq!(panel(&session), Some(Vec::new()));
+    // Drawn again with nothing changed: the drawing kept holds its panel, and is not copied again.
+    let before = session.view().main.drawing.clone();
+    session.files_changed();
+    let after = session.view().main.drawing.clone();
+    assert!(before.zip(after).is_some_and(|(before, after)| Arc::ptr_eq(&before, &after)));
+    // A tab that no longer shows the panel leaves it on the drawing kept, for the elements selected.
+    ok(&mut session, "view.set_view", json!({ "function": "a", "view": "diagram" }));
+    assert_eq!(panel(&session), Some(Vec::new()));
+}
+
+/// ide.md 3 (#611): the panel of a file with errors is read without a bug of the tool (`LC0099`), its elements in the order
+/// of the section, whatever the error: a kind that the table does not hold (`LC5003`, a warning), an element declared twice, a
+/// `default:` of a type that nothing declares, an argument that the kind does not take, an error of the body (`LC2001`).
+/// The inputs come with it: `x`, with no default.
+#[test]
+fn the_panel_of_a_file_with_errors_is_read() {
+    let sections = [
+        ("control x: gauge\n    indicator y: numeric", ["x", "y"]),
+        ("control x: numeric\n    control x: numeric", ["x", "x"]),
+        ("control x: numeric\n    control m: dropdown(default: Nope.Fast)", ["x", "m"]),
+        ("control x: numeric(sideways: 1)\n    indicator y: led", ["x", "y"]),
+        ("control x: numeric\n    indicator y: numeric", ["x", "y"]),
+    ];
+    for (at, (section, names)) in sections.into_iter().enumerate() {
+        let body = if at == 4 { "y = nowhere" } else { "y = x" };
+        let text = format!("labcraft 1\n\nfn a(x: f64) -> (y: f64) {{\n    {body}\n}}\n\npanel {{\n    {section}\n}}\n");
+        let memory = Memory::new();
+        memory.put("/p/a.lcf", text.as_str());
+        let mut session = session_on(Arc::new(memory));
+        session.with_window();
+        ok(&mut session, "view.open", json!({ "folder": "." }));
+        ok(&mut session, "view.show_function", json!({ "function": "a" }));
+        ok(&mut session, "view.set_view", json!({ "function": "a", "view": "panel" }));
+        let view = session.view();
+        let drawing = view.main.drawing.clone().unwrap_or_default();
+        let shown: Vec<&str> = drawing.panel.iter().flatten().map(|element| element.name.as_str()).collect();
+        assert_eq!(shown, names, "{text}");
+        assert!(!drawing.panel_failed, "{text}");
+        let inputs: Vec<(&str, Option<&str>)> = drawing.panel_inputs.iter().map(|input| (input.name.as_str(), input.default.as_deref())).collect();
+        assert_eq!(inputs, [("x", None)], "{text}");
+        let report = view.report.clone().expect("a report");
+        assert!(report.diagnostics().iter().all(|diagnostic| diagnostic.code().as_str() != "LC0099"), "{text}");
+        assert!(!report.diagnostics().is_empty(), "the file has a diagnostic: {text}");
+    }
+}
+
 /// Out of a run, the view `Panel` shows the starting values (ide.md 3): the default of the input of the element, its `default:`,
 /// or the default of its type; a `chart` its history of that one value; a `numeric` with a `format:` the text `string.format`
 /// writes with it (5.4). And the list of the functions says which reads its panel live (spec 10.1, ide.md 3). The values are

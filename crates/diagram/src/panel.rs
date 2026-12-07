@@ -137,6 +137,32 @@ pub fn own_panel(checked: &Checked, file: usize, names: &Interner) -> Vec<Elemen
         .collect()
 }
 
+/// An input of the function, for the control of its name, whose field `default` is the default of the input (spec 10, ide.md
+/// 3).
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct Input {
+    pub name: String,
+    /// Its default as the file writes it, cut with `…` past a length that no field edits; none when it has none.
+    pub default: Option<String>,
+}
+
+/// The inputs of the function of `checked.files[file]`, its element parameters left out, in the order of its signature, from
+/// the file as it was checked: the function need not draw.
+pub fn own_inputs(checked: &Checked, file: usize, names: &Interner) -> Vec<Input> {
+    let Some(function) = checked.files.get(file).and_then(function_of) else { return Vec::new() };
+    function
+        .signature
+        .params
+        .iter()
+        .filter(|param| !param.element)
+        .map(|param| Input {
+            name: names.resolve(param.name).to_owned(),
+            default: param.default.as_ref().map(|default| labcraft_format::write_constant(default, names, crate::graph::CONSTANT_BYTES)),
+        })
+        .collect()
+}
+
 /// The kinds of the table that show `ty`, in its order (`Kind::shows_type`).
 fn kinds_showing(checked: &Checked, ty: TyId) -> Vec<String> {
     let mut follow = |ty: TyId| definition(&checked.types, &checked.libraries, ty);
