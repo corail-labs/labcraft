@@ -104,7 +104,7 @@ What M4 to M5 hold is outlined in [outline.md](outline.md), so that the editor b
 
 ### Releases
 
-0.4.0, 0.5.0 and 0.6.0 are released. The next release is cut in detail; the later ones are one line each, proposed, and their order and numbers may change (decision of the owner, 2026-12-03).
+0.4.0, 0.5.0 and 0.6.0 are released. The next release is cut in detail when its documents are written; the later ones are one line each, proposed, and their order and numbers may change (decision of the owner, 2026-12-03).
 
 | Release | Exit criterion | Slice |
 |---|---|---|

@@ -18,6 +18,13 @@
   <a href="CONTRIBUTING.md">Contributing</a>
 </p>
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/ide-dark.png">
+    <img width="900" alt="The IDE of LabCraft 0.6.0 with the soak test of examples/soak: on the left its front panel, with the supply, the voltage, the current limit, the period, a Stop button, a chart of the current rising from 0.40 to 0.55 A, the current and a lit Over limit LED; on the right its diagram, whose VISA blocks open the session, configure the serial port and set the voltage; below, the run on the simulated supply, ended ok with its outputs" src="docs/images/ide-light.png">
+  </picture>
+</p>
+
 **Status (2026-12-07): release 0.6.0, the bench has its panel, is out (tag `v0.6.0`, with an installer for Windows
 and archives on the [releases page](https://github.com/corail-labs/labcraft/releases)): you draw a program in the IDE
 (`labcraft`) or in the browser (`labcraft-web`), and its front panel beside it, with buttons, values, graphs and Stop;

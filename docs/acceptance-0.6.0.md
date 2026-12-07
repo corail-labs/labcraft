@@ -1,7 +1,9 @@
 # 0.6.0 acceptance scenarios: the panel
 
 *Last updated: 2026-12-07. Status: the scenarios pass for 0.6.0 (tag `v0.6.0`): those by hand on Windows, in a
-release build, on 2026-12-07; those in CI on every pull request. What got in the way is written under each scenario.*
+release build of `main` at `7b4304c`, on 2026-12-07 (scenario 3 again with the fix of #611); those in CI on every pull
+request. The fixes merged after that build (#618, #619, #621, #623) are checked by their own tests, not played again by
+hand. What got in the way is written under each scenario.*
 
 Release 0.6.0, the bench has its panel ([roadmap](roadmap.md), "Releases"), is the slice of the theme M3 that an operator
 uses: an operator starts a test from a front panel, with buttons, values, graphs and Stop, and the developer draws that
@@ -55,7 +57,7 @@ plays an operator: the operator window is opened, and nothing else is touched.
 5. A second run starts from the same window; the `chart` is cleared when it starts, not before.
 6. `Abort` during a run ends it `aborted`, as `run.abort` does.
 
-**Verified** by hand, by the owner, before the tag; what got in the way goes in the pull request of the tag.
+**Verified** by hand, by the owner, before the tag.
 
 **Result (2026-12-07).** Points 1 to 6 passed, in a release build of `main` before the fixes below. In the way: a number
 typed alone into the voltage control lost its unit, so `5 V` had to be typed (#610, fixed before the tag by #621: a
@@ -223,7 +225,7 @@ the kinds of a library (`lib.kind`) stay in the theme M3, after 0.6.0. The panel
 debugger (M5). `function.extract` of a selection that holds `ui` nodes has its own issue. The `panel.*` commands join the
 fuzz of `edit` (M1, scenario 4), and a `panel` and a `layout` with elements round-trip byte for byte (M1, scenario 3).
 Before the tag, the job `long` of the workflow `fuzz` ran the target `edit`, with the `panel.*` commands, for 150 minutes
-on 4 workers, 10.1 worker-hours (step 8 of architecture.md 13.7 asks for 8 hours): no crash, no timeout, no
+on 4 workers on `main` at `0f03d95`, 10.1 worker-hours (step 8 of architecture.md 13.7 asks for 8 hours): no crash, no timeout, no
 out-of-memory.
 
 ## Summary
