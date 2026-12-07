@@ -16,7 +16,7 @@ use labcraft_graph::{
 use labcraft_types::{Interner, LibraryId, Name, Ty, TyId, TypeTable, cut_text};
 
 /// How many bytes of a constant are written before it is cut: far more than the 40 cells a pill shows.
-const CONSTANT_BYTES: usize = 1024;
+pub(crate) const CONSTANT_BYTES: usize = 1024;
 /// At most this many bytes of a constant as the file writes it, for a field in place *(proposed)*: a longer one is
 /// edited in the view `Text`.
 pub const LITERAL_BYTES: usize = 4096;

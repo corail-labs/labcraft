@@ -3581,6 +3581,171 @@ fn a_kind_dragged_from_the_palette_adds_an_element_named_in_place() {
     assert_eq!(text_of(&harness, "/p/panelled.lcf"), PANELLED);
 }
 
+/// Reads the element `stop` of its panel.
+const GATE: &str = "labcraft 1\n\nuse ui\n\nfn gate() -> (halt: bool) {\n    halt = ui.get(stop)\n}\n\npanel {\n    control stop: button\n}\n";
+
+/// Each diagnostic of the last check of the session: its code, its file and its message.
+fn codes(harness: &Harness<'_, State>) -> Vec<String> {
+    let report = harness.state().host.snapshot().view.report.clone();
+    report
+        .map(|report| {
+            report
+                .diagnostics()
+                .iter()
+                .map(|diagnostic| format!("{} {} {}", diagnostic.code().as_str(), diagnostic.file, diagnostic.message))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Whether the session drew `function` now, as it publishes it.
+fn drawn(harness: &Harness<'_, State>, function: &str) -> bool {
+    harness.state().host.snapshot().view.window_of(function).is_some_and(|window| window.drawn)
+}
+
+/// ide.md 3 (decision of the owner, 2026-12-07, #611): a function that does not draw because its `ui.get` names an element
+/// that its panel lacks (`LC2010`) shows its panel, what the file declares, here an empty one, editable; the `Palette`
+/// lists the kinds, and the element added and named `stop` removes the error, and the function draws again. The same
+/// once the function drew and its panel went: the drawing is kept, and the panel is still the file. Worked out by hand
+/// from spec 10 (`LC2010`) and ide.md 3.
+#[test]
+fn a_function_that_does_not_draw_shows_its_panel_and_draws_once_the_element_is_added() {
+    let bare = GATE.replace("\npanel {\n    control stop: button\n}\n", "");
+    let hint = "No element on the panel. Drag one from the Palette.";
+    let mut harness = panel_of("gate", &bare);
+    assert!(codes(&harness).iter().any(|code| code.starts_with("LC2010")), "{:?}", codes(&harness));
+    assert!(!drawn(&harness, "gate"));
+    assert!(harness.query_by_label_contains("Drawing…").is_none());
+    assert!(harness.query_by_label_contains("This function is not drawn now").is_none());
+    let ground = harness.query_by_label(hint).expect("the empty panel, editable").rect().center() + egui::vec2(0.0, 60.0);
+    shot(&mut harness, "panel-not-drawn");
+    // The ground of the panel, then the `Palette`, behind `Project`.
+    click(&mut harness, ground);
+    let tab = harness.query_all_by_label("Palette").next().expect("the tab of the palette").rect();
+    click(&mut harness, tab.center());
+    assert!(harness.query_by_label("Elements of the panel").is_some(), "the palette lists the kinds");
+    let button = harness
+        .query_all(By::new().role(egui::accesskit::Role::Button).predicate(|node| node.label().as_deref() == Some("button")))
+        .next()
+        .expect("the kind `button` in the palette")
+        .rect();
+    drag(&mut harness, button.center(), ground, None);
+    steps(&mut harness, 5);
+    harness.event(egui::Event::Text("stop".to_owned()));
+    steps(&mut harness, 1);
+    harness.key_press(Key::Enter);
+    steps(&mut harness, 3);
+    let text = text_of(&harness, "/p/gate.lcf");
+    assert!(text.contains("    control stop: button\n"), "{text}");
+    // The session checks the folder again when the app sees the file change, as its watcher does.
+    harness.state().host.session.borrow_mut().files_changed();
+    steps(&mut harness, 6);
+    assert!(!codes(&harness).iter().any(|code| code.starts_with("LC2010")), "{:?}", codes(&harness));
+    assert!(drawn(&harness, "gate"), "the function draws again");
+    // Drawn, then its panel gone: its drawing is kept, and the view `Panel` still shows the panel of the file, editable.
+    harness.state().host.session.borrow_mut().execute("file.write", &json!({ "path": "gate.lcf", "text": bare })).unwrap();
+    harness.state().host.session.borrow_mut().files_changed();
+    steps(&mut harness, 6);
+    assert!(harness.state().host.session.borrow().view().main.kept, "the drawing is kept");
+    assert!(harness.query_by_label(hint).is_some(), "the empty panel, editable");
+    assert!(harness.query_by_label_contains("This function is not drawn now").is_none());
+}
+
+/// ide.md 3 (decision of the owner, 2026-12-07, #611): a function that does not draw and has no panel to show, its text not
+/// read, says so, as the diagram does, and never `Drawing…` once the session answered.
+#[test]
+fn a_function_with_no_panel_to_show_says_it_is_not_drawn() {
+    let harness = panel_of("unread", "labcraft 1\n\nfn unread() -> (y: f64) {\n    y =\n}\n");
+    assert!(harness.query_by_label("This function is not drawn now: see Problems").is_some());
+    assert!(harness.query_by_label_contains("Drawing…").is_none());
+}
+
+/// A control that shows the input `level`, and an indicator that shows the output `y`.
+const METER: &str = "labcraft 1
+
+fn meter(level: f64 = 2.5) -> (y: f64) {
+    y = level
+}
+
+panel {
+    control level: numeric
+    indicator y: numeric
+}
+";
+
+/// `y` selected, then the kind `chart` chosen in the field Kind of the `Inspector`.
+fn choose_chart(harness: &mut Harness<'static, State>) {
+    let y = element_rect(harness, "y");
+    click(harness, y.center());
+    let chart = harness
+        .query_all(By::new().role(egui::accesskit::Role::Button).predicate(|node| node.label().as_deref() == Some("chart")))
+        .next()
+        .expect("the kind `chart`")
+        .rect();
+    click(harness, chart.center());
+    steps(harness, 3);
+}
+
+/// ide.md 3 (#611): the `Inspector` edits the panel of a function that does not draw, whether it never drew or its drawing
+/// is kept: a change of kind, which fixes the free elements in the same step (a batch of `panel.*`), is written. Worked out
+/// by hand from ide.md 3: `y`, an `f64`, shows in a `chart`; `nowhere` is an unknown value (`LC2001`).
+#[test]
+fn the_inspector_edits_the_panel_of_a_function_that_does_not_draw() {
+    let broken = METER.replace("y = level", "y = nowhere");
+    let mut harness = panel_of("meter", &broken);
+    assert!(!drawn(&harness, "meter") && !harness.state().host.session.borrow().view().main.kept, "never drawn");
+    choose_chart(&mut harness);
+    let text = text_of(&harness, "/p/meter.lcf");
+    assert!(
+        text.contains(
+            "    indicator y: chart
+"
+        ),
+        "{text}"
+    );
+    let mut harness = panel_of("meter", METER);
+    assert!(drawn(&harness, "meter"));
+    harness.state().host.session.borrow_mut().execute("file.write", &json!({ "path": "meter.lcf", "text": broken })).unwrap();
+    harness.state().host.session.borrow_mut().files_changed();
+    steps(&mut harness, 6);
+    assert!(harness.state().host.session.borrow().view().main.kept, "the drawing is kept");
+    choose_chart(&mut harness);
+    let text = text_of(&harness, "/p/meter.lcf");
+    assert!(
+        text.contains(
+            "    indicator y: chart
+"
+        ),
+        "{text}"
+    );
+}
+
+/// ide.md 3 and spec 10 (#611): on a function that never drew, the field `default` of a control that shows an input is the
+/// default of that input, `2.5` as written, and what is typed there is `signature.set_default`, never a `default:` of the
+/// element, which spec 10 refuses (`LC5012`).
+#[test]
+fn the_default_of_an_input_is_edited_on_a_function_that_never_drew() {
+    use egui_kittest::kittest::NodeT as _;
+    let mut harness = panel_of("meter", &METER.replace("y = level", "y = nowhere"));
+    let level = element_rect(&harness, "level");
+    click(&mut harness, level.center());
+    let field = harness
+        .query_all_by_role(egui::accesskit::Role::TextInput)
+        .find(|node| node.accesskit_node().value().as_deref() == Some("2.5"))
+        .expect("the field `default`, with the default of the input")
+        .rect();
+    click(&mut harness, field.center());
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    steps(&mut harness, 1);
+    harness.event(egui::Event::Text("4.5".to_owned()));
+    steps(&mut harness, 1);
+    harness.key_press(Key::Enter);
+    steps(&mut harness, 3);
+    let text = text_of(&harness, "/p/meter.lcf");
+    assert!(text.contains("fn meter(level: f64 = 4.5)"), "{text}");
+    assert!(!text.contains("default:"), "{text}");
+}
+
 /// A soak test: its input `volts` has no default and an element; it counts by `volts` until its `stop` is pressed.
 const SOAK: &str = "labcraft 1
 

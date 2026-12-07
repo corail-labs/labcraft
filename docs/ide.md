@@ -276,7 +276,15 @@ never drawn has no drawing to keep: its frame shows its name and lists its diagn
 each element of its `panel` section drawn by its kind (spec 10), with its label, at its place of `layout` or placed
 automatically (spec 11.5), on a ground of its own, with no grid shown. The panel has the size of its elements; a view
 larger than it shows it at its top-left corner, at that size, and a smaller one scrolls: nothing is scaled. The
-containers that a window resized will rearrange (a grid, a stack, tabs) come after 0.6.0.
+containers that a window resized will rearrange (a grid, a stack, tabs) come after 0.6.0. A function that does not draw
+still shows its panel, what its file declares now, even an empty one; the panel is not the drawing kept, so the view
+and the `Inspector` edit it as usual, the field `default` of a control that shows an input giving the default of that
+input in the file, and the `Palette` lists the kinds; an element added removes the error that named it (`LC2010`, a
+`ui.get`, a `ui.set` or an element argument naming an element that the panel lacks), and the diagram comes back once the
+function draws again. Only a function with no panel to show, whose file `check` cannot read, says "This function is not
+drawn now: see Problems", as the diagram does, and a bug of the tool that leaves the view without its panel says "This
+function has no panel to show now: see Problems", as the view `Block` does: never "Drawing…" for good (decision of the
+owner, 2026-12-07, #611).
 
 - **Outside a run, the view edits.** An element is dragged from the `Palette`, which in this view lists the kinds of
   spec 10, each as a control and as an indicator where the kind is both (`panel.add`, its name typed in place as the

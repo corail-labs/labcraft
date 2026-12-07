@@ -74,13 +74,14 @@ pub fn of_selection(ui: &mut egui::Ui, published: &Published, shown: &Shown, fun
     match (selected.as_slice(), file) {
         ([one], Some(file)) => {
             let element = elements.iter().find(|element| element.name == *one)?;
-            // A control that shows an input of the function: its starting value is the default of that input (spec 10).
-            let input = format!("input {}", element.name);
-            let shows_input = |drawing: &&labcraft_diagram::Drawing| {
-                drawing.ports.iter().any(|port| labcraft_editor::frame_terminal(port).as_deref() == Some(input.as_str()))
-            };
-            let input_default = shown.drawing.as_deref().filter(|_| element.control).filter(shows_input);
-            let input_default = input_default.map(|drawing| labcraft_editor::frame_default(drawing, &input));
+            // A control that shows an input of the function: its starting value is the default of that input (spec 10), as
+            // the session read it with the panel, from the file now, whether the function draws or not (ide.md 3, #611).
+            let inputs = shown.drawing.as_deref().map(|drawing| drawing.panel_inputs.as_slice()).unwrap_or_default();
+            let input_default = inputs
+                .iter()
+                .find(|input| input.name == element.name)
+                .filter(|_| element.control)
+                .map(|input| input.default.clone().unwrap_or_default());
             inspector(ui, (element, input_default), elements, file)
         }
         _ => {
