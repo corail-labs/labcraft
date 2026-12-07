@@ -933,9 +933,7 @@ impl<'p, 'o> Machine<'p, 'o> {
             if let Some(slot) = self.natives.get_mut(call.library) {
                 let _ = catch_unwind(AssertUnwindSafe(|| slot.run.cancel(call.call)));
             }
-            for value in &call.inputs {
-                self.memory.release(value);
-            }
+            self.release_native(&call);
             for handle in handles_in(&call.inputs) {
                 if let Some(index) = self.opened_index.get(&handle).copied()
                     && let Some(opened) = self.opened.get_mut(index)
@@ -1032,6 +1030,7 @@ impl<'p, 'o> Machine<'p, 'o> {
             panel.push(Applied { setting: PanelSetting { element, value, at: self.now, by: SetBy::RunSetElement }, applied: false });
         }
         self.with_store(PanelStore::close);
+        self.release_open();
         RunEnd {
             status,
             outputs,
@@ -1045,6 +1044,70 @@ impl<'p, 'o> Machine<'p, 'o> {
             panel,
             nodes: self.nodes_run,
             held: self.memory.held(),
+        }
+    }
+
+    /// Gives back the memory still held by instances, frames and tasks left open when a run stops on a fault or an abort.
+    fn release_open(&mut self) {
+        for instance in std::mem::take(&mut self.instances).into_iter().flatten() {
+            self.release_instance(&instance);
+        }
+        for id in 0..self.frames.len() {
+            self.end_frame(id);
+        }
+        for task in std::mem::take(&mut self.tasks).into_iter().flatten() {
+            match task.state {
+                State::Native(call) => self.release_native(&call),
+                State::Loop(state) => {
+                    self.release_values(&state.passed);
+                    self.release_gathered(&state.gathered);
+                }
+                State::For(state) => {
+                    self.release_for_held(&state);
+                    self.release_gathered(&state.gathered);
+                }
+                State::Call { .. } | State::Arm | State::Wait | State::Locking(_) => {}
+            }
+        }
+    }
+
+    fn release_instance(&mut self, found: &Instance<'_>) {
+        for value in found.slots.iter().skip(found.free).flatten() {
+            self.memory.release(value);
+        }
+        self.memory.refund(found.cost);
+    }
+
+    fn release_native(&mut self, call: &NativeCall<'_>) {
+        self.release_values(&call.inputs);
+    }
+
+    pub(super) fn release_values(&mut self, values: &[Value]) {
+        for value in values {
+            self.memory.release(value);
+        }
+    }
+
+    pub(super) fn release_for_held(&mut self, state: &ForState<'_>) {
+        for clause in &state.clauses {
+            if let Clause::Each(array) = clause {
+                self.memory.release(array);
+            }
+        }
+        self.release_values(&state.passed);
+    }
+
+    pub(super) fn release_gathered(&mut self, gathered: &[Gathered]) {
+        for entry in gathered {
+            match entry {
+                Gathered::Each(values) => {
+                    for value in values.iter().flatten() {
+                        self.memory.release(value);
+                    }
+                }
+                Gathered::Last { kept: Some((_, value)), .. } => self.memory.release(value),
+                Gathered::Last { kept: None, .. } => {}
+            }
         }
     }
 
@@ -1326,10 +1389,7 @@ impl<'p, 'o> Machine<'p, 'o> {
             results.push(self.take(instance, used)?);
         }
         let found = self.instances.get_mut(instance).and_then(Option::take).ok_or_else(|| Fault::bug("a region that ends twice"))?;
-        for value in found.slots.iter().skip(found.free).flatten() {
-            self.memory.release(value);
-        }
-        self.memory.refund(found.cost);
+        self.release_instance(&found);
         self.free_instances.push(instance);
         Ok((results, found.parent))
     }
@@ -1660,20 +1720,30 @@ impl<'p, 'o> Machine<'p, 'o> {
             return Err(memory_fault("a call", NODE_COST));
         }
         let mut panel = Vec::with_capacity(declared.elements.len());
-        for element in &declared.elements {
-            let value = match (element.port, element.default) {
-                // That of a caller, which holds its value.
-                _ if element.passed.is_some_and(|place| (place as usize) < passed.len()) => None,
-                (Some(labcraft_ir::PortOf::Input(index)), _) => inputs.get(index as usize).cloned(),
-                (_, Some(default)) => Some(constant(self.env(), default)?),
-                _ => None,
-            };
-            if let Some(value) = &value
-                && !self.memory.hold(value)
-            {
-                return Err(memory_fault("the panel of a call", crate::value::logical_size(value)));
+        let filled: Result<(), Fault> = (|| {
+            for element in &declared.elements {
+                let value = match (element.port, element.default) {
+                    // That of a caller, which holds its value.
+                    _ if element.passed.is_some_and(|place| (place as usize) < passed.len()) => None,
+                    (Some(labcraft_ir::PortOf::Input(index)), _) => inputs.get(index as usize).cloned(),
+                    (_, Some(default)) => Some(constant(self.env(), default)?),
+                    _ => None,
+                };
+                if let Some(value) = &value
+                    && !self.memory.hold(value)
+                {
+                    return Err(memory_fault("the panel of a call", crate::value::logical_size(value)));
+                }
+                panel.push(value);
             }
-            panel.push(value);
+            Ok(())
+        })();
+        if let Err(fault) = filled {
+            for held in panel.iter().flatten() {
+                self.memory.release(held);
+            }
+            self.memory.refund(NODE_COST);
+            return Err(fault);
         }
         let frame =
             Frame { function, number: self.next_frame, depth, panel, passed, down: Vec::new(), parent, site, callers: None, locks: Vec::new() };
