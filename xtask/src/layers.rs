@@ -159,7 +159,7 @@ fn kit(krate: &Crate) -> Vec<String> {
 /// egui and eframe are built without their default fonts (architecture 11.5): the canvas and the app install theirs,
 /// each with its line in `ATTRIBUTION.md`. A crate that enables them, through any feature of the graph, would embed
 /// faces that no line names. One crate may read `epaint_default_fonts`, from its build script only: `craft-ui-contract`,
-/// which embeds egui's default faces deflated as the fallbacks of `craft-ui`'s fonts, each with its line in
+/// which embeds egui's default faces as the fallbacks of `craft-ui`'s fonts, each with its line in
 /// `ATTRIBUTION.md`.
 pub fn default_fonts(metadata: &Value) -> Result<Vec<String>, String> {
     let packages = metadata["packages"].as_array().ok_or("metadata: no packages")?;
@@ -191,7 +191,7 @@ pub fn default_fonts(metadata: &Value) -> Result<Vec<String>, String> {
     Ok(violations)
 }
 
-/// The crate whose build script deflates egui's default faces (`default_fonts`).
+/// The crate whose build script embeds egui's default faces (`default_fonts`).
 const FONTS_READER: &str = "craft-ui-contract";
 
 #[cfg(test)]

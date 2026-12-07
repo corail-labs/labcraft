@@ -49,7 +49,8 @@ NI (D-23). Its pieces that another IDE can use are written for that from the sta
   maximizes it. On macOS the menus are those of the system bar, and the bar leaves room for the buttons of the
   system; elsewhere they open from the bar, and the keys of the Craft runtime reach them as in the other Craft apps:
   F10 or Alt alone puts the focus on the bar, Alt and the access key of a menu opens it, F6 moves between the regions
-  of the window (decision of the owner, 2026-12-02). One description of the menus, as data, gives both (`craft-menu`). Who
+  of the window (decision of the owner, 2026-12-02), Ctrl+F6 and Ctrl+Shift+F6 give the focus to the next or previous tool
+  window of a window, or back to it (the Craft runtime). One description of the menus, as data, gives both (`craft-menu`). Who
   draws the frame: on Windows the IDE, as the other Craft apps and VS Code do (its buttons at the right end of the
   bar, its edges resize the window); on macOS the system, its title bar see-through over the top bar; elsewhere
   `craft-window` decides. `LABCRAFT_TITLEBAR=system` keeps the frame of the system, `=app` asks for the IDE's.

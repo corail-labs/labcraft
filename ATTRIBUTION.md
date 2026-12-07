@@ -117,8 +117,8 @@ too.
 
 ## Faces that a dependency embeds
 
-`craft-ui` (craft-libs, at the revision `Cargo.lock` names) embeds these faces in the desktop app and the web page, deflated,
-as the fallbacks of the fonts of the window behind Hack and Inter (`docs/architecture.md`, 11.5). The build script of its
+`craft-ui` (craft-libs, at the revision `Cargo.lock` names) embeds these faces in the desktop app as they are and in
+the web page deflated, as the fallbacks of the fonts of the window behind Hack and Inter (`docs/architecture.md`, 11.5). The build script of its
 crate `craft-ui-contract` makes them from `epaint_default_fonts` 0.37.0 and from its own `fonts/inter`; `cargo xtask
 layers` lets that build script, and nothing else, read `epaint_default_fonts`. They are not files of this repository.
 
