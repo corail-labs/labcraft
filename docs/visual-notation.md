@@ -682,11 +682,14 @@ library. The order is deterministic and works offline: first what takes the type
 first the ones whose first required input takes it, then what this user inserted most recently, then the alphabet.
 The recent insertions are kept on the machine of the user; no model ranks the list and nothing asks the network. The filter is the predicate of `wire.connect`, so the list never offers what the drop would refuse.
 Each row shows the signature and the library. The arrows move in the list, Enter inserts, Escape closes. The node gets
-its name at once (N-14), and the `use` it needs is added (`node.add`). The list also holds the four structures,
-`match`, `handle`, `for` and `loop`, after what takes the type: Enter makes an empty one where the list was opened, in
+its name at once (N-14), and the `use` it needs is added (`node.add`). A call of `queue.new` or `notifier.new`
+(0.7.0) asks next for its type, in the list of types of "Type…" (2.6), and is added with it (`queue.new<f64[A]>`);
+Escape there adds it without, which `check` reports (`LC3019`) until "Type…" on the block gives one
+(`node.set_types`, [commands.md](commands.md) 9.10). The list also holds the structures, `match`, `handle`, `for`,
+`loop` and from 0.7.0 `events`, after what takes the type: Enter makes an empty one where the list was opened, in
 the frame under it (`structure.surround` with no nodes), and asks first for its value as surrounding does (below).
 
-**Surrounding with a structure.** "Surround with ▸ `match`, `handle`, `for`, `loop`", in the context menu of a
+**Surrounding with a structure.** "Surround with ▸ `match`, `handle`, `for`, `loop`, `events`" (`events` from 0.7.0), in the context menu of a
 selection, the menu `Edit` and the command palette, puts the selected nodes, of one frame, in a new structure
 (`structure.surround`, [commands.md](commands.md), 9.6), one step; nothing moves on the screen. A `match`, a `handle` and
 a `for` need a value first: a list opens where the selection is, as quick insertion does, of the values that the frame
@@ -694,7 +697,9 @@ sees and that the kind takes (a boolean, an integer, a string or an enumeration 
 an array for a `for`, which also takes a range typed as the text writes it, `0..n`), those that the selection reads
 first, then in the order of the text. Enter surrounds, Escape cancels and writes nothing. The arms come complete
 (`true` and `false`, each variant), and the nodes go into the first. A `loop` surrounds at once (decision of the owner,
-2026-11-18).
+2026-11-18). An `events` asks first for the source of its arm, typed as the text writes it (`stop`, `voltage(x)`,
+`timeout 1 s`), in a field that lists the controls of the panel of the function and the notifiers that the frame sees;
+the nodes go into that arm (0.7.0).
 
 **Making a function.** "Make a function…", in the context menu of a selection, the menu `Edit` and the command
 palette, moves the selected nodes, of one frame, into a new function of the same folder, and puts a call to it in
@@ -710,15 +715,21 @@ type, or a node that reads a panel element, the field says why and writes nothin
 carry…", "Add clause…", "Continue on error" and "Parallel" are also in the menu `Edit` and the command palette, on the one
 structure selected:
 
-- **An arm.** "Add arm…", in the context menu of a `match` or a `handle`, or the `+` after its last tab (after the `›` of
+- **An arm.** "Add arm…", in the context menu of a `match`, a `handle` or (0.7.0) an `events`, or the `+` after its last tab (after the `›` of
   its selector when the tabs do not hold; the canvas draws it, an image does not), opens a field in place, where the
-  patterns are typed as the text writes them (`1, 3..=5`, `io.timeout(err)`). Enter writes `structure.add_arm`, Escape
+  patterns are typed as the text writes them (`1, 3..=5`, `io.timeout(err)`), or for an `events` its source, with the
+  list of the controls and the notifiers that have no arm yet. Enter writes `structure.add_arm`, Escape
   writes nothing. A double-click on a tab, or "Edit patterns of …" in the context menu of the structure, opens the same
   field on the patterns of that arm (the one right-clicked, else the one shown): `structure.set_patterns`. "Remove arm"
   in the same menu removes it with its nodes (`structure.remove_part`); the last arm has no such entry.
 - **A carry.** "Add carry…", in the context menu of a `loop` or a `for`, opens a field in place at its left edge,
   `name = initial` (`acc = 0 V`), or `name: type = ?` for a carry that starts from a hole: `structure.add_carry`. Its
   `next` is wired as any input.
+- **The `until` of a `for`** (0.7.0). A wire of a `bool` from inside a `for` dropped on its inner right edge, in the
+  corner above the error register where the `until` of a `loop` stands: the `until` terminal appears under the pointer
+  as the drag reaches it, as the insertion of a drop is marked, and the drop writes `structure.add_until` with that
+  value. "Add until" in the context menu of a `for` writes it with a hole; "Remove until" takes it away
+  (`structure.remove_part`). A `for parallel` has neither entry.
 - **A clause.** "Add clause…", in the context menu of a `for`, opens the list of values of surrounding (above), its
   arrays, and a range typed as the text writes it: `structure.add_clause`, its name from the value (N-14). A wire of an
   array from outside dropped on the left edge of a `for` adds it at once.
@@ -1208,7 +1219,9 @@ centred, when that is three times what the name needs *(proposed)*.
 | Enumeration | `enum` | solid, 1.5 | triangle | `wire.data` |
 | Struct | `struct` | sheathed: outline of 4, empty core | double circle | `wire.data` |
 | Array | `[T]`, `[T; n]` | that of `T`, as wide as a struct and 4 at least, with a tick across its width every 8, one per dimension: a cut in a solid wire, a rung in a sheath | that of `T` in brackets | `wire.data` |
-| Session, resource | opaque types, `ref<T>`, `queue<T>`, and a struct or an enumeration that holds a resource (spec 8.1), such as `visa.Session` | solid, 2.5 | filled square | `wire.resource` |
+| Session, resource | opaque types, `ref<T>`, and a struct or an enumeration that holds a resource (spec 8.1), such as `visa.Session` | solid, 2.5 | filled square | `wire.resource` |
+| Queue (0.7.0) | `queue<T>` | double: two lines of 1, 1.5 apart *(proposed)* | two bars across, `‖` | `wire.channel` |
+| Notifier (0.7.0) | `notifier<T>` | dashed, 1.5 wide, dashes 4 and gaps 2 *(proposed)* | hollow circle | `wire.channel` |
 | Error | `error` | a tape of 4, chevrons `›` cut into it every 8 in the flow direction | chevron | `wire.error` |
 | Order | `after:` | thin dotted | hollow chevron | `wire.order` (muted) |
 | Function | function references (Q-14) | dash-dot | `ƒ` | `wire.data` |
@@ -1233,6 +1246,16 @@ trunk, whichever reader comes first (#284).
 - The chevrons of the error wire show **the direction of the order**: this is the wire you follow
   to know what happens before what. Its tape is the heaviest wire of a drawing, as the error chain is its spine (N-7).
 - The exact type (`f64[V]`, `[StepResult]`) is always in the tooltip of the wire and the terminal.
+- **The wires of a channel** (0.7.0; decision of the owner, 2026-12-07, Q4 of the sheets): a queue or a notifier is not
+  a value that one node gives another, but a way between loops (spec 8.3), so its wire is drawn apart from the data: a
+  queue double, as a pipe, a notifier dashed, as a signal, both in the colour of channels, `wire.channel`, which the
+  developer can change (`appearance.channel_color`, [commands.md](commands.md) 9.10). A notifier is dashed and 1.5
+  wide, an order wire dotted and 1, so the two are not taken for each other. These are defaults, judged at the style
+  review of 0.7.0 on the example `soak_bench`; the developer keeps the colours of their screen (8). To settle there:
+  two lines 1.5 apart come close to the sheath of a struct (an outline of 4 and its empty core), whose colour is not
+  that of a channel only when "Color wires by type" is on, so the shape of a queue may need a mark of its own, such as
+  a tick across it every 12 that points the way it flows. An array of queues or of notifiers takes the ticks of an
+  array on the wire of its element, as any array does.
 - **Order wires** are the text's `after:` (spec 5.3). The command "order in sequence"
   (`order.chain`) chains the selected nodes with order wires, in the order they were selected, and
   adds the labels that are missing.
@@ -1260,7 +1283,7 @@ only way the editor draws); its palette is decided at the style review at the en
 (`Types in colour`, `Types in one ink`) and the `Settings` dialog ([ide.md](ide.md) 2).
 
 - **One color per family** (4.1), on the wire, its terminals and its name: number, boolean, text, enumeration, struct
-  and function. An array takes the color of its element. The error, resource and order wires keep their tokens.
+  and function. An array takes the color of its element. The error, resource, channel (0.7.0) and order wires keep their tokens.
 - **The color doubles the shape** (principle 2): the patterns and the shapes of the terminals do not change, so a print
   in grey reads the same, with the mode on or off.
 - **The shape tells the families apart first; the color tells apart the wires of the same shape.** The solid wires 1.5
@@ -1305,7 +1328,8 @@ enumeration is close to `node.active` (9.1).
 A structure is a **frame** with, as header, the keyword of the text (`loop continue_on_error`,
 `for x in readings`, `match state`, `handle e6`), after a **mark of its family**, so that the kind of a structure
 still reads when a zoom (7) makes its title too small: a stem that splits at a right angle `-⊏` for a choice (`match`,
-`handle`), two arrows `⇉` for `for parallel`; a loop (`loop`, `for`) has none, its edge says it (below, the snake;
+`handle`), two arrows `⇉` for `for parallel`, an hourglass `⧗` for `events` (0.7.0, *proposed*: the structure that
+waits); a loop (`loop`, `for`) has none, its edge says it (below, the snake;
 decided by the owner on mock-ups, 2026-12-01). The mark stands in a
 square of `frame.mark` (12), 12 from the left edge (`place.label_start`), in the middle of the header; the title follows
 4 further (`node.padding`), and the width that the header asks of the frame counts both. It is drawn in lines of 1.5, in
@@ -1384,7 +1408,8 @@ chain crosses the frame in a straight line (2.1).
   tooltip does not (retained 2026-11-12). Two wired bounds enter at a point each, the start a place (`node.pitch`) above
   the end, and the box is a place taller, its text between them (decided 2026-11-13).
 - **`until`**: `until` terminal on the right, inside the frame, just above the error register, so
-  that the error chain keeps the bottom line (2.1); it is a `bool`, so a diamond.
+  that the error chain keeps the bottom line (2.1); it is a `bool`, so a diamond. From 0.7.0 a `for` that has one draws
+  it in the same place (spec 6.2): a `for` that stops early is told by it.
 - **Error register**: box in error style, on the bottom line of the frame; it is a reminder that the loop stops when it contains
   an error (spec 6.3). **`continue_on_error`**: badge in the header, since it changes this default
   behavior.
@@ -1431,6 +1456,24 @@ chain crosses the frame in a straight line (2.1).
   branches that the run did not take are muted (6.1).
 - **`handle`**: same frame, edge and band in error style (`wire.error`, `frame.band.error`); the tabs are the
   categories (`ok`, `dmm.overload`, `visa.*`, a code, `other`).
+
+### 5.3 `events` (0.7.0)
+
+An `events` (spec 6.5) is drawn as a `match`: one arm at a time, a tab per arm, the same frame, edge and band, its
+arms unfolded in an image (5.2). What differs:
+
+- **Its mark** is the hourglass `⧗` *(proposed)*, the structure that waits, in the header before `events`; its edge
+  is that of a choice (`frame.choice_edge`), since it runs one arm each time.
+- **Its tabs** are its sources, as the text writes them and in its order: `voltage(x)`, `stop`, `quit(asked)`,
+  `timeout 1 s`. A source that is a notifier is written in the colour of channels.
+- **No selector.** What chooses the arm is the event, not a value: the frame has no selector on its left edge. A
+  notifier that an arm names enters by a terminal of its own on the left edge, at the level of the header, a hollow
+  circle (4.1), one per such arm in the order of the arms, with the name of its arm; its wire is that of a notifier. The
+  duration of a `timeout` arm enters by a terminal below them, of a number, its constant as a pill (3.1). An element is
+  no value: it has no terminal, its arm names it.
+- **The value of the event** (`x` of `voltage(x)`) appears as a terminal at the left of its arm, where it starts, as
+  the value bound by a pattern of a `match` (5.2).
+- **After a run**, the arms that the run did not take are muted, as for a `match` (6.1).
 
 ## 6. Run-time states
 
@@ -1650,6 +1693,9 @@ IDE, the diagram takes its colors from this table.
   `@media (prefers-color-scheme: dark)`; the background, in `canvas.fill`, is always painted. An SVG shows the theme of whoever looks at it, and an agent reads
   what each stroke is. `diagram --svg` can force one theme for an image (`--theme light` or
   `--theme dark`, [cli.md](cli.md), section 7.2). The snapshots of CI use this table.
+- **The channels (0.7.0).** `wire.channel`, the wires of a queue and a notifier (4.1), a teal told apart from
+  `wire.resource`, `select.stroke` and `type.number` *(proposed)*: its values join the table below with step 4a of
+  0.7.0 ([architecture.md](architecture.md) 14.6), held by the test of contrast as a wire token.
 - **The developer's colors.** The developer may change the colors of their screen, and the IDE warns
   when a choice falls below 4.5:1, without refusing it (M1). Snapshots and exports keep this table.
 - **Tokens of the editor (M1).** The editor adds `mark.warning`, the amber of a warning on the drawing (2.5): `#8A5300`

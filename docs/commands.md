@@ -531,17 +531,17 @@ On the `panel` section and the `element` entries of `layout` (spec 10, 11.5), on
 
 | Command | Parameters | What it does |
 |---|---|---|
-| `structure.surround` | `file`, `kind`, *`nodes`* (none: an empty structure), *`selector`*, *`over`*, *`arm`* (the first arm), *`inside`* (the body of the function), *`inside_arm`* (the first arm), *`at`* (placed automatically), *`expected_revision`* | Puts the nodes in a new `match`, `handle`, `for` or `loop`, or makes an empty one; see 9.6. A `match` on an enumeration of a library adds its `use`, and renames a value named after that library (9.2) |
-| `structure.add_arm` | `file`, `structure`, `patterns`, *`expected_revision`* | Adds an arm to a `match` or a `handle`, with its patterns as the text writes them (`1, 3..=5`, `io.timeout(err)`). Its `yield` gives a hole for each output of the structure (9.1); in a structure that gives nothing, it has none. The arm goes before a last arm `_`, which would take its values, and at the end otherwise. Patterns that do not read as the patterns of one arm of that kind of structure are `params.invalid`, with the message of the parser. `names.arm` gives them as the text writes them |
+| `structure.surround` | `file`, `kind`, *`nodes`* (none: an empty structure), *`selector`*, *`over`*, *`arm`* (the first arm), *`inside`* (the body of the function), *`inside_arm`* (the first arm), *`at`* (placed automatically), *`expected_revision`* | Puts the nodes in a new `match`, `handle`, `for`, `loop` or (0.7.0) `events`, or makes an empty one; see 9.6. A `match` on an enumeration of a library adds its `use`, and renames a value named after that library (9.2) |
+| `structure.add_arm` | `file`, `structure`, `patterns`, *`expected_revision`* | Adds an arm to a `match`, a `handle` or (0.7.0) an `events`, with its patterns as the text writes them (`1, 3..=5`, `io.timeout(err)`), or for an `events` its source (`voltage(x)`, `stop`, `quit(asked)`, `timeout 1 s`, `timeout ?` for a duration not given yet; spec 6.5). Its `yield` gives a hole for each output of the structure (9.1); in a structure that gives nothing, it has none. The arm goes before a last arm `_`, which would take its values, and at the end otherwise. Patterns that do not read as the patterns of one arm of that kind of structure are `params.invalid`, with the message of the parser. `names.arm` gives them as the text writes them |
 | `structure.set_patterns` | `file`, `structure`, `arm`, `patterns`, *`expected_revision`* | Changes the patterns of an arm. `arm` names the arm by its patterns as the text writes them (`_`, not `other`). The nodes of the arm stay; a name that the old patterns bound and that they read is theirs no more, and `check` says so. `names.arm` gives the new patterns |
 | `structure.add_carry` | `file`, `structure`, `name`, *`initial`* (a hole), *`type`* (that of `initial`), *`expected_revision`* | Adds `carry name = initial` to a loop (spec 6.2), after its other clauses, and its output, also named `name` (R-3), after the outputs of the other carries. `initial` is a value that the frame of the loop sees, or a constant; one that the loop makes, or that depends on it, is `wire.cycle`. Without `initial`, the carry starts from a hole, and then needs `type`. A `type` of a library adds its `use`, and renames a value named after that library (9.2). A constant that names a library that the file does not import adds its `use`, and renames a value named after that library (9.2). A `name` that is the name of a library that it imports is `name.taken`. Its `next` has no line until it is wired: `check` says so. A `for parallel` takes no carry (spec 6.2): `params.invalid`. A first output that changes the name of the line of the loop takes its entries of `layout` with it (spec 11). `names.output` gives its output |
 | `structure.add_clause` | `file`, `structure`, `over`, *`name`* (from the value, N-14, as 9.6 names a clause), *`expected_revision`* | Adds the clause `name in over` to a `for`, after its other `in` clauses. `over` is an array value or a range (`0..n`), as for `structure.surround`; a value that the loop makes, or that depends on it, is `wire.cycle`. `names.clause` gives its name |
 | `structure.add_collect` | `file`, `structure`, `value`, *`name`* (from the value, N-14), *`expected_revision`* | Adds `collect value` to a loop, at the end of its body, and its output, after the others. `value` is a value that the body of the loop sees, or a constant; an outer one that the loop makes, or that depends on it, is `wire.cycle`. `names.output` gives its output. A constant that names a library that the file does not import adds its `use`, and renames a value named after that library (9.2) |
 | `structure.add_last` | `file`, `structure`, `value`, *`name`* (from the value, N-14), *`expected_revision`* | Adds `last value` to a loop (spec 6.2), at the end of its body, and its output, after the others. `value` and `name` are as for `structure.add_collect`. `names.output` gives its output. A constant that names a library that the file does not import adds its `use`, and renames a value named after that library (9.2) |
 | `structure.add_yield` | `file`, `structure`, `arm`, `value`, *`name`* (from the value, N-14), *`expected_revision`* | Adds an output to a `match` or a `handle` (spec 6.1), after the others: the arm `arm`, by its patterns as the text writes them (`_`, not `other`), yields `value`, and the other arms yield a hole for it (9.1), as a wire "Out of an arm" of `wire.connect` does. On a structure that gives nothing (`_ = match …`), it is its first output, as "Into a structure that gives nothing" adds it. `value` is a value that the arm sees, by its name or as `node.output`, or a constant; another path that reads a value (`p.v`, where `p` is no node) is `params.invalid`, and `node.output` of a node without that output `edit.unknown`; one that the structure makes, or that depends on it, is `wire.cycle`, and one that a name of the arm hides (R-3) `wire.out_of_scope`. The output is named after the value (N-14), as "Out of an arm" names it; `name` names it, and a name that the function already has is `name.taken`. A structure that is not a `match` or a `handle` is `params.invalid`, and an arm it does not have `edit.unknown`, as for `structure.set_patterns`. A first output that changes the name of the line of the structure takes its entries of `layout` with it (spec 11). `names.output` gives its output (decision of the owner, 2026-11-30, #380) |
-| `structure.remove_part` | `file`, `structure`, `part`, *`expected_revision`* | Removes one part of a structure, with what it holds: an arm with its nodes, a carry with its `next`, a `collect` or a `last` with its output. `part` is an arm (by its patterns), `carry x`, `in x`, `collect y` or `last y` (`y` is its output). The inputs that it fed become unwired, or get a hole (9.1); the entries of `layout` of the structure follow the name of its line, or a label when it has none now (spec 11). The last arm of a `match` or `handle` and the last clause of a `for` are `params.invalid`: delete the structure |
+| `structure.remove_part` | `file`, `structure`, `part`, *`expected_revision`* | Removes one part of a structure, with what it holds: an arm with its nodes, a carry with its `next`, a `collect` or a `last` with its output. `part` is an arm (by its patterns, by its source for an `events`), `carry x`, `in x`, `collect y`, `last y` (`y` is its output), or (0.7.0) `until` of a `for`, which a `loop` keeps (`params.invalid`). The inputs that it fed become unwired, or get a hole (9.1); the entries of `layout` of the structure follow the name of its line, or a label when it has none now (spec 11). The last arm of a `match`, `handle` or `events` and the last clause of a `for` are `params.invalid`: delete the structure |
 | `structure.set_passage` | `file`, `structure`, `part`, `to`, *`expected_revision`* | Changes how a loop takes one value out (decision of the owner, 2026-11-18): `part`, a `carry x`, `collect y` or `last y` as `structure.remove_part` names it, becomes a `to`: `carry`, `collect` or `last`. Its output keeps its name and what reads it, and the outputs their order (spec 6.2): the carries, then the `collect` and `last` lines in their written order. **Between `collect` and `last`**, the word of the line changes, and the type of the output with it: `check` reports a reader that does not take it. **A carry into a `collect` or a `last`:** the carry and its initial value go, and its line `next x = v` becomes `collect v` or `last v`, in its place; a node that binds `next x` binds a value named after the carry (N-14), which a new line reads after it; without a `next`, `collect ?`; the label of a line `next x = v` goes, and the `after:` that name it lose it (a `collect` takes no label). A body that reads the carry itself (`next acc = core.add(acc, x)`, an `until`) is `params.invalid`: the message names the carry. So is a carry with several `next` lines, which `check` refuses (R-6). **A `collect` or a `last` into a carry:** `carry y = none` for a value of type `error`, `carry y: T = ?` otherwise (`T`, the type of the value; none when `check` does not know it), as `wire.connect` writes it with `through`, after the other carries; the line becomes `next y = v`, in its place. A value of the body or an `in` clause named `y` would be defined twice: `params.invalid`, rename one first. **An `error`:** a carry of one stops a `loop` on the first error (spec 6.3), a `collect` or a `last` does not: the change adds or removes that stop, and the IDE says so in the tooltip of the entry (decision of the owner, 2026-11-18). A `for parallel` takes no carry (spec 6.2): `params.invalid`. A `to` that is already the kind of the part, an arm and an `in` clause are `params.invalid`. A first output that changes the name of the line of the loop takes its entries of `layout` with it (spec 11); an entry of a wire to the input that goes, from a value of the loop, is forgotten, unless it may be the route of another wire of that value to an input without a name (a `last`, an `until`). `names.output` gives its output |
-| `structure.set_option` | `file`, `structure`, `option`, `on`, *`expected_revision`* | Turns `continue_on_error` of a `loop` (spec 6.3) or `parallel` of a `for` (spec 6.2) on or off. An option of the other kind of loop is `params.invalid`, and so is `parallel` on a `for` that has a carry (spec 6.2) |
+| `structure.set_option` | `file`, `structure`, `option`, `on`, *`expected_revision`* | Turns `continue_on_error` of a `loop` (spec 6.3) or `parallel` of a `for` (spec 6.2) on or off. An option of the other kind of loop is `params.invalid`, and so is `parallel` on a `for` that has a carry or, from 0.7.0, an `until` (spec 6.2) |
 
 **Functions, signatures and types**
 
@@ -672,6 +672,9 @@ prints. One example, then the fields.
 | `instruments` | no | With a simulation: per resource that received a command, in code point order of the resource names so that two seeds give the same list, the commands it received in order, each text cut as a string is (section 5). Each command gives `t_ms`, when the instrument handled it, after its latency; `sent`, the command as the instrument read it (simulation.md, section 4); and `answer`, its answer, or `null` for a command that has none: a write, or a query never answered (a timeout, an unknown query). A resource that received no command is not listed; when none did, or the run has no simulation, the field is absent. At most 64 resources and 1,000 commands per resource in the report *(proposed)*: past them, a resource says `"truncated": true` and how many commands it leaves out in `more`, and `instruments_more` after the list how many resources; the bound of a result (section 2) can shorten it further. From 0.5.0 the field is given for real instruments too, not only with a simulation, and it lists the endpoints that `net` and `serial` reached, simulated or real, by their endpoint (`tcp:10.0.0.7:502`), with one entry per write, its `sent` and an `answer` of `null`, and one per read, its `answer` and a `sent` of `null`, in order, since a stream has no pairs; in text, or in hexadecimal with `"hex": true` ([io.md](io.md) 6). An open of a simulated `serial` device with settings it does not expect is said on its endpoint, listed for it even with no command (decision of the owner, 2026-11-20): `settings`, one item per such open, or (0.5.0) per `serial.configure` to such settings, each with its `t_ms` and, for each setting that differs only (`baud`, `data_bits`, `parity` as `"none"`, `"odd"` or `"even"`, `stop_bits` 1 or 2, `flow` as `"none"`, `"software"`, `"hardware"` or `"dtr_dsr"`), `{"expected": X, "opened": Y}`; at most 1,000 per resource *(proposed)*, then `"truncated": true` and how many it leaves out in `settings_more` |
 | `logs` | no | What libraries kept of the values a run gave them, such as `results_log.append_csv` (spec A.4), which writes no file in M0: `{ "entries": [ … ], "truncated": false }`, one entry per call, in the order of the calls, `{ "library": "results_log", "function": "append_csv", "t_ms": 0.0, "type": "[results_log.StepResult]", "value": … }`, the value as in section 5, with the type of the input of the signature it was given on. At most 1,000 entries for each library *(proposed)*, and what the libraries of a run keep for its report, the commands of `instruments` included, within 16 MiB *(proposed)*, or `--max-memory` when lower, a value counting its logical size (cli.md 6.2): the entries after them are counted, not kept, and `truncated` is then `true`, with their number in `more`, so that the log of each library, as the commands of each instrument, is the start of what it was given, and what they keep stays within that bound. Entries of two libraries come in the order of `t_ms`, then of the libraries. The bound of a result (section 2) can shorten it further |
 | `console` | no | *(0.5.0, [io.md](io.md) 5)* The lines the program wrote with `console.write_line`, in order: `{ "lines": [{ "t_ms": 12.5, "text": "T = 23.5" }], "truncated": false }`, each text cut as a string is (section 5), and kept as given: a line feed in it makes one entry, not two. At most 10,000 lines (decision of the owner, 2026-11-29), within the budget of `logs` (16 MiB for the run, a line costing its text and 64 bytes): the lines past them, or past what the report holds (the bound of a result, section 2), are counted in `more`, not kept, and `truncated` is then `true`. Absent when the run wrote none. While the run goes (`running`), it holds the lines so far, which `run.status` gives |
+| `queues` | no | (0.7.0, spec 8.3) The queues of the run: `made`, how many `queue.new` made, and `open`, those never closed when it ended, each with where it was made (`function`, `node`, `file`, `span`, as for `fault`) and `items`, how many values it still held. At most 1,000 *(proposed)*, then `"truncated": true`. Absent when the run made none |
+| `events` | no | (0.7.0, spec 6.5) Each `events` structure that dropped an event past the bound of its queue, with where it is (`function`, `node`, `file`, `span`), its `frame`, and `dropped`, how many, per source. At most 1,000 *(proposed)*, then `"truncated": true`. Absent when none dropped any |
+| `waits` | no | (0.7.0, spec 8.3) When `status` is `fault` for `LC8010`, or `aborted`: each task that waited when the run ended, in the global order, with its `function`, `node`, `loops` (as below), and `for`: `{ "queue": …, "state": "empty" }` (or `"full"`), `{ "notifier": … }`, `{ "events": [the sources] }`, `{ "lock": … }` or `{ "timeout_ms": … }`, the queue and the notifier named by where they were made (`function`, `node`). At most 1,000 *(proposed)*, then `waits_more` |
 | `panel` | no | Each setting of `set` or `run.set_element`, in the order applied: `element`, `value`, `at_ms` on the clock of the run when it applied (in real time, a setting of `set` can apply a little after the time it was given for; decision of the owner, 2026-11-11), `by` (`set`, `run.set_element`), and `applied` (`false` for a setting after the end of the run); then those that never applied, a setting of `run.set_element` given as the run ended with `at_ms: null` |
 | `check` | yes | The `check` made before the run: its `summary`, which counts everything found in the folder, and its `diagnostics`, the fields of `labcraft-check/1` (cli.md, section 4.2): those of what the run can reach, and the errors found elsewhere in the folder, which do not refuse the run but are listed, so that the counts and the list agree |
 | `trace` | no | With `trace: file`: `{ "file": ".labcraft/runs/check_voltage.trace.jsonl", "events": 41, "truncated": false }`; with `trace: inline`: `{ "header": …, "events": […], "truncated": false }`, the first line and the events themselves (section 8), at most 2,000 *(proposed)*, and fewer if the bound of a result is reached (section 2). A trace that cannot be written (a read-only project, a full disk) does not stop the run: `trace` then gives `error`, a command error of section 3 (`file.unwritable`) |
@@ -729,7 +732,11 @@ The example leaves lines out, and files from the first line.
   the name of its wire, as the node gives it: before a conversion that the line puts on it to bind it, spec 3.3, and
   of the type that `types` gives); `skipped` (an error on its `err` input, spec 7.2; `out` gives the defaults and the
   error passed on); `call` (a call to a function written in LabCraft begins: its nodes follow, then the
-  `ran` of the calling node); `arm` (a `match` or `handle` took `arm`, written as its pattern); `set` (a
+  `ran` of the calling node); `arm` (a `match` or `handle` took `arm`, written as its pattern; from 0.7.0 an `events`
+  took the arm of a source, written as the text writes it, `voltage(x)`, `timeout 1 s`, with the `value` of the event,
+  and `from`, the `seq` of the event of the trace that made it, the `set` of the element or the `ran` of the
+  `notifier.send`, or none for a `timeout`); `dropped` (0.7.0: an `events` dropped the oldest event of its queue,
+  `node`, `source`, `value`, `from`); `set` (a
   panel element changed by `ui.set`, `set` or `run.set_element`: `element`, `value`, `by`; the element where it lives,
   in the frame of the call it belongs to, whichever function writes it: a subfunction that writes the element of its
   caller through an element parameter, spec 10.1, gives the name of that element and the frame of that caller, decision
@@ -821,7 +828,8 @@ What all editing commands share, decided with the owner on 2026-11-14 (spec, sec
   2026-11-21).
 - **Incomplete is normal.** A node added without its required inputs writes a file that has `LC2101`: the
   diagram shows it, and wiring it removes the error. **Where the text cannot leave a place out** (a selector, an
-  `until`, a `yield`, `collect`, `last`, `next x`, the initial value of a carry, a bound of a range, a value of a variant,
+  `until`, a `yield`, `collect`, `last`, `next x`, the initial value of a carry, a bound of a range, the duration of the
+  `timeout` arm of an `events`, a value of a variant,
   of an array or of a variadic parameter, a field of a construction), and before a positional argument, which
   would otherwise move, a command writes a hole `?` there (spec 5.1), which is `LC2101` too. An input of a call left
   out is otherwise left out, as before, but the argument of an element parameter, which `input.set_element` clears to
@@ -866,7 +874,7 @@ file and calls a command uses one vocabulary.
 - **An input**, which a command wires or sets (`to`), is named as the end of a wire in spec 11: `verdict`,
   `sq.b`, `total.sum` (the initial value of the carry `sum`), `n.stop`. A node alone names its only input, or its
   only input without a name, such as the selector of a `match`; with `arm`, the structure names the `yield` of
-  that arm. There are five additions:
+  that arm. There are six additions:
   - `next x` of a loop `n`, by `n.next.x`, since `n.x` names the initial value of `x`, and an outer value can
     reach both;
   - an input without a name, by its position among those of its node, from 0: `r.0` for the value of
@@ -878,7 +886,11 @@ file and calls a command uses one vocabulary.
     output is also an output of the function is named by it no more: that name names the output;
   - the `until` of a loop `n`, by `n` alone or by `n.until`, which stays one name when `n` is also an output of the
     function (`until` is a keyword, so no carry bears that name); the selector of a `match` or a `handle` likewise by
-    `m` or by `m.0`.
+    `m` or by `m.0`. From 0.7.0 the `until` of a `for` is named the same way;
+  - (0.7.0) the duration of the `timeout` arm of an `events` `h`, by `h.timeout` (an element named `timeout` is not an
+    input: it is named in the arm, not wired), and a notifier that an arm names, by `h.source.` and its name
+    (`h.source.quit`), the wire that enters the structure for that arm, so that a notifier named `timeout` stays apart. An arm of an `events` is named by its source as the text writes it
+    (`voltage(x)`, `stop`, `timeout 1 s`), or by the name of its source alone (`voltage`, `timeout`), which is one arm.
 
   An order wire ends at `node.after` (spec 5.3).
 - **An output**, where a wire starts (`from`), is named as one of two things:
@@ -988,7 +1000,7 @@ saying so (decision of the owner, 2026-11-15).
   is automatic (spec 11).
 - **An empty structure.** With no `nodes`, the structure is empty. It goes in the frame that `inside` and
   `inside_arm` name, as `inside` and `arm` do for `node.add` (the body of the function by default), at `at`, or placed
-  automatically without it. It gives nothing (spec 6.1, 6.2): its target is `_`, each arm of a `match` or a `handle`
+  automatically without it. It gives nothing (spec 6.1, 6.2): its target is `_`, each arm of a `match`, a `handle` or an `events`
   has empty braces, a `for` has an empty body, and a `loop` has `until ?`. With `nodes`, `inside`, `inside_arm` and
   `at` are `params.invalid`: the frame and the place are those of the nodes (decision of the owner, 2026-11-18).
 - **The head of each kind:**
@@ -1003,12 +1015,16 @@ saying so (decision of the owner, 2026-11-15).
     from the value (N-14): `readings` gives `reading`, a value whose name does not end in `s` gives `item`, and a range
     gives `i`, each numbered when taken.
   - `loop` needs neither. Its `until` is a hole until it is wired (9.1).
+  - `events` (0.7.0) needs neither, and takes `arm`, the source of its first arm as the text writes it (`stop`,
+    `voltage(x)`, `timeout 1 s`, `timeout ?`), since a source is a pattern, which no command writes as a hole (spec 5.1);
+    without `arm`, `params.invalid`. The nodes go in that arm; the other sources come with `structure.add_arm`. The
+    structure is one `events` of its loop (spec 6.5): a second is written, and `check` says `LC4009`.
   - `arm` names the arm that receives the nodes, by its patterns; by default, the first, in the order above. A
     `selector` or an `over` that a kind does not take is `params.invalid`, and so is a `selector` or an `over` that the
     frame cannot see.
 - **What crosses the frame.** A value that the nodes read from outside is passed in (spec 6), and nothing is written
   for it. A value that the nodes define and that is read outside becomes an output:
-  - in a `match` or a `handle`, the arm that holds the nodes yields it, and the other arms yield a hole for it
+  - in a `match`, a `handle` or an `events`, the arm that holds the nodes yields it, and the other arms yield a hole for it
     (9.1). When the nodes give nothing outside, the structure gives nothing: its target is `_`, and its arms have no
     `yield` (spec 6.1);
   - in a loop, it becomes a `collect` output, an array of its values. A reader that does not take an array shows
@@ -1164,6 +1180,37 @@ runs them with the others.
 | Key | Values | Default | Project | What it does |
 |---|---|---|---|---|
 | `panel.operator_window` | a function, named as in 6.5, or `""` | `""` | yes | The operator window of that function opens with the project (ide.md 9); a name that is no function of the folder opens none. Only a project holds it: `settings.set` refuses it without `"scope": "project"`, and the keys of the user never give it |
+
+### 9.10 Several loops (0.7.0)
+
+The commands and the setting that 0.7.0 adds for its loops (spec 6.2, 6.5, 8.3; [visual-notation.md](visual-notation.md)
+2.4, 4.1 and 5.3). They are written here first; each joins the catalog of section 6, and the registry of `engine`,
+with the step that builds it ([architecture.md](architecture.md) 14.6), and the key below joins the table of 9.7.
+
+**Runs.** `run.start` takes *`replay`*, a trace of the project (`labcraft-trace/1`, section 8) whose settings the run
+takes, each at its time, before those of `set` of the same time, as `labcraft-cli run --replay` does ([cli.md](cli.md)
+6.4); a trace that cannot be replayed refuses the run with `LC8114`. The report gives `queues`, `events` and `waits`
+(section 7), and the trace the `arm` of an `events` and `dropped` (section 8).
+
+**Editing.** `structure.surround` takes the kind `events` (9.6), `structure.add_arm`, `structure.set_patterns` and
+`structure.remove_part` take the arms of an `events` by their source, and `structure.remove_part` takes `until` of a
+`for` (6.7). Every command that takes a `match` or a `handle` for its arms and its outputs takes an `events` the same
+way, its arms named by their source: `structure.add_yield`, `wire.connect` "Out of an arm" and "Into a structure that
+gives nothing", `wire.disconnect` of a `yield`, the error chain of `structure.surround` (9.6), `node.add` and
+`node.reframe` with `arm`. Two commands are new:
+
+| Command | Parameters | What it does |
+|---|---|---|
+| `structure.add_until` | `file`, `structure`, *`value`* (a hole), *`expected_revision`* | Adds `until value` to a `for` (spec 6.2), at the end of its body: the `for` then stops after the iteration where `value` is true. `value` is a value that the body sees, or a hole until it is wired (9.1); a `loop`, which has its `until` already, a `for` that has one, and a `for parallel` (spec 6.2) are `params.invalid`. `structure.remove_part` with `until` takes it away again; `wire.connect` and `wire.disconnect` wire it as the `until` of a `loop` (9.2) |
+| `node.set_types` | `file`, `node`, `types` (a list of types as the text writes them, `["f64[A]"]`; `[]` removes them), *`expected_revision`* | Writes the type arguments of a call (spec 3.5): `queue.new<f64[A]>`, `notifier.new<bool>`, and as well `ui.get<T>` or `array.concat<f64>`. A type of a library adds its `use`, and renames a value named after that library (9.2). A node that is no call of a generic function, or more types than it has variables, is `params.invalid`; a type that does not read, `params.invalid` with the message of the parser. What the new type does to the wires, `check` says (`LC3001`, `LC3019`). `node.add` writes the type arguments that its `call` gives (`queue.new<f64[A]>`) |
+
+The fuzz of `edit` (architecture 12.10) runs these commands with the others.
+
+**The setting.**
+
+| Key | Values | Default | Project | What it does |
+|---|---|---|---|---|
+| `appearance.channel_color` | `"#RRGGBB"`, or none | none | no | The colour of the wires of a queue or a notifier, in place of `wire.channel` of the theme, from which the theme derives that of the other theme, as for a `color` of a library (visual notation 4.1) |
 
 ## 10. Left for later
 
