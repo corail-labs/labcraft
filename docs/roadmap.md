@@ -1,25 +1,24 @@
 # Roadmap
 
-*Last updated: 2026-12-03*
+*Last updated: 2026-12-07*
 
 The language was described and tried out by a throwaway Python proof of concept, retired after M0 (2026-11-15). M0, the first
 milestone in Rust, is done in its three parts, M0a, M0b and M0v ([order of work](architecture.md#9-order-of-work); for M0b, [10.11](architecture.md#1011-tests-and-the-order-of-work); for M0v, [11.7](architecture.md#117-order-of-work)),
 with the tags `v0.1.0-m0a`, `v0.2.0-m0b` and `v0.3.0-m0`, the first release with binaries. Release 0.4.0, the
 editor, is tagged `v0.4.0` ([acceptance-m1.md](acceptance-m1.md)), and release 0.5.0, the first real bench, `v0.5.0`
-([acceptance-0.5.0.md](acceptance-0.5.0.md)). The next, 0.6.0, the bench has its panel, is specified
-([acceptance-0.6.0.md](acceptance-0.6.0.md)), and its code follows ([architecture.md](architecture.md), 13.7). This page
-says where the project stands, what the themes and the releases are, and how the Rust code is organized.
+([acceptance-0.5.0.md](acceptance-0.5.0.md)), and release 0.6.0, the bench has its panel, `v0.6.0`
+([acceptance-0.6.0.md](acceptance-0.6.0.md)). This page says where the project stands, what the themes and the releases are, and how the Rust code is organized.
 
-## Where we are: 0.5.0, the first real bench
+## Where we are: 0.6.0, the bench has its panel
 
 | Document or tool | Status |
 |---|---|
 | Vision ([vision.md](vision.md)) | First draft |
 | Decisions ([decisions.md](decisions.md)) | D-01 to D-28, all retained |
-| Language and file format ([language-spec-v0.md](language-spec-v0.md)) | First draft with grammar; open questions Q-1 to Q-31; the panel of 0.6.0 (sections 10, 10.1 and 11.5) written before its code |
-| Command line ([cli.md](cli.md)) | `fmt` and `check`, reports, diagnostic codes: implemented for M0a; `run` and `mcp`: implemented for M0b; `diagram` and the viewer: implemented for M0v; the desktop IDE, `exec` and `mcp setup`: implemented for M1 (0.4.0) |
-| Architecture ([architecture.md](architecture.md)) | The crates of M0a, M0b, M0v and M1 (section 12) as implemented, and the order of work; those of 0.6.0 (section 13) as planned |
-| Rust code (`crates/`, `apps/`, `libs/embedded`, `libs/visa`, `xtask`, `tests/`, `fuzz/`) | M0a: crates `types`, `graph`, `format`, `check`; the declarations of the shipped libraries; `labcraft-cli fmt` and `check`; acceptance corpora, bounds, fuzzing, WASM build. M0b: crates `trace`, `ir`, `runtime`, `engine`, `mcp`, `labcraft-visa`, and that of `examples/results_log`; `labcraft-cli run` and `mcp`; the corpus of runs, the skills of `skills/`. M0v: crates `diagram`, `editor` (read-only), the module `text` of `types`; `labcraft-cli diagram`; the apps `labcraft` and `labcraft-web`; the snapshots of the drawings. M1 (0.4.0): crates `edit`, `ide` and those of `kit/`; `editor` edits, `engine` keeps the history; `libs/core` gives the blocks of the primitives; the window edits on the desktop and in the browser, with an agent attached; `labcraft-cli exec` and `mcp setup`. M4 (0.5.0): `bytes`, the libraries `net`, `serial`, `file` and `console`, `visa` written in LabCraft over them, `atomic`, `--allow-hardware` and `--allow-path`, the consent of the window and `Real hardware` |
+| Language and file format ([language-spec-v0.md](language-spec-v0.md)) | First draft with grammar; open questions Q-1 to Q-31; the panel of 0.6.0 (sections 10, 10.1 and 11.5) implemented |
+| Command line ([cli.md](cli.md)) | `fmt` and `check`, reports, diagnostic codes: implemented for M0a; `run` and `mcp`: implemented for M0b; `diagram` and the viewer: implemented for M0v; the desktop IDE, `exec` and `mcp setup`: implemented for M1 (0.4.0); real endpoints: 0.5.0; the codes of the panel: 0.6.0 |
+| Architecture ([architecture.md](architecture.md)) | The crates of M0a, M0b, M0v, M1 (section 12) and the panel of 0.6.0 (section 13) as implemented, and the order of work |
+| Rust code (`crates/`, `apps/`, `libs/embedded`, `libs/visa`, `xtask`, `tests/`, `fuzz/`) | M0a: crates `types`, `graph`, `format`, `check`; the declarations of the shipped libraries; `labcraft-cli fmt` and `check`; acceptance corpora, bounds, fuzzing, WASM build. M0b: crates `trace`, `ir`, `runtime`, `engine`, `mcp`, `labcraft-visa`, and that of `examples/results_log`; `labcraft-cli run` and `mcp`; the corpus of runs, the skills of `skills/`. M0v: crates `diagram`, `editor` (read-only), the module `text` of `types`; `labcraft-cli diagram`; the apps `labcraft` and `labcraft-web`; the snapshots of the drawings. M1 (0.4.0): crates `edit`, `ide` and those of `kit/`; `editor` edits, `engine` keeps the history; `libs/core` gives the blocks of the primitives; the window edits on the desktop and in the browser, with an agent attached; `labcraft-cli exec` and `mcp setup`. M4 (0.5.0): `bytes`, the libraries `net`, `serial`, `file` and `console`, `visa` written in LabCraft over them, `atomic`, `--allow-hardware` and `--allow-path`, the consent of the window and `Real hardware`. M3 (0.6.0): the table of the kinds of the panel in `types`, the crate `panel` and its snapshots, the store of the panel and `run.panel` in the runtime, the element parameters, the `panel.*` commands in `edit`, the view `Panel` and the operator window in `ide` |
 | Visual notation ([visual-notation.md](visual-notation.md)) | First draft; open questions N-1 to N-15 |
 | Glossary ([glossary.md](glossary.md)) | Kept with the spec |
 | Alternatives, inspirations, Craft ecosystem | First drafts |
@@ -105,7 +104,7 @@ What M4 to M5 hold is outlined in [outline.md](outline.md), so that the editor b
 
 ### Releases
 
-0.4.0 and 0.5.0 are released. The next release is cut in detail; the later ones are one line each, proposed, and their order and numbers may change (decision of the owner, 2026-12-03).
+0.4.0, 0.5.0 and 0.6.0 are released. The next release is cut in detail; the later ones are one line each, proposed, and their order and numbers may change (decision of the owner, 2026-12-03).
 
 | Release | Exit criterion | Slice |
 |---|---|---|
@@ -225,5 +224,4 @@ LabCraft/
 
 ## Next
 
-0.6.0, the bench has its panel: its documents are written, and its code follows the order of
-[architecture.md](architecture.md), 13.7, in two lanes, the language and the window, that meet at the view `Panel`.
+0.7.0, several loops (theme M2, communication): its documents are written first, then its code (#615).

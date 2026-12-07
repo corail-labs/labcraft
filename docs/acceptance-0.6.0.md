@@ -1,7 +1,7 @@
 # 0.6.0 acceptance scenarios: the panel
 
-*Last updated: 2026-12-06. Status: written before the code of 0.6.0 (step 0 of [architecture.md](architecture.md),
-13.7); nothing here passes yet.*
+*Last updated: 2026-12-07. Status: the scenarios pass for 0.6.0 (tag `v0.6.0`): those by hand on Windows, in a
+release build, on 2026-12-07; those in CI on every pull request. What got in the way is written under each scenario.*
 
 Release 0.6.0, the bench has its panel ([roadmap](roadmap.md), "Releases"), is the slice of the theme M3 that an operator
 uses: an operator starts a test from a front panel, with buttons, values, graphs and Stop, and the developer draws that
@@ -57,6 +57,11 @@ plays an operator: the operator window is opened, and nothing else is touched.
 
 **Verified** by hand, by the owner, before the tag; what got in the way goes in the pull request of the tag.
 
+**Result (2026-12-07).** Points 1 to 6 passed, in a release build of `main` before the fixes below. In the way: a number
+typed alone into the voltage control lost its unit, so `5 V` had to be typed (#610, fixed before the tag by #621: a
+number typed alone takes the unit the control shows); the `Run` panel of the main window does not scroll when its
+content is taller than it (#609, after 0.6.0).
+
 ## Scenario 2: the same test on a real supply
 
 **Setup.** As scenario 1, with the bench power supply of 0.5.0 on its serial line
@@ -66,6 +71,13 @@ plays an operator: the operator window is opened, and nothing else is touched.
 The run started from the operator window asks no question: it is a run started by the user ([io.md](io.md) 9).
 
 **Verified** by hand, by the owner, before the tag.
+
+**Result (2026-12-07).** Passed on the bench power supply of 0.5.0, on another serial port than the one the example
+names: points 1 to 6, the bar named Real hardware, and no question was asked. In the way: the VISA name typed into the
+`Supply` control of the operator window was replaced by its default when `Run` was pressed, so the run went to the port
+of the default (#613, fixed before the tag by #623: what is typed before `Run` is what the run gets); the trial went on
+with the default changed in the view `Panel`. A value in a `numeric` or a `text_box` can only be replaced, not edited,
+as ide.md 3 says (#614, after 0.6.0).
 
 ## Scenario 3: the panel drawn by hand
 
@@ -83,6 +95,12 @@ in the view `Panel`, without opening the view `Text`.
 4. One undo history holds the steps of the panel and of the diagram, in the order they were made.
 
 **Verified** by hand, by the owner, before the tag, as scenario 1 of M1.
+
+**Result (2026-12-07).** First blocked: the view `Panel` of the function, which did not draw while its `ui.get` nodes
+named elements that were gone (`LC2010`), stayed on `Drawing…`, and the `Palette` did not list the kinds (#611, fixed
+before the tag by #619: the view `Panel` shows the panel of a function that does not draw). Played again with the fix,
+points 1 to 4 passed; the `Palette` lists the kinds once the panel has the focus. The diagram stays undrawn until the
+missing elements are back.
 
 ## Scenario 4: the modes of a button
 
@@ -145,6 +163,10 @@ program of their own.
 **Verified** in CI for points 2 to 5 (the run and the commands, headless); point 1 by hand, on the reference machine,
 before the tag.
 
+**Result (2026-12-07).** Point 1 passed on the reference machine (an integrated Intel Iris Xe GPU, Vulkan, release
+build): `soak_test` with `period` at 0 s, its panel shown, in real time, then Stop; 60.0 frames per second, a frame of
+16.7 ms at the median and 17.5 ms at the 95th percentile, 8 frames late out of 6,415 in 106.9 s (0.12 %).
+
 ## Scenario 7: an agent and an operator on the same panel
 
 **Setup.** The IDE with an agent attached (M1, step 8), `examples/soak/` running on its simulation file, its panel shown.
@@ -160,6 +182,12 @@ before the tag.
 
 **Verified** in CI as commands; what the window shows, by hand.
 
+**Result (2026-12-07).** By hand, with an agent attached by `labcraft-cli mcp`: it read `run.panel` during the run and
+set the voltage to 8 V by `run.set_element`, which the window showed; Stop ended the run `ok`; outside the run, its
+`panel.move` of the `led` was undone by Ctrl+Z of the owner. Found: `run.set_element` on the indicator `current` was
+accepted, where a click is refused (point 2; #612, fixed before the tag by #618: `--set`, `run.start` and
+`run.set_element` refuse an `indicator` with `LC8108`).
+
 ## Scenario 8: every element can be reached, and looks the same
 
 **Setup.** One panel with each of the nine kinds, as control and as indicator where the kind is both.
@@ -172,6 +200,9 @@ before the tag.
 
 **Verified** in CI, under Linux (`egui_kittest`); the reference images are looked at by the owner when they are first
 made and when they change.
+
+**Result (2026-12-07).** The owner looked at the 92 reference images (23 subjects, light and dark, at rest and with a
+value) side by side: nothing to change.
 
 ## Scenario 9: the panel without the trace, and on the web
 
@@ -191,17 +222,20 @@ The kinds `table` and `tabs`, the containers of the panel (spec 11.5), the chang
 the kinds of a library (`lib.kind`) stay in the theme M3, after 0.6.0. The panels of the calls of a run come with the
 debugger (M5). `function.extract` of a selection that holds `ui` nodes has its own issue. The `panel.*` commands join the
 fuzz of `edit` (M1, scenario 4), and a `panel` and a `layout` with elements round-trip byte for byte (M1, scenario 3).
+Before the tag, the job `long` of the workflow `fuzz` ran the target `edit`, with the `panel.*` commands, for 150 minutes
+on 4 workers, 10.1 worker-hours (step 8 of architecture.md 13.7 asks for 8 hours): no crash, no timeout, no
+out-of-memory.
 
 ## Summary
 
 | Scenario | In CI | By hand, before the tag |
 |---|---|---|
-| 1. An operator runs the test | | The owner, on the simulation |
-| 2. A real supply | | The owner, on the supply of 0.5.0 |
-| 3. Drawn by hand | | The owner draws the panel of `soak` |
+| 1. An operator runs the test | | The owner, on the simulation: passed |
+| 2. A real supply | | The owner, on the supply of 0.5.0: passed |
+| 3. Drawn by hand | | The owner draws the panel of `soak`: passed, after #619 |
 | 4. Modes of a button | All: run and type-error cases | |
 | 5. An element to a subfunction | All: run and type-error cases | |
-| 6. The rate | Points 2 to 5 | 60 frames/s |
-| 7. Agent and operator | As commands | What the window shows |
-| 8. Reached, and the same | All: snapshots under Linux | Reference images, by eye |
+| 6. The rate | Points 2 to 5 | 60 frames/s: passed |
+| 7. Agent and operator | As commands | What the window shows: passed, after #618 |
+| 8. Reached, and the same | All: snapshots under Linux | Reference images, by eye: nothing to change |
 | 9. Without the trace, on the web | All: `web-smoke` | |

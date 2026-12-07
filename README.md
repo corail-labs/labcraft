@@ -18,15 +18,18 @@
   <a href="CONTRIBUTING.md">Contributing</a>
 </p>
 
-**Status (2026-12-03): release 0.5.0, the first real bench, is out (tag `v0.5.0`, with an installer for Windows and
-archives on the [releases page](https://github.com/corail-labs/labcraft/releases)): you draw a program in the IDE
-(`labcraft`) or in the browser (`labcraft-web`), an AI agent attached to the window edits the same program in one
-history, and the program runs against simulated instruments or real devices over TCP and serial ports, the same
-program either way; an agent reaches real hardware only after you have said yes. `labcraft-cli` reads, checks,
-writes and runs programs (`fmt`, `check`, `run`, `exec`), and an agent drives it over MCP (`labcraft-cli mcp`).**
+**Status (2026-12-07): release 0.6.0, the bench has its panel, is out (tag `v0.6.0`, with an installer for Windows
+and archives on the [releases page](https://github.com/corail-labs/labcraft/releases)): you draw a program in the IDE
+(`labcraft`) or in the browser (`labcraft-web`), and its front panel beside it, with buttons, values, graphs and Stop;
+an operator runs the test from that panel alone, in the operator window. An AI agent attached to the window edits the
+same program and its panel in one history, and reads and sets the panel during a run. The program runs against
+simulated instruments or real devices over TCP and serial ports, the same program either way; an agent reaches real
+hardware only after you have said yes. `labcraft-cli` reads, checks, writes and runs programs (`fmt`, `check`, `run`,
+`exec`), and an agent drives it over MCP (`labcraft-cli mcp`).**
 The language and its text format are described (spec v0), with example programs. M0, the first milestone in Rust,
-was tagged `v0.3.0-m0`, and 0.4.0, the editor, `v0.4.0`. The themes and the releases are described in
-[docs/roadmap.md](docs/roadmap.md): the next release, 0.6.0, gives the bench its front panel.
+was tagged `v0.3.0-m0`, 0.4.0, the editor, `v0.4.0`, and 0.5.0, the first real bench, `v0.5.0`. The themes and the
+releases are described in [docs/roadmap.md](docs/roadmap.md): the next release, 0.7.0, runs several loops that talk to
+each other.
 
 ## One program, two views
 
@@ -132,16 +135,16 @@ The server is described in [docs/mcp.md](docs/mcp.md), and the skills an agent c
 |---|---|
 | [docs/language-spec-v0.md](docs/language-spec-v0.md) | Language and file format, v0 (first draft): types and units, dataflow, errors, structures, grammar, open questions |
 | [docs/visual-notation.md](docs/visual-notation.md) | How a diagram is drawn: nodes, terminals, wire families, structures (first draft) |
-| [docs/cli.md](docs/cli.md) | The command line: `fmt` and `check`, their reports and diagnostic codes (implemented for M0a), `run` and `mcp` (implemented for M0b), `diagram` and the viewer (M0v), the IDE, `exec` and `mcp setup` (0.4.0), real endpoints and `--allow-hardware` (0.5.0) |
-| [docs/commands.md](docs/commands.md) | The commands of LabCraft: how they are named, called and described, the catalog of M0b, the editing commands (0.4.0), values in JSON, the report and the trace of a run (implemented for M0b; real endpoints in the report for 0.5.0) |
-| [docs/ide.md](docs/ide.md) | The window of the IDE of M1: panels, tabs and views, command palette, planned workspaces, the agent attached, detached windows (implemented for 0.4.0) |
-| [docs/mcp.md](docs/mcp.md) | The MCP server: tools, results and errors, what the agent is told, bounds, what it may reach (implemented for M0b, attached to the window for 0.4.0, real hardware for 0.5.0) |
+| [docs/cli.md](docs/cli.md) | The command line: `fmt` and `check`, their reports and diagnostic codes (implemented for M0a), `run` and `mcp` (implemented for M0b), `diagram` and the viewer (M0v), the IDE, `exec` and `mcp setup` (0.4.0), real endpoints and `--allow-hardware` (0.5.0), the codes of the panel, `LC5020` to `LC5024` (0.6.0) |
+| [docs/commands.md](docs/commands.md) | The commands of LabCraft: how they are named, called and described, the catalog of M0b, the editing commands (0.4.0), values in JSON, the report and the trace of a run (implemented for M0b; real endpoints in the report for 0.5.0), the panel: `run.panel`, `run.set_element` and `panel.*` (0.6.0) |
+| [docs/ide.md](docs/ide.md) | The window of the IDE of M1: panels, tabs and views, command palette, planned workspaces, the agent attached, detached windows (implemented for 0.4.0), the view `Panel` and the operator window (0.6.0) |
+| [docs/mcp.md](docs/mcp.md) | The MCP server: tools, results and errors, what the agent is told, bounds, what it may reach (implemented for M0b, attached to the window for 0.4.0, real hardware for 0.5.0, `run_panel` for 0.6.0) |
 | [docs/io.md](docs/io.md) | Real I/O of M4 (release 0.5.0): endpoints, what a run reaches with and without `--sim`, the consent of the human, files, simulated raw devices (implemented for 0.5.0) |
 | [skills/](skills/README.md) | Skills for agents: writing, debugging and testing a program, which the MCP server serves through `guide_read` |
 | [libs/visa/README.md](libs/visa/README.md) | The `visa` library: its functions, its sessions, and what it guarantees on them (atomic calls, one command at a time, release after an abort); written in LabCraft over `net` and `serial` for 0.5.0, real instruments over TCP and serial |
 | [libs/visa/simulation.md](libs/visa/simulation.md) | Simulated instruments of `visa`: the format of simulation files, how an instrument answers, the files shipped in `libs/visa/sim/` (implemented for M0b, extended for 0.5.0) |
 | [libs/net](libs/net/README.md), [libs/serial](libs/serial/README.md), [libs/file](libs/file/README.md), [libs/console](libs/console/README.md) | TCP and UDP, serial ports, files and the console: the libraries of real I/O, with their simulated devices (implemented for 0.5.0) |
-| [examples/](examples/) | Example programs (`.lcf` functions, `.lct` types), from a multimeter check to a test station state machine, `modbus_tcp`, a protocol written in LabCraft on `net` and `bytes`, and `first_bench`, the bench of 0.5.0 |
+| [examples/](examples/) | Example programs (`.lcf` functions, `.lct` types), from a multimeter check to a test station state machine, `modbus_tcp`, a protocol written in LabCraft on `net` and `bytes`, `first_bench`, the bench of 0.5.0, and `soak`, a soak test run from its front panel (0.6.0) |
 | [docs/glossary.md](docs/glossary.md) | Terms used across the documents |
 
 **The project**
@@ -154,8 +157,8 @@ The server is described in [docs/mcp.md](docs/mcp.md), and the skills an agent c
 | [docs/acceptance-m0.md](docs/acceptance-m0.md) | The scenarios that say when each part of M0 is done (M0a, M0b, M0v), and what they need written first |
 | [docs/acceptance-m1.md](docs/acceptance-m1.md) | The scenarios that M1, the diagram editor, passes for 0.4.0 |
 | [docs/acceptance-0.5.0.md](docs/acceptance-0.5.0.md) | The scenarios that release 0.5.0, the first real bench, passes, and what they gave on a real bench |
-| [docs/acceptance-0.6.0.md](docs/acceptance-0.6.0.md) | The scenarios that release 0.6.0, the bench has its panel, passes |
-| [docs/architecture.md](docs/architecture.md) | How the Rust code is arranged, and the order of work: M0a, M0b, M0v and M1 (implemented) |
+| [docs/acceptance-0.6.0.md](docs/acceptance-0.6.0.md) | The scenarios that release 0.6.0, the bench has its panel, passes, and what they gave on a real bench |
+| [docs/architecture.md](docs/architecture.md) | How the Rust code is arranged, and the order of work: M0a, M0b, M0v, M1 and the panel of 0.6.0 (implemented) |
 | [docs/ir.md](docs/ir.md) | The dataflow IR that a checked program is lowered to and the runtime runs: regions, one node per line, origins, invariants (implemented for M0b) |
 | [docs/decisions.md](docs/decisions.md) | The project decisions: options, recommendation, status |
 | [docs/alternatives.md](docs/alternatives.md) | Existing products and what they teach us |
