@@ -95,6 +95,15 @@ the run, keeps its output in `target/<target>.<artifact>.out`, and fails if one 
 out-of-memory or a leak stops the run, as with one worker, but on a seed libFuzzer only writes its file and goes on:
 `run.sh` also fails on any other file written during the run, but a slow unit.
 
+**On GitHub**, the job `long` of the workflow `fuzz` does that for one target, started by hand on `main`:
+`gh workflow run fuzz -f target=edit -f minutes=150` runs `edit` with `FUZZ_FORK=4`, a worker on each vCPU of the
+runner, for 150 minutes: a little under 10 worker-hours, since the reading of the seeds, within those minutes, counts
+as one worker. `minutes` goes from 1 to 240, within the 6 hours of a job, which also builds the targets from nothing
+and lets `run.sh` run the timeouts again alone, up to a minute each for `edit`: a run that writes very many of them
+can still reach the end of the job, which then keeps what it has. The job keeps the log of the run, which says its worker-hours,
+the outputs of the timeouts run again and what libFuzzer found, as the artifact `fuzz-long-<target>`; each run
+starts again from the seeds.
+
 ## The stack
 
 The targets run at the default limit of nesting, 256: `read` and `round_trip` on the main thread of libFuzzer, `check` on
