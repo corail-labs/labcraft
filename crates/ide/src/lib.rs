@@ -705,20 +705,27 @@ impl Ide {
 
     /// Where a run of the function shown would go (ide.md 2): none until the simulation files are known, where the bench
     /// could be the hardware for want of knowing them. Only Real hardware, reached, is tinted. A simulation file chosen
-    /// and gone is said so, as a run would say it.
-    fn bench_segment(&self) -> Option<Segment> {
+    /// and gone is said so, as a run would say it. While the operator window is open, which always runs in real time, Real
+    /// hardware chosen and reached is said so, tinted, whatever the clock of the toolbar (#605).
+    fn bench_segment(&self, operator: bool) -> Option<Segment> {
         if self.reaches_hardware && !self.simulations.known {
             return None;
         }
         let real_time = self.settings.real_time;
+        // The clock a run that would reach the bench runs on: the operator window always runs in real time.
+        let clock = real_time || operator;
         let bench = self.bench();
-        let segment = Segment::new(bench.short(real_time, self.reaches_hardware)).command(REVEAL_RUN);
+        let segment = Segment::new(bench.short(clock, self.reaches_hardware)).command(REVEAL_RUN);
         Some(match &bench {
             running::RunOn::File(file) if !self.simulations.files.contains(file) => Segment::new("Simulation file gone")
                 .command(REVEAL_RUN)
                 .hover(format!("The simulation file `{file}` is gone: choose what a run goes on in Run")),
             running::RunOn::File(file) => segment.hover(format!("A run goes to the simulation {file}: click to show the Run panel")),
-            running::RunOn::RealHardware if bench.reaches(real_time, self.reaches_hardware) => {
+            running::RunOn::RealHardware if !real_time && bench.reaches(clock, self.reaches_hardware) => segment.warn().hover(
+                "The operator window runs in real time and reaches the real instruments; a run of this window, on the simulated clock, \
+                 reaches none. Click to show the Run panel",
+            ),
+            running::RunOn::RealHardware if bench.reaches(clock, self.reaches_hardware) => {
                 segment.warn().hover("A run goes to the real instruments and devices: click to show the Run panel")
             }
             running::RunOn::RealHardware => segment.hover("A run reaches no instrument: click to show the Run panel"),
@@ -2390,7 +2397,8 @@ impl Ide {
         }
         let mut right = Vec::new();
         if shown.is_some() {
-            right.extend(self.bench_segment());
+            let operator = view.operator.as_ref().is_some_and(|published| self.operator_closed != Some(published.generation));
+            right.extend(self.bench_segment(operator));
             let (text, hover) = if self.settings.by_type {
                 ("Types in colour", "Wires in the colour of their type: click for one ink (View › Color wires by type)")
             } else {
