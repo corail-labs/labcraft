@@ -33,6 +33,7 @@ pub fn element(name: &str, kind: &str, control: bool, (x, y): (i64, i64), value:
         place: Rect { x, y, size },
         value,
         text: None,
+        unit: None,
         variants: Arc::from([]),
         kinds: Arc::from([]),
         fixed: false,

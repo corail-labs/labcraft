@@ -93,3 +93,39 @@ fn each_element_has_the_kinds_that_show_its_type() {
         ]
     );
 }
+
+/// The unit a `numeric` shows, which a number typed alone takes (ide.md 3, #610), worked out by hand from spec 10 and 5.4: the
+/// unit its `format:` names (a fill and a width around it, a complex number, an integer shown at another scale, alike), else
+/// that of its type, with or without a default (`v` has none, `s` has its type from its `default:`); a `duration` in seconds;
+/// a format of another dimension (`LC5021`) is drawn as if it were not written; none for a type without a unit, one whose
+/// text does not read back (#617), and for another kind.
+#[test]
+fn a_numeric_carries_the_unit_it_shows() {
+    let function = "labcraft 1\n\nfn f(v: f64[V], w: f64[V], c: c128[V], d: duration, n: i32[mV], m: f64[V], a: f64[V], plain: f64, \
+                    q: string, r: f64[mV/s], rf: f64[mV/s]) -> () {\n}\n\npanel {\n    control v: numeric\n    control w: numeric(format: \"*>14.2 mV\")\n    \
+                    control c: numeric(format: \".1 mV\")\n    control d: numeric\n    control n: numeric(format: \".1 V\")\n    \
+                    control m: numeric(format: \".2\")\n    control a: numeric(format: \".2 A\")\n    control plain: numeric\n    \
+                    control q: text_box\n    control s: numeric(default: 5 V, format: \".2 V\")\n    \
+                    control r: numeric\n    control rf: numeric(format: \".1 V/s\")\n}\n";
+    let elements = panel_of(function);
+    let units: Vec<(&str, Option<&str>)> = elements.iter().map(|element| (element.name.as_str(), element.unit.as_deref())).collect();
+    assert_eq!(
+        units,
+        [
+            ("v", Some("V")),
+            ("w", Some("mV")),
+            ("c", Some("mV")),
+            ("d", Some("s")),
+            ("n", Some("V")),
+            ("m", Some("V")),
+            ("a", Some("V")),
+            ("plain", None),
+            ("q", None),
+            ("s", Some("V")),
+            // `mV/s` has no name of the table: its text is an expanded form with a scale, `0.001*m^2*kg/s^4/A`, which does
+            // not read back (#617), so no unit, unless the format names one.
+            ("r", None),
+            ("rf", Some("V/s")),
+        ]
+    );
+}

@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use labcraft_check::{Checked, CheckedFile, read_escapes};
-use labcraft_graph::{Arg, LayoutKind, Operand, PanelDirection, Point};
+use labcraft_graph::{Arg, LayoutKind, Operand, PanelDirection, PanelItem, Point};
 use labcraft_types::panel::{self, Entry, Kind, Rect, Role, Size, Widget};
 use labcraft_types::{Interner, MAX_TEXT, Name, Ty, TyId};
 use serde_json::Value;
@@ -37,6 +37,10 @@ pub struct Element {
     /// The text of its value as the runtime writes it with its `format:` (spec 10, 5.4): the text a `numeric` shows, and
     /// whose last digit its arrows step; none without a `format:`, or one that cannot write the value.
     pub text: Option<String>,
+    /// The unit a `numeric` shows its value in, which a number typed alone takes (ide.md 3): the one its `format:` names, else
+    /// that of its type, a `duration` in seconds; none for a type without a unit and for another kind. Known
+    /// with or without a value.
+    pub unit: Option<String>,
     /// The variants of the enumeration of a `dropdown`, in the order of its type, each as commands.md 5 writes it
     /// (`"Mode.Fast"`); empty for another kind. Shared by the dropdowns of one type: a panel of many on an enumeration of
     /// many variants holds them once.
@@ -111,6 +115,7 @@ pub fn own_panel(checked: &Checked, file: usize, names: &Interner) -> Vec<Elemen
         .map(|(item, (place, entry))| {
             let kind = names.resolve(item.kind).to_owned();
             let ty = file.resolved.ty(item.id);
+            let unit = shown_unit(checked, file, item, ty, names);
             let variants = if kind == "dropdown" {
                 shared.entry(ty).or_insert_with(|| variants(checked, file, ty, names).into()).clone()
             } else {
@@ -130,6 +135,7 @@ pub fn own_panel(checked: &Checked, file: usize, names: &Interner) -> Vec<Elemen
                 fixed: entry.at.is_some(),
                 value: None,
                 text: None,
+                unit,
                 variants,
                 kinds,
             }
@@ -161,6 +167,21 @@ pub fn own_inputs(checked: &Checked, file: usize, names: &Interner) -> Vec<Input
             default: param.default.as_ref().map(|default| labcraft_format::write_constant(default, names, crate::graph::CONSTANT_BYTES)),
         })
         .collect()
+}
+
+/// The unit a `numeric` shows its value in (spec 10; ide.md 3): the one its `format:` names, as `check` reads the format, else
+/// that of its type, as the runtime writes it (`Ty::unit`, `Unit::text`), a `duration` in seconds; none for a type without a
+/// unit or whose unit's text does not read back, and for another kind.
+fn shown_unit(checked: &Checked, file: &CheckedFile, item: &PanelItem, ty: TyId, names: &Interner) -> Option<String> {
+    if !panel::kind(names.resolve(item.kind)).is_some_and(|kind| kind.widget == Widget::Numeric) {
+        return None;
+    }
+    labcraft_check::format_unit_of(item, &file.resolved, names).or_else(|| {
+        let unit = checked.types.get(definition(&checked.types, &checked.libraries, ty)).unit()?;
+        // A unit whose text does not read back, a scale that no name gives (`0.001*m^2*kg/s^4/A`, #617), is none: the
+        // number goes alone, and the run refuses it.
+        unit.text().filter(|text| labcraft_types::parse_unit(text, labcraft_types::MAX_NESTING).is_ok_and(|read| read == unit))
+    })
 }
 
 /// The kinds of the table that show `ty`, in its order (`Kind::shows_type`).

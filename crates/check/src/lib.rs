@@ -362,6 +362,14 @@ pub fn format_of(item: &PanelItem, resolved: &Resolved, names: &Interner) -> Opt
     (!resolved.format_refused(item.id) && declare::format_mistake(&format).is_none()).then_some(format)
 }
 
+/// The unit that the first `format:` of an element names, as it is written (`mV` of `".2 mV"`): the unit the runtime shows its
+/// value in (spec 10, 5.4); `None` when it names none, and for a format that `check` warns of (`LC5021`), which is drawn as if
+/// it were not written.
+pub fn format_unit_of(item: &PanelItem, resolved: &Resolved, names: &Interner) -> Option<String> {
+    let format = format_of(item, resolved, names)?;
+    declare::format_unit(&format).map(str::to_owned)
+}
+
 /// An integer written without a unit, as its sign and its digits; `None` for anything else.
 pub(crate) fn integer_written<'n>(value: &Operand, names: &'n Interner) -> Option<(bool, &'n str)> {
     let Operand::Number(_, numeral, None) = value else { return None };

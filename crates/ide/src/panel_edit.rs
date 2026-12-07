@@ -257,7 +257,7 @@ pub fn command_of(intent: &Intent, file: &str, elements: &[Element]) -> Option<(
         Intent::Rename { element, name } => {
             return Some(("panel.rename".to_owned(), with_file(json!({ "element": element, "name": name }), file)));
         }
-        Intent::Operate { .. } | Intent::Select(_) => return None,
+        Intent::Operate { .. } | Intent::Select(_) | Intent::Say(_) => return None,
     };
     Some(fixing(id, params, label, file, elements))
 }

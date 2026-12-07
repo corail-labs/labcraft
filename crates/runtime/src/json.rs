@@ -7,7 +7,7 @@
 use labcraft_ir::ConstValue;
 use labcraft_trace::value::OTHERS_MAX;
 use labcraft_trace::{ErrorValue, Origin as TraceOrigin, Place as TracePlace, ValueWriter, WriteValue};
-use labcraft_types::{LibraryId, Ty, TyId, Unit};
+use labcraft_types::{LibraryId, Ty, TyId};
 
 use crate::convert::Env;
 use crate::native::HandleInfo;
@@ -65,7 +65,7 @@ impl<'a> Json<'a> {
                 let count = writer.begin_array(items.len());
                 // The items of an array of numbers share the text of their unit: made once, not for each.
                 if let Ty::Number { unit, .. } = self.env.ty(*element) {
-                    let unit = unit_text(*unit);
+                    let unit = unit.text();
                     for item in items.items().iter().take(count) {
                         if writer.spent() {
                             break;
@@ -172,7 +172,7 @@ impl<'a> Json<'a> {
             }
             (value, defined) => {
                 let unit = match defined {
-                    Ty::Number { unit, .. } => unit_text(*unit),
+                    Ty::Number { unit, .. } => unit.text(),
                     _ => None,
                 };
                 self.scalar(writer, value, unit.as_deref());
@@ -231,11 +231,6 @@ impl<'a> Json<'a> {
             }
         }
     }
-}
-
-/// The text of a unit, as a value writes it after its digits: none for a number without one.
-fn unit_text(unit: Unit) -> Option<String> {
-    (unit != Unit::ONE).then(|| unit.to_string())
 }
 
 /// An error of spec 7.1, with the errors that `errors.merge` gathered.

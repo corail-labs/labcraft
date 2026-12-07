@@ -210,6 +210,7 @@ mod tests {
             fixed: false,
             value: Some(value),
             text: None,
+            unit: None,
             variants: Arc::from(Vec::<String>::new()),
             kinds: Arc::from(Vec::<String>::new()),
         }

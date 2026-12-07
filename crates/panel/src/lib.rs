@@ -101,6 +101,8 @@ pub enum Intent {
     Drop { kind: String, control: bool, at: (i64, i64) },
     /// A name typed in the field of the name of an element: `panel.rename`.
     Rename { element: String, name: String },
+    /// What the host says to the user, as a command refused is said: a value typed that the panel refuses (ide.md 3).
+    Say(String),
 }
 
 /// What is written to a control.
@@ -196,7 +198,7 @@ impl Panel {
         if let Some((name, typed)) = self.typed.take_if(|(name, _)| focus != Some(element_id(ui.scope_id(), name)))
             && let Some(element) = elements.iter().find(|element| element.name == name).filter(|_| operable)
         {
-            intents.extend(entered(element, &typed).map(|act| element.intent(act)));
+            intents.extend(entered(element, &typed));
         }
         // Interacted with in the order of their places, top to bottom then left to right, which is the order of Tab.
         let mut order: Vec<&Element> = elements.iter().collect();
@@ -469,7 +471,7 @@ impl Panel {
                 }
                 Event::Key { key: Key::Enter, pressed: true, .. } if typing => {
                     if let Some((_, typed)) = self.typed.take() {
-                        intents.extend(entered(element, &typed).map(|act| element.intent(act)));
+                        intents.extend(entered(element, &typed));
                     }
                 }
                 Event::Key { key: Key::Escape, pressed: true, .. } if typing => self.typed = None,
@@ -489,13 +491,20 @@ fn place_size(element: &Element) -> Vec2 {
     vec2(element.place.size.width as f32, element.place.size.height as f32)
 }
 
-/// What a value typed into a control sends: a number or a literal for a `numeric`, the text for a `text_box`; nothing for a
-/// `numeric` left empty, which is no value and cancels, as Escape does.
-fn entered(element: &Element, typed: &str) -> Option<Act> {
+/// What a value typed into a control asks for: for a `numeric`, a number or a literal ([`value::typed_value`]), or what is
+/// said of a unit that it refuses; for a `text_box`, the text; nothing for a `numeric` left empty, which is no value and
+/// cancels, as Escape does.
+fn entered(element: &Element, typed: &str) -> Option<Intent> {
     if element.widget() != Some(Widget::Numeric) {
-        return Some(Act::Set(Value::String(typed.to_owned())));
+        return Some(element.intent(Act::Set(Value::String(typed.to_owned()))));
     }
-    (!typed.trim().is_empty()).then(|| Act::Set(value::typed_number(typed)))
+    if typed.trim().is_empty() {
+        return None;
+    }
+    Some(match value::typed_value(element, typed) {
+        Ok(value) => element.intent(Act::Set(value)),
+        Err(said) => Intent::Say(format!("{}: {said}", element.label())),
+    })
 }
 
 /// The node of an element in the AccessKit tree: the role of its kind, the name of its label, and its value; a `dropdown`
@@ -552,6 +561,7 @@ pub fn sample(kind: &str, control: bool, size: labcraft_types::panel::Size) -> E
         place: labcraft_types::panel::Rect { x: 0, y: 0, size },
         value: None,
         text: None,
+        unit: None,
         variants: std::sync::Arc::from([]),
         kinds: std::sync::Arc::from([]),
         fixed: true,

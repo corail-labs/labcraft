@@ -255,6 +255,16 @@ pub enum Ty {
 }
 
 impl Ty {
+    /// The unit a value of this type is written in after its number: that of a number, the second for a `duration`, which
+    /// is written in seconds (spec 3.1, 5.4); none for another type.
+    pub fn unit(&self) -> Option<Unit> {
+        match self {
+            Ty::Number { unit, .. } => Some(*unit),
+            Ty::Duration => Some(Unit::SECOND),
+            _ => None,
+        }
+    }
+
     fn children(&self) -> Vec<TyId> {
         match self {
             Ty::Error | Ty::Bool | Ty::Number { .. } | Ty::String | Ty::Bytes | Ty::Timestamp | Ty::Duration | Ty::ErrorValue => Vec::new(),

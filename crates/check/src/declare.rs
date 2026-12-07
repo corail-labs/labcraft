@@ -26,7 +26,7 @@ mod body;
 pub use self::body::{
     Align, Format, ICON_GRIDS, ICON_STROKE, ICON_WIDTHS, MAX_ICON_SHAPES, PathSegment, Piece, icon_grid, icon_refused, icon_width, path_segments,
 };
-pub(crate) use self::body::{format_mistake, read_escapes, template_fields, template_pieces, template_read};
+pub(crate) use self::body::{format_mistake, format_unit, read_escapes, template_fields, template_pieces, template_read};
 #[cfg(test)]
 mod tests;
 

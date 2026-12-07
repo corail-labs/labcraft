@@ -37,8 +37,8 @@ mod tests;
 
 pub(crate) use coverage::read_escapes;
 pub(super) use template::Shown;
-pub(crate) use template::format_mistake;
 pub use template::{Align, Format, Piece};
+pub(crate) use template::{format_mistake, format_unit};
 pub(crate) use template::{template_fields, template_pieces, template_read};
 
 const NO_STEP: u32 = u32::MAX;

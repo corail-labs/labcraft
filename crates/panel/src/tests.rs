@@ -18,6 +18,7 @@ fn element(kind: &str, control: bool, value: Option<Value>) -> Element {
         place: Rect { x: 0, y: 0, size: Size { width, height } },
         value,
         text: None,
+        unit: None,
         variants: Arc::from([]),
         kinds: Arc::from([]),
         fixed: false,
@@ -311,6 +312,56 @@ fn a_number_typed_is_sent_as_a_number_and_a_literal_as_text() {
     assert_eq!(value::typed_number("0.5"), json!(0.5));
     assert_eq!(value::typed_number("230 V"), json!("230 V"));
     assert_eq!(value::typed_number("inf"), json!("inf"));
+}
+
+/// A number typed alone into a `numeric` takes the unit it shows (ide.md 3, #610), which the element carries (`diagram`
+/// works it out from its type and its `format:`); whatever its value and its text. Each expected value is the number typed,
+/// a space and that unit; a number typed with a unit is sent as typed, and the run converts it (`500 mV` is 0.5 V) or
+/// refuses it (`2 A`).
+#[test]
+fn a_number_typed_alone_takes_the_unit_the_numeric_shows() {
+    let shown = |unit: Option<&str>, value: Option<Value>, text: Option<&str>| Element {
+        unit: unit.map(str::to_owned),
+        text: text.map(str::to_owned),
+        ..element("numeric", true, value)
+    };
+    let volts = shown(Some("V"), Some(json!("5.0 V")), Some("5.00 V"));
+    assert_eq!(value::typed_value(&volts, " 5 "), Ok(json!("5 V")));
+    assert_eq!(value::typed_value(&volts, "0.5"), Ok(json!("0.5 V")));
+    assert_eq!(value::typed_value(&volts, "500 mV"), Ok(json!("500 mV")));
+    assert_eq!(value::typed_value(&volts, "2 A"), Ok(json!("2 A")));
+    // The numbers that JSON writes as text take it too.
+    assert_eq!(value::typed_value(&volts, "inf"), Ok(json!("inf V")));
+    assert_eq!(value::typed_value(&volts, "-inf"), Ok(json!("-inf V")));
+    assert_eq!(value::typed_value(&volts, "nan"), Ok(json!("nan V")));
+    // In any case or spelling that reads as a number that is not finite, sent as typed with the unit.
+    for typed in ["NaN", "Inf", "+inf", "infinity", "-Infinity"] {
+        assert_eq!(value::typed_value(&volts, typed), Ok(json!(format!("{typed} V"))));
+    }
+    assert_eq!(value::typed_value(&volts, "infinite"), Ok(json!("infinite")));
+    // The unit is the element's, not read off what it shows: an input with no default has no value yet; a text padded with a
+    // fill, `*>14.2 mV`, or a value the operator typed in another unit, change nothing.
+    assert_eq!(value::typed_value(&shown(Some("V"), None, None), "5"), Ok(json!("5 V")));
+    assert_eq!(value::typed_value(&shown(Some("mV"), Some(json!("5.0 V")), Some("****5000.00 mV")), "5"), Ok(json!("5 mV")));
+    assert_eq!(value::typed_value(&shown(Some("V"), Some(json!("2 A")), None), "5"), Ok(json!("5 V")));
+    // An integer, `i32[mV]`: `7.5` is sent as 7.5 mV, which the run refuses as it refuses `7.5 mV` typed.
+    assert_eq!(value::typed_value(&shown(Some("mV"), Some(json!("3 mV")), None), "7.5"), Ok(json!("7.5 mV")));
+    // A `duration` shows seconds.
+    assert_eq!(value::typed_value(&shown(Some("s"), Some(json!("0.1 s")), None), "5"), Ok(json!("5 s")));
+    // No unit shown: the number alone, as before, whatever its value says.
+    assert_eq!(value::typed_value(&shown(None, Some(json!(12.5)), Some("12.50")), "5"), Ok(json!(5)));
+    assert_eq!(value::typed_value(&shown(None, Some(json!("230.0 V")), None), "5"), Ok(json!(5)));
+    assert_eq!(value::typed_value(&shown(None, None, None), "inf"), Ok(json!("inf")));
+    assert_eq!(value::typed_value(&shown(None, Some(json!(12.5)), None), "230 V"), Ok(json!("230 V")));
+    // A number and a unit as typed into a control (ide.md 3): the space may go, and the case of the symbol, the prefix kept.
+    assert_eq!(value::typed_value(&volts, "6V"), Ok(json!("6 V")));
+    assert_eq!(value::typed_value(&volts, "6v"), Ok(json!("6 V")));
+    assert_eq!(value::typed_value(&volts, "500mv"), Ok(json!("500 mV")));
+    assert_eq!(value::typed_value(&volts, "2 MV"), Ok(json!("2 MV")));
+    assert_eq!(value::typed_value(&shown(None, Some(json!(12.5)), None), "6 HZ"), Ok(json!("6 Hz")));
+    // A unit that spells two is refused here, with both; a name that is no unit goes as typed, for the run to refuse.
+    assert_eq!(value::typed_value(&volts, "2 pa"), Err("`pa` may be `Pa` or `pA`: type the unit as it is written".to_owned()));
+    assert_eq!(value::typed_value(&volts, "6 volts"), Ok(json!("6 volts")));
 }
 
 /// A `numeric` with a `format:` shows the text the runtime wrote with it, and steps its last digit shown (ide.md 3, decision
