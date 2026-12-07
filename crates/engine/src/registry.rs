@@ -232,15 +232,19 @@ fn catalog() -> Vec<Command> {
             id: "functions.block",
             label: "Function Block",
             summary: "Draw one call of a function or a primitive alone, as the canvas would draw it once added",
-            description: "One call of `name`, named as `node.add` names it (`core.add`, `visa.write`, `settle`), alone, as the function of `file` in the folder open draws it once added there: its block, its terminals and where they are, in the view of a node that the settings give (compact, or standard with `view.standard_everywhere`), and the same call once a wire goes into each of its inputs, the required inputs it leaves unwired drawn as holes. A library that the folder does not use yet is found as `node.add` finds it. Returns `{ \"block\": { \"drawing\", \"inputs\", \"outputs\", \"into\" } }`, the drawings as `labcraft-diagram` writes them, or `null` for a name that gives no block. The IDE draws the ghost of a function dragged from the palette with it (visual notation 2.5).",
+            description: "One call of `name`, named as `node.add` names it (`core.add`, `visa.write`, `settle`), alone, as the function of `file` in the folder open draws it once added there: its block, its terminals and where they are, in the view of a node that the settings give (compact, or standard with `view.standard_everywhere`), and the same call once a wire goes into each of its inputs, the required inputs it leaves unwired drawn as holes. A library that the folder does not use yet is found as `node.add` finds it. Returns `{ \"block\": { \"drawing\", \"inputs\", \"outputs\", \"into\" } }`, the drawings as `labcraft-diagram` writes them, or `null` for a name that gives no block. With `names` in place of `name`, `{ \"drawings\": { name: … } }`, the drawing of the call of each name alone, without what going into a wire changes, `null` for one that gives none: what the grid of the palette shows. The IDE draws the ghost of a function dragged from the palette with it (visual notation 2.5).",
             params: object(
                 &[
                     ("name", string("The function or the primitive, as a call names it: `core.add`, `visa.write`, `settle`.")),
                     ("file", string("The file of the function it would be added to, as `node.add` takes it: `main.lcf`.")),
+                    (
+                        "names",
+                        json!({ "type": "array", "items": { "type": "string" }, "maxItems": 256, "description": "In place of `name`, at most 256 functions or primitives: the drawing of the call of each alone, as `drawings`." }),
+                    ),
                 ],
-                &["name", "file"],
+                &["file"],
             ),
-            result: "a small object: `block`",
+            result: "a small object: `block`, or `drawings` for `names`",
             errors: CHECK_ERRORS,
             effects: &[],
             long: false,

@@ -28,7 +28,33 @@ fn insertion(dragged: &Dragged, entry: &Entry, wanted: &Wanted) -> (Option<usize
 
 /// The size of the ghost of `dragged`, in units: its block, or the box of the frames before it comes.
 pub(crate) fn size(dragged: &Dragged) -> Vec2 {
-    dragged.block.get().and_then(|block| node_box(&block.drawing)).map_or(Vec2::new(GHOST.0, GHOST.1), |area| area.size())
+    call_size(dragged.block.get().map(|block| &block.drawing))
+}
+
+/// The size of the node of a call drawn alone (`functions.block`), in units; with none, the box of a ghost before its
+/// block comes.
+pub fn call_size(block: Option<&Drawing>) -> Vec2 {
+    block.and_then(node_box).map_or(Vec2::new(GHOST.0, GHOST.1), |area| area.size())
+}
+
+/// The size of the block of a primitive, in units: `top 1` and `left 3`, as `libs/core` writes most of them, a side one
+/// place longer than its places, [`labcraft_diagram::PLACE_PITCH`] apart (spec 11.2, notation 3.2): what a cell of the
+/// grid of the `Palette` holds until its drawing comes (ide.md 4).
+pub fn primitive_size() -> Vec2 {
+    let pitch = labcraft_diagram::PLACE_PITCH as f32 / 100.0;
+    Vec2::new(2.0 * pitch, 4.0 * pitch)
+}
+
+/// A call drawn alone (`functions.block`), painted as the canvas paints it at `zoom`, the corner of its node at
+/// `corner` on the screen: the ghost of a drag, and each cell of the grid of the `Palette` (ide.md 4).
+pub fn paint_call(painter: &egui::Painter, ctx: &egui::Context, theme: Theme, zoom: f32, corner: Pos2, block: &Drawing) {
+    let Some(area) = node_box(block) else { return };
+    let origin = corner - area.min.to_vec2() * zoom;
+    style::scope(&block.style, || {
+        for group in &block.groups {
+            Painted::of(ctx, block, &group.shapes, theme, zoom).paint(painter, origin, 1.0, zoom, true);
+        }
+    });
 }
 
 /// The box of the node of `block`, in units of the block.
@@ -78,10 +104,8 @@ pub(crate) fn paint(
     let origin = corner - area.min.to_vec2() * zoom;
     let mut faded = painter.clone();
     faded.multiply_opacity(OPACITY);
+    paint_call(&faded, ctx, theme, zoom, corner, block);
     let radius = style::scope(&block.style, || {
-        for group in &block.groups {
-            Painted::of(ctx, block, &group.shapes, theme, zoom).paint(&faded, origin, 1.0, zoom, true);
-        }
         // The holes, whole: what the drop leaves to do.
         Painted::of(ctx, block, holes, theme, zoom).paint(painter, origin, 1.0, zoom, true);
         // A ring hugs each terminal the insertion uses: the radius of its dot, and a little more.

@@ -55,6 +55,7 @@ pub use blockview::{BlockIntent, BlockView, MAX_ENLARGED, enlarged_zoom, swatch}
 pub use fields::FieldKind;
 pub use fonts::{FAMILY, HACK, family, has_family, install_fonts};
 pub use frames::{InFrame, STRUCTURES, Seen};
+pub use ghost::{call_size, paint_call, primitive_size};
 pub use parts::PartAsked;
 pub use quick::{Dragged, Quick, Source};
 pub use select::{Selection, Step};

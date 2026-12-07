@@ -62,6 +62,7 @@ mod clipboard;
 mod connect;
 mod console;
 mod dispatch;
+mod grid;
 pub mod host;
 mod insert;
 pub mod keys;
@@ -106,6 +107,8 @@ pub struct Prefs {
     pub detached_palette: bool,
     /// The `Palette` of the view `Panel` lists the kinds by name, not as a grid of their drawings (ide.md 4).
     pub panel_palette_list: bool,
+    /// The `Palette` lists the functions by name, not as a grid of their blocks (ide.md 4).
+    pub palette_list: bool,
     /// The insertions of this user, the most recent first, which order quick insertion (notation 2.6): kept on their
     /// machine, with their settings.
     pub recent: Vec<String>,
@@ -154,6 +157,7 @@ impl Default for Prefs {
             detached_inspector: true,
             detached_palette: false,
             panel_palette_list: false,
+            palette_list: false,
             recent: Vec::new(),
             fields: Fields::default(),
             fields_taken: false,
@@ -1035,7 +1039,7 @@ impl Ide {
             self.sync_tabs(ui.ctx(), &view);
             self.sync_order(host, &view);
             self.take_drawing(&view);
-            self.callables.refresh(host, view.checks);
+            self.callables.refresh(host, view.checks, &view.settings);
             // Asked once, so that the default bench is known; then only while `Run` shows them, after each check, or for a
             // run about to start.
             if (std::mem::take(&mut self.run_panel_shown) || self.starting.is_some() || !self.simulations.known) && self.reaches_hardware {
@@ -4340,7 +4344,13 @@ impl Content<'_> {
             self.ide.prefs_changed |= before != self.ide.prefs.panel_palette_list;
         } else {
             let file = function.and_then(|function| file_of(self.view, function));
-            panels::palette(ui, &mut self.ide.callables, file.as_deref());
+            // With no function shown, the blocks of the grid are drawn in a file of the project.
+            let drawn_in = file.as_deref().or_else(|| self.view.functions.first().map(|listed| listed.file.as_str()));
+            let before = self.ide.prefs.palette_list;
+            let theme = self.ide.theme();
+            let shows = panels::Shows { file: file.as_deref(), drawn_in, theme, list: &mut self.ide.prefs.palette_list };
+            panels::palette(ui, &mut self.ide.callables, shows);
+            self.ide.prefs_changed |= before != self.ide.prefs.palette_list;
         }
     }
 

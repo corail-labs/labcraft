@@ -2131,7 +2131,7 @@ pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gestur
   the IDE asks for it when the drag starts, in the file shown, and puts the reply in `Dragged::block`, a cell that the
   canvas reads at each frame without waiting for it (12.7), a dashed box until it is there; over a wire, the canvas
   draws the block that the reply gives for the input that takes the wire, its holes placed by `diagram` as it places a
-  constant, and rings the terminals of the insertion (`editor/src/ghost.rs`). `insertion.rs` is the
+  constant, and rings the terminals of the insertion (`editor/src/ghost.rs`). The grid of `Palette` (ide.md 4) paints the same blocks with the same code (`labcraft_editor::paint_call`), 1.25 times their size, in one piece with the grid of the kinds of the panel (`ide/src/grid.rs`): it asks `functions.block` with `names` for the cells it showed at the last frame, a batch at a time, which gives the drawing of each call alone and not what going into a wire changes, keeps each drawing by its call, and asks again after a check, a change of the settings or of the file, the drawing before still shown; a cell is a box of the size of a block of a primitive until its drawing comes. `insertion.rs` is the
   catalog of quick insertion, read from the inputs and outputs that `functions.list` gives as data
   (`labcraft_types::listing`, commands.md 6.1; no signature text is read again): the type of each input and output,
   the type variables and the inputs that take only a literal, the filter of a wire by the rule of fit

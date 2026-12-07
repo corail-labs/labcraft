@@ -722,6 +722,38 @@ fn functions_block_draws_one_call_alone_as_the_canvas_draws_it() {
     assert_eq!(error(&mut session, "functions.block", json!({ "file": "double.lcf" })).code, "params.missing");
 }
 
+/// `functions.block` with `names` (commands.md 6.1): for each name, once however often it is given, the drawing of its
+/// call alone, the `drawing` that `name` gives alone, `null` for one that gives none; `name` and `names` together are
+/// `params.invalid`, more than 256 names too, and `names` that is no array of strings.
+#[test]
+fn functions_block_with_names_gives_the_drawing_of_each_once() {
+    let (mut session, counting) = session();
+    counting.memory.put("/p/lab/cell.lcf", CELL);
+    ok(&mut session, "view.open", json!({ "folder": "." }));
+    let names = ["core.add", "Verdict", "lab.cell", "string.format", "core.add"];
+    let answer = ok(&mut session, "functions.block", json!({ "names": names, "file": "double.lcf" }));
+    let drawings = answer["drawings"].as_object().unwrap().clone();
+    let mut keys: Vec<&str> = drawings.keys().map(String::as_str).collect();
+    keys.sort_unstable();
+    assert_eq!(keys, ["Verdict", "core.add", "lab.cell", "string.format"], "each name once");
+    for (name, drawing) in &drawings {
+        let alone = ok(&mut session, "functions.block", json!({ "name": name, "file": "double.lcf" }));
+        let expected = if alone["block"].is_null() { Value::Null } else { alone["block"]["drawing"].clone() };
+        assert_eq!(*drawing, expected, "{name}");
+    }
+    assert!(drawings["Verdict"].is_null(), "a type gives no block");
+    let both = json!({ "name": "core.add", "names": ["core.add"], "file": "double.lcf" });
+    assert_eq!(error(&mut session, "functions.block", both).code, "params.invalid");
+    let many = vec!["core.add"; 257];
+    assert_eq!(error(&mut session, "functions.block", json!({ "names": many, "file": "double.lcf" })).code, "params.invalid");
+    let most = vec!["core.add"; 256];
+    assert_eq!(ok(&mut session, "functions.block", json!({ "names": most, "file": "double.lcf" }))["drawings"].as_object().unwrap().len(), 1);
+    for wrong in [json!("core.add"), json!([1]), json!([null])] {
+        assert_eq!(error(&mut session, "functions.block", json!({ "names": wrong, "file": "double.lcf" })).code, "params.invalid", "{wrong}");
+    }
+    assert_eq!(ok(&mut session, "functions.block", json!({ "names": [], "file": "double.lcf" }))["drawings"], json!({}));
+}
+
 /// Over a wire, the required inputs that the insertion leaves unwired are holes, placed as the block places a constant
 /// of that input (notation 2.5, 3.2): left of a left input, its right end one step of the grid (8) before the dot of the
 /// terminal (6 across, `node.terminal`), 3 + 8 = 11 left of the terminal, `node.pill_height` 14 high, centred on it;

@@ -240,7 +240,8 @@ fn take_holes(drawing: &mut Drawing) -> Vec<Shape> {
 /// One call of `call`, a function of the check or a primitive named as `node.add` names it (`core.add`, `visa.write`,
 /// `settle`), alone, as a function of `file` draws it once added, in `view` (the view of a node, the reader's
 /// appearance): the ghost of a function dragged from the palette (notation 2.5). None for a name that is neither, a type,
-/// or a call with more terminals than [`crate::draw`] draws (`LC7002`).
+/// or a call with more terminals than [`crate::draw`] draws (`LC7002`). `into`: the call once a wire goes into each of
+/// its inputs too, one drawing per input, which only the ghost needs; without it, [`CallBlock::into`] is empty.
 pub(crate) fn call(
     checked: &Checked,
     file: &CheckedFile,
@@ -248,6 +249,7 @@ pub(crate) fn call(
     call: &str,
     view: &ViewState,
     limits: &DiagramLimits,
+    into: bool,
 ) -> Option<CallBlock> {
     let statement = match &file.file.decl {
         Decl::Function(function) => function.id,
@@ -282,6 +284,9 @@ pub(crate) fn call(
         }
     }
     let outputs = of_node(false).collect();
+    if !into {
+        return Some(CallBlock { drawing, inputs, outputs, into: Vec::new() });
+    }
     // An input that a wire can reach: no constant (the template of `string.format` has its empty one), not a value of a
     // variadic parameter, not one that takes only a literal. One that has no default either is `Holds::Missing` once the
     // node is added: a hole.
