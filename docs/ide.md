@@ -59,7 +59,11 @@ NI (D-23). Its pieces that another IDE can use are written for that from the sta
 - **Right: what is selected.** `Inspector` (section 4).
 - **Bottom: what happens.** `Problems` and `Run`.
 - **The status bar**: the file shown and whether it is written; the last step of the history and its author
-  ([commands.md](commands.md) 9.1); in the `Text` view, the line and the column; color by type
+  ([commands.md](commands.md) 9.1); in the `Text` view, the line and the column; on the right, before color by type, where a
+  run of the function shown would go, as the `Run` panel chooses it (section 4): `Simulation`, `No simulation` or
+  `Real hardware` ([io.md](io.md) 9), the last only when the run would reach it, in real time, and only it tinted (the
+  warning color of the theme); a click shows the `Run` panel, brought forward if another tab hides it. It says nothing until the
+  simulation files of the project are known, and `Simulation file gone` when the file chosen is gone; color by type
   (notation 4.3); the zoom, which a click opens on its menu: `Fit` (Ctrl+0), then `100 %` (Ctrl+1), 50 % and 200 %,
   each around the centre of the view (notation 7), on the canvas of the window that has focus. Like Ctrl+wheel, they
   move the view only: no command of the program, no step of undo.

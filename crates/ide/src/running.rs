@@ -39,6 +39,15 @@ impl RunOn {
         }
     }
 
+    /// What the status bar says of it (ide.md 2): a simulation file is said `Simulation`, its name being in the
+    /// `Run` panel; the rest as `label` says it.
+    pub fn short(&self, real_time: bool, hardware: bool) -> String {
+        match self {
+            RunOn::File(_) => "Simulation".to_owned(),
+            RunOn::RealHardware => self.label(real_time, hardware),
+        }
+    }
+
     /// Whether a run on it reaches the hardware: Real hardware in real time, where the host has the native libraries.
     pub fn reaches(&self, real_time: bool, hardware: bool) -> bool {
         *self == RunOn::RealHardware && real_time && hardware

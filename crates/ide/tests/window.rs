@@ -38,6 +38,8 @@ struct Fake {
     /// A command whose replies are held until [`Fake::release`]: a session slow to answer.
     hold: RefCell<Option<&'static str>>,
     held: RefCell<Vec<(std::sync::mpsc::Sender<Answer>, Answer)>>,
+    /// `project.describe` fails, as a project that does not describe itself.
+    describe_fails: std::cell::Cell<bool>,
 }
 
 impl Fake {
@@ -58,7 +60,11 @@ impl Host for Fake {
             return Reply::ready(Ok(answer));
         }
         let mut session = self.session.borrow_mut();
-        let result = session.execute(id, &params);
+        let result = if id == "project.describe" && self.describe_fails.get() {
+            session.execute("no.such.command", &params)
+        } else {
+            session.execute(id, &params)
+        };
         session.look_at_trace();
         if *self.hold.borrow() == Some(id) {
             let (sender, reply) = Reply::channel();
@@ -142,6 +148,7 @@ fn fake_on(files: &[(&str, &str)], clock: Arc<dyn labcraft_engine::Clock>) -> Fa
         scripted: RefCell::default(),
         hold: RefCell::default(),
         held: RefCell::default(),
+        describe_fails: std::cell::Cell::default(),
     }
 }
 
@@ -2435,7 +2442,7 @@ fn real_hardware_is_the_bench_with_no_simulation_file() {
         harness.get_by_role(egui::accesskit::Role::ComboBox).click();
         steps(&mut harness, 3);
         assert!(harness.query_by_label("Real hardware").is_none(), "not on a host without the native libraries");
-        assert!(harness.query_by_label_contains("No simulation").is_some());
+        assert!(harness.query_all_by_label_contains("No simulation").count() >= 2, "the segment and the entry of the combo");
         harness.key_press(Key::Escape);
         steps(&mut harness, 3);
         harness.state_mut().ide.set_reaches_hardware(true);
@@ -2528,6 +2535,144 @@ fn f5_never_sends_a_simulation_file_gone() {
     assert!(sent.iter().all(|(id, _)| id != "run.start"), "{sent:?}");
     assert_eq!(harness.state().ide.bench(), labcraft_ide::RunOn::RealHardware, "no simulation file left");
     assert!(harness.query_by_label_contains("is gone").is_some());
+}
+
+/// The status-bar buttons that say `text`: the segment of the bench, not the entries of the combo of the `Run` panel
+/// (those are there only while it is open), nor the line of the panel.
+fn segments(harness: &Harness<'_, State>, text: &str) -> usize {
+    use egui_kittest::kittest::NodeT as _;
+    harness.query_all_by_label(text).filter(|node| node.accesskit_node().role() == egui::accesskit::Role::Button).count()
+}
+
+/// Whether the segment that says `text` is drawn in a warm colour (the warning colour of the theme): its rectangle,
+/// rendered, holds a pixel whose red is far above its blue; the text of the bar is grey in both themes.
+fn tinted(harness: &mut Harness<'_, State>, text: &str) -> bool {
+    let rect = harness.get_by_label(text).rect();
+    let scale = harness.ctx.pixels_per_point();
+    let image = harness.render().unwrap();
+    let (x0, x1) = ((rect.min.x * scale) as u32, ((rect.max.x * scale) as u32).min(image.width()));
+    let (y0, y1) = ((rect.min.y * scale) as u32, ((rect.max.y * scale) as u32).min(image.height()));
+    (y0..y1).flat_map(|y| (x0..x1).map(move |x| (x, y))).any(|(x, y)| {
+        let [red, _, blue, _] = image.get_pixel(x, y).0;
+        i32::from(red) - i32::from(blue) > 60
+    })
+}
+
+/// A project of a function and, when `bench` is, a simulation file; where it would run on the hardware.
+fn bench_harness(bench: bool, theme: &str) -> Harness<'static, State> {
+    let answer = "labcraft 1\n\nuse core\n\nfn answer() -> (y: f64) {\n    y = core.add(1.0, 2.0)\n}\n";
+    let mut files = vec![("/p/answer.lcf", answer)];
+    if bench {
+        files.push(("/p/bench.toml", ""));
+    }
+    let mut harness = harness_with(fake_with(&files), prefs_with("appearance.theme", json!(theme)));
+    run_in_palette(&mut harness, "view.show_function {\"function\": \"answer\"}");
+    steps(&mut harness, 4);
+    harness
+}
+
+/// A new check of the project, by writing `answer` again with a comment more.
+fn recheck(harness: &mut Harness<'_, State>, comment: &str) {
+    let text = format!("labcraft 1\n\nuse core\n\n/// {comment}\nfn answer() -> (y: f64) {{\n    y = core.add(1.0, 2.0)\n}}\n");
+    harness.state().host.session.borrow_mut().execute("file.write", &json!({ "path": "answer.lcf", "text": text })).unwrap();
+    // What the watcher of the folder does after a change of files (`Session::files_changed`): a new check.
+    harness.state().host.session.borrow_mut().files_changed();
+    steps(harness, 6);
+}
+
+/// The status bar says where a run would go (ide.md 2, #537): `Simulation` while the bench is a simulation file, the
+/// default of a project that has one; `Real hardware`, tinted, once the `Run` panel chooses it, in real time on a host
+/// that reaches it; `No simulation` where the host cannot. A click shows the `Run` panel, even behind another tab.
+/// The texts are those of the issue; the tint is read from the rendered pixels of the segment.
+#[test]
+fn the_status_bar_says_where_a_run_would_go() {
+    for theme in ["light", "dark"] {
+        let mut harness = bench_harness(true, theme);
+        // A host without the native libraries: the bench has no hardware to reach, and the segment is not tinted.
+        assert_eq!(segments(&harness, "No simulation"), 1);
+        assert!(!tinted(&mut harness, "No simulation"));
+        harness.state_mut().ide.set_reaches_hardware(true);
+        steps(&mut harness, 4);
+        assert_eq!(segments(&harness, "Simulation"), 1, "the simulation file of the project, by default");
+        assert_eq!(segments(&harness, "Real hardware"), 0);
+        assert!(!tinted(&mut harness, "Simulation"));
+        shot(&mut harness, &format!("status-simulation-{theme}"));
+        // The `Run` panel chooses Real hardware.
+        click_role(&mut harness, "Run", egui::accesskit::Role::Tab);
+        steps(&mut harness, 3);
+        harness.get_by_role(egui::accesskit::Role::ComboBox).click();
+        steps(&mut harness, 3);
+        harness.get_by_label("Real hardware").click();
+        steps(&mut harness, 4);
+        assert_eq!(harness.state().ide.bench(), labcraft_ide::RunOn::RealHardware);
+        assert_eq!(segments(&harness, "Simulation"), 0);
+        assert_eq!(segments(&harness, "Real hardware"), 1);
+        assert!(tinted(&mut harness, "Real hardware"), "only Real hardware is tinted");
+        shot(&mut harness, &format!("status-real-hardware-{theme}"));
+        // A click on the segment shows the `Run` panel, which another tab hid.
+        click_role(&mut harness, "Problems", egui::accesskit::Role::Tab);
+        steps(&mut harness, 3);
+        assert!(harness.query_by_label_contains("Real hardware: real time").is_none(), "the Run panel is hidden");
+        harness.state().host.sent.borrow_mut().clear();
+        harness.get_by_label("Real hardware").click();
+        steps(&mut harness, 4);
+        assert!(harness.query_by_label_contains("Real hardware: real time").is_some(), "the Run panel is shown");
+        assert!(harness.state().host.sent.borrow().iter().all(|(id, _)| id != "view.toggle_panel"), "no command of the program");
+    }
+}
+
+/// The segment is not drawn where it could say Real hardware for want of knowing the simulation files, nor with no
+/// function shown (ide.md 2).
+#[test]
+fn the_status_bar_segment_waits_for_the_files_and_for_a_function() {
+    let mut harness = bench_harness(true, "light");
+    harness.state().host.describe_fails.set(true);
+    harness.state_mut().ide.set_reaches_hardware(true);
+    steps(&mut harness, 4);
+    for text in ["Real hardware", "Simulation", "No simulation"] {
+        assert_eq!(segments(&harness, text), 0, "{text}: the files are not known");
+    }
+    // The next check, with the project described again: the list is known, and the segment says it.
+    harness.state().host.describe_fails.set(false);
+    recheck(&mut harness, "again");
+    assert_eq!(segments(&harness, "Simulation"), 1);
+    // No function shown, no segment.
+    harness.state().host.session.borrow_mut().execute("view.close_all", &json!({})).unwrap();
+    steps(&mut harness, 4);
+    for text in ["Real hardware", "Simulation", "No simulation"] {
+        assert_eq!(segments(&harness, text), 0, "{text}: no function shown");
+    }
+}
+
+/// The segment follows the files of the project after a check, with the `Run` panel hidden: a simulation file added
+/// shows `Simulation`, deleted shows Real hardware again; one chosen and gone is said so, as a run says it.
+#[test]
+fn the_status_bar_segment_follows_the_simulation_files() {
+    let mut harness = bench_harness(false, "light");
+    harness.state_mut().ide.set_reaches_hardware(true);
+    steps(&mut harness, 4);
+    assert_eq!(segments(&harness, "Real hardware"), 1, "no simulation file");
+    let memory = harness.state().host.memory.clone();
+    labcraft_engine::Workspace::write(&*memory, std::path::Path::new("/p/bench.toml"), b"").unwrap();
+    labcraft_engine::Workspace::write(&*memory, std::path::Path::new("/p/other.toml"), b"").unwrap();
+    recheck(&mut harness, "added");
+    assert_eq!(segments(&harness, "Simulation"), 1, "a file added");
+    assert_eq!(segments(&harness, "Real hardware"), 0);
+    // Chosen in the panel (the default is the first file, bench.toml), then gone: the choice stays, and the segment says so.
+    click_role(&mut harness, "Run", egui::accesskit::Role::Tab);
+    steps(&mut harness, 3);
+    harness.get_by_role(egui::accesskit::Role::ComboBox).click();
+    steps(&mut harness, 3);
+    harness.get_by_label("other.toml").click();
+    steps(&mut harness, 3);
+    click_role(&mut harness, "Problems", egui::accesskit::Role::Tab);
+    steps(&mut harness, 3);
+    labcraft_engine::Workspace::remove_file(&*memory, std::path::Path::new("/p/other.toml")).unwrap();
+    recheck(&mut harness, "gone");
+    assert_eq!(harness.state().ide.bench(), labcraft_ide::RunOn::File("other.toml".to_owned()), "still chosen");
+    assert_eq!(segments(&harness, "Simulation file gone"), 1);
+    assert_eq!(segments(&harness, "Real hardware"), 0);
+    assert_eq!(segments(&harness, "Simulation"), 0);
 }
 
 /// #578, review: a simulation file the window showed as its bench by default, never chosen, that is gone at F5 is said so,
@@ -2690,7 +2835,10 @@ fn answer() -> (y: f64) {
     assert!(harness.query_by_label_contains("Real hardware").is_none(), "no warning: nothing is reached");
     harness.get_by_role(egui::accesskit::Role::ComboBox).click();
     steps(&mut harness, 3);
-    assert!(harness.query_by_label("No simulation").is_some(), "said No simulation on the simulated clock");
+    assert!(
+        harness.query_all_by_label("No simulation").count() >= 2,
+        "said No simulation on the simulated clock: the segment and the entry of the combo"
+    );
     assert!(harness.query_by_label("Real hardware").is_none());
     harness.key_press(Key::Escape);
     steps(&mut harness, 3);
