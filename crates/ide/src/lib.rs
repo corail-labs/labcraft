@@ -2009,7 +2009,7 @@ impl Ide {
         self.can_start(view, Some(function))?;
         let Some(listed) = view.functions.iter().find(|listed| listed.function == function) else { return Ok(()) };
         let Some(elements) = elements else { return Err("Run: the function does not draw now: see Problems".to_owned()) };
-        match self.operator.missing(listed, elements, self.panel_values(function)) {
+        match self.operator.missing(listed, elements, self.panel_values(function), self.operator.pane.pending(elements)) {
             Some(missing) => Err(missing.said()),
             None => Ok(()),
         }
@@ -2021,10 +2021,29 @@ impl Ide {
         let function = published.function.clone();
         let elements = self.operator_elements(published);
         if let Err(why) = self.operator_refused(view, &function, elements.as_deref()) {
+            // A refused `Run` leaves what is typed alone: the field enters it when the focus leaves it, as the window does.
             self.say(why);
             return;
         }
-        let Some(elements) = elements.filter(|_| view.functions.iter().any(|listed| listed.function == function)) else { return };
+        let Some(mut elements) = elements.filter(|_| view.functions.iter().any(|listed| listed.function == function)) else { return };
+        // What is typed in a field that still has the focus is the operator's: entered before the controls are read (#613).
+        // No run of the function goes here (`can_start` refused otherwise), so it is the window's to hold, not the run's.
+        let typed = self.operator.pane.enter_typed(&elements);
+        if !typed.is_empty() {
+            for intent in typed {
+                match intent {
+                    labcraft_panel::Intent::Operate { element, act } => self.operator.operate(&elements, &element, act),
+                    // A unit that spells two (#610): said, and no run starts on a value the operator did not mean.
+                    labcraft_panel::Intent::Say(text) => {
+                        self.say(text);
+                        return;
+                    }
+                    _ => {}
+                }
+            }
+            let Some(again) = self.operator_elements(published) else { return };
+            elements = again;
+        }
         // The values of the run before stay until the new run starts (scenario 1, point 5): its controls give way at once.
         let before = self.panel_values.as_ref().filter(|values| values.function == function).map(|values| values.run.as_str());
         let panel = self.operator.start(&elements, before);
