@@ -1672,8 +1672,9 @@ leaves out every path under a hidden name below what it watches, which a walk ne
 - **Fonts.** `craft-ui`'s `UiFonts` installs them: Hack first in the family of the notation, Inter Regular for
   the panels, which the developer can change (notation 2.3), then the faces of `craft-fonts` when the build embeds
   them, the fonts of the system and the emoji. egui and eframe are built without `default_fonts`; behind those faces,
-  `craft-ui` embeds egui's default faces (Hack, Ubuntu Light, egui-icons) and its subset of Inter (deflated in the web page), which the
-  build script of its crate `craft-ui-contract` makes from `epaint_default_fonts`. `cargo xtask layers` checks both in
+  `craft-ui` embeds egui's default faces (Hack, Ubuntu Light, egui-icons) and its subset of Inter, as they are on the
+  desktop and deflated in the web page, which the build script of its crate `craft-ui-contract` makes from
+  `epaint_default_fonts`. `cargo xtask layers` checks both in
   the graph: no `default_fonts` feature, and no crate but that build script reading `epaint_default_fonts`. Hack (MIT
   and the Bitstream Vera licence) and Inter (OFL-1.1) are in `assets/fonts/` with their licences, and every face that
   a build embeds, those of `craft-fonts`, the emoji face and those of `craft-ui` included, has its line in
