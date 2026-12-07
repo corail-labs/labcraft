@@ -1,0 +1,21 @@
+fn soak.soak_test(supply: string = "ASRL3::INSTR", limit: f64[A] = 0.5 A, period: duration = 200000000 ns) -> (measured: f64[A], count: i32, err: error)
+  element supply: text_box string = "ASRL3::INSTR" (input 0)
+  element limit: numeric f64[A] = 0.5 A (input 1)
+  element period: numeric duration = 200000000 ns (input 2)
+  element stop: button(mode: latched) bool = false
+  element voltage: numeric f64[V] = 5.0 V
+  element err: error error = none (output 2)
+  element current: numeric f64[A] = 0.0 A
+  element over_limit: led bool = false
+  element trend: chart(history: 600) f64[A] = 0.0 A
+  region (supply, limit, period) -> (measured, count, err)
+    0 session, e1 = call visa.open(supply, 2000000000 ns, none)  runs
+    1 session2, e2 = call visa.set_serial(session, 9600, 8, serial.Parity.None, serial.StopBits.Two, serial.Flow.DtrDsr, true, true, e1)  runs  holds session
+    2 session3, e3 = call visa.write(session2, "SYST:REM", e2)  runs  holds session2
+    3 volts = primitive ui.get(element voltage)
+    4 session4, e4 = call soak.set_voltage(session3, volts, e3)  runs  holds session3
+    5 session5, e5 = call visa.write(session4, "OUTP ON", e4)  runs  holds session4
+    6 session6, measured, count, e6 = call soak.soak(session5, limit, period, e5, element voltage, element stop, element current, element trend, element over_limit)  runs  holds session5
+    7 session7, e7 = call visa.write(session6, "OUTP OFF", none)  runs  holds session6
+    8 e8 = primitive errors.merge(e6, e7)
+    9 err = call visa.close(session7, e8)  runs  holds session7

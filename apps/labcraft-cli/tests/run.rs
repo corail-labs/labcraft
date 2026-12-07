@@ -589,6 +589,20 @@ fn the_example_modbus_tcp_reads_its_simulated_server() {
     assert_eq!(report["clock"]["simulated_ms"], json!(2000.0), "{report}");
 }
 
+/// The example `soak` (acceptance-0.6.0, common conditions) against its simulated supply, Stop pressed at 1 s: the loop
+/// of `soak` ends on the press, so the run ends `ok`, not `aborted` (spec 8.2), after at least one measure, with no error,
+/// and the output of the supply is switched off after the loop, the last command it receives.
+#[test]
+fn the_example_soak_stops_on_its_button() {
+    let args = ["run", "--json", "--no-trace", "--sim", "examples/soak/supply.toml", "--set", "stop=true@1s", "examples", "soak.soak_test"];
+    let report = report_of(&cli(&args));
+    assert_eq!(report["status"], json!("ok"), "{report}");
+    assert!(output(&report, "count").as_i64().is_some_and(|count| count > 0), "{report}");
+    assert_eq!(output(&report, "err"), Value::Null, "{report}");
+    let commands = report["instruments"][0]["commands"].as_array().unwrap();
+    assert_eq!(commands.last().map(|command| &command["sent"]), Some(&json!("OUTP OFF")), "{report}");
+}
+
 /// What `examples/modbus_tcp` refuses (decisions of the owner on #240): a count outside 1..125, which Modbus cannot read
 /// at once, before anything is sent; and a response that is not function 3 with two bytes per register, here function 4
 /// (0x04, high bit clear) answering the request of io.md 6, or one cut short. None gives a register.

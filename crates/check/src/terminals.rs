@@ -1,5 +1,6 @@
 //! The terminals of the calls of a function (`docs/ir.md`, section 4): a call has an input for each parameter of what it calls,
-//! a default included, an argument for each value of a variadic one, an input for each free terminal (the fields of a
+//! a default included and an element parameter not (spec 10.1: its element goes to the call apart), an argument for each
+//! value of a variadic one, an input for each free terminal (the fields of a
 //! `string.format` template, the arguments of `core.call`), and an output for each output of what it calls, written alone
 //! too. `LC4008` bounds their number, since lowering builds each one, and a call of four bytes to a function of ten thousand
 //! parameters with a default would build ten thousand inputs.
@@ -96,7 +97,8 @@ fn weight(call: &Call, statement: &Statement, targets: usize, resolved: &Resolve
             if function.faulty || function.generic {
                 return None;
             }
-            function.params.iter().enumerate().map(|(position, param)| wired(position, param.variadic)).sum()
+            // An element parameter is no input of the node: lowering gives its element to the call apart (spec 10.1).
+            function.params.iter().enumerate().filter(|(_, param)| !param.element).map(|(position, param)| wired(position, param.variadic)).sum()
         }
         Meaning::Primitive { library, name } => {
             let text = names.resolve(name);

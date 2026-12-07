@@ -818,6 +818,19 @@ fn calls_of_defaults(calls: usize) -> (String, String) {
 }
 
 #[test]
+fn an_element_parameter_is_no_terminal_of_a_call() {
+    // `g` has an element parameter, 999 parameters with a default and one output: by the rule (cli.md, `LC4008`; ir.md 4),
+    // each `g(e: stop)` has 999 inputs and 1 output, 1,000 terminals, and 1,000 of them are the limit itself, with no
+    // diagnostic. Counting the element parameter would make 1,001 each, 1,001,000 in all, past the limit.
+    let params: Vec<String> = std::iter::once("e: element bool".to_owned()).chain((0..999).map(|i| format!("p{i}: f64 = 1.0"))).collect();
+    let g = format!("{USES}\nfn g({}) -> (y: f64) {{\n    y = p0\n}}", params.join(", "));
+    let body = "    g(e: stop)\n".repeat(1000);
+    let f = format!("{USES}\nfn f(a: f64) -> (y: f64) {{\n{body}    y = a\n}}\n\npanel {{\n    control stop: switch\n}}");
+    let found = diagnostics(&[("f.lcf", f.as_str()), ("g.lcf", g.as_str())]);
+    assert_eq!(found.iter().map(|diagnostic| diagnostic.code().as_str()).collect::<Vec<_>>(), NOTHING, "{found:?}");
+}
+
+#[test]
 fn the_terminals_of_the_calls_are_bounded_defaults_included() {
     // 1,000 calls of 1,000 terminals are the limit itself, one more call is past it.
     let (g, body) = calls_of_defaults(1000);

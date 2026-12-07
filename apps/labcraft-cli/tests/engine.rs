@@ -157,7 +157,10 @@ fn project_describe_lists_the_shipped_simulation_files_with_their_resources() {
     let mut resources: Vec<&str> = bench["resources"].as_array().unwrap().iter().map(|resource| resource.as_str().unwrap()).collect();
     resources.sort_unstable();
     assert_eq!(resources, ["ASRL3::INSTR", "tcp:10.0.0.7:502"]);
-    assert_eq!(simulations.len(), 18, "nothing else");
+    // And the supply of `soak` (acceptance-0.6.0, common conditions), under the name its program opens.
+    let supply = simulations.iter().find(|file| file["file"] == "soak/supply.toml").unwrap_or_else(|| panic!("{simulations:?}"));
+    assert_eq!(supply["resources"], json!(["ASRL3::INSTR"]));
+    assert_eq!(simulations.len(), 19, "nothing else");
     let root = described["libraries"].as_array().unwrap().iter().find(|library| library["folder"] == ".").unwrap();
     let check_voltage = root["files"].as_array().unwrap().iter().find(|file| file["file"] == "check_voltage.lcf").unwrap();
     assert_eq!(check_voltage["declares"], json!({ "function": "check_voltage" }));

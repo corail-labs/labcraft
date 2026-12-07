@@ -1,6 +1,6 @@
 # 0.6.0 acceptance scenarios: the panel
 
-*Last updated: 2026-12-03. Status: written before the code of 0.6.0 (step 0 of [architecture.md](architecture.md),
+*Last updated: 2026-12-06. Status: written before the code of 0.6.0 (step 0 of [architecture.md](architecture.md),
 13.7); nothing here passes yet.*
 
 Release 0.6.0, the bench has its panel ([roadmap](roadmap.md), "Releases"), is the slice of the theme M3 that an operator
@@ -22,8 +22,10 @@ Values marked *proposed* are starting points, to adjust when the scenarios are a
   has, at least, a `numeric` control for the voltage, a `button` Stop, a `chart` and a `numeric` indicator of the
   current, a `led` for the limit and an `error` indicator. `soak` takes `stop: element bool`,
   `current: element f64[A]` and `trend: element f64[A]`, wired by the caller to its Stop, its `numeric` and its `chart`
-  (spec 10.1), which say no type of their own: the parameters give it. A simulation file of the supply goes
-  with it.
+  (spec 10.1): the Stop says its type, `bool` (spec 10, rule 2), and the `numeric` and the `chart` say none of their
+  own, so the parameters give it. `soak` also takes `voltage: element f64[V]`, the control that it reads live (point 3
+  of scenario 1), and `over_limit: element bool`, the `led`, which it sets during the run. A simulation file of the
+  supply goes with it.
 - **The operator window** is the window of the run of ide.md 9: the panel alone, `Run` and `Abort`, no editing. It
   opens by `View ▸ Operator window` (`view.operator_window`), or with the project when its setting
   `panel.operator_window` names the function.
@@ -126,7 +128,9 @@ reads the `button` at a fixed period, driven by `--set` at given times of the cl
 ## Scenario 6: the panel holds the rate
 
 **Setup.** A program whose loop does `ui.set` of a `numeric` and of a `chart` with no wait, for 10 s, with its panel
-shown in the IDE, `Record values` off then on.
+shown in the IDE, `Record values` off then on. By hand, `soak_test` of the example with `period` at 0 s, stopped after
+10 s, runs in real time on the reference machine and checks point 1 alone; points 2 to 5 are checked by the CI on a
+program of their own.
 
 **Expected.**
 
@@ -177,7 +181,7 @@ made and when they change.
 
 1. With `Record values` off, the panel is live: its values come from the run, not from the trace; a `chart` keeps its
    history until the next run.
-2. The web page shows the view `Panel` and edits the panel; it runs nothing (D-22), so it shows no value of a run.
+2. The web page shows the view `Panel` and edits the panel; it has no run that lasts yet (M10, #599), so it shows no value of a run.
 
 **Verified** in CI (`web-smoke` for point 2).
 

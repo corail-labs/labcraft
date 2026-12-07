@@ -1,0 +1,25 @@
+# The bench of `soak_test` (docs/acceptance-0.6.0.md), simulated: a programmable power supply on a serial port, under
+# the name the program opens. Its current warms up from 0.40 A to 0.56 A over the first minute, with a little noise, so
+# that it passes the default limit of 0.5 A after about 37 s. The simulator has no load: the current does not follow
+# the voltage.
+[[visa.instrument]]
+resource = "ASRL3::INSTR"
+idn = "SIM,PSU,0,1.0"
+accept = ["SYST:REM", "OUTP ON", "OUTP OFF"]
+
+[visa.instrument.set]
+"VOLT" = "voltage"
+
+[visa.instrument.measure]
+"MEAS:VOLT?" = "voltage"
+"MEAS:CURR?" = "current"
+
+[visa.instrument.quantity.voltage]
+value = 0.0
+
+[visa.instrument.quantity.current]
+initial = 0.40
+value = 0.56
+settle_ms = 60000
+noise = 0.004
+seed = 1
