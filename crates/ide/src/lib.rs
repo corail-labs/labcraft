@@ -1744,7 +1744,14 @@ impl Ide {
 
     /// A control operated on the panel of the run going: `run.set_element`, as an agent does it (ide.md 3).
     fn set_element(&mut self, host: &dyn Host, run: &str, intent: labcraft_panel::Intent) {
-        let labcraft_panel::Intent::Operate { element, act } = intent else { return };
+        let (element, act) = match intent {
+            labcraft_panel::Intent::Operate { element, act } => (element, act),
+            labcraft_panel::Intent::Say(text) => {
+                self.say(text);
+                return;
+            }
+            _ => return,
+        };
         let value = match act {
             labcraft_panel::Act::Set(value) => value,
             labcraft_panel::Act::Press => Value::Bool(true),
@@ -1973,6 +1980,10 @@ impl Ide {
         let pane = &mut self.operator.pane;
         let intents = egui::ScrollArea::both().auto_shrink(false).show(ui, |ui| pane.show(ui, &elements, theme, true)).inner;
         for intent in intents {
+            if let labcraft_panel::Intent::Say(text) = intent {
+                self.say(text);
+                continue;
+            }
             match &operated {
                 Some(run) => self.set_element(host, run, intent),
                 // A run of the function that is not operated (it has not given its id yet): nothing is set.

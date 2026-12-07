@@ -1137,7 +1137,10 @@ first; each joins the catalog of section 6, and the registry of `engine`, with t
 
 **The values of a run.** The window shows the elements of a run through `run.panel`, and sets one through
 `run.set_element` (6.4) when the user operates a control: a click and a call of an agent are the same for the run,
-with the same refusals and the same event of the trace. `true` presses a `button` and `false` releases it, following
+with the same refusals and the same event of the trace. A number typed alone into a `numeric` whose type has a unit is
+sent in the unit the control shows (`"5 V"`, ide.md 3; decisions of the owner, 2026-12-07, #610), which the element
+drawn gives: the window adds it, and `run.set_element` still refuses a number with no unit for a type with a unit
+(section 5), as it refuses a unit of another dimension. `true` presses a `button` and `false` releases it, following
 its mode (spec 10). An agent reads the panel with the same command as the window. `run.panel` joined the catalog with
 step 3 of 0.6.0, in 6.4.
 

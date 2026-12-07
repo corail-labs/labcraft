@@ -248,6 +248,7 @@ mod tests {
             place: Rect { x: 0, y: 8, size: Size { width: 144, height: 48 } },
             value,
             text: text.map(str::to_owned),
+            unit: Some("kV".to_owned()),
             variants: Arc::from(["Mode.Fast".to_owned()]),
             kinds: Arc::from(["numeric".to_owned(), "chart".to_owned()]),
             fixed: true,

@@ -311,6 +311,19 @@ owner, 2026-12-07, #611).
   is pressed until the pointer is released, for a `held` or a `released` button), a `switch` flips, a `numeric` or a
   `text_box` takes its value when it is entered (Enter, or the focus that leaves it), what is typed taking
   the place of the value shown, the caret at its end, Escape cancelling it, and a `numeric` left empty sending nothing;
+  a number typed alone into a `numeric` whose type has a unit, `inf`, `-inf` and `nan` included, takes the unit the
+  control shows, the one its `format:` names, else the one of its type, a `duration` in seconds, whether it shows a value
+  yet or not (`5` in `numeric(default: 5 V, format: ".2 V")` is 5 V, and 5 mV with `format: ".2 mV"`; an integer shown at
+  another scale takes it too, `5` in an `i32[mV]` with `format: ".1 V"` being 5 V, which the run refuses as it refuses
+  `5 V` typed), a number typed with a unit is sent as typed, the run converting one of the same dimension (`500 mV` is
+  0.5 V) and refusing one of another dimension, and a `numeric` whose type has no unit sends the number as typed
+  (decisions of the owner, 2026-12-07, #610);
+  a number and its unit typed into a control may leave out the space between them (`6V`, `500mV`), and the case of the
+  symbol of the unit does not matter, its prefix being kept as typed: a name the language has wins (`6 S` siemens, `6 s`
+  seconds, `2 MV` megavolts), another one is the one unit it spells, the case of its symbol aside (`6v` is 6 V,
+  `500 mv` 500 mV, `6 HZ` 6 Hz), and one that spells two is refused with a message that names them (`pa`, `Pa` or `pA`);
+  only a value typed into a control is read so, the language, `--set`, `--args` and `run.set_element` reading a unit as
+  written (decision of the owner, 2026-12-07, #610);
   a `dropdown` opens its list under it on a click, Space or Enter, over the rest of the panel (or over it, where the
   window has more room there), and sends the variant clicked, or the one the arrows light when Enter or Space is pressed;
   Escape, a press elsewhere, or the focus that leaves it, closes the list and sends nothing, and a press on another
@@ -610,7 +623,10 @@ A chat panel inside the window, and a visible pointer of the agent, are left for
   time, whatever the toggle of the toolbar says (#578: an operator faces the bench), on the bench the `Run` panel of
   the window of the project chooses (a simulation file, or Real hardware, which the bar names): a run started there is started by the user, and asks no question ([io.md](io.md) 9). The Stop of a test
   is an element of its panel, which the program reads to end cleanly (spec 8.2); `Abort` comes after it, apart, and is
-  `run.abort`. The values, the controls and the keys are those of the view `Panel` during a run. One operator window
+  `run.abort`. The values, the controls and the keys are those of the view `Panel` during a run, and a value typed
+  before a run is read as there: a number typed alone into a `numeric` takes the unit it shows, and a value that the run
+  would refuse, a unit of another dimension, is kept as typed and refused at `Run` (section 3; decisions of the owner,
+  2026-12-07, #610). One operator window
   per project; closing it closes no tab and stops no run. On the web, it is a floating panel, with `Run` greyed.
   The values the operator sets are the window's, never written to the file (decisions of the owner, 2026-12-05):
   before a run a `numeric`, a `text_box`, a `switch` or a `dropdown` is set, and a `button` is operated only while a run

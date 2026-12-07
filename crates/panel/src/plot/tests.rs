@@ -19,6 +19,7 @@ fn element(kind: &str, value: Value, arguments: &[(&str, &str)]) -> Element {
         place: Rect { x: 0, y: 0, size: Size { width: 320, height: 200 } },
         value: Some(value),
         text: None,
+        unit: None,
         variants: Arc::from([]),
         kinds: Arc::from([]),
         fixed: false,

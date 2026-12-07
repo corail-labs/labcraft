@@ -303,10 +303,6 @@ fn with_unit(mut text: String, unit: &str) -> String {
     text
 }
 
-fn unit_text(unit: Unit) -> String {
-    if unit == Unit::ONE { String::new() } else { unit.to_string() }
-}
-
 /// With no format: as a report writes it.
 fn plain(number: &Number, unit: Unit) -> String {
     let body = match number {
@@ -314,7 +310,7 @@ fn plain(number: &Number, unit: Unit) -> String {
         Number::Real(x, single) => real_text(*x, *single),
         Number::Complex(re, im, single) => complex_text(&real_text(*re, *single), *im, |im| real_text(im, *single)),
     };
-    with_unit(body, &unit_text(unit))
+    with_unit(body, &unit.text().unwrap_or_default())
 }
 
 /// `1.0 + 2.0i`, `1.0 - 2.0i`.
@@ -336,7 +332,7 @@ fn number(number: &Number, unit: Unit, format: &FieldFormat<'_>) -> Result<Strin
             };
             (converted, written.to_owned())
         }
-        None => (clone_number(number), unit_text(unit)),
+        None => (clone_number(number), unit.text().unwrap_or_default()),
     };
     let body = match &number {
         Number::Complex(re, im, single) => {

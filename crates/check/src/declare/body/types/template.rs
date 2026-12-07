@@ -271,6 +271,12 @@ pub(crate) fn format_mistake(format: &str) -> Option<String> {
     message.map(|message| message.replace("the field 1", "the format"))
 }
 
+/// The unit that the `format:` of a panel element names, as it is written (`mV` of `".2 mV"`), which the runtime writes after
+/// the number (5.4); `None` when it names none, or when it does not read.
+pub(crate) fn format_unit(format: &str) -> Option<&str> {
+    read_format(format, 1, &mut |_| {}).ok()?.unit.map(|(_, written)| written)
+}
+
 fn align_of(c: char) -> Option<Align> {
     match c {
         '<' => Some(Align::Left),

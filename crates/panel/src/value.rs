@@ -219,6 +219,30 @@ pub fn typed_number(typed: &str) -> Value {
     }
 }
 
+/// What a value typed into a `numeric` element sends to the run (ide.md 3): [`typed_number`], but a number written alone,
+/// one that is not finite included (`inf`, `NaN`), takes the unit the element shows (`Element::unit`), `5` being `"5 V"`; a
+/// number and a unit go as `types` reads them typed into a control (`6v` is `"6 V"`, `500mv` is `"500 mV"`), which the run
+/// converts or refuses, and a unit that spells two is refused here, with the text that names them; anything else goes as
+/// typed, for the run to judge.
+pub fn typed_value(element: &crate::Element, typed: &str) -> Result<Value, String> {
+    let value = typed_number(typed);
+    let unit = element.unit.as_deref();
+    let text = match &value {
+        Value::Number(number) => return Ok(unit.map_or_else(|| value.clone(), |unit| Value::String(format!("{number} {unit}")))),
+        Value::String(text) => text,
+        _ => return Ok(value),
+    };
+    // A number that is not finite, which JSON writes as text (commands.md 5): `inf`, `-inf`, `nan`, in any case.
+    if let Some(unit) = unit.filter(|_| text.parse::<f64>().is_ok_and(|x| !x.is_finite())) {
+        return Ok(Value::String(format!("{text} {unit}")));
+    }
+    match labcraft_types::typed_quantity(text) {
+        Some(Ok(read)) => Ok(Value::String(read)),
+        Some(Err(ambiguous)) => Err(ambiguous.to_string()),
+        None => Ok(value),
+    }
+}
+
 /// A value of an integer type: commands.md 5 writes every float with a fraction or an exponent (`12.0`, `1e16`), so a number,
 /// or the number of a text with a unit, written without either is an integer.
 fn integer(value: &Value) -> bool {
