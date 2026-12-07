@@ -2621,6 +2621,82 @@ fn the_status_bar_says_where_a_run_would_go() {
     }
 }
 
+/// A project of a function, with a simulation file when `bench` is, on the simulated clock of the toolbar, where it
+/// reaches the hardware when `hardware` is; the function shown, and its operator window opened.
+fn operator_harness(bench: bool, hardware: bool, theme: &str) -> Harness<'static, State> {
+    let answer = "labcraft 1\n\nuse core\n\nfn answer() -> (y: f64) {\n    y = core.add(1.0, 2.0)\n}\n";
+    let mut files = vec![("/p/answer.lcf", answer)];
+    if bench {
+        files.push(("/p/bench.toml", ""));
+    }
+    let mut harness = harness_with(fake_with(&files), simulated(prefs_with("appearance.theme", json!(theme))));
+    run_in_palette(&mut harness, "view.show_function {\"function\": \"answer\"}");
+    harness.state_mut().ide.set_reaches_hardware(hardware);
+    steps(&mut harness, 4);
+    harness
+}
+
+/// The operator window of `answer`, asked of the session as a command does (ide.md 9).
+fn open_operator(harness: &mut Harness<'_, State>) {
+    harness.state().host.session.borrow_mut().execute("view.operator_window", &json!({ "function": "answer" })).unwrap();
+    steps(harness, 6);
+    assert!(harness.query_by_label_contains("answer: operator").is_some(), "the operator window is open");
+}
+
+/// While the operator window is open, which always runs in real time, the segment says Real hardware, tinted, even on
+/// the simulated clock of the toolbar, when Real hardware is chosen on a host that reaches it, and its hover says both;
+/// closed, by the user or by the session, it says No simulation again (ide.md 2, #605). With a simulation file chosen,
+/// or on a host that reaches no hardware, the operator window changes nothing. The texts are those of the rule of the
+/// issue, the tint is read from the rendered pixels.
+#[test]
+fn the_status_bar_says_real_hardware_while_the_operator_window_is_open() {
+    let hover_text = "The operator window runs in real time and reaches the real instruments; a run of this window, on the simulated clock, reaches none. Click to show the Run panel";
+    for theme in ["light", "dark"] {
+        // No simulation file: Real hardware is the bench, but the clock is simulated and no operator window is open.
+        let mut harness = operator_harness(false, true, theme);
+        assert_eq!(segments(&harness, "No simulation"), 1);
+        assert_eq!(segments(&harness, "Real hardware"), 0);
+        assert!(!tinted(&mut harness, "No simulation"));
+        // The operator window opens: it runs in real time, on the bench of the `Run` panel.
+        open_operator(&mut harness);
+        assert_eq!(segments(&harness, "No simulation"), 0);
+        assert_eq!(segments(&harness, "Real hardware"), 1);
+        assert!(tinted(&mut harness, "Real hardware"), "tinted as the real time of the toolbar tints it");
+        shot(&mut harness, &format!("status-operator-real-hardware-{theme}"));
+        // Its hover says both.
+        let at = harness.get_by_label("Real hardware").rect().center();
+        harness.hover_at(at);
+        steps(&mut harness, 12);
+        assert!(harness.query_by_label(hover_text).is_some(), "the hover says both");
+        // Closed by the user, with the cross of its window: the session is asked, and the bar follows.
+        harness.get_by_label("Close window").click();
+        steps(&mut harness, 6);
+        assert!(harness.query_by_label_contains("answer: operator").is_none(), "the operator window is closed");
+        assert_eq!(segments(&harness, "No simulation"), 1);
+        assert_eq!(segments(&harness, "Real hardware"), 0);
+        assert!(!tinted(&mut harness, "No simulation"));
+        // Opened again, and closed by the session.
+        open_operator(&mut harness);
+        assert_eq!(segments(&harness, "Real hardware"), 1);
+        harness.state().host.session.borrow_mut().execute("view.close_operator_window", &json!({})).unwrap();
+        steps(&mut harness, 6);
+        assert_eq!(segments(&harness, "No simulation"), 1);
+        assert_eq!(segments(&harness, "Real hardware"), 0);
+        // A simulation file is the bench: the operator window changes nothing, and nothing is tinted.
+        let mut harness = operator_harness(true, true, theme);
+        open_operator(&mut harness);
+        assert_eq!(segments(&harness, "Simulation"), 1);
+        assert_eq!(segments(&harness, "Real hardware"), 0);
+        assert!(!tinted(&mut harness, "Simulation"));
+        // A host that reaches no hardware: no tint either.
+        let mut harness = operator_harness(false, false, theme);
+        open_operator(&mut harness);
+        assert_eq!(segments(&harness, "No simulation"), 1);
+        assert_eq!(segments(&harness, "Real hardware"), 0);
+        assert!(!tinted(&mut harness, "No simulation"));
+    }
+}
+
 /// The segment is not drawn where it could say Real hardware for want of knowing the simulation files, nor with no
 /// function shown (ide.md 2).
 #[test]

@@ -62,8 +62,12 @@ NI (D-23). Its pieces that another IDE can use are written for that from the sta
   ([commands.md](commands.md) 9.1); in the `Text` view, the line and the column; on the right, before color by type, where a
   run of the function shown would go, as the `Run` panel chooses it (section 4): `Simulation`, `No simulation` or
   `Real hardware` ([io.md](io.md) 9), the last only when the run would reach it, in real time, and only it tinted (the
-  warning color of the theme); a click shows the `Run` panel, brought forward if another tab hides it. It says nothing until the
-  simulation files of the project are known, and `Simulation file gone` when the file chosen is gone; color by type
+  warning color of the theme); while an operator window is open (section 9), which runs in real time whatever the toggle
+  of the toolbar says, the segment says `Real hardware`, tinted, as soon as that bench is chosen and reached, even on the
+  simulated clock, and its hover says both: the operator window runs in real time and reaches the real instruments,
+  while a run of this window, on the simulated clock, reaches none; when the operator window closes, `No simulation`
+  comes back on the simulated clock (#605); a click shows the `Run` panel, brought forward if another tab hides it. It
+  says nothing until the simulation files of the project are known, and `Simulation file gone` when the file chosen is gone; color by type
   (notation 4.3); the zoom, which a click opens on its menu: `Fit` (Ctrl+0), then `100 %` (Ctrl+1), 50 % and 200 %,
   each around the centre of the view (notation 7), on the canvas of the window that has focus. Like Ctrl+wheel, they
   move the view only: no command of the program, no step of undo.
