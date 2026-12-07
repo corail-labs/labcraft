@@ -1051,13 +1051,22 @@ pub(crate) fn judge_setting(
     let refused = |code: &'static str, message: String, origin| Err(SettingRefused { problem: Problem { code, message }, origin });
     let found = top.elements.iter().enumerate().find(|(_, declared)| names.resolve(declared.name) == element);
     let Some((index, declared)) = found else {
-        let known: Vec<&str> = top.elements.iter().filter(|declared| declared.port.is_none()).map(|declared| names.resolve(declared.name)).collect();
+        let known: Vec<&str> = top
+            .elements
+            .iter()
+            .filter(|declared| declared.port.is_none() && !declared.indicator)
+            .map(|declared| names.resolve(declared.name))
+            .collect();
         return refused("LC8108", format!("`{element}` names no panel element of `{function}`{}", did_you_mean(element, &known)), None);
     };
     let origin = Some(declared.origin);
     if declared.port.is_some() {
         let message =
             format!("`{element}` is the element of an input or an output: an input is given by `args`, an output is written by the function");
+        return refused("LC8108", message, origin);
+    }
+    if declared.indicator {
+        let message = format!("`{element}` is an `indicator`: it is written by the function, so a setting cannot reach it");
         return refused("LC8108", message, origin);
     }
     let Some(ty) = declared.ty else { return refused("LC8108", format!("the type of `{element}` is not settled, so it cannot be set"), origin) };

@@ -177,6 +177,9 @@ pub struct Element {
     pub default: Option<ConstId>,
     /// The input or the output it is the element of.
     pub port: Option<PortOf>,
+    /// Whether the panel item is an `indicator`, which the function writes: a setting from outside is refused (cli.md 6.4). False
+    /// for a `control` and for an element parameter.
+    pub indicator: bool,
     /// An element parameter (spec 10.1), by its place among those of its function: a call gives the element of its caller in
     /// the same place of its `statics`. For the function that the run starts, an element of its own, which exists only live.
     pub passed: Option<u32>,
