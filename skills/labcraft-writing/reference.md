@@ -307,56 +307,190 @@ Categories that the shipped libraries give: `visa.resource_not_found`, `visa.inv
 
 ## 9. The panel
 
+The `panel` section of a function lists its elements, each with a direction (`control` or `indicator`) and a kind. The
+panel is what an operator sees and uses; the diagram reads and writes it through `ui.get` and `ui.set`.
+
 ```text
 labcraft 1
 
 use core
 use scpi
+use string
 use time
 use ui
 use visa
 
-/// Shows the current of a supply on a chart until the operator stops it.
-fn watch_current(resource: string, period: duration = 200 ms) -> (count: i32, err: error) {
-    psu, e1 = visa.open(resource, err: none)
-    count, last, e4 = loop carry n = 0, carry s = psu, carry e = e1 {
-        s2, raw, e2 = scpi.query_f64(s, "MEAS:CURR?", err: e)
+/// Holds the supply at the voltage the operator sets and measures its current every `period`, until Stop is read or a
+/// command fails. Each measure goes to `current` and to `trend`, which are elements of the caller.
+fn hold_loop(
+    source: visa.Session,
+    period: duration,
+    level: element f64[V],
+    stop: element bool,
+    current: element f64[A],
+    trend: element f64[A],
+    err: error = none,
+) -> (source: visa.Session, count: i32, err: error) {
+    session, count, e_out = loop carry s = source, carry n = 0, carry e = err {
+        volts = ui.get(level)
+        plain = core.unitless(volts, [V])
+        command = string.format("VOLT {plain:.3}", plain: plain)
+        s1, e1 = visa.write(s, command, err: e)
+        s2, raw, e2 = scpi.query_f64(s1, "MEAS:CURR?", err: e1)
         amps = core.with_unit(raw, [A])
+        drawn = ui.set(trend, amps)
         e3 = time.wait(period, err: e2)
-        shown = ui.set(live_current, amps)
-        stop_now = ui.get(stop, after: shown)
+        pressed = ui.get(stop, after: e3)
+        shown = ui.set(current, amps)
         next e = e3
         next n = core.add(n, 1)
         next s = s2
-        until stop_now
+        until pressed
     }
-    #close: e5 = visa.close(last, err: e4)
-    err = e5
-}
-
-panel {
-    control resource: text_box
-    control period: numeric
-    control stop: switch
-    indicator count: numeric
-    indicator live_current: chart(history: 500)
+    source = session
+    err = e_out
 }
 ```
 
-- The `panel` section lists elements and their kind: `button`, `switch`, `numeric`, `text_box`, `led`,
-  `chart`. An element named like an input is a `control`, read once at the start; one named like an output is
-  an `indicator`, shown when the output is produced. Others exist only live.
-- **Live**: `v = ui.get(element, after: x)` reads it now, `shown = ui.set(element, value)` writes it and gives
-  the value back, to order what follows. In a loop they run each iteration.
-- **A `switch` keeps its value**: it is how a program plans its Stop, and how several loops stop together. A
-  `button` is true until its first read only.
-- **An element that a `ui.get` reads says its type**: by its kind (`switch` and `button` are `bool`,
-  `text_box` is `string`), by the input or output of its name, or by a `default:`
-  (`control threshold: numeric(default: 0.5 A)`).
-- **Without a screen** (MCP, the command line, a test) the panel still exists: `ui.get` gives the default, or
-  what `run_start` set with `set` at a time of the run (`labcraft-testing`).
-- A Stop is planned in the diagram: the loops read the switch and end their iteration, then the nodes after
-  them run (`visa.close`, switching a supply off). Aborting a run runs nothing of the diagram.
+```text
+labcraft 1
+
+use ui
+use visa
+
+/// Opens the supply, lets `hold_loop` run on the panel until the operator presses Stop, and closes the session.
+fn hold_supply(
+    supply: string = "ASRL3::INSTR",
+    period: duration = 200 ms,
+) -> (count: i32, err: error) {
+    session, e1 = visa.open(supply)
+    session2, count, e2 = hold_loop(session, period, level: voltage, stop: stop, current: current, trend: trend, err: e1)
+    err = visa.close(session2, err: e2)
+}
+
+panel {
+    control supply: text_box(label: "Supply")
+    control period: numeric(label: "Period")
+    control stop: button(label: "Stop")
+    control voltage: numeric(default: 5 V, format: ".2 V", label: "Voltage")
+    indicator count: numeric
+    indicator current: numeric(format: ".3 A", label: "Current")
+    indicator trend: chart(history: 600, label: "Current over time")
+}
+```
+
+What it shows:
+
+- **An element that has the name of an input is a `control`, read once at the start; one that has the name of an
+  output is an `indicator`, shown when the output is produced.** Any other element exists only live: here `stop`,
+  `voltage`, `current` and `trend`.
+- **`hold_supply` passes four of its elements down** by name: `stop: stop`. The subfunction takes them as `name:
+  element T`, and reads and writes them with `ui.get` and `ui.set` as if they were its own. It is the same element: a
+  press that `hold_loop` reads is not seen again by `hold_supply`.
+- **Where each type comes from**: `stop` is a `button`, so a `bool`; `voltage` has `default: 5 V`, so `f64[V]`;
+  `current` and `trend` say none themselves, so they take the `f64[A]` of their parameters.
+- **`ui.get(element, after: x)` reads it now, `shown = ui.set(element, value)` writes it** and gives the value back,
+  to order what follows. In a loop they run each iteration. The loop stops on the Stop that it reads and the nodes
+  after it run, so the session is closed. Aborting a run runs nothing of the diagram.
+
+### The kinds
+
+The table is spec 10. An element in a direction its kind does not take is an error (`LC5020`).
+
+| Kind | Shows | Control | Indicator | Arguments, besides `default:` and `label:` |
+|---|---|---|---|---|
+| `numeric` | a number, a complex number, a `duration` | yes | yes | `format:` |
+| `text_box` | a `string` | yes | yes | |
+| `button` | a `bool` | yes | no | `mode:` |
+| `switch` | a `bool` | yes | yes | |
+| `dropdown` | an enumeration whose variants hold no values | yes | yes | |
+| `led` | a `bool` or an enumeration | no | yes | |
+| `chart` | a number added to its history, an array of numbers, a `waveform` | no | yes | `history:` |
+| `graph` | curves over one x: a struct of arrays (the first the x), or a `[f64; 2]` | no | yes | |
+| `error` | an `error` | no | yes | |
+
+- `label:`, `format:` (a field of `string.format`, `".2 mV"`) and `history:` (1 to 100,000 points, 500 by default) say how
+  the element looks; a run never depends on them. One that the kind does not take, or a value it cannot show, is a
+  warning (`LC5021`); a kind outside the table is one too (`LC5003`).
+- `default:` and `mode:` change what the program reads, so `check` judges them. `default:` is for an element that
+  exists only live: on an input or an output it is an error (`LC5012`).
+- **One element, one name, one whole value**: `ui.set(limits, v)` writes a struct, `ui.set(limits.high, x)` is refused.
+
+### The type of an element
+
+The first that applies gives it: the input or the output of its name; its kind, when it holds one type (`bool` for a
+`button` or a `switch`, `string` for a `text_box`, `error` for an `error`); its `default:`; the element parameter it is
+passed to. A `ui.get` on an element that says none of these is an error (`LC5010`): give it a `default:`, as an
+accumulator that reads and writes back has. An element that is never read takes the type of what its `ui.set` nodes
+write; wires of different types are an error (`LC5013`). A wire converts to the type as on a terminal: `default: 1 V`
+says volts, and `default: 0.5` refuses a wire with a unit (write `0.5 V`).
+
+### A button and its mode
+
+`mode:` takes one of three words (`LC5022` for another, or on another kind):
+
+| Mode | A read gives |
+|---|---|
+| `latched`, the default | true from the press until its first read, then false: a press is not missed between two iterations |
+| `held` | the button as it is: true while held down; a press shorter than the period of the loop can be missed |
+| `released` | false while held down; true from the release until its first read |
+
+A press of a `latched` or a `released` button is seen by one read only: two `ui.get` of one button give a warning
+(`LC4105`), unless they are in different arms. When several nodes must see one Stop, use a `switch`, which keeps its
+value until it is changed. `true` presses a button and `false` releases it, from a command or a `ui.set`; a `latched`
+button has nothing to release, so a command with `false` is refused there (`LC8108`).
+
+### An element passed to a subfunction
+
+A subfunction does not see the panel of its caller: it takes an element as `name: element T`, and the caller writes the
+name of one of its own elements as the argument (`stop: stop` above). Spec 10.1 has the rules; the ones that cost a round:
+
+- The argument is the name of an element, or of an element parameter of the caller. A value, a literal or a field is an
+  error (`LC5023`); a name that is neither an element nor a value is `LC2010`.
+- The type is exactly `T`, units included, and nothing converts: an element of another type, or of a kind that does not
+  show `T`, is an error (`LC5024`). An element that says no type takes `T`.
+- An element parameter has no default and is not variadic; an `extern` function has none, and a function that has one
+  cannot be given to `core.call` (`LC5023`). In the subfunction only `ui.get`, `ui.set` and the element parameters of
+  its callees name it; an element or a value with its name is `LC5001`.
+- An element is not a value: it is never put in an array or a struct, returned, or chosen by a `match`.
+
+### Where the elements are: `layout`
+
+```text
+fn hold_supply(…) -> (…) { … }
+
+panel {
+    control stop: button
+    indicator trend: chart(history: 600)
+}
+
+layout {
+    element trend at (176, 0) size (480, 240)
+    element stop at (0, 224)
+}
+```
+
+`element x at (x, y)` is the top-left corner in the units of the canvas, from the top-left corner of the panel, y
+pointing down; `size (w, h)` is optional. An element with an entry is fixed; the others are placed in one column, in
+the order of the `panel` section (spec 11.5). **A program that you write has no `layout` section**: an agent writes
+these entries only through the `panel.*` commands, as it writes every other entry of `layout`.
+
+### The `panel.*` commands
+
+Through `commands_execute` (`commands_describe` gives the parameters); each is one step of the history and takes
+`expected_revision`. `panel.add` (`file`, `kind`, `direction`, `name`, and `at` to place it) adds an element;
+`panel.set_kind` changes its kind and direction; `panel.set_argument` writes or removes (`null`) `default`, `mode`,
+`label`, `format` or `history`; `panel.rename` renames it with the `ui.get`, `ui.set` and element arguments that name it;
+`panel.move` and `panel.resize` place it on the grid of 8; `panel.free` removes its entry, which places it in the
+column again; `panel.delete` removes it, and the `ui.get` and `ui.set` that name it get `LC2010`. A kind or a direction
+the table refuses, a `mode:` that is not a word of it, and a name that `check` would reject (`LC5001`, `LC5002`,
+`LC5011`, `LC5012`) are `params.invalid`, with the code in the message. To draw a panel: `file_write` the function and
+its `panel` section, read the report, then place the elements with `panel.move` and `panel.resize`.
+
+### Without a screen
+
+The panel exists on a run with no window: `ui.get` gives the default of the element, or what the run set at a time of
+its clock; `run_start` takes `set` and `panel`, and `run_panel` reads the elements (`labcraft-testing`).
 
 ## 10. Running
 

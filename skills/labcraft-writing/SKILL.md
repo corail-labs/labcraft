@@ -38,7 +38,8 @@ Without MCP, the command line does the same: `labcraft-cli check --json FOLDER`,
 - **Everything from another library is qualified**: `core.mul`, `visa.open`, `visa.Session`, after its `use`.
   The functions and types of your own library are named alone (`Reading`).
 - **Never write a `layout`, `terminals`, `outline` or `icon` section**: the editor places the nodes and the terminals, and draws
-  an icon only when the user asks for one.
+  an icon only when the user asks for one. The elements of a panel are placed with the `panel.*` commands
+  (`reference.md`, section 9).
 
 ## A complete program
 
@@ -129,7 +130,7 @@ What it shows, rule by rule:
 | Loops | `for x in values, carry acc = 0 V { … next acc = … collect y }`; `loop carry n = 0 { … last s … until done }` |
 | Order with no data | `after: e2`, `after: #close` on any call |
 | Text | `string.format("VOLT {v:.3}", v: volts)`, `string.concat(a, "-", b)` |
-| A panel | `panel { control stop: switch }`, then `stop_now = ui.get(stop, after: e)` in a loop |
+| A panel | `panel { control stop: button }`, then `pressed = ui.get(stop, after: e)` in a loop; nine kinds, the modes of a `button`, `name: element T` to pass an element to a subfunction |
 
 Each row is explained, with its rules, in `reference.md`.
 
@@ -149,6 +150,8 @@ Each row is explained, with its rules, in `reference.md`.
 | `LC4101` | An `err` output wired nowhere (a warning) | Wire it to the next call or to the `err` output |
 | `LC4102` | Two calls on one session with no order between them (a warning) | Chain them by the error wire |
 | `LC2023` | A file whose name is not what it declares | Rename one of the two, as the fix says |
+
+The codes of the panel (`LC5010`, `LC5020` to `LC5024`, `LC8108`) are in the skill `labcraft-debugging`, section 1a.
 
 A diagnostic gives the node and the wires at fault, and often a fix with the exact edit: read `fixes`
 before changing anything else.

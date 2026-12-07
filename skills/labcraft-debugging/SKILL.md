@@ -55,7 +55,25 @@ never on the text of a message.
 | `LC21…` | Calls | Targets (`LC2103`), a required input missing (`LC2101`), arguments in the wrong order (`LC2104`) |
 | `LC30…` | Types and units | `expected` and `found`; a bare number beside a unit; a narrowing that needs a node |
 | `LC40…`, `LC41…` | Dataflow and structures | A cycle (`LC4001`, feed back through a carry), an output never bound (`LC4002`), a carry with no `next` (`LC4003`) |
-| `LC50…` | Panel, layout, icon | The kind of an element and its type (`LC5010`, `LC5011`, `LC5013`) |
+| `LC50…` | Panel, layout, icon | The kind of an element, its direction and its type (`LC5010`, `LC5011`, `LC5013`, `LC5020`); an element parameter (`LC5023`, `LC5024`): section 1a |
+
+## 1a. The panel codes of 0.6.0
+
+A panel that 0.5.0 accepted can be refused by `check` from 0.6.0; the diagnostic says where, and the fix is below.
+`panel.add` and `panel.set_kind` refuse `LC5020`, and `panel.set_argument` refuses `LC5022`, as `params.invalid`,
+with the code in the message.
+
+| Code | Severity | What it says | Fix |
+|---|---|---|---|
+| `LC5010` | error | A `ui.get` reads an element that says no type: not an input or an output, a kind that holds several types or is not one of the nine, no `default:`, passed to no element parameter. 0.5.0 let it through to a fault of the run | Give the element a `default:`, or one of the nine kinds, or pass it to an element parameter |
+| `LC5020` | error | An element in a direction its kind does not take: a `control` that is a `led`, a `chart`, a `graph` or an `error`, or an `indicator` that is a `button` | Write the other direction, or a kind that takes it (a `switch` shows a `bool` as an indicator) |
+| `LC5022` | error | A `mode:` on a kind other than `button`, or a word that is not `latched`, `held` or `released`, or given twice. 0.5.0 did not read it | Write one of the three words once, on a `button`, or remove the argument; the fix gives the nearest word |
+| `LC5023` | error | An element parameter where it cannot be (an `extern` function, a function used as a value), or an argument of one that is not the name of an element: a value, a literal, a field | Name an element of the caller, or one of its own element parameters |
+| `LC5024` | error | An element passed to an element parameter of another type (units included), whose type is not settled, or whose kind does not show that type | Give the element the type of the parameter, or change the parameter |
+| `LC8108` | error | A run, not `check`: a `--set`, a `set` or a `panel` of `run_start`, or a `run_set_element`, names an `indicator` (0.5.0 applied it), no element, an input, an output, an element whose type is not settled, or sets a `latched` `button` to `false` | Set a `control` that exists only live, or let the function write the indicator; give an input with `args` |
+
+`--set`, `set` and `panel` refuse the run (`status: refused`); `run_set_element` on a live run is a command error,
+`params.invalid`, whose message starts `LC8108: …`, and the run goes on.
 
 ## 2. The report of a run
 
@@ -101,7 +119,7 @@ up to your function. Here `sweep_current` (in the skill `labcraft-writing`) ran 
 | `LC8105` | A number with no unit, for a type with one | `"230 V"`, `["1 V", "2 V"]`, `"100 ms"`: a string with its unit |
 | `LC8106` | Out of the range of its type | `300` is not a `u8` |
 | `LC8107` | An input that holds a session or a function | Run a function that opens the session itself |
-| `LC8108` | A `set` of no settable element: an input, an output, an indicator, or a name that is none | The live elements of the `panel`, not its inputs, outputs or indicators |
+| `LC8108` | A `set` of no settable element: an input, an output, an `indicator` (0.5.0 applied it), an element whose type is not settled, a name that is none, or a `latched` `button` set to `false` | A `control` that exists only live: section 1a |
 | `LC8109`, `LC8110` | The simulation file is not TOML, or has a key of no library | The skill `labcraft-testing` |
 
 **`fault`.** `LC8001`: a `loop` reached its iteration limit, 10,000 by default: its `until` never became true
