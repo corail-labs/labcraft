@@ -170,6 +170,13 @@ impl<'a> Json<'a> {
                 }
                 writer.end();
             }
+            // A queue or a notifier names its type, as an opaque value does (commands.md 5).
+            (Value::Channel(_), _) => {
+                writer.begin_object();
+                writer.key("opaque");
+                writer.string(&self.type_text(ty));
+                writer.end();
+            }
             (value, defined) => {
                 let unit = match defined {
                     Ty::Number { unit, .. } => unit.text(),
@@ -226,9 +233,14 @@ impl<'a> Json<'a> {
             Value::Error(None) => writer.null(),
             Value::Error(Some(error)) => write_error(writer, error),
             // A value that does not hold its type, or the `ToTheEnd` of `array.slice`, which no wire carries: nothing to say.
-            Value::Array(_) | Value::Grid(_) | Value::Struct(_) | Value::Variant(_) | Value::Function(_) | Value::Handle(_) | Value::ToTheEnd => {
-                writer.null()
-            }
+            Value::Array(_)
+            | Value::Grid(_)
+            | Value::Struct(_)
+            | Value::Variant(_)
+            | Value::Function(_)
+            | Value::Handle(_)
+            | Value::Channel(_)
+            | Value::ToTheEnd => writer.null(),
         }
     }
 }

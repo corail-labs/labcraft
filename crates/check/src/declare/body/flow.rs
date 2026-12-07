@@ -25,6 +25,7 @@ use crate::primitives::PrimitiveLibrary;
 use crate::resolved::{Meaning, Resolved};
 use crate::terminals::MAX_TERMINALS;
 
+mod queues;
 #[cfg(test)]
 mod tests;
 
@@ -600,7 +601,8 @@ pub(super) fn holds_resource(pass: &Pass<'_>, context: &mut Context<'_, '_>, ty:
         Ty::Array { element, .. } => vec![*element],
         Ty::Struct(fields) => fields.iter().map(|(_, field)| *field).collect(),
         Ty::Enum(variants) => variants.iter().flat_map(|variant| variant.values.iter().copied()).collect(),
-        Ty::Waveform(element) | Ty::Queue(element) | Ty::Ref(element) => vec![*element],
+        // A queue or a notifier is a channel, not a resource (spec 8.3): what it holds is no access to order.
+        Ty::Waveform(element) | Ty::Ref(element) => vec![*element],
         _ => Vec::new(),
     };
     let holds = context.facts.resources.contains(&definition) || parts.into_iter().any(|part| holds_resource(pass, context, part));
@@ -659,6 +661,7 @@ pub(super) fn judge_function<'a>(
     flow.judge_buttons(&resources);
     flow.judge_order(&resources, &order);
     flow.judge_parallel(&resources);
+    flow.judge_queues(&function.body);
 }
 
 fn call_of(statement: &Statement) -> Option<&Call> {

@@ -16,6 +16,10 @@ pub enum PrimitiveLibrary {
     Ui,
     /// Added after M0 (0.5.0): it ranks after the folders of the project (`docs/cli.md`, section 3, rule 1).
     Bytes,
+    /// Added in 0.7.0 (spec A.5), as `bytes` was.
+    Queue,
+    /// Added in 0.7.0 (spec A.5), as `bytes` was.
+    Notifier,
 }
 
 impl PrimitiveLibrary {
@@ -28,6 +32,8 @@ impl PrimitiveLibrary {
             "time" => Some(PrimitiveLibrary::Time),
             "ui" => Some(PrimitiveLibrary::Ui),
             "bytes" => Some(PrimitiveLibrary::Bytes),
+            "queue" => Some(PrimitiveLibrary::Queue),
+            "notifier" => Some(PrimitiveLibrary::Notifier),
             _ => None,
         }
     }
@@ -41,6 +47,8 @@ impl PrimitiveLibrary {
             PrimitiveLibrary::Time => "time",
             PrimitiveLibrary::Ui => "ui",
             PrimitiveLibrary::Bytes => "bytes",
+            PrimitiveLibrary::Queue => "queue",
+            PrimitiveLibrary::Notifier => "notifier",
         }
     }
 
@@ -48,7 +56,7 @@ impl PrimitiveLibrary {
     /// name, or one of a `--lib-path`, replaces it, as for a library shipped with LabCraft (spec 14.1, new words;
     /// `docs/cli.md`, section 3, rule 1).
     pub fn gives_way(self) -> bool {
-        matches!(self, PrimitiveLibrary::Bytes)
+        matches!(self, PrimitiveLibrary::Bytes | PrimitiveLibrary::Queue | PrimitiveLibrary::Notifier)
     }
 }
 
@@ -92,6 +100,10 @@ pub enum PrimitiveTy {
     Rows(usize),
     /// An array of two dimensions of it, which is rectangular: `[T; 2]`.
     Rectangle(usize),
+    /// `queue<T>` of the type variable at this position (spec A.5).
+    QueueOf(usize),
+    /// `notifier<T>` of the type variable at this position (spec A.5).
+    NotifierOf(usize),
     /// `fn(…) -> (…)`
     Function,
     /// A parameter of a kind other than `Value`, which shows that kind in place of a type.
@@ -123,6 +135,8 @@ impl PrimitiveTy {
             | PrimitiveTy::ArrayOf(_)
             | PrimitiveTy::Rows(_)
             | PrimitiveTy::Rectangle(_)
+            | PrimitiveTy::QueueOf(_)
+            | PrimitiveTy::NotifierOf(_)
             | PrimitiveTy::Function
             | PrimitiveTy::None => return None,
         })
@@ -152,6 +166,8 @@ impl PrimitiveTy {
             PrimitiveTy::ArrayOf(index) => format!("[{}]", variable(index)),
             PrimitiveTy::Rows(index) => format!("[[{}]]", variable(index)),
             PrimitiveTy::Rectangle(index) => format!("[{}; 2]", variable(index)),
+            PrimitiveTy::QueueOf(index) => format!("queue<{}>", variable(index)),
+            PrimitiveTy::NotifierOf(index) => format!("notifier<{}>", variable(index)),
             PrimitiveTy::Function => "fn(\u{2026}) -> (\u{2026})".to_owned(),
             PrimitiveTy::None => String::new(),
         }
@@ -189,6 +205,9 @@ pub enum PrimitiveDefault {
     False,
     /// `…`: the `length` of `array.slice`, which reaches the end of the array. It is no constant.
     ToTheEnd,
+    /// `…`: a `timeout:` of `queue` or `notifier` left unwired, which waits without bound (spec A.5, 8.3). It is no
+    /// constant.
+    NoBound,
 }
 
 impl PrimitiveDefault {
@@ -199,7 +218,7 @@ impl PrimitiveDefault {
             PrimitiveDefault::Zero => "0",
             PrimitiveDefault::EmptyText => "\"\"",
             PrimitiveDefault::False => "false",
-            PrimitiveDefault::ToTheEnd => "\u{2026}",
+            PrimitiveDefault::ToTheEnd | PrimitiveDefault::NoBound => "\u{2026}",
         }
     }
 }
@@ -277,6 +296,14 @@ pub struct Primitive {
     pub open: bool,
 }
 
+impl Primitive {
+    /// It behaves as a function marked `always` (spec 7.2): it runs after an error on `err` and passes that error on.
+    /// `queue.close` alone (spec A.5).
+    pub fn always(&self) -> bool {
+        self.library == PrimitiveLibrary::Queue && self.name == "close"
+    }
+}
+
 /// The primitive of this library and this name, as [`crate::Meaning::Primitive`] names it once resolved.
 pub fn primitive(library: PrimitiveLibrary, name: &str) -> Option<&'static Primitive> {
     PRIMITIVES.iter().find(|primitive| primitive.library == library && primitive.name == name)
@@ -293,11 +320,12 @@ const fn f(
     Primitive { library, name, variables, params, outputs: Some(outputs), results, open: false }
 }
 
-use PrimitiveDefault::{EmptyText, False, NoError, ToTheEnd, Zero};
-use PrimitiveLibrary::{Array, Bytes as Octets, Core, Errors, String as Strings, Time, Ui};
+use PrimitiveDefault::{EmptyText, False, NoBound, NoError, ToTheEnd, Zero};
+use PrimitiveLibrary::{Array, Bytes as Octets, Core, Errors, Notifier, Queue, String as Strings, Time, Ui};
 use PrimitiveOutput::{Is, Power, Product, Quotient, Root, Slice, WithUnit};
 use PrimitiveTy::{
-    ArrayOf, Bool, Bytes, Duration, Error, F32, F64, Function, I16, I32, I64, Rectangle, Rows, Text, Texts, Timestamp, U8, U8s, U16, U32, Var,
+    ArrayOf, Bool, Bytes, Duration, Error, F32, F64, Function, I16, I32, I64, NotifierOf, QueueOf, Rectangle, Rows, Text, Texts, Timestamp, U8, U8s,
+    U16, U32, Var,
 };
 
 const V0: PrimitiveTy = Var(0);
@@ -449,6 +477,35 @@ pub const PRIMITIVES: &[Primitive] = &[
     f(Octets, "from_u32", NO_VARIABLE, FROM, DATA_ERR, GIVES_BYTES_ERROR),
     f(Octets, "from_i32", NO_VARIABLE, FROM, DATA_ERR, GIVES_BYTES_ERROR),
     f(Octets, "from_f32", NO_VARIABLE, &[value("value", F64), default("little_endian", Bool, False)], DATA, GIVES_BYTES),
+    f(Queue, "new", T, &[value("capacity", I32), default("err", Error, NoError)], &["queue", "err"], &[Is(QueueOf(0)), Is(Error)]),
+    f(
+        Queue,
+        "enqueue",
+        T,
+        &[value("queue", QueueOf(0)), value("value", V0), default("timeout", Duration, NoBound), default("err", Error, NoError)],
+        ERR,
+        GIVES_ERROR,
+    ),
+    f(
+        Queue,
+        "dequeue",
+        T,
+        &[value("queue", QueueOf(0)), default("timeout", Duration, NoBound), default("err", Error, NoError)],
+        VALUE_ERR,
+        &[Is(V0), Is(Error)],
+    ),
+    f(Queue, "close", T, &[value("queue", QueueOf(0)), default("err", Error, NoError)], ERR, GIVES_ERROR),
+    f(Notifier, "new", T, &[value("initial", V0)], &["notifier"], &[Is(NotifierOf(0))]),
+    f(Notifier, "send", T, &[value("notifier", NotifierOf(0)), value("value", V0), default("err", Error, NoError)], ERR, GIVES_ERROR),
+    f(Notifier, "latest", T, &[value("notifier", NotifierOf(0))], &["value"], GIVES_V0),
+    f(
+        Notifier,
+        "wait",
+        T,
+        &[value("notifier", NotifierOf(0)), default("timeout", Duration, NoBound), default("err", Error, NoError)],
+        VALUE_ERR,
+        &[Is(V0), Is(Error)],
+    ),
 ];
 
 #[cfg(test)]
@@ -508,10 +565,13 @@ mod tests {
         outputs: Vec<String>,
     }
 
-    /// The declarations of A.1 and A.2, which can run over several lines.
+    /// The declarations of A.1, A.2 and A.5, which can run over several lines.
     fn appendix() -> Vec<Written> {
         let (_, after) = SPEC.split_once("## Appendix A. Library signatures").unwrap();
-        let (section, _) = after.split_once("### A.3").unwrap();
+        let (first, rest) = after.split_once("### A.3").unwrap();
+        let (_, channels) = rest.split_once("### A.5").unwrap();
+        let channels = channels.split_once("\n## ").map_or(channels, |(inside, _)| inside);
+        let section = format!("{first}{channels}");
         let mut found = Vec::new();
         for block in section.split("```text").skip(1) {
             let (block, _) = block.split_once("```").unwrap();
@@ -555,7 +615,7 @@ mod tests {
             Some(Zero) => " = 0",
             Some(EmptyText) => " = \"\"",
             Some(False) => " = false",
-            Some(ToTheEnd) => " = …",
+            Some(ToTheEnd | NoBound) => " = …",
         };
         format!("{}{kind}{default}{}", param.name, if param.variadic { " ..." } else { "" })
     }
@@ -583,6 +643,8 @@ mod tests {
             ArrayOf(index) => format!("[{}]", variable(index)),
             Rows(index) => format!("[[{}]]", variable(index)),
             Rectangle(index) => format!("[{}; 2]", variable(index)),
+            QueueOf(index) => format!("queue<{}>", variable(index)),
+            NotifierOf(index) => format!("notifier<{}>", variable(index)),
             Function => "fn(…) -> (…)".to_owned(),
             PrimitiveTy::None => String::new(),
         }

@@ -149,7 +149,9 @@ fn primitive_fit(ty: PrimitiveTy, variables: &Variables) -> Option<SlotFit> {
             dimensions: None,
         },
         PrimitiveTy::Rectangle(index) => SlotFit::Array { array: Box::new(primitive_variable(variables, index)), dimensions: Some(2) },
-        PrimitiveTy::Texts | PrimitiveTy::U8s | PrimitiveTy::Function => SlotFit::Shape { shape: ty.text(variables.names) },
+        PrimitiveTy::Texts | PrimitiveTy::U8s | PrimitiveTy::QueueOf(_) | PrimitiveTy::NotifierOf(_) | PrimitiveTy::Function => {
+            SlotFit::Shape { shape: ty.text(variables.names) }
+        }
         // The numbers, above.
         PrimitiveTy::I32
         | PrimitiveTy::F32

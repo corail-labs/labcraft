@@ -558,7 +558,12 @@ fn fits_kind(value: i128, kind: NumberKind) -> bool {
 /// The type variable that this form of a parameter or an output holds.
 fn variable_of(form: PrimitiveTy) -> Option<usize> {
     match form {
-        PrimitiveTy::Var(index) | PrimitiveTy::ArrayOf(index) | PrimitiveTy::Rows(index) | PrimitiveTy::Rectangle(index) => Some(index),
+        PrimitiveTy::Var(index)
+        | PrimitiveTy::ArrayOf(index)
+        | PrimitiveTy::Rows(index)
+        | PrimitiveTy::Rectangle(index)
+        | PrimitiveTy::QueueOf(index)
+        | PrimitiveTy::NotifierOf(index) => Some(index),
         _ => None,
     }
 }
@@ -568,6 +573,8 @@ fn array_form(form: PrimitiveTy) -> &'static str {
     match form {
         PrimitiveTy::Rows(_) => "an array of rows, of type `[[T]]`",
         PrimitiveTy::Rectangle(_) => "an array of two dimensions, of type `[T; 2]`",
+        PrimitiveTy::QueueOf(_) => "a queue, of type `queue<T>`",
+        PrimitiveTy::NotifierOf(_) => "a notifier, of type `notifier<T>`",
         _ => "an array",
     }
 }
@@ -2284,9 +2291,14 @@ impl<'p, 'c, 'w, 'a> Typer<'p, 'c, 'w, 'a> {
         let Some(targets) = self.call_targets.filter(|targets| targets.len() == primitive.results.len()) else { return };
         for (result, target) in primitive.results.iter().zip(targets) {
             let form = match result {
-                PrimitiveOutput::Is(form @ (PrimitiveTy::Var(_) | PrimitiveTy::ArrayOf(_) | PrimitiveTy::Rows(_) | PrimitiveTy::Rectangle(_))) => {
-                    *form
-                }
+                PrimitiveOutput::Is(
+                    form @ (PrimitiveTy::Var(_)
+                    | PrimitiveTy::ArrayOf(_)
+                    | PrimitiveTy::Rows(_)
+                    | PrimitiveTy::Rectangle(_)
+                    | PrimitiveTy::QueueOf(_)
+                    | PrimitiveTy::NotifierOf(_)),
+                ) => *form,
                 PrimitiveOutput::Slice => PrimitiveTy::ArrayOf(0),
                 _ => continue,
             };
@@ -2339,11 +2351,14 @@ impl<'p, 'c, 'w, 'a> Typer<'p, 'c, 'w, 'a> {
         }
     }
 
-    /// `LC3019`: nothing says what `array.concat()` holds.
+    /// `LC3019`: nothing says what `array.concat()` holds, nor what a `queue.new` without a type argument holds, which no
+    /// parameter can say (8.3).
     fn judge_no_argument(&mut self, call: &Call, primitive: &'static Primitive, arguments: &[PrimitiveArgument<'a>], variables: &[Variable<'a>; 2]) {
-        let is_variadic = primitive.params.iter().any(|param| param.variadic);
         let generic = !primitive.variables.names.is_empty();
-        if !arguments.is_empty() || !is_variadic || !generic || variables.first().is_none_or(|variable| variable.ty.is_some()) {
+        // No parameter can say what its variable is (`queue.new`), or no argument says it (`array.concat()`).
+        let said_by_none = !primitive.params.iter().any(|param| variable_of(param.ty).is_some());
+        let unsaid = said_by_none || arguments.is_empty() && primitive.params.iter().any(|param| param.variadic);
+        if !unsaid || !generic || variables.first().is_none_or(|variable| variable.ty.is_some()) {
             return;
         }
         // A number of targets that differs has its `LC2103`.
@@ -2355,7 +2370,14 @@ impl<'p, 'c, 'w, 'a> Typer<'p, 'c, 'w, 'a> {
             return;
         }
         let name = primitive.name;
-        let message = format!("nothing says what this `{name}` holds: wire an input, or write its type (3.5)");
+        let message = if said_by_none {
+            let library = primitive.library.as_str();
+            format!(
+                "nothing says what this `{library}.{name}` holds: write its type, as in `{library}.{name}<f64>(…)`, or bind it to a value of a known type (3.5)"
+            )
+        } else {
+            format!("nothing says what this `{name}` holds: wire an input, or write its type (3.5)")
+        };
         self.say(self.unknown_type_code(), message, call.id, Details::default());
     }
 
@@ -2409,6 +2431,8 @@ impl<'p, 'c, 'w, 'a> Typer<'p, 'c, 'w, 'a> {
             | PrimitiveTy::ArrayOf(_)
             | PrimitiveTy::Rows(_)
             | PrimitiveTy::Rectangle(_)
+            | PrimitiveTy::QueueOf(_)
+            | PrimitiveTy::NotifierOf(_)
             | PrimitiveTy::Function
             | PrimitiveTy::None => {
                 return None;
@@ -2426,6 +2450,10 @@ impl<'p, 'c, 'w, 'a> Typer<'p, 'c, 'w, 'a> {
 
     /// What this form of a parameter holds, in a type that has that form.
     fn element_in(&mut self, form: PrimitiveTy, ty: TyId) -> Option<TyId> {
+        match (form, self.pass.table.get(ty)) {
+            (PrimitiveTy::QueueOf(_), Ty::Queue(element)) | (PrimitiveTy::NotifierOf(_), Ty::Notifier(element)) => return Some(*element),
+            _ => {}
+        }
         let (element, dimensions) = match self.pass.table.get(ty) {
             Ty::Array { element, dimensions } => (*element, *dimensions),
             _ => return None,
@@ -2469,6 +2497,8 @@ impl<'p, 'c, 'w, 'a> Typer<'p, 'c, 'w, 'a> {
     fn array_for(&mut self, form: PrimitiveTy, element: TyId) -> TyId {
         match form {
             PrimitiveTy::Rectangle(_) => self.plain(Ty::Array { element, dimensions: 2 }),
+            PrimitiveTy::QueueOf(_) => self.plain(Ty::Queue(element)),
+            PrimitiveTy::NotifierOf(_) => self.plain(Ty::Notifier(element)),
             PrimitiveTy::Rows(_) => {
                 let row = self.plain(Ty::Array { element, dimensions: 1 });
                 self.plain(Ty::Array { element: row, dimensions: 1 })
@@ -2484,7 +2514,14 @@ impl<'p, 'c, 'w, 'a> Typer<'p, 'c, 'w, 'a> {
         let wires = arguments.iter().zip(&holds_wire).filter(|(_, wire)| **wire);
         let constants = arguments.iter().zip(&holds_wire).filter(|(_, wire)| !**wire);
         for ((operand, param), _) in wires.chain(constants) {
-            let (PrimitiveTy::ArrayOf(index) | PrimitiveTy::Rows(index) | PrimitiveTy::Rectangle(index)) = param.ty else { continue };
+            let (PrimitiveTy::ArrayOf(index)
+            | PrimitiveTy::Rows(index)
+            | PrimitiveTy::Rectangle(index)
+            | PrimitiveTy::QueueOf(index)
+            | PrimitiveTy::NotifierOf(index)) = param.ty
+            else {
+                continue;
+            };
             if self.is_flexible(operand) {
                 continue;
             }
@@ -2648,7 +2685,11 @@ impl<'p, 'c, 'w, 'a> Typer<'p, 'c, 'w, 'a> {
         for ((operand, param), _) in in_order {
             let (index, in_array) = match param.ty {
                 PrimitiveTy::Var(index) => (index, false),
-                PrimitiveTy::ArrayOf(index) | PrimitiveTy::Rows(index) | PrimitiveTy::Rectangle(index) => (index, true),
+                PrimitiveTy::ArrayOf(index)
+                | PrimitiveTy::Rows(index)
+                | PrimitiveTy::Rectangle(index)
+                | PrimitiveTy::QueueOf(index)
+                | PrimitiveTy::NotifierOf(index) => (index, true),
                 _ => continue,
             };
             let Some(mut variable) = variables.get(index).copied() else { continue };
@@ -2786,7 +2827,9 @@ impl<'p, 'c, 'w, 'a> Typer<'p, 'c, 'w, 'a> {
                 let Some(element) = variable(index) else { return TyId::ERROR };
                 self.array_of(element, call.id)
             }
-            PrimitiveOutput::Is(form @ (PrimitiveTy::Rows(index) | PrimitiveTy::Rectangle(index))) => {
+            PrimitiveOutput::Is(
+                form @ (PrimitiveTy::Rows(index) | PrimitiveTy::Rectangle(index) | PrimitiveTy::QueueOf(index) | PrimitiveTy::NotifierOf(index)),
+            ) => {
                 let Some(element) = variable(index) else { return TyId::ERROR };
                 self.array_for(form, element)
             }

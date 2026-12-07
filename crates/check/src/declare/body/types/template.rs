@@ -475,7 +475,7 @@ impl<'a> Typer<'_, '_, '_, 'a> {
             Ty::Number { kind, unit } => Shown::number(kind.is_integer() && *unit == Unit::ONE, *unit),
             Ty::Duration => Shown::number(false, Unit::SECOND),
             // A type declared as opaque stands for itself.
-            Ty::Function { .. } | Ty::Queue(_) | Ty::Ref(_) | Ty::Named { .. } => Shown { refused: Some(ty), ..Shown::TEXT },
+            Ty::Function { .. } | Ty::Queue(_) | Ty::Notifier(_) | Ty::Ref(_) | Ty::Named { .. } => Shown { refused: Some(ty), ..Shown::TEXT },
             _ => Shown::TEXT,
         };
         let shown = parts.into_iter().fold(own, |shown, part| shown.and(self.shown(part)));

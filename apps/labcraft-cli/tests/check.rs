@@ -565,7 +565,7 @@ fn places(related: &Value) -> Value {
 fn the_programs_of_scenario_2_give_their_one_diagnostic() {
     let root = repository().join("tests/acceptance/type-errors");
     let cases: Vec<PathBuf> = fs::read_dir(&root).unwrap().map(|entry| entry.unwrap().path()).filter(|path| path.is_dir()).collect();
-    assert_eq!(cases.len(), 19);
+    assert_eq!(cases.len(), 20);
     for case in cases {
         let name = case.file_name().unwrap().to_str().unwrap().to_owned();
         let expected: Value = serde_json::from_slice(&fs::read(case.join("expected.json")).unwrap()).unwrap();
@@ -606,7 +606,9 @@ fn each_code_marked_s2_has_one_case() {
             let expected: Value = serde_json::from_slice(&fs::read(path.join("expected.json")).unwrap()).unwrap();
             let code = expected["diagnostics"][0]["code"].as_str().unwrap().to_owned();
             let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-            if name.starts_with("an-element-") || name == "a-function-with-an-element-parameter-as-a-value" {
+            // Those of the element parameters (0.6.0) and of the queues and notifiers (scenario 5 of 0.7.0), which are not of
+            // scenario 2.
+            if name.starts_with("an-element-") || name == "a-function-with-an-element-parameter-as-a-value" || name.starts_with("queue-") {
                 continue;
             }
             assert!(cases.insert(code), "{}", path.display());

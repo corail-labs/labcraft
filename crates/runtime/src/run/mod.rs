@@ -346,6 +346,53 @@ pub struct AbortAt {
     pub loops: Vec<LoopAt>,
 }
 
+/// Where a queue or a notifier was made (commands.md 7): the node of its `queue.new` or `notifier.new`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MadeAt {
+    pub function: FunctionId,
+    pub node: Option<Name>,
+    pub origin: Option<Id>,
+}
+
+/// A queue that was never closed when the run ended (commands.md 7, `queues`).
+#[derive(Clone, Debug)]
+pub struct OpenQueue {
+    pub made: MadeAt,
+    /// How many values it still held.
+    pub items: u64,
+}
+
+/// What a task waited for when the run ended (commands.md 7, `waits`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum WaitFor {
+    /// A queue, empty for a `queue.dequeue`, full for a `queue.enqueue`.
+    Queue {
+        made: MadeAt,
+        full: bool,
+    },
+    Notifier {
+        made: MadeAt,
+    },
+    /// The lock of the resource opened there (spec 8.1).
+    Lock {
+        made: MadeAt,
+    },
+    /// A `time.wait`, for the time it still had to sleep.
+    Timeout {
+        ns: i64,
+    },
+}
+
+/// A task that waited when the run ended, on a deadlock (`LC8010`) or an abort (spec 8.3).
+#[derive(Clone, Debug)]
+pub struct WaitAt {
+    pub function: FunctionId,
+    pub node: Option<Name>,
+    /// The loops around it, outermost first.
+    pub loops: Vec<LoopAt>,
+    pub what: WaitFor,
+}
+
 /// A resource the run opened (spec 8.1): a handle that a native call gave.
 #[derive(Clone, Debug)]
 pub struct Resource {
@@ -392,6 +439,12 @@ pub struct RunEnd {
     /// The lines the program wrote with `console.write_line`.
     pub console: ConsoleLines,
     pub panel: Vec<Applied>,
+    /// How many queues `queue.new` made (spec 8.3).
+    pub queues_made: u64,
+    /// The queues never closed, in the order they were made.
+    pub open_queues: Vec<OpenQueue>,
+    /// On a deadlock or an abort, each task that waited, in the global order.
+    pub waits: Vec<WaitAt>,
     /// Nodes run, skipped ones included.
     pub nodes: u64,
     /// The logical size still counted when the run ended: 0 for every end, since what the run held is given back.

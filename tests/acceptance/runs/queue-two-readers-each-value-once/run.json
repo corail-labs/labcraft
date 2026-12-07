@@ -1,0 +1,4 @@
+{
+  "function": "readers",
+  "folder": "tests/acceptance/runs/queue-two-readers-each-value-once"
+}

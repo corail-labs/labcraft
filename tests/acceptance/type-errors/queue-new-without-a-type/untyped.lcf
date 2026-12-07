@@ -1,0 +1,9 @@
+labcraft 1
+
+use queue
+
+/// A queue whose values nothing says the type of.
+fn untyped() -> (err: error) {
+    q, e = queue.new(capacity: 10)
+    err = queue.close(q, err: e)
+}

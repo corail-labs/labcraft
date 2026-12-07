@@ -19,7 +19,7 @@ use super::plan::Plan;
 use super::position::{Pos, child, compare, root};
 use super::{
     AbortAt, AbortBy, Applied, CLOCK_END, Control, FaultAt, Live, LoopAt, Observer, Outputs, PanelSetting, PanelStore, Progress, RealTime, Resource,
-    Run, RunEnd, SetBy, Settings, Status,
+    Run, RunEnd, SetBy, Settings, Status, WaitAt,
 };
 use crate::convert::{Env, constant, read};
 use crate::fault::{Fault, FaultCode};
@@ -28,6 +28,7 @@ use crate::native::{CallContext, CallId, ConsoleLines, HandleInfo, Job, Key, Lib
 use crate::pool::Work;
 use crate::value::{ErrorData, Handle, Origin, Place, Value};
 
+mod channels;
 mod locks;
 
 pub(super) use locks::{Lock, Locking, Owner, Then};
@@ -131,6 +132,8 @@ pub(super) struct LoopLink {
     pub(super) function: FunctionId,
     pub(super) node: Name,
     pub(super) iteration: u64,
+    /// A `for parallel`, whose iterations each have what a `notifier.wait` node remembers (spec 8.3).
+    pub(super) parallel: bool,
     pub(super) parent: Option<Rc<LoopLink>>,
 }
 
@@ -217,6 +220,8 @@ pub(super) struct Frame {
     callers: Option<Arc<[Place]>>,
     /// The locks of `atomic` functions this call took (spec 8.1), released when it ends.
     locks: Vec<Handle>,
+    /// What each `notifier.wait` node of this call has seen (spec 8.3): the notifier it last read, and how many sends.
+    seen: HashMap<channels::SeenKey, (usize, u64)>,
 }
 
 /// A node that does not end when it starts.
@@ -241,6 +246,8 @@ pub(super) enum State<'p> {
     Locking(Box<Locking<'p>>),
     Loop(LoopState<'p>),
     For(ForState<'p>),
+    /// A call of `queue` or `notifier` that waits on its table (spec 8.3).
+    Channel(Box<channels::ChannelWait<'p>>),
 }
 
 pub(super) struct NativeCall<'p> {
@@ -398,6 +405,16 @@ pub(super) struct Machine<'p, 'o> {
     waiting: HashMap<Key, BinaryHeap<Waiter>>,
     /// The locks of `atomic` functions, by handle (spec 8.1, 10.4): empty in a run without an atomic call.
     locks: HashMap<Handle, Lock>,
+    /// The queues and the notifiers of the run, by their number less one (spec 8.3).
+    queues: Vec<channels::QueueEntry>,
+    notifiers: Vec<channels::NotifierEntry>,
+    /// The timeouts of the calls that wait on a queue or a notifier, by their time (spec 8.3): they come after every node
+    /// ready at their time, so that a value put at a time is there for a call that waited until that time.
+    timeouts: BinaryHeap<Reverse<(i64, u64, TaskId)>>,
+    /// How many calls wait on a queue or a notifier.
+    channel_waits: usize,
+    /// What waited when the run ended on a deadlock or an abort.
+    waits: Vec<WaitAt>,
     /// Which types hold a resource, found once each.
     holds: labcraft_ir::Holds,
     /// The owner that each native call that waits for a lock is given.
@@ -512,6 +529,11 @@ impl<'p, 'o> Machine<'p, 'o> {
             holders: HashMap::new(),
             waiting: HashMap::new(),
             locks: HashMap::new(),
+            queues: Vec::new(),
+            notifiers: Vec::new(),
+            timeouts: BinaryHeap::new(),
+            channel_waits: 0,
+            waits: Vec::new(),
             holds: labcraft_ir::Holds::default(),
             next_owner: 0,
             opened: Vec::new(),
@@ -620,18 +642,24 @@ impl<'p, 'o> Machine<'p, 'o> {
                 self.drain()?;
                 continue;
             }
-            let wake = self.sleepers.peek().map(|Reverse((wake, _, _))| *wake);
+            // Every node ready at this time has run: the timeouts of this time come now.
+            if self.time_out() {
+                continue;
+            }
+            let sleeper = self.sleepers.peek().map(|Reverse((wake, _, _))| *wake);
+            let wake = [sleeper, self.next_timeout()].into_iter().flatten().min();
             let next_setting = self.panel.get(self.next_setting).map(|applied| applied.setting.at);
             if let Some(seen) = seen {
                 let until = [wake, next_setting, self.settings.timeout].into_iter().flatten().min();
-                if until.is_none() && self.blocked == 0 {
+                if until.is_none() && self.blocked == 0 && self.channel_waits == 0 {
                     return Err(self.waits_for_nothing());
                 }
                 self.wait(seen, until);
                 continue;
             }
-            let Some(wake) = wake else {
-                return Err(self.waits_for_nothing());
+            // A setting still to come can change what the loops read: no deadlock before it (spec 8.3).
+            let Some(wake) = wake.or(next_setting) else {
+                return Err(if self.channel_waits > 0 { self.deadlock() } else { self.waits_for_nothing() });
             };
             let next = [Some(wake), next_setting, self.settings.timeout].into_iter().flatten().min().unwrap_or(wake);
             self.now = self.now.max(next);
@@ -799,6 +827,7 @@ impl<'p, 'o> Machine<'p, 'o> {
                     self.finish(task.instance, task.node, vec![Value::NONE], false)
                 }
                 Some(State::Locking(_)) => self.take_locks(task),
+                Some(State::Channel(_)) => self.channel_resume(task),
                 Some(_) => self.step_native(task),
                 None => Ok(()),
             },
@@ -838,6 +867,8 @@ impl<'p, 'o> Machine<'p, 'o> {
             return;
         }
         let loops = self.loops_going();
+        // The report of an abort names each wait (spec 8.3).
+        self.waits = self.waits_now();
         self.ending = Some(Ending::Aborted(AbortAt { by, at: self.now, loops }));
     }
 
@@ -871,8 +902,10 @@ impl<'p, 'o> Machine<'p, 'o> {
     /// resource the run opened is released by its library.
     fn wind_down(&mut self) {
         self.stopping = true;
-        // The waits for a lock end at once, and the table goes with the run (spec 8.2).
+        // The waits for a lock end at once, and the table goes with the run (spec 8.2); so do the waits on a queue or a
+        // notifier, and their timeouts.
         self.locks.clear();
+        self.timeouts.clear();
         let deadline = self.now.saturating_add(self.settings.grace.max(0)).min(CLOCK_END);
         let natives: Vec<Ticket> = self.ready.drain().into_iter().filter(|ticket| self.is_native(ticket.what)).collect();
         for ticket in natives {
@@ -1031,6 +1064,10 @@ impl<'p, 'o> Machine<'p, 'o> {
         }
         self.with_store(PanelStore::close);
         self.release_open();
+        let queues_made = u64::try_from(self.queues.len()).unwrap_or(u64::MAX);
+        let open_queues = self.open_queues();
+        self.release_channels();
+        let waits = std::mem::take(&mut self.waits);
         RunEnd {
             status,
             outputs,
@@ -1042,6 +1079,9 @@ impl<'p, 'o> Machine<'p, 'o> {
             logs,
             console,
             panel,
+            queues_made,
+            open_queues,
+            waits,
             nodes: self.nodes_run,
             held: self.memory.held(),
         }
@@ -1066,7 +1106,7 @@ impl<'p, 'o> Machine<'p, 'o> {
                     self.release_for_held(&state);
                     self.release_gathered(&state.gathered);
                 }
-                State::Call { .. } | State::Arm | State::Wait | State::Locking(_) => {}
+                State::Call { .. } | State::Arm | State::Wait | State::Locking(_) | State::Channel(_) => {}
             }
         }
     }
@@ -1425,11 +1465,16 @@ impl<'p, 'o> Machine<'p, 'o> {
         Some(task)
     }
 
+    /// The time on the clock of the run that a wait of `ns` from now ends at: past its end, `LC8007`.
+    pub(super) fn wake_at(&self, ns: i64) -> Result<i64, Fault> {
+        self.now.checked_add(ns.max(0)).filter(|wake| *wake <= CLOCK_END).ok_or_else(|| {
+            Fault::new(FaultCode::Clock, format!("a wait of {} s would take the clock of the run past its end, 2^62 ns", ns as f64 / 1e9))
+        })
+    }
+
     /// A node sleeps for `ns` on the clock of the run: past its end, `LC8007`.
     pub(super) fn sleep(&mut self, task: TaskId, ns: i64) -> Result<(), Fault> {
-        let wake = self.now.checked_add(ns.max(0)).filter(|wake| *wake <= CLOCK_END).ok_or_else(|| {
-            Fault::new(FaultCode::Clock, format!("a wait of {} s would take the clock of the run past its end, 2^62 ns", ns as f64 / 1e9))
-        })?;
+        let wake = self.wake_at(ns)?;
         if wake == self.now {
             // Ready again at this time: it takes its place among the ready nodes (spec 8), rather than after all of them.
             if let Some(pos) = self.task(task).map(|task| Rc::clone(&task.pos)) {
@@ -1745,8 +1790,19 @@ impl<'p, 'o> Machine<'p, 'o> {
             self.memory.refund(NODE_COST);
             return Err(fault);
         }
-        let frame =
-            Frame { function, number: self.next_frame, depth, panel, passed, down: Vec::new(), parent, site, callers: None, locks: Vec::new() };
+        let frame = Frame {
+            function,
+            number: self.next_frame,
+            depth,
+            panel,
+            passed,
+            down: Vec::new(),
+            parent,
+            site,
+            callers: None,
+            locks: Vec::new(),
+            seen: HashMap::new(),
+        };
         self.next_frame += 1;
         Ok(match self.free_frames.pop() {
             Some(id) => {

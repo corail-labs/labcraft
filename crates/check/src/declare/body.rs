@@ -1057,7 +1057,7 @@ impl<'p, 'w, 'a> Walker<'p, 'w, 'a> {
                 self.judge_waveform_fields(literal);
                 return;
             }
-            super::Lookup::Base(_) | super::Lookup::Later | super::Lookup::Opaque => {
+            super::Lookup::Base(_) | super::Lookup::Channel(_) | super::Lookup::Later | super::Lookup::Opaque => {
                 self.resolved.set(literal.id, Meaning::NotAStruct);
                 return;
             }

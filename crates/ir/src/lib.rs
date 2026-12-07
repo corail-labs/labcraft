@@ -107,7 +107,8 @@ impl Holds {
             }
             match types.get(current) {
                 Ty::Named { .. } => pending.extend(defined(current).filter(|definition| *definition != current)),
-                Ty::Array { element, .. } | Ty::Waveform(element) | Ty::Queue(element) | Ty::Ref(element) => pending.push(*element),
+                // A queue or a notifier is a channel, not a resource (spec 8.3): what it holds is not walked.
+                Ty::Array { element, .. } | Ty::Waveform(element) | Ty::Ref(element) => pending.push(*element),
                 Ty::Struct(fields) => pending.extend(fields.iter().map(|(_, field)| *field)),
                 Ty::Enum(variants) => pending.extend(variants.iter().flat_map(|variant| variant.values.iter().copied())),
                 _ => {}
@@ -423,6 +424,8 @@ pub enum Static {
     Element(ElementId),
     /// The template of `string.format`, its escapes read.
     Template(Box<str>),
+    /// The default of the output of `notifier.latest`, which it gives on an invalid notifier (spec A.5).
+    Default(ConstId),
 }
 
 /// An `in` clause of a `for`.
@@ -579,6 +582,8 @@ pub enum ConstValue {
     },
     /// The default of an opaque type, on which the functions of its library fail (7.2).
     InvalidHandle,
+    /// The default of a `queue<T>` or a `notifier<T>` (Q-21, 7.2): an invalid handle, on which their functions fail.
+    InvalidChannel,
     /// Nanoseconds since 1970-01-01T00:00:00Z, where the clock of a deterministic run starts: the default of a `timestamp` is
     /// 0 (Q-21, decision of the owner, 2026-11-10).
     Timestamp(i64),
@@ -589,6 +594,6 @@ pub enum ConstValue {
     },
     /// The `length` of `array.slice` with no wire: it reaches the end of the array.
     ToTheEnd,
-    /// A default that Q-21 has not settled: a `queue<T>`, a `ref<T>` (M2).
+    /// A default that Q-21 has not settled: a `ref<T>` (M2).
     Unsettled,
 }

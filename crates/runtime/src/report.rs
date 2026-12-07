@@ -22,7 +22,7 @@ use labcraft_types::{Interner, Name, TyId};
 use crate::convert::Env;
 use crate::json::{Describe, Json, write_callers};
 use crate::native::{ConsoleLines, HandleInfo, LogEntry};
-use crate::run::{AbortBy, Applied, LoopAt, Native, PanelRead, Points, Progress, Resource, RunEnd, SetBy, Status};
+use crate::run::{AbortBy, Applied, LoopAt, MadeAt, Native, PanelRead, Points, Progress, Resource, RunEnd, SetBy, Status, WaitFor};
 use crate::trace::status_text;
 use crate::value::{Handle, Value};
 
@@ -38,6 +38,9 @@ pub const INSTRUMENTS_MAX: usize = 64;
 pub const COMMANDS_MAX: usize = 1000;
 /// Resources still open, and leaked, shown in a report *(proposed)*: past them, `truncated`.
 pub const RESOURCES_MAX: usize = 1000;
+
+/// The open queues and the waits shown in a report *(proposed)*: past them, `truncated` or `waits_more` (commands.md 7).
+pub const CHANNELS_MAX: usize = 1000;
 /// What the `callers` of all the resources of a report take at most *(proposed)*: past it, a list is cut as a value is
 /// (commands.md 5), and `resources` says `truncated`. The resources are never cut otherwise.
 pub const CALLERS_MAX: usize = 256 << 10;
@@ -144,6 +147,8 @@ pub fn report(end: &RunEnd, of: &ReportOf<'_>) -> String {
         fixed.push_str(",\"truncated\":true");
     }
     fixed.push('}');
+    queues(&mut fixed, end, of);
+    waits(&mut fixed, end, of);
     // The trace and the check at their smallest; each takes more once the values are written.
     let least_trace = of.trace.map(Part::least);
     let least_check = of.check.least();
@@ -506,10 +511,16 @@ fn text(out: &mut String, kept: &str, length: u64) {
     }
 }
 
-/// `"function":…,"node":…,"file":…,"span":…`: where a node is.
+/// `,"function":…,"node":…,"file":…,"span":…`: where a node is, after other keys.
 fn place(out: &mut String, of: &ReportOf<'_>, function: FunctionId, node: Option<Name>, origin: Option<Id>) {
+    out.push(',');
+    place_fields(out, of, function, node, origin);
+}
+
+/// `"function":…,"node":…,"file":…,"span":…`: where a node is, as the first keys of an object.
+fn place_fields(out: &mut String, of: &ReportOf<'_>, function: FunctionId, node: Option<Name>, origin: Option<Id>) {
     let declared = of.program.functions.get(function.0 as usize);
-    let _ = write!(out, ",\"function\":{}", quoted(declared.map_or("", |function| &function.shown)));
+    let _ = write!(out, "\"function\":{}", quoted(declared.map_or("", |function| &function.shown)));
     match node {
         Some(node) => {
             let _ = write!(out, ",\"node\":{}", quoted(of.names.resolve(node)));
@@ -543,6 +554,59 @@ fn loops(out: &mut String, of: &ReportOf<'_>, loops: &[LoopAt]) {
     out.push(']');
     if loops.len() > LOOPS_MAX {
         let _ = write!(out, ",\"loops_more\":{}", loops.len() - LOOPS_MAX);
+    }
+}
+
+/// `,"queues":{…}` (spec 8.3): how many the run made, and those never closed, each with where it was made and how many
+/// values it still held, at most [`CHANNELS_MAX`]. Absent when the run made none.
+fn queues(out: &mut String, end: &RunEnd, of: &ReportOf<'_>) {
+    if end.queues_made == 0 {
+        return;
+    }
+    let _ = write!(out, ",\"queues\":{{\"made\":{},\"open\":[", end.queues_made);
+    for (index, queue) in end.open_queues.iter().take(CHANNELS_MAX).enumerate() {
+        if index > 0 {
+            out.push(',');
+        }
+        out.push('{');
+        place_fields(out, of, queue.made.function, queue.made.node, queue.made.origin);
+        let _ = write!(out, ",\"items\":{}}}", queue.items);
+    }
+    out.push(']');
+    if end.open_queues.len() > CHANNELS_MAX {
+        out.push_str(",\"truncated\":true");
+    }
+    out.push('}');
+}
+
+/// `,"waits":[…]` (spec 8.3): on a deadlock (`LC8010`) or an abort, each task that waited, in the global order, with what it
+/// waited for, at most [`CHANNELS_MAX`], then `waits_more`.
+fn waits(out: &mut String, end: &RunEnd, of: &ReportOf<'_>) {
+    let deadlock = end.fault.as_ref().is_some_and(|fault| fault.fault.code == crate::fault::FaultCode::Deadlock);
+    if !deadlock && end.status != Status::Aborted {
+        return;
+    }
+    let function = |id: FunctionId| of.program.functions.get(id.0 as usize).map_or("", |function| &*function.shown);
+    let node = |name: Option<Name>| name.map_or_else(|| "null".to_owned(), |name| quoted(of.names.resolve(name)));
+    let made = |made: &MadeAt| format!("{{\"function\":{},\"node\":{}}}", quoted(function(made.function)), node(made.node));
+    out.push_str(",\"waits\":[");
+    for (index, wait) in end.waits.iter().take(CHANNELS_MAX).enumerate() {
+        if index > 0 {
+            out.push(',');
+        }
+        let _ = write!(out, "{{\"function\":{},\"node\":{}", quoted(function(wait.function)), node(wait.node));
+        loops(out, of, &wait.loops);
+        let what = match &wait.what {
+            WaitFor::Queue { made: at, full } => format!("{{\"queue\":{},\"state\":{}}}", made(at), quoted(if *full { "full" } else { "empty" })),
+            WaitFor::Notifier { made: at } => format!("{{\"notifier\":{}}}", made(at)),
+            WaitFor::Lock { made: at } => format!("{{\"lock\":{}}}", made(at)),
+            WaitFor::Timeout { ns } => format!("{{\"timeout_ms\":{}}}", ms(*ns)),
+        };
+        let _ = write!(out, ",\"for\":{what}}}");
+    }
+    out.push(']');
+    if end.waits.len() > CHANNELS_MAX {
+        let _ = write!(out, ",\"waits_more\":{}", end.waits.len() - CHANNELS_MAX);
     }
 }
 

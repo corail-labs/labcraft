@@ -42,6 +42,8 @@ pub enum Value {
     Function(ConstId),
     /// What a library made, for an opaque type.
     Handle(Handle),
+    /// A `queue<T>` or a `notifier<T>` (spec 8.3): its number in the table of the run that its type names.
+    Channel(Channel),
     /// The `length` of `array.slice` with no wire, which reaches the end of the array: no other value is ever this.
     ToTheEnd,
 }
@@ -182,6 +184,29 @@ impl Handle {
     }
 }
 
+/// A queue or a notifier (spec 8.3): its number in the table of its kind, from 1. [`Channel::INVALID`] is the default of
+/// a `queue<T>` and a `notifier<T>` (spec 7.2), and what `queue.new` gives when it fails.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Channel(pub u64);
+
+impl Channel {
+    pub const INVALID: Channel = Channel(0);
+
+    pub fn is_valid(self) -> bool {
+        self != Channel::INVALID
+    }
+
+    /// The channel at this index of its table.
+    pub fn of_index(index: usize) -> Channel {
+        Channel(u64::try_from(index).unwrap_or(u64::MAX).saturating_add(1))
+    }
+
+    /// Its index in its table; none for an invalid one.
+    pub fn index(self) -> Option<usize> {
+        usize::try_from(self.0).ok()?.checked_sub(1)
+    }
+}
+
 /// An error (spec 7.1).
 #[derive(Clone, Debug, PartialEq)]
 pub struct ErrorData {
@@ -254,7 +279,7 @@ pub fn logical_size(value: &Value) -> u64 {
         Value::I32(_) | Value::U32(_) | Value::F32(_) => 4,
         Value::I64(_) | Value::U64(_) | Value::F64(_) | Value::Duration(_) | Value::C64(..) => 8,
         Value::C128(..) | Value::Timestamp(_) => 16,
-        Value::Function(_) | Value::Handle(_) => 8,
+        Value::Function(_) | Value::Handle(_) | Value::Channel(_) => 8,
         Value::ToTheEnd => 4,
         Value::String(text) => return text_cost(text.len()),
         Value::Bytes(bytes) => return text_cost(bytes.len()),

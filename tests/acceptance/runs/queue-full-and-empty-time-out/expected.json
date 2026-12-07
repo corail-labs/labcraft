@@ -1,0 +1,147 @@
+{
+  "how": "Scenario 5, point 1 (acceptance-0.7.0.md). At 0 ms `empty` and `full` are made (spec 8.3, A.5); `e2` puts 1 V into `full`, which has room for one, so `full` is full. `got` reads `empty`, which is empty: it waits for a value, at most its 500 ms; `put` puts 2 V into `full`, full: it waits for room, at most its 300 ms (spec 8.3, `queue.enqueue` and `queue.dequeue`). Nothing else runs, so at 300 ms `put` fails with `queue.timeout`, the value not put, and at 500 ms `got` fails with `queue.timeout`, its value the default of `f64[V]`, `0.0 V` (spec 7.2, 8.3; commands.md 5 writes it `\"0.0 V\"`). Each error is made at its node in the top-level function, so `origin` names it with its line (12 for `got`, 13 for `put`, counted on the file) and `callers` is `[]` (commands.md 5); its `code` is 0, as no original code exists (spec 7.1); its message is written by the runtime and not asserted. `errors.merge(put, read)` makes the first, `put`, the main error and puts `read` into its `others` (spec 7.4), so the status is `error` and `error` repeats `err` (spec 8.2, commands.md 7). The run ends at 500 ms. Neither queue is closed: `queues` lists both as open (commands.md 7), `empty` with 0 values and `full` with its 1 V, each by its node, the first output of its line (commands.md 8), and the span of its statement (cli.md 4.2: exclusive end, columns counted on the file). `open` is in the order the queues were made (commands.md 7): both at 0 ms, `empty` first in the global order (spec 8). A queue is no resource (spec 8.1), so `resources` is empty. The check finds nothing: every `err` is wired (spec 7.5), the dequeue has a `timeout:` (no `LC4108`), and a queue gives no `LC4102` (spec 8.1).",
+  "status": "error",
+  "outputs": [
+    {
+      "name": "put",
+      "type": "error",
+      "value": {
+        "category": "queue.timeout",
+        "code": 0,
+        "origin": {
+          "function": "timeouts",
+          "node": "put",
+          "file": "tests/acceptance/runs/queue-full-and-empty-time-out/timeouts.lcf",
+          "line": 13,
+          "callers": []
+        },
+        "others": []
+      }
+    },
+    {
+      "name": "got",
+      "type": "f64[V]",
+      "value": "0.0 V"
+    },
+    {
+      "name": "read",
+      "type": "error",
+      "value": {
+        "category": "queue.timeout",
+        "code": 0,
+        "origin": {
+          "function": "timeouts",
+          "node": "got",
+          "file": "tests/acceptance/runs/queue-full-and-empty-time-out/timeouts.lcf",
+          "line": 12,
+          "callers": []
+        },
+        "others": []
+      }
+    },
+    {
+      "name": "err",
+      "type": "error",
+      "value": {
+        "category": "queue.timeout",
+        "code": 0,
+        "origin": {
+          "function": "timeouts",
+          "node": "put",
+          "file": "tests/acceptance/runs/queue-full-and-empty-time-out/timeouts.lcf",
+          "line": 13,
+          "callers": []
+        },
+        "others": [
+          {
+            "category": "queue.timeout",
+            "code": 0,
+            "origin": {
+              "function": "timeouts",
+              "node": "got",
+              "file": "tests/acceptance/runs/queue-full-and-empty-time-out/timeouts.lcf",
+              "line": 12,
+              "callers": []
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "error": {
+    "category": "queue.timeout",
+    "code": 0,
+    "origin": {
+      "function": "timeouts",
+      "node": "put",
+      "file": "tests/acceptance/runs/queue-full-and-empty-time-out/timeouts.lcf",
+      "line": 13,
+      "callers": []
+    },
+    "others": [
+      {
+        "category": "queue.timeout",
+        "code": 0,
+        "origin": {
+          "function": "timeouts",
+          "node": "got",
+          "file": "tests/acceptance/runs/queue-full-and-empty-time-out/timeouts.lcf",
+          "line": 12,
+          "callers": []
+        }
+      }
+    ]
+  },
+  "clock": {
+    "simulated_ms": 500.0
+  },
+  "resources": {
+    "opened": 0,
+    "open": [],
+    "leaked": []
+  },
+  "queues": {
+    "made": 2,
+    "open": [
+      {
+        "function": "timeouts",
+        "node": "empty",
+        "file": "tests/acceptance/runs/queue-full-and-empty-time-out/timeouts.lcf",
+        "span": {
+          "start": {
+            "line": 9,
+            "column": 5
+          },
+          "end": {
+            "line": 9,
+            "column": 47
+          }
+        },
+        "items": 0
+      },
+      {
+        "function": "timeouts",
+        "node": "full",
+        "file": "tests/acceptance/runs/queue-full-and-empty-time-out/timeouts.lcf",
+        "span": {
+          "start": {
+            "line": 10,
+            "column": 5
+          },
+          "end": {
+            "line": 10,
+            "column": 46
+          }
+        },
+        "items": 1
+      }
+    ]
+  },
+  "check": {
+    "summary": {
+      "errors": 0,
+      "warnings": 0
+    },
+    "diagnostics": []
+  }
+}

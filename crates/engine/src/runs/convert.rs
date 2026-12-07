@@ -79,7 +79,7 @@ impl Converter<'_> {
             }
             seen.push(ty);
             match self.types.ty(ty) {
-                Ty::Named { .. } | Ty::Function { .. } | Ty::Queue(_) | Ty::Ref(_) => return true,
+                Ty::Named { .. } | Ty::Function { .. } | Ty::Queue(_) | Ty::Notifier(_) | Ty::Ref(_) => return true,
                 Ty::Array { element, .. } | Ty::Waveform(element) => pending.push(*element),
                 Ty::Struct(fields) => pending.extend(fields.iter().map(|(_, ty)| *ty)),
                 Ty::Enum(variants) => pending.extend(variants.iter().flat_map(|variant| variant.values.iter().copied())),
@@ -248,8 +248,8 @@ impl Converter<'_> {
                 Ok(Value::Variant(Arc::new(VariantValue { index, values: values.into_boxed_slice() })))
             }
             Ty::Error | Ty::Variable(_) => Err(not_read(format!("the type of this value is not settled, so {} cannot convert to it", shown(json)))),
-            Ty::Named { .. } | Ty::Function { .. } | Ty::Queue(_) | Ty::Ref(_) => {
-                Err(problem("LC8107", "its type holds an opaque type or a function reference, which no argument can give"))
+            Ty::Named { .. } | Ty::Function { .. } | Ty::Queue(_) | Ty::Notifier(_) | Ty::Ref(_) => {
+                Err(problem("LC8107", "its type holds an opaque type, a function reference, a queue or a notifier, which no argument can give"))
             }
         }
     }

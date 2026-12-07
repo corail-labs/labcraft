@@ -1,0 +1,11 @@
+labcraft 1
+
+use queue
+
+/// A queue of capacity 0, which `queue.new` refuses, then each function of `queue` on what it gave.
+fn invalid() -> (made: error, put: error, got: f64, read: error, closed: error) {
+    q, made = queue.new<f64>(capacity: 0)
+    closed = queue.close(q)
+    got, read = queue.dequeue(q, timeout: 1 s)
+    put = queue.enqueue(q, 1.0)
+}

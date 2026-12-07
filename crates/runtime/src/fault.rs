@@ -25,6 +25,8 @@ pub enum FaultCode {
     Clock,
     /// `LC8009`: the bytes of the values the nodes made, in all, pass the limit of the run (`--max-made`).
     Made,
+    /// `LC8010`: a deadlock in deterministic mode (spec 8.3): tasks wait on a queue or a notifier, and nothing can wake them.
+    Deadlock,
 }
 
 impl FaultCode {
@@ -39,6 +41,7 @@ impl FaultCode {
             FaultCode::Clock => "LC8007",
             FaultCode::OutOfRange => "LC8008",
             FaultCode::Made => "LC8009",
+            FaultCode::Deadlock => "LC8010",
         }
     }
 }

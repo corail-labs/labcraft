@@ -1,0 +1,611 @@
+//! The queues and the notifiers of a run (spec 8.3, A.5; `docs/architecture.md` 14.2). Each is an entry of a table of the
+//! run, by the number its handle carries. A call that cannot go on waits in the table, as a call waits for a lock
+//! (`locks.rs`): a task that is neither ready nor asleep, which what frees it makes ready at the time of the run, in the
+//! global order. A timeout is a sleeper of its own heap: the first of the two that comes takes the task out of the other, so
+//! that it never runs twice. Nothing here depends on a thread (D-22).
+
+use std::cmp::Reverse;
+use std::collections::{BinaryHeap, VecDeque};
+use std::rc::Rc;
+
+use labcraft_ir::{FunctionId, Skip, Static};
+use labcraft_types::{Name, TyId};
+
+use super::locks::LockWaiter;
+use super::{FrameId, Halt, Machine, Ready, State, Task, TaskId, memory_fault};
+use crate::fault::{Fault, FaultCode};
+use crate::primitives::{Call, outputs_on_error};
+use crate::run::position::{Pos, compare};
+use crate::run::{MadeAt, OpenQueue, WaitAt, WaitFor};
+use crate::value::{Channel, Value};
+
+/// What a queue counts in the memory of the run, besides what it holds (spec 8.3, *proposed*): its capacity reserves nothing.
+pub(in crate::run) const QUEUE_COST: u64 = 256;
+
+/// The most waits that the message of `LC8010` names (cli.md, *proposed*); `waits` of the report names them all.
+const NAMED_WAITS: usize = 16;
+
+const TIMEOUT: &str = "queue.timeout";
+const CLOSED: &str = "queue.closed";
+const FULL: &str = "this queue stayed full until the timeout of this call";
+const EMPTY: &str = "this queue stayed empty until the timeout of this call";
+const DRAINED: &str = "this queue is closed, and every value it held was taken";
+
+pub(in crate::run) struct QueueEntry {
+    capacity: usize,
+    values: VecDeque<Value>,
+    closed: bool,
+    /// The calls of `queue.dequeue` that wait for a value: never while it holds one.
+    readers: BinaryHeap<LockWaiter>,
+    /// The calls of `queue.enqueue` that wait for room: never while it has some.
+    writers: BinaryHeap<LockWaiter>,
+    made: MadeAt,
+}
+
+pub(in crate::run) struct NotifierEntry {
+    value: Value,
+    /// How many `notifier.send` it received.
+    sends: u64,
+    /// The calls of `notifier.wait` that wait for its next send.
+    waiters: Vec<TaskId>,
+    made: MadeAt,
+}
+
+/// What a `notifier.wait` node remembers in the frame of its call (spec 8.3): by its node and the iterations of the
+/// `for parallel` around it, the notifier it last read and how many sends of it it had seen.
+pub(in crate::run) type SeenKey = (Name, Rc<[u64]>);
+
+/// What a waiting call waits on.
+pub(in crate::run) enum On {
+    /// `queue.enqueue`, with the value it puts once there is room.
+    Enqueue {
+        queue: usize,
+        value: Value,
+    },
+    Dequeue {
+        queue: usize,
+    },
+    /// `notifier.wait`, with what its node remembers, in that frame.
+    Wait {
+        notifier: usize,
+        frame: FrameId,
+        key: SeenKey,
+    },
+}
+
+impl On {
+    fn queue(&self) -> Option<usize> {
+        match self {
+            On::Enqueue { queue, .. } | On::Dequeue { queue } => Some(*queue),
+            On::Wait { .. } => None,
+        }
+    }
+
+    fn writes(&self) -> bool {
+        matches!(self, On::Enqueue { .. })
+    }
+}
+
+pub(in crate::run) struct ChannelWait<'p> {
+    on: On,
+    /// The number of its timeout among the timeouts, when it has one.
+    sleeper: Option<u64>,
+    skip: &'p Skip,
+    output_types: Vec<TyId>,
+    /// Its outputs, once a send, a value, room, a close or its timeout gave them; a fault when the memory of the run
+    /// refused what freed it, which it raises as it resumes.
+    given: Option<Result<Vec<Value>, Fault>>,
+}
+
+/// How a call ends at once, or whether it waits.
+enum Now {
+    Done(Vec<Value>),
+    /// It fails with an error of this category; `notifier.wait` gives the value its notifier holds.
+    Fail(&'static str, String, Option<Value>),
+    Wait(On, Option<i64>),
+}
+
+/// A task that waits, where it is in the global order.
+struct Waiting {
+    pos: Pos,
+    instance: usize,
+    node: u32,
+    at: WaitAt,
+}
+
+impl<'p> Machine<'p, '_> {
+    /// A primitive of `queue` or `notifier` (spec A.5), which can change another task: an operation of the scheduler, as
+    /// taking a lock is. `Ok(Some)` is a fault already located.
+    pub(in crate::run) fn channel_call(
+        &mut self,
+        (instance, node, pos): (usize, u32, Pos),
+        queue: bool,
+        name: &str,
+        call: &Call<'p>,
+        skip: &'p Skip,
+    ) -> Result<Option<Halt>, Fault> {
+        let inputs = &call.inputs;
+        let now = if queue { self.queue_call(instance, node, name, inputs)? } else { self.notifier_call(instance, node, name, call)? };
+        let outputs = match now {
+            Now::Done(outputs) => outputs,
+            Now::Fail(category, message, value) => {
+                let error = self.error_at(instance, node, category, 0, message);
+                self.failed(skip, inputs, &call.output_types, error, value)?
+            }
+            Now::Wait(on, timeout) => {
+                let wait = ChannelWait { on, sleeper: None, skip, output_types: call.output_types.clone(), given: None };
+                self.wait_on(instance, node, pos, wait, timeout)?;
+                return Ok(None);
+            }
+        };
+        Ok(self.finish(instance, node, outputs, false).err())
+    }
+
+    fn queue_call(&mut self, instance: usize, node: u32, name: &str, inputs: &[Value]) -> Result<Now, Fault> {
+        if name == "new" {
+            let Some(Value::I32(capacity)) = inputs.first() else { return Err(Fault::bug("`queue.new` without its capacity")) };
+            if *capacity < 1 {
+                let message = format!("the capacity of a queue is from 1 to 2147483647, and this one is {capacity}");
+                return Ok(Now::Fail("queue.invalid_capacity", message, None));
+            }
+            if !self.memory.charge(QUEUE_COST) {
+                return Err(memory_fault("this queue", QUEUE_COST));
+            }
+            let made = self.made_at(instance, node);
+            let capacity = usize::try_from(*capacity).unwrap_or(usize::MAX);
+            let entry = QueueEntry { capacity, values: VecDeque::new(), closed: false, readers: BinaryHeap::new(), writers: BinaryHeap::new(), made };
+            self.queues.push(entry);
+            return Ok(Now::Done(vec![Value::Channel(Channel::of_index(self.queues.len().saturating_sub(1))), Value::NONE]));
+        }
+        let index = inputs.first().and_then(index_of).filter(|index| *index < self.queues.len());
+        let Some(index) = index else {
+            // `queue.close` is `always`: an error it received goes on in preference to its own (spec 7.2).
+            if let Some(received) = received_error(inputs).filter(|_| name == "close") {
+                return Ok(Now::Done(vec![received]));
+            }
+            return Ok(Now::Fail("core.invalid_queue", "this queue is the default of a queue, which no `queue.new` made".to_owned(), None));
+        };
+        match name {
+            "enqueue" => {
+                let (Some(value), Some(timeout)) = (inputs.get(1), inputs.get(2)) else {
+                    return Err(Fault::bug("`queue.enqueue` without its inputs"));
+                };
+                let timeout = timeout_of(timeout)?;
+                let (closed, room) = self.queues.get(index).map_or((true, false), |entry| (entry.closed, entry.values.len() < entry.capacity));
+                if closed {
+                    return Ok(Now::Fail(CLOSED, "this queue is closed: nothing more goes into it".to_owned(), None));
+                }
+                // A reader that waited takes the value at this time.
+                if self.give_value(index, value) {
+                    return Ok(Now::Done(vec![Value::NONE]));
+                }
+                if room {
+                    self.put(index, value.clone())?;
+                    return Ok(Now::Done(vec![Value::NONE]));
+                }
+                if timeout.is_some_and(|ns| ns <= 0) {
+                    return Ok(Now::Fail(TIMEOUT, FULL.to_owned(), None));
+                }
+                Ok(Now::Wait(On::Enqueue { queue: index, value: value.clone() }, timeout))
+            }
+            "dequeue" => {
+                let timeout = timeout_of(inputs.get(1).ok_or_else(|| Fault::bug("`queue.dequeue` without its timeout"))?)?;
+                if let Some(value) = self.take_value(index) {
+                    return Ok(Now::Done(vec![value, Value::NONE]));
+                }
+                if self.queues.get(index).is_some_and(|entry| entry.closed) {
+                    return Ok(Now::Fail(CLOSED, DRAINED.to_owned(), None));
+                }
+                if timeout.is_some_and(|ns| ns <= 0) {
+                    return Ok(Now::Fail(TIMEOUT, EMPTY.to_owned(), None));
+                }
+                Ok(Now::Wait(On::Dequeue { queue: index }, timeout))
+            }
+            "close" => {
+                self.close(index);
+                Ok(Now::Done(vec![received_error(inputs).unwrap_or(Value::NONE)]))
+            }
+            _ => Err(Fault::bug(format!("`queue.{name}`, which the runtime does not know"))),
+        }
+    }
+
+    fn notifier_call(&mut self, instance: usize, node: u32, name: &str, call: &Call<'p>) -> Result<Now, Fault> {
+        let inputs = &call.inputs;
+        if name == "new" {
+            let value = inputs.first().cloned().ok_or_else(|| Fault::bug("`notifier.new` without its value"))?;
+            if !self.memory.hold(&value) {
+                return Err(memory_fault("this notifier", crate::value::logical_size(&value)));
+            }
+            let made = self.made_at(instance, node);
+            self.notifiers.push(NotifierEntry { value, sends: 0, waiters: Vec::new(), made });
+            return Ok(Now::Done(vec![Value::Channel(Channel::of_index(self.notifiers.len().saturating_sub(1)))]));
+        }
+        let found = inputs.first().and_then(index_of).and_then(|index| Some((index, self.notifiers.get(index)?)));
+        let Some((index, entry)) = found else {
+            if name == "latest" {
+                // It never fails: the default of its value (spec A.5).
+                let Some(Static::Default(id)) = call.statics.first() else { return Err(Fault::bug("`notifier.latest` without its default")) };
+                return Ok(Now::Done(vec![crate::convert::constant(self.env(), *id)?]));
+            }
+            return Ok(Now::Fail(
+                "core.invalid_notifier",
+                "this notifier is the default of a notifier, which no `notifier.new` made".to_owned(),
+                None,
+            ));
+        };
+        let (value, sends) = (entry.value.clone(), entry.sends);
+        match name {
+            "send" => {
+                let sent = inputs.get(1).cloned().ok_or_else(|| Fault::bug("`notifier.send` without its value"))?;
+                self.send(index, sent)?;
+                Ok(Now::Done(vec![Value::NONE]))
+            }
+            "latest" => Ok(Now::Done(vec![value])),
+            "wait" => {
+                let timeout = timeout_of(inputs.get(1).ok_or_else(|| Fault::bug("`notifier.wait` without its timeout"))?)?;
+                let (frame, key) = self.seen_key(instance, node)?;
+                let seen = self.frame(frame).and_then(|found| found.seen.get(&key)).filter(|(on, _)| *on == index).map_or(0, |(_, count)| *count);
+                // From now on, what it has seen is what the notifier holds.
+                self.remember(frame, key.clone(), index, sends);
+                if sends > seen {
+                    return Ok(Now::Done(vec![value, Value::NONE]));
+                }
+                if timeout.is_some_and(|ns| ns <= 0) {
+                    let message = "no value was sent to this notifier that this node had not seen".to_owned();
+                    return Ok(Now::Fail("notifier.timeout", message, Some(value)));
+                }
+                Ok(Now::Wait(On::Wait { notifier: index, frame, key }, timeout))
+            }
+            _ => Err(Fault::bug(format!("`notifier.{name}`, which the runtime does not know"))),
+        }
+    }
+
+    fn made_at(&self, instance: usize, node: u32) -> MadeAt {
+        let found = self.instance(instance);
+        let function = found.and_then(|found| self.frame(found.frame)).map_or(FunctionId(0), |frame| frame.function);
+        let node = found.and_then(|found| found.region.nodes.get(node as usize));
+        MadeAt { function, node: node.map(|node| node.name), origin: node.map(|node| node.origin) }
+    }
+
+    /// What a `notifier.wait` node remembers its reads by: its frame, its node and the iterations of the `for parallel`
+    /// around it, in its function.
+    fn seen_key(&self, instance: usize, node: u32) -> Result<(FrameId, SeenKey), Fault> {
+        let found = self.instance(instance).ok_or_else(|| Fault::bug("a node of a region that has ended"))?;
+        let name = found.region.nodes.get(node as usize).map(|node| node.name).ok_or_else(|| Fault::bug("no such node"))?;
+        let function = self.frame(found.frame).map(|frame| frame.function);
+        let mut parallel = Vec::new();
+        let mut at = found.loops.as_ref();
+        while let Some(link) = at.filter(|link| Some(link.function) == function) {
+            if link.parallel {
+                parallel.push(link.iteration);
+            }
+            at = link.parent.as_ref();
+        }
+        parallel.reverse();
+        Ok((found.frame, (name, Rc::from(parallel))))
+    }
+
+    fn remember(&mut self, frame: FrameId, key: SeenKey, notifier: usize, sends: u64) {
+        if let Some(found) = self.frames.get_mut(frame).and_then(Option::as_mut) {
+            found.seen.insert(key, (notifier, sends));
+        }
+    }
+
+    /// A value that goes into a queue counts in the memory of the run until it leaves it.
+    fn put(&mut self, index: usize, value: Value) -> Result<(), Fault> {
+        if !self.memory.hold(&value) {
+            return Err(memory_fault("this queue", crate::value::logical_size(&value)));
+        }
+        if let Some(entry) = self.queues.get_mut(index) {
+            entry.values.push_back(value);
+        }
+        Ok(())
+    }
+
+    /// The first value of a queue, if it holds one; the writer that has waited the longest then puts its own.
+    fn take_value(&mut self, index: usize) -> Option<Value> {
+        let value = self.queues.get_mut(index)?.values.pop_front()?;
+        self.memory.release(&value);
+        while let Some(writer) = self.queues.get_mut(index).and_then(|entry| entry.writers.pop()) {
+            let Some(On::Enqueue { value: waiting, .. }) = self.wait_of(writer.task).map(|wait| &wait.on) else { continue };
+            // The room is there: the value goes in, unless the memory of the run refuses it, which the writer raises.
+            let given = self.put(index, waiting.clone()).map(|()| vec![Value::NONE]);
+            self.resolve(writer.task, given);
+            break;
+        }
+        Some(value)
+    }
+
+    /// A value for the reader of a queue that has waited the longest, if one waits.
+    fn give_value(&mut self, index: usize, value: &Value) -> bool {
+        while let Some(reader) = self.queues.get_mut(index).and_then(|entry| entry.readers.pop()) {
+            if self.wait_of(reader.task).is_some_and(|wait| wait.given.is_none()) {
+                self.resolve(reader.task, Ok(vec![value.clone(), Value::NONE]));
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Nothing more comes (spec 8.3): every writer that waits fails with `queue.closed`, and so does every reader, since a
+    /// reader waits only on an empty queue. Closing a closed queue does nothing.
+    fn close(&mut self, index: usize) {
+        let Some(entry) = self.queues.get_mut(index).filter(|entry| !entry.closed) else { return };
+        entry.closed = true;
+        let mut waiting: Vec<LockWaiter> = std::mem::take(&mut entry.writers).into_vec();
+        waiting.extend(std::mem::take(&mut entry.readers).into_vec());
+        waiting.sort_by(|a, b| b.cmp(a));
+        for waiter in waiting {
+            let writes = self.wait_of(waiter.task).is_some_and(|wait| wait.on.writes());
+            let message = if writes { "this queue was closed while this call waited for room" } else { DRAINED };
+            self.fail_waiter(waiter.task, CLOSED, message.to_owned(), None);
+        }
+    }
+
+    /// A new value, which every `notifier.wait` that waits on it receives (spec 8.3).
+    fn send(&mut self, index: usize, value: Value) -> Result<(), Fault> {
+        if !self.memory.hold(&value) {
+            return Err(memory_fault("this notifier", crate::value::logical_size(&value)));
+        }
+        let Some(entry) = self.notifiers.get_mut(index) else { return Err(Fault::bug("a notifier that its table does not hold")) };
+        let old = std::mem::replace(&mut entry.value, value.clone());
+        entry.sends = entry.sends.saturating_add(1);
+        let sends = entry.sends;
+        let waiters = std::mem::take(&mut entry.waiters);
+        self.memory.release(&old);
+        for task in waiters {
+            if let Some(On::Wait { frame, key, .. }) = self.wait_of(task).map(|wait| &wait.on) {
+                let (frame, key) = (*frame, key.clone());
+                self.remember(frame, key, index, sends);
+            }
+            self.resolve(task, Ok(vec![value.clone(), Value::NONE]));
+        }
+        Ok(())
+    }
+
+    /// A call that waits in its table, and among the timeouts until its own when it has one: a timeout past the end of the
+    /// clock is `LC8007`, as for `time.wait`.
+    fn wait_on(&mut self, instance: usize, node: u32, pos: Pos, mut wait: ChannelWait<'p>, timeout: Option<i64>) -> Result<(), Fault> {
+        let wake = timeout.map(|ns| self.wake_at(ns)).transpose()?;
+        if wake.is_some() {
+            self.seq = self.seq.wrapping_add(1);
+            wait.sleeper = Some(self.seq);
+        }
+        let (on_queue, writes, notifier) =
+            (wait.on.queue(), wait.on.writes(), if let On::Wait { notifier, .. } = wait.on { Some(notifier) } else { None });
+        let sleeper = wait.sleeper;
+        let task = self.new_task(Task { instance, node, pos: Rc::clone(&pos), state: State::Channel(Box::new(wait)) });
+        self.channel_waits += 1;
+        if let (Some(wake), Some(seq)) = (wake, sleeper) {
+            self.timeouts.push(Reverse((wake, seq, task)));
+        }
+        self.seq = self.seq.wrapping_add(1);
+        let waiter = LockWaiter { since: self.now, pos, seq: self.seq, task };
+        if let Some(entry) = on_queue.and_then(|queue| self.queues.get_mut(queue)) {
+            if writes { entry.writers.push(waiter) } else { entry.readers.push(waiter) }
+        } else if let Some(entry) = notifier.and_then(|notifier| self.notifiers.get_mut(notifier)) {
+            entry.waiters.push(task);
+        }
+        Ok(())
+    }
+
+    fn wait_of(&self, task: TaskId) -> Option<&ChannelWait<'p>> {
+        match self.task(task).map(|task| &task.state) {
+            Some(State::Channel(wait)) => Some(wait),
+            _ => None,
+        }
+    }
+
+    fn wait_mut(&mut self, task: TaskId) -> Option<&mut ChannelWait<'p>> {
+        match self.task_mut(task).map(|task| &mut task.state) {
+            Some(State::Channel(wait)) => Some(wait),
+            _ => None,
+        }
+    }
+
+    /// A waiting call that something freed: its outputs are given, and it is ready at this time, in the global order. Its
+    /// timeout no longer wakes it.
+    fn resolve(&mut self, task: TaskId, given: Result<Vec<Value>, Fault>) {
+        let Some(wait) = self.wait_mut(task).filter(|wait| wait.given.is_none()) else { return };
+        wait.given = Some(given);
+        wait.sleeper = None;
+        if let Some(pos) = self.task(task).map(|task| Rc::clone(&task.pos)) {
+            self.push_ready(pos, Ready::Resume(task));
+        }
+    }
+
+    /// A waiting call that fails with an error of `category`.
+    fn fail_waiter(&mut self, task: TaskId, category: &'static str, message: String, value: Option<Value>) {
+        let Some((instance, node)) = self.task(task).map(|task| (task.instance, task.node)) else { return };
+        let Some((skip, types)) = self.wait_of(task).map(|wait| (wait.skip, wait.output_types.clone())) else { return };
+        let error = self.error_at(instance, node, category, 0, message);
+        let given = self.failed(skip, &[], &types, error, value);
+        self.resolve(task, given);
+    }
+
+    /// The outputs of a call of `queue` or `notifier` that fails: the defaults of its outputs and the error (spec 7.2), or
+    /// for `notifier.wait` the value its notifier holds.
+    fn failed(&self, skip: &Skip, inputs: &[Value], types: &[TyId], error: Value, value: Option<Value>) -> Result<Vec<Value>, Fault> {
+        let host = crate::run::nodes::Quiet { room: self.memory.room() };
+        let mut outputs = outputs_on_error(self.env(), skip, inputs, types, Some(error), &host)?;
+        if let (Some(value), Some(first)) = (value, outputs.first_mut())
+            && types.len() == 2
+        {
+            *first = value;
+        }
+        Ok(outputs)
+    }
+
+    /// The time of the next timeout of a call that still waits: those that something freed first are dropped.
+    pub(in crate::run) fn next_timeout(&mut self) -> Option<i64> {
+        while let Some(Reverse((wake, seq, task))) = self.timeouts.peek().copied() {
+            if self.wait_of(task).is_some_and(|wait| wait.sleeper == Some(seq)) {
+                return Some(wake);
+            }
+            self.timeouts.pop();
+        }
+        None
+    }
+
+    /// The timeouts due now, once every node ready at this time has run: each call whose timeout came first leaves its
+    /// table and fails (spec 8.3), and is ready at this time. Whether one was.
+    pub(in crate::run) fn time_out(&mut self) -> bool {
+        let mut any = false;
+        while self.next_timeout().is_some_and(|wake| wake <= self.now) {
+            let Some(Reverse((_, _, task))) = self.timeouts.pop() else { break };
+            let Some(on) = self.wait_of(task).map(|wait| (wait.on.queue(), wait.on.writes())) else { continue };
+            let (category, message, value) = match on {
+                (Some(queue), writes) => {
+                    if let Some(entry) = self.queues.get_mut(queue) {
+                        let list = if writes { &mut entry.writers } else { &mut entry.readers };
+                        list.retain(|waiter| waiter.task != task);
+                    }
+                    (TIMEOUT, if writes { FULL } else { EMPTY }, None)
+                }
+                (None, _) => {
+                    let notifier = match self.wait_of(task).map(|wait| &wait.on) {
+                        Some(On::Wait { notifier, .. }) => *notifier,
+                        _ => continue,
+                    };
+                    let value = self.notifiers.get_mut(notifier).map(|entry| {
+                        entry.waiters.retain(|waiting| *waiting != task);
+                        entry.value.clone()
+                    });
+                    ("notifier.timeout", "no value was sent to this notifier before the timeout of this wait", value)
+                }
+            };
+            self.fail_waiter(task, category, message.to_owned(), value);
+            any = true;
+        }
+        any
+    }
+
+    /// A waiting call that something freed goes on with its outputs.
+    pub(in crate::run) fn channel_resume(&mut self, task: TaskId) -> Result<(), Halt> {
+        let Some(Task { instance, node, state, .. }) = self.take_task(task) else { return Ok(()) };
+        let State::Channel(wait) = state else { return Ok(()) };
+        self.channel_waits = self.channel_waits.saturating_sub(1);
+        match wait.given {
+            Some(Ok(outputs)) => self.finish(instance, node, outputs, false),
+            Some(Err(fault)) => Err(self.halt(instance, node, fault)),
+            None => Err(self.halt(instance, node, Fault::bug("a wait resumed with nothing to give"))),
+        }
+    }
+
+    /// `LC8010`: no task is ready or asleep, no setting is still to come, and tasks wait on a queue or a notifier (spec
+    /// 8.3), at the first wait in the global order. `waits` of the report names them all.
+    pub(in crate::run) fn deadlock(&mut self) -> Halt {
+        let waiting = self.waiting();
+        let named: Vec<String> = waiting.iter().take(NAMED_WAITS).map(|wait| self.wait_text(&wait.at)).collect();
+        let mut message = format!("a deadlock: every task waits, and nothing can wake them (spec 8.3): {}", named.join("; "));
+        if waiting.len() > NAMED_WAITS {
+            message.push_str(&format!("; and {} others", waiting.len() - NAMED_WAITS));
+        }
+        let fault = Fault::new(FaultCode::Deadlock, message);
+        let halt = match waiting.first() {
+            Some(first) => self.halt(first.instance, first.node, fault),
+            None => self.halt_at(None, fault),
+        };
+        self.waits = waiting.into_iter().map(|wait| wait.at).collect();
+        halt
+    }
+
+    fn wait_text(&self, wait: &WaitAt) -> String {
+        let function = |id: FunctionId| self.program.functions.get(id.0 as usize).map_or("?", |function| &*function.shown);
+        let node = |name: Option<Name>| name.map_or("?", |name| self.names.resolve(name));
+        let at = |made: &MadeAt| format!("`{}` of `{}`", node(made.node), function(made.function));
+        let what = match &wait.what {
+            WaitFor::Queue { made, full: true } => format!("waits for room in the queue {}, full", at(made)),
+            WaitFor::Queue { made, full: false } => format!("waits for a value of the queue {}, empty", at(made)),
+            WaitFor::Notifier { made } => format!("waits for a send of the notifier {}", at(made)),
+            WaitFor::Lock { made } => format!("waits for the lock of the resource opened by {}", at(made)),
+            WaitFor::Timeout { ns } => format!("sleeps {} ms more", ns / 1_000_000),
+        };
+        format!("`{}` of `{}` {what}", node(wait.node), function(wait.function))
+    }
+
+    /// Each task that waits now, in the global order (commands.md 7, `waits`).
+    pub(in crate::run) fn waits_now(&self) -> Vec<WaitAt> {
+        self.waiting().into_iter().map(|wait| wait.at).collect()
+    }
+
+    /// Each task that waits on a queue, a notifier or a lock, or sleeps in a `time.wait`, in the global order.
+    fn waiting(&self) -> Vec<Waiting> {
+        let mut found = Vec::new();
+        for (id, task) in self.tasks.iter().enumerate() {
+            let Some(task) = task else { continue };
+            let what = match &task.state {
+                State::Channel(wait) if wait.given.is_none() => match &wait.on {
+                    On::Enqueue { queue, .. } | On::Dequeue { queue } => {
+                        let Some(entry) = self.queues.get(*queue) else { continue };
+                        WaitFor::Queue { made: entry.made.clone(), full: wait.on.writes() }
+                    }
+                    On::Wait { notifier, .. } => {
+                        let Some(entry) = self.notifiers.get(*notifier) else { continue };
+                        WaitFor::Notifier { made: entry.made.clone() }
+                    }
+                },
+                State::Locking(_) => match self.lock_waited(id) {
+                    Some(made) => WaitFor::Lock { made },
+                    None => continue,
+                },
+                State::Wait => match self.sleepers.iter().find(|Reverse((_, _, sleeping))| *sleeping == id) {
+                    Some(Reverse((wake, _, _))) => WaitFor::Timeout { ns: wake.saturating_sub(self.now) },
+                    None => continue,
+                },
+                _ => continue,
+            };
+            let Some(instance) = self.instance(task.instance) else { continue };
+            let function = self.frame(instance.frame).map_or(FunctionId(0), |frame| frame.function);
+            let node = instance.region.nodes.get(task.node as usize).map(|node| node.name);
+            let at = WaitAt { function, node, loops: super::loops_of(instance.loops.as_ref()), what };
+            found.push(Waiting { pos: Rc::clone(&task.pos), instance: task.instance, node: task.node, at });
+        }
+        found.sort_by(|a, b| compare(&a.pos, &b.pos));
+        found
+    }
+
+    /// The queues never closed, in the order they were made, with how many values each still holds.
+    pub(in crate::run) fn open_queues(&self) -> Vec<OpenQueue> {
+        self.queues
+            .iter()
+            .filter(|entry| !entry.closed)
+            .map(|entry| OpenQueue { made: entry.made.clone(), items: u64::try_from(entry.values.len()).unwrap_or(u64::MAX) })
+            .collect()
+    }
+
+    /// The tables go with the run: what they held is given back to its memory.
+    pub(in crate::run) fn release_channels(&mut self) {
+        for entry in std::mem::take(&mut self.queues) {
+            for value in &entry.values {
+                self.memory.release(value);
+            }
+            self.memory.refund(QUEUE_COST);
+        }
+        for entry in std::mem::take(&mut self.notifiers) {
+            self.memory.release(&entry.value);
+        }
+    }
+}
+
+/// The index in its table of what a handle designates; none for an invalid handle.
+fn index_of(handle: &Value) -> Option<usize> {
+    match handle {
+        Value::Channel(channel) => channel.index(),
+        _ => None,
+    }
+}
+
+/// The error a call of an `always` primitive received on its `err`, its last input.
+fn received_error(inputs: &[Value]) -> Option<Value> {
+    inputs.last().filter(|value| value.as_error().is_some()).cloned()
+}
+
+/// A `timeout:` in nanoseconds; none when it was left unwired, which waits without bound (spec A.5).
+fn timeout_of(value: &Value) -> Result<Option<i64>, Fault> {
+    match value {
+        Value::Duration(ns) => Ok(Some(*ns)),
+        Value::ToTheEnd => Ok(None),
+        _ => Err(Fault::bug("a timeout that is no duration")),
+    }
+}

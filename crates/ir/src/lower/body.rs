@@ -822,9 +822,16 @@ impl<'f> Walk<'_, '_, 'f> {
         let output_names: Vec<Name> = signature.outputs.unwrap_or(&[]).iter().map(|output| self.lowering.names.intern(output)).collect();
         // The types of its outputs are what its line binds, which `check` resolved.
         let output_tys = self.call_output_tys(statement);
+        // What `notifier.latest` gives on an invalid notifier: the default of its value (spec A.5).
+        if library == PrimitiveLibrary::Notifier
+            && text == "latest"
+            && let Some(ty) = output_tys.first()
+        {
+            statics.push(Static::Default(self.lowering.default_of(*ty, self.file)?));
+        }
         let skip = if output_tys.len() == output_names.len() {
             let input_tys: Vec<TyId> = inputs.iter().map(|input| input.ty).collect();
-            self.lowering.on_error(self.file, &input_names, &input_tys, variadic, &output_names, &output_tys, false)?
+            self.lowering.on_error(self.file, &input_names, &input_tys, variadic, &output_names, &output_tys, signature.always())?
         } else {
             Skip::Never
         };
@@ -852,6 +859,8 @@ impl<'f> Walk<'_, '_, 'f> {
                 _ => return Err(self.bug("a default of zero for what is not a number")),
             },
             PrimitiveDefault::ToTheEnd => (self.lowering.number(NumberKind::I32, self.file)?, ConstValue::ToTheEnd),
+            // A `timeout:` left unwired, which waits without bound (spec A.5): no value of a `duration` says it.
+            PrimitiveDefault::NoBound => (self.lowering.plain(Ty::Duration, self.file)?, ConstValue::ToTheEnd),
         };
         let constant = self.lowering.intern(ty, value);
         Ok(Use { source: Source::Const(constant), fields: Vec::new(), convert: None, ty, origin })

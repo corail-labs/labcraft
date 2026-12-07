@@ -177,6 +177,7 @@ enum Key {
     Function(FunctionId),
     Primitive(PrimitiveLibrary, Name),
     InvalidHandle,
+    InvalidChannel,
     Timestamp(i64),
     InvalidFunction(Vec<ConstId>),
     ToTheEnd,
@@ -199,6 +200,7 @@ fn key_of(value: &ConstValue) -> Key {
         ConstValue::Function(function) => Key::Function(*function),
         ConstValue::Primitive { library, name, .. } => Key::Primitive(*library, *name),
         ConstValue::InvalidHandle => Key::InvalidHandle,
+        ConstValue::InvalidChannel => Key::InvalidChannel,
         ConstValue::Timestamp(ns) => Key::Timestamp(*ns),
         ConstValue::InvalidFunction { defaults } => Key::InvalidFunction(defaults.clone()),
         ConstValue::ToTheEnd => Key::ToTheEnd,
@@ -573,7 +575,7 @@ impl<'c> Lowering<'c> {
         let input_names: Vec<Name> = values.iter().map(|name| self.names.intern(name)).collect();
         let input_tys: Vec<TyId> = params.iter().map(|param| param.ty).collect();
         let output_names: Vec<Name> = signature.outputs.unwrap_or(&[]).iter().map(|output| self.names.intern(output)).collect();
-        self.on_error(file, &input_names, &input_tys, None, &output_names, &outputs, false)
+        self.on_error(file, &input_names, &input_tys, None, &output_names, &outputs, signature.always())
     }
 
     /// The default value of a type (spec 7.2). Recursion follows the type, as deep as `check` let it nest.
@@ -633,7 +635,9 @@ impl<'c> Lowering<'c> {
                 }
                 ConstValue::InvalidFunction { defaults }
             }
-            Ty::Queue(_) | Ty::Ref(_) => ConstValue::Unsettled,
+            // Q-21 (2026-12-07): an invalid handle.
+            Ty::Queue(_) | Ty::Notifier(_) => ConstValue::InvalidChannel,
+            Ty::Ref(_) => ConstValue::Unsettled,
             Ty::Error | Ty::Variable(_) | Ty::Named { .. } => return Err(self.bug(file, "the default of a type that is not known")),
         };
         Ok(self.intern(ty, value))

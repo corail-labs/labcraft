@@ -1,0 +1,100 @@
+{
+  "how": "Scenario 7, point 3 (acceptance-0.7.0.md), in real time: the program of `fault-LC8010-deadlock`. At the start `seen` waits on the notifier `stop`, which nothing sends to, and `x`, in iteration 0 of the loop `total`, waits on the queue `q`, empty, both without bound (spec 8.3, A.5). In real time a deadlock is no fault, since a gesture can still come: only the `--timeout` of the run or an abort ends it (spec 8.3; cli.md 6.6, `LC8010` is for the deterministic mode). The `timeout` of 300 ms on the real clock aborts the run (cli.md 6.2, 6.5; spec 8.2): status `aborted`, `abort.by` `timeout`, no output; the waits end at once and no native call is in progress, so the run ends when the abort comes. `abort.loops` gives where each loop was: `total` in its iteration 0, from 0 (commands.md 7). `waits` names each task that waited when the run ended, in the global order (commands.md 7; spec 8.3: the report of the abort names each wait): `seen` (the line before `total` in the canonical order, spec 5.2, 8) on the notifier made at `stop`, then `x` in iteration 0 of `total` on the queue made at `q`, empty, each named by where it was made, as an object of its `function` and `node` (commands.md 7, `waits`). No resource (spec 8.1); `q` was never closed, so `queues` lists it with no value. The abort comes at 300 ms or a little after on the real clock, the lower bound a fact; the upper bound, 1300 ms, is a generous tolerance for a machine (README, `runs/`), not derived from the documents. In real time `clock` gives `real_ms` only (commands.md 7). The check gives the warning `LC4108` of that program, on `x` (spec 8.3; cli.md 5), which does not refuse the run.",
+  "status": "aborted",
+  "mode": "real_time",
+  "outputs": [],
+  "abort": {
+    "by": "timeout",
+    "at_ms": {
+      "at_least": 300,
+      "below": 1300
+    },
+    "loops": [
+      {
+        "function": "stuck",
+        "node": "total",
+        "iteration": 0
+      }
+    ]
+  },
+  "clock": {
+    "real_ms": {
+      "at_least": 300,
+      "below": 1300
+    }
+  },
+  "resources": {
+    "opened": 0,
+    "open": [],
+    "leaked": []
+  },
+  "queues": {
+    "made": 1,
+    "open": [
+      {
+        "function": "stuck",
+        "node": "q",
+        "file": "tests/acceptance/runs/fault-LC8010-deadlock/stuck.lcf",
+        "span": {
+          "start": {
+            "line": 10,
+            "column": 5
+          },
+          "end": {
+            "line": 10,
+            "column": 40
+          }
+        },
+        "items": 0
+      }
+    ]
+  },
+  "waits": [
+    {
+      "function": "stuck",
+      "node": "seen",
+      "loops": [],
+      "for": {
+        "notifier": {
+          "function": "stuck",
+          "node": "stop"
+        }
+      }
+    },
+    {
+      "function": "stuck",
+      "node": "x",
+      "loops": [
+        {
+          "function": "stuck",
+          "node": "total",
+          "iteration": 0
+        }
+      ],
+      "for": {
+        "queue": {
+          "function": "stuck",
+          "node": "q"
+        },
+        "state": "empty"
+      }
+    }
+  ],
+  "check": {
+    "summary": {
+      "errors": 0,
+      "warnings": 1
+    },
+    "diagnostics": [
+      {
+        "code": "LC4108",
+        "severity": "warning",
+        "function": "stuck",
+        "node": {
+          "name": "x",
+          "text": "x, e2 = queue.dequeue(q, err: e)"
+        }
+      }
+    ]
+  }
+}

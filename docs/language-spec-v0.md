@@ -1336,8 +1336,8 @@ use time
 
 /// Makes `count` values in one loop and adds them up in another, through a queue.
 fn two_loops(count: i32, period: duration) -> (total: f64[V], err: error) {
-    readings = queue.new<f64[V]>(capacity: 100)
-    e1 = for i in 0..count, carry e = none {
+    readings, e0 = queue.new<f64[V]>(capacity: 100)
+    e1 = for i in 0..count, carry e = e0 {
         v = core.with_unit(i, [V])
         e2 = queue.enqueue(readings, v, timeout: 1 s, err: e)
         e3 = time.wait(period, err: e2)
@@ -3244,8 +3244,9 @@ that of a notifier also from `initial:`. A `queue<T>` that reaches a function gi
 `queue.enqueue` of an `f64[mA]` into a `queue<f64[A]>` converts as a wire does (3.3). `queue.new` fails with
 `queue.invalid_capacity` on a capacity below 1, giving an invalid handle. `queue.enqueue` and `queue.dequeue` fail with
 `queue.timeout` and `queue.closed` (8.3), `queue.dequeue` then giving the default of `T`; `notifier.wait` fails with
-`notifier.timeout`, giving the value the notifier holds. On an invalid handle (7.2), each fails with
-`core.invalid_queue` or `core.invalid_notifier`, but `notifier.latest`, which gives the default value of `T`. `queue.close` is a primitive that
+`notifier.timeout`, giving the value the notifier holds. On an invalid handle (7.2), each fails at once, whatever its
+`timeout:`, with `core.invalid_queue` or `core.invalid_notifier`, but `notifier.latest`, which gives the default value
+of `T`. `queue.close` is a primitive that
 behaves as a function marked `always` (7.2): it runs after an error on `err` and passes that error on, in preference
 to its own. A function that holds one of these calls but `queue.new`, `queue.close`, `notifier.new`, `notifier.send` and
 `notifier.latest` cannot be marked `atomic` nor be reached from one (8.1, `LC4010`).
