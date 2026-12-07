@@ -4,6 +4,18 @@ on:
   pull_request:
   push:
     branches: [main]
+  # The long run before a tag: the job `long`, alone.
+  workflow_dispatch:
+    inputs:
+      target:
+        description: The target to fuzz
+        type: choice
+        options: [edit, read, round_trip, check, diagram, simulation, run, mcp, trace]
+        default: edit
+      minutes:
+        description: Minutes of the run, from 1 to 240, each about four worker-minutes (150 gives a little under 10 worker-hours)
+        type: string
+        default: '150'
 
 permissions:
   contents: read
@@ -16,6 +28,7 @@ concurrency:
 jobs:
   # A pull request that changes only prose skips the fuzzing: the rule is in the script, the same as for `checks`.
   changes:
+    if: github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -90,4 +103,58 @@ jobs:
         with:
           name: fuzz-artifacts
           path: fuzz/artifacts
+          if-no-files-found: ignore
+
+  # The long run before a tag (fuzz/README.md), started by hand from main: one target on the four vCPUs of the runner,
+  # in the fork mode of libFuzzer, each minute four worker-minutes; the reading of the seeds counts as one worker.
+  long:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: rustup toolchain install --no-self-update
+      - name: Install the pinned nightly
+        working-directory: fuzz
+        run: rustup toolchain install --no-self-update
+      # No cache: the one of the job `fuzz` is keyed by its job, and a build from nothing fits in the margin below.
+      - name: Install cargo-fuzz
+        run: cargo install cargo-fuzz --version 0.13.2 --locked
+      - name: Build the targets and the seeds
+        working-directory: fuzz
+        run: |
+          cargo build --locked --bin deep_seeds
+          cargo fuzz build
+      # cargo fuzz would rewrite a stale lock without a word, as in the job `fuzz`.
+      - name: fuzz/Cargo.lock unchanged
+        run: git diff --exit-code fuzz/Cargo.lock
+      # At most 240 minutes of the 350 of the job: the rest builds, and lets run.sh run again alone each timeout
+      # written during the run, up to 60 s each for `edit`.
+      - name: Fuzz the target on four workers
+        env:
+          FUZZ_FORK: 4
+          TARGET: ${{ inputs.target }}
+          MINUTES: ${{ inputs.minutes }}
+        run: |
+          case "$MINUTES" in
+              '' | *[!0-9]* | 0*) echo "minutes is a whole number, from 1 to 240" >&2; exit 1 ;;
+          esac
+          if [ "$MINUTES" -gt 240 ]; then echo "minutes is a whole number, from 1 to 240" >&2; exit 1; fi
+          bash fuzz/run.sh "$TARGET" "$((MINUTES * 60))"
+      # The log says the worker-hours of the run; the artifacts, what it found.
+      - name: Keep the log and what was found
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-long-${{ inputs.target }}
+          path: |
+            fuzz/target/${{ inputs.target }}.log
+            fuzz/target/${{ inputs.target }}.*.out
+            fuzz/artifacts
           if-no-files-found: ignore
