@@ -1685,7 +1685,7 @@ IDE, the diagram takes its colors from this table.
   `ink.muted`), `node.stroke`, `frame.stroke` and `pill.stroke`; in the dark theme, `frame.fill.1..4`,
   `mark.invalid`, `ink.faint`, `pill.stroke` and `probe.fill`. They were tried on the mock-ups of
   2026-11-09, and are judged again on the canvas of M0v.
-- **Tokens of the panel (0.6.0)**, *(proposed: step 4 of 0.6.0, judged on the snapshots of the widgets)*, which only
+- **Tokens of the panel (0.6.0)**, *(judged by the owner on the snapshots of the widgets, light and dark, 2026-12-07, for 0.6.0)*, which only
   the panel paints, so no SVG of a diagram defines them: `panel.fill` (the ground of the panel), `panel.field` and
   `panel.field.stroke` (the field of a control), `panel.readout` (the field of an indicator, which has no outline, so
   that a control and an indicator are told apart), `panel.button` (a `button` at rest), `panel.text` (a value),

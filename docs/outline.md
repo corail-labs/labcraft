@@ -1,6 +1,6 @@
 # Outline of the themes after M1 — not a specification
 
-*Last updated: 2026-11-19*
+*Last updated: 2026-12-07*
 
 This page outlines what the themes after M1 hold (M4, M3, M2, M5, in the order of work), so that M1 blocks
 none of them, and what must be decided early for the themes beyond. It is not a specification and decides no rule of
@@ -48,8 +48,8 @@ Seven constraints on M1, drawn from the themes below.
 
 ### M4: real I/O
 
-*Outlined 2026-11-14, recast 2026-11-18 (owner's decision), specified 2026-11-19. State: specified for release 0.5.0 in
-[io.md](io.md); its Rust is the next work of M4.*
+*Outlined 2026-11-14, recast 2026-11-18 (owner's decision), specified 2026-11-19. State: implemented for release 0.5.0 (tag
+`v0.5.0`), as [io.md](io.md) says.*
 
 M4 does the real I/O in general, of which `visa` is the first user, rather than every transport of VISA: LabCraft is
 used for more than SCPI benches (owner's decision, 2026-11-18). It blocks nothing, and it goes on in parallel with M1.
@@ -68,7 +68,7 @@ integers). Release 0.5.0 holds TCP, UDP and serial, and a `console` for the text
 ### M3: front panel
 
 *Outlined 2026-11-14, revised 2026-11-18, specified for release 0.6.0 2026-12-03. State: the slice of 0.6.0 is
-specified (spec 10, 10.1 and 11.5; [ide.md](ide.md) 3 and 9; [commands.md](commands.md) 9.9;
+implemented (tag `v0.6.0`; spec 10, 10.1 and 11.5; [ide.md](ide.md) 3 and 9; [commands.md](commands.md) 9.9;
 [architecture.md](architecture.md) 13; [acceptance-0.6.0.md](acceptance-0.6.0.md)); the rest of the theme stays an outline.*
 
 **Goal.** An operator starts a test from a front panel: buttons, values, graphs, Stop; the front panel is edited with

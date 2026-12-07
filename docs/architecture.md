@@ -1,9 +1,9 @@
 # Architecture
 
-*Last updated: 2026-12-03. Status: implemented for M0a (sections 1 to 9), M0b (section 10) and M0v
+*Last updated: 2026-12-07. Status: implemented for M0a (sections 1 to 9), M0b (section 10) and M0v
 (section 11); M0 is tagged `v0.3.0-m0`. Section 12, M1, is implemented for 0.4.0 (tag `v0.4.0`). The real I/O of
-0.5.0 (tag `v0.5.0`) is described in [io.md](io.md) and the pages of its libraries. Section 13, the panel of 0.6.0, is
-written before its code.*
+0.5.0 (tag `v0.5.0`) is described in [io.md](io.md) and the pages of its libraries. Section 13, the panel, is
+implemented for 0.6.0 (tag `v0.6.0`).*
 
 How the Rust code is arranged. Sections 1 to 9: M0a, the crates `types`, `graph`, `format` and `check`, the app
 `labcraft-cli`, and `xtask`. Section 10: M0b, the crates `ir`, `runtime`, `engine` and `mcp`, and the native crate of

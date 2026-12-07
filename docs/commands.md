@@ -1,9 +1,10 @@
 # Commands: the catalog v0
 
-*Last updated: 2026-12-03. Status: implemented for milestone M0b (tag `v0.2.0-m0b`), in `engine`. The commands
+*Last updated: 2026-12-07. Status: implemented for milestone M0b (tag `v0.2.0-m0b`), in `engine`. The commands
 of section 6.5, implemented for M0v (tag `v0.3.0-m0`), are in `engine::view` and `engine::drawings` (`docs/architecture.md`, 10.8 and 11.5).
 The editing commands of section 9 are implemented for 0.4.0 (tag `v0.4.0`), in `edit`; what a run reports of real
-endpoints (section 7, `instruments`) for 0.5.0 (tag `v0.5.0`, [io.md](io.md) 6).*
+endpoints (section 7, `instruments`) for 0.5.0 (tag `v0.5.0`, [io.md](io.md) 6); the commands of the panel (9.9) for
+0.6.0 (tag `v0.6.0`).*
 
 Everything LabCraft does is a command (D-18, [Craft conventions](craft-ecosystem.md)): the MCP server,
 the IDE, scripts and plugins call the same ones, with the same parameters, results and errors. This
@@ -1131,9 +1132,9 @@ both files (decisions of the owner, 2026-11-24).
 
 ### 9.9 The panel (0.6.0)
 
-The commands that 0.6.0 adds for the panel ([ide.md](ide.md) 3 and 9; spec 10, 10.1 and 11.5). They are written here
-first; each joins the catalog of section 6, and the registry of `engine`, with the step that builds it
-([architecture.md](architecture.md) 13.7), and the key below joins the table of 9.7.
+The commands that 0.6.0 adds for the panel ([ide.md](ide.md) 3 and 9; spec 10, 10.1 and 11.5). Each is in the catalog
+of section 6 and the registry of `engine` since the step that built it ([architecture.md](architecture.md) 13.7), and
+the key below is in the table of 9.7.
 
 **The values of a run.** The window shows the elements of a run through `run.panel`, and sets one through
 `run.set_element` (6.4) when the user operates a control: a click and a call of an agent are the same for the run,
