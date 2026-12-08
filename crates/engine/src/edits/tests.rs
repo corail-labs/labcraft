@@ -595,6 +595,57 @@ fn the_fields_in_place_are_steps_of_history() {
     assert_eq!(text(&memory, "/p/h.lcf"), before);
 }
 
+/// `node.set_types` and `node.add` with type arguments through the session (commands.md 9.10): what the real check knows of
+/// the primitives of A.5 judges the call, and undo gives back each byte. The texts are written by hand from spec 3.5.
+#[test]
+fn the_type_arguments_of_a_call_are_steps_of_history() {
+    let (mut session, memory) = session();
+    let before = "labcraft 1
+
+use queue
+
+fn h() -> (q: queue<f64>, err: error) {
+    r, e = queue.new(capacity: 4)
+    q = r
+    err = e
+}
+";
+    memory.put("/p/h.lcf", before);
+    ok(&mut session, "node.set_types", json!({ "file": "h.lcf", "node": "r", "types": ["f64[A]"] }));
+    let typed = "labcraft 1
+
+use queue
+
+fn h() -> (q: queue<f64>, err: error) {
+    r, e = queue.new<f64[A]>(capacity: 4)
+    q = r
+    err = e
+}
+";
+    assert_eq!(text(&memory, "/p/h.lcf"), typed);
+    ok(&mut session, "node.add", json!({ "file": "h.lcf", "call": "notifier.new<bool>", "name": "stop" }));
+    assert!(
+        text(&memory, "/p/h.lcf").contains(
+            "use notifier
+"
+        ) && text(&memory, "/p/h.lcf").contains(
+            "    stop = notifier.new<bool>()
+"
+        )
+    );
+    let author = Author::User;
+    let many = refused(&mut session, &author, "node.set_types", json!({ "file": "h.lcf", "node": "r", "types": ["f64", "bool"] }));
+    assert_eq!((many.code, many.parameter.as_deref()), ("params.invalid", Some("types")));
+    let none = refused(&mut session, &author, "node.set_types", json!({ "file": "h.lcf", "node": "r", "types": null }));
+    assert_eq!((none.code, none.parameter.as_deref()), ("params.invalid", Some("types")));
+    let plain = refused(&mut session, &author, "node.add", json!({ "file": "h.lcf", "call": "time.now<f64>" }));
+    assert_eq!((plain.code, plain.parameter.as_deref()), ("params.invalid", Some("call")));
+    ok(&mut session, "history.undo", json!({}));
+    assert_eq!(text(&memory, "/p/h.lcf"), typed);
+    ok(&mut session, "history.undo", json!({}));
+    assert_eq!(text(&memory, "/p/h.lcf"), before);
+}
+
 /// Copy and paste of M1 step 4c through the session: a copy writes nothing and is no step, a paste is one step that undo
 /// reverses (commands.md 6.7). The texts are worked out by hand from commands.md 9.1, notation 2.6 and spec 5.2.
 #[test]

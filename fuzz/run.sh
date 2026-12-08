@@ -29,9 +29,9 @@ second=${2:?$usage}
 # Seconds for one input. A function whose budget of work runs out (`Checked::cut_short`) takes about 9 s under the sanitizer,
 # and an input of 64 KiB holds up to three of them; `diagram` checks its input first. `edit` checks the whole project
 # after each of its hundreds of steps: an input of 5 KB takes 2.4 s under the sanitizer on a quiet machine, up to 10
-# times more while the other targets run beside it.
+# times more while the other targets run beside it. `channels` checks a program and runs it twice.
 timeout=10
-case "$target" in check | diagram | edit | run | mcp) timeout=60 ;; esac
+case "$target" in check | diagram | edit | run | mcp | channels) timeout=60 ;; esac
 
 if [ "$second" = --replay ]; then
     file=$(realpath "${3:?$usage}")
@@ -63,9 +63,10 @@ mkdir -p "corpus/$target" "artifacts/$target"
 # New inputs go to the first folder; the others are only read, and libFuzzer walks them recursively. `edit` reads its
 # input as steps, a byte at a time, on a project built into the target, and each input of the repository takes about
 # 0.6 s: all of them took more than its 60 s in the job `fuzz`. It reads only `examples/`, for long inputs from the
-# start; with none, libFuzzer grows its inputs slowly, and 60 s stayed at 4 bytes.
+# start; with none, libFuzzer grows its inputs slowly, and 60 s stayed at 4 bytes. `channels` reads only the first bytes
+# of its input, and checks and runs a program twice for each: it reads only `examples/` too.
 folders=("corpus/$target" ../examples)
-if [ "$target" != edit ]; then folders+=(../libs ../docs/rfc ../tests/acceptance "$seeds"); fi
+case "$target" in edit | channels) ;; *) folders+=(../libs ../docs/rfc ../tests/acceptance "$seeds") ;; esac
 # Built before the clock starts, so that the time of the build does not hide a run that stopped early.
 cargo fuzz build "$target"
 

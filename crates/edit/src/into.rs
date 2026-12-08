@@ -72,6 +72,8 @@ pub(crate) fn node(
     let imported = crate::imports::imported(&before);
     let mut edit = before;
     add::node(&mut edit, judge, call, at, name, &frame, edited)?;
+    // What it calls, without the type arguments that `add::node` wrote (`queue.new<f64>`).
+    let call = crate::type_args::split(call)?.0;
     let imports_a_library = crate::imports::imported(&edit) != imported;
     let Lookup::Found(callable) = judge.callable(path, call) else {
         return Err(EditError::internal(format!("`{call}` was found once and not again")));

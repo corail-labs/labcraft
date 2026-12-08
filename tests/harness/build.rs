@@ -16,9 +16,10 @@ fn main() {
     }
     writeln!(out, "pub static PROGRAMS: &[Embedded] = &[{}];", embedded(&root, &programs)).unwrap();
 
-    // The manifests of these folders, which say what their libraries mark `always` and declare as resources.
+    // The manifests of these folders, which say what their libraries mark `always` or `atomic` and declare as resources; those
+    // of the type errors too, for a case of `atomic` (scenario 7 of 0.7.0).
     let mut manifests = Vec::new();
-    for folder in ["examples", "libs", "docs/rfc"] {
+    for folder in ["examples", "libs", "docs/rfc", "tests/acceptance/type-errors"] {
         walk_with(&root.join(folder), &mut manifests, "toml");
     }
     manifests.retain(|path| path.file_name().is_some_and(|name| name == "labcraft.toml"));

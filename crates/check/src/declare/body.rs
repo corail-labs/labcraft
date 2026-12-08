@@ -29,6 +29,7 @@ mod outlines;
 pub(super) mod sections;
 #[cfg(test)]
 mod tests;
+mod waits;
 
 /// What only passes 5 and 6 say: the programs that test the passes before them are written for what those judge.
 #[cfg(test)]
@@ -347,7 +348,7 @@ impl<'a> Pass<'a> {
         let known_libraries =
             loaded.iter().filter(|library| library.checked && !library.name.is_empty()).map(|library| library.name.as_str()).collect();
         let mut context = Context { declared, primitives, callables: HashMap::new(), facts, known_libraries };
-        self.judge_atomic(declared, &mut context);
+        let atomic = self.judge_atomic(declared, &mut context);
         let mut all = Vec::with_capacity(loaded.len());
         for (library, source) in loaded.iter().enumerate() {
             let mut resolved = Vec::with_capacity(source.files.len());
@@ -415,6 +416,7 @@ impl<'a> Pass<'a> {
             all.push(resolved);
         }
         self.judge_blocks(declared, &all);
+        self.judge_waits(&all, &atomic);
         all
     }
 
@@ -423,9 +425,10 @@ impl<'a> Pass<'a> {
     /// could not be read is `LC0105` in a library that has such a function, which it may mark, and `LC0106` elsewhere
     /// (cli.md 3; decision of the owner, 2026-11-29). A library whose `atomic` says something wrong, or whose manifest is
     /// lost where `atomic` could mark, refuses a run that reaches it (`atomic_refused`), so that no run goes on without its
-    /// `atomic` and without a word.
-    fn judge_atomic(&mut self, declared: &[DeclaredLibrary], context: &mut Context<'_, 'a>) {
+    /// `atomic` and without a word. Returns the functions that the manifests mark rightly, by library and name.
+    fn judge_atomic(&mut self, declared: &[DeclaredLibrary], context: &mut Context<'_, 'a>) -> Vec<(usize, Name)> {
         let loaded = self.loaded;
+        let mut marked = Vec::new();
         for (library, source) in loaded.iter().enumerate() {
             let Some(found) = declared.get(library) else { continue };
             if source.manifest.atomic_wrong {
@@ -437,13 +440,17 @@ impl<'a> Pass<'a> {
             let path = crate::manifest::shown(&source.shown);
             let mut said = Vec::new();
             for text in &source.manifest.atomic {
-                let function = self.names.find(&normalize(text)).and_then(|name| found.functions.get(&name));
+                let name = self.names.find(&normalize(text));
+                let function = name.and_then(|name| found.functions.get(&name));
                 let why = match function {
                     // A file that did not read has its own diagnostic, and may declare the function named here.
                     None if found.broken => continue,
                     None => "is no function of it",
                     Some(function) if function.external => "is a native function, whose library says what its calls guarantee",
-                    Some(function) if function.faulty || self.receives_a_resource(context, function) => continue,
+                    Some(function) if function.faulty || self.receives_a_resource(context, function) => {
+                        marked.extend(name.map(|name| (library, name)));
+                        continue;
+                    }
                     Some(_) => "receives no resource",
                 };
                 let message = format!(
@@ -479,6 +486,7 @@ impl<'a> Pass<'a> {
                 }
             }
         }
+        marked
     }
 
     /// Whether an input of the function is or holds a resource (spec 8.1).

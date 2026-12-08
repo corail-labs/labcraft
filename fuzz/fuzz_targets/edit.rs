@@ -49,12 +49,20 @@ const CALLS: &[&str] = &[
     "ui.set",
     "nothing.here",
     "core",
+    // With type arguments (commands.md 9.10): right, too many, for a function that takes none, and not closed.
+    "queue.new<f64[A]>",
+    "notifier.new<Verdict>",
+    "queue.new<f64, bool>",
+    "core.add<f64>",
+    "queue.new<f64",
 ];
 const CONSTANTS: &[&str] = &["1", "240 V", "\"MEAS?\"", "Verdict.Pass", "[1, 2]", "x", "?", "1 +", ""];
 const MADE_UP: &[&str] = &["nothing", "x", "y", "_", "?", "", "a.b.c", "element"];
 const KINDS: &[&str] = &["numeric", "button", "switch", "led", "chart", "graph", "dropdown", "error", "text_box", "dial", ""];
 const DIRECTIONS: &[&str] = &["control", "indicator", "both"];
 const ARGUMENTS: &[&str] = &["default", "label", "mode", "format", "history", "nothing", ""];
+/// Type arguments of `node.set_types` (commands.md 9.10): some read, some do not, one names a library.
+const TYPE_ARGUMENTS: &[&str] = &["f64[A]", "bool", "Verdict", "visa.Session", "[i32]", "f64[", "element bool", ""];
 /// Types of a terminal: of an element parameter (spec 10.1), of a value, and some that are no type.
 const TYPES: &[&str] = &["element bool", "element f64[V]", "element Verdict", "bool", "f64[V]", "element", "element ", "element element bool", ""];
 const ARGUMENT_VALUES: &[&str] = &["held", "pressed", "\"Go\"", "\".3\"", "500", "0.5 V", "true", "[1, 2]", "?", "1)", "a, b: 2", ""];
@@ -152,7 +160,7 @@ fn input_of(input: &mut Input<'_>, names: &[String]) -> String {
 fn edit(input: &mut Input<'_>, memory: &Memory) -> (&'static str, Json) {
     let file = input.pick(FILES);
     let names = names_of(memory, file);
-    let (id, mut params) = match input.byte() % 7 {
+    let (id, mut params) = match input.byte() % 8 {
         0 => {
             let mut params = json!({ "file": file, "call": input.pick(CALLS) });
             if input.flag() {
@@ -171,10 +179,15 @@ fn edit(input: &mut Input<'_>, memory: &Memory) -> (&'static str, Json) {
         }
         4 => ("constant.add", json!({ "file": file, "value": input.pick(CONSTANTS) })),
         5 => element(input, file, &names),
+        6 => {
+            let types: Vec<&str> = (0..input.byte() % 3).map(|_| input.pick(TYPE_ARGUMENTS)).collect();
+            ("node.set_types", json!({ "file": file, "node": name(input, &names), "types": types }))
+        }
         _ => panel(input, file, &names),
     };
     // `name` only where the command takes it, so that the others reach the edit code.
-    let takes_no_name = id.starts_with("input.") || id.starts_with("signature.") || (id.starts_with("panel.") && id != "panel.add");
+    let takes_no_name =
+        id.starts_with("input.") || id.starts_with("signature.") || id == "node.set_types" || (id.starts_with("panel.") && id != "panel.add");
     if input.byte() % 4 == 0 && !takes_no_name {
         params["name"] = json!(name(input, &names));
     }

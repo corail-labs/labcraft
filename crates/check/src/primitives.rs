@@ -302,6 +302,12 @@ impl Primitive {
     pub fn always(&self) -> bool {
         self.library == PrimitiveLibrary::Queue && self.name == "close"
     }
+
+    /// It waits for another loop (spec 8.1, `LC4010`): `queue.enqueue`, `queue.dequeue` and `notifier.wait`. `queue.new`,
+    /// `queue.close`, `notifier.new`, `notifier.send` and `notifier.latest` do not.
+    pub fn waits(&self) -> bool {
+        matches!((self.library, self.name), (PrimitiveLibrary::Queue, "enqueue" | "dequeue") | (PrimitiveLibrary::Notifier, "wait"))
+    }
 }
 
 /// The primitive of this library and this name, as [`crate::Meaning::Primitive`] names it once resolved.

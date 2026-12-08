@@ -576,7 +576,7 @@ fn places(related: &Value) -> Value {
 fn the_programs_of_scenario_2_give_their_one_diagnostic() {
     let root = repository().join("tests/acceptance/type-errors");
     let cases: Vec<PathBuf> = fs::read_dir(&root).unwrap().map(|entry| entry.unwrap().path()).filter(|path| path.is_dir()).collect();
-    assert_eq!(cases.len(), 23);
+    assert_eq!(cases.len(), 24);
     for case in cases {
         let name = case.file_name().unwrap().to_str().unwrap().to_owned();
         let expected: Value = serde_json::from_slice(&fs::read(case.join("expected.json")).unwrap()).unwrap();
@@ -605,9 +605,12 @@ fn the_programs_of_scenario_2_give_their_one_diagnostic() {
 /// The cases of scenario 6 of 0.7.0, a `for` that stops early: `LC4004` and the carry trap `LC4107`, in a `for` and a `loop`.
 const LOOPS_0_7_0: [&str; 3] = ["carry-trap-in-a-for", "carry-trap-in-a-loop", "until-in-a-for-parallel"];
 
+/// The cases of scenario 7 of 0.7.0, the promise of `atomic`: `LC4010`.
+const ATOMIC_0_7_0: [&str; 1] = ["atomic-waits-for-another-loop"];
+
 /// "Each code marked `S2` in `docs/cli.md` has one case" (`tests/acceptance/README.md`); the other cases are those of the kinds
 /// of the panel, one per code too, those of the element parameters, several for one code (scenario 5 of 0.6.0), and those of
-/// scenario 6 of 0.7.0.
+/// scenarios 6 and 7 of 0.7.0.
 #[test]
 fn each_code_marked_s2_has_one_case() {
     let root = repository();
@@ -622,11 +625,12 @@ fn each_code_marked_s2_has_one_case() {
             let code = expected["diagnostics"][0]["code"].as_str().unwrap().to_owned();
             let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
             // Those of the element parameters (0.6.0), of the queues and notifiers (scenario 5 of 0.7.0) and of the loops
-            // (scenario 6 of 0.7.0), which are not of scenario 2.
+            // (scenario 6 of 0.7.0) and of `atomic` (scenario 7 of 0.7.0), which are not of scenario 2.
             if name.starts_with("an-element-")
                 || name == "a-function-with-an-element-parameter-as-a-value"
                 || name.starts_with("queue-")
                 || LOOPS_0_7_0.contains(&name.as_str())
+                || ATOMIC_0_7_0.contains(&name.as_str())
             {
                 continue;
             }
