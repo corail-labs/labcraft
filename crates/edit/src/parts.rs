@@ -1,6 +1,6 @@
 //! The parts of a structure (commands.md 6.7, "Structures"): the arms of a `match` or a `handle` and their patterns, the
-//! carries, the `in` clauses, the `collect` lines and the `until` of a `for` (9.10) of a loop, its options. What a part holds goes with it, and what it
-//! fed becomes unwired or gets a hole (9.1), as `node.delete` leaves it.
+//! carries, the `in` clauses and the `collect` lines of a loop, the `until` of a `for` (9.10), its options. What a part holds
+//! goes with it, and what it fed becomes unwired or gets a hole (9.1), as `node.delete` leaves it.
 
 use std::collections::HashSet;
 
@@ -721,19 +721,27 @@ pub(crate) fn remove_part(edit: &mut Edit, judge: &dyn Judge, structure: &str, p
         }
         Part::Until => {
             let mut now = statement;
-            match &mut now.kind {
+            let holder = crate::wire::statement_node(&now);
+            let read = match &mut now.kind {
                 StatementKind::Binding { value: Rhs::For(each), .. } => {
                     let Some(at) = each.body.statements.iter().position(|line| matches!(line.kind, StatementKind::Until(_))) else {
                         return Err(EditError::new("edit.unknown", format!("`{}` has no `until`", shown(structure))).of("part"));
                     };
-                    each.body.statements.remove(at);
+                    let line = each.body.statements.remove(at);
+                    match line.kind {
+                        StatementKind::Until(Operand::Path(path)) if path.rest.is_empty() => Some(path.first),
+                        _ => None,
+                    }
                 }
                 StatementKind::Binding { value: Rhs::Loop(_), .. } => {
                     return Err(EditError::invalid("part", format!("`{}` is a `loop`: it keeps its `until` (spec 6.3)", shown(structure))));
                 }
                 _ => return Err(EditError::invalid("part", format!("`{}` is not a `for`: it has no `until`", shown(structure)))),
-            }
+            };
             put_back(edit, &loc, now)?;
+            if let Some(name) = read {
+                forget_until_routes(edit, &function, &loc, holder, name)?;
+            }
         }
     }
     follow_name(edit, &loc, before)?;
@@ -817,6 +825,38 @@ fn move_target(statement: &mut Statement, from: usize, to: usize) -> Result<(), 
 
 /// Forgets the entries of `layout` of the wires that end at `node`: those to its input `terminal`, or, with `from`, those
 /// from that value to an input without a name. The routes of an input that goes.
+/// The routes of the wire that fed the `until` removed from the loop at `loc` (spec 11): its part inside, `wire stop -> k`,
+/// when no other input without a name of the body (a `collect`, a `last`) reads that value now; and, for a value from
+/// outside that nothing in the body reads now, its part outside, `wire stop -> k.stop`. `before` is the function before.
+fn forget_until_routes(
+    edit: &mut Edit,
+    before: &labcraft_graph::Function,
+    loc: &Loc,
+    holder: Option<(Name, bool)>,
+    name: Name,
+) -> Result<(), EditError> {
+    let body_path = loc.sub(0);
+    let Some(value) = scope::values(before).into_iter().find(|value| value.name == name && scope::sees(before, value, &body_path)) else {
+        return Ok(());
+    };
+    let now = edit.body_function()?.clone();
+    let inside: Vec<Reader> =
+        readers(&now, &value, &[]).into_iter().filter(|reader| matches!(reader, Reader::Slot(at, _) if at.body.starts_with(&body_path))).collect();
+    let unnamed = inside.iter().any(|reader| matches!(reader, Reader::Slot(_, crate::places::Slot::Collect | crate::places::Slot::Until)));
+    if !unnamed {
+        forget_routes(edit, holder, None, Some(name));
+    }
+    let from_outside = match &value.bound {
+        Bound::Line(at, _) => !at.body.starts_with(&body_path),
+        Bound::Head(at, _) => at != loc,
+        Bound::Input => true,
+    };
+    if from_outside && inside.is_empty() {
+        forget_routes(edit, holder, Some(name), None);
+    }
+    Ok(())
+}
+
 fn forget_routes(edit: &mut Edit, node: Option<(Name, bool)>, terminal: Option<Name>, from: Option<Name>) {
     let (Some((node, is_label)), Some(layout)) = (node, &mut edit.file.layout) else { return };
     layout.items.retain(|item| match &item.kind {

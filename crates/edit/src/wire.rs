@@ -1373,6 +1373,11 @@ fn yield_end(edit: &Edit, function: &Function, node_name: &NodeName, part: &Part
 
 /// The `collect` that gives the output `name` of a loop, when one does.
 fn collect_end(edit: &Edit, function: &Function, name: &str) -> Result<Option<End>, EditError> {
+    // A `collect` or a `last` whose output is also an output of the function is named by it no more (9.2): that name names the
+    // output, or the `until` of its loop.
+    if is_output(edit, function, name) {
+        return Ok(None);
+    }
     let mut found = Vec::new();
     for (loc, index) in structures_giving(edit, function, name) {
         let Some(statement) = scope::statement(function, &loc) else { continue };

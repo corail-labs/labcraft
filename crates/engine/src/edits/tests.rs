@@ -483,6 +483,23 @@ fn a_batch_names_by_their_labels_the_nodes_it_names_by_their_lines() {
     assert_eq!(result["step"], 1);
 }
 
+/// The `until` of a `for` removed (commands.md 9.10) takes the routes of its wire with it (spec 11): the file checks clean,
+/// with no entry left that names nothing (`LC5006`), and undo gives back every byte.
+#[test]
+fn an_until_removed_takes_its_routes_and_undo_gives_them_back() {
+    let (mut session, memory) = session();
+    let routed = "labcraft 1\n\nfn g(xs: [f64], stop: bool) -> (k: [f64]) {\n    k = for x in xs {\n        collect x\n        until stop\n    }\n}\n\nlayout {\n    wire stop -> k via (100, 200)\n    wire stop -> k.stop via (50, 60)\n}\n";
+    ok(&mut session, "file.write", json!({ "path": "g.lcf", "text": routed, "check": false }));
+    let result = ok(&mut session, "structure.remove_part", json!({ "file": "g.lcf", "structure": "k", "part": "until" }));
+    assert!(result["diagnostics"].as_array().is_none_or(Vec::is_empty), "{result}");
+    assert_eq!(
+        text(&memory, "/p/g.lcf"),
+        "labcraft 1\n\nfn g(xs: [f64], stop: bool) -> (k: [f64]) {\n    k = for x in xs {\n        collect x\n    }\n}\n"
+    );
+    ok(&mut session, "history.undo", json!({}));
+    assert_eq!(text(&memory, "/p/g.lcf"), routed);
+}
+
 /// `wire.route` writes the `wire … via` entry of a wire the drawing names, as one step; a wire that is not drawn is
 /// refused (commands.md 6.7).
 #[test]

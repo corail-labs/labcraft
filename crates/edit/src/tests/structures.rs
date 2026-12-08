@@ -485,6 +485,27 @@ fn the_name_of_a_loop_alone_names_its_collect_before_its_until() {
     );
 }
 
+/// Commands.md 9.2: a `collect` whose output is also an output of the function is named by it no more, so the loop alone
+/// names its `until`, for a `loop` and for a `for`.
+#[test]
+fn a_collect_named_like_an_output_leaves_the_name_to_the_until() {
+    let repeat =
+        "use core\n\nfn f(x: f64, ok: bool) -> (n: [f64]) {\n    n = loop {\n        w = core.abs(x)\n        collect w\n        until ?\n    }\n}\n";
+    gives_with(
+        &typed(&[]),
+        repeat,
+        connect_arm("ok", "n", None),
+        "use core\n\nfn f(x: f64, ok: bool) -> (n: [f64]) {\n    n = loop {\n        w = core.abs(x)\n        collect w\n        until ok\n    }\n}\n",
+    );
+    let each = "use core\n\nfn f(xs: [f64], ok: bool) -> (n: [f64]) {\n    n = for x in xs {\n        w = core.abs(x)\n        collect w\n        until ?\n    }\n}\n";
+    gives_with(
+        &typed(&[]),
+        each,
+        connect_arm("ok", "n", None),
+        "use core\n\nfn f(xs: [f64], ok: bool) -> (n: [f64]) {\n    n = for x in xs {\n        w = core.abs(x)\n        collect w\n        until ok\n    }\n}\n",
+    );
+}
+
 /// Commands.md 9.2 and 9.10: from 0.7.0 the `until` of a `for` is named as that of a `loop`: `k.until`, or `k` alone when no
 /// `collect` or `last` gives the output `k`. `kept = for … { collect x; until stop }` keeps a name for its `collect`.
 #[test]

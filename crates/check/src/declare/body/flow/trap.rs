@@ -306,25 +306,9 @@ impl<'a> LoopBody<'a> {
         }
         value
     }
-
-    /// The lines that the `until` waits for, itself included.
-    fn toward(&self, until: usize) -> HashSet<usize> {
-        let mut toward: HashSet<usize> = HashSet::from([until]);
-        let mut pending = vec![until];
-        while let Some(index) = pending.pop() {
-            for value in self.lines.get(index).map_or(&[][..], |line| &line.reads[..]) {
-                if let Some(definer) = self.definer.get(value)
-                    && toward.insert(*definer)
-                {
-                    pending.push(*definer);
-                }
-            }
-        }
-        toward
-    }
 }
 
-/// What the walks of one loop share: what its structures read, the names of the function, the lines its `until` waits for.
+/// What the walks of the loops of a function share, found once: what its structures read, the names of its values.
 #[derive(Default)]
 struct Shared {
     outer: Option<Outer>,
@@ -396,7 +380,6 @@ impl<'a> Flow<'_, '_, '_, 'a, '_> {
         }
         let Some(until) = lines.until else { return };
         let given = lines.given_to_next();
-        let mut toward: Option<HashSet<usize>> = None;
         for clause in clauses {
             let ClauseKind::Carry(carry) = &clause.kind else { continue };
             let Some(maker) = lines.lines.iter().position(|line| line.nexts.contains(&carry.id)) else { continue };
@@ -477,46 +460,54 @@ impl<'a> Flow<'_, '_, '_, 'a, '_> {
             if !reached {
                 continue;
             }
-            if toward.is_none() {
-                if !self.spend(lines.lines.len()) {
-                    return;
+            // The lines of the trap: back from the `until` through the values that the walk reached, so that a line that only
+            // makes the `next` of another carry is not rewritten.
+            let mut trap: HashSet<usize> = HashSet::from([until]);
+            let mut pending = vec![until];
+            while let Some(index) = pending.pop() {
+                for value in lines.lines.get(index).map_or(&[][..], |line| &line.reads[..]) {
+                    if !self.spend(0) {
+                        return;
+                    }
+                    if *value != carry.id
+                        && tainted.contains(value)
+                        && let Some(definer) = lines.definer.get(value)
+                        && passed.contains(definer)
+                        && trap.insert(*definer)
+                    {
+                        pending.push(*definer);
+                    }
                 }
-                toward = Some(lines.toward(until));
             }
-            let Some(toward) = toward.as_ref() else { return };
-            if shared.names.is_none() {
-                shared.names = Some(function_names(function));
-            }
-            let fresh = fresh_name(self.names().resolve(carry.name), shared.names.as_ref(), self.names());
-            let fix = self.fix_lines(&lines, maker, until, carry.id, carry.name, &fresh, &passed, toward);
+            // The new value: the name a `next c = d` gives it already, or a name that no value of the function bears.
+            let new_name = match lines.lines.get(maker).map(|line| (&line.statement.kind, line.kind)) {
+                Some((StatementKind::Binding { value: Rhs::Operand(Operand::Path(path)), .. }, Kind::Naming(_))) => {
+                    self.names().resolve(path.first).to_owned()
+                }
+                _ => {
+                    if shared.names.is_none() {
+                        shared.names = Some(function_names(function));
+                    }
+                    fresh_name(self.names().resolve(carry.name), shared.names.as_ref(), self.names())
+                }
+            };
+            let fix = self.fix_lines(&lines, maker, carry.id, carry.name, &new_name, &trap);
             let Some(line) = lines.lines.get(until) else { continue };
-            self.say_trap(carry.name, &fresh, line.statement, fix.as_deref());
+            self.say_trap(carry.name, &new_name, line.statement, fix.as_deref());
         }
     }
 
-    /// The lines of the fix (spec 6.3), written from the program: the line that makes the next value binds it to `fresh`, or
-    /// keeps the name it has; each line on the way to the `until` that reads the carry reads that name instead; and
-    /// `next c = fresh`. `None` when they cannot be written soundly: a structure among them, whose text is only its head, a
+    /// The lines of the fix (spec 6.3), written from the program: the line that makes the next value binds it to `new_name`,
+    /// or keeps the name it has; each line of the trap that reads the carry reads that name instead; and `next c = new_name`. `None` when they cannot be written soundly: a structure among them, whose text is only its head, a
     /// name that is also a unit, too many lines, or no more work allowed.
-    #[allow(clippy::too_many_arguments)]
-    fn fix_lines(
-        &mut self,
-        lines: &LoopBody<'a>,
-        maker: usize,
-        until: usize,
-        carry: Id,
-        name: Name,
-        fresh: &str,
-        passed: &HashSet<usize>,
-        toward: &HashSet<usize>,
-    ) -> Option<Vec<String>> {
+    fn fix_lines(&mut self, lines: &LoopBody<'a>, maker: usize, carry: Id, name: Name, new_name: &str, trap: &HashSet<usize>) -> Option<Vec<String>> {
         let names = self.names();
         let carry_text = names.resolve(name).to_owned();
         let made = lines.lines.get(maker)?;
         let mut fix = Vec::new();
-        let new_name = match (&made.statement.kind, made.kind) {
-            (StatementKind::Binding { value: Rhs::Operand(Operand::Path(path)), .. }, Kind::Naming(_)) => names.resolve(path.first).to_owned(),
-            (_, Kind::Node) => {
+        match made.kind {
+            Kind::Naming(_) => {}
+            Kind::Node => {
                 let text = write_line(made.statement, names);
                 let (label, line) = split_label(&text);
                 let (head, rest) = line.split_once(" = ")?;
@@ -524,19 +515,18 @@ impl<'a> Flow<'_, '_, '_, 'a, '_> {
                 if head.split(", ").filter(|target| *target == wanted).count() != 1 {
                     return None;
                 }
-                let targets: Vec<&str> = head.split(", ").map(|target| if target == wanted { fresh } else { target }).collect();
+                let targets: Vec<&str> = head.split(", ").map(|target| if target == wanted { new_name } else { target }).collect();
                 fix.push(format!("{label}{} = {rest}", targets.join(", ")));
-                fresh.to_owned()
             }
             _ => return None,
-        };
+        }
         let mut readers: Vec<usize> = lines
             .readers
             .get(&carry)
             .map_or(&[][..], Vec::as_slice)
             .iter()
             .copied()
-            .filter(|reader| *reader != maker && toward.contains(reader) && (passed.contains(reader) || *reader == until))
+            .filter(|reader| *reader != maker && trap.contains(reader))
             .collect();
         readers.sort_unstable();
         if readers.len() > MAX_FIX_LINES {
@@ -559,7 +549,7 @@ impl<'a> Flow<'_, '_, '_, 'a, '_> {
                     None => (String::new(), body),
                 },
             };
-            let (rewritten, count) = renamed(rest, &carry_text, &new_name);
+            let (rewritten, count) = renamed(rest, &carry_text, new_name);
             // Each read of the carry, and nothing else: a unit of that name would be renamed too.
             if count != line.reads.iter().filter(|value| **value == carry).count() {
                 return None;
@@ -572,7 +562,7 @@ impl<'a> Flow<'_, '_, '_, 'a, '_> {
         Some(fix)
     }
 
-    fn say_trap(&mut self, carry: Name, fresh: &str, until: &'a Statement, fix: Option<&[String]>) {
+    fn say_trap(&mut self, carry: Name, new_name: &str, until: &'a Statement, fix: Option<&[String]>) {
         let text = cut_text(self.names().resolve(carry)).into_owned();
         let message = format!(
             "this `until` reads the carry `{text}` as it was when the iteration started, not the value given to `next {text}`: the loop \
@@ -583,7 +573,7 @@ impl<'a> Flow<'_, '_, '_, 'a, '_> {
                 let lines: Vec<String> = lines.iter().map(|line| format!("`{}`", cut_text(line))).collect();
                 format!("Name the value given to `next {text}` and read it in the `until`: {}", lines.join(", "))
             }
-            None => format!("Name the value given to `next {text}`, `{}`, and read it in the `until`", cut_text(fresh)),
+            None => format!("Name the value given to `next {text}`, `{}`, and read it in the `until`", cut_text(new_name)),
         };
         let mut diagnostic: Diagnostic = at(Code::Lc4107, message, &self.scope.file.shown, &self.scope.model.source_map, until.id);
         diagnostic.function = self.scope.function.map(|name| cut_text(name).into_owned());

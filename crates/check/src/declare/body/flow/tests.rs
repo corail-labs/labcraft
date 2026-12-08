@@ -264,6 +264,19 @@ fn the_carry_trap() {
     let hidden = "n = loop carry c = 0 {\n    k = loop carry c = c {\n        next c = c\n        until true\n    }\n    done = core.ge(k, 10)\n    \
                   next c = core.add(c, 1)\n    until done\n}";
     assert_eq!(fixes("", "n: i32", hidden), "Name the value given to `next c`, `c1`, and read it in the `until`");
+    // A `next c = d` names the new value already: the title alone names `d`, not a new name.
+    let named_hidden = "n = loop carry c = 0 {\n    d = core.add(c, 1)\n    k = loop carry j = c {\n        next j = j\n        until true\n    }\n    \
+                        done = core.ge(k, 10)\n    next c = d\n    until done\n}";
+    assert_eq!(fixes("", "n: i32", named_hidden), "Name the value given to `next c`, `d`, and read it in the `until`");
+    // A line that makes the `next` of another carry is no line of the trap, and is not rewritten: here `g`, which also
+    // stops the loop through `next z`; the trap goes through `h` alone.
+    let other = "n, _ = loop carry c = 0, carry z = 0 {\n    g = core.mul(c, 2)\n    h = core.add(c, 3)\n    done = core.ge(h, g)\n    \
+                 next z = g\n    next c = core.add(c, 1)\n    until done\n}";
+    let title = fixes("", "n: i32", other);
+    for line in ["`c1 = core.add(c, 1)`", "`h = core.add(c1, 3)`", "`next c = c1`"] {
+        assert!(title.contains(line), "{title}");
+    }
+    assert!(!title.contains("core.mul"), "{title}");
     let text = &messages("xs: [f64]", "t: f64", late);
     assert!(text.first().is_some_and(|message| message.contains("`acc`")), "{text:?}");
 }

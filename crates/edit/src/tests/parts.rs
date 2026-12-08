@@ -338,6 +338,17 @@ fn a_for_takes_one_until() {
     gives(holed, remove("#l", "until"), each);
     refused(each, remove("#l", "until"), "edit.unknown", "part");
     refused(LOOP, remove("#l", "until"), "params.invalid", "part");
+    // Its wire goes with its routes (spec 11): the part inside, `stop -> k`, and, read nowhere else in the body, the part
+    // outside, `stop -> k.stop`.
+    let routed = "fn g(xs: [f64], stop: bool) -> (k: [f64]) {\n    k = for x in xs {\n        collect x\n        until stop\n    }\n}\n\nlayout {\n    wire stop -> k via (100, 200)\n    wire stop -> k.stop via (50, 60)\n}\n";
+    gives(routed, remove("k", "until"), "fn g(xs: [f64], stop: bool) -> (k: [f64]) {\n    k = for x in xs {\n        collect x\n    }\n}\n");
+    // A `collect` of the same value keeps them: the entry without a terminal may be its route, and the value still crosses.
+    let kept = "fn g(stop: bool) -> (k: [bool]) {\n    k = for i in 0..3 {\n        collect stop\n        until stop\n    }\n}\n\nlayout {\n    wire stop -> k via (100, 200)\n    wire stop -> k.stop via (50, 60)\n}\n";
+    gives(
+        kept,
+        remove("k", "until"),
+        "fn g(stop: bool) -> (k: [bool]) {\n    k = for i in 0..3 {\n        collect stop\n    }\n}\n\nlayout {\n    wire stop -> k via (100, 200)\n    wire stop -> k.stop via (50, 60)\n}\n",
+    );
     // A `for` with an `until` does not become parallel (commands.md 6.7, `structure.set_option`).
     let set = Op::StructureSetOption { file: FILE.to_owned(), structure: owned("#l"), option: StructureOption::Parallel, on: true };
     refused(stops, set, "params.invalid", "on");
