@@ -886,9 +886,10 @@ file and calls a command uses one vocabulary.
   - a `yield`, a `collect` or a `last`, by the output of the structure that it gives: `verdict`, for `verdict = match …`.
     For a `yield`, the command also takes `arm`, the patterns of its arm as the text writes them. A `collect` or a `last` whose
     output is also an output of the function is named by it no more: that name names the output;
-  - the `until` of a loop `n`, by `n` alone or by `n.until`, which stays one name when `n` is also an output of the
-    function (`until` is a keyword, so no carry bears that name); the selector of a `match` or a `handle` likewise by
-    `m` or by `m.0`. From 0.7.0 the `until` of a `for` is named the same way;
+  - the `until` of a loop `n`, by `n.until`, which stays one name when `n` is also an output of the function (`until`
+    is a keyword, so no carry bears that name), or by `n` alone when no `collect` or `last` of `n` gives an output named
+    `n`: one that does is what `n` alone names (decision of the owner, 2026-12-08). From 0.7.0 the `until` of a `for`
+    is named the same way. The selector of a `match` or a `handle` likewise by `m` or by `m.0`;
   - (0.7.0) the duration of the `timeout` arm of an `events` `h`, by `h.timeout` (an element named `timeout` is not an
     input: it is named in the arm, not wired), and a notifier that an arm names, by `h.source.` and its name
     (`h.source.quit`), the wire that enters the structure for that arm, so that a notifier named `timeout` stays apart. An arm of an `events` is named by its source as the text writes it

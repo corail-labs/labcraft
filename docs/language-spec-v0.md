@@ -919,9 +919,12 @@ itself.
 **The carry trap** (0.7.0, #14). In the body, a carry holds the value it had when the iteration started, not the one
 given to its `next` (glossary). So `done = core.ge(c, limit)` with `next c = core.add(c, 1)` and `until done` stops one
 iteration later than its author expects, and the loop gives the `next` of that iteration. The semantics stay those of a
-carry; `check` gives a warning (`LC4107`) when the `until` of a `loop` or of a `for` reads a carry by a path that
-shares no node with the path from that carry to the value given to its `next`, once per carry, and its fix names the
-new value and reads it: `c1 = core.add(c, 1)`, `done = core.ge(c1, limit)`, `next c = c1`. So `count_to` of #14 gets
+carry; `check` gives a warning (`LC4107`) when the value given to the `next` of a carry depends on that carry, as
+`core.add(c, 1)` or `core.add(acc, x)` do, and the `until` of a `loop` or of a `for` reads the carry by a path that
+shares no node with the path from that carry to that value, once per carry; its fix names the new value and reads it:
+`c1 = core.add(c, 1)`, `done = core.ge(c1, limit)`, `next c = c1`. A `next` that does not depend on its carry keeps the
+previous value on purpose, as `next prev = x` does to find a rising edge or a difference (`core.sub(v, prev)`), and
+gives none (decision of the owner, 2026-12-08). So `count_to` of #14 gets
 it, and a loop whose `until` and `next` both come out of one node that reads the carry (a query that gives the session
 and the answer that stops the loop) does not: that node already computed the next value. A structure in the body is
 one node of these paths, whatever its arms yield. A carry whose `next` is the carry itself (`next c = c`) gives none,

@@ -641,6 +641,12 @@ fn an_error_carry_does_not_stop_a_for() {
     let source = "labcraft 1\n\nuse errors\n\nfn f(xs: [f64]) -> (seen: [f64], failed: error) {\n    failed, seen = for x in xs, carry e = none {\n        e1 = errors.make(code: 7, message: \"no\", category: io.timeout)\n        next e = e1\n        collect x\n    }\n}\n";
     let ran = ran(source, vec![Value::array(vec![Value::F64(1.0), Value::F64(2.0), Value::F64(3.0)])]);
     assert_eq!(ran.outputs()[0], "[1.0, 2.0, 3.0]");
+    // With an `until` (0.7.0): the error held from the first iteration stops nothing either, and the `until`, true at the
+    // third of four, ends it after that one.
+    let source = "labcraft 1\n\nuse core\nuse errors\n\nfn f(xs: [f64]) -> (seen: [f64], failed: error) {\n    failed, seen = for x in xs, carry e = none {\n        done = core.ge(x, 3.0)\n        e1 = errors.make(code: 7, message: \"no\", category: io.timeout)\n        next e = e1\n        collect x\n        until done\n    }\n}\n";
+    let four = vec![Value::F64(1.0), Value::F64(2.0), Value::F64(3.0), Value::F64(4.0)];
+    let ran = run_with(source, vec![Value::array(four)], Settings::default(), &Arc::default());
+    assert_eq!(ran.outputs()[0], "[1.0, 2.0, 3.0]");
 }
 
 #[test]

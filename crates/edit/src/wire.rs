@@ -1377,14 +1377,8 @@ fn collect_end(edit: &Edit, function: &Function, name: &str) -> Result<Option<En
     for (loc, index) in structures_giving(edit, function, name) {
         let Some(statement) = scope::statement(function, &loc) else { continue };
         let (clauses, body) = match &statement.kind {
-            // `n` alone names the `until` of `n = loop …` (9.2), even when `n` is also the output of a `collect`; so does `k`
-            // alone for the `until` of a `for` that has one (0.7.0).
-            StatementKind::Binding { value: Rhs::Loop(_), .. } if scope::line_name(statement).is_some_and(|line| edit.text(line) == name) => continue,
-            StatementKind::Binding { value: Rhs::For(each), .. }
-                if has_until(&each.body) && scope::line_name(statement).is_some_and(|line| edit.text(line) == name) =>
-            {
-                continue;
-            }
+            // `n` alone names the `collect` or the `last` whose output is `n`, before the `until` of `n` (9.2, decision of the owner,
+            // 2026-12-08): `n.until` names that one.
             StatementKind::Binding { value: Rhs::For(each), .. } => (&each.clauses, &each.body),
             StatementKind::Binding { value: Rhs::Loop(repeat), .. } => (&repeat.clauses, &repeat.body),
             _ => continue,

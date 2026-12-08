@@ -209,6 +209,14 @@ fn the_carry_trap() {
     assert_eq!(judged("xs: [f64]", "t: f64, u: f64", both), ["LC4107", "LC4107"]);
     let early = "t = for x in xs, carry acc = 0.0 {\n    sum = core.add(acc, x)\n    full = core.gt(sum, 2.0)\n    next acc = sum\n    until full\n}";
     assert_eq!(judged("xs: [f64]", "t: f64", early), NOTHING, "the example of spec 6.2");
+    // The previous value (decision of the owner, 2026-12-08): a `next` that the carry does not make gives no warning, the
+    // rising edge as the difference of two readings.
+    let rise =
+        "n = for x in xs, carry prev = false {\n    low = core.not(prev)\n    rising = core.and(x, low)\n    next prev = x\n    until rising\n}";
+    assert_eq!(judged("xs: [bool]", "n: bool", rise), NOTHING);
+    let step = "n = for v in vs, carry prev = 0.0 {\n    d = core.sub(v, prev)\n    big = core.gt(d, 1.0)\n    next prev = v\n    until big\n}";
+    assert_eq!(judged("vs: [f64]", "n: f64", step), NOTHING);
+    assert_eq!(judged("", "y: f64", "y = loop carry v = 0.0 {\n    done = core.ge(v, 1.0)\n    next v = 1.0\n    until done\n}"), NOTHING);
     // The shape of `examples/projectile.lcf`: `landed` reads `ny`, the value given to `next y`, which the old `vy` makes.
     // The path from `vy` to the `until` passes through a value given to a `next`: no warning (decision of the owner).
     let projectile = "h, _ = loop carry y = 1.0, carry vy = 0.0 {\n    dy = core.mul(vy, 0.1)\n    ny = core.add(y, dy)\n    \
@@ -236,6 +244,26 @@ fn the_carry_trap() {
     // A `next` that names a value already: that name is read, and no line is added.
     let named = "n = loop carry c = false {\n    d = core.not(c)\n    next c = d\n    until c\n}";
     assert_eq!(fixes("", "n: bool", named), "Name the value given to `next c` and read it in the `until`: `until d`");
+    // A label on the line of the `next` stays on that line.
+    let labelled = "n = loop carry c = 0 {\n    done = core.ge(c, 10)\n    #inc: next c = core.add(c, 1)\n    until done\n}";
+    let title = fixes("", "n: i32", labelled);
+    for line in ["`#inc: c1 = core.add(c, 1)`", "`done = core.ge(c1, 10)`", "`next c = c1`"] {
+        assert!(title.contains(line), "{title}");
+    }
+    // A name the function has already: the next number, `c2` (N-14).
+    let clash =
+        "n, _ = loop carry c = 0, carry c1 = 0 {\n    done = core.ge(c, 10)\n    next c = core.add(c, 1)\n    next c1 = c1\n    until done\n}";
+    let title = fixes("", "n: i32", clash);
+    for line in ["`c2 = core.add(c, 1)`", "`done = core.ge(c2, 10)`", "`next c = c2`"] {
+        assert!(title.contains(line), "{title}");
+    }
+    // What cannot be written soundly gives the title alone, with the new name: a carry named like a unit, which the text of
+    // its line writes as a unit too; a structure on the way, whose text is only its head (here an inner carry hides `c`).
+    let unit = "n = loop carry s = 0 s {\n    done = core.ge(s, 10 s)\n    next s = core.add(s, 1 s)\n    until done\n}";
+    assert_eq!(fixes("", "n: duration", unit), "Name the value given to `next s`, `s1`, and read it in the `until`");
+    let hidden = "n = loop carry c = 0 {\n    k = loop carry c = c {\n        next c = c\n        until true\n    }\n    done = core.ge(k, 10)\n    \
+                  next c = core.add(c, 1)\n    until done\n}";
+    assert_eq!(fixes("", "n: i32", hidden), "Name the value given to `next c`, `c1`, and read it in the `until`");
     let text = &messages("xs: [f64]", "t: f64", late);
     assert!(text.first().is_some_and(|message| message.contains("`acc`")), "{text:?}");
 }
@@ -275,7 +303,8 @@ fn only_an_output_named_err_counts() {
 
 #[test]
 fn what_a_structure_gives_is_not_judged() {
-    let body = "y, _ = loop carry v = 0.0, carry e: error = none {\n    w = core.add(v, 1.0)\n    done = core.ge(w, 1.0)\n    next v = w\n    next e = none\n    until done\n}";
+    let body =
+        "y, _ = loop carry v = 0.0, carry e: error = none {\n    done = core.ge(v, 1.0)\n    next v = 1.0\n    next e = none\n    until done\n}";
     assert_eq!(judged("", "y: f64", body), NOTHING);
 }
 

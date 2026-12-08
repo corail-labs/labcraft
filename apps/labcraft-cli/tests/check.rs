@@ -548,13 +548,15 @@ fn the_programs_of_the_repository_are_clean() {
     for folder in &folders {
         let (exit, mut document) = json_in(&root, &[folder.as_str()]);
         // `docs/rfc/count_to.lcf` is there to show the carry trap of #14, which spec 6.3 says gets `LC4107`: that warning
-        // alone is let through, and `count_to_fixed.lcf` beside it stays clean.
+        // alone is let through, and must be there; `count_to_fixed.lcf` beside it stays clean.
         if folder == "docs/rfc"
             && let Some(list) = document["diagnostics"].as_array_mut()
         {
+            let before = list.len();
             list.retain(|diagnostic| {
                 !(diagnostic["code"] == "LC4107" && diagnostic["file"].as_str().is_some_and(|file| file.ends_with("count_to.lcf")))
             });
+            assert_eq!(before - list.len(), 1, "docs/rfc/count_to.lcf gets its one `LC4107`");
         }
         assert_eq!((exit, codes_of(&document)), (0, vec![]), "{folder}");
         assert_eq!(document["summary"]["errors"], 0, "{folder}");
