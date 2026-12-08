@@ -239,7 +239,7 @@ impl Sized {
     }
 
     /// The `after:` terminal of a compact block, on the top side (notation 3.2): on the top edge, or where an outline
-    /// crosses its place, which may be below that edge (spec 11.4, #528). The standard view has it on the left edge, at 0.
+    /// crosses its place, which may be below that edge (spec 11.4, #528: 4 below it for the D of the primitives). The standard view has it on the left edge, at 0.
     pub fn top_order(&self) -> Option<(i64, i64)> {
         self.order.filter(|&(x, _)| x > 0)
     }

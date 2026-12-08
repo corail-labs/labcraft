@@ -1390,8 +1390,9 @@ fn wire_ends(
             End::Order(index) => {
                 let (column, sized, x, y) = node(index)?;
                 Some(match (sized.top_order(), sized.order) {
-                    // On the top side: reached from above, 8 past what is above the node, even where an outline puts it
-                    // below the top edge (#528).
+                    // On the top side: reached from above, 8 past what is above the node, also where an outline puts it
+                    // a little below the top edge, as the D of the primitives does (#528); an outline cut deeper there
+                    // still has its wire run inside the box.
                     (Some((dx, dy)), _) => {
                         (column, At { approach: y + dy.min(0) - sized.above - style::wire_gap(), ..At::side(x + dx, y + dy, Side::Top) })
                     }
