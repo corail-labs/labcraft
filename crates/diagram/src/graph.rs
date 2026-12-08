@@ -154,6 +154,9 @@ pub enum StructureKind {
     For,
     Match,
     Handle,
+    /// An `events` (spec 6.5): drawn as a `match` without a selector, one arm per source; its notifiers and the duration of its
+    /// `timeout` are its inputs.
+    Events,
 }
 
 /// A structure: its header, and which terminal of its bodies each of its own terminals is.
@@ -479,8 +482,8 @@ fn bodies<'a>(function: &'a Function, orders: &BodyOrders) -> Vec<Walked<'a>> {
                 match value {
                     Rhs::Loop(structure) => inner.push((Some(statement), None, &structure.body, order_of(&structure.body, orders.of(statement.id)))),
                     Rhs::For(structure) => inner.push((Some(statement), None, &structure.body, order_of(&structure.body, orders.of(statement.id)))),
-                    Rhs::Match(branching) | Rhs::Handle(branching) => {
-                        for (number, arm) in branching.arms.iter().enumerate() {
+                    Rhs::Match(_) | Rhs::Handle(_) | Rhs::Events(_) => {
+                        for (number, arm) in value.arms().iter().enumerate() {
                             inner.push((Some(statement), Some(number), &arm.body, order_of(&arm.body, orders.of(arm.id))));
                         }
                     }
@@ -1157,7 +1160,7 @@ impl<'a> Builder<'a> {
                     (kind, Vec::new(), vec![self.output_of(targets, 0, "value")], false, false)
                 }
                 Rhs::Operand(_) => return None,
-                Rhs::Loop(_) | Rhs::For(_) | Rhs::Match(_) | Rhs::Handle(_) => {
+                Rhs::Loop(_) | Rhs::For(_) | Rhs::Match(_) | Rhs::Handle(_) | Rhs::Events(_) => {
                     let (kind, inputs, outputs) = self.structure(value, targets);
                     (kind, inputs, outputs, false, false)
                 }

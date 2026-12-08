@@ -1089,6 +1089,27 @@ fn a_match_is_a_frame_with_its_arms() {
     assert!(svg.contains("<g data-arm=\"1\">") && svg.contains("<g data-arm=\"other\">"));
 }
 
+/// An `events` is drawn as a `match` without a selector (decision of the owner, 2026-12-08): a frame headed `events`, a box per
+/// arm titled by its source as the text writes it; a notifier enters it by its name and the duration of its `timeout` as
+/// `timeout`, an element by no wire (spec 6.5).
+#[test]
+fn an_events_is_a_frame_with_an_arm_per_source() {
+    let main = "labcraft 1\n\nfn main(quit: notifier<bool>) -> (y: f64) {\n    y = events {\n        level(v) => yield v\n        quit => yield 0.0\n        timeout 1 s => yield 1.0\n    }\n}\n\npanel {\n    control level: numeric(default: 0.0)\n}\n";
+    let drawing = drawing_of(main);
+    let group = drawing.groups.iter().find(|group| group.node == "y").unwrap();
+    let header = group.shapes.iter().find_map(|shape| match shape {
+        Shape::Text { runs, .. } => Some(runs.iter().map(|run| run.text.as_str()).collect::<String>()),
+        _ => None,
+    });
+    assert_eq!(header.as_deref(), Some("events"));
+    let arms: Vec<&str> = drawing.groups.iter().filter_map(|group| group.arm.as_deref()).collect();
+    assert_eq!(arms, ["level(v)", "quit", "timeout 1 s"]);
+    let (checked, names) = checked(&[("main.lcf", main)]);
+    let graph = graph(&checked, &names, "main.lcf");
+    let inputs: Vec<&str> = graph.nodes[0].inputs.iter().map(|input| input.name.as_str()).collect();
+    assert_eq!(inputs, ["quit", "timeout"]);
+}
+
 /// The grid of an icon is the `viewBox` of its symbol, its width then its height; a grid not written in decimal digits
 /// (`3_2`) or past its bounds (`4`), which `check` refuses (`LC5008`), gives way to the label (11.1).
 #[test]

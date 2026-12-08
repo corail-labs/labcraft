@@ -159,7 +159,7 @@ pub fn plan(graph: &Graph<'_>, placement: &Placement, placed: &[Option<usize>]) 
                 let index = u32::try_from(index).unwrap_or(u32::MAX);
                 match structure.kind {
                     StructureKind::Loop | StructureKind::For => found.loops.push(index),
-                    StructureKind::Match | StructureKind::Handle => {
+                    StructureKind::Match | StructureKind::Handle | StructureKind::Events => {
                         found.arms.push((index, traced.get(plan.bodies.len()).cloned().unwrap_or_default()));
                     }
                 }
@@ -213,7 +213,7 @@ pub fn plan(graph: &Graph<'_>, placement: &Placement, placed: &[Option<usize>]) 
                     });
                     PlanKind::Loop { key: node.stable.clone(), counter }
                 }
-                StructureKind::Match | StructureKind::Handle => PlanKind::Choice {
+                StructureKind::Match | StructureKind::Handle | StructureKind::Events => PlanKind::Choice {
                     key: node.stable.clone(),
                     arms: node.bodies.iter().filter_map(|&body| Some((u32::try_from(body).ok()?, traced.get(body)?.clone()))).collect(),
                 },

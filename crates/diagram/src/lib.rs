@@ -741,7 +741,7 @@ fn titles(graph: &Graph<'_>, view: &ViewState) -> place::Titles {
     if view.tabs {
         for (index, node) in graph.nodes.iter().enumerate() {
             if let Kind::Structure(structure) = &node.kind
-                && matches!(structure.kind, StructureKind::Match | StructureKind::Handle)
+                && matches!(structure.kind, StructureKind::Match | StructureKind::Handle | StructureKind::Events)
                 && !view.unfolded.contains(&node.stable)
             {
                 titles.tabs.insert(index);
@@ -769,7 +769,7 @@ fn titles(graph: &Graph<'_>, view: &ViewState) -> place::Titles {
     }
     for (index, node) in graph.nodes.iter().enumerate() {
         if let Kind::Structure(structure) = &node.kind
-            && matches!(structure.kind, StructureKind::Match | StructureKind::Handle)
+            && matches!(structure.kind, StructureKind::Match | StructureKind::Handle | StructureKind::Events)
         {
             let mut width = header_width(structure);
             // The tabs widen the frame no more than a selector needs: when they do not hold, it stands for them (notation
@@ -1020,7 +1020,7 @@ enum Family {
 impl Family {
     fn of(structure: &graph::Structure) -> Family {
         match structure.kind {
-            StructureKind::Match | StructureKind::Handle => Family::Choice,
+            StructureKind::Match | StructureKind::Handle | StructureKind::Events => Family::Choice,
             StructureKind::Loop | StructureKind::For => {
                 if structure.parallel {
                     Family::Parallel
@@ -1230,7 +1230,7 @@ fn structure_shapes(
             }
             (shapes, Vec::new(), Vec::new())
         }
-        StructureKind::Match | StructureKind::Handle => {
+        StructureKind::Match | StructureKind::Handle | StructureKind::Events => {
             // Its arms have no box: they are at the level of its frame (notation 5.2).
             let depth = node.bodies.first().and_then(|index| placement.frames.get(*index)).map_or(1, |frame| frame.depth);
             // Below its lowest arm, which is the last unfolded.
@@ -1444,7 +1444,7 @@ fn frame_hints(graph: &Graph<'_>, body: usize, frame: &place::FrameAt, placed: O
 /// Whether a body is an arm of a `match` or a `handle`, which has no box and no notch of its own (notation 5.2).
 fn is_arm(graph: &Graph<'_>, of: &graph::BodyOf) -> bool {
     of.owner.and_then(|owner| graph.nodes.get(owner)).is_some_and(
-        |owner| matches!(&owner.kind, Kind::Structure(structure) if matches!(structure.kind, StructureKind::Match | StructureKind::Handle)),
+        |owner| matches!(&owner.kind, Kind::Structure(structure) if matches!(structure.kind, StructureKind::Match | StructureKind::Handle | StructureKind::Events)),
     )
 }
 
