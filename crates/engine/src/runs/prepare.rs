@@ -891,8 +891,8 @@ pub(crate) fn prepare(session: &Session, given: &Given, id: &str) -> Result<Read
     })))
 }
 
-/// Why an input whose type holds an opaque type or a function reference has no argument (`LC8107`).
-const OPAQUE: &str = "its type holds an opaque type or a function reference, which an argument cannot give: a function that takes one is called by another function, which the run starts";
+/// Why an input whose type holds an opaque type, a function reference, a queue or a notifier has no argument (`LC8107`).
+const OPAQUE: &str = "its type holds an opaque type, a function reference, a queue or a notifier, which an argument cannot give: a function that takes one is called by another function, which the run starts";
 
 /// Where the signature of a function with no input begins: an empty span at the start of its declaration, at `fn`
 /// (cli.md 6.1, issue #466). The whole span of the declaration would mark the body.

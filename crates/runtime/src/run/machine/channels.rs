@@ -19,8 +19,9 @@ use crate::run::position::{Pos, compare};
 use crate::run::{MadeAt, OpenQueue, WaitAt, WaitFor};
 use crate::value::{Channel, Value};
 
-/// What a queue counts in the memory of the run, besides what it holds (spec 8.3, *proposed*): its capacity reserves nothing.
-pub(in crate::run) const QUEUE_COST: u64 = 256;
+/// What a queue or a notifier counts in the memory of the run, besides what it holds (spec 8.3, *proposed*): the capacity
+/// of a queue reserves nothing.
+pub(in crate::run) const CHANNEL_COST: u64 = 256;
 
 /// The most waits that the message of `LC8010` names (cli.md, *proposed*); `waits` of the report names them all.
 const NAMED_WAITS: usize = 16;
@@ -39,6 +40,9 @@ pub(in crate::run) struct QueueEntry {
     readers: BinaryHeap<LockWaiter>,
     /// The calls of `queue.enqueue` that wait for room: never while it has some.
     writers: BinaryHeap<LockWaiter>,
+    /// How many of `readers` and `writers` a timeout ended, which are dropped when they are half of them, so that the
+    /// timeouts of a busy queue cost no more than its waits.
+    stale: usize,
     made: MadeAt,
 }
 
@@ -46,8 +50,10 @@ pub(in crate::run) struct NotifierEntry {
     value: Value,
     /// How many `notifier.send` it received.
     sends: u64,
-    /// The calls of `notifier.wait` that wait for its next send.
-    waiters: Vec<TaskId>,
+    /// The calls of `notifier.wait` that wait for its next send, with the number of their wait.
+    waiters: Vec<(TaskId, u64)>,
+    /// How many of `waiters` a timeout ended, as for a queue.
+    stale: usize,
     made: MadeAt,
 }
 
@@ -90,6 +96,8 @@ pub(in crate::run) struct ChannelWait<'p> {
     on: On,
     /// The number of its timeout among the timeouts, when it has one.
     sleeper: Option<u64>,
+    /// The number of its entry in the waiters of its queue or notifier: an entry of another number is not this wait.
+    waiter: u64,
     skip: &'p Skip,
     output_types: Vec<TyId>,
     /// Its outputs, once a send, a value, room, a close or its timeout gave them; a fault when the memory of the run
@@ -133,7 +141,7 @@ impl<'p> Machine<'p, '_> {
                 self.failed(skip, inputs, &call.output_types, error, value)?
             }
             Now::Wait(on, timeout) => {
-                let wait = ChannelWait { on, sleeper: None, skip, output_types: call.output_types.clone(), given: None };
+                let wait = ChannelWait { on, sleeper: None, waiter: 0, skip, output_types: call.output_types.clone(), given: None };
                 self.wait_on(instance, node, pos, wait, timeout)?;
                 return Ok(None);
             }
@@ -148,12 +156,20 @@ impl<'p> Machine<'p, '_> {
                 let message = format!("the capacity of a queue is from 1 to 2147483647, and this one is {capacity}");
                 return Ok(Now::Fail("queue.invalid_capacity", message, None));
             }
-            if !self.memory.charge(QUEUE_COST) {
-                return Err(memory_fault("this queue", QUEUE_COST));
+            if !self.memory.charge(CHANNEL_COST) {
+                return Err(memory_fault("this queue", CHANNEL_COST));
             }
             let made = self.made_at(instance, node);
             let capacity = usize::try_from(*capacity).unwrap_or(usize::MAX);
-            let entry = QueueEntry { capacity, values: VecDeque::new(), closed: false, readers: BinaryHeap::new(), writers: BinaryHeap::new(), made };
+            let entry = QueueEntry {
+                capacity,
+                values: VecDeque::new(),
+                closed: false,
+                readers: BinaryHeap::new(),
+                writers: BinaryHeap::new(),
+                stale: 0,
+                made,
+            };
             self.queues.push(entry);
             return Ok(Now::Done(vec![Value::Channel(Channel::of_index(self.queues.len().saturating_sub(1))), Value::NONE]));
         }
@@ -213,11 +229,15 @@ impl<'p> Machine<'p, '_> {
         let inputs = &call.inputs;
         if name == "new" {
             let value = inputs.first().cloned().ok_or_else(|| Fault::bug("`notifier.new` without its value"))?;
+            if !self.memory.charge(CHANNEL_COST) {
+                return Err(memory_fault("this notifier", CHANNEL_COST));
+            }
             if !self.memory.hold(&value) {
+                self.memory.refund(CHANNEL_COST);
                 return Err(memory_fault("this notifier", crate::value::logical_size(&value)));
             }
             let made = self.made_at(instance, node);
-            self.notifiers.push(NotifierEntry { value, sends: 0, waiters: Vec::new(), made });
+            self.notifiers.push(NotifierEntry { value, sends: 0, waiters: Vec::new(), stale: 0, made });
             return Ok(Now::Done(vec![Value::Channel(Channel::of_index(self.notifiers.len().saturating_sub(1)))]));
         }
         let found = inputs.first().and_then(index_of).and_then(|index| Some((index, self.notifiers.get(index)?)));
@@ -307,10 +327,18 @@ impl<'p> Machine<'p, '_> {
         let value = self.queues.get_mut(index)?.values.pop_front()?;
         self.memory.release(&value);
         while let Some(writer) = self.queues.get_mut(index).and_then(|entry| entry.writers.pop()) {
-            let Some(On::Enqueue { value: waiting, .. }) = self.wait_of(writer.task).map(|wait| &wait.on) else { continue };
-            // The room is there: the value goes in, unless the memory of the run refuses it, which the writer raises.
-            let given = self.put(index, waiting.clone()).map(|()| vec![Value::NONE]);
-            self.resolve(writer.task, given);
+            if !self.live(writer.task, writer.seq) {
+                continue;
+            }
+            // The room is there: the value it held while it waited goes in, still counted.
+            let moved = match self.wait_mut(writer.task).map(|wait| &mut wait.on) {
+                Some(On::Enqueue { value, .. }) => std::mem::replace(value, Value::NONE),
+                _ => continue,
+            };
+            if let Some(entry) = self.queues.get_mut(index) {
+                entry.values.push_back(moved);
+            }
+            self.resolve(writer.task, Ok(vec![Value::NONE]));
             break;
         }
         Some(value)
@@ -319,7 +347,7 @@ impl<'p> Machine<'p, '_> {
     /// A value for the reader of a queue that has waited the longest, if one waits.
     fn give_value(&mut self, index: usize, value: &Value) -> bool {
         while let Some(reader) = self.queues.get_mut(index).and_then(|entry| entry.readers.pop()) {
-            if self.wait_of(reader.task).is_some_and(|wait| wait.given.is_none()) {
+            if self.live(reader.task, reader.seq) {
                 self.resolve(reader.task, Ok(vec![value.clone(), Value::NONE]));
                 return true;
             }
@@ -335,6 +363,7 @@ impl<'p> Machine<'p, '_> {
         let mut waiting: Vec<LockWaiter> = std::mem::take(&mut entry.writers).into_vec();
         waiting.extend(std::mem::take(&mut entry.readers).into_vec());
         waiting.sort_by(|a, b| b.cmp(a));
+        waiting.retain(|waiter| self.live(waiter.task, waiter.seq));
         for waiter in waiting {
             let writes = self.wait_of(waiter.task).is_some_and(|wait| wait.on.writes());
             let message = if writes { "this queue was closed while this call waited for room" } else { DRAINED };
@@ -352,7 +381,9 @@ impl<'p> Machine<'p, '_> {
         entry.sends = entry.sends.saturating_add(1);
         let sends = entry.sends;
         let waiters = std::mem::take(&mut entry.waiters);
+        entry.stale = 0;
         self.memory.release(&old);
+        let waiters: Vec<TaskId> = waiters.into_iter().filter(|(task, seq)| self.live(*task, *seq)).map(|(task, _)| task).collect();
         for task in waiters {
             if let Some(On::Wait { frame, key, .. }) = self.wait_of(task).map(|wait| &wait.on) {
                 let (frame, key) = (*frame, key.clone());
@@ -367,6 +398,12 @@ impl<'p> Machine<'p, '_> {
     /// clock is `LC8007`, as for `time.wait`.
     fn wait_on(&mut self, instance: usize, node: u32, pos: Pos, mut wait: ChannelWait<'p>, timeout: Option<i64>) -> Result<(), Fault> {
         let wake = timeout.map(|ns| self.wake_at(ns)).transpose()?;
+        // The value a writer waits to put counts while it waits, as it will in the queue (spec 8.3).
+        if let On::Enqueue { value, .. } = &wait.on
+            && !self.memory.hold(value)
+        {
+            return Err(memory_fault("this queue", crate::value::logical_size(value)));
+        }
         if wake.is_some() {
             self.seq = self.seq.wrapping_add(1);
             wait.sleeper = Some(self.seq);
@@ -380,13 +417,22 @@ impl<'p> Machine<'p, '_> {
             self.timeouts.push(Reverse((wake, seq, task)));
         }
         self.seq = self.seq.wrapping_add(1);
-        let waiter = LockWaiter { since: self.now, pos, seq: self.seq, task };
+        let seq = self.seq;
+        if let Some(wait) = self.wait_mut(task) {
+            wait.waiter = seq;
+        }
+        let waiter = LockWaiter { since: self.now, pos, seq, task };
         if let Some(entry) = on_queue.and_then(|queue| self.queues.get_mut(queue)) {
             if writes { entry.writers.push(waiter) } else { entry.readers.push(waiter) }
         } else if let Some(entry) = notifier.and_then(|notifier| self.notifiers.get_mut(notifier)) {
-            entry.waiters.push(task);
+            entry.waiters.push((task, seq));
         }
         Ok(())
+    }
+
+    /// Whether the entry `seq` of a table is the wait of `task`, which nothing freed yet.
+    fn live(&self, task: TaskId, seq: u64) -> bool {
+        self.wait_of(task).is_some_and(|wait| wait.waiter == seq && wait.given.is_none())
     }
 
     fn wait_of(&self, task: TaskId) -> Option<&ChannelWait<'p>> {
@@ -408,7 +454,18 @@ impl<'p> Machine<'p, '_> {
     fn resolve(&mut self, task: TaskId, given: Result<Vec<Value>, Fault>) {
         let Some(wait) = self.wait_mut(task).filter(|wait| wait.given.is_none()) else { return };
         wait.given = Some(given);
-        wait.sleeper = None;
+        if wait.sleeper.take().is_some() {
+            self.stale_timeouts += 1;
+            // Half of the timeouts ended first: they go, so that a busy loop does not pile them up behind a live one.
+            if self.stale_timeouts > 64 && self.stale_timeouts * 2 > self.timeouts.len() {
+                let kept: Vec<_> = std::mem::take(&mut self.timeouts)
+                    .into_iter()
+                    .filter(|Reverse((_, seq, task))| self.wait_of(*task).is_some_and(|wait| wait.sleeper == Some(*seq)))
+                    .collect();
+                self.timeouts = kept.into_iter().collect();
+                self.stale_timeouts = 0;
+            }
+        }
         if let Some(pos) = self.task(task).map(|task| Rc::clone(&task.pos)) {
             self.push_ready(pos, Ready::Resume(task));
         }
@@ -418,6 +475,11 @@ impl<'p> Machine<'p, '_> {
     fn fail_waiter(&mut self, task: TaskId, category: &'static str, message: String, value: Option<Value>) {
         let Some((instance, node)) = self.task(task).map(|task| (task.instance, task.node)) else { return };
         let Some((skip, types)) = self.wait_of(task).map(|wait| (wait.skip, wait.output_types.clone())) else { return };
+        // A writer that fails gives back the value it held.
+        if let Some(On::Enqueue { value, .. }) = self.wait_mut(task).map(|wait| &mut wait.on) {
+            let value = std::mem::replace(value, Value::NONE);
+            self.memory.release(&value);
+        }
         let error = self.error_at(instance, node, category, 0, message);
         let given = self.failed(skip, &[], &types, error, value);
         self.resolve(task, given);
@@ -443,6 +505,7 @@ impl<'p> Machine<'p, '_> {
                 return Some(wake);
             }
             self.timeouts.pop();
+            self.stale_timeouts = self.stale_timeouts.saturating_sub(1);
         }
         None
     }
@@ -456,10 +519,7 @@ impl<'p> Machine<'p, '_> {
             let Some(on) = self.wait_of(task).map(|wait| (wait.on.queue(), wait.on.writes())) else { continue };
             let (category, message, value) = match on {
                 (Some(queue), writes) => {
-                    if let Some(entry) = self.queues.get_mut(queue) {
-                        let list = if writes { &mut entry.writers } else { &mut entry.readers };
-                        list.retain(|waiter| waiter.task != task);
-                    }
+                    self.queue_entry_left(queue);
                     (TIMEOUT, if writes { FULL } else { EMPTY }, None)
                 }
                 (None, _) => {
@@ -467,10 +527,8 @@ impl<'p> Machine<'p, '_> {
                         Some(On::Wait { notifier, .. }) => *notifier,
                         _ => continue,
                     };
-                    let value = self.notifiers.get_mut(notifier).map(|entry| {
-                        entry.waiters.retain(|waiting| *waiting != task);
-                        entry.value.clone()
-                    });
+                    let value = self.notifiers.get(notifier).map(|entry| entry.value.clone());
+                    self.notifier_entry_left(notifier);
                     ("notifier.timeout", "no value was sent to this notifier before the timeout of this wait", value)
                 }
             };
@@ -478,6 +536,35 @@ impl<'p> Machine<'p, '_> {
             any = true;
         }
         any
+    }
+
+    /// A wait of a queue that its timeout ended: its entry stays until the entries ended so are half of them.
+    fn queue_entry_left(&mut self, queue: usize) {
+        let Some(entry) = self.queues.get_mut(queue) else { return };
+        entry.stale += 1;
+        if entry.stale * 2 <= entry.readers.len() + entry.writers.len() {
+            return;
+        }
+        let (readers, writers) = (std::mem::take(&mut entry.readers), std::mem::take(&mut entry.writers));
+        let readers: BinaryHeap<LockWaiter> = readers.into_iter().filter(|waiter| self.live(waiter.task, waiter.seq)).collect();
+        let writers: BinaryHeap<LockWaiter> = writers.into_iter().filter(|waiter| self.live(waiter.task, waiter.seq)).collect();
+        if let Some(entry) = self.queues.get_mut(queue) {
+            (entry.readers, entry.writers, entry.stale) = (readers, writers, 0);
+        }
+    }
+
+    /// A wait of a notifier that its timeout ended, as for a queue.
+    fn notifier_entry_left(&mut self, notifier: usize) {
+        let Some(entry) = self.notifiers.get_mut(notifier) else { return };
+        entry.stale += 1;
+        if entry.stale * 2 <= entry.waiters.len() {
+            return;
+        }
+        let waiters = std::mem::take(&mut entry.waiters);
+        let waiters: Vec<(TaskId, u64)> = waiters.into_iter().filter(|(task, seq)| self.live(*task, *seq)).collect();
+        if let Some(entry) = self.notifiers.get_mut(notifier) {
+            (entry.waiters, entry.stale) = (waiters, 0);
+        }
     }
 
     /// A waiting call that something freed goes on with its outputs.
@@ -532,6 +619,7 @@ impl<'p> Machine<'p, '_> {
     /// Each task that waits on a queue, a notifier or a lock, or sleeps in a `time.wait`, in the global order.
     fn waiting(&self) -> Vec<Waiting> {
         let mut found = Vec::new();
+        let asleep: std::collections::HashMap<TaskId, i64> = self.sleepers.iter().map(|Reverse((wake, _, task))| (*task, *wake)).collect();
         for (id, task) in self.tasks.iter().enumerate() {
             let Some(task) = task else { continue };
             let what = match &task.state {
@@ -549,8 +637,8 @@ impl<'p> Machine<'p, '_> {
                     Some(made) => WaitFor::Lock { made },
                     None => continue,
                 },
-                State::Wait => match self.sleepers.iter().find(|Reverse((_, _, sleeping))| *sleeping == id) {
-                    Some(Reverse((wake, _, _))) => WaitFor::Timeout { ns: wake.saturating_sub(self.now) },
+                State::Wait => match asleep.get(&id) {
+                    Some(wake) => WaitFor::Timeout { ns: wake.saturating_sub(self.now) },
                     None => continue,
                 },
                 _ => continue,
@@ -574,16 +662,24 @@ impl<'p> Machine<'p, '_> {
             .collect()
     }
 
+    /// The value a writer still waits to put, which counts in the memory of the run (`release_open`).
+    pub(in crate::run) fn release_wait(&mut self, wait: &ChannelWait<'_>) {
+        if let On::Enqueue { value, .. } = &wait.on {
+            self.memory.release(value);
+        }
+    }
+
     /// The tables go with the run: what they held is given back to its memory.
     pub(in crate::run) fn release_channels(&mut self) {
         for entry in std::mem::take(&mut self.queues) {
             for value in &entry.values {
                 self.memory.release(value);
             }
-            self.memory.refund(QUEUE_COST);
+            self.memory.refund(CHANNEL_COST);
         }
         for entry in std::mem::take(&mut self.notifiers) {
             self.memory.release(&entry.value);
+            self.memory.refund(CHANNEL_COST);
         }
     }
 }

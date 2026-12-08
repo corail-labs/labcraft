@@ -413,6 +413,8 @@ pub(super) struct Machine<'p, 'o> {
     timeouts: BinaryHeap<Reverse<(i64, u64, TaskId)>>,
     /// How many calls wait on a queue or a notifier.
     channel_waits: usize,
+    /// How many of `timeouts` something freed first.
+    stale_timeouts: usize,
     /// What waited when the run ended on a deadlock or an abort.
     waits: Vec<WaitAt>,
     /// Which types hold a resource, found once each.
@@ -533,6 +535,7 @@ impl<'p, 'o> Machine<'p, 'o> {
             notifiers: Vec::new(),
             timeouts: BinaryHeap::new(),
             channel_waits: 0,
+            stale_timeouts: 0,
             waits: Vec::new(),
             holds: labcraft_ir::Holds::default(),
             next_owner: 0,
@@ -1106,7 +1109,8 @@ impl<'p, 'o> Machine<'p, 'o> {
                     self.release_for_held(&state);
                     self.release_gathered(&state.gathered);
                 }
-                State::Call { .. } | State::Arm | State::Wait | State::Locking(_) | State::Channel(_) => {}
+                State::Channel(wait) => self.release_wait(&wait),
+                State::Call { .. } | State::Arm | State::Wait | State::Locking(_) => {}
             }
         }
     }

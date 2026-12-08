@@ -520,10 +520,10 @@ fn place(out: &mut String, of: &ReportOf<'_>, function: FunctionId, node: Option
 /// `"function":…,"node":…,"file":…,"span":…`: where a node is, as the first keys of an object.
 fn place_fields(out: &mut String, of: &ReportOf<'_>, function: FunctionId, node: Option<Name>, origin: Option<Id>) {
     let declared = of.program.functions.get(function.0 as usize);
-    let _ = write!(out, "\"function\":{}", quoted(declared.map_or("", |function| &function.shown)));
+    let _ = write!(out, "\"function\":{}", quoted(&cut(declared.map_or("", |function| &function.shown))));
     match node {
         Some(node) => {
-            let _ = write!(out, ",\"node\":{}", quoted(of.names.resolve(node)));
+            let _ = write!(out, ",\"node\":{}", quoted(&cut(of.names.resolve(node))));
         }
         None => out.push_str(",\"node\":null"),
     }
@@ -549,7 +549,13 @@ fn loops(out: &mut String, of: &ReportOf<'_>, loops: &[LoopAt]) {
             out.push(',');
         }
         let function = of.program.functions.get(at.function.0 as usize).map_or("", |function| &function.shown);
-        let _ = write!(out, "{{\"function\":{},\"node\":{},\"iteration\":{}}}", quoted(function), quoted(of.names.resolve(at.node)), at.iteration);
+        let _ = write!(
+            out,
+            "{{\"function\":{},\"node\":{},\"iteration\":{}}}",
+            quoted(&cut(function)),
+            quoted(&cut(of.names.resolve(at.node))),
+            at.iteration
+        );
     }
     out.push(']');
     if loops.len() > LOOPS_MAX {
@@ -586,15 +592,15 @@ fn waits(out: &mut String, end: &RunEnd, of: &ReportOf<'_>) {
     if !deadlock && end.status != Status::Aborted {
         return;
     }
-    let function = |id: FunctionId| of.program.functions.get(id.0 as usize).map_or("", |function| &*function.shown);
-    let node = |name: Option<Name>| name.map_or_else(|| "null".to_owned(), |name| quoted(of.names.resolve(name)));
-    let made = |made: &MadeAt| format!("{{\"function\":{},\"node\":{}}}", quoted(function(made.function)), node(made.node));
+    let function = |id: FunctionId| cut(of.program.functions.get(id.0 as usize).map_or("", |function| &*function.shown));
+    let node = |name: Option<Name>| name.map_or_else(|| "null".to_owned(), |name| quoted(&cut(of.names.resolve(name))));
+    let made = |made: &MadeAt| format!("{{\"function\":{},\"node\":{}}}", quoted(&function(made.function)), node(made.node));
     out.push_str(",\"waits\":[");
     for (index, wait) in end.waits.iter().take(CHANNELS_MAX).enumerate() {
         if index > 0 {
             out.push(',');
         }
-        let _ = write!(out, "{{\"function\":{},\"node\":{}", quoted(function(wait.function)), node(wait.node));
+        let _ = write!(out, "{{\"function\":{},\"node\":{}", quoted(&function(wait.function)), node(wait.node));
         loops(out, of, &wait.loops);
         let what = match &wait.what {
             WaitFor::Queue { made: at, full } => format!("{{\"queue\":{},\"state\":{}}}", made(at), quoted(if *full { "full" } else { "empty" })),

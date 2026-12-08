@@ -877,6 +877,9 @@ fn a_queue_that_is_closed_timed_or_passed_on_is_silent() {
     // A function written in LabCraft that receives it could close it.
     let passed = "    q, e = queue.new<f64>(capacity: 4)\n    e1 = drain(q, err: e)\n    x, err = queue.dequeue(q, err: e1)";
     assert_eq!(judged_queues("", "x: f64, err: error", passed), NOTHING);
+    // The queue of a reply, sent in a request: who receives it can close it (spec 8.3).
+    let reply = "    requests, e = queue.new<queue<f64>>(capacity: 4)\n    reply, e1 = queue.new<f64>(capacity: 1, err: e)\n    e2 = queue.enqueue(requests, reply, err: e1)\n    x, err = queue.dequeue(reply, err: e2)";
+    assert_eq!(judged_queues("", "x: f64, err: error", reply), NOTHING);
     // A queue it did not make: its caller may close it.
     let given = "    x, err = queue.dequeue(q)";
     assert_eq!(judged_queues("q: queue<f64>", "x: f64, err: error", given), NOTHING);

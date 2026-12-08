@@ -551,7 +551,7 @@ pub fn list(session: &mut Session, params: &Params) -> Result<Value, CommandErro
         name: format!("{}.{}", primitive.library.as_str(), primitive.name),
         kind: "function",
         signature: primitive_signature(primitive),
-        always: false,
+        always: primitive.always(),
         categories: categories_of(primitive).iter().map(|category| (*category).to_owned()).collect(),
         doc: Vec::new(),
         typed: primitive_typed(primitive),

@@ -309,3 +309,41 @@ fn f() -> (x: f64, err: error) {
     assert_eq!(ran.end.open_queues.len(), 1);
     assert_eq!(ran.end.held, 0);
 }
+
+#[test]
+fn two_queues_compare_by_what_they_designate() {
+    let source = r#"labcraft 1
+
+use core
+use queue
+
+fn f() -> (same: bool, other: bool, err: error) {
+    q, e1 = queue.new<f64>(capacity: 1)
+    r, err = queue.new<f64>(capacity: 1, err: e1)
+    same = core.eq(q, q)
+    other = core.eq(q, r)
+}
+"#;
+    // Spec 8.3: as two values of an opaque type, by what they designate.
+    assert_eq!(ran(source, vec![]).outputs(), ["true", "false", "none"]);
+}
+
+#[test]
+fn a_writer_that_waits_counts_its_value_and_gives_it_back() {
+    let source = r#"labcraft 1
+
+use queue
+
+fn f() -> (put: error, closed: error) {
+    q, e = queue.new<[f64]>(capacity: 1)
+    e1 = queue.enqueue(q, [1.0, 2.0], err: e)
+    put = queue.enqueue(q, [3.0, 4.0], timeout: 100 ms, err: e1)
+    closed = queue.close(q, err: put)
+}
+"#;
+    let ran = ran(source, vec![]);
+    // The second value waits for room until its timeout (spec 8.3); what it held is given back, and so is what the queue
+    // holds when the run ends.
+    assert_eq!(category(&ran, 0), "queue.timeout");
+    assert_eq!(ran.end.held, 0);
+}

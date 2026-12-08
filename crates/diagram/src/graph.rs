@@ -1517,6 +1517,7 @@ impl<'a> Builder<'a> {
                         .collect();
                     found.template = primitive.open.then(|| primitive.params.iter().position(|param| param.name == "template")).flatten();
                     found.outputs = primitive.outputs.map_or_else(Vec::new, |outputs| outputs.iter().map(|&output| output.to_owned()).collect());
+                    found.always = primitive.always();
                 }
                 found.glyph = (library == PrimitiveLibrary::Core).then(|| sign_of(self.names.resolve(name))).flatten();
                 found.primitive = Some(library);

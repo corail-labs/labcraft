@@ -1396,7 +1396,7 @@ every value already queued, then `queue.closed`, and ends: nothing is lost, and 
 **Notifiers.**
 
 - **`notifier.new(initial: 5 V)`** makes a notifier that holds `5 V`. Its type is that of `initial:`, or a type
-  argument (`notifier.new<f64[V]>(initial: 5)`). `initial:` is required: a notifier always holds a value (Q3 of the
+  argument (`notifier.new<f64[V]>(initial: 5 V)`). `initial:` is required: a notifier always holds a value (Q3 of the
   sheets).
 - **`notifier.send`** replaces the value and wakes each `notifier.wait` and each `events` that waits on it. It never
   waits.
@@ -1413,6 +1413,9 @@ every value already queued, then `queue.closed`, and ends: nothing is lost, and 
   they read it with `notifier.latest`, or wait on it in an `events`, and stop when it is `true`.
 - An invalid notifier (7.2) fails each call with `core.invalid_notifier`, but `notifier.latest`, which gives the default
   value of `T`; an arm of an `events` on one never runs.
+- **A notifier in memory** counts 256 bytes *(proposed)*, as a queue does, and the value it holds (`LC8005`).
+- **Two queues, or two notifiers, compare** by what they designate, as two values of an opaque type do (`core.eq`): the
+  same queue, wherever its handle went, is equal to itself; two invalid handles are equal.
 
 **Waits and deadlocks** (decisions of the owner, 2026-12-07: point out, forbid only what the language promised).
 
@@ -1423,8 +1426,9 @@ every value already queued, then `queue.closed`, and ends: nothing is lost, and 
   no deadlock.
 - **A queue read without a timeout that nothing closes** gives a warning (`LC4108`): a queue made by `queue.new` in a
   function, read there by a `queue.dequeue` with no `timeout:`, that no `queue.close` of that function receives and
-  that no call of a function written in LabCraft receives (which could close it). Once per queue, on the
-  `queue.dequeue`; its fixes add a `queue.close` after the producer, or a `timeout:` (Q9 of the sheets).
+  that no call of a function written in LabCraft receives (which could close it), and that no `queue.enqueue` nor
+  `notifier.send` sends as a value (the queue of a reply, which who receives it can close). Once per queue, on the
+  first such `queue.dequeue` in the order of the text; its fixes add a `queue.close` after the producer, or a `timeout:` (Q9 of the sheets).
 - **A deadlock in deterministic mode is a fault** (`LC8010`): when no task is ready, none is asleep (a `time.wait`, a
   timeout, a native call in progress) and no setting of the run is still to come, while tasks wait on a queue, a
   notifier, an `events` or a lock, nothing can wake them. The fault names each loop that waits, its function and its

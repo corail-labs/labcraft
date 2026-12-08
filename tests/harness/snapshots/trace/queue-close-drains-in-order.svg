@@ -125,10 +125,11 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 </g>
 <g data-node="closed"><title>queue.close</title>
 <rect x="416" y="264" width="40" height="40" rx="2" style="fill: var(--node-fill); stroke: var(--node-stroke); stroke-width: 1"/>
-<text x="422.46" y="287.28" font-size="9" style="fill: var(--node-title)">close</text>
+<text x="422.46" y="280.37" font-size="9" style="fill: var(--node-title)">close</text>
 <rect x="413" y="269" width="6" height="6" style="fill: var(--wire-resource)"/>
 <polygon points="413,293 419,296 413,299 415,296" style="fill: var(--wire-error)"/>
 <polygon points="453,293 459,296 453,299 455,296" style="fill: var(--wire-error)"/>
+<text x="432.99" y="299.65" font-size="10" style="fill: var(--node-title)">▴</text>
 </g>
 <g data-node="late"><title>queue.enqueue</title>
 <rect x="520" y="264" width="40" height="40" rx="2" style="fill: var(--node-fill); stroke: var(--node-stroke); stroke-width: 1"/>

@@ -192,6 +192,8 @@ impl<'a> Flow<'_, '_, '_, 'a, '_> {
             Meaning::Primitive { library: PrimitiveLibrary::Queue, name } => match names.resolve(name) {
                 "new" => found.made.extend(first),
                 "close" => found.reached.extend(read),
+                // A queue sent as a value, as the queue of a reply is, goes to who can close it (spec 8.3).
+                "enqueue" => found.reached.extend(sent(&args, |value| self.values_of(value))),
                 "dequeue" => {
                     let timed = args.iter().any(|(_, terminal)| matches!(terminal, Terminal::Param(1)));
                     if !timed
@@ -203,7 +205,11 @@ impl<'a> Flow<'_, '_, '_, 'a, '_> {
                 }
                 _ => {}
             },
-            Meaning::Primitive { library: PrimitiveLibrary::Notifier, .. } => {}
+            Meaning::Primitive { library: PrimitiveLibrary::Notifier, name } => {
+                if names.resolve(name) == "send" {
+                    found.reached.extend(sent(&args, |value| self.values_of(value)));
+                }
+            }
             // `core.call` runs a function, which could close what it receives.
             Meaning::Primitive { library: PrimitiveLibrary::Core, name } if names.resolve(name) == "call" => found.reached.extend(read),
             // Any other primitive only moves what it holds, as `array.get` or `core.select` do.
@@ -251,4 +257,9 @@ impl<'a> Flow<'_, '_, '_, 'a, '_> {
         }
         false
     }
+}
+
+/// The values of what a `queue.enqueue` or a `notifier.send` sends, its second parameter.
+fn sent(args: &[(&Operand, Terminal)], values_of: impl Fn(&Operand) -> Vec<Id>) -> Vec<Id> {
+    args.iter().filter(|(_, terminal)| *terminal == Terminal::Param(1)).flat_map(|(value, _)| values_of(value)).collect()
 }
