@@ -335,7 +335,7 @@ owner, 2026-12-07, #611).
   `Record values` writes. Only a run in real time can be operated while it goes ([commands.md](commands.md) 6.4): the
   clock is the toggle of the toolbar (section 3), which always wins (#578; decision of the owner, 2026-12-06, which
   replaces that of 2026-12-05 to run in real time a function that reads its panel live). On the simulated clock, a
-  function that reads one of its elements live (`ui.get` of a control that is no input) or passes one to an element
+  function that reads one of its elements live (`ui.get` of a control that is no input, or from 0.7.0 an arm of `events` that hears one) or passes one to an element
   parameter (spec 10.1) runs, and its controls cannot be operated while it goes: the hover of the toggle says so.
 - **Only the panel of the function run**, the top-level function: a subfunction shows its own panel when its tab shows
   it, at rest; the panels of the calls of a run come with the debugger (M5).
