@@ -9,7 +9,7 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 
 use labcraft_graph::{
-    Arg, Body, Branching, Call, Clause, ClauseKind, Function, Id, Operand, OrderRef, PanelItem, Pattern, Rhs, Signature, Statement, StatementKind,
+    Arg, Arm, Body, Call, Clause, ClauseKind, Function, Id, Operand, OrderRef, PanelItem, Pattern, Rhs, Signature, Statement, StatementKind,
     Target as Line,
 };
 use labcraft_types::panel::Press;
@@ -119,6 +119,18 @@ struct Graph<'a, 'r> {
     loops: Vec<LoopLines<'a>>,
     /// By the id of a statement, the body of its `for parallel`.
     parallel_of: HashMap<Id, u32>,
+    /// The loop whose body is walked, an index of `loops`, or `NONE` for the body of the function.
+    in_loop: u32,
+    /// Each `events`, in written order.
+    events: Vec<EventsPlace<'a>>,
+}
+
+/// An `events`, and the body it counts in for `LC4009`: a loop, or the function outside its loops.
+#[derive(Clone, Copy)]
+struct EventsPlace<'a> {
+    statement: &'a Statement,
+    body: u32,
+    parallel: u32,
 }
 
 impl<'a, 'r> Graph<'a, 'r> {
@@ -140,6 +152,8 @@ impl<'a, 'r> Graph<'a, 'r> {
             parallel: NONE,
             loops: Vec::new(),
             parallel_of: HashMap::new(),
+            in_loop: NONE,
+            events: Vec::new(),
         };
         graph.body(&function.body, None);
         graph.join();
@@ -174,8 +188,10 @@ impl<'a, 'r> Graph<'a, 'r> {
     }
 
     fn statement(&mut self, statement: &'a Statement, around: Option<(u32, u32)>) {
-        let is_structure =
-            matches!(&statement.kind, StatementKind::Binding { value: Rhs::Match(_) | Rhs::Handle(_) | Rhs::For(_) | Rhs::Loop(_), .. });
+        let is_structure = matches!(
+            &statement.kind,
+            StatementKind::Binding { value: Rhs::Match(_) | Rhs::Handle(_) | Rhs::Events(_) | Rhs::For(_) | Rhs::Loop(_), .. }
+        );
         let first = self.add(statement, false);
         let last = if is_structure { self.add(statement, true) } else { first };
         if is_structure {
@@ -216,9 +232,29 @@ impl<'a, 'r> Graph<'a, 'r> {
                     }
                 }
                 Rhs::Operand(operand) => self.naming(targets, operand, first),
-                Rhs::Match(branching) | Rhs::Handle(branching) => self.branching(branching, first, last),
+                Rhs::Match(branching) | Rhs::Handle(branching) => {
+                    self.read(&branching.selector, first);
+                    self.arms(&branching.arms, first, last);
+                }
+                Rhs::Events(events) => {
+                    self.events.push(EventsPlace { statement, body: self.in_loop, parallel: self.parallel });
+                    for arm in &events.arms {
+                        match &arm.pattern {
+                            // A notifier is a value that the structure reads; an element is none.
+                            Pattern::Source { source, .. } => {
+                                if let Meaning::Value(value) = self.resolved.of(source.id) {
+                                    self.reads.push((value, first));
+                                    self.wired.push(value);
+                                }
+                            }
+                            Pattern::Timeout { duration, .. } => self.read(duration, first),
+                            _ => {}
+                        }
+                    }
+                    self.arms(&events.arms, first, last);
+                }
                 Rhs::For(structure) => {
-                    self.loops.push(LoopLines { clauses: &structure.clauses, body: &structure.body, parallel: structure.parallel });
+                    let outer_loop = self.enter_loop(LoopLines { clauses: &structure.clauses, body: &structure.body, parallel: structure.parallel });
                     self.clauses(&structure.clauses, first);
                     let outer = self.parallel;
                     if structure.parallel {
@@ -229,11 +265,13 @@ impl<'a, 'r> Graph<'a, 'r> {
                     }
                     self.body(&structure.body, Some((first, last)));
                     self.parallel = outer;
+                    self.in_loop = outer_loop;
                 }
                 Rhs::Loop(structure) => {
-                    self.loops.push(LoopLines { clauses: &structure.clauses, body: &structure.body, parallel: false });
+                    let outer_loop = self.enter_loop(LoopLines { clauses: &structure.clauses, body: &structure.body, parallel: false });
                     self.clauses(&structure.clauses, first);
                     self.body(&structure.body, Some((first, last)));
+                    self.in_loop = outer_loop;
                 }
             },
         }
@@ -261,11 +299,19 @@ impl<'a, 'r> Graph<'a, 'r> {
         self.read(operand, step);
     }
 
-    fn branching(&mut self, branching: &'a Branching, first: u32, last: u32) {
-        self.read(&branching.selector, first);
+    /// Its body is that of a new loop, for `LC4009`; gives the loop around it, to put back.
+    fn enter_loop(&mut self, lines: LoopLines<'a>) -> u32 {
+        let outer = self.in_loop;
+        self.in_loop = u32::try_from(self.loops.len()).unwrap_or(NONE);
+        self.loops.push(lines);
+        outer
+    }
+
+    /// The arms of a `match`, a `handle` or an `events`.
+    fn arms(&mut self, arms: &'a [Arm], first: u32, last: u32) {
         let outer = self.arm;
         let depth = self.arms.get(outer as usize).map_or(0, |place| place.depth) + 1;
-        for arm in &branching.arms {
+        for arm in arms {
             for pattern in arm.patterns() {
                 if let Pattern::Literal(operand) = pattern {
                     self.read(operand, first);
@@ -523,6 +569,8 @@ struct Resources {
     write_order: Vec<Id>,
     reads: HashMap<Id, Vec<u32>>,
     read_order: Vec<Id>,
+    /// The first `events` that names each element in an arm (6.5).
+    named_by_events: HashMap<Id, u32>,
 }
 
 impl Resources {
@@ -647,6 +695,7 @@ pub(super) fn judge_function<'a>(
         flow.judge_outputs(signature);
     }
     flow.judge_carries();
+    flow.judge_events();
     flow.judge_passed_in(function);
     flow.judge_terminals(function);
     let order = Order::of(flow.graph.steps.len(), &flow.graph.edges);
@@ -689,6 +738,32 @@ impl<'a> Flow<'_, '_, '_, 'a, '_> {
 
     fn here(&self, message: String, id: Id) -> Related {
         Related { message, file: self.scope.file.shown.clone(), span: self.scope.model.source_map.span(id) }
+    }
+
+    /// 6.5: `LC4009`, an `events` in a `for parallel`, whose iterations would share its queue, or a second one in a body: that of a loop,
+    /// its arms and the arms of what it holds but not the loops inside it, or that of the function outside its loops.
+    fn judge_events(&mut self) {
+        let mut first: HashMap<u32, &'a Statement> = HashMap::new();
+        for place in std::mem::take(&mut self.graph.events) {
+            let at = place.statement.id;
+            if let Some(parallel) = self.graph.parallels.get(place.parallel as usize).copied() {
+                let related = vec![self.here("the `for parallel` is here".to_owned(), parallel.statement.id)];
+                let message = "an `events` in a `for parallel`: its iterations would share the events of one queue (6.5)".to_owned();
+                self.say(Code::Lc4009, message, at, Some(place.statement), related);
+                continue;
+            }
+            match first.get(&place.body).copied() {
+                Some(before) => {
+                    let related = vec![self.here("the first `events` is here".to_owned(), before.id)];
+                    let body = if place.body == NONE { "the body of this function, outside its loops" } else { "the body of this loop" };
+                    let message = format!("a second `events` in {body}: the two would share its events; wait on every source in one (6.5)");
+                    self.say(Code::Lc4009, message, at, Some(place.statement), related);
+                }
+                None => {
+                    first.insert(place.body, place.statement);
+                }
+            }
+        }
     }
 
     /// Spec 6: the values that the structures pass in are bounded, since each one is built when the function is lowered.
@@ -1105,9 +1180,9 @@ impl<'a> Flow<'_, '_, '_, 'a, '_> {
     /// What a structure gives: what its arms yield, its carries, then what it collects (6.2, 6.1).
     fn closing(&mut self, resources: &mut Resources, targets: &'a [Line], value: &'a Rhs, parallel: u32) {
         match value {
-            Rhs::Match(branching) | Rhs::Handle(branching) => {
+            Rhs::Match(_) | Rhs::Handle(_) | Rhs::Events(_) => {
                 let mut refs: Vec<Vec<Ref>> = vec![Vec::new(); targets.len()];
-                for arm in &branching.arms {
+                for arm in value.arms() {
                     for (value, found) in arm.yields.values.iter().zip(&mut refs) {
                         self.refs_of(resources, value, found);
                     }
@@ -1182,7 +1257,18 @@ impl<'a> Flow<'_, '_, '_, 'a, '_> {
                             self.give(&mut resources, target, &refs, step.parallel);
                         }
                     }
-                    Rhs::Match(_) | Rhs::Handle(_) | Rhs::For(_) | Rhs::Loop(_) => {
+                    Rhs::Match(_) | Rhs::Handle(_) | Rhs::Events(_) | Rhs::For(_) | Rhs::Loop(_) => {
+                        if let Rhs::Events(events) = value
+                            && !step.closing
+                        {
+                            for arm in &events.arms {
+                                if let Pattern::Source { source, .. } = &arm.pattern
+                                    && let Meaning::Element(element) = self.resolved.of(source.id)
+                                {
+                                    resources.named_by_events.entry(element).or_insert(*index);
+                                }
+                            }
+                        }
                         if step.closing {
                             self.closing(&mut resources, targets, value, step.parallel);
                         } else {
@@ -1420,6 +1506,10 @@ impl<'a> Flow<'_, '_, '_, 'a, '_> {
             }
             if let Some((first, second)) = pair {
                 self.warn_order(Code::Lc4105, "only one of these reads sees a press: use a switch (10)".to_owned(), first, second);
+            } else if let (Some(events), Some(read)) = (resources.named_by_events.get(element).copied(), sorted.first().copied()) {
+                // An event is no read (6.5): the arm and the read would both see the press, wherever they are.
+                let message = "an arm of `events` and this read both see a press: take it in the `events` alone (6.5, 10)".to_owned();
+                self.warn_order(Code::Lc4105, message, events, read);
             }
         }
     }

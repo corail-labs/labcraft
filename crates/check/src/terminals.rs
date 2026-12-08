@@ -52,8 +52,8 @@ pub fn terminals<'f>(function: &'f Function, resolved: &Resolved, declared: &[De
                     stack.push((&structure.body, 0));
                     (None, 0)
                 }
-                Rhs::Match(branching) | Rhs::Handle(branching) => {
-                    stack.extend(branching.arms.iter().rev().map(|arm| (&arm.body, 0)));
+                Rhs::Match(_) | Rhs::Handle(_) | Rhs::Events(_) => {
+                    stack.extend(value.arms().iter().rev().map(|arm| (&arm.body, 0)));
                     (None, 0)
                 }
                 Rhs::Operand(_) | Rhs::Struct(_) => (None, 0),

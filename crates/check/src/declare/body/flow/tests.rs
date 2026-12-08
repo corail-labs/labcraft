@@ -201,6 +201,18 @@ fn the_carry_trap() {
     // A structure is one node, whatever its arms yield.
     let structure = "n = loop carry c = false {\n    next c, done = match c {\n        true => yield (false, true)\n        false => yield (true, false)\n    }\n    until done\n}";
     assert_eq!(judged("", "n: bool", structure), NOTHING);
+    // An `events` reads what its arms read: the path from `c` through it to the `until` is apart from the `next`.
+    let heard = "n = loop carry c = 0 {
+    done = events {
+        timeout 1 s => {
+            d = core.ge(c, 10)
+            yield d
+        }
+    }
+                     next c = core.add(c, 1)
+    until done
+}";
+    assert_eq!(judged("", "n: i32", heard), ["LC4107"]);
     // A `for` as a `loop`, once per carry.
     let late = "t = for x in xs, carry acc = 0.0 {\n    full = core.gt(acc, 2.0)\n    next acc = core.add(acc, x)\n    until full\n}";
     assert_eq!(judged("xs: [f64]", "t: f64", late), ["LC4107"]);
@@ -1013,4 +1025,80 @@ fn a_queue_shared_by_two_branches_is_no_concurrent_access() {
     // A queue is a channel, not a resource (spec 8.3): two writers give no `LC4102`.
     let shared = "    q, e = queue.new<f64>(capacity: 4)\n    a = queue.enqueue(q, 1.0, err: e)\n    b = queue.enqueue(q, 2.0, err: e)\n    c = queue.close(q, after: (a, b))\n    err = errors.merge(a, b, c)";
     assert_eq!(judged_queues("", "err: error", shared), NOTHING);
+}
+
+/// A function with a panel that waits on `events` (spec 6.5), with `use notifier` and `use time`.
+fn judged_events(inputs: &str, outputs: &str, body: &str) -> Vec<&'static str> {
+    let panel = "    control start: button\n    control stop: button\n    control hold: button(mode: held)\n    control level: numeric(default: 0.0)\n    indicator shown: led(default: false)";
+    let text = format!("use core\nuse notifier\nuse time\nuse ui\n\nfn f({inputs}) -> ({outputs}) {{\n{body}\n}}\n\npanel {{\n{panel}\n}}");
+    diagnostics(&[("f.lcf", text.as_str())]).iter().map(|diagnostic| diagnostic.code().as_str()).collect()
+}
+
+/// An `events` of one arm on `source`, which gives `true`, bound to `name`.
+fn one_events(name: &str, source: &str) -> String {
+    format!("{name} = events {{\n    {source} => yield true\n}}")
+}
+
+#[test]
+fn one_events_per_loop_and_one_outside_them() {
+    // Spec 6.5: two in the body of one loop, an arm of a `match` of it included, share its events (`LC4009`), on the second.
+    let two = "_ = loop {\n    a = events {\n        start => yield true\n    }\n    b = events {\n        stop => yield true\n    }\n    until b\n}\nn = 0";
+    assert_eq!(judged_events("", "n: i32", two), ["LC4009"]);
+    let in_an_arm = "_ = loop {\n    a = events {\n        start => yield true\n    }\n    _ = match a {\n        true => {\n            b = events {\n                stop => yield true\n            }\n        }\n        false => {}\n    }\n    until a\n}\nn = 0";
+    assert_eq!(judged_events("", "n: i32", in_an_arm), ["LC4009"]);
+    // A loop inside it has a body of its own.
+    let nested = "_ = loop {\n    a = events {\n        start => yield true\n    }\n    _ = loop {\n        b = events {\n            stop => yield true\n        }\n        until b\n    }\n    until a\n}\nn = 0";
+    assert_eq!(judged_events("", "n: i32", nested), NOTHING);
+    // Two in the body of the function, outside its loops; one there and one in a loop is fine.
+    assert_eq!(judged_events("", "a: bool, b: bool", &format!("{}\n{}", one_events("a", "start"), one_events("b", "stop"))), ["LC4009"]);
+    let apart = format!("{}\n_ = loop {{\n    b = events {{\n        stop => yield true\n    }}\n    until b\n}}", one_events("a", "start"));
+    assert_eq!(judged_events("", "a: bool", &apart), NOTHING);
+    // None in a `for parallel`, whose iterations would share one queue.
+    let parallel = "_ = for parallel k in 0..3 {\n    a = events {\n        start => yield true\n    }\n}\nn = 0";
+    assert_eq!(judged_events("", "n: i32", parallel), ["LC4009"]);
+}
+
+#[test]
+fn the_sources_of_an_events() {
+    // R-23: an indicator, a value that is not a notifier, a source twice, a second `timeout` (`LC4011`); an unknown name
+    // (`LC2010`).
+    assert_eq!(judged_events("", "a: bool", &one_events("a", "shown")), ["LC4011"]);
+    assert_eq!(judged_events("x: f64", "a: bool", &one_events("a", "x")), ["LC4011"]);
+    // Each on its arm, `x => yield true` on line 10, after `labcraft 1` and a blank line (cli.md 4.2, `span`), not on the name of its source.
+    let text = format!(
+        "use core
+use notifier
+use time
+use ui
+
+fn f(x: f64) -> (a: bool) {{
+{}
+}}
+",
+        one_events("a", "x")
+    );
+    let found = diagnostics(&[("f.lcf", text.as_str())]);
+    let span = found[0].span.map(|span| (span.start.line, span.start.column, span.end.line, span.end.column));
+    assert_eq!(span, Some((10, 5, 10, 20)), "{}", found[0].message);
+    assert_eq!(judged_events("", "a: bool", "a = events {\n    stop => yield true\n    stop => yield false\n}"), ["LC4011"]);
+    let timeouts = "a = events {\n    timeout 1 s => yield true\n    timeout 2 s => yield false\n}";
+    assert_eq!(judged_events("", "a: bool", timeouts), ["LC4011"]);
+    assert_eq!(judged_events("", "a: bool", &one_events("a", "nowhere")), ["LC2010"]);
+    // A notifier, a control and a duration that the frame sees are sources; `timeout(x)` names a source called `timeout`.
+    let good = "n = notifier.new(initial: 1.0)\nwait = 1 s\na, v = events {\n    n(x) => yield (false, x)\n    level(l) => yield (false, l)\n    stop => yield (true, 0.0)\n    timeout wait => yield (false, 0.0)\n}";
+    assert_eq!(judged_events("", "a: bool, v: f64", good), NOTHING);
+    // A duration that is no duration.
+    assert!(!judged_events("", "a: bool", "a = events {\n    timeout 1.0 => yield true\n}").is_empty());
+}
+
+#[test]
+fn a_read_and_an_arm_on_one_button_see_one_press_twice() {
+    // Spec 6.5, 10: a `ui.get` of a button that an arm names (`LC4105`); a `held` button is not taken by a read.
+    let both = "p = ui.get(stop)\na = events {\n    stop => yield true\n}";
+    assert_eq!(judged_events("", "a: bool, p: bool", both), ["LC4105"]);
+    let held = "p = ui.get(hold)\na = events {\n    hold(h) => yield h\n}";
+    assert_eq!(judged_events("", "a: bool, p: bool", held), NOTHING);
+    // Two arms of two `events` on one button give none.
+    let two = format!("{}\n_ = loop {{\n    b = events {{\n        stop => yield true\n    }}\n    until b\n}}", one_events("a", "stop"));
+    assert_eq!(judged_events("", "a: bool", &two), NOTHING);
 }

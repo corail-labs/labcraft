@@ -11,7 +11,7 @@ use std::rc::Rc;
 use labcraft_format::coordinate_value;
 use labcraft_graph::{
     Arg, Body, CONTAINER_WORDS, Call, Clause, ClauseKind, Function, Id, Layout, LayoutItem, LayoutKind, NodeRef, Numeral, NumeralKind, Operand,
-    OrderRef, Panel, PanelDirection, Rhs, Signature, Statement, StatementKind, Target as Line, Terminal as Entry, TerminalRef,
+    OrderRef, Panel, PanelDirection, Pattern, Rhs, Signature, Statement, StatementKind, Target as Line, Terminal as Entry, TerminalRef,
 };
 use labcraft_types::{Code, Diagnostic, Fix, Interner, Name, Related, Report, cut_text, panel};
 
@@ -1168,12 +1168,30 @@ impl<'a> Builder<'_, '_, 'a> {
                     self.read(&field.value, node, Input::Named(field.name), frame);
                 }
             }
-            Rhs::Match(branching) | Rhs::Handle(branching) => {
+            Rhs::Match(_) | Rhs::Handle(_) | Rhs::Events(_) => {
                 self.structures.insert(statement.id);
-                // The selector is its input without a name, at place 0 (commands.md 9.2).
-                self.number(node, None, 0);
-                self.read(&branching.selector, node, Input::Place(0), frame);
-                for arm in &branching.arms {
+                match value {
+                    // The selector is its input without a name, at place 0 (commands.md 9.2).
+                    Rhs::Match(branching) | Rhs::Handle(branching) => {
+                        self.number(node, None, 0);
+                        self.read(&branching.selector, node, Input::Place(0), frame);
+                    }
+                    // A notifier by its name, and the duration of the `timeout`, which the text cannot leave out, as `until` (6.5).
+                    _ => {
+                        for arm in value.arms() {
+                            match &arm.pattern {
+                                Pattern::Source { source, .. } => {
+                                    if let Meaning::Value(defined) = self.resolved.of(source.id) {
+                                        self.wire(Start::Value(defined), defined, node, Input::Named(source.first), frame);
+                                    }
+                                }
+                                Pattern::Timeout { duration, .. } => self.read(duration, node, Input::Unnamed, frame),
+                                _ => {}
+                            }
+                        }
+                    }
+                }
+                for arm in value.arms() {
                     let inner = self.new_frame(frame, statement.id);
                     for pattern in arm.patterns() {
                         for binding in pattern.bindings() {

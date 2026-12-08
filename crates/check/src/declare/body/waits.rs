@@ -2,7 +2,7 @@
 //! function written in LabCraft that it calls, at any depth, whatever its timeout.
 //!
 //! Once the bodies are resolved, each function written in LabCraft gets the property "can wait": its body holds a waiting
-//! primitive, or it calls a function that can wait. It is found by one walk back over the calls from the functions that wait, so
+//! primitive or an `events`, or it calls a function that can wait. It is found by one walk back over the calls from the functions that wait, so
 //! a cycle of calls ends and each function keeps its shortest way to a wait; a call through a reference (`core.call`) adds
 //! nothing, since `check` does not know what it designates. Then each `atomic` function is said at each wait of its body and at
 //! each call of its body to a function that can wait: where it is fixed, and in the file that a run reaches only through it.
@@ -32,8 +32,8 @@ struct Written<'a> {
     name: Name,
     shown: &'a str,
     source_map: &'a SourceMap,
-    /// Each waiting primitive of its body, in the order of the text: its line, its call and the primitive.
-    waits: Vec<(&'a Statement, &'a Call, &'static Primitive)>,
+    /// Each wait of its body, in the order of the text: its line, the id of its call or of its `events`, and what waits.
+    waits: Vec<(&'a Statement, Id, Waiting)>,
     /// Each call of a function that has a body here, in the order of the text: that function, the line and the id of the call.
     calls: Vec<(usize, &'a Statement, Id)>,
 }
@@ -69,8 +69,8 @@ impl<'a> Pass<'a> {
             // An `atomic` function of a dependency is said apart, to the run that reaches it, as any other diagnostic of its bodies.
             let apart = self.loaded.get(function.library).is_some_and(|library| !library.checked);
             let report = apart.then(|| self.set_aside(function.library));
-            for &(statement, call, primitive) in &function.waits {
-                self.say_wait(&functions, &toward, source, statement, call.id, Reaches::Wait(primitive));
+            for &(statement, id, waiting) in &function.waits {
+                self.say_wait(&functions, &toward, source, statement, id, Reaches::Wait(waiting));
             }
             for &(callee, statement, id) in &function.calls {
                 if matches!(toward.get(callee), Some(Some(_))) {
@@ -108,12 +108,11 @@ impl<'a> Pass<'a> {
             })
         };
         let callee = match reaches {
-            Reaches::Wait(primitive) => {
+            Reaches::Wait(waiting) => {
                 let message = format!(
-                    "{} is marked `atomic` and waits here for another loop (`{}.{}`), which it never may, whatever the timeout (8.1)",
+                    "{} is marked `atomic` and waits here for another loop ({}), which it never may, whatever the timeout (8.1)",
                     shown(source),
-                    primitive.library.as_str(),
-                    primitive.name
+                    waiting.text()
                 );
                 return Some(at(Code::Lc4010, message, function.shown, function.source_map, id));
             }
@@ -121,7 +120,7 @@ impl<'a> Pass<'a> {
         };
         let way = (*toward.get(callee)?)?;
         let end = functions.get(way.end)?;
-        let &(_, wait, primitive) = end.waits.first()?;
+        let &(_, wait, waiting) = end.waits.first()?;
         // The functions from the one called to the one that waits: all of them when they are few; else the first three, `…` and
         // the last two, which `Toward` keeps, so that a long chain costs no more than a short one. The waiting primitive ends it.
         let length = way.depth.saturating_add(1);
@@ -136,7 +135,7 @@ impl<'a> Pass<'a> {
             texts.push(GAP.to_owned());
             texts.extend(way.before_end.into_iter().chain(std::iter::once(way.end)).map(shown));
         }
-        texts.push(format!("`{}.{}`", primitive.library.as_str(), primitive.name));
+        texts.push(waiting.text());
         let lead = format!("{} is marked `atomic` and reaches by this call a wait for another loop, whatever the timeout (8.1): ", shown(source));
         let chain = fit(texts, MAX_TEXT.saturating_sub(lead.chars().count()));
         let message = format!("{lead}{chain}");
@@ -144,7 +143,7 @@ impl<'a> Pass<'a> {
         diagnostic.related = vec![Related {
             message: format!("the wait for another loop that `{}` reaches", cut_text(names.resolve(function.name))),
             file: end.shown.to_owned(),
-            span: end.source_map.span(wait.id),
+            span: end.source_map.span(wait),
         }];
         Some(diagnostic)
     }
@@ -207,11 +206,28 @@ fn fit(mut texts: Vec<String>, width: usize) -> String {
     texts.join(" → ")
 }
 
-/// What a wait or a call of an `atomic` function reaches: the waiting primitive of its own body, or a function that can wait.
+/// What a wait or a call of an `atomic` function reaches: a wait of its own body, or a function that can wait.
 #[derive(Clone, Copy)]
 enum Reaches {
-    Wait(&'static Primitive),
+    Wait(Waiting),
     Through(usize),
+}
+
+/// What waits for another loop: a waiting primitive, or an `events` (spec 6.5).
+#[derive(Clone, Copy)]
+enum Waiting {
+    Primitive(&'static Primitive),
+    Events,
+}
+
+impl Waiting {
+    /// As a message names it.
+    fn text(self) -> String {
+        match self {
+            Waiting::Primitive(primitive) => format!("`{}.{}`", primitive.library.as_str(), primitive.name),
+            Waiting::Events => "an `events`".to_owned(),
+        }
+    }
 }
 
 /// The way of each function that can wait to a wait, none for one that cannot: one walk back over the calls, breadth first
@@ -250,7 +266,7 @@ fn toward(functions: &[Written<'_>]) -> Vec<Option<Toward>> {
 struct Walk<'a, 'r> {
     resolved: &'r Resolved,
     names: &'a labcraft_types::Interner,
-    waits: Vec<(&'a Statement, &'a Call, &'static Primitive)>,
+    waits: Vec<(&'a Statement, Id, Waiting)>,
     calls: Vec<(usize, Name, &'a Statement, Id)>,
 }
 
@@ -268,6 +284,12 @@ impl<'a> Walk<'a, '_> {
     fn rhs(&mut self, statement: &'a Statement, value: &'a Rhs) {
         match value {
             Rhs::Call(call) => self.call(statement, call),
+            Rhs::Events(events) => {
+                self.waits.push((statement, events.id, Waiting::Events));
+                for arm in &events.arms {
+                    self.body(&arm.body);
+                }
+            }
             Rhs::Match(branching) | Rhs::Handle(branching) => {
                 for arm in &branching.arms {
                     self.body(&arm.body);
@@ -284,7 +306,7 @@ impl<'a> Walk<'a, '_> {
         match bound.callee {
             Meaning::Primitive { library, name } => {
                 if let Some(found) = primitive(library, self.names.resolve(name)).filter(|found| found.waits()) {
-                    self.waits.push((statement, call, found));
+                    self.waits.push((statement, call.id, Waiting::Primitive(found)));
                 }
             }
             Meaning::Function { library, name } => {

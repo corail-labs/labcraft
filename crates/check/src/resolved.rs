@@ -152,8 +152,8 @@ impl Resolved {
         self.reads_panel_live = true;
     }
 
-    /// Its function reads an element of its panel while it runs: a `ui.get` of an element that is no input, or an element passed
-    /// to an element parameter (spec 10.1). The window runs such a function in real time, so that its panel can be operated
+    /// Its function reads an element of its panel while it runs: a `ui.get` of an element that is no input, an arm of `events`
+    /// that hears one (spec 6.5), or an element passed to an element parameter (spec 10.1). The window runs such a function in real time, so that its panel can be operated
     /// (ide.md 3). False for a function that `check` did not type.
     pub fn reads_panel_live(&self) -> bool {
         self.reads_panel_live
