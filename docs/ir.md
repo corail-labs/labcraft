@@ -191,7 +191,7 @@ function it calls.
 | `Construct { ty, variant }` | the fields of a struct or a `waveform` (`t0`, `dt`, `samples`), in declaration order, or the values of a variant | one | |
 | `BuildArray` | one per item, in order | one | |
 | `Loop { continue_on_error, carries, gathers, region }` | *c* initial carries, then *k* values from outside | *c* final carries, then one output per `collect` or `last`, in the order of their lines | one |
-| `For { parallel, clauses, carries, gathers, region }` | one array per `in` clause (`Each`), or two bounds for a range (`Range`); then *c* initial carries; then *k* values from outside | as a `Loop` | one |
+| `For { parallel, clauses, carries, until, gathers, region }` | one array per `in` clause (`Each`), or two bounds for a range (`Range`); then *c* initial carries; then *k* values from outside | as a `Loop` | one |
 | `Match { arms }` | the selector, then *k* values from outside | the values of the `yield`, in order | one per arm |
 | `Handle { arms }` | the error, then *k* values from outside | as a `Match` | one per arm |
 
@@ -211,9 +211,10 @@ function it calls.
   of the last iteration that ran, by index in a `for parallel`, or the constant `default`, the default value of its
   type (spec 7.2), when a `for` runs none.
 - **The region of a `For`** has one argument per `in` clause (its element, or the index of a range), then *c*
-  carries, then *k* values passed in; its results are the next carries, then the values of the `collect` and `last`
-  lines. `parallel` means each
-  iteration may run at its own pace (spec 6.2, 8); a parallel `for` has no carry.
+  carries, then *k* values passed in; its results are the next carries, then the condition of its `until` when
+  `until` says it has one (0.7.0), then the values of the `collect` and `last` lines. The node ends after the iteration
+  where that condition is true, or at the end of its shortest clause. `parallel` means each
+  iteration may run at its own pace (spec 6.2, 8); a parallel `for` has no carry and no `until`.
 - **An arm** has its patterns, as data: a literal (a constant in the type of the selector), a range, a variant by
   its index with the number of values it binds, a category (`visa.*` with `wildcard`) or a code (`handle`), `ok`, or
   `_`; several in a list (`1, 3..=5`), where none binds. The arms are stored in the order they are tried, an arm that has
@@ -312,7 +313,7 @@ lowering, and so is what `ir::lower` returns as a `LowerError`: what `check` sho
 6. In each region, positions strictly increase in the order the nodes are stored, and no two nodes have one line.
 7. A `Skip::OnError` names an input and an output of type `error`; each `through` names an input of the type of its
    output.
-8. A parallel `for` has no carry.
+8. A parallel `for` has no carry and no `until`.
 9. A constant holds only constants stored before it, so the table has no cycle.
 10. `holds` names, in increasing order, exactly the inputs whose type is or holds a resource, of a node that calls a
     function, and nothing on any other node; only a function with a region is `atomic` (0.5.0).

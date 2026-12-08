@@ -546,7 +546,18 @@ fn the_programs_of_the_repository_are_clean() {
     assert!(libraries.len() >= 2, "{libraries:?}");
     folders.extend(libraries);
     for folder in &folders {
-        let (exit, document) = json_in(&root, &[folder.as_str()]);
+        let (exit, mut document) = json_in(&root, &[folder.as_str()]);
+        // `docs/rfc/count_to.lcf` is there to show the carry trap of #14, which spec 6.3 says gets `LC4107`: that warning
+        // alone is let through, and must be there; `count_to_fixed.lcf` beside it stays clean.
+        if folder == "docs/rfc"
+            && let Some(list) = document["diagnostics"].as_array_mut()
+        {
+            let before = list.len();
+            list.retain(|diagnostic| {
+                !(diagnostic["code"] == "LC4107" && diagnostic["file"].as_str().is_some_and(|file| file.ends_with("count_to.lcf")))
+            });
+            assert_eq!(before - list.len(), 1, "docs/rfc/count_to.lcf gets its one `LC4107`");
+        }
         assert_eq!((exit, codes_of(&document)), (0, vec![]), "{folder}");
         assert_eq!(document["summary"]["errors"], 0, "{folder}");
     }
@@ -565,7 +576,7 @@ fn places(related: &Value) -> Value {
 fn the_programs_of_scenario_2_give_their_one_diagnostic() {
     let root = repository().join("tests/acceptance/type-errors");
     let cases: Vec<PathBuf> = fs::read_dir(&root).unwrap().map(|entry| entry.unwrap().path()).filter(|path| path.is_dir()).collect();
-    assert_eq!(cases.len(), 20);
+    assert_eq!(cases.len(), 23);
     for case in cases {
         let name = case.file_name().unwrap().to_str().unwrap().to_owned();
         let expected: Value = serde_json::from_slice(&fs::read(case.join("expected.json")).unwrap()).unwrap();
@@ -591,8 +602,12 @@ fn the_programs_of_scenario_2_give_their_one_diagnostic() {
     }
 }
 
+/// The cases of scenario 6 of 0.7.0, a `for` that stops early: `LC4004` and the carry trap `LC4107`, in a `for` and a `loop`.
+const LOOPS_0_7_0: [&str; 3] = ["carry-trap-in-a-for", "carry-trap-in-a-loop", "until-in-a-for-parallel"];
+
 /// "Each code marked `S2` in `docs/cli.md` has one case" (`tests/acceptance/README.md`); the other cases are those of the kinds
-/// of the panel, one per code too, and those of the element parameters, several for one code (scenario 5 of 0.6.0).
+/// of the panel, one per code too, those of the element parameters, several for one code (scenario 5 of 0.6.0), and those of
+/// scenario 6 of 0.7.0.
 #[test]
 fn each_code_marked_s2_has_one_case() {
     let root = repository();
@@ -606,9 +621,13 @@ fn each_code_marked_s2_has_one_case() {
             let expected: Value = serde_json::from_slice(&fs::read(path.join("expected.json")).unwrap()).unwrap();
             let code = expected["diagnostics"][0]["code"].as_str().unwrap().to_owned();
             let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-            // Those of the element parameters (0.6.0) and of the queues and notifiers (scenario 5 of 0.7.0), which are not of
-            // scenario 2.
-            if name.starts_with("an-element-") || name == "a-function-with-an-element-parameter-as-a-value" || name.starts_with("queue-") {
+            // Those of the element parameters (0.6.0), of the queues and notifiers (scenario 5 of 0.7.0) and of the loops
+            // (scenario 6 of 0.7.0), which are not of scenario 2.
+            if name.starts_with("an-element-")
+                || name == "a-function-with-an-element-parameter-as-a-value"
+                || name.starts_with("queue-")
+                || LOOPS_0_7_0.contains(&name.as_str())
+            {
                 continue;
             }
             assert!(cases.insert(code), "{}", path.display());

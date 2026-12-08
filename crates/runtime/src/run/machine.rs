@@ -327,6 +327,8 @@ pub(super) struct ForState<'p> {
     /// Iterations ended.
     pub(super) ended: u64,
     pub(super) count: u64,
+    /// Its region gives the condition of an `until` after the carries (spec 6.2, 0.7.0).
+    pub(super) until: bool,
     pub(super) clauses: Vec<Clause>,
     /// The carries between two iterations, which the next one takes; never counted here, since an instance counts them.
     pub(super) carries: Vec<Value>,

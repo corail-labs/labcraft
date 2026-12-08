@@ -462,16 +462,77 @@ fn nodes_around_one_left_outside_that_links_them_are_a_cycle() {
     refused_with(&typed(&[("ok", TypeKind::Bool)]), before, with_selector(surround(StructureKind::Match, &["a", "c"]), "ok"), "wire.cycle", "nodes");
 }
 
-/// Commands.md 9.2: `n` alone names the `until` of `n = loop …`, also when `n` is the output of its `collect`.
+/// Commands.md 9.2 (decision of the owner, 2026-12-08): `n` alone names the `collect` or the `last` whose output is `n`, and
+/// the `until` of `n` only when none does; `n.until` always names the `until`. The same for a `loop` and a `for`.
 #[test]
-fn the_name_of_a_loop_alone_names_its_until() {
-    let before = "use core\n\nfn f(x: f64, ok: bool) -> (y: f64) {\n    n = loop {\n        w = core.abs(x)\n        collect w\n        until ?\n    }\n    y = core.abs(x)\n}\n";
+fn the_name_of_a_loop_alone_names_its_collect_before_its_until() {
+    let open = "use core\n\nfn f(x: f64, ok: bool) -> (y: f64) {\n    n = loop {\n        w = core.abs(x)\n        collect ?\n        until ?\n    }\n    y = core.abs(x)\n}\n";
+    let collected = "use core\n\nfn f(x: f64, ok: bool) -> (y: f64) {\n    n = loop {\n        w = core.abs(x)\n        collect w\n        until ?\n    }\n    y = core.abs(x)\n}\n";
+    gives_with(&typed(&[]), open, connect_arm("w", "n", None), collected);
     gives_with(
         &typed(&[]),
-        before,
-        connect_arm("ok", "n", None),
+        collected,
+        connect_arm("ok", "n.until", None),
         "use core\n\nfn f(x: f64, ok: bool) -> (y: f64) {\n    n = loop {\n        w = core.abs(x)\n        collect w\n        until ok\n    }\n    y = core.abs(x)\n}\n",
     );
+    // A loop whose output is a carry: `n` alone names its `until`.
+    let carried = "fn f(ok: bool) -> (y: i32) {\n    n = loop carry n = 0 {\n        next n = n\n        until ?\n    }\n    y = n\n}\n";
+    gives_with(
+        &typed(&[]),
+        carried,
+        connect_arm("ok", "n", None),
+        "fn f(ok: bool) -> (y: i32) {\n    n = loop carry n = 0 {\n        next n = n\n        until ok\n    }\n    y = n\n}\n",
+    );
+}
+
+/// Commands.md 9.2: a `collect` whose output is also an output of the function is named by it no more, so the loop alone
+/// names its `until`, for a `loop` and for a `for`.
+#[test]
+fn a_collect_named_like_an_output_leaves_the_name_to_the_until() {
+    let repeat =
+        "use core\n\nfn f(x: f64, ok: bool) -> (n: [f64]) {\n    n = loop {\n        w = core.abs(x)\n        collect w\n        until ?\n    }\n}\n";
+    gives_with(
+        &typed(&[]),
+        repeat,
+        connect_arm("ok", "n", None),
+        "use core\n\nfn f(x: f64, ok: bool) -> (n: [f64]) {\n    n = loop {\n        w = core.abs(x)\n        collect w\n        until ok\n    }\n}\n",
+    );
+    let each = "use core\n\nfn f(xs: [f64], ok: bool) -> (n: [f64]) {\n    n = for x in xs {\n        w = core.abs(x)\n        collect w\n        until ?\n    }\n}\n";
+    gives_with(
+        &typed(&[]),
+        each,
+        connect_arm("ok", "n", None),
+        "use core\n\nfn f(xs: [f64], ok: bool) -> (n: [f64]) {\n    n = for x in xs {\n        w = core.abs(x)\n        collect w\n        until ok\n    }\n}\n",
+    );
+}
+
+/// Commands.md 9.2 and 9.10: from 0.7.0 the `until` of a `for` is named as that of a `loop`: `k.until`, or `k` alone when no
+/// `collect` or `last` gives the output `k`. `kept = for … { collect x; until stop }` keeps a name for its `collect`.
+#[test]
+fn the_until_of_a_for_is_named_as_that_of_a_loop() {
+    let open = "use core\n\nfn f(xs: [f64], ok: bool) -> (y: f64) {\n    kept = for x in xs {\n        w = core.abs(x)\n        collect ?\n        until ?\n    }\n    y = core.abs(1.0)\n}\n";
+    let collected = "use core\n\nfn f(xs: [f64], ok: bool) -> (y: f64) {\n    kept = for x in xs {\n        w = core.abs(x)\n        collect w\n        until ?\n    }\n    y = core.abs(1.0)\n}\n";
+    let stopped = "use core\n\nfn f(xs: [f64], ok: bool) -> (y: f64) {\n    kept = for x in xs {\n        w = core.abs(x)\n        collect w\n        until ok\n    }\n    y = core.abs(1.0)\n}\n";
+    gives_with(&typed(&[]), open, connect_arm("w", "kept", None), collected);
+    gives_with(&typed(&[]), collected, connect_arm("ok", "kept.until", None), stopped);
+    gives_with(&typed(&[]), stopped, disconnect_arm("ok -> kept.until", None), collected);
+    gives_with(
+        &typed(&[]),
+        stopped,
+        disconnect_arm("w -> kept", None),
+        "use core\n\nfn f(xs: [f64], ok: bool) -> (y: f64) {\n    kept = for x in xs {\n        w = core.abs(x)\n        collect ?\n        until ok\n    }\n    y = core.abs(1.0)\n}\n",
+    );
+    // Its output a carry: `k` alone names the `until`.
+    let carried =
+        "fn f(xs: [f64], ok: bool) -> (y: f64) {\n    k = for x in xs, carry k = 0.0 {\n        next k = x\n        until ?\n    }\n    y = k\n}\n";
+    gives_with(
+        &typed(&[]),
+        carried,
+        connect_arm("ok", "k", None),
+        "fn f(xs: [f64], ok: bool) -> (y: f64) {\n    k = for x in xs, carry k = 0.0 {\n        next k = x\n        until ok\n    }\n    y = k\n}\n",
+    );
+    let without = "use core\n\nfn f(xs: [f64], ok: bool) -> (y: f64) {\n    k = for x in xs {\n        w = core.abs(x)\n        collect ?\n    }\n    y = core.abs(1.0)\n}\n";
+    refused_with(&typed(&[]), without, connect_arm("ok", "k.until", None), "edit.unknown", "to");
 }
 
 /// Commands.md 6.7: `wire.disconnect` removes the wire and its entry; spec 11 names a wire to `next n` inside after the

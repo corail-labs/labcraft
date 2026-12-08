@@ -47,7 +47,7 @@ fn codes() -> BTreeMap<String, (String, bool)> {
 }
 
 /// The cases of scenario 2 are those of its codes; the others are those of scenarios 4 and 5 of 0.6.0, the kinds of the panel
-/// and the element parameters, which has several cases of one code.
+/// and the element parameters, which has several cases of one code, and of scenario 6 of 0.7.0, a `for` that stops early.
 #[test]
 fn each_code_of_scenario_2_has_one_case() {
     let s2: BTreeSet<String> = codes().into_iter().filter(|(_, (_, s2))| *s2).map(|(code, _)| code).collect();
@@ -60,7 +60,9 @@ fn each_code_of_scenario_2_has_one_case() {
     let elements = ["LC5023", "LC5023", "LC5023", "LC5023", "LC5023", "LC2010", "LC5024"].map(str::to_owned);
     // Scenario 5 of 0.7.0: a `queue.new` whose type nothing says.
     let channels = ["LC3019"].map(str::to_owned);
-    let mut wanted: Vec<String> = s2.into_iter().chain(panel).chain(elements).chain(channels).collect();
+    // Scenario 6 of 0.7.0: an `until` in a `for parallel`; the carry trap, in a `for` and in a `loop`.
+    let loops = ["LC4004", "LC4107", "LC4107"].map(str::to_owned);
+    let mut wanted: Vec<String> = s2.into_iter().chain(panel).chain(elements).chain(channels).chain(loops).collect();
     wanted.sort();
     assert_eq!(found, wanted);
 }
@@ -80,6 +82,8 @@ fn the_span_points_at_the_fault() {
         ("an-element-of-another-unit", "current"),
         ("an-element-parameter-in-an-extern", "stop: element bool"),
         ("arms-that-disagree", "yield \"none\""),
+        ("carry-trap-in-a-for", "until full"),
+        ("carry-trap-in-a-loop", "until done"),
         ("carry-whose-type-changes", "next n"),
         ("function-reference-of-the-wrong-signature", "scale"),
         ("implicit-narrowing", "x"),
@@ -87,6 +91,7 @@ fn the_span_points_at_the_fault() {
         ("output-of-the-wrong-dimension", "power"),
         ("queue-new-without-a-type", "queue.new(capacity: 10)"),
         ("unitless-of-another-dimension", "[A]"),
+        ("until-in-a-for-parallel", "until set"),
         ("variant-of-another-enumeration", "State.Init"),
         ("wrong-input-type", "v"),
     ];

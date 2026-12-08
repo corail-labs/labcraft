@@ -123,6 +123,25 @@ const PART_ERRORS: &[&str] = &[
     "internal",
 ];
 
+/// `structure.add_until`: a value that the `for` makes (a cycle).
+const UNTIL_ERRORS: &[&str] = &[
+    "params.unknown",
+    "params.missing",
+    "params.invalid",
+    "path.outside_project",
+    "path.not_found",
+    "path.invalid",
+    "file.unreadable",
+    "file.unwritable",
+    "file.too_large",
+    "file.unparsed",
+    "file.stale",
+    "edit.unknown",
+    "edit.ambiguous",
+    "wire.cycle",
+    "internal",
+];
+
 /// `structure.add_yield`: a new name, and a value that the structure makes (a cycle) or that the arm cannot see.
 const YIELD_ERRORS: &[&str] = &[
     "params.unknown",
@@ -1303,6 +1322,23 @@ pub(super) fn catalog() -> Vec<Command> {
             false,
         ),
         editing(
+            "structure.add_until",
+            "Add Until",
+            "Add `until value` to a `for`",
+            "Adds `until value` to a `for` (spec 6.2), at the end of its body: the `for` then stops after the iteration where `value` is true. `value` is a value that the body sees, or a hole until it is wired. A `loop`, which has its `until` already, a `for` that has one, and a `for parallel` are `params.invalid`. `structure.remove_part` with `until` takes it away again.",
+            object(
+                &[
+                    ("file", string(FILE)),
+                    ("structure", string("The `for`.")),
+                    ("value", string("The condition, a `bool` that the body sees; by default, a hole.")),
+                    ("expected_revision", revision()),
+                ],
+                &["file", "structure"],
+            ),
+            UNTIL_ERRORS,
+            false,
+        ),
+        editing(
             "structure.add_yield",
             "Add Yield",
             "Add an output to a `match` or a `handle`, that one arm yields",
@@ -1324,13 +1360,13 @@ pub(super) fn catalog() -> Vec<Command> {
         editing(
             "structure.remove_part",
             "Remove Part",
-            "Remove an arm, a carry, a clause, a collect or a last of a structure",
-            "Removes one part of a structure, with what it holds. `part` is an arm (by its patterns), `carry x`, `in x`, `collect y` or `last y`. The inputs that it fed become unwired, or get a hole. The last arm of a `match` or `handle` and the last clause of a `for` are `params.invalid`: delete the structure.",
+            "Remove an arm, a carry, a clause, a collect, a last or the until of a structure",
+            "Removes one part of a structure, with what it holds. `part` is an arm (by its patterns), `carry x`, `in x`, `collect y`, `last y`, or `until` of a `for`, which a `loop` keeps. The inputs that it fed become unwired, or get a hole. The last arm of a `match` or `handle` and the last clause of a `for` are `params.invalid`: delete the structure.",
             object(
                 &[
                     ("file", string(FILE)),
                     ("structure", string("The structure.")),
-                    ("part", string("The part: an arm by its patterns, `carry x`, `in x`, `collect y` or `last y`.")),
+                    ("part", string("The part: an arm by its patterns, `carry x`, `in x`, `collect y`, `last y` or `until`.")),
                     ("expected_revision", revision()),
                 ],
                 &["file", "structure", "part"],

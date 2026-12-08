@@ -314,6 +314,46 @@ fn a_part_goes_with_what_it_holds() {
     refused("fn f(xs: [f64]) -> () {\n    #l: _ = for v in xs {}\n}\n", remove("#l", "in v"), "params.invalid", "part");
 }
 
+/// `structure.add_until` and `until` of `structure.remove_part` (commands.md 9.10, spec 6.2): the line goes at the end of
+/// the body, where the canonical form puts it (5.2), a hole without a value; a `loop`, a `for parallel` and a `for` that has
+/// one are `params.invalid`. Each text written by hand.
+#[test]
+fn a_for_takes_one_until() {
+    let add =
+        |structure: &str, value: Option<&str>| Op::StructureAddUntil { file: FILE.to_owned(), structure: owned(structure), value: value.map(owned) };
+    let each = "fn f(xs: [bool]) -> () {\n    #l: _ = for v in xs {}\n}\n";
+    let holed = "fn f(xs: [bool]) -> () {\n    #l: _ = for v in xs {\n        until ?\n    }\n}\n";
+    gives(each, add("#l", None), holed);
+    let stops = "fn f(xs: [bool]) -> () {\n    #l: _ = for v in xs {\n        until v\n    }\n}\n";
+    gives(each, add("#l", Some("v")), stops);
+    let gathers = "fn f(xs: [bool]) -> () {\n    #l: a = for v in xs {\n        collect v\n    }\n}\n";
+    gives(gathers, add("#l", Some("v")), "fn f(xs: [bool]) -> () {\n    #l: a = for v in xs {\n        collect v\n        until v\n    }\n}\n");
+    refused(each, add("#l", Some("nothing")), "edit.unknown", "value");
+    refused(gathers, add("#l", Some("a")), "wire.cycle", "value");
+    refused(stops, add("#l", Some("v")), "params.invalid", "structure");
+    refused(LOOP, add("#l", None), "params.invalid", "structure");
+    refused("fn f(xs: [bool]) -> () {\n    #l: _ = for parallel v in xs {}\n}\n", add("#l", None), "params.invalid", "structure");
+    // `remove_part` takes it away again; a `loop` keeps its own.
+    gives(stops, remove("#l", "until"), each);
+    gives(holed, remove("#l", "until"), each);
+    refused(each, remove("#l", "until"), "edit.unknown", "part");
+    refused(LOOP, remove("#l", "until"), "params.invalid", "part");
+    // Its wire goes with its routes (spec 11): the part inside, `stop -> k`, and, read nowhere else in the body, the part
+    // outside, `stop -> k.stop`.
+    let routed = "fn g(xs: [f64], stop: bool) -> (k: [f64]) {\n    k = for x in xs {\n        collect x\n        until stop\n    }\n}\n\nlayout {\n    wire stop -> k via (100, 200)\n    wire stop -> k.stop via (50, 60)\n}\n";
+    gives(routed, remove("k", "until"), "fn g(xs: [f64], stop: bool) -> (k: [f64]) {\n    k = for x in xs {\n        collect x\n    }\n}\n");
+    // A `collect` of the same value keeps them: the entry without a terminal may be its route, and the value still crosses.
+    let kept = "fn g(stop: bool) -> (k: [bool]) {\n    k = for i in 0..3 {\n        collect stop\n        until stop\n    }\n}\n\nlayout {\n    wire stop -> k via (100, 200)\n    wire stop -> k.stop via (50, 60)\n}\n";
+    gives(
+        kept,
+        remove("k", "until"),
+        "fn g(stop: bool) -> (k: [bool]) {\n    k = for i in 0..3 {\n        collect stop\n    }\n}\n\nlayout {\n    wire stop -> k via (100, 200)\n    wire stop -> k.stop via (50, 60)\n}\n",
+    );
+    // A `for` with an `until` does not become parallel (commands.md 6.7, `structure.set_option`).
+    let set = Op::StructureSetOption { file: FILE.to_owned(), structure: owned("#l"), option: StructureOption::Parallel, on: true };
+    refused(stops, set, "params.invalid", "on");
+}
+
 #[test]
 fn an_arm_goes_with_its_nodes() {
     let before = "use core\n\nfn f(n: i32, x: f64) -> (y: f64) {\n    y = match n {\n        1 => {\n            d = core.abs(x)\n            yield d\n        }\n        _ => yield x\n    }\n}\n\nlayout {\n    node d at (10, 10)\n}\n";

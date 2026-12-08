@@ -35,8 +35,6 @@ fn markdown_files() -> Vec<PathBuf> {
 /// Blocks whose grammar the spec gives before the parser reads it: each is a text the block holds. The test checks
 /// that each still fails, so that the entry goes when the parser catches up (`AGENTS.md`).
 const AHEAD_OF_THE_PARSER: &[&str] = &[
-    // Spec 6.2, the `until` of a `for` (0.7.0, step 1).
-    "until full",
     // Spec 6.5, the `events` structure (0.7.0, step 3).
     "= events {",
 ];

@@ -259,8 +259,12 @@ fn wait_ready(
 - **A `loop` also stops when a carry of type `error` holds an error**, after that iteration: otherwise the
   nodes of the body would skip and the loop would never end. `loop continue_on_error` keeps going (rare: log
   and carry on).
-- There is no `break` and no early exit from a `for`: a loop that may end early is a `loop` with an index
-  carry.
+- **A `for` that stops early** takes one `until` too (0.7.0): `until full` ends it after the iteration where `full` is
+  true, or at the end of its array; that iteration is done, and the carries, `collect` and `last` keep it.
+  A `for parallel` takes none (`LC4004`). There is no `break`.
+- **`until` reads the new value, not the carry**: in the body a carry is the value of the start of the iteration, so
+  `done = core.ge(c, limit)` with `next c = core.add(c, 1)` stops one iteration late (`LC4107`). Name the new value,
+  `c1 = core.add(c, 1)`, then `done = core.ge(c1, limit)` and `next c = c1`.
 - A deterministic run stops a `loop` after 10,000 iterations by default (fault `LC8001`): a loop must end on
   its own.
 

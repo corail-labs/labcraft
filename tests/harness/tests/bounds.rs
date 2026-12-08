@@ -183,6 +183,22 @@ const CASES: &[Case] = &[
         codes: Some((&["LC6003"], &["LC5006"])),
     },
     Case {
+        name: "the-carry-trap-on-every-carry",
+        folders: the_carry_trap_on_every_carry,
+        fmt: true,
+        diagram: false,
+        seconds: SECONDS,
+        codes: Some((&["LC6001"], &["LC4107"])),
+    },
+    Case {
+        name: "until-in-250-nested-loops",
+        folders: until_in_250_nested_loops,
+        fmt: true,
+        diagram: false,
+        seconds: SECONDS,
+        codes: Some((&["LC6003"], &[])),
+    },
+    Case {
         name: "values-passed-into-250-frames",
         folders: values_passed_into_250_frames,
         fmt: true,
@@ -1143,6 +1159,40 @@ fn values_passed_into_250_frames() -> Vec<Folder> {
         count -= count / 20;
     }
     alone("f.lcf", text(count))
+}
+
+/// The carry trap on every carry (`LC4107`): many carries, each read in one large inner `for` whose value the `until` reads,
+/// so that each warning and its fix are made from one large body. 25,000 carries, 2.5 MB: past some 40,000, a loop of that
+/// many carries takes over 2 s to check whether or not its `until` reads them (`until true`), which is not the trap's.
+fn the_carry_trap_on_every_carry() -> Vec<Folder> {
+    let size = usize::try_from(Limits::default().max_file_size).unwrap() - ROOM;
+    let text = |count: usize| {
+        let targets = vec!["_"; count].join(", ");
+        let carries: Vec<String> = (0..count).map(|index| format!("carry c{index} = 0")).collect();
+        let reads: String = (0..count).map(|index| format!("d{index} = core.add(c{index}, z)\n")).collect();
+        let nexts: String = (0..count).map(|index| format!("next c{index} = core.add(c{index}, 1)\n")).collect();
+        format!(
+            "{HEAD}fn f(zs: [i32] = [1, 2]) -> (r: i32) {{\n{targets} = loop {} {{\nb = for z in zs {{\n{reads}last d0\n}}\ndone = core.ge(b, 5)\n{nexts}until done\n}}\nr = 1\n}}\n",
+            carries.join(", ")
+        )
+    };
+    let mut count = (size / 80).min(25_000);
+    while text(count).len() > size {
+        count -= count / 20;
+    }
+    alone("f.lcf", text(count))
+}
+
+/// 250 nested `for` loops, each with an `until`, around lines that each read one value 100 times: what each loop reads from
+/// outside is found once, not again at every level.
+fn until_in_250_nested_loops() -> Vec<Folder> {
+    let open: String = (0..250).map(|depth| format!("_=for i{depth} in 0..2{{\n")).collect();
+    let close = "until t\n}\n".repeat(250);
+    let reads = vec!["s"; 100].join(",");
+    let head = format!("labcraft 1\nuse string\nfn f(s: string = \"a\", t: bool = true)->(r: i32){{\n{open}");
+    // 9,000 lines of 101 terminals each, under the 1,000,000 of `LC4008`, which would stop pass 5 before the trap.
+    let lines: String = (0..9_000).map(|index| format!("v{index}=string.concat({reads})\n")).collect();
+    alone("f.lcf", format!("{head}{lines}{close}r=1\n}}\n"))
 }
 
 /// A function of 100,000 outputs, and 300,000 calls of it written alone, each of nine bytes: the tenth call takes the terminals

@@ -70,6 +70,7 @@ pub const EDITING: &[&str] = &[
     "structure.add_clause",
     "structure.add_collect",
     "structure.add_last",
+    "structure.add_until",
     "structure.add_yield",
     "structure.remove_part",
     "structure.set_passage",
@@ -444,6 +445,9 @@ fn op_of(session: &Session, id: &str, params: &Params) -> Result<(Op, Target), C
         }
         "structure.add_last" => {
             Op::StructureAddLast { file, structure: params.text("structure")?.to_owned(), value: params.text("value")?.to_owned(), name }
+        }
+        "structure.add_until" => {
+            Op::StructureAddUntil { file, structure: params.text("structure")?.to_owned(), value: params.str("value").map(str::to_owned) }
         }
         "structure.add_yield" => Op::StructureAddYield {
             file,

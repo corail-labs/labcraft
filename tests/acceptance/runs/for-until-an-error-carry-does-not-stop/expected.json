@@ -1,0 +1,53 @@
+{
+  "how": "`values` takes its default [1.0, 2.0, 3.0, 4.0]. The outputs of the `for` are its carry `e`, then `collect x` (spec 6.2, outputs), bound to `err` and `seen`. `errors.make` has no `err` input, so it runs at every iteration and gives an error of category `io.timeout`, code 7, message \"late\" (spec A.2); `next e = e1` puts it in the carry from the first iteration. An `error` carry does not stop a `for`: only `until` or the end of its array does (spec 6.2, a `for` that stops early; 6.3, stop on error, only `loop`). `done` = x >= 3.0 is true at the third element, so the loop ends after that iteration, which `collect` keeps: `seen` [1.0, 2.0, 3.0]; `err` is the `next` of that iteration, the error made at the node `e1`, line 10 of `error_carry.lcf`, in the top-level function, so `callers` is empty, and nothing merges it (commands.md 5; spec 7.4). The function returns an error on its `err` output, so the status is `error`, and `error` repeats it (spec 7.5, 8.2; commands.md 7). Nothing waits, so the simulated clock stays at 0 ms (spec 8), and nothing opens a resource.",
+  "status": "error",
+  "outputs": [
+    {
+      "name": "seen",
+      "type": "[f64]",
+      "value": [
+        1.0,
+        2.0,
+        3.0
+      ]
+    },
+    {
+      "name": "err",
+      "type": "error",
+      "value": {
+        "category": "io.timeout",
+        "code": 7,
+        "message": "late",
+        "origin": {
+          "function": "error_carry",
+          "node": "e1",
+          "file": "tests/acceptance/runs/for-until-an-error-carry-does-not-stop/error_carry.lcf",
+          "line": 10,
+          "callers": []
+        },
+        "others": []
+      }
+    }
+  ],
+  "error": {
+    "category": "io.timeout",
+    "code": 7,
+    "message": "late",
+    "origin": {
+      "function": "error_carry",
+      "node": "e1",
+      "file": "tests/acceptance/runs/for-until-an-error-carry-does-not-stop/error_carry.lcf",
+      "line": 10,
+      "callers": []
+    },
+    "others": []
+  },
+  "clock": {
+    "simulated_ms": 0.0
+  },
+  "resources": {
+    "opened": 0,
+    "open": [],
+    "leaked": []
+  }
+}

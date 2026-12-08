@@ -18,7 +18,9 @@ One folder per case, one error in each. The cases of `LC5020`, `LC5021` and `LC5
 [acceptance-0.6.0.md](../../docs/acceptance-0.6.0.md), the kinds of the panel: `LC5021` is a warning, whose case has that
 one diagnostic and the status `ok`. Those of `LC2010`, `LC5023` and `LC5024` are those of scenario 5, the element
 parameters, several for `LC5023`, one for each way of getting it wrong. That of `queue-new-without-a-type` (`LC3019`) is of
-scenario 5 of [acceptance-0.7.0.md](../../docs/acceptance-0.7.0.md), the queues. From inside the folder, `labcraft-cli check --json .` must
+scenario 5 of [acceptance-0.7.0.md](../../docs/acceptance-0.7.0.md), the queues; those of `LC4004` and `LC4107` are those of
+scenario 6, a `for` that stops early: `LC4107` is a warning, with a case in a `for` and one in a `loop`. From inside the
+folder, `labcraft-cli check --json .` must
 give `expected.json`:
 
 - `schema`, `status`, `summary.errors` and `summary.warnings` are compared; the other counts are not;

@@ -622,6 +622,34 @@ fn a_last_gives_the_value_of_the_last_iteration_or_the_default_of_its_type() {
 }
 
 #[test]
+fn a_for_with_until_ends_after_the_iteration_where_it_is_true() {
+    // The example of spec 6.2, in `f64`: the sums are 1.0, 1.5 then 2.25, past 2.0 at the third reading, which ends the `for`
+    // and which the carry, the `collect` and the `last` keep.
+    let source = "labcraft 1\n\nuse core\n\nfn f(xs: [f64]) -> (total: f64, kept: [f64], at: f64) {\n    total, kept, at = for x in xs, carry acc = 0.0 {\n        sum = core.add(acc, x)\n        full = core.gt(sum, 2.0)\n        next acc = sum\n        collect x\n        last x\n        until full\n    }\n}\n";
+    let four = ran(source, vec![Value::array(vec![Value::F64(1.0), Value::F64(0.5), Value::F64(0.75), Value::F64(3.0)])]);
+    assert_eq!(four.outputs(), ["2.25", "[1.0, 0.5, 0.75]", "0.75"]);
+    // No sum past 2.0: the whole array, as a `for` without `until`; none at all: no iteration, the default values.
+    assert_eq!(ran(source, vec![Value::array(vec![Value::F64(0.5), Value::F64(0.5)])]).outputs(), ["1.0", "[0.5, 0.5]", "0.5"]);
+    assert_eq!(ran(source, vec![Value::array(Vec::new())]).outputs(), ["0.0", "[]", "0.0"]);
+    // True at the first iteration: one iteration runs.
+    assert_eq!(ran(source, vec![Value::array(vec![Value::F64(5.0), Value::F64(1.0)])]).outputs(), ["5.0", "[5.0]", "5.0"]);
+}
+
+#[test]
+fn an_error_carry_does_not_stop_a_for() {
+    // Spec 6.3 (Q-7): only a `loop` stops on an error in a carry; this `for` runs its three iterations.
+    let source = "labcraft 1\n\nuse errors\n\nfn f(xs: [f64]) -> (seen: [f64], failed: error) {\n    failed, seen = for x in xs, carry e = none {\n        e1 = errors.make(code: 7, message: \"no\", category: io.timeout)\n        next e = e1\n        collect x\n    }\n}\n";
+    let ran = ran(source, vec![Value::array(vec![Value::F64(1.0), Value::F64(2.0), Value::F64(3.0)])]);
+    assert_eq!(ran.outputs()[0], "[1.0, 2.0, 3.0]");
+    // With an `until` (0.7.0): the error held from the first iteration stops nothing either, and the `until`, true at the
+    // third of four, ends it after that one.
+    let source = "labcraft 1\n\nuse core\nuse errors\n\nfn f(xs: [f64]) -> (seen: [f64], failed: error) {\n    failed, seen = for x in xs, carry e = none {\n        done = core.ge(x, 3.0)\n        e1 = errors.make(code: 7, message: \"no\", category: io.timeout)\n        next e = e1\n        collect x\n        until done\n    }\n}\n";
+    let four = vec![Value::F64(1.0), Value::F64(2.0), Value::F64(3.0), Value::F64(4.0)];
+    let ran = run_with(source, vec![Value::array(four)], Settings::default(), &Arc::default());
+    assert_eq!(ran.outputs()[0], "[1.0, 2.0, 3.0]");
+}
+
+#[test]
 fn a_last_of_a_loop_is_the_value_of_the_iteration_that_ended_it() {
     // Spec 6.3: `until` reads the current `k`; the iteration with `k` = 3 ends the loop, its square is 9, its `next` 4.
     let source = "labcraft 1\n\nuse core\n\nfn f() -> (count: i32, squared: i32) {\n    count, squared = loop carry k = 1 {\n        sq = core.mul(k, k)\n        done = core.ge(k, 3)\n        next k = core.add(k, 1)\n        last sq\n        until done\n    }\n}\n";

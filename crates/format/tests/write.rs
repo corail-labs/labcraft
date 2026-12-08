@@ -251,6 +251,12 @@ fn next_collect_and_until_come_after_the_ordinary_lines() {
         &["x = loop carry z = 0 {", "    until s", "    s = g(c)", "    c = 1", "}"],
         &["x = loop carry z = 0 {", "    c = 1", "    s = g(c)", "    until s", "}"],
     );
+    // The `until` of a `for` (0.7.0, spec 6.2) takes the same place, after `next`, `collect` and `last` (spec 5.2).
+    assert_body(
+        &["t, k = for x in r, carry a = 0 {", "    until f", "    collect x", "    next a = s", "    f = g(s)", "    s = h(a, x)", "}"],
+        &["t, k = for x in r, carry a = 0 {", "    s = h(a, x)", "    f = g(s)", "    next a = s", "    collect x", "    until f", "}"],
+    );
+    assert_body_stays(&["_ = for parallel x in r {", "    until x", "}"]);
 }
 
 #[test]

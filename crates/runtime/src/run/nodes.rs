@@ -192,7 +192,7 @@ fn run_node<'p>(
             let task = machine.new_task(Task { instance, node: index, pos, state: State::Loop(state) });
             located(start_iteration(machine, task, inputs))
         }
-        NodeKind::For { parallel, clauses, carries, region, gathers } => {
+        NodeKind::For { parallel, clauses, carries, until, region, gathers } => {
             let mut values = inputs.into_iter();
             let mut read = Vec::with_capacity(clauses.len());
             let mut count = u64::MAX;
@@ -240,6 +240,7 @@ fn run_node<'p>(
                 iteration: 0,
                 ended: 0,
                 count: if count == u64::MAX { 0 } else { count },
+                until: *until,
                 clauses: read,
                 carry_count: carried.len(),
                 carries: carried,
@@ -867,8 +868,9 @@ pub(super) fn complete(machine: &mut Machine<'_, '_>, id: InstanceId) -> Result<
     }
 }
 
-/// An iteration of a `for` ended: its results are the next carries, then its `collect` and `last` values, kept by
-/// iteration.
+/// An iteration of a `for` ended: its results are the next carries, the condition of its `until` when it has one, then its
+/// `collect` and `last` values, kept by iteration. A true condition ends it after this iteration, which its carries,
+/// `collect` and `last` keep (spec 6.2); an `error` carry does not stop it (Q-7).
 fn end_for_iteration(
     machine: &mut Machine<'_, '_>,
     task: usize,
@@ -878,12 +880,20 @@ fn end_for_iteration(
     results: Vec<Value>,
 ) -> Result<(), Halt> {
     let Some(Task { state: State::For(state), .. }) = machine.task(task) else { return Ok(()) };
-    let carries = state.carries_count();
-    if results.len() < carries {
+    let (carries, until) = (state.carries_count(), state.until);
+    if results.len() < carries.saturating_add(usize::from(until)) {
         return Err(machine.halt(instance, node, Fault::bug("an iteration of a `for` without its carries")));
     }
     let mut next = results;
-    let collected = next.split_off(carries);
+    let mut collected = next.split_off(carries);
+    let stop = if until {
+        let Value::Bool(stop) = collected.remove(0) else {
+            return Err(machine.halt(instance, node, Fault::bug("the condition of an `until` that is no boolean")));
+        };
+        stop
+    } else {
+        false
+    };
     hold_all(machine, &collected).map_err(|fault| machine.halt(instance, node, fault))?;
     keep_gathered(machine, task, iteration, collected);
     let (more, parallel) = match machine.task_mut(task) {
@@ -892,7 +902,7 @@ fn end_for_iteration(
             if !state.parallel {
                 state.carries = next;
             }
-            (state.ended < state.count, state.parallel)
+            (state.ended < state.count && !stop, state.parallel)
         }
         _ => return Ok(()),
     };

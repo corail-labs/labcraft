@@ -1,6 +1,6 @@
 //! Pass 5 (`docs/architecture.md`, section 5): the dataflow of a function, once its types are known. Cycles (`LC4001`), outputs and
-//! carries bound once (`LC4002`, `LC4003`), `for parallel` (`LC4004`, `LC4104`), the `err` outputs wired nowhere (`LC4101`), and who
-//! reaches a resource or a panel element with nothing to order them (`LC4102`, `LC4103`, `LC4105`).
+//! carries bound once (`LC4002`, `LC4003`), `for parallel` (`LC4004`, `LC4104`), the `err` outputs wired nowhere (`LC4101`), the carry trap
+//! (`LC4107`, in `trap`), and who reaches a resource or a panel element with nothing to order them (`LC4102`, `LC4103`, `LC4105`).
 //!
 //! It has its own graph, since an order wire counts here and not for types: one graph for the whole function, as pass 4 has, and a
 //! function is judged against the signatures of the others, never by following a call. So it assumes nothing about a node: any node
@@ -28,6 +28,7 @@ use crate::terminals::MAX_TERMINALS;
 mod queues;
 #[cfg(test)]
 mod tests;
+mod trap;
 
 const NONE: u32 = u32::MAX;
 
@@ -58,6 +59,7 @@ pub(in crate::declare) fn only_this_pass(code: Code) -> bool {
             | Code::Lc4103
             | Code::Lc4104
             | Code::Lc4105
+            | Code::Lc4107
     )
 }
 
@@ -662,6 +664,7 @@ pub(super) fn judge_function<'a>(
     flow.judge_order(&resources, &order);
     flow.judge_parallel(&resources);
     flow.judge_queues(&function.body);
+    flow.judge_trap(function);
 }
 
 fn call_of(statement: &Statement) -> Option<&Call> {
@@ -751,9 +754,14 @@ impl<'a> Flow<'_, '_, '_, 'a, '_> {
                 ClauseKind::In(_) => None,
             });
             if structure.parallel {
+                // Once per loop (cli.md): the first carry, or else its `until`.
+                let until = structure.body.statements.iter().find(|statement| matches!(statement.kind, StatementKind::Until(_)));
                 if let Some(carry) = carries.clone().next() {
                     let why = "its iterations have no order, so nothing can pass from one to the next";
                     self.say(Code::Lc4004, format!("a `for parallel` takes no `carry`: {why} (6.2)"), carry.id, None, Vec::new());
+                } else if let Some(until) = until {
+                    let why = "its iterations have no order to stop in";
+                    self.say(Code::Lc4004, format!("a `for parallel` takes no `until`: {why} (6.2)"), until.id, Some(until), Vec::new());
                 }
                 continue;
             }

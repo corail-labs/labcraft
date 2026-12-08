@@ -2416,6 +2416,25 @@ fn a_loop_is_a_snake_that_bites_its_tail() {
     assert_eq!(head, &[(2000, 0), (1200, 500), (1200, -500)]);
 }
 
+/// The `until` of a `for` (0.7.0, notation 5.1) is drawn as that of a `loop`: a terminal on the right edge inside the frame,
+/// just above the error register, which keeps the bottom line; `wire.connect` names it `k.until` (commands.md 9.2).
+#[test]
+fn the_until_of_a_for_stands_above_its_error_register() {
+    for (head, wire) in [("for x in xs, carry e = err", "x"), ("loop carry e = err", "s")] {
+        let main = format!(
+            "labcraft 1\n\nfn main(xs: [bool], s: bool, err: error = none) -> (k: error) {{\n    k = {head} {{\n        next e = e\n        until {wire}\n    }}\n}}\n"
+        );
+        let drawing = drawing_of(&main);
+        let port = |name: &str| drawing.ports.iter().find(|port| port.input && port.name == name).unwrap_or_else(|| panic!("{head}: no {name}"));
+        let (until, register) = (port("k.until"), port("k.next.e"));
+        assert!(until.frame && register.frame, "{head}");
+        assert_eq!(until.x, register.x, "{head}: on the same edge");
+        assert!(until.y < register.y, "{head}: above the error register");
+        let between = drawing.ports.iter().filter(|port| port.input && port.frame && port.x == until.x && port.y > until.y && port.y < register.y);
+        assert_eq!(between.count(), 0, "{head}: just above it");
+    }
+}
+
 /// A `loop` has no mark, its edge says it (notation 5): the header that sets the width of its frame is `loop` (4 cells
 /// at 10, 24.08) and its badge `continue_on_error` (8, then 17 cells at 10, 102.35, and 4 on each side), after 12 and
 /// before 12: 166.43, 168 on the grid of 8 (with the mark of a `for parallel` and its gap, 16 more).

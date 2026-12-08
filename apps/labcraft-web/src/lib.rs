@@ -84,7 +84,13 @@ mod tests {
             let answer: Answer = decode(&encode(&host.handle(open)).unwrap()).unwrap();
             assert!(answer.result.is_ok(), "{}: {:?}", bundled.name, answer.result);
             let listing = answer.listing.unwrap_or_else(|| panic!("{}: no listing", bundled.name));
-            assert_eq!((listing.errors, listing.problems.as_slice()), (0, [].as_slice()), "{}", bundled.name);
+            // `docs/rfc/count_to.lcf` is there to show the carry trap of #14, which spec 6.3 says gets `LC4107`: that warning
+            // alone is let through, and must be there.
+            let trap = |problem: &&crate::protocol::Problem| problem.code == "LC4107" && problem.file == "count_to.lcf";
+            let shown: Vec<_> = listing.problems.iter().filter(|problem| !trap(problem)).collect();
+            assert_eq!((listing.errors, shown.as_slice()), (0, [].as_slice()), "{}", bundled.name);
+            let traps = listing.problems.iter().filter(trap).count();
+            assert_eq!(traps, usize::from(bundled.name == "docs/rfc"), "{}: the trap of `count_to.lcf`", bundled.name);
             let functions: Vec<String> = listing.functions.iter().map(|listed| listed.function.clone()).collect();
             assert!(!functions.is_empty(), "{}", bundled.name);
             for function in functions {

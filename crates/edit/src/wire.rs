@@ -781,9 +781,14 @@ fn structure_wire(edit: &Edit, judge: &dyn Judge, function: &Function, from: &st
         _ => None,
     };
     let arm = arm.or(inferred.as_deref());
+    // A `loop`, or a `for` that has an `until` (0.7.0): its `until` is named the same way (9.2).
     let is_loop = || {
         crate::refs::find_nodes(edit, function, node_name).iter().any(|loc| {
-            scope::statement(function, loc).is_some_and(|statement| matches!(statement.kind, StatementKind::Binding { value: Rhs::Loop(_), .. }))
+            scope::statement(function, loc).is_some_and(|statement| match &statement.kind {
+                StatementKind::Binding { value: Rhs::Loop(_), .. } => true,
+                StatementKind::Binding { value: Rhs::For(each), .. } => has_until(&each.body),
+                _ => false,
+            })
         })
     };
     let alone_collect = *part == Part::Alone
@@ -1247,6 +1252,17 @@ pub(crate) fn resolve_end(
             _ => Err(unknown("of that name: a `yield` is named by the output of its structure, with `arm`", Vec::new())),
         },
         StatementKind::Binding { value: Rhs::For(each), .. } => {
+            // Its `until`, from 0.7.0, as that of a `loop`: by the `for` alone when it has one, or by `k.until`.
+            let until = each.body.statements.iter().position(|line| matches!(line.kind, StatementKind::Until(_)));
+            match (part, until) {
+                (Part::Alone, Some(index)) => return Ok(End::Slot(Loc { body: loc.sub(0), index }, Slot::Until)),
+                (Part::Name(input), _) if input == "until" => {
+                    return until
+                        .map(|index| End::Slot(Loc { body: loc.sub(0), index }, Slot::Until))
+                        .ok_or_else(|| unknown("`until`: its body has none", Vec::new()));
+                }
+                _ => {}
+            }
             let Part::Name(input) = part else { return Err(unknown("of that name", Vec::new())) };
             each.clauses
                 .iter()
@@ -1283,6 +1299,11 @@ pub(crate) fn resolve_end(
             Err(unknown("of that name: a `collect` or a `last` is named by the output of its loop, an `until` by the loop", Vec::new()))
         }
     }
+}
+
+/// Whether a loop body has an `until`: a `loop` always, a `for` from 0.7.0 (spec 6.2).
+fn has_until(body: &labcraft_graph::Body) -> bool {
+    body.statements.iter().any(|line| matches!(line.kind, StatementKind::Until(_)))
 }
 
 /// The structures of the function that bind `name` among their outputs, with its place there.
@@ -1352,13 +1373,18 @@ fn yield_end(edit: &Edit, function: &Function, node_name: &NodeName, part: &Part
 
 /// The `collect` that gives the output `name` of a loop, when one does.
 fn collect_end(edit: &Edit, function: &Function, name: &str) -> Result<Option<End>, EditError> {
+    // A `collect` or a `last` whose output is also an output of the function is named by it no more (9.2): that name names the
+    // output, or the `until` of its loop.
+    if is_output(edit, function, name) {
+        return Ok(None);
+    }
     let mut found = Vec::new();
     for (loc, index) in structures_giving(edit, function, name) {
         let Some(statement) = scope::statement(function, &loc) else { continue };
         let (clauses, body) = match &statement.kind {
+            // `n` alone names the `collect` or the `last` whose output is `n`, before the `until` of `n` (9.2, decision of the owner,
+            // 2026-12-08): `n.until` names that one.
             StatementKind::Binding { value: Rhs::For(each), .. } => (&each.clauses, &each.body),
-            // `n` alone names the `until` of `n = loop …` (9.2), even when `n` is also the output of a `collect`.
-            StatementKind::Binding { value: Rhs::Loop(_), .. } if scope::line_name(statement).is_some_and(|line| edit.text(line) == name) => continue,
             StatementKind::Binding { value: Rhs::Loop(repeat), .. } => (&repeat.clauses, &repeat.body),
             _ => continue,
         };

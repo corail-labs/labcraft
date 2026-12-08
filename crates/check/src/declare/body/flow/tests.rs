@@ -161,6 +161,126 @@ fn for_parallel_takes_no_carry() {
     assert_eq!(judged("xs: [f64]", "y: f64", "y = for x in xs, carry c = 0.0 {\n    next c = x\n}"), NOTHING);
 }
 
+/// Spec 6.2 and cli.md: an `until` in a `for parallel` is `LC4004`, once per loop, with a carry or without; a `for` takes one.
+#[test]
+fn for_parallel_takes_no_until() {
+    assert_eq!(judged("xs: [bool]", "y: [bool]", "y = for parallel x in xs {\n    collect x\n    until x\n}"), ["LC4004"]);
+    assert_eq!(
+        judged("xs: [bool]", "y: bool", "y = for parallel x in xs, carry c = false {\n    next c = x\n    until x\n}"),
+        ["LC4004"],
+        "once per loop"
+    );
+    assert_eq!(judged("xs: [bool]", "y: [bool]", "y = for x in xs {\n    collect x\n    until x\n}"), NOTHING);
+}
+
+/// Spec 6.3, the carry trap (#14): each expected value worked out by hand from the rule of the spec, a path from the carry to the
+/// `until` that shares no node with the path from the carry to the value given to its `next`.
+#[test]
+fn the_carry_trap() {
+    // `count_to` of #14: `done` reads `c`, the `next` is made apart.
+    let trap = "n = loop carry c = 0 {\n    done = core.ge(c, 10)\n    next c = core.add(c, 1)\n    until done\n}";
+    assert_eq!(judged("", "n: i32", trap), ["LC4107"]);
+    let fixed = "n = loop carry c = 0 {\n    c1 = core.add(c, 1)\n    done = core.ge(c1, 10)\n    next c = c1\n    until done\n}";
+    assert_eq!(judged("", "n: i32", fixed), NOTHING, "the fix of the spec");
+    assert_eq!(
+        judged(
+            "",
+            "n: i32",
+            "n = loop carry c = 0 {\n    c1 = core.add(c, 1)\n    d = c1\n    done = core.ge(d, 10)\n    next c = d\n    until done\n}"
+        ),
+        NOTHING,
+        "a new name is no node"
+    );
+    // The `until` reads the carry itself: no node at all on its path.
+    assert_eq!(judged("", "n: bool", "n = loop carry c = false {\n    next c = core.not(c)\n    until c\n}"), ["LC4107"]);
+    assert_eq!(judged("", "n: bool", "n = loop carry c = false {\n    next c = c\n    until c\n}"), NOTHING, "`next c = c`");
+    // One node gives the `next` and what stops: it already computed the next value.
+    let query = "s2, e2 = loop carry s = d, carry err = none {\n    v, s1, e = visa.query(s, \"a\", err: err)\n    done = core.gt(v, 1.0)\n    \
+                 next s = s1\n    next err = e\n    until done\n}";
+    assert_eq!(judged("d: visa.Session", "s2: visa.Session, e2: error", query), NOTHING);
+    // A structure is one node, whatever its arms yield.
+    let structure = "n = loop carry c = false {\n    next c, done = match c {\n        true => yield (false, true)\n        false => yield (true, false)\n    }\n    until done\n}";
+    assert_eq!(judged("", "n: bool", structure), NOTHING);
+    // A `for` as a `loop`, once per carry.
+    let late = "t = for x in xs, carry acc = 0.0 {\n    full = core.gt(acc, 2.0)\n    next acc = core.add(acc, x)\n    until full\n}";
+    assert_eq!(judged("xs: [f64]", "t: f64", late), ["LC4107"]);
+    let both = "t, u = for x in xs, carry a = 0.0, carry b = 0.0 {\n    s = core.add(a, b)\n    full = core.gt(s, 2.0)\n    \
+                next a = core.add(a, x)\n    next b = core.add(b, x)\n    until full\n}";
+    assert_eq!(judged("xs: [f64]", "t: f64, u: f64", both), ["LC4107", "LC4107"]);
+    let early = "t = for x in xs, carry acc = 0.0 {\n    sum = core.add(acc, x)\n    full = core.gt(sum, 2.0)\n    next acc = sum\n    until full\n}";
+    assert_eq!(judged("xs: [f64]", "t: f64", early), NOTHING, "the example of spec 6.2");
+    // The previous value (decision of the owner, 2026-12-08): a `next` that the carry does not make gives no warning, the
+    // rising edge as the difference of two readings.
+    let rise =
+        "n = for x in xs, carry prev = false {\n    low = core.not(prev)\n    rising = core.and(x, low)\n    next prev = x\n    until rising\n}";
+    assert_eq!(judged("xs: [bool]", "n: bool", rise), NOTHING);
+    let step = "n = for v in vs, carry prev = 0.0 {\n    d = core.sub(v, prev)\n    big = core.gt(d, 1.0)\n    next prev = v\n    until big\n}";
+    assert_eq!(judged("vs: [f64]", "n: f64", step), NOTHING);
+    assert_eq!(judged("", "y: f64", "y = loop carry v = 0.0 {\n    done = core.ge(v, 1.0)\n    next v = 1.0\n    until done\n}"), NOTHING);
+    // The shape of `examples/projectile.lcf`: `landed` reads `ny`, the value given to `next y`, which the old `vy` makes.
+    // The path from `vy` to the `until` passes through a value given to a `next`: no warning (decision of the owner).
+    let projectile = "h, _ = loop carry y = 1.0, carry vy = 0.0 {\n    dy = core.mul(vy, 0.1)\n    ny = core.add(y, dy)\n    \
+                      landed = core.le(ny, 0.0)\n    dvy = core.mul(-9.8, 0.1)\n    next vy = core.add(vy, dvy)\n    next y = ny\n    \
+                      until landed\n}";
+    assert_eq!(judged("", "h: f64", projectile), NOTHING);
+    // A `next` that a node binds itself gives no value that a line reads: the path from `vy` to `landed` stays apart.
+    let bound = "h, _ = loop carry y = 1.0, carry vy = 0.0 {\n    dy = core.mul(vy, 0.1)\n    landed = core.le(dy, 0.0)\n    \
+                 next y = core.add(y, dy)\n    dvy = core.mul(-9.8, 0.1)\n    next vy = core.add(vy, dvy)\n    until landed\n}";
+    assert_eq!(judged("", "h: f64", bound), ["LC4107"]);
+    // The fix gives the lines rewritten from the program (spec 6.3), written by hand from `count_to` and `late`.
+    let fixes = |inputs: &str, outputs: &str, body: &str| -> String {
+        let text = format!("{USES}\nfn f({inputs}) -> ({outputs}) {{\n{body}\n}}");
+        diagnostics(&[("f.lcf", text.as_str())]).iter().flat_map(|diagnostic| diagnostic.fixes.iter().map(|fix| fix.title.clone())).collect()
+    };
+    let count_to = "n = loop carry c = 0 {\n    done = core.ge(c, limit)\n    next c = core.add(c, 1)\n    until done\n}";
+    let title = fixes("limit: i32", "n: i32", count_to);
+    for line in ["`c1 = core.add(c, 1)`", "`done = core.ge(c1, limit)`", "`next c = c1`"] {
+        assert!(title.contains(line), "{title}");
+    }
+    let title = fixes("xs: [f64]", "t: f64", late);
+    for line in ["`acc1 = core.add(acc, x)`", "`full = core.gt(acc1, 2.0)`", "`next acc = acc1`"] {
+        assert!(title.contains(line), "{title}");
+    }
+    // A `next` that names a value already: that name is read, and no line is added.
+    let named = "n = loop carry c = false {\n    d = core.not(c)\n    next c = d\n    until c\n}";
+    assert_eq!(fixes("", "n: bool", named), "Name the value given to `next c` and read it in the `until`: `until d`");
+    // A label on the line of the `next` stays on that line.
+    let labelled = "n = loop carry c = 0 {\n    done = core.ge(c, 10)\n    #inc: next c = core.add(c, 1)\n    until done\n}";
+    let title = fixes("", "n: i32", labelled);
+    for line in ["`#inc: c1 = core.add(c, 1)`", "`done = core.ge(c1, 10)`", "`next c = c1`"] {
+        assert!(title.contains(line), "{title}");
+    }
+    // A name the function has already: the next number, `c2` (N-14).
+    let clash =
+        "n, _ = loop carry c = 0, carry c1 = 0 {\n    done = core.ge(c, 10)\n    next c = core.add(c, 1)\n    next c1 = c1\n    until done\n}";
+    let title = fixes("", "n: i32", clash);
+    for line in ["`c2 = core.add(c, 1)`", "`done = core.ge(c2, 10)`", "`next c = c2`"] {
+        assert!(title.contains(line), "{title}");
+    }
+    // What cannot be written soundly gives the title alone, with the new name: a carry named like a unit, which the text of
+    // its line writes as a unit too; a structure on the way, whose text is only its head (here an inner carry hides `c`).
+    let unit = "n = loop carry s = 0 s {\n    done = core.ge(s, 10 s)\n    next s = core.add(s, 1 s)\n    until done\n}";
+    assert_eq!(fixes("", "n: duration", unit), "Name the value given to `next s`, `s1`, and read it in the `until`");
+    let hidden = "n = loop carry c = 0 {\n    k = loop carry c = c {\n        next c = c\n        until true\n    }\n    done = core.ge(k, 10)\n    \
+                  next c = core.add(c, 1)\n    until done\n}";
+    assert_eq!(fixes("", "n: i32", hidden), "Name the value given to `next c`, `c1`, and read it in the `until`");
+    // A `next c = d` names the new value already: the title alone names `d`, not a new name.
+    let named_hidden = "n = loop carry c = 0 {\n    d = core.add(c, 1)\n    k = loop carry j = c {\n        next j = j\n        until true\n    }\n    \
+                        done = core.ge(k, 10)\n    next c = d\n    until done\n}";
+    assert_eq!(fixes("", "n: i32", named_hidden), "Name the value given to `next c`, `d`, and read it in the `until`");
+    // A line that makes the `next` of another carry is no line of the trap, and is not rewritten: here `g`, which also
+    // stops the loop through `next z`; the trap goes through `h` alone.
+    let other = "n, _ = loop carry c = 0, carry z = 0 {\n    g = core.mul(c, 2)\n    h = core.add(c, 3)\n    done = core.ge(h, g)\n    \
+                 next z = g\n    next c = core.add(c, 1)\n    until done\n}";
+    let title = fixes("", "n: i32", other);
+    for line in ["`c1 = core.add(c, 1)`", "`h = core.add(c1, 3)`", "`next c = c1`"] {
+        assert!(title.contains(line), "{title}");
+    }
+    assert!(!title.contains("core.mul"), "{title}");
+    let text = &messages("xs: [f64]", "t: f64", late);
+    assert!(text.first().is_some_and(|message| message.contains("`acc`")), "{text:?}");
+}
+
 #[test]
 fn an_err_output_wired_nowhere() {
     let (inputs, outputs) = ("d: visa.Session", "y: f64");
