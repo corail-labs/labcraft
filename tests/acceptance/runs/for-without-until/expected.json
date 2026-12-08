@@ -1,0 +1,46 @@
+{
+  "how": "`readings` takes its default. A `for` without `until` runs one iteration per element (spec 6.2: a `for` without `until` does what it did before). Its outputs are the carry `acc`, then `collect x`, `last x` and `collect full` in their written order (spec 6.2, outputs; R-6). `acc` adds each element: 0.5, 1.5, 2.25, 5.25, 5.5, all exact in binary64 (checked in Python), so `total` 5.5; `kept` is the whole array; `at`, the value of the last iteration, 0.25; `full_seen` holds `sum` > 2.0 at each iteration: false, false, true, true, true (spec A.1, `core.add`, `core.gt`). Outputs in the order of the signature, floats keeping `.0` (commands.md 5, 7). Nothing waits, so the simulated clock stays at 0 ms (spec 8), and nothing opens a resource.",
+  "status": "ok",
+  "outputs": [
+    {
+      "name": "total",
+      "type": "f64",
+      "value": 5.5
+    },
+    {
+      "name": "kept",
+      "type": "[f64]",
+      "value": [
+        0.5,
+        1.0,
+        0.75,
+        3.0,
+        0.25
+      ]
+    },
+    {
+      "name": "at",
+      "type": "f64",
+      "value": 0.25
+    },
+    {
+      "name": "full_seen",
+      "type": "[bool]",
+      "value": [
+        false,
+        false,
+        true,
+        true,
+        true
+      ]
+    }
+  ],
+  "clock": {
+    "simulated_ms": 0.0
+  },
+  "resources": {
+    "opened": 0,
+    "open": [],
+    "leaked": []
+  }
+}

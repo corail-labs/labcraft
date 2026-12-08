@@ -1365,8 +1365,8 @@ impl<'a> Parser<'a, '_> {
             K::Yield => refuse("`yield` ends an arm of a `match` or a `handle`"),
             K::Collect if !matches!(place, Place::For | Place::Loop) => refuse("`collect` appears only directly in a loop body (R-6)"),
             K::Collect => Ok(StatementKind::Gather(Gather::Collect, self.operand()?)),
-            K::Until if place == Place::For => refuse("a `for` has no `until` (R-6)"),
-            K::Until if place != Place::Loop => refuse("`until` appears only directly in a `loop` body (R-6)"),
+            K::Until if !matches!(place, Place::For | Place::Loop) => refuse("`until` appears only directly in a loop body (R-6)"),
+            K::Until if *until_seen && place == Place::For => refuse("a `for` has at most one `until` (R-6)"),
             K::Until if *until_seen => refuse("a `loop` has exactly one `until` (R-6)"),
             _ => {
                 *until_seen = true;

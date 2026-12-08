@@ -161,6 +161,85 @@ fn for_parallel_takes_no_carry() {
     assert_eq!(judged("xs: [f64]", "y: f64", "y = for x in xs, carry c = 0.0 {\n    next c = x\n}"), NOTHING);
 }
 
+/// Spec 6.2 and cli.md: an `until` in a `for parallel` is `LC4004`, once per loop, with a carry or without; a `for` takes one.
+#[test]
+fn for_parallel_takes_no_until() {
+    assert_eq!(judged("xs: [bool]", "y: [bool]", "y = for parallel x in xs {\n    collect x\n    until x\n}"), ["LC4004"]);
+    assert_eq!(
+        judged("xs: [bool]", "y: bool", "y = for parallel x in xs, carry c = false {\n    next c = x\n    until x\n}"),
+        ["LC4004"],
+        "once per loop"
+    );
+    assert_eq!(judged("xs: [bool]", "y: [bool]", "y = for x in xs {\n    collect x\n    until x\n}"), NOTHING);
+}
+
+/// Spec 6.3, the carry trap (#14): each expected value worked out by hand from the rule of the spec, a path from the carry to the
+/// `until` that shares no node with the path from the carry to the value given to its `next`.
+#[test]
+fn the_carry_trap() {
+    // `count_to` of #14: `done` reads `c`, the `next` is made apart.
+    let trap = "n = loop carry c = 0 {\n    done = core.ge(c, 10)\n    next c = core.add(c, 1)\n    until done\n}";
+    assert_eq!(judged("", "n: i32", trap), ["LC4107"]);
+    let fixed = "n = loop carry c = 0 {\n    c1 = core.add(c, 1)\n    done = core.ge(c1, 10)\n    next c = c1\n    until done\n}";
+    assert_eq!(judged("", "n: i32", fixed), NOTHING, "the fix of the spec");
+    assert_eq!(
+        judged(
+            "",
+            "n: i32",
+            "n = loop carry c = 0 {\n    c1 = core.add(c, 1)\n    d = c1\n    done = core.ge(d, 10)\n    next c = d\n    until done\n}"
+        ),
+        NOTHING,
+        "a new name is no node"
+    );
+    // The `until` reads the carry itself: no node at all on its path.
+    assert_eq!(judged("", "n: bool", "n = loop carry c = false {\n    next c = core.not(c)\n    until c\n}"), ["LC4107"]);
+    assert_eq!(judged("", "n: bool", "n = loop carry c = false {\n    next c = c\n    until c\n}"), NOTHING, "`next c = c`");
+    // One node gives the `next` and what stops: it already computed the next value.
+    let query = "s2, e2 = loop carry s = d, carry err = none {\n    v, s1, e = visa.query(s, \"a\", err: err)\n    done = core.gt(v, 1.0)\n    \
+                 next s = s1\n    next err = e\n    until done\n}";
+    assert_eq!(judged("d: visa.Session", "s2: visa.Session, e2: error", query), NOTHING);
+    // A structure is one node, whatever its arms yield.
+    let structure = "n = loop carry c = false {\n    next c, done = match c {\n        true => yield (false, true)\n        false => yield (true, false)\n    }\n    until done\n}";
+    assert_eq!(judged("", "n: bool", structure), NOTHING);
+    // A `for` as a `loop`, once per carry.
+    let late = "t = for x in xs, carry acc = 0.0 {\n    full = core.gt(acc, 2.0)\n    next acc = core.add(acc, x)\n    until full\n}";
+    assert_eq!(judged("xs: [f64]", "t: f64", late), ["LC4107"]);
+    let both = "t, u = for x in xs, carry a = 0.0, carry b = 0.0 {\n    s = core.add(a, b)\n    full = core.gt(s, 2.0)\n    \
+                next a = core.add(a, x)\n    next b = core.add(b, x)\n    until full\n}";
+    assert_eq!(judged("xs: [f64]", "t: f64, u: f64", both), ["LC4107", "LC4107"]);
+    let early = "t = for x in xs, carry acc = 0.0 {\n    sum = core.add(acc, x)\n    full = core.gt(sum, 2.0)\n    next acc = sum\n    until full\n}";
+    assert_eq!(judged("xs: [f64]", "t: f64", early), NOTHING, "the example of spec 6.2");
+    // The shape of `examples/projectile.lcf`: `landed` reads `ny`, the value given to `next y`, which the old `vy` makes.
+    // The path from `vy` to the `until` passes through a value given to a `next`: no warning (decision of the owner).
+    let projectile = "h, _ = loop carry y = 1.0, carry vy = 0.0 {\n    dy = core.mul(vy, 0.1)\n    ny = core.add(y, dy)\n    \
+                      landed = core.le(ny, 0.0)\n    dvy = core.mul(-9.8, 0.1)\n    next vy = core.add(vy, dvy)\n    next y = ny\n    \
+                      until landed\n}";
+    assert_eq!(judged("", "h: f64", projectile), NOTHING);
+    // A `next` that a node binds itself gives no value that a line reads: the path from `vy` to `landed` stays apart.
+    let bound = "h, _ = loop carry y = 1.0, carry vy = 0.0 {\n    dy = core.mul(vy, 0.1)\n    landed = core.le(dy, 0.0)\n    \
+                 next y = core.add(y, dy)\n    dvy = core.mul(-9.8, 0.1)\n    next vy = core.add(vy, dvy)\n    until landed\n}";
+    assert_eq!(judged("", "h: f64", bound), ["LC4107"]);
+    // The fix gives the lines rewritten from the program (spec 6.3), written by hand from `count_to` and `late`.
+    let fixes = |inputs: &str, outputs: &str, body: &str| -> String {
+        let text = format!("{USES}\nfn f({inputs}) -> ({outputs}) {{\n{body}\n}}");
+        diagnostics(&[("f.lcf", text.as_str())]).iter().flat_map(|diagnostic| diagnostic.fixes.iter().map(|fix| fix.title.clone())).collect()
+    };
+    let count_to = "n = loop carry c = 0 {\n    done = core.ge(c, limit)\n    next c = core.add(c, 1)\n    until done\n}";
+    let title = fixes("limit: i32", "n: i32", count_to);
+    for line in ["`c1 = core.add(c, 1)`", "`done = core.ge(c1, limit)`", "`next c = c1`"] {
+        assert!(title.contains(line), "{title}");
+    }
+    let title = fixes("xs: [f64]", "t: f64", late);
+    for line in ["`acc1 = core.add(acc, x)`", "`full = core.gt(acc1, 2.0)`", "`next acc = acc1`"] {
+        assert!(title.contains(line), "{title}");
+    }
+    // A `next` that names a value already: that name is read, and no line is added.
+    let named = "n = loop carry c = false {\n    d = core.not(c)\n    next c = d\n    until c\n}";
+    assert_eq!(fixes("", "n: bool", named), "Name the value given to `next c` and read it in the `until`: `until d`");
+    let text = &messages("xs: [f64]", "t: f64", late);
+    assert!(text.first().is_some_and(|message| message.contains("`acc`")), "{text:?}");
+}
+
 #[test]
 fn an_err_output_wired_nowhere() {
     let (inputs, outputs) = ("d: visa.Session", "y: f64");
@@ -196,8 +275,7 @@ fn only_an_output_named_err_counts() {
 
 #[test]
 fn what_a_structure_gives_is_not_judged() {
-    let body =
-        "y, _ = loop carry v = 0.0, carry e: error = none {\n    done = core.ge(v, 1.0)\n    next v = 1.0\n    next e = none\n    until done\n}";
+    let body = "y, _ = loop carry v = 0.0, carry e: error = none {\n    w = core.add(v, 1.0)\n    done = core.ge(w, 1.0)\n    next v = w\n    next e = none\n    until done\n}";
     assert_eq!(judged("", "y: f64", body), NOTHING);
 }
 

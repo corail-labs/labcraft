@@ -925,7 +925,9 @@ new value and reads it: `c1 = core.add(c, 1)`, `done = core.ge(c1, limit)`, `nex
 it, and a loop whose `until` and `next` both come out of one node that reads the carry (a query that gives the session
 and the answer that stops the loop) does not: that node already computed the next value. A structure in the body is
 one node of these paths, whatever its arms yield. A carry whose `next` is the carry itself (`next c = c`) gives none,
-since its two values are one.
+since its two values are one. Nor does a path that passes through a value given to a `next` of any carry of the loop
+(decision of the owner, 2026-12-07): the `until` then reads a value of the next iteration, as `landed` reads `ny`, the
+`next y` of `examples/projectile.lcf`, even though the old `vy` made it.
 
 ### 6.4 Planned, outside v0
 

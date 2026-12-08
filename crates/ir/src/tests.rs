@@ -116,6 +116,40 @@ fn sums(values: [f64], limit: f64) -> (total: f64, indices: [i32], count: i32) {
     assert_eq!(text_of(&[("sums.lcf", source)]), expected);
 }
 
+/// The `until` of a `for` (spec 6.2, 0.7.0): its condition is a result of the region after the next carries and before the
+/// `collect`, as in a `loop`; `next acc = sum` names `sum`, which is the result. A `for` without one has no condition.
+#[test]
+fn the_until_of_a_for_is_a_result_after_the_carries() {
+    let source = "labcraft 1
+
+use core
+
+fn stop(values: [f64]) -> (total: f64, kept: [f64]) {
+    total, kept = for x in values, carry acc = 0.0 {
+        sum = core.add(acc, x)
+        full = core.gt(sum, 2.0)
+        next acc = sum
+        collect x
+        until full
+    }
+}
+";
+    let expected = "fn stop(values: [f64]) -> (total: f64, kept: [f64])
+  region (values) -> (total, kept)
+    0 total, kept = for [each] (carries 1, until, collects 1) (values, 0.0)
+      region (x, acc) -> (sum, full, x)
+        0 sum = primitive core.add(acc, x)
+        1 full = primitive core.gt(sum, 2.0)
+";
+    assert_eq!(text_of(&[("stop.lcf", source)]), expected);
+    let (program, _) = lowered(&[("stop.lcf", source)]);
+    let crate::Body::Region(region) = &program.functions[0].body else { panic!() };
+    assert!(matches!(region.nodes[0].kind, NodeKind::For { until: true, .. }));
+    let (program, _) = lowered(&[("stop.lcf", &source.replace("        until full\n", ""))]);
+    let crate::Body::Region(region) = &program.functions[0].body else { panic!() };
+    assert!(matches!(&region.nodes[0].kind, NodeKind::For { until: false, region, .. } if region.results.len() == 2));
+}
+
 const READING: &str = "labcraft 1
 
 type Reading = enum { Value(f64[V]), Missing }

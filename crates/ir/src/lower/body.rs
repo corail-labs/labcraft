@@ -204,20 +204,17 @@ impl<'f> Walk<'_, '_, 'f> {
             }
             Holder::Loop(_, structure) => {
                 self.carry_results(structure.clauses.iter().map(|clause| &clause.kind), 0, scope, &mut results)?;
-                let mut until = body.statements.iter().filter_map(|statement| match &statement.kind {
-                    StatementKind::Until(value) => Some(value),
-                    _ => None,
-                });
-                let condition = until.next().ok_or_else(|| self.bug("a loop with no `until`"))?;
-                if until.next().is_some() {
-                    return Err(self.bug("a loop with two `until`"));
-                }
+                let condition = self.until_of(body)?.ok_or_else(|| self.bug("a loop with no `until`"))?;
                 results.push(self.use_of(condition, scope)?);
                 self.collect_results(body, scope, &mut results)?;
             }
             Holder::For(_, structure) => {
                 let clauses = structure.clauses.iter().filter(|clause| matches!(clause.kind, ClauseKind::In(_))).count();
                 self.carry_results(structure.clauses.iter().map(|clause| &clause.kind), clauses, scope, &mut results)?;
+                // At most one, from 0.7.0 (spec 6.2).
+                if let Some(condition) = self.until_of(body)? {
+                    results.push(self.use_of(condition, scope)?);
+                }
                 self.collect_results(body, scope, &mut results)?;
             }
             Holder::Arm { arm, .. } => {
@@ -227,6 +224,19 @@ impl<'f> Walk<'_, '_, 'f> {
             }
         }
         Ok(results)
+    }
+
+    /// The condition of the `until` of a loop body, if it has one; two are a bug, which `format` refuses (R-6).
+    fn until_of(&self, body: &'f WrittenBody) -> Result<Option<&'f Operand>, LowerError> {
+        let mut until = body.statements.iter().filter_map(|statement| match &statement.kind {
+            StatementKind::Until(value) => Some(value),
+            _ => None,
+        });
+        let condition = until.next();
+        if until.next().is_some() {
+            return Err(self.bug("a loop with two `until`"));
+        }
+        Ok(condition)
     }
 
     /// The next value of each carry, or the carry itself when no `next` binds it. `first` is the argument of the first carry.
@@ -481,7 +491,8 @@ impl<'f> Walk<'_, '_, 'f> {
                     let region = self.inner_region(statement.id, 0)?;
                     let gathers = self.gathers_of(&structure.body)?;
                     let outputs = gives_nothing(carries, &gathers);
-                    let kind = NodeKind::For { parallel: structure.parallel, clauses, carries, gathers, region };
+                    let until = structure.body.statements.iter().any(|statement| matches!(statement.kind, StatementKind::Until(_)));
+                    let kind = NodeKind::For { parallel: structure.parallel, clauses, carries, until, gathers, region };
                     Built { kind, inputs, skip: Skip::Never, outputs }
                 }
             },

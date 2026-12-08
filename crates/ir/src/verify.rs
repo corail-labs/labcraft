@@ -164,8 +164,8 @@ impl Checker<'_> {
         matches!(self.program.types.get(ty), Ty::Bool)
     }
 
-    /// The results of a loop or a `for`: the next carries, the condition of a loop, then the element of each `collect`
-    /// and the value of each `last`.
+    /// The results of a loop or a `for`: the next carries, the condition of a loop or of a `for` with an `until`, then the
+    /// element of each `collect` and the value of each `last`.
     fn loop_results(&mut self, node: &Node, region: &Region, carries: &[TyId], gathers: &[Gather], until: bool, what: &str) {
         let expected = carries.len() + usize::from(until) + gathers.len();
         if region.results.len() != expected {
@@ -526,10 +526,13 @@ impl Checker<'_> {
                     self.say(format!("a loop of {c} carries and {collects} collects with {outputs} outputs"));
                 }
             }
-            NodeKind::For { parallel, clauses, carries, gathers, region } => {
+            NodeKind::For { parallel, clauses, carries, until, gathers, region } => {
                 let (c, collects) = (*carries as usize, gathers.len());
                 if *parallel && c > 0 {
                     self.say("a parallel `for` with a carry".to_owned());
+                }
+                if *parallel && *until {
+                    self.say("a parallel `for` with an `until`".to_owned());
                 }
                 let clause_inputs: usize = clauses.iter().map(|clause| if *clause == Clause::Range { 2 } else { 1 }).sum();
                 let k = inputs.checked_sub(clause_inputs + c);
@@ -551,7 +554,7 @@ impl Checker<'_> {
                 }
                 self.structure_args(node, region, clause_inputs, clauses.len(), "a `for`");
                 let carries: Vec<TyId> = region.args.iter().skip(clauses.len()).take(c).map(|arg| arg.ty).collect();
-                self.loop_results(node, region, &carries, gathers, false, "a `for`");
+                self.loop_results(node, region, &carries, gathers, *until, "a `for`");
                 if outputs != c + collects {
                     self.say(format!("a `for` of {c} carries and {collects} collects with {outputs} outputs"));
                 }

@@ -391,10 +391,13 @@ pub enum NodeKind {
         gathers: Vec<Gather>,
         region: Region,
     },
+    /// `until`: its region gives the condition of an `until` after the next carries, and the `for` ends after the iteration
+    /// where it is true (spec 6.2, 0.7.0).
     For {
         parallel: bool,
         clauses: Vec<Clause>,
         carries: u32,
+        until: bool,
         gathers: Vec<Gather>,
         region: Region,
     },

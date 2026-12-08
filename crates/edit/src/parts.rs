@@ -1,5 +1,5 @@
 //! The parts of a structure (commands.md 6.7, "Structures"): the arms of a `match` or a `handle` and their patterns, the
-//! carries, the `in` clauses and the `collect` lines of a loop, its options. What a part holds goes with it, and what it
+//! carries, the `in` clauses, the `collect` lines and the `until` of a `for` (9.10) of a loop, its options. What a part holds goes with it, and what it
 //! fed becomes unwired or gets a hole (9.1), as `node.delete` leaves it.
 
 use std::collections::HashSet;
@@ -492,6 +492,35 @@ pub(crate) fn add_gather(
     Ok(())
 }
 
+/// `structure.add_until` (commands.md 9.10): `until value` at the end of the body of a `for`, which then stops after the
+/// iteration where `value` is true (spec 6.2). Without `value`, a hole. A `loop` has its `until` already, a `for` takes one
+/// at most and a `for parallel` none: `params.invalid`.
+pub(crate) fn add_until(edit: &mut Edit, structure: &str, value: Option<&str>) -> Result<(), EditError> {
+    let (loc, mut statement) = structure_at(edit, structure)?;
+    match &statement.kind {
+        StatementKind::Binding { value: Rhs::For(each), .. } if each.parallel => {
+            return Err(EditError::invalid("structure", format!("`{}` is a `for parallel`: it takes no `until` (spec 6.2)", shown(structure))));
+        }
+        StatementKind::Binding { value: Rhs::For(each), .. } => {
+            if each.body.statements.iter().any(|line| matches!(line.kind, StatementKind::Until(_))) {
+                return Err(EditError::invalid("structure", format!("`{}` has an `until` already: a `for` takes one", shown(structure))));
+            }
+        }
+        StatementKind::Binding { value: Rhs::Loop(_), .. } => {
+            return Err(EditError::invalid("structure", format!("`{}` is a `loop`: it has its `until` already", shown(structure))));
+        }
+        _ => return Err(EditError::invalid("structure", format!("`{}` is not a `for`", shown(structure)))),
+    }
+    let condition = match value {
+        Some(text) => operand_of(edit, text, &loc.sub(0), &loc, "value")?,
+        None => Operand::Hole(edit.id()),
+    };
+    let line_id = edit.id();
+    let body = loop_body_mut(&mut statement).ok_or_else(|| EditError::internal("an `until` for what is not a loop"))?;
+    body.statements.push(Statement { id: line_id, comments: Attached::default(), label: None, kind: StatementKind::Until(condition) });
+    put_back(edit, &loc, statement)
+}
+
 /// `structure.add_yield`: a new output of a `match` or a `handle`, which the arm `arm`, named by its patterns, yields
 /// (commands.md 6.7). An arm that the structure does not have is `edit.unknown`, as for `structure.set_patterns`.
 pub(crate) fn add_yield(
@@ -515,10 +544,15 @@ enum Part {
     Carry(String),
     In(String),
     Gather(Gather, String),
+    /// The `until` of a `for` (0.7.0).
+    Until,
 }
 
 fn part_of(text: &str) -> Part {
     let text = text.trim();
+    if text == "until" {
+        return Part::Until;
+    }
     if let Some(name) = text.strip_prefix("carry ") {
         return Part::Carry(name.trim().to_owned());
     }
@@ -685,6 +719,22 @@ pub(crate) fn remove_part(edit: &mut Edit, judge: &dyn Judge, structure: &str, p
             remove_target(edit, &mut now, index)?;
             put_back(edit, &loc, now)?;
         }
+        Part::Until => {
+            let mut now = statement;
+            match &mut now.kind {
+                StatementKind::Binding { value: Rhs::For(each), .. } => {
+                    let Some(at) = each.body.statements.iter().position(|line| matches!(line.kind, StatementKind::Until(_))) else {
+                        return Err(EditError::new("edit.unknown", format!("`{}` has no `until`", shown(structure))).of("part"));
+                    };
+                    each.body.statements.remove(at);
+                }
+                StatementKind::Binding { value: Rhs::Loop(_), .. } => {
+                    return Err(EditError::invalid("part", format!("`{}` is a `loop`: it keeps its `until` (spec 6.3)", shown(structure))));
+                }
+                _ => return Err(EditError::invalid("part", format!("`{}` is not a `for`: it has no `until`", shown(structure)))),
+            }
+            put_back(edit, &loc, now)?;
+        }
     }
     follow_name(edit, &loc, before)?;
     // The name of the node now is not gone, whatever its outputs were.
@@ -831,7 +881,7 @@ pub(crate) fn set_passage(
             }
             Some(gather_into_carry(edit, judge, &loc, &statement, structure, gather, &text, holder)?)
         }
-        (Part::Arm(_) | Part::In(_), _) => {
+        (Part::Arm(_) | Part::In(_) | Part::Until, _) => {
             return Err(EditError::invalid(
                 "part",
                 "only a carry, a `collect` or a `last` changes how the loop takes it out: `carry x`, `collect y`, `last y`",
@@ -1076,6 +1126,12 @@ pub(crate) fn set_option(edit: &mut Edit, structure: &str, option: StructureOpti
                 return Err(EditError::invalid(
                     "on",
                     format!("`{}` has a carry: a `for parallel` takes none (spec 6.2); remove it first", shown(structure)),
+                ));
+            }
+            if on && each.body.statements.iter().any(|line| matches!(line.kind, StatementKind::Until(_))) {
+                return Err(EditError::invalid(
+                    "on",
+                    format!("`{}` has an `until`: a `for parallel` takes none (spec 6.2); remove it first", shown(structure)),
                 ));
             }
             each.parallel = on;

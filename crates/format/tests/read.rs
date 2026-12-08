@@ -396,7 +396,7 @@ fn a_misplaced_statement_is_a_syntax_error() {
         "x, next a = f()",
         "x = loop {\nuntil a\nuntil b\n}",
         "x = loop {\n}",
-        "x = for i in a {\nuntil b\n}",
+        "x = for i in a {\nuntil b\nuntil c\n}",
         "x = match a {\n_ => {\nuntil a\nyield 1\n}\n}",
         "x = match a {\n_ => {\nnext a = 1\nyield 1\n}\n}",
         "x = match a {\n_ => {\ncollect a\nyield 1\n}\n}",

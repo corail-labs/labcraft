@@ -334,6 +334,12 @@ pub enum Op {
         value: String,
         name: Option<String>,
     },
+    /// `structure.add_until`: `until value`, or a hole, in a `for` (commands.md 9.10).
+    StructureAddUntil {
+        file: String,
+        structure: String,
+        value: Option<String>,
+    },
     /// `structure.add_yield`: the arm `arm`, by its patterns, yields `value` as a new output.
     StructureAddYield {
         file: String,
@@ -342,7 +348,7 @@ pub enum Op {
         value: String,
         name: Option<String>,
     },
-    /// `structure.remove_part`: an arm by its patterns, `carry x`, `in x`, `collect y` or `last y`.
+    /// `structure.remove_part`: an arm by its patterns, `carry x`, `in x`, `collect y`, `last y` or `until` of a `for`.
     StructureRemovePart {
         file: String,
         structure: String,
@@ -569,6 +575,7 @@ impl Op {
             | Op::StructureAddClause { file, .. }
             | Op::StructureAddCollect { file, .. }
             | Op::StructureAddLast { file, .. }
+            | Op::StructureAddUntil { file, .. }
             | Op::StructureAddYield { file, .. }
             | Op::StructureRemovePart { file, .. }
             | Op::StructureSetPassage { file, .. }
@@ -976,6 +983,7 @@ pub fn apply(files: &Files, op: &Op, judge: &dyn Judge, limits: &Limits) -> Resu
         Op::StructureAddLast { structure, value, name, .. } => {
             parts::add_gather(&mut edit, judge, labcraft_graph::Gather::Last, structure, value, name.as_deref(), &mut edited)?;
         }
+        Op::StructureAddUntil { structure, value, .. } => parts::add_until(&mut edit, structure, value.as_deref())?,
         Op::StructureAddYield { structure, arm, value, name, .. } => {
             parts::add_yield(&mut edit, judge, structure, arm, value, name.as_deref(), &mut edited)?;
         }

@@ -1,0 +1,13 @@
+labcraft 1
+
+use core
+
+/// Adds the readings until their sum passes 2.0.
+fn fill(readings: [f64]) -> (total: f64, kept: [f64]) {
+    total, kept = for x in readings, carry acc = 0.0 {
+        full = core.gt(acc, 2.0)
+        next acc = core.add(acc, x)
+        collect x
+        until full
+    }
+}

@@ -474,6 +474,25 @@ fn the_name_of_a_loop_alone_names_its_until() {
     );
 }
 
+/// Commands.md 9.2 and 9.10: from 0.7.0 the `until` of a `for` is named as that of a `loop`, by the `for` alone, also when
+/// it is the output of its `collect`, or by `k.until`; a `for` without one keeps naming its `collect` by its output.
+#[test]
+fn the_until_of_a_for_is_named_as_that_of_a_loop() {
+    let before = "use core\n\nfn f(xs: [f64], ok: bool) -> (y: f64) {\n    k = for x in xs {\n        w = core.abs(x)\n        collect w\n        until ?\n    }\n    y = core.abs(1.0)\n}\n";
+    let after = "use core\n\nfn f(xs: [f64], ok: bool) -> (y: f64) {\n    k = for x in xs {\n        w = core.abs(x)\n        collect w\n        until ok\n    }\n    y = core.abs(1.0)\n}\n";
+    gives_with(&typed(&[]), before, connect_arm("ok", "k", None), after);
+    gives_with(&typed(&[]), before, connect_arm("ok", "k.until", None), after);
+    gives_with(&typed(&[]), after, disconnect_arm("ok -> k", None), before);
+    let without = "use core\n\nfn f(xs: [f64], ok: bool) -> (y: f64) {\n    k = for x in xs {\n        w = core.abs(x)\n        collect ?\n    }\n    y = core.abs(1.0)\n}\n";
+    gives_with(
+        &typed(&[]),
+        without,
+        connect_arm("w", "k", None),
+        "use core\n\nfn f(xs: [f64], ok: bool) -> (y: f64) {\n    k = for x in xs {\n        w = core.abs(x)\n        collect w\n    }\n    y = core.abs(1.0)\n}\n",
+    );
+    refused_with(&typed(&[]), without, connect_arm("ok", "k.until", None), "edit.unknown", "to");
+}
+
 /// Commands.md 6.7: `wire.disconnect` removes the wire and its entry; spec 11 names a wire to `next n` inside after the
 /// loop and its carry.
 #[test]

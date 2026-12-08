@@ -244,10 +244,11 @@ impl<'p> Printer<'p> {
                 let mode = if *continue_on_error { " continue_on_error" } else { "" };
                 format!("loop{mode} (carries {carries}, {}) ({inputs})", gathered(gathers))
             }
-            NodeKind::For { parallel, clauses, carries, gathers, .. } => {
+            NodeKind::For { parallel, clauses, carries, until, gathers, .. } => {
                 let mode = if *parallel { " parallel" } else { "" };
                 let clauses: Vec<&str> = clauses.iter().map(|clause| if *clause == Clause::Range { "range" } else { "each" }).collect();
-                format!("for{mode} [{}] (carries {carries}, {}) ({inputs})", clauses.join(", "), gathered(gathers))
+                let until = if *until { ", until" } else { "" };
+                format!("for{mode} [{}] (carries {carries}{until}, {}) ({inputs})", clauses.join(", "), gathered(gathers))
             }
             NodeKind::Match { .. } => format!("match ({inputs})"),
             NodeKind::Handle { .. } => format!("handle ({inputs})"),
