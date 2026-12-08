@@ -6,8 +6,8 @@
 //!
 //! A stand-in window never clones its socket with `try_clone`, and shares it instead: on Windows the clone is
 //! inheritable, so a process that another test spawns meanwhile holds the connection after the window closed it, as
-//! long as it runs, and resets it as it ends (os error 10054); two `labcraft-cli mcp` that hold each other's can wait
-//! for each other for ever (#295).
+//! long as it runs, and resets it as it ends (os error 10054) (#295). Every wait is bounded by [`WAIT`]: a test that
+//! hangs, for a cause not known yet, fails and says what it waited for.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use std::io::{BufRead, BufReader, Read, Write};
@@ -40,7 +40,14 @@ fn joined<T>(thread: JoinHandle<T>, what: impl Fn() -> String, give_up: impl FnO
         }
         std::thread::sleep(Duration::from_millis(10));
     }
-    thread.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+    match thread.join() {
+        Ok(value) => value,
+        // A thread that failed gives up too, so that no child it talked to is left running.
+        Err(panic) => {
+            give_up();
+            std::panic::resume_unwind(panic)
+        }
+    }
 }
 
 /// How `child` ended, within [`WAIT`]; else it is killed, and the test fails naming `what` it waited for.
