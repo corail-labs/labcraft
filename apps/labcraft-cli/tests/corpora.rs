@@ -58,7 +58,9 @@ fn each_code_of_scenario_2_has_one_case() {
     let panel = ["LC5020", "LC5021", "LC5022"].map(str::to_owned);
     // Scenario 5, point 4: a value, a literal, a field, an `extern`, a reference; no element; another unit.
     let elements = ["LC5023", "LC5023", "LC5023", "LC5023", "LC5023", "LC2010", "LC5024"].map(str::to_owned);
-    let mut wanted: Vec<String> = s2.into_iter().chain(panel).chain(elements).collect();
+    // Scenario 5 of 0.7.0: a `queue.new` whose type nothing says.
+    let channels = ["LC3019"].map(str::to_owned);
+    let mut wanted: Vec<String> = s2.into_iter().chain(panel).chain(elements).chain(channels).collect();
     wanted.sort();
     assert_eq!(found, wanted);
 }
@@ -83,6 +85,7 @@ fn the_span_points_at_the_fault() {
         ("implicit-narrowing", "x"),
         ("incompatible-dimensions", "current"),
         ("output-of-the-wrong-dimension", "power"),
+        ("queue-new-without-a-type", "queue.new(capacity: 10)"),
         ("unitless-of-another-dimension", "[A]"),
         ("variant-of-another-enumeration", "State.Init"),
         ("wrong-input-type", "v"),

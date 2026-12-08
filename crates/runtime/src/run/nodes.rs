@@ -368,9 +368,13 @@ fn primitive_call<'p>(
     library: PrimitiveLibrary,
     name: &str,
     mut call: Call<'p>,
-    skip: &Skip,
+    skip: &'p Skip,
     handles: Vec<Handle>,
 ) -> Result<Option<Halt>, Fault> {
+    // A queue or a notifier can change another task: the scheduler runs them (spec 8.3).
+    if matches!(library, PrimitiveLibrary::Queue | PrimitiveLibrary::Notifier) {
+        return machine.channel_call((instance, index, pos), library == PrimitiveLibrary::Queue, name, &call, skip);
+    }
     let frame = machine.instance(instance).map(|found| found.frame).ok_or_else(|| Fault::bug("a node of a region that has ended"))?;
     let outcome = {
         let mut host = NodeHost { machine: &mut *machine, instance, node: index, frame };
@@ -428,7 +432,7 @@ fn reference<'p>(
                 }
             }
         }
-        ConstValue::Primitive { library, name, skip } => {
+        ConstValue::Primitive { library, name, skip, statics } => {
             if skips(skip, &inputs) {
                 let host = Quiet { room: machine.memory.room() };
                 let outputs = outputs_on_error(machine.env(), skip, &inputs, &output_types, None, &host)?;
@@ -438,7 +442,7 @@ fn reference<'p>(
             let (inputs, input_types, variadic) = spread(machine.env(), *library, text, inputs, input_types)?;
             let function = frame_function(machine, instance)?;
             let viewer = program.functions.get(function.0 as usize).map(|function| function.library).ok_or_else(|| Fault::bug("no function"))?;
-            let call = Call { env: machine.env(), viewer, inputs, input_types, output_types, statics: &[], variadic };
+            let call = Call { env: machine.env(), viewer, inputs, input_types, output_types, statics, variadic };
             primitive_call(machine, instance, index, pos, *library, text, call, skip, Vec::new())
         }
         ConstValue::InvalidFunction { defaults } => invalid_function(machine, instance, index, defaults, &inputs, &input_types, &output_types),
@@ -716,7 +720,8 @@ fn iteration_instance<'p>(
     let Some(name) = found.region.nodes.get(index as usize).map(|node| node.name) else {
         return Err(machine.halt(instance, index, Fault::bug("no such node")));
     };
-    let loops = Some(Rc::new(LoopLink { function, node: name, iteration, parent: found.loops.clone() }));
+    let parallel = matches!(machine.task(task).map(|task| &task.state), Some(State::For(state)) if state.parallel);
+    let loops = Some(Rc::new(LoopLink { function, node: name, iteration, parallel, parent: found.loops.clone() }));
     // The first arguments of a `for` are its clauses: an element of an array that the loop counts, an index, or a row of a
     // grid, which is a copy and is counted. The elements of arrays before any other clause are left out of the count.
     let free = match machine.task(task).map(|task| &task.state) {

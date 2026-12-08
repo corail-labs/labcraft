@@ -31,12 +31,13 @@ pub(in crate::run) struct Lock {
     queue: BinaryHeap<LockWaiter>,
 }
 
-/// A call that waits for a lock: the one that has waited the longest gets it, then the first in the global order.
-struct LockWaiter {
-    since: i64,
-    pos: Pos,
-    seq: u64,
-    task: TaskId,
+/// A call that waits for a lock, or on a queue (`channels.rs`, spec 8.3): the one that has waited the longest goes first, then
+/// the first in the global order.
+pub(in crate::run) struct LockWaiter {
+    pub(in crate::run) since: i64,
+    pub(in crate::run) pos: Pos,
+    pub(in crate::run) seq: u64,
+    pub(in crate::run) task: TaskId,
 }
 
 impl PartialEq for LockWaiter {
@@ -255,6 +256,14 @@ impl<'p> Machine<'p, '_> {
             self.push_ready(waiter.pos, Ready::Resume(waiter.task));
             return;
         }
+    }
+
+    /// Where the resource was opened whose lock a waiting task waits for, for `waits` of the report (spec 8.3).
+    pub(in crate::run) fn lock_waited(&self, task: TaskId) -> Option<crate::run::MadeAt> {
+        let Some(Task { state: State::Locking(locking), .. }) = self.task(task) else { return None };
+        let handle = locking.handles.get(locking.next)?;
+        let opened = self.opened.get(*self.opened_index.get(handle)?)?;
+        Some(crate::run::MadeAt { function: opened.function, node: opened.node, origin: opened.origin })
     }
 
     /// Whether a lock held by `owner` is re-entrant for the branch of the frame `from`: one of the calls it runs in holds it.

@@ -1336,8 +1336,8 @@ use time
 
 /// Makes `count` values in one loop and adds them up in another, through a queue.
 fn two_loops(count: i32, period: duration) -> (total: f64[V], err: error) {
-    readings = queue.new<f64[V]>(capacity: 100)
-    e1 = for i in 0..count, carry e = none {
+    readings, e0 = queue.new<f64[V]>(capacity: 100)
+    e1 = for i in 0..count, carry e = e0 {
         v = core.with_unit(i, [V])
         e2 = queue.enqueue(readings, v, timeout: 1 s, err: e)
         e3 = time.wait(period, err: e2)
@@ -1396,7 +1396,7 @@ every value already queued, then `queue.closed`, and ends: nothing is lost, and 
 **Notifiers.**
 
 - **`notifier.new(initial: 5 V)`** makes a notifier that holds `5 V`. Its type is that of `initial:`, or a type
-  argument (`notifier.new<f64[V]>(initial: 5)`). `initial:` is required: a notifier always holds a value (Q3 of the
+  argument (`notifier.new<f64[V]>(initial: 5 V)`). `initial:` is required: a notifier always holds a value (Q3 of the
   sheets).
 - **`notifier.send`** replaces the value and wakes each `notifier.wait` and each `events` that waits on it. It never
   waits.
@@ -1413,6 +1413,9 @@ every value already queued, then `queue.closed`, and ends: nothing is lost, and 
   they read it with `notifier.latest`, or wait on it in an `events`, and stop when it is `true`.
 - An invalid notifier (7.2) fails each call with `core.invalid_notifier`, but `notifier.latest`, which gives the default
   value of `T`; an arm of an `events` on one never runs.
+- **A notifier in memory** counts 256 bytes *(proposed)*, as a queue does, and the value it holds (`LC8005`).
+- **Two queues, or two notifiers, compare** by what they designate, as two values of an opaque type do (`core.eq`): the
+  same queue, wherever its handle went, is equal to itself; two invalid handles are equal.
 
 **Waits and deadlocks** (decisions of the owner, 2026-12-07: point out, forbid only what the language promised).
 
@@ -1423,8 +1426,9 @@ every value already queued, then `queue.closed`, and ends: nothing is lost, and 
   no deadlock.
 - **A queue read without a timeout that nothing closes** gives a warning (`LC4108`): a queue made by `queue.new` in a
   function, read there by a `queue.dequeue` with no `timeout:`, that no `queue.close` of that function receives and
-  that no call of a function written in LabCraft receives (which could close it). Once per queue, on the
-  `queue.dequeue`; its fixes add a `queue.close` after the producer, or a `timeout:` (Q9 of the sheets).
+  that no call of a function written in LabCraft receives (which could close it), and that no `queue.enqueue` nor
+  `notifier.send` sends as a value (the queue of a reply, which who receives it can close). Once per queue, on the
+  first such `queue.dequeue` in the order of the text; its fixes add a `queue.close` after the producer, or a `timeout:` (Q9 of the sheets).
 - **A deadlock in deterministic mode is a fault** (`LC8010`): when no task is ready, none is asleep (a `time.wait`, a
   timeout, a native call in progress) and no setting of the run is still to come, while tasks wait on a queue, a
   notifier, an `events` or a lock, nothing can wake them. The fault names each loop that waits, its function and its
@@ -3244,8 +3248,9 @@ that of a notifier also from `initial:`. A `queue<T>` that reaches a function gi
 `queue.enqueue` of an `f64[mA]` into a `queue<f64[A]>` converts as a wire does (3.3). `queue.new` fails with
 `queue.invalid_capacity` on a capacity below 1, giving an invalid handle. `queue.enqueue` and `queue.dequeue` fail with
 `queue.timeout` and `queue.closed` (8.3), `queue.dequeue` then giving the default of `T`; `notifier.wait` fails with
-`notifier.timeout`, giving the value the notifier holds. On an invalid handle (7.2), each fails with
-`core.invalid_queue` or `core.invalid_notifier`, but `notifier.latest`, which gives the default value of `T`. `queue.close` is a primitive that
+`notifier.timeout`, giving the value the notifier holds. On an invalid handle (7.2), each fails at once, whatever its
+`timeout:`, with `core.invalid_queue` or `core.invalid_notifier`, but `notifier.latest`, which gives the default value
+of `T`. `queue.close` is a primitive that
 behaves as a function marked `always` (7.2): it runs after an error on `err` and passes that error on, in preference
 to its own. A function that holds one of these calls but `queue.new`, `queue.close`, `notifier.new`, `notifier.send` and
 `notifier.latest` cannot be marked `atomic` nor be reached from one (8.1, `LC4010`).

@@ -154,7 +154,9 @@ pub(crate) struct Declared {
 enum Lookup {
     Base(Ty),
     Waveform,
-    /// `queue`, `ref`, `event`, `notifier`, `map` and `set`, for a later milestone (`LC4006`).
+    /// `queue<T>` and `notifier<T>` (0.7.0, spec 8.3): `true` for a notifier.
+    Channel(bool),
+    /// `ref`, `event`, `map` and `set`, for a later milestone (`LC4006`).
     Later,
     /// A contextual word, which means something only as the whole of a `type` declaration.
     Opaque,
@@ -189,7 +191,9 @@ fn language_type(text: &str) -> Option<Lookup> {
         "duration" => Some(Lookup::Base(Ty::Duration)),
         "error" => Some(Lookup::Base(Ty::ErrorValue)),
         "waveform" => Some(Lookup::Waveform),
-        "queue" | "ref" | "event" | "notifier" | "map" | "set" => Some(Lookup::Later),
+        "queue" => Some(Lookup::Channel(false)),
+        "notifier" => Some(Lookup::Channel(true)),
+        "ref" | "event" | "map" | "set" => Some(Lookup::Later),
         "opaque" => Some(Lookup::Opaque),
         _ => None,
     }
@@ -884,7 +888,7 @@ impl<'a> Pass<'a> {
             Lookup::Declared(next) if bare => Ok(next),
             // A declared type takes neither a unit nor an argument for now, so this one has a diagnostic.
             Lookup::Declared(_) | Lookup::Opaque | Lookup::Unknown | Lookup::NotImported(_) | Lookup::AlreadySaid => Err(Kind::Unknown),
-            Lookup::Base(_) | Lookup::Waveform | Lookup::Later => Err(Kind::Plain),
+            Lookup::Base(_) | Lookup::Waveform | Lookup::Channel(_) | Lookup::Later => Err(Kind::Plain),
         }
     }
 
@@ -1454,6 +1458,18 @@ impl<'a> Pass<'a> {
                     return TyId::ERROR;
                 }
                 self.intern(Ty::Waveform(element), scope, id)
+            }
+            Lookup::Channel(notifier) => {
+                let word = if notifier { "notifier" } else { "queue" };
+                let [element] = args.as_slice() else {
+                    self.error(scope, Code::Lc3019, format!("`{word}` takes one type argument, and has {} here", args.len()), id);
+                    return TyId::ERROR;
+                };
+                let element = *element;
+                if self.refuse_a_unit(named, scope) {
+                    return TyId::ERROR;
+                }
+                self.intern(if notifier { Ty::Notifier(element) } else { Ty::Queue(element) }, scope, id)
             }
             Lookup::Base(base) => {
                 if !args.is_empty() {

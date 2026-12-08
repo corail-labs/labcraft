@@ -20,6 +20,8 @@ use crate::value::{Handle, Value};
 
 const MS: i64 = 1_000_000;
 
+mod channels;
+
 /// A library shipped for these tests: `bench.open` gives a handle, `bench.slow` holds the key of its handle for one second,
 /// `bench.block` holds it while work that blocks waits for the gate of the test, `bench.close` closes it and is `always`.
 /// `bench.connect` opens a real name as a transport of M4 does (io.md 3, 4), reaching no hardware: it notes the name.

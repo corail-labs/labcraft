@@ -1,0 +1,20 @@
+labcraft 1
+
+use core
+use errors
+use notifier
+use queue
+
+/// A loop reads a queue that nothing fills and nothing closes; another waits on a notifier that nothing sends to.
+fn stuck() -> (total: f64, seen: bool, err: error) {
+    q, e1 = queue.new<f64>(capacity: 8)
+    stop = notifier.new(initial: false)
+    seen, b = notifier.wait(stop)
+    total, a = loop carry acc = 0.0, carry e = e1 {
+        x, e2 = queue.dequeue(q, err: e)
+        next acc = core.add(acc, x)
+        next e = e2
+        until false
+    }
+    err = errors.merge(a, b)
+}

@@ -234,7 +234,9 @@ impl Writer<'_> {
             },
             Value::Timestamp(ns) => (timestamp_text(*ns), false),
             Value::Error(error) => (error_text(error.as_deref()), false),
-            Value::Function(_) | Value::Handle(_) | Value::ToTheEnd => return Err(Fault::bug("a value with no text, written as text (5.4)")),
+            Value::Function(_) | Value::Handle(_) | Value::Channel(_) | Value::ToTheEnd => {
+                return Err(Fault::bug("a value with no text, written as text (5.4)"));
+            }
             Value::Array(_) | Value::Grid(_) | Value::Struct(_) | Value::Variant(_) => {
                 return Err(Fault::bug("a value that does not hold its type, written as text"));
             }

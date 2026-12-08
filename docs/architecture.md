@@ -2562,7 +2562,7 @@ not asleep, but waiting in a table, and what frees it makes it ready at the time
   task waits. `queue.close` makes every waiter ready with `queue.closed`, the readers once the values are gone. A
   primitive that changes another task cannot be an `Outcome` of `Host` alone (`primitives/mod.rs`): these are
   operations of the `Machine`, as taking a lock is.
-- **A notifier** is an entry of the same kind: its value, a counter of its sends, the time of the last, and the tasks
+- **A notifier** is an entry of the same kind: its value, a counter of its sends, and the tasks
   that wait on it. Each `notifier.wait` keeps the count it saw in its frame, by its node, the iteration of a `for parallel`
   around it and the notifier it saw it on, so that a node in a loop remembers it from one iteration to the next, two
   calls of one function each have their own, and a wire that brings another notifier starts again from `initial:`. `notifier.send`
@@ -2574,8 +2574,10 @@ not asleep, but waiting in a table, and what frees it makes it ready at the time
   the report and written to the trace. A notifier source is not queued: the structure compares its count, as a
   `notifier.wait` does, and the oldest of what waits, by time then order of arrival, is taken. The run of the structure
   takes one event, or waits with the timeout of its `timeout` arm as a sleeper.
-- **A timeout** is a sleeper (`sleep`, the heap of wake-ups): the task waits in the table and sleeps at once; the first
-  of the two that comes takes it out of the other, so that it never runs twice.
+- **A timeout** is a sleeper of a heap of its own, which comes after every node ready at its time, so that a value
+  put at that time is there for the call that waited until then (spec 8.3): the task waits in the table and among the
+  timeouts at once; the first of the two that comes takes it out of the other, so that it never runs twice. An entry
+  that a timeout ended stays in its table until such entries are half of it, so that timeouts cost no more than waits.
 - **A deadlock** is found where `waits_for_nothing` finds the locks today (`LC8004`): in deterministic mode, no task
   ready, no sleeper, no work on the pool and no setting still to come, while tasks wait. When a wait on a queue, a
   notifier or an `events` is among them, it is the program's: the fault `LC8010`, whose report lists each wait from the

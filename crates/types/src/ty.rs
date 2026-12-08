@@ -239,7 +239,10 @@ pub enum Ty {
     Struct(Vec<(Name, TyId)>),
     Enum(Vec<Variant>),
     Waveform(TyId),
+    /// `queue<T>` (spec 8.3): a channel, not a resource.
     Queue(TyId),
+    /// `notifier<T>` (spec 8.3): a channel, not a resource.
+    Notifier(TyId),
     Ref(TyId),
     Function {
         params: Vec<FnParam>,
@@ -269,7 +272,7 @@ impl Ty {
         match self {
             Ty::Error | Ty::Bool | Ty::Number { .. } | Ty::String | Ty::Bytes | Ty::Timestamp | Ty::Duration | Ty::ErrorValue => Vec::new(),
             Ty::Named { .. } | Ty::Variable(_) => Vec::new(),
-            Ty::Array { element: child, .. } | Ty::Waveform(child) | Ty::Queue(child) | Ty::Ref(child) => vec![*child],
+            Ty::Array { element: child, .. } | Ty::Waveform(child) | Ty::Queue(child) | Ty::Notifier(child) | Ty::Ref(child) => vec![*child],
             Ty::Struct(fields) => fields.iter().map(|(_, ty)| *ty).collect(),
             Ty::Enum(variants) => variants.iter().flat_map(|variant| variant.values.iter().copied()).collect(),
             Ty::Function { params, outputs } => params.iter().map(|param| param.ty).chain(outputs.iter().copied()).collect(),
@@ -286,6 +289,7 @@ impl Ty {
             ),
             Ty::Waveform(element) => Ty::Waveform(shape(*element)),
             Ty::Queue(element) => Ty::Queue(shape(*element)),
+            Ty::Notifier(element) => Ty::Notifier(shape(*element)),
             Ty::Ref(element) => Ty::Ref(shape(*element)),
             Ty::Function { params, outputs } => Ty::Function {
                 params: params.iter().map(|param| FnParam { name: None, ty: shape(param.ty) }).collect(),
@@ -602,6 +606,7 @@ impl TypeWriter<'_> {
             }
             Ty::Waveform(element) => self.generic("waveform", *element),
             Ty::Queue(element) => self.generic("queue", *element),
+            Ty::Notifier(element) => self.generic("notifier", *element),
             Ty::Ref(element) => self.generic("ref", *element),
             Ty::Function { params, outputs } => {
                 self.text("fn(");
@@ -819,6 +824,7 @@ mod tests {
         f.show(Ty::Enum(vec![Variant { name: pass, values: vec![] }, Variant { name: value, values: vec![volts] }]), "enum { Pass, Value(f64[V]) }");
         f.show(Ty::Waveform(volts), "waveform<f64[V]>");
         f.show(Ty::Queue(plain), "queue<f64>");
+        f.show(Ty::Notifier(plain), "notifier<f64>");
         f.show(Ty::Ref(plain), "ref<f64>");
         f.show(
             Ty::Function { params: vec![FnParam { name: None, ty: volts }, FnParam { name: Some(err), ty: error }], outputs: vec![volts, error] },

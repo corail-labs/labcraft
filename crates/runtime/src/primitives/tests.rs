@@ -214,7 +214,13 @@ fn text_of(value: &Value) -> String {
 
 #[test]
 fn every_signature_has_a_body_and_no_body_lacks_one() {
-    let signatures: Vec<(PrimitiveLibrary, &str)> = PRIMITIVES.iter().map(|primitive| (primitive.library, primitive.name)).collect();
+    // Those of `queue` and `notifier` are operations of the scheduler (`run/machine/channels.rs`, spec 8.3), which
+    // `run::tests::channels` runs.
+    let signatures: Vec<(PrimitiveLibrary, &str)> = PRIMITIVES
+        .iter()
+        .filter(|primitive| !matches!(primitive.library, PrimitiveLibrary::Queue | PrimitiveLibrary::Notifier))
+        .map(|primitive| (primitive.library, primitive.name))
+        .collect();
     let mut with_body: Vec<(PrimitiveLibrary, &str)> = bodies().collect();
     for signature in &signatures {
         assert!(with_body.contains(signature), "no body for {}.{}", signature.0.as_str(), signature.1);

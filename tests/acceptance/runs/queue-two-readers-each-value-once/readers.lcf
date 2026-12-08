@@ -1,0 +1,26 @@
+labcraft 1
+
+use errors
+use queue
+use time
+
+/// One producer puts four values, one each 100 ms; two loops read the same queue, two values each.
+fn readers() -> (first: [f64], second: [f64], err: error) {
+    q, e1 = queue.new<f64>(capacity: 10)
+    a, first = for k in 0..2, carry e = e1 {
+        x, e2 = queue.dequeue(q, err: e)
+        next e = e2
+        collect x
+    }
+    b, second = for k in 0..2, carry e = e1 {
+        x, e3 = queue.dequeue(q, err: e)
+        next e = e3
+        collect x
+    }
+    sent = for v in [1.0, 2.0, 3.0, 4.0], carry e = e1 {
+        w = time.wait(100 ms, err: e)
+        s = queue.enqueue(q, v, err: w)
+        next e = s
+    }
+    err = errors.merge(sent, a, b)
+}

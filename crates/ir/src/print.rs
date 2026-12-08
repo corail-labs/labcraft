@@ -309,6 +309,7 @@ impl<'p> Printer<'p> {
                 format!("element {name}")
             }
             Static::Template(template) => format!("template {template:?}"),
+            Static::Default(constant) => format!("default c{}", constant.0),
         }
     }
 
@@ -445,7 +446,7 @@ impl<'p> Printer<'p> {
                 out.push(".");
                 out.push(self.name(*name));
             }
-            ConstValue::InvalidHandle => {
+            ConstValue::InvalidHandle | ConstValue::InvalidChannel => {
                 out.push("invalid ");
                 self.write_ty(constant.ty, out);
             }

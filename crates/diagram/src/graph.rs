@@ -1478,6 +1478,8 @@ impl<'a> Builder<'a> {
                                     | PrimitiveTy::ArrayOf(_)
                                     | PrimitiveTy::Rows(_)
                                     | PrimitiveTy::Rectangle(_)
+                                    | PrimitiveTy::QueueOf(_)
+                                    | PrimitiveTy::NotifierOf(_)
                                     | PrimitiveTy::Function
                             ),
                             takes: Some(match param.ty {
@@ -1502,9 +1504,12 @@ impl<'a> Builder<'a> {
                                 | PrimitiveTy::Error => Expects::Fixed(param.ty),
                                 // An array of a type variable takes an array of as many dimensions; a function, a
                                 // function.
-                                PrimitiveTy::ArrayOf(_) | PrimitiveTy::Rows(_) | PrimitiveTy::Rectangle(_) | PrimitiveTy::Function => {
-                                    Expects::Family(primitive_family(param.ty))
-                                }
+                                PrimitiveTy::ArrayOf(_)
+                                | PrimitiveTy::Rows(_)
+                                | PrimitiveTy::Rectangle(_)
+                                | PrimitiveTy::QueueOf(_)
+                                | PrimitiveTy::NotifierOf(_)
+                                | PrimitiveTy::Function => Expects::Family(primitive_family(param.ty)),
                                 PrimitiveTy::None => Expects::Any,
                             }),
                             default: param.default.map(|default| default.text().to_owned()),
@@ -1512,6 +1517,7 @@ impl<'a> Builder<'a> {
                         .collect();
                     found.template = primitive.open.then(|| primitive.params.iter().position(|param| param.name == "template")).flatten();
                     found.outputs = primitive.outputs.map_or_else(Vec::new, |outputs| outputs.iter().map(|&output| output.to_owned()).collect());
+                    found.always = primitive.always();
                 }
                 found.glyph = (library == PrimitiveLibrary::Core).then(|| sign_of(self.names.resolve(name))).flatten();
                 found.primitive = Some(library);
@@ -1952,6 +1958,8 @@ fn primitive_family(ty: PrimitiveTy) -> Family {
         PrimitiveTy::Function => (Base::Function, 0),
         PrimitiveTy::ArrayOf(_) => (Base::Unknown, 1),
         PrimitiveTy::Rows(_) | PrimitiveTy::Rectangle(_) => (Base::Unknown, 2),
+        // A channel is drawn as a resource until it has its own family (`docs/architecture.md` 14.4, step 4a).
+        PrimitiveTy::QueueOf(_) | PrimitiveTy::NotifierOf(_) => (Base::Session, 0),
         PrimitiveTy::Var(_) | PrimitiveTy::None => (Base::Unknown, 0),
     };
     Family { base, dimensions }

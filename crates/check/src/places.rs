@@ -77,7 +77,8 @@ pub fn family(types: &TypeTable, libraries: &[DeclaredLibrary], ty: TyId, holds:
             Ty::Struct(_) | Ty::Enum(_) if holds_resource(types, libraries, current, holds) => Base::Session,
             Ty::Struct(_) | Ty::Waveform(_) => Base::Struct,
             Ty::Enum(_) => Base::Enum,
-            Ty::Queue(_) | Ty::Ref(_) => Base::Session,
+            // A channel is drawn as a resource until it has its own family (`docs/architecture.md` 14.4, step 4a).
+            Ty::Queue(_) | Ty::Notifier(_) | Ty::Ref(_) => Base::Session,
             Ty::Function { .. } => Base::Function,
             Ty::Named { library, name } => {
                 let declared = library_named(libraries, *library).and_then(|library| library.types.get(name));
@@ -102,9 +103,9 @@ enum Visit {
     Leave(TyId, Vec<TyId>),
 }
 
-/// Whether a value of this type holds one of the resource family (notation 4.1: an opaque type, a `ref<T>`, a
-/// `queue<T>`), at any depth: a struct or a variant that holds a resource is a resource too (spec 8.1). Without recursion,
-/// so a chain of declared types as long as a library allows does not overflow the stack; each type is walked once for
+/// Whether a value of this type holds one of the resource family (notation 4.1: an opaque type or a `ref<T>`; a queue or a
+/// notifier is a channel, spec 8.3), at any depth: a struct or a variant that holds a resource is a resource too (spec 8.1).
+/// Without recursion, so a chain of declared types as long as a library allows does not overflow the stack; each type is walked once for
 /// `holds`, whatever the order of its fields, and a type met again on its own path (a cycle) holds nothing through it.
 fn holds_resource(types: &TypeTable, libraries: &[DeclaredLibrary], ty: TyId, holds: &Holds) -> bool {
     let mut known = holds.0.borrow_mut();
@@ -117,7 +118,7 @@ fn holds_resource(types: &TypeTable, libraries: &[DeclaredLibrary], ty: TyId, ho
                     continue;
                 }
                 let parts: Vec<TyId> = match types.get(at) {
-                    Ty::Queue(_) | Ty::Ref(_) => Vec::new(),
+                    Ty::Queue(_) | Ty::Notifier(_) | Ty::Ref(_) => Vec::new(),
                     Ty::Named { library, name } => match library_named(libraries, *library).and_then(|library| library.types.get(name)) {
                         Some(declared) if !declared.opaque && declared.definition != at => vec![declared.definition],
                         _ => Vec::new(),
@@ -134,7 +135,8 @@ fn holds_resource(types: &TypeTable, libraries: &[DeclaredLibrary], ty: TyId, ho
             }
             Visit::Leave(at, parts) => {
                 let own = match types.get(at) {
-                    Ty::Queue(_) | Ty::Ref(_) => true,
+                    // A queue or a notifier is a channel, not a resource (spec 8.3).
+                    Ty::Ref(_) => true,
                     Ty::Named { library, name } => {
                         library_named(libraries, *library).and_then(|library| library.types.get(name)).is_some_and(|declared| declared.opaque)
                     }

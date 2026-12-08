@@ -17,7 +17,8 @@ An `expected.json` is worked out from the documents, never taken from the output
 One folder per case, one error in each. The cases of `LC5020`, `LC5021` and `LC5022` are those of scenario 4 of
 [acceptance-0.6.0.md](../../docs/acceptance-0.6.0.md), the kinds of the panel: `LC5021` is a warning, whose case has that
 one diagnostic and the status `ok`. Those of `LC2010`, `LC5023` and `LC5024` are those of scenario 5, the element
-parameters, several for `LC5023`, one for each way of getting it wrong. From inside the folder, `labcraft-cli check --json .` must
+parameters, several for `LC5023`, one for each way of getting it wrong. That of `queue-new-without-a-type` (`LC3019`) is of
+scenario 5 of [acceptance-0.7.0.md](../../docs/acceptance-0.7.0.md), the queues. From inside the folder, `labcraft-cli check --json .` must
 give `expected.json`:
 
 - `schema`, `status`, `summary.errors` and `summary.warnings` are compared; the other counts are not;
@@ -34,7 +35,8 @@ and is not part of the `checks` workflow.
 
 ## `runs/`: the corpus of runs
 
-The reference of `run` ([architecture](../../docs/architecture.md), section 10.11), scenarios 1, 3 and 4. One folder
+The reference of `run` ([architecture](../../docs/architecture.md), section 10.11), scenarios 1, 3 and 4, and the queues,
+notifiers and deadlocks of scenarios 5 and 7 of [acceptance-0.7.0.md](../../docs/acceptance-0.7.0.md). One folder
 per case:
 
 - `run.json` gives the parameters of `run.start` ([commands.md](../../docs/commands.md), section 6.4), as `run.start`

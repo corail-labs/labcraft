@@ -847,3 +847,50 @@ fn the_terminals_of_the_calls_are_bounded_defaults_included() {
          it calls, defaults included, and an output per output (spec 4)"
     );
 }
+
+/// A function that uses queues (spec 8.3), with `use queue` and `use time`.
+fn judged_queues(inputs: &str, outputs: &str, body: &str) -> Vec<&'static str> {
+    let text = format!("use core\nuse errors\nuse notifier\nuse queue\nuse time\n\nfn f({inputs}) -> ({outputs}) {{\n{body}\n}}");
+    let extra = "use queue\n\nfn drain(q: queue<f64>, err: error = none) -> (err: error) {\n    err = queue.close(q, err: err)\n}";
+    diagnostics(&[("f.lcf", text.as_str()), ("drain.lcf", extra)]).iter().map(|diagnostic| diagnostic.code().as_str()).collect()
+}
+
+#[test]
+fn a_queue_read_without_a_timeout_that_nothing_closes() {
+    // Spec 8.3: made here, read with no `timeout:`, and no `queue.close` nor call of a function receives it.
+    let read = "    q, e = queue.new<f64>(capacity: 4)\n    x, err = queue.dequeue(q, err: e)";
+    assert_eq!(judged_queues("", "x: f64, err: error", read), ["LC4108"]);
+    // Once per queue, whatever reads it.
+    let twice = "    q, e = queue.new<f64>(capacity: 4)\n    x, e1 = queue.dequeue(q, err: e)\n    y, e2 = queue.dequeue(q, err: e1)\n    err = e2";
+    assert_eq!(judged_queues("", "x: f64, y: f64, err: error", twice), ["LC4108"]);
+    // Through a new name and a carry, it is still the same queue.
+    let carried = "    q, e = queue.new<f64>(capacity: 4)\n    r = q\n    total, kept, err = loop carry acc = 0.0, carry c = r, carry e1 = e {\n        x, e2 = queue.dequeue(c, err: e1)\n        next acc = core.add(acc, x)\n        next c = c\n        next e1 = e2\n        until true\n    }";
+    assert_eq!(judged_queues("", "total: f64, kept: queue<f64>, err: error", carried), ["LC4108"]);
+}
+
+#[test]
+fn a_queue_that_is_closed_timed_or_passed_on_is_silent() {
+    let closed = "    q, e = queue.new<f64>(capacity: 4)\n    e1 = queue.enqueue(q, 1.0, err: e)\n    e2 = queue.close(q, err: e1)\n    x, err = queue.dequeue(q, err: e2)";
+    assert_eq!(judged_queues("", "x: f64, err: error", closed), NOTHING);
+    let timed = "    q, e = queue.new<f64>(capacity: 4)\n    x, err = queue.dequeue(q, timeout: 1 s, err: e)";
+    assert_eq!(judged_queues("", "x: f64, err: error", timed), NOTHING);
+    // A function written in LabCraft that receives it could close it.
+    let passed = "    q, e = queue.new<f64>(capacity: 4)\n    e1 = drain(q, err: e)\n    x, err = queue.dequeue(q, err: e1)";
+    assert_eq!(judged_queues("", "x: f64, err: error", passed), NOTHING);
+    // The queue of a reply, sent in a request: who receives it can close it (spec 8.3).
+    let reply = "    requests, e = queue.new<queue<f64>>(capacity: 4)\n    reply, e1 = queue.new<f64>(capacity: 1, err: e)\n    e2 = queue.enqueue(requests, reply, err: e1)\n    x, err = queue.dequeue(reply, err: e2)";
+    assert_eq!(judged_queues("", "x: f64, err: error", reply), NOTHING);
+    // A queue that a notifier holds, closed through it, is closed.
+    let held = "    q, e = queue.new<f64>(capacity: 4)\n    n = notifier.new(initial: q)\n    r = notifier.latest(n)\n    e1 = queue.close(r, err: e)\n    x, err = queue.dequeue(q, err: e1)";
+    assert_eq!(judged_queues("", "x: f64, err: error", held), NOTHING);
+    // A queue it did not make: its caller may close it.
+    let given = "    x, err = queue.dequeue(q)";
+    assert_eq!(judged_queues("q: queue<f64>", "x: f64, err: error", given), NOTHING);
+}
+
+#[test]
+fn a_queue_shared_by_two_branches_is_no_concurrent_access() {
+    // A queue is a channel, not a resource (spec 8.3): two writers give no `LC4102`.
+    let shared = "    q, e = queue.new<f64>(capacity: 4)\n    a = queue.enqueue(q, 1.0, err: e)\n    b = queue.enqueue(q, 2.0, err: e)\n    c = queue.close(q, after: (a, b))\n    err = errors.merge(a, b, c)";
+    assert_eq!(judged_queues("", "err: error", shared), NOTHING);
+}

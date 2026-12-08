@@ -7,7 +7,7 @@ use labcraft_ir::{ConstId, ConstValue, Conversion, Program, Scale, Use, apply_sc
 use labcraft_types::{Interner, NumberKind, Ty, TyId};
 
 use crate::fault::Fault;
-use crate::value::{Grid, Handle, Value, VariantValue};
+use crate::value::{Channel, Grid, Handle, Value, VariantValue};
 
 /// What a run reads its types and names from.
 #[derive(Clone, Copy)]
@@ -200,10 +200,11 @@ pub fn constant(env: Env<'_>, id: ConstId) -> Result<Value, Fault> {
         })),
         ConstValue::Function(_) | ConstValue::Primitive { .. } | ConstValue::InvalidFunction { .. } => Value::Function(id),
         ConstValue::InvalidHandle => Value::Handle(Handle::INVALID),
+        ConstValue::InvalidChannel => Value::Channel(Channel::INVALID),
         ConstValue::Timestamp(ns) => Value::Timestamp(*ns),
         ConstValue::ToTheEnd => Value::ToTheEnd,
         ConstValue::Unsettled => {
-            return Err(Fault::bug(format!("constant {} is a default that Q-21 has not settled: a queue or a reference (M2)", id.0)));
+            return Err(Fault::bug(format!("constant {} is a default that Q-21 has not settled: a reference (M2)", id.0)));
         }
     })
 }
