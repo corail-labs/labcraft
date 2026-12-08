@@ -328,6 +328,7 @@ impl<'p> Machine<'p, '_> {
         self.memory.release(&value);
         while let Some(writer) = self.queues.get_mut(index).and_then(|entry| entry.writers.pop()) {
             if !self.live(writer.task, writer.seq) {
+                self.forget_stale(index);
                 continue;
             }
             // The room is there: the value it held while it waited goes in, still counted.
@@ -351,6 +352,7 @@ impl<'p> Machine<'p, '_> {
                 self.resolve(reader.task, Ok(vec![value.clone(), Value::NONE]));
                 return true;
             }
+            self.forget_stale(index);
         }
         false
     }
@@ -516,26 +518,38 @@ impl<'p> Machine<'p, '_> {
         let mut any = false;
         while self.next_timeout().is_some_and(|wake| wake <= self.now) {
             let Some(Reverse((_, _, task))) = self.timeouts.pop() else { break };
-            let Some(on) = self.wait_of(task).map(|wait| (wait.on.queue(), wait.on.writes())) else { continue };
-            let (category, message, value) = match on {
+            let Some(on) = self.wait_mut(task).map(|wait| {
+                // Its timeout is spent: it is no longer among the timeouts.
+                wait.sleeper = None;
+                (wait.on.queue(), wait.on.writes())
+            }) else {
+                continue;
+            };
+            // It fails first, so that the entry it leaves in its table counts as ended.
+            match on {
                 (Some(queue), writes) => {
+                    self.fail_waiter(task, TIMEOUT, (if writes { FULL } else { EMPTY }).to_owned(), None);
                     self.queue_entry_left(queue);
-                    (TIMEOUT, if writes { FULL } else { EMPTY }, None)
                 }
                 (None, _) => {
-                    let notifier = match self.wait_of(task).map(|wait| &wait.on) {
-                        Some(On::Wait { notifier, .. }) => *notifier,
-                        _ => continue,
-                    };
+                    let Some(On::Wait { notifier, .. }) = self.wait_of(task).map(|wait| &wait.on) else { continue };
+                    let notifier = *notifier;
                     let value = self.notifiers.get(notifier).map(|entry| entry.value.clone());
+                    let message = "no value was sent to this notifier before the timeout of this wait".to_owned();
+                    self.fail_waiter(task, "notifier.timeout", message, value);
                     self.notifier_entry_left(notifier);
-                    ("notifier.timeout", "no value was sent to this notifier before the timeout of this wait", value)
                 }
-            };
-            self.fail_waiter(task, category, message.to_owned(), value);
+            }
             any = true;
         }
         any
+    }
+
+    /// An entry that a timeout ended has left the table of a queue.
+    fn forget_stale(&mut self, queue: usize) {
+        if let Some(entry) = self.queues.get_mut(queue) {
+            entry.stale = entry.stale.saturating_sub(1);
+        }
     }
 
     /// A wait of a queue that its timeout ended: its entry stays until the entries ended so are half of them.

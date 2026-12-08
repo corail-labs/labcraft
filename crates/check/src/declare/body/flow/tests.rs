@@ -850,7 +850,7 @@ fn the_terminals_of_the_calls_are_bounded_defaults_included() {
 
 /// A function that uses queues (spec 8.3), with `use queue` and `use time`.
 fn judged_queues(inputs: &str, outputs: &str, body: &str) -> Vec<&'static str> {
-    let text = format!("use core\nuse errors\nuse queue\nuse time\n\nfn f({inputs}) -> ({outputs}) {{\n{body}\n}}");
+    let text = format!("use core\nuse errors\nuse notifier\nuse queue\nuse time\n\nfn f({inputs}) -> ({outputs}) {{\n{body}\n}}");
     let extra = "use queue\n\nfn drain(q: queue<f64>, err: error = none) -> (err: error) {\n    err = queue.close(q, err: err)\n}";
     diagnostics(&[("f.lcf", text.as_str()), ("drain.lcf", extra)]).iter().map(|diagnostic| diagnostic.code().as_str()).collect()
 }
@@ -880,6 +880,9 @@ fn a_queue_that_is_closed_timed_or_passed_on_is_silent() {
     // The queue of a reply, sent in a request: who receives it can close it (spec 8.3).
     let reply = "    requests, e = queue.new<queue<f64>>(capacity: 4)\n    reply, e1 = queue.new<f64>(capacity: 1, err: e)\n    e2 = queue.enqueue(requests, reply, err: e1)\n    x, err = queue.dequeue(reply, err: e2)";
     assert_eq!(judged_queues("", "x: f64, err: error", reply), NOTHING);
+    // A queue that a notifier holds, closed through it, is closed.
+    let held = "    q, e = queue.new<f64>(capacity: 4)\n    n = notifier.new(initial: q)\n    r = notifier.latest(n)\n    e1 = queue.close(r, err: e)\n    x, err = queue.dequeue(q, err: e1)";
+    assert_eq!(judged_queues("", "x: f64, err: error", held), NOTHING);
     // A queue it did not make: its caller may close it.
     let given = "    x, err = queue.dequeue(q)";
     assert_eq!(judged_queues("q: queue<f64>", "x: f64, err: error", given), NOTHING);

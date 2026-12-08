@@ -432,7 +432,7 @@ fn reference<'p>(
                 }
             }
         }
-        ConstValue::Primitive { library, name, skip } => {
+        ConstValue::Primitive { library, name, skip, statics } => {
             if skips(skip, &inputs) {
                 let host = Quiet { room: machine.memory.room() };
                 let outputs = outputs_on_error(machine.env(), skip, &inputs, &output_types, None, &host)?;
@@ -442,7 +442,7 @@ fn reference<'p>(
             let (inputs, input_types, variadic) = spread(machine.env(), *library, text, inputs, input_types)?;
             let function = frame_function(machine, instance)?;
             let viewer = program.functions.get(function.0 as usize).map(|function| function.library).ok_or_else(|| Fault::bug("no function"))?;
-            let call = Call { env: machine.env(), viewer, inputs, input_types, output_types, statics: &[], variadic };
+            let call = Call { env: machine.env(), viewer, inputs, input_types, output_types, statics, variadic };
             primitive_call(machine, instance, index, pos, *library, text, call, skip, Vec::new())
         }
         ConstValue::InvalidFunction { defaults } => invalid_function(machine, instance, index, defaults, &inputs, &input_types, &output_types),

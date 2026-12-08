@@ -208,6 +208,9 @@ impl<'a> Flow<'_, '_, '_, 'a, '_> {
             Meaning::Primitive { library: PrimitiveLibrary::Notifier, name } => {
                 if names.resolve(name) == "send" {
                     found.reached.extend(sent(&args, |value| self.values_of(value)));
+                } else {
+                    // `notifier.new`, `latest` and `wait` give what it holds, which may be a queue.
+                    self.join_all(outputs, read, found);
                 }
             }
             // `core.call` runs a function, which could close what it receives.
@@ -249,7 +252,7 @@ impl<'a> Flow<'_, '_, '_, 'a, '_> {
         let mut current = ty;
         for _ in 0..64 {
             match self.pass.table.get(current) {
-                Ty::Queue(_) => return true,
+                Ty::Queue(_) | Ty::Notifier(_) => return true,
                 Ty::Array { element, .. } => current = *element,
                 Ty::Struct(_) | Ty::Enum(_) | Ty::Named { .. } => return true,
                 _ => return false,

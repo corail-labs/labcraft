@@ -579,6 +579,8 @@ pub enum ConstValue {
         library: PrimitiveLibrary,
         name: Name,
         skip: Skip,
+        /// What a node of it would hold as data: the default of the value of `notifier.latest` (spec A.5).
+        statics: Vec<Static>,
     },
     /// The default of an opaque type, on which the functions of its library fail (7.2).
     InvalidHandle,

@@ -561,6 +561,19 @@ impl<'c> Lowering<'c> {
 
     /// What a call of a primitive passed as a value does with an error: its parameters have their names in the table of
     /// primitives, and the types that its function type gives them.
+    /// What a primitive as a value holds as data: the default that `notifier.latest` gives on an invalid notifier (A.5).
+    fn primitive_statics(&mut self, library: PrimitiveLibrary, name: Name, ty: TyId, file: &CheckedFile) -> Result<Vec<crate::Static>, LowerError> {
+        if library != PrimitiveLibrary::Notifier || self.names.resolve(name) != "latest" {
+            return Ok(Vec::new());
+        }
+        let output = match self.definition(ty).map(|definition| self.types.get(definition).clone()) {
+            Some(Ty::Function { outputs, .. }) => outputs.first().copied(),
+            _ => None,
+        };
+        let Some(output) = output else { return Err(self.bug(file, "`notifier.latest` as a value whose type gives no output")) };
+        Ok(vec![crate::Static::Default(self.default_of(output, file)?)])
+    }
+
     fn primitive_skip(&mut self, library: PrimitiveLibrary, name: Name, ty: TyId, file: &CheckedFile) -> Result<Skip, LowerError> {
         let text = self.names.resolve(name).to_owned();
         let signature = primitive(library, &text).ok_or_else(|| self.bug(file, "a primitive that the table does not have"))?;
@@ -750,7 +763,10 @@ impl<'c> Lowering<'c> {
                     ConstValue::Variant { variant: index, values: Vec::new() }
                 }
                 Meaning::Function { library, name } => ConstValue::Function(self.function_id(library, name, file)?),
-                Meaning::Primitive { library, name } => ConstValue::Primitive { library, name, skip: self.primitive_skip(library, name, ty, file)? },
+                Meaning::Primitive { library, name } => {
+                    let skip = self.primitive_skip(library, name, ty, file)?;
+                    ConstValue::Primitive { library, name, skip, statics: self.primitive_statics(library, name, ty, file)? }
+                }
                 Meaning::Value(value) => match literals.get(&value) {
                     Some(literal) if path.rest.is_empty() => return self.literal(file, literal, ty, literals),
                     _ => return Err(self.bug(file, "a wire taken for a constant")),
