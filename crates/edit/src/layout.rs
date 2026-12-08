@@ -117,8 +117,7 @@ pub(crate) fn entry_of(edit: &Edit, function: &Function, loc: &Loc) -> Option<us
     let layout = edit.file.layout.as_ref()?;
     layout.items.iter().position(|item| {
         let LayoutKind::Node { node, .. } = &item.kind else { return false };
-        let parsed = NodeName { text: edit.text(node.name).to_owned(), is_label: node.is_label, line: None };
-        refs::find_nodes(edit, function, &parsed).as_slice() == [loc.clone()]
+        designates(edit, function, node, loc)
     })
 }
 
@@ -127,9 +126,21 @@ pub(crate) fn frame_entry_of(edit: &Edit, function: &Function, loc: &Loc) -> Opt
     let layout = edit.file.layout.as_ref()?;
     layout.items.iter().position(|item| {
         let LayoutKind::Frame { node: Some(node), .. } = &item.kind else { return false };
-        let parsed = NodeName { text: edit.text(node.name).to_owned(), is_label: node.is_label, line: None };
-        refs::find_nodes(edit, function, &parsed).as_slice() == [loc.clone()]
+        designates(edit, function, node, loc)
     })
+}
+
+/// Whether `node`, as an entry of `layout` names it, designates the node at `loc` and no other. The node at `loc` is
+/// asked first whether it bears that name, as [`refs::find_nodes`] asks each node: the other nodes are looked through only
+/// for an entry that may be its, so that a move of many nodes does not look through the whole function for each entry.
+fn designates(edit: &Edit, function: &Function, node: &NodeRef, loc: &Loc) -> bool {
+    let text = edit.text(node.name);
+    let Some(wanted) = edit.names.find(text) else { return false };
+    let bears = scope::statement(function, loc).is_some_and(|statement| refs::bears(statement, wanted, node.is_label));
+    bears && {
+        let parsed = NodeName { text: text.to_owned(), is_label: node.is_label, line: None };
+        refs::find_nodes(edit, function, &parsed).as_slice() == [loc.clone()]
+    }
 }
 
 /// Where the `node` entry of the node at `loc` fixes it, in its frame; none for a free node.

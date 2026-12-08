@@ -130,9 +130,16 @@ pub(crate) fn targets(statement: &Statement) -> Vec<Name> {
     }
 }
 
-/// The name of a line (spec 5.2): its first output that is neither `_` nor `next x`.
+/// The name of a line (spec 5.2): its first output that is neither `_` nor `next x`, the first of its [`targets`], found
+/// without making their list, since a node looked for by its name asks it of each node.
 pub(crate) fn line_name(statement: &Statement) -> Option<Name> {
-    targets(statement).first().copied()
+    match &statement.kind {
+        StatementKind::Binding { targets, .. } => targets.iter().find_map(|target| match target {
+            Target::Name(_, name) => Some(*name),
+            Target::Skip(_) | Target::Next(..) => None,
+        }),
+        StatementKind::Call(_) | StatementKind::Gather(_, _) | StatementKind::Until(_) => None,
+    }
 }
 
 /// The names that a body of a statement binds for itself, at its head: the bindings of the patterns of an arm, the `in`
