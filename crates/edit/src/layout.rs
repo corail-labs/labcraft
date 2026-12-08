@@ -136,13 +136,7 @@ pub(crate) fn frame_entry_of(edit: &Edit, function: &Function, loc: &Loc) -> Opt
 fn designates(edit: &Edit, function: &Function, node: &NodeRef, loc: &Loc) -> bool {
     let text = edit.text(node.name);
     let Some(wanted) = edit.names.find(text) else { return false };
-    let bears = scope::statement(function, loc).is_some_and(|statement| {
-        if node.is_label {
-            statement.label.is_some_and(|label| label.name == wanted)
-        } else {
-            !matches!(statement.kind, StatementKind::Gather(_, _) | StatementKind::Until(_)) && scope::line_name(statement) == Some(wanted)
-        }
-    });
+    let bears = scope::statement(function, loc).is_some_and(|statement| refs::bears(statement, wanted, node.is_label));
     bears && {
         let parsed = NodeName { text: text.to_owned(), is_label: node.is_label, line: None };
         refs::find_nodes(edit, function, &parsed).as_slice() == [loc.clone()]
