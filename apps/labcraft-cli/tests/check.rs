@@ -576,7 +576,7 @@ fn places(related: &Value) -> Value {
 fn the_programs_of_scenario_2_give_their_one_diagnostic() {
     let root = repository().join("tests/acceptance/type-errors");
     let cases: Vec<PathBuf> = fs::read_dir(&root).unwrap().map(|entry| entry.unwrap().path()).filter(|path| path.is_dir()).collect();
-    assert_eq!(cases.len(), 24);
+    assert_eq!(cases.len(), 26);
     for case in cases {
         let name = case.file_name().unwrap().to_str().unwrap().to_owned();
         let expected: Value = serde_json::from_slice(&fs::read(case.join("expected.json")).unwrap()).unwrap();
@@ -608,9 +608,12 @@ const LOOPS_0_7_0: [&str; 3] = ["carry-trap-in-a-for", "carry-trap-in-a-loop", "
 /// The cases of scenario 7 of 0.7.0, the promise of `atomic`: `LC4010`.
 const ATOMIC_0_7_0: [&str; 1] = ["atomic-waits-for-another-loop"];
 
+/// The cases of scenario 4 of 0.7.0, `events`: `LC4009` and `LC4011`.
+const EVENTS_0_7_0: [&str; 2] = ["events-two-in-one-loop", "events-an-arm-on-an-indicator"];
+
 /// "Each code marked `S2` in `docs/cli.md` has one case" (`tests/acceptance/README.md`); the other cases are those of the kinds
 /// of the panel, one per code too, those of the element parameters, several for one code (scenario 5 of 0.6.0), and those of
-/// scenarios 6 and 7 of 0.7.0.
+/// scenarios 4, 6 and 7 of 0.7.0.
 #[test]
 fn each_code_marked_s2_has_one_case() {
     let root = repository();
@@ -624,13 +627,15 @@ fn each_code_marked_s2_has_one_case() {
             let expected: Value = serde_json::from_slice(&fs::read(path.join("expected.json")).unwrap()).unwrap();
             let code = expected["diagnostics"][0]["code"].as_str().unwrap().to_owned();
             let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-            // Those of the element parameters (0.6.0), of the queues and notifiers (scenario 5 of 0.7.0) and of the loops
-            // (scenario 6 of 0.7.0) and of `atomic` (scenario 7 of 0.7.0), which are not of scenario 2.
+            // Those of the element parameters (0.6.0), of `events` (scenario 4 of 0.7.0), of the queues and notifiers
+            // (scenario 5 of 0.7.0), of the loops (scenario 6 of 0.7.0) and of `atomic` (scenario 7 of 0.7.0), which are not of
+            // scenario 2.
             if name.starts_with("an-element-")
                 || name == "a-function-with-an-element-parameter-as-a-value"
                 || name.starts_with("queue-")
                 || LOOPS_0_7_0.contains(&name.as_str())
                 || ATOMIC_0_7_0.contains(&name.as_str())
+                || EVENTS_0_7_0.contains(&name.as_str())
             {
                 continue;
             }

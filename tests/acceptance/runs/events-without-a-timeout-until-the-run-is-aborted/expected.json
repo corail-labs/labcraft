@@ -1,0 +1,44 @@
+{
+  "how": "Scenario 4, point 4 (acceptance-0.7.0.md), in real time. `wait` holds one `events` in its body, with one arm on the control `go` and no `timeout` arm, so it waits until an event comes or the run is aborted (spec 6.5, Sources); nothing sets `go`. In real time a wait that nothing can end is no fault, since a gesture can still come (spec 8.3; `LC8010` is for the deterministic mode, cli.md 6.6): only the `timeout` of the run ends it. The timeout of 300 ms on the real clock aborts the run (cli.md 6.2, 6.5; spec 8.2): status `aborted`, `abort.by` `timeout`, no output; the wait ends at once and no native call is in progress, so the run ends when the abort comes. The function has no loop, so `abort.loops` is empty (commands.md 7). `waits` names the task that waited when the run ended (commands.md 7; spec 8.3): the node `pressed` of `wait`, in no loop, waiting on an `events` whose one source is `go`, named as its arm names it (spec 6.5). The abort comes at 300 ms or after on the real clock, the lower bound a fact; the upper bound, 1300 ms, is a tolerance for a slow machine (README, `runs/`), not derived from the documents. In real time `clock` gives `real_ms` (commands.md 7). Nothing opens a resource (spec 8.1). The check finds nothing (cli.md 5).",
+  "status": "aborted",
+  "mode": "real_time",
+  "outputs": [],
+  "abort": {
+    "by": "timeout",
+    "at_ms": {
+      "at_least": 300,
+      "below": 1300
+    },
+    "loops": []
+  },
+  "clock": {
+    "real_ms": {
+      "at_least": 300,
+      "below": 1300
+    }
+  },
+  "resources": {
+    "opened": 0,
+    "open": [],
+    "leaked": []
+  },
+  "waits": [
+    {
+      "function": "wait",
+      "node": "pressed",
+      "loops": [],
+      "for": {
+        "events": [
+          "go"
+        ]
+      }
+    }
+  ],
+  "check": {
+    "summary": {
+      "errors": 0,
+      "warnings": 0
+    },
+    "diagnostics": []
+  }
+}

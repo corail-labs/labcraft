@@ -1,0 +1,11 @@
+{
+  "function": "wait",
+  "set": [
+    {
+      "element": "go",
+      "value": true,
+      "at": "2 s"
+    }
+  ],
+  "folder": "tests/acceptance/runs/events-without-a-timeout-waits-for-its-event"
+}

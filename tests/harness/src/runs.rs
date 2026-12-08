@@ -51,8 +51,8 @@ fn reverse_body(body: &mut labcraft_graph::Body) {
     for statement in &mut body.statements {
         if let StatementKind::Binding { value, .. } = &mut statement.kind {
             match value {
-                Rhs::Match(branching) | Rhs::Handle(branching) => {
-                    for arm in &mut branching.arms {
+                Rhs::Match(_) | Rhs::Handle(_) | Rhs::Events(_) => {
+                    for arm in value.arms_mut() {
                         reverse_body(&mut arm.body);
                     }
                 }
@@ -271,9 +271,9 @@ fn the_corpus_of_runs_gives_its_expected_reports() {
             }
             ran = run_case(case);
         }
-        // A field that says how the run ended, that it was cut, or what was set on its panel, is asserted absent when the case
-        // does not give it.
-        for key in ["error", "fault", "abort", "truncated", "panel"] {
+        // A field that says how the run ended, that it was cut, what was set on its panel, or that an `events` dropped events
+        // (0.7.0), is asserted absent when the case does not give it.
+        for key in ["error", "fault", "abort", "truncated", "panel", "events"] {
             if expected.get(key).is_none() && ran.report.get(key).is_some() {
                 found.push(format!(".{key}: {}, expected none", ran.report[key]));
             }

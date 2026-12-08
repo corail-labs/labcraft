@@ -1,0 +1,41 @@
+{
+  "function": "presses",
+  "set": [
+    {
+      "element": "latched",
+      "value": true,
+      "at": "100 ms"
+    },
+    {
+      "element": "released",
+      "value": true,
+      "at": "200 ms"
+    },
+    {
+      "element": "released",
+      "value": false,
+      "at": "300 ms"
+    },
+    {
+      "element": "held",
+      "value": true,
+      "at": "400 ms"
+    },
+    {
+      "element": "held",
+      "value": false,
+      "at": "500 ms"
+    },
+    {
+      "element": "power",
+      "value": true,
+      "at": "600 ms"
+    },
+    {
+      "element": "power",
+      "value": false,
+      "at": "700 ms"
+    }
+  ],
+  "folder": "tests/acceptance/runs/events-buttons-by-mode"
+}

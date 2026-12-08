@@ -1,0 +1,54 @@
+{
+  "how": "Scenario 4, point 1 (acceptance-0.7.0.md). `voltage` is a `numeric` control with `default: 0.0`, so an `f64` (spec 10, rule 3); its default is its state, not an event (spec 6.5). Each setting is one event, its value equal to the last or not; two at one time come in the order of the settings (spec 6.5, What is an event, The queue of a structure; cli.md 6.4). The loop runs one `events` per iteration (spec 6.3, 6.5): iteration 0 waits from 0 ms and wakes at 100 ms on 1.5 (spec 6.5, In deterministic mode), yields (false, 1.5); iteration 1 waits from 100 ms and wakes at 300 ms, where both settings applied before any node (cli.md 6.2, at one time), on the oldest, 1.5; iteration 2 at 300 ms takes the event already kept, 2.0, at once; iteration 3 waits from 300 ms, no event comes within 1 s, and the `timeout` arm runs at 1300 ms, yielding (true, 0.0). Each arm binds the value set (spec 6.5, The value of the event). `collect` keeps the value of every iteration, the last included (spec 6.2, 6.3), so `seen` is [1.5, 1.5, 2.0, 0.0]; `until done` ends the loop after iteration 3. The run ends `ok` at 1300 ms; nothing opens a resource. The settings are listed in the order applied, by `set` (commands.md 7, `panel`). The check finds nothing: no `next` depends on its carry (no `LC4107`, spec 6.3), no `ui.get` (cli.md 5).",
+  "status": "ok",
+  "outputs": [
+    {
+      "name": "seen",
+      "type": "[f64]",
+      "value": [
+        1.5,
+        1.5,
+        2.0,
+        0.0
+      ]
+    }
+  ],
+  "clock": {
+    "simulated_ms": 1300.0
+  },
+  "resources": {
+    "opened": 0,
+    "open": [],
+    "leaked": []
+  },
+  "panel": [
+    {
+      "element": "voltage",
+      "value": 1.5,
+      "at_ms": 100.0,
+      "by": "set",
+      "applied": true
+    },
+    {
+      "element": "voltage",
+      "value": 1.5,
+      "at_ms": 300.0,
+      "by": "set",
+      "applied": true
+    },
+    {
+      "element": "voltage",
+      "value": 2.0,
+      "at_ms": 300.0,
+      "by": "set",
+      "applied": true
+    }
+  ],
+  "check": {
+    "summary": {
+      "errors": 0,
+      "warnings": 0
+    },
+    "diagnostics": []
+  }
+}

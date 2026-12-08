@@ -1,0 +1,21 @@
+{
+  "function": "changes",
+  "set": [
+    {
+      "element": "voltage",
+      "value": 1.5,
+      "at": "100 ms"
+    },
+    {
+      "element": "voltage",
+      "value": 1.5,
+      "at": "300 ms"
+    },
+    {
+      "element": "voltage",
+      "value": 2.0,
+      "at": "300 ms"
+    }
+  ],
+  "folder": "tests/acceptance/runs/events-a-setting-wakes-its-arm-once"
+}

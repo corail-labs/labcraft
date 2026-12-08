@@ -1,0 +1,13 @@
+labcraft 1
+
+/// An arm on an indicator, which no gesture changes.
+fn watch() -> (seen: f64) {
+    seen = events {
+        shown(v) => yield v
+        timeout 1 s => yield 0.0
+    }
+}
+
+panel {
+    indicator shown: numeric
+}
