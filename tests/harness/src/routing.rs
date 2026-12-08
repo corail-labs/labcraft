@@ -514,4 +514,39 @@ fn main(x: f64) -> () {{
         }
         assert!(faults.is_empty(), "{}", faults.join("\n"));
     }
+
+    /// The libraries shipped with LabCraft, as a project finds them.
+    struct Shipped;
+
+    impl Libraries for Shipped {
+        fn find(&self, name: &str, _: Origin) -> Found {
+            labcraft_libs::source(name).map_or(Found::NotFound, Found::Library)
+        }
+    }
+
+    /// An `after:` into a primitive whose outline cuts the corner where its terminal is, below the top edge (#528): the
+    /// function of the issue, `core.add` inside a `for` with a carry, whose `after:` wire came in from the left across
+    /// the block and along the wire of the carry; and one with a label over that block. Drawn in both views and checked.
+    #[test]
+    fn an_after_on_an_outline_keeps_the_rules() {
+        const CASES: [(&str, &str); 2] = [
+            ("plots.lcf", include_str!("../routing-cases/after_in_a_carry.lcf")),
+            ("after_on_outline_labelled.lcf", include_str!("../routing-cases/after_on_outline_labelled.lcf")),
+        ];
+        let mut root = LibrarySource::new(String::new(), String::new(), Origin::Project);
+        for (shown, text) in CASES {
+            root.files.push(SourceFile { shown: shown.to_owned(), content: Content::Bytes(Cow::Borrowed(text.as_bytes())) });
+        }
+        let mut names = Interner::new();
+        let checked = check(root, &Shipped, &mut names, &Limits::default());
+        let mut faults = Vec::new();
+        for (index, file) in checked.files.iter().enumerate() {
+            for standard_everywhere in [false, true] {
+                let view = ViewState { standard_everywhere, ..ViewState::default() };
+                let Drawn::Drawing(drawing) = draw(&checked, index, &names, &view, &DiagramLimits::default()) else { panic!("{}", file.shown) };
+                faults.extend(super::faults(&drawing));
+            }
+        }
+        assert!(faults.is_empty(), "{}", faults.join("\n"));
+    }
 }

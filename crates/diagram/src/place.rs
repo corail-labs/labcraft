@@ -1389,13 +1389,14 @@ fn wire_ends(
             }
             End::Order(index) => {
                 let (column, sized, x, y) = node(index)?;
-                Some(match sized.order {
-                    // On the top edge: reached from above, past what is above the node.
-                    Some((dx, dy)) if dy <= 0 && dx > 0 => {
-                        (column, At { approach: y + dy - sized.above - style::wire_gap(), ..At::side(x + dx, y + dy, Side::Top) })
+                Some(match (sized.top_order(), sized.order) {
+                    // On the top side: reached from above, 8 past what is above the node, even where an outline puts it
+                    // below the top edge (#528).
+                    (Some((dx, dy)), _) => {
+                        (column, At { approach: y + dy.min(0) - sized.above - style::wire_gap(), ..At::side(x + dx, y + dy, Side::Top) })
                     }
-                    Some((dx, dy)) => (column, At::side(x + dx, y + dy, Side::Left)),
-                    None => (column, At::side(x, y + sized.height / 2, Side::Left)),
+                    (None, Some((dx, dy))) => (column, At::side(x + dx, y + dy, Side::Left)),
+                    (None, None) => (column, At::side(x, y + sized.height / 2, Side::Left)),
                 })
             }
             End::Right(index) => {

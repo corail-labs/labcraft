@@ -1,0 +1,8 @@
+labcraft 1
+
+use core
+
+fn after_on_outline_labelled(a: i32, b: i32) -> (c: i32) {
+    #first: d = core.neg(a)
+    #sum: c = core.add(b, d, after: #first)
+}

@@ -238,6 +238,12 @@ impl Sized {
         if side == BlockSide::Bottom { y + self.height + self.lanes_below - lane } else { y - self.above + lane }
     }
 
+    /// The `after:` terminal of a compact block, on the top side (notation 3.2): on the top edge, or where an outline
+    /// crosses its place, which may be below that edge (spec 11.4, #528). The standard view has it on the left edge, at 0.
+    pub fn top_order(&self) -> Option<(i64, i64)> {
+        self.order.filter(|&(x, _)| x > 0)
+    }
+
     /// How far the node reaches above the corner of its block: its label, and what the frame of a structure grows
     /// upward.
     pub fn reach_up(&self) -> i64 {
@@ -958,10 +964,7 @@ impl Sizer {
                 sized.below += room;
                 (0, middle)
             } else {
-                let start = match sized.order {
-                    Some((x, y)) if y <= 0 && x > 0 => x + style::terminal() / 2 + style::padding(),
-                    _ => 0,
-                };
+                let start = sized.top_order().map_or(0, |(x, _)| x + style::terminal() / 2 + style::padding());
                 let middle = -sized.above - 400 - line_height(medium()) / 2;
                 sized.above += room;
                 (start, middle)
