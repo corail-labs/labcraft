@@ -234,7 +234,9 @@ impl Region {
                         total = total.saturating_add(u64::try_from(count).unwrap_or(u64::MAX));
                     }
                     NodeKind::Loop { region, .. } | NodeKind::For { region, .. } => pending.push(region),
-                    NodeKind::Match { arms } | NodeKind::Handle { arms } => pending.extend(arms.iter().map(|arm| &arm.region)),
+                    NodeKind::Match { arms } | NodeKind::Handle { arms } | NodeKind::Events { arms } => {
+                        pending.extend(arms.iter().map(|arm| &arm.region));
+                    }
                     NodeKind::Constant | NodeKind::Construct { .. } | NodeKind::BuildArray => {}
                 }
             }
@@ -258,6 +260,7 @@ impl Region {
                     NodeKind::Match { arms } | NodeKind::Handle { arms } => {
                         (node.inputs.len().saturating_sub(1), arms.iter().map(|arm| &arm.region).collect())
                     }
+                    NodeKind::Events { arms } => (node.inputs.len().saturating_sub(own_inputs(arms)), arms.iter().map(|arm| &arm.region).collect()),
                     _ => continue,
                 };
                 let passed = u64::try_from(passed).unwrap_or(u64::MAX);
@@ -408,6 +411,54 @@ pub enum NodeKind {
     Handle {
         arms: Vec<Arm>,
     },
+    /// An `events` (spec 6.5, 0.7.0): each arm has one `Pattern::Event`, in written order. Its inputs: a notifier or a duration for
+    /// each arm that has one, in the order of the arms, then the values passed in.
+    Events {
+        arms: Vec<Arm>,
+    },
+}
+
+/// The source of an arm of an `events` (spec 6.5).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EventSource {
+    /// An element of the panel of the function, or an element parameter (10.1), whose value the arm binds or not.
+    Element { element: ElementId, binds: bool },
+    /// The notifier at this input of the node, by the name the text gives it, whose value the arm binds or not.
+    Notifier { input: u32, binds: bool, name: Name },
+    /// `timeout`, its duration at this input of the node.
+    Timeout { input: u32 },
+}
+
+impl EventSource {
+    /// Whether the region of its arm has the value of the event as its first argument.
+    pub const fn binds(self) -> bool {
+        match self {
+            EventSource::Element { binds, .. } | EventSource::Notifier { binds, .. } => binds,
+            EventSource::Timeout { .. } => false,
+        }
+    }
+
+    /// The input of the node that it reads, if any.
+    pub const fn input(self) -> Option<u32> {
+        match self {
+            EventSource::Notifier { input, .. } | EventSource::Timeout { input } => Some(input),
+            EventSource::Element { .. } => None,
+        }
+    }
+}
+
+/// The source of each arm of an `events`, in the order of its arms: `None` for an arm that has no `Pattern::Event`, which verification
+/// refuses.
+pub fn sources(arms: &[Arm]) -> impl Iterator<Item = Option<EventSource>> + '_ {
+    arms.iter().map(|arm| match arm.patterns.as_slice() {
+        [Pattern::Event(source)] => Some(*source),
+        _ => None,
+    })
+}
+
+/// How many inputs of an `events` its sources own, a notifier or a duration each, before the values passed in.
+pub fn own_inputs(arms: &[Arm]) -> usize {
+    sources(arms).filter(|source| source.and_then(EventSource::input).is_some()).count()
 }
 
 /// Where the arguments of a variadic parameter sit among the inputs.
@@ -480,6 +531,8 @@ pub enum Pattern {
     Wildcard {
         binds: bool,
     },
+    /// The source of an arm of an `events` (0.7.0).
+    Event(EventSource),
 }
 
 /// What a node does with an error on its `err` input (spec 7.2), decided at lowering.
