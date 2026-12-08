@@ -1173,6 +1173,7 @@ fn vertical(
     let plan = route::plan(&route::BodyIn { ends: &ends, sources, columns: column_count, blocks: &blocks, axis, vias, origin: 0 });
     (members, left, right, plan)
 }
+
 /// The top of what a body holds, from the axis: its nodes with their labels, the terminals of its frame and the tracks
 /// of the plan of its wires.
 fn top_of(body: &Body<'_>, left: &[i64], right: &[i64], highest: Option<i64>) -> i64 {
