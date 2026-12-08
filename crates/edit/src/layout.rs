@@ -70,6 +70,7 @@ fn label_base(edit: &Edit, function: &Function, loc: &Loc) -> String {
     match &statement.kind {
         StatementKind::Binding { value: Rhs::Match(_), .. } => "match_node",
         StatementKind::Binding { value: Rhs::Handle(_), .. } => "handle_node",
+        StatementKind::Binding { value: Rhs::Events(_), .. } => "events_node",
         StatementKind::Binding { value: Rhs::For(_), .. } => "for_node",
         StatementKind::Binding { value: Rhs::Loop(_), .. } => "loop_node",
         _ => "node",
@@ -306,7 +307,10 @@ pub(crate) fn resize(edit: &mut Edit, judge: &dyn Judge, inside: Option<&str>, s
             let Some(loc) = locs.first().cloned() else { return Err(EditError::invalid("inside", "`inside` names a structure")) };
             let function = edit.body_function()?;
             let structure = scope::statement(function, &loc).is_some_and(|statement| {
-                matches!(&statement.kind, StatementKind::Binding { value: Rhs::Loop(_) | Rhs::For(_) | Rhs::Match(_) | Rhs::Handle(_), .. })
+                matches!(
+                    &statement.kind,
+                    StatementKind::Binding { value: Rhs::Loop(_) | Rhs::For(_) | Rhs::Match(_) | Rhs::Handle(_) | Rhs::Events(_), .. }
+                )
             });
             if !structure {
                 return Err(EditError::invalid("inside", format!("`{inside}` is no structure: only a structure has a frame of its own")));

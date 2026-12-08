@@ -726,7 +726,9 @@ pub(crate) fn find_in_arm(edit: &Edit, judge: &dyn Judge, function: &Function, w
         // The `yield` of several arms: named by `arm` (9.2).
         several if several.iter().all(|(reader, _)| matches!(reader, Reader::Slot(_, Slot::Yield { .. }))) => {
             let arms = match &statement.kind {
-                StatementKind::Binding { value: Rhs::Match(branching) | Rhs::Handle(branching), .. } => crate::frame::arm_names(edit, branching),
+                StatementKind::Binding { value: Rhs::Match(branching) | Rhs::Handle(branching), .. } => {
+                    crate::frame::arm_names(edit, &branching.arms)
+                }
                 _ => Vec::new(),
             };
             let named: Vec<String> = several
@@ -773,7 +775,7 @@ fn structure_wire(edit: &Edit, judge: &dyn Judge, function: &Function, from: &st
                     .map(|(rank, _)| rank)
                     .collect();
                 match reading.as_slice() {
-                    [one] => crate::frame::arm_names(edit, branching).get(*one).cloned(),
+                    [one] => crate::frame::arm_names(edit, &branching.arms).get(*one).cloned(),
                     _ => None,
                 }
             })
@@ -903,6 +905,8 @@ pub(crate) fn input_name(edit: &Edit, judge: &dyn Judge, statement: &Statement, 
             StatementKind::Binding { value: Rhs::Loop(repeat), .. } => repeat.clauses.get(index).map(|clause| clause_name(edit, clause)),
             _ => None,
         },
+        // The duration of the `timeout` arm of an `events` `h` is `h.timeout` (commands.md 9.2).
+        Slot::Duration(_) => Some("timeout".to_owned()),
         Slot::Value | Slot::Selector | Slot::Yield { .. } | Slot::Collect | Slot::Until => None,
     }
 }
@@ -1251,6 +1255,10 @@ pub(crate) fn resolve_end(
             Part::Alone | Part::Index(0) => Ok(End::Slot(loc.clone(), Slot::Selector)),
             _ => Err(unknown("of that name: a `yield` is named by the output of its structure, with `arm`", Vec::new())),
         },
+        // Its notifiers and the duration of its `timeout` are wired from 0.7.0, step 4.
+        StatementKind::Binding { value: Rhs::Events(_), .. } => {
+            Err(unknown("of that name: a `yield` is named by the output of its structure, with `arm`", Vec::new()))
+        }
         StatementKind::Binding { value: Rhs::For(each), .. } => {
             // Its `until`, from 0.7.0, as that of a `loop`: by the `for` alone when it has one, or by `k.until`.
             let until = each.body.statements.iter().position(|line| matches!(line.kind, StatementKind::Until(_)));
@@ -1312,7 +1320,8 @@ fn structures_giving(edit: &Edit, function: &Function, name: &str) -> Vec<(Loc, 
     let mut found = Vec::new();
     for loc in scope::all(function) {
         let Some(statement) = scope::statement(function, &loc) else { continue };
-        let StatementKind::Binding { targets, value: Rhs::Match(_) | Rhs::Handle(_) | Rhs::For(_) | Rhs::Loop(_) } = &statement.kind else {
+        let StatementKind::Binding { targets, value: Rhs::Match(_) | Rhs::Handle(_) | Rhs::Events(_) | Rhs::For(_) | Rhs::Loop(_) } = &statement.kind
+        else {
             continue;
         };
         if let Some(index) = targets.iter().position(|target| matches!(target, Target::Name(_, found) if *found == wanted)) {
@@ -1350,10 +1359,10 @@ fn yield_end(edit: &Edit, function: &Function, node_name: &NodeName, part: &Part
     let StatementKind::Binding { value: Rhs::Match(branching) | Rhs::Handle(branching), .. } = &statement.kind else {
         return Err(EditError::invalid("arm", format!("`{}` is not a `match` nor a `handle`: it has no arm", node_name.shown())));
     };
-    let Some(rank) = crate::frame::arm_index(edit, branching, arm) else {
+    let Some(rank) = crate::frame::arm_index(edit, &branching.arms, arm) else {
         return Err(EditError::new("edit.unknown", format!("`{}` has no arm `{}`", node_name.shown(), crate::cut(arm)))
             .of("arm")
-            .expecting(crate::frame::arm_names(edit, branching)));
+            .expecting(crate::frame::arm_names(edit, &branching.arms)));
     };
     let gives = branching.arms.get(rank).is_some_and(|found| found.yields.values.len() > index);
     if wiring && branching.gives_nothing() {

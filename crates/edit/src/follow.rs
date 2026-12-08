@@ -422,7 +422,10 @@ fn rewrite(
         .into_iter()
         .filter_map(|loc| scope::statement(function, &loc))
         .filter(|statement| {
-            matches!(&statement.kind, StatementKind::Binding { value: Rhs::For(_) | Rhs::Loop(_) | Rhs::Match(_) | Rhs::Handle(_), .. })
+            matches!(
+                &statement.kind,
+                StatementKind::Binding { value: Rhs::For(_) | Rhs::Loop(_) | Rhs::Match(_) | Rhs::Handle(_) | Rhs::Events(_), .. }
+            )
         })
         .flat_map(|statement| {
             let label = statement.label.map(|label| (Space::Label, label.name));

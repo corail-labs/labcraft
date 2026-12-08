@@ -34,7 +34,7 @@ impl Loc {
 /// What kind of structure holds a body.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Frame {
-    /// An arm of a `match` or a `handle`.
+    /// An arm of a `match`, a `handle` or an `events`.
     Arm,
     /// The body of a `for` or a `loop`.
     Loop,
@@ -44,7 +44,7 @@ pub(crate) enum Frame {
 pub(crate) fn subs(statement: &Statement) -> Vec<(&Body, Frame)> {
     match &statement.kind {
         StatementKind::Binding { value, .. } => match value {
-            Rhs::Match(branching) | Rhs::Handle(branching) => branching.arms.iter().map(|arm| (&arm.body, Frame::Arm)).collect(),
+            Rhs::Match(_) | Rhs::Handle(_) | Rhs::Events(_) => value.arms().iter().map(|arm| (&arm.body, Frame::Arm)).collect(),
             Rhs::For(each) => vec![(&each.body, Frame::Loop)],
             Rhs::Loop(repeat) => vec![(&repeat.body, Frame::Loop)],
             Rhs::Call(_) | Rhs::Struct(_) | Rhs::Operand(_) => Vec::new(),
@@ -56,7 +56,7 @@ pub(crate) fn subs(statement: &Statement) -> Vec<(&Body, Frame)> {
 pub(crate) fn sub_mut(statement: &mut Statement, sub: usize) -> Option<&mut Body> {
     match &mut statement.kind {
         StatementKind::Binding { value, .. } => match value {
-            Rhs::Match(branching) | Rhs::Handle(branching) => branching.arms.get_mut(sub).map(|arm| &mut arm.body),
+            Rhs::Match(_) | Rhs::Handle(_) | Rhs::Events(_) => value.arms_mut().get_mut(sub).map(|arm| &mut arm.body),
             Rhs::For(each) if sub == 0 => Some(&mut each.body),
             Rhs::Loop(repeat) if sub == 0 => Some(&mut repeat.body),
             _ => None,
@@ -147,8 +147,8 @@ pub(crate) fn line_name(statement: &Statement) -> Option<Name> {
 pub(crate) fn head_names(statement: &Statement, sub: usize) -> Vec<Name> {
     let StatementKind::Binding { value, .. } = &statement.kind else { return Vec::new() };
     match value {
-        Rhs::Match(branching) | Rhs::Handle(branching) => branching
-            .arms
+        Rhs::Match(_) | Rhs::Handle(_) | Rhs::Events(_) => value
+            .arms()
             .get(sub)
             .map(|arm| arm.patterns().flat_map(|pattern| pattern.bindings().iter().map(|binding| binding.name)).collect())
             .unwrap_or_default(),

@@ -728,10 +728,10 @@ fn arm_of(edit: &Edit, structure: &Statement, given: &Given) -> Result<usize, Ed
     let StatementKind::Binding { value: Rhs::Match(branching) | Rhs::Handle(branching), .. } = &structure.kind else {
         return Err(EditError::invalid("arm", "a loop has one body and no arm"));
     };
-    crate::frame::arm_index(edit, branching, text).ok_or_else(|| {
+    crate::frame::arm_index(edit, &branching.arms, text).ok_or_else(|| {
         EditError::new("edit.unknown", format!("the new structure has no arm `{}`", crate::cut(text)))
             .of("arm")
-            .expecting(crate::frame::arm_names(edit, branching))
+            .expecting(crate::frame::arm_names(edit, &branching.arms))
     })
 }
 

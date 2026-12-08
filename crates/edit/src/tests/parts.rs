@@ -164,6 +164,23 @@ fn an_arm_is_one_arm_of_new_patterns() {
     refused(MATCH, Op::StructureAddArm { file: FILE.to_owned(), structure: owned("n"), patterns: owned("2") }, "edit.unknown", "structure");
 }
 
+/// The arms of an `events` wait for the commands of step 4b of 0.7.0 (decision of the owner, 2026-12-08).
+#[test]
+fn the_arms_of_an_events_wait_for_their_commands() {
+    let events = "fn f(x: i32) -> (y: f64) {
+    y = events {
+        level(l) => yield l
+    }
+}
+
+panel {
+    control level: numeric
+}
+";
+    let error = refused(events, add_arm("stop"), "params.invalid", "structure");
+    assert!(error.message.contains("`events`"), "{}", error.message);
+}
+
 #[test]
 fn the_patterns_of_an_arm_change_and_its_nodes_stay() {
     let set = |arm: &str, patterns: &str| Op::StructureSetPatterns {
