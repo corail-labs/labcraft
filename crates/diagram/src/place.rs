@@ -758,7 +758,8 @@ impl Body<'_> {
         self.sized.get(local).map_or(0, |sized| sized.height + sized.below)
     }
 
-    /// Stacks a column from the bottom: its node of the chain, its pair on the axis, then the others in order.
+    /// Stacks a column from the bottom: its node of the chain, its pair on the axis, then the others in order, each 24
+    /// above all that the one below reaches up, what the frame of a structure grows upward included (#315).
     fn stack(&mut self, chain: Option<(usize, i64)>, members: &[usize], has_axis: bool) {
         if let Some((local, pair)) = chain
             && let Some(y) = self.y.get_mut(local)
@@ -771,15 +772,16 @@ impl Body<'_> {
             if let Some(y) = self.y.get_mut(member) {
                 *y = top;
             }
-            limit = top - self.above(member) - style::stack();
+            limit = top - self.reach_up(member) - style::stack();
         }
     }
 
-    /// The lowest that the bottom of the first node stacked in a column may reach: 24 above its node of the chain, where
-    /// that one stands, or 40 above the axis; none in a function with no axis, where the stack starts at the bottom (0).
+    /// The lowest that the bottom of the first node stacked in a column may reach: 24 above all that its node of the
+    /// chain reaches up, where that one stands, or 40 above the axis; none in a function with no axis, where the stack
+    /// starts at the bottom (0).
     fn floor(&self, chain: Option<(usize, i64)>, has_axis: bool) -> Option<i64> {
         match chain {
-            Some((local, _)) => Some(self.top(local) - self.above(local) - style::stack()),
+            Some((local, _)) => Some(self.top(local) - self.reach_up(local) - style::stack()),
             None if has_axis => Some(-style::off_axis()),
             None => None,
         }
@@ -956,8 +958,8 @@ fn layout_body(graph: &Graph<'_>, index: usize, sized: &[Sized], header: i64, ti
     // The plan of the wires, on the heights alone: how wide each channel must be (notation 2.2).
     let sources: Vec<(End, crate::graph::Family)> = wires.iter().map(|wire| (wire.from, wire.family)).collect();
     let ys: Vec<i64> = (0..count).map(|local| body.top(local)).collect();
-    // The automatic placement does not count what a frame grows upward: it makes room for it after (`keep_placed`).
-    let blocks = column_blocks(&body, &columns, column_count, &ys, false);
+    // What a frame grows upward is in its block, as the stacking counts it (#315).
+    let blocks = column_blocks(&body, &columns, column_count, &ys);
     let ends = wire_ends(&body, frame, &columns, column_count, &vec![0; count], &ys, &left, &right, 0);
     let axis = has_axis.then_some(0);
     let vias: Vec<Option<Vec<(i64, i64)>>> = (0..wires.len()).map(|wire| graph.vias.get(&(index, wire)).cloned()).collect();
@@ -1075,7 +1077,7 @@ fn layout_body(graph: &Graph<'_>, index: usize, sized: &[Sized], header: i64, ti
     let (routed, route_columns, channel_at, room) =
         if fixed { stood(&body, &placed, left_zone) } else { (columns, column_count, channel_at, Vec::new()) };
     let mut ends = wire_ends(&body, frame, &routed, route_columns, &xs, &ys, &left_at, &right_at, width);
-    let placed_blocks = column_blocks(&body, &routed, route_columns, &ys, true);
+    let placed_blocks = column_blocks(&body, &routed, route_columns, &ys);
     let axis = has_axis.then_some(shift);
     let plan = route::plan(&route::BodyIn {
         ends: &ends,
@@ -1142,7 +1144,7 @@ fn straighten(
         return;
     }
     // How far the body reaches up and down as stacked: a move inside it makes the drawing no taller.
-    let span = |body: &Body<'_>, local: usize| (body.top(local) - body.above(local), body.top(local) + body.reach_down(local));
+    let span = |body: &Body<'_>, local: usize| (body.top(local) - body.reach_up(local), body.top(local) + body.reach_down(local));
     let stacked = (0..body.y.len()).map(|local| span(body, local)).fold((i64::MAX, i64::MIN), |a, b| (a.0.min(b.0), a.1.max(b.1)));
     for (column, list) in members.iter().enumerate() {
         let chain = chain_of.get(column).copied().flatten();
@@ -1156,20 +1158,20 @@ fn straighten(
             if let Some(at) = rests.get_mut(index) {
                 *at = rest;
             }
-            rest += style::stack() + body.reach_down(member) + body.above(member);
+            rest += style::stack() + body.reach_down(member) + body.reach_up(member);
         }
         for (&member, rest) in list.iter().zip(rests) {
-            let (above, below) = (body.above(member), body.reach_down(member));
+            let (up, below) = (body.reach_up(member), body.reach_down(member));
             let packed = limit.unwrap_or(0) - below;
             // How far the column, with this node at `top` and the nodes above stacked on it, goes past the body as stacked.
-            let grown = |top: i64| (stacked.0 - (top - above - rest)).max(0) + (top + below - stacked.1).max(0);
+            let grown = |top: i64| (stacked.0 - (top - up - rest)).max(0) + (top + below - stacked.1).max(0);
             let top = main_wire_top(body, wires, incoming, columns, member)
                 .filter(|&wanted| (limit.is_none() || wanted <= packed) && grown(wanted) <= budget)
                 .unwrap_or(packed);
             if let Some(y) = body.y.get_mut(member) {
                 *y = top;
             }
-            limit = Some(top - above - style::stack());
+            limit = Some(top - up - style::stack());
         }
     }
 }
@@ -1302,14 +1304,12 @@ fn stood(body: &Body<'_>, placed: &[(usize, NodeAt)], left_zone: i64) -> (Vec<us
 }
 
 /// The top and the bottom of each node that each column holds, what is above it included, by column from the left edge
-/// (0) to the right edge (`n + 1`): node `local` from `ys[local]`; with `risen`, what the frame of a structure grows
-/// upward too.
-fn column_blocks(body: &Body<'_>, columns: &[usize], column_count: usize, ys: &[i64], risen: bool) -> Vec<Vec<(i64, i64)>> {
+/// (0) to the right edge (`n + 1`): node `local` from `ys[local]`, with what the frame of a structure grows upward.
+fn column_blocks(body: &Body<'_>, columns: &[usize], column_count: usize, ys: &[i64]) -> Vec<Vec<(i64, i64)>> {
     let mut blocks: Vec<Vec<(i64, i64)>> = vec![Vec::new(); column_count + 2];
     for (local, &column) in columns.iter().enumerate() {
         if let (Some(&y), Some(list)) = (ys.get(local), blocks.get_mut(column + 1)) {
-            let up = if risen { body.reach_up(local) } else { body.above(local) };
-            list.push((y - up, y + body.reach_down(local)));
+            list.push((y - body.reach_up(local), y + body.reach_down(local)));
         }
     }
     blocks
@@ -1639,8 +1639,9 @@ pub(crate) fn resolve(prefer: &[Option<i64>], pinned: &[bool], caps: &[Option<i6
 
 /// The nodes that the `layout` section places keep their place; a node that it does not place, and that would cover
 /// one, moves up above it, and those above it in its column as far as needed (notation 2.1). So does a node that would
-/// cover what the frame of a structure below it in its column grows upward (`Sized::over`), which the automatic
-/// placement does not count, so that the frame that holds them keeps its origin and grows upward too (spec 11).
+/// cover what the frame of a structure below it in its column grows upward (`Sized::over`): the stacking counts it
+/// already (#315), and this keeps it when a node that the file places moves the column. The frame that holds them grows
+/// upward to hold them (spec 11).
 fn keep_placed(
     graph: &Graph<'_>,
     body: &Body<'_>,

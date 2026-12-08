@@ -4024,6 +4024,46 @@ fn main(a: f64, b: f64, err: error = none) -> (r: f64, s: f64, err: error) {
     assert_eq!(covered(&after), [], "nothing under the risen frame");
 }
 
+/// #315: a node stacked above a loop whose frame grows upward is stacked above what it grows from the start, so that the
+/// straightening (#279) lines its neighbours up on it. `x` and `z` are D primitives of one input, one size, the input of
+/// `z` at the height of the output of `x` when their tops are level: `z` stands level with `x`, 24 above the risen frame
+/// (notation 2.1, "The numbers"), and the wire `x → z` has one height.
+#[test]
+fn a_node_stacked_above_a_risen_frame_keeps_its_neighbours_in_line() {
+    let main = "labcraft 1
+
+use core
+use time
+
+/// A loop on the error chain, and a node stacked above it.
+fn main(a: f64, b: f64, err: error = none) -> (y: f64, z: f64, err: error) {
+    x = core.abs(b)
+    y, e = loop carry v = a, carry e = err {
+        w = core.neg(v)
+        done = core.gt(w, 0.0)
+        next e = time.wait(1 ms, err: e)
+        next v = w
+        until done
+    }
+    z = core.neg(x)
+    err = e
+}
+
+layout {
+    node w at (80, -30)
+}
+";
+    let drawing = drawing_of(main);
+    let found = |key: &str| drawing.placed.iter().find(|placed| placed.key == key).cloned().unwrap();
+    let (x, y, z) = (found("x"), found("y"), found("z"));
+    assert!(y.over > 0, "the frame of the loop grows upward");
+    assert_eq!(x.x, y.x, "`x` in the column of the loop");
+    assert_eq!(x.y + x.height + 2400, y.y, "`x` 24 above the risen frame");
+    assert_eq!((z.y, z.height), (x.y, x.height));
+    assert_eq!(heights_of(&drawing, "x").len(), 1, "{:?}", heights_of(&drawing, "x"));
+    assert_eq!(covered(&drawing), []);
+}
+
 /// A node of the chain that the file moves away, up and to the right, in a loop, leaves the free node that stood above it
 /// where it was: nothing is in its way any more (notation 2.1, the others move apart only as far as needed). In the
 /// frame of the function, the axis would follow it (notation 2.1): a loop, whose axis stays.
