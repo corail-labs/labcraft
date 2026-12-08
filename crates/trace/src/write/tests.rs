@@ -38,7 +38,7 @@ fn the_example_of_the_catalog_writes_as_it_reads() {
     writer.event(0, &Event::Call { frame: 1, caller: Some(caller), function: "visa.open", inputs: &inputs[..1], types: &[] });
     writer.event(0, &Event::Ran { frame: 0, node: "dmm", loops: &[], iter: &[], out: &[("dmm", &session), ("e1", &none)], types: &[] });
     writer.event(1_500_000, &Event::Ran { frame: 0, node: "raw", loops: &[], iter: &[2, 0], out: &[("raw", &raw)], types: &[("raw", "f64")] });
-    writer.event(1_500_000, &Event::Arm { frame: 0, node: "measured", loops: &[], iter: &[], arm: "true" });
+    writer.event(1_500_000, &Event::Arm { frame: 0, node: "measured", loops: &[], iter: &[], arm: "true", event: None });
     writer.event(2_000_000, &Event::Set { frame: 0, element: "stop", value: &|w: &mut ValueWriter<'_>| w.bool(true), by: "set" });
     writer.event(2_000_000, &Event::Skipped { frame: 0, node: "#close", loops: &[], iter: &[], out: &[("e2", &none)], types: &[] });
     writer.end(2_000_250, "ok");
@@ -113,7 +113,7 @@ fn past_its_events_a_trace_says_truncated_then_only_its_end() {
     let limits = WriteLimits { events: 2, ..WriteLimits::default() };
     let mut writer = TraceWriter::with_limits(Vec::new(), &HEADER, limits);
     for _ in 0..5 {
-        writer.event(0, &Event::Arm { frame: 0, node: "m", loops: &[], iter: &[], arm: "_" });
+        writer.event(0, &Event::Arm { frame: 0, node: "m", loops: &[], iter: &[], arm: "_", event: None });
     }
     writer.end(0, "ok");
     writer.end(0, "ok");
@@ -157,7 +157,7 @@ impl io::Write for Broken {
 #[test]
 fn a_sink_that_fails_stops_the_trace_and_nothing_else() {
     let mut writer = TraceWriter::new(Broken, &HEADER);
-    writer.event(0, &Event::Arm { frame: 0, node: "m", loops: &[], iter: &[], arm: "_" });
+    writer.event(0, &Event::Arm { frame: 0, node: "m", loops: &[], iter: &[], arm: "_", event: None });
     writer.end(0, "ok");
     assert_eq!(writer.error().map(ToString::to_string).as_deref(), Some("disk full"));
 }

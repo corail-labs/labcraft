@@ -11,13 +11,13 @@ use std::rc::Rc;
 
 use labcraft_check::CheckedFile;
 use labcraft_graph::{Body as Source, Id, Rhs, StatementKind};
-use labcraft_ir::{Body, ElementId, FunctionId, Node, NodeKind, Region};
-use labcraft_trace::{Caller as TraceCaller, Event, Header, Input, TraceWriter, WriteLimits, WriteValue};
+use labcraft_ir::{Body, ElementId, EventSource, FunctionId, Node, NodeKind, Region};
+use labcraft_trace::{Caller as TraceCaller, Event, Header, Heard, Input, TraceWriter, WriteLimits, WriteValue};
 use labcraft_types::{Name, TyId};
 
 use crate::convert::Env;
 use crate::json::{Describe, Json};
-use crate::run::{Caller, Observer, Outputs, RunEnd, SetBy, Status};
+use crate::run::{Caller, EventValue, Observer, Outputs, RunEnd, SetBy, Status};
 use crate::value::Value;
 
 /// The text of a pattern is never cut, so that two arms never write the same: a line of the trace has its own bound.
@@ -29,7 +29,7 @@ struct Bound<'a> {
     types: Vec<(String, String)>,
     /// The names bound with two types, which `types` leaves out: each event that binds one gives its type.
     several: HashSet<Name>,
-    /// The text of each arm of its `match` and `handle`, by the id of the arm.
+    /// The text of each arm of its `match`, `handle` and `events`, by the id of the arm.
     arms: HashMap<Id, String>,
     /// The loops around each node in a loop, by its statement: the name of each, outermost first, one for each level of
     /// its `iter`, so that two nodes of one name in two loops are told apart (commands.md 8).
@@ -77,6 +77,38 @@ impl<'a, W: io::Write> TraceObserver<'a, W> {
     /// What the trace says of the function, found the first time it is asked for.
     fn bound(functions: &mut HashMap<FunctionId, Bound<'a>>, env: Env<'a>, files: &[CheckedFile], function: FunctionId) {
         functions.entry(function).or_insert_with(|| bound_of(env, files, function));
+    }
+
+    /// An arm taken: of a `match` or a `handle`, or of an `events` with the event it took.
+    #[allow(clippy::too_many_arguments)]
+    fn arm_event(
+        &mut self,
+        at: i64,
+        frame: u64,
+        node: &Node,
+        iter: &[u64],
+        arm: usize,
+        event: Option<EventValue<'_>>,
+        handles: Option<&dyn Describe>,
+    ) {
+        let origin = match &node.kind {
+            NodeKind::Match { arms } | NodeKind::Handle { arms } | NodeKind::Events { arms } => arms.get(arm).map(|arm| arm.origin),
+            _ => None,
+        };
+        let function = self.function_of(frame);
+        Self::bound(&mut self.functions, self.env, self.files, function);
+        let text = origin.and_then(|origin| self.functions.get(&function).and_then(|bound| bound.arms.get(&origin))).map_or("_", String::as_str);
+        let loops = loops_of(&self.functions, function, node);
+        let typed = match (event, handles) {
+            (Some(event), Some(handles)) => {
+                let ty = source_of(self.env, function, node, arm).map_or(TyId::ERROR, |(_, ty)| ty);
+                json_of(self.env, function, handles).map(|json| (json.typed(event.value, ty), event.from))
+            }
+            _ => None,
+        };
+        let event = typed.as_ref().map(|(value, from)| Heard { value: value as &dyn WriteValue, from: *from });
+        let node = self.env.names.resolve(node.name);
+        self.writer.event(nanos(at), &Event::Arm { frame, node, loops: &loops, iter, arm: text, event });
     }
 
     /// The values a node bound, by the name of each, and the types of those whose name the frame binds with two types.
@@ -161,16 +193,26 @@ impl<W: io::Write> Observer for TraceObserver<'_, W> {
     }
 
     fn arm(&mut self, at: i64, frame: u64, node: &Node, iter: &[u64], arm: usize) {
-        let origin = match &node.kind {
-            NodeKind::Match { arms } | NodeKind::Handle { arms } => arms.get(arm).map(|arm| arm.origin),
-            _ => None,
-        };
+        self.arm_event(at, frame, node, iter, arm, None, None);
+    }
+
+    fn event_arm(&mut self, at: i64, frame: u64, node: &Node, iter: &[u64], arm: usize, event: Option<EventValue<'_>>, handles: &dyn Describe) {
+        self.arm_event(at, frame, node, iter, arm, event, Some(handles));
+    }
+
+    fn dropped(&mut self, at: i64, frame: u64, node: &Node, iter: &[u64], arm: usize, event: EventValue<'_>, handles: &dyn Describe) {
+        let _ = iter;
         let function = self.function_of(frame);
-        Self::bound(&mut self.functions, self.env, self.files, function);
-        let text = origin.and_then(|origin| self.functions.get(&function).and_then(|bound| bound.arms.get(&origin))).map_or("_", String::as_str);
-        let loops = loops_of(&self.functions, function, node);
+        let Some((source, ty)) = source_of(self.env, function, node, arm) else { return };
+        let Some(json) = json_of(self.env, function, handles) else { return };
+        let typed = json.typed(event.value, ty);
         let node = self.env.names.resolve(node.name);
-        self.writer.event(nanos(at), &Event::Arm { frame, node, loops: &loops, iter, arm: text });
+        let source = self.env.names.resolve(source);
+        self.writer.event(nanos(at), &Event::Dropped { frame, node, source, value: &typed, from: event.from });
+    }
+
+    fn last(&self) -> Option<u64> {
+        self.writer.last()
     }
 
     fn set(&mut self, at: i64, frame: u64, element: ElementId, value: &Value, by: SetBy, handles: &dyn Describe) {
@@ -205,6 +247,27 @@ pub fn status_text(status: Status) -> &'static str {
 fn json_of<'b>(env: Env<'b>, function: FunctionId, handles: &'b dyn Describe) -> Option<Json<'b>> {
     let declared = env.program.functions.get(function.0 as usize).or_else(|| env.program.functions.first())?;
     Some(Json { env, viewer: declared.library, handles })
+}
+
+/// The source of the arm of an `events`, by name, and the type of its events: that of its element, or of the values of its
+/// notifier. None for its `timeout`.
+fn source_of(env: Env<'_>, function: FunctionId, node: &Node, arm: usize) -> Option<(Name, TyId)> {
+    let NodeKind::Events { arms } = &node.kind else { return None };
+    match labcraft_ir::sources(arms).nth(arm).flatten()? {
+        EventSource::Element { element, .. } => {
+            let element = env.program.functions.get(function.0 as usize)?.elements.get(element.0 as usize)?;
+            Some((element.name, element.ty.unwrap_or(TyId::ERROR)))
+        }
+        EventSource::Notifier { input, name, .. } => {
+            let ty = node.inputs.get(input as usize).map_or(TyId::ERROR, |used| used.ty);
+            let element = match env.program.types.get(ty) {
+                labcraft_types::Ty::Notifier(element) => *element,
+                _ => TyId::ERROR,
+            };
+            Some((name, element))
+        }
+        EventSource::Timeout { .. } => None,
+    }
 }
 
 /// The loops around a node, by name, outermost first: none when it is in no loop.
@@ -263,7 +326,7 @@ fn bound_of<'b>(env: Env<'b>, files: &[CheckedFile], function: FunctionId) -> Bo
                 let inner: Rc<[&'b str]> = around.iter().copied().chain(std::iter::once(env.names.resolve(node.name))).collect();
                 pending.push((region.nodes.iter(), inner));
             }
-            NodeKind::Match { arms } | NodeKind::Handle { arms } => {
+            NodeKind::Match { arms } | NodeKind::Handle { arms } | NodeKind::Events { arms } => {
                 // The arms are entered last first, so that the first is walked first.
                 for arm in arms.iter().rev() {
                     pending.push((arm.region.nodes.iter(), Rc::clone(&around)));
@@ -292,8 +355,8 @@ fn arm_texts(file: &CheckedFile, env: Env<'_>, arms: &mut HashMap<Id, String>) {
         for statement in &body.statements {
             let StatementKind::Binding { value, .. } = &statement.kind else { continue };
             match value {
-                Rhs::Match(branching) | Rhs::Handle(branching) => {
-                    for arm in &branching.arms {
+                Rhs::Match(_) | Rhs::Handle(_) | Rhs::Events(_) => {
+                    for arm in value.arms() {
                         let text: Vec<String> =
                             arm.patterns().map(|pattern| labcraft_format::write_pattern(pattern, env.names, PATTERN_TEXT)).collect();
                         arms.insert(arm.id, text.join(", "));

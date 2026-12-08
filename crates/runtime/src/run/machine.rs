@@ -29,6 +29,7 @@ use crate::pool::Work;
 use crate::value::{ErrorData, Handle, Origin, Place, Value};
 
 mod channels;
+mod events;
 mod locks;
 
 pub(super) use locks::{Lock, Locking, Owner, Then};
@@ -419,6 +420,16 @@ pub(super) struct Machine<'p, 'o> {
     stale_timeouts: usize,
     /// What waited when the run ended on a deadlock or an abort.
     waits: Vec<WaitAt>,
+    /// By function: its `events` nodes, found once as the run starts (spec 6.5).
+    events_nodes: Vec<Rc<[&'p Node]>>,
+    /// The queue of each `events` of each call, by its frame and its node.
+    event_queues: HashMap<(FrameId, labcraft_graph::Id), events::EventQueue<'p>>,
+    /// By element, where it lives: the `events` that name it, by their frame, their node and the arm of the element.
+    listeners: HashMap<(FrameId, labcraft_ir::ElementId), Vec<events::Listener>>,
+    /// The `events` that dropped events, as their calls ended.
+    dropped_at: Vec<super::DroppedAt>,
+    /// The notifier that the `notifier.send` that ends now gave a value: the `ran` of its node is what an event of it comes from.
+    sent: Option<usize>,
     /// Which types hold a resource, found once each.
     holds: labcraft_ir::Holds,
     /// The owner that each native call that waits for a lock is given.
@@ -539,6 +550,11 @@ impl<'p, 'o> Machine<'p, 'o> {
             channel_waits: 0,
             stale_timeouts: 0,
             waits: Vec::new(),
+            events_nodes: Vec::new(),
+            event_queues: HashMap::new(),
+            listeners: HashMap::new(),
+            dropped_at: Vec::new(),
+            sent: None,
             holds: labcraft_ir::Holds::default(),
             next_owner: 0,
             opened: Vec::new(),
@@ -601,6 +617,7 @@ impl<'p, 'o> Machine<'p, 'o> {
             return Err(self.halt_at(None, Fault::bug("the inputs of a run, not those of its function")));
         }
         self.indicators = program.functions.iter().map(indicators_of).collect();
+        self.events_nodes = program.functions.iter().map(|function| events::events_nodes(&function.body)).collect();
         let frame = self.new_frame(top, None, None, 1, &inputs, Vec::new()).map_err(|fault| self.halt_at(None, fault))?;
         self.start_store(frame).map_err(|fault| self.halt_at(None, fault))?;
         let number = self.frame(frame).map_or(0, |frame| frame.number);
@@ -1073,6 +1090,7 @@ impl<'p, 'o> Machine<'p, 'o> {
         let open_queues = self.open_queues();
         self.release_channels();
         let waits = std::mem::take(&mut self.waits);
+        let events = std::mem::take(&mut self.dropped_at);
         RunEnd {
             status,
             outputs,
@@ -1087,6 +1105,7 @@ impl<'p, 'o> Machine<'p, 'o> {
             queues_made,
             open_queues,
             waits,
+            events,
             nodes: self.nodes_run,
             held: self.memory.held(),
         }
@@ -1345,6 +1364,7 @@ impl<'p, 'o> Machine<'p, 'o> {
 
     /// A node ended: its outputs are counted and kept for their reads, and the nodes that waited for it count down.
     pub(super) fn finish(&mut self, instance: InstanceId, node: u32, outputs: Vec<Value>, skipped: bool) -> Result<(), Halt> {
+        let sent = self.sent.take();
         if self.stopping {
             return Ok(());
         }
@@ -1376,6 +1396,10 @@ impl<'p, 'o> Machine<'p, 'o> {
             return Err(self.halt(instance, node, Fault::new(FaultCode::Made, message)));
         }
         self.observer.ran(self.now, frame_number, the_node, &iter, Outputs { values: &outputs, skipped }, &Described(&self.natives));
+        if let Some(notifier) = sent {
+            let from = self.observer.last();
+            self.sent_from(notifier, from);
+        }
         // A node of the body of a call, not of a structure inside it, whose function shows outputs.
         if let Some(frame) = self.instance(instance).map(|found| found.frame)
             && let Some(function) = self.frame(frame).map(|found| found.function)
@@ -1810,7 +1834,7 @@ impl<'p, 'o> Machine<'p, 'o> {
             seen: HashMap::new(),
         };
         self.next_frame += 1;
-        Ok(match self.free_frames.pop() {
+        let id = match self.free_frames.pop() {
             Some(id) => {
                 if let Some(slot) = self.frames.get_mut(id) {
                     *slot = Some(frame);
@@ -1821,7 +1845,10 @@ impl<'p, 'o> Machine<'p, 'o> {
                 self.frames.push(Some(frame));
                 self.frames.len() - 1
             }
-        })
+        };
+        // Its `events` keep the events of their sources from now on (spec 6.5).
+        self.listen(id);
+        Ok(id)
     }
 
     pub(super) fn frame(&self, id: FrameId) -> Option<&Frame> {
@@ -1829,6 +1856,7 @@ impl<'p, 'o> Machine<'p, 'o> {
     }
 
     pub(super) fn end_frame(&mut self, id: FrameId) {
+        self.unlisten(id);
         let Some(frame) = self.frames.get_mut(id).and_then(Option::take) else { return };
         for value in frame.panel.iter().flatten() {
             self.memory.release(value);
@@ -1897,7 +1925,7 @@ impl<'p, 'o> Machine<'p, 'o> {
             return Err(Fault::bug("an element that its panel has not"));
         }
         let number = found.number;
-        let read = match (press, &value) {
+        let read: Option<Value> = match (press, &value) {
             (Some(press), Value::Bool(pressed)) => {
                 let was_down = found.down.contains(&element);
                 let (down, read) = press.on_write(was_down, *pressed);
@@ -1910,10 +1938,18 @@ impl<'p, 'o> Machine<'p, 'o> {
             }
             _ => Some(value.clone()),
         };
+        // What a button reads decides its event (spec 6.5).
+        let pressed = matches!(read, Some(Value::Bool(true)));
         if let Some(read) = read {
             self.put_element(frame, element, read, by)?;
         }
         self.observer.set(self.now, number, element, &value, by, &Described(&self.natives));
+        // A setting from outside is an event of each `events` that names the element; a `ui.set` of the program never is.
+        if !matches!(by, SetBy::Program) {
+            let from = self.observer.last();
+            let read = pressed.then_some(Value::Bool(true));
+            self.heard((frame, element), press, (&value, read.as_ref()), from)?;
+        }
         Ok(())
     }
 

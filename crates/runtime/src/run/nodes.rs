@@ -273,6 +273,10 @@ fn run_node<'p>(
             machine.new_instance(&arm.region, args, frame, pos, iter, loops, Parent::Task(task))?;
             Ok(None)
         }
+        NodeKind::Events { .. } => {
+            machine.events_start(instance, index, node, inputs, pos)?;
+            Ok(None)
+        }
     }
 }
 
@@ -355,6 +359,7 @@ fn matches(env: Env<'_>, selector: &Value, pattern: &Pattern) -> Result<Option<V
         },
         Pattern::Ok => selector.as_error().is_none().then(Vec::new),
         Pattern::Wildcard { binds } => Some(if *binds { vec![selector.clone()] } else { Vec::new() }),
+        Pattern::Event(_) => return Err(Fault::bug("the source of an `events` in a `match`")),
     })
 }
 
