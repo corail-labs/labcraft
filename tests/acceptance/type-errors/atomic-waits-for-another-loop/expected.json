@@ -1,0 +1,45 @@
+{
+  "schema": "labcraft-check/1",
+  "status": "error",
+  "summary": {
+    "errors": 1,
+    "warnings": 0
+  },
+  "diagnostics": [
+    {
+      "code": "LC4010",
+      "severity": "error",
+      "file": "meter/hold.lcf",
+      "span": {
+        "start": {
+          "line": 12,
+          "column": 13
+        },
+        "end": {
+          "line": 12,
+          "column": 40
+        }
+      },
+      "function": "hold",
+      "node": {
+        "name": "v",
+        "text": "v, e2 = next_value(values, err: e1)"
+      },
+      "related": [
+        {
+          "file": "meter/next_value.lcf",
+          "span": {
+            "start": {
+              "line": 7,
+              "column": 13
+            },
+            "end": {
+              "line": 7,
+              "column": 58
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

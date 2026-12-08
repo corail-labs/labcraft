@@ -2596,9 +2596,12 @@ not asleep, but waiting in a table, and what frees it makes it ready at the time
 - **The signatures** of `queue.*` and `notifier.*` are those of primitives, generic in `T` (spec 3.5): a type argument
   fixes `T`, and `queue.new` without one takes it from what its line binds, or gives `LC3019`.
 - **`LC4010`** needs to know whether a function can wait: a property of each function written in LabCraft, true when
-  its body holds a waiting primitive or an `events`, or calls a function that can wait, computed over the calls of the
-  library to a fixed point, so that a cycle of calls ends; a call through a reference adds nothing (spec 8.1). The
-  chain of calls of the message is found by walking back what set the property.
+  its body holds a waiting primitive or an `events` (from step 3, which brings the structure), or calls a function that
+  can wait, computed to a fixed point over the calls of every function whose body is resolved, across libraries (those
+  of the folder for `check`, every library a run loads), so that a cycle of calls ends; a call through a reference adds
+  nothing (spec 8.1). The walk goes back over the calls breadth first from the functions that wait, so each function
+  keeps a shortest way to a wait, which gives the chain of the message and the wait of `related` without walking it
+  again (`check/src/declare/body/waits.rs`).
 - **`LC4107`**, the carry trap: in the body of a loop, the values that depend on the current value of a carry
   without going through the value given to its `next`, found by one walk of the dataflow of the body; an `until` among
   them gives the warning, once per carry.

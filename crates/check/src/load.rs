@@ -1531,4 +1531,171 @@ fn f() -> (n: i32) {
         assert_eq!(formatted.unwrap_err(), "a bug of f");
         assert_eq!(other.unwrap_err(), "a panic");
     }
+
+    /// A sub-library `meter` of the folder given, whose `link` is a resource, with these functions, each in its file, and
+    /// `atomic` marking those named: the diagnostics `LC4010` of a check of the folder, and of a check for a run.
+    fn waits_of(atomic: &[&str], functions: &[(&str, &str)]) -> Vec<Diagnostic> {
+        let mut files = vec![file("meter/link.lct", LINK)];
+        files.extend(
+            functions
+                .iter()
+                .map(|(name, text)| file(&format!("meter/{name}.lcf"), format!("labcraft 1\n\nuse notifier\nuse queue\n\n{text}").as_bytes())),
+        );
+        let mut sub = library("meter", files);
+        let marked: Vec<String> = atomic.iter().map(|name| format!("\"{name}\"")).collect();
+        sub.manifest = Some(Ok(format!("resources = [\"link\"]\natomic = [{}]\n", marked.join(", "))));
+        let mut root = library("", vec![file("f.lcf", FUNCTION)]);
+        root.sub_libraries.push(sub);
+        let mut checked = check(root, &Nothing, &mut Interner::new(), &Limits::default());
+        checked.report.finish();
+        checked.report.diagnostics().iter().filter(|diagnostic| diagnostic.code() == Code::Lc4010).cloned().collect()
+    }
+
+    /// An `atomic` function of `meter` that calls `callee` with its queue.
+    fn holding(name: &str, callee: &str) -> String {
+        format!("fn {name}(l: link, q: queue<f64>) -> (l: link, err: error) {{\n    e1 = {callee}(q)\n    l = l\n    err = e1\n}}\n")
+    }
+
+    /// A function that waits on its queue twice, whatever the timeout.
+    const PULL: &str = "fn pull(q: queue<f64>) -> (err: error) {\n    v, e1 = queue.dequeue(q, timeout: 1 s)\n    e2 = queue.enqueue(q, v, err: e1)\n    err = e2\n}\n";
+
+    /// Spec 8.1 (0.7.0): an `atomic` function waits for no other loop, in its body or in a function it calls, at any depth,
+    /// whatever its timeout (`LC4010`): once per wait of its body, at the wait, and once per call of its body that reaches a
+    /// wait, at the call, the wait in `related`.
+    #[test]
+    fn an_atomic_function_waits_for_no_other_loop() {
+        let direct =
+            "fn hold(l: link, q: queue<f64>) -> (l: link, err: error) {\n    v, e1 = queue.dequeue(q, timeout: 1 s)\n    l = l\n    err = e1\n}\n";
+        let said = waits_of(&["hold"], &[("hold", direct)]);
+        assert_eq!(said.len(), 1, "{said:?}");
+        assert!(said[0].file.ends_with("meter/hold.lcf") && said[0].message.starts_with("`hold` is marked `atomic` and waits here"), "{said:?}");
+        assert_eq!(said[0].node.as_ref().and_then(|node| node.name.as_deref()), Some("v"));
+        assert!(said[0].related.is_empty(), "{said:?}");
+        // Through two calls: once, at the call of `hold`, though `pull` waits twice; the chain from `hold` in the message.
+        let said = waits_of(
+            &["hold"],
+            &[("hold", &holding("hold", "step")), ("step", "fn step(q: queue<f64>) -> (err: error) {\n    err = pull(q)\n}\n"), ("pull", PULL)],
+        );
+        assert_eq!(said.len(), 1, "{said:?}");
+        let diagnostic = &said[0];
+        // `e1 = step(q)`: line 7 of its file after the header, the two `use` lines and `fn`, column 10 after four spaces and `e1 = `.
+        assert!(diagnostic.file.ends_with("meter/hold.lcf"), "{diagnostic:?}");
+        assert_eq!(diagnostic.span.map(|span| (span.start.line, span.start.column)), Some((7, 10)), "{diagnostic:?}");
+        assert_eq!((diagnostic.function.as_deref(), diagnostic.node.as_ref().and_then(|node| node.name.as_deref())), (Some("hold"), Some("e1")));
+        assert!(
+            diagnostic.message.contains("`queue.dequeue`") && diagnostic.message.ends_with(": `step` → `pull` → `queue.dequeue`"),
+            "{diagnostic:?}"
+        );
+        // The first wait of `pull`: `v, e1 = queue.dequeue(…)`, line 7, column 13 after four spaces and `v, e1 = `.
+        assert_eq!(diagnostic.related.len(), 1);
+        assert!(diagnostic.related[0].file.ends_with("meter/pull.lcf"), "{diagnostic:?}");
+        assert_eq!(diagnostic.related[0].span.map(|span| (span.start.line, span.start.column)), Some((7, 13)), "{diagnostic:?}");
+        // Two calls that reach a wait, two diagnostics; a function that is not `atomic` and calls `pull` gets none.
+        let twice =
+            "fn hold(l: link, q: queue<f64>) -> (l: link, err: error) {\n    e1 = pull(q)\n    e2 = pull(q, err: e1)\n    l = l\n    err = e2\n}\n";
+        let said = waits_of(&["hold"], &[("hold", twice), ("main", &holding("main", "pull")), ("pull", PULL)]);
+        let lines: Vec<(bool, Option<u32>)> =
+            said.iter().map(|diagnostic| (diagnostic.file.ends_with("meter/hold.lcf"), diagnostic.span.map(|span| span.start.line))).collect();
+        assert_eq!(lines, [(true, Some(7)), (true, Some(8))], "{said:?}");
+        // Not marked `atomic`, it may wait.
+        assert!(waits_of(&[], &[("hold", &holding("hold", "pull")), ("pull", PULL)]).is_empty());
+    }
+
+    /// What does not wait is allowed (spec 8.1): `queue.new`, `queue.close`, `notifier.new`, `notifier.send`, `notifier.latest`;
+    /// and a call through a reference is not followed.
+    #[test]
+    fn what_does_not_wait_is_allowed_in_an_atomic_function() {
+        let calm = "fn hold(l: link, q: queue<f64>) -> (l: link, err: error) {\n    r, e1 = queue.new<f64>(capacity: 4)\n    e2 = queue.close(r, err: e1)\n    n = notifier.new(initial: 1.0)\n    e3 = notifier.send(n, 2.0, err: e2)\n    x = notifier.latest(n)\n    l = l\n    err = e3\n}\n";
+        assert!(waits_of(&["hold"], &[("hold", calm)]).is_empty());
+        let referenced = "fn hold(l: link, q: queue<f64>) -> (l: link, err: error) {\n    e1 = core.call(pull, q)\n    l = l\n    err = e1\n}\n";
+        assert!(waits_of(&["hold"], &[("hold", referenced), ("pull", PULL)]).is_empty());
+    }
+
+    /// A cycle of calls ends (`LC2016` has its own word); a long chain keeps its ends in the message; each `atomic` function is
+    /// said in its own file.
+    #[test]
+    fn the_walk_of_the_calls_is_bounded() {
+        let a = "fn a(q: queue<f64>) -> (err: error) {\n    err = b(q)\n}\n";
+        let b = "fn b(q: queue<f64>) -> (err: error) {\n    e1 = a(q)\n    v, e2 = queue.dequeue(q, timeout: 1 s, err: e1)\n    err = e2\n}\n";
+        let said = waits_of(&["hold"], &[("hold", &holding("hold", "a")), ("a", a), ("b", b)]);
+        assert_eq!(said.len(), 1, "{said:?}");
+        assert!(said[0].message.ends_with(": `a` → `b` → `queue.dequeue`"), "{said:?}");
+        // `c1` → … → `c12`, which waits: 12 functions after `hold`, more than the 6 shown, so the first three and the last two.
+        let mut chain: Vec<(String, String)> = (1..12)
+            .map(|step| (format!("c{step}"), format!("fn c{step}(q: queue<f64>) -> (err: error) {{\n    err = c{}(q)\n}}\n", step + 1)))
+            .collect();
+        chain.push(("c12".to_owned(), PULL.replace("fn pull", "fn c12")));
+        chain.push(("hold".to_owned(), holding("hold", "c1")));
+        let borrowed: Vec<(&str, &str)> = chain.iter().map(|(name, text)| (name.as_str(), text.as_str())).collect();
+        let said = waits_of(&["hold"], &borrowed);
+        assert_eq!(said.len(), 1, "{said:?}");
+        assert!(said[0].message.ends_with(": `c1` → `c2` → `c3` → … → `c11` → `c12` → `queue.dequeue`"), "{said:?}");
+        assert!(said[0].related[0].file.ends_with("meter/c12.lcf"), "{said:?}");
+        // Names of an ordinary length: the 119 characters before the chain leave it 81, and the four of it, joined, take 96;
+        // the function before the one that waits gives way to `…` (71), and the message keeps its 200 characters (190).
+        let names = ["hold_the_instrument", "first_intermediate_step", "second_intermediate_step", "take_the_next_value"];
+        let step = |name: &str, callee: &str| format!("fn {name}(q: queue<f64>) -> (err: error) {{\n    err = {callee}(q)\n}}\n");
+        let (hold, first, second) = (holding(names[0], names[1]), step(names[1], names[2]), step(names[2], names[3]));
+        let last = PULL.replace("fn pull", "fn take_the_next_value");
+        let functions = [(names[0], hold.as_str()), (names[1], first.as_str()), (names[2], second.as_str()), (names[3], last.as_str())];
+        let said = waits_of(&[names[0]], &functions);
+        assert_eq!(said.len(), 1, "{said:?}");
+        let message = &said[0].message;
+        assert!(message.ends_with(": `first_intermediate_step` → … → `take_the_next_value` → `queue.dequeue`"), "{message}");
+        assert_eq!(message.chars().count(), 190, "{message}");
+        let many: Vec<(String, String)> = (0..20).map(|index| (format!("h{index:02}"), holding(&format!("h{index:02}"), "pull"))).collect();
+        let mut functions: Vec<(&str, &str)> = many.iter().map(|(name, text)| (name.as_str(), text.as_str())).collect();
+        functions.push(("pull", PULL));
+        let marked: Vec<&str> = many.iter().map(|(name, _)| name.as_str()).collect();
+        let said = waits_of(&marked, &functions);
+        let files: Vec<&str> = said.iter().map(|diagnostic| diagnostic.file.as_str()).collect();
+        let expected: Vec<String> = (0..20).map(|index| format!("h{index:02}.lcf")).collect();
+        assert_eq!(files.len(), 20, "{said:?}");
+        assert!(files.iter().zip(&expected).all(|(file, name)| file.ends_with(name.as_str())), "{files:?}");
+    }
+
+    /// A dependency's bodies are only read for a run (`docs/cli.md`, 6.1): its wait is said apart, to the run that reaches it.
+    #[test]
+    fn a_wait_in_a_dependency_is_said_to_the_run() {
+        // `queue` is the library of the primitives, which only gives way to a library of its name.
+        let dependency = Answering(|name: &str, _| {
+            if name != "dep" {
+                return Found::NotFound;
+            }
+            let files = vec![
+                file("libs/dep/link.lct", LINK),
+                file("libs/dep/hold.lcf", format!("labcraft 1\n\n{}", holding("hold", "pull")).as_bytes()),
+                file("libs/dep/pull.lcf", format!("labcraft 1\n\nuse queue\n\n{PULL}").as_bytes()),
+            ];
+            Found::Library(LibrarySource { manifest: Some(Ok("resources = [\"link\"]\natomic = [\"hold\"]\n".to_owned())), ..library("dep", files) })
+        });
+        let root = || library("", vec![file("f.lcf", &uses(&["dep"]))]);
+        assert!(!codes(root(), &dependency, &Limits::default()).contains(&"LC4010"));
+        let checked = crate::check_for_run(root(), &dependency, &mut Interner::new(), &Limits::default());
+        // At the call of the `atomic` function of the dependency, said apart: a run that never reaches `hold` goes on.
+        assert_eq!(files_of(&checked.bodies), ["libs/dep/hold.lcf"]);
+        assert!(files_of(&checked.report).is_empty());
+        // An `atomic` function of the folder that calls a function of a dependency that waits: `check` does not read the body,
+        // and a run says it in the file of the folder, where it is fixed.
+        let waiting = Answering(|name: &str, _| {
+            if name != "dep" {
+                return Found::NotFound;
+            }
+            Found::Library(library("dep", vec![file("libs/dep/pull.lcf", format!("labcraft 1\n\nuse queue\n\n{PULL}").as_bytes())]))
+        });
+        let folder = || {
+            let hold = format!("labcraft 1\n\nuse dep\nuse queue\n\n{}", holding("hold", "dep.pull"));
+            let mut root = library("", vec![file("link.lct", LINK), file("hold.lcf", hold.as_bytes())]);
+            root.manifest = Some(Ok("resources = [\"link\"]\natomic = [\"hold\"]\n".to_owned()));
+            root
+        };
+        assert!(!codes(folder(), &waiting, &Limits::default()).contains(&"LC4010"));
+        let checked = crate::check_for_run(folder(), &waiting, &mut Interner::new(), &Limits::default());
+        assert_eq!(files_of(&checked.report), ["hold.lcf"]);
+    }
+
+    /// The files of the `LC4010` of a report.
+    fn files_of(report: &labcraft_types::Report) -> Vec<&str> {
+        report.diagnostics().iter().filter(|diagnostic| diagnostic.code() == Code::Lc4010).map(|diagnostic| diagnostic.file.as_str()).collect()
+    }
 }

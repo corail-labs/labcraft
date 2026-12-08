@@ -240,22 +240,27 @@ pub(crate) fn use_library_of(edit: &mut Edit, ty: &TypeExpr) {
 
 /// A type written as the text writes it (`f64[V]`), read by the grammar; an element parameter's (`element bool`) is none.
 pub(crate) fn read_type(edit: &mut Edit, text: &str) -> Option<TypeExpr> {
-    read_param_type(edit, text).filter(|(_, element)| !element).map(|(ty, _)| ty)
+    read_param_type(edit, text).ok().filter(|(_, element)| !element).map(|(ty, _)| ty)
 }
 
 /// The type of a parameter as the text writes it, read by the grammar, and whether it is an element parameter's
-/// (`element bool`, spec 10.1).
-pub(crate) fn read_param_type(edit: &mut Edit, text: &str) -> Option<(TypeExpr, bool)> {
+/// (`element bool`, spec 10.1). Otherwise the message of the parser, or an empty one when the text is no one type.
+pub(crate) fn read_param_type(edit: &mut Edit, text: &str) -> Result<(TypeExpr, bool), String> {
     let text = text.trim();
     if text.is_empty() || text.contains(['\n', '\r', '{', '}']) {
-        return None;
+        return Err(String::new());
     }
     let wrapped = format!("labcraft 1\n\nfn f(x: {text}) -> () {{\n}}\n");
     let limits = edit.limits().clone();
     let reading = read(wrapped.as_bytes(), &mut edit.names, &limits);
-    let labcraft_graph::Decl::Function(function) = reading.file?.decl else { return None };
-    let [param] = function.signature.params.as_slice() else { return None };
-    (param.default.is_none() && !param.variadic).then(|| (param.ty.clone(), param.element))
+    if let Some(why) = reading.report.diagnostics().first() {
+        return Err(why.message.clone());
+    }
+    let Some(labcraft_graph::Decl::Function(function)) = reading.file.map(|file| file.decl) else { return Err(String::new()) };
+    match function.signature.params.as_slice() {
+        [param] if param.default.is_none() && !param.variadic => Ok((param.ty.clone(), param.element)),
+        _ => Err(String::new()),
+    }
 }
 
 /// An operand that a part reads: a value that `frame` sees, by its name, or a constant. A value that the structure at

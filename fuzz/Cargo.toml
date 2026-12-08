@@ -90,3 +90,10 @@ path = "fuzz_targets/edit.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "channels"
+path = "fuzz_targets/channels.rs"
+test = false
+doc = false
+bench = false

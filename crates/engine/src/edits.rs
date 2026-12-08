@@ -62,6 +62,7 @@ pub const EDITING: &[&str] = &[
     "value.rename",
     "node.set_label",
     "node.set_template",
+    "node.set_types",
     "fragment.paste",
     "structure.surround",
     "structure.add_arm",
@@ -258,6 +259,13 @@ fn texts(params: &Params, name: &str) -> Result<Option<Vec<String>>, CommandErro
     Ok(Some(found))
 }
 
+/// `types` of `node.set_types`: a list of types, each a text; `[]` removes them, and `null` is no list.
+fn types(params: &Params) -> Result<Vec<String>, CommandError> {
+    let invalid = || CommandError::of("params.invalid", "types", "`types` is a list of types, each as the text writes it: `[\"f64[A]\"]`, or `[]`");
+    let given = params.get("types").and_then(|value| value.as_array()).ok_or_else(invalid)?;
+    given.iter().map(|value| value.as_str().map(str::to_owned).ok_or_else(invalid)).collect()
+}
+
 /// Where a command puts what it adds: `inside` a structure, in its `arm` (commands.md 6.7).
 fn within(params: &Params, inside: &str, arm: &str) -> Within {
     Within { inside: params.str(inside).map(str::to_owned), arm: params.str(arm).map(str::to_owned) }
@@ -399,6 +407,7 @@ fn op_of(session: &Session, id: &str, params: &Params) -> Result<(Op, Target), C
             Op::NodeSetLabel { file, line, label: params.text("label")?.to_owned() }
         }
         "node.set_template" => Op::NodeSetTemplate { file, node: params.text("node")?.to_owned(), template: params.text("template")?.to_owned() },
+        "node.set_types" => Op::NodeSetTypes { file, node: params.text("node")?.to_owned(), types: types(params)? },
         "fragment.paste" => Op::FragmentPaste {
             file,
             text: params.text("text")?.to_owned(),
@@ -752,6 +761,8 @@ fn function_of(function: &DeclaredFunction, names: &Interner, library: Option<&s
         library: library.map(str::to_owned),
         inputs: inputs_of(function, names),
         outputs: function.outputs.iter().map(|output| names.resolve(output.name).to_owned()).collect(),
+        // A generic function of the user comes with a later milestone (`LC4006`).
+        generics: 0,
     }
 }
 
@@ -774,6 +785,7 @@ fn type_callable(
                 .map(|(name, _)| Input { name: names.resolve(*name).to_owned(), required: true, variadic: false, named_only: false, element: false })
                 .collect(),
             outputs: vec![type_name.to_owned()],
+            generics: 0,
         }),
         (Ty::Enum(variants), Some(variant)) => {
             let found = variants.iter().find(|candidate| names.resolve(candidate.name) == variant)?;
@@ -789,6 +801,7 @@ fn type_callable(
                     .map(|_| Input { name: String::new(), required: true, variadic: false, named_only: false, element: false })
                     .collect(),
                 outputs: vec![type_name.to_owned()],
+                generics: 0,
             })
         }
         _ => None,
@@ -839,6 +852,7 @@ impl SessionJudge<'_> {
                         })
                         .collect(),
                     outputs: found.outputs.unwrap_or(&[]).iter().map(|output| (*output).to_owned()).collect(),
+                    generics: found.variables.names.len(),
                 })
             }
             None => Lookup::Unknown(self.nearest(call)),

@@ -47,7 +47,8 @@ fn codes() -> BTreeMap<String, (String, bool)> {
 }
 
 /// The cases of scenario 2 are those of its codes; the others are those of scenarios 4 and 5 of 0.6.0, the kinds of the panel
-/// and the element parameters, which has several cases of one code, and of scenario 6 of 0.7.0, a `for` that stops early.
+/// and the element parameters, which has several cases of one code, of scenario 6 of 0.7.0, a `for` that stops early, and of
+/// scenario 7 of 0.7.0, the promise of `atomic`.
 #[test]
 fn each_code_of_scenario_2_has_one_case() {
     let s2: BTreeSet<String> = codes().into_iter().filter(|(_, (_, s2))| *s2).map(|(code, _)| code).collect();
@@ -62,7 +63,9 @@ fn each_code_of_scenario_2_has_one_case() {
     let channels = ["LC3019"].map(str::to_owned);
     // Scenario 6 of 0.7.0: an `until` in a `for parallel`; the carry trap, in a `for` and in a `loop`.
     let loops = ["LC4004", "LC4107", "LC4107"].map(str::to_owned);
-    let mut wanted: Vec<String> = s2.into_iter().chain(panel).chain(elements).chain(channels).chain(loops).collect();
+    // Scenario 7 of 0.7.0: an `atomic` function that reaches a wait for another loop.
+    let atomic = ["LC4010"].map(str::to_owned);
+    let mut wanted: Vec<String> = s2.into_iter().chain(panel).chain(elements).chain(channels).chain(loops).chain(atomic).collect();
     wanted.sort();
     assert_eq!(found, wanted);
 }
@@ -82,6 +85,7 @@ fn the_span_points_at_the_fault() {
         ("an-element-of-another-unit", "current"),
         ("an-element-parameter-in-an-extern", "stop: element bool"),
         ("arms-that-disagree", "yield \"none\""),
+        ("atomic-waits-for-another-loop", "next_value(values, err: e1)"),
         ("carry-trap-in-a-for", "until full"),
         ("carry-trap-in-a-loop", "until done"),
         ("carry-whose-type-changes", "next n"),

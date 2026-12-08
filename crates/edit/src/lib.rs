@@ -49,6 +49,7 @@ mod scope;
 mod select;
 mod signature;
 mod surround;
+mod type_args;
 mod whole;
 mod wire;
 
@@ -271,6 +272,12 @@ pub enum Op {
         file: String,
         node: String,
         template: String,
+    },
+    /// `node.set_types`: the type arguments of a call, each as the text writes it (`f64[A]`); none removes them.
+    NodeSetTypes {
+        file: String,
+        node: String,
+        types: Vec<String>,
     },
     /// `fragment.paste`: `text` holds a function, whose body goes into the frame, its top-left corner at `at`.
     FragmentPaste {
@@ -567,6 +574,7 @@ impl Op {
             | Op::ValueRename { file, .. }
             | Op::NodeSetLabel { file, .. }
             | Op::NodeSetTemplate { file, .. }
+            | Op::NodeSetTypes { file, .. }
             | Op::FragmentPaste { file, .. }
             | Op::StructureSurround { file, .. }
             | Op::StructureAddArm { file, .. }
@@ -668,6 +676,9 @@ pub struct Callable {
     pub inputs: Vec<Input>,
     /// The names of its outputs, in order; a struct or a variant has one, the name of its type.
     pub outputs: Vec<String>,
+    /// How many type arguments a call can write (spec 3.5): the type variables of a generic primitive, `T` of `queue.new<T>`;
+    /// none for a function of the user, a struct or a variant.
+    pub generics: usize,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -963,6 +974,7 @@ pub fn apply(files: &Files, op: &Op, judge: &dyn Judge, limits: &Limits) -> Resu
         Op::ValueRename { value, name, .. } => rename::value(&mut edit, value, name, &mut edited)?,
         Op::NodeSetLabel { line, label, .. } => rename::set_label(&mut edit, *line, label, &mut edited)?,
         Op::NodeSetTemplate { node, template, .. } => rename::set_template(&mut edit, judge, node, template)?,
+        Op::NodeSetTypes { node, types, .. } => type_args::set(&mut edit, judge, node, types, &mut edited)?,
         Op::FragmentPaste { text, at, within, .. } => {
             let body = frame::target(&edit, within, "inside", "arm")?;
             fragment::paste(&mut edit, judge, text, *at, &body, &mut edited)?;

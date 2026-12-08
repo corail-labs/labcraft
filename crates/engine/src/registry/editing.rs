@@ -123,6 +123,25 @@ const PART_ERRORS: &[&str] = &[
     "internal",
 ];
 
+/// `node.set_types`: an input or an output named after a library that a type imports (commands.md 9.2).
+const TYPES_ERRORS: &[&str] = &[
+    "params.unknown",
+    "params.missing",
+    "params.invalid",
+    "path.outside_project",
+    "path.not_found",
+    "path.invalid",
+    "file.unreadable",
+    "file.unwritable",
+    "file.too_large",
+    "file.unparsed",
+    "file.stale",
+    "edit.unknown",
+    "edit.ambiguous",
+    "name.taken",
+    "internal",
+];
+
 /// `structure.add_until`: a value that the `for` makes (a cycle).
 const UNTIL_ERRORS: &[&str] = &[
     "params.unknown",
@@ -571,6 +590,26 @@ pub(super) fn catalog() -> Vec<Command> {
                 &["file", "node", "template"],
             ),
             EDIT_ERRORS,
+            false,
+        ),
+        editing(
+            "node.set_types",
+            "Set Types",
+            "Write the type arguments of a call",
+            "Writes the type arguments of a call (spec 3.5): `queue.new<f64[A]>`, `notifier.new<bool>`, `ui.get<T>`, `array.concat<f64>`. A type of a library adds its `use`, and renames a value named after that library. A node that is no call of a generic function, or more types than it has variables, is `params.invalid`; a type that does not read, `params.invalid` with the message of the parser. What the new type does to the wires, `check` says (`LC3001`, `LC3019`).",
+            object(
+                &[
+                    ("file", string(FILE)),
+                    ("node", string("The call.")),
+                    (
+                        "types",
+                        json!({ "type": "array", "description": "The types, each as the text writes it: `[\"f64[A]\"]`; `[]` removes them.", "items": { "type": "string" } }),
+                    ),
+                    ("expected_revision", revision()),
+                ],
+                &["file", "node", "types"],
+            ),
+            TYPES_ERRORS,
             false,
         ),
         editing(

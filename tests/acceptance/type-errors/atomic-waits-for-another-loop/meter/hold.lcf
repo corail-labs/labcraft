@@ -1,0 +1,16 @@
+labcraft 1
+
+use visa
+
+/// Starts a measurement, then takes the next value of the queue through `next_value`; marked `atomic` in the manifest.
+fn hold(
+    session: visa.Session,
+    values: queue<f64>,
+    err: error = none,
+) -> (session: visa.Session, value: f64, err: error) {
+    s1, e1 = visa.write(session, "INIT", err: err)
+    v, e2 = next_value(values, err: e1)
+    session = s1
+    value = v
+    err = e2
+}

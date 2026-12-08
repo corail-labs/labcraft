@@ -5,7 +5,7 @@
 
 use std::collections::BTreeSet;
 
-use labcraft_graph::{Arg, Constant, Operand, Path};
+use labcraft_graph::{Arg, Constant, Operand, Path, TypeExpr};
 use labcraft_types::Limits;
 
 use crate::model::Edit;
@@ -72,6 +72,36 @@ pub(crate) fn import_constant(
         }
     }
     import(edit, judge, &paths, None, input, edited)
+}
+
+/// Imports the libraries that the type arguments of a call name (`node.set_types`, `node.add` with `queue.new<power.Reading>`),
+/// as `import_operand` does for a constant. `given` is the name that the caller gave to what the command makes, if any.
+pub(crate) fn import_types(
+    edit: &mut Edit,
+    judge: &dyn Judge,
+    types: &[TypeExpr],
+    given: Option<&str>,
+    edited: &mut Edited,
+) -> Result<(), EditError> {
+    let mut paths = BTreeSet::new();
+    let mut work: Vec<&TypeExpr> = types.iter().collect();
+    // A type nests as deep as the grammar let it: walked with a list, not by recursion.
+    while let Some(ty) = work.pop() {
+        match ty {
+            TypeExpr::Named(named) => {
+                push_path(edit, &named.path, &mut paths);
+                work.extend(&named.args);
+            }
+            TypeExpr::Array(array) => work.push(&array.element),
+            TypeExpr::Struct(structure) => work.extend(structure.fields.iter().map(|field| &field.ty)),
+            TypeExpr::Enum(enumeration) => work.extend(enumeration.variants.iter().flat_map(|variant| &variant.payload)),
+            TypeExpr::Fn(function) => {
+                work.extend(function.params.iter().map(|param| &param.ty));
+                work.extend(&function.outputs);
+            }
+        }
+    }
+    import(edit, judge, &paths, given, given, edited)
 }
 
 /// The paths of two names or more that a constant writes (commands.md 9.2), each as the text writes it: the paths that

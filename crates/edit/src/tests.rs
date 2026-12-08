@@ -30,12 +30,19 @@ pub(super) struct Table;
 
 impl Judge for Table {
     fn callable(&self, _: &str, call: &str) -> Lookup {
+        // The type variables of the primitives that the tests of type arguments use (spec A.1, A.5); the others are given
+        // none here, though `core.add` and its kin are generic in `engine`: a test of a function with none uses `g`.
+        let generics = match call {
+            "queue.new" | "array.repeat" => 1,
+            _ => 0,
+        };
         let function = |library: Option<&str>, inputs: Vec<Input>, outputs: &[&str]| {
             Lookup::Found(Callable {
                 kind: Kind::Function,
                 library: library.map(str::to_owned),
                 inputs,
                 outputs: outputs.iter().map(|output| (*output).to_owned()).collect(),
+                generics,
             })
         };
         match call {
@@ -45,6 +52,7 @@ impl Judge for Table {
             "sound.beep" => function(Some("sound"), vec![input("err", false)], &[]),
             "array.repeat" => function(Some("array"), vec![input("item", true), input("count", true), input("err", false)], &["array", "err"]),
             "time.now" => function(Some("time"), Vec::new(), &["timestamp"]),
+            "queue.new" => function(Some("queue"), vec![input("capacity", true), input("err", false)], &["queue", "err"]),
             "string.format" => function(Some("string"), vec![input("template", true), input("values", false)], &["text"]),
             "string.concat" => function(
                 Some("string"),
@@ -65,10 +73,15 @@ impl Judge for Table {
                 library: None,
                 inputs: vec![input("x", true), input("y", true)],
                 outputs: vec!["Point".to_owned()],
+                generics: 0,
             }),
-            "Reading.Value" => {
-                Lookup::Found(Callable { kind: Kind::Variant, library: None, inputs: vec![input("", true)], outputs: vec!["Reading".to_owned()] })
-            }
+            "Reading.Value" => Lookup::Found(Callable {
+                kind: Kind::Variant,
+                library: None,
+                inputs: vec![input("", true)],
+                outputs: vec!["Reading".to_owned()],
+                generics: 0,
+            }),
             _ => Lookup::Unknown(vec!["core.add".to_owned()]),
         }
     }
@@ -91,7 +104,7 @@ impl Judge for Table {
     /// `T` of `a.b` and its variant `V`; `file` holds nothing named here.
     fn library_of_path(&self, _: &str, path: &str, of_a_value: bool) -> Option<String> {
         const KNOWN: &[&str] = &["a", "a.b", "file", "serial", "visa"];
-        const FOUND: &[&str] = &["serial.StopBits.One", "serial.StopBits.Two", "visa.read", "a.b.T.V"];
+        const FOUND: &[&str] = &["serial.StopBits.One", "serial.StopBits.Two", "visa.read", "visa.Session", "a.b.T.V"];
         let names: Vec<&str> = path.split('.').collect();
         let library = (1..names.len())
             .rev()
@@ -108,7 +121,7 @@ pub(super) fn text(rest: &str) -> String {
     format!("labcraft 1\n\n{rest}")
 }
 
-fn run(before: &str, op: Op) -> Result<Edited, EditError> {
+pub(super) fn run(before: &str, op: Op) -> Result<Edited, EditError> {
     let mut files = Files::new();
     files.insert(FILE, before);
     apply(&files, &op, &Table, &Limits::default())

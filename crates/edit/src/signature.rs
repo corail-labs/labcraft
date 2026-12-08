@@ -247,7 +247,7 @@ fn refuse_element_terminal(terminal: &Terminal, default: bool, variadic: bool) -
 /// an element parameter's (`element bool`, spec 10.1).
 fn type_of(edit: &mut Edit, text: &str) -> Result<(TypeExpr, bool), EditError> {
     let (ty, element) = crate::parts::read_param_type(edit, text)
-        .ok_or_else(|| EditError::invalid("type", format!("`{}` is not a type of the language (spec 3.2)", cut(text))))?;
+        .map_err(|_| EditError::invalid("type", format!("`{}` is not a type of the language (spec 3.2)", cut(text))))?;
     crate::parts::use_library_of(edit, &ty);
     Ok((ty, element))
 }
