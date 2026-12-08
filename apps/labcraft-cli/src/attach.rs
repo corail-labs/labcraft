@@ -487,7 +487,9 @@ fn connect_with(entry: &Entry, show: Option<&str>, elsewhere: Option<&Elsewhere>
 /// go through the socket that connected, shared, never a clone of it (#418): on Windows, under load, the relay waited
 /// for ever after `input` closed, 7 times in 960, each time just after the shutdown of a clone made by `try_clone`
 /// failed with `WSAENOTCONN`, so that the window was never told; with the socket shared, 960 times in 960 it ended.
-/// Seen with a trace that is not kept; a clone shut on its own never failed, so the cause is likely, not proven.
+/// Seen with a trace that is not kept; a clone shut on its own never failed, so the cause is likely, not proven. A
+/// clone is also inheritable on Windows, unlike the socket it comes from: a process spawned meanwhile holds the
+/// connection open (#295).
 pub fn relay(stream: TcpStream, mut input: Box<dyn Read + Send>, output: &mut dyn Write) -> std::io::Result<()> {
     let from_window = std::sync::Arc::new(stream);
     let to_window = std::sync::Arc::clone(&from_window);

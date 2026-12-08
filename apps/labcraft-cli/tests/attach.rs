@@ -3,35 +3,79 @@
 //! window that is gone starts it headless; a window that refuses the token stops it. The window here is a stand-in:
 //! the channel of `labcraft_cli::attach`, and the MCP server of `mcp` on a session of its own, which counts the calls
 //! it runs, so that a call is known to have gone through it.
+//!
+//! A stand-in window never clones its socket with `try_clone`, and shares it instead: on Windows the clone is
+//! inheritable, so a process that another test spawns meanwhile holds the connection after the window closed it, as
+//! long as it runs, and resets it as it ends (os error 10054) (#295). Every wait is bounded by [`WAIT`]: a test that
+//! hangs, for a cause not known yet, fails and says what it waited for.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, TcpListener};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
 
 use labcraft_cli::attach;
 use labcraft_engine::{Author, CommandError, Config, Session, Waiter};
 use labcraft_mcp::{Executor, Open, Served};
 use serde_json::{Value, json};
 
-/// Held by each test as long as its folder: the tests of this file run one at a time. In parallel, on Windows, the
-/// connection of the first one is reset as it closes (os error 10054), for a reason not found yet (#295).
-static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+/// The longest wait of a test: far above what each wait takes, even on a loaded machine; it only turns a hang into a
+/// failure that says what it waited for (#295).
+const WAIT: Duration = Duration::from_secs(60);
 
-/// A folder of its own for a test, empty, outside the repository; and the turn of the test.
-struct Scratch(PathBuf, #[expect(dead_code, reason = "held for its drop")] MutexGuard<'static, ()>);
+/// What `thread` gave, or its panic again, once it ended within [`WAIT`]; else `give_up` runs, and the test fails
+/// naming `what` it waited for.
+#[expect(clippy::disallowed_methods, reason = "the command line is never built for WASM; its tests run natively")]
+fn joined<T>(thread: JoinHandle<T>, what: impl Fn() -> String, give_up: impl FnOnce()) -> T {
+    let deadline = Instant::now() + WAIT;
+    while !thread.is_finished() {
+        if Instant::now() >= deadline {
+            give_up();
+            panic!("waited more than {} s for {}", WAIT.as_secs(), what());
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    match thread.join() {
+        Ok(value) => value,
+        // A thread that failed gives up too, so that no child it talked to is left running.
+        Err(panic) => {
+            give_up();
+            std::panic::resume_unwind(panic)
+        }
+    }
+}
+
+/// How `child` ended, within [`WAIT`]; else it is killed, and the test fails naming `what` it waited for.
+#[expect(clippy::disallowed_methods, reason = "the command line is never built for WASM; its tests run natively")]
+fn ended(child: &mut Child, what: &str) -> ExitStatus {
+    let deadline = Instant::now() + WAIT;
+    loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            return status;
+        }
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            panic!("waited more than {} s for {what}", WAIT.as_secs());
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// A folder of its own for a test, empty, outside the repository.
+struct Scratch(PathBuf);
 
 impl Scratch {
     fn new(name: &str) -> Scratch {
-        let turn = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
         let path = std::env::temp_dir().join(format!("labcraft-attach-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&path);
         std::fs::create_dir_all(path.join("project")).unwrap();
         std::fs::create_dir_all(path.join("channel")).unwrap();
-        Scratch(path.canonicalize().unwrap(), turn)
+        Scratch(path.canonicalize().unwrap())
     }
 
     fn project(&self) -> PathBuf {
@@ -97,7 +141,6 @@ fn window(channel: &Path, root: &Path) -> (attach::Published, Arc<AtomicUsize>, 
             let session = session(&root);
             let served = Served::of(&session, true);
             let mut executor = Counted { session, calls: counted };
-            let output = stream.try_clone().unwrap();
             let options = labcraft_mcp::Options {
                 viewer: true,
                 version: "window".to_owned(),
@@ -106,7 +149,7 @@ fn window(channel: &Path, root: &Path) -> (attach::Published, Arc<AtomicUsize>, 
                 first_result: None,
                 window_tools: None,
             };
-            labcraft_mcp::serve_with(&mut executor, &served, &Open, &mut BufReader::new(stream), Box::new(output), &options);
+            labcraft_mcp::serve_with(&mut executor, &served, &Open, &mut BufReader::new(&stream), Box::new(&stream), &options);
         })
         .unwrap();
     (published, calls, thread)
@@ -132,25 +175,48 @@ fn mcp_with(project: &Path, channel: &Path, args: &[&str], lines: &[Value]) -> (
         .unwrap();
     let mut stdin = child.stdin.take().unwrap();
     let mut stdout = BufReader::new(child.stdout.take().unwrap());
-    let mut messages = Vec::new();
-    // Each answer before the next request: the server drops what waits when stdin closes.
-    for line in lines {
-        // A server that stopped reads nothing.
-        if writeln!(stdin, "{line}").and_then(|()| stdin.flush()).is_err() {
-            break;
-        }
-        let mut answer = String::new();
-        if stdout.read_line(&mut answer).unwrap() == 0 {
-            break;
-        }
-        messages.push(serde_json::from_str::<Value>(&answer).unwrap());
-    }
-    drop(stdin);
-    let mut rest = String::new();
-    std::io::Read::read_to_string(&mut stdout, &mut rest).unwrap();
-    assert!(rest.is_empty(), "nothing after the last answer: {rest}");
-    let output = child.wait_with_output().unwrap();
-    (output.status.code(), messages, String::from_utf8_lossy(&output.stderr).into_owned())
+    let mut stderr = child.stderr.take().unwrap();
+    let errors = std::thread::spawn(move || {
+        let mut text = String::new();
+        let _ = stderr.read_to_string(&mut text);
+        text
+    });
+    // What the exchange waits for, should it wait too long.
+    let waiting = Arc::new(Mutex::new(String::new()));
+    let lines = lines.to_vec();
+    let exchange = {
+        let waiting = waiting.clone();
+        let wait_for = move |what: String| *waiting.lock().unwrap_or_else(PoisonError::into_inner) = what;
+        std::thread::spawn(move || {
+            let mut messages = Vec::new();
+            // Each answer before the next request: the server drops what waits when stdin closes.
+            for (at, line) in lines.iter().enumerate() {
+                // A server that stopped reads nothing.
+                if writeln!(stdin, "{line}").and_then(|()| stdin.flush()).is_err() {
+                    break;
+                }
+                wait_for(format!("the answer to line {} on stdout: {line}", at + 1));
+                let mut answer = String::new();
+                if stdout.read_line(&mut answer).unwrap() == 0 {
+                    break;
+                }
+                messages.push(serde_json::from_str::<Value>(&answer).unwrap());
+            }
+            drop(stdin);
+            wait_for("the end of stdout, once stdin closed".to_owned());
+            let mut rest = String::new();
+            stdout.read_to_string(&mut rest).unwrap();
+            assert!(rest.is_empty(), "nothing after the last answer: {rest}");
+            messages
+        })
+    };
+    let what = || format!("`labcraft-cli mcp`: {}", waiting.lock().unwrap_or_else(PoisonError::into_inner));
+    let messages = joined(exchange, what, || {
+        let _ = child.kill();
+    });
+    let status = ended(&mut child, "`labcraft-cli mcp` to end, once stdout closed");
+    let errors = joined(errors, || "the end of the stderr of `labcraft-cli mcp`".to_owned(), || ());
+    (status.code(), messages, errors)
 }
 
 fn initialize() -> Value {
@@ -172,7 +238,7 @@ fn mcp_attaches_to_the_window_of_its_project_and_relays_both_ways() {
     ];
     let (code, messages, stderr) = mcp(&scratch.project(), &scratch.channel(), &lines);
     assert_eq!(code, Some(0), "{stderr}");
-    window.join().unwrap();
+    joined(window, || "the window to end".to_owned(), || ());
     // The server that answered is the window's: its version, and the calls it ran.
     assert_eq!(messages[0]["result"]["serverInfo"]["version"], "window", "{messages:?}");
     assert_eq!(calls.load(Ordering::SeqCst), 2);
@@ -188,7 +254,7 @@ fn rights_given_to_a_server_that_attaches_are_not_used_and_it_says_so() {
     let (published, _, window) = window(&scratch.channel(), &scratch.project());
     let (code, messages, stderr) = mcp_with(&scratch.project(), &scratch.channel(), &["--allow-hardware", "tcp:10.0.0.5:502"], &[initialize()]);
     assert_eq!(code, Some(0), "{stderr}");
-    window.join().unwrap();
+    joined(window, || "the window to end".to_owned(), || ());
     assert_eq!(messages[0]["result"]["serverInfo"]["version"], "window", "{messages:?}");
     assert!(stderr.contains("--allow-hardware and --allow-path are not used"), "{stderr}");
     drop(published);
@@ -257,8 +323,8 @@ fn a_window_older_than_the_question_is_closed_before_any_mcp() {
     // The window of version 1 before the question: its proofs, then `ok` alone, and MCP.
     let older = std::thread::spawn(move || {
         let (stream, _) = listener.accept().unwrap();
-        let mut writer = stream.try_clone().unwrap();
-        let mut reader = BufReader::new(stream);
+        let mut writer = &stream;
+        let mut reader = BufReader::new(&stream);
         let mut line = String::new();
         reader.read_line(&mut line).unwrap();
         let hello: Value = serde_json::from_str(&line).unwrap();
@@ -269,12 +335,12 @@ fn a_window_older_than_the_question_is_closed_before_any_mcp() {
         reader.read_line(&mut line).unwrap();
         writeln!(writer, "{}", json!({ "ok": true })).unwrap();
         let mut heard = String::new();
-        let _ = std::io::Read::read_to_string(&mut reader, &mut heard);
+        let _ = reader.read_to_string(&mut heard);
         (hello, heard)
     });
     let lines = [initialize(), call(2, "file_read", json!({ "path": "f.lcf" }))];
     let (code, messages, stderr) = mcp(&scratch.project(), &scratch.channel(), &lines);
-    let (hello, heard) = older.join().unwrap();
+    let (hello, heard) = joined(older, || "the older window to end".to_owned(), || ());
     assert_eq!(code, Some(0), "{stderr}");
     // The hello names the client and the folder it started in.
     assert_eq!(hello["elsewhere"]["client"], "tester", "{hello}");
@@ -300,7 +366,7 @@ fn a_window_that_refuses_the_token_stops_the_server() {
     entry.token = "0".repeat(64);
     std::fs::write(&path, serde_json::to_string(&entry).unwrap()).unwrap();
     let (code, messages, stderr) = mcp(&scratch.project(), &scratch.channel(), &[initialize()]);
-    window.join().unwrap();
+    joined(window, || "the window to end".to_owned(), || ());
     assert_eq!(code, Some(2), "{stderr}");
     assert!(messages.is_empty());
     assert!(stderr.contains("does not hold the token of the window"), "{stderr}");
@@ -319,14 +385,14 @@ fn a_process_that_does_not_hold_the_token_gets_nothing() {
     let token = published.token().to_owned();
     let impostor = std::thread::spawn(move || {
         let (stream, _) = listener.accept().unwrap();
-        let mut writer = stream.try_clone().unwrap();
+        let mut writer = &stream;
         writeln!(writer, "{}", json!({ "ok": true, "proof": "0".repeat(64), "nonce": "1".repeat(64) })).unwrap();
         let mut heard = String::new();
-        let _ = std::io::Read::read_to_string(&mut BufReader::new(stream), &mut heard);
+        let _ = (&stream).read_to_string(&mut heard);
         heard
     });
     let (code, messages, stderr) = mcp(&scratch.project(), &scratch.channel(), &[initialize()]);
-    let heard = impostor.join().unwrap();
+    let heard = joined(impostor, || "the impostor to end".to_owned(), || ());
     assert_eq!(code, Some(2), "{stderr}");
     assert!(messages.is_empty());
     assert!(stderr.contains("does not hold the token of the window"), "{stderr}");
@@ -355,7 +421,7 @@ fn mcp_ends_when_the_window_closes() {
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    window.join().unwrap();
+    joined(window, || "the window to end".to_owned(), || ());
     // Stdin stays open: the process ends by itself.
     let _stdin = child.stdin.take();
     let mut ended = None;
