@@ -443,8 +443,8 @@ fn add_values(body: &Body, values: &mut HashSet<(Name, bool)>) {
             }
         }
         match value {
-            Rhs::Match(branching) | Rhs::Handle(branching) => {
-                for arm in &branching.arms {
+            Rhs::Match(_) | Rhs::Handle(_) | Rhs::Events(_) => {
+                for arm in value.arms() {
                     for pattern in arm.patterns() {
                         values.extend(pattern.bindings().iter().map(|binding| (binding.name, false)));
                     }
@@ -513,8 +513,8 @@ fn add_node(statement: &Statement, outputs: &HashSet<Name>, nodes: &mut HashSet<
         }
     }
     match value {
-        Some(Rhs::Match(branching) | Rhs::Handle(branching)) => {
-            for arm in &branching.arms {
+        Some(value @ (Rhs::Match(_) | Rhs::Handle(_) | Rhs::Events(_))) => {
+            for arm in value.arms() {
                 add_nodes(&arm.body, outputs, nodes);
             }
         }

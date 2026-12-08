@@ -15,10 +15,10 @@
 
 use labcraft_graph::{
     Anchor, Arg, Arm, ArrayType, Attached, BandPlace, Binding, BlockPlace, BlockSide, Body, Branching, CONTAINER_WORDS, Call, Carry, Clause,
-    ClauseKind, ColourRole, Comment, CommentKind, Constant, Coordinate, Corner, Decl, EnumType, Exponent, Extern, Field, FieldInit, File, FnArg,
-    FnType, For, ForIn, Function, Gather, Generic, Icon, IconItem, IconShape, Id, IntBound, Label, Layout, LayoutItem, LayoutKind, Loop, NamedType,
-    NodeRef, Numeral, NumeralKind, Offset, Operand, OrderRef, Outline, OutlineItem, OutlineKind, Output, Panel, PanelDirection, PanelItem, Param,
-    Path, Pattern, Point, Rhs, Signature, Signed, SourceMap, Statement, StatementKind, StructLit, StructType, Target, Terminal, TerminalRef,
+    ClauseKind, ColourRole, Comment, CommentKind, Constant, Coordinate, Corner, Decl, EnumType, Events, Exponent, Extern, Field, FieldInit, File,
+    FnArg, FnType, For, ForIn, Function, Gather, Generic, Icon, IconItem, IconShape, Id, IntBound, Label, Layout, LayoutItem, LayoutKind, Loop,
+    NamedType, NodeRef, Numeral, NumeralKind, Offset, Operand, OrderRef, Outline, OutlineItem, OutlineKind, Output, Panel, PanelDirection, PanelItem,
+    Param, Path, Pattern, Point, Rhs, Signature, Signed, SourceMap, Statement, StatementKind, StructLit, StructType, Target, Terminal, TerminalRef,
     Terminals, TerminalsItem, TerminalsKind, TypeDecl, TypeExpr, UnitExpr, UnitOp, UnitTerm, Use, VariantDecl, View, Yield,
 };
 use labcraft_types::{Code, Diagnostic, Fix, Interner, Limits, Name, Position, Report, Span};
@@ -40,6 +40,14 @@ enum Place {
     Arm,
     For,
     Loop,
+}
+
+/// The structure whose arms are read: what their patterns are.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ArmsOf {
+    Match,
+    Handle,
+    Events,
 }
 
 /// The items of a split list, which carry their comments.
@@ -1284,7 +1292,7 @@ impl<'a> Parser<'a, '_> {
                 self.refuse_as_target(keyword, token.span)?;
                 self.reserved_statement(keyword, token.span, place, label.is_some(), until_seen)?
             }
-            T::Keyword(keyword @ (K::Match | K::Handle | K::For | K::Loop)) => {
+            T::Keyword(keyword @ (K::Match | K::Handle | K::For | K::Loop | K::Events)) => {
                 self.bump();
                 self.refuse_as_target(keyword, token.span)?;
                 let word = keyword.as_str();
@@ -1419,6 +1427,7 @@ impl<'a> Parser<'a, '_> {
         match self.peek_kind()? {
             Some(T::Keyword(K::Match)) => Ok(Rhs::Match(Box::new(self.branching(false, before)?))),
             Some(T::Keyword(K::Handle)) => Ok(Rhs::Handle(Box::new(self.branching(true, before)?))),
+            Some(T::Keyword(K::Events)) => Ok(Rhs::Events(Box::new(self.events_expr(before)?))),
             Some(T::Keyword(K::For)) => Ok(Rhs::For(Box::new(self.for_expr(before)?))),
             Some(T::Keyword(K::Loop)) => Ok(Rhs::Loop(Box::new(self.loop_expr(before)?))),
             Some(T::Name(_)) => {
@@ -1489,6 +1498,27 @@ impl<'a> Parser<'a, '_> {
         self.free += 1;
         let selector = self.operand()?;
         let open = self.open_structure(before)?;
+        let (arms, end) = self.arms(if handle { ArmsOf::Handle } else { ArmsOf::Match })?;
+        self.leave();
+        let id = self.place(start);
+        Ok(Branching { id, selector, open, arms, end })
+    }
+
+    /// An `events` (spec 6.5, 0.7.0): `events {`, its header without a selector.
+    fn events_expr(&mut self, before: &mut Vec<Comment>) -> Parse<Events> {
+        let start = self.start()?;
+        self.enter()?;
+        self.bump();
+        self.free += 1;
+        let open = self.open_structure(before)?;
+        let (arms, end) = self.arms(ArmsOf::Events)?;
+        self.leave();
+        let id = self.place(start);
+        Ok(Events { id, open, arms, end })
+    }
+
+    /// The arms of a structure, after its `{`, to its `}` and the comments before it.
+    fn arms(&mut self, of: ArmsOf) -> Parse<(Vec<Arm>, Vec<Comment>)> {
         let mut arms = Vec::new();
         loop {
             self.skip_lines(false)?;
@@ -1497,21 +1527,23 @@ impl<'a> Parser<'a, '_> {
                 None => return Err(self.unexpected("an arm or `}`")),
                 _ => {}
             }
-            arms.push(self.arm(handle)?);
+            arms.push(self.arm(of)?);
             self.end_line("an arm")?;
         }
         let end = self.take_pending();
         self.bump();
-        self.leave();
-        let id = self.place(start);
-        Ok(Branching { id, selector, open, arms, end })
+        Ok((arms, end))
     }
 
-    fn arm(&mut self, handle: bool) -> Parse<Arm> {
+    fn arm(&mut self, of: ArmsOf) -> Parse<Arm> {
         let mut before = self.begin_item();
         let start = self.start()?;
-        let pattern = if handle { self.handle_pattern()? } else { self.match_pattern()? };
-        let others = if handle { Vec::new() } else { self.other_patterns(&pattern, start)? };
+        let pattern = match of {
+            ArmsOf::Match => self.match_pattern()?,
+            ArmsOf::Handle => self.handle_pattern()?,
+            ArmsOf::Events => self.events_source()?,
+        };
+        let others = if of == ArmsOf::Match { self.other_patterns(&pattern, start)? } else { Vec::new() };
         self.expect(T::FatArrow, "`=>`")?;
         before.append(&mut self.take_pending());
         match self.raw()?.map(|token| token.kind) {
@@ -1719,6 +1751,24 @@ impl<'a> Parser<'a, '_> {
             }
             _ => Err(self.unexpected_name("a pattern of a `handle`: `ok`, a category, `code` or `_`")),
         }
+    }
+
+    /// The source of an arm of `events` (14.5): `timeout D`, where `timeout` is a contextual word followed by a value; or an
+    /// element or a notifier, one name, with the name of its value in parentheses. `timeout => …` and `timeout(x) => …` name a
+    /// source called `timeout`.
+    fn events_source(&mut self) -> Parse<Pattern> {
+        let start = self.start()?;
+        let Some(T::Name(name)) = self.peek_kind()? else {
+            return Err(self.unexpected_name("the source of an arm of `events`: an element, a notifier or `timeout`"));
+        };
+        self.bump();
+        if self.resolve(name) == "timeout" && self.at_operand()? {
+            let duration = self.operand()?;
+            return Ok(Pattern::Timeout { id: self.place(start), duration });
+        }
+        let source = Path { id: self.place(start), first: name, rest: Box::default() };
+        let binding = self.optional_binding()?;
+        Ok(Pattern::Source { id: self.place(start), source, binding })
     }
 
     /// `IDENT { "." IDENT } [ "." "*" ]`

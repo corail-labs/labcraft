@@ -825,6 +825,7 @@ impl<'a> Writer<'a> {
                 Rhs::Operand(operand) => self.operand(operand),
                 Rhs::Match(branching) => self.selector("match ", &branching.selector),
                 Rhs::Handle(branching) => self.selector("handle ", &branching.selector),
+                Rhs::Events(_) => self.push("events {"),
                 Rhs::For(structure) => {
                     self.for_keyword(structure);
                     self.flat_clauses(&structure.clauses, &[]);
@@ -853,6 +854,10 @@ impl<'a> Writer<'a> {
             Rhs::Operand(operand) => self.operand(operand),
             Rhs::Match(branching) => self.branching("match ", branching, depth),
             Rhs::Handle(branching) => self.branching("handle ", branching, depth),
+            Rhs::Events(events) => {
+                self.push("events {");
+                self.arms(events.open.as_ref(), &events.arms, &events.end, depth);
+            }
             Rhs::For(structure) => {
                 self.for_keyword(structure);
                 self.clauses_and_block(&structure.clauses, &structure.clauses_end, structure.open.as_ref(), &structure.body, depth);
@@ -926,13 +931,17 @@ impl<'a> Writer<'a> {
     }
 
     fn branching(&mut self, keyword: &str, branching: &Branching, depth: usize) {
-        // Never on one line, even empty (5.2).
         self.selector(keyword, &branching.selector);
-        self.end_line(branching.open.as_ref());
-        for arm in &branching.arms {
+        self.arms(branching.open.as_ref(), &branching.arms, &branching.end, depth);
+    }
+
+    /// After the `{` of a `match`, a `handle` or an `events`: never on one line, even empty (5.2).
+    fn arms(&mut self, open: Option<&Comment>, arms: &[Arm], end: &[Comment], depth: usize) {
+        self.end_line(open);
+        for arm in arms {
             self.arm(arm, depth + 1);
         }
-        self.comment_lines(&branching.end, depth + 1);
+        self.comment_lines(end, depth + 1);
         self.indent(depth);
         self.push("}");
     }
@@ -1016,6 +1025,14 @@ impl<'a> Writer<'a> {
                     self.push(" ");
                 }
                 self.binding(binding.as_ref());
+            }
+            Pattern::Source { source, binding, .. } => {
+                self.path(source);
+                self.binding(binding.as_ref());
+            }
+            Pattern::Timeout { duration, .. } => {
+                self.push("timeout ");
+                self.operand(duration);
             }
         }
     }
