@@ -149,6 +149,10 @@ are the nodes that a `layout` section does not place (spec 11).
   way, as out of the way of a placed node, and in a `match` or a `handle` unfolded, the arm that grows keeps its
   origin while the arms above it and the header, with the selector, move up, as far apart as arms are (decision of the
   owner, 2026-11-23).
+  The order of the nodes of a column is chosen without counting what rises above a structure (what its frame grows
+  upward), and so is the corner of the frame; the column is then stacked in that order, what rises counted. So the
+  terminals of a loop or of an arm, each at the height of the node it meets, can stand above the origin of its frame
+  (decision of the owner, 2026-12-08).
   Without a `frame … size` entry, the body of a structure is as high as a whole number of gaps between wires (8 by
   default), then up to the grid, so that a wire that goes over the structure rises with it when a node
   inside moves, and the frame stays where it was (decision of the owner,
@@ -220,9 +224,9 @@ are the nodes that a `layout` section does not place (spec 11).
   height of the grid that no other wire of the channel enters, leaves or crosses within 8 (a track over it included),
   above the main chain, the nearest the middle of their vertical, then their own vertical. The main error chain runs straight on its axis past the columns that hold nothing there
   (2.1). A wire leaves a terminal of a frame past its name, and reaches one before its name; an order wire from a
-  label starts right after the label, at its middle; a terminal on the top edge (`after:` of a compact block) is
+  label starts right after the label, at its middle; a terminal on the top side (`after:` of a compact block) is
   reached from 8 above what is above the node, and the label of that block starts right of it; a terminal on the
-  bottom edge is reached from below, on a lane of its own under the block and its pills, 8 apart from the others,
+  bottom side is reached from below, on a lane of its own under the block and its pills, 8 apart from the others,
   above the label that goes under them (#254). A junction point is a
   disc of radius 3. A trunk is drawn once: each branch from where it leaves the others.
 - **The margins of a `match` or a `handle`** *(proposed)*. A value that enters by a notch of the frame goes on to the
