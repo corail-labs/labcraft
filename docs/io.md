@@ -165,6 +165,9 @@ consent covers it (decision of the owner, 2026-11-19):
 `file` (libs/file) reads and writes real files in every mode, under `--sim` too: a simulation file describes devices,
 not a file system (decision of the owner, 2026-11-19).
 
+- **`file` acts on the disk, under the root of the project**, never on a workspace that a host holds in memory; a host
+  without a file system (the browser) gives `io.unsupported`, code 0, to every call (decision of the owner,
+  2026-12-09).
 - **A relative path** is resolved against the project: the folder given to `run`, the root of the MCP server, the
   project of the window. `/` separates folders on every system, and `\` too on Windows.
 - **Inside the project, a run of an agent needs no consent**, except under a hidden name (decision of the owner,
