@@ -1,8 +1,8 @@
 //! `cargo xtask libs`: no crate of `crates/` depends on `libs/`, nor on a native crate of `examples/`; only the apps and the
 //! harness link the libraries shipped with LabCraft and those of the examples (`docs/roadmap.md`, architecture 7). The
 //! boundary that packages will use is tried from M0. One exception, read here: `crates/check/src/primitive_blocks.rs` embeds
-//! the files of `libs/core`, `libs/string` and `libs/errors`, the blocks of the primitives (spec A.1, A.2), which no
-//! library holds; no other source file of `crates/` embeds a file of `libs/` or `examples/`.
+//! the files of `libs/core`, `libs/string`, `libs/errors`, `libs/queue` and `libs/notifier`, the blocks of the primitives
+//! (spec A.1, A.2, A.5), which no library holds; no other source file of `crates/` embeds a file of `libs/` or `examples/`.
 
 use std::path::{Path, PathBuf};
 
@@ -52,7 +52,7 @@ const PRIMITIVE_BLOCKS: &str = "crates/check/src/primitive_blocks.rs";
 
 /// The folders of `libs/` that hold the blocks of the primitives (spec A.1, A.2): those that `FILES` of
 /// `labcraft_check::primitive_blocks` names, which xtask does not depend on.
-const PRIMITIVE_FOLDERS: &[&str] = &["core", "string", "errors"];
+const PRIMITIVE_FOLDERS: &[&str] = &["core", "string", "errors", "queue", "notifier"];
 
 /// The embeddings (`include!`, `include_str!`, `include_bytes!`) of a file of `libs/` or `examples/` by a source file of
 /// `crates/`: `files` gives each file by its path from the root, with its text. The path is the text from the macro to

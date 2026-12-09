@@ -34,6 +34,10 @@ pub enum Base {
     Enum,
     Struct,
     Session,
+    /// A queue (spec 8.3): a channel between loops, drawn apart from the data and from the resources (notation 4.1).
+    Queue,
+    /// A notifier (spec 8.3), a channel too.
+    Notifier,
     Error,
     Function,
     /// A type that an error left unknown, or a type variable.
@@ -77,8 +81,10 @@ pub fn family(types: &TypeTable, libraries: &[DeclaredLibrary], ty: TyId, holds:
             Ty::Struct(_) | Ty::Enum(_) if holds_resource(types, libraries, current, holds) => Base::Session,
             Ty::Struct(_) | Ty::Waveform(_) => Base::Struct,
             Ty::Enum(_) => Base::Enum,
-            // A channel is drawn as a resource until it has its own family (`docs/architecture.md` 14.4, step 4a).
-            Ty::Queue(_) | Ty::Notifier(_) | Ty::Ref(_) => Base::Session,
+            // A queue or a notifier is a channel, not a resource (spec 8.3, `docs/architecture.md` 14.4).
+            Ty::Queue(_) => Base::Queue,
+            Ty::Notifier(_) => Base::Notifier,
+            Ty::Ref(_) => Base::Session,
             Ty::Function { .. } => Base::Function,
             Ty::Named { library, name } => {
                 let declared = library_named(libraries, *library).and_then(|library| library.types.get(name));
@@ -791,6 +797,24 @@ mod tests {
         assert_eq!(family(&types, &[], plain, &Holds::default()).base, Base::Struct);
         let held = tree(&mut types, Ty::Ref(TyId::ERROR));
         assert!(holds_resource(&types, &[], held, &Holds::default()));
+    }
+
+    /// A queue and a notifier are channels, each its own family, not resources (spec 8.3, notation 4.1); an array of
+    /// queues is the family of its element with its dimension, and a struct that holds a queue is a struct.
+    #[test]
+    fn a_queue_and_a_notifier_are_channels() {
+        let mut names = Interner::new();
+        let a = names.intern("a");
+        let mut types = TypeTable::new(256);
+        let queue = types.intern(Ty::Queue(TyId::ERROR)).unwrap();
+        let notifier = types.intern(Ty::Notifier(TyId::ERROR)).unwrap();
+        let queues = types.intern(Ty::Array { element: queue, dimensions: 1 }).unwrap();
+        let held = types.intern(Ty::Struct(vec![(a, queue)])).unwrap();
+        let holds = Holds::default();
+        assert_eq!(family(&types, &[], queue, &holds), Family { base: Base::Queue, dimensions: 0 });
+        assert_eq!(family(&types, &[], notifier, &holds), Family { base: Base::Notifier, dimensions: 0 });
+        assert_eq!(family(&types, &[], queues, &holds), Family { base: Base::Queue, dimensions: 1 });
+        assert_eq!(family(&types, &[], held, &holds).base, Base::Struct);
     }
 
     /// A struct that holds a resource 100 levels down and also in a field of its own is a resource, whichever field comes

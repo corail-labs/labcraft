@@ -144,6 +144,9 @@ numbers! {
     width_error: "wire"."width_error" = 400, Length, 400..=1600, "4.1", "A wire of an error, a tape with its chevrons cut into it.";
     width_order: "wire"."width_order" = 100, Length, 50..=400, "4.1", "A wire of order (`after:`).";
     width_function: "wire"."width_function" = 150, Length, 50..=600, "4.1", "A wire of a reference to a function.";
+    width_queue: "wire"."width_queue" = 500, Length, 400..=1600, "4.1", "A wire of a queue, a pipe with a bead in its core every `bead_step`.";
+    bead_step: "wire"."bead_step" = 800, Length, 400..=9600, "4.1", "Between two beads in the core of a queue wire.";
+    width_notifier: "wire"."width_notifier" = 150, Length, 50..=600, "4.1", "A wire of a notifier, dashed.";
 
     mark_line: "marks"."line_pitch" = 2000, Length, 1000..=8000, "4.2", "Between the lines of a function that is not drawn.";
     mark_around: "marks"."around" = 300, Length, 0..=1200, "4.2", "Between a node marked and its mark.";
@@ -204,6 +207,14 @@ pub fn scope<R>(style: &Arc<Style>, work: impl FnOnce() -> R) -> R {
 /// The values in force on this thread.
 pub fn current() -> Arc<Style> {
     CURRENT.with_borrow(Arc::clone)
+}
+
+impl Style {
+    /// The colour of a token in this style, light or dark; `None` for a token that [`TOKENS`] does not name.
+    pub fn color(&self, token: &str, dark: bool) -> Option<Rgb> {
+        let index = TOKENS.iter().position(|value| value.name == token)?;
+        self.colors.get(index).map(|(light, night)| if dark { *night } else { *light })
+    }
 }
 
 /// The colour of a token in force, light or dark; `None` for a token that [`TOKENS`] does not name.
@@ -409,10 +420,7 @@ pub fn file_of(style: &Style) -> String {
 
 /// What a style breaks of notation 8: each pair of tokens below its contrast, in either theme.
 pub fn contrast_problems(style: &Style) -> Vec<String> {
-    let get = |name: &str, dark: bool| {
-        let index = TOKENS.iter().position(|token| token.name == name)?;
-        style.colors.get(index).map(|(light, night)| if dark { *night } else { *light })
-    };
+    let get = |name: &str, dark: bool| style.color(name, dark);
     let mut problems = Vec::new();
     for dark in [false, true] {
         for (ink, background, least) in crate::theme::contrasts() {

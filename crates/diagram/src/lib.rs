@@ -56,9 +56,9 @@ pub use preview::{Preview, preview, square};
 pub use reframing::{Leaving, Reframing, reframing};
 pub use route::{on_segment, prefix_to, simplify};
 pub use shape::{
-    ArmOf, BodyDrawn, CHEVRON_STROKE, COARSE_NODE, Colour, Corner, Detail, Drawing, ElementInput, Ground, Group, Hint, Holds, IconDrawing, IconDrawn,
-    IconItem, IconShape, Mark, Nameable, Paint, Pattern, Placed, Port, Run, Shape, Tab, TabKind, TerminalsOf, Token, WireOf, WireStyle, chevrons,
-    corners,
+    ArmOf, BEAD, BodyDrawn, CHEVRON_STROKE, COARSE_NODE, Colour, Corner, Detail, Drawing, ElementInput, Ground, Group, Hint, Holds, IconDrawing,
+    IconDrawn, IconItem, IconShape, Mark, Nameable, Paint, Pattern, Placed, Port, Run, Shape, Tab, TabKind, TerminalsOf, Token, WireOf, WireStyle,
+    beads, chevrons, corners,
 };
 pub use shift::shift_between;
 pub use svg::{FONT_FAMILY, SCHEMA, Theme, svg, svg_with};
@@ -104,6 +104,9 @@ pub struct Appearance {
     /// `appearance.color_by_type`: the data wires, their terminals and their names in the colour of their family
     /// (notation 4.3). Never in an export, which keeps the colours of notation 8.
     pub by_type: bool,
+    /// `appearance.channel_color`: the colour of the wires of a queue or a notifier in place of `wire.channel` of the
+    /// theme (commands.md 9.10). Never in an export either.
+    pub channel_color: Option<labcraft_graph::Rgb>,
 }
 
 /// `--max-diagram-nodes` (`docs/cli.md`, 7.6).
@@ -321,7 +324,8 @@ fn drawing(graph: &Graph<'_>, names: &Interner, view: &ViewState, types: Option<
 /// [`drawing`], with the mode of color by type in force (notation 4.3).
 fn drawing_in_mode(graph: &Graph<'_>, names: &Interner, view: &ViewState, types: Option<&labcraft_types::TypeTable>) -> Drawing {
     let by_type = view.appearance.by_type;
-    let mut drawing = Drawing { function: graph.function.clone(), style: style::current(), by_type, ..Drawing::default() };
+    let style = colour::with_channel(style::current(), view.appearance.channel_color.map(labcraft_graph::Rgb::value));
+    let mut drawing = Drawing { function: graph.function.clone(), style, by_type, ..Drawing::default() };
     let mut sized = sizes(graph, names, view, &mut drawing.icons, &mut drawing.outlines);
     let titles = titles(graph, view);
     let placement = place::place(graph, &mut sized, &titles, (style::margin(), style::margin()));

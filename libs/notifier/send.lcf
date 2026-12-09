@@ -1,0 +1,21 @@
+labcraft 1
+
+/// Gives every reader `value`, in place of the one it held.
+/// The block of a primitive of `notifier` (appendix A.5): this file gives its terminals and its icon; its signature
+/// is that of appendix A.5, which this one follows as far as the grammar writes it.
+extern rust(crate: "labcraft-runtime", function: "notifier.send")
+fn send<T>(notifier: notifier<T>, value: T, err: error = none) -> (err: error)
+
+terminals {
+    top 4
+    left 4
+    fill "#0B6B57"
+    stroke "#0B6B57"
+}
+
+icon 32 {
+    path "M7.88 5.08a1.12 1.12 0 1 1 2.24 0a3.92 3.92 0 0 1 2.24 3.36v1.68a2.24 2.24 0 0 0 1.12 1.68h-8.96a2.24 2.24 0 0 0 1.12 -1.68v-1.68a3.92 3.92 0 0 1 2.24 -3.36" width 1.556
+    path "M7.32 11.8v0.56a1.68 1.68 0 0 0 3.36 0v-0.56" width 1.556
+    path "M20.522 23.477l8.127 -8.127" width 1.556
+    path "M28.649 15.35l-4.802 13.298a0.406 0.406 0 0 1 -0.739 0l-2.586 -5.172l-5.172 -2.586a0.406 0.406 0 0 1 0 -0.739l13.298 -4.802" width 1.556
+}

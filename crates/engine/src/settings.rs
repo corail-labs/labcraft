@@ -23,6 +23,8 @@ pub enum Kind {
     Choice(&'static [&'static str], &'static str),
     /// A table: the name of a library → `"#RRGGBB"` (spec 11.3).
     LibraryColors,
+    /// `"#RRGGBB"`, or none, the default (`null`): the theme's.
+    Colour,
     /// A table: the name of an MCP client → a canonical folder → what the user kept for it (ide.md 8).
     Clients(Leaf),
     /// A function of the project, named as `view.show_function` names it, or `""` for none; the default is `""`.
@@ -77,6 +79,7 @@ pub const REDUCED_MOTION: &str = "appearance.reduced_motion";
 pub const BLOCK_FILL: &str = "appearance.block_fill";
 pub const LIBRARY_COLORS: &str = "appearance.library_colors";
 pub const COLOR_BY_TYPE: &str = "appearance.color_by_type";
+pub const CHANNEL_COLOR: &str = "appearance.channel_color";
 pub const STANDARD_EVERYWHERE: &str = "view.standard_everywhere";
 pub const VALUES_SHOWN: &str = "view.values_shown";
 pub const PREVIEW_TABS: &str = "view.preview_tabs";
@@ -130,6 +133,7 @@ pub const KEYS: &[Key] = &[
         Kind::Bool(true),
         false,
     ),
+    key(CHANNEL_COLOR, "Channel color", "The colour of the wires of a queue or a notifier, in place of the theme's.", Kind::Colour, false),
     key(STANDARD_EVERYWHERE, "Standard view everywhere", "Every node in standard view, its terminals named.", Kind::Bool(false), false),
     key(VALUES_SHOWN, "Values on the wires", "The values of the last run on the wires.", Kind::Bool(true), false),
     key(PREVIEW_TABS, "Preview tabs", "A single click on a file opens it as a preview.", Kind::Bool(true), false),
@@ -220,6 +224,7 @@ impl Key {
             Kind::Choice(_, default) => Value::String(default.to_owned()),
             Kind::LibraryColors | Kind::Clients(_) => Value::Object(Map::new()),
             Kind::Function => Value::String(String::new()),
+            Kind::Colour => Value::Null,
         }
     }
 
@@ -230,6 +235,8 @@ impl Key {
             Kind::Choice(names, _) => (!value.as_str().is_some_and(|name| names.contains(&name)))
                 .then(|| format!("`{}` is one of {}", self.id, names.iter().map(|name| format!("`{name}`")).collect::<Vec<_>>().join(", "))),
             Kind::LibraryColors => library_colors_refused(value).map(|why| format!("`{}`: {why}", self.id)),
+            Kind::Colour => (!value.is_null() && !value.as_str().is_some_and(|text| labcraft_graph::Rgb::parse(text).is_some()))
+                .then(|| format!("`{}` is `\"#RRGGBB\"`, or `null` for the theme's", self.id)),
             Kind::Clients(leaf) => clients_refused(value, leaf).map(|why| format!("`{}`: {why}", self.id)),
             Kind::Function => (!value.as_str().is_some_and(|name| name.len() <= MAX_FUNCTION))
                 .then(|| format!("`{}` is the name of a function, of at most {MAX_FUNCTION} bytes, or `\"\"`", self.id)),
@@ -445,6 +452,7 @@ impl Stores {
             neutral_blocks: named(BLOCK_FILL) == "neutral",
             library_colors,
             by_type: on(COLOR_BY_TYPE),
+            channel_color: find(CHANNEL_COLOR).and_then(|key| self.get(key).0.as_str().and_then(labcraft_graph::Rgb::parse)),
             standard_everywhere: on(STANDARD_EVERYWHERE),
             values_shown: on(VALUES_SHOWN),
             preview_tabs: on(PREVIEW_TABS),
@@ -502,6 +510,8 @@ pub struct Values {
     pub library_colors: BTreeMap<String, labcraft_graph::Rgb>,
     /// `appearance.color_by_type`.
     pub by_type: bool,
+    /// `appearance.channel_color`, none for the theme's.
+    pub channel_color: Option<labcraft_graph::Rgb>,
     pub standard_everywhere: bool,
     pub values_shown: bool,
     pub preview_tabs: bool,
@@ -889,6 +899,22 @@ mod tests {
         let commented = "# the rules of the team\n[editor]\ndrag_pans = true\n";
         assert_eq!(write_keys(commented, &before, &Map::new()).unwrap(), "# the rules of the team\n[editor]\n");
         assert_eq!(write_keys("[editor]\ndrag_pans = true\n", &before, &Map::new()).unwrap(), "");
+    }
+
+    /// `appearance.channel_color` is a colour or none (commands.md 9.10): none by default, and what the drawings read.
+    #[test]
+    fn the_channel_color_is_a_colour_or_none() {
+        let key = find(CHANNEL_COLOR).unwrap();
+        assert_eq!(key.default_value(), Value::Null);
+        assert_eq!(key.refuses(&json!("#0b6b57")), None);
+        assert_eq!(key.refuses(&Value::Null), None);
+        let mut stores = Stores::default();
+        assert_eq!(stores.values().channel_color, None);
+        stores.user.insert(CHANNEL_COLOR.to_owned(), json!("#0b6b57"));
+        assert_eq!(stores.values().channel_color.map(labcraft_graph::Rgb::value), Some(0x0B_6B57));
+        for refused in [json!("teal"), json!({ "light": "#0B6B57" }), json!(true)] {
+            assert!(key.refuses(&refused).is_some(), "{refused}");
+        }
     }
 
     #[test]

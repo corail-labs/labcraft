@@ -397,11 +397,11 @@ fn wire(points: &[(i64, i64)], style: &WireStyle, theme: Theme, step: f32) -> Ve
     let (dashes, gaps) = dash_lengths(style.pattern.dashes(), unit);
     match (style.pattern, dashes.as_slice(), gaps.as_slice()) {
         (Pattern::Dotted, &[dash], &[gap]) => Painted2::dashed_line_many(&path, stroke, dash, gap, &mut out),
-        (Pattern::DashDot, _, _) => Painted2::dashed_line_many_with_offset(&path, stroke, &dashes, &gaps, 0.0, &mut out),
+        (Pattern::DashDot | Pattern::Dashed, _, _) => Painted2::dashed_line_many_with_offset(&path, stroke, &dashes, &gaps, 0.0, &mut out),
         _ => out.push(Painted2::line(path.clone(), stroke)),
     }
     if let Some(core) = style.core {
-        out.push(Painted2::line(path.clone(), Stroke::new(length(style.width - 240, step), theme.color(core))));
+        out.push(Painted2::line(path.clone(), Stroke::new(length(style.core_width(), step), theme.color(core))));
     }
     if style.ticks > 0 {
         // A tick is a dash 1 along, one per dimension, every 8.
@@ -409,6 +409,12 @@ fn wire(points: &[(i64, i64)], style: &WireStyle, theme: Theme, step: f32) -> Ve
         // Across the whole width of the wire: a rung of its color in a sheath, a cut showing the ground otherwise.
         let tick = if style.core.is_some() { color } else { theme.color(style.ground) };
         Painted2::dashed_line_many_with_offset(&path, Stroke::new(length(style.width, step), tick), &dashes, &gaps, 0.0, &mut out);
+    }
+    if style.pattern == Pattern::Beads {
+        let radius = length(labcraft_diagram::BEAD, step) / 2.0;
+        for (x, y) in labcraft_diagram::beads(points) {
+            out.push(Painted2::circle_filled(point(x, y, step), radius, color));
+        }
     }
     if style.pattern == Pattern::Chevrons && labcraft_diagram::style::chevron_step() > 0 {
         let thin = Stroke::new(length(labcraft_diagram::CHEVRON_STROKE, step), theme.color(style.ground));

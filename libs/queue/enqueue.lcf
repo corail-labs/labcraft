@@ -1,0 +1,24 @@
+labcraft 1
+
+/// Puts `value` at the end of the queue, waiting for room at most `timeout`, without bound when it is left out.
+/// The block of a primitive of `queue` (appendix A.5): this file gives its terminals and its icon; its signature
+/// is that of appendix A.5, which this one follows as far as the grammar writes it.
+extern rust(crate: "labcraft-runtime", function: "queue.enqueue")
+fn enqueue<T>(queue: queue<T>, value: T, timeout: duration, err: error = none) -> (err: error)
+
+terminals {
+    top 4
+    left 4
+    fill "#0B6B57"
+    stroke "#0B6B57"
+}
+
+icon 32 {
+    path "M9 4.52l-4.48 2.24l4.48 2.24l4.48 -2.24l-4.48 -2.24" width 1.556
+    path "M4.52 9l4.48 2.24l4.48 -2.24" width 1.556
+    path "M4.52 11.24l4.48 2.24l4.48 -2.24" width 1.556
+    path "M23.477 22l-7.388 0" width 1.556
+    path "M23.477 22l-2.955 2.955" width 1.556
+    path "M23.477 22l-2.955 -2.955" width 1.556
+    path "M27.91 16.089l0 11.821" width 1.556
+}

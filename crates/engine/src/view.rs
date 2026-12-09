@@ -742,8 +742,12 @@ fn call_drawn(
 pub(crate) fn settings_changed(session: &mut Session) {
     let values = session.settings.drawn().values();
     let standard = values.standard_everywhere;
-    let appearance =
-        labcraft_diagram::Appearance { neutral_blocks: values.neutral_blocks, library_colors: values.library_colors, by_type: values.by_type };
+    let appearance = labcraft_diagram::Appearance {
+        neutral_blocks: values.neutral_blocks,
+        library_colors: values.library_colors,
+        by_type: values.by_type,
+        channel_color: values.channel_color,
+    };
     let drawn_again = standard != session.view.now.standard_everywhere || appearance != session.view.appearance;
     session.view.now.settings = Arc::new(session.settings.stores.clone());
     session.view.now.standard_everywhere = standard;

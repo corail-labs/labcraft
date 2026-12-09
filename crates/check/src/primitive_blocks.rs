@@ -1,8 +1,9 @@
-//! The blocks of the primitives (spec, appendix A.1 and A.2): the files of `libs/core`, `libs/string` and `libs/errors`,
-//! which give their terminals, their outline and their icon in the grammar that every library uses, embedded here so that
-//! every drawing has them, in WASM too. They are no library: `use core`, `use string` and `use errors` name the
-//! primitives, whose signatures stay in [`crate::primitives`] (spec A.1, A.2). `cargo xtask libs` allows this one
-//! embedding of `libs/` by a crate of `crates/`.
+//! The blocks of the primitives (spec, appendix A.1, A.2 and A.5): the files of `libs/core`, `libs/string`,
+//! `libs/errors`, `libs/queue` and `libs/notifier`, which give their terminals, their outline and their icon in the
+//! grammar that every library uses, embedded here so that every drawing has them, in WASM too. They are no library:
+//! `use core`, `use string`, `use errors`, `use queue` and `use notifier` name the primitives, whose signatures stay in
+//! [`crate::primitives`] (spec A.1, A.2, A.5). `cargo xtask libs` allows this one embedding of `libs/` by a crate of
+//! `crates/`.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
@@ -13,8 +14,8 @@ use labcraft_types::{Interner, Limits, Name};
 use crate::places::Block;
 use crate::primitives::PrimitiveLibrary;
 
-/// Each file of `libs/core`, `libs/string` and `libs/errors`: the library of its primitive, the name of the primitive,
-/// its text.
+/// Each file of `libs/core`, `libs/string`, `libs/errors`, `libs/queue` and `libs/notifier`: the library of its
+/// primitive, the name of the primitive, its text.
 pub const FILES: &[(PrimitiveLibrary, &str, &str)] = &[
     (PrimitiveLibrary::Core, "abs", include_str!("../../../libs/core/abs.lcf")),
     (PrimitiveLibrary::Core, "add", include_str!("../../../libs/core/add.lcf")),
@@ -55,6 +56,14 @@ pub const FILES: &[(PrimitiveLibrary, &str, &str)] = &[
     (PrimitiveLibrary::Errors, "make", include_str!("../../../libs/errors/make.lcf")),
     (PrimitiveLibrary::Errors, "merge", include_str!("../../../libs/errors/merge.lcf")),
     (PrimitiveLibrary::Errors, "raise_if", include_str!("../../../libs/errors/raise_if.lcf")),
+    (PrimitiveLibrary::Queue, "close", include_str!("../../../libs/queue/close.lcf")),
+    (PrimitiveLibrary::Queue, "dequeue", include_str!("../../../libs/queue/dequeue.lcf")),
+    (PrimitiveLibrary::Queue, "enqueue", include_str!("../../../libs/queue/enqueue.lcf")),
+    (PrimitiveLibrary::Queue, "new", include_str!("../../../libs/queue/new.lcf")),
+    (PrimitiveLibrary::Notifier, "latest", include_str!("../../../libs/notifier/latest.lcf")),
+    (PrimitiveLibrary::Notifier, "new", include_str!("../../../libs/notifier/new.lcf")),
+    (PrimitiveLibrary::Notifier, "send", include_str!("../../../libs/notifier/send.lcf")),
+    (PrimitiveLibrary::Notifier, "wait", include_str!("../../../libs/notifier/wait.lcf")),
 ];
 
 /// Whether a file is one of these, by its name and its canonical form, which is the embedded file byte for byte: `check`
@@ -167,7 +176,7 @@ mod tests {
     }
 
     /// Its sections read with no problem; the outline of a primitive of `core` is `template primitive`, which names no
-    /// terminal, and those of `string` and `errors` have none: the ordinary block (A.2).
+    /// terminal, and those of `string`, `errors`, `queue` and `notifier` have none: the ordinary block (A.2, A.5).
     #[test]
     fn each_file_has_sections_that_read_and_the_d() {
         for &(library, name, text) in FILES {
@@ -186,11 +195,13 @@ mod tests {
         }
     }
 
-    /// Every file of `libs/core`, `libs/string` and `libs/errors` is in `FILES`, and only those, in the order of their
-    /// names.
+    /// Every file of `libs/core`, `libs/string`, `libs/errors`, `libs/queue` and `libs/notifier` is in `FILES`, and only
+    /// those, in the order of their names.
     #[test]
     fn files_lists_the_folders() {
-        for library in [PrimitiveLibrary::Core, PrimitiveLibrary::String, PrimitiveLibrary::Errors] {
+        for library in
+            [PrimitiveLibrary::Core, PrimitiveLibrary::String, PrimitiveLibrary::Errors, PrimitiveLibrary::Queue, PrimitiveLibrary::Notifier]
+        {
             let name = library.as_str();
             let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../libs").join(name);
             let mut found: Vec<String> = std::fs::read_dir(path)

@@ -1155,6 +1155,20 @@ fn a_drawing_kept_for_a_file_that_no_longer_draws_follows_color_by_type() {
     assert!(view.main.kept && view.main.drawing.as_ref().unwrap().by_type);
 }
 
+/// `appearance.channel_color` draws again, the colour in the style of the drawing; `null` gives the theme's back
+/// (commands.md 9.10). A dark red that holds 4.5:1 on every light ground is kept as written there.
+#[test]
+fn the_channel_color_draws_again() {
+    let (mut session, _) = session();
+    ok(&mut session, "view.open", json!({ "folder": "." }));
+    let channel = |session: &Session| session.view().main.drawing.as_ref().and_then(|drawing| drawing.style.color("wire.channel", false));
+    assert_eq!(channel(&session), Some(0x0B_6B57));
+    ok(&mut session, "settings.set", json!({ "key": "appearance.channel_color", "value": "#8B1A1A" }));
+    assert_eq!(channel(&session), Some(0x8B_1A1A));
+    ok(&mut session, "settings.set", json!({ "key": "appearance.channel_color", "value": null }));
+    assert_eq!(channel(&session), Some(0x0B_6B57));
+}
+
 #[test]
 fn a_function_skipped_is_shown_without_a_drawing() {
     let (mut session, _) = session();

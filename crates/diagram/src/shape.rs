@@ -232,6 +232,10 @@ pub enum Pattern {
     Dotted,
     /// A function reference.
     DashDot,
+    /// A queue (0.7.0): a pipe, its core the ground, a bead in the colour of the wire every `wire.bead_step` in it.
+    Beads,
+    /// A notifier (0.7.0): dashed.
+    Dashed,
 }
 
 impl Pattern {
@@ -240,12 +244,19 @@ impl Pattern {
         match self {
             Pattern::Dotted => &[150, 300],
             Pattern::DashDot => &[600, 300, 150, 300],
-            Pattern::Solid | Pattern::Chevrons => &[],
+            Pattern::Dashed => &[400, 200],
+            Pattern::Solid | Pattern::Chevrons | Pattern::Beads => &[],
         }
     }
 }
 
 impl WireStyle {
+    /// The width of its core, in hundredths of a unit: within the outline of a sheath, or of the pipe of a queue.
+    pub fn core_width(&self) -> i64 {
+        let outline = if self.pattern == Pattern::Beads { PIPE_OUTLINE } else { SHEATH_OUTLINE };
+        self.width - 2 * outline
+    }
+
     /// The cross-ticks of an array, one per dimension every 8 units: alternately a dash and a gap, in hundredths of a
     /// unit; none when the wire has no tick.
     pub fn tick_dashes(&self) -> &'static [i64] {
@@ -257,6 +268,11 @@ impl WireStyle {
         }
     }
 }
+
+/// The outline of the sheath of a struct, each side of its core, in hundredths of a unit (notation 4.1).
+pub const SHEATH_OUTLINE: i64 = 120;
+/// The outline of the pipe of a queue, each side of its core (notation 4.1).
+pub const PIPE_OUTLINE: i64 = 100;
 
 /// How wide the stroke of a chevron cut into an error wire is, in hundredths of a unit.
 pub const CHEVRON_STROKE: i64 = 90;
@@ -293,8 +309,36 @@ pub fn corners(points: &[(i64, i64)]) -> Vec<Corner> {
 /// The chevrons cut into an error wire along its polyline: each three points, pointing in the direction of the flow,
 /// 1.8 long and 2.8 across, so that with their stroke they stay inside a wire of 4.
 pub fn chevrons(points: &[(i64, i64)]) -> Vec<[(i64, i64); 3]> {
+    along(points, style::chevron_step())
+        .into_iter()
+        .map(|((x, y), (dx, dy))| {
+            let (back, side) = (90, 140);
+            [
+                (x - dx * back - dy * side, y - dy * back + dx * side),
+                (x + dx * back, y + dy * back),
+                (x - dx * back + dy * side, y - dy * back - dx * side),
+            ]
+        })
+        .collect()
+}
+
+/// The diameter of a bead in the core of a queue wire, in hundredths of a unit (notation 4.1).
+pub const BEAD: i64 = 160;
+
+/// The centres of the beads in the core of a queue wire along its polyline, every `wire.bead_step`, as the chevrons of
+/// an error are placed: none within `wire.radius` of a bend or an end (notation 4.1).
+pub fn beads(points: &[(i64, i64)]) -> Vec<(i64, i64)> {
+    along(points, style::bead_step()).into_iter().map(|(point, _)| point).collect()
+}
+
+/// The points of a polyline every `step`, the first at half a step, with the direction of the flow there: none within
+/// `wire.radius` of a bend or an end, where the wire bends.
+fn along(points: &[(i64, i64)], step: i64) -> Vec<((i64, i64), (i64, i64))> {
     let mut found = Vec::new();
-    let mut next = style::chevron_step() / 2;
+    if step <= 0 {
+        return found;
+    }
+    let mut next = step / 2;
     let mut walked = 0i64;
     for pair in points.windows(2) {
         let (Some(&(x0, y0)), Some(&(x1, y1))) = (pair.first(), pair.get(1)) else { continue };
@@ -302,17 +346,11 @@ pub fn chevrons(points: &[(i64, i64)]) -> Vec<[(i64, i64); 3]> {
         let length = (x1 - x0).abs() + (y1 - y0).abs();
         // Not on a corner, where the wire bends.
         while next <= walked + length - style::wire_radius() {
-            let along = next - walked;
-            if along >= style::wire_radius() {
-                let (x, y) = (x0 + dx * along, y0 + dy * along);
-                let (back, side) = (90, 140);
-                found.push([
-                    (x - dx * back - dy * side, y - dy * back + dx * side),
-                    (x + dx * back, y + dy * back),
-                    (x - dx * back + dy * side, y - dy * back - dx * side),
-                ]);
+            let offset = next - walked;
+            if offset >= style::wire_radius() {
+                found.push(((x0 + dx * offset, y0 + dy * offset), (dx, dy)));
             }
-            next += style::chevron_step();
+            next += step;
         }
         walked += length;
         next = next.max(walked + style::wire_radius());

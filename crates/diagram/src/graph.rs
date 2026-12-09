@@ -293,7 +293,8 @@ pub struct Wire {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Glyph {
     Sign(&'static str),
-    /// `with_unit`, and `unitless` struck through.
+    /// A text in the centre of the block: the unit of `with_unit`, and of `unitless` struck through; the type argument
+    /// of `queue.new` and `notifier.new` (spec A.5).
     Unit {
         unit: String,
         struck: bool,
@@ -1309,9 +1310,15 @@ impl<'a> Builder<'a> {
                 Kind::Ui { operation: short.clone(), element }
             }
             _ => {
+                let channel = matches!(callee, Meaning::Primitive { library: PrimitiveLibrary::Queue | PrimitiveLibrary::Notifier, .. });
                 let glyph = match (signature.glyph, short.as_str()) {
                     (Some("unit"), name) => self.unit_arg(call).map(|unit| Glyph::Unit { unit, struck: name == "unitless" }),
                     (Some(sign), _) => Some(Glyph::Sign(sign)),
+                    // The type argument of `queue.new` and `notifier.new`, written as the unit of `with_unit` is (spec A.5).
+                    (None, "new") if channel => call.type_args.first().map(|ty| Glyph::Unit {
+                        unit: cut_text(&labcraft_format::write_type(ty, self.names, CONSTANT_BYTES)).into_owned(),
+                        struck: false,
+                    }),
                     (None, _) => None,
                 };
                 // A primitive whose glyph does not read (a unit that is not written) has the ordinary block.
@@ -1961,8 +1968,8 @@ fn primitive_family(ty: PrimitiveTy) -> Family {
         PrimitiveTy::Function => (Base::Function, 0),
         PrimitiveTy::ArrayOf(_) => (Base::Unknown, 1),
         PrimitiveTy::Rows(_) | PrimitiveTy::Rectangle(_) => (Base::Unknown, 2),
-        // A channel is drawn as a resource until it has its own family (`docs/architecture.md` 14.4, step 4a).
-        PrimitiveTy::QueueOf(_) | PrimitiveTy::NotifierOf(_) => (Base::Session, 0),
+        PrimitiveTy::QueueOf(_) => (Base::Queue, 0),
+        PrimitiveTy::NotifierOf(_) => (Base::Notifier, 0),
         PrimitiveTy::Var(_) | PrimitiveTy::None => (Base::Unknown, 0),
     };
     Family { base, dimensions }
