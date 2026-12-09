@@ -1,0 +1,5 @@
+{
+  "function": "soak_bench",
+  "folder": "examples/soak_bench",
+  "sim": "examples/soak_bench/supply_hang.toml"
+}

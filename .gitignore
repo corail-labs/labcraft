@@ -33,3 +33,6 @@ debug.log
 **/tests/snapshots/*.new.png
 **/tests/snapshots/*.diff.png
 **/tests/snapshots/*.old.png
+
+# The log that a run of examples/soak_bench writes into its project
+/examples/soak_bench/soak_bench.log

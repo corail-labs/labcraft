@@ -897,3 +897,40 @@ fn a_yield_refuses_a_value_that_a_name_of_the_arm_hides() {
         "use core\n\nfn f(n: i32, x: f64) -> (y: f64) {\n    a = core.abs(x)\n    #m: y, a2 = match n {\n        1 => {\n            a = core.abs(x)\n            yield (a, ?)\n        }\n        _ => yield (a, a)\n    }\n}\n",
     );
 }
+
+/// `value.rename` of a notifier that an arm of an `events` names renames the source of that arm (spec 6.5): no operand
+/// holds it, and it would name nothing.
+#[test]
+fn a_notifier_renamed_is_renamed_in_the_source_of_its_arm() {
+    super::gives(
+        "use notifier
+
+fn f() -> (y: bool) {
+    quit = notifier.new(initial: false)
+    y = events {
+        quit(q) => yield q
+        stop => yield true
+    }
+}
+
+panel {
+    control stop: button
+}
+",
+        Op::ValueRename { file: FILE.to_owned(), value: "quit".to_owned(), name: "done".to_owned() },
+        "use notifier
+
+fn f() -> (y: bool) {
+    done = notifier.new(initial: false)
+    y = events {
+        done(q) => yield q
+        stop => yield true
+    }
+}
+
+panel {
+    control stop: button
+}
+",
+    );
+}

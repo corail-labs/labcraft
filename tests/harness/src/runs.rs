@@ -14,10 +14,10 @@ use serde_json::Value as Json;
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen_test::wasm_bindgen_test as test;
 
-use crate::{PROGRAMS, RUNS, RunCase};
+use crate::{PROGRAMS, RUNS, RunCase, SIMULATIONS};
 
-/// The repository in memory: the programs of `examples/`, `libs/` and `docs/rfc/`, and the files of every case, at their
-/// paths from the root.
+/// The repository in memory: the programs of `examples/`, `libs/` and `docs/rfc/`, the simulation files of `examples/`, and
+/// the files of every case, at their paths from the root.
 fn repository() -> Arc<Memory> {
     repository_as(|bytes| bytes.to_vec())
 }
@@ -25,7 +25,7 @@ fn repository() -> Arc<Memory> {
 /// [`repository`], each file as `written` gives it.
 fn repository_as(written: impl Fn(&[u8]) -> Vec<u8>) -> Arc<Memory> {
     let memory = Memory::new();
-    for file in PROGRAMS.iter().chain(RUNS.iter().flat_map(|case| case.files.iter())) {
+    for file in PROGRAMS.iter().chain(SIMULATIONS).chain(RUNS.iter().flat_map(|case| case.files.iter())) {
         memory.put(format!("/{}", file.path), written(file.bytes));
     }
     Arc::new(memory)
@@ -124,6 +124,22 @@ impl labcraft_engine::Clock for Real {
     fn utc_ns(&self) -> i64 {
         0
     }
+}
+
+/// The cases this harness runs: all but those whose function writes with `file`, which works on the real file system and
+/// not on the repository in memory (io.md 5), and which a host without files refuses (`io.unsupported`, WASM).
+/// `apps/labcraft-cli/tests/run.rs` runs them through the command line, on a copy of their folder, against their
+/// `expected.json` (`examples/soak_bench/`, scenarios 1 and 3 of 0.7.0).
+fn in_memory() -> impl Iterator<Item = &'static RunCase> {
+    RUNS.iter().filter(|case| !writes_files(case))
+}
+
+/// Whether the file of the function of a case, `FOLDER/FUNCTION.lcf` with a `/` for each `.`, uses `file`.
+fn writes_files(case: &RunCase) -> bool {
+    let params: Json = serde_json::from_str(case.run).unwrap_or_default();
+    let folder = params["folder"].as_str().unwrap_or(".");
+    let path = format!("{folder}/{}.lcf", params["function"].as_str().unwrap_or_default().replace('.', "/"));
+    PROGRAMS.iter().any(|program| program.path == path && std::str::from_utf8(program.bytes).is_ok_and(|text| text.contains("\nuse file\n")))
 }
 
 fn real_time(params: &Json) -> bool {
@@ -246,7 +262,7 @@ fn check_trace(name: &str, trace: &[u8], report: &Json) {
 fn the_corpus_of_runs_gives_its_expected_reports() {
     assert!(RUNS.len() >= 18, "the corpus of runs is embedded");
     let mut failed = Vec::new();
-    for case in RUNS {
+    for case in in_memory() {
         let params: Json = serde_json::from_str(case.run).unwrap_or_else(|error| panic!("{}: run.json: {error}", case.name));
         // Without threads, no run in real time (D-22): the scheduler in real time is tested apart, without the real clock.
         if cfg!(target_arch = "wasm32") && real_time(&params) {
@@ -304,7 +320,7 @@ fn the_programs_written_in_another_order_run_the_same() {
     // The functions of more than one line: 20 when this was written.
     assert!(moved >= 10, "the lines of {moved} files moved");
     let mut differ = Vec::new();
-    for case in RUNS {
+    for case in in_memory() {
         let params: Json = serde_json::from_str(case.run).unwrap();
         // A trace replayed names the bytes of the files of its run (cli.md 6.4): a program written in another order is
         // another file, which it refuses (`LC8114`).
@@ -410,7 +426,7 @@ fn drawing_of_case(
 fn every_trace_of_the_corpus_fits_the_drawing_of_its_function() {
     let memory = repository();
     let mut read = 0;
-    for case in RUNS {
+    for case in in_memory() {
         let params: Json = serde_json::from_str(case.run).unwrap();
         if real_time(&params) {
             continue;
@@ -439,7 +455,7 @@ fn every_trace_of_the_corpus_fits_the_drawing_of_its_function() {
 fn the_values_of_each_run_draw_their_snapshot() {
     let memory = repository();
     let mut written = std::collections::BTreeMap::new();
-    for case in RUNS {
+    for case in in_memory() {
         let params: Json = serde_json::from_str(case.run).unwrap();
         if real_time(&params) {
             continue;
@@ -672,7 +688,7 @@ fn the_family_traces_reads_without_a_fault() {
     #[cfg(target_arch = "wasm32")]
     return;
     let mut prefixes = 0;
-    for case in RUNS {
+    for case in in_memory() {
         let params: Json = serde_json::from_str(case.run).unwrap();
         if real_time(&params) || params["folder"] != "examples" {
             continue;

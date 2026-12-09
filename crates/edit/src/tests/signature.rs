@@ -233,6 +233,16 @@ fn an_input_renamed_is_renamed_where_it_is_read_and_in_layout() {
     assert_eq!(edited.names.get("terminal").map(String::as_str), Some("input volts"));
 }
 
+/// An `events` waits on a notifier that an input gives by the source of an arm (spec 6.5), which no operand holds.
+#[test]
+fn an_input_renamed_is_renamed_in_the_source_of_an_arm() {
+    gives(
+        "fn f(quit: notifier<bool>) -> (y: bool) {\n    y = events {\n        quit(q) => yield q\n    }\n}\n",
+        rename(input("quit"), "done"),
+        "fn f(done: notifier<bool>) -> (y: bool) {\n    y = events {\n        done(q) => yield q\n    }\n}\n",
+    );
+}
+
 #[test]
 fn an_output_renamed_takes_its_line_with_it() {
     gives(SIMPLE, rename(output("y"), "out"), "fn f(x: f64) -> (out: f64) {\n    out = x\n}\n");

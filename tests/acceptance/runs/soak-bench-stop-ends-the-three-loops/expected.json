@@ -1,0 +1,691 @@
+{
+  "how": "Scenario 1 (acceptance-0.7.0.md). supply.toml gives `ASRL3::INSTR` no latency, `SYST:REM`, `OUTP ON` and `OUTP OFF` in `accept`, `VOLT` setting `voltage`, and `MEAS:CURR?` reading `current`: initial 0.40, value 0.56, settle_ms 60000, noise 0.004, seed 1 (simulation.md 2, 3). Under `--sim` the real name goes to `visa.sim` (libs/visa/README.md, Where a name goes); the open takes no time, the session keeps 2 s for each read (README, Functions), and `set_serial` on a simulated `ASRL` name judges `StopBits.Two` and `Flow.DtrDsr`, which are valid, and changes nothing, so no error and no command (simulation.md 4, Bytes; README, Functions). At 0 ms `cleared` writes the empty log, `first` reads the `default:` of `voltage`, 5 V (spec 10), the queue is made (8.3), the log waits on `queue.dequeue`, and the HMI waits in its `events` on `voltage`, `stop` and `quit`, whose `initial:` is no event (6.5); then `SYST:REM`, `VOLT 5.000` (`{volts:.3}`, spec 5.4) and `OUTP ON` are handled in the order of the session (5.3). Iteration k of the acquisition starts at 200k ms (each `time.wait` of `period`, 200 ms, A.2): it writes `VOLT 5.000` (`notifier.latest` of `setpoint`, still 5 V, since no setting of `voltage` sends one), then queries `MEAS:CURR?`, whose answer is the true value at t, 0.40 + (0.56 - 0.40) x ((t - 0) / 60000 ms) in nanoseconds, plus 0.004 x g, g the k-th factor of SplitMix64 from seed 1, written with 6 decimals ties to even (simulation.md 3, 4). They were worked out with a Python script of the oracle written from simulation.md 3 and 4 alone, whose factors agree with tests/acceptance/runs/noise.py (1.4243480905156507 first). Each answer is read at once by `string.to_f64` (A.2), enqueued, and taken at that time by the log, which appends it (8.3). `stop` is set true at 12100 ms (cli.md 6.4), one event of the latched button (6.5): the HMI wakes on its `stop` arm, sends `quit` true, yields (true, none) and ends, `eh` none. The acquisition, then in the `time.wait` of iteration 60 (from 12000 ms), reads `quit` with `notifier.latest` after it, at 12200 ms: true, so `halt` is true and the loop ends after 61 iterations, `count` 61 (6.3), `measured` the current of iteration 60, read at 12000 ms: 0.434525 A. At 12200 ms `queue.close` closes the queue, `none`; the log, waiting on the empty queue, gets `queue.closed` and ends with `logged` 61, one per measure enqueued (8.3); `notifier.send` sends true again, which no structure waits for; `OUTP OFF` is handled and `visa.close` closes the session. Every error is `none`, so `err` is `none` and the status `ok` (7.4, 8.2) at 12200 ms. The commands are listed as handled, a write with `null` (commands.md 7). One resource opened and closed; one queue made and closed. `panel` holds the one setting. The check finds nothing: every `err` output is read, `told` by an order wire (7.5); the session goes in one line (8.1); the queue read without timeout is closed (no `LC4108`); every `until` shares a node with the `next` of its carries or reads no carry (no `LC4107`, 6.3); `stop` is read by no `ui.get` (no `LC4105`).",
+  "status": "ok",
+  "outputs": [
+    {
+      "name": "measured",
+      "type": "f64[A]",
+      "value": "0.434525 A"
+    },
+    {
+      "name": "count",
+      "type": "i32",
+      "value": 61
+    },
+    {
+      "name": "logged",
+      "type": "i32",
+      "value": 61
+    },
+    {
+      "name": "err",
+      "type": "error",
+      "value": null
+    }
+  ],
+  "clock": {
+    "simulated_ms": 12200.0
+  },
+  "resources": {
+    "opened": 1,
+    "open": [],
+    "leaked": []
+  },
+  "instruments": [
+    {
+      "resource": "ASRL3::INSTR",
+      "commands": [
+        {
+          "t_ms": 0.0,
+          "sent": "SYST:REM",
+          "answer": null
+        },
+        {
+          "t_ms": 0.0,
+          "sent": "VOLT 5.000",
+          "answer": null
+        },
+        {
+          "t_ms": 0.0,
+          "sent": "OUTP ON",
+          "answer": null
+        },
+        {
+          "t_ms": 0.0,
+          "sent": "VOLT 5.000",
+          "answer": null
+        },
+        {
+          "t_ms": 0.0,
+          "sent": "MEAS:CURR?",
+          "answer": "0.405697"
+        },
+        {
+          "t_ms": 200.0,
+          "sent": "VOLT 5.000",
+          "answer": null
+        },
+        {
+          "t_ms": 200.0,
+          "sent": "MEAS:CURR?",
+          "answer": "0.398058"
+        },
+        {
+          "t_ms": 400.0,
+          "sent": "VOLT 5.000",
+          "answer": null
+        },
+        {
+          "t_ms": 400.0,
+          "sent": "MEAS:CURR?",
+          "answer": "0.398704"
+        },
+        {
+          "t_ms": 600.0,
+          "sent": "VOLT 5.000",
+          "answer": null
+        },
+        {
+          "t_ms": 600.0,
+          "sent": "MEAS:CURR?",
+          "answer": "0.407332"
+        },
+        {
+          "t_ms": 800.0,
+          "sent": "VOLT 5.000",
+          "answer": null
+        },
+        {
+          "t_ms": 800.0,
+          "sent": "MEAS:CURR?",
+          "answer": "0.404469"
+        },
+        {
+          "t_ms": 1000.0,
+          "sent": "VOLT 5.000",
+          "answer": null
+        },
+        {
+          "t_ms": 1000.0,
+          "sent": "MEAS:CURR?",
+          "answer": "0.397125"
+        },
+        {
+          "t_ms": 1200.0,
+          "sent": "VOLT 5.000",
+          "answer": null
+        },
+        {
+          "t_ms": 1200.0,
+          "sent": "MEAS:CURR?",
+          "answer": "0.408317"
+        },
+        {
+          "t_ms": 1400.0,
+          "sent": "VOLT 5.000",
+          "answer": null
+        },
+        {
+          "t_ms": 1400.0,
+          "sent": "MEAS:CURR?",
+          "answer": "0.405043"
+        },
+        {
+          "t_ms": 1600.0,
+          "sent": "VOLT 5.000",
+          "answer": null
+        },
+        {
+          "t_ms": 1600.0,
+          "sent": "MEAS:CURR?",
+          "answer": "0.406682"
+        },
+        {
+          "t_ms": 1800.0,
+          "sent": "VOLT 5.000",
+          "answer": null
+        },
+        {
+          "t_ms": 1800.0,
+          "sent": "MEAS:CURR?",
+          "answer": "0.405769"
+        },
+        {
+          "t_ms": 2000.0,
+          "sent": "VOLT 5.000",
+          "answer": null
+        },
+        {
+          "t_ms": 2000.0,
+          "sent": "MEAS:CURR?",
+          "answer": "0.401764"
+        },
+        {
+          "t_ms": 2200.0,
+          "sent": "VOLT 5.000",
+          "answer": null
+        },
+        {
+          "t_ms": 2200.0,
+          "sent": "MEAS:CURR?",
+          "answer": "0.401345"
+        },
+        {
+          "t_ms": 2400.0,
+          "sent": "VOLT 5.000",
+          "answer": null
+        },
+        {
+          "t_ms": 2400.0,
+          "sent": "MEAS:CURR?",
+          "answer": "0.406033"
+        },
+        {
+          "t_ms": 2600.0,
+          "sent": "VOLT 5.000",
+          "answer": null
+        },
+        {
+          "t_ms": 2600.0,
+          "sent": "MEAS:CURR?",
+          "answer": "0.406430"
+        },
+        {
+          "t_ms": 2800.0,
+          "sent": "VOLT 5.000",
+          "answer": null
+        },
+        {
+          "t_ms": 2800.0,
+          "sent": "MEAS:CURR?",
+          "answer": "0.402421"
+        },
+        {
+          "t_ms": 3000.0,
+          "sent": "VOLT 5.000",
+          "answer": null
+        },
+        {
+          "t_ms": 3000.0,
+          "sent": "MEAS:CURR?",
+          "answer": "0.405774"
+        },
+        {
+          "t_ms": 3200.0,
+          "sent": "VOLT 5.000",
+          "answer": null
+        },
+        {
+          "t_ms": 3200.0,
+          "sent": "MEAS:CURR?",
+          "answer": "0.405544"
+        },
+        {
+          "t_ms": 3400.0,
+          "sent": "VOLT 5.000",
+          "answer": null
+        },
+        {
+          "t_ms": 3400.0,
+          "sent": "MEAS:CURR?",
+          "answer": "0.406702"
+        },
+        {
+          "t_ms": 3600.0,
+          "sent": "VOLT 5.000",
+          "answer": null
+        },
+        {
+          "t_ms": 3600.0,
+          "sent": "MEAS:CURR?",
+          "answer": "0.405888"
+        },
+        {
+          "t_ms": 3800.0,
+          "sent": "VOLT 5.000",
+          "answer": null
+        },
+        {
+          "t_ms": 3800.0,
+          "sent": "MEAS:CURR?",
+          "answer": "0.407197"
+        },
+        {
+          "t_ms": 4000.0,
+          "sent": "VOLT 5.000",
+          "answer": null
+        },
+        {
+          "t_ms": 4000.0,
+          "sent": "MEAS:CURR?",
+          "answer": "0.415088"
+        },
+        {
+          "t_ms": 4200.0,
+          "sent": "VOLT 5.000",
+          "answer": null
+        },
+        {
+          "t_ms": 4200.0,
+          "sent": "MEAS:CURR?",
+          "answer": "0.408418"
+        },
+        {
+          "t_ms": 4400.0,
+          "sent": "VOLT 5.000",
+          "answer": null
+        },
+        {
+          "t_ms": 4400.0,
+          "sent": "MEAS:CURR?",
+          "answer": "0.403120"
+        },
+        {
+          "t_ms": 4600.0,
+          "sent": "VOLT 5.000",
+          "answer": null
+        },
+        {
+          "t_ms": 4600.0,
+          "sent": "MEAS:CURR?",
+          "answer": "0.412723"
+        },
+        {
+          "t_ms": 4800.0,
+          "sent": "VOLT 5.000",
+          "answer": null
+        },
+        {
+          "t_ms": 4800.0,
+          "sent": "MEAS:CURR?",
+          "answer": "0.409493"
+        },
+        {
+          "t_ms": 5000.0,
+          "sent": "VOLT 5.000",
+          "answer": null
+        },
+        {
+          "t_ms": 5000.0,
+          "sent": "MEAS:CURR?",
+          "answer": "0.418188"
+        },
+        {
+          "t_ms": 5200.0,
+          "sent": "VOLT 5.000",
+          "answer": null
+        },
+        {
+          "t_ms": 5200.0,
+          "sent": "MEAS:CURR?",
+          "answer": "0.412978"
+        },
+        {
+          "t_ms": 5400.0,
+          "sent": "VOLT 5.000",
+          "answer": null
+        },
+        {
+          "t_ms": 5400.0,
+          "sent": "MEAS:CURR?",
+          "answer": "0.415718"
+        },
+        {
+          "t_ms": 5600.0,
+          "sent": "VOLT 5.000",
+          "answer": null
+        },
+        {
+          "t_ms": 5600.0,
+          "sent": "MEAS:CURR?",
+          "answer": "0.414091"
+        },
+        {
+          "t_ms": 5800.0,
+          "sent": "VOLT 5.000",
+          "answer": null
+        },
+        {
+          "t_ms": 5800.0,
+          "sent": "MEAS:CURR?",
+          "answer": "0.420874"
+        },
+        {
+          "t_ms": 6000.0,
+          "sent": "VOLT 5.000",
+          "answer": null
+        },
+        {
+          "t_ms": 6000.0,
+          "sent": "MEAS:CURR?",
+          "answer": "0.416051"
+        },
+        {
+          "t_ms": 6200.0,
+          "sent": "VOLT 5.000",
+          "answer": null
+        },
+        {
+          "t_ms": 6200.0,
+          "sent": "MEAS:CURR?",
+          "answer": "0.419270"
+        },
+        {
+          "t_ms": 6400.0,
+          "sent": "VOLT 5.000",
+          "answer": null
+        },
+        {
+          "t_ms": 6400.0,
+          "sent": "MEAS:CURR?",
+          "answer": "0.412017"
+        },
+        {
+          "t_ms": 6600.0,
+          "sent": "VOLT 5.000",
+          "answer": null
+        },
+        {
+          "t_ms": 6600.0,
+          "sent": "MEAS:CURR?",
+          "answer": "0.418402"
+        },
+        {
+          "t_ms": 6800.0,
+          "sent": "VOLT 5.000",
+          "answer": null
+        },
+        {
+          "t_ms": 6800.0,
+          "sent": "MEAS:CURR?",
+          "answer": "0.413631"
+        },
+        {
+          "t_ms": 7000.0,
+          "sent": "VOLT 5.000",
+          "answer": null
+        },
+        {
+          "t_ms": 7000.0,
+          "sent": "MEAS:CURR?",
+          "answer": "0.416108"
+        },
+        {
+          "t_ms": 7200.0,
+          "sent": "VOLT 5.000",
+          "answer": null
+        },
+        {
+          "t_ms": 7200.0,
+          "sent": "MEAS:CURR?",
+          "answer": "0.425342"
+        },
+        {
+          "t_ms": 7400.0,
+          "sent": "VOLT 5.000",
+          "answer": null
+        },
+        {
+          "t_ms": 7400.0,
+          "sent": "MEAS:CURR?",
+          "answer": "0.415147"
+        },
+        {
+          "t_ms": 7600.0,
+          "sent": "VOLT 5.000",
+          "answer": null
+        },
+        {
+          "t_ms": 7600.0,
+          "sent": "MEAS:CURR?",
+          "answer": "0.418560"
+        },
+        {
+          "t_ms": 7800.0,
+          "sent": "VOLT 5.000",
+          "answer": null
+        },
+        {
+          "t_ms": 7800.0,
+          "sent": "MEAS:CURR?",
+          "answer": "0.417823"
+        },
+        {
+          "t_ms": 8000.0,
+          "sent": "VOLT 5.000",
+          "answer": null
+        },
+        {
+          "t_ms": 8000.0,
+          "sent": "MEAS:CURR?",
+          "answer": "0.414938"
+        },
+        {
+          "t_ms": 8200.0,
+          "sent": "VOLT 5.000",
+          "answer": null
+        },
+        {
+          "t_ms": 8200.0,
+          "sent": "MEAS:CURR?",
+          "answer": "0.431325"
+        },
+        {
+          "t_ms": 8400.0,
+          "sent": "VOLT 5.000",
+          "answer": null
+        },
+        {
+          "t_ms": 8400.0,
+          "sent": "MEAS:CURR?",
+          "answer": "0.418143"
+        },
+        {
+          "t_ms": 8600.0,
+          "sent": "VOLT 5.000",
+          "answer": null
+        },
+        {
+          "t_ms": 8600.0,
+          "sent": "MEAS:CURR?",
+          "answer": "0.426547"
+        },
+        {
+          "t_ms": 8800.0,
+          "sent": "VOLT 5.000",
+          "answer": null
+        },
+        {
+          "t_ms": 8800.0,
+          "sent": "MEAS:CURR?",
+          "answer": "0.422467"
+        },
+        {
+          "t_ms": 9000.0,
+          "sent": "VOLT 5.000",
+          "answer": null
+        },
+        {
+          "t_ms": 9000.0,
+          "sent": "MEAS:CURR?",
+          "answer": "0.416863"
+        },
+        {
+          "t_ms": 9200.0,
+          "sent": "VOLT 5.000",
+          "answer": null
+        },
+        {
+          "t_ms": 9200.0,
+          "sent": "MEAS:CURR?",
+          "answer": "0.422644"
+        },
+        {
+          "t_ms": 9400.0,
+          "sent": "VOLT 5.000",
+          "answer": null
+        },
+        {
+          "t_ms": 9400.0,
+          "sent": "MEAS:CURR?",
+          "answer": "0.425462"
+        },
+        {
+          "t_ms": 9600.0,
+          "sent": "VOLT 5.000",
+          "answer": null
+        },
+        {
+          "t_ms": 9600.0,
+          "sent": "MEAS:CURR?",
+          "answer": "0.424141"
+        },
+        {
+          "t_ms": 9800.0,
+          "sent": "VOLT 5.000",
+          "answer": null
+        },
+        {
+          "t_ms": 9800.0,
+          "sent": "MEAS:CURR?",
+          "answer": "0.428794"
+        },
+        {
+          "t_ms": 10000.0,
+          "sent": "VOLT 5.000",
+          "answer": null
+        },
+        {
+          "t_ms": 10000.0,
+          "sent": "MEAS:CURR?",
+          "answer": "0.422601"
+        },
+        {
+          "t_ms": 10200.0,
+          "sent": "VOLT 5.000",
+          "answer": null
+        },
+        {
+          "t_ms": 10200.0,
+          "sent": "MEAS:CURR?",
+          "answer": "0.425619"
+        },
+        {
+          "t_ms": 10400.0,
+          "sent": "VOLT 5.000",
+          "answer": null
+        },
+        {
+          "t_ms": 10400.0,
+          "sent": "MEAS:CURR?",
+          "answer": "0.429556"
+        },
+        {
+          "t_ms": 10600.0,
+          "sent": "VOLT 5.000",
+          "answer": null
+        },
+        {
+          "t_ms": 10600.0,
+          "sent": "MEAS:CURR?",
+          "answer": "0.426891"
+        },
+        {
+          "t_ms": 10800.0,
+          "sent": "VOLT 5.000",
+          "answer": null
+        },
+        {
+          "t_ms": 10800.0,
+          "sent": "MEAS:CURR?",
+          "answer": "0.426605"
+        },
+        {
+          "t_ms": 11000.0,
+          "sent": "VOLT 5.000",
+          "answer": null
+        },
+        {
+          "t_ms": 11000.0,
+          "sent": "MEAS:CURR?",
+          "answer": "0.429585"
+        },
+        {
+          "t_ms": 11200.0,
+          "sent": "VOLT 5.000",
+          "answer": null
+        },
+        {
+          "t_ms": 11200.0,
+          "sent": "MEAS:CURR?",
+          "answer": "0.429290"
+        },
+        {
+          "t_ms": 11400.0,
+          "sent": "VOLT 5.000",
+          "answer": null
+        },
+        {
+          "t_ms": 11400.0,
+          "sent": "MEAS:CURR?",
+          "answer": "0.425759"
+        },
+        {
+          "t_ms": 11600.0,
+          "sent": "VOLT 5.000",
+          "answer": null
+        },
+        {
+          "t_ms": 11600.0,
+          "sent": "MEAS:CURR?",
+          "answer": "0.432901"
+        },
+        {
+          "t_ms": 11800.0,
+          "sent": "VOLT 5.000",
+          "answer": null
+        },
+        {
+          "t_ms": 11800.0,
+          "sent": "MEAS:CURR?",
+          "answer": "0.430789"
+        },
+        {
+          "t_ms": 12000.0,
+          "sent": "VOLT 5.000",
+          "answer": null
+        },
+        {
+          "t_ms": 12000.0,
+          "sent": "MEAS:CURR?",
+          "answer": "0.434525"
+        },
+        {
+          "t_ms": 12200.0,
+          "sent": "OUTP OFF",
+          "answer": null
+        }
+      ]
+    }
+  ],
+  "queues": {
+    "made": 1,
+    "open": []
+  },
+  "panel": [
+    {
+      "element": "stop",
+      "value": true,
+      "at_ms": 12100.0,
+      "by": "set",
+      "applied": true
+    }
+  ],
+  "check": {
+    "summary": {
+      "errors": 0,
+      "warnings": 0
+    },
+    "diagnostics": []
+  }
+}

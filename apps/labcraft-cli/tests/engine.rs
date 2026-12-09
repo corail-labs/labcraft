@@ -160,7 +160,12 @@ fn project_describe_lists_the_shipped_simulation_files_with_their_resources() {
     // And the supply of `soak` (acceptance-0.6.0, common conditions), under the name its program opens.
     let supply = simulations.iter().find(|file| file["file"] == "soak/supply.toml").unwrap_or_else(|| panic!("{simulations:?}"));
     assert_eq!(supply["resources"], json!(["ASRL3::INSTR"]));
-    assert_eq!(simulations.len(), 19, "nothing else");
+    // And the two of `soak_bench` (acceptance-0.7.0, scenarios 1 and 3), on the same name.
+    for name in ["soak_bench/supply.toml", "soak_bench/supply_hang.toml"] {
+        let supply = simulations.iter().find(|file| file["file"] == name).unwrap_or_else(|| panic!("{name}: {simulations:?}"));
+        assert_eq!(supply["resources"], json!(["ASRL3::INSTR"]), "{name}");
+    }
+    assert_eq!(simulations.len(), 21, "nothing else");
     let root = described["libraries"].as_array().unwrap().iter().find(|library| library["folder"] == ".").unwrap();
     let check_voltage = root["files"].as_array().unwrap().iter().find(|file| file["file"] == "check_voltage.lcf").unwrap();
     assert_eq!(check_voltage["declares"], json!({ "function": "check_voltage" }));

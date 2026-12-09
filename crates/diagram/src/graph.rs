@@ -182,6 +182,9 @@ pub struct Structure {
     /// How many of its inputs are its own: the selector, the first value of each carry, what each `in` walks. The
     /// outer values read inside come after them.
     pub own_inputs: usize,
+    /// For an `events`, how many of its own inputs are the notifiers of its arms, first, before the duration of its
+    /// `timeout`; none for another structure.
+    pub sources: usize,
 }
 
 impl Structure {
@@ -196,9 +199,11 @@ impl Structure {
 
     /// How a command names its input `terminal`, the structure named `name` (commands.md 9.2): the selector by the node
     /// alone, or by its place when the node bears the name of an output of the function, which a bare name names; a carry
-    /// or an `in` by its name; none for an outer value read inside, no place to wire.
+    /// or an `in` by its name; none for an outer value read inside, no place to wire, nor yet for the notifier of an arm of
+    /// an `events`, which no command wires: its name `h.source.quit` (commands.md 9.2) is not yet taken by `view.select`,
+    /// `layout` and the canvas.
     pub fn input_name(&self, name: &str, terminal: usize, terminal_name: &str, is_output: bool) -> Option<String> {
-        if name.is_empty() || terminal >= self.own_inputs {
+        if name.is_empty() || terminal >= self.own_inputs || terminal < self.sources {
             return None;
         }
         let selects = matches!(self.kind, StructureKind::Match | StructureKind::Handle);

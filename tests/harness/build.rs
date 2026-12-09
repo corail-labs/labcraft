@@ -25,6 +25,15 @@ fn main() {
     manifests.retain(|path| path.file_name().is_some_and(|name| name == "labcraft.toml"));
     writeln!(out, "pub static MANIFESTS: &[Embedded] = &[{}];", embedded(&root, &manifests)).unwrap();
 
+    // The simulation files of `examples/`, which a case of the corpus of runs may name (`examples/soak_bench/`, scenarios 1
+    // and 3 of 0.7.0): every `.toml` but the manifests and what a session writes in `.labcraft/`.
+    let mut simulations = Vec::new();
+    walk_with(&root.join("examples"), &mut simulations, "toml");
+    simulations.retain(|path| {
+        path.file_name().is_some_and(|name| name != "labcraft.toml") && !path.components().any(|part| part.as_os_str() == ".labcraft")
+    });
+    writeln!(out, "pub static SIMULATIONS: &[Embedded] = &[{}];", embedded(&root, &simulations)).unwrap();
+
     // The text form of the IR of each function of `PROGRAMS` (`docs/ir.md`, section 8).
     let snapshots = root.join("tests/harness/snapshots");
     println!("cargo::rerun-if-changed={}", snapshots.display());

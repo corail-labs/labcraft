@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 
 use super::{gives, refused};
-use crate::{Op, Passage, Point, Through, Within};
+use crate::{Op, Passage, Point, StructureKind, Through, Within};
 
 fn reframe(nodes: &[&str], inside: Option<&str>, arm: Option<&str>) -> Op {
     Op::NodeReframe {
@@ -397,5 +397,153 @@ fn f(x: f64, on: bool) -> (y: f64, z: f64) {
 ",
         reframe(&["z"], None, None),
         "name.taken",
+    );
+}
+
+/// The notifier of an arm of an `events`, moved into another arm of it while a node outside reads it too: the value leaves
+/// the arm by an output of the structure, which reads it by its source, though no operand holds it (spec 6.5), so it would
+/// read what it gives, as the canvas says (`soak_bench`, 0.7.0).
+#[test]
+fn a_notifier_moved_into_the_events_that_waits_on_it_is_a_cycle() {
+    refused(
+        "use notifier
+
+fn f() -> (y: bool, z: bool) {
+    quit = notifier.new(initial: false)
+    z = notifier.latest(quit)
+    y = events {
+        quit(q) => yield q
+        stop => yield true
+    }
+}
+
+panel {
+    control stop: button
+}
+",
+        reframe(&["quit"], Some("y"), Some("stop")),
+        "wire.cycle",
+    );
+}
+
+/// The same in the `events` of a loop, as the HMI of `soak_bench` is: the value leaves the arm, then the loop by a `last`,
+/// so the loop would give what its `events` waits on.
+#[test]
+fn a_notifier_moved_into_the_events_of_a_loop_that_waits_on_it_is_a_cycle() {
+    refused(
+        "use core
+use notifier
+
+fn f() -> (y: bool, z: bool) {
+    quit = notifier.new(initial: false)
+    z = notifier.latest(quit)
+    y = loop carry k = 0 {
+        halt = events {
+            quit(q) => yield q
+            stop => yield true
+        }
+        next k = core.add(k, 1)
+        until halt
+    }
+}
+
+panel {
+    control stop: button
+}
+",
+        with_through(reframe(&["quit"], Some("halt"), Some("stop")), &[("quit", Through::All(Passage::Last))]),
+        "wire.cycle",
+    );
+}
+
+/// A notifier made inside the loop and named as the one outside, which it hides (R-3): its `events` waits on the one inside,
+/// so the loop does not read what it gives, and a structure made around it is no cycle.
+#[test]
+fn a_source_that_names_a_value_of_its_own_body_is_no_cycle() {
+    let before = super::text(
+        "use core
+use notifier
+
+fn f() -> (y: bool, z: bool) {
+    y, quit = loop carry k = 0 {
+        quit = notifier.new(initial: false)
+        halt = events {
+            quit(q) => yield q
+            stop => yield true
+        }
+        next k = core.add(k, 1)
+        last quit
+        until halt
+    }
+    z = notifier.latest(quit)
+}
+
+panel {
+    control stop: button
+}
+",
+    );
+    let surround = Op::StructureSurround {
+        file: super::FILE.to_owned(),
+        kind: StructureKind::Loop,
+        nodes: vec!["y".to_owned()],
+        selector: None,
+        over: None,
+        arm: None,
+        within: Within::default(),
+        at: None,
+    };
+    if let Err(error) = super::run(&before, surround) {
+        panic!("{error:?}");
+    }
+}
+
+/// The notifier moved into the loop whose `events` waits on it: inside, it takes a name of its own (N-14), which the source
+/// of the arm takes too, since the frame of the `events` sees it (spec 6.5); outside, the loop gives it by its `last`.
+#[test]
+fn a_notifier_moved_into_the_loop_of_its_events_is_renamed_in_its_source() {
+    gives(
+        "use core
+use notifier
+
+fn f() -> (y: bool, z: bool) {
+    quit = notifier.new(initial: false)
+    z = notifier.latest(quit)
+    y = loop carry k = 0 {
+        halt = events {
+            quit(q) => yield q
+            stop => yield true
+        }
+        next k = core.add(k, 1)
+        until halt
+    }
+}
+
+panel {
+    control stop: button
+}
+",
+        with_through(reframe(&["quit"], Some("y"), None), &[("quit", Through::All(Passage::Last))]),
+        "use core
+use notifier
+
+fn f() -> (y: bool, z: bool) {
+    y, quit = loop carry k = 0 {
+        quit2 = notifier.new(initial: false)
+        halt = events {
+            quit2(q) => yield q
+            stop => yield true
+        }
+        next k = core.add(k, 1)
+        last quit2
+        until halt
+    }
+    z = notifier.latest(quit)
+}
+
+panel {
+    control stop: button
+}
+",
     );
 }

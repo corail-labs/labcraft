@@ -746,7 +746,8 @@ strings, structs and variants are behind an `Arc`, and a change works on a copy 
   and the settings of `run.set_element`; the clock of a deterministic run is the runtime's own. The runtime never calls
   `Instant::now` itself, which `clippy.toml` refuses and which traps in WASM. So the scheduler in real time is tested
   without the real clock: a `Control` of the tests jumps to the time each wait waits for (`crates/runtime`, and scenario 3,
-  point 2 in `tests/harness`), and only the corpus of runs waits on the real one (10.11).
+  point 2 in `tests/harness`), and only the corpus of runs (10.11) and the run in real time of the test of replay (14.5)
+  wait on the real one.
 
 ### 10.5 The interpreter and the primitives
 
@@ -2627,7 +2628,7 @@ way of the other wires.
 | `events` (scenario 4) | Run cases driven by `--set` at given times, a `ui.set` that wakes nothing, each mode of a `button`, the bound and what it drops; type-error cases for `LC4009` and `LC4011` |
 | `for … until` (scenario 6) | Run cases and type-error cases; the round trip of `format` |
 | The three loops (scenarios 1 and 3) | The run cases of `examples/soak_bench/`, on its simulation file and on one whose supply stops answering |
-| Replay (scenario 8) | A run in real time driven by `run.set_element` from a `Control` of the tests (10.4), then its trace replayed with `--replay` in deterministic mode: the same outputs, the same arms, the same file |
+| Replay (scenario 8) | The run of scenario 1 with its trace, and a run in real time on the real clock, driven by `run.set_element` as the window drives it; each trace replayed with `--replay` and `replay` of `run.start` in deterministic mode: the same outputs, the same arms, the same commands to the supply, the same file |
 | Drawing and editing (scenario 9) | The snapshots of `diagram` for the wires of a channel, an `events` and the `until` of a `for`, looked at by the owner before they are kept; unit tests of `structure.surround` with `events`, `structure.add_arm` on an `events`, `structure.add_until` and `node.set_types`, undo byte for byte |
 | Fuzz | A target that drives `queue.*` and `notifier.*` with random operations, times and closes, against a model written in the test: no panic, no value lost or given twice, no wait left when the model has none; the fuzz of `edit` runs the new commands, 8 hours before the tag |
 

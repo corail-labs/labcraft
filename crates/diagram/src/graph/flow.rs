@@ -122,6 +122,7 @@ impl<'a> Builder<'a> {
         let input = |name: String, operand: &Operand| self.input(name, operand, None);
         let mut inputs = Vec::new();
         let mut range_ends = Vec::new();
+        let mut sources = 0;
         let (kind, header, badge, parallel) = match value {
             Rhs::Loop(structure) => {
                 inputs.extend(structure.clauses.iter().filter_map(|clause| match &clause.kind {
@@ -170,6 +171,7 @@ impl<'a> Builder<'a> {
                     let path = Operand::Path(source.clone());
                     inputs.push(input(text(&path), &path));
                 }
+                sources = inputs.len();
                 inputs.extend(events.arms.iter().find_map(|arm| match &arm.pattern {
                     Pattern::Timeout { duration, .. } => Some(input("timeout".to_owned(), duration)),
                     _ => None,
@@ -182,8 +184,17 @@ impl<'a> Builder<'a> {
             .map(|index| self.output_of(targets, index, &targets.get(index).map(|target| self.target_text(target)).unwrap_or_default()))
             .collect();
         let own_inputs = inputs.len();
-        let structure =
-            Structure { kind, header: cut_text(&header).into_owned(), badge, parallel, inputs_at: Vec::new(), pair: None, range_ends, own_inputs };
+        let structure = Structure {
+            kind,
+            header: cut_text(&header).into_owned(),
+            badge,
+            parallel,
+            inputs_at: Vec::new(),
+            pair: None,
+            range_ends,
+            own_inputs,
+            sources,
+        };
         (Kind::Structure(structure), inputs, outputs)
     }
 

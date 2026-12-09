@@ -493,12 +493,20 @@ fn wires_from(edit: &mut Edit, from: Name, to: Name) {
     }
 }
 
-/// Each place that reads `value`, and each `after:` that waits for it, reads `to` instead.
+/// Each place that reads `value`, each `after:` that waits for it and each arm of an `events` that waits on it, reads `to`
+/// instead.
 fn rename_reads(edit: &mut Edit, value: &Value, to: Name) -> Result<(), EditError> {
     let from = value.name;
     let function = edit.body_function()?.clone();
     let found = readers(&function, value, &[]);
+    let sources: Vec<scope::Loc> = scope::all(&function).into_iter().filter(|loc| scope::sees(&function, value, &loc.body)).collect();
     let target = edit.body_function_mut()?;
+    // An `events` whose frame sees the input names it by the source of an arm (spec 6.5), which no operand holds.
+    for loc in sources {
+        if let Some(statement) = scope::statement_mut(target, &loc) {
+            crate::names::rename_sources(statement, from, to);
+        }
+    }
     for reader in found {
         match reader {
             crate::delete::Reader::Slot(loc, slot) => {
