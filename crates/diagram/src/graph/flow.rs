@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use labcraft_check::Meaning;
 use labcraft_format::{write_operand, write_pattern};
-use labcraft_graph::{Body, ClauseKind, Constant, Gather, Id, Operand, OrderRef, Pattern, Rhs, Signature, Statement, StatementKind, Target};
+use labcraft_graph::{Body, ClauseKind, Constant, Gather, Id, Operand, OrderRef, Path, Pattern, Rhs, Signature, Statement, StatementKind, Target};
 use labcraft_types::{Name, TyId, cut_text};
 
 use super::{
@@ -30,6 +30,8 @@ pub(super) struct Flow {
     notches: HashMap<(usize, Id), usize>,
     /// The input of a structure through which an outer value enters it: by node and value.
     crossings: HashMap<(usize, Id), usize>,
+    /// The structures whose inputs on the header are already in `crossings`, by the values they read.
+    indexed: std::collections::HashSet<usize>,
     /// For each input of a structure that an outer value takes, its notch in each body that reads it: the number of
     /// the body among the bodies of the structure, and the index of the notch.
     pub arm_notches: HashMap<(usize, usize), Vec<(usize, usize)>>,
@@ -91,6 +93,7 @@ impl<'a> Builder<'a> {
             caption,
             pattern: String::new(),
             traced: String::new(),
+            channel: false,
             arm: None,
             nodes: Vec::new(),
             owner: None,
@@ -100,6 +103,14 @@ impl<'a> Builder<'a> {
             slots: Vec::new(),
             pair: (None, None),
             wires: Vec::new(),
+        }
+    }
+
+    /// The notifier that the source of an arm of an `events` names (spec 6.5): a value; an element is not one.
+    fn notifier_of<'p>(&self, pattern: &'p Pattern) -> Option<&'p Path> {
+        match pattern {
+            Pattern::Source { source, .. } if matches!(self.resolved().of(source.id), Meaning::Value(_)) => Some(source),
+            _ => None,
         }
     }
 
@@ -152,18 +163,17 @@ impl<'a> Builder<'a> {
                 inputs.push(input(selector.clone(), &branching.selector));
                 (kind, format!("{keyword} {selector}"), None, false)
             }
-            // Each notifier by its name, and the duration of its `timeout`, enter it as a selector enters a `match`.
+            // Each notifier by its name, in the order of the arms, then the duration of its `timeout` below them (notation
+            // 5.3); an element enters by no wire.
             Rhs::Events(events) => {
-                for arm in &events.arms {
-                    match &arm.pattern {
-                        Pattern::Source { source, .. } if matches!(self.resolved().of(source.id), Meaning::Value(_)) => {
-                            let path = Operand::Path(source.clone());
-                            inputs.push(input(text(&path), &path));
-                        }
-                        Pattern::Timeout { duration, .. } => inputs.push(input("timeout".to_owned(), duration)),
-                        _ => {}
-                    }
+                for source in events.arms.iter().filter_map(|arm| self.notifier_of(&arm.pattern)) {
+                    let path = Operand::Path(source.clone());
+                    inputs.push(input(text(&path), &path));
                 }
+                inputs.extend(events.arms.iter().find_map(|arm| match &arm.pattern {
+                    Pattern::Timeout { duration, .. } => Some(input("timeout".to_owned(), duration)),
+                    _ => None,
+                }));
                 (StructureKind::Events, "events".to_owned(), None, false)
             }
             Rhs::Call(_) | Rhs::Struct(_) | Rhs::Operand(_) => (StructureKind::Loop, String::new(), None, false),
@@ -186,6 +196,7 @@ impl<'a> Builder<'a> {
             caption: String::new(),
             pattern: String::new(),
             traced: String::new(),
+            channel: false,
             arm,
             nodes: Vec::new(),
             owner: None,
@@ -271,6 +282,7 @@ impl<'a> Builder<'a> {
                     })
                     .collect();
                 frame.caption = cut_text(&titles.join(", ")).into_owned();
+                frame.channel = arm_of.patterns().any(|pattern| self.notifier_of(pattern).is_some());
                 let written: Vec<String> = arm_of
                     .patterns()
                     .map(|pattern| match pattern {
@@ -570,16 +582,23 @@ impl<'a> Builder<'a> {
         for pair in chain.windows(2).rev() {
             let (Some(&inner), Some(&outer)) = (pair.first(), pair.get(1)) else { continue };
             let Some(structure) = graph.bodies.get(inner).and_then(|frame| frame.owner) else { return Ok(None) };
-            // The selector of a `match` or a `handle` serves as the notch of its value (notation 5): no second wire.
-            let selector = graph.nodes.get(structure).is_some_and(|node| {
-                matches!(&node.kind, Kind::Structure(found) if matches!(found.kind, StructureKind::Match | StructureKind::Handle))
-                    && node
-                        .inputs
-                        .first()
-                        .is_some_and(|first| first.reads.iter().any(|(id, _)| matches!(self.resolved().of(*id), Meaning::Value(read) if read == def)))
-            });
-            if selector {
-                flow.crossings.entry((structure, def)).or_insert(0);
+            // The selector of a `match` or a `handle` serves as the notch of its value (notation 5), and so does a terminal of
+            // an `events`, a notifier it waits on or the duration of its `timeout` (5.3): no second wire. Each structure
+            // indexed once, by the values its inputs on the header read whole, the first input that reads one keeping it: an
+            // input that reads a field (`match s.mode`) carries the field, not the value.
+            if flow.indexed.insert(structure)
+                && let Some(node) = graph.nodes.get(structure)
+                && let Kind::Structure(found) = &node.kind
+            {
+                for (input, terminal) in node.inputs.iter().enumerate().take(found.header_inputs()) {
+                    for (id, text) in &terminal.reads {
+                        if let Meaning::Value(read) = self.resolved().of(*id)
+                            && !text.contains('.')
+                        {
+                            flow.crossings.entry((structure, read)).or_insert(input);
+                        }
+                    }
+                }
             }
             let input = match flow.crossings.get(&(structure, def)) {
                 Some(&input) => input,

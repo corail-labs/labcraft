@@ -517,6 +517,8 @@ pub struct Tab {
     pub kind: TabKind,
     /// The title of its arm, as the list of a selector writes it.
     pub caption: String,
+    /// Its arm waits on a notifier: its title in the colour of channels, in the list too (notation 5.3).
+    pub channel: bool,
 }
 
 /// A tab of a row, or a part of the selector that stands for the row when its tabs do not hold in the width of the

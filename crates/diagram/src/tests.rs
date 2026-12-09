@@ -1110,6 +1110,154 @@ fn an_events_is_a_frame_with_an_arm_per_source() {
     assert_eq!(inputs, ["quit", "timeout"]);
 }
 
+/// Three sources of an `events` (notation 5.3): an element, two notifiers written after it, `b` before `a`, and a
+/// `timeout` between them; the arm of the element reads `k` from outside, and the arm of `b` sends to `a`.
+const EVENTS: &str = "labcraft 1\n\nuse notifier\n\nfn main(a: notifier<bool>, b: notifier<bool>, k: f64) -> (y: f64, err: error) {\n    y, err = events {\n        level(v) => yield (k, none)\n        b(x) => {\n            e = notifier.send(a, x)\n            yield (1.0, e)\n        }\n        timeout 1 s => yield (0.0, none)\n        a => yield (2.0, none)\n    }\n}\n\npanel {\n    control level: numeric(default: 0.0)\n}\n";
+
+/// The mark of an `events` is an hourglass, two triangles point to point (notation 5.3), and its edge that of a choice.
+#[test]
+fn the_mark_of_an_events_is_an_hourglass() {
+    let drawing = drawing_of(EVENTS);
+    let group = drawing.groups.iter().find(|group| group.node == "y").unwrap();
+    let marks: Vec<&Vec<(i64, i64)>> = group
+        .shapes
+        .iter()
+        .filter_map(|shape| match shape {
+            // In lines of 1.5, unfilled: not a terminal.
+            Shape::Poly { points, closed: true, paint } if points.len() == 4 && paint.fill.is_none() && paint.width == 150 => Some(points),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(marks.len(), 1);
+    // Its two bases, the top then the bottom, and the two lines that cross between them.
+    let points = marks[0];
+    assert!(points[0].1 == points[1].1 && points[2].1 == points[3].1 && points[0].1 < points[2].1);
+    assert!(points[0].0 == points[2].0 && points[1].0 == points[3].0);
+}
+
+/// The terminals of an `events` (notation 5.3): its notifiers in the order of the arms, the first in the middle of its
+/// header and the next a place (24) below, its `timeout` a place below them with its constant on a pill; `k`, which an
+/// arm reads, at its notch in that arm, which starts below them; `a`, waited on by one arm and read by another, by its
+/// terminal alone: one wire outside.
+#[test]
+fn the_terminals_of_an_events_stand_a_place_apart_from_its_header() {
+    let drawing = drawing_of(EVENTS);
+    let structure = drawing.placed.iter().position(|placed| !placed.holds.is_empty()).unwrap();
+    let top = drawing.placed[structure].y;
+    let at = |name: &str| {
+        let hints: Vec<i64> = drawing
+            .hints
+            .iter()
+            .filter(|hint| hint.placed == Some(structure) && hint.text.starts_with(&format!("{name}: ")))
+            .map(|hint| hint.y + hint.height / 2 - top)
+            .collect();
+        assert_eq!(hints.len(), 1, "{name}");
+        hints[0]
+    };
+    assert_eq!((at("b"), at("a"), at("timeout")), (1200, 3600, 6000));
+    let k = at("k");
+    assert!(k >= 6000 + 2400, "{k}");
+    let group = drawing.groups.iter().find(|group| group.node == "y").unwrap();
+    assert!(
+        group
+            .shapes
+            .iter()
+            .any(|shape| matches!(shape, Shape::Text { runs, .. } if runs.iter().map(|run| run.text.as_str()).collect::<String>() == "1 s"))
+    );
+    let (checked, names) = checked(&[("main.lcf", EVENTS)]);
+    let graph = graph(&checked, &names, "main.lcf");
+    let inputs: Vec<&str> = graph.nodes[0].inputs.iter().map(|input| input.name.as_str()).collect();
+    assert_eq!(inputs, ["b", "a", "timeout", "k"]);
+    // Outside: `a`, `b` and `k` to the structure, and its two outputs; no second wire for `a`.
+    let outer: Vec<&str> = graph.bodies[0].wires.iter().map(|wire| wire.name.as_str()).collect();
+    assert_eq!(outer.iter().filter(|&&name| name == "a").count(), 1, "{outer:?}");
+}
+
+/// Five notifiers and a `timeout`: their terminals from 12 to 132 under the top of the frame, a place apart; the arms
+/// start a place below the last, so that the notch of `k`, in the second arm, stands below them, unfolded and in tabs,
+/// and the frame holds them all (notation 5.3).
+#[test]
+fn the_arms_of_an_events_start_below_its_terminals() {
+    let main = "labcraft 1\n\nfn main(a: notifier<bool>, b: notifier<bool>, c: notifier<bool>, d: notifier<bool>, f: notifier<bool>, k: f64) -> (y: f64) {\n    y = events {\n        a => yield 0.0\n        b => yield k\n        c => yield 0.0\n        d => yield 0.0\n        f => yield 0.0\n        timeout 1 s => yield 0.0\n    }\n}\n";
+    let (checked, names) = checked(&[("main.lcf", main)]);
+    for tabs in [false, true] {
+        let Drawn::Drawing(drawing) =
+            draw(&checked, index_of(&checked, "main.lcf"), &names, &ViewState { tabs, ..ViewState::default() }, &DiagramLimits::default())
+        else {
+            panic!()
+        };
+        let structure = drawing.placed.iter().position(|placed| !placed.holds.is_empty()).unwrap();
+        let frame = &drawing.placed[structure];
+        let at = |name: &str| {
+            drawing
+                .hints
+                .iter()
+                .find(|hint| hint.placed == Some(structure) && hint.text.starts_with(&format!("{name}: ")))
+                .map(|hint| hint.y + hint.height / 2 - frame.y)
+                .unwrap()
+        };
+        let terminals: Vec<i64> = ["a", "b", "c", "d", "f", "timeout"].map(at).to_vec();
+        assert_eq!(terminals, [1200, 3600, 6000, 8400, 10800, 13200], "tabs: {tabs}");
+        assert!(at("k") > 13200 + 2400, "tabs: {tabs}, k at {}", at("k"));
+        assert!(frame.height > 13200 + 2400, "tabs: {tabs}");
+    }
+}
+
+/// A terminal on the header that reads a field carries the field, not the value: an arm that reads the value has a
+/// wire of its own, which crosses the frame at its notch (notation 5, 5.3), for an `events` as for a `match`.
+#[test]
+fn a_terminal_that_reads_a_field_is_not_the_notch_of_its_value() {
+    let settings = "labcraft 1\n\ntype Settings = struct {\n    period: duration,\n    limit: f64,\n    mode: i32,\n}\n";
+    for main in [
+        "labcraft 1\n\nfn main(cfg: Settings) -> (y: f64) {\n    y = events {\n        timeout cfg.period => yield cfg.limit\n    }\n}\n",
+        "labcraft 1\n\nfn main(cfg: Settings) -> (y: f64) {\n    y = match cfg.mode {\n        1 => yield cfg.limit\n        _ => yield 0.0\n    }\n}\n",
+    ] {
+        let (checked, names) = checked(&[("main.lcf", main), ("Settings.lct", settings)]);
+        assert!(checked.report.diagnostics().is_empty(), "{:?}", checked.report.diagnostics());
+        let graph = graph(&checked, &names, "main.lcf");
+        let inputs: Vec<&str> = graph.nodes[0].inputs.iter().map(|input| input.name.as_str()).collect();
+        assert_eq!(inputs.len(), 2, "{main}: {inputs:?}");
+        assert_eq!(inputs[1], "cfg", "{main}");
+    }
+}
+
+/// An `events` without a notifier or a `timeout` has no terminal on its header: an outer value that an arm reads enters
+/// at its notch, not where the selector of a `match` stands (notation 5.3).
+#[test]
+fn an_events_has_no_selector() {
+    let main = "labcraft 1\n\nfn main(k: f64) -> (y: f64) {\n    y = events {\n        level(v) => yield v\n        stop => yield k\n    }\n}\n\npanel {\n    control level: numeric(default: 0.0)\n    control stop: button\n}\n";
+    let drawing = drawing_of(main);
+    let structure = drawing.placed.iter().position(|placed| !placed.holds.is_empty()).unwrap();
+    let hint = drawing.hints.iter().find(|hint| hint.placed == Some(structure) && hint.text.starts_with("k: ")).unwrap();
+    assert!(hint.y + hint.height / 2 - drawing.placed[structure].y > 2400);
+}
+
+/// The title of an arm that waits on a notifier is in the colour of channels, unfolded and in tabs, its tab shown or not;
+/// the others keep theirs (notation 5.3).
+#[test]
+fn the_title_of_an_arm_on_a_notifier_is_in_the_colour_of_channels() {
+    let ink = |shapes: &[Shape], text: &str| {
+        shapes.iter().find_map(|shape| match shape {
+            Shape::Text { runs, .. } if runs.iter().map(|run| run.text.as_str()).collect::<String>() == text => runs.first().map(|run| run.token),
+            _ => None,
+        })
+    };
+    let unfolded = drawing_of(EVENTS);
+    let title = |arm: &str| unfolded.groups.iter().filter(|group| group.arm.as_deref() == Some(arm)).find_map(|group| ink(&group.shapes, arm));
+    assert_eq!(title("b(x)"), Some("wire.channel"));
+    assert_eq!(title("a"), Some("wire.channel"));
+    assert_eq!(title("level(v)"), Some("ink.muted"));
+    let (checked, names) = checked(&[("main.lcf", EVENTS)]);
+    let Drawn::Drawing(tabs) =
+        draw(&checked, index_of(&checked, "main.lcf"), &names, &ViewState { tabs: true, ..ViewState::default() }, &DiagramLimits::default())
+    else {
+        panic!()
+    };
+    let tab = |arm: &str| tabs.tabs.iter().find(|tab| tab.caption == arm).map(|tab| (ink(&tab.shown, arm), ink(&tab.other, arm)));
+    assert_eq!(tab("b(x)"), Some((Some("wire.channel"), Some("wire.channel"))));
+    assert_eq!(tab("level(v)"), Some((Some("node.title"), Some("ink.muted"))));
+}
+
 /// The grid of an icon is the `viewBox` of its symbol, its width then its height; a grid not written in decimal digits
 /// (`3_2`) or past its bounds (`4`), which `check` refuses (`LC5008`), gives way to the label (11.1).
 #[test]
