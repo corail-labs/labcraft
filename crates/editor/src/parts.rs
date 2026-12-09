@@ -1,10 +1,12 @@
 //! The parts of a structure in its context menu (notation 2.6, "The parts of a structure"): its arms, its carries, its
-//! clauses, its `collect` lines and its options. The menu says what the structure has; the commands judge it again.
+//! clauses, its `collect` lines, the `until` of a `for` and its options. The menu says what the structure has; the
+//! commands judge it again.
 
 use egui::{Pos2, Ui};
 use labcraft_diagram::Drawing;
 
 use crate::fields::FieldKind;
+use crate::wiring::centre;
 
 /// What the context menu of a structure offers, read from the drawing.
 pub(crate) struct PartsMenu {
@@ -20,10 +22,15 @@ pub(crate) struct PartsMenu {
 }
 
 enum Shape {
-    /// A `match` or a `handle`: the patterns of the arm right-clicked or shown, and how many arms it has.
+    /// A `match`, a `handle` or an `events`: the patterns of the arm right-clicked or shown, and how many arms it has.
     Arms { arm: Option<String>, count: usize },
-    /// A `for` or a `loop`.
-    Loop { each: bool, parallel: bool, continue_on_error: bool, carries: bool },
+    /// A `for` or a `loop`; `until`, a `for` that has an `until` (spec 6.2).
+    Loop { each: bool, parallel: bool, continue_on_error: bool, carries: bool, until: bool },
+}
+
+/// Whether the `for` `placed` has an `until`: the part of a terminal of its body (commands.md 9.10).
+fn has_until(drawing: &Drawing, placed: usize) -> bool {
+    drawing.placed.get(placed).is_some_and(|node| drawing.ports.iter().any(|port| node.holds.contains(&port.body) && port.part == "until"))
 }
 
 /// What the menu chose.
@@ -51,7 +58,8 @@ impl PartsMenu {
             .is_some_and(|text| text.trim_start_matches('[').trim_end_matches(']') == "error");
         let shape = if first.looping {
             let carries = node.holds.iter().any(|&body| drawing.ports.iter().any(|port| port.body == body && port.part.starts_with("carry ")));
-            Shape::Loop { each: first.each, parallel: first.parallel, continue_on_error: first.continue_on_error, carries }
+            let until = first.each && has_until(drawing, placed);
+            Shape::Loop { each: first.each, parallel: first.parallel, continue_on_error: first.continue_on_error, carries, until }
         } else {
             // The arm right-clicked, else the one shown.
             let rank = arm.or_else(|| {
@@ -82,12 +90,19 @@ impl PartsMenu {
                     }
                 }
             }
-            Shape::Loop { each, parallel, continue_on_error, carries } => {
+            Shape::Loop { each, parallel, continue_on_error, carries, until } => {
                 if !parallel && ui.button("Add carry…").clicked() {
                     chosen = Some(Chosen::Field(FieldKind::AddCarry { structure: structure.clone() }, "acc = 0".to_owned()));
                 }
                 if *each && ui.button("Add clause…").clicked() {
                     chosen = Some(Chosen::Intent(crate::Intent::AddClause { structure: structure.clone(), over: None }));
+                }
+                // The `until` of a `for` (0.7.0): added with a hole, removed; a `for parallel` has neither (notation 2.6).
+                if *each && !parallel && !until && ui.button("Add until").clicked() {
+                    chosen = Some(Chosen::Intent(crate::Intent::AddUntil { structure: structure.clone(), value: None }));
+                }
+                if *each && !parallel && *until && self.part.as_deref() != Some("until") && ui.button("Remove until").clicked() {
+                    chosen = Some(Chosen::Intent(crate::Intent::RemovePart { structure: structure.clone(), part: "until".to_owned() }));
                 }
                 if let Some(part) = &self.part
                     && ui.button(format!("Remove {}", part_label(part))).clicked()
@@ -236,7 +251,7 @@ impl crate::Canvas {
             PartAsked::AddArm if !first.looping => {
                 self.edit_part(placed, FieldKind::AddArm { structure }, String::new());
             }
-            PartAsked::AddArm => return Err("a loop has one body: arms are for a `match` or a `handle`".to_owned()),
+            PartAsked::AddArm => return Err("a loop has one body: arms are for a `match`, a `handle` or an `events`".to_owned()),
             PartAsked::AddCarry if first.parallel => return Err("a `for parallel` takes no carry (spec 6.2)".to_owned()),
             PartAsked::AddCarry if first.looping => {
                 self.edit_part(placed, FieldKind::AddCarry { structure }, "acc = 0".to_owned());
@@ -259,8 +274,8 @@ impl crate::Canvas {
     }
 }
 
-/// The `+` after the last tab of each `match` or `handle` shown in tabs (notation 2.6), in units: what a click on it
-/// opens, "Add arm…". It stands right after the last tab, or the last part of the selector, as high as a tab.
+/// The `+` after the last tab of each `match`, `handle` or `events` shown in tabs (notation 2.6), in units: what a click
+/// on it opens, "Add arm…". It stands right after the last tab, or the last part of the selector, as high as a tab.
 pub(crate) fn plus_tabs(
     drawing: &Drawing,
     offset_of: &dyn Fn(usize) -> egui::Vec2,
@@ -284,8 +299,53 @@ pub(crate) fn plus_tabs(
         .collect()
 }
 
-/// Where a wire from `source` dropped at `at`, on no terminal, adds a part (notation 2.6): on the inner right edge of a
-/// loop that holds the value, a `collect`, or a `last` with `alt`; on that of an arm shown that holds it, a `yield`; on the
+/// How high the corner of the inner right edge of a `for` that takes its `until` is, in units: above its error register,
+/// or the bottom of its frame (decision of the owner, 2026-12-09).
+const UNTIL_CORNER: f32 = 24.0;
+
+/// The `for` whose `until` a wire of a `bool` from `source`, at `at`, would give (notation 2.6, "The `until` of a
+/// `for`"): within `reach` of the inner right edge of the body that holds the value, in the corner above its error
+/// register, of a `for` shown, not parallel, that has no `until` yet. Its name as a command names it, and where its `until`
+/// terminal shows, in units.
+pub(crate) fn until_corner(
+    drawing: &Drawing,
+    source: &labcraft_diagram::Port,
+    at: Pos2,
+    reach: f32,
+    visible: &dyn Fn(Option<usize>) -> bool,
+) -> Option<(String, Pos2)> {
+    if source.input || source.name.is_empty() || source.ty.and_then(|ty| drawing.types.get(ty)).map(String::as_str) != Some("bool") {
+        return None;
+    }
+    let body = drawing.bodies.get(source.body).filter(|body| body.each && !body.parallel)?;
+    let owner = body.owner?;
+    let node = drawing.placed.get(owner).filter(|node| !node.name.is_empty())?;
+    let within = drawing.ports.iter().find(|port| port.placed == Some(owner)).and_then(|port| port.within);
+    if !visible(within) || has_until(drawing, owner) {
+        return None;
+    }
+    let (x, y, width, height) = body.frame;
+    let right = (x + width) as f32 / 100.0;
+    if (at.x - right).abs() > reach {
+        return None;
+    }
+    // The error register: the lowest carry of an `error` on the right edge (notation 5.1), whose box the corner is above.
+    let next = format!("{}.next.", node.name);
+    let register = drawing
+        .ports
+        .iter()
+        .filter(|port| port.body == source.body && port.input && port.name.starts_with(&next))
+        .filter(|port| port.ty.and_then(|ty| drawing.types.get(ty)).is_some_and(|ty| ty == "error"))
+        .map(|port| centre(port).y - 8.0)
+        .reduce(f32::max);
+    let bottom = register.unwrap_or((y + height) as f32 / 100.0);
+    let inside = at.y <= bottom && at.y >= bottom - UNTIL_CORNER;
+    inside.then(|| (node.name.clone(), Pos2::new(right, bottom - UNTIL_CORNER / 2.0)))
+}
+
+/// Where a wire from `source` dropped at `at`, on no terminal, adds a part (notation 2.6): in the corner of the inner right
+/// edge of a `for` above its error register, a wire of a `bool`, its `until`; elsewhere on the inner right edge of a loop
+/// that holds the value, a `collect`, or a `last` with `alt`; on that of an arm shown that holds it, a `yield`; on the
 /// left edge of a `for` that the value comes into from outside, a clause.
 pub(crate) fn edge_drop(
     drawing: &Drawing,
@@ -297,6 +357,9 @@ pub(crate) fn edge_drop(
 ) -> Option<crate::Intent> {
     if source.input || source.name.is_empty() {
         return None;
+    }
+    if let Some((structure, _)) = until_corner(drawing, source, at, reach, visible) {
+        return Some(crate::Intent::AddUntil { structure, value: Some(source.name.clone()) });
     }
     let inside = |mut body: usize, outer: usize| {
         for _ in 0..=drawing.bodies.len() {

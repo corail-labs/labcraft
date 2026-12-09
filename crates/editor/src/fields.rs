@@ -3,9 +3,13 @@
 //! inserted. Enter, or a click elsewhere, writes what was typed (decision of the owner, 2026-11-17); Escape writes
 //! nothing. A command that refuses leaves the field open, its text kept, a red border and the message under it.
 
+use std::collections::BTreeSet;
+
 use egui::{Pos2, Rect, Vec2};
 use labcraft_diagram::{Drawing, Holds, Port, Shape};
 
+use crate::frames::seen_by;
+use crate::sources::{self, Offers};
 use crate::wiring::centre;
 use crate::{Canvas, Frame, Input, Intent};
 
@@ -57,12 +61,32 @@ pub(crate) struct Field {
     /// Written, and the answer not back yet.
     pending: bool,
     focused: bool,
+    /// For the source of an arm of an `events`, the list of sources under it (notation 2.6).
+    pub(crate) offers: Option<Offers>,
+    /// A row of that list wrote its name: the field takes the keyboard back, its cursor after the text.
+    refocus: bool,
 }
 
 impl Field {
     fn new(kind: FieldKind, text: String, at: Pos2, placed: Option<usize>) -> Field {
-        Field { kind, original: text.clone(), text, at, placed, error: None, pending: false, focused: false }
+        Field { kind, original: text.clone(), text, at, placed, error: None, pending: false, focused: false, offers: None, refocus: false }
     }
+}
+
+/// The list of sources of the field of an arm of the structure `placed`, when it is an `events` (notation 2.6): what has
+/// no arm yet, the source of the arm whose patterns change being its own.
+fn source_offers(drawing: &Drawing, placed: usize, kind: &FieldKind) -> Option<Offers> {
+    let node = drawing.placed.get(placed)?;
+    drawing.bodies.get(*node.holds.first()?).filter(|body| body.events)?;
+    let mut armed = sources::armed(drawing, placed);
+    match kind {
+        FieldKind::AddArm { .. } => {}
+        FieldKind::Patterns { arm, .. } => armed.retain(|source| source != sources::bare(arm)),
+        _ => return None,
+    }
+    // Not what the structure itself gives, which it cannot wait on.
+    let seen = seen_by(drawing, node.body, &BTreeSet::from([placed]));
+    Some(Offers::new(sources::offered(drawing, &seen, &armed)))
 }
 
 /// A text of a node, where it is in units.
@@ -380,10 +404,12 @@ impl Canvas {
         let Some(drawing) = self.drawing.clone() else { return false };
         let at = crate::parts::field_at(&drawing, placed, &kind);
         let adds = matches!(kind, FieldKind::AddArm { .. } | FieldKind::AddCarry { .. });
+        let offers = source_offers(&drawing, placed, &kind);
         let mut field = Field::new(kind, text, at, Some(placed));
         if adds {
             field.original = String::new();
         }
+        field.offers = offers.map(|offers| offers.opened_on(&field.text));
         self.field = Some(field);
         true
     }
@@ -523,37 +549,71 @@ impl Canvas {
         let red = frame.theme.color("mark.invalid");
         let mut written = None;
         let mut cancelled = false;
-        egui::Area::new(egui::Id::unique("labcraft-field-in-place")).order(egui::Order::Foreground).fixed_pos(corner).show(&frame.ctx, |ui| {
-            let mut popup = egui::Frame::popup(ui.style());
-            if field.error.is_some() {
-                popup = popup.stroke(egui::Stroke::new(1.5, red));
-            }
-            popup.show(ui, |ui| {
-                let width = (field.text.chars().count() as f32 * 8.0 + 24.0).clamp(64.0, 360.0);
-                let edit = egui::TextEdit::singleline(&mut field.text).desired_width(width).interactive(!field.pending);
-                let output = edit.show(ui);
-                let response = output.response;
-                if !field.focused {
-                    response.request_focus();
-                    // All of it selected: one types over it (decision of the owner, 2026-11-17).
-                    let mut state = output.state;
-                    let all = egui::text::CCursorRange::two(egui::text::CCursor::new(0), egui::text::CCursor::new(field.text.chars().count()));
-                    state.cursor.set_char_range(Some(all));
-                    state.store(ui.ctx(), response.id);
-                    field.focused = true;
+        // A row of the list of sources chosen with the arrows: Enter writes its name, and the field keeps the keyboard.
+        if !field.pending
+            && let Some(offers) = &mut field.offers
+            && offers.keys(&frame.ctx, &mut field.text)
+        {
+            field.refocus = true;
+        }
+        let area =
+            egui::Area::new(egui::Id::unique("labcraft-field-in-place")).order(egui::Order::Foreground).fixed_pos(corner).show(&frame.ctx, |ui| {
+                let mut popup = egui::Frame::popup(ui.style());
+                if field.error.is_some() {
+                    popup = popup.stroke(egui::Stroke::new(1.5, red));
                 }
-                if let Some(error) = &field.error {
-                    ui.label(egui::RichText::new(error.as_str()).color(red).small());
-                }
-                if response.lost_focus() && !field.pending {
-                    if ui.input(|keys| keys.key_pressed(egui::Key::Escape)) {
-                        cancelled = true;
-                    } else {
-                        written = Some(field.text.trim().to_owned());
+                popup.show(ui, |ui| {
+                    let width = (field.text.chars().count() as f32 * 8.0 + 24.0).clamp(if field.offers.is_some() { 200.0 } else { 64.0 }, 360.0);
+                    let edit = egui::TextEdit::singleline(&mut field.text).desired_width(width).interactive(!field.pending);
+                    let output = edit.show(ui);
+                    let response = output.response;
+                    if !field.focused || field.refocus {
+                        // With its filter at once: the arrows that choose a row, pressed on the next frame, must not move
+                        // the focus onto the rows, which the text edit locks only from the frame after.
+                        ui.memory_mut(|memory| memory.request_focus_with_filter(response.id, sources::ARROWS));
+                        // All of it selected: one types over it (decision of the owner, 2026-11-17); after a source chosen, the
+                        // cursor at its end, for `(x)`.
+                        let mut state = output.state;
+                        let end = egui::text::CCursor::new(field.text.chars().count());
+                        let range = if field.refocus {
+                            egui::text::CCursorRange::one(end)
+                        } else {
+                            egui::text::CCursorRange::two(egui::text::CCursor::new(0), end)
+                        };
+                        state.cursor.set_char_range(Some(range));
+                        state.store(ui.ctx(), response.id);
+                        field.focused = true;
+                        field.refocus = false;
                     }
-                }
+                    if let Some(error) = &field.error {
+                        ui.label(egui::RichText::new(error.as_str()).color(red).small());
+                    }
+                    if let Some(offers) = &mut field.offers
+                        && !field.pending
+                        && offers.show(ui, &mut field.text)
+                    {
+                        field.refocus = true;
+                    }
+                    if response.lost_focus() && !field.pending {
+                        if ui.input(|keys| keys.key_pressed(egui::Key::Escape)) {
+                            cancelled = true;
+                        } else {
+                            written = Some(field.text.trim().to_owned());
+                        }
+                    }
+                });
             });
-        });
+        // A press on the list takes the focus from the text: it writes nothing, and the field takes it back. A pointer that
+        // only rests there is no press: Enter still writes.
+        let on_list = field.offers.is_some()
+            && frame.ctx.input(|keys| {
+                (keys.pointer.any_pressed() || keys.pointer.any_released())
+                    && keys.pointer.interact_pos().is_some_and(|at| area.response.rect.contains(at))
+            });
+        if written.is_some() && (on_list || field.refocus) {
+            written = None;
+            field.refocus = true;
+        }
         if cancelled {
             self.close_field();
             return;

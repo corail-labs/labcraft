@@ -101,11 +101,13 @@ pub const DUPLICATE: &str = "ide.duplicate";
 /// the user until the card `Settings` of step 6, as those of steps 2 and 3.
 pub const AUTOPATCH: &str = "ide.autopatch";
 /// "Surround with ▸" (notation 2.6): the nodes selected in a new structure, after the list of values for a `match`, a
-/// `handle` or a `for` (`structure.surround`; decision of the owner, 2026-11-18).
+/// `handle` or a `for` (`structure.surround`; decision of the owner, 2026-11-18), or the field of the source of the first
+/// arm of an `events` (0.7.0).
 pub const SURROUND_MATCH: &str = "ide.surround_match";
 pub const SURROUND_HANDLE: &str = "ide.surround_handle";
 pub const SURROUND_FOR: &str = "ide.surround_for";
 pub const SURROUND_LOOP: &str = "ide.surround_loop";
+pub const SURROUND_EVENTS: &str = "ide.surround_events";
 /// "Make a function…" (notation 2.6): the nodes selected moved into a new function, after the field of its name
 /// (`function.extract`, commands.md 9.8; decisions of the owner, 2026-11-24).
 pub const EXTRACT_FUNCTION: &str = "ide.extract_function";
@@ -117,6 +119,7 @@ pub fn surround_kind(id: &str) -> Option<&'static str> {
         SURROUND_HANDLE => Some("handle"),
         SURROUND_FOR => Some("for"),
         SURROUND_LOOP => Some("loop"),
+        SURROUND_EVENTS => Some("events"),
         _ => None,
     }
 }
@@ -214,6 +217,7 @@ pub const WINDOW_ACTIONS: &[(&str, &str)] = &[
     (SURROUND_HANDLE, "Surround with handle"),
     (SURROUND_FOR, "Surround with for"),
     (SURROUND_LOOP, "Surround with loop"),
+    (SURROUND_EVENTS, "Surround with events"),
     (EXTRACT_FUNCTION, "Make a function from the selection"),
     (ADD_ARM, "Add an arm to the structure selected"),
     (ADD_CARRY, "Add a carry to the loop selected"),
@@ -464,6 +468,7 @@ pub fn menus(ai: bool, in_memory: bool, hardware: bool) -> MenuBar {
             item(SURROUND_HANDLE, "Surround with handle…"),
             item(SURROUND_FOR, "Surround with for…"),
             item(SURROUND_LOOP, "Surround with loop"),
+            item(SURROUND_EVENTS, "Surround with events…"),
             item(EXTRACT_FUNCTION, "Make a function…"),
             item(ADD_ARM, "Add arm…"),
             item(ADD_CARRY, "Add carry…"),

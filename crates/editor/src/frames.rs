@@ -10,8 +10,9 @@ use crate::{Canvas, Shown, arms_shown};
 /// The grid of a gesture (notation 2.4).
 const GRID: f32 = 8.0;
 
-/// The structures that surrounding makes and quick insertion lists, in the order of the menu (notation 2.6).
-pub const STRUCTURES: [&str; 4] = ["match", "handle", "for", "loop"];
+/// The structures that surrounding makes and quick insertion lists, in the order of the menu (notation 2.6), `events`
+/// from 0.7.0.
+pub const STRUCTURES: [&str; 5] = ["match", "handle", "for", "loop", "events"];
 
 /// A value that a frame sees, by its name, with its type as the language writes it (empty when `check` does not know it).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -114,51 +115,65 @@ impl Canvas {
                 unit.map_or(0, |unit| self.frame_body(drawing, &visible, unit).2)
             }
         };
-        // The body and those around it, which it sees; not the outputs of the structures that hold it, which it would
-        // read from inside.
-        let mut seen_bodies = vec![body];
-        let mut owners = Vec::new();
-        let mut at = body;
-        while let Some(owner) = drawing.bodies.get(at).and_then(|found| found.owner)
-            && let Some(node) = drawing.placed.get(owner)
-            && !seen_bodies.contains(&node.body)
-        {
-            owners.push(owner);
-            seen_bodies.push(node.body);
-            at = node.body;
-        }
-        let inside = |placed: Option<usize>| placed.is_some_and(|placed| selected.contains(&placed));
-        let mut first: Vec<Seen> = Vec::new();
-        let mut rest: Vec<Seen> = Vec::new();
-        let read: std::collections::HashSet<&str> =
-            drawing.ports.iter().filter(|port| port.input && inside(port.placed)).map(|port| port.value.as_str()).collect();
-        let mut listed: std::collections::HashSet<&str> = std::collections::HashSet::new();
-        for port in &drawing.ports {
-            let plain = !port.name.is_empty() && !port.name.contains(['.', ' ']) && port.name != "_";
-            if port.input
-                || !plain
-                || !seen_bodies.contains(&port.body)
-                || inside(port.placed)
-                || port.placed.is_some_and(|placed| owners.contains(&placed) && drawing.placed.get(placed).is_some_and(|node| node.body == port.body))
-            {
-                continue;
-            }
-            if !listed.insert(port.name.as_str()) {
-                continue;
-            }
-            let ty = port.ty.and_then(|ty| drawing.types.get(ty)).cloned().unwrap_or_default();
-            let value = Seen { name: port.name.clone(), ty };
-            if read.contains(&port.name.as_str()) { first.push(value) } else { rest.push(value) }
-        }
-        first.extend(rest);
-        first
+        seen_by(drawing, body, selected)
+    }
+
+    /// The sources that an `events` made there could wait on (spec 6.5, notation 2.6): the controls of the panel and the
+    /// element parameters of the function, then the notifiers among `seen`, which [`Canvas::values_seen`] gives.
+    pub fn sources_offered(&self, seen: &[Seen]) -> Vec<String> {
+        self.drawing.as_ref().map(|drawing| crate::sources::offered(drawing, seen, &[])).unwrap_or_default()
     }
 
     /// A point of the screen as a point of the canvas, in units.
     pub(crate) fn unit_at(&self, screen: Pos2) -> Pos2 {
         (self.viewport.origin + (screen - self.rect.min) / self.viewport.zoom).to_pos2()
     }
+}
 
+/// The values that the frame of `body` sees, with their types, for [`Canvas::values_seen`]: those that the nodes `selected`
+/// read come first, then the others in the order of the drawing; none that those nodes make. Each value once.
+pub(crate) fn seen_by(drawing: &Drawing, body: usize, selected: &std::collections::BTreeSet<usize>) -> Vec<Seen> {
+    // The body and those around it, which it sees; not the outputs of the structures that hold it, which it would
+    // read from inside.
+    let mut seen_bodies = vec![body];
+    let mut owners = Vec::new();
+    let mut at = body;
+    while let Some(owner) = drawing.bodies.get(at).and_then(|found| found.owner)
+        && let Some(node) = drawing.placed.get(owner)
+        && !seen_bodies.contains(&node.body)
+    {
+        owners.push(owner);
+        seen_bodies.push(node.body);
+        at = node.body;
+    }
+    let inside = |placed: Option<usize>| placed.is_some_and(|placed| selected.contains(&placed));
+    let mut first: Vec<Seen> = Vec::new();
+    let mut rest: Vec<Seen> = Vec::new();
+    let read: std::collections::HashSet<&str> =
+        drawing.ports.iter().filter(|port| port.input && inside(port.placed)).map(|port| port.value.as_str()).collect();
+    let mut listed: std::collections::HashSet<&str> = std::collections::HashSet::new();
+    for port in &drawing.ports {
+        let plain = !port.name.is_empty() && !port.name.contains(['.', ' ']) && port.name != "_";
+        if port.input
+            || !plain
+            || !seen_bodies.contains(&port.body)
+            || inside(port.placed)
+            || port.placed.is_some_and(|placed| owners.contains(&placed) && drawing.placed.get(placed).is_some_and(|node| node.body == port.body))
+        {
+            continue;
+        }
+        if !listed.insert(port.name.as_str()) {
+            continue;
+        }
+        let ty = port.ty.and_then(|ty| drawing.types.get(ty)).cloned().unwrap_or_default();
+        let value = Seen { name: port.name.clone(), ty };
+        if read.contains(&port.name.as_str()) { first.push(value) } else { rest.push(value) }
+    }
+    first.extend(rest);
+    first
+}
+
+impl Canvas {
     /// Where on the screen a list about the nodes selected opens: below the box around them. None when none shows.
     pub fn selection_screen(&self, selection: &Selection) -> Option<Pos2> {
         let drawing = self.drawing.as_ref()?;

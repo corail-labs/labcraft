@@ -195,7 +195,7 @@ mod tests {
     use labcraft_diagram::{Drawing, ElementInput, Nameable};
 
     fn nameable(name: &str, ty: &str, kind: &str) -> Nameable {
-        Nameable { name: name.to_owned(), ty: ty.to_owned(), kind: kind.to_owned() }
+        Nameable { name: name.to_owned(), ty: ty.to_owned(), kind: kind.to_owned(), control: !kind.is_empty() }
     }
 
     /// The rows, written by hand: those that fit first, in the order of the function, the others after, greyed.

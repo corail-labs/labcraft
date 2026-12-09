@@ -673,7 +673,7 @@ pub struct Port {
     /// How a wire from it is drawn, in the style of its family (notation 4.1).
     pub style: WireStyle,
     /// The part of a structure that this terminal of its frame stands for, as `structure.remove_part` names it
-    /// (`carry x`, `in x`, `collect y`); empty for another terminal.
+    /// (`carry x`, `in x`, `collect y`, `until` of a `for`); empty for another terminal.
     #[cfg_attr(feature = "serde", serde(default))]
     pub part: String,
     /// For a value that a frame gives its body (a carry, an `in` clause, an input of the function): whether a wire
@@ -795,6 +795,10 @@ pub struct Nameable {
     pub ty: String,
     /// Its kind (`button`); empty for an element parameter.
     pub kind: String,
+    /// A control of the panel, which an `events` can wait on as an element parameter can (spec 6.5); false for an
+    /// indicator and for an element parameter.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub control: bool,
 }
 
 /// An input that names an element (spec 10.1): what a list of the elements opens on (notation 2.6).
@@ -880,6 +884,9 @@ pub struct BodyDrawn {
     /// Whether it is the body of a `loop continue_on_error` (spec 6.3).
     #[cfg_attr(feature = "serde", serde(default))]
     pub continue_on_error: bool,
+    /// Whether it is an arm of an `events` (spec 6.5), which its source names (commands.md 9.2).
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub events: bool,
     /// For an arm, its patterns as the text writes them and a command names the arm (`true`, `_`, `1, 3..=5`); empty for
     /// another body.
     #[cfg_attr(feature = "serde", serde(default))]
@@ -960,6 +967,14 @@ pub struct Placed {
     /// Room reserved below the block for bottom pills and wire lanes (notation 3.2), in hundredths.
     #[cfg_attr(feature = "serde", serde(default))]
     pub below: i64,
+    /// For a call, the type variables of the function it calls (`T`), in order: "Type…" of its block asks for one type
+    /// each (notation 2.6, commands.md 9.10). Empty for a function that is not generic, and for another node.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub generics: Vec<String>,
+    /// For a call, the type arguments that it writes (`f64[A]` of `queue.new<f64[A]>`), which "Remove the types" takes
+    /// away. Empty when it writes none, and for another node.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub types: Vec<String>,
 }
 
 /// The token of a run of text, from its ink (notation 2.3).

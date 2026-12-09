@@ -689,7 +689,10 @@ Each row shows the signature and the library. The arrows move in the list, Enter
 its name at once (N-14), and the `use` it needs is added (`node.add`). A call of `queue.new` or `notifier.new`
 (0.7.0) asks next for its type, in the list of types of "Type…" (2.6), and is added with it (`queue.new<f64[A]>`);
 Escape there adds it without, which `check` reports (`LC3019`) until "Type…" on the block gives one
-(`node.set_types`, [commands.md](commands.md) 9.10). The list also holds the structures, `match`, `handle`, `for`,
+(`node.set_types`, [commands.md](commands.md) 9.10). "Type…", in the context menu of a call to a generic function, opens
+that list once for each of its type variables, in order, and writes them in one step; Escape on any of them writes
+nothing. "Remove the types", in the context menu of a call that writes some, writes none (`[]`) (decisions of the owner,
+2026-12-09). The list also holds the structures, `match`, `handle`, `for`,
 `loop` and from 0.7.0 `events`, after what takes the type: Enter makes an empty one where the list was opened, in
 the frame under it (`structure.surround` with no nodes), and asks first for its value as surrounding does (below).
 
@@ -702,8 +705,10 @@ an array for a `for`, which also takes a range typed as the text writes it, `0..
 first, then in the order of the text. Enter surrounds, Escape cancels and writes nothing. The arms come complete
 (`true` and `false`, each variant), and the nodes go into the first. A `loop` surrounds at once (decision of the owner,
 2026-11-18). An `events` asks first for the source of its arm, typed as the text writes it (`stop`, `voltage(x)`,
-`timeout 1 s`), in a field that lists the controls of the panel of the function and the notifiers that the frame sees;
-the nodes go into that arm (0.7.0).
+`timeout 1 s`), in a field that lists the controls of the panel of the function, its element parameters, and the notifiers
+that the frame sees; the nodes go into that arm (0.7.0). The arrows choose a row, and Enter on it or a click writes its
+name, bare, the field staying open for `(x)`; Enter with no row chosen surrounds. A `timeout` is typed (decisions of the
+owner, 2026-12-09).
 
 **Making a function.** "Make a function…", in the context menu of a selection, the menu `Edit` and the command
 palette, moves the selected nodes, of one frame, into a new function of the same folder, and puts a call to it in
@@ -722,15 +727,17 @@ structure selected:
 - **An arm.** "Add arm…", in the context menu of a `match`, a `handle` or (0.7.0) an `events`, or the `+` after its last tab (after the `›` of
   its selector when the tabs do not hold; the canvas draws it, an image does not), opens a field in place, where the
   patterns are typed as the text writes them (`1, 3..=5`, `io.timeout(err)`), or for an `events` its source, with the
-  list of the controls and the notifiers that have no arm yet. Enter writes `structure.add_arm`, Escape
-  writes nothing. A double-click on a tab, or "Edit patterns of …" in the context menu of the structure, opens the same
+  list of the controls, the element parameters and the notifiers that have no arm yet, chosen as when surrounding
+  (above). Enter writes `structure.add_arm`, Escape writes nothing. A double-click on a tab, or "Edit patterns of …" in
+  the context menu of the structure, opens the same
   field on the patterns of that arm (the one right-clicked, else the one shown): `structure.set_patterns`. "Remove arm"
   in the same menu removes it with its nodes (`structure.remove_part`); the last arm has no such entry.
 - **A carry.** "Add carry…", in the context menu of a `loop` or a `for`, opens a field in place at its left edge,
   `name = initial` (`acc = 0 V`), or `name: type = ?` for a carry that starts from a hole: `structure.add_carry`. Its
   `next` is wired as any input.
 - **The `until` of a `for`** (0.7.0). A wire of a `bool` from inside a `for` dropped on its inner right edge, in the
-  corner above the error register where the `until` of a `loop` stands: the `until` terminal appears under the pointer
+  corner above the error register where the `until` of a `loop` stands, 24 high, above the bottom of its frame when it
+  has no error register (decision of the owner, 2026-12-09): the `until` terminal appears under the pointer
   as the drag reaches it, as the insertion of a drop is marked, and the drop writes `structure.add_until` with that
   value. "Add until" in the context menu of a `for` writes it with a hole; "Remove until" takes it away
   (`structure.remove_part`). A `for parallel` has neither entry.
