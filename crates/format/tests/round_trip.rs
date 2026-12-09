@@ -34,7 +34,7 @@ fn files_under(folders: &[&str]) -> Vec<PathBuf> {
 
 /// The blocks that `AHEAD_OF_THE_PARSER` of `doc_blocks.rs` lists, whose grammar the parser does not read yet: that test
 /// says when one starts to read, and its entry goes from both lists.
-const AHEAD_OF_THE_PARSER: &[&str] = &["= events {"];
+const AHEAD_OF_THE_PARSER: &[&str] = &[];
 
 /// The whole files among the code blocks of the spec. A block with `…` is an illustration.
 fn spec_files() -> Vec<String> {
@@ -102,6 +102,21 @@ fn a_based_integer_keeps_its_spelling() {
                 y = match word {\n        0x30..=0x39, 0b1010_0001 => yield 0xff\n        -0x1 => yield 1\n        _ => yield 0\n    }\n}\n";
     assert_written_back("based integers", text.as_bytes());
     assert_saved_again_changes_nothing("based integers", text.as_bytes());
+}
+
+/// Spec 6.5 and 5.2: an `events` is written as a `match` with no selector, its arms in their order, its comments kept,
+/// and the lines of its arms ordered.
+#[test]
+fn an_events_is_written_back_and_ordered() {
+    let text = "labcraft 1\n\nfn f(quit: notifier<bool>, d: duration) -> (halt: bool) {\n    halt = events { // wait\n        \
+                // the operator\n        stop => yield true\n        quit(asked) => {\n            b = core.not(a)\n            \
+                a = core.not(asked)\n            yield b // given\n        }\n        timeout d => yield false\n        \
+                // end\n    }\n}\n";
+    assert_saved_again_changes_nothing("an events", text.as_bytes());
+    let mut names = Interner::new();
+    let canonical = format(text.as_bytes(), &mut names, &Limits::default()).text.unwrap();
+    assert!(canonical.find("a = core.not(asked)") < canonical.find("b = core.not(a)"), "{canonical}");
+    assert_written_back("an events", canonical.as_bytes());
 }
 
 /// A line that moves changes the ids of what it holds, up to the last pattern of a list.
@@ -215,8 +230,8 @@ fn reverse_body(body: &mut labcraft_graph::Body) {
     for statement in &mut body.statements {
         if let StatementKind::Binding { value, .. } = &mut statement.kind {
             match value {
-                Rhs::Match(branching) | Rhs::Handle(branching) => {
-                    for arm in &mut branching.arms {
+                Rhs::Match(_) | Rhs::Handle(_) | Rhs::Events(_) => {
+                    for arm in value.arms_mut() {
                         reverse_body(&mut arm.body);
                     }
                 }

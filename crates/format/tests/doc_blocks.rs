@@ -34,10 +34,7 @@ fn markdown_files() -> Vec<PathBuf> {
 
 /// Blocks whose grammar the spec gives before the parser reads it: each is a text the block holds. The test checks
 /// that each still fails, so that the entry goes when the parser catches up (`AGENTS.md`).
-const AHEAD_OF_THE_PARSER: &[&str] = &[
-    // Spec 6.5, the `events` structure (0.7.0, step 3).
-    "= events {",
-];
+const AHEAD_OF_THE_PARSER: &[&str] = &[];
 
 /// The blocks fenced as `text` or with no word, each with the line of the spec where it starts. A block indented in a
 /// list loses the indent of its fence.

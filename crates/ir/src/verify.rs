@@ -3,8 +3,8 @@
 use labcraft_types::{Ty, TyId};
 
 use crate::{
-    Body, Clause, ConstValue, Conversion, Function, Gather, Holds, Node, NodeKind, Order, Pattern, PortOf, Program, Region, Skip, Source, Static,
-    Use, VERSION,
+    Arm, Body, Clause, ConstValue, Conversion, EventSource, Function, Gather, Holds, Node, NodeKind, Order, Pattern, PortOf, Program, Region, Skip,
+    Source, Static, Use, VERSION,
 };
 
 /// One invariant that a program breaks, in one of its functions.
@@ -310,7 +310,9 @@ impl Checker<'_> {
             for node in &region.nodes {
                 match &node.kind {
                     NodeKind::Loop { region, .. } | NodeKind::For { region, .. } => pending.push(region),
-                    NodeKind::Match { arms } | NodeKind::Handle { arms } => pending.extend(arms.iter().map(|arm| &arm.region)),
+                    NodeKind::Match { arms } | NodeKind::Handle { arms } | NodeKind::Events { arms } => {
+                        pending.extend(arms.iter().map(|arm| &arm.region));
+                    }
                     _ => {}
                 }
             }
@@ -597,9 +599,74 @@ impl Checker<'_> {
                     self.results_against(&arm.region, node.outputs.iter().map(|output| output.ty), "an arm");
                 }
             }
+            NodeKind::Events { arms } => self.events(node, arms, function),
         }
         self.skip(node);
         self.holds(node);
+    }
+
+    /// An `events` (spec 6.5): one source per arm, the notifiers and the durations as its first inputs in the order of the arms, and the
+    /// value of the event as the first argument of an arm that binds it.
+    fn events(&mut self, node: &Node, arms: &[Arm], function: &Function) {
+        if arms.is_empty() {
+            self.say("an `events` with no arm".to_owned());
+        }
+        let mut own = 0_usize;
+        let mut bound = Vec::with_capacity(arms.len());
+        for source in crate::sources(arms) {
+            let Some(source) = source else {
+                self.say("an arm of `events` with no source".to_owned());
+                bound.push(None);
+                continue;
+            };
+            let value = match source {
+                EventSource::Element { element, .. } => match function.elements.get(element.0 as usize) {
+                    Some(element) => element.ty,
+                    None => {
+                        self.say(format!("a source of element {}, which the function does not have", element.0));
+                        None
+                    }
+                },
+                EventSource::Notifier { input, .. } | EventSource::Timeout { input } => {
+                    if input as usize != own {
+                        self.say(format!("a source at input {input} where input {own} comes"));
+                    }
+                    own = own.saturating_add(1);
+                    let ty = node.inputs.get(input as usize).map(|used| self.definition(used.ty));
+                    match (source, ty.map(|ty| self.program.types.get(ty))) {
+                        (EventSource::Notifier { .. }, Some(Ty::Notifier(element))) => Some(*element),
+                        (EventSource::Timeout { .. }, Some(Ty::Duration)) => None,
+                        (EventSource::Notifier { .. }, _) => {
+                            self.say("the source of an arm that is no notifier".to_owned());
+                            None
+                        }
+                        _ => {
+                            self.say("a `timeout` that is no duration".to_owned());
+                            None
+                        }
+                    }
+                }
+            };
+            bound.push(value.filter(|_| source.binds()));
+        }
+        let k = node.inputs.len().saturating_sub(own);
+        for (arm, value) in arms.iter().zip(bound) {
+            let binds = usize::from(value.is_some());
+            if arm.region.args.len() != binds + k {
+                self.say(format!("an arm that binds {binds} with {} arguments for {k} values passed in", arm.region.args.len()));
+            }
+            if let (Some(expected), Some(arg)) = (value, arm.region.args.first())
+                && !self.same(arg.ty, expected)
+            {
+                self.say("the value of an event with another type than its source".to_owned());
+            }
+            for (arg, input) in arm.region.args.iter().skip(binds).zip(node.inputs.iter().skip(own)) {
+                if !self.same(arg.ty, input.ty) {
+                    self.say("a value passed into an arm with another type than its argument".to_owned());
+                }
+            }
+            self.results_against(&arm.region, node.outputs.iter().map(|output| output.ty), "an arm");
+        }
     }
 
     /// The values passed in are the last inputs and the last arguments, with the same types; the carries come before them.

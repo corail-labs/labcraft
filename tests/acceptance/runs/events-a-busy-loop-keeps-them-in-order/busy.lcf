@@ -1,0 +1,24 @@
+labcraft 1
+
+use time
+
+/// Takes each value set to `level`, spending 100 ms on each, until 200 ms pass with none.
+fn busy() -> (seen: [i32], err: error) {
+    _, err, seen = loop carry quiet = false, carry e = none {
+        done, x, waited = events {
+            level(l) => {
+                w = time.wait(100 ms, err: e)
+                yield (false, l, w)
+            }
+            timeout 200 ms => yield (true, 0, e)
+        }
+        next e = waited
+        next quiet = done
+        collect x
+        until done
+    }
+}
+
+panel {
+    control level: numeric(default: 0)
+}

@@ -133,9 +133,12 @@ impl<'a> Flow<'_, '_, '_, 'a, '_> {
             Rhs::Call(call) => return self.call(call, outputs, first, found),
             Rhs::Operand(operand) => self.values_of(operand),
             Rhs::Struct(literal) => literal.fields.iter().flat_map(|field| self.values_of(&field.value)).collect(),
-            Rhs::Match(branching) | Rhs::Handle(branching) => {
-                let mut read = self.values_of(&branching.selector);
-                for arm in &branching.arms {
+            Rhs::Match(_) | Rhs::Handle(_) | Rhs::Events(_) => {
+                let mut read = match value {
+                    Rhs::Match(branching) | Rhs::Handle(branching) => self.values_of(&branching.selector),
+                    _ => Vec::new(),
+                };
+                for arm in value.arms() {
                     self.walk(&arm.body, found);
                     read.extend(arm.yields.values.iter().flat_map(|value| self.values_of(value)));
                 }

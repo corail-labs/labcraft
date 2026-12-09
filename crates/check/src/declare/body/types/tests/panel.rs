@@ -796,6 +796,16 @@ fn a_function_that_reads_its_panel_live_is_found() {
     assert_eq!(live(&[("f.lcf", written.as_str())]), [("f.lcf".to_owned(), false)], "a function that only writes its panel");
     let indicator = program("", "x: f64", "x = ui.get(shown)", "indicator shown: numeric(default: 0.0)");
     assert_eq!(live(&[("f.lcf", indicator.as_str())]), [("f.lcf".to_owned(), false)], "only the program sets an indicator");
+    // An arm of an `events` hears its element while the call goes (spec 6.5), with no `ui.get`.
+    let heard = program(
+        "",
+        "x: bool",
+        "x = events {
+        stop => yield true
+    }",
+        "control stop: button",
+    );
+    assert_eq!(live(&[("f.lcf", heard.as_str())]), [("f.lcf".to_owned(), true)], "an element that an arm hears");
     let caller = "fn f() -> (y: f64[A]) {\n    y = read_trend(trend: current)\n}\n\npanel {\n    indicator current: chart\n}\n";
     let callee = format!("{READS}\n");
     let mut found = live(&[("f.lcf", caller), ("read_trend.lcf", callee.as_str())]);

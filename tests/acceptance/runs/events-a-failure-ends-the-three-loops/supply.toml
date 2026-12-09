@@ -1,0 +1,14 @@
+# A power supply on a serial port whose current reads 0.5 A, and which handles no command from 450 ms on.
+[[visa.instrument]]
+resource = "ASRL3::INSTR"
+idn = "SIM,PSU,0,1.0"
+accept = ["OUTP ON", "OUTP OFF"]
+
+[visa.instrument.measure]
+"MEAS:CURR?" = "current"
+
+[visa.instrument.quantity.current]
+value = 0.5
+
+[visa.instrument.faults]
+hang_ms = 450

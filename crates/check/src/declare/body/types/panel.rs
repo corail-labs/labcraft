@@ -525,6 +525,15 @@ impl<'a> Typer<'_, '_, '_, 'a> {
         }
     }
 
+    /// The type of an element of the panel or of an element parameter, as the value of an event gives it (6.5): unknown for an element whose
+    /// type its writes would decide, since no `ui.set` of the program is an event.
+    pub(super) fn type_of_element(&self, element: Id) -> TyId {
+        match self.elements.get(&element).map(|known| known.ty) {
+            Some(ty) => ty.unwrap_or(TyId::ERROR),
+            None => self.element_parameters.get(&element).copied().unwrap_or(TyId::ERROR),
+        }
+    }
+
     /// A node of `ui`. It gives the type of its element, or for an element that its wires give a type to, what this node was given (10).
     pub(super) fn ui_call(&mut self, call: &'a Call) -> Vec<Out<'a>> {
         let Some(node) = ui_node(call, self.resolved, self.pass.names) else {

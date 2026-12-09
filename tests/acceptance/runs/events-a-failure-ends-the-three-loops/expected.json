@@ -1,0 +1,153 @@
+{
+  "how": "Scenario 3 (acceptance-0.7.0.md). supply.toml gives `ASRL3::INSTR` no latency, `OUTP ON` and `OUTP OFF` in `accept`, `MEAS:CURR?` reading `current`, 0.5 with no noise, and `hang_ms = 450` (simulation.md 2, 3, 5). Under `--sim` the real name goes to `visa.sim` (libs/visa/README.md, Where a name goes); the open takes no time and the session keeps 200 ms for each read (README, Functions, Sessions). At 0 ms `measures` is made (spec 8.3), the log waits on its `queue.dequeue`, the HMI waits in its `events` on `stop` and `quit`, whose `initial:` is no event (spec 6.5), `OUTP ON` is handled and does nothing (simulation.md 4, step 6). The acquisition queries `MEAS:CURR?` at 0, 100, 200, 300 and 400 ms, each after the `time.wait` of 100 ms before it, all before 450 ms: each answers `0.500000` (simulation.md 4, step 4), read at once, 0.5, enqueued, and taken by the log, which counts 1 to 5 (spec 8.3). At 500 ms the query is handled at or after `hang_ms`, so it gets no answer and its read fails at 700 ms with `io.timeout`, code -1073807339 (simulation.md 4, A hung instrument; 6). That error comes from `visa.sim.read_until` with its VISA code and passes the arm `code -1073807339` of `visa.read` unchanged (spec 7.3): its origin is the node `d`, line 35 of `<labcraft>/visa/read.lcf`, under `answer` (line 10 of `<labcraft>/visa/query.lcf`), `text` (line 12 of `<labcraft>/scpi/query_f64.lcf`) and `s3`, line 41 of bench.lcf (commands.md 5). `queue.enqueue` and `time.wait` are skipped and pass it on (spec 7.2), so nothing more is queued; `failed` is true and the loop ends after its sixth iteration, `count` 6 (spec 6.3). At 700 ms, in the global order (spec 8): `queue.close`, `always`, closes the queue and passes the error on as `closed` (spec A.5, 7.2); the log, waiting on the empty queue, gets `queue.closed`, takes the arm `queue.closed` and ends with `logged` 5, `e9` none: one per measure enqueued (spec 8.3). `notifier.send` has no `err` input wired, runs and sends `true`; the HMI wakes on its arm `quit(q)` (spec 6.5, a notifier as a source), `halt` is true and the loop ends, `asked` true by `last` (spec 6.2). `OUTP OFF` (its `err` unwired, after `sent`) is handled at 700 ms by the hung instrument: no answer, no error of the write (simulation.md 4), and `visa.close` closes the session. `errors.merge` keeps `closed` as the main error, the others `none`, so `others` is empty (spec 7.4); the status is `error` (spec 7.5, 8.2), at 700 ms. The commands are listed when handled, a write or an unanswered query with `null` (commands.md 7). One queue made and closed; one resource opened and closed; nothing waits, so no `waits` (commands.md 7). The check finds nothing: every `err` output is read, the queue read without timeout is closed (no `LC4108`), the session goes in one line (no `LC4102`), and no `until` reads a carry by a path apart from its `next` (no `LC4107`, spec 6.3).",
+  "status": "error",
+  "outputs": [
+    {
+      "name": "asked",
+      "type": "bool",
+      "value": true
+    },
+    {
+      "name": "count",
+      "type": "i32",
+      "value": 6
+    },
+    {
+      "name": "logged",
+      "type": "i32",
+      "value": 5
+    },
+    {
+      "name": "err",
+      "type": "error",
+      "value": {
+        "category": "io.timeout",
+        "code": -1073807339,
+        "origin": {
+          "function": "visa.read",
+          "node": "d",
+          "file": "<labcraft>/visa/read.lcf",
+          "line": 35,
+          "callers": [
+            {
+              "function": "visa.query",
+              "node": "answer",
+              "file": "<labcraft>/visa/query.lcf",
+              "line": 10
+            },
+            {
+              "function": "scpi.query_f64",
+              "node": "text",
+              "file": "<labcraft>/scpi/query_f64.lcf",
+              "line": 12
+            },
+            {
+              "function": "bench",
+              "node": "s3",
+              "file": "tests/acceptance/runs/events-a-failure-ends-the-three-loops/bench.lcf",
+              "line": 41
+            }
+          ]
+        },
+        "others": []
+      }
+    }
+  ],
+  "error": {
+    "category": "io.timeout",
+    "code": -1073807339,
+    "origin": {
+      "function": "visa.read",
+      "node": "d",
+      "file": "<labcraft>/visa/read.lcf",
+      "line": 35,
+      "callers": [
+        {
+          "function": "visa.query",
+          "node": "answer",
+          "file": "<labcraft>/visa/query.lcf",
+          "line": 10
+        },
+        {
+          "function": "scpi.query_f64",
+          "node": "text",
+          "file": "<labcraft>/scpi/query_f64.lcf",
+          "line": 12
+        },
+        {
+          "function": "bench",
+          "node": "s3",
+          "file": "tests/acceptance/runs/events-a-failure-ends-the-three-loops/bench.lcf",
+          "line": 41
+        }
+      ]
+    },
+    "others": []
+  },
+  "clock": {
+    "simulated_ms": 700.0
+  },
+  "resources": {
+    "opened": 1,
+    "open": [],
+    "leaked": []
+  },
+  "instruments": [
+    {
+      "resource": "ASRL3::INSTR",
+      "commands": [
+        {
+          "t_ms": 0.0,
+          "sent": "OUTP ON",
+          "answer": null
+        },
+        {
+          "t_ms": 0.0,
+          "sent": "MEAS:CURR?",
+          "answer": "0.500000"
+        },
+        {
+          "t_ms": 100.0,
+          "sent": "MEAS:CURR?",
+          "answer": "0.500000"
+        },
+        {
+          "t_ms": 200.0,
+          "sent": "MEAS:CURR?",
+          "answer": "0.500000"
+        },
+        {
+          "t_ms": 300.0,
+          "sent": "MEAS:CURR?",
+          "answer": "0.500000"
+        },
+        {
+          "t_ms": 400.0,
+          "sent": "MEAS:CURR?",
+          "answer": "0.500000"
+        },
+        {
+          "t_ms": 500.0,
+          "sent": "MEAS:CURR?",
+          "answer": null
+        },
+        {
+          "t_ms": 700.0,
+          "sent": "OUTP OFF",
+          "answer": null
+        }
+      ]
+    }
+  ],
+  "queues": {
+    "made": 1,
+    "open": []
+  },
+  "check": {
+    "summary": {
+      "errors": 0,
+      "warnings": 0
+    },
+    "diagnostics": []
+  }
+}

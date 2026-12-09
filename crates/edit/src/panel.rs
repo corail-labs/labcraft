@@ -63,6 +63,24 @@ fn free(edit: &Edit, name: &str) -> Result<(), EditError> {
     if items(edit).iter().any(|item| edit.text(item.name) == name) {
         return Err(EditError::new("name.taken", format!("`{}` is already an element of the panel", cut(name))).of("name"));
     }
+    // An element source is the element whatever value bears its name (spec 6.5, R-23): the arm of a notifier `n` would hear an
+    // element named `n`.
+    if let Ok(function) = edit.body_function()
+        && scope::all(function).iter().any(|loc| {
+            let Some(StatementKind::Binding { value: labcraft_graph::Rhs::Events(events), .. }) =
+                scope::statement(function, loc).map(|found| &found.kind)
+            else {
+                return false;
+            };
+            events.arms.iter().any(
+            |arm| matches!(&arm.pattern, labcraft_graph::Pattern::Source { source, .. } if edit.text(source.first) == name && source.rest.is_empty()),
+        )
+        })
+    {
+        return Err(
+            EditError::new("name.taken", format!("`{}` is the source of an arm of an `events`, which would hear the element", cut(name))).of("name")
+        );
+    }
     Ok(())
 }
 
@@ -328,7 +346,8 @@ fn arg_name(edit: &Edit, arg: &Arg) -> Option<String> {
     }
 }
 
-/// The first argument of each `ui.get` and `ui.set`, and the argument of each element parameter, that names `from`.
+/// The first argument of each `ui.get` and `ui.set`, the argument of each element parameter, and the source of each arm of an
+/// `events`, that name `from`: an element source is the element whatever value bears its name (spec 6.5, R-23).
 fn rename_in_body(edit: &mut Edit, judge: &dyn Judge, from: Name, to: Name) -> Result<(), EditError> {
     let names_from = |arg: &Arg| matches!(arg, Arg::Value { value: Operand::Path(path), .. } if path.first == from && path.rest.is_empty());
     // The element parameters of each callee, by their place among the inputs and their name: one lookup per callee.
@@ -365,6 +384,18 @@ fn rename_in_body(edit: &mut Edit, judge: &dyn Judge, from: Name, to: Name) -> R
         }
     }
     let function = edit.body_function_mut()?;
+    for loc in scope::all(function) {
+        let Some(statement) = scope::statement_mut(function, &loc) else { continue };
+        let StatementKind::Binding { value: labcraft_graph::Rhs::Events(events), .. } = &mut statement.kind else { continue };
+        for arm in &mut events.arms {
+            if let labcraft_graph::Pattern::Source { source, .. } = &mut arm.pattern
+                && source.first == from
+                && source.rest.is_empty()
+            {
+                source.first = to;
+            }
+        }
+    }
     for (loc, at) in found {
         let Some(Arg::Value { value: Operand::Path(path), .. }) =
             scope::statement_mut(function, &loc).and_then(crate::places::args_mut).and_then(|args| args.get_mut(at))

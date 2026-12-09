@@ -955,8 +955,40 @@ fn every_form_of_a_statement_reads() {
 fn arms_of(reading: &Reading) -> &[labcraft_graph::Arm] {
     match value_of(reading) {
         Rhs::Match(branching) | Rhs::Handle(branching) => &branching.arms,
+        Rhs::Events(events) => &events.arms,
         other => panic!("{other:?}"),
     }
+}
+
+/// Spec 14.5: an arm of `events` names a source, with the name of its value or not, or is `timeout D`; `timeout` is a
+/// contextual word, so `timeout => …` and `timeout(x) => …` name a source called `timeout`.
+#[test]
+fn every_source_of_an_events_reads() {
+    let text = in_body(
+        "x = events {\nvoltage(v) => yield 1\nstop => yield 2\ntimeout 1 s => yield 3\ntimeout => yield 4\ntimeout(t) => yield 5\n\
+         timeout d => yield 6\ntimeout ? => yield 7\n}",
+    );
+    let reading = Reading::of(&text);
+    let arms = arms_of(&reading);
+    assert_eq!(arms.len(), 7);
+    let source = |index: usize| match &arms[index].pattern {
+        Pattern::Source { source, binding, .. } => (reading.text(source.first), binding.map(|binding| reading.text(binding.name))),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(source(0), ("voltage", Some("v")));
+    assert_eq!(source(1), ("stop", None));
+    assert!(matches!(&arms[2].pattern, Pattern::Timeout { duration: Operand::Number(_, _, Some(_)), .. }));
+    assert_eq!(source(3), ("timeout", None));
+    assert_eq!(source(4), ("timeout", Some("t")));
+    assert!(matches!(&arms[5].pattern, Pattern::Timeout { duration: Operand::Path(_), .. }));
+    assert!(matches!(&arms[6].pattern, Pattern::Timeout { duration: Operand::Hole(_), .. }));
+    assert_reads(&in_body("_ = events {\nstop => {}\n}"));
+    assert_reads(&in_body("x = events {\n}"));
+    for bad in ["a.b =>", "a(b, c) =>", "a() =>", "1 =>", "_ =>", "timeout 1 s, stop =>", "events =>"] {
+        assert!(!codes(&in_body(&format!("x = events {{\n{bad} yield 1\n}}"))).is_empty(), "{bad}");
+    }
+    assert_code(&in_body("x = events a {\nstop => yield 1\n}"), Code::Lc1001);
+    assert_code(&in_body("events {\nstop => yield 1\n}"), Code::Lc1001);
 }
 
 #[test]

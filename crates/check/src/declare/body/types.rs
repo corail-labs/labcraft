@@ -13,8 +13,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use labcraft_graph::{
-    Arg, Body, Branching, Call, Clause, ClauseKind, Function, Gather, Id, Numeral, NumeralKind, Operand, Path, Pattern, Rhs, Signature, Statement,
-    StatementKind, Target as Line, UnitExpr, UnitTerm,
+    Arg, Arm, Body, Branching, Call, Clause, ClauseKind, Events, Function, Gather, Id, Numeral, NumeralKind, Operand, Path, Pattern, Rhs, Signature,
+    Statement, StatementKind, Target as Line, UnitExpr, UnitTerm,
 };
 use labcraft_types::{
     Bound as TypeBound, Code, Diagnostic, Edit, Fit, Fix, FnParam, Interner, LibraryId, MAX_TEXT, Name, Node, NumberKind, Related, Ty, TyId, Unit,
@@ -78,6 +78,8 @@ struct Plan<'a> {
     /// The panel elements that a `ui.get` reads and that a `ui.set` writes, wherever those nodes are (spec 10).
     elements_read: HashSet<Id>,
     elements_written: HashSet<Id>,
+    /// The panel elements that an arm of an `events` names as its source, which it hears while the call goes (spec 6.5).
+    elements_heard: HashSet<Id>,
     /// The elements that calls pass to element parameters, in the order of the text (10.1).
     elements_passed: Vec<panel::Passed>,
     names: &'a Interner,
@@ -94,6 +96,7 @@ impl<'a> Plan<'a> {
             collect_targets: HashMap::new(),
             elements_read: HashSet::new(),
             elements_written: HashSet::new(),
+            elements_heard: HashSet::new(),
             elements_passed: Vec::new(),
             names,
         };
@@ -141,7 +144,16 @@ impl<'a> Plan<'a> {
         if let Some(call) = call {
             panel::passed_by(call, resolved, &mut self.elements_passed);
         }
-        let is_structure = matches!(value, Some(Rhs::Match(_) | Rhs::Handle(_) | Rhs::For(_) | Rhs::Loop(_)));
+        if let Some(Rhs::Events(events)) = value {
+            for arm in &events.arms {
+                if let Pattern::Source { source, .. } = &arm.pattern
+                    && let Meaning::Element(element) = resolved.of(source.id)
+                {
+                    self.elements_heard.insert(element);
+                }
+            }
+        }
+        let is_structure = matches!(value, Some(Rhs::Match(_) | Rhs::Handle(_) | Rhs::Events(_) | Rhs::For(_) | Rhs::Loop(_)));
         let first = self.add(statement, if is_structure { Phase::Open } else { Phase::Whole });
         let last = if is_structure { self.add(statement, Phase::Close) } else { first };
         if is_structure {
@@ -175,13 +187,22 @@ impl<'a> Plan<'a> {
                     }
                 }
                 Rhs::Operand(operand) => self.read(operand, first, resolved),
-                Rhs::Match(branching) | Rhs::Handle(branching) => {
-                    self.read(&branching.selector, first, resolved);
-                    for arm in &branching.arms {
-                        // An array in a pattern holds operands, which the structure judges when it opens.
+                Rhs::Match(_) | Rhs::Handle(_) | Rhs::Events(_) => {
+                    if let Rhs::Match(branching) | Rhs::Handle(branching) = value {
+                        self.read(&branching.selector, first, resolved);
+                    }
+                    for arm in value.arms() {
+                        // An array in a pattern holds operands, which the structure judges when it opens; so do the notifier and the
+                        // duration of an arm of `events`.
                         for pattern in arm.patterns() {
-                            if let Pattern::Literal(operand) = pattern {
-                                self.read(operand, first, resolved);
+                            match pattern {
+                                Pattern::Literal(operand) | Pattern::Timeout { duration: operand, .. } => self.read(operand, first, resolved),
+                                Pattern::Source { source, .. } => {
+                                    if let Meaning::Value(defined) = resolved.of(source.id) {
+                                        self.reads.push((defined, first));
+                                    }
+                                }
+                                _ => {}
                             }
                         }
                         self.body(&arm.body, Some((first, last)), resolved);
@@ -466,7 +487,8 @@ pub(super) fn type_function<'a>(
     let elements_read = plan.as_mut().map_or_else(HashSet::new, |plan| std::mem::take(&mut plan.elements_read));
     let elements_written = plan.as_mut().map_or_else(HashSet::new, |plan| std::mem::take(&mut plan.elements_written));
     let elements_passed = plan.as_mut().map_or_else(Vec::new, |plan| std::mem::take(&mut plan.elements_passed));
-    // A read is live when a user can set what it reads while the call goes: a control that is no input, which is read once at
+    let elements_heard = plan.as_mut().map_or_else(HashSet::new, |plan| std::mem::take(&mut plan.elements_heard));
+    // A read is live when a user can set what it reads while the call goes, by a `ui.get` or an arm of an `events` (6.5): a control that is no input, which is read once at
     // the start of the call (10), or an element parameter, whose element is the caller's. An indicator is set by the program
     // alone (decision of the owner, 2026-12-05).
     let inputs: HashSet<Name> = signature.params.iter().filter(|param| !param.element).map(|param| param.name).collect();
@@ -476,7 +498,7 @@ pub(super) fn type_function<'a>(
         .filter(|item| item.direction == labcraft_graph::PanelDirection::Indicator || inputs.contains(&item.name))
         .map(|item| item.id)
         .collect();
-    if !elements_passed.is_empty() || elements_read.iter().any(|id| !not_live.contains(id)) {
+    if !elements_passed.is_empty() || elements_read.iter().chain(&elements_heard).any(|id| !not_live.contains(id)) {
         resolved.read_panel_live();
     }
     let mut typer = Typer {
@@ -649,12 +671,13 @@ impl<'p, 'c, 'w, 'a> Typer<'p, 'c, 'w, 'a> {
             (Phase::Open, StatementKind::Binding { value, .. }) => match value {
                 Rhs::Match(branching) => self.open_branching(branching, false),
                 Rhs::Handle(branching) => self.open_branching(branching, true),
+                Rhs::Events(events) => self.open_events(events),
                 Rhs::For(structure) => self.open_loop(&structure.clauses),
                 Rhs::Loop(structure) => self.open_loop(&structure.clauses),
                 Rhs::Call(_) | Rhs::Struct(_) | Rhs::Operand(_) => {}
             },
             (Phase::Close, StatementKind::Binding { targets, value }) => match value {
-                Rhs::Match(branching) | Rhs::Handle(branching) => self.close_branching(statement, targets, branching),
+                Rhs::Match(_) | Rhs::Handle(_) | Rhs::Events(_) => self.close_branching(statement, targets, value.arms()),
                 Rhs::For(structure) => self.close_loop(statement, targets, &structure.clauses, &structure.body),
                 Rhs::Loop(structure) => self.close_loop(statement, targets, &structure.clauses, &structure.body),
                 Rhs::Call(_) | Rhs::Struct(_) | Rhs::Operand(_) => {}
@@ -1768,7 +1791,7 @@ impl<'p, 'c, 'w, 'a> Typer<'p, 'c, 'w, 'a> {
                 self.assign(statement, targets, vec![Out { ty, label: Label::Position(0), operand: Some(operand) }]);
                 self.name_constant(statement, targets, operand, ty);
             }
-            Rhs::Match(_) | Rhs::Handle(_) | Rhs::For(_) | Rhs::Loop(_) => {}
+            Rhs::Match(_) | Rhs::Handle(_) | Rhs::Events(_) | Rhs::For(_) | Rhs::Loop(_) => {}
         }
     }
 
@@ -1963,7 +1986,52 @@ impl<'p, 'c, 'w, 'a> Typer<'p, 'c, 'w, 'a> {
                 }
                 is_handle
             }
+            // The parser gives them to an `events` alone.
+            Pattern::Source { .. } | Pattern::Timeout { .. } => false,
         }
+    }
+
+    /// The sources of an `events` (6.5, R-23): the value of the event of an element is of the type of that element, that of a notifier
+    /// of the type it holds, and the duration of `timeout` a `duration`. A value that is no notifier is `LC4011`.
+    fn open_events(&mut self, events: &'a Events) {
+        for arm in &events.arms {
+            match &arm.pattern {
+                Pattern::Source { source, binding, .. } => {
+                    let ty = match self.resolved.of(source.id) {
+                        Meaning::Element(element) => self.type_of_element(element),
+                        Meaning::Value(defined) => self.notifier_source(source, defined, arm.id),
+                        _ => TyId::ERROR,
+                    };
+                    if let Some(binding) = binding {
+                        self.resolved.set_type(binding.id, ty);
+                    }
+                }
+                Pattern::Timeout { duration, .. } => {
+                    let expected = self.plain(Ty::Duration);
+                    self.check_input(duration, expected, "timeout");
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// What the notifier of an arm holds, or `LC4011` on the arm when the value is no notifier (cli.md 4.2, `span`).
+    fn notifier_source(&mut self, source: &'a Path, defined: Id, arm: Id) -> TyId {
+        let found = self.resolved.ty(defined);
+        self.resolved.set_type(source.id, found);
+        if found == TyId::ERROR {
+            return TyId::ERROR;
+        }
+        let definition = definition_of(self.pass, self.context, found);
+        if let Ty::Notifier(element) = self.pass.table.get(definition) {
+            return *element;
+        }
+        let found_text = self.show(found);
+        let text = cut_text(self.text(source.first)).into_owned();
+        let message = format!("`{text}` is `{found_text}`: the source of an arm is a panel element or a `notifier<T>` (6.5, R-23)");
+        let details = Details { expected: Some("notifier<T>".to_owned()), found: Some(found_text), ..Details::default() };
+        self.say(Code::Lc4011, message, arm, details);
+        TyId::ERROR
     }
 
     fn variant_values(&mut self, definition: TyId, variant: Name) -> Option<&[TyId]> {
@@ -1979,10 +2047,10 @@ impl<'p, 'c, 'w, 'a> Typer<'p, 'c, 'w, 'a> {
     }
 
     /// The first value that decides gives each position its type, and the others convert to it (R-7).
-    fn close_branching(&mut self, statement: &'a Statement, targets: &'a [Line], branching: &'a Branching) {
-        let Some(first) = branching.arms.first() else { return };
+    fn close_branching(&mut self, statement: &'a Statement, targets: &'a [Line], arms: &'a [Arm]) {
+        let Some(first) = arms.first() else { return };
         let count = first.yields.values.len();
-        if let Some(other) = branching.arms.iter().find(|arm| arm.yields.values.len() != count) {
+        if let Some(other) = arms.iter().find(|arm| arm.yields.values.len() != count) {
             let found = other.yields.values.len();
             let related = vec![self.here("the first arm gives this many".to_owned(), first.yields.id)];
             self.say(
@@ -1997,7 +2065,7 @@ impl<'p, 'c, 'w, 'a> Typer<'p, 'c, 'w, 'a> {
         for position in 0..count {
             // Targets that do not match have their `LC2103`, and say nothing about the values.
             let hint = if targets.len() == count { self.target_hint(targets.get(position)) } else { None };
-            let (ty, decider) = self.decide_position(branching, position, hint);
+            let (ty, decider) = self.decide_position(arms, position, hint);
             // A number that decides goes to the target as it would on a line of its own.
             let operand = decider.filter(|value| self.is_bare_number(value) && hint.is_some_and(|hint| self.is_scaled(hint)));
             outs.push(Out { ty, label: Label::Position(u32::try_from(position).unwrap_or(u32::MAX)), operand });
@@ -2006,11 +2074,11 @@ impl<'p, 'c, 'w, 'a> Typer<'p, 'c, 'w, 'a> {
     }
 
     /// Arms that disagree have their diagnostic, and what they give stays unknown.
-    fn decide_position(&mut self, branching: &'a Branching, position: usize, hint: Option<TyId>) -> (TyId, Option<&'a Operand>) {
+    fn decide_position(&mut self, arms: &'a [Arm], position: usize, hint: Option<TyId>) -> (TyId, Option<&'a Operand>) {
         let mut decided: Option<(TyId, Id, &'a Operand)> = None;
         let mut agree = true;
         for wanted in 0..=2 {
-            for arm in &branching.arms {
+            for arm in arms {
                 let Some(value) = arm.yields.values.get(position) else { continue };
                 // A hole never gives a type: the arms take it from those that yield a value (spec 5.1, R-7).
                 if matches!(value, Operand::Hole(_)) || self.rank(value) != wanted {
@@ -3087,15 +3155,9 @@ fn collect_names<'a>(body: &'a Body, names: &'a labcraft_types::Interner, used: 
         }
         let StatementKind::Binding { value, .. } = &statement.kind else { continue };
         match value {
-            Rhs::Match(branching) | Rhs::Handle(branching) => {
-                for arm in &branching.arms {
-                    match &arm.pattern {
-                        Pattern::Variant { bindings, .. } => used.extend(bindings.iter().map(|binding| names.resolve(binding.name))),
-                        Pattern::Wildcard { binding, .. } | Pattern::Category { binding, .. } | Pattern::Code { binding, .. } => {
-                            used.extend(binding.iter().map(|binding| names.resolve(binding.name)));
-                        }
-                        Pattern::Literal(_) | Pattern::Range { .. } | Pattern::Ok { .. } => {}
-                    }
+            Rhs::Match(_) | Rhs::Handle(_) | Rhs::Events(_) => {
+                for arm in value.arms() {
+                    used.extend(arm.pattern.bindings().iter().map(|binding| names.resolve(binding.name)));
                     collect_names(&arm.body, names, used);
                 }
             }

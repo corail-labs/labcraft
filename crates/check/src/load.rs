@@ -1601,6 +1601,21 @@ fn f() -> (n: i32) {
         assert!(waits_of(&[], &[("hold", &holding("hold", "pull")), ("pull", PULL)]).is_empty());
     }
 
+    /// An `events` waits for another loop or for the operator, at any depth of an `atomic` function (spec 6.5, `LC4010`), even
+    /// with a `timeout` arm alone; so does a call of a function that holds one.
+    #[test]
+    fn an_atomic_function_holds_no_events() {
+        let direct = "fn hold(l: link) -> (l: link, n: i32) {\n    n = events {\n        timeout 1 s => yield 1\n    }\n    l = l\n}\n";
+        let said = waits_of(&["hold"], &[("hold", direct)]);
+        assert_eq!(said.len(), 1, "{said:?}");
+        assert_eq!(said[0].node.as_ref().and_then(|node| node.name.as_deref()), Some("n"), "{said:?}");
+        let called = "fn hold(l: link) -> (l: link, n: i32) {\n    n = waiting()\n    l = l\n}\n";
+        let waiting = "fn waiting() -> (n: i32) {\n    n = events {\n        timeout 1 s => yield 1\n    }\n}\n";
+        let said = waits_of(&["hold"], &[("hold", called), ("waiting", waiting)]);
+        assert_eq!(said.len(), 1, "{said:?}");
+        assert!(said[0].message.ends_with(": `waiting` → an `events`"), "{said:?}");
+    }
+
     /// What does not wait is allowed (spec 8.1): `queue.new`, `queue.close`, `notifier.new`, `notifier.send`, `notifier.latest`;
     /// and a call through a reference is not followed.
     #[test]

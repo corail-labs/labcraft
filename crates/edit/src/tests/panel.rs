@@ -299,6 +299,38 @@ fn an_element_that_exists_only_live_is_renamed_where_the_function_names_it() {
 }
 
 #[test]
+fn an_element_that_an_events_hears_is_renamed_in_its_arm() {
+    // The source of the arm is the element (spec 6.5): it follows the name, the name its arm binds stays.
+    let before = |name: &str| {
+        format!(
+            "fn f(x: i32) -> (y: i32) {{
+    y = events {{
+        {name}(v) => yield v
+    }}
+}}
+
+panel {{
+    control {name}: numeric
+}}
+"
+        )
+    };
+    gives(&before("level"), rename("level", "volts"), &before("volts"));
+    // A new name that an arm already names, a notifier here, would change what that arm hears (R-23).
+    let notifier = "fn f(n: notifier<i32>) -> (y: i32) {
+    y = events {
+        n(v) => yield v
+    }
+}
+
+panel {
+    control level: numeric
+}
+";
+    refused(notifier, rename("level", "n"), "name.taken");
+}
+
+#[test]
 fn panel_rename_refuses_a_name_that_another_element_has_or_that_is_no_name() {
     let before = with_panel("    control gain: numeric\n    control stop: switch\n");
     refused(&before, rename("stop", "gain"), "name.taken");

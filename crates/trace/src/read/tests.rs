@@ -71,7 +71,10 @@ fn what_the_writer_writes_the_reader_reads() {
         let raw = move |w: &mut ValueWriter<'_>| w.f64(iteration as f64 + 0.5, None);
         writer.event(0, &Event::Ran { frame: 0, node: "raw", loops: &["readings"], iter: &[iteration], out: &[("raw", &raw)], types: &[] });
         let even = iteration % 2 == 0;
-        writer.event(0, &Event::Arm { frame: 0, node: "v", loops: &["readings"], iter: &[iteration], arm: if even { "true" } else { "false" } });
+        writer.event(
+            0,
+            &Event::Arm { frame: 0, node: "v", loops: &["readings"], iter: &[iteration], arm: if even { "true" } else { "false" }, event: None },
+        );
         let text = |w: &mut ValueWriter<'_>| w.string("even");
         let odd = move |w: &mut ValueWriter<'_>| w.i64(iteration as i64, None);
         if even {

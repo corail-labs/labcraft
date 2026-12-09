@@ -1,0 +1,341 @@
+{
+  "function": "busy",
+  "set": [
+    {
+      "element": "level",
+      "value": 1,
+      "at": "10 ms"
+    },
+    {
+      "element": "level",
+      "value": 2,
+      "at": "50 ms"
+    },
+    {
+      "element": "level",
+      "value": 3,
+      "at": "50 ms"
+    },
+    {
+      "element": "level",
+      "value": 4,
+      "at": "50 ms"
+    },
+    {
+      "element": "level",
+      "value": 5,
+      "at": "50 ms"
+    },
+    {
+      "element": "level",
+      "value": 6,
+      "at": "50 ms"
+    },
+    {
+      "element": "level",
+      "value": 7,
+      "at": "50 ms"
+    },
+    {
+      "element": "level",
+      "value": 8,
+      "at": "50 ms"
+    },
+    {
+      "element": "level",
+      "value": 9,
+      "at": "50 ms"
+    },
+    {
+      "element": "level",
+      "value": 10,
+      "at": "50 ms"
+    },
+    {
+      "element": "level",
+      "value": 11,
+      "at": "50 ms"
+    },
+    {
+      "element": "level",
+      "value": 12,
+      "at": "50 ms"
+    },
+    {
+      "element": "level",
+      "value": 13,
+      "at": "50 ms"
+    },
+    {
+      "element": "level",
+      "value": 14,
+      "at": "50 ms"
+    },
+    {
+      "element": "level",
+      "value": 15,
+      "at": "50 ms"
+    },
+    {
+      "element": "level",
+      "value": 16,
+      "at": "50 ms"
+    },
+    {
+      "element": "level",
+      "value": 17,
+      "at": "50 ms"
+    },
+    {
+      "element": "level",
+      "value": 18,
+      "at": "50 ms"
+    },
+    {
+      "element": "level",
+      "value": 19,
+      "at": "50 ms"
+    },
+    {
+      "element": "level",
+      "value": 20,
+      "at": "50 ms"
+    },
+    {
+      "element": "level",
+      "value": 21,
+      "at": "50 ms"
+    },
+    {
+      "element": "level",
+      "value": 22,
+      "at": "50 ms"
+    },
+    {
+      "element": "level",
+      "value": 23,
+      "at": "50 ms"
+    },
+    {
+      "element": "level",
+      "value": 24,
+      "at": "50 ms"
+    },
+    {
+      "element": "level",
+      "value": 25,
+      "at": "50 ms"
+    },
+    {
+      "element": "level",
+      "value": 26,
+      "at": "50 ms"
+    },
+    {
+      "element": "level",
+      "value": 27,
+      "at": "50 ms"
+    },
+    {
+      "element": "level",
+      "value": 28,
+      "at": "50 ms"
+    },
+    {
+      "element": "level",
+      "value": 29,
+      "at": "50 ms"
+    },
+    {
+      "element": "level",
+      "value": 30,
+      "at": "50 ms"
+    },
+    {
+      "element": "level",
+      "value": 31,
+      "at": "50 ms"
+    },
+    {
+      "element": "level",
+      "value": 32,
+      "at": "50 ms"
+    },
+    {
+      "element": "level",
+      "value": 33,
+      "at": "50 ms"
+    },
+    {
+      "element": "level",
+      "value": 34,
+      "at": "50 ms"
+    },
+    {
+      "element": "level",
+      "value": 35,
+      "at": "50 ms"
+    },
+    {
+      "element": "level",
+      "value": 36,
+      "at": "50 ms"
+    },
+    {
+      "element": "level",
+      "value": 37,
+      "at": "50 ms"
+    },
+    {
+      "element": "level",
+      "value": 38,
+      "at": "50 ms"
+    },
+    {
+      "element": "level",
+      "value": 39,
+      "at": "50 ms"
+    },
+    {
+      "element": "level",
+      "value": 40,
+      "at": "50 ms"
+    },
+    {
+      "element": "level",
+      "value": 41,
+      "at": "50 ms"
+    },
+    {
+      "element": "level",
+      "value": 42,
+      "at": "50 ms"
+    },
+    {
+      "element": "level",
+      "value": 43,
+      "at": "50 ms"
+    },
+    {
+      "element": "level",
+      "value": 44,
+      "at": "50 ms"
+    },
+    {
+      "element": "level",
+      "value": 45,
+      "at": "50 ms"
+    },
+    {
+      "element": "level",
+      "value": 46,
+      "at": "50 ms"
+    },
+    {
+      "element": "level",
+      "value": 47,
+      "at": "50 ms"
+    },
+    {
+      "element": "level",
+      "value": 48,
+      "at": "50 ms"
+    },
+    {
+      "element": "level",
+      "value": 49,
+      "at": "50 ms"
+    },
+    {
+      "element": "level",
+      "value": 50,
+      "at": "50 ms"
+    },
+    {
+      "element": "level",
+      "value": 51,
+      "at": "50 ms"
+    },
+    {
+      "element": "level",
+      "value": 52,
+      "at": "50 ms"
+    },
+    {
+      "element": "level",
+      "value": 53,
+      "at": "50 ms"
+    },
+    {
+      "element": "level",
+      "value": 54,
+      "at": "50 ms"
+    },
+    {
+      "element": "level",
+      "value": 55,
+      "at": "50 ms"
+    },
+    {
+      "element": "level",
+      "value": 56,
+      "at": "50 ms"
+    },
+    {
+      "element": "level",
+      "value": 57,
+      "at": "50 ms"
+    },
+    {
+      "element": "level",
+      "value": 58,
+      "at": "50 ms"
+    },
+    {
+      "element": "level",
+      "value": 59,
+      "at": "50 ms"
+    },
+    {
+      "element": "level",
+      "value": 60,
+      "at": "50 ms"
+    },
+    {
+      "element": "level",
+      "value": 61,
+      "at": "50 ms"
+    },
+    {
+      "element": "level",
+      "value": 62,
+      "at": "50 ms"
+    },
+    {
+      "element": "level",
+      "value": 63,
+      "at": "50 ms"
+    },
+    {
+      "element": "level",
+      "value": 64,
+      "at": "50 ms"
+    },
+    {
+      "element": "level",
+      "value": 65,
+      "at": "50 ms"
+    },
+    {
+      "element": "level",
+      "value": 66,
+      "at": "50 ms"
+    },
+    {
+      "element": "level",
+      "value": 67,
+      "at": "50 ms"
+    }
+  ],
+  "folder": "tests/acceptance/runs/events-a-busy-loop-keeps-them-in-order"
+}

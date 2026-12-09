@@ -194,6 +194,7 @@ function it calls.
 | `For { parallel, clauses, carries, until, gathers, region }` | one array per `in` clause (`Each`), or two bounds for a range (`Range`); then *c* initial carries; then *k* values from outside | as a `Loop` | one |
 | `Match { arms }` | the selector, then *k* values from outside | the values of the `yield`, in order | one per arm |
 | `Handle { arms }` | the error, then *k* values from outside | as a `Match` | one per arm |
+| `Events { arms }` | the notifier of each notifier arm and the duration of a `timeout` arm, in the order of the arms, then *k* values from outside | as a `Match` | one per arm |
 
 - **`statics`** are the arguments of kind *unit*, *category* and *element* (R-1, R-5): `[V]`, `io.timeout`,
   `stop_switch` as an `ElementId`, and the template of `string.format`, its escapes read. They are data of the node,
@@ -220,6 +221,10 @@ function it calls.
   `_`; several in a list (`1, 3..=5`), where none binds. The arms are stored in the order they are tried, an arm that has
   `_` last wherever it was written (spec 6.1). The region of an arm has as arguments the *b* values its pattern binds,
   then the *k* values passed in, all *k* of the structure in every arm; its results are the values of its `yield`.
+- **The arm of an `events`** (0.7.0, spec 6.5) has one pattern, `Event`, its source: an element of the panel of the
+  function or an element parameter (`Element`, by its `ElementId`), a notifier (`Notifier`, by the input of the node
+  that gives it) or `Timeout` (by the input of its duration); a source with `(name)` binds its value, the first argument
+  of its region.
 - **The values passed in** (*k*) are what the regions of a structure read from outside, at any depth, in the order a
   walk of the file first reads them: a name read three structures down is an input of each of the three. A new name
   (`e = d`) and a field read (`k = step.low`) are followed to what they name first, so `step` is passed in, not `k`.

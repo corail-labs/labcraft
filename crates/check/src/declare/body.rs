@@ -12,8 +12,9 @@ use std::rc::Rc;
 
 use labcraft_format::write_line;
 use labcraft_graph::{
-    Arg, Binding, Body, Branching, Call, Clause, ClauseKind, Constant, Decl, For, ForIn, Function, Id, IntBound, Loop, Numeral, NumeralKind, Operand,
-    OrderRef, PanelDirection, Path, Pattern, Rhs, Signature, Statement, StatementKind, StructLit, Target as Line, TypeExpr, UnitExpr, UnitTerm,
+    Arg, Arm, Binding, Body, Call, Clause, ClauseKind, Constant, Decl, Events, For, ForIn, Function, Id, IntBound, Loop, Numeral, NumeralKind,
+    Operand, OrderRef, PanelDirection, Path, Pattern, Rhs, Signature, Statement, StatementKind, StructLit, Target as Line, TypeExpr, UnitExpr,
+    UnitTerm,
 };
 use labcraft_types::{Code, Diagnostic, Edit, Fix, Interner, LibraryId, Name, Node, Related, Report, Ty, TyId, UnitError, cut_text, normalize};
 
@@ -901,7 +902,14 @@ impl<'p, 'w, 'a> Walker<'p, 'w, 'a> {
     fn walk_rhs(&mut self, targets: usize, rhs: &'a Rhs, id: Id) {
         match rhs {
             Rhs::Call(call) => self.walk_call(call, Some((targets, id))),
-            Rhs::Match(branching) | Rhs::Handle(branching) => self.walk_branching(branching, targets, id),
+            Rhs::Match(branching) | Rhs::Handle(branching) => {
+                self.value_operand(&branching.selector);
+                self.walk_arms(&branching.arms, targets, id);
+            }
+            Rhs::Events(events) => {
+                self.judge_sources(events, id);
+                self.walk_arms(&events.arms, targets, id);
+            }
             Rhs::For(structure) => self.walk_for(structure, targets, id),
             Rhs::Loop(structure) => self.walk_loop(structure, targets, id),
             Rhs::Struct(literal) => {
@@ -915,9 +923,62 @@ impl<'p, 'w, 'a> Walker<'p, 'w, 'a> {
         }
     }
 
-    fn walk_branching(&mut self, branching: &'a Branching, targets: usize, id: Id) {
-        self.value_operand(&branching.selector);
-        for arm in &branching.arms {
+    /// `LC4011`, of what the names of the sources tell (R-23): a source named twice, a second `timeout`, no arm, and an
+    /// element that is an indicator or bears the name of an input or an output of the function. The type of a value is
+    /// judged by pass 4.
+    fn judge_sources(&mut self, events: &'a Events, id: Id) {
+        if events.arms.is_empty() {
+            self.say(Code::Lc4011, "an `events` has one arm at least: an element, a notifier or `timeout` (6.5)".to_owned(), id);
+        }
+        let mut named: HashMap<Name, Id> = HashMap::new();
+        let mut timeout: Option<Id> = None;
+        for arm in &events.arms {
+            match &arm.pattern {
+                Pattern::Source { source, .. } => {
+                    if let Some(first) = named.get(&source.first).copied() {
+                        let text = self.text(source.first);
+                        let related = vec![self.here(format!("`{text}` has an arm here"), first)];
+                        let message = format!("`{text}` is the source of two arms of this `events`: one arm per source (6.5)");
+                        self.say_with(Code::Lc4011, message, arm.id, related, Vec::new());
+                    } else {
+                        named.insert(source.first, arm.id);
+                        self.judge_element_source(source, arm.id);
+                    }
+                }
+                Pattern::Timeout { .. } => match timeout {
+                    Some(first) => {
+                        let related = vec![self.here("the first `timeout` arm is here".to_owned(), first)];
+                        self.say_with(Code::Lc4011, "an `events` has one `timeout` arm at most (6.5)".to_owned(), arm.id, related, Vec::new());
+                    }
+                    None => timeout = Some(arm.id),
+                },
+                _ => {}
+            }
+        }
+    }
+
+    /// An element source is a control of the panel, or an element parameter (R-23), whatever value bears its name.
+    fn judge_element_source(&mut self, source: &Path, arm: Id) {
+        let Some(panel) = &self.scope.model.file.panel else { return };
+        if self.element_params.contains(&source.first) {
+            return;
+        }
+        let Some(item) = panel.items.iter().find(|item| item.name == source.first) else { return };
+        let text = self.text(source.first);
+        let why = if item.direction == PanelDirection::Indicator {
+            "an indicator, which the function writes".to_owned()
+        } else if self.outputs.contains_key(&source.first) {
+            "the element of an output, which the function writes".to_owned()
+        } else if self.values.get(&source.first).is_some_and(|value| value.body == SIGNATURE_BODY) {
+            "the element of an input, read once as the call starts".to_owned()
+        } else {
+            return;
+        };
+        self.say(Code::Lc4011, format!("`{text}` cannot be the source of an arm: it is {why} (6.5, R-23)"), arm);
+    }
+
+    fn walk_arms(&mut self, arms: &'a [Arm], targets: usize, id: Id) {
+        for arm in arms {
             let mark = self.enter();
             for pattern in arm.patterns() {
                 self.walk_pattern(pattern);
@@ -930,8 +991,8 @@ impl<'p, 'w, 'a> Walker<'p, 'w, 'a> {
             self.leave(mark);
         }
         // Arms that disagree have their `LC3006` (pass 4).
-        let mut counts = branching.arms.iter().map(|arm| arm.yields.values.len());
-        // A `match` or a `handle` that gives nothing has `_` alone as its target, and no `yield` (6.1).
+        let mut counts = arms.iter().map(|arm| arm.yields.values.len());
+        // A `match`, a `handle` or an `events` that gives nothing has `_` alone as its target, and no `yield` (6.1).
         let gives_nothing = matches!(self.statement.map(targets_of), Some([Line::Skip(_)]));
         if let Some(first) = counts.next()
             && counts.all(|count| count == first)
@@ -964,6 +1025,25 @@ impl<'p, 'w, 'a> Walker<'p, 'w, 'a> {
                 self.judge_bound(*code, *id);
                 self.bind_optional(binding.as_ref());
             }
+            Pattern::Source { source, binding, .. } => {
+                self.source(source);
+                self.bind_optional(binding.as_ref());
+            }
+            Pattern::Timeout { duration, .. } => self.value_operand(duration),
+        }
+    }
+
+    /// The source of an arm (R-23): an element of the panel or an element parameter, even if a value has its name; otherwise a value
+    /// that the frame of the structure sees, whose type pass 4 judges.
+    fn source(&mut self, source: &Path) {
+        if self.elements.contains_key(&source.first) {
+            self.panel_element(source);
+        } else if let Some(value) = self.read(source.first) {
+            self.resolved.set(source.id, Meaning::Value(value.id));
+        } else {
+            let text = self.text(source.first);
+            let message = format!("unknown source `{text}`: neither a panel element of this function nor a value that the `events` sees (R-23)");
+            self.say(Code::Lc2010, message, source.id);
         }
     }
 

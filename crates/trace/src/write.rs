@@ -56,6 +56,13 @@ pub struct Caller<'a> {
     pub iter: &'a [u64],
 }
 
+/// The event an `events` took: its value, and the `seq` of the event of the trace that made it, when there is one.
+#[derive(Clone, Copy)]
+pub struct Heard<'a> {
+    pub value: &'a dyn WriteValue,
+    pub from: Option<u64>,
+}
+
 /// An event, as plain data: [`TraceWriter::event`] numbers it, dates it and writes it.
 pub enum Event<'a> {
     /// A call of a function written in LabCraft begins: frame 0 for the function run, which has no caller.
@@ -89,8 +96,12 @@ pub enum Event<'a> {
         out: &'a [(&'a str, &'a dyn WriteValue)],
         types: &'a [(&'a str, &'a str)],
     },
-    /// A `match` or a `handle` took this arm, written as its pattern.
-    Arm { frame: u64, node: &'a str, loops: &'a [&'a str], iter: &'a [u64], arm: &'a str },
+    /// A `match` or a `handle` took this arm, written as its pattern; or an `events` took the arm of a source, written as the
+    /// text writes it, with the value of the event and the `seq` of the event of the trace that made it (`from`), neither for a
+    /// `timeout`.
+    Arm { frame: u64, node: &'a str, loops: &'a [&'a str], iter: &'a [u64], arm: &'a str, event: Option<Heard<'a>> },
+    /// An `events` dropped the oldest event of its queue: its source, by name, its value, and where it came from.
+    Dropped { frame: u64, node: &'a str, source: &'a str, value: &'a dyn WriteValue, from: Option<u64> },
     /// A panel element changed: by `ui.set`, `set` or `run.set_element`.
     Set { frame: u64, element: &'a str, value: &'a dyn WriteValue, by: &'a str },
 }
@@ -102,6 +113,7 @@ impl Event<'_> {
             Event::Ran { .. } => "ran",
             Event::Skipped { .. } => "skipped",
             Event::Arm { .. } => "arm",
+            Event::Dropped { .. } => "dropped",
             Event::Set { .. } => "set",
         }
     }
@@ -112,6 +124,7 @@ impl Event<'_> {
             | Event::Ran { frame, .. }
             | Event::Skipped { frame, .. }
             | Event::Arm { frame, .. }
+            | Event::Dropped { frame, .. }
             | Event::Set { frame, .. } => *frame,
         }
     }
@@ -120,7 +133,7 @@ impl Event<'_> {
     fn node(&self) -> Option<&str> {
         match self {
             Event::Call { caller, .. } => caller.map(|caller| caller.node),
-            Event::Ran { node, .. } | Event::Skipped { node, .. } | Event::Arm { node, .. } => Some(node),
+            Event::Ran { node, .. } | Event::Skipped { node, .. } | Event::Arm { node, .. } | Event::Dropped { node, .. } => Some(node),
             Event::Set { .. } => None,
         }
     }
@@ -247,6 +260,11 @@ impl<W: io::Write> TraceWriter<W> {
     /// The lines written after the first, `truncated` and `end` included.
     pub fn events(&self) -> u64 {
         self.seq
+    }
+
+    /// The `seq` of the last event written, none when none was, or once the trace stopped: cut, ended or failed.
+    pub fn last(&self) -> Option<u64> {
+        (self.seq > 0 && !self.truncated && !self.ended && self.error.is_none()).then_some(self.seq)
     }
 
     /// Whether the bounds of the file cut the trace.
@@ -399,12 +417,26 @@ impl<W: io::Write> TraceWriter<W> {
                     line.entries(",\"types\":", types, true)?;
                 }
             }
-            Event::Arm { node, loops, iter: at, arm, .. } => {
+            Event::Arm { node, loops, iter: at, arm, event, .. } => {
                 line.needed(",\"node\":")?;
                 line.string(node)?;
                 iter(&mut line, loops, at)?;
                 line.needed(",\"arm\":")?;
                 line.string(arm)?;
+                if let Some(Heard { value, from }) = event {
+                    line.needed(",\"value\":")?;
+                    line.value(*value);
+                    from_field(&mut line, *from)?;
+                }
+            }
+            Event::Dropped { node, source, value, from, .. } => {
+                line.needed(",\"node\":")?;
+                line.string(node)?;
+                line.needed(",\"source\":")?;
+                line.string(source)?;
+                line.needed(",\"value\":")?;
+                line.value(*value);
+                from_field(&mut line, *from)?;
             }
             Event::Set { element, value, by, .. } => {
                 line.needed(",\"element\":")?;
@@ -434,6 +466,14 @@ impl<W: io::Write> TraceWriter<W> {
             }
         }
         text.push_str(",\"truncated\":true}");
+    }
+}
+
+/// `,"from":N`, the `seq` of the event of the trace that made an event of an `events`, when there is one.
+fn from_field(line: &mut Line<'_>, from: Option<u64>) -> Result<(), Overflow> {
+    match from {
+        Some(from) => line.needed(&format!(",\"from\":{from}")),
+        None => Ok(()),
     }
 }
 

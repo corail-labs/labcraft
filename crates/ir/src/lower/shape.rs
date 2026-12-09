@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 use labcraft_types::Name;
 
 use labcraft_check::{CheckedFile, Meaning};
-use labcraft_graph::{Arg, Arm, Body, ClauseKind, For, Function, Id, Loop, Operand, OrderRef, Path, Rhs, Statement, StatementKind, Target};
+use labcraft_graph::{Arg, Arm, Body, ClauseKind, For, Function, Id, Loop, Operand, OrderRef, Path, Pattern, Rhs, Statement, StatementKind, Target};
 
 /// What holds a body.
 #[derive(Clone, Copy)]
@@ -195,8 +195,8 @@ impl<'f> Shape<'f> {
                             shape.target_names.insert(id, name);
                         }
                     }
-                    Rhs::Match(branching) | Rhs::Handle(branching) => {
-                        for arm in &branching.arms {
+                    Rhs::Match(_) | Rhs::Handle(_) | Rhs::Events(_) => {
+                        for arm in value.arms() {
                             let arm_index = first.saturating_add(u32::try_from(children.len()).unwrap_or(u32::MAX));
                             for pattern in arm.patterns() {
                                 for binding in pattern.bindings() {
@@ -470,6 +470,22 @@ impl<'f> Shape<'f> {
                             }
                         }
                         Rhs::Match(branching) | Rhs::Handle(branching) => self.read_operand(index, &branching.selector, file, &mut seen)?,
+                        // Its notifiers and the duration of its `timeout`, as a selector (spec 6.5).
+                        Rhs::Events(events) => {
+                            for arm in &events.arms {
+                                match &arm.pattern {
+                                    Pattern::Source { source, .. } => {
+                                        if let Meaning::Value(_) = file.resolved.of(source.id)
+                                            && let Some(Base::Def { id, .. }) = self.base_of_path(source, file)
+                                        {
+                                            self.read_in(index, id, &mut seen)?;
+                                        }
+                                    }
+                                    Pattern::Timeout { duration, .. } => self.read_operand(index, duration, file, &mut seen)?,
+                                    _ => {}
+                                }
+                            }
+                        }
                         Rhs::Loop(structure) => {
                             for clause in &structure.clauses {
                                 if let ClauseKind::Carry(carry) = &clause.kind {

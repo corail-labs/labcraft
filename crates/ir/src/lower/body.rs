@@ -7,8 +7,8 @@ use std::sync::Arc;
 use labcraft_check::primitives::{ParamKind, PrimitiveDefault, PrimitiveTy, primitive};
 use labcraft_check::{CheckedFile, Meaning, PrimitiveLibrary, ResolvedCall, Terminal, read_escapes, template_fields, unit_of};
 use labcraft_graph::{
-    Arg, Arm as WrittenArm, Body as WrittenBody, Branching, Call, ClauseKind, Function as WrittenFunction, Gather as WrittenGather, Id, Operand,
-    Path, Pattern as WrittenPattern, Rhs, Statement, StatementKind, StructLit, Target,
+    Arg, Arm as WrittenArm, Body as WrittenBody, Branching, Call, ClauseKind, Events, Function as WrittenFunction, Gather as WrittenGather, Id,
+    Operand, Path, Pattern as WrittenPattern, Rhs, Statement, StatementKind, StructLit, Target,
 };
 use labcraft_types::{Name, NumberKind, Ty, TyId};
 
@@ -16,7 +16,8 @@ use super::shape::{Base, Holder, Shape, Wait};
 use super::{Literals, LowerError, Lowering, index_u32};
 use crate::constant::conversion;
 use crate::{
-    Arm, Clause, ConstValue, Element, ElementId, Gather, Node, NodeKind, Order, Pattern, Port, Region, Skip, Source, Static, Use, Value, Variadic,
+    Arm, Clause, ConstValue, Element, ElementId, EventSource, Gather, Node, NodeKind, Order, Pattern, Port, Region, Skip, Source, Static, Use, Value,
+    Variadic,
 };
 
 /// The function's regions, from the shape of its bodies.
@@ -449,6 +450,7 @@ impl<'f> Walk<'_, '_, 'f> {
                 }
                 Rhs::Match(branching) => self.branching(branching, statement, scope, false)?,
                 Rhs::Handle(branching) => self.branching(branching, statement, scope, true)?,
+                Rhs::Events(events) => self.events(events, statement, scope)?,
                 Rhs::Loop(structure) => {
                     let mut inputs = Vec::new();
                     let mut carries = 0;
@@ -652,6 +654,40 @@ impl<'f> Walk<'_, '_, 'f> {
         Ok(Built { kind, inputs, skip: Skip::Never, outputs })
     }
 
+    /// An `events` (spec 6.5): a notifier or a duration for each arm that has one, then the values passed in; its arms in written order,
+    /// since the event decides which one runs.
+    fn events(&mut self, events: &'f Events, statement: &Statement, scope: &Scope) -> Result<Built, LowerError> {
+        let mut inputs = Vec::new();
+        let mut arms = Vec::with_capacity(events.arms.len());
+        for (which, arm) in events.arms.iter().enumerate() {
+            let source = match &arm.pattern {
+                WrittenPattern::Source { source, binding, .. } => match self.file.resolved.of(source.id) {
+                    Meaning::Element(item) => {
+                        let element = self.element_ids.get(&item).copied().ok_or_else(|| self.bug("a source of no element"))?;
+                        EventSource::Element { element, binds: binding.is_some() }
+                    }
+                    Meaning::Value(_) => {
+                        let input = index_u32(inputs.len());
+                        inputs.push(self.use_of(&Operand::Path(source.clone()), scope)?);
+                        EventSource::Notifier { input, binds: binding.is_some(), name: source.first }
+                    }
+                    _ => return Err(self.bug("a source that is neither an element nor a value")),
+                },
+                WrittenPattern::Timeout { duration, .. } => {
+                    let input = index_u32(inputs.len());
+                    inputs.push(self.use_of(duration, scope)?);
+                    EventSource::Timeout { input }
+                }
+                _ => return Err(self.bug("an arm of `events` with no source")),
+            };
+            let region = self.inner_region(statement.id, which)?;
+            arms.push(Arm { patterns: vec![Pattern::Event(source)], origin: arm.id, region });
+        }
+        self.context_inputs(statement, scope, &mut inputs)?;
+        let outputs = events.gives_nothing().then(Vec::new);
+        Ok(Built { kind: NodeKind::Events { arms }, inputs, skip: Skip::Never, outputs })
+    }
+
     fn patterns(&mut self, arm: &'f WrittenArm, selector: TyId) -> Result<Vec<crate::Pattern>, LowerError> {
         let mut patterns = Vec::new();
         for pattern in arm.patterns() {
@@ -677,6 +713,7 @@ impl<'f> Walk<'_, '_, 'f> {
                     Pattern::Category { category: self.path_text(path).into(), wildcard: *wildcard, binds: binding.is_some() }
                 }
                 WrittenPattern::Code { code, binding, .. } => Pattern::Code { code: self.bound(*code)?, binds: binding.is_some() },
+                WrittenPattern::Source { .. } | WrittenPattern::Timeout { .. } => return Err(self.bug("a source of `events` in a `match`")),
             });
         }
         Ok(patterns)

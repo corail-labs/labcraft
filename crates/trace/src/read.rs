@@ -626,8 +626,8 @@ impl Reader {
             "call" => self.call(&fields),
             "ran" | "skipped" => self.ran(&fields, event == "skipped"),
             "arm" => self.arm_event(&fields),
-            // A panel element: not on a wire.
-            "set" if self.frame0 => Ok(()),
+            // A panel element, or an event an `events` dropped: not on a wire.
+            "set" | "dropped" if self.frame0 => Ok(()),
             _ => {
                 self.ignore();
                 Ok(())

@@ -47,8 +47,8 @@ fn codes() -> BTreeMap<String, (String, bool)> {
 }
 
 /// The cases of scenario 2 are those of its codes; the others are those of scenarios 4 and 5 of 0.6.0, the kinds of the panel
-/// and the element parameters, which has several cases of one code, of scenario 6 of 0.7.0, a `for` that stops early, and of
-/// scenario 7 of 0.7.0, the promise of `atomic`.
+/// and the element parameters, which has several cases of one code, of scenario 4 of 0.7.0, `events`, of scenario 6 of 0.7.0, a
+/// `for` that stops early, and of scenario 7 of 0.7.0, the promise of `atomic`.
 #[test]
 fn each_code_of_scenario_2_has_one_case() {
     let s2: BTreeSet<String> = codes().into_iter().filter(|(_, (_, s2))| *s2).map(|(code, _)| code).collect();
@@ -65,7 +65,9 @@ fn each_code_of_scenario_2_has_one_case() {
     let loops = ["LC4004", "LC4107", "LC4107"].map(str::to_owned);
     // Scenario 7 of 0.7.0: an `atomic` function that reaches a wait for another loop.
     let atomic = ["LC4010"].map(str::to_owned);
-    let mut wanted: Vec<String> = s2.into_iter().chain(panel).chain(elements).chain(channels).chain(loops).chain(atomic).collect();
+    // Scenario 4 of 0.7.0: two `events` in one loop, an arm on an indicator.
+    let events = ["LC4009", "LC4011"].map(str::to_owned);
+    let mut wanted: Vec<String> = s2.into_iter().chain(panel).chain(elements).chain(channels).chain(loops).chain(atomic).chain(events).collect();
     wanted.sort();
     assert_eq!(found, wanted);
 }
@@ -89,6 +91,8 @@ fn the_span_points_at_the_fault() {
         ("carry-trap-in-a-for", "until full"),
         ("carry-trap-in-a-loop", "until done"),
         ("carry-whose-type-changes", "next n"),
+        ("events-an-arm-on-an-indicator", "shown(v) => yield v"),
+        ("events-two-in-one-loop", "b = events {\n            stop => yield true\n        }"),
         ("function-reference-of-the-wrong-signature", "scale"),
         ("implicit-narrowing", "x"),
         ("incompatible-dimensions", "current"),
@@ -108,14 +112,22 @@ fn the_span_points_at_the_fault() {
     }
 }
 
-/// The text a span of one line covers in a file of the case; columns count characters from 1.
+/// The text a span covers in a file of the case, its lines joined by `\n`; lines and columns count characters from 1.
 fn covered(case: &Path, file: &Value, span: &Value) -> String {
     let source = fs::read_to_string(case.join(file.as_str().unwrap())).unwrap();
-    let (line, end_line) = (span["start"]["line"].as_u64().unwrap(), span["end"]["line"].as_u64().unwrap());
-    assert_eq!(line, end_line, "{}: a span of one line", case.display());
-    let text: Vec<char> = source.split('\n').nth(usize::try_from(line).unwrap() - 1).unwrap().chars().collect();
-    let column = |position: &Value| usize::try_from(position["column"].as_u64().unwrap()).unwrap() - 1;
-    text[column(&span["start"])..column(&span["end"])].iter().collect()
+    let lines: Vec<Vec<char>> = source.split('\n').map(|line| line.chars().collect()).collect();
+    let at = |position: &Value, field: &str| usize::try_from(position[field].as_u64().unwrap()).unwrap() - 1;
+    let (start, end) = (&span["start"], &span["end"]);
+    let (first, last) = (at(start, "line"), at(end, "line"));
+    (first..=last)
+        .map(|line| {
+            let text = &lines[line];
+            let from = if line == first { at(start, "column") } else { 0 };
+            let to = if line == last { at(end, "column") } else { text.len() };
+            text[from..to].iter().collect::<String>()
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// The end of a wire as `docs/cli.md` 4.3 writes it: `until`, or a source (a name, `#name`, `@n`, `fn`, `next`,

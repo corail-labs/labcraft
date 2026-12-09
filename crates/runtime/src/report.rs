@@ -148,6 +148,7 @@ pub fn report(end: &RunEnd, of: &ReportOf<'_>) -> String {
     }
     fixed.push('}');
     queues(&mut fixed, end, of);
+    events(&mut fixed, end, of);
     waits(&mut fixed, end, of);
     // The trace and the check at their smallest; each takes more once the values are written.
     let least_trace = of.trace.map(Part::least);
@@ -585,6 +586,34 @@ fn queues(out: &mut String, end: &RunEnd, of: &ReportOf<'_>) {
     out.push('}');
 }
 
+/// `,"events":[…]` (spec 6.5): each `events` that dropped events past the bound of its queue, with where it is, the number of its
+/// frame and how many it dropped by source, at most [`CHANNELS_MAX`], then `events_more`. Absent when none dropped any.
+fn events(out: &mut String, end: &RunEnd, of: &ReportOf<'_>) {
+    if end.events.is_empty() {
+        return;
+    }
+    out.push_str(",\"events\":[");
+    for (index, at) in end.events.iter().take(CHANNELS_MAX).enumerate() {
+        if index > 0 {
+            out.push(',');
+        }
+        out.push('{');
+        place_fields(out, of, at.function, Some(at.node), Some(at.origin));
+        let _ = write!(out, ",\"frame\":{},\"dropped\":{{", at.frame);
+        for (index, (source, count)) in at.dropped.iter().enumerate() {
+            if index > 0 {
+                out.push(',');
+            }
+            let _ = write!(out, "{}:{count}", quoted(&cut(of.names.resolve(*source))));
+        }
+        out.push_str("}}");
+    }
+    out.push(']');
+    if end.events.len() > CHANNELS_MAX {
+        let _ = write!(out, ",\"events_more\":{}", end.events.len() - CHANNELS_MAX);
+    }
+}
+
 /// `,"waits":[…]` (spec 8.3): on a deadlock (`LC8010`) or an abort, each task that waited, in the global order, with what it
 /// waited for, at most [`CHANNELS_MAX`], then `waits_more`.
 fn waits(out: &mut String, end: &RunEnd, of: &ReportOf<'_>) {
@@ -607,6 +636,10 @@ fn waits(out: &mut String, end: &RunEnd, of: &ReportOf<'_>) {
             WaitFor::Notifier { made: at } => format!("{{\"notifier\":{}}}", made(at)),
             WaitFor::Lock { made: at } => format!("{{\"lock\":{}}}", made(at)),
             WaitFor::Timeout { ns } => format!("{{\"timeout_ms\":{}}}", ms(*ns)),
+            WaitFor::Events { sources } => {
+                let names: Vec<String> = sources.iter().map(|source| quoted(&cut(of.names.resolve(*source)))).collect();
+                format!("{{\"events\":[{}]}}", names.join(","))
+            }
         };
         let _ = write!(out, ",\"for\":{what}}}");
     }

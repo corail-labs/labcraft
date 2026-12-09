@@ -214,15 +214,18 @@ fn rename_head(statement: &mut Statement, sub: usize, from: Name, to: Name) {
         }
     };
     let (clauses, body) = match value {
-        Rhs::Match(branching) | Rhs::Handle(branching) => {
-            let Some(arm) = branching.arms.get_mut(sub) else { return };
+        Rhs::Match(_) | Rhs::Handle(_) | Rhs::Events(_) => {
+            let Some(arm) = value.arms_mut().get_mut(sub) else { return };
             for pattern in std::iter::once(&mut arm.pattern).chain(arm.others.iter_mut()) {
                 match pattern {
                     Pattern::Variant { bindings, .. } => bindings.iter_mut().for_each(|binding| retarget(&mut binding.name)),
-                    Pattern::Wildcard { binding, .. } | Pattern::Category { binding, .. } | Pattern::Code { binding, .. } => {
+                    Pattern::Wildcard { binding, .. }
+                    | Pattern::Category { binding, .. }
+                    | Pattern::Code { binding, .. }
+                    | Pattern::Source { binding, .. } => {
                         binding.iter_mut().for_each(|binding| retarget(&mut binding.name));
                     }
-                    Pattern::Literal(_) | Pattern::Range { .. } | Pattern::Ok { .. } => {}
+                    Pattern::Literal(_) | Pattern::Range { .. } | Pattern::Ok { .. } | Pattern::Timeout { .. } => {}
                 }
             }
             return;

@@ -416,6 +416,10 @@ fn op_of(session: &Session, id: &str, params: &Params) -> Result<(Op, Target), C
         },
         "structure.surround" => {
             let kind = params.text("kind")?;
+            if kind == "events" {
+                let message = "`structure.surround` does not make an `events` yet: write it in the text (spec 6.5)";
+                return Err(CommandError::of("params.invalid", "kind", message));
+            }
             let Some(kind) = StructureKind::parse(kind) else {
                 return Err(CommandError::of("params.invalid", "kind", format!("`{kind}` is no structure: `match`, `handle`, `for` or `loop`")));
             };

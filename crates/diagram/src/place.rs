@@ -244,7 +244,7 @@ fn place_with(
         }
         let header = match body.owner.and_then(|owner| Some((owner, graph.nodes.get(owner)?))) {
             Some((owner, _)) if titles.tabs.contains(&owner) => style::tab_arm_header(),
-            Some((_, found)) if matches!(&found.kind, Kind::Structure(structure) if matches!(structure.kind, StructureKind::Match | StructureKind::Handle)) => {
+            Some((_, found)) if matches!(&found.kind, Kind::Structure(structure) if matches!(structure.kind, StructureKind::Match | StructureKind::Handle | StructureKind::Events)) => {
                 style::arm_header()
             }
             _ => style::frame_header(),
@@ -346,8 +346,10 @@ fn size_structure(graph: &Graph<'_>, node: usize, bodies: &mut [BodyPlace], offs
             }
             block
         }
-        StructureKind::Match | StructureKind::Handle if titles.tabs.contains(&node) => tabs_block(structure, found, node, bodies, offsets, titles),
-        StructureKind::Match | StructureKind::Handle => {
+        StructureKind::Match | StructureKind::Handle | StructureKind::Events if titles.tabs.contains(&node) => {
+            tabs_block(structure, found, node, bodies, offsets, titles)
+        }
+        StructureKind::Match | StructureKind::Handle | StructureKind::Events => {
             let header_width = titles.structures.get(&node).copied().unwrap_or(0);
             let widest = found.bodies.iter().filter_map(|&body| bodies.get(body)).map(|placed| placed.width).max().unwrap_or(0);
             let width = size::up(widest.max(header_width));

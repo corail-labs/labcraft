@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 299 232" width="299" height="232" font-family="Hack, DejaVu Sans Mono, Menlo, monospace" data-schema="labcraft-diagram/1" data-function="wait">
+<style>
+svg { --canvas-fill: #F7F7F5; --canvas-grid: #E6E6E2; --node-fill: #FFFFFF; --node-stroke: #777D88; --node-title: #1F2328; --node-active: #15803D; --node-divider: #E1E3E6; --frame-fill-1: #F0F1F3; --frame-fill-2: #E9EBEE; --frame-fill-3: #E2E5E9; --frame-fill-4: #DBDFE4; --frame-stroke: #777D88; --frame-divider: #C9CDD2; --frame-band: #E1E4E8; --frame-band-error: #E7D7D3; --wire-data: #3D4148; --wire-resource: #1A63A4; --wire-error: #AD3A0B; --wire-order: #5C6168; --mark-coercion: #752FEC; --mark-invalid: #BD1E1E; --coercion-fill: #F1EAFE; --ink-muted: #5D6168; --ink-faint: #5D6168; --pill-fill: #F0F1F3; --pill-stroke: #777D88; --pill-text: #3D4148; --probe-fill: #FFF7D6; --probe-stroke: #777D88; --badge-fill: #1F2328; --badge-text: #FFFFFF; --tab-fill: #E1E4E8; --band-fill: #E1E4E8; --band-text: #1F2328; --select-stroke: #0E7490; --ink-light: #FFFFFF; --ink-dark: #1F2328; }
+@media (prefers-color-scheme: dark) { svg { --canvas-fill: #16181C; --canvas-grid: #23262B; --node-fill: #20242A; --node-stroke: #7B8390; --node-title: #ECEFF3; --node-active: #4ADE80; --node-divider: #343A43; --frame-fill-1: #1C1F24; --frame-fill-2: #22262C; --frame-fill-3: #282D34; --frame-fill-4: #2E343C; --frame-stroke: #7B8390; --frame-divider: #434A55; --frame-band: #2B3038; --frame-band-error: #3C2F2C; --wire-data: #C5CBD3; --wire-resource: #5BA8F0; --wire-error: #FF8F5E; --wire-order: #A3ABB6; --mark-coercion: #B197FC; --mark-invalid: #FF6E6E; --coercion-fill: #2E2646; --ink-muted: #A3ABB6; --ink-faint: #979EAA; --pill-fill: #2B3038; --pill-stroke: #7B8390; --pill-text: #C5CBD3; --probe-fill: #3A3419; --probe-stroke: #7B8390; --badge-fill: #ECEFF3; --badge-text: #16181C; --tab-fill: #2B3038; --band-fill: #2B3038; --band-text: #ECEFF3; --select-stroke: #22D3EE; --ink-light: #FFFFFF; --ink-dark: #1F2328; } }
+text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
+</style>
+<rect width="299" height="232" style="fill: var(--canvas-fill)"/>
+<rect x="16" y="16" width="264" height="200" rx="2" style="fill: none; stroke: var(--frame-stroke); stroke-width: 1"/>
+<text x="28" y="31.65" font-size="10" style="fill: var(--node-title)">fn wait</text>
+<g data-wire="pressed" data-from="pressed.pressed" data-to="fn.pressed">
+<path d="M200 152 L280 152" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+</g>
+<g>
+<polygon points="280,149 283,152 280,155 277,152" style="fill: var(--wire-data)"/>
+<rect x="221.86" y="146.18" width="54.14" height="11.64" style="fill: var(--canvas-fill)"/>
+<text x="225.86" y="155.65" font-size="10" style="fill: var(--node-title)">pressed</text>
+</g>
+<g data-node="pressed"><title>events</title>
+<rect x="32" y="56" width="168" height="144" rx="6" style="fill: var(--frame-fill-1)"/>
+<rect x="32" y="56" width="168" height="24" rx="6" style="fill: var(--frame-band)"/>
+<rect x="32" y="68" width="168" height="12" style="fill: var(--frame-band)"/>
+<rect x="32" y="56" width="168" height="144" rx="6" style="fill: none; stroke: var(--frame-stroke); stroke-width: 2"/>
+<polyline points="44,68 48.8,68" style="fill: none; stroke: var(--frame-stroke); stroke-width: 1.5"/>
+<polyline points="56,63.2 48.8,63.2 48.8,72.8 56,72.8" style="fill: none; stroke: var(--frame-stroke); stroke-width: 1.5"/>
+<text x="60" y="71.65" font-size="10" style="fill: var(--node-title)">events</text>
+<polygon points="200,149 203,152 200,155 197,152" style="fill: var(--wire-data)"/>
+<path d="M184 152 L200 152" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+</g>
+<g data-arm="go">
+<text x="60" y="111.65" font-size="10" style="fill: var(--ink-muted)">go</text>
+</g>
+<g data-arm="go">
+<polygon points="184,149 187,152 184,155 181,152" style="fill: var(--wire-data)"/>
+<rect x="73.74" y="146.18" width="54.14" height="11.64" style="fill: var(--frame-fill-1)"/>
+<text x="77.74" y="155.65" font-size="10" style="fill: var(--node-title)">pressed</text>
+<rect x="127.88" y="145" width="44.12" height="14" rx="7" style="fill: var(--pill-fill); stroke: var(--pill-stroke); stroke-width: 1"/>
+<text x="131.88" y="155.65" font-size="10" style="fill: var(--pill-text)">◂ true</text>
+</g>
+<g data-value="pressed"><title>true</title>
+<rect x="204" y="132" width="32.08" height="16" rx="3" style="fill: var(--probe-fill); stroke: var(--probe-stroke); stroke-width: 1"/>
+<text x="208" y="143.65" font-size="10" style="fill: var(--node-title)">true</text>
+</g>
+</svg>

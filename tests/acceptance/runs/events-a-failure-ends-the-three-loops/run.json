@@ -1,0 +1,5 @@
+{
+  "function": "bench",
+  "folder": "tests/acceptance/runs/events-a-failure-ends-the-three-loops",
+  "sim": "tests/acceptance/runs/events-a-failure-ends-the-three-loops/supply.toml"
+}

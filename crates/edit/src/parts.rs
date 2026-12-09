@@ -36,6 +36,10 @@ fn shown(text: &str) -> String {
 fn branching_of<'s>(statement: &'s mut Statement, text: &str) -> Result<&'s mut labcraft_graph::Branching, EditError> {
     match &mut statement.kind {
         StatementKind::Binding { value: Rhs::Match(branching) | Rhs::Handle(branching), .. } => Ok(branching),
+        // Its arms, named by their sources, come with the commands of 0.7.0 (commands.md, 0.7.0).
+        StatementKind::Binding { value: Rhs::Events(_), .. } => {
+            Err(EditError::invalid("structure", format!("`{}` is an `events`, whose arms this command does not change yet", shown(text))))
+        }
         _ => Err(EditError::invalid("structure", format!("`{}` is not a `match` or a `handle`: it has no arm", shown(text)))),
     }
 }
@@ -130,10 +134,10 @@ fn patterns_text_of(names: &labcraft_types::Interner, arm: &Arm) -> String {
 
 /// The index of the arm that `arm` names, by its patterns.
 fn arm_named(edit: &Edit, branching: &labcraft_graph::Branching, structure: &str, arm: &str) -> Result<usize, EditError> {
-    crate::frame::arm_index(edit, branching, arm).ok_or_else(|| {
+    crate::frame::arm_index(edit, &branching.arms, arm).ok_or_else(|| {
         EditError::new("edit.unknown", format!("`{}` has no arm `{}`", shown(structure), crate::cut(arm)))
             .of("arm")
-            .expecting(crate::frame::arm_names(edit, branching))
+            .expecting(crate::frame::arm_names(edit, &branching.arms))
     })
 }
 

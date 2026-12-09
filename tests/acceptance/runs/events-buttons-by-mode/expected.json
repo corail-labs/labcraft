@@ -1,0 +1,98 @@
+{
+  "how": "Scenario 4, point 3 (acceptance-0.7.0.md). `latched` is a `button` with no `mode:`, so `latched`; `released` and `held` have their mode; `power` is a `switch`; each is a `bool` (spec 10, rule 2). A setting of `true` presses a button and `false` releases it (cli.md 6.4; spec 10). Events by kind (spec 6.5, What is an event): a `latched` or `released` button gives one event per press, `true`, when the button would read true, so the press of `latched` at 100 ms is one event, and that of `released` is one event at 300 ms, when it is released (a `released` press counts at the release, spec 10), none at 200 ms; a `held` button gives two, `true` at the press (400 ms) and `false` at the release (500 ms); a `switch` one per value set, `true` at 600 ms and `false` at 700 ms. Each setting applies before any node at its time (cli.md 6.2, at one time). The loop runs one `events` per iteration (spec 6.3, 6.5), each waking at the time of its event (spec 6.5, In deterministic mode), every gap under 1 s: iterations 0 to 5 yield (1, true), (2, true), (3, true), (3, false), (4, true), (4, false); iteration 6 waits from 700 ms and its `timeout` arm runs at 1700 ms, yielding (0, false). `collect` keeps every iteration (spec 6.2, 6.3); the integers are `i32` (spec R-7, 3.4). The run ends `ok` at 1700 ms; nothing opens a resource. The seven settings are listed in the order applied, by `set`; none is refused, since only `false` on a `latched` button is (cli.md 6.4, `LC8108`; commands.md 7, `panel`). The check finds nothing (cli.md 5).",
+  "status": "ok",
+  "outputs": [
+    {
+      "name": "which",
+      "type": "[i32]",
+      "value": [
+        1,
+        2,
+        3,
+        3,
+        4,
+        4,
+        0
+      ]
+    },
+    {
+      "name": "values",
+      "type": "[bool]",
+      "value": [
+        true,
+        true,
+        true,
+        false,
+        true,
+        false,
+        false
+      ]
+    }
+  ],
+  "clock": {
+    "simulated_ms": 1700.0
+  },
+  "resources": {
+    "opened": 0,
+    "open": [],
+    "leaked": []
+  },
+  "panel": [
+    {
+      "element": "latched",
+      "value": true,
+      "at_ms": 100.0,
+      "by": "set",
+      "applied": true
+    },
+    {
+      "element": "released",
+      "value": true,
+      "at_ms": 200.0,
+      "by": "set",
+      "applied": true
+    },
+    {
+      "element": "released",
+      "value": false,
+      "at_ms": 300.0,
+      "by": "set",
+      "applied": true
+    },
+    {
+      "element": "held",
+      "value": true,
+      "at_ms": 400.0,
+      "by": "set",
+      "applied": true
+    },
+    {
+      "element": "held",
+      "value": false,
+      "at_ms": 500.0,
+      "by": "set",
+      "applied": true
+    },
+    {
+      "element": "power",
+      "value": true,
+      "at_ms": 600.0,
+      "by": "set",
+      "applied": true
+    },
+    {
+      "element": "power",
+      "value": false,
+      "at_ms": 700.0,
+      "by": "set",
+      "applied": true
+    }
+  ],
+  "check": {
+    "summary": {
+      "errors": 0,
+      "warnings": 0
+    },
+    "diagnostics": []
+  }
+}

@@ -17,7 +17,7 @@
 use std::collections::{HashMap, HashSet};
 
 use labcraft_format::write_line;
-use labcraft_graph::{Arg, Body, Clause, ClauseKind, Function, Id, Operand, Rhs, Statement, StatementKind, Target as Line};
+use labcraft_graph::{Arg, Body, Clause, ClauseKind, Function, Id, Operand, Pattern, Rhs, Statement, StatementKind, Target as Line};
 use labcraft_types::{Code, Diagnostic, Fix, Name, cut_text};
 
 use super::{Flow, at, node_of};
@@ -104,6 +104,20 @@ fn own_reads(statement: &Statement, resolved: &Resolved, out: &mut Vec<Id>) {
         StatementKind::Binding { value: Rhs::Match(branching) | Rhs::Handle(branching), .. } => {
             value_read(&branching.selector, resolved, out);
         }
+        // Its notifiers and the duration of its `timeout`.
+        StatementKind::Binding { value: Rhs::Events(events), .. } => {
+            for arm in &events.arms {
+                match &arm.pattern {
+                    Pattern::Source { source, .. } => {
+                        if let Meaning::Value(value) = resolved.of(source.id) {
+                            out.push(value);
+                        }
+                    }
+                    Pattern::Timeout { duration, .. } => value_read(duration, resolved, out),
+                    _ => {}
+                }
+            }
+        }
         StatementKind::Binding { value: Rhs::For(structure), .. } => clauses_read(&structure.clauses, resolved, out),
         StatementKind::Binding { value: Rhs::Loop(structure), .. } => clauses_read(&structure.clauses, resolved, out),
     }
@@ -137,7 +151,7 @@ fn gives_of(statement: &Statement, resolved: &Resolved, out: &mut impl Extend<Id
 }
 
 fn is_structure(statement: &Statement) -> bool {
-    matches!(&statement.kind, StatementKind::Binding { value: Rhs::Match(_) | Rhs::Handle(_) | Rhs::For(_) | Rhs::Loop(_), .. })
+    matches!(&statement.kind, StatementKind::Binding { value: Rhs::Match(_) | Rhs::Handle(_) | Rhs::Events(_) | Rhs::For(_) | Rhs::Loop(_), .. })
 }
 
 /// What the structures of a function read from outside themselves, by the id of their statement, found once per function.
@@ -173,8 +187,8 @@ impl Outer {
         let mut bodies: Vec<&Body> = Vec::new();
         let mut yields: Vec<&Operand> = Vec::new();
         match &statement.kind {
-            StatementKind::Binding { value: Rhs::Match(branching) | Rhs::Handle(branching), .. } => {
-                for arm in &branching.arms {
+            StatementKind::Binding { value: value @ (Rhs::Match(_) | Rhs::Handle(_) | Rhs::Events(_)), .. } => {
+                for arm in value.arms() {
                     defined.extend(arm.pattern.bindings().iter().map(|binding| binding.id));
                     bodies.push(&arm.body);
                     yields.extend(&arm.yields.values);
@@ -329,8 +343,8 @@ impl<'a> Flow<'_, '_, '_, 'a, '_> {
             }
             let StatementKind::Binding { value, .. } = &statement.kind else { continue };
             match value {
-                Rhs::Match(branching) | Rhs::Handle(branching) => {
-                    for arm in &branching.arms {
+                Rhs::Match(_) | Rhs::Handle(_) | Rhs::Events(_) => {
+                    for arm in value.arms() {
                         self.trap_in(function, &arm.body, shared);
                     }
                 }
@@ -609,8 +623,8 @@ fn function_names(function: &Function) -> HashSet<Name> {
                 }
             }
             match value {
-                Rhs::Match(branching) | Rhs::Handle(branching) => {
-                    for arm in &branching.arms {
+                Rhs::Match(_) | Rhs::Handle(_) | Rhs::Events(_) => {
+                    for arm in value.arms() {
                         names.extend(arm.pattern.bindings().iter().map(|binding| binding.name));
                         pending.push(&arm.body);
                     }
