@@ -292,7 +292,7 @@ fn the_corpus_of_runs_gives_its_expected_reports() {
 /// Scenario 5, point 3, *with M0b*: the order of lines means nothing (spec 5.2), so the programs of every case, each body
 /// written the other way round, run to the same results as their canonical text: status, outputs, error, fault, abort,
 /// resources, the commands of each instrument, the logs and the simulated clock, where a line is aside. The runs in real
-/// time are left out: their clock is a range.
+/// time are left out: their clock is a range; and so are those that replay a trace, which names the bytes of its files.
 #[test]
 fn the_programs_written_in_another_order_run_the_same() {
     let canonical = repository();
@@ -306,7 +306,9 @@ fn the_programs_written_in_another_order_run_the_same() {
     let mut differ = Vec::new();
     for case in RUNS {
         let params: Json = serde_json::from_str(case.run).unwrap();
-        if real_time(&params) {
+        // A trace replayed names the bytes of the files of its run (cli.md 6.4): a program written in another order is
+        // another file, which it refuses (`LC8114`).
+        if real_time(&params) || params.get("replay").is_some() {
             continue;
         }
         let (first, second) = (results(&run_case_on(case, &canonical).report), results(&run_case_on(case, &other).report));
@@ -342,6 +344,7 @@ fn the_reader_of_the_viewer_reads_the_trace_of_a_run() {
             node("measured", vec![wire("measured", "Verdict")]),
             node("verdict", vec![wire("verdict", "Verdict")]),
         ],
+        sets: false,
     };
     let mut reader = Reader::new(expected, ReadLimits::default());
     reader.feed(ran.trace.as_deref().unwrap());

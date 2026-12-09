@@ -21,6 +21,9 @@ pub struct Expected {
     /// Its inputs, in the order of its signature: the `in` of the `call` of frame 0.
     pub inputs: Vec<ExpectedWire>,
     pub nodes: Vec<ExpectedNode>,
+    /// Whether to keep the `set` events of the top-level call (#520), for a replay or a view of the panel; a drawing of
+    /// the wires does not need them.
+    pub sets: bool,
 }
 
 impl Expected {
@@ -172,6 +175,33 @@ pub struct Trace {
     arms: BTreeMap<(u32, Iter), Span>,
     skipped: BTreeSet<(u32, Iter)>,
     highest: BTreeMap<(u32, Iter), u64>,
+    sets: Vec<SetEntry>,
+    /// The `set` events of each element, by index in `sets`, in the order of the file.
+    elements: HashMap<Box<str>, Vec<u32>>,
+}
+
+/// A `set` of a panel element of the top-level call (`docs/commands.md`, 8): an element of the panel of the function that
+/// ran, set by `ui.set`, by `set` or by `run.set_element`, at a time of the run (#520).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ElementSet<'a> {
+    /// The time of the event, on the clock of the run, in nanoseconds.
+    pub t_ns: u64,
+    pub element: &'a str,
+    /// As the line writes it, in the JSON form of its type (commands.md 5).
+    pub value: &'a str,
+    /// `ui.set`, `set` or `run.set_element`.
+    pub by: &'a str,
+    /// The run cut the value (`$cut`, `$len`) or the line: what is kept is not the whole value.
+    pub cut: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct SetEntry {
+    t_ns: u64,
+    element: Span,
+    value: Span,
+    by: Span,
+    cut: bool,
 }
 
 impl Trace {
@@ -191,7 +221,40 @@ impl Trace {
             arms: BTreeMap::new(),
             skipped: BTreeSet::new(),
             highest: BTreeMap::new(),
+            sets: Vec::new(),
+            elements: HashMap::new(),
         }
+    }
+
+    fn set_of(&self, entry: &SetEntry) -> ElementSet<'_> {
+        ElementSet {
+            t_ns: entry.t_ns,
+            element: self.text_of(entry.element),
+            value: self.text_of(entry.value),
+            by: self.text_of(entry.by),
+            cut: entry.cut,
+        }
+    }
+
+    /// Every `set` of an element of the top-level call, in the order of the file, which is the order of the run.
+    pub fn sets(&self) -> impl Iterator<Item = ElementSet<'_>> {
+        self.sets.iter().map(|entry| self.set_of(entry))
+    }
+
+    /// The settings that came from outside the run, by `set` or `run.set_element`, in order: what an operator or a test
+    /// did, which a replay gives again (`docs/cli.md`, 6.4). Those of the program, by `ui.set`, are what the run did.
+    pub fn settings(&self) -> impl Iterator<Item = ElementSet<'_>> {
+        self.sets().filter(|set| matches!(set.by, "set" | "run.set_element"))
+    }
+
+    /// The last `set` of an element at a time of the run or before it: the value it held then, unless the program never
+    /// set it and the run started with its default (`None`).
+    pub fn element_at(&self, element: &str, t_ns: u64) -> Option<ElementSet<'_>> {
+        let indices = self.elements.get(element)?;
+        let entry = |index: &u32| self.sets.get(*index as usize);
+        let before = indices.partition_point(|index| entry(index).is_some_and(|entry| entry.t_ns <= t_ns));
+        let last = indices.get(before.checked_sub(1)?)?;
+        entry(last).map(|entry| self.set_of(entry))
     }
 
     fn text_of(&self, (start, len): Span) -> &str {
@@ -301,7 +364,8 @@ pub struct Reader {
 #[derive(Default)]
 struct Fields<'a> {
     seq: bool,
-    t_ms: bool,
+    /// As the line writes it: a `set` keeps its time.
+    t_ms: Option<&'a str>,
     event: Option<std::borrow::Cow<'a, str>>,
     frame: Option<u64>,
     node: Option<std::borrow::Cow<'a, str>>,
@@ -312,6 +376,9 @@ struct Fields<'a> {
     inputs: Option<&'a str>,
     arm: Option<std::borrow::Cow<'a, str>>,
     status: Option<std::borrow::Cow<'a, str>>,
+    element: Option<std::borrow::Cow<'a, str>>,
+    value: Option<&'a str>,
+    by: Option<std::borrow::Cow<'a, str>>,
     /// The run shortened the line to stay within its bound (commands.md 8).
     truncated: bool,
 }
@@ -558,16 +625,15 @@ impl Reader {
                     scanner.uint()?;
                     fields.seq = true;
                 }
-                "t_ms" => {
-                    once(fields.t_ms)?;
-                    scanner.number()?;
-                    fields.t_ms = true;
-                }
+                "t_ms" => set(&mut fields.t_ms, scanner.number_text()?)?,
                 "event" => set(&mut fields.event, scanner.string()?)?,
                 "frame" => set(&mut fields.frame, scanner.uint()?)?,
                 "node" => set(&mut fields.node, scanner.string()?)?,
                 "arm" => set(&mut fields.arm, scanner.string()?)?,
                 "status" => set(&mut fields.status, scanner.string()?)?,
+                "element" => set(&mut fields.element, scanner.string()?)?,
+                "by" => set(&mut fields.by, scanner.string()?)?,
+                "value" => set(&mut fields.value, scanner.value()?)?,
                 "iter" => set(&mut fields.iter, scanner.value()?)?,
                 "loops" => set(&mut fields.loops, scanner.value()?)?,
                 "out" => set(&mut fields.out, scanner.value()?)?,
@@ -589,7 +655,7 @@ impl Reader {
         // What the line holds after its frame is not read, its `seq` and `t_ms` included, whatever their order.
         if whole {
             scanner.end()?;
-            if !fields.seq || !fields.t_ms {
+            if !fields.seq || fields.t_ms.is_none() {
                 return Err(Bad);
             }
         }
@@ -626,7 +692,9 @@ impl Reader {
             "call" => self.call(&fields),
             "ran" | "skipped" => self.ran(&fields, event == "skipped"),
             "arm" => self.arm_event(&fields),
-            // A panel element, or an event an `events` dropped: not on a wire.
+            // A panel element, which the trace keeps apart from the wires (#520), whether or not the call came first.
+            "set" if self.expected.sets => self.set_event(&fields),
+            // A panel element not asked for, or an event an `events` dropped: not on a wire.
             "set" | "dropped" if self.frame0 => Ok(()),
             _ => {
                 self.ignore();
@@ -897,6 +965,36 @@ impl Reader {
         }
         if ignored {
             self.ignore();
+        }
+        Ok(())
+    }
+
+    /// A `set` of frame 0: its element, its value as the line writes it, who set it and when.
+    fn set_event(&mut self, fields: &Fields<'_>) -> Result<(), Bad> {
+        let (Some(element), Some(value), Some(by)) = (fields.element.as_deref(), fields.value, fields.by.as_deref()) else {
+            // A line that the run shortened to what places it keeps none of them; the trace is cut already.
+            return if fields.truncated { Ok(()) } else { Err(Bad) };
+        };
+        let t_ns = fields.t_ms.and_then(crate::number::nanos_of_millis).ok_or(Bad)?;
+        let index = u32::try_from(self.trace.sets.len()).unwrap_or(u32::MAX);
+        let known = self.trace.elements.get_mut(element);
+        let cost = element.len() + value.len() + by.len() + ENTRY_COST + if known.is_none() { element.len() + ENTRY_COST } else { 0 };
+        if index == u32::MAX || !self.keep(cost) {
+            self.stop(self.line, Limit::Kept);
+            return Ok(());
+        }
+        let spans = (self.trace.store(element), self.trace.store(value), self.trace.store(by));
+        let (Some(element_span), Some(value_span), Some(by_span)) = spans else {
+            self.stop(self.line, Limit::Kept);
+            return Ok(());
+        };
+        let cut = fields.truncated || crate::json::holds_cut(value);
+        self.trace.sets.push(SetEntry { t_ns, element: element_span, value: value_span, by: by_span, cut });
+        match self.trace.elements.get_mut(element) {
+            Some(indices) => indices.push(index),
+            None => {
+                self.trace.elements.insert(element.into(), vec![index]);
+            }
         }
         Ok(())
     }

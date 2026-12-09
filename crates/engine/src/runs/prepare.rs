@@ -22,6 +22,7 @@ use serde_json::{Value as Json, json};
 use super::convert::{Converter, Problem, Types, duration_text};
 use super::json_text::{self, Bad};
 use super::parts::CheckPart;
+use super::replay;
 use crate::error::{CommandError, did_you_mean};
 use crate::files::bytes_of;
 use crate::folders::check_folder_for_run;
@@ -116,6 +117,8 @@ pub struct CommandLine {
     pub set: Vec<(String, String, String)>,
     /// `--trace FILE`.
     pub trace: Option<Outside>,
+    /// `--replay TRACE`, in place of the parameter `replay`.
+    pub replay: Option<Outside>,
 }
 
 /// A value given to a run: in its JSON form (`args`, `set`, a key of `--args`), or as the text of the command line.
@@ -154,6 +157,8 @@ pub(crate) struct Given {
     pub sim: Option<String>,
     pub args: serde_json::Map<String, Json>,
     pub set: Vec<(String, Supplied, i64)>,
+    /// `replay`, a trace of the project whose settings the run takes before those of `set` (commands.md 9.10).
+    pub replay: Option<String>,
     /// `panel`, the values of the panel by element (commands.md 6.4), which the run splits into arguments and settings.
     pub panel: Option<serde_json::Map<String, Json>>,
     pub settings: Settings,
@@ -333,6 +338,7 @@ pub(crate) fn given(params: &Params, max_nesting: u32, max_file_size: u64) -> Re
         sim: params.str("sim").map(str::to_owned),
         args,
         set,
+        replay: params.str("replay").map(str::to_owned),
         panel,
         settings,
         real_time,
@@ -365,7 +371,7 @@ pub(crate) fn with_line(mut given: Given, line: CommandLine, max_nesting: u32) -
 }
 
 /// A diagnostic of a run (`LC81`, `LC0001` for a path that does not read, those of the simulation file), as JSON.
-fn diagnostic(code: &str, message: &str, file: &str, span: Option<Span>, fix: Option<String>) -> Json {
+pub(super) fn diagnostic(code: &str, message: &str, file: &str, span: Option<Span>, fix: Option<String>) -> Json {
     let mut diagnostic = json!({ "code": code, "severity": "error", "message": labcraft_types::cut_text(message), "file": file });
     if let Some(object) = diagnostic.as_object_mut() {
         if let Some(span) = span {
@@ -630,6 +636,22 @@ pub(crate) fn prepare(session: &Session, given: &Given, id: &str) -> Result<Read
             }
         }
     }
+    // The trace to replay, read now, judged once the run knows its files.
+    let replay_given = match (&given.line.replay, &given.replay) {
+        (Some(outside), _) => Some(replay::Given::Outside(outside)),
+        (None, Some(path)) => Some(replay::Given::Project(path)),
+        (None, None) => None,
+    };
+    let replayed = match &replay_given {
+        Some(source) => match replay::read(session, source, &given.function)? {
+            Ok(replayed) => Some(replayed),
+            Err(problem) => {
+                problems.push(problem);
+                None
+            }
+        },
+        None => None,
+    };
     let mut arguments = arguments(session, given, max_nesting, &mut problems);
     let Some((folder, folder_shown)) = folder else {
         return Ok(Ready::Refused(refused_in(
@@ -778,14 +800,31 @@ pub(crate) fn prepare(session: &Session, given: &Given, id: &str) -> Result<Read
         }
     }
 
+    let files = trace_files(session, &reached, &run_checked.hashes);
+    // The settings of a trace replayed (cli.md 6.4), or why it cannot be replayed (`LC8114`).
+    let judged = replayed.as_ref().map(|replayed| replay::judge(replayed, &given.function, &files, max_nesting, limits.max_file_size));
+    let from_trace = match judged {
+        Some(Ok(settings)) => settings,
+        Some(Err(problem)) => {
+            problems.push(problem);
+            Vec::new()
+        }
+        None => Vec::new(),
+    };
+
     // The settings of panel elements (cli.md 6.4): those of `panel` at 0 s, each only where it differs from its starting
-    // value, then those of `set`. Unknown elements are said in full up to `--max-report`, then counted (`LC8108`).
+    // value, then those of a trace replayed, then those of `set`, so that of one time those of `set` apply last. Unknown
+    // elements are said in full up to `--max-report`, then counted (`LC8108`).
     let mut settings = given.settings.clone();
     let known_elements: HashSet<&str> = top.elements.iter().map(|declared| names.resolve(declared.name)).collect();
     let mut unknown_elements_said: usize = 0;
     let mut unknown_elements_counted: u64 = 0;
-    let from_set = given.set.iter().map(|(element, value, at)| (element, value, *at, false));
-    for (element, value, at, panel) in from_panel.iter().map(|(element, value)| (element, value, 0, true)).chain(from_set) {
+    // A setting refused is said at its place: the program for `panel` and `set`, the trace for one it replays.
+    let trace_shown = replayed.as_ref().map(replay::Replay::shown);
+    let from_panel = from_panel.iter().map(|(element, value)| (element, value, 0, true, None));
+    let from_trace = from_trace.iter().map(|(element, value, at)| (element, value, *at, false, trace_shown));
+    let from_set = given.set.iter().map(|(element, value, at)| (element, value, *at, false, None));
+    for (element, value, at, panel, trace) in from_panel.chain(from_trace).chain(from_set) {
         if !known_elements.contains(element.as_str()) {
             if unknown_elements_said < limits.max_report {
                 unknown_elements_said += 1;
@@ -799,9 +838,10 @@ pub(crate) fn prepare(session: &Session, given: &Given, id: &str) -> Result<Read
         }
         match judge_setting(top, &names, &converter, element, value, &given.function) {
             Ok((element, value)) => settings.panel.push(PanelSetting { element, value, at, by: SetBy::Set }),
-            Err(refused) => {
-                problems.push(diagnostic(refused.problem.code, &refused.problem.message, file_shown, refused.origin.and_then(span_of), None))
-            }
+            Err(refused) => problems.push(match trace {
+                Some(shown) => diagnostic(refused.problem.code, &refused.problem.message, shown, None, None),
+                None => diagnostic(refused.problem.code, &refused.problem.message, file_shown, refused.origin.and_then(span_of), None),
+            }),
         }
     }
 
@@ -836,32 +876,6 @@ pub(crate) fn prepare(session: &Session, given: &Given, id: &str) -> Result<Read
         })
         .collect();
 
-    // The files the run reaches, for the first line of the trace.
-    let hashes: HashMap<&str, &str> = run_checked.hashes.iter().map(|(file, sha)| (file.as_str(), sha.as_str())).collect();
-    let mut files: Vec<(String, String)> = reached
-        .iter()
-        .filter_map(|shown| match hashes.get(shown) {
-            Some(sha) => Some(((*shown).to_owned(), (*sha).to_owned())),
-            None => session.config.shipped.file(shown).map(|bytes| ((*shown).to_owned(), labcraft_trace::sha256_hex(bytes))),
-        })
-        .collect();
-    // Then the manifest of each library those files belong to that has one, in the order its first file was reached (a
-    // manifest changes what a run does: `always`, `resources`), each once; a shipped one is hashed from its built-in text.
-    let mut listed: HashSet<&str> = HashSet::new();
-    for shown in &reached {
-        let folder = shown.rsplit_once('/').map_or("", |(folder, _)| folder);
-        if !listed.insert(folder) {
-            continue;
-        }
-        let manifest = labcraft_check::manifest::shown(folder);
-        let sha = hashes
-            .get(manifest.as_str())
-            .map(|sha| (*sha).to_owned())
-            .or_else(|| session.config.shipped.manifest_file(&manifest).map(|text| labcraft_trace::sha256_hex(text.as_bytes())));
-        if let Some(sha) = sha {
-            files.push((manifest, sha));
-        }
-    }
     let check = CheckPart::of_report(&report, run_checked.counts, given.deny_warnings, Vec::new());
     let folder_from_root = slashed(folder.strip_prefix(&session.root).unwrap_or(&folder));
     let trace_file = super::task::trace_path(&folder_from_root, &given.function);
@@ -889,6 +903,37 @@ pub(crate) fn prepare(session: &Session, given: &Given, id: &str) -> Result<Read
         max_nesting,
         context: Context { simulation_file: sim.is_some(), project: Some(session.root.clone()), started_by: given.by.clone(), endpoints },
     })))
+}
+
+/// The files the run reaches, with the SHA-256 of their bytes, for the first line of its trace (commands.md 8), and which
+/// a trace replayed is judged against (cli.md 6.4): `reached` as `check` shows them, `hashes` those `check` read.
+fn trace_files(session: &Session, reached: &[&str], hashes: &[(String, String)]) -> Vec<(String, String)> {
+    let hashes: HashMap<&str, &str> = hashes.iter().map(|(file, sha)| (file.as_str(), sha.as_str())).collect();
+    let mut files: Vec<(String, String)> = reached
+        .iter()
+        .filter_map(|shown| match hashes.get(shown) {
+            Some(sha) => Some(((*shown).to_owned(), (*sha).to_owned())),
+            None => session.config.shipped.file(shown).map(|bytes| ((*shown).to_owned(), labcraft_trace::sha256_hex(bytes))),
+        })
+        .collect();
+    // Then the manifest of each library those files belong to that has one, in the order its first file was reached (a
+    // manifest changes what a run does: `always`, `resources`), each once; a shipped one is hashed from its built-in text.
+    let mut listed: HashSet<&str> = HashSet::new();
+    for shown in reached {
+        let folder = shown.rsplit_once('/').map_or("", |(folder, _)| folder);
+        if !listed.insert(folder) {
+            continue;
+        }
+        let manifest = labcraft_check::manifest::shown(folder);
+        let sha = hashes
+            .get(manifest.as_str())
+            .map(|sha| (*sha).to_owned())
+            .or_else(|| session.config.shipped.manifest_file(&manifest).map(|text| labcraft_trace::sha256_hex(text.as_bytes())));
+        if let Some(sha) = sha {
+            files.push((manifest, sha));
+        }
+    }
+    files
 }
 
 /// Why an input whose type holds an opaque type, a function reference, a queue or a notifier has no argument (`LC8107`).

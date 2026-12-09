@@ -412,7 +412,7 @@ fn catalog() -> Vec<Command> {
             id: "run.start",
             label: "Start Run",
             summary: "Check a library, then run one of its functions and return its report",
-            description: "Checks the library, then runs the function and returns `labcraft-run/1`, or `running` if it lasts longer than `wait`. `function` is named from the root (`check_voltage`, `dmm_driver.measure`); `args` gives inputs by name; `sim` a simulation file; `set` the panel elements to set and when, on the clock of the run; `panel` the values of the panel, which the run splits into arguments and settings at 0 s. An unknown function, an argument that does not convert or a simulation file that does not read gives a `refused` report with its diagnostic, not a command error.",
+            description: "Checks the library, then runs the function and returns `labcraft-run/1`, or `running` if it lasts longer than `wait`. `function` is named from the root (`check_voltage`, `dmm_driver.measure`); `args` gives inputs by name; `sim` a simulation file; `set` the panel elements to set and when, on the clock of the run; `replay` a trace whose settings the run takes again; `panel` the values of the panel, which the run splits into arguments and settings at 0 s. An unknown function, an argument that does not convert or a simulation file that does not read gives a `refused` report with its diagnostic, not a command error.",
             params: object(
                 &[
                     ("function", string("The function to run, named from the root.")),
@@ -430,6 +430,12 @@ fn catalog() -> Vec<Command> {
                             "items": object(&[("element", string("A panel element of the function.")), ("value", json!({ "description": "Its value, in the JSON form of its type." })), ("at", string("A duration from the start of the run: `5 s`."))], &["element", "value", "at"]).schema(),
                             "default": []
                         }),
+                    ),
+                    (
+                        "replay",
+                        string(
+                            "A trace of the project, `labcraft-trace/1`, of an earlier run of this function: the run takes its settings, each at its time, before those of `set` of the same time.",
+                        ),
                     ),
                     (
                         "panel",

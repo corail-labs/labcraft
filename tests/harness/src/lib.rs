@@ -886,6 +886,7 @@ mod tests {
             source: String::new(),
             inputs: vec![wire("low", "f64[V]")],
             nodes: vec![ExpectedNode { name: "raw".into(), wires: vec![wire("raw", "[f64]")], ..ExpectedNode::default() }],
+            sets: false,
         };
         let mut reader = Reader::new(expected, ReadLimits::default());
         for part in bytes.chunks(7) {

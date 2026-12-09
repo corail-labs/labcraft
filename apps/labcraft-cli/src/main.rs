@@ -61,6 +61,7 @@ options of run:
   --arg NAME=VALUE       the value of an input: 230V, \"0.1 s\", Fast, '[1, 2]'; can be given several times
   --set ELEMENT=VALUE@TIME
                          set a panel element at a time of the run: stop=true@5s; can be given several times
+  --replay TRACE         take the settings of the trace of an earlier run of FUNCTION, each at its time
   --real-time            run on the real clock, not a simulated one; not with --schedule-seed or
                          --max-real-time
   --schedule-seed N      draw the order of the nodes ready at one time from N

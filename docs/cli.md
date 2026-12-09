@@ -745,9 +745,17 @@ the top-level call that came from outside (`by` `set` or `run.set_element`; the 
 `run.set_element`), with its value and its time, rounded to the nanosecond, as a `--set` of that time. With the
 simulation file of that run, a run in deterministic mode then gets the events that the operator made, in their order:
 the trace of a run on a bench replays on the simulation. A trace of another function, one that does not read as a
-trace, one whose files changed since (their SHA-256 in its first line), or one that is cut gets `LC8114`; the `set` events written
-by the program (`by` `program`) are not settings, and are left out. `--set` given with it applies after the settings
-of the trace of the same time.
+trace, one whose files changed since (their SHA-256 in its first line), or one that is cut gets `LC8114`. The files
+are compared by their contents, not by their names: each SHA-256 of its first line is that of a file the run reads, and
+each file the run reads has its SHA-256 there, as many times, so that a trace of the window, whose files are named
+from the root of the project, replays from the command line, which names them from the current folder (decision of the
+owner, 2026-12-09). The `set` events written by the program (`by` `ui.set`) are not settings, and are left out. The
+values of the settings together hold at most `--max-file-size` bytes, as the text of a file, since they are held before
+the run starts; past it, `LC8114` (decision of the owner, 2026-12-09). A trace that is not there, or whose bytes cannot be read, gets `LC0001`, as for `--sim`. Only the
+settings are replayed: the inputs are given again, with `--args` or `--arg`. `--set` given with it applies after the
+settings of the trace of the same time. A setting of the trace that the function refuses (`LC8108`, or the code of a
+value that does not convert) is said at the trace. In `panel` of the report, a setting of the trace is a setting of
+this run, `by` `set`.
 
 MCP takes the same settings in `run.start`, as `set: [{ "element": "stop_switch", "value": true,
 "at": "5 s" }]`, and in real time also sets an element while the run goes, with `run.set_element`
@@ -799,7 +807,7 @@ ships its own format, and the tool does not read it.
 | `LC8111` | error | The functions the run reaches hold more than 2,000,000 terminals of calls in all, or 2,000,000 values passed into structures *(proposed)*: each function is bounded by `LC4008` and `LC4007`, and the run as a whole by this, before anything is built for it (decision of the owner, 2026-11-10). At the function given |
 | `LC8112` | error | (0.5.0) An endpoint of [io.md](io.md) 2 described by two libraries of the simulation file, such as a `serial.device` on `serial:COM3` and a `visa` instrument `ASRL3::INSTR`: the real port opens once, the simulator would give two devices (io.md 6; decision of the owner, 2026-11-24). At the value of the `endpoint` or `resource` of the second, in the order of the file. Only the sections that a library judges without error take part: a section refused gives no endpoint, so `LC8112` shows once its diagnostics are fixed |
 | `LC8113` | error | `FUNCTION` is a function of the library declared `extern` (spec 4.1), at which a run does not start: only a function written in LabCraft does (decision of the owner, 2026-11-16). At its declaration; nothing is reached |
-| `LC8114` | error | (0.7.0) The trace of `--replay` or of `replay` cannot be replayed: it does not read as `labcraft-trace/1`, its function is not `FUNCTION`, a file it names has changed since (its SHA-256), or it is cut: an event `truncated`, no `end`, or a `set` whose value is cut (`$cut`), since a part of the input would be replayed as the whole. At the trace, with the first file that changed |
+| `LC8114` | error | (0.7.0) The trace of `--replay` or of `replay` cannot be replayed: it does not read as `labcraft-trace/1`, its function is not `FUNCTION`, the files it names and those the run reads do not hold the same contents (their SHA-256: a file changed since, or read by one run only), its settings hold more than `--max-file-size` bytes, or it is cut: an event `truncated`, no `end`, a line that does not read or passes a bound of reading, or a `set` whose value is cut (`$cut`, or `$len` and `$head`: commands.md 5; decision of the owner, 2026-12-09), since a part of the input would be replayed as the whole. At the trace, with the first file that differs |
 
 A value that its operation cannot take, a number that its type cannot hold first, is `LC8008` (spec 8.2, Q-25, settled
 2026-11-09).

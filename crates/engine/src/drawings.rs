@@ -313,6 +313,30 @@ pub const MAX_TRACE_SIZE: u64 = 4 << 30;
 /// What a trace is read in, a part at a time, so that reading never holds the whole file.
 const TRACE_PART: usize = 64 * 1024;
 
+/// Gives `reader` the trace at `path`, a part at a time, until its end or until the reader needs no more; why the file
+/// cannot be read otherwise. The drawing of a run and a run that replays one (`runs::replay`) read a trace this way.
+pub(crate) fn feed_trace(ws: &dyn Workspace, path: &Path, mut reader: labcraft_trace::Reader) -> Result<Trace, String> {
+    let mut file = match ws.metadata(path) {
+        Ok(metadata) if metadata.kind == crate::workspace::Kind::Folder => return Err("it is a folder".to_owned()),
+        Ok(_) => ws.open(path, 0).map_err(|error| walk::io_text(&error))?,
+        Err(error) => return Err(walk::io_text(&error)),
+    };
+    let mut buffer = vec![0u8; TRACE_PART];
+    loop {
+        match std::io::Read::read(&mut file, &mut buffer) {
+            Ok(0) => break,
+            Ok(read) => {
+                if !reader.feed(buffer.get(..read).unwrap_or_default()) {
+                    break;
+                }
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(walk::io_text(&error)),
+        }
+    }
+    Ok(reader.finish())
+}
+
 /// Reads the trace at `path`, shown as `shown`, for the drawing of `function`, within `max_size` (`--max-trace-size`,
 /// `docs/cli.md`, 7.4): the trace and how it stands against the files, from which the values over the drawing come, and
 /// the `trace` part of the report; the diagnostics of reading it
@@ -340,36 +364,13 @@ pub fn read_trace(
     let mut expected =
         drawing.map_or_else(|| labcraft_trace::Expected { function: function.name.clone(), ..Default::default() }, labcraft_diagram::expected);
     function.source.clone_into(&mut expected.source);
-    let mut reader = labcraft_trace::Reader::new(expected, limits);
-    let opened = match ws.metadata(path) {
-        Ok(metadata) if metadata.kind == crate::workspace::Kind::Folder => Err("it is a folder".to_owned()),
-        Ok(_) => ws.open(path, 0).map_err(|error| walk::io_text(&error)),
-        Err(error) => Err(walk::io_text(&error)),
-    };
-    let mut file = match opened {
-        Ok(file) => file,
+    let trace = match feed_trace(ws, path, labcraft_trace::Reader::new(expected, limits)) {
+        Ok(trace) => trace,
         Err(why) => {
             report.push(labcraft_diagram::values::unreadable(&shown, &why));
             return (None, part);
         }
     };
-    let mut buffer = vec![0u8; TRACE_PART];
-    loop {
-        match std::io::Read::read(&mut file, &mut buffer) {
-            Ok(0) => break,
-            Ok(read) => {
-                if !reader.feed(buffer.get(..read).unwrap_or_default()) {
-                    break;
-                }
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
-            Err(error) => {
-                report.push(labcraft_diagram::values::unreadable(&shown, &walk::io_text(&error)));
-                return (None, part);
-            }
-        }
-    }
-    let trace = reader.finish();
     // Without a drawing, every event fits nothing: that says nothing of the trace.
     for diagnostic in labcraft_diagram::values::diagnostics(&trace, &shown) {
         if drawing.is_some() || diagnostic.code() != labcraft_types::Code::Lc7104 {

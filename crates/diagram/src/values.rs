@@ -440,6 +440,8 @@ pub fn expected(drawing: &Drawing) -> Expected {
                 }
             })
             .collect(),
+        // A drawing shows the wires; the panel it does not draw.
+        sets: false,
     }
 }
 

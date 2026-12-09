@@ -37,6 +37,7 @@ fn expected() -> Expected {
             node("x", &[READINGS], &[(V, "true")], &[("x", "string")]),
             node("x", &[READINGS], &[(V, "false")], &[("x", "i32")]),
         ],
+        sets: false,
     }
 }
 
@@ -48,7 +49,16 @@ fn read(lines: &[&str]) -> Trace {
 }
 
 fn read_with(lines: &[&str], limits: ReadLimits) -> Trace {
-    let mut reader = Reader::new(expected(), limits);
+    read_expecting(lines, expected(), limits)
+}
+
+/// Reads the `set` events too, as a replay does.
+fn read_sets(lines: &[&str]) -> Trace {
+    read_expecting(lines, Expected { sets: true, ..expected() }, ReadLimits::default())
+}
+
+fn read_expecting(lines: &[&str], expected: Expected, limits: ReadLimits) -> Trace {
+    let mut reader = Reader::new(expected, limits);
     reader.feed(lines.join("\n").as_bytes());
     reader.feed(b"\n");
     reader.finish()
@@ -425,6 +435,7 @@ fn the_names_of_the_loops_tell_two_nodes_apart() {
             node("n_b", &[], &[], &[("n_b", "f64")]),
             node("m", &[2], &[], &[("m", "f64")]),
         ],
+        sets: false,
     };
     let call = r#"{"seq":1,"t_ms":0.0,"event":"call","frame":0,"function":"f","in":[],"types":{"n_a":"f64","n_b":"f64","m":"f64"}}"#;
     let lines = [
@@ -442,4 +453,67 @@ fn the_names_of_the_loops_tell_two_nodes_apart() {
     assert_eq!((trace.value(1, 0, &[0]), trace.value(3, 0, &[0])), (Some("1.0"), Some("2.0")));
     assert_eq!((trace.ignored, trace.first_ignored), (2, Some(5)));
     assert_eq!((trace.iterations(0, &[]), trace.iterations(2, &[])), (1, 1));
+}
+
+/// The `set` events of the top-level call, written by hand (#520): each with its time, exact to the nanosecond, its value
+/// as the line writes it and who set it; those of another frame are not the top-level call's.
+#[test]
+fn the_sets_of_the_top_level_call_are_kept() {
+    let lines = [
+        FIRST,
+        r#"{"seq":1,"t_ms":0.0,"event":"set","frame":0,"element":"level","value":1,"by":"set"}"#,
+        CALL,
+        r#"{"seq":2,"t_ms":12.000001,"event":"set","frame":0,"element":"stop","value":true,"by":"run.set_element"}"#,
+        r#"{"seq":3,"t_ms":12.000001,"event":"call","frame":1,"parent":0,"node":"dmm","function":"g","in":[],"types":{}}"#,
+        r#"{"seq":4,"t_ms":13.5,"event":"set","frame":1,"element":"level","value":9,"by":"set"}"#,
+        r#"{"by":"ui.set","value":{"low":"220.0 V"},"element":"limits","frame":0,"event":"set","t_ms":2e1,"seq":5}"#,
+        r#"{"seq":6,"t_ms":30.0,"event":"set","frame":0,"element":"level","value":2,"by":"run.set_element"}"#,
+        r#"{"seq":7,"t_ms":30.0,"event":"set","frame":0,"element":"note","value":{"$len":4000,"$head":"aaa"},"by":"set"}"#,
+        r#"{"seq":8,"t_ms":31.0,"event":"set","frame":0,"element":"note","value":["\"$cut\": no",{"x":{"$cut":true}}],"by":"set"}"#,
+        r#"{"seq":9,"t_ms":40.0,"event":"end","status":"ok"}"#,
+    ];
+    // A drawing of the wires does not keep them.
+    assert_eq!(read(&lines).sets().count(), 0);
+    let trace = read_sets(&lines);
+    assert_eq!(trace.stop, None);
+    let sets: Vec<(u64, &str, &str, &str, bool)> = trace.sets().map(|set| (set.t_ns, set.element, set.value, set.by, set.cut)).collect();
+    assert_eq!(
+        sets,
+        [
+            (0, "level", "1", "set", false),
+            (12_000_001, "stop", "true", "run.set_element", false),
+            (20_000_000, "limits", r#"{"low":"220.0 V"}"#, "ui.set", false),
+            (30_000_000, "level", "2", "run.set_element", false),
+            (30_000_000, "note", r#"{"$len":4000,"$head":"aaa"}"#, "set", true),
+            (31_000_000, "note", r#"["\"$cut\": no",{"x":{"$cut":true}}]"#, "set", true),
+        ]
+    );
+    let at = |element: &str, t_ns: u64| trace.element_at(element, t_ns).map(|set| set.value);
+    assert_eq!(
+        (at("level", 0), at("level", 29_999_999), at("level", 30_000_000), at("level", u64::MAX)),
+        (Some("1"), Some("1"), Some("2"), Some("2"))
+    );
+    assert_eq!((at("stop", 12_000_000), at("stop", 12_000_001)), (None, Some("true")));
+    assert_eq!(at("nothing", 1), None);
+}
+
+/// A string that holds `"$cut":` is not a cut; a mark of a cut, its `$` escaped or not, is, and so is a line that the run
+/// shortened to what places it.
+#[test]
+fn a_set_cut_by_its_line_is_cut() {
+    let lines = [
+        FIRST,
+        CALL,
+        r#"{"seq":2,"t_ms":1.0,"event":"set","frame":0,"element":"note","value":"\"$cut\": 1","by":"set"}"#,
+        r#"{"seq":3,"t_ms":1.5,"event":"set","frame":0,"element":"note","value":{"\u0024len":3},"by":"set"}"#,
+        r#"{"seq":4,"t_ms":2.0,"event":"set","frame":0,"element":"note","value":{"$cut":true},"by":"set","truncated":true}"#,
+        r#"{"seq":5,"t_ms":3.0,"event":"set","frame":0,"truncated":true}"#,
+    ];
+    let trace = read_sets(&lines);
+    let sets: Vec<(&str, bool)> = trace.sets().map(|set| (set.value, set.cut)).collect();
+    assert_eq!(sets, [(r#""\"$cut\": 1""#, false), (r#"{"\u0024len":3}"#, true), (r#"{"$cut":true}"#, true)]);
+    assert!(trace.truncated && trace.end.is_none() && trace.stop.is_none());
+    // A `set` that lacks its element, and was not shortened by the run, does not read.
+    let bad = read_sets(&[FIRST, CALL, r#"{"seq":2,"t_ms":1.0,"event":"set","frame":0,"value":1,"by":"set"}"#]);
+    assert_eq!(bad.stop, Some(Stop { line: 3, limit: Limit::Unreadable }));
 }
