@@ -478,6 +478,41 @@ fn a_deleted_node_leaves_the_after_of_the_others() {
     gives(before, delete(&["a", "#beep"]), "use sound\nuse time\n\nfn f(x: f64) -> (t: timestamp) {\n    t = time.now()\n}\n");
 }
 
+/// The notifier that an arm waits on (spec 6.5): its source has no hole, and the arm is not deleted with it, so the delete
+/// is refused (decision of the owner, 2026-12-09, #665); deleted with its `events`, it goes.
+#[test]
+fn a_notifier_that_an_arm_waits_on_is_deleted_with_its_events_only() {
+    let before = "use notifier
+
+fn f() -> (y: bool) {
+    quit = notifier.new(initial: false)
+    y = events {
+        quit(q) => yield q
+        stop => yield true
+    }
+}
+
+panel {
+    control stop: button
+}
+";
+    let error = refused(before, delete(&["quit"]), "params.invalid");
+    assert_eq!(error.parameter, Some("nodes"));
+    assert!(error.message.contains("`quit(q)`") && error.message.contains("structure.remove_part"), "{}", error.message);
+    gives(
+        before,
+        delete(&["quit", "y"]),
+        "use notifier
+
+fn f() -> (y: bool) {}
+
+panel {
+    control stop: button
+}
+",
+    );
+}
+
 #[test]
 fn a_deleted_node_takes_its_entries_of_layout() {
     let before = "use core\n\nfn f(x: f64) -> (y: f64) {\n    a = core.add(x, 1)\n    b = core.mul(a, 2)\n    y = b\n}\n\nlayout {\n    node a at (40, 80)\n    node b at (200, 80)\n    wire a -> b via (120, 80)\n}\n";

@@ -458,6 +458,27 @@ fn remove(structure: &str, part: &str) -> Op {
     Op::StructureRemovePart { file: FILE.to_owned(), structure: owned(structure), part: owned(part) }
 }
 
+/// The `in` clause of a notifier that an arm of the body waits on: its source has no hole, so the clause stays (#665).
+#[test]
+fn a_clause_that_an_arm_waits_on_is_not_removed() {
+    let before = "fn f(ns: [notifier<bool>], xs: [f64]) -> (y: [bool]) {
+    y = for n in ns, x in xs {
+        got = events {
+            n(v) => yield v
+            stop => yield true
+        }
+        collect got
+    }
+}
+
+panel {
+    control stop: button
+}
+";
+    let error = refused(before, remove("y", "in n"), "params.invalid", "part");
+    assert!(error.message.contains("source of the arm `n(v)`"), "{}", error.message);
+}
+
 #[test]
 fn a_part_goes_with_what_it_holds() {
     let before = "use core\n\nfn f(xs: [f64], codes: [i32]) -> (y: f64) {\n    a, b = for v in xs, c in codes, carry a = 0.0 {\n        s = core.add(a, v)\n        next a = s\n        collect c\n    }\n    t = core.abs(b)\n    y = a\n}\n";

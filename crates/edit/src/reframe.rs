@@ -29,11 +29,13 @@ enum Key {
     Head(Id, usize, Name),
 }
 
-/// Where a place reads: a slot of a statement, or its `after:`.
+/// Where a place reads: a slot of a statement, its `after:`, or the source of an arm of an `events` (spec 6.5), read in
+/// the frame of the structure.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Place {
     Slot(Id, Slot),
     After(Id),
+    Source(Id),
 }
 
 pub(crate) fn reframe(
@@ -115,6 +117,7 @@ pub(crate) fn reframe(
             .filter_map(|reader| match reader {
                 Reader::Slot(loc, slot) => id_at(&loc).map(|id| Place::Slot(id, slot)),
                 Reader::After(loc) => id_at(&loc).map(Place::After),
+                Reader::Source(loc, _) => id_at(&loc).map(Place::Source),
             })
             .collect();
         held_readers.insert(found, places);
@@ -384,7 +387,7 @@ pub(crate) fn reframe(
         let Some((_, levels)) = levels_of.get(found) else { continue };
         let reads_it = match place {
             Place::Slot(id, _) => moved_set.contains(id) || held_readers.get(found).is_some_and(|places| places.contains(place)),
-            Place::After(_) => false,
+            Place::After(_) | Place::Source(_) => false,
         };
         if !reads_it {
             continue;
@@ -693,7 +696,7 @@ fn seen_in_of(function: &Function, at: &HashMap<Id, Loc>, place: &Place) -> Opti
             let statement = scope::statement(function, loc)?;
             slots(statement, loc).into_iter().find(|(found, _)| found == slot).map(|(_, seen_in)| seen_in)
         }
-        Place::After(id) => at.get(id).map(|loc| loc.body.clone()),
+        Place::After(id) | Place::Source(id) => at.get(id).map(|loc| loc.body.clone()),
     }
 }
 

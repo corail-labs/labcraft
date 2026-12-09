@@ -475,9 +475,7 @@ pub(crate) fn surround(
 
 /// The statement of a reader.
 fn reader_loc(reader: &crate::delete::Reader) -> &Loc {
-    match reader {
-        crate::delete::Reader::Slot(loc, _) | crate::delete::Reader::After(loc) => loc,
-    }
+    reader.loc()
 }
 
 /// The parameters that a kind takes (9.6).

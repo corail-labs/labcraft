@@ -415,6 +415,7 @@ pub(crate) fn remove(edit: &mut Edit, judge: &dyn Judge, terminal: &Terminal, ed
             let name = param.name;
             let value = Value { name, bound: Bound::Input, seen_in: Vec::new() };
             let found = readers(&function, &value, &[]);
+            crate::delete::refuse_sources(edit, name, &found, "terminal")?;
             take_out(edit, judge, name, false, &found)?;
             edit.body_function_mut()?.signature.params.remove(at);
             // The entries of `layout` of the wires that left it: no value of that name is left for them, the line that gives
@@ -499,19 +500,18 @@ fn rename_reads(edit: &mut Edit, value: &Value, to: Name) -> Result<(), EditErro
     let from = value.name;
     let function = edit.body_function()?.clone();
     let found = readers(&function, value, &[]);
-    let sources: Vec<scope::Loc> = scope::all(&function).into_iter().filter(|loc| scope::sees(&function, value, &loc.body)).collect();
     let target = edit.body_function_mut()?;
-    // An `events` whose frame sees the input names it by the source of an arm (spec 6.5), which no operand holds.
-    for loc in sources {
-        if let Some(statement) = scope::statement_mut(target, &loc) {
-            crate::names::rename_sources(statement, from, to);
-        }
-    }
     for reader in found {
         match reader {
             crate::delete::Reader::Slot(loc, slot) => {
                 if let Some(operand) = scope::statement_mut(target, &loc).and_then(|statement| operand_mut(statement, slot)) {
                     rename_read(operand, from, to);
+                }
+            }
+            // An `events` whose frame sees the input names it by the source of an arm (spec 6.5), which no operand holds.
+            crate::delete::Reader::Source(loc, _) => {
+                if let Some(statement) = scope::statement_mut(target, &loc) {
+                    crate::names::rename_sources(statement, from, to);
                 }
             }
             crate::delete::Reader::After(loc) => {
