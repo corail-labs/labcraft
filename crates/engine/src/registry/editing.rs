@@ -1226,16 +1226,19 @@ pub(super) fn catalog() -> Vec<Command> {
         editing(
             "structure.surround",
             "Surround With Structure",
-            "Put nodes in a new `match`, `handle`, `for` or `loop`, or make an empty one",
-            "Puts the nodes of one frame in a new `match`, `handle`, `for` or `loop`, as section 9.6 of `docs/commands.md` says, one step: nothing moves on the screen. A `match` and a `handle` need `selector`, a value, and get the arms that make them complete; a `for` needs `over`, an array value or a range (`0..n`). The nodes go into `arm`, by its patterns, or the first. A value made inside and read outside becomes an output that keeps its name, and the value inside takes a suffix (`renamed`); in a loop, a `collect`. With no `nodes`, the structure is empty: it goes `inside` a structure and its `inside_arm`, or in the body of the function, at `at` or placed automatically. `names.structure` names it and `names.outputs` gives its outputs.",
+            "Put nodes in a new `match`, `handle`, `for`, `loop` or `events`, or make an empty one",
+            "Puts the nodes of one frame in a new `match`, `handle`, `for`, `loop` or `events`, as section 9.6 of `docs/commands.md` says, one step: nothing moves on the screen. A `match` and a `handle` need `selector`, a value, and get the arms that make them complete; a `for` needs `over`, an array value or a range (`0..n`); an `events` needs `arm`, the source of its one arm as the text writes it (`stop`, `voltage(x)`, `timeout 1 s`, `timeout ?`), and gets the nodes in that arm. Otherwise the nodes go into `arm`, by its patterns, or the first. A value made inside and read outside becomes an output that keeps its name, and the value inside takes a suffix (`renamed`); in a loop, a `collect`. With no `nodes`, the structure is empty: it goes `inside` a structure and its `inside_arm`, or in the body of the function, at `at` or placed automatically. `names.structure` names it and `names.outputs` gives its outputs.",
             object(
                 &[
                     ("file", string(FILE)),
-                    ("kind", json!({ "type": "string", "description": "The structure to make.", "enum": ["match", "handle", "for", "loop"] })),
+                    (
+                        "kind",
+                        json!({ "type": "string", "description": "The structure to make.", "enum": ["match", "handle", "for", "loop", "events"] }),
+                    ),
                     ("nodes", names("The nodes to surround, of one frame; none for an empty structure.")),
                     ("selector", string("The value a `match` or a `handle` looks at.")),
                     ("over", string("The array or the range a `for` goes over: `readings`, `0..n`.")),
-                    ("arm", string("The arm that takes the nodes, by its patterns; by default, the first.")),
+                    ("arm", string("The arm that takes the nodes, by its patterns; by default, the first. For an `events`, the source of its arm.")),
                     ("inside", string("For an empty structure: the structure it goes in.")),
                     ("inside_arm", string("For an empty structure: the arm of `inside` it goes in, by its patterns.")),
                     ("at", position("For an empty structure: where to fix it, `[x, y]` in canvas units.")),
@@ -1249,8 +1252,8 @@ pub(super) fn catalog() -> Vec<Command> {
         editing(
             "structure.add_arm",
             "Add Arm",
-            "Add an arm to a `match` or a `handle`",
-            "Adds an arm to a `match` or a `handle`, with its patterns as the text writes them (`1, 3..=5`, `io.timeout(err)`). Its `yield` gives a hole for each output of the structure; in a structure that gives nothing, it has none.",
+            "Add an arm to a `match`, a `handle` or an `events`",
+            "Adds an arm to a `match`, a `handle` or an `events`, with its patterns as the text writes them (`1, 3..=5`, `io.timeout(err)`), or for an `events` its source (`voltage(x)`, `stop`, `timeout 1 s`, `timeout ?`). Its `yield` gives a hole for each output of the structure; in a structure that gives nothing, it has none. Patterns that an arm has already, or a source that an arm names already, are `params.invalid`.",
             object(
                 &[
                     ("file", string(FILE)),
@@ -1267,7 +1270,7 @@ pub(super) fn catalog() -> Vec<Command> {
             "structure.set_patterns",
             "Set Patterns",
             "Change the patterns of an arm",
-            "Changes the patterns of an arm. `arm` names the arm by its patterns as the text writes them (`_`, not `other`).",
+            "Changes the patterns of an arm, or the source of an arm of an `events`. `arm` names the arm by its patterns as the text writes them (`_`, not `other`), or by its source (`voltage(x)`, or `voltage` alone).",
             object(
                 &[
                     ("file", string(FILE)),
@@ -1380,8 +1383,8 @@ pub(super) fn catalog() -> Vec<Command> {
         editing(
             "structure.add_yield",
             "Add Yield",
-            "Add an output to a `match` or a `handle`, that one arm yields",
-            "Adds an output to a `match` or a `handle` (spec 6.1), after the others: the arm `arm`, by its patterns as the text writes them (`_`, not `other`), yields `value`, and the other arms yield a hole for it, as a wire out of an arm does. On a structure that gives nothing (`_ = match …`), it is its first output. `value` is a value that the arm sees, or a constant; one that the structure makes, or that depends on it, is `wire.cycle`, and one that a name of the arm hides `wire.out_of_scope`. The output is named after the value, or `name`; a name the function already has is `name.taken`. A structure that is not a `match` or a `handle` is `params.invalid`, and an arm it does not have `edit.unknown`. `names.output` gives its output.",
+            "Add an output to a `match`, a `handle` or an `events`, that one arm yields",
+            "Adds an output to a `match`, a `handle` or an `events` (spec 6.1), after the others: the arm `arm`, by its patterns as the text writes them (`_`, not `other`), yields `value`, and the other arms yield a hole for it, as a wire out of an arm does. On a structure that gives nothing (`_ = match …`), it is its first output. `value` is a value that the arm sees, or a constant; one that the structure makes, or that depends on it, is `wire.cycle`, and one that a name of the arm hides `wire.out_of_scope`. The output is named after the value, or `name`; a name the function already has is `name.taken`. A structure that is not a `match`, a `handle` or an `events` is `params.invalid`, and an arm it does not have `edit.unknown`. `names.output` gives its output.",
             object(
                 &[
                     ("file", string(FILE)),
@@ -1400,7 +1403,7 @@ pub(super) fn catalog() -> Vec<Command> {
             "structure.remove_part",
             "Remove Part",
             "Remove an arm, a carry, a clause, a collect, a last or the until of a structure",
-            "Removes one part of a structure, with what it holds. `part` is an arm (by its patterns), `carry x`, `in x`, `collect y`, `last y`, or `until` of a `for`, which a `loop` keeps. The inputs that it fed become unwired, or get a hole. The last arm of a `match` or `handle` and the last clause of a `for` are `params.invalid`: delete the structure.",
+            "Removes one part of a structure, with what it holds. `part` is an arm (by its patterns, by its source for an `events`), `carry x`, `in x`, `collect y`, `last y`, or `until` of a `for`, which a `loop` keeps. The inputs that it fed become unwired, or get a hole. The last arm of a `match`, `handle` or `events` and the last clause of a `for` are `params.invalid`: delete the structure.",
             object(
                 &[
                     ("file", string(FILE)),

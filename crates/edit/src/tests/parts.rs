@@ -164,21 +164,174 @@ fn an_arm_is_one_arm_of_new_patterns() {
     refused(MATCH, Op::StructureAddArm { file: FILE.to_owned(), structure: owned("n"), patterns: owned("2") }, "edit.unknown", "structure");
 }
 
-/// The arms of an `events` wait for the commands of step 4b of 0.7.0 (decision of the owner, 2026-12-08).
+/// An `events` whose one arm hears the control `level` (spec 6.5).
+const EVENTS: &str =
+    "fn f(d: duration) -> (y: f64) {\n    y = events {\n        level(l) => yield l\n    }\n}\n\npanel {\n    control level: numeric\n}\n";
+
+/// The arms of an `events`, by their sources (commands.md 6.7 and 9.10, spec 6.5): an arm added yields a hole, at the end;
+/// a source has one arm, and a `timeout` one at most; an arm is named by its source as the text writes it, or by the name
+/// of its source alone (9.2).
 #[test]
-fn the_arms_of_an_events_wait_for_their_commands() {
-    let events = "fn f(x: i32) -> (y: f64) {
-    y = events {
-        level(l) => yield l
-    }
+fn the_arms_of_an_events_are_named_by_their_sources() {
+    let panel = "\npanel {\n    control level: numeric\n}\n";
+    let edited = gives(
+        EVENTS,
+        add_arm("stop"),
+        &format!("fn f(d: duration) -> (y: f64) {{\n    y = events {{\n        level(l) => yield l\n        stop => yield ?\n    }}\n}}\n{panel}"),
+    );
+    assert_eq!(edited.names.get("arm").map(String::as_str), Some("stop"));
+    gives(
+        EVENTS,
+        add_arm("timeout ?"),
+        &format!(
+            "fn f(d: duration) -> (y: f64) {{\n    y = events {{\n        level(l) => yield l\n        timeout ? => yield ?\n    }}\n}}\n{panel}"
+        ),
+    );
+    gives(
+        EVENTS,
+        add_arm("quit( asked )"),
+        &format!(
+            "fn f(d: duration) -> (y: f64) {{\n    y = events {{\n        level(l) => yield l\n        quit(asked) => yield ?\n    }}\n}}\n{panel}"
+        ),
+    );
+    // The same source again, with another value or none.
+    let error = refused(EVENTS, add_arm("level(m)"), "params.invalid", "patterns");
+    assert!(error.message.contains("`level`"), "{}", error.message);
+    refused(EVENTS, add_arm("level"), "params.invalid", "patterns");
+    // Patterns of a `match` are no source.
+    refused(EVENTS, add_arm("1, 2"), "params.invalid", "patterns");
+    refused(EVENTS, add_arm("_"), "params.invalid", "patterns");
+
+    // A second `timeout`.
+    let two = format!(
+        "fn f(d: duration) -> (y: f64) {{\n    y = events {{\n        level(l) => yield l\n        timeout 1 s => yield 0.0\n    }}\n}}\n{panel}"
+    );
+    refused(&two, add_arm("timeout 2 s"), "params.invalid", "patterns");
+
+    // Its source changes, by the arm named with its source alone, or as written.
+    let set = |arm: &str, patterns: &str| Op::StructureSetPatterns {
+        file: FILE.to_owned(),
+        structure: owned("y"),
+        arm: owned(arm),
+        patterns: owned(patterns),
+    };
+    gives(
+        &two,
+        set("level", "volume(l)"),
+        &format!(
+            "fn f(d: duration) -> (y: f64) {{\n    y = events {{\n        volume(l) => yield l\n        timeout 1 s => yield 0.0\n    }}\n}}\n{panel}"
+        ),
+    );
+    gives(
+        &two,
+        set("timeout 1s", "timeout ?"),
+        &format!(
+            "fn f(d: duration) -> (y: f64) {{\n    y = events {{\n        level(l) => yield l\n        timeout ? => yield 0.0\n    }}\n}}\n{panel}"
+        ),
+    );
+    refused(&two, set("level", "timeout ?"), "params.invalid", "patterns");
+    refused(&two, set("volume", "stop"), "edit.unknown", "arm");
+
+    // An arm goes with what it holds; the last one stays.
+    gives(
+        &two,
+        remove("y", "timeout"),
+        &format!("fn f(d: duration) -> (y: f64) {{\n    y = events {{\n        level(l) => yield l\n    }}\n}}\n{panel}"),
+    );
+    gives(
+        &two,
+        remove("y", "level(l)"),
+        &format!("fn f(d: duration) -> (y: f64) {{\n    y = events {{\n        timeout 1 s => yield 0.0\n    }}\n}}\n{panel}"),
+    );
+    refused(EVENTS, remove("y", "level"), "params.invalid", "part");
 }
 
-panel {
-    control level: numeric
+/// A source named `timeout` is not the `timeout` arm (commands.md 9.2, spec 6.5): both can be there, and `timeout` alone
+/// names the `timeout` arm.
+#[test]
+fn a_source_named_timeout_is_not_the_timeout_arm() {
+    let panel = "\npanel {\n    control timeout: numeric\n}\n";
+    let heard = format!("fn f(d: duration) -> (y: f64) {{\n    y = events {{\n        timeout(v) => yield v\n    }}\n}}\n{panel}");
+    let both = format!(
+        "fn f(d: duration) -> (y: f64) {{\n    y = events {{\n        timeout(v) => yield v\n        timeout 1 s => yield ?\n    }}\n}}\n{panel}"
+    );
+    gives(&heard, add_arm("timeout 1 s"), &both);
+    gives(&both, remove("y", "timeout"), &heard);
+    gives(
+        &both,
+        remove("y", "timeout(v)"),
+        &format!("fn f(d: duration) -> (y: f64) {{\n    y = events {{\n        timeout 1 s => yield ?\n    }}\n}}\n{panel}"),
+    );
+    refused(&both, add_arm("timeout ?"), "params.invalid", "patterns");
 }
-";
-    let error = refused(events, add_arm("stop"), "params.invalid", "structure");
-    assert!(error.message.contains("`events`"), "{}", error.message);
+
+/// The duration of a `timeout` written in an arm is judged as a wire to `y.timeout` (9.2): a value that the frame sees,
+/// and not one that the structure makes.
+#[test]
+fn the_duration_written_in_an_arm_is_judged_as_its_wire() {
+    gives(
+        EVENTS,
+        add_arm("timeout d"),
+        "fn f(d: duration) -> (y: f64) {\n    y = events {\n        level(l) => yield l\n        timeout d => yield ?\n    }\n}\n\npanel {\n    control level: numeric\n}\n",
+    );
+    refused(EVENTS, add_arm("timeout y"), "wire.cycle", "patterns");
+    refused(EVENTS, add_arm("timeout nowhere"), "params.invalid", "patterns");
+}
+
+/// `structure.set_patterns` and what the patterns bind (9.1, R-3): a value that goes leaves its readers a hole, and a new
+/// name that the arm reads from outside is refused, since the pattern would take its place.
+#[test]
+fn the_values_that_patterns_bind_follow_them() {
+    let panel = "\npanel {\n    control level: numeric\n}\n";
+    let set = |arm: &str, patterns: &str| Op::StructureSetPatterns {
+        file: FILE.to_owned(),
+        structure: owned("y"),
+        arm: owned(arm),
+        patterns: owned(patterns),
+    };
+    gives(
+        EVENTS,
+        set("level", "stop"),
+        &format!("fn f(d: duration) -> (y: f64) {{\n    y = events {{\n        stop => yield ?\n    }}\n}}\n{panel}"),
+    );
+    gives(
+        EVENTS,
+        set("level", "level(m)"),
+        &format!("fn f(d: duration) -> (y: f64) {{\n    y = events {{\n        level(m) => yield ?\n    }}\n}}\n{panel}"),
+    );
+    // The same patterns: nothing to write.
+    let same = run(EVENTS, set("level", "level(l)")).unwrap_or_else(|error| panic!("{error:?}"));
+    assert_eq!(same.texts.get(FILE), None);
+    // `d` is read in the arm, from outside.
+    let reading = format!("fn f(d: duration) -> (y: f64) {{\n    y = events {{\n        level(l) => yield d\n    }}\n}}\n{panel}");
+    refused(&reading, set("level", "level(d)"), "name.taken", "patterns");
+    // An input that the arm does not read may be hidden (R-3).
+    gives(
+        EVENTS,
+        set("level", "level(d)"),
+        &format!("fn f(d: duration) -> (y: f64) {{\n    y = events {{\n        level(d) => yield ?\n    }}\n}}\n{panel}"),
+    );
+}
+
+/// The duration of the `timeout` arm of an `events` `y` is the input `y.timeout` (commands.md 9.2): wired, it fills the
+/// hole; unwired, it is a hole again (9.1).
+#[test]
+fn the_duration_of_a_timeout_is_wired() {
+    let panel = "\npanel {\n    control level: numeric\n}\n";
+    let open = format!(
+        "fn f(d: duration) -> (y: f64) {{\n    y = events {{\n        level(l) => yield l\n        timeout ? => yield 0.0\n    }}\n}}\n{panel}"
+    );
+    let wired = format!(
+        "fn f(d: duration) -> (y: f64) {{\n    y = events {{\n        level(l) => yield l\n        timeout d => yield 0.0\n    }}\n}}\n{panel}"
+    );
+    gives(&open, through("d", "y.timeout", None), &wired);
+    gives(&wired, Op::WireDisconnect { file: FILE.to_owned(), wire: "d -> y.timeout".to_owned(), arm: None }, &open);
+    // Without a `timeout` arm, and a source, which is no input.
+    refused(EVENTS, through("d", "y.timeout", None), "edit.unknown", "to");
+    refused(&open, through("d", "y.level", None), "edit.unknown", "to");
+    // The notifier of an arm is the source it names: no wire to change.
+    refused(&open, through("d", "y.source.level", None), "params.invalid", "to");
+    refused(&open, Op::WireDisconnect { file: FILE.to_owned(), wire: "level -> y.source.level".to_owned(), arm: None }, "params.invalid", "wire");
 }
 
 #[test]

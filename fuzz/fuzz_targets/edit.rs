@@ -32,10 +32,14 @@ const PROJECT: &[(&str, &str)] = &[
     ("check_voltage.lcf", include_str!("../../examples/check_voltage.lcf")),
     ("settle.lcf", include_str!("../../examples/settle.lcf")),
     ("projectile.lcf", include_str!("../../examples/projectile.lcf")),
+    // `events`, notifiers and a `for … until` (0.7.0).
+    ("supply_panel.lcf", include_str!("../../docs/rfc/supply_panel.lcf")),
+    ("latest_reading.lcf", include_str!("../../docs/rfc/latest_reading.lcf")),
 ];
 
 /// The files a command names: those of the project, and some that are not.
-const FILES: &[&str] = &["check_voltage.lcf", "settle.lcf", "projectile.lcf", "Verdict.lct", "none.lcf", "../out.lcf", ""];
+const FILES: &[&str] =
+    &["check_voltage.lcf", "settle.lcf", "projectile.lcf", "supply_panel.lcf", "latest_reading.lcf", "Verdict.lct", "none.lcf", "../out.lcf", ""];
 const CALLS: &[&str] = &[
     "core.add",
     "core.mul",
@@ -65,6 +69,12 @@ const ARGUMENTS: &[&str] = &["default", "label", "mode", "format", "history", "n
 const TYPE_ARGUMENTS: &[&str] = &["f64[A]", "bool", "Verdict", "visa.Session", "[i32]", "f64[", "element bool", ""];
 /// Types of a terminal: of an element parameter (spec 10.1), of a value, and some that are no type.
 const TYPES: &[&str] = &["element bool", "element f64[V]", "element Verdict", "bool", "f64[V]", "element", "element ", "element element bool", ""];
+/// The kinds of `structure.surround`, and the patterns and sources of an arm (commands.md 9.6, 9.10), with some that do not
+/// read.
+const STRUCTURES: &[&str] = &["match", "handle", "for", "loop", "events", "while", ""];
+const PATTERNS: &[&str] =
+    &["stop", "voltage(x)", "quit(q)", "timeout 1 s", "timeout ?", "timeout", "1, 3..=5", "_", "true", "voltage(x", "a => {", ""];
+const PARTS: &[&str] = &["until", "timeout", "stop", "voltage", "carry n", "in i", "collect y", "_", ""];
 const ARGUMENT_VALUES: &[&str] = &["held", "pressed", "\"Go\"", "\".3\"", "500", "0.5 V", "true", "[1, 2]", "?", "1)", "a, b: 2", ""];
 
 fn shipped() -> Shipped {
@@ -160,7 +170,7 @@ fn input_of(input: &mut Input<'_>, names: &[String]) -> String {
 fn edit(input: &mut Input<'_>, memory: &Memory) -> (&'static str, Json) {
     let file = input.pick(FILES);
     let names = names_of(memory, file);
-    let (id, mut params) = match input.byte() % 8 {
+    let (id, mut params) = match input.byte() % 9 {
         0 => {
             let mut params = json!({ "file": file, "call": input.pick(CALLS) });
             if input.flag() {
@@ -183,15 +193,57 @@ fn edit(input: &mut Input<'_>, memory: &Memory) -> (&'static str, Json) {
             let types: Vec<&str> = (0..input.byte() % 3).map(|_| input.pick(TYPE_ARGUMENTS)).collect();
             ("node.set_types", json!({ "file": file, "node": name(input, &names), "types": types }))
         }
+        7 => structure(input, file, &names),
         _ => panel(input, file, &names),
     };
     // `name` only where the command takes it, so that the others reach the edit code.
-    let takes_no_name =
-        id.starts_with("input.") || id.starts_with("signature.") || id == "node.set_types" || (id.starts_with("panel.") && id != "panel.add");
+    let takes_no_name = id.starts_with("input.")
+        || id.starts_with("signature.")
+        || id.starts_with("structure.")
+        || id == "node.set_types"
+        || (id.starts_with("panel.") && id != "panel.add");
     if input.byte() % 4 == 0 && !takes_no_name {
         params["name"] = json!(name(input, &names));
     }
     (id, params)
+}
+
+/// A command on a structure and its parts (commands.md 9.6, 9.10): surrounding, an `events` included, its arms by their
+/// patterns or their sources, the `until` of a `for`.
+fn structure(input: &mut Input<'_>, file: &str, names: &[String]) -> (&'static str, Json) {
+    let structure = name(input, names);
+    match input.byte() % 5 {
+        0 => {
+            let nodes: Vec<String> = (0..input.byte() % 3).map(|_| name(input, names)).collect();
+            let mut params = json!({ "file": file, "kind": input.pick(STRUCTURES), "nodes": nodes });
+            if input.flag() {
+                params["arm"] = json!(input.pick(PATTERNS));
+            }
+            if input.flag() {
+                params["selector"] = json!(name(input, names));
+            }
+            if input.flag() {
+                params["over"] = json!(name(input, names));
+            }
+            if input.flag() {
+                params["inside"] = json!(name(input, names));
+            }
+            ("structure.surround", params)
+        }
+        1 => ("structure.add_arm", json!({ "file": file, "structure": structure, "patterns": input.pick(PATTERNS) })),
+        2 => {
+            let arm = input.pick(PATTERNS);
+            ("structure.set_patterns", json!({ "file": file, "structure": structure, "arm": arm, "patterns": input.pick(PATTERNS) }))
+        }
+        3 => ("structure.remove_part", json!({ "file": file, "structure": structure, "part": input.pick(PARTS) })),
+        _ => {
+            let mut params = json!({ "file": file, "structure": structure });
+            if input.flag() {
+                params["value"] = json!(name(input, names));
+            }
+            ("structure.add_until", params)
+        }
+    }
 }
 
 /// A command on element parameters (spec 10.1): the argument that names an element, and a terminal made one or a value.

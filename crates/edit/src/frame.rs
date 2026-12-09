@@ -1,7 +1,7 @@
 //! The frame that `inside` and `arm` name (commands.md 6.7): the body of the function, the body of a loop, or an arm of a
-//! `match` or a `handle`, named by its patterns as the text writes them (`_`, not `other`).
+//! `match`, a `handle` or an `events`, named by its patterns as the text writes them (`_`, not `other`), or by its source.
 
-use labcraft_graph::{Arm, Rhs, StatementKind};
+use labcraft_graph::{Arm, Pattern, Rhs, StatementKind};
 
 use crate::EditError;
 use crate::model::Edit;
@@ -75,9 +75,34 @@ pub(crate) fn arm_names(edit: &Edit, arms: &[Arm]) -> Vec<String> {
         .collect()
 }
 
-/// The arm that `text` names by its patterns. Spaces do not count, so `1,3..=5` names `1, 3..=5`.
+/// The arm that `text` names by its patterns. Spaces do not count, so `1,3..=5` names `1, 3..=5`. An arm of an `events` is
+/// also named by the name of its source alone, `voltage` for `voltage(x)`, or `timeout` (commands.md 9.2).
 pub(crate) fn arm_index(edit: &Edit, arms: &[Arm], text: &str) -> Option<usize> {
     let bare = |text: &str| text.chars().filter(|letter| !letter.is_whitespace()).collect::<String>();
     let wanted = bare(text);
-    arm_names(edit, arms).iter().position(|name| bare(name) == wanted)
+    // As written first: an element or a notifier named `timeout`, `timeout => …`, is a source, not the `timeout` arm.
+    let source = if wanted == "timeout" { Source::Timeout } else { Source::Named(wanted.clone()) };
+    arm_names(edit, arms)
+        .iter()
+        .position(|name| bare(name) == wanted)
+        .or_else(|| arms.iter().position(|arm| source_of(&edit.names, arm).as_ref() == Some(&source)))
+}
+
+/// What an arm of an `events` hears: a source by its name (`voltage` for `voltage(x)`), or the time of its `timeout` arm.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Source {
+    Named(String),
+    Timeout,
+}
+
+/// The source of an arm of an `events`; none for an arm of a `match` or a `handle`.
+pub(crate) fn source_of(names: &labcraft_types::Interner, arm: &Arm) -> Option<Source> {
+    if !arm.others.is_empty() {
+        return None;
+    }
+    match &arm.pattern {
+        Pattern::Source { source, .. } => Some(Source::Named(source.segments().map(|name| names.resolve(name)).collect::<Vec<_>>().join("."))),
+        Pattern::Timeout { .. } => Some(Source::Timeout),
+        _ => None,
+    }
 }

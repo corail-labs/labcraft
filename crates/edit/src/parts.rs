@@ -1,6 +1,6 @@
-//! The parts of a structure (commands.md 6.7, "Structures"): the arms of a `match` or a `handle` and their patterns, the
-//! carries, the `in` clauses and the `collect` lines of a loop, the `until` of a `for` (9.10), its options. What a part holds
-//! goes with it, and what it fed becomes unwired or gets a hole (9.1), as `node.delete` leaves it.
+//! The parts of a structure (commands.md 6.7, "Structures"): the arms of a `match`, a `handle` or an `events` and their
+//! patterns or sources (9.10), the carries, the `in` clauses and the `collect` lines of a loop, the `until` of a `for`, its
+//! options. What a part holds goes with it, and what it fed becomes unwired or gets a hole (9.1), as `node.delete` leaves it.
 
 use std::collections::HashSet;
 
@@ -9,6 +9,7 @@ use labcraft_graph::{Arm, Attached, Carry, Clause, ClauseKind, Gather, LayoutKin
 use labcraft_types::Name;
 
 use crate::delete::{Reader, forget_in_layout, label_readers, readers, take_out};
+use crate::frame::Source;
 use crate::model::Edit;
 use crate::names::{fresh, given, taken};
 use crate::refs::{NodeName, node};
@@ -32,16 +33,67 @@ fn shown(text: &str) -> String {
     crate::cut(text.trim())
 }
 
-/// The arms of the structure, or `params.invalid` for one that has none.
-fn branching_of<'s>(statement: &'s mut Statement, text: &str) -> Result<&'s mut labcraft_graph::Branching, EditError> {
-    match &mut statement.kind {
-        StatementKind::Binding { value: Rhs::Match(branching) | Rhs::Handle(branching), .. } => Ok(branching),
-        // Its arms, named by their sources, come with the commands of 0.7.0 (commands.md, 0.7.0).
-        StatementKind::Binding { value: Rhs::Events(_), .. } => {
-            Err(EditError::invalid("structure", format!("`{}` is an `events`, whose arms this command does not change yet", shown(text))))
+/// A structure with arms: a `match`, a `handle`, or from 0.7.0 an `events`, whose arms are named by their sources.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Armed {
+    Match,
+    Handle,
+    Events,
+}
+
+impl Armed {
+    fn of(statement: &Statement) -> Option<Armed> {
+        match &statement.kind {
+            StatementKind::Binding { value: Rhs::Match(_), .. } => Some(Armed::Match),
+            StatementKind::Binding { value: Rhs::Handle(_), .. } => Some(Armed::Handle),
+            StatementKind::Binding { value: Rhs::Events(_), .. } => Some(Armed::Events),
+            _ => None,
         }
-        _ => Err(EditError::invalid("structure", format!("`{}` is not a `match` or a `handle`: it has no arm", shown(text)))),
     }
+
+    fn keyword(self) -> &'static str {
+        match self {
+            Armed::Match => "match",
+            Armed::Handle => "handle",
+            Armed::Events => "events",
+        }
+    }
+
+    /// The head of a structure of this kind, as `read_arm` writes it around the patterns.
+    fn head(self) -> &'static str {
+        match self {
+            Armed::Match => "match x",
+            Armed::Handle => "handle x",
+            Armed::Events => "events",
+        }
+    }
+
+    /// What its patterns look like, for a message.
+    fn example(self) -> &'static str {
+        match self {
+            Armed::Match | Armed::Handle => "`1, 3..=5`, `io.timeout(err)`",
+            Armed::Events => "`stop`, `voltage(x)`, `timeout 1 s`",
+        }
+    }
+}
+
+/// `params.invalid` for a structure that has no arm.
+fn no_arm(text: &str) -> EditError {
+    EditError::invalid("structure", format!("`{}` is not a `match`, a `handle` or an `events`: it has no arm", shown(text)))
+}
+
+/// The arms of the structure, or `params.invalid` for one that has none.
+fn arms_of<'s>(statement: &'s mut Statement, text: &str) -> Result<&'s mut Vec<Arm>, EditError> {
+    match &mut statement.kind {
+        StatementKind::Binding { value: Rhs::Match(branching) | Rhs::Handle(branching), .. } => Ok(&mut branching.arms),
+        StatementKind::Binding { value: Rhs::Events(events), .. } => Ok(&mut events.arms),
+        _ => Err(no_arm(text)),
+    }
+}
+
+/// The kind of a structure with arms, or `params.invalid`.
+fn armed_of(statement: &Statement, text: &str) -> Result<Armed, EditError> {
+    Armed::of(statement).ok_or_else(|| no_arm(text))
 }
 
 /// The statement back in its place.
@@ -72,21 +124,29 @@ pub(crate) fn read_one(edit: &mut Edit, text: &str) -> Result<Option<Statement>,
     Ok(statements.pop())
 }
 
-/// The patterns of one arm of a `match` or a `handle`, read from their text.
-fn read_arm(edit: &mut Edit, keyword: &str, patterns: &str) -> Result<Arm, EditError> {
+/// The patterns of one arm of a `match` or a `handle`, or the source of one arm of an `events`, read from their text; the
+/// messages name `parameter`.
+pub(crate) fn read_arm(edit: &mut Edit, kind: Armed, patterns: &str, parameter: &'static str) -> Result<Arm, EditError> {
     let text = patterns.trim();
     let shown = shown(text);
+    let keyword = kind.keyword();
     if text.is_empty() || text.contains(['\n', '\r']) {
-        return Err(EditError::invalid("patterns", format!("`{shown}` is not the patterns of one arm, on one line: `1, 3..=5`, `io.timeout(err)`")));
+        let example = kind.example();
+        return Err(EditError::invalid(parameter, format!("`{shown}` is not the patterns of one arm, on one line: {example}")));
     }
-    let not_one = || EditError::invalid("patterns", format!("`{shown}` is not the patterns of one arm of a `{keyword}`"));
-    let statement = match read_one(edit, &format!("    _ = {keyword} x {{\n        {text} => {{\n        }}\n    }}\n")) {
+    let not_one = || EditError::invalid(parameter, format!("`{shown}` is not the patterns of one arm of a `{keyword}`"));
+    let head = kind.head();
+    let statement = match read_one(edit, &format!("    _ = {head} {{\n        {text} => {{\n        }}\n    }}\n")) {
         Ok(Some(statement)) => statement,
         Ok(None) => return Err(not_one()),
-        Err(why) => return Err(EditError::invalid("patterns", format!("`{shown}` does not read as patterns: {why}"))),
+        Err(why) => return Err(EditError::invalid(parameter, format!("`{shown}` does not read as patterns: {why}"))),
     };
-    let StatementKind::Binding { value: Rhs::Match(branching) | Rhs::Handle(branching), .. } = statement.kind else { return Err(not_one()) };
-    let mut arms = branching.arms;
+    // The head is of `kind`: what reads is a structure of that kind.
+    let mut arms = match statement.kind {
+        StatementKind::Binding { value: Rhs::Match(branching) | Rhs::Handle(branching), .. } => branching.arms,
+        StatementKind::Binding { value: Rhs::Events(events), .. } => events.arms,
+        _ => return Err(not_one()),
+    };
     let (Some(arm), true) = (arms.pop(), arms.is_empty()) else { return Err(not_one()) };
     if arm.comments != Attached::default() || arm.open.is_some() || !arm.body.statements.is_empty() || !arm.yields.values.is_empty() {
         return Err(not_one());
@@ -97,68 +157,123 @@ fn read_arm(edit: &mut Edit, keyword: &str, patterns: &str) -> Result<Arm, EditE
 /// `structure.add_arm`.
 pub(crate) fn add_arm(edit: &mut Edit, structure: &str, patterns: &str, edited: &mut Edited) -> Result<(), EditError> {
     let (loc, mut statement) = structure_at(edit, structure)?;
-    let keyword = match &statement.kind {
-        StatementKind::Binding { value: Rhs::Handle(_), .. } => "handle",
-        _ => "match",
-    };
-    let mut arm = read_arm(edit, keyword, patterns)?;
+    let kind = armed_of(&statement, structure)?;
+    let mut arm = read_arm(edit, kind, patterns, "patterns")?;
+    check_duration(edit, &arm, &loc)?;
     let written = patterns_text_of(&edit.names, &arm);
-    let outputs = branching_of(&mut statement, structure)?.arms.first().map_or(0, |first| first.yields.values.len());
+    let outputs = arms_of(&mut statement, structure)?.first().map_or(0, |first| first.yields.values.len());
     let mut holes = Vec::with_capacity(outputs);
     for _ in 0..outputs {
         holes.push(Operand::Hole(edit.id()));
     }
     arm.yields.values = holes;
     arm.id = edit.id();
-    let branching = branching_of(&mut statement, structure)?;
-    if branching.arms.iter().any(|known| patterns_text_of(&edit.names, known) == written) {
-        return Err(EditError::invalid("patterns", format!("`{}` has an arm `{}` already", shown(structure), crate::cut(&written))));
-    }
+    let arms = arms_of(&mut statement, structure)?;
+    refuse_twice(&edit.names, arms, &arm, None, structure)?;
     // A last `_` takes what the arms before it do not: the new arm goes before it.
-    let last_is_wildcard =
-        branching.arms.last().is_some_and(|last| last.others.is_empty() && matches!(last.pattern, labcraft_graph::Pattern::Wildcard { .. }));
+    let last_is_wildcard = arms.last().is_some_and(|last| last.others.is_empty() && matches!(last.pattern, labcraft_graph::Pattern::Wildcard { .. }));
     if last_is_wildcard {
-        let at = branching.arms.len().saturating_sub(1);
-        branching.arms.insert(at, arm);
+        let at = arms.len().saturating_sub(1);
+        arms.insert(at, arm);
     } else {
-        branching.arms.push(arm);
+        arms.push(arm);
     }
     put_back(edit, &loc, statement)?;
     edited.names.insert("arm", written);
     Ok(())
 }
 
+/// The duration of a `timeout` arm that names a value: one that the frame of the structure sees and that the structure does
+/// not make, as a wire to its `h.timeout` is judged (9.2).
+fn check_duration(edit: &mut Edit, arm: &Arm, structure: &Loc) -> Result<(), EditError> {
+    let labcraft_graph::Pattern::Timeout { duration: Operand::Path(path), .. } = &arm.pattern else { return Ok(()) };
+    let text = edit.text(path.first).to_owned();
+    operand_of(edit, &text, &structure.body, structure, "patterns").map(|_| ())
+}
+
 fn patterns_text_of(names: &labcraft_types::Interner, arm: &Arm) -> String {
     arm.patterns().map(|pattern| labcraft_format::write_pattern(pattern, names, usize::MAX)).collect::<Vec<_>>().join(", ")
 }
 
-/// The index of the arm that `arm` names, by its patterns.
-fn arm_named(edit: &Edit, branching: &labcraft_graph::Branching, structure: &str, arm: &str) -> Result<usize, EditError> {
-    crate::frame::arm_index(edit, &branching.arms, arm).ok_or_else(|| {
+/// `params.invalid` when an arm other than `skip` has the patterns of `new` already, or for an `events` its source: each
+/// source has one arm, and one `timeout` at most (spec 6.5).
+fn refuse_twice(names: &labcraft_types::Interner, arms: &[Arm], new: &Arm, skip: Option<usize>, structure: &str) -> Result<(), EditError> {
+    let others = || arms.iter().enumerate().filter(|(rank, _)| Some(*rank) != skip).map(|(_, known)| known);
+    match crate::frame::source_of(names, new) {
+        Some(source) if others().any(|known| crate::frame::source_of(names, known).as_ref() == Some(&source)) => Err(EditError::invalid(
+            "patterns",
+            match source {
+                Source::Named(name) => {
+                    format!("`{}` has an arm for `{}` already: each source has one arm (spec 6.5)", shown(structure), crate::cut(&name))
+                }
+                Source::Timeout => format!("`{}` has a `timeout` arm already: it has one at most (spec 6.5)", shown(structure)),
+            },
+        )),
+        Some(_) => Ok(()),
+        None => {
+            let written = patterns_text_of(names, new);
+            if others().any(|known| patterns_text_of(names, known) == written) {
+                return Err(EditError::invalid("patterns", format!("`{}` has an arm `{}` already", shown(structure), crate::cut(&written))));
+            }
+            Ok(())
+        }
+    }
+}
+
+/// The index of the arm that `arm` names, by its patterns, or for an `events` by its source.
+fn arm_named(edit: &Edit, arms: &[Arm], structure: &str, arm: &str) -> Result<usize, EditError> {
+    crate::frame::arm_index(edit, arms, arm).ok_or_else(|| {
         EditError::new("edit.unknown", format!("`{}` has no arm `{}`", shown(structure), crate::cut(arm)))
             .of("arm")
-            .expecting(crate::frame::arm_names(edit, &branching.arms))
+            .expecting(crate::frame::arm_names(edit, arms))
     })
 }
 
 /// `structure.set_patterns`.
-pub(crate) fn set_patterns(edit: &mut Edit, structure: &str, arm: &str, patterns: &str, edited: &mut Edited) -> Result<(), EditError> {
+pub(crate) fn set_patterns(
+    edit: &mut Edit,
+    judge: &dyn Judge,
+    structure: &str,
+    arm: &str,
+    patterns: &str,
+    edited: &mut Edited,
+) -> Result<(), EditError> {
     let (loc, mut statement) = structure_at(edit, structure)?;
-    let keyword = match &statement.kind {
-        StatementKind::Binding { value: Rhs::Handle(_), .. } => "handle",
-        _ => "match",
-    };
-    let index = {
-        let branching = branching_of(&mut statement, structure)?;
-        arm_named(edit, branching, structure, arm)?
-    };
-    let new = read_arm(edit, keyword, patterns)?;
+    let kind = armed_of(&statement, structure)?;
+    let index = arm_named(edit, arms_of(&mut statement, structure)?, structure, arm)?;
+    let new = read_arm(edit, kind, patterns, "patterns")?;
+    check_duration(edit, &new, &loc)?;
     let written = patterns_text_of(&edit.names, &new);
-    let branching = branching_of(&mut statement, structure)?;
-    if branching.arms.iter().enumerate().any(|(rank, known)| rank != index && patterns_text_of(&edit.names, known) == written) {
-        return Err(EditError::invalid("patterns", format!("`{}` has an arm `{}` already", shown(structure), crate::cut(&written))));
+    refuse_twice(&edit.names, arms_of(&mut statement, structure)?, &new, Some(index), structure)?;
+    // What the patterns bind: a new name that a line of the arm reads from outside would be taken by the pattern (R-3); a
+    // value that the old patterns bound and the new ones do not leaves its readers a hole (9.1).
+    let binds: Vec<Name> = new.patterns().flat_map(|pattern| pattern.bindings()).map(|binding| binding.name).collect();
+    let function = edit.body_function()?.clone();
+    let arm_path = loc.sub(index);
+    let values = scope::values(&function);
+    let bound_here = |value: &Value| matches!(&value.bound, Bound::Head(at, sub) if *at == loc && *sub == index);
+    let read_in_arm = |value: &Value| {
+        readers(&function, value, &[]).iter().any(|reader| match reader {
+            // The `yield` of the arm is read by the structure.
+            Reader::Slot(at, crate::places::Slot::Yield { arm, .. }) if *at == loc => *arm == index,
+            Reader::Slot(at, _) | Reader::After(at) => at.body.starts_with(&arm_path),
+        })
+    };
+    if let Some(taken) = values
+        .iter()
+        .find(|value| binds.contains(&value.name) && !bound_here(value) && scope::sees(&function, value, &arm_path) && read_in_arm(value))
+    {
+        return Err(EditError::new(
+            "name.taken",
+            format!("`{}` is read in the arm: the pattern would take its place; bind another name", edit.text(taken.name)),
+        )
+        .of("patterns"));
     }
-    let Some(target) = branching.arms.get_mut(index) else { return Err(EditError::internal("an arm that went")) };
+    let gone: Vec<Value> = values.iter().filter(|value| bound_here(value) && !binds.contains(&value.name)).cloned().collect();
+    take_values_out(edit, judge, &gone, &[])?;
+    let mut statement = scope::statement(edit.body_function()?, &loc).cloned().ok_or_else(|| EditError::internal("a structure that went"))?;
+    let arms = arms_of(&mut statement, structure)?;
+    let Some(target) = arms.get_mut(index) else { return Err(EditError::internal("an arm that went")) };
     target.pattern = new.pattern;
     target.others = new.others;
     put_back(edit, &loc, statement)?;
@@ -542,8 +657,7 @@ pub(crate) fn add_yield(
     edited: &mut Edited,
 ) -> Result<(), EditError> {
     let (loc, mut statement) = structure_at(edit, structure)?;
-    let branching = branching_of(&mut statement, structure)?;
-    let index = arm_named(edit, branching, structure, arm)?;
+    let index = arm_named(edit, arms_of(&mut statement, structure)?, structure, arm)?;
     crate::wire::add_yield(edit, judge, &loc, index, value, name, edited)
 }
 
@@ -596,9 +710,9 @@ pub(crate) fn remove_part(edit: &mut Edit, judge: &dyn Judge, structure: &str, p
     match part_of(part) {
         Part::Arm(text) => {
             let mut held = statement.clone();
-            let branching = branching_of(&mut held, structure)?;
-            let index = arm_named(edit, branching, structure, &text).map_err(|error| EditError { parameter: Some("part"), ..error })?;
-            if branching.arms.len() < 2 {
+            let arms = arms_of(&mut held, structure)?;
+            let index = arm_named(edit, arms, structure, &text).map_err(|error| EditError { parameter: Some("part"), ..error })?;
+            if arms.len() < 2 {
                 return Err(EditError::invalid("part", format!("`{}` has one arm: delete the structure (`node.delete`)", shown(structure))));
             }
             let arm_path = loc.sub(index);
@@ -629,9 +743,9 @@ pub(crate) fn remove_part(edit: &mut Edit, judge: &dyn Judge, structure: &str, p
             gone.extend(held_values.iter().map(|value| value.name));
             gone.extend(labels);
             let mut now = scope::statement(edit.body_function()?, &loc).cloned().ok_or_else(|| EditError::internal("a structure that went"))?;
-            let branching = branching_of(&mut now, structure)?;
-            if index < branching.arms.len() {
-                branching.arms.remove(index);
+            let arms = arms_of(&mut now, structure)?;
+            if index < arms.len() {
+                arms.remove(index);
             }
             put_back(edit, &loc, now)?;
         }

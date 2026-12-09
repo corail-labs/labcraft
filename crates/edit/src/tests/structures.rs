@@ -291,6 +291,122 @@ fn an_empty_structure_goes_where_it_is_asked_and_gives_nothing() {
     refused_with(&typed(&[]), CHAIN, op, "params.invalid", "at");
 }
 
+fn with_arm(op: Op, source: &str) -> Op {
+    match op {
+        Op::StructureSurround { file, kind, nodes, selector, over, within, at, .. } => {
+            Op::StructureSurround { file, kind, nodes, selector, over, arm: Some(source.to_owned()), within, at }
+        }
+        other => other,
+    }
+}
+
+/// An `events` (0.7.0, commands.md 9.6 and 9.10): the nodes go in the arm of the source `arm`, as the parser writes it, and
+/// what leaves them is yielded by that arm, the one there is.
+#[test]
+fn an_events_surrounds_the_nodes_in_the_arm_of_its_source() {
+    let edited = gives_with(
+        &typed(&[]),
+        CHAIN,
+        with_arm(surround(StructureKind::Events, &["b"]), "voltage( v )"),
+        "use core\n\nfn f(x: f64, ok: bool) -> (y: f64) {\n    a = core.add(x, 1)\n    b = events {\n        voltage(v) => {\n            b2 = core.mul(a, 2)\n            yield b2\n        }\n    }\n    y = core.abs(b)\n}\n",
+    );
+    assert_eq!(renamed(&edited), [("b".to_owned(), "b2".to_owned())]);
+    assert_eq!(edited.names.get("structure").map(String::as_str), Some("b"));
+    // A source with no value, and a `timeout` whose duration is a hole.
+    gives_with(
+        &typed(&[]),
+        CHAIN,
+        with_arm(surround(StructureKind::Events, &["b"]), "timeout ?"),
+        "use core\n\nfn f(x: f64, ok: bool) -> (y: f64) {\n    a = core.add(x, 1)\n    b = events {\n        timeout ? => {\n            b2 = core.mul(a, 2)\n            yield b2\n        }\n    }\n    y = core.abs(b)\n}\n",
+    );
+    // Its source is not a hole, it has no selector, and goes over nothing.
+    refused_with(&typed(&[]), CHAIN, surround(StructureKind::Events, &["b"]), "params.invalid", "arm");
+    refused_with(&typed(&[]), CHAIN, with_selector(with_arm(surround(StructureKind::Events, &["b"]), "stop"), "ok"), "params.invalid", "selector");
+    refused_with(&typed(&[]), CHAIN, with_over(with_arm(surround(StructureKind::Events, &["b"]), "stop"), "x"), "params.invalid", "over");
+    // Patterns of a `match`, or two arms, are no source.
+    refused_with(&typed(&[]), CHAIN, with_arm(surround(StructureKind::Events, &["b"]), "1, 2"), "params.invalid", "arm");
+    refused_with(&typed(&[]), CHAIN, with_arm(surround(StructureKind::Events, &["b"]), "stop => { } quit"), "params.invalid", "arm");
+    // The value of the event would hide `a`, which the nodes read; `ok`, which they do not read, it may hide (R-3).
+    refused_with(&typed(&[]), CHAIN, with_arm(surround(StructureKind::Events, &["b"]), "voltage(a)"), "name.taken", "arm");
+    gives_with(
+        &typed(&[]),
+        CHAIN,
+        with_arm(surround(StructureKind::Events, &["b"]), "voltage(ok)"),
+        "use core\n\nfn f(x: f64, ok: bool) -> (y: f64) {\n    a = core.add(x, 1)\n    b = events {\n        voltage(ok) => {\n            b2 = core.mul(a, 2)\n            yield b2\n        }\n    }\n    y = core.abs(b)\n}\n",
+    );
+    // A duration that the frame sees and that the nodes do not make, as a wire to `b.timeout`.
+    gives_with(
+        &typed(&[]),
+        CHAIN,
+        with_arm(surround(StructureKind::Events, &["b"]), "timeout x"),
+        "use core\n\nfn f(x: f64, ok: bool) -> (y: f64) {\n    a = core.add(x, 1)\n    b = events {\n        timeout x => {\n            b2 = core.mul(a, 2)\n            yield b2\n        }\n    }\n    y = core.abs(b)\n}\n",
+    );
+    refused_with(&typed(&[]), CHAIN, with_arm(surround(StructureKind::Events, &["a", "b"]), "timeout a"), "wire.cycle", "arm");
+    refused_with(&typed(&[]), CHAIN, with_arm(surround(StructureKind::Events, &["b"]), "timeout nowhere"), "params.invalid", "arm");
+    // A notifier that the nodes make would be heard by the structure that holds it.
+    refused_with(&typed(&[]), CHAIN, with_arm(surround(StructureKind::Events, &["a", "b"]), "a(v)"), "wire.cycle", "arm");
+}
+
+#[test]
+fn an_empty_events_has_the_arm_of_its_source() {
+    let before = "fn f(items: [f64], ok: bool) -> () {\n}\n";
+    let edited = gives_with(
+        &typed(&[]),
+        before,
+        with_arm(surround(StructureKind::Events, &[]), "stop"),
+        "fn f(items: [f64], ok: bool) -> () {\n    #events_node: _ = events {\n        stop => {\n        }\n    }\n}\n",
+    );
+    assert_eq!(edited.names.get("structure").map(String::as_str), Some("#events_node"));
+    // In a loop, where it waits (spec 6.5).
+    let looping = "fn f(items: [f64], ok: bool) -> () {\n    #l: _ = loop {\n        until ?\n    }\n}\n";
+    let mut op = with_arm(surround(StructureKind::Events, &[]), "timeout 1 s");
+    if let Op::StructureSurround { within, .. } = &mut op {
+        *within = Within { inside: Some("#l".to_owned()), arm: None };
+    }
+    gives_with(
+        &typed(&[]),
+        looping,
+        op,
+        "fn f(items: [f64], ok: bool) -> () {\n    #l: _ = loop {\n        #events_node: _ = events {\n            timeout 1 s => {\n            }\n        }\n        until ?\n    }\n}\n",
+    );
+}
+
+/// The arms of an `events` take what those of a `match` take (commands.md 9.10): a node by `arm`, a wire out of an arm.
+#[test]
+fn an_arm_of_an_events_takes_nodes_and_gives_its_values() {
+    let before = "use core\n\nfn f(x: f64) -> (y: f64) {\n    #h: _ = events {\n        stop => {\n        }\n        voltage(v) => {\n        }\n    }\n    y = core.abs(x)\n}\n";
+    let within = Within { inside: Some("#h".to_owned()), arm: Some("voltage".to_owned()) };
+    let op = Op::ConstantAdd { file: FILE.to_owned(), value: "1 V".to_owned(), at: None, name: None, within };
+    gives_with(
+        &typed(&[]),
+        before,
+        op,
+        "use core\n\nfn f(x: f64) -> (y: f64) {\n    #h: _ = events {\n        stop => {\n        }\n        voltage(v) => {\n            constant = 1 V\n        }\n    }\n    y = core.abs(x)\n}\n",
+    );
+    let yielding = "use core\n\nfn f(x: f64) -> (y: f64) {\n    h = events {\n        stop => yield ?\n        voltage(v) => yield ?\n    }\n    y = core.abs(h)\n}\n";
+    gives_with(
+        &typed(&[]),
+        yielding,
+        connect_arm("v", "h", Some("voltage(v)")),
+        "use core\n\nfn f(x: f64) -> (y: f64) {\n    h = events {\n        stop => yield ?\n        voltage(v) => yield v\n    }\n    y = core.abs(h)\n}\n",
+    );
+    gives_with(
+        &typed(&[]),
+        yielding,
+        connect_arm("x", "h", Some("stop")),
+        "use core\n\nfn f(x: f64) -> (y: f64) {\n    h = events {\n        stop => yield x\n        voltage(v) => yield ?\n    }\n    y = core.abs(h)\n}\n",
+    );
+    refused_with(&typed(&[]), yielding, connect_arm("x", "h", Some("quit")), "edit.unknown", "arm");
+    // Into an `events` that gives nothing, from inside an arm: its first output, the other arm yielding a hole.
+    let nothing = "use core\n\nfn f(x: f64) -> (y: f64) {\n    #h: _ = events {\n        stop => {\n        }\n        voltage(v) => {\n            d = core.abs(v)\n        }\n    }\n    y = x\n}\n";
+    gives_with(
+        &typed(&[]),
+        nothing,
+        connect_arm("d", "#h", Some("voltage")),
+        "use core\n\nfn f(x: f64) -> (y: f64) {\n    #h: d2 = events {\n        stop => yield ?\n        voltage(v) => {\n            d = core.abs(v)\n            yield d\n        }\n    }\n    y = x\n}\n",
+    );
+}
+
 fn connect_arm(from: &str, to: &str, arm: Option<&str>) -> Op {
     Op::WireConnect {
         file: FILE.to_owned(),

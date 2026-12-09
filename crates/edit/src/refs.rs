@@ -48,6 +48,8 @@ pub(crate) enum Part {
     Variadic(String, usize),
     /// `n.next.x`.
     Next(String),
+    /// `h.source.quit`: the wire of the notifier that an arm of an `events` names (0.7.0, 9.2).
+    Source(String),
 }
 
 /// The end of a wire.
@@ -75,6 +77,7 @@ impl InputName {
         let part = match rest.as_slice() {
             [] => Part::Alone,
             ["next", name] => Part::Next((*name).to_owned()),
+            ["source", name] => Part::Source((*name).to_owned()),
             [piece] => match number(piece) {
                 Some(index) => Part::Index(index),
                 None => Part::Name((*piece).to_owned()),

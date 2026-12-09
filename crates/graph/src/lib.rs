@@ -410,6 +410,12 @@ impl Rhs {
         }
     }
 
+    /// Whether a `match`, a `handle` or an `events` gives nothing: none of its arms has a `yield`, and its target is `_`
+    /// (spec 6.1). Anything else is not said to give nothing.
+    pub fn gives_nothing(&self) -> bool {
+        matches!(self, Rhs::Match(_) | Rhs::Handle(_) | Rhs::Events(_)) && self.arms().iter().all(|arm| arm.yields.values.is_empty())
+    }
+
     /// As [`Rhs::arms`].
     pub fn arms_mut(&mut self) -> &mut [Arm] {
         match self {
