@@ -90,13 +90,16 @@ jobs:
         run: |
           cargo build --locked --bin deep_seeds
           cargo fuzz build
-      # At most four at a time, the vCPUs of the runner, so that two targets never share one.
+      # At most four at a time, the vCPUs of the runner, so that two targets never share one. Each step ends within 6 minutes,
+      # well within the job: run.sh gives libFuzzer 180 s and an input 60 s at most, so a step that goes past that hangs
+      # outside libFuzzer. `timeout` sends TERM to side_by_side.sh itself, which then prints what each target wrote so far;
+      # when the job is cancelled, the runner signals the shell of the step and side_by_side.sh prints nothing.
       - name: Fuzz the parser, the round trip of fmt, check and diagram
-        run: bash fuzz/side_by_side.sh 60 read round_trip check diagram
+        run: timeout 6m bash fuzz/side_by_side.sh 60 read round_trip check diagram
       - name: Fuzz the simulation files, runs, the MCP server and the reader of a trace
-        run: bash fuzz/side_by_side.sh 60 simulation run mcp trace
+        run: timeout 6m bash fuzz/side_by_side.sh 60 simulation run mcp trace
       - name: Fuzz the editing commands, undo and external writes, and the queues and notifiers
-        run: bash fuzz/side_by_side.sh 60 edit channels
+        run: timeout 6m bash fuzz/side_by_side.sh 60 edit channels
       - name: Keep what crashed
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
