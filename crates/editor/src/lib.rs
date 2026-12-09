@@ -46,6 +46,7 @@ pub(crate) mod select;
 pub(crate) mod series;
 mod signature;
 mod sizing;
+pub mod sources;
 pub mod touched;
 mod values;
 pub(crate) mod view;
@@ -221,6 +222,15 @@ pub enum Intent {
     /// `structure.add_yield`: a wire from a value of an arm of a `match` or a `handle` dropped on the inner right edge of
     /// that arm, which yields it (notation 2.6, #380). `arm`: its patterns as the text writes them.
     AddYield { structure: String, arm: String, value: String },
+    /// `structure.add_until` of a `for` (notation 2.6, commands.md 9.10): "Add until" of its menu, with a hole; a wire of a
+    /// `bool` dropped in the corner of its inner right edge, with `value`.
+    AddUntil { structure: String, value: Option<String> },
+    /// "Type…" of the menu of a call to a generic function (notation 2.6): the host opens the list of types once for each
+    /// of its type `variables`, in order, then writes them with `node.set_types` of `node` (decision of the owner,
+    /// 2026-12-09).
+    PickTypes { node: String, variables: Vec<String> },
+    /// `node.set_types` of `node`: "Remove the types" of the menu of a call that writes some, with none.
+    SetTypes { node: String, types: Vec<String> },
     /// "Make an input of the function", "Make an output of the function" (notation 2.4): `signature.add` of `terminal`
     /// (`input gain`) of type `ty`, then `wire.connect` from `from` to `to`, in one `commands.batch`.
     MakeTerminal { terminal: String, ty: String, from: String, to: String },
@@ -1531,6 +1541,16 @@ impl Canvas {
         let mut reset = false;
         let opens = frame.drawing.placed.get(placed).map(|found| found.opens.clone()).unwrap_or_default();
         let mut open = false;
+        // The type arguments of a call (commands.md 9.10): "Type…" on a generic one, "Remove the types" on one that writes
+        // some; a call that a command cannot name has neither.
+        let (generics, typed) = frame
+            .drawing
+            .placed
+            .get(placed)
+            .filter(|found| !found.name.is_empty())
+            .map(|found| (found.generics.clone(), !found.types.is_empty()))
+            .unwrap_or_default();
+        let (mut pick_types, mut untype) = (false, false);
         let (mut arrange, mut label, mut surround, mut extract) = (false, false, None, false);
         // The node right-clicked, or the selection when it holds that node.
         let around = if name.is_empty() || shown.selection.nodes.contains(&name) { shown.selection.nodes.clone() } else { vec![name.clone()] };
@@ -1588,6 +1608,14 @@ impl Canvas {
             }
             if !callee.is_empty() && ui.button("Reset the terminals of this block").clicked() {
                 reset = true;
+                ui.close();
+            }
+            if !generics.is_empty() && ui.button("Type…").clicked() {
+                pick_types = true;
+                ui.close();
+            }
+            if typed && ui.button("Remove the types").clicked() {
+                untype = true;
                 ui.close();
             }
             ui.menu_button("Surround with", |ui| {
@@ -1707,6 +1735,14 @@ impl Canvas {
         }
         if reset {
             input.intents.push(Intent::ResetBlock { file: callee });
+            self.context = None;
+        }
+        if pick_types {
+            input.intents.push(Intent::PickTypes { node: name.clone(), variables: generics });
+            self.context = None;
+        }
+        if untype {
+            input.intents.push(Intent::SetTypes { node: name.clone(), types: Vec::new() });
             self.context = None;
         }
         if arrange {
@@ -3172,6 +3208,21 @@ impl Canvas {
         }
         if let Some(marks) = passing {
             paint_note(painter, theme, screen(wiring::reason_at(wiring.at)), marks, theme.color(start.style.token));
+        }
+        // In the corner of a `for` that takes its `until`, the terminal shows under the pointer, as an insertion is marked
+        // (notation 2.6, "The `until` of a `for`").
+        if wiring.over.is_none()
+            && wiring.taken == wiring::Taken::Nothing
+            && wiring.branch.is_none()
+            && let Some((_, corner)) = parts::until_corner(drawing, start, wiring.at, (6.0 / zoom).max(4.0), &visible)
+        {
+            // The `until` is a `bool`: a diamond, as its terminal (notation 2.4).
+            let half = style::terminal() as f32 / 200.0 * zoom;
+            let centre = screen(Pos2::new(corner.x, wiring.at.y));
+            let points =
+                vec![centre - Vec2::new(0.0, half), centre + Vec2::new(half, 0.0), centre + Vec2::new(0.0, half), centre - Vec2::new(half, 0.0)];
+            painter.add(egui::Shape::convex_polygon(points, select, egui::Stroke::NONE));
+            paint_note(painter, theme, screen(wiring::reason_at(wiring.at)), "until".to_owned(), select);
         }
         if wiring.state == wiring::State::Dragging {
             frame.ctx.request_repaint();

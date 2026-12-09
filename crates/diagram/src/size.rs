@@ -946,7 +946,7 @@ impl Sizer {
                     self.oblong(node, vec![Text::new(ty, label_line(), label_size()), Text::new(variant, label_line(), label_size())], band)
                 }
             }
-            Kind::Ui { operation, element } => {
+            Kind::Ui { operation, element, .. } => {
                 if standard {
                     self.standard(node, &format!("ui.{operation} {element}"))
                 } else {

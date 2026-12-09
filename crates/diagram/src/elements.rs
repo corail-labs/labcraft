@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 
 use labcraft_check::{Checked, CheckedFile};
-use labcraft_graph::Function;
+use labcraft_graph::{Function, PanelDirection};
 use labcraft_types::{Interner, TyId, panel};
 
 use crate::graph::{ELEMENT, Expects, Graph, Kind, Node, definition};
@@ -22,12 +22,10 @@ fn names_an_element(node: &Node<'_>) -> bool {
     matches!(node.kind, Kind::Ui { .. }) || node.inputs.iter().any(|terminal| terminal.expects == Expects::Never(ELEMENT))
 }
 
-/// Fills [`Drawing::nameable`] and [`Drawing::element_inputs`] of the drawing of `function`; a function where no node
-/// names an element has neither, and costs one look at its nodes.
+/// Fills [`Drawing::nameable`] and [`Drawing::element_inputs`] of the drawing of `function`. The elements are those that
+/// an `events` can wait on as well (spec 6.5), so a function has them whatever its nodes; one where no node names an
+/// element has no inputs, and the rule of `LC5024` is not read.
 pub(crate) fn fill(checked: &Checked, file: &CheckedFile, function: &Function, graph: &Graph<'_>, names: &Interner, drawing: &mut Drawing) {
-    if !graph.nodes.iter().any(names_an_element) {
-        return;
-    }
     let declared = checked.libraries.get(file.library as usize);
     let viewer = declared.map(|library| library.id);
     let show = |ty: TyId| match viewer {
@@ -39,16 +37,25 @@ pub(crate) fn fill(checked: &Checked, file: &CheckedFile, function: &Function, g
         let ty = file.resolved.ty(item.id);
         let kind = names.resolve(item.kind);
         candidates.push(Candidate {
-            shown: Nameable { name: names.resolve(item.name).to_owned(), ty: show(ty), kind: kind.to_owned() },
+            shown: Nameable {
+                name: names.resolve(item.name).to_owned(),
+                ty: show(ty),
+                kind: kind.to_owned(),
+                control: item.direction == PanelDirection::Control,
+            },
             ty,
             kind: panel::kind(kind),
         });
     }
     if let Some(own) = declared.and_then(|library| library.functions.get(&function.name)) {
         for param in own.params.iter().filter(|param| param.element) {
-            let shown = Nameable { name: names.resolve(param.name).to_owned(), ty: show(param.ty), kind: String::new() };
+            let shown = Nameable { name: names.resolve(param.name).to_owned(), ty: show(param.ty), kind: String::new(), control: false };
             candidates.push(Candidate { shown, ty: param.ty, kind: None });
         }
+    }
+    if !graph.nodes.iter().any(names_an_element) {
+        drawing.nameable = candidates.into_iter().map(|candidate| candidate.shown).collect();
+        return;
     }
     let mut follow = |ty: TyId| definition(&checked.types, &checked.libraries, ty);
     // The rule of `LC5024` (spec 10.1), once for each type of parameter: the inputs of one type share it.

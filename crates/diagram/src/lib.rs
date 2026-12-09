@@ -307,7 +307,7 @@ fn title(kind: &Kind<'_>) -> String {
             Some(library) => format!("{library}.{ty}.{variant}"),
             None => format!("{ty}.{variant}"),
         },
-        Kind::Ui { operation, element } => format!("ui.{operation} {element}"),
+        Kind::Ui { operation, element, .. } => format!("ui.{operation} {element}"),
         Kind::Constant { name, value, .. } => format!("{name} = {value}"),
         Kind::Structure(structure) => structure.header.clone(),
     };
@@ -335,7 +335,7 @@ fn drawing_in_mode(graph: &Graph<'_>, names: &Interner, view: &ViewState, types:
     for (body, owner) in drawing.bodies.iter_mut().zip(owners) {
         body.arm = owner.arm;
         (body.owner, body.looping, body.each, body.parallel) = (owner.owner, owner.looping, owner.each, owner.parallel);
-        body.continue_on_error = owner.continue_on_error;
+        (body.continue_on_error, body.events) = (owner.continue_on_error, owner.events);
     }
     drawing
 }
@@ -529,6 +529,10 @@ fn shapes(
             }
         }
         let (width, height) = (sized.width, sized.height + over);
+        let type_args = match &node.kind {
+            Kind::Call { types, .. } | Kind::Ui { types, .. } => Some(types),
+            _ => None,
+        };
         drawing.placed.push(Placed {
             key: node.stable.clone(),
             x: at.x,
@@ -579,6 +583,8 @@ fn shapes(
             reach: sized.reach,
             above: sized.above,
             below: sized.below,
+            generics: type_args.map(|types| types.variables.iter().map(|&name| name.to_owned()).collect()).unwrap_or_default(),
+            types: type_args.map(|types| types.written.clone()).unwrap_or_default(),
         });
         let placed = Some(drawing.placed.len() - 1);
         let half = style::terminal() / 2;
@@ -685,6 +691,7 @@ fn extent_and_margin(placement: &place::Placement, drawing: &mut Drawing) {
             each: false,
             parallel: false,
             continue_on_error: false,
+            events: false,
             arm: String::new(),
         })
         .collect();

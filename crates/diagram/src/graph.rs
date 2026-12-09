@@ -115,6 +115,16 @@ pub enum Expects {
     Never(&'static str),
 }
 
+/// The type variables of the function that a call calls and the type arguments that the call writes (spec 3.5): what
+/// "Type…" of its block offers and what "Remove the types" takes away (notation 2.6, commands.md 9.10).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TypeArgs {
+    /// Its type variables, in order (`T`); none for a function that is not generic.
+    pub variables: &'static [&'static str],
+    /// The type arguments written, as the text writes them (`f64[A]`); none when the call writes none.
+    pub written: Vec<String>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Kind<'a> {
     /// A call: `qualified` as the text writes it (`visa.open`), the library of the callee for its band, and its glyph
@@ -133,13 +143,14 @@ pub enum Kind<'a> {
         opens: String,
         /// The library of the primitive that it calls, whose icon its file gives (spec A.1, A.2); none for a function.
         primitive: Option<PrimitiveLibrary>,
+        types: TypeArgs,
     },
     /// A struct construction: the name of its type without its library, which goes to the band.
     Construction { ty: String, library: Option<String> },
     /// A variant constructor with values.
     Variant { ty: String, variant: String, library: Option<String> },
     /// `ui.set` or `ui.get`: the operation and the element on two lines.
-    Ui { operation: String, element: String },
+    Ui { operation: String, element: String, types: TypeArgs },
     /// A named constant, or a construction whose fields are all constants, folded (notation 3.1). `literal`: the value of
     /// a named constant as the file writes it, escapes kept, for the field of a double-click on its pill (notation 2.6);
     /// none for a construction, and above `LITERAL_BYTES`.
@@ -455,6 +466,8 @@ struct Callee<'a> {
     opens: String,
     /// The position of the template of `string.format`, whose fields are its other inputs (spec 5.4); none for another.
     template: Option<usize>,
+    /// Its type variables, for a generic primitive (spec 3.5); none for a function, whose own are `LC4006`.
+    variables: &'static [&'static str],
 }
 
 impl Callee<'_> {
@@ -642,6 +655,7 @@ impl<'a> Builder<'a> {
             file: callee.file.clone(),
             opens: String::new(),
             primitive: callee.primitive,
+            types: TypeArgs { variables: callee.variables, written: Vec::new() },
         };
         self.alone(&callee, kind, short, self.qualified(name), &outputs, statement)
     }
@@ -669,7 +683,7 @@ impl<'a> Builder<'a> {
             _ => return None,
         };
         let kind = if signature.primitive == Some(PrimitiveLibrary::Ui) {
-            Kind::Ui { operation: short.clone(), element: String::new() }
+            Kind::Ui { operation: short.clone(), element: String::new(), types: TypeArgs { variables: signature.variables, written: Vec::new() } }
         } else {
             // As a call draws it: a glyph that needs a unit written is not there yet, and the block is then the ordinary one.
             let glyph = signature.glyph.filter(|sign| *sign != "unit").map(Glyph::Sign);
@@ -684,6 +698,7 @@ impl<'a> Builder<'a> {
                 file: signature.file.clone(),
                 opens: signature.opens.clone(),
                 primitive: signature.primitive,
+                types: TypeArgs { variables: signature.variables, written: Vec::new() },
             }
         };
         let mut graph = self.alone(&signature, kind, short, qualified, &outputs, statement);
@@ -1307,6 +1322,8 @@ impl<'a> Builder<'a> {
                 }
             })
             .collect();
+        let written: Vec<String> =
+            call.type_args.iter().map(|ty| cut_text(&labcraft_format::write_type(ty, self.names, CONSTANT_BYTES)).into_owned()).collect();
         let kind = match callee {
             Meaning::Primitive { library: PrimitiveLibrary::Ui, .. } => {
                 let element = call
@@ -1319,7 +1336,7 @@ impl<'a> Builder<'a> {
                         _ => None,
                     })
                     .unwrap_or_default();
-                Kind::Ui { operation: short.clone(), element }
+                Kind::Ui { operation: short.clone(), element, types: TypeArgs { variables: signature.variables, written } }
             }
             _ => {
                 let channel = matches!(callee, Meaning::Primitive { library: PrimitiveLibrary::Queue | PrimitiveLibrary::Notifier, .. });
@@ -1345,6 +1362,7 @@ impl<'a> Builder<'a> {
                     file: signature.file.clone(),
                     opens: signature.opens.clone(),
                     primitive: signature.primitive,
+                    types: TypeArgs { variables: signature.variables, written },
                 }
             }
         };
@@ -1383,6 +1401,7 @@ impl<'a> Builder<'a> {
             primitive: None,
             opens: String::new(),
             template: None,
+            variables: &[],
         };
         // The parameters: name, whether it is a wire at all (not a unit, a category, an element), its type or its family.
         match callee {
@@ -1483,6 +1502,7 @@ impl<'a> Builder<'a> {
             }
             Meaning::Primitive { library, name } => {
                 if let Some(primitive) = primitive(library, self.names.resolve(name)) {
+                    found.variables = primitive.variables.names;
                     found.params = primitive
                         .params
                         .iter()

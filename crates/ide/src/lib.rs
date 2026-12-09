@@ -471,8 +471,10 @@ pub struct Ide {
     quick: Option<insert::QuickList>,
     /// The value that a structure being made needs, asked for (notation 2.6).
     values: Option<values::ValueList>,
-    /// The list of types of a terminal of the function (notation 2.4).
+    /// The list of types of a terminal of the function (notation 2.4), or of the type arguments of a call (2.6).
     types: Option<types::TypeList>,
+    /// A `queue.new` or a `notifier.new` inserted, waiting for its type in [`Ide::types`] (notation 2.6).
+    untyped: Option<insert::Untyped>,
     /// The run the window started, followed to its end (decisions of the owner, 2026-11-16).
     running: Option<running::Running>,
     /// The values of the panel of the last run the window started, kept until it starts another (architecture 13.3).
@@ -618,6 +620,7 @@ impl Ide {
             quick: None,
             values: None,
             types: None,
+            untyped: None,
             selecting: Vec::new(),
             running: None,
             panel_values: None,
@@ -2352,6 +2355,7 @@ impl Ide {
                 | keys::SURROUND_HANDLE
                 | keys::SURROUND_FOR
                 | keys::SURROUND_LOOP
+                | keys::SURROUND_EVENTS
                 | keys::EXTRACT_FUNCTION
                 | keys::ADD_ARM
                 | keys::ADD_CARRY
@@ -2972,7 +2976,27 @@ impl Ide {
         let seen = drawn.canvas.values_seen(&shown, &selection, None);
         let screen = drawn.canvas.selection_screen(&selection).unwrap_or_default();
         let canvas = self.canvas_focus.as_ref().filter(|(focused, _)| focused == function).map(|(_, id)| *id);
-        self.values = Some(values::ValueList::new(function.to_owned(), file, kind, around, screen, seen, canvas));
+        // An `events` asks for the source of its first arm, over the sources that the frame offers (0.7.0).
+        let sources = (kind == "events").then(|| drawn.canvas.sources_offered(&seen));
+        self.values = Some(values::ValueList::new(function.to_owned(), file, kind, around, screen, seen, canvas).with_sources(sources));
+    }
+
+    /// Opens the list of types for the type arguments of a call of `function` (notation 2.6): "Type…" of its block, or the
+    /// type of a `queue.new` or a `notifier.new` inserted; at `at`, else where the pointer is.
+    fn open_call_types(&mut self, view: &Published, function: &str, purpose: types::Purpose, at: Option<egui::Pos2>) {
+        if let Some(file) = file_of(view, function) {
+            self.open_type_list(function, file, purpose, at);
+        }
+    }
+
+    /// [`Ide::open_call_types`] on the file of `function`.
+    fn open_type_list(&mut self, function: &str, file: String, purpose: types::Purpose, at: Option<egui::Pos2>) {
+        if !matches!(purpose, types::Purpose::Insert { .. }) && self.waits_for_type() {
+            return;
+        }
+        let project = self.project_types();
+        let at = at.or(self.pointer).or_else(|| self.canvas_rect.map(|rect| rect.center())).unwrap_or_default();
+        self.types = Some(types::TypeList::new(function.to_owned(), file, String::new(), purpose, project, at));
     }
 
     /// "Make a function…" (notation 2.6): the field of the name of the new function on the nodes selected on the canvas of
@@ -3085,7 +3109,16 @@ impl Ide {
         let Some(mut list) = self.types.take() else { return };
         match list.show(ctx) {
             types::Closed::Open => self.types = Some(list),
-            types::Closed::Cancelled => {}
+            types::Closed::Cancelled => self.untyped = None,
+            // The insertion that waited for its type, with it or without one (notation 2.6).
+            types::Closed::Typed(chosen) => {
+                if let Some(untyped) = self.untyped.take() {
+                    let (function, call) = (untyped.function.clone(), untyped.call.clone());
+                    let (id, params) = untyped.typed(&chosen);
+                    let reply = host.send(&id, params);
+                    self.edits.push((function, reply, Some(call)));
+                }
+            }
             types::Closed::Picked(id, params) => {
                 let reply = host.send(id, params);
                 let function = list.function.clone();
@@ -3102,30 +3135,43 @@ impl Ide {
         }
     }
 
-    /// Opens the list of types for the definition of the new type of `path`, where the pointer is: an alias of the one
-    /// chosen.
-    fn open_definitions(&mut self, path: &str) {
-        let project: Vec<String> = self
-            .callables
+    /// The types of the project and of its libraries, as the list of types offers them after those of the language
+    /// (`Verdict`, `visa.Session`).
+    fn project_types(&self) -> Vec<String> {
+        self.callables
             .list
             .iter()
             .filter(|callable| callable.kind == "type")
             .map(|callable| if callable.library.is_empty() { callable.name.clone() } else { format!("{}.{}", callable.library, callable.name) })
-            .collect();
+            .collect()
+    }
+
+    /// Whether a `queue.new` or a `notifier.new` inserted still waits for its type (notation 2.6): no other list of types
+    /// opens over it, which would lose it, and the status bar says why.
+    fn waits_for_type(&mut self) -> bool {
+        let Some(call) = self.untyped.as_ref().map(|untyped| untyped.call.clone()) else { return false };
+        self.say(format!("Choose the type of {call} first, or Escape to add it without one"));
+        true
+    }
+
+    /// Opens the list of types for the definition of the new type of `path`, where the pointer is: an alias of the one
+    /// chosen.
+    fn open_definitions(&mut self, path: &str) {
+        if self.waits_for_type() {
+            return;
+        }
+        let project = self.project_types();
         let at = self.pointer.or_else(|| self.canvas_rect.map(|rect| rect.center())).unwrap_or_default();
         self.types = Some(types::TypeList::new(String::new(), path.to_owned(), String::new(), types::Purpose::Define, project, at));
     }
 
     /// Opens the list of types for `terminal` of the function of `file`, where the pointer is.
     fn open_types(&mut self, view: &Published, file: &str, terminal: &str, purpose: types::Purpose) {
+        if self.waits_for_type() {
+            return;
+        }
         let Some(function) = view.functions.iter().find(|listed| listed.file == file).map(|listed| listed.function.clone()) else { return };
-        let project: Vec<String> = self
-            .callables
-            .list
-            .iter()
-            .filter(|callable| callable.kind == "type")
-            .map(|callable| if callable.library.is_empty() { callable.name.clone() } else { format!("{}.{}", callable.library, callable.name) })
-            .collect();
+        let project = self.project_types();
         let at = self.pointer.or_else(|| self.canvas_rect.map(|rect| rect.center())).unwrap_or_default();
         // The type of an element parameter stays that of an element (spec 10.1, #525).
         let element =
@@ -3167,9 +3213,20 @@ impl Ide {
             insert::Closed::Picked(insert::Picked::Structure(kind)) if kind != "loop" => {
                 let around = values::Around::Empty { at: list.quick.at.unwrap_or_default(), within: list.quick.within.clone() };
                 let seen = std::mem::take(&mut list.seen);
-                self.values =
-                    Some(values::ValueList::new(list.function.clone(), list.file.clone(), kind, around, list.quick.screen, seen, list.canvas));
+                let sources =
+                    (kind == "events").then(|| self.drawn.get(&list.function).map(|drawn| drawn.canvas.sources_offered(&seen)).unwrap_or_default());
+                let values = values::ValueList::new(list.function.clone(), list.file.clone(), kind, around, list.quick.screen, seen, list.canvas);
+                self.values = Some(values.with_sources(sources));
                 return;
+            }
+            // A queue or a notifier asks next for its type (notation 2.6): the command waits for it.
+            insert::Closed::Picked(insert::Picked::Entry(entry)) if insert::TYPED_AT_DROP.contains(&entry.call.as_str()) => {
+                if self.waits_for_type() {
+                    return;
+                }
+                let (id, params) = insert::command(&list.file, &list.quick, &insert::Picked::Entry(entry.clone()), &catalog);
+                self.untyped = Some(insert::Untyped { function: list.function.clone(), id, params, call: entry.call.clone() });
+                self.open_type_list(&list.function, list.file.clone(), types::Purpose::Insert { call: entry.call.clone() }, Some(list.quick.screen));
             }
             insert::Closed::Picked(picked) => {
                 let (id, params) = insert::command(&list.file, &list.quick, &picked, &catalog);
@@ -3369,6 +3426,7 @@ impl Ide {
                 | keys::SURROUND_HANDLE
                 | keys::SURROUND_FOR
                 | keys::SURROUND_LOOP
+                | keys::SURROUND_EVENTS
                 | keys::EXTRACT_FUNCTION
                 | keys::ADD_ARM
                 | keys::ADD_CARRY
@@ -3553,7 +3611,7 @@ impl Ide {
                 self.delete(host, view, &function);
             }
             // Copy, cut and duplicate (notation 2.6): the nodes selected on the canvas that has the keyboard.
-            keys::SURROUND_MATCH | keys::SURROUND_HANDLE | keys::SURROUND_FOR | keys::SURROUND_LOOP => {
+            keys::SURROUND_MATCH | keys::SURROUND_HANDLE | keys::SURROUND_FOR | keys::SURROUND_LOOP | keys::SURROUND_EVENTS => {
                 let function = self.canvas_focus.as_ref().map(|(function, _)| function.clone()).or(shown);
                 let (Some(host), Some(function), Some(kind)) = (host, function, keys::surround_kind(&id)) else { return };
                 self.surround(host, view, &function, kind, None);
@@ -4899,6 +4957,16 @@ impl Content<'_> {
                             Some(wire) => json!({ "file": file, "call": call, "at": [at.0, at.1], "into": wire }),
                             None => insert::within(json!({ "file": file, "call": call, "at": [at.0, at.1] }), &within),
                         };
+                        // A queue or a notifier asks next for its type, as quick insertion does (notation 2.6).
+                        if insert::TYPED_AT_DROP.contains(&call.as_str()) {
+                            if self.ide.waits_for_type() {
+                                continue;
+                            }
+                            let purpose = types::Purpose::Insert { call: call.clone() };
+                            self.ide.untyped = Some(insert::Untyped { function: function.to_owned(), id: "node.add".to_owned(), params, call });
+                            self.ide.open_call_types(view, function, purpose, None);
+                            continue;
+                        }
                         let reply = self.host.send("node.add", params);
                         self.ide.edits.push((function.to_owned(), reply, Some(call)));
                     }
@@ -4936,6 +5004,21 @@ impl Content<'_> {
                 Intent::AddYield { structure, arm, value } => {
                     let params = json!({ "structure": structure, "arm": arm, "value": value });
                     self.ide.send_edit(self.host, view, function, "structure.add_yield", params);
+                }
+                // The `until` of a `for` (notation 2.6): a hole from its menu, a value from a wire.
+                Intent::AddUntil { structure, value } => {
+                    let params = match value {
+                        Some(value) => json!({ "structure": structure, "value": value }),
+                        None => json!({ "structure": structure }),
+                    };
+                    self.ide.send_edit(self.host, view, function, "structure.add_until", params);
+                }
+                // "Type…" of a call (notation 2.6): one list per type variable, then `node.set_types`.
+                Intent::PickTypes { node, variables } => {
+                    self.ide.open_call_types(view, function, types::Purpose::Types { node, variables, chosen: Vec::new() }, None);
+                }
+                Intent::SetTypes { node, types } => {
+                    self.ide.send_edit(self.host, view, function, "node.set_types", json!({ "node": node, "types": types }));
                 }
                 // "Surround with ▸" of the context menu of a node (notation 2.6).
                 Intent::Surround { kind, nodes } => self.ide.surround(self.host, view, function, kind, Some(nodes)),

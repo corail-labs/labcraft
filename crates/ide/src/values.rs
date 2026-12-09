@@ -1,9 +1,12 @@
 //! The value that a structure needs, asked for when it is made (notation 2.6; decision of the owner, 2026-11-18): the
 //! selector of a `match` or a `handle`, what a `for` goes over. A list as quick insertion's, of the values that the frame
 //! sees and that the kind takes, those that the nodes surrounded read first; Enter makes the structure, Escape writes
-//! nothing.
+//! nothing. An `events` (0.7.0) asks instead for the source of its first arm, typed as the text writes it, over the list
+//! of the sources (`labcraft_editor::sources`): a row chosen writes its name and the field stays open; Enter with no row
+//! chosen makes it (decisions of the owner, 2026-12-09).
 
 use egui::RichText;
+use labcraft_editor::sources::Offers;
 use labcraft_editor::{InFrame, Seen};
 use serde_json::{Value, json};
 
@@ -34,6 +37,10 @@ pub struct ValueList {
     /// The canvas that had the keyboard, which gets it back when the list closes.
     pub canvas: Option<egui::Id>,
     focused: bool,
+    /// For an `events`, the sources offered under the field.
+    offers: Option<Offers>,
+    /// A source chosen in the list: the field takes the keyboard back, its cursor after it.
+    refocus: bool,
 }
 
 /// The rows the list shows at most *(proposed)*, as quick insertion's: the search narrows them.
@@ -57,7 +64,26 @@ impl ValueList {
         values: Vec<Seen>,
         canvas: Option<egui::Id>,
     ) -> Self {
-        ValueList { function, file, kind, around, screen, values, query: String::new(), chosen: 0, canvas, focused: false }
+        ValueList {
+            function,
+            file,
+            kind,
+            around,
+            screen,
+            values,
+            query: String::new(),
+            chosen: 0,
+            canvas,
+            focused: false,
+            offers: None,
+            refocus: false,
+        }
+    }
+
+    /// For an `events`, the sources offered in place of the values; none for another kind.
+    pub fn with_sources(mut self, sources: Option<Vec<String>>) -> Self {
+        self.offers = sources.map(Offers::new);
+        self
     }
 
     /// The rows for the search, at most [`SHOWN`]: for a `for`, the range typed first (`None`); then the values that the
@@ -88,6 +114,11 @@ impl ValueList {
     }
 
     pub fn show(&mut self, ctx: &egui::Context) -> Chosen {
+        if let Some(mut offers) = self.offers.take() {
+            let chosen = self.show_sources(ctx, &mut offers);
+            self.offers = Some(offers);
+            return chosen;
+        }
         let rows = self.rows();
         let (down, up, enter, escape) = ctx.input_mut(|input| {
             (
@@ -157,6 +188,44 @@ impl ValueList {
     }
 }
 
+impl ValueList {
+    /// The field of the source of an `events`, over its list: the arrows choose a row, Enter on it or a click writes its
+    /// name; Enter with no row chosen makes the structure with what the field holds.
+    fn show_sources(&mut self, ctx: &egui::Context, offers: &mut Offers) -> Chosen {
+        if ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+            return Chosen::Cancelled;
+        }
+        self.refocus |= offers.keys(ctx, &mut self.query);
+        let enter = ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
+        let first = !self.focused;
+        let area =
+            egui::Area::new(egui::Id::unique("labcraft-structure-value")).order(egui::Order::Foreground).fixed_pos(self.screen).show(ctx, |ui| {
+                egui::Frame::popup(ui.style()).show(ui, |ui| {
+                    ui.set_width(320.0);
+                    let output = egui::TextEdit::singleline(&mut self.query).hint_text(hint(self.kind)).desired_width(f32::INFINITY).show(ui);
+                    if !self.focused || self.refocus {
+                        ui.memory_mut(|memory| memory.request_focus_with_filter(output.response.id, labcraft_editor::sources::ARROWS));
+                        let mut state = output.state;
+                        state.cursor.set_char_range(Some(egui::text::CCursorRange::one(egui::text::CCursor::new(self.query.chars().count()))));
+                        state.store(ui.ctx(), output.response.id);
+                        self.focused = true;
+                        self.refocus = false;
+                    }
+                    self.refocus |= offers.show(ui, &mut self.query);
+                });
+            });
+        let typed = self.query.trim();
+        if enter && !typed.is_empty() {
+            return Chosen::Value(typed.to_owned());
+        }
+        let clicked_elsewhere = ctx.input(|input| input.pointer.any_click().then(|| input.pointer.interact_pos()).flatten());
+        if !first && clicked_elsewhere.is_some_and(|at| !area.response.rect.contains(at)) {
+            return Chosen::Cancelled;
+        }
+        Chosen::Open
+    }
+}
+
 /// Whether a structure of `kind` takes a value of this type, as the language writes it (spec 6.1, 6.2, 7.3): a type not
 /// known yet is offered, and the command judges it.
 pub fn takes(kind: &str, ty: &str) -> bool {
@@ -179,6 +248,7 @@ pub fn takes(kind: &str, ty: &str) -> bool {
 
 fn hint(kind: &str) -> &'static str {
     match kind {
+        "events" => "Its first source: stop, voltage(x), timeout 1 s",
         "handle" => "The error that the handle looks at",
         "for" => "The array to go over, or a range: 0..n",
         _ => "The value that the match looks at",
@@ -193,7 +263,8 @@ fn nothing(kind: &str) -> &'static str {
     }
 }
 
-/// `structure.surround` with the value chosen, as `selector` or `over`.
+/// `structure.surround` with the value chosen, as `selector`, `over`, or for an `events` the source of its first arm,
+/// `arm` (commands.md 9.6).
 pub fn command(file: &str, kind: &str, around: &Around, value: Option<&str>) -> Value {
     if let Around::Clause { structure } = around {
         return json!({ "file": file, "structure": structure, "over": value.unwrap_or_default() });
@@ -201,7 +272,12 @@ pub fn command(file: &str, kind: &str, around: &Around, value: Option<&str>) -> 
     let mut params = json!({ "file": file, "kind": kind });
     let Some(object) = params.as_object_mut() else { return params };
     if let Some(value) = value {
-        object.insert(if kind == "for" { "over" } else { "selector" }.to_owned(), json!(value));
+        let key = match kind {
+            "for" => "over",
+            "events" => "arm",
+            _ => "selector",
+        };
+        object.insert(key.to_owned(), json!(value));
     }
     match around {
         Around::Nodes(nodes) => {
@@ -245,6 +321,11 @@ mod tests {
         assert_eq!(
             command("f.lcf", "for", &nodes, Some("0..n")),
             json!({ "file": "f.lcf", "kind": "for", "over": "0..n", "nodes": ["a", "#close"] })
+        );
+        // The source of the first arm of an `events`, as the text writes it (commands.md 9.6, 0.7.0).
+        assert_eq!(
+            command("f.lcf", "events", &nodes, Some("voltage(x)")),
+            json!({ "file": "f.lcf", "kind": "events", "arm": "voltage(x)", "nodes": ["a", "#close"] })
         );
         let within = InFrame { inside: Some("m".to_owned()), arm: Some("_".to_owned()) };
         let empty = Around::Empty { at: (40, 80), within };

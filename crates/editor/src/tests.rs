@@ -13,6 +13,7 @@ use labcraft_types::{Interner, Limits};
 use super::*;
 
 mod constants;
+mod events;
 mod gestures;
 mod hints;
 mod reframing;
@@ -273,6 +274,8 @@ fn the_glide_eases_from_the_old_place() {
             held: Vec::new(),
             above: 0,
             below: 0,
+            generics: Vec::new(),
+            types: Vec::new(),
         }],
         ..Drawing::default()
     };

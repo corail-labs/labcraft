@@ -1,6 +1,8 @@
 //! The list of types of a terminal of the function (notation 2.4; decision of the owner, 2026-11-19): after the name of a
 //! new terminal, or from "Type…", the types to choose from, searched as quick insertion searches, so that nobody types a
-//! type. What is typed and is no entry of the list is offered as it is (`f64[mV]`); the command judges it.
+//! type. What is typed and is no entry of the list is offered as it is (`f64[mV]`); the command judges it. The same list
+//! gives the type arguments of a call (0.7.0, notation 2.6): "Type…" of its block, one list per type variable, and the
+//! type of `queue.new` or `notifier.new` inserted.
 
 use egui::RichText;
 use serde_json::{Value, json};
@@ -122,6 +124,11 @@ pub(crate) enum Purpose {
     Set,
     /// `type.create` of the `.lct` of `file`: an alias of the type chosen (decision of the owner, 2026-11-19).
     Define,
+    /// `node.set_types` of `node`: one type for each of its `variables`, in order, `chosen` holding those already
+    /// chosen; Escape on any of them writes nothing (decision of the owner, 2026-12-09).
+    Types { node: String, variables: Vec<String>, chosen: Vec<String> },
+    /// The type of `call` inserted (`queue.new`), which waits for it: Escape inserts it without one (notation 2.6).
+    Insert { call: String },
 }
 
 /// The list open, over the window.
@@ -147,6 +154,8 @@ pub(crate) enum Closed {
     Cancelled,
     /// The command to send, and its parameters.
     Picked(&'static str, Value),
+    /// For [`Purpose::Insert`], the type arguments that the call takes: none after Escape.
+    Typed(Vec<String>),
 }
 
 impl TypeList {
@@ -189,7 +198,41 @@ impl TypeList {
                 ("signature.set_type", json!({ "file": self.file, "terminal": self.terminal, "type": ty }))
             }
             Purpose::Define => ("type.create", json!({ "path": self.file, "definition": ty })),
+            Purpose::Types { node, chosen, .. } => {
+                let types: Vec<&str> = chosen.iter().map(String::as_str).chain([ty]).collect();
+                ("node.set_types", json!({ "file": self.file, "node": node, "types": types }))
+            }
+            // Never asked: the insertion takes the type, which [`TypeList::chosen`] gives it.
+            Purpose::Insert { .. } => ("node.add", json!({ "file": self.file, "call": ty })),
         }
+    }
+
+    /// How the list closes without a type: an insertion that waits for one is made without it, as Escape makes it
+    /// (notation 2.6); anything else writes nothing.
+    fn dismissed(&self) -> Closed {
+        match self.purpose {
+            Purpose::Insert { .. } => Closed::Typed(Vec::new()),
+            _ => Closed::Cancelled,
+        }
+    }
+
+    /// The type `ty` chosen: the list goes on to the next variable of a call while one is left, or it closes.
+    fn chosen(&mut self, ty: &str) -> Closed {
+        if let Purpose::Insert { .. } = self.purpose {
+            return Closed::Typed(vec![ty.to_owned()]);
+        }
+        if let Purpose::Types { variables, chosen, .. } = &mut self.purpose
+            && chosen.len() + 1 < variables.len()
+        {
+            chosen.push(ty.to_owned());
+            self.query.clear();
+            self.chosen = 0;
+            // The search takes the keyboard back for the next variable, after a click on a row took it.
+            self.focused = false;
+            return Closed::Open;
+        }
+        let (id, params) = self.command(ty);
+        Closed::Picked(id, params)
     }
 
     pub fn show(&mut self, ctx: &egui::Context) -> Closed {
@@ -203,7 +246,7 @@ impl TypeList {
             )
         });
         if escape {
-            return Closed::Cancelled;
+            return self.dismissed();
         }
         if down && !rows.is_empty() {
             self.chosen = (self.chosen + 1) % rows.len().min(SHOWN);
@@ -213,10 +256,19 @@ impl TypeList {
         }
         self.chosen = self.chosen.min(rows.len().saturating_sub(1));
         let mut clicked = None;
-        let title = match self.purpose {
+        // The frame where the list opens still sees the click that opened it, on a row of quick insertion (#328): that
+        // click does not close it.
+        let first = !self.focused;
+        let title = match &self.purpose {
             Purpose::Add { .. } => format!("The type of {}", self.terminal),
             Purpose::Set => format!("A new type for {}", self.terminal),
             Purpose::Define => format!("The type that {} stands for", self.file),
+            Purpose::Types { node, variables, chosen } => match variables.get(chosen.len()) {
+                Some(variable) if variables.len() > 1 => format!("The type {variable} of {node}, {} of {}", chosen.len() + 1, variables.len()),
+                Some(variable) => format!("The type {variable} of {node}"),
+                None => format!("The types of {node}"),
+            },
+            Purpose::Insert { call } => format!("The type of {call} (Escape: none yet)"),
         };
         let area = egui::Area::new(egui::Id::unique("labcraft-type-list")).order(egui::Order::Foreground).fixed_pos(self.at).show(ctx, |ui| {
             egui::Frame::popup(ui.style()).show(ui, |ui| {
@@ -246,12 +298,11 @@ impl TypeList {
         });
         let picked = clicked.or(enter.then_some(self.chosen)).and_then(|at| rows.get(at));
         if let Some(ty) = picked {
-            let (id, params) = self.command(ty);
-            return Closed::Picked(id, params);
+            return self.chosen(ty);
         }
         let clicked_elsewhere = ctx.input(|input| input.pointer.any_click().then(|| input.pointer.interact_pos()).flatten());
-        if clicked_elsewhere.is_some_and(|at| !area.response.rect.contains(at)) {
-            return Closed::Cancelled;
+        if !first && clicked_elsewhere.is_some_and(|at| !area.response.rect.contains(at)) {
+            return self.dismissed();
         }
         Closed::Open
     }
@@ -325,6 +376,20 @@ mod tests {
             element.command("element i32"),
             ("signature.set_type", json!({ "file": "main.lcf", "terminal": "input gain", "type": "element i32" }))
         );
+        // The type arguments of a call, one list per variable in order (commands.md 9.10; decision of the owner,
+        // 2026-12-09): the first chosen keeps the list open on the second, the second writes both.
+        let mut pair = list(Purpose::Types { node: "z".to_owned(), variables: vec!["A".to_owned(), "B".to_owned()], chosen: Vec::new() });
+        pair.query = "bool".to_owned();
+        assert!(matches!(pair.chosen("f64"), super::Closed::Open));
+        assert!(pair.query.is_empty());
+        assert!(matches!(pair.chosen("bool"), super::Closed::Picked("node.set_types", params)
+            if params == json!({ "file": "main.lcf", "node": "z", "types": ["f64", "bool"] })));
+        let mut one = list(Purpose::Types { node: "q".to_owned(), variables: vec!["T".to_owned()], chosen: Vec::new() });
+        assert!(matches!(one.chosen("f64[A]"), super::Closed::Picked("node.set_types", params)
+            if params == json!({ "file": "main.lcf", "node": "q", "types": ["f64[A]"] })));
+        // A queue inserted takes the type chosen, and no command of its own.
+        let mut insert = list(Purpose::Insert { call: "queue.new".to_owned() });
+        assert!(matches!(insert.chosen("f64[A]"), super::Closed::Typed(types) if types == ["f64[A]"]));
         assert_eq!(name_and_default("gain = 2"), ("gain".to_owned(), Some("2".to_owned())));
         assert_eq!(name_and_default(" gain "), ("gain".to_owned(), None));
         assert!(super::has_type("gain: f64 = 2") && !super::has_type("gain = \"a:b\"") && !super::has_type("gain"));

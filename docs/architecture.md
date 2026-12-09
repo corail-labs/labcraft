@@ -2234,9 +2234,10 @@ pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gestur
   out of an arm is judged on the canvas as the command judges it. `editor/frames.rs` finds the frame under a point
   (`InFrame`), where quick insertion, a drop from the panel `Palette` and a paste put what they make; Duplicate pastes
   into the frame of its nodes. "Surround with ▸" is in the context menu of a node and in the menu `Edit`
-  (`ide.surround_match`, `ide.surround_handle`, `ide.surround_for`, `ide.surround_loop`); quick insertion lists the four
-  structures after the other rows; a `match`, a `handle` and a `for` first open the list of values (`ide/values.rs`),
-  from `Canvas::values_seen`, filtered by the type that the kind takes.
+  (`ide.surround_match`, `ide.surround_handle`, `ide.surround_for`, `ide.surround_loop`, `ide.surround_events`); quick
+  insertion lists the five structures after the other rows; a `match`, a `handle` and a `for` first open the list of
+  values (`ide/values.rs`), from `Canvas::values_seen`, filtered by the type that the kind takes, and an `events` the
+  list of its sources (`editor/sources.rs`, from `Canvas::sources_offered`), which the fields of its arms open too.
   Step 5b: the parts of a structure are `edit/parts.rs`, and a wire out of loops goes through `lift` in `wire.rs`, which
   gives each structure on the way an output: an arm a `yield`, a loop a carry or a `collect` (`through`; a `last` too
   since #211). On the canvas,
