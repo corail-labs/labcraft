@@ -1996,3 +1996,86 @@ fn an_input_with_a_default_becomes_an_element_parameter_in_one_step() {
     ok(&mut session, "history.undo", json!({}));
     assert_eq!(text(&memory, "/p/f.lcf"), before);
 }
+
+/// Scenario 9 of `docs/acceptance-0.7.0.md`, point 2 and 3, by commands: the three loops of a bench made step by step, a
+/// queue and a notifier with their types, a `for` with its `until`, an `events` with three sources, each step written
+/// incomplete with its holes (commands.md 9.1, 9.6, 9.10). After each step the text is canonical (the formatter of
+/// `labcraft-format` gives it back as it is) and the diagram draws the function. The final text is worked out by hand from
+/// spec 5.2 (lines by name among those ready, the source `quit` read by its loop, `until` last) and N-14 (`loop_node2`).
+#[test]
+fn three_loops_are_made_step_by_step_and_each_step_is_canonical_and_drawn() {
+    let (mut session, memory) = session();
+    memory.put("/p/bench.lcf", "labcraft 1\n\nfn bench(count: i32) -> () {\n}\n\npanel {\n    control stop: button\n}\n");
+    let steps: [(&str, Value); 12] = [
+        // From the `Palette`, Escape at the list of types: no type yet (`LC3019`), then "Type…".
+        ("node.add", json!({ "file": "bench.lcf", "call": "queue.new", "name": "readings" })),
+        ("node.set_types", json!({ "file": "bench.lcf", "node": "readings", "types": ["f64"] })),
+        // Its type chosen at the drop.
+        ("node.add", json!({ "file": "bench.lcf", "call": "notifier.new<bool>", "name": "quit" })),
+        // The loop that makes the values, until a hole.
+        ("structure.surround", json!({ "file": "bench.lcf", "kind": "for", "over": "0..count" })),
+        ("structure.add_until", json!({ "file": "bench.lcf", "structure": "#for_node" })),
+        ("node.add", json!({ "file": "bench.lcf", "call": "queue.enqueue", "inside": "#for_node" })),
+        ("wire.connect", json!({ "file": "bench.lcf", "from": "readings", "to": "err.queue" })),
+        // The loop of the panel, which waits for `stop`, `quit` or a time not given yet.
+        ("structure.surround", json!({ "file": "bench.lcf", "kind": "loop" })),
+        ("structure.surround", json!({ "file": "bench.lcf", "kind": "events", "arm": "stop", "inside": "#loop_node" })),
+        ("structure.add_arm", json!({ "file": "bench.lcf", "structure": "#events_node", "patterns": "quit(q)" })),
+        ("structure.add_arm", json!({ "file": "bench.lcf", "structure": "#events_node", "patterns": "timeout ?" })),
+        // The loop that takes the values.
+        ("structure.surround", json!({ "file": "bench.lcf", "kind": "loop" })),
+    ];
+    let drawn = |session: &mut Session| {
+        let report = ok(session, "diagram.svg", json!({ "folder": ".", "functions": ["bench"], "theme": "light" }));
+        assert_eq!(report["diagrams"][0]["drawn"].as_bool(), Some(true), "{report}");
+    };
+    for (id, params) in steps {
+        ok(&mut session, id, params);
+        let now = text(&memory, "/p/bench.lcf");
+        let formatted = labcraft_format::format(now.as_bytes(), &mut labcraft_types::Interner::default(), &Limits::default());
+        assert_eq!(formatted.text.as_deref(), Some(now.as_str()), "{id}");
+        drawn(&mut session);
+    }
+    ok(&mut session, "node.add", json!({ "file": "bench.lcf", "call": "queue.dequeue", "inside": "#loop_node2" }));
+    ok(&mut session, "wire.connect", json!({ "file": "bench.lcf", "from": "readings", "to": "value.queue" }));
+    drawn(&mut session);
+    let made = "labcraft 1
+
+use notifier
+use queue
+
+fn bench(count: i32) -> () {
+    quit = notifier.new<bool>()
+    #loop_node: _ = loop {
+        #events_node: _ = events {
+            stop => {
+            }
+            quit(q) => {
+            }
+            timeout ? => {
+            }
+        }
+        until ?
+    }
+    readings, _ = queue.new<f64>()
+    #for_node: _ = for i in 0..count {
+        err = queue.enqueue(readings)
+        until ?
+    }
+    #loop_node2: _ = loop {
+        value, _ = queue.dequeue(readings)
+        until ?
+    }
+}
+
+panel {
+    control stop: button
+}
+";
+    assert_eq!(text(&memory, "/p/bench.lcf"), made);
+    // Each command is one step: undo goes back over all of them.
+    for _ in 0..14 {
+        ok(&mut session, "history.undo", json!({}));
+    }
+    assert_eq!(text(&memory, "/p/bench.lcf"), "labcraft 1\n\nfn bench(count: i32) -> () {\n}\n\npanel {\n    control stop: button\n}\n");
+}

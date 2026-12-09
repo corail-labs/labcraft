@@ -531,7 +531,7 @@ pub(crate) fn give(edit: &mut Edit, loc: &Loc, arm: usize, value: Name) -> Resul
     Ok(output)
 }
 
-/// The `match` or `handle` at `loc` gives `given` from its arm `arm`, as its new output `output`, after the others: the
+/// The `match`, `handle` or `events` at `loc` gives `given` from its arm `arm`, as its new output `output`, after the others: the
 /// other arms yield a hole for it (9.1). On a structure that gives nothing, it is its first output; the entries of `layout`
 /// follow the name of its line (spec 11).
 pub(crate) fn give_as(edit: &mut Edit, loc: &Loc, arm: usize, output: Name, given: Operand) -> Result<(), EditError> {
@@ -540,7 +540,7 @@ pub(crate) fn give_as(edit: &mut Edit, loc: &Loc, arm: usize, output: Name, give
     let mut holes = Vec::new();
     let function = edit.body_function()?;
     let arms = match scope::statement(function, loc).map(|statement| &statement.kind) {
-        Some(StatementKind::Binding { value: Rhs::Match(branching) | Rhs::Handle(branching), .. }) => branching.arms.len(),
+        Some(StatementKind::Binding { value: armed @ (Rhs::Match(_) | Rhs::Handle(_) | Rhs::Events(_)), .. }) => armed.arms().len(),
         _ => return Err(EditError::internal("a value lifted out of what is not an arm")),
     };
     for _ in 0..arms {
@@ -550,18 +550,18 @@ pub(crate) fn give_as(edit: &mut Edit, loc: &Loc, arm: usize, output: Name, give
         return Err(EditError::internal("an arm that went"));
     }
     let function = edit.body_function_mut()?;
-    let Some(StatementKind::Binding { targets, value: Rhs::Match(branching) | Rhs::Handle(branching) }) =
+    let Some(StatementKind::Binding { targets, value: armed @ (Rhs::Match(_) | Rhs::Handle(_) | Rhs::Events(_)) }) =
         scope::statement_mut(function, loc).map(|statement| &mut statement.kind)
     else {
         return Err(EditError::internal("a structure that went"));
     };
     // A structure that gives nothing has `_` alone as its target, and no `yield` (spec 6.1).
-    let gives_nothing = branching.gives_nothing();
+    let gives_nothing = armed.gives_nothing();
     let mut list = if gives_nothing { Vec::new() } else { std::mem::take(targets).into_vec() };
     list.push(Target::Name(target_id, output));
     *targets = list.into_boxed_slice();
     let mut given = Some(given);
-    for (rank, (each, hole)) in branching.arms.iter_mut().zip(holes).enumerate() {
+    for (rank, (each, hole)) in armed.arms_mut().iter_mut().zip(holes).enumerate() {
         let yielded = if rank == arm { given.take().unwrap_or(Operand::Hole(hole)) } else { Operand::Hole(hole) };
         each.yields.values.push(yielded);
     }
@@ -719,6 +719,7 @@ pub(crate) fn find_in_arm(edit: &Edit, judge: &dyn Judge, function: &Function, w
             .collect(),
         Part::Variadic(param, index) => found.into_iter().filter(|(_, named)| *named == format!("{param}.{index}")).collect(),
         Part::Next(_) => return Err(step_five("wire", "the `next` of a loop")),
+        Part::Source(_) => return Err(source_wire("wire")),
     };
     match chosen.as_slice() {
         [] => Err(no_wire()),
@@ -726,9 +727,7 @@ pub(crate) fn find_in_arm(edit: &Edit, judge: &dyn Judge, function: &Function, w
         // The `yield` of several arms: named by `arm` (9.2).
         several if several.iter().all(|(reader, _)| matches!(reader, Reader::Slot(_, Slot::Yield { .. }))) => {
             let arms = match &statement.kind {
-                StatementKind::Binding { value: Rhs::Match(branching) | Rhs::Handle(branching), .. } => {
-                    crate::frame::arm_names(edit, &branching.arms)
-                }
+                StatementKind::Binding { value, .. } => crate::frame::arm_names(edit, value.arms()),
                 _ => Vec::new(),
             };
             let named: Vec<String> = several
@@ -762,20 +761,24 @@ fn structure_wire(edit: &Edit, judge: &dyn Judge, function: &Function, from: &st
             let value = edit.names.find(from);
             structures_giving(edit, function, &node_name.text).into_iter().find_map(|(loc, index)| {
                 let statement = scope::statement(function, &loc)?;
-                let StatementKind::Binding { value: Rhs::Match(branching) | Rhs::Handle(branching), .. } = &statement.kind else { return None };
+                let StatementKind::Binding { value: armed @ (Rhs::Match(_) | Rhs::Handle(_) | Rhs::Events(_)), .. } = &statement.kind else {
+                    return None;
+                };
                 let value = value?;
-                if reads(&branching.selector, value) {
+                if let Rhs::Match(branching) | Rhs::Handle(branching) = armed
+                    && reads(&branching.selector, value)
+                {
                     return None;
                 }
-                let reading: Vec<usize> = branching
-                    .arms
+                let reading: Vec<usize> = armed
+                    .arms()
                     .iter()
                     .enumerate()
                     .filter(|(_, each)| each.yields.values.get(index).is_some_and(|operand| reads(operand, value)))
                     .map(|(rank, _)| rank)
                     .collect();
                 match reading.as_slice() {
-                    [one] => crate::frame::arm_names(edit, &branching.arms).get(*one).cloned(),
+                    [one] => crate::frame::arm_names(edit, armed.arms()).get(*one).cloned(),
                     _ => None,
                 }
             })
@@ -853,6 +856,15 @@ fn after_holds(statement: &Statement, name: Name, label: bool) -> bool {
             Arg::Value { .. } => false,
         })
     })
+}
+
+/// The wire of the notifier of an arm of an `events`, `h.source.quit` (9.2): the arm names its source, and
+/// `structure.set_patterns` changes it.
+fn source_wire(parameter: &'static str) -> EditError {
+    EditError::invalid(
+        parameter,
+        "the notifier of an arm of an `events` is the source that the arm names: `structure.set_patterns` changes it, `structure.remove_part` removes the arm",
+    )
 }
 
 pub(crate) fn step_five(parameter: &'static str, what: &str) -> EditError {
@@ -1255,9 +1267,20 @@ pub(crate) fn resolve_end(
             Part::Alone | Part::Index(0) => Ok(End::Slot(loc.clone(), Slot::Selector)),
             _ => Err(unknown("of that name: a `yield` is named by the output of its structure, with `arm`", Vec::new())),
         },
-        // Its notifiers and the duration of its `timeout` are wired from 0.7.0, step 4.
-        StatementKind::Binding { value: Rhs::Events(_), .. } => {
-            Err(unknown("of that name: a `yield` is named by the output of its structure, with `arm`", Vec::new()))
+        // The duration of its `timeout` arm, `h.timeout` (9.2); a source is a name of its arm, which `structure.set_patterns`
+        // changes, and a `yield` is named by the output of the structure, with `arm`.
+        StatementKind::Binding { value: Rhs::Events(events), .. } => {
+            let timeout = events.arms.iter().position(|each| matches!(each.pattern, labcraft_graph::Pattern::Timeout { .. }));
+            match part {
+                Part::Source(_) => Err(source_wire("to")),
+                Part::Name(input) if input == "timeout" => timeout
+                    .map(|arm| End::Slot(loc.clone(), Slot::Duration(arm)))
+                    .ok_or_else(|| unknown("`timeout`: it has no `timeout` arm", Vec::new())),
+                _ => Err(unknown(
+                    "of that name: the duration of its `timeout` arm is `timeout`, a notifier `source.` and its name, and a `yield` is named by the output of the structure, with `arm`",
+                    timeout.map(|_| format!("{}.timeout", node_name.shown())).into_iter().collect(),
+                )),
+            }
         }
         StatementKind::Binding { value: Rhs::For(each), .. } => {
             // Its `until`, from 0.7.0, as that of a `loop`: by the `for` alone when it has one, or by `k.until`.
@@ -1343,8 +1366,9 @@ fn yield_end(edit: &Edit, function: &Function, node_name: &NodeName, part: &Part
         structures_giving(edit, function, &node_name.text)
             .into_iter()
             .filter(|(loc, _)| {
-                scope::statement(function, loc)
-                    .is_some_and(|statement| matches!(statement.kind, StatementKind::Binding { value: Rhs::Match(_) | Rhs::Handle(_), .. }))
+                scope::statement(function, loc).is_some_and(|statement| {
+                    matches!(statement.kind, StatementKind::Binding { value: Rhs::Match(_) | Rhs::Handle(_) | Rhs::Events(_), .. })
+                })
             })
             .collect()
     };
@@ -1356,16 +1380,16 @@ fn yield_end(edit: &Edit, function: &Function, node_name: &NodeName, part: &Part
         }
     };
     let statement = scope::statement(function, &loc).ok_or_else(|| EditError::internal("a node that went"))?;
-    let StatementKind::Binding { value: Rhs::Match(branching) | Rhs::Handle(branching), .. } = &statement.kind else {
-        return Err(EditError::invalid("arm", format!("`{}` is not a `match` nor a `handle`: it has no arm", node_name.shown())));
+    let StatementKind::Binding { value: armed @ (Rhs::Match(_) | Rhs::Handle(_) | Rhs::Events(_)), .. } = &statement.kind else {
+        return Err(EditError::invalid("arm", format!("`{}` is not a `match`, a `handle` nor an `events`: it has no arm", node_name.shown())));
     };
-    let Some(rank) = crate::frame::arm_index(edit, &branching.arms, arm) else {
+    let Some(rank) = crate::frame::arm_index(edit, armed.arms(), arm) else {
         return Err(EditError::new("edit.unknown", format!("`{}` has no arm `{}`", node_name.shown(), crate::cut(arm)))
             .of("arm")
-            .expecting(crate::frame::arm_names(edit, &branching.arms)));
+            .expecting(crate::frame::arm_names(edit, armed.arms())));
     };
-    let gives = branching.arms.get(rank).is_some_and(|found| found.yields.values.len() > index);
-    if wiring && branching.gives_nothing() {
+    let gives = armed.arms().get(rank).is_some_and(|found| found.yields.values.len() > index);
+    if wiring && armed.gives_nothing() {
         return Ok(End::NewYield { loc, arm: rank });
     }
     if !gives {
@@ -1484,7 +1508,7 @@ fn call_end(
                 .expecting(inputs.iter().map(|input| format!("{}.{input}", edit_node_text(edit, call))).collect()));
         }
         Part::Variadic(name, _) => inputs.iter().position(|input| input == name),
-        Part::Index(_) | Part::Next(_) => None,
+        Part::Index(_) | Part::Next(_) | Part::Source(_) => None,
     };
     let Some(param) = param else { return Err(unknown("of that name", inputs)) };
     let input = callable.inputs.get(param).ok_or_else(|| EditError::internal("a parameter past the signature"))?;

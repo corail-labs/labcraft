@@ -1,5 +1,5 @@
-//! `structure.surround` (commands.md 9.6): nodes of one frame put in a new `match`, `handle`, `for` or `loop`, or an empty
-//! one made where it is asked for. Nothing moves on the screen: the nodes keep their places, counted in the new frame,
+//! `structure.surround` (commands.md 9.6): nodes of one frame put in a new `match`, `handle`, `for`, `loop` or (0.7.0)
+//! `events`, or an empty one made where it is asked for. Nothing moves on the screen: the nodes keep their places, counted in the new frame,
 //! and the structure is placed so that its frame starts where they were. A value that crosses the frame is passed in, or
 //! becomes an output that keeps its name, and the value inside takes a suffix (N-14).
 
@@ -171,6 +171,16 @@ pub(crate) fn surround(
             }
         }
     }
+    let event = given.arm.filter(|_| given.kind == StructureKind::Events).map(|text| event_of(edit, &function, text, &frame)).transpose()?;
+    // The value of the event would take the place of a value that the nodes read or make (R-3): they would read it.
+    if let Some(name) = event.iter().flat_map(|event| &event.binds).find(|name| read_inside.contains(name) || held_values.contains(name)) {
+        let name = edit.text(*name);
+        return Err(EditError::new(
+            "name.taken",
+            format!("`{name}` is read by the nodes surrounded: the value of the event takes another name, or they would read it"),
+        )
+        .of("arm"));
+    }
     let is_output_of_function = |name: Name| frame.is_empty() && function.signature.outputs.iter().any(|output| output.name == name);
     let values = scope::values(&function);
     let mut outputs: Vec<Output> = Vec::new();
@@ -285,7 +295,7 @@ pub(crate) fn surround(
     // The head, read from its text, then the nodes put in it.
     let selector_value = given.selector.map(|text| visible(edit, &function, text, &frame, "selector")).transpose()?;
     let over = given.over.map(|text| over_of(edit, &function, text, &frame)).transpose()?;
-    // A selector or a range that the nodes surrounded make: the structure would read its own output.
+    // A selector, a range or what a source reads that the nodes surrounded make: the structure would read its own output.
     let made_inside = |name: Name| {
         values.iter().any(|value| {
             value.name == name && scope::sees(&function, value, &frame) && matches!(&value.bound, Bound::Line(loc, _) if in_selection(loc))
@@ -295,6 +305,7 @@ pub(crate) fn surround(
         .iter()
         .map(|value| (value.name, "selector"))
         .chain(over.iter().flat_map(|over| over.names.iter().map(|name| (*name, "over"))))
+        .chain(event.iter().flat_map(|event| event.reads.iter().map(|name| (*name, "arm"))))
         .collect();
     if let Some((name, parameter)) = read_names.iter().find(|(name, _)| made_inside(*name)) {
         return Err(EditError::new(
@@ -345,7 +356,7 @@ pub(crate) fn surround(
     }
     // A structure that reads what its own nodes make would close a cycle (spec 5.2).
     let function_now = edit.body_function()?.clone();
-    for name in selector_value.iter().map(|value| value.name).chain(over.iter().flat_map(|over| over.names.iter().copied())) {
+    for (name, parameter) in read_names.iter().copied() {
         let made_by = scope::values(&function_now).into_iter().find_map(|value| match value.bound {
             Bound::Line(loc, _) if value.name == name && loc.body == frame && loc != structure_loc => Some(loc),
             _ => None,
@@ -357,7 +368,7 @@ pub(crate) fn surround(
                 "wire.cycle",
                 format!("`{}` depends on what the nodes surrounded make: the structure would read its own output", edit.text(name)),
             )
-            .of(if selector_value.is_some() { "selector" } else { "over" }));
+            .of(parameter));
         }
     }
     // Nodes not next to each other: a value read inside can itself read what the structure gives.
@@ -497,6 +508,21 @@ fn check_params(given: &Given) -> Result<(), EditError> {
                 return Err(EditError::invalid("over", "a `loop` goes over nothing: `over` is for a `for`"));
             }
         }
+        StructureKind::Events => {
+            if given.selector.is_some() {
+                return Err(EditError::invalid("selector", "an `events` has no selector: each arm names its source (spec 6.5)"));
+            }
+            if given.over.is_some() {
+                return Err(EditError::invalid("over", "an `events` goes over nothing: `over` is for a `for`"));
+            }
+            // A source is a pattern, which no command writes as a hole (spec 5.1).
+            if given.arm.is_none() {
+                return Err(EditError::invalid(
+                    "arm",
+                    "an `events` needs `arm`, the source of its first arm as the text writes it: `stop`, `voltage(x)`, `timeout 1 s`, `timeout ?`",
+                ));
+            }
+        }
     }
     if given.arm.is_some() && matches!(given.kind, StructureKind::For | StructureKind::Loop) {
         return Err(EditError::invalid("arm", format!("a `{kind}` has one body and no arm")));
@@ -510,6 +536,9 @@ fn empty(edit: &mut Edit, judge: &dyn Judge, within: &Within, given: &Given, edi
     let function = edit.body_function()?.clone();
     let selector_value = given.selector.map(|text| visible(edit, &function, text, &frame, "selector")).transpose()?;
     let over = given.over.map(|text| over_of(edit, &function, text, &frame)).transpose()?;
+    if let Some(text) = given.arm.filter(|_| given.kind == StructureKind::Events) {
+        event_of(edit, &function, text, &frame)?;
+    }
     let type_of = |value: &Value| type_of(edit, judge, value);
     let chosen = taken(edit);
     let selector_type = selector_value.as_ref().map(&type_of);
@@ -629,6 +658,28 @@ pub(crate) fn element_base(edit: &Edit, over: &Over, found: Option<&ValueType>) 
     })
 }
 
+/// What the source of the arm of a new `events` reads and binds (spec 6.5, R-23).
+struct Event {
+    /// The duration of its `timeout`, a value that the frame sees, or the name of its source, an element or a notifier.
+    reads: Vec<Name>,
+    /// The value of the event, `x` in `voltage(x)`.
+    binds: Vec<Name>,
+}
+
+fn event_of(edit: &mut Edit, function: &labcraft_graph::Function, text: &str, frame: &[scope::Step]) -> Result<Event, EditError> {
+    let arm = crate::parts::read_arm(edit, crate::parts::Armed::Events, text, "arm")?;
+    let binds = arm.pattern.bindings().iter().map(|binding| binding.name).collect();
+    let reads = match &arm.pattern {
+        labcraft_graph::Pattern::Timeout { duration: Operand::Path(path), .. } => {
+            let name = edit.text(path.first).to_owned();
+            vec![visible(edit, function, &name, frame, "arm")?.name]
+        }
+        labcraft_graph::Pattern::Source { source, .. } => vec![source.first],
+        _ => Vec::new(),
+    };
+    Ok(Event { reads, binds })
+}
+
 /// The structure with its head and its arms, empty, read from its text (`_ = match x { … }`): what the grammar reads is
 /// what the command writes.
 fn head(
@@ -706,6 +757,13 @@ fn head(
             format!("_ = for {element} in {} {{\n}}\n", over.text)
         }
         StructureKind::Loop => "_ = loop {\n    until ?\n}\n".to_owned(),
+        // Its first arm, the source `arm` read as the parser reads it; the value it binds is a name of its own.
+        StructureKind::Events => {
+            let Some(source) = given.arm else { return Err(EditError::internal("an `events` without `arm`")) };
+            let arm = crate::parts::read_arm(edit, crate::parts::Armed::Events, source, "arm")?;
+            let written = labcraft_format::write_pattern(&arm.pattern, &edit.names, usize::MAX);
+            format!("_ = events {{\n    {written} => {{\n    }}\n}}\n")
+        }
     };
     let wrapped = format!("labcraft 1\n\nfn f() -> () {{\n{text}}}\n");
     let limits = edit.limits().clone();
@@ -724,6 +782,10 @@ fn head(
 
 /// The arm that takes the nodes: `arm` by its patterns, or the first.
 fn arm_of(edit: &Edit, structure: &Statement, given: &Given) -> Result<usize, EditError> {
+    // An `events` has one arm, whose source `arm` is.
+    if given.kind == StructureKind::Events {
+        return Ok(0);
+    }
     let Some(text) = given.arm else { return Ok(0) };
     let StatementKind::Binding { value: Rhs::Match(branching) | Rhs::Handle(branching), .. } = &structure.kind else {
         return Err(EditError::invalid("arm", "a loop has one body and no arm"));
@@ -749,12 +811,11 @@ fn fill(
     let path = |edit: &mut Edit, name: Name| Operand::Path(Path { id: edit.id(), first: name, rest: Box::new([]) });
     let mut targets: Vec<Target> = Vec::new();
     match &mut structure.kind {
-        StatementKind::Binding { value: Rhs::Match(branching) | Rhs::Handle(branching), .. } => {
+        StatementKind::Binding { value: armed @ (Rhs::Match(_) | Rhs::Handle(_) | Rhs::Events(_)), .. } => {
             for output in outputs {
                 targets.push(Target::Name(edit.id(), output.name));
             }
-            let arms = branching.arms.len();
-            for rank in 0..arms {
+            for (rank, each) in armed.arms_mut().iter_mut().enumerate() {
                 let mut values = Vec::with_capacity(outputs.len());
                 for output in outputs {
                     let value = if rank == arm {
@@ -766,11 +827,9 @@ fn fill(
                     };
                     values.push(value);
                 }
-                if let Some(each) = branching.arms.get_mut(rank) {
-                    each.yields.values = values;
-                }
+                each.yields.values = values;
             }
-            let Some(each) = branching.arms.get_mut(arm) else { return Err(EditError::internal("an arm that went")) };
+            let Some(each) = armed.arms_mut().get_mut(arm) else { return Err(EditError::internal("an arm that went")) };
             each.body.statements = statements;
         }
         StatementKind::Binding { value: Rhs::For(_) | Rhs::Loop(_), .. } => {

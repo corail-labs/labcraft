@@ -518,13 +518,14 @@ pub enum Through {
     Each(Vec<Passage>),
 }
 
-/// The four structures of spec 6.
+/// The structures of spec 6: `events` from 0.7.0 (6.5).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StructureKind {
     Match,
     Handle,
     For,
     Loop,
+    Events,
 }
 
 impl StructureKind {
@@ -534,6 +535,7 @@ impl StructureKind {
             "handle" => Some(StructureKind::Handle),
             "for" => Some(StructureKind::For),
             "loop" => Some(StructureKind::Loop),
+            "events" => Some(StructureKind::Events),
             _ => None,
         }
     }
@@ -544,6 +546,7 @@ impl StructureKind {
             StructureKind::Handle => "handle",
             StructureKind::For => "for",
             StructureKind::Loop => "loop",
+            StructureKind::Events => "events",
         }
     }
 }
@@ -984,7 +987,7 @@ pub fn apply(files: &Files, op: &Op, judge: &dyn Judge, limits: &Limits) -> Resu
             surround::surround(&mut edit, judge, nodes, within, &given, &mut edited)?;
         }
         Op::StructureAddArm { structure, patterns, .. } => parts::add_arm(&mut edit, structure, patterns, &mut edited)?,
-        Op::StructureSetPatterns { structure, arm, patterns, .. } => parts::set_patterns(&mut edit, structure, arm, patterns, &mut edited)?,
+        Op::StructureSetPatterns { structure, arm, patterns, .. } => parts::set_patterns(&mut edit, judge, structure, arm, patterns, &mut edited)?,
         Op::StructureAddCarry { structure, name, initial, ty, .. } => {
             parts::add_carry(&mut edit, judge, structure, name, initial.as_deref(), ty.as_deref(), &mut edited)?;
         }
