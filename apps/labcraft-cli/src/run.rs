@@ -146,6 +146,7 @@ pub fn run(options: &RunOptions) -> Result<ExitCode, String> {
             TraceTo::File(path) => Some(outside(path, current)),
             _ => None,
         },
+        replay: options.replay.as_deref().map(|path| outside(path, current)),
     };
     let mut report = match session.start_run(&params_of(options), line) {
         Ok(report) => report,

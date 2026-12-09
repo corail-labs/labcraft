@@ -21,7 +21,7 @@ mod stale;
 pub mod value;
 mod write;
 
-pub use read::{ArmOf, Expected, ExpectedNode, ExpectedWire, HeaderProblem, Limit, ReadLimits, Reader, Stop, Trace, TraceHeader};
-pub use stale::{sha256_hex, stale, stale_hashed};
+pub use read::{ArmOf, ElementSet, Expected, ExpectedNode, ExpectedWire, HeaderProblem, Limit, ReadLimits, Reader, Stop, Trace, TraceHeader};
+pub use stale::{changed_by_content, sha256_hex, stale, stale_hashed};
 pub use value::{ErrorValue, Origin, Place, ValueWriter, WriteValue, Written, write_value};
 pub use write::{Caller, Event, Header, Heard, Input, SCHEMA, TraceWriter, WriteLimits};

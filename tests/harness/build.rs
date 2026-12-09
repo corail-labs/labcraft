@@ -66,8 +66,8 @@ fn main() {
         writeln!(out, "];").unwrap();
     }
 
-    // The corpus of runs (`tests/acceptance/runs/`): each case its `run.json` and `expected.json`, its own programs and
-    // simulation files if it has some, and the simulation files shipped with `visa`, which most cases name.
+    // The corpus of runs (`tests/acceptance/runs/`): each case its `run.json` and `expected.json`, its own programs,
+    // simulation files and traces if it has some, and the simulation files shipped with `visa`, which most cases name.
     let sims = root.join("libs/visa/sim");
     let mut shipped = Vec::new();
     walk_with(&sims, &mut shipped, "toml");
@@ -82,6 +82,8 @@ fn main() {
         let mut files = Vec::new();
         walk(&case, &mut files);
         walk_with(&case, &mut files, "toml");
+        // The trace that a case replays (`replay` of `run.start`, cli.md 6.4).
+        walk_with(&case, &mut files, "jsonl");
         let name = case.file_name().unwrap().to_str().unwrap();
         let (run, expected) = (case.join("run.json"), case.join("expected.json"));
         writeln!(

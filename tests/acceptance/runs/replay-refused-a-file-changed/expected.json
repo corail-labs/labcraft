@@ -1,0 +1,24 @@
+{
+  "how": "The first line of the trace gives `follow.lcf` the SHA-256 eb1feef3…0df, and `sha256sum` gives 87ff7723…7aba for the `follow.lcf` of the case, the only file the run reads (no library call, no manifest: commands.md 8, the first line). The files are compared by their contents: no file the run reads has the SHA-256 that the trace names, and the file it reads has none there, so a file has changed since and the trace cannot be replayed, `LC8114`, at the trace, with that file (cli.md 6.4, `--replay TRACE`, and 6.6; commands.md 6.4 and 9.10). Nothing else is wrong with the trace: its function is `follow`, it ends with `end`, and holds no `truncated` and no cut value; so one `LC8114`. A trace that cannot be replayed refuses the run before any node runs (commands.md 9.10; cli.md 6.1, point 2; commands.md 7, `status` and `outputs`): no outputs, the clock at 0, nothing opened. The run diagnostic joins those of `check` and counts in its summary (cli.md 6.1); the program itself checks clean (`next quit = done` does not depend on its carry, so no `LC4107`, spec 6.3; no `err` output, no `ui.get`; cli.md 5), so `LC8114` is the only diagnostic.",
+  "status": "refused",
+  "outputs": [],
+  "clock": {
+    "simulated_ms": 0.0
+  },
+  "resources": {
+    "opened": 0,
+    "open": [],
+    "leaked": []
+  },
+  "check": {
+    "summary": {
+      "errors": 1
+    },
+    "diagnostics": [
+      {
+        "code": "LC8114",
+        "severity": "error"
+      }
+    ]
+  }
+}

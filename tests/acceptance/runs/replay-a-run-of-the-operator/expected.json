@@ -1,0 +1,69 @@
+{
+  "how": "`replay` takes the settings of the trace (cli.md 6.4, `--replay TRACE`; commands.md 6.4 and 9.10): it reads as `labcraft-trace/1`, its function is `follow`, the one file it names, `follow.lcf`, has the SHA-256 that `sha256sum` gives for the file of the case (87ff7723…7aba), and the run reads no other file (no library call, no manifest: commands.md 8, the first line), it ends with `end` and has no `truncated` and no cut value, so no `LC8114` (cli.md 6.6). Its settings are the `set` events of frame 0 that came from outside, `by` `set` or `run.set_element`, each as a `--set` of its time rounded to the nanosecond: `note` = \"bench A\" at 0 ms, `level` = 1.5 at 12.5 ms, `level` = -2.0 at 20.000001 ms (20,000,001 ns), `stop` = true at 40.25 ms; the `ui.set` of 9.0 at 31 ms is left out. The trace was made in real time, but `run.json` gives no `mode`, so the run is deterministic (commands.md 6.4) and the settings are dated on the simulated clock. The `set` of `run.json`, `level` = 3.0 at 12.5 ms, applies after the setting of the trace of the same time (cli.md 6.4; commands.md 6.4). `level` is an `f64` by its `default: 0.0`, `note` a `string`, `stop` a `latched` button (spec 10, rules 2 and 3, `mode:`). Each setting of `level` is one event, and a press of `stop` one; `note` is no source of the `events` (spec 6.5, What is an event). The `events` keeps its events from the start of the call, the two of 12.5 ms in the order of their settings (spec 6.5, The queue of a structure), and in deterministic mode wakes at the time of the event (spec 6.5; cli.md 6.2, at one time, settings before nodes). Iteration 0 waits from 0 ms and takes 1.5 at 12.5 ms; iteration 1 takes 3.0, already kept, at 12.5 ms; iteration 2 waits and takes -2.0 at 20.000001 ms; iteration 3 waits and takes the press of `stop` at 40.25 ms, yielding (true, 0.0), and `until done` ends the loop (spec 6.3). The outputs of the loop are the carry `quit`, bound to `_`, then `collect x`, which keeps every iteration (spec 6.2, 6.3): `seen` is [1.5, 3.0, -2.0, 0.0], and the run ends `ok` at 40.25 ms; nothing opens a resource. `panel` lists the five settings in the order applied, each `by` `set`, since a setting of the trace is taken as a `--set` (cli.md 6.4; commands.md 7, `panel`), all applied: the last at 40.25 ms applies before the nodes of that time. The check finds nothing: `next quit = done` does not depend on its carry (no `LC4107`, spec 6.3), no `err` output, no `ui.get` (cli.md 5).",
+  "status": "ok",
+  "mode": "deterministic",
+  "outputs": [
+    {
+      "name": "seen",
+      "type": "[f64]",
+      "value": [
+        1.5,
+        3.0,
+        -2.0,
+        0.0
+      ]
+    }
+  ],
+  "clock": {
+    "simulated_ms": 40.25
+  },
+  "resources": {
+    "opened": 0,
+    "open": [],
+    "leaked": []
+  },
+  "panel": [
+    {
+      "element": "note",
+      "value": "bench A",
+      "at_ms": 0.0,
+      "by": "set",
+      "applied": true
+    },
+    {
+      "element": "level",
+      "value": 1.5,
+      "at_ms": 12.5,
+      "by": "set",
+      "applied": true
+    },
+    {
+      "element": "level",
+      "value": 3.0,
+      "at_ms": 12.5,
+      "by": "set",
+      "applied": true
+    },
+    {
+      "element": "level",
+      "value": -2.0,
+      "at_ms": 20.000001,
+      "by": "set",
+      "applied": true
+    },
+    {
+      "element": "stop",
+      "value": true,
+      "at_ms": 40.25,
+      "by": "set",
+      "applied": true
+    }
+  ],
+  "check": {
+    "summary": {
+      "errors": 0,
+      "warnings": 0
+    },
+    "diagnostics": []
+  }
+}

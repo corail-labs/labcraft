@@ -1393,5 +1393,83 @@ fn unknown_panel_settings_are_said_up_to_max_report_then_counted() {
     assert_eq!(cli_report["check"]["summary"]["truncated"], true, "{cli_report}");
 }
 
+/// `replay` of `run.start` (commands.md 9.10): a path of the project, which a path outside it is not; a trace that does
+/// not exist is a problem of the run at the trace (`LC0001`), as a simulation file is; one of the program's settings
+/// alone (`ui.set`) gives the run no setting; and `--replay` takes a file of the command line, anywhere.
+#[test]
+fn replay_takes_a_trace_of_the_project_or_of_the_command_line() {
+    let memory = project();
+    let mut session = session(&memory);
+    let error = session.execute("run.start", &json!({ "function": "watch", "replay": "../t.jsonl" })).unwrap_err();
+    assert_eq!((error.code, error.parameter.as_deref()), ("path.outside_project", Some("replay")));
+    let missing = ok(&mut session, "run.start", json!({ "function": "watch", "replay": "none.jsonl", "trace": "none" }));
+    assert_eq!(codes(&missing), ["LC0001"]);
+    assert_eq!(missing["check"]["diagnostics"][0]["file"], "none.jsonl", "{missing}");
+    // By hand: the first line names `watch.lcf` with the SHA-256 of its text; the program set the switch, nobody else did.
+    let sha = labcraft_trace::sha256_hex(WATCH.as_bytes());
+    let trace = format!(
+        "{{\"schema\":\"labcraft-trace/1\",\"run\":\"r1\",\"function\":\"watch\",\"mode\":\"deterministic\",\"files\":[{{\"file\":\"watch.lcf\",\"sha256\":\"{sha}\"}}]}}
+         {{\"seq\":1,\"t_ms\":0.0,\"event\":\"call\",\"frame\":0,\"function\":\"watch\",\"in\":[],\"types\":{{}}}}
+         {{\"seq\":2,\"t_ms\":0.0,\"event\":\"set\",\"frame\":0,\"element\":\"stop_switch\",\"value\":true,\"by\":\"ui.set\"}}
+         {{\"seq\":3,\"t_ms\":0.0,\"event\":\"end\",\"status\":\"ok\"}}
+"
+    );
+    memory.put("/p/watch.trace.jsonl", trace.as_str());
+    let report = ok(&mut session, "run.start", json!({ "function": "watch", "replay": "watch.trace.jsonl", "trace": "none" }));
+    assert_eq!((&report["status"], &report["outputs"][0]["value"]), (&json!("ok"), &json!(false)), "{report}");
+    assert!(report.get("panel").is_none(), "{report}");
+    memory.put("/elsewhere/w.jsonl", trace.replace("\"ui.set\"", "\"set\"").as_str());
+    let line = crate::runs::CommandLine { replay: outside("/elsewhere/w.jsonl", "../elsewhere/w.jsonl"), ..Default::default() };
+    let replayed = session.start_run(&json!({ "function": "watch", "trace": "none" }), line).unwrap_or_else(|error| panic!("{}", error.to_json()));
+    assert_eq!((&replayed["status"], &replayed["outputs"][0]["value"]), (&json!("ok"), &json!(true)), "{replayed}");
+    assert_eq!(replayed["panel"][0]["by"], "set", "{replayed}");
+    // A setting of the trace that the program refuses is said at the trace, which holds it.
+    memory.put("/p/unknown.trace.jsonl", trace.replace("\"stop_switch\"", "\"nothing\"").replace("\"ui.set\"", "\"set\"").as_str());
+    let unknown = ok(&mut session, "run.start", json!({ "function": "watch", "replay": "unknown.trace.jsonl", "trace": "none" }));
+    assert_eq!(codes(&unknown), ["LC8108"], "{unknown}");
+    assert_eq!(unknown["check"]["diagnostics"][0]["file"], "unknown.trace.jsonl", "{unknown}");
+}
+
+/// The values a trace sets are held before the run starts: together they are bounded by `--max-file-size` (`LC8114`).
+#[test]
+fn the_values_a_trace_sets_are_bounded_by_the_size_of_a_file() {
+    let memory = project();
+    let bound = 4096;
+    let config = Config {
+        root: PathBuf::from("/p"),
+        lib_paths: Vec::new(),
+        limits: {
+            let mut limits = Limits::default();
+            limits.max_file_size = u64::try_from(bound).unwrap();
+            limits
+        },
+        shipped: Shipped::default(),
+        natives: Vec::new(),
+        clock: Arc::new(Still),
+        process: 7,
+    };
+    let mut session = Session::new(Arc::clone(&memory) as Arc<dyn Workspace>, config, false).unwrap();
+    let sha = labcraft_trace::sha256_hex(WATCH.as_bytes());
+    // A string of n letters is n + 2 bytes: `bound - 2` letters fill the bound, one more passes it.
+    let trace = |letters: usize| {
+        let value = format!("\"{}\"", "a".repeat(letters));
+        format!(
+            "{{\"schema\":\"labcraft-trace/1\",\"run\":\"r1\",\"function\":\"watch\",\"mode\":\"deterministic\",\"files\":[{{\"file\":\"watch.lcf\",\"sha256\":\"{sha}\"}}]}}
+             {{\"seq\":1,\"t_ms\":0.0,\"event\":\"call\",\"frame\":0,\"function\":\"watch\",\"in\":[],\"types\":{{}}}}
+             {{\"seq\":2,\"t_ms\":0.0,\"event\":\"set\",\"frame\":0,\"element\":\"stop_switch\",\"value\":{value},\"by\":\"set\"}}
+             {{\"seq\":3,\"t_ms\":0.0,\"event\":\"end\",\"status\":\"ok\"}}
+"
+        )
+    };
+    memory.put("/p/past.trace.jsonl", trace(bound - 1).as_str());
+    let past = ok(&mut session, "run.start", json!({ "function": "watch", "replay": "past.trace.jsonl", "trace": "none" }));
+    assert_eq!(codes(&past), ["LC8114"], "{past}");
+    // Within the bound, the value goes on to the element, a switch, which refuses a string.
+    memory.put("/p/within.trace.jsonl", trace(bound - 2).as_str());
+    let within = ok(&mut session, "run.start", json!({ "function": "watch", "replay": "within.trace.jsonl", "trace": "none" }));
+    let within = codes(&within);
+    assert!(!within.is_empty() && !within.iter().any(|code| code == "LC8114"), "{within:?}");
+}
+
 mod from_panel;
 mod panel;

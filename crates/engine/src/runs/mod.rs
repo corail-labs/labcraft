@@ -15,6 +15,7 @@ mod json_text;
 mod parts;
 mod prepare;
 mod read;
+mod replay;
 mod task;
 
 pub(crate) use task::{LABCRAFT_GITIGNORE, hold, in_place, labcraft_folder, lock_of, trace_path};

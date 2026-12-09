@@ -391,6 +391,8 @@ pub struct RunOptions {
     pub function: String,
     pub sim: Option<PathBuf>,
     pub args_file: Option<PathBuf>,
+    /// `--replay TRACE` (0.7.0).
+    pub replay: Option<PathBuf>,
     /// `--arg NAME=VALUE`, in the order given.
     pub args: Vec<(String, String)>,
     /// `--set ELEMENT=VALUE@TIME`: the element, the value, the time, as written.
@@ -410,8 +412,9 @@ pub struct RunOptions {
 }
 
 /// The options of `run` that take one value, which it refuses twice (`docs/cli.md`, 6.2).
-const RUN_ONCE: [&str; 14] = [
+const RUN_ONCE: [&str; 15] = [
     "--sim",
+    "--replay",
     "--args",
     "--schedule-seed",
     "--timeout",
@@ -519,6 +522,7 @@ pub fn parse_run(args: &[OsString]) -> Result<RunOptions, String> {
         function: String::new(),
         sim: None,
         args_file: None,
+        replay: None,
         args: Vec::new(),
         set: Vec::new(),
         schedule_seed: None,
@@ -541,6 +545,7 @@ pub fn parse_run(args: &[OsString]) -> Result<RunOptions, String> {
             "--lib-path" => options.lib_paths.push(PathBuf::from(rest.next().ok_or("--lib-path needs a folder")?)),
             "--sim" => options.sim = Some(PathBuf::from(rest.next().ok_or("--sim needs a file")?)),
             "--args" => options.args_file = Some(PathBuf::from(rest.next().ok_or("--args needs a file")?)),
+            "--replay" => options.replay = Some(PathBuf::from(rest.next().ok_or("--replay needs a trace")?)),
             "--trace" => trace_file = Some(PathBuf::from(rest.next().ok_or("--trace needs a file")?)),
             "--arg" => {
                 let text = text_of(option, rest.next())?;
@@ -789,6 +794,8 @@ mod tests {
             "b.toml",
             "--args",
             "a.json",
+            "--replay",
+            "r.trace.jsonl",
             "--timeout",
             "30s",
             "--max-iterations",
@@ -814,6 +821,7 @@ mod tests {
         // The time is after the last `@`, so a value may hold one (cli.md 6.4).
         assert_eq!(options.set, [("note".to_owned(), "a@b".to_owned(), "500ms".to_owned())]);
         assert_eq!((options.sim, options.args_file), (Some(PathBuf::from("b.toml")), Some(PathBuf::from("a.json"))));
+        assert_eq!(options.replay, Some(PathBuf::from("r.trace.jsonl")));
         assert_eq!((options.timeout.as_deref(), options.max_real_time.as_deref()), (Some("30s"), Some("1 min")));
         assert_eq!((options.max_iterations, options.max_nodes), (Some(Limit::None), Some(Limit::Count(5))));
         assert_eq!((options.max_call_depth, options.max_memory, options.schedule_seed), (Some(4096), Some(1 << 20), Some(u64::MAX)));
@@ -860,6 +868,8 @@ mod tests {
             &["f", "g", "--trace", "p/x.lcf:s"],
             &["f", "g", "--unknown"],
             &["f", "g", "--sim"],
+            &["f", "g", "--replay"],
+            &["f", "g", "--replay", "a", "--replay", "b"],
         ];
         for args in cases {
             assert!(run(args).is_err(), "{args:?}");
