@@ -299,7 +299,7 @@ fn type_token(family: Family) -> Option<Token> {
         Base::Enum => Some("type.enum"),
         Base::Struct => Some("type.struct"),
         Base::Function => Some("type.function"),
-        Base::Session | Base::Error | Base::Order | Base::Unknown => None,
+        Base::Session | Base::Queue | Base::Notifier | Base::Error | Base::Order | Base::Unknown => None,
     }
 }
 
@@ -308,6 +308,7 @@ fn type_token(family: Family) -> Option<Token> {
 pub fn wire_token(family: Family) -> Token {
     match family.base {
         Base::Session => "wire.resource",
+        Base::Queue | Base::Notifier => "wire.channel",
         Base::Error => "wire.error",
         _ => type_token(family).unwrap_or("wire.data"),
     }
@@ -327,6 +328,8 @@ pub fn wire_style(family: Family, core: Token) -> crate::shape::WireStyle {
     let style = match family.base {
         Base::Struct => WireStyle { token, width: style::width_struct(), pattern: Pattern::Solid, core: Some(core), ticks, ground },
         Base::Session => WireStyle { token, width: style::width_session(), pattern: Pattern::Solid, core: None, ticks, ground },
+        Base::Queue => WireStyle { token, width: style::width_queue(), pattern: Pattern::Beads, core: Some(core), ticks, ground },
+        Base::Notifier => WireStyle { token, width: style::width_notifier(), pattern: Pattern::Dashed, core: None, ticks, ground },
         Base::Error => WireStyle { token, width: style::width_error(), pattern: Pattern::Chevrons, core: None, ticks, ground },
         Base::Order => WireStyle { token: "wire.order", width: style::width_order(), pattern: Pattern::Dotted, core: None, ticks: 0, ground },
         Base::Function => WireStyle { token, width: style::width_function(), pattern: Pattern::DashDot, core: None, ticks, ground },
@@ -352,6 +355,15 @@ pub fn terminal(family: Family, x: i64, y: i64, scale: i64, ignored: bool) -> Ve
             vec![Shape::Circle { x, y, radius: half, paint: Paint::both("node.fill", token, 150) }, Shape::Circle { x, y, radius: half / 2, paint }]
         }
         Base::Session => vec![Shape::Rect { x: x - half, y: y - half, width: 2 * half, height: 2 * half, radius: 0, paint }],
+        // Two bars across, `‖`, a third of its width each and a third between them.
+        Base::Queue => {
+            let bar = 2 * half / 3;
+            [x - half, x + half - bar]
+                .into_iter()
+                .map(|left| Shape::Rect { x: left, y: y - half, width: bar, height: 2 * half, radius: 0, paint })
+                .collect()
+        }
+        Base::Notifier => vec![Shape::Circle { x, y, radius: half, paint: Paint::both("node.fill", token, 150) }],
         Base::Error => {
             vec![Shape::Poly { points: vec![(x - half, y - half), (x + half, y), (x - half, y + half), (x - half / 3, y)], closed: true, paint }]
         }

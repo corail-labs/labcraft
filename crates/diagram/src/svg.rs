@@ -415,8 +415,8 @@ fn dash_array(dashes: &[i64]) -> String {
     dashes.iter().map(|&dash| decimal(i128::from(dash), 2)).collect::<Vec<_>>().join(" ")
 }
 
-/// A wire, as its family draws it (notation 4.1): a stroke, the core of a sheath, the ticks of an array, the chevrons of
-/// an error.
+/// A wire, as its family draws it (notation 4.1): a stroke, the core of a sheath or a pipe, the ticks of an array, the
+/// chevrons of an error, the beads of a queue.
 fn wire(points: &[(i64, i64)], style: &WireStyle, out: &mut String) {
     let data = rounded(points);
     let token = variable(style.token);
@@ -426,7 +426,7 @@ fn wire(points: &[(i64, i64)], style: &WireStyle, out: &mut String) {
     };
     let _ = writeln!(out, "<path d=\"{data}\" style=\"fill: none; stroke: var({token}); stroke-width: {}{dash}\"/>", n(style.width));
     if let Some(core) = style.core {
-        let _ = writeln!(out, "<path d=\"{data}\" style=\"fill: none; stroke: var({}); stroke-width: {}\"/>", variable(core), n(style.width - 240));
+        let _ = writeln!(out, "<path d=\"{data}\" style=\"fill: none; stroke: var({}); stroke-width: {}\"/>", variable(core), n(style.core_width()));
     }
     if style.ticks > 0 {
         // A tick is a dash across the whole width of the wire, 1 along, one per dimension, every 8: a rung of the wire's
@@ -438,6 +438,18 @@ fn wire(points: &[(i64, i64)], style: &WireStyle, out: &mut String) {
             "<path d=\"{data}\" style=\"fill: none; stroke: var({tick}); stroke-width: {}; stroke-dasharray: {dashes}\"/>",
             n(style.width)
         );
+    }
+    if style.pattern == Pattern::Beads {
+        // Each bead a circle of `BEAD`, as two arcs of one path.
+        let radius = crate::shape::BEAD / 2;
+        let (r, d) = (n(radius), n(crate::shape::BEAD));
+        let mut data = String::new();
+        for (x, y) in crate::shape::beads(points) {
+            let _ = write!(data, "M{} {} a{r} {r} 0 1 0 {d} 0 a{r} {r} 0 1 0 -{d} 0 ", n(x - radius), n(y));
+        }
+        if !data.is_empty() {
+            let _ = writeln!(out, "<path d=\"{}\" style=\"fill: var({}); stroke: none\"/>", data.trim_end(), variable(style.token));
+        }
     }
     if style.pattern == Pattern::Chevrons {
         let marks = chevrons(points);

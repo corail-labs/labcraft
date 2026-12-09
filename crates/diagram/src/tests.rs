@@ -3780,7 +3780,13 @@ fn each_family_has_its_token_in_the_mode_and_the_others_keep_theirs() {
             assert_eq!((crate::size::wire_token(of), crate::size::name_token(of)), ("wire.data", "ink.muted"));
         }
     }
-    for (base, token) in [(Base::Error, "wire.error"), (Base::Session, "wire.resource"), (Base::Order, "wire.order")] {
+    for (base, token) in [
+        (Base::Error, "wire.error"),
+        (Base::Session, "wire.resource"),
+        (Base::Order, "wire.order"),
+        (Base::Queue, "wire.channel"),
+        (Base::Notifier, "wire.channel"),
+    ] {
         let of = family(base, 0);
         assert_eq!(
             crate::size::by_type(true, || (crate::size::wire_style(of, "node.fill").token, crate::size::name_token(of))),
@@ -4317,4 +4323,127 @@ fn the_inputs_that_name_an_element_list_the_elements_that_fit() {
     assert_eq!(inputs, [("reads.stop", true, "halt", "bool", Some(&[true, true, false, true, true][..])), ("put.element", false, "count", "", None)]);
     let port = drawing.element_inputs[0].port.unwrap();
     assert_eq!(drawing.ports[port].name, "reads.stop");
+}
+
+/// A queue made and used by two loops, and a notifier: the program of the tests of the channels (notation 4.1).
+const CHANNELS: &str = "labcraft 1\n\nuse notifier\nuse queue\n\n/// Two channels.\nfn main(x: f64) -> (y: f64, z: f64, err: error) {\n    q, e1 = queue.new<f64>(capacity: 4)\n    e2 = queue.enqueue(q, x, err: e1)\n    y, e3 = queue.dequeue(q, err: e2)\n    err = queue.close(q, err: e3)\n    n = notifier.new(initial: x)\n    z = notifier.latest(n)\n}\n";
+
+/// The wires of `value` in a drawing: their styles.
+fn styles_of(drawing: &crate::Drawing, value: &str) -> Vec<crate::WireStyle> {
+    wire_of(drawing, value)
+        .shapes
+        .iter()
+        .filter_map(|shape| match shape {
+            Shape::Wire { style, .. } => Some(*style),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Notation 4.1 (Q1 and Q2 of the sheets of step 4a): a queue is a pipe of 5 with a core and beads, a notifier dashed
+/// and 1.5 wide, both in `wire.channel`, in the mode of color by type as well; an array of queues takes the ticks of an
+/// array and stays 5 wide.
+#[test]
+fn a_queue_is_a_pipe_with_beads_and_a_notifier_is_dashed() {
+    use crate::shape::Pattern;
+    let drawing = drawing_of(CHANNELS);
+    let queue = styles_of(&drawing, "q");
+    assert!(!queue.is_empty());
+    for style in &queue {
+        assert_eq!(
+            (style.token, style.width, style.pattern, style.core.is_some(), style.core_width()),
+            ("wire.channel", 500, Pattern::Beads, true, 300)
+        );
+    }
+    let notifier = styles_of(&drawing, "n");
+    assert!(!notifier.is_empty());
+    for style in &notifier {
+        assert_eq!((style.token, style.width, style.pattern, style.core), ("wire.channel", 150, Pattern::Dashed, None));
+        assert_eq!(style.pattern.dashes(), &[400, 200]);
+    }
+    let queues = Family { base: Base::Queue, dimensions: 1 };
+    let style = crate::size::by_type(true, || crate::size::wire_style(queues, "frame.fill.1"));
+    assert_eq!((style.token, style.width, style.ticks), ("wire.channel", 500, 1));
+}
+
+/// The beads of a queue, worked by hand: on a straight wire of 40 along x, every 8 from 4, none within `wire.radius`
+/// (6) of an end: 12, 20, 28 (4 is too near the start, 36 the end). Around a corner at 20, none within 6 of it either:
+/// 12 before it, then from 6 past it, as the chevrons of an error start again, every 8 while 6 before the end: 6, 14.
+#[test]
+fn the_beads_of_a_queue_keep_clear_of_its_ends_and_bends() {
+    assert_eq!(crate::beads(&[(0, 0), (4000, 0)]), [(1200, 0), (2000, 0), (2800, 0)]);
+    assert_eq!(crate::beads(&[(0, 0), (2000, 0), (2000, 2000)]), [(1200, 0), (2000, 600), (2000, 1400)]);
+}
+
+/// A queue terminal is two bars across, `‖`, of a third of its 6 each: 2 wide, 6 high, at −3 and 1; a notifier a hollow
+/// circle of radius 3 (notation 4.1).
+#[test]
+fn the_terminals_of_a_channel() {
+    let half = 300;
+    let bars = crate::size::terminal(Family { base: Base::Queue, dimensions: 0 }, 0, 0, 100, false);
+    let rects: Vec<(i64, i64, i64, i64)> = bars
+        .iter()
+        .filter_map(|shape| match shape {
+            Shape::Rect { x, y, width, height, .. } => Some((*x, *y, *width, *height)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(rects, [(-300, -300, 200, 600), (100, -300, 200, 600)]);
+    let ring = crate::size::terminal(Family { base: Base::Notifier, dimensions: 0 }, 0, 0, 100, false);
+    assert!(
+        matches!(ring.as_slice(), [Shape::Circle { radius, paint, .. }] if *radius == half && paint.fill == Some(crate::Colour::Token("node.fill"))),
+        "{ring:?}"
+    );
+}
+
+/// The type argument of `queue.new` is written on its block, as the unit of `with_unit` is (spec A.5); `notifier.new`
+/// without one shows its icon. Their blocks are those of their files, in the teal of a channel.
+#[test]
+fn the_type_of_a_new_queue_is_written_on_its_block() {
+    let drawing = drawing_of(CHANNELS);
+    let texts = |node: &str| -> Vec<String> {
+        let group = drawing.groups.iter().find(|group| group.node == node).unwrap();
+        group
+            .shapes
+            .iter()
+            .filter_map(|shape| match shape {
+                Shape::Text { runs, .. } => Some(runs.iter().map(|run| run.text.as_str()).collect::<String>()),
+                _ => None,
+            })
+            .collect()
+    };
+    assert!(texts("q").iter().any(|text| text == "f64"), "{:?}", texts("q"));
+    let icons = |node: &str| {
+        drawing.groups.iter().find(|group| group.node == node).unwrap().shapes.iter().filter(|shape| matches!(shape, Shape::Icon { .. })).count()
+    };
+    assert_eq!((icons("q"), icons("n"), icons("y")), (0, 1, 1));
+    let teal = drawing
+        .groups
+        .iter()
+        .find(|group| group.node == "y")
+        .unwrap()
+        .shapes
+        .iter()
+        .any(|shape| matches!(shape, Shape::Rect { paint, .. } if paint.fill == Some(crate::Colour::Written(0x0B_6B57, 0x0B_6B57))));
+    assert!(teal);
+}
+
+/// The SVG draws the beads in the paint of the wire, and the setting of the channels' colour changes the value of
+/// `wire.channel` in the style of the drawing, never the tokens of its shapes (commands.md 9.10).
+#[test]
+fn the_beads_are_drawn_and_the_channel_colour_is_the_users() {
+    let (checked, names) = checked(&[("main.lcf", CHANNELS)]);
+    let draw_in = |view: &ViewState| {
+        let Drawn::Drawing(drawing) = draw(&checked, index_of(&checked, "main.lcf"), &names, view, &DiagramLimits::default()) else { panic!() };
+        drawing
+    };
+    let plain = draw_in(&ViewState::default());
+    let text = svg(&plain, crate::Theme::Light);
+    assert!(text.contains("style=\"fill: var(--wire-channel); stroke: none\""), "{text}");
+    assert!(text.contains("--wire-channel: #0B6B57;"), "{text}");
+    // A dark red that holds 4.5:1 on every light ground, so it is kept as written there.
+    let red = labcraft_graph::Rgb::parse("#8B1A1A").unwrap();
+    let mine = draw_in(&ViewState { appearance: crate::Appearance { channel_color: Some(red), ..Default::default() }, ..ViewState::default() });
+    assert_eq!(crate::style::scope(&mine.style, || crate::style::color("wire.channel", false)), Some(0x8B_1A1A));
+    assert_eq!(mine.groups, plain.groups);
 }

@@ -1,0 +1,21 @@
+labcraft 1
+
+/// A notifier that holds `initial` until a value is sent.
+/// The block of a primitive of `notifier` (appendix A.5): this file gives its terminals and its icon; its signature
+/// is that of appendix A.5, which this one follows as far as the grammar writes it.
+extern rust(crate: "labcraft-runtime", function: "notifier.new")
+fn new<T>(initial: T) -> (notifier: notifier<T>)
+
+terminals {
+    top 4
+    left 4
+    fill "#0B6B57"
+    stroke "#0B6B57"
+}
+
+icon 32 {
+    path "M7.88 5.08a1.12 1.12 0 1 1 2.24 0a3.92 3.92 0 0 1 2.24 3.36v1.68a2.24 2.24 0 0 0 1.12 1.68h-8.96a2.24 2.24 0 0 0 1.12 -1.68v-1.68a3.92 3.92 0 0 1 2.24 -3.36" width 1.556
+    path "M7.32 11.8v0.56a1.68 1.68 0 0 0 3.36 0v-0.56" width 1.556
+    path "M22 16.828l0 10.343" width 1.556
+    path "M16.828 22l10.343 0" width 1.556
+}

@@ -7,7 +7,7 @@ use labcraft_graph::Rgb as Written;
 
 use crate::shape::{Colour, Token};
 use crate::style::{self, Rgb};
-use crate::theme::{contrast, linear};
+use crate::theme::{GROUNDS, contrast, linear};
 
 /// The two inks, the same in both themes (notation 8): their tokens.
 pub const INK_LIGHT: Token = "ink.light";
@@ -98,8 +98,13 @@ pub fn band(color: Rgb) -> Rgb {
     if holds(color) {
         return color;
     }
+    moved(color, oklab(color).0 >= 0.5, holds)
+}
+
+/// `color`, its lightness (OKLCH) moved up or down by steps of 0.01, its chroma and hue kept, each channel rounded and
+/// held within 0 to 255, to the first that `holds`; white or black past the end.
+fn moved(color: Rgb, up: bool, holds: impl Fn(Rgb) -> bool) -> Rgb {
     let (lightness, a, b) = oklab(color);
-    let up = lightness >= 0.5;
     let mut step = 1;
     loop {
         let moved = lightness + if up { 0.01 } else { -0.01 } * f64::from(step);
@@ -112,6 +117,26 @@ pub fn band(color: Rgb) -> Rgb {
         }
         step += 1;
     }
+}
+
+/// `style` with the colour of `appearance.channel_color` in place of `wire.channel` (commands.md 9.10), when there is
+/// one: in each theme the colour as written, its lightness (OKLCH) moved by steps of 0.01, its chroma and hue kept,
+/// away from the grounds of that theme (up in the dark theme, down in the light one) while it holds less than 4.5:1 on
+/// one of them, as every wire token must (notation 8). A colour that holds in both themes is the same in both.
+pub fn with_channel(style: std::sync::Arc<style::Style>, color: Option<Rgb>) -> std::sync::Arc<style::Style> {
+    let Some(color) = color else { return style };
+    let Some(channel) = crate::theme::TOKENS.iter().position(|value| value.name == "wire.channel") else { return style };
+    let held = |dark: bool| {
+        let grounds: Vec<Rgb> = GROUNDS.iter().filter_map(|token| style.color(token, dark)).collect();
+        let holds = |candidate: Rgb| grounds.iter().all(|&ground| contrast(candidate, ground) >= TEXT_CONTRAST);
+        if holds(color) { color } else { moved(color, dark, holds) }
+    };
+    let (light, dark) = (held(false), held(true));
+    let mut changed = (*style).clone();
+    if let Some(slot) = changed.colors.get_mut(channel) {
+        *slot = (light, dark);
+    }
+    std::sync::Arc::new(changed)
 }
 
 /// The tint of the body: `fill` mixed with `color` at 16 %, channel by channel, the share lowered by 1 % while `title`
@@ -190,6 +215,31 @@ mod tests {
         assert_eq!(tint(0xFF_FFFF, 0x2F_6F9F, 0x1F_2328), 0xDE_E8F0);
         // A black body: the title, black too, never holds, so no tint.
         assert_eq!(tint(0, 0xFF_0000, 0), 0);
+    }
+
+    /// `appearance.channel_color`: the default teal holds in both themes as written in the light one (4.82:1 at
+    /// least, the sheets of 4a), so the light value is kept; on the dark grounds (`#16181C` to `#2E343C`) its lightness
+    /// moves up until it holds 4.5:1 on the lightest, `frame.fill.4`. A white holds on the dark grounds and moves down
+    /// on the light ones. No colour leaves the style otherwise changed.
+    #[test]
+    fn the_colour_of_the_channels_holds_on_every_ground() {
+        let style = std::sync::Arc::new(style::Style::default());
+        let at = crate::theme::TOKENS.iter().position(|value| value.name == "wire.channel").unwrap();
+        let grounds = |changed: &style::Style, dark: bool| -> Vec<Rgb> { GROUNDS.iter().map(|token| changed.color(token, dark).unwrap()).collect() };
+        for color in [0x0B_6B57, 0xFF_FFFF, 0x00_0000, 0x80_8080] {
+            let changed = with_channel(style.clone(), Some(color));
+            let (light, dark) = changed.colors[at];
+            for (value, dark) in [(light, false), (dark, true)] {
+                assert!(grounds(&changed, dark).iter().all(|&ground| contrast(value, ground) >= TEXT_CONTRAST), "{color:06X} {dark}: {value:06X}");
+            }
+            let mut others = changed.colors.clone();
+            others[at] = style.colors[at];
+            assert_eq!(others, style.colors);
+        }
+        assert_eq!(with_channel(style.clone(), Some(0x0B_6B57)).colors[at].0, 0x0B_6B57);
+        assert_ne!(with_channel(style.clone(), Some(0x0B_6B57)).colors[at].1, 0x0B_6B57);
+        assert_eq!(with_channel(style.clone(), Some(0xFF_FFFF)).colors[at].1, 0xFF_FFFF);
+        assert!(std::sync::Arc::ptr_eq(&with_channel(style.clone(), None), &style));
     }
 
     #[test]

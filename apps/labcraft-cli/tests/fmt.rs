@@ -601,32 +601,42 @@ fn programs_under(folder: &Path, found: &mut Vec<PathBuf>) {
     }
 }
 
-/// Every prefix of every file of `examples/` and `libs/`, in one run.
+/// Every prefix of every file of `examples/` and `libs/`, in as few runs as the bound of 100,000 files of a run allows
+/// (`docs/cli.md`, section 1).
 #[test]
 fn a_prefix_never_crashes_and_a_file_that_does_not_parse_stays() {
-    let folder = Folder::new("prefixes");
+    const PER_RUN: usize = 90_000;
     let mut programs = Vec::new();
     programs_under(&repository().join("examples"), &mut programs);
     programs_under(&repository().join("libs"), &mut programs);
     assert!(programs.len() > 20);
-    let mut prefixes = Vec::new();
+    let mut runs: Vec<Vec<(String, usize, Vec<u8>)>> = vec![Vec::new()];
     for (index, path) in programs.iter().enumerate() {
         let bytes = fs::read(path).unwrap();
-        let extension = path.extension().unwrap().to_str().unwrap();
+        let extension = path.extension().unwrap().to_str().unwrap().to_owned();
+        assert!(bytes.len() < PER_RUN, "{}: its prefixes hold in no run", path.display());
+        if runs.last().is_some_and(|run| !run.is_empty() && run.len() + bytes.len() + 1 > PER_RUN) {
+            runs.push(Vec::new());
+        }
+        let run = runs.last_mut().unwrap();
         for end in 0..=bytes.len() {
-            let name = format!("{index}/{end}.{extension}");
-            folder.file(&name, &bytes[..end]);
-            prefixes.push((name, end, bytes.clone()));
+            run.push((format!("{index}/{end}.{extension}"), end, bytes.clone()));
         }
     }
-    let (exit, document) = folder.json(&["--max-report", "0", "."]);
-    assert!(exit == 0 || exit == 1);
-    let files = results(&document);
-    assert_eq!(files.len(), prefixes.len());
-    let by_name: std::collections::HashMap<&str, &str> = files.iter().map(|(file, result)| (file.as_str(), result.as_str())).collect();
-    for (name, end, bytes) in &prefixes {
-        if by_name[name.as_str()] == "error" {
-            assert_eq!(fs::read(folder.0.join(name)).unwrap(), bytes[..*end], "{name}");
+    for (number, prefixes) in runs.iter().enumerate() {
+        let folder = Folder::new(&format!("prefixes-{number}"));
+        for (name, end, bytes) in prefixes {
+            folder.file(name, &bytes[..*end]);
+        }
+        let (exit, document) = folder.json(&["--max-report", "0", "."]);
+        assert!(exit == 0 || exit == 1);
+        let files = results(&document);
+        assert_eq!(files.len(), prefixes.len());
+        let by_name: std::collections::HashMap<&str, &str> = files.iter().map(|(file, result)| (file.as_str(), result.as_str())).collect();
+        for (name, end, bytes) in prefixes {
+            if by_name[name.as_str()] == "error" {
+                assert_eq!(fs::read(folder.0.join(name)).unwrap(), bytes[..*end], "{name}");
+            }
         }
     }
 }

@@ -1214,7 +1214,7 @@ The fuzz of `edit` (architecture 12.10) runs these commands with the others.
 
 | Key | Values | Default | Project | What it does |
 |---|---|---|---|---|
-| `appearance.channel_color` | `"#RRGGBB"`, or none | none | no | The colour of the wires of a queue or a notifier, in place of `wire.channel` of the theme, from which the theme derives that of the other theme, as for a `color` of a library (visual notation 4.1) |
+| `appearance.channel_color` | `"#RRGGBB"`, or none | none | no | The colour of the wires of a queue or a notifier, in place of `wire.channel` of the theme: in each theme the colour as written, its lightness moved until it holds 4.5:1 on the grounds of that theme, as every wire token (visual notation 4.1, 8) |
 
 ## 10. Left for later
 

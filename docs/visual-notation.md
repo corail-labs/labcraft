@@ -1152,6 +1152,16 @@ one place and grow by one per value (3.2, above); their icon fits what the block
 places of the defaults, but that of `join` and `split`, on the second place of the right side (decisions of the owner,
 2026-12-06).
 
+**The blocks of `queue` and `notifier` (0.7.0).** As those of `string` and `errors`: the ordinary block, 40 × 40, no
+band, from their files in `libs/queue` and `libs/notifier` (spec A.5), white on `#0B6B57`, the light value of
+`wire.channel`, `fill` and `stroke` alike, with an icon of two parts: the Tabler icon `stack-2` for a queue and `bell`
+for a notifier in the top left corner, and `plus` (`new`), `arrow-bar-to-right` (`enqueue`), `arrow-bar-right`
+(`dequeue`), `lock` (`close`), `send` (`send`), `eye` (`latest`) and `hourglass` (`wait`) in the bottom right. The
+channel takes the first place of its side, `err` the last; the value of `dequeue`, `latest` and `wait` the second
+place of the right side, as the value of `visa.read`. The type argument of `queue.new` and `notifier.new`, when the
+call writes it (`queue.new<f64[V]>`), is written in the centre in place of the icon, as the unit of `core.with_unit`
+is, the block as wide as it needs (spec A.5) *(proposed)*.
+
 **The blocks of `visa` and `scpi` (#535).** Their mask (spec 11.3) gives their band, `VISA` and `SCPI`, its `color`
 and the `stroke` of their blocks in one shade of slate per library, `#4E6A8A` for `visa` and `#5D7A6E` for `scpi`, on
 the neutral body. A block is 40 × 32 (`left 3`; `set_serial` 72 × 32, `top 8` for its options), with no top side, so that the band keeps the whole width: the session
@@ -1224,8 +1234,8 @@ centred, when that is three times what the name needs *(proposed)*.
 | Struct | `struct` | sheathed: outline of 4, empty core | double circle | `wire.data` |
 | Array | `[T]`, `[T; n]` | that of `T`, as wide as a struct and 4 at least, with a tick across its width every 8, one per dimension: a cut in a solid wire, a rung in a sheath | that of `T` in brackets | `wire.data` |
 | Session, resource | opaque types, `ref<T>`, and a struct or an enumeration that holds a resource (spec 8.1), such as `visa.Session` | solid, 2.5 | filled square | `wire.resource` |
-| Queue (0.7.0) | `queue<T>` | double: two lines of 1, 1.5 apart *(proposed)* | two bars across, `‖` | `wire.channel` |
-| Notifier (0.7.0) | `notifier<T>` | dashed, 1.5 wide, dashes 4 and gaps 2 *(proposed)* | hollow circle | `wire.channel` |
+| Queue (0.7.0) | `queue<T>` | a pipe of 5: two lines of 1 around a core of 3, a bead in the core every 8 | two bars across, `‖` | `wire.channel` |
+| Notifier (0.7.0) | `notifier<T>` | dashed, 1.5 wide, dashes 4 and gaps 2 | hollow circle | `wire.channel` |
 | Error | `error` | a tape of 4, chevrons `›` cut into it every 8 in the flow direction | chevron | `wire.error` |
 | Order | `after:` | thin dotted | hollow chevron | `wire.order` (muted) |
 | Function | function references (Q-14) | dash-dot | `ƒ` | `wire.data` |
@@ -1240,7 +1250,10 @@ ground: the fill of the frame the wire runs in.
 the whole width of the wire, every 8, up to three per period for three dimensions and more; the chevrons of an error are
 1.8 long, 2.8 across and 0.9 thick, inside its 4, 8 apart along the wire, none centred within `wire.radius` (6) of a bend
 or an end; an order wire is 1
-wide, dotted 1.5 and 3; a function wire dashed 6, 3, 1.5, 3. A value read as an order and as a value is one net: its
+wide, dotted 1.5 and 3; a function wire dashed 6, 3, 1.5, 3; the core of a queue is the fill of the frame, 3 wide, and
+its beads 1.6 across, in the colour of the wire, 8 apart, placed as the chevrons of an error (none within `wire.radius`
+of a bend or an end), so that the rungs of an array of queues of one dimension fall between them up to the first
+bend; past a bend the beads start again while the rungs run on, and the two may meet. A value read as an order and as a value is one net: its
 trunk is drawn in the style of the value, its junctions in its paint, the order wire dotted from where it leaves the
 trunk, whichever reader comes first (#284).
 
@@ -1252,14 +1265,15 @@ trunk, whichever reader comes first (#284).
 - The exact type (`f64[V]`, `[StepResult]`) is always in the tooltip of the wire and the terminal.
 - **The wires of a channel** (0.7.0; decision of the owner, 2026-12-07, Q4 of the sheets): a queue or a notifier is not
   a value that one node gives another, but a way between loops (spec 8.3), so its wire is drawn apart from the data: a
-  queue double, as a pipe, a notifier dashed, as a signal, both in the colour of channels, `wire.channel`, which the
-  developer can change (`appearance.channel_color`, [commands.md](commands.md) 9.10). A notifier is dashed and 1.5
-  wide, an order wire dotted and 1, so the two are not taken for each other. These are defaults, judged at the style
-  review of 0.7.0 on the example `soak_bench`; the developer keeps the colours of their screen (8). To settle there:
-  two lines 1.5 apart come close to the sheath of a struct (an outline of 4 and its empty core), whose colour is not
-  that of a channel only when "Color wires by type" is on, so the shape of a queue may need a mark of its own, such as
-  a tick across it every 12 that points the way it flows. An array of queues or of notifiers takes the ticks of an
-  array on the wire of its element, as any array does.
+  queue as a pipe, a notifier dashed, as a signal, both in the colour of channels, `wire.channel`, which the developer
+  can change (`appearance.channel_color`, [commands.md](commands.md) 9.10). A notifier is dashed and 1.5 wide, an order
+  wire dotted and 1, so the two are not taken for each other. **The pipe of a queue** (decision of the owner,
+  2026-12-08, Q1 of the sheets of step 4a): wider than any other wire, 5 against 4 for a struct and an error, so that
+  it reads from afar, and its beads say values that wait, which no colour has to say: a print in grey, an export or a
+  reader who does not see the teal still tells it from the sheath of a struct. No arrow: the wire goes from
+  `queue.new` to each loop, the producer as the consumer, while the values go from the producer to the consumer. An
+  array of queues or of notifiers takes the ticks of an array on the wire of its element, as any array does: a rung
+  across the core of a queue every 8, between its beads up to the first bend.
 - **Order wires** are the text's `after:` (spec 5.3). The command "order in sequence"
   (`order.chain`) chains the selected nodes with order wires, in the order they were selected, and
   adds the labels that are missing.
@@ -1698,8 +1712,13 @@ IDE, the diagram takes its colors from this table.
   what each stroke is. `diagram --svg` can force one theme for an image (`--theme light` or
   `--theme dark`, [cli.md](cli.md), section 7.2). The snapshots of CI use this table.
 - **The channels (0.7.0).** `wire.channel`, the wires of a queue and a notifier (4.1), a teal told apart from
-  `wire.resource`, `select.stroke` and `type.number` *(proposed)*: its values join the table below with step 4a of
-  0.7.0 ([architecture.md](architecture.md) 14.6), held by the test of contrast as a wire token.
+  `wire.resource`, `select.stroke` and `type.number` (decision of the owner, 2026-12-08, Q2 of the sheets of step 4a:
+  further in hue from the selection than a bluer teal, 22° in the dark theme and 26° in the light one, so that a
+  channel wire selected still reads under its halo; close to `type.number` in the light theme, which is a solid line of
+  1.5, so the shape tells them apart), held by the test of contrast as a wire token: 4.82:1 at least in the light
+  theme. `appearance.channel_color` ([commands.md](commands.md) 9.10) gives it another colour on the user's screen:
+  the colour as written in each theme, its lightness (OKLCH) moved by steps of 0.01, its chroma and hue kept, away
+  from the grounds of that theme while it holds less than 4.5:1 on `canvas.fill` or a `frame.fill`.
 - **The developer's colors.** The developer may change the colors of their screen, and the IDE warns
   when a choice falls below 4.5:1, without refusing it (M1). Snapshots and exports keep this table.
 - **Tokens of the editor (M1).** The editor adds `mark.warning`, the amber of a warning on the drawing (2.5): `#8A5300`
@@ -1775,6 +1794,7 @@ IDE, the diagram takes its colors from this table.
 | `wire.resource` | `#1A63A4` | `#5BA8F0` |
 | `wire.error` | `#AD3A0B` | `#FF8F5E` |
 | `wire.order` | `#5C6168` | `#A3ABB6` |
+| `wire.channel` | `#0B6B57` | `#34C9A6` |
 | `mark.coercion` | `#752FEC` | `#B197FC` |
 | `mark.invalid` | `#BD1E1E` | `#FF6E6E` |
 | `coercion.fill` | `#F1EAFE` | `#2E2646` |
@@ -1917,6 +1937,9 @@ always draws with the defaults. Only the colours may become a choice of the deve
 | `wire.width_error` | 4 units | 4 to 16 | 4.1 | A wire of an error, a tape with its chevrons cut into it. |
 | `wire.width_order` | 1 units | 0.5 to 4 | 4.1 | A wire of order (`after:`). |
 | `wire.width_function` | 1.5 units | 0.5 to 6 | 4.1 | A wire of a reference to a function. |
+| `wire.width_queue` | 5 units | 4 to 16 | 4.1 | A wire of a queue, a pipe with a bead in its core every `bead_step`. |
+| `wire.bead_step` | 8 units | 4 to 96 | 4.1 | Between two beads in the core of a queue wire. |
+| `wire.width_notifier` | 1.5 units | 0.5 to 6 | 4.1 | A wire of a notifier, dashed. |
 | `marks.line_pitch` | 20 units | 10 to 80 | 4.2 | Between the lines of a function that is not drawn. |
 | `marks.around` | 3 units | 0 to 12 | 4.2 | Between a node marked and its mark. |
 | `marks.width` | 2 units | 0.5 to 8 | 4.2 | The stroke of a mark. |

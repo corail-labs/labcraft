@@ -1,0 +1,22 @@
+labcraft 1
+
+/// The value the notifier holds, without waiting.
+/// The block of a primitive of `notifier` (appendix A.5): this file gives its terminals and its icon; its signature
+/// is that of appendix A.5, which this one follows as far as the grammar writes it.
+extern rust(crate: "labcraft-runtime", function: "notifier.latest")
+fn latest<T>(notifier: notifier<T>) -> (value: T)
+
+terminals {
+    top 4
+    left 4
+    right 2 value
+    fill "#0B6B57"
+    stroke "#0B6B57"
+}
+
+icon 32 {
+    path "M7.88 5.08a1.12 1.12 0 1 1 2.24 0a3.92 3.92 0 0 1 2.24 3.36v1.68a2.24 2.24 0 0 0 1.12 1.68h-8.96a2.24 2.24 0 0 0 1.12 -1.68v-1.68a3.92 3.92 0 0 1 2.24 -3.36" width 1.556
+    path "M7.32 11.8v0.56a1.68 1.68 0 0 0 3.36 0v-0.56" width 1.556
+    path "M20.522 22a1.478 1.478 0 1 0 2.955 0a1.478 1.478 0 0 0 -2.955 0" width 1.556
+    path "M28.649 22c-1.773 2.955 -3.99 4.433 -6.649 4.433c-2.66 0 -4.876 -1.478 -6.649 -4.433c1.773 -2.955 3.99 -4.433 6.649 -4.433c2.66 0 4.876 1.478 6.649 4.433" width 1.556
+}

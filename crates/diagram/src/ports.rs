@@ -464,6 +464,8 @@ fn family_text(key: &str) -> String {
         "Text" => "string",
         "Error" => "error",
         "Session" => "a session",
+        "Queue" => "a queue",
+        "Notifier" => "a notifier",
         "Function" => "a function",
         _ => "a value of another family",
     }

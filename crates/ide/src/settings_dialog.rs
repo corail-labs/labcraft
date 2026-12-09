@@ -91,9 +91,14 @@ impl Dialog {
                 match key.kind {
                     Kind::LibraryColors => library_colors(ui, picking, &value, libraries, &mut asked),
                     Kind::Clients(leaf) => kept(ui, key, leaf, &value, &mut asked),
+                    Kind::Colour => colour(ui, key, picking, &value, &mut asked),
                     _ => {}
                 }
             });
+            // A pick that no row took at the release (its row gone or scrolled away) is dropped, never written later.
+            if !ui.input(|input| input.pointer.any_down()) {
+                self.picking = None;
+            }
             asked.extend(answers.into_iter().filter_map(|answer| set(answer, in_project, functions)));
             ui.add_space(FOOTER_GAP);
             ui.horizontal(|ui| {
@@ -145,7 +150,7 @@ fn row(key: &'static Key, stores: &Stores, project: bool, functions: &[String]) 
             chosen: names.iter().position(|name| value.as_str() == Some(*name)),
         },
         // Listed under it.
-        Kind::LibraryColors | Kind::Clients(_) => Control::List,
+        Kind::LibraryColors | Kind::Clients(_) | Kind::Colour => Control::List,
         // None, then the functions of the project, by their names; a name that is no longer one is listed too.
         Kind::Function => {
             let named = value.as_str().unwrap_or_default();
@@ -215,6 +220,32 @@ fn set(answer: Answer, project: bool, functions: &[String]) -> Option<Set> {
     Some(Set { key: id, value, project })
 }
 
+/// The colour the user picked, or "From the theme" and the theme's in the picker (`appearance.channel_color`,
+/// commands.md 9.10); its `Reset` is that of its row. Sent once the pointer lets go, as the colour of a library.
+fn colour(ui: &mut egui::Ui, key: &'static Key, picking: &mut Option<(String, [u8; 3])>, value: &Value, asked: &mut Vec<Set>) {
+    let written = value.as_str().and_then(rgb);
+    // The theme's, which the style in force always names.
+    let [_, red, green, blue] = labcraft_diagram::style::color("wire.channel", ui.visuals().dark_mode).unwrap_or_default().to_be_bytes();
+    let theme = [red, green, blue];
+    let pressed = ui.input(|input| input.pointer.any_down());
+    ui.horizontal(|ui| {
+        ui.add_space(12.0);
+        let mut shown = match picking {
+            Some((picking, colour)) if picking == key.id => *colour,
+            _ => written.unwrap_or(theme),
+        };
+        if egui::color_picker::color_edit_button_srgb(ui, &mut shown).changed() {
+            *picking = Some((key.id.to_owned(), shown));
+        }
+        if written.is_none() {
+            ui.label(RichText::new("From the theme").weak().small());
+        }
+    });
+    if !pressed && let Some((_, colour)) = picking.take_if(|(name, _)| name == key.id) {
+        asked.push(Set { key: key.id, value: json!(hex(colour)), project: false });
+    }
+}
+
 /// One row per library: the colour the user picked, or "From the code" (commands.md 9.7).
 fn library_colors(ui: &mut egui::Ui, picking: &mut Option<(String, [u8; 3])>, value: &Value, libraries: &[String], asked: &mut Vec<Set>) {
     let given = value.as_object().cloned().unwrap_or_default();
@@ -225,13 +256,13 @@ fn library_colors(ui: &mut egui::Ui, picking: &mut Option<(String, [u8; 3])>, va
         return;
     }
     let pressed = ui.input(|input| input.pointer.any_down());
-    for name in names {
+    for name in &names {
         ui.horizontal(|ui| {
             ui.add_space(12.0);
-            ui.label(&name);
-            let written = given.get(&name).and_then(Value::as_str).and_then(rgb);
+            ui.label(name.as_str());
+            let written = given.get(name).and_then(Value::as_str).and_then(rgb);
             let mut colour = match picking {
-                Some((picking, colour)) if *picking == name => *colour,
+                Some((picking, colour)) if picking == name => *colour,
                 _ => written.unwrap_or([0x64, 0x74, 0x8B]),
             };
             if egui::color_picker::color_edit_button_srgb(ui, &mut colour).changed() {
@@ -241,7 +272,7 @@ fn library_colors(ui: &mut egui::Ui, picking: &mut Option<(String, [u8; 3])>, va
                 Some(_) => {
                     if ui.small_button("Reset").clicked() {
                         let mut libraries = given.clone();
-                        libraries.remove(&name);
+                        libraries.remove(name);
                         asked.push(colours(libraries));
                     }
                 }
@@ -251,7 +282,8 @@ fn library_colors(ui: &mut egui::Ui, picking: &mut Option<(String, [u8; 3])>, va
             }
         });
     }
-    if !pressed && let Some((name, colour)) = picking.take() {
+    // Only the colour of a library: the picker of another key keeps its own.
+    if !pressed && let Some((name, colour)) = picking.take_if(|(name, _)| names.contains(name)) {
         let mut libraries = given;
         libraries.insert(name, json!(hex(colour)));
         asked.push(colours(libraries));
