@@ -185,6 +185,15 @@ pub struct Structure {
 }
 
 impl Structure {
+    /// How many of its inputs stand on its header, from its top line down, each the notch of its value too: the selector
+    /// of a `match` or a `handle`, the notifiers and the duration of an `events` (notation 5.2, 5.3); none for a loop.
+    pub fn header_inputs(&self) -> usize {
+        match self.kind {
+            StructureKind::Match | StructureKind::Handle | StructureKind::Events => self.own_inputs,
+            StructureKind::Loop | StructureKind::For => 0,
+        }
+    }
+
     /// How a command names its input `terminal`, the structure named `name` (commands.md 9.2): the selector by the node
     /// alone, or by its place when the node bears the name of an output of the function, which a bare name names; a carry
     /// or an `in` by its name; none for an outer value read inside, no place to wire.
@@ -355,6 +364,8 @@ pub struct BodyOf {
     pub traced: String,
     /// The number of its arm, from 0.
     pub arm: Option<usize>,
+    /// An arm of an `events` that waits on a notifier (spec 6.5): its title in the colour of channels (notation 5.3).
+    pub channel: bool,
     /// Indices in `Graph::nodes`, in canonical order.
     pub nodes: Vec<usize>,
     /// The structure that holds it.
@@ -735,6 +746,7 @@ impl<'a> Builder<'a> {
             caption: String::new(),
             pattern: String::new(),
             traced: String::new(),
+            channel: false,
             arm: None,
             nodes: vec![0],
             owner: None,

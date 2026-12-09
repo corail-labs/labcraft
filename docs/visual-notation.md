@@ -1346,7 +1346,7 @@ enumeration is close to `node.active` (9.1).
 A structure is a **frame** with, as header, the keyword of the text (`loop continue_on_error`,
 `for x in readings`, `match state`, `handle e6`), after a **mark of its family**, so that the kind of a structure
 still reads when a zoom (7) makes its title too small: a stem that splits at a right angle `-⊏` for a choice (`match`,
-`handle`), two arrows `⇉` for `for parallel`, an hourglass `⧗` for `events` (0.7.0, *proposed*: the structure that
+`handle`), two arrows `⇉` for `for parallel`, an hourglass `⧗` for `events` (0.7.0: the structure that
 waits); a loop (`loop`, `for`) has none, its edge says it (below, the snake;
 decided by the owner on mock-ups, 2026-12-01). The mark stands in a
 square of `frame.mark` (12), 12 from the left edge (`place.label_start`), in the middle of the header; the title follows
@@ -1365,7 +1365,7 @@ chain crosses the frame in a straight line (2.1).
   bottom, up on the left), back over the top-left corner, and stops 6 after it (1.5 times its width) on a head that
   points at where it started, 8 long and 10 wide (2 and 2.5 times its width), a gap of 4 (its width) before the start:
   one mark, large enough to read at the zoom where the line is a few pixels wide, and the corner stays round; a
-  `match` or a `handle` a line of `frame.choice_edge` (2), so that a node (1), a choice (2) and a loop (4 and its head)
+  `match`, a `handle` or an `events` a line of `frame.choice_edge` (2), so that a node (1), a choice (2) and a loop (4 and its head)
   never look alike. The head stands 5 above the top of the box, 3 beyond the outside of its line, as a terminal straddles an edge. The frame of the function keeps
   a plain line of 1, with no band.
 
@@ -1480,15 +1480,24 @@ chain crosses the frame in a straight line (2.1).
 An `events` (spec 6.5) is drawn as a `match`: one arm at a time, a tab per arm, the same frame, edge and band, its
 arms unfolded in an image (5.2). What differs:
 
-- **Its mark** is the hourglass `⧗` *(proposed)*, the structure that waits, in the header before `events`; its edge
+- **Its mark** is the hourglass `⧗`, the structure that waits, two triangles point to point (decided by the owner on
+  renders, 2026-12-09), in the header before `events`; its edge
   is that of a choice (`frame.choice_edge`), since it runs one arm each time.
 - **Its tabs** are its sources, as the text writes them and in its order: `voltage(x)`, `stop`, `quit(asked)`,
-  `timeout 1 s`. A source that is a notifier is written in the colour of channels.
+  `timeout 1 s`. A source that is a notifier is written in the colour of channels (`wire.channel`), its tab shown or not,
+  in the list of a selector too, and so is the title of its arm unfolded.
 - **No selector.** What chooses the arm is the event, not a value: the frame has no selector on its left edge. A
-  notifier that an arm names enters by a terminal of its own on the left edge, at the level of the header, a hollow
-  circle (4.1), one per such arm in the order of the arms, with the name of its arm; its wire is that of a notifier. The
-  duration of a `timeout` arm enters by a terminal below them, of a number, its constant as a pill (3.1). An element is
-  no value: it has no terminal, its arm names it.
+  notifier that an arm names enters by a terminal of its own on the left edge, a hollow circle (4.1), one per such arm
+  in the order of the arms, the first at the level of the header and each next one a place (`place.slot`) below; its
+  wire is that of a notifier. The terminal has no name: its arm is its tab, in the same order and in the colour of its
+  wire, and a tooltip names it (decided by the owner, 2026-12-09). The duration of a `timeout` arm enters by a terminal
+  a place below them, of a number, its constant as a pill (3.1). The arms start a place below the last terminal, lower
+  if need be. An element is no value: it has no terminal, its arm names it.
+- **Its terminal serves as the notch** of its value, as the selector of a `match` does (5): a notifier that an arm
+  waits on and another arm reads (`stop => notifier.send(quit, true)` beside `quit(asked)`) crosses the edge once, by
+  its terminal, then goes by the bus of the margin to its name in that arm. A terminal that reads a field
+  (`timeout cfg.period`) carries the field, not the value: an arm that reads `cfg` has its own notch, as for a selector
+  `match s.mode`.
 - **The value of the event** (`x` of `voltage(x)`) appears as a terminal at the left of its arm, where it starts, as
   the value bound by a pattern of a `match` (5.2).
 - **After a run**, the arms that the run did not take are muted, as for a `match` (6.1).
@@ -1916,10 +1925,10 @@ always draws with the defaults. Only the colours may become a choice of the deve
 | `frame.mark` | 12 units | 4 to 40 | 5 | The mark of the family of a structure, before its title. |
 | `frame.radius` | 6 units | 0 to 16 | 5 | The corners of a structure. |
 | `frame.loop_edge` | 4 units | 3 to 12 | 5.1 | The edge of a loop, which bites its tail. |
-| `frame.choice_edge` | 2 units | 1 to 8 | 5.2 | The edge of a `match` or a `handle`. |
+| `frame.choice_edge` | 2 units | 1 to 8 | 5.2 | The edge of a `match`, a `handle` or an `events`. |
 | `frame.arm_header` | 24 units | 0 to 96 | 5.2 | The title of an arm of a `match` or `handle` unfolded. |
 | `frame.arm_gap` | 16 units | 0 to 64 | 5.2 | Between two arms unfolded. |
-| `tabs.row` | 24 units | 12 to 96 | 5.2 | The row of tabs of a `match` or `handle` in tabs. |
+| `tabs.row` | 24 units | 12 to 96 | 5.2 | The row of tabs of a `match`, a `handle` or an `events` in tabs. |
 | `tabs.height` | 20 units | 12 to 80 | 5.2 | A tab. |
 | `tabs.gap` | 4 units | 0 to 16 | 5.2 | Between two tabs. |
 | `tabs.arm_header` | 8 units | 0 to 32 | 5.2 | Under the row of tabs, above the arm shown. |

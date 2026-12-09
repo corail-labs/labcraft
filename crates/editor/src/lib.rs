@@ -1183,18 +1183,21 @@ impl Canvas {
         // closes it.
         if let Some((structure, anchor)) = self.list {
             let corner = to_screen(anchor.to_vec2() + frame.offset_of(Some(structure)));
-            let entries: Vec<(&str, usize, bool)> = drawing
+            let entries: Vec<(&str, usize, bool, bool)> = drawing
                 .tabs
                 .iter()
                 .filter(|found| found.kind == TabKind::Name && found.structure == structure)
-                .map(|found| (found.caption.as_str(), found.arm, frame.arms.get(found.arm).copied().unwrap_or(false)))
+                .map(|found| (found.caption.as_str(), found.arm, frame.arms.get(found.arm).copied().unwrap_or(false), found.channel))
                 .collect();
             let mut chosen = None;
             let area = egui::Area::new(egui::Id::unique("labcraft-arms-list")).order(egui::Order::Foreground).fixed_pos(corner).show(ctx, |ui| {
                 egui::Frame::popup(ui.style()).show(ui, |ui| {
                     egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
-                        for &(caption, arm, is_shown) in &entries {
-                            if ui.selectable_label(is_shown, caption).clicked() {
+                        for &(caption, arm, is_shown, channel) in &entries {
+                            // An arm that waits on a notifier in the colour of channels, as its tab (notation 5.3).
+                            let text = egui::RichText::new(caption);
+                            let text = if channel { text.color(frame.theme.color("wire.channel")) } else { text };
+                            if ui.selectable_label(is_shown, text).clicked() {
                                 chosen = Some(arm);
                             }
                         }

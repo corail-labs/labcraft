@@ -355,7 +355,7 @@ fn size_structure(graph: &Graph<'_>, node: usize, bodies: &mut [BodyPlace], offs
             let width = size::up(widest.max(header_width));
             // A height asked for: what the arms lack goes to the last one. What an arm grows upward does not count: the
             // height is measured from the origin (spec 11).
-            let first = style::frame_header() + style::frame_pad();
+            let first = (style::frame_header() + style::frame_pad()).max(below_header(structure));
             let stacked = |bodies: &[BodyPlace]| {
                 found.bodies.iter().filter_map(|&body| bodies.get(body)).fold(first, |y, placed| y + placed.height + style::arm_gap())
             };
@@ -387,6 +387,7 @@ fn size_structure(graph: &Graph<'_>, node: usize, bodies: &mut [BodyPlace], offs
             let over = if floor == i64::MAX { 0 } else { (first - style::arm_gap() - floor).max(0) };
             let mut block = Sized::new(0, height, Vec::new());
             block.over = over;
+            block.left = own_pills(structure, found);
             let last = arms.last();
             // The last arm is on the axis (notation 5.2): the error enters and leaves on that line, whichever arm reads it.
             let axis = last.and_then(|(y, placed)| placed.axis.map(|axis| y + axis));
@@ -461,7 +462,7 @@ fn tabs_block(
     let header_width = titles.structures.get(&node).copied().unwrap_or(0);
     let widest = found.bodies.iter().filter_map(|&body| bodies.get(body)).map(|placed| placed.width).max().unwrap_or(0);
     let width = size::up(widest.max(header_width));
-    let top = style::frame_header() + style::tab_row() + style::frame_pad();
+    let top = (style::frame_header() + style::tab_row() + style::frame_pad()).max(below_header(structure));
     // The highest axis, from the corner of each box: every arm moves down until its axis meets it. What an arm grows
     // upward does not count: it goes above, over the header if need be, which then stands higher (`Sized::over`), so that
     // the corner of each arm stays where it is (spec 11).
@@ -499,6 +500,7 @@ fn tabs_block(
     let last = arms.last();
     let mut block = Sized::new(0, height, Vec::new());
     block.over = over;
+    block.left = own_pills(structure, found);
     block.inputs = frame_inputs(structure, found.inputs.len(), axis, (height, style::frame_header() / 2 - over), |arm, left| {
         let (_, corner, placed) = arms.get(arm)?;
         Some(corner + placed.left.get(left).copied()?)
@@ -565,9 +567,10 @@ fn tabs_block(
     block
 }
 
-/// Where the inputs of a `match` or `handle` stand on the left edge of its frame, unfolded or in tabs (notation 5.2):
-/// the one that carries the error on the axis, the selector on the top line (a `handle`, whose selector is an error: on
-/// the bottom line, the axis when there is one), the others at the notch of the last arm that reads them. `notch`
+/// Where the inputs of a `match`, a `handle` or an `events` stand on the left edge of its frame, unfolded or in tabs
+/// (notation 5.2, 5.3): the one that carries the error on the axis, the selector on the top line (a `handle`, whose
+/// selector is an error: on the bottom line, the axis when there is one), the terminals of an `events` from the top line
+/// down, the others at the notch of the last arm that reads them. `notch`
 /// gives the height of the notch `left` of the arm `arm`, from the top of the frame; `header`, the middle of its header,
 /// which stands higher when an arm grows upward (`Sized::over`).
 fn frame_inputs(
@@ -583,10 +586,11 @@ fn frame_inputs(
             if let (Some(axis), true) = (axis, entry == Some(input)) {
                 return (0, axis);
             }
-            if input == 0 {
+            // From the middle of its header down, a place apart (notation 5.3).
+            if input < structure.header_inputs() {
                 let y = match structure.kind {
                     StructureKind::Handle => axis.unwrap_or(height - style::frame_pad()),
-                    _ => header,
+                    _ => header + i64::try_from(input).unwrap_or(0) * style::slot(),
                 };
                 return (0, y);
             }
@@ -594,6 +598,25 @@ fn frame_inputs(
             (0, at.iter().rev().find_map(|&(arm, left)| notch(arm, left)).unwrap_or(header))
         })
         .collect()
+}
+
+/// Where the arms of an `events` start at the highest, from the top of its frame: a place below the last of its
+/// terminals, which stand a place apart from the middle of its header (notation 5.3), so that no notch of an arm meets
+/// one; none without them. The arms of a `match` or a `handle` start where they did (5.2).
+fn below_header(structure: &crate::graph::Structure) -> i64 {
+    match i64::try_from(structure.header_inputs()).unwrap_or(0) {
+        count if count > 0 && structure.kind == StructureKind::Events => style::frame_header() / 2 + count * style::slot(),
+        _ => 0,
+    }
+}
+
+/// How far the pill of the duration of an `events` given as a constant reaches out of its frame, left of its terminal
+/// (notation 5.3); none for another structure.
+fn own_pills(structure: &crate::graph::Structure, found: &Node<'_>) -> i64 {
+    if structure.kind != StructureKind::Events {
+        return 0;
+    }
+    found.inputs.iter().take(structure.header_inputs()).filter_map(|input| input.constant.as_deref()).map(constant_reach).max().unwrap_or(0)
 }
 
 /// The heights of the outputs of a `match` or `handle` frame: those of the last arm, given as its corner and its place.
@@ -676,6 +699,11 @@ fn gap_shapes(branches: &[Vec<(i64, i64)>], family: crate::graph::Family, core: 
         radius: 300,
         paint: crate::shape::Paint::fill(style.token),
     }));
+}
+
+/// The pill of a constant given to the input at `(x, y)`, outside, left of it (notation 3.1, 5.1).
+pub fn constant_pill(constant: &str, x: i64, y: i64) -> Vec<crate::shape::Shape> {
+    size::pill(&Text::new(constant, crate::size::compact_constant(), crate::size::medium()), x - constant_reach(constant), y)
 }
 
 /// How far the pill of an inline constant reaches left of its terminal (notation 3.2).

@@ -626,8 +626,8 @@ fn shapes(
                 None => None,
             };
             let (x, y, width, height) = found.at;
-            let (shown, other, kind, caption) = (found.shown, found.other, found.kind, found.caption);
-            drawing.tabs.push(Tab { arm, structure: drawing.placed.len() - 1, x, y, width, height, shown, other, when, kind, caption });
+            let (shown, other, kind, caption, channel) = (found.shown, found.other, found.kind, found.caption, found.channel);
+            drawing.tabs.push(Tab { arm, structure: drawing.placed.len() - 1, x, y, width, height, shown, other, when, kind, caption, channel });
         }
         for &body in &node.bodies {
             if let Some(list) = wires.get_mut(body) {
@@ -797,10 +797,11 @@ fn selector_least() -> i64 {
     2 * style::tab_height() + 2 * style::tab_gap() + cells + 2 * style::padding()
 }
 
-/// The tabs of a `match` or a `handle` in tabs (notation 5.2), in the row under its header, from `x` at `y`, in the width
-/// `room`: a tab per arm when they hold; else a selector, `‹ State.Init ▾ 1/5 ›`, its steps to the arm before and after,
-/// its title a list of the arms, each part shown with the arm it stands for.
-fn tab_row(captions: &[&str], (x, y): (i64, i64), room: i64, stroke: Token, fill: Token) -> Vec<TabShapes> {
+/// The tabs of a `match`, a `handle` or an `events` in tabs (notation 5.2), in the row under its header, from `x` at
+/// `y`, in the width `room`: a tab per arm when they hold; else a selector, `‹ State.Init ▾ 1/5 ›`, its steps to the arm
+/// before and after, its title a list of the arms, each part shown with the arm it stands for. The title of an arm that
+/// waits on a notifier is in the colour of channels, shown or not (5.3).
+fn tab_row(captions: &[(&str, bool)], (x, y): (i64, i64), room: i64, stroke: Token, fill: Token) -> Vec<TabShapes> {
     let height = style::tab_height();
     let middle = y + height / 2;
     const RADIUS: i64 = 300;
@@ -831,21 +832,22 @@ fn tab_row(captions: &[&str], (x, y): (i64, i64), room: i64, stroke: Token, fill
             Shape::Poly { points, closed: false, paint: Paint::stroke(stroke, outline) },
         ]
     };
-    let row: i64 = captions.iter().map(|caption| tab_width(caption) + style::tab_gap()).sum::<i64>() - style::tab_gap();
+    let row: i64 = captions.iter().map(|(caption, _)| tab_width(caption) + style::tab_gap()).sum::<i64>() - style::tab_gap();
+    let ink = |channel: bool, otherwise: Token| if channel { "wire.channel" } else { otherwise };
     let mut tabs = Vec::new();
     if row <= room {
         let mut tab_x = x;
-        for (rank, caption) in captions.iter().enumerate() {
+        for (rank, &(caption, channel)) in captions.iter().enumerate() {
             let text = Text::new(caption, crate::size::any_text(), crate::size::medium());
             let width = tab_width(caption);
             let mut shown = open(tab_x, width);
-            shown.push(text.shown_from(tab_x + style::padding(), middle, "node.title", shape::Detail::Title));
+            shown.push(text.shown_from(tab_x + style::padding(), middle, ink(channel, "node.title"), shape::Detail::Title));
             let other = vec![
                 rect(tab_x, width, Paint::stroke("frame.divider", style::outline())),
-                text.shown_from(tab_x + style::padding(), middle, "ink.muted", shape::Detail::Title),
+                text.shown_from(tab_x + style::padding(), middle, ink(channel, "ink.muted"), shape::Detail::Title),
             ];
             let caption = labcraft_types::cut_text(caption).into_owned();
-            tabs.push(TabShapes { at: (tab_x, y, width, height), shown, other, arm: rank, when: None, kind: TabKind::Tab, caption });
+            tabs.push(TabShapes { at: (tab_x, y, width, height), shown, other, arm: rank, when: None, kind: TabKind::Tab, caption, channel });
             tab_x += width + style::tab_gap();
         }
         return tabs;
@@ -856,7 +858,7 @@ fn tab_row(captions: &[&str], (x, y): (i64, i64), room: i64, stroke: Token, fill
     let name_width = (room - 2 * (step + style::tab_gap())).max(step);
     let next_x = name_x + name_width + style::tab_gap();
     let glyph = |text: &str, at: i64| Text::new(text, 1, crate::size::medium()).centred(at + step / 2, middle, "node.title");
-    for (rank, caption) in captions.iter().enumerate() {
+    for (rank, &(caption, channel)) in captions.iter().enumerate() {
         // `▾ 2/9` after the title, which is cut to what is left.
         let count_text = format!(" \u{25BE} {}/{count}", rank + 1);
         let tail = Text::new(&count_text, crate::size::any_text(), crate::size::medium());
@@ -865,7 +867,7 @@ fn tab_row(captions: &[&str], (x, y): (i64, i64), room: i64, stroke: Token, fill
         let title = Text::new(caption, cells, crate::size::medium());
         let shown = vec![
             rect(name_x, name_width, Paint::both("tab.fill", stroke, style::outline())),
-            title.shown_from(name_x + style::padding(), middle, "node.title", shape::Detail::Title),
+            title.shown_from(name_x + style::padding(), middle, ink(channel, "node.title"), shape::Detail::Title),
             tail.shown_from(name_x + style::padding() + title.width, middle, "ink.muted", shape::Detail::Title),
         ];
         let caption = labcraft_types::cut_text(caption).into_owned();
@@ -877,11 +879,13 @@ fn tab_row(captions: &[&str], (x, y): (i64, i64), room: i64, stroke: Token, fill
             when: Some(rank),
             kind: TabKind::Name,
             caption: caption.clone(),
+            channel,
         });
         // Its steps: to the arm before and after, round.
         for (target, at, text) in [((rank + count - 1) % count, x, "\u{2039}"), ((rank + 1) % count, next_x, "\u{203A}")] {
             let shapes = vec![rect(at, step, Paint::stroke("frame.divider", style::outline())), glyph(text, at)];
-            let caption = captions.get(target).map(|caption| labcraft_types::cut_text(caption).into_owned()).unwrap_or_default();
+            let (caption, channel) =
+                captions.get(target).map(|&(caption, channel)| (labcraft_types::cut_text(caption).into_owned(), channel)).unwrap_or_default();
             tabs.push(TabShapes {
                 at: (at, y, step, height),
                 shown: shapes.clone(),
@@ -890,6 +894,7 @@ fn tab_row(captions: &[&str], (x, y): (i64, i64), room: i64, stroke: Token, fill
                 when: Some(rank),
                 kind: TabKind::Step,
                 caption,
+                channel,
             });
         }
     }
@@ -905,7 +910,7 @@ fn tab_width(caption: &str) -> i64 {
 type ArmShapes = (String, Vec<Shape>);
 
 /// A tab or a part of a selector: where it is, its shapes shown and not, the rank of the arm it shows, the rank of the
-/// arm while which it shows, its kind and the title of its arm.
+/// arm while which it shows, its kind, the title of its arm and whether that arm waits on a notifier.
 struct TabShapes {
     at: (i64, i64, i64, i64),
     shown: Vec<Shape>,
@@ -914,6 +919,7 @@ struct TabShapes {
     when: Option<usize>,
     kind: TabKind,
     caption: String,
+    channel: bool,
 }
 
 /// A frame: its box, its title in its header, a badge. The frame of the function is a plain outline on the canvas (notation
@@ -954,7 +960,7 @@ fn frame_shapes(frame: &place::FrameAt, title: &Text, badge: Option<&str>, famil
 }
 
 /// The box of a structure (notation 5): its fill, a band under its header, and its edge: a line of `frame.choice_edge`
-/// for a `match` or a `handle`, the snake of a loop ([`snake`]).
+/// for a `match`, a `handle` or an `events`, the snake of a loop ([`snake`]).
 fn structure_edge(frame: &place::FrameAt, family: Family, stroke: Token, band: Token) -> Vec<Shape> {
     let (x, y, width, height) = (frame.x, frame.y, frame.width, frame.height);
     let radius = style::frame_radius();
@@ -967,7 +973,7 @@ fn structure_edge(frame: &place::FrameAt, family: Family, stroke: Token, band: T
         shapes.push(Shape::Rect { x, y, width, height: header, radius, paint: Paint::fill(band) });
         shapes.push(Shape::Rect { x, y: y + half, width, height: header - half, radius: 0, paint: Paint::fill(band) });
     }
-    if family == Family::Choice {
+    if matches!(family, Family::Choice | Family::Wait) {
         shapes.push(Shape::Rect { x, y, width, height, radius, paint: Paint::stroke(stroke, style::choice_edge()) });
     } else {
         shapes.extend(snake(frame, stroke));
@@ -1019,12 +1025,15 @@ enum Family {
     Choice,
     /// `for parallel`: the snake, and two arrows, `⇉`, which tell it from a `for`.
     Parallel,
+    /// `events`: the edge of a choice, and an hourglass, `⧗`, the structure that waits (notation 5.3).
+    Wait,
 }
 
 impl Family {
     fn of(structure: &graph::Structure) -> Family {
         match structure.kind {
-            StructureKind::Match | StructureKind::Handle | StructureKind::Events => Family::Choice,
+            StructureKind::Match | StructureKind::Handle => Family::Choice,
+            StructureKind::Events => Family::Wait,
             StructureKind::Loop | StructureKind::For => {
                 if structure.parallel {
                     Family::Parallel
@@ -1041,7 +1050,7 @@ impl Family {
 fn mark_room(family: Option<Family>) -> i64 {
     match family {
         None | Some(Family::Loop) => 0,
-        Some(Family::Choice | Family::Parallel) => style::frame_mark() + style::padding(),
+        Some(Family::Choice | Family::Parallel | Family::Wait) => style::frame_mark() + style::padding(),
     }
 }
 
@@ -1058,6 +1067,12 @@ fn family_mark(family: Family, cx: i64, cy: i64, stroke: Token) -> Vec<Shape> {
             .into_iter()
             .flat_map(|y| [line(vec![at(-500, y), at(400, y)]), line(vec![at(150, y - 250), at(400, y), at(150, y + 250)])])
             .collect(),
+        // Two triangles point to point, closed by their bases: the hourglass.
+        Family::Wait => vec![Shape::Poly {
+            points: vec![at(-350, -450), at(350, -450), at(-350, 450), at(350, 450)],
+            closed: true,
+            paint: Paint::stroke(stroke, 150),
+        }],
     }
 }
 
@@ -1228,8 +1243,7 @@ fn structure_shapes(
                     continue;
                 }
                 if let Some(constant) = &input.constant {
-                    let text = Text::new(constant, crate::size::compact_constant(), crate::size::medium());
-                    shapes.extend(size::pill(&text, at.x - place::constant_reach(constant), at.y + y));
+                    shapes.extend(place::constant_pill(constant, at.x, at.y + y));
                 }
             }
             (shapes, Vec::new(), Vec::new())
@@ -1256,10 +1270,18 @@ fn structure_shapes(
                 ..place::FrameAt::default()
             };
             let mut shapes = frame_shapes(&outer, &title, structure.badge, Some(Family::of(structure)), (stroke, band));
-            // The selector, then the notches of the outer values that the arms read.
+            // The selector, or the terminals of an `events` (a duration given as a constant on its pill, notation 5.3), then
+            // the notches of the outer values that the arms read.
             for (index, (input, &(x, y))) in node.inputs.iter().zip(inputs).enumerate() {
-                let edge = if index == 0 { graph::Edge::Input } else { graph::Edge::Notch };
+                let on_header = index < structure.header_inputs();
+                let edge = if on_header { graph::Edge::Input } else { graph::Edge::Notch };
                 shapes.extend(edge_terminal(&graph::FrameTerminal::new(input.clone(), edge), at.x + x, at.y + y));
+                if on_header
+                    && structure.kind == StructureKind::Events
+                    && let Some(constant) = &input.constant
+                {
+                    shapes.extend(place::constant_pill(constant, at.x + x, at.y + y));
+                }
             }
             for (output, &(x, y)) in node.outputs.iter().zip(outputs) {
                 shapes.extend(size::terminal(output.family, at.x + x, at.y + y, 100, output.ignored));
@@ -1274,7 +1296,8 @@ fn structure_shapes(
                 paint: Paint::stroke("frame.divider", style::outline()),
             };
             let tabs = if in_tabs {
-                let captions: Vec<&str> = node.bodies.iter().filter_map(|&index| graph.bodies.get(index)).map(|body| body.caption.as_str()).collect();
+                let captions: Vec<(&str, bool)> =
+                    node.bodies.iter().filter_map(|&index| graph.bodies.get(index)).map(|body| (body.caption.as_str(), body.channel)).collect();
                 // At the bottom of their row: a gap under the band, of `tabs.row` less `tabs.height`, none when a tab is
                 // higher than its row (each value is set alone, notation 10).
                 let gap = (style::tab_row() - style::tab_height()).max(0);
@@ -1300,7 +1323,7 @@ fn structure_shapes(
                     arm_shapes.push(caption.shown_from(
                         frame.x + style::label_start(),
                         frame.y + frame.header / 2,
-                        "ink.muted",
+                        if body.channel { "wire.channel" } else { "ink.muted" },
                         shape::Detail::Title,
                     ));
                 }

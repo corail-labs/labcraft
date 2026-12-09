@@ -121,11 +121,11 @@ numbers! {
     frame_mark: "frame"."mark" = 1200, Length, 400..=4000, "5", "The mark of the family of a structure, before its title.";
     frame_radius: "frame"."radius" = 600, Length, 0..=1600, "5", "The corners of a structure.";
     loop_edge: "frame"."loop_edge" = 400, Length, 300..=1200, "5.1", "The edge of a loop, which bites its tail.";
-    choice_edge: "frame"."choice_edge" = 200, Length, 100..=800, "5.2", "The edge of a `match` or a `handle`.";
+    choice_edge: "frame"."choice_edge" = 200, Length, 100..=800, "5.2", "The edge of a `match`, a `handle` or an `events`.";
     arm_header: "frame"."arm_header" = 2400, Length, 0..=9600, "5.2", "The title of an arm of a `match` or `handle` unfolded.";
     arm_gap: "frame"."arm_gap" = 1600, Length, 0..=6400, "5.2", "Between two arms unfolded.";
 
-    tab_row: "tabs"."row" = 2400, Length, 1200..=9600, "5.2", "The row of tabs of a `match` or `handle` in tabs.";
+    tab_row: "tabs"."row" = 2400, Length, 1200..=9600, "5.2", "The row of tabs of a `match`, a `handle` or an `events` in tabs.";
     tab_height: "tabs"."height" = 2000, Length, 1200..=8000, "5.2", "A tab.";
     tab_gap: "tabs"."gap" = 400, Length, 0..=1600, "5.2", "Between two tabs.";
     tab_arm_header: "tabs"."arm_header" = 800, Length, 0..=3200, "5.2", "Under the row of tabs, above the arm shown.";

@@ -659,8 +659,7 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <rect x="467" y="216" width="152" height="24" rx="6" style="fill: var(--frame-band)"/>
 <rect x="467" y="228" width="152" height="12" style="fill: var(--frame-band)"/>
 <rect x="467" y="216" width="152" height="248" rx="6" style="fill: none; stroke: var(--frame-stroke); stroke-width: 2"/>
-<polyline points="479,228 483.8,228" style="fill: none; stroke: var(--frame-stroke); stroke-width: 1.5"/>
-<polyline points="491,223.2 483.8,223.2 483.8,232.8 491,232.8" style="fill: none; stroke: var(--frame-stroke); stroke-width: 1.5"/>
+<polygon points="480.8,222.6 489.2,222.6 480.8,233.4 489.2,233.4" style="fill: none; stroke: var(--frame-stroke); stroke-width: 1.5"/>
 <text x="495" y="231.65" font-size="10" style="fill: var(--node-title)">events</text>
 <circle cx="467" cy="228" r="3" style="fill: var(--node-fill); stroke: var(--wire-channel); stroke-width: 1.5"/>
 <polygon points="619,413 622,416 619,419 616,416" style="fill: var(--wire-data)"/>
@@ -673,7 +672,7 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <text x="495" y="271.65" font-size="10" style="fill: var(--ink-muted)">stop</text>
 </g>
 <g data-arm="quit(q)">
-<text x="495" y="375.65" font-size="10" style="fill: var(--ink-muted)">quit(q)</text>
+<text x="495" y="375.65" font-size="10" style="fill: var(--wire-channel)">quit(q)</text>
 </g>
 <g data-arm="stop">
 <polygon points="603,309 606,312 603,315 600,312" style="fill: var(--wire-data)"/>

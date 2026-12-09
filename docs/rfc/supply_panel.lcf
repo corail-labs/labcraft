@@ -1,0 +1,44 @@
+labcraft 1
+
+use core
+use notifier
+
+/// The panel of a supply: one loop waits for the operator, passes each `voltage` set on to the other and sends `quit` at
+/// a press of `stop`; the other waits for a setpoint or for `quit`, and counts the setpoints it takes and each `period`
+/// that passes with none.
+fn supply_panel(period: duration) -> (applied: i32, idle: i32, err: error) {
+    quit = notifier.new(initial: false)
+    setpoint = notifier.new<f64>(initial: 0.0)
+    applied, idle = loop carry n = 0, carry k = 0 {
+        more = core.add(n, 1)
+        waited = core.add(k, 1)
+        done, got, missed = events {
+            setpoint(v) => yield (false, more, k)
+            quit(q) => yield (q, n, k)
+            timeout period => yield (false, n, waited)
+        }
+        next k = missed
+        next n = got
+        until done
+    }
+    err = loop carry e = none {
+        halt, e2 = events {
+            voltage(x) => {
+                e3 = notifier.send(setpoint, x, err: e)
+                yield (false, e3)
+            }
+            stop => {
+                e3 = notifier.send(quit, true, err: e)
+                yield (true, e3)
+            }
+            timeout 1 s => yield (false, e)
+        }
+        next e = e2
+        until halt
+    }
+}
+
+panel {
+    control stop: button
+    control voltage: numeric(default: 0.0)
+}
