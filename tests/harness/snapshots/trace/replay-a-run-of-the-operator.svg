@@ -59,8 +59,7 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <rect x="152" y="96" width="192" height="24" rx="6" style="fill: var(--frame-band)"/>
 <rect x="152" y="108" width="192" height="12" style="fill: var(--frame-band)"/>
 <rect x="152" y="96" width="192" height="296" rx="6" style="fill: none; stroke: var(--frame-stroke); stroke-width: 2"/>
-<polyline points="164,108 168.8,108" style="fill: none; stroke: var(--frame-stroke); stroke-width: 1.5"/>
-<polyline points="176,103.2 168.8,103.2 168.8,112.8 176,112.8" style="fill: none; stroke: var(--frame-stroke); stroke-width: 1.5"/>
+<polygon points="165.8,102.6 174.2,102.6 165.8,113.4 174.2,113.4" style="fill: none; stroke: var(--frame-stroke); stroke-width: 1.5"/>
 <text x="180" y="111.65" font-size="10" style="fill: var(--node-title)">events</text>
 <polygon points="344,317 347,320 344,323 341,320" style="fill: var(--wire-data)"/>
 <circle cx="344" cy="344" r="3" style="fill: var(--wire-data)"/>
