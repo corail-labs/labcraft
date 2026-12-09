@@ -144,15 +144,33 @@ pub(crate) fn rename(edit: &mut Edit, value: &Value, to: Name) -> Result<(), Edi
             rename_read(operand, from, to);
         }
     }
+    // An `events` whose frame sees the value names it by the source of an arm (spec 6.5), which no operand holds.
     for reader in after_readers {
-        let Some(args) = scope::statement_mut(target_function, &reader).and_then(crate::places::args_mut) else { continue };
-        rename_after(args, from, to);
+        let Some(statement) = scope::statement_mut(target_function, &reader) else { continue };
+        rename_sources(statement, from, to);
+        if let Some(args) = crate::places::args_mut(statement) {
+            rename_after(args, from, to);
+        }
     }
     let still_named = scope::values(edit.body_function()?).iter().any(|other| other.name == from);
     if !still_named {
         rename_in_layout(edit, from, to, false);
     }
     Ok(())
+}
+
+/// The arms of an `events` whose source is `from` wait on `to` (spec 6.5): a notifier that `rename` renames, or an element
+/// that `panel.rename` renames. A source of one segment only.
+pub(crate) fn rename_sources(statement: &mut Statement, from: Name, to: Name) {
+    let StatementKind::Binding { value: Rhs::Events(events), .. } = &mut statement.kind else { return };
+    for arm in &mut events.arms {
+        if let Pattern::Source { source, .. } = &mut arm.pattern
+            && source.first == from
+            && source.rest.is_empty()
+        {
+            source.first = to;
+        }
+    }
 }
 
 /// The `after:` of a call that wait for the value `from` wait for `to`.
@@ -187,6 +205,7 @@ pub(crate) fn rename_everywhere(edit: &mut Edit, from: Name, to: Name) -> Result
         if let Some(args) = crate::places::args_mut(statement) {
             rename_after(args, from, to);
         }
+        rename_sources(statement, from, to);
         if let StatementKind::Binding { targets, .. } = &mut statement.kind {
             for target in targets.iter_mut() {
                 if let Target::Name(_, name) = target

@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-use labcraft_graph::{Arg, Function, Gather, Label, LayoutKind, Operand, OrderRef, Path, Rhs, Statement, StatementKind, Target};
+use labcraft_graph::{Arg, Function, Gather, Label, LayoutKind, Operand, OrderRef, Path, Pattern, Rhs, Statement, StatementKind, Target};
 use labcraft_types::{Code, Diagnostic, Name};
 
 use crate::delete::{Reader, callee, take_out};
@@ -1746,6 +1746,13 @@ pub(crate) fn depends_on_itself(function: &Function, at: &Loc) -> bool {
     let Some(statement) = body.statements.get(at.index) else { return false };
     let inputs: HashSet<Name> = if at.body.is_empty() { function.signature.params.iter().map(|param| param.name).collect() } else { HashSet::new() };
     let reads: HashSet<Name> = deep_reads(statement).into_iter().filter(|name| !inputs.contains(name)).collect();
+    // A structure that reads what it binds itself: the source of an arm of an `events`, in it or deeper, that names one of
+    // its outputs, which no operand holds (spec 6.5).
+    let mut sources = HashSet::new();
+    deep_sources(statement, &mut sources);
+    if scope::targets(statement).into_iter().any(|name| sources.contains(&name)) {
+        return true;
+    }
     let starts: Vec<usize> = body
         .statements
         .iter()
@@ -1796,7 +1803,7 @@ fn reaches(function: &Function, body_path: &[scope::Step], starts: Vec<usize>, h
     false
 }
 
-/// Every name that a statement reads, in its sub-bodies too, and the labels of its `after:`.
+/// Every name that a statement reads, in its sub-bodies too, the labels of its `after:` and the notifiers of an `events`.
 fn deep_reads(statement: &Statement) -> Vec<Name> {
     let mut found = Vec::new();
     let loc = Loc { body: Vec::new(), index: 0 };
@@ -1817,12 +1824,40 @@ fn deep_reads(statement: &Statement) -> Vec<Name> {
             }
         }
     }
+    // The notifier that an arm of an `events` names is read by the structure, though no operand holds it (spec 6.5).
+    if let StatementKind::Binding { value: Rhs::Events(events), .. } = &statement.kind {
+        found.extend(sources_of(events));
+    }
     for (body, _) in scope::subs(statement) {
         for inner in &body.statements {
             found.extend(deep_reads(inner));
         }
     }
     found
+}
+
+/// The names that the arms of an `events` give as their sources: a notifier, or an element of the panel.
+fn sources_of(events: &labcraft_graph::Events) -> impl Iterator<Item = Name> + '_ {
+    events.arms.iter().filter_map(|arm| match &arm.pattern {
+        Pattern::Source { source, .. } => Some(source.first),
+        _ => None,
+    })
+}
+
+/// The sources of the `events` of a statement, in it or deeper, that name a value from outside it, added to `found`: a
+/// value bound in a sub-body, or at its head, hides an outer one of the same name (R-3).
+fn deep_sources(statement: &Statement, found: &mut HashSet<Name>) {
+    if let StatementKind::Binding { value: Rhs::Events(events), .. } = &statement.kind {
+        found.extend(sources_of(events));
+    }
+    for (sub, (body, _)) in scope::subs(statement).into_iter().enumerate() {
+        let mut inner = HashSet::new();
+        for line in &body.statements {
+            deep_sources(line, &mut inner);
+        }
+        let bound: HashSet<Name> = body.statements.iter().flat_map(scope::targets).chain(scope::head_names(statement, sub)).collect();
+        found.extend(inner.into_iter().filter(|name| !bound.contains(name)));
+    }
 }
 
 pub(crate) fn names_in(operand: &Operand, found: &mut Vec<Name>) {

@@ -1,0 +1,66 @@
+fn soak_bench.soak_bench(supply: string = "ASRL3::INSTR", limit: f64[A] = 0.5 A, period: duration = 200000000 ns, log: string = "soak_bench.log") -> (measured: f64[A], count: i32, logged: i32, err: error)
+  element supply: text_box string = "ASRL3::INSTR" (input 0)
+  element limit: numeric f64[A] = 0.5 A (input 1)
+  element period: numeric duration = 200000000 ns (input 2)
+  element log: text_box string = "soak_bench.log" (input 3)
+  element stop: button(mode: latched) bool = false
+  element voltage: numeric f64[V] = 5.0 V
+  element err: error error = none (output 3)
+  element current: numeric f64[A] = 0.0 A
+  element over_limit: led bool = false
+  element trend: chart(history: 600) f64[A] = 0.0 A
+  region (supply, limit, period, log) -> (measured, count, logged, err)
+    0 cleared = native file.write_text(log, "", none)  skip(err: 2)
+    1 first = primitive ui.get(element voltage)
+    2 measures, e0 = primitive queue.new(64, none)  skip(err: 1)
+    3 logged, e13 = loop (carries 2, collects 0) (0, cleared, measures, log)
+      region (got, e, measures, log) -> (more, e15, done)
+        0 a, e14 = primitive queue.dequeue(measures, …, none)  skip(err: 2)
+        1 done, step, e15 = handle (e14, a, log, e)
+          arm ok (a, log, e) -> (false, 1, e16)
+            0 y = primitive core.unitless(a, [A])
+            1 line = primitive string.format(y, template "{y:.6}\n")
+            2 e16 = native file.append_text(log, line, e)  skip(err: 2)
+          arm queue.closed (a, log, e) -> (true, 0, e)
+          arm _ binds 1 (other, a, log, e) -> (true, 0, other)
+        2 more = primitive core.add(got, step)
+    4 quit = primitive notifier.new(false)
+    5 session, e1 = call visa.open(supply, 2000000000 ns, none)  runs
+    6 session2, e2 = call visa.set_serial(session, 9600, 8, serial.Parity.None, serial.StopBits.Two, serial.Flow.DtrDsr, true, true, e1)  runs  holds session
+    7 session3, e3 = call visa.write(session2, "SYST:REM", e2)  runs  holds session2
+    8 setpoint = primitive notifier.new(first)
+    9 eh = loop (carries 1, collects 0) (none, quit, setpoint)
+      region (e, quit, setpoint) -> (h1, halt)
+        0 halt, h1 = events (quit, setpoint, e, quit)
+          arm element 5 binds 1 (v, setpoint, e, quit) -> (false, h2)
+            0 h2 = primitive notifier.send(setpoint, v, e)  skip(err: 2)
+          arm element 4 (setpoint, e, quit) -> (true, h3)
+            0 h3 = primitive notifier.send(quit, true, e)  skip(err: 2)
+          arm notifier 0 binds 1 (asked, setpoint, e, quit) -> (asked, e)
+    10 volts = primitive core.unitless(first, [V])
+    11 command = primitive string.format(volts, template "VOLT {volts:.3}")
+    12 session4, e4 = call visa.write(session3, command, e3)  runs  holds session3
+    13 session5, e5 = call visa.write(session4, "OUTP ON", e4)  runs  holds session4
+    14 session6, measured, count, e6 = loop (carries 4, collects 0) (session5, 0.0 A, 0, e5, setpoint, measures, period, quit, limit)
+      region (s, last, n, e, setpoint, measures, period, quit, limit) -> (s2, amps, next.n, e10, halt)
+        0 wanted = primitive notifier.latest(setpoint, default c12)
+        1 w = primitive core.unitless(wanted, [V])
+        2 order = primitive string.format(w, template "VOLT {w:.3}")
+        3 s1, e7 = call visa.write(s, order, e)  runs  holds s
+        4 s2, raw, e8 = call scpi.query_f64(s1, "MEAS:CURR?", e7)  runs  holds s1
+        5 amps = primitive core.with_unit(raw, [A])
+        6 drawn = primitive ui.set(amps, element trend)
+        7 e9 = primitive queue.enqueue(measures, amps, …, e8)  skip(err: 3)
+        8 e10 = primitive time.wait(period, e9)  skip(err: 1)
+        9 asked = primitive notifier.latest(quit, default c7) after(e10)
+        10 failed = primitive core.ne(e10, none)
+        11 halt = primitive core.or(asked, failed)
+        12 high = primitive core.gt(amps, limit)
+        13 lit = primitive ui.set(high, element over_limit)
+        14 shown = primitive ui.set(amps, element current)
+        17 @96: next.n = primitive core.add(n, 1)
+    15 closed = primitive queue.close(measures, e6)  skip(err: 1, always)
+    16 told = primitive notifier.send(quit, true, none) after(e6)  skip(err: 2)
+    17 session7, e11 = call visa.write(session6, "OUTP OFF", none) after(told)  runs  holds session6
+    18 e12 = call visa.close(session7, e11)  runs  holds session7
+    19 err = primitive errors.merge(closed, e0, eh, e12, e13)

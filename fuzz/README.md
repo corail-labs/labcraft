@@ -41,7 +41,9 @@ bash fuzz/run.sh channels 60
 The workflow `fuzz` (`.github/workflows/fuzz.yml`) builds every target and `deep_seeds` once, then runs the targets
 with `bash fuzz/side_by_side.sh 60 <target>...`, four at a time, the vCPUs of the runner, so that two targets never
 share one. `side_by_side.sh` runs `run.sh` for each target at once, keeps each output in `target/<target>.out`, prints
-them one after the other when all have ended, or when the job stops it, and fails when one of them failed, naming it.
+them one after the other when all have ended, or when it is stopped, and fails when one of them failed, naming it. Each
+step of the workflow runs it under `timeout 6m`, which stops it itself: a job cancelled at its time limit stops only the
+shell of the step, and the outputs would be lost.
 Run on a machine with fewer CPUs than targets, the targets share them and each fuzzes less in its 60 s.
 
 `run.sh` runs one target, for a number of seconds of fuzzing: with one worker they count from the end of the reading of

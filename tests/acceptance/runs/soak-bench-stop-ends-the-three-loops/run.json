@@ -1,0 +1,12 @@
+{
+  "function": "soak_bench",
+  "folder": "examples/soak_bench",
+  "sim": "examples/soak_bench/supply.toml",
+  "set": [
+    {
+      "element": "stop",
+      "value": true,
+      "at": "12.1 s"
+    }
+  ]
+}

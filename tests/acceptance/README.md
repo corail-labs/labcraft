@@ -66,7 +66,10 @@ that `two_benches` makes (`python tests/acceptance/runs/noise.py 1 230 0.05 10`)
 `tests/harness` gives every `run.json` to `run.start` unchanged, on a session of `engine` whose root is the repository
 held in memory: natively through the command, with the real clock for a case in real time, in WASM, which has no
 threads, through `engine::run_to_end`, the same judging, run and report. It reads back the trace that the run wrote to `.labcraft/runs/`, and checks that each line reads
-and that its last says the status of the report. Only Rust runs the corpus: the Python proof of concept, which also ran it, was retired after M0 (2026-11-15).
+and that its last says the status of the report. A case whose function writes with `file` (0.7.0, `examples/soak_bench/`)
+is left out of it: `file` writes on the real file system, which the repository in memory is not, and WASM has none.
+`apps/labcraft-cli/tests/run.rs` runs such a case natively instead, on a copy of its folder, through the command and
+`run.start`, with the same checks of its report and its trace. Only Rust runs the corpus: the Python proof of concept, which also ran it, was retired after M0 (2026-11-15).
 
 [`agent/scenario-1.sh`](agent/scenario-1.sh) plays scenario 1 itself, by hand: five Claude Code sessions, each in an
 empty folder with the MCP server and the skills, then [`agent/scenario-1.py`](agent/scenario-1.py) checks what each left

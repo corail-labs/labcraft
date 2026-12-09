@@ -54,7 +54,6 @@ impl Drop for Scratch {
     }
 }
 
-/// The report of `run.start` for the same parameters, from a session of `engine` on the repository.
 /// The real clock, for a case in real time.
 struct Real(std::time::Instant);
 
@@ -68,14 +67,16 @@ impl labcraft_engine::Clock for Real {
     }
 }
 
-fn engine_report(params: &Value) -> Value {
+/// The report of `run.start` for the same parameters, from a session of `engine` on `root`: the repository, or a copy of
+/// the folder of a case that writes files.
+fn engine_report(root: &Path, params: &Value) -> Value {
     let real_time = params["mode"] == "real_time";
     std::thread::scope(|scope| {
         std::thread::Builder::new()
             .stack_size(labcraft_format::STACK_SIZE)
             .spawn_scoped(scope, || {
                 let config = Config {
-                    root: repository(),
+                    root: root.to_path_buf(),
                     lib_paths: Vec::new(),
                     limits: Limits::default(),
                     shipped: labcraft_cli::shipped(),
@@ -165,6 +166,98 @@ fn exit_of(status: &str) -> i32 {
     }
 }
 
+/// Whether the file of the function of a case, `FOLDER/FUNCTION.lcf` with a `/` for each `.`, uses `file`.
+fn writes_files(params: &Value) -> bool {
+    let folder = params["folder"].as_str().unwrap_or(".");
+    let file = format!("{}.lcf", params["function"].as_str().unwrap_or_default().replace('.', "/"));
+    fs::read_to_string(repository().join(folder).join(file)).is_ok_and(|text| text.contains("\nuse file\n"))
+}
+
+/// The programs and simulation files of `folder` of the repository, copied at the same place below the scratch folder,
+/// which is returned: the root to run them from.
+fn copy_of_folder(folder: &str, scratch: &Scratch) -> PathBuf {
+    let copy = scratch.0.join(folder);
+    fs::create_dir_all(&copy).unwrap();
+    for entry in fs::read_dir(repository().join(folder)).unwrap().flatten() {
+        if entry.path().extension().is_some_and(|extension| extension == "lcf" || extension == "toml") {
+            fs::copy(entry.path(), copy.join(entry.file_name())).unwrap();
+        }
+    }
+    scratch.0.clone()
+}
+
+/// What `expected` gives and `actual` does not hold, by the rules of `differences` in `tests/harness/src/runs.rs`, which
+/// this crate cannot reach: an object the keys it gives (`how` says how the values were found, and is not compared), an
+/// array every element, in order; numbers compare as numbers, and a range `{"at_least": a, "below": b}` takes a number
+/// from `a` to below `b`.
+fn differences(expected: &Value, actual: &Value, at: &str, found: &mut Vec<String>) {
+    let range = expected
+        .as_object()
+        .filter(|object| object.len() == 2)
+        .and_then(|object| Some((object.get("at_least")?.as_f64()?, object.get("below")?.as_f64()?)));
+    if let (Some((least, below)), Some(number)) = (range, actual.as_f64()) {
+        if !(least..below).contains(&number) {
+            found.push(format!("{at}: {number}, expected from {least} to below {below}"));
+        }
+        return;
+    }
+    match (expected, actual) {
+        (Value::Object(expected), Value::Object(actual)) => {
+            for (key, value) in expected.iter().filter(|(key, _)| key.as_str() != "how") {
+                match actual.get(key) {
+                    Some(got) => differences(value, got, &format!("{at}.{key}"), found),
+                    None => found.push(format!("{at}.{key}: missing")),
+                }
+            }
+        }
+        (Value::Array(expected), Value::Array(actual)) if expected.len() == actual.len() => {
+            for (index, (value, got)) in expected.iter().zip(actual).enumerate() {
+                differences(value, got, &format!("{at}[{index}]"), found);
+            }
+        }
+        (Value::Number(expected), Value::Number(actual)) if expected.as_f64() == actual.as_f64() => {}
+        _ if expected == actual => {}
+        _ => found.push(format!("{at}: {expected}, got {actual}")),
+    }
+}
+
+/// What `the_corpus_of_runs_gives_its_expected_reports` of `tests/harness/src/runs.rs` checks of a case, for one that it
+/// leaves out because it writes files: the report against `expected.json`, which says how its values were found; the
+/// fields that say how the run ended, that it was cut, what was set on its panel or that an `events` dropped events,
+/// absent when the case does not give them; and the trace of the same run by `run.start`, on the copy at `root`: each line
+/// reads, its events are numbered in order, and the last says the status of the report.
+fn checks_as_the_harness(name: &str, case: &Path, report: &Value, root: &Path) {
+    let expected: Value = serde_json::from_slice(&fs::read(case.join("expected.json")).unwrap()).unwrap();
+    assert!(expected.get("how").is_some(), "{name}: expected.json says how its values were found");
+    assert_eq!(report["schema"], "labcraft-run/1", "{name}");
+    let mut found = Vec::new();
+    differences(&expected, report, "", &mut found);
+    for key in ["error", "fault", "abort", "truncated", "panel", "events"] {
+        if expected.get(key).is_none() && report.get(key).is_some() {
+            found.push(format!(".{key}: {}, expected none", report[key]));
+        }
+    }
+    assert!(found.is_empty(), "{name}: {}\n{report}", found.join("\n"));
+    let params: Value = serde_json::from_slice(&fs::read(case.join("run.json")).unwrap()).unwrap();
+    let traced = engine_report(root, &params);
+    let file = traced["trace"]["file"].as_str().unwrap_or_else(|| panic!("{name}: no trace: {traced}"));
+    let text = fs::read_to_string(root.join(file)).unwrap();
+    let lines: Vec<Value> = text.lines().map(|line| serde_json::from_str(line).unwrap_or_else(|error| panic!("{name}: {error}: {line}"))).collect();
+    assert_eq!(lines[0]["schema"], "labcraft-trace/1", "{name}");
+    let mut seq = 0;
+    for line in &lines[1..] {
+        let next = line["seq"].as_u64().unwrap();
+        assert!(next > seq, "{name}: seq {next} after {seq}");
+        seq = next;
+        if let Some(iter) = line["iter"].as_array() {
+            assert_eq!(line["loops"].as_array().map(Vec::len), Some(iter.len()), "{name}: {line}");
+        }
+    }
+    let end = lines.last().unwrap();
+    assert_eq!((end["event"].as_str(), end["status"].as_str()), (Some("end"), traced["status"].as_str()), "{name}");
+    assert_eq!(traced["trace"]["events"].as_u64(), Some(lines.len() as u64 - 1), "{name}: events of the report and lines of the trace");
+}
+
 #[test]
 fn every_case_of_the_corpus_gives_through_the_command_line_the_report_of_run_start() {
     let corpus = repository().join("tests/acceptance/runs");
@@ -179,11 +272,20 @@ fn every_case_of_the_corpus_gives_through_the_command_line_the_report_of_run_sta
         let scratch = Scratch::new(&name);
         let options = options_of(&params, &scratch);
         let options: Vec<&str> = options.iter().map(String::as_str).collect();
-        let output = cli(&options);
+        // A case whose program writes files runs on a copy of its folder, so that nothing is written into the repository; and
+        // the harness, which holds the repository in memory, leaves it out, so its report is compared here with its
+        // `expected.json` too (tests/harness/src/runs.rs, `in_memory`).
+        let folder = params["folder"].as_str().unwrap_or(".");
+        let writes = writes_files(&params);
+        let root = if writes { copy_of_folder(folder, &scratch) } else { repository() };
+        let output = cli_in(&root, &options);
         let report = report_of(&output);
         let status = report["status"].as_str().unwrap().to_owned();
         assert_eq!(output.status.code(), Some(exit_of(&status)), "{name}: {report}");
-        let expected = engine_report(&params);
+        if writes {
+            checks_as_the_harness(&name, &case, &report, &root);
+        }
+        let expected = engine_report(&root, &params);
         let (mut got, mut want) = (without_real_time(report), without_real_time(expected));
         // A problem with an argument is at its key in the file of `--args`, not at the signature (cli.md 6.3).
         for report in [&mut got, &mut want] {
@@ -601,6 +703,38 @@ fn the_example_soak_stops_on_its_button() {
     assert_eq!(output(&report, "err"), Value::Null, "{report}");
     let commands = report["instruments"][0]["commands"].as_array().unwrap();
     assert_eq!(commands.last().map(|command| &command["sent"]), Some(&json!("OUTP OFF")), "{report}");
+}
+
+/// Scenario 1 of acceptance-0.7.0, points 2 and 5, on a copy of `examples/soak_bench/` (a run writes its log into its
+/// project): the log holds one line per measure, in order, each the answer of the supply to its `MEAS:CURR?`, as many as
+/// `count`; another `--schedule-seed` gives the same file and the same outputs (spec 8). The values themselves are in the
+/// case `soak-bench-stop-ends-the-three-loops` of the corpus of runs.
+#[test]
+fn the_log_of_soak_bench_holds_each_measure_whatever_the_seed() {
+    let scratch = Scratch::new("soak-bench");
+    let root = copy_of_folder("examples/soak_bench", &scratch);
+    let project = root.join("examples/soak_bench");
+    let run = |seed: &str| {
+        let args = ["run", "--json", "--no-trace", "--schedule-seed", seed, "--sim", "examples/soak_bench/supply.toml", "--set", "stop=true@12.1s"];
+        let report = report_of(&cli_in(&root, &[&args[..], &["examples/soak_bench", "soak_bench"]].concat()));
+        assert_eq!(report["status"], json!("ok"), "{report}");
+        let log = fs::read_to_string(project.join("soak_bench.log")).unwrap();
+        (report, log)
+    };
+    let (report, log) = run("0");
+    let answers: Vec<&str> = report["instruments"][0]["commands"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|command| command["sent"] == "MEAS:CURR?")
+        .map(|command| command["answer"].as_str().unwrap())
+        .collect();
+    assert_eq!(log.lines().collect::<Vec<_>>(), answers, "one line per measure, in order");
+    assert_eq!(output(&report, "count"), json!(answers.len()), "{report}");
+    assert_eq!(output(&report, "logged"), json!(answers.len()), "{report}");
+    let (again, same) = run("7");
+    assert_eq!(same, log);
+    assert_eq!(again["outputs"], report["outputs"]);
 }
 
 /// Cli.md 6.4 (decision of the owner, 2026-12-07, #612): `current` of `soak_test` is an `indicator`, written by the function, so

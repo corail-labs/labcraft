@@ -385,15 +385,8 @@ fn rename_in_body(edit: &mut Edit, judge: &dyn Judge, from: Name, to: Name) -> R
     }
     let function = edit.body_function_mut()?;
     for loc in scope::all(function) {
-        let Some(statement) = scope::statement_mut(function, &loc) else { continue };
-        let StatementKind::Binding { value: labcraft_graph::Rhs::Events(events), .. } = &mut statement.kind else { continue };
-        for arm in &mut events.arms {
-            if let labcraft_graph::Pattern::Source { source, .. } = &mut arm.pattern
-                && source.first == from
-                && source.rest.is_empty()
-            {
-                source.first = to;
-            }
+        if let Some(statement) = scope::statement_mut(function, &loc) {
+            names::rename_sources(statement, from, to);
         }
     }
     for (loc, at) in found {
