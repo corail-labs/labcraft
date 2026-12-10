@@ -1,12 +1,12 @@
-//! A wire as `view.select` names it (commands.md 9.2): its name, `got -> kept`, and the arm of a `yield` when another arm
-//! of the structure yields the same value to the same output, which the name alone does not tell apart. In JSON, the name
-//! alone is a string, and with its arm `{ "wire": "got -> kept", "arm": "voltage(v)" }`.
+//! A wire as `view.select` names it (commands.md 9.2): its name, `got -> kept`, and the arm of a `yield` that the name alone
+//! does not tell apart (another arm yields the same value to the same output, or the selector reads it). In JSON, the name
+//! alone is a string, and with its arm `{ "wire": "got -> kept", "arm": "voltage(v)" }`; a binary format, which tells no
+//! form from another (the messages of the web page), has the pair.
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 /// A wire named, with the arm of its `yield` when the name alone is ambiguous.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(from = "Written", into = "Written")]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct WireName {
     pub wire: String,
     /// The patterns or the source of the arm, as the text writes them, as `wire.disconnect` takes its `arm`.
@@ -38,6 +38,22 @@ impl std::fmt::Display for WireName {
         match &self.arm {
             None => formatter.write_str(&self.wire),
             Some(arm) => write!(formatter, "{} (arm `{arm}`)", self.wire),
+        }
+    }
+}
+
+impl Serialize for WireName {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        if serializer.is_human_readable() { Written::from(self.clone()).serialize(serializer) } else { (&self.wire, &self.arm).serialize(serializer) }
+    }
+}
+
+impl<'de> Deserialize<'de> for WireName {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<WireName, D::Error> {
+        if deserializer.is_human_readable() {
+            Written::deserialize(deserializer).map(WireName::from)
+        } else {
+            <(String, Option<String>)>::deserialize(deserializer).map(|(wire, arm)| WireName { wire, arm })
         }
     }
 }
