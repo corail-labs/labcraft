@@ -130,11 +130,24 @@ pub enum Op {
         within: Within,
     },
     /// `constant.add`: `value` is a constant written as in a file (`240 V`).
-    ConstantAdd { file: String, value: String, at: Option<Point>, name: Option<String>, within: Within },
+    ConstantAdd {
+        file: String,
+        value: String,
+        at: Option<Point>,
+        name: Option<String>,
+        within: Within,
+    },
     /// `constant.set`: `value` is a constant written as in a file, for the named constant `constant`.
-    ConstantSet { file: String, constant: String, value: String },
+    ConstantSet {
+        file: String,
+        constant: String,
+        value: String,
+    },
     /// `node.delete`.
-    NodeDelete { file: String, nodes: Vec<String> },
+    NodeDelete {
+        file: String,
+        nodes: Vec<String>,
+    },
     /// `wire.connect`.
     WireConnect {
         file: String,
@@ -155,19 +168,45 @@ pub enum Op {
         arm: Option<String>,
     },
     /// `node.move`: the nodes of one frame by `by`, each fixed.
-    NodeMove { file: String, nodes: Vec<String>, by: Point },
+    NodeMove {
+        file: String,
+        nodes: Vec<String>,
+        by: Point,
+    },
     /// `frame.resize`: `frame size (w, h)`, or `frame ys size (w, h)` for the structure `inside`; with no size, its
     /// entry goes.
-    FrameResize { file: String, inside: Option<String>, size: Option<Point> },
+    FrameResize {
+        file: String,
+        inside: Option<String>,
+        size: Option<Point>,
+    },
     /// `terminal.move`: `input x at y` or `output x at y`.
-    TerminalMove { file: String, terminal: Terminal, y: i64 },
+    TerminalMove {
+        file: String,
+        terminal: Terminal,
+        y: i64,
+    },
     /// `node.place`: one node at `at` in its frame, fixed.
-    NodePlace { file: String, node: String, at: Point },
+    NodePlace {
+        file: String,
+        node: String,
+        at: Point,
+    },
     /// `node.reframe`: the nodes of one frame into the frame of `within`, the first at `at`, each fixed; `through` says how
     /// each value that leaves a loop goes out of it, by its name.
-    NodeReframe { file: String, nodes: Vec<String>, within: Within, at: Option<Point>, through: BTreeMap<String, Through> },
+    NodeReframe {
+        file: String,
+        nodes: Vec<String>,
+        within: Within,
+        at: Option<Point>,
+        through: BTreeMap<String, Through>,
+    },
     /// `node.set_view`: `None` is `default`, which removes the view.
-    NodeSetView { file: String, nodes: Vec<String>, view: Option<labcraft_graph::View> },
+    NodeSetView {
+        file: String,
+        nodes: Vec<String>,
+        view: Option<labcraft_graph::View>,
+    },
     /// `layout.arrange`: `nodes` is `None` when the command names no node.
     LayoutArrange {
         file: String,
@@ -181,7 +220,6 @@ pub enum Op {
     WireRoute {
         file: String,
         wire: String,
-        /// The arm of a `yield`, as for `wire.disconnect`.
         arm: Option<String>,
         via: Vec<Point>,
     },
@@ -203,21 +241,53 @@ pub enum Op {
         arm: Option<String>,
     },
     /// `input.set_element`: the name of an element; `None` leaves a hole.
-    InputSetElement { file: String, to: String, element: Option<String> },
+    InputSetElement {
+        file: String,
+        to: String,
+        element: Option<String>,
+    },
     /// `input.add_value`: holes after the last value of a variadic parameter or the last element of an array.
-    InputAddValue { file: String, to: String, count: usize },
+    InputAddValue {
+        file: String,
+        to: String,
+        count: usize,
+    },
     /// `input.remove_value`: a value of a variadic parameter or an element of an array.
-    InputRemoveValue { file: String, to: String },
+    InputRemoveValue {
+        file: String,
+        to: String,
+    },
     /// `value.rename`: a value, or a label (`#close`).
-    ValueRename { file: String, value: String, name: String },
+    ValueRename {
+        file: String,
+        value: String,
+        name: String,
+    },
     /// `node.set_label`: the node that starts on `line`, from 1.
-    NodeSetLabel { file: String, line: u32, label: String },
+    NodeSetLabel {
+        file: String,
+        line: u32,
+        label: String,
+    },
     /// `node.set_template`: `template` is a string literal as the text writes it.
-    NodeSetTemplate { file: String, node: String, template: String },
+    NodeSetTemplate {
+        file: String,
+        node: String,
+        template: String,
+    },
     /// `node.set_types`: the type arguments of a call, each as the text writes it (`f64[A]`); none removes them.
-    NodeSetTypes { file: String, node: String, types: Vec<String> },
+    NodeSetTypes {
+        file: String,
+        node: String,
+        types: Vec<String>,
+    },
     /// `fragment.paste`: `text` holds a function, whose body goes into the frame, its top-left corner at `at`.
-    FragmentPaste { file: String, text: String, at: Point, within: Within },
+    FragmentPaste {
+        file: String,
+        text: String,
+        at: Point,
+        within: Within,
+    },
     /// `structure.surround`: the nodes of one frame in a new structure, or an empty one in the frame of `within` when
     /// `nodes` is empty (commands.md 9.6).
     StructureSurround {
@@ -232,67 +302,199 @@ pub enum Op {
         at: Option<Point>,
     },
     /// `structure.add_arm`.
-    StructureAddArm { file: String, structure: String, patterns: String },
+    StructureAddArm {
+        file: String,
+        structure: String,
+        patterns: String,
+    },
     /// `structure.set_patterns`.
-    StructureSetPatterns { file: String, structure: String, arm: String, patterns: String },
+    StructureSetPatterns {
+        file: String,
+        structure: String,
+        arm: String,
+        patterns: String,
+    },
     /// `structure.add_carry`.
-    StructureAddCarry { file: String, structure: String, name: String, initial: Option<String>, ty: Option<String> },
+    StructureAddCarry {
+        file: String,
+        structure: String,
+        name: String,
+        initial: Option<String>,
+        ty: Option<String>,
+    },
     /// `structure.add_clause`.
-    StructureAddClause { file: String, structure: String, over: String, name: Option<String> },
+    StructureAddClause {
+        file: String,
+        structure: String,
+        over: String,
+        name: Option<String>,
+    },
     /// `structure.add_collect`.
-    StructureAddCollect { file: String, structure: String, value: String, name: Option<String> },
+    StructureAddCollect {
+        file: String,
+        structure: String,
+        value: String,
+        name: Option<String>,
+    },
     /// `structure.add_last`.
-    StructureAddLast { file: String, structure: String, value: String, name: Option<String> },
+    StructureAddLast {
+        file: String,
+        structure: String,
+        value: String,
+        name: Option<String>,
+    },
     /// `structure.add_until`: `until value`, or a hole, in a `for` (commands.md 9.10).
-    StructureAddUntil { file: String, structure: String, value: Option<String> },
+    StructureAddUntil {
+        file: String,
+        structure: String,
+        value: Option<String>,
+    },
     /// `structure.add_yield`: the arm `arm`, by its patterns, yields `value` as a new output.
-    StructureAddYield { file: String, structure: String, arm: String, value: String, name: Option<String> },
+    StructureAddYield {
+        file: String,
+        structure: String,
+        arm: String,
+        value: String,
+        name: Option<String>,
+    },
     /// `structure.remove_part`: an arm by its patterns, `carry x`, `in x`, `collect y`, `last y` or `until` of a `for`.
-    StructureRemovePart { file: String, structure: String, part: String },
+    StructureRemovePart {
+        file: String,
+        structure: String,
+        part: String,
+    },
     /// `structure.set_passage`: a part `carry x`, `collect y` or `last y` of a loop becomes another of the three.
-    StructureSetPassage { file: String, structure: String, part: String, to: Passage },
+    StructureSetPassage {
+        file: String,
+        structure: String,
+        part: String,
+        to: Passage,
+    },
     /// `structure.set_option`.
-    StructureSetOption { file: String, structure: String, option: StructureOption, on: bool },
+    StructureSetOption {
+        file: String,
+        structure: String,
+        option: StructureOption,
+        on: bool,
+    },
     /// `function.set_doc`: an empty text removes the documentation.
-    FunctionSetDoc { file: String, doc: String },
+    FunctionSetDoc {
+        file: String,
+        doc: String,
+    },
     /// `signature.add`: `ty` and `default` as a file writes them; `position` among the terminals of its side.
-    SignatureAdd { file: String, terminal: Terminal, ty: String, default: Option<String>, position: Option<u64> },
+    SignatureAdd {
+        file: String,
+        terminal: Terminal,
+        ty: String,
+        default: Option<String>,
+        position: Option<u64>,
+    },
     /// `signature.remove`.
-    SignatureRemove { file: String, terminal: Terminal },
+    SignatureRemove {
+        file: String,
+        terminal: Terminal,
+    },
     /// `signature.rename`: in the file of the function, and in the calls of the files of the project that name the input.
-    SignatureRename { file: String, terminal: Terminal, name: String },
+    SignatureRename {
+        file: String,
+        terminal: Terminal,
+        name: String,
+    },
     /// `signature.set_type`.
-    SignatureSetType { file: String, terminal: Terminal, ty: String },
+    SignatureSetType {
+        file: String,
+        terminal: Terminal,
+        ty: String,
+    },
     /// `signature.set_default`: `None` makes the input required.
-    SignatureSetDefault { file: String, terminal: Terminal, default: Option<String> },
+    SignatureSetDefault {
+        file: String,
+        terminal: Terminal,
+        default: Option<String>,
+    },
     /// `block.set_terminal`: the line of `terminal` in the `terminals` section; `None` removes it.
-    BlockSetTerminal { file: String, terminal: Terminal, at: Option<BlockAt> },
+    BlockSetTerminal {
+        file: String,
+        terminal: Terminal,
+        at: Option<BlockAt>,
+    },
     /// `block.set_size`: `top N` and `left N`, each when given; `Some(None)` removes one.
-    BlockSetSize { file: String, top: Option<Option<u32>>, left: Option<Option<u32>> },
+    BlockSetSize {
+        file: String,
+        top: Option<Option<u32>>,
+        left: Option<Option<u32>>,
+    },
     /// `block.set_band`: `None` removes the line.
-    BlockSetBand { file: String, band: Option<labcraft_graph::BandPlace> },
+    BlockSetBand {
+        file: String,
+        band: Option<labcraft_graph::BandPlace>,
+    },
     /// `block.set_color`, `block.set_fill` and `block.set_stroke`: `#RRGGBB` as given; `None` removes the line.
-    BlockSetColour { file: String, role: labcraft_graph::ColourRole, colour: Option<String> },
+    BlockSetColour {
+        file: String,
+        role: labcraft_graph::ColourRole,
+        colour: Option<String>,
+    },
     /// `block.set_outline`: the items of the section, one per line; `None` removes it.
-    BlockSetOutline { file: String, outline: Option<String> },
+    BlockSetOutline {
+        file: String,
+        outline: Option<String>,
+    },
     /// `block.reset`: the `terminals` and `outline` sections go.
-    BlockReset { file: String },
+    BlockReset {
+        file: String,
+    },
     /// `panel.add`: `direction name: kind`, a `control` when `control`; fixed at `at` when it is given.
-    PanelAdd { file: String, kind: String, control: bool, name: Option<String>, at: Option<Point> },
+    PanelAdd {
+        file: String,
+        kind: String,
+        control: bool,
+        name: Option<String>,
+        at: Option<Point>,
+    },
     /// `panel.delete`.
-    PanelDelete { file: String, elements: Vec<String> },
+    PanelDelete {
+        file: String,
+        elements: Vec<String>,
+    },
     /// `panel.move`: the elements by `by`, each fixed.
-    PanelMove { file: String, elements: Vec<String>, by: Point },
+    PanelMove {
+        file: String,
+        elements: Vec<String>,
+        by: Point,
+    },
     /// `panel.free`: their `element` entries go.
-    PanelFree { file: String, elements: Vec<String> },
+    PanelFree {
+        file: String,
+        elements: Vec<String>,
+    },
     /// `panel.resize`: `None` removes the size of its entry.
-    PanelResize { file: String, element: String, size: Option<Point> },
+    PanelResize {
+        file: String,
+        element: String,
+        size: Option<Point>,
+    },
     /// `panel.rename`: an element that shows an input or an output is renamed with it, its callers included.
-    PanelRename { file: String, element: String, name: String },
+    PanelRename {
+        file: String,
+        element: String,
+        name: String,
+    },
     /// `panel.set_kind`: `control` is `None` to keep the direction.
-    PanelSetKind { file: String, element: String, kind: String, control: Option<bool> },
+    PanelSetKind {
+        file: String,
+        element: String,
+        kind: String,
+        control: Option<bool>,
+    },
     /// `panel.set_argument`: `value` as an argument holds it; `None` removes the argument.
-    PanelSetArgument { file: String, element: String, argument: String, value: Option<String> },
+    PanelSetArgument {
+        file: String,
+        element: String,
+        argument: String,
+        value: Option<String>,
+    },
 }
 
 /// An option of a loop (spec 6.2, 6.3).

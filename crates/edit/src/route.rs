@@ -214,10 +214,16 @@ pub(crate) fn route(edit: &mut Edit, judge: &dyn Judge, wire: &str, arm: Option<
     }
     let of_value = by_value(&drawn);
     let found = match chosen(edit, &of_value, wire) {
+        // A `yield` that the name of its `layout` entry would not tell apart: from the other arms, or from the selector.
         Err(error) if arm.is_some() && error.code == "edit.ambiguous" => {
+            let several = matches!(
+                crate::wire::find(edit, judge, &function, wire),
+                Err(error) if error.code == "edit.ambiguous" && error.parameter == Some("arm")
+            );
+            let why = if several { "is yielded by several arms" } else { "names the selector of its structure too" };
             return Err(EditError::invalid(
                 "arm",
-                format!("`{}` is yielded by several arms: the `layout` section keeps the automatic route of such a wire (spec 11)", crate::cut(wire)),
+                format!("`{}` {why}: the `layout` section keeps the automatic route of such a wire (spec 11)", crate::cut(wire)),
             ));
         }
         found => found?.clone(),

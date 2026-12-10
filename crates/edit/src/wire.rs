@@ -674,8 +674,26 @@ pub(crate) fn find(edit: &Edit, judge: &dyn Judge, function: &Function, wire: &s
 pub(crate) fn arm_written(edit: &Edit, function: &Function, wire: &str, arm: &str) -> Option<String> {
     let (_, to) = split_wire(wire).ok()?;
     let InputName::Node(name, _) = InputName::parse(&to, "wire").ok()? else { return None };
-    let loc = node(edit, function, &name, "wire").ok()?;
-    let StatementKind::Binding { value, .. } = &scope::statement(function, &loc)?.kind else { return None };
+    // The structure by any of its outputs (`err` of `y, err = match …`), as `yield_end` finds it; else by its line.
+    let giving: Vec<Loc> = if name.is_label || name.line.is_some() {
+        Vec::new()
+    } else {
+        structures_giving(edit, function, &name.text)
+            .into_iter()
+            .map(|(loc, _)| loc)
+            .filter(|loc| {
+                scope::statement(function, loc).is_some_and(|statement| {
+                    matches!(statement.kind, StatementKind::Binding { value: Rhs::Match(_) | Rhs::Handle(_) | Rhs::Events(_), .. })
+                })
+            })
+            .collect()
+    };
+    let loc = match giving.as_slice() {
+        [one] => one.clone(),
+        _ => node(edit, function, &name, "wire").ok()?,
+    };
+    let statement = scope::statement(function, &loc)?;
+    let StatementKind::Binding { value, .. } = &statement.kind else { return None };
     let arms = value.arms();
     let index = crate::frame::arm_index(edit, arms, arm)?;
     crate::frame::arm_names(edit, arms).get(index).cloned()
@@ -730,10 +748,10 @@ pub(crate) fn find_in_arm(edit: &Edit, judge: &dyn Judge, function: &Function, w
             found.push((Reader::After(loc.clone()), "after".to_owned()));
         }
     }
-    let is_yield = |reader: &Reader| matches!(reader, Reader::Slot(_, Slot::Yield { .. }));
+    let is_selector = |reader: &Reader| matches!(reader, Reader::Slot(_, Slot::Selector));
     let chosen: Vec<(Reader, String)> = match &part {
         // A `yield` whose name is the selector's too is named with its arm (9.2): the name alone is the selector.
-        Part::Alone if found.iter().any(|(reader, _)| !is_yield(reader)) => found.into_iter().filter(|(reader, _)| !is_yield(reader)).collect(),
+        Part::Alone if found.iter().any(|(reader, _)| is_selector(reader)) => found.into_iter().filter(|(reader, _)| is_selector(reader)).collect(),
         Part::Alone => found,
         Part::Name(input) => found.into_iter().filter(|(_, named)| named == input).collect(),
         // The selector of a `match` or a `handle` is its input without a name, at place 0 (9.2).

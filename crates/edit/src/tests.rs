@@ -951,6 +951,37 @@ fn a_yield_is_named_with_its_arm_only_when_its_name_alone_names_another_wire() {
     assert_eq!(error, Some("edit.unknown"));
 }
 
+/// A `yield` to the second output of a structure is named with its arm too: the structure is found by any of its
+/// outputs (commands.md 9.2).
+#[test]
+fn a_yield_to_a_second_output_is_named_with_its_arm() {
+    let before = "fn f(s: i64, e: i64) -> (y: f64, z: i64) {
+    a, b = match s {
+        1 => yield (1.0, e)
+        _ => yield (0.0, e)
+    }
+    y = a
+    z = b
+}
+";
+    let wire = WireName::in_arm("e -> b", "1");
+    assert_eq!(select_wires(before, &[], &[wire.clone()], &[]), Ok(vec![wire]));
+}
+
+/// Without its arm, a `yield` of two arms is ambiguous, even when the duration of a `timeout` reads the same value: only
+/// the selector of a `match` or a `handle` bears the name alone (commands.md 9.2).
+#[test]
+fn a_yield_of_two_arms_is_not_the_duration_of_a_timeout() {
+    let before = "fn f(a: notifier<f64>, t: duration) -> (y: duration) {
+    y = events {
+        a(v) => yield t
+        timeout t => yield t
+    }
+}
+";
+    refused(before, disconnect("t -> y"), "edit.ambiguous");
+}
+
 /// The source of an arm is written in the arm: neither unwired nor a place for a node (commands.md 9.2).
 #[test]
 fn the_source_of_an_arm_is_neither_unwired_nor_split() {
@@ -1337,6 +1368,19 @@ layout {{
     assert_eq!(error.as_ref().map(|error| (error.code, error.parameter)), Some(("params.invalid", Some("arm"))), "{error:?}");
     let error = run_judged(&judge, WAITING, with_arm(route("got -> kept", &[(80, 8)]), "stop")).err().map(|error| error.code);
     assert_eq!(error, Some("edit.unknown"));
+}
+
+/// A `yield` of one arm that bears the name of the selector keeps its automatic route too, and the refusal says why.
+#[test]
+fn a_yield_named_as_the_selector_is_not_routed() {
+    let before = "fn f(x: i64) -> (r: i64) {\n    r = match x {\n        1 => yield x\n        _ => yield 0\n    }\n}\n";
+    // The selector and the `yield` of `x`, both drawn `x -> r` for `layout` (spec 11).
+    let wires = vec![drawn("x -> r", &[(0, 40), (40, 40)]), drawn("x -> r", &[(60, 40), (100, 40)])];
+    let judge = Drawn { by_text: vec![("fn f", wires)] };
+    let error = run_judged(&judge, before, with_arm(route("x -> r", &[(80, 8)]), "1")).err();
+    assert_eq!(error.as_ref().map(|error| (error.code, error.parameter)), Some(("params.invalid", Some("arm"))), "{error:?}");
+    let message = error.map(|error| error.message).unwrap_or_default();
+    assert!(message.contains("selector") && !message.contains("several arms"), "{message}");
 }
 
 fn run_judged(judge: &dyn Judge, before: &str, op: Op) -> Result<Edited, EditError> {
