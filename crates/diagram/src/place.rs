@@ -1001,6 +1001,17 @@ fn layout_body(graph: &Graph<'_>, index: usize, sized: &[Sized], header: i64, ti
         height = height.max(at.y + sized.height + sized.below + style::frame_pad());
         highest = highest.min(at.y - sized.reach_up());
     }
+    // The waypoints that the file gives a wire are in the frame of that wire (spec 11), and a wire enters a structure only
+    // through its terminals and its notches (notation 2.2): the frame holds them as it holds a track, above with room for
+    // the name of the wire; below, 8 then its margin; on the right, 8 then the names of its terminals (notation 2.2, #653).
+    // Only the frame of a structure: the frame of the function does not grow for them.
+    if index != 0 {
+        for &(x, y) in vias.iter().flatten().flatten() {
+            width = width.max(size::up(x + style::wire_gap() + right_zone));
+            height = height.max(y + style::wire_gap() + style::frame_pad());
+            highest = highest.min(y - style::track_room());
+        }
+    }
     // The wires, where the nodes ended.
     let xs: Vec<i64> = placed.iter().map(|(_, at)| at.x).collect();
     let ys: Vec<i64> = placed.iter().map(|(_, at)| at.y).collect();

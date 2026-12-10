@@ -4370,6 +4370,153 @@ fn main(a: f64, b: f64, err: error = none) -> (y: f64, z: f64, q: f64, err: erro
     assert_eq!(heights_of(&with, "x").len(), 1, "{:?}", heights_of(&with, "x"));
 }
 
+/// The points of every wire of `value`, in the coordinates of the drawing.
+fn points_of(drawing: &crate::Drawing, value: &str) -> Vec<(i64, i64)> {
+    drawing
+        .groups
+        .iter()
+        .filter(|group| group.wire.as_ref().is_some_and(|wire| wire.value == value))
+        .flat_map(|group| branches(group).into_iter().flatten().copied())
+        .collect()
+}
+
+/// Whether `point` lies in the frame of `body` below its header, its edges included.
+fn in_body(drawing: &crate::Drawing, body: usize, (x, y): (i64, i64)) -> bool {
+    let frame = &drawing.bodies[body];
+    let (left, top, width, height) = frame.frame;
+    left <= x && x <= left + width && top + frame.header <= y && y <= top + height
+}
+
+/// The function of #653: a loop on the error chain, a node stacked above it.
+const LOOP_653: &str = "labcraft 1
+
+use core
+use time
+
+/// A loop on the error chain, and a node stacked above it.
+fn main(a: f64, b: f64, err: error = none) -> (y: f64, z: f64, err: error) {
+    x = core.abs(b)
+    y, e = loop carry v = a, carry e = err {
+        w = core.neg(v)
+        done = core.gt(w, 0.0)
+        next e = time.wait(1 ms, err: e)
+        next v = w
+        until done
+    }
+    z = core.neg(x)
+    err = e
+}
+";
+
+/// #653: the waypoints of a `via` are in the frame of the wire, from its origin (spec 11), and a wire enters a structure
+/// only through its terminals and its notches (notation 2.2): a `via` above the corner of the body of a loop grows its
+/// frame upward, as a node placed there does, and the wire `w → done` keeps to it. The route goes through the two
+/// points of the file, 130 and 170 right of the origin, 60 above it; `x`, stacked above the loop, stands 24 above the
+/// frame that rose (notation 2.1, "The numbers"), so the wire `x → z` passes over it, not across the wire of `w`.
+#[test]
+fn a_via_above_the_body_of_a_loop_stays_in_its_frame() {
+    let drawing = drawing_of(&format!("{LOOP_653}\nlayout {{\n    wire w -> done via (130, -60) (170, -60)\n}}\n"));
+    let found = |key: &str| drawing.placed.iter().find(|placed| placed.key == key).cloned().unwrap();
+    let (x, y) = (found("x"), found("y"));
+    let body = y.holds[0];
+    let origin = drawing.bodies[body].origin;
+    assert!(y.over > 0, "the frame of the loop grows upward");
+    let points = points_of(&drawing, "w");
+    for waypoint in [(13000, -6000), (17000, -6000)] {
+        assert!(points.contains(&(origin.0 + waypoint.0, origin.1 + waypoint.1)), "{waypoint:?} in {points:?}");
+    }
+    let outside: Vec<&(i64, i64)> = points.iter().filter(|&&point| !in_body(&drawing, body, point)).collect();
+    assert_eq!(outside, Vec::<&(i64, i64)>::new(), "{:?}", drawing.bodies[body].frame);
+    assert_eq!(x.y + x.height + 2400, y.y, "`x` 24 above the risen frame");
+    assert_eq!(covered(&drawing), []);
+}
+
+/// #653, in an arm of a `match` unfolded: a `via` above the corner of the arm grows it upward, the wire keeps to its
+/// frame (spec 11, notation 2.2), and the arm above it moves up, 16 above it (notation 2.1, "A partial `layout` section";
+/// 2.1, "The numbers": arms 16 apart).
+#[test]
+fn a_via_above_an_arm_stays_in_its_frame() {
+    let main = "labcraft 1
+
+use core
+
+fn main(x: f64, c: i32) -> (v: f64) {
+    v = match c {
+        1 => yield 1.0
+        _ => {
+            w = core.neg(x)
+            n = core.abs(w)
+            yield n
+        }
+    }
+}
+
+layout {
+    wire w -> n via (72, -40) (80, -40)
+}
+";
+    let drawing = drawing_of(main);
+    let structure = drawing.placed.iter().position(|placed| !placed.holds.is_empty()).unwrap();
+    let (first, second) = (drawing.placed[structure].holds[0], drawing.placed[structure].holds[1]);
+    let origin = drawing.bodies[second].origin;
+    let points = points_of(&drawing, "w");
+    for waypoint in [(7200, -4000), (8000, -4000)] {
+        assert!(points.contains(&(origin.0 + waypoint.0, origin.1 + waypoint.1)), "{waypoint:?} in {points:?}");
+    }
+    let outside: Vec<&(i64, i64)> = points.iter().filter(|&&point| !in_body(&drawing, second, point)).collect();
+    assert_eq!(outside, Vec::<&(i64, i64)>::new(), "{:?}", drawing.bodies[second].frame);
+    let (above, below) = (drawing.bodies[first].frame, drawing.bodies[second].frame);
+    assert_eq!(above.1 + above.3 + 1600, below.1, "the first arm 16 above the second, which rose");
+    assert_eq!(covered(&drawing), []);
+}
+
+/// #653, below the body: a waypoint 300 below the origin of the loop's body, lower than what the body holds, makes its
+/// frame grow down (notation 2.2): 8 below it, then the margin of 16 (notation 2.1, "The numbers"), 324, then on the grid
+/// of the tracks, 8 (decision of the owner, 2026-11-22): the frame ends 328 below its origin. It grows no higher.
+#[test]
+fn a_via_below_the_body_of_a_loop_grows_its_frame_down() {
+    let without = drawing_of(LOOP_653);
+    let drawing = drawing_of(&format!("{LOOP_653}\nlayout {{\n    wire w -> done via (130, 300)\n}}\n"));
+    let body = |drawing: &crate::Drawing| drawing.bodies[drawing.placed.iter().find(|placed| placed.key == "y").unwrap().holds[0]].clone();
+    let (frame, origin) = (body(&drawing).frame, body(&drawing).origin);
+    assert!(body(&without).frame.3 < 32800, "lower than what the body holds");
+    assert_eq!(frame.1 + frame.3, origin.1 + 32800);
+    assert_eq!(frame.1, origin.1, "no higher");
+}
+
+/// #653, right of the body: a waypoint 600 right of the origin of the loop's body, further right than what the body
+/// holds, makes its frame grow to the right (notation 2.2): 8 right of it, then the names of its terminals on the right,
+/// 12 from the edge to a name (`place.label_start`), the widest name, `next v` or `next e`, 6 cells of 1233/2048 of 10
+/// (notation 2.3), 36.1, and 8 after it, 664.1, then up to the grid of 8: the frame is 672 wide.
+#[test]
+fn a_via_right_of_the_body_of_a_loop_grows_its_frame_to_the_right() {
+    let without = drawing_of(LOOP_653);
+    let drawing = drawing_of(&format!("{LOOP_653}\nlayout {{\n    wire w -> done via (600, 100)\n}}\n"));
+    let body = |drawing: &crate::Drawing| drawing.bodies[drawing.placed.iter().find(|placed| placed.key == "y").unwrap().holds[0]].clone();
+    assert!(body(&without).frame.2 < 67200, "narrower than the waypoint");
+    let (frame, origin) = (body(&drawing).frame, body(&drawing).origin);
+    assert_eq!((frame.0, frame.2), (origin.0, 67200));
+}
+
+/// #653 is about the frame of a structure: the frame of the function does not grow for a waypoint above it, as on
+/// `main` before it (a question left to the owner).
+#[test]
+fn a_via_above_the_frame_of_the_function_leaves_it_as_it_was() {
+    let main = "labcraft 1
+
+use core
+
+fn main(a: f64) -> (y: f64) {
+    w = core.neg(a)
+    y = core.abs(w)
+}
+";
+    let without = drawing_of(main);
+    let with = drawing_of(&format!("{main}\nlayout {{\n    wire w -> y via (100, -200) (140, -200)\n}}\n"));
+    let size = |drawing: &crate::Drawing| (drawing.bodies[0].frame.2, drawing.bodies[0].frame.3);
+    assert_eq!(size(&with), size(&without));
+}
+
 /// A node of the chain that the file moves away, up and to the right, in a loop, leaves the free node that stood above it
 /// where it was: nothing is in its way any more (notation 2.1, the others move apart only as far as needed). In the
 /// frame of the function, the axis would follow it (notation 2.1): a loop, whose axis stays.
