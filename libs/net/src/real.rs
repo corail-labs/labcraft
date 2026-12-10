@@ -1,7 +1,10 @@
 //! Real TCP and UDP, over the standard library of Rust (`docs/io.md`, section 7). Each function here blocks, and runs in the
 //! `Blocking` work of its call, away from the thread of the diagram. A connection is a real stream of `runtime::stream`,
-//! behind a mutex that its work owns while it runs; a clone of its socket stays outside, so that a release shuts it down
-//! without waiting for that mutex.
+//! behind a mutex that its work owns while it runs; its socket is shared ([`Arc`]) with what stays outside, so that a
+//! release shuts it down without waiting for that mutex. Shared, never cloned by `try_clone`: on Windows such a clone is
+//! inheritable, unlike the socket it comes from, and a process started meanwhile (in the window, another window) would
+//! hold the connection to the device open after the process of the run ends, until that process ends too (#676, as #652
+//! found for the window).
 
 #![expect(clippy::disallowed_methods, reason = "never built for WASM, where the clock traps: real sockets need the real clock")]
 
@@ -62,18 +65,18 @@ fn open_error(error: &std::io::Error, endpoint: &str, timeout: Duration) -> Fail
     }
 }
 
-/// A TCP socket as a stream reads it.
-pub(crate) struct Socket(TcpStream);
+/// A TCP socket as a stream reads it, shared with the [`Tcp`] that shuts it down.
+pub(crate) struct Socket(Arc<TcpStream>);
 
 impl Wire for Socket {
     fn read_within(&mut self, buffer: &mut [u8], wait: Duration) -> std::io::Result<usize> {
         let _ = self.0.set_read_timeout(Some(wait));
-        self.0.read(buffer)
+        (&*self.0).read(buffer)
     }
 
     /// Without blocking, within a drain. An error ends the stream, as a read of 0 bytes does: what waits is still read.
     fn read_now(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
-        match self.0.read(buffer) {
+        match (&*self.0).read(buffer) {
             Err(error) if !timed_out(&error) && error.kind() != ErrorKind::Interrupted => Ok(0),
             read => read,
         }
@@ -90,7 +93,7 @@ impl Wire for Socket {
 
     fn write_within(&mut self, data: &[u8], wait: Duration) -> std::io::Result<usize> {
         let _ = self.0.set_write_timeout(Some(wait.max(Duration::from_micros(1))));
-        self.0.write(data)
+        (&*self.0).write(data)
     }
 }
 
@@ -100,8 +103,8 @@ pub(crate) type Shared = Arc<Mutex<Buffered<Socket>>>;
 /// A real TCP connection.
 pub(crate) struct Tcp {
     state: Shared,
-    /// The same socket, to shut it down from the thread of the run.
-    shutter: Option<TcpStream>,
+    /// The same socket, shared, to shut it down from the thread of the run.
+    shutter: Arc<TcpStream>,
     broken: Arc<AtomicBool>,
 }
 
@@ -120,9 +123,9 @@ impl Tcp {
             match TcpStream::connect_timeout(&address, left) {
                 Ok(stream) => {
                     let _ = stream.set_nodelay(true);
-                    let shutter = stream.try_clone().ok();
+                    let shutter = Arc::new(stream);
                     let broken = Arc::new(AtomicBool::new(false));
-                    let state = Buffered::new(Socket(stream), endpoint.to_owned(), timeout, Arc::clone(&broken));
+                    let state = Buffered::new(Socket(Arc::clone(&shutter)), endpoint.to_owned(), timeout, Arc::clone(&broken));
                     return Ok(Tcp { state: Arc::new(Mutex::new(state)), shutter, broken });
                 }
                 Err(error) => last = Some(error),
@@ -146,9 +149,7 @@ impl Tcp {
 /// Closing it shuts the socket down: the other end sees the end of the stream.
 impl Drop for Tcp {
     fn drop(&mut self) {
-        if let Some(shutter) = &self.shutter {
-            let _ = shutter.shutdown(Shutdown::Both);
-        }
+        let _ = self.shutter.shutdown(Shutdown::Both);
     }
 }
 
