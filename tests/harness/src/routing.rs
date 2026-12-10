@@ -205,11 +205,13 @@ pub fn faults(drawing: &Drawing) -> Vec<String> {
                     && segment.a.1 > area.y0
                     && segment.a.1 < area.y1;
                 // Two values that reach one terminal share the way into it (notation 2.2): what the one crosses there, its
-                // own pill and its text, the other crosses too.
-                let on_a_shared_way = area.net.is_some()
-                    && segment.reaches.is_some()
-                    && segments.iter().any(|other| Some(other.net) == area.net && other.reaches == segment.reaches && other.crosses(area));
-                if area.net != Some(segment.net) && !under_its_name && !on_a_shared_way && segment.crosses(area) {
+                // own pill and its text, the other crosses too. Asked only of a crossing, which is rare.
+                let on_a_shared_way = || {
+                    area.net.is_some()
+                        && segment.reaches.is_some()
+                        && segments.iter().any(|other| Some(other.net) == area.net && other.reaches == segment.reaches && other.crosses(area))
+                };
+                if area.net != Some(segment.net) && !under_its_name && segment.crosses(area) && !on_a_shared_way() {
                     found.push(format!("{}: the wire `{}` crosses {}", drawing.function, value(segment.net), area.what));
                     break;
                 }
@@ -524,5 +526,40 @@ fn main(x: f64) -> () {{
             }
         }
         assert!(faults.is_empty(), "{}", faults.join("\n"));
+    }
+
+    /// Two values that reach one terminal share only the way into it: the pill of the one, moved off its own way onto a
+    /// stretch where the other runs alone, is crossed (notation 2.2).
+    #[test]
+    fn a_pill_off_the_shared_way_is_crossed() {
+        let mut root = LibrarySource::new(String::new(), String::new(), Origin::Project);
+        let text = include_str!("../routing-cases/two_conversions_into_one.lcf");
+        root.files.push(SourceFile { shown: "two_conversions_into_one.lcf".to_owned(), content: Content::Bytes(Cow::Borrowed(text.as_bytes())) });
+        let mut names = Interner::new();
+        let checked = check(root, &Nothing, &mut names, &Limits::default());
+        let Drawn::Drawing(mut drawing) = draw(&checked, 0, &names, &ViewState::default(), &DiagramLimits::default()) else { panic!("not drawn") };
+        assert_eq!(super::faults(&drawing), Vec::<String>::new());
+        // `a` and `b` each turn up to the height of `y` in the channel, `b` 8 right of `a`: from there to `y`, their last
+        // segments are one way. Between the two turns, `a` runs alone.
+        let turn = |drawing: &labcraft_diagram::Drawing, value: &str| {
+            let group = drawing.groups.iter().find(|group| group.wire.as_ref().is_some_and(|wire| wire.value == value)).expect("a wire");
+            let points = group.shapes.iter().find_map(|shape| match shape {
+                labcraft_diagram::Shape::Wire { points, .. } => Some(points.clone()),
+                _ => None,
+            });
+            let points = points.expect("a path");
+            points[points.len() - 2]
+        };
+        let (a, b) = (turn(&drawing, "a"), turn(&drawing, "b"));
+        assert_eq!((a.1, b.0 - a.0), (b.1, 800));
+        // The pill of `b`, its text left out, between the two turns: 0.5 inside each.
+        let group = drawing.groups.iter_mut().find(|group| group.wire.as_ref().is_some_and(|wire| wire.value == "b")).expect("b");
+        group.shapes.retain(|shape| !matches!(shape, labcraft_diagram::Shape::Text { .. }));
+        for shape in &mut group.shapes {
+            if let labcraft_diagram::Shape::Rect { x, width, .. } = shape {
+                (*x, *width) = (a.0 + 50, b.0 - a.0 - 100);
+            }
+        }
+        assert_eq!(super::faults(&drawing), ["two_conversions_into_one: the wire `a` crosses a pill"]);
     }
 }
