@@ -243,7 +243,13 @@ are the nodes that a `layout` section does not place (spec 11).
   once, in the channel before the node it reaches.
 - Order wires are routed like the others.
 - The waypoints that a `via` gives (spec 11) are kept, and the routing joins them: across, then down to each, and
-  from the last down to the height of the reader *(proposed)*. A `wire` entry keeps its waypoints when it names one
+  from the last down to the height of the reader *(proposed)*. The frame of a body of a structure (a loop, an arm) holds
+  the waypoints of its wires, as it holds a track *(proposed, #653)*: a waypoint above its corner makes it grow upward, as a node
+  placed there does (2.1), with the room of a wire name above it; one below it makes it grow down, 8 below it, then
+  its margin; one right of it makes it grow to the right, 8 right of it, then the names of its terminals on that edge.
+  A waypoint left of the origin of the body stays outside its frame (open), and the frame of the function does not
+  grow for a waypoint.
+  A `wire` entry keeps its waypoints when it names one
   wire by its value and the node it reaches, an output of the function or an input named after it, and from inside
   a structure, the wire to its `next`, `until`, `collect`, `last` or `yield` (`wire stop -> n`). A wire whose first waypoint
   lies on another wire of its value is a branch of it (2.4): it runs along that wire to that point, its junction,
