@@ -59,8 +59,9 @@ fn the_test_file_of_unicode_is_the_one_the_tables_name() {
     assert!(TABLES.contains(&format!("//! - `auxiliary/GraphemeBreakTest.txt`, SHA-256 `{hex}`")), "{hex}");
 }
 
-/// The file of the font: its SHA-256, and the metrics read from its tables `head`, `hhea`, `hmtx` and `OS/2`
-/// (OpenType 1.9), so that another version of Hack is a reviewed change of the drawing.
+/// The file of the font: its SHA-256, and the metrics read from its tables `head`, `hhea`, `hmtx` and `OS/2`, and the
+/// ink of `ƒ` from `cmap`, `loca` and `glyf` (OpenType 1.9), so that another version of Hack is a reviewed change of the
+/// drawing.
 #[test]
 fn the_font_is_hack_with_the_metrics_of_the_notation() {
     const FONT: &[u8] = include_bytes!("../../../assets/fonts/Hack-Regular.ttf");
@@ -84,6 +85,13 @@ fn the_font_is_hack_with_the_metrics_of_the_notation() {
     advances.sort_unstable();
     advances.dedup();
     assert_eq!(advances, [0, text::ADVANCE as u16]);
+    // The ink of the glyph of a function terminal: its glyph by the table `cmap`, its box by `loca` and `glyf`, starting
+    // at the start of its cell.
+    let glyph = font.glyph_of(text::FUNCTION_GLYPH);
+    assert_eq!(glyph, Some(714));
+    let ink = glyph.and_then(|glyph| font.ink(glyph));
+    let expected = (0, -(text::FUNCTION_INK_BELOW as i16), text::FUNCTION_INK_WIDE as i16, text::FUNCTION_INK_ABOVE as i16);
+    assert_eq!(ink, Some(expected));
     // The name of the font says its version (table `name`, record 5).
     let version = "Version 3.003".encode_utf16().flat_map(u16::to_be_bytes).collect::<Vec<u8>>();
     assert!(FONT.windows(version.len()).any(|window| window == version), "Version {}", text::FONT_VERSION);
@@ -104,6 +112,52 @@ impl<'a> Font<'a> {
 
     fn u32(&self, at: usize) -> Option<u32> {
         Some(u32::from_be_bytes([*self.bytes.get(at)?, *self.bytes.get(at + 1)?, *self.bytes.get(at + 2)?, *self.bytes.get(at + 3)?]))
+    }
+
+    fn i16(&self, at: usize) -> Option<i16> {
+        self.u16(at).map(|value| value as i16)
+    }
+
+    /// The glyph of `c` by the subtable of format 4 of `cmap` for Unicode BMP (platform 3, encoding 1).
+    fn glyph_of(&self, c: char) -> Option<u16> {
+        let code = u16::try_from(u32::from(c)).ok()?;
+        let cmap = self.table(b"cmap");
+        let records = usize::from(self.u16(cmap + 2)?);
+        let subtable = (0..records)
+            .map(|index| cmap + 4 + 8 * index)
+            .find(|&record| self.u16(record) == Some(3) && self.u16(record + 2) == Some(1))
+            .and_then(|record| self.u32(record + 4))
+            .map(|offset| cmap + offset as usize)?;
+        if self.u16(subtable)? != 4 {
+            return None;
+        }
+        let segments = usize::from(self.u16(subtable + 6)? / 2);
+        let ends = subtable + 14;
+        let starts = ends + 2 * segments + 2;
+        let deltas = starts + 2 * segments;
+        let ranges = deltas + 2 * segments;
+        let segment = (0..segments).find(|&segment| self.u16(ends + 2 * segment).is_some_and(|end| end >= code))?;
+        let start = self.u16(starts + 2 * segment)?;
+        if start > code {
+            return None;
+        }
+        let delta = self.u16(deltas + 2 * segment)?;
+        let range_at = ranges + 2 * segment;
+        let range = usize::from(self.u16(range_at)?);
+        if range == 0 {
+            return Some(code.wrapping_add(delta));
+        }
+        let glyph = self.u16(range_at + range + 2 * usize::from(code - start))?;
+        (glyph != 0).then(|| glyph.wrapping_add(delta))
+    }
+
+    /// The box of the ink of a glyph, `(xMin, yMin, xMax, yMax)`, from its header in `glyf`, found by `loca`.
+    fn ink(&self, glyph: u16) -> Option<(i16, i16, i16, i16)> {
+        let long = self.i16(self.table(b"head") + 50)? == 1;
+        let loca = self.table(b"loca");
+        let offset = if long { self.u32(loca + 4 * usize::from(glyph))? as usize } else { 2 * usize::from(self.u16(loca + 2 * usize::from(glyph))?) };
+        let at = self.table(b"glyf") + offset;
+        Some((self.i16(at + 2)?, self.i16(at + 4)?, self.i16(at + 6)?, self.i16(at + 8)?))
     }
 
     /// The offset of a table, from the table directory.

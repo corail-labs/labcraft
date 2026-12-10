@@ -95,7 +95,7 @@ impl Paint {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum Detail {
-    /// A title of a frame, an arm or a tab: at every zoom.
+    /// A title of a frame, an arm or a tab, the glyph of a function terminal: at every zoom.
     Title,
     /// From 40 %.
     #[default]

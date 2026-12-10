@@ -4544,6 +4544,82 @@ fn the_terminals_of_a_channel() {
     );
 }
 
+/// The terminal of a function reference is `ƒ` in the paint of its wire (notation 4.1, #658), worked by hand from the
+/// glyph of Hack 3.003 (`uni0192`, its ink from 426 under the baseline to 1556 over it, 0 to 1200 across, an em of 2048,
+/// an advance of 1233): its ink as tall as a terminal is across, 6, at a size of 600 × 2048 / 1982 = 619 (rounded down);
+/// its middle, (1556 − 426) / 2 = 565 over the baseline, on the centre: the baseline at 565 × 619 / 2048 = 171 under it;
+/// its ink centred across: the start 600 × 619 / 2048 = 181 left of it; one cell wide, 1233 × 619 / 2048 = 373. Shown at
+/// every zoom, as the other terminals; on a disc of the fill of a node of radius 3, which hides the end of its wire as
+/// the hollow circle it replaces did. In the mode of color by type, in `type.function` (4.3). A letter, it is not turned
+/// on the top or the bottom side of a block (3.2): the same shapes there as on the left.
+#[test]
+fn the_terminal_of_a_function_reference_is_f() {
+    let function = Family { base: Base::Function, dimensions: 0 };
+    let glyph = |token: &'static str, (x, y): (i64, i64)| {
+        vec![
+            Shape::Circle { x, y, radius: 300, paint: crate::Paint::fill("node.fill") },
+            Shape::Text {
+                x: x - 181,
+                y: y + 171,
+                size: 619,
+                width: 373,
+                runs: vec![crate::shape::Run { token, text: "ƒ".to_owned() }],
+                detail: crate::Detail::Title,
+                ground: None,
+            },
+        ]
+    };
+    assert_eq!(crate::size::terminal(function, 0, 0, 100, false), glyph("wire.data", (0, 0)));
+    // Provisional (notation 3.2, #658): an ignored output of a function keeps its `ƒ`, which cannot be hollow.
+    assert_eq!(crate::size::terminal(function, 0, 0, 100, true), glyph("wire.data", (0, 0)));
+    assert_eq!(crate::size::by_type(true, || crate::size::terminal(function, 0, 0, 100, false)), glyph("type.function", (0, 0)));
+
+    // On the left, then the top and the bottom side of a block: the same shapes, centred on the input.
+    let sized = |terminals: &str| {
+        let callee = format!("labcraft 1\n\nfn q(f: fn(f64) -> (f64)) -> (n: i64) {{\n    n = 1\n}}\n{terminals}");
+        let main = "labcraft 1\n\nuse core\n\nfn main() -> (r: i64) {\n    r = q(core.neg)\n}\n";
+        let (checked, names) = checked(&[("main.lcf", main), ("q.lcf", &callee)]);
+        assert_eq!(checked.report.errors(), 0, "{:?}", checked.report.diagnostics());
+        let graph = graph(&checked, &names, "main.lcf");
+        let node = graph.nodes.iter().find(|node| matches!(node.kind, Kind::Call { .. })).unwrap();
+        Sizer::new(false).size(node, None, None)
+    };
+    for terminals in ["", "\nterminals {\n    top 2 f\n}\n", "\nterminals {\n    bottom 2 f\n}\n"] {
+        let block = sized(terminals);
+        let at = block.inputs[0];
+        let expected = glyph("wire.data", at);
+        assert!(expected.iter().all(|shape| block.shapes.contains(shape)), "{terminals:?} {at:?} {:?}", block.shapes);
+    }
+
+    // In the SVG, each `ƒ` (the terminal of the frame and the input of `core.call`) follows its disc, in the paint of
+    // the wire, 1.81 left of its centre and its baseline 1.71 under it, at a size of 6.19.
+    let main = "labcraft 1\n\nuse core\n\nfn main(f: fn(f64) -> (f64), x: f64) -> (y: f64) {\n    y = core.call(f, x)\n}\n";
+    let written = svg(&drawing_of(main), crate::Theme::Light);
+    let hundredths = |number: &str| -> i64 {
+        let (whole, part) = number.split_once('.').unwrap_or((number, ""));
+        let part = format!("{part:0<2}");
+        whole.parse::<i64>().unwrap() * 100 + (if whole.starts_with('-') { -1 } else { 1 }) * part.parse::<i64>().unwrap()
+    };
+    let attribute = |line: &str, name: &str| -> i64 {
+        let (_, rest) = line.split_once(&format!(" {name}=\"")).unwrap();
+        hundredths(rest.split_once('"').unwrap().0)
+    };
+    let lines: Vec<&str> = written.lines().collect();
+    let glyphs: Vec<(&str, &str)> = lines
+        .windows(2)
+        .filter_map(|pair| match pair {
+            [disc, text] if text.ends_with(">ƒ</text>") => Some((*disc, *text)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(glyphs.len(), 2, "{written}");
+    for (disc, text) in glyphs {
+        assert!(disc.starts_with("<circle ") && disc.ends_with(" r=\"3\" style=\"fill: var(--node-fill)\"/>"), "{disc}");
+        assert!(text.contains(" font-size=\"6.19\" style=\"fill: var(--wire-data)\">"), "{text}");
+        assert_eq!((attribute(text, "x"), attribute(text, "y")), (attribute(disc, "cx") - 181, attribute(disc, "cy") + 171), "{disc}\n{text}");
+    }
+}
+
 /// The type argument of `queue.new` is written on its block, as the unit of `with_unit` is (spec A.5); `notifier.new`
 /// without one shows its icon. Their blocks are those of their files, in the teal of a channel.
 #[test]
