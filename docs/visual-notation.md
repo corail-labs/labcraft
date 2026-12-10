@@ -941,7 +941,8 @@ terminals (N-15).
   `Fail` green.
 - **Unwired optional inputs**: drawn, at their place in the signature, so that a node has the size of its
   definition at every call (N-6); the tooltip of the terminal gives the default value.
-- **Ignored output** (`_`): hollow terminal, no wire.
+- **Ignored output** (`_`): hollow terminal, no wire. *(proposed)*: an ignored output of a function keeps its `ƒ`
+  (4.1), which cannot be hollow, until a mark of its own is chosen (#658).
 - **`always`**: `always` badge in the header. This is the node that runs even after an error; it
   must be spotted at a glance.
 - **Label** (`#close:`): shown above the node.
@@ -1272,7 +1273,8 @@ trunk, whichever reader comes first (#284).
 
 - A terminal is `node.terminal` across (6 units), centred on the edge of its node. Its shape points right on the left
   and the right side; on the top and the bottom side it is turned a quarter, pointing into the block for an input and
-  out of it for an output (3.2, #535).
+  out of it for an output (3.2, #535). The `ƒ` of a function is the glyph of the font (2.3), its ink as tall as a
+  terminal is across, in the paint of the wire: a letter, it is never turned (#658) *(proposed)*.
 - The chevrons of the error wire show **the direction of the order**: this is the wire you follow
   to know what happens before what. Its tape is the heaviest wire of a drawing, as the error chain is its spine (N-7).
 - The exact type (`f64[V]`, `[StepResult]`) is always in the tooltip of the wire and the terminal.

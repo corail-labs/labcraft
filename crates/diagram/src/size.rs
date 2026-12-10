@@ -368,7 +368,8 @@ pub fn terminal(family: Family, x: i64, y: i64, scale: i64, ignored: bool) -> Ve
         Base::Error => {
             vec![Shape::Poly { points: vec![(x - half, y - half), (x + half, y), (x - half, y + half), (x - half / 3, y)], closed: true, paint }]
         }
-        Base::Function => vec![Shape::Circle { x, y, radius: half, paint: Paint::both("node.fill", token, 150) }],
+        // On a disc of the fill of a node, as a hollow terminal is, which hides the end of its wire.
+        Base::Function => vec![Shape::Circle { x, y, radius: half, paint: Paint::fill("node.fill") }, function_terminal(x, y, half, token)],
         Base::Order => vec![order_terminal(x, y)],
     };
     if family.dimensions > 0 {
@@ -386,6 +387,26 @@ pub fn terminal(family: Family, x: i64, y: i64, scale: i64, ignored: bool) -> Ve
         }
     }
     shapes
+}
+
+/// The terminal of a function reference, `ƒ` in the paint of its wire (notation 4.1): the glyph of the notation's font,
+/// its ink as tall as the other terminals are across, centred on `(x, y)`, and shown at every zoom as they are. A letter,
+/// it is never turned.
+fn function_terminal(x: i64, y: i64, half: i64, token: Token) -> Shape {
+    let (above, below) = (u64::from(text::FUNCTION_INK_ABOVE), u64::from(text::FUNCTION_INK_BELOW));
+    let ink = i64::from(text::FUNCTION_INK_ABOVE + text::FUNCTION_INK_BELOW);
+    let size = u32::try_from(2 * half * i64::from(text::UNITS_PER_EM) / ink).unwrap_or(0);
+    let scaled = |font_units: u64| text::scale(font_units, size).unwrap_or(0);
+    Shape::Text {
+        x: x - scaled(u64::from(text::FUNCTION_INK_WIDE) / 2),
+        // The middle of the ink, above the baseline, on `y`.
+        y: y + scaled(above.saturating_sub(below) / 2),
+        size,
+        width: text::width(1, size).unwrap_or(0),
+        runs: vec![Run { token, text: text::FUNCTION_GLYPH.to_string() }],
+        detail: Detail::Title,
+        ground: None,
+    }
 }
 
 /// The terminal of an input (`input`) or an output on `side`: on the top or the bottom side, turned a quarter about its
