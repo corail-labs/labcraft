@@ -169,7 +169,7 @@ fn no_node_goes_into_the_source_of_an_arm() {
         .groups
         .iter()
         .filter_map(|group| group.wire.as_ref())
-        .find(|wire| wire.value == "quit" && wire.arm_sources.contains(&true))
+        .find(|wire| wire.value == "quit" && wire.arm_sources.iter().any(Option::is_some))
         .unwrap_or_else(|| panic!("no wire of `quit` to the source"));
     let near = |reader: usize| {
         let path = &wire.readers[reader].1;
@@ -178,11 +178,55 @@ fn no_node_goes_into_the_source_of_an_arm() {
     };
     for (reader, source) in wire.arm_sources.iter().enumerate() {
         let found = crate::quick::nearest_entry(wire, Some(near(reader)));
-        if *source {
+        if source.is_some() {
             assert_eq!(found, None);
         } else {
             assert_eq!(found.as_deref(), Some("quit -> z.notifier"));
         }
     }
     assert_eq!(crate::quick::nearest_entry(wire, None).as_deref(), Some("quit -> z.notifier"));
+}
+
+/// A function of the palette dropped on the wire of the notifier of an arm (#683): the canvas lights nothing and decides
+/// nothing; the drop asks `node.add` with `into` that wire, named as the commands name it, `quit -> y.source.quit`
+/// (commands.md 9.2), which the command refuses. Dropped on the wire of `quit` to `notifier.latest`, it goes into that one,
+/// which `core.add` takes no more than the source: by its type, it falls free (`into` none). `core.add` takes numbers,
+/// not a `notifier<bool>`, so the source is asked whatever the function.
+#[test]
+fn a_drop_on_the_source_of_an_arm_asks_the_command() {
+    let text = "labcraft 1\n\nuse notifier\n\nfn main(quit: notifier<bool>) -> (y: bool, z: bool) {\n    z = notifier.latest(quit)\n    y = events {\n        quit(q) => yield q\n    }\n}\n";
+    let drawn = drawing_of(&[("main.lcf", text)], &ViewState::default());
+    let group = drawn.groups.iter().position(|group| group.wire.as_ref().is_some_and(|wire| wire.value == "quit")).unwrap();
+    let wire = drawn.groups[group].wire.as_ref().unwrap();
+    // The diagram names the source as the commands do (commands.md 9.2); the other reader is none.
+    let mut sources = wire.arm_sources.clone();
+    sources.sort();
+    assert_eq!(sources, [None, Some("quit -> y.source.quit".to_owned())]);
+    let catalog = Arc::new(insertion::Catalog::new(&[add_listed()]));
+    let shown = Shown { into_wire: true, ..Shown::default() };
+    let select = Theme::Light.color("select.stroke");
+    for (reader, source) in wire.arm_sources.iter().enumerate() {
+        let ctx = context();
+        let mut canvas = Canvas::new();
+        canvas.set_drawing(drawn.clone(), false);
+        frame(&ctx, &mut canvas, &shown, input(0.0));
+        let (zoom, view) = canvas.viewport();
+        // The end of the reader, where no other reader runs.
+        let path = &wire.readers[reader].1;
+        let last = path[path.len() - 1];
+        let pointer = canvas.rect.min + (Vec2::new(last.0 as f32, last.1 as f32) / 100.0 - view) * zoom;
+        egui::DragAndDrop::set_payload(&ctx, Dragged::new(catalog.clone(), 0));
+        let (painted, _, _) = frame_shown(&ctx, &mut canvas, 0.2, vec![egui::Event::PointerMoved(pointer)], &shown);
+        let lit = painted.iter().any(|clipped| matches!(&clipped.shape, Painted::Path(path) if path.stroke.color == egui::epaint::ColorMode::Solid(select) && path.stroke.width == 2.0));
+        assert!(!lit, "reader {reader}: no wire is lit");
+        let release =
+            egui::Event::PointerButton { pos: pointer, button: egui::PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::NONE };
+        let (_, _, intents) = frame_shown(&ctx, &mut canvas, 0.4, vec![release], &shown);
+        let into = intents.iter().find_map(|intent| match intent {
+            Intent::Drop { into, .. } => Some(into.clone()),
+            _ => None,
+        });
+        assert_eq!(into, Some(source.clone()), "reader {reader}");
+        egui::DragAndDrop::clear_payload(&ctx);
+    }
 }

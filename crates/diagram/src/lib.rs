@@ -1744,7 +1744,13 @@ fn wire_groups(
                     to_nodes,
                     entries: routed.wires.iter().map(|&wire| of.wires.get(wire).and_then(|wire| entry_wire(graph, of, body, wire, names))).collect(),
                     vias: routed.wires.iter().map(|&wire| graph.vias.contains_key(&(body, wire))).collect(),
-                    arm_sources: routed.wires.iter().map(|&wire| of.wires.get(wire).is_some_and(|wire| to_a_source(graph, wire))).collect(),
+                    arm_sources: routed
+                        .wires
+                        .iter()
+                        .map(|&wire| {
+                            of.wires.get(wire).filter(|wire| to_a_source(graph, wire)).and_then(|wire| command_wire(graph, of, body, wire, names))
+                        })
+                        .collect(),
                 }),
                 placed: None,
                 within: None,

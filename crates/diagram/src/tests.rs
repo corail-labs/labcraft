@@ -1126,11 +1126,11 @@ fn the_notifier_of_an_arm_is_named_by_its_source() {
         let wire = wires.iter().find(|wire| wire.named.contains(&named)).unwrap_or_else(|| panic!("{source}"));
         let rank = wire.entries.iter().position(|entry| entry.as_deref() == Some(format!("{value} -> y.{value}").as_str()));
         let rank = rank.unwrap_or_else(|| panic!("{:?}", wire.entries));
-        assert_eq!(wire.arm_sources.get(rank), Some(&true), "{value}");
+        assert_eq!(wire.arm_sources.get(rank), Some(&Some(source.clone())), "{value}");
         assert!(!drawing.ports.iter().any(|port| port.name == source), "{source}");
     }
     // `k` enters by its notch: no source.
-    assert!(wires.iter().filter(|wire| wire.value == "k").all(|wire| wire.arm_sources.iter().all(|source| !source)));
+    assert!(wires.iter().filter(|wire| wire.value == "k").all(|wire| wire.arm_sources.iter().all(Option::is_none)));
 }
 
 /// A `yield` is named with its arm when its name alone names another wire too: the same value yielded by two arms to one

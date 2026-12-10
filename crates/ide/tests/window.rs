@@ -4274,6 +4274,45 @@ fn a_function_dropped_on_a_wire_inside_a_for_goes_into_it_where_its_ghost_was() 
     assert_eq!((added.x - origin.0, added.y - origin.1), (at[0] * 100, at[1] * 100), "the node has the corner of its ghost");
 }
 
+/// Dropped on the wire of the notifier of an arm, a function is not inserted, and the status bar says why (#683): the
+/// canvas asks `node.add` with `into` that wire, `setpoint -> kept.source.setpoint` (commands.md 9.2), and the command
+/// refuses it, as it refuses any wire that no node goes into, so nothing is written. The text of the notice is the
+/// refusal of the command: the source of an arm is written in the arm. With `LABCRAFT_IDE_SHOT`, the ghost over that wire
+/// and the notice after the drop.
+#[test]
+fn a_function_dropped_on_the_source_of_an_arm_is_not_inserted_and_the_notice_says_why() {
+    let mut harness = harness(fake_with(&[("/p/waiting.lcf", WAITING)]));
+    run_in_palette(&mut harness, "view.show_function {\"function\": \"waiting\"}");
+    let drawing = harness.state().host.session.borrow().view().main.drawing.clone().unwrap();
+    let wire = drawing
+        .groups
+        .iter()
+        .filter_map(|group| group.wire.as_ref())
+        .find(|wire| wire.value == "setpoint")
+        .unwrap_or_else(|| panic!("no wire of `setpoint`"));
+    assert_eq!(wire.arm_sources, [Some("setpoint -> kept.source.setpoint".to_owned())], "its one reader is the source of its arm");
+    // Half way along the first segment of the wire, in the units of the canvas, then on the screen.
+    let path = &wire.readers[0].1;
+    let unit = egui::vec2((path[0].0 + path[1].0) as f32, (path[0].1 + path[1].1) as f32) / 200.0;
+    let canvas = harness.get_by_label("Diagram of waiting").rect();
+    let (zoom, origin) = harness.state().ide.viewport("waiting").unwrap();
+    let on_wire = canvas.min + (unit - origin) * zoom;
+    let row = palette_row(&mut harness, "core.add");
+    drag_to(&mut harness, row, on_wire);
+    shot(&mut harness, "drop_on_the_source_of_an_arm");
+    release_at(&mut harness, on_wire);
+    steps(&mut harness, 3);
+    let sent = harness.state().host.sent.borrow().clone();
+    let params = sent.iter().rev().find(|(id, _)| id == "node.add").map(|(_, params)| params.clone()).unwrap();
+    assert_eq!(params["into"], json!("setpoint -> kept.source.setpoint"), "{params}");
+    assert_eq!(text_of(&harness, "/p/waiting.lcf"), WAITING, "nothing is written");
+    assert!(
+        harness.query_by_label_contains("`setpoint -> kept.source.setpoint` is the source of an arm, written in the arm").is_some(),
+        "the notice says why"
+    );
+    shot(&mut harness, "drop_on_the_source_of_an_arm_refused");
+}
+
 /// The centre of the element of the canvas, in the tree of AccessKit, named so: a node or a terminal.
 fn terminal_at(harness: &Harness<'_, State>, name: &str) -> egui::Pos2 {
     canvas_element(harness, name).0

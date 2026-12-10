@@ -1360,7 +1360,8 @@ impl Canvas {
     /// A function dragged from the panel `Palette` (notation 2.5): its ghost follows the pointer, its block outlined dashed in
     /// `select.stroke`, on the grid; over a wire it can take, that wire shows in `select.stroke`, the terminals the insertion
     /// uses are ringed and the holes it leaves drawn, and the drop inserts the node into it; elsewhere the node falls where
-    /// the ghost is. Returns the tooltip the ghost asks for.
+    /// the ghost is. Over the notifier of an arm, nothing is lit and the drop is `node.add` into it, which the command
+    /// refuses (commands.md 9.2, #683). Returns the tooltip the ghost asks for.
     fn palette_drop(&mut self, response: &Response, frame: &Frame, shown: &Shown, input: &mut Input) -> Option<String> {
         let dragged = egui::DragAndDrop::payload::<Dragged>(&frame.ctx)?;
         let rect = frame.rect;
@@ -1377,14 +1378,16 @@ impl Canvas {
         let at = frames::snapped(&frame.drawing, body, unit - ghost::size(&dragged) / 2.0);
         if response.dnd_release_payload::<Dragged>().is_some() {
             let call = dragged.catalog.entries.get(dragged.entry).map(|entry| entry.call.clone()).unwrap_or_default();
-            input.intents.push(Intent::Drop { call, at, within, into: into.map(|(_, name)| name) });
+            input.intents.push(Intent::Drop { call, at, within, into: into.map(|over| over.name) });
             return None;
         }
         let to_screen = |unit: Vec2| rect.min + (unit - origin) * zoom;
         let painter =
             frame.ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("labcraft-palette-ghost"))).with_clip_rect(rect);
         let stroke = egui::Stroke::new(2.0, frame.theme.color("select.stroke"));
-        if let Some(wire) = into.as_ref().and_then(|(group, _)| frame.drawing.groups.get(*group)).and_then(|group| group.wire.as_ref()) {
+        // The notifier of an arm takes no node: neither lit nor marked, the drop asks the command, which refuses it (#683).
+        let group = into.filter(|over| !over.source).map(|over| over.group);
+        if let Some(wire) = group.and_then(|group| frame.drawing.groups.get(group)).and_then(|group| group.wire.as_ref()) {
             for (_, path) in &wire.readers {
                 let points: Vec<Pos2> = path.iter().map(|&(x, y)| to_screen(Vec2::new(x as f32, y as f32) / 100.0)).collect();
                 painter.add(egui::Shape::line(points, stroke));
@@ -1396,7 +1399,7 @@ impl Canvas {
             Vec2::new(at.0 as f32, at.1 as f32)
                 + frame.drawing.bodies.get(body).map_or(Vec2::ZERO, |body| Vec2::new(body.origin.0 as f32, body.origin.1 as f32) / 100.0),
         );
-        let wanted = into.and_then(|(group, _)| insertion::Wanted::of_wire(&frame.drawing, group));
+        let wanted = group.and_then(|group| insertion::Wanted::of_wire(&frame.drawing, group));
         ghost::paint(&painter, &frame.ctx, frame.theme, zoom, corner, &dragged, wanted.as_ref())
     }
 

@@ -584,10 +584,11 @@ pub struct WireOf {
     /// By reader: whether the file gives that wire waypoints (`via`). Not in the SVG.
     #[cfg_attr(feature = "serde", serde(default))]
     pub vias: Vec<bool>,
-    /// By reader: whether it is the notifier of an arm of an `events`, the source that the arm writes, which no node goes
-    /// into (commands.md 9.2). Not in the SVG.
+    /// By reader: when it is the notifier of an arm of an `events`, the source that the arm writes, which no node goes
+    /// into, its name as the commands name it (`quit -> h.source.quit`, commands.md 9.2); none for another reader. Not in
+    /// the SVG.
     #[cfg_attr(feature = "serde", serde(default))]
-    pub arm_sources: Vec<bool>,
+    pub arm_sources: Vec<Option<String>>,
 }
 
 /// What the tooltip says over an area of the canvas: a terminal, its name, its exact type, and the default of an input
