@@ -149,8 +149,8 @@ pub struct SeenWindow {
     pub kept: bool,
     /// The arm shown of each structure in tabs, by its key.
     pub arms: Vec<(String, usize)>,
-    /// The selection: the function, its nodes, wires, terminals and panel elements.
-    pub selection: (String, Vec<String>, Vec<String>, Vec<String>, Vec<String>),
+    /// The selection: the function, its nodes, wires (with the arm of a `yield`), terminals and panel elements.
+    pub selection: (String, Vec<String>, Vec<labcraft_types::WireName>, Vec<String>, Vec<String>),
 }
 
 /// The functions of the folder and its diagnostics, from one report.
