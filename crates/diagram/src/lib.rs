@@ -1943,18 +1943,27 @@ fn is_yield(of: &graph::BodyOf, wire: &graph::Wire) -> bool {
     of.arm.is_some() && matches!(wire.to, graph::End::Right(index) if of.right.get(index).is_some_and(|terminal| terminal.edge == graph::Edge::Yield))
 }
 
-/// The names of the `yield` wires that two arms give: the same value to the same output of a structure, which `view.select`
-/// tells apart by the arm (commands.md 9.2).
+/// The names of the `yield` wires that the name alone does not tell apart: the same value to the same output of a
+/// structure from two arms, or the value that the selector reads too (`x -> m`), which `view.select` tells apart by the
+/// arm (commands.md 9.2).
 fn yields_named_twice(graph: &Graph<'_>, names: &[Option<String>]) -> HashSet<String> {
-    let mut arms: HashMap<String, HashSet<usize>> = HashMap::new();
+    // By name, the arms whose `yield` it names, and whether it names a wire that is no `yield`.
+    let mut named: HashMap<String, (HashSet<usize>, bool)> = HashMap::new();
     for (body, of) in graph.bodies.iter().enumerate() {
-        for wire in of.wires.iter().filter(|wire| is_yield(of, wire)) {
-            if let Some(name) = command_wire(graph, of, body, wire, names) {
-                arms.entry(name).or_default().insert(body);
+        for wire in &of.wires {
+            let Some(name) = command_wire(graph, of, body, wire, names) else { continue };
+            if is_yield(of, wire) {
+                named.entry(name).or_default().0.insert(body);
+            } else {
+                // The selector of a `match` or a `handle`, `x -> m.0`, is also `x -> m`, its input without a name.
+                if let Some(alone) = name.strip_suffix(".0") {
+                    named.entry(alone.to_owned()).or_default().1 = true;
+                }
+                named.entry(name).or_default().1 = true;
             }
         }
     }
-    arms.into_iter().filter(|(_, bodies)| bodies.len() > 1).map(|(name, _)| name).collect()
+    named.into_iter().filter(|(_, (arms, other))| !arms.is_empty() && (arms.len() > 1 || *other)).map(|(name, _)| name).collect()
 }
 
 /// Whether a wire goes to the notifier of an arm of an `events`, which a command names `h.source.quit` and an entry of

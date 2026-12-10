@@ -7,7 +7,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use labcraft_graph::{Arg, Function, Gather, Label, LayoutKind, Operand, OrderRef, Path, Pattern, Rhs, Statement, StatementKind, Target};
 use labcraft_types::{Code, Diagnostic, Name};
 
-use crate::delete::{Reader, callee, take_out};
+use crate::delete::{Reader, callee, sources, take_out};
 use crate::model::Edit;
 use crate::names::{fresh, of_output, rename, taken};
 use crate::places::{Slot, args, operand, operand_mut, reads, slots};
@@ -650,6 +650,7 @@ pub(crate) fn disconnect(edit: &mut Edit, judge: &dyn Judge, wire: &str, arm: Op
 }
 
 /// A wire that exists in the function, as `wire.disconnect` finds it.
+#[derive(PartialEq)]
 pub(crate) enum Found {
     /// `o = v`, the line at this index of the body.
     Alias(usize),
@@ -668,10 +669,28 @@ pub(crate) fn find(edit: &Edit, judge: &dyn Judge, function: &Function, wire: &s
     find_in_arm(edit, judge, function, wire, None)
 }
 
+/// The arm that `arm` names among the arms of the structure that `wire` reaches, as the text writes its patterns: none
+/// when that end is no structure with arms, or when none of its arms is named so.
+pub(crate) fn arm_written(edit: &Edit, function: &Function, wire: &str, arm: &str) -> Option<String> {
+    let (_, to) = split_wire(wire).ok()?;
+    let InputName::Node(name, _) = InputName::parse(&to, "wire").ok()? else { return None };
+    let loc = node(edit, function, &name, "wire").ok()?;
+    let StatementKind::Binding { value, .. } = &scope::statement(function, &loc)?.kind else { return None };
+    let arms = value.arms();
+    let index = crate::frame::arm_index(edit, arms, arm)?;
+    crate::frame::arm_names(edit, arms).get(index).cloned()
+}
+
 /// [`find`], with the arm of a `yield` (`arm`).
 pub(crate) fn find_in_arm(edit: &Edit, judge: &dyn Judge, function: &Function, wire: &str, arm: Option<&str>) -> Result<Found, EditError> {
     let (from, to) = split_wire(wire)?;
     let end_name = InputName::parse(&to, "wire")?;
+    // An arm names an arm of the structure that the wire reaches, else no wire is named so.
+    if let Some(arm) = arm
+        && arm_written(edit, function, wire, arm).is_none()
+    {
+        return Err(EditError::new("edit.unknown", format!("no wire `{wire}` in the arm `{}`", crate::cut(arm))).of("wire"));
+    }
     // An output: the wire of `o = v`, or of a value that bears the name of the output.
     let output = match &end_name {
         InputName::Output(text) => Some(text.clone()),
@@ -711,7 +730,10 @@ pub(crate) fn find_in_arm(edit: &Edit, judge: &dyn Judge, function: &Function, w
             found.push((Reader::After(loc.clone()), "after".to_owned()));
         }
     }
+    let is_yield = |reader: &Reader| matches!(reader, Reader::Slot(_, Slot::Yield { .. }));
     let chosen: Vec<(Reader, String)> = match &part {
+        // A `yield` whose name is the selector's too is named with its arm (9.2): the name alone is the selector.
+        Part::Alone if found.iter().any(|(reader, _)| !is_yield(reader)) => found.into_iter().filter(|(reader, _)| !is_yield(reader)).collect(),
         Part::Alone => found,
         Part::Name(input) => found.into_iter().filter(|(_, named)| named == input).collect(),
         // The selector of a `match` or a `handle` is its input without a name, at place 0 (9.2).
@@ -724,12 +746,8 @@ pub(crate) fn find_in_arm(edit: &Edit, judge: &dyn Judge, function: &Function, w
         // The notifier of an arm, `h.source.quit` (9.2): the wire carries the notifier itself, which the frame of the
         // `events` sees; an element of the panel enters by no wire.
         Part::Source(source) => {
-            let StatementKind::Binding { value: Rhs::Events(events), .. } = &statement.kind else { return Err(no_wire()) };
             let seen = scope::values(function).iter().any(|value| value.name == name && scope::sees(function, value, &loc.body));
-            let arm = events
-                .arms
-                .iter()
-                .position(|arm| matches!(&arm.pattern, Pattern::Source { source: path, .. } if path.rest.is_empty() && path.first == name));
+            let arm = sources(&statement).into_iter().find_map(|(arm, source)| (source == name).then_some(arm));
             return match arm {
                 Some(arm) if !label && seen && edit.text(name) == source.as_str() => Ok(Found::Reader {
                     name,

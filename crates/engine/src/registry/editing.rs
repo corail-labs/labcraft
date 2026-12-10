@@ -314,7 +314,7 @@ pub(super) fn wire_item() -> Value {
             { "type": "string" },
             {
                 "type": "object",
-                "properties": { "wire": { "type": "string" }, "arm": { "type": "string" } },
+                "properties": { "wire": { "type": "string" }, "arm": { "type": ["string", "null"] } },
                 "required": ["wire"],
                 "additionalProperties": false
             }

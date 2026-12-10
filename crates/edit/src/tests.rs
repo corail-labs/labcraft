@@ -834,10 +834,10 @@ fn names(list: &[&str]) -> Vec<String> {
 
 fn select(before: &str, nodes: &[&str], wires: &[&str], terminals: &[&str]) -> Result<(), EditError> {
     let wires: Vec<WireName> = wires.iter().map(|wire| WireName::new(*wire)).collect();
-    select_wires(before, nodes, &wires, terminals)
+    select_wires(before, nodes, &wires, terminals).map(|_| ())
 }
 
-fn select_wires(before: &str, nodes: &[&str], wires: &[WireName], terminals: &[&str]) -> Result<(), EditError> {
+fn select_wires(before: &str, nodes: &[&str], wires: &[WireName], terminals: &[&str]) -> Result<Vec<WireName>, EditError> {
     let before = text(before);
     let mut files = Files::new();
     files.insert(FILE, &before);
@@ -913,13 +913,41 @@ fn the_source_of_an_arm_and_a_yield_by_its_arm_are_selected() {
         WireName::in_arm("got -> kept", "level"),
         WireName::new("kept -> y"),
     ];
-    assert_eq!(select_wires(WAITING, &[], &wires, &[]), Ok(()));
+    // Given back as the drawing names them: the arm as the text writes its patterns.
+    let mut written = wires.to_vec();
+    written[3] = WireName::in_arm("got -> kept", "level(got)");
+    assert_eq!(select_wires(WAITING, &[], &wires, &[]), Ok(written));
     let ambiguous = not_selectable(WAITING, &[], &["got -> kept"], &[], "edit.ambiguous", "wires");
     assert_eq!(ambiguous.expected, names(&["setpoint(got)", "level(got)"]));
     not_selectable(WAITING, &[], &["setpoint -> kept.source.level"], &[], "edit.unknown", "wires");
     not_selectable(WAITING, &[], &["level -> kept.source.timeout"], &[], "edit.unknown", "wires");
     not_selectable(WAITING, &[], &["setpoint -> y.source.setpoint"], &[], "edit.unknown", "wires");
     let error = select_wires(WAITING, &[], &[WireName::in_arm("got -> kept", "stop")], &[]).err().map(|error| error.code);
+    assert_eq!(error, Some("edit.unknown"));
+    // An arm on a wire that no arm gives names no wire.
+    let error = select_wires(WAITING, &[], &[WireName::in_arm("kept -> y", "level")], &[]).err().map(|error| error.code);
+    assert_eq!(error, Some("edit.unknown"));
+}
+
+/// A `yield` of the value that the selector reads too is named with its arm, the selector alone; a `yield` that one arm
+/// alone gives is named alone, even when given with its arm (commands.md 9.2).
+#[test]
+fn a_yield_is_named_with_its_arm_only_when_its_name_alone_names_another_wire() {
+    let before = "fn f(x: i64, z: i64) -> (m: i64, k: i64) {
+    m = match x {
+        1 => yield x
+        _ => yield 0
+    }
+    k = match x {
+        1 => yield z
+        _ => yield 0
+    }
+}
+";
+    let given = [WireName::new("x -> m"), WireName::in_arm("x -> m", "1"), WireName::in_arm("z -> k", "1"), WireName::new("z -> k")];
+    let written = [WireName::new("x -> m"), WireName::in_arm("x -> m", "1"), WireName::new("z -> k"), WireName::new("z -> k")];
+    assert_eq!(select_wires(before, &[], &given, &[]), Ok(written.to_vec()));
+    let error = select_wires(before, &[], &[WireName::in_arm("z -> k", "_")], &[]).err().map(|error| error.code);
     assert_eq!(error, Some("edit.unknown"));
 }
 
@@ -946,7 +974,10 @@ fn selecting_changes_nothing_and_needs_the_file() {
     files.insert(FILE, &before);
     let error = selectable(&files, "g.lcf", &Named::default(), &Table, &Limits::default()).err().map(|error| error.code);
     assert_eq!(error, Some("path.not_found"));
-    assert_eq!(selectable(&files, FILE, &Named { wires: &[WireName::new("x -> s")], ..Named::default() }, &Table, &Limits::default()), Ok(()));
+    assert_eq!(
+        selectable(&files, FILE, &Named { wires: &[WireName::new("x -> s")], ..Named::default() }, &Table, &Limits::default()),
+        Ok(vec![WireName::new("x -> s")])
+    );
     assert_eq!(files.get(FILE), Some(before.as_str()));
     // The same wire is still there to unwire.
     assert!(apply(&files, &disconnect("x -> s"), &Table, &Limits::default()).is_ok());

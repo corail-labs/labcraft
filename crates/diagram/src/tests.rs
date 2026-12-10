@@ -1133,6 +1133,25 @@ fn the_notifier_of_an_arm_is_named_by_its_source() {
     assert!(wires.iter().filter(|wire| wire.value == "k").all(|wire| wire.arm_sources.iter().all(|source| !source)));
 }
 
+/// A `yield` is named with its arm when its name alone names another wire too: the same value yielded by two arms to one
+/// output (`z -> w`), or the value that the selector reads (`x -> m.0`, also `x -> m`); else alone (`z -> k`) (commands.md 9.2,
+/// #666).
+#[test]
+fn a_yield_is_named_with_its_arm_when_its_name_alone_names_another_wire() {
+    let main = "labcraft 1\n\nfn main(x: i64, z: i64) -> (m: i64, k: i64, w: i64) {\n    m = match x {\n        1 => yield x\n        _ => yield 0\n    }\n    k = match x {\n        1 => yield z\n        _ => yield 0\n    }\n    w = match x {\n        1 => yield z\n        _ => yield z\n    }\n}\n";
+    let drawing = drawing_of(main);
+    let named: Vec<labcraft_types::WireName> =
+        drawing.groups.iter().filter_map(|group| group.wire.as_ref()).flat_map(|wire| wire.named.clone()).collect();
+    let alone = labcraft_types::WireName::new;
+    let in_arm = labcraft_types::WireName::in_arm;
+    for wire in [alone("x -> m.0"), in_arm("x -> m", "1"), alone("x -> k.0"), alone("z -> k"), in_arm("z -> w", "1"), in_arm("z -> w", "_")] {
+        assert!(named.contains(&wire), "{wire} in {named:?}");
+    }
+    for wire in [alone("x -> m"), in_arm("z -> k", "1"), alone("z -> w")] {
+        assert!(!named.contains(&wire), "{wire} in {named:?}");
+    }
+}
+
 /// The mark of an `events` is an hourglass, two triangles point to point (notation 5.3), and its edge that of a choice.
 #[test]
 fn the_mark_of_an_events_is_an_hourglass() {

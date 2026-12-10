@@ -1269,7 +1269,7 @@ impl Texts {
 }
 
 /// `view.select`: each name of the selection names what the function of the window has, in its `file`, as an editing
-/// command names it (commands.md 9.2; decision of the owner, 2026-11-16).
+/// command names it (commands.md 9.2; decision of the owner, 2026-11-16). Gives back the wires as the drawing names them.
 pub(crate) fn selectable(
     session: &mut Session,
     file: Option<&str>,
@@ -1277,10 +1277,10 @@ pub(crate) fn selectable(
     wires: &[WireName],
     terminals: &[String],
     elements: &[String],
-) -> Result<(), CommandError> {
+) -> Result<Vec<WireName>, CommandError> {
     let named = labcraft_edit::Named { nodes, wires, terminals, elements };
     if nodes.is_empty() && wires.is_empty() && terminals.is_empty() && elements.is_empty() {
-        return Ok(());
+        return Ok(Vec::new());
     }
     let Some(file) = file else {
         return Err(CommandError::of("params.invalid", "function", "the function shown has no file, so nothing of it can be selected"));

@@ -3286,9 +3286,11 @@ impl Ide {
         let mut commands: Vec<Value> = wires
             .iter()
             .map(|wire| {
-                let mut params = json!({ "file": file, "wire": wire.wire });
+                let mut params = Map::new();
+                params.insert("file".to_owned(), json!(file));
+                params.insert("wire".to_owned(), json!(wire.wire));
                 if let Some(arm) = &wire.arm {
-                    params["arm"] = json!(arm);
+                    params.insert("arm".to_owned(), json!(arm));
                 }
                 json!({ "id": "wire.disconnect", "params": params })
             })

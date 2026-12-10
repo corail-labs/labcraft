@@ -23,8 +23,9 @@ pub struct Named<'a> {
 /// Whether these names name what the function of `path` has, as an editing command names them (commands.md 9.2):
 /// for the selection of the window (`view.select`). The first one that names nothing is `edit.unknown` (with the nearest
 /// names in `expected`) or `edit.ambiguous`, its parameter `nodes`, `wires`, `terminals` or `elements`; a name of the wrong form is
-/// `params.invalid`.
-pub fn selectable(files: &Files, path: &str, named: &Named<'_>, judge: &dyn Judge, limits: &Limits) -> Result<(), EditError> {
+/// `params.invalid`. Gives back the wires as the drawing names them: the arm as the text writes its patterns, and none
+/// when the name alone finds the wire.
+pub fn selectable(files: &Files, path: &str, named: &Named<'_>, judge: &dyn Judge, limits: &Limits) -> Result<Vec<WireName>, EditError> {
     let Some(text) = files.get(path) else {
         return Err(EditError::new("path.not_found", format!("`{path}` is not a file of the project")).of("file"));
     };
@@ -38,11 +39,19 @@ pub fn selectable(files: &Files, path: &str, named: &Named<'_>, judge: &dyn Judg
         }
         node(&edit, function, &parsed, "nodes")?;
     }
+    let mut written = Vec::with_capacity(wires.len());
     for name in wires {
-        wire::find_in_arm(&edit, judge, function, &name.wire, name.arm.as_deref()).map_err(|error| match error.parameter {
+        let found = wire::find_in_arm(&edit, judge, function, &name.wire, name.arm.as_deref()).map_err(|error| match error.parameter {
             Some(_) => error.of("wires"),
             None => error,
         })?;
+        let arm = match &name.arm {
+            Some(arm) if wire::find(&edit, judge, function, &name.wire).ok() != Some(found) => {
+                Some(wire::arm_written(&edit, function, &name.wire, arm).unwrap_or_else(|| arm.clone()))
+            }
+            _ => None,
+        };
+        written.push(WireName { wire: name.wire.clone(), arm });
     }
     for name in terminals {
         terminal(&edit, function, name)?;
@@ -50,7 +59,7 @@ pub fn selectable(files: &Files, path: &str, named: &Named<'_>, judge: &dyn Judg
     for name in elements {
         crate::panel::exists(&edit, name)?;
     }
-    Ok(())
+    Ok(written)
 }
 
 /// `input x` or `output x`, a terminal of the frame of the function.
