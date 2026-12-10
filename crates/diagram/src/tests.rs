@@ -424,7 +424,7 @@ fn neighbouring_pills_step_outward() {
     // end 8 left of the half terminal of 6: -11; it starts at -37.06. The second, 8 lower, under 14, ends 8 left of that,
     // -45.06, and starts at -71.12. The third is 8 below the second, whose right end is 8 left of its own start: it keeps
     // its place.
-    assert_eq!(sized.reaches, [Some(3706), Some(7112), Some(3706)]);
+    assert_eq!(sized.reaches, [Some((3706, 0)), Some((7112, 0)), Some((3706, 0))]);
     assert_eq!(sized.left, 7112);
     let leads: Vec<&Vec<(i64, i64)>> = sized
         .shapes
@@ -490,7 +490,7 @@ fn a_primitive_is_a_d() {
     assert_eq!(select.inputs, [(0, 800), (0, 1600), (0, 2400)]);
     // `1.0` at 16, 3 cells at 10 and 4 on each side, 26.06, its right end 8 left of the half terminal: from -37.06. `0.0`,
     // 8 lower, steps past it: its right end 8 left of -37.06, from -71.12.
-    assert_eq!(select.reaches, [None, Some(3706), Some(7112)]);
+    assert_eq!(select.reaches, [None, Some((3706, 0)), Some((7112, 0))]);
     // 16 high, one tip at (16, 8), a corner of 90° rounded by 2: its arc 2 / sin 45° - 2 = 0.83 inside the box.
     let neg = sizer.size(node("w"), None, None);
     assert_eq!((neg.width, neg.height), (1600, 1600));
@@ -3472,6 +3472,77 @@ fn a_wire_reaches_the_bottom_side_from_below() {
     assert_eq!(last, (node.x + 2400, node.y + 4000));
     assert_eq!(before.0, last.0);
     assert!(before.1 > last.1, "{path:?}");
+}
+
+/// #568 (notation 3.2, 3.3): the pill of a wire to the top or the bottom side lies where a constant's would, its right end
+/// on its terminal, half a pill (7) past it, about the last vertical of the wire: above the block, its bottom 8 over the
+/// edge, or below it, its top 10 under the edge. The wire comes to it from past the pill, 8 beyond it at least.
+#[test]
+fn the_pill_of_a_wire_to_the_top_or_the_bottom_side_is_on_its_last_vertical() {
+    let ty = "labcraft 1\n\ntype R = struct { low: f64 }\n";
+    let main = "labcraft 1\n\nfn main(r: R) -> (n: i64) {\n    n = g(r.low)\n}\n";
+    for side in ["top", "bottom"] {
+        let callee = format!("labcraft 1\n\n{G}\nterminals {{\n    {side} 3 x\n}}\n");
+        let drawing = drawing_with(&[("main.lcf", main), ("g.lcf", &callee), ("R.lct", ty)]);
+        let node = drawing.placed.iter().find(|placed| placed.width == 4000 && placed.height == 4000).unwrap();
+        let path = reader_paths(&drawing, "r").into_iter().next().unwrap();
+        let (last, before) = (path[path.len() - 1], path[path.len() - 2]);
+        // `x` on place 3, 24 from the left; the wire ends there, on a vertical.
+        let x = node.x + 2400;
+        assert_eq!(last.0, x, "{side}: {path:?}");
+        assert_eq!(before.0, x, "{side}: {path:?}");
+        let pill = wire_of(&drawing, "r")
+            .shapes
+            .iter()
+            .find_map(|shape| match shape {
+                Shape::Rect { x, y, width, height, paint, .. } if paint.fill_token() == Some("pill.fill") => Some((*x, *y, *width, *height)),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("{side}: no pill"));
+        let (start, top, width, height) = pill;
+        assert_eq!(height, crate::style::pill_height(), "{side}");
+        assert_eq!(start + width, x + 700, "{side}: {pill:?}");
+        if side == "top" {
+            assert_eq!(top + height, node.y - 800, "{side}: {pill:?}");
+            assert!(before.1 <= top - 800, "{side}: {path:?} {pill:?}");
+        } else {
+            assert_eq!(top, node.y + 4000 + 1000, "{side}: {pill:?}");
+            assert!(before.1 >= top + height + 800, "{side}: {path:?} {pill:?}");
+        }
+    }
+}
+
+/// #568 (notation 3.2, 3.3): the pill of a wire steps outward past the pill of a neighbour on its left as a constant does,
+/// and draws no lead: its wire comes down through it. `a` on place 2 holds `1.5`, its pill 8 above the edge, 14 high;
+/// the pill of `b`, on place 3, steps 4 past it: its bottom 8 + 14 + 4 = 26 above the edge, its top 40.
+#[test]
+fn the_pill_of_a_wire_on_the_top_side_steps_past_a_neighbour() {
+    const P: &str = "fn p(a: f64, b: f64) -> (n: i64) {\n    n = 1\n}\n";
+    let ty = "labcraft 1\n\ntype R = struct { low: f64 }\n";
+    let main = "labcraft 1\n\nfn main(r: R) -> (n: i64) {\n    n = p(1.5, r.low)\n}\n";
+    let callee = format!("labcraft 1\n\n{P}\nterminals {{\n    top 4\n    top 2 a\n    top 3 b\n}}\n");
+    let files = [("main.lcf", main), ("p.lcf", callee.as_str()), ("R.lct", ty)];
+    // The block draws the pill of `1.5` and no lead: neither pill steps away with one (`Poly` open, notation 3.2).
+    let (checked, names) = checked(&files);
+    let graph = graph(&checked, &names, "main.lcf");
+    let call = graph.nodes.iter().find(|node| matches!(node.kind, Kind::Call { .. })).unwrap();
+    let sized = Sizer::new(false).size(call, None, None);
+    assert!(!sized.shapes.iter().any(|shape| matches!(shape, Shape::Poly { closed: false, .. })), "{:?}", sized.shapes);
+    let drawing = drawing_with(&files);
+    let node = drawing.placed.iter().find(|placed| placed.width == 4000).unwrap();
+    let pill = wire_of(&drawing, "r")
+        .shapes
+        .iter()
+        .find_map(|shape| match shape {
+            Shape::Rect { x, y, width, height, paint, .. } if paint.fill_token() == Some("pill.fill") => Some((*x, *y, *width, *height)),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!((pill.0 + pill.2, pill.1, pill.1 + pill.3), (node.x + 2400 + 700, node.y - 4000, node.y - 2600));
+    let path = reader_paths(&drawing, "r").into_iter().next().unwrap();
+    let before = path[path.len() - 2];
+    assert_eq!(before.0, node.x + 2400, "{path:?}");
+    assert!(before.1 <= node.y - 4000 - 800, "{path:?}");
 }
 
 // The outline of a block (spec 11.4). `g(x) -> (n)`: 40 × 40, `x` on the left at 8, `n` on the right at 8. Worked out by
