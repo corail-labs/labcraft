@@ -294,6 +294,47 @@ fn the_carry_trap() {
 }
 
 #[test]
+fn each_loop_that_traps_a_carry_of_one_name_gets_the_same_free_name() {
+    // By hand, from spec 6.3 and `LC4107` in `docs/cli.md`: the function bears `c1`, `c2` and `c4`, so the new value of each
+    // carry `c` is `c3`, the first number that no value of the function bears, the gap below `c4` included; `d` bears no
+    // number, so its new value is `d1`. One warning per trapped carry, three, each with its own fix (#678).
+    let trap = |carry: &str| {
+        format!("_ = loop carry {carry} = 0 {{\n    done = core.ge({carry}, 10)\n    next {carry} = core.add({carry}, 1)\n    until done\n}}")
+    };
+    let body = format!("c1 = 1\nc2 = 2\nc4 = 4\n{}\n{}\n{}\nn = 1", trap("c"), trap("d"), trap("c"));
+    let text = format!("{USES}\nfn f() -> (n: i32) {{\n{body}\n}}");
+    let found = diagnostics(&[("f.lcf", text.as_str())]);
+    let titles: Vec<&str> = found.iter().flat_map(|diagnostic| diagnostic.fixes.iter().map(|fix| fix.title.as_str())).collect();
+    assert_eq!(found.iter().map(|diagnostic| diagnostic.code().as_str()).collect::<Vec<_>>(), ["LC4107"; 3], "{titles:?}");
+    for (title, (carry, new)) in titles.iter().zip([("c", "c3"), ("d", "d1"), ("c", "c3")]) {
+        for line in [format!("`{new} = core.add({carry}, 1)`"), format!("`done = core.ge({new}, 10)`"), format!("`next {carry} = {new}`")] {
+            assert!(title.contains(&line), "{titles:?}");
+        }
+    }
+}
+
+#[test]
+fn the_fresh_name_of_many_traps_is_searched_within_the_budget() {
+    // 30,000 values `c1` … `c30000`, then 900 loops that each trap a carry `c` (#678), under the 1,000 diagnostics kept. By
+    // hand, from spec 6.3: one `LC4107` per loop, each fix naming `c30001`, and nothing cut short. A search past every `cN`
+    // again for each loop would take 900 × 30,001 tries from the work of pass 5, more than its 2^24 (`MIN_WORK`, since the
+    // graph holds some 34,000 items, 64 each): the walk would stop early and say fewer.
+    let values: String = (1..=30_000).map(|number| format!("c{number} = 0\n")).collect();
+    let trap = "_ = loop carry c = 0 {\n    done = core.ge(c, 5)\n    next c = core.add(c, 1)\n    until done\n}\n";
+    let text = format!("{USES}\nfn f() -> (r: i32) {{\n{values}{}r = 1\n}}", trap.repeat(900));
+    let source = LibrarySource { files: vec![file("f.lcf", &text)], ..LibrarySource::new(String::new(), String::new(), Origin::Project) };
+    let mut checked = check(source, &Shipped, &mut Interner::new(), &Limits::default());
+    assert!(!checked.cut_short);
+    checked.report.finish();
+    let found = checked.report.diagnostics();
+    assert_eq!(found.len(), 900);
+    for diagnostic in found {
+        assert_eq!(diagnostic.code().as_str(), "LC4107");
+        assert!(diagnostic.fixes.iter().all(|fix| fix.title.contains("`next c = c30001`")), "{:?}", diagnostic.fixes);
+    }
+}
+
+#[test]
 fn an_err_output_wired_nowhere() {
     let (inputs, outputs) = ("d: visa.Session", "y: f64");
     assert_eq!(judged(inputs, outputs, "y, _, _ = visa.query(d, \"a\")"), ["LC4101"], "`_` wires it nowhere");
