@@ -481,6 +481,45 @@ panel {
     );
 }
 
+/// A value moved into the loop of an `events` and named as the notifier that an arm waits on: it would hide that notifier
+/// from the source (R-3), as from a node that reads it there (#665).
+#[test]
+fn a_node_moved_where_it_hides_the_source_of_an_arm_is_refused() {
+    let error = refused(
+        "use core
+use notifier
+
+fn f(on: bool) -> (y: i64, h: bool, z: i64) {
+    quit = notifier.new(initial: false)
+    y, h = loop carry k = 0 {
+        halt = events {
+            quit(q) => yield q
+            stop => yield true
+        }
+        next k = core.add(k, 1)
+        last halt
+        until halt
+    }
+    z = match on {
+        true => {
+            quit = core.add(1, 2)
+            yield 0
+        }
+        false => yield 1
+    }
+}
+
+panel {
+    control stop: button
+}
+",
+        // The inner `quit`, by its line: `labcraft 1`, a blank line, two `use`, a blank line, `fn f`, twelve lines, then it.
+        reframe(&["@19"], Some("y"), None),
+        "wire.out_of_scope",
+    );
+    assert!(error.message.contains("hide `quit`"), "{}", error.message);
+}
+
 /// A notifier moved into a loop beside the `events` that waits on it: the source reads it from outside the loop, so it
 /// leaves the loop as `through` says, as for a node that reads it there (#665).
 #[test]

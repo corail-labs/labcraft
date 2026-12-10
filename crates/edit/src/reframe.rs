@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use labcraft_graph::{Arg, Function, Id, LayoutKind, OrderRef, StatementKind, Target};
 use labcraft_types::Name;
 
-use crate::delete::{Reader, label_readers, readers};
+use crate::delete::{Reader, label_readers, readers, sources};
 use crate::fragment::loop_only;
 use crate::frame::{Within, target};
 use crate::layout::{designate, designation, drawn_at, entry_of, fix, fixed_at, on_grid, shown, value_of};
@@ -141,6 +141,11 @@ pub(crate) fn reframe(
                 if let Some(found) = resolve(&function, &named_before, name, &seen_in).as_ref().and_then(key_of) {
                     reads_before.push((Place::Slot(statement.id, slot), name, found));
                 }
+            }
+        }
+        for (_, name) in sources(statement) {
+            if let Some(found) = resolve(&function, &named_before, name, &loc.body).as_ref().and_then(key_of) {
+                reads_before.push((Place::Source(statement.id), name, found));
             }
         }
     }
@@ -432,12 +437,22 @@ pub(crate) fn reframe(
             continue;
         }
         let Some(seen_in) = seen_in_of(&function, &at, place) else { continue };
-        let Place::Slot(id, slot) = place else { continue };
+        let (id, slot) = match place {
+            Place::Slot(id, slot) => (id, Some(*slot)),
+            Place::Source(id) => (id, None),
+            Place::After(_) => continue,
+        };
         let Some(loc) = at.get(id).cloned() else { continue };
         let Some(statement) = scope::statement(&function, &loc) else { continue };
         let mut names = Vec::new();
-        if let Some(read) = operand(statement, *slot) {
-            names_in(read, &mut names);
+        match slot {
+            Some(slot) => {
+                if let Some(read) = operand(statement, slot) {
+                    names_in(read, &mut names);
+                }
+            }
+            // The source as the move left it: renamed with the notifier when it took a name of its own there.
+            None => names.extend(sources(statement).into_iter().map(|(_, source)| source)),
         }
         let read_name =
             levels_of.get(found).and_then(|(_, levels)| levels.iter().map(|(_, level)| *level).find(|level| names.contains(level))).unwrap_or(*name);

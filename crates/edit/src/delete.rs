@@ -48,10 +48,8 @@ pub(crate) fn readers(function: &Function, value: &Value, skip: &[Loc]) -> Vec<R
             found.push(Reader::After(loc.clone()));
         }
         // The source of an arm is read in the frame of its `events`, which no operand holds.
-        if let StatementKind::Binding { value: Rhs::Events(events), .. } = &statement.kind
-            && scope::sees(function, value, &loc.body)
-        {
-            for (arm, _) in events.arms.iter().enumerate().filter(|(_, arm)| names_source(&arm.pattern, value.name)) {
+        if scope::sees(function, value, &loc.body) {
+            for (arm, _) in sources(statement).into_iter().filter(|(_, source)| *source == value.name) {
                 found.push(Reader::Source(loc.clone(), arm));
             }
         }
@@ -59,9 +57,19 @@ pub(crate) fn readers(function: &Function, value: &Value, skip: &[Loc]) -> Vec<R
     found
 }
 
-/// Whether the source of an arm is the value `name`: one segment, as `rename_sources` renames it.
-fn names_source(pattern: &Pattern, name: Name) -> bool {
-    matches!(pattern, Pattern::Source { source, .. } if source.first == name && source.rest.is_empty())
+/// The arms of an `events` whose source names a value, by their place among the arms, with that name: one segment, as
+/// `rename_sources` renames it. A source is read in the frame of the structure (spec 6.5).
+pub(crate) fn sources(statement: &Statement) -> Vec<(usize, Name)> {
+    let StatementKind::Binding { value: Rhs::Events(events), .. } = &statement.kind else { return Vec::new() };
+    events
+        .arms
+        .iter()
+        .enumerate()
+        .filter_map(|(arm, found)| match &found.pattern {
+            Pattern::Source { source, .. } if source.rest.is_empty() => Some((arm, source.first)),
+            _ => None,
+        })
+        .collect()
 }
 
 /// Refuses to take `name` out of the arms whose source it is (decision of the owner, 2026-12-09, #665): a source has no
@@ -75,11 +83,13 @@ pub(crate) fn refuse_sources(edit: &Edit, name: Name, readers: &[Reader], parame
     };
     let function = edit.body_function()?;
     let arm_text = match scope::statement(function, loc).map(|statement| &statement.kind) {
-        Some(StatementKind::Binding { value, .. }) => crate::frame::arm_names(edit, value.arms()).get(arm).cloned().unwrap_or_default(),
+        Some(StatementKind::Binding { value, .. }) => {
+            crate::frame::arm_names(edit, value.arms()).get(arm).map(|text| crate::cut(text)).unwrap_or_default()
+        }
         _ => String::new(),
     };
     let structure = crate::layout::designation(edit, function, loc)
-        .map_or_else(|| "an `events`".to_owned(), |found| format!("`{}`", crate::layout::shown(edit, found)));
+        .map_or_else(|| "an `events`".to_owned(), |found| format!("`{}`", crate::cut(&crate::layout::shown(edit, found))));
     Err(EditError::invalid(
         parameter,
         format!(
