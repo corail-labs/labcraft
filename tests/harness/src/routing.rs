@@ -324,7 +324,7 @@ mod tests {
     use std::borrow::Cow;
 
     use labcraft_check::{Content, Found, Libraries, LibrarySource, Origin, SourceFile, check};
-    use labcraft_diagram::{DiagramLimits, Drawn, ViewState, draw};
+    use labcraft_diagram::{DiagramLimits, Drawing, Drawn, Group, Shape, ViewState, draw};
     use labcraft_types::{Interner, Limits};
 
     struct Nothing;
@@ -529,7 +529,7 @@ fn main(x: f64) -> () {{
     }
 
     /// The case of two values converted into one output, drawn in the compact view, with no fault.
-    fn drawn_case() -> labcraft_diagram::Drawing {
+    fn drawn_case() -> Drawing {
         let mut root = LibrarySource::new(String::new(), String::new(), Origin::Project);
         let text = include_str!("../routing-cases/two_conversions_into_one.lcf");
         root.files.push(SourceFile { shown: "two_conversions_into_one.lcf".to_owned(), content: Content::Bytes(Cow::Borrowed(text.as_bytes())) });
@@ -540,6 +540,11 @@ fn main(x: f64) -> () {{
         drawing
     }
 
+    /// The group of the wires of `value`.
+    fn group_of<'a>(drawing: &'a mut Drawing, value: &str) -> &'a mut Group {
+        drawing.groups.iter_mut().find(|group| group.wire.as_ref().is_some_and(|wire| wire.value == value)).expect("a wire")
+    }
+
     /// Two values that reach one terminal share only the way into it: the pill of the one, moved off its own way onto a
     /// stretch where the other runs alone, is crossed (notation 2.2).
     #[test]
@@ -547,22 +552,24 @@ fn main(x: f64) -> () {{
         let mut drawing = drawn_case();
         // `a` and `b` each turn up to the height of `y` in the channel, `b` 8 right of `a`: from there to `y`, their last
         // segments are one way. Between the two turns, `a` runs alone.
-        let turn = |drawing: &labcraft_diagram::Drawing, value: &str| {
-            let group = drawing.groups.iter().find(|group| group.wire.as_ref().is_some_and(|wire| wire.value == value)).expect("a wire");
-            let points = group.shapes.iter().find_map(|shape| match shape {
-                labcraft_diagram::Shape::Wire { points, .. } => Some(points.clone()),
-                _ => None,
-            });
-            let points = points.expect("a path");
-            points[points.len() - 2]
+        let mut turn = |value: &str| {
+            group_of(&mut drawing, value)
+                .shapes
+                .iter()
+                .find_map(|shape| match shape {
+                    Shape::Wire { points, .. } => points.len().checked_sub(2).and_then(|at| points.get(at)).copied(),
+                    _ => None,
+                })
+                .expect("a turn")
         };
-        let (a, b) = (turn(&drawing, "a"), turn(&drawing, "b"));
-        assert_eq!((a.1, b.0 - a.0), (b.1, 800));
+        let (a, b) = (turn("a"), turn("b"));
+        assert_eq!(a.1, b.1);
+        assert_eq!(b.0 - a.0, 800);
         // The pill of `b`, its text left out, between the two turns: 0.5 inside each.
-        let group = drawing.groups.iter_mut().find(|group| group.wire.as_ref().is_some_and(|wire| wire.value == "b")).expect("b");
-        group.shapes.retain(|shape| !matches!(shape, labcraft_diagram::Shape::Text { .. }));
+        let group = group_of(&mut drawing, "b");
+        group.shapes.retain(|shape| !matches!(shape, Shape::Text { .. }));
         for shape in &mut group.shapes {
-            if let labcraft_diagram::Shape::Rect { x, width, .. } = shape {
+            if let Shape::Rect { x, width, .. } = shape {
                 (*x, *width) = (a.0 + 50, b.0 - a.0 - 100);
             }
         }
@@ -574,9 +581,8 @@ fn main(x: f64) -> () {{
     #[test]
     fn a_pill_on_the_way_into_another_point_is_crossed() {
         let mut drawing = drawn_case();
-        let group = drawing.groups.iter_mut().find(|group| group.wire.as_ref().is_some_and(|wire| wire.value == "b")).expect("b");
-        for shape in &mut group.shapes {
-            if let labcraft_diagram::Shape::Wire { points, .. } = shape
+        for shape in &mut group_of(&mut drawing, "b").shapes {
+            if let Shape::Wire { points, .. } = shape
                 && let Some(last) = points.last_mut()
             {
                 last.0 -= 100;
