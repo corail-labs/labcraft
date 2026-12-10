@@ -4294,13 +4294,17 @@ fn a_function_dropped_on_the_source_of_an_arm_is_not_inserted_and_the_notice_say
     // Half way along the first segment of the wire, in the units of the canvas, then on the screen.
     let path = &wire.readers[0].1;
     let unit = egui::vec2((path[0].0 + path[1].0) as f32, (path[0].1 + path[1].1) as f32) / 200.0;
-    let canvas = harness.get_by_label("Diagram of waiting").rect();
-    let (zoom, origin) = harness.state().ide.viewport("waiting").unwrap();
-    let on_wire = canvas.min + (unit - origin) * zoom;
+    // Where the canvas is now: the notice of a refusal moves it down.
+    let on_wire = |harness: &Harness<'_, State>| {
+        let canvas = harness.get_by_label("Diagram of waiting").rect();
+        let (zoom, origin) = harness.state().ide.viewport("waiting").unwrap();
+        canvas.min + (unit - origin) * zoom
+    };
+    let at = on_wire(&harness);
     let row = palette_row(&mut harness, "core.add");
-    drag_to(&mut harness, row, on_wire);
+    drag_to(&mut harness, row, at);
     shot(&mut harness, "drop_on_the_source_of_an_arm");
-    release_at(&mut harness, on_wire);
+    release_at(&mut harness, at);
     steps(&mut harness, 3);
     let sent = harness.state().host.sent.borrow().clone();
     let params = sent.iter().rev().find(|(id, _)| id == "node.add").map(|(_, params)| params.clone()).unwrap();
@@ -4311,6 +4315,17 @@ fn a_function_dropped_on_the_source_of_an_arm_is_not_inserted_and_the_notice_say
         "the notice says why"
     );
     shot(&mut harness, "drop_on_the_source_of_an_arm_refused");
+    // A notifier asks for its type at a drop (notation 2.6), but not over the source: the command is asked at once, and
+    // refuses it whatever the type, so no type is asked for nothing.
+    let row = palette_row(&mut harness, "notifier.new");
+    let at = on_wire(&harness);
+    drag_to(&mut harness, row, at);
+    release_at(&mut harness, at);
+    steps(&mut harness, 3);
+    let sent = harness.state().host.sent.borrow().clone();
+    let params = sent.iter().rev().find(|(id, _)| id == "node.add").map(|(_, params)| params.clone()).unwrap();
+    assert_eq!((&params["call"], &params["into"]), (&json!("notifier.new"), &json!("setpoint -> kept.source.setpoint")), "{params}");
+    assert_eq!(text_of(&harness, "/p/waiting.lcf"), WAITING, "nothing is written");
 }
 
 /// The centre of the element of the canvas, in the tree of AccessKit, named so: a node or a terminal.

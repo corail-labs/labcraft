@@ -2132,7 +2132,8 @@ pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gestur
   works it out for Space, which is a key of the host. `Intent::Drop { call, at, into }`: a function dragged from the
   panel `Palette` (an egui drag and drop, its payload `Dragged`), the wire it would go into shown in `select.stroke`,
   under the setting "inserting into a wire" (`Shown::into_wire`); the node falls where its ghost is, `at` always, with
-  `into` over a wire (`node.add` takes both). The ghost is the block that `functions.block` draws (commands.md 6.1):
+  `into` over a wire (`node.add` takes both). Over the notifier of an arm, `into` names it, `h.source.X` as the drawing
+  gives it (`WireOf::arm_sources`), though nothing is shown: the command refuses it, and the status bar says why (#683). The ghost is the block that `functions.block` draws (commands.md 6.1):
   the IDE asks for it when the drag starts, in the file shown, and puts the reply in `Dragged::block`, a cell that the
   canvas reads at each frame without waiting for it (12.7), a dashed box until it is there; over a wire, the canvas
   draws the block that the reply gives for the input that takes the wire, its holes placed by `diagram` as it places a

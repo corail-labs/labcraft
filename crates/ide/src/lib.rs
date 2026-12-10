@@ -4976,12 +4976,14 @@ impl Content<'_> {
                         // Where its ghost showed it, fixed, over a wire too (notation 2.5). `node.add` takes `into` with
                         // `at`, in the units of the frame of that wire, which is the frame under the drop; with `into`, it
                         // takes no `inside` nor `arm`: the node goes in the frame of the wire.
-                        let params = match into {
+                        let params = match &into {
                             Some(wire) => json!({ "file": file, "call": call, "at": [at.0, at.1], "into": wire }),
                             None => insert::within(json!({ "file": file, "call": call, "at": [at.0, at.1] }), &within),
                         };
-                        // A queue or a notifier asks next for its type, as quick insertion does (notation 2.6).
-                        if insert::TYPED_AT_DROP.contains(&call.as_str()) {
+                        // A queue or a notifier asks next for its type, as quick insertion does (notation 2.6); not into
+                        // the notifier of an arm, which the command refuses whatever the type (commands.md 9.2, #683).
+                        let source = into.as_deref().is_some_and(|wire| labcraft_types::WireName::new(wire).is_source());
+                        if insert::TYPED_AT_DROP.contains(&call.as_str()) && !source {
                             if self.ide.waits_for_type() {
                                 continue;
                             }

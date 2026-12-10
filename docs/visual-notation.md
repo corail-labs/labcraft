@@ -543,11 +543,11 @@ list of diagnostics. The shape of a mark doubles its color (principle
   in `select.stroke`, the two terminals the insertion uses, the input that receives the wire and the output that carries
   it on, are each ringed in `select.stroke`, a thin solid line close around the terminal, and the required inputs it
   leaves unwired are holes (4), the pill `?` dashed in `select.stroke` where the block puts a constant of that input;
-  releasing it there inserts the node into the wire (`node.add` with `into`, one step of undo). Over the wire of the
-  notifier of an arm of an `events`, which no node goes into ([commands.md](commands.md), 9.2), nothing is lit or
-  ringed, whatever the function: releasing it there asks `node.add` with `into` that wire, which refuses it, so the
-  node is not inserted and the status bar says why, as for any drop that the command refuses (decision of the owner,
-  2026-12-09). Its name is in its tooltip, or under the block when it has no icon.
+  releasing it there inserts the node into the wire (`node.add` with `into`, one step of undo). With the setting
+  "inserting into a wire" on (2.6), over the wire of the notifier of an arm of an `events`, which no node goes into
+  ([commands.md](commands.md), 9.2), nothing is lit or ringed, whatever the function: releasing it there asks
+  `node.add` with `into` that wire, which refuses it, so the node is not inserted and the status bar says why, as for
+  any drop that the command refuses (decision of the owner, 2026-12-09); a queue or a notifier asks for no type there. Its name is in its tooltip, or under the block when it has no icon.
 - **A frame that would take a drag** (2.4, "Moving nodes into another frame"): while nodes dragged have the pointer
   over a frame other than their own, its outline is drawn in `select.stroke`, 3 outside it and down to the band of its structure, which it leaves
   free (5), and the nodes are previewed where the drop puts them. A frame that refuses them is outlined in `mark.invalid`, dashed, and the reason sits beside
