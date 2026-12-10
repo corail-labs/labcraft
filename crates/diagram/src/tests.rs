@@ -1114,6 +1114,25 @@ fn an_events_is_a_frame_with_an_arm_per_source() {
 /// `timeout` between them; the arm of the element reads `k` from outside, and the arm of `b` sends to `a`.
 const EVENTS: &str = "labcraft 1\n\nuse notifier\n\nfn main(a: notifier<bool>, b: notifier<bool>, k: f64) -> (y: f64, err: error) {\n    y, err = events {\n        level(v) => yield (k, none)\n        b(x) => {\n            e = notifier.send(a, x)\n            yield (1.0, e)\n        }\n        timeout 1 s => yield (0.0, none)\n        a => yield (2.0, none)\n    }\n}\n\npanel {\n    control level: numeric(default: 0.0)\n}\n";
 
+/// The wire of the notifier of an arm is named `y.source.a` for the commands, and `y.a` for an entry of `layout`; no wire is
+/// drawn to it, and no node goes into it (commands.md 9.2, spec 11; decisions of the owner, 2026-12-09, #666).
+#[test]
+fn the_notifier_of_an_arm_is_named_by_its_source() {
+    let drawing = drawing_of(EVENTS);
+    let wires: Vec<&crate::WireOf> = drawing.groups.iter().filter_map(|group| group.wire.as_ref()).collect();
+    for value in ["a", "b"] {
+        let source = format!("{value} -> y.source.{value}");
+        let named = labcraft_types::WireName::new(source.as_str());
+        let wire = wires.iter().find(|wire| wire.named.contains(&named)).unwrap_or_else(|| panic!("{source}"));
+        let rank = wire.entries.iter().position(|entry| entry.as_deref() == Some(format!("{value} -> y.{value}").as_str()));
+        let rank = rank.unwrap_or_else(|| panic!("{:?}", wire.entries));
+        assert_eq!(wire.arm_sources.get(rank), Some(&true), "{value}");
+        assert!(!drawing.ports.iter().any(|port| port.name == source), "{source}");
+    }
+    // `k` enters by its notch: no source.
+    assert!(wires.iter().filter(|wire| wire.value == "k").all(|wire| wire.arm_sources.iter().all(|source| !source)));
+}
+
 /// The mark of an `events` is an hourglass, two triangles point to point (notation 5.3), and its edge that of a choice.
 #[test]
 fn the_mark_of_an_events_is_an_hourglass() {

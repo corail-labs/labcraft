@@ -307,6 +307,21 @@ fn places(side: labcraft_graph::BlockSide) -> Value {
     json!({ "type": ["integer", "null"], "description": description, "minimum": least, "maximum": most })
 }
 
+/// A wire of a list, as `view.select` names it (commands.md 9.2): its name, or its name and the arm of its `yield`.
+pub(super) fn wire_item() -> Value {
+    json!({
+        "anyOf": [
+            { "type": "string" },
+            {
+                "type": "object",
+                "properties": { "wire": { "type": "string" }, "arm": { "type": "string" } },
+                "required": ["wire"],
+                "additionalProperties": false
+            }
+        ]
+    })
+}
+
 pub(super) fn names(description: &str) -> Value {
     json!({ "type": "array", "description": description, "items": { "type": "string" }, "minItems": 1 })
 }
@@ -845,11 +860,12 @@ pub(super) fn catalog() -> Vec<Command> {
             "wire.route",
             "Route Wire",
             "Write the points of a wire (`wire … via`)",
-            "Writes `wire … via` with the points of `via`, in the frame of the wire (spec 11), in place of the entry it had. A wire is named as `wire.disconnect` names it, `reading -> verdict.a`, the input left out when one wire joins them; also a wire into a structure (`k -> total.k`) or, from inside, to its `next`, `until`, `collect` or `yield` (`stop -> n`). A branch starts at its first point when that point lies on a wire of the same value: its junction, which then follows its trunk after every editing command (notation 2.5). `layout.arrange` with `wires` gives a wire its automatic route back. `names.wire` gives the wire.",
+            "Writes `wire … via` with the points of `via`, in the frame of the wire (spec 11), in place of the entry it had. A wire is named as `wire.disconnect` names it, `reading -> verdict.a`, the input left out when one wire joins them; also a wire into a structure (`k -> total.k`) or, from inside, to its `next`, `until`, `collect` or `yield` (`stop -> n`), and the notifier of an arm of an `events` (`quit -> h.source.quit`), written `wire quit -> h.quit`. A `yield` that several arms give to one output is named with `arm`, and keeps its automatic route: `params.invalid`. A branch starts at its first point when that point lies on a wire of the same value: its junction, which then follows its trunk after every editing command (notation 2.5). `layout.arrange` with `wires` gives a wire its automatic route back. `names.wire` gives the wire.",
             object(
                 &[
                     ("file", string(FILE)),
                     ("wire", string("The wire: `reading -> verdict.a`.")),
+                    ("arm", string("The arm of a `yield` that the wire reaches, by its patterns.")),
                     (
                         "via",
                         json!({ "type": "array", "description": "The points, `[x, y]` each, in canvas units, in the frame of the wire.", "items": { "type": "array", "items": { "type": "integer" }, "minItems": 2, "maxItems": 2 }, "minItems": 1, "maxItems": 256 }),
@@ -872,7 +888,7 @@ pub(super) fn catalog() -> Vec<Command> {
                     ("nodes", names("The nodes to arrange.")),
                     (
                         "wires",
-                        json!({ "type": "array", "description": "The wires whose routes to arrange.", "items": { "type": "string" }, "minItems": 1 }),
+                        json!({ "type": "array", "description": "The wires whose routes to arrange, each as `view.select` names it.", "items": wire_item(), "minItems": 1 }),
                     ),
                     (
                         "terminals",
@@ -1729,12 +1745,12 @@ pub(super) fn catalog() -> Vec<Command> {
             "view.select",
             "Select",
             "Set the selection of the window that shows a function",
-            "Sets the selection of the window that shows the function, which `view.get_state` returns; all empty clears it. The function is the one shown, else `params.invalid`; each name names what it has, as an editing command names it (`#close`, `x -> s.b`, `input x`, an element of the panel by its name), else `edit.unknown`. The window calls it on each click and rectangle of selection.",
+            "Sets the selection of the window that shows the function, which `view.get_state` returns; all empty clears it. The function is the one shown, else `params.invalid`; each name names what it has, as an editing command names it (`#close`, `x -> s.b`, `input x`, an element of the panel by its name), else `edit.unknown`; a `yield` that two arms give to one output is `{ \"wire\": \"got -> kept\", \"arm\": \"voltage(v)\" }`, as `view.get_state` returns it. The window calls it on each click and rectangle of selection.",
             object(
                 &[
                     ("function", string("The function shown.")),
                     ("nodes", json!({ "type": "array", "description": "The nodes selected.", "items": { "type": "string" } })),
-                    ("wires", json!({ "type": "array", "description": "The wires selected.", "items": { "type": "string" } })),
+                    ("wires", json!({ "type": "array", "description": "The wires selected.", "items": wire_item() })),
                     ("terminals", json!({ "type": "array", "description": "The terminals selected.", "items": { "type": "string" } })),
                     (
                         "elements",

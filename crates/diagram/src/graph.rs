@@ -210,12 +210,14 @@ impl Structure {
 
     /// How a command names its input `terminal`, the structure named `name` (commands.md 9.2): the selector by the node
     /// alone, or by its place when the node bears the name of an output of the function, which a bare name names; a carry
-    /// or an `in` by its name; none for an outer value read inside, no place to wire, nor yet for the notifier of an arm of
-    /// an `events`, which no command wires: its name `h.source.quit` (commands.md 9.2) is not yet taken by `view.select`,
-    /// `layout` and the canvas.
+    /// or an `in` by its name; the notifier of an arm of an `events` by `h.source.quit`, which names its wire but which no
+    /// command wires ([`Structure::is_source`]); none for an outer value read inside, no place to wire.
     pub fn input_name(&self, name: &str, terminal: usize, terminal_name: &str, is_output: bool) -> Option<String> {
-        if name.is_empty() || terminal >= self.own_inputs || terminal < self.sources {
+        if name.is_empty() || terminal >= self.own_inputs {
             return None;
+        }
+        if self.is_source(terminal) {
+            return Some(format!("{name}.source.{terminal_name}"));
         }
         let selects = matches!(self.kind, StructureKind::Match | StructureKind::Handle);
         Some(match (selects && terminal == 0, is_output) {
@@ -223,6 +225,13 @@ impl Structure {
             (true, true) => format!("{name}.0"),
             (false, _) => format!("{name}.{terminal_name}"),
         })
+    }
+
+    /// Whether its input `terminal` is the notifier of an arm of an `events`: the source that the arm writes, which
+    /// `wire.connect` and `wire.disconnect` refuse, and which a `wire` entry of `layout` names by the notifier, `h.quit`
+    /// (commands.md 9.2, spec 11).
+    pub fn is_source(&self, terminal: usize) -> bool {
+        terminal < self.sources
     }
 
     /// Whether `read`, into the input `input`, is the end of a range whose two bounds are wires: `range_ends` is in the

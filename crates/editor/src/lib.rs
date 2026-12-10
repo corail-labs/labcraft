@@ -1486,7 +1486,7 @@ impl Canvas {
             self.context_port = target;
         }
         if let Some(group) = self.wire_context {
-            let wires = routed(&frame.drawing, group);
+            let wires = routed(&frame.drawing, group).into_iter().map(labcraft_types::WireName::new).collect();
             let mut asked = false;
             response.context_menu(|ui| {
                 if ui.button("Arrange this wire").clicked() {

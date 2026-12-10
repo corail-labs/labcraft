@@ -635,6 +635,8 @@ pub(crate) fn disconnect(edit: &mut Edit, judge: &dyn Judge, wire: &str, arm: Op
             edited.renamed.push(Renamed { file: edit.path.clone(), from: output, to: back });
             Ok(())
         }
+        // The source of an arm is written in the arm, not wired (9.2).
+        Found::Reader { reader: Reader::Source(..), .. } => Err(source_wire("wire")),
         Found::Reader { name, label, reader, input, node } => {
             if let Reader::Slot(loc, slot) = &reader {
                 crate::constant::refuse_element(edit, judge, &function, &End::Slot(loc.clone(), *slot), "wire")?;
@@ -719,7 +721,28 @@ pub(crate) fn find_in_arm(edit: &Edit, judge: &dyn Judge, function: &Function, w
             .collect(),
         Part::Variadic(param, index) => found.into_iter().filter(|(_, named)| *named == format!("{param}.{index}")).collect(),
         Part::Next(_) => return Err(step_five("wire", "the `next` of a loop")),
-        Part::Source(_) => return Err(source_wire("wire")),
+        // The notifier of an arm, `h.source.quit` (9.2): the wire carries the notifier itself, which the frame of the
+        // `events` sees; an element of the panel enters by no wire.
+        Part::Source(source) => {
+            let StatementKind::Binding { value: Rhs::Events(events), .. } = &statement.kind else { return Err(no_wire()) };
+            let seen = scope::values(function).iter().any(|value| value.name == name && scope::sees(function, value, &loc.body));
+            let arm = events
+                .arms
+                .iter()
+                .position(|arm| matches!(&arm.pattern, Pattern::Source { source: path, .. } if path.rest.is_empty() && path.first == name));
+            return match arm {
+                Some(arm) if !label && seen && edit.text(name) == source.as_str() => Ok(Found::Reader {
+                    name,
+                    label,
+                    reader: Reader::Source(loc.clone(), arm),
+                    input: format!("source.{source}"),
+                    node: statement_node(&statement),
+                }),
+                // An element of the panel, which no wire brings.
+                Some(_) if !seen => Err(source_wire("wire")),
+                _ => Err(no_wire()),
+            };
+        }
     };
     match chosen.as_slice() {
         [] => Err(no_wire()),

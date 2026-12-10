@@ -1611,7 +1611,7 @@ impl Ide {
             }
             let nodes =
                 selection.nodes.iter().map(|name| renamed.iter().find(|(from, _)| from == name).map_or_else(|| name.clone(), |(_, to)| to.clone()));
-            let wires = selection.wires.iter().filter(|wire| !wire.contains('@')).cloned().collect();
+            let wires = selection.wires.iter().filter(|wire| !wire.wire.contains('@')).cloned().collect();
             let asked = Selection { nodes: nodes.collect(), wires, terminals: selection.terminals.clone() };
             self.ask_select(host, &function, asked);
         }
@@ -3259,7 +3259,7 @@ impl Ide {
             self.send_values(host, view, function, "", 0, &[to], &label);
             return;
         }
-        let mut wires: Vec<String> = selection.wires.clone();
+        let mut wires: Vec<labcraft_types::WireName> = selection.wires.clone();
         for terminal in &selection.terminals {
             wires.extend(drawn.canvas.wires_of_terminal(Some(terminal)));
         }
@@ -3272,15 +3272,27 @@ impl Ide {
         // A wire that a deleted node gives or reads goes with the node.
         let deleted = |name: &str| selection.nodes.iter().any(|node| node == name);
         wires.retain(|wire| {
-            let Some((from, to)) = wire.split_once("->") else { return false };
+            let Some((from, to)) = wire.wire.split_once("->") else { return false };
             let source = from.trim().split('.').next().unwrap_or_default();
             let reader = to.trim().split('.').next().unwrap_or_default();
             !deleted(source) && !deleted(reader)
         });
+        // The source of an arm is written in the arm, which `wire.disconnect` refuses (commands.md 9.2).
+        let sources = wires.len();
+        wires.retain(|wire| !wire.is_source());
+        let sources = sources - wires.len();
         wires.sort();
         wires.dedup();
-        let mut commands: Vec<Value> =
-            wires.iter().map(|wire| json!({ "id": "wire.disconnect", "params": { "file": file, "wire": wire } })).collect();
+        let mut commands: Vec<Value> = wires
+            .iter()
+            .map(|wire| {
+                let mut params = json!({ "file": file, "wire": wire.wire });
+                if let Some(arm) = &wire.arm {
+                    params["arm"] = json!(arm);
+                }
+                json!({ "id": "wire.disconnect", "params": params })
+            })
+            .collect();
         // The constant of the terminal in focus goes too (notation 2.6), and the element it names (#525).
         if selection.is_empty()
             && let Some(to) = drawn.canvas.constant_in_focus()
@@ -3292,6 +3304,10 @@ impl Ide {
         }
         if !selection.nodes.is_empty() {
             commands.push(json!({ "id": "node.delete", "params": { "file": file, "nodes": selection.nodes } }));
+        }
+        if commands.is_empty() && sources > 0 {
+            self.say("The source of an arm is written in the arm: `structure.set_patterns` changes it");
+            return;
         }
         if commands.is_empty() {
             self.say("Delete removes the nodes and the wires selected, or the wires of the terminal in focus");
@@ -3696,9 +3712,14 @@ impl Ide {
                 params.insert("file".to_owned(), json!(file));
                 if let Some(window) = view.window_of(&function) {
                     let selection = canvas_shown(window, &self.settings).selection;
-                    for (name, list) in [("nodes", selection.nodes), ("wires", selection.wires), ("terminals", selection.terminals)] {
-                        if !list.is_empty() {
-                            params.insert(name.to_owned(), json!(list));
+                    let lists = [
+                        ("nodes", selection.nodes.is_empty(), json!(selection.nodes)),
+                        ("wires", selection.wires.is_empty(), json!(selection.wires)),
+                        ("terminals", selection.terminals.is_empty(), json!(selection.terminals)),
+                    ];
+                    for (name, empty, list) in lists {
+                        if !empty {
+                            params.insert(name.to_owned(), list);
                         }
                     }
                 }
@@ -4186,7 +4207,7 @@ fn selected_lines(window: &WindowShown) -> std::collections::BTreeSet<u32> {
 fn without_lines(selection: &Selection) -> Selection {
     Selection {
         nodes: selection.nodes.iter().filter(|name| !name.starts_with('@')).cloned().collect(),
-        wires: selection.wires.iter().filter(|name| !name.contains('@')).cloned().collect(),
+        wires: selection.wires.iter().filter(|name| !name.wire.contains('@')).cloned().collect(),
         terminals: selection.terminals.clone(),
     }
 }

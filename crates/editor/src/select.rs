@@ -7,13 +7,15 @@ use std::collections::{BTreeSet, HashMap, VecDeque};
 
 use egui::{Pos2, Rect, Vec2};
 use labcraft_diagram::Drawing;
+use labcraft_types::WireName;
 
 /// A selection, named as the editing commands name what they edit (commands.md 9.2): nodes (`dmm`, `#close`), wires
-/// (`dmm -> reading.session`) and terminals of the frame of the function (`input limit`, `output err`).
+/// (`dmm -> reading.session`, with the arm of a `yield` that the name alone does not tell apart) and terminals of the
+/// frame of the function (`input limit`, `output err`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Selection {
     pub nodes: Vec<String>,
-    pub wires: Vec<String>,
+    pub wires: Vec<WireName>,
     pub terminals: Vec<String>,
 }
 
@@ -102,7 +104,7 @@ pub(crate) struct Index {
     /// Each node by its name, as a command names it.
     nodes: HashMap<String, usize>,
     /// Each wire by its name, to its group: the groups of the values.
-    wires: HashMap<String, usize>,
+    wires: HashMap<WireName, usize>,
     /// Each terminal of the frame of the function by its name, to its hint.
     terminals: HashMap<String, usize>,
     /// By node: the nodes that feed it, and those that it feeds.
@@ -175,7 +177,7 @@ impl Index {
     pub fn find(&self, selection: &Selection) -> Found {
         Found {
             nodes: selection.nodes.iter().filter_map(|name| self.nodes.get(name.as_str())).copied().collect(),
-            groups: selection.wires.iter().filter_map(|name| self.wires.get(name.as_str())).copied().collect(),
+            groups: selection.wires.iter().filter_map(|name| self.wires.get(name)).copied().collect(),
             terminals: selection.terminals.iter().filter_map(|name| self.terminals.get(name.as_str())).copied().collect(),
         }
     }

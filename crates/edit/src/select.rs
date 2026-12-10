@@ -3,7 +3,7 @@
 //! function, so that what can be selected and what can be unwired never differ.
 
 use labcraft_graph::Function;
-use labcraft_types::Limits;
+use labcraft_types::{Limits, WireName};
 
 use crate::model::Edit;
 use crate::refs::{NodeName, nearest, node};
@@ -13,7 +13,8 @@ use crate::{EditError, Files, Judge, wire};
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Named<'a> {
     pub nodes: &'a [String],
-    pub wires: &'a [String],
+    /// Each by its name, with the arm of a `yield` that the name alone does not tell apart (commands.md 9.2).
+    pub wires: &'a [WireName],
     pub terminals: &'a [String],
     /// The elements of the panel (spec 10).
     pub elements: &'a [String],
@@ -38,7 +39,7 @@ pub fn selectable(files: &Files, path: &str, named: &Named<'_>, judge: &dyn Judg
         node(&edit, function, &parsed, "nodes")?;
     }
     for name in wires {
-        wire::find(&edit, judge, function, name).map_err(|error| match error.parameter {
+        wire::find_in_arm(&edit, judge, function, &name.wire, name.arm.as_deref()).map_err(|error| match error.parameter {
             Some(_) => error.of("wires"),
             None => error,
         })?;

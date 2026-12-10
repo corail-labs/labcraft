@@ -87,12 +87,19 @@ pub(crate) fn by_value(drawn: &[WireDrawn]) -> ByValue<'_> {
     found
 }
 
+/// The input of the notifier of an arm, `source.quit` in `h.source.quit` (commands.md 9.2), as an entry of `layout` names
+/// it, by the notifier: `quit` (spec 11).
+fn source_input(input: &str) -> Option<&str> {
+    input.strip_prefix("source.").filter(|name| labcraft_format::is_name(name))
+}
+
 /// The wire drawn that `wire` names: by its name, or by its value and its node alone when one wire joins them, or one
 /// of them reaches an input without a name.
 fn chosen<'a>(edit: &Edit, of_value: &ByValue<'a>, wire: &str) -> Result<&'a WireDrawn, EditError> {
     let Some((value, node, input)) = parts(wire) else {
         return Err(EditError::invalid("wire", "a wire is named `value -> node` or `value -> node.input`"));
     };
+    let input = input.map(|input| source_input(input).unwrap_or(input));
     let found = named(edit, of_value.get(value).map_or(&[][..], Vec::as_slice), value, node, input);
     match found.as_slice() {
         [one] => Ok(one),
@@ -101,6 +108,20 @@ fn chosen<'a>(edit: &Edit, of_value: &ByValue<'a>, wire: &str) -> Result<&'a Wir
             .of("wire")
             .expecting(several.iter().map(|candidate| candidate.name.clone()).collect())),
     }
+}
+
+/// Whether the node `node` is an `events` that an arm of waits on the notifier `name` (spec 6.5).
+fn names_a_source(edit: &Edit, function: &labcraft_graph::Function, node: &str, name: &str) -> bool {
+    refs::find_nodes(edit, function, &NodeName::parse(node)).iter().any(|loc| {
+        crate::scope::statement(function, loc).is_some_and(|statement| {
+            match &statement.kind {
+            labcraft_graph::StatementKind::Binding { value: labcraft_graph::Rhs::Events(events), .. } => events.arms.iter().any(|arm| {
+                matches!(&arm.pattern, labcraft_graph::Pattern::Source { source, .. } if source.rest.is_empty() && edit.text(source.first) == name)
+            }),
+            _ => false,
+        }
+        })
+    })
 }
 
 fn end_of(node: &str, input: Option<&str>) -> String {
@@ -157,8 +178,10 @@ pub(crate) fn entry_names(edit: &Edit, of_value: &ByValue<'_>, from: &TerminalRe
 }
 
 /// `wire.route`: the wire named goes through the points of `via`, in the frame of the wire (spec 11): its `wire … via`
-/// entry, made or changed. The node it reaches gets a label when the section could not name it otherwise.
-pub(crate) fn route(edit: &mut Edit, judge: &dyn Judge, wire: &str, via: &[Point], edited: &mut Edited) -> Result<(), EditError> {
+/// entry, made or changed. The node it reaches gets a label when the section could not name it otherwise. The notifier of
+/// an arm, `h.source.quit`, is written `wire quit -> h.quit`; a `yield` that several arms give, named with its `arm`, keeps
+/// its automatic route (spec 11).
+pub(crate) fn route(edit: &mut Edit, judge: &dyn Judge, wire: &str, arm: Option<&str>, via: &[Point], edited: &mut Edited) -> Result<(), EditError> {
     if via.is_empty() {
         return Err(EditError::invalid("via", "`via` gives at least one point; `layout.arrange` with `wires` gives a wire its automatic route back"));
     }
@@ -169,12 +192,36 @@ pub(crate) fn route(edit: &mut Edit, judge: &dyn Judge, wire: &str, via: &[Point
     if via.iter().any(|point| !range.contains(&point.x) || !range.contains(&point.y)) {
         return Err(EditError::invalid("via", format!("a coordinate is between -{MAX_COORDINATE} and {MAX_COORDINATE}")));
     }
+    let function = edit.body_function()?.clone();
+    match arm {
+        // Named with its arm, as `wire.disconnect` names it.
+        Some(arm) => {
+            crate::wire::find_in_arm(edit, judge, &function, wire, Some(arm))?;
+        }
+        // The `yield` of several arms: named by `arm` (9.2).
+        None => {
+            if let Err(error) = crate::wire::find(edit, judge, &function, wire)
+                && error.code == "edit.ambiguous"
+                && error.parameter == Some("arm")
+            {
+                return Err(error);
+            }
+        }
+    }
     let drawn = judge.wires(&edit.path, &edit.original);
     if drawn.is_empty() {
         return Err(EditError::invalid("wire", "the function is not drawn now, so no wire of it can be routed"));
     }
     let of_value = by_value(&drawn);
-    let found = chosen(edit, &of_value, wire)?.clone();
+    let found = match chosen(edit, &of_value, wire) {
+        Err(error) if arm.is_some() && error.code == "edit.ambiguous" => {
+            return Err(EditError::invalid(
+                "arm",
+                format!("`{}` is yielded by several arms: the `layout` section keeps the automatic route of such a wire (spec 11)", crate::cut(wire)),
+            ));
+        }
+        found => found?.clone(),
+    };
     let Some((value, node, input)) = parts(&found.name) else { return Err(EditError::internal("a wire drawn with no name")) };
     if input.is_some_and(|input| !labcraft_format::is_name(input)) {
         return Err(EditError::invalid("wire", "`wire.route` does not write an entry that ends at a place yet (spec 11): edit the `layout` section"));
@@ -189,6 +236,7 @@ pub(crate) fn route(edit: &mut Edit, judge: &dyn Judge, wire: &str, via: &[Point
         == 1;
     let (value, node, input) = (value.to_owned(), node.to_owned(), input.map(str::to_owned));
     let function = edit.body_function()?;
+    let source = input.as_deref().is_some_and(|input| input == value && names_a_source(edit, function, &node, input));
     let output = input.is_none() && function.signature.outputs.iter().any(|output| edit.text(output.name) == node) && {
         let name = NodeName::parse(&node);
         refs::find_nodes(edit, function, &name).is_empty()
@@ -206,8 +254,9 @@ pub(crate) fn route(edit: &mut Edit, judge: &dyn Judge, wire: &str, via: &[Point
         }
         NodeRef { id: edit.id(), is_label: designation.is_label, name: designation.name }
     };
+    // The notifier of an arm by its name, always: the input names the source (decision of the owner, 2026-12-09, #666).
     let terminal = match input.as_deref() {
-        Some(input) if !alone => Some(crate::refs::entry_of(edit, input)),
+        Some(input) if !alone || source => Some(crate::refs::entry_of(edit, input)),
         _ => None,
     };
     let from = TerminalRef { id: edit.id(), node: node_ref(edit, &value), terminal: None };
