@@ -1,0 +1,8 @@
+labcraft 1
+
+/// A `match` with no arm that binds two names (`LC3010`): neither output has a terminal, and both left the frame at its
+/// middle, on one point. Found in the review of a finding of the long fuzz of `diagram`.
+fn match_without_arms(k: i64) -> (a: f64, b: f64) {
+    a, b = match k {
+    }
+}
