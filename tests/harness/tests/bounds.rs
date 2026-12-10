@@ -199,6 +199,14 @@ const CASES: &[Case] = &[
         codes: Some((&["LC6003"], &[])),
     },
     Case {
+        name: "traps-past-190000-numbered-names",
+        folders: traps_past_numbered_names,
+        fmt: true,
+        diagram: false,
+        seconds: SECONDS,
+        codes: Some((&["LC6001"], &["LC4107"])),
+    },
+    Case {
         name: "until-in-250-nested-loops",
         folders: until_in_250_nested_loops,
         fmt: true,
@@ -1219,6 +1227,24 @@ fn one_loop_of_the_most_carries() -> Vec<Folder> {
     let nexts: String = (0..count).map(|index| format!("next c{index} = d{index}\n")).collect();
     let text = format!("{head}{targets} = loop {} {{\n{reads}{nexts}{tail}", carries.join(", "));
     assert!(text.len() <= size && count > 50_000, "{count} carries, {} bytes", text.len());
+    alone("f.lcf", text)
+}
+
+/// 190,000 values `c1` … `c190000`, then 400 loops that each trap a carry `c` (#678): the new name of the fix is searched once
+/// for the name `c`, not again past every `cN` for each loop.
+///
+/// The codes, by hand: `fmt` gives `LC6001`, since the canonical form puts the values in code point order (5.2), `c10` before
+/// `c2`, where they are written in the order of their numbers; it keeps the layout written here (4 spaces in the function, 8
+/// in each loop), so it has the same bytes, under the limit, and no `LC6003`. `check` gives `LC4107` on each loop (6.3): the
+/// `next c` is `core.add(c, 1)`, which reads `c`, and the `until` reads `done`, made by another node, `core.ge(c, 5)`, from
+/// `c`; its fix names `c190001`, the first number that no value bears. `r` is bound once (R-2); a value that nothing reads
+/// and the `_` of a loop give nothing more, as in `nodes-300000`.
+fn traps_past_numbered_names() -> Vec<Folder> {
+    let size = usize::try_from(Limits::default().max_file_size).unwrap() - ROOM;
+    let values: String = (1..=190_000).map(|number| format!("    c{number} = 0\n")).collect();
+    let trap = "    _ = loop carry c = 0 {\n        done = core.ge(c, 5)\n        next c = core.add(c, 1)\n        until done\n    }\n";
+    let text = format!("{HEAD}fn f() -> (r: i32) {{\n{values}{}    r = 1\n}}\n", trap.repeat(400));
+    assert!(text.len() <= size, "{} bytes", text.len());
     alone("f.lcf", text)
 }
 

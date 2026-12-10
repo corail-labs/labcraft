@@ -338,6 +338,9 @@ impl<'a> LoopBody<'a> {
 struct Shared {
     outer: Option<Outer>,
     names: Option<HashSet<Name>>,
+    /// By carry name, the name of its new value: the names of the function do not change while its loops are walked, so
+    /// the search runs once per carry name, not again for each loop that traps a carry of that name (#678).
+    fresh: HashMap<Name, String>,
 }
 
 impl<'a> Flow<'_, '_, '_, 'a, '_> {
@@ -509,12 +512,20 @@ impl<'a> Flow<'_, '_, '_, 'a, '_> {
                 Some((StatementKind::Binding { value: Rhs::Operand(Operand::Path(path)), .. }, Kind::Naming(_))) => {
                     self.names().resolve(path.first).to_owned()
                 }
-                _ => {
-                    if shared.names.is_none() {
-                        shared.names = Some(function_names(function));
+                _ => match shared.fresh.get(&carry.name) {
+                    Some(name) => name.clone(),
+                    None => {
+                        if shared.names.is_none() {
+                            shared.names = Some(function_names(function));
+                        }
+                        let (name, tries) = fresh_name(self.names().resolve(carry.name), shared.names.as_ref(), self.names());
+                        if !self.spend(tries) {
+                            return;
+                        }
+                        shared.fresh.insert(carry.name, name.clone());
+                        name
                     }
-                    fresh_name(self.names().resolve(carry.name), shared.names.as_ref(), self.names())
-                }
+                },
             };
             let fix = self.fix_lines(&lines, maker, carry.id, carry.name, &new_name, &trap);
             let Some(line) = lines.lines.get(until) else { continue };
@@ -663,17 +674,21 @@ fn clause_name(clause: &Clause) -> Name {
 }
 
 /// A name for the new value that no value of the function bears: `c1`, `c2`… after the carry, `_` before the number when
-/// the carry ends with a digit (N-14).
-fn fresh_name(carry: &str, taken: Option<&HashSet<Name>>, names: &labcraft_types::Interner) -> String {
+/// the carry ends with a digit (N-14); and the names it tried. Each try but the last is a name of `taken`, and a name of
+/// `taken` is tried for at most two carry names (`c1_2` for `c1` and for `c1_`): searched once per carry name, the tries of a
+/// function are linear in its names.
+fn fresh_name(carry: &str, taken: Option<&HashSet<Name>>, names: &labcraft_types::Interner) -> (String, usize) {
     let separator = if carry.ends_with(|c: char| c.is_ascii_digit()) { "_" } else { "" };
     let mut number = 1_u64;
+    let mut tries = 1_usize;
     loop {
         let candidate = format!("{carry}{separator}{number}");
         let used = names.find(&candidate).is_some_and(|name| taken.is_some_and(|taken| taken.contains(&name)));
         if !used || number == u64::MAX {
-            return candidate;
+            return (candidate, tries);
         }
         number += 1;
+        tries = tries.saturating_add(1);
     }
 }
 
