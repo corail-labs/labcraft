@@ -27,6 +27,12 @@
 //! `commands.execute`. A call on a run that the server answers at once is judged without waiting: on the agent's own
 //! run, or under `All`, it runs; otherwise it is refused. As the connection closes, a run that the agent started and
 //! that still goes is aborted; one of the user is not.
+//!
+//! **One socket per connection.** Each connection is one socket, shared ([`Arc`]) by what reads it, what writes it,
+//! and what shuts it (the channel, the user's disconnection, the watch of a question); never a clone made by
+//! `try_clone`. On Windows such a clone is inheritable, unlike the socket it comes from: a process that the window
+//! starts meanwhile (another window, `labcraft PROJECT`) would hold the connection open until it ends, and the client
+//! would then read a reset instead of the end (#652, as #295 found for the tests of `labcraft-cli`).
 
 use std::io::BufReader;
 use std::net::{Ipv4Addr, Shutdown, TcpListener, TcpStream};
@@ -83,8 +89,8 @@ struct Connection {
     standing: Standing,
     /// The runs it started.
     runs: Vec<String>,
-    /// Its stream, which the user's disconnection, or AI turned off, shuts.
-    stream: Option<TcpStream>,
+    /// Its stream, shared, which the user's disconnection, or AI turned off, shuts.
+    stream: Option<Arc<TcpStream>>,
 }
 
 impl Connection {
@@ -270,7 +276,7 @@ impl Agents {
     }
 
     /// The stream of a connection admitted, which [`Agents::disconnect`] shuts. AI turned off meanwhile: shut at once.
-    fn hold_stream(&self, connection: u64, stream: TcpStream) {
+    fn hold_stream(&self, connection: u64, stream: Arc<TcpStream>) {
         let mut state = self.lock();
         let off = !self.enabled();
         let Some(held) = state.connection(connection) else {
@@ -796,8 +802,8 @@ impl Executor for Attached {
     }
 }
 
-/// The connections served, each by its number: the channel shuts them as it closes.
-type Streams = Arc<Mutex<Vec<(u64, TcpStream)>>>;
+/// The connections served, each by its number, their sockets shared: the channel shuts them as it closes.
+type Streams = Arc<Mutex<Vec<(u64, Arc<TcpStream>)>>>;
 
 /// The channel of the window, open: the file that gives it, the thread that accepts, the connections served. Dropped,
 /// it closes all of them.
@@ -884,13 +890,11 @@ fn accept(listener: &TcpListener, closing: &AtomicBool, streams: &Streams, servi
             let _ = stream.shutdown(Shutdown::Both);
             continue;
         }
-        let Ok(held) = stream.try_clone() else {
-            serving.greeting.fetch_sub(1, Ordering::SeqCst);
-            continue;
-        };
+        // Shared, never cloned: a clone would be inheritable on Windows (#652).
+        let stream = Arc::new(stream);
         number = number.wrapping_add(1);
         let own = number;
-        streams.lock().unwrap_or_else(PoisonError::into_inner).push((own, held));
+        streams.lock().unwrap_or_else(PoisonError::into_inner).push((own, Arc::clone(&stream)));
         let (handed, kept) = (serving.clone(), streams.clone());
         let spawned = std::thread::Builder::new().name("labcraft-agent".to_owned()).stack_size(labcraft_format::STACK_SIZE).spawn(move || {
             serve_connection(stream, &handed);
@@ -904,9 +908,9 @@ fn accept(listener: &TcpListener, closing: &AtomicBool, streams: &Streams, servi
 }
 
 /// One connection: the proofs of the token, then MCP until it closes; or a file to show, and nothing after.
-fn serve_connection(mut stream: TcpStream, serving: &Serving) {
+fn serve_connection(stream: Arc<TcpStream>, serving: &Serving) {
     let (mut connection, mut show, mut elsewhere) = (None, None, None);
-    let greeted = attach::greet(&mut stream, &serving.token, |hello| {
+    let greeted = attach::greet(&stream, &serving.token, |hello| {
         match &hello.show {
             Some(file) => show = Some(file.clone()),
             None => {
@@ -925,12 +929,10 @@ fn serve_connection(mut stream: TcpStream, serving: &Serving) {
         return;
     }
     let Some(connection) = connection else { return };
-    if let Ok(held) = stream.try_clone() {
-        serving.agents.hold_stream(connection, held);
-    }
+    serving.agents.hold_stream(connection, Arc::clone(&stream));
     // A client started elsewhere: the user chooses first whether it works here (ide.md 8).
     let first_result = match (&greeted, &elsewhere) {
-        (Ok(()), Some(offered)) => match offer(&serving.agents, connection, offered, &mut stream) {
+        (Ok(()), Some(offered)) => match offer(&serving.agents, connection, offered, &stream) {
             Some(text) => Some(text),
             None => {
                 serving.agents.disconnected(connection);
@@ -939,9 +941,7 @@ fn serve_connection(mut stream: TcpStream, serving: &Serving) {
         },
         _ => None,
     };
-    if greeted.is_ok()
-        && let Ok(output) = stream.try_clone()
-    {
+    if greeted.is_ok() {
         let options = labcraft_mcp::Options {
             viewer: true,
             version: env!("CARGO_PKG_VERSION").to_owned(),
@@ -952,20 +952,20 @@ fn serve_connection(mut stream: TcpStream, serving: &Serving) {
         };
         let gate = Gating { agents: serving.agents.clone(), connection, served: serving.served.clone() };
         let mut executor = Attached { agents: serving.agents.clone(), connection, session: serving.session.clone(), served: serving.served.clone() };
-        let mut input = BufReader::new(stream);
-        labcraft_mcp::serve_with(&mut executor, &serving.served, &gate, &mut input, Box::new(output), &options);
+        let mut input = BufReader::new(&*stream);
+        labcraft_mcp::serve_with(&mut executor, &serving.served, &gate, &mut input, Box::new(&*stream), &options);
     }
     serving.agents.disconnected(connection);
 }
 
 /// Asks the user whether the agent of a server started elsewhere works on this project, and tells `mcp` on `stream`:
 /// what its first result of a tool starts with on Work here; none otherwise, and the connection is to close.
-fn offer(agents: &Arc<Agents>, connection: u64, offered: &attach::Elsewhere, stream: &mut TcpStream) -> Option<String> {
+fn offer(agents: &Arc<Agents>, connection: u64, offered: &attach::Elsewhere, stream: &Arc<TcpStream>) -> Option<String> {
     let client = labcraft_mcp::client_name(Some(&offered.client));
     let (here, keep) = match agents.offer(connection, &client, &offered.folder, offered.kept) {
         None => (true, false),
         Some(question) => {
-            let closed = Closed::watch(agents, stream)?;
+            let closed = Closed::watch(agents, Arc::clone(stream))?;
             let (state, answer) = agents.wait_for(agents.lock(), question, &closed);
             drop(state);
             closed.stop();
@@ -1005,9 +1005,8 @@ struct Closed {
 }
 
 impl Closed {
-    /// Watches `stream`, through a clone of it: none when it cannot be cloned or watched.
-    fn watch(agents: &Arc<Agents>, stream: &TcpStream) -> Option<Closed> {
-        let watched = stream.try_clone().ok()?;
+    /// Watches `watched`, the socket of the connection, shared: none when it cannot be watched.
+    fn watch(agents: &Arc<Agents>, watched: Arc<TcpStream>) -> Option<Closed> {
         let (closed, done) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
         let (seen, stop, woken) = (closed.clone(), done.clone(), Arc::clone(agents));
         let watching = std::thread::Builder::new()

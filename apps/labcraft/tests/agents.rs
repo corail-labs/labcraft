@@ -7,8 +7,9 @@
 mod common;
 
 use std::io::{BufRead, BufReader, Write};
-use std::net::TcpStream;
+use std::net::{Shutdown, TcpStream};
 use std::path::Path;
+use std::process::Stdio;
 use std::time::Duration;
 
 use common::agents::{Scratch, Window};
@@ -44,9 +45,9 @@ impl Window {
     }
 }
 
-/// A client, as `labcraft-cli mcp` relays it.
+/// A client, as `labcraft-cli mcp` relays it: one socket, which it reads through `lines` and writes through
+/// [`Client::stream`], never a clone of it, which a process spawned meanwhile would inherit on Windows (#652).
 struct Client {
-    stream: TcpStream,
     lines: BufReader<TcpStream>,
     next: i64,
     /// The ids of the answers that came to no request waited for.
@@ -57,12 +58,16 @@ impl Client {
     fn attach(window: &Window, name: &str) -> Client {
         let entry = attach::read_entry(&window.channel.as_ref().unwrap().file()).unwrap();
         let stream = attach::connect(&entry).unwrap();
-        let lines = BufReader::new(stream.try_clone().unwrap());
-        let mut client = Client { stream, lines, next: 0, strays: Vec::new() };
+        let mut client = Client { lines: BufReader::new(stream), next: 0, strays: Vec::new() };
         let init = client
             .request("initialize", json!({ "protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": { "name": name, "version": "1" } }));
         assert_eq!(init["result"]["serverInfo"]["name"], "labcraft", "{init}");
         client
+    }
+
+    /// Its socket, shared with `lines`.
+    fn stream(&self) -> &TcpStream {
+        self.lines.get_ref()
     }
 
     fn request(&mut self, method: &str, params: Value) -> Value {
@@ -73,8 +78,8 @@ impl Client {
     fn request_told(&mut self, method: &str, params: Value) -> (Value, Vec<String>) {
         self.next += 1;
         let id = self.next;
-        writeln!(self.stream, "{}", json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params })).unwrap();
-        self.stream.flush().unwrap();
+        writeln!(self.stream(), "{}", json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params })).unwrap();
+        self.stream().flush().unwrap();
         let mut told = Vec::new();
         loop {
             let mut line = String::new();
@@ -407,11 +412,11 @@ fn an_edit_cancelled_while_it_waits_for_a_gesture_never_runs() {
     let mut agent = Client::attach(&window, "claude");
     window.handle().set_gesture(Some(labcraft_engine::Gesture::Field));
     let call = json!({ "jsonrpc": "2.0", "id": 100, "method": "tools/call", "params": { "name": "node_add", "arguments": { "file": "f.lcf", "call": "core.not" } } });
-    writeln!(agent.stream, "{call}").unwrap();
+    writeln!(agent.stream(), "{call}").unwrap();
     wait_until_waiting(&window, Some("claude"));
     let cancel = json!({ "jsonrpc": "2.0", "method": "notifications/cancelled", "params": { "requestId": 100 } });
-    writeln!(agent.stream, "{cancel}").unwrap();
-    agent.stream.flush().unwrap();
+    writeln!(agent.stream(), "{cancel}").unwrap();
+    agent.stream().flush().unwrap();
     // The next call is answered once the cancelled one is dropped.
     let state = agent.request("tools/call", json!({ "name": "view_get_state", "arguments": {} }));
     assert_eq!(state["result"]["structuredContent"]["gesture"], "field", "{state}");
@@ -425,7 +430,7 @@ fn an_edit_cancelled_while_it_waits_for_a_gesture_never_runs() {
 
 /// Whether the window closed the connection of `client`: what it reads next is the end.
 fn closed(client: &mut Client) -> bool {
-    client.stream.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+    client.stream().set_read_timeout(Some(Duration::from_secs(10))).unwrap();
     let mut line = String::new();
     match client.lines.read_line(&mut line) {
         Ok(read) => read == 0,
@@ -500,6 +505,65 @@ fn a_client_disconnected_that_stays_attached_gives_its_name_back_at_once() {
     assert_ne!(listed[0].id, id);
     assert!(closed(&mut old), "the old connection was closed by the window");
     drop(old);
+    window.close();
+}
+
+/// A process that lasts, as a second window opened from this one does (`another_window` of the app): it inherits
+/// whatever handle of this process is inheritable as it starts. Killed as it drops.
+struct Lasting(std::process::Child);
+
+impl Lasting {
+    /// Started now, for a minute: far longer than [`closed`] waits.
+    fn start() -> Lasting {
+        #[cfg(windows)]
+        let mut command = std::process::Command::new("ping");
+        #[cfg(windows)]
+        command.args(["-n", "61", "127.0.0.1"]);
+        #[cfg(not(windows))]
+        let mut command = std::process::Command::new("sleep");
+        #[cfg(not(windows))]
+        command.arg("60");
+        let child = command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+        Lasting(child)
+    }
+}
+
+impl Drop for Lasting {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// Issue #652, its own case, shown not to happen: a process started while an agent is attached, as a second window
+/// opened from this one, then the window closes. The client reads the end of its connection at once (within the 10 s
+/// of [`closed`]), not when that process ends, a minute later, since `Channel::drop` shuts every stream, which ends the
+/// connection whatever handle another process holds; this passed before the fix of #652 too. It guards that path.
+#[test]
+fn a_window_that_closes_ends_its_agents_while_a_process_it_started_lasts() {
+    let scratch = scratch("lasting-close");
+    let window = Window::open(&scratch, edits);
+    let mut agent = Client::attach(&window, "claude");
+    agent.ok("file_read", json!({ "path": "check_voltage.lcf" }));
+    let second = Lasting::start();
+    window.close();
+    assert!(closed(&mut agent), "the connection ends as the window closes, before the process it started");
+    drop(second);
+}
+
+/// Issue #652, the other way: the client goes, its end shut for writing as `labcraft-cli mcp` shuts it once its stdin
+/// closes (`attach::relay`); the window, which still shows its project, ends the connection at once, not when a
+/// process it started meanwhile ends.
+#[test]
+fn a_client_that_goes_is_ended_at_once_while_a_process_of_the_window_lasts() {
+    let scratch = scratch("lasting-go");
+    let window = Window::open(&scratch, edits);
+    let mut agent = Client::attach(&window, "claude");
+    agent.ok("file_read", json!({ "path": "check_voltage.lcf" }));
+    let second = Lasting::start();
+    agent.stream().shutdown(Shutdown::Write).unwrap();
+    assert!(closed(&mut agent), "the window ends the connection of a client that went, before the process it started");
+    drop(second);
     window.close();
 }
 

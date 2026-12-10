@@ -53,9 +53,9 @@ fn a_file_of_a_project_that_a_window_shows_goes_to_that_window() {
     let published = attach::publish(&scratch.join("channel"), &root, listener.local_addr().unwrap().port()).unwrap();
     let token = published.token().to_owned();
     let window = std::thread::spawn(move || {
-        let (mut stream, _) = listener.accept().unwrap();
+        let (stream, _) = listener.accept().unwrap();
         let mut asked = None;
-        attach::greet(&mut stream, &token, |hello| {
+        attach::greet(&stream, &token, |hello| {
             asked = hello.show.clone();
             Ok(())
         })
