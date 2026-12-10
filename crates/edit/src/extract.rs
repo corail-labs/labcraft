@@ -394,12 +394,7 @@ fn call_label(
 ) -> Result<Option<String>, EditError> {
     let waited_outside: BTreeSet<String> = scope::labels(function)
         .into_iter()
-        .filter(|(label, loc)| {
-            held.contains(loc)
-                && crate::delete::label_readers(function, *label).iter().any(|reader| match reader {
-                    crate::delete::Reader::Slot(at, _) | crate::delete::Reader::After(at) => !held.contains(at),
-                })
-        })
+        .filter(|(label, loc)| held.contains(loc) && crate::delete::label_readers(function, *label).iter().any(|reader| !held.contains(reader.loc())))
         .map(|(label, _)| edit.text(label).to_owned())
         .collect();
     let mut waited = waited_outside.into_iter();

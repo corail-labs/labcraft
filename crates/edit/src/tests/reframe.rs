@@ -456,6 +456,120 @@ panel {
     );
 }
 
+/// The same move with no other reader outside (#665): the source of the arm reads the notifier in the frame of the
+/// `events`, so the value leaves the arm by an output of the structure as for another reader, and the structure would wait
+/// on what it gives. Accepted, the source would name a value of its own arm, which the frame does not see (`LC2010`).
+#[test]
+fn a_notifier_that_only_its_events_reads_moved_into_it_is_a_cycle() {
+    refused(
+        "use notifier
+
+fn f() -> (y: bool) {
+    quit = notifier.new(initial: false)
+    y = events {
+        quit(q) => yield q
+        stop => yield true
+    }
+}
+
+panel {
+    control stop: button
+}
+",
+        reframe(&["quit"], Some("y"), Some("stop")),
+        "wire.cycle",
+    );
+}
+
+/// A value moved into the loop of an `events` and named as the notifier that an arm waits on: it would hide that notifier
+/// from the source (R-3), as from a node that reads it there (#665).
+#[test]
+fn a_node_moved_where_it_hides_the_source_of_an_arm_is_refused() {
+    let error = refused(
+        "use core
+use notifier
+
+fn f(on: bool) -> (y: i64, h: bool, z: i64) {
+    quit = notifier.new(initial: false)
+    y, h = loop carry k = 0 {
+        halt = events {
+            quit(q) => yield q
+            stop => yield true
+        }
+        next k = core.add(k, 1)
+        last halt
+        until halt
+    }
+    z = match on {
+        true => {
+            quit = core.add(1, 2)
+            yield 0
+        }
+        false => yield 1
+    }
+}
+
+panel {
+    control stop: button
+}
+",
+        // The inner `quit`, by its line: `labcraft 1`, a blank line, two `use`, a blank line, `fn f`, twelve lines, then it.
+        reframe(&["@19"], Some("y"), None),
+        "wire.out_of_scope",
+    );
+    assert!(error.message.contains("hide `quit`"), "{}", error.message);
+}
+
+/// A notifier moved into a loop beside the `events` that waits on it: the source reads it from outside the loop, so it
+/// leaves the loop as `through` says, as for a node that reads it there (#665).
+#[test]
+fn a_notifier_moved_away_from_its_events_leaves_by_through() {
+    let before = "use core
+use notifier
+
+fn f() -> (y: bool, n: i64) {
+    quit = notifier.new(initial: false)
+    n = loop carry k = 0 {
+        next k = core.add(k, 1)
+        until true
+    }
+    y = events {
+        quit(q) => yield q
+        stop => yield true
+    }
+}
+
+panel {
+    control stop: button
+}
+";
+    refused(before, reframe(&["quit"], Some("n"), None), "wire.out_of_scope");
+    gives(
+        before,
+        with_through(reframe(&["quit"], Some("n"), None), &[("quit", Through::All(Passage::Last))]),
+        "use core
+use notifier
+
+fn f() -> (y: bool, n: i64) {
+    n, quit = loop carry k = 0 {
+        quit2 = notifier.new(initial: false)
+        next k = core.add(k, 1)
+        last quit2
+        until true
+    }
+    y = events {
+        quit(q) => yield q
+        stop => yield true
+    }
+}
+
+panel {
+    control stop: button
+}
+",
+    );
+}
+
 /// A notifier made inside the loop and named as the one outside, which it hides (R-3): its `events` waits on the one inside,
 /// so the loop does not read what it gives, and a structure made around it is no cycle.
 #[test]

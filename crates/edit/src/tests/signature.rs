@@ -192,6 +192,24 @@ fn an_input_removed_leaves_its_readers_unwired_or_with_a_hole() {
     gives(SIMPLE, remove(input("x")), "fn f() -> (y: f64) {\n    y = ?\n}\n");
 }
 
+/// An input that an arm waits on is refused, as `node.delete` refuses the node of such a notifier (#665).
+#[test]
+fn an_input_that_an_arm_waits_on_is_not_removed() {
+    let before = "fn f(quit: notifier<bool>) -> (y: bool) {
+    y = events {
+        quit(q) => yield q
+        stop => yield true
+    }
+}
+
+panel {
+    control stop: button
+}
+";
+    let error = refused(before, remove(input("quit")), "params.invalid");
+    assert_eq!(error.parameter, Some("terminal"));
+}
+
 #[test]
 fn an_input_removed_takes_its_wires_out_of_layout() {
     let placed = "use core\n\nfn f(x: f64, k: f64) -> (y: f64) {\n    a = core.add(x, k)\n    y = a\n}\n\nlayout {\n    wire k -> a.b via (10, 10)\n    wire x -> a.a via (10, 20)\n}\n";

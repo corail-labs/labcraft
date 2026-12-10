@@ -8,7 +8,7 @@ use labcraft_format::{is_name, read};
 use labcraft_graph::{Arm, Attached, Carry, Clause, ClauseKind, Gather, LayoutKind, Operand, Path, Rhs, Statement, StatementKind, Target, TypeExpr};
 use labcraft_types::Name;
 
-use crate::delete::{Reader, forget_in_layout, label_readers, readers, take_out};
+use crate::delete::{Reader, forget_in_layout, label_readers, readers, refuse_sources, take_out};
 use crate::frame::Source;
 use crate::model::Edit;
 use crate::names::{fresh, given, taken};
@@ -256,7 +256,7 @@ pub(crate) fn set_patterns(
         readers(&function, value, &[]).iter().any(|reader| match reader {
             // The `yield` of the arm is read by the structure.
             Reader::Slot(at, crate::places::Slot::Yield { arm, .. }) if *at == loc => *arm == index,
-            Reader::Slot(at, _) | Reader::After(at) => at.body.starts_with(&arm_path),
+            Reader::Slot(at, _) | Reader::After(at) | Reader::Source(at, _) => at.body.starts_with(&arm_path),
         })
     };
     if let Some(taken) = values
@@ -270,7 +270,7 @@ pub(crate) fn set_patterns(
         .of("patterns"));
     }
     let gone: Vec<Value> = values.iter().filter(|value| bound_here(value) && !binds.contains(&value.name)).cloned().collect();
-    take_values_out(edit, judge, &gone, &[])?;
+    take_values_out(edit, judge, &gone, &[], "patterns")?;
     let mut statement = scope::statement(edit.body_function()?, &loc).cloned().ok_or_else(|| EditError::internal("a structure that went"))?;
     let arms = arms_of(&mut statement, structure)?;
     let Some(target) = arms.get_mut(index) else { return Err(EditError::internal("an arm that went")) };
@@ -690,11 +690,13 @@ fn part_of(text: &str) -> Part {
     Part::Arm(text.to_owned())
 }
 
-/// Takes each value out of what reads it outside the places of `skip`, then lets `layout` forget the names that go.
-fn take_values_out(edit: &mut Edit, judge: &dyn Judge, values: &[Value], skip: &[Loc]) -> Result<(), EditError> {
+/// Takes each value out of what reads it outside the places of `skip`, then lets `layout` forget the names that go. A value
+/// that an arm waits on is refused, about `parameter` (#665).
+fn take_values_out(edit: &mut Edit, judge: &dyn Judge, values: &[Value], skip: &[Loc], parameter: &'static str) -> Result<(), EditError> {
     for value in values {
         let now = edit.body_function()?.clone();
         let found = readers(&now, value, skip);
+        refuse_sources(edit, value.name, &found, parameter)?;
         take_out(edit, judge, value.name, false, &found)?;
     }
     Ok(())
@@ -729,15 +731,10 @@ pub(crate) fn remove_part(edit: &mut Edit, judge: &dyn Judge, structure: &str, p
                 .collect();
             let arm_locs: Vec<Loc> = scope::all(&function).into_iter().filter(|at| inside_arm(at)).collect();
             let labels: Vec<Name> = scope::labels(&function).into_iter().filter(|(_, at)| inside_arm(at)).map(|(label, _)| label).collect();
-            take_values_out(edit, judge, &held_values, &arm_locs)?;
+            take_values_out(edit, judge, &held_values, &arm_locs, "part")?;
             for label in &labels {
                 let now = edit.body_function()?.clone();
-                let found: Vec<Reader> = label_readers(&now, *label)
-                    .into_iter()
-                    .filter(|reader| match reader {
-                        Reader::After(at) | Reader::Slot(at, _) => !inside_arm(at),
-                    })
-                    .collect();
+                let found: Vec<Reader> = label_readers(&now, *label).into_iter().filter(|reader| !inside_arm(reader.loc())).collect();
                 take_out(edit, judge, *label, true, &found)?;
             }
             gone.extend(held_values.iter().map(|value| value.name));
@@ -757,8 +754,8 @@ pub(crate) fn remove_part(edit: &mut Edit, judge: &dyn Judge, structure: &str, p
                 values.iter().filter(|value| value.name == carry && matches!(&value.bound, Bound::Head(at, _) if *at == loc)).cloned().collect();
             let outer: Vec<Value> =
                 values.iter().filter(|value| matches!(&value.bound, Bound::Line(at, i) if *at == loc && *i == rank)).cloned().collect();
-            take_values_out(edit, judge, &inner, &[])?;
-            take_values_out(edit, judge, &outer, &[])?;
+            take_values_out(edit, judge, &inner, &[], "part")?;
+            take_values_out(edit, judge, &outer, &[], "part")?;
             gone.extend(inner.iter().chain(&outer).map(|value| value.name));
             // Its `next`: the line goes; a node that binds it binds `_` there.
             let now_function = edit.body_function()?.clone();
@@ -811,7 +808,7 @@ pub(crate) fn remove_part(edit: &mut Edit, judge: &dyn Judge, structure: &str, p
             }
             let inner: Vec<Value> =
                 values.iter().filter(|value| value.name == name && matches!(&value.bound, Bound::Head(at, _) if *at == loc)).cloned().collect();
-            take_values_out(edit, judge, &inner, &[])?;
+            take_values_out(edit, judge, &inner, &[], "part")?;
             gone.insert(name);
             let mut now = scope::statement(edit.body_function()?, &loc).cloned().ok_or_else(|| EditError::internal("a structure that went"))?;
             let (clauses, _, _) = clauses_of(&mut now, structure)?;
@@ -824,7 +821,7 @@ pub(crate) fn remove_part(edit: &mut Edit, judge: &dyn Judge, structure: &str, p
             let rank = index - carries;
             let outer: Vec<Value> =
                 values.iter().filter(|value| matches!(&value.bound, Bound::Line(at, i) if *at == loc && *i == index)).cloned().collect();
-            take_values_out(edit, judge, &outer, &[])?;
+            take_values_out(edit, judge, &outer, &[], "part")?;
             gone.insert(output);
             let mut now = scope::statement(edit.body_function()?, &loc).cloned().ok_or_else(|| EditError::internal("a structure that went"))?;
             if let Some(body) = loop_body_mut(&mut now) {
