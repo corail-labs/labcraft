@@ -965,7 +965,7 @@ fn a_yield_to_a_second_output_is_named_with_its_arm() {
 }
 ";
     let wire = WireName::in_arm("e -> b", "1");
-    assert_eq!(select_wires(before, &[], &[wire.clone()], &[]), Ok(vec![wire]));
+    assert_eq!(select_wires(before, &[], std::slice::from_ref(&wire), &[]), Ok(vec![wire]));
 }
 
 /// Without its arm, a `yield` of two arms is ambiguous, even when the duration of a `timeout` reads the same value: only
