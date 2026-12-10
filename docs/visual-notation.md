@@ -167,6 +167,12 @@ are the nodes that a `layout` section does not place (spec 11).
   outside, the axis stays where the placement puts it: a node of the chain that the file places goes where it is
   put, off the axis if need be, and the chain bends to reach it, so that moving it never moves its structure back
   over it (decision of the owner, 2026-11-17).
+  When a node that the file places off the chain covers a node of the chain that it does not place, the column of that
+  node slides right along the axis until the placed node no longer covers it, its pills and terminals included, with
+  the narrowest channel (16 by default) between them and on the grid of its frame, and every column after it slides
+  right by as much: the chain stays straight on its axis, and the placed node does not move *(proposed)*. Not chosen:
+  moving only the nodes of the chain, which would pull the columns apart around them, or taking the node off the axis
+  (decision of the owner, 2026-12-10, #316).
 - **When the file changes**, in the live viewer, the nodes glide from their old place to the new one in
   about 150 ms *(proposed)*, so that one sees what moved. There is no glide when the system asks for
   reduced motion. The drawing at the end is always the one computed from the file. The update time of

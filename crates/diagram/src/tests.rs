@@ -1606,6 +1606,56 @@ fn a_placed_node_keeps_its_place() {
     assert_eq!((a.x, a.y), (1900 + 4800, 2400 + 3200));
 }
 
+/// #316 (notation 2.1, "A partial `layout` section"): a node that the file places over a node of the chain stays where
+/// it is, and the column of the node of the chain slides right along the axis, the chain straight.
+#[test]
+fn a_node_of_the_chain_under_a_placed_node_slides_right() {
+    let chain = "labcraft 1\n\nuse core\nuse time\n\n/// Two waits on the error chain, and a value off it.\n\
+                 fn main(a: f64, err: error = none) -> (out: f64, err: error) {\n    e1 = time.wait(1 ms, err: err)\n    \
+                 e2 = time.wait(2 ms, err: e1)\n    out = core.neg(a)\n    err = e2\n}\n";
+    let placed_with = |text: &str, layout: &str| {
+        let main = format!("{text}{layout}");
+        let (checked, names) = checked(&[("main.lcf", &main)]);
+        assert!(checked.report.diagnostics().is_empty(), "{:?}", checked.report.diagnostics());
+        placed_of(&checked, &names, "main.lcf")
+    };
+    let layout = "\nlayout {\n    node out at (240, 90)\n}\n";
+    let free = placed_with(chain, "");
+    let placed = placed_with(chain, layout);
+    let (e1, e2, out) = (&placed["e1"], &placed["e2"], &placed["out"]);
+    // `out` where the file puts it, from the corner of the frame: the margin of 16 above it, and across 16 plus the 3
+    // that the terminal of `err` reaches left of the frame, at (19, 16), as nothing rises above the header.
+    assert_eq!((out.x, out.y, out.at), (1900 + 24000, 1600 + 9000, Some((24000, 9000))));
+    // The chain straight: two blocks of `time.wait`, alike, one top.
+    assert_eq!(e1.y, e2.y);
+    // `e1`, before `out`, stays where the automatic placement puts it.
+    assert_eq!((e1.x, e1.y), (free["e1"].x, free["e1"].y));
+    // `e2` reaches 43.08 left of its block: its pill `2 ms`, 4 cells of 6.02 at 10 (24.08) and 4 inside on each side, ends
+    // 8 left of its terminal, which reaches 3 out of the block (notation 2.3, 3.1, 3.2). `out`, a D of 16 across, reaches
+    // at most 3 right of its block, by the half of its terminal: 240 + 16 + 3 = 259 from the corner of the frame. With the
+    // narrowest channel, 16, the block of `e2` starts at 259 + 16 + 43.08 = 318.08 at the most, 315.08 at the least,
+    // which the grid of 8 of the frame puts at 320 either way.
+    assert_eq!(e2.x, 1900 + 32000);
+    // Without the slide, `out` covered `e2`: the automatic placement put its pill under the right half of `out`, the
+    // blocks one over the other in height (the 16 of `out` from 90, the 40 of `e2` from the same top as `e1`).
+    let reach = |node: &crate::Placed| node.x - 4308;
+    assert!(reach(&free["e2"]) < out.x + out.width && free["e2"].y < out.y + out.height && out.y < free["e2"].y + free["e2"].height);
+    // Now its pill is clear of `out` by the narrowest channel, at least.
+    assert!(reach(e2) >= out.x + out.width + 1600);
+    // No two blocks overlap.
+    for (one, two) in [(e1, e2), (e1, out), (e2, out)] {
+        let apart = one.x + one.width <= two.x || two.x + two.width <= one.x || one.y + one.height <= two.y || two.y + two.height <= one.y;
+        assert!(apart, "{} and {} overlap", one.key, two.key);
+    }
+    // A third wait after `e2`: its column slides by as much as that of `e2`, and the chain stays straight.
+    let longer = chain.replace("    err = e2\n", "    e3 = time.wait(3 ms, err: e2)\n    err = e3\n");
+    let (free, placed) = (placed_with(&longer, ""), placed_with(&longer, layout));
+    let slid = placed["e2"].x - free["e2"].x;
+    assert!(slid > 0);
+    assert_eq!(placed["e3"].x - free["e3"].x, slid);
+    assert_eq!((placed["e1"].x, placed["e2"].y, placed["e3"].y), (free["e1"].x, placed["e1"].y, placed["e1"].y));
+}
+
 /// The terminals of a frame, from the top: each where it prefers, 24 below the one before, the pinned one on the axis.
 #[test]
 fn the_terminals_of_a_frame_keep_their_order() {
