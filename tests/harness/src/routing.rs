@@ -1,8 +1,9 @@
 //! The rules of routing (`docs/visual-notation.md`, 2.2), checked on a drawing by a checker of their own, not by
 //! comparing with an output (`docs/architecture.md`, 11.6). It reads only the shapes of the drawing:
 //!
-//! - no wire crosses a node, a label, a pill, a band or a wire name of its body, but its own pill and its own name, and the
-//!   name of the terminal of a frame that it leaves or reaches, which lies over it on a ground (notation 5);
+//! - no wire crosses a node, a label, a pill, a band or a wire name of its body, but its own pill and its own name, the
+//!   pill and the name of another value on the way they share into one terminal, and the name of the terminal of a frame that it
+//!   leaves or reaches, which lies over it on a ground (notation 5);
 //! - parallel wires of two values keep 8 units apart: no two share a segment, but the last one of two values that reach
 //!   the same terminal;
 //! - nothing but error wires below the main chain of a body, which no other wire crosses.
@@ -203,7 +204,12 @@ pub fn faults(drawing: &Drawing) -> Vec<String> {
                     && segment.a.1 == segment.b.1
                     && segment.a.1 > area.y0
                     && segment.a.1 < area.y1;
-                if area.net != Some(segment.net) && !under_its_name && segment.crosses(area) {
+                // Two values that reach one terminal share the way into it (notation 2.2): what the one crosses there, its
+                // own pill and its text, the other crosses too.
+                let on_a_shared_way = area.net.is_some()
+                    && segment.reaches.is_some()
+                    && segments.iter().any(|other| Some(other.net) == area.net && other.reaches == segment.reaches && other.crosses(area));
+                if area.net != Some(segment.net) && !under_its_name && !on_a_shared_way && segment.crosses(area) {
                     found.push(format!("{}: the wire `{}` crosses {}", drawing.function, value(segment.net), area.what));
                     break;
                 }
@@ -471,11 +477,13 @@ fn main(x: f64) -> () {{
     /// read on to the right too, an `err` input whose type is unknown, which is then no error, an output bound twice, a constant too many beside a wire on a circle, two order wires into one `after:` from above, a value read twice before it, by a cycle; one of the review: a track over a channel where a jog would go; one that the fuzzing found on `main`, a loop that the file places over a node that it places too; one of its review, two loops that the file places one over the other; a frame whose left terminals are narrower than its file supposed, with a loop placed near its right edge; and one that
     /// the fuzzing found after M0v review 5c, a primitive given two targets for its one value, whose two wires left from one
     /// point; and one that the long fuzzing found before the tag of M0, where a channel held more verticals once the body
-    /// was placed lower than when its width was set, and a wire that goes back came down through the node after it. Each
+    /// was placed lower than when its width was set, and a wire that goes back came down through the node after it; and
+    /// one that it found before the tag of 0.7.0, two values bound to one output, each converted, whose pills stand on the
+    /// way they share into it. Each
     /// is drawn in both views and checked, whatever `check` says of it (a cycle is an error there, and still a drawing).
     #[test]
     fn the_hard_cases_keep_the_rules() {
-        const CASES: [(&str, &str); 23] = [
+        const CASES: [(&str, &str); 24] = [
             ("s.lcf", include_str!("../routing-cases/s.lcf")),
             ("t.lcf", include_str!("../routing-cases/t.lcf")),
             ("swap.lcf", include_str!("../routing-cases/swap.lcf")),
@@ -499,6 +507,7 @@ fn main(x: f64) -> () {{
             ("grid_of_the_body.lcf", include_str!("../routing-cases/grid_of_the_body.lcf")),
             ("set_point.lcf", include_str!("../routing-cases/set_point.lcf")),
             ("match_without_arms.lcf", include_str!("../routing-cases/match_without_arms.lcf")),
+            ("two_conversions_into_one.lcf", include_str!("../routing-cases/two_conversions_into_one.lcf")),
         ];
         let mut root = LibrarySource::new(String::new(), String::new(), Origin::Project);
         for (shown, text) in CASES {
