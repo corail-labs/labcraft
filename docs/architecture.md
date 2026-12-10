@@ -2089,9 +2089,10 @@ pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gestur
   A test holds every name of the drawings of `examples/` to `view.select` (`apps/labcraft-cli/tests/engine.rs`).
   `show_in_style` is `begin` (the viewport, the glide, what the viewport shows and the pointer is over), `input` and
   `paint`; `describe` gives the tree of AccessKit, the canvas a list box and each node and terminal of the frame an
-  option, selected or not. The box of a shape is `diagram::extent`; a node is hit on its box, a structure on its header
-  and its edges, 6 units wide inside its box (`select::EDGE_GRAB`; the rest of its frames is canvas, `BodyDrawn::header`
-  saying how high its header is), a wire within 4 units of its route.
+  option, selected or not, in the units of the drawing under a container that carries the viewport as its transform: a
+  pan or a zoom changes that container alone (#651). The box of a shape is `diagram::extent`; a node is hit on its box,
+  a structure on its header and its edges, 6 units wide inside its box (`select::EDGE_GRAB`; the rest of its frames is
+  canvas, `BodyDrawn::header` saying how high its header is), a wire within 4 units of its route.
 - **As step 2b writes them.** `Intent::Move { nodes, by }` and `Intent::Arrange(Selection)`, and `Gesture::Move`. A move
   under way is the canvas's own state (`moving.rs`): the nodes dragged, by whole steps of the grid of 8, the first of the move landing on the grid of its
   frame and the others going as far (`Moving::set_by`, notation 2.4): the node held in a drag, the first of the
