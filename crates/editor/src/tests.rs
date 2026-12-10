@@ -12,6 +12,7 @@ use labcraft_types::{Interner, Limits};
 
 use super::*;
 
+mod access;
 mod constants;
 mod events;
 mod gestures;

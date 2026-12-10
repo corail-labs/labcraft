@@ -3271,6 +3271,10 @@ impl Canvas {
 
     /// The canvas in the tree of AccessKit (notation 2.6): a list of what can be selected, each node and terminal of the
     /// frame of the function an element with its name, selected or not. Built only while a reader of the tree asks.
+    /// The elements are in the units of the drawing, under a container that carries the viewport as its transform, so
+    /// that a pan or a zoom changes that container alone: the adapter of the platform compares the tree it is given with
+    /// the one it holds, and thousands of elements moved at each frame of a motion cost it most of the frame (#651). The
+    /// list itself keeps the points of the window, as what else hangs under it does (a menu opened on the canvas).
     fn describe(&self, ui: &mut Ui, response: &Response, frame: &Frame) {
         let drawing = &frame.drawing;
         let label = format!("Diagram of {}", drawing.function);
@@ -3282,14 +3286,25 @@ impl Canvas {
         let (zoom, origin, rect) = (self.viewport.zoom, self.viewport.origin, frame.rect);
         let screen =
             |area: Rect| Rect::from_min_max(rect.min + (area.min.to_vec2() - origin) * zoom, rect.min + (area.max.to_vec2() - origin) * zoom);
+        let bounds =
+            |area: Rect| egui::accesskit::Rect { x0: area.min.x.into(), y0: area.min.y.into(), x1: area.max.x.into(), y1: area.max.y.into() };
+        // From the units of the drawing to the points of the window, as `screen`; the container's own bounds are in its
+        // space too: the part of the drawing that the canvas shows. A container is no element: the adapters leave it out.
+        let (to_window, seen) = (rect.min.to_vec2() - origin * zoom, Rect::from_min_size(origin.to_pos2(), rect.size() / zoom));
+        let elements = ui.new_child(egui::UiBuilder::new().id_salt("elements").max_rect(rect).accessibility_parent(response.id)).unique_id();
+        frame.ctx.accesskit_node_builder(elements, |node| {
+            let scale = f64::from(zoom);
+            node.set_role(egui::accesskit::Role::GenericContainer);
+            node.set_transform(egui::accesskit::Affine::new([scale, 0.0, 0.0, scale, to_window.x.into(), to_window.y.into()]));
+            node.set_bounds(bounds(seen));
+        });
         let mut element = |salt: (&str, usize), area: Rect, name: String, selected: bool| {
-            let child = ui.new_child(egui::UiBuilder::new().id_salt(salt).max_rect(screen(area)).accessibility_parent(response.id));
+            let child = ui.new_child(egui::UiBuilder::new().id_salt(salt).max_rect(screen(area)).accessibility_parent(elements));
             frame.ctx.accesskit_node_builder(child.unique_id(), |node| {
                 node.set_role(egui::accesskit::Role::ListBoxOption);
                 node.set_label(name);
                 node.set_selected(selected);
-                let area = screen(area);
-                node.set_bounds(egui::accesskit::Rect { x0: area.min.x.into(), y0: area.min.y.into(), x1: area.max.x.into(), y1: area.max.y.into() });
+                node.set_bounds(bounds(area));
             });
         };
         for (at, hint) in drawing.hints.iter().enumerate() {
