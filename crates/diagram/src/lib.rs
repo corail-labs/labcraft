@@ -384,10 +384,16 @@ fn sizes(
         .collect();
     // Each outline once, however many calls show it.
     *outlines_drawn = sizer.take_outlines();
-    // The pill of a wire stands left of its reader, as the pill of an inline constant does (notation 3.2).
+    // The pill of a wire stands left of its reader, as the pill of an inline constant does (notation 3.2), unless the
+    // block placed it already and counted it in what it reserves: left of a terminal of the left side, or above or below
+    // one of the top or the bottom side (#568).
     for (&(body, wire), pill) in &graph.pills {
-        let Some(graph::End::Node { node, .. }) = graph.bodies.get(body).and_then(|of| of.wires.get(wire)).map(|wire| wire.to) else { continue };
-        if let Some(found) = sized.get_mut(node) {
+        let Some(graph::End::Node { node, terminal }) = graph.bodies.get(body).and_then(|of| of.wires.get(wire)).map(|wire| wire.to) else {
+            continue;
+        };
+        if let Some(found) = sized.get_mut(node)
+            && found.reaches.get(terminal).copied().flatten().is_none()
+        {
             found.left = found.left.max(pill_reach(pill));
         }
     }
@@ -1605,10 +1611,13 @@ fn wire_groups(
                 Some(graph::End::Node { node, terminal }) => sized.get(node).map(|found| (found, terminal)),
                 _ => None,
             };
+            // Left of a terminal of the left side, on the wire; on a terminal of the top or the bottom side, above or
+            // below the block, about the last vertical of the wire, where a constant would be (#568).
             let kept = reader.and_then(|(found, terminal)| found.reaches.get(terminal)).copied().flatten();
-            let start = x - kept.unwrap_or_else(|| pill_reach(pill));
-            obstacles.rect(start, y - style::pill_height() / 2, start + size::pill_width(&text), y + style::pill_height() / 2);
-            pills.entry(wire).or_default().extend(size::wire_pill(&text, start, y, pill.conversion.is_some()));
+            let (reach, down) = kept.unwrap_or_else(|| (pill_reach(pill), 0));
+            let (start, middle) = (x - reach, y + down);
+            obstacles.rect(start, middle - style::pill_height() / 2, start + size::pill_width(&text), middle + style::pill_height() / 2);
+            pills.entry(wire).or_default().extend(size::wire_pill(&text, start, middle, pill.conversion.is_some()));
         }
     }
     routes
