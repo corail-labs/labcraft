@@ -1,8 +1,9 @@
 //! The rules of routing (`docs/visual-notation.md`, 2.2), checked on a drawing by a checker of their own, not by
 //! comparing with an output (`docs/architecture.md`, 11.6). It reads only the shapes of the drawing:
 //!
-//! - no wire crosses a node, a label, a pill, a band or a wire name of its body, but its own pill and its own name, and the
-//!   name of the terminal of a frame that it leaves or reaches, which lies over it on a ground (notation 5);
+//! - no wire crosses a node, a label, a pill, a band or a wire name of its body, but its own pill and its own name, the
+//!   pill and the name of another value on the way they share into one terminal, and the name of the terminal of a frame that it
+//!   leaves or reaches, which lies over it on a ground (notation 5);
 //! - parallel wires of two values keep 8 units apart: no two share a segment, but the last one of two values that reach
 //!   the same terminal;
 //! - nothing but error wires below the main chain of a body, which no other wire crosses.
@@ -203,7 +204,14 @@ pub fn faults(drawing: &Drawing) -> Vec<String> {
                     && segment.a.1 == segment.b.1
                     && segment.a.1 > area.y0
                     && segment.a.1 < area.y1;
-                if area.net != Some(segment.net) && !under_its_name && segment.crosses(area) {
+                // Two values that reach one terminal share the way into it (notation 2.2): what the one crosses there, its
+                // own pill and its text, the other crosses too. Asked only of a crossing, which is rare.
+                let on_a_shared_way = || {
+                    area.net.is_some()
+                        && segment.reaches.is_some()
+                        && segments.iter().any(|other| Some(other.net) == area.net && other.reaches == segment.reaches && other.crosses(area))
+                };
+                if area.net != Some(segment.net) && !under_its_name && segment.crosses(area) && !on_a_shared_way() {
                     found.push(format!("{}: the wire `{}` crosses {}", drawing.function, value(segment.net), area.what));
                     break;
                 }
@@ -316,7 +324,7 @@ mod tests {
     use std::borrow::Cow;
 
     use labcraft_check::{Content, Found, Libraries, LibrarySource, Origin, SourceFile, check};
-    use labcraft_diagram::{DiagramLimits, Drawn, ViewState, draw};
+    use labcraft_diagram::{DiagramLimits, Drawing, Drawn, Group, Shape, ViewState, draw};
     use labcraft_types::{Interner, Limits};
 
     struct Nothing;
@@ -471,11 +479,13 @@ fn main(x: f64) -> () {{
     /// read on to the right too, an `err` input whose type is unknown, which is then no error, an output bound twice, a constant too many beside a wire on a circle, two order wires into one `after:` from above, a value read twice before it, by a cycle; one of the review: a track over a channel where a jog would go; one that the fuzzing found on `main`, a loop that the file places over a node that it places too; one of its review, two loops that the file places one over the other; a frame whose left terminals are narrower than its file supposed, with a loop placed near its right edge; and one that
     /// the fuzzing found after M0v review 5c, a primitive given two targets for its one value, whose two wires left from one
     /// point; and one that the long fuzzing found before the tag of M0, where a channel held more verticals once the body
-    /// was placed lower than when its width was set, and a wire that goes back came down through the node after it. Each
+    /// was placed lower than when its width was set, and a wire that goes back came down through the node after it; and
+    /// one that it found before the tag of 0.7.0, two values bound to one output, each converted, whose pills stand on the
+    /// way they share into it. Each
     /// is drawn in both views and checked, whatever `check` says of it (a cycle is an error there, and still a drawing).
     #[test]
     fn the_hard_cases_keep_the_rules() {
-        const CASES: [(&str, &str); 23] = [
+        const CASES: [(&str, &str); 24] = [
             ("s.lcf", include_str!("../routing-cases/s.lcf")),
             ("t.lcf", include_str!("../routing-cases/t.lcf")),
             ("swap.lcf", include_str!("../routing-cases/swap.lcf")),
@@ -499,6 +509,7 @@ fn main(x: f64) -> () {{
             ("grid_of_the_body.lcf", include_str!("../routing-cases/grid_of_the_body.lcf")),
             ("set_point.lcf", include_str!("../routing-cases/set_point.lcf")),
             ("match_without_arms.lcf", include_str!("../routing-cases/match_without_arms.lcf")),
+            ("two_conversions_into_one.lcf", include_str!("../routing-cases/two_conversions_into_one.lcf")),
         ];
         let mut root = LibrarySource::new(String::new(), String::new(), Origin::Project);
         for (shown, text) in CASES {
@@ -515,5 +526,70 @@ fn main(x: f64) -> () {{
             }
         }
         assert!(faults.is_empty(), "{}", faults.join("\n"));
+    }
+
+    /// The case of two values converted into one output, drawn in the compact view, with no fault.
+    fn drawn_case() -> Drawing {
+        let mut root = LibrarySource::new(String::new(), String::new(), Origin::Project);
+        let text = include_str!("../routing-cases/two_conversions_into_one.lcf");
+        root.files.push(SourceFile { shown: "two_conversions_into_one.lcf".to_owned(), content: Content::Bytes(Cow::Borrowed(text.as_bytes())) });
+        let mut names = Interner::new();
+        let checked = check(root, &Nothing, &mut names, &Limits::default());
+        let Drawn::Drawing(drawing) = draw(&checked, 0, &names, &ViewState::default(), &DiagramLimits::default()) else { panic!("not drawn") };
+        assert_eq!(super::faults(&drawing), Vec::<String>::new());
+        drawing
+    }
+
+    /// The group of the wires of `value`.
+    fn group_of<'a>(drawing: &'a mut Drawing, value: &str) -> &'a mut Group {
+        drawing.groups.iter_mut().find(|group| group.wire.as_ref().is_some_and(|wire| wire.value == value)).expect("a wire")
+    }
+
+    /// Two values that reach one terminal share only the way into it: the pill of the one, moved off its own way onto a
+    /// stretch where the other runs alone, is crossed (notation 2.2).
+    #[test]
+    fn a_pill_off_the_shared_way_is_crossed() {
+        let mut drawing = drawn_case();
+        // `a` and `b` each turn up to the height of `y` in the channel, `b` 8 right of `a`: from there to `y`, their last
+        // segments are one way. Between the two turns, `a` runs alone.
+        let mut turn = |value: &str| {
+            group_of(&mut drawing, value)
+                .shapes
+                .iter()
+                .find_map(|shape| match shape {
+                    Shape::Wire { points, .. } => points.len().checked_sub(2).and_then(|at| points.get(at)).copied(),
+                    _ => None,
+                })
+                .expect("a turn")
+        };
+        let (a, b) = (turn("a"), turn("b"));
+        assert_eq!(a.1, b.1);
+        assert_eq!(b.0 - a.0, 800);
+        // The pill of `b`, its text left out, between the two turns: 0.5 inside each.
+        let group = group_of(&mut drawing, "b");
+        group.shapes.retain(|shape| !matches!(shape, Shape::Text { .. }));
+        for shape in &mut group.shapes {
+            if let Shape::Rect { x, width, .. } = shape {
+                (*x, *width) = (a.0 + 50, b.0 - a.0 - 100);
+            }
+        }
+        assert_eq!(super::faults(&drawing), ["two_conversions_into_one: the wire `a` crosses a pill"]);
+    }
+
+    /// Only two values that reach one terminal share a way: the wire of `b`, made to end 1 short of the terminal of `a`,
+    /// reaches another point, and each crosses the pill of the other, which stays where both run (notation 2.2).
+    #[test]
+    fn a_pill_on_the_way_into_another_point_is_crossed() {
+        let mut drawing = drawn_case();
+        for shape in &mut group_of(&mut drawing, "b").shapes {
+            if let Shape::Wire { points, .. } = shape
+                && let Some(last) = points.last_mut()
+            {
+                last.0 -= 100;
+            }
+        }
+        // The two also run closer than 8 on one line into two points: a fault of its own, not the one tested here.
+        let crossings: Vec<String> = super::faults(&drawing).into_iter().filter(|fault| fault.contains("crosses")).collect();
+        assert_eq!(crossings, ["two_conversions_into_one: the wire `a` crosses a pill", "two_conversions_into_one: the wire `b` crosses a pill"]);
     }
 }

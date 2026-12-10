@@ -1,0 +1,6 @@
+labcraft 1
+
+fn two_conversions_into_one(a: f32, b: f32) -> (y: f64) {
+    y = a
+    y = b
+}
