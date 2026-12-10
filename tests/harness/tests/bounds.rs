@@ -188,7 +188,15 @@ const CASES: &[Case] = &[
         fmt: true,
         diagram: false,
         seconds: SECONDS,
-        codes: Some((&["LC6001"], &["LC4107"])),
+        codes: Some((&["LC6003"], &["LC4107"])),
+    },
+    Case {
+        name: "one-loop-of-the-most-carries",
+        folders: one_loop_of_the_most_carries,
+        fmt: true,
+        diagram: false,
+        seconds: SECONDS,
+        codes: Some((&["LC6003"], &[])),
     },
     Case {
         name: "until-in-250-nested-loops",
@@ -1162,8 +1170,9 @@ fn values_passed_into_250_frames() -> Vec<Folder> {
 }
 
 /// The carry trap on every carry (`LC4107`): many carries, each read in one large inner `for` whose value the `until` reads,
-/// so that each warning and its fix are made from one large body. 25,000 carries, 2.5 MB: past some 40,000, a loop of that
-/// many carries takes over 2 s to check whether or not its `until` reads them (`until true`), which is not the trap's.
+/// so that each warning and its fix are made from one large body: as many carries as fit under the limit, some 49,800 (#645).
+/// `fmt` gives `LC6003`: the canonical form indents each `d` line by 12 spaces and each `next` line by 8 (5.2), 20 bytes a
+/// carry, some 900 KB more than a file at the limit.
 fn the_carry_trap_on_every_carry() -> Vec<Folder> {
     let size = usize::try_from(Limits::default().max_file_size).unwrap() - ROOM;
     let text = |count: usize| {
@@ -1176,11 +1185,41 @@ fn the_carry_trap_on_every_carry() -> Vec<Folder> {
             carries.join(", ")
         )
     };
-    let mut count = (size / 80).min(25_000);
+    let mut count = size / 80;
     while text(count).len() > size {
         count -= count / 20;
     }
     alone("f.lcf", text(count))
+}
+
+/// One loop of as many carries as fit under the limit, some 59,000, each read once in the body, `d0 = core.add(c0, 1)` and
+/// `next c0 = d0`, and an `until true` that reads none (#645): the carry trap looks for the line that gives the `next` of
+/// each carry once, not again in the whole body for each carry.
+///
+/// The codes, by hand: `fmt` gives `LC6003`, since the canonical form indents each line of the body by 8 spaces (5.2), 16
+/// bytes a carry, nearly 1 MB more than a file at the limit, and takes away nothing written here. `check` gives nothing:
+/// every carry, `d` value and output is bound once and read (R-2, R-6), and `until true` reads no carry, so there is no trap
+/// (`LC4107`, 6.3).
+fn one_loop_of_the_most_carries() -> Vec<Folder> {
+    let size = usize::try_from(Limits::default().max_file_size).unwrap() - ROOM;
+    let (head, tail) = (format!("{HEAD}fn f() -> (r: i32) {{\n"), "until true\n}\nr = 1\n}\n");
+    // The bytes of carry `index`: its target, its clause and its two lines.
+    let bytes = |index: usize| {
+        let digits = index.to_string().len();
+        "_, ".len() + "carry c = 0, ".len() + digits + "d = core.add(c, 1)\n".len() + 2 * digits + "next c = d\n".len() + 2 * digits
+    };
+    let (mut count, mut total) = (0, head.len() + " = loop {\n".len() + tail.len());
+    while total + bytes(count) <= size {
+        total += bytes(count);
+        count += 1;
+    }
+    let targets = vec!["_"; count].join(", ");
+    let carries: Vec<String> = (0..count).map(|index| format!("carry c{index} = 0")).collect();
+    let reads: String = (0..count).map(|index| format!("d{index} = core.add(c{index}, 1)\n")).collect();
+    let nexts: String = (0..count).map(|index| format!("next c{index} = d{index}\n")).collect();
+    let text = format!("{head}{targets} = loop {} {{\n{reads}{nexts}{tail}", carries.join(", "));
+    assert!(text.len() <= size && count > 50_000, "{count} carries, {} bytes", text.len());
+    alone("f.lcf", text)
 }
 
 /// 250 nested `for` loops, each with an `until`, around lines that each read one value 100 times: what each loop reads from

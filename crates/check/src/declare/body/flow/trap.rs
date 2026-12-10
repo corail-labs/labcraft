@@ -59,6 +59,8 @@ struct LoopBody<'a> {
     definer: HashMap<Id, usize>,
     /// By value, the lines that read it.
     readers: HashMap<Id, Vec<usize>>,
+    /// By carry, the first line that gives its `next`: found once, not by a search of the body for each carry (#645).
+    maker: HashMap<Id, usize>,
     until: Option<usize>,
 }
 
@@ -236,7 +238,13 @@ fn clause_id(clause: &Clause) -> Id {
 
 impl<'a> LoopBody<'a> {
     fn of(body: &'a Body, resolved: &Resolved, outer: &Outer) -> Self {
-        let mut found = LoopBody { lines: Vec::with_capacity(body.statements.len()), definer: HashMap::new(), readers: HashMap::new(), until: None };
+        let mut found = LoopBody {
+            lines: Vec::with_capacity(body.statements.len()),
+            definer: HashMap::new(),
+            readers: HashMap::new(),
+            maker: HashMap::new(),
+            until: None,
+        };
         for (index, statement) in body.statements.iter().enumerate() {
             let structure = is_structure(statement);
             let mut reads = Vec::new();
@@ -275,6 +283,9 @@ impl<'a> LoopBody<'a> {
             }
             for value in &gives {
                 found.definer.entry(*value).or_insert(index);
+            }
+            for carry in &nexts {
+                found.maker.entry(*carry).or_insert(index);
             }
             let mut seen = HashSet::new();
             for value in &reads {
@@ -396,7 +407,7 @@ impl<'a> Flow<'_, '_, '_, 'a, '_> {
         let given = lines.given_to_next();
         for clause in clauses {
             let ClauseKind::Carry(carry) = &clause.kind else { continue };
-            let Some(maker) = lines.lines.iter().position(|line| line.nexts.contains(&carry.id)) else { continue };
+            let Some(maker) = lines.maker.get(&carry.id).copied() else { continue };
             // The nodes that make the value given to `next`: back from it, through the names; and whether it depends on the
             // carry at all.
             let mut making: HashSet<usize> = HashSet::new();
