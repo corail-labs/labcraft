@@ -134,8 +134,8 @@ fn window(channel: &Path, root: &Path) -> (attach::Published, Arc<AtomicUsize>, 
     let thread = std::thread::Builder::new()
         .stack_size(labcraft_format::STACK_SIZE)
         .spawn(move || {
-            let (mut stream, _) = listener.accept().unwrap();
-            if attach::greet(&mut stream, &token, |_| Ok(())).is_err() {
+            let (stream, _) = listener.accept().unwrap();
+            if attach::greet(&stream, &token, |_| Ok(())).is_err() {
                 return;
             }
             let session = session(&root);
@@ -408,8 +408,8 @@ fn mcp_ends_when_the_window_closes() {
     let published = attach::publish(&scratch.channel(), &scratch.project(), listener.local_addr().unwrap().port()).unwrap();
     let token = published.token().to_owned();
     let window = std::thread::spawn(move || {
-        let (mut stream, _) = listener.accept().unwrap();
-        attach::greet(&mut stream, &token, |_| Ok(())).unwrap();
+        let (stream, _) = listener.accept().unwrap();
+        attach::greet(&stream, &token, |_| Ok(())).unwrap();
         stream.shutdown(std::net::Shutdown::Both).unwrap();
     });
     let mut child = Command::new(env!("CARGO_BIN_EXE_labcraft-cli"))

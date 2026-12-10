@@ -327,7 +327,7 @@ pub fn find(root: &Path) -> Option<Entry> {
 /// Reads one line from `stream`, a byte at a time so that nothing that follows it is taken, all of it before
 /// `deadline`: at most [`MAX_HELLO`] bytes. Why not otherwise.
 #[expect(clippy::disallowed_methods, reason = "the command line and the desktop app, never built for WASM")]
-fn read_line_by(stream: &mut TcpStream, deadline: std::time::Instant) -> Result<String, String> {
+fn read_line_by(mut stream: &TcpStream, deadline: std::time::Instant) -> Result<String, String> {
     let mut line = Vec::new();
     let mut byte = [0_u8; 1];
     loop {
@@ -353,7 +353,7 @@ fn read_line_by(stream: &mut TcpStream, deadline: std::time::Instant) -> Result<
     }
 }
 
-fn write_line(stream: &mut TcpStream, value: &impl Serialize) -> Result<(), String> {
+fn write_line(mut stream: &TcpStream, value: &impl Serialize) -> Result<(), String> {
     stream.write_all(line_of(value).as_bytes()).and_then(|()| stream.flush()).map_err(|error| error.to_string())
 }
 
@@ -366,11 +366,11 @@ pub fn proof(side: &str, nonce: &str, token: &str) -> String {
 
 /// The window's side of a connection it took (`stream`): [`Hello`], its proof and its nonce, the client's proof, then
 /// [`Welcome`], `ok` once `admit` takes the client, given its hello. All of it within [`HELLO_WAIT`]. Why not, which the
-/// client is told.
+/// client is told. `stream` is shared, so that the window never clones it (#652).
 #[expect(clippy::disallowed_methods, reason = "the desktop app, never built for WASM")]
-pub fn greet(stream: &mut TcpStream, token: &str, admit: impl FnOnce(&Hello) -> Result<(), String>) -> Result<(), String> {
+pub fn greet(stream: &TcpStream, token: &str, admit: impl FnOnce(&Hello) -> Result<(), String>) -> Result<(), String> {
     let deadline = std::time::Instant::now() + HELLO_WAIT;
-    let refuse = |stream: &mut TcpStream, why: String| {
+    let refuse = |stream: &TcpStream, why: String| {
         let _ = write_line(stream, &Welcome { ok: false, error: Some(why.clone()), ..Welcome::default() });
         Err(why)
     };
@@ -398,7 +398,7 @@ pub fn greet(stream: &mut TcpStream, token: &str, admit: impl FnOnce(&Hello) -> 
 }
 
 /// The window's answer to a hello with `elsewhere`, once the user gave it: `here` (then MCP follows) or `leave`.
-pub fn tell(stream: &mut TcpStream, here: bool) -> Result<(), String> {
+pub fn tell(stream: &TcpStream, here: bool) -> Result<(), String> {
     write_line(stream, &Welcome { ok: true, answer: Some(if here { "here" } else { "leave" }.to_owned()), ..Welcome::default() })
 }
 
@@ -453,7 +453,7 @@ fn connect_with(entry: &Entry, show: Option<&str>, elsewhere: Option<&Elsewhere>
     let deadline = std::time::Instant::now() + CONNECT_WAIT;
     let nonce = new_token().map_err(refused)?;
     let hello = Hello { labcraft_attach: VERSION, nonce: nonce.clone(), show: show.map(str::to_owned), elsewhere: elsewhere.cloned() };
-    write_line(&mut stream, &hello).map_err(refused)?;
+    write_line(&stream, &hello).map_err(refused)?;
     let read = |stream: &mut TcpStream| -> Result<Welcome, NotAttached> {
         let line = read_line_by(stream, deadline).map_err(|why| refused(format!("port {}: {why}", entry.port)))?;
         let welcome: Welcome = serde_json::from_str(&line).map_err(|_| refused(format!("port {} does not speak as a window", entry.port)))?;
@@ -468,7 +468,7 @@ fn connect_with(entry: &Entry, show: Option<&str>, elsewhere: Option<&Elsewhere>
         return Err(refused(format!("the process on port {} does not hold the token of the window", entry.port)));
     }
     let theirs = challenge.nonce.unwrap_or_default();
-    write_line(&mut stream, &Proof { proof: proof("client", &theirs, &entry.token) }).map_err(refused)?;
+    write_line(&stream, &Proof { proof: proof("client", &theirs, &entry.token) }).map_err(refused)?;
     let last = read(&mut stream)?;
     if show.is_some() && !last.shown {
         return Err(refused("the window did not take the file to show: it is older than `labcraft FILE`".to_owned()));
