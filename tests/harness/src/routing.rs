@@ -528,17 +528,23 @@ fn main(x: f64) -> () {{
         assert!(faults.is_empty(), "{}", faults.join("\n"));
     }
 
-    /// Two values that reach one terminal share only the way into it: the pill of the one, moved off its own way onto a
-    /// stretch where the other runs alone, is crossed (notation 2.2).
-    #[test]
-    fn a_pill_off_the_shared_way_is_crossed() {
+    /// The case of two values converted into one output, drawn in the compact view, with no fault.
+    fn drawn_case() -> labcraft_diagram::Drawing {
         let mut root = LibrarySource::new(String::new(), String::new(), Origin::Project);
         let text = include_str!("../routing-cases/two_conversions_into_one.lcf");
         root.files.push(SourceFile { shown: "two_conversions_into_one.lcf".to_owned(), content: Content::Bytes(Cow::Borrowed(text.as_bytes())) });
         let mut names = Interner::new();
         let checked = check(root, &Nothing, &mut names, &Limits::default());
-        let Drawn::Drawing(mut drawing) = draw(&checked, 0, &names, &ViewState::default(), &DiagramLimits::default()) else { panic!("not drawn") };
+        let Drawn::Drawing(drawing) = draw(&checked, 0, &names, &ViewState::default(), &DiagramLimits::default()) else { panic!("not drawn") };
         assert_eq!(super::faults(&drawing), Vec::<String>::new());
+        drawing
+    }
+
+    /// Two values that reach one terminal share only the way into it: the pill of the one, moved off its own way onto a
+    /// stretch where the other runs alone, is crossed (notation 2.2).
+    #[test]
+    fn a_pill_off_the_shared_way_is_crossed() {
+        let mut drawing = drawn_case();
         // `a` and `b` each turn up to the height of `y` in the channel, `b` 8 right of `a`: from there to `y`, their last
         // segments are one way. Between the two turns, `a` runs alone.
         let turn = |drawing: &labcraft_diagram::Drawing, value: &str| {
@@ -561,5 +567,23 @@ fn main(x: f64) -> () {{
             }
         }
         assert_eq!(super::faults(&drawing), ["two_conversions_into_one: the wire `a` crosses a pill"]);
+    }
+
+    /// Only two values that reach one terminal share a way: the wire of `b`, made to end 1 short of the terminal of `a`,
+    /// reaches another point, and each crosses the pill of the other, which stays where both run (notation 2.2).
+    #[test]
+    fn a_pill_on_the_way_into_another_point_is_crossed() {
+        let mut drawing = drawn_case();
+        let group = drawing.groups.iter_mut().find(|group| group.wire.as_ref().is_some_and(|wire| wire.value == "b")).expect("b");
+        for shape in &mut group.shapes {
+            if let labcraft_diagram::Shape::Wire { points, .. } = shape
+                && let Some(last) = points.last_mut()
+            {
+                last.0 -= 100;
+            }
+        }
+        // The two also run closer than 8 on one line into two points: a fault of its own, not the one tested here.
+        let crossings: Vec<String> = super::faults(&drawing).into_iter().filter(|fault| fault.contains("crosses")).collect();
+        assert_eq!(crossings, ["two_conversions_into_one: the wire `a` crosses a pill", "two_conversions_into_one: the wire `b` crosses a pill"]);
     }
 }
