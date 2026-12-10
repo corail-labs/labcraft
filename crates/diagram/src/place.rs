@@ -1918,8 +1918,10 @@ fn reach_of(body: &Body<'_>, local: usize, placed: &[(usize, NodeAt)]) -> Option
 /// A node of the chain that the file does not place, and that a node it places off the chain covers, slides right along
 /// the axis, and every column after its own by as much, until its left reach is the narrowest channel past what the
 /// placed node reaches on the right, on the grid of 8 of its frame: the chain stays straight, and the placed node does
-/// not move (notation 2.1, "A partial `layout` section", #316). The columns from the left, each placed node looked at
-/// while it reaches across the node of the chain, so that the work follows the overlaps.
+/// not move (notation 2.1, "A partial `layout` section", #316). It stops the narrowest channel before the next node of
+/// the chain that the file places, on the grid, so that the chain never runs backward, even if the placed node still
+/// covers it then (`LC7006`). The columns from the left, each placed node looked at while it reaches across the node of
+/// the chain, so that the work follows the overlaps.
 fn slide_chain(
     body: &Body<'_>,
     placed: &mut [(usize, NodeAt)],
@@ -1928,12 +1930,26 @@ fn slide_chain(
     chain_of: &[Option<(usize, i64)>],
     columns: &[usize],
 ) {
-    // A node of the chain that the file places is left out: the notation does not say whether the chain goes past it
-    // (#316).
+    // A node of the chain that the file places pushes nothing: it is the wall the nodes before it stop at.
     let mut on_axis = vec![false; placed.len()];
     for &(local, _) in chain_of.iter().flatten() {
         if let Some(flag) = on_axis.get_mut(local) {
             *flag = true;
+        }
+    }
+    // For each column, the left reach of the next node of the chain that the file places, in a column after it.
+    let mut walls = vec![i64::MAX; chain_of.len()];
+    let mut wall = i64::MAX;
+    for (column, on_chain) in chain_of.iter().enumerate().rev() {
+        if let Some(slot) = walls.get_mut(column) {
+            *slot = wall;
+        }
+        if let Some((local, _)) = *on_chain
+            && columns.get(local) == Some(&column)
+            && is_fixed.get(local).copied().unwrap_or(false)
+            && let Some((left, ..)) = reach_of(body, local, placed)
+        {
+            wall = left;
         }
     }
     let mut by_left: Vec<(i64, i64, i64, i64)> =
@@ -1967,7 +1983,16 @@ fn slide_chain(
                     .map(|Reverse((right, _, _))| right + style::min_channel() - x0)
                     .max();
                 let Some(need) = need else { break };
-                offset += size::up(need);
+                // As far as the wall lets it, down to the grid, and never back.
+                let room = walls.get(column).copied().unwrap_or(i64::MAX).saturating_sub(style::min_channel()).saturating_sub(x1);
+                let step = size::up(need).min(room - room.rem_euclid(style::grid()));
+                if step <= 0 {
+                    break;
+                }
+                offset += step;
+                if step < size::up(need) {
+                    break;
+                }
             }
         }
         if let Some(slide) = slides.get_mut(column) {
@@ -1994,17 +2019,34 @@ const OVERLAP_LOOKS: usize = 64;
 /// that overlaps one before it in the sweep, from the left then from the top, once, with the nearest above it of those
 /// it overlaps, as the pair (that one, the node). Touching edges are not an overlap.
 pub fn overlaps(graph: &Graph<'_>, sized: &[Sized], placement: &Placement) -> Vec<(usize, usize)> {
+    covering(graph, sized, placement, false)
+}
+
+/// The nodes that the file does not place and that a node it places still covers, block over block, in one body
+/// (`LC7006`, notation 2.1): a node of the chain that a node of the chain placed by the file stops before it can slide
+/// out of the way. Each such node once, with the first placed node over it in the sweep from the left, as the pair (that
+/// one, the node). Touching edges are not an overlap.
+pub fn held_under(graph: &Graph<'_>, sized: &[Sized], placement: &Placement) -> Vec<(usize, usize)> {
+    covering(graph, sized, placement, true)
+}
+
+/// The sweep of [`overlaps`] and [`held_under`]: with `free`, every node enters it, and only a node that the file places
+/// over one that it does not place is found; without, only the nodes that the file places enter.
+fn covering(graph: &Graph<'_>, sized: &[Sized], placement: &Placement, free: bool) -> Vec<(usize, usize)> {
     let mut found = Vec::new();
     for body in &graph.bodies {
-        let mut blocks: Vec<(i64, i64, i64, i64, usize)> = body
+        let mut blocks: Vec<(i64, i64, i64, i64, usize, bool)> = body
             .nodes
             .iter()
             .filter_map(|&node| {
-                graph.nodes.get(node)?.at?;
+                let fixed = graph.nodes.get(node)?.at.is_some();
+                if !fixed && !free {
+                    return None;
+                }
                 let at = placement.nodes.get(node).copied().flatten()?;
                 let block = sized.get(node)?;
                 // What the frame of a structure grows upward is part of its box (`Sized::over`).
-                (block.width > 0 && block.height > 0).then_some((at.x, at.y - block.over, at.x + block.width, at.y + block.height, node))
+                (block.width > 0 && block.height > 0).then_some((at.x, at.y - block.over, at.x + block.width, at.y + block.height, node, fixed))
             })
             .collect();
         if blocks.len() < 2 {
@@ -2012,9 +2054,9 @@ pub fn overlaps(graph: &Graph<'_>, sized: &[Sized], placement: &Placement) -> Ve
         }
         blocks.sort_unstable();
         // Those that reach past the left edge of the next one, by their top, and when they end on the right.
-        let mut active: BTreeMap<(i64, usize), i64> = BTreeMap::new();
+        let mut active: BTreeMap<(i64, usize), (i64, bool)> = BTreeMap::new();
         let mut ending: BinaryHeap<Reverse<(i64, i64, usize)>> = BinaryHeap::new();
-        for (x0, y0, x1, y1, node) in blocks {
+        for (x0, y0, x1, y1, node, fixed) in blocks {
             while let Some(&Reverse((end, top, other))) = ending.peek() {
                 if end > x0 {
                     break;
@@ -2022,13 +2064,26 @@ pub fn overlaps(graph: &Graph<'_>, sized: &[Sized], placement: &Placement) -> Ve
                 active.remove(&(top, other));
                 ending.pop();
             }
-            let covered = active.range(..(y1, 0)).rev().take(OVERLAP_LOOKS).find(|&(_, &bottom)| bottom > y0).map(|(&(_, other), _)| other);
-            if let Some(other) = covered {
-                found.push((other, node));
+            let mut covered = active
+                .range(..(y1, 0))
+                .rev()
+                .take(OVERLAP_LOOKS)
+                .filter(|&(_, &(bottom, other_fixed))| bottom > y0 && (!free || other_fixed != fixed))
+                .map(|(&(_, other), _)| if fixed && free { (node, other) } else { (other, node) });
+            if free && fixed {
+                // A node that the file places, met after the free nodes under it: each of them.
+                found.extend(covered);
+            } else if let Some(pair) = covered.next() {
+                found.push(pair);
             }
-            active.insert((y0, node), y1);
+            active.insert((y0, node), (y1, fixed));
             ending.push(Reverse((x1, y0, node)));
         }
+    }
+    if free {
+        // Each free node once, with the first placed node found over it.
+        let mut seen = std::collections::HashSet::new();
+        found.retain(|&(_, node)| seen.insert(node));
     }
     found
 }

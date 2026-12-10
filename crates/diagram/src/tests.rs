@@ -1656,6 +1656,51 @@ fn a_node_of_the_chain_under_a_placed_node_slides_right() {
     assert_eq!((placed["e1"].x, placed["e2"].y, placed["e3"].y), (free["e1"].x, placed["e1"].y, placed["e1"].y));
 }
 
+/// #316 (notation 2.1, "A partial `layout` section"), decision of the owner, 2026-12-10: a node of the chain that the
+/// file places pushes nothing, and the node of the chain before it slides no closer to it than the narrowest channel, on
+/// the grid, so that the chain never runs backward; a placed node that still covers it then gets `LC7006`.
+#[test]
+fn a_node_of_the_chain_stops_before_one_that_the_file_places() {
+    let chain = "labcraft 1\n\nuse core\nuse time\n\n/// Three waits on the error chain, and a value off it.\n\
+                 fn main(a: f64, err: error = none) -> (out: f64, err: error) {\n    e1 = time.wait(1 ms, err: err)\n    \
+                 e2 = time.wait(2 ms, err: e1)\n    e3 = time.wait(3 ms, err: e2)\n    out = core.neg(a)\n    err = e3\n}\n";
+    let placed_with = |layout: &str| {
+        let main = format!("{chain}{layout}");
+        let (checked, names) = checked(&[("main.lcf", &main)]);
+        assert!(checked.report.diagnostics().is_empty(), "{:?}", checked.report.diagnostics());
+        (placed_of(&checked, &names, "main.lcf"), drawing_of(&main).warnings)
+    };
+    let (free, _) = placed_with("");
+    // From the corner of the frame, at (19, 16) as in the test before, in units of the file.
+    let (x2, top) = ((free["e2"].x - 1900) / 100, (free["e2"].y - 1600) / 100);
+    assert_eq!(((free["e2"].x - 1900) % 100, (free["e2"].y - 1600) % 100), (0, 0));
+    let width = free["e2"].width;
+    // `out`, a D of 16, over the block of `e2`, 8 into it across and down. `e3` on the axis, where its pill `3 ms`
+    // (43.08 left of its block, as the `2 ms` of `e2`) leaves `e2` 12 to 13 to slide with the narrowest channel, 16, after
+    // its terminal, which reaches 3 out of its block: e2 + width + 3 + 16 + 12 + 43.08, rounded up to a whole unit.
+    let e3_at = x2 * 100 + width + 300 + 1600 + 1200 + 4308;
+    let e3_at = (e3_at + 99) / 100;
+    let layout = format!("\nlayout {{\n    node e3 at ({e3_at}, {top})\n    node out at ({}, {})\n}}\n", x2 + 8, top + 8);
+    let (placed, warnings) = placed_with(&layout);
+    let (e2, e3) = (&placed["e2"], &placed["e3"]);
+    // `e2` would need 8 + 16 + 3 + 16 + 43.08 = 86.08 to clear `out`, 88 on the grid; the wall leaves it 12 to 13, which
+    // the grid of 8 makes 8.
+    assert_eq!(e2.x, free["e2"].x + 800);
+    assert_eq!((e2.y, e3.y, e3.x), (placed["e1"].y, placed["e1"].y, 1900 + e3_at * 100));
+    assert!(e2.x + e2.width + 300 + 1600 <= e3.x - 4308);
+    // `out` still covers its block: one `LC7006`, at the entry of `out`, line 17 (1 `labcraft`, 3 and 4 `use`, 6 the
+    // comment, 7 `fn`, 13 its `}`, 15 `layout {`, 16 `node e3`, 17 `node out`).
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert_eq!(warnings[0].code(), labcraft_types::Code::Lc7006);
+    assert!(warnings[0].message.starts_with("node `out` covers node `e2`"), "{}", warnings[0].message);
+    assert_eq!(warnings[0].span.map(|span| span.start.line), Some(17));
+    // With room to clear `out`, the same `e2` slides past it and nothing is said.
+    let far = format!("\nlayout {{\n    node e3 at ({}, {top})\n    node out at ({}, {})\n}}\n", e3_at + 120, x2 + 8, top + 8);
+    let (placed, warnings) = placed_with(&far);
+    assert_eq!(placed["e2"].x, free["e2"].x + 8800);
+    assert!(warnings.is_empty(), "{warnings:?}");
+}
+
 /// The terminals of a frame, from the top: each where it prefers, 24 below the one before, the pinned one on the axis.
 #[test]
 fn the_terminals_of_a_frame_keep_their_order() {

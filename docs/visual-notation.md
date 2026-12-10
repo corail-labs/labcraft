@@ -170,9 +170,14 @@ are the nodes that a `layout` section does not place (spec 11).
   When a node that the file places off the chain covers a node of the chain that it does not place, the column of that
   node slides right along the axis until the placed node no longer covers it, its pills and terminals included, with
   the narrowest channel (16 by default) between them and on the grid of its frame, and every column after it slides
-  right by as much: the chain stays straight on its axis, and the placed node does not move *(proposed)*. Not chosen:
+  right by as much: the chain stays straight on its axis, and the placed node does not move. Not chosen:
   moving only the nodes of the chain, which would pull the columns apart around them, or taking the node off the axis
-  (decision of the owner, 2026-12-10, #316).
+  (decision of the owner, 2026-12-10, #316). Only a real overlap counts: a placed node that comes near the node of
+  the chain without covering it moves nothing. When several placed nodes cover it, it slides until none does, and a
+  structure on the chain slides as any node. A node of the chain that the file places pushes nothing: the node of the
+  chain before it stops the narrowest channel before it, on the grid, so that the chain never runs backward, and when
+  a placed node still covers it there, `diagram` warns (`LC7006`) so that the author moves one (decision of the
+  owner, 2026-12-10).
 - **When the file changes**, in the live viewer, the nodes glide from their old place to the new one in
   about 150 ms *(proposed)*, so that one sees what moved. There is no glide when the system asks for
   reduced motion. The drawing at the end is always the one computed from the file. The update time of

@@ -1744,7 +1744,8 @@ fn wire_groups(
 }
 
 /// `LC7005` for each node placed by the file that overlaps one before it, from the left then from the top (notation
-/// 2.1), at its entry of the `layout` section, naming that one: the drawing keeps both where the file puts them.
+/// 2.1), at its entry of the `layout` section, naming that one: the drawing keeps both where the file puts them. Then
+/// `LC7006` for each node that it does not place and that one it places still covers, at the entry of that one.
 fn overlapping(graph: &Graph<'_>, sized: &[size::Sized], placement: &place::Placement) -> Vec<Diagnostic> {
     place::overlaps(graph, sized, placement)
         .into_iter()
@@ -1759,6 +1760,17 @@ fn overlapping(graph: &Graph<'_>, sized: &[size::Sized], placement: &place::Plac
             diagnostic.function = Some(graph.function.clone());
             Some(diagnostic)
         })
+        .chain(place::held_under(graph, sized, placement).into_iter().filter_map(|(over, under)| {
+            let (Some(a), Some(b)) = (graph.nodes.get(over), graph.nodes.get(under)) else { return None };
+            let message =
+                format!("node `{}` covers node `{}`: the `layout` section places it, and `{}` cannot move out of its way", a.key, b.key, b.key);
+            let mut diagnostic = Diagnostic::new(Code::Lc7006, message, String::new());
+            if let Some(span) = a.placed_by {
+                diagnostic = diagnostic.with_span(span);
+            }
+            diagnostic.function = Some(graph.function.clone());
+            Some(diagnostic)
+        }))
         .collect()
 }
 
