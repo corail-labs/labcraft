@@ -1553,7 +1553,10 @@ fn keep_lines(selection: &mut window::Selection, before: Option<&Drawing>, after
     };
     selection.nodes.retain(|name| !name.starts_with('@') || stays(name));
     selection.wires.retain(|wire| {
-        wire.split(|letter: char| !(letter.is_alphanumeric() || letter == '@' || letter == '_')).filter(|piece| piece.starts_with('@')).all(stays)
+        wire.wire
+            .split(|letter: char| !(letter.is_alphanumeric() || letter == '@' || letter == '_'))
+            .filter(|piece| piece.starts_with('@'))
+            .all(stays)
     });
 }
 

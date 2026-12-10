@@ -14,7 +14,7 @@ use labcraft_diagram::{DiagramLimits, Drawn, style};
 use labcraft_edit::{
     Callable, EditError, Files, Input, Judge, Kind, Lookup, Op, Passage, Point, StructureKind, StructureOption, Terminal, Through, Within,
 };
-use labcraft_types::{Diagnostic, Interner, Severity, Ty};
+use labcraft_types::{Diagnostic, Interner, Severity, Ty, WireName};
 use serde_json::{Map, Value, json};
 
 mod mask;
@@ -259,6 +259,27 @@ fn texts(params: &Params, name: &str) -> Result<Option<Vec<String>>, CommandErro
     Ok(Some(found))
 }
 
+/// A list of wires, each its name, or `{ "wire", "arm" }` with the arm of a `yield` that the name alone does not tell
+/// apart (commands.md 9.2); none when the parameter is not given.
+pub(crate) fn wire_names(params: &Params, name: &str) -> Result<Option<Vec<WireName>>, CommandError> {
+    let Some(given) = params.get(name).filter(|value| !value.is_null()) else { return Ok(None) };
+    let Some(given) = given.as_array() else {
+        return Err(CommandError::of("params.invalid", name, format!("`{name}` is a list of wires")));
+    };
+    let mut found = Vec::with_capacity(given.len());
+    for value in given {
+        let Ok(wire) = serde_json::from_value::<WireName>(value.clone()) else {
+            return Err(CommandError::of(
+                "params.invalid",
+                name,
+                format!("each of `{name}` is a wire, `x -> s.b`, or a wire and its arm, `{{ \"wire\": \"got -> kept\", \"arm\": \"stop\" }}`"),
+            ));
+        };
+        found.push(wire);
+    }
+    Ok(Some(found))
+}
+
 /// `types` of `node.set_types`: a list of types, each a text; `[]` removes them, and `null` is no list.
 fn types(params: &Params) -> Result<Vec<String>, CommandError> {
     let invalid = || CommandError::of("params.invalid", "types", "`types` is a list of types, each as the text writes it: `[\"f64[A]\"]`, or `[]`");
@@ -361,7 +382,7 @@ fn op_of(session: &Session, id: &str, params: &Params) -> Result<(Op, Target), C
         "layout.arrange" => Op::LayoutArrange {
             file,
             nodes: texts(params, "nodes")?,
-            wires: texts(params, "wires")?.unwrap_or_default(),
+            wires: wire_names(params, "wires")?.unwrap_or_default(),
             terminals: texts(params, "terminals")?.unwrap_or_default(),
             within: within(params, "inside", "arm"),
         },
@@ -375,7 +396,9 @@ fn op_of(session: &Session, id: &str, params: &Params) -> Result<(Op, Target), C
             through: through(params)?,
         },
         "wire.disconnect" => Op::WireDisconnect { file, wire: params.text("wire")?.to_owned(), arm: params.str("arm").map(str::to_owned) },
-        "wire.route" => Op::WireRoute { file, wire: params.text("wire")?.to_owned(), via: points(params, "via")? },
+        "wire.route" => {
+            Op::WireRoute { file, wire: params.text("wire")?.to_owned(), arm: params.str("arm").map(str::to_owned), via: points(params, "via")? }
+        }
         "input.set_constant" => Op::InputSetConstant {
             file,
             to: params.text("to")?.to_owned(),
@@ -1246,18 +1269,18 @@ impl Texts {
 }
 
 /// `view.select`: each name of the selection names what the function of the window has, in its `file`, as an editing
-/// command names it (commands.md 9.2; decision of the owner, 2026-11-16).
+/// command names it (commands.md 9.2; decision of the owner, 2026-11-16). Gives back the wires as the drawing names them.
 pub(crate) fn selectable(
     session: &mut Session,
     file: Option<&str>,
     nodes: &[String],
-    wires: &[String],
+    wires: &[WireName],
     terminals: &[String],
     elements: &[String],
-) -> Result<(), CommandError> {
+) -> Result<Vec<WireName>, CommandError> {
     let named = labcraft_edit::Named { nodes, wires, terminals, elements };
     if nodes.is_empty() && wires.is_empty() && terminals.is_empty() && elements.is_empty() {
-        return Ok(());
+        return Ok(Vec::new());
     }
     let Some(file) = file else {
         return Err(CommandError::of("params.invalid", "function", "the function shown has no file, so nothing of it can be selected"));

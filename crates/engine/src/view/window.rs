@@ -191,7 +191,8 @@ pub struct Tab {
 pub struct Selection {
     pub function: String,
     pub nodes: Vec<String>,
-    pub wires: Vec<String>,
+    /// With the arm of a `yield` that the name alone does not tell apart.
+    pub wires: Vec<labcraft_types::WireName>,
     pub terminals: Vec<String>,
     /// The elements of the panel of the function (spec 10), named by their names.
     pub elements: Vec<String>,
@@ -638,9 +639,14 @@ pub fn set_workspace(session: &mut Session, params: &Params) -> Result<Value, Co
 /// `view.select`: the selection of the window that shows the function.
 pub fn select(session: &mut Session, params: &Params) -> Result<Value, CommandError> {
     let name = params.text("function")?;
+    // Counted before each is read.
+    if params.get("wires").and_then(Value::as_array).is_some_and(|given| given.len() > MAX_SELECTED) {
+        return Err(CommandError::of("params.invalid", "wires", format!("at most {MAX_SELECTED} items are selected at once")));
+    }
+    let wires = crate::edits::wire_names(params, "wires")?.unwrap_or_default();
     let mut lists = Vec::new();
-    let mut count = 0usize;
-    for part in ["nodes", "wires", "terminals", "elements"] {
+    let mut count = wires.len();
+    for part in ["nodes", "terminals", "elements"] {
         let given = params.get(part).and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
         count = count.saturating_add(given.len());
         if count > MAX_SELECTED {
@@ -666,16 +672,18 @@ pub fn select(session: &mut Session, params: &Params) -> Result<Value, CommandEr
             format!("`{name}` is not shown in a window (the window of the project shows `{shown}`): `view.show_function` shows it"),
         ));
     };
-    if let [nodes, wires, terminals, elements] = lists.as_slice() {
+    // The wires as the drawing names them, which the canvas finds again (commands.md 9.2).
+    let mut wires = wires;
+    if let [nodes, terminals, elements] = lists.as_slice() {
         let file = session.view.file_shown(&which).map(str::to_owned);
-        crate::edits::selectable(session, file.as_deref(), nodes, wires, terminals, elements)?;
+        wires = crate::edits::selectable(session, file.as_deref(), nodes, &wires, terminals, elements)?;
     }
     let view = &mut session.view;
     let mut lists = lists.into_iter();
     let selection = Selection {
         function: name.to_owned(),
         nodes: lists.next().unwrap_or_default(),
-        wires: lists.next().unwrap_or_default(),
+        wires,
         terminals: lists.next().unwrap_or_default(),
         elements: lists.next().unwrap_or_default(),
     };
@@ -699,10 +707,12 @@ pub fn get_state(session: &Session) -> Value {
         Opened::Type(file) => json!({ "kind": "type", "function": null, "file": file, "view": "text", "split": null }),
     };
     let selected = |list: &[String]| list.iter().take(MAX_SELECTED).cloned().collect::<Vec<_>>();
+    // A wire by its name, or with its arm (commands.md 9.2).
+    let wires_of = |list: &[labcraft_types::WireName]| list.iter().take(MAX_SELECTED).cloned().collect::<Vec<_>>();
     let selection_of = |window: &Window| {
         let selection = Some(&window.shown.selection).filter(|selection| window.shown.function.as_deref() == Some(selection.function.as_str()));
         let (nodes, wires, terminals, elements) = selection
-            .map(|selection| (selected(&selection.nodes), selected(&selection.wires), selected(&selection.terminals), selected(&selection.elements)))
+            .map(|selection| (selected(&selection.nodes), wires_of(&selection.wires), selected(&selection.terminals), selected(&selection.elements)))
             .unwrap_or_default();
         json!({ "nodes": nodes, "wires": wires, "terminals": terminals, "elements": elements })
     };

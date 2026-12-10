@@ -8,7 +8,7 @@ use egui::epaint::{ClippedShape, Shape as Painted};
 use egui::{FontFamily, Pos2, RawInput, Rect, Vec2};
 use labcraft_check::{Content, Found, Libraries, LibrarySource, Origin, SourceFile, check};
 use labcraft_diagram::{DiagramLimits, Drawing, Drawn, ViewState, draw};
-use labcraft_types::{Interner, Limits};
+use labcraft_types::{Interner, Limits, WireName};
 
 use super::*;
 
@@ -636,7 +636,12 @@ fn centre_of(drawing: &Drawing, name: &str) -> Pos2 {
     Pos2::new((placed.x + placed.width / 2) as f32 / 100.0, (placed.y + placed.height / 2) as f32 / 100.0)
 }
 
-fn selecting(nodes: &[&str], wires: &[String], terminals: &[&str]) -> Intent {
+/// The names of wires, without their arms.
+fn names(wires: &[WireName]) -> Vec<&str> {
+    wires.iter().map(|wire| wire.wire.as_str()).collect()
+}
+
+fn selecting(nodes: &[&str], wires: &[WireName], terminals: &[&str]) -> Intent {
     Intent::Select(Selection {
         nodes: nodes.iter().map(|name| (*name).to_owned()).collect(),
         wires: wires.to_vec(),
@@ -690,7 +695,7 @@ fn a_selector_steps_its_iterations_and_a_click_asks_for_a_selection_that_the_hos
     // it selected: a curve from 1 to 3, by hand.
     let m = drawn.groups.iter().position(|group| group.wire.as_ref().is_some_and(|wire| wire.value == "m")).unwrap();
     let wire = drawn.groups[m].wire.as_ref().unwrap();
-    assert_eq!(wire.named, ["m -> done.a", "m -> n.next.i"], "`m` also reaches `next i`, named `n.next.i` (commands.md 9.2)");
+    assert_eq!(names(&wire.named), ["m -> done.a", "m -> n.next.i"], "`m` also reaches `next i`, named `n.next.i` (commands.md 9.2)");
     let path = &wire.readers[0].1;
     let ((x0, y0), (x1, y1)) = (path[0], path[1]);
     let on_wire = Pos2::new((x0 + x1) as f32 / 200.0, (y0 + y1) as f32 / 200.0);
@@ -1030,7 +1035,7 @@ fn a_node_with_no_name_is_named_by_its_line_and_a_click_on_a_wire_asks_for_each_
     // The wire `a`, read three times: its three wires, as a command names each (commands.md 9.2).
     let group = drawn.groups.iter().position(|group| group.wire.as_ref().is_some_and(|wire| wire.value == "a")).unwrap();
     let wire = drawn.groups[group].wire.as_ref().unwrap();
-    assert_eq!(wire.named, ["a -> @7.a", "a -> y.x", "a -> z.a"], "by hand: `add(a, b)`, `neg(x)`, `mul(a, b)`");
+    assert_eq!(names(&wire.named), ["a -> @7.a", "a -> y.x", "a -> z.a"], "by hand: `add(a, b)`, `neg(x)`, `mul(a, b)`");
     let path = &wire.readers[0].1;
     let on_wire = Pos2::new((path[0].0 + path[1].0) as f32 / 200.0, (path[0].1 + path[1].1) as f32 / 200.0);
     let (_, intents) = click_with(&ctx, &mut canvas, on_wire, 0.6, egui::Modifiers::NONE, &Shown::default());
@@ -1611,7 +1616,7 @@ fn a_drawing_that_comes_while_a_wire_is_drawn_keeps_it() {
     frame_shown(&ctx, &mut canvas, 1.3, vec![key(egui::Key::ArrowRight, egui::Modifiers::NONE)], &a);
     assert_eq!(canvas.port_focus(), Some(("a".to_owned(), false)));
     let (_, _, intents) = frame_shown(&ctx, &mut canvas, 1.4, vec![key(egui::Key::Enter, egui::Modifiers::NONE)], &a);
-    assert!(matches!(intents.as_slice(), [Intent::Select(selection)] if selection.wires.contains(&"a -> b.a".to_owned())), "{intents:?}");
+    assert!(matches!(intents.as_slice(), [Intent::Select(selection)] if selection.wires.contains(&WireName::new("a -> b.a"))), "{intents:?}");
 }
 
 /// The path of the first reader of the wire of `value`, in hundredths, and the origin of its frame.

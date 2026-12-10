@@ -506,7 +506,7 @@ pub(crate) fn arrange(
     edit: &mut Edit,
     judge: &dyn Judge,
     nodes: Option<&[String]>,
-    wires: &[String],
+    wires: &[labcraft_types::WireName],
     terminals: &[String],
     branch: Option<&[scope::Step]>,
 ) -> Result<(), EditError> {
@@ -519,8 +519,10 @@ pub(crate) fn arrange(
     // routes, into a structure or to its `until` too. Each name stands for the wire drawn that it designates (spec 11).
     let drawn = if wires.is_empty() { Vec::new() } else { judge.wires(&edit.path, &edit.original) };
     let of_value = crate::route::by_value(&drawn);
-    let resolved: Vec<(&String, Option<String>)> = wires.iter().map(|wire| (wire, crate::route::resolve(edit, &of_value, wire))).collect();
-    for (name, drawn) in &resolved {
+    // A `yield` named with its arm keeps its automatic route (spec 11): no entry names it, and the arm settles which.
+    let resolved: Vec<(&String, Option<String>)> =
+        wires.iter().map(|wire| (&wire.wire, crate::route::resolve(edit, &of_value, &wire.wire))).collect();
+    for (wire, (name, drawn)) in wires.iter().zip(&resolved) {
         refs::split_wire(name).map_err(|error| error.of("wires"))?;
         let names = |item: &LayoutItem| match &item.kind {
             LayoutKind::Wire { from, to, .. } => crate::route::entry_names(edit, &of_value, from, to, name, None),
@@ -532,7 +534,7 @@ pub(crate) fn arrange(
         };
         let routed = drawn.is_some() || edit.file.layout.as_ref().is_some_and(|layout| layout.items.iter().any(names));
         if !routed {
-            crate::wire::find(edit, judge, function, name).map_err(|error| match error.parameter {
+            crate::wire::find_in_arm(edit, judge, function, name, wire.arm.as_deref()).map_err(|error| match error.parameter {
                 Some(_) => error.of("wires"),
                 None => error,
             })?;

@@ -2,6 +2,7 @@
 //! hundredths of a unit of the canvas. The canvas and the SVG paint only these.
 
 use crate::style;
+use labcraft_types::WireName;
 use labcraft_types::text::Ink;
 
 /// A drawing as data, for the web viewer (feature `serde`).
@@ -566,10 +567,11 @@ pub struct WireOf {
     /// outside (notation 6.1). Not in the SVG.
     pub starts: bool,
     /// Its wires as an editing command names them (commands.md 9.2), `value -> node.input`, `value -> output`, one per
-    /// reader that a command can name: a click selects them all, the whole value (notation 2.5). A reader that no
-    /// command names yet (a node with no name; the `next`, `until`, `collect` or `yield` of a structure) has none. Not in
+    /// reader that a command can name: a click selects them all, the whole value (notation 2.5). A `yield` has the
+    /// patterns of its arm when another arm of its structure yields the same value to the same output, which the name
+    /// alone does not tell apart (`view.select`). A reader that no command names (a node with no name) has none. Not in
     /// the SVG.
-    pub named: Vec<String>,
+    pub named: Vec<WireName>,
     /// The node it leaves and the nodes it reaches, by [`Placed::key`]: for what feeds a node and what it feeds
     /// (notation 2.6, Alt+Left and Alt+Right). None for a terminal of a frame. Not in the SVG.
     pub from_node: Option<String>,
@@ -582,6 +584,10 @@ pub struct WireOf {
     /// By reader: whether the file gives that wire waypoints (`via`). Not in the SVG.
     #[cfg_attr(feature = "serde", serde(default))]
     pub vias: Vec<bool>,
+    /// By reader: whether it is the notifier of an arm of an `events`, the source that the arm writes, which no node goes
+    /// into (commands.md 9.2). Not in the SVG.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub arm_sources: Vec<bool>,
 }
 
 /// What the tooltip says over an area of the canvas: a terminal, its name, its exact type, and the default of an input

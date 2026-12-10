@@ -1291,6 +1291,45 @@ fn space_on_a_wire_selected_inserts_a_node_into_it() {
     assert_eq!(text_of(&harness, "/p/main.lcf"), wired);
 }
 
+const WAITING: &str = "labcraft 1
+
+fn waiting(setpoint: notifier<f64>, level: notifier<f64>) -> (y: f64) {
+    kept = events {
+        setpoint(got) => yield got
+        level(got) => yield got
+    }
+    y = kept
+}
+";
+
+/// Delete on the wire of the notifier of an arm sends nothing: the arm writes its source (commands.md 9.2). On a `yield`
+/// that two arms give, it sends the arm with the name (`wire.disconnect`), and that `yield` alone gets a hole (9.1).
+#[test]
+fn delete_names_the_arm_of_a_yield_and_leaves_the_source_of_an_arm() {
+    let mut harness = harness(fake_with(&[("/p/waiting.lcf", WAITING)]));
+    harness.get_by_label("waiting").click();
+    steps(&mut harness, 4);
+    let select = |harness: &mut Harness<'_, State>, wire: Value| {
+        harness.state().host.session.borrow_mut().execute("view.select", &json!({ "function": "waiting", "wires": [wire] })).unwrap();
+        steps(harness, 3);
+    };
+    select(&mut harness, json!("setpoint -> kept.source.setpoint"));
+    run_in_palette(&mut harness, "ide.delete");
+    shot(&mut harness, "source_of_an_arm_deleted");
+    assert_eq!(text_of(&harness, "/p/waiting.lcf"), WAITING);
+    assert!(
+        !harness.state().host.sent.borrow().iter().any(|(id, params)| id == "wire.disconnect" || params.to_string().contains("wire.disconnect")),
+        "nothing is sent"
+    );
+    // The arm shown is the first: its `yield` is the one drawn.
+    select(&mut harness, json!({ "wire": "got -> kept", "arm": "setpoint" }));
+    shot(&mut harness, "yield_of_an_arm_selected");
+    select(&mut harness, json!({ "wire": "got -> kept", "arm": "level" }));
+    assert_eq!(selection(&harness).wires, [labcraft_types::WireName::in_arm("got -> kept", "level(got)")]);
+    run_in_palette(&mut harness, "ide.delete");
+    assert_eq!(text_of(&harness, "/p/waiting.lcf"), WAITING.replace("level(got) => yield got", "level(got) => yield ?"));
+}
+
 /// Delete removes the node selected, with its wires, in one step (notation 2.6, commands.md 6.7).
 #[test]
 fn delete_removes_the_node_selected() {

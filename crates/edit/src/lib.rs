@@ -23,7 +23,7 @@
 
 use std::collections::BTreeMap;
 
-use labcraft_types::{Diagnostic, Limits};
+use labcraft_types::{Diagnostic, Limits, WireName};
 
 mod add;
 mod block;
@@ -211,7 +211,8 @@ pub enum Op {
     LayoutArrange {
         file: String,
         nodes: Option<Vec<String>>,
-        wires: Vec<String>,
+        /// As `view.select` names them, with the arm of a `yield` that the name alone does not tell apart.
+        wires: Vec<WireName>,
         terminals: Vec<String>,
         /// A branch to arrange.
         within: Within,
@@ -219,6 +220,7 @@ pub enum Op {
     WireRoute {
         file: String,
         wire: String,
+        arm: Option<String>,
         via: Vec<Point>,
     },
     /// `input.set_constant`: `value` is a constant written as in a file.
@@ -966,7 +968,7 @@ pub fn apply(files: &Files, op: &Op, judge: &dyn Judge, limits: &Limits) -> Resu
             let branch = if *within == Within::default() { None } else { Some(frame::target(&edit, within, "inside", "arm")?) };
             layout::arrange(&mut edit, judge, nodes.as_deref(), wires, terminals, branch.as_deref())?;
         }
-        Op::WireRoute { wire, via, .. } => route::route(&mut edit, judge, wire, via, &mut edited)?,
+        Op::WireRoute { wire, arm, via, .. } => route::route(&mut edit, judge, wire, arm.as_deref(), via, &mut edited)?,
         Op::InputSetConstant { to, arm, value, replace, accept_mismatch, .. } => {
             constant::set(&mut edit, judge, to, arm.as_deref(), value, *replace, *accept_mismatch, &mut edited)?;
         }

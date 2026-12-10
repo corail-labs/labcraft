@@ -1114,6 +1114,44 @@ fn an_events_is_a_frame_with_an_arm_per_source() {
 /// `timeout` between them; the arm of the element reads `k` from outside, and the arm of `b` sends to `a`.
 const EVENTS: &str = "labcraft 1\n\nuse notifier\n\nfn main(a: notifier<bool>, b: notifier<bool>, k: f64) -> (y: f64, err: error) {\n    y, err = events {\n        level(v) => yield (k, none)\n        b(x) => {\n            e = notifier.send(a, x)\n            yield (1.0, e)\n        }\n        timeout 1 s => yield (0.0, none)\n        a => yield (2.0, none)\n    }\n}\n\npanel {\n    control level: numeric(default: 0.0)\n}\n";
 
+/// The wire of the notifier of an arm is named `y.source.a` for the commands, and `y.a` for an entry of `layout`; no wire is
+/// drawn to it, and no node goes into it (commands.md 9.2, spec 11; decisions of the owner, 2026-12-09, #666).
+#[test]
+fn the_notifier_of_an_arm_is_named_by_its_source() {
+    let drawing = drawing_of(EVENTS);
+    let wires: Vec<&crate::WireOf> = drawing.groups.iter().filter_map(|group| group.wire.as_ref()).collect();
+    for value in ["a", "b"] {
+        let source = format!("{value} -> y.source.{value}");
+        let named = labcraft_types::WireName::new(source.as_str());
+        let wire = wires.iter().find(|wire| wire.named.contains(&named)).unwrap_or_else(|| panic!("{source}"));
+        let rank = wire.entries.iter().position(|entry| entry.as_deref() == Some(format!("{value} -> y.{value}").as_str()));
+        let rank = rank.unwrap_or_else(|| panic!("{:?}", wire.entries));
+        assert_eq!(wire.arm_sources.get(rank), Some(&true), "{value}");
+        assert!(!drawing.ports.iter().any(|port| port.name == source), "{source}");
+    }
+    // `k` enters by its notch: no source.
+    assert!(wires.iter().filter(|wire| wire.value == "k").all(|wire| wire.arm_sources.iter().all(|source| !source)));
+}
+
+/// A `yield` is named with its arm when its name alone names another wire too: the same value yielded by two arms to one
+/// output (`z -> w`), or the value that the selector reads (`x -> m.0`, also `x -> m`); else alone (`z -> k`) (commands.md 9.2,
+/// #666).
+#[test]
+fn a_yield_is_named_with_its_arm_when_its_name_alone_names_another_wire() {
+    let main = "labcraft 1\n\nfn main(x: i64, z: i64) -> (m: i64, k: i64, w: i64) {\n    m = match x {\n        1 => yield x\n        _ => yield 0\n    }\n    k = match x {\n        1 => yield z\n        _ => yield 0\n    }\n    w = match x {\n        1 => yield z\n        _ => yield z\n    }\n}\n";
+    let drawing = drawing_of(main);
+    let named: Vec<labcraft_types::WireName> =
+        drawing.groups.iter().filter_map(|group| group.wire.as_ref()).flat_map(|wire| wire.named.clone()).collect();
+    let alone = labcraft_types::WireName::new;
+    let in_arm = labcraft_types::WireName::in_arm;
+    for wire in [alone("x -> m.0"), in_arm("x -> m", "1"), alone("x -> k.0"), alone("z -> k"), in_arm("z -> w", "1"), in_arm("z -> w", "_")] {
+        assert!(named.contains(&wire), "{wire} in {named:?}");
+    }
+    for wire in [alone("x -> m"), in_arm("z -> k", "1"), alone("z -> w")] {
+        assert!(!named.contains(&wire), "{wire} in {named:?}");
+    }
+}
+
 /// The mark of an `events` is an hourglass, two triangles point to point (notation 5.3), and its edge that of a choice.
 #[test]
 fn the_mark_of_an_events_is_an_hourglass() {

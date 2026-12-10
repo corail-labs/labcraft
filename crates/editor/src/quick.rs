@@ -157,7 +157,7 @@ impl Canvas {
     /// The wires that Delete on a terminal removes (notation 2.6): of a terminal of the frame (`input x`, `output y`) or
     /// of the terminal in focus, as `wire.disconnect` names them. An input of a node, or an output of the function, has
     /// its one wire; an output of a node, or an input of the function, every wire of its value.
-    pub fn wires_of_terminal(&self, terminal: Option<&str>) -> Vec<String> {
+    pub fn wires_of_terminal(&self, terminal: Option<&str>) -> Vec<labcraft_types::WireName> {
         let Some(drawing) = self.drawing.as_ref() else { return Vec::new() };
         let port = match terminal {
             Some(name) => drawing.ports.iter().position(|port| port.frame && port.placed.is_none() && port.name == name),
@@ -169,7 +169,11 @@ impl Canvas {
             return wire.named.clone();
         }
         let end = port.name.strip_prefix("output ").unwrap_or(&port.name);
-        wire.named.iter().filter(|named| named.rsplit_once("->").is_some_and(|(_, to)| to.trim() == end || to.trim() == port.name)).cloned().collect()
+        wire.named
+            .iter()
+            .filter(|named| named.wire.rsplit_once("->").is_some_and(|(_, to)| to.trim() == end || to.trim() == port.name))
+            .cloned()
+            .collect()
     }
 
     /// While a function from the panel `Palette` is dragged over the canvas: where it would fall, in units of the canvas,
@@ -189,18 +193,27 @@ impl Canvas {
     }
 }
 
-/// The name of the wire, as `wire.*` takes it, to the reader nearest to `near` (in units); without a point, or when no
-/// reader has a name of its own, the first name of the wire.
-fn nearest_entry(wire: &labcraft_diagram::WireOf, near: Option<Pos2>) -> Option<String> {
-    near.and_then(|near| {
+/// The name of the wire that a node goes into, as `wire.*` takes it, to the reader nearest to `near` (in units); without a
+/// point, or when no reader has a name of its own, the first name of the wire. Never the notifier of an arm, which no node
+/// goes into (commands.md 9.2): none when it is the reader nearest, and without a point the first other reader.
+pub(crate) fn nearest_entry(wire: &labcraft_diagram::WireOf, near: Option<Pos2>) -> Option<String> {
+    let source = |rank: usize| wire.arm_sources.get(rank).copied().unwrap_or(false);
+    let nearest = near.and_then(|near| {
         wire.readers
             .iter()
             .zip(&wire.entries)
-            .filter_map(|((_, path), entry)| Some((distance(path, near), entry.clone()?)))
+            .enumerate()
+            .filter_map(|(rank, ((_, path), entry))| Some((distance(path, near), rank, entry.clone()?)))
             .min_by(|a, b| a.0.total_cmp(&b.0))
-            .map(|(_, entry)| entry)
-    })
-    .or_else(|| wire.named.first().cloned())
+    });
+    match nearest {
+        Some((_, rank, entry)) => (!source(rank)).then_some(entry),
+        // Without a point, the first reader that is no source.
+        None if (0..wire.readers.len()).any(source) => {
+            wire.entries.iter().enumerate().find_map(|(rank, entry)| entry.clone().filter(|_| !source(rank)))
+        }
+        None => wire.named.first().map(|named| named.wire.clone()),
+    }
 }
 
 /// The distance from a point, in units, to a path in hundredths.

@@ -21,7 +21,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use labcraft_check::Checked;
 use labcraft_types::text::{ShownText, cut_middle};
-use labcraft_types::{Code, Diagnostic, Interner};
+use labcraft_types::{Code, Diagnostic, Interner, WireName};
 
 mod block;
 mod colour;
@@ -450,6 +450,7 @@ fn shapes(
     let (plan, sources) = values::plan(graph, placement, &placed_of);
     drawing.trace = plan;
     let command_names = command_names(graph);
+    let twice = yields_named_twice(graph, &command_names);
     // The function's frame, then each node, a structure with its frame before what it holds.
     if let (Some(body), Some(frame)) = (graph.bodies.first(), placement.frames.first()) {
         drawing.loose = frame_shapes(
@@ -463,7 +464,7 @@ fn shapes(
     // The wires of each body, drawn over its frame and under its nodes.
     let mut wires: Vec<Vec<Group>> = (0..graph.bodies.len())
         .map(|body| {
-            let mut groups = wire_groups(graph, body, placement, &sized, &sources, &command_names);
+            let mut groups = wire_groups(graph, body, placement, &sized, &sources, &command_names, &twice);
             groups.iter_mut().for_each(|group| group.within = within(body));
             groups
         })
@@ -1549,6 +1550,7 @@ fn wire_groups(
     sized: &[size::Sized],
     sources: &values::Sources,
     names: &[Option<String>],
+    twice: &HashSet<String>,
 ) -> Vec<Group> {
     let (Some(of), Some(routes)) = (graph.bodies.get(body), placement.routes.get(body)) else { return Vec::new() };
     let core = frame_fill(placement.frames.get(body).map_or(0, |frame| frame.depth));
@@ -1686,7 +1688,15 @@ fn wire_groups(
                 .collect();
             to.dedup();
             let wires_of = || routed.wires.iter().filter_map(|&wire| of.wires.get(wire));
-            let mut named: Vec<String> = wires_of().filter_map(|wire| command_wire(graph, of, body, wire, names)).collect();
+            let mut named: Vec<WireName> = wires_of()
+                .filter_map(|wire| {
+                    let name = command_wire(graph, of, body, wire, names)?;
+                    Some(match is_yield(of, wire) && twice.contains(&name) {
+                        true => WireName::in_arm(name, of.traced.clone()),
+                        false => WireName::new(name),
+                    })
+                })
+                .collect();
             named.dedup();
             let stable = |end: &graph::End| match *end {
                 graph::End::Node { node, .. } | graph::End::Order(node) => graph.nodes.get(node).map(|found| found.stable.clone()),
@@ -1734,6 +1744,7 @@ fn wire_groups(
                     to_nodes,
                     entries: routed.wires.iter().map(|&wire| of.wires.get(wire).and_then(|wire| entry_wire(graph, of, body, wire, names))).collect(),
                     vias: routed.wires.iter().map(|&wire| graph.vias.contains_key(&(body, wire))).collect(),
+                    arm_sources: routed.wires.iter().map(|&wire| of.wires.get(wire).is_some_and(|wire| to_a_source(graph, wire))).collect(),
                 }),
                 placed: None,
                 within: None,
@@ -1939,14 +1950,56 @@ fn command_wire(graph: &Graph<'_>, of: &graph::BodyOf, body: usize, wire: &graph
     Some(format!("{value} -> {end}"))
 }
 
+/// Whether a wire goes to the `yield` of its arm.
+fn is_yield(of: &graph::BodyOf, wire: &graph::Wire) -> bool {
+    of.arm.is_some() && matches!(wire.to, graph::End::Right(index) if of.right.get(index).is_some_and(|terminal| terminal.edge == graph::Edge::Yield))
+}
+
+/// The names of the `yield` wires that the name alone does not tell apart: the same value to the same output of a
+/// structure from two arms, or the value that the selector reads too (`x -> m`), which `view.select` tells apart by the
+/// arm (commands.md 9.2).
+fn yields_named_twice(graph: &Graph<'_>, names: &[Option<String>]) -> HashSet<String> {
+    // By name, the arms whose `yield` it names, and whether it names a wire that is no `yield`.
+    let mut named: HashMap<String, (HashSet<usize>, bool)> = HashMap::new();
+    for (body, of) in graph.bodies.iter().enumerate() {
+        for wire in &of.wires {
+            let Some(name) = command_wire(graph, of, body, wire, names) else { continue };
+            if is_yield(of, wire) {
+                named.entry(name).or_default().0.insert(body);
+            } else {
+                // The selector of a `match` or a `handle`, `x -> m.0`, is also `x -> m`, its input without a name.
+                if let Some(alone) = name.strip_suffix(".0") {
+                    named.entry(alone.to_owned()).or_default().1 = true;
+                }
+                named.entry(name).or_default().1 = true;
+            }
+        }
+    }
+    named.into_iter().filter(|(_, (arms, other))| !arms.is_empty() && (arms.len() > 1 || *other)).map(|(name, _)| name).collect()
+}
+
+/// Whether a wire goes to the notifier of an arm of an `events`, which a command names `h.source.quit` and an entry of
+/// `layout` `h.quit` (spec 11).
+fn to_a_source(graph: &Graph<'_>, wire: &graph::Wire) -> bool {
+    match wire.to {
+        graph::End::Node { node, terminal } => {
+            graph.nodes.get(node).is_some_and(|found| matches!(&found.kind, Kind::Structure(structure) if structure.is_source(terminal)))
+        }
+        _ => false,
+    }
+}
+
 /// A wire as `wire.route` and a `wire` entry of `layout` name it (spec 11): as an editing command does, and also the
 /// wires that no editing command names yet: into a structure, by its carry, its clause or the outer value that crosses
 /// its edge (`k -> total.k`), or by the selector (`c -> m`); from inside, to `next x` (`grown -> total.acc`), or to
-/// `until`, `collect` or `yield` (`stop -> n`).
+/// `until`, `collect` or `yield` (`stop -> n`); the notifier of an arm by its name (`quit -> h.quit`).
 fn entry_wire(graph: &Graph<'_>, of: &graph::BodyOf, body: usize, wire: &graph::Wire, names: &[Option<String>]) -> Option<String> {
     // To a part of a structure, the entry names the structure (`stop -> n`), which `layout` reads (spec 11, 14.6).
     let to_a_part = matches!(wire.to, graph::End::Right(_)) && body != 0;
-    if !to_a_part && let Some(found) = command_wire(graph, of, body, wire, names) {
+    if !to_a_part
+        && !to_a_source(graph, wire)
+        && let Some(found) = command_wire(graph, of, body, wire, names)
+    {
         return Some(found);
     }
     let value = wire.name.split('.').next().filter(|value| !value.is_empty() && *value != "_" && !value.starts_with('@'))?;

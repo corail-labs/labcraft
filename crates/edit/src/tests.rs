@@ -4,7 +4,7 @@
 use std::borrow::Cow;
 
 use labcraft_check::{Content, Found, Libraries, LibrarySource, Origin, SourceFile, check};
-use labcraft_types::{Diagnostic, Interner, Limits, Severity};
+use labcraft_types::{Diagnostic, Interner, Limits, Severity, WireName};
 
 use crate::{Callable, EditError, Edited, Files, Input, Judge, Kind, Lookup, Named, Op, Point, apply, selectable};
 
@@ -833,16 +833,15 @@ fn names(list: &[&str]) -> Vec<String> {
 }
 
 fn select(before: &str, nodes: &[&str], wires: &[&str], terminals: &[&str]) -> Result<(), EditError> {
+    let wires: Vec<WireName> = wires.iter().map(|wire| WireName::new(*wire)).collect();
+    select_wires(before, nodes, &wires, terminals).map(|_| ())
+}
+
+fn select_wires(before: &str, nodes: &[&str], wires: &[WireName], terminals: &[&str]) -> Result<Vec<WireName>, EditError> {
     let before = text(before);
     let mut files = Files::new();
     files.insert(FILE, &before);
-    selectable(
-        &files,
-        FILE,
-        &Named { nodes: &names(nodes), wires: &names(wires), terminals: &names(terminals), elements: &[] },
-        &Table,
-        &Limits::default(),
-    )
+    selectable(&files, FILE, &Named { nodes: &names(nodes), wires, terminals: &names(terminals), elements: &[] }, &Table, &Limits::default())
 }
 
 #[track_caller]
@@ -893,6 +892,112 @@ fn a_wire_is_selected_only_when_it_exists() {
     not_selectable(SELECTED, &["s"], &["x -> s", "q -> s"], &["input x"], "edit.unknown", "wires");
 }
 
+/// Two notifiers that an `events` waits on, and two arms that yield a value of the same name to its output.
+const WAITING: &str = "fn f(setpoint: notifier<f64>, level: notifier<f64>) -> (y: f64) {
+    kept = events {
+        setpoint(got) => yield got
+        level(got) => yield got
+    }
+    y = kept
+}
+";
+
+/// The wire of the notifier of an arm is `h.source.quit`, and a `yield` that two arms give is named with its arm
+/// (commands.md 9.2; decision of the owner, 2026-12-09, #666).
+#[test]
+fn the_source_of_an_arm_and_a_yield_by_its_arm_are_selected() {
+    let wires = [
+        WireName::new("setpoint -> kept.source.setpoint"),
+        WireName::new("level -> kept.source.level"),
+        WireName::in_arm("got -> kept", "setpoint(got)"),
+        WireName::in_arm("got -> kept", "level"),
+        WireName::new("kept -> y"),
+    ];
+    // Given back as the drawing names them: the arm as the text writes its patterns.
+    let mut written = wires.to_vec();
+    written[3] = WireName::in_arm("got -> kept", "level(got)");
+    assert_eq!(select_wires(WAITING, &[], &wires, &[]), Ok(written));
+    let ambiguous = not_selectable(WAITING, &[], &["got -> kept"], &[], "edit.ambiguous", "wires");
+    assert_eq!(ambiguous.expected, names(&["setpoint(got)", "level(got)"]));
+    not_selectable(WAITING, &[], &["setpoint -> kept.source.level"], &[], "edit.unknown", "wires");
+    not_selectable(WAITING, &[], &["level -> kept.source.timeout"], &[], "edit.unknown", "wires");
+    not_selectable(WAITING, &[], &["setpoint -> y.source.setpoint"], &[], "edit.unknown", "wires");
+    let error = select_wires(WAITING, &[], &[WireName::in_arm("got -> kept", "stop")], &[]).err().map(|error| error.code);
+    assert_eq!(error, Some("edit.unknown"));
+    // An arm on a wire that no arm gives names no wire.
+    let error = select_wires(WAITING, &[], &[WireName::in_arm("kept -> y", "level")], &[]).err().map(|error| error.code);
+    assert_eq!(error, Some("edit.unknown"));
+}
+
+/// A `yield` of the value that the selector reads too is named with its arm, the selector alone; a `yield` that one arm
+/// alone gives is named alone, even when given with its arm (commands.md 9.2).
+#[test]
+fn a_yield_is_named_with_its_arm_only_when_its_name_alone_names_another_wire() {
+    let before = "fn f(x: i64, z: i64) -> (m: i64, k: i64) {
+    m = match x {
+        1 => yield x
+        _ => yield 0
+    }
+    k = match x {
+        1 => yield z
+        _ => yield 0
+    }
+}
+";
+    let given = [WireName::new("x -> m"), WireName::in_arm("x -> m", "1"), WireName::in_arm("z -> k", "1"), WireName::new("z -> k")];
+    let written = [WireName::new("x -> m"), WireName::in_arm("x -> m", "1"), WireName::new("z -> k"), WireName::new("z -> k")];
+    assert_eq!(select_wires(before, &[], &given, &[]), Ok(written.to_vec()));
+    let error = select_wires(before, &[], &[WireName::in_arm("z -> k", "_")], &[]).err().map(|error| error.code);
+    assert_eq!(error, Some("edit.unknown"));
+}
+
+/// A `yield` to the second output of a structure is named with its arm too: the structure is found by any of its
+/// outputs (commands.md 9.2).
+#[test]
+fn a_yield_to_a_second_output_is_named_with_its_arm() {
+    let before = "fn f(s: i64, e: i64) -> (y: f64, z: i64) {
+    a, b = match s {
+        1 => yield (1.0, e)
+        _ => yield (0.0, e)
+    }
+    y = a
+    z = b
+}
+";
+    let wire = WireName::in_arm("e -> b", "1");
+    assert_eq!(select_wires(before, &[], std::slice::from_ref(&wire), &[]), Ok(vec![wire]));
+}
+
+/// Without its arm, a `yield` of two arms is ambiguous, even when the duration of a `timeout` reads the same value: only
+/// the selector of a `match` or a `handle` bears the name alone (commands.md 9.2).
+#[test]
+fn a_yield_of_two_arms_is_not_the_duration_of_a_timeout() {
+    let before = "fn f(a: notifier<f64>, t: duration) -> (y: duration) {
+    y = events {
+        a(v) => yield t
+        timeout t => yield t
+    }
+}
+";
+    refused(before, disconnect("t -> y"), "edit.ambiguous");
+}
+
+/// The source of an arm is written in the arm: neither unwired nor a place for a node (commands.md 9.2).
+#[test]
+fn the_source_of_an_arm_is_neither_unwired_nor_split() {
+    let error = refused(WAITING, disconnect("setpoint -> kept.source.setpoint"), "params.invalid");
+    assert!(error.message.contains("structure.set_patterns"), "{}", error.message);
+    let into = Op::NodeAdd {
+        file: FILE.to_owned(),
+        call: "core.abs".to_owned(),
+        at: None,
+        name: None,
+        into: Some("setpoint -> kept.source.setpoint".to_owned()),
+        within: Default::default(),
+    };
+    assert_eq!(refused(WAITING, into, "params.invalid").parameter, Some("into"));
+}
+
 #[test]
 fn selecting_changes_nothing_and_needs_the_file() {
     let mut files = Files::new();
@@ -900,7 +1005,10 @@ fn selecting_changes_nothing_and_needs_the_file() {
     files.insert(FILE, &before);
     let error = selectable(&files, "g.lcf", &Named::default(), &Table, &Limits::default()).err().map(|error| error.code);
     assert_eq!(error, Some("path.not_found"));
-    assert_eq!(selectable(&files, FILE, &Named { wires: &names(&["x -> s"]), ..Named::default() }, &Table, &Limits::default()), Ok(()));
+    assert_eq!(
+        selectable(&files, FILE, &Named { wires: &[WireName::new("x -> s")], ..Named::default() }, &Table, &Limits::default()),
+        Ok(vec![WireName::new("x -> s")])
+    );
     assert_eq!(files.get(FILE), Some(before.as_str()));
     // The same wire is still there to unwire.
     assert!(apply(&files, &disconnect("x -> s"), &Table, &Limits::default()).is_ok());
@@ -959,7 +1067,7 @@ fn arranging(nodes: Option<&[&str]>, wires: &[&str]) -> Op {
     Op::LayoutArrange {
         file: FILE.to_owned(),
         nodes: nodes.map(|nodes| nodes.iter().map(|node| (*node).to_owned()).collect()),
-        wires: wires.iter().map(|wire| (*wire).to_owned()).collect(),
+        wires: wires.iter().map(|wire| WireName::new(*wire)).collect(),
         terminals: Vec::new(),
         within: Default::default(),
     }
@@ -1217,7 +1325,62 @@ fn drawn(name: &str, path: &[(i64, i64)]) -> crate::WireDrawn {
 }
 
 fn route(wire: &str, via: &[(i64, i64)]) -> Op {
-    Op::WireRoute { file: FILE.to_owned(), wire: wire.to_owned(), via: via.iter().map(|&(x, y)| Point { x, y }).collect() }
+    Op::WireRoute { file: FILE.to_owned(), wire: wire.to_owned(), arm: None, via: via.iter().map(|&(x, y)| Point { x, y }).collect() }
+}
+
+fn with_arm(op: Op, given: &str) -> Op {
+    match op {
+        Op::WireRoute { file, wire, via, .. } => Op::WireRoute { file, wire, arm: Some(given.to_owned()), via },
+        other => other,
+    }
+}
+
+/// The wires of [`WAITING`] as a drawing names them for `wire.route` (spec 11): a notifier by its name at the `events`.
+fn waiting_wires() -> Vec<crate::WireDrawn> {
+    vec![
+        drawn("setpoint -> kept.setpoint", &[(0, 40), (40, 40)]),
+        drawn("level -> kept.level", &[(0, 60), (40, 60)]),
+        drawn("got -> kept", &[(60, 40), (100, 40)]),
+        drawn("got -> kept", &[(60, 40), (100, 40)]),
+        drawn("kept -> y", &[(140, 40), (200, 40)]),
+    ]
+}
+
+/// The route of the notifier of an arm is written by its name (decision of the owner, 2026-12-09, #666); a `yield` that two
+/// arms give keeps its automatic route (spec 11).
+#[test]
+fn the_source_of_an_arm_is_routed_and_a_yield_of_two_arms_is_not() {
+    let judge = Drawn { by_text: vec![("fn f", waiting_wires())] };
+    let routed = text(&format!(
+        "{WAITING}
+layout {{
+    wire setpoint -> kept.setpoint via (20, 8)
+}}
+"
+    ));
+    for name in ["setpoint -> kept.source.setpoint", "setpoint -> kept.setpoint", "setpoint -> kept"] {
+        let edited = run_judged(&judge, WAITING, route(name, &[(20, 8)])).unwrap_or_else(|error| panic!("{name}: {error:?}"));
+        assert_eq!(edited.texts.get(FILE).map(String::as_str), Some(routed.as_str()), "{name}");
+    }
+    let error = run_judged(&judge, WAITING, route("got -> kept", &[(80, 8)])).err().map(|error| (error.code, error.parameter));
+    assert_eq!(error, Some(("edit.ambiguous", Some("arm"))));
+    let error = run_judged(&judge, WAITING, with_arm(route("got -> kept", &[(80, 8)]), "level(got)")).err();
+    assert_eq!(error.as_ref().map(|error| (error.code, error.parameter)), Some(("params.invalid", Some("arm"))), "{error:?}");
+    let error = run_judged(&judge, WAITING, with_arm(route("got -> kept", &[(80, 8)]), "stop")).err().map(|error| error.code);
+    assert_eq!(error, Some("edit.unknown"));
+}
+
+/// A `yield` of one arm that bears the name of the selector keeps its automatic route too, and the refusal says why.
+#[test]
+fn a_yield_named_as_the_selector_is_not_routed() {
+    let before = "fn f(x: i64) -> (r: i64) {\n    r = match x {\n        1 => yield x\n        _ => yield 0\n    }\n}\n";
+    // The selector and the `yield` of `x`, both drawn `x -> r` for `layout` (spec 11).
+    let wires = vec![drawn("x -> r", &[(0, 40), (40, 40)]), drawn("x -> r", &[(60, 40), (100, 40)])];
+    let judge = Drawn { by_text: vec![("fn f", wires)] };
+    let error = run_judged(&judge, before, with_arm(route("x -> r", &[(80, 8)]), "1")).err();
+    assert_eq!(error.as_ref().map(|error| (error.code, error.parameter)), Some(("params.invalid", Some("arm"))), "{error:?}");
+    let message = error.map(|error| error.message).unwrap_or_default();
+    assert!(message.contains("selector") && !message.contains("several arms"), "{message}");
 }
 
 fn run_judged(judge: &dyn Judge, before: &str, op: Op) -> Result<Edited, EditError> {
@@ -1334,7 +1497,7 @@ fn a_wire_to_a_node_with_a_label_is_routed_again_in_place() {
         Op::LayoutArrange {
             file: FILE.to_owned(),
             nodes: None,
-            wires: vec!["a -> t.x".to_owned()],
+            wires: vec![WireName::new("a -> t.x")],
             terminals: Vec::new(),
             within: Default::default(),
         },

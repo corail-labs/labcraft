@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use labcraft_cli::disk::Disk;
 use labcraft_engine::{Config, Session};
-use labcraft_types::Limits;
+use labcraft_types::{Limits, WireName};
 use serde_json::{Value, json};
 
 fn repository() -> PathBuf {
@@ -309,22 +309,103 @@ fn view_select_takes_every_name_that_the_drawings_of_the_examples_give() {
             ok(session, "view.show_function", json!({ "function": function }));
             let Some(drawing) = session.view().main.drawing.clone() else { continue };
             let nodes: Vec<String> = drawing.placed.iter().map(|placed| placed.name.clone()).filter(|name| !name.is_empty()).collect();
-            let wires: Vec<String> = drawing.groups.iter().filter_map(|group| group.wire.as_ref()).flat_map(|wire| wire.named.clone()).collect();
+            let wires: Vec<WireName> = drawing.groups.iter().filter_map(|group| group.wire.as_ref()).flat_map(|wire| wire.named.clone()).collect();
             let terminals: Vec<String> = drawing.hints.iter().filter_map(|hint| hint.selects.clone()).collect();
             counted = (counted.0 + nodes.len(), counted.1 + wires.len(), counted.2 + terminals.len());
             lines += nodes.iter().filter(|name| name.starts_with('@')).count();
-            for (part, names) in [("nodes", &nodes), ("wires", &wires), ("terminals", &terminals)] {
-                for name in names {
+            for (part, names) in [("nodes", json!(nodes)), ("wires", json!(wires)), ("terminals", json!(terminals))] {
+                for name in names.as_array().into_iter().flatten() {
                     if let Err(error) = session.execute("view.select", &json!({ "function": function, part: [name] })) {
                         panic!("{function}: `{name}` in `{part}`: {}", error.to_json());
                     }
                 }
             }
+            // All the wires at once, given back by `view.get_state` as they were given.
+            let some: Vec<&WireName> = wires.iter().take(1000).collect();
+            ok(session, "view.select", json!({ "function": function, "wires": some }));
+            let state = ok(session, "view.get_state", json!({}));
+            assert_eq!(state["windows"][0]["selection"]["wires"], json!(some), "{function}");
         }
         // Each kind is met: the test would pass on drawings that name nothing; and the nodes named by their line, the
         // three `s` of the arms of `station` among them (commands.md 9.2).
         assert!(counted.0 > 50 && counted.1 > 50 && counted.2 > 20, "{counted:?}");
         assert!(lines >= 3, "{lines} nodes named by their line");
+        // The notifier of the arm of the HMI of `soak_bench/`, `quit(asked)`: `h.source.quit` (9.2), the `events` named by
+        // its line, 55, since `halt` names a node of another loop too.
+        ok(session, "view.open", json!({ "folder": "soak_bench" }));
+        ok(session, "view.show_function", json!({ "function": "soak_bench" }));
+        let Some(drawing) = session.view().main.drawing.clone() else { panic!("soak_bench is not drawn") };
+        let wires: Vec<WireName> = drawing.groups.iter().filter_map(|group| group.wire.as_ref()).flat_map(|wire| wire.named.clone()).collect();
+        let source = WireName::new("quit -> @55.source.quit");
+        assert!(wires.contains(&source), "{wires:?}");
+        ok(session, "view.select", json!({ "function": "soak_bench", "wires": [source] }));
+    });
+}
+
+/// Two notifiers that an `events` waits on, and two arms that yield a value of the same name to its output (#666).
+const WAITING: &str = "labcraft 1
+
+fn waiting(setpoint: notifier<f64>, level: notifier<f64>) -> (y: f64) {
+    kept = events {
+        setpoint(got) => yield got
+        level(got) => yield got
+    }
+    y = kept
+}
+";
+
+/// The wires of the notifiers of the arms and the two `yield` of one name, as the drawing names them, `view.select`
+/// takes them and `view.get_state` gives them back (commands.md 9.2; decision of the owner, 2026-12-09, #666). The names
+/// are worked out by hand from 9.2: a notifier by `h.source.` and its name, a `yield` by the output of its structure and,
+/// since two arms give `got` to `kept`, by its arm, its patterns as the text writes them.
+#[test]
+fn view_select_takes_the_source_of_an_arm_and_a_yield_by_its_arm() {
+    let memory = Arc::new(labcraft_engine::Memory::new());
+    memory.put("/p/waiting.lcf", WAITING);
+    std::thread::scope(|scope| {
+        std::thread::Builder::new()
+            .stack_size(labcraft_format::STACK_SIZE)
+            .spawn_scoped(scope, || {
+                let config = Config {
+                    root: PathBuf::from("/p"),
+                    lib_paths: Vec::new(),
+                    limits: Limits::default(),
+                    shipped: labcraft_cli::shipped(),
+                    natives: labcraft_libs::natives(),
+                    clock: Arc::new(labcraft_engine::Still),
+                    process: 0,
+                };
+                let workspace: Arc<dyn labcraft_engine::Workspace> = memory.clone();
+                let mut session = Session::new(workspace, config, true).unwrap();
+                session.with_window();
+                ok(&mut session, "view.open", json!({ "folder": "." }));
+                ok(&mut session, "view.show_function", json!({ "function": "waiting" }));
+                let drawing = session.view().main.drawing.clone().unwrap();
+                let mut drawn: Vec<WireName> =
+                    drawing.groups.iter().filter_map(|group| group.wire.as_ref()).flat_map(|wire| wire.named.clone()).collect();
+                drawn.sort();
+                let mut expected = vec![
+                    WireName::new("setpoint -> kept.source.setpoint"),
+                    WireName::new("level -> kept.source.level"),
+                    WireName::in_arm("got -> kept", "setpoint(got)"),
+                    WireName::in_arm("got -> kept", "level(got)"),
+                    WireName::new("kept -> y"),
+                ];
+                expected.sort();
+                assert_eq!(drawn, expected);
+                let given = json!(["setpoint -> kept.source.setpoint", { "wire": "got -> kept", "arm": "level(got)" }, "kept -> y"]);
+                assert_eq!(ok(&mut session, "view.select", json!({ "function": "waiting", "wires": given })), json!({ "selected": 3 }));
+                let state = ok(&mut session, "view.get_state", json!({}));
+                assert_eq!(state["windows"][0]["selection"]["wires"], given);
+                // Without its arm, the name is two wires.
+                let ambiguous = session.execute("view.select", &json!({ "function": "waiting", "wires": ["got -> kept"] })).unwrap_err();
+                assert_eq!((ambiguous.code, ambiguous.parameter.as_deref()), ("edit.ambiguous", Some("wires")));
+                let malformed = session.execute("view.select", &json!({ "function": "waiting", "wires": [{ "wire": "got -> kept", "arms": "x" }] }));
+                assert_eq!(malformed.unwrap_err().code, "params.invalid");
+            })
+            .unwrap()
+            .join()
+            .unwrap();
     });
 }
 

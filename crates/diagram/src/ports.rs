@@ -61,7 +61,11 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
             // A structure: its selector by the node alone, a carry or an `in` by its name (commands.md 9.2); an outer value
             // read inside is no place to wire.
             let to = if let Kind::Structure(found) = &node.kind {
-                found.input_name(&name, input, &terminal.name, function_outputs.contains(&name.as_str())).unwrap_or_default()
+                // The source of an arm is written in the arm: no wire is drawn to it (commands.md 9.2).
+                (!found.is_source(input))
+                    .then(|| found.input_name(&name, input, &terminal.name, function_outputs.contains(&name.as_str())))
+                    .flatten()
+                    .unwrap_or_default()
             } else if name.is_empty() {
                 String::new()
             } else if terminal.name.is_empty() {

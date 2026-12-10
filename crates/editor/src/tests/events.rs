@@ -158,3 +158,31 @@ fn main(x: f64) -> (y: f64[V]) {
     assert!(drawn.bodies.iter().filter(|body| !body.arm.is_empty()).all(|body| body.events));
     assert!(drawn.bodies.iter().filter(|body| body.looping).all(|body| !body.events));
 }
+
+/// A notifier that an arm waits on and a node reads: a node dropped on its wire goes into the wire to the node, never into
+/// the source of the arm, which the arm writes (commands.md 9.2; decision of the owner, 2026-12-09, #666).
+#[test]
+fn no_node_goes_into_the_source_of_an_arm() {
+    let text = "labcraft 1\n\nuse notifier\n\nfn main(quit: notifier<bool>) -> (y: bool, z: bool) {\n    z = notifier.latest(quit)\n    y = events {\n        quit(q) => yield q\n    }\n}\n";
+    let drawing = drawing_of(&[("main.lcf", text)], &ViewState::default());
+    let wire = drawing
+        .groups
+        .iter()
+        .filter_map(|group| group.wire.as_ref())
+        .find(|wire| wire.value == "quit" && wire.arm_sources.contains(&true))
+        .unwrap_or_else(|| panic!("no wire of `quit` to the source"));
+    let near = |reader: usize| {
+        let path = &wire.readers[reader].1;
+        let last = path[path.len() - 1];
+        Pos2::new(last.0 as f32 / 100.0, last.1 as f32 / 100.0)
+    };
+    for (reader, source) in wire.arm_sources.iter().enumerate() {
+        let found = crate::quick::nearest_entry(wire, Some(near(reader)));
+        if *source {
+            assert_eq!(found, None);
+        } else {
+            assert_eq!(found.as_deref(), Some("quit -> z.notifier"));
+        }
+    }
+    assert_eq!(crate::quick::nearest_entry(wire, None).as_deref(), Some("quit -> z.notifier"));
+}
