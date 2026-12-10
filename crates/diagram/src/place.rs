@@ -17,7 +17,7 @@
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BinaryHeap, HashMap};
 
-use crate::graph::{BodyOf, End, FrameTerminal, Graph, Kind, Node, StructureKind};
+use crate::graph::{BodyOf, Edge, End, FrameTerminal, Graph, Kind, Node, StructureKind};
 use crate::route::{self, At, Ends, Routed, Side};
 use crate::size::{self, Sized, Text, pill_width};
 use crate::style;
@@ -310,6 +310,58 @@ fn place_with(
     placement
 }
 
+/// The heights of the `count` outputs of a structure on the right edge of its frame, whose terminals are at `right`: each
+/// of the first `given` at its terminal. One that its bodies do not give (a line that binds more names than the structure
+/// gives, `LC2103`, or a `match` with no arm) has none: it leaves the edge at the first height up from the middle of the
+/// frame, `middle`, that is 8 from every terminal of the edge and from the outputs before it, so that their wires keep 8
+/// apart (notation 2.2); past the top of the edge, `room.0`, at the first such height down from the middle, as far as
+/// `room.1`; past both, on up.
+pub(crate) fn edge_outputs(count: usize, given: usize, right: &[i64], middle: i64, room: (i64, i64)) -> Vec<i64> {
+    let gap = style::wire_gap();
+    let mut sorted = right.to_vec();
+    sorted.sort_unstable();
+    // Each way the height only moves on, so each terminal is passed once: going up from the bottom one, going down from
+    // the top one.
+    let mut above = sorted.iter().rev().copied().peekable();
+    let mut below = sorted.iter().copied().peekable();
+    let (mut up, mut down) = (middle, middle + gap);
+    (0..count)
+        .map(|output| {
+            if output < given
+                && let Some(&y) = right.get(output)
+            {
+                return y;
+            }
+            while let Some(&terminal) = above.peek() {
+                if terminal <= up - gap {
+                    break;
+                }
+                if terminal < up + gap {
+                    up = terminal - gap;
+                }
+                above.next();
+            }
+            if up < room.0 {
+                while let Some(&terminal) = below.peek() {
+                    if terminal >= down + gap {
+                        break;
+                    }
+                    if terminal > down - gap {
+                        down = terminal + gap;
+                    }
+                    below.next();
+                }
+                if down <= room.1 {
+                    down += gap;
+                    return down - gap;
+                }
+            }
+            up -= gap;
+            up + gap
+        })
+        .collect()
+}
+
 /// The size of a structure from its bodies, and where they are in it: a loop is the frame of its body; a `match` or a
 /// `handle` unfolded stacks its arms, the last at the bottom, on the axis (notation 5.2). A `frame … size` entry makes it
 /// at least that large (spec 11): a loop its body, a `match` unfolded every arm as wide and its last arm higher, a
@@ -338,7 +390,14 @@ fn size_structure(graph: &Graph<'_>, node: usize, bodies: &mut [BodyPlace], offs
                     (0, left.and_then(|left| placed.left.get(left).copied()).unwrap_or(placed.height / 2))
                 })
                 .collect();
-            block.outputs = (0..found.outputs.len()).map(|output| (width, placed.right.get(output).copied().unwrap_or(placed.height / 2))).collect();
+            // The outputs are the `next` of its registers and what it collects, the first terminals of its right edge;
+            // its `until` comes after them and is none.
+            let given = graph.bodies.get(body).map_or(0, |frame| {
+                frame.right.iter().filter(|terminal| matches!(terminal.edge, Edge::Register | Edge::Collect | Edge::Last)).count()
+            });
+            let room = (0, placed.axis.unwrap_or(placed.height) - style::wire_gap());
+            block.outputs =
+                edge_outputs(found.outputs.len(), given, &placed.right, placed.height / 2, room).into_iter().map(|y| (width, y)).collect();
             // The first value of a register given as a constant: its pill outside, left of the box (notation 5.1).
             block.left = found.inputs.iter().filter_map(|input| input.constant.as_ref()).map(|constant| constant_reach(constant)).max().unwrap_or(0);
             if let Some(offset) = offsets.get_mut(body) {
@@ -619,9 +678,11 @@ fn own_pills(structure: &crate::graph::Structure, found: &Node<'_>) -> i64 {
     found.inputs.iter().take(structure.header_inputs()).filter_map(|input| input.constant.as_deref()).map(constant_reach).max().unwrap_or(0)
 }
 
-/// The heights of the outputs of a `match` or `handle` frame: those of the last arm, given as its corner and its place.
+/// The heights of the outputs of a `match` or `handle` frame: those of the last arm, given as its corner and its place;
+/// with no arm, as [`edge_outputs`] says.
 fn frame_outputs(count: usize, height: i64, last: Option<(i64, &BodyPlace)>) -> Vec<i64> {
-    (0..count).map(|output| last.and_then(|(corner, placed)| Some(corner + placed.right.get(output).copied()?)).unwrap_or(height / 2)).collect()
+    let right: Vec<i64> = last.map(|(corner, placed)| placed.right.iter().map(|y| corner + y).collect()).unwrap_or_default();
+    edge_outputs(count, right.len(), &right, height / 2, (0, height - style::wire_gap()))
 }
 
 /// The family of a terminal of a frame, the error one when it is not there.

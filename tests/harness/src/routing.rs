@@ -475,7 +475,7 @@ fn main(x: f64) -> () {{
     /// is drawn in both views and checked, whatever `check` says of it (a cycle is an error there, and still a drawing).
     #[test]
     fn the_hard_cases_keep_the_rules() {
-        const CASES: [(&str, &str); 21] = [
+        const CASES: [(&str, &str); 23] = [
             ("s.lcf", include_str!("../routing-cases/s.lcf")),
             ("t.lcf", include_str!("../routing-cases/t.lcf")),
             ("swap.lcf", include_str!("../routing-cases/swap.lcf")),
@@ -497,6 +497,8 @@ fn main(x: f64) -> () {{
             ("back_by_an_end.lcf", include_str!("../routing-cases/back_by_an_end.lcf")),
             ("back_by_ends.lcf", include_str!("../routing-cases/back_by_ends.lcf")),
             ("grid_of_the_body.lcf", include_str!("../routing-cases/grid_of_the_body.lcf")),
+            ("set_point.lcf", include_str!("../routing-cases/set_point.lcf")),
+            ("match_without_arms.lcf", include_str!("../routing-cases/match_without_arms.lcf")),
         ];
         let mut root = LibrarySource::new(String::new(), String::new(), Origin::Project);
         for (shown, text) in CASES {

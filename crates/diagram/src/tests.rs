@@ -1615,6 +1615,22 @@ fn the_terminals_of_a_frame_keep_their_order() {
     assert_eq!(heights, [-7200, -4800, -2400, 0]);
 }
 
+/// The outputs of a structure that its bodies do not give (`LC2103`) keep 8 from the terminals of its edge and from each
+/// other: up from the middle, then down from it once the top is passed, then on up (notation 2.2). Worked by hand, 800
+/// apart.
+#[test]
+fn the_outputs_a_structure_does_not_give_keep_8_apart() {
+    let edge = crate::place::edge_outputs;
+    // The finding of the fuzz: one terminal 400 below the middle; the second output goes 800 above it.
+    assert_eq!(edge(2, 1, &[13600], 13200, (0, 20000)), [13600, 12800]);
+    // An `until` at 13600 is no output: the outputs not given pass the register's terminal at 11200 and keep 800 apart.
+    assert_eq!(edge(3, 1, &[11200, 13600], 11200, (0, 20000)), [11200, 10400, 9600]);
+    // Exactly 800 from a terminal is free.
+    assert_eq!(edge(1, 0, &[12000], 12800, (0, 20000)), [12800]);
+    // Up to the top, 0; then down from the middle, past the terminal at 1600, to 4000; then on up.
+    assert_eq!(edge(6, 0, &[1600], 1600, (0, 4000)), [800, 0, 2400, 3200, 4000, -800]);
+}
+
 /// The same file gives the same placement, whatever the order in which names were interned.
 #[test]
 fn placement_does_not_depend_on_the_interner() {
