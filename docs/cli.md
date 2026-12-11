@@ -1165,7 +1165,12 @@ labcraft [--lib-path DIR]... [--theme light|dark] [--style FILE] [FOLDER | FILE]
   each time it is saved; when it does not exist, the window writes the defaults into it. A value unknown or out of its range leaves the values before, and the window says why; colours below the
   contrasts of visual-notation 8 are taken, and said. It is a tool to tune the notation, not a preference: nothing
   else reads the file, and every export draws with the defaults.
-- `--help` and `--version` print and exit with 0.
+- `--help` and `--version` print and exit with 0. On Windows `labcraft` is a program of the window, which opens no
+  console (#662): what it prints shows only when its output is redirected (`labcraft --version > file` in cmd) or
+  read through a pipe (`labcraft --version | Out-String` in PowerShell, whose `>` does not wait for it), and
+  `labcraft-cli --help` is the command for the console. A terminal does not wait for it either, so its exit code
+  reaches only a caller that waits for it (a pipe, a script). A wrong usage (exit 2) and a window that cannot start
+  write their message to stderr and, when stderr goes nowhere (no redirect, no pipe), show it in a message box.
 - **`LABCRAFT_FRAMES`**, set to any value, times the frames, to see 60 frames/s by hand (`docs/architecture.md`,
   11.6; `cargo xtask frames` sets it): the window paints without pause, a corner of the canvas shows the frames of
   the last 2 seconds (frames a second, the time between two frames and the CPU time of a frame, at the median, the
