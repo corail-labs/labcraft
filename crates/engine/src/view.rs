@@ -204,6 +204,11 @@ impl Published {
         self.detached.iter().any(|shown| shown.function.as_deref() == Some(function))
     }
 
+    /// Whether the function is one of a shipped library: shown read only (ide.md 4).
+    pub fn is_shipped(&self, function: &str) -> bool {
+        self.shipped.iter().any(|listed| listed.function == function)
+    }
+
     /// Whether this tab is in a window of its own.
     pub fn is_tab_detached(&self, tab: &Opened) -> bool {
         self.detached.iter().any(|shown| shown.shows(tab))

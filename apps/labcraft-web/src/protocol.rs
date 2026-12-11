@@ -126,6 +126,12 @@ pub struct Seen {
     pub workspace: String,
     /// The operator window, when it is open (ide.md 9): on the page, a floating panel, with `Run` greyed.
     pub operator: Option<SeenOperator>,
+    /// The functions of the shipped libraries that a tab asked for, read only (ide.md 4): few, so sent with each answer.
+    #[serde(default)]
+    pub shipped: Vec<Listed>,
+    /// Their types, by name and file.
+    #[serde(default)]
+    pub shipped_types: Vec<(String, String)>,
 }
 
 /// The operator window: `engine::view::Operator`, its panel at its starting values.

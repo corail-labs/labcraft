@@ -121,6 +121,11 @@ impl labcraft_engine::Clock for Real {
 
 /// [`fake_with`], on `clock`.
 fn fake_on(files: &[(&str, &str)], clock: Arc<dyn labcraft_engine::Clock>) -> Fake {
+    fake_in(files, clock, Shipped::default())
+}
+
+/// [`fake_on`], with these shipped libraries.
+fn fake_in(files: &[(&str, &str)], clock: Arc<dyn labcraft_engine::Clock>, shipped: Shipped) -> Fake {
     let memory = Arc::new(Memory::new());
     memory.put("/p/main.lcf", MAIN);
     memory.put("/p/helper.lcf", HELPER);
@@ -128,15 +133,8 @@ fn fake_on(files: &[(&str, &str)], clock: Arc<dyn labcraft_engine::Clock>) -> Fa
     for (path, text) in files {
         memory.put(path, *text);
     }
-    let config = Config {
-        root: PathBuf::from("/p"),
-        lib_paths: Vec::new(),
-        limits: Limits::default(),
-        shipped: Shipped::default(),
-        natives: Vec::new(),
-        clock,
-        process: 0,
-    };
+    let config =
+        Config { root: PathBuf::from("/p"), lib_paths: Vec::new(), limits: Limits::default(), shipped, natives: Vec::new(), clock, process: 0 };
     let mut session = Session::new(memory.clone(), config, false).unwrap();
     session.with_window();
     session.open_on(Some("main".to_owned()));
@@ -349,6 +347,74 @@ fn a_file_given_shows_its_function_in_a_tab_that_stays() {
 }
 
 const VOLTS: &str = "labcraft 1\n\ntype Volts = f64[V]\n";
+
+/// A session with one shipped library, `tool`: a function `probe` and a type `Unit`.
+fn fake_shipped() -> Fake {
+    let shipped = Shipped::new(vec![labcraft_engine::ShippedLibrary {
+        name: "tool",
+        manifest: "name = \"tool\"\n",
+        files: vec![
+            labcraft_engine::ShippedFile {
+                name: "probe.lcf",
+                bytes: b"labcraft 1\n\n/// Gives its input.\nfn probe(x: f64) -> (y: f64) {\n    y = x\n}\n",
+            },
+            labcraft_engine::ShippedFile { name: "Unit.lct", bytes: b"labcraft 1\n\ntype Unit = struct { x: f64 }\n" },
+        ],
+        simulations: Vec::new(),
+    }]);
+    fake_in(&[], Arc::new(Still), shipped)
+}
+
+/// The shipped libraries in `Project` (ide.md 4; decisions of the owner, 2026-12-11, #697): a group line after the root
+/// line, closed, a line per library inside, closed too, its functions then its types. A click opens a function read only
+/// in its tab, with the line that says why; the right click has Open and Open in a window only; a primitive opens nothing.
+#[test]
+fn the_shipped_libraries_follow_the_project_read_only() {
+    let mut harness = harness(fake_shipped());
+    let root = harness.get_by_label("p").rect();
+    let group = harness.get_by_label("Shipped libraries").rect();
+    assert!(group.top() > harness.get_by_label("helper").rect().top() && group.left() <= root.left() + 1.0, "after the root line, outside it");
+    assert!(harness.query_by_label("tool").is_none(), "closed by default");
+    harness.get_by_label("Shipped libraries").click();
+    steps(&mut harness, 2);
+    assert!(harness.query_by_label("probe").is_none(), "a library is closed by default");
+    harness.get_by_label("tool").click();
+    harness.get_by_label("core").click();
+    steps(&mut harness, 2);
+    // Its functions, then its types.
+    assert!(harness.get_by_label("probe").rect().top() < harness.get_by_label("type Unit").rect().top());
+    // A primitive gives its help only: a click opens nothing.
+    let before = harness.state().host.sent.borrow().len();
+    harness.get_by_label("abs").click();
+    steps(&mut harness, 2);
+    let shows = |sent: &[(String, Value)]| sent.iter().filter(|(id, _)| id.starts_with("view.show")).count();
+    assert_eq!(shows(&harness.state().host.sent.borrow()[before..]), 0, "a primitive opens nothing");
+    // `core`, before `tool`, is closed again: its lines would push `tool` out of the panel.
+    harness.get_by_label("core").click();
+    steps(&mut harness, 2);
+    // A function of the library opens in its tab, read only.
+    harness.get_by_label("probe").click();
+    steps(&mut harness, 6);
+    let view = harness.state().host.snapshot().view;
+    assert_eq!(view.main.function.as_deref(), Some("tool.probe"));
+    assert!(view.is_shipped("tool.probe"));
+    assert!(harness.query_by_label("A function of a shipped library: read only").is_some(), "the line that says why");
+    // Its right click: Open and Open in a window, nothing that writes.
+    let unit = harness.get_by_label("type Unit").rect().center();
+    click_with(&mut harness, unit, egui::PointerButton::Secondary, Modifiers::NONE);
+    for absent in ["Rename", "New function", "New type", "Delete"] {
+        assert!(harness.query_by_label(absent).is_none(), "no `{absent}`");
+    }
+    assert!(harness.query_by_label("Open").is_some());
+    let item = harness.get_by_label("Open in a window").rect().center();
+    click_at(&mut harness, item, Modifiers::NONE);
+    steps(&mut harness, 6);
+    let view = harness.state().host.snapshot().view;
+    let tab = Opened::Type("<labcraft>/tool/Unit.lct".to_owned());
+    assert!(view.is_tab_detached(&tab), "in a window of its own: {:?}", view.detached);
+    assert!(harness.query_by_label("A file of a shipped library: read only").is_some());
+    shot(&mut harness, "shipped");
+}
 
 /// A type opened from `Project` (#360): its tab, named after it, shows its text in the view `Text` alone; a change typed
 /// there is written to its `.lct` after the pause, as for a function (commands.md 9.1).
