@@ -2834,14 +2834,10 @@ impl Ide {
                     self.raise = Some(tab);
                     return;
                 }
-                let (show, named) = match &tab {
-                    Opened::Function(function) => ("view.show_function", json!({ "function": function })),
-                    Opened::Type(file) => ("view.show_file", json!({ "file": file })),
-                };
                 self.brought = None;
-                self.focus = Some(tab.clone());
-                self.run(CommandRef::with_params(show, named.clone()), host, view, outward);
-                self.run(CommandRef::with_params("view.detach", named), host, view, outward);
+                self.run(CommandRef::with_params(tab.show_command(), tab.params()), host, view, outward);
+                self.run(CommandRef::with_params("view.detach", tab.params()), host, view, outward);
+                self.focus = Some(tab);
             }
             panels::Asked::Window(id) => self.run(CommandRef::new(id), host, view, outward),
             panels::Asked::RunOn(on) => self.choose_bench(on),

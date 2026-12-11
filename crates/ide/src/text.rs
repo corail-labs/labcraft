@@ -306,7 +306,7 @@ impl Editing {
             adopt: false,
             unparsed: false,
             too_large: false,
-            shipped: file.starts_with(labcraft_engine::shipped::PREFIX),
+            shipped: labcraft_engine::shipped::is_shipped_file(file),
             cut: false,
             failure: None,
             recovered: None,

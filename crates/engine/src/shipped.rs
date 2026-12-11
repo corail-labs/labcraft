@@ -13,6 +13,11 @@ use crate::functions::Entry;
 /// How a shipped file is named in reports and in the paths of commands.
 pub const PREFIX: &str = "<labcraft>/";
 
+/// Whether a path, as reports and commands give it, is a file of a shipped library (`<labcraft>/visa/open.lcf`).
+pub fn is_shipped_file(path: &str) -> bool {
+    path.starts_with(PREFIX)
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct ShippedFile {
     /// Its path under the folder of its library: `close.lcf`, `sim/bench.toml`.

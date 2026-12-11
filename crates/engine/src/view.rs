@@ -344,7 +344,7 @@ impl View {
 
     /// The folder as it was checked that holds `file`: the folder open, or for `<labcraft>/…` its shipped library.
     fn loaded_of(&self, file: &str) -> Option<&Arc<Loaded>> {
-        if !file.starts_with(crate::shipped::PREFIX) {
+        if !crate::shipped::is_shipped_file(file) {
             return self.loaded.as_ref();
         }
         self.shipped.iter().find(|(_, loaded)| loaded.functions.iter().any(|function| function.shown == file)).map(|(_, loaded)| loaded)

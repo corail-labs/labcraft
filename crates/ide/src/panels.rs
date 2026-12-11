@@ -554,25 +554,31 @@ fn shipped_line(ui: &mut egui::Ui, published: &Published, callable: &Callable, f
     let is_type = callable.kind == "type";
     let name = own_name(&callable.name);
     let (icon, text) = if is_type { (Icon::File, format!("type {name}")) } else { (Icon::Diagram, name.to_owned()) };
+    // Its help, worked out only while the pointer is on it.
+    let hover = |response: egui::Response| if response.hovered() { response.on_hover_text(callable.help()) } else { response };
     let Some(file) = &callable.file else {
         // A primitive: its help, and nothing to open.
-        ui.horizontal(|ui| {
-            icon::leading(ui, icon, ui.visuals().weak_text_color());
-            ui.label(text)
-        })
-        .inner
-        .on_hover_text(callable.help());
+        hover(
+            ui.horizontal(|ui| {
+                icon::leading(ui, icon, ui.visuals().weak_text_color());
+                ui.label(text)
+            })
+            .inner,
+        );
         return None;
     };
-    let shown = if is_type { published.main.type_file.as_deref() == Some(file.as_str()) } else { focused == Some(callable.name.as_str()) };
-    let response = ui
-        .horizontal(|ui| {
+    let (tab, shown) = if is_type {
+        (Opened::Type(file.clone()), published.main.type_file.as_deref() == Some(file.as_str()))
+    } else {
+        (Opened::Function(callable.name.clone()), focused == Some(callable.name.as_str()))
+    };
+    let response = hover(
+        ui.horizontal(|ui| {
             icon::leading(ui, icon, ui.visuals().text_color());
             ui.selectable_label(shown, text)
         })
-        .inner
-        .on_hover_text(callable.help());
-    let tab = if is_type { Opened::Type(file.clone()) } else { Opened::Function(callable.name.clone()) };
+        .inner,
+    );
     let show = |preview: bool| match &tab {
         Opened::Function(function) => Asked::Show { function: function.clone(), preview },
         Opened::Type(file) => Asked::ShowFile { file: file.clone(), preview },
@@ -614,7 +620,7 @@ pub struct Callable {
 impl Callable {
     /// Of a shipped library, read only (ide.md 4): a primitive, which has no file, or a file under `<labcraft>/`.
     pub fn shipped(&self) -> bool {
-        !self.library.is_empty() && self.file.as_deref().is_none_or(|file| file.starts_with(labcraft_engine::shipped::PREFIX))
+        !self.library.is_empty() && self.file.as_deref().is_none_or(labcraft_engine::shipped::is_shipped_file)
     }
 
     /// Its help, as a line of the tree shows it on hover: its signature, then its documentation, then its file.
