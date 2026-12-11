@@ -104,7 +104,7 @@ pub struct Failure {
 
 /// What the window shows of the session: `engine::view::Published`, without the drawing and the [`Listing`]. No trace
 /// and no values: a run needs threads, which the WASM build does not have (D-22).
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Seen {
     /// The generation of the publication of the session: what the page counts as a change.
     pub generation: u64,
@@ -119,8 +119,9 @@ pub struct Seen {
     pub standard_everywhere: bool,
     /// The settings of the session (`engine::settings::Stores`), as JSON: `{ "user", "project", "given" }`.
     pub settings: String,
-    /// The view of each tab whose view is not the diagram alone: the function, its view, the second view of a split.
-    pub tabs: Vec<(String, String, Option<String>)>,
+    /// The view of each tab whose view is not the diagram alone: the function, its view, the second view of a split, and
+    /// the share of the tab given to the first view of the split (ide.md 3).
+    pub tabs: Vec<(String, String, Option<String>, f64)>,
     pub preview: Option<Opened>,
     pub workspace: String,
     /// The operator window, when it is open (ide.md 9): on the page, a floating panel, with `Run` greyed.

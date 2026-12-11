@@ -1765,7 +1765,7 @@ pub(super) fn catalog() -> Vec<Command> {
             "view.set_view",
             "Set View",
             "Show a function with a view, and a second one beside it",
-            "Shows the function in its tab with that view, and with `split` the second view beside it: `text` with `diagram`, `block` or `panel`, or `panel` with `diagram`. The tab of a type, named by its `file`, has `text` alone: another view is `params.invalid`. `panel` shows the front panel, alone or with `diagram` or `text`; another pair is `params.invalid`.",
+            "Shows the function in its tab with that view, and with `split` the second view beside it: `text` with `diagram`, `block` or `panel`, or `panel` with `diagram`. The tab of a type, named by its `file`, has `text` alone: another view is `params.invalid`. `panel` shows the front panel, alone or with `diagram` or `text`; another pair is `params.invalid`. `divider` places the line between the two views, as a drag of it does. Returns `{ \"before\" }`: the `view`, `split` and `divider` the tab had.",
             object(
                 &[
                     ("function", string("The function, or `file`.")),
@@ -1774,6 +1774,10 @@ pub(super) fn catalog() -> Vec<Command> {
                     (
                         "split",
                         json!({ "type": ["string", "null"], "description": "The second view, beside the first; `null` for none.", "enum": ["diagram", "text", "block", "panel", null], "default": null }),
+                    ),
+                    (
+                        "divider",
+                        json!({ "type": "number", "description": "With `split`: the share of the tab given to the first view, above 0 and below 1; `0.5` for the halves. Without it, the same split keeps its line and another one starts at the halves." }),
                     ),
                 ],
                 &["view"],

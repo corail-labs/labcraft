@@ -541,6 +541,76 @@ fn toggle_panel_diagram_in(theme: &str) {
     assert!(!toolbar_on(&harness, PANEL_SPLIT) && toolbar_on(&harness, TEXT_SPLIT));
 }
 
+const DIVIDER: &str = "Divider of the split";
+
+/// ide.md 3 and #627: the line between the two views of a split is dragged to give one more room than the other, each
+/// view keeps at least 160 pixels, a double-click gives back the halves, and the place is view state of the tab, kept
+/// with its split: the tab that leaves it comes back at the halves. The window measures the views by the line and by the
+/// canvas, the second view of `Text | Diagram`; the expected widths come from those rules, not from a run of the window.
+#[test]
+fn the_divider_of_a_split_moves_keeps_160_pixels_to_each_view_and_goes_back_to_the_halves() {
+    let mut harness = harness(fake());
+    steps(&mut harness, 4);
+    harness.get_by_label(TEXT_SPLIT).click();
+    steps(&mut harness, 4);
+    let line = |harness: &Harness<'_, State>| element_rect(harness, DIVIDER);
+    let diagram = |harness: &Harness<'_, State>| element_rect(harness, "Diagram of main").width();
+    let divider = |harness: &Harness<'_, State>| harness.state().host.snapshot().view.tabs.get("main").map(|tab| tab.divider);
+    let sent_divider = |harness: &Harness<'_, State>| {
+        let sent = harness.state().host.sent.borrow().clone();
+        sent.iter().rev().find(|(id, _)| id == "view.set_view").map(|(_, params)| params.clone())
+    };
+    let near = |found: f32, want: f32, what: &str| assert!((found - want).abs() <= 1.0, "{what}: {found}, not {want}");
+    // The split starts at the halves.
+    assert_eq!(divider(&harness), Some(0.5));
+    let halves = diagram(&harness);
+    let at_halves = line(&harness).center();
+    shot(&mut harness, "divider-halves");
+    // A drag 100 pixels to the right: the text gains them, the diagram loses them, and the session is told.
+    drag(&mut harness, at_halves, at_halves + egui::vec2(100.0, 0.0), None);
+    near(diagram(&harness), halves - 100.0, "the diagram after a drag of 100");
+    shot(&mut harness, "divider-moved");
+    let moved = divider(&harness).unwrap_or_default();
+    assert!(moved > 0.5, "{moved}");
+    assert_eq!(
+        sent_divider(&harness),
+        Some(json!({ "function": "main", "view": "text", "split": "diagram", "divider": moved })),
+        "the window asks the session for the place shown"
+    );
+    // Pushed against either side, each view keeps 160 pixels: the diagram 160 on the right; the text 160 on the left,
+    // so the diagram the rest of the two halves.
+    let from = line(&harness).center();
+    drag(&mut harness, from, egui::pos2(1275.0, from.y), None);
+    near(diagram(&harness), 160.0, "the diagram against the right");
+    shot(&mut harness, "divider-least");
+    let right = divider(&harness).unwrap_or_default();
+    let from = line(&harness).center();
+    drag(&mut harness, from, egui::pos2(5.0, from.y), None);
+    near(diagram(&harness), 2.0 * halves - 160.0, "the diagram with the text against the left");
+    let left = divider(&harness).unwrap_or_default();
+    assert!((left + right - 1.0).abs() <= 1e-4, "the two least places mirror each other: {left} and {right}");
+    // A double-click: the halves again.
+    let at = line(&harness).center();
+    let button = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+    harness.input_mut().events.extend([egui::Event::PointerMoved(at), button(true), button(false), button(true), button(false)]);
+    steps(&mut harness, 6);
+    assert_eq!(sent_divider(&harness), Some(json!({ "function": "main", "view": "text", "split": "diagram", "divider": 0.5 })));
+    assert_eq!(divider(&harness), Some(0.5));
+    near(diagram(&harness), halves, "the diagram after a double-click");
+    // Kept with its split: moved, then the panel beside the diagram, then the text again: the halves each time.
+    let from = line(&harness).center();
+    drag(&mut harness, from, from + egui::vec2(100.0, 0.0), None);
+    assert!(divider(&harness).is_some_and(|divider| divider > 0.5));
+    harness.get_by_label(PANEL_SPLIT).click();
+    steps(&mut harness, 4);
+    assert_eq!(divider(&harness), Some(0.5), "another split starts at the halves");
+    near(diagram(&harness), halves, "the diagram beside the panel");
+    harness.get_by_label(TEXT_SPLIT).click();
+    steps(&mut harness, 4);
+    assert_eq!(divider(&harness), Some(0.5), "the split shown again starts at the halves");
+    near(diagram(&harness), halves, "the diagram beside the text again");
+}
+
 #[test]
 fn a_panel_closed_comes_back_from_view() {
     let mut harness = harness(fake());
