@@ -1765,7 +1765,7 @@ pub(super) fn catalog() -> Vec<Command> {
             "view.set_view",
             "Set View",
             "Show a function with a view, and a second one beside it",
-            "Shows the function in its tab with that view, and with `split` the second view beside it: `text` with `diagram` or with `block`; the tab of a type, named by its `file`, has `text` alone. `panel` is `command.not_enabled` until M3; another pair is `params.invalid`.",
+            "Shows the function in its tab with that view, and with `split` the second view beside it: `text` with `diagram`, `block` or `panel`, or `panel` with `diagram`. The tab of a type, named by its `file`, has `text` alone: another view is `params.invalid`. `panel` shows the front panel, alone or with `diagram` or `text`; another pair is `params.invalid`.",
             object(
                 &[
                     ("function", string("The function, or `file`.")),
@@ -1773,7 +1773,7 @@ pub(super) fn catalog() -> Vec<Command> {
                     ("view", json!({ "type": "string", "description": "The view.", "enum": ["diagram", "text", "block", "panel"] })),
                     (
                         "split",
-                        json!({ "type": ["string", "null"], "description": "The second view, beside the first; `null` for none.", "enum": ["diagram", "text", "block", null], "default": null }),
+                        json!({ "type": ["string", "null"], "description": "The second view, beside the first; `null` for none.", "enum": ["diagram", "text", "block", "panel", null], "default": null }),
                     ),
                 ],
                 &["view"],
