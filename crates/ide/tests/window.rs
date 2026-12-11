@@ -421,6 +421,7 @@ fn the_shipped_libraries_follow_the_project_read_only() {
     let tab = Opened::Type("<labcraft>/tool/Unit.lct".to_owned());
     assert!(view.is_tab_detached(&tab), "in a window of its own: {:?}", view.detached);
     assert!(harness.query_by_label("A file of a shipped library: read only").is_some());
+    assert!(harness.query_all_by_label("tool.Unit").count() >= 1, "its tab named by its library");
     shot(&mut harness, "shipped");
 }
 
