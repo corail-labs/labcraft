@@ -689,7 +689,7 @@ fn catalog() -> Vec<Command> {
             description: "Draws it in the viewer, as its file gives it, and returns its entry of `diagrams` in `labcraft-diagram/1`.",
             params: object(
                 &[
-                    ("function", string("A function of the open folder.")),
+                    ("function", string("A function of the open folder, or of a shipped library (`scpi.query_f64`), shown read only.")),
                     (
                         "preview",
                         json!({ "type": "boolean", "description": "Open its tab as a preview, which the next preview replaces.", "default": false }),
@@ -711,10 +711,15 @@ fn catalog() -> Vec<Command> {
             id: "view.show_file",
             label: "Show File",
             summary: "Show a function or a type of the open folder in its tab",
-            description: "Shows the function or the type of a file of the open folder in its tab: a function as `view.show_function` shows it, a type in the view `text` alone. Returns, for a function, its entry of `diagrams` in `labcraft-diagram/1`; for a type, `{ \"type\", \"file\" }`.",
+            description: "Shows the function or the type of a file of the open folder, or of a shipped library read only, in its tab: a function as `view.show_function` shows it, a type in the view `text` alone. Returns, for a function, its entry of `diagrams` in `labcraft-diagram/1`; for a type, `{ \"type\", \"file\" }`.",
             params: object(
                 &[
-                    ("file", string("A `.lcf` or a `.lct` of the open folder, from its root, its folders joined by `/`.")),
+                    (
+                        "file",
+                        string(
+                            "A `.lcf` or a `.lct` of the open folder, from its root, its folders joined by `/`; or of a shipped library (`<labcraft>/visa/Address.lct`), shown read only.",
+                        ),
+                    ),
                     (
                         "preview",
                         json!({ "type": "boolean", "description": "Open its tab as a preview, which the next preview replaces.", "default": false }),
@@ -755,7 +760,7 @@ fn catalog() -> Vec<Command> {
             description: "The tab shown of a structure, a construction folded or not, a node in standard view or not, the iteration chosen of a loop, by the key of each node; returns the drawing's entry of `diagrams`.",
             params: object(
                 &[
-                    ("function", string("A function of the open folder.")),
+                    ("function", string("A function of the open folder, or of a shipped library shown in a window.")),
                     ("state", json!({ "type": "object", "description": "`arms`, `unfolded`, `standard`, `iterations`, each optional." })),
                 ],
                 &["function", "state"],

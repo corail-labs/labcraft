@@ -30,6 +30,8 @@ const MAX_ARRAYS: usize = 16;
 pub(crate) struct Entry {
     library: String,
     pub(crate) name: String,
+    /// Its file as reports show it (`<labcraft>/visa/open.lcf` for a shipped one); none for a primitive.
+    file: Option<String>,
     kind: &'static str,
     signature: String,
     always: bool,
@@ -457,20 +459,21 @@ fn qualify(ty: &mut TypeExpr, library: &[labcraft_types::Name], own: &dyn Fn(lab
     }
 }
 
-/// The entries of the files of one library, named `library.name`, its own types qualified.
-fn entries_of(library: &str, files: &[&File], names: &mut Interner, manifest: Option<&Manifest>) -> Vec<Entry> {
+/// The entries of the files of one library, named `library.name`, its own types qualified; each file with its name in
+/// reports.
+fn entries_of(library: &str, files: &[(&File, &str)], names: &mut Interner, manifest: Option<&Manifest>) -> Vec<Entry> {
     let segments: Vec<labcraft_types::Name> =
         if library.is_empty() { Vec::new() } else { library.split('.').map(|segment| names.intern(segment)).collect() };
     let own_types: Vec<labcraft_types::Name> = files
         .iter()
-        .filter_map(|file| match &file.decl {
+        .filter_map(|(file, _)| match &file.decl {
             Decl::Type(ty) => Some(ty.name),
             _ => None,
         })
         .collect();
     let own = |name: labcraft_types::Name| own_types.contains(&name);
     let mut entries = Vec::new();
-    for file in files {
+    for (file, shown) in files {
         let mut decl = file.decl.clone();
         let (name, kind, doc) = match &mut decl {
             Decl::Function(function) => {
@@ -500,7 +503,8 @@ fn entries_of(library: &str, files: &[&File], names: &mut Interner, manifest: Op
         };
         let always = kind == "function" && manifest.is_some_and(|manifest| manifest.always.contains(&short));
         let categories = if kind == "function" { manifest.map(|manifest| manifest.categories.clone()).unwrap_or_default() } else { Vec::new() };
-        entries.push(Entry { library: library.to_owned(), name: full, kind, signature, always, categories, doc, typed });
+        let file = Some((*shown).to_owned());
+        entries.push(Entry { library: library.to_owned(), name: full, file, kind, signature, always, categories, doc, typed });
     }
     entries.sort_by(|a, b| a.name.cmp(&b.name));
     entries
@@ -513,7 +517,8 @@ pub(crate) fn shipped_entries(shipped: &Shipped) -> Vec<Entry> {
     let (mut names, libraries) = shipped.read_libraries();
     let mut entries = Vec::new();
     for (library, read) in libraries {
-        let files: Vec<&File> = read.iter().filter_map(|file| file.file()).collect();
+        let shown: Vec<String> = library.files.iter().map(|file| library.shown_file(file.name)).collect();
+        let files: Vec<(&File, &str)> = read.iter().zip(&shown).filter_map(|(file, shown)| Some((file.file()?, shown.as_str()))).collect();
         let manifest = Manifest::parse(library.manifest).ok();
         entries.extend(entries_of(library.name, &files, &mut names, manifest.as_ref()));
     }
@@ -534,7 +539,8 @@ fn project_entries(session: &mut Session) -> Result<(Vec<Entry>, Vec<PrimitiveLi
             if !library.checked {
                 continue;
             }
-            let files: Vec<&File> = checked.files.iter().filter(|file| file.library as usize == index).map(|file| &file.file).collect();
+            let files: Vec<(&File, &str)> =
+                checked.files.iter().filter(|file| file.library as usize == index).map(|file| (&file.file, file.shown.as_str())).collect();
             entries.extend(entries_of(&library.name, &files, &mut names, None));
         }
     }
@@ -549,6 +555,7 @@ pub fn list(session: &mut Session, params: &Params) -> Result<Value, CommandErro
     let primitives = PRIMITIVES.iter().map(|primitive| Entry {
         library: primitive.library.as_str().to_owned(),
         name: format!("{}.{}", primitive.library.as_str(), primitive.name),
+        file: None,
         kind: "function",
         signature: primitive_signature(primitive),
         always: primitive.always(),
@@ -574,6 +581,9 @@ pub fn list(session: &mut Session, params: &Params) -> Result<Value, CommandErro
             let doc = if docs { entry.doc.join("\n") } else { entry.doc.first().cloned().unwrap_or_default() };
             let mut written = json!({ "name": entry.name, "library": entry.library, "kind": entry.kind, "signature": entry.signature });
             if let Some(object) = written.as_object_mut() {
+                if let Some(file) = &entry.file {
+                    object.insert("file".to_owned(), json!(file));
+                }
                 if let Ok(Value::Object(typed)) = serde_json::to_value(&entry.typed) {
                     object.extend(typed);
                 }

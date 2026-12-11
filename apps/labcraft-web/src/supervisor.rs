@@ -548,6 +548,9 @@ impl Supervisor {
             folder: seen.folder.clone(),
             functions,
             types: self.listing.types.iter().map(|(name, file)| view::ListedType { name: name.clone(), file: file.clone() }).collect(),
+            // The worker does not send the shipped functions opened yet: the page opens none (#697).
+            shipped: Vec::new(),
+            shipped_types: Vec::new(),
             report: self.report.clone(),
             checks: self.counts.checks,
             errors: self.listing.errors,

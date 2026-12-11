@@ -118,6 +118,39 @@ pub fn load(ws: &dyn Workspace, shipped: &Shipped, folder: &Path, lib_paths: &[P
     Loaded { report, counts, checked, names, functions, type_files, root: Some(root.shown), hashes }
 }
 
+/// A shipped library as the window shows it, read only (ide.md 4): its functions and its types, from `checked`, a check
+/// for a run of a root that uses it, which holds the files of every library it uses. `folder`: the folder of the library
+/// in reports (`<labcraft>/scpi`), whose files alone are its own, not those of a sub-library (`<labcraft>/visa/sim/…`); a
+/// function is named from `<labcraft>/` by the path of its file (`scpi.query_f64`), the blocks of the primitives left out,
+/// as [`load`] leaves them out.
+pub fn shipped_loaded(mut checked: Checked, names: Interner, folder: &str, limits: &Limits) -> Loaded {
+    // The library is a dependency of the root that uses it: what reading and declaring it says is there, and what its
+    // bodies say apart.
+    let mut report = Report::for_limits(limits);
+    report.merge(std::mem::replace(&mut checked.report, Report::for_limits(limits)));
+    for dependency in std::mem::take(&mut checked.dependencies) {
+        report.merge(dependency.report);
+    }
+    report.merge(std::mem::replace(&mut checked.bodies, Report::for_limits(limits)));
+    report.finish();
+    let ours =
+        |shown: &str| shown.rsplit_once('/').is_some_and(|(parent, _)| parent == folder) && !checked.block_files.iter().any(|block| block == shown);
+    let mut functions: Vec<Function> = checked
+        .files
+        .iter()
+        .filter(|file| ours(&file.shown))
+        .filter_map(|file| {
+            let path = file.shown.strip_prefix(crate::shipped::PREFIX)?.strip_suffix(".lcf")?;
+            let relative = PathBuf::from(format!("{path}.svg"));
+            Some(Function { name: path.replace('/', "."), shown: file.shown.clone(), source: file.shown.clone(), relative })
+        })
+        .collect();
+    functions.sort_by(|a, b| a.name.cmp(&b.name));
+    let type_files = checked.files.iter().filter(|file| ours(&file.shown) && file.shown.ends_with(".lct")).map(|file| file.shown.clone()).collect();
+    let counts = checked.counts;
+    Loaded { report, counts, checked: Some(checked), names, functions, type_files, root: None, hashes: Vec::new() }
+}
+
 /// Every `.lcf` file under the folder, read or not, named from the folder by its path: `dmm_driver/measure.lcf` is
 /// `dmm_driver.measure`. A file whose name is not that of its function gets `LC2023`, which keeps it from being drawn.
 fn functions_of(root: &Path, walked: &walk::Walked) -> Vec<Function> {
