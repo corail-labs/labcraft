@@ -18,8 +18,8 @@
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::sync::Arc;
 use std::sync::mpsc::Receiver;
+use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
 use craft_dialogs::{Answer, Dialogs, FileDialog};
@@ -42,6 +42,13 @@ use serde_json::{Map, Value, json};
 
 /// Exit code of wrong usage, as for `labcraft-cli` (`docs/cli.md`, section 1).
 const WRONG_USAGE: u8 = 2;
+
+/// Exit code of a bug that closed the window: that of a Rust program that panics (`docs/cli.md`, section 8).
+const PANICKED: u8 = 101;
+
+/// The panic that stopped the program (#701): the first of the main thread, where the window turns. Those of the other
+/// threads, which the session and the agents catch, never reach it.
+static WINDOW_PANIC: OnceLock<String> = OnceLock::new();
 
 /// At most this many recent projects on the start page *(proposed)* (ide.md 10).
 const MAX_RECENT: usize = 12;
@@ -99,8 +106,26 @@ impl Prefs {
 
 #[cfg(test)]
 mod tests {
-    use super::{Prefs, keyed};
+    use super::{PANICKED, Prefs, bug_said, ended, keyed};
     use serde_json::{Map, json};
+    use std::process::ExitCode;
+
+    /// #701: the box of a bug that stopped the program says what the panic said and where to report it, the issues of
+    /// the repository.
+    #[test]
+    fn a_bug_says_what_it_was_and_where_to_report_it() {
+        let said = bug_said("panicked at apps/labcraft/src/main.rs:12:5:\nhalf drawn");
+        assert!(said.contains("panicked at apps/labcraft/src/main.rs:12:5:\nhalf drawn"), "{said}");
+        assert!(said.contains("https://github.com/corail-labs/labcraft/issues"), "{said}");
+    }
+
+    /// #701 and #662: a panic that stopped the program, stderr piped as in a test, a script or the CI, exits with 101
+    /// and opens no box: one would wait here for a click that never comes.
+    #[test]
+    fn a_bug_with_stderr_piped_exits_101_without_a_box() {
+        assert_eq!(ended(Err(Box::new("half drawn"))), ExitCode::from(PANICKED));
+        assert_eq!(PANICKED, 101);
+    }
 
     /// craft-settings keeps the keys of the viewer of M0v in the file: read once, then never again, and never over the
     /// settings that the window kept.
@@ -130,8 +155,18 @@ fn theme_name(theme: labcraft_diagram::Theme) -> &'static str {
 }
 
 fn main() -> ExitCode {
-    // A bug caught in the session says where it happened (`LC0099`, commands.md 3); a bug of the window is printed.
+    // A bug caught in the session is the `internal` error of its command (commands.md 3); a bug of the window, or one
+    // before it opens, is printed, and said in a box when stderr goes nowhere ([`ended`]).
     labcraft_cli::fmt::keep_panics_and_print_them();
+    keep_the_panic_of_the_window();
+    // A bug of the window comes back here once its loop has ended (winit resumes the panic of its callback): the box
+    // opens here rather than in the hook, where the loop of a dying window would turn under it (cli.md 8, #701).
+    ended(std::panic::catch_unwind(open))
+}
+
+/// Opens what the command line asks for (cli.md 8): its usage, its version, a project in its window or in the window
+/// that already shows it.
+fn open() -> ExitCode {
     let asked = match args::parse(std::env::args_os().skip(1)) {
         Ok(asked) => asked,
         Err(message) => return wrong_usage(&message),
@@ -212,6 +247,33 @@ fn stderr_goes_nowhere() -> bool {
     }
     #[cfg(not(windows))]
     false
+}
+
+/// How the program ended (cli.md 8): with the code of [`open`], or stopped by a bug, which the hook has printed and
+/// which a box says too when stderr goes nowhere.
+fn ended(opened: std::thread::Result<ExitCode>) -> ExitCode {
+    opened.unwrap_or_else(|_| {
+        tell(&bug_said(WINDOW_PANIC.get().map_or("a panic", String::as_str)));
+        ExitCode::from(PANICKED)
+    })
+}
+
+/// Keeps in [`WINDOW_PANIC`] what the first panic of the main thread said, its message and where it happened; the
+/// hook that was there still runs.
+fn keep_the_panic_of_the_window() {
+    let before = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        if std::thread::current().name() == Some("main") {
+            let _ = WINDOW_PANIC.set(info.to_string());
+        }
+        before(info);
+    }));
+}
+
+/// What the box says of a bug that stopped the program (cli.md 8): what the panic said, its message and where it
+/// happened, and where to report it.
+fn bug_said(panic: &str) -> String {
+    format!("labcraft: LabCraft stopped on a bug.\n{panic}\n\nPlease report it at {}/issues\n", labcraft_ide::catalog::REPOSITORY)
 }
 
 /// A wrong usage (cli.md 8): the message and the usage on stderr, and on Windows in a message box too, exit 2.

@@ -1170,7 +1170,10 @@ labcraft [--lib-path DIR]... [--theme light|dark] [--style FILE] [FOLDER | FILE]
   read through a pipe (`labcraft --version | Out-String` in PowerShell, whose `>` does not wait for it), and
   `labcraft-cli --help` is the command for the console. A terminal does not wait for it either, so its exit code
   reaches only a caller that waits for it (a pipe, a script). A wrong usage (exit 2) and a window that cannot start
-  write their message to stderr and, when stderr goes nowhere (no redirect, no pipe), show it in a message box.
+  write their message to stderr and, when stderr goes nowhere (no redirect, no pipe), show it in a message box. A
+  bug that stops the program (a panic of the window, or one before it opens; one caught in the session is the
+  `internal` error of its command, `docs/commands.md`, section 3) does the same with what the panic said, its message and where it happened,
+  and where to report it, the issues of the repository; it exits with 101, that of a Rust program that panics.
 - **`LABCRAFT_FRAMES`**, set to any value, times the frames, to see 60 frames/s by hand (`docs/architecture.md`,
   11.6; `cargo xtask frames` sets it): the window paints without pause, a corner of the canvas shows the frames of
   the last 2 seconds (frames a second, the time between two frames and the CPU time of a frame, at the median, the
