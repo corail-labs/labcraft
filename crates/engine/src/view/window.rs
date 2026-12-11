@@ -280,10 +280,10 @@ pub(super) fn named(view: &View, params: &Params) -> Result<Opened, CommandError
 
 /// The tab of a file of the folder open: the function it gives, or its type.
 fn tab_of_file(view: &View, file: &str) -> Result<Opened, CommandError> {
-    if let Some(listed) = view.now.functions.iter().find(|listed| listed.file == file) {
+    if let Some(listed) = view.now.functions.iter().chain(&view.now.shipped).find(|listed| listed.file == file) {
         return Ok(Opened::Function(listed.function.clone()));
     }
-    if view.now.types.iter().any(|listed| listed.file == file) {
+    if view.now.types.iter().chain(&view.now.shipped_types).any(|listed| listed.file == file) {
         return Ok(Opened::Type(file.to_owned()));
     }
     let files: Vec<&str> = view
@@ -305,7 +305,7 @@ fn is_open(view: &View, tab: &Opened) -> bool {
 /// The file of a function that a tab shows: when two files give its name (`a.b.lcf` and `a/b.lcf`), the first that is
 /// drawable, as `view.show_function` chooses it.
 pub fn file_of_tab<'a>(published: &'a Published, function: &str) -> Option<&'a str> {
-    file_for(&published.functions, function)
+    file_for(&published.functions, function).or_else(|| file_for(&published.shipped, function))
 }
 
 /// The file that a tab shows: that of its function, as [`file_of_tab`] gives it, or that of its type.
@@ -488,7 +488,7 @@ pub fn detach(session: &mut Session, params: &Params) -> Result<Value, CommandEr
         match &tab {
             Opened::Function(name) => Window {
                 shown: super::Shown { function: Some(name.clone()), ..super::Shown::default() },
-                file: file_for(&view.now.functions, name).map(str::to_owned),
+                file: super::file_named(view, name).map(str::to_owned),
                 ..Window::default()
             },
             Opened::Type(file) => Window { shown: super::Shown { type_file: Some(file.clone()), ..super::Shown::default() }, ..Window::default() },
@@ -520,6 +520,10 @@ pub fn operator_window(session: &mut Session, params: &Params) -> Result<Value, 
             })?,
         };
     known(view, &function)?;
+    // A window of the run: never of a shipped function, which no run starts at.
+    if !view.now.functions.iter().any(|listed| listed.function == function) {
+        return Err(CommandError::of("params.invalid", "function", format!("`{function}` is a function of a shipped library: no run starts there")));
+    }
     match &mut view.now.operator {
         // Open already: it comes to the front.
         Some(operator) if operator.function == function => {

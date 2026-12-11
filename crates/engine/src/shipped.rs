@@ -100,7 +100,7 @@ impl Shipped {
     /// A shipped library as `check` reads it.
     pub fn source(&self, name: &str) -> Option<LibrarySource> {
         let (library, read) = self.libraries.iter().zip(&self.read_all().files).find(|(library, _)| library.name == name)?;
-        let shown = format!("{PREFIX}{}", library.folder());
+        let shown = library.shown();
         let files = library
             .files
             .iter()
@@ -120,6 +120,13 @@ impl Shipped {
         self.libraries.iter().find(|library| library.folder() == folder).map(|library| library.manifest)
     }
 
+    /// The library whose folder holds this file, by its name in reports, its sub-libraries apart: `<labcraft>/visa/open.lcf`
+    /// is of `visa`, `<labcraft>/visa/sim/open.lcf` of `visa.sim`.
+    pub fn library_of_file(&self, shown: &str) -> Option<&ShippedLibrary> {
+        let (folder, _) = shown.strip_prefix(PREFIX)?.rsplit_once('/')?;
+        self.libraries.iter().find(|library| library.folder() == folder)
+    }
+
     /// A file by its name in reports, `<labcraft>/visa/sim/bench.toml`: a program or a simulation file.
     pub fn file(&self, shown: &str) -> Option<&'static [u8]> {
         let path = shown.strip_prefix(PREFIX)?;
@@ -135,6 +142,16 @@ impl ShippedLibrary {
     /// Its folder under `<labcraft>/`: its name, with `/` between the segments of a sub-library (`visa/sim` for `visa.sim`).
     pub fn folder(&self) -> String {
         self.name.replace('.', "/")
+    }
+
+    /// Its folder as reports show it: `<labcraft>/visa/sim`.
+    pub fn shown(&self) -> String {
+        format!("{PREFIX}{}", self.folder())
+    }
+
+    /// A file of it as reports show it: `<labcraft>/visa/open.lcf`.
+    pub fn shown_file(&self, name: &str) -> String {
+        format!("{}/{name}", self.shown())
     }
 }
 

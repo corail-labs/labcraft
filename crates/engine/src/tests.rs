@@ -616,6 +616,7 @@ fn functions_list_gives_primitives_then_the_project_as_signatures() {
             "name": "double",
             "library": "",
             "kind": "function",
+            "file": "double.lcf",
             "signature": "fn double(x: f64) -> (y: f64)",
             "inputs": [{ "name": "x", "type": "f64", "fit": { "number": "f64" }, "required": true }],
             "outputs": [{ "name": "y", "type": "f64", "fit": { "number": "f64" } }],
@@ -831,6 +832,106 @@ fn functions_block_finds_a_shipped_library_that_the_folder_does_not_use_yet() {
         .flat_map(|group| &group.shapes)
         .any(|shape| matches!(shape, labcraft_diagram::Shape::Text { runs, .. } if runs.iter().any(|run| run.text == "tool")));
     assert!(band, "the band of its library");
+}
+
+/// A session on [`project`] with one shipped library, `tool`, that the folder does not use: `f`, whose body calls
+/// `g` and `tool.sub.h` of its sub-library, `g`, an `extern`, and the type `Unit` (#697).
+fn session_with_tool() -> Session {
+    const F: &[u8] = b"labcraft 1\n\nuse tool.sub\n\nfn f(x: f64) -> (y: f64) {\n    z = g(x)\n    y = tool.sub.h(z)\n}\n";
+    const H: &[u8] = b"labcraft 1\n\nfn h(x: f64) -> (y: f64) {\n    y = x\n}\n";
+    const G: &[u8] = b"labcraft 1\n\nextern rust(crate: \"tool\", function: \"g\")\nfn g(x: f64) -> (y: f64)\n";
+    let shipped = Shipped::new(vec![
+        crate::ShippedLibrary {
+            name: "tool",
+            manifest: "name = \"tool\"\n",
+            files: vec![
+                crate::ShippedFile { name: "f.lcf", bytes: F },
+                crate::ShippedFile { name: "g.lcf", bytes: G },
+                crate::ShippedFile { name: "Unit.lct", bytes: b"labcraft 1\n\ntype Unit = struct { x: f64 }\n" },
+            ],
+            simulations: Vec::new(),
+        },
+        crate::ShippedLibrary {
+            name: "tool.sub",
+            manifest: "name = \"tool.sub\"\n",
+            files: vec![crate::ShippedFile { name: "h.lcf", bytes: H }],
+            simulations: Vec::new(),
+        },
+    ]);
+    let config = Config {
+        root: PathBuf::from("/p"),
+        lib_paths: Vec::new(),
+        limits: Limits::default(),
+        shipped,
+        natives: Vec::new(),
+        clock: Arc::new(Later),
+        process: 0,
+    };
+    Session::new(Arc::new(project()), config, false).unwrap()
+}
+
+/// #697: each entry of `functions.list` gives its file as reports show it, `<labcraft>/…` for a shipped library, and a
+/// primitive none (commands.md 6.1).
+#[test]
+fn functions_list_gives_the_file_of_each_entry() {
+    let mut session = session_with_tool();
+    let listed = ok(&mut session, "functions.list", json!({}));
+    let file_of = |name: &str| {
+        let entries = listed["entries"].as_array().unwrap();
+        entries.iter().find(|entry| entry["name"] == name).map(|entry| entry["file"].clone()).unwrap_or_else(|| unreachable_error(name, &listed))
+    };
+    assert_eq!(file_of("tool.f"), json!("<labcraft>/tool/f.lcf"));
+    assert_eq!(file_of("tool.Unit"), json!("<labcraft>/tool/Unit.lct"));
+    assert_eq!(file_of("double"), json!("double.lcf"));
+    assert_eq!(file_of("Verdict"), json!("Verdict.lct"));
+    assert_eq!(file_of("core.add"), Value::Null, "a primitive has no file");
+}
+
+/// #697: a function or a type of a shipped library that the folder does not use opens in its tab, the function drawn from
+/// its file, read only: a command that edits it is refused, and it stays when the folder is read again.
+#[test]
+fn a_function_of_a_shipped_library_opens_in_its_tab_read_only() {
+    let mut session = session_with_tool();
+    ok(&mut session, "view.open", json!({ "folder": "." }));
+    assert!(session.view().shipped.is_empty(), "no shipped library is checked before one is asked for");
+    let entry = ok(&mut session, "view.show_function", json!({ "function": "tool.f" }));
+    assert_eq!(
+        (entry["function"].as_str(), entry["file"].as_str(), entry["drawn"].as_bool()),
+        (Some("tool.f"), Some("<labcraft>/tool/f.lcf"), Some(true))
+    );
+    let view = session.view();
+    assert_eq!(view.main.function.as_deref(), Some("tool.f"));
+    assert!(view.main.drawing.is_some() && !view.main.kept);
+    assert!(view.opened.contains(&tab("tool.f")));
+    let shipped: Vec<(&str, &str)> = view.shipped.iter().map(|listed| (listed.function.as_str(), listed.file.as_str())).collect();
+    // Its own files, not those of its sub-library, which it uses.
+    assert_eq!(shipped, [("tool.f", "<labcraft>/tool/f.lcf"), ("tool.g", "<labcraft>/tool/g.lcf")]);
+    assert!(view.shipped[1].external, "`g` is an extern");
+    assert_eq!(view.shipped_types.iter().map(|listed| listed.file.as_str()).collect::<Vec<_>>(), ["<labcraft>/tool/Unit.lct"]);
+    // The same by its file, and its type in its tab.
+    let entry = ok(&mut session, "view.show_file", json!({ "file": "<labcraft>/tool/g.lcf" }));
+    assert_eq!(entry["function"], "tool.g");
+    let typed = ok(&mut session, "view.show_file", json!({ "file": "<labcraft>/tool/Unit.lct" }));
+    assert_eq!(typed, json!({ "type": "tool.Unit", "file": "<labcraft>/tool/Unit.lct" }));
+    // Its sub-library, once, when asked for.
+    let entry = ok(&mut session, "view.show_function", json!({ "function": "tool.sub.h" }));
+    assert_eq!((entry["file"].as_str(), entry["drawn"].as_bool()), (Some("<labcraft>/tool/sub/h.lcf"), Some(true)));
+    let shipped: Vec<String> = session.view().shipped.iter().map(|listed| listed.function.clone()).collect();
+    assert_eq!(shipped, ["tool.f", "tool.g", "tool.sub.h"]);
+    // Read only: a shipped library is never written (commands.md 9.2).
+    let refused = error(&mut session, "node.add", json!({ "file": "<labcraft>/tool/f.lcf", "call": "core.add" }));
+    assert_eq!(refused.code, "path.outside_project");
+    // No run starts at it: no operator window.
+    assert_eq!(error(&mut session, "view.operator_window", json!({ "function": "tool.f" })).code, "params.invalid");
+    // A file of the folder written: its tabs stay.
+    ok(&mut session, "file.write", json!({ "path": "double.lcf", "text": DOUBLE_BROKEN }));
+    ok(&mut session, "view.show_function", json!({ "function": "tool.f" }));
+    let view = session.view();
+    assert!(view.opened.contains(&tab("tool.f")) && view.opened.contains(&crate::view::Opened::Type("<labcraft>/tool/Unit.lct".to_owned())));
+    assert!(view.main.drawing.is_some() && !view.main.kept);
+    // A name that is no function of the folder nor of a shipped library is still unknown.
+    assert_eq!(error(&mut session, "view.show_function", json!({ "function": "tool.h" })).code, "params.invalid");
+    assert_eq!(error(&mut session, "view.show_file", json!({ "file": "<labcraft>/tool/h.lcf" })).code, "params.invalid");
 }
 
 /// The inputs and outputs of each entry, as commands.md 6.1 writes them. Each expected value is read by hand from the

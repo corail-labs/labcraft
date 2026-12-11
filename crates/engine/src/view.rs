@@ -10,7 +10,7 @@
 //! the session; the app watches them and calls [`Session::files_changed`], and a command of the session that writes
 //! marks the view stale, so that the next `view.*` command reads the folder again (decisions of the owner, 2026-11-11).
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -143,6 +143,11 @@ pub struct Published {
     pub functions: Vec<Listed>,
     /// The types of the folder, each with its file (`Step.lct`), as the tree of the window lists them (ide.md 4).
     pub types: Vec<ListedType>,
+    /// The functions of the shipped libraries that a tab or a window asked for, each library whole, read only (ide.md 4):
+    /// named by their library (`scpi.query_f64`), each file as reports show it (`<labcraft>/scpi/query_f64.lcf`).
+    pub shipped: Vec<Listed>,
+    /// Their types, the same way (`<labcraft>/visa/Address.lct`).
+    pub shipped_types: Vec<ListedType>,
     /// The report of the check of the folder, with the diagnostics of the drawings shown (`LC7005`) and of reading their
     /// traces; a new one with each check and each drawing.
     pub report: Option<Arc<Report>>,
@@ -265,6 +270,9 @@ pub struct View {
     /// The folder open, without links, and how it is shown.
     folder: Option<(PathBuf, String)>,
     loaded: Option<Arc<Loaded>>,
+    /// Each shipped library that a tab or a window asked for, by its name, checked once for the session: its files never
+    /// change.
+    shipped: BTreeMap<String, Arc<Loaded>>,
     /// The report of the check of the folder, as `load` published it: what the window shows when no window adds to it.
     checked: Option<Arc<Report>>,
     views: HashMap<String, ViewOf>,
@@ -322,6 +330,19 @@ impl View {
 
     pub fn published(&self) -> &Arc<Published> {
         &self.snapshot
+    }
+
+    /// The functions of the folder, then those of the shipped libraries asked for (ide.md 4).
+    fn all_listed(&self) -> impl Iterator<Item = &Listed> {
+        self.now.functions.iter().chain(&self.now.shipped)
+    }
+
+    /// The folder as it was checked that holds `file`: the folder open, or for `<labcraft>/…` its shipped library.
+    fn loaded_of(&self, file: &str) -> Option<&Arc<Loaded>> {
+        if !file.starts_with(crate::shipped::PREFIX) {
+            return self.loaded.as_ref();
+        }
+        self.shipped.iter().find(|(_, loaded)| loaded.functions.iter().any(|function| function.shown == file)).map(|(_, loaded)| loaded)
     }
 
     /// The file of the function that this window shows: two files can give one name.
@@ -574,6 +595,9 @@ pub fn open(session: &mut Session, params: &Params) -> Result<Value, CommandErro
 pub fn show_function(session: &mut Session, params: &Params) -> Result<Value, CommandError> {
     let name = params.text("function")?;
     read_again_if_stale(session);
+    if let Some((library, _)) = name.rsplit_once('.') {
+        open_shipped(session, library);
+    }
     let view = &mut session.view;
     known(view, name)?;
     Ok(show_a_function(view, name, params.bool("preview")))
@@ -593,15 +617,19 @@ fn show_a_function(view: &mut View, name: &str, preview: bool) -> Value {
 /// function; a tab in a window of its own stays there. Returns what it shows: for a function, its entry of `diagrams` in
 /// `labcraft-diagram/1`; for a type, `{ "type", "file" }`.
 pub fn show_file(session: &mut Session, params: &Params) -> Result<Value, CommandError> {
-    params.text("file")?;
+    let file = params.text("file")?;
     read_again_if_stale(session);
+    if let Some(library) = session.config.shipped.library_of_file(file) {
+        let library = library.name;
+        open_shipped(session, library);
+    }
     let view = &mut session.view;
     let tab = window::named(view, params)?;
     let preview = params.bool("preview");
     match &tab {
         Opened::Function(name) => Ok(show_a_function(view, name, preview)),
         Opened::Type(file) => {
-            let name = view.now.types.iter().find(|listed| listed.file == *file).map(|listed| listed.name.clone());
+            let name = view.now.types.iter().chain(&view.now.shipped_types).find(|listed| listed.file == *file).map(|listed| listed.name.clone());
             let answer = json!({ "type": name, "file": file });
             if view.detached_at_tab(&tab).is_none() {
                 window::place_tab(view, &tab, preview);
@@ -689,6 +717,12 @@ pub fn function_block(session: &mut Session, params: &Params) -> Result<Value, C
 /// where a call of a library that the folder does not use yet is drawn, as `node.add` would write it with its `use`. None
 /// when the check holds no such library.
 fn using(session: &Session, library: &str) -> Option<(labcraft_check::Checked, labcraft_types::Interner)> {
+    using_for(session, library, false)
+}
+
+/// [`using`], with a check for a run when `for_run`: then the files of every library it uses are in `files`, each
+/// resolved and typed as a file of the folder is, which is what draws one.
+fn using_for(session: &Session, library: &str, for_run: bool) -> Option<(labcraft_check::Checked, labcraft_types::Interner)> {
     use labcraft_check::{Content, LibrarySource, Origin, SourceFile};
     let text = format!("labcraft 1\n\nuse {library}\n\nfn ghost() -> () {{}}\n");
     let mut root = LibrarySource::new(String::new(), String::new(), Origin::Project);
@@ -705,9 +739,35 @@ fn using(session: &Session, library: &str) -> Option<(labcraft_check::Checked, l
         hashes: None,
     };
     let mut names = session.config.shipped.names();
-    let work = || labcraft_check::check(root, &host, &mut names, &session.config.limits);
+    let work = || {
+        if for_run {
+            labcraft_check::check_for_run(root, &host, &mut names, &session.config.limits)
+        } else {
+            labcraft_check::check(root, &host, &mut names, &session.config.limits)
+        }
+    };
     let checked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).ok()?;
     checked.libraries.iter().any(|declared| declared.name == library).then_some((checked, names))
+}
+
+/// Checks the shipped library `library` once for the session, when it is one, and lists its functions and its types with
+/// those of the other shipped libraries asked for (ide.md 4): what shows one of them in a tab, read only. A name that is
+/// no shipped library, or a library that does not check, lists nothing.
+fn open_shipped(session: &mut Session, library: &str) {
+    if session.view.shipped.contains_key(library) {
+        return;
+    }
+    let Some(folder) = session.config.shipped.find(library).map(crate::shipped::ShippedLibrary::shown) else { return };
+    let Some((checked, names)) = using_for(session, library, true) else { return };
+    let loaded = drawings::shipped_loaded(checked, names, &folder, &session.config.limits);
+    let view = &mut session.view;
+    view.now.shipped.extend(listed(&loaded));
+    // A type named by its library, as `functions.list` names it (`visa.Address`).
+    view.now
+        .shipped_types
+        .extend(listed_types(&loaded).into_iter().map(|listed| ListedType { name: format!("{library}.{}", listed.name), ..listed }));
+    view.shipped.insert(library.to_owned(), Arc::new(loaded));
+    view.publish();
 }
 
 /// [`labcraft_diagram::call_block`] in `checked.files[file]`, as JSON, or with `whole` false its drawing alone
@@ -1113,8 +1173,9 @@ pub fn files_changed(session: &mut Session) {
     let view = &mut session.view;
     // A function whose file went away is no longer shown; what was kept of a file gone goes too.
     let exists = |name: &String, functions: &[Listed]| functions.iter().any(|listed| listed.function == *name);
-    let functions = view.now.functions.clone();
-    let types: BTreeSet<String> = view.now.types.iter().map(|listed| listed.file.clone()).collect();
+    // The shipped functions and types stay: their files never change.
+    let functions: Vec<Listed> = view.all_listed().cloned().collect();
+    let types: BTreeSet<String> = view.now.types.iter().chain(&view.now.shipped_types).map(|listed| listed.file.clone()).collect();
     let still = |tab: &Opened| match tab {
         Opened::Function(name) => exists(name, &functions),
         Opened::Type(file) => types.contains(file),
@@ -1247,9 +1308,14 @@ pub(crate) fn file_for<'a>(functions: &'a [Listed], name: &str) -> Option<&'a st
     matching().find(|listed| listed.drawable).or_else(|| matching().next()).map(|listed| listed.file.as_str())
 }
 
+/// The file that shows the function of this name, as [`file_for`] gives it: of the folder, else of a shipped library.
+pub(crate) fn file_named<'a>(view: &'a View, name: &str) -> Option<&'a str> {
+    file_for(&view.now.functions, name).or_else(|| file_for(&view.now.shipped, name))
+}
+
 /// Shows the function of this name in the window of the project.
 fn choose(view: &mut View, name: &str) {
-    let file = file_for(&view.now.functions, name).map(str::to_owned);
+    let file = file_named(view, name).map(str::to_owned);
     let main = &mut view.main;
     // A trace opened by hand is that of one function.
     if main.shown.function.as_deref() != Some(name) {
@@ -1285,14 +1351,19 @@ fn choose_tab(view: &mut View, tab: &Opened) {
 }
 
 fn known(view: &View, name: &str) -> Result<(), CommandError> {
-    if view.now.functions.iter().any(|listed| listed.function == name) {
+    if view.all_listed().any(|listed| listed.function == name) {
         return Ok(());
     }
     if view.folder.is_none() {
         return Err(CommandError::of("params.invalid", "function", format!("unknown function `{name}`: no folder is open, `view.open` opens one")));
     }
     let names: Vec<&str> = view.now.functions.iter().map(|listed| listed.function.as_str()).take(10).collect();
-    Err(CommandError::of("params.invalid", "function", format!("unknown function `{name}`: not a function of the folder open")).expecting(&names))
+    Err(CommandError::of(
+        "params.invalid",
+        "function",
+        format!("unknown function `{name}`: not a function of the folder open nor of a shipped library"),
+    )
+    .expecting(&names))
 }
 
 /// The file of the function of this name that the viewer shows for it: the one of its window, when one shows it.
@@ -1302,13 +1373,13 @@ fn file_of(view: &View, name: &str) -> String {
     {
         return file.to_owned();
     }
-    file_for(&view.now.functions, name).unwrap_or_default().to_owned()
+    file_named(view, name).unwrap_or_default().to_owned()
 }
 
 /// The picture of a function in its view state, whether it is drawn, its entry of `diagrams` in `labcraft-diagram/1`,
 /// and what drawing it added to the report of the check (`LC7005`, in this view state).
 fn render(view: &View, name: &str, file: &str) -> Option<(Arc<Drawing>, bool, Value, Report)> {
-    render_in(view, view.loaded.as_deref()?, name, file)
+    render_in(view, view.loaded_of(file)?, name, file)
 }
 
 /// [`render`] over a folder as it was checked: the current one, or the one a file last drew in.
@@ -1462,7 +1533,8 @@ fn draw_in(view: &mut View, window: &mut Window, glide: bool) -> Value {
     };
     window.shown.drawn = drawn;
     let shown = if drawn {
-        view.last.insert(file.clone(), Last { drawing: picture.clone(), program: view.loaded.clone(), appearance: view.appearance.clone() });
+        view.last
+            .insert(file.clone(), Last { drawing: picture.clone(), program: view.loaded_of(&file).cloned(), appearance: view.appearance.clone() });
         window.shown.kept = false;
         picture
     } else if let Some(last) = view.last.get(&file) {
@@ -1531,7 +1603,7 @@ fn with_panel_of(kept: &Arc<Drawing>, now: &Drawing) -> Option<Arc<Drawing>> {
 /// The names of the elements of the panel of the file, as the check of the folder reads it; none while the folder is not
 /// checked or does not hold the file.
 fn panel_names<'a>(view: &'a View, file: &str) -> Option<std::collections::HashSet<&'a str>> {
-    let loaded = view.loaded.as_deref()?;
+    let loaded = view.loaded_of(file)?;
     let checked = loaded.checked.as_ref()?;
     let index = *drawings::files_of(loaded.checked.as_ref()).get(file)?;
     let items = checked.files.get(index)?.file.panel.as_ref().map(|section| section.items.as_slice()).unwrap_or_default();
