@@ -241,12 +241,12 @@ fn files(memory: &Memory) -> HashMap<PathBuf, u128> {
 
 /// What the window shows, but the drawing and the listing.
 fn seen(view: &Published, operator_sent: &mut Option<u64>) -> Seen {
-    let mut tabs: Vec<(String, String, Option<String>)> = view
+    let mut tabs: Vec<(String, String, Option<String>, f64)> = view
         .tabs
         .iter()
-        .map(|(function, tab)| (function.clone(), tab.view.as_str().to_owned(), tab.split.map(|split| split.as_str().to_owned())))
+        .map(|(function, tab)| (function.clone(), tab.view.as_str().to_owned(), tab.split.map(|split| split.as_str().to_owned()), tab.divider))
         .collect();
-    tabs.sort();
+    tabs.sort_by(|one, other| one.0.cmp(&other.0));
     Seen {
         generation: view.generation,
         checks: view.checks,
@@ -412,7 +412,7 @@ mod tests {
         assert!(host.handle(open(folder())).result.is_ok());
         let view = host.handle(command("view.set_view", json!({ "function": "double", "view": "text", "split": "diagram" })));
         assert!(view.result.is_ok(), "{:?}", view.result);
-        assert_eq!(view.seen.tabs, [("double".to_owned(), "text".to_owned(), Some("diagram".to_owned()))]);
+        assert_eq!(view.seen.tabs, [("double".to_owned(), "text".to_owned(), Some("diagram".to_owned()), 0.5)]);
         let text = DOUBLE.replace("core.add(x, x)", "core.multiply(x, 2.0)");
         let written = host.handle(command("file.write", json!({ "path": "double.lcf", "text": text })));
         assert!(written.result.is_ok(), "{:?}", written.result);

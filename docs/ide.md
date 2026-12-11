@@ -232,7 +232,10 @@ The **views** of a tab are the parts of its file, each its own way:
 **Split** shows two views of one function side by side, each with its own scroll: `Text` and `Diagram`, `Text` and
 `Block`, and from 0.6.0 `Panel` and `Diagram` or `Panel` and `Text`. A change in one is in the other as soon as the text reads (commands.md 9.1). `Text` with `Block` is how a
 developer writes an icon or an outline in M1: the block redraws at real size and enlarged while they type, with the
-warnings of `check` under the text.
+warnings of `check` under the text. The line between the two views is dragged to give one more room than the other, and
+a double-click on it gives back the halves (#627); each view keeps at least 160 pixels of width *(proposed)*, and a tab
+too narrow for both gives each half. Where it stands is view state of the tab (`view.set_view` with `divider`), kept
+with its split: a tab that leaves its split, for one view or another split, comes back to it at halves.
 
 **The view `Block`** (decisions of the owner, 2026-11-20) shows the block of the function as a call to it from another
 library draws it, each input unwired and a variadic parameter with one value: enlarged, at the largest whole zoom up to 8

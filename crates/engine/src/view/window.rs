@@ -179,11 +179,23 @@ pub fn views_of(opened: &Opened) -> &'static [ViewKind] {
 }
 
 /// How a tab shows its function: a view, and a second one beside it (ide.md 3).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Tab {
     pub view: ViewKind,
     pub split: Option<ViewKind>,
+    /// The share of the tab given to the first view of the split, above 0 and below 1 (`view.set_view` with `divider`);
+    /// [`HALVES`] without a split.
+    pub divider: f64,
 }
+
+impl Default for Tab {
+    fn default() -> Self {
+        Tab { view: ViewKind::Diagram, split: None, divider: HALVES }
+    }
+}
+
+/// Where the line of a split stands until it is moved, and where a double-click on it puts it back (ide.md 3).
+pub const HALVES: f64 = 0.5;
 
 /// The selection of a window, in the function it shows, named as the editing commands name what they edit
 /// (commands.md 9.2).
@@ -318,7 +330,7 @@ impl Default for WorkspaceId {
 pub const WORKSPACES: &[(&str, Option<&str>)] = &[("edit", None), ("panel", None), ("debug", Some("M5")), ("build", Some("M6"))];
 
 /// How a tab opened in the workspace `panel` shows its function: its panel, beside its diagram (ide.md 6).
-pub const PANEL_TAB: Tab = Tab { view: ViewKind::Panel, split: Some(ViewKind::Diagram) };
+pub const PANEL_TAB: Tab = Tab { view: ViewKind::Panel, split: Some(ViewKind::Diagram), divider: HALVES };
 
 /// The tabs of the window of the project lost the one at `at`, which it showed: the next tab is shown, else the one
 /// before it, else none.
@@ -580,6 +592,16 @@ pub fn set_view(session: &mut Session, params: &Params) -> Result<Value, Command
         );
         return Err(CommandError::of("params.invalid", "split", message));
     }
+    // Where the line of the split stands (ide.md 3): a share of the tab, so only with a split.
+    let divider = params.get("divider").and_then(Value::as_f64);
+    if let Some(divider) = divider {
+        if second.is_none() {
+            return Err(CommandError::of("params.invalid", "divider", "`divider` places the line of a split: give `split` too"));
+        }
+        if !(divider > 0.0 && divider < 1.0) {
+            return Err(CommandError::of("params.invalid", "divider", format!("`divider` is above 0 and below 1 ({divider} given)")));
+        }
+    }
     read_again_if_stale(session);
     let view = &mut session.view;
     let named = named(view, params)?;
@@ -595,10 +617,14 @@ pub fn set_view(session: &mut Session, params: &Params) -> Result<Value, Command
         return Err(CommandError::of("params.invalid", part, format!("`{}` has no view `{}`", named.name(), other.as_str())).expecting(&names));
     }
     let Opened::Function(name) = &named else {
-        return Ok(json!({ "before": { "view": "text", "split": null } }));
+        return Ok(json!({ "before": { "view": "text", "split": null, "divider": null } }));
     };
     let name = name.as_str();
-    let tab = Tab { view: first, split: second };
+    // The same split asked again keeps its line; another split, or one view, starts at the halves.
+    let old = tab_of(&view.now, name);
+    let kept = if (old.view, old.split) == (first, second) { old.divider } else { HALVES };
+    let divider = if second.is_some() { divider.unwrap_or(kept) } else { HALVES };
+    let tab = Tab { view: first, split: second, divider };
     // `tabs` holds only the tabs whose view is not the diagram alone.
     // The drawing holds the block alone and the panel only for a tab that shows them: drawn again when the tab comes to one.
     let extras = |view: &View| [ViewKind::Block, ViewKind::Panel].map(|kind| view.shows(name, kind));
@@ -611,7 +637,9 @@ pub fn set_view(session: &mut Session, params: &Params) -> Result<Value, Command
     } else if before != tab {
         view.publish();
     }
-    Ok(json!({ "before": { "view": before.view.as_str(), "split": before.split.map(ViewKind::as_str) } }))
+    Ok(
+        json!({ "before": { "view": before.view.as_str(), "split": before.split.map(ViewKind::as_str), "divider": before.split.map(|_| before.divider) } }),
+    )
 }
 
 /// `view.set_workspace`: `edit`, or `panel`, in which a tab opens on the panel of its function (ide.md 6).
@@ -702,9 +730,9 @@ pub fn get_state(session: &Session) -> Value {
         Opened::Function(function) => {
             let tab = tab_of(now, function);
             let file = file_of_tab(now, function);
-            json!({ "kind": "function", "function": function, "file": file, "view": tab.view.as_str(), "split": tab.split.map(ViewKind::as_str) })
+            json!({ "kind": "function", "function": function, "file": file, "view": tab.view.as_str(), "split": tab.split.map(ViewKind::as_str), "divider": tab.split.map(|_| tab.divider) })
         }
-        Opened::Type(file) => json!({ "kind": "type", "function": null, "file": file, "view": "text", "split": null }),
+        Opened::Type(file) => json!({ "kind": "type", "function": null, "file": file, "view": "text", "split": null, "divider": null }),
     };
     let selected = |list: &[String]| list.iter().take(MAX_SELECTED).cloned().collect::<Vec<_>>();
     // A wire by its name, or with its arm (commands.md 9.2).

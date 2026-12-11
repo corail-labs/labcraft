@@ -1757,7 +1757,7 @@ fn the_commands_of_the_window_keep_the_tabs_their_views_and_the_selection() {
     let state = ok(&mut session, "view.get_state", json!({}));
     assert_eq!(
         state,
-        json!({ "workspace": "edit", "windows": [{ "tabs": [{ "kind": "function", "function": "b", "file": "b.lcf", "view": "diagram", "split": null }],
+        json!({ "workspace": "edit", "windows": [{ "tabs": [{ "kind": "function", "function": "b", "file": "b.lcf", "view": "diagram", "split": null, "divider": null }],
                 "shown": 0, "selection": { "nodes": [], "wires": [], "terminals": [], "elements": [] }, "zoom": null }], "operator": null, "gesture": null, "truncated": false })
     );
     // A preview takes the place of the preview before it; shown without `preview`, it stays.
@@ -1771,22 +1771,38 @@ fn the_commands_of_the_window_keep_the_tabs_their_views_and_the_selection() {
     // The view of a tab, and its split: `text` beside `diagram`, `block` or `panel`, or `panel` beside `diagram` (commands.md 9).
     assert_eq!(
         ok(&mut session, "view.set_view", json!({ "function": "c", "view": "text", "split": "diagram" })),
-        json!({ "before": { "view": "diagram", "split": null } })
+        json!({ "before": { "view": "diagram", "split": null, "divider": null } })
     );
     // `panel` beside `text`, and the diagram beside the panel: both are accepted now that M3 shipped (0.6.0).
     assert_eq!(
         ok(&mut session, "view.set_view", json!({ "function": "c", "view": "text", "split": "panel" })),
-        json!({ "before": { "view": "text", "split": "diagram" } })
+        json!({ "before": { "view": "text", "split": "diagram", "divider": 0.5 } })
     );
     assert_eq!(
         ok(&mut session, "view.set_view", json!({ "function": "c", "view": "diagram", "split": "panel" })),
-        json!({ "before": { "view": "text", "split": "panel" } })
+        json!({ "before": { "view": "text", "split": "panel", "divider": 0.5 } })
     );
     // Back to `text` beside `diagram`, as the rest of this test expects.
     assert_eq!(
         ok(&mut session, "view.set_view", json!({ "function": "c", "view": "text", "split": "diagram" })),
-        json!({ "before": { "view": "diagram", "split": "panel" } })
+        json!({ "before": { "view": "diagram", "split": "panel", "divider": 0.5 } })
     );
+    // Where the line of the split stands (ide.md 3, #627): the halves until it is moved; the same split asked again keeps
+    // it, another split or one view starts at the halves again.
+    let set = |session: &mut Session, params: Value| ok(session, "view.set_view", params)["before"]["divider"].clone();
+    assert_eq!(set(&mut session, json!({ "function": "c", "view": "text", "split": "diagram", "divider": 0.25 })), json!(0.5));
+    assert_eq!(set(&mut session, json!({ "function": "c", "view": "text", "split": "diagram" })), json!(0.25));
+    assert_eq!(set(&mut session, json!({ "function": "c", "view": "text", "split": "block" })), json!(0.25));
+    assert_eq!(set(&mut session, json!({ "function": "c", "view": "text", "split": "diagram" })), json!(0.5));
+    assert_eq!(set(&mut session, json!({ "function": "c", "view": "text", "split": "diagram", "divider": 0.75 })), json!(0.5));
+    assert_eq!(set(&mut session, json!({ "function": "c", "view": "text" })), json!(0.75));
+    assert_eq!(set(&mut session, json!({ "function": "c", "view": "text", "split": "diagram" })), json!(null));
+    for divider in [json!(0), json!(1), json!(-0.5), json!(1.5)] {
+        let refused = error(&mut session, "view.set_view", json!({ "function": "c", "view": "text", "split": "diagram", "divider": divider }));
+        assert_eq!((refused.code, refused.parameter.as_deref()), ("params.invalid", Some("divider")), "{divider}");
+    }
+    let alone = error(&mut session, "view.set_view", json!({ "function": "c", "view": "text", "divider": 0.5 }));
+    assert_eq!((alone.code, alone.parameter.as_deref()), ("params.invalid", Some("divider")));
     for (view, split, code) in [
         ("diagram", "block", "params.invalid"),
         ("text", "text", "params.invalid"),
@@ -1803,6 +1819,7 @@ fn the_commands_of_the_window_keep_the_tabs_their_views_and_the_selection() {
     let state = ok(&mut session, "view.get_state", json!({}));
     let window = &state["windows"][0];
     assert_eq!((&window["shown"], &window["tabs"][2]["view"], &window["tabs"][2]["split"]), (&json!(2), &json!("text"), &json!("diagram")));
+    assert_eq!((&window["tabs"][2]["divider"], &window["tabs"][0]["divider"]), (&json!(0.5), &json!(null)));
     assert_eq!((&window["selection"]["nodes"], &window["zoom"]), (&json!(["y"]), &json!(1.5)));
     assert_eq!(error(&mut session, "view.select", json!({ "function": "c", "wires": [1] })).code, "params.invalid");
     // Closing the tab shown shows the next one, else the one before; its view and its selection go with it.
@@ -1997,7 +2014,7 @@ fn a_tab_detaches_into_a_window_of_its_own_and_docks_back() {
     assert_eq!((&state["windows"][0]["zoom"], state["windows"].as_array().map(Vec::len)), (&json!(0.5), Some(2)));
     assert_eq!(
         state["windows"][1],
-        json!({ "tabs": [{ "kind": "function", "function": "double", "file": "double.lcf", "view": "diagram", "split": null }], "shown": 0,
+        json!({ "tabs": [{ "kind": "function", "function": "double", "file": "double.lcf", "view": "diagram", "split": null, "divider": null }], "shown": 0,
                 "selection": { "nodes": ["y"], "wires": [], "terminals": [], "elements": [] }, "zoom": 2.0 })
     );
     // Detached again, it stays; a function without a tab, or unknown, is refused.
@@ -2055,7 +2072,10 @@ fn a_type_opens_in_a_tab_of_its_own_named_by_its_file() {
     assert_eq!((view.main.function.as_deref(), view.main.type_file.as_deref()), (None, Some("Volts.lct")));
     assert!(view.main.drawing.is_none());
     let state = ok(&mut session, "view.get_state", json!({}));
-    assert_eq!(state["windows"][0]["tabs"][1], json!({ "kind": "type", "function": null, "file": "Volts.lct", "view": "text", "split": null }));
+    assert_eq!(
+        state["windows"][0]["tabs"][1],
+        json!({ "kind": "type", "function": null, "file": "Volts.lct", "view": "text", "split": null, "divider": null })
+    );
     assert_eq!(state["windows"][0]["shown"], 1);
     // Its one view is `text`.
     let refused = error(&mut session, "view.set_view", json!({ "file": "Volts.lct", "view": "diagram" }));
@@ -2240,7 +2260,7 @@ fn the_view_panel_gets_the_elements_and_the_workspace_panel_opens_on_it() {
     assert_eq!(panel(&session), None);
     assert_eq!(
         ok(&mut session, "view.set_view", json!({ "function": "a", "view": "panel", "split": "diagram" })),
-        json!({ "before": { "view": "diagram", "split": null } })
+        json!({ "before": { "view": "diagram", "split": null, "divider": null } })
     );
     let elements = panel(&session).unwrap_or_default();
     // `y` at its entry; `limit` free, at the top of the column, at the size of a numeric (spec 11.5).

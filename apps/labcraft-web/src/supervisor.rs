@@ -519,8 +519,8 @@ impl Supervisor {
         let tabs = seen
             .tabs
             .iter()
-            .filter_map(|(function, first, split)| {
-                let tab = Tab { view: ViewKind::parse(first)?, split: split.as_deref().and_then(ViewKind::parse) };
+            .filter_map(|(function, first, split, divider)| {
+                let tab = Tab { view: ViewKind::parse(first)?, split: split.as_deref().and_then(ViewKind::parse), divider: *divider };
                 Some((function.clone(), tab))
             })
             .collect();

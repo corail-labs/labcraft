@@ -75,6 +75,7 @@ mod pill;
 mod running;
 pub mod service;
 mod settings_dialog;
+mod split;
 pub mod text;
 mod types;
 mod values;
@@ -448,6 +449,10 @@ pub struct Ide {
     /// The function whose canvas had the keyboard, and the widget of that canvas: the keys of the canvas act on it while
     /// egui still gives it the focus (notation 2.6).
     canvas_focus: Option<(String, egui::Id)>,
+    /// The line of a split that the window moved and the session has not published yet (ide.md 3): the function, the
+    /// tab as the window shows it, and, once the drag ended, the place the session had then. The window never waits for
+    /// the session (architecture 12.7): it shows this until the session publishes another place, or another split.
+    divider_held: Option<(String, Tab, Option<f64>)>,
     /// The function whose view `Panel` had the keyboard, and the widget of its ground: Delete, F2 and Ctrl+A act on it.
     panel_focus: Option<(String, egui::Id)>,
     /// The function whose view `Panel`, rather than its diagram, was used last: the `Palette` lists the kinds of the
@@ -608,6 +613,7 @@ impl Ide {
             failures: Vec::new(),
             canvas_rect: None,
             canvas_focus: None,
+            divider_held: None,
             panel_focus: None,
             panel_last: None,
             panel_edits: Vec::new(),
@@ -2370,6 +2376,23 @@ impl Ide {
             }
         });
         bar
+    }
+
+    /// The split of `function` as the window shows it: the line the user moves, or moved and the session has not
+    /// published yet, else the `tab` the session published (ide.md 3).
+    fn divider_shown(&mut self, function: &str, tab: Tab) -> Tab {
+        let Some((held_function, held, sent)) = &self.divider_held else { return tab };
+        if held_function != function {
+            return tab;
+        }
+        // The tab shows another split, or the session has the place asked, or another one since (an agent's, say): the
+        // session's tab again.
+        let published = sent.is_some_and(|before| (held.divider - tab.divider).abs() < 1e-9 || (before - tab.divider).abs() > 1e-9);
+        if (held.view, held.split) != (tab.view, tab.split) || published {
+            self.divider_held = None;
+            return tab;
+        }
+        *held
     }
 
     /// Whether the window can run `function` now, or why not.
@@ -4825,15 +4848,41 @@ impl Content<'_> {
             drawn.split_seen = Some(placed);
         }
         match tab {
-            Tab { view: first, split: Some(second) } => {
-                ui.columns(2, |columns| {
-                    if let [left, right] = columns {
-                        self.one_view(left, function, first, file.as_deref(), theme);
-                        self.one_view(right, function, second, file.as_deref(), theme);
+            Tab { view: first, split: Some(second), .. } => {
+                let shown = self.ide.divider_shown(function, tab);
+                let rect = ui.available_rect_before_wrap();
+                let [left, grip, right] = split::places(rect, shown.divider);
+                for (place, kind) in [(left, first), (right, second)] {
+                    ui.scope_builder(egui::UiBuilder::new().max_rect(place), |ui| {
+                        ui.set_clip_rect(place.intersect(ui.clip_rect()));
+                        self.one_view(ui, function, kind, file.as_deref(), theme);
+                    });
+                }
+                let moved = split::line(ui, egui::Id::unique(("split-divider", function, detached)), rect, grip);
+                ui.advance_cursor_after_rect(rect);
+                let moved_to = |divider| (function.to_owned(), Tab { divider, ..shown });
+                // The place the session has now: a publication of another one is its answer, or a newer word.
+                let published = tab.divider;
+                match moved {
+                    // A drag that ended without its release here (the tab left, the pointer lost): the session's place.
+                    split::Moved::Nothing => {
+                        if self.ide.divider_held.as_ref().is_some_and(|(held, _, sent)| held == function && sent.is_none()) {
+                            self.ide.divider_held = None;
+                        }
                     }
-                });
+                    split::Moved::Dragging(divider) => {
+                        let (function, tab) = moved_to(divider);
+                        self.ide.divider_held = Some((function, tab, None));
+                    }
+                    split::Moved::To(divider) => {
+                        let params = json!({ "function": function, "view": first.as_str(), "split": second.as_str(), "divider": divider });
+                        self.asked.push(panels::Asked::Command("view.set_view".to_owned(), params));
+                        let (function, tab) = moved_to(divider);
+                        self.ide.divider_held = Some((function, tab, Some(published)));
+                    }
+                }
             }
-            Tab { view: kind, split: None } => self.one_view(ui, function, kind, file.as_deref(), theme),
+            Tab { view: kind, split: None, .. } => self.one_view(ui, function, kind, file.as_deref(), theme),
         }
     }
 
