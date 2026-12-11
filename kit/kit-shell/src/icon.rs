@@ -23,6 +23,8 @@ pub enum Icon {
     Block,
     /// Two columns: the text beside the diagram.
     Split,
+    /// Two columns, a knob in the left one: the panel beside the diagram.
+    PanelSplit,
     /// A front panel: a window with a knob and a gauge.
     Panel,
     /// Four corners: fit the diagram to the view.
@@ -157,13 +159,15 @@ pub fn leading(ui: &mut egui::Ui, icon: Icon, colour: Color32) {
     }
 }
 
-/// The SVG files of Lucide that the icons are (ISC, `assets/icons/lucide/`, `ATTRIBUTION.md`), by their name.
+/// The SVG files of Lucide that the icons are, and one drawn after them (ISC, `assets/icons/lucide/`, `ATTRIBUTION.md`), by
+/// their name.
 const LUCIDE: &[(&str, &[u8])] = &[
     ("activity", include_bytes!("../../../assets/icons/lucide/activity.svg")),
     ("app-window", include_bytes!("../../../assets/icons/lucide/app-window.svg")),
     ("circle-dot", include_bytes!("../../../assets/icons/lucide/circle-dot.svg")),
     ("clock", include_bytes!("../../../assets/icons/lucide/clock.svg")),
     ("columns-2", include_bytes!("../../../assets/icons/lucide/columns-2.svg")),
+    ("columns-2-knob", include_bytes!("../../../assets/icons/lucide/columns-2-knob.svg")),
     ("eye", include_bytes!("../../../assets/icons/lucide/eye.svg")),
     ("file-code", include_bytes!("../../../assets/icons/lucide/file-code.svg")),
     ("folder", include_bytes!("../../../assets/icons/lucide/folder.svg")),
@@ -200,6 +204,7 @@ impl Icon {
             Icon::Text => "text",
             Icon::Block => "square-function",
             Icon::Split => "columns-2",
+            Icon::PanelSplit => "columns-2-knob",
             Icon::Panel => "gauge",
             Icon::Fit => "scan",
             Icon::Detach => "square-arrow-out-up-right",

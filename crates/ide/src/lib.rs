@@ -4616,9 +4616,11 @@ impl Content<'_> {
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing.x = 2.0;
                     let text_split = split && (tab.view == ViewKind::Text || tab.split == Some(ViewKind::Text));
+                    let panel_split = tab.view == ViewKind::Panel && tab.split == Some(ViewKind::Diagram);
                     for shown in self.ide.kinds.views(file_of_tab(view, function).unwrap_or(".lcf")) {
-                        // Each view the tab shows is lit; a split with `Text` is the toggle of the split.
-                        let lit = !text_split && (tab.view == shown.id || tab.split == Some(shown.id));
+                        // Each view the tab shows is lit; a split with `Text`, or the panel beside the diagram, is the toggle
+                        // of its split.
+                        let lit = !text_split && !panel_split && (tab.view == shown.id || tab.split == Some(shown.id));
                         if icon::toggle(ui, shown.icon, lit, true, shown.hover).clicked() {
                             let params = json!({ "function": function, "view": shown.id.as_str() });
                             asked = Some(panels::Asked::Command("view.set_view".to_owned(), params));
@@ -4629,6 +4631,15 @@ impl Content<'_> {
                             json!({ "function": function, "view": "diagram" })
                         } else {
                             json!({ "function": function, "view": "text", "split": "diagram" })
+                        };
+                        asked = Some(panels::Asked::Command("view.set_view".to_owned(), params));
+                    }
+                    // The panel beside the diagram (#626).
+                    if icon::toggle(ui, Icon::PanelSplit, panel_split, true, "Panel | Diagram: the panel beside the diagram").clicked() {
+                        let params = if panel_split {
+                            json!({ "function": function, "view": "diagram" })
+                        } else {
+                            json!({ "function": function, "view": "panel", "split": "diagram" })
                         };
                         asked = Some(panels::Asked::Command("view.set_view".to_owned(), params));
                     }

@@ -353,7 +353,11 @@ owner, 2026-12-07, #611).
 The view of each tab, and its split, are view state (spec 11): kept for the user, never in the file.
 
 **The toolbar of a tab**, one thin line above its views: the views first, as a group of icons of which one is on (a
-mode, the name of each on hover); then, apart, the run of the function: `Run` (F5), which runs it with `run.start` and
+mode, the name of each on hover), and in that group two toggles of a split, `Text | Diagram` and `Panel | Diagram`
+(#626), the second the icon of the first with a knob in its left half. The first is lit while the tab shows the text
+beside another view, the second while it shows the panel beside the diagram, and the icons of the views are then unlit;
+a click shows the split (`view.set_view` with `view: text` or `view: panel`, and `split: diagram`), a click on it lit
+goes back to the diagram alone; then, apart, the run of the function: `Run` (F5), which runs it with `run.start` and
 follows the run to its end, and `Abort` (Shift+F5), `run.abort`; one run at a time, as the session has (commands.md 4).
 `Run` gives no arguments yet: it is greyed for a function with an input that has no default, its hover naming the
 input (`LC8103`, cli.md 6.6), and for a function declared `extern`, which has no body to run (`LC8113`, cli.md 6.6). The `Run` panel says the run going, how it ended and its outputs. `Record values`, a toggle kept in the settings of the
