@@ -186,15 +186,16 @@ impl Canvas {
         let entry = dragged.catalog.entries.get(dragged.entry)?;
         let group = wire_under.filter(|_| into)?;
         let wire = drawing.groups.get(group)?.wire.as_ref()?;
-        let rank = nearest_reader(wire, unit)?;
-        if let Some(name) = wire.arm_sources.get(rank).cloned().flatten() {
+        let rank = nearest_reader(wire, unit);
+        if let Some(name) = rank.and_then(|rank| wire.arm_sources.get(rank).cloned().flatten()) {
             return Some(WireUnder { group, name, source: true });
         }
         let wanted = Wanted::of_wire(drawing, group)?;
         if !dragged.catalog.goes_into(entry, &wanted) {
             return None;
         }
-        let name = wire.entries.get(rank).cloned().flatten()?;
+        // No reader with a name of its own: the first name of the wire, as `nearest_entry` gives it.
+        let name = rank.and_then(|rank| wire.entries.get(rank).cloned().flatten()).or_else(|| nearest_entry(wire, None))?;
         Some(WireUnder { group, name, source: false })
     }
 }
@@ -210,16 +211,18 @@ pub(crate) struct WireUnder {
     pub source: bool,
 }
 
-/// The reader of the wire nearest to `near` (in units) among those with a name of their own, by its rank.
+/// The reader of the wire nearest to `near` (in units) among those with a name of their own, by its rank. On a stretch
+/// that several readers share, one that is not the notifier of an arm, which no node goes into (#683).
 fn nearest_reader(wire: &labcraft_diagram::WireOf, near: Pos2) -> Option<usize> {
+    let source = |rank: usize| wire.arm_sources.get(rank).is_some_and(Option::is_some);
     wire.readers
         .iter()
         .zip(&wire.entries)
         .enumerate()
         .filter(|(_, (_, entry))| entry.is_some())
-        .map(|(rank, ((_, path), _))| (distance(path, near), rank))
-        .min_by(|a, b| a.0.total_cmp(&b.0))
-        .map(|(_, rank)| rank)
+        .map(|(rank, ((_, path), _))| (distance(path, near), source(rank), rank))
+        .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
+        .map(|(_, _, rank)| rank)
 }
 
 /// The name of the wire that a node goes into, as `wire.*` takes it, to the reader nearest to `near` (in units); without a

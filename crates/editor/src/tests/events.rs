@@ -230,3 +230,17 @@ fn a_drop_on_the_source_of_an_arm_asks_the_command() {
         egui::DragAndDrop::clear_payload(&ctx);
     }
 }
+
+#[test]
+fn on_a_stretch_that_the_source_of_an_arm_shares_the_other_reader_is_nearest() {
+    let text = "labcraft 1\n\nuse notifier\n\nfn main(quit: notifier<bool>) -> (y: bool, z: bool) {\n    z = notifier.latest(quit)\n    y = events {\n        quit(q) => yield q\n    }\n}\n";
+    let drawn = drawing_of(&[("main.lcf", text)], &ViewState::default());
+    let wire = drawn.groups.iter().find_map(|group| group.wire.as_ref().filter(|wire| wire.value == "quit")).unwrap();
+    let other = wire.arm_sources.iter().position(Option::is_none).unwrap();
+    // Both readers leave from the terminal `quit`: at its point, they are as near as each other.
+    let start = wire.readers[0].1[0];
+    assert!(wire.readers.iter().all(|(_, path)| path[0] == start));
+    let at = Pos2::new(start.0 as f32 / 100.0, start.1 as f32 / 100.0);
+    assert_eq!(crate::quick::nearest_entry(wire, Some(at)), wire.entries[other].clone());
+    assert!(wire.entries[other].is_some());
+}
