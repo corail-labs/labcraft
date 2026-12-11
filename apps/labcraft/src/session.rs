@@ -140,7 +140,8 @@ impl Session {
     pub fn snapshot(&self) -> Snapshot {
         Snapshot {
             view: self.engine.view().clone(),
-            project: Some(self.folder.display().to_string()),
+            // The whole path, even for `labcraft .`: the root line of `Project` is named after its last folder (#362).
+            project: Some(labcraft_cli::setup::plain(&std::path::absolute(&self.folder).unwrap_or_else(|_| self.folder.clone()))),
             session: 0,
             notices: self.notices.iter().chain(self.style_notice.iter()).cloned().collect(),
             waiting: self.waiting.clone(),

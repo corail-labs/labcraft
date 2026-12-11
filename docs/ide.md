@@ -378,10 +378,13 @@ greyed and says why.
 
 - **`Project`**: the tree of the folder, the files of each library under it, each line with its icon (a folder, a
   file of code, a function with the icon of the view `Diagram`); a function that does not draw shows the number of
-  its errors, its icon in the colour of its text; the shipped libraries (`core`, `visa`, `scpi`…), read only, at the end. A file opened
-  in a detached window says so. The types of a folder follow its functions, a line each (`type Step`), its file on
-  hover. Right click: new function, new type, rename, delete, open in a window, each a command. "New function" opens a
-  field in place in the tree, in the folder clicked; Enter writes the function (`function.create`) and opens it. "New
+  its errors, its icon in the colour of its text. The tree hangs from a root line named after the folder of the
+  project, with the icon of a folder and its whole path on hover (its name on the web, section 12), open by default,
+  which holds the functions, the types and the folders of the project (#362); the shipped libraries (`core`, `visa`,
+  `scpi`…), read only, come after it, outside it *(proposed, #697)*. A file opened in a detached window says so. The types of a folder follow its functions, a line each
+  (`type Step`), its file on hover. Right click: new function, new type, rename, delete, open in a window, each a
+  command. "New function" opens a field in place in the tree, in the folder clicked, at the root of the project from
+  the root line or the room under the tree; Enter writes the function (`function.create`) and opens it. "New
   type" opens a field for its name, then one of several lines for its definition (`struct { … }`, `enum { … }`, or a type
   of the language); Ctrl+Enter or "Create" writes it (`type.create`), and "Pick a type…" makes it an alias of a type of
   the list of notation 2.4. "Rename", or F2 on a line, opens a field in place on it: Enter renames the function or the

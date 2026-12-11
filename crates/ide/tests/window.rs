@@ -274,6 +274,32 @@ fn a_project_opens_with_its_panels_and_the_function_shown_in_its_tab() {
     shot(&mut harness, "project");
 }
 
+/// `Project` (ide.md 4; #362): one root line named after the folder of the project, which holds its functions, its types
+/// and its folders; "New function" of its menu writes the function at the root of the project.
+#[test]
+fn project_holds_the_tree_under_a_root_line_whose_menu_writes_at_the_root() {
+    let mut harness = harness(fake_with(&[
+        ("/p/power/check_power.lcf", "labcraft 1\n\nfn check_power() -> () {}\n"),
+        ("/p/Volts.lct", "labcraft 1\n\ntype Volts = f64[V]\n"),
+    ]));
+    let root = harness.get_by_label("p").rect();
+    for line in ["broken  (1 error)", "helper", "type Volts", "power", "power.check_power"] {
+        let rect = harness.get_by_label(line).rect();
+        assert!(rect.top() > root.top() && rect.left() >= root.left(), "`{line}` at {rect:?}, under the root line at {root:?}");
+    }
+    assert_eq!(harness.query_all_by_label("p").count(), 1, "one root line");
+    click_with(&mut harness, root.center(), egui::PointerButton::Secondary, Modifiers::NONE);
+    let item = harness.get_by_label("New function").rect().center();
+    click_at(&mut harness, item, Modifiers::NONE);
+    harness.input_mut().events.push(egui::Event::Text("fresh".to_owned()));
+    steps(&mut harness, 2);
+    harness.key_press(Key::Enter);
+    steps(&mut harness, 6);
+    let written = harness.state().host.memory.get("/p/fresh.lcf").map(|bytes| String::from_utf8(bytes).unwrap());
+    assert!(written.is_some_and(|text| text.contains("fn fresh(")), "the function written at the root");
+    shot(&mut harness, "project-root");
+}
+
 #[test]
 fn a_click_in_project_shows_the_function_in_preview_and_the_next_preview_takes_its_place() {
     let mut harness = harness(fake());
