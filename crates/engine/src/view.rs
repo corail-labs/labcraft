@@ -595,7 +595,10 @@ pub fn open(session: &mut Session, params: &Params) -> Result<Value, CommandErro
 pub fn show_function(session: &mut Session, params: &Params) -> Result<Value, CommandError> {
     let name = params.text("function")?;
     read_again_if_stale(session);
-    if let Some((library, _)) = name.rsplit_once('.') {
+    // A function of the folder first: a shipped library is checked only for one of its own.
+    if !session.view.now.functions.iter().any(|listed| listed.function == name)
+        && let Some((library, _)) = name.rsplit_once('.')
+    {
         open_shipped(session, library);
     }
     let view = &mut session.view;
@@ -717,12 +720,17 @@ pub fn function_block(session: &mut Session, params: &Params) -> Result<Value, C
 /// where a call of a library that the folder does not use yet is drawn, as `node.add` would write it with its `use`. None
 /// when the check holds no such library.
 fn using(session: &Session, library: &str) -> Option<(labcraft_check::Checked, labcraft_types::Interner)> {
-    using_for(session, library, false)
+    using_for(session, library, false, &session.config.limits)
 }
 
 /// [`using`], with a check for a run when `for_run`: then the files of every library it uses are in `files`, each
 /// resolved and typed as a file of the folder is, which is what draws one.
-fn using_for(session: &Session, library: &str, for_run: bool) -> Option<(labcraft_check::Checked, labcraft_types::Interner)> {
+fn using_for(
+    session: &Session,
+    library: &str,
+    for_run: bool,
+    limits: &labcraft_types::Limits,
+) -> Option<(labcraft_check::Checked, labcraft_types::Interner)> {
     use labcraft_check::{Content, LibrarySource, Origin, SourceFile};
     let text = format!("labcraft 1\n\nuse {library}\n\nfn ghost() -> () {{}}\n");
     let mut root = LibrarySource::new(String::new(), String::new(), Origin::Project);
@@ -734,17 +742,13 @@ fn using_for(session: &Session, library: &str, for_run: bool) -> Option<(labcraf
         lib_paths: &session.config.lib_paths,
         in_the_walk: &in_the_walk,
         current: Some(&session.root),
-        limits: &session.config.limits,
+        limits,
         seen: None,
         hashes: None,
     };
     let mut names = session.config.shipped.names();
     let work = || {
-        if for_run {
-            labcraft_check::check_for_run(root, &host, &mut names, &session.config.limits)
-        } else {
-            labcraft_check::check(root, &host, &mut names, &session.config.limits)
-        }
+        if for_run { labcraft_check::check_for_run(root, &host, &mut names, limits) } else { labcraft_check::check(root, &host, &mut names, limits) }
     };
     let checked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).ok()?;
     checked.libraries.iter().any(|declared| declared.name == library).then_some((checked, names))
@@ -758,8 +762,11 @@ fn open_shipped(session: &mut Session, library: &str) {
         return;
     }
     let Some(folder) = session.config.shipped.find(library).map(crate::shipped::ShippedLibrary::shown) else { return };
-    let Some((checked, names)) = using_for(session, library, true) else { return };
-    let loaded = drawings::shipped_loaded(checked, names, &folder, &session.config.limits);
+    // Each file keeps the first diagnostics of its picture, as for the folder (`drawings::load`).
+    let mut limits = session.config.limits.clone();
+    limits.keep_per_file = labcraft_diagram::MAX_LINES;
+    let Some((checked, names)) = using_for(session, library, true, &limits) else { return };
+    let loaded = drawings::shipped_loaded(checked, names, &folder, &limits);
     let view = &mut session.view;
     view.now.shipped.extend(listed(&loaded));
     // A type named by its library, as `functions.list` names it (`visa.Address`).
@@ -1090,8 +1097,10 @@ fn look_at_trace_in(ws: &dyn Workspace, view: &mut View, window: &mut Window) ->
 /// added (`LC7005`) and what reading its trace added.
 fn compose_report(view: &mut View) {
     let Some(checked) = view.checked.clone() else { return };
+    // What a function of a shipped library adds is no diagnostic of the folder.
     let added: Vec<&Report> = std::iter::once(&view.main)
         .chain(&view.detached)
+        .filter(|window| !window.file.as_deref().is_some_and(|file| file.starts_with(crate::shipped::PREFIX)))
         .flat_map(|window| [&window.drawing_report, &window.trace_report])
         .flatten()
         .filter(|added| !is_empty(added))
@@ -1357,7 +1366,7 @@ fn known(view: &View, name: &str) -> Result<(), CommandError> {
     if view.folder.is_none() {
         return Err(CommandError::of("params.invalid", "function", format!("unknown function `{name}`: no folder is open, `view.open` opens one")));
     }
-    let names: Vec<&str> = view.now.functions.iter().map(|listed| listed.function.as_str()).take(10).collect();
+    let names: Vec<&str> = view.all_listed().map(|listed| listed.function.as_str()).take(10).collect();
     Err(CommandError::of(
         "params.invalid",
         "function",

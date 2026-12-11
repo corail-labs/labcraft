@@ -934,6 +934,35 @@ fn a_function_of_a_shipped_library_opens_in_its_tab_read_only() {
     assert_eq!(error(&mut session, "view.show_file", json!({ "file": "<labcraft>/tool/h.lcf" })).code, "params.invalid");
 }
 
+/// #697: a function of a shipped library that does not resolve shows its error, as a function of the folder does, and
+/// the folder's counts stay its own. `nowhere` is an unknown function, `LC2002`, which keeps it from being drawn (cli.md 7.1).
+#[test]
+fn a_shipped_function_that_does_not_resolve_says_why_and_leaves_the_folder_clean() {
+    let shipped = Shipped::new(vec![crate::ShippedLibrary {
+        name: "broken",
+        manifest: "name = \"broken\"\n",
+        files: vec![crate::ShippedFile { name: "f.lcf", bytes: b"labcraft 1\n\nfn f(x: f64) -> (y: f64) {\n    y = nowhere(x)\n}\n" }],
+        simulations: Vec::new(),
+    }]);
+    let config = Config {
+        root: PathBuf::from("/p"),
+        lib_paths: Vec::new(),
+        limits: Limits::default(),
+        shipped,
+        natives: Vec::new(),
+        clock: Arc::new(Later),
+        process: 0,
+    };
+    let mut session = Session::new(Arc::new(project()), config, false).unwrap();
+    ok(&mut session, "view.open", json!({ "folder": "." }));
+    let errors = session.view().errors;
+    let entry = ok(&mut session, "view.show_function", json!({ "function": "broken.f" }));
+    assert_eq!((entry["drawn"].as_bool(), &entry["codes"]), (Some(false), &json!(["LC2002"])), "{entry}");
+    let view = session.view();
+    assert_eq!((view.shipped[0].drawable, view.shipped[0].errors), (false, 1));
+    assert_eq!(view.errors, errors, "the folder's counts stay its own");
+}
+
 /// The inputs and outputs of each entry, as commands.md 6.1 writes them. Each expected value is read by hand from the
 /// signature: of the primitive in spec appendix A, or of the file written here.
 #[test]

@@ -124,8 +124,13 @@ pub fn load(ws: &dyn Workspace, shipped: &Shipped, folder: &Path, lib_paths: &[P
 /// function is named from `<labcraft>/` by the path of its file (`scpi.query_f64`), the blocks of the primitives left out,
 /// as [`load`] leaves them out.
 pub fn shipped_loaded(mut checked: Checked, names: Interner, folder: &str, limits: &Limits) -> Loaded {
+    // The library is a dependency of the root that uses it: what reading and declaring it says is there, and what its
+    // bodies say apart.
     let mut report = Report::for_limits(limits);
     report.merge(std::mem::replace(&mut checked.report, Report::for_limits(limits)));
+    for dependency in std::mem::take(&mut checked.dependencies) {
+        report.merge(dependency.report);
+    }
     report.merge(std::mem::replace(&mut checked.bodies, Report::for_limits(limits)));
     report.finish();
     let ours =
