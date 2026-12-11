@@ -1768,12 +1768,31 @@ fn the_commands_of_the_window_keep_the_tabs_their_views_and_the_selection() {
     assert_eq!(session.view().preview, None);
     ok(&mut session, "view.show_function", json!({ "function": "c", "preview": true }));
     assert_eq!(session.view().opened, ["b", "double", "c"]);
-    // The view of a tab, and its split: `text` beside `diagram` or `block`.
+    // The view of a tab, and its split: `text` beside `diagram`, `block` or `panel`, or `panel` beside `diagram` (commands.md 9).
     assert_eq!(
         ok(&mut session, "view.set_view", json!({ "function": "c", "view": "text", "split": "diagram" })),
         json!({ "before": { "view": "diagram", "split": null } })
     );
-    for (view, split, code) in [("diagram", "block", "params.invalid"), ("text", "text", "params.invalid"), ("panel", "block", "params.invalid")] {
+    // `panel` beside `text`, and the diagram beside the panel: both are accepted now that M3 shipped (0.6.0).
+    assert_eq!(
+        ok(&mut session, "view.set_view", json!({ "function": "c", "view": "text", "split": "panel" })),
+        json!({ "before": { "view": "text", "split": "diagram" } })
+    );
+    assert_eq!(
+        ok(&mut session, "view.set_view", json!({ "function": "c", "view": "diagram", "split": "panel" })),
+        json!({ "before": { "view": "text", "split": "panel" } })
+    );
+    // Back to `text` beside `diagram`, as the rest of this test expects.
+    assert_eq!(
+        ok(&mut session, "view.set_view", json!({ "function": "c", "view": "text", "split": "diagram" })),
+        json!({ "before": { "view": "diagram", "split": "panel" } })
+    );
+    for (view, split, code) in [
+        ("diagram", "block", "params.invalid"),
+        ("text", "text", "params.invalid"),
+        ("panel", "block", "params.invalid"),
+        ("block", "panel", "params.invalid"),
+    ] {
         let refused = error(&mut session, "view.set_view", json!({ "function": "c", "view": view, "split": split }));
         assert_eq!(refused.code, code, "{view} {split}");
     }
