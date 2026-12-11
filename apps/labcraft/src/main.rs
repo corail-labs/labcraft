@@ -1,6 +1,8 @@
 //! `labcraft`, the desktop IDE (`docs/architecture.md`, 12.9; `docs/ide.md`; `docs/cli.md`, section 8): the window of
 //! `ide` on eframe, the session of the project on a thread of its own, the disk, the dialogs, the projects opened
 //! last. One project per window: a project opened from a window that shows one opens in a window of its own.
+//! On Windows it is a program of the window: started outside a terminal it opens no console (#662).
+#![cfg_attr(windows, windows_subsystem = "windows")]
 #![deny(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -132,10 +134,7 @@ fn main() -> ExitCode {
     labcraft_cli::fmt::keep_panics_and_print_them();
     let asked = match args::parse(std::env::args_os().skip(1)) {
         Ok(asked) => asked,
-        Err(message) => {
-            let _ = write!(std::io::stderr(), "labcraft: {message}\n{}", args::USAGE);
-            return ExitCode::from(WRONG_USAGE);
-        }
+        Err(message) => return wrong_usage(&message),
     };
     let mut options = match asked {
         Asked::Help => {
@@ -155,10 +154,7 @@ fn main() -> ExitCode {
                 options.folder = Some(target.folder);
                 options.file = target.file;
             }
-            Err(message) => {
-                let _ = write!(std::io::stderr(), "labcraft: {message}\n{}", args::USAGE);
-                return ExitCode::from(WRONG_USAGE);
-            }
+            Err(message) => return wrong_usage(&message),
         }
     }
     if let (Some(folder), Some(file)) = (&options.folder, &options.file)
@@ -198,9 +194,56 @@ fn main() -> ExitCode {
     match started {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            let _ = writeln!(std::io::stderr(), "labcraft: {error}");
+            let said = format!("labcraft: {error}\n");
+            let _ = write!(std::io::stderr(), "{said}");
+            tell(&said);
             ExitCode::FAILURE
         }
+    }
+}
+
+/// Whether this process has no stderr: a program of the window on Windows started without a redirect, from the Start
+/// menu, a double click or a terminal. Elsewhere, never.
+fn stderr_goes_nowhere() -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::AsRawHandle;
+        std::io::stderr().as_raw_handle().is_null()
+    }
+    #[cfg(not(windows))]
+    false
+}
+
+/// A wrong usage (cli.md 8): the message and the usage on stderr, and on Windows in a message box too, exit 2.
+fn wrong_usage(message: &str) -> ExitCode {
+    let said = format!("labcraft: {message}\n{}", args::USAGE);
+    let _ = write!(std::io::stderr(), "{said}");
+    tell(&said);
+    ExitCode::from(WRONG_USAGE)
+}
+
+/// What a program of the window would say on a console that it does not have (#662): a native message box, on Windows
+/// alone, closed before the process ends. Only when stderr goes nowhere: a redirect, a pipe or a test reads it there,
+/// and a box would wait for a click that never comes. Nothing when no box can be shown.
+fn tell(said: &str) {
+    if !stderr_goes_nowhere() {
+        return;
+    }
+    let (woken, wakes) = std::sync::mpsc::channel();
+    let mut dialogs: Dialogs<()> = Dialogs::new(craft_dialogs::Wake::new(move || {
+        let _ = woken.send(());
+    }));
+    let message = craft_dialogs::Message {
+        level: craft_dialogs::MessageLevel::Error,
+        title: "LabCraft".to_owned(),
+        description: said.trim_end().to_owned(),
+        buttons: craft_dialogs::MessageButtons::Ok,
+    };
+    dialogs.ask_message(message, ());
+    dialogs.show_pending::<eframe::Frame>(None);
+    // Each answer, and a worker that stops without one, wakes it.
+    while dialogs.is_open() && wakes.recv().is_ok() {
+        let _ = dialogs.take_answers();
     }
 }
 
