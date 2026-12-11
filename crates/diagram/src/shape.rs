@@ -733,6 +733,10 @@ pub struct Drawing {
     pub placed: Vec<Placed>,
     /// What the checker of the rules of routing needs of each body (notation 2.2). Not in the SVG.
     pub bodies: Vec<BodyDrawn>,
+    /// What the routes of each body were made from, by body, so that the preview of a drag routes them again
+    /// (architecture 12.4). Not in the SVG.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub routing: Vec<crate::routing::Routing>,
     /// The marks of diagnostics, drawn over everything else, each in a `<g data-code>` (`docs/cli.md`, 7.2).
     pub marks: Vec<Mark>,
     /// A function that is not drawn: its frame and its diagnostics only, `data-drawn="false"` (`docs/cli.md`, 7.2).

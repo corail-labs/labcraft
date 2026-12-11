@@ -147,6 +147,7 @@ fn drawn_alone(graph: &crate::graph::Graph<'_>, names: &Interner, view: &ViewSta
     // The frame around it is not the block's.
     drawing.loose.clear();
     drawing.bodies.clear();
+    drawing.routing.clear();
     drawing.warnings.clear();
     // Nor values: a call that no run reaches.
     drawing.trace = crate::values::TracePlan::default();

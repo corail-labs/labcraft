@@ -3,6 +3,7 @@
 //! `n` cells are `n × 1233 × 1200 / 2048` hundredths, rounded to the nearest (7.22 units for one).
 
 mod panel;
+mod preview;
 mod reframing;
 
 use std::borrow::Cow;
