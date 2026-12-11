@@ -1909,10 +1909,14 @@ fuzzing looks for (12.10).
   the previous drawing.
 - **The preview of a drag.** While nodes are dragged, nothing is written: the canvas moves their shapes and asks
   `diagram` for the wires that touch them, `diagram::preview(&Drawing, &[Node], by) -> Preview`, which routes those
-  wires alone, around the drawing as it is, within a budget of 4 ms *(proposed)*; the others do not move. At the drop
-  the command writes the file, and the new drawing replaces the preview without a glide of the moved nodes. The new
-  drawing of a function of 1,000 nodes comes within 300 ms *(proposed)*, off the thread of the window; the canvas keeps
-  the preview until it comes, so no frame waits for it.
+  wires alone with the router, around the drawing as it is, as the drawing after the drop routes them, within a budget
+  of 4 ms *(proposed)*; over that budget, on a large function, they go on a square route through the middle. The others
+  do not move. At the drop the command writes the file, and the new drawing replaces the preview without a glide of the
+  moved nodes: the wires of the nodes dragged keep the route of the preview, unless what is placed automatically moves
+  (a node, a terminal of a frame) or a frame grows across; the other wires are to move only when their nodes move, which
+  the router does not always keep, and a figure of `cargo xtask figures` counts those that change, as the figures of
+  stability count the nodes that move (#363). The new drawing of a function of 1,000 nodes comes within 300 ms *(proposed)*, off the
+  thread of the window; the canvas keeps the preview until it comes, so no frame waits for it.
 - **What a drag recomputes decides the cuts** of the three long functions of `diagram`: `drawing` becomes "the graph and the
   sizes", "the placement" and "the routes and the shapes", each a function of its own that `preview` calls in part;
   `layout_body` and `plan` are cut along the same lines.
@@ -1934,6 +1938,23 @@ fuzzing looks for (12.10).
   above the block of its structure (`Sized::over`, `Placed::over`), which the placement of the body around does not
   count, so that the structure keeps its place and the frame around grows upward instead. The scenario 5 test holds
   it, moving each node down and up.
+- **As #363 writes them.** The routes of a body are made from what its placement leaves (`Routing`, by body in
+  `Drawing::routing`, which the web viewer gets too, empty for a body past the budget below): where each node stands and
+  what it reaches across, up and down; where each wire leaves and reaches its terminals, at a node from the corner of
+  that node, at a terminal on the right of the frame from its width; the waypoints of the file, the axis and the frame.
+  `layout_body` routes it, and the preview routes it again with the nodes dragged moved, through the same function
+  (`Routing::routes_where_they_stand`): the columns of the routes where the nodes stand, as in a body where the file
+  places a node, which the body is once one is dropped. The wires of a value are drawn by the same two functions in both
+  (`net_shapes`, `to_frame_terminals`), so when the drop moves nothing else, the preview and the new drawing route the
+  same input and draw the same routes. The preview keeps the frame as it is drawn. The budget of 4 ms is a number of
+  nodes, wires and waypoints of the bodies that one preview routes again, `PREVIEW_WORK`, 400 *(proposed)*: in release,
+  routing again a chain of 100 nodes where each adds the two before it (300 nodes and wires) took 2 ms, one of 200 about
+  4 ms. The drawing reads no clock, which WASM lacks, and a count gives the same preview everywhere. Past it the preview
+  keeps the square route of step 2b, as the drag of 100 nodes of the function of 1,000 that `cargo xtask frames` times
+  does; a move by nothing routes nothing again. The tests of `diagram` hold the preview to the drawing after the drop
+  (`tests/preview.rs`); the figure of the drop drags each node of each example 16 units across and 40 down, and counts,
+  among the drags that put the node where it was dropped and after which nothing else moved, those that the drop draws
+  as the preview did, and the other wires whose route changed.
 - **As step 3a writes them.** The drawing lists its terminals as ports (`Drawing::ports`, `Port`), not in the SVG:
   where a wire meets each, the node or the frame it belongs to, its body, whether it takes a wire, its name as
   `wire.connect` names it (commands.md 9.2: `sq.b`, `msg.parts.2`, `n.after`, `output y` for an end, a value or
@@ -2116,7 +2137,7 @@ pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gestur
   `Intent::QuickInsert` (a wire dropped on the empty canvas) and `Intent::Say` (why a drop wrote
   nothing), and `Gesture::Wire`. A wire under way is the canvas's own state (`wiring.rs`): from a port, by a drag, or by
   W on the terminal in focus (`Canvas::start_wire`); the canvas judges each port once at its start
-  (`diagram::wiring`), rings those that take it, snaps within 12 units, and paints it on the square route of a drag, or
+  (`diagram::wiring`), rings those that take it, snaps within 12 units, and paints it on a square route (`diagram::square`), or
   dashed in `mark.invalid` with the reason over one that refuses it. The settings "replace only with Alt" and "accept
   it" come from the host (`Shown`), and Alt is read at the drop: held when the drag starts, it moves a terminal of a
   block (step 6), and the Alt that starts a branch counts at its drop only once let go and pressed again

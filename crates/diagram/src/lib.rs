@@ -36,6 +36,7 @@ mod ports;
 mod preview;
 mod reframing;
 mod route;
+mod routing;
 mod shape;
 mod shift;
 mod short;
@@ -52,9 +53,10 @@ pub use labcraft_trace::Trace;
 pub use marks::{MAX_LINES, mark, undrawn};
 pub use own::{BlockFields, CallBlock, Insertion, OutlineChoice, OwnBlock, written_rgb};
 pub use ports::{Refusal, Verdict, constant_wiring, occupied, passage_refusal, unnamed_yields, wiring, yield_of_output};
-pub use preview::{Preview, preview, square};
+pub use preview::{PREVIEW_WORK, Preview, preview, square};
 pub use reframing::{Leaving, Reframing, reframing};
 pub use route::{on_segment, prefix_to, simplify};
+pub use routing::Routing;
 pub use shape::{
     ArmOf, BEAD, BodyDrawn, CHEVRON_STROKE, COARSE_NODE, Colour, Corner, Detail, Drawing, ElementInput, Ground, Group, Hint, Holds, IconDrawing,
     IconDrawn, IconItem, IconShape, Mark, Nameable, Paint, Pattern, Placed, Port, Run, Shape, Tab, TabKind, TerminalsOf, Token, WireOf, WireStyle,
@@ -328,7 +330,13 @@ fn drawing_in_mode(graph: &Graph<'_>, names: &Interner, view: &ViewState, types:
     let mut drawing = Drawing { function: graph.function.clone(), style, by_type, ..Drawing::default() };
     let mut sized = sizes(graph, names, view, &mut drawing.icons, &mut drawing.outlines);
     let titles = titles(graph, view);
-    let placement = place::place(graph, &mut sized, &titles, (style::margin(), style::margin()));
+    let mut placement = place::place(graph, &mut sized, &titles, (style::margin(), style::margin()));
+    // What the routes of each body were made from, for the preview of a drag, but in a body too large for the preview to
+    // route again (`PREVIEW_WORK`), which keeps nothing.
+    drawing.routing = std::mem::take(&mut placement.routings)
+        .into_iter()
+        .map(|routing| if routing.work() <= PREVIEW_WORK { routing } else { Routing::default() })
+        .collect();
     drawing.warnings = overlapping(graph, &sized, &placement);
     let owners = shapes(graph, &titles, &placement, sized, types, &mut drawing);
     extent_and_margin(&placement, &mut drawing);
@@ -461,11 +469,19 @@ fn shapes(
             ("frame.stroke", "frame.band"),
         );
     }
+    // Where each node of a body is in `drawing.placed`, for the preview of a drag.
+    for (body, of) in graph.bodies.iter().enumerate() {
+        if let Some(routing) = drawing.routing.get_mut(body) {
+            for (standing, &node) in routing.nodes.iter_mut().zip(&of.nodes) {
+                standing.placed = placed_of.get(node).copied().flatten();
+            }
+        }
+    }
     // The wires of each body, drawn over its frame and under its nodes.
-    let mut wires: Vec<Vec<Group>> = (0..graph.bodies.len())
+    let mut wires: Vec<Vec<GroupOfWires>> = (0..graph.bodies.len())
         .map(|body| {
             let mut groups = wire_groups(graph, body, placement, &sized, &sources, &command_names, &twice);
-            groups.iter_mut().for_each(|group| group.within = within(body));
+            groups.iter_mut().for_each(|(group, _)| group.within = within(body));
             groups
         })
         .collect();
@@ -487,7 +503,7 @@ fn shapes(
         })
     };
     if let Some(first) = wires.first_mut() {
-        drawing.groups.append(first);
+        append_wires(drawing, 0, std::mem::take(first));
     }
     drawing.groups.extend(edges(0, None, &mut drawing.hints));
     // The conversions on the wires into nodes, by the input they reach, for its tooltip (notation 4.2): once for all.
@@ -644,7 +660,7 @@ fn shapes(
         }
         for &body in &node.bodies {
             if let Some(list) = wires.get_mut(body) {
-                drawing.groups.append(list);
+                append_wires(drawing, body, std::mem::take(list));
             }
             drawing.groups.extend(edges(body, placed, &mut drawing.hints));
         }
@@ -653,6 +669,27 @@ fn shapes(
         ports::Context { graph, placement, terminals: &terminals, placed_of: &placed_of, command_names: &command_names, within: &within, types };
     ports::build(&context, drawing);
     ports::owners(graph, &placed_of)
+}
+
+/// A group of the wires of a value, with its wires in their order, the style of each and whether it is an order.
+type GroupOfWires = (Group, Vec<(usize, WireStyle, bool)>);
+
+/// The groups of the wires of a body after the others, each wire of each group noted in the routing of the body, with how
+/// it is drawn, for the preview of a drag (architecture 12.4).
+fn append_wires(drawing: &mut Drawing, body: usize, groups: Vec<GroupOfWires>) {
+    if let Some(routing) = drawing.routing.get_mut(body) {
+        routing.drawn.resize(routing.ends.len(), None);
+    }
+    for (group, wires) in groups {
+        let index = drawing.groups.len();
+        drawing.groups.push(group);
+        let Some(routing) = drawing.routing.get_mut(body) else { continue };
+        for (wire, style, order) in wires {
+            if let Some(slot) = routing.drawn.get_mut(wire) {
+                *slot = Some(routing::WireDrawn { style, order, group: index });
+            }
+        }
+    }
 }
 
 /// The extent of the drawing: everything, and the margin around it; a node that the file places left of the frame or
@@ -1489,16 +1526,20 @@ fn is_arm(graph: &Graph<'_>, of: &graph::BodyOf) -> bool {
     )
 }
 
-/// The branches of a wire as drawn: one that leaves a terminal of the frame, or reaches one, goes on to its centre,
-/// under its name (`frame_terminals`); the route stops at the name, so that the name never moves a channel.
-fn to_frame_terminals(of: &graph::BodyOf, frame: Option<&place::FrameAt>, routed: &route::Routed) -> Vec<Vec<(i64, i64)>> {
-    let Some(frame) = frame else { return routed.branches.clone() };
-    let from_left = routed.wires.first().and_then(|&wire| of.wires.get(wire)).is_some_and(|wire| matches!(wire.from, graph::End::Left(_)));
-    routed
-        .wires
+/// The branches of a net as drawn: one that leaves a terminal of the frame, `from_left`, or reaches one, `to_right` by
+/// branch, goes on to its centre, under its name (`frame_terminals`), on the edge of the frame, from `frame.0` to `frame.1`
+/// across; the route stops at the name, so that the name never moves a channel.
+pub(crate) fn to_frame_terminals(
+    frame: Option<(i64, i64)>,
+    from_left: bool,
+    to_right: &[bool],
+    branches: &[Vec<(i64, i64)>],
+) -> Vec<Vec<(i64, i64)>> {
+    let Some((left, right)) = frame else { return branches.to_vec() };
+    branches
         .iter()
-        .zip(&routed.branches)
-        .map(|(&wire, branch)| {
+        .enumerate()
+        .map(|(at, branch)| {
             // The end of the route moves to the terminal when its segment is level, which it is when it leaves or reaches a
             // side; otherwise a segment is added. Nothing else is simplified: the waypoints of a `via` stay (spec 11).
             let mut points = branch.clone();
@@ -1507,12 +1548,12 @@ fn to_frame_terminals(of: &graph::BodyOf, frame: Option<&place::FrameAt>, routed
                 if level(points.first(), points.get(1))
                     && let Some(first) = points.first_mut()
                 {
-                    *first = (frame.x, y);
+                    *first = (left, y);
                 } else {
-                    points.insert(0, (frame.x, y));
+                    points.insert(0, (left, y));
                 }
             }
-            if of.wires.get(wire).is_some_and(|wire| matches!(wire.to, graph::End::Right(_)))
+            if to_right.get(at).copied().unwrap_or(false)
                 && let Some(&(_, y)) = points.last()
             {
                 let last = points.len().saturating_sub(1);
@@ -1520,14 +1561,29 @@ fn to_frame_terminals(of: &graph::BodyOf, frame: Option<&place::FrameAt>, routed
                     && level(points.get(last - 1), points.get(last))
                     && let Some(end) = points.last_mut()
                 {
-                    *end = (frame.x + frame.width, y);
+                    *end = (right, y);
                 } else {
-                    points.push((frame.x + frame.width, y));
+                    points.push((right, y));
                 }
             }
             points
         })
         .collect()
+}
+
+/// The wires of a net as drawn, its branches as [`to_frame_terminals`] gives them and the style of each: the trunk once,
+/// each branch from where it leaves those before it; then its junctions, in the colour of the first.
+pub(crate) fn net_shapes(branches: &[Vec<(i64, i64)>], styles: &[WireStyle], junctions: &[(i64, i64)]) -> Vec<Shape> {
+    let mut shapes: Vec<Shape> = styles
+        .iter()
+        .zip(route::parts(branches))
+        .filter(|(_, points)| points.len() > 1)
+        .map(|(&style, points)| Shape::Wire { points, style })
+        .collect();
+    if let Some(first) = styles.first() {
+        shapes.extend(junctions.iter().map(|&(x, y)| Shape::Circle { x, y, radius: 300, paint: Paint::fill(first.token) }));
+    }
+    shapes
 }
 
 /// The fill of a frame at a depth of nesting (notation 8): the function has none, it is on the canvas.
@@ -1542,7 +1598,8 @@ pub(crate) fn frame_fill(depth: u32) -> Token {
 }
 
 /// The wires of a body, one group per value: its branches, each from the source to one reader, the trunk drawn by each,
-/// and its junction points (notation 2.2, 4).
+/// and its junction points (notation 2.2, 4); with each group, its wires in their order, the style of each and whether
+/// it is an order.
 fn wire_groups(
     graph: &Graph<'_>,
     body: usize,
@@ -1551,7 +1608,7 @@ fn wire_groups(
     sources: &values::Sources,
     names: &[Option<String>],
     twice: &HashSet<String>,
-) -> Vec<Group> {
+) -> Vec<GroupOfWires> {
     let (Some(of), Some(routes)) = (graph.bodies.get(body), placement.routes.get(body)) else { return Vec::new() };
     let core = frame_fill(placement.frames.get(body).map_or(0, |frame| frame.depth));
     // What a name must not cover: the nodes of the body, its wires, the pills.
@@ -1641,19 +1698,14 @@ fn wire_groups(
             };
             let first = of.wires.get(*routed.wires.first()?)?;
             let style = size::wire_style(first.family, core);
-            let branches = to_frame_terminals(of, placement.frames.get(body), routed);
-            // The trunk once: each branch from where it leaves those before it.
-            let mut shapes: Vec<Shape> = routed
-                .wires
-                .iter()
-                .zip(route::parts(&branches))
-                .filter(|(_, points)| points.len() > 1)
-                .map(|(&wire, points)| {
-                    let style = of.wires.get(wire).map_or(style, |wire| size::wire_style(wire.family, core));
-                    Shape::Wire { points, style }
-                })
-                .collect();
-            shapes.extend(routed.junctions.iter().map(|&(x, y)| Shape::Circle { x, y, radius: 300, paint: Paint::fill(style.token) }));
+            let styles: Vec<WireStyle> =
+                routed.wires.iter().map(|&wire| of.wires.get(wire).map_or(style, |wire| size::wire_style(wire.family, core))).collect();
+            let frame = placement.frames.get(body).map(|frame| (frame.x, frame.x + frame.width));
+            let from_left = matches!(first.from, graph::End::Left(_));
+            let to_right: Vec<bool> =
+                routed.wires.iter().map(|&wire| of.wires.get(wire).is_some_and(|wire| matches!(wire.to, graph::End::Right(_)))).collect();
+            let branches = to_frame_terminals(frame, from_left, &to_right, &routed.branches);
+            let mut shapes = net_shapes(&branches, &styles, &routed.junctions);
             for wire in &routed.wires {
                 shapes.extend(pills.remove(wire).unwrap_or_default());
             }
@@ -1718,7 +1770,8 @@ fn wire_groups(
             let starts =
                 !matches!(first.from, graph::End::Left(index) if of.left.get(index).is_some_and(|terminal| terminal.edge == graph::Edge::Notch));
             let source = (first.family != graph::Family::ORDER).then(|| sources.get(&(body, first.from)).copied()).flatten();
-            Some(Group {
+            let drawn = routed.wires.iter().zip(&styles).map(|(&wire, &style)| (wire, style, is_order(wire))).collect();
+            let group = Group {
                 node: String::new(),
                 title: String::new(),
                 shapes,
@@ -1755,7 +1808,8 @@ fn wire_groups(
                 placed: None,
                 within: None,
                 terminals: None,
-            })
+            };
+            Some((group, drawn))
         })
         .collect()
 }

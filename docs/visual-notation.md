@@ -359,7 +359,10 @@ is level with it (decision of the owner, 2026-11-24).
   first lands on the grid and the others go as far, so that a node off the grid stays off it in a group (decision of
   the owner, 2026-11-25). The
   others stay automatic and move as little as they can around it; their place still depends on the file alone (2.1),
-  so the fixed nodes are what keeps the drawing stable. Setting: "fix every node at the first move". A node that an
+  so the fixed nodes are what keeps the drawing stable. While nodes are dragged, the wires that touch them take the
+  routes that the drop gives them, routed around the drawing as it is, and the other wires keep theirs; at the drop,
+  the wires of the nodes dropped keep those routes, unless a node or a terminal placed automatically moves round them,
+  or a frame grows across (architecture 12.4, #363). Setting: "fix every node at the first move". A node that an
   agent adds without a position is placed near its neighbours, without moving the others, and stays free until
   someone moves it.
 - **A fixed node shows it.** A pin icon (`pin` of Lucide, ISC, the family of the icons of the window, attributed with the other assets; decision of the owner, 2026-11-17) in `ink.muted` (2.5), and on hover: "Position fixed
@@ -488,8 +491,8 @@ Nothing is greyed out during a gesture, and nothing moves: a mark stays inside t
   that would take it get the ring of a hover, a wired one too, since a drop there replaces its wire (2.4) unless "replace
   only with Alt" is on and Alt is up.
 - **Snapped**: near an input that takes it, the wire snaps to it on a square route, through the middle, as the wires of
-  a drag (architecture 12.4): nothing moves during the gesture, and its route comes with the drop, where the nodes
-  placed automatically may move round it (decision of the owner, 2026-11-17). Releasing it is one `wire.connect`
+  a drag in a large function (architecture 12.4): nothing moves during the gesture, and its route comes with the drop,
+  where the nodes placed automatically may move round it (decision of the owner, 2026-11-17). Releasing it is one `wire.connect`
   ([commands.md](commands.md), 9.4), one step of undo.
 - **Refused**: over an input that `wire.connect` would refuse, the wire turns to `mark.invalid`, dashed, and the reason
   sits where it would be dropped: the message of the refusal (`wire.type_mismatch`, `wire.cycle`, `wire.out_of_scope`,

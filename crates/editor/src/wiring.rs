@@ -587,7 +587,7 @@ pub(crate) fn hundredths(at: Pos2) -> (i64, i64) {
     ((at.x * 100.0).round() as i64, (at.y * 100.0).round() as i64)
 }
 
-/// The square route from `from` to `to`, in units, as the preview of a drag routes a wire (notation 2.5).
+/// The square route from `from` to `to`, in units, as a wire snapped is drawn (notation 2.5).
 pub(crate) fn route(from: Pos2, to: Pos2) -> Vec<Pos2> {
     labcraft_diagram::square(hundredths(from), hundredths(to)).into_iter().map(unit).collect()
 }

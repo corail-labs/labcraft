@@ -16,11 +16,12 @@
 
 use std::collections::BTreeMap;
 
-use crate::graph::{End, Family};
+use crate::graph::End;
 use crate::style;
 
 /// The side of a terminal, which the wire leaves or reaches in that direction (notation 2.2).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum Side {
     Left,
     Right,
@@ -32,6 +33,7 @@ pub enum Side {
 
 /// Where a wire leaves or reaches a terminal.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct At {
     pub x: i64,
     pub y: i64,
@@ -50,6 +52,19 @@ impl At {
     pub fn side(x: i64, y: i64, side: Side) -> At {
         At { x, y, side, approach: y, head: None, foot: None }
     }
+
+    /// Moved by `dx` and `dy`, with every point it holds.
+    pub fn moved(self, dx: i64, dy: i64) -> At {
+        let shift = |(x, y): (i64, i64)| (x + dx, y + dy);
+        At {
+            x: self.x + dx,
+            y: self.y + dy,
+            approach: self.approach + dy,
+            head: self.head.map(|head| head.map(shift)),
+            foot: self.foot.map(shift),
+            ..self
+        }
+    }
 }
 
 /// The two ends of a wire, with their columns.
@@ -65,8 +80,8 @@ pub struct Ends {
 pub struct BodyIn<'a> {
     /// By wire of the body; `None` for a wire whose ends are not drawn.
     pub ends: &'a [Option<Ends>],
-    /// By wire: the source that groups it in a net, its family.
-    pub sources: &'a [(End, Family)],
+    /// By wire: the source that groups it in a net, and whether it carries an error.
+    pub sources: &'a [(End, bool)],
     /// The columns of nodes, `n`.
     pub columns: usize,
     /// By column `0..=n + 1`: the top and the bottom of each node it holds, a band or a label included.
@@ -207,7 +222,7 @@ pub fn plan(body: &BodyIn<'_>) -> Plan {
     let mut by_source: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
     let mut first_of: std::collections::HashMap<(End, bool), usize> = std::collections::HashMap::new();
     for (index, ends) in body.ends.iter().enumerate() {
-        let (Some(ends), Some(&(source, family))) = (ends, body.sources.get(index)) else { continue };
+        let (Some(ends), Some(&(source, _))) = (ends, body.sources.get(index)) else { continue };
         if let Some(Some(points)) = body.vias.get(index) {
             plan.through.push((index, points.clone()));
             continue;
@@ -216,7 +231,6 @@ pub fn plan(body: &BodyIn<'_>) -> Plan {
             plan.back_wires.push(index);
             continue;
         }
-        let _ = family;
         let first = *first_of.entry((source, false)).or_insert(index);
         by_source.entry(first).or_default().push(index);
     }
@@ -247,10 +261,10 @@ pub fn plan(body: &BodyIn<'_>) -> Plan {
         .ends
         .iter()
         .zip(body.sources)
-        .map(|(ends, (_, family))| {
+        .map(|(ends, &(_, error))| {
             let Some(ends) = ends else { return false };
             let (from, to) = (ends.from_column + 1, ends.to_column);
-            *family == Family::ERROR
+            error
                 && body.axis == Some(ends.from.y)
                 && ends.to.approach == ends.from.y
                 && to > from
@@ -314,7 +328,7 @@ pub fn plan(body: &BodyIn<'_>) -> Plan {
     for &(_, std::cmp::Reverse(from_column), index) in &spans {
         let Some(net) = nets.get_mut(index) else { continue };
         let farthest = net.wires.iter().filter_map(|&wire| reach(wire)).max().unwrap_or(0);
-        let error = net.wires.iter().any(|&wire| body.sources.get(wire).is_some_and(|(_, family)| *family == Family::ERROR));
+        let error = net.wires.iter().any(|&wire| body.sources.get(wire).is_some_and(|&(_, error)| error));
         let leaves_chain = error && body.axis == Some(net.source.y);
         let (start, end) = (2 * (from_column + 1), 2 * farthest);
         let columns = (from_column + 1, farthest.saturating_sub(1));
@@ -1451,7 +1465,6 @@ mod tests {
     /// and a third goes on to column 3 by a lane between the nodes of column 2: both on the grid of 8.
     #[test]
     fn a_body_moved_down_has_the_same_plan_moved() {
-        let number = Family { base: crate::graph::Base::Number, dimensions: 0 };
         let routed = |dy: i64, origin: i64| {
             let ends = [(1, 0, 2, 10000), (1, 10000, 2, 0), (1, 2000, 3, 2000)].map(|(from_column, from, to_column, to)| {
                 Some(Ends {
@@ -1461,7 +1474,7 @@ mod tests {
                     to: At::side(10000 * to_column as i64 - 4000, to + dy, Side::Left),
                 })
             });
-            let sources = [0, 1, 2].map(|node| (End::Node { node, terminal: 0 }, number));
+            let sources = [0, 1, 2].map(|node| (End::Node { node, terminal: 0 }, false));
             let column = vec![(-2000 + dy, 3000 + dy), (7000 + dy, 12000 + dy)];
             let blocks = [vec![], column.clone(), column.clone(), column, vec![]];
             let body = BodyIn { ends: &ends, sources: &sources, columns: 3, blocks: &blocks, axis: None, vias: &[None, None, None], origin };
@@ -1541,8 +1554,7 @@ mod tests {
                     At::side(0, to + dy, Side::Left)
                 };
                 ends.push(Some(Ends { from_column, from: At::side(0, from + dy, Side::Right), to_column, to }));
-                let family = if error { Family::ERROR } else { Family { base: crate::graph::Base::Number, dimensions: 0 } };
-                families.push((End::Node { node: source, terminal: 0 }, family));
+                families.push((End::Node { node: source, terminal: 0 }, error));
             }
             let vias = vec![None; wires];
             let body = BodyIn { ends: &ends, sources: &families, columns, blocks: &blocks, axis: axis.map(|axis| axis + dy), vias: &vias, origin };
