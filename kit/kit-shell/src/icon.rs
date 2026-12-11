@@ -193,7 +193,7 @@ const LUCIDE: &[(&str, &[u8])] = &[
 ];
 
 impl Icon {
-    /// The name of its file of Lucide.
+    /// The name of its file in `assets/icons/lucide/`: a Lucide icon, or one drawn after one.
     pub fn lucide(self) -> &'static str {
         match self {
             Icon::Home => "house",
