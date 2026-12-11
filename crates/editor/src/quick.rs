@@ -178,36 +178,60 @@ impl Canvas {
 
     /// While a function from the panel `Palette` is dragged over the canvas: where it would fall, in units of the canvas,
     /// and the wire under the pointer that it would go into, by its group and its name (notation 2.5). `into` off, it goes
-    /// into none (the setting "inserting into a wire", 2.6).
-    pub(crate) fn dragged_over(&self, dragged: &Dragged, unit: Pos2, wire_under: Option<usize>, into: bool) -> Option<(usize, String)> {
+    /// into none (the setting "inserting into a wire", 2.6). Over the notifier of an arm, whatever the function, that wire:
+    /// no node goes into it, and the drop asks `node.add`, whose refusal the host shows as for any drop into a wire that
+    /// the command refuses (commands.md 9.2; #683).
+    pub(crate) fn dragged_over(&self, dragged: &Dragged, unit: Pos2, wire_under: Option<usize>, into: bool) -> Option<WireUnder> {
         let drawing = self.drawing.as_ref()?;
         let entry = dragged.catalog.entries.get(dragged.entry)?;
         let group = wire_under.filter(|_| into)?;
+        let wire = drawing.groups.get(group)?.wire.as_ref()?;
+        let rank = nearest_reader(wire, unit);
+        if let Some(name) = rank.and_then(|rank| wire.arm_sources.get(rank).cloned().flatten()) {
+            return Some(WireUnder { group, name, source: true });
+        }
         let wanted = Wanted::of_wire(drawing, group)?;
         if !dragged.catalog.goes_into(entry, &wanted) {
             return None;
         }
-        let wire = drawing.groups.get(group)?.wire.as_ref()?;
-        let name = nearest_entry(wire, Some(unit))?;
-        Some((group, name))
+        // No reader with a name of its own: the first name of the wire, as `nearest_entry` gives it.
+        let name = rank.and_then(|rank| wire.entries.get(rank).cloned().flatten()).or_else(|| nearest_entry(wire, None))?;
+        Some(WireUnder { group, name, source: false })
     }
+}
+
+/// The wire under a function dragged from the panel `Palette`, which the drop names in `node.add` with `into`.
+pub(crate) struct WireUnder {
+    /// Its group in the drawing.
+    pub group: usize,
+    /// Its name, as the commands name it, at the reader nearest to the pointer.
+    pub name: String,
+    /// Whether it is the notifier of an arm, which no node goes into: neither lit nor marked, and the command refuses the
+    /// drop (#683).
+    pub source: bool,
+}
+
+/// The reader of the wire nearest to `near` (in units) among those with a name of their own, by its rank. On a stretch
+/// that several readers share, one that is not the notifier of an arm, which no node goes into (#683).
+fn nearest_reader(wire: &labcraft_diagram::WireOf, near: Pos2) -> Option<usize> {
+    let source = |rank: usize| wire.arm_sources.get(rank).is_some_and(Option::is_some);
+    wire.readers
+        .iter()
+        .zip(&wire.entries)
+        .enumerate()
+        .filter(|(_, (_, entry))| entry.is_some())
+        .map(|(rank, ((_, path), _))| (distance(path, near), source(rank), rank))
+        .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
+        .map(|(_, _, rank)| rank)
 }
 
 /// The name of the wire that a node goes into, as `wire.*` takes it, to the reader nearest to `near` (in units); without a
 /// point, or when no reader has a name of its own, the first name of the wire. Never the notifier of an arm, which no node
 /// goes into (commands.md 9.2): none when it is the reader nearest, and without a point the first other reader.
 pub(crate) fn nearest_entry(wire: &labcraft_diagram::WireOf, near: Option<Pos2>) -> Option<String> {
-    let source = |rank: usize| wire.arm_sources.get(rank).copied().unwrap_or(false);
-    let nearest = near.and_then(|near| {
-        wire.readers
-            .iter()
-            .zip(&wire.entries)
-            .enumerate()
-            .filter_map(|(rank, ((_, path), entry))| Some((distance(path, near), rank, entry.clone()?)))
-            .min_by(|a, b| a.0.total_cmp(&b.0))
-    });
-    match nearest {
-        Some((_, rank, entry)) => (!source(rank)).then_some(entry),
+    let source = |rank: usize| wire.arm_sources.get(rank).is_some_and(Option::is_some);
+    match near.and_then(|near| nearest_reader(wire, near)) {
+        Some(rank) => wire.entries.get(rank).cloned().flatten().filter(|_| !source(rank)),
         // Without a point, the first reader that is no source.
         None if (0..wire.readers.len()).any(source) => {
             wire.entries.iter().enumerate().find_map(|(rank, entry)| entry.clone().filter(|_| !source(rank)))
