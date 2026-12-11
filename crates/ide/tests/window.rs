@@ -477,6 +477,70 @@ fn the_command_palette_opens_with_its_key_and_runs_a_command_typed_as_json() {
     shot(&mut harness, "text");
 }
 
+/// Whether the toggle of the toolbar named `label` is on, as AccessKit says it.
+fn toolbar_on(harness: &Harness<'_, State>, label: &'static str) -> bool {
+    use egui_kittest::kittest::NodeT as _;
+    let toggle = harness.query_all(By::new().role(egui::accesskit::Role::Button).predicate(move |node| node.label().as_deref() == Some(label)));
+    toggle.map(|node| node.accesskit_node().toggled() == Some(egui::accesskit::Toggled::True)).next().unwrap_or_else(|| panic!("no toggle `{label}`"))
+}
+
+const PANEL_SPLIT: &str = "Panel | Diagram: the panel beside the diagram";
+const TEXT_SPLIT: &str = "Text | Diagram: the text beside the diagram";
+
+/// #626: the toggle Panel | Diagram, after the one of Text | Diagram. Worked out from the issue and ide.md 3: lit when the
+/// tab shows the panel beside the diagram, the icons of the views then unlit; a click shows that split with `view.set_view`
+/// (`view: panel`, `split: diagram`), a click on it lit goes back to the diagram alone.
+#[test]
+fn the_toggle_panel_diagram_shows_the_split_and_goes_back_to_the_diagram() {
+    // The pictures in both themes; the assertions, which no theme changes, once otherwise.
+    let themes: &[&str] = if std::env::var_os("LABCRAFT_IDE_SHOT").is_some() { &["light", "dark"] } else { &["light"] };
+    for theme in themes {
+        toggle_panel_diagram_in(theme);
+    }
+}
+
+fn toggle_panel_diagram_in(theme: &str) {
+    let mut harness = harness_with(fake(), prefs_with("appearance.theme", json!(theme)));
+    steps(&mut harness, 4);
+    let views_on =
+        |harness: &Harness<'_, State>| ["Diagram", "Text", "Block", "Panel"].into_iter().filter(|view| toolbar_on(harness, view)).collect::<Vec<_>>();
+    let tab = |harness: &Harness<'_, State>| {
+        let view = harness.state().host.snapshot().view;
+        view.tabs.get("main").map(|tab| (tab.view.as_str().to_owned(), tab.split.map(|split| split.as_str().to_owned())))
+    };
+    // The diagram alone: its icon lit, neither split.
+    assert_eq!(views_on(&harness), ["Diagram"]);
+    assert!(!toolbar_on(&harness, PANEL_SPLIT) && !toolbar_on(&harness, TEXT_SPLIT));
+    shot(&mut harness, &format!("panel-split-off-{theme}"));
+    // The toggle after the one of Text | Diagram.
+    assert!(harness.get_by_label(PANEL_SPLIT).rect().left() > harness.get_by_label(TEXT_SPLIT).rect().right(), "after Text | Diagram");
+    // A click: the panel beside the diagram, the toggle lit, no icon of a view lit.
+    harness.state().host.sent.borrow_mut().clear();
+    harness.get_by_label(PANEL_SPLIT).click();
+    steps(&mut harness, 4);
+    let sent = harness.state().host.sent.borrow().clone();
+    assert!(sent.contains(&("view.set_view".to_owned(), json!({ "function": "main", "view": "panel", "split": "diagram" }))), "{sent:?}");
+    assert_eq!(tab(&harness), Some(("panel".to_owned(), Some("diagram".to_owned()))));
+    assert!(toolbar_on(&harness, PANEL_SPLIT) && !toolbar_on(&harness, TEXT_SPLIT));
+    assert!(views_on(&harness).is_empty(), "{:?}", views_on(&harness));
+    harness.hover_at(egui::pos2(600.0, 700.0));
+    steps(&mut harness, 2);
+    shot(&mut harness, &format!("panel-split-on-{theme}"));
+    // A click on it lit: the diagram alone again, the one view a tab keeps no entry for.
+    harness.state().host.sent.borrow_mut().clear();
+    harness.get_by_label(PANEL_SPLIT).click();
+    steps(&mut harness, 4);
+    let sent = harness.state().host.sent.borrow().clone();
+    assert!(sent.contains(&("view.set_view".to_owned(), json!({ "function": "main", "view": "diagram" }))), "{sent:?}");
+    assert_eq!(tab(&harness), None);
+    assert_eq!(views_on(&harness), ["Diagram"]);
+    assert!(!toolbar_on(&harness, PANEL_SPLIT));
+    // The panel beside the text is a split with the text: Text | Diagram is lit, not this one.
+    harness.state().host.session.borrow_mut().execute("view.set_view", &json!({ "function": "main", "view": "panel", "split": "text" })).unwrap();
+    steps(&mut harness, 4);
+    assert!(!toolbar_on(&harness, PANEL_SPLIT) && toolbar_on(&harness, TEXT_SPLIT));
+}
+
 #[test]
 fn a_panel_closed_comes_back_from_view() {
     let mut harness = harness(fake());
