@@ -1789,7 +1789,7 @@ of the files, from the same code, which a test compares on `examples/`.
 | Every function of the repository painted on the canvas without a window: both themes, unfolded and in tabs, each arm shown, at the three zooms of notation 7; no colour of an unknown token. The tabs, the glide, the zoom, the font installed by the canvas, the grid | `tests/harness`, `editor` tests | 6.1 |
 | The seven families of M0a through `diagram`, native and WASM, and Traces through the reader | `tests/harness`, `apps/labcraft-cli/tests` | 4 |
 | Maximum nesting through `diagram`: 256 levels on the stack of a worker, as for `format` (section 4) | `tests/harness` | 4 |
-| Placing and routing within 2 s and 512 MB, 1,000 nodes within 1 s, reading a trace within 5 s and 512 MB, and `diagram --trace` as a whole within 7 s and 1 GB *(proposed)*, on the corpora and on cases built to cost the most (wires over many columns, deep chains of structures, values kept just under 384 MiB): `cargo xtask bounds` | `tests/harness/tests/bounds.rs` | 4, 6.4 |
+| Placing and routing within 2 s and 512 MB, 1,000 nodes within 1 s, the median frame of the preview of a drag just under its budget within 4 ms (12.4), reading a trace within 5 s and 512 MB, and `diagram --trace` as a whole within 7 s and 1 GB *(proposed)*, on the corpora and on cases built to cost the most (wires over many columns, deep chains of structures, values kept just under 384 MiB): `cargo xtask bounds` | `tests/harness/tests/bounds.rs` | 4, 6.4 |
 | File change to new drawing within 200 ms, through the session and the watcher, without a window; such a test of the clock goes in `timing.rs`, which runs alone (`.config/nextest.toml`) | `apps/labcraft/tests/timing.rs` | 6.3 |
 | The test-group `clock` of `.config/nextest.toml`: `timing.rs` and every test of `apps/` that bounds a duration from above against a budget, one at a time, which `cargo xtask test` runs last, alone, after every other test. `threads-required` keeps the other tests out, not the windows, servers and processes they leave closing, which take the processor while the clock is read (#420). A test that only bounds a duration from below, or a wait far above what it waits for, which only turns a hang into a failure, stays out; no test is retried. Each file of the group checks that its filter still names its tests | `apps/labcraft/tests/timing.rs`, `elsewhere.rs`, `agents.rs`, `session.rs` | — |
 | The web viewer: the messages of the page and the worker, the session of the worker on every bundled function, a drawing that traps (the first function's included) and a folder that traps twice, the walk of a folder at its limits, the zip of `Download` read back by another reader, natively and in WASM; the page in headless Chrome, which draws, traps its worker and draws again, then plays scenario 8 of M1 | `apps/labcraft-web`, `cargo xtask web-smoke` | 6.5 |
@@ -1949,12 +1949,15 @@ fuzzing looks for (12.10).
   same input and draw the same routes. The preview keeps the frame as it is drawn. The budget of 4 ms is a number of
   nodes, wires and waypoints of the bodies that one preview routes again, `PREVIEW_WORK`, 400 *(proposed)*: in release,
   routing again a chain of 100 nodes where each adds the two before it (300 nodes and wires) took 2 ms, one of 200 about
-  4 ms. The drawing reads no clock, which WASM lacks, and a count gives the same preview everywhere. Past it the preview
-  keeps the square route of step 2b, as the drag of 100 nodes of the function of 1,000 that `cargo xtask frames` times
-  does; a move by nothing routes nothing again. The tests of `diagram` hold the preview to the drawing after the drop
-  (`tests/preview.rs`); the figure of the drop drags each node of each example 16 units across and 40 down, and counts,
-  among the drags that put the node where it was dropped and after which nothing else moved, those that the drop draws
-  as the preview did, and the other wires whose route changed.
+  4 ms. `cargo xtask bounds` times it just under the budget (#708), on that kind of chain alone: the chain of
+  `frames_case` cut to 132 nodes, which counts 395, dragged 60 frames, one node or 20 together; the median of its frames
+  stays within 4 ms. On a Windows laptop with a Core i7-8550U, in release, that median is 1.3 to 1.8 ms, and its slowest
+  frames 2.4 to 4.6 ms. The drawing reads no clock, which WASM lacks, and a count gives the same preview everywhere.
+  Past it the preview keeps the square route of step 2b, as the drag of 100 nodes of the function of 1,000 that
+  `cargo xtask frames` times does; a move by nothing routes nothing again. The tests of `diagram` hold the preview to
+  the drawing after the drop (`tests/preview.rs`); the figure of the drop drags each node of each example 16 units
+  across and 40 down, and counts, among the drags that put the node where it was dropped and after which nothing else
+  moved, those that the drop draws as the preview did, and the other wires whose route changed.
 - **As step 3a writes them.** The drawing lists its terminals as ports (`Drawing::ports`, `Port`), not in the SVG:
   where a wire meets each, the node or the frame it belongs to, its body, whether it takes a wire, its name as
   `wire.connect` names it (commands.md 9.2: `sq.b`, `msg.parts.2`, `n.after`, `output y` for an end, a value or
