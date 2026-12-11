@@ -56,6 +56,8 @@ craft-ui-shell = { git = "https://github.com/storytold/craft-libs", rev = "79f8c
 craft-ui-widgets = { git = "https://github.com/storytold/craft-libs", rev = "79f8c766f9d89077503d589a7cfe8f0a726949cb" }
 # What `#[derive(PlainData)]` names when the facade is not there.
 craft-tracked = { git = "https://github.com/storytold/craft-libs", rev = "79f8c766f9d89077503d589a7cfe8f0a726949cb" }
+craft-platform = { git = "https://github.com/storytold/craft-libs", rev = "79f8c766f9d89077503d589a7cfe8f0a726949cb", default-features = false }
+craft-update = { git = "https://github.com/storytold/craft-libs", rev = "79f8c766f9d89077503d589a7cfe8f0a726949cb" }
 craft-window = { git = "https://github.com/storytold/craft-libs", rev = "79f8c766f9d89077503d589a7cfe8f0a726949cb", features = ["ui"] }
 
 # The suite's fork of egui, at the revision that craft-libs pins (`[patch.crates-io]` below). No default fonts:

@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::mpsc::Receiver;
 use std::sync::{Arc, OnceLock};
-use std::time::Instant;
+use std::time::{Instant, SystemTime};
 
 use craft_dialogs::{Answer, Dialogs, FileDialog};
 use craft_settings::{Location, Settings, SettingsStore};
@@ -33,6 +33,7 @@ use labcraft::examples;
 use labcraft::frames::{self, Frames};
 use labcraft::session::{self, Handle, Opening};
 use labcraft::target;
+use labcraft::updates::Checker;
 use labcraft_diagram::style;
 use labcraft_editor::Canvas;
 use labcraft_engine::settings as keyed;
@@ -221,7 +222,9 @@ fn open() -> ExitCode {
             let install = craft_ui_contract::InstallSpec::new(shell, Arc::new(craft_window::system::SystemWindows))
                 .frame(decision)
                 .system(system)
-                .app_id("labcraft");
+                .app_id("labcraft")
+                // The links the window opens (a release page, the cards of what is planned) go to the browser of the system.
+                .open_links(craft_platform::open::open_external);
             craft_ui_shell::shell::embed::install(&creation.egui_ctx, install, &fonts())?;
             Ok(Box::new(App::new(&creation.egui_ctx, options)))
         }),
@@ -359,6 +362,8 @@ struct App {
     timing: Option<Timing>,
     /// The files that `labcraft FILE` asked to show, taken from the channel, shown by the next `ui` (cli.md 8).
     shows: Vec<String>,
+    /// The checks for a newer version (ide.md 2).
+    updates: Checker,
 }
 
 impl App {
@@ -397,9 +402,11 @@ impl App {
             connecting: None,
             timing: std::env::var_os(frames::VARIABLE).is_some().then(Timing::new),
             shows: Vec::new(),
+            updates: Checker::of_the_process(),
         };
         app.ide.set_connects_agents(true);
         app.ide.set_reaches_hardware(true);
+        app.ide.set_checks_updates(true);
         if let Some(problem) = problem {
             app.say_on_start(problem);
         }
@@ -622,6 +629,7 @@ impl App {
         self.found = spawned.ok().map(|_| receiver);
     }
 
+    #[expect(clippy::disallowed_methods, reason = "the desktop app, never built for WASM, where the clock traps")]
     fn outward(&mut self, ctx: &egui::Context, asked: Outward) {
         match asked {
             // A folder given (the form of the palette) is taken as the dialog would give it.
@@ -642,8 +650,19 @@ impl App {
                 self.dialogs.ask(FileDialog::open().title("Open a trace").filter("Trace", &["jsonl"]), Ask::Trace(function))
             }
             Outward::ConnectAgent => self.connect_agents(ctx),
+            Outward::CheckUpdates => {
+                let found = self.updates.ask(SystemTime::now(), waker(ctx));
+                self.update_found(found);
+            }
             // The window never asks it here, whose files are on the disk (`catalog::DOWNLOAD_ON_DISK`).
             Outward::Download => {}
+        }
+    }
+
+    /// What a check for a newer version came to, if it answered, for the window (ide.md 2).
+    fn update_found(&mut self, found: Option<(labcraft_ide::updates::Found, bool)>) {
+        if let Some((found, asked)) = found {
+            self.ide.update_found(found, asked);
         }
     }
 
@@ -799,6 +818,13 @@ impl eframe::App for App {
             if let (Some(labcraft_editor::Intent::Move { nodes, by }), Some(project)) = (timing.drive(canvas, now), &self.project) {
                 self.ide.ask_canvas_move(project, function, &nodes, by);
             }
+        }
+        let by_itself = self.ide.checks_updates_by_itself();
+        let found = self.updates.tick(SystemTime::now(), by_itself, waker(&ctx));
+        self.update_found(found);
+        // A window left alone draws no frame: the next check of the day, or the retry, asks for one.
+        if let Some(due) = self.updates.due_in(SystemTime::now()).filter(|_| by_itself) {
+            ctx.request_repaint_after(due);
         }
         self.ask_about_agents();
         let host = self.project.as_ref().map(|project| project as &dyn Host);
@@ -1025,4 +1051,10 @@ fn fonts() -> UiFonts<'static> {
         .app_face("Hack", FontData::from_static(labcraft_editor::HACK), &[FontRef::monospace(), FontRef::named(labcraft_editor::FAMILY)])
         .family(Family::named(labcraft_editor::FAMILY).monospaced())
         .system_fonts(SystemFonts::AfterCraft)
+}
+
+/// What a thread calls when its answer is there: the window draws it.
+fn waker(ctx: &egui::Context) -> impl Fn() + Send + 'static {
+    let ctx = ctx.clone();
+    move || ctx.request_repaint()
 }

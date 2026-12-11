@@ -2453,3 +2453,25 @@ fn the_operator_window_is_of_the_run_and_not_of_a_tab() {
     session.files_changed();
     assert_eq!(session.view().operator, None);
 }
+
+/// The settings of the checks for a newer version are about the computer (ide.md 2; decision of the owner,
+/// 2026-12-12): an agent neither reads nor writes them, and `settings.get` without a key leaves them out for it.
+#[test]
+fn an_agent_neither_reads_nor_writes_the_settings_of_the_updates() {
+    let mut session = session_on(Arc::new(project()));
+    let agent = crate::Author::Agent("claude-code".to_owned());
+    for (id, params) in [
+        ("settings.set", json!({ "key": "updates.check", "value": false, "scope": "user" })),
+        ("settings.set", json!({ "key": "updates.skipped", "value": "9.0.0", "scope": "user" })),
+        ("settings.get", json!({ "key": "updates.check" })),
+    ] {
+        let refused = session.execute_as(&agent, id, &params).unwrap_err();
+        assert_eq!(refused.code, "agent.not_allowed", "{params}");
+        assert!(refused.message.contains("a setting of this computer"), "{}", refused.message);
+    }
+    let all = session.execute_as(&agent, "settings.get", &json!({})).unwrap();
+    let keys: Vec<&str> = all["settings"].as_array().unwrap().iter().filter_map(|row| row["key"].as_str()).collect();
+    assert!(keys.iter().all(|key| !key.starts_with("updates.") && !key.starts_with("ai.")), "{keys:?}");
+    // The user sets them.
+    assert_eq!(ok(&mut session, "settings.set", json!({ "key": "updates.check", "value": false, "scope": "user" }))["scope"], "user");
+}

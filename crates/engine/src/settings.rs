@@ -29,6 +29,8 @@ pub enum Kind {
     Clients(Leaf),
     /// A function of the project, named as `view.show_function` names it, or `""` for none; the default is `""`.
     Function,
+    /// A version of LabCraft, as its releases name it (`0.8.0`), or `""` for none; the default is `""`.
+    Version,
 }
 
 /// What a table of MCP clients keeps for a client and a canonical folder.
@@ -101,13 +103,15 @@ pub const OPERATOR_WINDOW: &str = "panel.operator_window";
 pub const AI_ENABLED: &str = "ai.enabled";
 pub const AI_POLICIES: &str = "ai.policies";
 pub const AI_PROJECTS: &str = "ai.projects";
+pub const UPDATES_CHECK: &str = "updates.check";
+pub const UPDATES_SKIPPED: &str = "updates.skipped";
 
 /// The policies an agent attached to the IDE may have (ide.md 8), as `ai.policies` writes them.
 pub const POLICIES: [&str; 3] = ["ask", "edits", "all"];
 
 /// The groups, in the order of the dialog, each with its title.
 pub const GROUPS: &[(&str, &str)] =
-    &[("appearance", "Appearance"), ("view", "View"), ("editor", "Editor"), ("run", "Run"), ("panel", "Panel"), ("ai", "AI")];
+    &[("appearance", "Appearance"), ("view", "View"), ("editor", "Editor"), ("run", "Run"), ("panel", "Panel"), ("ai", "AI"), ("updates", "Updates")];
 
 const fn key(id: &'static str, title: &'static str, help: &'static str, kind: Kind, project: bool) -> Key {
     Key { id, title, help, kind, project }
@@ -191,11 +195,19 @@ pub const KEYS: &[Key] = &[
         Kind::Clients(Leaf::Project),
         false,
     ),
+    key(UPDATES_CHECK, "Check for updates", "Ask GitHub for a newer release at start and once a day.", Kind::Bool(true), false),
+    key(UPDATES_SKIPPED, "Version skipped", "The release that Skip this version set aside: its mark does not show.", Kind::Version, false),
 ];
 
 /// Whether a key is one of the settings of AI and of the agents, which an agent neither reads nor writes (ide.md 8).
 pub fn of_ai(id: &str) -> bool {
     id.starts_with("ai.")
+}
+
+/// Whether a key is one that an agent neither reads nor writes: those of AI and of the agents (ide.md 8), and those of
+/// the checks for a newer version, about the computer (ide.md 2; decision of the owner, 2026-12-12).
+pub fn refused_to_agents(id: &str) -> bool {
+    of_ai(id) || id.starts_with("updates.")
 }
 
 /// The key `id`, if it is one.
@@ -223,7 +235,7 @@ impl Key {
             Kind::Bool(on) => Value::Bool(on),
             Kind::Choice(_, default) => Value::String(default.to_owned()),
             Kind::LibraryColors | Kind::Clients(_) => Value::Object(Map::new()),
-            Kind::Function => Value::String(String::new()),
+            Kind::Function | Kind::Version => Value::String(String::new()),
             Kind::Colour => Value::Null,
         }
     }
@@ -240,12 +252,17 @@ impl Key {
             Kind::Clients(leaf) => clients_refused(value, leaf).map(|why| format!("`{}`: {why}", self.id)),
             Kind::Function => (!value.as_str().is_some_and(|name| name.len() <= MAX_FUNCTION))
                 .then(|| format!("`{}` is the name of a function, of at most {MAX_FUNCTION} bytes, or `\"\"`", self.id)),
+            Kind::Version => (!value.as_str().is_some_and(|version| version.len() <= MAX_VERSION))
+                .then(|| format!("`{}` is a version, of at most {MAX_VERSION} bytes, or `\"\"`", self.id)),
         }
     }
 }
 
 /// At most this many bytes in the name of a function of a setting, as in a path of the project.
 const MAX_FUNCTION: usize = 4096;
+
+/// At most this many bytes in a version of a setting *(proposed)*: a release names its own in a few.
+const MAX_VERSION: usize = 64;
 
 /// At most this many libraries in `appearance.library_colors` *(proposed)*.
 const MAX_LIBRARIES: usize = 1_000;
@@ -471,6 +488,8 @@ impl Stores {
             record_values: on(RECORD_VALUES),
             real_time: on(REAL_TIME),
             ai: on(AI_ENABLED),
+            update_checks: on(UPDATES_CHECK),
+            skipped: named(UPDATES_SKIPPED),
         }
     }
 }
@@ -537,6 +556,10 @@ pub struct Values {
     pub real_time: bool,
     /// `ai.enabled`: the switch of AI (ide.md 8).
     pub ai: bool,
+    /// `updates.check`: the desktop window asks for a newer release at start and once a day (ide.md 2).
+    pub update_checks: bool,
+    /// `updates.skipped`: the release that "Skip this version" set aside, `""` for none (ide.md 2).
+    pub skipped: String,
 }
 
 impl Default for Values {
@@ -723,7 +746,7 @@ pub(crate) fn get(session: &Session, params: &Params, agent: bool) -> Result<Val
     };
     let rows: Vec<Value> = match params.get("key").and_then(Value::as_str) {
         Some(id) => vec![row(known(id)?)],
-        None => KEYS.iter().filter(|key| !(agent && of_ai(key.id))).map(row).collect(),
+        None => KEYS.iter().filter(|key| !(agent && refused_to_agents(key.id))).map(row).collect(),
     };
     Ok(json!({ "settings": rows }))
 }
@@ -956,6 +979,8 @@ mod tests {
         assert_eq!(kept_policy(&policies, "Claude Code", "/home/ada/bench"), Some("edits"));
         assert_eq!(kept_policy(&policies, "Claude Code", "/elsewhere"), None);
         assert!(of_ai(AI_POLICIES) && !of_ai(THEME));
+        assert!(refused_to_agents(AI_POLICIES) && refused_to_agents(UPDATES_CHECK) && refused_to_agents(UPDATES_SKIPPED));
+        assert!(!refused_to_agents(THEME));
     }
 
     /// `ai.projects` (ide.md 8; mcp.md 1): a client, the folder it started in, the project the user chose; written as

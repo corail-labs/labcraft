@@ -92,6 +92,9 @@ impl Dialog {
                     Kind::LibraryColors => library_colors(ui, picking, &value, libraries, &mut asked),
                     Kind::Clients(leaf) => kept(ui, key, leaf, &value, &mut asked),
                     Kind::Colour => colour(ui, key, picking, &value, &mut asked),
+                    Kind::Version => {
+                        ui.label(RichText::new(value.as_str().filter(|version| !version.is_empty()).unwrap_or(NONE)).weak());
+                    }
                     _ => {}
                 }
             });
@@ -119,11 +122,12 @@ fn shown(key: &Key, stores: &Stores, project: bool) -> Value {
     if project { stores.get(key).0 } else { stores.user.get(key.id).cloned().unwrap_or_else(|| key.default_value()) }
 }
 
-/// The keys that `search` keeps, by group. The web serves no agent (ide.md 12): no group of AI there.
+/// The keys that `search` keeps, by group. The web serves no agent (ide.md 12) and checks for no newer version, since it
+/// always serves the latest (ide.md 2): no group of AI or of the updates there.
 fn groups(stores: &Stores, project: bool, search: &str, functions: &[String]) -> Vec<Group> {
     GROUPS
         .iter()
-        .filter(|(group, _)| *group != "ai" || !cfg!(target_arch = "wasm32"))
+        .filter(|(group, _)| !matches!(*group, "ai" | "updates") || !cfg!(target_arch = "wasm32"))
         .map(|(group, title)| {
             let keys = KEYS.iter().filter(|key| key.group() == *group && matches(key, search));
             Group { title: (*title).to_owned(), rows: keys.map(|key| row(key, stores, project, functions)).collect() }
@@ -149,8 +153,8 @@ fn row(key: &'static Key, stores: &Stores, project: bool, functions: &[String]) 
             names: names.iter().map(|name| crate::block::capital(name)).collect(),
             chosen: names.iter().position(|name| value.as_str() == Some(*name)),
         },
-        // Listed under it.
-        Kind::LibraryColors | Kind::Clients(_) | Kind::Colour => Control::List,
+        // Listed under it; the version skipped is only said, and `Reset` takes it out.
+        Kind::LibraryColors | Kind::Clients(_) | Kind::Colour | Kind::Version => Control::List,
         // None, then the functions of the project, by their names; a name that is no longer one is listed too.
         Kind::Function => {
             let named = value.as_str().unwrap_or_default();

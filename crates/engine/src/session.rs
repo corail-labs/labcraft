@@ -401,12 +401,14 @@ impl Session {
         if let Some(reason) = self.not_enabled(command) {
             return Err(CommandError::new("command.not_enabled", format!("`{id}` is not enabled: {reason}")));
         }
-        // The settings of AI and of the agents are the user's, whatever the policy of the agent (ide.md 8).
+        // The settings of AI and of the agents, and those of the checks for a newer version, are the user's, whatever
+        // the policy of the agent (ide.md 2 and 8).
         if author.is_agent()
             && matches!(id, "settings.get" | "settings.set")
-            && let Some(key) = params.get("key").and_then(Value::as_str).filter(|key| crate::settings::of_ai(key))
+            && let Some(key) = params.get("key").and_then(Value::as_str).filter(|key| crate::settings::refused_to_agents(key))
         {
-            return Err(CommandError::new("agent.not_allowed", format!("`{key}` is a setting of AI: only the user reads and sets it")));
+            let what = if crate::settings::of_ai(key) { "a setting of AI" } else { "a setting of this computer" };
+            return Err(CommandError::new("agent.not_allowed", format!("`{key}` is {what}: only the user reads and sets it")));
         }
         let params = params::judge(command, params)?;
         guarded(id, || self.dispatch(author, command, &params, waiter)).unwrap_or_else(|internal| {

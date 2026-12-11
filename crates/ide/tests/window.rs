@@ -2668,8 +2668,8 @@ fn real_hardware_is_the_bench_with_no_simulation_file() {
     }
     // No longer planned: no card.
     let keymap = labcraft_ide::keys::keymap(craft_keymap::Platform::Windows);
-    let entries = labcraft_ide::catalog::palette_entries(&keymap, true, true, false, true);
-    let web = labcraft_ide::catalog::palette_entries(&keymap, true, true, false, false);
+    let entries = labcraft_ide::catalog::palette_entries(&keymap, true, true, false, true, true);
+    let web = labcraft_ide::catalog::palette_entries(&keymap, true, true, false, false, false);
     assert!(web.iter().all(|entry| entry.id != "ide.real_hardware"), "not where the host has no native library");
     assert!(entries.iter().all(|entry| entry.id != "ide.planned.instruments"));
     let real = entries.iter().find(|entry| entry.id == "ide.real_hardware").expect("an entry of the palette");
@@ -4677,4 +4677,89 @@ fn the_grid_asks_again_after_a_setting_a_check_and_a_file_and_never_waits() {
     assert!(palette_cell(&harness, "Volts").is_none(), "no button for a type");
     assert!(harness.query_by_label("Volts").is_some(), "its cell, a label");
     assert!(grid_asked(&harness).iter().all(|(names, _)| !names.iter().any(|name| name == "Volts")), "a type never asked");
+}
+
+/// A newer version (ide.md 2, #331): what the app found, given here as GitHub would make it found, shows a mark beside
+/// the version in the top bar and opens nothing; a click opens the dialog, whose `Skip this version` keeps the version
+/// in `updates.skipped`, so that its mark goes and that of a newer one comes; `Help > Check for Updates` asks the app
+/// and always answers in the dialog, and a release found again by hand is no longer skipped.
+#[test]
+fn a_newer_version_shows_a_mark_whose_dialog_skips_it() {
+    use labcraft_ide::updates::{Found, Release};
+    let release = |version: &str| Release {
+        version: version.to_owned(),
+        notes: "What changed.".to_owned(),
+        page: format!("https://github.com/corail-labs/labcraft/releases/tag/v{version}"),
+    };
+    // The mark, as the readers of the screen hear it: the version, then what its hover says.
+    let marked = |version: &str| format!("{}, LabCraft {version} is out", labcraft_ide::VERSION);
+    let mut harness = harness(fake());
+    harness.state_mut().ide.set_checks_updates(true);
+    steps(&mut harness, 2);
+    assert!(harness.query_by_label(labcraft_ide::VERSION).is_some(), "the version, without a mark");
+    harness.state_mut().ide.update_found(Found::Newer(release("9.1.0")), false);
+    steps(&mut harness, 2);
+    assert!(harness.query_by_label("LabCraft 9.1.0 is out").is_none(), "nothing opens by itself");
+    harness.get_by_label(&marked("9.1.0")).click();
+    steps(&mut harness, 2);
+    assert!(harness.query_by_label("LabCraft 9.1.0 is out").is_some());
+    assert!(harness.query_by_label("What changed.").is_some(), "the notes of the release");
+    shot(&mut harness, "update-dialog");
+    harness.get_by_label("Open the release page").click();
+    steps(&mut harness, 2);
+    assert_eq!(harness.state().outward, [Outward::OpenLink("https://github.com/corail-labs/labcraft/releases/tag/v9.1.0".to_owned())]);
+    harness.get_by_label("Skip this version").click();
+    steps(&mut harness, 4);
+    assert!(harness.query_by_label("LabCraft 9.1.0 is out").is_none(), "the dialog closes");
+    assert_eq!(harness.state().ide.prefs().settings.get("updates.skipped"), Some(&json!("9.1.0")));
+    assert!(harness.query_by_label(&marked("9.1.0")).is_none(), "a version skipped has no mark");
+    harness.state_mut().ide.update_found(Found::Newer(release("9.1.0")), false);
+    steps(&mut harness, 2);
+    assert!(harness.query_by_label(&marked("9.1.0")).is_none(), "nor at the next day's check");
+    harness.state_mut().ide.update_found(Found::Newer(release("9.2.0")), false);
+    steps(&mut harness, 2);
+    assert!(harness.query_by_label(&marked("9.2.0")).is_some(), "a newer one shows");
+    // `Help > Check for Updates`: the app is asked, and the dialog waits for its answer.
+    harness.state_mut().outward.clear();
+    harness.state_mut().ide.ask("ide.check_updates");
+    steps(&mut harness, 2);
+    assert_eq!(harness.state().outward, [Outward::CheckUpdates]);
+    assert!(harness.query_by_label("Checking…").is_some());
+    harness.state_mut().ide.update_found(Found::UpToDate, true);
+    steps(&mut harness, 2);
+    assert!(harness.query_by_label(&format!("LabCraft {} is up to date.", labcraft_ide::VERSION)).is_some());
+    assert!(harness.query_by_label(&marked("9.2.0")).is_none(), "up to date: no mark");
+    harness.get_by_label("Close").click();
+    steps(&mut harness, 2);
+    harness.state_mut().ide.ask("ide.check_updates");
+    steps(&mut harness, 2);
+    harness.state_mut().ide.update_found(Found::Failed("couldn't reach GitHub (dns failed)".to_owned()), true);
+    steps(&mut harness, 2);
+    assert!(harness.query_by_label("The check failed: couldn't reach GitHub (dns failed).").is_some(), "a failure asked for is said");
+    harness.get_by_label("Close").click();
+    steps(&mut harness, 2);
+    // The release skipped, found again by hand: shown, and no longer skipped.
+    harness.state_mut().ide.ask("ide.check_updates");
+    steps(&mut harness, 2);
+    harness.state_mut().ide.update_found(Found::Newer(release("9.1.0")), true);
+    steps(&mut harness, 4);
+    assert!(harness.query_by_label("LabCraft 9.1.0 is out").is_some());
+    assert_eq!(harness.state().ide.prefs().settings.get("updates.skipped"), None);
+    harness.get_by_label("Remind me later").click();
+    steps(&mut harness, 2);
+    assert!(harness.query_by_label(&marked("9.1.0")).is_none(), "put off until the next check");
+    harness.state_mut().ide.update_found(Found::Newer(release("9.1.0")), false);
+    steps(&mut harness, 2);
+    assert!(harness.query_by_label(&marked("9.1.0")).is_some(), "the next day's check shows it again");
+    shot(&mut harness, "update-mark");
+}
+
+/// The web page always serves the latest (ide.md 2): `Check for Updates` asked all the same says why, and asks nothing.
+#[test]
+fn a_window_that_does_not_check_says_so_when_asked_to() {
+    let mut harness = harness(fake());
+    harness.state_mut().ide.ask("ide.check_updates");
+    steps(&mut harness, 2);
+    assert!(harness.state().outward.is_empty());
+    assert!(harness.query_by_label_contains("it always serves the latest").is_some());
 }

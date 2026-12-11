@@ -1108,9 +1108,12 @@ saying so (decision of the owner, 2026-11-15).
 | `ai.enabled` | boolean | `true` | no | The switch of AI: off, no agent attaches to the window, and the window shows nothing of AI (ide.md 8) |
 | `ai.policies` | a table: MCP client → canonical folder of a project → `ask`, `edits` or `all` | `{}` | no | The policy the user kept for a client on a project, which answers its first connection without asking (ide.md 8) |
 | `ai.projects` | a table: MCP client → canonical folder it started in → canonical folder of a project | `{}` | no | The project the user chose, and kept, for a client started in a folder that no window shows: its next start there attaches to the window of that project without asking, while one shows it (ide.md 8; mcp.md 1) |
+| `updates.check` | boolean | `true` | no | *(proposed)* The desktop window asks GitHub for a newer release at start and once a day; off, only `Help > Check for Updates` asks (ide.md 2) |
+| `updates.skipped` | a version, or `""` | `""` | no | *(proposed)* The release that "Skip this version" set aside: its mark does not show, that of a newer one does; `Help > Check for Updates` clears it when it finds that release again (ide.md 2) |
 
-The settings of AI and of the agents (`ai.*`, ide.md 8) are the user's: an agent neither reads nor writes them
-(`agent.not_allowed`), and `settings.get` without a key leaves them out for it. Where the
+The settings of AI and of the agents (`ai.*`, ide.md 8), and those of the checks for a newer version (`updates.*`,
+ide.md 2), are the user's: an agent neither reads nor writes them (`agent.not_allowed`), and `settings.get` without a
+key leaves them out for it. Where the
 panels are, the detached windows and the insertions of the user are the state of the window, kept with it, not keys.
 
 ### 9.8 Making a function from a selection

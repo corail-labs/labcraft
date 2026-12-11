@@ -43,7 +43,8 @@ NI (D-23). Its pieces that another IDE can use are written for that from the sta
 
 - **The top bar is the title bar**: the logo; a house that opens the start page; the menus `File`, `Edit`, `View`, `Run`, `Help`; undo and redo; the
   workspaces (section 6); in the middle, the name of the project and the field that opens the command palette
-  (section 5); on the right, the state of the agent (section 8), the settings, the help, the version, the buttons of the
+  (section 5); on the right, the state of the agent (section 8), the version (with the mark of a newer version,
+  below), the settings, the help, the buttons of the
   interface (a sun or a moon that switches to the light or the dark theme, as in the other Craft apps, then the mode
   “Every function in its window” of section 9) and, where the desktop draws none, the buttons of the window. An empty part of the bar moves the window, a double click
   maximizes it. On macOS the menus are those of the system bar, and the bar leaves room for the buttons of the
@@ -145,7 +146,7 @@ neutral graphite with an indigo accent, the default; **Lab**, blue slate with a 
 window (decision of the owner, 2026-11-20). Under its title, two tabs choose the store it writes, `User` or `Project`
 (greyed without a project open); under them, a field keeps the keys whose name or help holds what is typed. It shows the
 keys of [commands.md](commands.md) 9.7 on one page, by group, with a **rail** of the groups on its left (`Appearance`,
-`View`, `Editor`, `Run`, and `AI` on the desktop): a click scrolls the page to a group, the group in view is marked, and
+`View`, `Editor`, `Run`, and `AI` and `Updates` on the desktop): a click scrolls the page to a group, the group in view is marked, and
 one that the search leaves without a key is greyed. In a narrow window the rail is a strip above the page, and in a
 narrower one each control goes under its title and help. Every key has the same **row**: its title with its line of help
 under it, in a block of one width, then its control (a checkbox; a segmented control for a choice of up to three names,
@@ -162,6 +163,35 @@ the code” until they pick one. A change applies at once, by `settings.set`;
 canvas pans`, `Run > Record values` and the others) write the same keys, in the store of the user; one whose key the project
 holds shows the project's value, greyed, and the dialog changes it. The window opens at 1,280 × 800 at least *(proposed)*; under 1,000 pixels of width, the side
 panels fold first.
+
+**A newer version** *(proposed)* (decisions of the owner, 2026-12-11, #331). The desktop window says when a newer
+release of LabCraft is out; it never updates by itself. `labcraft-cli` (scripts, the CI), the web page (it always serves
+the latest) and the operator window (section 9: an operator sees their panel and nothing else) never ask.
+
+- **When.** At start, then once a day while the window is open, in the background: the window never waits for the
+  answer (architecture 12.7). A check that fails (no network, a timeout, GitHub's limit reached) says nothing, and the
+  window asks again an hour later, or when GitHub says its limit ends.
+- **What is sent.** One GET to the API of GitHub, the latest release of `corail-labs/labcraft`
+  (`/repos/corail-labs/labcraft/releases/latest`), with nothing about the user, the machine or the project: its
+  User-Agent is `LabCraft`, without the version, and the comparison is made in the window. It gives up after 20 s,
+  the timeout of `craft-update` for a request to the API of GitHub.
+- **Which release.** The one that GitHub gives as the latest: published, never a draft or a pre-release. It is newer
+  when its version is greater as semver says: a build `-dev` whose version is above the last release sees nothing.
+- **The mark.** A dot in the accent colour after the version in the top bar, which says on hover `LabCraft 0.8.0 is
+  out`; nothing opens by itself, since a dialog at start would interrupt someone starting a test bench. A click opens
+  the dialog `LabCraft 0.8.0 is out`: the version of the window, the notes of the release, which scroll, and
+  `Open the release page` (the page in the browser), `Skip this version` and `Remind me later`; `Close` or Escape
+  closes it and leaves the mark. `Skip this version` keeps that version in `updates.skipped` (commands.md 9.7): its
+  mark does not come back, and that of a newer one does. `Remind me later` hides the mark until the next start or
+  the next day's check.
+- **`Help > Check for Updates`** (`ide.check_updates`) asks at once, even with `updates.check` off, and always
+  answers in the same dialog: `Checking…`, then the newer release, shown even when it was skipped or put off (and no
+  longer skipped), or `LabCraft 0.7.0 is up to date`, or why the check failed.
+- **Turning it off.** The setting "check for updates" (`updates.check`, on by default) of the user only, since it is
+  about the machine, not a rule of the team, and which an agent neither reads nor writes, as `updates.skipped`
+  (commands.md 9.7; decision of the owner, 2026-12-12), stops the checks at start and each day; `Help > Check for Updates` still
+  asks. On a machine without network or under a policy, `LABCRAFT_NO_UPDATE_CHECK` ([cli.md](cli.md) 8) stops every
+  request, and `Help > Check for Updates` says that this computer does not check.
 
 ## 3. The tabs of a function
 
