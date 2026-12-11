@@ -390,11 +390,11 @@ greyed and says why.
   which holds the functions, the types and the folders of the project (#362). After it, outside it, a group line
   **Shipped libraries** *(proposed)*, closed by default, holds every shipped library, whether the project uses it or not,
   as `Palette` lists them: a line each (`core`, `visa`, `scpi`…), closed by default too, and in it its functions, then
-  its types (`type Address`), each with its help on hover, its signature and its documentation, and in `Inspector`
-  (decisions of the owner, 2026-12-11, #697). They are read only: a click opens the function or the type in its tab,
+  its types (`type Address`), each with its help on hover, its signature and its documentation, which `Inspector` shows too once its tab is
+  open (decisions of the owner, 2026-12-11, #697). They are read only: a click opens the function or the type in its tab,
   as one of the project opens (`view.show_function`, `view.show_file`), read only with the line that says why (section
   3); the right click has only Open and Open in a window, each a command, and nothing that writes. A function of a
-  primitive library (`core`, `string`…) has no file to open: its line gives its help, and no click opens it. A file
+  primitive library (`core`, `string`…) has no file to open: its line gives its help on hover, and no click opens it. A file
   opened in a detached window says so. The types of a folder follow its functions, a line each
   (`type Step`), its file on hover. Right click: new function, new type, rename, delete, open in a window, each a
   command. "New function" opens a field in place in the tree, in the folder clicked, at the root of the project from

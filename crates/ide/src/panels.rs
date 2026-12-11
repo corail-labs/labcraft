@@ -510,6 +510,10 @@ fn shipped(ui: &mut egui::Ui, published: &Published, callables: &Callables, focu
     for callable in callables.list.iter().filter(|callable| callable.shipped()) {
         libraries.entry(callable.library.as_str()).or_default().push(callable);
     }
+    // A library of the project of the name of a shipped one replaces it (cli.md 3): the tree of the project holds it.
+    for callable in callables.list.iter().filter(|callable| !callable.shipped()) {
+        libraries.remove(callable.library.as_str());
+    }
     if libraries.is_empty() {
         return None;
     }
@@ -975,6 +979,16 @@ fn dragged(ui: &egui::Ui, response: egui::Response, callable: &Callable, catalog
 /// the owner, 2026-11-17); its name and its constants come with step 4. `editable_panel`: whether the elements of the
 /// panel can be edited, outside a run and a lock (ide.md 3).
 pub fn inspector(ui: &mut egui::Ui, published: &Published, shown: &Shown, callables: &Callables, editable_panel: bool) -> Option<Asked> {
+    // A function of a shipped library shows what it is, and nothing of it is edited (ide.md 4).
+    if shown.function.as_deref().is_some_and(|function| published.is_shipped(function)) {
+        ui.add_enabled_ui(false, |ui| inspector_of(ui, published, shown, callables, false));
+        return None;
+    }
+    inspector_of(ui, published, shown, callables, editable_panel)
+}
+
+/// [`inspector`], of a window whose function can be edited.
+fn inspector_of(ui: &mut egui::Ui, published: &Published, shown: &Shown, callables: &Callables, editable_panel: bool) -> Option<Asked> {
     let Some(function) = &shown.function else {
         inspector::show(ui, "Nothing shown", &[]);
         return None;
@@ -986,8 +1000,7 @@ pub fn inspector(ui: &mut egui::Ui, published: &Published, shown: &Shown, callab
     }
     let drawing = shown.drawing.as_deref();
     let (Some(drawing), true) = (drawing, selection.function == *function && !selection.is_empty()) else {
-        // A function of a shipped library shows what it is, and nothing of it is edited (ide.md 4).
-        let answer = ui.add_enabled_ui(!published.is_shipped(function), |ui| of_function(ui, published, shown, function, callables)).inner?;
+        let answer = of_function(ui, published, shown, function, callables)?;
         let file = published.functions.iter().find(|listed| listed.function == *function).map(|listed| listed.file.clone())?;
         return function_asked(answer, &file);
     };
@@ -1173,7 +1186,8 @@ fn terminal_asked(answer: inspector::Answer, file: &str, terminal: &str, slot: O
 /// signature (decision of the owner, 2026-11-19).
 fn of_function(ui: &mut egui::Ui, published: &Published, shown: &Shown, function: &str, callables: &Callables) -> Option<inspector::Answer> {
     let mut sections = Vec::new();
-    let listed = published.functions.iter().find(|listed| listed.function == *function);
+    // One of a shipped library, opened read only, has its file too.
+    let listed = published.functions.iter().chain(&published.shipped).find(|listed| listed.function == *function);
     let mut fields = vec![Field::code("Function", function)];
     if let Some(listed) = listed {
         fields.push(Field::code("File", listed.file.as_str()));
@@ -1181,7 +1195,8 @@ fn of_function(ui: &mut egui::Ui, published: &Published, shown: &Shown, function
             fields.push(Field::new("Problems", format!("{}, {}", counted(listed.errors, "error"), counted(listed.warnings, "warning"))));
         }
     }
-    let own = callables.own(function);
+    // Its signature and its help: of the project, or of a shipped library (ide.md 4).
+    let own = callables.own(function).or_else(|| callables.list.iter().find(|callable| callable.shipped() && callable.name == function));
     if let Some(callable) = own {
         fields.push(Field::code("Signature", callable.signature.as_str()));
     }

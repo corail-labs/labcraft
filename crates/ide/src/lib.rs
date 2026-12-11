@@ -2839,6 +2839,7 @@ impl Ide {
                     Opened::Type(file) => ("view.show_file", json!({ "file": file })),
                 };
                 self.brought = None;
+                self.focus = Some(tab.clone());
                 self.run(CommandRef::with_params(show, named.clone()), host, view, outward);
                 self.run(CommandRef::with_params("view.detach", named), host, view, outward);
             }
@@ -3503,6 +3504,11 @@ impl Ide {
         let target = named.or_else(|| on_panel.or_else(|| shown.clone()).and_then(|function| file_of(view, &function)));
         if edits && let Some(why) = target.and_then(|file| self.diagram_locked(view, &file, on_drawing)) {
             self.say(why);
+            return;
+        }
+        // Nothing of a function of a shipped library is edited (ide.md 4).
+        if edits && on_drawing && shown.as_deref().is_some_and(|function| view.is_shipped(function)) {
+            self.say(SHIPPED_READ_ONLY);
             return;
         }
         // The keys of the canvas on the view `Panel` that has the keyboard (ide.md 3).
@@ -4947,13 +4953,16 @@ impl Content<'_> {
         if shipped {
             ui.label(RichText::new(SHIPPED_READ_ONLY).weak());
         }
+        // A function of a shipped library is read to be understood: its canvas pans, zooms and selects, and nothing of
+        // what it asks that would edit is sent.
+        let disabled = locked || kept;
         let response =
-            if read_only { ui.add_enabled_ui(false, |ui| drawn.canvas.show(ui, theme, &shown)).inner } else { drawn.canvas.show(ui, theme, &shown) };
+            if disabled { ui.add_enabled_ui(false, |ui| drawn.canvas.show(ui, theme, &shown)).inner } else { drawn.canvas.show(ui, theme, &shown) };
         if kept && kept_band(ui, response.response.rect, first_error(view, file.as_deref()), theme) {
             self.asked.push(panels::Asked::Reveal(Pane::Problems));
         }
         // The canvas is the window's document canvas for the Craft runtime: Tab and its keys are its own (notation 2.6).
-        if !read_only {
+        if !disabled {
             craft_ui_contract::runtime::focus::host_canvas(ui.ctx(), response.response.id, keys::canvas_keys());
         }
         if let Some(gesture) = response.gesture {
@@ -4971,7 +4980,15 @@ impl Content<'_> {
         if view.main.function.as_deref() == Some(function) {
             self.ide.canvas_rect = Some(response.response.rect);
         }
-        if window.is_none() || read_only {
+        if window.is_none() || disabled {
+            return;
+        }
+        if shipped {
+            for intent in response.intents {
+                if let Intent::Select(selection) = intent {
+                    self.ide.ask_select(self.host, function, selection);
+                }
+            }
             return;
         }
         // A gesture asks for a selection: the session holds it (`view.select`), and the canvas shows what it holds.
@@ -5248,9 +5265,9 @@ impl Content<'_> {
             ui.label(RichText::new(SHIPPED_READ_ONLY).weak());
         }
         let pane = self.ide.blocks.entry(function.to_owned()).or_default();
-        let said = ui.add_enabled_ui(!shipped, |ui| pane.show(ui, &drawing, theme, &diagnostics)).inner;
-        for asked in said {
+        for asked in pane.show(ui, &drawing, theme, &diagnostics) {
             match asked {
+                block::Asked::Command(..) if shipped => self.ide.say(SHIPPED_READ_ONLY),
                 block::Asked::Command(id, params) => self.ide.send_edit(self.host, self.view, function, id, params),
                 block::Asked::Say(text) => self.ide.say(text),
             }

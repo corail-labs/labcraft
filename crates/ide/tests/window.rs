@@ -389,6 +389,11 @@ fn the_shipped_libraries_follow_the_project_read_only() {
     steps(&mut harness, 2);
     let shows = |sent: &[(String, Value)]| sent.iter().filter(|(id, _)| id.starts_with("view.show")).count();
     assert_eq!(shows(&harness.state().host.sent.borrow()[before..]), 0, "a primitive opens nothing");
+    let abs = harness.get_by_label("abs").rect().center();
+    click_with(&mut harness, abs, egui::PointerButton::Secondary, Modifiers::NONE);
+    assert!(harness.query_by_label("Open").is_none() && harness.query_by_label("Open in a window").is_none(), "no menu on a primitive");
+    harness.key_press(Key::Escape);
+    steps(&mut harness, 2);
     // `core`, before `tool`, is closed again: its lines would push `tool` out of the panel.
     harness.get_by_label("core").click();
     steps(&mut harness, 2);
@@ -399,6 +404,9 @@ fn the_shipped_libraries_follow_the_project_read_only() {
     assert_eq!(view.main.function.as_deref(), Some("tool.probe"));
     assert!(view.is_shipped("tool.probe"));
     assert!(harness.query_by_label("A function of a shipped library: read only").is_some(), "the line that says why");
+    // Its signature in `Inspector`, and its file.
+    assert!(harness.query_by_label_contains("probe(x: f64)").is_some(), "its signature in Inspector");
+    assert!(harness.query_by_label("<labcraft>/tool/probe.lcf").is_some(), "its file in Inspector");
     // Its right click: Open and Open in a window, nothing that writes.
     let unit = harness.get_by_label("type Unit").rect().center();
     click_with(&mut harness, unit, egui::PointerButton::Secondary, Modifiers::NONE);
