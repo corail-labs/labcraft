@@ -272,13 +272,29 @@ fn alone(file: &str, functions: &[&Listed]) -> bool {
     matches!(functions, [only] if only.function.rsplit('.').next() == Some(stem))
 }
 
-/// `Project`: the files of the folder, as a tree of folders, each file with its functions.
+/// The name of the root line of `Project` and its tooltip (#362): the last name of the folder shown, and its whole path.
+/// `project`: the folder of the project, as the app shows it (`Snapshot::project`); `folder`: the folder open in it, as
+/// the paths of the session show it (`.` for the root).
+fn root_of(project: Option<&str>, folder: &str) -> (String, String) {
+    let project = project.unwrap_or_default().trim_end_matches(['/', '\\']);
+    let path = match (project.is_empty(), folder) {
+        (true, folder) => folder.to_owned(),
+        (false, ".") => project.to_owned(),
+        (false, folder) => format!("{project}/{folder}"),
+    };
+    let name = path.trim_end_matches(['/', '\\']).rsplit(['/', '\\']).find(|part| !part.is_empty() && *part != ".").unwrap_or(&path);
+    (name.to_owned(), path)
+}
+
+/// `Project`: the files of the folder, as a tree of folders under a root line named after the folder, each file with
+/// its functions. `project`: the folder of the project, as the app shows it.
 /// `focused`: the function of the window that has focus, marked in the tree.
 /// `new`: the field of "New function" or "New type", which a right-click on a folder, or on the tree, opens; `renaming`:
 /// the field of "Rename", from the menu of a function or a type, or F2 on its line (ide.md 4).
 pub fn project(
     ui: &mut egui::Ui,
     published: &Published,
+    project: Option<&str>,
     focused: Option<&str>,
     preview_tabs: bool,
     new: &mut NewFunction,
@@ -326,118 +342,143 @@ pub fn project(
     for folders in types.keys() {
         tree.entry(folders.clone()).or_default();
     }
+    let (name, path) = root_of(project, folder);
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-        if folder != "." {
-            ui.label(RichText::new(folder).weak().small()).context_menu(|ui| menu(ui, "", new));
-        }
-        if new.folder.as_deref() == Some("") {
-            asked = asked.take().or(new.ui(ui));
-        }
         // A folder whose header asked for "New function" or "New type": its body holds the field from the next frame.
         let mut open_in: Option<(String, bool)> = None;
-        for (folders, files) in &tree {
-            let joined = folders.join("/");
-            let mut body = |ui: &mut egui::Ui| {
-                if !joined.is_empty() && new.folder.as_deref() == Some(joined.as_str()) {
-                    asked = asked.take().or(new.ui(ui));
+        // The root line: the folder of the project, open by default, which holds its functions, its types and its
+        // folders; its menu writes at the root (#362).
+        // Its own state for each project; it opens when the field of a new function or type at the root is open, or that
+        // field would be hidden in it.
+        let mut root =
+            egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), ui.make_persistent_id(("project-root", &path)), true);
+        if new.folder.as_deref() == Some("") && !root.is_open() {
+            root.set_open(true);
+            root.store(ui.ctx());
+        }
+        root.show_header(ui, |ui| {
+            icon::leading(ui, Icon::Folder, ui.visuals().text_color());
+            ui.label(RichText::new(name).strong()).on_hover_text(path.as_str()).context_menu(|ui| {
+                if ui.button("New function").clicked() {
+                    open_in = Some((String::new(), false));
+                    ui.close();
                 }
-                for (file, functions) in files {
-                    // A file of one function of its name is that function: one line, its file on hover. Else the
-                    // file, then its functions under it.
-                    let alone = alone(file, functions);
-                    if !alone {
-                        ui.horizontal(|ui| {
-                            icon::leading(ui, Icon::File, ui.visuals().weak_text_color());
-                            ui.label(RichText::new(*file).small().weak());
-                        });
+                if ui.button("New type").clicked() {
+                    open_in = Some((String::new(), true));
+                    ui.close();
+                }
+            });
+        })
+        .body(|ui| {
+            if new.folder.as_deref() == Some("") {
+                asked = asked.take().or(new.ui(ui));
+            }
+            for (folders, files) in &tree {
+                let joined = folders.join("/");
+                let mut body = |ui: &mut egui::Ui| {
+                    if !joined.is_empty() && new.folder.as_deref() == Some(joined.as_str()) {
+                        asked = asked.take().or(new.ui(ui));
                     }
-                    for listed in functions {
+                    for (file, functions) in files {
+                        // A file of one function of its name is that function: one line, its file on hover. Else the
+                        // file, then its functions under it.
+                        let alone = alone(file, functions);
+                        if !alone {
+                            ui.horizontal(|ui| {
+                                icon::leading(ui, Icon::File, ui.visuals().weak_text_color());
+                                ui.label(RichText::new(*file).small().weak());
+                            });
+                        }
+                        for listed in functions {
+                            if renaming.on(&listed.file) {
+                                asked = asked.take().or(renaming.ui(ui, Icon::Diagram, own_name(&listed.function)));
+                                continue;
+                            }
+                            let shown = focused == Some(listed.function.as_str());
+                            let warned = !listed.drawable && listed.errors > 0;
+                            let text = if warned {
+                                RichText::new(format!("{}  ({} error{})", listed.function, listed.errors, if listed.errors == 1 { "" } else { "s" }))
+                                    .color(ui.visuals().warn_fg_color)
+                            } else {
+                                RichText::new(&listed.function)
+                            };
+                            // A function opens on its diagram: the icon of the view `Diagram`, in the colour of its text.
+                            let line = |ui: &mut egui::Ui| {
+                                ui.horizontal(|ui| {
+                                    let colour = if warned { ui.visuals().warn_fg_color } else { ui.visuals().text_color() };
+                                    icon::leading(ui, Icon::Diagram, colour);
+                                    ui.selectable_label(shown, text)
+                                })
+                                .inner
+                            };
+                            let response = if alone { line(ui) } else { ui.indent(("project", &listed.file, &listed.function), line).inner };
+                            let response = response.on_hover_text(&listed.file);
+                            response.context_menu(|ui| line_menu(ui, &joined, &listed.file, own_name(&listed.function), new, renaming));
+                            if (response.hovered() || response.has_focus())
+                                && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::F2))
+                            {
+                                renaming.open(&listed.file, own_name(&listed.function));
+                            }
+                            if response.double_clicked() {
+                                asked = Some(Asked::Show { function: listed.function.clone(), preview: false });
+                            } else if response.clicked() {
+                                asked = Some(Asked::Show { function: listed.function.clone(), preview: preview_tabs });
+                            }
+                        }
+                    }
+                    // Its types: a line each, its file on hover; a click opens it in its tab, in the view `Text`, as a
+                    // function opens.
+                    for listed in types.get(folders).map_or(&[][..], Vec::as_slice) {
                         if renaming.on(&listed.file) {
-                            asked = asked.take().or(renaming.ui(ui, Icon::Diagram, own_name(&listed.function)));
+                            asked = asked.take().or(renaming.ui(ui, Icon::File, &listed.name));
                             continue;
                         }
-                        let shown = focused == Some(listed.function.as_str());
-                        let warned = !listed.drawable && listed.errors > 0;
-                        let text = if warned {
-                            RichText::new(format!("{}  ({} error{})", listed.function, listed.errors, if listed.errors == 1 { "" } else { "s" }))
-                                .color(ui.visuals().warn_fg_color)
-                        } else {
-                            RichText::new(&listed.function)
-                        };
-                        // A function opens on its diagram: the icon of the view `Diagram`, in the colour of its text.
-                        let line = |ui: &mut egui::Ui| {
-                            ui.horizontal(|ui| {
-                                let colour = if warned { ui.visuals().warn_fg_color } else { ui.visuals().text_color() };
-                                icon::leading(ui, Icon::Diagram, colour);
-                                ui.selectable_label(shown, text)
+                        let shown = published.main.type_file.as_deref() == Some(listed.file.as_str());
+                        let response = ui
+                            .horizontal(|ui| {
+                                icon::leading(ui, Icon::File, ui.visuals().text_color());
+                                ui.selectable_label(shown, RichText::new(format!("type {}", listed.name)))
                             })
                             .inner
-                        };
-                        let response = if alone { line(ui) } else { ui.indent(("project", &listed.file, &listed.function), line).inner };
-                        let response = response.on_hover_text(&listed.file);
-                        response.context_menu(|ui| line_menu(ui, &joined, &listed.file, own_name(&listed.function), new, renaming));
+                            .on_hover_text(&listed.file);
+                        response.context_menu(|ui| line_menu(ui, &joined, &listed.file, &listed.name, new, renaming));
                         if (response.hovered() || response.has_focus())
                             && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::F2))
                         {
-                            renaming.open(&listed.file, own_name(&listed.function));
+                            renaming.open(&listed.file, &listed.name);
                         }
                         if response.double_clicked() {
-                            asked = Some(Asked::Show { function: listed.function.clone(), preview: false });
+                            asked = Some(Asked::ShowFile { file: listed.file.clone(), preview: false });
                         } else if response.clicked() {
-                            asked = Some(Asked::Show { function: listed.function.clone(), preview: preview_tabs });
+                            asked = Some(Asked::ShowFile { file: listed.file.clone(), preview: preview_tabs });
                         }
                     }
-                }
-                // Its types: a line each, its file on hover; a click opens it in its tab, in the view `Text`, as a
-                // function opens.
-                for listed in types.get(folders).map_or(&[][..], Vec::as_slice) {
-                    if renaming.on(&listed.file) {
-                        asked = asked.take().or(renaming.ui(ui, Icon::File, &listed.name));
-                        continue;
-                    }
-                    let shown = published.main.type_file.as_deref() == Some(listed.file.as_str());
-                    let response = ui
-                        .horizontal(|ui| {
-                            icon::leading(ui, Icon::File, ui.visuals().text_color());
-                            ui.selectable_label(shown, RichText::new(format!("type {}", listed.name)))
+                };
+                if folders.is_empty() {
+                    body(ui);
+                } else {
+                    let id = ui.make_persistent_id(("project-folder", folders));
+                    egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, true)
+                        .show_header(ui, |ui| {
+                            icon::leading(ui, Icon::Folder, ui.visuals().weak_text_color());
+                            ui.label(joined.as_str()).context_menu(|ui| {
+                                if ui.button("New function").clicked() {
+                                    open_in = Some((joined.clone(), false));
+                                    ui.close();
+                                }
+                                if ui.button("New type").clicked() {
+                                    open_in = Some((joined.clone(), true));
+                                    ui.close();
+                                }
+                            });
                         })
-                        .inner
-                        .on_hover_text(&listed.file);
-                    response.context_menu(|ui| line_menu(ui, &joined, &listed.file, &listed.name, new, renaming));
-                    if (response.hovered() || response.has_focus()) && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::F2)) {
-                        renaming.open(&listed.file, &listed.name);
-                    }
-                    if response.double_clicked() {
-                        asked = Some(Asked::ShowFile { file: listed.file.clone(), preview: false });
-                    } else if response.clicked() {
-                        asked = Some(Asked::ShowFile { file: listed.file.clone(), preview: preview_tabs });
-                    }
+                        .body(body);
                 }
-            };
-            if folders.is_empty() {
-                body(ui);
-            } else {
-                let id = ui.make_persistent_id(("project-folder", folders));
-                egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, true)
-                    .show_header(ui, |ui| {
-                        icon::leading(ui, Icon::Folder, ui.visuals().weak_text_color());
-                        ui.label(joined.as_str()).context_menu(|ui| {
-                            if ui.button("New function").clicked() {
-                                open_in = Some((joined.clone(), false));
-                                ui.close();
-                            }
-                            if ui.button("New type").clicked() {
-                                open_in = Some((joined.clone(), true));
-                                ui.close();
-                            }
-                        });
-                    })
-                    .body(body);
             }
-        }
-        if published.functions.is_empty() {
-            ui.label(RichText::new("No function in this folder").weak());
-        }
+            if published.functions.is_empty() {
+                ui.label(RichText::new("No function in this folder").weak());
+            }
+        });
         match open_in {
             Some((folder, true)) => new.open_type(&folder),
             Some((folder, false)) => new.open(&folder),
@@ -1470,6 +1511,18 @@ mod tests {
         assert!(!alone("main.lcf", &[&main, &helper]));
         assert!(!alone("main.lcf", &[&helper]));
         assert!(!alone("main.lcf", &[]));
+    }
+
+    /// The root line of `Project` (#362): the last name of the folder, the whole path on hover; the desktop gives the path
+    /// of the project, the web its name alone.
+    #[test]
+    fn the_root_line_is_named_after_the_last_folder_of_its_path() {
+        let named = |project: Option<&str>, folder: &str| root_of(project, folder);
+        assert_eq!(named(Some("/home/me/bench"), "."), ("bench".to_owned(), "/home/me/bench".to_owned()));
+        assert_eq!(named(Some(r"C:\work\bench\"), "."), ("bench".to_owned(), r"C:\work\bench".to_owned()));
+        assert_eq!(named(Some("bench"), "."), ("bench".to_owned(), "bench".to_owned()));
+        assert_eq!(named(Some("/p"), "drivers/psu"), ("psu".to_owned(), "/p/drivers/psu".to_owned()));
+        assert_eq!(named(None, "."), (".".to_owned(), ".".to_owned()));
     }
 
     /// The field "Kind" of an input (#525), its commands written by hand from commands.md 9.4 and the decision of the owner

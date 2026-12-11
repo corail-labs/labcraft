@@ -4542,6 +4542,7 @@ impl Content<'_> {
             Pane::Project => panels::project(
                 ui,
                 view,
+                self.ide.project.as_deref(),
                 focused.function.as_deref(),
                 self.ide.settings.preview_tabs,
                 &mut self.ide.new_function,
