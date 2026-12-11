@@ -138,8 +138,10 @@ impl Routing {
         self.nodes.iter().map(|&node| if moves(&node) { Standing { x: node.x + by.0, y: node.y + by.1, ..node } } else { node }).collect()
     }
 
-    /// What routing it again reads: its nodes, its wires and the waypoints of the file.
-    pub(crate) fn work(&self) -> usize {
+    /// What routing it again reads: its nodes, its wires and the waypoints of the file. The preview of a drag routes a
+    /// body again while the bodies it routes stay within [`crate::PREVIEW_WORK`] of it; a body of a drawing past it keeps
+    /// an empty routing, whose work is 0.
+    pub fn work(&self) -> usize {
         self.nodes.len() + self.ends.len() + self.vias.iter().flatten().map(Vec::len).sum::<usize>()
     }
 }

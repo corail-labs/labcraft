@@ -19,6 +19,9 @@
 //! kept up to the bound of what the reader keeps, a file of 512 MiB of events of other frames. The trace is made as it is
 //! read, a part at a time, so that the memory measured is that of the reader. Each case must end with the code it reaches.
 //!
+//! The preview of a drag (`docs/architecture.md`, 12.4): on a body just under its budget, `PREVIEW_WORK`, which `diagram`
+//! counts, the median of the frames of a drag of one node, and of 20 together, takes at most 4 ms.
+//!
 //! In release only, since the crates of the workspace are not optimized in tests: `cargo xtask bounds`. Each case runs in a
 //! process of its own, this one started again, which times its own work and, on Linux, reads the peak of its resident memory
 //! (`VmHWM`). Elsewhere only the time is measured.
@@ -30,7 +33,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use labcraft_check::{Content, Found, Libraries, LibrarySource, Origin, SourceFile, check};
-use labcraft_diagram::{DiagramLimits, Drawn, Theme, ViewState, draw, svg};
+use labcraft_diagram::{DiagramLimits, Drawn, PREVIEW_WORK, Theme, ViewState, draw, preview, svg};
 use labcraft_format::{STACK_SIZE, format};
 use labcraft_graph::Decl;
 use labcraft_harness::{Embedded, HOSTILE, PROGRAMS, TYPE_ERRORS};
@@ -57,6 +60,7 @@ enum Tool {
     Load,
     Run,
     Trace,
+    Preview,
 }
 
 impl Tool {
@@ -68,6 +72,7 @@ impl Tool {
             Tool::Load => "load",
             Tool::Run => "run",
             Tool::Trace => "trace",
+            Tool::Preview => "preview",
         }
     }
 }
@@ -447,14 +452,18 @@ fn value_of_every_node(expected: &labcraft_trace::Expected, line: &mut Line<'_>)
 
 /// The drawing of the chain of 20,000 nodes.
 fn chain_drawing() -> labcraft_diagram::Drawing {
-    let folder = drawn_chain().into_iter().next().unwrap();
+    drawing_of(drawn_chain().into_iter().next().unwrap())
+}
+
+/// The drawing of the first file of `folder`, as `labcraft-cli diagram` draws it.
+fn drawing_of(folder: Folder) -> labcraft_diagram::Drawing {
     let files = folder.into_iter().map(|(shown, bytes)| SourceFile { shown, content: Content::Bytes(Cow::Owned(bytes)) }).collect();
     let root = LibrarySource { files, ..LibrarySource::new(String::new(), String::new(), Origin::Project) };
     let mut names = Interner::new();
     let checked = check(root, &Shipped, &mut names, &Limits::default());
     match draw(&checked, 0, &names, &ViewState::default(), &DiagramLimits::default()) {
         Drawn::Drawing(drawing) => drawing,
-        Drawn::NotDrawn(diagnostics) => panic!("the chain is not drawn: {diagnostics:?}"),
+        Drawn::NotDrawn(diagnostics) => panic!("the function is not drawn: {diagnostics:?}"),
     }
 }
 
@@ -539,6 +548,52 @@ fn trace_bound(case: &TraceBound) -> (Duration, String) {
     (took, codes.join(","))
 }
 
+/// The preview of a drag, a frame of it, within the budget of a frame (`docs/architecture.md`, 12.4) *(proposed)*.
+const PREVIEW_SECONDS: f64 = 0.004;
+/// The frames of one drag that a case times, each moved 2 units across and 1 down from the one before.
+const FRAMES: i64 = 60;
+/// The nodes of the chain of `frames_case` whose body the preview routes again just under its budget, `PREVIEW_WORK`.
+const UNDER_THE_BUDGET: usize = 132;
+
+/// A drag on the chain just under the budget of the preview, of `moved` nodes in the middle of the chain.
+struct PreviewBound {
+    name: &'static str,
+    moved: usize,
+}
+
+const PREVIEW_BOUNDS: &[PreviewBound] = &[
+    PreviewBound { name: "preview-of-a-node-under-the-budget", moved: 1 },
+    PreviewBound { name: "preview-of-20-nodes-under-the-budget", moved: 20 },
+];
+
+/// The preview of each frame of a drag of the case on the chain just under the budget: the work of its body, and the
+/// time of each frame.
+#[expect(clippy::disallowed_methods, reason = "a native test, never built for WASM, where the clock traps")]
+fn preview_bound(case: &PreviewBound) -> (usize, Vec<Duration>) {
+    let drawing = drawing_of(alone(frames_case::FILE, frames_case::chain(UNDER_THE_BUDGET)).into_iter().next().unwrap());
+    // Under the budget, or the preview would take the square route; just under it, or it would time less than it allows.
+    let work = drawing.routing.first().map_or(0, labcraft_diagram::Routing::work);
+    assert!(
+        PREVIEW_WORK - PREVIEW_WORK / 20 < work && work <= PREVIEW_WORK,
+        "the chain of {UNDER_THE_BUDGET} nodes counts {work}, not just under {PREVIEW_WORK}"
+    );
+    let nodes: Vec<usize> = drawing.placed.iter().enumerate().filter(|(_, placed)| placed.body == 0).map(|(at, _)| at).collect();
+    let moved: Vec<usize> = nodes.iter().skip((nodes.len() - case.moved) / 2).take(case.moved).copied().collect();
+    // And routed by the router: the same drag on the drawing without its routing, which takes the square route, differs.
+    let square = labcraft_diagram::Drawing { routing: Vec::new(), ..drawing.clone() };
+    let by = (200, 100);
+    assert_ne!(preview(&drawing, &moved, by), preview(&square, &moved, by), "{}: the preview takes the square route", case.name);
+    let frames = (1..=FRAMES)
+        .map(|frame| {
+            let start = Instant::now();
+            // The preview of the frame before is dropped within the frame, as the canvas drops it.
+            drop(std::hint::black_box(preview(&drawing, &moved, (frame * by.0, frame * by.1))));
+            start.elapsed()
+        })
+        .collect();
+    (work, frames)
+}
+
 /// The whole run: each case and command in a process of its own, then the table, then the verdict.
 #[test]
 #[ignore = "in release only: cargo xtask bounds"]
@@ -553,19 +608,7 @@ fn every_case_stays_within_the_bounds() {
             {
                 continue;
             }
-            let mut measure = run(case.name, command);
-            // A loaded machine can be slow for a while (another build beside it): up to two more runs, the shortest kept.
-            // Work well over the bound is over it in every run; work near it gets three tries instead of two.
-            for _ in 0..2 {
-                if measure.0 <= case.seconds {
-                    break;
-                }
-                let again = run(case.name, command);
-                if again.0 < measure.0 {
-                    measure = again;
-                }
-            }
-            let (seconds, peak, codes) = measure;
+            let (seconds, peak, codes) = shortest_run(case.name, command, case.seconds);
             // The codes a case must end with: what `fmt` and `check` report, and, for the drawing of a case of `REFUSED`,
             // those of `check` and the code it is refused with.
             let expected: Option<BTreeSet<String>> = match command {
@@ -577,7 +620,7 @@ fn every_case_stays_within_the_bounds() {
                     expected.insert(code.to_owned());
                     expected
                 }),
-                Tool::Load | Tool::Run | Tool::Trace => None,
+                Tool::Load | Tool::Run | Tool::Trace | Tool::Preview => None,
             };
             if let Some(expected) = expected
                 && codes != expected
@@ -593,17 +636,7 @@ fn every_case_stays_within_the_bounds() {
         }
     }
     for case in RUN_BOUNDS {
-        let mut measure = run(case.name, Tool::Run);
-        for _ in 0..2 {
-            if measure.0 <= case.seconds {
-                break;
-            }
-            let again = run(case.name, Tool::Run);
-            if again.0 < measure.0 {
-                measure = again;
-            }
-        }
-        let (seconds, peak, codes) = measure;
+        let (seconds, peak, codes) = shortest_run(case.name, Tool::Run, case.seconds);
         if codes != BTreeSet::from([case.code.to_owned()]) {
             over.push(format!("{} run: ended with {codes:?}, expected the fault {}", case.name, case.code));
         }
@@ -615,17 +648,7 @@ fn every_case_stays_within_the_bounds() {
         }
     }
     for case in TRACE_BOUNDS {
-        let mut measure = run(case.name, Tool::Trace);
-        for _ in 0..2 {
-            if measure.0 <= TRACE_SECONDS {
-                break;
-            }
-            let again = run(case.name, Tool::Trace);
-            if again.0 < measure.0 {
-                measure = again;
-            }
-        }
-        let (seconds, peak, codes) = measure;
+        let (seconds, peak, codes) = shortest_run(case.name, Tool::Trace, TRACE_SECONDS);
         let expected: BTreeSet<String> = case.code.split(',').filter(|code| !code.is_empty()).map(str::to_owned).collect();
         if codes != expected {
             over.push(format!("{} trace: ended with {codes:?}, expected {expected:?}", case.name));
@@ -637,10 +660,35 @@ fn every_case_stays_within_the_bounds() {
             over.push(format!("{} trace: {seconds:.2} s, {shown} MB", case.name));
         }
     }
+    for case in PREVIEW_BOUNDS {
+        let (seconds, _, _) = shortest_run(case.name, Tool::Preview, PREVIEW_SECONDS);
+        let milliseconds = seconds * 1000.0;
+        println!("{:<38} {:<6} {milliseconds:>8.2} ms a frame", case.name, "preview");
+        if seconds > PREVIEW_SECONDS {
+            over.push(format!("{} preview: {milliseconds:.2} ms a frame", case.name));
+        }
+    }
     if peak_memory().is_none() {
         println!("memory is measured on Linux only");
     }
     assert!(over.is_empty(), "over the bounds of scenario 4 ({SECONDS} s, {} MB):\n{}", BYTES / (1024 * 1024), over.join("\n"));
+}
+
+/// [`run`], and when it takes more than `seconds`, up to two more runs, the shortest kept: a loaded machine can be slow
+/// for a while (another build beside it). Work well over the bound is over it in every run; work near it gets three tries
+/// instead of two.
+fn shortest_run(name: &str, command: Tool, seconds: f64) -> (f64, Option<u64>, BTreeSet<String>) {
+    let mut measure = run(name, command);
+    for _ in 0..2 {
+        if measure.0 <= seconds {
+            break;
+        }
+        let again = run(name, command);
+        if again.0 < measure.0 {
+            measure = again;
+        }
+    }
+    measure
 }
 
 /// Starts this program again on one case; it gives back the slowest time of its folders, its peak of memory and the codes
@@ -677,6 +725,16 @@ fn one_case() {
         let (took, codes) = trace_bound(case);
         let peak = peak_memory().map_or_else(|| "-".to_owned(), |bytes| bytes.to_string());
         println!("bounds: {} {peak} {codes}", took.as_secs_f64());
+        return;
+    }
+    if command == "preview" {
+        let case = PREVIEW_BOUNDS.iter().find(|case| case.name == name).unwrap();
+        let (work, mut frames) = preview_bound(case);
+        frames.sort_unstable();
+        let median = frames.get(frames.len() / 2).copied().unwrap_or_default();
+        let ms: Vec<String> = frames.iter().map(|frame| format!("{:.2}", frame.as_secs_f64() * 1000.0)).collect();
+        println!("work {work}, ms a frame: {}", ms.join(" "));
+        println!("bounds: {} -", median.as_secs_f64());
         return;
     }
     if command == "run" {
@@ -789,8 +847,8 @@ fn work(folder: Folder, command: Tool, drawn: bool, refused: Option<&'static str
             codes.extend(loaded.report.diagnostics().iter().map(|diagnostic| diagnostic.code().as_str()));
             return took;
         }
-        // A run is measured by `run_bound`, on a session of `engine`, and a trace by `trace_bound`.
-        Tool::Run | Tool::Trace => {}
+        // A run is measured by `run_bound`, on a session of `engine`, a trace by `trace_bound` and a drag by `preview_bound`.
+        Tool::Run | Tool::Trace | Tool::Preview => {}
     }
     start.elapsed()
 }
