@@ -525,32 +525,27 @@ impl Supervisor {
             })
             .collect();
         let workspace = view::window::WORKSPACES.iter().find(|(id, _)| *id == seen.workspace).map(|(id, _)| WorkspaceId(id)).unwrap_or_default();
-        let functions = self
-            .listing
-            .functions
-            .iter()
-            .map(|listed| view::Listed {
-                function: listed.function.clone(),
-                file: listed.file.clone(),
-                drawable: listed.drawable,
-                errors: listed.errors,
-                warnings: listed.warnings,
-                // The page runs nothing (D-22): what a run needs is never asked there.
-                needs: Vec::new(),
-                inputs: Vec::new(),
-                // Nor is whether it is `extern`: that too only a run asks.
-                external: false,
-                live: false,
-            })
-            .collect();
+        let listed = |listed: &crate::protocol::Listed| view::Listed {
+            function: listed.function.clone(),
+            file: listed.file.clone(),
+            drawable: listed.drawable,
+            errors: listed.errors,
+            warnings: listed.warnings,
+            // The page runs nothing (D-22): what a run needs is never asked there.
+            needs: Vec::new(),
+            inputs: Vec::new(),
+            // Nor is whether it is `extern`: that too only a run asks.
+            external: false,
+            live: false,
+        };
+        let functions = self.listing.functions.iter().map(listed).collect();
         self.published = Arc::new(Published {
             generation: self.counts.generation,
             folder: seen.folder.clone(),
             functions,
             types: self.listing.types.iter().map(|(name, file)| view::ListedType { name: name.clone(), file: file.clone() }).collect(),
-            // The worker does not send the shipped functions opened yet: the page opens none (#697).
-            shipped: Vec::new(),
-            shipped_types: Vec::new(),
+            shipped: seen.shipped.iter().map(listed).collect(),
+            shipped_types: seen.shipped_types.iter().map(|(name, file)| view::ListedType { name: name.clone(), file: file.clone() }).collect(),
             report: self.report.clone(),
             checks: self.counts.checks,
             errors: self.listing.errors,

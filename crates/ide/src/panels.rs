@@ -14,7 +14,7 @@ use labcraft_editor::insertion::{self, Catalog, EntryKind};
 use labcraft_editor::{Dragged, own_name};
 use labcraft_engine::drawings::TracePart;
 use labcraft_engine::settings::Stores;
-use labcraft_engine::view::{Listed, ListedType, Published, Shown};
+use labcraft_engine::view::{Listed, ListedType, Opened, Published, Shown};
 use labcraft_types::Severity;
 use labcraft_types::listing::Typed;
 use serde_json::{Value, json};
@@ -55,6 +55,9 @@ pub enum Asked {
     PickType { file: String, terminal: String, default: Option<String>, add: bool },
     /// What the runs of the window run on, chosen in `Run` (ide.md 4).
     RunOn(crate::running::RunOn),
+    /// This tab shown, then moved into a window of its own: "Open in a window" of a line of the shipped libraries in
+    /// `Project` (ide.md 4).
+    OpenInWindow(Opened),
 }
 
 /// The field of "New function" or "New type" in the tree of `Project` (ide.md 4): the folder it writes in, from the
@@ -290,13 +293,16 @@ fn root_of(project: Option<&str>, folder: &str) -> (String, String) {
 /// its functions. `project`: the folder of the project, as the app shows it.
 /// `focused`: the function of the window that has focus, marked in the tree.
 /// `new`: the field of "New function" or "New type", which a right-click on a folder, or on the tree, opens; `renaming`:
-/// the field of "Rename", from the menu of a function or a type, or F2 on its line (ide.md 4).
+/// the field of "Rename", from the menu of a function or a type, or F2 on its line (ide.md 4). `callables`: what
+/// `functions.list` gives, for the shipped libraries after the root line.
+#[allow(clippy::too_many_arguments)]
 pub fn project(
     ui: &mut egui::Ui,
     published: &Published,
     project: Option<&str>,
     focused: Option<&str>,
     preview_tabs: bool,
+    callables: &Callables,
     new: &mut NewFunction,
     renaming: &mut Renaming,
 ) -> Option<Asked> {
@@ -479,6 +485,8 @@ pub fn project(
                 ui.label(RichText::new("No function in this folder").weak());
             }
         });
+        // The shipped libraries, read only, after the root line, outside it (ide.md 4).
+        asked = asked.take().or(shipped(ui, published, callables, focused, preview_tabs));
         match open_in {
             Some((folder, true)) => new.open_type(&folder),
             Some((folder, false)) => new.open(&folder),
@@ -492,6 +500,108 @@ pub fn project(
     asked
 }
 
+/// The group line **Shipped libraries** of `Project` and its lines (ide.md 4; decisions of the owner, 2026-12-11, #697):
+/// closed by default, a line per library inside, closed by default too, and in each its functions then its types
+/// (`type Address`), each with its help on hover. A click opens a function or a type of the library read only in its
+/// tab; its right click has Open and Open in a window. A primitive has no file to open: its line gives its help only.
+/// Every shipped library is there, as `functions.list` gives them, whatever the project uses.
+fn shipped(ui: &mut egui::Ui, published: &Published, callables: &Callables, focused: Option<&str>, preview_tabs: bool) -> Option<Asked> {
+    let mut libraries: BTreeMap<&str, Vec<&Callable>> = BTreeMap::new();
+    for callable in callables.list.iter().filter(|callable| callable.shipped()) {
+        libraries.entry(callable.library.as_str()).or_default().push(callable);
+    }
+    // A library of the project of the name of a shipped one replaces it (cli.md 3): the tree of the project holds it.
+    for callable in callables.list.iter().filter(|callable| !callable.shipped()) {
+        libraries.remove(callable.library.as_str());
+    }
+    if libraries.is_empty() {
+        return None;
+    }
+    let mut asked = None;
+    let header = |text: RichText| {
+        move |ui: &mut egui::Ui| {
+            icon::leading(ui, Icon::Folder, ui.visuals().weak_text_color());
+            ui.add(egui::Label::new(text).sense(egui::Sense::click()))
+        }
+    };
+    closed_group(ui, ui.make_persistent_id("project-shipped"), header(RichText::new("Shipped libraries").strong()), |ui| {
+        for (library, mut callables) in libraries {
+            // Its functions, then its types, each by name.
+            callables.sort_by_key(|callable| (callable.kind == "type", callable.name.as_str()));
+            closed_group(ui, ui.make_persistent_id(("project-shipped", library)), header(RichText::new(library)), |ui| {
+                for callable in callables {
+                    asked = asked.take().or(shipped_line(ui, published, callable, focused, preview_tabs));
+                }
+            });
+        }
+    });
+    asked
+}
+
+/// A line that opens and closes what it holds, closed by default: by its arrow, or by a click on its header.
+fn closed_group(ui: &mut egui::Ui, id: egui::Id, header: impl FnOnce(&mut egui::Ui) -> egui::Response, body: impl FnOnce(&mut egui::Ui)) {
+    let state = egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, false);
+    let (_, clicked, _) = state.show_header(ui, header).body(body);
+    if clicked.inner.clicked() {
+        let mut state = egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, false);
+        state.toggle(ui);
+        state.store(ui.ctx());
+    }
+}
+
+/// A line of a shipped library: a function or a type, which opens read only, or a primitive, which gives its help only.
+fn shipped_line(ui: &mut egui::Ui, published: &Published, callable: &Callable, focused: Option<&str>, preview_tabs: bool) -> Option<Asked> {
+    let is_type = callable.kind == "type";
+    let name = own_name(&callable.name);
+    let (icon, text) = if is_type { (Icon::File, format!("type {name}")) } else { (Icon::Diagram, name.to_owned()) };
+    // Its help, worked out only while the pointer is on it.
+    let hover = |response: egui::Response| if response.hovered() { response.on_hover_text(callable.help()) } else { response };
+    let Some(file) = &callable.file else {
+        // A primitive: its help, and nothing to open.
+        hover(
+            ui.horizontal(|ui| {
+                icon::leading(ui, icon, ui.visuals().weak_text_color());
+                ui.label(text)
+            })
+            .inner,
+        );
+        return None;
+    };
+    let (tab, shown) = if is_type {
+        (Opened::Type(file.clone()), published.main.type_file.as_deref() == Some(file.as_str()))
+    } else {
+        (Opened::Function(callable.name.clone()), focused == Some(callable.name.as_str()))
+    };
+    let response = hover(
+        ui.horizontal(|ui| {
+            icon::leading(ui, icon, ui.visuals().text_color());
+            ui.selectable_label(shown, text)
+        })
+        .inner,
+    );
+    let show = |preview: bool| match &tab {
+        Opened::Function(function) => Asked::Show { function: function.clone(), preview },
+        Opened::Type(file) => Asked::ShowFile { file: file.clone(), preview },
+    };
+    let mut asked = None;
+    response.context_menu(|ui| {
+        if ui.button("Open").clicked() {
+            asked = Some(show(false));
+            ui.close();
+        }
+        if ui.button("Open in a window").clicked() {
+            asked = Some(Asked::OpenInWindow(tab.clone()));
+            ui.close();
+        }
+    });
+    if response.double_clicked() {
+        asked = Some(show(false));
+    } else if response.clicked() {
+        asked = Some(show(preview_tabs));
+    }
+    asked
+}
+
 /// An entry of `functions.list`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Callable {
@@ -501,8 +611,27 @@ pub struct Callable {
     pub kind: String,
     pub signature: String,
     pub doc: Option<String>,
+    /// Its file as reports show it (`<labcraft>/visa/open.lcf` for a shipped one); none for a primitive.
+    pub file: Option<String>,
     /// Its inputs and outputs, or the fields, variants or alias of a type.
     pub typed: Typed,
+}
+
+impl Callable {
+    /// Of a shipped library, read only (ide.md 4): a primitive, which has no file, or a file under `<labcraft>/`.
+    pub fn shipped(&self) -> bool {
+        !self.library.is_empty() && self.file.as_deref().is_none_or(labcraft_engine::shipped::is_shipped_file)
+    }
+
+    /// Its help, as a line of the tree shows it on hover: its signature, then its documentation, then its file.
+    pub fn help(&self) -> String {
+        let mut help = self.signature.clone();
+        for more in [self.doc.as_deref(), self.file.as_deref()].into_iter().flatten().filter(|more| !more.is_empty()) {
+            help.push_str("\n\n");
+            help.push_str(more);
+        }
+        help
+    }
 }
 
 /// What `Palette` keeps: the list of `functions.list`, asked again after each check.
@@ -645,6 +774,7 @@ impl Callables {
                                     kind: text(entry, "kind").unwrap_or_default(),
                                     signature: text(entry, "signature").unwrap_or_default(),
                                     doc: text(entry, "doc"),
+                                    file: text(entry, "file"),
                                     typed: serde_json::from_value(entry.clone()).unwrap_or_default(),
                                 })
                             })
@@ -855,6 +985,16 @@ fn dragged(ui: &egui::Ui, response: egui::Response, callable: &Callable, catalog
 /// the owner, 2026-11-17); its name and its constants come with step 4. `editable_panel`: whether the elements of the
 /// panel can be edited, outside a run and a lock (ide.md 3).
 pub fn inspector(ui: &mut egui::Ui, published: &Published, shown: &Shown, callables: &Callables, editable_panel: bool) -> Option<Asked> {
+    // A function of a shipped library shows what it is, and nothing of it is edited (ide.md 4).
+    if shown.function.as_deref().is_some_and(|function| published.is_shipped(function)) {
+        ui.add_enabled_ui(false, |ui| inspector_of(ui, published, shown, callables, false));
+        return None;
+    }
+    inspector_of(ui, published, shown, callables, editable_panel)
+}
+
+/// [`inspector`], of a window whose function can be edited.
+fn inspector_of(ui: &mut egui::Ui, published: &Published, shown: &Shown, callables: &Callables, editable_panel: bool) -> Option<Asked> {
     let Some(function) = &shown.function else {
         inspector::show(ui, "Nothing shown", &[]);
         return None;
@@ -1052,7 +1192,8 @@ fn terminal_asked(answer: inspector::Answer, file: &str, terminal: &str, slot: O
 /// signature (decision of the owner, 2026-11-19).
 fn of_function(ui: &mut egui::Ui, published: &Published, shown: &Shown, function: &str, callables: &Callables) -> Option<inspector::Answer> {
     let mut sections = Vec::new();
-    let listed = published.functions.iter().find(|listed| listed.function == *function);
+    // One of a shipped library, opened read only, has its file too.
+    let listed = published.functions.iter().chain(&published.shipped).find(|listed| listed.function == *function);
     let mut fields = vec![Field::code("Function", function)];
     if let Some(listed) = listed {
         fields.push(Field::code("File", listed.file.as_str()));
@@ -1060,7 +1201,8 @@ fn of_function(ui: &mut egui::Ui, published: &Published, shown: &Shown, function
             fields.push(Field::new("Problems", format!("{}, {}", counted(listed.errors, "error"), counted(listed.warnings, "warning"))));
         }
     }
-    let own = callables.own(function);
+    // Its signature and its help: of the project, or of a shipped library (ide.md 4).
+    let own = callables.own(function).or_else(|| callables.list.iter().find(|callable| callable.shipped() && callable.name == function));
     if let Some(callable) = own {
         fields.push(Field::code("Signature", callable.signature.as_str()));
     }

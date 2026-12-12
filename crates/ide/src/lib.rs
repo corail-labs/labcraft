@@ -2828,6 +2828,17 @@ impl Ide {
                 self.panel_asked(panels::Asked::ShowFile { file, preview: false }, host, view, outward);
             }
             panels::Asked::Command(id, params) => self.run(CommandRef::with_params(id, params), host, view, outward),
+            // Shown, then moved into a window of its own: the session takes the two in order (ide.md 4).
+            panels::Asked::OpenInWindow(tab) => {
+                if view.is_tab_detached(&tab) {
+                    self.raise = Some(tab);
+                    return;
+                }
+                self.brought = None;
+                self.run(CommandRef::with_params(tab.show_command(), tab.params()), host, view, outward);
+                self.run(CommandRef::with_params("view.detach", tab.params()), host, view, outward);
+                self.focus = Some(tab);
+            }
             panels::Asked::Window(id) => self.run(CommandRef::new(id), host, view, outward),
             panels::Asked::RunOn(on) => self.choose_bench(on),
             // Unlike `view.toggle_panel` with `on`, a panel already there behind another tab comes forward too.
@@ -3491,6 +3502,11 @@ impl Ide {
             self.say(why);
             return;
         }
+        // Nothing of a function of a shipped library is edited (ide.md 4).
+        if edits && on_drawing && shown.as_deref().is_some_and(|function| view.is_shipped(function)) {
+            self.say(SHIPPED_READ_ONLY);
+            return;
+        }
         // The keys of the canvas on the view `Panel` that has the keyboard (ide.md 3).
         if let Some(function) = self.panel_focus.as_ref().map(|(function, _)| function.clone())
             && keys::on_canvas_only(&id)
@@ -4127,6 +4143,8 @@ fn first_error<'a>(view: &'a Published, file: Option<&str>) -> Option<&'a labcra
 
 /// What the window says of a diagram whose text does not parse (commands.md 9.1).
 const TEXT_LOCKED: &str = "The text does not read: fix it in the view Text";
+/// The line over a function of a shipped library (ide.md 3 and 4).
+const SHIPPED_READ_ONLY: &str = "A function of a shipped library: read only";
 
 /// The height of the band over a drawing kept.
 const BAND: f32 = 30.0;
@@ -4568,6 +4586,7 @@ impl Content<'_> {
                 self.ide.project.as_deref(),
                 focused.function.as_deref(),
                 self.ide.settings.preview_tabs,
+                &self.ide.callables,
                 &mut self.ide.new_function,
                 &mut self.ide.renaming,
             ),
@@ -4918,20 +4937,28 @@ impl Content<'_> {
         let mut shown = window.map(|window| canvas_shown(window, &self.ide.settings)).unwrap_or_default();
         // It no longer draws: its last drawing stays, dimmed and read only, under a band (ide.md 3).
         let kept = window.is_some_and(|window| window.kept);
+        // A function of a shipped library is read only, and says so (ide.md 3 and 4).
+        let shipped = view.is_shipped(function);
         // Either way the drawing is not the file: no gesture edits it.
-        let read_only = locked || kept;
+        let read_only = locked || kept || shipped;
         // No gesture edits it, so the status bar names none.
         shown.gesture_hints &= !read_only;
         if locked {
             ui.label(RichText::new(TEXT_LOCKED).color(ui.visuals().warn_fg_color));
         }
+        if shipped {
+            ui.label(RichText::new(SHIPPED_READ_ONLY).weak());
+        }
+        // A function of a shipped library is read to be understood: its canvas pans, zooms and selects, and nothing of
+        // what it asks that would edit is sent.
+        let disabled = locked || kept;
         let response =
-            if read_only { ui.add_enabled_ui(false, |ui| drawn.canvas.show(ui, theme, &shown)).inner } else { drawn.canvas.show(ui, theme, &shown) };
+            if disabled { ui.add_enabled_ui(false, |ui| drawn.canvas.show(ui, theme, &shown)).inner } else { drawn.canvas.show(ui, theme, &shown) };
         if kept && kept_band(ui, response.response.rect, first_error(view, file.as_deref()), theme) {
             self.asked.push(panels::Asked::Reveal(Pane::Problems));
         }
         // The canvas is the window's document canvas for the Craft runtime: Tab and its keys are its own (notation 2.6).
-        if !read_only {
+        if !disabled {
             craft_ui_contract::runtime::focus::host_canvas(ui.ctx(), response.response.id, keys::canvas_keys());
         }
         if let Some(gesture) = response.gesture {
@@ -4949,7 +4976,15 @@ impl Content<'_> {
         if view.main.function.as_deref() == Some(function) {
             self.ide.canvas_rect = Some(response.response.rect);
         }
-        if window.is_none() || read_only {
+        if window.is_none() || disabled {
+            return;
+        }
+        if shipped {
+            for intent in response.intents {
+                if let Intent::Select(selection) = intent {
+                    self.ide.ask_select(self.host, function, selection);
+                }
+            }
             return;
         }
         // A gesture asks for a selection: the session holds it (`view.select`), and the canvas shows what it holds.
@@ -5220,9 +5255,15 @@ impl Content<'_> {
             (Some(report), Some(file)) => block::diagnostics_of(report.diagnostics(), file, &own.manifest),
             _ => Vec::new(),
         };
+        // The block of a function of a shipped library is shown, never edited (ide.md 4).
+        let shipped = self.view.is_shipped(function);
+        if shipped {
+            ui.label(RichText::new(SHIPPED_READ_ONLY).weak());
+        }
         let pane = self.ide.blocks.entry(function.to_owned()).or_default();
         for asked in pane.show(ui, &drawing, theme, &diagnostics) {
             match asked {
+                block::Asked::Command(..) if shipped => self.ide.say(SHIPPED_READ_ONLY),
                 block::Asked::Command(id, params) => self.ide.send_edit(self.host, self.view, function, id, params),
                 block::Asked::Say(text) => self.ide.say(text),
             }

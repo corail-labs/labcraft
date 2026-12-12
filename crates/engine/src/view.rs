@@ -204,6 +204,11 @@ impl Published {
         self.detached.iter().any(|shown| shown.function.as_deref() == Some(function))
     }
 
+    /// Whether the function is one of a shipped library, and not of the folder: shown read only (ide.md 4).
+    pub fn is_shipped(&self, function: &str) -> bool {
+        !self.functions.iter().any(|listed| listed.function == function) && self.shipped.iter().any(|listed| listed.function == function)
+    }
+
     /// Whether this tab is in a window of its own.
     pub fn is_tab_detached(&self, tab: &Opened) -> bool {
         self.detached.iter().any(|shown| shown.shows(tab))
@@ -339,7 +344,7 @@ impl View {
 
     /// The folder as it was checked that holds `file`: the folder open, or for `<labcraft>/…` its shipped library.
     fn loaded_of(&self, file: &str) -> Option<&Arc<Loaded>> {
-        if !file.starts_with(crate::shipped::PREFIX) {
+        if !crate::shipped::is_shipped_file(file) {
             return self.loaded.as_ref();
         }
         self.shipped.iter().find(|(_, loaded)| loaded.functions.iter().any(|function| function.shown == file)).map(|(_, loaded)| loaded)

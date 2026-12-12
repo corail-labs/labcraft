@@ -8,7 +8,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
 use labcraft_diagram::Drawing;
-use labcraft_engine::view::{Published, Shown};
+use labcraft_engine::view::{self, Published, Shown};
 use labcraft_engine::{CommandError, Config, Memory, Session, Still};
 use labcraft_types::{Limits, Report};
 use serde_json::{Value, json};
@@ -269,6 +269,19 @@ fn seen(view: &Published, operator_sent: &mut Option<u64>) -> Seen {
                 raised: operator.raised,
             }
         }),
+        shipped: view.shipped.iter().map(listed).collect(),
+        shipped_types: view.shipped_types.iter().map(|listed| (listed.name.clone(), listed.file.clone())).collect(),
+    }
+}
+
+/// A function of the session, as the page lists it.
+fn listed(listed: &view::Listed) -> Listed {
+    Listed {
+        function: listed.function.clone(),
+        file: listed.file.clone(),
+        drawable: listed.drawable,
+        errors: listed.errors,
+        warnings: listed.warnings,
     }
 }
 
@@ -304,17 +317,7 @@ fn seen_window(shown: &Shown) -> SeenWindow {
 
 fn listing(view: &Published, report: &Report) -> Listing {
     Listing {
-        functions: view
-            .functions
-            .iter()
-            .map(|listed| Listed {
-                function: listed.function.clone(),
-                file: listed.file.clone(),
-                drawable: listed.drawable,
-                errors: listed.errors,
-                warnings: listed.warnings,
-            })
-            .collect(),
+        functions: view.functions.iter().map(listed).collect(),
         types: view.types.iter().map(|listed| (listed.name.clone(), listed.file.clone())).collect(),
         problems: report
             .diagnostics()
