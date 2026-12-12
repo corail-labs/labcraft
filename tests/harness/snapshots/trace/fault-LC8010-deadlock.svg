@@ -6,6 +6,15 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 </style>
 <rect y="-40" width="595" height="368" style="fill: var(--canvas-fill)"/>
 <defs>
+<symbol id="icon-6daff19fb61e743d" viewBox="0 0 32 32" overflow="hidden">
+<path d="M9 4.52l-4.48 2.24l4.48 2.24l4.48 -2.24l-4.48 -2.24" style="fill: none; stroke: var(--ink-light); stroke-width: 1.56; stroke-linecap: round; stroke-linejoin: round"/>
+<path d="M4.52 9l4.48 2.24l4.48 -2.24" style="fill: none; stroke: var(--ink-light); stroke-width: 1.56; stroke-linecap: round; stroke-linejoin: round"/>
+<path d="M4.52 11.24l4.48 2.24l4.48 -2.24" style="fill: none; stroke: var(--ink-light); stroke-width: 1.56; stroke-linecap: round; stroke-linejoin: round"/>
+</symbol>
+<symbol id="icon-9bea210b0cb28f77" viewBox="0 0 32 32" overflow="hidden">
+<path d="M22 16.828l0 10.343" style="fill: none; stroke: var(--ink-light); stroke-width: 1.56; stroke-linecap: round; stroke-linejoin: round"/>
+<path d="M16.828 22l10.343 0" style="fill: none; stroke: var(--ink-light); stroke-width: 1.56; stroke-linecap: round; stroke-linejoin: round"/>
+</symbol>
 <symbol id="icon-9f9384da8c1ffdcb" viewBox="0 0 32 32" overflow="hidden">
 <path d="M7.88 5.08a1.12 1.12 0 1 1 2.24 0a3.92 3.92 0 0 1 2.24 3.36v1.68a2.24 2.24 0 0 0 1.12 1.68h-8.96a2.24 2.24 0 0 0 1.12 -1.68v-1.68a3.92 3.92 0 0 1 2.24 -3.36" style="fill: none; stroke: var(--ink-light); stroke-width: 1.56; stroke-linecap: round; stroke-linejoin: round"/>
 <path d="M7.32 11.8v0.56a1.68 1.68 0 0 0 3.36 0v-0.56" style="fill: none; stroke: var(--ink-light); stroke-width: 1.56; stroke-linecap: round; stroke-linejoin: round"/>
@@ -95,7 +104,9 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 </g>
 <g data-node="q"><title>queue.new</title>
 <rect x="88" y="232" width="40" height="40" rx="2" style="fill: var(--rgb-0B6B57-0B6B57); stroke: var(--rgb-0B6B57-0B6B57); stroke-width: 1"/>
-<text x="98.97" y="255.65" font-size="10" style="fill: var(--ink-light)">f64</text>
+<use href="#icon-6daff19fb61e743d" x="88" y="232" width="40" height="40"/>
+<use href="#icon-9bea210b0cb28f77" x="88" y="216.62" width="40" height="40"/>
+<text x="99.87" y="259.28" font-size="9" style="fill: var(--ink-light)">f64</text>
 <circle cx="88" cy="240" r="3" style="fill: var(--wire-data)"/>
 <polygon points="85,261 91,264 85,267 87,264" style="fill: var(--wire-error)"/>
 <rect x="125" y="237" width="2" height="6" style="fill: var(--wire-channel)"/>
