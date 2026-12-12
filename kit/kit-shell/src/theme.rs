@@ -143,6 +143,12 @@ impl Tokens {
 /// Radii, in points.
 pub const RADIUS: u8 = 6;
 
+/// The button of the main action of a dialog: filled with the accent, its text in [`Tokens::on_accent`].
+pub fn primary_button(ui: &mut egui::Ui, text: &str) -> egui::Response {
+    let tokens = Tokens::of(ui.ctx());
+    ui.add(egui::Button::new(egui::RichText::new(text).color(tokens.on_accent)).fill(tokens.accent))
+}
+
 /// Gives egui the look, in both themes; [`Tokens::of`] gives it back.
 pub fn install(ctx: &egui::Context, look: Look) {
     ctx.data_mut(|data| data.insert_temp(egui::Id::unique("kit-shell-look"), look));

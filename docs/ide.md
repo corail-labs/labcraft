@@ -179,14 +179,31 @@ the latest) and the operator window (section 9: an operator sees their panel and
   when its version is greater as semver says: a build `-dev` whose version is above the last release sees nothing.
 - **The mark.** A dot in the accent colour after the version in the top bar, which says on hover `LabCraft 0.8.0 is
   out`; nothing opens by itself, since a dialog at start would interrupt someone starting a test bench. A click opens
-  the dialog `LabCraft 0.8.0 is out`: the version of the window, the notes of the release, which scroll, and
-  `Open the release page` (the page in the browser), `Skip this version` and `Remind me later`; `Close` or Escape
-  closes it and leaves the mark. `Skip this version` keeps that version in `updates.skipped` (commands.md 9.7): its
+  the dialog `LabCraft 0.8.0 is out`: the version of the window, the first paragraph of the notes of the release, its
+  summary (the rest is on the page), and `Open the release page` (the page in the browser), `Skip this version` and
+  `Remind me later`; Escape closes it and leaves the mark. The main action of a dialog is the button filled with the
+  accent, on the right of its row: here `Open the release page`, or `Install now` where it shows. `Skip this version` keeps that version in `updates.skipped` (commands.md 9.7): its
   mark does not come back, and that of a newer one does. `Remind me later` hides the mark until the next start or
   the next day's check.
 - **`Help > Check for Updates`** (`ide.check_updates`) asks at once, even with `updates.check` off, and always
   answers in the same dialog: `Checking…`, then the newer release, shown even when it was skipped or put off (and no
   longer skipped), or `LabCraft 0.7.0 is up to date`, or why the check failed.
+- **`Install now`** *(proposed)* (decisions of the owner, 2026-12-12, #331), on Windows, in the copy that the MSI
+  installed, and only it: the one whose `labcraft.exe` the entry `App Paths\labcraft.exe` of `HKLM` names, which the
+  MSI writes (architecture 8). A copy from the zip, and Linux and macOS, keep `Open the release page`, which updates
+  by hand. Before anything else, the dialog says what the update stops and asks: a run going, the operator window
+  open, a text typed and not written, the agents attached (whose MCP server, `labcraft-cli`, the installer replaces too);
+  `Install and close LabCraft` goes on, `Cancel` keeps everything. The window
+  then downloads `labcraft-windows-x64.msi` of that release, the name that does not change with the version, into
+  the folder `labcraft-update` of the temporary folder, where the folders of other versions are taken out, with its
+  progress and `Cancel`, and checks its SHA-256 against
+  the line of `SHA256SUMS` of the same release (architecture 8) and its size against the release. A download that
+  does not match, or a release with no such file or no such line, is deleted and said in the dialog, and the update
+  stops: `Open the release page` remains. A download that matches starts
+  `msiexec /i FILE /passive REBOOT=ReallySuppress /l*v LOG`, its log beside the MSI, which asks Windows for the rights
+  of an administrator (the MSI is for every account of the computer) and shows its progress, and LabCraft closes, its runs stopped, without
+  starting again: the user starts the new version. These are the only other requests the window makes: the GET of
+  `SHA256SUMS` and that of the MSI, from the release, with the same User-Agent.
 - **Turning it off.** The setting "check for updates" (`updates.check`, on by default) of the user only, since it is
   about the machine, not a rule of the team, and which an agent neither reads nor writes, as `updates.skipped`
   (commands.md 9.7; decision of the owner, 2026-12-12), stops the checks at start and each day; `Help > Check for Updates` still

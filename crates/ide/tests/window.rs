@@ -4787,6 +4787,7 @@ fn a_newer_version_shows_a_mark_whose_dialog_skips_it() {
         version: version.to_owned(),
         notes: "What changed.".to_owned(),
         page: format!("https://github.com/corail-labs/labcraft/releases/tag/v{version}"),
+        installs: false,
     };
     // The mark, as the readers of the screen hear it: the version, then what its hover says.
     let marked = |version: &str| format!("{}, LabCraft {version} is out", labcraft_ide::VERSION);
@@ -4849,6 +4850,63 @@ fn a_newer_version_shows_a_mark_whose_dialog_skips_it() {
     steps(&mut harness, 2);
     assert!(harness.query_by_label(&marked("9.1.0")).is_some(), "the next day's check shows it again");
     shot(&mut harness, "update-mark");
+}
+
+/// `Install now` (ide.md 2; decisions of the owner, 2026-12-12): only for a release that this copy installs; it says
+/// first what closing stops, then asks the app for the download, shows its progress, and says why it stopped, with the
+/// release page; `Cancel` while it downloads asks the app to stop it.
+#[test]
+fn install_now_says_what_it_stops_then_asks_the_app_for_the_download() {
+    use labcraft_ide::updates::{Found, Release};
+    let release = |installs: bool| Release {
+        version: "9.1.0".to_owned(),
+        notes: "What changed.".to_owned(),
+        page: "https://github.com/corail-labs/labcraft/releases/tag/v9.1.0".to_owned(),
+        installs,
+    };
+    let mut harness = harness(fake());
+    harness.state_mut().ide.set_checks_updates(true);
+    harness.state_mut().ide.update_found(Found::Newer(release(false)), false);
+    steps(&mut harness, 2);
+    harness.get_by_label(&format!("{}, LabCraft 9.1.0 is out", labcraft_ide::VERSION)).click();
+    steps(&mut harness, 2);
+    assert!(harness.query_by_label("Install now").is_none(), "a copy that the MSI did not install updates by hand");
+    harness.get_by_label("Remind me later").click();
+    steps(&mut harness, 2);
+    harness.state_mut().ide.update_found(Found::Newer(release(true)), false);
+    steps(&mut harness, 2);
+    harness.get_by_label(&format!("{}, LabCraft 9.1.0 is out", labcraft_ide::VERSION)).click();
+    steps(&mut harness, 2);
+    harness.get_by_label("Install now").click();
+    steps(&mut harness, 2);
+    assert!(harness.query_by_label("Install LabCraft 9.1.0").is_some());
+    assert!(harness.state().outward.is_empty(), "nothing before the answer");
+    harness.get_by_label("Cancel").click();
+    steps(&mut harness, 2);
+    assert!(harness.query_by_label("LabCraft 9.1.0 is out").is_some(), "Cancel keeps everything");
+    harness.get_by_label("Install now").click();
+    steps(&mut harness, 2);
+    harness.get_by_label("Install and close LabCraft").click();
+    steps(&mut harness, 2);
+    assert_eq!(harness.state().outward, [Outward::InstallUpdate("9.1.0".to_owned())]);
+    harness.state_mut().ide.update_downloading(10_500_000, Some(21_000_000));
+    steps(&mut harness, 2);
+    assert!(harness.query_by_label_contains("10.5 of 21.0 MB").is_some(), "its progress");
+    shot(&mut harness, "update-installing");
+    harness.get_by_label("Cancel").click();
+    steps(&mut harness, 2);
+    assert_eq!(harness.state().outward.last(), Some(&Outward::CancelUpdate));
+    harness.get_by_label("Install now").click();
+    steps(&mut harness, 2);
+    harness.get_by_label("Install and close LabCraft").click();
+    steps(&mut harness, 2);
+    harness.state_mut().ide.update_failed("the download does not match its published SHA-256".to_owned());
+    steps(&mut harness, 2);
+    assert!(harness.query_by_label("The update stopped: the download does not match its published SHA-256.").is_some());
+    harness.state_mut().outward.clear();
+    harness.get_by_label("Open the release page").click();
+    steps(&mut harness, 2);
+    assert_eq!(harness.state().outward, [Outward::OpenLink("https://github.com/corail-labs/labcraft/releases/tag/v9.1.0".to_owned())]);
 }
 
 /// The web page always serves the latest (ide.md 2): `Check for Updates` asked all the same says why, and asks nothing.

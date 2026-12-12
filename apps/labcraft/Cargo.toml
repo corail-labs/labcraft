@@ -31,6 +31,10 @@ notify = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 
+[target.'cfg(windows)'.dependencies]
+# `App Paths\labcraft.exe`, which the MSI writes: the copy that `Install now` updates (ide.md 2).
+winreg = { workspace = true }
+
 [build-dependencies]
 winresource = { workspace = true }
 

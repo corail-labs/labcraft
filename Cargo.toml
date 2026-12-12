@@ -75,6 +75,7 @@ getrandom = "0.3"
 # gives the DCB of a port, for the lines and the DTR/DSR handshake (libs/serial/README.md, `flow`, `dtr` and `rts`).
 serial2 = { version = "0.2.39", features = ["windows"] }
 notify = { version = "8", default-features = false, features = ["macos_fsevent"] }
+winreg = "0.55"
 postcard = { version = "1", default-features = false, features = ["alloc"] }
 # The text of the `Text` panel (kit-text; decision of the owner, 2026-11-21). Lines end at LF only, as `format` reads
 # them: no `unicode_lines`, no `cr_lines`.

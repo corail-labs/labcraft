@@ -4,6 +4,7 @@
 //! page, which always serves the latest, never gets an answer, and the operator window has no top bar.
 
 use egui::RichText;
+use kit_shell::theme::{Tokens, primary_button};
 
 /// A release newer than this window.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -14,6 +15,9 @@ pub struct Release {
     pub notes: String,
     /// Its page on GitHub, which `Open the release page` opens.
     pub page: String,
+    /// This copy installs it itself, `Install now`: the copy that the MSI installed, on Windows, and a release that has
+    /// the MSI (ide.md 2).
+    pub installs: bool,
 }
 
 /// What a check came to.
@@ -35,6 +39,10 @@ pub enum Asked {
     Open(String),
     /// `Skip this version`: keep it in `updates.skipped`.
     Skip(String),
+    /// `Install and close LabCraft`: download this version, check it, then install it.
+    Install(String),
+    /// `Cancel` while the MSI downloads.
+    CancelInstall,
 }
 
 /// What the dialog shows.
@@ -49,6 +57,12 @@ enum Dialog {
     UpToDate,
     Failed(String),
     Off,
+    /// `Install now` asks what the update stops, before anything.
+    Confirm,
+    /// The MSI downloads: the bytes done and all of them, when known.
+    Installing(u64, Option<u64>),
+    /// Why the update stopped.
+    InstallFailed(String),
 }
 
 /// The newer release known, the mark and the dialog.
@@ -73,6 +87,10 @@ impl Notice {
         // Only an answer that the dialog shows: one that nobody waits for any more unskips nothing.
         let shown = asked && self.dialog == Dialog::Checking;
         let unskip = matches!(&found, Found::Newer(release) if shown && same_version(skipped, &release.version));
+        // While `Install now` goes, its release stays: a check of the day changes nothing under it.
+        if self.is_installing() {
+            return false;
+        }
         let answer = match found {
             Found::Newer(release) => {
                 self.later = false;
@@ -105,6 +123,28 @@ impl Notice {
         }
     }
 
+    /// How far the download of the MSI is (ide.md 2, `Install now`).
+    pub fn downloading(&mut self, done: u64, total: Option<u64>) {
+        if matches!(self.dialog, Dialog::Installing(..)) {
+            self.dialog = Dialog::Installing(done, total);
+        }
+    }
+
+    /// Why the update stopped: said in the dialog, which offers the release page.
+    pub fn install_failed(&mut self, why: String) {
+        self.dialog = Dialog::InstallFailed(why);
+    }
+
+    /// The dialog asks what the update stops: the window gives it the list.
+    pub fn is_confirming(&self) -> bool {
+        self.dialog == Dialog::Confirm
+    }
+
+    /// `Install now` goes: confirmed, or downloading.
+    pub fn is_installing(&self) -> bool {
+        matches!(self.dialog, Dialog::Confirm | Dialog::Installing(..))
+    }
+
     pub fn is_checking(&self) -> bool {
         self.dialog == Dialog::Checking
     }
@@ -113,8 +153,9 @@ impl Notice {
         self.dialog != Dialog::Closed
     }
 
-    /// The dialog, while it is open: what a click asks. `version`: that of the window.
-    pub fn show(&mut self, ctx: &egui::Context, version: &str) -> Option<Asked> {
+    /// The dialog, while it is open: what a click asks. `version`: that of the window; `stops`: what an update would stop,
+    /// which `Install now` says before it goes on.
+    pub fn show(&mut self, ctx: &egui::Context, version: &str, stops: &[String]) -> Option<Asked> {
         if !self.is_open() {
             return None;
         }
@@ -123,62 +164,166 @@ impl Notice {
         };
         let mut asked = None;
         let mut close = false;
-        let modal = egui::Modal::new(egui::Id::unique("ide-updates")).show(ctx, |ui| {
+        let mut next = None;
+        // Its top held in place and one width in every state: the dialog never moves under the pointer when a state
+        // of another height follows.
+        let id = egui::Id::unique("ide-updates");
+        let area = egui::Modal::default_area(id).anchor(egui::Align2::CENTER_TOP, [0.0, 120.0]);
+        let modal = egui::Modal::new(id).area(area).show(ctx, |ui| {
             ui.set_width(520.0);
-            match (&self.dialog, &self.newer) {
+            // The buttons of each state have ids of their own: a click is never taken by the button that a new state
+            // puts in the same place.
+            let state = std::mem::discriminant(&self.dialog);
+            ui.push_id(state, |ui| match (&self.dialog, &self.newer) {
                 (Dialog::Newer, Some(release)) => {
                     title(ui, &format!("LabCraft {} is out", release.version));
                     ui.label(RichText::new(format!("You have {version}.")).weak());
-                    ui.add_space(6.0);
-                    if !release.notes.trim().is_empty() {
-                        egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
-                            ui.label(release.notes.trim());
-                        });
-                        ui.add_space(6.0);
+                    let summary = summary(&release.notes);
+                    if !summary.is_empty() {
+                        ui.add_space(8.0);
+                        ui.label(summary);
                     }
-                    ui.horizontal(|ui| {
-                        if ui.button("Open the release page").clicked() {
+                    // `Install now` takes the place of the main action: the page stays a link.
+                    if release.installs {
+                        ui.add_space(4.0);
+                        if ui.link("Open the release page").clicked() {
                             asked = Some(Asked::Open(release.page.clone()));
                         }
+                    }
+                    footer(ui, |ui| {
                         if ui.button("Skip this version").clicked() {
                             asked = Some(Asked::Skip(release.version.clone()));
                             close = true;
                         }
-                        if ui.button("Remind me later").clicked() {
-                            self.later = true;
-                            close = true;
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if release.installs {
+                                if primary_button(ui, "Install now").clicked() {
+                                    next = Some(Dialog::Confirm);
+                                }
+                            } else if primary_button(ui, "Open the release page").clicked() {
+                                asked = Some(Asked::Open(release.page.clone()));
+                            }
+                            if ui.button("Remind me later").clicked() {
+                                self.later = true;
+                                close = true;
+                            }
+                        });
+                    });
+                }
+                (Dialog::Confirm, Some(release)) => {
+                    title(ui, &format!("Install LabCraft {}", release.version));
+                    ui.add_space(8.0);
+                    ui.label("LabCraft downloads the installer, checks it, then closes, and Windows installs the new version.");
+                    if !stops.is_empty() {
+                        ui.add_space(4.0);
+                        ui.label("Closing stops:");
+                        for stop in stops {
+                            ui.label(format!("  •  {stop}"));
                         }
+                    }
+                    footer_right(ui, |ui| {
+                        if primary_button(ui, "Install and close LabCraft").clicked() {
+                            asked = Some(Asked::Install(release.version.clone()));
+                            next = Some(Dialog::Installing(0, None));
+                        }
+                        if ui.button("Cancel").clicked() {
+                            next = Some(Dialog::Newer);
+                        }
+                    });
+                }
+                (Dialog::Installing(done, total), Some(release)) => {
+                    title(ui, &format!("Install LabCraft {}", release.version));
+                    ui.add_space(8.0);
+                    let fraction = total.filter(|total| *total > 0).map(|total| *done as f32 / total as f32);
+                    let bar = egui::ProgressBar::new(fraction.unwrap_or(0.0)).text(match total {
+                        Some(total) => format!("Downloading the installer: {} of {} MB", mb(*done), mb(*total)),
+                        None => "Downloading the installer…".to_owned(),
+                    });
+                    // The track of the bar, which the white of a dialog would hide.
+                    ui.scope(|ui| {
+                        ui.visuals_mut().extreme_bg_color = Tokens::of(ui.ctx()).hover;
+                        ui.add(bar);
+                    });
+                    footer_right(ui, |ui| {
+                        if ui.button("Cancel").clicked() {
+                            asked = Some(Asked::CancelInstall);
+                            next = Some(Dialog::Newer);
+                        }
+                    });
+                }
+                (Dialog::InstallFailed(why), newer) => {
+                    title(ui, "Install now");
+                    ui.add_space(8.0);
+                    ui.label(format!("The update stopped: {why}."));
+                    footer_right(ui, |ui| {
+                        if let Some(release) = newer
+                            && primary_button(ui, "Open the release page").clicked()
+                        {
+                            asked = Some(Asked::Open(release.page.clone()));
+                        }
+                        close |= ui.button("Close").clicked();
                     });
                 }
                 (Dialog::Checking, _) => {
                     title(ui, "Check for Updates");
-                    ui.add_space(6.0);
+                    ui.add_space(8.0);
                     ui.horizontal(|ui| {
                         ui.spinner();
                         ui.label("Checking…");
                     });
+                    footer_right(ui, |ui| close |= ui.button("Close").clicked());
                 }
                 (answer, _) => {
                     title(ui, "Check for Updates");
-                    ui.add_space(6.0);
+                    ui.add_space(8.0);
                     ui.label(match answer {
                         Dialog::Failed(why) => format!("The check failed: {why}."),
                         Dialog::Off => "This computer does not check for updates (LABCRAFT_NO_UPDATE_CHECK).".to_owned(),
                         // Up to date, or a release no longer newer (a later check found none).
                         _ => format!("LabCraft {version} is up to date."),
                     });
+                    footer_right(ui, |ui| close |= ui.button("Close").clicked());
                 }
-            }
-            ui.add_space(6.0);
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                close |= ui.button("Close").clicked();
             });
         });
+        // Escape while the MSI downloads cancels it, as its `Cancel` does.
+        if (close || modal.should_close()) && matches!(self.dialog, Dialog::Installing(..)) {
+            asked = Some(Asked::CancelInstall);
+        }
+        if let Some(next) = next {
+            self.dialog = next;
+        }
         if close || modal.should_close() {
             self.dialog = Dialog::Closed;
         }
         asked
     }
+}
+
+/// The row of buttons that ends a dialog, below a space: its height alone, so that it never stretches the dialog.
+fn footer(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
+    ui.add_space(12.0);
+    ui.horizontal(add);
+}
+
+/// A [`footer`] whose buttons sit on the right, the first added the rightmost: the main action first.
+fn footer_right(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
+    footer(ui, |ui| {
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), add);
+    });
+}
+
+/// The summary of the notes of a release: their first paragraph that is not a heading, its lines joined, since notes
+/// are Markdown wrapped by hand; the rest is on the page.
+fn summary(notes: &str) -> String {
+    let notes = notes.replace("\r\n", "\n");
+    let paragraph = notes.split("\n\n").map(str::trim).find(|paragraph| !paragraph.is_empty() && !paragraph.starts_with('#'));
+    paragraph.map(|paragraph| paragraph.split_whitespace().collect::<Vec<_>>().join(" ")).unwrap_or_default()
+}
+
+/// Bytes as megabytes, one decimal.
+fn mb(bytes: u64) -> String {
+    format!("{:.1}", bytes as f64 / 1_000_000.0)
 }
 
 /// Whether two versions are the same, with or without the `v` of a tag; `""` is none.
@@ -191,7 +336,7 @@ mod tests {
     use super::*;
 
     fn release(version: &str) -> Release {
-        Release { version: version.to_owned(), notes: String::new(), page: format!("https://example.org/{version}") }
+        Release { version: version.to_owned(), notes: String::new(), page: format!("https://example.org/{version}"), installs: false }
     }
 
     #[test]
@@ -210,6 +355,13 @@ mod tests {
         assert!(notice.mark("").is_some(), "a failure changes nothing");
         notice.found(Found::UpToDate, false, "");
         assert!(notice.mark("").is_none());
+    }
+
+    #[test]
+    fn the_dialog_shows_the_first_paragraph_of_the_notes_on_one_line() {
+        let notes = "## Highlights\r\n\r\nLabCraft 0.6.0, the bench\r\nhas its panel.\r\n\r\n## What is in it\r\n\r\n- More.";
+        assert_eq!(summary(notes), "LabCraft 0.6.0, the bench has its panel.");
+        assert_eq!(summary("  \n\n"), "");
     }
 
     #[test]

@@ -249,6 +249,11 @@ pub enum Outward {
     ConnectAgent,
     /// `Help > Check for Updates` (ide.md 2): ask GitHub at once, then give what was found with [`Ide::update_found`].
     CheckUpdates,
+    /// `Install now` (ide.md 2): download the MSI of this version, check it, start it and close; say how far with
+    /// [`Ide::update_downloading`], or why it stopped with [`Ide::update_failed`].
+    InstallUpdate(String),
+    /// `Cancel` while the MSI downloads.
+    CancelUpdate,
 }
 
 /// What the start page lists, given by the app.
@@ -821,6 +826,43 @@ impl Ide {
         }
     }
 
+    /// How far the download of the MSI is (ide.md 2, `Install now`): bytes done, and all of them when known.
+    pub fn update_downloading(&mut self, done: u64, total: Option<u64>) {
+        self.updates.downloading(done, total);
+    }
+
+    /// Why `Install now` stopped, said in its dialog.
+    pub fn update_failed(&mut self, why: String) {
+        self.updates.install_failed(why);
+    }
+
+    /// What closing the window to install a newer version stops, as its dialog says before it goes on (ide.md 2).
+    fn update_stops(&self, view: &Published) -> Vec<String> {
+        let mut stops = Vec::new();
+        if self.running.is_some() {
+            stops.push("the run going".to_owned());
+        }
+        if view.operator.as_ref().is_some_and(|published| self.operator_closed != Some(published.generation)) {
+            stops.push("the operator window, and its run".to_owned());
+        }
+        let open = |file: &str| {
+            let detached = view.detached.iter().filter_map(WindowShown::tab);
+            view.opened.iter().cloned().chain(detached).any(|tab| file_of_opened(view, &tab) == Some(file))
+        };
+        let typing = self.drawn.values().any(|drawn| drawn.canvas.typing())
+            || self.texts.iter().any(|(file, editing)| editing.dirty() && open(file))
+            || self.blocks.values().any(block::BlockPane::typing)
+            || self.renaming.typing()
+            || self.new_function.typing();
+        if typing {
+            stops.push("a text typed and not written".to_owned());
+        }
+        if !self.agent_view.connected.is_empty() {
+            stops.push("the agents attached: close their MCP clients too, or the installer may not replace their server".to_owned());
+        }
+        stops
+    }
+
     /// What `Connect an AI agent` did, a line for each client (mcp.md 9), shown until the user closes it.
     pub fn connected_clients(&mut self, lines: Vec<String>) {
         self.connect = connect::Connect::Done(lines);
@@ -1329,9 +1371,12 @@ impl Ide {
         if std::mem::take(&mut self.unskip) {
             self.write_setting(keyed::UPDATES_SKIPPED, Value::Null, false, host, &view, &mut outward);
         }
-        match self.updates.show(ui.ctx(), VERSION) {
+        let stops = if self.updates.is_confirming() { self.update_stops(&view) } else { Vec::new() };
+        match self.updates.show(ui.ctx(), VERSION, &stops) {
             Some(updates::Asked::Open(page)) => outward.push(Outward::OpenLink(page)),
             Some(updates::Asked::Skip(version)) => self.write_setting(keyed::UPDATES_SKIPPED, json!(version), false, host, &view, &mut outward),
+            Some(updates::Asked::Install(version)) => outward.push(Outward::InstallUpdate(version)),
+            Some(updates::Asked::CancelInstall) => outward.push(Outward::CancelUpdate),
             None => {}
         }
         // Over everything, the settings included: the agent waits for the answer.
@@ -3646,6 +3691,8 @@ impl Ide {
             keys::CHECK_UPDATES => {
                 if !self.checks_updates {
                     self.say("Check for Updates: this window does not check, it always serves the latest");
+                } else if self.updates.is_installing() {
+                    self.say("Check for Updates: an update is being installed");
                 } else if !self.updates.is_checking() {
                     // Over the dialog of a release too: it waits for this answer instead.
                     self.updates.checking();

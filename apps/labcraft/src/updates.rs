@@ -61,16 +61,32 @@ pub struct Checker {
     /// sleeps; none, at once.
     next: Option<SystemTime>,
     waiting: Option<Waiting>,
+    /// This copy installs a newer release itself (`Install now`): the copy that the MSI installed (ide.md 2).
+    installs: bool,
+    /// The newer release found last, as `craft-update` reads it: what `Install now` downloads.
+    newest: Option<craft_update::Release>,
 }
 
 impl Checker {
     /// The checks of this app: GitHub, unless the variable says no.
     pub fn of_the_process() -> Checker {
-        Checker::new(Arc::new(ask_github), labcraft_ide::VERSION, stops_every_request(std::env::var_os(OFF_VARIABLE)))
+        let checker = Checker::new(Arc::new(ask_github), labcraft_ide::VERSION, stops_every_request(std::env::var_os(OFF_VARIABLE)));
+        checker.installing(crate::install::installed_by_the_msi())
     }
 
     pub fn new(source: Source, running: &str, off: bool) -> Checker {
-        Checker { source, running: running.to_owned(), off, next: None, waiting: None }
+        Checker { source, running: running.to_owned(), off, next: None, waiting: None, installs: false, newest: None }
+    }
+
+    /// Whether this copy installs a newer release itself (`Install now`).
+    pub fn installing(mut self, installs: bool) -> Checker {
+        self.installs = installs;
+        self
+    }
+
+    /// The newer release found last, of this version, for `Install now`.
+    pub fn newest(&self, version: &str) -> Option<&craft_update::Release> {
+        self.newest.as_ref().filter(|release| release.version.as_ref().is_some_and(|found| found.to_string() == version))
     }
 
     /// Each frame: what a check came to, if one answered, and whether it was asked by hand; else starts the check at
@@ -142,10 +158,13 @@ impl Checker {
     }
 
     /// What an answer of GitHub says, and how long until the next check at start or each day.
-    fn judge(&self, answer: Result<String, Failure>) -> (Found, Duration) {
+    fn judge(&mut self, answer: Result<String, Failure>) -> (Found, Duration) {
         match answer {
-            Ok(body) => match newer(&body, &self.running) {
-                Ok(found) => (found, DAY),
+            Ok(body) => match newer(&body, &self.running, self.installs) {
+                Ok((found, newest)) => {
+                    self.newest = newest;
+                    (found, DAY)
+                }
                 Err(why) => (Found::Failed(why), RETRY),
             },
             Err(Failure::Failed(why)) => (Found::Failed(why), RETRY),
@@ -180,14 +199,18 @@ pub fn stops_every_request(value: Option<std::ffi::OsString>) -> bool {
 /// The release that the body of GitHub's latest release gives, when it is newer than `running` as semver says: a
 /// published release, never a draft or a pre-release. Not `craft_update::version::offers_update`, which offers a build
 /// from source (`0.7.0-dev`) only a greater `X.Y.Z`: here semver decides, and `0.7.0` is newer than `0.7.0-dev`.
-pub fn newer(body: &str, running: &str) -> Result<Found, String> {
+/// With it, as `craft-update` reads it, for `Install now`, which this copy offers when it `installs` and the release has
+/// the MSI.
+pub fn newer(body: &str, running: &str, installs: bool) -> Result<(Found, Option<craft_update::Release>), String> {
     let release = craft_update::parse_github_release(body, repo())?;
     let running = craft_update::parse_version(running).ok_or_else(|| format!("this LabCraft has no version that reads ({running})"))?;
     let Some(version) = &release.version else { return Err(format!("the latest release has no version ({})", release.tag)) };
     if release.prerelease || !version.pre.is_empty() || !craft_update::is_newer(version, &running) {
-        return Ok(Found::UpToDate);
+        return Ok((Found::UpToDate, None));
     }
-    Ok(Found::Newer(Release { version: version.to_string(), notes: release.notes, page: release.html_url }))
+    let installs = installs && release.assets.iter().any(|asset| asset.name == crate::install::MSI);
+    let found = Release { version: version.to_string(), notes: release.notes.clone(), page: release.html_url.clone(), installs };
+    Ok((Found::Newer(found), Some(release)))
 }
 
 /// The request to GitHub, by `craft-update`.
@@ -261,6 +284,7 @@ mod tests {
             version: "0.8.0".to_owned(),
             notes: "What changed.".to_owned(),
             page: "https://github.com/corail-labs/labcraft/releases/tag/v0.8.0".to_owned(),
+            installs: false,
         };
         assert_eq!(at_start(Ok(body("v0.8.0")), "0.7.0"), Some((Found::Newer(newer), false)));
         assert_eq!(at_start(Ok(body("v0.7.0")), "0.7.0"), Some((Found::UpToDate, false)));
@@ -268,6 +292,33 @@ mod tests {
         // A build `-dev` newer than the last release sees nothing; one before it sees the release.
         assert_eq!(at_start(Ok(body("v0.7.0")), "0.8.0-dev"), Some((Found::UpToDate, false)));
         assert!(matches!(at_start(Ok(body("v0.7.0")), "0.7.0-dev"), Some((Found::Newer(_), false))));
+    }
+
+    #[test]
+    fn install_now_only_in_the_copy_of_the_msi_and_for_a_release_with_the_msi() {
+        let with_msi = |name: &str| {
+            let mut release: serde_json::Value = serde_json::from_str(&body("v0.8.0")).unwrap();
+            release["assets"] = serde_json::json!([{
+                "name": name,
+                "size": 4,
+                "browser_download_url": format!("https://github.com/corail-labs/labcraft/releases/download/v0.8.0/{name}"),
+            }]);
+            release.to_string()
+        };
+        let installs = |body: &str, msi_copy: bool| match newer(body, "0.7.0", msi_copy) {
+            Ok((Found::Newer(release), Some(_))) => release.installs,
+            other => panic!("{other:?}"),
+        };
+        assert!(installs(&with_msi(crate::install::MSI), true));
+        assert!(!installs(&with_msi(crate::install::MSI), false), "a copy from the zip, or Linux and macOS");
+        assert!(!installs(&with_msi("labcraft-0.8.0-windows-x64.zip"), true), "a release without the MSI");
+        let (source, _) = giving(Ok(with_msi(crate::install::MSI)));
+        let mut checker = Checker::new(source, "0.7.0", false).installing(true);
+        checker.tick(now(), true, || {});
+        checker.settle();
+        checker.tick(now(), true, || {});
+        assert_eq!(checker.newest("0.8.0").map(|release| release.tag.as_str()), Some("v0.8.0"), "kept for Install now");
+        assert!(checker.newest("0.9.0").is_none());
     }
 
     #[test]

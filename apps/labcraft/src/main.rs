@@ -31,6 +31,7 @@ use labcraft::agents::{Agents, Channel};
 use labcraft::args::{self, Asked, Options};
 use labcraft::examples;
 use labcraft::frames::{self, Frames};
+use labcraft::install::{self, Installer, Step};
 use labcraft::session::{self, Handle, Opening};
 use labcraft::target;
 use labcraft::updates::Checker;
@@ -364,6 +365,10 @@ struct App {
     shows: Vec<String>,
     /// The checks for a newer version (ide.md 2).
     updates: Checker,
+    /// `Install now` on its way: the download of the MSI (ide.md 2).
+    installer: Option<Installer>,
+    /// A download cancelled, until its thread ends: a new one waits for it.
+    cancelled: Option<Installer>,
 }
 
 impl App {
@@ -403,6 +408,8 @@ impl App {
             timing: std::env::var_os(frames::VARIABLE).is_some().then(Timing::new),
             shows: Vec::new(),
             updates: Checker::of_the_process(),
+            installer: None,
+            cancelled: None,
         };
         app.ide.set_connects_agents(true);
         app.ide.set_reaches_hardware(true);
@@ -650,12 +657,64 @@ impl App {
                 self.dialogs.ask(FileDialog::open().title("Open a trace").filter("Trace", &["jsonl"]), Ask::Trace(function))
             }
             Outward::ConnectAgent => self.connect_agents(ctx),
+            Outward::InstallUpdate(version) => self.install(ctx, &version),
+            Outward::CancelUpdate => {
+                if let Some(installer) = self.installer.take() {
+                    installer.cancel();
+                    self.cancelled = Some(installer);
+                }
+            }
             Outward::CheckUpdates => {
                 let found = self.updates.ask(SystemTime::now(), waker(ctx));
                 self.update_found(found);
             }
             // The window never asks it here, whose files are on the disk (`catalog::DOWNLOAD_ON_DISK`).
             Outward::Download => {}
+        }
+    }
+
+    /// `Install now` (ide.md 2): the download of the MSI of `version`, on a thread of its own. Not while a download
+    /// cancelled is still stopping: both would write the same files.
+    fn install(&mut self, ctx: &egui::Context, version: &str) {
+        if self.cancelled.as_ref().is_some_and(|cancelled| !cancelled.ended()) {
+            self.ide.update_failed("the download cancelled is still stopping: try again in a moment".to_owned());
+            return;
+        }
+        self.cancelled = None;
+        let Some(release) = self.updates.newest(version).cloned() else {
+            self.ide.update_failed(format!("LabCraft {version} is no longer the newest release: check again"));
+            return;
+        };
+        let started = install::GitHub::new()
+            .and_then(|github| Installer::start(release, std::env::temp_dir().join(install::FOLDER), Arc::new(github), waker(ctx)));
+        match started {
+            Ok(installer) => self.installer = Some(installer),
+            Err(why) => self.ide.update_failed(why),
+        }
+    }
+
+    /// What the download of the MSI did since the last frame: its progress, or, once it matches, `msiexec` started and
+    /// the window closed (ide.md 2).
+    fn installing(&mut self, ctx: &egui::Context) {
+        let Some(installer) = &self.installer else { return };
+        for step in installer.steps() {
+            match step {
+                Step::Downloading(done, total) => self.ide.update_downloading(done, total),
+                Step::Ready(msi) => {
+                    self.installer = None;
+                    match install::msiexec(&msi).spawn() {
+                        // Its runs stop with the window; Windows Installer goes on alone.
+                        Ok(_) => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+                        Err(error) => self.ide.update_failed(format!("the Windows Installer cannot start ({error})")),
+                    }
+                    return;
+                }
+                Step::Failed(why) => {
+                    self.installer = None;
+                    self.ide.update_failed(why);
+                    return;
+                }
+            }
         }
     }
 
@@ -837,6 +896,8 @@ impl eframe::App for App {
         for asked in outward {
             self.outward(&ctx, asked);
         }
+        // After what the window asked in this frame: a `Cancel` clicked as the download ends wins over its end.
+        self.installing(&ctx);
         if self.ide.take_prefs_changed() {
             self.save_window();
             self.keep_policies();
