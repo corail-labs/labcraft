@@ -181,7 +181,8 @@ pub use labcraft_check::places::{Line, lines};
 
 /// A terminal off its default side (`Sized::lanes`): that side, the lane of its wire above the block (below it for the
 /// bottom side, counted up from the bottom of what the node reserves there), and how far beside its side the wire runs
-/// up to that lane, one wire gap more for each terminal before it on that side.
+/// up to that lane, one wire gap more for each terminal before it on that side, and past the pills of wires on the right
+/// side that it passes (#680).
 pub type Lane = (BlockSide, i64, i64);
 
 /// What the drawing of one node gives: its block and the shapes around it, relative to the top-left of the block.
@@ -218,8 +219,9 @@ pub struct Sized {
     /// A `match` or a `handle` in tabs: the wires in its margins that each arm draws, from the top-left of the block.
     pub arms: Vec<Vec<Shape>>,
     /// For each input with a pill outside (an inline constant, the pill of its wire), how far left of the terminal the
-    /// pill starts, further when it steps past the pill of a neighbour (notation 3.2), and how far below the terminal its
-    /// middle is: 0 on the left, above or below the block on the top or the bottom side (#568).
+    /// pill starts, further when it steps past the pill of a neighbour (notation 3.2), less than nothing right of a terminal
+    /// of the right side (#680), and how far below the terminal its middle is: 0 on the left and the right, above or below
+    /// the block on the top or the bottom side (#568).
     pub reaches: Vec<Option<(i64, i64)>>,
     /// For the terminals off their default side (spec 11.2), by input and by output: that side, and the lane of its wire
     /// above the block, from the top of what the node reserves for them (`above`), 8 apart, so that no two of its wires
@@ -1284,6 +1286,10 @@ impl Sizer {
         let mut inputs = Vec::with_capacity(node.inputs.len());
         let mut tops: Vec<SidePill> = Vec::new();
         let mut bottoms: Vec<SidePill> = Vec::new();
+        // On the right side: what the block draws there (a constant, a tag), by its height, its start and its end; and
+        // the pills of wires, which go past it (#680).
+        let mut on_right: Vec<(i64, i64, i64)> = Vec::new();
+        let mut right_wires: Vec<(usize, i64, i64, i64)> = Vec::new();
         for (index, (terminal_of, at)) in node.inputs.iter().zip(&places.inputs).enumerate() {
             let (x, y) = start(index).unwrap_or_else(|| places.at(*at));
             shapes.extend(terminal_on(at.0, true, terminal_of.family, (x, y), false));
@@ -1293,13 +1299,19 @@ impl Sizer {
                 BlockSide::Right => {
                     shapes.push(chevron(x + half + 400, y, (-1, 0)));
                     if let Some((text, outside)) = pill_text(terminal_of) {
-                        let gap = if outside == Outside::Tag { 2 * style::grid() } else { style::grid() };
-                        let start = x + half + gap;
-                        shapes.extend(outside_shapes(&text, outside, terminal_of.family, start, y));
-                        if outside == Outside::Tag {
-                            shapes.push(tag_lead(terminal_of.family, (start, y), (x + half, y)));
+                        let width_of = outside_width(&text, outside);
+                        if outside == Outside::Wire {
+                            right_wires.push((index, x, y, width_of));
+                        } else {
+                            let gap = if outside == Outside::Tag { 2 * style::grid() } else { style::grid() };
+                            let start = x + half + gap;
+                            shapes.extend(outside_shapes(&text, outside, terminal_of.family, start, y));
+                            if outside == Outside::Tag {
+                                shapes.push(tag_lead(terminal_of.family, (start, y), (x + half, y)));
+                            }
+                            on_right.push((y, start, start + width_of));
+                            right = right.max(start + width_of - width);
                         }
-                        right = right.max(start + outside_width(&text, outside) - width);
                     }
                 }
                 BlockSide::Top => {
@@ -1345,6 +1357,33 @@ impl Sizer {
                 *slot = Some((reach, middle - y));
             }
         }
+        // The pill of a wire to the right side, on its last horizontal, 8 right of its terminal as a constant's (notation
+        // 3.2): when it would overlap a pill above it, it steps outward, its left end 8 right of that pill, the mirror of
+        // the left side; its wire comes down past it (#680).
+        right_wires.sort_by_key(|&(_, _, y, _)| y);
+        // Where each of those pills ends, by its height.
+        let mut wire_pills: Vec<(i64, i64)> = Vec::new();
+        for (input, x, y, width_of) in right_wires {
+            let mut start = x + half + style::grid();
+            loop {
+                let mut moved = false;
+                for &(other, from, to) in &on_right {
+                    if (y - other).abs() < style::pill_height() && start - style::grid() < to && start + width_of + style::grid() > from {
+                        start = to + style::grid();
+                        moved = true;
+                    }
+                }
+                if !moved {
+                    break;
+                }
+            }
+            if let Some(slot) = reaches.get_mut(input) {
+                *slot = Some((x - start, 0));
+            }
+            on_right.push((y, start, start + width_of));
+            wire_pills.push((y, start + width_of));
+            right = right.max(start + width_of - width);
+        }
         // The `after:` terminal starts where the outline crosses its place, wherever that is (11.4).
         let after = drawn.as_ref().and_then(|(drawn, _)| crossing(drawn, BlockSide::Top, style::grid()));
         let order = self.compact_marks_at(node, height, after, always, inks.ink, &mut shapes);
@@ -1352,7 +1391,9 @@ impl Sizer {
         // below it for the bottom side, counted up from the bottom of what the node reserves there.
         let (mut lane, mut lane_below, mut beside_left, mut beside_right) = (0_i64, 0_i64, 0_i64, 0_i64);
         let gap = style::wire_gap();
-        let mut take = |side: BlockSide, default: BlockSide| {
+        // Beside a side, each wire one gap further out than the one before, and past the pills of wires that it passes on
+        // its way down to its terminal, its own included, by 8 at least (#680).
+        let mut take = |side: BlockSide, default: BlockSide, least: i64| {
             (side != default).then(|| {
                 let counter = if side == BlockSide::Bottom { &mut lane_below } else { &mut lane };
                 *counter += 1;
@@ -1362,12 +1403,22 @@ impl Sizer {
                     BlockSide::Right => &mut beside_right,
                     BlockSide::Top | BlockSide::Bottom => return (side, offset, 0),
                 };
-                *beside += 1;
-                (side, offset, *beside * gap)
+                *beside = (*beside + gap).max(least);
+                (side, offset, *beside)
             })
         };
-        let lanes_out: Vec<Option<Lane>> = places.outputs.iter().map(|at| take(at.0, BlockSide::Right)).collect();
-        let lanes_in: Vec<Option<Lane>> = places.inputs.iter().map(|at| take(at.0, BlockSide::Left)).collect();
+        let lanes_out: Vec<Option<Lane>> = places.outputs.iter().map(|at| take(at.0, BlockSide::Right, 0)).collect();
+        let lanes_in: Vec<Option<Lane>> = places
+            .inputs
+            .iter()
+            .zip(&inputs)
+            .map(|(at, &(x, y))| {
+                let past = (at.0 == BlockSide::Right)
+                    .then(|| wire_pills.iter().filter(|&&(other, _)| other <= y).map(|&(_, end)| end - x + style::grid()).max())
+                    .flatten();
+                take(at.0, BlockSide::Left, past.unwrap_or(0))
+            })
+            .collect();
         let over = over + lane * gap;
         let (reach_left, reach_right, reach_top, reach_bottom) =
             drawn.as_ref().map_or((0, 0, 0, 0), |(drawn, _)| (drawn.left, drawn.right, drawn.top, drawn.bottom));
@@ -1382,8 +1433,8 @@ impl Sizer {
             held: places.held.clone(),
             reach: (reach_left, reach_right, reach_top, reach_bottom),
             // The wires that run up beside a side, and the chevrons, reach out that far.
-            left: left.max(if beside_left > 0 { half + beside_left * gap } else { 0 }),
-            right: right.max(if beside_right > 0 { half + beside_right * gap } else { 0 }),
+            left: left.max(if beside_left > 0 { half + beside_left } else { 0 }),
+            right: right.max(if beside_right > 0 { half + beside_right } else { 0 }),
             above: over,
             below,
             lanes_below: below,

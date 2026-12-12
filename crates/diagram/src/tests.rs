@@ -3695,6 +3695,62 @@ fn the_pill_of_a_wire_on_the_top_side_steps_past_a_neighbour() {
     assert!(before.1 <= node.y - 4000 - 800, "{path:?}");
 }
 
+/// The pills of wire `r` in a drawing, by their left end, top, width and height.
+fn wire_pills(drawing: &crate::Drawing) -> Vec<(i64, i64, i64, i64)> {
+    wire_of(drawing, "r")
+        .shapes
+        .iter()
+        .filter_map(|shape| match shape {
+            Shape::Rect { x, y, width, height, paint, .. } if paint.fill_token() == Some("pill.fill") => Some((*x, *y, *width, *height)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// #680 (notation 3.2, 3.3): the pill of a wire to an input on the right side is the mirror of the left side's, outside
+/// the block, on the last horizontal of the wire: its left end 8 right of the terminal, which reaches 3 out of the block,
+/// so 11 right of the edge. `.low` is 4 cells of 6.02 at 10, 24.08, with 4 inside on each side: 32.08 wide, 14 high,
+/// about the line of `x`, place 1, 8 below the top. The wire comes down past it, 8 beyond it: 40 + 11 + 32.08 + 8 = 91.08
+/// from the left of the block, then into the terminal.
+#[test]
+fn the_pill_of_a_wire_to_the_right_side_is_right_of_its_terminal() {
+    let ty = "labcraft 1\n\ntype R = struct { low: f64 }\n";
+    let main = "labcraft 1\n\nfn main(r: R) -> (n: i64) {\n    n = g(r.low)\n}\n";
+    let callee = format!("labcraft 1\n\n{G}\nterminals {{\n    right 1 x\n}}\n");
+    let drawing = drawing_with(&[("main.lcf", main), ("g.lcf", &callee), ("R.lct", ty)]);
+    let node = drawing.placed.iter().find(|placed| placed.width == 4000 && placed.height == 4000).unwrap();
+    let pills = wire_pills(&drawing);
+    assert_eq!(pills, [(node.x + 5100, node.y + 100, 3208, 1400)]);
+    let path = reader_paths(&drawing, "r").into_iter().next().unwrap();
+    let (last, before) = (path[path.len() - 1], path[path.len() - 2]);
+    assert_eq!(last, (node.x + 4000, node.y + 800), "{path:?}");
+    assert_eq!(before, (node.x + 9108, node.y + 800), "{path:?}");
+}
+
+/// #680 (notation 3.2): of two pills of wires on neighbouring lines of the right side, 8 apart, the lower one steps
+/// outward, its left end 8 right of the one above, as on the left side. `.low` from 51 to 83.08 on place 1; `.high`, 5
+/// cells, 30.1 and 8, 38.1 wide, from 83.08 + 8 = 91.08 to 129.18 on place 2. The wire of `a` comes down 8 past its own
+/// pill, at 91.08; that of `b` past both, at 137.18, so that it crosses neither.
+#[test]
+fn the_pill_of_a_wire_on_the_right_side_steps_past_a_neighbour() {
+    const P: &str = "fn p(a: f64, b: f64) -> (n: i64) {\n    n = 1\n}\n";
+    let ty = "labcraft 1\n\ntype R = struct { low: f64, high: f64 }\n";
+    let main = "labcraft 1\n\nfn main(r: R) -> (n: i64) {\n    n = p(r.low, r.high)\n}\n";
+    let callee = format!("labcraft 1\n\n{P}\nterminals {{\n    right 1 a\n    right 2 b\n}}\n");
+    let drawing = drawing_with(&[("main.lcf", main), ("p.lcf", &callee), ("R.lct", ty)]);
+    let node = drawing.placed.iter().find(|placed| placed.width == 4000 && placed.height == 4000).unwrap();
+    let mut pills = wire_pills(&drawing);
+    pills.sort_unstable();
+    assert_eq!(pills, [(node.x + 5100, node.y + 100, 3208, 1400), (node.x + 9108, node.y + 900, 3810, 1400)]);
+    let mut paths = reader_paths(&drawing, "r");
+    paths.sort_by_key(|path| path[path.len() - 1].1);
+    let ends: Vec<((i64, i64), (i64, i64))> = paths.iter().map(|path| (path[path.len() - 2], path[path.len() - 1])).collect();
+    assert_eq!(
+        ends,
+        [((node.x + 9108, node.y + 800), (node.x + 4000, node.y + 800)), ((node.x + 13718, node.y + 1600), (node.x + 4000, node.y + 1600))]
+    );
+}
+
 // The outline of a block (spec 11.4). `g(x) -> (n)`: 40 × 40, `x` on the left at 8, `n` on the right at 8. Worked out by
 // hand from 11.4: a piece moves where a terminal starts and how far the block reaches.
 
