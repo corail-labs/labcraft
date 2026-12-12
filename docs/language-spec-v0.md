@@ -3262,5 +3262,5 @@ to its own. A function that holds one of these calls but `queue.new`, `queue.clo
 
 **Their blocks.** Each has its file in `libs/queue` and `libs/notifier`, as those of `string` and `errors` have theirs
 (A.2), in the colour of a channel (visual notation 3.2, 4.1); the type argument of `queue.new` and `notifier.new` is
-written as text on the block, as the unit of `core.with_unit` is, and chosen from the list of types by the gesture
+written as text on the block, under its icon (visual notation 3.2), and chosen from the list of types by the gesture
 that drops it (visual notation 2.6).

@@ -19,7 +19,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use labcraft_check::Checked;
+use labcraft_check::{Checked, PrimitiveLibrary};
 use labcraft_types::text::{ShownText, cut_middle};
 use labcraft_types::{Code, Diagnostic, Interner, WireName};
 
@@ -359,8 +359,8 @@ fn sizes(
 ) -> Vec<size::Sized> {
     let sizer = Sizer::new(view.standard_everywhere);
     let bands = bands(graph);
-    // Each icon once in the drawing, however many calls show it.
-    let mut icons: HashMap<(*const labcraft_graph::Icon, Token), size::ShownIcon> = HashMap::new();
+    // Each icon once in the drawing, however many calls show it, whole or split.
+    let mut icons: HashMap<(*const labcraft_graph::Icon, Token, bool), Option<size::BlockIcon>> = HashMap::new();
     let mut sized: Vec<size::Sized> = graph
         .nodes
         .iter()
@@ -369,19 +369,32 @@ fn sizes(
             // The icon of the function, or of the glyph of a primitive (spec A.1), in the ink of the block (notation 8).
             let icon = match &node.kind {
                 Kind::Call { glyph, icon, block, short, primitive, .. } if !(view.standard_everywhere || node.standard) => {
-                    let found = match (glyph, icon, primitive) {
-                        (Some(graph::Glyph::Unit { .. }), _, _) => None,
-                        (_, Some(icon), _) => Some((*icon, names)),
-                        (_, None, Some(library)) => labcraft_check::primitive_blocks::icon(*library, short),
-                        (_, None, None) => None,
+                    // `queue.new` and `notifier.new` that write their type: the type under their icon, split (notation 3.2).
+                    let (found, split) = match (glyph, icon, primitive) {
+                        (Some(graph::Glyph::Unit { .. }), _, Some(library @ (PrimitiveLibrary::Queue | PrimitiveLibrary::Notifier))) => {
+                            (labcraft_check::primitive_blocks::icon(*library, short), true)
+                        }
+                        (Some(graph::Glyph::Unit { .. }), _, _) => (None, false),
+                        (_, Some(icon), _) => (Some((*icon, names)), false),
+                        (_, None, Some(library)) => (labcraft_check::primitive_blocks::icon(*library, short), false),
+                        (_, None, None) => (None, false),
                     };
-                    found.map(|(icon, names)| {
-                        let ink = block.as_ref().map_or("node.title", |block| colour::Inks::of(&block.colours).ink);
-                        *icons.entry((std::ptr::from_ref(icon), ink)).or_insert_with(|| {
-                            let drawn = size::Sizer::icon(icon, names, ink);
-                            let grid = drawn.grid;
-                            icons_drawn.push(drawn);
-                            (icons_drawn.len() - 1, grid)
+                    let ink = block.as_ref().map_or("node.title", |block| colour::Inks::of(&block.colours).ink);
+                    found.and_then(|(icon, names)| {
+                        *icons.entry((std::ptr::from_ref(icon), ink, split)).or_insert_with(|| {
+                            let mut shown = |icon: &labcraft_graph::Icon| {
+                                let drawn = size::Sizer::icon(icon, names, ink);
+                                let grid = drawn.grid;
+                                icons_drawn.push(drawn);
+                                (icons_drawn.len() - 1, grid)
+                            };
+                            if !split {
+                                return Some(size::BlockIcon::Whole(shown(icon)));
+                            }
+                            // An icon that does not split leaves the type in the centre, as the unit of `with_unit`.
+                            let (rest, corner, rise) = size::split_quarter(icon, names)?;
+                            let rest = shown(&rest);
+                            Some(size::BlockIcon::Split { rest, raised: (shown(&corner).0, rise) })
                         })
                     })
                 }

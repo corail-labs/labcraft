@@ -723,8 +723,9 @@ fn body_of(
 
 /// The icon of a block (notation 3.2), in the middle of what its band leaves, as large as that room allows: its whole grid
 /// scaled to fit the width of the block and its height under the band, the other side rounded down to a hundredth (#580);
-/// the margin is the author's, in the grid of the icon (decided 2026-11-20). Left out when no room is left.
-fn centred_icon((icon, (across, down)): ShownIcon, width: i64, height: i64, top: i64, shapes: &mut Vec<Shape>) {
+/// the margin is the author's, in the grid of the icon (decided 2026-11-20). Left out when no room is left. Where it went:
+/// its corner, its width and its height.
+fn centred_icon((icon, (across, down)): ShownIcon, width: i64, height: i64, top: i64, shapes: &mut Vec<Shape>) -> Option<(i64, i64, i64, i64)> {
     let (room_width, room_height) = (i128::from(width), i128::from(height - top));
     let (across, down) = (i128::from(across), i128::from(down));
     // The room is wider than the grid, or as wide: the height fills it; otherwise the width does. A room or a grid of
@@ -740,12 +741,56 @@ fn centred_icon((icon, (across, down)): ShownIcon, width: i64, height: i64, top:
         && drawn_height > 0
     {
         let centre = top + (height - top) / 2;
-        shapes.push(Shape::Icon { x: width / 2 - drawn_width / 2, y: centre - drawn_height / 2, width: drawn_width, height: drawn_height, icon });
+        let (x, y) = (width / 2 - drawn_width / 2, centre - drawn_height / 2);
+        shapes.push(Shape::Icon { x, y, width: drawn_width, height: drawn_height, icon });
+        return Some((x, y, drawn_width, drawn_height));
     }
+    None
+}
+
+/// The items of an icon that lie in the bottom-right quarter of its grid, as `check` measures them, apart from the others:
+/// the operation of a block of `queue` or `notifier`, and its channel (notation 3.2). With how far the first must rise for
+/// its top to meet that of the others, in hundredths of a unit of the grid. None when either part is empty.
+pub fn split_quarter(icon: &labcraft_graph::Icon, names: &Interner) -> Option<(labcraft_graph::Icon, labcraft_graph::Icon, i64)> {
+    let (across, down) = labcraft_check::icon_grid(icon, names).ok()?;
+    let (across, down) = (f64::from(across) / 2.0, f64::from(down) / 2.0);
+    let boxed = |item: &labcraft_graph::IconItem| labcraft_check::icon_box(item, names);
+    let (corner, rest): (Vec<_>, Vec<_>) =
+        icon.items.iter().cloned().partition(|item| boxed(item).is_some_and(|((x, y), _)| x >= across && y >= down));
+    let top = |items: &[labcraft_graph::IconItem]| items.iter().filter_map(|item| boxed(item).map(|((_, y), _)| y)).reduce(f64::min);
+    let rise = ((top(&corner)? - top(&rest)?) * 100.0).round().max(0.0) as i64;
+    let part = |items| labcraft_graph::Icon { items, ..icon.clone() };
+    Some((part(rest), part(corner), rise))
 }
 
 /// An icon that a block shows: its index in `Drawing::icons`, and the width and the height of its grid (spec 11.1).
 pub type ShownIcon = (usize, (u32, u32));
+
+/// The icon that a block shows: whole, or, on a block of `queue.new` or `notifier.new` that writes its type, the rest of it
+/// and its part of the bottom right, drawn in the top right: its index in `Drawing::icons`, and how far it rises, in
+/// hundredths of a unit of the grid (notation 3.2).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BlockIcon {
+    Whole(ShownIcon),
+    Split { rest: ShownIcon, raised: (usize, i64) },
+}
+
+impl BlockIcon {
+    /// The icon whole, for a block that draws no type: a split icon leaves it the name of the call.
+    fn whole(self) -> Option<ShownIcon> {
+        match self {
+            BlockIcon::Whole(icon) => Some(icon),
+            BlockIcon::Split { .. } => None,
+        }
+    }
+
+    /// The icon drawn in the middle of the block: the whole, or the rest of it.
+    fn centred(self) -> ShownIcon {
+        match self {
+            BlockIcon::Whole(icon) | BlockIcon::Split { rest: icon, .. } => icon,
+        }
+    }
+}
 
 /// The top of the line of the `▴` of `always`, centred 8 above the bottom of a compact node `height` high (notation 3.2).
 fn always_top(height: i64) -> i64 {
@@ -952,8 +997,8 @@ impl Sizer {
     }
 
     /// The node in its view: its band already chosen for the whole drawing (notation 3.2).
-    /// `icon`: the index in `Drawing::icons` of the icon of what it calls, and its grid, when it shows one.
-    pub fn size(&self, node: &Node<'_>, band: Option<&ShownText>, icon: Option<ShownIcon>) -> Sized {
+    /// `icon`: the icon of what it calls, when it shows one.
+    pub fn size(&self, node: &Node<'_>, band: Option<&ShownText>, icon: Option<BlockIcon>) -> Sized {
         let standard = self.standard_everywhere || node.standard;
         let mut sized = match &node.kind {
             Kind::Constant { name, value, .. } => self.constant(name, value),
@@ -963,7 +1008,7 @@ impl Sizer {
                 } else if let Some(block) = block {
                     self.sectioned(node, short, band, icon, block)
                 } else {
-                    self.square(node, short, band, icon, &Inks::default())
+                    self.square(node, short, band, icon.and_then(BlockIcon::whole), &Inks::default())
                 }
             }
             Kind::Construction { ty, .. } => {
@@ -1119,7 +1164,9 @@ impl Sizer {
         // In the centre of what the band leaves.
         let centre = top + (side - top) / 2;
         match icon {
-            Some(icon) => centred_icon(icon, width, side, top, &mut shapes),
+            Some(icon) => {
+                centred_icon(icon, width, side, top, &mut shapes);
+            }
             None => {
                 let height = line_height(label_size());
                 let centre = if node.always { (top + always_top(side)) / 2 } else { centre };
@@ -1140,17 +1187,18 @@ impl Sizer {
     /// when the top side holds a terminal.
     /// A primitive of `core` is one, from its file of `libs/core` (spec A.1): its glyph in the centre, and `with_unit` and
     /// `unitless` as wide as their unit, whose width no section gives.
-    fn sectioned(&self, node: &Node<'_>, short: &str, band: Option<&ShownText>, icon: Option<ShownIcon>, block: &Block) -> Sized {
+    fn sectioned(&self, node: &Node<'_>, short: &str, band: Option<&ShownText>, icon: Option<BlockIcon>, block: &Block) -> Sized {
         let mut places = crate::block::places(block, node);
         if places.inputs.len() != node.inputs.len() || places.outputs.len() != node.outputs.len() {
             // The block of 40, in the colours of its file all the same: its icon was drawn in their ink.
-            return self.square(node, short, band, icon, &Inks::of(&block.colours));
+            return self.square(node, short, band, icon.and_then(BlockIcon::whole), &Inks::of(&block.colours));
         }
         let glyph = match &node.kind {
             Kind::Call { glyph, .. } => glyph.as_ref(),
             _ => None,
         };
-        if let Some(Glyph::Unit { unit, .. }) = glyph {
+        // A channel that writes its type keeps its block of 40 (notation 3.2).
+        if let Some(Glyph::Unit { unit, .. }) = glyph.filter(|_| !matches!(icon, Some(BlockIcon::Split { .. }))) {
             // `with_unit` and `unitless`: as wide as their unit and 3 on each side, in whole places (spec 11.2); a sign
             // keeps the width of the section.
             let text = Text::new(unit, any_text(), large());
@@ -1244,6 +1292,20 @@ impl Sizer {
         // The centre: the icon, scaled to fit what the band leaves (#580); else the name, cut to the width.
         let centre = top + (height - top) / 2;
         match (glyph, icon) {
+            // A channel that writes its type (notation 3.2): its icon, the part of its bottom right raised to the top of
+            // the rest, and the type on the line of the third place, which neither file gives a terminal, clear of the `err` of
+            // the fourth: in small text, cut to the block less 1 on each side.
+            (Some((text, _)), Some(BlockIcon::Split { rest: icon @ (_, (_, down)), raised: (raised, rise) })) => {
+                if let Some((x, y, drawn_width, drawn_height)) = centred_icon(icon, width, height, top, &mut shapes) {
+                    let up = (i128::from(drawn_height) * i128::from(rise))
+                        .checked_div(i128::from(down) * 100)
+                        .and_then(|up| i64::try_from(up).ok())
+                        .unwrap_or(0);
+                    shapes.push(Shape::Icon { x, y: y - up, width: drawn_width, height: drawn_height, icon: raised });
+                }
+                let below = Text::new(&text.shown.text(), cells_in(width - 200, small()), small());
+                shapes.push(below.centred(width / 2, 3 * crate::block::PITCH, inks.ink));
+            }
             // The glyph of a primitive, struck through for `unitless` (notation 3.2).
             (Some((text, struck)), _) => {
                 shapes.push(text.centred(width / 2, centre, inks.ink));
@@ -1256,7 +1318,7 @@ impl Sizer {
                 }
             }
             (None, Some(icon)) => {
-                centred_icon(icon, width, height, top, &mut shapes);
+                centred_icon(icon.centred(), width, height, top, &mut shapes);
             }
             (None, None) => {
                 let cells = cells_in(width - style::terminal(), label_size());

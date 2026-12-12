@@ -1192,8 +1192,11 @@ for a notifier in the top left corner, and `plus` (`new`), `arrow-bar-to-right` 
 (`dequeue`), `lock` (`close`), `send` (`send`), `eye` (`latest`) and `hourglass` (`wait`) in the bottom right. The
 channel takes the first place of its side, `err` the last; the value of `dequeue`, `latest` and `wait` the second
 place of the right side, as the value of `visa.read`. The type argument of `queue.new` and `notifier.new`, when the
-call writes it (`queue.new<f64[V]>`), is written in the centre in place of the icon, as the unit of `core.with_unit`
-is, the block as wide as it needs (spec A.5) *(proposed)*.
+call writes it (`queue.new<f64[V]>`), is written under the icon, which keeps it: the `plus` of the bottom right is
+raised to the top right, its top level with that of the `stack-2` or the `bell`, and the type is centred on the line of
+the third place, which holds no terminal, clear of the `err` of the fourth, in the small text, cut to the block less 1
+on each side. The block keeps its 40 (spec A.5; decided at the style review of 0.7.0,
+#635).
 
 **The blocks of `visa` and `scpi` (#535).** Their mask (spec 11.3) gives their band, `VISA` and `SCPI`, its `color`
 and the `stroke` of their blocks in one shade of slate per library, `#4E6A8A` for `visa` and `#5D7A6E` for `scpi`, on

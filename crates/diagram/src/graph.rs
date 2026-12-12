@@ -1358,7 +1358,7 @@ impl<'a> Builder<'a> {
                 let glyph = match (signature.glyph, short.as_str()) {
                     (Some("unit"), name) => self.unit_arg(call).map(|unit| Glyph::Unit { unit, struck: name == "unitless" }),
                     (Some(sign), _) => Some(Glyph::Sign(sign)),
-                    // The type argument of `queue.new` and `notifier.new`, written as the unit of `with_unit` is (spec A.5).
+                    // The type argument of `queue.new` and `notifier.new`, written under its icon (spec A.5, notation 3.2).
                     (None, "new") if channel => call.type_args.first().map(|ty| Glyph::Unit {
                         unit: cut_text(&labcraft_format::write_type(ty, self.names, CONSTANT_BYTES)).into_owned(),
                         struck: false,

@@ -5076,8 +5076,11 @@ fn the_terminal_of_a_function_reference_is_f() {
     }
 }
 
-/// The type argument of `queue.new` is written on its block, as the unit of `with_unit` is (spec A.5); `notifier.new`
-/// without one shows its icon. Their blocks are those of their files, in the teal of a channel.
+/// The type argument of `queue.new` is written on its block, under its icon (spec A.5, notation 3.2): the block keeps its
+/// 40, the `plus` of the bottom right of its icon is raised to the top of the rest; its file (`libs/queue/new.lcf`, grid
+/// 32) draws the `stack-2` with three paths in the top left, the highest at 4.52, and the `plus` with two in the bottom
+/// right, the highest at 16.828: it rises by 12.308 of 32, rounded to 12.31. `notifier.new` without one shows its icon
+/// whole. Their blocks are those of their files, in the teal of a channel.
 #[test]
 fn the_type_of_a_new_queue_is_written_on_its_block() {
     let drawing = drawing_of(CHANNELS);
@@ -5096,7 +5099,31 @@ fn the_type_of_a_new_queue_is_written_on_its_block() {
     let icons = |node: &str| {
         drawing.groups.iter().find(|group| group.node == node).unwrap().shapes.iter().filter(|shape| matches!(shape, Shape::Icon { .. })).count()
     };
-    assert_eq!((icons("q"), icons("n"), icons("y")), (0, 1, 1));
+    assert_eq!((icons("q"), icons("n"), icons("y")), (2, 1, 1));
+    let placed: Vec<(i64, i64, i64, i64, usize)> = drawing
+        .groups
+        .iter()
+        .find(|group| group.node == "q")
+        .unwrap()
+        .shapes
+        .iter()
+        .filter_map(|shape| match shape {
+            Shape::Icon { x, y, width, height, icon } => Some((*x, *y, *width, *height, *icon)),
+            _ => None,
+        })
+        .collect();
+    let [(x, y, width, height, whole), (raised_x, raised_y, raised_width, raised_height, raised)] = placed[..] else { panic!("{placed:?}") };
+    assert_eq!((raised_x, raised_y, raised_width, raised_height), (x, y - height * 1231 / 3200, width, height));
+    assert_eq!((drawing.icons[whole].items.len(), drawing.icons[raised].items.len()), (3, 2));
+    // The block of 40, as that of `notifier.new`, which has no type to write.
+    let block_width = |node: &str| {
+        let group = drawing.groups.iter().find(|group| group.node == node).unwrap();
+        group.shapes.iter().find_map(|shape| match shape {
+            Shape::Rect { width, .. } => Some(*width),
+            _ => None,
+        })
+    };
+    assert_eq!((block_width("q"), block_width("n")), (Some(4000), Some(4000)));
     let teal = drawing
         .groups
         .iter()
@@ -5106,6 +5133,57 @@ fn the_type_of_a_new_queue_is_written_on_its_block() {
         .iter()
         .any(|shape| matches!(shape, Shape::Rect { paint, .. } if paint.fill == Some(crate::Colour::Written(0x0B_6B57, 0x0B_6B57))));
     assert!(teal);
+}
+
+/// `notifier.new<T>` splits its icon as `queue.new<T>` does (notation 3.2): its file (`libs/notifier/new.lcf`, grid 32)
+/// draws the `bell` with two paths in the top left, the highest point that of the arc of radius 1.12 centred at
+/// (9, 5.08), 3.96, and the `plus` with two in the bottom right, the highest at 16.828: it rises by 12.868 of 32, rounded
+/// to 12.87. The block keeps its 40, and the type is written on the line of the third place.
+#[test]
+fn the_type_of_a_new_notifier_is_written_under_its_icon() {
+    let drawing = drawing_of(
+        "labcraft 1\n\nuse notifier\n\n/// A notifier.\nfn main(x: bool) -> (z: bool) {\n    n = notifier.new<bool>(initial: x)\n    z = notifier.latest(n)\n}\n",
+    );
+    let group = drawing.groups.iter().find(|group| group.node == "n").unwrap();
+    let placed: Vec<(i64, i64, i64, i64, usize)> = group
+        .shapes
+        .iter()
+        .filter_map(|shape| match shape {
+            Shape::Icon { x, y, width, height, icon } => Some((*x, *y, *width, *height, *icon)),
+            _ => None,
+        })
+        .collect();
+    let [(x, y, width, height, whole), (raised_x, raised_y, raised_width, raised_height, raised)] = placed[..] else { panic!("{placed:?}") };
+    assert_eq!((raised_x, raised_y, raised_width, raised_height), (x, y - height * 1287 / 3200, width, height));
+    assert_eq!((drawing.icons[whole].items.len(), drawing.icons[raised].items.len()), (2, 2));
+    let texts: Vec<String> = group
+        .shapes
+        .iter()
+        .filter_map(|shape| match shape {
+            Shape::Text { runs, .. } => Some(runs.iter().map(|run| run.text.as_str()).collect::<String>()),
+            _ => None,
+        })
+        .collect();
+    assert!(texts.iter().any(|text| text == "bool"), "{texts:?}");
+    // Its middle on the line of the third place, 24 down the block; a text is placed by its baseline, half its cap height
+    // below its middle.
+    let top = group.shapes.iter().find_map(|shape| match shape {
+        Shape::Rect { y, .. } => Some(*y),
+        _ => None,
+    });
+    let middle = group.shapes.iter().find_map(|shape| match shape {
+        Shape::Text { y, size, runs, .. } if runs.iter().map(|run| run.text.as_str()).collect::<String>() == "bool" => {
+            let cap = labcraft_types::text::scale(u64::from(labcraft_types::text::CAP_HEIGHT), *size).unwrap_or(0);
+            Some(*y - (cap + 1) / 2)
+        }
+        _ => None,
+    });
+    assert_eq!(middle.zip(top).map(|(middle, top)| middle - top), Some(2400));
+    let block = group.shapes.iter().find_map(|shape| match shape {
+        Shape::Rect { width, .. } => Some(*width),
+        _ => None,
+    });
+    assert_eq!(block, Some(4000));
 }
 
 /// The SVG draws the beads in the paint of the wire, and the setting of the channels' colour changes the value of

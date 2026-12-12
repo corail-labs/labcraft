@@ -51,6 +51,12 @@ pub const ICON_STROKE: f64 = 1.5;
 /// The strokes that `width` may give, in units of the grid (11.1, *proposed*): outside, `LC5019`, drawn at the nearest bound.
 pub const ICON_WIDTHS: std::ops::RangeInclusive<f64> = 0.25..=8.0;
 
+/// The box around what a shape of an icon draws, in units of its grid, as `check` measures it (11.1): its least `x` and `y`,
+/// then its greatest. `None` for a shape that draws nothing, or that `check` refuses.
+pub fn icon_box(item: &IconItem, names: &Interner) -> Option<((f64, f64), (f64, f64))> {
+    shape_extent(names, &item.shape).ok().flatten().map(|extent| ((extent.min_x, extent.min_y), (extent.max_x, extent.max_y)))
+}
+
 /// The stroke of a shape, in units of the grid: its `width` held within [`ICON_WIDTHS`], or [`ICON_STROKE`]. `None` for a
 /// `width` that is not a finite number, which refuses the icon (`LC5008`).
 pub fn icon_width(item: &IconItem, names: &Interner) -> Option<f64> {
