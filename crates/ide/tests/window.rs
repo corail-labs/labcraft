@@ -616,6 +616,28 @@ fn toggle_panel_diagram_in(theme: &str) {
     assert!(!toolbar_on(&harness, PANEL_SPLIT) && toolbar_on(&harness, TEXT_SPLIT));
 }
 
+/// #709: the toggle Panel | Diagram in the other order (`view: diagram`, `split: panel`), which `view.set_view`
+/// accepts since #704. Worked out from ide.md 3 and the Text | Diagram toggle: lit in either order, the icons of the
+/// views then unlit; a click on it lit goes back to the diagram alone.
+#[test]
+fn the_toggle_panel_diagram_is_lit_for_the_diagram_beside_the_panel_too() {
+    let mut harness = harness(fake());
+    steps(&mut harness, 4);
+    harness.state().host.session.borrow_mut().execute("view.set_view", &json!({ "function": "main", "view": "diagram", "split": "panel" })).unwrap();
+    steps(&mut harness, 4);
+    let views_on =
+        |harness: &Harness<'_, State>| ["Diagram", "Text", "Block", "Panel"].into_iter().filter(|view| toolbar_on(harness, view)).collect::<Vec<_>>();
+    assert!(toolbar_on(&harness, PANEL_SPLIT) && !toolbar_on(&harness, TEXT_SPLIT));
+    assert!(views_on(&harness).is_empty(), "{:?}", views_on(&harness));
+    harness.state().host.sent.borrow_mut().clear();
+    harness.get_by_label(PANEL_SPLIT).click();
+    steps(&mut harness, 4);
+    let sent = harness.state().host.sent.borrow().clone();
+    assert!(sent.contains(&("view.set_view".to_owned(), json!({ "function": "main", "view": "diagram" }))), "{sent:?}");
+    assert_eq!(views_on(&harness), ["Diagram"]);
+    assert!(!toolbar_on(&harness, PANEL_SPLIT));
+}
+
 const DIVIDER: &str = "Divider of the split";
 
 /// ide.md 3 and #627: the line between the two views of a split is dragged to give one more room than the other, each
