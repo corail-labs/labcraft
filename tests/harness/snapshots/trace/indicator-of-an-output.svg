@@ -87,7 +87,7 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <polygon points="296,165 302,168 296,171 298,168" style="fill: var(--wire-error)"/>
 <rect x="203.88" y="137" width="44.12" height="14" rx="7" style="fill: var(--pill-fill); stroke: var(--pill-stroke); stroke-width: 1"/>
 <text x="207.88" y="147.65" font-size="10" style="fill: var(--pill-text)">100 ms</text>
-<polyline points="264,133 270,136 264,139" style="fill: none; stroke: var(--wire-order); stroke-width: 1.5"/>
+<polyline points="270,133 267,139 264,133" style="fill: none; stroke: var(--wire-order); stroke-width: 1.5"/>
 </g>
 <g data-value="x"><title>100.0</title>
 <rect x="45.02" y="96" width="38.1" height="16" rx="3" style="fill: var(--probe-fill); stroke: var(--probe-stroke); stroke-width: 1"/>

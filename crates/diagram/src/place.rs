@@ -1508,10 +1508,10 @@ fn wire_ends(body: &Body<'_>, frame: &BodyOf, left: &[i64], right: &[i64]) -> Ve
             End::Order(index) => {
                 let (anchor, sized) = node(index)?;
                 Some(match sized.order {
-                    // On the top edge: reached from above, past what is above the node.
-                    Some((dx, dy)) if dy <= 0 && dx > 0 => {
-                        (anchor, At { approach: dy - sized.above - style::wire_gap(), ..At::side(dx, dy, Side::Top) })
-                    }
+                    // On the top edge of a compact block, where its outline crosses it, lower than the box on a tall D
+                    // (notation 3.2): reached from above, 8 past what is above the box of the node, wherever the
+                    // edge lies in it (2.2, #691).
+                    Some((dx, dy)) if dx > 0 => (anchor, At { approach: -sized.above - style::wire_gap(), ..At::side(dx, dy, Side::Top) }),
                     Some((dx, dy)) => (anchor, At::side(dx, dy, Side::Left)),
                     None => (anchor, At::side(0, sized.height / 2, Side::Left)),
                 })

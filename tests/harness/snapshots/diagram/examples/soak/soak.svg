@@ -329,7 +329,7 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <text x="735.47" y="346.04" font-size="9" style="fill: var(--node-title)">get</text>
 <text x="732.77" y="356.52" font-size="9" style="fill: var(--node-title)">stop</text>
 <polygon points="763.6,333 766.6,336 763.6,339 760.6,336" style="fill: var(--wire-data)"/>
-<polyline points="728.6,325 734.6,328 728.6,331" style="fill: none; stroke: var(--wire-order); stroke-width: 1.5"/>
+<polyline points="734.6,325 731.6,331 728.6,325" style="fill: none; stroke: var(--wire-order); stroke-width: 1.5"/>
 </g>
 <g data-node="halt"><title>core.or</title>
 <use href="#outline-1" x="795.6" y="328" style="fill: var(--rgb-686B9E-686B9E); stroke: var(--node-stroke); stroke-width: 1"/>

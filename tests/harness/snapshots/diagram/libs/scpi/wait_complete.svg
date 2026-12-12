@@ -156,6 +156,6 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <rect x="472" y="205.9" width="6" height="4.2" style="fill: var(--wire-data)"/>
 <polygon points="472,221 478,224 472,227 474,224" style="fill: var(--wire-error)"/>
 <polygon points="512,221 518,224 512,227 514,224" style="fill: var(--wire-error)"/>
-<polyline points="480,189 486,192 480,195" style="fill: none; stroke: var(--wire-order); stroke-width: 1.5"/>
+<polyline points="486,189 483,195 480,189" style="fill: none; stroke: var(--wire-order); stroke-width: 1.5"/>
 </g>
 </svg>

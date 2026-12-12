@@ -106,7 +106,7 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <rect x="155" y="232" width="40" height="40" rx="2" style="fill: var(--node-fill); stroke: var(--node-stroke); stroke-width: 1"/>
 <text x="166.87" y="255.28" font-size="9" style="fill: var(--node-title)">now</text>
 <circle cx="195" cy="240" r="3" style="fill: var(--wire-data)"/>
-<polyline points="160,229 166,232 160,235" style="fill: none; stroke: var(--wire-order); stroke-width: 1.5"/>
+<polyline points="166,229 163,235 160,229" style="fill: none; stroke: var(--wire-order); stroke-width: 1.5"/>
 </g>
 <g data-node="value"><title>loop</title>
 <rect x="267" y="56" width="680" height="288" rx="6" style="fill: var(--frame-fill-1)"/>

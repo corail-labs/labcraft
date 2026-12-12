@@ -1003,7 +1003,7 @@ impl Sizer {
                 (0, middle)
             } else {
                 let start = match sized.order {
-                    Some((x, y)) if y <= 0 && x > 0 => x + style::terminal() / 2 + style::padding(),
+                    Some((x, _)) if x > 0 => x + style::terminal() / 2 + style::padding(),
                     _ => 0,
                 };
                 let middle = -sized.above - 400 - line_height(medium()) / 2;
@@ -1445,7 +1445,9 @@ impl Sizer {
             return None;
         }
         let (x, y) = after.unwrap_or((style::grid(), 0));
-        shapes.push(order_terminal(x, y));
+        // On the top edge, its wire coming down to it: turned a quarter, its chevron points down into the block, as every
+        // input of the top side does (notation 3.2, 4.1; #691).
+        shapes.extend(turned(vec![order_terminal(x, y)], x, y, true));
         Some((x, y))
     }
 

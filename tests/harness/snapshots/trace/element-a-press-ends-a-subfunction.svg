@@ -41,7 +41,7 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <text x="171.87" y="114.04" font-size="9" style="fill: var(--node-title)">get</text>
 <text x="169.17" y="124.52" font-size="9" style="fill: var(--node-title)">stop</text>
 <polygon points="200,101 203,104 200,107 197,104" style="fill: var(--wire-data)"/>
-<polyline points="165,93 171,96 165,99" style="fill: none; stroke: var(--wire-order); stroke-width: 1.5"/>
+<polyline points="171,93 168,99 165,93" style="fill: none; stroke: var(--wire-order); stroke-width: 1.5"/>
 </g>
 <g data-value="reads"><title>3</title>
 <rect x="140" y="84" width="14.02" height="16" rx="3" style="fill: var(--probe-fill); stroke: var(--probe-stroke); stroke-width: 1"/>

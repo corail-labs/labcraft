@@ -125,7 +125,7 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <text x="387.96" y="516.52" font-size="9" style="fill: var(--node-title)">level</text>
 <circle cx="381.5" cy="496" r="3" style="fill: var(--wire-data)"/>
 <circle cx="421.5" cy="496" r="3" style="fill: var(--wire-data)"/>
-<polyline points="386.5,485 392.5,488 386.5,491" style="fill: none; stroke: var(--wire-order); stroke-width: 1.5"/>
+<polyline points="392.5,485 389.5,491 386.5,485" style="fill: none; stroke: var(--wire-order); stroke-width: 1.5"/>
 </g>
 <g data-node="done"><title>events</title>
 <rect x="341.5" y="96" width="192" height="296" rx="6" style="fill: var(--frame-fill-2)"/>

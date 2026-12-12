@@ -3758,6 +3758,38 @@ fn an_outline_that_breaks_a_guard_is_drawn_as_the_ordinary_block() {
     assert_eq!((drawn.0.inputs, drawn.0.outputs), (vec![(0, 800)], vec![(4000, 800)]));
 }
 
+/// #691 (notation 3.2, 4.1): the `after:` terminal of a compact block is a hollow chevron on its top edge, 8 from the left
+/// corner, turned a quarter as every input of the top side, so that it points down into the block: half a terminal, 3,
+/// each way from its centre (8, 0), its tip at (8, 3) and its arms at (5, -3) and (11, -3). Its order wire comes down a
+/// vertical onto that centre, from 8 above the block. The same where an outline cuts the corner and the edge crosses the
+/// place of `after:` lower, at (8, 2): the terminal and its wire follow it there, and a label starts right of it.
+#[test]
+fn the_order_wire_comes_down_onto_the_after_terminal() {
+    let main = "labcraft 1\n\nfn main(v: f64, e: error) -> (r: i64, err: error) {\n    r = g(v, after: e)\n    err = e\n}\n";
+    for (outline, y) in [("", 0), ("\noutline {\n    path (12, 0) (w, 0) (w, h) (0, h) (0, 6)\n}\n", 200)] {
+        let sized = block_sized(G, "r = g(v, after: e)", outline);
+        assert_eq!(sized.order, Some((800, y)), "{outline}");
+        let chevron = vec![(1100, y - 300), (800, y + 300), (500, y - 300)];
+        assert!(
+            sized.shapes.iter().any(|shape| matches!(shape, Shape::Poly { points, closed: false, .. } if *points == chevron)),
+            "{outline}: {:?}",
+            sized.shapes
+        );
+        let callee = format!("labcraft 1\n\n{G}{outline}");
+        let drawing = drawing_with(&[("main.lcf", main), ("g.lcf", &callee)]);
+        let node = drawing.placed.iter().find(|placed| placed.width == 4000 && placed.height == 4000).unwrap();
+        let at = (node.x + 800, node.y + y);
+        let path = reader_paths(&drawing, "e").into_iter().find(|path| path.last() == Some(&at));
+        let path = path.unwrap_or_else(|| panic!("{outline}: no wire ends at {at:?}: {:?}", reader_paths(&drawing, "e")));
+        // From 8 above the box of the block, whatever the height of the terminal in it (notation 2.2).
+        let before = path[path.len() - 2];
+        assert_eq!(before, (at.0, node.y - 800), "{outline}: {path:?}");
+        // A label starts right of the terminal, past its half and the padding: 8 + 3 + 4 = 15 (notation 2.2, 3.2).
+        let labelled = block_sized(G, "#l: r = g(v, after: e)", outline);
+        assert!(labelled.shapes.iter().any(|shape| matches!(shape, Shape::Text { x: 1500, y, .. } if *y < 0)), "{outline}: {:?}", labelled.shapes);
+    }
+}
+
 #[test]
 fn the_after_terminal_starts_where_the_outline_crosses_its_place() {
     // A body whose top-left corner is cut from (0, 6) to (12, 0), clear of `v` at 8: the place of `after:`, 8 from the
