@@ -481,7 +481,7 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <polygon points="1784,1005 1790,1008 1784,1011 1786,1008" style="fill: var(--wire-error)"/>
 <rect x="1703.92" y="985" width="32.08" height="14" rx="7" style="fill: var(--pill-fill); stroke: var(--pill-stroke); stroke-width: 1"/>
 <text x="1707.92" y="995.65" font-size="10" style="fill: var(--pill-text)">true</text>
-<polyline points="1752,973 1758,976 1752,979" style="fill: none; stroke: var(--wire-order); stroke-width: 1.5"/>
+<polyline points="1758,973 1755,979 1752,973" style="fill: none; stroke: var(--wire-order); stroke-width: 1.5"/>
 </g>
 <g data-node="s4"><title>visa.write</title>
 <rect x="1875" y="1016" width="40" height="32" rx="2" style="fill: var(--rgb-E3E7EC-272F39)"/>
@@ -498,7 +498,7 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <polygon points="1912,1037 1918,1040 1912,1043 1914,1040" style="fill: var(--wire-error)"/>
 <rect x="1807.84" y="1025" width="56.16" height="14" rx="7" style="fill: var(--pill-fill); stroke: var(--pill-stroke); stroke-width: 1"/>
 <text x="1811.84" y="1035.65" font-size="10" style="fill: var(--pill-text)">&quot;OUTP O…</text>
-<polyline points="1880,1013 1886,1016 1880,1019" style="fill: none; stroke: var(--wire-order); stroke-width: 1.5"/>
+<polyline points="1886,1013 1883,1019 1880,1013" style="fill: none; stroke: var(--wire-order); stroke-width: 1.5"/>
 </g>
 <g data-node="e8"><title>visa.close</title>
 <rect x="1939" y="1016" width="40" height="32" rx="2" style="fill: var(--rgb-E3E7EC-272F39)"/>
@@ -511,7 +511,7 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <rect x="1936" y="1021" width="6" height="6" style="fill: var(--wire-resource)"/>
 <polygon points="1936,1037 1942,1040 1936,1043 1938,1040" style="fill: var(--wire-error)"/>
 <polygon points="1976,1037 1982,1040 1976,1043 1978,1040" style="fill: var(--wire-error)"/>
-<polyline points="1944,1013 1950,1016 1944,1019" style="fill: none; stroke: var(--wire-order); stroke-width: 1.5"/>
+<polyline points="1950,1013 1947,1019 1944,1013" style="fill: none; stroke: var(--wire-order); stroke-width: 1.5"/>
 </g>
 <g data-node="err"><title>errors.merge</title>
 <rect x="2027" y="1040" width="40" height="40" rx="2" style="fill: var(--rgb-AD3A0B-AD3A0B); stroke: var(--rgb-AD3A0B-AD3A0B); stroke-width: 1"/>

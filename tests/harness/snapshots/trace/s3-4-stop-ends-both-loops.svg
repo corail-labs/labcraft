@@ -504,7 +504,7 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <text x="754.87" y="546.04" font-size="9" style="fill: var(--node-title)">get</text>
 <text x="735.91" y="556.52" font-size="9" style="fill: var(--node-title)">stop_swit…</text>
 <polygon points="795,533 798,536 795,539 792,536" style="fill: var(--wire-data)"/>
-<polyline points="736,525 742,528 736,531" style="fill: none; stroke: var(--wire-order); stroke-width: 1.5"/>
+<polyline points="742,525 739,531 736,525" style="fill: none; stroke: var(--wire-order); stroke-width: 1.5"/>
 </g>
 <g data-node="halt"><title>core.or</title>
 <use href="#outline-0" x="827" y="528" style="fill: var(--rgb-686B9E-686B9E); stroke: var(--node-stroke); stroke-width: 1"/>
@@ -565,7 +565,7 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <text x="770.87" y="266.04" font-size="9" style="fill: var(--node-title)">get</text>
 <text x="751.91" y="276.52" font-size="9" style="fill: var(--node-title)">stop_swit…</text>
 <polygon points="811,253 814,256 811,259 808,256" style="fill: var(--wire-data)"/>
-<polyline points="752,245 758,248 752,251" style="fill: none; stroke: var(--wire-order); stroke-width: 1.5"/>
+<polyline points="758,245 755,251 752,245" style="fill: none; stroke: var(--wire-order); stroke-width: 1.5"/>
 </g>
 <g data-node="halt"><title>core.or</title>
 <use href="#outline-0" x="843" y="248" style="fill: var(--rgb-686B9E-686B9E); stroke: var(--node-stroke); stroke-width: 1"/>

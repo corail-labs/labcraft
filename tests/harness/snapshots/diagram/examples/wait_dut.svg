@@ -87,7 +87,7 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <rect x="139" y="232" width="40" height="40" rx="2" style="fill: var(--node-fill); stroke: var(--node-stroke); stroke-width: 1"/>
 <text x="150.87" y="255.28" font-size="9" style="fill: var(--node-title)">now</text>
 <circle cx="179" cy="240" r="3" style="fill: var(--wire-data)"/>
-<polyline points="144,229 150,232 144,235" style="fill: none; stroke: var(--wire-order); stroke-width: 1.5"/>
+<polyline points="150,229 147,235 144,229" style="fill: none; stroke: var(--wire-order); stroke-width: 1.5"/>
 </g>
 <g data-node="present"><title>loop</title>
 <rect x="251" y="56" width="872" height="288" rx="6" style="fill: var(--frame-fill-1)"/>

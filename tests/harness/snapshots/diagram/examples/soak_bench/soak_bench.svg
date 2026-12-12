@@ -787,7 +787,7 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <polygon points="2968,1317 2974,1320 2968,1323 2970,1320" style="fill: var(--wire-error)"/>
 <rect x="2887.92" y="1297" width="32.08" height="14" rx="7" style="fill: var(--pill-fill); stroke: var(--pill-stroke); stroke-width: 1"/>
 <text x="2891.92" y="1307.65" font-size="10" style="fill: var(--pill-text)">true</text>
-<polyline points="2936,1285 2942,1288 2936,1291" style="fill: none; stroke: var(--wire-order); stroke-width: 1.5"/>
+<polyline points="2942,1285 2939,1291 2936,1285" style="fill: none; stroke: var(--wire-order); stroke-width: 1.5"/>
 </g>
 <g data-node="session7"><title>visa.write</title>
 <rect x="3059" y="712" width="40" height="32" rx="2" style="fill: var(--rgb-E3E7EC-272F39)"/>
@@ -804,7 +804,7 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <polygon points="3096,733 3102,736 3096,739 3098,736" style="fill: var(--wire-error)"/>
 <rect x="2991.84" y="721" width="56.16" height="14" rx="7" style="fill: var(--pill-fill); stroke: var(--pill-stroke); stroke-width: 1"/>
 <text x="2995.84" y="731.65" font-size="10" style="fill: var(--pill-text)">&quot;OUTP O…</text>
-<polyline points="3064,709 3070,712 3064,715" style="fill: none; stroke: var(--wire-order); stroke-width: 1.5"/>
+<polyline points="3070,709 3067,715 3064,709" style="fill: none; stroke: var(--wire-order); stroke-width: 1.5"/>
 </g>
 <g data-node="e12"><title>visa.close</title>
 <rect x="3123" y="712" width="40" height="32" rx="2" style="fill: var(--rgb-E3E7EC-272F39)"/>
@@ -1246,7 +1246,7 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <use href="#icon-a261e1c6258bf2fe" x="2635" y="856" width="40" height="40"/>
 <circle cx="2635" cy="864" r="3" style="fill: var(--node-fill); stroke: var(--wire-channel); stroke-width: 1.5"/>
 <polygon points="2675,869 2678,872 2675,875 2672,872" style="fill: var(--wire-data)"/>
-<polyline points="2640,853 2646,856 2640,859" style="fill: none; stroke: var(--wire-order); stroke-width: 1.5"/>
+<polyline points="2646,853 2643,859 2640,853" style="fill: none; stroke: var(--wire-order); stroke-width: 1.5"/>
 </g>
 <g data-node="failed"><title>core.ne</title>
 <use href="#outline-1" x="2635" y="800" style="fill: var(--rgb-557F88-557F88); stroke: var(--node-stroke); stroke-width: 1"/>

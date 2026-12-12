@@ -88,7 +88,7 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <text x="311.47" y="114.04" font-size="9" style="fill: var(--node-title)">get</text>
 <text x="308.77" y="124.52" font-size="9" style="fill: var(--node-title)">stop</text>
 <polygon points="339.6,101 342.6,104 339.6,107 336.6,104" style="fill: var(--wire-data)"/>
-<polyline points="304.6,93 310.6,96 304.6,99" style="fill: none; stroke: var(--wire-order); stroke-width: 1.5"/>
+<polyline points="310.6,93 307.6,99 304.6,93" style="fill: none; stroke: var(--wire-order); stroke-width: 1.5"/>
 </g>
 <g>
 <text x="397.54" y="71.65" font-size="10" style="fill: var(--ink-muted)">× 3</text>

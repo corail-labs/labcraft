@@ -263,7 +263,7 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <use href="#icon-a261e1c6258bf2fe" x="256" y="496" width="40" height="40"/>
 <circle cx="256" cy="504" r="3" style="fill: var(--node-fill); stroke: var(--wire-channel); stroke-width: 1.5"/>
 <circle cx="296" cy="512" r="3" style="fill: var(--wire-data)"/>
-<polyline points="261,493 267,496 261,499" style="fill: none; stroke: var(--wire-order); stroke-width: 1.5"/>
+<polyline points="267,493 264,499 261,493" style="fill: none; stroke: var(--wire-order); stroke-width: 1.5"/>
 </g>
 <g data-node="w"><title>time.wait</title>
 <rect x="376" y="544" width="40" height="40" rx="2" style="fill: var(--node-fill); stroke: var(--node-stroke); stroke-width: 1"/>
@@ -273,7 +273,7 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <polygon points="413,573 419,576 413,579 415,576" style="fill: var(--wire-error)"/>
 <rect x="320.88" y="545" width="44.12" height="14" rx="7" style="fill: var(--pill-fill); stroke: var(--pill-stroke); stroke-width: 1"/>
 <text x="324.88" y="555.65" font-size="10" style="fill: var(--pill-text)">150 ms</text>
-<polyline points="381,541 387,544 381,547" style="fill: none; stroke: var(--wire-order); stroke-width: 1.5"/>
+<polyline points="387,541 384,547 381,541" style="fill: none; stroke: var(--wire-order); stroke-width: 1.5"/>
 </g>
 <g data-node="w"><title>time.wait</title>
 <rect x="320" y="144" width="40" height="40" rx="2" style="fill: var(--node-fill); stroke: var(--node-stroke); stroke-width: 1"/>
