@@ -4719,7 +4719,9 @@ impl Content<'_> {
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing.x = 2.0;
                     let text_split = split && (tab.view == ViewKind::Text || tab.split == Some(ViewKind::Text));
-                    let panel_split = tab.view == ViewKind::Panel && tab.split == Some(ViewKind::Diagram);
+                    let panel_split = split
+                        && (tab.view == ViewKind::Panel || tab.split == Some(ViewKind::Panel))
+                        && (tab.view == ViewKind::Diagram || tab.split == Some(ViewKind::Diagram));
                     for shown in self.ide.kinds.views(file_of_tab(view, function).unwrap_or(".lcf")) {
                         // Each view the tab shows is lit; a split with `Text`, or the panel beside the diagram, is the toggle
                         // of its split.
