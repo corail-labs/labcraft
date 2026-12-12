@@ -2191,7 +2191,8 @@ pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gestur
   of the project and the notices of the app; `set_zoom(function, zoom)`, the zoom of the canvas of a function with a
   tab, which is no command (step 1b: each window has its canvas). What only
   an app does, the window asks for as `Outward`: a new project, a folder to open, a recent project, an example, a
-  link, a trace anywhere on the disk. The layout is a `Workspace<Pane>` of `craft-behavior`, kept in the settings of the
+  link, a trace anywhere on the disk, a check for a newer version (ide.md 2), which the desktop app makes on a thread
+  of its own and gives back with `Ide::update_found`. The layout is a `Workspace<Pane>` of `craft-behavior`, kept in the settings of the
   user without the tabs of functions, which are the session's (`opened`): the window follows them each frame. The
   start page is a tab of its own, the house of the top bar brings it back, and it gives way to the first function
   opened in its place. The actions that only the window has are named `ide.*` (the command palette, the start page,

@@ -347,6 +347,8 @@ fn frames() -> Result<(), String> {
         .arg("--")
         .arg(&folder)
         .env("LABCRAFT_FRAMES", "1")
+        // A measure, not a use: it asks GitHub for nothing (ide.md 2).
+        .env("LABCRAFT_NO_UPDATE_CHECK", "1")
         .status()
         .map_err(|error| format!("{}: {error}", viewer.display()))?;
     if status.success() { Ok(()) } else { Err(format!("{}: {status}", viewer.display())) }

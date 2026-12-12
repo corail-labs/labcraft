@@ -78,6 +78,7 @@ mod settings_dialog;
 mod split;
 pub mod text;
 mod types;
+pub mod updates;
 mod values;
 
 pub use console::{Console, RunTab};
@@ -214,6 +215,12 @@ pub struct Place {
     pub placement: Option<Placement>,
 }
 
+/// The version of the window, as the top bar says it and a newer release is compared with (ide.md 2).
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// The mark of a newer version in the top bar: no command of the program, the window opens its dialog.
+const UPDATE_MARK: &str = "status.update_mark";
+
 /// The segment of the status bar that shows the `Run` panel: no command of the program, the window answers it.
 const REVEAL_RUN: &str = "status.reveal_run";
 
@@ -240,6 +247,8 @@ pub enum Outward {
     /// `Connect an AI agent` (ide.md 8): write the entry of the MCP server in the MCP clients found, then give the lines
     /// of what was done with [`Ide::connected_clients`].
     ConnectAgent,
+    /// `Help > Check for Updates` (ide.md 2): ask GitHub at once, then give what was found with [`Ide::update_found`].
+    CheckUpdates,
 }
 
 /// What the start page lists, given by the app.
@@ -342,6 +351,12 @@ pub struct Ide {
     /// The `Run` panel was shown at the last frame: the simulation files it offers are asked for again then.
     run_panel_shown: bool,
     connect: connect::Connect,
+    /// Whether the app asks GitHub for a newer release (ide.md 2): the desktop, not the web, which always serves the latest.
+    checks_updates: bool,
+    /// The newer release found, its mark in the top bar and its dialog.
+    updates: updates::Notice,
+    /// `Help > Check for Updates` found again the release skipped: `updates.skipped` is taken out at the next frame.
+    unskip: bool,
     /// The layout of the dock, one value kept across frames: the dock edits it in place.
     workspace: Arc<Workspace<Pane>>,
     /// The OS window of each detached tab that has one, as it was drawn at the last frame.
@@ -553,6 +568,9 @@ impl Ide {
             reaches_hardware: false,
             run_panel_shown: false,
             connect: connect::Connect::default(),
+            checks_updates: false,
+            updates: updates::Notice::default(),
+            unskip: false,
             prefs,
             prefs_changed,
             workspace,
@@ -783,6 +801,24 @@ impl Ide {
     /// the desktop says so once; the web, whose session has none, does not, and `Run` offers no simulation file.
     pub fn set_reaches_hardware(&mut self, reaches: bool) {
         self.reaches_hardware = reaches;
+    }
+
+    /// The app asks GitHub for a newer release (ide.md 2): the desktop says so once, and `Help` gets `Check for Updates`.
+    pub fn set_checks_updates(&mut self, checks: bool) {
+        self.checks_updates = checks;
+    }
+
+    /// Whether the checks at start and each day run: `updates.check` (commands.md 9.7).
+    pub fn checks_updates_by_itself(&self) -> bool {
+        self.checks_updates && self.settings.update_checks
+    }
+
+    /// What a check for a newer release came to (ide.md 2): `asked` by `Help > Check for Updates`, which answers in its
+    /// dialog; the others change only the mark of the top bar.
+    pub fn update_found(&mut self, found: updates::Found, asked: bool) {
+        if self.updates.found(found, asked, &self.settings.skipped) {
+            self.unskip = true;
+        }
     }
 
     /// What `Connect an AI agent` did, a line for each client (mcp.md 9), shown until the user closes it.
@@ -1139,14 +1175,19 @@ impl Ide {
             self.make_catalog(false);
         }
         let entries = if self.palette.is_open() {
-            catalog::palette_entries(&self.keymap, host.is_some(), self.offers_agents(), self.in_memory, self.reaches_hardware)
+            catalog::palette_entries(&self.keymap, host.is_some(), self.offers_agents(), self.in_memory, self.reaches_hardware, self.checks_updates)
         } else {
             Vec::new()
         };
         let workspaces = catalog::workspaces();
         let palette_key = keys::key_of(&self.keymap, &CommandRef::new(keys::PALETTE));
-        let right: Vec<Segment> =
+        let mut right: Vec<Segment> =
             if self.agents_shown(host) { vec![pill::segment(&self.agent_view.connected, self.waiting.as_deref())] } else { Vec::new() };
+        // The version, and the mark of a newer one (ide.md 2).
+        right.push(match self.updates.mark(&self.settings.skipped) {
+            Some(newer) => Segment::new(VERSION).dot().hover(format!("LabCraft {} is out", newer.version)).command(UPDATE_MARK),
+            None => Segment::new(VERSION).hover(format!("LabCraft {VERSION}")),
+        });
         // The interface of the window (decisions of the owner, 2026-11-16): the theme, then the detached mode to come.
         let tools = [
             Tool { icon: Icon::Settings, hover: "Settings".to_owned(), command: keys::SETTINGS.to_owned(), planned: false },
@@ -1200,6 +1241,7 @@ impl Ide {
                 }
                 Answer::Workspace(WorkspaceAsked::Planned(planned)) => self.card.open(planned),
                 Answer::OpenPalette => self.open_palette(&view),
+                Answer::Segment(command) if command == UPDATE_MARK => self.updates.open(),
                 Answer::Segment(command) => self.run(CommandRef::new(command), host, &view, &mut outward),
                 Answer::Opens(command, below) if command == pill::COMMAND => self.agent_view.pill.toggle(below),
                 Answer::Opens(command, _) => self.run(CommandRef::new(command), host, &view, &mut outward),
@@ -1284,6 +1326,14 @@ impl Ide {
         }
         self.show_settings(ui.ctx(), host, &view, &mut outward);
         self.connect.show(ui.ctx());
+        if std::mem::take(&mut self.unskip) {
+            self.write_setting(keyed::UPDATES_SKIPPED, Value::Null, false, host, &view, &mut outward);
+        }
+        match self.updates.show(ui.ctx(), VERSION) {
+            Some(updates::Asked::Open(page)) => outward.push(Outward::OpenLink(page)),
+            Some(updates::Asked::Skip(version)) => self.write_setting(keyed::UPDATES_SKIPPED, json!(version), false, host, &view, &mut outward),
+            None => {}
+        }
         // Over everything, the settings included: the agent waits for the answer.
         // The projects kept for clients started elsewhere, once their agent was taken.
         for (client, folder, project) in std::mem::take(&mut self.projects_to_keep) {
@@ -2269,7 +2319,7 @@ impl Ide {
     fn menus(&self, view: &Published, project: bool) -> Tracked<MenuBar> {
         let mut bar = Tracked::new(
             craft_menu::layout(
-                &keys::menus(self.offers_agents(), self.in_memory, self.reaches_hardware),
+                &keys::menus(self.offers_agents(), self.in_memory, self.reaches_hardware, self.checks_updates),
                 Target::current(),
                 &LayoutOptions::new("LabCraft"),
             )
@@ -2315,6 +2365,7 @@ impl Ide {
                     item_state(!held, checked)
                 }
                 keys::CONNECT_AGENT => item_state(!self.connect.is_open(), None),
+                keys::CHECK_UPDATES => item_state(!self.updates.is_checking(), None),
                 keys::REAL_HARDWARE => item_state(true, Some(self.bench() == running::RunOn::RealHardware)),
                 keys::PLANNED_PAUSE | keys::PLANNED_BREAKPOINT | keys::PLANNED_WATCH | keys::PLANNED_BUILD | keys::PLANNED_DETACHED_MODE => {
                     item_state(true, None)
@@ -3592,12 +3643,21 @@ impl Ide {
                     outward.push(Outward::ConnectAgent);
                 }
             }
+            keys::CHECK_UPDATES => {
+                if !self.checks_updates {
+                    self.say("Check for Updates: this window does not check, it always serves the latest");
+                } else if !self.updates.is_checking() {
+                    // Over the dialog of a release too: it waits for this answer instead.
+                    self.updates.checking();
+                    outward.push(Outward::CheckUpdates);
+                }
+            }
             keys::STOP => match &mut self.running {
                 Some(running) => running.stop(),
                 None => self.say("Abort: no run going"),
             },
             keys::ABOUT => self.card.open(Planned {
-                label: format!("LabCraft {}", env!("CARGO_PKG_VERSION")),
+                label: format!("LabCraft {VERSION}"),
                 line: "A graphical dataflow language and IDE, in Rust. MIT OR Apache-2.0.".to_owned(),
                 milestone: String::new(),
                 link: Some(catalog::REPOSITORY.to_owned()),

@@ -1186,6 +1186,9 @@ labcraft [--lib-path DIR]... [--theme light|dark] [--style FILE] [FOLDER | FILE]
   closes. It holds 60 frames/s when there are at least 59 frames a second
   and at most 1 % of them late, on a display at 60 Hz: on a faster one, a frame between 1/60 s and 1.5/60 s misses
   60 frames/s without counting as late.
+- **`LABCRAFT_NO_UPDATE_CHECK`** *(proposed)*, set to any value but empty, stops every request of the window for a
+  newer release, for a machine without network or under a policy: `Help > Check for Updates` says that this computer
+  does not check ([ide.md](ide.md) 2, "A newer version").
 - Exit codes: 0 when the window closes, 1 when it cannot open (no graphics device), 101 for a bug of the window, with
   its message on stderr, 2 for wrong usage, with the
   reason and the usage on stderr: an unknown option, a second folder, `--theme` given twice or with another value,

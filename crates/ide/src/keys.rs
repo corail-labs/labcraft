@@ -31,6 +31,8 @@ pub const OPEN_TRACE: &str = "ide.open_trace";
 pub const ABOUT: &str = "ide.about";
 /// `Connect an AI agent` (ide.md 8): the entry of the MCP server in the MCP clients found, as `labcraft-cli mcp setup`.
 pub const CONNECT_AGENT: &str = "ide.connect_agent";
+/// `Help > Check for Updates` (ide.md 2): asks GitHub for a newer release at once, and always answers; the desktop only.
+pub const CHECK_UPDATES: &str = "ide.check_updates";
 /// The inspector and the palette of functions beside the canvas of a detached window (ide.md 9).
 pub const DETACHED_INSPECTOR: &str = "ide.detached_inspector";
 pub const DETACHED_PALETTE: &str = "ide.detached_palette";
@@ -228,6 +230,7 @@ pub const WINDOW_ACTIONS: &[(&str, &str)] = &[
     (INTO_WIRE, "Insert into a wire on a drop"),
     (ABOUT, "About LabCraft"),
     (CONNECT_AGENT, "Connect an AI agent…"),
+    (CHECK_UPDATES, "Check for Updates"),
 ];
 
 fn binding(text: &str) -> Option<Binding> {
@@ -427,8 +430,9 @@ pub fn set_view(view: &str, split: Option<&str>) -> CommandRef {
 
 /// The menus `File`, `Edit`, `View`, `Run`, `Help`, before the layout of the platform: `Connect an AI agent` in `Help`
 /// only with `ai`, where the window shows something of AI (ide.md 8); `Download` in `File` only with `in_memory`, where
-/// the project is held in memory, as on the web (ide.md 12).
-pub fn menus(ai: bool, in_memory: bool, hardware: bool) -> MenuBar {
+/// the project is held in memory, as on the web (ide.md 12); `Check for Updates` in `Help` only with `updates`, the
+/// desktop (ide.md 2).
+pub fn menus(ai: bool, in_memory: bool, hardware: bool, updates: bool) -> MenuBar {
     let item = |id: &str, label: &str| Node::Item(Item::new(CommandRef::new(id), label));
     let file = Menu::new(
         "File",
@@ -538,6 +542,9 @@ pub fn menus(ai: bool, in_memory: bool, hardware: bool) -> MenuBar {
     if ai {
         help.extend([item(CONNECT_AGENT, "Connect an AI agent…"), Node::Separator]);
     }
+    if updates {
+        help.push(item(CHECK_UPDATES, "Check for Updates"));
+    }
     help.push(item(ABOUT, "About LabCraft"));
     let help = Menu::new("Help", help).role(MenuRole::Help);
     MenuBar::new(vec![file, edit, view, run, help])
@@ -549,7 +556,7 @@ mod tests {
 
     #[test]
     fn the_rows_of_the_menu_of_a_tab_are_commands_of_the_window() {
-        let (catalog, _) = runtime_catalog(&keymap(Platform::Windows), &menus(false, false, true), &[], 1);
+        let (catalog, _) = runtime_catalog(&keymap(Platform::Windows), &menus(false, false, true, true), &[], 1);
         let catalog = catalog.expect("the catalog of the window");
         for (id, label) in [
             ("view.detach", "Detach"),
@@ -570,7 +577,7 @@ mod tests {
         // the menu and its entry in the keys say Abort, and only the id `ide.stop` and the key keep their names.
         let label = WINDOW_ACTIONS.iter().find(|(id, _)| *id == STOP).map(|(_, label)| *label);
         assert_eq!(label, Some("Abort the run"), "the palette and the hover of the button");
-        let (catalog, _) = runtime_catalog(&keymap(Platform::Windows), &menus(false, false, true), &[], 1);
+        let (catalog, _) = runtime_catalog(&keymap(Platform::Windows), &menus(false, false, true, true), &[], 1);
         let catalog = catalog.expect("the catalog of the window");
         let def = catalog.defs().iter().find(|def| def.command.id == STOP).expect("the command of the run");
         assert_eq!(def.label, "Abort", "the menu and the list of keys");
@@ -616,7 +623,7 @@ mod tests {
     #[test]
     fn download_is_in_the_file_menu_of_a_project_in_memory_only() {
         let file = |in_memory: bool| -> Vec<String> {
-            let bar = menus(false, in_memory, true);
+            let bar = menus(false, in_memory, true, true);
             let children = bar.menus.first().map(|menu| menu.children.clone()).unwrap_or_default();
             children
                 .into_iter()

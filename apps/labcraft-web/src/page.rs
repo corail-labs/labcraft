@@ -355,6 +355,8 @@ impl Page {
             }
             // The page shows nothing of AI (ide.md 8), and never offers it.
             Outward::ConnectAgent => {}
+            // The page always serves the latest (ide.md 2): it never checks for a newer version, and never offers it.
+            Outward::CheckUpdates => {}
             // The worker writes the zip: [`Page::downloaded`] saves it.
             Outward::Download => {
                 self.shared.with(|supervisor| supervisor.download(now()));
