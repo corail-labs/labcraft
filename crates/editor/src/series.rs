@@ -15,9 +15,9 @@ const LIST_HEIGHT: f32 = 200.0;
 
 /// Shows `series` under `title`; with `pick`, a click on a point of the curve or a line of the list gives that iteration,
 /// from 0.
-pub fn show(ui: &mut Ui, title: &str, series: &Series, theme: Theme, type_token: Option<Token>, pick: bool) -> Option<u64> {
+pub fn show(ui: &mut Ui, title: &str, series: &Series, theme: Theme, wire_token: Option<Token>, pick: bool) -> Option<u64> {
     ui.label(title);
-    let picked = if series.curve { curve(ui, series, theme, type_token, pick) } else { list(ui, series, pick) };
+    let picked = if series.curve { curve(ui, series, theme, wire_token, pick) } else { list(ui, series, pick) };
     ui.label(egui::RichText::new(note(series)).small().weak());
     picked
 }
@@ -98,20 +98,19 @@ fn text_of(series: &Series, number: f64) -> &str {
         .unwrap_or_default()
 }
 
-/// The family token of a wire's name in the color-by-type mode. Its curve takes the same paint; without that mode the
-/// group has no `type.*` run and the curve keeps `wire.data`.
-pub fn type_token(drawing: &Drawing, group: usize) -> Option<Token> {
+/// The paint of the wire itself, even when the drawing does not show its name.
+pub fn wire_token(drawing: &Drawing, group: usize) -> Option<Token> {
     drawing.groups.get(group)?.shapes.iter().find_map(|shape| match shape {
-        Shape::Text { runs, .. } => runs.iter().map(|run| run.token).find(|token| labcraft_diagram::theme::is_type(token)),
+        Shape::Wire { style, .. } => Some(style.token),
         _ => None,
     })
 }
 
-fn curve_color(theme: Theme, type_token: Option<Token>) -> egui::Color32 {
-    theme.color(type_token.unwrap_or("wire.data"))
+fn curve_color(theme: Theme, wire_token: Option<Token>) -> egui::Color32 {
+    theme.color(wire_token.unwrap_or("wire.data"))
 }
 
-fn curve(ui: &mut Ui, series: &Series, theme: Theme, type_token: Option<Token>, pick: bool) -> Option<u64> {
+fn curve(ui: &mut Ui, series: &Series, theme: Theme, wire_token: Option<Token>, pick: bool) -> Option<u64> {
     let bounds = bounds(series);
     if let Some((_, high)) = bounds {
         ui.label(egui::RichText::new(text_of(series, high)).small().monospace());
@@ -120,7 +119,7 @@ fn curve(ui: &mut Ui, series: &Series, theme: Theme, type_token: Option<Token>, 
     let (area, response) = ui.allocate_exact_size(CURVE, sense);
     let painter = ui.painter_at(area.expand(4.0));
     painter.rect_stroke(area, 0.0, Stroke::new(1.0, theme.color("node.divider")), egui::StrokeKind::Inside);
-    let line = Stroke::new(1.5, curve_color(theme, type_token));
+    let line = Stroke::new(1.5, curve_color(theme, wire_token));
     let inner = area.shrink(3.0);
     let placed = points(series, inner);
     // One line through each run of neighbours that have a value; a value alone is a dot. Many samples to a pixel draw
