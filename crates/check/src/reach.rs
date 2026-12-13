@@ -169,7 +169,7 @@ impl Checked {
         // The types, down to the `.lct` files that declare them.
         while let Some(ty) = pending_types.pop() {
             let mut children: Vec<TyId> = match self.types.get(ty) {
-                Ty::Array { element: child, .. } | Ty::Waveform(child) | Ty::Queue(child) | Ty::Ref(child) => vec![*child],
+                Ty::Array { element: child, .. } | Ty::Waveform(child) | Ty::Queue(child) | Ty::Notifier(child) | Ty::Ref(child) => vec![*child],
                 Ty::Struct(fields) => fields.iter().map(|(_, ty)| *ty).collect(),
                 Ty::Enum(variants) => variants.iter().flat_map(|variant| variant.values.iter().copied()).collect(),
                 Ty::Function { params, outputs } => params.iter().map(|param| param.ty).chain(outputs.iter().copied()).collect(),

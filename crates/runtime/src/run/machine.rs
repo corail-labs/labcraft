@@ -9,7 +9,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use labcraft_ir::{ConstId, FunctionId, Gather, Node, Program, Region, Skip};
+use labcraft_ir::{ConstId, FunctionId, Gather, Node, PortOf, Program, Region, Skip, Source};
 use labcraft_trace::value::{ARRAY_HEAD, ARRAY_MAX};
 use labcraft_types::panel::Press;
 use labcraft_types::{Interner, Name, Ty};
@@ -19,7 +19,7 @@ use super::plan::Plan;
 use super::position::{Pos, child, compare, root};
 use super::{
     AbortAt, AbortBy, Applied, CLOCK_END, Control, FaultAt, Live, LoopAt, Observer, Outputs, PanelSetting, PanelStore, Progress, RealTime, Resource,
-    Run, RunEnd, SetBy, Settings, Status,
+    Run, RunEnd, SetBy, Settings, Status, WaitAt,
 };
 use crate::convert::{Env, constant, read};
 use crate::fault::{Fault, FaultCode};
@@ -28,6 +28,8 @@ use crate::native::{CallContext, CallId, ConsoleLines, HandleInfo, Job, Key, Lib
 use crate::pool::Work;
 use crate::value::{ErrorData, Handle, Origin, Place, Value};
 
+mod channels;
+mod events;
 mod locks;
 
 pub(super) use locks::{Lock, Locking, Owner, Then};
@@ -131,6 +133,8 @@ pub(super) struct LoopLink {
     pub(super) function: FunctionId,
     pub(super) node: Name,
     pub(super) iteration: u64,
+    /// A `for parallel`, whose iterations each have what a `notifier.wait` node remembers (spec 8.3).
+    pub(super) parallel: bool,
     pub(super) parent: Option<Rc<LoopLink>>,
 }
 
@@ -217,6 +221,8 @@ pub(super) struct Frame {
     callers: Option<Arc<[Place]>>,
     /// The locks of `atomic` functions this call took (spec 8.1), released when it ends.
     locks: Vec<Handle>,
+    /// What each `notifier.wait` node of this call has seen (spec 8.3): the notifier it last read, and how many sends.
+    seen: HashMap<channels::SeenKey, (usize, u64)>,
 }
 
 /// A node that does not end when it starts.
@@ -241,6 +247,8 @@ pub(super) enum State<'p> {
     Locking(Box<Locking<'p>>),
     Loop(LoopState<'p>),
     For(ForState<'p>),
+    /// A call of `queue` or `notifier` that waits on its table (spec 8.3).
+    Channel(Box<channels::ChannelWait<'p>>),
 }
 
 pub(super) struct NativeCall<'p> {
@@ -320,6 +328,8 @@ pub(super) struct ForState<'p> {
     /// Iterations ended.
     pub(super) ended: u64,
     pub(super) count: u64,
+    /// Its region gives the condition of an `until` after the carries (spec 6.2, 0.7.0).
+    pub(super) until: bool,
     pub(super) clauses: Vec<Clause>,
     /// The carries between two iterations, which the next one takes; never counted here, since an instance counts them.
     pub(super) carries: Vec<Value>,
@@ -398,6 +408,28 @@ pub(super) struct Machine<'p, 'o> {
     waiting: HashMap<Key, BinaryHeap<Waiter>>,
     /// The locks of `atomic` functions, by handle (spec 8.1, 10.4): empty in a run without an atomic call.
     locks: HashMap<Handle, Lock>,
+    /// The queues and the notifiers of the run, by their number less one (spec 8.3).
+    queues: Vec<channels::QueueEntry>,
+    notifiers: Vec<channels::NotifierEntry>,
+    /// The timeouts of the calls that wait on a queue or a notifier, by their time (spec 8.3): they come after every node
+    /// ready at their time, so that a value put at a time is there for a call that waited until that time.
+    timeouts: BinaryHeap<Reverse<(i64, u64, TaskId)>>,
+    /// How many calls wait on a queue or a notifier.
+    channel_waits: usize,
+    /// How many of `timeouts` something freed first.
+    stale_timeouts: usize,
+    /// What waited when the run ended on a deadlock or an abort.
+    waits: Vec<WaitAt>,
+    /// By function: its `events` nodes, found once as the run starts (spec 6.5).
+    events_nodes: Vec<Rc<[&'p Node]>>,
+    /// The queue of each `events` of each call, by its frame and its node.
+    event_queues: HashMap<(FrameId, labcraft_graph::Id), events::EventQueue<'p>>,
+    /// By element, where it lives: the `events` that name it, by their frame, their node and the arm of the element.
+    listeners: HashMap<(FrameId, labcraft_ir::ElementId), Vec<events::Listener>>,
+    /// The `events` that dropped events, as their calls ended.
+    dropped_at: Vec<super::DroppedAt>,
+    /// The notifier that the `notifier.send` that ends now gave a value: the `ran` of its node is what an event of it comes from.
+    sent: Option<usize>,
     /// Which types hold a resource, found once each.
     holds: labcraft_ir::Holds,
     /// The owner that each native call that waits for a lock is given.
@@ -416,6 +448,9 @@ pub(super) struct Machine<'p, 'o> {
     /// What the store of the panel let go at its last change, given back to the memory of the run: kept to spare a buffer each
     /// time.
     gone: Vec<Value>,
+    /// By function: its outputs that an indicator shows, by their index among the results of its body, and that element (spec
+    /// 10). Found once, as the run starts, so that a node that ends asks nothing more of a function without one.
+    indicators: Vec<Vec<(usize, labcraft_ir::ElementId)>>,
     /// The work of the pool that ended, which the scheduler takes when it wakes.
     jobs: Arc<Mutex<Vec<JobDone>>>,
     /// Calls whose work is on the pool.
@@ -509,6 +544,17 @@ impl<'p, 'o> Machine<'p, 'o> {
             holders: HashMap::new(),
             waiting: HashMap::new(),
             locks: HashMap::new(),
+            queues: Vec::new(),
+            notifiers: Vec::new(),
+            timeouts: BinaryHeap::new(),
+            channel_waits: 0,
+            stale_timeouts: 0,
+            waits: Vec::new(),
+            events_nodes: Vec::new(),
+            event_queues: HashMap::new(),
+            listeners: HashMap::new(),
+            dropped_at: Vec::new(),
+            sent: None,
             holds: labcraft_ir::Holds::default(),
             next_owner: 0,
             opened: Vec::new(),
@@ -519,6 +565,7 @@ impl<'p, 'o> Machine<'p, 'o> {
             never: Vec::new(),
             real_time,
             gone: Vec::new(),
+            indicators: Vec::new(),
             jobs: Arc::default(),
             blocked: 0,
             asked_ns: 0,
@@ -569,10 +616,13 @@ impl<'p, 'o> Machine<'p, 'o> {
         if inputs.len() != function.inputs.len() {
             return Err(self.halt_at(None, Fault::bug("the inputs of a run, not those of its function")));
         }
+        self.indicators = program.functions.iter().map(indicators_of).collect();
+        self.events_nodes = program.functions.iter().map(|function| events::events_nodes(&function.body)).collect();
         let frame = self.new_frame(top, None, None, 1, &inputs, Vec::new()).map_err(|fault| self.halt_at(None, fault))?;
         self.start_store(frame).map_err(|fault| self.halt_at(None, fault))?;
         let number = self.frame(frame).map_or(0, |frame| frame.number);
         self.observer.call(self.now, number, None, top, &inputs, &Described(&self.natives));
+        self.outputs_at_start(frame, top, region, &inputs).map_err(|fault| self.halt_at(None, fault))?;
         self.new_instance(region, inputs, frame, root(), Rc::from([]), None, Parent::Top).map_err(|fault| self.halt_at(None, fault))?;
         Ok(())
     }
@@ -614,18 +664,24 @@ impl<'p, 'o> Machine<'p, 'o> {
                 self.drain()?;
                 continue;
             }
-            let wake = self.sleepers.peek().map(|Reverse((wake, _, _))| *wake);
+            // Every node ready at this time has run: the timeouts of this time come now.
+            if self.time_out() {
+                continue;
+            }
+            let sleeper = self.sleepers.peek().map(|Reverse((wake, _, _))| *wake);
+            let wake = [sleeper, self.next_timeout()].into_iter().flatten().min();
             let next_setting = self.panel.get(self.next_setting).map(|applied| applied.setting.at);
             if let Some(seen) = seen {
                 let until = [wake, next_setting, self.settings.timeout].into_iter().flatten().min();
-                if until.is_none() && self.blocked == 0 {
+                if until.is_none() && self.blocked == 0 && self.channel_waits == 0 {
                     return Err(self.waits_for_nothing());
                 }
                 self.wait(seen, until);
                 continue;
             }
-            let Some(wake) = wake else {
-                return Err(self.waits_for_nothing());
+            // A setting still to come can change what the loops read: no deadlock before it (spec 8.3).
+            let Some(wake) = wake.or(next_setting) else {
+                return Err(if self.channel_waits > 0 { self.deadlock() } else { self.waits_for_nothing() });
             };
             let next = [Some(wake), next_setting, self.settings.timeout].into_iter().flatten().min().unwrap_or(wake);
             self.now = self.now.max(next);
@@ -793,6 +849,7 @@ impl<'p, 'o> Machine<'p, 'o> {
                     self.finish(task.instance, task.node, vec![Value::NONE], false)
                 }
                 Some(State::Locking(_)) => self.take_locks(task),
+                Some(State::Channel(_)) => self.channel_resume(task),
                 Some(_) => self.step_native(task),
                 None => Ok(()),
             },
@@ -832,6 +889,8 @@ impl<'p, 'o> Machine<'p, 'o> {
             return;
         }
         let loops = self.loops_going();
+        // The report of an abort names each wait (spec 8.3).
+        self.waits = self.waits_now();
         self.ending = Some(Ending::Aborted(AbortAt { by, at: self.now, loops }));
     }
 
@@ -865,8 +924,10 @@ impl<'p, 'o> Machine<'p, 'o> {
     /// resource the run opened is released by its library.
     fn wind_down(&mut self) {
         self.stopping = true;
-        // The waits for a lock end at once, and the table goes with the run (spec 8.2).
+        // The waits for a lock end at once, and the table goes with the run (spec 8.2); so do the waits on a queue or a
+        // notifier, and their timeouts.
         self.locks.clear();
+        self.timeouts.clear();
         let deadline = self.now.saturating_add(self.settings.grace.max(0)).min(CLOCK_END);
         let natives: Vec<Ticket> = self.ready.drain().into_iter().filter(|ticket| self.is_native(ticket.what)).collect();
         for ticket in natives {
@@ -927,9 +988,7 @@ impl<'p, 'o> Machine<'p, 'o> {
             if let Some(slot) = self.natives.get_mut(call.library) {
                 let _ = catch_unwind(AssertUnwindSafe(|| slot.run.cancel(call.call)));
             }
-            for value in &call.inputs {
-                self.memory.release(value);
-            }
+            self.release_native(&call);
             for handle in handles_in(&call.inputs) {
                 if let Some(index) = self.opened_index.get(&handle).copied()
                     && let Some(opened) = self.opened.get_mut(index)
@@ -1026,6 +1085,12 @@ impl<'p, 'o> Machine<'p, 'o> {
             panel.push(Applied { setting: PanelSetting { element, value, at: self.now, by: SetBy::RunSetElement }, applied: false });
         }
         self.with_store(PanelStore::close);
+        self.release_open();
+        let queues_made = u64::try_from(self.queues.len()).unwrap_or(u64::MAX);
+        let open_queues = self.open_queues();
+        self.release_channels();
+        let waits = std::mem::take(&mut self.waits);
+        let events = std::mem::take(&mut self.dropped_at);
         RunEnd {
             status,
             outputs,
@@ -1037,8 +1102,77 @@ impl<'p, 'o> Machine<'p, 'o> {
             logs,
             console,
             panel,
+            queues_made,
+            open_queues,
+            waits,
+            events,
             nodes: self.nodes_run,
             held: self.memory.held(),
+        }
+    }
+
+    /// Gives back the memory still held by instances, frames and tasks left open when a run stops on a fault or an abort.
+    fn release_open(&mut self) {
+        for instance in std::mem::take(&mut self.instances).into_iter().flatten() {
+            self.release_instance(&instance);
+        }
+        for id in 0..self.frames.len() {
+            self.end_frame(id);
+        }
+        for task in std::mem::take(&mut self.tasks).into_iter().flatten() {
+            match task.state {
+                State::Native(call) => self.release_native(&call),
+                State::Loop(state) => {
+                    self.release_values(&state.passed);
+                    self.release_gathered(&state.gathered);
+                }
+                State::For(state) => {
+                    self.release_for_held(&state);
+                    self.release_gathered(&state.gathered);
+                }
+                State::Channel(wait) => self.release_wait(&wait),
+                State::Call { .. } | State::Arm | State::Wait | State::Locking(_) => {}
+            }
+        }
+    }
+
+    fn release_instance(&mut self, found: &Instance<'_>) {
+        for value in found.slots.iter().skip(found.free).flatten() {
+            self.memory.release(value);
+        }
+        self.memory.refund(found.cost);
+    }
+
+    fn release_native(&mut self, call: &NativeCall<'_>) {
+        self.release_values(&call.inputs);
+    }
+
+    pub(super) fn release_values(&mut self, values: &[Value]) {
+        for value in values {
+            self.memory.release(value);
+        }
+    }
+
+    pub(super) fn release_for_held(&mut self, state: &ForState<'_>) {
+        for clause in &state.clauses {
+            if let Clause::Each(array) = clause {
+                self.memory.release(array);
+            }
+        }
+        self.release_values(&state.passed);
+    }
+
+    pub(super) fn release_gathered(&mut self, gathered: &[Gathered]) {
+        for entry in gathered {
+            match entry {
+                Gathered::Each(values) => {
+                    for value in values.iter().flatten() {
+                        self.memory.release(value);
+                    }
+                }
+                Gathered::Last { kept: Some((_, value)), .. } => self.memory.release(value),
+                Gathered::Last { kept: None, .. } => {}
+            }
         }
     }
 
@@ -1195,7 +1329,6 @@ impl<'p, 'o> Machine<'p, 'o> {
 
     /// Reads one input of a node: the last read of a wire takes its value, so that a body can change it in place (D-11).
     pub(super) fn take(&mut self, instance: InstanceId, used: &labcraft_ir::Use) -> Result<Value, Fault> {
-        use labcraft_ir::Source;
         let raw = match &used.source {
             Source::Const(id) => constant(self.env(), *id)?,
             Source::Array(items) => {
@@ -1231,6 +1364,7 @@ impl<'p, 'o> Machine<'p, 'o> {
 
     /// A node ended: its outputs are counted and kept for their reads, and the nodes that waited for it count down.
     pub(super) fn finish(&mut self, instance: InstanceId, node: u32, outputs: Vec<Value>, skipped: bool) -> Result<(), Halt> {
+        let sent = self.sent.take();
         if self.stopping {
             return Ok(());
         }
@@ -1262,6 +1396,26 @@ impl<'p, 'o> Machine<'p, 'o> {
             return Err(self.halt(instance, node, Fault::new(FaultCode::Made, message)));
         }
         self.observer.ran(self.now, frame_number, the_node, &iter, Outputs { values: &outputs, skipped }, &Described(&self.natives));
+        if let Some(notifier) = sent {
+            let from = self.observer.last();
+            self.sent_from(notifier, from);
+        }
+        // A node of the body of a call, not of a structure inside it, whose function shows outputs.
+        if let Some(frame) = self.instance(instance).map(|found| found.frame)
+            && let Some(function) = self.frame(frame).map(|found| found.function)
+            && self.indicators.get(function.0 as usize).is_some_and(|shown| !shown.is_empty())
+            && self
+                .program
+                .functions
+                .get(function.0 as usize)
+                .is_some_and(|declared| matches!(&declared.body, labcraft_ir::Body::Region(body) if std::ptr::eq(body, region)))
+            && let Err(fault) = self.outputs_of_node(frame, function, region, node, &outputs)
+        {
+            for value in &outputs {
+                self.memory.release(value);
+            }
+            return Err(self.halt(instance, node, fault));
+        }
         let start = plan.outputs(node).unwrap_or(0);
         for (index, value) in outputs.into_iter().enumerate() {
             let slot = start + index;
@@ -1305,10 +1459,7 @@ impl<'p, 'o> Machine<'p, 'o> {
             results.push(self.take(instance, used)?);
         }
         let found = self.instances.get_mut(instance).and_then(Option::take).ok_or_else(|| Fault::bug("a region that ends twice"))?;
-        for value in found.slots.iter().skip(found.free).flatten() {
-            self.memory.release(value);
-        }
-        self.memory.refund(found.cost);
+        self.release_instance(&found);
         self.free_instances.push(instance);
         Ok((results, found.parent))
     }
@@ -1344,11 +1495,16 @@ impl<'p, 'o> Machine<'p, 'o> {
         Some(task)
     }
 
+    /// The time on the clock of the run that a wait of `ns` from now ends at: past its end, `LC8007`.
+    pub(super) fn wake_at(&self, ns: i64) -> Result<i64, Fault> {
+        self.now.checked_add(ns.max(0)).filter(|wake| *wake <= CLOCK_END).ok_or_else(|| {
+            Fault::new(FaultCode::Clock, format!("a wait of {} s would take the clock of the run past its end, 2^62 ns", ns as f64 / 1e9))
+        })
+    }
+
     /// A node sleeps for `ns` on the clock of the run: past its end, `LC8007`.
     pub(super) fn sleep(&mut self, task: TaskId, ns: i64) -> Result<(), Fault> {
-        let wake = self.now.checked_add(ns.max(0)).filter(|wake| *wake <= CLOCK_END).ok_or_else(|| {
-            Fault::new(FaultCode::Clock, format!("a wait of {} s would take the clock of the run past its end, 2^62 ns", ns as f64 / 1e9))
-        })?;
+        let wake = self.wake_at(ns)?;
         if wake == self.now {
             // Ready again at this time: it takes its place among the ready nodes (spec 8), rather than after all of them.
             if let Some(pos) = self.task(task).map(|task| Rc::clone(&task.pos)) {
@@ -1639,25 +1795,46 @@ impl<'p, 'o> Machine<'p, 'o> {
             return Err(memory_fault("a call", NODE_COST));
         }
         let mut panel = Vec::with_capacity(declared.elements.len());
-        for element in &declared.elements {
-            let value = match (element.port, element.default) {
-                // That of a caller, which holds its value.
-                _ if element.passed.is_some_and(|place| (place as usize) < passed.len()) => None,
-                (Some(labcraft_ir::PortOf::Input(index)), _) => inputs.get(index as usize).cloned(),
-                (_, Some(default)) => Some(constant(self.env(), default)?),
-                _ => None,
-            };
-            if let Some(value) = &value
-                && !self.memory.hold(value)
-            {
-                return Err(memory_fault("the panel of a call", crate::value::logical_size(value)));
+        let filled: Result<(), Fault> = (|| {
+            for element in &declared.elements {
+                let value = match (element.port, element.default) {
+                    // That of a caller, which holds its value.
+                    _ if element.passed.is_some_and(|place| (place as usize) < passed.len()) => None,
+                    (Some(labcraft_ir::PortOf::Input(index)), _) => inputs.get(index as usize).cloned(),
+                    (_, Some(default)) => Some(constant(self.env(), default)?),
+                    _ => None,
+                };
+                if let Some(value) = &value
+                    && !self.memory.hold(value)
+                {
+                    return Err(memory_fault("the panel of a call", crate::value::logical_size(value)));
+                }
+                panel.push(value);
             }
-            panel.push(value);
+            Ok(())
+        })();
+        if let Err(fault) = filled {
+            for held in panel.iter().flatten() {
+                self.memory.release(held);
+            }
+            self.memory.refund(NODE_COST);
+            return Err(fault);
         }
-        let frame =
-            Frame { function, number: self.next_frame, depth, panel, passed, down: Vec::new(), parent, site, callers: None, locks: Vec::new() };
+        let frame = Frame {
+            function,
+            number: self.next_frame,
+            depth,
+            panel,
+            passed,
+            down: Vec::new(),
+            parent,
+            site,
+            callers: None,
+            locks: Vec::new(),
+            seen: HashMap::new(),
+        };
         self.next_frame += 1;
-        Ok(match self.free_frames.pop() {
+        let id = match self.free_frames.pop() {
             Some(id) => {
                 if let Some(slot) = self.frames.get_mut(id) {
                     *slot = Some(frame);
@@ -1668,7 +1845,10 @@ impl<'p, 'o> Machine<'p, 'o> {
                 self.frames.push(Some(frame));
                 self.frames.len() - 1
             }
-        })
+        };
+        // Its `events` keep the events of their sources from now on (spec 6.5).
+        self.listen(id);
+        Ok(id)
     }
 
     pub(super) fn frame(&self, id: FrameId) -> Option<&Frame> {
@@ -1676,6 +1856,7 @@ impl<'p, 'o> Machine<'p, 'o> {
     }
 
     pub(super) fn end_frame(&mut self, id: FrameId) {
+        self.unlisten(id);
         let Some(frame) = self.frames.get_mut(id).and_then(Option::take) else { return };
         for value in frame.panel.iter().flatten() {
             self.memory.release(value);
@@ -1739,12 +1920,12 @@ impl<'p, 'o> Machine<'p, 'o> {
         // The trace names the element where it lives, in the frame of its call (decision of the owner, 2026-12-04).
         let (frame, element) = self.owner(frame, element);
         let press = self.press(frame, element)?;
-        let holds = self.store_holds(frame, element);
-        let now = self.now;
         let Some(Some(found)) = self.frames.get_mut(frame) else { return Err(Fault::bug("a panel of no call")) };
+        if element.0 as usize >= found.panel.len() {
+            return Err(Fault::bug("an element that its panel has not"));
+        }
         let number = found.number;
-        let Some(slot) = found.panel.get_mut(element.0 as usize) else { return Err(Fault::bug("an element that its panel has not")) };
-        let read = match (press, &value) {
+        let read: Option<Value> = match (press, &value) {
             (Some(press), Value::Bool(pressed)) => {
                 let was_down = found.down.contains(&element);
                 let (down, read) = press.on_write(was_down, *pressed);
@@ -1757,20 +1938,41 @@ impl<'p, 'o> Machine<'p, 'o> {
             }
             _ => Some(value.clone()),
         };
+        // What a button reads decides its event (spec 6.5).
+        let pressed = matches!(read, Some(Value::Bool(true)));
         if let Some(read) = read {
-            // Held by the panel of the call, and by the store that whoever watches the run sees.
-            if !self.memory.hold_times(&read, 1 + holds) {
-                return Err(memory_fault("a panel element", crate::value::logical_size(&read)));
-            }
-            let kept = (holds > 0).then(|| read.clone());
-            if let Some(old) = slot.replace(read) {
-                self.memory.release(&old);
-            }
-            if let Some(kept) = kept {
-                self.with_store(|store, gone| store.set(element, kept, now, by, gone));
-            }
+            self.put_element(frame, element, read, by)?;
         }
-        self.observer.set(now, number, element, &value, by, &Described(&self.natives));
+        self.observer.set(self.now, number, element, &value, by, &Described(&self.natives));
+        // A setting from outside is an event of each `events` that names the element; a `ui.set` of the program never is.
+        if !matches!(by, SetBy::Program) {
+            let from = self.observer.last();
+            let read = pressed.then_some(Value::Bool(true));
+            self.heard((frame, element), press, (&value, read.as_ref()), from)?;
+        }
+        Ok(())
+    }
+
+    /// Puts what a read of an element will see in the panel of its call, held by it and by the store that whoever watches the run
+    /// sees.
+    fn put_element(&mut self, frame: FrameId, element: labcraft_ir::ElementId, read: Value, by: SetBy) -> Result<(), Fault> {
+        let has = self.frame(frame).is_some_and(|found| (element.0 as usize) < found.panel.len());
+        if !has {
+            return Err(Fault::bug("an element that its panel has not"));
+        }
+        let holds = self.store_holds(frame, element);
+        if !self.memory.hold_times(&read, 1 + holds) {
+            return Err(memory_fault("a panel element", crate::value::logical_size(&read)));
+        }
+        let kept = (holds > 0).then(|| read.clone());
+        let slot = self.frames.get_mut(frame).and_then(Option::as_mut).and_then(|found| found.panel.get_mut(element.0 as usize));
+        if let Some(old) = slot.and_then(|slot| slot.replace(read)) {
+            self.memory.release(&old);
+        }
+        if let Some(kept) = kept {
+            let now = self.now;
+            self.with_store(|store, gone| store.set(element, kept, now, by, gone));
+        }
         Ok(())
     }
 
@@ -1826,6 +2028,53 @@ impl<'p, 'o> Machine<'p, 'o> {
         }
         self.with_store(|store, gone| store.start(number, elements, gone));
         Ok(())
+    }
+
+    /// The outputs of a call that are an input or a constant, shown on their indicators as the call starts (spec 10).
+    pub(super) fn outputs_at_start(&mut self, frame: FrameId, function: FunctionId, region: &Region, inputs: &[Value]) -> Result<(), Fault> {
+        let Some(indicators) = self.indicators.get_mut(function.0 as usize).map(std::mem::take) else { return Ok(()) };
+        let shown = indicators.iter().try_for_each(|&(index, element)| {
+            let Some(used) = region.results.get(index) else { return Ok(()) };
+            let raw = match &used.source {
+                Source::Arg(input) => inputs.get(*input as usize).cloned(),
+                Source::Const(id) => Some(constant(self.env(), *id)?),
+                _ => None,
+            };
+            match raw {
+                Some(raw) => self.show_output(frame, element, read(&raw, used)?),
+                None => Ok(()),
+            }
+        });
+        if let Some(slot) = self.indicators.get_mut(function.0 as usize) {
+            *slot = indicators;
+        }
+        shown
+    }
+
+    /// The outputs of a call that the node `node` of its body gives, shown on their indicators as it ends (spec 10).
+    fn outputs_of_node(&mut self, frame: FrameId, function: FunctionId, region: &Region, node: u32, outputs: &[Value]) -> Result<(), Fault> {
+        let Some(indicators) = self.indicators.get_mut(function.0 as usize).map(std::mem::take) else { return Ok(()) };
+        let shown = indicators.iter().try_for_each(|&(index, element)| {
+            if let Some(used) = region.results.get(index)
+                && let Source::Out { node: from, output } = used.source
+                && from == node
+                && let Some(raw) = outputs.get(output as usize)
+            {
+                self.show_output(frame, element, read(raw, used)?)?;
+            }
+            Ok(())
+        });
+        if let Some(slot) = self.indicators.get_mut(function.0 as usize) {
+            *slot = indicators;
+        }
+        shown
+    }
+
+    /// Shows an output of a call on its indicator when it is produced (spec 10), as a write of the program: in the panel of the
+    /// call, which a read sees, and, for the top-level call, in the store, set by `program`. Neither the trace nor the report holds
+    /// it, since the outputs are there already (decisions of the owner, 2026-12-05, #557).
+    fn show_output(&mut self, frame: FrameId, element: labcraft_ir::ElementId, value: Value) -> Result<(), Fault> {
+        self.put_element(frame, element, value, SetBy::Program)
     }
 
     /// Where a node is, as an error names it (commands.md 5).
@@ -1942,6 +2191,19 @@ fn handles_in(values: &[Value]) -> Vec<Handle> {
             Value::Struct(fields) => pending.extend(fields.iter()),
             Value::Variant(variant) => pending.extend(variant.values.iter()),
             _ => {}
+        }
+    }
+    found
+}
+
+/// The outputs of a function that an indicator shows, by their index, and that element (spec 10).
+fn indicators_of(function: &labcraft_ir::Function) -> Vec<(usize, labcraft_ir::ElementId)> {
+    let mut found = Vec::new();
+    for (place, element) in function.elements.iter().enumerate() {
+        if let Some(PortOf::Output(output)) = element.port
+            && let Ok(place) = u32::try_from(place)
+        {
+            found.push((output as usize, labcraft_ir::ElementId(place)));
         }
     }
     found

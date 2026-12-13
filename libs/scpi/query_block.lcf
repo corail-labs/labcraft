@@ -108,3 +108,15 @@ fn query_block(
     data = result
     err = e18
 }
+
+terminals {
+    left 3
+    left 2 command
+    right 2 data
+}
+
+icon 48 32 {
+    text "#" at (12, 23.2) size 20
+    path "M34 14m-7 0a7 7 0 1 0 14 0a7 7 0 1 0 -14 0" width 2
+    path "M45 25l-6 -6" width 2
+}

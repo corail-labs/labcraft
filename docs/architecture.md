@@ -1,14 +1,14 @@
 # Architecture
 
-*Last updated: 2026-12-03. Status: implemented for M0a (sections 1 to 9), M0b (section 10) and M0v
+*Last updated: 2026-12-07. Status: implemented for M0a (sections 1 to 9), M0b (section 10) and M0v
 (section 11); M0 is tagged `v0.3.0-m0`. Section 12, M1, is implemented for 0.4.0 (tag `v0.4.0`). The real I/O of
-0.5.0 (tag `v0.5.0`) is described in [io.md](io.md) and the pages of its libraries. Section 13, the panel of 0.6.0, is
-written before its code.*
+0.5.0 (tag `v0.5.0`) is described in [io.md](io.md) and the pages of its libraries. Section 13, the panel, is
+implemented for 0.6.0 (tag `v0.6.0`). Section 14, the loops of 0.7.0, is written before its code.*
 
 How the Rust code is arranged. Sections 1 to 9: M0a, the crates `types`, `graph`, `format` and `check`, the app
 `labcraft-cli`, and `xtask`. Section 10: M0b, the crates `ir`, `runtime`, `engine` and `mcp`, and the native crate of
 `visa`. Section 11: M0v, the crates `trace`, `diagram` and `editor`, and the viewers. Section 12: M1, an outline. Section 13:
-0.6.0, the panel. It is written for whoever
+0.6.0, the panel. Section 14: 0.7.0, several loops. It is written for whoever
 implements them, person or agent. The contract
 to meet is elsewhere: [spec](language-spec-v0.md), [command line](cli.md),
 [acceptance scenarios 2, 4, 5](acceptance-m0.md), [corpora](../tests/acceptance/README.md). The layers
@@ -205,7 +205,7 @@ pub struct Checked { report: Report, dependencies: Vec<DependencyReport>, counts
                       files: Vec<CheckedFile>, types: TypeTable,
                       libraries: Vec<DeclaredLibrary>,             // what each library declares, by name
                       bodies: Report, for_run: bool,               // for a run (10.1)
-                      block_files: Vec<String> }                   // left out as blocks of `libs/core` (spec A.1)
+                      block_files: Vec<String> }                   // left out as blocks of primitives (spec A.1, A.2)
 pub struct CheckedFile { shown: String, file: File, source_map: SourceMap, resolved: Resolved,
                          library: u32, orders: Option<BodyOrders>, counts: FileCounts }
 pub struct DependencyReport { shown: String, report: Report }      // merged once per `shown`
@@ -344,7 +344,7 @@ character boundary, and these crates hold little numerical code.
 | `test` | The tests of the workspace: through `cargo-nextest` when it is installed, which runs the test binaries side by side (but the tests that `.config/nextest.toml` runs alone), in two runs that both go to the end: every test but the test-group `clock`, then that group, last and alone (section 11.6), the command saying which run failed; then the doctests, which nextest does not run; through `cargo test` otherwise, so that the gate needs no other tool |
 | `layers` | A crate depends only on lower layers, and directly on no UI toolkit below L7, from `cargo metadata` and a table, as in GridCraft. A crate missing from the table is an error |
 | `licences` | No GPL, LGPL or AGPL dependency (D-23), on any platform, tests and tools included; a licence that cannot be read is an error. Refusing is ours: SolidCraft's command of that name lists the licences for a release |
-| `libs` | No crate of `crates/` depends on `libs/` (`libs/embedded`, and the native crates of libraries such as `libs/visa`), nor, from M0b, on a native crate of `examples/` (`examples/results_log`); and no source file of `crates/` embeds a file of `libs/` or `examples/` (`include_str!`, `include_bytes!`), but `crates/check/src/core_blocks.rs`, the files of `libs/core` (from M1): the blocks of the primitives of `core` (spec A.1), which are no library and which every drawing needs, in WASM too |
+| `libs` | No crate of `crates/` depends on `libs/` (`libs/embedded`, and the native crates of libraries such as `libs/visa`), nor, from M0b, on a native crate of `examples/` (`examples/results_log`); and no source file of `crates/` embeds a file of `libs/` or `examples/` (`include_str!`, `include_bytes!`), but `crates/check/src/primitive_blocks.rs`, the files of `libs/core` (from M1), `libs/string` and `libs/errors` (from 0.6.0), `libs/queue` and `libs/notifier` (from 0.7.0): the blocks of the primitives (spec A.1, A.2, A.5), which are no library and which every drawing needs, in WASM too |
 | `codes` | `Code` equals the tables of cli.md, section 5; from M0b, the codes of each native library equal the table of its document (section 10.6) |
 | `commands` | From M0b: the registry of `engine` equals the tables of commands.md, section 6, and no two ids give one MCP tool name (section 10.8) |
 | `bounds` | `fmt` of each file of scenario 4, and `check` of a folder that holds only that file, take at most 2 s and 512 MB, the library of 100,000 files at most 60 s: the corpora, and files built to cost the most just under the limit of size (section 8); `run.start` of programs built to cost the most up to a default limit of the run, 2 s and 512 MB, 4 s when the trace reaches its bound, `--max-memory` and 30 % when the run fills its memory (10.11). In release, each case in a process of its own; the memory on Linux only |
@@ -357,7 +357,7 @@ character boundary, and these crates hold little numerical code.
 | `clean-room` | No LabVIEW file (D-23): no file that git tracks, or would add (untracked and not ignored), ends with an extension of `.ignore`, in any case. In `lint`, so the job `lint` refuses such a pull request even when it changes only prose; the hook of `.claude/hooks/` protects Claude Code alone. A test keeps its list, `.ignore` and the hook's in step |
 | `packaging` | Every `.xml` and `.wxs` file of `packaging/` that git tracks or would add is well-formed XML, read with `roxmltree` (MIT or Apache-2.0), so that the WiX source of the MSI and the configurations of SignPath are read before a run of `release`; no such file is an error. Its scripts of PowerShell are parsed by the job `lint`, since Rust has no parser of PowerShell (section 8) |
 | `hooks` | The Python tests of the hooks of the agents (`.claude/hooks/`), with the standard library only: the interpreter is `python`, then `python3`, and a missing interpreter is an error that says so. Prints `ok` or `FAIL` and the output of a failure. Not part of `ci`, which needs no Python: the job `lint` of the workflow `checks` runs it. The code blocks of the spec and of `skills/`, and the programs of `examples/`, `libs/` and `docs/rfc/`, are checked by tests of `ci` (`doc_blocks.rs` of `format`, `check.rs`, `fmt.rs` and `corpora.rs` of `labcraft-cli`) |
-| `figures` | Not a check: the size of each function of `examples/`, the zoom at which it fits in the canvas of the window, and the figure of stability (section 11.6), in Markdown on standard output, which the workflow `checks` adds to its summary. Not part of `ci`. With `--against FILE`, it fails when a figure of stability is worse than in `FILE`, which the job `checks` gives as `tests/figures/m1-straight.md`, the figures after the wires between neighbours were straightened (#279), which replaced those after a shift of the whole drawing stopped counting as a move (`m1-shift.md`, #266), themselves after those after the blocks of `core` (`m1-core-blocks.md`), themselves after the primitives of 24 (`m1-primitives.md`) and the tag `v0.3.0-m0` (scenario 5 of M1, point 2) |
+| `figures` | Not a check: the size of each function of `examples/`, the zoom at which it fits in the canvas of the window, and the figure of stability (section 11.6), in Markdown on standard output, which the workflow `checks` adds to its summary. Not part of `ci`. With `--against FILE`, it fails when a figure of stability is worse than in `FILE`, which the job `checks` gives as `tests/figures/m1-blocks-535.md`, the figures after the blocks of `visa`, `scpi`, `string` and `errors` (#535), which replaced those after the wires between neighbours were straightened (`m1-straight.md`, #279), themselves after those after a shift of the whole drawing stopped counting as a move (`m1-shift.md`, #266), themselves after those after the blocks of `core` (`m1-core-blocks.md`), themselves after the primitives of 24 (`m1-primitives.md`) and the tag `v0.3.0-m0` (scenario 5 of M1, point 2) |
 | `unicode` | Not a check: writes the tables of `types::text` and the test file of UAX #29 from the Unicode Character Database of spec 14.1, downloaded once into `target/` with `curl` and refused when a SHA-256 is not the one it pins (section 11.1). Not part of `ci`, which needs no network |
 | `fuzz-licences` | The same as `licences`, for `fuzz/`, which is outside the workspace, and refuses a stale `fuzz/Cargo.lock`. Not part of `ci`: the job `fuzz` runs it (section 8) |
 | `pr-body` | `pr-body FILE`: the description of a pull request in `FILE` holds every box of the checklist of `.github/pull_request_template.md`, read from the template, and ticks the two of the clean room, those that start `D-23:` and `No GPL` (`[x]` or `[X]`); the others may stay empty. A box of the description stands for one of the template when its text starts with what the box of the template states, its text without its final period nor a parenthesis that ends it (advice, such as the one that names `cargo xtask setup`), or its whole text for the two of the clean room, every run of spaces and line breaks as one space, so that a note may follow it. A box in an HTML comment or a fenced code block, which GitHub does not show, does not count. Not part of `ci`, which has no description: the workflow `pr-body` runs it (section 8) |
@@ -417,7 +417,8 @@ product builds and ships on stable, and a separate CI job fuzzes on Linux with a
 the workflow `fuzz`, next to `checks`, which knows nothing of it and stays the only check GitHub requires on
 `main`; a red `fuzz` still stops the merge unless the owner decides otherwise for that pull request. It builds
 the targets once, then runs them side by side, one per CPU of the runner. Like the jobs of `checks`, it keeps a
-cache of its own, which only `main` saves.
+cache of its own, which only `main` saves. Its job `long`, started by hand, runs the long fuzzing of one target before a
+tag, spread over the CPUs of the runner (`fuzz/README.md`).
 `fuzz/README.md` says how to run a target and what becomes of a crash.
 
 The workflow `checks` runs the parts of `cargo xtask ci` side by side, one job each: `lint` (`actionlint` on every
@@ -664,7 +665,8 @@ strings, structs and variants are behind an `Arc`, and a change works on a copy 
   fields, then its conversion, by the steps that `ir` evaluates constants with: `ir::apply_scale`, `ir::nanoseconds`), and
   `runtime::Writer` its text (spec 5.4), with the number writers of `trace`, so that a report and `string.format` agree.
   The default of a `timestamp` is the origin of the clock, and that of a function type a reference that fails when called
-  (spec 7.2, Q-21); a default that Q-21 has not settled (`queue<T>`, `ref<T>`, M2) has no value.
+  (spec 7.2, Q-21); from 0.7.0 that of a `queue<T>` or a `notifier<T>` is an invalid `Handle` (spec 7.2), and `ref<T>`,
+  which Q-21 has not settled, has no value.
 
 ### 10.4 The scheduler
 
@@ -744,7 +746,8 @@ strings, structs and variants are behind an `Arc`, and a change works on a copy 
   and the settings of `run.set_element`; the clock of a deterministic run is the runtime's own. The runtime never calls
   `Instant::now` itself, which `clippy.toml` refuses and which traps in WASM. So the scheduler in real time is tested
   without the real clock: a `Control` of the tests jumps to the time each wait waits for (`crates/runtime`, and scenario 3,
-  point 2 in `tests/harness`), and only the corpus of runs waits on the real one (10.11).
+  point 2 in `tests/harness`), and only the corpus of runs (10.11) and the run in real time of the test of replay (14.5)
+  wait on the real one.
 
 ### 10.5 The interpreter and the primitives
 
@@ -1602,7 +1605,7 @@ shown, at three zooms, in `tests/harness`); 60 frames/s is measured by hand befo
   CPU time of a frame is under 5 ms at the 95th percentile while the viewport pans, about 11 ms while the zoom moves,
   and 19 ms at the longest. The galleys of the texts are kept with the meshes, laid out
   again at the end of a zoom, so that a text is never shown scaled for long, and dropped when the atlas of the fonts
-  is reset. An icon is tessellated with its group, cut to its square when painted: a text of an icon at twice its grid
+  is reset. An icon is tessellated with its group, cut to its grid when painted: a text of an icon at twice the larger side of its grid
   at most, a path at `check::MAX_PATH_SEGMENTS` segments *(proposed)*, a filled path closed for its fill and cut into
   triangles one ear at a time, as the SVG fills it, up to 512 points. The tabs are culled as the groups are.
 - **The glide** (2.1): when a new drawing comes, each node goes from its old place to its new one in about 150 ms,
@@ -1670,8 +1673,9 @@ leaves out every path under a hidden name below what it watches, which a walk ne
 - **Fonts.** `craft-ui`'s `UiFonts` installs them: Hack first in the family of the notation, Inter Regular for
   the panels, which the developer can change (notation 2.3), then the faces of `craft-fonts` when the build embeds
   them, the fonts of the system and the emoji. egui and eframe are built without `default_fonts`; behind those faces,
-  `craft-ui` embeds egui's default faces (Hack, Ubuntu Light, egui-icons) and its subset of Inter, deflated, which the
-  build script of its crate `craft-ui-contract` makes from `epaint_default_fonts`. `cargo xtask layers` checks both in
+  `craft-ui` embeds egui's default faces (Hack, Ubuntu Light, egui-icons) and its subset of Inter, as they are on the
+  desktop and deflated in the web page, which the build script of its crate `craft-ui-contract` makes from
+  `epaint_default_fonts`. `cargo xtask layers` checks both in
   the graph: no `default_fonts` feature, and no crate but that build script reading `epaint_default_fonts`. Hack (MIT
   and the Bitstream Vera licence) and Inter (OFL-1.1) are in `assets/fonts/` with their licences, and every face that
   a build embeds, those of `craft-fonts`, the emoji face and those of `craft-ui` included, has its line in
@@ -1785,7 +1789,7 @@ of the files, from the same code, which a test compares on `examples/`.
 | Every function of the repository painted on the canvas without a window: both themes, unfolded and in tabs, each arm shown, at the three zooms of notation 7; no colour of an unknown token. The tabs, the glide, the zoom, the font installed by the canvas, the grid | `tests/harness`, `editor` tests | 6.1 |
 | The seven families of M0a through `diagram`, native and WASM, and Traces through the reader | `tests/harness`, `apps/labcraft-cli/tests` | 4 |
 | Maximum nesting through `diagram`: 256 levels on the stack of a worker, as for `format` (section 4) | `tests/harness` | 4 |
-| Placing and routing within 2 s and 512 MB, 1,000 nodes within 1 s, reading a trace within 5 s and 512 MB, and `diagram --trace` as a whole within 7 s and 1 GB *(proposed)*, on the corpora and on cases built to cost the most (wires over many columns, deep chains of structures, values kept just under 384 MiB): `cargo xtask bounds` | `tests/harness/tests/bounds.rs` | 4, 6.4 |
+| Placing and routing within 2 s and 512 MB, 1,000 nodes within 1 s, the median frame of the preview of a drag just under its budget within 4 ms (12.4), reading a trace within 5 s and 512 MB, and `diagram --trace` as a whole within 7 s and 1 GB *(proposed)*, on the corpora and on cases built to cost the most (wires over many columns, deep chains of structures, values kept just under 384 MiB): `cargo xtask bounds` | `tests/harness/tests/bounds.rs` | 4, 6.4 |
 | File change to new drawing within 200 ms, through the session and the watcher, without a window; such a test of the clock goes in `timing.rs`, which runs alone (`.config/nextest.toml`) | `apps/labcraft/tests/timing.rs` | 6.3 |
 | The test-group `clock` of `.config/nextest.toml`: `timing.rs` and every test of `apps/` that bounds a duration from above against a budget, one at a time, which `cargo xtask test` runs last, alone, after every other test. `threads-required` keeps the other tests out, not the windows, servers and processes they leave closing, which take the processor while the clock is read (#420). A test that only bounds a duration from below, or a wait far above what it waits for, which only turns a hang into a failure, stays out; no test is retried. Each file of the group checks that its filter still names its tests | `apps/labcraft/tests/timing.rs`, `elsewhere.rs`, `agents.rs`, `session.rs` | — |
 | The web viewer: the messages of the page and the worker, the session of the worker on every bundled function, a drawing that traps (the first function's included) and a folder that traps twice, the walk of a folder at its limits, the zip of `Download` read back by another reader, natively and in WASM; the page in headless Chrome, which draws, traps its worker and draws again, then plays scenario 8 of M1 | `apps/labcraft-web`, `cargo xtask web-smoke` | 6.5 |
@@ -1905,10 +1909,14 @@ fuzzing looks for (12.10).
   the previous drawing.
 - **The preview of a drag.** While nodes are dragged, nothing is written: the canvas moves their shapes and asks
   `diagram` for the wires that touch them, `diagram::preview(&Drawing, &[Node], by) -> Preview`, which routes those
-  wires alone, around the drawing as it is, within a budget of 4 ms *(proposed)*; the others do not move. At the drop
-  the command writes the file, and the new drawing replaces the preview without a glide of the moved nodes. The new
-  drawing of a function of 1,000 nodes comes within 300 ms *(proposed)*, off the thread of the window; the canvas keeps
-  the preview until it comes, so no frame waits for it.
+  wires alone with the router, around the drawing as it is, as the drawing after the drop routes them, within a budget
+  of 4 ms *(proposed)*; over that budget, on a large function, they go on a square route through the middle. The others
+  do not move. At the drop the command writes the file, and the new drawing replaces the preview without a glide of the
+  moved nodes: the wires of the nodes dragged keep the route of the preview, unless what is placed automatically moves
+  (a node, a terminal of a frame) or a frame grows across; the other wires are to move only when their nodes move, which
+  the router does not always keep, and a figure of `cargo xtask figures` counts those that change, as the figures of
+  stability count the nodes that move (#363). The new drawing of a function of 1,000 nodes comes within 300 ms *(proposed)*, off the
+  thread of the window; the canvas keeps the preview until it comes, so no frame waits for it.
 - **What a drag recomputes decides the cuts** of the three long functions of `diagram`: `drawing` becomes "the graph and the
   sizes", "the placement" and "the routes and the shapes", each a function of its own that `preview` calls in part;
   `layout_body` and `plan` are cut along the same lines.
@@ -1930,6 +1938,26 @@ fuzzing looks for (12.10).
   above the block of its structure (`Sized::over`, `Placed::over`), which the placement of the body around does not
   count, so that the structure keeps its place and the frame around grows upward instead. The scenario 5 test holds
   it, moving each node down and up.
+- **As #363 writes them.** The routes of a body are made from what its placement leaves (`Routing`, by body in
+  `Drawing::routing`, which the web viewer gets too, empty for a body past the budget below): where each node stands and
+  what it reaches across, up and down; where each wire leaves and reaches its terminals, at a node from the corner of
+  that node, at a terminal on the right of the frame from its width; the waypoints of the file, the axis and the frame.
+  `layout_body` routes it, and the preview routes it again with the nodes dragged moved, through the same function
+  (`Routing::routes_where_they_stand`): the columns of the routes where the nodes stand, as in a body where the file
+  places a node, which the body is once one is dropped. The wires of a value are drawn by the same two functions in both
+  (`net_shapes`, `to_frame_terminals`), so when the drop moves nothing else, the preview and the new drawing route the
+  same input and draw the same routes. The preview keeps the frame as it is drawn. The budget of 4 ms is a number of
+  nodes, wires and waypoints of the bodies that one preview routes again, `PREVIEW_WORK`, 400 *(proposed)*: in release,
+  routing again a chain of 100 nodes where each adds the two before it (300 nodes and wires) took 2 ms, one of 200 about
+  4 ms. `cargo xtask bounds` times it just under the budget (#708), on that kind of chain alone: the chain of
+  `frames_case` cut to 132 nodes, which counts 395, dragged 60 frames, one node or 20 together; the median of its frames
+  stays within 4 ms. On a Windows laptop with a Core i7-8550U, in release, that median is 1.3 to 1.8 ms, and its slowest
+  frames 2.4 to 4.6 ms. The drawing reads no clock, which WASM lacks, and a count gives the same preview everywhere.
+  Past it the preview keeps the square route of step 2b, as the drag of 100 nodes of the function of 1,000 that
+  `cargo xtask frames` times does; a move by nothing routes nothing again. The tests of `diagram` hold the preview to
+  the drawing after the drop (`tests/preview.rs`); the figure of the drop drags each node of each example 16 units
+  across and 40 down, and counts, among the drags that put the node where it was dropped and after which nothing else
+  moved, those that the drop draws as the preview did, and the other wires whose route changed.
 - **As step 3a writes them.** The drawing lists its terminals as ports (`Drawing::ports`, `Port`), not in the SVG:
   where a wire meets each, the node or the frame it belongs to, its body, whether it takes a wire, its name as
   `wire.connect` names it (commands.md 9.2: `sq.b`, `msg.parts.2`, `n.after`, `output y` for an end, a value or
@@ -2085,9 +2113,10 @@ pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gestur
   A test holds every name of the drawings of `examples/` to `view.select` (`apps/labcraft-cli/tests/engine.rs`).
   `show_in_style` is `begin` (the viewport, the glide, what the viewport shows and the pointer is over), `input` and
   `paint`; `describe` gives the tree of AccessKit, the canvas a list box and each node and terminal of the frame an
-  option, selected or not. The box of a shape is `diagram::extent`; a node is hit on its box, a structure on its header
-  and its edges, 6 units wide inside its box (`select::EDGE_GRAB`; the rest of its frames is canvas, `BodyDrawn::header`
-  saying how high its header is), a wire within 4 units of its route.
+  option, selected or not, in the units of the drawing under a container that carries the viewport as its transform: a
+  pan or a zoom changes that container alone (#651). The box of a shape is `diagram::extent`; a node is hit on its box,
+  a structure on its header and its edges, 6 units wide inside its box (`select::EDGE_GRAB`; the rest of its frames is
+  canvas, `BodyDrawn::header` saying how high its header is), a wire within 4 units of its route.
 - **As step 2b writes them.** `Intent::Move { nodes, by }` and `Intent::Arrange(Selection)`, and `Gesture::Move`. A move
   under way is the canvas's own state (`moving.rs`): the nodes dragged, by whole steps of the grid of 8, the first of the move landing on the grid of its
   frame and the others going as far (`Moving::set_by`, notation 2.4): the node held in a drag, the first of the
@@ -2111,7 +2140,7 @@ pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gestur
   `Intent::QuickInsert` (a wire dropped on the empty canvas) and `Intent::Say` (why a drop wrote
   nothing), and `Gesture::Wire`. A wire under way is the canvas's own state (`wiring.rs`): from a port, by a drag, or by
   W on the terminal in focus (`Canvas::start_wire`); the canvas judges each port once at its start
-  (`diagram::wiring`), rings those that take it, snaps within 12 units, and paints it on the square route of a drag, or
+  (`diagram::wiring`), rings those that take it, snaps within 12 units, and paints it on a square route (`diagram::square`), or
   dashed in `mark.invalid` with the reason over one that refuses it. The settings "replace only with Alt" and "accept
   it" come from the host (`Shown`), and Alt is read at the drop: held when the drag starts, it moves a terminal of a
   block (step 6), and the Alt that starts a branch counts at its drop only once let go and pressed again
@@ -2121,12 +2150,18 @@ pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gestur
   back; Tab then goes through the terminals that take the wire, and Enter wires it. Each terminal of a node is an
   element of the tree of AccessKit.
 - **As step 4a writes them.** `Intent::QuickInsert(Quick)`: where the node falls, in units of the frame of the function
-  (none for a node that goes into a wire, placed automatically), where the list opens, and its `Source`: nothing, a
+  (none for a node that quick insertion puts into a wire, placed automatically), where the list opens, and its `Source`: nothing, a
   terminal (a wire dropped on the empty canvas, or Space on the terminal in focus or while a wire is drawn from the
   keyboard), the one node selected (autopatch, its first output) or the wire selected (`into`). `Canvas::quick_insert`
   works it out for Space, which is a key of the host. `Intent::Drop { call, at, into }`: a function dragged from the
-  panel `Palette` (an egui drag and drop, its payload `Dragged`), its ghost on the grid and the wire it would go into
-  shown in `select.stroke`, under the setting "inserting into a wire" (`Shown::into_wire`). `insertion.rs` is the
+  panel `Palette` (an egui drag and drop, its payload `Dragged`), the wire it would go into shown in `select.stroke`,
+  under the setting "inserting into a wire" (`Shown::into_wire`); the node falls where its ghost is, `at` always, with
+  `into` over a wire (`node.add` takes both). Over the notifier of an arm, `into` names it, `h.source.X` as the drawing
+  gives it (`WireOf::arm_sources`), though nothing is shown: the command refuses it, and the status bar says why (#683). The ghost is the block that `functions.block` draws (commands.md 6.1):
+  the IDE asks for it when the drag starts, in the file shown, and puts the reply in `Dragged::block`, a cell that the
+  canvas reads at each frame without waiting for it (12.7), a dashed box until it is there; over a wire, the canvas
+  draws the block that the reply gives for the input that takes the wire, its holes placed by `diagram` as it places a
+  constant, and rings the terminals of the insertion (`editor/src/ghost.rs`). The grid of `Palette` (ide.md 4) paints the same blocks with the same code (`labcraft_editor::paint_call`), 1.25 times their size, in one piece with the grid of the kinds of the panel (`ide/src/grid.rs`): it asks `functions.block` with `names` for the cells it showed at the last frame, a batch at a time, which gives the drawing of each call alone and not what going into a wire changes, keeps each drawing by its call, and asks again after a check, a change of the settings or of the file, the drawing before still shown; a cell is a box of the size of a block of a primitive until its drawing comes. `insertion.rs` is the
   catalog of quick insertion, read from the inputs and outputs that `functions.list` gives as data
   (`labcraft_types::listing`, commands.md 6.1; no signature text is read again): the type of each input and output,
   the type variables and the inputs that take only a literal, the filter of a wire by the rule of fit
@@ -2156,7 +2191,8 @@ pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gestur
   of the project and the notices of the app; `set_zoom(function, zoom)`, the zoom of the canvas of a function with a
   tab, which is no command (step 1b: each window has its canvas). What only
   an app does, the window asks for as `Outward`: a new project, a folder to open, a recent project, an example, a
-  link, a trace anywhere on the disk. The layout is a `Workspace<Pane>` of `craft-behavior`, kept in the settings of the
+  link, a trace anywhere on the disk, a check for a newer version (ide.md 2), which the desktop app makes on a thread
+  of its own and gives back with `Ide::update_found`. The layout is a `Workspace<Pane>` of `craft-behavior`, kept in the settings of the
   user without the tabs of functions, which are the session's (`opened`): the window follows them each frame. The
   start page is a tab of its own, the house of the top bar brings it back, and it gives way to the first function
   opened in its place. The actions that only the window has are named `ide.*` (the command palette, the start page,
@@ -2226,9 +2262,10 @@ pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gestur
   out of an arm is judged on the canvas as the command judges it. `editor/frames.rs` finds the frame under a point
   (`InFrame`), where quick insertion, a drop from the panel `Palette` and a paste put what they make; Duplicate pastes
   into the frame of its nodes. "Surround with ▸" is in the context menu of a node and in the menu `Edit`
-  (`ide.surround_match`, `ide.surround_handle`, `ide.surround_for`, `ide.surround_loop`); quick insertion lists the four
-  structures after the other rows; a `match`, a `handle` and a `for` first open the list of values (`ide/values.rs`),
-  from `Canvas::values_seen`, filtered by the type that the kind takes.
+  (`ide.surround_match`, `ide.surround_handle`, `ide.surround_for`, `ide.surround_loop`, `ide.surround_events`); quick
+  insertion lists the five structures after the other rows; a `match`, a `handle` and a `for` first open the list of
+  values (`ide/values.rs`), from `Canvas::values_seen`, filtered by the type that the kind takes, and an `events` the
+  list of its sources (`editor/sources.rs`, from `Canvas::sources_offered`), which the fields of its arms open too.
   Step 5b: the parts of a structure are `edit/parts.rs`, and a wire out of loops goes through `lift` in `wire.rs`, which
   gives each structure on the way an output: an arm a `yield`, a loop a carry or a `collect` (`through`; a `last` too
   since #211). On the canvas,
@@ -2434,25 +2471,35 @@ goes, without the trace:
 
 `Running` of `ide` follows a run by `run.status` every 0.25 s; beside it, `ide::panel_values` calls `run.panel` once per
 frame while a view `Panel` or the operator window shows the function run, one call at a time from the `seq` of the last
-answer, and keeps the values after the run ends, until the window starts another; the values on the wires still come
+answer, and keeps the values after the run ends, until the window starts another or the session checks the folder again
+after a change of a file (ide.md 3); the values on the wires still come
 from the trace.
 
 ### 13.4 The crate `panel`
 
 As `editor` takes the shapes of `diagram` and gives intents (12.6), `panel` takes a panel and gives intents:
 
-- **In**: the elements of the function as `engine` gives them (`engine::view::panel`), each with its name, kind,
+- **In**: the elements of the function as `engine` gives them (`Drawing::panel` of the drawing that a window shows,
+  from the file as it was checked, with the inputs of the function and their defaults: the picture of a function that
+  never drew and the drawing kept of one that no longer draws hold them too, ide.md 3), each with its name, kind,
   direction, arguments, place and size (written, or the automatic place of `types::panel`), and its value of the run
-  when there is one, and the variants of the enumeration of a `dropdown`; the table of the kinds; the theme.
+  when there is one, otherwise its starting value (the panel lowered alone by `ir::lower_panel`, its values written by
+  `runtime::report::panel_start`), with the text of a `numeric` that has a `format:` as the runtime writes it, which
+  the panel shows and steps as it is, and the variants of the enumeration of a `dropdown`; the table of the kinds; the
+  theme. Whether a function reads its panel live, whose controls are operated only in a run in real time (ide.md 3), is
+  found by `check` (`Resolved::reads_panel_live`).
 - **The display list.** Each widget turns an element and its value into a list of what to draw, in data: rectangles,
   lines, polylines, circles, texts, each with a token of the theme, never an egui call. One painter turns the lists into
   egui shapes. Every widget, the nine of 0.6.0 included, draws that way, which is the interface a widget of a plugin will
   have (M9, outline.md), and which an SVG of the panel can use later. A chart of 100,000 points draws at most four points
   per pixel of its width (the first, the least, the most and the last of the points behind each column, so that the line
   ends on the last value), so its list has the size of the widget, not of the history.
-- **Out**: intents, as those of the canvas: select, move by, resize, drop a kind from the palette, operate a control
-  (a value, a press, a release), which `ide` turns into commands. A gesture in progress (a drag, a value typed and not
-  entered yet, the list of a `dropdown` open) is the only state of its own. The list of a `dropdown` is drawn on a layer
+- **Out**: intents, as those of the canvas: select, move by, resize, drop a kind from the palette, rename in place,
+  operate a control (a value, a press, a release), which `ide` turns into commands, a drop, a move or a resize preceded
+  by a `panel.move` by `[0, 0]` of the free elements in the same batch (spec 11.5). Its state is what is in progress:
+  a gesture (a drag, a run of the keys of a move, a value typed and not entered yet, the list of a `dropdown` open), a
+  move or a resize asked and shown where it lands until `engine` gives the elements back, or `ide` says it was refused,
+  and the field of a name open over its element. The selection is the session's (`view.select` with `elements`). The list of a `dropdown` is drawn on a layer
   of egui above the panel, so that it shows over the elements under it and past the edge of the panel.
 - **Accessibility**: each element allocates its own response, with a stable id from its name and the role of its kind
   (D-03), as the nodes of the canvas do.
@@ -2500,3 +2547,137 @@ Two lanes go side by side, the language (1, 2, 3, then 6a) and the window (4, th
 8. **Before the tag.** `examples/soak/` and its simulation file, the scenarios of [acceptance-0.6.0.md](acceptance-0.6.0.md)
    by hand, a review of the style of the panel, 8 hours of fuzzing of `edit`, the release, whose note says what 0.5.0
    accepted and 0.6.0 refuses (`LC5020`, `LC5022`, spec 10). Needs 1 to 7.
+
+## 14. 0.7.0: several loops
+
+*Written with step 0 of 0.7.0 (2026-12-07), from the decisions of the owner of 2026-12-07. The contract is in the
+[spec](language-spec-v0.md) (6.2 the `until` of a `for`, 6.3 the carry trap, 6.5 `events`, 8 the statement of
+determinism, 8.1 `atomic` and the waits, 8.3 queues, notifiers and deadlocks, 14.5 and A.5), [cli.md](cli.md) (5 and
+6.4, `--replay`), [commands.md](commands.md) (7, 8 and 9.10) and [visual-notation.md](visual-notation.md) (4.1 and 5.3);
+the scenarios are [acceptance-0.7.0.md](acceptance-0.7.0.md). What follows is the arrangement of the code; a signature
+is a sketch until its step is written.*
+
+The rules of 0.6.0 hold, and one more: a wait for another loop is a task asleep in the scheduler, never a thread that
+blocks. The order of spec 8 then stays a fact of the code, as it is for the locks of `atomic` (10.4), and the runtime
+still builds for WASM.
+
+### 14.1 Crates and layers
+
+| Layer | Crate | In 0.7.0 |
+|---|---|---|
+| L0 | `types` | `Ty::Notifier` beside `Ty::Queue`; the family of a channel for `check::places` and `diagram`; the primitives `queue.*` and `notifier.*` and their signatures, generic in `T` |
+| L1, L2 | `graph`, `format` | `Rhs::Events`, its arms (a source, a name bound, a body) and its canonical form; the `until` of a `For`; the contextual word `timeout` |
+| L3 | `check` | The signatures of A.5 and their type argument; the arms of `events` (R-23, `LC4011`) and their types (R-7); `LC4009`, `LC4010`, `LC4107`, `LC4108`; `LC4004` for an `until` of a `for parallel`; a queue and a notifier out of the resources of `LC4102` |
+| L4 | `ir` | `NodeKind::For` with an `until`; `NodeKind::Events`, its sources resolved (an element of the frame, an element parameter, a notifier value) and its regions |
+| L4 | `edit` | `StructureKind::Events` and its head (`surround.rs`), its arms by their source, `structure.add_until`, `node.set_types` |
+| L5 | `runtime` | The waits on a queue, a notifier and an `events` in `Machine` (14.2); the queue of events of each structure; the fault of a deadlock; the `until` of a `for` in `end_for_iteration` |
+| L1 | `trace` | The `arm` of an `events` and `dropped`; the reader keeps the `set` events (#520), which `--replay` reads |
+| L6 | `engine` | `replay` of `run.start`; `queues`, `events` and `waits` of the report; `structure.add_until`, `node.set_types`; the setting `appearance.channel_color` |
+| L7 | `diagram`, `editor` | The wires of a channel; the `events` frame with its tabs and its mark; the `until` of a `for`; the routing of a wire that leaves one loop for another (#461) |
+| L8 | `ide` | The type of `queue.new` and `notifier.new` asked at the drop; "Surround with ▸ `events`"; the `until` gesture |
+
+No new crate. `libs/queue` and `libs/notifier` hold the files of the blocks of the primitives (spec A.5), as
+`libs/string` does; `cargo xtask libs` keeps its boundary.
+
+### 14.2 Waits in the scheduler
+
+The model is the lock of an `atomic` function (10.4, `run/machine/locks.rs`): a task that cannot go on is not ready and
+not asleep, but waiting in a table, and what frees it makes it ready at the time of the run, in the global order.
+
+- **A queue** is an entry of a table of the run, by the number of its handle: its capacity, its values (a ring of
+  `Value`), whether it is closed, and two lists of waiters, the readers and the writers, each in the order they started
+  to wait and in the global order among those of one time (the `Waiter` of the locks, `(Pos, seq)`). `queue.enqueue` on
+  a queue with room, or with a reader waiting, gives the value at once and makes that reader ready; on a full queue the
+  task waits. `queue.close` makes every waiter ready with `queue.closed`, the readers once the values are gone. A
+  primitive that changes another task cannot be an `Outcome` of `Host` alone (`primitives/mod.rs`): these are
+  operations of the `Machine`, as taking a lock is.
+- **A notifier** is an entry of the same kind: its value, a counter of its sends, and the tasks
+  that wait on it. Each `notifier.wait` keeps the count it saw in its frame, by its node, the iteration of a `for parallel`
+  around it and the notifier it saw it on, so that a node in a loop remembers it from one iteration to the next, two
+  calls of one function each have their own, and a wire that brings another notifier starts again from `initial:`. `notifier.send`
+  makes ready every waiter whose count is behind.
+- **An `events`** registers its sources when its frame starts: for each element, the frame that owns it (an element
+  parameter is that of the caller, `Frame.passed`), so that `apply` (`--set`, `run.set_element`, the window) pushes an
+  event onto the queue of each structure that names it, and `ui.set`, which goes through `put_element` with `SetBy::
+  Program`, pushes none. The queue of a structure is bounded (64, spec 6.5); past it the oldest is dropped, counted for
+  the report and written to the trace. A notifier source is not queued: the structure compares its count, as a
+  `notifier.wait` does, and the oldest of what waits, by time then order of arrival, is taken. The run of the structure
+  takes one event, or waits with the timeout of its `timeout` arm as a sleeper.
+- **A timeout** is a sleeper of a heap of its own, which comes after every node ready at its time, so that a value
+  put at that time is there for the call that waited until then (spec 8.3): the task waits in the table and among the
+  timeouts at once; the first of the two that comes takes it out of the other, so that it never runs twice. An entry
+  that a timeout ended stays in its table until such entries are half of it, so that timeouts cost no more than waits.
+- **A deadlock** is found where `waits_for_nothing` finds the locks today (`LC8004`): in deterministic mode, no task
+  ready, no sleeper, no work on the pool and no setting still to come, while tasks wait. When a wait on a queue, a
+  notifier or an `events` is among them, it is the program's: the fault `LC8010`, whose report lists each wait from the
+  tables (`waits`, commands.md 7). Waits on locks alone stay a bug of the runtime (`LC8004`). In real time nothing is a
+  fault; an abort lists the same `waits`.
+- **An abort or a fault** empties the tables with the run, after the waits have ended (spec 8.2), as for the locks.
+- **Memory.** A value in a queue, the value of a notifier and an event kept count in the memory of the run (`LC8005`),
+  as the panel does, so that a producer that never waits on a large queue still reaches the limit as a fault.
+- **Three notes for `ref<T>`** (spec 8.1, after 0.7.0): the tables share one shape, a resource that tasks wait for in
+  order, which the access structure of Q-19 will reuse as a lock of its own; the list of `waits` covers every kind of
+  wait, so a deadlock of `ref<T>` is reported by the same code; and the property "can wait" that `check` computes for
+  `LC4010` (14.3) is the one its rule of nested access will need.
+
+### 14.3 `check`
+
+- **The signatures** of `queue.*` and `notifier.*` are those of primitives, generic in `T` (spec 3.5): a type argument
+  fixes `T`, and `queue.new` without one takes it from what its line binds, or gives `LC3019`.
+- **`LC4010`** needs to know whether a function can wait: a property of each function written in LabCraft, true when
+  its body holds a waiting primitive or an `events` (from step 3, which brings the structure), or calls a function that
+  can wait, computed to a fixed point over the calls of every function whose body is resolved, across libraries (those
+  of the folder for `check`, every library a run loads), so that a cycle of calls ends; a call through a reference adds
+  nothing (spec 8.1). The walk goes back over the calls breadth first from the functions that wait, so each function
+  keeps a shortest way to a wait, which gives the chain of the message and the wait of `related` without walking it
+  again (`check/src/declare/body/waits.rs`).
+- **`LC4107`**, the carry trap: in the body of a loop, the values that depend on the current value of a carry
+  without going through the value given to its `next`, found by one walk of the dataflow of the body; an `until` among
+  them gives the warning, once per carry.
+- **`LC4108`**: per function, each `queue.new` and what continues its value (a new name, a carry, what a structure
+  gives, as 8.1 follows a resource), the `queue.dequeue` without `timeout:` that read it, and the `queue.close` or the
+  calls of functions written in LabCraft that receive it.
+- **`LC4009` and `LC4011`** come from the walk of the structures (`open_branching`), which knows the loop it is in.
+
+### 14.4 The diagram
+
+`places::family` gives a queue and a notifier the family of a channel, not that of a resource; `diagram` draws their
+wires and terminals (visual notation 4.1). The frame of an `events` is that of a `match` with its own head: no
+selector, a terminal per notifier source and one for the duration of the timeout, tabs from the sources. The `until`
+of a `for` reuses that of a `loop`. A wire of a channel goes from the loop that makes it to the loops that use it,
+across their edges as an outer value does: when two loops stand side by side, the routing of #461 keeps it out of the
+way of the other wires.
+
+### 14.5 Tests
+
+| What | How |
+|---|---|
+| Queues, notifiers, deadlocks (scenarios 5 and 7) | Run cases of `tests/acceptance/runs/` and cases of `tests/acceptance/type-errors/`, their `expected.json` worked out by the oracle agent from the documents alone; unit tests of the tables of the `Machine` (the order of the waiters, a timeout against a wake at the same time, a close while tasks wait); a WASM build of the runtime with its tests (D-22) |
+| `events` (scenario 4) | Run cases driven by `--set` at given times, a `ui.set` that wakes nothing, each mode of a `button`, the bound and what it drops; type-error cases for `LC4009` and `LC4011` |
+| `for … until` (scenario 6) | Run cases and type-error cases; the round trip of `format` |
+| The three loops (scenarios 1 and 3) | The run cases of `examples/soak_bench/`, on its simulation file and on one whose supply stops answering |
+| Replay (scenario 8) | The run of scenario 1 with its trace, and a run in real time on the real clock, driven by `run.set_element` as the window drives it; each trace replayed with `--replay` and `replay` of `run.start` in deterministic mode: the same outputs, the same arms, the same commands to the supply, the same file |
+| Drawing and editing (scenario 9) | The snapshots of `diagram` for the wires of a channel, an `events` and the `until` of a `for`, looked at by the owner before they are kept; unit tests of `structure.surround` with `events`, `structure.add_arm` on an `events`, `structure.add_until` and `node.set_types`, undo byte for byte |
+| Fuzz | A target that drives `queue.*` and `notifier.*` with random operations, times and closes, against a model written in the test: no panic, no value lost or given twice, no wait left when the model has none; the fuzz of `edit` runs the new commands, 8 hours before the tag |
+
+### 14.6 Order of work
+
+Each step ends with something the owner tries; one worktree per issue, at most two builds at once. Two lanes go side by
+side, the language (1, 2, 3, 5) and the window (4a after 1 and 2, then 4b after 3). The code waits for the tag
+`v0.6.0`, so that it does not cross the last changes of 0.6.0 in `machine.rs`.
+
+0. **The documents.** The spec, [cli.md](cli.md), [commands.md](commands.md), the visual notation, [io.md](io.md),
+   this section, [acceptance-0.7.0.md](acceptance-0.7.0.md), the roadmap.
+1. **A `for` that stops early.** The parser, the canonical form, `check` (`LC4004`, `LC4107` for a `loop` and a `for`),
+   `ir`, the runtime, the `until` drawn on a `for`, `structure.add_until`. Needs 0.
+2. **Queues and notifiers.** `Ty::Notifier`, the primitives and their type argument, `node.set_types`, the tables of
+   14.2, `LC4010`, `LC4108`, `LC8010`, the report, the fuzz target. Needs 0.
+3. **The `events` structure.** The parser, `graph`, `ir`, `check` (`LC4009`, `LC4011`), the queue of a structure and
+   its sources, a notifier as a source, the trace. Needs 2.
+4. **Draw and edit them.** 4a the wires of a channel, the `events` frame, the routing between loops (needs 1 and 2;
+   the tabs of `events` with 3); 4b the gestures: the type at the drop, "Surround with ▸ `events`", the arms, the
+   `until` (needs 3 and 4a). The token `wire.channel` joins the table of visual notation 8 with 4a.
+5. **Replay a run.** The reader of the `set` events (#520), `--replay` and `replay`, `LC8114`. Needs 3.
+6. **Before the tag.** `examples/soak_bench/` and its simulation files, the scenarios of
+   [acceptance-0.7.0.md](acceptance-0.7.0.md) by hand, a review of the style of the channels and of `events`, 8 hours of
+   fuzzing, the release. Needs 1 to 5.

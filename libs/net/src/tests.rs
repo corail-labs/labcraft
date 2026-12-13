@@ -7,8 +7,9 @@
 #![expect(clippy::disallowed_methods, reason = "tests of real sockets, never built for WASM, where the clock traps")]
 
 use std::collections::HashMap;
-use std::io::{Read, Write};
+use std::io::{ErrorKind, Read, Write};
 use std::net::{TcpListener, UdpSocket};
+use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -415,6 +416,89 @@ fn a_released_real_connection_is_shut_down() {
     assert!(end.recv_timeout(Duration::from_secs(10)).unwrap(), "the server reads the end of the stream");
     assert!(!driver.run.describe(connection).unwrap().open);
     assert_eq!(category(driver.read(connection, 1)).0, "io.closed");
+}
+
+/// What tells [`the_holder_of_a_connection`] to run, in a child process: the port to connect to, `=`, the file where it
+/// writes the number of the process it starts.
+const HOLDER: &str = "LABCRAFT_NET_HOLDER";
+
+/// A process that lasts 30 s, far longer than the server of [`a_process_started_during_a_run_does_not_hold_its_connection`]
+/// waits: it inherits whatever handle of this process is inheritable as it starts.
+fn lasting() -> Child {
+    #[cfg(windows)]
+    let mut command = Command::new("ping");
+    #[cfg(windows)]
+    command.args(["-n", "31", "127.0.0.1"]);
+    #[cfg(not(windows))]
+    let mut command = Command::new("sleep");
+    #[cfg(not(windows))]
+    command.arg("30");
+    command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap()
+}
+
+/// The number of a process that is no child of this one, which ends as this drops, whether the test passes or fails.
+struct Ended(String);
+
+impl Drop for Ended {
+    fn drop(&mut self) {
+        #[cfg(windows)]
+        let mut command = Command::new("taskkill");
+        #[cfg(windows)]
+        command.args(["/F", "/PID", &self.0]);
+        #[cfg(not(windows))]
+        let mut command = Command::new("kill");
+        #[cfg(not(windows))]
+        command.arg(&self.0);
+        let _ = command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
+    }
+}
+
+/// Does nothing unless a parent process runs it: a run of this process opens a real connection, a process starts and
+/// lasts, then this process ends at once, as a window closed, or a process killed, during a run: no drop runs, so nothing
+/// shuts the connection down, and the system closes what this process holds.
+#[test]
+fn the_holder_of_a_connection() {
+    let Ok(request) = std::env::var(HOLDER) else { return };
+    let (port, file) = request.split_once('=').unwrap();
+    let mut driver = Driver::real();
+    let _connection = driver.connect("127.0.0.1", port.parse().unwrap(), GENEROUS).unwrap();
+    let started = lasting();
+    std::fs::write(file, started.id().to_string()).unwrap();
+    std::process::exit(0);
+}
+
+#[test]
+fn a_process_started_during_a_run_does_not_hold_its_connection() {
+    // Issue #676, the cause of #652 in the window: a run holds a real connection, a process starts meanwhile (in the
+    // window, another window), then the process of the run ends without releasing it. The system closes the socket of that
+    // process, so the server reads the end of the stream (an end or a reset) at once, within 10 s, not when the process
+    // started meanwhile ends, 30 s later: it inherits no handle of the connection. On Windows, a clone of a socket made by
+    // `try_clone` is inheritable, unlike the socket it comes from (#647); so this fails there with such a clone (checked:
+    // the server waited its 10 s), while elsewhere a clone is made close-on-exec and it passes either way.
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let file = std::env::temp_dir().join(format!("labcraft-net-holder-{}-{port}", std::process::id()));
+    let (accepted, accept) = mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = accepted.send(listener.accept().map(|(stream, _)| stream));
+    });
+    let holder = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "tests::the_holder_of_a_connection", "--test-threads=1"])
+        .env(HOLDER, format!("{port}={}", file.display()))
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .unwrap();
+    let started = Ended(std::fs::read_to_string(&file).unwrap_or_default());
+    let _ = std::fs::remove_file(&file);
+    assert!(holder.success() && !started.0.is_empty(), "the holder connected and started a process: {holder}");
+    let mut stream = accept.recv_timeout(Duration::from_secs(10)).unwrap().unwrap();
+    stream.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+    let read = stream.read(&mut [0_u8; 8]);
+    drop(started);
+    let waited = matches!(&read, Err(error) if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut));
+    assert!(!waited, "the server reads the end as the process of the run ends, not when the process it started ends: {read:?}");
 }
 
 /// A UDP server that sends each datagram back and gives what it received.

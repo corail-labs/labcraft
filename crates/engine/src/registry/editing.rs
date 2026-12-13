@@ -123,6 +123,44 @@ const PART_ERRORS: &[&str] = &[
     "internal",
 ];
 
+/// `node.set_types`: an input or an output named after a library that a type imports (commands.md 9.2).
+const TYPES_ERRORS: &[&str] = &[
+    "params.unknown",
+    "params.missing",
+    "params.invalid",
+    "path.outside_project",
+    "path.not_found",
+    "path.invalid",
+    "file.unreadable",
+    "file.unwritable",
+    "file.too_large",
+    "file.unparsed",
+    "file.stale",
+    "edit.unknown",
+    "edit.ambiguous",
+    "name.taken",
+    "internal",
+];
+
+/// `structure.add_until`: a value that the `for` makes (a cycle).
+const UNTIL_ERRORS: &[&str] = &[
+    "params.unknown",
+    "params.missing",
+    "params.invalid",
+    "path.outside_project",
+    "path.not_found",
+    "path.invalid",
+    "file.unreadable",
+    "file.unwritable",
+    "file.too_large",
+    "file.unparsed",
+    "file.stale",
+    "edit.unknown",
+    "edit.ambiguous",
+    "wire.cycle",
+    "internal",
+];
+
 /// `structure.add_yield`: a new name, and a value that the structure makes (a cycle) or that the arm cannot see.
 const YIELD_ERRORS: &[&str] = &[
     "params.unknown",
@@ -267,6 +305,21 @@ fn places(side: labcraft_graph::BlockSide) -> Value {
     let (least, most) = labcraft_graph::places_range(side).into_inner();
     let description = format!("The places on the {} side, {least} to {most}; `null` removes the line.", side.word());
     json!({ "type": ["integer", "null"], "description": description, "minimum": least, "maximum": most })
+}
+
+/// A wire of a list, as `view.select` names it (commands.md 9.2): its name, or its name and the arm of its `yield`.
+pub(super) fn wire_item() -> Value {
+    json!({
+        "anyOf": [
+            { "type": "string" },
+            {
+                "type": "object",
+                "properties": { "wire": { "type": "string" }, "arm": { "type": ["string", "null"] } },
+                "required": ["wire"],
+                "additionalProperties": false
+            }
+        ]
+    })
 }
 
 pub(super) fn names(description: &str) -> Value {
@@ -555,6 +608,26 @@ pub(super) fn catalog() -> Vec<Command> {
             false,
         ),
         editing(
+            "node.set_types",
+            "Set Types",
+            "Write the type arguments of a call",
+            "Writes the type arguments of a call (spec 3.5): `queue.new<f64[A]>`, `notifier.new<bool>`, `ui.get<T>`, `array.concat<f64>`. A type of a library adds its `use`, and renames a value named after that library. A node that is no call of a generic function, or more types than it has variables, is `params.invalid`; a type that does not read, `params.invalid` with the message of the parser. What the new type does to the wires, `check` says (`LC3001`, `LC3019`).",
+            object(
+                &[
+                    ("file", string(FILE)),
+                    ("node", string("The call.")),
+                    (
+                        "types",
+                        json!({ "type": "array", "description": "The types, each as the text writes it: `[\"f64[A]\"]`; `[]` removes them.", "items": { "type": "string" } }),
+                    ),
+                    ("expected_revision", revision()),
+                ],
+                &["file", "node", "types"],
+            ),
+            TYPES_ERRORS,
+            false,
+        ),
+        editing(
             "node.move",
             "Move Nodes",
             "Move nodes of one frame by an offset, and fix them",
@@ -735,6 +808,26 @@ pub(super) fn catalog() -> Vec<Command> {
             false,
         ),
         editing(
+            "input.set_element",
+            "Set Element Argument",
+            "Name the element passed to an element parameter",
+            "Writes the name of an element as the argument of an element parameter (spec 10.1), of a function or of `ui.get` and `ui.set`, in place of what it held: an element of the panel of the function, or an element parameter of the function, which passes it further down. `null` clears it: the argument becomes the hole `?` (`LC2101`). What `check` would then find wrong is `params.invalid`, whose message gives the code: for a function, a name that is neither an element nor a value (`LC2010`), a value or anything else that is no element (`LC5023`), an element of another type (`LC5024`); for `ui.get` and `ui.set`, a name that is no element (`LC2010`), a value included. So is an input that is no element parameter.",
+            object(
+                &[
+                    ("file", string(FILE)),
+                    ("to", string("The input: `c.stop`, `g.element`.")),
+                    (
+                        "element",
+                        json!({ "type": ["string", "null"], "description": "The name of the element: `stop_button`; `null` leaves a hole." }),
+                    ),
+                    ("expected_revision", revision()),
+                ],
+                &["file", "to", "element"],
+            ),
+            EDIT_ERRORS,
+            false,
+        ),
+        editing(
             "input.add_value",
             "Add Value",
             "Add holes after the last value of a variadic parameter or the last element of an array",
@@ -767,11 +860,12 @@ pub(super) fn catalog() -> Vec<Command> {
             "wire.route",
             "Route Wire",
             "Write the points of a wire (`wire … via`)",
-            "Writes `wire … via` with the points of `via`, in the frame of the wire (spec 11), in place of the entry it had. A wire is named as `wire.disconnect` names it, `reading -> verdict.a`, the input left out when one wire joins them; also a wire into a structure (`k -> total.k`) or, from inside, to its `next`, `until`, `collect` or `yield` (`stop -> n`). A branch starts at its first point when that point lies on a wire of the same value: its junction, which then follows its trunk after every editing command (notation 2.5). `layout.arrange` with `wires` gives a wire its automatic route back. `names.wire` gives the wire.",
+            "Writes `wire … via` with the points of `via`, in the frame of the wire (spec 11), in place of the entry it had. A wire is named as `wire.disconnect` names it, `reading -> verdict.a`, the input left out when one wire joins them; also a wire into a structure (`k -> total.k`) or, from inside, to its `next`, `until`, `collect` or `yield` (`stop -> n`), and the notifier of an arm of an `events` (`quit -> h.source.quit`), written `wire quit -> h.quit`. A `yield` that several arms give to one output is named with `arm`, and keeps its automatic route: `params.invalid`. A branch starts at its first point when that point lies on a wire of the same value: its junction, which then follows its trunk after every editing command (notation 2.5). `layout.arrange` with `wires` gives a wire its automatic route back. `names.wire` gives the wire.",
             object(
                 &[
                     ("file", string(FILE)),
                     ("wire", string("The wire: `reading -> verdict.a`.")),
+                    ("arm", string("The arm of a `yield` that the wire reaches, by its patterns.")),
                     (
                         "via",
                         json!({ "type": "array", "description": "The points, `[x, y]` each, in canvas units, in the frame of the wire.", "items": { "type": "array", "items": { "type": "integer" }, "minItems": 2, "maxItems": 2 }, "minItems": 1, "maxItems": 256 }),
@@ -794,7 +888,7 @@ pub(super) fn catalog() -> Vec<Command> {
                     ("nodes", names("The nodes to arrange.")),
                     (
                         "wires",
-                        json!({ "type": "array", "description": "The wires whose routes to arrange.", "items": { "type": "string" }, "minItems": 1 }),
+                        json!({ "type": "array", "description": "The wires whose routes to arrange, each as `view.select` names it.", "items": wire_item(), "minItems": 1 }),
                     ),
                     (
                         "terminals",
@@ -850,12 +944,12 @@ pub(super) fn catalog() -> Vec<Command> {
             "block.set_terminal",
             "Set Block Terminal",
             "Write the place of a terminal on the block of a function",
-            "Writes the line `side place name` of the `terminals` section (spec 11.2). `terminal` is `input x` or `output x`; `side` is `top`, `left` or `right`; `place` is a number, `last` or `middle`. A terminal has one line: a new place replaces the old one. `null` removes the line, and the section when nothing is left in it. A place outside its side, one that another line holds, the place of `after:` (`top 1`), or a change that would leave another line unable to apply, is `params.invalid`; a place that a terminal holds by default is free, and that terminal takes the first free place.",
+            "Writes the line `side place name` of the `terminals` section (spec 11.2). `terminal` is `input x` or `output x`; `side` is `top`, `left`, `right` or `bottom`; `place` is a number, `last` or `middle`. A terminal has one line: a new place replaces the old one. `null` removes the line, and the section when nothing is left in it. A place outside its side, one that another line holds, the place of `after:` (`top 1`), or a change that would leave another line unable to apply, is `params.invalid`; a place that a terminal holds by default is free, and that terminal takes the first free place.",
             object(
                 &[
                     ("file", string(FILE)),
                     ("terminal", string("The terminal: `input x` or `output x`.")),
-                    ("side", json!({ "type": "string", "description": "The side of the block.", "enum": ["top", "left", "right"] })),
+                    ("side", json!({ "type": "string", "description": "The side of the block.", "enum": ["top", "left", "right", "bottom"] })),
                     (
                         "place",
                         json!({ "type": ["integer", "string", "null"], "description": "A number, `last` or `middle`; `null` removes the line." }),
@@ -1004,18 +1098,163 @@ pub(super) fn catalog() -> Vec<Command> {
             false,
         ),
         editing(
-            "structure.surround",
-            "Surround With Structure",
-            "Put nodes in a new `match`, `handle`, `for` or `loop`, or make an empty one",
-            "Puts the nodes of one frame in a new `match`, `handle`, `for` or `loop`, as section 9.6 of `docs/commands.md` says, one step: nothing moves on the screen. A `match` and a `handle` need `selector`, a value, and get the arms that make them complete; a `for` needs `over`, an array value or a range (`0..n`). The nodes go into `arm`, by its patterns, or the first. A value made inside and read outside becomes an output that keeps its name, and the value inside takes a suffix (`renamed`); in a loop, a `collect`. With no `nodes`, the structure is empty: it goes `inside` a structure and its `inside_arm`, or in the body of the function, at `at` or placed automatically. `names.structure` names it and `names.outputs` gives its outputs.",
+            "panel.add",
+            "Add Panel Element",
+            "Add an element to the panel of the function",
+            "Adds the item `direction name: kind` to the `panel` section (spec 10), in the order of canonical form (spec 5.2), and with `at` its `element` entry of `layout`, at the nearest point of the grid of 8 (spec 11.5); without it, the element is placed automatically. `name` is by default the kind, numbered when an element, an input or an output has it (`numeric_2`); an element with the name of an input or an output shows it. A kind that the table of spec 10 does not hold, or a direction that it does not take (`LC5020`), is `params.invalid`; so is a `name` given that the element cannot bear (`LC5001`, `LC5002`, `LC5011`, `LC5012`). `names.element` gives its name.",
             object(
                 &[
                     ("file", string(FILE)),
-                    ("kind", json!({ "type": "string", "description": "The structure to make.", "enum": ["match", "handle", "for", "loop"] })),
+                    ("kind", string("The kind of the element, from the table of spec 10: `numeric`, `button`, `chart`…")),
+                    (
+                        "direction",
+                        json!({ "type": "string", "description": "Whether the element is a control or an indicator.", "enum": ["control", "indicator"] }),
+                    ),
+                    ("name", string("The name of the element; by default, the kind, numbered when taken.")),
+                    (
+                        "at",
+                        position("Where to fix it, `[x, y]` in canvas units from the top-left corner of the panel; placed automatically without it."),
+                    ),
+                    ("expected_revision", revision()),
+                ],
+                &["file", "kind", "direction"],
+            ),
+            NAMING_ERRORS,
+            false,
+        ),
+        editing(
+            "panel.delete",
+            "Delete Panel Elements",
+            "Remove elements from the panel of the function",
+            "Removes the items of the `panel` section and their `element` entries. The `ui.get` and `ui.set` nodes that name an element stay, and `check` gives them `LC2010`; an element with the name of an input or an output leaves the input or the output as it is.",
+            object(
+                &[("file", string(FILE)), ("elements", names("The elements to remove.")), ("expected_revision", revision())],
+                &["file", "elements"],
+            ),
+            EDIT_ERRORS,
+            false,
+        ),
+        editing(
+            "panel.move",
+            "Move Panel Elements",
+            "Move elements of the panel by an offset, and fix them",
+            "Moves the elements by about `[dx, dy]` and fixes each one, as `node.move` does: the first one named to the nearest point of the grid of 8, the others by as much. A free element gets its entry at its automatic place, moved; an element keeps its size.",
+            object(
+                &[
+                    ("file", string(FILE)),
+                    ("elements", names("The elements to move.")),
+                    ("by", position("The offset `[dx, dy]`, in canvas units.")),
+                    ("expected_revision", revision()),
+                ],
+                &["file", "elements", "by"],
+            ),
+            EDIT_ERRORS,
+            false,
+        ),
+        editing(
+            "panel.free",
+            "Free Panel Elements",
+            "Remove the fixed position of elements of the panel",
+            "Removes their `element` entries: they are placed automatically again (spec 11.5), at the size of their kind.",
+            object(&[("file", string(FILE)), ("elements", names("The elements to free.")), ("expected_revision", revision())], &["file", "elements"]),
+            EDIT_ERRORS,
+            false,
+        ),
+        editing(
+            "panel.resize",
+            "Resize Panel Element",
+            "Write the size of an element of the panel",
+            "Writes the `size` of the `element` entry, on the grid of 8, at least the least size of its kind (spec 11.5); `null` removes it, and the element takes the size of its kind. A free element gets its entry at its automatic place.",
+            object(
+                &[
+                    ("file", string(FILE)),
+                    ("element", string("The element to resize.")),
+                    (
+                        "size",
+                        json!({ "type": ["array", "null"], "items": { "type": "integer" }, "minItems": 2, "maxItems": 2, "description": "The size `[w, h]`, in canvas units; `null` removes it." }),
+                    ),
+                    ("expected_revision", revision()),
+                ],
+                &["file", "element", "size"],
+            ),
+            EDIT_ERRORS,
+            false,
+        ),
+        editing(
+            "panel.rename",
+            "Rename Panel Element",
+            "Rename an element of the panel, and what names it",
+            "Renames the element, its entry, and in its function the `ui.get` and `ui.set` nodes and the arguments of element parameters (spec 10.1) that name it, in one step. An element with the name of an input or an output is renamed with it, as `signature.rename` does, its callers included. A name that the element cannot bear (`LC5001`, `LC5002`, `LC5011`, `LC5012`) is `params.invalid`. `names.element` gives its name.",
+            object(
+                &[
+                    ("file", string(FILE)),
+                    ("element", string("The element to rename.")),
+                    ("name", string("Its new name.")),
+                    ("expected_revision", revision()),
+                ],
+                &["file", "element", "name"],
+            ),
+            NAMING_ERRORS,
+            false,
+        ),
+        editing(
+            "panel.set_kind",
+            "Set Panel Element Kind",
+            "Change the kind and the direction of an element of the panel",
+            "Writes the kind and the direction of the element, and keeps the arguments that the new kind takes. A kind that the table of spec 10 does not hold, a kind that does not show the type that `check` gives the element (`LC5011`, `LC3017`, `LC3001`), or a direction that the kind does not take (`LC5020`) or that the name forbids (`LC5002`), is `params.invalid`, whose message gives the code.",
+            object(
+                &[
+                    ("file", string(FILE)),
+                    ("element", string("The element.")),
+                    ("kind", string("Its new kind, from the table of spec 10.")),
+                    (
+                        "direction",
+                        json!({ "type": "string", "description": "Its new direction; as it is without it.", "enum": ["control", "indicator"] }),
+                    ),
+                    ("expected_revision", revision()),
+                ],
+                &["file", "element", "kind"],
+            ),
+            EDIT_ERRORS,
+            false,
+        ),
+        editing(
+            "panel.set_argument",
+            "Set Panel Element Argument",
+            "Write or remove an argument of an element of the panel",
+            "Writes `argument: value` in the item, in its place, or last; `value` is a constant as an argument holds it (spec 10): a text as the file writes it (`\"Start\"`, `0.5 V`, `held`), or a JSON integer or boolean; `null` removes it. A constant that names a library that the file does not import adds its `use` (9.2). A `default:` of the wrong type or where none can be (`LC3017`, `LC5012`) and a `mode:` that is not a word of spec 10 (`LC5022`) are `params.invalid`; an argument of how the element looks is written as given, and `check` judges it (`LC5021`).",
+            object(
+                &[
+                    ("file", string(FILE)),
+                    ("element", string("The element.")),
+                    ("argument", string("The name of the argument: `default`, `label`, `mode`, `format`, `history`…")),
+                    (
+                        "value",
+                        json!({ "type": ["string", "integer", "boolean", "null"], "description": "The value as the file writes it, or a JSON integer or boolean; `null` removes the argument." }),
+                    ),
+                    ("expected_revision", revision()),
+                ],
+                &["file", "element", "argument", "value"],
+            ),
+            EDIT_ERRORS,
+            false,
+        ),
+        editing(
+            "structure.surround",
+            "Surround With Structure",
+            "Put nodes in a new `match`, `handle`, `for`, `loop` or `events`, or make an empty one",
+            "Puts the nodes of one frame in a new `match`, `handle`, `for`, `loop` or `events`, as section 9.6 of `docs/commands.md` says, one step: nothing moves on the screen. A `match` and a `handle` need `selector`, a value, and get the arms that make them complete; a `for` needs `over`, an array value or a range (`0..n`); an `events` needs `arm`, the source of its one arm as the text writes it (`stop`, `voltage(x)`, `timeout 1 s`, `timeout ?`), and gets the nodes in that arm. Otherwise the nodes go into `arm`, by its patterns, or the first. A value made inside and read outside becomes an output that keeps its name, and the value inside takes a suffix (`renamed`); in a loop, a `collect`. With no `nodes`, the structure is empty: it goes `inside` a structure and its `inside_arm`, or in the body of the function, at `at` or placed automatically. `names.structure` names it and `names.outputs` gives its outputs.",
+            object(
+                &[
+                    ("file", string(FILE)),
+                    (
+                        "kind",
+                        json!({ "type": "string", "description": "The structure to make.", "enum": ["match", "handle", "for", "loop", "events"] }),
+                    ),
                     ("nodes", names("The nodes to surround, of one frame; none for an empty structure.")),
                     ("selector", string("The value a `match` or a `handle` looks at.")),
                     ("over", string("The array or the range a `for` goes over: `readings`, `0..n`.")),
-                    ("arm", string("The arm that takes the nodes, by its patterns; by default, the first.")),
+                    ("arm", string("The arm that takes the nodes, by its patterns; by default, the first. For an `events`, the source of its arm.")),
                     ("inside", string("For an empty structure: the structure it goes in.")),
                     ("inside_arm", string("For an empty structure: the arm of `inside` it goes in, by its patterns.")),
                     ("at", position("For an empty structure: where to fix it, `[x, y]` in canvas units.")),
@@ -1029,8 +1268,8 @@ pub(super) fn catalog() -> Vec<Command> {
         editing(
             "structure.add_arm",
             "Add Arm",
-            "Add an arm to a `match` or a `handle`",
-            "Adds an arm to a `match` or a `handle`, with its patterns as the text writes them (`1, 3..=5`, `io.timeout(err)`). Its `yield` gives a hole for each output of the structure; in a structure that gives nothing, it has none.",
+            "Add an arm to a `match`, a `handle` or an `events`",
+            "Adds an arm to a `match`, a `handle` or an `events`, with its patterns as the text writes them (`1, 3..=5`, `io.timeout(err)`), or for an `events` its source (`voltage(x)`, `stop`, `timeout 1 s`, `timeout ?`). Its `yield` gives a hole for each output of the structure; in a structure that gives nothing, it has none. Patterns that an arm has already, or a source that an arm names already, are `params.invalid`.",
             object(
                 &[
                     ("file", string(FILE)),
@@ -1047,7 +1286,7 @@ pub(super) fn catalog() -> Vec<Command> {
             "structure.set_patterns",
             "Set Patterns",
             "Change the patterns of an arm",
-            "Changes the patterns of an arm. `arm` names the arm by its patterns as the text writes them (`_`, not `other`).",
+            "Changes the patterns of an arm, or the source of an arm of an `events`. `arm` names the arm by its patterns as the text writes them (`_`, not `other`), or by its source (`voltage(x)`, or `voltage` alone).",
             object(
                 &[
                     ("file", string(FILE)),
@@ -1141,10 +1380,27 @@ pub(super) fn catalog() -> Vec<Command> {
             false,
         ),
         editing(
+            "structure.add_until",
+            "Add Until",
+            "Add `until value` to a `for`",
+            "Adds `until value` to a `for` (spec 6.2), at the end of its body: the `for` then stops after the iteration where `value` is true. `value` is a value that the body sees, or a hole until it is wired. A `loop`, which has its `until` already, a `for` that has one, and a `for parallel` are `params.invalid`. `structure.remove_part` with `until` takes it away again.",
+            object(
+                &[
+                    ("file", string(FILE)),
+                    ("structure", string("The `for`.")),
+                    ("value", string("The condition, a `bool` that the body sees; by default, a hole.")),
+                    ("expected_revision", revision()),
+                ],
+                &["file", "structure"],
+            ),
+            UNTIL_ERRORS,
+            false,
+        ),
+        editing(
             "structure.add_yield",
             "Add Yield",
-            "Add an output to a `match` or a `handle`, that one arm yields",
-            "Adds an output to a `match` or a `handle` (spec 6.1), after the others: the arm `arm`, by its patterns as the text writes them (`_`, not `other`), yields `value`, and the other arms yield a hole for it, as a wire out of an arm does. On a structure that gives nothing (`_ = match …`), it is its first output. `value` is a value that the arm sees, or a constant; one that the structure makes, or that depends on it, is `wire.cycle`, and one that a name of the arm hides `wire.out_of_scope`. The output is named after the value, or `name`; a name the function already has is `name.taken`. A structure that is not a `match` or a `handle` is `params.invalid`, and an arm it does not have `edit.unknown`. `names.output` gives its output.",
+            "Add an output to a `match`, a `handle` or an `events`, that one arm yields",
+            "Adds an output to a `match`, a `handle` or an `events` (spec 6.1), after the others: the arm `arm`, by its patterns as the text writes them (`_`, not `other`), yields `value`, and the other arms yield a hole for it, as a wire out of an arm does. On a structure that gives nothing (`_ = match …`), it is its first output. `value` is a value that the arm sees, or a constant; one that the structure makes, or that depends on it, is `wire.cycle`, and one that a name of the arm hides `wire.out_of_scope`. The output is named after the value, or `name`; a name the function already has is `name.taken`. A structure that is not a `match`, a `handle` or an `events` is `params.invalid`, and an arm it does not have `edit.unknown`. `names.output` gives its output.",
             object(
                 &[
                     ("file", string(FILE)),
@@ -1162,13 +1418,13 @@ pub(super) fn catalog() -> Vec<Command> {
         editing(
             "structure.remove_part",
             "Remove Part",
-            "Remove an arm, a carry, a clause, a collect or a last of a structure",
-            "Removes one part of a structure, with what it holds. `part` is an arm (by its patterns), `carry x`, `in x`, `collect y` or `last y`. The inputs that it fed become unwired, or get a hole. The last arm of a `match` or `handle` and the last clause of a `for` are `params.invalid`: delete the structure.",
+            "Remove an arm, a carry, a clause, a collect, a last or the until of a structure",
+            "Removes one part of a structure, with what it holds. `part` is an arm (by its patterns, by its source for an `events`), `carry x`, `in x`, `collect y`, `last y`, or `until` of a `for`, which a `loop` keeps. The inputs that it fed become unwired, or get a hole. The last arm of a `match`, `handle` or `events` and the last clause of a `for` are `params.invalid`: delete the structure.",
             object(
                 &[
                     ("file", string(FILE)),
                     ("structure", string("The structure.")),
-                    ("part", string("The part: an arm by its patterns, `carry x`, `in x`, `collect y` or `last y`.")),
+                    ("part", string("The part: an arm by its patterns, `carry x`, `in x`, `collect y`, `last y` or `until`.")),
                     ("expected_revision", revision()),
                 ],
                 &["file", "structure", "part"],
@@ -1271,14 +1527,14 @@ pub(super) fn catalog() -> Vec<Command> {
             "Add Terminal",
             "Add an input or an output to a function",
             imports_its_library!(
-                "Adds an input (`input x`) or an output (`output x`). Callers are not changed: a new required input gives each of them `LC2101`. An output named like a value that a line of the body binds is given by that line.",
+                "Adds an input (`input x`) or an output (`output x`). A `type` written `element T` makes the input an element parameter (spec 10.1), which has no default; an output never is one. Callers are not changed: a new required input gives each of them `LC2101`. An output named like a value that a line of the body binds is given by that line.",
                 "default"
             ),
             object(
                 &[
                     ("file", string(FILE)),
                     ("terminal", string("The terminal: `input x` or `output x`.")),
-                    ("type", string("Its type.")),
+                    ("type", string("Its type: `f64[V]`, or `element bool` for an element parameter.")),
                     ("default", string("Its default value, for an input; without it, the input is required.")),
                     ("position", integer("Its position among the terminals; by default, the last, before `err`.", 0, 1_000, None)),
                     ("expected_revision", revision()),
@@ -1304,7 +1560,7 @@ pub(super) fn catalog() -> Vec<Command> {
             "signature.rename",
             "Rename Terminal",
             "Rename an input or an output, and the calls that name it",
-            "Renames an input or an output in the body, in `layout` and in the line of `terminals` that names it. It also updates the calls that name it in the project (`high: 250 V`), and their `wire` entries (`wire x -> c.high`), in the same step.",
+            "Renames an input or an output in the body, in `layout`, in the line of `terminals` that names it, and in the element of the panel that shows it (a `control` for an input, an `indicator` for an output), as `panel.rename` renames it. It also updates the calls that name it in the project (`high: 250 V`), and their `wire` entries (`wire x -> c.high`), in the same step.",
             object(
                 &[
                     ("file", string(FILE)),
@@ -1321,12 +1577,12 @@ pub(super) fn catalog() -> Vec<Command> {
             "signature.set_type",
             "Set Terminal Type",
             "Change the type of an input or an output",
-            "Changes the type of an input or an output; `check` judges the wires that it reaches.",
+            "Changes the type of an input or an output; `check` judges the wires that it reaches. `element T` makes an input an element parameter (spec 10.1), `T` a value parameter again; an input with a default or variadic, and an output, never is one. Neither the body nor the callers change: `check` judges them.",
             object(
                 &[
                     ("file", string(FILE)),
                     ("terminal", string("The terminal: `input x` or `output x`.")),
-                    ("type", string("Its new type.")),
+                    ("type", string("Its new type: `f64[V]`, or `element bool` for an element parameter.")),
                     ("expected_revision", revision()),
                 ],
                 &["file", "terminal", "type"],
@@ -1489,13 +1745,17 @@ pub(super) fn catalog() -> Vec<Command> {
             "view.select",
             "Select",
             "Set the selection of the window that shows a function",
-            "Sets the selection of the window that shows the function, which `view.get_state` returns; all empty clears it. The function is the one shown, else `params.invalid`; each name names what it has, as an editing command names it (`#close`, `x -> s.b`, `input x`), else `edit.unknown`. The window calls it on each click and rectangle of selection.",
+            "Sets the selection of the window that shows the function, which `view.get_state` returns; all empty clears it. The function is the one shown, else `params.invalid`; each name names what it has, as an editing command names it (`#close`, `x -> s.b`, `input x`, an element of the panel by its name), else `edit.unknown`; a `yield` that two arms give to one output is `{ \"wire\": \"got -> kept\", \"arm\": \"voltage(v)\" }`, as `view.get_state` returns it. The window calls it on each click and rectangle of selection.",
             object(
                 &[
                     ("function", string("The function shown.")),
                     ("nodes", json!({ "type": "array", "description": "The nodes selected.", "items": { "type": "string" } })),
-                    ("wires", json!({ "type": "array", "description": "The wires selected.", "items": { "type": "string" } })),
+                    ("wires", json!({ "type": "array", "description": "The wires selected.", "items": wire_item() })),
                     ("terminals", json!({ "type": "array", "description": "The terminals selected.", "items": { "type": "string" } })),
+                    (
+                        "elements",
+                        json!({ "type": "array", "description": "The elements of the panel selected, by name.", "items": { "type": "string" } }),
+                    ),
                 ],
                 &["function"],
             ),
@@ -1505,7 +1765,7 @@ pub(super) fn catalog() -> Vec<Command> {
             "view.set_view",
             "Set View",
             "Show a function with a view, and a second one beside it",
-            "Shows the function in its tab with that view, and with `split` the second view beside it: `text` with `diagram` or with `block`; the tab of a type, named by its `file`, has `text` alone. `panel` is `command.not_enabled` until M3; another pair is `params.invalid`.",
+            "Shows the function in its tab with that view, and with `split` the second view beside it: `text` with `diagram`, `block` or `panel`, or `panel` with `diagram`. The tab of a type, named by its `file`, has `text` alone: another view is `params.invalid`. `panel` shows the front panel, alone or with `diagram` or `text`; another pair is `params.invalid`. `divider` places the line between the two views, as a drag of it does. Returns `{ \"before\" }`: the `view`, `split` and `divider` the tab had.",
             object(
                 &[
                     ("function", string("The function, or `file`.")),
@@ -1513,7 +1773,11 @@ pub(super) fn catalog() -> Vec<Command> {
                     ("view", json!({ "type": "string", "description": "The view.", "enum": ["diagram", "text", "block", "panel"] })),
                     (
                         "split",
-                        json!({ "type": ["string", "null"], "description": "The second view, beside the first; `null` for none.", "enum": ["diagram", "text", "block", null], "default": null }),
+                        json!({ "type": ["string", "null"], "description": "The second view, beside the first; `null` for none.", "enum": ["diagram", "text", "block", "panel", null], "default": null }),
+                    ),
+                    (
+                        "divider",
+                        json!({ "type": "number", "description": "With `split`: the share of the tab given to the first view, above 0 and below 1; `0.5` for the halves. Without it, the same split keeps its line and another one starts at the halves." }),
                     ),
                 ],
                 &["view"],
@@ -1599,6 +1863,22 @@ pub(super) fn catalog() -> Vec<Command> {
                 &[("function", string("The function in a window of its own, or `file`.")), ("file", string("The `.lcf` or the `.lct` of the tab."))],
                 &[],
             ),
+            WINDOW_ERRORS,
+        ),
+        window(
+            "view.operator_window",
+            "Operator Window",
+            "Open the operator window of a function: its panel alone, with Run and Abort",
+            "Opens the operator window of the function, by default the one of the tab shown: its panel alone, live, with `Run` and `Abort`, and no editing; on the web, a floating panel. A window of the run, not of a tab: no tab opens, moves or closes. One per project: a call shows the function asked in it. Returns `{ \"function\" }`.",
+            object(&[("function", string("The function, named from the root; by default the one of the tab shown."))], &[]),
+            WINDOW_ERRORS,
+        ),
+        window(
+            "view.close_operator_window",
+            "Close Operator Window",
+            "Close the operator window",
+            "Closes the operator window; no tab closes and no run stops. Returns `{ \"function\" }`, the function it showed, or `null` when none was open.",
+            object(&[], &[]),
             WINDOW_ERRORS,
         ),
         window(

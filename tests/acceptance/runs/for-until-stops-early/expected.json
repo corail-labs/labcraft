@@ -1,0 +1,69 @@
+{
+  "how": "Every input takes its default. The outputs of each `for` are its carry, then its `collect` and `last` values in their written order (spec 6.2, outputs; R-6), so `total, kept, at` are `acc`, `collect x`, `last x`. Each iteration adds the element to `acc` (`sum`), and `until full` ends the loop after the iteration where `sum` > 2.0; that iteration is done, so `collect`, `last` and the carry keep it, and with no such element the loop runs to the end of its array (spec 6.2, a `for` that stops early; 6.3). `readings`: sums 0.5, 1.5, 2.25, true at the third element, so `total` 2.25, `kept` [0.5, 1.0, 0.75], `at` 0.75. `small`: sums 0.25, 0.75, 1.25, never true, so the whole array, `total_small` 1.25, `at_small` 0.5. `first`: 4.0 > 2.0 at the first element, so `total_first` 4.0, `kept_first` [4.0], `at_first` 4.0. Every sum is exact in binary64 (checked in Python). Outputs in the order of the signature, floats keeping `.0` (commands.md 5, 7). Nothing waits, so the simulated clock stays at 0 ms (spec 8), and nothing opens a resource.",
+  "status": "ok",
+  "outputs": [
+    {
+      "name": "total",
+      "type": "f64",
+      "value": 2.25
+    },
+    {
+      "name": "kept",
+      "type": "[f64]",
+      "value": [
+        0.5,
+        1.0,
+        0.75
+      ]
+    },
+    {
+      "name": "at",
+      "type": "f64",
+      "value": 0.75
+    },
+    {
+      "name": "total_small",
+      "type": "f64",
+      "value": 1.25
+    },
+    {
+      "name": "kept_small",
+      "type": "[f64]",
+      "value": [
+        0.25,
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "name": "at_small",
+      "type": "f64",
+      "value": 0.5
+    },
+    {
+      "name": "total_first",
+      "type": "f64",
+      "value": 4.0
+    },
+    {
+      "name": "kept_first",
+      "type": "[f64]",
+      "value": [
+        4.0
+      ]
+    },
+    {
+      "name": "at_first",
+      "type": "f64",
+      "value": 4.0
+    }
+  ],
+  "clock": {
+    "simulated_ms": 0.0
+  },
+  "resources": {
+    "opened": 0,
+    "open": [],
+    "leaked": []
+  }
+}

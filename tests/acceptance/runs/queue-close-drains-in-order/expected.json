@@ -1,0 +1,67 @@
+{
+  "how": "Scenario 5, point 2 (acceptance-0.7.0.md). `q` holds at most 3 `i32` (spec 8.3, A.5); `e2`, `e3` and `e4` put 10, 20 and 30 in that order, each after the error of the one before, so `q` is full and nothing waits. `closed = queue.close(q, err: e4)` closes it, `none`. After the close, `queue.enqueue` fails at once with `queue.closed` (spec 8.3): `late` is that error, made at the node `late`, line 13, in the top-level function, so `callers` is `[]` (commands.md 5); its `code` is 0, as no original code exists (spec 7.1); its message is not asserted. `queue.dequeue` still takes each value already there, in order, then fails with `queue.closed`, its value the default of `i32`, 0 (spec 8.3, 7.2): the `for` runs its four iterations one after the other (spec 6.2), so `values` is [10, 20, 30, 0] and `errs` [none, none, none, `queue.closed`], the last made at the node `v`, line 15. Whether `late` runs before the loop or after changes nothing, since it puts nothing. The function has no `err` output, so the status is `ok` (spec 8.2, 7.5). Nothing waits: the run ends at 0 ms. One queue was made and it was closed, so `queues.open` is empty (commands.md 7); a queue is no resource (spec 8.1). The check finds nothing: every `err` is wired, the `queue.dequeue` without `timeout:` reads a queue that a `queue.close` of the function receives (no `LC4108`, spec 8.3), and a queue gives no `LC4102` (spec 8.1).",
+  "status": "ok",
+  "outputs": [
+    {
+      "name": "values",
+      "type": "[i32]",
+      "value": [10, 20, 30, 0]
+    },
+    {
+      "name": "errs",
+      "type": "[error]",
+      "value": [
+        null,
+        null,
+        null,
+        {
+          "category": "queue.closed",
+          "code": 0,
+          "origin": {
+            "function": "drain",
+            "node": "v",
+            "file": "tests/acceptance/runs/queue-close-drains-in-order/drain.lcf",
+            "line": 15,
+            "callers": []
+          },
+          "others": []
+        }
+      ]
+    },
+    {
+      "name": "late",
+      "type": "error",
+      "value": {
+        "category": "queue.closed",
+        "code": 0,
+        "origin": {
+          "function": "drain",
+          "node": "late",
+          "file": "tests/acceptance/runs/queue-close-drains-in-order/drain.lcf",
+          "line": 13,
+          "callers": []
+        },
+        "others": []
+      }
+    }
+  ],
+  "clock": {
+    "simulated_ms": 0.0
+  },
+  "resources": {
+    "opened": 0,
+    "open": [],
+    "leaked": []
+  },
+  "queues": {
+    "made": 1,
+    "open": []
+  },
+  "check": {
+    "summary": {
+      "errors": 0,
+      "warnings": 0
+    },
+    "diagnostics": []
+  }
+}

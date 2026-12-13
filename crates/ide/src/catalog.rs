@@ -94,7 +94,7 @@ pub const DOWNLOAD_ON_DISK: &str = "web page only: here the files are on the dis
 /// 8), the commands about the agents are not there. Without `in_memory`, `project.download` does not run
 /// ([`DOWNLOAD_ON_DISK`]). Without `hardware`, where the host gives no native library (the web), Real hardware is not
 /// there (io.md 9).
-pub fn palette_entries(keymap: &Keymap, project: bool, agents: bool, in_memory: bool, hardware: bool) -> Vec<Entry> {
+pub fn palette_entries(keymap: &Keymap, project: bool, agents: bool, in_memory: bool, hardware: bool, updates: bool) -> Vec<Entry> {
     let key = |id: &str| keys::key_of(keymap, &CommandRef::new(id));
     let opens = |id: &str| matches!(id, "project.new" | "project.open");
     let mut entries = Vec::new();
@@ -123,9 +123,9 @@ pub fn palette_entries(keymap: &Keymap, project: bool, agents: bool, in_memory: 
             .collect();
         entries.push(Entry { id: command.id.to_owned(), label: command.label.to_owned(), key: key(command.id), state, params });
     }
-    for (id, label) in
-        keys::WINDOW_ACTIONS.iter().filter(|(id, _)| (agents || *id != keys::CONNECT_AGENT) && (hardware || *id != keys::REAL_HARDWARE))
-    {
+    for (id, label) in keys::WINDOW_ACTIONS.iter().filter(|(id, _)| {
+        (agents || *id != keys::CONNECT_AGENT) && (hardware || *id != keys::REAL_HARDWARE) && (updates || *id != keys::CHECK_UPDATES)
+    }) {
         let state = if !project && matches!(*id, keys::FIT | keys::ZOOM_ACTUAL | keys::VALUES | keys::OPEN_TRACE | keys::RUN | keys::STOP) {
             State::Disabled("Open a project first".to_owned())
         } else if let Some(why) = labcraft_engine::runs::not_enabled_here().filter(|_| matches!(*id, keys::RUN | keys::STOP)) {
@@ -150,7 +150,7 @@ mod tests {
     #[test]
     fn every_command_of_the_registry_is_in_the_palette_once() {
         let keymap = keys::keymap(craft_keymap::Platform::Windows);
-        let entries = palette_entries(&keymap, true, true, false, true);
+        let entries = palette_entries(&keymap, true, true, false, true, true);
         for command in registry::commands() {
             assert_eq!(entries.iter().filter(|entry| entry.id == command.id).count(), 1, "{}", command.id);
         }
@@ -161,12 +161,12 @@ mod tests {
     #[test]
     fn without_a_project_only_what_opens_one_runs() {
         let keymap = keys::keymap(craft_keymap::Platform::Windows);
-        let entries = palette_entries(&keymap, false, true, false, true);
+        let entries = palette_entries(&keymap, false, true, false, true, true);
         let state = |id: &str| entries.iter().find(|entry| entry.id == id).map(|entry| entry.state.clone()).unwrap();
         assert_eq!(state("project.open"), State::Enabled);
         assert!(matches!(state("file.read"), State::Disabled(_)));
         assert_eq!(state(keys::CONNECT_AGENT), State::Enabled);
-        let without_ai = palette_entries(&keymap, true, false, false, true);
+        let without_ai = palette_entries(&keymap, true, false, false, true, true);
         assert!(without_ai.iter().all(|entry| !entry.id.starts_with("agents.") && entry.id != keys::CONNECT_AGENT));
     }
 
@@ -175,7 +175,10 @@ mod tests {
     fn download_runs_on_a_project_in_memory_only() {
         let keymap = keys::keymap(craft_keymap::Platform::Windows);
         let download = |project: bool, in_memory: bool| {
-            palette_entries(&keymap, project, true, in_memory, true).into_iter().find(|entry| entry.id == keys::DOWNLOAD).map(|entry| entry.state)
+            palette_entries(&keymap, project, true, in_memory, true, true)
+                .into_iter()
+                .find(|entry| entry.id == keys::DOWNLOAD)
+                .map(|entry| entry.state)
         };
         assert_eq!(download(true, true), Some(State::Enabled));
         assert_eq!(download(false, true), Some(State::Disabled("Open a project first".to_owned())));

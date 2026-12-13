@@ -1,0 +1,30 @@
+{
+  "schema": "labcraft-check/1",
+  "status": "ok",
+  "summary": {
+    "errors": 0,
+    "warnings": 1
+  },
+  "diagnostics": [
+    {
+      "code": "LC4107",
+      "severity": "warning",
+      "file": "count_to.lcf",
+      "span": {
+        "start": {
+          "line": 10,
+          "column": 9
+        },
+        "end": {
+          "line": 10,
+          "column": 19
+        }
+      },
+      "function": "count_to",
+      "node": {
+        "text": "until done"
+      },
+      "fix_mentions": ["c1 = core.add(c, 1)", "done = core.ge(c1, limit)", "next c = c1"]
+    }
+  ]
+}

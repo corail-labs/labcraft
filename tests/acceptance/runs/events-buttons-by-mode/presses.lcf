@@ -1,0 +1,26 @@
+labcraft 1
+
+/// The events of three buttons, one of each mode, and of a switch, in the order they come, until a second passes with
+/// none: which element (1 to 4) and the value of each event.
+fn presses() -> (which: [i32], values: [bool]) {
+    _, which, values = loop carry quiet = false {
+        done, k, b = events {
+            latched(v) => yield (false, 1, v)
+            released(v) => yield (false, 2, v)
+            held(v) => yield (false, 3, v)
+            power(v) => yield (false, 4, v)
+            timeout 1 s => yield (true, 0, false)
+        }
+        next quiet = done
+        collect k
+        collect b
+        until done
+    }
+}
+
+panel {
+    control held: button(mode: held)
+    control latched: button
+    control power: switch
+    control released: button(mode: released)
+}

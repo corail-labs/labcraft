@@ -86,7 +86,11 @@ impl<'a> Typer<'_, '_, '_, 'a> {
             };
             let fits = match param.ty {
                 PrimitiveTy::Var(index) => self.bind_variable(primitive, &mut variables, index, input),
-                PrimitiveTy::ArrayOf(index) | PrimitiveTy::Rows(index) | PrimitiveTy::Rectangle(index) => match self.element_in(param.ty, input) {
+                PrimitiveTy::ArrayOf(index)
+                | PrimitiveTy::Rows(index)
+                | PrimitiveTy::Rectangle(index)
+                | PrimitiveTy::QueueOf(index)
+                | PrimitiveTy::NotifierOf(index) => match self.element_in(param.ty, input) {
                     Some(element) => self.bind_variable(primitive, &mut variables, index, element),
                     None => false,
                 },
@@ -132,9 +136,13 @@ impl<'a> Typer<'_, '_, '_, 'a> {
                     _ => Some(ty),
                 }
             }
-            PrimitiveOutput::Is(ty @ (PrimitiveTy::ArrayOf(index) | PrimitiveTy::Rows(index) | PrimitiveTy::Rectangle(index))) => {
-                Some(self.array_for(ty, variable(index)?))
-            }
+            PrimitiveOutput::Is(
+                ty @ (PrimitiveTy::ArrayOf(index)
+                | PrimitiveTy::Rows(index)
+                | PrimitiveTy::Rectangle(index)
+                | PrimitiveTy::QueueOf(index)
+                | PrimitiveTy::NotifierOf(index)),
+            ) => Some(self.array_for(ty, variable(index)?)),
             PrimitiveOutput::Slice => Some(self.array_for(PrimitiveTy::ArrayOf(0), variable(0)?)),
             PrimitiveOutput::Is(ty) => self.concrete(ty),
             PrimitiveOutput::Product | PrimitiveOutput::Quotient => {

@@ -42,8 +42,12 @@ impl Pane {
         match self {
             Pane::Start => "Start".to_owned(),
             Pane::Function(function) => function.clone(),
-            // The type named from the root, as a function is: `a/Step.lct` is `a.Step`.
-            Pane::Type(file) => file.strip_suffix(".lct").unwrap_or(file).replace('/', "."),
+            // The type named from the root, as a function is: `a/Step.lct` is `a.Step`; one of a shipped library by its
+            // library, `<labcraft>/visa/Address.lct` is `visa.Address`.
+            Pane::Type(file) => {
+                let file = file.strip_prefix(labcraft_engine::shipped::PREFIX).unwrap_or(file);
+                file.strip_suffix(".lct").unwrap_or(file).replace('/', ".")
+            }
             panel => PANELS.iter().find(|(pane, _, _)| pane == panel).map_or_else(String::new, |(_, _, title)| (*title).to_owned()),
         }
     }

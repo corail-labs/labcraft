@@ -76,8 +76,8 @@ fn type_name(value: &Value) -> &'static str {
     }
 }
 
-/// The value against the part of the schema the registry uses: `type`, `enum`, `minimum`, `maximum`, and `items`
-/// and `properties` one level down.
+/// The value against the part of the schema the registry uses: `type`, `enum`, `minimum`, `maximum`, `maxItems`, and
+/// `items` and `properties` one level down.
 fn judge_value(name: &str, schema: &Value, value: &Value) -> Result<(), CommandError> {
     let invalid = |message: String| CommandError::of("params.invalid", name, message);
     let types: Vec<&str> = match &schema["type"] {
@@ -110,6 +110,11 @@ fn judge_value(name: &str, schema: &Value, value: &Value) -> Result<(), CommandE
         {
             return Err(invalid(format!("`{name}` is at most {maximum}")));
         }
+    }
+    if let (Some(most), Some(array)) = (schema["maxItems"].as_u64(), value.as_array())
+        && array.len() as u64 > most
+    {
+        return Err(invalid(format!("`{name}` holds at most {most} items")));
     }
     if let (Some(items), Some(array)) = (schema.get("items"), value.as_array()) {
         for (index, item) in array.iter().enumerate() {

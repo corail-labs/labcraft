@@ -1,0 +1,49 @@
+labcraft 1
+
+use core
+use scpi
+use time
+use ui
+use visa
+
+/// Holds the supply at the caller's `voltage` and measures its current every `period`, until the caller's `stop` is
+/// pressed or a command fails. Each measure goes to the caller's `current` and `trend`, and `over_limit` says whether
+/// it is above `limit`. `measured` is the current of the last iteration, and `count` the number of iterations.
+fn soak(
+    source: visa.Session,
+    voltage: element f64[V],
+    limit: f64[A],
+    period: duration,
+    stop: element bool,
+    current: element f64[A],
+    trend: element f64[A],
+    over_limit: element bool,
+    err: error = none,
+) -> (source: visa.Session, measured: f64[A], count: i32, err: error) {
+    session, measured, count, e_out = loop
+        carry s = source,
+        carry last = 0.0 A,
+        carry n = 0,
+        carry e = err
+    {
+        volts = ui.get(voltage)
+        s1, e1 = set_voltage(s, volts, err: e)
+        s2, raw, e2 = scpi.query_f64(s1, "MEAS:CURR?", err: e1)
+        amps = core.with_unit(raw, [A])
+        drawn = ui.set(trend, amps)
+        e3 = time.wait(period, err: e2)
+        failed = core.ne(e3, none)
+        high = core.gt(amps, limit)
+        lit = ui.set(over_limit, high)
+        pressed = ui.get(stop, after: e3)
+        halt = core.or(pressed, failed)
+        shown = ui.set(current, amps)
+        next e = e3
+        next last = amps
+        next n = core.add(n, 1)
+        next s = s2
+        until halt
+    }
+    source = session
+    err = e_out
+}

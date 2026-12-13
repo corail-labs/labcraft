@@ -1,0 +1,15 @@
+labcraft 1
+
+use core
+use errors
+
+/// A `for` whose carry of type `error` holds an error from its first iteration, and whose `until` comes true at its third.
+fn error_carry(values: [f64] = [1.0, 2.0, 3.0, 4.0]) -> (seen: [f64], err: error) {
+    err, seen = for x in values, carry e = none {
+        done = core.ge(x, 3.0)
+        e1 = errors.make(io.timeout, code: 7, message: "late")
+        next e = e1
+        collect x
+        until done
+    }
+}

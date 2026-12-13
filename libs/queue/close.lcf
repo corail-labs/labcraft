@@ -1,0 +1,23 @@
+labcraft 1
+
+/// Says that nothing more comes: the values already there are still taken. Runs after an error too.
+/// The block of a primitive of `queue` (appendix A.5): this file gives its terminals and its icon; its signature
+/// is that of appendix A.5, which this one follows as far as the grammar writes it.
+extern rust(crate: "labcraft-runtime", function: "queue.close")
+fn close<T>(queue: queue<T>, err: error = none) -> (err: error)
+
+terminals {
+    top 4
+    left 4
+    fill "#0B6B57"
+    stroke "#0B6B57"
+}
+
+icon 32 {
+    path "M9 4.52l-4.48 2.24l4.48 2.24l4.48 -2.24l-4.48 -2.24" width 1.556
+    path "M4.52 9l4.48 2.24l4.48 -2.24" width 1.556
+    path "M4.52 11.24l4.48 2.24l4.48 -2.24" width 1.556
+    path "M16.828 22.738a1.478 1.478 0 0 1 1.478 -1.478h7.388a1.478 1.478 0 0 1 1.478 1.478v4.433a1.478 1.478 0 0 1 -1.478 1.478h-7.388a1.478 1.478 0 0 1 -1.478 -1.478v-4.433z" width 1.556
+    path "M21.261 24.955a0.739 0.739 0 1 0 1.478 0a0.739 0.739 0 0 0 -1.478 0" width 1.556
+    path "M19.044 21.261v-2.955a2.955 2.955 0 1 1 5.91 0v2.955" width 1.556
+}

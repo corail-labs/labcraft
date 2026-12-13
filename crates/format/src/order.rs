@@ -105,7 +105,7 @@ fn inner_bodies(body: &Body) -> Vec<(Id, &Body)> {
     for statement in &body.statements {
         let StatementKind::Binding { value, .. } = &statement.kind else { continue };
         match value {
-            Rhs::Match(branching) | Rhs::Handle(branching) => found.extend(branching.arms.iter().map(|arm| (arm.id, &arm.body))),
+            Rhs::Match(_) | Rhs::Handle(_) | Rhs::Events(_) => found.extend(value.arms().iter().map(|arm| (arm.id, &arm.body))),
             Rhs::For(structure) => found.push((statement.id, &structure.body)),
             Rhs::Loop(structure) => found.push((statement.id, &structure.body)),
             Rhs::Call(_) | Rhs::Struct(_) | Rhs::Operand(_) => {}
@@ -134,7 +134,7 @@ pub(crate) fn sub_bodies(statement: &mut Statement) -> Vec<&mut Body> {
         return Vec::new();
     };
     match value {
-        Rhs::Match(branching) | Rhs::Handle(branching) => branching.arms.iter_mut().map(|arm| &mut arm.body).collect(),
+        Rhs::Match(_) | Rhs::Handle(_) | Rhs::Events(_) => value.arms_mut().iter_mut().map(|arm| &mut arm.body).collect(),
         Rhs::For(structure) => vec![&mut structure.body],
         Rhs::Loop(structure) => vec![&mut structure.body],
         Rhs::Call(_) | Rhs::Struct(_) | Rhs::Operand(_) => Vec::new(),
@@ -287,6 +287,11 @@ impl Analysis<'_> {
         match rhs {
             Rhs::Call(call) => self.call(call),
             Rhs::Match(branching) | Rhs::Handle(branching) => self.branching(branching),
+            Rhs::Events(events) => {
+                for arm in &events.arms {
+                    self.arm(arm);
+                }
+            }
             Rhs::For(structure) => {
                 let For { clauses, body, .. } = &**structure;
                 self.structure(clauses, body);
@@ -378,6 +383,14 @@ impl Analysis<'_> {
                     self.bind((binding.name, false), Binder::Structure);
                 }
             }
+            // A source reads its notifier, from outside the structure; an element is no line, and no value has its name (R-1).
+            Pattern::Source { source, binding, .. } => {
+                self.read((source.first, false));
+                if let Some(binding) = binding {
+                    self.bind((binding.name, false), Binder::Structure);
+                }
+            }
+            Pattern::Timeout { duration, .. } => self.operand(duration),
             Pattern::Range { .. } | Pattern::Ok { .. } => {}
         }
     }

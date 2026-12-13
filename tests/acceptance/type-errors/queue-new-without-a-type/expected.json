@@ -1,0 +1,30 @@
+{
+  "schema": "labcraft-check/1",
+  "status": "error",
+  "summary": {
+    "errors": 1,
+    "warnings": 0
+  },
+  "diagnostics": [
+    {
+      "code": "LC3019",
+      "severity": "error",
+      "file": "untyped.lcf",
+      "span": {
+        "start": {
+          "line": 7,
+          "column": 12
+        },
+        "end": {
+          "line": 7,
+          "column": 35
+        }
+      },
+      "function": "untyped",
+      "node": {
+        "name": "q",
+        "text": "q, e = queue.new(capacity: 10)"
+      }
+    }
+  ]
+}

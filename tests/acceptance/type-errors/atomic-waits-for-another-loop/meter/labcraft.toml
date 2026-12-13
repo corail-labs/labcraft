@@ -1,0 +1,4 @@
+# A library of the project whose function `hold`, marked `atomic`, reaches a wait for another loop through a call (spec 8.1).
+name = "meter"
+version = "0.1.0"
+atomic = ["hold"]

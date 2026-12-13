@@ -394,8 +394,36 @@ pub enum Rhs {
     Handle(Box<Branching>),
     For(Box<For>),
     Loop(Box<Loop>),
+    /// `events { … }` (spec 6.5, 0.7.0): each of its arms has a `Pattern::Source` or a `Pattern::Timeout`.
+    Events(Box<Events>),
     Struct(Box<StructLit>),
     Operand(Operand),
+}
+
+impl Rhs {
+    /// The arms of a `match`, a `handle` or an `events`; empty for anything else.
+    pub fn arms(&self) -> &[Arm] {
+        match self {
+            Rhs::Match(branching) | Rhs::Handle(branching) => &branching.arms,
+            Rhs::Events(events) => &events.arms,
+            Rhs::Call(_) | Rhs::For(_) | Rhs::Loop(_) | Rhs::Struct(_) | Rhs::Operand(_) => &[],
+        }
+    }
+
+    /// Whether a `match`, a `handle` or an `events` gives nothing: none of its arms has a `yield`, and its target is `_`
+    /// (spec 6.1). Anything else is not said to give nothing.
+    pub fn gives_nothing(&self) -> bool {
+        matches!(self, Rhs::Match(_) | Rhs::Handle(_) | Rhs::Events(_)) && self.arms().iter().all(|arm| arm.yields.values.is_empty())
+    }
+
+    /// As [`Rhs::arms`].
+    pub fn arms_mut(&mut self) -> &mut [Arm] {
+        match self {
+            Rhs::Match(branching) | Rhs::Handle(branching) => &mut branching.arms,
+            Rhs::Events(events) => &mut events.arms,
+            Rhs::Call(_) | Rhs::For(_) | Rhs::Loop(_) | Rhs::Struct(_) | Rhs::Operand(_) => &mut [],
+        }
+    }
 }
 
 /// A variant construction is a call too: `Reading.Value(v)`. `check` tells them apart.
@@ -501,6 +529,23 @@ impl Branching {
     }
 }
 
+/// An `events` structure (spec 6.5, 0.7.0): arms as those of a `match`, with no selector; each names its source, an element
+/// or a notifier (`Pattern::Source`), or is the `timeout` arm (`Pattern::Timeout`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Events {
+    pub id: Id,
+    pub open: Option<Comment>,
+    pub arms: Vec<Arm>,
+    pub end: Vec<Comment>,
+}
+
+impl Events {
+    /// Whether it gives nothing: none of its arms has a `yield`, and its target is `_` (spec 6.1).
+    pub fn gives_nothing(&self) -> bool {
+        self.arms.iter().all(|arm| arm.yields.values.is_empty())
+    }
+}
+
 /// An arm whose body is only a `yield` keeps its comments in `comments` (5.2): it goes on one line.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Arm {
@@ -567,6 +612,18 @@ pub enum Pattern {
         code: IntBound,
         binding: Option<Binding>,
     },
+    /// The source of an arm of `events` (0.7.0): an element or a notifier, by one name, and the name of the value of its
+    /// event, `voltage(x)`.
+    Source {
+        id: Id,
+        source: Path,
+        binding: Option<Binding>,
+    },
+    /// `timeout D`, an arm of `events` (0.7.0): `D` a `duration`, or a hole.
+    Timeout {
+        id: Id,
+        duration: Operand,
+    },
 }
 
 impl Pattern {
@@ -574,8 +631,11 @@ impl Pattern {
     pub fn bindings(&self) -> &[Binding] {
         match self {
             Pattern::Variant { bindings, .. } => bindings,
-            Pattern::Wildcard { binding, .. } | Pattern::Category { binding, .. } | Pattern::Code { binding, .. } => binding.as_slice(),
-            Pattern::Literal(_) | Pattern::Range { .. } | Pattern::Ok { .. } => &[],
+            Pattern::Wildcard { binding, .. }
+            | Pattern::Category { binding, .. }
+            | Pattern::Code { binding, .. }
+            | Pattern::Source { binding, .. } => binding.as_slice(),
+            Pattern::Literal(_) | Pattern::Range { .. } | Pattern::Ok { .. } | Pattern::Timeout { .. } => &[],
         }
     }
 }
@@ -892,12 +952,14 @@ pub struct Signed {
     pub digits: Name,
 }
 
-/// A side of a compact block that holds terminals: the bottom one has none (spec 11.2).
+/// A side of a compact block that holds terminals (spec 11.2). The bottom side has the places of the top one, and no
+/// size of its own (#254).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum BlockSide {
     Top,
     Left,
     Right,
+    Bottom,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -987,20 +1049,35 @@ impl BlockSide {
             BlockSide::Top => "top",
             BlockSide::Left => "left",
             BlockSide::Right => "right",
+            BlockSide::Bottom => "bottom",
         }
     }
 
+    pub const ALL: [BlockSide; 4] = [BlockSide::Top, BlockSide::Left, BlockSide::Right, BlockSide::Bottom];
+
     pub fn from_word(word: &str) -> Option<BlockSide> {
-        [BlockSide::Top, BlockSide::Left, BlockSide::Right].into_iter().find(|side| side.word() == word)
+        BlockSide::ALL.into_iter().find(|side| side.word() == word)
     }
 
-    /// The side across the block, where the other terminal of a pair goes (11.2); the top side has none.
+    /// The side across the block, where the other terminal of a pair goes (11.2); the top and the bottom side have
+    /// none: a pair named alone there moves alone (#254).
     pub fn facing(self) -> Option<BlockSide> {
         match self {
             BlockSide::Left => Some(BlockSide::Right),
             BlockSide::Right => Some(BlockSide::Left),
-            BlockSide::Top => None,
+            BlockSide::Top | BlockSide::Bottom => None,
         }
+    }
+
+    /// The top and the bottom side: their places run from the left and share the number of `top` (11.2).
+    pub fn horizontal(self) -> bool {
+        matches!(self, BlockSide::Top | BlockSide::Bottom)
+    }
+
+    /// Which terminal of a pass-through pair the name alone means on this side: the output on the right and the
+    /// bottom, the input on the left and the top (11.2).
+    pub fn means_output(self) -> bool {
+        matches!(self, BlockSide::Right | BlockSide::Bottom)
     }
 }
 
@@ -1059,8 +1136,11 @@ pub fn place_number(place: Place, count: u32) -> u32 {
 pub struct Icon {
     pub id: Id,
     pub comments: Attached,
-    /// The text of the size of the grid: `check` evaluates it (`LC5008`).
+    /// The text of the width of the grid, and of its height too when `height` is `None` (`icon 32`): `check`
+    /// evaluates them (`LC5008`, spec 11.1).
     pub grid: Name,
+    /// The text of the height of a grid written with two numbers (`icon 48 32`).
+    pub height: Option<Name>,
     pub items: Vec<IconItem>,
     pub end: Vec<Comment>,
 }

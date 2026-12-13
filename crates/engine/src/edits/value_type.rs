@@ -30,7 +30,7 @@ fn find(body: &Body, map: &SourceMap, line: u32, name: Name) -> Option<Id> {
         }
         if let StatementKind::Binding { value, .. } = &statement.kind {
             let inner: Vec<&Body> = match value {
-                Rhs::Match(branching) | Rhs::Handle(branching) => branching.arms.iter().map(|arm| &arm.body).collect(),
+                Rhs::Match(_) | Rhs::Handle(_) | Rhs::Events(_) => value.arms().iter().map(|arm| &arm.body).collect(),
                 Rhs::For(each) => vec![&each.body],
                 Rhs::Loop(repeat) => vec![&repeat.body],
                 Rhs::Call(_) | Rhs::Struct(_) | Rhs::Operand(_) => Vec::new(),
@@ -55,8 +55,8 @@ fn binds(statement: &Statement, name: Name) -> Option<Id> {
         return target;
     }
     match value {
-        Rhs::Match(branching) | Rhs::Handle(branching) => branching
-            .arms
+        Rhs::Match(_) | Rhs::Handle(_) | Rhs::Events(_) => value
+            .arms()
             .iter()
             .flat_map(|arm| arm.patterns().flat_map(|pattern| pattern.bindings().iter()))
             .find(|binding| binding.name == name)

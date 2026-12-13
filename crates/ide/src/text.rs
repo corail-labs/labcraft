@@ -237,6 +237,8 @@ pub struct Editing {
     unparsed: bool,
     /// The file is over [`MAX_EDIT`]: shown, not written.
     pub too_large: bool,
+    /// A file of a shipped library (`<labcraft>/visa/open.lcf`): shown, never written (ide.md 4).
+    shipped: bool,
     /// The rest was not read: past [`MAX_TEXT`].
     pub cut: bool,
     pub failure: Option<String>,
@@ -304,6 +306,7 @@ impl Editing {
             adopt: false,
             unparsed: false,
             too_large: false,
+            shipped: labcraft_engine::shipped::is_shipped_file(file),
             cut: false,
             failure: None,
             recovered: None,
@@ -315,6 +318,11 @@ impl Editing {
             format_asked: false,
             go_to_definition: false,
         }
+    }
+
+    /// Shown, not written: too large, or of a shipped library.
+    fn read_only(&self) -> bool {
+        self.too_large || self.shipped
     }
 
     pub fn loading(&self) -> bool {
@@ -353,7 +361,7 @@ impl Editing {
         }
         let paused = now - self.changed_at >= PAUSE || !focused;
         let fresh = self.sent != Some(self.code.field.revision());
-        if self.dirty() && fresh && paused && !self.too_large && self.status != Status::Stale && self.saving.is_none() && self.reading.is_none() {
+        if self.dirty() && fresh && paused && !self.read_only() && self.status != Status::Stale && self.saving.is_none() && self.reading.is_none() {
             self.save(host, Save::Write);
         }
         // Under the banner of a file changed elsewhere, what is typed is kept in the recovery folder (decision of the owner,
@@ -375,7 +383,7 @@ impl Editing {
                 diagnostics: service::after_bom(&base.text, service::diagnostics_of(report, &self.file)),
             });
         }
-        self.reading.is_some() || self.saving.is_some() || (self.dirty() && fresh && !self.too_large)
+        self.reading.is_some() || self.saving.is_some() || (self.dirty() && fresh && !self.read_only())
     }
 
     fn save(&mut self, host: &dyn Host, how: Save) {
@@ -556,7 +564,7 @@ impl Editing {
     /// "Format file" (Shift+Alt+F, `file.format`): at once when the file holds the text, else once the text typed is
     /// written. What to say when it cannot be.
     pub fn format(&mut self, host: &dyn Host) -> Option<&'static str> {
-        if self.too_large || self.loading() {
+        if self.read_only() || self.loading() {
             return Some("This text cannot be formatted here");
         }
         // The text that does not parse is the one sent last: nothing will be written to format.
@@ -651,10 +659,12 @@ impl Editing {
                 format!("This file is over {} MiB: the Text view shows it, read only", MAX_EDIT / 1024 / 1024)
             };
             ui.label(RichText::new(why).weak());
+        } else if self.shipped {
+            ui.label(RichText::new("A file of a shipped library: read only").weak());
         }
         let style = style(dark, select, ui.visuals());
         let label = format!("Text of {}", self.file);
-        let shown = kit_text_egui::Shown { read_only: self.too_large, tints, reveal: self.reveal.take(), label: &label };
+        let shown = kit_text_egui::Shown { read_only: self.read_only(), tints, reveal: self.reveal.take(), label: &label };
         let mut service = Service { file: &self.file, known, published: &mut self.published, scanned: &mut self.scanned };
         let output = kit_text_egui::show(ui, ("ide-text", &self.file), &mut self.code, &mut service, &style, &shown);
         // Ctrl+click there, or F12 at the cursor.

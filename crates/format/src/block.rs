@@ -33,7 +33,8 @@ pub struct Placed {
 /// What a `terminals` section says, once the lines that cannot apply are left out.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Section {
-    /// The places of the top side: its size, or 4, odd when a line puts a terminal on its `middle`.
+    /// The places of the top side, and of the bottom one: its size, or 4, odd when a line puts a terminal on the
+    /// `middle` of either.
     pub top_places: u32,
     /// The places of the left and right sides when the section gives them, odd likewise; otherwise they grow to hold
     /// their terminals.
@@ -72,7 +73,7 @@ impl Colours {
 }
 
 /// The terminal that a line of the section names, if it names one of the signature (11.2): `input x`, `output x`, or the
-/// name alone, which means the input on the left or the top and the output on the right when it is both.
+/// name alone, which means the input on the left or the top and the output on the right or the bottom when it is both.
 pub fn named(kind: &TerminalsKind, inputs: &[Name], outputs: &[Name]) -> Option<Which> {
     let TerminalsKind::Place { side, output, name, .. } = *kind else { return None };
     which(side, output, name, inputs.contains(&name), outputs.contains(&name))
@@ -84,7 +85,7 @@ fn which(side: BlockSide, output: Option<bool>, name: Name, is_input: bool, is_o
         Some(true) if is_output => Some(Which { output: true, name }),
         Some(false) if is_input => Some(Which { output: false, name }),
         Some(_) => None,
-        None if is_input && is_output => Some(Which { output: side == BlockSide::Right, name }),
+        None if is_input && is_output => Some(Which { output: side.means_output(), name }),
         None if is_input || is_output => Some(Which { output: is_output, name }),
         None => None,
     }
@@ -108,7 +109,7 @@ pub fn least_sizes(section: &Terminals, inputs: &[Name], outputs: &[Name], names
         let sized = |places: u32| if side == BlockSide::Top { (Some(places), None) } else { (None, Some(places)) };
         // No size below the highest place that a line of this side gives holds it: the search starts there, so that a
         // section of many lines is read a few times, not once per size.
-        let on_side = |line: &&Placed| if side == BlockSide::Top { line.side == BlockSide::Top } else { line.side != BlockSide::Top };
+        let on_side = |line: &&Placed| line.side.horizontal() == side.horizontal();
         let highest = read_now
             .lines
             .iter()
@@ -157,7 +158,7 @@ fn read_sized(
     for item in &section.items {
         match item.kind {
             TerminalsKind::Size { side, places } => {
-                let word = if side == BlockSide::Top { "top" } else { "left" };
+                let word = side.word();
                 if sizes.insert(side, item.id).is_some() {
                     problems.push((Code::Lc5015, format!("a second size for the `{word}` side: a side has one size (11.2)"), item.id));
                     continue;
@@ -173,7 +174,7 @@ fn read_sized(
                     let message = format!("`{word} {digits}`: this side has {least} to {most} places, so it is drawn with {value} (11.2)");
                     problems.push((Code::Lc5015, message, item.id));
                 }
-                *(if side == BlockSide::Top { &mut top } else { &mut left }) = Some(value);
+                *(if side.horizontal() { &mut top } else { &mut left }) = Some(value);
             }
             TerminalsKind::Band(place) => {
                 if band.is_some() {
@@ -239,7 +240,7 @@ fn read_sized(
     // A `middle` makes its side odd when its line names a terminal: one that names none does not count, as for the drawing.
     let middle_on = |sides: &[BlockSide]| lines.iter().any(|(_, side, place, ..)| *place == Place::Middle && sides.contains(side));
     let (top, left) = (given.0.or(top), given.1.or(left));
-    let top = odd_when_middle(top.unwrap_or(DEFAULT_TOP), middle_on(&[BlockSide::Top]));
+    let top = odd_when_middle(top.unwrap_or(DEFAULT_TOP), middle_on(&[BlockSide::Top, BlockSide::Bottom]));
     read.middle_sides = middle_on(&[BlockSide::Left, BlockSide::Right]);
     let left = left.map(|left| odd_when_middle(left, read.middle_sides));
     (read.top_places, read.left_places) = (top, left);
@@ -252,7 +253,7 @@ fn read_sized(
     let mut taken: HashMap<(BlockSide, Place), Id> = HashMap::new();
     for (id, side, place, terminal, pair) in lines {
         let count = match side {
-            BlockSide::Top => Some(top),
+            BlockSide::Top | BlockSide::Bottom => Some(top),
             BlockSide::Left | BlockSide::Right => left,
         };
         let shown = text(terminal.name);
@@ -277,7 +278,8 @@ fn read_sized(
             problems.push((Code::Lc5014, message, id));
             continue;
         }
-        // A pair named alone on the left or the right takes the same place of the facing side, unless a line names its other terminal.
+        // A pair named alone on the left or the right takes the same place of the facing side, unless a line names its other
+        // terminal; on the top or the bottom it moves alone (#254).
         let other = Which { output: !terminal.output, name: terminal.name };
         let facing = side.facing().filter(|_| pair && !named.contains_key(&other));
         let partner = facing.is_some();

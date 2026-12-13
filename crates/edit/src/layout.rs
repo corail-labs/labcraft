@@ -70,6 +70,7 @@ fn label_base(edit: &Edit, function: &Function, loc: &Loc) -> String {
     match &statement.kind {
         StatementKind::Binding { value: Rhs::Match(_), .. } => "match_node",
         StatementKind::Binding { value: Rhs::Handle(_), .. } => "handle_node",
+        StatementKind::Binding { value: Rhs::Events(_), .. } => "events_node",
         StatementKind::Binding { value: Rhs::For(_), .. } => "for_node",
         StatementKind::Binding { value: Rhs::Loop(_), .. } => "loop_node",
         _ => "node",
@@ -117,8 +118,7 @@ pub(crate) fn entry_of(edit: &Edit, function: &Function, loc: &Loc) -> Option<us
     let layout = edit.file.layout.as_ref()?;
     layout.items.iter().position(|item| {
         let LayoutKind::Node { node, .. } = &item.kind else { return false };
-        let parsed = NodeName { text: edit.text(node.name).to_owned(), is_label: node.is_label, line: None };
-        refs::find_nodes(edit, function, &parsed).as_slice() == [loc.clone()]
+        designates(edit, function, node, loc)
     })
 }
 
@@ -127,9 +127,21 @@ pub(crate) fn frame_entry_of(edit: &Edit, function: &Function, loc: &Loc) -> Opt
     let layout = edit.file.layout.as_ref()?;
     layout.items.iter().position(|item| {
         let LayoutKind::Frame { node: Some(node), .. } = &item.kind else { return false };
-        let parsed = NodeName { text: edit.text(node.name).to_owned(), is_label: node.is_label, line: None };
-        refs::find_nodes(edit, function, &parsed).as_slice() == [loc.clone()]
+        designates(edit, function, node, loc)
     })
+}
+
+/// Whether `node`, as an entry of `layout` names it, designates the node at `loc` and no other. The node at `loc` is
+/// asked first whether it bears that name, as [`refs::find_nodes`] asks each node: the other nodes are looked through only
+/// for an entry that may be its, so that a move of many nodes does not look through the whole function for each entry.
+fn designates(edit: &Edit, function: &Function, node: &NodeRef, loc: &Loc) -> bool {
+    let text = edit.text(node.name);
+    let Some(wanted) = edit.names.find(text) else { return false };
+    let bears = scope::statement(function, loc).is_some_and(|statement| refs::bears(statement, wanted, node.is_label));
+    bears && {
+        let parsed = NodeName { text: text.to_owned(), is_label: node.is_label, line: None };
+        refs::find_nodes(edit, function, &parsed).as_slice() == [loc.clone()]
+    }
 }
 
 /// Where the `node` entry of the node at `loc` fixes it, in its frame; none for a free node.
@@ -295,7 +307,10 @@ pub(crate) fn resize(edit: &mut Edit, judge: &dyn Judge, inside: Option<&str>, s
             let Some(loc) = locs.first().cloned() else { return Err(EditError::invalid("inside", "`inside` names a structure")) };
             let function = edit.body_function()?;
             let structure = scope::statement(function, &loc).is_some_and(|statement| {
-                matches!(&statement.kind, StatementKind::Binding { value: Rhs::Loop(_) | Rhs::For(_) | Rhs::Match(_) | Rhs::Handle(_), .. })
+                matches!(
+                    &statement.kind,
+                    StatementKind::Binding { value: Rhs::Loop(_) | Rhs::For(_) | Rhs::Match(_) | Rhs::Handle(_) | Rhs::Events(_), .. }
+                )
             });
             if !structure {
                 return Err(EditError::invalid("inside", format!("`{inside}` is no structure: only a structure has a frame of its own")));
@@ -491,7 +506,7 @@ pub(crate) fn arrange(
     edit: &mut Edit,
     judge: &dyn Judge,
     nodes: Option<&[String]>,
-    wires: &[String],
+    wires: &[labcraft_types::WireName],
     terminals: &[String],
     branch: Option<&[scope::Step]>,
 ) -> Result<(), EditError> {
@@ -504,8 +519,10 @@ pub(crate) fn arrange(
     // routes, into a structure or to its `until` too. Each name stands for the wire drawn that it designates (spec 11).
     let drawn = if wires.is_empty() { Vec::new() } else { judge.wires(&edit.path, &edit.original) };
     let of_value = crate::route::by_value(&drawn);
-    let resolved: Vec<(&String, Option<String>)> = wires.iter().map(|wire| (wire, crate::route::resolve(edit, &of_value, wire))).collect();
-    for (name, drawn) in &resolved {
+    // A `yield` named with its arm keeps its automatic route (spec 11): no entry names it, and the arm settles which.
+    let resolved: Vec<(&String, Option<String>)> =
+        wires.iter().map(|wire| (&wire.wire, crate::route::resolve(edit, &of_value, &wire.wire))).collect();
+    for (wire, (name, drawn)) in wires.iter().zip(&resolved) {
         refs::split_wire(name).map_err(|error| error.of("wires"))?;
         let names = |item: &LayoutItem| match &item.kind {
             LayoutKind::Wire { from, to, .. } => crate::route::entry_names(edit, &of_value, from, to, name, None),
@@ -517,7 +534,7 @@ pub(crate) fn arrange(
         };
         let routed = drawn.is_some() || edit.file.layout.as_ref().is_some_and(|layout| layout.items.iter().any(names));
         if !routed {
-            crate::wire::find(edit, judge, function, name).map_err(|error| match error.parameter {
+            crate::wire::find_in_arm(edit, judge, function, name, wire.arm.as_deref()).map_err(|error| match error.parameter {
                 Some(_) => error.of("wires"),
                 None => error,
             })?;

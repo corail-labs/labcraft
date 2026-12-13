@@ -18,7 +18,11 @@ fn operate(element: &str, act: Act) -> Intent {
 /// One element of each kind of 4a and 4b, as a control and as an indicator where the kind is both, in two columns.
 fn bench() -> Vec<labcraft_panel::Element> {
     vec![
-        with(element("voltage", "numeric", true, (0, 0), Some(json!("230.03 V"))), "label", "Voltage"),
+        // Of an `f64[V]`, which it shows in volts.
+        labcraft_panel::Element {
+            unit: Some("V".to_owned()),
+            ..with(element("voltage", "numeric", true, (0, 0), Some(json!("230.03 V"))), "label", "Voltage")
+        },
         element("reading", "numeric", false, (160, 0), Some(json!(12.5))),
         element("command", "text_box", true, (0, 56), Some(json!("MEAS?"))),
         element("answer", "text_box", false, (176, 56), Some(json!("ok"))),
@@ -196,7 +200,22 @@ fn a_value_typed_is_entered() {
     harness.run_steps(2);
     harness.key_press(Key::Tab);
     harness.run_steps(2);
-    assert_eq!(taken(&mut harness), [operate("voltage", Act::Set(json!(12)))]);
+    // A number typed alone takes the unit the control shows, V (#610).
+    assert_eq!(taken(&mut harness), [operate("voltage", Act::Set(json!("12 V")))]);
+
+    // A unit typed in any case, without its space, goes as the language writes it; one that spells two is said, not sent.
+    for (typed, asked) in [
+        ("500mv", operate("voltage", Act::Set(json!("500 mV")))),
+        ("2 pa", Intent::Say("Voltage: `pa` may be `Pa` or `pA`: type the unit as it is written".to_owned())),
+    ] {
+        named(&harness, "Voltage").focus();
+        harness.run_steps(2);
+        named(&harness, "Voltage").type_text(typed);
+        harness.run_steps(2);
+        harness.key_press(Key::Enter);
+        harness.run_steps(2);
+        assert_eq!(taken(&mut harness), [asked]);
+    }
 
     named(&harness, "Voltage").focus();
     harness.run_steps(2);

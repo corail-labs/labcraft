@@ -1,0 +1,131 @@
+labcraft 1
+
+use core
+use errors
+use file
+use notifier
+use queue
+use scpi
+use serial
+use string
+use time
+use ui
+use visa
+
+/// The soak test of `examples/soak/` as three loops that talk to each other. The HMI waits on the panel in an
+/// `events`: it passes each voltage set to the acquisition by the notifier `setpoint`, and a press of `stop` by the
+/// notifier `quit`. The acquisition holds the session of the supply: at each iteration it writes the set point, measures
+/// the current, shows it and queues it, then waits `period`; it ends when `quit` is true or a command fails, and then
+/// sends `quit` itself, so that the HMI ends too. The log takes each measure from the queue and appends it to the file
+/// `log`, one line each, until the queue is closed. After the acquisition, the queue is closed and the output switched
+/// off, even after an error; an Abort runs none of this (spec 8.2). `measured` is the current of the last iteration,
+/// `count` the number of iterations, and `logged` the number of measures the log took.
+fn soak_bench(
+    supply: string = "ASRL3::INSTR",
+    limit: f64[A] = 0.5 A,
+    period: duration = 200 ms,
+    log: string = "soak_bench.log",
+) -> (measured: f64[A], count: i32, logged: i32, err: error) {
+    cleared = file.write_text(log, "")
+    first = ui.get(voltage)
+    measures, e0 = queue.new<f64[A]>(capacity: 64)
+    logged, e13 = loop carry got = 0, carry e = cleared {
+        a, e14 = queue.dequeue(measures)
+        done, step, e15 = handle e14 {
+            ok => {
+                y = core.unitless(a, [A])
+                line = string.format("{y:.6}\n", y: y)
+                e16 = file.append_text(log, line, err: e)
+                yield (false, 1, e16)
+            }
+            queue.closed => yield (true, 0, e)
+            _(other) => yield (true, 0, other)
+        }
+        more = core.add(got, step)
+        next e = e15
+        next got = more
+        until done
+    }
+    quit = notifier.new(initial: false)
+    session, e1 = visa.open(supply)
+    session2, e2 = visa.set_serial(session, stop_bits: serial.StopBits.Two, flow: serial.Flow.DtrDsr, err: e1)
+    session3, e3 = visa.write(session2, "SYST:REM", err: e2)
+    setpoint = notifier.new(initial: first)
+    eh = loop carry e = none {
+        halt, h1 = events {
+            voltage(v) => {
+                h2 = notifier.send(setpoint, v, err: e)
+                yield (false, h2)
+            }
+            stop => {
+                h3 = notifier.send(quit, true, err: e)
+                yield (true, h3)
+            }
+            quit(asked) => yield (asked, e)
+        }
+        next e = h1
+        until halt
+    }
+    volts = core.unitless(first, [V])
+    command = string.format("VOLT {volts:.3}", volts: volts)
+    session4, e4 = visa.write(session3, command, err: e3)
+    session5, e5 = visa.write(session4, "OUTP ON", err: e4)
+    session6, measured, count, e6 = loop
+        carry s = session5,
+        carry last = 0.0 A,
+        carry n = 0,
+        carry e = e5
+    {
+        wanted = notifier.latest(setpoint)
+        w = core.unitless(wanted, [V])
+        order = string.format("VOLT {w:.3}", w: w)
+        s1, e7 = visa.write(s, order, err: e)
+        s2, raw, e8 = scpi.query_f64(s1, "MEAS:CURR?", err: e7)
+        amps = core.with_unit(raw, [A])
+        drawn = ui.set(trend, amps)
+        e9 = queue.enqueue(measures, amps, err: e8)
+        e10 = time.wait(period, err: e9)
+        asked = notifier.latest(quit, after: e10)
+        failed = core.ne(e10, none)
+        halt = core.or(asked, failed)
+        high = core.gt(amps, limit)
+        lit = ui.set(over_limit, high)
+        shown = ui.set(current, amps)
+        next e = e10
+        next last = amps
+        next n = core.add(n, 1)
+        next s = s2
+        until halt
+    }
+    closed = queue.close(measures, err: e6)
+    told = notifier.send(quit, true, after: e6)
+    session7, e11 = visa.write(session6, "OUTP OFF", after: told)
+    e12 = visa.close(session7, err: e11)
+    err = errors.merge(closed, e0, eh, e12, e13)
+}
+
+panel {
+    control supply: text_box(label: "Supply")
+    control limit: numeric(format: ".3 A", label: "Current limit")
+    control period: numeric(label: "Period")
+    control log: text_box(label: "Log file")
+    control stop: button(mode: latched, label: "Stop")
+    control voltage: numeric(default: 5 V, format: ".2 V", label: "Voltage")
+    indicator err: error(label: "Error")
+    indicator current: numeric(format: ".3 A", label: "Current")
+    indicator over_limit: led(label: "Over limit")
+    indicator trend: chart(history: 600, label: "Current over time")
+}
+
+layout {
+    element current at (176, 248)
+    element err at (416, 248)
+    element limit at (0, 112)
+    element log at (0, 280)
+    element over_limit at (336, 248)
+    element period at (0, 168)
+    element stop at (0, 224)
+    element supply at (0, 0)
+    element trend at (176, 0) size (480, 240)
+    element voltage at (0, 56)
+}

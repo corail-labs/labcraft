@@ -14,10 +14,10 @@ use serde_json::Value as Json;
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen_test::wasm_bindgen_test as test;
 
-use crate::{PROGRAMS, RUNS, RunCase};
+use crate::{PROGRAMS, RUNS, RunCase, SIMULATIONS};
 
-/// The repository in memory: the programs of `examples/`, `libs/` and `docs/rfc/`, and the files of every case, at their
-/// paths from the root.
+/// The repository in memory: the programs of `examples/`, `libs/` and `docs/rfc/`, the simulation files of `examples/`, and
+/// the files of every case, at their paths from the root.
 fn repository() -> Arc<Memory> {
     repository_as(|bytes| bytes.to_vec())
 }
@@ -25,7 +25,7 @@ fn repository() -> Arc<Memory> {
 /// [`repository`], each file as `written` gives it.
 fn repository_as(written: impl Fn(&[u8]) -> Vec<u8>) -> Arc<Memory> {
     let memory = Memory::new();
-    for file in PROGRAMS.iter().chain(RUNS.iter().flat_map(|case| case.files.iter())) {
+    for file in PROGRAMS.iter().chain(SIMULATIONS).chain(RUNS.iter().flat_map(|case| case.files.iter())) {
         memory.put(format!("/{}", file.path), written(file.bytes));
     }
     Arc::new(memory)
@@ -51,8 +51,8 @@ fn reverse_body(body: &mut labcraft_graph::Body) {
     for statement in &mut body.statements {
         if let StatementKind::Binding { value, .. } = &mut statement.kind {
             match value {
-                Rhs::Match(branching) | Rhs::Handle(branching) => {
-                    for arm in &mut branching.arms {
+                Rhs::Match(_) | Rhs::Handle(_) | Rhs::Events(_) => {
+                    for arm in value.arms_mut() {
                         reverse_body(&mut arm.body);
                     }
                 }
@@ -126,6 +126,22 @@ impl labcraft_engine::Clock for Real {
     }
 }
 
+/// The cases this harness runs: all but those whose function writes with `file`, which works on the real file system and
+/// not on the repository in memory (io.md 5), and which a host without files refuses (`io.unsupported`, WASM).
+/// `apps/labcraft-cli/tests/run.rs` runs them through the command line, on a copy of their folder, against their
+/// `expected.json` (`examples/soak_bench/`, scenarios 1 and 3 of 0.7.0).
+fn in_memory() -> impl Iterator<Item = &'static RunCase> {
+    RUNS.iter().filter(|case| !writes_files(case))
+}
+
+/// Whether the file of the function of a case, `FOLDER/FUNCTION.lcf` with a `/` for each `.`, uses `file`.
+fn writes_files(case: &RunCase) -> bool {
+    let params: Json = serde_json::from_str(case.run).unwrap_or_default();
+    let folder = params["folder"].as_str().unwrap_or(".");
+    let path = format!("{folder}/{}.lcf", params["function"].as_str().unwrap_or_default().replace('.', "/"));
+    PROGRAMS.iter().any(|program| program.path == path && std::str::from_utf8(program.bytes).is_ok_and(|text| text.contains("\nuse file\n")))
+}
+
 fn real_time(params: &Json) -> bool {
     params["mode"] == "real_time"
 }
@@ -150,8 +166,28 @@ fn run_case_on(case: &RunCase, memory: &Arc<Memory>) -> Ran {
     #[cfg(target_arch = "wasm32")]
     let report = labcraft_engine::run_to_end(&session, &params);
     let report = report.unwrap_or_else(|error| panic!("{}: a command error: {}", case.name, error.to_json()));
+    #[cfg(not(target_arch = "wasm32"))]
+    let report = with_run_panel(report, &mut session);
     let trace = report["trace"]["file"].as_str().and_then(|file| memory.get(format!("/{file}")));
     Ran { report, trace }
+}
+
+/// The report with what `run.panel` gives once the run has ended, under `run_panel`, which a case compares as a part of it.
+#[cfg(not(target_arch = "wasm32"))]
+fn with_run_panel(mut report: Json, session: &mut Session) -> Json {
+    let panel = session.execute("run.panel", &serde_json::json!({})).unwrap_or_else(|error| error.to_json());
+    if let Some(object) = report.as_object_mut() {
+        object.insert("run_panel".to_owned(), panel);
+    }
+    report
+}
+
+#[cfg(target_arch = "wasm32")]
+fn without_run_panel(mut expected: Json) -> Json {
+    if let Some(object) = expected.as_object_mut() {
+        object.remove("run_panel");
+    }
+    expected
 }
 
 /// What `expected` gives and `actual` does not hold: an object compares the keys it gives (`how` says how the values were
@@ -226,7 +262,7 @@ fn check_trace(name: &str, trace: &[u8], report: &Json) {
 fn the_corpus_of_runs_gives_its_expected_reports() {
     assert!(RUNS.len() >= 18, "the corpus of runs is embedded");
     let mut failed = Vec::new();
-    for case in RUNS {
+    for case in in_memory() {
         let params: Json = serde_json::from_str(case.run).unwrap_or_else(|error| panic!("{}: run.json: {error}", case.name));
         // Without threads, no run in real time (D-22): the scheduler in real time is tested apart, without the real clock.
         if cfg!(target_arch = "wasm32") && real_time(&params) {
@@ -234,6 +270,9 @@ fn the_corpus_of_runs_gives_its_expected_reports() {
         }
         let expected: Json = serde_json::from_str(case.expected).unwrap_or_else(|error| panic!("{}: expected.json: {error}", case.name));
         assert!(expected.get("how").is_some(), "{}: expected.json says how its values were found", case.name);
+        // A run to its end on this thread keeps no run for `run.panel` to read.
+        #[cfg(target_arch = "wasm32")]
+        let expected = without_run_panel(expected);
         // A run in real time is given three tries for what depends on the speed of the machine, the bound of `clock`, and only
         // for that: the rest must hold on each try (decision of the owner, 2026-11-11).
         let tries = if real_time(&params) { 3 } else { 1 };
@@ -248,8 +287,9 @@ fn the_corpus_of_runs_gives_its_expected_reports() {
             }
             ran = run_case(case);
         }
-        // A field that says how the run ended, or that it was cut, is asserted absent when the case does not give it.
-        for key in ["error", "fault", "abort", "truncated"] {
+        // A field that says how the run ended, that it was cut, what was set on its panel, or that an `events` dropped events
+        // (0.7.0), is asserted absent when the case does not give it.
+        for key in ["error", "fault", "abort", "truncated", "panel", "events"] {
             if expected.get(key).is_none() && ran.report.get(key).is_some() {
                 found.push(format!(".{key}: {}, expected none", ran.report[key]));
             }
@@ -268,7 +308,7 @@ fn the_corpus_of_runs_gives_its_expected_reports() {
 /// Scenario 5, point 3, *with M0b*: the order of lines means nothing (spec 5.2), so the programs of every case, each body
 /// written the other way round, run to the same results as their canonical text: status, outputs, error, fault, abort,
 /// resources, the commands of each instrument, the logs and the simulated clock, where a line is aside. The runs in real
-/// time are left out: their clock is a range.
+/// time are left out: their clock is a range; and so are those that replay a trace, which names the bytes of its files.
 #[test]
 fn the_programs_written_in_another_order_run_the_same() {
     let canonical = repository();
@@ -280,9 +320,11 @@ fn the_programs_written_in_another_order_run_the_same() {
     // The functions of more than one line: 20 when this was written.
     assert!(moved >= 10, "the lines of {moved} files moved");
     let mut differ = Vec::new();
-    for case in RUNS {
+    for case in in_memory() {
         let params: Json = serde_json::from_str(case.run).unwrap();
-        if real_time(&params) {
+        // A trace replayed names the bytes of the files of its run (cli.md 6.4): a program written in another order is
+        // another file, which it refuses (`LC8114`).
+        if real_time(&params) || params.get("replay").is_some() {
             continue;
         }
         let (first, second) = (results(&run_case_on(case, &canonical).report), results(&run_case_on(case, &other).report));
@@ -318,6 +360,7 @@ fn the_reader_of_the_viewer_reads_the_trace_of_a_run() {
             node("measured", vec![wire("measured", "Verdict")]),
             node("verdict", vec![wire("verdict", "Verdict")]),
         ],
+        sets: false,
     };
     let mut reader = Reader::new(expected, ReadLimits::default());
     reader.feed(ran.trace.as_deref().unwrap());
@@ -383,7 +426,7 @@ fn drawing_of_case(
 fn every_trace_of_the_corpus_fits_the_drawing_of_its_function() {
     let memory = repository();
     let mut read = 0;
-    for case in RUNS {
+    for case in in_memory() {
         let params: Json = serde_json::from_str(case.run).unwrap();
         if real_time(&params) {
             continue;
@@ -412,7 +455,7 @@ fn every_trace_of_the_corpus_fits_the_drawing_of_its_function() {
 fn the_values_of_each_run_draw_their_snapshot() {
     let memory = repository();
     let mut written = std::collections::BTreeMap::new();
-    for case in RUNS {
+    for case in in_memory() {
         let params: Json = serde_json::from_str(case.run).unwrap();
         if real_time(&params) {
             continue;
@@ -645,7 +688,7 @@ fn the_family_traces_reads_without_a_fault() {
     #[cfg(target_arch = "wasm32")]
     return;
     let mut prefixes = 0;
-    for case in RUNS {
+    for case in in_memory() {
         let params: Json = serde_json::from_str(case.run).unwrap();
         if real_time(&params) || params["folder"] != "examples" {
             continue;

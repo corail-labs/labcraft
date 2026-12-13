@@ -26,7 +26,15 @@ layout {
 
 fn callable(name: &str, kind: &str, signature: &str) -> Callable {
     let library = name.rsplit_once('.').map(|(library, _)| library.to_owned()).unwrap_or_default();
-    Callable { name: name.to_owned(), library, kind: kind.to_owned(), signature: signature.to_owned(), doc: None, typed: Typed::default() }
+    Callable {
+        name: name.to_owned(),
+        library,
+        kind: kind.to_owned(),
+        signature: signature.to_owned(),
+        doc: None,
+        file: None,
+        typed: Typed::default(),
+    }
 }
 
 fn callables() -> Vec<Callable> {
@@ -61,7 +69,9 @@ impl Asked {
             errors: 0,
             warnings: 0,
             needs: Vec::new(),
+            inputs: Vec::new(),
             external: false,
+            live: false,
         };
         Asked {
             callables: callables(),

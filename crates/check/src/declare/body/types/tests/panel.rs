@@ -258,7 +258,8 @@ fn a_value_unknown_in_part_says_nothing_of_the_others() {
             &["x = ui.get(b)", "_ = ui.set(g, [x])", "p = core.abs(v)", "q = core.abs(w)", "_ = ui.set(g, [p])", "_ = ui.set(g, [q])"],
             panel
         ),
-        ["LC5013"]
+        ["LC5010", "LC5013"],
+        "`b` is read, so it says its type (#584)"
     );
 }
 
@@ -430,17 +431,33 @@ fn an_alias_says_what_it_names() {
 }
 
 #[test]
-fn a_kind_that_m0_does_not_know_accepts_everything() {
+fn a_kind_that_the_table_does_not_hold_takes_any_type() {
     assert_eq!(judged("l: Limits", "", "", "control l: group"), NOTHING);
     assert_eq!(judged("", "", NO_BODY, "control pages: tabs"), NOTHING, "nothing gives it a type, and it is no mistake");
-    assert_eq!(judged("", "x: i32", "x = ui.get(pages)", "control pages: tabs"), NOTHING, "its type stays unknown");
-    assert_eq!(
-        judged("", "", "x = ui.get(pages)\n_ = ui.set(a, x)", "control pages: tabs\nindicator a: numeric"),
-        NOTHING,
-        "what it gives says nothing"
-    );
+    assert_eq!(judged("v: bool", "", "_ = ui.set(lamp, v)", "indicator lamp: gauge"), NOTHING, "what nothing reads needs no type: no `LC5010`");
     assert_eq!(judged("", "", NO_BODY, "indicator a: gauge(default: \"x\")"), NOTHING, "M0 does not know what it shows");
     assert_eq!(judged("v: f64, w: string", "", "_ = ui.set(g, v)\n_ = ui.set(g, w)", "indicator g: gauge"), ["LC5013"], "an element has one type");
+}
+
+/// From 0.6.0, what a `ui.get` reads says its type, whatever its kind: else the run would read an element without one (#584).
+#[test]
+fn a_read_of_a_kind_that_the_table_does_not_hold_needs_a_type() {
+    let said = found("", "yes: bool", "yes = ui.get(arm)", "control arm: bUtton(mode: pressed)");
+    assert_eq!(said.iter().map(|d| d.code().as_str()).collect::<Vec<_>>(), ["LC5010"]);
+    assert!(said[0].message.contains("its kind `bUtton` is not known"), "{}", said[0].message);
+    assert!(said[0].fixes.is_empty(), "no kind, so no `default:` to offer: {:?}", said[0].fixes);
+    assert_eq!(judged("", "yes: bool", "yes = ui.get<bool>(arm)", "control arm: gauge"), ["LC5010"], "what a call writes does not say it");
+    assert_eq!(judged("", "yes: bool", "yes = ui.get(arm)", "control arm: gauge(default: false)"), NOTHING, "a `default:` says it");
+    assert_eq!(judged("yes: bool", "", "_ = ui.get(yes)", "control yes: gauge"), NOTHING, "so does an input of its name");
+    assert_eq!(
+        judged("", "", "x = ui.get(pages)\n_ = ui.set(a, x)", "control pages: tabs\nindicator a: numeric"),
+        ["LC5010"],
+        "what it gives says nothing more"
+    );
+    let callee = "fn take(stop: element bool) -> (n: i32) {\n    n = 1\n}\n";
+    let caller =
+        "use ui\n\nfn f() -> (yes: bool, n: i32) {\n    yes = ui.get(arm)\n    n = take(stop: arm)\n}\n\npanel {\n    control arm: gauge\n}\n";
+    assert_eq!(codes(&[("take.lcf", callee), ("f.lcf", caller)]), NOTHING, "so does the element parameter it is passed to");
 }
 
 #[test]
@@ -758,4 +775,50 @@ fn a_variant_a_function_or_an_array_is_no_element() {
 fn an_output_named_like_an_element_parameter_is_refused() {
     let f = "use ui\n\nfn f(stop: element bool) -> (stop: bool) {\n    stop = ui.get(stop)\n}\n";
     assert_eq!(codes(&[("f.lcf", f)]), ["LC2014"]);
+}
+
+/// Whether each function of `files` reads its panel while it runs, by the file that declares it.
+fn live(files: &[(&str, &str)]) -> Vec<(String, bool)> {
+    let checked = run(files);
+    assert_eq!(diagnostics(files), [], "the files check");
+    checked.files.iter().map(|file| (file.shown.clone(), file.resolved.reads_panel_live())).collect()
+}
+
+/// A function reads its panel live when the diagram reads an element that is no input, or passes one to an element parameter
+/// (ide.md 3, spec 10.1): the window runs it in real time. An element with the name of an input is read once, at the start.
+#[test]
+fn a_function_that_reads_its_panel_live_is_found() {
+    let read = program("", "x: f64", "x = ui.get(level)", "control level: numeric(default: 0.0)");
+    assert_eq!(live(&[("f.lcf", read.as_str())]), [("f.lcf".to_owned(), true)]);
+    let input = program("period: f64[s] = 200 ms", "x: f64[s]", "x = ui.get(period)", "control period: numeric");
+    assert_eq!(live(&[("f.lcf", input.as_str())]), [("f.lcf".to_owned(), false)], "an input is read at the start");
+    let written = program("", "", "ui.set(count, 1)", "indicator count: numeric(default: 0)");
+    assert_eq!(live(&[("f.lcf", written.as_str())]), [("f.lcf".to_owned(), false)], "a function that only writes its panel");
+    let indicator = program("", "x: f64", "x = ui.get(shown)", "indicator shown: numeric(default: 0.0)");
+    assert_eq!(live(&[("f.lcf", indicator.as_str())]), [("f.lcf".to_owned(), false)], "only the program sets an indicator");
+    // An arm of an `events` hears its element while the call goes (spec 6.5), with no `ui.get`.
+    let heard = program(
+        "",
+        "x: bool",
+        "x = events {
+        stop => yield true
+    }",
+        "control stop: button",
+    );
+    assert_eq!(live(&[("f.lcf", heard.as_str())]), [("f.lcf".to_owned(), true)], "an element that an arm hears");
+    let caller = "fn f() -> (y: f64[A]) {\n    y = read_trend(trend: current)\n}\n\npanel {\n    indicator current: chart\n}\n";
+    let callee = format!("{READS}\n");
+    let mut found = live(&[("f.lcf", caller), ("read_trend.lcf", callee.as_str())]);
+    found.sort();
+    assert_eq!(found, [("f.lcf".to_owned(), true), ("read_trend.lcf".to_owned(), true)], "passed, and an element parameter read");
+}
+
+/// A brace in a `format:` would end the field of its template, even as its fill: a warning, and no text (decision of the owner,
+/// 2026-12-05).
+#[test]
+fn a_brace_in_a_format_is_refused() {
+    let volts = |format: &str| warned("v: f64[V]", "", "", &format!("control v: numeric(format: \"{format}\")"));
+    assert_eq!(volts("}>8.2"), ["LC5021"]);
+    assert_eq!(volts("{<8.2"), ["LC5021"]);
+    assert_eq!(volts("*>8.2"), NOTHING);
 }

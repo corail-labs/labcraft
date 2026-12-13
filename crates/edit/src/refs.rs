@@ -2,7 +2,8 @@
 //! `@N`, the line where it starts; an input as the end of a wire, a wire by `value -> node` or `value -> node.input`, a
 //! terminal by `output x`.
 
-use labcraft_graph::{Function, StatementKind, Terminal};
+use labcraft_graph::{Function, Statement, StatementKind, Terminal};
+use labcraft_types::Name;
 
 use crate::EditError;
 use crate::model::Edit;
@@ -47,6 +48,8 @@ pub(crate) enum Part {
     Variadic(String, usize),
     /// `n.next.x`.
     Next(String),
+    /// `h.source.quit`: the wire of the notifier that an arm of an `events` names (0.7.0, 9.2).
+    Source(String),
 }
 
 /// The end of a wire.
@@ -74,6 +77,7 @@ impl InputName {
         let part = match rest.as_slice() {
             [] => Part::Alone,
             ["next", name] => Part::Next((*name).to_owned()),
+            ["source", name] => Part::Source((*name).to_owned()),
             [piece] => match number(piece) {
                 Some(index) => Part::Index(index),
                 None => Part::Name((*piece).to_owned()),
@@ -138,15 +142,18 @@ pub(crate) fn find_nodes(edit: &Edit, function: &Function, name: &NodeName) -> V
     let Some(wanted) = edit.names.find(&name.text) else { return Vec::new() };
     scope::all(function)
         .into_iter()
-        .filter(|loc| {
-            let Some(statement) = scope::statement(function, loc) else { return false };
-            if name.is_label {
-                statement.label.is_some_and(|label| label.name == wanted)
-            } else {
-                !matches!(statement.kind, StatementKind::Gather(_, _) | StatementKind::Until(_)) && scope::line_name(statement) == Some(wanted)
-            }
-        })
+        .filter(|loc| scope::statement(function, loc).is_some_and(|statement| bears(statement, wanted, name.is_label)))
         .collect()
+}
+
+/// Whether `statement` bears the name `wanted`: as its label when `is_label`, else as the name of its line, which a
+/// `gather` or an `until` never bears.
+pub(crate) fn bears(statement: &Statement, wanted: Name, is_label: bool) -> bool {
+    if is_label {
+        statement.label.is_some_and(|label| label.name == wanted)
+    } else {
+        !matches!(statement.kind, StatementKind::Gather(_, _) | StatementKind::Until(_)) && scope::line_name(statement) == Some(wanted)
+    }
 }
 
 /// The one statement that a node name names, or `edit.unknown` with the nearest names, or `edit.ambiguous`.

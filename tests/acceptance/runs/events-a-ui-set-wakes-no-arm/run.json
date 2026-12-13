@@ -1,0 +1,11 @@
+{
+  "function": "writes",
+  "set": [
+    {
+      "element": "level",
+      "value": 9,
+      "at": "300 ms"
+    }
+  ],
+  "folder": "tests/acceptance/runs/events-a-ui-set-wakes-no-arm"
+}

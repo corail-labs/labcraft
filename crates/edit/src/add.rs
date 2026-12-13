@@ -24,6 +24,7 @@ pub(crate) fn node(
     body: &[Step],
     edited: &mut Edited,
 ) -> Result<(), EditError> {
+    let (call, type_text) = crate::type_args::split(call)?;
     let segments: Vec<&str> = call.split('.').collect();
     if call.is_empty() || !segments.iter().all(|segment| is_name(segment)) {
         return Err(EditError::invalid("call", format!("`{call}` is not the name of a function, a struct type or a variant: names joined by `.`")));
@@ -36,6 +37,11 @@ pub(crate) fn node(
                 .expecting(nearest));
         }
     };
+    // Its type arguments (spec 3.5), with the `use` of their libraries, before the names are chosen.
+    let type_args: Box<[labcraft_graph::TypeExpr]> = match type_text {
+        Some(text) => crate::type_args::of_added(edit, judge, &callable, call, text, name, edited)?.into_boxed_slice(),
+        None => Box::new([]),
+    };
     // The `use` that this command adds takes the name of its library too (R-1), as one already in the file does.
     let mut taken = taken(edit);
     taken.extend(callable.library.clone());
@@ -45,7 +51,7 @@ pub(crate) fn node(
         id,
         comments: Attached::default(),
         label: None,
-        kind: StatementKind::Call(Box::new(Call { id, callee: path.clone(), type_args: Box::new([]), args: Box::new([]) })),
+        kind: StatementKind::Call(Box::new(Call { id, callee: path.clone(), type_args: type_args.clone(), args: Box::new([]) })),
     };
     let named = match callable.kind {
         Kind::Function => {
@@ -54,7 +60,7 @@ pub(crate) fn node(
                 let id = edit.id();
                 args.push(Arg::Value { id, name: None, value: Operand::Text(id, "".into()) });
             }
-            let call_node = Box::new(Call { id, callee: path, type_args: Box::new([]), args: args.into_boxed_slice() });
+            let call_node = Box::new(Call { id, callee: path, type_args, args: args.into_boxed_slice() });
             if callable.outputs.is_empty() {
                 // A node with no output is named by a label (N-14).
                 let label = match name {

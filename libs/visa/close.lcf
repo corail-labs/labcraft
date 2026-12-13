@@ -25,3 +25,18 @@ fn close(session: Session, err: error = none) -> (err: error) {
     }
     err = closed
 }
+
+terminals {
+    left 3
+}
+
+icon 48 32 {
+    path "M32.72 20.36l-4.36 4.36" width 2.18
+    path "M18.55 16l5.45 5.45l-1.635 1.635a3.854 3.854 0 1 1 -5.45 -5.45l1.635 -1.635z" width 2.18
+    path "M29.45 16l-5.45 -5.45l1.635 -1.635a3.854 3.854 0 1 1 5.45 5.45l-1.635 1.635z" width 2.18
+    path "M14.19 25.81l2.725 -2.725" width 2.18
+    path "M31.085 8.915l2.725 -2.725" width 2.18
+    path "M21.82 14.91l-2.18 2.18" width 2.18
+    path "M25.09 18.18l-2.18 2.18" width 2.18
+    path "M28.36 20.36l4.36 4.36" width 2.18
+}

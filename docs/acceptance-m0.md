@@ -230,7 +230,8 @@ feasibility prototype. Point 5 by Ctrl-C or an MCP `abort`, in real time, came w
   clock of the run (spec 8.2).
 
 **For M2 (moved from M0):** two loops communicate through a queue; when the producer stops, the
-consumer stops cleanly, without losing an element already queued and without waiting forever.
+consumer stops cleanly, without losing an element already queued and without waiting forever. Release 0.7.0
+takes it as its scenario 1 ([acceptance-0.7.0.md](acceptance-0.7.0.md)).
 
 ## Scenario 4: a hostile input never crashes the tool
 

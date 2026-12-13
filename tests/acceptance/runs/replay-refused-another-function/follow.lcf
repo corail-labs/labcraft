@@ -1,0 +1,20 @@
+labcraft 1
+
+/// Each level set on the panel, in the order its events come, until `stop` is pressed.
+fn follow() -> (seen: [f64]) {
+    _, seen = loop carry quit = false {
+        done, x = events {
+            level(v) => yield (false, v)
+            stop => yield (true, 0.0)
+        }
+        next quit = done
+        collect x
+        until done
+    }
+}
+
+panel {
+    control level: numeric(default: 0.0)
+    control note: text_box
+    control stop: button
+}

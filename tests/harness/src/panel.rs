@@ -21,7 +21,11 @@ fn the_widgets_of_4a_draw_in_wasm() {
         arguments: vec![("label".to_owned(), "Voltage".to_owned())],
         place: Rect { x: 0, y: 0, size: kind(kind_name).unwrap().size },
         value: Some(value),
+        text: None,
+        unit: None,
         variants: Vec::new().into(),
+        kinds: Vec::new().into(),
+        fixed: false,
     };
     let texts = |shapes: Vec<Shape>| -> Vec<String> {
         shapes.into_iter().filter_map(|shape| if let Shape::Text { text, .. } = shape { Some(text) } else { None }).collect()
@@ -49,7 +53,11 @@ fn the_plots_draw_in_wasm() {
         arguments,
         place: Rect { x: 0, y: 0, size: kind(kind_name).unwrap().size },
         value: Some(value),
+        text: None,
+        unit: None,
         variants: Vec::new().into(),
+        kinds: Vec::new().into(),
+        fixed: false,
     };
     let chart = |points: usize| {
         let history = (0..points).map(|i| json!(format!("{} V", 230.0 + (i as f64 / 50.0).sin()))).collect();
@@ -83,7 +91,11 @@ fn the_widgets_of_4c_draw_in_wasm() {
         arguments: Vec::new(),
         place: Rect { x: 0, y: 0, size: kind(kind_name).unwrap().size },
         value: Some(value),
+        text: None,
+        unit: None,
         variants: vec!["Mode.Off".to_owned(), "Mode.Fast".to_owned()].into(),
+        kinds: Vec::new().into(),
+        fixed: false,
     };
     let texts = |shapes: Vec<Shape>| -> Vec<String> {
         shapes.into_iter().filter_map(|shape| if let Shape::Text { text, .. } = shape { Some(text) } else { None }).collect()

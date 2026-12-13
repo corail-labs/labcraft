@@ -17,3 +17,8 @@ categories = [
     "visa.invalid_session",
     "visa.resource_not_found",
 ]
+
+[mask]
+band = "VISA"
+color = "#4E6A8A"
+stroke = "#4E6A8A"

@@ -14,6 +14,40 @@ pub struct Scanner<'a> {
     max_depth: usize,
 }
 
+/// Whether a value, as a line gives it, holds a mark of a cut: an object with a member whose name starts with `$`
+/// (`$cut`, `$len` and `$head`), which no name of the language does (`docs/commands.md`, 5). The text is a value the
+/// scanner read, so its strings close.
+pub fn holds_cut(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    let mut at = 0;
+    while let Some(&byte) = bytes.get(at) {
+        if byte != b'"' {
+            at += 1;
+            continue;
+        }
+        let start = at + 1;
+        at = start;
+        while let Some(&byte) = bytes.get(at) {
+            match byte {
+                b'\\' => at += 2,
+                b'"' => break,
+                _ => at += 1,
+            }
+        }
+        let contents = bytes.get(start..at).unwrap_or_default();
+        at += 1;
+        let mut next = at;
+        while let Some(b' ' | b'\t' | b'\n' | b'\r') = bytes.get(next) {
+            next += 1;
+        }
+        let dollar = contents.starts_with(b"$") || contents.starts_with(b"\\u0024");
+        if dollar && bytes.get(next) == Some(&b':') {
+            return true;
+        }
+    }
+    false
+}
+
 /// An unsigned integer; one past `u64::MAX` reads as `u64::MAX`, which is beyond every bound it is checked against.
 pub type Uint = u64;
 
@@ -211,6 +245,14 @@ impl<'a> Scanner<'a> {
             self.digits();
         }
         Ok(())
+    }
+
+    /// A number of JSON, as the line writes it.
+    pub fn number_text(&mut self) -> Result<&'a str, Bad> {
+        self.ws();
+        let start = self.pos;
+        self.number()?;
+        self.text.get(start..self.pos).ok_or(Bad)
     }
 
     fn digits(&mut self) {

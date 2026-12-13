@@ -1,0 +1,90 @@
+{
+  "how": "Scenario 5, point 4 (acceptance-0.7.0.md). `queue.new` with a capacity below 1 fails with `queue.invalid_capacity` and gives an invalid handle (spec 8.3, A.5): `made` is that error, made at the node `q`, line 7. On an invalid handle each function of `queue` fails with `core.invalid_queue` (spec A.5, 7.2): `queue.close` (`closed`, line 8), `queue.dequeue` (`read`, line 9, its value the default of `f64`, 0.0, spec 7.2) and `queue.enqueue` (`put`, line 10). Each error is made in the top-level function, so `callers` is `[]` (commands.md 5); its `code` is 0, as no original code exists (spec 7.1); messages are not asserted. On an invalid handle each fails at once, whatever its `timeout:` (spec A.5): the dequeue does not wait its 1 s, and the run ends at 0 ms. The function has no `err` output, so the status is `ok` (spec 8.2). No resource (spec 8.1). The check finds nothing: every `err` output is bound to an output, and the dequeue has a `timeout:`. A `queue.new` that failed made no queue, so the run made none and `queues` is absent (commands.md 7); an absent field cannot be compared, so it is not asserted.",
+  "status": "ok",
+  "outputs": [
+    {
+      "name": "made",
+      "type": "error",
+      "value": {
+        "category": "queue.invalid_capacity",
+        "code": 0,
+        "origin": {
+          "function": "invalid",
+          "node": "q",
+          "file": "tests/acceptance/runs/queue-invalid-handle-and-capacity/invalid.lcf",
+          "line": 7,
+          "callers": []
+        },
+        "others": []
+      }
+    },
+    {
+      "name": "put",
+      "type": "error",
+      "value": {
+        "category": "core.invalid_queue",
+        "code": 0,
+        "origin": {
+          "function": "invalid",
+          "node": "put",
+          "file": "tests/acceptance/runs/queue-invalid-handle-and-capacity/invalid.lcf",
+          "line": 10,
+          "callers": []
+        },
+        "others": []
+      }
+    },
+    {
+      "name": "got",
+      "type": "f64",
+      "value": 0.0
+    },
+    {
+      "name": "read",
+      "type": "error",
+      "value": {
+        "category": "core.invalid_queue",
+        "code": 0,
+        "origin": {
+          "function": "invalid",
+          "node": "got",
+          "file": "tests/acceptance/runs/queue-invalid-handle-and-capacity/invalid.lcf",
+          "line": 9,
+          "callers": []
+        },
+        "others": []
+      }
+    },
+    {
+      "name": "closed",
+      "type": "error",
+      "value": {
+        "category": "core.invalid_queue",
+        "code": 0,
+        "origin": {
+          "function": "invalid",
+          "node": "closed",
+          "file": "tests/acceptance/runs/queue-invalid-handle-and-capacity/invalid.lcf",
+          "line": 8,
+          "callers": []
+        },
+        "others": []
+      }
+    }
+  ],
+  "clock": {
+    "simulated_ms": 0.0
+  },
+  "resources": {
+    "opened": 0,
+    "open": [],
+    "leaked": []
+  },
+  "check": {
+    "summary": {
+      "errors": 0,
+      "warnings": 0
+    },
+    "diagnostics": []
+  }
+}

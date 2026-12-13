@@ -1,0 +1,6 @@
+{
+  "function": "stuck",
+  "folder": "tests/acceptance/runs/fault-LC8010-deadlock",
+  "mode": "real_time",
+  "timeout": "300 ms"
+}

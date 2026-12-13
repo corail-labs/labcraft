@@ -68,6 +68,9 @@ pub enum Answer {
     Close,
 }
 
+/// The width of the dot of a segment ([`Segment::dot`]).
+const DOT: f32 = 6.0;
+
 /// Shows the bar in `ui`, the room of the top of the window.
 pub fn show(ui: &mut egui::Ui, bar: &Bar) -> Vec<Answer> {
     // The two ends are drawn by two bodies of the bar, each of which says what was clicked in it.
@@ -151,6 +154,13 @@ fn trailing(ui: &mut egui::Ui, bar: &Bar) -> Vec<Answer> {
         ui.spacing_mut().item_spacing = Vec2::new(6.0, 0.0);
         for segment in bar.right {
             let mut response = ui.add(egui::Button::new(RichText::new(&segment.text).small()).frame(false));
+            if segment.dot {
+                // Painted, not a glyph that a face may lack; the readers of the screen hear what the hover says.
+                let said = format!("{}, {}", segment.text, segment.hover.as_deref().unwrap_or_default());
+                response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, said.clone()));
+                let (dot, _) = ui.allocate_exact_size(Vec2::new(DOT, response.rect.height()), egui::Sense::hover());
+                ui.painter().circle_filled(dot.center(), DOT / 2.0, crate::theme::Tokens::of(ui.ctx()).accent);
+            }
             if let Some(hover) = &segment.hover {
                 response = response.on_hover_text(hover.as_str());
             }

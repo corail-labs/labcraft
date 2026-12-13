@@ -5,7 +5,7 @@ use std::collections::HashSet;
 
 use serde_json::{Value, json};
 
-use super::{ok, real_session_with, session};
+use super::{codes, ok, real_session_with, session};
 use crate::{Memory, Session};
 
 /// Sets a `numeric` and a `chart` with no wait, until its `stop` is pressed.
@@ -79,8 +79,11 @@ fn the_panel_is_read_while_the_run_goes_and_keeps_its_last_values() {
     let report = ok(&mut session, "run.wait", json!({ "wait": "10 s" }));
     assert_eq!(report["status"], "ok", "{report}");
     // Scenario 6, point 3: once the run ends, each element shows the last value set.
-    let end = panel(&mut session, since);
-    assert_eq!(end["ended"], true, "{end}");
+    let ended = panel(&mut session, since);
+    assert_eq!(ended["ended"], true, "{ended}");
+    // From 0, which gives every element, not only what changed since the last read of the loop (that read can
+    // already have seen the final value, leaving nothing new for the read that follows the end).
+    let end = panel(&mut session, 0);
     let count = element(&end, "count").unwrap();
     assert_eq!(count["value"], report["outputs"][0]["value"], "the last `m` set is the count the loop gives");
     let trend = element(&end, "trend").unwrap();
@@ -133,4 +136,116 @@ fn the_panel_of_a_run_is_kept_until_the_next_run() {
     let gone = session.execute("run.panel", &json!({ "run": "r1" })).unwrap_err();
     assert_eq!(gone.code, "run.unknown");
     assert_eq!(ok(&mut session, "run.panel", json!({}))["run"], "r2");
+}
+
+/// A `numeric` with a `format:` comes with its text as `string.format` writes it (commands.md 9.9, spec 5.4): `.2` writes
+/// 1.234 with two decimals, `1.23`; a format that cannot write the value (a unit for a number without one, `LC5021`) gives
+/// no text, and the element shows its value as if it were not written. Worked out by hand from spec 5.4.
+#[test]
+fn a_numeric_with_a_format_comes_with_its_text() {
+    let program = "labcraft 1\n\nuse ui\n\n/// Shows two numbers.\nfn show() -> (y: f64) {\n    a = ui.set(volts, 1.234)\n    y = ui.set(other, 1.234, after: a)\n}\n\n\
+                   panel {\n    indicator volts: numeric(format: \".2\")\n    indicator other: numeric(format: \".2 mV\")\n}\n";
+    let memory = Memory::new();
+    memory.put("/p/show.lcf", program);
+    let mut session = session(&std::sync::Arc::new(memory));
+    let ran = ok(&mut session, "run.start", json!({ "function": "show", "trace": "none" }));
+    assert_eq!(ran["status"], "ok", "{ran}");
+    let answer = panel(&mut session, 0);
+    let volts = element(&answer, "volts").unwrap();
+    assert_eq!((&volts["value"], &volts["text"]), (&json!(1.234), &json!("1.23")), "{answer}");
+    let other = element(&answer, "other").unwrap();
+    assert_eq!((&other["value"], other.get("text")), (&json!(1.234), None), "{answer}");
+}
+
+/// Cli.md 6.4 (decision of the owner, 2026-12-07, #612): an `indicator` is written by the function, so `set` of `run.start`
+/// refuses it with `LC8108`, as it refuses an input or an output; a `control` is set.
+#[test]
+fn a_set_of_an_indicator_is_refused_and_one_of_a_control_is_not() {
+    let memory = Memory::new();
+    memory.put("/p/pump.lcf", PUMP);
+    let mut session = session(&std::sync::Arc::new(memory));
+    let refused =
+        ok(&mut session, "run.start", json!({ "function": "pump", "set": [{ "element": "count", "value": 5, "at": "0 s" }], "trace": "none" }));
+    assert_eq!(codes(&refused), ["LC8108"], "{refused}");
+    let message = refused["check"]["diagnostics"][0]["message"].as_str().unwrap_or_default();
+    assert!(message.contains("`count`") && message.contains("indicator"), "{message}");
+    let set =
+        ok(&mut session, "run.start", json!({ "function": "pump", "set": [{ "element": "stop", "value": true, "at": "0 s" }], "trace": "none" }));
+    assert_eq!(set["status"], "ok", "{set}");
+    assert_eq!(set["panel"][0]["applied"], true, "{set}");
+}
+
+/// The same judgement by `run.set_element` (commands.md 6.4): `params.invalid` on `element`, and the run goes on.
+#[test]
+fn run_set_element_refuses_an_indicator_and_the_run_goes_on() {
+    let mut session = real_session_with(&[("pump.lcf", PUMP.to_owned())]);
+    let running = ok(&mut session, "run.start", json!({ "function": "pump", "mode": "real_time", "wait": "0 s", "trace": "none" }));
+    assert_eq!(running["status"], "running", "{running}");
+    let refused = session.execute("run.set_element", &json!({ "element": "count", "value": 5 })).unwrap_err();
+    assert_eq!((refused.code, refused.parameter.as_deref()), ("params.invalid", Some("element")));
+    assert!(refused.message.starts_with("LC8108: ") && refused.message.contains("indicator"), "{}", refused.message);
+    assert_eq!(ok(&mut session, "run.status", json!({}))["status"], "running");
+    let entry = ok(&mut session, "run.set_element", json!({ "element": "stop", "value": true }));
+    assert_eq!(entry["applied"], true, "{entry}");
+    assert_eq!(ok(&mut session, "run.wait", json!({ "wait": "10 s" }))["status"], "ok");
+}
+
+/// An unknown name is not completed to an indicator, which a setting refuses anyway (cli.md 6.4).
+#[test]
+fn the_hint_of_an_unknown_element_names_no_indicator() {
+    let memory = Memory::new();
+    memory.put("/p/pump.lcf", PUMP);
+    let mut session = session(&std::sync::Arc::new(memory));
+    let report =
+        ok(&mut session, "run.start", json!({ "function": "pump", "set": [{ "element": "counts", "value": 5, "at": "0 s" }], "trace": "none" }));
+    assert_eq!(codes(&report), ["LC8108"], "{report}");
+    let message = report["check"]["diagnostics"][0]["message"].as_str().unwrap_or_default();
+    assert!(!message.contains("`count`"), "{message}");
+}
+
+/// Spec 10.1: run directly, the element parameter of a function is an element of its own, and `set` sets it.
+#[test]
+fn the_element_parameter_of_a_function_run_directly_is_settable() {
+    let program = "labcraft 1
+
+use core
+use time
+use ui
+
+/// Counts the reads until the element is read true.
+fn wait_for(stop: element bool) -> (reads: i32) {
+    reads = loop carry n = 0 {
+        m = core.add(n, 1)
+        waited = time.wait(100 ms)
+        pressed = ui.get(stop, after: waited)
+        next n = m
+        until pressed
+    }
+}
+";
+    let memory = Memory::new();
+    memory.put("/p/wait_for.lcf", program);
+    let mut session = session(&std::sync::Arc::new(memory));
+    let report = ok(
+        &mut session,
+        "run.start",
+        json!({ "function": "wait_for", "set": [{ "element": "stop", "value": true, "at": "250 ms" }], "trace": "none" }),
+    );
+    assert_eq!(report["status"], "ok", "{report}");
+    assert_eq!(report["panel"][0]["applied"], true, "{report}");
+}
+
+/// Commands.md 6.4 (decision of the owner, 2026-12-07, #612): `panel` of `run.start` refuses an indicator that is not at its
+/// starting value with `LC8108`, and leaves it out, as before, when it is.
+#[test]
+fn a_panel_with_an_indicator_is_refused_unless_it_is_at_its_starting_value() {
+    let memory = Memory::new();
+    memory.put("/p/pump.lcf", PUMP);
+    let mut session = session(&std::sync::Arc::new(memory));
+    let refused = ok(&mut session, "run.start", json!({ "function": "pump", "panel": { "count": 5 }, "trace": "none" }));
+    assert_eq!(codes(&refused), ["LC8108"], "{refused}");
+    let at_rest = ok(&mut session, "run.start", json!({ "function": "pump", "panel": { "count": 0, "stop": true }, "trace": "none" }));
+    assert_eq!(at_rest["status"], "ok", "{at_rest}");
+    let named: Vec<&Value> = at_rest["panel"].as_array().unwrap().iter().map(|entry| &entry["element"]).collect();
+    assert_eq!(named, [&json!("stop")], "{at_rest}");
 }

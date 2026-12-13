@@ -7,8 +7,8 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use labcraft_check::Checked;
-use labcraft_graph::Decl;
+use labcraft_check::{Checked, DeclaredFunction};
+use labcraft_graph::{Decl, PanelDirection, PanelItem};
 use labcraft_ir::{ElementId, Program, Refused, lower_for_run};
 use labcraft_runtime::io::{Context, StartedBy};
 use labcraft_runtime::native::NativeLibrary;
@@ -22,6 +22,7 @@ use serde_json::{Value as Json, json};
 use super::convert::{Converter, Problem, Types, duration_text};
 use super::json_text::{self, Bad};
 use super::parts::CheckPart;
+use super::replay;
 use crate::error::{CommandError, did_you_mean};
 use crate::files::bytes_of;
 use crate::folders::check_folder_for_run;
@@ -116,6 +117,8 @@ pub struct CommandLine {
     pub set: Vec<(String, String, String)>,
     /// `--trace FILE`.
     pub trace: Option<Outside>,
+    /// `--replay TRACE`, in place of the parameter `replay`.
+    pub replay: Option<Outside>,
 }
 
 /// A value given to a run: in its JSON form (`args`, `set`, a key of `--args`), or as the text of the command line.
@@ -154,6 +157,10 @@ pub(crate) struct Given {
     pub sim: Option<String>,
     pub args: serde_json::Map<String, Json>,
     pub set: Vec<(String, Supplied, i64)>,
+    /// `replay`, a trace of the project whose settings the run takes before those of `set` (commands.md 9.10).
+    pub replay: Option<String>,
+    /// `panel`, the values of the panel by element (commands.md 6.4), which the run splits into arguments and settings.
+    pub panel: Option<serde_json::Map<String, Json>>,
     pub settings: Settings,
     /// `mode: "real_time"` (spec 8): the limits of iterations and nodes have no default there.
     pub real_time: bool,
@@ -231,6 +238,7 @@ fn bounded(params: &Params, name: &str, max: u64) -> Result<(), CommandError> {
 pub(crate) fn given(params: &Params, max_nesting: u32, max_file_size: u64) -> Result<Given, CommandError> {
     bounded(params, "args", max_file_size)?;
     bounded(params, "set", max_file_size)?;
+    bounded(params, "panel", max_file_size)?;
     let function = params.text("function")?.to_owned();
     if !is_function_path(&function) {
         return Err(invalid("function", format!("`{function}` is not names joined by `.`: `check_voltage`, `dmm_driver.measure`")));
@@ -266,6 +274,18 @@ pub(crate) fn given(params: &Params, max_nesting: u32, max_file_size: u64) -> Re
             Err(problem) => return Err(invalid("set", format!("`{at_text}` is no time of the run, `\"5 s\"`: {}", problem.message))),
         };
         set.push((element.to_owned(), Supplied::Json(setting.get("value").cloned().unwrap_or(Json::Null)), at));
+    }
+    let panel = params.get("panel").and_then(Json::as_object).cloned();
+    if let Some(panel) = &panel {
+        if let Some(name) = panel.keys().find(|name| !labcraft_format::is_name(name)) {
+            return Err(invalid("panel", format!("`{name}` is not a name, so no element has it (spec 14.1)")));
+        }
+        if let Some(name) = panel.keys().find(|name| args.contains_key(*name)) {
+            return Err(invalid("panel", format!("`{name}` is given by `panel` and by `args`: give it in one of them")));
+        }
+        if let Some((name, ..)) = set.iter().find(|(element, ..)| panel.contains_key(element)) {
+            return Err(invalid("panel", format!("`{name}` is given by `panel` and set by `set`: give it in one of them")));
+        }
     }
     let schedule_seed = match params.get("schedule_seed") {
         None | Some(Json::Null) => None,
@@ -318,6 +338,8 @@ pub(crate) fn given(params: &Params, max_nesting: u32, max_file_size: u64) -> Re
         sim: params.str("sim").map(str::to_owned),
         args,
         set,
+        replay: params.str("replay").map(str::to_owned),
+        panel,
         settings,
         real_time,
         deny_warnings: params.bool("deny_warnings"),
@@ -349,7 +371,7 @@ pub(crate) fn with_line(mut given: Given, line: CommandLine, max_nesting: u32) -
 }
 
 /// A diagnostic of a run (`LC81`, `LC0001` for a path that does not read, those of the simulation file), as JSON.
-fn diagnostic(code: &str, message: &str, file: &str, span: Option<Span>, fix: Option<String>) -> Json {
+pub(super) fn diagnostic(code: &str, message: &str, file: &str, span: Option<Span>, fix: Option<String>) -> Json {
     let mut diagnostic = json!({ "code": code, "severity": "error", "message": labcraft_types::cut_text(message), "file": file });
     if let Some(object) = diagnostic.as_object_mut() {
         if let Some(span) = span {
@@ -614,7 +636,23 @@ pub(crate) fn prepare(session: &Session, given: &Given, id: &str) -> Result<Read
             }
         }
     }
-    let arguments = arguments(session, given, max_nesting, &mut problems);
+    // The trace to replay, read now, judged once the run knows its files.
+    let replay_given = match (&given.line.replay, &given.replay) {
+        (Some(outside), _) => Some(replay::Given::Outside(outside)),
+        (None, Some(path)) => Some(replay::Given::Project(path)),
+        (None, None) => None,
+    };
+    let replayed = match &replay_given {
+        Some(source) => match replay::read(session, source, &given.function)? {
+            Ok(replayed) => Some(replayed),
+            Err(problem) => {
+                problems.push(problem);
+                None
+            }
+        },
+        None => None,
+    };
+    let mut arguments = arguments(session, given, max_nesting, &mut problems);
     let Some((folder, folder_shown)) = folder else {
         return Ok(Ready::Refused(refused_in(
             id,
@@ -655,6 +693,7 @@ pub(crate) fn prepare(session: &Session, given: &Given, id: &str) -> Result<Read
             CheckPart::of_report(&report, run_checked.counts, given.deny_warnings, by_place(problems)).with_unlisted(arguments.unknown_counted.get());
         return Ok(Ready::Refused(refused_in(id, &given.function, given.real_time, check)));
     };
+    let from_panel = split_panel(&checked, &names, start, given, &mut arguments);
     // A function of the library, but declared `extern`: no run starts at it (`LC8113`), at its declaration, and nothing is
     // reached. Its signature reads, so the arguments are judged against it (cli.md 6.1, step 2).
     if let Some(file) = checked.files.get(start)
@@ -761,20 +800,54 @@ pub(crate) fn prepare(session: &Session, given: &Given, id: &str) -> Result<Read
         }
     }
 
-    // The settings of panel elements (cli.md 6.4).
+    let files = trace_files(session, &reached, &run_checked.hashes);
+    // The settings of a trace replayed (cli.md 6.4), or why it cannot be replayed (`LC8114`).
+    let judged = replayed.as_ref().map(|replayed| replay::judge(replayed, &given.function, &files, max_nesting, limits.max_file_size));
+    let from_trace = match judged {
+        Some(Ok(settings)) => settings,
+        Some(Err(problem)) => {
+            problems.push(problem);
+            Vec::new()
+        }
+        None => Vec::new(),
+    };
+
+    // The settings of panel elements (cli.md 6.4): those of `panel` at 0 s, each only where it differs from its starting
+    // value, then those of a trace replayed, then those of `set`, so that of one time those of `set` apply last. Unknown
+    // elements are said in full up to `--max-report`, then counted (`LC8108`).
     let mut settings = given.settings.clone();
-    for (element, value, at) in &given.set {
-        match judge_setting(top, &names, &converter, element, value, &given.function) {
-            Ok((element, value)) => settings.panel.push(PanelSetting { element, value, at: *at, by: SetBy::Set }),
-            Err(refused) => {
-                problems.push(diagnostic(refused.problem.code, &refused.problem.message, file_shown, refused.origin.and_then(span_of), None))
+    let known_elements: HashSet<&str> = top.elements.iter().map(|declared| names.resolve(declared.name)).collect();
+    let mut unknown_elements_said: usize = 0;
+    let mut unknown_elements_counted: u64 = 0;
+    // A setting refused is said at its place: the program for `panel` and `set`, the trace for one it replays.
+    let trace_shown = replayed.as_ref().map(replay::Replay::shown);
+    let from_panel = from_panel.iter().map(|(element, value)| (element, value, 0, true, None));
+    let from_trace = from_trace.iter().map(|(element, value, at)| (element, value, *at, false, trace_shown));
+    let from_set = given.set.iter().map(|(element, value, at)| (element, value, *at, false, None));
+    for (element, value, at, panel, trace) in from_panel.chain(from_trace).chain(from_set) {
+        if !known_elements.contains(element.as_str()) {
+            if unknown_elements_said < limits.max_report {
+                unknown_elements_said += 1;
+            } else {
+                unknown_elements_counted += 1;
+                continue;
             }
+        }
+        if panel && at_rest(env, top, &names, &converter, element, value) {
+            continue;
+        }
+        match judge_setting(top, &names, &converter, element, value, &given.function) {
+            Ok((element, value)) => settings.panel.push(PanelSetting { element, value, at, by: SetBy::Set }),
+            Err(refused) => problems.push(match trace {
+                Some(shown) => diagnostic(refused.problem.code, &refused.problem.message, shown, None, None),
+                None => diagnostic(refused.problem.code, &refused.problem.message, file_shown, refused.origin.and_then(span_of), None),
+            }),
         }
     }
 
-    if !problems.is_empty() {
-        let check =
-            CheckPart::of_report(&report, run_checked.counts, given.deny_warnings, by_place(problems)).with_unlisted(arguments.unknown_counted.get());
+    let unlisted = arguments.unknown_counted.get().saturating_add(unknown_elements_counted);
+    if !problems.is_empty() || unlisted > 0 {
+        let check = CheckPart::of_report(&report, run_checked.counts, given.deny_warnings, by_place(problems)).with_unlisted(unlisted);
         return Ok(Ready::Refused(refused_in(id, &given.function, given.real_time, check)));
     }
     // The endpoints the file describes, every library's together, for each library of the run (io.md 6: `net` and `serial`
@@ -803,32 +876,6 @@ pub(crate) fn prepare(session: &Session, given: &Given, id: &str) -> Result<Read
         })
         .collect();
 
-    // The files the run reaches, for the first line of the trace.
-    let hashes: HashMap<&str, &str> = run_checked.hashes.iter().map(|(file, sha)| (file.as_str(), sha.as_str())).collect();
-    let mut files: Vec<(String, String)> = reached
-        .iter()
-        .filter_map(|shown| match hashes.get(shown) {
-            Some(sha) => Some(((*shown).to_owned(), (*sha).to_owned())),
-            None => session.config.shipped.file(shown).map(|bytes| ((*shown).to_owned(), labcraft_trace::sha256_hex(bytes))),
-        })
-        .collect();
-    // Then the manifest of each library those files belong to that has one, in the order its first file was reached (a
-    // manifest changes what a run does: `always`, `resources`), each once; a shipped one is hashed from its built-in text.
-    let mut listed: HashSet<&str> = HashSet::new();
-    for shown in &reached {
-        let folder = shown.rsplit_once('/').map_or("", |(folder, _)| folder);
-        if !listed.insert(folder) {
-            continue;
-        }
-        let manifest = labcraft_check::manifest::shown(folder);
-        let sha = hashes
-            .get(manifest.as_str())
-            .map(|sha| (*sha).to_owned())
-            .or_else(|| session.config.shipped.manifest_file(&manifest).map(|text| labcraft_trace::sha256_hex(text.as_bytes())));
-        if let Some(sha) = sha {
-            files.push((manifest, sha));
-        }
-    }
     let check = CheckPart::of_report(&report, run_checked.counts, given.deny_warnings, Vec::new());
     let folder_from_root = slashed(folder.strip_prefix(&session.root).unwrap_or(&folder));
     let trace_file = super::task::trace_path(&folder_from_root, &given.function);
@@ -858,8 +905,39 @@ pub(crate) fn prepare(session: &Session, given: &Given, id: &str) -> Result<Read
     })))
 }
 
-/// Why an input whose type holds an opaque type or a function reference has no argument (`LC8107`).
-const OPAQUE: &str = "its type holds an opaque type or a function reference, which an argument cannot give: a function that takes one is called by another function, which the run starts";
+/// The files the run reaches, with the SHA-256 of their bytes, for the first line of its trace (commands.md 8), and which
+/// a trace replayed is judged against (cli.md 6.4): `reached` as `check` shows them, `hashes` those `check` read.
+fn trace_files(session: &Session, reached: &[&str], hashes: &[(String, String)]) -> Vec<(String, String)> {
+    let hashes: HashMap<&str, &str> = hashes.iter().map(|(file, sha)| (file.as_str(), sha.as_str())).collect();
+    let mut files: Vec<(String, String)> = reached
+        .iter()
+        .filter_map(|shown| match hashes.get(shown) {
+            Some(sha) => Some(((*shown).to_owned(), (*sha).to_owned())),
+            None => session.config.shipped.file(shown).map(|bytes| ((*shown).to_owned(), labcraft_trace::sha256_hex(bytes))),
+        })
+        .collect();
+    // Then the manifest of each library those files belong to that has one, in the order its first file was reached (a
+    // manifest changes what a run does: `always`, `resources`), each once; a shipped one is hashed from its built-in text.
+    let mut listed: HashSet<&str> = HashSet::new();
+    for shown in reached {
+        let folder = shown.rsplit_once('/').map_or("", |(folder, _)| folder);
+        if !listed.insert(folder) {
+            continue;
+        }
+        let manifest = labcraft_check::manifest::shown(folder);
+        let sha = hashes
+            .get(manifest.as_str())
+            .map(|sha| (*sha).to_owned())
+            .or_else(|| session.config.shipped.manifest_file(&manifest).map(|text| labcraft_trace::sha256_hex(text.as_bytes())));
+        if let Some(sha) = sha {
+            files.push((manifest, sha));
+        }
+    }
+    files
+}
+
+/// Why an input whose type holds an opaque type, a function reference, a queue or a notifier has no argument (`LC8107`).
+const OPAQUE: &str = "its type holds an opaque type, a function reference, a queue or a notifier, which an argument cannot give: a function that takes one is called by another function, which the run starts";
 
 /// Where the signature of a function with no input begins: an empty span at the start of its declaration, at `fn`
 /// (cli.md 6.1, issue #466). The whole span of the declaration would mark the body.
@@ -887,9 +965,7 @@ fn judge_signature(
     let mut problems = Vec::new();
     let Some(file) = checked.files.get(start) else { return problems };
     let Some(library) = checked.libraries.get(file.library as usize) else { return problems };
-    let Some(declared) = function.rsplit('.').next().and_then(|name| names.find(name)).and_then(|name| library.functions.get(&name)) else {
-        return problems;
-    };
+    let Some(declared) = declared_function(checked, names, start, function) else { return problems };
     // The declaration holds the same parameter ids the lowered path uses as `port.origin` (cli.md 6.1).
     let params = match &file.file.decl {
         Decl::Function(function) => function.signature.params.as_slice(),
@@ -942,6 +1018,51 @@ fn judge_signature(
     problems
 }
 
+/// The declaration of the function of file `start`, named `function` from the root, as `check` found it.
+fn declared_function<'a>(checked: &'a Checked, names: &Interner, start: usize, function: &str) -> Option<&'a DeclaredFunction> {
+    let library = checked.libraries.get(checked.files.get(start)?.library as usize)?;
+    function.rsplit('.').next().and_then(|name| names.find(name)).and_then(|name| library.functions.get(&name))
+}
+
+/// Splits the values of `panel` (commands.md 6.4) as the operator window would: the value of an element that is an input of
+/// the function is its argument, and a `button` that is an input with no default and that neither `panel` nor `args` gives
+/// is given released, `false` (decision of the owner, 2026-12-06); the others come back, to be set at 0 s.
+fn split_panel(checked: &Checked, names: &Interner, start: usize, given: &Given, arguments: &mut Arguments) -> Vec<(String, Supplied)> {
+    let Some(panel) = &given.panel else { return Vec::new() };
+    // Each input, and whether it has a default; an element parameter is no input: run directly, it is an element of its own
+    // (spec 10.1).
+    let inputs: HashMap<&str, bool> = declared_function(checked, names, start, &given.function)
+        .map(|declared| declared.params.iter().filter(|param| !param.element).map(|param| (names.resolve(param.name), param.has_default)).collect())
+        .unwrap_or_default();
+    let mut others = Vec::new();
+    for (name, value) in panel {
+        if inputs.contains_key(name.as_str()) {
+            arguments.put(Arg { name: name.clone(), value: Supplied::Json(value.clone()), at: None });
+        } else {
+            others.push((name.clone(), Supplied::Json(value.clone())));
+        }
+    }
+    let items = checked.files.get(start).and_then(|file| file.file.panel.as_ref()).map(|panel| panel.items.as_slice()).unwrap_or_default();
+    let pressed = |item: &&PanelItem| labcraft_types::panel::press(names.resolve(item.kind), None).is_some();
+    for item in items.iter().filter(|item| item.direction == PanelDirection::Control).filter(pressed) {
+        let name = names.resolve(item.name);
+        if inputs.get(name) == Some(&false) && arguments.get(name).is_none() {
+            arguments.put(Arg { name: name.to_owned(), value: Supplied::Json(Json::Bool(false)), at: None });
+        }
+    }
+    others
+}
+
+/// Whether `value` is the starting value of the element of this name (ide.md 3), which `panel` then leaves out before it is
+/// judged (commands.md 6.4): a value the window shows at rest never refuses a run. An element with no starting value, a
+/// value that does not convert, or one the language cannot compare, is not.
+fn at_rest(env: Env<'_>, top: &labcraft_ir::Function, names: &Interner, converter: &Converter<'_>, element: &str, value: &Supplied) -> bool {
+    let Some(declared) = top.elements.iter().find(|declared| names.resolve(declared.name) == element) else { return false };
+    let (Some(ty), Some(default)) = (declared.ty, declared.default) else { return false };
+    let (Ok(start), Ok(value)) = (constant(env, default), converter.supplied(value, ty)) else { return false };
+    matches!(labcraft_runtime::equal(env, &start, &value), Ok(true))
+}
+
 /// Whether the native library `native` gives the bodies of `library`: its own, or one of its sub-libraries shipped with it
 /// (`visa.sim`), never a library of the project that only bears a name under it.
 fn serves(session: &Session, native: &str, library: &str) -> bool {
@@ -975,13 +1096,22 @@ pub(crate) fn judge_setting(
     let refused = |code: &'static str, message: String, origin| Err(SettingRefused { problem: Problem { code, message }, origin });
     let found = top.elements.iter().enumerate().find(|(_, declared)| names.resolve(declared.name) == element);
     let Some((index, declared)) = found else {
-        let known: Vec<&str> = top.elements.iter().filter(|declared| declared.port.is_none()).map(|declared| names.resolve(declared.name)).collect();
+        let known: Vec<&str> = top
+            .elements
+            .iter()
+            .filter(|declared| declared.port.is_none() && !declared.indicator)
+            .map(|declared| names.resolve(declared.name))
+            .collect();
         return refused("LC8108", format!("`{element}` names no panel element of `{function}`{}", did_you_mean(element, &known)), None);
     };
     let origin = Some(declared.origin);
     if declared.port.is_some() {
         let message =
             format!("`{element}` is the element of an input or an output: an input is given by `args`, an output is written by the function");
+        return refused("LC8108", message, origin);
+    }
+    if declared.indicator {
+        let message = format!("`{element}` is an `indicator`: it is written by the function, so a setting cannot reach it");
         return refused("LC8108", message, origin);
     }
     let Some(ty) = declared.ty else { return refused("LC8108", format!("the type of `{element}` is not settled, so it cannot be set"), origin) };

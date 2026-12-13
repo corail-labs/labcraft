@@ -1,10 +1,16 @@
 //! The preview of a drag (architecture 12.4): while nodes are dragged, nothing is written; the canvas moves their shapes,
 //! and the wires that touch them are routed again here, from the drawing as it is, so that a frame never waits for the
-//! placement. The others do not move. At the drop, the command writes the file, and the new drawing replaces the preview.
+//! placement. The router routes them, around the drawing as it is, as the drawing after the drop routes them when no node
+//! placed automatically moves; in a body too large for the budget of a frame, they go on a square route through the
+//! middle. The others do not move. At the drop, the command writes the file, and the new drawing replaces the preview.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
+use crate::graph::End;
+use crate::route::{self, Routed};
+use crate::routing::{Anchor, Routing, WireDrawn};
 use crate::shape::{Drawing, Shape};
+use crate::{net_shapes, to_frame_terminals};
 
 /// What a drag moves, and the wires it routes again.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -23,10 +29,14 @@ pub struct Preview {
 const AT_THE_NODE: i64 = 1_600;
 /// A wire leaves a terminal and enters one straight for this far, in hundredths, before it turns back.
 const STRAIGHT: i64 = 1_200;
+/// The most that one preview routes again with the router, in nodes and wires of the bodies it routes ([`Routing::work`]):
+/// it stays within the budget of a frame, 4 ms *(proposed)* (architecture 12.4). Past it, the square route.
+pub const PREVIEW_WORK: usize = 400;
 
-/// The preview of the nodes `moved` (indices in [`Drawing::placed`]) moved by `by`, in hundredths. A wire between two
-/// nodes that both move moves whole; a wire to a node that moves goes from its start to the end moved, square, through
-/// the middle (notation 2.2 holds again at the drop).
+/// The preview of the nodes `moved` (indices in [`Drawing::placed`]) moved by `by`, in hundredths. A wire to a node that
+/// moves is routed by the router, its body routed again with the nodes moved, as the drop routes it; past
+/// [`PREVIEW_WORK`], a wire between two nodes that both move moves whole, and one to a node that moves goes from its start
+/// to the end moved, square, through the middle. A move by nothing routes nothing again: the wires keep their routes.
 pub fn preview(drawing: &Drawing, moved: &[usize], by: (i64, i64)) -> Preview {
     let mut preview = Preview::default();
     let mut pending: Vec<usize> = moved.iter().copied().filter(|&at| at < drawing.placed.len()).collect();
@@ -41,6 +51,12 @@ pub fn preview(drawing: &Drawing, moved: &[usize], by: (i64, i64)) -> Preview {
             }
         }
     }
+    if by == (0, 0) {
+        return preview;
+    }
+    let mut routed: HashMap<usize, Option<Rerouted>> = HashMap::new();
+    // What the bodies routed again so far read: a drag that reaches several bodies shares one budget.
+    let mut spent = 0;
     let keys: HashSet<&str> = preview.carried.iter().filter_map(|&at| drawing.placed.get(at)).map(|placed| placed.key.as_str()).collect();
     let boxes: Vec<(i64, i64, i64, i64)> = moved
         .iter()
@@ -55,6 +71,11 @@ pub fn preview(drawing: &Drawing, moved: &[usize], by: (i64, i64)) -> Preview {
         }
         let from_moves = wire.from_node.as_deref().is_some_and(|key| keys.contains(key));
         if !from_moves && !wire.to_nodes.iter().any(|key| keys.contains(key.as_str())) {
+            continue;
+        }
+        let rerouted = routed.entry(wire.body).or_insert_with(|| Rerouted::of(drawing, wire.body, &preview.carried, by, &mut spent));
+        if let Some(shapes) = rerouted.as_ref().and_then(|rerouted| rerouted.shapes(index)) {
+            preview.wires.push((index, shapes));
             continue;
         }
         let Some(style) = group.shapes.iter().find_map(|shape| match shape {
@@ -84,6 +105,74 @@ pub fn preview(drawing: &Drawing, moved: &[usize], by: (i64, i64)) -> Preview {
         preview.wires.push((index, shapes));
     }
     preview
+}
+
+/// A body routed again with the nodes dragged moved, its routes where the drawing draws them.
+struct Rerouted<'d> {
+    routing: &'d Routing,
+    routes: Vec<Routed>,
+    /// By wire of the body: its route, by its net and its branch in it.
+    of_wire: HashMap<usize, (usize, usize)>,
+    /// The left edge of its frame and its right edge.
+    frame: (i64, i64),
+}
+
+impl<'d> Rerouted<'d> {
+    /// Body `body` of `drawing` routed again with its nodes among `carried` moved by `by`, when what the bodies routed
+    /// again read, `spent` with this one, stays within [`PREVIEW_WORK`]; none otherwise.
+    fn of(drawing: &'d Drawing, body: usize, carried: &BTreeSet<usize>, by: (i64, i64), spent: &mut usize) -> Option<Rerouted<'d>> {
+        // A body past the budget keeps no routing in the drawing: nothing to route again.
+        let routing = drawing.routing.get(body).filter(|routing| routing.work() > 0 && *spent + routing.work() <= PREVIEW_WORK)?;
+        *spent += routing.work();
+        let drawn = drawing.bodies.get(body)?;
+        let (_, routes, _) = routing.routes_where_they_stand(&routing.nodes_moved(carried, by), None);
+        // The frame may be drawn wider than its routes reach: the branches that end on its right edge go on to it.
+        let stretch = drawn.frame.2 - routing.width;
+        let routes: Vec<Routed> = routes.into_iter().map(|routed| routed.stretched(stretch).moved(drawn.origin.0, drawn.origin.1)).collect();
+        let of_wire = routes
+            .iter()
+            .enumerate()
+            .flat_map(|(net, routed)| routed.wires.iter().enumerate().map(move |(branch, &wire)| (wire, (net, branch))))
+            .collect();
+        Some(Rerouted { routing, routes, of_wire, frame: (drawn.frame.0, drawn.frame.0 + drawn.frame.2) })
+    }
+
+    /// The wires of group `group` of the drawing, routed again and drawn as the drawing draws them (`net_shapes`); none
+    /// for a group of no wire of the body.
+    fn shapes(&self, group: usize) -> Option<Vec<Shape>> {
+        // Its wires, with how the drawing draws each.
+        let found: HashMap<usize, WireDrawn> =
+            self.routing.drawn.iter().enumerate().filter_map(|(wire, drawn)| Some((wire, drawn.filter(|drawn| drawn.group == group)?))).collect();
+        let mut wires: Vec<usize> = found.keys().copied().collect();
+        wires.sort_unstable();
+        // The net routed again that holds them all and nothing else, as the drawing after the drop groups it: its wires in
+        // its order, its junctions. Otherwise the wires of the group in their order, and the junctions their routes make.
+        let (net, _) = *self.of_wire.get(wires.first()?)?;
+        let whole = self.routes.get(net).filter(|routed| {
+            let mut held = routed.wires.clone();
+            held.sort_unstable();
+            held == wires
+        });
+        if let Some(routed) = whole {
+            wires.clone_from(&routed.wires);
+        }
+        // The data of a value before its orders (notation 4.1), as the drawing ranks them.
+        wires.sort_by_key(|wire| found.get(wire).is_some_and(|drawn| drawn.order));
+        let mut branches = Vec::with_capacity(wires.len());
+        let mut styles = Vec::with_capacity(wires.len());
+        for wire in &wires {
+            let &(net, branch) = self.of_wire.get(wire)?;
+            branches.push(self.routes.get(net)?.branches.get(branch)?.clone());
+            styles.push(found.get(wire)?.style);
+        }
+        let junctions = whole.map_or_else(|| route::junctions(&branches), |routed| routed.junctions.clone());
+        let from_left = wires.first().and_then(|&wire| self.routing.sources.get(wire)).is_some_and(|(source, _)| matches!(source, End::Left(_)));
+        let to_right: Vec<bool> = wires
+            .iter()
+            .map(|&wire| self.routing.ends.get(wire).copied().flatten().is_some_and(|(_, _, anchor, _)| anchor == Anchor::Right))
+            .collect();
+        Some(net_shapes(&to_frame_terminals(Some(self.frame), from_left, &to_right, &branches), &styles, &junctions))
+    }
 }
 
 /// A square route from `from`, which leaves to the right, to `to`, which it enters from the left: that of a wire whose

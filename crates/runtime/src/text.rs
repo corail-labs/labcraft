@@ -60,6 +60,18 @@ const HEAD: usize = 16;
 /// A string or `bytes` longer than this is cut to it (commands.md 5).
 const CUT_TEXT: usize = 1000;
 
+/// The text of the value of a panel element with its `format:` (spec 10), as `string.format` writes a field with that format
+/// (5.4), within `limit` bytes; `None` for a format that cannot write it, which `check` warns of (`LC5021`): the element is
+/// drawn as if it were not written.
+pub fn formatted(env: Env<'_>, viewer: LibraryId, value: &Value, ty: TyId, format: &str, limit: usize) -> Option<String> {
+    let template = format!("{{v:{format}}}");
+    let pieces = labcraft_check::template_pieces(&template)?;
+    let [labcraft_check::Piece::Field { format, .. }] = pieces.as_slice() else { return None };
+    let mut out = Text::new(limit);
+    Writer { env, viewer, cut: false }.write(&mut out, value, ty, Some(format)).ok()?;
+    Some(out.finish())
+}
+
 /// The text of a value as the language writes a constant (a `string` between quotes), cut as a report cuts it, within
 /// `limit` bytes, past which it ends with `…`; `None` for a value that has no text, which holds a session or a function.
 pub fn constant_text(env: Env<'_>, viewer: LibraryId, value: &Value, ty: TyId, limit: usize) -> Option<String> {
@@ -222,7 +234,9 @@ impl Writer<'_> {
             },
             Value::Timestamp(ns) => (timestamp_text(*ns), false),
             Value::Error(error) => (error_text(error.as_deref()), false),
-            Value::Function(_) | Value::Handle(_) | Value::ToTheEnd => return Err(Fault::bug("a value with no text, written as text (5.4)")),
+            Value::Function(_) | Value::Handle(_) | Value::Channel(_) | Value::ToTheEnd => {
+                return Err(Fault::bug("a value with no text, written as text (5.4)"));
+            }
             Value::Array(_) | Value::Grid(_) | Value::Struct(_) | Value::Variant(_) => {
                 return Err(Fault::bug("a value that does not hold its type, written as text"));
             }
@@ -291,10 +305,6 @@ fn with_unit(mut text: String, unit: &str) -> String {
     text
 }
 
-fn unit_text(unit: Unit) -> String {
-    if unit == Unit::ONE { String::new() } else { unit.to_string() }
-}
-
 /// With no format: as a report writes it.
 fn plain(number: &Number, unit: Unit) -> String {
     let body = match number {
@@ -302,7 +312,7 @@ fn plain(number: &Number, unit: Unit) -> String {
         Number::Real(x, single) => real_text(*x, *single),
         Number::Complex(re, im, single) => complex_text(&real_text(*re, *single), *im, |im| real_text(im, *single)),
     };
-    with_unit(body, &unit_text(unit))
+    with_unit(body, &unit.text().unwrap_or_default())
 }
 
 /// `1.0 + 2.0i`, `1.0 - 2.0i`.
@@ -324,7 +334,7 @@ fn number(number: &Number, unit: Unit, format: &FieldFormat<'_>) -> Result<Strin
             };
             (converted, written.to_owned())
         }
-        None => (clone_number(number), unit_text(unit)),
+        None => (clone_number(number), unit.text().unwrap_or_default()),
     };
     let body = match &number {
         Number::Complex(re, im, single) => {

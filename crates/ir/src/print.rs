@@ -8,8 +8,8 @@ use std::fmt::Write as _;
 use labcraft_types::{Interner, LibraryId, Ty, TyId};
 
 use crate::{
-    Arm, Body, Clause, ConstId, ConstValue, Conversion, Function, FunctionId, Gather, Node, NodeKind, Order, Pattern, PortOf, Program, Region, Skip,
-    Source, Static, Use,
+    Arm, Body, Clause, ConstId, ConstValue, Conversion, EventSource, Function, FunctionId, Gather, Node, NodeKind, Order, Pattern, PortOf, Program,
+    Region, Skip, Source, Static, Use,
 };
 
 /// The program as text, one function after another, `functions[0]` first.
@@ -121,7 +121,7 @@ impl<'p> Printer<'p> {
                             NodeKind::Loop { region: inner, .. } | NodeKind::For { region: inner, .. } => {
                                 lines.push(Task::Region { region: inner, indent: indent + 2, label: "region".to_owned() });
                             }
-                            NodeKind::Match { arms } | NodeKind::Handle { arms } => {
+                            NodeKind::Match { arms } | NodeKind::Handle { arms } | NodeKind::Events { arms } => {
                                 let selector = node.inputs.first().map(|input| input.ty);
                                 for arm in arms {
                                     lines.push(Task::Region {
@@ -244,13 +244,15 @@ impl<'p> Printer<'p> {
                 let mode = if *continue_on_error { " continue_on_error" } else { "" };
                 format!("loop{mode} (carries {carries}, {}) ({inputs})", gathered(gathers))
             }
-            NodeKind::For { parallel, clauses, carries, gathers, .. } => {
+            NodeKind::For { parallel, clauses, carries, until, gathers, .. } => {
                 let mode = if *parallel { " parallel" } else { "" };
                 let clauses: Vec<&str> = clauses.iter().map(|clause| if *clause == Clause::Range { "range" } else { "each" }).collect();
-                format!("for{mode} [{}] (carries {carries}, {}) ({inputs})", clauses.join(", "), gathered(gathers))
+                let until = if *until { ", until" } else { "" };
+                format!("for{mode} [{}] (carries {carries}{until}, {}) ({inputs})", clauses.join(", "), gathered(gathers))
             }
             NodeKind::Match { .. } => format!("match ({inputs})"),
             NodeKind::Handle { .. } => format!("handle ({inputs})"),
+            NodeKind::Events { .. } => format!("events ({inputs})"),
         };
         line.push_str(&rhs);
         if !node.after.is_empty() {
@@ -309,6 +311,7 @@ impl<'p> Printer<'p> {
                 format!("element {name}")
             }
             Static::Template(template) => format!("template {template:?}"),
+            Static::Default(constant) => format!("default c{}", constant.0),
         }
     }
 
@@ -357,6 +360,14 @@ impl<'p> Printer<'p> {
                 Pattern::Code { code, binds } => format!("code {code}{}", if *binds { " binds 1" } else { "" }),
                 Pattern::Ok => "ok".to_owned(),
                 Pattern::Wildcard { binds } => format!("_{}", if *binds { " binds 1" } else { "" }),
+                Pattern::Event(source) => {
+                    let binds = if source.binds() { " binds 1" } else { "" };
+                    match source {
+                        EventSource::Element { element, .. } => format!("element {}{binds}", element.0),
+                        EventSource::Notifier { input, .. } => format!("notifier {input}{binds}"),
+                        EventSource::Timeout { input } => format!("timeout {input}"),
+                    }
+                }
             })
             .collect();
         patterns.join(", ")
@@ -445,7 +456,7 @@ impl<'p> Printer<'p> {
                 out.push(".");
                 out.push(self.name(*name));
             }
-            ConstValue::InvalidHandle => {
+            ConstValue::InvalidHandle | ConstValue::InvalidChannel => {
                 out.push("invalid ");
                 self.write_ty(constant.ty, out);
             }

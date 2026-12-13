@@ -161,6 +161,179 @@ fn for_parallel_takes_no_carry() {
     assert_eq!(judged("xs: [f64]", "y: f64", "y = for x in xs, carry c = 0.0 {\n    next c = x\n}"), NOTHING);
 }
 
+/// Spec 6.2 and cli.md: an `until` in a `for parallel` is `LC4004`, once per loop, with a carry or without; a `for` takes one.
+#[test]
+fn for_parallel_takes_no_until() {
+    assert_eq!(judged("xs: [bool]", "y: [bool]", "y = for parallel x in xs {\n    collect x\n    until x\n}"), ["LC4004"]);
+    assert_eq!(
+        judged("xs: [bool]", "y: bool", "y = for parallel x in xs, carry c = false {\n    next c = x\n    until x\n}"),
+        ["LC4004"],
+        "once per loop"
+    );
+    assert_eq!(judged("xs: [bool]", "y: [bool]", "y = for x in xs {\n    collect x\n    until x\n}"), NOTHING);
+}
+
+/// Spec 6.3, the carry trap (#14): each expected value worked out by hand from the rule of the spec, a path from the carry to the
+/// `until` that shares no node with the path from the carry to the value given to its `next`.
+#[test]
+fn the_carry_trap() {
+    // `count_to` of #14: `done` reads `c`, the `next` is made apart.
+    let trap = "n = loop carry c = 0 {\n    done = core.ge(c, 10)\n    next c = core.add(c, 1)\n    until done\n}";
+    assert_eq!(judged("", "n: i32", trap), ["LC4107"]);
+    let fixed = "n = loop carry c = 0 {\n    c1 = core.add(c, 1)\n    done = core.ge(c1, 10)\n    next c = c1\n    until done\n}";
+    assert_eq!(judged("", "n: i32", fixed), NOTHING, "the fix of the spec");
+    assert_eq!(
+        judged(
+            "",
+            "n: i32",
+            "n = loop carry c = 0 {\n    c1 = core.add(c, 1)\n    d = c1\n    done = core.ge(d, 10)\n    next c = d\n    until done\n}"
+        ),
+        NOTHING,
+        "a new name is no node"
+    );
+    // The `until` reads the carry itself: no node at all on its path.
+    assert_eq!(judged("", "n: bool", "n = loop carry c = false {\n    next c = core.not(c)\n    until c\n}"), ["LC4107"]);
+    assert_eq!(judged("", "n: bool", "n = loop carry c = false {\n    next c = c\n    until c\n}"), NOTHING, "`next c = c`");
+    // One node gives the `next` and what stops: it already computed the next value.
+    let query = "s2, e2 = loop carry s = d, carry err = none {\n    v, s1, e = visa.query(s, \"a\", err: err)\n    done = core.gt(v, 1.0)\n    \
+                 next s = s1\n    next err = e\n    until done\n}";
+    assert_eq!(judged("d: visa.Session", "s2: visa.Session, e2: error", query), NOTHING);
+    // A structure is one node, whatever its arms yield.
+    let structure = "n = loop carry c = false {\n    next c, done = match c {\n        true => yield (false, true)\n        false => yield (true, false)\n    }\n    until done\n}";
+    assert_eq!(judged("", "n: bool", structure), NOTHING);
+    // An `events` reads what its arms read: the path from `c` through it to the `until` is apart from the `next`.
+    let heard = "n = loop carry c = 0 {
+    done = events {
+        timeout 1 s => {
+            d = core.ge(c, 10)
+            yield d
+        }
+    }
+                     next c = core.add(c, 1)
+    until done
+}";
+    assert_eq!(judged("", "n: i32", heard), ["LC4107"]);
+    // A `for` as a `loop`, once per carry.
+    let late = "t = for x in xs, carry acc = 0.0 {\n    full = core.gt(acc, 2.0)\n    next acc = core.add(acc, x)\n    until full\n}";
+    assert_eq!(judged("xs: [f64]", "t: f64", late), ["LC4107"]);
+    let both = "t, u = for x in xs, carry a = 0.0, carry b = 0.0 {\n    s = core.add(a, b)\n    full = core.gt(s, 2.0)\n    \
+                next a = core.add(a, x)\n    next b = core.add(b, x)\n    until full\n}";
+    assert_eq!(judged("xs: [f64]", "t: f64, u: f64", both), ["LC4107", "LC4107"]);
+    let early = "t = for x in xs, carry acc = 0.0 {\n    sum = core.add(acc, x)\n    full = core.gt(sum, 2.0)\n    next acc = sum\n    until full\n}";
+    assert_eq!(judged("xs: [f64]", "t: f64", early), NOTHING, "the example of spec 6.2");
+    // The previous value (decision of the owner, 2026-12-08): a `next` that the carry does not make gives no warning, the
+    // rising edge as the difference of two readings.
+    let rise =
+        "n = for x in xs, carry prev = false {\n    low = core.not(prev)\n    rising = core.and(x, low)\n    next prev = x\n    until rising\n}";
+    assert_eq!(judged("xs: [bool]", "n: bool", rise), NOTHING);
+    let step = "n = for v in vs, carry prev = 0.0 {\n    d = core.sub(v, prev)\n    big = core.gt(d, 1.0)\n    next prev = v\n    until big\n}";
+    assert_eq!(judged("vs: [f64]", "n: f64", step), NOTHING);
+    assert_eq!(judged("", "y: f64", "y = loop carry v = 0.0 {\n    done = core.ge(v, 1.0)\n    next v = 1.0\n    until done\n}"), NOTHING);
+    // The shape of `examples/projectile.lcf`: `landed` reads `ny`, the value given to `next y`, which the old `vy` makes.
+    // The path from `vy` to the `until` passes through a value given to a `next`: no warning (decision of the owner).
+    let projectile = "h, _ = loop carry y = 1.0, carry vy = 0.0 {\n    dy = core.mul(vy, 0.1)\n    ny = core.add(y, dy)\n    \
+                      landed = core.le(ny, 0.0)\n    dvy = core.mul(-9.8, 0.1)\n    next vy = core.add(vy, dvy)\n    next y = ny\n    \
+                      until landed\n}";
+    assert_eq!(judged("", "h: f64", projectile), NOTHING);
+    // A `next` that a node binds itself gives no value that a line reads: the path from `vy` to `landed` stays apart.
+    let bound = "h, _ = loop carry y = 1.0, carry vy = 0.0 {\n    dy = core.mul(vy, 0.1)\n    landed = core.le(dy, 0.0)\n    \
+                 next y = core.add(y, dy)\n    dvy = core.mul(-9.8, 0.1)\n    next vy = core.add(vy, dvy)\n    until landed\n}";
+    assert_eq!(judged("", "h: f64", bound), ["LC4107"]);
+    // The fix gives the lines rewritten from the program (spec 6.3), written by hand from `count_to` and `late`.
+    let fixes = |inputs: &str, outputs: &str, body: &str| -> String {
+        let text = format!("{USES}\nfn f({inputs}) -> ({outputs}) {{\n{body}\n}}");
+        diagnostics(&[("f.lcf", text.as_str())]).iter().flat_map(|diagnostic| diagnostic.fixes.iter().map(|fix| fix.title.clone())).collect()
+    };
+    let count_to = "n = loop carry c = 0 {\n    done = core.ge(c, limit)\n    next c = core.add(c, 1)\n    until done\n}";
+    let title = fixes("limit: i32", "n: i32", count_to);
+    for line in ["`c1 = core.add(c, 1)`", "`done = core.ge(c1, limit)`", "`next c = c1`"] {
+        assert!(title.contains(line), "{title}");
+    }
+    let title = fixes("xs: [f64]", "t: f64", late);
+    for line in ["`acc1 = core.add(acc, x)`", "`full = core.gt(acc1, 2.0)`", "`next acc = acc1`"] {
+        assert!(title.contains(line), "{title}");
+    }
+    // A `next` that names a value already: that name is read, and no line is added.
+    let named = "n = loop carry c = false {\n    d = core.not(c)\n    next c = d\n    until c\n}";
+    assert_eq!(fixes("", "n: bool", named), "Name the value given to `next c` and read it in the `until`: `until d`");
+    // A label on the line of the `next` stays on that line.
+    let labelled = "n = loop carry c = 0 {\n    done = core.ge(c, 10)\n    #inc: next c = core.add(c, 1)\n    until done\n}";
+    let title = fixes("", "n: i32", labelled);
+    for line in ["`#inc: c1 = core.add(c, 1)`", "`done = core.ge(c1, 10)`", "`next c = c1`"] {
+        assert!(title.contains(line), "{title}");
+    }
+    // A name the function has already: the next number, `c2` (N-14).
+    let clash =
+        "n, _ = loop carry c = 0, carry c1 = 0 {\n    done = core.ge(c, 10)\n    next c = core.add(c, 1)\n    next c1 = c1\n    until done\n}";
+    let title = fixes("", "n: i32", clash);
+    for line in ["`c2 = core.add(c, 1)`", "`done = core.ge(c2, 10)`", "`next c = c2`"] {
+        assert!(title.contains(line), "{title}");
+    }
+    // What cannot be written soundly gives the title alone, with the new name: a carry named like a unit, which the text of
+    // its line writes as a unit too; a structure on the way, whose text is only its head (here an inner carry hides `c`).
+    let unit = "n = loop carry s = 0 s {\n    done = core.ge(s, 10 s)\n    next s = core.add(s, 1 s)\n    until done\n}";
+    assert_eq!(fixes("", "n: duration", unit), "Name the value given to `next s`, `s1`, and read it in the `until`");
+    let hidden = "n = loop carry c = 0 {\n    k = loop carry c = c {\n        next c = c\n        until true\n    }\n    done = core.ge(k, 10)\n    \
+                  next c = core.add(c, 1)\n    until done\n}";
+    assert_eq!(fixes("", "n: i32", hidden), "Name the value given to `next c`, `c1`, and read it in the `until`");
+    // A `next c = d` names the new value already: the title alone names `d`, not a new name.
+    let named_hidden = "n = loop carry c = 0 {\n    d = core.add(c, 1)\n    k = loop carry j = c {\n        next j = j\n        until true\n    }\n    \
+                        done = core.ge(k, 10)\n    next c = d\n    until done\n}";
+    assert_eq!(fixes("", "n: i32", named_hidden), "Name the value given to `next c`, `d`, and read it in the `until`");
+    // A line that makes the `next` of another carry is no line of the trap, and is not rewritten: here `g`, which also
+    // stops the loop through `next z`; the trap goes through `h` alone.
+    let other = "n, _ = loop carry c = 0, carry z = 0 {\n    g = core.mul(c, 2)\n    h = core.add(c, 3)\n    done = core.ge(h, g)\n    \
+                 next z = g\n    next c = core.add(c, 1)\n    until done\n}";
+    let title = fixes("", "n: i32", other);
+    for line in ["`c1 = core.add(c, 1)`", "`h = core.add(c1, 3)`", "`next c = c1`"] {
+        assert!(title.contains(line), "{title}");
+    }
+    assert!(!title.contains("core.mul"), "{title}");
+    let text = &messages("xs: [f64]", "t: f64", late);
+    assert!(text.first().is_some_and(|message| message.contains("`acc`")), "{text:?}");
+}
+
+#[test]
+fn each_loop_that_traps_a_carry_of_one_name_gets_the_same_free_name() {
+    // By hand, from spec 6.3 and `LC4107` in `docs/cli.md`: the function bears `c1`, `c2` and `c4`, so the new value of each
+    // carry `c` is `c3`, the first number that no value of the function bears, the gap below `c4` included; `d` bears no
+    // number, so its new value is `d1`. One warning per trapped carry, three, each with its own fix (#678).
+    let trap = |carry: &str| {
+        format!("_ = loop carry {carry} = 0 {{\n    done = core.ge({carry}, 10)\n    next {carry} = core.add({carry}, 1)\n    until done\n}}")
+    };
+    let body = format!("c1 = 1\nc2 = 2\nc4 = 4\n{}\n{}\n{}\nn = 1", trap("c"), trap("d"), trap("c"));
+    let text = format!("{USES}\nfn f() -> (n: i32) {{\n{body}\n}}");
+    let found = diagnostics(&[("f.lcf", text.as_str())]);
+    let titles: Vec<&str> = found.iter().flat_map(|diagnostic| diagnostic.fixes.iter().map(|fix| fix.title.as_str())).collect();
+    assert_eq!(found.iter().map(|diagnostic| diagnostic.code().as_str()).collect::<Vec<_>>(), ["LC4107"; 3], "{titles:?}");
+    for (title, (carry, new)) in titles.iter().zip([("c", "c3"), ("d", "d1"), ("c", "c3")]) {
+        for line in [format!("`{new} = core.add({carry}, 1)`"), format!("`done = core.ge({new}, 10)`"), format!("`next {carry} = {new}`")] {
+            assert!(title.contains(&line), "{titles:?}");
+        }
+    }
+}
+
+#[test]
+fn the_fresh_name_of_many_traps_is_searched_within_the_budget() {
+    // 30,000 values `c1` … `c30000`, then 900 loops that each trap a carry `c` (#678), under the 1,000 diagnostics kept. By
+    // hand, from spec 6.3: one `LC4107` per loop, each fix naming `c30001`, and nothing cut short. A search past every `cN`
+    // again for each loop would take 900 × 30,001 tries from the work of pass 5, more than its 2^24 (`MIN_WORK`, since the
+    // graph holds some 34,000 items, 64 each): the walk would stop early and say fewer.
+    let values: String = (1..=30_000).map(|number| format!("c{number} = 0\n")).collect();
+    let trap = "_ = loop carry c = 0 {\n    done = core.ge(c, 5)\n    next c = core.add(c, 1)\n    until done\n}\n";
+    let text = format!("{USES}\nfn f() -> (r: i32) {{\n{values}{}r = 1\n}}", trap.repeat(900));
+    let source = LibrarySource { files: vec![file("f.lcf", &text)], ..LibrarySource::new(String::new(), String::new(), Origin::Project) };
+    let mut checked = check(source, &Shipped, &mut Interner::new(), &Limits::default());
+    assert!(!checked.cut_short);
+    checked.report.finish();
+    let found = checked.report.diagnostics();
+    assert_eq!(found.len(), 900);
+    for diagnostic in found {
+        assert_eq!(diagnostic.code().as_str(), "LC4107");
+        assert!(diagnostic.fixes.iter().all(|fix| fix.title.contains("`next c = c30001`")), "{:?}", diagnostic.fixes);
+    }
+}
+
 #[test]
 fn an_err_output_wired_nowhere() {
     let (inputs, outputs) = ("d: visa.Session", "y: f64");
@@ -818,6 +991,19 @@ fn calls_of_defaults(calls: usize) -> (String, String) {
 }
 
 #[test]
+fn an_element_parameter_is_no_terminal_of_a_call() {
+    // `g` has an element parameter, 999 parameters with a default and one output: by the rule (cli.md, `LC4008`; ir.md 4),
+    // each `g(e: stop)` has 999 inputs and 1 output, 1,000 terminals, and 1,000 of them are the limit itself, with no
+    // diagnostic. Counting the element parameter would make 1,001 each, 1,001,000 in all, past the limit.
+    let params: Vec<String> = std::iter::once("e: element bool".to_owned()).chain((0..999).map(|i| format!("p{i}: f64 = 1.0"))).collect();
+    let g = format!("{USES}\nfn g({}) -> (y: f64) {{\n    y = p0\n}}", params.join(", "));
+    let body = "    g(e: stop)\n".repeat(1000);
+    let f = format!("{USES}\nfn f(a: f64) -> (y: f64) {{\n{body}    y = a\n}}\n\npanel {{\n    control stop: switch\n}}");
+    let found = diagnostics(&[("f.lcf", f.as_str()), ("g.lcf", g.as_str())]);
+    assert_eq!(found.iter().map(|diagnostic| diagnostic.code().as_str()).collect::<Vec<_>>(), NOTHING, "{found:?}");
+}
+
+#[test]
 fn the_terminals_of_the_calls_are_bounded_defaults_included() {
     // 1,000 calls of 1,000 terminals are the limit itself, one more call is past it.
     let (g, body) = calls_of_defaults(1000);
@@ -833,4 +1019,127 @@ fn the_terminals_of_the_calls_are_bounded_defaults_included() {
         "the calls of this function have more than 1,000,000 terminals, the limit, 1,000 on this one: an input per parameter of what \
          it calls, defaults included, and an output per output (spec 4)"
     );
+}
+
+/// A function that uses queues (spec 8.3), with `use queue` and `use time`.
+fn judged_queues(inputs: &str, outputs: &str, body: &str) -> Vec<&'static str> {
+    let text = format!("use core\nuse errors\nuse notifier\nuse queue\nuse time\n\nfn f({inputs}) -> ({outputs}) {{\n{body}\n}}");
+    let extra = "use queue\n\nfn drain(q: queue<f64>, err: error = none) -> (err: error) {\n    err = queue.close(q, err: err)\n}";
+    diagnostics(&[("f.lcf", text.as_str()), ("drain.lcf", extra)]).iter().map(|diagnostic| diagnostic.code().as_str()).collect()
+}
+
+#[test]
+fn a_queue_read_without_a_timeout_that_nothing_closes() {
+    // Spec 8.3: made here, read with no `timeout:`, and no `queue.close` nor call of a function receives it.
+    let read = "    q, e = queue.new<f64>(capacity: 4)\n    x, err = queue.dequeue(q, err: e)";
+    assert_eq!(judged_queues("", "x: f64, err: error", read), ["LC4108"]);
+    // Once per queue, whatever reads it.
+    let twice = "    q, e = queue.new<f64>(capacity: 4)\n    x, e1 = queue.dequeue(q, err: e)\n    y, e2 = queue.dequeue(q, err: e1)\n    err = e2";
+    assert_eq!(judged_queues("", "x: f64, y: f64, err: error", twice), ["LC4108"]);
+    // Through a new name and a carry, it is still the same queue.
+    let carried = "    q, e = queue.new<f64>(capacity: 4)\n    r = q\n    total, kept, err = loop carry acc = 0.0, carry c = r, carry e1 = e {\n        x, e2 = queue.dequeue(c, err: e1)\n        next acc = core.add(acc, x)\n        next c = c\n        next e1 = e2\n        until true\n    }";
+    assert_eq!(judged_queues("", "total: f64, kept: queue<f64>, err: error", carried), ["LC4108"]);
+}
+
+#[test]
+fn a_queue_that_is_closed_timed_or_passed_on_is_silent() {
+    let closed = "    q, e = queue.new<f64>(capacity: 4)\n    e1 = queue.enqueue(q, 1.0, err: e)\n    e2 = queue.close(q, err: e1)\n    x, err = queue.dequeue(q, err: e2)";
+    assert_eq!(judged_queues("", "x: f64, err: error", closed), NOTHING);
+    let timed = "    q, e = queue.new<f64>(capacity: 4)\n    x, err = queue.dequeue(q, timeout: 1 s, err: e)";
+    assert_eq!(judged_queues("", "x: f64, err: error", timed), NOTHING);
+    // A function written in LabCraft that receives it could close it.
+    let passed = "    q, e = queue.new<f64>(capacity: 4)\n    e1 = drain(q, err: e)\n    x, err = queue.dequeue(q, err: e1)";
+    assert_eq!(judged_queues("", "x: f64, err: error", passed), NOTHING);
+    // The queue of a reply, sent in a request: who receives it can close it (spec 8.3).
+    let reply = "    requests, e = queue.new<queue<f64>>(capacity: 4)\n    reply, e1 = queue.new<f64>(capacity: 1, err: e)\n    e2 = queue.enqueue(requests, reply, err: e1)\n    x, err = queue.dequeue(reply, err: e2)";
+    assert_eq!(judged_queues("", "x: f64, err: error", reply), NOTHING);
+    // A queue that a notifier holds, closed through it, is closed.
+    let held = "    q, e = queue.new<f64>(capacity: 4)\n    n = notifier.new(initial: q)\n    r = notifier.latest(n)\n    e1 = queue.close(r, err: e)\n    x, err = queue.dequeue(q, err: e1)";
+    assert_eq!(judged_queues("", "x: f64, err: error", held), NOTHING);
+    // A queue it did not make: its caller may close it.
+    let given = "    x, err = queue.dequeue(q)";
+    assert_eq!(judged_queues("q: queue<f64>", "x: f64, err: error", given), NOTHING);
+}
+
+#[test]
+fn a_queue_shared_by_two_branches_is_no_concurrent_access() {
+    // A queue is a channel, not a resource (spec 8.3): two writers give no `LC4102`.
+    let shared = "    q, e = queue.new<f64>(capacity: 4)\n    a = queue.enqueue(q, 1.0, err: e)\n    b = queue.enqueue(q, 2.0, err: e)\n    c = queue.close(q, after: (a, b))\n    err = errors.merge(a, b, c)";
+    assert_eq!(judged_queues("", "err: error", shared), NOTHING);
+}
+
+/// A function with a panel that waits on `events` (spec 6.5), with `use notifier` and `use time`.
+fn judged_events(inputs: &str, outputs: &str, body: &str) -> Vec<&'static str> {
+    let panel = "    control start: button\n    control stop: button\n    control hold: button(mode: held)\n    control level: numeric(default: 0.0)\n    indicator shown: led(default: false)";
+    let text = format!("use core\nuse notifier\nuse time\nuse ui\n\nfn f({inputs}) -> ({outputs}) {{\n{body}\n}}\n\npanel {{\n{panel}\n}}");
+    diagnostics(&[("f.lcf", text.as_str())]).iter().map(|diagnostic| diagnostic.code().as_str()).collect()
+}
+
+/// An `events` of one arm on `source`, which gives `true`, bound to `name`.
+fn one_events(name: &str, source: &str) -> String {
+    format!("{name} = events {{\n    {source} => yield true\n}}")
+}
+
+#[test]
+fn one_events_per_loop_and_one_outside_them() {
+    // Spec 6.5: two in the body of one loop, an arm of a `match` of it included, share its events (`LC4009`), on the second.
+    let two = "_ = loop {\n    a = events {\n        start => yield true\n    }\n    b = events {\n        stop => yield true\n    }\n    until b\n}\nn = 0";
+    assert_eq!(judged_events("", "n: i32", two), ["LC4009"]);
+    let in_an_arm = "_ = loop {\n    a = events {\n        start => yield true\n    }\n    _ = match a {\n        true => {\n            b = events {\n                stop => yield true\n            }\n        }\n        false => {}\n    }\n    until a\n}\nn = 0";
+    assert_eq!(judged_events("", "n: i32", in_an_arm), ["LC4009"]);
+    // A loop inside it has a body of its own.
+    let nested = "_ = loop {\n    a = events {\n        start => yield true\n    }\n    _ = loop {\n        b = events {\n            stop => yield true\n        }\n        until b\n    }\n    until a\n}\nn = 0";
+    assert_eq!(judged_events("", "n: i32", nested), NOTHING);
+    // Two in the body of the function, outside its loops; one there and one in a loop is fine.
+    assert_eq!(judged_events("", "a: bool, b: bool", &format!("{}\n{}", one_events("a", "start"), one_events("b", "stop"))), ["LC4009"]);
+    let apart = format!("{}\n_ = loop {{\n    b = events {{\n        stop => yield true\n    }}\n    until b\n}}", one_events("a", "start"));
+    assert_eq!(judged_events("", "a: bool", &apart), NOTHING);
+    // None in a `for parallel`, whose iterations would share one queue.
+    let parallel = "_ = for parallel k in 0..3 {\n    a = events {\n        start => yield true\n    }\n}\nn = 0";
+    assert_eq!(judged_events("", "n: i32", parallel), ["LC4009"]);
+}
+
+#[test]
+fn the_sources_of_an_events() {
+    // R-23: an indicator, a value that is not a notifier, a source twice, a second `timeout` (`LC4011`); an unknown name
+    // (`LC2010`).
+    assert_eq!(judged_events("", "a: bool", &one_events("a", "shown")), ["LC4011"]);
+    assert_eq!(judged_events("x: f64", "a: bool", &one_events("a", "x")), ["LC4011"]);
+    // Each on its arm, `x => yield true` on line 10, after `labcraft 1` and a blank line (cli.md 4.2, `span`), not on the name of its source.
+    let text = format!(
+        "use core
+use notifier
+use time
+use ui
+
+fn f(x: f64) -> (a: bool) {{
+{}
+}}
+",
+        one_events("a", "x")
+    );
+    let found = diagnostics(&[("f.lcf", text.as_str())]);
+    let span = found[0].span.map(|span| (span.start.line, span.start.column, span.end.line, span.end.column));
+    assert_eq!(span, Some((10, 5, 10, 20)), "{}", found[0].message);
+    assert_eq!(judged_events("", "a: bool", "a = events {\n    stop => yield true\n    stop => yield false\n}"), ["LC4011"]);
+    let timeouts = "a = events {\n    timeout 1 s => yield true\n    timeout 2 s => yield false\n}";
+    assert_eq!(judged_events("", "a: bool", timeouts), ["LC4011"]);
+    assert_eq!(judged_events("", "a: bool", &one_events("a", "nowhere")), ["LC2010"]);
+    // A notifier, a control and a duration that the frame sees are sources; `timeout(x)` names a source called `timeout`.
+    let good = "n = notifier.new(initial: 1.0)\nwait = 1 s\na, v = events {\n    n(x) => yield (false, x)\n    level(l) => yield (false, l)\n    stop => yield (true, 0.0)\n    timeout wait => yield (false, 0.0)\n}";
+    assert_eq!(judged_events("", "a: bool, v: f64", good), NOTHING);
+    // A duration that is no duration.
+    assert!(!judged_events("", "a: bool", "a = events {\n    timeout 1.0 => yield true\n}").is_empty());
+}
+
+#[test]
+fn a_read_and_an_arm_on_one_button_see_one_press_twice() {
+    // Spec 6.5, 10: a `ui.get` of a button that an arm names (`LC4105`); a `held` button is not taken by a read.
+    let both = "p = ui.get(stop)\na = events {\n    stop => yield true\n}";
+    assert_eq!(judged_events("", "a: bool, p: bool", both), ["LC4105"]);
+    let held = "p = ui.get(hold)\na = events {\n    hold(h) => yield h\n}";
+    assert_eq!(judged_events("", "a: bool, p: bool", held), NOTHING);
+    // Two arms of two `events` on one button give none.
+    let two = format!("{}\n_ = loop {{\n    b = events {{\n        stop => yield true\n    }}\n    until b\n}}", one_events("a", "stop"));
+    assert_eq!(judged_events("", "a: bool", &two), NOTHING);
 }

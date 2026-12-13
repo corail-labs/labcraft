@@ -32,7 +32,9 @@ fn pattern_id(pattern: &Pattern) -> Id {
         | Pattern::Wildcard { id, .. }
         | Pattern::Ok { id }
         | Pattern::Category { id, .. }
-        | Pattern::Code { id, .. } => *id,
+        | Pattern::Code { id, .. }
+        | Pattern::Source { id, .. }
+        | Pattern::Timeout { id, .. } => *id,
     }
 }
 
@@ -92,7 +94,7 @@ impl<'a> Typer<'_, '_, '_, 'a> {
                     None => continue,
                 },
                 Pattern::Category { path, wildcard, .. } => HandleArm::Category(path.segments().collect(), *wildcard),
-                Pattern::Literal(_) | Pattern::Range { .. } | Pattern::Variant { .. } => continue,
+                Pattern::Literal(_) | Pattern::Range { .. } | Pattern::Variant { .. } | Pattern::Source { .. } | Pattern::Timeout { .. } => continue,
             };
             let id = pattern_id(pattern);
             match seen.get(&arm).copied() {

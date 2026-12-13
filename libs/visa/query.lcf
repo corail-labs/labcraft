@@ -12,3 +12,16 @@ fn query(
     session = s2
     err = e2
 }
+
+terminals {
+    left 3
+    left 2 command
+    right 2 text
+}
+
+icon 48 32 {
+    path "M21.82 13.82m-7.63 0a7.63 7.63 0 1 0 15.26 0a7.63 7.63 0 1 0 -15.26 0" width 2.18
+    path "M33.81 25.81l-6.54 -6.54" width 2.18
+    path "M21.82 17.09l0 0.011" width 2.18
+    path "M21.82 13.82a1.635 1.635 0 1 0 -1.243 -2.697" width 2.18
+}

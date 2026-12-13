@@ -149,6 +149,10 @@ are the nodes that a `layout` section does not place (spec 11).
   way, as out of the way of a placed node, and in a `match` or a `handle` unfolded, the arm that grows keeps its
   origin while the arms above it and the header, with the selector, move up, as far apart as arms are (decision of the
   owner, 2026-11-23).
+  The order of the nodes of a column is chosen without counting what rises above a structure (what its frame grows
+  upward), and so is the corner of the frame; the column is then stacked in that order, what rises counted. So the
+  terminals of a loop or of an arm, each at the height of the node it meets, can stand above the origin of its frame
+  (decision of the owner, 2026-12-08).
   Without a `frame … size` entry, the body of a structure is as high as a whole number of gaps between wires (8 by
   default), then up to the grid, so that a wire that goes over the structure rises with it when a node
   inside moves, and the frame stays where it was (decision of the owner,
@@ -163,6 +167,17 @@ are the nodes that a `layout` section does not place (spec 11).
   outside, the axis stays where the placement puts it: a node of the chain that the file places goes where it is
   put, off the axis if need be, and the chain bends to reach it, so that moving it never moves its structure back
   over it (decision of the owner, 2026-11-17).
+  When a node that the file places off the chain covers a node of the chain that it does not place, the column of that
+  node slides right along the axis until the placed node no longer covers it, its pills and terminals included, with
+  the narrowest channel (16 by default) between them and on the grid of its frame, and every column after it slides
+  right by as much: the chain stays straight on its axis, and the placed node does not move. Not chosen:
+  moving only the nodes of the chain, which would pull the columns apart around them, or taking the node off the axis
+  (decision of the owner, 2026-12-10, #316). Only a real overlap counts: a placed node that comes near the node of
+  the chain without covering it moves nothing. When several placed nodes cover it, it slides until none does, and a
+  structure on the chain slides as any node. A node of the chain that the file places pushes nothing: the node of the
+  chain before it stops the narrowest channel before it, on the grid, so that the chain never runs backward, and when
+  a placed node still covers it there, `diagram` warns (`LC7006`) so that the author moves one (decision of the
+  owner, 2026-12-10).
 - **When the file changes**, in the live viewer, the nodes glide from their old place to the new one in
   about 150 ms *(proposed)*, so that one sees what moved. There is no glide when the system asks for
   reduced motion. The drawing at the end is always the one computed from the file. The update time of
@@ -220,8 +235,10 @@ are the nodes that a `layout` section does not place (spec 11).
   height of the grid that no other wire of the channel enters, leaves or crosses within 8 (a track over it included),
   above the main chain, the nearest the middle of their vertical, then their own vertical. The main error chain runs straight on its axis past the columns that hold nothing there
   (2.1). A wire leaves a terminal of a frame past its name, and reaches one before its name; an order wire from a
-  label starts right after the label, at its middle; a terminal on the top edge (`after:` of a compact block) is
-  reached from 8 above what is above the node, and the label of that block starts right of it. A junction point is a
+  label starts right after the label, at its middle; a terminal on the top side (`after:` of a compact block) is
+  reached from 8 above what is above the node, and the label of that block starts right of it; a terminal on the
+  bottom side is reached from below, on a lane of its own under the block and its pills, 8 apart from the others,
+  above the label that goes under them (#254). A junction point is a
   disc of radius 3. A trunk is drawn once: each branch from where it leaves the others.
 - **The margins of a `match` or a `handle`** *(proposed)*. A value that enters by a notch of the frame goes on to the
   name of the value in each arm that reads it (an arm has no notch of its own, 5.2), and what each arm yields to the
@@ -237,7 +254,13 @@ are the nodes that a `layout` section does not place (spec 11).
   once, in the channel before the node it reaches.
 - Order wires are routed like the others.
 - The waypoints that a `via` gives (spec 11) are kept, and the routing joins them: across, then down to each, and
-  from the last down to the height of the reader *(proposed)*. A `wire` entry keeps its waypoints when it names one
+  from the last down to the height of the reader *(proposed)*. The frame of a body of a structure (a loop, an arm) holds
+  the waypoints of its wires, as it holds a track *(proposed, #653)*: a waypoint above its corner makes it grow upward, as a node
+  placed there does (2.1), with the room of a wire name above it; one below it makes it grow down, 8 below it, then
+  its margin; one right of it makes it grow to the right, 8 right of it, then the names of its terminals on that edge.
+  A waypoint left of the origin of the body stays outside its frame (open), and the frame of the function does not
+  grow for a waypoint.
+  A `wire` entry keeps its waypoints when it names one
   wire by its value and the node it reaches, an output of the function or an input named after it, and from inside
   a structure, the wire to its `next`, `until`, `collect`, `last` or `yield` (`wire stop -> n`). A wire whose first waypoint
   lies on another wire of its value is a branch of it (2.4): it runs along that wire to that point, its junction,
@@ -336,7 +359,10 @@ is level with it (decision of the owner, 2026-11-24).
   first lands on the grid and the others go as far, so that a node off the grid stays off it in a group (decision of
   the owner, 2026-11-25). The
   others stay automatic and move as little as they can around it; their place still depends on the file alone (2.1),
-  so the fixed nodes are what keeps the drawing stable. Setting: "fix every node at the first move". A node that an
+  so the fixed nodes are what keeps the drawing stable. While nodes are dragged, the wires that touch them take the
+  routes that the drop gives them, routed around the drawing as it is, and the other wires keep theirs; at the drop,
+  the wires of the nodes dropped keep those routes, unless a node or a terminal placed automatically moves round them,
+  or a frame grows across (architecture 12.4, #363). Setting: "fix every node at the first move". A node that an
   agent adds without a position is placed near its neighbours, without moving the others, and stays free until
   someone moves it.
 - **A fixed node shows it.** A pin icon (`pin` of Lucide, ISC, the family of the icons of the window, attributed with the other assets; decision of the owner, 2026-11-17) in `ink.muted` (2.5), and on hover: "Position fixed
@@ -408,17 +434,17 @@ is level with it (decision of the owner, 2026-11-24).
 - **Moving a wire.** A drag on a segment moves it across, on the grid of 8, the segments on each side following, and
   writes `wire a -> b via (…)`; Alt and a drag on a wire start a branch instead (decision of the owner, 2026-11-22).
   Setting: "drag on a wire", `route` by default; `branch` swaps the two, a plain drag starting the branch and Alt and a
-  drag moving the segment. A wire whose segment cannot move (the last vertical into a terminal on the top edge, a value
-  that no `wire` entry names) starts a branch instead (decision of the owner, 2026-11-24). The Alt that starts a branch,
-  held to the drop, changes neither the passage out of a loop (2.5) nor the replacement of an input ("replace only with
-  Alt"); let go and pressed again during the drag, it does (decision of the owner, 2026-11-24). A segment that leaves a
-  terminal gets a jog 16 from it, so that the wire still leaves the terminal in its direction *(proposed)*. A segment
-  that several wires of the value share moves for all of them: the wire dragged gets the route, and each other one that
-  ran along the segment becomes its branch, its junction where it left it, in one step (decision of the owner,
-  2026-11-17). Setting: "Shift+Alt in place of Alt", for a desktop that keeps Alt and a drag to move windows: it holds
-  for the drag with the modifier, whichever of the two it is. "Arrange this wire" (its context menu, the inspector)
-  removes its entry. The `via` points stay where they are when a node moves (to confirm with use); a junction follows
-  its trunk (2.5).
+  drag moving the segment. A wire whose segment cannot move (the last vertical into a terminal on the top or the bottom
+  edge, a value that no `wire` entry names) starts a branch instead (decision of the owner, 2026-11-24). The Alt that
+  starts a branch, held to the drop, changes neither the passage out of a loop (2.5) nor the replacement of an input
+  ("replace only with Alt"); let go and pressed again during the drag, it does (decision of the owner, 2026-11-24). A
+  segment that leaves a terminal gets a jog 16 from it, so that the wire still leaves the terminal in its direction
+  *(proposed)*. A segment that several wires of the value share moves for all of them: the wire dragged gets the route,
+  and each other one that ran along the segment becomes its branch, its junction where it left it, in one step (decision
+  of the owner, 2026-11-17). Setting: "Shift+Alt in place of Alt", for a desktop that keeps Alt and a drag to move
+  windows: it holds for the drag with the modifier, whichever of the two it is. "Arrange this wire" (its context menu,
+  the inspector) removes its entry. The `via` points stay where they are when a node moves (to confirm with use); a
+  junction follows its trunk (2.5).
 - **A branch from a wire** is a wire from the same value: it starts at a junction where the wire was grabbed, and
   that junction follows the trunk. No syntax is added: the first `via` point of a branch that lies on a wire of the
   same value is its junction, a rule of the editor. Its tolerance, and what a junction does when an automatic trunk
@@ -465,8 +491,8 @@ Nothing is greyed out during a gesture, and nothing moves: a mark stays inside t
   that would take it get the ring of a hover, a wired one too, since a drop there replaces its wire (2.4) unless "replace
   only with Alt" is on and Alt is up.
 - **Snapped**: near an input that takes it, the wire snaps to it on a square route, through the middle, as the wires of
-  a drag (architecture 12.4): nothing moves during the gesture, and its route comes with the drop, where the nodes
-  placed automatically may move round it (decision of the owner, 2026-11-17). Releasing it is one `wire.connect`
+  a drag in a large function (architecture 12.4): nothing moves during the gesture, and its route comes with the drop,
+  where the nodes placed automatically may move round it (decision of the owner, 2026-11-17). Releasing it is one `wire.connect`
   ([commands.md](commands.md), 9.4), one step of undo.
 - **Refused**: over an input that `wire.connect` would refuse, the wire turns to `mark.invalid`, dashed, and the reason
   sits where it would be dropped: the message of the refusal (`wire.type_mismatch`, `wire.cycle`, `wire.out_of_scope`,
@@ -512,10 +538,19 @@ list of diagnostics. The shape of a mark doubles its color (principle
   wire"), which is also the label of its step of undo, shown in the status bar once done. Nothing asks: Ctrl+Z puts it
   back (decision of the owner, 2026-11-29, #419).
 
-- **The ghost of an insertion**: a function taken from the palette follows the pointer as its block, outlined dashed in
-  `select.stroke`. Over a wire it can take, that wire is drawn in `select.stroke`; releasing it there inserts the node into
-  the wire (`node.add` with `into`, one step of undo), and the required inputs it leaves unwired are drawn as holes.
-  Elsewhere, a free node.
+- **The ghost of an insertion**: a function taken from the palette follows the pointer as its block, translucent and
+  outlined dashed in `select.stroke`, centred under the pointer and its corner on the grid of 8 of the frame under it;
+  the node falls where the ghost is, fixed there (`node.add` with `at`), over a wire too. Until the IDE has the block,
+  the ghost is a dashed box with the name of the function. It has the form the node will have once dropped: compact, or
+  standard when the IDE preference shows every node in standard view (3). Over a wire it can take, that wire is drawn
+  in `select.stroke`, the two terminals the insertion uses, the input that receives the wire and the output that carries
+  it on, are each ringed in `select.stroke`, a thin solid line close around the terminal, and the required inputs it
+  leaves unwired are holes (4), the pill `?` dashed in `select.stroke` where the block puts a constant of that input;
+  releasing it there inserts the node into the wire (`node.add` with `into`, one step of undo). With the setting
+  "inserting into a wire" on (2.6), over the wire of the notifier of an arm of an `events`, which no node goes into
+  ([commands.md](commands.md), 9.2), nothing is lit or ringed, whatever the function: releasing it there asks
+  `node.add` with `into` that wire, which refuses it, so the node is not inserted and the status bar says why, as for
+  any drop that the command refuses (decision of the owner, 2026-12-09); a queue or a notifier asks for no type there. Its name is in its tooltip, or under the block when it has no icon.
 - **A frame that would take a drag** (2.4, "Moving nodes into another frame"): while nodes dragged have the pointer
   over a frame other than their own, its outline is drawn in `select.stroke`, 3 outside it and down to the band of its structure, which it leaves
   free (5), and the nodes are previewed where the drop puts them. A frame that refuses them is outlined in `mark.invalid`, dashed, and the reason sits beside
@@ -598,11 +633,21 @@ in progress writes nothing (2.4).
 | Double-click, or F2 | the name of a terminal of the frame | A field in place: `signature.rename` on Enter, which also renames the calls that name an input (decision of the owner, 2026-11-19) |
 | Double-click, or F2 with nothing selected | the title of the frame of the function (`fn name`) | A field in place: `function.rename` on Enter, which renames its file and every call to it (decision of the owner, 2026-11-19) |
 | Double-click | the pill of the default of an input of the function | A field in place: `signature.set_default` on Enter; an empty field makes the input required |
+| Double-click | the tag of an element passed to an element parameter (3.1), its hole, its terminal; the face of a `ui.get` or a `ui.set` | The list of the elements that the function can name, under it: the elements of its panel, then its element parameters; those of the type of the parameter, units included, and of a kind that shows it, and those that say no type yet, which take it (spec 10, rule 4), come first, the others greyed with their kind and their type, so the list says why (`LC5024`). The arrows go through those offered, Enter or a click names it (`input.set_element`), Escape or a click elsewhere closes it. A `ui.get` or a `ui.set` offers every element: `check` judges it. "Element…" of the context menu of the node, on that input or on the node of `ui`, and Enter on its terminal in focus, open it too; "Remove the element" (Delete on its terminal) leaves the hole `?` (decisions of the owner, 2026-12-05, #525) |
 | Double-click | the body of a call to a function of the project | Opens that function in a tab that stays, or in its window when it has one; "Open `name`" of the context menu of the node does the same. A function of the project is one of the folder given or of one of its sub-libraries: a call to a primitive, or to a function of a library shipped with LabCraft or given by `--lib-path`, opens nothing, and its menu has no such entry (decision of the owner, 2026-11-25) |
 | Right-click | a node, a wire, a terminal | The context menu of what it is on, each entry with its key. On a terminal of a node that holds nothing, "Make an input of the function" or "Make an output of the function": `signature.add` and `wire.connect` in one `commands.batch`, one step, the terminal named after it (N-14, numbered when the name is taken) and of its type; greyed when its type is not known. On an input of a node, "Constant…" (Enter, except on a wired input, where Enter selects the wire): the field of the double-click (below), empty on an input that is wired or holds nothing, `input.set_constant` on Enter, which replaces its wire in the same step; and "Remove the constant" (Delete) on one that holds a constant, even one too long for a field, `input.clear_constant`. Neither is offered on `after:`, on the template of a `string.format` or on an input of a structure. A right-click on the pill of a constant, or on the terminal of an input outside the box of its node, opens the menu of that node, on that input (decisions of the owner, 2026-11-29). On a value of a variadic parameter or an element of an array but the only one, "Remove value" (Delete): `input.remove_value`, the values after it move up one place (#419) |
 | Right-click | the edge of the frame, a terminal of the frame | "Add input" and "Add output": a field in place on that edge for its name (`name`, or `name = default` for an input), then the list of types, searched as quick insertion searches, the types of the language first, then those of the project and its libraries; a unit typed by its name gives the number of that unit (`mV` gives `f64[mV]`; `ohm`, `u` and `deg` spell `Ω`, `µ` and `°`), any named unit of spec 3.3 with its prefixes; the type chosen is `signature.add`. `name: type` typed in full adds it at once. On a terminal of the frame, also "Rename", "Type…" (the same list, `signature.set_type`), "Default…" (an input) and "Remove" (`signature.remove`), and "Remove the fixed position" on a terminal that `layout` places (decisions of the owner, 2026-11-19) |
 | Right-click | the empty canvas | The palette of functions (2.4); setting: "menu first" |
 | Drop | from the panel `Palette` ([ide.md](ide.md), 4) | `node.add` with `at`, where it is dropped; over a wire, into it (2.5) |
+
+**The hints.** The status bar names what the rows above do on what the pointer is over (a node, a wire, a terminal), and
+with a modifier held, the rows of that modifier; its texts are the rows of this table, kept once in the editor
+(`crates/editor/src/hints.rs`) and tied to it by a test, so a gesture added to the table has its hint. It says the
+modifier and the drags as the settings give them ("drag on a wire", Shift+Alt). A row shows only where its target in
+the table holds: `Ctrl+drag` for a wired terminal, `Alt+drag` for a terminal of a block, the edges of a structure for
+their own drag. With part of a combined modifier held (Shift, when the modifier is Shift+Alt), the text shows the rows
+that those keys start, and the cursor changes only when the keys held are exactly those of one drag. Setting: "hints in the status bar",
+on by default ([ide.md](ide.md) 2, [commands.md](commands.md) 9.7; #357).
 
 **Scroll bars.** A thin bar at the right edge of the canvas and one at its bottom, over the drawing, show where the view
 is and how much lies outside it, as in a code editor (#383). A bar covers the drawing (its extent, every frame and wire,
@@ -620,7 +665,7 @@ second after; `always` keeps them whenever the drawing goes past the view (decis
 |---|---|
 | Space | Quick insertion (below) |
 | Ctrl+Shift+P, F1 | The command palette |
-| Delete, Backspace | Deletes the selection: `node.delete` for nodes, `wire.disconnect` for wires, one step. On a terminal, it removes what the terminal holds (its wires, its constant); on a value of a variadic parameter or an element of an array (but the only one) in focus, the value itself, with its wire or its constant (`input.remove_value`, #419); an input or an output of the function itself is removed only from its context menu (`signature.remove`) |
+| Delete, Backspace | Deletes the selection: `node.delete` for nodes, `wire.disconnect` for wires, one step. On a terminal, it removes what the terminal holds (its wires, its constant; the element that the argument of an element parameter names, which leaves the hole `?`, `input.set_element`, #525); on a value of a variadic parameter or an element of an array (but the only one) in focus, the value itself, with its wire or its constant (`input.remove_value`, #419); an input or an output of the function itself is removed only from its context menu (`signature.remove`) |
 | Ctrl+C, Ctrl+X, Ctrl+V, Ctrl+D | Copy, cut, paste, duplicate (below) |
 | Ctrl+Z; Ctrl+Y, Ctrl+Shift+Z | Undo; redo ([commands.md](commands.md), 9.1) |
 | Ctrl+A | Selects every node of the frame that holds the focus |
@@ -664,11 +709,17 @@ library. The order is deterministic and works offline: first what takes the type
 first the ones whose first required input takes it, then what this user inserted most recently, then the alphabet.
 The recent insertions are kept on the machine of the user; no model ranks the list and nothing asks the network. The filter is the predicate of `wire.connect`, so the list never offers what the drop would refuse.
 Each row shows the signature and the library. The arrows move in the list, Enter inserts, Escape closes. The node gets
-its name at once (N-14), and the `use` it needs is added (`node.add`). The list also holds the four structures,
-`match`, `handle`, `for` and `loop`, after what takes the type: Enter makes an empty one where the list was opened, in
+its name at once (N-14), and the `use` it needs is added (`node.add`). A call of `queue.new` or `notifier.new`
+(0.7.0) asks next for its type, in the list of types of "Type…" (2.6), and is added with it (`queue.new<f64[A]>`);
+Escape there adds it without, which `check` reports (`LC3019`) until "Type…" on the block gives one
+(`node.set_types`, [commands.md](commands.md) 9.10). "Type…", in the context menu of a call to a generic function, opens
+that list once for each of its type variables, in order, and writes them in one step; Escape on any of them writes
+nothing. "Remove the types", in the context menu of a call that writes some, writes none (`[]`) (decisions of the owner,
+2026-12-09). The list also holds the structures, `match`, `handle`, `for`,
+`loop` and from 0.7.0 `events`, after what takes the type: Enter makes an empty one where the list was opened, in
 the frame under it (`structure.surround` with no nodes), and asks first for its value as surrounding does (below).
 
-**Surrounding with a structure.** "Surround with ▸ `match`, `handle`, `for`, `loop`", in the context menu of a
+**Surrounding with a structure.** "Surround with ▸ `match`, `handle`, `for`, `loop`, `events`" (`events` from 0.7.0), in the context menu of a
 selection, the menu `Edit` and the command palette, puts the selected nodes, of one frame, in a new structure
 (`structure.surround`, [commands.md](commands.md), 9.6), one step; nothing moves on the screen. A `match`, a `handle` and
 a `for` need a value first: a list opens where the selection is, as quick insertion does, of the values that the frame
@@ -676,7 +727,11 @@ sees and that the kind takes (a boolean, an integer, a string or an enumeration 
 an array for a `for`, which also takes a range typed as the text writes it, `0..n`), those that the selection reads
 first, then in the order of the text. Enter surrounds, Escape cancels and writes nothing. The arms come complete
 (`true` and `false`, each variant), and the nodes go into the first. A `loop` surrounds at once (decision of the owner,
-2026-11-18).
+2026-11-18). An `events` asks first for the source of its arm, typed as the text writes it (`stop`, `voltage(x)`,
+`timeout 1 s`), in a field that lists the controls of the panel of the function, its element parameters, and the notifiers
+that the frame sees; the nodes go into that arm (0.7.0). The arrows choose a row, and Enter on it or a click writes its
+name, bare, the field staying open for `(x)`; Enter with no row chosen surrounds. A `timeout` is typed (decisions of the
+owner, 2026-12-09).
 
 **Making a function.** "Make a function…", in the context menu of a selection, the menu `Edit` and the command
 palette, moves the selected nodes, of one frame, into a new function of the same folder, and puts a call to it in
@@ -692,15 +747,23 @@ type, or a node that reads a panel element, the field says why and writes nothin
 carry…", "Add clause…", "Continue on error" and "Parallel" are also in the menu `Edit` and the command palette, on the one
 structure selected:
 
-- **An arm.** "Add arm…", in the context menu of a `match` or a `handle`, or the `+` after its last tab (after the `›` of
+- **An arm.** "Add arm…", in the context menu of a `match`, a `handle` or (0.7.0) an `events`, or the `+` after its last tab (after the `›` of
   its selector when the tabs do not hold; the canvas draws it, an image does not), opens a field in place, where the
-  patterns are typed as the text writes them (`1, 3..=5`, `io.timeout(err)`). Enter writes `structure.add_arm`, Escape
-  writes nothing. A double-click on a tab, or "Edit patterns of …" in the context menu of the structure, opens the same
+  patterns are typed as the text writes them (`1, 3..=5`, `io.timeout(err)`), or for an `events` its source, with the
+  list of the controls, the element parameters and the notifiers that have no arm yet, chosen as when surrounding
+  (above). Enter writes `structure.add_arm`, Escape writes nothing. A double-click on a tab, or "Edit patterns of …" in
+  the context menu of the structure, opens the same
   field on the patterns of that arm (the one right-clicked, else the one shown): `structure.set_patterns`. "Remove arm"
   in the same menu removes it with its nodes (`structure.remove_part`); the last arm has no such entry.
 - **A carry.** "Add carry…", in the context menu of a `loop` or a `for`, opens a field in place at its left edge,
   `name = initial` (`acc = 0 V`), or `name: type = ?` for a carry that starts from a hole: `structure.add_carry`. Its
   `next` is wired as any input.
+- **The `until` of a `for`** (0.7.0). A wire of a `bool` from inside a `for` dropped on its inner right edge, in the
+  corner above the error register where the `until` of a `loop` stands, 24 high, above the bottom of its frame when it
+  has no error register (decision of the owner, 2026-12-09): the `until` terminal appears under the pointer
+  as the drag reaches it, as the insertion of a drop is marked, and the drop writes `structure.add_until` with that
+  value. "Add until" in the context menu of a `for` writes it with a hole; "Remove until" takes it away
+  (`structure.remove_part`). A `for parallel` has neither entry.
 - **A clause.** "Add clause…", in the context menu of a `for`, opens the list of values of surrounding (above), its
   arrays, and a range typed as the text writes it: `structure.add_clause`, its name from the value (N-14). A wire of an
   array from outside dropped on the left edge of a `for` adds it at once.
@@ -895,7 +958,8 @@ terminals (N-15).
   `Fail` green.
 - **Unwired optional inputs**: drawn, at their place in the signature, so that a node has the size of its
   definition at every call (N-6); the tooltip of the terminal gives the default value.
-- **Ignored output** (`_`): hollow terminal, no wire.
+- **Ignored output** (`_`): hollow terminal, no wire. *(proposed)*: an ignored output of a function keeps its `ƒ`
+  (4.1), which cannot be hollow, until a mark of its own is chosen (#658).
 - **`always`**: `always` badge in the header. This is the node that runs even after an error; it
   must be spotted at a glance.
 - **Label** (`#close:`): shown above the node.
@@ -959,7 +1023,7 @@ When the function comes from another library, a **band** at the top of the block
 - **Block** *(proposed)*: `node.square` wide, 40 units, whatever its label, its band or its lines, so that a node
   reads as an icon and the blocks of a column line up; as tall as its places need (below), with 8 above
   the first place and 8 below the last one, 40 at least, rounded up to the grid: up to four lines a square of 40; past
-  that, it grows by two places, five or six lines 40 × 56; a `terminals` section sets another size (spec 11.2). Its size comes from the definition of what it calls, never from what a call wires: every terminal of
+  that, it grows by two places, five or six lines 40 × 56; a `terminals` section sets another size (spec 11.2), as the files of `string.format` and `errors.merge` do (one place, then one per line, spec A.2). Its size comes from the definition of what it calls, never from what a call wires: every terminal of
   the signature is drawn, its lines take their places (below), and its label, its band and the pills of its constants never
   make it larger (N-6). A label that does not hold is cut (below): a reason to give the function an icon. A
   construction, a variant constructor and a node of `ui` are not squares: they can have no icon, and their text
@@ -970,8 +1034,10 @@ When the function comes from another library, a **band** at the top of the block
   variant, or an argument too many for a function, which `check` refuses, still has its input, named by its position
   (`1`), so that the drawing shows where.
 - **Center** of the block, in the middle of what the band leaves: the function's icon (`icon` section,
-  spec 11.1), alone, in a square as large as all the room that the band leaves, the least of the width of the block
-  and of its height under the band (40 in a block of 40 without a band, 28 under one), with no margin of the
+  spec 11.1), alone, as large as all the room that the band leaves allows: its whole grid scaled to fit the width of
+  the block and its height under the band, and centred there, the other side rounded down to a hundredth of a unit
+  (a grid of 32 in a square of 40 in a block of 40 without a band, of 28 under one; a grid of 48 × 32 drawn 30 × 20
+  on a block of 40 × 32 under a band of 12, where a square grid would have 20 × 20, #580), with no margin of the
   notation: the margin is the author's, in the grid of the icon (decided 2026-11-20); cut to its grid, so that a shape that leaves it (`LC5009`) never covers
   the block, a terminal or a wire, each of its texts cut at 40 cells (2.3) to bound what is drawn; otherwise a
   short label: the last segment of the name (`visa.open` → `open`), in `text.label` (9), on two lines at most, each
@@ -1001,24 +1067,39 @@ When the function comes from another library, a **band** at the top of the block
   exception: it takes exactly its lines, one place each, none empty, one at least (16, 24, 32 high for one, two, three
   values), and grows or shrinks by one place per value, so that its bottom edge stays just under its last value and
   follows the hand (when its outputs take more lines than its inputs, those lines set its height) (2.6; decision of the owner, 2026-11-29, #419). A function whose `terminals` section places its
-  terminals keeps the size of its section (spec 11.2). From M1 the `terminals` section of the function (spec 11.2, N-15) sets the size of the
+  terminals keeps the size of its section (spec 11.2), except a call that makes terminals of its own, the values of a
+  variadic parameter or the fields of a template: past its section, it grows by one place per terminal, not two (by two
+  still when a line of the section is `middle`, which keeps an odd number of places), so that
+  `string.concat`, `string.format` and `errors.merge`, whose files give one place (spec A.2), stay as tall as their lines
+  (decision of the owner, 2026-12-06, #535). From M1 the `terminals` section of the function (spec 11.2, N-15) sets the size of the
   block and the place of each terminal on its grid, and an optional input goes to the top side when the left side is
   full. A pill (an inline constant, or the pill of its wire, 3.3, 4.2) is 14 high and lies where a
   wire would, 8 left of the terminal; when it would overlap the pill of a line above, it steps outward, its right end 8
   left of that pill, and a constant so moved has a wire to its terminal, as N-15 does for M1. The name of a terminal is shown in the tooltip and while wiring, on the targeted
   terminal. The shape of the terminal still tells its family (4.1).
-- **The top side and the direction (M1).** A terminal of the top side is on the top edge, at its place, its wire
-  coming down to it; the first place is the `after:` terminal's (below). A constant on it is a pill above it, its
-  bottom 8 above the edge, centred on the terminal; two neighbouring pills step upward, as those of the left side step
-  outward. A block with a top side (as above, `after:` aside) draws its label 4 below the block instead of above
-  it, clear of those wires. A block that a section makes smaller gives its icon the room that is left, as any block
+- **The top and the bottom side, and the direction (M1).** A terminal of the top side is on the top edge, at its place,
+  its wire coming down to it; the first place is the `after:` terminal's (below). A constant on it is a pill above it,
+  its bottom 8 above the edge. A terminal of the bottom side (spec 11.2, #254) is on the bottom edge, at its place, its
+  wire coming up to it; a constant on it is a pill below it, its top 10 below the edge, under its mark (below). On both
+  sides a pill has its right end on its terminal, its round end about the lead; of two neighbouring pills, the left one
+  stays nearest the block and the one on its right steps outward, upward or downward, past the leads that end on the
+  pills before it, so that no lead crosses a pill (decision of the owner, 2026-12-06, #535); the wire of a terminal
+  on their left, the `after:` terminal or a wired input, may still pass behind a pill. A terminal of the top or
+  the bottom side is turned a quarter about its centre, so that its shape points the way its data go: into the block
+  for an input, out of it for an output (4.1; decision of the owner, 2026-12-06, #535). A block with a top side (as above, `after:` aside) draws its label
+  4 below the block instead of above it, clear of those wires, and under the lanes of its bottom side when it has one
+  too; a block with a bottom side alone keeps it above (decision of the owner, 2026-12-05). A block that a section makes smaller gives its icon the room that is left, as any block
   does (16 in a D of 16), and leaves it out when none is left, and a label that does not hold on two lines is cut on one,
   to the cells that hold, down to none, and to one line or none when the height that the band leaves holds no more
   (the tooltip keeps the name); a block is 16 × 8 at the least (spec 11.2). A
-  terminal off its default side, an input on the right or an output on the left or the top, carries a **mark of
-  direction**: a chevron in `ink.muted`, 2 outside the block, pointing the way the data go, into the block for an
-  input and out of it for an output, since the shape of a terminal tells its family, not its direction *(proposed)*.
-  A constant on an input of the right side is a pill 8 right of it, the mirror of the left side. The places are
+  terminal off its default side, an input on the right or the bottom or an output on the left or the top, carries a
+  **mark of direction**: a chevron in `ink.muted`, 2 outside the block, pointing the way the data go, into the block for
+  an input and out of it for an output, since the shape of a terminal tells its family, not its direction *(proposed)*.
+  An output on the bottom side carries none: down is the way of a vertical flow, as an input on the top side goes the
+  way of one (decision of the owner, 2026-12-05).
+  A constant on an input of the right side is a pill 8 right of it, the mirror of the left side; so is the pill of its
+  wire, on the last horizontal of the wire, which comes down 8 past it and past the pills of the wires above it, and
+  which steps outward, its left end 8 right of a pill it would overlap (#680). The places are
   `node.pitch` apart, 8, on every block of every library, so that two blocks in a row join by a straight wire. From
   M1 the pitch is a constant of the notation, since a `terminals` section counts in places, and leaves table 10 with
   the program of M1; `canvas.grid` and `node.square` stay values of the style, but a block with a section has the
@@ -1026,7 +1107,9 @@ When the function comes from another library, a **band** at the top of the block
 - **The `err` pair stays on the bottom line**, the last place, as in standard view: the error chain crosses the
   node in a straight line.
 - **What the compact view never hides**: the `always` badge (reduced to `▴` at the bottom center,
-  clear of the `err` terminal, drawn over the icon if they meet; without an icon, the name of a node `always` is on
+  clear of the `err` terminal, drawn over the icon if they meet; on a block with a bottom side, on the place of that
+  side nearest the center that holds no terminal, the left one on a tie, or at the center 4 higher when every place
+  holds one (#254); without an icon, the name of a node `always` is on
   one line, cut as above, centred between the band, or the top edge, and the `▴`, which it never meets, decided
   2026-11-13), the inline constants (abbreviated to
   8 cells, 2.3), the label (`#close:`), the `after:` terminal (on the top edge of the block, 8 units from its
@@ -1091,6 +1174,40 @@ own on the middle and the others on the free places of the right side from the t
 leave from one point. A terminal where the outline lies more than 4 inside the box (a cut tried with `--style` too deep
 there) breaks a guard of its outline, and the block is drawn ordinary (spec 11.4): no terminal leaves the outline.
 
+**The blocks of `string` and `errors` (#535).** The other primitives of `string` and `errors` (spec A.2) have the
+ordinary block, 40 × 40, no band, from their files in `libs/string` and `libs/errors`: an icon of two parts on its
+square grid, what the value is in the top left corner and what the function does in the bottom right, white on the
+colour of its wire, `fill` and `stroke` alike: `#7F593D`, the brown of `type.text`, for `string`, with the `abc` of
+Tabler Icons and `plus` (`concat`), `braces` (`format`), `arrows-join` (`join`), `arrows-split` (`split`), `decimal`
+(`to_f64`) and `number-123` (`to_i32`); `#AD3A0B`, the red of `wire.error`, for `errors`, with `alert-triangle` and
+`plus` (`make`), `question-mark` (`raise_if`) and `arrows-join` (`merge`). `concat`, `format` and `merge` start from
+one place and grow by one per value (3.2, above); their icon fits what the block leaves. The other outputs take the
+places of the defaults, but that of `join` and `split`, on the second place of the right side (decisions of the owner,
+2026-12-06).
+
+**The blocks of `queue` and `notifier` (0.7.0).** As those of `string` and `errors`: the ordinary block, 40 × 40, no
+band, from their files in `libs/queue` and `libs/notifier` (spec A.5), white on `#0B6B57`, the light value of
+`wire.channel`, `fill` and `stroke` alike, with an icon of two parts: the Tabler icon `stack-2` for a queue and `bell`
+for a notifier in the top left corner, and `plus` (`new`), `arrow-bar-to-right` (`enqueue`), `arrow-bar-right`
+(`dequeue`), `lock` (`close`), `send` (`send`), `eye` (`latest`) and `hourglass` (`wait`) in the bottom right. The
+channel takes the first place of its side, `err` the last; the value of `dequeue`, `latest` and `wait` the second
+place of the right side, as the value of `visa.read`. The type argument of `queue.new` and `notifier.new`, when the
+call writes it (`queue.new<f64[V]>`), is written under the icon, which keeps it: the `plus` of the bottom right is
+raised to the top right, its top level with that of the `stack-2` or the `bell`, and the type is centred on the line of
+the third place, which holds no terminal, clear of the `err` of the fourth, in the small text, cut to the block less 1
+on each side. The block keeps its 40 (spec A.5; decided at the style review of 0.7.0,
+#635).
+
+**The blocks of `visa` and `scpi` (#535).** Their mask (spec 11.3) gives their band, `VISA` and `SCPI`, its `color`
+and the `stroke` of their blocks in one shade of slate per library, `#4E6A8A` for `visa` and `#5D7A6E` for `scpi`, on
+the neutral body. A block is 40 × 32 (`left 3`; `set_serial` 72 × 32, `top 8` for its options), with no top side, so that the band keeps the whole width: the session
+and `err` on the first and the last line, the command (or `timeout`, `data`, `count`) on the left side and the value on
+the right one, at the second place; the options of `visa.set_serial` on its bottom side. Its icon, on a grid of
+48 × 32 (spec 11.1), is a Tabler icon drawn with its own stroke (2 on its grid of 24) in the ink of the block: one for
+`open`, `close`, `write`, `read`, `query`, `resolve`, `set_serial` and `wait_complete`, and two side by side, what the
+value is and what the function does with it, for `write_bytes` and `read_bytes` (`binary`, then `pencil` or `eye`) and
+for the queries of `scpi` (what they ask, `f64`, `#` or `ESR`, then `zoom`) (decisions of the owner, 2026-12-06).
+
 **Constant on a primitive input**: the pill lies where a wire would, 8 left of the terminal, as on a block (`◂ 0.5` in
 front of `>`); two neighbouring pills step outward in the same way (above), so the D never grows for its pills.
 
@@ -1152,7 +1269,9 @@ centred, when that is three times what the name needs *(proposed)*.
 | Enumeration | `enum` | solid, 1.5 | triangle | `wire.data` |
 | Struct | `struct` | sheathed: outline of 4, empty core | double circle | `wire.data` |
 | Array | `[T]`, `[T; n]` | that of `T`, as wide as a struct and 4 at least, with a tick across its width every 8, one per dimension: a cut in a solid wire, a rung in a sheath | that of `T` in brackets | `wire.data` |
-| Session, resource | opaque types, `ref<T>`, `queue<T>`, and a struct or an enumeration that holds a resource (spec 8.1), such as `visa.Session` | solid, 2.5 | filled square | `wire.resource` |
+| Session, resource | opaque types, `ref<T>`, and a struct or an enumeration that holds a resource (spec 8.1), such as `visa.Session` | solid, 2.5 | filled square | `wire.resource` |
+| Queue (0.7.0) | `queue<T>` | a pipe of 5: two lines of 1 around a core of 3, a bead in the core every 8 | two bars across, `‖` | `wire.channel` |
+| Notifier (0.7.0) | `notifier<T>` | dashed, 1.5 wide, dashes 4 and gaps 2 | hollow circle | `wire.channel` |
 | Error | `error` | a tape of 4, chevrons `›` cut into it every 8 in the flow direction | chevron | `wire.error` |
 | Order | `after:` | thin dotted | hollow chevron | `wire.order` (muted) |
 | Function | function references (Q-14) | dash-dot | `ƒ` | `wire.data` |
@@ -1167,14 +1286,31 @@ ground: the fill of the frame the wire runs in.
 the whole width of the wire, every 8, up to three per period for three dimensions and more; the chevrons of an error are
 1.8 long, 2.8 across and 0.9 thick, inside its 4, 8 apart along the wire, none centred within `wire.radius` (6) of a bend
 or an end; an order wire is 1
-wide, dotted 1.5 and 3; a function wire dashed 6, 3, 1.5, 3. A value read as an order and as a value is one net: its
+wide, dotted 1.5 and 3; a function wire dashed 6, 3, 1.5, 3; the core of a queue is the fill of the frame, 3 wide, and
+its beads 1.6 across, in the colour of the wire, 8 apart, placed as the chevrons of an error (none within `wire.radius`
+of a bend or an end), so that the rungs of an array of queues of one dimension fall between them up to the first
+bend; past a bend the beads start again while the rungs run on, and the two may meet. A value read as an order and as a value is one net: its
 trunk is drawn in the style of the value, its junctions in its paint, the order wire dotted from where it leaves the
 trunk, whichever reader comes first (#284).
 
-- A terminal is `node.terminal` across (6 units), centred on the edge of its node.
+- A terminal is `node.terminal` across (6 units), centred on the edge of its node. Its shape points right on the left
+  and the right side; on the top and the bottom side it is turned a quarter, pointing into the block for an input and
+  out of it for an output (3.2, #535). The `ƒ` of a function is the glyph of the font (2.3), its ink as tall as a
+  terminal is across, in the paint of the wire: a letter, it is never turned (#658) *(proposed)*.
 - The chevrons of the error wire show **the direction of the order**: this is the wire you follow
   to know what happens before what. Its tape is the heaviest wire of a drawing, as the error chain is its spine (N-7).
 - The exact type (`f64[V]`, `[StepResult]`) is always in the tooltip of the wire and the terminal.
+- **The wires of a channel** (0.7.0; decision of the owner, 2026-12-07, Q4 of the sheets): a queue or a notifier is not
+  a value that one node gives another, but a way between loops (spec 8.3), so its wire is drawn apart from the data: a
+  queue as a pipe, a notifier dashed, as a signal, both in the colour of channels, `wire.channel`, which the developer
+  can change (`appearance.channel_color`, [commands.md](commands.md) 9.10). A notifier is dashed and 1.5 wide, an order
+  wire dotted and 1, so the two are not taken for each other. **The pipe of a queue** (decision of the owner,
+  2026-12-08, Q1 of the sheets of step 4a): wider than any other wire, 5 against 4 for a struct and an error, so that
+  it reads from afar, and its beads say values that wait, which no colour has to say: a print in grey, an export or a
+  reader who does not see the teal still tells it from the sheath of a struct. No arrow: the wire goes from
+  `queue.new` to each loop, the producer as the consumer, while the values go from the producer to the consumer. An
+  array of queues or of notifiers takes the ticks of an array on the wire of its element, as any array does: a rung
+  across the core of a queue every 8, between its beads up to the first bend.
 - **Order wires** are the text's `after:` (spec 5.3). The command "order in sequence"
   (`order.chain`) chains the selected nodes with order wires, in the order they were selected, and
   adds the labels that are missing.
@@ -1202,7 +1338,7 @@ only way the editor draws); its palette is decided at the style review at the en
 (`Types in colour`, `Types in one ink`) and the `Settings` dialog ([ide.md](ide.md) 2).
 
 - **One color per family** (4.1), on the wire, its terminals and its name: number, boolean, text, enumeration, struct
-  and function. An array takes the color of its element. The error, resource and order wires keep their tokens.
+  and function. An array takes the color of its element. The error, resource, channel (0.7.0) and order wires keep their tokens.
 - **The color doubles the shape** (principle 2): the patterns and the shapes of the terminals do not change, so a print
   in grey reads the same, with the mode on or off.
 - **The shape tells the families apart first; the color tells apart the wires of the same shape.** The solid wires 1.5
@@ -1247,7 +1383,8 @@ enumeration is close to `node.active` (9.1).
 A structure is a **frame** with, as header, the keyword of the text (`loop continue_on_error`,
 `for x in readings`, `match state`, `handle e6`), after a **mark of its family**, so that the kind of a structure
 still reads when a zoom (7) makes its title too small: a stem that splits at a right angle `-⊏` for a choice (`match`,
-`handle`), two arrows `⇉` for `for parallel`; a loop (`loop`, `for`) has none, its edge says it (below, the snake;
+`handle`), two arrows `⇉` for `for parallel`, an hourglass `⧗` for `events` (0.7.0: the structure that
+waits); a loop (`loop`, `for`) has none, its edge says it (below, the snake;
 decided by the owner on mock-ups, 2026-12-01). The mark stands in a
 square of `frame.mark` (12), 12 from the left edge (`place.label_start`), in the middle of the header; the title follows
 4 further (`node.padding`), and the width that the header asks of the frame counts both. It is drawn in lines of 1.5, in
@@ -1265,7 +1402,7 @@ chain crosses the frame in a straight line (2.1).
   bottom, up on the left), back over the top-left corner, and stops 6 after it (1.5 times its width) on a head that
   points at where it started, 8 long and 10 wide (2 and 2.5 times its width), a gap of 4 (its width) before the start:
   one mark, large enough to read at the zoom where the line is a few pixels wide, and the corner stays round; a
-  `match` or a `handle` a line of `frame.choice_edge` (2), so that a node (1), a choice (2) and a loop (4 and its head)
+  `match`, a `handle` or an `events` a line of `frame.choice_edge` (2), so that a node (1), a choice (2) and a loop (4 and its head)
   never look alike. The head stands 5 above the top of the box, 3 beyond the outside of its line, as a terminal straddles an edge. The frame of the function keeps
   a plain line of 1, with no band.
 
@@ -1326,7 +1463,8 @@ chain crosses the frame in a straight line (2.1).
   tooltip does not (retained 2026-11-12). Two wired bounds enter at a point each, the start a place (`node.pitch`) above
   the end, and the box is a place taller, its text between them (decided 2026-11-13).
 - **`until`**: `until` terminal on the right, inside the frame, just above the error register, so
-  that the error chain keeps the bottom line (2.1); it is a `bool`, so a diamond.
+  that the error chain keeps the bottom line (2.1); it is a `bool`, so a diamond. From 0.7.0 a `for` that has one draws
+  it in the same place (spec 6.2): a `for` that stops early is told by it.
 - **Error register**: box in error style, on the bottom line of the frame; it is a reminder that the loop stops when it contains
   an error (spec 6.3). **`continue_on_error`**: badge in the header, since it changes this default
   behavior.
@@ -1373,6 +1511,33 @@ chain crosses the frame in a straight line (2.1).
   branches that the run did not take are muted (6.1).
 - **`handle`**: same frame, edge and band in error style (`wire.error`, `frame.band.error`); the tabs are the
   categories (`ok`, `dmm.overload`, `visa.*`, a code, `other`).
+
+### 5.3 `events` (0.7.0)
+
+An `events` (spec 6.5) is drawn as a `match`: one arm at a time, a tab per arm, the same frame, edge and band, its
+arms unfolded in an image (5.2). What differs:
+
+- **Its mark** is the hourglass `⧗`, the structure that waits, two triangles point to point (decided by the owner on
+  renders, 2026-12-09), in the header before `events`; its edge
+  is that of a choice (`frame.choice_edge`), since it runs one arm each time.
+- **Its tabs** are its sources, as the text writes them and in its order: `voltage(x)`, `stop`, `quit(asked)`,
+  `timeout 1 s`. A source that is a notifier is written in the colour of channels (`wire.channel`), its tab shown or not,
+  in the list of a selector too, and so is the title of its arm unfolded.
+- **No selector.** What chooses the arm is the event, not a value: the frame has no selector on its left edge. A
+  notifier that an arm names enters by a terminal of its own on the left edge, a hollow circle (4.1), one per such arm
+  in the order of the arms, the first at the level of the header and each next one a place (`place.slot`) below; its
+  wire is that of a notifier. The terminal has no name: its arm is its tab, in the same order and in the colour of its
+  wire, and a tooltip names it (decided by the owner, 2026-12-09). The duration of a `timeout` arm enters by a terminal
+  a place below them, of a number, its constant as a pill (3.1). The arms start a place below the last terminal, lower
+  if need be. An element is no value: it has no terminal, its arm names it.
+- **Its terminal serves as the notch** of its value, as the selector of a `match` does (5): a notifier that an arm
+  waits on and another arm reads (`stop => notifier.send(quit, true)` beside `quit(asked)`) crosses the edge once, by
+  its terminal, then goes by the bus of the margin to its name in that arm. A terminal that reads a field
+  (`timeout cfg.period`) carries the field, not the value: an arm that reads `cfg` has its own notch, as for a selector
+  `match s.mode`.
+- **The value of the event** (`x` of `voltage(x)`) appears as a terminal at the left of its arm, where it starts, as
+  the value bound by a pattern of a `match` (5.2).
+- **After a run**, the arms that the run did not take are muted, as for a `match` (6.1).
 
 ## 6. Run-time states
 
@@ -1592,6 +1757,14 @@ IDE, the diagram takes its colors from this table.
   `@media (prefers-color-scheme: dark)`; the background, in `canvas.fill`, is always painted. An SVG shows the theme of whoever looks at it, and an agent reads
   what each stroke is. `diagram --svg` can force one theme for an image (`--theme light` or
   `--theme dark`, [cli.md](cli.md), section 7.2). The snapshots of CI use this table.
+- **The channels (0.7.0).** `wire.channel`, the wires of a queue and a notifier (4.1), a teal told apart from
+  `wire.resource`, `select.stroke` and `type.number` (decision of the owner, 2026-12-08, Q2 of the sheets of step 4a:
+  further in hue from the selection than a bluer teal, 22° in the dark theme and 26° in the light one, so that a
+  channel wire selected still reads under its halo; close to `type.number` in the light theme, which is a solid line of
+  1.5, so the shape tells them apart), held by the test of contrast as a wire token: 4.82:1 at least in the light
+  theme. `appearance.channel_color` ([commands.md](commands.md) 9.10) gives it another colour on the user's screen:
+  the colour as written in each theme, its lightness (OKLCH) moved by steps of 0.01, its chroma and hue kept, away
+  from the grounds of that theme while it holds less than 4.5:1 on `canvas.fill` or a `frame.fill`.
 - **The developer's colors.** The developer may change the colors of their screen, and the IDE warns
   when a choice falls below 4.5:1, without refusing it (M1). Snapshots and exports keep this table.
 - **Tokens of the editor (M1).** The editor adds `mark.warning`, the amber of a warning on the drawing (2.5): `#8A5300`
@@ -1627,7 +1800,7 @@ IDE, the diagram takes its colors from this table.
   `ink.muted`), `node.stroke`, `frame.stroke` and `pill.stroke`; in the dark theme, `frame.fill.1..4`,
   `mark.invalid`, `ink.faint`, `pill.stroke` and `probe.fill`. They were tried on the mock-ups of
   2026-11-09, and are judged again on the canvas of M0v.
-- **Tokens of the panel (0.6.0)**, *(proposed: step 4 of 0.6.0, judged on the snapshots of the widgets)*, which only
+- **Tokens of the panel (0.6.0)**, *(judged by the owner on the snapshots of the widgets, light and dark, 2026-12-07, for 0.6.0)*, which only
   the panel paints, so no SVG of a diagram defines them: `panel.fill` (the ground of the panel), `panel.field` and
   `panel.field.stroke` (the field of a control), `panel.readout` (the field of an indicator, which has no outline, so
   that a control and an indicator are told apart), `panel.button` (a `button` at rest), `panel.text` (a value),
@@ -1667,6 +1840,7 @@ IDE, the diagram takes its colors from this table.
 | `wire.resource` | `#1A63A4` | `#5BA8F0` |
 | `wire.error` | `#AD3A0B` | `#FF8F5E` |
 | `wire.order` | `#5C6168` | `#A3ABB6` |
+| `wire.channel` | `#0B6B57` | `#34C9A6` |
 | `mark.coercion` | `#752FEC` | `#B197FC` |
 | `mark.invalid` | `#BD1E1E` | `#FF6E6E` |
 | `coercion.fill` | `#F1EAFE` | `#2E2646` |
@@ -1719,7 +1893,7 @@ IDE, the diagram takes its colors from this table.
 | N-3 | Repeated wire names: from what length? | 400 units; to tune on `station` |
 | N-4 | Primitives: closed list of glyphs or extensible by a library? | **Settled (2026-11-08):** closed, the table of 3.2; `neg` and `sqrt` added |
 | N-5 | Units and origin of the canvas in the `layout` section | **Settled (2026-11-02):** those of section 2, written in spec 11 |
-| N-6 | Layout stability when a signature changes (terminals added) | The top-left corner is fixed, the node grows downward. **Retained (2026-11-10):** in compact view the size of a node comes from the definition of what it calls, never from what a call wires: every terminal of the signature is drawn, an optional input unwired too, the lines take their places (3.2) whatever they carry, and the label, the band and the pills never make a block larger (3.2). A block grows only when the signature changes, or with what a call gives beyond its parameters (the values of a variadic parameter, the fields of `string.format`, what `core.call` passes): down by two places (16) when its lines no longer hold (3.2), never across, so that its top-left corner and its width stay; the lines are counted from the top, so they keep their height, and the `err` pair, on the last place, moves down with the block. This holds for a node that the `layout` section places; a node placed automatically follows 2.1. **Retained (2026-11-29, #419):** a variadic call or an array, without a `terminals` section, has one place per line, none empty, one at least, and grows and shrinks by one place (3.2) |
+| N-6 | Layout stability when a signature changes (terminals added) | The top-left corner is fixed, the node grows downward. **Retained (2026-11-10):** in compact view the size of a node comes from the definition of what it calls, never from what a call wires: every terminal of the signature is drawn, an optional input unwired too, the lines take their places (3.2) whatever they carry, and the label, the band and the pills never make a block larger (3.2). A block grows only when the signature changes, or with what a call gives beyond its parameters (the values of a variadic parameter, the fields of `string.format`, what `core.call` passes): down by two places (16) when its lines no longer hold (3.2), by one (8) for the values of a variadic parameter and the fields of a template on a side without `middle` (#535), never across, so that its top-left corner and its width stay; the lines are counted from the top, so they keep their height, and the `err` pair, on the last place, moves down with the block. This holds for a node that the `layout` section places; a node placed automatically follows 2.1. **Retained (2026-11-29, #419):** a variadic call or an array, without a `terminals` section, has one place per line, none empty, one at least, and grows and shrinks by one place (3.2) |
 | N-7 | Does automatic layout keep the error chain straight? | **Settled (2026-11-08): yes, at every level** (2.1). The main error chain occupies one horizontal line, at the bottom of the nodes it crosses, through every structure on it; every other node goes above it, and only error wires leave it downward. Columns follow the order of dependencies. Tried on `check_voltage` and `settle` (`tools/lcf-figcraft`, retired after M0, which did not keep the line straight through a `match`) |
 | N-8 | Accessibility: keyboard traversal of the diagram and through AccessKit (D-03) | Traversal order = canonical form of the text (spec 5.2). **Settled (2026-11-15):** for M1 (2.6): the focus is the selection, Tab in the order of the text, the arrows to the nearest node, Enter down to the terminals and into a structure, W to wire, Ctrl+arrows to move, an AccessKit element for each node and terminal, named from what 2.5 draws |
 | N-9 | Unfolded view of a `match` or `handle`: where does the output wire start when each branch produces the value? How to draw an outer value used in several branches? | **Settled (2026-11-08):** the output of each branch joins a vertical bus along the inner right edge of the frame, which leads to the output terminal, so that the drawing says that every branch gives the value; an outer value read by several branches enters by its notch, then a vertical bus along the inner left edge; one bus per value, in the order of the outputs, the error output on the bottom line like the frame's (5.2) |
@@ -1728,7 +1902,7 @@ IDE, the diagram takes its colors from this table.
 | N-12 | The `tools/lcf-figcraft` rendering (retired after M0) drew only the standard view | **Settled (2026-11-09):** the compact view was judged on mock-ups of `check_voltage`, `settle` and `station` before the code of M0v; `diagram` replaced the public tool, retired after M0 |
 | N-13 | Error and order wires fall below 4.5:1 from `frame.fill.2` on (section 8) | **Settled (2026-11-08):** lighter nesting backgrounds and slightly darker wires in the light theme, closer backgrounds in the dark theme; every wire, mark and text token keeps 4.5:1 down to `frame.fill.4`, checked in CI (8) |
 | N-14 | How does the editor name the values of what the user draws? The text needs a name for each wire, and the `layout` section designates a node by the name of its line (spec 11) | The user never names a line, only a wire, if they want to. A new node gets a name at once, from the output of its signature (`timestamp`), or from the function when that output says nothing (`result` of `core` gives `sum`, `product`), with a suffix when the name is taken. Renaming the wire on the canvas renames the value in the text and in `layout`. A node with no useful output gets a label when it needs one. To judge on a mock-up in M1: `timestamp2`, `timestamp3` are what the user reads on the wires; a name that ends in a digit takes `_` before its number, `e2_2`, so that the number reads apart, and a name already numbered so goes on with its number: `e2_2` taken again gives `e2_3`, not `e2_2_2` (decisions of the owner, 2026-11-18). **Settled in part (2026-11-14):** a node is known by its name, which the editor gives to every node it places (spec 11, Q-10); the name of a value bound to an output follows the wire (2.4) |
-| N-15 | Sides of the terminals, and their place along a side, chosen by the author of the function: a configuration entering from the top, a vertical error chain, a wire that goes back to the left, a single line in the middle of a block | Left and right, with the error chain along the bottom and the lines from the top, are the defaults (3.1, 3.2); nothing in v0 chooses otherwise, so adding the choice later breaks no file. To settle before the editor (M1). Retained (2026-11-08): the choice belongs to the author of the function and is stored in its file, next to its `icon`, so that every call to it looks the same on every screen and in every export; never to each node, nor to a preference of the IDE. Lead: any of the four sides; a mark of direction on a terminal that leaves its default side, since the shape of a terminal tells its family, not its direction. The routing of the wires leaves by any side from M0v on (2.2). With a band (3.2), the terminals of the top side sit on its top edge and its text goes between them, so that the corner of the block does not move (to confirm in M1). **Retained for M1 (2026-11-10):** a section `terminals`, in the file of the function after `layout` and before `icon`, gives its compact block a grid of places, 8 apart on the grid of the canvas: `top N` sets the width and `left N` the height, each (N + 1) × 8 (`top 4`, `left 5`: 40 × 48), and the right side has as many places as the left. `left 2 parts` puts a terminal on a place, counted from the top or from the left; `last` names the last place of a side (no `first`: it is `1`). A terminal that the section does not name keeps its default side, on the first free place, with no warning: the author writes only what differs. By default `err` is on the last place of the left and right sides, so the author writes it only to move it; the error chain stays straight through a node whose `err` is elsewhere, which then hangs from it (N-7). The bottom side has no place. The defaults (retained 2026-11-10, applied in v0 without a section on 2026-11-13, 3.2): inputs on the left and outputs on the right, in signature order, filled from the top, one per place (not one place apart, decided 2026-11-13: a line then has the same height on every block, and two functions in a row join by a straight wire; the author spaces them with the section), a pass-through pair on one place; a terminal that the section does not name takes the first free place from the top, in signature order, else the block grows by two places; an optional input goes to the top side only when the left side is full: left, then top, then the block grows (not in v0, where the block grows: the pills of constants on the top side and the wires that come down between them need a drawing of their own, decided 2026-11-13). The block has the size that the section gives at every call, with one exception: a variadic parameter takes a place per value that the call gives, the block grows from its place and what follows it moves along; the variadic primitives (spec A.2) follow the same rule. Two inputs on neighbouring places may both receive a constant: their pills step outward. The standard view does not follow the section. Like `icon`, the section says nothing about running: the CLI and the MCP server leave it out by default, and an agent writes it only when asked; in M1 the user drags a terminal onto a place and the IDE writes the line. `top`, `left`, `right` and `last` mean something only in the section and stay names everywhere (spec 14.1). Without a section, the layout computed by 3.2, as in v0. **Settled (2026-11-15):** spec 11.2 and grammar 14.6. Added to what was retained: the place `middle`, and a side with a terminal on it keeps an odd number of places, so that the middle is always a place; the pitch of 8 becomes a constant of the notation, since files count in places; any terminal on any of the three sides, with a mark of direction off its default side (3.2); a `band` line; the warnings and errors of a line that cannot apply. With a band, the terminals of the top side sit on its top edge: a block with a top side keeps its band inside, so that they stay on the grid. The first place of the top side is kept for `after:` |
+| N-15 | Sides of the terminals, and their place along a side, chosen by the author of the function: a configuration entering from the top, a vertical error chain, a wire that goes back to the left, a single line in the middle of a block | Left and right, with the error chain along the bottom and the lines from the top, are the defaults (3.1, 3.2); nothing in v0 chooses otherwise, so adding the choice later breaks no file. To settle before the editor (M1). Retained (2026-11-08): the choice belongs to the author of the function and is stored in its file, next to its `icon`, so that every call to it looks the same on every screen and in every export; never to each node, nor to a preference of the IDE. Lead: any of the four sides; a mark of direction on a terminal that leaves its default side, since the shape of a terminal tells its family, not its direction. The routing of the wires leaves by any side from M0v on (2.2). With a band (3.2), the terminals of the top side sit on its top edge and its text goes between them, so that the corner of the block does not move (to confirm in M1). **Retained for M1 (2026-11-10):** a section `terminals`, in the file of the function after `layout` and before `icon`, gives its compact block a grid of places, 8 apart on the grid of the canvas: `top N` sets the width and `left N` the height, each (N + 1) × 8 (`top 4`, `left 5`: 40 × 48), and the right side has as many places as the left. `left 2 parts` puts a terminal on a place, counted from the top or from the left; `last` names the last place of a side (no `first`: it is `1`). A terminal that the section does not name keeps its default side, on the first free place, with no warning: the author writes only what differs. By default `err` is on the last place of the left and right sides, so the author writes it only to move it; the error chain stays straight through a node whose `err` is elsewhere, which then hangs from it (N-7). The bottom side has no place. The defaults (retained 2026-11-10, applied in v0 without a section on 2026-11-13, 3.2): inputs on the left and outputs on the right, in signature order, filled from the top, one per place (not one place apart, decided 2026-11-13: a line then has the same height on every block, and two functions in a row join by a straight wire; the author spaces them with the section), a pass-through pair on one place; a terminal that the section does not name takes the first free place from the top, in signature order, else the block grows by two places; an optional input goes to the top side only when the left side is full: left, then top, then the block grows (not in v0, where the block grows: the pills of constants on the top side and the wires that come down between them need a drawing of their own, decided 2026-11-13). The block has the size that the section gives at every call, with one exception: a variadic parameter takes a place per value that the call gives, the block grows from its place and what follows it moves along; the variadic primitives (spec A.2) follow the same rule. Two inputs on neighbouring places may both receive a constant: their pills step outward. The standard view does not follow the section. Like `icon`, the section says nothing about running: the CLI and the MCP server leave it out by default, and an agent writes it only when asked; in M1 the user drags a terminal onto a place and the IDE writes the line. `top`, `left`, `right` and `last` mean something only in the section and stay names everywhere (spec 14.1). Without a section, the layout computed by 3.2, as in v0. **Settled (2026-11-15):** spec 11.2 and grammar 14.6. Added to what was retained: the place `middle`, and a side with a terminal on it keeps an odd number of places, so that the middle is always a place; the pitch of 8 becomes a constant of the notation, since files count in places; any terminal on any of the three sides, with a mark of direction off its default side (3.2); a `band` line; the warnings and errors of a line that cannot apply. With a band, the terminals of the top side sit on its top edge: a block with a top side keeps its band inside, so that they stay on the grid. The first place of the top side is kept for `after:`. **Settled (2026-12-05, #254):** the bottom side has the places of the top side (no `bottom N` line), place 1 included; a line puts a terminal there, never a default; a pair named alone on the top or the bottom side moves alone, the input on the top, the output on the bottom; `left 0` with both sides gives a vertical flow; an input on the bottom carries a mark, an output there none; the label goes above a block whose bottom side alone has terminals, below the lanes of one whose top side has some too; the `outline` gets `bottom terminal` pieces |
 
 ## 10. The values in one place
 
@@ -1788,10 +1962,10 @@ always draws with the defaults. Only the colours may become a choice of the deve
 | `frame.mark` | 12 units | 4 to 40 | 5 | The mark of the family of a structure, before its title. |
 | `frame.radius` | 6 units | 0 to 16 | 5 | The corners of a structure. |
 | `frame.loop_edge` | 4 units | 3 to 12 | 5.1 | The edge of a loop, which bites its tail. |
-| `frame.choice_edge` | 2 units | 1 to 8 | 5.2 | The edge of a `match` or a `handle`. |
+| `frame.choice_edge` | 2 units | 1 to 8 | 5.2 | The edge of a `match`, a `handle` or an `events`. |
 | `frame.arm_header` | 24 units | 0 to 96 | 5.2 | The title of an arm of a `match` or `handle` unfolded. |
 | `frame.arm_gap` | 16 units | 0 to 64 | 5.2 | Between two arms unfolded. |
-| `tabs.row` | 24 units | 12 to 96 | 5.2 | The row of tabs of a `match` or `handle` in tabs. |
+| `tabs.row` | 24 units | 12 to 96 | 5.2 | The row of tabs of a `match`, a `handle` or an `events` in tabs. |
 | `tabs.height` | 20 units | 12 to 80 | 5.2 | A tab. |
 | `tabs.gap` | 4 units | 0 to 16 | 5.2 | Between two tabs. |
 | `tabs.arm_header` | 8 units | 0 to 32 | 5.2 | Under the row of tabs, above the arm shown. |
@@ -1809,6 +1983,9 @@ always draws with the defaults. Only the colours may become a choice of the deve
 | `wire.width_error` | 4 units | 4 to 16 | 4.1 | A wire of an error, a tape with its chevrons cut into it. |
 | `wire.width_order` | 1 units | 0.5 to 4 | 4.1 | A wire of order (`after:`). |
 | `wire.width_function` | 1.5 units | 0.5 to 6 | 4.1 | A wire of a reference to a function. |
+| `wire.width_queue` | 5 units | 4 to 16 | 4.1 | A wire of a queue, a pipe with a bead in its core every `bead_step`. |
+| `wire.bead_step` | 8 units | 4 to 96 | 4.1 | Between two beads in the core of a queue wire. |
+| `wire.width_notifier` | 1.5 units | 0.5 to 6 | 4.1 | A wire of a notifier, dashed. |
 | `marks.line_pitch` | 20 units | 10 to 80 | 4.2 | Between the lines of a function that is not drawn. |
 | `marks.around` | 3 units | 0 to 12 | 4.2 | Between a node marked and its mark. |
 | `marks.width` | 2 units | 0.5 to 8 | 4.2 | The stroke of a mark. |

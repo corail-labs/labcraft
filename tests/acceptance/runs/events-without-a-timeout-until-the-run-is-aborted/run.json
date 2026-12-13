@@ -1,0 +1,6 @@
+{
+  "function": "wait",
+  "mode": "real_time",
+  "timeout": "300 ms",
+  "folder": "tests/acceptance/runs/events-without-a-timeout-until-the-run-is-aborted"
+}

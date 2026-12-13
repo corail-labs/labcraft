@@ -12,7 +12,8 @@ use labcraft_types::{Interner, LibraryId, Name, NumberKind, Ty, TyId, TypeTable,
 
 use crate::constant::literal_number;
 use crate::{
-    Body, ConstId, ConstValue, Constant, Element, Function, FunctionId, FunctionKey, Holds, Port, PortOf, Program, Skip, VERSION, Value, Variadic,
+    Body, ConstId, ConstValue, Constant, Element, Function, FunctionId, FunctionKey, Holds, Port, PortOf, Program, Region, Skip, VERSION, Value,
+    Variadic,
 };
 
 mod body;
@@ -82,6 +83,45 @@ pub fn lower_for_run(checked: &Checked, start: usize, names: &mut Interner) -> R
     lower_within(checked, start, names, MAX_RUN_TERMINALS, MAX_RUN_PASSED_IN)
 }
 
+/// The panel of the function of `checked.files[start]` alone, lowered as a run lowers it but without its body: what the
+/// window shows of it out of a run, each element with its starting value (ide.md 3). `functions[0]` has its inputs, its
+/// outputs and its elements, and an empty region; nothing it calls is lowered. A plain [`labcraft_check::check`] is
+/// enough: no order of a body is read.
+pub fn lower_panel(checked: &Checked, start: usize, names: &mut Interner) -> Result<Program, Refused> {
+    let mut lowering = Lowering::new(checked, names);
+    let file = checked.files.get(start).ok_or_else(|| LowerError { file: String::new(), message: format!("no file at index {start}") })?;
+    let Decl::Function(function) = &file.file.decl else { return Err(lowering.bug(file, "only a function written in LabCraft has a panel").into()) };
+    let id = lowering.function_id(file.library, function.name, file)?;
+    let Some(Pending { key, inputs, outputs, .. }) = lowering.pending.get_mut(id.0 as usize).and_then(Option::take) else {
+        return Err(lowering.bug(file, "a function lowered twice").into());
+    };
+    let elements = lowering.elements(file, &inputs, &outputs)?;
+    let library = checked.libraries.get(key.library as usize).ok_or_else(|| lowering.bug(file, "a function of no library"))?;
+    let file_index = u32::try_from(start).map_err(|_| lowering.bug(file, "too many files"))?;
+    let body = Body::Region(Region { origin: function.id, args: Vec::new(), nodes: Vec::new(), results: Vec::new() });
+    let top = Function { key, library: library.id, shown: "".into(), file: file_index, inputs, outputs, elements, body, atomic: false };
+    let definitions = definitions(&mut lowering, checked);
+    Ok(Program {
+        version: VERSION,
+        functions: vec![top],
+        constants: lowering.constants,
+        types: lowering.types,
+        definitions,
+        resources: lowering.resources,
+    })
+}
+
+/// What each type declared in the libraries stands for.
+fn definitions(lowering: &mut Lowering<'_>, checked: &Checked) -> HashMap<TyId, Option<TyId>> {
+    let mut definitions = HashMap::new();
+    for library in &checked.libraries {
+        for declared in library.types.values() {
+            definitions.insert(declared.ty, lowering.definition(declared.ty));
+        }
+    }
+    definitions
+}
+
 pub(crate) fn lower_within(
     checked: &Checked,
     start: usize,
@@ -116,12 +156,7 @@ pub(crate) fn lower_within(
         }
         functions.push(lowering.function(id)?);
     }
-    let mut definitions = HashMap::new();
-    for library in &checked.libraries {
-        for declared in library.types.values() {
-            definitions.insert(declared.ty, lowering.definition(declared.ty));
-        }
-    }
+    let definitions = definitions(&mut lowering, checked);
     Ok(Program { version: VERSION, functions, constants: lowering.constants, types: lowering.types, definitions, resources: lowering.resources })
 }
 
@@ -142,6 +177,7 @@ enum Key {
     Function(FunctionId),
     Primitive(PrimitiveLibrary, Name),
     InvalidHandle,
+    InvalidChannel,
     Timestamp(i64),
     InvalidFunction(Vec<ConstId>),
     ToTheEnd,
@@ -164,6 +200,7 @@ fn key_of(value: &ConstValue) -> Key {
         ConstValue::Function(function) => Key::Function(*function),
         ConstValue::Primitive { library, name, .. } => Key::Primitive(*library, *name),
         ConstValue::InvalidHandle => Key::InvalidHandle,
+        ConstValue::InvalidChannel => Key::InvalidChannel,
         ConstValue::Timestamp(ns) => Key::Timestamp(*ns),
         ConstValue::InvalidFunction { defaults } => Key::InvalidFunction(defaults.clone()),
         ConstValue::ToTheEnd => Key::ToTheEnd,
@@ -383,7 +420,20 @@ impl<'c> Lowering<'c> {
             };
             let press = labcraft_check::press_of(item, self.names);
             let history = labcraft_check::history_of(item, self.names).and_then(|points| u32::try_from(points).ok());
-            elements.push(Element { name: item.name, kind: Some(item.kind), press, history, ty, default, port, passed: None, origin: item.id });
+            let format = labcraft_check::format_of(item, &file.resolved, self.names).map(String::into_boxed_str);
+            elements.push(Element {
+                name: item.name,
+                kind: Some(item.kind),
+                press,
+                history,
+                format,
+                ty,
+                default,
+                port,
+                indicator: item.direction == labcraft_graph::PanelDirection::Indicator,
+                passed: None,
+                origin: item.id,
+            });
         }
         // Its element parameters, after the items of its panel: of the type of the parameter, and its default when the function is
         // run directly (10.1).
@@ -395,7 +445,19 @@ impl<'c> Lowering<'c> {
                 None => None,
             };
             let passed = Some(index_u32(place));
-            elements.push(Element { name: param.name, kind: None, press: None, history: None, ty, default, port: None, passed, origin: param.id });
+            elements.push(Element {
+                name: param.name,
+                kind: None,
+                press: None,
+                history: None,
+                format: None,
+                ty,
+                default,
+                port: None,
+                indicator: false,
+                passed,
+                origin: param.id,
+            });
         }
         Ok(elements)
     }
@@ -499,6 +561,19 @@ impl<'c> Lowering<'c> {
 
     /// What a call of a primitive passed as a value does with an error: its parameters have their names in the table of
     /// primitives, and the types that its function type gives them.
+    /// What a primitive as a value holds as data: the default that `notifier.latest` gives on an invalid notifier (A.5).
+    fn primitive_statics(&mut self, library: PrimitiveLibrary, name: Name, ty: TyId, file: &CheckedFile) -> Result<Vec<crate::Static>, LowerError> {
+        if library != PrimitiveLibrary::Notifier || self.names.resolve(name) != "latest" {
+            return Ok(Vec::new());
+        }
+        let output = match self.definition(ty).map(|definition| self.types.get(definition).clone()) {
+            Some(Ty::Function { outputs, .. }) => outputs.first().copied(),
+            _ => None,
+        };
+        let Some(output) = output else { return Err(self.bug(file, "`notifier.latest` as a value whose type gives no output")) };
+        Ok(vec![crate::Static::Default(self.default_of(output, file)?)])
+    }
+
     fn primitive_skip(&mut self, library: PrimitiveLibrary, name: Name, ty: TyId, file: &CheckedFile) -> Result<Skip, LowerError> {
         let text = self.names.resolve(name).to_owned();
         let signature = primitive(library, &text).ok_or_else(|| self.bug(file, "a primitive that the table does not have"))?;
@@ -513,7 +588,7 @@ impl<'c> Lowering<'c> {
         let input_names: Vec<Name> = values.iter().map(|name| self.names.intern(name)).collect();
         let input_tys: Vec<TyId> = params.iter().map(|param| param.ty).collect();
         let output_names: Vec<Name> = signature.outputs.unwrap_or(&[]).iter().map(|output| self.names.intern(output)).collect();
-        self.on_error(file, &input_names, &input_tys, None, &output_names, &outputs, false)
+        self.on_error(file, &input_names, &input_tys, None, &output_names, &outputs, signature.always())
     }
 
     /// The default value of a type (spec 7.2). Recursion follows the type, as deep as `check` let it nest.
@@ -573,7 +648,9 @@ impl<'c> Lowering<'c> {
                 }
                 ConstValue::InvalidFunction { defaults }
             }
-            Ty::Queue(_) | Ty::Ref(_) => ConstValue::Unsettled,
+            // Q-21 (2026-12-07): an invalid handle.
+            Ty::Queue(_) | Ty::Notifier(_) => ConstValue::InvalidChannel,
+            Ty::Ref(_) => ConstValue::Unsettled,
             Ty::Error | Ty::Variable(_) | Ty::Named { .. } => return Err(self.bug(file, "the default of a type that is not known")),
         };
         Ok(self.intern(ty, value))
@@ -686,7 +763,10 @@ impl<'c> Lowering<'c> {
                     ConstValue::Variant { variant: index, values: Vec::new() }
                 }
                 Meaning::Function { library, name } => ConstValue::Function(self.function_id(library, name, file)?),
-                Meaning::Primitive { library, name } => ConstValue::Primitive { library, name, skip: self.primitive_skip(library, name, ty, file)? },
+                Meaning::Primitive { library, name } => {
+                    let skip = self.primitive_skip(library, name, ty, file)?;
+                    ConstValue::Primitive { library, name, skip, statics: self.primitive_statics(library, name, ty, file)? }
+                }
                 Meaning::Value(value) => match literals.get(&value) {
                     Some(literal) if path.rest.is_empty() => return self.literal(file, literal, ty, literals),
                     _ => return Err(self.bug(file, "a wire taken for a constant")),

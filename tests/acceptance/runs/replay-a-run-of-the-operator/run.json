@@ -1,0 +1,12 @@
+{
+  "function": "follow",
+  "folder": "tests/acceptance/runs/replay-a-run-of-the-operator",
+  "replay": "tests/acceptance/runs/replay-a-run-of-the-operator/operator.trace.jsonl",
+  "set": [
+    {
+      "element": "level",
+      "value": 3.0,
+      "at": "12.5 ms"
+    }
+  ]
+}

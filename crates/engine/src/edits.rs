@@ -8,13 +8,13 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use labcraft_check::primitives::{PRIMITIVES, PrimitiveLibrary, primitive};
+use labcraft_check::primitives::{PRIMITIVES, ParamKind, PrimitiveLibrary, primitive};
 use labcraft_check::{Checked, DeclaredFunction, DeclaredLibrary};
 use labcraft_diagram::{DiagramLimits, Drawn, style};
 use labcraft_edit::{
     Callable, EditError, Files, Input, Judge, Kind, Lookup, Op, Passage, Point, StructureKind, StructureOption, Terminal, Through, Within,
 };
-use labcraft_types::{Diagnostic, Interner, Severity, Ty};
+use labcraft_types::{Diagnostic, Interner, Severity, Ty, WireName};
 use serde_json::{Map, Value, json};
 
 mod mask;
@@ -56,11 +56,13 @@ pub const EDITING: &[&str] = &[
     "wire.route",
     "input.set_constant",
     "input.clear_constant",
+    "input.set_element",
     "input.add_value",
     "input.remove_value",
     "value.rename",
     "node.set_label",
     "node.set_template",
+    "node.set_types",
     "fragment.paste",
     "structure.surround",
     "structure.add_arm",
@@ -69,6 +71,7 @@ pub const EDITING: &[&str] = &[
     "structure.add_clause",
     "structure.add_collect",
     "structure.add_last",
+    "structure.add_until",
     "structure.add_yield",
     "structure.remove_part",
     "structure.set_passage",
@@ -87,7 +90,54 @@ pub const EDITING: &[&str] = &[
     "block.set_stroke",
     "block.set_outline",
     "block.reset",
+    "panel.add",
+    "panel.delete",
+    "panel.move",
+    "panel.free",
+    "panel.resize",
+    "panel.rename",
+    "panel.set_kind",
+    "panel.set_argument",
 ];
+
+/// `direction`: `control` or `indicator` (commands.md 6.7, `panel.add`); whether it is a control. `None` when it is not
+/// given and not `required`.
+fn direction(params: &Params, required: bool) -> Result<Option<bool>, CommandError> {
+    let invalid = || CommandError::of("params.invalid", "direction", "`direction` is `control` or `indicator`");
+    match params.get("direction").filter(|value| !value.is_null()) {
+        None if required => Err(invalid()),
+        None => Ok(None),
+        Some(Value::String(word)) if word == "control" => Ok(Some(true)),
+        Some(Value::String(word)) if word == "indicator" => Ok(Some(false)),
+        Some(_) => Err(invalid()),
+    }
+}
+
+/// `value` of `panel.set_argument`: a text as the file writes it, or a JSON integer or boolean, written as it is (a JSON
+/// number with a fraction or an exponent would come out spelled otherwise, `1e+300`: it goes as a text); `null` removes
+/// the argument.
+fn argument_value(params: &Params) -> Result<Option<String>, CommandError> {
+    match params.get("value") {
+        None if params.is_null("value") => Ok(None),
+        Some(Value::String(text)) => Ok(Some(text.clone())),
+        Some(Value::Number(number)) if number.is_i64() || number.is_u64() => Ok(Some(number.to_string())),
+        Some(Value::Bool(on)) => Ok(Some(on.to_string())),
+        _ => Err(CommandError::of(
+            "params.invalid",
+            "value",
+            "`value` is the value as the file writes it (`\"Start\"`, `0.5 V`, `held`), a JSON integer or boolean, or `null`",
+        )),
+    }
+}
+
+/// `element` of `input.set_element`: a name, or `null` for the hole.
+fn element_name(params: &Params) -> Result<Option<String>, CommandError> {
+    match params.get("element") {
+        None if params.is_null("element") => Ok(None),
+        Some(Value::String(name)) => Ok(Some(name.clone())),
+        _ => Err(CommandError::of("params.invalid", "element", "`element` is the name of an element (`stop_button`), or `null`")),
+    }
+}
 
 /// The revision of a file: the SHA-256 of its bytes, `sha256:` and 64 lowercase hexadecimal digits (architecture 12.5).
 pub fn revision(bytes: &[u8]) -> String {
@@ -209,6 +259,34 @@ fn texts(params: &Params, name: &str) -> Result<Option<Vec<String>>, CommandErro
     Ok(Some(found))
 }
 
+/// A list of wires, each its name, or `{ "wire", "arm" }` with the arm of a `yield` that the name alone does not tell
+/// apart (commands.md 9.2); none when the parameter is not given.
+pub(crate) fn wire_names(params: &Params, name: &str) -> Result<Option<Vec<WireName>>, CommandError> {
+    let Some(given) = params.get(name).filter(|value| !value.is_null()) else { return Ok(None) };
+    let Some(given) = given.as_array() else {
+        return Err(CommandError::of("params.invalid", name, format!("`{name}` is a list of wires")));
+    };
+    let mut found = Vec::with_capacity(given.len());
+    for value in given {
+        let Ok(wire) = serde_json::from_value::<WireName>(value.clone()) else {
+            return Err(CommandError::of(
+                "params.invalid",
+                name,
+                format!("each of `{name}` is a wire, `x -> s.b`, or a wire and its arm, `{{ \"wire\": \"got -> kept\", \"arm\": \"stop\" }}`"),
+            ));
+        };
+        found.push(wire);
+    }
+    Ok(Some(found))
+}
+
+/// `types` of `node.set_types`: a list of types, each a text; `[]` removes them, and `null` is no list.
+fn types(params: &Params) -> Result<Vec<String>, CommandError> {
+    let invalid = || CommandError::of("params.invalid", "types", "`types` is a list of types, each as the text writes it: `[\"f64[A]\"]`, or `[]`");
+    let given = params.get("types").and_then(|value| value.as_array()).ok_or_else(invalid)?;
+    given.iter().map(|value| value.as_str().map(str::to_owned).ok_or_else(invalid)).collect()
+}
+
 /// Where a command puts what it adds: `inside` a structure, in its `arm` (commands.md 6.7).
 fn within(params: &Params, inside: &str, arm: &str) -> Within {
     Within { inside: params.str(inside).map(str::to_owned), arm: params.str(arm).map(str::to_owned) }
@@ -304,7 +382,7 @@ fn op_of(session: &Session, id: &str, params: &Params) -> Result<(Op, Target), C
         "layout.arrange" => Op::LayoutArrange {
             file,
             nodes: texts(params, "nodes")?,
-            wires: texts(params, "wires")?.unwrap_or_default(),
+            wires: wire_names(params, "wires")?.unwrap_or_default(),
             terminals: texts(params, "terminals")?.unwrap_or_default(),
             within: within(params, "inside", "arm"),
         },
@@ -318,7 +396,9 @@ fn op_of(session: &Session, id: &str, params: &Params) -> Result<(Op, Target), C
             through: through(params)?,
         },
         "wire.disconnect" => Op::WireDisconnect { file, wire: params.text("wire")?.to_owned(), arm: params.str("arm").map(str::to_owned) },
-        "wire.route" => Op::WireRoute { file, wire: params.text("wire")?.to_owned(), via: points(params, "via")? },
+        "wire.route" => {
+            Op::WireRoute { file, wire: params.text("wire")?.to_owned(), arm: params.str("arm").map(str::to_owned), via: points(params, "via")? }
+        }
         "input.set_constant" => Op::InputSetConstant {
             file,
             to: params.text("to")?.to_owned(),
@@ -328,6 +408,7 @@ fn op_of(session: &Session, id: &str, params: &Params) -> Result<(Op, Target), C
             arm: params.str("arm").map(str::to_owned),
         },
         "input.clear_constant" => Op::InputClearConstant { file, to: params.text("to")?.to_owned(), arm: params.str("arm").map(str::to_owned) },
+        "input.set_element" => Op::InputSetElement { file, to: params.text("to")?.to_owned(), element: element_name(params)? },
         "input.add_value" => {
             let count = match params.get("count") {
                 None => 1,
@@ -349,6 +430,7 @@ fn op_of(session: &Session, id: &str, params: &Params) -> Result<(Op, Target), C
             Op::NodeSetLabel { file, line, label: params.text("label")?.to_owned() }
         }
         "node.set_template" => Op::NodeSetTemplate { file, node: params.text("node")?.to_owned(), template: params.text("template")?.to_owned() },
+        "node.set_types" => Op::NodeSetTypes { file, node: params.text("node")?.to_owned(), types: types(params)? },
         "fragment.paste" => Op::FragmentPaste {
             file,
             text: params.text("text")?.to_owned(),
@@ -358,7 +440,11 @@ fn op_of(session: &Session, id: &str, params: &Params) -> Result<(Op, Target), C
         "structure.surround" => {
             let kind = params.text("kind")?;
             let Some(kind) = StructureKind::parse(kind) else {
-                return Err(CommandError::of("params.invalid", "kind", format!("`{kind}` is no structure: `match`, `handle`, `for` or `loop`")));
+                return Err(CommandError::of(
+                    "params.invalid",
+                    "kind",
+                    format!("`{kind}` is no structure: `match`, `handle`, `for`, `loop` or `events`"),
+                ));
             };
             Op::StructureSurround {
                 file,
@@ -395,6 +481,9 @@ fn op_of(session: &Session, id: &str, params: &Params) -> Result<(Op, Target), C
         }
         "structure.add_last" => {
             Op::StructureAddLast { file, structure: params.text("structure")?.to_owned(), value: params.text("value")?.to_owned(), name }
+        }
+        "structure.add_until" => {
+            Op::StructureAddUntil { file, structure: params.text("structure")?.to_owned(), value: params.str("value").map(str::to_owned) }
         }
         "structure.add_yield" => Op::StructureAddYield {
             file,
@@ -497,6 +586,31 @@ fn op_of(session: &Session, id: &str, params: &Params) -> Result<(Op, Target), C
             Some(_) => return Err(CommandError::of("params.invalid", "outline", "`outline` is the items, one per line, or `null`".to_owned())),
         },
         "block.reset" => Op::BlockReset { file },
+        "panel.add" => Op::PanelAdd {
+            file,
+            kind: params.text("kind")?.to_owned(),
+            control: direction(params, true)?.unwrap_or(true),
+            name,
+            at: point(params, "at")?,
+        },
+        "panel.delete" => Op::PanelDelete { file, elements: texts(params, "elements")?.unwrap_or_default() },
+        "panel.move" => Op::PanelMove { file, elements: texts(params, "elements")?.unwrap_or_default(), by: required_point(params, "by")? },
+        "panel.free" => Op::PanelFree { file, elements: texts(params, "elements")?.unwrap_or_default() },
+        // `size` is required (the schema), and `null` removes it.
+        "panel.resize" => Op::PanelResize { file, element: params.text("element")?.to_owned(), size: point(params, "size")? },
+        "panel.rename" => Op::PanelRename { file, element: params.text("element")?.to_owned(), name: params.text("name")?.to_owned() },
+        "panel.set_kind" => Op::PanelSetKind {
+            file,
+            element: params.text("element")?.to_owned(),
+            kind: params.text("kind")?.to_owned(),
+            control: direction(params, false)?,
+        },
+        "panel.set_argument" => Op::PanelSetArgument {
+            file,
+            element: params.text("element")?.to_owned(),
+            argument: params.text("argument")?.to_owned(),
+            value: argument_value(params)?,
+        },
         other => return Err(CommandError::internal(format!("`{other}` is no editing command"))),
     };
     Ok((op, target))
@@ -584,7 +698,7 @@ type Typed = (String, String, Option<Arc<FoldersChecked>>);
 /// What `edit` asks of the program, from the check of the session (architecture 12.3).
 struct SessionJudge<'a> {
     session: &'a Session,
-    /// The check of the root before the command.
+    /// The check of the root before the command, with the texts of a batch when it changed another file (`Texts::judged`).
     kept: &'a FoldersChecked,
     /// The texts of a batch not written yet.
     memory: &'a BTreeMap<PathBuf, Vec<u8>>,
@@ -674,6 +788,8 @@ fn function_of(function: &DeclaredFunction, names: &Interner, library: Option<&s
         library: library.map(str::to_owned),
         inputs: inputs_of(function, names),
         outputs: function.outputs.iter().map(|output| names.resolve(output.name).to_owned()).collect(),
+        // A generic function of the user comes with a later milestone (`LC4006`).
+        generics: 0,
     }
 }
 
@@ -696,6 +812,7 @@ fn type_callable(
                 .map(|(name, _)| Input { name: names.resolve(*name).to_owned(), required: true, variadic: false, named_only: false, element: false })
                 .collect(),
             outputs: vec![type_name.to_owned()],
+            generics: 0,
         }),
         (Ty::Enum(variants), Some(variant)) => {
             let found = variants.iter().find(|candidate| names.resolve(candidate.name) == variant)?;
@@ -711,6 +828,7 @@ fn type_callable(
                     .map(|_| Input { name: String::new(), required: true, variadic: false, named_only: false, element: false })
                     .collect(),
                 outputs: vec![type_name.to_owned()],
+                generics: 0,
             })
         }
         _ => None,
@@ -757,10 +875,11 @@ impl SessionJudge<'_> {
                             required: param.default.is_none() && !param.variadic,
                             variadic: param.variadic,
                             named_only: variadic_at.is_some_and(|at| index > at),
-                            element: false,
+                            element: param.kind == ParamKind::Element,
                         })
                         .collect(),
                     outputs: found.outputs.unwrap_or(&[]).iter().map(|output| (*output).to_owned()).collect(),
+                    generics: found.variables.names.len(),
                 })
             }
             None => Lookup::Unknown(self.nearest(call)),
@@ -1011,10 +1130,7 @@ impl SessionJudge<'_> {
 
     /// A check of the root with these texts in place of those on the disk.
     fn check_with(&self, files: &BTreeMap<PathBuf, Vec<u8>>) -> FoldersChecked {
-        let session = self.session;
-        let overlay = Overlay { inner: &*session.ws, files };
-        let config = &session.config;
-        check_of(&overlay, &config.shipped, &session.root, &session.root, &config.lib_paths, &config.limits)
+        check_root_with(self.session, files)
     }
 
     /// A check of the root where `file` also uses `library`, when the file reads and the library is not used yet.
@@ -1058,35 +1174,118 @@ impl SessionJudge<'_> {
     }
 }
 
+/// A check of the root with these texts in place of those on the disk.
+fn check_root_with(session: &Session, files: &BTreeMap<PathBuf, Vec<u8>>) -> FoldersChecked {
+    let overlay = Overlay { inner: &*session.ws, files };
+    let config = &session.config;
+    check_of(&overlay, &config.shipped, &session.root, &session.root, &config.lib_paths, &config.limits)
+}
+
+/// What the check of the root says of a file to the commands of another (its `use`, its declaration, its panel), as
+/// canonical text: the file without the body of its function, its `layout`, its `terminals` and its outline, which no
+/// command asks of the check for another file. A text that does not read is its own interface.
+fn interface(bytes: &[u8], limits: &labcraft_types::Limits) -> Vec<u8> {
+    let mut names = Interner::new();
+    let Some(mut file) = labcraft_format::read(bytes, &mut names, limits).file else { return bytes.to_vec() };
+    if let labcraft_graph::Decl::Function(function) = &mut file.decl {
+        function.body = labcraft_graph::Body::default();
+    }
+    file.layout = None;
+    file.terminals = None;
+    file.outline = None;
+    labcraft_format::write(&file, &names, limits).map_or_else(|_| bytes.to_vec(), String::into_bytes)
+}
+
+/// The interfaces of a file of a batch (`interface`): of its bytes before, and of the text now, with that text.
+type Interfaces = (Vec<u8>, String, Vec<u8>);
+
+/// The interfaces that the batch changed in the files besides the file of a command, and the check of the root made
+/// with the texts of those files, every other file as on the disk.
+type Judged = (BTreeMap<PathBuf, Vec<u8>>, Arc<FoldersChecked>);
+
 /// The texts of a command or a batch, as they go: the bytes before it, and the text now.
 #[derive(Default)]
 struct Texts {
     /// By path: its name as shown, the bytes before, the text now.
     files: BTreeMap<PathBuf, (String, Vec<u8>, String)>,
+    /// By path, of a file that the batch changed: its interfaces, the one now worked out again only when its text changes.
+    interfaces: BTreeMap<PathBuf, Interfaces>,
+    /// The last check of the root with the texts of the batch: a later command of the batch takes it while the other
+    /// files keep those interfaces (issue #562).
+    judged: Option<Judged>,
 }
 
 impl Texts {
     fn memory(&self) -> BTreeMap<PathBuf, Vec<u8>> {
         self.files.iter().map(|(path, (_, _, text))| (path.clone(), text.as_bytes().to_vec())).collect()
     }
+
+    /// The interfaces that the commands of a batch before this one changed in the files other than `target`, by path.
+    /// The bytes before are those of the disk, which a batch writes only at its end.
+    fn changed_besides(&mut self, target: &Path, limits: &labcraft_types::Limits) -> BTreeMap<PathBuf, Vec<u8>> {
+        let mut changed = BTreeMap::new();
+        for (path, (_, before, now)) in &self.files {
+            if path == target || before.as_slice() == now.as_bytes() {
+                continue;
+            }
+            let (was, seen, is) = self.interfaces.entry(path.clone()).or_insert_with(|| (interface(before, limits), String::new(), Vec::new()));
+            if seen != now {
+                *is = interface(now.as_bytes(), limits);
+                seen.clone_from(now);
+            }
+            if was != is {
+                changed.insert(path.clone(), is.clone());
+            }
+        }
+        changed
+    }
+
+    /// The check of the root that a command on `target` asks the program of: the kept one, of the disk, while the batch
+    /// changed no interface of another file, so that a command on a file whose callees did not change is not slower
+    /// (a `node.move` in another file changes none); else one with the texts of the batch of the files whose interface
+    /// changed, made once while those interfaces stay (commands.md 9.1, "applied in order"). Every other file is in it as
+    /// on the disk, `target` too, as in the kept check: what an earlier command wrote in it (a `use`) the commands find
+    /// through `memory` (`with_use`, `errors`).
+    fn judged(&mut self, session: &Session, target: &Path) -> Option<Arc<FoldersChecked>> {
+        let changed = self.changed_besides(target, &session.config.limits);
+        if changed.is_empty() {
+            return None;
+        }
+        if let Some((known, checked)) = &self.judged
+            && *known == changed
+        {
+            return Some(checked.clone());
+        }
+        let texts = self
+            .files
+            .iter()
+            .filter(|(path, _)| changed.contains_key(*path))
+            .map(|(path, (_, _, now))| (path.clone(), now.as_bytes().to_vec()))
+            .collect();
+        let checked = Arc::new(check_root_with(session, &texts));
+        self.judged = Some((changed, checked.clone()));
+        Some(checked)
+    }
 }
 
 /// `view.select`: each name of the selection names what the function of the window has, in its `file`, as an editing
-/// command names it (commands.md 9.2; decision of the owner, 2026-11-16).
+/// command names it (commands.md 9.2; decision of the owner, 2026-11-16). Gives back the wires as the drawing names them.
 pub(crate) fn selectable(
     session: &mut Session,
     file: Option<&str>,
     nodes: &[String],
-    wires: &[String],
+    wires: &[WireName],
     terminals: &[String],
-) -> Result<(), CommandError> {
-    if nodes.is_empty() && wires.is_empty() && terminals.is_empty() {
-        return Ok(());
+    elements: &[String],
+) -> Result<Vec<WireName>, CommandError> {
+    let named = labcraft_edit::Named { nodes, wires, terminals, elements };
+    if nodes.is_empty() && wires.is_empty() && terminals.is_empty() && elements.is_empty() {
+        return Ok(Vec::new());
     }
     let Some(file) = file else {
         return Err(CommandError::of("params.invalid", "function", "the function shown has no file, so nothing of it can be selected"));
     };
-    reading(session, file, |files, shown, judge, limits| labcraft_edit::selectable(files, shown, nodes, wires, terminals, judge, limits))
+    reading(session, file, |files, shown, judge, limits| labcraft_edit::selectable(files, shown, &named, judge, limits))
 }
 
 /// What reads the file `file` of the project with the judge of the kept check of the root, writing nothing: `view.select`
@@ -1132,9 +1331,11 @@ fn apply_one(session: &mut Session, id: &str, params: &Params, texts: &mut Texts
     let memory = texts.memory();
     // The check of the root, kept; then read through the session, which the judge borrows as a whole.
     session.checked(&root)?;
+    let judged = texts.judged(session, &target.path);
     let edited = {
-        let kept = session.kept_root().ok_or_else(|| CommandError::internal("the check of the root is not kept"))?;
-        let judge = SessionJudge { session, kept: &kept.checked, memory: &memory, typed: Default::default(), with_use_known: Default::default() };
+        let root = session.kept_root().ok_or_else(|| CommandError::internal("the check of the root is not kept"))?;
+        let checked = judged.as_deref().unwrap_or(&root.checked);
+        let judge = SessionJudge { session, kept: checked, memory: &memory, typed: Default::default(), with_use_known: Default::default() };
         let mut files = Files::new();
         for (shown, _, text) in texts.files.values() {
             files.insert(shown, text);

@@ -400,3 +400,231 @@ fn only_a_named_constant_takes_only_a_constant() {
     assert_eq!(refused("fn f() -> (y: f64) {\n    y = 1.0\n}\n", set_named("y", "2.0"), "params.invalid").parameter, Some("constant"));
     assert_eq!(refused(before, set_named("nothing", "1.0"), "edit.unknown").parameter, Some("constant"));
 }
+
+// input.set_element (spec 10.1)
+
+fn set_element(to: &str, element: Option<&str>) -> Op {
+    Op::InputSetElement { file: FILE.to_owned(), to: to.to_owned(), element: element.map(str::to_owned) }
+}
+
+const PANEL: &str = "\npanel {\n    control halt: button\n    control stop: button\n    indicator lamp: led\n}\n";
+
+fn ui_get(argument: &str) -> String {
+    format!("use ui\n\nfn f(x: bool) -> (y: bool) {{\n    p = ui.get({argument})\n    y = x\n}}\n{PANEL}")
+}
+
+/// Rule: the name of an element is written as the first argument of `ui.get`, in place of what the argument held.
+/// Expected text by hand from spec 10.1 (the argument is the name) and 5.2.
+#[test]
+fn set_element_writes_the_name_in_place_of_the_argument() {
+    gives(&ui_get("halt"), set_element("p.element", Some("stop")), &ui_get("stop"));
+}
+
+/// Rule: when the call does not give the argument yet, it is added by position, as `wire.connect` adds one.
+#[test]
+fn set_element_adds_a_missing_argument() {
+    gives(&ui_get(""), set_element("p.element", Some("halt")), &ui_get("halt"));
+}
+
+/// Rule: `element: null` makes the argument the hole `?`, in its place; a hole or an absent argument is refused.
+#[test]
+fn set_element_null_leaves_a_hole() {
+    gives(&ui_get("halt"), set_element("p.element", None), &ui_get("?"));
+    refused(&ui_get("?"), set_element("p.element", None), "params.invalid");
+    refused(&ui_get(""), set_element("p.element", None), "params.invalid");
+}
+
+/// Rule: a value wire held by the argument goes with its `wire` entry of `layout` (spec 11).
+#[test]
+fn set_element_replaces_a_wire_and_its_entry() {
+    let before = format!("{}\nlayout {{\n    wire x -> p.element via (10, 10)\n}}\n", ui_get("x").trim_end_matches('\n'));
+    let after = ui_get("halt");
+    gives(&before, set_element("p.element", Some("halt")), &after);
+    // The canonical entry names no input when the value reaches the node by one wire (`wire.route`): it goes too.
+    let before = format!("{}\nlayout {{\n    wire x -> p via (10, 10)\n}}\n", ui_get("x").trim_end_matches('\n'));
+    gives(&before, set_element("p.element", Some("halt")), &after);
+}
+
+/// Rule: an input that is no element parameter, and a text that is not one name, are `params.invalid`.
+#[test]
+fn set_element_refuses_a_value_parameter_and_a_text_that_is_no_name() {
+    let before = "use ui\n\nfn f(x: bool) -> (y: bool) {\n    s = ui.set(halt, x)\n    y = s\n}\n\npanel {\n    control halt: button\n}\n";
+    assert_eq!(refused(before, set_element("s.value", Some("halt")), "params.invalid").parameter, Some("to"));
+    for name in ["1x", "a.b", ""] {
+        assert_eq!(refused(&ui_get("halt"), set_element("p.element", Some(name)), "params.invalid").parameter, Some("element"), "{name}");
+    }
+}
+
+/// Rule: a name that is no element is `LC2010`, with the code in the message (`LC5023` and `LC5024` need the file of the
+/// function called, which this one-file check does not have: the tests of the session show them).
+#[test]
+fn set_element_refuses_a_name_that_check_finds_wrong() {
+    let error = refused(&ui_get("halt"), set_element("p.element", Some("nothing")), "params.invalid");
+    assert!(error.message.contains("LC2010"), "{error:?}");
+    // For ui.get a name designates an element even if a value has it (R-1): a value `p` that is no element is `LC2010`.
+    let two = format!("use ui\n\nfn f(x: bool) -> (y: bool) {{\n    p = ui.get(halt)\n    q = ui.get(halt)\n    y = x\n}}\n{PANEL}");
+    let error = refused(&two, set_element("q.element", Some("p")), "params.invalid");
+    assert!(error.message.contains("LC2010"), "{error:?}");
+}
+
+/// Rule: a call that does not give the element parameter yet is given it by position, as `wire.connect` adds an argument.
+/// `wait_for(stop: element, n optional)`: `wait_for()` becomes `wait_for(halt)`, written by hand.
+#[test]
+fn set_element_gives_a_function_its_element() {
+    let before = "fn f(x: bool) -> (y: i32) {\n    w = wait_for()\n    y = 0\n}\n\npanel {\n    control halt: button\n}\n";
+    let after = "fn f(x: bool) -> (y: i32) {\n    w = wait_for(halt)\n    y = 0\n}\n\npanel {\n    control halt: button\n}\n";
+    gives(before, set_element("w.stop", Some("halt")), after);
+}
+
+// node.set_types, and the type arguments of node.add (commands.md 9.10, spec 3.5)
+
+fn types(node: &str, types: &[&str]) -> Op {
+    Op::NodeSetTypes { file: FILE.to_owned(), node: node.to_owned(), types: types.iter().map(|ty| (*ty).to_owned()).collect() }
+}
+
+const QUEUE: &str = "use queue
+
+fn f() -> (q: queue<f64>, err: error) {
+    r, e = queue.new(capacity: 4)
+    q = r
+    err = e
+}
+";
+
+#[test]
+fn the_type_arguments_of_a_call_are_written_and_removed() {
+    let typed = "use queue
+
+fn f() -> (q: queue<f64>, err: error) {
+    r, e = queue.new<f64[A]>(capacity: 4)
+    q = r
+    err = e
+}
+";
+    gives(QUEUE, types("r", &["f64[A]"]), typed);
+    // Written again, they replace those it had; none removes them.
+    gives(typed, types("r", &[" bool "]), &typed.replace("<f64[A]>", "<bool>"));
+    gives(typed, types("r", &[]), QUEUE);
+}
+
+#[test]
+fn a_type_of_a_library_adds_its_use_and_renames_a_value_of_its_name() {
+    let imported = "use queue
+use visa
+
+fn f() -> (q: queue<f64>, err: error) {
+    r, e = queue.new<visa.Session>(capacity: 4)
+    q = r
+    err = e
+}
+";
+    gives(QUEUE, types("r", &["visa.Session"]), imported);
+    // Spec R-1, commands.md 9.2: `visa` becomes the name of a library, so the value of that name takes the suffix of N-14.
+    let named = "use queue
+
+fn f() -> (q: queue<f64>, err: error) {
+    visa = 4
+    r, e = queue.new(capacity: visa)
+    q = r
+    err = e
+}
+";
+    let renamed = "use queue
+use visa
+
+fn f() -> (q: queue<f64>, err: error) {
+    visa2 = 4
+    r, e = queue.new<[visa.Session]>(capacity: visa2)
+    q = r
+    err = e
+}
+";
+    gives(named, types("r", &["[visa.Session]"]), renamed);
+}
+
+#[test]
+fn only_a_call_of_a_generic_function_takes_type_arguments() {
+    // `g`, a function of the folder with no type variable: its type arguments are written by hand, and `check` says `LC3019`.
+    let by_hand = "fn f(x: f64) -> (y: f64) {
+    s = g<f64>(x)
+    y = s
+}
+";
+    let error = refused(by_hand, types("s", &["bool"]), "params.invalid");
+    assert!(error.message.contains("`g` is no generic function"), "{error:?}");
+    let error = refused(
+        "fn f(x: f64) -> (y: f64) {
+    c = 1.0
+    y = x
+}
+",
+        types("c", &["f64"]),
+        "params.invalid",
+    );
+    assert!(error.message.contains("is not a call"), "{error:?}");
+    let error = refused(QUEUE, types("r", &["f64", "bool"]), "params.invalid");
+    assert!(error.message.contains("one type variable, and 2 types are given"), "{error:?}");
+    let error = refused(QUEUE, types("r", &["f64["]), "params.invalid");
+    assert!(error.message.contains("`f64[` does not read"), "{error:?}");
+    refused(QUEUE, types("r", &["element bool"]), "params.invalid");
+    refused(QUEUE, types("nowhere", &["f64"]), "edit.unknown");
+    // None removes them from any call: the fix of that `LC3019`.
+    gives(by_hand, types("s", &[]), &by_hand.replace("<f64>", ""));
+}
+
+fn add_node(call: &str) -> Op {
+    Op::NodeAdd { file: FILE.to_owned(), call: call.to_owned(), at: None, name: None, into: None, within: Default::default() }
+}
+
+#[test]
+fn node_add_writes_the_type_arguments_its_call_gives() {
+    let empty = "fn f(x: f64) -> (y: f64) {
+    y = x
+}
+";
+    // Its output takes the name of the library numbered, as `array.repeat` gives `array2` (N-14, R-1).
+    gives(
+        empty,
+        add_node("queue.new<f64[A]>"),
+        "use queue
+
+fn f(x: f64) -> (y: f64) {
+    queue2, _ = queue.new<f64[A]>()
+    y = x
+}
+",
+    );
+    gives(
+        empty,
+        add_node("queue.new<visa.Session>"),
+        "use queue
+use visa
+
+fn f(x: f64) -> (y: f64) {
+    queue2, _ = queue.new<visa.Session>()
+    y = x
+}
+",
+    );
+    let error = refused(empty, add_node("core.add<f64>"), "params.invalid");
+    assert_eq!(error.parameter, Some("call"), "{error:?}");
+    refused(empty, add_node("queue.new<f64"), "params.invalid");
+    refused(empty, add_node("queue.new<f64, bool>"), "params.invalid");
+    refused(empty, add_node("queue.new<>"), "params.invalid");
+    // A text that closes the list and goes on is refused, not cut to its first call.
+    refused(empty, add_node("queue.new<f64>(capacity: 4) -> (x>"), "params.invalid");
+    refused(empty, add_node("queue.new<f64 // a comment>"), "params.invalid");
+    // Into a wire, what it calls is looked up without its type arguments: whatever the wires say, never `internal`.
+    let wired = "fn f(x: f64) -> (y: f64) {\n    y = x\n}\n";
+    let into = Op::NodeAdd {
+        file: FILE.to_owned(),
+        call: "queue.new<f64>".to_owned(),
+        at: None,
+        name: None,
+        into: Some("x -> y".to_owned()),
+        within: Default::default(),
+    };
+    if let Err(error) = super::run(&super::text(wired), into) {
+        assert_ne!(error.code, "internal", "{error:?}");
+    }
+}

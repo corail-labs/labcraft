@@ -23,7 +23,6 @@ use labcraft_graph::{Arg, Decl, File, Operand, PanelItem, SourceMap, UnitExpr};
 use labcraft_types::panel::Press;
 use labcraft_types::{CheckCounts, Diagnostic, FileCounts, Interner, Limits, Report, TypeTable, Unit, UnitError};
 
-pub mod core_blocks;
 mod declare;
 mod file_name;
 mod load;
@@ -32,13 +31,14 @@ pub mod mask;
 pub mod outline;
 mod passed_in;
 pub mod places;
+pub mod primitive_blocks;
 pub mod primitives;
 mod reach;
 mod resolved;
 mod terminals;
 
 pub use declare::{Align, DeclaredFunction, DeclaredLibrary, DeclaredOutput, DeclaredParam, DeclaredType, Format as FieldFormat, Piece};
-pub use declare::{ICON_STROKE, ICON_WIDTHS, MAX_ICON_SHAPES, PathSegment, icon_refused, icon_width, path_segments};
+pub use declare::{ICON_GRIDS, ICON_STROKE, ICON_WIDTHS, MAX_ICON_SHAPES, PathSegment, icon_box, icon_grid, icon_refused, icon_width, path_segments};
 pub use file_name::{case_key, kept_by_windows};
 pub use load::read_shipped;
 pub use passed_in::{MAX_PASSED_IN, PassedIn, passed_in};
@@ -183,8 +183,8 @@ pub struct Checked {
     /// A budget of work or a limit made a pass say less than it would have: past them, what is said can depend on the order of
     /// the lines and entries, which `fmt` changes. Nothing that a user sees; the fuzzing of `check` reads it.
     pub cut_short: bool,
-    /// The files of the folder given and its sub-libraries that `check` left out as the blocks of the primitives of
-    /// `libs/core` (spec A.1), by their name in reports: no program, so nothing to draw or run.
+    /// The files of the folder given and its sub-libraries that `check` left out as the blocks of the primitives
+    /// (spec A.1, A.2), by their name in reports: no program, so nothing to draw or run.
     pub block_files: Vec<String>,
 }
 
@@ -350,6 +350,24 @@ pub fn press_of(item: &PanelItem, names: &Interner) -> Option<Press> {
 pub fn history_of(item: &PanelItem, names: &Interner) -> Option<usize> {
     let written = first_argument(item, "history", names).and_then(|value| integer_written(value, names));
     labcraft_types::panel::history(names.resolve(item.kind), written)
+}
+
+/// The format of a field of `string.format` that the first `format:` of an element writes (spec 10, 5.4), its escapes read;
+/// `None` for a kind that takes none, and for one that `check` warns of (`LC5021`), which is drawn as if it were not written.
+pub fn format_of(item: &PanelItem, resolved: &Resolved, names: &Interner) -> Option<String> {
+    let kind = labcraft_types::panel::kind(names.resolve(item.kind))?;
+    let argument = kind.arguments.iter().find(|argument| argument.takes == labcraft_types::panel::Takes::Format)?;
+    let Operand::Text(_, text) = first_argument(item, argument.name, names)? else { return None };
+    let format = read_escapes(text).into_owned();
+    (!resolved.format_refused(item.id) && declare::format_mistake(&format).is_none()).then_some(format)
+}
+
+/// The unit that the first `format:` of an element names, as it is written (`mV` of `".2 mV"`): the unit the runtime shows its
+/// value in (spec 10, 5.4); `None` when it names none, and for a format that `check` warns of (`LC5021`), which is drawn as if
+/// it were not written.
+pub fn format_unit_of(item: &PanelItem, resolved: &Resolved, names: &Interner) -> Option<String> {
+    let format = format_of(item, resolved, names)?;
+    declare::format_unit(&format).map(str::to_owned)
 }
 
 /// An integer written without a unit, as its sign and its digits; `None` for anything else.

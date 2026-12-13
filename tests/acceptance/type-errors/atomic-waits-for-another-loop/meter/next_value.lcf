@@ -1,0 +1,10 @@
+labcraft 1
+
+use queue
+
+/// The next value of the queue, waited for at most one second.
+fn next_value(values: queue<f64>, err: error = none) -> (value: f64, err: error) {
+    v, e1 = queue.dequeue(values, timeout: 1 s, err: err)
+    value = v
+    err = e1
+}

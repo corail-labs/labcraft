@@ -1,0 +1,15 @@
+labcraft 1
+
+use errors
+use queue
+
+/// A queue of one value: a second value waits for room until its timeout; a read of another queue, empty, waits for a
+/// value until its own.
+fn timeouts() -> (put: error, got: f64[V], read: error, err: error) {
+    empty, e3 = queue.new<f64[V]>(capacity: 4)
+    full, e1 = queue.new<f64[V]>(capacity: 1)
+    e2 = queue.enqueue(full, 1 V, err: e1)
+    got, read = queue.dequeue(empty, timeout: 500 ms, err: e3)
+    put = queue.enqueue(full, 2 V, timeout: 300 ms, err: e2)
+    err = errors.merge(put, read)
+}

@@ -228,6 +228,32 @@ fn catalog() -> Vec<Command> {
             direct: true,
             window: false,
         },
+        Command {
+            id: "functions.block",
+            label: "Function Block",
+            summary: "Draw one call of a function or a primitive alone, as the canvas would draw it once added",
+            description: "One call of `name`, named as `node.add` names it (`core.add`, `visa.write`, `settle`), alone, as the function of `file` in the folder open draws it once added there: its block, its terminals and where they are, in the view of a node that the settings give (compact, or standard with `view.standard_everywhere`), and the same call once a wire goes into each of its inputs, the required inputs it leaves unwired drawn as holes. A library that the folder does not use yet is found as `node.add` finds it. Returns `{ \"block\": { \"drawing\", \"inputs\", \"outputs\", \"into\" } }`, the drawings as `labcraft-diagram` writes them, or `null` for a name that gives no block. With `names` in place of `name`, `{ \"drawings\": { name: … } }`, the drawing of the call of each name alone, without what going into a wire changes, `null` for one that gives none: what the grid of the palette shows. The IDE draws the ghost of a function dragged from the palette with it (visual notation 2.5).",
+            params: object(
+                &[
+                    ("name", string("The function or the primitive, as a call names it: `core.add`, `visa.write`, `settle`.")),
+                    ("file", string("The file of the function it would be added to, as `node.add` takes it: `main.lcf`.")),
+                    (
+                        "names",
+                        json!({ "type": "array", "items": { "type": "string" }, "maxItems": 256, "description": "In place of `name`, at most 256 functions or primitives: the drawing of the call of each alone, as `drawings`." }),
+                    ),
+                ],
+                &["file"],
+            ),
+            result: "a small object: `block`, or `drawings` for `names`",
+            errors: CHECK_ERRORS,
+            effects: &[],
+            long: false,
+            planned: None,
+            undoable: false,
+            at_once: false,
+            direct: false,
+            window: false,
+        },
         // 6.2 Files and libraries
         Command {
             id: "project.describe",
@@ -386,7 +412,7 @@ fn catalog() -> Vec<Command> {
             id: "run.start",
             label: "Start Run",
             summary: "Check a library, then run one of its functions and return its report",
-            description: "Checks the library, then runs the function and returns `labcraft-run/1`, or `running` if it lasts longer than `wait`. `function` is named from the root (`check_voltage`, `dmm_driver.measure`); `args` gives inputs by name; `sim` a simulation file; `set` the panel elements to set and when, on the clock of the run. An unknown function, an argument that does not convert or a simulation file that does not read gives a `refused` report with its diagnostic, not a command error.",
+            description: "Checks the library, then runs the function and returns `labcraft-run/1`, or `running` if it lasts longer than `wait`. `function` is named from the root (`check_voltage`, `dmm_driver.measure`); `args` gives inputs by name; `sim` a simulation file; `set` the panel elements to set and when, on the clock of the run; `replay` a trace whose settings the run takes again; `panel` the values of the panel, which the run splits into arguments and settings at 0 s. An unknown function, an argument that does not convert or a simulation file that does not read gives a `refused` report with its diagnostic, not a command error.",
             params: object(
                 &[
                     ("function", string("The function to run, named from the root.")),
@@ -404,6 +430,16 @@ fn catalog() -> Vec<Command> {
                             "items": object(&[("element", string("A panel element of the function.")), ("value", json!({ "description": "Its value, in the JSON form of its type." })), ("at", string("A duration from the start of the run: `5 s`."))], &["element", "value", "at"]).schema(),
                             "default": []
                         }),
+                    ),
+                    (
+                        "replay",
+                        string(
+                            "A trace of the project, `labcraft-trace/1`, of an earlier run of this function: the run takes its settings, each at its time, before those of `set` of the same time.",
+                        ),
+                    ),
+                    (
+                        "panel",
+                        json!({ "type": "object", "description": "The values of the panel by element, as the operator window starts a run: an input's is its argument, another element's is set at 0 s where it differs from its starting value; a `button` that is an input with no default and that nothing gives is released. An element named here and in `args` or `set` is refused.", "additionalProperties": true }),
                     ),
                     ("mode", one_of("Deterministic, with a simulated clock, or real time.", &["deterministic", "real_time"], "deterministic")),
                     (
@@ -653,7 +689,7 @@ fn catalog() -> Vec<Command> {
             description: "Draws it in the viewer, as its file gives it, and returns its entry of `diagrams` in `labcraft-diagram/1`.",
             params: object(
                 &[
-                    ("function", string("A function of the open folder.")),
+                    ("function", string("A function of the open folder, or of a shipped library (`scpi.query_f64`), shown read only.")),
                     (
                         "preview",
                         json!({ "type": "boolean", "description": "Open its tab as a preview, which the next preview replaces.", "default": false }),
@@ -675,10 +711,15 @@ fn catalog() -> Vec<Command> {
             id: "view.show_file",
             label: "Show File",
             summary: "Show a function or a type of the open folder in its tab",
-            description: "Shows the function or the type of a file of the open folder in its tab: a function as `view.show_function` shows it, a type in the view `text` alone. Returns, for a function, its entry of `diagrams` in `labcraft-diagram/1`; for a type, `{ \"type\", \"file\" }`.",
+            description: "Shows the function or the type of a file of the open folder, or of a shipped library read only, in its tab: a function as `view.show_function` shows it, a type in the view `text` alone. Returns, for a function, its entry of `diagrams` in `labcraft-diagram/1`; for a type, `{ \"type\", \"file\" }`.",
             params: object(
                 &[
-                    ("file", string("A `.lcf` or a `.lct` of the open folder, from its root, its folders joined by `/`.")),
+                    (
+                        "file",
+                        string(
+                            "A `.lcf` or a `.lct` of the open folder, from its root, its folders joined by `/`; or of a shipped library (`<labcraft>/visa/Address.lct`), shown read only.",
+                        ),
+                    ),
                     (
                         "preview",
                         json!({ "type": "boolean", "description": "Open its tab as a preview, which the next preview replaces.", "default": false }),
@@ -719,7 +760,7 @@ fn catalog() -> Vec<Command> {
             description: "The tab shown of a structure, a construction folded or not, a node in standard view or not, the iteration chosen of a loop, by the key of each node; returns the drawing's entry of `diagrams`.",
             params: object(
                 &[
-                    ("function", string("A function of the open folder.")),
+                    ("function", string("A function of the open folder, or of a shipped library shown in a window.")),
                     ("state", json!({ "type": "object", "description": "`arms`, `unfolded`, `standard`, `iterations`, each optional." })),
                 ],
                 &["function", "state"],

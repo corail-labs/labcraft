@@ -34,6 +34,7 @@ pub const TOKENS: &[TokenValue] = &[
     token("wire.resource", "#1A63A4", "#5BA8F0"),
     token("wire.error", "#AD3A0B", "#FF8F5E"),
     token("wire.order", "#5C6168", "#A3ABB6"),
+    token("wire.channel", "#0B6B57", "#34C9A6"),
     token("mark.coercion", "#752FEC", "#B197FC"),
     token("mark.invalid", "#BD1E1E", "#FF6E6E"),
     token("coercion.fill", "#F1EAFE", "#2E2646"),
@@ -93,11 +94,13 @@ pub fn variable(token: &str) -> String {
     format!("--{}", token.replace('.', "-"))
 }
 
+/// The grounds a wire or a text is drawn on (notation 8): the canvas and each level of frame.
+pub const GROUNDS: [&str; 5] = ["canvas.fill", "frame.fill.1", "frame.fill.2", "frame.fill.3", "frame.fill.4"];
+
 /// The contrasts of notation 8: every wire, mark and text token at 4.5:1 on the canvas and every frame level, every text
 /// on its own fill at 4.5:1, every outline at 3:1; each as (ink, background, least ratio), for both themes.
 pub fn contrasts() -> Vec<(&'static str, &'static str, f64)> {
-    const BACKGROUNDS: [&str; 5] = ["canvas.fill", "frame.fill.1", "frame.fill.2", "frame.fill.3", "frame.fill.4"];
-    const INKS: [&str; 16] = [
+    const INKS: [&str; 17] = [
         "wire.data",
         "type.number",
         "type.boolean",
@@ -108,6 +111,7 @@ pub fn contrasts() -> Vec<(&'static str, &'static str, f64)> {
         "wire.resource",
         "wire.error",
         "wire.order",
+        "wire.channel",
         "mark.coercion",
         "mark.invalid",
         "node.title",
@@ -162,7 +166,7 @@ pub fn contrasts() -> Vec<(&'static str, &'static str, f64)> {
         ("mark.invalid", "probe.fill"),
     ];
     let mut pairs = Vec::new();
-    for background in BACKGROUNDS {
+    for background in GROUNDS {
         pairs.extend(INKS.iter().map(|ink| (*ink, background, 4.5)));
         pairs.extend(OUTLINES.iter().map(|outline| (*outline, background, 3.0)));
     }
@@ -213,7 +217,7 @@ mod tests {
     #[test]
     fn the_contrasts_of_notation_8_hold() {
         assert_eq!(crate::style::contrast_problems(&crate::style::Style::default()), Vec::<String>::new());
-        assert_eq!(contrasts().len(), 5 * 22 + 23 + 2 + 14);
+        assert_eq!(contrasts().len(), 5 * 23 + 23 + 2 + 14);
     }
 
     /// The ratio of WCAG 2, by hand: white on black 21:1, a colour on itself 1:1, `#777777` on white 4.48:1.

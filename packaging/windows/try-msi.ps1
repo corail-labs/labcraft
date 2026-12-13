@@ -54,8 +54,9 @@ Invoke-Msiexec '/i' (Join-Path $logs 'install.log')
 if ($LASTEXITCODE -ne 0) { throw 'labcraft-cli version failed' }
 & "$folder\labcraft-cli.exe" check "$folder\examples"
 if ($LASTEXITCODE -ne 0) { throw 'labcraft-cli check of the installed examples failed' }
-& "$folder\labcraft.exe" --version
-if ($LASTEXITCODE -ne 0) { throw 'labcraft --version failed' }
+# A program of the window (#662): PowerShell waits for it only when it reads its output, so the text is checked.
+$said = & "$folder\labcraft.exe" --version | Out-String
+if (-not $said.StartsWith('labcraft ')) { throw "labcraft --version failed: $said" }
 if (-not (Test-InPath)) { throw "$folder is not in the PATH of the system" }
 if (-not (Test-Path $shortcut)) { throw "no shortcut $shortcut" }
 Test-Types

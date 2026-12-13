@@ -173,7 +173,7 @@ struct Text {
     ground: Option<(Rect, Color32)>,
 }
 
-/// An icon: its square, in units, and what it draws, tessellated at the step from the corner of its square.
+/// An icon: the area of its grid, in units, and what it draws, tessellated at the step from the corner of that area.
 struct Icon {
     area: Rect,
     mesh: Arc<Mesh>,
@@ -211,9 +211,10 @@ impl Painted {
                         texts.push(text);
                     }
                 }
-                Shape::Icon { x, y, side, icon } => {
+                Shape::Icon { x, y, width, height, icon } => {
                     if let Some(found) = drawing.icons.get(*icon) {
-                        let area = Rect::from_min_size(Pos2::new(*x as f32 / 100.0, *y as f32 / 100.0), Vec2::splat(*side as f32 / 100.0));
+                        let size = Vec2::new(*width as f32 / 100.0, *height as f32 / 100.0);
+                        let area = Rect::from_min_size(Pos2::new(*x as f32 / 100.0, *y as f32 / 100.0), size);
                         icons.push(icon_of(ctx, &mut tessellator, area, found, theme, step));
                     }
                 }
@@ -248,7 +249,7 @@ impl Painted {
                 painter.add(TextShape::new(origin + text.at.to_vec2() * scale, text.galley.clone(), Color32::PLACEHOLDER));
             }
         }
-        // Each icon cut to its square (spec 11.1).
+        // Each icon cut to its grid (spec 11.1).
         for icon in &self.icons {
             let corner = origin + icon.area.min.to_vec2() * zoom;
             let clipped = painter.with_clip_rect(Rect::from_min_size(corner, icon.area.size() * zoom).intersect(painter.clip_rect()));
@@ -297,11 +298,35 @@ fn fill_and_stroke(paint: &Paint, theme: Theme, step: f32) -> (Color32, Stroke) 
     (fill, stroke)
 }
 
-/// The outline of a rectangle dashed, as the SVG dashes it (`stroke-dasharray: 3 2`): a value of a trace that no longer
-/// matches its files (notation 6.1).
-fn dashed_outline(rect: Rect, stroke: Stroke, step: f32, out: &mut Vec<Painted2>) {
-    let corners = [rect.left_top(), rect.right_top(), rect.right_bottom(), rect.left_bottom(), rect.left_top()];
-    Painted2::dashed_line_many(&corners, stroke, 3.0 * step, 2.0 * step, out);
+/// The outline of a rectangle dashed, its corners rounded by `radius`, as the SVG dashes it (`stroke-dasharray: 3 2`): a
+/// value of a trace that no longer matches its files (notation 6.1), the pill of a hole to come (2.5).
+fn dashed_outline(rect: Rect, radius: f32, stroke: Stroke, step: f32, out: &mut Vec<Painted2>) {
+    let radius = radius.clamp(0.0, rect.width().min(rect.height()) / 2.0);
+    let points: Vec<Pos2> = if radius <= 0.0 {
+        vec![rect.left_top(), rect.right_top(), rect.right_bottom(), rect.left_bottom(), rect.left_top()]
+    } else {
+        // A quarter of a circle at each corner, clockwise from the top right, in steps of 15 degrees.
+        let inset = |corner: Pos2, x: f32, y: f32| corner + Vec2::new(x, y) * radius;
+        let centres = [
+            inset(rect.right_top(), -1.0, 1.0),
+            inset(rect.right_bottom(), -1.0, -1.0),
+            inset(rect.left_bottom(), 1.0, -1.0),
+            inset(rect.left_top(), 1.0, 1.0),
+        ];
+        let mut points: Vec<Pos2> = centres
+            .iter()
+            .enumerate()
+            .flat_map(|(quarter, &centre)| {
+                (0..=6).map(move |step| {
+                    let angle = (quarter as f32 - 1.0 + step as f32 / 6.0) * std::f32::consts::FRAC_PI_2;
+                    centre + Vec2::new(angle.cos(), angle.sin()) * radius
+                })
+            })
+            .collect();
+        points.extend(points.first().copied());
+        points
+    };
+    Painted2::dashed_line_many(&points, stroke, 3.0 * step, 2.0 * step, out);
 }
 
 /// The shapes of epaint for a shape that is not a text or an icon, as the SVG draws it (`diagram::svg`).
@@ -313,7 +338,7 @@ fn geometry(shape: &Shape, theme: Theme, step: f32) -> Vec<Painted2> {
             if paint.dashed {
                 let mut out =
                     vec![Painted2::Rect(RectShape::new(rect, CornerRadius::from(length(*radius, step)), fill, Stroke::NONE, StrokeKind::Middle))];
-                dashed_outline(rect, stroke, step, &mut out);
+                dashed_outline(rect, length(*radius, step), stroke, step, &mut out);
                 return out;
             }
             vec![Painted2::Rect(RectShape::new(rect, CornerRadius::from(length(*radius, step)), fill, stroke, StrokeKind::Middle))]
@@ -372,11 +397,11 @@ fn wire(points: &[(i64, i64)], style: &WireStyle, theme: Theme, step: f32) -> Ve
     let (dashes, gaps) = dash_lengths(style.pattern.dashes(), unit);
     match (style.pattern, dashes.as_slice(), gaps.as_slice()) {
         (Pattern::Dotted, &[dash], &[gap]) => Painted2::dashed_line_many(&path, stroke, dash, gap, &mut out),
-        (Pattern::DashDot, _, _) => Painted2::dashed_line_many_with_offset(&path, stroke, &dashes, &gaps, 0.0, &mut out),
+        (Pattern::DashDot | Pattern::Dashed, _, _) => Painted2::dashed_line_many_with_offset(&path, stroke, &dashes, &gaps, 0.0, &mut out),
         _ => out.push(Painted2::line(path.clone(), stroke)),
     }
     if let Some(core) = style.core {
-        out.push(Painted2::line(path.clone(), Stroke::new(length(style.width - 240, step), theme.color(core))));
+        out.push(Painted2::line(path.clone(), Stroke::new(length(style.core_width(), step), theme.color(core))));
     }
     if style.ticks > 0 {
         // A tick is a dash 1 along, one per dimension, every 8.
@@ -384,6 +409,12 @@ fn wire(points: &[(i64, i64)], style: &WireStyle, theme: Theme, step: f32) -> Ve
         // Across the whole width of the wire: a rung of its color in a sheath, a cut showing the ground otherwise.
         let tick = if style.core.is_some() { color } else { theme.color(style.ground) };
         Painted2::dashed_line_many_with_offset(&path, Stroke::new(length(style.width, step), tick), &dashes, &gaps, 0.0, &mut out);
+    }
+    if style.pattern == Pattern::Beads {
+        let radius = length(labcraft_diagram::BEAD, step) / 2.0;
+        for (x, y) in labcraft_diagram::beads(points) {
+            out.push(Painted2::circle_filled(point(x, y, step), radius, color));
+        }
     }
     if style.pattern == Pattern::Chevrons && labcraft_diagram::style::chevron_step() > 0 {
         let thin = Stroke::new(length(labcraft_diagram::CHEVRON_STROKE, step), theme.color(style.ground));
@@ -421,7 +452,7 @@ fn text(ctx: &egui::Context, (x, y): (i64, i64), size: u32, width: i64, runs: &[
     Some(Text { at: point(x, y, step) - Vec2::new(0.0, baseline), galley, detail, ground: None })
 }
 
-/// The size of a text of an icon, at most twice its grid: a larger text shows nothing more in its square, and a text
+/// The size of a text of an icon, at most twice the larger side of its grid: a larger text shows nothing more in it, and a text
 /// of size 100,000 would take the font rasteriser seconds, or make it panic.
 const MAX_ICON_TEXT: f64 = 2.0;
 /// A filled path of more points is filled as epaint fills, convex, rather than cut into triangles one ear at a time.
@@ -434,19 +465,22 @@ const ROUND_POINTS: usize = 64;
 /// segments) costs no more mesh than before.
 const MAX_DOTS: usize = 512;
 
-/// An icon tessellated at the step, from the corner of its square: its items in the numbers of its grid, each with its
+/// An icon tessellated at the step, from the corner of its area: its items in the numbers of its grid, each with its
 /// stroke (1.5 without a `width`), ends and joins rounded (spec 11.1) by a dot of the stroke at each point of a line or a path.
 fn icon_of(ctx: &egui::Context, tessellator: &mut Tessellator, area: Rect, icon: &IconDrawing, theme: Theme, step: f32) -> Icon {
     let mut mesh = Mesh::default();
     let mut texts = Vec::new();
-    let grid: f64 = icon.grid.parse().unwrap_or(32.0);
-    let side = area.width() * step;
-    if grid.is_nan() || grid <= 0.0 || side.is_nan() || side <= 0.0 {
+    // The whole grid scaled to fit the area and centred in it, as the SVG draws its `viewBox` (spec 11.1, notation 3.2):
+    // the drawing rounded the area down to a hundredth, which the grid may not fill exactly.
+    let (across, down) = (icon.grid.0 as f32, icon.grid.1 as f32);
+    let (wide, high) = (area.width() * step, area.height() * step);
+    let k = (wide / across).min(high / down);
+    if !k.is_finite() || k <= 0.0 {
         return Icon { area, mesh: Arc::new(mesh), texts };
     }
-    let k = side / grid as f32;
+    let offset = Vec2::new(wide - across * k, high - down * k) / 2.0;
     let mut dots = 0;
-    let at = |(x, y): (f64, f64)| Pos2::new(x as f32 * k, y as f32 * k);
+    let at = |(x, y): (f64, f64)| Pos2::new(x as f32 * k, y as f32 * k) + offset;
     for item in &icon.items {
         let color = theme.color(item.token);
         let stroke = Stroke::new(item.width as f32 / 100.0 * k, color);
@@ -493,7 +527,9 @@ fn icon_of(ctx: &egui::Context, tessellator: &mut Tessellator, area: Rect, icon:
             }
             IconDrawn::Text { x, y, size } => {
                 let IconShape::Text { runs, .. } = &item.shape else { continue };
-                let points = (size.clamp(0.0, MAX_ICON_TEXT * grid) as f32) * k;
+                // At most twice the larger side of its grid.
+                let largest = f64::from(icon.grid.0.max(icon.grid.1));
+                let points = (size.clamp(0.0, MAX_ICON_TEXT * largest) as f32) * k;
                 if points.is_nan() || points <= 0.0 {
                     continue;
                 }

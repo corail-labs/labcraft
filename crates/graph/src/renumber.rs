@@ -237,6 +237,12 @@ impl Ids {
         match rhs {
             Rhs::Call(call) => self.call(call),
             Rhs::Match(branching) | Rhs::Handle(branching) => self.branching(branching),
+            Rhs::Events(events) => {
+                self.next(&mut events.id);
+                for arm in &mut events.arms {
+                    self.arm(arm);
+                }
+            }
             Rhs::For(structure) => {
                 let For { id, clauses, body, .. } = &mut **structure;
                 self.next(id);
@@ -306,10 +312,14 @@ impl Ids {
                 self.next(id);
                 self.binding(binding);
             }
-            Pattern::Category { id, path, binding, .. } => {
+            Pattern::Category { id, path, binding, .. } | Pattern::Source { id, source: path, binding } => {
                 self.next(id);
                 self.path(path);
                 self.binding(binding);
+            }
+            Pattern::Timeout { id, duration } => {
+                self.next(id);
+                self.operand(duration);
             }
         }
     }

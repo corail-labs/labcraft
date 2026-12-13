@@ -19,6 +19,7 @@
 )]
 #![forbid(unsafe_code)]
 
+mod edit;
 pub mod list;
 mod paint;
 pub mod plot;
@@ -30,6 +31,7 @@ use labcraft_diagram::style;
 use labcraft_types::panel::{Role, Widget};
 use serde_json::Value;
 
+pub use edit::{Dragged, Grip};
 pub use widgets::{Look, display_list};
 
 /// The room around the elements of a panel (spec 11.5).
@@ -89,6 +91,18 @@ impl Hosted for Element {
 pub enum Intent {
     /// A control operated during a run: `run.set_element` (commands.md 6.4).
     Operate { element: String, act: Act },
+    /// The selection, outside a run: `view.select` with `elements` (commands.md 9.1).
+    Select(Vec<String>),
+    /// The elements dragged, or moved by the keys: `panel.move` (commands.md 9.9), the first one named landing on the grid.
+    Move { elements: Vec<String>, by: (i64, i64) },
+    /// A handle of an element dragged: `panel.resize`.
+    Resize { element: String, size: (i64, i64) },
+    /// A kind of the `Palette` dropped at `at`, on the grid: `panel.add`.
+    Drop { kind: String, control: bool, at: (i64, i64) },
+    /// A name typed in the field of the name of an element: `panel.rename`.
+    Rename { element: String, name: String },
+    /// What the host says to the user, as a command refused is said: a value typed that the panel refuses (ide.md 3).
+    Say(String),
 }
 
 /// What is written to a control.
@@ -105,6 +119,11 @@ pub enum Act {
 /// The size of a panel, in the units of the canvas: the box that holds (0, 0) and all its elements, with a margin of 16
 /// around it (spec 11.5); and where its (0, 0) is in that box.
 pub fn size(elements: &[Element]) -> (Vec2, Vec2) {
+    bounds(elements.iter())
+}
+
+/// [`size`] of elements that are not in one slice: some of them as a gesture of the editor moves them.
+fn bounds<'a>(elements: impl Iterator<Item = &'a Element>) -> (Vec2, Vec2) {
     let (mut least, mut most) = ((0_i64, 0_i64), (0_i64, 0_i64));
     for element in elements {
         let place = element.place;
@@ -126,6 +145,12 @@ pub struct Panel {
     held: Option<String>,
     /// The `dropdown` whose list is open.
     open: Option<Open>,
+    /// A gesture of the editor in progress: a drag, a handle, a rectangle, a run of keys.
+    gesture: Option<edit::Gesture>,
+    /// A move or a resize asked of the host, shown where it lands until the host has it.
+    asked: Option<edit::Asked>,
+    /// The field of the name of an element, open.
+    naming: Option<edit::Naming>,
 }
 
 /// The list of a `dropdown`, open: the variant lit in it, the first one shown, what the wheel scrolled short of a row, and
@@ -160,6 +185,9 @@ impl Panel {
     /// Shows the panel at the top-left corner of the room left in `ui`, at its size: nothing is scaled. With `operable`,
     /// during a run, its controls are operated; otherwise they show their values and take no gesture.
     pub fn show(&mut self, ui: &mut Ui, elements: &[Element], theme: Theme, operable: bool) -> Vec<Intent> {
+        // A run that starts takes the gestures of the editor with it.
+        self.gesture = None;
+        self.naming = None;
         let (size, zero) = size(elements);
         let (ground, _) = ui.allocate_exact_size(size, Sense::hover());
         let origin = ground.min + zero;
@@ -170,7 +198,7 @@ impl Panel {
         if let Some((name, typed)) = self.typed.take_if(|(name, _)| focus != Some(element_id(ui.scope_id(), name)))
             && let Some(element) = elements.iter().find(|element| element.name == name).filter(|_| operable)
         {
-            intents.extend(entered(element, &typed).map(|act| element.intent(act)));
+            intents.extend(entered(element, &typed));
         }
         // Interacted with in the order of their places, top to bottom then left to right, which is the order of Tab.
         let mut order: Vec<&Element> = elements.iter().collect();
@@ -222,6 +250,23 @@ impl Panel {
             self.list(ui, origin, element, (theme, texts), &mut intents);
         }
         intents
+    }
+
+    /// The element whose typed value is not entered yet and would be entered: what `Run` of a window counts as set (#613).
+    pub fn pending<'a>(&self, elements: &'a [Element]) -> Option<&'a str> {
+        let (name, typed) = self.typed.as_ref()?;
+        let element = elements.iter().find(|element| element.name == *name)?;
+        entered(element, typed).map(|_| element.name.as_str())
+    }
+
+    /// A value typed and not entered yet is entered now, as the focus leaving its field would (ide.md 3): for a caller that
+    /// is about to read the controls on a gesture of its own (`Run`), which the focus may not have left on this frame (#613).
+    pub fn enter_typed(&mut self, elements: &[Element]) -> Vec<Intent> {
+        if self.pending(elements).is_none() {
+            return Vec::new();
+        }
+        let Some((name, typed)) = self.typed.take() else { return Vec::new() };
+        elements.iter().find(|element| element.name == name).and_then(|element| entered(element, &typed)).into_iter().collect()
     }
 
     fn is_open(&self, element: &Element) -> bool {
@@ -291,6 +336,12 @@ impl Panel {
     /// The gestures on a control that has the focus or the pointer.
     fn operate(&mut self, ui: &Ui, response: &egui::Response, (rect, element, elements): (Rect, &Element, &[Element]), intents: &mut Vec<Intent>) {
         if response.clicked() || response.is_pointer_button_down_on() {
+            // A value typed elsewhere is entered before this click acts, so that a program that ends on it reads it (#613).
+            if let Some((name, typed)) = self.typed.take_if(|(name, _)| *name != element.name)
+                && let Some(other) = elements.iter().find(|other| other.name == name)
+            {
+                intents.extend(entered(other, &typed));
+            }
             response.request_focus();
         }
         match element.widget() {
@@ -404,7 +455,7 @@ impl Panel {
             let arrows = Rect::from_min_max(egui::pos2(field.max.x - widgets::ARROWS - 2.0, field.min.y), field.max);
             if let Some(pointer) = response.interact_pointer_pos().filter(|pointer| arrows.contains(*pointer)) {
                 let up = pointer.y < field.center().y;
-                if let Some(moved) = element.value.as_ref().and_then(|value| value::step(value, up)) {
+                if let Some(moved) = value::step_shown(element, up) {
                     intents.push(element.intent(Act::Set(moved)));
                 }
             }
@@ -443,12 +494,12 @@ impl Panel {
                 }
                 Event::Key { key: Key::Enter, pressed: true, .. } if typing => {
                     if let Some((_, typed)) = self.typed.take() {
-                        intents.extend(entered(element, &typed).map(|act| element.intent(act)));
+                        intents.extend(entered(element, &typed));
                     }
                 }
                 Event::Key { key: Key::Escape, pressed: true, .. } if typing => self.typed = None,
                 Event::Key { key: key @ (Key::ArrowUp | Key::ArrowDown), pressed: true, .. } if numeric && !typing => {
-                    if let Some(moved) = element.value.as_ref().and_then(|value| value::step(value, key == Key::ArrowUp)) {
+                    if let Some(moved) = value::step_shown(element, key == Key::ArrowUp) {
                         intents.push(element.intent(Act::Set(moved)));
                     }
                 }
@@ -463,13 +514,20 @@ fn place_size(element: &Element) -> Vec2 {
     vec2(element.place.size.width as f32, element.place.size.height as f32)
 }
 
-/// What a value typed into a control sends: a number or a literal for a `numeric`, the text for a `text_box`; nothing for a
-/// `numeric` left empty, which is no value and cancels, as Escape does.
-fn entered(element: &Element, typed: &str) -> Option<Act> {
+/// What a value typed into a control asks for: for a `numeric`, a number or a literal ([`value::typed_value`]), or what is
+/// said of a unit that it refuses; for a `text_box`, the text; nothing for a `numeric` left empty, which is no value and
+/// cancels, as Escape does.
+fn entered(element: &Element, typed: &str) -> Option<Intent> {
     if element.widget() != Some(Widget::Numeric) {
-        return Some(Act::Set(Value::String(typed.to_owned())));
+        return Some(element.intent(Act::Set(Value::String(typed.to_owned()))));
     }
-    (!typed.trim().is_empty()).then(|| Act::Set(value::typed_number(typed)))
+    if typed.trim().is_empty() {
+        return None;
+    }
+    Some(match value::typed_value(element, typed) {
+        Ok(value) => element.intent(Act::Set(value)),
+        Err(said) => Intent::Say(format!("{}: {said}", element.label())),
+    })
 }
 
 /// The node of an element in the AccessKit tree: the role of its kind, the name of its label, and its value; a `dropdown`
@@ -507,6 +565,29 @@ fn egui_role(role: Role) -> egui::accesskit::Role {
         Role::Label => Ak::Label,
         Role::Status => Ak::Status,
         Role::Figure => Ak::Figure,
+    }
+}
+
+/// Draws an element at rest with its top-left corner at `corner`, out of a panel: a kind of the `Palette` of the view
+/// `Panel` (ide.md 4).
+pub fn draw(painter: &egui::Painter, corner: egui::Pos2, element: &Element, theme: Theme) {
+    paint::paint(painter, corner, &display_list(element, Look::default()), (theme, paint::has_fonts(painter)));
+}
+
+/// An element of `kind` at `size`, at (0, 0) and with no value: the ghost of a drop, a kind drawn in the `Palette`.
+pub fn sample(kind: &str, control: bool, size: labcraft_types::panel::Size) -> Element {
+    Element {
+        name: kind.to_owned(),
+        kind: kind.to_owned(),
+        control,
+        arguments: Vec::new(),
+        place: labcraft_types::panel::Rect { x: 0, y: 0, size },
+        value: None,
+        text: None,
+        unit: None,
+        variants: std::sync::Arc::from([]),
+        kinds: std::sync::Arc::from([]),
+        fixed: true,
     }
 }
 

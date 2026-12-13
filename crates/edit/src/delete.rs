@@ -4,7 +4,7 @@
 
 use std::collections::HashSet;
 
-use labcraft_graph::{Arg, Function, LayoutKind, OrderRef, Statement};
+use labcraft_graph::{Arg, Function, LayoutKind, OrderRef, Pattern, Rhs, Statement, StatementKind};
 use labcraft_types::Name;
 
 use crate::model::Edit;
@@ -13,11 +13,22 @@ use crate::refs::{NodeName, node};
 use crate::scope::{self, Bound, Loc, Value};
 use crate::{Callable, EditError, Judge, Lookup};
 
-/// A place that reads a value: a slot, or the `after:` of a call.
+/// A place that reads a value: a slot, the `after:` of a call, or the arm of an `events` at this place among its arms,
+/// whose source names it (spec 6.5).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Reader {
     Slot(Loc, Slot),
     After(Loc),
+    Source(Loc, usize),
+}
+
+impl Reader {
+    /// The statement that reads.
+    pub(crate) fn loc(&self) -> &Loc {
+        match self {
+            Reader::Slot(loc, _) | Reader::After(loc) | Reader::Source(loc, _) => loc,
+        }
+    }
 }
 
 /// The places that read a value, outside the statements of `skip`.
@@ -36,8 +47,56 @@ pub(crate) fn readers(function: &Function, value: &Value, skip: &[Loc]) -> Vec<R
         if scope::sees(function, value, &loc.body) && after_reads(statement, value.name, false) {
             found.push(Reader::After(loc.clone()));
         }
+        // The source of an arm is read in the frame of its `events`, which no operand holds.
+        if scope::sees(function, value, &loc.body) {
+            for (arm, _) in sources(statement).into_iter().filter(|(_, source)| *source == value.name) {
+                found.push(Reader::Source(loc.clone(), arm));
+            }
+        }
     }
     found
+}
+
+/// The arms of an `events` whose source names a value, by their place among the arms, with that name: one segment, as
+/// `rename_sources` renames it. A source is read in the frame of the structure (spec 6.5).
+pub(crate) fn sources(statement: &Statement) -> Vec<(usize, Name)> {
+    let StatementKind::Binding { value: Rhs::Events(events), .. } = &statement.kind else { return Vec::new() };
+    events
+        .arms
+        .iter()
+        .enumerate()
+        .filter_map(|(arm, found)| match &found.pattern {
+            Pattern::Source { source, .. } if source.rest.is_empty() => Some((arm, source.first)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Refuses to take `name` out of the arms whose source it is (decision of the owner, 2026-12-09, #665): a source has no
+/// hole (spec 14.5), and the arm, with its nodes, is not deleted with it.
+pub(crate) fn refuse_sources(edit: &Edit, name: Name, readers: &[Reader], parameter: &'static str) -> Result<(), EditError> {
+    let Some((loc, arm)) = readers.iter().find_map(|reader| match reader {
+        Reader::Source(loc, arm) => Some((loc, *arm)),
+        Reader::Slot(..) | Reader::After(_) => None,
+    }) else {
+        return Ok(());
+    };
+    let function = edit.body_function()?;
+    let arm_text = match scope::statement(function, loc).map(|statement| &statement.kind) {
+        Some(StatementKind::Binding { value, .. }) => {
+            crate::frame::arm_names(edit, value.arms()).get(arm).map(|text| crate::cut(text)).unwrap_or_default()
+        }
+        _ => String::new(),
+    };
+    let structure = crate::layout::designation(edit, function, loc)
+        .map_or_else(|| "an `events`".to_owned(), |found| format!("`{}`", crate::cut(&crate::layout::shown(edit, found))));
+    Err(EditError::invalid(
+        parameter,
+        format!(
+            "`{}` is the source of the arm `{arm_text}` of {structure}: change that source (`structure.set_patterns`) or remove the arm (`structure.remove_part`) first",
+            crate::cut(edit.text(name))
+        ),
+    ))
 }
 
 /// The calls whose `after:` names a label.
@@ -84,6 +143,8 @@ pub(crate) fn callee(edit: &Edit, judge: &dyn Judge, statement: &Statement) -> O
 }
 
 /// Takes `name` (a value, or a label) out of each reader: a hole in its place, then the place left out where it can be.
+/// The source of an arm stays as the text writes it: a command that deletes the value refuses first ([`refuse_sources`]),
+/// and a fragment keeps the name for where it is pasted.
 pub(crate) fn take_out(edit: &mut Edit, judge: &dyn Judge, name: Name, label: bool, readers: &[Reader]) -> Result<(), EditError> {
     let mut leave_out: Vec<(Loc, usize)> = Vec::new();
     for reader in readers {
@@ -105,6 +166,7 @@ pub(crate) fn take_out(edit: &mut Edit, judge: &dyn Judge, name: Name, label: bo
                     out_of_after(args, name, label);
                 }
             }
+            Reader::Source(..) => {}
         }
     }
     leave_out_holes(edit, judge, leave_out)
@@ -162,16 +224,13 @@ pub(crate) fn nodes(edit: &mut Edit, judge: &dyn Judge, nodes: &[String]) -> Res
     for value in &gone_values {
         let now = edit.body_function()?.clone();
         let found = readers(&now, value, &outer);
+        refuse_sources(edit, value.name, &found, "nodes")?;
         take_out(edit, judge, value.name, false, &found)?;
     }
     for label in &gone_labels {
         let now = edit.body_function()?.clone();
-        let found: Vec<Reader> = label_readers(&now, *label)
-            .into_iter()
-            .filter(|reader| match reader {
-                Reader::After(loc) | Reader::Slot(loc, _) => !outer.iter().any(|gone| inside(loc, gone)),
-            })
-            .collect();
+        let found: Vec<Reader> =
+            label_readers(&now, *label).into_iter().filter(|reader| !outer.iter().any(|gone| inside(reader.loc(), gone))).collect();
         take_out(edit, judge, *label, true, &found)?;
     }
 

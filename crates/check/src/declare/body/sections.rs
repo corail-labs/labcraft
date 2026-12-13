@@ -11,7 +11,7 @@ use std::rc::Rc;
 use labcraft_format::coordinate_value;
 use labcraft_graph::{
     Arg, Body, CONTAINER_WORDS, Call, Clause, ClauseKind, Function, Id, Layout, LayoutItem, LayoutKind, NodeRef, Numeral, NumeralKind, Operand,
-    OrderRef, Panel, PanelDirection, Rhs, Signature, Statement, StatementKind, Target as Line, Terminal as Entry, TerminalRef,
+    OrderRef, Panel, PanelDirection, Pattern, Rhs, Signature, Statement, StatementKind, Target as Line, Terminal as Entry, TerminalRef,
 };
 use labcraft_types::{Code, Diagnostic, Fix, Interner, Name, Related, Report, cut_text, panel};
 
@@ -24,7 +24,7 @@ use crate::resolved::{Meaning, Resolved, Terminal};
 mod arguments;
 mod icon;
 
-pub use icon::{ICON_STROKE, ICON_WIDTHS, MAX_ICON_SHAPES, PathSegment, icon_refused, icon_width, path_segments};
+pub use icon::{ICON_GRIDS, ICON_STROKE, ICON_WIDTHS, MAX_ICON_SHAPES, PathSegment, icon_box, icon_grid, icon_refused, icon_width, path_segments};
 #[cfg(test)]
 mod tests;
 
@@ -114,9 +114,23 @@ pub(super) fn judge_sections<'a>(
     if let Some(terminals) = &file.terminals {
         let inputs: Vec<Name> = signature.params.iter().map(|param| param.name).collect();
         let outputs: Vec<Name> = signature.outputs.iter().map(|output| output.name).collect();
-        let (_, problems) = labcraft_format::block::read(terminals, &inputs, &outputs, sections.names());
+        let (section, problems) = labcraft_format::block::read(terminals, &inputs, &outputs, sections.names());
         for (code, message, id) in problems {
             sections.say(code, message, id, Vec::new());
+        }
+        // Spec 11.2 / #254: a variadic parameter on the top or bottom side is a warning and goes back to the left.
+        let variadic: HashSet<Name> = signature.params.iter().filter(|param| param.variadic).map(|param| param.name).collect();
+        for line in &section.lines {
+            if line.side.horizontal() && !line.terminal.output && variadic.contains(&line.terminal.name) {
+                let shown = sections.text(line.terminal.name);
+                let side = line.side.word();
+                sections.say(
+                    Code::Lc5014,
+                    format!("the variadic parameter `{shown}` cannot go on the `{side}` side, so it goes back to the left (11.2)"),
+                    line.id,
+                    Vec::new(),
+                );
+            }
         }
         // A side that grows is judged at every size that the block takes, once every body is resolved (`outlines`).
     }
@@ -1154,12 +1168,30 @@ impl<'a> Builder<'_, '_, 'a> {
                     self.read(&field.value, node, Input::Named(field.name), frame);
                 }
             }
-            Rhs::Match(branching) | Rhs::Handle(branching) => {
+            Rhs::Match(_) | Rhs::Handle(_) | Rhs::Events(_) => {
                 self.structures.insert(statement.id);
-                // The selector is its input without a name, at place 0 (commands.md 9.2).
-                self.number(node, None, 0);
-                self.read(&branching.selector, node, Input::Place(0), frame);
-                for arm in &branching.arms {
+                match value {
+                    // The selector is its input without a name, at place 0 (commands.md 9.2).
+                    Rhs::Match(branching) | Rhs::Handle(branching) => {
+                        self.number(node, None, 0);
+                        self.read(&branching.selector, node, Input::Place(0), frame);
+                    }
+                    // A notifier by its name, and the duration of the `timeout`, which the text cannot leave out, as `until` (6.5).
+                    _ => {
+                        for arm in value.arms() {
+                            match &arm.pattern {
+                                Pattern::Source { source, .. } => {
+                                    if let Meaning::Value(defined) = self.resolved.of(source.id) {
+                                        self.wire(Start::Value(defined), defined, node, Input::Named(source.first), frame);
+                                    }
+                                }
+                                Pattern::Timeout { duration, .. } => self.read(duration, node, Input::Unnamed, frame),
+                                _ => {}
+                            }
+                        }
+                    }
+                }
+                for arm in value.arms() {
                     let inner = self.new_frame(frame, statement.id);
                     for pattern in arm.patterns() {
                         for binding in pattern.bindings() {

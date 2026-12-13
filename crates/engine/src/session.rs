@@ -401,12 +401,14 @@ impl Session {
         if let Some(reason) = self.not_enabled(command) {
             return Err(CommandError::new("command.not_enabled", format!("`{id}` is not enabled: {reason}")));
         }
-        // The settings of AI and of the agents are the user's, whatever the policy of the agent (ide.md 8).
+        // The settings of AI and of the agents, and those of the checks for a newer version, are the user's, whatever
+        // the policy of the agent (ide.md 2 and 8).
         if author.is_agent()
             && matches!(id, "settings.get" | "settings.set")
-            && let Some(key) = params.get("key").and_then(Value::as_str).filter(|key| crate::settings::of_ai(key))
+            && let Some(key) = params.get("key").and_then(Value::as_str).filter(|key| crate::settings::refused_to_agents(key))
         {
-            return Err(CommandError::new("agent.not_allowed", format!("`{key}` is a setting of AI: only the user reads and sets it")));
+            let what = if crate::settings::of_ai(key) { "a setting of AI" } else { "a setting of this computer" };
+            return Err(CommandError::new("agent.not_allowed", format!("`{key}` is {what}: only the user reads and sets it")));
         }
         let params = params::judge(command, params)?;
         guarded(id, || self.dispatch(author, command, &params, waiter)).unwrap_or_else(|internal| {
@@ -462,6 +464,7 @@ impl Session {
             "text.discard" => crate::text::discard(self, params),
             "project.describe" => project::describe(self),
             "functions.list" => functions::list(self, params),
+            "functions.block" => crate::view::function_block(self, params),
             "simulation.describe" => simulations::describe(self, params),
             "diagram.svg" => crate::drawings::svg_command(self, params),
             "view.open" => crate::view::open(self, params),
@@ -482,6 +485,8 @@ impl Session {
             "view.select" => crate::view::window::select(self, params),
             "view.detach" => crate::view::window::detach(self, params),
             "view.dock" => crate::view::window::dock(self, params),
+            "view.operator_window" => crate::view::window::operator_window(self, params),
+            "view.close_operator_window" => Ok(crate::view::window::close_operator_window(self)),
             "view.get_state" => Ok(crate::view::window::get_state(self)),
             #[cfg(not(target_arch = "wasm32"))]
             "run.start" => self.runs.start(self, author, params, self.keeps_texts, waiter),

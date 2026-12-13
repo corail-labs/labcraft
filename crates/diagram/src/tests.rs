@@ -3,6 +3,7 @@
 //! `n` cells are `n × 1233 × 1200 / 2048` hundredths, rounded to the nearest (7.22 units for one).
 
 mod panel;
+mod preview;
 mod reframing;
 
 use std::borrow::Cow;
@@ -424,7 +425,7 @@ fn neighbouring_pills_step_outward() {
     // end 8 left of the half terminal of 6: -11; it starts at -37.06. The second, 8 lower, under 14, ends 8 left of that,
     // -45.06, and starts at -71.12. The third is 8 below the second, whose right end is 8 left of its own start: it keeps
     // its place.
-    assert_eq!(sized.reaches, [Some(3706), Some(7112), Some(3706)]);
+    assert_eq!(sized.reaches, [Some((3706, 0)), Some((7112, 0)), Some((3706, 0))]);
     assert_eq!(sized.left, 7112);
     let leads: Vec<&Vec<(i64, i64)>> = sized
         .shapes
@@ -490,7 +491,7 @@ fn a_primitive_is_a_d() {
     assert_eq!(select.inputs, [(0, 800), (0, 1600), (0, 2400)]);
     // `1.0` at 16, 3 cells at 10 and 4 on each side, 26.06, its right end 8 left of the half terminal: from -37.06. `0.0`,
     // 8 lower, steps past it: its right end 8 left of -37.06, from -71.12.
-    assert_eq!(select.reaches, [None, Some(3706), Some(7112)]);
+    assert_eq!(select.reaches, [None, Some((3706, 0)), Some((7112, 0))]);
     // 16 high, one tip at (16, 8), a corner of 90° rounded by 2: its arc 2 / sin 45° - 2 = 0.83 inside the box.
     let neg = sizer.size(node("w"), None, None);
     assert_eq!((neg.width, neg.height), (1600, 1600));
@@ -1089,19 +1090,271 @@ fn a_match_is_a_frame_with_its_arms() {
     assert!(svg.contains("<g data-arm=\"1\">") && svg.contains("<g data-arm=\"other\">"));
 }
 
-/// The grid of an icon is a number of the SVG like the others, in its shortest form; a grid not written `32` (`3_2`),
-/// which `check` refuses (`LC5008`), gives way to the label (11.1).
+/// An `events` is drawn as a `match` without a selector (decision of the owner, 2026-12-08): a frame headed `events`, a box per
+/// arm titled by its source as the text writes it; a notifier enters it by its name and the duration of its `timeout` as
+/// `timeout`, an element by no wire (spec 6.5).
 #[test]
-fn the_grid_of_an_icon_is_written_in_its_shortest_form() {
+fn an_events_is_a_frame_with_an_arm_per_source() {
+    let main = "labcraft 1\n\nfn main(quit: notifier<bool>) -> (y: f64) {\n    y = events {\n        level(v) => yield v\n        quit => yield 0.0\n        timeout 1 s => yield 1.0\n    }\n}\n\npanel {\n    control level: numeric(default: 0.0)\n}\n";
+    let drawing = drawing_of(main);
+    let group = drawing.groups.iter().find(|group| group.node == "y").unwrap();
+    let header = group.shapes.iter().find_map(|shape| match shape {
+        Shape::Text { runs, .. } => Some(runs.iter().map(|run| run.text.as_str()).collect::<String>()),
+        _ => None,
+    });
+    assert_eq!(header.as_deref(), Some("events"));
+    let arms: Vec<&str> = drawing.groups.iter().filter_map(|group| group.arm.as_deref()).collect();
+    assert_eq!(arms, ["level(v)", "quit", "timeout 1 s"]);
+    let (checked, names) = checked(&[("main.lcf", main)]);
+    let graph = graph(&checked, &names, "main.lcf");
+    let inputs: Vec<&str> = graph.nodes[0].inputs.iter().map(|input| input.name.as_str()).collect();
+    assert_eq!(inputs, ["quit", "timeout"]);
+}
+
+/// Three sources of an `events` (notation 5.3): an element, two notifiers written after it, `b` before `a`, and a
+/// `timeout` between them; the arm of the element reads `k` from outside, and the arm of `b` sends to `a`.
+const EVENTS: &str = "labcraft 1\n\nuse notifier\n\nfn main(a: notifier<bool>, b: notifier<bool>, k: f64) -> (y: f64, err: error) {\n    y, err = events {\n        level(v) => yield (k, none)\n        b(x) => {\n            e = notifier.send(a, x)\n            yield (1.0, e)\n        }\n        timeout 1 s => yield (0.0, none)\n        a => yield (2.0, none)\n    }\n}\n\npanel {\n    control level: numeric(default: 0.0)\n}\n";
+
+/// The wire of the notifier of an arm is named `y.source.a` for the commands, and `y.a` for an entry of `layout`; no wire is
+/// drawn to it, and no node goes into it (commands.md 9.2, spec 11; decisions of the owner, 2026-12-09, #666).
+#[test]
+fn the_notifier_of_an_arm_is_named_by_its_source() {
+    let drawing = drawing_of(EVENTS);
+    let wires: Vec<&crate::WireOf> = drawing.groups.iter().filter_map(|group| group.wire.as_ref()).collect();
+    for value in ["a", "b"] {
+        let source = format!("{value} -> y.source.{value}");
+        let named = labcraft_types::WireName::new(source.as_str());
+        let wire = wires.iter().find(|wire| wire.named.contains(&named)).unwrap_or_else(|| panic!("{source}"));
+        let rank = wire.entries.iter().position(|entry| entry.as_deref() == Some(format!("{value} -> y.{value}").as_str()));
+        let rank = rank.unwrap_or_else(|| panic!("{:?}", wire.entries));
+        assert_eq!(wire.arm_sources.get(rank), Some(&Some(source.clone())), "{value}");
+        assert!(!drawing.ports.iter().any(|port| port.name == source), "{source}");
+    }
+    // `k` enters by its notch: no source.
+    assert!(wires.iter().filter(|wire| wire.value == "k").all(|wire| wire.arm_sources.iter().all(Option::is_none)));
+}
+
+/// A `yield` is named with its arm when its name alone names another wire too: the same value yielded by two arms to one
+/// output (`z -> w`), or the value that the selector reads (`x -> m.0`, also `x -> m`); else alone (`z -> k`) (commands.md 9.2,
+/// #666).
+#[test]
+fn a_yield_is_named_with_its_arm_when_its_name_alone_names_another_wire() {
+    let main = "labcraft 1\n\nfn main(x: i64, z: i64) -> (m: i64, k: i64, w: i64) {\n    m = match x {\n        1 => yield x\n        _ => yield 0\n    }\n    k = match x {\n        1 => yield z\n        _ => yield 0\n    }\n    w = match x {\n        1 => yield z\n        _ => yield z\n    }\n}\n";
+    let drawing = drawing_of(main);
+    let named: Vec<labcraft_types::WireName> =
+        drawing.groups.iter().filter_map(|group| group.wire.as_ref()).flat_map(|wire| wire.named.clone()).collect();
+    let alone = labcraft_types::WireName::new;
+    let in_arm = labcraft_types::WireName::in_arm;
+    for wire in [alone("x -> m.0"), in_arm("x -> m", "1"), alone("x -> k.0"), alone("z -> k"), in_arm("z -> w", "1"), in_arm("z -> w", "_")] {
+        assert!(named.contains(&wire), "{wire} in {named:?}");
+    }
+    for wire in [alone("x -> m"), in_arm("z -> k", "1"), alone("z -> w")] {
+        assert!(!named.contains(&wire), "{wire} in {named:?}");
+    }
+}
+
+/// The mark of an `events` is an hourglass, two triangles point to point (notation 5.3), and its edge that of a choice.
+#[test]
+fn the_mark_of_an_events_is_an_hourglass() {
+    let drawing = drawing_of(EVENTS);
+    let group = drawing.groups.iter().find(|group| group.node == "y").unwrap();
+    let marks: Vec<&Vec<(i64, i64)>> = group
+        .shapes
+        .iter()
+        .filter_map(|shape| match shape {
+            // In lines of 1.5, unfilled: not a terminal.
+            Shape::Poly { points, closed: true, paint } if points.len() == 4 && paint.fill.is_none() && paint.width == 150 => Some(points),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(marks.len(), 1);
+    // Its two bases, the top then the bottom, and the two lines that cross between them.
+    let points = marks[0];
+    assert!(points[0].1 == points[1].1 && points[2].1 == points[3].1 && points[0].1 < points[2].1);
+    assert!(points[0].0 == points[2].0 && points[1].0 == points[3].0);
+}
+
+/// The terminals of an `events` (notation 5.3): its notifiers in the order of the arms, the first in the middle of its
+/// header and the next a place (24) below, its `timeout` a place below them with its constant on a pill; `k`, which an
+/// arm reads, at its notch in that arm, which starts below them; `a`, waited on by one arm and read by another, by its
+/// terminal alone: one wire outside.
+#[test]
+fn the_terminals_of_an_events_stand_a_place_apart_from_its_header() {
+    let drawing = drawing_of(EVENTS);
+    let structure = drawing.placed.iter().position(|placed| !placed.holds.is_empty()).unwrap();
+    let top = drawing.placed[structure].y;
+    let at = |name: &str| {
+        let hints: Vec<i64> = drawing
+            .hints
+            .iter()
+            .filter(|hint| hint.placed == Some(structure) && hint.text.starts_with(&format!("{name}: ")))
+            .map(|hint| hint.y + hint.height / 2 - top)
+            .collect();
+        assert_eq!(hints.len(), 1, "{name}");
+        hints[0]
+    };
+    assert_eq!((at("b"), at("a"), at("timeout")), (1200, 3600, 6000));
+    let k = at("k");
+    assert!(k >= 6000 + 2400, "{k}");
+    let group = drawing.groups.iter().find(|group| group.node == "y").unwrap();
+    assert!(
+        group
+            .shapes
+            .iter()
+            .any(|shape| matches!(shape, Shape::Text { runs, .. } if runs.iter().map(|run| run.text.as_str()).collect::<String>() == "1 s"))
+    );
+    let (checked, names) = checked(&[("main.lcf", EVENTS)]);
+    let graph = graph(&checked, &names, "main.lcf");
+    let inputs: Vec<&str> = graph.nodes[0].inputs.iter().map(|input| input.name.as_str()).collect();
+    assert_eq!(inputs, ["b", "a", "timeout", "k"]);
+    // Outside: `a`, `b` and `k` to the structure, and its two outputs; no second wire for `a`.
+    let outer: Vec<&str> = graph.bodies[0].wires.iter().map(|wire| wire.name.as_str()).collect();
+    assert_eq!(outer.iter().filter(|&&name| name == "a").count(), 1, "{outer:?}");
+}
+
+/// Five notifiers and a `timeout`: their terminals from 12 to 132 under the top of the frame, a place apart; the arms
+/// start a place below the last, so that the notch of `k`, in the second arm, stands below them, unfolded and in tabs,
+/// and the frame holds them all (notation 5.3).
+#[test]
+fn the_arms_of_an_events_start_below_its_terminals() {
+    let main = "labcraft 1\n\nfn main(a: notifier<bool>, b: notifier<bool>, c: notifier<bool>, d: notifier<bool>, f: notifier<bool>, k: f64) -> (y: f64) {\n    y = events {\n        a => yield 0.0\n        b => yield k\n        c => yield 0.0\n        d => yield 0.0\n        f => yield 0.0\n        timeout 1 s => yield 0.0\n    }\n}\n";
+    let (checked, names) = checked(&[("main.lcf", main)]);
+    for tabs in [false, true] {
+        let Drawn::Drawing(drawing) =
+            draw(&checked, index_of(&checked, "main.lcf"), &names, &ViewState { tabs, ..ViewState::default() }, &DiagramLimits::default())
+        else {
+            panic!()
+        };
+        let structure = drawing.placed.iter().position(|placed| !placed.holds.is_empty()).unwrap();
+        let frame = &drawing.placed[structure];
+        let at = |name: &str| {
+            drawing
+                .hints
+                .iter()
+                .find(|hint| hint.placed == Some(structure) && hint.text.starts_with(&format!("{name}: ")))
+                .map(|hint| hint.y + hint.height / 2 - frame.y)
+                .unwrap()
+        };
+        let terminals: Vec<i64> = ["a", "b", "c", "d", "f", "timeout"].map(at).to_vec();
+        assert_eq!(terminals, [1200, 3600, 6000, 8400, 10800, 13200], "tabs: {tabs}");
+        assert!(at("k") > 13200 + 2400, "tabs: {tabs}, k at {}", at("k"));
+        assert!(frame.height > 13200 + 2400, "tabs: {tabs}");
+    }
+}
+
+/// A terminal on the header that reads a field carries the field, not the value: an arm that reads the value has a
+/// wire of its own, which crosses the frame at its notch (notation 5, 5.3), for an `events` as for a `match`.
+#[test]
+fn a_terminal_that_reads_a_field_is_not_the_notch_of_its_value() {
+    let settings = "labcraft 1\n\ntype Settings = struct {\n    period: duration,\n    limit: f64,\n    mode: i32,\n}\n";
+    for main in [
+        "labcraft 1\n\nfn main(cfg: Settings) -> (y: f64) {\n    y = events {\n        timeout cfg.period => yield cfg.limit\n    }\n}\n",
+        "labcraft 1\n\nfn main(cfg: Settings) -> (y: f64) {\n    y = match cfg.mode {\n        1 => yield cfg.limit\n        _ => yield 0.0\n    }\n}\n",
+    ] {
+        let (checked, names) = checked(&[("main.lcf", main), ("Settings.lct", settings)]);
+        assert!(checked.report.diagnostics().is_empty(), "{:?}", checked.report.diagnostics());
+        let graph = graph(&checked, &names, "main.lcf");
+        let inputs: Vec<&str> = graph.nodes[0].inputs.iter().map(|input| input.name.as_str()).collect();
+        assert_eq!(inputs.len(), 2, "{main}: {inputs:?}");
+        assert_eq!(inputs[1], "cfg", "{main}");
+    }
+}
+
+/// An `events` without a notifier or a `timeout` has no terminal on its header: an outer value that an arm reads enters
+/// at its notch, not where the selector of a `match` stands (notation 5.3).
+#[test]
+fn an_events_has_no_selector() {
+    let main = "labcraft 1\n\nfn main(k: f64) -> (y: f64) {\n    y = events {\n        level(v) => yield v\n        stop => yield k\n    }\n}\n\npanel {\n    control level: numeric(default: 0.0)\n    control stop: button\n}\n";
+    let drawing = drawing_of(main);
+    let structure = drawing.placed.iter().position(|placed| !placed.holds.is_empty()).unwrap();
+    let hint = drawing.hints.iter().find(|hint| hint.placed == Some(structure) && hint.text.starts_with("k: ")).unwrap();
+    assert!(hint.y + hint.height / 2 - drawing.placed[structure].y > 2400);
+}
+
+/// The title of an arm that waits on a notifier is in the colour of channels, unfolded and in tabs, its tab shown or not;
+/// the others keep theirs (notation 5.3).
+#[test]
+fn the_title_of_an_arm_on_a_notifier_is_in_the_colour_of_channels() {
+    let ink = |shapes: &[Shape], text: &str| {
+        shapes.iter().find_map(|shape| match shape {
+            Shape::Text { runs, .. } if runs.iter().map(|run| run.text.as_str()).collect::<String>() == text => runs.first().map(|run| run.token),
+            _ => None,
+        })
+    };
+    let unfolded = drawing_of(EVENTS);
+    let title = |arm: &str| unfolded.groups.iter().filter(|group| group.arm.as_deref() == Some(arm)).find_map(|group| ink(&group.shapes, arm));
+    assert_eq!(title("b(x)"), Some("wire.channel"));
+    assert_eq!(title("a"), Some("wire.channel"));
+    assert_eq!(title("level(v)"), Some("ink.muted"));
+    let (checked, names) = checked(&[("main.lcf", EVENTS)]);
+    let Drawn::Drawing(tabs) =
+        draw(&checked, index_of(&checked, "main.lcf"), &names, &ViewState { tabs: true, ..ViewState::default() }, &DiagramLimits::default())
+    else {
+        panic!()
+    };
+    let tab = |arm: &str| tabs.tabs.iter().find(|tab| tab.caption == arm).map(|tab| (ink(&tab.shown, arm), ink(&tab.other, arm)));
+    assert_eq!(tab("b(x)"), Some((Some("wire.channel"), Some("wire.channel"))));
+    assert_eq!(tab("level(v)"), Some((Some("node.title"), Some("ink.muted"))));
+}
+
+/// The grid of an icon is the `viewBox` of its symbol, its width then its height; a grid not written in decimal digits
+/// (`3_2`) or past its bounds (`4`), which `check` refuses (`LC5008`), gives way to the label (11.1).
+#[test]
+fn the_grid_of_an_icon_is_the_view_box_of_its_symbol() {
     let main = "labcraft 1\n\nfn main(x: f64) -> (y: f64) {\n    y = f(x)\n}\n";
-    for (grid, symbols) in [("icon 32", 1), ("icon 3_2", 0)] {
+    for (grid, view_box) in [("icon 32", Some("0 0 32 32")), ("icon 48 32", Some("0 0 48 32")), ("icon 3_2", None), ("icon 4", None)] {
         let f = ICON_OF_F.replace("icon 32", grid);
         let (checked, names) = checked(&[("main.lcf", main), ("f.lcf", &f)]);
         let Drawn::Drawing(drawing) = draw(&checked, index_of(&checked, "main.lcf"), &names, &ViewState::default(), &DiagramLimits::default()) else {
             panic!()
         };
         let text = svg(&drawing, crate::Theme::Both);
-        assert_eq!(text.matches("viewBox=\"0 0 32 32\" overflow=\"hidden\">").count(), symbols, "{grid}");
+        assert_eq!(text.matches("<symbol ").count(), usize::from(view_box.is_some()), "{grid}");
+        if let Some(view_box) = view_box {
+            assert!(text.contains(&format!("viewBox=\"{view_box}\" overflow=\"hidden\">")), "{grid}");
+        }
+    }
+}
+
+/// A grid is drawn whole, scaled to fit what the band leaves and centred (spec 11.1, notation 3.2, #580), worked out by
+/// hand: a block of 40 × 32 (`top 4`, `left 3`) under a band of 12 leaves 40 × 20. A grid of 48 × 32 at 20 / 32 is
+/// 30 × 20, 5 in from each side; a square grid 20 × 20, 10 in, as before; a grid of 16 × 32 10 × 20, 15 in; a grid of
+/// 80 × 32 at 40 / 80 is 40 × 16, 2 down from the band.
+#[test]
+fn a_grid_that_is_not_square_is_scaled_to_fit_and_centred() {
+    let main = "labcraft 1\n\nuse lib\n\nfn main(x: f64) -> (y: i64) {\n    y = lib.g(x)\n}\n";
+    for (grid, drawn, view_box, used) in [
+        ("48 32", (500, 1200, 3000, 2000), "0 0 48 32", "width=\"30\" height=\"20\""),
+        ("32", (1000, 1200, 2000, 2000), "0 0 32 32", "width=\"20\" height=\"20\""),
+        ("16 32", (1500, 1200, 1000, 2000), "0 0 16 32", "width=\"10\" height=\"20\""),
+        ("80 32", (0, 1400, 4000, 1600), "0 0 80 32", "width=\"40\" height=\"16\""),
+    ] {
+        let g = format!("labcraft 1\n\n{G}\nterminals {{\n    top 4\n    left 3\n}}\n\nicon {grid} {{\n    line (0, 0) (16, 32)\n}}\n");
+        let (checked, names) = checked(&[("main.lcf", main), ("lib/g.lcf", &g)]);
+        assert!(checked.report.diagnostics().is_empty(), "{grid}: {:?}", checked.report.diagnostics());
+        let Drawn::Drawing(drawing) = draw(&checked, index_of(&checked, "main.lcf"), &names, &ViewState::default(), &DiagramLimits::default()) else {
+            panic!()
+        };
+        let shapes: Vec<&Shape> = drawing.groups.iter().flat_map(|group| &group.shapes).collect();
+        // The band, 12 high, on top of the block: where the block starts.
+        let (x0, y0) = shapes
+            .iter()
+            .find_map(|shape| match shape {
+                Shape::Rect { x, y, width: 4000, height: 1200, paint, .. } if paint.fill_token() == Some("band.fill") => Some((*x, *y)),
+                _ => None,
+            })
+            .unwrap();
+        let icon = shapes
+            .iter()
+            .find_map(|shape| match shape {
+                Shape::Icon { x, y, width, height, .. } => Some((x - x0, y - y0, *width, *height)),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(icon, drawn, "{grid}");
+        let text = svg(&drawing, crate::Theme::Light);
+        assert!(text.contains(&format!("viewBox=\"{view_box}\"")), "{grid}");
+        assert!(text.contains(used), "{grid}");
     }
 }
 
@@ -1167,9 +1420,10 @@ fn the_fields_of_a_template_stop_at_the_budget_of_terminals() {
     assert_eq!(codes(&drawn), [Code::Lc7002]);
 }
 
-/// A `string.format` grows down with its fields (N-6, notation 3.2): a square of 40 up to four lines, the template and three
-/// fields; then by two places, 40 x 56 for five or six lines, 40 x 72 for seven. Its one output never makes a line more.
-/// Worked out by hand from notation 3.2, in hundredths.
+/// A `string.format` grows down with its fields (N-6, notation 3.2): its file of `libs/string` gives it one place
+/// (`left 1`, A.2), and it grows by one place per line, the template and each field, 8 each with 8 more for the edges: 24
+/// high for two lines, 40 for four, 48, 56 and 64 for five, six and seven; 40 wide. Its one output never makes a line
+/// more. Worked out by hand from notation 3.2, in hundredths.
 #[test]
 fn a_template_with_more_fields_makes_a_taller_block() {
     let main = |template: &str| format!("labcraft 1\n\nuse string\n\nfn main(x: f64) -> (t: string) {{\n    t = string.format(\"{template}\")\n}}\n");
@@ -1179,11 +1433,11 @@ fn a_template_with_more_fields_makes_a_taller_block() {
         let placed = &placed_of(&checked, &names, "main.lcf")["t"];
         (placed.width, placed.height)
     };
-    assert_eq!(size("{a}"), (4000, 4000));
+    assert_eq!(size("{a}"), (4000, 2400));
     assert_eq!(size("{a} {b} {c}"), (4000, 4000));
-    assert_eq!(size("{a} {b} {c} {d}"), (4000, 5600));
+    assert_eq!(size("{a} {b} {c} {d}"), (4000, 4800));
     assert_eq!(size("{a} {b} {c} {d} {e}"), (4000, 5600));
-    assert_eq!(size("{a} {b} {c} {d} {e} {f}"), (4000, 7200));
+    assert_eq!(size("{a} {b} {c} {d} {e} {f}"), (4000, 6400));
 }
 
 /// A field is named as every text is cut (architecture: 200 characters), as the name of its argument is: a field of 250
@@ -1391,6 +1645,101 @@ fn a_placed_node_keeps_its_place() {
     assert_eq!((a.x, a.y), (1900 + 4800, 2400 + 3200));
 }
 
+/// #316 (notation 2.1, "A partial `layout` section"): a node that the file places over a node of the chain stays where
+/// it is, and the column of the node of the chain slides right along the axis, the chain straight.
+#[test]
+fn a_node_of_the_chain_under_a_placed_node_slides_right() {
+    let chain = "labcraft 1\n\nuse core\nuse time\n\n/// Two waits on the error chain, and a value off it.\n\
+                 fn main(a: f64, err: error = none) -> (out: f64, err: error) {\n    e1 = time.wait(1 ms, err: err)\n    \
+                 e2 = time.wait(2 ms, err: e1)\n    out = core.neg(a)\n    err = e2\n}\n";
+    let placed_with = |text: &str, layout: &str| {
+        let main = format!("{text}{layout}");
+        let (checked, names) = checked(&[("main.lcf", &main)]);
+        assert!(checked.report.diagnostics().is_empty(), "{:?}", checked.report.diagnostics());
+        placed_of(&checked, &names, "main.lcf")
+    };
+    let layout = "\nlayout {\n    node out at (240, 90)\n}\n";
+    let free = placed_with(chain, "");
+    let placed = placed_with(chain, layout);
+    let (e1, e2, out) = (&placed["e1"], &placed["e2"], &placed["out"]);
+    // `out` where the file puts it, from the corner of the frame: the margin of 16 above it, and across 16 plus the 3
+    // that the terminal of `err` reaches left of the frame, at (19, 16), as nothing rises above the header.
+    assert_eq!((out.x, out.y, out.at), (1900 + 24000, 1600 + 9000, Some((24000, 9000))));
+    // The chain straight: two blocks of `time.wait`, alike, one top.
+    assert_eq!(e1.y, e2.y);
+    // `e1`, before `out`, stays where the automatic placement puts it.
+    assert_eq!((e1.x, e1.y), (free["e1"].x, free["e1"].y));
+    // `e2` reaches 43.08 left of its block: its pill `2 ms`, 4 cells of 6.02 at 10 (24.08) and 4 inside on each side, ends
+    // 8 left of its terminal, which reaches 3 out of the block (notation 2.3, 3.1, 3.2). `out`, a D of 16 across, reaches
+    // at most 3 right of its block, by the half of its terminal: 240 + 16 + 3 = 259 from the corner of the frame. With the
+    // narrowest channel, 16, the block of `e2` starts at 259 + 16 + 43.08 = 318.08 at the most, 315.08 at the least,
+    // which the grid of 8 of the frame puts at 320 either way.
+    assert_eq!(e2.x, 1900 + 32000);
+    // Without the slide, `out` covered `e2`: the automatic placement put its pill under the right half of `out`, the
+    // blocks one over the other in height (the 16 of `out` from 90, the 40 of `e2` from the same top as `e1`).
+    let reach = |node: &crate::Placed| node.x - 4308;
+    assert!(reach(&free["e2"]) < out.x + out.width && free["e2"].y < out.y + out.height && out.y < free["e2"].y + free["e2"].height);
+    // Now its pill is clear of `out` by the narrowest channel, at least.
+    assert!(reach(e2) >= out.x + out.width + 1600);
+    // No two blocks overlap.
+    for (one, two) in [(e1, e2), (e1, out), (e2, out)] {
+        let apart = one.x + one.width <= two.x || two.x + two.width <= one.x || one.y + one.height <= two.y || two.y + two.height <= one.y;
+        assert!(apart, "{} and {} overlap", one.key, two.key);
+    }
+    // A third wait after `e2`: its column slides by as much as that of `e2`, and the chain stays straight.
+    let longer = chain.replace("    err = e2\n", "    e3 = time.wait(3 ms, err: e2)\n    err = e3\n");
+    let (free, placed) = (placed_with(&longer, ""), placed_with(&longer, layout));
+    let slid = placed["e2"].x - free["e2"].x;
+    assert!(slid > 0);
+    assert_eq!(placed["e3"].x - free["e3"].x, slid);
+    assert_eq!((placed["e1"].x, placed["e2"].y, placed["e3"].y), (free["e1"].x, placed["e1"].y, placed["e1"].y));
+}
+
+/// #316 (notation 2.1, "A partial `layout` section"), decision of the owner, 2026-12-10: a node of the chain that the
+/// file places pushes nothing, and the node of the chain before it slides no closer to it than the narrowest channel, on
+/// the grid, so that the chain never runs backward; a placed node that still covers it then gets `LC7006`.
+#[test]
+fn a_node_of_the_chain_stops_before_one_that_the_file_places() {
+    let chain = "labcraft 1\n\nuse core\nuse time\n\n/// Three waits on the error chain, and a value off it.\n\
+                 fn main(a: f64, err: error = none) -> (out: f64, err: error) {\n    e1 = time.wait(1 ms, err: err)\n    \
+                 e2 = time.wait(2 ms, err: e1)\n    e3 = time.wait(3 ms, err: e2)\n    out = core.neg(a)\n    err = e3\n}\n";
+    let placed_with = |layout: &str| {
+        let main = format!("{chain}{layout}");
+        let (checked, names) = checked(&[("main.lcf", &main)]);
+        assert!(checked.report.diagnostics().is_empty(), "{:?}", checked.report.diagnostics());
+        (placed_of(&checked, &names, "main.lcf"), drawing_of(&main).warnings)
+    };
+    let (free, _) = placed_with("");
+    // From the corner of the frame, at (19, 16) as in the test before, in units of the file.
+    let (x2, top) = ((free["e2"].x - 1900) / 100, (free["e2"].y - 1600) / 100);
+    assert_eq!(((free["e2"].x - 1900) % 100, (free["e2"].y - 1600) % 100), (0, 0));
+    let width = free["e2"].width;
+    // `out`, a D of 16, over the block of `e2`, 8 into it across and down. `e3` on the axis, where its pill `3 ms`
+    // (43.08 left of its block, as the `2 ms` of `e2`) leaves `e2` 12 to 13 to slide with the narrowest channel, 16, after
+    // its terminal, which reaches 3 out of its block: e2 + width + 3 + 16 + 12 + 43.08, rounded up to a whole unit.
+    let e3_at = x2 * 100 + width + 300 + 1600 + 1200 + 4308;
+    let e3_at = (e3_at + 99) / 100;
+    let layout = format!("\nlayout {{\n    node e3 at ({e3_at}, {top})\n    node out at ({}, {})\n}}\n", x2 + 8, top + 8);
+    let (placed, warnings) = placed_with(&layout);
+    let (e2, e3) = (&placed["e2"], &placed["e3"]);
+    // `e2` would need 8 + 16 + 3 + 16 + 43.08 = 86.08 to clear `out`, 88 on the grid; the wall leaves it 12 to 13, which
+    // the grid of 8 makes 8.
+    assert_eq!(e2.x, free["e2"].x + 800);
+    assert_eq!((e2.y, e3.y, e3.x), (placed["e1"].y, placed["e1"].y, 1900 + e3_at * 100));
+    assert!(e2.x + e2.width + 300 + 1600 <= e3.x - 4308);
+    // `out` still covers its block: one `LC7006`, at the entry of `out`, line 17 (1 `labcraft`, 3 and 4 `use`, 6 the
+    // comment, 7 `fn`, 13 its `}`, 15 `layout {`, 16 `node e3`, 17 `node out`).
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert_eq!(warnings[0].code(), labcraft_types::Code::Lc7006);
+    assert!(warnings[0].message.starts_with("node `out` covers node `e2`"), "{}", warnings[0].message);
+    assert_eq!(warnings[0].span.map(|span| span.start.line), Some(17));
+    // With room to clear `out`, the same `e2` slides past it and nothing is said.
+    let far = format!("\nlayout {{\n    node e3 at ({}, {top})\n    node out at ({}, {})\n}}\n", e3_at + 120, x2 + 8, top + 8);
+    let (placed, warnings) = placed_with(&far);
+    assert_eq!(placed["e2"].x, free["e2"].x + 8800);
+    assert!(warnings.is_empty(), "{warnings:?}");
+}
+
 /// The terminals of a frame, from the top: each where it prefers, 24 below the one before, the pinned one on the axis.
 #[test]
 fn the_terminals_of_a_frame_keep_their_order() {
@@ -1398,6 +1747,22 @@ fn the_terminals_of_a_frame_keep_their_order() {
     // Down: -5000, then -4900 is pushed to -2600, the third goes 24 after it to -200, the last stays on the axis. Up:
     // -200 rises to -2400, -2600 to -4800, -5000 to -7200.
     assert_eq!(heights, [-7200, -4800, -2400, 0]);
+}
+
+/// The outputs of a structure that its bodies do not give (`LC2103`) keep 8 from the terminals of its edge and from each
+/// other: up from the middle, then down from it once the top is passed, then on up (notation 2.2). Worked by hand, 800
+/// apart.
+#[test]
+fn the_outputs_a_structure_does_not_give_keep_8_apart() {
+    let edge = crate::place::edge_outputs;
+    // The finding of the fuzz: one terminal 400 below the middle; the second output goes 800 above it.
+    assert_eq!(edge(2, 1, &[13600], 13200, (0, 20000)), [13600, 12800]);
+    // An `until` at 13600 is no output: the outputs not given pass the register's terminal at 11200 and keep 800 apart.
+    assert_eq!(edge(3, 1, &[11200, 13600], 11200, (0, 20000)), [11200, 10400, 9600]);
+    // Exactly 800 from a terminal is free.
+    assert_eq!(edge(1, 0, &[12000], 12800, (0, 20000)), [12800]);
+    // Up to the top, 0; then down from the middle, past the terminal at 1600, to 4000; then on up.
+    assert_eq!(edge(6, 0, &[1600], 1600, (0, 4000)), [800, 0, 2400, 3200, 4000, -800]);
 }
 
 /// The same file gives the same placement, whatever the order in which names were interned.
@@ -2370,6 +2735,25 @@ fn a_loop_is_a_snake_that_bites_its_tail() {
     assert_eq!(head, &[(2000, 0), (1200, 500), (1200, -500)]);
 }
 
+/// The `until` of a `for` (0.7.0, notation 5.1) is drawn as that of a `loop`: a terminal on the right edge inside the frame,
+/// just above the error register, which keeps the bottom line; `wire.connect` names it `k.until` (commands.md 9.2).
+#[test]
+fn the_until_of_a_for_stands_above_its_error_register() {
+    for (head, wire) in [("for x in xs, carry e = err", "x"), ("loop carry e = err", "s")] {
+        let main = format!(
+            "labcraft 1\n\nfn main(xs: [bool], s: bool, err: error = none) -> (k: error) {{\n    k = {head} {{\n        next e = e\n        until {wire}\n    }}\n}}\n"
+        );
+        let drawing = drawing_of(&main);
+        let port = |name: &str| drawing.ports.iter().find(|port| port.input && port.name == name).unwrap_or_else(|| panic!("{head}: no {name}"));
+        let (until, register) = (port("k.until"), port("k.next.e"));
+        assert!(until.frame && register.frame, "{head}");
+        assert_eq!(until.x, register.x, "{head}: on the same edge");
+        assert!(until.y < register.y, "{head}: above the error register");
+        let between = drawing.ports.iter().filter(|port| port.input && port.frame && port.x == until.x && port.y > until.y && port.y < register.y);
+        assert_eq!(between.count(), 0, "{head}: just above it");
+    }
+}
+
 /// A `loop` has no mark, its edge says it (notation 5): the header that sets the width of its frame is `loop` (4 cells
 /// at 10, 24.08) and its badge `continue_on_error` (8, then 17 cells at 10, 102.35, and 4 on each side), after 12 and
 /// before 12: 166.43, 168 on the grid of 8 (with the mark of a `for parallel` and its gap, 16 more).
@@ -2788,6 +3172,101 @@ fn the_err_pair_takes_the_last_place_of_its_sides() {
     assert_eq!(sized.inputs, [(2400, 0), (0, 3200)]);
 }
 
+#[test]
+fn a_variadic_parameter_on_the_top_or_bottom_side_goes_back_to_the_left() {
+    let f = "fn f(values: f64...) -> (s: f64) {\n    s = 0.0\n}\n";
+    for side in ["top", "bottom"] {
+        let terminals = format!("\nterminals {{\n    top 5\n    {side} 2 values\n}}\n");
+        let sized = call_sized(f, "s = f(1.0, 2.0, 3.0)", &terminals, None, false);
+        assert_eq!(sized.inputs, [(0, 800), (0, 1600), (0, 2400)], "side={side}");
+        assert!(!sized.top_side, "side={side}");
+    }
+}
+
+#[test]
+fn an_input_on_the_top_or_bottom_side_has_a_run_value_bubble() {
+    let g = "fn g(x: f64, k: f64) -> (n: i64) {\n    n = 0\n}\n";
+    let main = "labcraft 1\n\nfn main(v: f64) -> (r: i64) {\n    r = g(v, 1.0)\n}\n";
+    for side in ["top", "bottom"] {
+        let other = format!("labcraft 1\n\n{g}\nterminals {{\n    top 5\n    {side} 2 k\n    {side} 3 x\n}}\n");
+        let (checked, names) = checked(&[("main.lcf", main), ("g.lcf", &other)]);
+        let file = index_of(&checked, "main.lcf");
+        let Drawn::Drawing(drawing) = draw(&checked, file, &names, &ViewState::default(), &DiagramLimits::default()) else { panic!() };
+        let placed = drawing.placed.iter().position(|p| p.name == "r").expect("call node r");
+        let block = &drawing.placed[placed];
+        let mut wires = std::collections::BTreeMap::new();
+        let mut wire_x = None;
+        for (index, group) in drawing.groups.iter().enumerate() {
+            if let Some(wire) = &group.wire {
+                for (_, points) in &wire.readers {
+                    if let Some(&(x, y)) = points.last()
+                        && (block.x..=block.x + block.width).contains(&x)
+                        && ((side == "top" && (y - block.y).abs() <= crate::style::terminal())
+                            || (side == "bottom" && (y - (block.y + block.height)).abs() <= crate::style::terminal()))
+                    {
+                        wire_x = Some(x);
+                        wires.insert(index, crate::Valued { text: "42.0".to_owned(), error: false, title: "42.0".to_owned() });
+                    }
+                }
+            }
+        }
+        let wire_x = wire_x.expect("wire ending on top/bottom edge");
+        let overlay = crate::Overlay { wires, ..crate::Overlay::default() };
+        let boxes = crate::input_boxes(&drawing, &overlay, placed);
+        assert_eq!(boxes.len(), 1, "side={side}");
+        let (_, (left, top, _right, bottom)) = boxes[0];
+        assert!(left > wire_x, "bubble must not cover vertical wire on {side}: left={left}, wire_x={wire_x}");
+        if side == "top" {
+            let limit = block.y - block.above - crate::style::probe_above();
+            assert!(bottom <= limit, "top bubble must sit above top pills/lanes: bottom={bottom}, limit={limit}");
+        } else {
+            let limit = block.y + block.height + block.below + crate::style::probe_above();
+            assert!(top >= limit, "bottom bubble must sit below bottom pills/lanes: top={top}, limit={limit}");
+        }
+        let shapes = crate::inputs_of(&drawing, &overlay, placed);
+        assert!(shapes.iter().any(|s| matches!(s, Shape::Text { runs, .. } if runs.iter().any(|r| r.text == "42.0"))), "side={side}");
+    }
+}
+
+#[test]
+fn run_value_bubbles_clear_adjacent_top_and_bottom_wires() {
+    let main = "labcraft 1\n\nfn main(a: f64, b: f64) -> (r: i64) {\n    r = g(a, b)\n}\n";
+    for side in ["top", "bottom"] {
+        let other = format!(
+            "labcraft 1\n\nfn g(x: f64, y: f64) -> (n: i64) {{\n    n = 0\n}}\n\nterminals {{\n    top 5\n    {side} 2 x\n    {side} 3 y\n}}\n"
+        );
+        let (checked, names) = checked(&[("main.lcf", main), ("g.lcf", &other)]);
+        let file = index_of(&checked, "main.lcf");
+        let Drawn::Drawing(drawing) = draw(&checked, file, &names, &ViewState::default(), &DiagramLimits::default()) else { panic!() };
+        let placed = drawing.placed.iter().position(|p| p.name == "r").expect("call node r");
+        let block = &drawing.placed[placed];
+        let edge = if side == "top" { block.y } else { block.y + block.height };
+        let mut overlay = crate::Overlay::default();
+        let mut columns = Vec::new();
+        for (index, group) in drawing.groups.iter().enumerate() {
+            if let Some(wire) = &group.wire {
+                for (_, points) in &wire.readers {
+                    if let Some(&(x, y)) = points.last()
+                        && (y - edge).abs() <= crate::style::terminal()
+                        && (block.x..=block.x + block.width).contains(&x)
+                    {
+                        columns.push(x);
+                        overlay.wires.insert(index, crate::Valued { text: "12345.0".to_owned(), error: false, title: "12345.0".to_owned() });
+                    }
+                }
+            }
+        }
+        columns.sort_unstable();
+        assert_eq!(columns, [block.x + 1600, block.x + 2400], "side={side}");
+        let boxes = crate::input_boxes(&drawing, &overlay, placed);
+        assert_eq!(boxes.len(), 2, "side={side}");
+        for (_, (left, _, right, _)) in &boxes {
+            assert!(columns.iter().all(|x| x < left || x > right), "bubble covers an adjacent wire on {side}");
+        }
+        assert!(boxes[0].1.2 < boxes[1].1.0, "bubbles overlap on {side}");
+    }
+}
+
 /// The size of the call to `g` with `terminals` added to it, under a band, whatever `check` says of the section.
 fn g_banded(terminals: &str) -> crate::size::Sized {
     call_sized(G, "r = g(v)", terminals, Some("dev"), false)
@@ -2915,6 +3394,363 @@ terminals {
     assert!(sized.above >= 4 * gap, "{}", sized.above);
 }
 
+// The bottom side (spec 11.2, notation 3.2, #254). Worked out by hand: `g(x) -> (n)` is 40 × 40 with 4 places on each
+// side; `h(a, err) -> (n, err)` has `a` and `n` on place 1 (8) and the `err` pair on the last place, 4 (32).
+
+/// The chevrons of a block, in `ink.muted`: the marks of direction (notation 3.2).
+fn chevrons(sized: &crate::size::Sized) -> Vec<Vec<(i64, i64)>> {
+    sized
+        .shapes
+        .iter()
+        .filter_map(|shape| match shape {
+            Shape::Poly { points, closed: false, paint } if paint.stroke_token() == Some("ink.muted") => Some(points.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_terminal_moved_to_the_bottom_is_drawn_there() {
+    // `bottom 3 x`: 3 × 8 = 24 from the left, on the bottom edge, 40 down.
+    let sized = g_sized("\nterminals {\n    bottom 3 x\n}\n");
+    assert_eq!((sized.inputs, sized.outputs), (vec![(2400, 4000)], vec![(4000, 800)]));
+    assert!(!sized.top_side);
+    // Place 1 of the bottom side is free: 8 from the left. `top 5` gives the bottom 5 places: the last is 40.
+    assert_eq!(g_sized("\nterminals {\n    bottom 1 x\n}\n").inputs, [(800, 4000)]);
+    assert_eq!(g_sized("\nterminals {\n    top 5\n    bottom last x\n}\n").inputs, [(4000, 4000)]);
+    // An output on the bottom.
+    assert_eq!(g_sized("\nterminals {\n    bottom 2 n\n}\n").outputs, [(1600, 4000)]);
+}
+
+/// Notation 3.2, 4.1 (#535): a terminal of the top or the bottom side is turned a quarter, its shape pointing the way its
+/// data go, into the block for an input. The chevron of an error input points right on the left side, its tip half a
+/// terminal (3) right of its centre; on the top side its tip is 3 below its centre, on the bottom side 3 above.
+#[test]
+fn a_terminal_of_the_top_or_the_bottom_side_points_into_the_block() {
+    const Q: &str = "fn q(x: error) -> (n: i64) {\n    n = 1\n}\n";
+    let tips = |terminals: &str| -> (Vec<(i64, i64)>, (i64, i64)) {
+        let sized = block_sized(Q, "r = q(e)", terminals);
+        let polys = sized
+            .shapes
+            .iter()
+            .filter_map(|shape| match shape {
+                Shape::Poly { points, closed: true, .. } if points.len() == 4 => Some(points.clone()),
+                _ => None,
+            })
+            .flatten()
+            .collect();
+        (polys, sized.inputs[0])
+    };
+    let (points, (x, y)) = tips("");
+    assert!(points.contains(&(x + 300, y)), "{points:?}");
+    let (points, (x, y)) = tips("\nterminals {\n    top 2 x\n}\n");
+    assert!(points.contains(&(x, y + 300)) && !points.contains(&(x + 300, y)), "{points:?}");
+    let (points, (x, y)) = tips("\nterminals {\n    bottom 2 x\n}\n");
+    assert!(points.contains(&(x, y - 300)) && !points.contains(&(x + 300, y)), "{points:?}");
+}
+
+/// Notation 3.2 (#535): a pill of the top side has its right end on its terminal, half a pill (7) past it, about the
+/// lead; the pill on its right steps outward, above the first, so that no lead crosses a pill.
+#[test]
+fn the_pills_of_the_top_side_end_on_their_terminals_and_step_up_to_the_right() {
+    const P: &str = "fn p(a: f64, b: f64) -> (n: i64) {\n    n = 1\n}\n";
+    let sized = block_sized(P, "r = p(1.5, 2.5)", "\nterminals {\n    top 4\n    top 2 a\n    top 3 b\n}\n");
+    assert_eq!(sized.inputs, [(1600, 0), (2400, 0)]);
+    let pills: Vec<(i64, i64)> = sized
+        .shapes
+        .iter()
+        .filter_map(|shape| match shape {
+            Shape::Rect { x, y, width, height: 1400, .. } => Some((x + width, *y)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(pills.len(), 2, "{pills:?}");
+    assert_eq!((pills[0].0, pills[1].0), (1600 + 700, 2400 + 700));
+    assert!(pills[1].1 < pills[0].1, "{pills:?}");
+}
+
+/// Notation 3.2 (#535): a call that makes terminals of its own grows past its section by one place per terminal, not
+/// two: `concat` of three values on `left 1` takes three places, (3 + 1) × 8 = 32 high, where another function would
+/// take five (48).
+#[test]
+fn a_variadic_call_on_one_place_grows_by_one_place_per_value() {
+    const V: &str = "fn v(parts: f64...) -> (n: i64) {\n    n = 1\n}\n";
+    let sized = block_sized(V, "r = v(v, v, v)", "\nterminals {\n    left 1\n    right 1 n\n}\n");
+    assert_eq!(sized.height, 3200);
+    assert_eq!(sized.inputs, [(0, 800), (0, 1600), (0, 2400)]);
+}
+
+/// Spec A.2, notation 3.2 (#535): `string.concat` and `errors.merge` are drawn by their files, the ordinary block 40 wide
+/// with their icon, one place per value: 16 high for one, 32 for three; `string.split` is 40 × 40.
+#[test]
+fn the_primitives_of_string_and_errors_have_their_blocks() {
+    let source = "labcraft 1\n\nuse string\nuse errors\n\nfn main(a: string, e: error) -> (t1: string, t3: string, m: error, p: [string]) {\n    t1 = string.concat(a)\n    t3 = string.concat(a, a, a)\n    m = errors.merge(e)\n    p = string.split(a, \",\")\n}\n";
+    let (checked, names) = checked(&[("main.lcf", source)]);
+    let placed = placed_of(&checked, &names, "main.lcf");
+    assert_eq!((placed["t1"].width, placed["t1"].height), (4000, 1600));
+    assert_eq!((placed["t3"].width, placed["t3"].height), (4000, 3200));
+    assert_eq!((placed["m"].width, placed["m"].height), (4000, 1600));
+    assert_eq!((placed["p"].width, placed["p"].height), (4000, 4000));
+    use labcraft_check::primitives::PrimitiveLibrary;
+    for (library, name) in [(PrimitiveLibrary::String, "concat"), (PrimitiveLibrary::Errors, "merge")] {
+        assert!(labcraft_check::primitive_blocks::icon(library, name).is_some(), "{name}");
+    }
+}
+
+#[test]
+fn a_pair_named_alone_on_the_bottom_moves_its_output_alone() {
+    // `bottom 3 err`: the output on the bottom, 24; the input keeps the last place of the left side, 32.
+    let sized = h_sized("\nterminals {\n    bottom 3 err\n}\n");
+    assert_eq!(sized.inputs, [(0, 800), (0, 3200)]);
+    assert_eq!(sized.outputs, [(4000, 800), (2400, 4000)]);
+    // With `top 3 err` too, and `left 1`: 40 × 16, the error chain runs down the block, `a` and `n` on the one place.
+    let sized = h_sized("\nterminals {\n    left 1\n    top 3 err\n    bottom 3 err\n}\n");
+    assert_eq!((sized.width, sized.height), (4000, 1600));
+    assert_eq!(sized.inputs, [(0, 800), (2400, 0)]);
+    assert_eq!(sized.outputs, [(4000, 800), (2400, 1600)]);
+}
+
+#[test]
+fn an_input_on_the_bottom_carries_a_mark_and_an_output_none() {
+    // The mark points up into the block, 4 outside the terminal: its tip 3 + 4 - 1.5 = 5.5 below the edge.
+    let input = chevrons(&g_sized("\nterminals {\n    bottom 3 x\n}\n"));
+    assert_eq!(input, [vec![(2150, 4850), (2400, 4550), (2650, 4850)]]);
+    assert!(chevrons(&g_sized("\nterminals {\n    bottom 3 n\n}\n")).is_empty());
+}
+
+#[test]
+fn the_label_of_a_block_with_a_bottom_side_goes_above_it_or_below_its_lanes() {
+    let label = |sized: &crate::size::Sized| {
+        sized
+            .shapes
+            .iter()
+            .find_map(|shape| match shape {
+                Shape::Text { x, y, runs, .. } if runs.iter().any(|run| run.text == "#lab:") => Some((*x, *y)),
+                _ => None,
+            })
+            .unwrap()
+    };
+    // The bottom side alone: above, as a block without a section.
+    let bottom = block_sized(G, "#lab: r = g(v)", "\nterminals {\n    bottom 3 x\n}\n");
+    let plain = block_sized(G, "#lab: r = g(v)", "");
+    assert!(label(&bottom).1 < 0, "{:?}", label(&bottom));
+    assert_eq!(label(&bottom), label(&plain));
+    // Both sides: below, as with a top side alone, 4 under the lane of `err` on the bottom: the block 16 high, the lane
+    // one wire gap under it, the label's line centred 4 under that, its baseline half a cap height below its middle.
+    let both = block_sized(H, "#lab: r, e2 = h(v, err: e)", "\nterminals {\n    left 1\n    top 3 err\n    bottom 3 err\n}\n");
+    let (gap, size) = (crate::style::wire_gap(), crate::size::medium());
+    let line = crate::size::line_height(size);
+    let cap = labcraft_types::text::scale(u64::from(labcraft_types::text::CAP_HEIGHT), size).unwrap();
+    assert_eq!(label(&both), (0, 1600 + gap + 400 + line / 2 + (cap + 1) / 2));
+    assert_eq!(both.below, gap + 400 + line);
+    // The lane of `err` stays one wire gap under the block, above the label: its wire never crosses it (notation 2.2).
+    assert_eq!(both.lanes.1[1], Some((labcraft_graph::BlockSide::Bottom, 0, 0)));
+    assert_eq!(both.lane_level(labcraft_graph::BlockSide::Bottom, 0, 0), 1600 + gap);
+}
+
+#[test]
+fn a_wire_to_the_bottom_side_has_its_lane_below_the_block() {
+    use labcraft_graph::BlockSide::Bottom;
+    let gap = crate::style::wire_gap();
+    // `x` is wired: one lane below, the first; the node reserves it under the block.
+    let sized = g_sized("\nterminals {\n    bottom 3 x\n}\n");
+    assert_eq!(sized.lanes.0, [Some((Bottom, 0, 0))]);
+    assert_eq!(sized.lanes.1, [None]);
+    assert_eq!(sized.below, gap);
+    assert_eq!(sized.above, 0);
+}
+
+#[test]
+fn a_constant_on_the_bottom_side_is_a_pill_10_below_the_edge() {
+    // `g(1.0)`: the pill from 40 + 10 = 50 down, as high as a pill; the node reserves it below, then the lane that a
+    // terminal off its default side keeps, as on the top side, a wire or not.
+    let sized = block_sized(G, "r = g(1.0)", "\nterminals {\n    bottom 3 x\n}\n");
+    let pill = sized.shapes.iter().find_map(|shape| match shape {
+        Shape::Rect { y, height, paint, .. } if paint.fill_token() == Some("pill.fill") => Some((*y, *height)),
+        _ => None,
+    });
+    assert_eq!(pill, Some((5000, crate::style::pill_height())));
+    assert_eq!(sized.below, 1000 + crate::style::pill_height() + crate::style::wire_gap());
+}
+
+#[test]
+fn the_always_mark_keeps_clear_of_the_bottom_side() {
+    use labcraft_graph::BlockSide::{Bottom, Left};
+    let places = |top: u32, bottom: &[u32]| crate::block::Places {
+        top,
+        left: 2,
+        inputs: bottom.iter().map(|place| (Bottom, *place)).chain([(Left, 1)]).collect(),
+        outputs: Vec::new(),
+        held: Vec::new(),
+    };
+    // Without a bottom side, at the centre of a block of 48.
+    assert_eq!(crate::size::always_place(&places(5, &[]), 4800), (2400, 0));
+    // Place 3, the centre, taken: places 2 and 4 are as near, the left one wins.
+    assert_eq!(crate::size::always_place(&places(5, &[3]), 4800), (1600, 0));
+    // Every place taken: at the centre, 4 higher.
+    assert_eq!(crate::size::always_place(&places(1, &[1]), 1600), (800, 400));
+}
+
+#[test]
+fn the_name_of_an_always_node_gives_way_to_a_raised_mark_it_would_meet() {
+    // `top 1`, `left 1`, `bottom 1 x`: 16 × 16, its one bottom place taken, so the `▴` rises 4. Its line then starts at
+    // 16 - 8 - 5.82 - 4 = -1.82, above the top edge: no room is left above it for a line of the name, which it never
+    // meets (notation 3.2).
+    let callee = format!("labcraft 1\n\n{G}\nterminals {{\n    top 1\n    left 1\n    bottom 1 x\n}}\n");
+    let main = "labcraft 1\n\nfn main(v: f64) -> (r: i64) {\n    r = g(v)\n}\n";
+    let (checked, names) = checked(&[("main.lcf", main), ("g.lcf", &callee)]);
+    assert_eq!(checked.report.errors(), 0, "{:?}", checked.report.diagnostics());
+    let graph = graph(&checked, &names, "main.lcf");
+    let mut node = graph.nodes.iter().find(|node| matches!(node.kind, Kind::Call { .. })).unwrap().clone();
+    node.always = true;
+    let sized = Sizer::new(false).size(&node, None, None);
+    assert_eq!((sized.width, sized.height), (1600, 1600));
+    let title = |run: &crate::shape::Run| run.token == "node.title" && run.text != "▴";
+    let named = sized.shapes.iter().any(|shape| matches!(shape, Shape::Text { runs, .. } if runs.iter().all(title)));
+    assert!(!named, "{:?}", sized.shapes);
+}
+
+#[test]
+fn a_wire_reaches_the_bottom_side_from_below() {
+    let callee = "labcraft 1\n\nfn g(x: f64) -> (n: i64) {\n    n = 1\n}\n\nterminals {\n    bottom 3 x\n}\n";
+    let main = "labcraft 1\n\nfn main(v: f64) -> (r: i64) {\n    r = g(v)\n}\n";
+    let drawing = drawing_with(&[("main.lcf", main), ("g.lcf", callee)]);
+    let node = drawing.placed.iter().find(|placed| placed.width == 4000 && placed.height == 4000).unwrap();
+    let path = reader_paths(&drawing, "v").into_iter().next().unwrap();
+    let (last, before) = (path[path.len() - 1], path[path.len() - 2]);
+    // It ends on the terminal, coming up a vertical from below the block.
+    assert_eq!(last, (node.x + 2400, node.y + 4000));
+    assert_eq!(before.0, last.0);
+    assert!(before.1 > last.1, "{path:?}");
+}
+
+/// #568 (notation 3.2, 3.3): the pill of a wire to the top or the bottom side lies where a constant's would, its right end
+/// on its terminal, half a pill (7) past it, about the last vertical of the wire: above the block, its bottom 8 over the
+/// edge, or below it, its top 10 under the edge. The wire comes to it from past the pill, 8 beyond it at least.
+#[test]
+fn the_pill_of_a_wire_to_the_top_or_the_bottom_side_is_on_its_last_vertical() {
+    let ty = "labcraft 1\n\ntype R = struct { low: f64 }\n";
+    let main = "labcraft 1\n\nfn main(r: R) -> (n: i64) {\n    n = g(r.low)\n}\n";
+    for side in ["top", "bottom"] {
+        let callee = format!("labcraft 1\n\n{G}\nterminals {{\n    {side} 3 x\n}}\n");
+        let drawing = drawing_with(&[("main.lcf", main), ("g.lcf", &callee), ("R.lct", ty)]);
+        let node = drawing.placed.iter().find(|placed| placed.width == 4000 && placed.height == 4000).unwrap();
+        let path = reader_paths(&drawing, "r").into_iter().next().unwrap();
+        let (last, before) = (path[path.len() - 1], path[path.len() - 2]);
+        // `x` on place 3, 24 from the left; the wire ends there, on a vertical.
+        let x = node.x + 2400;
+        assert_eq!(last.0, x, "{side}: {path:?}");
+        assert_eq!(before.0, x, "{side}: {path:?}");
+        let pill = wire_of(&drawing, "r")
+            .shapes
+            .iter()
+            .find_map(|shape| match shape {
+                Shape::Rect { x, y, width, height, paint, .. } if paint.fill_token() == Some("pill.fill") => Some((*x, *y, *width, *height)),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("{side}: no pill"));
+        let (start, top, width, height) = pill;
+        assert_eq!(height, crate::style::pill_height(), "{side}");
+        assert_eq!(start + width, x + 700, "{side}: {pill:?}");
+        if side == "top" {
+            assert_eq!(top + height, node.y - 800, "{side}: {pill:?}");
+            assert!(before.1 <= top - 800, "{side}: {path:?} {pill:?}");
+        } else {
+            assert_eq!(top, node.y + 4000 + 1000, "{side}: {pill:?}");
+            assert!(before.1 >= top + height + 800, "{side}: {path:?} {pill:?}");
+        }
+    }
+}
+
+/// #568 (notation 3.2, 3.3): the pill of a wire steps outward past the pill of a neighbour on its left as a constant does,
+/// and draws no lead: its wire comes down through it. `a` on place 2 holds `1.5`, its pill 8 above the edge, 14 high;
+/// the pill of `b`, on place 3, steps 4 past it: its bottom 8 + 14 + 4 = 26 above the edge, its top 40.
+#[test]
+fn the_pill_of_a_wire_on_the_top_side_steps_past_a_neighbour() {
+    const P: &str = "fn p(a: f64, b: f64) -> (n: i64) {\n    n = 1\n}\n";
+    let ty = "labcraft 1\n\ntype R = struct { low: f64 }\n";
+    let main = "labcraft 1\n\nfn main(r: R) -> (n: i64) {\n    n = p(1.5, r.low)\n}\n";
+    let callee = format!("labcraft 1\n\n{P}\nterminals {{\n    top 4\n    top 2 a\n    top 3 b\n}}\n");
+    let files = [("main.lcf", main), ("p.lcf", callee.as_str()), ("R.lct", ty)];
+    // The block draws the pill of `1.5` and no lead: neither pill steps away with one (`Poly` open, notation 3.2).
+    let (checked, names) = checked(&files);
+    let graph = graph(&checked, &names, "main.lcf");
+    let call = graph.nodes.iter().find(|node| matches!(node.kind, Kind::Call { .. })).unwrap();
+    let sized = Sizer::new(false).size(call, None, None);
+    assert!(!sized.shapes.iter().any(|shape| matches!(shape, Shape::Poly { closed: false, .. })), "{:?}", sized.shapes);
+    let drawing = drawing_with(&files);
+    let node = drawing.placed.iter().find(|placed| placed.width == 4000).unwrap();
+    let pill = wire_of(&drawing, "r")
+        .shapes
+        .iter()
+        .find_map(|shape| match shape {
+            Shape::Rect { x, y, width, height, paint, .. } if paint.fill_token() == Some("pill.fill") => Some((*x, *y, *width, *height)),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!((pill.0 + pill.2, pill.1, pill.1 + pill.3), (node.x + 2400 + 700, node.y - 4000, node.y - 2600));
+    let path = reader_paths(&drawing, "r").into_iter().next().unwrap();
+    let before = path[path.len() - 2];
+    assert_eq!(before.0, node.x + 2400, "{path:?}");
+    assert!(before.1 <= node.y - 4000 - 800, "{path:?}");
+}
+
+/// The pills of wire `r` in a drawing, by their left end, top, width and height.
+fn wire_pills(drawing: &crate::Drawing) -> Vec<(i64, i64, i64, i64)> {
+    wire_of(drawing, "r")
+        .shapes
+        .iter()
+        .filter_map(|shape| match shape {
+            Shape::Rect { x, y, width, height, paint, .. } if paint.fill_token() == Some("pill.fill") => Some((*x, *y, *width, *height)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// #680 (notation 3.2, 3.3): the pill of a wire to an input on the right side is the mirror of the left side's, outside
+/// the block, on the last horizontal of the wire: its left end 8 right of the terminal, which reaches 3 out of the block,
+/// so 11 right of the edge. `.low` is 4 cells of 6.02 at 10, 24.08, with 4 inside on each side: 32.08 wide, 14 high,
+/// about the line of `x`, place 1, 8 below the top. The wire comes down past it, 8 beyond it: 40 + 11 + 32.08 + 8 = 91.08
+/// from the left of the block, then into the terminal.
+#[test]
+fn the_pill_of_a_wire_to_the_right_side_is_right_of_its_terminal() {
+    let ty = "labcraft 1\n\ntype R = struct { low: f64 }\n";
+    let main = "labcraft 1\n\nfn main(r: R) -> (n: i64) {\n    n = g(r.low)\n}\n";
+    let callee = format!("labcraft 1\n\n{G}\nterminals {{\n    right 1 x\n}}\n");
+    let drawing = drawing_with(&[("main.lcf", main), ("g.lcf", &callee), ("R.lct", ty)]);
+    let node = drawing.placed.iter().find(|placed| placed.width == 4000 && placed.height == 4000).unwrap();
+    let pills = wire_pills(&drawing);
+    assert_eq!(pills, [(node.x + 5100, node.y + 100, 3208, 1400)]);
+    let path = reader_paths(&drawing, "r").into_iter().next().unwrap();
+    let (last, before) = (path[path.len() - 1], path[path.len() - 2]);
+    assert_eq!(last, (node.x + 4000, node.y + 800), "{path:?}");
+    assert_eq!(before, (node.x + 9108, node.y + 800), "{path:?}");
+}
+
+/// #680 (notation 3.2): of two pills of wires on neighbouring lines of the right side, 8 apart, the lower one steps
+/// outward, its left end 8 right of the one above, as on the left side. `.low` from 51 to 83.08 on place 1; `.high`, 5
+/// cells, 30.1 and 8, 38.1 wide, from 83.08 + 8 = 91.08 to 129.18 on place 2. The wire of `a` comes down 8 past its own
+/// pill, at 91.08; that of `b` past both, at 137.18, so that it crosses neither.
+#[test]
+fn the_pill_of_a_wire_on_the_right_side_steps_past_a_neighbour() {
+    const P: &str = "fn p(a: f64, b: f64) -> (n: i64) {\n    n = 1\n}\n";
+    let ty = "labcraft 1\n\ntype R = struct { low: f64, high: f64 }\n";
+    let main = "labcraft 1\n\nfn main(r: R) -> (n: i64) {\n    n = p(r.low, r.high)\n}\n";
+    let callee = format!("labcraft 1\n\n{P}\nterminals {{\n    right 1 a\n    right 2 b\n}}\n");
+    let drawing = drawing_with(&[("main.lcf", main), ("p.lcf", &callee), ("R.lct", ty)]);
+    let node = drawing.placed.iter().find(|placed| placed.width == 4000 && placed.height == 4000).unwrap();
+    let mut pills = wire_pills(&drawing);
+    pills.sort_unstable();
+    assert_eq!(pills, [(node.x + 5100, node.y + 100, 3208, 1400), (node.x + 9108, node.y + 900, 3810, 1400)]);
+    let mut paths = reader_paths(&drawing, "r");
+    paths.sort_by_key(|path| path[path.len() - 1].1);
+    let ends: Vec<((i64, i64), (i64, i64))> = paths.iter().map(|path| (path[path.len() - 2], path[path.len() - 1])).collect();
+    assert_eq!(
+        ends,
+        [((node.x + 9108, node.y + 800), (node.x + 4000, node.y + 800)), ((node.x + 13718, node.y + 1600), (node.x + 4000, node.y + 1600))]
+    );
+}
+
 // The outline of a block (spec 11.4). `g(x) -> (n)`: 40 × 40, `x` on the left at 8, `n` on the right at 8. Worked out by
 // hand from 11.4: a piece moves where a terminal starts and how far the block reaches.
 
@@ -2952,7 +3788,13 @@ fn a_block_with_an_outline_draws_it_and_its_terminals_start_on_it() {
     assert_eq!((drawn.0.width, drawn.0.height), (4000, 4000));
     assert_eq!(drawn.0.inputs, [(400, 800)], "the notch: 4 inside");
     assert_eq!(drawn.0.outputs, [(4400, 800)], "the pin: 4 outside");
-    assert_eq!(drawn.0.reach, (0, 400, 0));
+    assert_eq!(drawn.0.reach, (0, 400, 0, 0));
+    // A pin of 6 on the bottom side (#254): `x` at its tip, 6 below the edge, and the block reaches 6 below its box.
+    let pinned = g_outlined(
+        "\nterminals {\n    bottom 3 x\n}\n\noutline {\n    path (0, 0) (w, 0) (w, h) (0, h)\n    bottom terminal { path (0, -3) (6, 0) (0, 3) }\n}\n",
+    );
+    assert_eq!(pinned.0.inputs, [(2400, 4600)]);
+    assert_eq!(pinned.0.reach, (0, 0, 0, 600));
     let expected =
         vec![(0, 0), (4000, 0), (4000, 600), (4400, 600), (4400, 1000), (4000, 1000), (4000, 4000), (0, 4000), (0, 1200), (400, 800), (0, 400)];
     assert!(outline_polygons(&drawn).contains(&expected), "{:?}", outline_polygons(&drawn));
@@ -2972,6 +3814,38 @@ fn an_outline_that_breaks_a_guard_is_drawn_as_the_ordinary_block() {
     assert_eq!((drawn.0.inputs, drawn.0.outputs), (vec![(0, 800)], vec![(4000, 800)]));
 }
 
+/// #691 (notation 3.2, 4.1): the `after:` terminal of a compact block is a hollow chevron on its top edge, 8 from the left
+/// corner, turned a quarter as every input of the top side, so that it points down into the block: half a terminal, 3,
+/// each way from its centre (8, 0), its tip at (8, 3) and its arms at (5, -3) and (11, -3). Its order wire comes down a
+/// vertical onto that centre, from 8 above the block. The same where an outline cuts the corner and the edge crosses the
+/// place of `after:` lower, at (8, 2): the terminal and its wire follow it there, and a label starts right of it.
+#[test]
+fn the_order_wire_comes_down_onto_the_after_terminal() {
+    let main = "labcraft 1\n\nfn main(v: f64, e: error) -> (r: i64, err: error) {\n    r = g(v, after: e)\n    err = e\n}\n";
+    for (outline, y) in [("", 0), ("\noutline {\n    path (12, 0) (w, 0) (w, h) (0, h) (0, 6)\n}\n", 200)] {
+        let sized = block_sized(G, "r = g(v, after: e)", outline);
+        assert_eq!(sized.order, Some((800, y)), "{outline}");
+        let chevron = vec![(1100, y - 300), (800, y + 300), (500, y - 300)];
+        assert!(
+            sized.shapes.iter().any(|shape| matches!(shape, Shape::Poly { points, closed: false, .. } if *points == chevron)),
+            "{outline}: {:?}",
+            sized.shapes
+        );
+        let callee = format!("labcraft 1\n\n{G}{outline}");
+        let drawing = drawing_with(&[("main.lcf", main), ("g.lcf", &callee)]);
+        let node = drawing.placed.iter().find(|placed| placed.width == 4000 && placed.height == 4000).unwrap();
+        let at = (node.x + 800, node.y + y);
+        let path = reader_paths(&drawing, "e").into_iter().find(|path| path.last() == Some(&at));
+        let path = path.unwrap_or_else(|| panic!("{outline}: no wire ends at {at:?}: {:?}", reader_paths(&drawing, "e")));
+        // From 8 above the box of the block, whatever the height of the terminal in it (notation 2.2).
+        let before = path[path.len() - 2];
+        assert_eq!(before, (at.0, node.y - 800), "{outline}: {path:?}");
+        // A label starts right of the terminal, past its half and the padding: 8 + 3 + 4 = 15 (notation 2.2, 3.2).
+        let labelled = block_sized(G, "#l: r = g(v, after: e)", outline);
+        assert!(labelled.shapes.iter().any(|shape| matches!(shape, Shape::Text { x: 1500, y, .. } if *y < 0)), "{outline}: {:?}", labelled.shapes);
+    }
+}
+
 #[test]
 fn the_after_terminal_starts_where_the_outline_crosses_its_place() {
     // A body whose top-left corner is cut from (0, 6) to (12, 0), clear of `v` at 8: the place of `after:`, 8 from the
@@ -2989,7 +3863,7 @@ fn every_primitive_with_a_glyph_has_its_block() {
     use labcraft_check::primitives::{PRIMITIVES, PrimitiveLibrary};
     for primitive in PRIMITIVES.iter().filter(|primitive| primitive.library == PrimitiveLibrary::Core) {
         let glyph = crate::graph::sign_of(primitive.name).is_some();
-        assert_eq!(glyph, labcraft_check::core_blocks::block(primitive.name).is_some(), "{}", primitive.name);
+        assert_eq!(glyph, labcraft_check::primitive_blocks::block(PrimitiveLibrary::Core, primitive.name).is_some(), "{}", primitive.name);
     }
 }
 
@@ -3119,6 +3993,31 @@ fn the_reader_colours_a_library_or_draws_every_block_neutral() {
     let neutral = crate::Appearance { neutral_blocks: true, ..reader };
     let filled = Some("[mask]\ncolor = \"#9F2F2F\"\nfill = \"#64748B\"\nstroke = \"#102030\"\n");
     assert_eq!(fills(&masked_appearing(filled, own, &neutral).0), fills(&masked(None, "").0));
+}
+
+/// `neutral` (commands.md 9.7) draws the blocks of `string` and `errors` with no colour, as those of a library: their
+/// files give `fill` and `stroke` (spec A.2), which it takes away.
+#[test]
+fn neutral_blocks_take_the_colours_of_string_and_errors_away() {
+    let source = "labcraft 1
+
+use string
+
+fn main(a: string) -> (t: string) {
+    t = string.concat(a)
+}
+";
+    let (checked, names) = checked(&[("main.lcf", source)]);
+    let block = |appearance: &crate::Appearance| {
+        let graph = graph_appearing(&checked, &names, "main.lcf", appearance);
+        match &graph.nodes[0].kind {
+            Kind::Call { block: Some(block), .. } => block.colours,
+            other => panic!("{other:?}"),
+        }
+    };
+    assert_ne!(block(&crate::Appearance::default()), labcraft_format::block::Colours::default());
+    let neutral = crate::Appearance { neutral_blocks: true, ..Default::default() };
+    assert_eq!(block(&neutral), labcraft_format::block::Colours::default());
 }
 
 #[test]
@@ -3338,7 +4237,13 @@ fn each_family_has_its_token_in_the_mode_and_the_others_keep_theirs() {
             assert_eq!((crate::size::wire_token(of), crate::size::name_token(of)), ("wire.data", "ink.muted"));
         }
     }
-    for (base, token) in [(Base::Error, "wire.error"), (Base::Session, "wire.resource"), (Base::Order, "wire.order")] {
+    for (base, token) in [
+        (Base::Error, "wire.error"),
+        (Base::Session, "wire.resource"),
+        (Base::Order, "wire.order"),
+        (Base::Queue, "wire.channel"),
+        (Base::Notifier, "wire.channel"),
+    ] {
         let of = family(base, 0);
         assert_eq!(
             crate::size::by_type(true, || (crate::size::wire_style(of, "node.fill").token, crate::size::name_token(of))),
@@ -3622,6 +4527,234 @@ fn main(a: f64, b: f64, err: error = none) -> (r: f64, s: f64, err: error) {
     assert_eq!(covered(&after), [], "nothing under the risen frame");
 }
 
+/// #315: a node stacked above a loop whose frame grows upward is stacked above what it grows from the start, so that the
+/// straightening (#279) lines its neighbours up on it. `x` and `z` are D primitives of one input, one size, the input of
+/// `z` at the height of the output of `x` when their tops are level: `z` stands level with `x`, 24 above the risen frame
+/// (notation 2.1, "The numbers"), and the wire `x → z` has one height.
+#[test]
+fn a_node_stacked_above_a_risen_frame_keeps_its_neighbours_in_line() {
+    let main = "labcraft 1
+
+use core
+use time
+
+/// A loop on the error chain, and a node stacked above it.
+fn main(a: f64, b: f64, err: error = none) -> (y: f64, z: f64, err: error) {
+    x = core.abs(b)
+    y, e = loop carry v = a, carry e = err {
+        w = core.neg(v)
+        done = core.gt(w, 0.0)
+        next e = time.wait(1 ms, err: e)
+        next v = w
+        until done
+    }
+    z = core.neg(x)
+    err = e
+}
+
+layout {
+    node w at (80, -30)
+}
+";
+    let drawing = drawing_of(main);
+    let found = |key: &str| drawing.placed.iter().find(|placed| placed.key == key).cloned().unwrap();
+    let (x, y, z) = (found("x"), found("y"), found("z"));
+    assert!(y.over > 0, "the frame of the loop grows upward");
+    assert_eq!(x.x, y.x, "`x` in the column of the loop");
+    assert_eq!(x.y + x.height + 2400, y.y, "`x` 24 above the risen frame");
+    assert_eq!((z.y, z.height), (x.y, x.height));
+    assert_eq!(heights_of(&drawing, "x").len(), 1, "{:?}", heights_of(&drawing, "x"));
+    assert_eq!(covered(&drawing), []);
+}
+
+/// #315, with a node that the file places in the body of the loop, below it: the frame of the function grows upward to
+/// hold `x` raised over the loop, and the positions of the file are still measured from the corner it has without the
+/// node placed in the loop (notation 2.1, "A partial `layout` section"). So the loop stands where it stands when `w` is
+/// not placed, measured from that corner, `q` where the file puts it, clear of the loop; and the wire `x → z` is
+/// straight.
+#[test]
+fn a_frame_grown_upward_keeps_the_corner_of_the_frame_around_it() {
+    let main = "labcraft 1
+
+use core
+use time
+
+/// A loop on the error chain, a node stacked above it, and a node placed below it.
+fn main(a: f64, b: f64, err: error = none) -> (y: f64, z: f64, q: f64, err: error) {
+    x = core.abs(b)
+    y, e = loop carry v = a, carry e = err {
+        w = core.neg(v)
+        done = core.gt(w, 0.0)
+        next e = time.wait(1 ms, err: e)
+        next v = w
+        until done
+    }
+    z = core.neg(x)
+    q = core.neg(a)
+    err = e
+}
+";
+    let index = |drawing: &crate::Drawing, key: &str| drawing.placed.iter().position(|placed| placed.key == key).unwrap();
+    let without = drawing_of(&format!("{main}\nlayout {{\n    node q at (120, 330)\n}}\n"));
+    let with = drawing_of(&format!("{main}\nlayout {{\n    node w at (80, -30)\n    node q at (120, 330)\n}}\n"));
+    let loop_of = |drawing: &crate::Drawing| drawing.placed[index(drawing, "y")].clone();
+    assert_eq!(loop_of(&without).over, 0);
+    assert!(loop_of(&with).over > 0, "the frame of the loop grows upward");
+    assert_eq!(with.in_frame(index(&with, "q")), Some((12000, 33000)));
+    assert_eq!(with.in_frame(index(&with, "y")), without.in_frame(index(&without, "y")));
+    assert_eq!(covered(&with), []);
+    let (x, z) = (&with.placed[index(&with, "x")], &with.placed[index(&with, "z")]);
+    assert_eq!((z.y, z.height), (x.y, x.height));
+    assert_eq!(heights_of(&with, "x").len(), 1, "{:?}", heights_of(&with, "x"));
+}
+
+/// The points of every wire of `value`, in the coordinates of the drawing.
+fn points_of(drawing: &crate::Drawing, value: &str) -> Vec<(i64, i64)> {
+    drawing
+        .groups
+        .iter()
+        .filter(|group| group.wire.as_ref().is_some_and(|wire| wire.value == value))
+        .flat_map(|group| branches(group).into_iter().flatten().copied())
+        .collect()
+}
+
+/// Whether `point` lies in the frame of `body` below its header, its edges included.
+fn in_body(drawing: &crate::Drawing, body: usize, (x, y): (i64, i64)) -> bool {
+    let frame = &drawing.bodies[body];
+    let (left, top, width, height) = frame.frame;
+    left <= x && x <= left + width && top + frame.header <= y && y <= top + height
+}
+
+/// The function of #653: a loop on the error chain, a node stacked above it.
+const LOOP_653: &str = "labcraft 1
+
+use core
+use time
+
+/// A loop on the error chain, and a node stacked above it.
+fn main(a: f64, b: f64, err: error = none) -> (y: f64, z: f64, err: error) {
+    x = core.abs(b)
+    y, e = loop carry v = a, carry e = err {
+        w = core.neg(v)
+        done = core.gt(w, 0.0)
+        next e = time.wait(1 ms, err: e)
+        next v = w
+        until done
+    }
+    z = core.neg(x)
+    err = e
+}
+";
+
+/// #653: the waypoints of a `via` are in the frame of the wire, from its origin (spec 11), and a wire enters a structure
+/// only through its terminals and its notches (notation 2.2): a `via` above the corner of the body of a loop grows its
+/// frame upward, as a node placed there does, and the wire `w → done` keeps to it. The route goes through the two
+/// points of the file, 130 and 170 right of the origin, 60 above it; `x`, stacked above the loop, stands 24 above the
+/// frame that rose (notation 2.1, "The numbers"), so the wire `x → z` passes over it, not across the wire of `w`.
+#[test]
+fn a_via_above_the_body_of_a_loop_stays_in_its_frame() {
+    let drawing = drawing_of(&format!("{LOOP_653}\nlayout {{\n    wire w -> done via (130, -60) (170, -60)\n}}\n"));
+    let found = |key: &str| drawing.placed.iter().find(|placed| placed.key == key).cloned().unwrap();
+    let (x, y) = (found("x"), found("y"));
+    let body = y.holds[0];
+    let origin = drawing.bodies[body].origin;
+    assert!(y.over > 0, "the frame of the loop grows upward");
+    let points = points_of(&drawing, "w");
+    for waypoint in [(13000, -6000), (17000, -6000)] {
+        assert!(points.contains(&(origin.0 + waypoint.0, origin.1 + waypoint.1)), "{waypoint:?} in {points:?}");
+    }
+    let outside: Vec<&(i64, i64)> = points.iter().filter(|&&point| !in_body(&drawing, body, point)).collect();
+    assert_eq!(outside, Vec::<&(i64, i64)>::new(), "{:?}", drawing.bodies[body].frame);
+    assert_eq!(x.y + x.height + 2400, y.y, "`x` 24 above the risen frame");
+    assert_eq!(covered(&drawing), []);
+}
+
+/// #653, in an arm of a `match` unfolded: a `via` above the corner of the arm grows it upward, the wire keeps to its
+/// frame (spec 11, notation 2.2), and the arm above it moves up, 16 above it (notation 2.1, "A partial `layout` section";
+/// 2.1, "The numbers": arms 16 apart).
+#[test]
+fn a_via_above_an_arm_stays_in_its_frame() {
+    let main = "labcraft 1
+
+use core
+
+fn main(x: f64, c: i32) -> (v: f64) {
+    v = match c {
+        1 => yield 1.0
+        _ => {
+            w = core.neg(x)
+            n = core.abs(w)
+            yield n
+        }
+    }
+}
+
+layout {
+    wire w -> n via (72, -40) (80, -40)
+}
+";
+    let drawing = drawing_of(main);
+    let structure = drawing.placed.iter().position(|placed| !placed.holds.is_empty()).unwrap();
+    let (first, second) = (drawing.placed[structure].holds[0], drawing.placed[structure].holds[1]);
+    let origin = drawing.bodies[second].origin;
+    let points = points_of(&drawing, "w");
+    for waypoint in [(7200, -4000), (8000, -4000)] {
+        assert!(points.contains(&(origin.0 + waypoint.0, origin.1 + waypoint.1)), "{waypoint:?} in {points:?}");
+    }
+    let outside: Vec<&(i64, i64)> = points.iter().filter(|&&point| !in_body(&drawing, second, point)).collect();
+    assert_eq!(outside, Vec::<&(i64, i64)>::new(), "{:?}", drawing.bodies[second].frame);
+    let (above, below) = (drawing.bodies[first].frame, drawing.bodies[second].frame);
+    assert_eq!(above.1 + above.3 + 1600, below.1, "the first arm 16 above the second, which rose");
+    assert_eq!(covered(&drawing), []);
+}
+
+/// #653, below the body: a waypoint 300 below the origin of the loop's body, lower than what the body holds, makes its
+/// frame grow down (notation 2.2): 8 below it, then the margin of 16 (notation 2.1, "The numbers"), 324, then on the grid
+/// of the tracks, 8 (decision of the owner, 2026-11-22): the frame ends 328 below its origin. It grows no higher.
+#[test]
+fn a_via_below_the_body_of_a_loop_grows_its_frame_down() {
+    let without = drawing_of(LOOP_653);
+    let drawing = drawing_of(&format!("{LOOP_653}\nlayout {{\n    wire w -> done via (130, 300)\n}}\n"));
+    let body = |drawing: &crate::Drawing| drawing.bodies[drawing.placed.iter().find(|placed| placed.key == "y").unwrap().holds[0]].clone();
+    let (frame, origin) = (body(&drawing).frame, body(&drawing).origin);
+    assert!(body(&without).frame.3 < 32800, "lower than what the body holds");
+    assert_eq!(frame.1 + frame.3, origin.1 + 32800);
+    assert_eq!(frame.1, origin.1, "no higher");
+}
+
+/// #653, right of the body: a waypoint 600 right of the origin of the loop's body, further right than what the body
+/// holds, makes its frame grow to the right (notation 2.2): 8 right of it, then the names of its terminals on the right,
+/// 12 from the edge to a name (`place.label_start`), the widest name, `next v` or `next e`, 6 cells of 1233/2048 of 10
+/// (notation 2.3), 36.1, and 8 after it, 664.1, then up to the grid of 8: the frame is 672 wide.
+#[test]
+fn a_via_right_of_the_body_of_a_loop_grows_its_frame_to_the_right() {
+    let without = drawing_of(LOOP_653);
+    let drawing = drawing_of(&format!("{LOOP_653}\nlayout {{\n    wire w -> done via (600, 100)\n}}\n"));
+    let body = |drawing: &crate::Drawing| drawing.bodies[drawing.placed.iter().find(|placed| placed.key == "y").unwrap().holds[0]].clone();
+    assert!(body(&without).frame.2 < 67200, "narrower than the waypoint");
+    let (frame, origin) = (body(&drawing).frame, body(&drawing).origin);
+    assert_eq!((frame.0, frame.2), (origin.0, 67200));
+}
+
+/// #653 is about the frame of a structure: the frame of the function does not grow for a waypoint above it, as on
+/// `main` before it (a question left to the owner).
+#[test]
+fn a_via_above_the_frame_of_the_function_leaves_it_as_it_was() {
+    let main = "labcraft 1
+
+use core
+
+fn main(a: f64) -> (y: f64) {
+    w = core.neg(a)
+    y = core.abs(w)
+}
+";
+    let without = drawing_of(main);
+    let with = drawing_of(&format!("{main}\nlayout {{\n    wire w -> y via (100, -200) (140, -200)\n}}\n"));
+    let size = |drawing: &crate::Drawing| (drawing.bodies[0].frame.2, drawing.bodies[0].frame.3);
+    assert_eq!(size(&with), size(&without));
+}
+
 /// A node of the chain that the file moves away, up and to the right, in a loop, leaves the free node that stood above it
 /// where it was: nothing is in its way any more (notation 2.1, the others move apart only as far as needed). In the
 /// frame of the function, the axis would follow it (notation 2.1): a loop, whose axis stays.
@@ -3760,4 +4893,315 @@ fn an_element_parameter_has_a_mark_at_the_frame_and_a_tag_and_no_wire_at_a_call(
     let text = svg(&drawing, crate::Theme::Light);
     assert!(!text.contains("data-wire=\"halt\"") && !text.contains("data-wire=\"stop\""), "{text}");
     assert!(drawing.groups.iter().filter_map(|group| group.wire.as_ref()).all(|wire| wire.to.iter().all(|to| !to.ends_with(".stop"))));
+}
+
+const NAMES_ELEMENTS: &str = "labcraft 1\n\nuse ui\n\nfn top(go: element bool) -> (reads: i32) {\n    reads = wait_for(stop: halt)\n    put = ui.set(count, reads)\n}\n\npanel {\n    control halt: button\n    indicator lamp: led\n    indicator count: numeric\n    indicator level: numeric\n}\n";
+
+/// #525 (notation 2.6, spec 10.1): what the function can name, its panel then its element parameters, and the inputs that
+/// name an element with the ones that fit each. Worked out by hand from spec 10 and 10.1: `halt` is a `button`, a `bool`
+/// (rule 2); `lamp` is a `led`, which shows a `bool` or an enumeration, read and written by nothing, so no type is known;
+/// `count` is an `i32`, what its `ui.set` writes; `level`, a `numeric` that nothing reads or writes, has no type; `go` is
+/// `element bool`. The argument of `stop: element bool` takes a `bool` shown by a kind that shows it, or an element that says
+/// no type, which takes it (rule 4): `halt`, `lamp`, `level` and `go`, not `count`. The element of
+/// a `ui.set` takes any (decision of the owner, 2026-12-05).
+#[test]
+fn the_inputs_that_name_an_element_list_the_elements_that_fit() {
+    let (checked, names) = checked(&[("top.lcf", NAMES_ELEMENTS), ("wait_for.lcf", TAKES_AN_ELEMENT)]);
+    let Drawn::Drawing(drawing) = draw(&checked, index_of(&checked, "top.lcf"), &names, &ViewState::default(), &DiagramLimits::default()) else {
+        panic!()
+    };
+    let nameable: Vec<(&str, &str, &str)> =
+        drawing.nameable.iter().map(|found| (found.name.as_str(), found.ty.as_str(), found.kind.as_str())).collect();
+    assert_eq!(
+        nameable,
+        [("halt", "bool", "button"), ("lamp", "", "led"), ("count", "i32", "numeric"), ("level", "", "numeric"), ("go", "bool", "")]
+    );
+    let fits = |input: &crate::ElementInput| input.fits.map(|at| drawing.element_fits[at].as_slice());
+    type Row<'a> = (&'a str, bool, &'a str, &'a str, Option<&'a [bool]>);
+    let inputs: Vec<Row<'_>> = drawing
+        .element_inputs
+        .iter()
+        .map(|input| (input.to.as_str(), input.port.is_some(), input.named.as_str(), input.ty.as_str(), fits(input)))
+        .collect();
+    // `ui.set` takes any: no list of what fits.
+    assert_eq!(inputs, [("reads.stop", true, "halt", "bool", Some(&[true, true, false, true, true][..])), ("put.element", false, "count", "", None)]);
+    let port = drawing.element_inputs[0].port.unwrap();
+    assert_eq!(drawing.ports[port].name, "reads.stop");
+}
+
+/// A queue made and used by two loops, and a notifier: the program of the tests of the channels (notation 4.1).
+const CHANNELS: &str = "labcraft 1\n\nuse notifier\nuse queue\n\n/// Two channels.\nfn main(x: f64) -> (y: f64, z: f64, err: error) {\n    q, e1 = queue.new<f64>(capacity: 4)\n    e2 = queue.enqueue(q, x, err: e1)\n    y, e3 = queue.dequeue(q, err: e2)\n    err = queue.close(q, err: e3)\n    n = notifier.new(initial: x)\n    z = notifier.latest(n)\n}\n";
+
+/// The wires of `value` in a drawing: their styles.
+fn styles_of(drawing: &crate::Drawing, value: &str) -> Vec<crate::WireStyle> {
+    wire_of(drawing, value)
+        .shapes
+        .iter()
+        .filter_map(|shape| match shape {
+            Shape::Wire { style, .. } => Some(*style),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Notation 4.1 (Q1 and Q2 of the sheets of step 4a): a queue is a pipe of 5 with a core and beads, a notifier dashed
+/// and 1.5 wide, both in `wire.channel`, in the mode of color by type as well; an array of queues takes the ticks of an
+/// array and stays 5 wide.
+#[test]
+fn a_queue_is_a_pipe_with_beads_and_a_notifier_is_dashed() {
+    use crate::shape::Pattern;
+    let drawing = drawing_of(CHANNELS);
+    let queue = styles_of(&drawing, "q");
+    assert!(!queue.is_empty());
+    for style in &queue {
+        assert_eq!(
+            (style.token, style.width, style.pattern, style.core.is_some(), style.core_width()),
+            ("wire.channel", 500, Pattern::Beads, true, 300)
+        );
+    }
+    let notifier = styles_of(&drawing, "n");
+    assert!(!notifier.is_empty());
+    for style in &notifier {
+        assert_eq!((style.token, style.width, style.pattern, style.core), ("wire.channel", 150, Pattern::Dashed, None));
+        assert_eq!(style.pattern.dashes(), &[400, 200]);
+    }
+    let queues = Family { base: Base::Queue, dimensions: 1 };
+    let style = crate::size::by_type(true, || crate::size::wire_style(queues, "frame.fill.1"));
+    assert_eq!((style.token, style.width, style.ticks), ("wire.channel", 500, 1));
+}
+
+/// The beads of a queue, worked by hand: on a straight wire of 40 along x, every 8 from 4, none within `wire.radius`
+/// (6) of an end: 12, 20, 28 (4 is too near the start, 36 the end). Around a corner at 20, none within 6 of it either:
+/// 12 before it, then from 6 past it, as the chevrons of an error start again, every 8 while 6 before the end: 6, 14.
+#[test]
+fn the_beads_of_a_queue_keep_clear_of_its_ends_and_bends() {
+    assert_eq!(crate::beads(&[(0, 0), (4000, 0)]), [(1200, 0), (2000, 0), (2800, 0)]);
+    assert_eq!(crate::beads(&[(0, 0), (2000, 0), (2000, 2000)]), [(1200, 0), (2000, 600), (2000, 1400)]);
+}
+
+/// A queue terminal is two bars across, `‖`, of a third of its 6 each: 2 wide, 6 high, at −3 and 1; a notifier a hollow
+/// circle of radius 3 (notation 4.1).
+#[test]
+fn the_terminals_of_a_channel() {
+    let half = 300;
+    let bars = crate::size::terminal(Family { base: Base::Queue, dimensions: 0 }, 0, 0, 100, false);
+    let rects: Vec<(i64, i64, i64, i64)> = bars
+        .iter()
+        .filter_map(|shape| match shape {
+            Shape::Rect { x, y, width, height, .. } => Some((*x, *y, *width, *height)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(rects, [(-300, -300, 200, 600), (100, -300, 200, 600)]);
+    let ring = crate::size::terminal(Family { base: Base::Notifier, dimensions: 0 }, 0, 0, 100, false);
+    assert!(
+        matches!(ring.as_slice(), [Shape::Circle { radius, paint, .. }] if *radius == half && paint.fill == Some(crate::Colour::Token("node.fill"))),
+        "{ring:?}"
+    );
+}
+
+/// The terminal of a function reference is `ƒ` in the paint of its wire (notation 4.1, #658), worked by hand from the
+/// glyph of Hack 3.003 (`uni0192`, its ink from 426 under the baseline to 1556 over it, 0 to 1200 across, an em of 2048,
+/// an advance of 1233): its ink as tall as a terminal is across, 6, at a size of 600 × 2048 / 1982 = 619 (rounded down);
+/// its middle, (1556 − 426) / 2 = 565 over the baseline, on the centre: the baseline at 565 × 619 / 2048 = 171 under it;
+/// its ink centred across: the start 600 × 619 / 2048 = 181 left of it; one cell wide, 1233 × 619 / 2048 = 373. Shown at
+/// every zoom, as the other terminals; on a disc of the fill of a node of radius 3, which hides the end of its wire as
+/// the hollow circle it replaces did. In the mode of color by type, in `type.function` (4.3). A letter, it is not turned
+/// on the top or the bottom side of a block (3.2): the same shapes there as on the left.
+#[test]
+fn the_terminal_of_a_function_reference_is_f() {
+    let function = Family { base: Base::Function, dimensions: 0 };
+    let glyph = |token: &'static str, (x, y): (i64, i64)| {
+        vec![
+            Shape::Circle { x, y, radius: 300, paint: crate::Paint::fill("node.fill") },
+            Shape::Text {
+                x: x - 181,
+                y: y + 171,
+                size: 619,
+                width: 373,
+                runs: vec![crate::shape::Run { token, text: "ƒ".to_owned() }],
+                detail: crate::Detail::Title,
+                ground: None,
+            },
+        ]
+    };
+    assert_eq!(crate::size::terminal(function, 0, 0, 100, false), glyph("wire.data", (0, 0)));
+    // Provisional (notation 3.2, #658): an ignored output of a function keeps its `ƒ`, which cannot be hollow.
+    assert_eq!(crate::size::terminal(function, 0, 0, 100, true), glyph("wire.data", (0, 0)));
+    assert_eq!(crate::size::by_type(true, || crate::size::terminal(function, 0, 0, 100, false)), glyph("type.function", (0, 0)));
+
+    // On the left, then the top and the bottom side of a block: the same shapes, centred on the input.
+    let sized = |terminals: &str| {
+        let callee = format!("labcraft 1\n\nfn q(f: fn(f64) -> (f64)) -> (n: i64) {{\n    n = 1\n}}\n{terminals}");
+        let main = "labcraft 1\n\nuse core\n\nfn main() -> (r: i64) {\n    r = q(core.neg)\n}\n";
+        let (checked, names) = checked(&[("main.lcf", main), ("q.lcf", &callee)]);
+        assert_eq!(checked.report.errors(), 0, "{:?}", checked.report.diagnostics());
+        let graph = graph(&checked, &names, "main.lcf");
+        let node = graph.nodes.iter().find(|node| matches!(node.kind, Kind::Call { .. })).unwrap();
+        Sizer::new(false).size(node, None, None)
+    };
+    for terminals in ["", "\nterminals {\n    top 2 f\n}\n", "\nterminals {\n    bottom 2 f\n}\n"] {
+        let block = sized(terminals);
+        let at = block.inputs[0];
+        let expected = glyph("wire.data", at);
+        assert!(expected.iter().all(|shape| block.shapes.contains(shape)), "{terminals:?} {at:?} {:?}", block.shapes);
+    }
+
+    // In the SVG, each `ƒ` (the terminal of the frame and the input of `core.call`) follows its disc, in the paint of
+    // the wire, 1.81 left of its centre and its baseline 1.71 under it, at a size of 6.19.
+    let main = "labcraft 1\n\nuse core\n\nfn main(f: fn(f64) -> (f64), x: f64) -> (y: f64) {\n    y = core.call(f, x)\n}\n";
+    let written = svg(&drawing_of(main), crate::Theme::Light);
+    let hundredths = |number: &str| -> i64 {
+        let (whole, part) = number.split_once('.').unwrap_or((number, ""));
+        let part = format!("{part:0<2}");
+        whole.parse::<i64>().unwrap() * 100 + (if whole.starts_with('-') { -1 } else { 1 }) * part.parse::<i64>().unwrap()
+    };
+    let attribute = |line: &str, name: &str| -> i64 {
+        let (_, rest) = line.split_once(&format!(" {name}=\"")).unwrap();
+        hundredths(rest.split_once('"').unwrap().0)
+    };
+    let lines: Vec<&str> = written.lines().collect();
+    let glyphs: Vec<(&str, &str)> = lines
+        .windows(2)
+        .filter_map(|pair| match pair {
+            [disc, text] if text.ends_with(">ƒ</text>") => Some((*disc, *text)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(glyphs.len(), 2, "{written}");
+    for (disc, text) in glyphs {
+        assert!(disc.starts_with("<circle ") && disc.ends_with(" r=\"3\" style=\"fill: var(--node-fill)\"/>"), "{disc}");
+        assert!(text.contains(" font-size=\"6.19\" style=\"fill: var(--wire-data)\">"), "{text}");
+        assert_eq!((attribute(text, "x"), attribute(text, "y")), (attribute(disc, "cx") - 181, attribute(disc, "cy") + 171), "{disc}\n{text}");
+    }
+}
+
+/// The type argument of `queue.new` is written on its block, under its icon (spec A.5, notation 3.2): the block keeps its
+/// 40, the `plus` of the bottom right of its icon is raised to the top of the rest; its file (`libs/queue/new.lcf`, grid
+/// 32) draws the `stack-2` with three paths in the top left, the highest at 4.52, and the `plus` with two in the bottom
+/// right, the highest at 16.828: it rises by 12.308 of 32, rounded to 12.31. `notifier.new` without one shows its icon
+/// whole. Their blocks are those of their files, in the teal of a channel.
+#[test]
+fn the_type_of_a_new_queue_is_written_on_its_block() {
+    let drawing = drawing_of(CHANNELS);
+    let texts = |node: &str| -> Vec<String> {
+        let group = drawing.groups.iter().find(|group| group.node == node).unwrap();
+        group
+            .shapes
+            .iter()
+            .filter_map(|shape| match shape {
+                Shape::Text { runs, .. } => Some(runs.iter().map(|run| run.text.as_str()).collect::<String>()),
+                _ => None,
+            })
+            .collect()
+    };
+    assert!(texts("q").iter().any(|text| text == "f64"), "{:?}", texts("q"));
+    let icons = |node: &str| {
+        drawing.groups.iter().find(|group| group.node == node).unwrap().shapes.iter().filter(|shape| matches!(shape, Shape::Icon { .. })).count()
+    };
+    assert_eq!((icons("q"), icons("n"), icons("y")), (2, 1, 1));
+    let placed: Vec<(i64, i64, i64, i64, usize)> = drawing
+        .groups
+        .iter()
+        .find(|group| group.node == "q")
+        .unwrap()
+        .shapes
+        .iter()
+        .filter_map(|shape| match shape {
+            Shape::Icon { x, y, width, height, icon } => Some((*x, *y, *width, *height, *icon)),
+            _ => None,
+        })
+        .collect();
+    let [(x, y, width, height, whole), (raised_x, raised_y, raised_width, raised_height, raised)] = placed[..] else { panic!("{placed:?}") };
+    assert_eq!((raised_x, raised_y, raised_width, raised_height), (x, y - height * 1231 / 3200, width, height));
+    assert_eq!((drawing.icons[whole].items.len(), drawing.icons[raised].items.len()), (3, 2));
+    // The block of 40, as that of `notifier.new`, which has no type to write.
+    let block_width = |node: &str| {
+        let group = drawing.groups.iter().find(|group| group.node == node).unwrap();
+        group.shapes.iter().find_map(|shape| match shape {
+            Shape::Rect { width, .. } => Some(*width),
+            _ => None,
+        })
+    };
+    assert_eq!((block_width("q"), block_width("n")), (Some(4000), Some(4000)));
+    let teal = drawing
+        .groups
+        .iter()
+        .find(|group| group.node == "y")
+        .unwrap()
+        .shapes
+        .iter()
+        .any(|shape| matches!(shape, Shape::Rect { paint, .. } if paint.fill == Some(crate::Colour::Written(0x0B_6B57, 0x0B_6B57))));
+    assert!(teal);
+}
+
+/// `notifier.new<T>` splits its icon as `queue.new<T>` does (notation 3.2): its file (`libs/notifier/new.lcf`, grid 32)
+/// draws the `bell` with two paths in the top left, the highest point that of the arc of radius 1.12 centred at
+/// (9, 5.08), 3.96, and the `plus` with two in the bottom right, the highest at 16.828: it rises by 12.868 of 32, rounded
+/// to 12.87. The block keeps its 40, and the type is written on the line of the third place.
+#[test]
+fn the_type_of_a_new_notifier_is_written_under_its_icon() {
+    let drawing = drawing_of(
+        "labcraft 1\n\nuse notifier\n\n/// A notifier.\nfn main(x: bool) -> (z: bool) {\n    n = notifier.new<bool>(initial: x)\n    z = notifier.latest(n)\n}\n",
+    );
+    let group = drawing.groups.iter().find(|group| group.node == "n").unwrap();
+    let placed: Vec<(i64, i64, i64, i64, usize)> = group
+        .shapes
+        .iter()
+        .filter_map(|shape| match shape {
+            Shape::Icon { x, y, width, height, icon } => Some((*x, *y, *width, *height, *icon)),
+            _ => None,
+        })
+        .collect();
+    let [(x, y, width, height, whole), (raised_x, raised_y, raised_width, raised_height, raised)] = placed[..] else { panic!("{placed:?}") };
+    assert_eq!((raised_x, raised_y, raised_width, raised_height), (x, y - height * 1287 / 3200, width, height));
+    assert_eq!((drawing.icons[whole].items.len(), drawing.icons[raised].items.len()), (2, 2));
+    let texts: Vec<String> = group
+        .shapes
+        .iter()
+        .filter_map(|shape| match shape {
+            Shape::Text { runs, .. } => Some(runs.iter().map(|run| run.text.as_str()).collect::<String>()),
+            _ => None,
+        })
+        .collect();
+    assert!(texts.iter().any(|text| text == "bool"), "{texts:?}");
+    // Its middle on the line of the third place, 24 down the block; a text is placed by its baseline, half its cap height
+    // below its middle.
+    let top = group.shapes.iter().find_map(|shape| match shape {
+        Shape::Rect { y, .. } => Some(*y),
+        _ => None,
+    });
+    let middle = group.shapes.iter().find_map(|shape| match shape {
+        Shape::Text { y, size, runs, .. } if runs.iter().map(|run| run.text.as_str()).collect::<String>() == "bool" => {
+            let cap = labcraft_types::text::scale(u64::from(labcraft_types::text::CAP_HEIGHT), *size).unwrap_or(0);
+            Some(*y - (cap + 1) / 2)
+        }
+        _ => None,
+    });
+    assert_eq!(middle.zip(top).map(|(middle, top)| middle - top), Some(2400));
+    let block = group.shapes.iter().find_map(|shape| match shape {
+        Shape::Rect { width, .. } => Some(*width),
+        _ => None,
+    });
+    assert_eq!(block, Some(4000));
+}
+
+/// The SVG draws the beads in the paint of the wire, and the setting of the channels' colour changes the value of
+/// `wire.channel` in the style of the drawing, never the tokens of its shapes (commands.md 9.10).
+#[test]
+fn the_beads_are_drawn_and_the_channel_colour_is_the_users() {
+    let (checked, names) = checked(&[("main.lcf", CHANNELS)]);
+    let draw_in = |view: &ViewState| {
+        let Drawn::Drawing(drawing) = draw(&checked, index_of(&checked, "main.lcf"), &names, view, &DiagramLimits::default()) else { panic!() };
+        drawing
+    };
+    let plain = draw_in(&ViewState::default());
+    let text = svg(&plain, crate::Theme::Light);
+    assert!(text.contains("style=\"fill: var(--wire-channel); stroke: none\""), "{text}");
+    assert!(text.contains("--wire-channel: #0B6B57;"), "{text}");
+    // A dark red that holds 4.5:1 on every light ground, so it is kept as written there.
+    let red = labcraft_graph::Rgb::parse("#8B1A1A").unwrap();
+    let mine = draw_in(&ViewState { appearance: crate::Appearance { channel_color: Some(red), ..Default::default() }, ..ViewState::default() });
+    assert_eq!(crate::style::scope(&mine.style, || crate::style::color("wire.channel", false)), Some(0x8B_1A1A));
+    assert_eq!(mine.groups, plain.groups);
 }

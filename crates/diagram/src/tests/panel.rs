@@ -61,3 +61,71 @@ fn a_size_below_the_least_is_drawn_at_the_least_and_a_size_refused_is_none() {
 fn a_function_without_a_panel_has_no_element() {
     assert_eq!(panel_of(FUNCTION), []);
 }
+
+/// The kinds of each element, from the table of spec 10 in its order (numeric, text_box, button, switch, dropdown, led,
+/// chart, graph, error), whatever their direction: a number shows in a `numeric` and a `chart`; a plain enumeration in a
+/// `dropdown` and a `led`; a `bool` in a `button`, a `switch` and a `led`; a `string` in a `text_box`; an array of numbers
+/// of one dimension in a `chart` only (a `graph` takes two); a declared struct of such arrays in a `graph` only. An element
+/// whose type is not known (`LC5010`: a kind of several types, no input or output of its name, no `ui.set`), or that only
+/// its kind gives (`word`, a `text_box` with no input or output of its name), has every kind.
+#[test]
+fn each_element_has_the_kinds_that_show_its_type() {
+    let function = "labcraft 1\n\nfn f(limit: f64, mode: Mode, on: bool, name: string, trace: [f64], points: Points) -> () {\n}\n\n\
+                    panel {\n    control limit: numeric\n    control mode: dropdown\n    control on: switch\n    control name: text_box\n    \
+                    indicator trace: chart\n    indicator points: graph\n    indicator loose: numeric\n    control word: text_box\n}\n";
+    let points = "labcraft 1\n\ntype Points = struct {\n    x: [f64],\n    y: [f64],\n}\n";
+    let (checked, names) = checked(&[("Mode.lct", MODE), ("Points.lct", points), ("f.lcf", function)]);
+    let elements = own_panel(&checked, index_of(&checked, "f.lcf"), &names);
+    let kinds: Vec<(&str, Vec<&str>)> =
+        elements.iter().map(|element| (element.name.as_str(), element.kinds.iter().map(String::as_str).collect())).collect();
+    let every = vec!["numeric", "text_box", "button", "switch", "dropdown", "led", "chart", "graph", "error"];
+    assert_eq!(
+        kinds,
+        [
+            ("limit", vec!["numeric", "chart"]),
+            ("mode", vec!["dropdown", "led"]),
+            ("on", vec!["button", "switch", "led"]),
+            ("name", vec!["text_box"]),
+            ("trace", vec!["chart"]),
+            ("points", vec!["graph"]),
+            ("loose", every.clone()),
+            ("word", every),
+        ]
+    );
+}
+
+/// The unit a `numeric` shows, which a number typed alone takes (ide.md 3, #610), worked out by hand from spec 10 and 5.4: the
+/// unit its `format:` names (a fill and a width around it, a complex number, an integer shown at another scale, alike), else
+/// that of its type, with or without a default (`v` has none, `s` has its type from its `default:`); a `duration` in seconds;
+/// a format of another dimension (`LC5021`) is drawn as if it were not written; none for a type without a unit, one whose
+/// text does not read back (#617), and for another kind.
+#[test]
+fn a_numeric_carries_the_unit_it_shows() {
+    let function = "labcraft 1\n\nfn f(v: f64[V], w: f64[V], c: c128[V], d: duration, n: i32[mV], m: f64[V], a: f64[V], plain: f64, \
+                    q: string, r: f64[mV/s], rf: f64[mV/s]) -> () {\n}\n\npanel {\n    control v: numeric\n    control w: numeric(format: \"*>14.2 mV\")\n    \
+                    control c: numeric(format: \".1 mV\")\n    control d: numeric\n    control n: numeric(format: \".1 V\")\n    \
+                    control m: numeric(format: \".2\")\n    control a: numeric(format: \".2 A\")\n    control plain: numeric\n    \
+                    control q: text_box\n    control s: numeric(default: 5 V, format: \".2 V\")\n    \
+                    control r: numeric\n    control rf: numeric(format: \".1 V/s\")\n}\n";
+    let elements = panel_of(function);
+    let units: Vec<(&str, Option<&str>)> = elements.iter().map(|element| (element.name.as_str(), element.unit.as_deref())).collect();
+    assert_eq!(
+        units,
+        [
+            ("v", Some("V")),
+            ("w", Some("mV")),
+            ("c", Some("mV")),
+            ("d", Some("s")),
+            ("n", Some("V")),
+            ("m", Some("V")),
+            ("a", Some("V")),
+            ("plain", None),
+            ("q", None),
+            ("s", Some("V")),
+            // `mV/s` has no name of the table: its text is an expanded form with a scale, `0.001*m^2*kg/s^4/A`, which does
+            // not read back (#617), so no unit, unless the format names one.
+            ("r", None),
+            ("rf", Some("V/s")),
+        ]
+    );
+}

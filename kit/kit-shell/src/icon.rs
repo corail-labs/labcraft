@@ -23,6 +23,8 @@ pub enum Icon {
     Block,
     /// Two columns: the text beside the diagram.
     Split,
+    /// Two columns, a knob in the left one: the panel beside the diagram.
+    PanelSplit,
     /// A front panel: a window with a knob and a gauge.
     Panel,
     /// Four corners: fit the diagram to the view.
@@ -47,6 +49,8 @@ pub enum Icon {
     Watch,
     /// A line of a signal: record the values of a run.
     Record,
+    /// A clock: the clock of a run, real or simulated.
+    Clock,
     /// Two windows side by side: every function in a window of its own.
     DetachedMode,
     /// A gear: the `Settings` dialog (ide.md 2).
@@ -64,7 +68,31 @@ pub enum Icon {
 /// A button showing an icon that can be on, as one of a group (the views of a tab): its hover text names it; the one on
 /// has the background of the selection and a line of the accent under it.
 pub fn toggle(ui: &mut egui::Ui, icon: Icon, on: bool, enabled: bool, hover: &str) -> Response {
-    let size = Vec2::new(ui.spacing().interact_size.y + 4.0, ui.spacing().interact_size.y);
+    drawn_toggle(ui, icon, None, hover, on, enabled, hover)
+}
+
+/// A toggle showing an icon then a short text that says its state, for a choice that must read without a hover: drawn
+/// as [`toggle`], on or off; `name` names it for the readers of the screen, whatever its state.
+pub fn toggle_text(ui: &mut egui::Ui, icon: Icon, text: &str, name: &str, on: bool, enabled: bool, hover: &str) -> Response {
+    drawn_toggle(ui, icon, Some(text), name, on, enabled, hover)
+}
+
+/// [`toggle`] and [`toggle_text`]: the icon, then the text if there is one.
+fn drawn_toggle(ui: &mut egui::Ui, icon: Icon, text: Option<&str>, name: &str, on: bool, enabled: bool, hover: &str) -> Response {
+    let visuals = ui.visuals();
+    let colour = if !enabled {
+        visuals.weak_text_color().gamma_multiply(0.6)
+    } else if on {
+        visuals.strong_text_color()
+    } else {
+        visuals.weak_text_color()
+    };
+    let height = ui.spacing().interact_size.y;
+    let galley = text.map(|text| ui.painter().layout_no_wrap(text.to_owned(), egui::TextStyle::Button.resolve(ui.style()), colour));
+    let size = match &galley {
+        Some(galley) => Vec2::new(6.0 + 16.0 + 4.0 + galley.size().x + 8.0, height),
+        None => Vec2::new(height + 4.0, height),
+    };
     let sense = if enabled { Sense::click() } else { Sense::hover() };
     let (rect, response) = ui.allocate_exact_size(size, sense);
     if ui.is_rect_visible(rect) {
@@ -76,16 +104,17 @@ pub fn toggle(ui: &mut egui::Ui, icon: Icon, on: bool, enabled: bool, hover: &st
         } else if response.hovered() && enabled {
             ui.painter().rect_filled(rect, visuals.widgets.hovered.corner_radius, visuals.widgets.hovered.weak_bg_fill);
         }
-        let colour = if !enabled {
-            visuals.weak_text_color().gamma_multiply(0.6)
-        } else if on {
-            visuals.strong_text_color()
-        } else {
-            visuals.weak_text_color()
-        };
-        paint(ui, Rect::from_center_size(rect.center(), Vec2::splat(16.0)), icon, colour);
+        match galley {
+            Some(galley) => {
+                let icon_rect = Rect::from_center_size(egui::pos2(rect.left() + 6.0 + 8.0, rect.center().y), Vec2::splat(16.0));
+                paint(ui, icon_rect, icon, colour);
+                let at = egui::pos2(icon_rect.right() + 4.0, rect.center().y - galley.size().y / 2.0);
+                ui.painter().galley(at, galley, colour);
+            }
+            None => paint(ui, Rect::from_center_size(rect.center(), Vec2::splat(16.0)), icon, colour),
+        }
     }
-    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, on, hover));
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, on, name));
     response.on_hover_text(hover)
 }
 
@@ -130,12 +159,15 @@ pub fn leading(ui: &mut egui::Ui, icon: Icon, colour: Color32) {
     }
 }
 
-/// The SVG files of Lucide that the icons are (ISC, `assets/icons/lucide/`, `ATTRIBUTION.md`), by their name.
+/// The SVG files of Lucide that the icons are, and one drawn after them (ISC, `assets/icons/lucide/`, `ATTRIBUTION.md`), by
+/// their name.
 const LUCIDE: &[(&str, &[u8])] = &[
     ("activity", include_bytes!("../../../assets/icons/lucide/activity.svg")),
     ("app-window", include_bytes!("../../../assets/icons/lucide/app-window.svg")),
     ("circle-dot", include_bytes!("../../../assets/icons/lucide/circle-dot.svg")),
+    ("clock", include_bytes!("../../../assets/icons/lucide/clock.svg")),
     ("columns-2", include_bytes!("../../../assets/icons/lucide/columns-2.svg")),
+    ("columns-2-knob", include_bytes!("../../../assets/icons/lucide/columns-2-knob.svg")),
     ("eye", include_bytes!("../../../assets/icons/lucide/eye.svg")),
     ("file-code", include_bytes!("../../../assets/icons/lucide/file-code.svg")),
     ("folder", include_bytes!("../../../assets/icons/lucide/folder.svg")),
@@ -161,7 +193,7 @@ const LUCIDE: &[(&str, &[u8])] = &[
 ];
 
 impl Icon {
-    /// The name of its file of Lucide.
+    /// The name of its file in `assets/icons/lucide/`: a Lucide icon, or one drawn after one.
     pub fn lucide(self) -> &'static str {
         match self {
             Icon::Home => "house",
@@ -172,6 +204,7 @@ impl Icon {
             Icon::Text => "text",
             Icon::Block => "square-function",
             Icon::Split => "columns-2",
+            Icon::PanelSplit => "columns-2-knob",
             Icon::Panel => "gauge",
             Icon::Fit => "scan",
             Icon::Detach => "square-arrow-out-up-right",
@@ -184,6 +217,7 @@ impl Icon {
             Icon::Breakpoint => "circle-dot",
             Icon::Watch => "eye",
             Icon::Record => "activity",
+            Icon::Clock => "clock",
             Icon::DetachedMode => "app-window",
             Icon::Settings => "settings",
             Icon::Sun => "sun",

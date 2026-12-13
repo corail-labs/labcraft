@@ -17,7 +17,10 @@ An `expected.json` is worked out from the documents, never taken from the output
 One folder per case, one error in each. The cases of `LC5020`, `LC5021` and `LC5022` are those of scenario 4 of
 [acceptance-0.6.0.md](../../docs/acceptance-0.6.0.md), the kinds of the panel: `LC5021` is a warning, whose case has that
 one diagnostic and the status `ok`. Those of `LC2010`, `LC5023` and `LC5024` are those of scenario 5, the element
-parameters, several for `LC5023`, one for each way of getting it wrong. From inside the folder, `labcraft-cli check --json .` must
+parameters, several for `LC5023`, one for each way of getting it wrong. That of `queue-new-without-a-type` (`LC3019`) is of
+scenario 5 of [acceptance-0.7.0.md](../../docs/acceptance-0.7.0.md), the queues; those of `LC4004` and `LC4107` are those of
+scenario 6, a `for` that stops early: `LC4107` is a warning, with a case in a `for` and one in a `loop`. From inside the
+folder, `labcraft-cli check --json .` must
 give `expected.json`:
 
 - `schema`, `status`, `summary.errors` and `summary.warnings` are compared; the other counts are not;
@@ -34,7 +37,8 @@ and is not part of the `checks` workflow.
 
 ## `runs/`: the corpus of runs
 
-The reference of `run` ([architecture](../../docs/architecture.md), section 10.11), scenarios 1, 3 and 4. One folder
+The reference of `run` ([architecture](../../docs/architecture.md), section 10.11), scenarios 1, 3 and 4, and the queues,
+notifiers and deadlocks of scenarios 5 and 7 of [acceptance-0.7.0.md](../../docs/acceptance-0.7.0.md). One folder
 per case:
 
 - `run.json` gives the parameters of `run.start` ([commands.md](../../docs/commands.md), section 6.4), as `run.start`
@@ -45,6 +49,9 @@ per case:
   says how its values were found. An object compares the keys it gives, an array every element in order, so an output
   given by its name alone is not compared; numbers compare as numbers. A number of a run in real time, which depends on
   the machine, is given as a range, `{"at_least": 1000, "below": 1500}`.
+- `expected.json` may also give `run_panel`: the answer of `run.panel` (commands.md, section 6.4) once the run has ended,
+  read with no parameter, which compares as a part of the report. WASM, whose run to its end keeps no run to read, skips
+  it.
 
 **A run in real time** (`"mode": "real_time"`, decision of the owner, 2026-11-11) asserts what does not depend on the
 speed of the machine: the status, the outputs, the resources, the commands and answers of each instrument in order but
@@ -59,7 +66,10 @@ that `two_benches` makes (`python tests/acceptance/runs/noise.py 1 230 0.05 10`)
 `tests/harness` gives every `run.json` to `run.start` unchanged, on a session of `engine` whose root is the repository
 held in memory: natively through the command, with the real clock for a case in real time, in WASM, which has no
 threads, through `engine::run_to_end`, the same judging, run and report. It reads back the trace that the run wrote to `.labcraft/runs/`, and checks that each line reads
-and that its last says the status of the report. Only Rust runs the corpus: the Python proof of concept, which also ran it, was retired after M0 (2026-11-15).
+and that its last says the status of the report. A case whose function writes with `file` (0.7.0, `examples/soak_bench/`)
+is left out of it: `file` writes on the real file system, which the repository in memory is not, and WASM has none.
+`apps/labcraft-cli/tests/run.rs` runs such a case natively instead, on a copy of its folder, through the command and
+`run.start`, with the same checks of its report and its trace. Only Rust runs the corpus: the Python proof of concept, which also ran it, was retired after M0 (2026-11-15).
 
 [`agent/scenario-1.sh`](agent/scenario-1.sh) plays scenario 1 itself, by hand: five Claude Code sessions, each in an
 empty folder with the MCP server and the skills, then [`agent/scenario-1.py`](agent/scenario-1.py) checks what each left

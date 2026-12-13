@@ -287,9 +287,31 @@ pub trait Observer {
     fn arm(&mut self, at: i64, frame: u64, node: &Node, iter: &[u64], arm: usize) {
         let _ = (at, frame, node, iter, arm);
     }
+    /// An `events` took the arm at this index (spec 6.5): the event it took, none for its `timeout`.
+    #[allow(clippy::too_many_arguments)]
+    fn event_arm(&mut self, at: i64, frame: u64, node: &Node, iter: &[u64], arm: usize, event: Option<EventValue<'_>>, handles: &dyn Describe) {
+        let _ = (at, frame, node, iter, arm, event, handles);
+    }
+    /// An `events` dropped the oldest event of its queue, of the source of the arm at this index (spec 6.5).
+    #[allow(clippy::too_many_arguments)]
+    fn dropped(&mut self, at: i64, frame: u64, node: &Node, iter: &[u64], arm: usize, event: EventValue<'_>, handles: &dyn Describe) {
+        let _ = (at, frame, node, iter, arm, event, handles);
+    }
+    /// The number of the last event it wrote, as the trace numbers it (`seq`), which the `from` of an event of an `events` gives;
+    /// none when it numbers none, or has stopped writing.
+    fn last(&self) -> Option<u64> {
+        None
+    }
     fn set(&mut self, at: i64, frame: u64, element: ElementId, value: &Value, by: SetBy, handles: &dyn Describe) {
         let _ = (at, frame, element, value, by, handles);
     }
+}
+
+/// An event of an `events` (spec 6.5): its value, and the number of the event of the trace that made it ([`Observer::last`]).
+#[derive(Clone, Copy, Debug)]
+pub struct EventValue<'a> {
+    pub value: &'a Value,
+    pub from: Option<u64>,
 }
 
 /// What a node gave when it ended: its outputs, in the order of its signature, and whether it skipped (spec 7.2), when they
@@ -346,6 +368,69 @@ pub struct AbortAt {
     pub loops: Vec<LoopAt>,
 }
 
+/// Where a queue or a notifier was made (commands.md 7): the node of its `queue.new` or `notifier.new`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MadeAt {
+    pub function: FunctionId,
+    pub node: Option<Name>,
+    pub origin: Option<Id>,
+}
+
+/// A queue that was never closed when the run ended (commands.md 7, `queues`).
+#[derive(Clone, Debug)]
+pub struct OpenQueue {
+    pub made: MadeAt,
+    /// How many values it still held.
+    pub items: u64,
+}
+
+/// What a task waited for when the run ended (commands.md 7, `waits`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum WaitFor {
+    /// A queue, empty for a `queue.dequeue`, full for a `queue.enqueue`.
+    Queue {
+        made: MadeAt,
+        full: bool,
+    },
+    Notifier {
+        made: MadeAt,
+    },
+    /// The lock of the resource opened there (spec 8.1).
+    Lock {
+        made: MadeAt,
+    },
+    /// A `time.wait`, for the time it still had to sleep.
+    Timeout {
+        ns: i64,
+    },
+    /// An `events` (spec 6.5), by the names of its sources other than its `timeout`, in the order of its arms.
+    Events {
+        sources: Vec<Name>,
+    },
+}
+
+/// An `events` that dropped events past the bound of its queue (spec 6.5, commands.md 7, `events`).
+#[derive(Clone, Debug)]
+pub struct DroppedAt {
+    pub function: FunctionId,
+    pub node: Name,
+    pub origin: Id,
+    /// The number of the frame of its call, as the trace numbers it.
+    pub frame: u64,
+    /// How many it dropped, by source, in the order of its arms: only the sources that dropped one.
+    pub dropped: Vec<(Name, u64)>,
+}
+
+/// A task that waited when the run ended, on a deadlock (`LC8010`) or an abort (spec 8.3).
+#[derive(Clone, Debug)]
+pub struct WaitAt {
+    pub function: FunctionId,
+    pub node: Option<Name>,
+    /// The loops around it, outermost first.
+    pub loops: Vec<LoopAt>,
+    pub what: WaitFor,
+}
+
 /// A resource the run opened (spec 8.1): a handle that a native call gave.
 #[derive(Clone, Debug)]
 pub struct Resource {
@@ -392,9 +477,17 @@ pub struct RunEnd {
     /// The lines the program wrote with `console.write_line`.
     pub console: ConsoleLines,
     pub panel: Vec<Applied>,
+    /// How many queues `queue.new` made (spec 8.3).
+    pub queues_made: u64,
+    /// The queues never closed, in the order they were made.
+    pub open_queues: Vec<OpenQueue>,
+    /// On a deadlock or an abort, each task that waited, in the global order.
+    pub waits: Vec<WaitAt>,
+    /// Each `events` that dropped events, in the order its call ended (spec 6.5).
+    pub events: Vec<DroppedAt>,
     /// Nodes run, skipped ones included.
     pub nodes: u64,
-    /// The logical size still counted when the run ended: 0 when it finished, since its outputs are given back.
+    /// The logical size still counted when the run ended: 0 for every end, since what the run held is given back.
     pub held: u64,
 }
 

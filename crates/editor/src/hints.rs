@@ -1,0 +1,365 @@
+//! The hint of the status bar (notation 2.6, ide.md 2): what the pointer is over, and the gestures that would act on
+//! it, as the table of gestures says them, with the modifier that the settings give.
+//!
+//! [`ROWS`] is the one place of the texts. Each row names its line of the table of gestures of
+//! `docs/visual-notation.md` (2.6) by its two first cells, and a row shows only where its target in that line holds:
+//! a wired terminal, a terminal of a block. The test `the_hints_and_the_table_of_gestures_name_each_other` ties both
+//! ways: each row of the hints is a line of the table, and each line of the table is a row of the hints or is listed in
+//! [`NOT_HINTED`], so that a gesture added to the table fails it until it has its hint or is set aside.
+
+use egui::{CursorIcon, Modifiers};
+
+use crate::Shown;
+
+/// How a key reads in a hint: `Ctrl` and `Alt`, `Cmd` and `Option` on macOS (notation 2.6).
+pub(crate) const CTRL: &str = if cfg!(target_os = "macos") { "Cmd" } else { "Ctrl" };
+pub(crate) const ALT: &str = if cfg!(target_os = "macos") { "Option" } else { "Alt" };
+
+/// What the pointer is over, as a press would take it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Target {
+    Node,
+    Wire,
+    /// A terminal that takes a wire.
+    Input,
+    /// A terminal where a wire starts.
+    Output,
+    /// The pill of an inline constant.
+    Pill,
+    /// The name of a terminal of the frame of the function, or the pill of its default.
+    Name,
+    /// The header or the left edge of a structure.
+    Header,
+    /// The right edge, the bottom edge or the corner of a frame or of a structure.
+    Resize,
+    /// The bottom edge of a variadic call or of an array.
+    Values,
+}
+
+/// What the target is, beyond its kind, for the rows that hold only for some.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Over {
+    pub target: Target,
+    /// A terminal that holds a wire: the one that `Ctrl+drag` takes.
+    pub wired: bool,
+    /// A terminal of a block that `Alt+drag` moves.
+    pub block: bool,
+    /// A terminal of the frame of the function, which `Alt+drag` slides along its edge.
+    pub frame: bool,
+    /// A node that has a name: a drag moves only that (a press on one without a name selects it, and moves nothing).
+    pub named: bool,
+}
+
+impl Over {
+    pub(crate) fn of(target: Target) -> Over {
+        Over { target, wired: false, block: false, frame: false, named: false }
+    }
+}
+
+/// The keys of a row, before the settings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Keys {
+    None,
+    Shift,
+    Ctrl,
+    /// The modifier of the drag on a wire and on a terminal: Alt, or Shift+Alt by the setting.
+    Alt,
+}
+
+/// What a row asks of its target.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Needs {
+    Nothing,
+    Wired,
+    Block,
+    Frame,
+    Named,
+}
+
+/// A row of the table of gestures that the status bar names.
+struct Row {
+    targets: &'static [Target],
+    keys: Keys,
+    needs: Needs,
+    /// A drag, or a click.
+    drag: bool,
+    /// What it does, in the words of the status bar.
+    does: &'static str,
+    /// The cursor that a drag of the row would take when its keys are held.
+    cursor: Option<CursorIcon>,
+    /// Whether the setting "drag on a wire" on `branch` swaps its keys with the plain drag.
+    swapped_by_drag_on_wire: bool,
+    /// Its line of the table of gestures: its cell of the gesture, and the start of its cell of the target.
+    #[cfg_attr(not(test), allow(dead_code))]
+    notation: (&'static str, &'static str),
+}
+
+const fn row(targets: &'static [Target], keys: Keys, drag: bool, does: &'static str, notation: (&'static str, &'static str)) -> Row {
+    Row { targets, keys, needs: Needs::Nothing, drag, does, cursor: None, swapped_by_drag_on_wire: false, notation }
+}
+
+const SELECTS: (&str, &str) = ("Click", "a node, a wire, a terminal");
+const ADDS: (&str, &str) = ("Shift+click, Ctrl+click", "a node, a wire");
+const FRAME_TERMINAL: (&str, &str) = ("Drag", "the name of a terminal of the frame");
+
+/// The table of the hints, in the order they are said.
+const ROWS: &[Row] = &[
+    Row { needs: Needs::Named, ..row(&[Target::Node], Keys::None, true, "move", ("Drag", "a node, or the selection")) },
+    Row { swapped_by_drag_on_wire: true, ..row(&[Target::Wire], Keys::None, true, "move a segment", ("Drag", "a segment of a wire")) },
+    Row {
+        cursor: Some(CursorIcon::Crosshair),
+        swapped_by_drag_on_wire: true,
+        ..row(&[Target::Wire], Keys::Alt, true, "branch", ("Alt+drag", "a wire"))
+    },
+    row(&[Target::Output], Keys::None, true, "wire", ("Drag", "an output")),
+    row(&[Target::Input], Keys::None, true, "wire", ("Drag", "an input")),
+    row(&[Target::Pill], Keys::None, true, "wire to a second input", ("Drag", "the pill of an inline constant")),
+    row(&[Target::Name], Keys::None, true, "slide along its edge", FRAME_TERMINAL),
+    row(&[Target::Header], Keys::None, true, "move", ("Drag", "the header or the left edge of a structure")),
+    row(&[Target::Resize], Keys::None, true, "resize", ("Drag", "the right edge, the bottom edge")),
+    row(&[Target::Values], Keys::None, true, "add or remove values", ("Drag", "the bottom edge of a variadic")),
+    Row {
+        needs: Needs::Wired,
+        cursor: Some(CursorIcon::Grab),
+        ..row(&[Target::Input, Target::Output], Keys::Ctrl, true, "move the end of its wire", ("Ctrl+drag", "a wired terminal"))
+    },
+    Row {
+        needs: Needs::Block,
+        cursor: Some(CursorIcon::Move),
+        ..row(&[Target::Input, Target::Output], Keys::Alt, true, "move it", ("Alt+drag", "a terminal of a block"))
+    },
+    Row {
+        needs: Needs::Frame,
+        cursor: Some(CursorIcon::Move),
+        ..row(&[Target::Input, Target::Output], Keys::Alt, true, "slide along its edge", FRAME_TERMINAL)
+    },
+    row(&[Target::Node, Target::Wire, Target::Input, Target::Output], Keys::None, false, "select", SELECTS),
+    row(&[Target::Node, Target::Wire], Keys::Shift, false, "add", ADDS),
+    row(&[Target::Node, Target::Wire], Keys::Ctrl, false, "add", ADDS),
+];
+
+/// The lines of the table of gestures that the status bar does not name: those that act on no node, wire or terminal
+/// of the diagram under the pointer, and those that are not drags and clicks of the canvas (the menus, the fields, the
+/// view `Block`). Each is the cell of the gesture and the start of the cell of the target.
+#[cfg(test)]
+const NOT_HINTED: &[(&str, &str)] = &[
+    ("Drag", "the empty canvas"),
+    ("Middle drag, wheel, two fingers", "anywhere"),
+    ("Drag", "the thumb of a scroll bar"),
+    ("Click", "the track of a scroll bar"),
+    ("Drop", "a wire from a terminal of a node that holds nothing"),
+    ("Drag", "a terminal, the right edge, the bottom edge or their corner, of the block"),
+    ("Double-click, or F2", "the name of a node"),
+    ("Double-click", "a pill of a constant"),
+    ("Double-click", "the pill of a named constant"),
+    ("Double-click, or F2", "the name of a terminal of the frame"),
+    ("Double-click, or F2 with nothing selected", "the title of the frame"),
+    ("Double-click", "the pill of the default"),
+    ("Double-click", "the tag of an element"),
+    ("Double-click", "the body of a call"),
+    ("Right-click", "a node, a wire, a terminal"),
+    ("Right-click", "the edge of the frame"),
+    ("Right-click", "the empty canvas"),
+    ("Drop", "from the panel"),
+];
+
+/// The hint of the status bar and the cursor of the pointer.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Hint {
+    pub text: String,
+    /// What a drag would do, when the keys held are exactly those of one drag: the shape of the cursor.
+    pub cursor: Option<CursorIcon>,
+}
+
+/// The keys of a row once the settings are read: Shift, Ctrl, Alt.
+fn needs(keys: Keys, shown: &Shown) -> (bool, bool, bool) {
+    match keys {
+        Keys::None => (false, false, false),
+        Keys::Shift => (true, false, false),
+        Keys::Ctrl => (false, true, false),
+        Keys::Alt => (shown.route_with_shift_alt, false, true),
+    }
+}
+
+/// How a row says its keys, by the settings: `Alt+`, `Shift+Alt+`, `Ctrl+`.
+fn said(keys: (bool, bool, bool)) -> String {
+    let mut said = String::new();
+    if keys.0 {
+        said.push_str("Shift+");
+    }
+    if keys.1 {
+        said.push_str(CTRL);
+        said.push('+');
+    }
+    if keys.2 {
+        said.push_str(ALT);
+        said.push('+');
+    }
+    said
+}
+
+/// The hint over `over` with the modifiers `held`: every row that holds there, or, with a modifier held, those that
+/// the held keys start (part of Shift+Alt, say) or do (Shift+Alt when Alt alone is the modifier, as the canvas takes
+/// it). The cursor is that of the one drag whose keys are exactly those held. None when no row is left.
+pub(crate) fn hint(over: Over, held: Modifiers, shown: &Shown) -> Option<Hint> {
+    let held = (held.shift, held.command, held.alt);
+    let any = held != (false, false, false);
+    let mut parts = Vec::new();
+    let mut exact = Vec::new();
+    for row in ROWS.iter().filter(|row| row.targets.contains(&over.target)) {
+        let holds = match row.needs {
+            Needs::Nothing => true,
+            Needs::Wired => over.wired,
+            Needs::Block => over.block,
+            Needs::Frame => over.frame,
+            Needs::Named => over.named,
+        };
+        if !holds {
+            continue;
+        }
+        let mut keys = row.keys;
+        if row.swapped_by_drag_on_wire && shown.branch_on_drag {
+            keys = if keys == Keys::None { Keys::Alt } else { Keys::None };
+        }
+        let wanted = needs(keys, shown);
+        // Shift with Alt does what Alt does, unless the setting asks for both (lib.rs, the drag on a wire).
+        let alt_does = keys == Keys::Alt && !shown.route_with_shift_alt && held == (true, false, true);
+        let started = held.0 <= wanted.0 && held.1 <= wanted.1 && held.2 <= wanted.2;
+        if any && !(started || alt_does) {
+            continue;
+        }
+        let act = if row.drag { "drag" } else { "click" };
+        parts.push(format!("{}{act}: {}", said(wanted), row.does));
+        if row.drag && any {
+            exact.push((held == wanted || alt_does).then_some(row.cursor).flatten());
+        } else if any {
+            exact.push(None);
+        }
+    }
+    if parts.is_empty() {
+        return None;
+    }
+    // The cursor takes the shape of the drag when it is the only row whose keys are exactly those held.
+    let cursor = match exact.iter().flatten().collect::<Vec<_>>().as_slice() {
+        [cursor] => Some(**cursor),
+        _ => None,
+    };
+    Some(Hint { text: parts.join(" · "), cursor })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn text(over: Over, held: Modifiers, shown: &Shown) -> Option<String> {
+        hint(over, held, shown).map(|hint| hint.text)
+    }
+
+    fn alt() -> Modifiers {
+        Modifiers { alt: true, ..Modifiers::NONE }
+    }
+
+    /// Notation 2.6: Alt+drag on a wire starts a branch, a drag moves its segment; the setting "drag on a wire" swaps
+    /// the two rows, and the modifier is Shift+Alt when the setting says so.
+    #[test]
+    fn a_wire_says_its_drags_by_the_settings() {
+        let wire = Over::of(Target::Wire);
+        let plain = Shown::default();
+        let said = format!("drag: move a segment · {ALT}+drag: branch · click: select · Shift+click: add · {CTRL}+click: add");
+        assert_eq!(text(wire, Modifiers::NONE, &plain), Some(said));
+        let branch = Shown { branch_on_drag: true, ..Shown::default() };
+        let swapped = format!("{ALT}+drag: move a segment · drag: branch · click: select · Shift+click: add · {CTRL}+click: add");
+        assert_eq!(text(wire, Modifiers::NONE, &branch), Some(swapped));
+        let shifted = Shown { route_with_shift_alt: true, ..Shown::default() };
+        let said = format!("drag: move a segment · Shift+{ALT}+drag: branch · click: select · Shift+click: add · {CTRL}+click: add");
+        assert_eq!(text(wire, Modifiers::NONE, &shifted), Some(said));
+    }
+
+    /// With a modifier held, the rows that its keys start or do; the cursor changes only on the keys of one drag.
+    #[test]
+    fn a_modifier_held_keeps_its_rows_and_gives_the_cursor() {
+        let wire = Over::of(Target::Wire);
+        let plain = Shown::default();
+        let held = hint(wire, alt(), &plain);
+        assert_eq!(held, Some(Hint { text: format!("{ALT}+drag: branch"), cursor: Some(CursorIcon::Crosshair) }));
+        // The canvas branches with Shift+Alt as it does with Alt, unless the setting asks for both: the hint says so.
+        let both = Modifiers { shift: true, alt: true, ..Modifiers::NONE };
+        assert_eq!(hint(wire, both, &plain), Some(Hint { text: format!("{ALT}+drag: branch"), cursor: Some(CursorIcon::Crosshair) }));
+        assert_eq!(text(wire, Modifiers::COMMAND, &plain), Some(format!("{CTRL}+click: add")));
+        assert_eq!(text(Over::of(Target::Node), alt(), &plain), None);
+        // Shift alone, with Shift+Alt for the modifier: its rows and the row it starts, the cursor unchanged.
+        let shifted = Shown { route_with_shift_alt: true, ..Shown::default() };
+        let shift = Modifiers { shift: true, ..Modifiers::NONE };
+        assert_eq!(hint(wire, shift, &shifted), Some(Hint { text: format!("Shift+{ALT}+drag: branch · Shift+click: add"), cursor: None }));
+        assert_eq!(hint(wire, both, &shifted), Some(Hint { text: format!("Shift+{ALT}+drag: branch"), cursor: Some(CursorIcon::Crosshair) }));
+    }
+
+    /// A row shows only where its target in the table holds (notation 2.6): a wired terminal, a terminal of a block, a
+    /// terminal of the frame; the cursor of Ctrl on a wired terminal is a hand.
+    #[test]
+    fn a_terminal_says_the_rows_that_hold_for_it() {
+        let plain = Shown::default();
+        let free = Over::of(Target::Output);
+        assert_eq!(text(free, Modifiers::NONE, &plain).as_deref(), Some("drag: wire · click: select"));
+        assert_eq!(text(free, Modifiers::COMMAND, &plain), None);
+        let wired = Over { wired: true, ..free };
+        assert_eq!(text(wired, Modifiers::NONE, &plain), Some(format!("drag: wire · {CTRL}+drag: move the end of its wire · click: select")));
+        assert_eq!(hint(wired, Modifiers::COMMAND, &plain).map(|hint| hint.cursor), Some(Some(CursorIcon::Grab)));
+        let block = Over { block: true, ..free };
+        assert_eq!(text(block, alt(), &plain), Some(format!("{ALT}+drag: move it")));
+        let frame = Over { frame: true, ..Over::of(Target::Input) };
+        assert_eq!(text(frame, alt(), &plain), Some(format!("{ALT}+drag: slide along its edge")));
+        assert_eq!(text(Over::of(Target::Resize), Modifiers::NONE, &plain).as_deref(), Some("drag: resize"));
+        assert_eq!(text(Over::of(Target::Values), Modifiers::NONE, &plain).as_deref(), Some("drag: add or remove values"));
+        assert_eq!(text(Over::of(Target::Pill), Modifiers::NONE, &plain).as_deref(), Some("drag: wire to a second input"));
+    }
+
+    /// A press on a node without a name selects it and moves nothing (the drag of a node needs a name): no `drag: move`.
+    #[test]
+    fn a_node_without_a_name_is_not_said_to_move() {
+        let plain = Shown::default();
+        let named = Over { named: true, ..Over::of(Target::Node) };
+        assert_eq!(
+            text(named, Modifiers::NONE, &plain).as_deref(),
+            Some(&*format!("drag: move · click: select · Shift+click: add · {CTRL}+click: add"))
+        );
+        assert_eq!(text(Over::of(Target::Node), Modifiers::NONE, &plain), Some(format!("click: select · Shift+click: add · {CTRL}+click: add")));
+    }
+
+    /// The lines of the pointer table of notation 2.6: the cell of the gesture and the cell of the target.
+    fn table() -> Vec<(String, String)> {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/visual-notation.md");
+        let notation = std::fs::read_to_string(path).unwrap_or_default();
+        let start = notation.find("**With the pointer.**").unwrap_or(0);
+        let end = notation.find("**Scroll bars.**").unwrap_or(0);
+        notation
+            .get(start..end)
+            .unwrap_or_default()
+            .lines()
+            .filter(|line| line.starts_with("| ") && !line.starts_with("| Gesture |"))
+            .filter_map(|line| {
+                let cells: Vec<&str> = line.split('|').map(str::trim).collect();
+                Some((cells.get(1)?.to_string(), cells.get(2)?.to_string()))
+            })
+            .collect()
+    }
+
+    /// Both ways: each row of the hints is a line of the table of gestures (notation 2.6), and each line of the table
+    /// is a row of the hints or is listed as not hinted. A line added to the table fails here until it is one or the other.
+    #[test]
+    fn the_hints_and_the_table_of_gestures_name_each_other() {
+        let table = table();
+        assert!(table.len() > 20, "the table was not found: {} lines", table.len());
+        let is = |line: &(String, String), (gesture, target): (&str, &str)| line.0 == gesture && line.1.starts_with(target);
+        for row in ROWS {
+            assert!(table.iter().any(|line| is(line, row.notation)), "no line of the table is {:?}", row.notation);
+        }
+        for named in NOT_HINTED {
+            assert!(table.iter().any(|line| is(line, *named)), "no line of the table is {named:?}");
+        }
+        for line in &table {
+            let hinted = ROWS.iter().any(|row| is(line, row.notation)) || NOT_HINTED.iter().any(|named| is(line, *named));
+            assert!(hinted, "the line {line:?} of the table has no hint and is not set aside in NOT_HINTED");
+        }
+    }
+}

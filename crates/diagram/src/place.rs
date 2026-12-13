@@ -17,8 +17,9 @@
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BinaryHeap, HashMap};
 
-use crate::graph::{BodyOf, End, FrameTerminal, Graph, Kind, Node, StructureKind};
-use crate::route::{self, At, Ends, Routed, Side};
+use crate::graph::{BodyOf, Edge, End, FrameTerminal, Graph, Kind, Node, StructureKind};
+use crate::route::{self, At, Routed, Side};
+use crate::routing::{Anchor, Routing, Standing};
 use crate::size::{self, Sized, Text, pill_width};
 use crate::style;
 /// Sweeps of barycentres, each one way then the other.
@@ -97,6 +98,8 @@ pub struct Placement {
     pub frames: Vec<FrameAt>,
     /// The wires of each body, routed, by net.
     pub routes: Vec<Vec<Routed>>,
+    /// What the routes of each body were made from, for the preview of a drag (architecture 12.4).
+    pub routings: Vec<Routing>,
 }
 
 /// A body placed, from the top-left corner of its frame.
@@ -115,6 +118,7 @@ struct BodyPlace {
     /// Its wires, from the corner.
     routes: Vec<Routed>,
     from_file: bool,
+    routing: Routing,
 }
 
 /// The error pair of a node: its input and its output on its bottom line (notation 3.1), or those of a structure.
@@ -244,7 +248,7 @@ fn place_with(
         }
         let header = match body.owner.and_then(|owner| Some((owner, graph.nodes.get(owner)?))) {
             Some((owner, _)) if titles.tabs.contains(&owner) => style::tab_arm_header(),
-            Some((_, found)) if matches!(&found.kind, Kind::Structure(structure) if matches!(structure.kind, StructureKind::Match | StructureKind::Handle)) => {
+            Some((_, found)) if matches!(&found.kind, Kind::Structure(structure) if matches!(structure.kind, StructureKind::Match | StructureKind::Handle | StructureKind::Events)) => {
                 style::arm_header()
             }
             _ => style::frame_header(),
@@ -262,10 +266,19 @@ fn place_with(
         offset.2 = offset.2.max(width);
     }
     // From the function inwards: each frame at its place, then its nodes.
-    let mut placement = Placement { nodes: vec![None; graph.nodes.len()], frames: vec![FrameAt::default(); count], routes: vec![Vec::new(); count] };
+    let mut placement = Placement {
+        nodes: vec![None; graph.nodes.len()],
+        frames: vec![FrameAt::default(); count],
+        routes: vec![Vec::new(); count],
+        routings: vec![Routing::default(); count],
+    };
     let mut corners: Vec<(i64, i64, u32)> = vec![(0, 0, 0); count];
     if let Some(first) = corners.first_mut() {
         *first = (origin.0, origin.1, 0);
+    }
+    // What the routes of each body were made from, for the preview of a drag: the placement keeps it.
+    for (slot, placed) in placement.routings.iter_mut().zip(bodies.iter_mut()) {
+        *slot = std::mem::take(&mut placed.routing);
     }
     for index in 0..count {
         let (Some(body), Some(placed), Some(&(x, y, depth))) = (graph.bodies.get(index), bodies.get(index), corners.get(index)) else { continue };
@@ -310,6 +323,58 @@ fn place_with(
     placement
 }
 
+/// The heights of the `count` outputs of a structure on the right edge of its frame, whose terminals are at `right`: each
+/// of the first `given` at its terminal. One that its bodies do not give (a line that binds more names than the structure
+/// gives, `LC2103`, or a `match` with no arm) has none: it leaves the edge at the first height up from the middle of the
+/// frame, `middle`, that is 8 from every terminal of the edge and from the outputs before it, so that their wires keep 8
+/// apart (notation 2.2); past the top of the edge, `room.0`, at the first such height down from the middle, as far as
+/// `room.1`; past both, on up.
+pub(crate) fn edge_outputs(count: usize, given: usize, right: &[i64], middle: i64, room: (i64, i64)) -> Vec<i64> {
+    let gap = style::wire_gap();
+    let mut sorted = right.to_vec();
+    sorted.sort_unstable();
+    // Each way the height only moves on, so each terminal is passed once: going up from the bottom one, going down from
+    // the top one.
+    let mut above = sorted.iter().rev().copied().peekable();
+    let mut below = sorted.iter().copied().peekable();
+    let (mut up, mut down) = (middle, middle + gap);
+    (0..count)
+        .map(|output| {
+            if output < given
+                && let Some(&y) = right.get(output)
+            {
+                return y;
+            }
+            while let Some(&terminal) = above.peek() {
+                if terminal <= up - gap {
+                    break;
+                }
+                if terminal < up + gap {
+                    up = terminal - gap;
+                }
+                above.next();
+            }
+            if up < room.0 {
+                while let Some(&terminal) = below.peek() {
+                    if terminal >= down + gap {
+                        break;
+                    }
+                    if terminal > down - gap {
+                        down = terminal + gap;
+                    }
+                    below.next();
+                }
+                if down <= room.1 {
+                    down += gap;
+                    return down - gap;
+                }
+            }
+            up -= gap;
+            up + gap
+        })
+        .collect()
+}
+
 /// The size of a structure from its bodies, and where they are in it: a loop is the frame of its body; a `match` or a
 /// `handle` unfolded stacks its arms, the last at the bottom, on the axis (notation 5.2). A `frame … size` entry makes it
 /// at least that large (spec 11): a loop its body, a `match` unfolded every arm as wide and its last arm higher, a
@@ -338,7 +403,14 @@ fn size_structure(graph: &Graph<'_>, node: usize, bodies: &mut [BodyPlace], offs
                     (0, left.and_then(|left| placed.left.get(left).copied()).unwrap_or(placed.height / 2))
                 })
                 .collect();
-            block.outputs = (0..found.outputs.len()).map(|output| (width, placed.right.get(output).copied().unwrap_or(placed.height / 2))).collect();
+            // The outputs are the `next` of its registers and what it collects, the first terminals of its right edge;
+            // its `until` comes after them and is none.
+            let given = graph.bodies.get(body).map_or(0, |frame| {
+                frame.right.iter().filter(|terminal| matches!(terminal.edge, Edge::Register | Edge::Collect | Edge::Last)).count()
+            });
+            let room = (0, placed.axis.unwrap_or(placed.height) - style::wire_gap());
+            block.outputs =
+                edge_outputs(found.outputs.len(), given, &placed.right, placed.height / 2, room).into_iter().map(|y| (width, y)).collect();
             // The first value of a register given as a constant: its pill outside, left of the box (notation 5.1).
             block.left = found.inputs.iter().filter_map(|input| input.constant.as_ref()).map(|constant| constant_reach(constant)).max().unwrap_or(0);
             if let Some(offset) = offsets.get_mut(body) {
@@ -346,14 +418,16 @@ fn size_structure(graph: &Graph<'_>, node: usize, bodies: &mut [BodyPlace], offs
             }
             block
         }
-        StructureKind::Match | StructureKind::Handle if titles.tabs.contains(&node) => tabs_block(structure, found, node, bodies, offsets, titles),
-        StructureKind::Match | StructureKind::Handle => {
+        StructureKind::Match | StructureKind::Handle | StructureKind::Events if titles.tabs.contains(&node) => {
+            tabs_block(structure, found, node, bodies, offsets, titles)
+        }
+        StructureKind::Match | StructureKind::Handle | StructureKind::Events => {
             let header_width = titles.structures.get(&node).copied().unwrap_or(0);
             let widest = found.bodies.iter().filter_map(|&body| bodies.get(body)).map(|placed| placed.width).max().unwrap_or(0);
             let width = size::up(widest.max(header_width));
             // A height asked for: what the arms lack goes to the last one. What an arm grows upward does not count: the
             // height is measured from the origin (spec 11).
-            let first = style::frame_header() + style::frame_pad();
+            let first = (style::frame_header() + style::frame_pad()).max(below_header(structure));
             let stacked = |bodies: &[BodyPlace]| {
                 found.bodies.iter().filter_map(|&body| bodies.get(body)).fold(first, |y, placed| y + placed.height + style::arm_gap())
             };
@@ -385,6 +459,7 @@ fn size_structure(graph: &Graph<'_>, node: usize, bodies: &mut [BodyPlace], offs
             let over = if floor == i64::MAX { 0 } else { (first - style::arm_gap() - floor).max(0) };
             let mut block = Sized::new(0, height, Vec::new());
             block.over = over;
+            block.left = own_pills(structure, found);
             let last = arms.last();
             // The last arm is on the axis (notation 5.2): the error enters and leaves on that line, whichever arm reads it.
             let axis = last.and_then(|(y, placed)| placed.axis.map(|axis| y + axis));
@@ -459,7 +534,7 @@ fn tabs_block(
     let header_width = titles.structures.get(&node).copied().unwrap_or(0);
     let widest = found.bodies.iter().filter_map(|&body| bodies.get(body)).map(|placed| placed.width).max().unwrap_or(0);
     let width = size::up(widest.max(header_width));
-    let top = style::frame_header() + style::tab_row() + style::frame_pad();
+    let top = (style::frame_header() + style::tab_row() + style::frame_pad()).max(below_header(structure));
     // The highest axis, from the corner of each box: every arm moves down until its axis meets it. What an arm grows
     // upward does not count: it goes above, over the header if need be, which then stands higher (`Sized::over`), so that
     // the corner of each arm stays where it is (spec 11).
@@ -497,6 +572,7 @@ fn tabs_block(
     let last = arms.last();
     let mut block = Sized::new(0, height, Vec::new());
     block.over = over;
+    block.left = own_pills(structure, found);
     block.inputs = frame_inputs(structure, found.inputs.len(), axis, (height, style::frame_header() / 2 - over), |arm, left| {
         let (_, corner, placed) = arms.get(arm)?;
         Some(corner + placed.left.get(left).copied()?)
@@ -563,9 +639,10 @@ fn tabs_block(
     block
 }
 
-/// Where the inputs of a `match` or `handle` stand on the left edge of its frame, unfolded or in tabs (notation 5.2):
-/// the one that carries the error on the axis, the selector on the top line (a `handle`, whose selector is an error: on
-/// the bottom line, the axis when there is one), the others at the notch of the last arm that reads them. `notch`
+/// Where the inputs of a `match`, a `handle` or an `events` stand on the left edge of its frame, unfolded or in tabs
+/// (notation 5.2, 5.3): the one that carries the error on the axis, the selector on the top line (a `handle`, whose
+/// selector is an error: on the bottom line, the axis when there is one), the terminals of an `events` from the top line
+/// down, the others at the notch of the last arm that reads them. `notch`
 /// gives the height of the notch `left` of the arm `arm`, from the top of the frame; `header`, the middle of its header,
 /// which stands higher when an arm grows upward (`Sized::over`).
 fn frame_inputs(
@@ -581,10 +658,11 @@ fn frame_inputs(
             if let (Some(axis), true) = (axis, entry == Some(input)) {
                 return (0, axis);
             }
-            if input == 0 {
+            // From the middle of its header down, a place apart (notation 5.3).
+            if input < structure.header_inputs() {
                 let y = match structure.kind {
                     StructureKind::Handle => axis.unwrap_or(height - style::frame_pad()),
-                    _ => header,
+                    _ => header + i64::try_from(input).unwrap_or(0) * style::slot(),
                 };
                 return (0, y);
             }
@@ -594,9 +672,30 @@ fn frame_inputs(
         .collect()
 }
 
-/// The heights of the outputs of a `match` or `handle` frame: those of the last arm, given as its corner and its place.
+/// Where the arms of an `events` start at the highest, from the top of its frame: a place below the last of its
+/// terminals, which stand a place apart from the middle of its header (notation 5.3), so that no notch of an arm meets
+/// one; none without them. The arms of a `match` or a `handle` start where they did (5.2).
+fn below_header(structure: &crate::graph::Structure) -> i64 {
+    match i64::try_from(structure.header_inputs()).unwrap_or(0) {
+        count if count > 0 && structure.kind == StructureKind::Events => style::frame_header() / 2 + count * style::slot(),
+        _ => 0,
+    }
+}
+
+/// How far the pill of the duration of an `events` given as a constant reaches out of its frame, left of its terminal
+/// (notation 5.3); none for another structure.
+fn own_pills(structure: &crate::graph::Structure, found: &Node<'_>) -> i64 {
+    if structure.kind != StructureKind::Events {
+        return 0;
+    }
+    found.inputs.iter().take(structure.header_inputs()).filter_map(|input| input.constant.as_deref()).map(constant_reach).max().unwrap_or(0)
+}
+
+/// The heights of the outputs of a `match` or `handle` frame: those of the last arm, given as its corner and its place;
+/// with no arm, as [`edge_outputs`] says.
 fn frame_outputs(count: usize, height: i64, last: Option<(i64, &BodyPlace)>) -> Vec<i64> {
-    (0..count).map(|output| last.and_then(|(corner, placed)| Some(corner + placed.right.get(output).copied()?)).unwrap_or(height / 2)).collect()
+    let right: Vec<i64> = last.map(|(corner, placed)| placed.right.iter().map(|y| corner + y).collect()).unwrap_or_default();
+    edge_outputs(count, right.len(), &right, height / 2, (0, height - style::wire_gap()))
 }
 
 /// The family of a terminal of a frame, the error one when it is not there.
@@ -676,6 +775,11 @@ fn gap_shapes(branches: &[Vec<(i64, i64)>], family: crate::graph::Family, core: 
     }));
 }
 
+/// The pill of a constant given to the input at `(x, y)`, outside, left of it (notation 3.1, 5.1).
+pub fn constant_pill(constant: &str, x: i64, y: i64) -> Vec<crate::shape::Shape> {
+    size::pill(&Text::new(constant, crate::size::compact_constant(), crate::size::medium()), x - constant_reach(constant), y)
+}
+
 /// How far the pill of an inline constant reaches left of its terminal (notation 3.2).
 pub fn constant_reach(constant: &str) -> i64 {
     style::terminal() / 2 + style::grid() + pill_width(&Text::new(constant, crate::size::compact_constant(), crate::size::medium()))
@@ -702,6 +806,9 @@ struct Body<'g> {
     /// axis.
     pseudo_left: Vec<i64>,
     pseudo_right: Vec<i64>,
+    /// Whether the stacking counts what the frame of a structure grows upward (#315): not while the corner of the frame
+    /// is found (`vertical`).
+    risen: bool,
 }
 
 impl Body<'_> {
@@ -752,13 +859,20 @@ impl Body<'_> {
         self.sized.get(local).map_or(0, |sized| sized.reach_up())
     }
 
+    /// How far a node reaches above the corner of its block for the stacking: `reach_up`, or its label alone when the
+    /// body is not `risen`.
+    fn up(&self, local: usize) -> i64 {
+        if self.risen { self.reach_up(local) } else { self.above(local) }
+    }
+
     /// How far a node reaches below the corner of its block: its block, and what it draws under it, the label of a block
     /// with a top side (notation 3.2).
     fn reach_down(&self, local: usize) -> i64 {
         self.sized.get(local).map_or(0, |sized| sized.height + sized.below)
     }
 
-    /// Stacks a column from the bottom: its node of the chain, its pair on the axis, then the others in order.
+    /// Stacks a column from the bottom: its node of the chain, its pair on the axis, then the others in order, each 24
+    /// above what the one below reaches up (`Body::up`).
     fn stack(&mut self, chain: Option<(usize, i64)>, members: &[usize], has_axis: bool) {
         if let Some((local, pair)) = chain
             && let Some(y) = self.y.get_mut(local)
@@ -771,15 +885,16 @@ impl Body<'_> {
             if let Some(y) = self.y.get_mut(member) {
                 *y = top;
             }
-            limit = top - self.above(member) - style::stack();
+            limit = top - self.up(member) - style::stack();
         }
     }
 
-    /// The lowest that the bottom of the first node stacked in a column may reach: 24 above its node of the chain, where
-    /// that one stands, or 40 above the axis; none in a function with no axis, where the stack starts at the bottom (0).
+    /// The lowest that the bottom of the first node stacked in a column may reach: 24 above what its node of the chain
+    /// reaches up (`Body::up`), where that one stands, or 40 above the axis; none in a function with no axis, where the
+    /// stack starts at the bottom (0).
     fn floor(&self, chain: Option<(usize, i64)>, has_axis: bool) -> Option<i64> {
         match chain {
-            Some((local, _)) => Some(self.top(local) - self.above(local) - style::stack()),
+            Some((local, _)) => Some(self.top(local) - self.up(local) - style::stack()),
             None if has_axis => Some(-style::off_axis()),
             None => None,
         }
@@ -805,6 +920,7 @@ fn layout_body(graph: &Graph<'_>, index: usize, sized: &[Sized], header: i64, ti
         y: vec![0; count],
         pseudo_left: vec![0; frame.left.len()],
         pseudo_right: vec![0; frame.right.len()],
+        risen: true,
     };
     for list in slots {
         let last = list.len().saturating_sub(1);
@@ -851,15 +967,235 @@ fn layout_body(graph: &Graph<'_>, index: usize, sized: &[Sized], header: i64, ti
             list.push(local);
         }
     }
+    let sources: Vec<(End, bool)> = wires.iter().map(|wire| (wire.from, wire.family == crate::graph::Family::ERROR)).collect();
+    let vias: Vec<Option<Vec<(i64, i64)>>> = (0..wires.len()).map(|wire| graph.vias.get(&(index, wire)).cloned()).collect();
+    let pass = |body: &mut Body<'_>, members: Vec<Vec<usize>>, sweeps: usize| {
+        vertical(body, frame, slots, &incoming, &outgoing, &columns, &chain_of, members, sweeps, has_axis, &sources, &vias)
+    };
+    // The corner of the frame, and the order of its columns, are what they are when no frame inside grows upward, as
+    // without the nodes that the file places in them (notation 2.1, "A partial `layout` section"): its top comes from
+    // heights that do not count it, and the frame grows upward to hold what does (`rise`). Then the columns, in that
+    // order, are stacked on what a frame grows upward, so that the straightening sees where the nodes end.
+    let (corner, members, left, right, plan) = if body.sized.iter().any(|sized| sized.over > 0) {
+        body.risen = false;
+        let (members, left, right, plan) = pass(&mut body, members, SWEEPS);
+        let corner = top_of(&body, &left, &right, plan.highest);
+        body.risen = true;
+        let (members, left, right, plan) = pass(&mut body, members, 0);
+        (Some(corner), members, left, right, plan)
+    } else {
+        let (members, left, right, plan) = pass(&mut body, members, SWEEPS);
+        (None, members, left, right, plan)
+    };
+    // Across: each column as wide as its widest node, its blocks aligned on the left, each channel as wide as its wires.
+    let left_zone =
+        frame.left.iter().map(|terminal| TerminalLabel::of(terminal).width()).max().map_or(0, |widest| style::label_start() + widest + style::grid());
+    let mut right_zone = frame
+        .right
+        .iter()
+        .map(|terminal| TerminalLabel::of(terminal).width())
+        .max()
+        .map_or(0, |widest| style::label_start() + widest + style::grid());
+    // The pill of a conversion into a terminal on the right, before its name.
+    for (wire_index, wire) in wires.iter().enumerate() {
+        if let (End::Right(at), Some(pill), Some(terminal)) = (wire.to, graph.pills.get(&(index, wire_index)), wire_right(frame, wire)) {
+            let _ = at;
+            let reach = style::terminal() / 2 + style::grid() + pill_width(&Text::new(&pill.text, crate::size::label_line(), crate::size::medium()));
+            right_zone = right_zone.max(style::label_start() + TerminalLabel::of(terminal).width() + style::padding() + reach + style::grid());
+        }
+    }
+    let mut x_of = vec![0i64; count];
+    let mut channel_at = vec![0i64; column_count + 2];
+    let mut x = left_zone;
+    let mut by_column: Vec<Vec<usize>> = vec![Vec::new(); column_count];
+    for (local, &column) in columns.iter().enumerate() {
+        if let Some(list) = by_column.get_mut(column) {
+            list.push(local);
+        }
+    }
+    for (column, in_column) in by_column.iter().enumerate() {
+        if let Some(at) = channel_at.get_mut(column + 1) {
+            *at = x;
+        }
+        x += plan.channel(column + 1);
+        let reach_left = in_column.iter().filter_map(|&local| body.sized.get(local)).map(|sized| sized.left).max().unwrap_or(0);
+        let reach_right = in_column.iter().filter_map(|&local| body.sized.get(local)).map(|sized| sized.width + sized.right).max().unwrap_or(0);
+        // The blocks of the column on the grid of 8 of its frame, counted from its origin, as the main chain is (notation
+        // 2.2): the channel before it grows by less than 8, the room it gives its wires left where it was.
+        let start = size::up(x + reach_left);
+        for &local in in_column {
+            if let Some(at) = x_of.get_mut(local) {
+                *at = start;
+            }
+        }
+        x = start + reach_right;
+    }
+    if let Some(at) = channel_at.get_mut(column_count + 1) {
+        *at = x;
+    }
+    x += plan.channel(column_count + 1);
+    let width = size::up((x + right_zone).max(title).max(left_zone + plan.channel(1) + right_zone));
+    // Down: from the header, a margin, what is highest, what is lowest, a margin.
+    let bottoms = (0..count)
+        .map(|local| body.top(local) + body.reach_down(local))
+        .chain(left.iter().chain(&right).map(|y| y + style::slot() / 2))
+        .chain(plan.lowest.map(|track| track + style::wire_gap()));
+    let top = corner.unwrap_or_else(|| top_of(&body, &left, &right, plan.highest));
+    let bottom = bottoms.max().unwrap_or(0);
+    // The main chain on the grid of its frame, counted from its origin (notation 2.2): the nodes placed, the nodes moved
+    // by hand and the segments dragged share one grid, so a segment dragged to the height of a terminal is level with it.
+    let mut shift = size::up(header + style::frame_pad() - top);
+    // In the frame of the function, the axis goes through the first node of the chain, where the file puts it (notation
+    // 2.1). In a loop or an arm, it stays where the placement puts it, which the structure aligns on the chain outside: a
+    // node fixed off it goes where it is put, and the chain bends to reach it (decision of the owner, 2026-11-17).
+    if index == 0
+        && let Some(&first) = chain.first()
+        && let Some(at) = nodes.get(first).and_then(|&node| graph.nodes.get(node)).and_then(|node| node.at)
+    {
+        shift = at.1 - body.top(first);
+    }
+    let mut height = shift + bottom + style::frame_pad();
+    let mut placed: Vec<(usize, NodeAt)> = Vec::with_capacity(count);
+    let ranks = ranks(&members, &chain_of);
+    for local in 0..count {
+        let Some(&node) = nodes.get(local) else { continue };
+        let column = columns.get(local).copied().unwrap_or(0);
+        let rank = ranks.get(&local).copied().unwrap_or(0);
+        placed.push((node, NodeAt { x: x_of.get(local).copied().unwrap_or(0), y: body.top(local) + shift, column: column as u32, rank }));
+    }
+    let mut width = width;
+    keep_placed(graph, &body, &mut placed, &members, &chain_of, &columns);
+    let mut highest = header + style::frame_pad();
+    for (local, (_, at)) in placed.iter().enumerate() {
+        let Some(sized) = body.sized.get(local) else { continue };
+        // Right of a node that the file places: the channel after its column, then the names of the terminals on the
+        // right, as automatic placement leaves them (notation 2.1).
+        let after = columns.get(local).map_or(0, |&column| plan.channel(column + 2)).max(style::min_channel());
+        width = width.max(size::up(at.x + sized.width + sized.right + after + right_zone));
+        height = height.max(at.y + sized.height + sized.below + style::frame_pad());
+        highest = highest.min(at.y - sized.reach_up());
+    }
+    // The waypoints that the file gives a wire are in the frame of that wire (spec 11), and a wire enters a structure only
+    // through its terminals and its notches (notation 2.2): the frame holds them as it holds a track, above with room for
+    // the name of the wire; below, 8 then its margin; on the right, 8 then the names of its terminals (notation 2.2, #653).
+    // Only the frame of a structure: the frame of the function does not grow for them.
+    if index != 0 {
+        for &(x, y) in vias.iter().flatten().flatten() {
+            width = width.max(size::up(x + style::wire_gap() + right_zone));
+            height = height.max(y + style::wire_gap() + style::frame_pad());
+            highest = highest.min(y - style::track_room());
+        }
+    }
+    // The wires, where the nodes ended.
+    let mut left_at: Vec<i64> = left.iter().map(|y| y + shift).collect();
+    let mut right_at: Vec<i64> = right.iter().map(|y| y + shift).collect();
+    // The terminals that the file places, at their height; the others around them (spec 11). The frame holds them all,
+    // and a terminal at the height of a node raised over a frame grown upward (#315).
+    if index == 0 {
+        fix_terminals(&mut left_at, &graph.terminals_at.left);
+        fix_terminals(&mut right_at, &graph.terminals_at.right);
+    }
+    for y in left_at.iter().chain(&right_at) {
+        height = height.max(y + style::slot() / 2 + style::frame_pad());
+        highest = highest.min(y - style::slot() / 2);
+    }
+    let mut routing = Routing {
+        nodes: placed
+            .iter()
+            .enumerate()
+            .map(|(local, (_, at))| {
+                let sized = body.sized.get(local).copied().unwrap_or(&empty);
+                Standing {
+                    x: at.x,
+                    y: at.y,
+                    width: sized.width,
+                    left: sized.left,
+                    right: sized.right,
+                    up: body.reach_up(local),
+                    down: body.reach_down(local),
+                    placed: None,
+                }
+            })
+            .collect(),
+        ends: wire_ends(&body, frame, &left_at, &right_at),
+        sources,
+        vias,
+        axis: has_axis.then_some(shift),
+        origin: shift,
+        left_zone,
+        width,
+        drawn: Vec::new(),
+    };
+    // A node that the file places is, for the routes, in the column where it stands: its wires take the channels beside
+    // it and go round it there, not where the automatic placement had put it (the owner's trial, 2026-11-17). Then the
+    // columns of the routes are those the nodes make where they stand, and each channel the gap between two of them; the
+    // frame grows to hold the last one.
+    let fixed = nodes.iter().any(|&node| graph.nodes.get(node).is_some_and(|node| node.at.is_some()));
+    let (plan, routes) = if fixed {
+        let (plan, routes, wide) = routing.routes_where_they_stand(&routing.nodes, Some(right_zone));
+        (width, routing.width) = (wide, wide);
+        (plan, routes)
+    } else {
+        routing.routes_in(&columns, column_count, &channel_at, &[])
+    };
+    if let Some(track) = plan.highest {
+        highest = highest.min(track - style::track_room());
+    }
+    if let Some(track) = plan.lowest {
+        height = height.max(track + style::wire_gap() + style::frame_pad());
+    }
+    // The body of a structure grows in steps of the grid of the tracks: a track that goes over the structure, on that
+    // grid, then rises as much as the structure does, and the frame keeps its origin (decision of the owner, 2026-11-22).
+    if index != 0 {
+        height = size::up(size::up_to(height, style::wire_gap()));
+    }
+    let rise = size::up(header + style::frame_pad() - highest);
+    BodyPlace {
+        width,
+        height,
+        header,
+        nodes: placed,
+        left: left_at,
+        right: right_at,
+        axis: has_axis.then_some(shift),
+        rise,
+        routes,
+        from_file: fixed,
+        routing,
+    }
+}
+
+/// The heights of a body, from the axis: its columns stacked in the order of `members`, reordered by `sweeps` sweeps
+/// and straightened, then the terminals of its frame, and the first plan of its wires, which says how wide each channel
+/// must be (notation 2.1, 2.2); with the order of the columns. With `body.risen`, what the frame of a structure grows
+/// upward is stacked on as a label is (#315).
+#[allow(clippy::too_many_arguments)]
+fn vertical(
+    body: &mut Body<'_>,
+    frame: &BodyOf,
+    slots: &[Vec<crate::graph::Slot>],
+    incoming: &[Vec<usize>],
+    outgoing: &[Vec<usize>],
+    columns: &[usize],
+    chain_of: &[Option<(usize, i64)>],
+    mut members: Vec<Vec<usize>>,
+    sweeps: usize,
+    has_axis: bool,
+    sources: &[(End, bool)],
+    vias: &[Option<Vec<(i64, i64)>>],
+) -> (Vec<Vec<usize>>, Vec<i64>, Vec<i64>, route::Plan) {
+    let wires = frame.wires.as_slice();
+    let column_count = chain_of.len();
+    let count = body.y.len();
     let stack_all = |body: &mut Body<'_>, members: &[Vec<usize>]| {
         for (column, list) in members.iter().enumerate() {
             body.stack(chain_of.get(column).copied().flatten(), list, has_axis);
         }
     };
-    stack_all(&mut body, &members);
+    stack_all(body, &members);
     // Sweeps: the key of a node is the mean height of the other ends of its wires, one way then the other.
     let mut best = (body.score(wires), members.clone());
-    for _ in 0..SWEEPS {
+    for _ in 0..sweeps {
         for forward in [true, false] {
             let order: Vec<usize> = if forward { (0..column_count).collect() } else { (0..column_count).rev().collect() };
             for column in order {
@@ -891,8 +1227,8 @@ fn layout_body(graph: &Graph<'_>, index: usize, sized: &[Sized], header: i64, ti
         }
     }
     let members = best.1;
-    stack_all(&mut body, &members);
-    straighten(&mut body, wires, &incoming, &columns, &members, &chain_of, has_axis);
+    stack_all(body, &members);
+    straighten(body, wires, incoming, columns, &members, chain_of, has_axis);
     // The terminals of the frame, from the axis: each at the height of the first thing it meets.
     let mut left = vec![0i64; frame.left.len()];
     let mut right = vec![0i64; frame.right.len()];
@@ -954,172 +1290,24 @@ fn layout_body(graph: &Graph<'_>, index: usize, sized: &[Sized], header: i64, ti
         }
     }
     // The plan of the wires, on the heights alone: how wide each channel must be (notation 2.2).
-    let sources: Vec<(End, crate::graph::Family)> = wires.iter().map(|wire| (wire.from, wire.family)).collect();
     let ys: Vec<i64> = (0..count).map(|local| body.top(local)).collect();
-    // The automatic placement does not count what a frame grows upward: it makes room for it after (`keep_placed`).
-    let blocks = column_blocks(&body, &columns, column_count, &ys, false);
-    let ends = wire_ends(&body, frame, &columns, column_count, &vec![0; count], &ys, &left, &right, 0);
+    // What a frame grows upward is in its block when the stacking counts it (#315).
+    let blocks = column_blocks(body, columns, column_count, &ys);
+    let ends = crate::routing::ends_in(&wire_ends(body, frame, &left, &right), columns, column_count, 0, |local| Some((0, *ys.get(local)?)));
     let axis = has_axis.then_some(0);
-    let vias: Vec<Option<Vec<(i64, i64)>>> = (0..wires.len()).map(|wire| graph.vias.get(&(index, wire)).cloned()).collect();
-    let plan = route::plan(&route::BodyIn { ends: &ends, sources: &sources, columns: column_count, blocks: &blocks, axis, vias: &vias, origin: 0 });
-    // Across: each column as wide as its widest node, its blocks aligned on the left, each channel as wide as its wires.
-    let left_zone =
-        frame.left.iter().map(|terminal| TerminalLabel::of(terminal).width()).max().map_or(0, |widest| style::label_start() + widest + style::grid());
-    let mut right_zone = frame
-        .right
-        .iter()
-        .map(|terminal| TerminalLabel::of(terminal).width())
-        .max()
-        .map_or(0, |widest| style::label_start() + widest + style::grid());
-    // The pill of a conversion into a terminal on the right, before its name.
-    for (wire_index, wire) in wires.iter().enumerate() {
-        if let (End::Right(at), Some(pill), Some(terminal)) = (wire.to, graph.pills.get(&(index, wire_index)), wire_right(frame, wire)) {
-            let _ = at;
-            let reach = style::terminal() / 2 + style::grid() + pill_width(&Text::new(&pill.text, crate::size::label_line(), crate::size::medium()));
-            right_zone = right_zone.max(style::label_start() + TerminalLabel::of(terminal).width() + style::padding() + reach + style::grid());
-        }
-    }
-    let mut x_of = vec![0i64; count];
-    let mut channel_at = vec![0i64; column_count + 2];
-    let mut x = left_zone;
-    let mut by_column: Vec<Vec<usize>> = vec![Vec::new(); column_count];
-    for (local, &column) in columns.iter().enumerate() {
-        if let Some(list) = by_column.get_mut(column) {
-            list.push(local);
-        }
-    }
-    for (column, in_column) in by_column.iter().enumerate() {
-        if let Some(at) = channel_at.get_mut(column + 1) {
-            *at = x;
-        }
-        x += plan.channel(column + 1);
-        let reach_left = in_column.iter().filter_map(|&local| body.sized.get(local)).map(|sized| sized.left).max().unwrap_or(0);
-        let reach_right = in_column.iter().filter_map(|&local| body.sized.get(local)).map(|sized| sized.width + sized.right).max().unwrap_or(0);
-        // The blocks of the column on the grid of 8 of its frame, counted from its origin, as the main chain is (notation
-        // 2.2): the channel before it grows by less than 8, the room it gives its wires left where it was.
-        let start = size::up(x + reach_left);
-        for &local in in_column {
-            if let Some(at) = x_of.get_mut(local) {
-                *at = start;
-            }
-        }
-        x = start + reach_right;
-    }
-    if let Some(at) = channel_at.get_mut(column_count + 1) {
-        *at = x;
-    }
-    x += plan.channel(column_count + 1);
-    let width = size::up((x + right_zone).max(title).max(left_zone + plan.channel(1) + right_zone));
-    // Down: from the header, a margin, what is highest, what is lowest, a margin.
-    let tops = (0..count)
+    let plan = route::plan(&route::BodyIn { ends: &ends, sources, columns: column_count, blocks: &blocks, axis, vias, origin: 0 });
+    (members, left, right, plan)
+}
+
+/// The top of what a body holds, from the axis: its nodes with their labels, the terminals of its frame and the tracks
+/// of the plan of its wires.
+fn top_of(body: &Body<'_>, left: &[i64], right: &[i64], highest: Option<i64>) -> i64 {
+    (0..body.y.len())
         .map(|local| body.top(local) - body.above(local))
-        .chain(left.iter().chain(&right).map(|y| y - style::slot() / 2))
-        .chain(plan.highest.map(|track| track - style::track_room()));
-    let bottoms = (0..count)
-        .map(|local| body.top(local) + body.reach_down(local))
-        .chain(left.iter().chain(&right).map(|y| y + style::slot() / 2))
-        .chain(plan.lowest.map(|track| track + style::wire_gap()));
-    let top = tops.min().unwrap_or(0);
-    let bottom = bottoms.max().unwrap_or(0);
-    // The main chain on the grid of its frame, counted from its origin (notation 2.2): the nodes placed, the nodes moved
-    // by hand and the segments dragged share one grid, so a segment dragged to the height of a terminal is level with it.
-    let mut shift = size::up(header + style::frame_pad() - top);
-    // In the frame of the function, the axis goes through the first node of the chain, where the file puts it (notation
-    // 2.1). In a loop or an arm, it stays where the placement puts it, which the structure aligns on the chain outside: a
-    // node fixed off it goes where it is put, and the chain bends to reach it (decision of the owner, 2026-11-17).
-    if index == 0
-        && let Some(&first) = chain.first()
-        && let Some(at) = nodes.get(first).and_then(|&node| graph.nodes.get(node)).and_then(|node| node.at)
-    {
-        shift = at.1 - body.top(first);
-    }
-    let mut height = shift + bottom + style::frame_pad();
-    let mut placed: Vec<(usize, NodeAt)> = Vec::with_capacity(count);
-    let ranks = ranks(&members, &chain_of);
-    for local in 0..count {
-        let Some(&node) = nodes.get(local) else { continue };
-        let column = columns.get(local).copied().unwrap_or(0);
-        let rank = ranks.get(&local).copied().unwrap_or(0);
-        placed.push((node, NodeAt { x: x_of.get(local).copied().unwrap_or(0), y: body.top(local) + shift, column: column as u32, rank }));
-    }
-    let mut width = width;
-    keep_placed(graph, &body, &mut placed, &members, &chain_of, &columns);
-    let mut highest = header + style::frame_pad();
-    for (local, (_, at)) in placed.iter().enumerate() {
-        let Some(sized) = body.sized.get(local) else { continue };
-        // Right of a node that the file places: the channel after its column, then the names of the terminals on the
-        // right, as automatic placement leaves them (notation 2.1).
-        let after = columns.get(local).map_or(0, |&column| plan.channel(column + 2)).max(style::min_channel());
-        width = width.max(size::up(at.x + sized.width + sized.right + after + right_zone));
-        height = height.max(at.y + sized.height + sized.below + style::frame_pad());
-        highest = highest.min(at.y - sized.reach_up());
-    }
-    // The wires, where the nodes ended.
-    let xs: Vec<i64> = placed.iter().map(|(_, at)| at.x).collect();
-    let ys: Vec<i64> = placed.iter().map(|(_, at)| at.y).collect();
-    let mut left_at: Vec<i64> = left.iter().map(|y| y + shift).collect();
-    let mut right_at: Vec<i64> = right.iter().map(|y| y + shift).collect();
-    // The terminals that the file places, at their height; the others around them (spec 11). The frame holds them all.
-    if index == 0 {
-        fix_terminals(&mut left_at, &graph.terminals_at.left);
-        fix_terminals(&mut right_at, &graph.terminals_at.right);
-        for y in left_at.iter().chain(&right_at) {
-            height = height.max(y + style::slot() / 2 + style::frame_pad());
-            highest = highest.min(y - style::slot() / 2);
-        }
-    }
-    // A node that the file places is, for the routes, in the column where it stands: its wires take the channels beside
-    // it and go round it there, not where the automatic placement had put it (the owner's trial, 2026-11-17). Then the
-    // columns of the routes are those the nodes make where they stand, and each channel the gap between two of them.
-    let fixed = nodes.iter().any(|&node| graph.nodes.get(node).is_some_and(|node| node.at.is_some()));
-    let (routed, route_columns, channel_at, room) =
-        if fixed { stood(&body, &placed, left_zone) } else { (columns, column_count, channel_at, Vec::new()) };
-    let mut ends = wire_ends(&body, frame, &routed, route_columns, &xs, &ys, &left_at, &right_at, width);
-    let placed_blocks = column_blocks(&body, &routed, route_columns, &ys, true);
-    let axis = has_axis.then_some(shift);
-    let plan = route::plan(&route::BodyIn {
-        ends: &ends,
-        sources: &sources,
-        columns: route_columns,
-        blocks: &placed_blocks,
-        axis,
-        vias: &vias,
-        origin: shift,
-    });
-    // The last channel of the routes, before the terminals on the right, as wide as its slots: the plan reads only the
-    // heights of the ends, so the terminals on the right move out with the frame and the plan stays.
-    if fixed && let Some(&last) = channel_at.get(route_columns + 1) {
-        let wide = size::up(last + plan.channel(route_columns + 1) + right_zone);
-        if wide > width {
-            width = wide;
-            ends = wire_ends(&body, frame, &routed, route_columns, &xs, &ys, &left_at, &right_at, width);
-        }
-    }
-    let routes = route::geometry(&plan, &ends, &channel_at, &room);
-    if let Some(track) = plan.highest {
-        highest = highest.min(track - style::track_room());
-    }
-    if let Some(track) = plan.lowest {
-        height = height.max(track + style::wire_gap() + style::frame_pad());
-    }
-    // The body of a structure grows in steps of the grid of the tracks: a track that goes over the structure, on that
-    // grid, then rises as much as the structure does, and the frame keeps its origin (decision of the owner, 2026-11-22).
-    if index != 0 {
-        height = size::up(size::up_to(height, style::wire_gap()));
-    }
-    let rise = size::up(header + style::frame_pad() - highest);
-    BodyPlace {
-        width,
-        height,
-        header,
-        nodes: placed,
-        left: left_at,
-        right: right_at,
-        axis: has_axis.then_some(shift),
-        rise,
-        routes,
-        from_file: fixed,
-    }
+        .chain(left.iter().chain(right).map(|y| y - style::slot() / 2))
+        .chain(highest.map(|track| track - style::track_room()))
+        .min()
+        .unwrap_or(0)
 }
 
 /// Straightens the main wire of each node, column by column from the left (notation 2.1): a node moves to the height
@@ -1142,7 +1330,7 @@ fn straighten(
         return;
     }
     // How far the body reaches up and down as stacked: a move inside it makes the drawing no taller.
-    let span = |body: &Body<'_>, local: usize| (body.top(local) - body.above(local), body.top(local) + body.reach_down(local));
+    let span = |body: &Body<'_>, local: usize| (body.top(local) - body.up(local), body.top(local) + body.reach_down(local));
     let stacked = (0..body.y.len()).map(|local| span(body, local)).fold((i64::MAX, i64::MIN), |a, b| (a.0.min(b.0), a.1.max(b.1)));
     for (column, list) in members.iter().enumerate() {
         let chain = chain_of.get(column).copied().flatten();
@@ -1156,20 +1344,20 @@ fn straighten(
             if let Some(at) = rests.get_mut(index) {
                 *at = rest;
             }
-            rest += style::stack() + body.reach_down(member) + body.above(member);
+            rest += style::stack() + body.reach_down(member) + body.up(member);
         }
         for (&member, rest) in list.iter().zip(rests) {
-            let (above, below) = (body.above(member), body.reach_down(member));
+            let (up, below) = (body.up(member), body.reach_down(member));
             let packed = limit.unwrap_or(0) - below;
             // How far the column, with this node at `top` and the nodes above stacked on it, goes past the body as stacked.
-            let grown = |top: i64| (stacked.0 - (top - above - rest)).max(0) + (top + below - stacked.1).max(0);
+            let grown = |top: i64| (stacked.0 - (top - up - rest)).max(0) + (top + below - stacked.1).max(0);
             let top = main_wire_top(body, wires, incoming, columns, member)
                 .filter(|&wanted| (limit.is_none() || wanted <= packed) && grown(wanted) <= budget)
                 .unwrap_or(packed);
             if let Some(y) = body.y.get_mut(member) {
                 *y = top;
             }
-            limit = Some(top - above - style::stack());
+            limit = Some(top - up - style::stack());
         }
     }
 }
@@ -1240,164 +1428,98 @@ fn wire_right<'f>(frame: &'f BodyOf, wire: &crate::graph::Wire) -> Option<&'f Fr
     }
 }
 
-/// Across, what a node or a column of the routes reaches: its blocks, and its names on either side.
-#[derive(Clone, Copy)]
-struct Span {
-    left: i64,
-    right: i64,
-    names_left: i64,
-    names_right: i64,
-}
-
-impl Span {
-    fn join(&mut self, other: Span) {
-        self.left = self.left.min(other.left);
-        self.right = self.right.max(other.right);
-        self.names_left = self.names_left.min(other.names_left);
-        self.names_right = self.names_right.max(other.names_right);
-    }
-}
-
-/// The columns of the routes of a body where the file places a node: the nodes whose blocks overlap across, left to
-/// right, each with the nodes it overlaps; by node its column, how many there are, where each channel starts (after the
-/// names on the right of the column before it) and its [`route::Room`] up to the column after it. Channel 0 is never
-/// used and the last one, to the right edge of the frame, has no room: it is as wide as its slots.
-fn stood(body: &Body<'_>, placed: &[(usize, NodeAt)], left_zone: i64) -> (Vec<usize>, usize, Vec<i64>, Vec<Option<route::Room>>) {
-    let mut spans: Vec<(usize, Span)> = placed
-        .iter()
-        .enumerate()
-        .filter_map(|(local, (_, at))| {
-            let sized = body.sized.get(local)?;
-            let right = at.x + sized.width;
-            Some((local, Span { left: at.x, right, names_left: at.x - sized.left, names_right: right + sized.right }))
-        })
-        .collect();
-    spans.sort_by_key(|(_, span)| span.left);
-    let mut columns = vec![0usize; placed.len()];
-    let mut reach: Vec<Span> = Vec::new();
-    for (local, span) in spans {
-        match reach.last_mut() {
-            Some(last) if span.left < last.right => last.join(span),
-            _ => reach.push(span),
-        }
-        if let Some(column) = columns.get_mut(local) {
-            *column = reach.len().saturating_sub(1);
-        }
-    }
-    // Channel `k` lies between columns `k - 1` and `k` of the routes, counted from 1: `reach[k - 2]` before it,
-    // `reach[k - 1]` after it; channel 1 starts where the automatic placement starts it, after the names of the frame.
-    let before = |channel: usize| channel.checked_sub(2).and_then(|column| reach.get(column));
-    // Where the wires of the widest terminal on the left of the frame start, past its name: `left_zone` keeps a grid after it.
-    let frame_wires = if left_zone > 0 { left_zone - style::grid() + style::padding() } else { 0 };
-    let channel_at: Vec<i64> = (0..reach.len() + 2).map(|channel| before(channel).map_or(left_zone, |column| column.names_right)).collect();
-    let room = (0..reach.len() + 2)
-        .map(|channel| {
-            let after = reach.get(channel.checked_sub(1)?)?;
-            let start = channel_at.get(channel).copied().unwrap_or(left_zone);
-            let blocks_start = before(channel).map_or(frame_wires.min(after.left), |column| column.right);
-            Some(route::Room { names: after.names_left - start, blocks_start, blocks: after.left - blocks_start })
-        })
-        .collect();
-    (columns, reach.len(), channel_at, room)
-}
-
 /// The top and the bottom of each node that each column holds, what is above it included, by column from the left edge
 /// (0) to the right edge (`n + 1`): node `local` from `ys[local]`; with `risen`, what the frame of a structure grows
 /// upward too.
-fn column_blocks(body: &Body<'_>, columns: &[usize], column_count: usize, ys: &[i64], risen: bool) -> Vec<Vec<(i64, i64)>> {
+fn column_blocks(body: &Body<'_>, columns: &[usize], column_count: usize, ys: &[i64]) -> Vec<Vec<(i64, i64)>> {
     let mut blocks: Vec<Vec<(i64, i64)>> = vec![Vec::new(); column_count + 2];
     for (local, &column) in columns.iter().enumerate() {
         if let (Some(&y), Some(list)) = (ys.get(local), blocks.get_mut(column + 1)) {
-            let up = if risen { body.reach_up(local) } else { body.above(local) };
-            list.push((y - up, y + body.reach_down(local)));
+            list.push((y - body.up(local), y + body.reach_down(local)));
         }
     }
     blocks
 }
 
-/// Where each wire of a body leaves and reaches its terminals, with the columns of its ends: a node at `xs` and `ys`, a
-/// terminal of the frame past its name, the frame `width` wide.
-#[allow(clippy::too_many_arguments)]
-fn wire_ends(
-    body: &Body<'_>,
-    frame: &BodyOf,
-    columns: &[usize],
-    column_count: usize,
-    xs: &[i64],
-    ys: &[i64],
-    left: &[i64],
-    right: &[i64],
-    width: i64,
-) -> Vec<Option<Ends>> {
-    let node = |node: usize| -> Option<(usize, &Sized, i64, i64)> {
+/// Where each wire of a body leaves and reaches its terminals: at a node, from the corner of its block; at a terminal of
+/// the frame, past its name, on the right from the width of the frame ([`Routing`]).
+fn wire_ends(body: &Body<'_>, frame: &BodyOf, left: &[i64], right: &[i64]) -> Vec<Option<(Anchor, At, Anchor, At)>> {
+    let node = |node: usize| -> Option<(Anchor, &Sized)> {
         let local = *body.local.get(&node)?;
-        Some((columns.get(local)? + 1, *body.sized.get(local)?, *xs.get(local)?, *ys.get(local)?))
+        Some((Anchor::Node(local), *body.sized.get(local)?))
     };
-    let start = |end: &End| -> Option<(usize, At)> {
+    let start = |end: &End| -> Option<(Anchor, At)> {
         match *end {
             End::Node { node: index, terminal } => {
-                let (column, sized, x, y) = node(index)?;
+                let (anchor, sized) = node(index)?;
                 let &(dx, dy) = sized.outputs.get(terminal)?;
                 // An output on the left or the top edge (spec 11.2): out of its side, then over the block to its right edge, on
-                // its own lane above the block, which the node reserves.
+                // its own lane above the block, which the node reserves; one on the bottom edge under the block (#254).
                 if let Some((side, lane, beside)) = sized.lanes.1.get(terminal).copied().flatten() {
-                    let over = y - sized.above + lane;
-                    let right = x + sized.width;
+                    let over = sized.lane_level(side, lane, 0);
+                    let right = sized.width;
                     let head = if side == labcraft_graph::BlockSide::Left {
-                        let out = x + dx - beside;
-                        [(x + dx, y + dy), (out, y + dy), (out, over)]
+                        let out = dx - beside;
+                        [(dx, dy), (out, dy), (out, over)]
                     } else {
-                        [(x + dx, y + dy), (x + dx, over), (x + dx, over)]
+                        [(dx, dy), (dx, over), (dx, over)]
                     };
-                    return Some((column, At { head: Some(head), ..At::side(right, over, Side::Right) }));
+                    return Some((anchor, At { head: Some(head), ..At::side(right, over, Side::Right) }));
                 }
-                Some((column, At::side(x + dx, y + dy, Side::Right)))
+                Some((anchor, At::side(dx, dy, Side::Right)))
             }
             // An order wire from a label starts right after the label.
             End::Order(index) => {
-                let (column, sized, x, y) = node(index)?;
+                let (anchor, sized) = node(index)?;
                 let (dx, dy) = sized.label_end.unwrap_or((sized.width, style::grid()));
-                Some((column, At::side(x + dx, y + dy, Side::Right)))
+                Some((anchor, At::side(dx, dy, Side::Right)))
             }
             End::Left(index) => {
                 let terminal = frame.left.get(index)?;
-                Some((0, At::side(style::label_start() + TerminalLabel::of(terminal).width() + style::padding(), *left.get(index)?, Side::Right)))
+                Some((
+                    Anchor::Left,
+                    At::side(style::label_start() + TerminalLabel::of(terminal).width() + style::padding(), *left.get(index)?, Side::Right),
+                ))
             }
             End::Right(_) => None,
         }
     };
-    let finish = |end: &End| -> Option<(usize, At)> {
+    let finish = |end: &End| -> Option<(Anchor, At)> {
         match *end {
             End::Node { node: index, terminal } => {
-                let (column, sized, x, y) = node(index)?;
+                let (anchor, sized) = node(index)?;
                 let &(dx, dy) = sized.inputs.get(terminal)?;
                 // An input on the top edge is reached from above; one on the right edge from above too, beside that edge, then
-                // into it (spec 11.2): each on its own lane above the block, which the node reserves.
+                // into it (spec 11.2): each on its own lane above the block, which the node reserves. One on the bottom edge
+                // is reached from below, on its lane under the block (#254).
                 if let Some((side, lane, beside)) = sized.lanes.0.get(terminal).copied().flatten() {
-                    let over = y - sized.above + lane;
-                    if side == labcraft_graph::BlockSide::Right {
-                        let beside = x + dx + beside;
-                        return Some((column, At { approach: over, foot: Some((x + dx, y + dy)), ..At::side(beside, y + dy, Side::Top) }));
+                    if side == labcraft_graph::BlockSide::Bottom {
+                        return Some((anchor, At { approach: sized.lane_level(side, lane, 0), ..At::side(dx, dy, Side::Bottom) }));
                     }
-                    return Some((column, At { approach: over, ..At::side(x + dx, y + dy, Side::Top) }));
+                    let over = sized.lane_level(side, lane, 0);
+                    if side == labcraft_graph::BlockSide::Right {
+                        let beside = dx + beside;
+                        return Some((anchor, At { approach: over, foot: Some((dx, dy)), ..At::side(beside, dy, Side::Top) }));
+                    }
+                    return Some((anchor, At { approach: over, ..At::side(dx, dy, Side::Top) }));
                 }
-                Some((column, At::side(x + dx, y + dy, Side::Left)))
+                Some((anchor, At::side(dx, dy, Side::Left)))
             }
             End::Order(index) => {
-                let (column, sized, x, y) = node(index)?;
+                let (anchor, sized) = node(index)?;
                 Some(match sized.order {
-                    // On the top edge: reached from above, past what is above the node.
-                    Some((dx, dy)) if dy <= 0 && dx > 0 => {
-                        (column, At { approach: y + dy - sized.above - style::wire_gap(), ..At::side(x + dx, y + dy, Side::Top) })
-                    }
-                    Some((dx, dy)) => (column, At::side(x + dx, y + dy, Side::Left)),
-                    None => (column, At::side(x, y + sized.height / 2, Side::Left)),
+                    // On the top edge of a compact block, where its outline crosses it, lower than the box on a tall D
+                    // (notation 3.2): reached from above, 8 past what is above the box of the node, wherever the
+                    // edge lies in it (2.2, #691).
+                    Some((dx, dy)) if dx > 0 => (anchor, At { approach: -sized.above - style::wire_gap(), ..At::side(dx, dy, Side::Top) }),
+                    Some((dx, dy)) => (anchor, At::side(dx, dy, Side::Left)),
+                    None => (anchor, At::side(0, sized.height / 2, Side::Left)),
                 })
             }
             End::Right(index) => {
                 let terminal = frame.right.get(index)?;
-                let x = width - style::label_start() - TerminalLabel::of(terminal).width() - style::padding();
-                Some((column_count + 1, At::side(x, *right.get(index)?, Side::Left)))
+                let x = -style::label_start() - TerminalLabel::of(terminal).width() - style::padding();
+                Some((Anchor::Right, At::side(x, *right.get(index)?, Side::Left)))
             }
             End::Left(_) => None,
         }
@@ -1406,8 +1528,8 @@ fn wire_ends(
         .wires
         .iter()
         .map(|wire| {
-            let (from_column, from) = start(&wire.from)?;
-            let (to_column, mut to) = finish(&wire.to)?;
+            let (from_anchor, from) = start(&wire.from)?;
+            let (to_anchor, mut to) = finish(&wire.to)?;
             // The end of a range whose two bounds are wires enters a place below its start (notation 5.1).
             if let (End::Node { node, terminal }, Some(read)) = (wire.to, wire.read)
                 && body
@@ -1419,7 +1541,7 @@ fn wire_ends(
                 to.y += style::compact_pitch();
                 to.approach += style::compact_pitch();
             }
-            Some(Ends { from_column, from, to_column, to })
+            Some((from_anchor, from, to_anchor, to))
         })
         .collect()
 }
@@ -1633,10 +1755,12 @@ pub(crate) fn resolve(prefer: &[Option<i64>], pinned: &[bool], caps: &[Option<i6
     heights
 }
 
-/// The nodes that the `layout` section places keep their place; a node that it does not place, and that would cover
-/// one, moves up above it, and those above it in its column as far as needed (notation 2.1). So does a node that would
-/// cover what the frame of a structure below it in its column grows upward (`Sized::over`), which the automatic
-/// placement does not count, so that the frame that holds them keeps its origin and grows upward too (spec 11).
+/// The nodes that the `layout` section places keep their place; a node of the chain that one off the chain covers slides
+/// right with its column and those after it (`slide_chain`); a node that it does not place, and that would cover one, moves up
+/// above it, and those above it in its column as far as needed (notation 2.1). So does a node that would
+/// cover what the frame of a structure below it in its column grows upward (`Sized::over`): the stacking counts it
+/// already (#315), and this keeps it when a node that the file places moves the column. The frame that holds them grows
+/// upward to hold them (spec 11).
 fn keep_placed(
     graph: &Graph<'_>,
     body: &Body<'_>,
@@ -1665,11 +1789,8 @@ fn keep_placed(
             slot.y = y;
         }
     }
-    let span = |local: usize, placed: &[(usize, NodeAt)]| -> Option<(i64, i64, i64, i64)> {
-        let sized = body.sized.get(local)?;
-        let at = placed.get(local)?.1;
-        Some((at.x - sized.left, at.x + sized.width + sized.right, at.y - sized.reach_up(), at.y + sized.height + sized.below))
-    };
+    let span = |local: usize, placed: &[(usize, NodeAt)]| reach_of(body, local, placed);
+    slide_chain(body, placed, &is_fixed, &fixed, chain_of, columns);
     // Across, from the left: the placed nodes that reach into each column, found in one sweep, so that the work follows
     // the overlaps rather than the columns times the placed nodes.
     let mut spans: Vec<(i64, i64, usize)> = members
@@ -1739,6 +1860,110 @@ fn keep_placed(
     }
 }
 
+/// What a node reaches where it stands: left, right, top and bottom, its pills, its label and what the frame of a
+/// structure grows upward included.
+fn reach_of(body: &Body<'_>, local: usize, placed: &[(usize, NodeAt)]) -> Option<(i64, i64, i64, i64)> {
+    let sized = body.sized.get(local)?;
+    let at = placed.get(local)?.1;
+    Some((at.x - sized.left, at.x + sized.width + sized.right, at.y - sized.reach_up(), at.y + sized.height + sized.below))
+}
+
+/// A node of the chain that the file does not place, and that a node it places off the chain covers, slides right along
+/// the axis, and every column after its own by as much, until its left reach is the narrowest channel past what the
+/// placed node reaches on the right, on the grid of 8 of its frame: the chain stays straight, and the placed node does
+/// not move (notation 2.1, "A partial `layout` section", #316). It stops the narrowest channel before the next node of
+/// the chain that the file places, on the grid, so that the chain never runs backward, even if the placed node still
+/// covers it then (`LC7006`). The columns from the left, each placed node looked at while it reaches across the node of
+/// the chain, so that the work follows the overlaps.
+fn slide_chain(
+    body: &Body<'_>,
+    placed: &mut [(usize, NodeAt)],
+    is_fixed: &[bool],
+    fixed: &[usize],
+    chain_of: &[Option<(usize, i64)>],
+    columns: &[usize],
+) {
+    // A node of the chain that the file places pushes nothing: it is the wall the nodes before it stop at.
+    let mut on_axis = vec![false; placed.len()];
+    for &(local, _) in chain_of.iter().flatten() {
+        if let Some(flag) = on_axis.get_mut(local) {
+            *flag = true;
+        }
+    }
+    // For each column, the left reach of the next node of the chain that the file places, in a column after it.
+    let mut walls = vec![i64::MAX; chain_of.len()];
+    let mut wall = i64::MAX;
+    for (column, on_chain) in chain_of.iter().enumerate().rev() {
+        if let Some(slot) = walls.get_mut(column) {
+            *slot = wall;
+        }
+        if let Some((local, _)) = *on_chain
+            && columns.get(local) == Some(&column)
+            && is_fixed.get(local).copied().unwrap_or(false)
+            && let Some((left, ..)) = reach_of(body, local, placed)
+        {
+            wall = left;
+        }
+    }
+    let mut by_left: Vec<(i64, i64, i64, i64)> =
+        fixed.iter().filter(|&&local| !on_axis.get(local).copied().unwrap_or(false)).filter_map(|&local| reach_of(body, local, placed)).collect();
+    by_left.sort_unstable();
+    let mut waiting = by_left.into_iter().peekable();
+    let mut reaching: BinaryHeap<Reverse<(i64, i64, i64)>> = BinaryHeap::new();
+    // How far each column slides: what the nodes of the chain up to it and in it slid.
+    let mut slides = vec![0i64; chain_of.len()];
+    let mut offset = 0i64;
+    for (column, on_chain) in chain_of.iter().enumerate() {
+        if let Some((local, _)) = *on_chain
+            && columns.get(local) == Some(&column)
+            && !is_fixed.get(local).copied().unwrap_or(true)
+        {
+            while let Some((x0, x1, y0, y1)) = reach_of(body, local, placed) {
+                let (x0, x1) = (x0 + offset, x1 + offset);
+                while let Some(&(left, right, top, bottom)) = waiting.peek() {
+                    if left >= x1 {
+                        break;
+                    }
+                    reaching.push(Reverse((right, top, bottom)));
+                    waiting.next();
+                }
+                while reaching.peek().is_some_and(|Reverse((right, _, _))| *right <= x0) {
+                    reaching.pop();
+                }
+                let need = reaching
+                    .iter()
+                    .filter(|Reverse((_, top, bottom))| *top < y1 && y0 < *bottom)
+                    .map(|Reverse((right, _, _))| right + style::min_channel() - x0)
+                    .max();
+                let Some(need) = need else { break };
+                // As far as the wall lets it, down to the grid, and never back.
+                let room = walls.get(column).copied().unwrap_or(i64::MAX).saturating_sub(style::min_channel()).saturating_sub(x1);
+                let step = size::up(need).min(room - room.rem_euclid(style::grid()));
+                if step <= 0 {
+                    break;
+                }
+                offset += step;
+                if step < size::up(need) {
+                    break;
+                }
+            }
+        }
+        if let Some(slide) = slides.get_mut(column) {
+            *slide = offset;
+        }
+    }
+    if offset == 0 {
+        return;
+    }
+    for (local, (_, at)) in placed.iter_mut().enumerate() {
+        if !is_fixed.get(local).copied().unwrap_or(true)
+            && let Some(slide) = columns.get(local).and_then(|&column| slides.get(column))
+        {
+            at.x += slide;
+        }
+    }
+}
+
 /// How many nodes placed by the file a node is compared with, the nearest above it first, when it looks for one that it
 /// covers *(proposed)*: the work stays linear when thousands of placed nodes share a column.
 const OVERLAP_LOOKS: usize = 64;
@@ -1747,17 +1972,34 @@ const OVERLAP_LOOKS: usize = 64;
 /// that overlaps one before it in the sweep, from the left then from the top, once, with the nearest above it of those
 /// it overlaps, as the pair (that one, the node). Touching edges are not an overlap.
 pub fn overlaps(graph: &Graph<'_>, sized: &[Sized], placement: &Placement) -> Vec<(usize, usize)> {
+    covering(graph, sized, placement, false)
+}
+
+/// The nodes that the file does not place and that a node it places still covers, block over block, in one body
+/// (`LC7006`, notation 2.1): a node of the chain that a node of the chain placed by the file stops before it can slide
+/// out of the way. Each such node once, with the first placed node over it in the sweep from the left, as the pair (that
+/// one, the node). Touching edges are not an overlap.
+pub fn held_under(graph: &Graph<'_>, sized: &[Sized], placement: &Placement) -> Vec<(usize, usize)> {
+    covering(graph, sized, placement, true)
+}
+
+/// The sweep of [`overlaps`] and [`held_under`]: with `free`, every node enters it, and only a node that the file places
+/// over one that it does not place is found; without, only the nodes that the file places enter.
+fn covering(graph: &Graph<'_>, sized: &[Sized], placement: &Placement, free: bool) -> Vec<(usize, usize)> {
     let mut found = Vec::new();
     for body in &graph.bodies {
-        let mut blocks: Vec<(i64, i64, i64, i64, usize)> = body
+        let mut blocks: Vec<(i64, i64, i64, i64, usize, bool)> = body
             .nodes
             .iter()
             .filter_map(|&node| {
-                graph.nodes.get(node)?.at?;
+                let fixed = graph.nodes.get(node)?.at.is_some();
+                if !fixed && !free {
+                    return None;
+                }
                 let at = placement.nodes.get(node).copied().flatten()?;
                 let block = sized.get(node)?;
                 // What the frame of a structure grows upward is part of its box (`Sized::over`).
-                (block.width > 0 && block.height > 0).then_some((at.x, at.y - block.over, at.x + block.width, at.y + block.height, node))
+                (block.width > 0 && block.height > 0).then_some((at.x, at.y - block.over, at.x + block.width, at.y + block.height, node, fixed))
             })
             .collect();
         if blocks.len() < 2 {
@@ -1765,9 +2007,9 @@ pub fn overlaps(graph: &Graph<'_>, sized: &[Sized], placement: &Placement) -> Ve
         }
         blocks.sort_unstable();
         // Those that reach past the left edge of the next one, by their top, and when they end on the right.
-        let mut active: BTreeMap<(i64, usize), i64> = BTreeMap::new();
+        let mut active: BTreeMap<(i64, usize), (i64, bool)> = BTreeMap::new();
         let mut ending: BinaryHeap<Reverse<(i64, i64, usize)>> = BinaryHeap::new();
-        for (x0, y0, x1, y1, node) in blocks {
+        for (x0, y0, x1, y1, node, fixed) in blocks {
             while let Some(&Reverse((end, top, other))) = ending.peek() {
                 if end > x0 {
                     break;
@@ -1775,13 +2017,26 @@ pub fn overlaps(graph: &Graph<'_>, sized: &[Sized], placement: &Placement) -> Ve
                 active.remove(&(top, other));
                 ending.pop();
             }
-            let covered = active.range(..(y1, 0)).rev().take(OVERLAP_LOOKS).find(|&(_, &bottom)| bottom > y0).map(|(&(_, other), _)| other);
-            if let Some(other) = covered {
-                found.push((other, node));
+            let mut covered = active
+                .range(..(y1, 0))
+                .rev()
+                .take(OVERLAP_LOOKS)
+                .filter(|&(_, &(bottom, other_fixed))| bottom > y0 && (!free || other_fixed != fixed))
+                .map(|(&(_, other), _)| if fixed && free { (node, other) } else { (other, node) });
+            if free && fixed {
+                // A node that the file places, met after the free nodes under it: each of them.
+                found.extend(covered);
+            } else if let Some(pair) = covered.next() {
+                found.push(pair);
             }
-            active.insert((y0, node), y1);
+            active.insert((y0, node), (y1, fixed));
             ending.push(Reverse((x1, y0, node)));
         }
+    }
+    if free {
+        // Each free node once, with the first placed node found over it.
+        let mut seen = std::collections::HashSet::new();
+        found.retain(|&(_, node)| seen.insert(node));
     }
     found
 }

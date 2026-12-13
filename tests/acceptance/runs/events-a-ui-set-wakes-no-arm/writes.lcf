@@ -1,0 +1,27 @@
+labcraft 1
+
+use time
+use ui
+
+/// One loop writes `level` with `ui.set` at 100 ms and 200 ms; another takes each event of `level`, until 500 ms pass
+/// with none.
+fn writes(values: [i32] = [1, 2]) -> (seen: [i32], err: error) {
+    err = for v in values, carry e = none {
+        w = time.wait(100 ms, err: e)
+        u = ui.set(level, v, after: w)
+        next e = w
+    }
+    _, seen = loop carry quiet = false {
+        done, x = events {
+            level(l) => yield (false, l)
+            timeout 500 ms => yield (true, 0)
+        }
+        next quiet = done
+        collect x
+        until done
+    }
+}
+
+panel {
+    control level: numeric(default: 0)
+}

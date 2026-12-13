@@ -121,11 +121,11 @@ numbers! {
     frame_mark: "frame"."mark" = 1200, Length, 400..=4000, "5", "The mark of the family of a structure, before its title.";
     frame_radius: "frame"."radius" = 600, Length, 0..=1600, "5", "The corners of a structure.";
     loop_edge: "frame"."loop_edge" = 400, Length, 300..=1200, "5.1", "The edge of a loop, which bites its tail.";
-    choice_edge: "frame"."choice_edge" = 200, Length, 100..=800, "5.2", "The edge of a `match` or a `handle`.";
+    choice_edge: "frame"."choice_edge" = 200, Length, 100..=800, "5.2", "The edge of a `match`, a `handle` or an `events`.";
     arm_header: "frame"."arm_header" = 2400, Length, 0..=9600, "5.2", "The title of an arm of a `match` or `handle` unfolded.";
     arm_gap: "frame"."arm_gap" = 1600, Length, 0..=6400, "5.2", "Between two arms unfolded.";
 
-    tab_row: "tabs"."row" = 2400, Length, 1200..=9600, "5.2", "The row of tabs of a `match` or `handle` in tabs.";
+    tab_row: "tabs"."row" = 2400, Length, 1200..=9600, "5.2", "The row of tabs of a `match`, a `handle` or an `events` in tabs.";
     tab_height: "tabs"."height" = 2000, Length, 1200..=8000, "5.2", "A tab.";
     tab_gap: "tabs"."gap" = 400, Length, 0..=1600, "5.2", "Between two tabs.";
     tab_arm_header: "tabs"."arm_header" = 800, Length, 0..=3200, "5.2", "Under the row of tabs, above the arm shown.";
@@ -144,6 +144,9 @@ numbers! {
     width_error: "wire"."width_error" = 400, Length, 400..=1600, "4.1", "A wire of an error, a tape with its chevrons cut into it.";
     width_order: "wire"."width_order" = 100, Length, 50..=400, "4.1", "A wire of order (`after:`).";
     width_function: "wire"."width_function" = 150, Length, 50..=600, "4.1", "A wire of a reference to a function.";
+    width_queue: "wire"."width_queue" = 500, Length, 400..=1600, "4.1", "A wire of a queue, a pipe with a bead in its core every `bead_step`.";
+    bead_step: "wire"."bead_step" = 800, Length, 400..=9600, "4.1", "Between two beads in the core of a queue wire.";
+    width_notifier: "wire"."width_notifier" = 150, Length, 50..=600, "4.1", "A wire of a notifier, dashed.";
 
     mark_line: "marks"."line_pitch" = 2000, Length, 1000..=8000, "4.2", "Between the lines of a function that is not drawn.";
     mark_around: "marks"."around" = 300, Length, 0..=1200, "4.2", "Between a node marked and its mark.";
@@ -204,6 +207,14 @@ pub fn scope<R>(style: &Arc<Style>, work: impl FnOnce() -> R) -> R {
 /// The values in force on this thread.
 pub fn current() -> Arc<Style> {
     CURRENT.with_borrow(Arc::clone)
+}
+
+impl Style {
+    /// The colour of a token in this style, light or dark; `None` for a token that [`TOKENS`] does not name.
+    pub fn color(&self, token: &str, dark: bool) -> Option<Rgb> {
+        let index = TOKENS.iter().position(|value| value.name == token)?;
+        self.colors.get(index).map(|(light, night)| if dark { *night } else { *light })
+    }
 }
 
 /// The colour of a token in force, light or dark; `None` for a token that [`TOKENS`] does not name.
@@ -409,10 +420,7 @@ pub fn file_of(style: &Style) -> String {
 
 /// What a style breaks of notation 8: each pair of tokens below its contrast, in either theme.
 pub fn contrast_problems(style: &Style) -> Vec<String> {
-    let get = |name: &str, dark: bool| {
-        let index = TOKENS.iter().position(|token| token.name == name)?;
-        style.colors.get(index).map(|(light, night)| if dark { *night } else { *light })
-    };
+    let get = |name: &str, dark: bool| style.color(name, dark);
     let mut problems = Vec::new();
     for dark in [false, true] {
         for (ink, background, least) in crate::theme::contrasts() {

@@ -616,6 +616,7 @@ fn functions_list_gives_primitives_then_the_project_as_signatures() {
             "name": "double",
             "library": "",
             "kind": "function",
+            "file": "double.lcf",
             "signature": "fn double(x: f64) -> (y: f64)",
             "inputs": [{ "name": "x", "type": "f64", "fit": { "number": "f64" }, "required": true }],
             "outputs": [{ "name": "y", "type": "f64", "fit": { "number": "f64" } }],
@@ -637,6 +638,329 @@ fn functions_list_gives_primitives_then_the_project_as_signatures() {
     }
     let types = ok(&mut session, "functions.list", json!({ "filter": "Verdict" }));
     assert_eq!(types["entries"][0]["signature"], "type Verdict = enum { Pass, Fail }");
+}
+
+/// A function of a library of the project with a `terminals` section and an icon, for `functions.block`.
+const CELL: &str = "labcraft 1\n\nuse core\n\nfn cell(x: f64, gain: f64 = 1) -> (y: f64) {\n    y = core.mul(x, gain)\n}\n\nterminals {\n    top 3\n    left 3\n}\n\nicon 32 {\n    path \"M4 4l24 24\" width 2\n}\n";
+
+/// A terminal of a block: its caption, whether it is an input, where it is in units from the corner of the block.
+type Terminal = (String, bool, i64, i64);
+
+/// What `functions.block` gives for `name`, in `double.lcf`, read as the IDE reads it; none for `null`.
+fn call_block(session: &mut Session, name: &str) -> Option<labcraft_diagram::CallBlock> {
+    let answer = ok(session, "functions.block", json!({ "name": name, "file": "double.lcf" }));
+    match &answer["block"] {
+        Value::Null => None,
+        // It decodes, or the test fails: nothing swallows an error here.
+        block => Some(serde_json::from_value(block.clone()).unwrap()),
+    }
+}
+
+/// The size of the node of a drawing in units, and each terminal of it by its caption, in units from its corner.
+fn node_of(drawing: &labcraft_diagram::Drawing) -> ((i64, i64), Vec<Terminal>) {
+    let placed = &drawing.placed[0];
+    let ports = drawing
+        .ports
+        .iter()
+        .filter(|port| port.placed == Some(0) && !port.order)
+        .map(|port| (port.caption.clone(), port.input, (port.x - placed.x) / 100, (port.y - placed.y) / 100))
+        .collect();
+    ((placed.width / 100, placed.height / 100), ports)
+}
+
+/// The pills dashed in `select.stroke` among `shapes`, in hundredths: `(x, y, width, height)`.
+fn holes_of<'s>(shapes: impl IntoIterator<Item = &'s labcraft_diagram::Shape>) -> Vec<(i64, i64, i64, i64)> {
+    shapes
+        .into_iter()
+        .filter_map(|shape| match shape {
+            labcraft_diagram::Shape::Rect { x, y, width, height, paint, .. } if paint.dashed && paint.stroke_token() == Some("select.stroke") => {
+                Some((*x, *y, *width, *height))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// `functions.block` draws one call alone as the canvas draws it once added. The expected values are worked out from the
+/// documents, not read from the output: spec 11.2 and visual notation 3.2 make a compact block (N + 1) × 8 wide for `top N`
+/// and as high for `left N`, its terminals on places 8 apart from its corner, `middle` the middle place of a side, `last`
+/// its last one, and a terminal that no line names on the first free place of its default side, inputs left and outputs
+/// right.
+#[test]
+fn functions_block_draws_one_call_alone_as_the_canvas_draws_it() {
+    let (mut session, counting) = session();
+    counting.memory.put("/p/lab/cell.lcf", CELL);
+    // No folder open: the command says so.
+    assert_eq!(error(&mut session, "functions.block", json!({ "name": "core.add", "file": "double.lcf" })).code, "params.invalid");
+    ok(&mut session, "view.open", json!({ "folder": "." }));
+    assert_eq!(error(&mut session, "functions.block", json!({ "name": "core.add", "file": "nowhere.lcf" })).code, "params.invalid");
+    // `core.add` (libs/core/add.lcf): `top 1`, `left 3`, `a` on place 1, `b` on the last, `result` in the middle; 16 × 32.
+    let add = call_block(&mut session, "core.add").unwrap();
+    let (size, ports) = node_of(&add.drawing);
+    assert_eq!(size, (16, 32));
+    assert_eq!(ports, [("a".to_owned(), true, 0, 8), ("b".to_owned(), true, 0, 24), ("result".to_owned(), false, 16, 16)]);
+    // Each parameter by its terminal, in the order of the signature, not by its caption.
+    let caption = |port: Option<usize>| port.and_then(|port| add.drawing.ports.get(port)).map(|port| port.caption.clone());
+    assert_eq!(add.inputs.iter().map(|&port| caption(port)).collect::<Vec<_>>(), [Some("a".to_owned()), Some("b".to_owned())]);
+    assert_eq!(add.outputs.len(), 1);
+    // `lab.cell`: `top 3`, `left 3`, 32 × 32; `x` then `gain` on the first places of the left side, `y` on the first of the
+    // right.
+    let cell = call_block(&mut session, "lab.cell").unwrap();
+    let (size, ports) = node_of(&cell.drawing);
+    assert_eq!(size, (32, 32));
+    assert_eq!(ports, [("x".to_owned(), true, 0, 8), ("gain".to_owned(), true, 0, 16), ("y".to_owned(), false, 32, 8)]);
+    assert_eq!(cell.drawing.icons.len(), 1, "its icon");
+    // The view of a node follows the setting that shows every node in standard view: 112 wide at least (notation 10,
+    // `standard.width`).
+    ok(&mut session, "view.set_standard_view", json!({ "on": true }));
+    let (size, _) = node_of(&call_block(&mut session, "core.add").unwrap().drawing);
+    assert!(size.0 >= 112, "{size:?}");
+    ok(&mut session, "view.set_standard_view", json!({ "on": false }));
+    // A type, or a name that is not there, gives no block.
+    for name in ["Verdict", "core.nowhere", "nowhere"] {
+        assert!(call_block(&mut session, name).is_none(), "{name}");
+    }
+    assert_eq!(error(&mut session, "functions.block", json!({ "file": "double.lcf" })).code, "params.missing");
+}
+
+/// `functions.block` with `names` (commands.md 6.1): for each name, once however often it is given, the drawing of its
+/// call alone, the `drawing` that `name` gives alone, `null` for one that gives none; `name` and `names` together are
+/// `params.invalid`, more than 256 names too, and `names` that is no array of strings.
+#[test]
+fn functions_block_with_names_gives_the_drawing_of_each_once() {
+    let (mut session, counting) = session();
+    counting.memory.put("/p/lab/cell.lcf", CELL);
+    ok(&mut session, "view.open", json!({ "folder": "." }));
+    let names = ["core.add", "Verdict", "lab.cell", "string.format", "core.add"];
+    let answer = ok(&mut session, "functions.block", json!({ "names": names, "file": "double.lcf" }));
+    let drawings = answer["drawings"].as_object().unwrap().clone();
+    let mut keys: Vec<&str> = drawings.keys().map(String::as_str).collect();
+    keys.sort_unstable();
+    assert_eq!(keys, ["Verdict", "core.add", "lab.cell", "string.format"], "each name once");
+    for (name, drawing) in &drawings {
+        let alone = ok(&mut session, "functions.block", json!({ "name": name, "file": "double.lcf" }));
+        let expected = if alone["block"].is_null() { Value::Null } else { alone["block"]["drawing"].clone() };
+        assert_eq!(*drawing, expected, "{name}");
+    }
+    assert!(drawings["Verdict"].is_null(), "a type gives no block");
+    let both = json!({ "name": "core.add", "names": ["core.add"], "file": "double.lcf" });
+    assert_eq!(error(&mut session, "functions.block", both).code, "params.invalid");
+    let many = vec!["core.add"; 257];
+    assert_eq!(error(&mut session, "functions.block", json!({ "names": many, "file": "double.lcf" })).code, "params.invalid");
+    let most = vec!["core.add"; 256];
+    assert_eq!(ok(&mut session, "functions.block", json!({ "names": most, "file": "double.lcf" }))["drawings"].as_object().unwrap().len(), 1);
+    for wrong in [json!("core.add"), json!([1]), json!([null])] {
+        assert_eq!(error(&mut session, "functions.block", json!({ "names": wrong, "file": "double.lcf" })).code, "params.invalid", "{wrong}");
+    }
+    assert_eq!(ok(&mut session, "functions.block", json!({ "names": [], "file": "double.lcf" }))["drawings"], json!({}));
+}
+
+/// Over a wire, the required inputs that the insertion leaves unwired are holes, placed as the block places a constant
+/// of that input (notation 2.5, 3.2): left of a left input, its right end one step of the grid (8) before the dot of the
+/// terminal (6 across, `node.terminal`), 3 + 8 = 11 left of the terminal, `node.pill_height` 14 high, centred on it;
+/// above a terminal of the top side, its bottom 8 above the edge. The input that takes the wire is no hole, an optional
+/// one neither, and the template of `string.format`, which `node.add` writes empty, is none either. Two pills that would
+/// overlap step outward, as two constants do.
+#[test]
+fn functions_block_draws_the_holes_an_insertion_leaves_where_a_constant_would_sit() {
+    let (mut session, counting) = session();
+    let three = "labcraft 1\n\nfn three(a: f64, b: f64, c: f64, d: f64 = 1) -> (y: f64) {\n    y = a\n}\n";
+    let top = "labcraft 1\n\nfn up(a: f64, b: f64) -> (y: f64) {\n    y = a\n}\n\nterminals {\n    top 3\n    top 2 b\n}\n";
+    counting.memory.put("/p/three.lcf", three);
+    counting.memory.put("/p/up.lcf", top);
+    ok(&mut session, "view.open", json!({ "folder": "." }));
+    let block = call_block(&mut session, "three").unwrap();
+    let shapes = |drawing: &labcraft_diagram::Drawing| drawing.groups.iter().flat_map(|group| &group.shapes).cloned().collect::<Vec<_>>();
+    assert!(holes_of(&shapes(&block.drawing)).is_empty(), "no hole on the empty canvas");
+    // Into `a`: `b` and `c` are holes, `d` has its default; the holes apart from the drawing.
+    let into = block.into[0].as_ref().unwrap();
+    assert!(holes_of(&shapes(&into.drawing)).is_empty(), "the holes are apart");
+    let terminal = |port: Option<usize>| port.and_then(|port| into.drawing.ports.get(port)).map(|port| (port.x, port.y)).unwrap();
+    let mut holes = holes_of(&into.holes);
+    holes.sort_by_key(|hole| hole.1);
+    assert_eq!(holes.len(), 2, "{holes:?}");
+    // `b`, 11 left of its terminal, centred on it; `c`, on the next place, 8 lower, would overlap it (14 high): it steps
+    // outward, its right end one step of the grid (8) left of the start of the pill of `b` (notation 3.2, "their pills
+    // step outward").
+    let ((bx, by), (_, cy)) = (terminal(block.inputs[1]), terminal(block.inputs[2]));
+    assert_eq!((holes[0].0 + holes[0].2, holes[0].1 + holes[0].3 / 2, holes[0].3), (bx - 1100, by, 1400), "the hole of `b`");
+    assert_eq!((holes[1].0 + holes[1].2, holes[1].1 + holes[1].3 / 2, holes[1].3), (holes[0].0 - 800, cy, 1400), "the hole of `c`");
+    // Into `b`: `a` and `c`.
+    assert_eq!(holes_of(&block.into[1].as_ref().unwrap().holes).len(), 2);
+    // A terminal of the top side: its hole above it.
+    let up = call_block(&mut session, "up").unwrap();
+    let into = up.into[0].as_ref().unwrap();
+    let edge = into.drawing.placed[0].y;
+    let holes = holes_of(&into.holes);
+    assert_eq!(holes.len(), 1, "{holes:?}");
+    assert_eq!(holes[0].1 + holes[0].3, edge - 800, "its bottom 8 above the edge");
+    // `string.format`: its template takes no wire and is no hole; its values are variadic.
+    let format = call_block(&mut session, "string.format").unwrap();
+    assert!(format.into.iter().all(Option::is_none), "no input of `string.format` takes a wire into it");
+    assert!(holes_of(&shapes(&format.drawing)).is_empty());
+}
+
+/// A library that the project does not use yet, shipped with LabCraft, is found as `node.add` finds it, which adds its
+/// `use`: its call is drawn, with the band of its library.
+#[test]
+fn functions_block_finds_a_shipped_library_that_the_folder_does_not_use_yet() {
+    let memory = project();
+    let shipped = Shipped::new(vec![crate::ShippedLibrary {
+        name: "tool",
+        manifest: "name = \"tool\"\n",
+        files: vec![crate::ShippedFile { name: "f.lcf", bytes: b"labcraft 1\n\nfn f(x: f64) -> (y: f64) {\n    y = x\n}\n" }],
+        simulations: Vec::new(),
+    }]);
+    let config = Config {
+        root: PathBuf::from("/p"),
+        lib_paths: Vec::new(),
+        limits: Limits::default(),
+        shipped,
+        natives: Vec::new(),
+        clock: Arc::new(Later),
+        process: 0,
+    };
+    let mut session = Session::new(Arc::new(memory), config, false).unwrap();
+    ok(&mut session, "view.open", json!({ "folder": "." }));
+    let block = call_block(&mut session, "tool.f").unwrap();
+    let (_, ports) = node_of(&block.drawing);
+    assert_eq!(ports.iter().map(|port| port.0.as_str()).collect::<Vec<_>>(), ["x", "y"]);
+    let band = block
+        .drawing
+        .groups
+        .iter()
+        .flat_map(|group| &group.shapes)
+        .any(|shape| matches!(shape, labcraft_diagram::Shape::Text { runs, .. } if runs.iter().any(|run| run.text == "tool")));
+    assert!(band, "the band of its library");
+}
+
+/// A session on [`project`] with one shipped library, `tool`, that the folder does not use: `f`, whose body calls
+/// `g` and `tool.sub.h` of its sub-library, `g`, an `extern`, and the type `Unit` (#697).
+fn session_with_tool() -> Session {
+    const F: &[u8] = b"labcraft 1\n\nuse tool.sub\n\nfn f(x: f64) -> (y: f64) {\n    z = g(x)\n    y = tool.sub.h(z)\n}\n";
+    const H: &[u8] = b"labcraft 1\n\nfn h(x: f64) -> (y: f64) {\n    y = x\n}\n";
+    const G: &[u8] = b"labcraft 1\n\nextern rust(crate: \"tool\", function: \"g\")\nfn g(x: f64) -> (y: f64)\n";
+    let shipped = Shipped::new(vec![
+        crate::ShippedLibrary {
+            name: "tool",
+            manifest: "name = \"tool\"\n",
+            files: vec![
+                crate::ShippedFile { name: "f.lcf", bytes: F },
+                crate::ShippedFile { name: "g.lcf", bytes: G },
+                crate::ShippedFile { name: "Unit.lct", bytes: b"labcraft 1\n\ntype Unit = struct { x: f64 }\n" },
+            ],
+            simulations: Vec::new(),
+        },
+        crate::ShippedLibrary {
+            name: "tool.sub",
+            manifest: "name = \"tool.sub\"\n",
+            files: vec![crate::ShippedFile { name: "h.lcf", bytes: H }],
+            simulations: Vec::new(),
+        },
+    ]);
+    let config = Config {
+        root: PathBuf::from("/p"),
+        lib_paths: Vec::new(),
+        limits: Limits::default(),
+        shipped,
+        natives: Vec::new(),
+        clock: Arc::new(Later),
+        process: 0,
+    };
+    Session::new(Arc::new(project()), config, false).unwrap()
+}
+
+/// #697: each entry of `functions.list` gives its file as reports show it, `<labcraft>/…` for a shipped library, and a
+/// primitive none (commands.md 6.1).
+#[test]
+fn functions_list_gives_the_file_of_each_entry() {
+    let mut session = session_with_tool();
+    let listed = ok(&mut session, "functions.list", json!({}));
+    let file_of = |name: &str| {
+        let entries = listed["entries"].as_array().unwrap();
+        entries.iter().find(|entry| entry["name"] == name).map(|entry| entry["file"].clone()).unwrap_or_else(|| unreachable_error(name, &listed))
+    };
+    assert_eq!(file_of("tool.f"), json!("<labcraft>/tool/f.lcf"));
+    assert_eq!(file_of("tool.Unit"), json!("<labcraft>/tool/Unit.lct"));
+    assert_eq!(file_of("double"), json!("double.lcf"));
+    assert_eq!(file_of("Verdict"), json!("Verdict.lct"));
+    assert_eq!(file_of("core.add"), Value::Null, "a primitive has no file");
+}
+
+/// #697: a function or a type of a shipped library that the folder does not use opens in its tab, the function drawn from
+/// its file, read only: a command that edits it is refused, and it stays when the folder is read again.
+#[test]
+fn a_function_of_a_shipped_library_opens_in_its_tab_read_only() {
+    let mut session = session_with_tool();
+    ok(&mut session, "view.open", json!({ "folder": "." }));
+    assert!(session.view().shipped.is_empty(), "no shipped library is checked before one is asked for");
+    let entry = ok(&mut session, "view.show_function", json!({ "function": "tool.f" }));
+    assert_eq!(
+        (entry["function"].as_str(), entry["file"].as_str(), entry["drawn"].as_bool()),
+        (Some("tool.f"), Some("<labcraft>/tool/f.lcf"), Some(true))
+    );
+    let view = session.view();
+    assert_eq!(view.main.function.as_deref(), Some("tool.f"));
+    assert!(view.main.drawing.is_some() && !view.main.kept);
+    assert!(view.opened.contains(&tab("tool.f")));
+    let shipped: Vec<(&str, &str)> = view.shipped.iter().map(|listed| (listed.function.as_str(), listed.file.as_str())).collect();
+    // Its own files, not those of its sub-library, which it uses.
+    assert_eq!(shipped, [("tool.f", "<labcraft>/tool/f.lcf"), ("tool.g", "<labcraft>/tool/g.lcf")]);
+    assert!(view.shipped[1].external, "`g` is an extern");
+    assert_eq!(view.shipped_types.iter().map(|listed| listed.file.as_str()).collect::<Vec<_>>(), ["<labcraft>/tool/Unit.lct"]);
+    // The same by its file, and its type in its tab.
+    let entry = ok(&mut session, "view.show_file", json!({ "file": "<labcraft>/tool/g.lcf" }));
+    assert_eq!(entry["function"], "tool.g");
+    let typed = ok(&mut session, "view.show_file", json!({ "file": "<labcraft>/tool/Unit.lct" }));
+    assert_eq!(typed, json!({ "type": "tool.Unit", "file": "<labcraft>/tool/Unit.lct" }));
+    // Its sub-library, once, when asked for.
+    let entry = ok(&mut session, "view.show_function", json!({ "function": "tool.sub.h" }));
+    assert_eq!((entry["file"].as_str(), entry["drawn"].as_bool()), (Some("<labcraft>/tool/sub/h.lcf"), Some(true)));
+    let shipped: Vec<String> = session.view().shipped.iter().map(|listed| listed.function.clone()).collect();
+    assert_eq!(shipped, ["tool.f", "tool.g", "tool.sub.h"]);
+    // Read only: a shipped library is never written (commands.md 9.2).
+    let refused = error(&mut session, "node.add", json!({ "file": "<labcraft>/tool/f.lcf", "call": "core.add" }));
+    assert_eq!(refused.code, "path.outside_project");
+    // No run starts at it: no operator window.
+    assert_eq!(error(&mut session, "view.operator_window", json!({ "function": "tool.f" })).code, "params.invalid");
+    // A file of the folder written: its tabs stay.
+    ok(&mut session, "file.write", json!({ "path": "double.lcf", "text": DOUBLE_BROKEN }));
+    ok(&mut session, "view.show_function", json!({ "function": "tool.f" }));
+    let view = session.view();
+    assert!(view.opened.contains(&tab("tool.f")) && view.opened.contains(&crate::view::Opened::Type("<labcraft>/tool/Unit.lct".to_owned())));
+    assert!(view.main.drawing.is_some() && !view.main.kept);
+    // A name that is no function of the folder nor of a shipped library is still unknown.
+    assert_eq!(error(&mut session, "view.show_function", json!({ "function": "tool.h" })).code, "params.invalid");
+    assert_eq!(error(&mut session, "view.show_file", json!({ "file": "<labcraft>/tool/h.lcf" })).code, "params.invalid");
+}
+
+/// #697: a function of a shipped library that does not resolve shows its error, as a function of the folder does, and
+/// the folder's counts stay its own. `nowhere` is an unknown function, `LC2002`, which keeps it from being drawn (cli.md 7.1).
+#[test]
+fn a_shipped_function_that_does_not_resolve_says_why_and_leaves_the_folder_clean() {
+    let shipped = Shipped::new(vec![crate::ShippedLibrary {
+        name: "broken",
+        manifest: "name = \"broken\"\n",
+        files: vec![crate::ShippedFile { name: "f.lcf", bytes: b"labcraft 1\n\nfn f(x: f64) -> (y: f64) {\n    y = nowhere(x)\n}\n" }],
+        simulations: Vec::new(),
+    }]);
+    let config = Config {
+        root: PathBuf::from("/p"),
+        lib_paths: Vec::new(),
+        limits: Limits::default(),
+        shipped,
+        natives: Vec::new(),
+        clock: Arc::new(Later),
+        process: 0,
+    };
+    let mut session = Session::new(Arc::new(project()), config, false).unwrap();
+    ok(&mut session, "view.open", json!({ "folder": "." }));
+    let errors = session.view().errors;
+    let entry = ok(&mut session, "view.show_function", json!({ "function": "broken.f" }));
+    assert_eq!((entry["drawn"].as_bool(), &entry["codes"]), (Some(false), &json!(["LC2002"])), "{entry}");
+    let view = session.view();
+    assert_eq!((view.shipped[0].drawable, view.shipped[0].errors), (false, 1));
+    assert_eq!(view.errors, errors, "the folder's counts stay its own");
 }
 
 /// The inputs and outputs of each entry, as commands.md 6.1 writes them. Each expected value is read by hand from the
@@ -959,6 +1283,20 @@ fn a_drawing_kept_for_a_file_that_no_longer_draws_follows_color_by_type() {
     ok(&mut session, "settings.set", json!({ "key": "appearance.color_by_type", "value": true }));
     let view = session.view();
     assert!(view.main.kept && view.main.drawing.as_ref().unwrap().by_type);
+}
+
+/// `appearance.channel_color` draws again, the colour in the style of the drawing; `null` gives the theme's back
+/// (commands.md 9.10). A dark red that holds 4.5:1 on every light ground is kept as written there.
+#[test]
+fn the_channel_color_draws_again() {
+    let (mut session, _) = session();
+    ok(&mut session, "view.open", json!({ "folder": "." }));
+    let channel = |session: &Session| session.view().main.drawing.as_ref().and_then(|drawing| drawing.style.color("wire.channel", false));
+    assert_eq!(channel(&session), Some(0x0B_6B57));
+    ok(&mut session, "settings.set", json!({ "key": "appearance.channel_color", "value": "#8B1A1A" }));
+    assert_eq!(channel(&session), Some(0x8B_1A1A));
+    ok(&mut session, "settings.set", json!({ "key": "appearance.channel_color", "value": null }));
+    assert_eq!(channel(&session), Some(0x0B_6B57));
 }
 
 #[test]
@@ -1549,8 +1887,8 @@ fn the_commands_of_the_window_keep_the_tabs_their_views_and_the_selection() {
     let state = ok(&mut session, "view.get_state", json!({}));
     assert_eq!(
         state,
-        json!({ "workspace": "edit", "windows": [{ "tabs": [{ "kind": "function", "function": "b", "file": "b.lcf", "view": "diagram", "split": null }],
-                "shown": 0, "selection": { "nodes": [], "wires": [], "terminals": [] }, "zoom": null }], "gesture": null, "truncated": false })
+        json!({ "workspace": "edit", "windows": [{ "tabs": [{ "kind": "function", "function": "b", "file": "b.lcf", "view": "diagram", "split": null, "divider": null }],
+                "shown": 0, "selection": { "nodes": [], "wires": [], "terminals": [], "elements": [] }, "zoom": null }], "operator": null, "gesture": null, "truncated": false })
     );
     // A preview takes the place of the preview before it; shown without `preview`, it stays.
     ok(&mut session, "view.show_function", json!({ "function": "c", "preview": true }));
@@ -1560,12 +1898,47 @@ fn the_commands_of_the_window_keep_the_tabs_their_views_and_the_selection() {
     assert_eq!(session.view().preview, None);
     ok(&mut session, "view.show_function", json!({ "function": "c", "preview": true }));
     assert_eq!(session.view().opened, ["b", "double", "c"]);
-    // The view of a tab, and its split: `text` beside `diagram` or `block`.
+    // The view of a tab, and its split: `text` beside `diagram`, `block` or `panel`, or `panel` beside `diagram` (commands.md 9).
     assert_eq!(
         ok(&mut session, "view.set_view", json!({ "function": "c", "view": "text", "split": "diagram" })),
-        json!({ "before": { "view": "diagram", "split": null } })
+        json!({ "before": { "view": "diagram", "split": null, "divider": null } })
     );
-    for (view, split, code) in [("diagram", "block", "params.invalid"), ("text", "text", "params.invalid"), ("panel", "block", "params.invalid")] {
+    // `panel` beside `text`, and the diagram beside the panel: both are accepted now that M3 shipped (0.6.0).
+    assert_eq!(
+        ok(&mut session, "view.set_view", json!({ "function": "c", "view": "text", "split": "panel" })),
+        json!({ "before": { "view": "text", "split": "diagram", "divider": 0.5 } })
+    );
+    assert_eq!(
+        ok(&mut session, "view.set_view", json!({ "function": "c", "view": "diagram", "split": "panel" })),
+        json!({ "before": { "view": "text", "split": "panel", "divider": 0.5 } })
+    );
+    // Back to `text` beside `diagram`, as the rest of this test expects.
+    assert_eq!(
+        ok(&mut session, "view.set_view", json!({ "function": "c", "view": "text", "split": "diagram" })),
+        json!({ "before": { "view": "diagram", "split": "panel", "divider": 0.5 } })
+    );
+    // Where the line of the split stands (ide.md 3, #627): the halves until it is moved; the same split asked again keeps
+    // it, another split or one view starts at the halves again.
+    let set = |session: &mut Session, params: Value| ok(session, "view.set_view", params)["before"]["divider"].clone();
+    assert_eq!(set(&mut session, json!({ "function": "c", "view": "text", "split": "diagram", "divider": 0.25 })), json!(0.5));
+    assert_eq!(set(&mut session, json!({ "function": "c", "view": "text", "split": "diagram" })), json!(0.25));
+    assert_eq!(set(&mut session, json!({ "function": "c", "view": "text", "split": "block" })), json!(0.25));
+    assert_eq!(set(&mut session, json!({ "function": "c", "view": "text", "split": "diagram" })), json!(0.5));
+    assert_eq!(set(&mut session, json!({ "function": "c", "view": "text", "split": "diagram", "divider": 0.75 })), json!(0.5));
+    assert_eq!(set(&mut session, json!({ "function": "c", "view": "text" })), json!(0.75));
+    assert_eq!(set(&mut session, json!({ "function": "c", "view": "text", "split": "diagram" })), json!(null));
+    for divider in [json!(0), json!(1), json!(-0.5), json!(1.5)] {
+        let refused = error(&mut session, "view.set_view", json!({ "function": "c", "view": "text", "split": "diagram", "divider": divider }));
+        assert_eq!((refused.code, refused.parameter.as_deref()), ("params.invalid", Some("divider")), "{divider}");
+    }
+    let alone = error(&mut session, "view.set_view", json!({ "function": "c", "view": "text", "divider": 0.5 }));
+    assert_eq!((alone.code, alone.parameter.as_deref()), ("params.invalid", Some("divider")));
+    for (view, split, code) in [
+        ("diagram", "block", "params.invalid"),
+        ("text", "text", "params.invalid"),
+        ("panel", "block", "params.invalid"),
+        ("block", "panel", "params.invalid"),
+    ] {
         let refused = error(&mut session, "view.set_view", json!({ "function": "c", "view": view, "split": split }));
         assert_eq!(refused.code, code, "{view} {split}");
     }
@@ -1576,6 +1949,7 @@ fn the_commands_of_the_window_keep_the_tabs_their_views_and_the_selection() {
     let state = ok(&mut session, "view.get_state", json!({}));
     let window = &state["windows"][0];
     assert_eq!((&window["shown"], &window["tabs"][2]["view"], &window["tabs"][2]["split"]), (&json!(2), &json!("text"), &json!("diagram")));
+    assert_eq!((&window["tabs"][2]["divider"], &window["tabs"][0]["divider"]), (&json!(0.5), &json!(null)));
     assert_eq!((&window["selection"]["nodes"], &window["zoom"]), (&json!(["y"]), &json!(1.5)));
     assert_eq!(error(&mut session, "view.select", json!({ "function": "c", "wires": [1] })).code, "params.invalid");
     // Closing the tab shown shows the next one, else the one before; its view and its selection go with it.
@@ -1693,6 +2067,53 @@ fn a_node_named_by_its_line_is_selected_and_leaves_the_selection_when_its_file_c
     assert_eq!((selection.nodes.as_slice(), selection.wires.len()), (["y".to_owned()].as_slice(), 0));
 }
 
+/// The selection holds elements of the panel (spec 10; decision of the owner, 2026-12-05): named as `panel.*` names them,
+/// counted with the others, returned by `view.get_state`; an element that the file no longer has, renamed or deleted,
+/// leaves the selection (it does not follow a rename: a node does not either).
+#[test]
+fn an_element_of_the_panel_is_selected_and_leaves_the_selection_when_it_is_gone() {
+    let (mut session, counting) = session();
+    counting
+        .memory
+        .put("/p/g.lcf", "labcraft 1\n\nfn g(x: f64) -> (y: f64) {\n    y = x\n}\n\npanel {\n    control x: numeric\n    indicator led: led\n}\n");
+    session.with_window();
+    ok(&mut session, "view.open", json!({ "folder": "." }));
+    ok(&mut session, "view.show_function", json!({ "function": "g" }));
+    // By hand: two elements and the node `y` make three items.
+    let selected = json!({ "function": "g", "nodes": ["y"], "elements": ["x", "led"] });
+    assert_eq!(ok(&mut session, "view.select", selected), json!({ "selected": 3 }));
+    let state = ok(&mut session, "view.get_state", json!({}));
+    assert_eq!(state["windows"][0]["selection"], json!({ "nodes": ["y"], "wires": [], "terminals": [], "elements": ["x", "led"] }));
+    // An element that the panel lacks is `edit.unknown`, on `elements`; a name that is not a text is `params.invalid`.
+    let refused = error(&mut session, "view.select", json!({ "function": "g", "elements": ["ghost"] }));
+    assert_eq!((refused.code, refused.parameter.as_deref()), ("edit.unknown", Some("elements")));
+    let refused = error(&mut session, "view.select", json!({ "function": "g", "elements": [1] }));
+    assert_eq!((refused.code, refused.parameter.as_deref()), ("params.invalid", Some("elements[0]")));
+    // The count of the bound holds the elements too: 1,001 names are refused, on the list that passes it.
+    let many: Vec<String> = (0..1_001).map(|at| format!("e{at}")).collect();
+    let refused = error(&mut session, "view.select", json!({ "function": "g", "elements": many }));
+    assert_eq!((refused.code, refused.parameter.as_deref()), ("params.invalid", Some("elements")));
+    // A function with no panel has no element.
+    ok(&mut session, "view.show_function", json!({ "function": "double" }));
+    let refused = error(&mut session, "view.select", json!({ "function": "double", "elements": ["x"] }));
+    assert_eq!((refused.code, refused.parameter.as_deref()), ("edit.unknown", Some("elements")));
+    ok(&mut session, "view.show_function", json!({ "function": "g" }));
+    ok(&mut session, "view.select", json!({ "function": "g", "elements": ["x", "led"] }));
+    // `led` is renamed: `led` is gone, and `lamp` was never selected, so only `x` stays.
+    ok(&mut session, "panel.rename", json!({ "file": "g.lcf", "element": "led", "name": "lamp" }));
+    session.files_changed();
+    assert_eq!(session.view().main.selection.elements, ["x"]);
+    // `lamp` is selected, then deleted: it leaves; `x` and the node stay.
+    ok(&mut session, "view.select", json!({ "function": "g", "nodes": ["y"], "elements": ["x", "lamp"] }));
+    ok(&mut session, "panel.delete", json!({ "file": "g.lcf", "elements": ["lamp"] }));
+    session.files_changed();
+    let selection = session.view().main.selection.clone();
+    assert_eq!((selection.nodes.as_slice(), selection.elements.as_slice()), (["y".to_owned()].as_slice(), ["x".to_owned()].as_slice()));
+    // Nothing selected clears it.
+    ok(&mut session, "view.select", json!({ "function": "g" }));
+    assert!(session.view().main.selection.is_empty());
+}
+
 /// Step 1b (ide.md 9; decisions of the owner, 2026-11-16): a tab detaches into a window of its own with what it shows,
 /// each window has its drawing, its selection and its zoom, closing the window closes the tab, and it docks back.
 #[test]
@@ -1723,8 +2144,8 @@ fn a_tab_detaches_into_a_window_of_its_own_and_docks_back() {
     assert_eq!((&state["windows"][0]["zoom"], state["windows"].as_array().map(Vec::len)), (&json!(0.5), Some(2)));
     assert_eq!(
         state["windows"][1],
-        json!({ "tabs": [{ "kind": "function", "function": "double", "file": "double.lcf", "view": "diagram", "split": null }], "shown": 0,
-                "selection": { "nodes": ["y"], "wires": [], "terminals": [] }, "zoom": 2.0 })
+        json!({ "tabs": [{ "kind": "function", "function": "double", "file": "double.lcf", "view": "diagram", "split": null, "divider": null }], "shown": 0,
+                "selection": { "nodes": ["y"], "wires": [], "terminals": [], "elements": [] }, "zoom": 2.0 })
     );
     // Detached again, it stays; a function without a tab, or unknown, is refused.
     assert_eq!(ok(&mut session, "view.detach", json!({ "function": "double" })), json!({ "shown": "c" }));
@@ -1781,7 +2202,10 @@ fn a_type_opens_in_a_tab_of_its_own_named_by_its_file() {
     assert_eq!((view.main.function.as_deref(), view.main.type_file.as_deref()), (None, Some("Volts.lct")));
     assert!(view.main.drawing.is_none());
     let state = ok(&mut session, "view.get_state", json!({}));
-    assert_eq!(state["windows"][0]["tabs"][1], json!({ "kind": "type", "function": null, "file": "Volts.lct", "view": "text", "split": null }));
+    assert_eq!(
+        state["windows"][0]["tabs"][1],
+        json!({ "kind": "type", "function": null, "file": "Volts.lct", "view": "text", "split": null, "divider": null })
+    );
     assert_eq!(state["windows"][0]["shown"], 1);
     // Its one view is `text`.
     let refused = error(&mut session, "view.set_view", json!({ "file": "Volts.lct", "view": "diagram" }));
@@ -1966,7 +2390,7 @@ fn the_view_panel_gets_the_elements_and_the_workspace_panel_opens_on_it() {
     assert_eq!(panel(&session), None);
     assert_eq!(
         ok(&mut session, "view.set_view", json!({ "function": "a", "view": "panel", "split": "diagram" })),
-        json!({ "before": { "view": "diagram", "split": null } })
+        json!({ "before": { "view": "diagram", "split": null, "divider": null } })
     );
     let elements = panel(&session).unwrap_or_default();
     // `y` at its entry; `limit` free, at the top of the column, at the size of a numeric (spec 11.5).
@@ -1988,4 +2412,196 @@ fn the_view_panel_gets_the_elements_and_the_workspace_panel_opens_on_it() {
     let tabs = &state["windows"][0]["tabs"];
     assert_eq!((&tabs[1]["function"], &tabs[1]["view"], &tabs[1]["split"]), (&json!("b"), &json!("panel"), &json!("diagram")));
     assert_eq!(state["workspace"], "panel");
+}
+
+/// ide.md 3 (decision of the owner, 2026-12-07, #611): a function that does not draw has the panel its file declares; once it
+/// drew, the drawing kept has the panel of the file now, an empty one when the file has none. Worked out by hand: `nowhere`
+/// is an unknown value (`LC2001`), which the drawing cannot get past (cli.md 7.1).
+#[test]
+fn a_function_that_does_not_draw_has_the_panel_of_its_file() {
+    let drawn = "labcraft 1\n\nfn a(x: f64) -> (y: f64) {\n    y = x\n}\n\npanel {\n    control x: numeric\n}\n";
+    let broken = drawn.replace("y = x", "y = nowhere");
+    let memory = Memory::new();
+    memory.put("/p/a.lcf", broken.as_str());
+    let mut session = session_on(Arc::new(memory));
+    session.with_window();
+    ok(&mut session, "view.open", json!({ "folder": "." }));
+    ok(&mut session, "view.show_function", json!({ "function": "a" }));
+    ok(&mut session, "view.set_view", json!({ "function": "a", "view": "panel" }));
+    let panel = |session: &Session| {
+        let drawing = session.view().main.drawing.clone();
+        drawing.and_then(|drawing| drawing.panel.as_ref().map(|panel| panel.iter().map(|element| element.name.clone()).collect::<Vec<_>>()))
+    };
+    assert!(!session.view().main.kept && !session.view().main.drawn, "never drawn: nothing to keep");
+    assert_eq!(panel(&session), Some(vec!["x".to_owned()]));
+    // Drawn, then broken again without its panel: the drawing is kept, with the empty panel of the file.
+    let write = |session: &mut Session, text: &str| {
+        ok(session, "file.write", json!({ "path": "a.lcf", "text": text }));
+        session.files_changed();
+    };
+    write(&mut session, drawn);
+    assert!(session.view().main.drawn);
+    assert_eq!(panel(&session), Some(vec!["x".to_owned()]));
+    write(&mut session, &broken.replace("\npanel {\n    control x: numeric\n}\n", ""));
+    assert!(session.view().main.kept && !session.view().main.drawn, "the drawing is kept");
+    assert_eq!(panel(&session), Some(Vec::new()));
+    // Drawn again with nothing changed: the drawing kept holds its panel, and is not copied again.
+    let before = session.view().main.drawing.clone();
+    session.files_changed();
+    let after = session.view().main.drawing.clone();
+    assert!(before.zip(after).is_some_and(|(before, after)| Arc::ptr_eq(&before, &after)));
+    // A tab that no longer shows the panel leaves it on the drawing kept, for the elements selected.
+    ok(&mut session, "view.set_view", json!({ "function": "a", "view": "diagram" }));
+    assert_eq!(panel(&session), Some(Vec::new()));
+}
+
+/// ide.md 3 (#611): the panel of a file with errors is read without a bug of the tool (`LC0099`), its elements in the order
+/// of the section, whatever the error: a kind that the table does not hold (`LC5003`, a warning), an element declared twice, a
+/// `default:` of a type that nothing declares, an argument that the kind does not take, an error of the body (`LC2001`).
+/// The inputs come with it: `x`, with no default.
+#[test]
+fn the_panel_of_a_file_with_errors_is_read() {
+    let sections = [
+        ("control x: gauge\n    indicator y: numeric", ["x", "y"]),
+        ("control x: numeric\n    control x: numeric", ["x", "x"]),
+        ("control x: numeric\n    control m: dropdown(default: Nope.Fast)", ["x", "m"]),
+        ("control x: numeric(sideways: 1)\n    indicator y: led", ["x", "y"]),
+        ("control x: numeric\n    indicator y: numeric", ["x", "y"]),
+    ];
+    for (at, (section, names)) in sections.into_iter().enumerate() {
+        let body = if at == 4 { "y = nowhere" } else { "y = x" };
+        let text = format!("labcraft 1\n\nfn a(x: f64) -> (y: f64) {{\n    {body}\n}}\n\npanel {{\n    {section}\n}}\n");
+        let memory = Memory::new();
+        memory.put("/p/a.lcf", text.as_str());
+        let mut session = session_on(Arc::new(memory));
+        session.with_window();
+        ok(&mut session, "view.open", json!({ "folder": "." }));
+        ok(&mut session, "view.show_function", json!({ "function": "a" }));
+        ok(&mut session, "view.set_view", json!({ "function": "a", "view": "panel" }));
+        let view = session.view();
+        let drawing = view.main.drawing.clone().unwrap_or_default();
+        let shown: Vec<&str> = drawing.panel.iter().flatten().map(|element| element.name.as_str()).collect();
+        assert_eq!(shown, names, "{text}");
+        assert!(!drawing.panel_failed, "{text}");
+        let inputs: Vec<(&str, Option<&str>)> = drawing.panel_inputs.iter().map(|input| (input.name.as_str(), input.default.as_deref())).collect();
+        assert_eq!(inputs, [("x", None)], "{text}");
+        let report = view.report.clone().expect("a report");
+        assert!(report.diagnostics().iter().all(|diagnostic| diagnostic.code().as_str() != "LC0099"), "{text}");
+        assert!(!report.diagnostics().is_empty(), "the file has a diagnostic: {text}");
+    }
+}
+
+/// Out of a run, the view `Panel` shows the starting values (ide.md 3): the default of the input of the element, its `default:`,
+/// or the default of its type; a `chart` its history of that one value; a `numeric` with a `format:` the text `string.format`
+/// writes with it (5.4). And the list of the functions says which reads its panel live (spec 10.1, ide.md 3). The values are
+/// worked out by hand from commands.md 5 and spec 5.4: 230 V in an `f64[V]` is `"230.0 V"`, and `.1 kV` writes 0.23 kV
+/// with one decimal.
+#[test]
+fn the_view_panel_shows_the_starting_values_and_the_list_says_who_reads_live() {
+    let memory = Memory::new();
+    memory.put(
+        "/p/a.lcf",
+        "labcraft 1\n\nuse ui\n\nfn a(limit: f64[V] = 230 V) -> (y: f64) {\n    level = ui.get(gain)\n    y = ui.set(trend, level)\n}\n\n\
+         panel {\n    control limit: numeric(format: \".1 kV\")\n    control gain: numeric(default: 1.5)\n    indicator trend: chart\n    \
+         indicator y: numeric\n}\n",
+    );
+    memory.put("/p/b.lcf", "labcraft 1\n\nfn b(x: f64 = 1.0) -> (y: f64) {\n    y = x\n}\n\npanel {\n    control x: numeric\n}\n");
+    let mut session = session_on(Arc::new(memory));
+    session.with_window();
+    ok(&mut session, "view.open", json!({ "folder": "." }));
+    ok(&mut session, "view.show_function", json!({ "function": "a" }));
+    ok(&mut session, "view.set_view", json!({ "function": "a", "view": "panel" }));
+    let elements = session.view().main.drawing.as_ref().and_then(|drawing| drawing.panel.clone()).unwrap_or_default();
+    let shown: Vec<(&str, Option<Value>, Option<&str>)> =
+        elements.iter().map(|element| (element.name.as_str(), element.value.clone(), element.text.as_deref())).collect();
+    assert_eq!(
+        shown,
+        [
+            ("limit", Some(json!("230.0 V")), Some("0.2 kV")),
+            ("gain", Some(json!(1.5)), None),
+            ("trend", Some(json!([0.0])), None),
+            ("y", Some(json!(0.0)), None),
+        ]
+    );
+    let live: Vec<(&str, bool)> = session.view().functions.iter().map(|listed| (listed.function.as_str(), listed.live)).collect();
+    assert_eq!(live, [("a", true), ("b", false)], "`a` reads `gain`, which is no input; `b` reads its input at the start");
+}
+
+/// The operator window (ide.md 9, commands.md 9.9): one per project, of a function whatever its tabs, with its panel at its
+/// starting values; it opens with the project that names it, follows a rename, and closes when its function goes, as a
+/// detached window does. Closing it closes no tab.
+#[test]
+fn the_operator_window_is_of_the_run_and_not_of_a_tab() {
+    let memory = Arc::new(Memory::new());
+    memory.put("/p/a.lcf", "labcraft 1\n\nfn a(limit: f64 = 2.0) -> (y: f64) {\n    y = limit\n}\n\npanel {\n    control limit: numeric\n}\n");
+    memory.put("/p/b.lcf", "labcraft 1\n\nfn b(x: f64) -> (y: f64) {\n    y = x\n}\n");
+    memory.put("/p/.labcraft/config.toml", "[panel]\noperator_window = \"a\"\n");
+    let mut session = session_on(memory.clone());
+    session.with_window();
+    ok(&mut session, "view.open", json!({ "folder": "." }));
+    // The project names `a`: its window opens with it, with its panel, and no tab of `a` opens for it.
+    let operator = session.view().operator.clone().unwrap();
+    let elements: Vec<(String, Option<Value>)> =
+        operator.panel.iter().flat_map(|panel| panel.iter()).map(|element| (element.name.clone(), element.value.clone())).collect();
+    assert_eq!((operator.function.as_str(), elements), ("a", vec![("limit".to_owned(), Some(json!(2.0)))]));
+    let listed =
+        session.view().functions.iter().map(|listed| (listed.function.clone(), listed.inputs.clone(), listed.needs.clone())).collect::<Vec<_>>();
+    assert_eq!(listed, [("a".to_owned(), vec!["limit".to_owned()], vec![]), ("b".to_owned(), vec!["x".to_owned()], vec!["x".to_owned()])]);
+    assert_eq!(ok(&mut session, "view.get_state", json!({}))["operator"], "a");
+    // One per project: another function takes its place; by default, the function of the tab shown.
+    ok(&mut session, "view.show_function", json!({ "function": "b" }));
+    let opened = session.view().opened.clone();
+    assert_eq!(ok(&mut session, "view.operator_window", json!({})), json!({ "function": "b" }));
+    assert_eq!(session.view().operator.as_ref().map(|operator| operator.function.as_str()), Some("b"));
+    assert_eq!(session.view().opened, opened, "no tab opens or closes");
+    assert_eq!(error(&mut session, "view.operator_window", json!({ "function": "nowhere" })).code, "params.invalid");
+    // Closing it closes no tab; closed, it says so.
+    assert_eq!(ok(&mut session, "view.close_operator_window", json!({})), json!({ "function": "b" }));
+    assert_eq!((session.view().operator.clone(), session.view().opened.clone()), (None, opened));
+    assert_eq!(ok(&mut session, "view.close_operator_window", json!({})), json!({ "function": null }));
+    assert_eq!(ok(&mut session, "view.get_state", json!({}))["operator"], Value::Null);
+    // Only a project holds the key: the user's settings never give it, and `settings.set` refuses it there.
+    let mut user = serde_json::Map::new();
+    user.insert("panel.operator_window".to_owned(), json!("b"));
+    session.set_user_settings(&user);
+    assert!(session.settings.stores.user.is_empty(), "not a key of the user");
+    let refused = error(&mut session, "settings.set", json!({ "key": "panel.operator_window", "value": "b" }));
+    assert_eq!((refused.code, refused.parameter.as_deref()), ("params.invalid", Some("scope")));
+    // A file changed: its panel is worked out again; a file that no longer draws leaves the window without a panel.
+    ok(&mut session, "view.operator_window", json!({ "function": "a" }));
+    let before = session.view().operator.as_ref().map(|operator| operator.generation);
+    memory.put("/p/a.lcf", "labcraft 1\n\nfn a(limit: f64 = 3.0) -> (y: f64) {\n    y = limit\n}\n\npanel {\n    control limit: numeric\n}\n");
+    session.files_changed();
+    let operator = session.view().operator.clone().unwrap();
+    assert!(Some(operator.generation) != before);
+    assert_eq!(operator.panel.as_ref().and_then(|panel| panel[0].value.clone()), Some(json!(3.0)));
+    memory.put("/p/a.lcf", "labcraft 1\n\nfn a(limit: f64 = 3.0) -> (y: f64) {\n    y = \n}\n");
+    session.files_changed();
+    assert_eq!(session.view().operator.as_ref().map(|operator| (operator.function.as_str(), operator.panel.is_none())), Some(("a", true)));
+    // Its function gone, it closes.
+    memory.remove_file(Path::new("/p/a.lcf")).unwrap();
+    session.files_changed();
+    assert_eq!(session.view().operator, None);
+}
+
+/// The settings of the checks for a newer version are about the computer (ide.md 2; decision of the owner,
+/// 2026-12-12): an agent neither reads nor writes them, and `settings.get` without a key leaves them out for it.
+#[test]
+fn an_agent_neither_reads_nor_writes_the_settings_of_the_updates() {
+    let mut session = session_on(Arc::new(project()));
+    let agent = crate::Author::Agent("claude-code".to_owned());
+    for (id, params) in [
+        ("settings.set", json!({ "key": "updates.check", "value": false, "scope": "user" })),
+        ("settings.set", json!({ "key": "updates.skipped", "value": "9.0.0", "scope": "user" })),
+        ("settings.get", json!({ "key": "updates.check" })),
+    ] {
+        let refused = session.execute_as(&agent, id, &params).unwrap_err();
+        assert_eq!(refused.code, "agent.not_allowed", "{params}");
+        assert!(refused.message.contains("a setting of this computer"), "{}", refused.message);
+    }
+    let all = session.execute_as(&agent, "settings.get", &json!({})).unwrap();
+    let keys: Vec<&str> = all["settings"].as_array().unwrap().iter().filter_map(|row| row["key"].as_str()).collect();
+    assert!(keys.iter().all(|key| !key.starts_with("updates.") && !key.starts_with("ai.")), "{keys:?}");
+    // The user sets them.
+    assert_eq!(ok(&mut session, "settings.set", json!({ "key": "updates.check", "value": false, "scope": "user" }))["scope"], "user");
 }

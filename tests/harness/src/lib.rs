@@ -94,7 +94,7 @@ mod tests {
     /// What `fmt` expects of every stored case.
     #[test]
     fn the_stored_hostile_files_give_what_fmt_expects() {
-        assert_eq!(HOSTILE.len(), 32);
+        assert_eq!(HOSTILE.len(), 33);
         for case in HOSTILE {
             let expected: serde_json::Value = serde_json::from_str(case.expected).unwrap();
             let expected = &expected["fmt"];
@@ -198,11 +198,11 @@ mod tests {
             .map_or_else(Vec::new, |list| list.iter().map(|item| serde_json::json!({ "file": item["file"], "span": item["span"] })).collect())
     }
 
-    /// Scenario 2, and scenarios 4 and 5 of 0.6.0: each program gives its one diagnostic, as the program does, here with no
+    /// Scenario 2, scenarios 4 and 5 of 0.6.0, and 4 to 7 of 0.7.0: each program gives its one diagnostic, as the program does, here with no
     /// command line.
     #[test]
     fn the_programs_of_scenario_2_give_their_one_diagnostic() {
-        assert_eq!(TYPE_ERRORS.len(), 19);
+        assert_eq!(TYPE_ERRORS.len(), 26);
         for case in TYPE_ERRORS {
             let expected: serde_json::Value = serde_json::from_str(case.expected).unwrap();
             let mut names = Interner::new();
@@ -494,7 +494,8 @@ mod tests {
     }
 
     /// What the runtime makes of every program of the repository (`docs/architecture.md`, 10.3, 10.5): each constant is a
-    /// value of its type, which writes as text when its type has one (5.4), and each primitive that a node calls has a body.
+    /// value of its type, which writes as text when its type has one (5.4), and each primitive that a node calls has a body,
+    /// but those of `queue` and `notifier`, which the machine runs.
     /// A default that Q-21 has not settled is the one constant with no value yet.
     #[test]
     fn every_constant_of_the_repository_is_a_value_and_every_primitive_has_a_body() {
@@ -521,7 +522,11 @@ mod tests {
                         let value = constant(env, ConstId(id as u32)).unwrap_or_else(|fault| panic!("{root}{}: constant {id}: {fault}", file.shown));
                         let textual = !matches!(
                             found.value,
-                            ConstValue::Function(_) | ConstValue::Primitive { .. } | ConstValue::InvalidHandle | ConstValue::ToTheEnd
+                            ConstValue::Function(_)
+                                | ConstValue::Primitive { .. }
+                                | ConstValue::InvalidHandle
+                                | ConstValue::InvalidChannel
+                                | ConstValue::ToTheEnd
                         );
                         if textual {
                             let mut text = Text::new(1 << 20);
@@ -544,8 +549,12 @@ mod tests {
                             match &node.kind {
                                 NodeKind::Primitive { library, name, .. } => {
                                     let name = names.resolve(*name);
+                                    // A call of `queue` or `notifier` is run by the machine itself, which blocks and wakes
+                                    // the tasks (`run/nodes.rs`), not by a body.
+                                    let machine =
+                                        matches!(library, labcraft_check::PrimitiveLibrary::Queue | labcraft_check::PrimitiveLibrary::Notifier);
                                     assert!(
-                                        bodies.contains(&(library.as_str(), name)),
+                                        machine || bodies.contains(&(library.as_str(), name)),
                                         "{root}{}: no body for {}.{name}",
                                         file.shown,
                                         library.as_str()
@@ -877,6 +886,7 @@ mod tests {
             source: String::new(),
             inputs: vec![wire("low", "f64[V]")],
             nodes: vec![ExpectedNode { name: "raw".into(), wires: vec![wire("raw", "[f64]")], ..ExpectedNode::default() }],
+            sets: false,
         };
         let mut reader = Reader::new(expected, ReadLimits::default());
         for part in bytes.chunks(7) {

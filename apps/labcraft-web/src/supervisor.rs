@@ -519,33 +519,33 @@ impl Supervisor {
         let tabs = seen
             .tabs
             .iter()
-            .filter_map(|(function, first, split)| {
-                let tab = Tab { view: ViewKind::parse(first)?, split: split.as_deref().and_then(ViewKind::parse) };
+            .filter_map(|(function, first, split, divider)| {
+                let tab = Tab { view: ViewKind::parse(first)?, split: split.as_deref().and_then(ViewKind::parse), divider: *divider };
                 Some((function.clone(), tab))
             })
             .collect();
         let workspace = view::window::WORKSPACES.iter().find(|(id, _)| *id == seen.workspace).map(|(id, _)| WorkspaceId(id)).unwrap_or_default();
-        let functions = self
-            .listing
-            .functions
-            .iter()
-            .map(|listed| view::Listed {
-                function: listed.function.clone(),
-                file: listed.file.clone(),
-                drawable: listed.drawable,
-                errors: listed.errors,
-                warnings: listed.warnings,
-                // The page runs nothing (D-22): what a run needs is never asked there.
-                needs: Vec::new(),
-                // Nor is whether it is `extern`: that too only a run asks.
-                external: false,
-            })
-            .collect();
+        let listed = |listed: &crate::protocol::Listed| view::Listed {
+            function: listed.function.clone(),
+            file: listed.file.clone(),
+            drawable: listed.drawable,
+            errors: listed.errors,
+            warnings: listed.warnings,
+            // The page runs nothing (D-22): what a run needs is never asked there.
+            needs: Vec::new(),
+            inputs: Vec::new(),
+            // Nor is whether it is `extern`: that too only a run asks.
+            external: false,
+            live: false,
+        };
+        let functions = self.listing.functions.iter().map(listed).collect();
         self.published = Arc::new(Published {
             generation: self.counts.generation,
             folder: seen.folder.clone(),
             functions,
             types: self.listing.types.iter().map(|(name, file)| view::ListedType { name: name.clone(), file: file.clone() }).collect(),
+            shipped: seen.shipped.iter().map(listed).collect(),
+            shipped_types: seen.shipped_types.iter().map(|(name, file)| view::ListedType { name: name.clone(), file: file.clone() }).collect(),
             report: self.report.clone(),
             checks: self.counts.checks,
             errors: self.listing.errors,
@@ -558,6 +558,17 @@ impl Supervisor {
             settings: Arc::new(stores_of(&seen.settings)),
             preview: seen.preview.clone(),
             workspace,
+            operator: seen.operator.as_ref().map(|operator| view::Operator {
+                function: operator.function.clone(),
+                // The panel the page has, unless the worker sent a new one.
+                panel: if operator.with_panel {
+                    operator.panel.clone().map(Arc::from)
+                } else {
+                    self.published.operator.as_ref().filter(|kept| kept.generation == operator.generation).and_then(|kept| kept.panel.clone())
+                },
+                generation: operator.generation,
+                raised: operator.raised,
+            }),
         });
     }
 
@@ -578,7 +589,7 @@ impl Supervisor {
                 }
             };
         }
-        let (selected, nodes, wires, terminals) = window.selection.clone();
+        let (selected, nodes, wires, terminals, elements) = window.selection.clone();
         Shown {
             function: window.function.clone(),
             type_file: window.type_file.clone(),
@@ -587,7 +598,7 @@ impl Supervisor {
             drawing_generation,
             glide: window.glide,
             arms: window.arms.iter().cloned().collect(),
-            selection: Selection { function: selected, nodes, wires, terminals },
+            selection: Selection { function: selected, nodes, wires, terminals, elements },
             ..Shown::default()
         }
     }

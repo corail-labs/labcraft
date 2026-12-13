@@ -1,0 +1,22 @@
+labcraft 1
+
+/// An empty queue that holds at most `capacity` values of `T`; `queue.invalid_capacity` below 1.
+/// The block of a primitive of `queue` (appendix A.5): this file gives its terminals and its icon; its signature
+/// is that of appendix A.5, which this one follows as far as the grammar writes it.
+extern rust(crate: "labcraft-runtime", function: "queue.new")
+fn new<T>(capacity: i32, err: error = none) -> (queue: queue<T>, err: error)
+
+terminals {
+    top 4
+    left 4
+    fill "#0B6B57"
+    stroke "#0B6B57"
+}
+
+icon 32 {
+    path "M9 4.52l-4.48 2.24l4.48 2.24l4.48 -2.24l-4.48 -2.24" width 1.556
+    path "M4.52 9l4.48 2.24l4.48 -2.24" width 1.556
+    path "M4.52 11.24l4.48 2.24l4.48 -2.24" width 1.556
+    path "M22 16.828l0 10.343" width 1.556
+    path "M16.828 22l10.343 0" width 1.556
+}

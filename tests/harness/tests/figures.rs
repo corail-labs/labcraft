@@ -7,6 +7,12 @@
 //!   screen (a shift of the whole drawing, which the canvas follows, is not a change: #266), and the nodes whose
 //!   column holds other nodes, or in another order, than before (a column that only moves across as a whole does not
 //!   count).
+//! - the figure of the drop (architecture 12.4, #363): each node that `layout` can name is dragged across and down, its
+//!   entry written as `node.move` writes it, and the preview of the drag compared with the drawing after the drop, past a
+//!   shift of the whole drawing. Over the drags that put the node where it was dropped, after which no other node and no
+//!   terminal of a frame moved and no frame grew across, and whose preview routed a wire again: those whose wires the drop
+//!   draws as the preview did, and the other wires, which the preview leaves where they are, whose route changed at the
+//!   drop.
 //!
 //! `cargo xtask figures` runs it and writes its table in Markdown, which the workflow `checks` adds to its summary.
 
@@ -14,7 +20,7 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 
 use labcraft_check::{Checked, Content, Found, Libraries, LibrarySource, Origin, SourceFile, check};
-use labcraft_diagram::{DiagramLimits, Drawing, Drawn, Placed, ViewState, data_wires, draw, shift_between};
+use labcraft_diagram::{DiagramLimits, Drawing, Drawn, Placed, Shape, ViewState, data_wires, draw, moved, preview, shift_between};
 use labcraft_graph::Decl;
 use labcraft_harness::PROGRAMS;
 use labcraft_types::{Interner, Limits};
@@ -119,6 +125,100 @@ fn changes(old: &Drawing, new: &Drawing) -> (usize, usize) {
     (moved, reordered)
 }
 
+/// The moves of the figure of the drop, in units: across, then down.
+const DRAGS: [(i64, i64); 2] = [(16, 0), (0, 40)];
+
+/// Where the drop puts a node at `at` in its frame, in hundredths, moved by `by` in units: on the grid of 8 (notation
+/// 2.4), in units.
+fn landed(at: (i64, i64), by: (i64, i64)) -> (i64, i64) {
+    let near = |hundredths: i64, by: i64| ((hundredths + 50).div_euclid(100) + by + 4).div_euclid(8) * 8;
+    (near(at.0, by.0), near(at.1, by.1))
+}
+
+/// The text after the drop of the node `name` at `to` in its frame, in units: its entry of `layout`, written or replaced,
+/// with the section where the grammar puts it when the file has none (spec 14: before `terminals`, `outline` and `icon`).
+fn dropped(text: &str, name: &str, to: (i64, i64)) -> String {
+    let entry = format!("    node {name} at ({}, {})", to.0, to.1);
+    let old = format!("    node {name} at ");
+    let kept: Vec<&str> = text.lines().filter(|line| !line.starts_with(&old)).collect();
+    let mut text = kept.join("\n") + "\n";
+    if let Some(at) = text.find("\nlayout {\n") {
+        text.insert_str(at + "\nlayout {\n".len(), &format!("{entry}\n"));
+        return text;
+    }
+    let after = ["\nterminals {", "\noutline ", "\nicon "].iter().filter_map(|section| text.find(section)).min();
+    let section = format!("\nlayout {{\n{entry}\n}}\n");
+    match after {
+        Some(at) => text.insert_str(at, &section),
+        None => text.push_str(&section),
+    }
+    text
+}
+
+/// The wires of a group and its junctions, moved by `(dx, dy)`: what the preview draws of it.
+fn routes(shapes: &[Shape], (dx, dy): (i64, i64)) -> Vec<Shape> {
+    shapes
+        .iter()
+        .filter(|shape| matches!(shape, Shape::Wire { .. } | Shape::Circle { radius: 300, .. }))
+        .map(|shape| moved(shape.clone(), dx, dy))
+        .collect()
+}
+
+/// What one drag gives: whether the preview routed a wire again, whether the drop moved nothing else, whether it then drew
+/// the wires of the drag as the preview did, and how many other wires changed route though their nodes stayed.
+struct Dropped {
+    routed: bool,
+    alone: bool,
+    as_previewed: bool,
+    others: usize,
+}
+
+/// The drag of node `at` of `old` by `by`, in hundredths as the canvas holds it, against `new`, the drawing after its drop:
+/// the nodes carried where the drop puts them, the others where they were, past the shift of the whole drawing.
+fn compare(old: &Drawing, new: &Drawing, at: usize, by: (i64, i64)) -> Dropped {
+    let shown = preview(old, &[at], by);
+    let shift = shift_between(old, new);
+    let now: HashMap<&str, &Placed> = by_key(new);
+    let went = |key: &str, by: (i64, i64)| {
+        old.placed
+            .iter()
+            .find(|was| was.key == key)
+            .is_some_and(|was| now.get(key).is_some_and(|now| (now.x, now.y) == (was.x + by.0 + shift.0, was.y + by.1 + shift.1)))
+    };
+    let stayed = |key: &str| went(key, (0, 0));
+    // The terminals of the frames too, which the placement puts at the height of what they read or feed (notation 2.1).
+    let terminals = old.ports.len() == new.ports.len()
+        && old.ports.iter().zip(&new.ports).filter(|(was, _)| was.frame).all(|(was, now)| {
+            let by = if was.placed.is_some_and(|placed| shown.carried.contains(&placed)) { by } else { (0, 0) };
+            was.name == now.name && (now.x, now.y) == (was.x + by.0 + shift.0, was.y + by.1 + shift.1)
+        });
+    let alone = terminals
+        && old.placed.iter().enumerate().all(|(index, was)| if shown.carried.contains(&index) { went(&was.key, by) } else { stayed(&was.key) })
+        && old.bodies.len() == new.bodies.len()
+        && old.bodies.iter().zip(&new.bodies).all(|(was, now)| (was.frame.0 + shift.0, was.frame.2) == (now.frame.0, now.frame.2));
+    // The group of the same wire after: the same value, from the same node, in the same frame.
+    let same = |index: usize| {
+        let wire = old.groups.get(index)?.wire.as_ref()?;
+        new.groups.iter().find(|found| {
+            found.wire.as_ref().is_some_and(|found| found.value == wire.value && found.from_node == wire.from_node && found.body == wire.body)
+        })
+    };
+    let as_previewed =
+        shown.wires.iter().all(|(index, shapes)| same(*index).is_some_and(|after| routes(shapes, shift) == routes(&after.shapes, (0, 0))));
+    // The other wires, those the preview leaves where they are: after a drop that moved nothing else, their nodes and the
+    // terminals of the frames stayed.
+    let others = old
+        .groups
+        .iter()
+        .enumerate()
+        .filter(|(index, group)| {
+            group.wire.as_ref().is_some_and(|wire| !shown.wires.iter().any(|(at, _)| at == index) && !shown.bodies.contains(&wire.body))
+        })
+        .filter(|(index, group)| same(*index).is_none_or(|after| routes(&group.shapes, shift) != routes(&after.shapes, (0, 0))))
+        .count();
+    Dropped { routed: !shown.wires.is_empty(), alone, as_previewed, others }
+}
+
 #[test]
 #[ignore = "run by `cargo xtask figures`"]
 fn the_figures_of_the_examples() {
@@ -165,8 +265,44 @@ fn the_figures_of_the_examples() {
             most_reordered = most_reordered.max(r);
         }
         let mean = |sum: usize| if probes == 0 { "–".to_owned() } else { format!("{:.1}", sum as f64 / probes as f64) };
+        // The figure of the drop: each node that `layout` names, dragged.
+        let (mut drags, mut alone, mut as_previewed, mut others, mut most_others, mut not_dragged) = (0, 0, 0, 0, 0, 0);
+        for (at, placed) in drawing
+            .placed
+            .iter()
+            .enumerate()
+            .filter(|(_, placed)| !placed.name.is_empty() && placed.name.chars().all(|c| c.is_alphanumeric() || c == '_'))
+        {
+            for by in DRAGS {
+                let (Some(text), Some(place)) = (&text, drawing.in_frame(at)) else {
+                    not_dragged += 1;
+                    continue;
+                };
+                let to = landed(place, by);
+                let changed = dropped(text, &placed.name, to);
+                let mut drop_names = Interner::new();
+                let dropped_checked = check(examples(Some((&file.shown.replace('\\', "/"), &changed))), &Shipped, &mut drop_names, &limits);
+                let dropped_file = dropped_checked.files.iter().position(|other| other.shown == file.shown);
+                let after =
+                    dropped_file.filter(|&at| dropped_checked.counts_of(at).errors == 0).and_then(|at| drawn(&dropped_checked, at, &drop_names));
+                let Some(after) = after.filter(|after| after.placed.iter().any(|found| found.key == placed.key && found.at.is_some())) else {
+                    not_dragged += 1;
+                    continue;
+                };
+                let found = compare(&drawing, &after, at, (to.0 * 100 - place.0, to.1 * 100 - place.1));
+                drags += 1;
+                // A drag whose preview routed no wire has nothing to compare.
+                if found.routed && found.alone {
+                    alone += 1;
+                    as_previewed += usize::from(found.as_previewed);
+                    others += found.others;
+                    most_others = most_others.max(found.others);
+                }
+            }
+        }
+        let others_mean = if alone == 0 { "–".to_owned() } else { format!("{:.1}", others as f64 / alone as f64) };
         rows.push(format!(
-            "| `{}` | {} | {} × {} | {zoom} % | {probes}{} | {} / {most_moved} | {} / {most_reordered} |",
+            "| `{}` | {} | {} × {} | {zoom} % | {probes}{} | {} / {most_moved} | {} / {most_reordered} | {drags}{} | {as_previewed} of {alone} | {others_mean} / {most_others} |",
             drawing.function,
             drawing.placed.len(),
             drawing.width / 100,
@@ -174,13 +310,19 @@ fn the_figures_of_the_examples() {
             if failed > 0 { format!(" ({failed} not probed)") } else { String::new() },
             mean(moved),
             mean(reordered),
+            if not_dragged > 0 { format!(" ({not_dragged} not dragged)") } else { String::new() },
         ));
     }
     let table = format!(
         "## Figures of the viewer\n\nFor each function of `examples/`: its size in units, the zoom at which it fits in 1340 × 560 \
          (notation 7), and the figure of stability (notation 2.1): over the data wires probed, the nodes that move (mean / most) \
-         and the nodes whose column changes (mean / most). No threshold in M0 (notation 2.1).\n\n\
-         | Function | Nodes | Size | Zoom to fit | Wires probed | Moved | Column changed |\n|---|---|---|---|---|---|---|\n{}\n",
+         and the nodes whose column changes (mean / most). No threshold in M0 (notation 2.1). Then the figure of the drop \
+         (architecture 12.4): each node that `layout` names dragged 16 across and 40 down; of the drags that put it where it was \
+         dropped, after which no other node and no terminal of a frame moved and no frame grew across, those whose wires the \
+         drop draws as the preview did, and the other wires whose route changed though nothing else moved (mean / most); a \
+         drag that routes no wire again does not count.\n\n\
+         | Function | Nodes | Size | Zoom to fit | Wires probed | Moved | Column changed | Drags | Drop as previewed | Other wires moved |\n\
+         |---|---|---|---|---|---|---|---|---|---|\n{}\n",
         rows.join("\n")
     );
     match std::env::var_os(OUTPUT) {

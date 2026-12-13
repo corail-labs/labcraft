@@ -1,0 +1,26 @@
+# The supply of `supply.toml`, which stops answering at 5 s (docs/acceptance-0.7.0.md, scenario 3): from then on it
+# handles no command, so the next `MEAS:CURR?` of `soak_bench` times out.
+[[visa.instrument]]
+resource = "ASRL3::INSTR"
+idn = "SIM,PSU,0,1.0"
+accept = ["SYST:REM", "OUTP ON", "OUTP OFF"]
+
+[visa.instrument.set]
+"VOLT" = "voltage"
+
+[visa.instrument.measure]
+"MEAS:VOLT?" = "voltage"
+"MEAS:CURR?" = "current"
+
+[visa.instrument.quantity.voltage]
+value = 0.0
+
+[visa.instrument.quantity.current]
+initial = 0.40
+value = 0.56
+settle_ms = 60000
+noise = 0.004
+seed = 1
+
+[visa.instrument.faults]
+hang_ms = 5000

@@ -1,0 +1,18 @@
+labcraft 1
+
+/// Each value set to `voltage`, until a second passes with none.
+fn changes() -> (seen: [f64]) {
+    _, seen = loop carry quiet = false {
+        done, x = events {
+            voltage(v) => yield (false, v)
+            timeout 1 s => yield (true, 0.0)
+        }
+        next quiet = done
+        collect x
+        until done
+    }
+}
+
+panel {
+    control voltage: numeric(default: 0.0)
+}

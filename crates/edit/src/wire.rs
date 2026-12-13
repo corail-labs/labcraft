@@ -4,10 +4,10 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-use labcraft_graph::{Arg, Function, Gather, Label, LayoutKind, Operand, OrderRef, Path, Rhs, Statement, StatementKind, Target};
+use labcraft_graph::{Arg, Function, Gather, Label, LayoutKind, Operand, OrderRef, Path, Pattern, Rhs, Statement, StatementKind, Target};
 use labcraft_types::{Code, Diagnostic, Name};
 
-use crate::delete::{Reader, callee, take_out};
+use crate::delete::{Reader, callee, sources, take_out};
 use crate::model::Edit;
 use crate::names::{fresh, of_output, rename, taken};
 use crate::places::{Slot, args, operand, operand_mut, reads, slots};
@@ -502,10 +502,9 @@ pub(crate) fn pass(edit: &mut Edit, loc: &Loc, value: Name, passage: Passage, ty
             let (ty, initial) = if ty == Some("error") {
                 (None, Operand::None(edit.id()))
             } else {
-                let written = ty;
                 let ty = ty.and_then(|text| crate::parts::read_type(edit, text));
-                if let (Some(text), true) = (written, ty.is_some()) {
-                    crate::parts::use_library_of(edit, text);
+                if let Some(ty) = &ty {
+                    crate::parts::use_library_of(edit, ty);
                 }
                 (ty, Operand::Hole(edit.id()))
             };
@@ -532,7 +531,7 @@ pub(crate) fn give(edit: &mut Edit, loc: &Loc, arm: usize, value: Name) -> Resul
     Ok(output)
 }
 
-/// The `match` or `handle` at `loc` gives `given` from its arm `arm`, as its new output `output`, after the others: the
+/// The `match`, `handle` or `events` at `loc` gives `given` from its arm `arm`, as its new output `output`, after the others: the
 /// other arms yield a hole for it (9.1). On a structure that gives nothing, it is its first output; the entries of `layout`
 /// follow the name of its line (spec 11).
 pub(crate) fn give_as(edit: &mut Edit, loc: &Loc, arm: usize, output: Name, given: Operand) -> Result<(), EditError> {
@@ -541,7 +540,7 @@ pub(crate) fn give_as(edit: &mut Edit, loc: &Loc, arm: usize, output: Name, give
     let mut holes = Vec::new();
     let function = edit.body_function()?;
     let arms = match scope::statement(function, loc).map(|statement| &statement.kind) {
-        Some(StatementKind::Binding { value: Rhs::Match(branching) | Rhs::Handle(branching), .. }) => branching.arms.len(),
+        Some(StatementKind::Binding { value: armed @ (Rhs::Match(_) | Rhs::Handle(_) | Rhs::Events(_)), .. }) => armed.arms().len(),
         _ => return Err(EditError::internal("a value lifted out of what is not an arm")),
     };
     for _ in 0..arms {
@@ -551,18 +550,18 @@ pub(crate) fn give_as(edit: &mut Edit, loc: &Loc, arm: usize, output: Name, give
         return Err(EditError::internal("an arm that went"));
     }
     let function = edit.body_function_mut()?;
-    let Some(StatementKind::Binding { targets, value: Rhs::Match(branching) | Rhs::Handle(branching) }) =
+    let Some(StatementKind::Binding { targets, value: armed @ (Rhs::Match(_) | Rhs::Handle(_) | Rhs::Events(_)) }) =
         scope::statement_mut(function, loc).map(|statement| &mut statement.kind)
     else {
         return Err(EditError::internal("a structure that went"));
     };
     // A structure that gives nothing has `_` alone as its target, and no `yield` (spec 6.1).
-    let gives_nothing = branching.gives_nothing();
+    let gives_nothing = armed.gives_nothing();
     let mut list = if gives_nothing { Vec::new() } else { std::mem::take(targets).into_vec() };
     list.push(Target::Name(target_id, output));
     *targets = list.into_boxed_slice();
     let mut given = Some(given);
-    for (rank, (each, hole)) in branching.arms.iter_mut().zip(holes).enumerate() {
+    for (rank, (each, hole)) in armed.arms_mut().iter_mut().zip(holes).enumerate() {
         let yielded = if rank == arm { given.take().unwrap_or(Operand::Hole(hole)) } else { Operand::Hole(hole) };
         each.yields.values.push(yielded);
     }
@@ -636,6 +635,8 @@ pub(crate) fn disconnect(edit: &mut Edit, judge: &dyn Judge, wire: &str, arm: Op
             edited.renamed.push(Renamed { file: edit.path.clone(), from: output, to: back });
             Ok(())
         }
+        // The source of an arm is written in the arm, not wired (9.2).
+        Found::Reader { reader: Reader::Source(..), .. } => Err(source_wire("wire")),
         Found::Reader { name, label, reader, input, node } => {
             if let Reader::Slot(loc, slot) = &reader {
                 crate::constant::refuse_element(edit, judge, &function, &End::Slot(loc.clone(), *slot), "wire")?;
@@ -649,6 +650,7 @@ pub(crate) fn disconnect(edit: &mut Edit, judge: &dyn Judge, wire: &str, arm: Op
 }
 
 /// A wire that exists in the function, as `wire.disconnect` finds it.
+#[derive(PartialEq)]
 pub(crate) enum Found {
     /// `o = v`, the line at this index of the body.
     Alias(usize),
@@ -667,10 +669,46 @@ pub(crate) fn find(edit: &Edit, judge: &dyn Judge, function: &Function, wire: &s
     find_in_arm(edit, judge, function, wire, None)
 }
 
+/// The arm that `arm` names among the arms of the structure that `wire` reaches, as the text writes its patterns: none
+/// when that end is no structure with arms, or when none of its arms is named so.
+pub(crate) fn arm_written(edit: &Edit, function: &Function, wire: &str, arm: &str) -> Option<String> {
+    let (_, to) = split_wire(wire).ok()?;
+    let InputName::Node(name, _) = InputName::parse(&to, "wire").ok()? else { return None };
+    // The structure by any of its outputs (`err` of `y, err = match …`), as `yield_end` finds it; else by its line.
+    let giving: Vec<Loc> = if name.is_label || name.line.is_some() {
+        Vec::new()
+    } else {
+        structures_giving(edit, function, &name.text)
+            .into_iter()
+            .map(|(loc, _)| loc)
+            .filter(|loc| {
+                scope::statement(function, loc).is_some_and(|statement| {
+                    matches!(statement.kind, StatementKind::Binding { value: Rhs::Match(_) | Rhs::Handle(_) | Rhs::Events(_), .. })
+                })
+            })
+            .collect()
+    };
+    let loc = match giving.as_slice() {
+        [one] => one.clone(),
+        _ => node(edit, function, &name, "wire").ok()?,
+    };
+    let statement = scope::statement(function, &loc)?;
+    let StatementKind::Binding { value, .. } = &statement.kind else { return None };
+    let arms = value.arms();
+    let index = crate::frame::arm_index(edit, arms, arm)?;
+    crate::frame::arm_names(edit, arms).get(index).cloned()
+}
+
 /// [`find`], with the arm of a `yield` (`arm`).
 pub(crate) fn find_in_arm(edit: &Edit, judge: &dyn Judge, function: &Function, wire: &str, arm: Option<&str>) -> Result<Found, EditError> {
     let (from, to) = split_wire(wire)?;
     let end_name = InputName::parse(&to, "wire")?;
+    // An arm names an arm of the structure that the wire reaches, else no wire is named so.
+    if let Some(arm) = arm
+        && arm_written(edit, function, wire, arm).is_none()
+    {
+        return Err(EditError::new("edit.unknown", format!("no wire `{wire}` in the arm `{}`", crate::cut(arm))).of("wire"));
+    }
     // An output: the wire of `o = v`, or of a value that bears the name of the output.
     let output = match &end_name {
         InputName::Output(text) => Some(text.clone()),
@@ -710,7 +748,10 @@ pub(crate) fn find_in_arm(edit: &Edit, judge: &dyn Judge, function: &Function, w
             found.push((Reader::After(loc.clone()), "after".to_owned()));
         }
     }
+    let is_selector = |reader: &Reader| matches!(reader, Reader::Slot(_, Slot::Selector));
     let chosen: Vec<(Reader, String)> = match &part {
+        // A `yield` whose name is the selector's too is named with its arm (9.2): the name alone is the selector.
+        Part::Alone if found.iter().any(|(reader, _)| is_selector(reader)) => found.into_iter().filter(|(reader, _)| is_selector(reader)).collect(),
         Part::Alone => found,
         Part::Name(input) => found.into_iter().filter(|(_, named)| named == input).collect(),
         // The selector of a `match` or a `handle` is its input without a name, at place 0 (9.2).
@@ -720,6 +761,24 @@ pub(crate) fn find_in_arm(edit: &Edit, judge: &dyn Judge, function: &Function, w
             .collect(),
         Part::Variadic(param, index) => found.into_iter().filter(|(_, named)| *named == format!("{param}.{index}")).collect(),
         Part::Next(_) => return Err(step_five("wire", "the `next` of a loop")),
+        // The notifier of an arm, `h.source.quit` (9.2): the wire carries the notifier itself, which the frame of the
+        // `events` sees; an element of the panel enters by no wire.
+        Part::Source(source) => {
+            let seen = scope::values(function).iter().any(|value| value.name == name && scope::sees(function, value, &loc.body));
+            let arm = sources(&statement).into_iter().find_map(|(arm, source)| (source == name).then_some(arm));
+            return match arm {
+                Some(arm) if !label && seen && edit.text(name) == source.as_str() => Ok(Found::Reader {
+                    name,
+                    label,
+                    reader: Reader::Source(loc.clone(), arm),
+                    input: format!("source.{source}"),
+                    node: statement_node(&statement),
+                }),
+                // An element of the panel, which no wire brings.
+                Some(_) if !seen => Err(source_wire("wire")),
+                _ => Err(no_wire()),
+            };
+        }
     };
     match chosen.as_slice() {
         [] => Err(no_wire()),
@@ -727,7 +786,7 @@ pub(crate) fn find_in_arm(edit: &Edit, judge: &dyn Judge, function: &Function, w
         // The `yield` of several arms: named by `arm` (9.2).
         several if several.iter().all(|(reader, _)| matches!(reader, Reader::Slot(_, Slot::Yield { .. }))) => {
             let arms = match &statement.kind {
-                StatementKind::Binding { value: Rhs::Match(branching) | Rhs::Handle(branching), .. } => crate::frame::arm_names(edit, branching),
+                StatementKind::Binding { value, .. } => crate::frame::arm_names(edit, value.arms()),
                 _ => Vec::new(),
             };
             let named: Vec<String> = several
@@ -761,20 +820,24 @@ fn structure_wire(edit: &Edit, judge: &dyn Judge, function: &Function, from: &st
             let value = edit.names.find(from);
             structures_giving(edit, function, &node_name.text).into_iter().find_map(|(loc, index)| {
                 let statement = scope::statement(function, &loc)?;
-                let StatementKind::Binding { value: Rhs::Match(branching) | Rhs::Handle(branching), .. } = &statement.kind else { return None };
+                let StatementKind::Binding { value: armed @ (Rhs::Match(_) | Rhs::Handle(_) | Rhs::Events(_)), .. } = &statement.kind else {
+                    return None;
+                };
                 let value = value?;
-                if reads(&branching.selector, value) {
+                if let Rhs::Match(branching) | Rhs::Handle(branching) = armed
+                    && reads(&branching.selector, value)
+                {
                     return None;
                 }
-                let reading: Vec<usize> = branching
-                    .arms
+                let reading: Vec<usize> = armed
+                    .arms()
                     .iter()
                     .enumerate()
                     .filter(|(_, each)| each.yields.values.get(index).is_some_and(|operand| reads(operand, value)))
                     .map(|(rank, _)| rank)
                     .collect();
                 match reading.as_slice() {
-                    [one] => crate::frame::arm_names(edit, branching).get(*one).cloned(),
+                    [one] => crate::frame::arm_names(edit, armed.arms()).get(*one).cloned(),
                     _ => None,
                 }
             })
@@ -782,9 +845,14 @@ fn structure_wire(edit: &Edit, judge: &dyn Judge, function: &Function, from: &st
         _ => None,
     };
     let arm = arm.or(inferred.as_deref());
+    // A `loop`, or a `for` that has an `until` (0.7.0): its `until` is named the same way (9.2).
     let is_loop = || {
         crate::refs::find_nodes(edit, function, node_name).iter().any(|loc| {
-            scope::statement(function, loc).is_some_and(|statement| matches!(statement.kind, StatementKind::Binding { value: Rhs::Loop(_), .. }))
+            scope::statement(function, loc).is_some_and(|statement| match &statement.kind {
+                StatementKind::Binding { value: Rhs::Loop(_), .. } => true,
+                StatementKind::Binding { value: Rhs::For(each), .. } => has_until(&each.body),
+                _ => false,
+            })
         })
     };
     let alone_collect = *part == Part::Alone
@@ -849,6 +917,15 @@ fn after_holds(statement: &Statement, name: Name, label: bool) -> bool {
     })
 }
 
+/// The wire of the notifier of an arm of an `events`, `h.source.quit` (9.2): the arm names its source, and
+/// `structure.set_patterns` changes it.
+fn source_wire(parameter: &'static str) -> EditError {
+    EditError::invalid(
+        parameter,
+        "the notifier of an arm of an `events` is the source that the arm names: `structure.set_patterns` changes it, `structure.remove_part` removes the arm",
+    )
+}
+
 pub(crate) fn step_five(parameter: &'static str, what: &str) -> EditError {
     EditError::invalid(parameter, format!("{what} is edited from M1 step 5 (structures)"))
 }
@@ -899,6 +976,8 @@ pub(crate) fn input_name(edit: &Edit, judge: &dyn Judge, statement: &Statement, 
             StatementKind::Binding { value: Rhs::Loop(repeat), .. } => repeat.clauses.get(index).map(|clause| clause_name(edit, clause)),
             _ => None,
         },
+        // The duration of the `timeout` arm of an `events` `h` is `h.timeout` (commands.md 9.2).
+        Slot::Duration(_) => Some("timeout".to_owned()),
         Slot::Value | Slot::Selector | Slot::Yield { .. } | Slot::Collect | Slot::Until => None,
     }
 }
@@ -968,10 +1047,11 @@ pub(crate) fn node_name_of(edit: &Edit, judge: &dyn Judge, function: &Function, 
 fn to_output(edit: &mut Edit, judge: &dyn Judge, value: &Value, output: Name, replace: bool, edited: &mut Edited) -> Result<(), EditError> {
     let function = edit.body_function()?.clone();
     let output_text = edit.text(output).to_owned();
+    let same_input = value.name == output && matches!(value.bound, Bound::Input);
     // The node that binds the output gives it already: the wire is there, which only `replace` passes, as for an input
-    // (commands.md 6.7, `wire.occupied`). The input of the same name (R-2) is #195.
-    if value.name == output {
-        if !replace && !matches!(value.bound, Bound::Input) {
+    // (commands.md 6.7, `wire.occupied`). A same-named input still needs a binding such as `err = err` (R-2).
+    if value.name == output && !same_input {
+        if !replace {
             return Err(EditError::new(
                 "wire.occupied",
                 format!("the output `{output_text}` is already given by its node: pass `replace` to replace it"),
@@ -987,6 +1067,9 @@ fn to_output(edit: &mut Edit, judge: &dyn Judge, value: &Value, output: Name, re
             return Err(
                 EditError::new("wire.occupied", format!("the output `{output_text}` already gets `{what}`: pass `replace` to replace it")).of("to")
             );
+        }
+        if same_input && held == output {
+            return Ok(());
         }
         edit.body_function_mut()?.body.statements.remove(index);
     } else if let Some(bound) = bound_by_name(edit, &function, &output_text) {
@@ -1243,7 +1326,33 @@ pub(crate) fn resolve_end(
             Part::Alone | Part::Index(0) => Ok(End::Slot(loc.clone(), Slot::Selector)),
             _ => Err(unknown("of that name: a `yield` is named by the output of its structure, with `arm`", Vec::new())),
         },
+        // The duration of its `timeout` arm, `h.timeout` (9.2); a source is a name of its arm, which `structure.set_patterns`
+        // changes, and a `yield` is named by the output of the structure, with `arm`.
+        StatementKind::Binding { value: Rhs::Events(events), .. } => {
+            let timeout = events.arms.iter().position(|each| matches!(each.pattern, labcraft_graph::Pattern::Timeout { .. }));
+            match part {
+                Part::Source(_) => Err(source_wire("to")),
+                Part::Name(input) if input == "timeout" => timeout
+                    .map(|arm| End::Slot(loc.clone(), Slot::Duration(arm)))
+                    .ok_or_else(|| unknown("`timeout`: it has no `timeout` arm", Vec::new())),
+                _ => Err(unknown(
+                    "of that name: the duration of its `timeout` arm is `timeout`, a notifier `source.` and its name, and a `yield` is named by the output of the structure, with `arm`",
+                    timeout.map(|_| format!("{}.timeout", node_name.shown())).into_iter().collect(),
+                )),
+            }
+        }
         StatementKind::Binding { value: Rhs::For(each), .. } => {
+            // Its `until`, from 0.7.0, as that of a `loop`: by the `for` alone when it has one, or by `k.until`.
+            let until = each.body.statements.iter().position(|line| matches!(line.kind, StatementKind::Until(_)));
+            match (part, until) {
+                (Part::Alone, Some(index)) => return Ok(End::Slot(Loc { body: loc.sub(0), index }, Slot::Until)),
+                (Part::Name(input), _) if input == "until" => {
+                    return until
+                        .map(|index| End::Slot(Loc { body: loc.sub(0), index }, Slot::Until))
+                        .ok_or_else(|| unknown("`until`: its body has none", Vec::new()));
+                }
+                _ => {}
+            }
             let Part::Name(input) = part else { return Err(unknown("of that name", Vec::new())) };
             each.clauses
                 .iter()
@@ -1282,13 +1391,19 @@ pub(crate) fn resolve_end(
     }
 }
 
+/// Whether a loop body has an `until`: a `loop` always, a `for` from 0.7.0 (spec 6.2).
+fn has_until(body: &labcraft_graph::Body) -> bool {
+    body.statements.iter().any(|line| matches!(line.kind, StatementKind::Until(_)))
+}
+
 /// The structures of the function that bind `name` among their outputs, with its place there.
 fn structures_giving(edit: &Edit, function: &Function, name: &str) -> Vec<(Loc, usize)> {
     let Some(wanted) = edit.names.find(name) else { return Vec::new() };
     let mut found = Vec::new();
     for loc in scope::all(function) {
         let Some(statement) = scope::statement(function, &loc) else { continue };
-        let StatementKind::Binding { targets, value: Rhs::Match(_) | Rhs::Handle(_) | Rhs::For(_) | Rhs::Loop(_) } = &statement.kind else {
+        let StatementKind::Binding { targets, value: Rhs::Match(_) | Rhs::Handle(_) | Rhs::Events(_) | Rhs::For(_) | Rhs::Loop(_) } = &statement.kind
+        else {
             continue;
         };
         if let Some(index) = targets.iter().position(|target| matches!(target, Target::Name(_, found) if *found == wanted)) {
@@ -1310,8 +1425,9 @@ fn yield_end(edit: &Edit, function: &Function, node_name: &NodeName, part: &Part
         structures_giving(edit, function, &node_name.text)
             .into_iter()
             .filter(|(loc, _)| {
-                scope::statement(function, loc)
-                    .is_some_and(|statement| matches!(statement.kind, StatementKind::Binding { value: Rhs::Match(_) | Rhs::Handle(_), .. }))
+                scope::statement(function, loc).is_some_and(|statement| {
+                    matches!(statement.kind, StatementKind::Binding { value: Rhs::Match(_) | Rhs::Handle(_) | Rhs::Events(_), .. })
+                })
             })
             .collect()
     };
@@ -1323,16 +1439,16 @@ fn yield_end(edit: &Edit, function: &Function, node_name: &NodeName, part: &Part
         }
     };
     let statement = scope::statement(function, &loc).ok_or_else(|| EditError::internal("a node that went"))?;
-    let StatementKind::Binding { value: Rhs::Match(branching) | Rhs::Handle(branching), .. } = &statement.kind else {
-        return Err(EditError::invalid("arm", format!("`{}` is not a `match` nor a `handle`: it has no arm", node_name.shown())));
+    let StatementKind::Binding { value: armed @ (Rhs::Match(_) | Rhs::Handle(_) | Rhs::Events(_)), .. } = &statement.kind else {
+        return Err(EditError::invalid("arm", format!("`{}` is not a `match`, a `handle` nor an `events`: it has no arm", node_name.shown())));
     };
-    let Some(rank) = crate::frame::arm_index(edit, branching, arm) else {
+    let Some(rank) = crate::frame::arm_index(edit, armed.arms(), arm) else {
         return Err(EditError::new("edit.unknown", format!("`{}` has no arm `{}`", node_name.shown(), crate::cut(arm)))
             .of("arm")
-            .expecting(crate::frame::arm_names(edit, branching)));
+            .expecting(crate::frame::arm_names(edit, armed.arms())));
     };
-    let gives = branching.arms.get(rank).is_some_and(|found| found.yields.values.len() > index);
-    if wiring && branching.gives_nothing() {
+    let gives = armed.arms().get(rank).is_some_and(|found| found.yields.values.len() > index);
+    if wiring && armed.gives_nothing() {
         return Ok(End::NewYield { loc, arm: rank });
     }
     if !gives {
@@ -1349,13 +1465,18 @@ fn yield_end(edit: &Edit, function: &Function, node_name: &NodeName, part: &Part
 
 /// The `collect` that gives the output `name` of a loop, when one does.
 fn collect_end(edit: &Edit, function: &Function, name: &str) -> Result<Option<End>, EditError> {
+    // A `collect` or a `last` whose output is also an output of the function is named by it no more (9.2): that name names the
+    // output, or the `until` of its loop.
+    if is_output(edit, function, name) {
+        return Ok(None);
+    }
     let mut found = Vec::new();
     for (loc, index) in structures_giving(edit, function, name) {
         let Some(statement) = scope::statement(function, &loc) else { continue };
         let (clauses, body) = match &statement.kind {
+            // `n` alone names the `collect` or the `last` whose output is `n`, before the `until` of `n` (9.2, decision of the owner,
+            // 2026-12-08): `n.until` names that one.
             StatementKind::Binding { value: Rhs::For(each), .. } => (&each.clauses, &each.body),
-            // `n` alone names the `until` of `n = loop …` (9.2), even when `n` is also the output of a `collect`.
-            StatementKind::Binding { value: Rhs::Loop(_), .. } if scope::line_name(statement).is_some_and(|line| edit.text(line) == name) => continue,
             StatementKind::Binding { value: Rhs::Loop(repeat), .. } => (&repeat.clauses, &repeat.body),
             _ => continue,
         };
@@ -1446,7 +1567,7 @@ fn call_end(
                 .expecting(inputs.iter().map(|input| format!("{}.{input}", edit_node_text(edit, call))).collect()));
         }
         Part::Variadic(name, _) => inputs.iter().position(|input| input == name),
-        Part::Index(_) | Part::Next(_) => None,
+        Part::Index(_) | Part::Next(_) | Part::Source(_) => None,
     };
     let Some(param) = param else { return Err(unknown("of that name", inputs)) };
     let input = callable.inputs.get(param).ok_or_else(|| EditError::internal("a parameter past the signature"))?;
@@ -1684,6 +1805,13 @@ pub(crate) fn depends_on_itself(function: &Function, at: &Loc) -> bool {
     let Some(statement) = body.statements.get(at.index) else { return false };
     let inputs: HashSet<Name> = if at.body.is_empty() { function.signature.params.iter().map(|param| param.name).collect() } else { HashSet::new() };
     let reads: HashSet<Name> = deep_reads(statement).into_iter().filter(|name| !inputs.contains(name)).collect();
+    // A structure that reads what it binds itself: the source of an arm of an `events`, in it or deeper, that names one of
+    // its outputs, which no operand holds (spec 6.5).
+    let mut sources = HashSet::new();
+    deep_sources(statement, &mut sources);
+    if scope::targets(statement).into_iter().any(|name| sources.contains(&name)) {
+        return true;
+    }
     let starts: Vec<usize> = body
         .statements
         .iter()
@@ -1734,7 +1862,7 @@ fn reaches(function: &Function, body_path: &[scope::Step], starts: Vec<usize>, h
     false
 }
 
-/// Every name that a statement reads, in its sub-bodies too, and the labels of its `after:`.
+/// Every name that a statement reads, in its sub-bodies too, the labels of its `after:` and the notifiers of an `events`.
 fn deep_reads(statement: &Statement) -> Vec<Name> {
     let mut found = Vec::new();
     let loc = Loc { body: Vec::new(), index: 0 };
@@ -1755,12 +1883,40 @@ fn deep_reads(statement: &Statement) -> Vec<Name> {
             }
         }
     }
+    // The notifier that an arm of an `events` names is read by the structure, though no operand holds it (spec 6.5).
+    if let StatementKind::Binding { value: Rhs::Events(events), .. } = &statement.kind {
+        found.extend(sources_of(events));
+    }
     for (body, _) in scope::subs(statement) {
         for inner in &body.statements {
             found.extend(deep_reads(inner));
         }
     }
     found
+}
+
+/// The names that the arms of an `events` give as their sources: a notifier, or an element of the panel.
+fn sources_of(events: &labcraft_graph::Events) -> impl Iterator<Item = Name> + '_ {
+    events.arms.iter().filter_map(|arm| match &arm.pattern {
+        Pattern::Source { source, .. } => Some(source.first),
+        _ => None,
+    })
+}
+
+/// The sources of the `events` of a statement, in it or deeper, that name a value from outside it, added to `found`: a
+/// value bound in a sub-body, or at its head, hides an outer one of the same name (R-3).
+fn deep_sources(statement: &Statement, found: &mut HashSet<Name>) {
+    if let StatementKind::Binding { value: Rhs::Events(events), .. } = &statement.kind {
+        found.extend(sources_of(events));
+    }
+    for (sub, (body, _)) in scope::subs(statement).into_iter().enumerate() {
+        let mut inner = HashSet::new();
+        for line in &body.statements {
+            deep_sources(line, &mut inner);
+        }
+        let bound: HashSet<Name> = body.statements.iter().flat_map(scope::targets).chain(scope::head_names(statement, sub)).collect();
+        found.extend(inner.into_iter().filter(|name| !bound.contains(name)));
+    }
 }
 
 pub(crate) fn names_in(operand: &Operand, found: &mut Vec<Name>) {
@@ -1782,29 +1938,33 @@ pub(crate) fn judge_types(edit: &Edit, judge: &dyn Judge, what: &str, accept_mis
     if accept_mismatch {
         return Ok(());
     }
-    let after = edit.render()?;
-    let typed = |diagnostics: Vec<Diagnostic>| -> Vec<Diagnostic> {
-        diagnostics.into_iter().filter(|diagnostic| TYPE_CODES.contains(&diagnostic.code())).collect()
+    let Some(diagnostic) = new_error(edit, judge, TYPE_CODES)? else { return Ok(()) };
+    let types = match (&diagnostic.found, &diagnostic.expected) {
+        (Some(found), Some(expected)) => format!(": `{found}` where `{expected}` is expected"),
+        _ => format!(": {}", diagnostic.message),
     };
+    Err(EditError::new("wire.type_mismatch", format!("{what} has the wrong type{types}; pass `accept_mismatch` to write it anyway")).of("to"))
+}
+
+/// The first error of one of these codes that the text of `edit` now has and the text before did not, each counted as
+/// often as it comes (two of one message are two). The text before is checked only when the text now has one.
+pub(crate) fn new_error(edit: &Edit, judge: &dyn Judge, codes: &[Code]) -> Result<Option<Diagnostic>, EditError> {
+    let of = |diagnostics: Vec<Diagnostic>| -> Vec<Diagnostic> {
+        diagnostics.into_iter().filter(|diagnostic| codes.contains(&diagnostic.code())).collect()
+    };
+    let now = of(judge.errors(&edit.path, &edit.render()?));
+    if now.is_empty() {
+        return Ok(None);
+    }
     let mut before: Vec<(Code, String)> =
-        typed(judge.errors(&edit.path, &edit.original)).into_iter().map(|diagnostic| (diagnostic.code(), diagnostic.message)).collect();
-    for diagnostic in typed(judge.errors(&edit.path, &after)) {
+        of(judge.errors(&edit.path, &edit.original)).into_iter().map(|diagnostic| (diagnostic.code(), diagnostic.message)).collect();
+    for diagnostic in now {
         match before.iter().position(|(code, message)| *code == diagnostic.code() && *message == diagnostic.message) {
             Some(index) => {
                 before.remove(index);
             }
-            None => {
-                let types = match (&diagnostic.found, &diagnostic.expected) {
-                    (Some(found), Some(expected)) => format!(": `{found}` where `{expected}` is expected"),
-                    _ => format!(": {}", diagnostic.message),
-                };
-                return Err(EditError::new(
-                    "wire.type_mismatch",
-                    format!("{what} has the wrong type{types}; pass `accept_mismatch` to write it anyway"),
-                )
-                .of("to"));
-            }
+            None => return Ok(Some(diagnostic)),
         }
     }
-    Ok(())
+    Ok(None)
 }

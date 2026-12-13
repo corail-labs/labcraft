@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 
 use super::{gives, refused};
-use crate::{Op, Passage, Point, Through, Within};
+use crate::{Op, Passage, Point, StructureKind, Through, Within};
 
 fn reframe(nodes: &[&str], inside: Option<&str>, arm: Option<&str>) -> Op {
     Op::NodeReframe {
@@ -397,5 +397,267 @@ fn f(x: f64, on: bool) -> (y: f64, z: f64) {
 ",
         reframe(&["z"], None, None),
         "name.taken",
+    );
+}
+
+/// The notifier of an arm of an `events`, moved into another arm of it while a node outside reads it too: the value leaves
+/// the arm by an output of the structure, which reads it by its source, though no operand holds it (spec 6.5), so it would
+/// read what it gives, as the canvas says (`soak_bench`, 0.7.0).
+#[test]
+fn a_notifier_moved_into_the_events_that_waits_on_it_is_a_cycle() {
+    refused(
+        "use notifier
+
+fn f() -> (y: bool, z: bool) {
+    quit = notifier.new(initial: false)
+    z = notifier.latest(quit)
+    y = events {
+        quit(q) => yield q
+        stop => yield true
+    }
+}
+
+panel {
+    control stop: button
+}
+",
+        reframe(&["quit"], Some("y"), Some("stop")),
+        "wire.cycle",
+    );
+}
+
+/// The same in the `events` of a loop, as the HMI of `soak_bench` is: the value leaves the arm, then the loop by a `last`,
+/// so the loop would give what its `events` waits on.
+#[test]
+fn a_notifier_moved_into_the_events_of_a_loop_that_waits_on_it_is_a_cycle() {
+    refused(
+        "use core
+use notifier
+
+fn f() -> (y: bool, z: bool) {
+    quit = notifier.new(initial: false)
+    z = notifier.latest(quit)
+    y = loop carry k = 0 {
+        halt = events {
+            quit(q) => yield q
+            stop => yield true
+        }
+        next k = core.add(k, 1)
+        until halt
+    }
+}
+
+panel {
+    control stop: button
+}
+",
+        with_through(reframe(&["quit"], Some("halt"), Some("stop")), &[("quit", Through::All(Passage::Last))]),
+        "wire.cycle",
+    );
+}
+
+/// The same move with no other reader outside (#665): the source of the arm reads the notifier in the frame of the
+/// `events`, so the value leaves the arm by an output of the structure as for another reader, and the structure would wait
+/// on what it gives. Accepted, the source would name a value of its own arm, which the frame does not see (`LC2010`).
+#[test]
+fn a_notifier_that_only_its_events_reads_moved_into_it_is_a_cycle() {
+    refused(
+        "use notifier
+
+fn f() -> (y: bool) {
+    quit = notifier.new(initial: false)
+    y = events {
+        quit(q) => yield q
+        stop => yield true
+    }
+}
+
+panel {
+    control stop: button
+}
+",
+        reframe(&["quit"], Some("y"), Some("stop")),
+        "wire.cycle",
+    );
+}
+
+/// A value moved into the loop of an `events` and named as the notifier that an arm waits on: it would hide that notifier
+/// from the source (R-3), as from a node that reads it there (#665).
+#[test]
+fn a_node_moved_where_it_hides_the_source_of_an_arm_is_refused() {
+    let error = refused(
+        "use core
+use notifier
+
+fn f(on: bool) -> (y: i64, h: bool, z: i64) {
+    quit = notifier.new(initial: false)
+    y, h = loop carry k = 0 {
+        halt = events {
+            quit(q) => yield q
+            stop => yield true
+        }
+        next k = core.add(k, 1)
+        last halt
+        until halt
+    }
+    z = match on {
+        true => {
+            quit = core.add(1, 2)
+            yield 0
+        }
+        false => yield 1
+    }
+}
+
+panel {
+    control stop: button
+}
+",
+        // The inner `quit`, by its line: `labcraft 1`, a blank line, two `use`, a blank line, `fn f`, twelve lines, then it.
+        reframe(&["@19"], Some("y"), None),
+        "wire.out_of_scope",
+    );
+    assert!(error.message.contains("hide `quit`"), "{}", error.message);
+}
+
+/// A notifier moved into a loop beside the `events` that waits on it: the source reads it from outside the loop, so it
+/// leaves the loop as `through` says, as for a node that reads it there (#665).
+#[test]
+fn a_notifier_moved_away_from_its_events_leaves_by_through() {
+    let before = "use core
+use notifier
+
+fn f() -> (y: bool, n: i64) {
+    quit = notifier.new(initial: false)
+    n = loop carry k = 0 {
+        next k = core.add(k, 1)
+        until true
+    }
+    y = events {
+        quit(q) => yield q
+        stop => yield true
+    }
+}
+
+panel {
+    control stop: button
+}
+";
+    refused(before, reframe(&["quit"], Some("n"), None), "wire.out_of_scope");
+    gives(
+        before,
+        with_through(reframe(&["quit"], Some("n"), None), &[("quit", Through::All(Passage::Last))]),
+        "use core
+use notifier
+
+fn f() -> (y: bool, n: i64) {
+    n, quit = loop carry k = 0 {
+        quit2 = notifier.new(initial: false)
+        next k = core.add(k, 1)
+        last quit2
+        until true
+    }
+    y = events {
+        quit(q) => yield q
+        stop => yield true
+    }
+}
+
+panel {
+    control stop: button
+}
+",
+    );
+}
+
+/// A notifier made inside the loop and named as the one outside, which it hides (R-3): its `events` waits on the one inside,
+/// so the loop does not read what it gives, and a structure made around it is no cycle.
+#[test]
+fn a_source_that_names_a_value_of_its_own_body_is_no_cycle() {
+    let before = super::text(
+        "use core
+use notifier
+
+fn f() -> (y: bool, z: bool) {
+    y, quit = loop carry k = 0 {
+        quit = notifier.new(initial: false)
+        halt = events {
+            quit(q) => yield q
+            stop => yield true
+        }
+        next k = core.add(k, 1)
+        last quit
+        until halt
+    }
+    z = notifier.latest(quit)
+}
+
+panel {
+    control stop: button
+}
+",
+    );
+    let surround = Op::StructureSurround {
+        file: super::FILE.to_owned(),
+        kind: StructureKind::Loop,
+        nodes: vec!["y".to_owned()],
+        selector: None,
+        over: None,
+        arm: None,
+        within: Within::default(),
+        at: None,
+    };
+    if let Err(error) = super::run(&before, surround) {
+        panic!("{error:?}");
+    }
+}
+
+/// The notifier moved into the loop whose `events` waits on it: inside, it takes a name of its own (N-14), which the source
+/// of the arm takes too, since the frame of the `events` sees it (spec 6.5); outside, the loop gives it by its `last`.
+#[test]
+fn a_notifier_moved_into_the_loop_of_its_events_is_renamed_in_its_source() {
+    gives(
+        "use core
+use notifier
+
+fn f() -> (y: bool, z: bool) {
+    quit = notifier.new(initial: false)
+    z = notifier.latest(quit)
+    y = loop carry k = 0 {
+        halt = events {
+            quit(q) => yield q
+            stop => yield true
+        }
+        next k = core.add(k, 1)
+        until halt
+    }
+}
+
+panel {
+    control stop: button
+}
+",
+        with_through(reframe(&["quit"], Some("y"), None), &[("quit", Through::All(Passage::Last))]),
+        "use core
+use notifier
+
+fn f() -> (y: bool, z: bool) {
+    y, quit = loop carry k = 0 {
+        quit2 = notifier.new(initial: false)
+        halt = events {
+            quit2(q) => yield q
+            stop => yield true
+        }
+        next k = core.add(k, 1)
+        last quit2
+        until halt
+    }
+    z = notifier.latest(quit)
+}
+
+panel {
+    control stop: button
+}
+",
     );
 }

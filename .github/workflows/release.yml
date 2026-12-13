@@ -123,8 +123,8 @@ jobs:
           wait-for-completion-timeout-in-seconds: 3600
           output-artifact-directory: target/${{ matrix.target }}/release
       # The binaries; the licences and notices: ours, those of the fonts and the Unicode data where ATTRIBUTION.md names
-      # them, those of the crates built in (`cargo xtask notices`); the programs of examples/ and the simulated
-      # instruments of visa, to try them as the README and the note say.
+      # them, those of the crates built in (`cargo xtask notices`); the programs of examples/ with their simulation
+      # files and the simulated instruments of visa, to try them as the README and the note say.
       - name: Package
         run: |
           set -eu
@@ -137,13 +137,16 @@ jobs:
           cp assets/fonts/LICENSE-Hack.md assets/fonts/LICENSE-Inter.txt "$out/assets/fonts/"
           cp crates/types/LICENSE-Unicode.txt "$out/crates/types/"
           cargo xtask notices "$TARGET" "$out/THIRD-PARTY-LICENSES.txt"
-          find examples -name '*.lcf' -o -name '*.lct' | while read -r file; do
+          # The programs, and the simulation files that sit beside them (first_bench.toml): every `.toml` of
+          # examples/ but the Cargo.toml of a native crate and what a run keeps in a `.labcraft/` folder.
+          find examples \( -name '*.lcf' -o -name '*.lct' -o -name '*.toml' \) ! -name Cargo.toml ! -path '*/.labcraft/*' | while read -r file; do
             mkdir -p "$out/$(dirname "$file")"
             cp "$file" "$out/$file"
           done
           cp libs/visa/sim/*.toml "$out/sim/"
       # What a user types in the folder of the archive, on a copy of it, so that the trace of the run is not shipped:
-      # the examples check, check_voltage runs against a simulated multimeter, the viewer starts and prints its version.
+      # the examples check, check_voltage runs against a simulated multimeter, first_bench against its own simulation
+      # file, the viewer starts and prints its version.
       - name: Try the archive
         run: |
           set -eu
@@ -153,6 +156,8 @@ jobs:
           "./labcraft-cli$EXE" check examples
           "./labcraft-cli$EXE" run --sim sim/dmm-230V.toml --arg resource=SIM::DMM0 examples check_voltage
           test -f examples/.labcraft/runs/check_voltage.trace.jsonl
+          # first_bench against its own simulation file of the archive: a file missing from it fails here.
+          "./labcraft-cli$EXE" run --sim examples/first_bench.toml examples first_bench
           "./labcraft$EXE" --version
       # The MSI, from the folder of the archive (packaging/windows/labcraft.wxs). Its version has no suffix: Windows
       # Installer reads three numbers, so `0.4.0-dev` is built as 0.4.0. WiX 5, under MS-RL alone: from 6 on, its

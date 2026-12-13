@@ -28,7 +28,7 @@ pub enum Picked {
     /// A constant: typed text that reads as one, or a variant without values (`constant.add`).
     Constant(String),
     Entry(Entry),
-    /// An empty structure (`structure.surround` with no nodes): `match`, `handle`, `for` or `loop`.
+    /// An empty structure (`structure.surround` with no nodes): `match`, `handle`, `for`, `loop` or `events`.
     Structure(&'static str),
 }
 
@@ -248,6 +248,37 @@ pub fn command(file: &str, quick: &Quick, picked: &Picked, catalog: &Catalog) ->
     }
 }
 
+/// The calls whose type quick insertion and a drop from the `Palette` ask for next, in the list of types of "Type…"
+/// (notation 2.6, 0.7.0): a queue and a notifier have no value to take it from.
+pub const TYPED_AT_DROP: [&str; 2] = ["queue.new", "notifier.new"];
+
+/// An insertion that waits for the type of its call (notation 2.6): the command it sends, with the call as it is, which
+/// [`Untyped::typed`] gives its types.
+pub struct Untyped {
+    pub function: String,
+    pub id: String,
+    pub params: Value,
+    pub call: String,
+}
+
+impl Untyped {
+    /// The command with the call given `types` (`queue.new<f64[A]>`); none leaves it as it is, which `check` reports
+    /// (`LC3019`) until "Type…" gives one. The call is that of `node.add`, alone or first in its `commands.batch`.
+    pub fn typed(mut self, types: &[String]) -> (String, Value) {
+        if !types.is_empty() {
+            let call = format!("{}<{}>", self.call, types.join(", "));
+            let add = match self.params.get_mut("commands") {
+                Some(commands) => commands.get_mut(0).and_then(|first| first.get_mut("params")),
+                None => Some(&mut self.params),
+            };
+            if let Some(object) = add.and_then(Value::as_object_mut) {
+                object.insert("call".to_owned(), json!(call));
+            }
+        }
+        (self.id, self.params)
+    }
+}
+
 /// The parameters with `arm`, the arm of a `yield`, when there is one: a parameter is never `null`.
 pub(crate) fn with_arm(mut params: Value, arm: Option<&str>) -> Value {
     if let (Some(arm), Some(object)) = (arm, params.as_object_mut()) {
@@ -282,5 +313,39 @@ fn output_of(entry: &Entry, at: usize) -> String {
     match entry.outputs.get(at) {
         Some(output) if at > 0 => format!("$0.{}", output.name),
         _ => "$0".to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::Untyped;
+
+    /// By hand, from notation 2.6 and commands.md 6.7: the type chosen goes into the call of `node.add`, alone or first in
+    /// its `commands.batch`, as the text writes it (`queue.new<f64[A]>`); none leaves the call as it was.
+    #[test]
+    fn the_type_chosen_goes_into_the_call() {
+        let alone = Untyped {
+            function: "main".to_owned(),
+            id: "node.add".to_owned(),
+            params: json!({ "file": "main.lcf", "call": "queue.new", "at": [16, 24] }),
+            call: "queue.new".to_owned(),
+        };
+        assert_eq!(
+            alone.typed(&["f64[A]".to_owned()]),
+            ("node.add".to_owned(), json!({ "file": "main.lcf", "call": "queue.new<f64[A]>", "at": [16, 24] }))
+        );
+        let wired = json!({ "commands": [
+            { "id": "node.add", "params": { "file": "main.lcf", "call": "notifier.new" } },
+            { "id": "wire.connect", "params": { "file": "main.lcf", "from": "stop", "to": "$0.initial" } },
+        ], "label": "Insert Node" });
+        let batch = Untyped { function: "main".to_owned(), id: "commands.batch".to_owned(), params: wired.clone(), call: "notifier.new".to_owned() };
+        let (id, params) = batch.typed(&["bool".to_owned()]);
+        assert_eq!(id, "commands.batch");
+        assert_eq!(params.pointer("/commands/0/params/call"), Some(&json!("notifier.new<bool>")));
+        assert_eq!(params.pointer("/commands/1"), wired.pointer("/commands/1"));
+        let none = Untyped { function: "main".to_owned(), id: "commands.batch".to_owned(), params: wired.clone(), call: "notifier.new".to_owned() };
+        assert_eq!(none.typed(&[]), ("commands.batch".to_owned(), wired));
     }
 }

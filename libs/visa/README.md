@@ -152,8 +152,8 @@ The language leaves to each library what a call guarantees on its resources (spe
   nothing comes between the write and the read. So do the functions of `scpi`, all marked `atomic`. Two branches that
   use one session with no order between them still get the warning of spec 8.1: which of their queries comes first is
   not said.
-  Holding a session across several calls the program draws comes with the access structure of release 0.7.0 (theme M2,
-  Q-19).
+  Holding a session across several calls the program draws comes with the access structure of Q-19, in a release of the theme M2
+  after 0.7.0.
 - **One command at a time per simulated instrument**, the machine the file describes, whichever session sends it
   ([simulation.md](simulation.md) 4); for a real one, what the instrument does.
 - **After an abort or a fault**, the runtime has each transport release what the run opened (spec 8.2): connections,

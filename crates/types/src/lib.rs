@@ -22,6 +22,7 @@ mod report;
 pub mod text;
 mod ty;
 mod unit;
+mod wire_name;
 
 pub use code::{Code, Severity};
 pub use limits::{Limits, MAX_FILE_SIZE, MAX_NESTING};
@@ -32,4 +33,5 @@ pub use report::{
     Node, Position, Related, Report, Span, Status, Wire, cut_text,
 };
 pub use ty::{Bound, Fit, FitKey, FnParam, LibraryId, MAX_ARRAY_DIMENSIONS, NumberKind, Ty, TyId, TypeOutOfBounds, TypeTable, Variant};
-pub use unit::{Unit, UnitError, parse_unit};
+pub use unit::{AmbiguousUnit, Unit, UnitError, parse_unit, typed_quantity};
+pub use wire_name::WireName;

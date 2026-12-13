@@ -23,7 +23,7 @@
 
 use std::collections::BTreeMap;
 
-use labcraft_types::{Diagnostic, Limits};
+use labcraft_types::{Diagnostic, Limits, WireName};
 
 mod add;
 mod block;
@@ -38,6 +38,7 @@ mod into;
 mod layout;
 mod model;
 mod names;
+mod panel;
 mod parts;
 mod places;
 mod reframe;
@@ -48,6 +49,7 @@ mod scope;
 mod select;
 mod signature;
 mod surround;
+mod type_args;
 mod whole;
 mod wire;
 
@@ -58,7 +60,7 @@ pub use fragment::MAX_FRAGMENT;
 pub use frame::Within;
 pub use names::of_type;
 pub use route::MAX_VIA;
-pub use select::selectable;
+pub use select::{Named, selectable};
 pub use signature::{Terminal, new_function};
 pub use whole::{new_type, rename_function, rename_type};
 
@@ -209,7 +211,8 @@ pub enum Op {
     LayoutArrange {
         file: String,
         nodes: Option<Vec<String>>,
-        wires: Vec<String>,
+        /// As `view.select` names them, with the arm of a `yield` that the name alone does not tell apart.
+        wires: Vec<WireName>,
         terminals: Vec<String>,
         /// A branch to arrange.
         within: Within,
@@ -217,6 +220,7 @@ pub enum Op {
     WireRoute {
         file: String,
         wire: String,
+        arm: Option<String>,
         via: Vec<Point>,
     },
     /// `input.set_constant`: `value` is a constant written as in a file.
@@ -235,6 +239,12 @@ pub enum Op {
         to: String,
         /// The arm of a `yield` that `to` names.
         arm: Option<String>,
+    },
+    /// `input.set_element`: the name of an element; `None` leaves a hole.
+    InputSetElement {
+        file: String,
+        to: String,
+        element: Option<String>,
     },
     /// `input.add_value`: holes after the last value of a variadic parameter or the last element of an array.
     InputAddValue {
@@ -264,6 +274,12 @@ pub enum Op {
         file: String,
         node: String,
         template: String,
+    },
+    /// `node.set_types`: the type arguments of a call, each as the text writes it (`f64[A]`); none removes them.
+    NodeSetTypes {
+        file: String,
+        node: String,
+        types: Vec<String>,
     },
     /// `fragment.paste`: `text` holds a function, whose body goes into the frame, its top-left corner at `at`.
     FragmentPaste {
@@ -327,6 +343,12 @@ pub enum Op {
         value: String,
         name: Option<String>,
     },
+    /// `structure.add_until`: `until value`, or a hole, in a `for` (commands.md 9.10).
+    StructureAddUntil {
+        file: String,
+        structure: String,
+        value: Option<String>,
+    },
     /// `structure.add_yield`: the arm `arm`, by its patterns, yields `value` as a new output.
     StructureAddYield {
         file: String,
@@ -335,7 +357,7 @@ pub enum Op {
         value: String,
         name: Option<String>,
     },
-    /// `structure.remove_part`: an arm by its patterns, `carry x`, `in x`, `collect y` or `last y`.
+    /// `structure.remove_part`: an arm by its patterns, `carry x`, `in x`, `collect y`, `last y` or `until` of a `for`.
     StructureRemovePart {
         file: String,
         structure: String,
@@ -423,6 +445,56 @@ pub enum Op {
     BlockReset {
         file: String,
     },
+    /// `panel.add`: `direction name: kind`, a `control` when `control`; fixed at `at` when it is given.
+    PanelAdd {
+        file: String,
+        kind: String,
+        control: bool,
+        name: Option<String>,
+        at: Option<Point>,
+    },
+    /// `panel.delete`.
+    PanelDelete {
+        file: String,
+        elements: Vec<String>,
+    },
+    /// `panel.move`: the elements by `by`, each fixed.
+    PanelMove {
+        file: String,
+        elements: Vec<String>,
+        by: Point,
+    },
+    /// `panel.free`: their `element` entries go.
+    PanelFree {
+        file: String,
+        elements: Vec<String>,
+    },
+    /// `panel.resize`: `None` removes the size of its entry.
+    PanelResize {
+        file: String,
+        element: String,
+        size: Option<Point>,
+    },
+    /// `panel.rename`: an element that shows an input or an output is renamed with it, its callers included.
+    PanelRename {
+        file: String,
+        element: String,
+        name: String,
+    },
+    /// `panel.set_kind`: `control` is `None` to keep the direction.
+    PanelSetKind {
+        file: String,
+        element: String,
+        kind: String,
+        control: Option<bool>,
+    },
+    /// `panel.set_argument`: `value` as an argument holds it; `None` removes the argument.
+    PanelSetArgument {
+        file: String,
+        element: String,
+        argument: String,
+        value: Option<String>,
+    },
 }
 
 /// An option of a loop (spec 6.2, 6.3).
@@ -448,13 +520,14 @@ pub enum Through {
     Each(Vec<Passage>),
 }
 
-/// The four structures of spec 6.
+/// The structures of spec 6: `events` from 0.7.0 (6.5).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StructureKind {
     Match,
     Handle,
     For,
     Loop,
+    Events,
 }
 
 impl StructureKind {
@@ -464,6 +537,7 @@ impl StructureKind {
             "handle" => Some(StructureKind::Handle),
             "for" => Some(StructureKind::For),
             "loop" => Some(StructureKind::Loop),
+            "events" => Some(StructureKind::Events),
             _ => None,
         }
     }
@@ -474,6 +548,7 @@ impl StructureKind {
             StructureKind::Handle => "handle",
             StructureKind::For => "for",
             StructureKind::Loop => "loop",
+            StructureKind::Events => "events",
         }
     }
 }
@@ -498,11 +573,13 @@ impl Op {
             | Op::WireRoute { file, .. }
             | Op::InputSetConstant { file, .. }
             | Op::InputClearConstant { file, .. }
+            | Op::InputSetElement { file, .. }
             | Op::InputAddValue { file, .. }
             | Op::InputRemoveValue { file, .. }
             | Op::ValueRename { file, .. }
             | Op::NodeSetLabel { file, .. }
             | Op::NodeSetTemplate { file, .. }
+            | Op::NodeSetTypes { file, .. }
             | Op::FragmentPaste { file, .. }
             | Op::StructureSurround { file, .. }
             | Op::StructureAddArm { file, .. }
@@ -511,6 +588,7 @@ impl Op {
             | Op::StructureAddClause { file, .. }
             | Op::StructureAddCollect { file, .. }
             | Op::StructureAddLast { file, .. }
+            | Op::StructureAddUntil { file, .. }
             | Op::StructureAddYield { file, .. }
             | Op::StructureRemovePart { file, .. }
             | Op::StructureSetPassage { file, .. }
@@ -526,7 +604,15 @@ impl Op {
             | Op::BlockSetBand { file, .. }
             | Op::BlockSetColour { file, .. }
             | Op::BlockSetOutline { file, .. }
-            | Op::BlockReset { file } => file,
+            | Op::BlockReset { file }
+            | Op::PanelAdd { file, .. }
+            | Op::PanelDelete { file, .. }
+            | Op::PanelMove { file, .. }
+            | Op::PanelFree { file, .. }
+            | Op::PanelResize { file, .. }
+            | Op::PanelRename { file, .. }
+            | Op::PanelSetKind { file, .. }
+            | Op::PanelSetArgument { file, .. } => file,
         }
     }
 }
@@ -595,6 +681,9 @@ pub struct Callable {
     pub inputs: Vec<Input>,
     /// The names of its outputs, in order; a struct or a variant has one, the name of its type.
     pub outputs: Vec<String>,
+    /// How many type arguments a call can write (spec 3.5): the type variables of a generic primitive, `T` of `queue.new<T>`;
+    /// none for a function of the user, a struct or a variant.
+    pub generics: usize,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -842,6 +931,15 @@ pub fn apply(files: &Files, op: &Op, judge: &dyn Judge, limits: &Limits) -> Resu
     if let Op::SignatureRename { terminal, name, .. } = op {
         return signature::rename_everywhere(files, path, text, terminal, name, judge, limits);
     }
+    // An element that shows an input or an output is renamed with it, as `signature.rename` renames it (spec 10, rule 1).
+    if let Op::PanelRename { element, name, .. } = op
+        && let Some(terminal) = panel::terminal_of(&model::Edit::read(path, text, limits)?, element)?
+    {
+        let mut edited = signature::rename_everywhere(files, path, text, &terminal, name, judge, limits)?;
+        edited.names.remove("terminal");
+        edited.names.insert("element", name.clone());
+        return Ok(edited);
+    }
     let mut edit = model::Edit::read(path, text, limits)?;
     let imported = imports::imported(&edit);
     match op {
@@ -870,16 +968,18 @@ pub fn apply(files: &Files, op: &Op, judge: &dyn Judge, limits: &Limits) -> Resu
             let branch = if *within == Within::default() { None } else { Some(frame::target(&edit, within, "inside", "arm")?) };
             layout::arrange(&mut edit, judge, nodes.as_deref(), wires, terminals, branch.as_deref())?;
         }
-        Op::WireRoute { wire, via, .. } => route::route(&mut edit, judge, wire, via, &mut edited)?,
+        Op::WireRoute { wire, arm, via, .. } => route::route(&mut edit, judge, wire, arm.as_deref(), via, &mut edited)?,
         Op::InputSetConstant { to, arm, value, replace, accept_mismatch, .. } => {
             constant::set(&mut edit, judge, to, arm.as_deref(), value, *replace, *accept_mismatch, &mut edited)?;
         }
         Op::InputClearConstant { to, arm, .. } => constant::clear(&mut edit, judge, to, arm.as_deref())?,
+        Op::InputSetElement { to, element, .. } => constant::set_element(&mut edit, judge, to, element.as_deref())?,
         Op::InputAddValue { to, count, .. } => constant::add_value(&mut edit, judge, to, *count)?,
         Op::InputRemoveValue { to, .. } => constant::remove_value(&mut edit, judge, to)?,
         Op::ValueRename { value, name, .. } => rename::value(&mut edit, value, name, &mut edited)?,
         Op::NodeSetLabel { line, label, .. } => rename::set_label(&mut edit, *line, label, &mut edited)?,
         Op::NodeSetTemplate { node, template, .. } => rename::set_template(&mut edit, judge, node, template)?,
+        Op::NodeSetTypes { node, types, .. } => type_args::set(&mut edit, judge, node, types, &mut edited)?,
         Op::FragmentPaste { text, at, within, .. } => {
             let body = frame::target(&edit, within, "inside", "arm")?;
             fragment::paste(&mut edit, judge, text, *at, &body, &mut edited)?;
@@ -889,7 +989,7 @@ pub fn apply(files: &Files, op: &Op, judge: &dyn Judge, limits: &Limits) -> Resu
             surround::surround(&mut edit, judge, nodes, within, &given, &mut edited)?;
         }
         Op::StructureAddArm { structure, patterns, .. } => parts::add_arm(&mut edit, structure, patterns, &mut edited)?,
-        Op::StructureSetPatterns { structure, arm, patterns, .. } => parts::set_patterns(&mut edit, structure, arm, patterns, &mut edited)?,
+        Op::StructureSetPatterns { structure, arm, patterns, .. } => parts::set_patterns(&mut edit, judge, structure, arm, patterns, &mut edited)?,
         Op::StructureAddCarry { structure, name, initial, ty, .. } => {
             parts::add_carry(&mut edit, judge, structure, name, initial.as_deref(), ty.as_deref(), &mut edited)?;
         }
@@ -900,6 +1000,7 @@ pub fn apply(files: &Files, op: &Op, judge: &dyn Judge, limits: &Limits) -> Resu
         Op::StructureAddLast { structure, value, name, .. } => {
             parts::add_gather(&mut edit, judge, labcraft_graph::Gather::Last, structure, value, name.as_deref(), &mut edited)?;
         }
+        Op::StructureAddUntil { structure, value, .. } => parts::add_until(&mut edit, structure, value.as_deref())?,
         Op::StructureAddYield { structure, arm, value, name, .. } => {
             parts::add_yield(&mut edit, judge, structure, arm, value, name.as_deref(), &mut edited)?;
         }
@@ -913,7 +1014,7 @@ pub fn apply(files: &Files, op: &Op, judge: &dyn Judge, limits: &Limits) -> Resu
         Op::SignatureRemove { terminal, .. } => signature::remove(&mut edit, judge, terminal, &mut edited)?,
         // Handled above, since it changes the callers too.
         Op::SignatureRename { .. } => return Err(EditError::internal("`signature.rename` goes through its own path")),
-        Op::SignatureSetType { terminal, ty, .. } => signature::set_type(&mut edit, terminal, ty)?,
+        Op::SignatureSetType { terminal, ty, .. } => signature::set_type(&mut edit, judge, terminal, ty)?,
         Op::SignatureSetDefault { terminal, default, .. } => signature::set_default(&mut edit, judge, terminal, default.as_deref(), &mut edited)?,
         Op::BlockSetTerminal { terminal, at, .. } => block::set_terminal(&mut edit, terminal, *at, &mut edited)?,
         Op::BlockSetSize { top, left, .. } => block::set_size(&mut edit, *top, *left)?,
@@ -921,6 +1022,16 @@ pub fn apply(files: &Files, op: &Op, judge: &dyn Judge, limits: &Limits) -> Resu
         Op::BlockSetColour { role, colour, .. } => block::set_colour(&mut edit, *role, colour.as_deref())?,
         Op::BlockSetOutline { outline, .. } => block::set_outline(&mut edit, outline.as_deref())?,
         Op::BlockReset { .. } => block::reset(&mut edit)?,
+        Op::PanelAdd { kind, control, name, at, .. } => panel::add(&mut edit, judge, kind, *control, name.as_deref(), *at, &mut edited)?,
+        Op::PanelDelete { elements, .. } => panel::delete(&mut edit, elements)?,
+        Op::PanelMove { elements, by, .. } => panel::move_elements(&mut edit, elements, *by)?,
+        Op::PanelFree { elements, .. } => panel::free_elements(&mut edit, elements)?,
+        Op::PanelResize { element, size, .. } => panel::resize(&mut edit, element, *size)?,
+        Op::PanelRename { element, name, .. } => panel::rename(&mut edit, judge, element, name, &mut edited)?,
+        Op::PanelSetKind { element, kind, control, .. } => panel::set_kind(&mut edit, judge, element, kind, *control)?,
+        Op::PanelSetArgument { element, argument, value, .. } => {
+            panel::set_argument(&mut edit, judge, element, argument, value.as_deref(), &mut edited)?
+        }
     }
     // The name that the caller gave to what the command makes: a library that the command imports does not rename it.
     let given = match op {

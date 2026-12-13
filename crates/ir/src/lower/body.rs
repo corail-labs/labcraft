@@ -7,8 +7,8 @@ use std::sync::Arc;
 use labcraft_check::primitives::{ParamKind, PrimitiveDefault, PrimitiveTy, primitive};
 use labcraft_check::{CheckedFile, Meaning, PrimitiveLibrary, ResolvedCall, Terminal, read_escapes, template_fields, unit_of};
 use labcraft_graph::{
-    Arg, Arm as WrittenArm, Body as WrittenBody, Branching, Call, ClauseKind, Function as WrittenFunction, Gather as WrittenGather, Id, Operand,
-    Path, Pattern as WrittenPattern, Rhs, Statement, StatementKind, StructLit, Target,
+    Arg, Arm as WrittenArm, Body as WrittenBody, Branching, Call, ClauseKind, Events, Function as WrittenFunction, Gather as WrittenGather, Id,
+    Operand, Path, Pattern as WrittenPattern, Rhs, Statement, StatementKind, StructLit, Target,
 };
 use labcraft_types::{Name, NumberKind, Ty, TyId};
 
@@ -16,7 +16,8 @@ use super::shape::{Base, Holder, Shape, Wait};
 use super::{Literals, LowerError, Lowering, index_u32};
 use crate::constant::conversion;
 use crate::{
-    Arm, Clause, ConstValue, Element, ElementId, Gather, Node, NodeKind, Order, Pattern, Port, Region, Skip, Source, Static, Use, Value, Variadic,
+    Arm, Clause, ConstValue, Element, ElementId, EventSource, Gather, Node, NodeKind, Order, Pattern, Port, Region, Skip, Source, Static, Use, Value,
+    Variadic,
 };
 
 /// The function's regions, from the shape of its bodies.
@@ -204,20 +205,17 @@ impl<'f> Walk<'_, '_, 'f> {
             }
             Holder::Loop(_, structure) => {
                 self.carry_results(structure.clauses.iter().map(|clause| &clause.kind), 0, scope, &mut results)?;
-                let mut until = body.statements.iter().filter_map(|statement| match &statement.kind {
-                    StatementKind::Until(value) => Some(value),
-                    _ => None,
-                });
-                let condition = until.next().ok_or_else(|| self.bug("a loop with no `until`"))?;
-                if until.next().is_some() {
-                    return Err(self.bug("a loop with two `until`"));
-                }
+                let condition = self.until_of(body)?.ok_or_else(|| self.bug("a loop with no `until`"))?;
                 results.push(self.use_of(condition, scope)?);
                 self.collect_results(body, scope, &mut results)?;
             }
             Holder::For(_, structure) => {
                 let clauses = structure.clauses.iter().filter(|clause| matches!(clause.kind, ClauseKind::In(_))).count();
                 self.carry_results(structure.clauses.iter().map(|clause| &clause.kind), clauses, scope, &mut results)?;
+                // At most one, from 0.7.0 (spec 6.2).
+                if let Some(condition) = self.until_of(body)? {
+                    results.push(self.use_of(condition, scope)?);
+                }
                 self.collect_results(body, scope, &mut results)?;
             }
             Holder::Arm { arm, .. } => {
@@ -227,6 +225,19 @@ impl<'f> Walk<'_, '_, 'f> {
             }
         }
         Ok(results)
+    }
+
+    /// The condition of the `until` of a loop body, if it has one; two are a bug, which `format` refuses (R-6).
+    fn until_of(&self, body: &'f WrittenBody) -> Result<Option<&'f Operand>, LowerError> {
+        let mut until = body.statements.iter().filter_map(|statement| match &statement.kind {
+            StatementKind::Until(value) => Some(value),
+            _ => None,
+        });
+        let condition = until.next();
+        if until.next().is_some() {
+            return Err(self.bug("a loop with two `until`"));
+        }
+        Ok(condition)
     }
 
     /// The next value of each carry, or the carry itself when no `next` binds it. `first` is the argument of the first carry.
@@ -439,6 +450,7 @@ impl<'f> Walk<'_, '_, 'f> {
                 }
                 Rhs::Match(branching) => self.branching(branching, statement, scope, false)?,
                 Rhs::Handle(branching) => self.branching(branching, statement, scope, true)?,
+                Rhs::Events(events) => self.events(events, statement, scope)?,
                 Rhs::Loop(structure) => {
                     let mut inputs = Vec::new();
                     let mut carries = 0;
@@ -481,7 +493,8 @@ impl<'f> Walk<'_, '_, 'f> {
                     let region = self.inner_region(statement.id, 0)?;
                     let gathers = self.gathers_of(&structure.body)?;
                     let outputs = gives_nothing(carries, &gathers);
-                    let kind = NodeKind::For { parallel: structure.parallel, clauses, carries, gathers, region };
+                    let until = structure.body.statements.iter().any(|statement| matches!(statement.kind, StatementKind::Until(_)));
+                    let kind = NodeKind::For { parallel: structure.parallel, clauses, carries, until, gathers, region };
                     Built { kind, inputs, skip: Skip::Never, outputs }
                 }
             },
@@ -641,6 +654,40 @@ impl<'f> Walk<'_, '_, 'f> {
         Ok(Built { kind, inputs, skip: Skip::Never, outputs })
     }
 
+    /// An `events` (spec 6.5): a notifier or a duration for each arm that has one, then the values passed in; its arms in written order,
+    /// since the event decides which one runs.
+    fn events(&mut self, events: &'f Events, statement: &Statement, scope: &Scope) -> Result<Built, LowerError> {
+        let mut inputs = Vec::new();
+        let mut arms = Vec::with_capacity(events.arms.len());
+        for (which, arm) in events.arms.iter().enumerate() {
+            let source = match &arm.pattern {
+                WrittenPattern::Source { source, binding, .. } => match self.file.resolved.of(source.id) {
+                    Meaning::Element(item) => {
+                        let element = self.element_ids.get(&item).copied().ok_or_else(|| self.bug("a source of no element"))?;
+                        EventSource::Element { element, binds: binding.is_some() }
+                    }
+                    Meaning::Value(_) => {
+                        let input = index_u32(inputs.len());
+                        inputs.push(self.use_of(&Operand::Path(source.clone()), scope)?);
+                        EventSource::Notifier { input, binds: binding.is_some(), name: source.first }
+                    }
+                    _ => return Err(self.bug("a source that is neither an element nor a value")),
+                },
+                WrittenPattern::Timeout { duration, .. } => {
+                    let input = index_u32(inputs.len());
+                    inputs.push(self.use_of(duration, scope)?);
+                    EventSource::Timeout { input }
+                }
+                _ => return Err(self.bug("an arm of `events` with no source")),
+            };
+            let region = self.inner_region(statement.id, which)?;
+            arms.push(Arm { patterns: vec![Pattern::Event(source)], origin: arm.id, region });
+        }
+        self.context_inputs(statement, scope, &mut inputs)?;
+        let outputs = events.gives_nothing().then(Vec::new);
+        Ok(Built { kind: NodeKind::Events { arms }, inputs, skip: Skip::Never, outputs })
+    }
+
     fn patterns(&mut self, arm: &'f WrittenArm, selector: TyId) -> Result<Vec<crate::Pattern>, LowerError> {
         let mut patterns = Vec::new();
         for pattern in arm.patterns() {
@@ -666,6 +713,7 @@ impl<'f> Walk<'_, '_, 'f> {
                     Pattern::Category { category: self.path_text(path).into(), wildcard: *wildcard, binds: binding.is_some() }
                 }
                 WrittenPattern::Code { code, binding, .. } => Pattern::Code { code: self.bound(*code)?, binds: binding.is_some() },
+                WrittenPattern::Source { .. } | WrittenPattern::Timeout { .. } => return Err(self.bug("a source of `events` in a `match`")),
             });
         }
         Ok(patterns)
@@ -822,9 +870,16 @@ impl<'f> Walk<'_, '_, 'f> {
         let output_names: Vec<Name> = signature.outputs.unwrap_or(&[]).iter().map(|output| self.lowering.names.intern(output)).collect();
         // The types of its outputs are what its line binds, which `check` resolved.
         let output_tys = self.call_output_tys(statement);
+        // What `notifier.latest` gives on an invalid notifier: the default of its value (spec A.5).
+        if library == PrimitiveLibrary::Notifier
+            && text == "latest"
+            && let Some(ty) = output_tys.first()
+        {
+            statics.push(Static::Default(self.lowering.default_of(*ty, self.file)?));
+        }
         let skip = if output_tys.len() == output_names.len() {
             let input_tys: Vec<TyId> = inputs.iter().map(|input| input.ty).collect();
-            self.lowering.on_error(self.file, &input_names, &input_tys, variadic, &output_names, &output_tys, false)?
+            self.lowering.on_error(self.file, &input_names, &input_tys, variadic, &output_names, &output_tys, signature.always())?
         } else {
             Skip::Never
         };
@@ -852,6 +907,8 @@ impl<'f> Walk<'_, '_, 'f> {
                 _ => return Err(self.bug("a default of zero for what is not a number")),
             },
             PrimitiveDefault::ToTheEnd => (self.lowering.number(NumberKind::I32, self.file)?, ConstValue::ToTheEnd),
+            // A `timeout:` left unwired, which waits without bound (spec A.5): no value of a `duration` says it.
+            PrimitiveDefault::NoBound => (self.lowering.plain(Ty::Duration, self.file)?, ConstValue::ToTheEnd),
         };
         let constant = self.lowering.intern(ty, value);
         Ok(Use { source: Source::Const(constant), fields: Vec::new(), convert: None, ty, origin })

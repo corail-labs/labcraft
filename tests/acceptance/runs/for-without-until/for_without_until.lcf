@@ -1,0 +1,18 @@
+labcraft 1
+
+use core
+
+/// The first loop of `for-until-stops-early` without its `until`: the same carry, `collect` and `last`, over the same
+/// array.
+fn for_without_until(
+    readings: [f64] = [0.5, 1.0, 0.75, 3.0, 0.25],
+) -> (total: f64, kept: [f64], at: f64, full_seen: [bool]) {
+    total, kept, at, full_seen = for x in readings, carry acc = 0.0 {
+        sum = core.add(acc, x)
+        full = core.gt(sum, 2.0)
+        next acc = sum
+        collect x
+        last x
+        collect full
+    }
+}

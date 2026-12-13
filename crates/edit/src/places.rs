@@ -26,6 +26,8 @@ pub(crate) enum Slot {
     End(usize),
     /// The initial value of a carry, by the index of the clause.
     Init(usize),
+    /// The duration of the `timeout` arm of an `events`, by the index of the arm (spec 6.5).
+    Duration(usize),
     /// A value of the `yield` of an arm.
     Yield {
         arm: usize,
@@ -50,9 +52,14 @@ pub(crate) fn slots(statement: &Statement, loc: &Loc) -> Vec<(Slot, BodyPath)> {
             // An array that holds wires is a node, its elements its inputs (`k.1`, spec 11).
             Rhs::Operand(Operand::Array(_, values)) => found.extend((0..values.len()).map(|index| (Slot::Element(index), here()))),
             Rhs::Operand(_) => found.push((Slot::Value, here())),
-            Rhs::Match(branching) | Rhs::Handle(branching) => {
-                found.push((Slot::Selector, here()));
-                for (arm, each) in branching.arms.iter().enumerate() {
+            Rhs::Match(_) | Rhs::Handle(_) | Rhs::Events(_) => {
+                if !matches!(value, Rhs::Events(_)) {
+                    found.push((Slot::Selector, here()));
+                }
+                for (arm, each) in value.arms().iter().enumerate() {
+                    if matches!(each.pattern, labcraft_graph::Pattern::Timeout { .. }) {
+                        found.push((Slot::Duration(arm), here()));
+                    }
                     found.extend((0..each.yields.values.len()).map(|index| (Slot::Yield { arm, index }, loc.sub(arm))));
                 }
             }
@@ -88,9 +95,11 @@ pub(crate) fn operand(statement: &Statement, slot: Slot) -> Option<&Operand> {
         (StatementKind::Binding { value: Rhs::Operand(operand), .. }, Slot::Value) => Some(operand),
         (StatementKind::Binding { value: Rhs::Operand(Operand::Array(_, values)), .. }, Slot::Element(index)) => values.get(index),
         (StatementKind::Binding { value: Rhs::Match(branching) | Rhs::Handle(branching), .. }, Slot::Selector) => Some(&branching.selector),
-        (StatementKind::Binding { value: Rhs::Match(branching) | Rhs::Handle(branching), .. }, Slot::Yield { arm, index }) => {
-            branching.arms.get(arm)?.yields.values.get(index)
-        }
+        (StatementKind::Binding { value, .. }, Slot::Yield { arm, index }) => value.arms().get(arm)?.yields.values.get(index),
+        (StatementKind::Binding { value, .. }, Slot::Duration(arm)) => match &value.arms().get(arm)?.pattern {
+            labcraft_graph::Pattern::Timeout { duration, .. } => Some(duration),
+            _ => None,
+        },
         (StatementKind::Binding { value: Rhs::For(each), .. }, Slot::Source(index) | Slot::End(index) | Slot::Init(index)) => {
             match &each.clauses.get(index)?.kind {
                 ClauseKind::In(clause) => match slot {
@@ -122,9 +131,11 @@ pub(crate) fn operand_mut(statement: &mut Statement, slot: Slot) -> Option<&mut 
         (StatementKind::Binding { value: Rhs::Operand(Operand::Array(_, values)), .. }, Slot::Element(index)) => values.get_mut(index),
         (StatementKind::Binding { value: Rhs::Operand(operand), .. }, Slot::Value) => Some(operand),
         (StatementKind::Binding { value: Rhs::Match(branching) | Rhs::Handle(branching), .. }, Slot::Selector) => Some(&mut branching.selector),
-        (StatementKind::Binding { value: Rhs::Match(branching) | Rhs::Handle(branching), .. }, Slot::Yield { arm, index }) => {
-            branching.arms.get_mut(arm)?.yields.values.get_mut(index)
-        }
+        (StatementKind::Binding { value, .. }, Slot::Yield { arm, index }) => value.arms_mut().get_mut(arm)?.yields.values.get_mut(index),
+        (StatementKind::Binding { value, .. }, Slot::Duration(arm)) => match &mut value.arms_mut().get_mut(arm)?.pattern {
+            labcraft_graph::Pattern::Timeout { duration, .. } => Some(duration),
+            _ => None,
+        },
         (StatementKind::Binding { value: Rhs::For(each), .. }, Slot::Source(index) | Slot::End(index) | Slot::Init(index)) => {
             match &mut each.clauses.get_mut(index)?.kind {
                 ClauseKind::In(clause) => match slot {

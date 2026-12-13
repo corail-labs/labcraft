@@ -1,0 +1,50 @@
+labcraft 1
+
+use errors
+use serial
+use ui
+use visa
+
+/// A soak test of a programmable power supply on a serial port: sets it to the voltage of the control `voltage`,
+/// switches its output on, and lets `soak` measure its current until the operator presses `stop`. Then it switches
+/// the output off, even after an error, and closes the session; an Abort runs none of this (spec 8.2).
+fn soak_test(
+    supply: string = "ASRL3::INSTR",
+    limit: f64[A] = 0.5 A,
+    period: duration = 200 ms,
+) -> (measured: f64[A], count: i32, err: error) {
+    session, e1 = visa.open(supply)
+    session2, e2 = visa.set_serial(session, stop_bits: serial.StopBits.Two, flow: serial.Flow.DtrDsr, err: e1)
+    session3, e3 = visa.write(session2, "SYST:REM", err: e2)
+    volts = ui.get(voltage)
+    session4, e4 = set_voltage(session3, volts, err: e3)
+    session5, e5 = visa.write(session4, "OUTP ON", err: e4)
+    session6, measured, count, e6 = soak(session5, voltage: voltage, limit: limit, period: period, stop: stop, current: current, trend: trend, over_limit: over_limit, err: e5)
+    session7, e7 = visa.write(session6, "OUTP OFF")
+    e8 = errors.merge(e6, e7)
+    err = visa.close(session7, err: e8)
+}
+
+panel {
+    control supply: text_box(label: "Supply")
+    control limit: numeric(format: ".3 A", label: "Current limit")
+    control period: numeric(label: "Period")
+    control stop: button(mode: latched, label: "Stop")
+    control voltage: numeric(default: 5 V, format: ".2 V", label: "Voltage")
+    indicator err: error(label: "Error")
+    indicator current: numeric(format: ".3 A", label: "Current")
+    indicator over_limit: led(label: "Over limit")
+    indicator trend: chart(history: 600, label: "Current over time")
+}
+
+layout {
+    element current at (176, 248)
+    element err at (416, 248)
+    element limit at (0, 112)
+    element over_limit at (336, 248)
+    element period at (0, 168)
+    element stop at (0, 224)
+    element supply at (0, 0)
+    element trend at (176, 0) size (480, 240)
+    element voltage at (0, 56)
+}

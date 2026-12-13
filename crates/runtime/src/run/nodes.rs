@@ -192,7 +192,7 @@ fn run_node<'p>(
             let task = machine.new_task(Task { instance, node: index, pos, state: State::Loop(state) });
             located(start_iteration(machine, task, inputs))
         }
-        NodeKind::For { parallel, clauses, carries, region, gathers } => {
+        NodeKind::For { parallel, clauses, carries, until, region, gathers } => {
             let mut values = inputs.into_iter();
             let mut read = Vec::with_capacity(clauses.len());
             let mut count = u64::MAX;
@@ -240,6 +240,7 @@ fn run_node<'p>(
                 iteration: 0,
                 ended: 0,
                 count: if count == u64::MAX { 0 } else { count },
+                until: *until,
                 clauses: read,
                 carry_count: carried.len(),
                 carries: carried,
@@ -270,6 +271,10 @@ fn run_node<'p>(
             args.extend(passed);
             let task = machine.new_task(Task { instance, node: index, pos: Rc::clone(&pos), state: State::Arm });
             machine.new_instance(&arm.region, args, frame, pos, iter, loops, Parent::Task(task))?;
+            Ok(None)
+        }
+        NodeKind::Events { .. } => {
+            machine.events_start(instance, index, node, inputs, pos)?;
             Ok(None)
         }
     }
@@ -354,6 +359,7 @@ fn matches(env: Env<'_>, selector: &Value, pattern: &Pattern) -> Result<Option<V
         },
         Pattern::Ok => selector.as_error().is_none().then(Vec::new),
         Pattern::Wildcard { binds } => Some(if *binds { vec![selector.clone()] } else { Vec::new() }),
+        Pattern::Event(_) => return Err(Fault::bug("the source of an `events` in a `match`")),
     })
 }
 
@@ -368,9 +374,13 @@ fn primitive_call<'p>(
     library: PrimitiveLibrary,
     name: &str,
     mut call: Call<'p>,
-    skip: &Skip,
+    skip: &'p Skip,
     handles: Vec<Handle>,
 ) -> Result<Option<Halt>, Fault> {
+    // A queue or a notifier can change another task: the scheduler runs them (spec 8.3).
+    if matches!(library, PrimitiveLibrary::Queue | PrimitiveLibrary::Notifier) {
+        return machine.channel_call((instance, index, pos), library == PrimitiveLibrary::Queue, name, &call, skip);
+    }
     let frame = machine.instance(instance).map(|found| found.frame).ok_or_else(|| Fault::bug("a node of a region that has ended"))?;
     let outcome = {
         let mut host = NodeHost { machine: &mut *machine, instance, node: index, frame };
@@ -428,7 +438,7 @@ fn reference<'p>(
                 }
             }
         }
-        ConstValue::Primitive { library, name, skip } => {
+        ConstValue::Primitive { library, name, skip, statics } => {
             if skips(skip, &inputs) {
                 let host = Quiet { room: machine.memory.room() };
                 let outputs = outputs_on_error(machine.env(), skip, &inputs, &output_types, None, &host)?;
@@ -438,7 +448,7 @@ fn reference<'p>(
             let (inputs, input_types, variadic) = spread(machine.env(), *library, text, inputs, input_types)?;
             let function = frame_function(machine, instance)?;
             let viewer = program.functions.get(function.0 as usize).map(|function| function.library).ok_or_else(|| Fault::bug("no function"))?;
-            let call = Call { env: machine.env(), viewer, inputs, input_types, output_types, statics: &[], variadic };
+            let call = Call { env: machine.env(), viewer, inputs, input_types, output_types, statics, variadic };
             primitive_call(machine, instance, index, pos, *library, text, call, skip, Vec::new())
         }
         ConstValue::InvalidFunction { defaults } => invalid_function(machine, instance, index, defaults, &inputs, &input_types, &output_types),
@@ -645,6 +655,7 @@ fn call_function<'p>(
         let then = Then::Body { frame, region, inputs, loops };
         return machine.lock_then((instance, index, pos), Owner::Frame(number), frame, handles, then);
     }
+    machine.outputs_at_start(frame, function, region, &inputs).map_err(|fault| fail(machine, fault))?;
     let task = machine.new_task(Task { instance, node: index, pos: Rc::clone(&pos), state: State::Call { frame } });
     machine.new_instance(region, inputs, frame, pos, Rc::from([]), loops, Parent::Task(task)).map_err(|fault| fail(machine, fault))?;
     Ok(())
@@ -715,7 +726,8 @@ fn iteration_instance<'p>(
     let Some(name) = found.region.nodes.get(index as usize).map(|node| node.name) else {
         return Err(machine.halt(instance, index, Fault::bug("no such node")));
     };
-    let loops = Some(Rc::new(LoopLink { function, node: name, iteration, parent: found.loops.clone() }));
+    let parallel = matches!(machine.task(task).map(|task| &task.state), Some(State::For(state)) if state.parallel);
+    let loops = Some(Rc::new(LoopLink { function, node: name, iteration, parallel, parent: found.loops.clone() }));
     // The first arguments of a `for` are its clauses: an element of an array that the loop counts, an index, or a row of a
     // grid, which is a copy and is counted. The elements of arrays before any other clause are left out of the count.
     let free = match machine.task(task).map(|task| &task.state) {
@@ -775,12 +787,7 @@ fn start_for(machine: &mut Machine<'_, '_>, task: usize) -> Result<(), Halt> {
 /// `last`, in their order.
 fn end_for(machine: &mut Machine<'_, '_>, task: usize) -> Result<(), Halt> {
     let Some(Task { instance, node, state: State::For(state), .. }) = machine.take_task(task) else { return Ok(()) };
-    for clause in &state.clauses {
-        if let Clause::Each(array) = clause {
-            machine.memory.release(array);
-        }
-    }
-    release_all(machine, &state.passed);
+    machine.release_for_held(&state);
     let mut outputs = state.carries;
     gathered_outputs(machine, state.gathered, &mut outputs).map_err(|fault| machine.halt(instance, node, fault))?;
     machine.finish(instance, node, outputs, false)
@@ -790,18 +797,15 @@ fn end_for(machine: &mut Machine<'_, '_>, task: usize) -> Result<(), Halt> {
 /// iteration of each `last`, or the default value of its type when none ran.
 fn gathered_outputs(machine: &mut Machine<'_, '_>, gathered: Vec<Gathered>, outputs: &mut Vec<Value>) -> Result<(), Fault> {
     // Each value held is released first, even when a default fails after it.
+    machine.release_gathered(&gathered);
     let mut failed = None;
     for gathered in gathered {
         match gathered {
             Gathered::Each(values) => {
                 let items: Vec<Value> = values.into_iter().flatten().collect();
-                release_all(machine, &items);
                 outputs.push(Value::array(items));
             }
-            Gathered::Last { kept: Some((_, value)), .. } => {
-                machine.memory.release(&value);
-                outputs.push(value);
-            }
+            Gathered::Last { kept: Some((_, value)), .. } => outputs.push(value),
             Gathered::Last { kept: None, default } => match constant(machine.env(), default) {
                 Ok(value) => outputs.push(value),
                 Err(fault) => failed = failed.or(Some(fault)),
@@ -869,8 +873,9 @@ pub(super) fn complete(machine: &mut Machine<'_, '_>, id: InstanceId) -> Result<
     }
 }
 
-/// An iteration of a `for` ended: its results are the next carries, then its `collect` and `last` values, kept by
-/// iteration.
+/// An iteration of a `for` ended: its results are the next carries, the condition of its `until` when it has one, then its
+/// `collect` and `last` values, kept by iteration. A true condition ends it after this iteration, which its carries,
+/// `collect` and `last` keep (spec 6.2); an `error` carry does not stop it (Q-7).
 fn end_for_iteration(
     machine: &mut Machine<'_, '_>,
     task: usize,
@@ -880,12 +885,20 @@ fn end_for_iteration(
     results: Vec<Value>,
 ) -> Result<(), Halt> {
     let Some(Task { state: State::For(state), .. }) = machine.task(task) else { return Ok(()) };
-    let carries = state.carries_count();
-    if results.len() < carries {
+    let (carries, until) = (state.carries_count(), state.until);
+    if results.len() < carries.saturating_add(usize::from(until)) {
         return Err(machine.halt(instance, node, Fault::bug("an iteration of a `for` without its carries")));
     }
     let mut next = results;
-    let collected = next.split_off(carries);
+    let mut collected = next.split_off(carries);
+    let stop = if until {
+        let Value::Bool(stop) = collected.remove(0) else {
+            return Err(machine.halt(instance, node, Fault::bug("the condition of an `until` that is no boolean")));
+        };
+        stop
+    } else {
+        false
+    };
     hold_all(machine, &collected).map_err(|fault| machine.halt(instance, node, fault))?;
     keep_gathered(machine, task, iteration, collected);
     let (more, parallel) = match machine.task_mut(task) {
@@ -894,7 +907,7 @@ fn end_for_iteration(
             if !state.parallel {
                 state.carries = next;
             }
-            (state.ended < state.count, state.parallel)
+            (state.ended < state.count && !stop, state.parallel)
         }
         _ => return Ok(()),
     };
@@ -940,7 +953,7 @@ fn end_iteration(machine: &mut Machine<'_, '_>, task: usize, instance: InstanceI
     keep_gathered(machine, task, iteration, rest);
     if until || failed {
         let Some(Task { state: State::Loop(state), .. }) = machine.take_task(task) else { return Ok(()) };
-        release_all(machine, &state.passed);
+        machine.release_values(&state.passed);
         let mut outputs = next;
         gathered_outputs(machine, state.gathered, &mut outputs).map_err(|fault| machine.halt(instance, node, fault))?;
         return machine.finish(instance, node, outputs, false);

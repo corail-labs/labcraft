@@ -19,12 +19,13 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use labcraft_check::Checked;
+use labcraft_check::{Checked, PrimitiveLibrary};
 use labcraft_types::text::{ShownText, cut_middle};
-use labcraft_types::{Code, Diagnostic, Interner};
+use labcraft_types::{Code, Diagnostic, Interner, WireName};
 
 mod block;
 mod colour;
+mod elements;
 mod graph;
 mod marks;
 mod names;
@@ -35,6 +36,7 @@ mod ports;
 mod preview;
 mod reframing;
 mod route;
+mod routing;
 mod shape;
 mod shift;
 mod short;
@@ -49,14 +51,16 @@ pub use labcraft_check::{PathSegment, path_segments};
 pub use labcraft_graph::{BlockSide, MAX_PLACES, Rgb};
 pub use labcraft_trace::Trace;
 pub use marks::{MAX_LINES, mark, undrawn};
-pub use own::{BlockFields, OutlineChoice, OwnBlock, written_rgb};
+pub use own::{BlockFields, CallBlock, Insertion, OutlineChoice, OwnBlock, written_rgb};
 pub use ports::{Refusal, Verdict, constant_wiring, occupied, passage_refusal, unnamed_yields, wiring, yield_of_output};
-pub use preview::{Preview, preview, square};
+pub use preview::{PREVIEW_WORK, Preview, preview, square};
 pub use reframing::{Leaving, Reframing, reframing};
 pub use route::{on_segment, prefix_to, simplify};
+pub use routing::Routing;
 pub use shape::{
-    ArmOf, BodyDrawn, CHEVRON_STROKE, COARSE_NODE, Colour, Corner, Detail, Drawing, Ground, Group, Hint, Holds, IconDrawing, IconDrawn, IconItem,
-    IconShape, Mark, Paint, Pattern, Placed, Port, Run, Shape, Tab, TabKind, TerminalsOf, Token, WireOf, WireStyle, chevrons, corners,
+    ArmOf, BEAD, BodyDrawn, CHEVRON_STROKE, COARSE_NODE, Colour, Corner, Detail, Drawing, ElementInput, Ground, Group, Hint, Holds, IconDrawing,
+    IconDrawn, IconItem, IconShape, Mark, Nameable, Paint, Pattern, Placed, Port, Run, Shape, Tab, TabKind, TerminalsOf, Token, WireOf, WireStyle,
+    beads, chevrons, corners,
 };
 pub use shift::shift_between;
 pub use svg::{FONT_FAMILY, SCHEMA, Theme, svg, svg_with};
@@ -102,6 +106,9 @@ pub struct Appearance {
     /// `appearance.color_by_type`: the data wires, their terminals and their names in the colour of their family
     /// (notation 4.3). Never in an export, which keeps the colours of notation 8.
     pub by_type: bool,
+    /// `appearance.channel_color`: the colour of the wires of a queue or a notifier in place of `wire.channel` of the
+    /// theme (commands.md 9.10). Never in an export either.
+    pub channel_color: Option<labcraft_graph::Rgb>,
 }
 
 /// `--max-diagram-nodes` (`docs/cli.md`, 7.6).
@@ -158,6 +165,7 @@ pub fn draw(checked: &Checked, file: usize, names: &Interner, view: &ViewState, 
                 node.standard |= view.standard.contains(&node.stable);
             }
             let mut drawn = drawing(&graph, names, view, Some(&checked.types));
+            elements::fill(checked, checked_file, function, &graph, names, &mut drawn);
             for warning in &mut drawn.warnings {
                 warning.file.clone_from(&checked_file.shown);
             }
@@ -176,6 +184,19 @@ pub fn draw(checked: &Checked, file: usize, names: &Interner, view: &ViewState, 
 /// by [`draw`], which the CLI and the exports call: they never show it.
 pub fn own_block(checked: &Checked, file: usize, names: &Interner, appearance: &Appearance, limits: &DiagramLimits) -> Option<OwnBlock> {
     own::of(checked, checked.files.get(file)?, names, appearance, limits)
+}
+
+/// One call of `call` alone (`core.add`, `visa.write`, `settle`, as `node.add` names it), as the function of
+/// `checked.files[file]` draws it once added, in `view`: the block that `functions.block` gives for the ghost of a
+/// function dragged from the palette (notation 2.5, commands.md 6.1). None for a name that is no function nor primitive.
+pub fn call_block(checked: &Checked, file: usize, names: &Interner, call: &str, view: &ViewState, limits: &DiagramLimits) -> Option<CallBlock> {
+    own::call(checked, checked.files.get(file)?, names, call, view, limits, true)
+}
+
+/// The drawing of [`call_block`] alone, without the call once a wire goes into each input, which costs a drawing per
+/// input: what a cell of the grid of the palette shows (ide.md 4).
+pub fn call_drawing(checked: &Checked, file: usize, names: &Interner, call: &str, view: &ViewState, limits: &DiagramLimits) -> Option<Drawing> {
+    own::call(checked, checked.files.get(file)?, names, call, view, limits, false).map(|block| block.drawing)
 }
 
 /// A data wire between two nodes of one body, by where its reader reads it: where the figure of stability puts a
@@ -288,7 +309,7 @@ fn title(kind: &Kind<'_>) -> String {
             Some(library) => format!("{library}.{ty}.{variant}"),
             None => format!("{ty}.{variant}"),
         },
-        Kind::Ui { operation, element } => format!("ui.{operation} {element}"),
+        Kind::Ui { operation, element, .. } => format!("ui.{operation} {element}"),
         Kind::Constant { name, value, .. } => format!("{name} = {value}"),
         Kind::Structure(structure) => structure.header.clone(),
     };
@@ -305,17 +326,24 @@ fn drawing(graph: &Graph<'_>, names: &Interner, view: &ViewState, types: Option<
 /// [`drawing`], with the mode of color by type in force (notation 4.3).
 fn drawing_in_mode(graph: &Graph<'_>, names: &Interner, view: &ViewState, types: Option<&labcraft_types::TypeTable>) -> Drawing {
     let by_type = view.appearance.by_type;
-    let mut drawing = Drawing { function: graph.function.clone(), style: style::current(), by_type, ..Drawing::default() };
+    let style = colour::with_channel(style::current(), view.appearance.channel_color.map(labcraft_graph::Rgb::value));
+    let mut drawing = Drawing { function: graph.function.clone(), style, by_type, ..Drawing::default() };
     let mut sized = sizes(graph, names, view, &mut drawing.icons, &mut drawing.outlines);
     let titles = titles(graph, view);
-    let placement = place::place(graph, &mut sized, &titles, (style::margin(), style::margin()));
+    let mut placement = place::place(graph, &mut sized, &titles, (style::margin(), style::margin()));
+    // What the routes of each body were made from, for the preview of a drag, but in a body too large for the preview to
+    // route again (`PREVIEW_WORK`), which keeps nothing.
+    drawing.routing = std::mem::take(&mut placement.routings)
+        .into_iter()
+        .map(|routing| if routing.work() <= PREVIEW_WORK { routing } else { Routing::default() })
+        .collect();
     drawing.warnings = overlapping(graph, &sized, &placement);
     let owners = shapes(graph, &titles, &placement, sized, types, &mut drawing);
     extent_and_margin(&placement, &mut drawing);
     for (body, owner) in drawing.bodies.iter_mut().zip(owners) {
         body.arm = owner.arm;
         (body.owner, body.looping, body.each, body.parallel) = (owner.owner, owner.looping, owner.each, owner.parallel);
-        body.continue_on_error = owner.continue_on_error;
+        (body.continue_on_error, body.events) = (owner.continue_on_error, owner.events);
     }
     drawing
 }
@@ -331,8 +359,8 @@ fn sizes(
 ) -> Vec<size::Sized> {
     let sizer = Sizer::new(view.standard_everywhere);
     let bands = bands(graph);
-    // Each icon once in the drawing, however many calls show it.
-    let mut icons: HashMap<(*const labcraft_graph::Icon, Token), usize> = HashMap::new();
+    // Each icon once in the drawing, however many calls show it, whole or split.
+    let mut icons: HashMap<(*const labcraft_graph::Icon, Token, bool), Option<size::BlockIcon>> = HashMap::new();
     let mut sized: Vec<size::Sized> = graph
         .nodes
         .iter()
@@ -340,17 +368,33 @@ fn sizes(
         .map(|(index, node)| {
             // The icon of the function, or of the glyph of a primitive (spec A.1), in the ink of the block (notation 8).
             let icon = match &node.kind {
-                Kind::Call { glyph, icon, block, short, .. } if !(view.standard_everywhere || node.standard) => {
-                    let found = match (glyph, icon) {
-                        (Some(graph::Glyph::Sign(_)), _) => labcraft_check::core_blocks::icon(short),
-                        (None, Some(icon)) => Some((*icon, names)),
-                        _ => None,
+                Kind::Call { glyph, icon, block, short, primitive, .. } if !(view.standard_everywhere || node.standard) => {
+                    // `queue.new` and `notifier.new` that write their type: the type under their icon, split (notation 3.2).
+                    let (found, split) = match (glyph, icon, primitive) {
+                        (Some(graph::Glyph::Unit { .. }), _, Some(library @ (PrimitiveLibrary::Queue | PrimitiveLibrary::Notifier))) => {
+                            (labcraft_check::primitive_blocks::icon(*library, short), true)
+                        }
+                        (Some(graph::Glyph::Unit { .. }), _, _) => (None, false),
+                        (_, Some(icon), _) => (Some((*icon, names)), false),
+                        (_, None, Some(library)) => (labcraft_check::primitive_blocks::icon(*library, short), false),
+                        (_, None, None) => (None, false),
                     };
-                    found.map(|(icon, names)| {
-                        let ink = block.as_ref().map_or("node.title", |block| colour::Inks::of(&block.colours).ink);
-                        *icons.entry((std::ptr::from_ref(icon), ink)).or_insert_with(|| {
-                            icons_drawn.push(size::Sizer::icon(icon, names, ink));
-                            icons_drawn.len() - 1
+                    let ink = block.as_ref().map_or("node.title", |block| colour::Inks::of(&block.colours).ink);
+                    found.and_then(|(icon, names)| {
+                        *icons.entry((std::ptr::from_ref(icon), ink, split)).or_insert_with(|| {
+                            let mut shown = |icon: &labcraft_graph::Icon| {
+                                let drawn = size::Sizer::icon(icon, names, ink);
+                                let grid = drawn.grid;
+                                icons_drawn.push(drawn);
+                                (icons_drawn.len() - 1, grid)
+                            };
+                            if !split {
+                                return Some(size::BlockIcon::Whole(shown(icon)));
+                            }
+                            // An icon that does not split leaves the type in the centre, as the unit of `with_unit`.
+                            let (rest, corner, rise) = size::split_quarter(icon, names)?;
+                            let rest = shown(&rest);
+                            Some(size::BlockIcon::Split { rest, raised: (shown(&corner).0, rise) })
                         })
                     })
                 }
@@ -361,10 +405,16 @@ fn sizes(
         .collect();
     // Each outline once, however many calls show it.
     *outlines_drawn = sizer.take_outlines();
-    // The pill of a wire stands left of its reader, as the pill of an inline constant does (notation 3.2).
+    // The pill of a wire stands left of its reader, as the pill of an inline constant does (notation 3.2), unless the
+    // block placed it already and counted it in what it reserves: left of a terminal of the left side, right of one of the
+    // right side (#680), or above or below one of the top or the bottom side (#568).
     for (&(body, wire), pill) in &graph.pills {
-        let Some(graph::End::Node { node, .. }) = graph.bodies.get(body).and_then(|of| of.wires.get(wire)).map(|wire| wire.to) else { continue };
-        if let Some(found) = sized.get_mut(node) {
+        let Some(graph::End::Node { node, terminal }) = graph.bodies.get(body).and_then(|of| of.wires.get(wire)).map(|wire| wire.to) else {
+            continue;
+        };
+        if let Some(found) = sized.get_mut(node)
+            && found.reaches.get(terminal).copied().flatten().is_none()
+        {
             found.left = found.left.max(pill_reach(pill));
         }
     }
@@ -421,6 +471,7 @@ fn shapes(
     let (plan, sources) = values::plan(graph, placement, &placed_of);
     drawing.trace = plan;
     let command_names = command_names(graph);
+    let twice = yields_named_twice(graph, &command_names);
     // The function's frame, then each node, a structure with its frame before what it holds.
     if let (Some(body), Some(frame)) = (graph.bodies.first(), placement.frames.first()) {
         drawing.loose = frame_shapes(
@@ -431,11 +482,19 @@ fn shapes(
             ("frame.stroke", "frame.band"),
         );
     }
+    // Where each node of a body is in `drawing.placed`, for the preview of a drag.
+    for (body, of) in graph.bodies.iter().enumerate() {
+        if let Some(routing) = drawing.routing.get_mut(body) {
+            for (standing, &node) in routing.nodes.iter_mut().zip(&of.nodes) {
+                standing.placed = placed_of.get(node).copied().flatten();
+            }
+        }
+    }
     // The wires of each body, drawn over its frame and under its nodes.
-    let mut wires: Vec<Vec<Group>> = (0..graph.bodies.len())
+    let mut wires: Vec<Vec<GroupOfWires>> = (0..graph.bodies.len())
         .map(|body| {
-            let mut groups = wire_groups(graph, body, placement, &sized, &sources, &command_names);
-            groups.iter_mut().for_each(|group| group.within = within(body));
+            let mut groups = wire_groups(graph, body, placement, &sized, &sources, &command_names, &twice);
+            groups.iter_mut().for_each(|(group, _)| group.within = within(body));
             groups
         })
         .collect();
@@ -457,7 +516,7 @@ fn shapes(
         })
     };
     if let Some(first) = wires.first_mut() {
-        drawing.groups.append(first);
+        append_wires(drawing, 0, std::mem::take(first));
     }
     drawing.groups.extend(edges(0, None, &mut drawing.hints));
     // The conversions on the wires into nodes, by the input they reach, for its tooltip (notation 4.2): once for all.
@@ -506,6 +565,10 @@ fn shapes(
             }
         }
         let (width, height) = (sized.width, sized.height + over);
+        let type_args = match &node.kind {
+            Kind::Call { types, .. } | Kind::Ui { types, .. } => Some(types),
+            _ => None,
+        };
         drawing.placed.push(Placed {
             key: node.stable.clone(),
             x: at.x,
@@ -540,8 +603,11 @@ fn shapes(
                 _ => String::new(),
             },
             values: match (&node.per_value, command_names.get(index).and_then(Option::as_deref)) {
-                // Not a block that the `terminals` section of its function draws: it keeps the size of its section.
-                (Some(per_value), Some(name)) if !node.standard && !name.is_empty() && !matches!(&node.kind, Kind::Call { block: Some(_), .. }) => {
+                // Not a block that the `terminals` section of a function draws, which can place its values anywhere; a
+                // primitive (`string.concat`, `errors.merge`) takes them from its first place down, one each (A.2).
+                (Some(per_value), Some(name))
+                    if !node.standard && !name.is_empty() && !matches!(&node.kind, Kind::Call { block: Some(_), primitive: None, .. }) =>
+                {
                     match per_value {
                         graph::PerValue::Array => name.to_owned(),
                         graph::PerValue::Param(param) => format!("{name}.{param}"),
@@ -551,6 +617,10 @@ fn shapes(
             },
             held: sized.held.iter().map(|(side, place)| (side.word().to_owned(), *place)).collect(),
             reach: sized.reach,
+            above: sized.above,
+            below: sized.below,
+            generics: type_args.map(|types| types.variables.iter().map(|&name| name.to_owned()).collect()).unwrap_or_default(),
+            types: type_args.map(|types| types.written.clone()).unwrap_or_default(),
         });
         let placed = Some(drawing.placed.len() - 1);
         let half = style::terminal() / 2;
@@ -598,12 +668,12 @@ fn shapes(
                 None => None,
             };
             let (x, y, width, height) = found.at;
-            let (shown, other, kind, caption) = (found.shown, found.other, found.kind, found.caption);
-            drawing.tabs.push(Tab { arm, structure: drawing.placed.len() - 1, x, y, width, height, shown, other, when, kind, caption });
+            let (shown, other, kind, caption, channel) = (found.shown, found.other, found.kind, found.caption, found.channel);
+            drawing.tabs.push(Tab { arm, structure: drawing.placed.len() - 1, x, y, width, height, shown, other, when, kind, caption, channel });
         }
         for &body in &node.bodies {
             if let Some(list) = wires.get_mut(body) {
-                drawing.groups.append(list);
+                append_wires(drawing, body, std::mem::take(list));
             }
             drawing.groups.extend(edges(body, placed, &mut drawing.hints));
         }
@@ -612,6 +682,27 @@ fn shapes(
         ports::Context { graph, placement, terminals: &terminals, placed_of: &placed_of, command_names: &command_names, within: &within, types };
     ports::build(&context, drawing);
     ports::owners(graph, &placed_of)
+}
+
+/// A group of the wires of a value, with its wires in their order, the style of each and whether it is an order.
+type GroupOfWires = (Group, Vec<(usize, WireStyle, bool)>);
+
+/// The groups of the wires of a body after the others, each wire of each group noted in the routing of the body, with how
+/// it is drawn, for the preview of a drag (architecture 12.4).
+fn append_wires(drawing: &mut Drawing, body: usize, groups: Vec<GroupOfWires>) {
+    if let Some(routing) = drawing.routing.get_mut(body) {
+        routing.drawn.resize(routing.ends.len(), None);
+    }
+    for (group, wires) in groups {
+        let index = drawing.groups.len();
+        drawing.groups.push(group);
+        let Some(routing) = drawing.routing.get_mut(body) else { continue };
+        for (wire, style, order) in wires {
+            if let Some(slot) = routing.drawn.get_mut(wire) {
+                *slot = Some(routing::WireDrawn { style, order, group: index });
+            }
+        }
+    }
 }
 
 /// The extent of the drawing: everything, and the margin around it; a node that the file places left of the frame or
@@ -657,6 +748,7 @@ fn extent_and_margin(placement: &place::Placement, drawing: &mut Drawing) {
             each: false,
             parallel: false,
             continue_on_error: false,
+            events: false,
             arm: String::new(),
         })
         .collect();
@@ -717,7 +809,7 @@ fn titles(graph: &Graph<'_>, view: &ViewState) -> place::Titles {
     if view.tabs {
         for (index, node) in graph.nodes.iter().enumerate() {
             if let Kind::Structure(structure) = &node.kind
-                && matches!(structure.kind, StructureKind::Match | StructureKind::Handle)
+                && matches!(structure.kind, StructureKind::Match | StructureKind::Handle | StructureKind::Events)
                 && !view.unfolded.contains(&node.stable)
             {
                 titles.tabs.insert(index);
@@ -745,7 +837,7 @@ fn titles(graph: &Graph<'_>, view: &ViewState) -> place::Titles {
     }
     for (index, node) in graph.nodes.iter().enumerate() {
         if let Kind::Structure(structure) = &node.kind
-            && matches!(structure.kind, StructureKind::Match | StructureKind::Handle)
+            && matches!(structure.kind, StructureKind::Match | StructureKind::Handle | StructureKind::Events)
         {
             let mut width = header_width(structure);
             // The tabs widen the frame no more than a selector needs: when they do not hold, it stands for them (notation
@@ -769,10 +861,11 @@ fn selector_least() -> i64 {
     2 * style::tab_height() + 2 * style::tab_gap() + cells + 2 * style::padding()
 }
 
-/// The tabs of a `match` or a `handle` in tabs (notation 5.2), in the row under its header, from `x` at `y`, in the width
-/// `room`: a tab per arm when they hold; else a selector, `‹ State.Init ▾ 1/5 ›`, its steps to the arm before and after,
-/// its title a list of the arms, each part shown with the arm it stands for.
-fn tab_row(captions: &[&str], (x, y): (i64, i64), room: i64, stroke: Token, fill: Token) -> Vec<TabShapes> {
+/// The tabs of a `match`, a `handle` or an `events` in tabs (notation 5.2), in the row under its header, from `x` at
+/// `y`, in the width `room`: a tab per arm when they hold; else a selector, `‹ State.Init ▾ 1/5 ›`, its steps to the arm
+/// before and after, its title a list of the arms, each part shown with the arm it stands for. The title of an arm that
+/// waits on a notifier is in the colour of channels, shown or not (5.3).
+fn tab_row(captions: &[(&str, bool)], (x, y): (i64, i64), room: i64, stroke: Token, fill: Token) -> Vec<TabShapes> {
     let height = style::tab_height();
     let middle = y + height / 2;
     const RADIUS: i64 = 300;
@@ -803,21 +896,22 @@ fn tab_row(captions: &[&str], (x, y): (i64, i64), room: i64, stroke: Token, fill
             Shape::Poly { points, closed: false, paint: Paint::stroke(stroke, outline) },
         ]
     };
-    let row: i64 = captions.iter().map(|caption| tab_width(caption) + style::tab_gap()).sum::<i64>() - style::tab_gap();
+    let row: i64 = captions.iter().map(|(caption, _)| tab_width(caption) + style::tab_gap()).sum::<i64>() - style::tab_gap();
+    let ink = |channel: bool, otherwise: Token| if channel { "wire.channel" } else { otherwise };
     let mut tabs = Vec::new();
     if row <= room {
         let mut tab_x = x;
-        for (rank, caption) in captions.iter().enumerate() {
+        for (rank, &(caption, channel)) in captions.iter().enumerate() {
             let text = Text::new(caption, crate::size::any_text(), crate::size::medium());
             let width = tab_width(caption);
             let mut shown = open(tab_x, width);
-            shown.push(text.shown_from(tab_x + style::padding(), middle, "node.title", shape::Detail::Title));
+            shown.push(text.shown_from(tab_x + style::padding(), middle, ink(channel, "node.title"), shape::Detail::Title));
             let other = vec![
                 rect(tab_x, width, Paint::stroke("frame.divider", style::outline())),
-                text.shown_from(tab_x + style::padding(), middle, "ink.muted", shape::Detail::Title),
+                text.shown_from(tab_x + style::padding(), middle, ink(channel, "ink.muted"), shape::Detail::Title),
             ];
             let caption = labcraft_types::cut_text(caption).into_owned();
-            tabs.push(TabShapes { at: (tab_x, y, width, height), shown, other, arm: rank, when: None, kind: TabKind::Tab, caption });
+            tabs.push(TabShapes { at: (tab_x, y, width, height), shown, other, arm: rank, when: None, kind: TabKind::Tab, caption, channel });
             tab_x += width + style::tab_gap();
         }
         return tabs;
@@ -828,7 +922,7 @@ fn tab_row(captions: &[&str], (x, y): (i64, i64), room: i64, stroke: Token, fill
     let name_width = (room - 2 * (step + style::tab_gap())).max(step);
     let next_x = name_x + name_width + style::tab_gap();
     let glyph = |text: &str, at: i64| Text::new(text, 1, crate::size::medium()).centred(at + step / 2, middle, "node.title");
-    for (rank, caption) in captions.iter().enumerate() {
+    for (rank, &(caption, channel)) in captions.iter().enumerate() {
         // `▾ 2/9` after the title, which is cut to what is left.
         let count_text = format!(" \u{25BE} {}/{count}", rank + 1);
         let tail = Text::new(&count_text, crate::size::any_text(), crate::size::medium());
@@ -837,7 +931,7 @@ fn tab_row(captions: &[&str], (x, y): (i64, i64), room: i64, stroke: Token, fill
         let title = Text::new(caption, cells, crate::size::medium());
         let shown = vec![
             rect(name_x, name_width, Paint::both("tab.fill", stroke, style::outline())),
-            title.shown_from(name_x + style::padding(), middle, "node.title", shape::Detail::Title),
+            title.shown_from(name_x + style::padding(), middle, ink(channel, "node.title"), shape::Detail::Title),
             tail.shown_from(name_x + style::padding() + title.width, middle, "ink.muted", shape::Detail::Title),
         ];
         let caption = labcraft_types::cut_text(caption).into_owned();
@@ -849,11 +943,13 @@ fn tab_row(captions: &[&str], (x, y): (i64, i64), room: i64, stroke: Token, fill
             when: Some(rank),
             kind: TabKind::Name,
             caption: caption.clone(),
+            channel,
         });
         // Its steps: to the arm before and after, round.
         for (target, at, text) in [((rank + count - 1) % count, x, "\u{2039}"), ((rank + 1) % count, next_x, "\u{203A}")] {
             let shapes = vec![rect(at, step, Paint::stroke("frame.divider", style::outline())), glyph(text, at)];
-            let caption = captions.get(target).map(|caption| labcraft_types::cut_text(caption).into_owned()).unwrap_or_default();
+            let (caption, channel) =
+                captions.get(target).map(|&(caption, channel)| (labcraft_types::cut_text(caption).into_owned(), channel)).unwrap_or_default();
             tabs.push(TabShapes {
                 at: (at, y, step, height),
                 shown: shapes.clone(),
@@ -862,6 +958,7 @@ fn tab_row(captions: &[&str], (x, y): (i64, i64), room: i64, stroke: Token, fill
                 when: Some(rank),
                 kind: TabKind::Step,
                 caption,
+                channel,
             });
         }
     }
@@ -877,7 +974,7 @@ fn tab_width(caption: &str) -> i64 {
 type ArmShapes = (String, Vec<Shape>);
 
 /// A tab or a part of a selector: where it is, its shapes shown and not, the rank of the arm it shows, the rank of the
-/// arm while which it shows, its kind and the title of its arm.
+/// arm while which it shows, its kind, the title of its arm and whether that arm waits on a notifier.
 struct TabShapes {
     at: (i64, i64, i64, i64),
     shown: Vec<Shape>,
@@ -886,6 +983,7 @@ struct TabShapes {
     when: Option<usize>,
     kind: TabKind,
     caption: String,
+    channel: bool,
 }
 
 /// A frame: its box, its title in its header, a badge. The frame of the function is a plain outline on the canvas (notation
@@ -926,7 +1024,7 @@ fn frame_shapes(frame: &place::FrameAt, title: &Text, badge: Option<&str>, famil
 }
 
 /// The box of a structure (notation 5): its fill, a band under its header, and its edge: a line of `frame.choice_edge`
-/// for a `match` or a `handle`, the snake of a loop ([`snake`]).
+/// for a `match`, a `handle` or an `events`, the snake of a loop ([`snake`]).
 fn structure_edge(frame: &place::FrameAt, family: Family, stroke: Token, band: Token) -> Vec<Shape> {
     let (x, y, width, height) = (frame.x, frame.y, frame.width, frame.height);
     let radius = style::frame_radius();
@@ -939,7 +1037,7 @@ fn structure_edge(frame: &place::FrameAt, family: Family, stroke: Token, band: T
         shapes.push(Shape::Rect { x, y, width, height: header, radius, paint: Paint::fill(band) });
         shapes.push(Shape::Rect { x, y: y + half, width, height: header - half, radius: 0, paint: Paint::fill(band) });
     }
-    if family == Family::Choice {
+    if matches!(family, Family::Choice | Family::Wait) {
         shapes.push(Shape::Rect { x, y, width, height, radius, paint: Paint::stroke(stroke, style::choice_edge()) });
     } else {
         shapes.extend(snake(frame, stroke));
@@ -991,12 +1089,15 @@ enum Family {
     Choice,
     /// `for parallel`: the snake, and two arrows, `⇉`, which tell it from a `for`.
     Parallel,
+    /// `events`: the edge of a choice, and an hourglass, `⧗`, the structure that waits (notation 5.3).
+    Wait,
 }
 
 impl Family {
     fn of(structure: &graph::Structure) -> Family {
         match structure.kind {
             StructureKind::Match | StructureKind::Handle => Family::Choice,
+            StructureKind::Events => Family::Wait,
             StructureKind::Loop | StructureKind::For => {
                 if structure.parallel {
                     Family::Parallel
@@ -1013,7 +1114,7 @@ impl Family {
 fn mark_room(family: Option<Family>) -> i64 {
     match family {
         None | Some(Family::Loop) => 0,
-        Some(Family::Choice | Family::Parallel) => style::frame_mark() + style::padding(),
+        Some(Family::Choice | Family::Parallel | Family::Wait) => style::frame_mark() + style::padding(),
     }
 }
 
@@ -1030,6 +1131,12 @@ fn family_mark(family: Family, cx: i64, cy: i64, stroke: Token) -> Vec<Shape> {
             .into_iter()
             .flat_map(|y| [line(vec![at(-500, y), at(400, y)]), line(vec![at(150, y - 250), at(400, y), at(150, y + 250)])])
             .collect(),
+        // Two triangles point to point, closed by their bases: the hourglass.
+        Family::Wait => vec![Shape::Poly {
+            points: vec![at(-350, -450), at(350, -450), at(-350, 450), at(350, 450)],
+            closed: true,
+            paint: Paint::stroke(stroke, 150),
+        }],
     }
 }
 
@@ -1200,13 +1307,12 @@ fn structure_shapes(
                     continue;
                 }
                 if let Some(constant) = &input.constant {
-                    let text = Text::new(constant, crate::size::compact_constant(), crate::size::medium());
-                    shapes.extend(size::pill(&text, at.x - place::constant_reach(constant), at.y + y));
+                    shapes.extend(place::constant_pill(constant, at.x, at.y + y));
                 }
             }
             (shapes, Vec::new(), Vec::new())
         }
-        StructureKind::Match | StructureKind::Handle => {
+        StructureKind::Match | StructureKind::Handle | StructureKind::Events => {
             // Its arms have no box: they are at the level of its frame (notation 5.2).
             let depth = node.bodies.first().and_then(|index| placement.frames.get(*index)).map_or(1, |frame| frame.depth);
             // Below its lowest arm, which is the last unfolded.
@@ -1228,10 +1334,18 @@ fn structure_shapes(
                 ..place::FrameAt::default()
             };
             let mut shapes = frame_shapes(&outer, &title, structure.badge, Some(Family::of(structure)), (stroke, band));
-            // The selector, then the notches of the outer values that the arms read.
+            // The selector, or the terminals of an `events` (a duration given as a constant on its pill, notation 5.3), then
+            // the notches of the outer values that the arms read.
             for (index, (input, &(x, y))) in node.inputs.iter().zip(inputs).enumerate() {
-                let edge = if index == 0 { graph::Edge::Input } else { graph::Edge::Notch };
+                let on_header = index < structure.header_inputs();
+                let edge = if on_header { graph::Edge::Input } else { graph::Edge::Notch };
                 shapes.extend(edge_terminal(&graph::FrameTerminal::new(input.clone(), edge), at.x + x, at.y + y));
+                if on_header
+                    && structure.kind == StructureKind::Events
+                    && let Some(constant) = &input.constant
+                {
+                    shapes.extend(place::constant_pill(constant, at.x + x, at.y + y));
+                }
             }
             for (output, &(x, y)) in node.outputs.iter().zip(outputs) {
                 shapes.extend(size::terminal(output.family, at.x + x, at.y + y, 100, output.ignored));
@@ -1246,7 +1360,8 @@ fn structure_shapes(
                 paint: Paint::stroke("frame.divider", style::outline()),
             };
             let tabs = if in_tabs {
-                let captions: Vec<&str> = node.bodies.iter().filter_map(|&index| graph.bodies.get(index)).map(|body| body.caption.as_str()).collect();
+                let captions: Vec<(&str, bool)> =
+                    node.bodies.iter().filter_map(|&index| graph.bodies.get(index)).map(|body| (body.caption.as_str(), body.channel)).collect();
                 // At the bottom of their row: a gap under the band, of `tabs.row` less `tabs.height`, none when a tab is
                 // higher than its row (each value is set alone, notation 10).
                 let gap = (style::tab_row() - style::tab_height()).max(0);
@@ -1272,7 +1387,7 @@ fn structure_shapes(
                     arm_shapes.push(caption.shown_from(
                         frame.x + style::label_start(),
                         frame.y + frame.header / 2,
-                        "ink.muted",
+                        if body.channel { "wire.channel" } else { "ink.muted" },
                         shape::Detail::Title,
                     ));
                 }
@@ -1293,7 +1408,7 @@ pub fn extent(shape: &Shape) -> (i64, i64, i64, i64) {
             points.iter().fold((i64::MAX, i64::MAX, i64::MIN, i64::MIN), |(a, b, c, d), &(x, y)| (a.min(x), b.min(y), c.max(x), d.max(y)))
         }
         Shape::Text { x, y, size, width, .. } => (*x, y - size::line_height(*size), x + width, *y),
-        Shape::Icon { x, y, side, .. } => (*x, *y, x + side, y + side),
+        Shape::Icon { x, y, width, height, .. } => (*x, *y, x + width, y + height),
         Shape::Outline { x, y, extent: (left, top, right, bottom), .. } => (x + left, y + top, x + right, y + bottom),
         Shape::Wire { points, style } => {
             let half = style.width.max(600) / 2;
@@ -1319,7 +1434,7 @@ pub fn moved(shape: Shape, dx: i64, dy: i64) -> Shape {
             detail,
             ground: ground.map(|ground| Ground { x: ground.x + dx, y: ground.y + dy, ..ground }),
         },
-        Shape::Icon { x, y, side, icon } => Shape::Icon { x: x + dx, y: y + dy, side, icon },
+        Shape::Icon { x, y, width, height, icon } => Shape::Icon { x: x + dx, y: y + dy, width, height, icon },
         Shape::Outline { x, y, outline, extent, paint } => Shape::Outline { x: x + dx, y: y + dy, outline, extent, paint },
         Shape::Wire { points, style } => Shape::Wire { points: points.into_iter().map(|(x, y)| (x + dx, y + dy)).collect(), style },
     }
@@ -1420,20 +1535,24 @@ fn frame_hints(graph: &Graph<'_>, body: usize, frame: &place::FrameAt, placed: O
 /// Whether a body is an arm of a `match` or a `handle`, which has no box and no notch of its own (notation 5.2).
 fn is_arm(graph: &Graph<'_>, of: &graph::BodyOf) -> bool {
     of.owner.and_then(|owner| graph.nodes.get(owner)).is_some_and(
-        |owner| matches!(&owner.kind, Kind::Structure(structure) if matches!(structure.kind, StructureKind::Match | StructureKind::Handle)),
+        |owner| matches!(&owner.kind, Kind::Structure(structure) if matches!(structure.kind, StructureKind::Match | StructureKind::Handle | StructureKind::Events)),
     )
 }
 
-/// The branches of a wire as drawn: one that leaves a terminal of the frame, or reaches one, goes on to its centre,
-/// under its name (`frame_terminals`); the route stops at the name, so that the name never moves a channel.
-fn to_frame_terminals(of: &graph::BodyOf, frame: Option<&place::FrameAt>, routed: &route::Routed) -> Vec<Vec<(i64, i64)>> {
-    let Some(frame) = frame else { return routed.branches.clone() };
-    let from_left = routed.wires.first().and_then(|&wire| of.wires.get(wire)).is_some_and(|wire| matches!(wire.from, graph::End::Left(_)));
-    routed
-        .wires
+/// The branches of a net as drawn: one that leaves a terminal of the frame, `from_left`, or reaches one, `to_right` by
+/// branch, goes on to its centre, under its name (`frame_terminals`), on the edge of the frame, from `frame.0` to `frame.1`
+/// across; the route stops at the name, so that the name never moves a channel.
+pub(crate) fn to_frame_terminals(
+    frame: Option<(i64, i64)>,
+    from_left: bool,
+    to_right: &[bool],
+    branches: &[Vec<(i64, i64)>],
+) -> Vec<Vec<(i64, i64)>> {
+    let Some((left, right)) = frame else { return branches.to_vec() };
+    branches
         .iter()
-        .zip(&routed.branches)
-        .map(|(&wire, branch)| {
+        .enumerate()
+        .map(|(at, branch)| {
             // The end of the route moves to the terminal when its segment is level, which it is when it leaves or reaches a
             // side; otherwise a segment is added. Nothing else is simplified: the waypoints of a `via` stay (spec 11).
             let mut points = branch.clone();
@@ -1442,12 +1561,12 @@ fn to_frame_terminals(of: &graph::BodyOf, frame: Option<&place::FrameAt>, routed
                 if level(points.first(), points.get(1))
                     && let Some(first) = points.first_mut()
                 {
-                    *first = (frame.x, y);
+                    *first = (left, y);
                 } else {
-                    points.insert(0, (frame.x, y));
+                    points.insert(0, (left, y));
                 }
             }
-            if of.wires.get(wire).is_some_and(|wire| matches!(wire.to, graph::End::Right(_)))
+            if to_right.get(at).copied().unwrap_or(false)
                 && let Some(&(_, y)) = points.last()
             {
                 let last = points.len().saturating_sub(1);
@@ -1455,14 +1574,29 @@ fn to_frame_terminals(of: &graph::BodyOf, frame: Option<&place::FrameAt>, routed
                     && level(points.get(last - 1), points.get(last))
                     && let Some(end) = points.last_mut()
                 {
-                    *end = (frame.x + frame.width, y);
+                    *end = (right, y);
                 } else {
-                    points.push((frame.x + frame.width, y));
+                    points.push((right, y));
                 }
             }
             points
         })
         .collect()
+}
+
+/// The wires of a net as drawn, its branches as [`to_frame_terminals`] gives them and the style of each: the trunk once,
+/// each branch from where it leaves those before it; then its junctions, in the colour of the first.
+pub(crate) fn net_shapes(branches: &[Vec<(i64, i64)>], styles: &[WireStyle], junctions: &[(i64, i64)]) -> Vec<Shape> {
+    let mut shapes: Vec<Shape> = styles
+        .iter()
+        .zip(route::parts(branches))
+        .filter(|(_, points)| points.len() > 1)
+        .map(|(&style, points)| Shape::Wire { points, style })
+        .collect();
+    if let Some(first) = styles.first() {
+        shapes.extend(junctions.iter().map(|&(x, y)| Shape::Circle { x, y, radius: 300, paint: Paint::fill(first.token) }));
+    }
+    shapes
 }
 
 /// The fill of a frame at a depth of nesting (notation 8): the function has none, it is on the canvas.
@@ -1477,7 +1611,8 @@ pub(crate) fn frame_fill(depth: u32) -> Token {
 }
 
 /// The wires of a body, one group per value: its branches, each from the source to one reader, the trunk drawn by each,
-/// and its junction points (notation 2.2, 4).
+/// and its junction points (notation 2.2, 4); with each group, its wires in their order, the style of each and whether
+/// it is an order.
 fn wire_groups(
     graph: &Graph<'_>,
     body: usize,
@@ -1485,7 +1620,8 @@ fn wire_groups(
     sized: &[size::Sized],
     sources: &values::Sources,
     names: &[Option<String>],
-) -> Vec<Group> {
+    twice: &HashSet<String>,
+) -> Vec<GroupOfWires> {
     let (Some(of), Some(routes)) = (graph.bodies.get(body), placement.routes.get(body)) else { return Vec::new() };
     let core = frame_fill(placement.frames.get(body).map_or(0, |frame| frame.depth));
     // What a name must not cover: the nodes of the body, its wires, the pills.
@@ -1493,6 +1629,8 @@ fn wire_groups(
     for &node in &of.nodes {
         let (Some(Some(at)), Some(found)) = (placement.nodes.get(node), sized.get(node)) else { continue };
         obstacles.rect(at.x - found.left, at.y - found.above, at.x + found.width + found.right, at.y + found.height + found.below);
+        // And the block itself: the lanes of its bottom side run inside what the node reserves, under it (#254).
+        obstacles.rect(at.x, at.y, at.x + found.width, at.y + found.height);
         // The terminals of the frames of a structure reach past its edges.
         for &inner in graph.nodes.get(node).map_or(&[][..], |found| &found.bodies[..]) {
             if let (Some(inner_of), Some(frame)) = (graph.bodies.get(inner), placement.frames.get(inner)) {
@@ -1545,10 +1683,14 @@ fn wire_groups(
                 Some(graph::End::Node { node, terminal }) => sized.get(node).map(|found| (found, terminal)),
                 _ => None,
             };
+            // Left of a terminal of the left side, on the wire, or right of one of the right side, on its last horizontal
+            // (#680); on a terminal of the top or the bottom side, above or below the block, about the last vertical of the
+            // wire, where a constant would be (#568).
             let kept = reader.and_then(|(found, terminal)| found.reaches.get(terminal)).copied().flatten();
-            let start = x - kept.unwrap_or_else(|| pill_reach(pill));
-            obstacles.rect(start, y - style::pill_height() / 2, start + size::pill_width(&text), y + style::pill_height() / 2);
-            pills.entry(wire).or_default().extend(size::wire_pill(&text, start, y, pill.conversion.is_some()));
+            let (reach, down) = kept.unwrap_or_else(|| (pill_reach(pill), 0));
+            let (start, middle) = (x - reach, y + down);
+            obstacles.rect(start, middle - style::pill_height() / 2, start + size::pill_width(&text), middle + style::pill_height() / 2);
+            pills.entry(wire).or_default().extend(size::wire_pill(&text, start, middle, pill.conversion.is_some()));
         }
     }
     routes
@@ -1570,19 +1712,14 @@ fn wire_groups(
             };
             let first = of.wires.get(*routed.wires.first()?)?;
             let style = size::wire_style(first.family, core);
-            let branches = to_frame_terminals(of, placement.frames.get(body), routed);
-            // The trunk once: each branch from where it leaves those before it.
-            let mut shapes: Vec<Shape> = routed
-                .wires
-                .iter()
-                .zip(route::parts(&branches))
-                .filter(|(_, points)| points.len() > 1)
-                .map(|(&wire, points)| {
-                    let style = of.wires.get(wire).map_or(style, |wire| size::wire_style(wire.family, core));
-                    Shape::Wire { points, style }
-                })
-                .collect();
-            shapes.extend(routed.junctions.iter().map(|&(x, y)| Shape::Circle { x, y, radius: 300, paint: Paint::fill(style.token) }));
+            let styles: Vec<WireStyle> =
+                routed.wires.iter().map(|&wire| of.wires.get(wire).map_or(style, |wire| size::wire_style(wire.family, core))).collect();
+            let frame = placement.frames.get(body).map(|frame| (frame.x, frame.x + frame.width));
+            let from_left = matches!(first.from, graph::End::Left(_));
+            let to_right: Vec<bool> =
+                routed.wires.iter().map(|&wire| of.wires.get(wire).is_some_and(|wire| matches!(wire.to, graph::End::Right(_)))).collect();
+            let branches = to_frame_terminals(frame, from_left, &to_right, &routed.branches);
+            let mut shapes = net_shapes(&branches, &styles, &routed.junctions);
             for wire in &routed.wires {
                 shapes.extend(pills.remove(wire).unwrap_or_default());
             }
@@ -1617,7 +1754,15 @@ fn wire_groups(
                 .collect();
             to.dedup();
             let wires_of = || routed.wires.iter().filter_map(|&wire| of.wires.get(wire));
-            let mut named: Vec<String> = wires_of().filter_map(|wire| command_wire(graph, of, body, wire, names)).collect();
+            let mut named: Vec<WireName> = wires_of()
+                .filter_map(|wire| {
+                    let name = command_wire(graph, of, body, wire, names)?;
+                    Some(match is_yield(of, wire) && twice.contains(&name) {
+                        true => WireName::in_arm(name, of.traced.clone()),
+                        false => WireName::new(name),
+                    })
+                })
+                .collect();
             named.dedup();
             let stable = |end: &graph::End| match *end {
                 graph::End::Node { node, .. } | graph::End::Order(node) => graph.nodes.get(node).map(|found| found.stable.clone()),
@@ -1639,7 +1784,8 @@ fn wire_groups(
             let starts =
                 !matches!(first.from, graph::End::Left(index) if of.left.get(index).is_some_and(|terminal| terminal.edge == graph::Edge::Notch));
             let source = (first.family != graph::Family::ORDER).then(|| sources.get(&(body, first.from)).copied()).flatten();
-            Some(Group {
+            let drawn = routed.wires.iter().zip(&styles).map(|(&wire, &style)| (wire, style, is_order(wire))).collect();
+            let group = Group {
                 node: String::new(),
                 title: String::new(),
                 shapes,
@@ -1665,17 +1811,26 @@ fn wire_groups(
                     to_nodes,
                     entries: routed.wires.iter().map(|&wire| of.wires.get(wire).and_then(|wire| entry_wire(graph, of, body, wire, names))).collect(),
                     vias: routed.wires.iter().map(|&wire| graph.vias.contains_key(&(body, wire))).collect(),
+                    arm_sources: routed
+                        .wires
+                        .iter()
+                        .map(|&wire| {
+                            of.wires.get(wire).filter(|wire| to_a_source(graph, wire)).and_then(|wire| command_wire(graph, of, body, wire, names))
+                        })
+                        .collect(),
                 }),
                 placed: None,
                 within: None,
                 terminals: None,
-            })
+            };
+            Some((group, drawn))
         })
         .collect()
 }
 
 /// `LC7005` for each node placed by the file that overlaps one before it, from the left then from the top (notation
-/// 2.1), at its entry of the `layout` section, naming that one: the drawing keeps both where the file puts them.
+/// 2.1), at its entry of the `layout` section, naming that one: the drawing keeps both where the file puts them. Then
+/// `LC7006` for each node that it does not place and that one it places still covers, at the entry of that one.
 fn overlapping(graph: &Graph<'_>, sized: &[size::Sized], placement: &place::Placement) -> Vec<Diagnostic> {
     place::overlaps(graph, sized, placement)
         .into_iter()
@@ -1690,6 +1845,17 @@ fn overlapping(graph: &Graph<'_>, sized: &[size::Sized], placement: &place::Plac
             diagnostic.function = Some(graph.function.clone());
             Some(diagnostic)
         })
+        .chain(place::held_under(graph, sized, placement).into_iter().filter_map(|(over, under)| {
+            let (Some(a), Some(b)) = (graph.nodes.get(over), graph.nodes.get(under)) else { return None };
+            let message =
+                format!("node `{}` covers node `{}`: the `layout` section places it, and `{}` cannot move out of its way", a.key, b.key, b.key);
+            let mut diagnostic = Diagnostic::new(Code::Lc7006, message, String::new());
+            if let Some(span) = a.placed_by {
+                diagnostic = diagnostic.with_span(span);
+            }
+            diagnostic.function = Some(graph.function.clone());
+            Some(diagnostic)
+        }))
         .collect()
 }
 
@@ -1858,14 +2024,56 @@ fn command_wire(graph: &Graph<'_>, of: &graph::BodyOf, body: usize, wire: &graph
     Some(format!("{value} -> {end}"))
 }
 
+/// Whether a wire goes to the `yield` of its arm.
+fn is_yield(of: &graph::BodyOf, wire: &graph::Wire) -> bool {
+    of.arm.is_some() && matches!(wire.to, graph::End::Right(index) if of.right.get(index).is_some_and(|terminal| terminal.edge == graph::Edge::Yield))
+}
+
+/// The names of the `yield` wires that the name alone does not tell apart: the same value to the same output of a
+/// structure from two arms, or the value that the selector reads too (`x -> m`), which `view.select` tells apart by the
+/// arm (commands.md 9.2).
+fn yields_named_twice(graph: &Graph<'_>, names: &[Option<String>]) -> HashSet<String> {
+    // By name, the arms whose `yield` it names, and whether it names a wire that is no `yield`.
+    let mut named: HashMap<String, (HashSet<usize>, bool)> = HashMap::new();
+    for (body, of) in graph.bodies.iter().enumerate() {
+        for wire in &of.wires {
+            let Some(name) = command_wire(graph, of, body, wire, names) else { continue };
+            if is_yield(of, wire) {
+                named.entry(name).or_default().0.insert(body);
+            } else {
+                // The selector of a `match` or a `handle`, `x -> m.0`, is also `x -> m`, its input without a name.
+                if let Some(alone) = name.strip_suffix(".0") {
+                    named.entry(alone.to_owned()).or_default().1 = true;
+                }
+                named.entry(name).or_default().1 = true;
+            }
+        }
+    }
+    named.into_iter().filter(|(_, (arms, other))| !arms.is_empty() && (arms.len() > 1 || *other)).map(|(name, _)| name).collect()
+}
+
+/// Whether a wire goes to the notifier of an arm of an `events`, which a command names `h.source.quit` and an entry of
+/// `layout` `h.quit` (spec 11).
+fn to_a_source(graph: &Graph<'_>, wire: &graph::Wire) -> bool {
+    match wire.to {
+        graph::End::Node { node, terminal } => {
+            graph.nodes.get(node).is_some_and(|found| matches!(&found.kind, Kind::Structure(structure) if structure.is_source(terminal)))
+        }
+        _ => false,
+    }
+}
+
 /// A wire as `wire.route` and a `wire` entry of `layout` name it (spec 11): as an editing command does, and also the
 /// wires that no editing command names yet: into a structure, by its carry, its clause or the outer value that crosses
 /// its edge (`k -> total.k`), or by the selector (`c -> m`); from inside, to `next x` (`grown -> total.acc`), or to
-/// `until`, `collect` or `yield` (`stop -> n`).
+/// `until`, `collect` or `yield` (`stop -> n`); the notifier of an arm by its name (`quit -> h.quit`).
 fn entry_wire(graph: &Graph<'_>, of: &graph::BodyOf, body: usize, wire: &graph::Wire, names: &[Option<String>]) -> Option<String> {
     // To a part of a structure, the entry names the structure (`stop -> n`), which `layout` reads (spec 11, 14.6).
     let to_a_part = matches!(wire.to, graph::End::Right(_)) && body != 0;
-    if !to_a_part && let Some(found) = command_wire(graph, of, body, wire, names) {
+    if !to_a_part
+        && !to_a_source(graph, wire)
+        && let Some(found) = command_wire(graph, of, body, wire, names)
+    {
         return Some(found);
     }
     let value = wire.name.split('.').next().filter(|value| !value.is_empty() && *value != "_" && !value.starts_with('@'))?;

@@ -1,0 +1,35 @@
+{
+  "how": "Scenario 4, point 4 (acceptance-0.7.0.md). `wait` holds one `events` in its body, outside any loop (spec 6.5, Where), with one arm on `go`, a control of its panel, and no `timeout` arm: without it, the structure waits until an event comes (spec 6.5, Sources). `go` is a `button` with no `mode:`, so `latched` (spec 10), and `true` is a press (cli.md 6.4). Nothing comes before 2 s: the task waits with no sleeper, but a setting of the run is still to come, so it is no deadlock (spec 8.3, `LC8010` needs no setting to come). At 2000 ms on the simulated clock the setting applies before any node (cli.md 6.2, at one time; 6.4), and a press of a `latched` button is one event, `true` (spec 6.5, What is an event); the waiting structure wakes at that time (spec 6.5, In deterministic mode), runs the arm `go`, which binds nothing, and yields `true`, so `pressed` is `true` and the run ends `ok` at 2000 ms (spec 8.2). Nothing opens a resource (spec 8.1). The setting is listed with its time, by `set`, applied (commands.md 7, `panel`). The check finds nothing: no `ui.get` reads `go`, so no `LC4105` (cli.md 5).",
+  "status": "ok",
+  "outputs": [
+    {
+      "name": "pressed",
+      "type": "bool",
+      "value": true
+    }
+  ],
+  "clock": {
+    "simulated_ms": 2000.0
+  },
+  "resources": {
+    "opened": 0,
+    "open": [],
+    "leaked": []
+  },
+  "panel": [
+    {
+      "element": "go",
+      "value": true,
+      "at_ms": 2000.0,
+      "by": "set",
+      "applied": true
+    }
+  ],
+  "check": {
+    "summary": {
+      "errors": 0,
+      "warnings": 0
+    },
+    "diagnostics": []
+  }
+}

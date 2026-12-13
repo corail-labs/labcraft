@@ -251,6 +251,12 @@ fn next_collect_and_until_come_after_the_ordinary_lines() {
         &["x = loop carry z = 0 {", "    until s", "    s = g(c)", "    c = 1", "}"],
         &["x = loop carry z = 0 {", "    c = 1", "    s = g(c)", "    until s", "}"],
     );
+    // The `until` of a `for` (0.7.0, spec 6.2) takes the same place, after `next`, `collect` and `last` (spec 5.2).
+    assert_body(
+        &["t, k = for x in r, carry a = 0 {", "    until f", "    collect x", "    next a = s", "    f = g(s)", "    s = h(a, x)", "}"],
+        &["t, k = for x in r, carry a = 0 {", "    s = h(a, x)", "    f = g(s)", "    next a = s", "    collect x", "    until f", "}"],
+    );
+    assert_body_stays(&["_ = for parallel x in r {", "    until x", "}"]);
 }
 
 #[test]
@@ -755,6 +761,17 @@ fn a_coordinate_in_the_range_is_written_in_plain_decimal() {
     assert_stays(&with_nodes("icon 32 {\n    rect (1_0, 2) (3, -0) radius 01\n}\n"));
 }
 
+/// A grid that is not square is written width then height; a square one with one number (spec 5.2, 11.1, #580). Each
+/// side keeps its spelling: `check` judges it (`LC5008`).
+#[test]
+fn a_square_grid_of_an_icon_is_written_with_one_number() {
+    assert_stays(&with_nodes("icon 48 32 {\n    line (50, 1) (50, 2)\n}\n"));
+    assert_stays(&with_nodes("icon 32 48 {}\n"));
+    assert_canonical(&with_nodes("icon 32 32 {}\n"), &with_nodes("icon 32 {}\n"));
+    assert_canonical(&with_nodes("icon 48   32 {\n}\n"), &with_nodes("icon 48 32 {}\n"));
+    assert_stays(&with_nodes("icon 32 032 {}\n"));
+}
+
 #[test]
 fn a_layout_entry_that_names_no_node_is_removed() {
     let entry = |text: &str| with_nodes(&format!("layout {{\n    {text}\n}}\n"));
@@ -1254,6 +1271,28 @@ fn input_and_output_go_where_the_name_alone_means_the_same_terminal() {
     assert_stays(&block("    top 4 output err\n"));
     // Both terminals of the pair, each on its own line: the input first, then the output, in signature order.
     assert_canonical(&block("    right 3 output err\n    left 3 input err\n"), &block("    left 3 err\n    right 3 err\n"));
+    // On the bottom, as on the right, the name alone means the output (spec 11.2, #254).
+    assert_canonical(&block("    bottom 3 output err\n"), &block("    bottom 3 err\n"));
+    assert_canonical(&block("    bottom 2 output y\n"), &block("    bottom 2 y\n"));
+    assert_stays(&block("    bottom 3 input err\n"));
+    assert_stays(&block("    bottom middle a\n"));
+}
+
+/// Spec 11.2 and 14.6 (#254): the bottom side has no size of its own, so `bottom N` alone does not read; a line on the
+/// bottom side takes its place among the lines of the terminals, in signature order, whatever its side.
+#[test]
+fn a_bottom_line_places_a_terminal_and_never_sizes_a_side() {
+    assert_stays(&block("    top 5\n    left 2\n    bottom middle a\n    bottom last err\n"));
+    assert_canonical(&block("    bottom 1 b\n    left 2\n    bottom 02 a\n"), &block("    left 2\n    bottom 2 a\n    bottom 1 b\n"));
+    let mut names = Interner::new();
+    let result = format(block("    bottom 5\n").as_bytes(), &mut names, &Limits::default());
+    assert!(result.text.is_none());
+    assert_eq!(result.report.diagnostics().first().map(|diagnostic| diagnostic.code()), Some(Code::Lc1001));
+}
+
+#[test]
+fn bottom_stays_a_name_outside_the_section() {
+    assert_stays("labcraft 1\n\nfn f(bottom: f64) -> (y: f64) {\n    y = bottom\n}\n");
 }
 
 #[test]
@@ -1289,12 +1328,12 @@ fn an_outline_stays() {
 }
 
 #[test]
-fn the_items_of_an_outline_go_body_then_top_left_right_pieces_one_line_each() {
+fn the_items_of_an_outline_go_body_then_top_left_right_bottom_pieces_one_line_each() {
     let messy = outline(
-        "right terminal {path (0,-2)(8,-2)\n(8,2)(0,2)}\nleft terminal { path (0, 0) (-4, 2) (0, 4) }\ntop terminal { path (0, -4) (4, 0) (0, 4) }\npath (0,0)(w,0)(w,h)(0,h)\n",
+        "bottom terminal { path (0, -3) (4, 0) (0, 3) }\nright terminal {path (0,-2)(8,-2)\n(8,2)(0,2)}\nleft terminal { path (0, 0) (-4, 2) (0, 4) }\ntop terminal { path (0, -4) (4, 0) (0, 4) }\npath (0,0)(w,0)(w,h)(0,h)\n",
     );
     let canonical = outline(
-        "    path (0, 0) (w, 0) (w, h) (0, h)\n    top terminal { path (0, -4) (4, 0) (0, 4) }\n    left terminal { path (0, 0) (-4, 2) (0, 4) }\n    right terminal { path (0, -2) (8, -2) (8, 2) (0, 2) }\n",
+        "    path (0, 0) (w, 0) (w, h) (0, h)\n    top terminal { path (0, -4) (4, 0) (0, 4) }\n    left terminal { path (0, 0) (-4, 2) (0, 4) }\n    right terminal { path (0, -2) (8, -2) (8, 2) (0, 2) }\n    bottom terminal { path (0, -3) (4, 0) (0, 3) }\n",
     );
     assert_canonical(&messy, &canonical);
 }
@@ -1325,7 +1364,6 @@ fn an_outline_that_does_not_read_is_a_syntax_error() {
         "    path (w / 2, 0) (w, 0) (w, h)\n",
         "    path (w - a, 0) (w, 0) (w, h)\n",
         "    right { path (0, 0) (4, 0) (0, 4) }\n",
-        "    bottom terminal { path (0, 0) (4, 0) (0, 4) }\n",
     ] {
         let mut names = Interner::new();
         let result = format(outline(items).as_bytes(), &mut names, &Limits::default());

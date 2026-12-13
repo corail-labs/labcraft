@@ -39,7 +39,7 @@ commands:
   layers    a crate depends only on lower layers
   licences  no GPL, LGPL or AGPL dependency (D-23)
   libs      no crate of crates/ depends on libs/ or on a native crate of examples/, and none embeds their files but
-            crates/check/src/core_blocks.rs those of libs/core
+            crates/check/src/primitive_blocks.rs those of libs/core, libs/string, libs/errors, libs/queue and libs/notifier
   codes     the enumeration Code equals the tables of docs/cli.md, section 5, labcraft_visa::CODES those of simulation.md, 7, labcraft_net::CODES that of libs/net, and labcraft_serial::CODES that of libs/serial
   commands  the registry of engine equals the tables of docs/commands.md, section 6: ids, parameters, which are required, their defaults
   assets    every asset has its line in ATTRIBUTION.md, and every file that it names exists
@@ -347,6 +347,8 @@ fn frames() -> Result<(), String> {
         .arg("--")
         .arg(&folder)
         .env("LABCRAFT_FRAMES", "1")
+        // A measure, not a use: it asks GitHub for nothing (ide.md 2).
+        .env("LABCRAFT_NO_UPDATE_CHECK", "1")
         .status()
         .map_err(|error| format!("{}: {error}", viewer.display()))?;
     if status.success() { Ok(()) } else { Err(format!("{}: {status}", viewer.display())) }

@@ -2,16 +2,16 @@
 //! its arguments, its place (spec 11.5) and the variants of a `dropdown`. The crate `panel` draws them; a session puts them
 //! in [`crate::Drawing::panel`] for a window that shows the view.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use labcraft_check::{Checked, CheckedFile, read_escapes};
-use labcraft_graph::{Arg, LayoutKind, Operand, PanelDirection, Point};
+use labcraft_graph::{Arg, LayoutKind, Operand, PanelDirection, PanelItem, Point};
 use labcraft_types::panel::{self, Entry, Kind, Rect, Role, Size, Widget};
 use labcraft_types::{Interner, MAX_TEXT, Name, Ty, TyId};
 use serde_json::Value;
 
-use crate::graph::{coordinate, definition};
+use crate::graph::{coordinate, definition, function_of};
 
 /// An element of the panel, as a host gives it to the crate `panel`.
 #[derive(Clone, Debug, PartialEq)]
@@ -26,14 +26,29 @@ pub struct Element {
     pub arguments: Vec<(String, String)>,
     /// Where it is on the panel and at what size: its entry of `layout`, or its automatic place (`types::panel::places`).
     pub place: Rect,
+    /// Fixed: it has an `element` entry with an `at` in `layout` (spec 11.5), so the place is the one written; free
+    /// otherwise, and its place is the automatic one.
+    pub fixed: bool,
     /// Its value, in the JSON of commands.md 5: of the run when there is one, otherwise its starting value (ide.md 3); none
     /// when the host has none to give, as [`own_panel`] has none. For a `chart`, its history: an array of the values set,
     /// oldest first.
+    #[cfg_attr(feature = "serde", serde(with = "crate::shape::serial::json_text"))]
     pub value: Option<Value>,
+    /// The text of its value as the runtime writes it with its `format:` (spec 10, 5.4): the text a `numeric` shows, and
+    /// whose last digit its arrows step; none without a `format:`, or one that cannot write the value.
+    pub text: Option<String>,
+    /// The unit a `numeric` shows its value in, which a number typed alone takes (ide.md 3): the one its `format:` names, else
+    /// that of its type, a `duration` in seconds; none for a type without a unit and for another kind. Known
+    /// with or without a value.
+    pub unit: Option<String>,
     /// The variants of the enumeration of a `dropdown`, in the order of its type, each as commands.md 5 writes it
     /// (`"Mode.Fast"`); empty for another kind. Shared by the dropdowns of one type: a panel of many on an enumeration of
     /// many variants holds them once.
     pub variants: Arc<[String]>,
+    /// The kinds of the table of spec 10 that show its type, in the order of the table, whatever their direction
+    /// (`Kind::shows_type`): every kind when its type is not known (`LC5010`) or when only its kind gives it (spec 10,
+    /// rule 2), so the inspector offers the kinds that `panel.set_kind` takes. Shared by the elements of one type. Only [`own_panel`] fills it: another host leaves it empty.
+    pub kinds: Arc<[String]>,
 }
 
 // A JSON value holds no NaN, so it equals itself.
@@ -87,29 +102,92 @@ pub fn own_panel(checked: &Checked, file: usize, names: &Interner) -> Vec<Elemen
         })
         .collect();
     let mut shared: HashMap<TyId, Arc<[String]>> = HashMap::new();
+    let mut shown: HashMap<TyId, Arc<[String]>> = HashMap::new();
+    let signature: HashSet<Name> = function_of(file)
+        .map(|function| {
+            function.signature.params.iter().map(|param| param.name).chain(function.signature.outputs.iter().map(|output| output.name)).collect()
+        })
+        .unwrap_or_default();
     section
         .items
         .iter()
-        .zip(panel::places(&entries))
-        .map(|(item, place)| {
+        .zip(panel::places(&entries).into_iter().zip(&entries))
+        .map(|(item, (place, entry))| {
             let kind = names.resolve(item.kind).to_owned();
+            let ty = file.resolved.ty(item.id);
+            let unit = shown_unit(checked, file, item, ty, names);
             let variants = if kind == "dropdown" {
-                let ty = file.resolved.ty(item.id);
                 shared.entry(ty).or_insert_with(|| variants(checked, file, ty, names).into()).clone()
             } else {
                 Arc::from([])
             };
+            // An element whose type only its kind gives (spec 10, rule 2) takes another kind as well: every kind is offered,
+            // as for a type not known, and `panel.set_kind` judges what its wires allow (decision of the owner, 2026-12-05).
+            let from_kind = !signature.contains(&item.name) && panel::kind(&kind).is_some_and(|kind| kind.one_type().is_some());
+            let ty = if from_kind { TyId::ERROR } else { ty };
+            let kinds = shown.entry(ty).or_insert_with(|| kinds_showing(checked, ty).into()).clone();
             Element {
                 name: names.resolve(item.name).to_owned(),
                 kind,
                 control: item.direction == PanelDirection::Control,
                 arguments: item.args.iter().flatten().filter_map(|arg| argument(arg, names)).collect(),
                 place,
+                fixed: entry.at.is_some(),
                 value: None,
+                text: None,
+                unit,
                 variants,
+                kinds,
             }
         })
         .collect()
+}
+
+/// An input of the function, for the control of its name, whose field `default` is the default of the input (spec 10, ide.md
+/// 3).
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct Input {
+    pub name: String,
+    /// Its default as the file writes it, cut with `…` past a length that no field edits; none when it has none.
+    pub default: Option<String>,
+}
+
+/// The inputs of the function of `checked.files[file]`, its element parameters left out, in the order of its signature, from
+/// the file as it was checked: the function need not draw.
+pub fn own_inputs(checked: &Checked, file: usize, names: &Interner) -> Vec<Input> {
+    let Some(function) = checked.files.get(file).and_then(function_of) else { return Vec::new() };
+    function
+        .signature
+        .params
+        .iter()
+        .filter(|param| !param.element)
+        .map(|param| Input {
+            name: names.resolve(param.name).to_owned(),
+            default: param.default.as_ref().map(|default| labcraft_format::write_constant(default, names, crate::graph::CONSTANT_BYTES)),
+        })
+        .collect()
+}
+
+/// The unit a `numeric` shows its value in (spec 10; ide.md 3): the one its `format:` names, as `check` reads the format, else
+/// that of its type, as the runtime writes it (`Ty::unit`, `Unit::text`), a `duration` in seconds; none for a type without a
+/// unit or whose unit's text does not read back, and for another kind.
+fn shown_unit(checked: &Checked, file: &CheckedFile, item: &PanelItem, ty: TyId, names: &Interner) -> Option<String> {
+    if !panel::kind(names.resolve(item.kind)).is_some_and(|kind| kind.widget == Widget::Numeric) {
+        return None;
+    }
+    labcraft_check::format_unit_of(item, &file.resolved, names).or_else(|| {
+        let unit = checked.types.get(definition(&checked.types, &checked.libraries, ty)).unit()?;
+        // A unit whose text does not read back, a scale that no name gives (`0.001*m^2*kg/s^4/A`, #617), is none: the
+        // number goes alone, and the run refuses it.
+        unit.text().filter(|text| labcraft_types::parse_unit(text, labcraft_types::MAX_NESTING).is_ok_and(|read| read == unit))
+    })
+}
+
+/// The kinds of the table that show `ty`, in its order (`Kind::shows_type`).
+fn kinds_showing(checked: &Checked, ty: TyId) -> Vec<String> {
+    let mut follow = |ty: TyId| definition(&checked.types, &checked.libraries, ty);
+    panel::kinds().filter(|kind| kind.shows_type(&checked.types, ty, &mut follow)).map(|kind| kind.name.to_owned()).collect()
 }
 
 /// The place and the size that an `element` entry writes (spec 11.5): a coordinate that `check` refuses (`LC5005`) places

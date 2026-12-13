@@ -188,6 +188,56 @@ pub fn millis_text(nanos: u64) -> String {
     text
 }
 
+/// The nanoseconds of a `t_ms` of a trace, a number of JSON in milliseconds, rounded to the nanosecond, half up: the
+/// inverse of [`millis_text`], exact for what it writes. `None` for a negative time (`-0` is 0) or one past `u64::MAX` ns.
+pub fn nanos_of_millis(text: &str) -> Option<u64> {
+    let (negative, text) = match text.strip_prefix('-') {
+        Some(rest) => (true, rest),
+        None => (false, text),
+    };
+    let (mantissa, exponent) = match text.find(['e', 'E']) {
+        Some(at) => (text.get(..at)?, text.get(at + 1..)?),
+        None => (text, "0"),
+    };
+    let exponent = exponent.strip_prefix('+').unwrap_or(exponent);
+    // An exponent past `i64` saturates, and so does the arithmetic below: the value is then 0 or past every bound, and
+    // saturated it still says which, however many digits the mantissa has.
+    let exponent: i64 = match exponent.parse::<i64>() {
+        Ok(exponent) => exponent,
+        Err(_) if exponent.starts_with('-') => i64::MIN,
+        Err(_) => i64::MAX,
+    };
+    let (whole, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+    let digits: String = whole.chars().chain(fraction.chars()).skip_while(|digit| *digit == '0').collect();
+    if !digits.bytes().all(|byte| byte.is_ascii_digit()) || (negative && !digits.is_empty()) {
+        return None;
+    }
+    // The value in nanoseconds is `digits` × 10^shift.
+    let shift = exponent.saturating_sub(i64::try_from(fraction.len()).ok()?).saturating_add(6);
+    let length = i64::try_from(digits.len()).ok()?;
+    if shift >= 0 {
+        if digits.is_empty() {
+            return Some(0);
+        }
+        if length.saturating_add(shift) > 20 {
+            return None;
+        }
+        let zeros = "0".repeat(usize::try_from(shift).ok()?);
+        return format!("{digits}{zeros}").parse().ok();
+    }
+    let kept = length.saturating_add(shift);
+    if kept < 0 {
+        return Some(0);
+    }
+    let kept = usize::try_from(kept).ok()?;
+    if kept > 20 {
+        return None;
+    }
+    let whole: u64 = if kept == 0 { 0 } else { digits.get(..kept)?.parse().ok()? };
+    let up = digits.as_bytes().get(kept).is_some_and(|digit| *digit >= b'5');
+    if up { whole.checked_add(1) } else { Some(whole) }
+}
+
 /// [`millis_text`] written at the end of `text`, as each line of a trace starts.
 pub fn push_millis(text: &mut String, nanos: u64) {
     let _ = write!(text, "{}", nanos / 1_000_000);
@@ -412,5 +462,39 @@ mod tests {
             assert_eq!(base64(bytes.as_bytes()), text);
         }
         assert_eq!(base64(&[0xff, 0xfe]), "//4=");
+    }
+
+    /// The time of a line, back to the nanoseconds it was written from, and rounded half up past them.
+    #[test]
+    fn millis_read_back_to_nanoseconds() {
+        for nanos in [0, 1, 999_999, 1_000_000, 12_000_001, 5_012_250_000, 1 << 62, u64::MAX] {
+            assert_eq!(nanos_of_millis(&millis_text(nanos)), Some(nanos), "{nanos}");
+        }
+        let cases = [
+            ("0", Some(0)),
+            ("0.0000004", Some(0)),
+            ("0.0000005", Some(1)),
+            ("1.23456749", Some(1_234_567)),
+            ("1.2345675", Some(1_234_568)),
+            ("2e1", Some(20_000_000)),
+            ("2.5E-3", Some(2_500)),
+            ("1e-100000000", Some(0)),
+            ("1e100000000", None),
+            ("18446744073709.551615", Some(u64::MAX)),
+            ("18446744073709.5516155", None),
+            ("18446744073709.551616", None),
+            ("1e99999999999999999999", None),
+            ("1e-99999999999999999999", Some(0)),
+            ("-1.0", None),
+            ("-0", Some(0)),
+            ("-0.0e5", Some(0)),
+            ("000.5", Some(500_000)),
+        ];
+        for (text, nanos) in cases {
+            assert_eq!(nanos_of_millis(text), nanos, "{text}");
+        }
+        // A fraction longer than any exponent that a bound would keep: 10^-150001 × 10^150010 ms is 10^9 ms.
+        let long = format!("0.{}1e150010", "0".repeat(150_000));
+        assert_eq!(nanos_of_millis(&long), Some(1_000_000_000_000_000));
     }
 }

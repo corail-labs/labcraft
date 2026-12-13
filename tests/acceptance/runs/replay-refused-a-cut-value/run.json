@@ -1,0 +1,5 @@
+{
+  "function": "follow",
+  "folder": "tests/acceptance/runs/replay-refused-a-cut-value",
+  "replay": "tests/acceptance/runs/replay-refused-a-cut-value/operator.trace.jsonl"
+}

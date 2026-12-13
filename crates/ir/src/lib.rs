@@ -31,7 +31,7 @@ mod tests;
 mod verify;
 
 pub use constant::{ConversionError, apply_scale, literal_number, nanoseconds, scale_between};
-pub use lower::{LowerError, MAX_RUN_PASSED_IN, MAX_RUN_TERMINALS, Refused, RunCount, lower, lower_for_run};
+pub use lower::{LowerError, MAX_RUN_PASSED_IN, MAX_RUN_TERMINALS, Refused, RunCount, lower, lower_for_run, lower_panel};
 pub use print::{print, print_function};
 pub use verify::{Violation, verify};
 
@@ -107,7 +107,8 @@ impl Holds {
             }
             match types.get(current) {
                 Ty::Named { .. } => pending.extend(defined(current).filter(|definition| *definition != current)),
-                Ty::Array { element, .. } | Ty::Waveform(element) | Ty::Queue(element) | Ty::Ref(element) => pending.push(*element),
+                // A queue or a notifier is a channel, not a resource (spec 8.3): what it holds is not walked.
+                Ty::Array { element, .. } | Ty::Waveform(element) | Ty::Ref(element) => pending.push(*element),
                 Ty::Struct(fields) => pending.extend(fields.iter().map(|(_, field)| *field)),
                 Ty::Enum(variants) => pending.extend(variants.iter().flat_map(|variant| variant.values.iter().copied())),
                 _ => {}
@@ -167,6 +168,9 @@ pub struct Element {
     pub press: Option<Press>,
     /// How many points a `chart` keeps of the values set, from its `history:` (spec 10); `None` for another kind.
     pub history: Option<u32>,
+    /// How a `numeric` shows its value, from its `format:` (spec 10, 5.4); `None` for another kind, or without one. A run never
+    /// depends on it: the runtime writes the text of the value with it for the panel (commands.md 6.4).
+    pub format: Option<Box<str>>,
     /// As `check` settled it: `None` for an element that no node reads or writes, and that nothing else gives a type.
     pub ty: Option<TyId>,
     /// That of its input, which a required input does not have; its `default:`; or the default of its type (spec 7.2, 10).
@@ -174,6 +178,9 @@ pub struct Element {
     pub default: Option<ConstId>,
     /// The input or the output it is the element of.
     pub port: Option<PortOf>,
+    /// Whether the panel item is an `indicator`, which the function writes: a setting from outside is refused (cli.md 6.4). False
+    /// for a `control` and for an element parameter.
+    pub indicator: bool,
     /// An element parameter (spec 10.1), by its place among those of its function: a call gives the element of its caller in
     /// the same place of its `statics`. For the function that the run starts, an element of its own, which exists only live.
     pub passed: Option<u32>,
@@ -227,7 +234,9 @@ impl Region {
                         total = total.saturating_add(u64::try_from(count).unwrap_or(u64::MAX));
                     }
                     NodeKind::Loop { region, .. } | NodeKind::For { region, .. } => pending.push(region),
-                    NodeKind::Match { arms } | NodeKind::Handle { arms } => pending.extend(arms.iter().map(|arm| &arm.region)),
+                    NodeKind::Match { arms } | NodeKind::Handle { arms } | NodeKind::Events { arms } => {
+                        pending.extend(arms.iter().map(|arm| &arm.region));
+                    }
                     NodeKind::Constant | NodeKind::Construct { .. } | NodeKind::BuildArray => {}
                 }
             }
@@ -251,6 +260,7 @@ impl Region {
                     NodeKind::Match { arms } | NodeKind::Handle { arms } => {
                         (node.inputs.len().saturating_sub(1), arms.iter().map(|arm| &arm.region).collect())
                     }
+                    NodeKind::Events { arms } => (node.inputs.len().saturating_sub(own_inputs(arms)), arms.iter().map(|arm| &arm.region).collect()),
                     _ => continue,
                 };
                 let passed = u64::try_from(passed).unwrap_or(u64::MAX);
@@ -388,6 +398,9 @@ pub enum NodeKind {
         parallel: bool,
         clauses: Vec<Clause>,
         carries: u32,
+        /// Its region gives the condition of an `until` after the next carries, and the `for` ends after the iteration where
+        /// it is true (spec 6.2, 0.7.0).
+        until: bool,
         gathers: Vec<Gather>,
         region: Region,
     },
@@ -398,6 +411,54 @@ pub enum NodeKind {
     Handle {
         arms: Vec<Arm>,
     },
+    /// An `events` (spec 6.5, 0.7.0): each arm has one `Pattern::Event`, in written order. Its inputs: a notifier or a duration for
+    /// each arm that has one, in the order of the arms, then the values passed in.
+    Events {
+        arms: Vec<Arm>,
+    },
+}
+
+/// The source of an arm of an `events` (spec 6.5).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EventSource {
+    /// An element of the panel of the function, or an element parameter (10.1), whose value the arm binds or not.
+    Element { element: ElementId, binds: bool },
+    /// The notifier at this input of the node, by the name the text gives it, whose value the arm binds or not.
+    Notifier { input: u32, binds: bool, name: Name },
+    /// `timeout`, its duration at this input of the node.
+    Timeout { input: u32 },
+}
+
+impl EventSource {
+    /// Whether the region of its arm has the value of the event as its first argument.
+    pub const fn binds(self) -> bool {
+        match self {
+            EventSource::Element { binds, .. } | EventSource::Notifier { binds, .. } => binds,
+            EventSource::Timeout { .. } => false,
+        }
+    }
+
+    /// The input of the node that it reads, if any.
+    pub const fn input(self) -> Option<u32> {
+        match self {
+            EventSource::Notifier { input, .. } | EventSource::Timeout { input } => Some(input),
+            EventSource::Element { .. } => None,
+        }
+    }
+}
+
+/// The source of each arm of an `events`, in the order of its arms: `None` for an arm that has no `Pattern::Event`, which verification
+/// refuses.
+pub fn sources(arms: &[Arm]) -> impl Iterator<Item = Option<EventSource>> + '_ {
+    arms.iter().map(|arm| match arm.patterns.as_slice() {
+        [Pattern::Event(source)] => Some(*source),
+        _ => None,
+    })
+}
+
+/// How many inputs of an `events` its sources own, a notifier or a duration each, before the values passed in.
+pub fn own_inputs(arms: &[Arm]) -> usize {
+    sources(arms).filter(|source| source.and_then(EventSource::input).is_some()).count()
 }
 
 /// Where the arguments of a variadic parameter sit among the inputs.
@@ -417,6 +478,8 @@ pub enum Static {
     Element(ElementId),
     /// The template of `string.format`, its escapes read.
     Template(Box<str>),
+    /// The default of the output of `notifier.latest`, which it gives on an invalid notifier (spec A.5).
+    Default(ConstId),
 }
 
 /// An `in` clause of a `for`.
@@ -468,6 +531,8 @@ pub enum Pattern {
     Wildcard {
         binds: bool,
     },
+    /// The source of an arm of an `events` (0.7.0).
+    Event(EventSource),
 }
 
 /// What a node does with an error on its `err` input (spec 7.2), decided at lowering.
@@ -570,9 +635,13 @@ pub enum ConstValue {
         library: PrimitiveLibrary,
         name: Name,
         skip: Skip,
+        /// What a node of it would hold as data: the default of the value of `notifier.latest` (spec A.5).
+        statics: Vec<Static>,
     },
     /// The default of an opaque type, on which the functions of its library fail (7.2).
     InvalidHandle,
+    /// The default of a `queue<T>` or a `notifier<T>` (Q-21, 7.2): an invalid handle, on which their functions fail.
+    InvalidChannel,
     /// Nanoseconds since 1970-01-01T00:00:00Z, where the clock of a deterministic run starts: the default of a `timestamp` is
     /// 0 (Q-21, decision of the owner, 2026-11-10).
     Timestamp(i64),
@@ -583,6 +652,6 @@ pub enum ConstValue {
     },
     /// The `length` of `array.slice` with no wire: it reaches the end of the array.
     ToTheEnd,
-    /// A default that Q-21 has not settled: a `queue<T>`, a `ref<T>` (M2).
+    /// A default that Q-21 has not settled: a `ref<T>` (M2).
     Unsettled,
 }

@@ -3,8 +3,8 @@
 use labcraft_types::{Ty, TyId};
 
 use crate::{
-    Body, Clause, ConstValue, Conversion, Function, Gather, Holds, Node, NodeKind, Order, Pattern, PortOf, Program, Region, Skip, Source, Static,
-    Use, VERSION,
+    Arm, Body, Clause, ConstValue, Conversion, EventSource, Function, Gather, Holds, Node, NodeKind, Order, Pattern, PortOf, Program, Region, Skip,
+    Source, Static, Use, VERSION,
 };
 
 /// One invariant that a program breaks, in one of its functions.
@@ -164,8 +164,8 @@ impl Checker<'_> {
         matches!(self.program.types.get(ty), Ty::Bool)
     }
 
-    /// The results of a loop or a `for`: the next carries, the condition of a loop, then the element of each `collect`
-    /// and the value of each `last`.
+    /// The results of a loop or a `for`: the next carries, the condition of a loop or of a `for` with an `until`, then the
+    /// element of each `collect` and the value of each `last`.
     fn loop_results(&mut self, node: &Node, region: &Region, carries: &[TyId], gathers: &[Gather], until: bool, what: &str) {
         let expected = carries.len() + usize::from(until) + gathers.len();
         if region.results.len() != expected {
@@ -310,7 +310,9 @@ impl Checker<'_> {
             for node in &region.nodes {
                 match &node.kind {
                     NodeKind::Loop { region, .. } | NodeKind::For { region, .. } => pending.push(region),
-                    NodeKind::Match { arms } | NodeKind::Handle { arms } => pending.extend(arms.iter().map(|arm| &arm.region)),
+                    NodeKind::Match { arms } | NodeKind::Handle { arms } | NodeKind::Events { arms } => {
+                        pending.extend(arms.iter().map(|arm| &arm.region));
+                    }
                     _ => {}
                 }
             }
@@ -526,10 +528,13 @@ impl Checker<'_> {
                     self.say(format!("a loop of {c} carries and {collects} collects with {outputs} outputs"));
                 }
             }
-            NodeKind::For { parallel, clauses, carries, gathers, region } => {
+            NodeKind::For { parallel, clauses, carries, until, gathers, region } => {
                 let (c, collects) = (*carries as usize, gathers.len());
                 if *parallel && c > 0 {
                     self.say("a parallel `for` with a carry".to_owned());
+                }
+                if *parallel && *until {
+                    self.say("a parallel `for` with an `until`".to_owned());
                 }
                 let clause_inputs: usize = clauses.iter().map(|clause| if *clause == Clause::Range { 2 } else { 1 }).sum();
                 let k = inputs.checked_sub(clause_inputs + c);
@@ -551,7 +556,7 @@ impl Checker<'_> {
                 }
                 self.structure_args(node, region, clause_inputs, clauses.len(), "a `for`");
                 let carries: Vec<TyId> = region.args.iter().skip(clauses.len()).take(c).map(|arg| arg.ty).collect();
-                self.loop_results(node, region, &carries, gathers, false, "a `for`");
+                self.loop_results(node, region, &carries, gathers, *until, "a `for`");
                 if outputs != c + collects {
                     self.say(format!("a `for` of {c} carries and {collects} collects with {outputs} outputs"));
                 }
@@ -594,9 +599,74 @@ impl Checker<'_> {
                     self.results_against(&arm.region, node.outputs.iter().map(|output| output.ty), "an arm");
                 }
             }
+            NodeKind::Events { arms } => self.events(node, arms, function),
         }
         self.skip(node);
         self.holds(node);
+    }
+
+    /// An `events` (spec 6.5): one source per arm, the notifiers and the durations as its first inputs in the order of the arms, and the
+    /// value of the event as the first argument of an arm that binds it.
+    fn events(&mut self, node: &Node, arms: &[Arm], function: &Function) {
+        if arms.is_empty() {
+            self.say("an `events` with no arm".to_owned());
+        }
+        let mut own = 0_usize;
+        let mut bound = Vec::with_capacity(arms.len());
+        for source in crate::sources(arms) {
+            let Some(source) = source else {
+                self.say("an arm of `events` with no source".to_owned());
+                bound.push(None);
+                continue;
+            };
+            let value = match source {
+                EventSource::Element { element, .. } => match function.elements.get(element.0 as usize) {
+                    Some(element) => element.ty,
+                    None => {
+                        self.say(format!("a source of element {}, which the function does not have", element.0));
+                        None
+                    }
+                },
+                EventSource::Notifier { input, .. } | EventSource::Timeout { input } => {
+                    if input as usize != own {
+                        self.say(format!("a source at input {input} where input {own} comes"));
+                    }
+                    own = own.saturating_add(1);
+                    let ty = node.inputs.get(input as usize).map(|used| self.definition(used.ty));
+                    match (source, ty.map(|ty| self.program.types.get(ty))) {
+                        (EventSource::Notifier { .. }, Some(Ty::Notifier(element))) => Some(*element),
+                        (EventSource::Timeout { .. }, Some(Ty::Duration)) => None,
+                        (EventSource::Notifier { .. }, _) => {
+                            self.say("the source of an arm that is no notifier".to_owned());
+                            None
+                        }
+                        _ => {
+                            self.say("a `timeout` that is no duration".to_owned());
+                            None
+                        }
+                    }
+                }
+            };
+            bound.push(value.filter(|_| source.binds()));
+        }
+        let k = node.inputs.len().saturating_sub(own);
+        for (arm, value) in arms.iter().zip(bound) {
+            let binds = usize::from(value.is_some());
+            if arm.region.args.len() != binds + k {
+                self.say(format!("an arm that binds {binds} with {} arguments for {k} values passed in", arm.region.args.len()));
+            }
+            if let (Some(expected), Some(arg)) = (value, arm.region.args.first())
+                && !self.same(arg.ty, expected)
+            {
+                self.say("the value of an event with another type than its source".to_owned());
+            }
+            for (arg, input) in arm.region.args.iter().skip(binds).zip(node.inputs.iter().skip(own)) {
+                if !self.same(arg.ty, input.ty) {
+                    self.say("a value passed into an arm with another type than its argument".to_owned());
+                }
+            }
+            self.results_against(&arm.region, node.outputs.iter().map(|output| output.ty), "an arm");
+        }
     }
 
     /// The values passed in are the last inputs and the last arguments, with the same types; the carries come before them.

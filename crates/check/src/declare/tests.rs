@@ -385,9 +385,17 @@ fn a_value_or_a_function_named_map_or_set_is_a_name() {
 
 #[test]
 fn a_type_kept_for_a_later_milestone() {
-    for name in ["queue", "ref", "event", "notifier", "map", "set"] {
+    for name in ["ref", "event", "map", "set"] {
         assert_eq!(function(&format!("(a: {name}) -> ()")), ["LC4006"], "{name}");
     }
+}
+
+#[test]
+fn a_channel_takes_one_type_argument() {
+    assert_eq!(function("(a: queue<f64[V]>, b: notifier<bool>) -> ()"), NOTHING);
+    assert_eq!(function("(a: queue<[string]>) -> ()"), NOTHING, "any type");
+    assert_eq!(function("(a: queue) -> ()"), ["LC3019"]);
+    assert_eq!(function("(a: notifier<f64, bool>) -> ()"), ["LC3019"]);
 }
 
 #[test]
@@ -713,7 +721,7 @@ fn what_comes_with_a_later_milestone() {
     assert_eq!(function("<T>(a: T[V]) -> ()"), ["LC4006"]);
     assert_eq!(codes(&[("Box.lct", "type Box<T> = struct { value: T }")]), ["LC4006"]);
     assert_eq!(function("(a: ref<f64>) -> ()"), ["LC4006"]);
-    assert_eq!(function("(a: queue<f64>) -> ()"), ["LC4006"]);
+    assert_eq!(function("(a: event<f64>) -> ()"), ["LC4006"]);
 }
 
 #[test]

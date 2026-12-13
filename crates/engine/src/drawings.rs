@@ -93,7 +93,7 @@ pub fn load(ws: &dyn Workspace, shipped: &Shipped, folder: &Path, lib_paths: &[P
             let work = || check(source, &host, &mut names, limits);
             match panic::catch_unwind(AssertUnwindSafe(work)) {
                 Ok(mut checked) => {
-                    // The blocks of the primitives of `libs/core` are no program (spec A.1): nothing to draw of them.
+                    // The blocks of the primitives are no program (spec A.1, A.2): nothing to draw of them.
                     let blocks: HashSet<&str> = checked.block_files.iter().map(String::as_str).collect();
                     functions.retain(|function| !blocks.contains(function.shown.as_str()));
                     report.merge(std::mem::replace(&mut checked.report, Report::for_limits(limits)));
@@ -116,6 +116,39 @@ pub fn load(ws: &dyn Workspace, shipped: &Shipped, folder: &Path, lib_paths: &[P
         report.push(Diagnostic::new(Code::Lc7003, "no function to draw here, only types", root.shown.as_str()));
     }
     Loaded { report, counts, checked, names, functions, type_files, root: Some(root.shown), hashes }
+}
+
+/// A shipped library as the window shows it, read only (ide.md 4): its functions and its types, from `checked`, a check
+/// for a run of a root that uses it, which holds the files of every library it uses. `folder`: the folder of the library
+/// in reports (`<labcraft>/scpi`), whose files alone are its own, not those of a sub-library (`<labcraft>/visa/sim/…`); a
+/// function is named from `<labcraft>/` by the path of its file (`scpi.query_f64`), the blocks of the primitives left out,
+/// as [`load`] leaves them out.
+pub fn shipped_loaded(mut checked: Checked, names: Interner, folder: &str, limits: &Limits) -> Loaded {
+    // The library is a dependency of the root that uses it: what reading and declaring it says is there, and what its
+    // bodies say apart.
+    let mut report = Report::for_limits(limits);
+    report.merge(std::mem::replace(&mut checked.report, Report::for_limits(limits)));
+    for dependency in std::mem::take(&mut checked.dependencies) {
+        report.merge(dependency.report);
+    }
+    report.merge(std::mem::replace(&mut checked.bodies, Report::for_limits(limits)));
+    report.finish();
+    let ours =
+        |shown: &str| shown.rsplit_once('/').is_some_and(|(parent, _)| parent == folder) && !checked.block_files.iter().any(|block| block == shown);
+    let mut functions: Vec<Function> = checked
+        .files
+        .iter()
+        .filter(|file| ours(&file.shown))
+        .filter_map(|file| {
+            let path = file.shown.strip_prefix(crate::shipped::PREFIX)?.strip_suffix(".lcf")?;
+            let relative = PathBuf::from(format!("{path}.svg"));
+            Some(Function { name: path.replace('/', "."), shown: file.shown.clone(), source: file.shown.clone(), relative })
+        })
+        .collect();
+    functions.sort_by(|a, b| a.name.cmp(&b.name));
+    let type_files = checked.files.iter().filter(|file| ours(&file.shown) && file.shown.ends_with(".lct")).map(|file| file.shown.clone()).collect();
+    let counts = checked.counts;
+    Loaded { report, counts, checked: Some(checked), names, functions, type_files, root: None, hashes: Vec::new() }
 }
 
 /// Every `.lcf` file under the folder, read or not, named from the folder by its path: `dmm_driver/measure.lcf` is
@@ -313,6 +346,30 @@ pub const MAX_TRACE_SIZE: u64 = 4 << 30;
 /// What a trace is read in, a part at a time, so that reading never holds the whole file.
 const TRACE_PART: usize = 64 * 1024;
 
+/// Gives `reader` the trace at `path`, a part at a time, until its end or until the reader needs no more; why the file
+/// cannot be read otherwise. The drawing of a run and a run that replays one (`runs::replay`) read a trace this way.
+pub(crate) fn feed_trace(ws: &dyn Workspace, path: &Path, mut reader: labcraft_trace::Reader) -> Result<Trace, String> {
+    let mut file = match ws.metadata(path) {
+        Ok(metadata) if metadata.kind == crate::workspace::Kind::Folder => return Err("it is a folder".to_owned()),
+        Ok(_) => ws.open(path, 0).map_err(|error| walk::io_text(&error))?,
+        Err(error) => return Err(walk::io_text(&error)),
+    };
+    let mut buffer = vec![0u8; TRACE_PART];
+    loop {
+        match std::io::Read::read(&mut file, &mut buffer) {
+            Ok(0) => break,
+            Ok(read) => {
+                if !reader.feed(buffer.get(..read).unwrap_or_default()) {
+                    break;
+                }
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(walk::io_text(&error)),
+        }
+    }
+    Ok(reader.finish())
+}
+
 /// Reads the trace at `path`, shown as `shown`, for the drawing of `function`, within `max_size` (`--max-trace-size`,
 /// `docs/cli.md`, 7.4): the trace and how it stands against the files, from which the values over the drawing come, and
 /// the `trace` part of the report; the diagnostics of reading it
@@ -340,36 +397,13 @@ pub fn read_trace(
     let mut expected =
         drawing.map_or_else(|| labcraft_trace::Expected { function: function.name.clone(), ..Default::default() }, labcraft_diagram::expected);
     function.source.clone_into(&mut expected.source);
-    let mut reader = labcraft_trace::Reader::new(expected, limits);
-    let opened = match ws.metadata(path) {
-        Ok(metadata) if metadata.kind == crate::workspace::Kind::Folder => Err("it is a folder".to_owned()),
-        Ok(_) => ws.open(path, 0).map_err(|error| walk::io_text(&error)),
-        Err(error) => Err(walk::io_text(&error)),
-    };
-    let mut file = match opened {
-        Ok(file) => file,
+    let trace = match feed_trace(ws, path, labcraft_trace::Reader::new(expected, limits)) {
+        Ok(trace) => trace,
         Err(why) => {
             report.push(labcraft_diagram::values::unreadable(&shown, &why));
             return (None, part);
         }
     };
-    let mut buffer = vec![0u8; TRACE_PART];
-    loop {
-        match std::io::Read::read(&mut file, &mut buffer) {
-            Ok(0) => break,
-            Ok(read) => {
-                if !reader.feed(buffer.get(..read).unwrap_or_default()) {
-                    break;
-                }
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
-            Err(error) => {
-                report.push(labcraft_diagram::values::unreadable(&shown, &walk::io_text(&error)));
-                return (None, part);
-            }
-        }
-    }
-    let trace = reader.finish();
     // Without a drawing, every event fits nothing: that says nothing of the trace.
     for diagnostic in labcraft_diagram::values::diagnostics(&trace, &shown) {
         if drawing.is_some() || diagnostic.code() != labcraft_types::Code::Lc7104 {

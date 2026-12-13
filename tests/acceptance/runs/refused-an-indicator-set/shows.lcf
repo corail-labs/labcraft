@@ -1,0 +1,12 @@
+labcraft 1
+
+use ui
+
+/// Shows 3 on the indicator `level`, and gives it.
+fn shows() -> (n: i32) {
+    n = ui.set(level, 3)
+}
+
+panel {
+    indicator level: numeric
+}

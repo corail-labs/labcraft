@@ -19,6 +19,9 @@
 //! kept up to the bound of what the reader keeps, a file of 512 MiB of events of other frames. The trace is made as it is
 //! read, a part at a time, so that the memory measured is that of the reader. Each case must end with the code it reaches.
 //!
+//! The preview of a drag (`docs/architecture.md`, 12.4): on a body just under its budget, `PREVIEW_WORK`, which `diagram`
+//! counts, the median of the frames of a drag of one node, and of 20 together, takes at most 4 ms.
+//!
 //! In release only, since the crates of the workspace are not optimized in tests: `cargo xtask bounds`. Each case runs in a
 //! process of its own, this one started again, which times its own work and, on Linux, reads the peak of its resident memory
 //! (`VmHWM`). Elsewhere only the time is measured.
@@ -30,7 +33,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use labcraft_check::{Content, Found, Libraries, LibrarySource, Origin, SourceFile, check};
-use labcraft_diagram::{DiagramLimits, Drawn, Theme, ViewState, draw, svg};
+use labcraft_diagram::{DiagramLimits, Drawn, PREVIEW_WORK, Theme, ViewState, draw, preview, svg};
 use labcraft_format::{STACK_SIZE, format};
 use labcraft_graph::Decl;
 use labcraft_harness::{Embedded, HOSTILE, PROGRAMS, TYPE_ERRORS};
@@ -57,6 +60,7 @@ enum Tool {
     Load,
     Run,
     Trace,
+    Preview,
 }
 
 impl Tool {
@@ -68,6 +72,7 @@ impl Tool {
             Tool::Load => "load",
             Tool::Run => "run",
             Tool::Trace => "trace",
+            Tool::Preview => "preview",
         }
     }
 }
@@ -181,6 +186,38 @@ const CASES: &[Case] = &[
         diagram: false,
         seconds: SECONDS,
         codes: Some((&["LC6003"], &["LC5006"])),
+    },
+    Case {
+        name: "the-carry-trap-on-every-carry",
+        folders: the_carry_trap_on_every_carry,
+        fmt: true,
+        diagram: false,
+        seconds: SECONDS,
+        codes: Some((&["LC6003"], &["LC4107"])),
+    },
+    Case {
+        name: "one-loop-of-the-most-carries",
+        folders: one_loop_of_the_most_carries,
+        fmt: true,
+        diagram: false,
+        seconds: SECONDS,
+        codes: Some((&["LC6003"], &[])),
+    },
+    Case {
+        name: "traps-past-190000-numbered-names",
+        folders: traps_past_numbered_names,
+        fmt: true,
+        diagram: false,
+        seconds: SECONDS,
+        codes: Some((&["LC6001"], &["LC4107"])),
+    },
+    Case {
+        name: "until-in-250-nested-loops",
+        folders: until_in_250_nested_loops,
+        fmt: true,
+        diagram: false,
+        seconds: SECONDS,
+        codes: Some((&["LC6003"], &[])),
     },
     Case {
         name: "values-passed-into-250-frames",
@@ -415,14 +452,18 @@ fn value_of_every_node(expected: &labcraft_trace::Expected, line: &mut Line<'_>)
 
 /// The drawing of the chain of 20,000 nodes.
 fn chain_drawing() -> labcraft_diagram::Drawing {
-    let folder = drawn_chain().into_iter().next().unwrap();
+    drawing_of(drawn_chain().into_iter().next().unwrap())
+}
+
+/// The drawing of the first file of `folder`, as `labcraft-cli diagram` draws it.
+fn drawing_of(folder: Folder) -> labcraft_diagram::Drawing {
     let files = folder.into_iter().map(|(shown, bytes)| SourceFile { shown, content: Content::Bytes(Cow::Owned(bytes)) }).collect();
     let root = LibrarySource { files, ..LibrarySource::new(String::new(), String::new(), Origin::Project) };
     let mut names = Interner::new();
     let checked = check(root, &Shipped, &mut names, &Limits::default());
     match draw(&checked, 0, &names, &ViewState::default(), &DiagramLimits::default()) {
         Drawn::Drawing(drawing) => drawing,
-        Drawn::NotDrawn(diagnostics) => panic!("the chain is not drawn: {diagnostics:?}"),
+        Drawn::NotDrawn(diagnostics) => panic!("the function is not drawn: {diagnostics:?}"),
     }
 }
 
@@ -507,6 +548,52 @@ fn trace_bound(case: &TraceBound) -> (Duration, String) {
     (took, codes.join(","))
 }
 
+/// The preview of a drag, a frame of it, within the budget of a frame (`docs/architecture.md`, 12.4) *(proposed)*.
+const PREVIEW_SECONDS: f64 = 0.004;
+/// The frames of one drag that a case times, each moved 2 units across and 1 down from the one before.
+const FRAMES: i64 = 60;
+/// The nodes of the chain of `frames_case` whose body the preview routes again just under its budget, `PREVIEW_WORK`.
+const UNDER_THE_BUDGET: usize = 132;
+
+/// A drag on the chain just under the budget of the preview, of `moved` nodes in the middle of the chain.
+struct PreviewBound {
+    name: &'static str,
+    moved: usize,
+}
+
+const PREVIEW_BOUNDS: &[PreviewBound] = &[
+    PreviewBound { name: "preview-of-a-node-under-the-budget", moved: 1 },
+    PreviewBound { name: "preview-of-20-nodes-under-the-budget", moved: 20 },
+];
+
+/// The preview of each frame of a drag of the case on the chain just under the budget: the work of its body, and the
+/// time of each frame.
+#[expect(clippy::disallowed_methods, reason = "a native test, never built for WASM, where the clock traps")]
+fn preview_bound(case: &PreviewBound) -> (usize, Vec<Duration>) {
+    let drawing = drawing_of(alone(frames_case::FILE, frames_case::chain(UNDER_THE_BUDGET)).into_iter().next().unwrap());
+    // Under the budget, or the preview would take the square route; just under it, or it would time less than it allows.
+    let work = drawing.routing.first().map_or(0, labcraft_diagram::Routing::work);
+    assert!(
+        PREVIEW_WORK - PREVIEW_WORK / 20 < work && work <= PREVIEW_WORK,
+        "the chain of {UNDER_THE_BUDGET} nodes counts {work}, not just under {PREVIEW_WORK}"
+    );
+    let nodes: Vec<usize> = drawing.placed.iter().enumerate().filter(|(_, placed)| placed.body == 0).map(|(at, _)| at).collect();
+    let moved: Vec<usize> = nodes.iter().skip((nodes.len() - case.moved) / 2).take(case.moved).copied().collect();
+    // And routed by the router: the same drag on the drawing without its routing, which takes the square route, differs.
+    let square = labcraft_diagram::Drawing { routing: Vec::new(), ..drawing.clone() };
+    let by = (200, 100);
+    assert_ne!(preview(&drawing, &moved, by), preview(&square, &moved, by), "{}: the preview takes the square route", case.name);
+    let frames = (1..=FRAMES)
+        .map(|frame| {
+            let start = Instant::now();
+            // The preview of the frame before is dropped within the frame, as the canvas drops it.
+            drop(std::hint::black_box(preview(&drawing, &moved, (frame * by.0, frame * by.1))));
+            start.elapsed()
+        })
+        .collect();
+    (work, frames)
+}
+
 /// The whole run: each case and command in a process of its own, then the table, then the verdict.
 #[test]
 #[ignore = "in release only: cargo xtask bounds"]
@@ -521,19 +608,7 @@ fn every_case_stays_within_the_bounds() {
             {
                 continue;
             }
-            let mut measure = run(case.name, command);
-            // A loaded machine can be slow for a while (another build beside it): up to two more runs, the shortest kept.
-            // Work well over the bound is over it in every run; work near it gets three tries instead of two.
-            for _ in 0..2 {
-                if measure.0 <= case.seconds {
-                    break;
-                }
-                let again = run(case.name, command);
-                if again.0 < measure.0 {
-                    measure = again;
-                }
-            }
-            let (seconds, peak, codes) = measure;
+            let (seconds, peak, codes) = shortest_run(case.name, command, case.seconds);
             // The codes a case must end with: what `fmt` and `check` report, and, for the drawing of a case of `REFUSED`,
             // those of `check` and the code it is refused with.
             let expected: Option<BTreeSet<String>> = match command {
@@ -545,7 +620,7 @@ fn every_case_stays_within_the_bounds() {
                     expected.insert(code.to_owned());
                     expected
                 }),
-                Tool::Load | Tool::Run | Tool::Trace => None,
+                Tool::Load | Tool::Run | Tool::Trace | Tool::Preview => None,
             };
             if let Some(expected) = expected
                 && codes != expected
@@ -561,17 +636,7 @@ fn every_case_stays_within_the_bounds() {
         }
     }
     for case in RUN_BOUNDS {
-        let mut measure = run(case.name, Tool::Run);
-        for _ in 0..2 {
-            if measure.0 <= case.seconds {
-                break;
-            }
-            let again = run(case.name, Tool::Run);
-            if again.0 < measure.0 {
-                measure = again;
-            }
-        }
-        let (seconds, peak, codes) = measure;
+        let (seconds, peak, codes) = shortest_run(case.name, Tool::Run, case.seconds);
         if codes != BTreeSet::from([case.code.to_owned()]) {
             over.push(format!("{} run: ended with {codes:?}, expected the fault {}", case.name, case.code));
         }
@@ -583,17 +648,7 @@ fn every_case_stays_within_the_bounds() {
         }
     }
     for case in TRACE_BOUNDS {
-        let mut measure = run(case.name, Tool::Trace);
-        for _ in 0..2 {
-            if measure.0 <= TRACE_SECONDS {
-                break;
-            }
-            let again = run(case.name, Tool::Trace);
-            if again.0 < measure.0 {
-                measure = again;
-            }
-        }
-        let (seconds, peak, codes) = measure;
+        let (seconds, peak, codes) = shortest_run(case.name, Tool::Trace, TRACE_SECONDS);
         let expected: BTreeSet<String> = case.code.split(',').filter(|code| !code.is_empty()).map(str::to_owned).collect();
         if codes != expected {
             over.push(format!("{} trace: ended with {codes:?}, expected {expected:?}", case.name));
@@ -605,10 +660,35 @@ fn every_case_stays_within_the_bounds() {
             over.push(format!("{} trace: {seconds:.2} s, {shown} MB", case.name));
         }
     }
+    for case in PREVIEW_BOUNDS {
+        let (seconds, _, _) = shortest_run(case.name, Tool::Preview, PREVIEW_SECONDS);
+        let milliseconds = seconds * 1000.0;
+        println!("{:<38} {:<6} {milliseconds:>8.2} ms a frame", case.name, "preview");
+        if seconds > PREVIEW_SECONDS {
+            over.push(format!("{} preview: {milliseconds:.2} ms a frame", case.name));
+        }
+    }
     if peak_memory().is_none() {
         println!("memory is measured on Linux only");
     }
     assert!(over.is_empty(), "over the bounds of scenario 4 ({SECONDS} s, {} MB):\n{}", BYTES / (1024 * 1024), over.join("\n"));
+}
+
+/// [`run`], and when it takes more than `seconds`, up to two more runs, the shortest kept: a loaded machine can be slow
+/// for a while (another build beside it). Work well over the bound is over it in every run; work near it gets three tries
+/// instead of two.
+fn shortest_run(name: &str, command: Tool, seconds: f64) -> (f64, Option<u64>, BTreeSet<String>) {
+    let mut measure = run(name, command);
+    for _ in 0..2 {
+        if measure.0 <= seconds {
+            break;
+        }
+        let again = run(name, command);
+        if again.0 < measure.0 {
+            measure = again;
+        }
+    }
+    measure
 }
 
 /// Starts this program again on one case; it gives back the slowest time of its folders, its peak of memory and the codes
@@ -645,6 +725,16 @@ fn one_case() {
         let (took, codes) = trace_bound(case);
         let peak = peak_memory().map_or_else(|| "-".to_owned(), |bytes| bytes.to_string());
         println!("bounds: {} {peak} {codes}", took.as_secs_f64());
+        return;
+    }
+    if command == "preview" {
+        let case = PREVIEW_BOUNDS.iter().find(|case| case.name == name).unwrap();
+        let (work, mut frames) = preview_bound(case);
+        frames.sort_unstable();
+        let median = frames.get(frames.len() / 2).copied().unwrap_or_default();
+        let ms: Vec<String> = frames.iter().map(|frame| format!("{:.2}", frame.as_secs_f64() * 1000.0)).collect();
+        println!("work {work}, ms a frame: {}", ms.join(" "));
+        println!("bounds: {} -", median.as_secs_f64());
         return;
     }
     if command == "run" {
@@ -757,8 +847,8 @@ fn work(folder: Folder, command: Tool, drawn: bool, refused: Option<&'static str
             codes.extend(loaded.report.diagnostics().iter().map(|diagnostic| diagnostic.code().as_str()));
             return took;
         }
-        // A run is measured by `run_bound`, on a session of `engine`, and a trace by `trace_bound`.
-        Tool::Run | Tool::Trace => {}
+        // A run is measured by `run_bound`, on a session of `engine`, a trace by `trace_bound` and a drag by `preview_bound`.
+        Tool::Run | Tool::Trace | Tool::Preview => {}
     }
     start.elapsed()
 }
@@ -1143,6 +1233,89 @@ fn values_passed_into_250_frames() -> Vec<Folder> {
         count -= count / 20;
     }
     alone("f.lcf", text(count))
+}
+
+/// The carry trap on every carry (`LC4107`): many carries, each read in one large inner `for` whose value the `until` reads,
+/// so that each warning and its fix are made from one large body: as many carries as fit under the limit, some 49,800 (#645).
+/// `fmt` gives `LC6003`: the canonical form indents each `d` line by 12 spaces and each `next` line by 8 (5.2), 20 bytes a
+/// carry, some 900 KB more than a file at the limit.
+fn the_carry_trap_on_every_carry() -> Vec<Folder> {
+    let size = usize::try_from(Limits::default().max_file_size).unwrap() - ROOM;
+    let text = |count: usize| {
+        let targets = vec!["_"; count].join(", ");
+        let carries: Vec<String> = (0..count).map(|index| format!("carry c{index} = 0")).collect();
+        let reads: String = (0..count).map(|index| format!("d{index} = core.add(c{index}, z)\n")).collect();
+        let nexts: String = (0..count).map(|index| format!("next c{index} = core.add(c{index}, 1)\n")).collect();
+        format!(
+            "{HEAD}fn f(zs: [i32] = [1, 2]) -> (r: i32) {{\n{targets} = loop {} {{\nb = for z in zs {{\n{reads}last d0\n}}\ndone = core.ge(b, 5)\n{nexts}until done\n}}\nr = 1\n}}\n",
+            carries.join(", ")
+        )
+    };
+    let mut count = size / 80;
+    while text(count).len() > size {
+        count -= count / 20;
+    }
+    alone("f.lcf", text(count))
+}
+
+/// One loop of as many carries as fit under the limit, some 59,000, each read once in the body, `d0 = core.add(c0, 1)` and
+/// `next c0 = d0`, and an `until true` that reads none (#645): the carry trap looks for the line that gives the `next` of
+/// each carry once, not again in the whole body for each carry.
+///
+/// The codes, by hand: `fmt` gives `LC6003`, since the canonical form indents each line of the body by 8 spaces (5.2), 16
+/// bytes a carry, nearly 1 MB more than a file at the limit, and takes away nothing written here. `check` gives nothing:
+/// every carry, `d` value and output is bound once and read (R-2, R-6), and `until true` reads no carry, so there is no trap
+/// (`LC4107`, 6.3).
+fn one_loop_of_the_most_carries() -> Vec<Folder> {
+    let size = usize::try_from(Limits::default().max_file_size).unwrap() - ROOM;
+    let (head, tail) = (format!("{HEAD}fn f() -> (r: i32) {{\n"), "until true\n}\nr = 1\n}\n");
+    // The bytes of carry `index`: its target, its clause and its two lines.
+    let bytes = |index: usize| {
+        let digits = index.to_string().len();
+        "_, ".len() + "carry c = 0, ".len() + digits + "d = core.add(c, 1)\n".len() + 2 * digits + "next c = d\n".len() + 2 * digits
+    };
+    let (mut count, mut total) = (0, head.len() + " = loop {\n".len() + tail.len());
+    while total + bytes(count) <= size {
+        total += bytes(count);
+        count += 1;
+    }
+    let targets = vec!["_"; count].join(", ");
+    let carries: Vec<String> = (0..count).map(|index| format!("carry c{index} = 0")).collect();
+    let reads: String = (0..count).map(|index| format!("d{index} = core.add(c{index}, 1)\n")).collect();
+    let nexts: String = (0..count).map(|index| format!("next c{index} = d{index}\n")).collect();
+    let text = format!("{head}{targets} = loop {} {{\n{reads}{nexts}{tail}", carries.join(", "));
+    assert!(text.len() <= size && count > 50_000, "{count} carries, {} bytes", text.len());
+    alone("f.lcf", text)
+}
+
+/// 190,000 values `c1` … `c190000`, then 400 loops that each trap a carry `c` (#678): the new name of the fix is searched once
+/// for the name `c`, not again past every `cN` for each loop.
+///
+/// The codes, by hand: `fmt` gives `LC6001`, since the canonical form puts the values in code point order (5.2), `c10` before
+/// `c2`, where they are written in the order of their numbers; it keeps the layout written here (4 spaces in the function, 8
+/// in each loop), so it has the same bytes, under the limit, and no `LC6003`. `check` gives `LC4107` on each loop (6.3): the
+/// `next c` is `core.add(c, 1)`, which reads `c`, and the `until` reads `done`, made by another node, `core.ge(c, 5)`, from
+/// `c`; its fix names `c190001`, the first number that no value bears. `r` is bound once (R-2); a value that nothing reads
+/// and the `_` of a loop give nothing more, as in `nodes-300000`.
+fn traps_past_numbered_names() -> Vec<Folder> {
+    let size = usize::try_from(Limits::default().max_file_size).unwrap() - ROOM;
+    let values: String = (1..=190_000).map(|number| format!("    c{number} = 0\n")).collect();
+    let trap = "    _ = loop carry c = 0 {\n        done = core.ge(c, 5)\n        next c = core.add(c, 1)\n        until done\n    }\n";
+    let text = format!("{HEAD}fn f() -> (r: i32) {{\n{values}{}    r = 1\n}}\n", trap.repeat(400));
+    assert!(text.len() <= size, "{} bytes", text.len());
+    alone("f.lcf", text)
+}
+
+/// 250 nested `for` loops, each with an `until`, around lines that each read one value 100 times: what each loop reads from
+/// outside is found once, not again at every level.
+fn until_in_250_nested_loops() -> Vec<Folder> {
+    let open: String = (0..250).map(|depth| format!("_=for i{depth} in 0..2{{\n")).collect();
+    let close = "until t\n}\n".repeat(250);
+    let reads = vec!["s"; 100].join(",");
+    let head = format!("labcraft 1\nuse string\nfn f(s: string = \"a\", t: bool = true)->(r: i32){{\n{open}");
+    // 9,000 lines of 101 terminals each, under the 1,000,000 of `LC4008`, which would stop pass 5 before the trap.
+    let lines: String = (0..9_000).map(|index| format!("v{index}=string.concat({reads})\n")).collect();
+    alone("f.lcf", format!("{head}{lines}{close}r=1\n}}\n"))
 }
 
 /// A function of 100,000 outputs, and 300,000 calls of it written alone, each of nine bytes: the tenth call takes the terminals

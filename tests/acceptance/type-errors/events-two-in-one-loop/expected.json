@@ -1,0 +1,45 @@
+{
+  "schema": "labcraft-check/1",
+  "status": "error",
+  "summary": {
+    "errors": 1,
+    "warnings": 0
+  },
+  "diagnostics": [
+    {
+      "code": "LC4009",
+      "severity": "error",
+      "file": "two_waits.lcf",
+      "span": {
+        "start": {
+          "line": 9,
+          "column": 9
+        },
+        "end": {
+          "line": 11,
+          "column": 10
+        }
+      },
+      "function": "two_waits",
+      "node": {
+        "name": "b",
+        "text": "b = events {"
+      },
+      "related": [
+        {
+          "file": "two_waits.lcf",
+          "span": {
+            "start": {
+              "line": 6,
+              "column": 9
+            },
+            "end": {
+              "line": 8,
+              "column": 10
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

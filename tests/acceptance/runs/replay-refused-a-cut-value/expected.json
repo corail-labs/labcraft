@@ -1,0 +1,24 @@
+{
+  "how": "The setting of `note` at 0 ms, `by` `set`, is one the replay would take (cli.md 6.4, `--replay TRACE`), and its value is cut: `{\"$len\": 4000, \"$head\": \"bench A\"}`, a string of 4,000 code points of which the trace kept the head (commands.md 5, a value too large; a key that starts with `$` is a cut, never a struct). Replayed, a part of the input would be taken as the whole, so the trace cannot be replayed, `LC8114` (cli.md 6.6: a `set` whose value is cut, `$len` and `$head`; decision of the owner, 2026-12-09; commands.md 6.4 and 9.10). Nothing else is wrong with the trace: its function is `follow`, the SHA-256 of `follow.lcf` that it names is the one `sha256sum` gives for the file of the case, the only file the run reads, it ends with `end`, holds no `truncated`, and its other values are whole; so one `LC8114`. A trace that cannot be replayed refuses the run before any node runs (commands.md 9.10; cli.md 6.1, point 2; commands.md 7, `status` and `outputs`): no outputs, the clock at 0, nothing opened. The run diagnostic joins those of `check` and counts in its summary (cli.md 6.1); the program itself checks clean (`next quit = done` does not depend on its carry, so no `LC4107`, spec 6.3; no `err` output, no `ui.get`; cli.md 5), so `LC8114` is the only diagnostic.",
+  "status": "refused",
+  "outputs": [],
+  "clock": {
+    "simulated_ms": 0.0
+  },
+  "resources": {
+    "opened": 0,
+    "open": [],
+    "leaked": []
+  },
+  "check": {
+    "summary": {
+      "errors": 1
+    },
+    "diagnostics": [
+      {
+        "code": "LC8114",
+        "severity": "error"
+      }
+    ]
+  }
+}

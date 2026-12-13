@@ -1,0 +1,13 @@
+labcraft 1
+
+use notifier
+
+/// Found by the long fuzz of `diagram`: a `for` that binds two names and collects one value (`LC2103`). The output that
+/// its body does not give left the frame at its middle, 4 from the terminal of the other, or on it.
+fn set_point() -> (waited: [f64[V]], errs: [error]) {
+    n = notifier.new(initial: 5 V)
+    waited, errs = for k in 0..3 {
+        y, e1 = notifier.wait(n, timeout: 250 ms)
+        collect y
+    }
+}

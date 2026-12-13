@@ -5,3 +5,13 @@ labcraft 1
 /// that is no name, at once; `io.unsupported` for a form of VISA name that comes later (GPIB, USB, VXI-11, HiSLIP).
 extern rust(crate: "labcraft-visa", function: "resolve")
 fn resolve(resource: string, err: error = none) -> (route: Route, err: error)
+
+terminals {
+    left 3
+}
+
+icon 48 32 {
+    path "M14.19 23.63a2.18 2.18 0 1 0 4.36 0a2.18 2.18 0 0 0 -4.36 0" width 2.18
+    path "M31.63 10.55a2.18 2.18 0 1 0 0 -4.36a2.18 2.18 0 0 0 0 4.36z" width 2.18
+    path "M22.91 23.63h5.995a3.815 3.815 0 0 0 0 -7.63h-8.72a3.815 3.815 0 0 1 0 -7.63h4.905" width 2.18
+}

@@ -62,18 +62,23 @@ mod clipboard;
 mod connect;
 mod console;
 mod dispatch;
+mod grid;
 pub mod host;
 mod insert;
 pub mod keys;
+mod operator;
 pub mod pane;
+mod panel_edit;
 pub mod panel_values;
-pub mod panels;
+mod panels;
 mod pill;
 mod running;
 pub mod service;
 mod settings_dialog;
+mod split;
 pub mod text;
 mod types;
+pub mod updates;
 mod values;
 
 pub use console::{Console, RunTab};
@@ -95,10 +100,17 @@ pub struct Prefs {
     pub settings: Map<String, Value>,
     /// Where the last detached window was: the next one opens there (decision of the owner, 2026-11-16).
     pub detached: Option<Place>,
+    /// Where the operator window was on the desktop: it opens there again (ide.md 9).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub operator: Option<Placement>,
     /// A detached window shows its inspector beside its canvas, and its palette of functions on the other side (decision
     /// of the owner, 2026-11-16: the inspector shown, the palette hidden, until the user changes them).
     pub detached_inspector: bool,
     pub detached_palette: bool,
+    /// The `Palette` of the view `Panel` lists the kinds by name, not as a grid of their drawings (ide.md 4).
+    pub panel_palette_list: bool,
+    /// The `Palette` lists the functions by name, not as a grid of their blocks (ide.md 4).
+    pub palette_list: bool,
     /// The insertions of this user, the most recent first, which order quick insertion (notation 2.6): kept on their
     /// machine, with their settings.
     pub recent: Vec<String>,
@@ -143,8 +155,11 @@ impl Default for Prefs {
             layout: None,
             settings: Map::new(),
             detached: None,
+            operator: None,
             detached_inspector: true,
             detached_palette: false,
+            panel_palette_list: false,
+            palette_list: false,
             recent: Vec::new(),
             fields: Fields::default(),
             fields_taken: false,
@@ -200,6 +215,15 @@ pub struct Place {
     pub placement: Option<Placement>,
 }
 
+/// The version of the window, as the top bar says it and a newer release is compared with (ide.md 2).
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// The mark of a newer version in the top bar: no command of the program, the window opens its dialog.
+const UPDATE_MARK: &str = "status.update_mark";
+
+/// The segment of the status bar that shows the `Run` panel: no command of the program, the window answers it.
+const REVEAL_RUN: &str = "status.reveal_run";
+
 /// Where a detached window opens when no window was detached before.
 const FIRST_PLACE: [f32; 4] = [120.0, 90.0, 960.0, 640.0];
 
@@ -223,6 +247,13 @@ pub enum Outward {
     /// `Connect an AI agent` (ide.md 8): write the entry of the MCP server in the MCP clients found, then give the lines
     /// of what was done with [`Ide::connected_clients`].
     ConnectAgent,
+    /// `Help > Check for Updates` (ide.md 2): ask GitHub at once, then give what was found with [`Ide::update_found`].
+    CheckUpdates,
+    /// `Install now` (ide.md 2): download the MSI of this version, check it, start it and close; say how far with
+    /// [`Ide::update_downloading`], or why it stopped with [`Ide::update_failed`].
+    InstallUpdate(String),
+    /// `Cancel` while the MSI downloads.
+    CancelUpdate,
 }
 
 /// What the start page lists, given by the app.
@@ -300,23 +331,37 @@ pub struct Ide {
     consent_questions: agents::Consents,
     /// Work here kept for a client started elsewhere, once its agent was taken: client, folder, project.
     projects_to_keep: Vec<(String, String, String)>,
-    /// What the runs of the window run on, chosen in `Run` (ide.md 4): No simulation until the user chooses.
-    run_on: running::RunOn,
+    /// The bench the runs of the window run on, as chosen in `Run` (ide.md 4); until the user chooses, its default
+    /// ([`Ide::bench`]).
+    run_on: Option<running::RunOn>,
+    /// The simulation file chosen last, which `Run > Real hardware` gives back a second time.
+    last_file: Option<String>,
     /// The simulation files that `Run` offers.
     simulations: running::Simulations,
-    /// A run asked on a simulation file, the function and what it runs on, which starts once `project.describe` says the
-    /// file is still there: F5 never sends a file gone.
-    starting: Option<(String, running::RunOn)>,
+    /// A run asked on a simulation file, or on the default bench, which starts once `project.describe` gives the files: F5
+    /// never sends a file gone, nor reaches the hardware before the window knows whether the project has a simulation
+    /// file. The function, the bench chosen when it was asked, and what the run is given.
+    starting: Option<(String, Option<running::RunOn>, running::Given)>,
+    /// The operator window: what the operator set, and the state of its panel (ide.md 9).
+    operator: operator::OperatorWindow,
+    /// The generation of the operator window closed here, hidden until the session publishes it closed.
+    operator_closed: Option<u64>,
     /// What the window shows of the agents attached: the pill, the highlights, the dots on the tabs, the notice.
     agent_view: agent_view::AgentView,
     /// Whether the app connects MCP clients (`Connect an AI agent`): the desktop, not the web, which shows nothing of AI.
     connects_agents: bool,
     /// Whether the session has the native libraries that reach the simulator and the hardware: the desktop, not the web,
-    /// where `Run` offers No simulation alone (io.md 9).
+    /// where `Run` offers no simulation file, and its bench is said No simulation (io.md 9).
     reaches_hardware: bool,
     /// The `Run` panel was shown at the last frame: the simulation files it offers are asked for again then.
     run_panel_shown: bool,
     connect: connect::Connect,
+    /// Whether the app asks GitHub for a newer release (ide.md 2): the desktop, not the web, which always serves the latest.
+    checks_updates: bool,
+    /// The newer release found, its mark in the top bar and its dialog.
+    updates: updates::Notice,
+    /// `Help > Check for Updates` found again the release skipped: `updates.skipped` is taken out at the next frame.
+    unskip: bool,
     /// The layout of the dock, one value kept across frames: the dock edits it in place.
     workspace: Arc<Workspace<Pane>>,
     /// The OS window of each detached tab that has one, as it was drawn at the last frame.
@@ -424,6 +469,20 @@ pub struct Ide {
     /// The function whose canvas had the keyboard, and the widget of that canvas: the keys of the canvas act on it while
     /// egui still gives it the focus (notation 2.6).
     canvas_focus: Option<(String, egui::Id)>,
+    /// The line of a split that the window moved and the session has not published yet (ide.md 3): the function, the
+    /// tab as the window shows it, and, once the drag ended, the place the session had then. The window never waits for
+    /// the session (architecture 12.7): it shows this until the session publishes another place, or another split.
+    divider_held: Option<(String, Tab, Option<f64>)>,
+    /// The function whose view `Panel` had the keyboard, and the widget of its ground: Delete, F2 and Ctrl+A act on it.
+    panel_focus: Option<(String, egui::Id)>,
+    /// The function whose view `Panel`, rather than its diagram, was used last: the `Palette` lists the kinds of the
+    /// elements while its tab shows that view (ide.md 4).
+    panel_last: Option<String>,
+    /// The `panel.*` commands of the gestures of a panel, by function: a refusal is said, a move refused goes back, and
+    /// an element dropped opens the field of its name.
+    panel_edits: Vec<(String, Reply, PanelAsked)>,
+    /// The element dropped last on the panel of each function: the field of its name opens once the drawing holds it.
+    panel_naming: HashMap<String, String>,
     /// The gesture of a canvas in this frame, and the gesture last said to the host (architecture 12.5).
     canvas_gesture: Option<labcraft_engine::Gesture>,
     gesture_said: Option<labcraft_engine::Gesture>,
@@ -437,12 +496,19 @@ pub struct Ide {
     quick: Option<insert::QuickList>,
     /// The value that a structure being made needs, asked for (notation 2.6).
     values: Option<values::ValueList>,
-    /// The list of types of a terminal of the function (notation 2.4).
+    /// The list of types of a terminal of the function (notation 2.4), or of the type arguments of a call (2.6).
     types: Option<types::TypeList>,
+    /// A `queue.new` or a `notifier.new` inserted, waiting for its type in [`Ide::types`] (notation 2.6).
+    untyped: Option<insert::Untyped>,
     /// The run the window started, followed to its end (decisions of the owner, 2026-11-16).
     running: Option<running::Running>,
     /// The values of the panel of the last run the window started, kept until it starts another (architecture 13.3).
     panel_values: Option<panel_values::PanelValues>,
+    /// The `run.set_element` sent from the panel, by element, whose answers are to come.
+    settings_asked: Vec<(String, Reply)>,
+    /// By function, the elements of its panel with the values of the run, and what they were merged from: the run, the
+    /// answers taken of it and the drawing.
+    panel_shown: HashMap<String, (MergedFrom, Arc<[labcraft_panel::Element]>)>,
     /// A view of the panel showed the run at the last frame: its values are read at this one.
     panel_values_wanted: bool,
     /// The time of the frame, on the clock of egui.
@@ -498,7 +564,8 @@ impl Ide {
             agent_questions: agents::Questions::default(),
             consent_questions: agents::Consents::default(),
             projects_to_keep: Vec::new(),
-            run_on: running::RunOn::default(),
+            run_on: None,
+            last_file: None,
             simulations: running::Simulations::default(),
             starting: None,
             agent_view: agent_view::AgentView::default(),
@@ -506,6 +573,9 @@ impl Ide {
             reaches_hardware: false,
             run_panel_shown: false,
             connect: connect::Connect::default(),
+            checks_updates: false,
+            updates: updates::Notice::default(),
+            unskip: false,
             prefs,
             prefs_changed,
             workspace,
@@ -566,6 +636,11 @@ impl Ide {
             failures: Vec::new(),
             canvas_rect: None,
             canvas_focus: None,
+            divider_held: None,
+            panel_focus: None,
+            panel_last: None,
+            panel_edits: Vec::new(),
+            panel_naming: HashMap::new(),
             canvas_gesture: None,
             gesture_said: None,
             waiting: None,
@@ -574,9 +649,14 @@ impl Ide {
             quick: None,
             values: None,
             types: None,
+            untyped: None,
             selecting: Vec::new(),
             running: None,
             panel_values: None,
+            operator: operator::OperatorWindow::default(),
+            operator_closed: None,
+            settings_asked: Vec::new(),
+            panel_shown: HashMap::new(),
             panel_values_wanted: false,
             run_tab: RunTab::default(),
             now: 0.0,
@@ -643,9 +723,58 @@ impl Ide {
         self.consent_questions.any()
     }
 
-    /// What the runs of the window run on (ide.md 4).
-    pub fn run_on(&self) -> &running::RunOn {
-        &self.run_on
+    /// The bench the runs of the window run on (ide.md 4): the one chosen in `Run`; until the user chooses, the first
+    /// simulation file of the project, or Real hardware when it has none (#578: real time is the default, and a project
+    /// that has a simulated bench does not reach the hardware by surprise). Real hardware where the host has no native
+    /// library, said No simulation.
+    pub fn bench(&self) -> running::RunOn {
+        if !self.reaches_hardware {
+            return running::RunOn::RealHardware;
+        }
+        let first = || self.simulations.files.iter().find(|file| !file.starts_with("<labcraft>/")).cloned().map(running::RunOn::File);
+        self.run_on.clone().or_else(first).unwrap_or(running::RunOn::RealHardware)
+    }
+
+    /// Where a run of the function shown would go (ide.md 2): none until the simulation files are known, where the bench
+    /// could be the hardware for want of knowing them. Only Real hardware, reached, is tinted. A simulation file chosen
+    /// and gone is said so, as a run would say it. While the operator window is open, which always runs in real time, Real
+    /// hardware chosen and reached is said so, tinted, whatever the clock of the toolbar (#605).
+    fn bench_segment(&self, operator: bool) -> Option<Segment> {
+        if self.reaches_hardware && !self.simulations.known {
+            return None;
+        }
+        let real_time = self.settings.real_time;
+        // The clock a run that would reach the bench runs on: the operator window always runs in real time.
+        let clock = real_time || operator;
+        let bench = self.bench();
+        let segment = Segment::new(bench.short(clock, self.reaches_hardware)).command(REVEAL_RUN);
+        Some(match &bench {
+            running::RunOn::File(file) if !self.simulations.files.contains(file) => Segment::new("Simulation file gone")
+                .command(REVEAL_RUN)
+                .hover(format!("The simulation file `{file}` is gone: choose what a run goes on in Run")),
+            running::RunOn::File(file) => segment.hover(format!("A run goes to the simulation {file}: click to show the Run panel")),
+            running::RunOn::RealHardware if !real_time && bench.reaches(clock, self.reaches_hardware) => segment.warn().hover(
+                "The operator window runs in real time and reaches the real instruments; a run of this window, on the simulated clock, \
+                 reaches none. Click to show the Run panel",
+            ),
+            running::RunOn::RealHardware if bench.reaches(clock, self.reaches_hardware) => {
+                segment.warn().hover("A run goes to the real instruments and devices: click to show the Run panel")
+            }
+            running::RunOn::RealHardware => segment.hover("A run reaches no instrument: click to show the Run panel"),
+        })
+    }
+
+    /// What the window says of its bench, on the clock of the toolbar: Real hardware only where a run reaches it.
+    fn bench_label(&self, real_time: bool) -> String {
+        self.bench().label(real_time, self.reaches_hardware)
+    }
+
+    /// The bench the user chose, in `Run` or in the menu; the simulation file it leaves is kept as the one chosen last.
+    fn choose_bench(&mut self, on: running::RunOn) {
+        if let running::RunOn::File(file) = self.bench() {
+            self.last_file = Some(file);
+        }
+        self.run_on = Some(on);
     }
 
     /// The user's answers to the questions about the agents, since the last call.
@@ -674,9 +803,64 @@ impl Ide {
     }
 
     /// The session of the app runs programs with the native libraries, on the simulator and on real hardware (io.md 9):
-    /// the desktop says so once; the web, whose session has none, does not, and `Run` offers No simulation alone.
+    /// the desktop says so once; the web, whose session has none, does not, and `Run` offers no simulation file.
     pub fn set_reaches_hardware(&mut self, reaches: bool) {
         self.reaches_hardware = reaches;
+    }
+
+    /// The app asks GitHub for a newer release (ide.md 2): the desktop says so once, and `Help` gets `Check for Updates`.
+    pub fn set_checks_updates(&mut self, checks: bool) {
+        self.checks_updates = checks;
+    }
+
+    /// Whether the checks at start and each day run: `updates.check` (commands.md 9.7).
+    pub fn checks_updates_by_itself(&self) -> bool {
+        self.checks_updates && self.settings.update_checks
+    }
+
+    /// What a check for a newer release came to (ide.md 2): `asked` by `Help > Check for Updates`, which answers in its
+    /// dialog; the others change only the mark of the top bar.
+    pub fn update_found(&mut self, found: updates::Found, asked: bool) {
+        if self.updates.found(found, asked, &self.settings.skipped) {
+            self.unskip = true;
+        }
+    }
+
+    /// How far the download of the MSI is (ide.md 2, `Install now`): bytes done, and all of them when known.
+    pub fn update_downloading(&mut self, done: u64, total: Option<u64>) {
+        self.updates.downloading(done, total);
+    }
+
+    /// Why `Install now` stopped, said in its dialog.
+    pub fn update_failed(&mut self, why: String) {
+        self.updates.install_failed(why);
+    }
+
+    /// What closing the window to install a newer version stops, as its dialog says before it goes on (ide.md 2).
+    fn update_stops(&self, view: &Published) -> Vec<String> {
+        let mut stops = Vec::new();
+        if self.running.is_some() {
+            stops.push("the run going".to_owned());
+        }
+        if view.operator.as_ref().is_some_and(|published| self.operator_closed != Some(published.generation)) {
+            stops.push("the operator window, and its run".to_owned());
+        }
+        let open = |file: &str| {
+            let detached = view.detached.iter().filter_map(WindowShown::tab);
+            view.opened.iter().cloned().chain(detached).any(|tab| file_of_opened(view, &tab) == Some(file))
+        };
+        let typing = self.drawn.values().any(|drawn| drawn.canvas.typing())
+            || self.texts.iter().any(|(file, editing)| editing.dirty() && open(file))
+            || self.blocks.values().any(block::BlockPane::typing)
+            || self.renaming.typing()
+            || self.new_function.typing();
+        if typing {
+            stops.push("a text typed and not written".to_owned());
+        }
+        if !self.agent_view.connected.is_empty() {
+            stops.push("the agents attached: close their MCP clients too, or the installer may not replace their server".to_owned());
+        }
+        stops
     }
 
     /// What `Connect an AI agent` did, a line for each client (mcp.md 9), shown until the user closes it.
@@ -798,7 +982,8 @@ impl Ide {
             self.callables.list.iter().map(|callable| callable.library.clone()).filter(|library| !library.is_empty()).collect();
         libraries.sort();
         libraries.dedup();
-        for set in self.settings_dialog.show(ctx, &stores, host.is_some(), &libraries) {
+        let functions: Vec<String> = view.functions.iter().map(|listed| listed.function.clone()).collect();
+        for set in self.settings_dialog.show(ctx, &stores, host.is_some(), &libraries, &functions) {
             self.write_setting(set.key, set.value, set.project, host, view, outward);
         }
     }
@@ -868,7 +1053,10 @@ impl Ide {
         if self.canvas_focus.as_ref().is_some_and(|(_, id)| !ctx.memory(|memory| memory.has_focus(*id))) {
             self.canvas_focus = None;
         }
-        let typing = ctx.egui_wants_keyboard_input() && self.canvas_focus.is_none();
+        if self.panel_focus.as_ref().is_some_and(|(_, id)| !ctx.memory(|memory| memory.has_focus(*id))) {
+            self.panel_focus = None;
+        }
+        let typing = ctx.egui_wants_keyboard_input() && self.canvas_focus.is_none() && self.panel_focus.is_none();
         self.text_focus = self
             .texts
             .values()
@@ -876,6 +1064,8 @@ impl Ide {
             .map(|editing| editing.file.clone());
         let panel = match (&self.canvas_focus, &self.text_focus) {
             (Some(_), _) => Some(keys::DIAGRAM_SCOPE),
+            // The view `Panel` takes the keys of the canvas, and keeps those that edit it (`Ide::panel_key`).
+            (None, _) if self.panel_focus.is_some() => Some(keys::DIAGRAM_SCOPE),
             (None, Some(_)) => Some(keys::TEXT_SCOPE),
             (None, None) => None,
         };
@@ -964,22 +1154,38 @@ impl Ide {
             self.follow_texts(host, &view, ui.ctx());
             self.take_clips(ui.ctx(), host);
             self.follow_run(host, ui.ctx());
-            self.follow_panel_values(host, ui.ctx());
+            self.follow_panel_values(host, view.checks, ui.ctx());
             self.sync_tabs(ui.ctx(), &view);
             self.sync_order(host, &view);
             self.take_drawing(&view);
-            self.callables.refresh(host, view.checks);
-            // Asked only while `Run` shows them, after each check, or for a run about to start on a file.
-            if (std::mem::take(&mut self.run_panel_shown) || self.starting.is_some()) && self.reaches_hardware {
-                self.simulations.refresh(host, view.checks, &mut self.run_on);
+            self.callables.refresh(host, view.checks, &view.settings);
+            // Asked once, so that the default bench is known; then only while `Run` shows them, after each check, or for a
+            // run about to start.
+            let panel = std::mem::take(&mut self.run_panel_shown);
+            if (panel || self.starting.is_some() || !self.simulations.known || self.target(&view).function.is_some()) && self.reaches_hardware {
+                if panel || self.starting.is_some() {
+                    self.simulations.refresh(host, view.checks, &mut self.run_on);
+                } else {
+                    // Only the segment of the status bar reads them: a file chosen and gone stays chosen, and is said so.
+                    let mut chosen = self.run_on.clone();
+                    self.simulations.refresh(host, view.checks, &mut chosen);
+                }
             }
             if !self.simulations.waiting()
-                && let Some((function, on)) = self.starting.take()
+                && let Some((function, chosen, given)) = self.starting.take()
             {
-                if on == self.run_on {
-                    self.running = Some(running::Running::start(host, &function, self.now, self.settings.record_values, &on));
-                } else {
-                    self.say(format!("Run {function}: the simulation file `{}` is gone; choose what it runs on in Run", on.label()));
+                match chosen {
+                    Some(running::RunOn::File(file)) if !self.simulations.files.contains(&file) => {
+                        self.say(format!("Run {function}: the simulation file `{file}` is gone; choose what it runs on in Run"));
+                    }
+                    // Never on the hardware for want of knowing whether the project has a simulation file.
+                    None if !self.simulations.known => {
+                        self.say(format!("Run {function}: the simulation files of the project are not known; choose what it runs on in Run"));
+                    }
+                    _ => {
+                        let on = self.bench();
+                        self.running = Some(running::Running::start_given(host, &function, self.now, self.settings.record_values, &on, given));
+                    }
                 }
             }
         }
@@ -1011,14 +1217,19 @@ impl Ide {
             self.make_catalog(false);
         }
         let entries = if self.palette.is_open() {
-            catalog::palette_entries(&self.keymap, host.is_some(), self.offers_agents(), self.in_memory, self.reaches_hardware)
+            catalog::palette_entries(&self.keymap, host.is_some(), self.offers_agents(), self.in_memory, self.reaches_hardware, self.checks_updates)
         } else {
             Vec::new()
         };
         let workspaces = catalog::workspaces();
         let palette_key = keys::key_of(&self.keymap, &CommandRef::new(keys::PALETTE));
-        let right: Vec<Segment> =
+        let mut right: Vec<Segment> =
             if self.agents_shown(host) { vec![pill::segment(&self.agent_view.connected, self.waiting.as_deref())] } else { Vec::new() };
+        // The version, and the mark of a newer one (ide.md 2).
+        right.push(match self.updates.mark(&self.settings.skipped) {
+            Some(newer) => Segment::new(VERSION).dot().hover(format!("LabCraft {} is out", newer.version)).command(UPDATE_MARK),
+            None => Segment::new(VERSION).hover(format!("LabCraft {VERSION}")),
+        });
         // The interface of the window (decisions of the owner, 2026-11-16): the theme, then the detached mode to come.
         let tools = [
             Tool { icon: Icon::Settings, hover: "Settings".to_owned(), command: keys::SETTINGS.to_owned(), planned: false },
@@ -1072,6 +1283,7 @@ impl Ide {
                 }
                 Answer::Workspace(WorkspaceAsked::Planned(planned)) => self.card.open(planned),
                 Answer::OpenPalette => self.open_palette(&view),
+                Answer::Segment(command) if command == UPDATE_MARK => self.updates.open(),
                 Answer::Segment(command) => self.run(CommandRef::new(command), host, &view, &mut outward),
                 Answer::Opens(command, below) if command == pill::COMMAND => self.agent_view.pill.toggle(below),
                 Answer::Opens(command, _) => self.run(CommandRef::new(command), host, &view, &mut outward),
@@ -1099,13 +1311,20 @@ impl Ide {
             }
         }
         let status = self.status(&view);
+        // The canvases that this frame draws say their hint again; one that is not drawn (another view) leaves none.
+        for drawn in self.drawn.values_mut() {
+            drawn.canvas.clear_hint();
+        }
         let status_bar = egui::Panel::bottom("ide-status")
             .frame(kit_shell::theme::bar_frame(&tokens).inner_margin(egui::Margin::symmetric(8, 3)))
             .show(ui, |ui| kit_shell::status::show(ui, &status.0, &status.1));
         // The notice of an agent stands over the right end of the status bar.
         let notice_corner = status_bar.response.rect.right_top();
-        if let Some((command, params)) = status_bar.inner {
-            self.run(CommandRef::with_params(command, params), host, &view, &mut outward);
+        match status_bar.inner {
+            // Not a command of the program: the window brings its `Run` panel forward, as its other panels do.
+            Some((command, _)) if command == REVEAL_RUN => self.panel_asked(panels::Asked::Reveal(Pane::Run), host, &view, &mut outward),
+            Some((command, params)) => self.run(CommandRef::with_params(command, params), host, &view, &mut outward),
+            None => {}
         }
         match host {
             None => {
@@ -1115,7 +1334,10 @@ impl Ide {
                     }
                 });
             }
-            Some(host) => self.dock(ui, host, &view, start, &entries, &mut outward),
+            Some(host) => {
+                self.dock(ui, host, &view, start, &entries, &mut outward);
+                self.show_operator(ui, host, &view, &mut outward);
+            }
         }
         // The list of quick insertion opened in a window of the system is drawn there (`Content::window_drawn`): its
         // place is in the frame of that window.
@@ -1146,6 +1368,17 @@ impl Ide {
         }
         self.show_settings(ui.ctx(), host, &view, &mut outward);
         self.connect.show(ui.ctx());
+        if std::mem::take(&mut self.unskip) {
+            self.write_setting(keyed::UPDATES_SKIPPED, Value::Null, false, host, &view, &mut outward);
+        }
+        let stops = if self.updates.is_confirming() { self.update_stops(&view) } else { Vec::new() };
+        match self.updates.show(ui.ctx(), VERSION, &stops) {
+            Some(updates::Asked::Open(page)) => outward.push(Outward::OpenLink(page)),
+            Some(updates::Asked::Skip(version)) => self.write_setting(keyed::UPDATES_SKIPPED, json!(version), false, host, &view, &mut outward),
+            Some(updates::Asked::Install(version)) => outward.push(Outward::InstallUpdate(version)),
+            Some(updates::Asked::CancelInstall) => outward.push(Outward::CancelUpdate),
+            None => {}
+        }
         // Over everything, the settings included: the agent waits for the answer.
         // The projects kept for clients started elsewhere, once their agent was taken.
         for (client, folder, project) in std::mem::take(&mut self.projects_to_keep) {
@@ -1420,6 +1653,46 @@ impl Ide {
                 false
             }
         });
+        // The commands of the gestures of a panel (ide.md 3): an element dropped is selected, with the field of its name
+        // open; a move or a resize refused, or that changed nothing, goes back; a name refused opens its field again, with
+        // the text typed.
+        let mut dropped = Vec::new();
+        let mut placed_back = Vec::new();
+        let mut renamed_back = Vec::new();
+        self.panel_edits.retain(|(function, reply, asked)| match reply.take() {
+            None => true,
+            Some(Ok(result)) => {
+                if *asked == PanelAsked::Added
+                    && let Some(element) = added_element(&result)
+                {
+                    dropped.push((function.clone(), element));
+                }
+                if result.get("step").is_some_and(Value::is_null) {
+                    placed_back.push(function.clone());
+                }
+                false
+            }
+            Some(Err(error)) => {
+                failures.push(format!("{function}: {}", error.message));
+                placed_back.push(function.clone());
+                if let PanelAsked::Renamed { element, text } = asked {
+                    renamed_back.push((function.clone(), element.clone(), text.clone()));
+                }
+                false
+            }
+        });
+        for (function, element, text) in renamed_back {
+            self.panels.entry(function).or_default().name(&element, &text);
+        }
+        for function in placed_back {
+            if let Some(panel) = self.panels.get_mut(&function) {
+                panel.cancel();
+            }
+        }
+        for (function, element) in dropped {
+            self.ask_panel_select(host, &function, vec![element.clone()]);
+            self.panel_naming.insert(function, element);
+        }
         for function in moved_back {
             if let Some(drawn) = self.drawn.get_mut(&function) {
                 drawn.canvas.cancel_move();
@@ -1439,7 +1712,7 @@ impl Ide {
             }
             let nodes =
                 selection.nodes.iter().map(|name| renamed.iter().find(|(from, _)| from == name).map_or_else(|| name.clone(), |(_, to)| to.clone()));
-            let wires = selection.wires.iter().filter(|wire| !wire.contains('@')).cloned().collect();
+            let wires = selection.wires.iter().filter(|wire| !wire.wire.contains('@')).cloned().collect();
             let asked = Selection { nodes: nodes.collect(), wires, terminals: selection.terminals.clone() };
             self.ask_select(host, &function, asked);
         }
@@ -1510,7 +1783,17 @@ impl Ide {
         let Some(running) = &mut self.running else { return };
         ctx.request_repaint_after(std::time::Duration::from_secs_f64(running::EVERY));
         let function = running.function.clone();
-        match running.follow(host, ctx.input(|input| input.time)) {
+        let heard = running.follow(host, ctx.input(|input| input.time));
+        // A run that ends at its first answer still has its values to read, after it.
+        if let Some(run) = running.run()
+            && self.panel_values.as_ref().is_none_or(|values| values.run != run)
+        {
+            if let Some(before) = &self.panel_values {
+                self.operator.keep(before);
+            }
+            self.panel_values = Some(panel_values::PanelValues::new(&function, run));
+        }
+        match heard {
             running::Heard::Going => {}
             running::Heard::Ended(outcome) => {
                 self.running = None;
@@ -1527,15 +1810,25 @@ impl Ide {
     }
 
     /// Reads the values of the panel of the run the window started, once a frame while a view of its panel shows it (`run.panel`,
-    /// architecture 13.3): a run that has its id takes the place of the last one.
-    fn follow_panel_values(&mut self, host: &dyn Host, ctx: &egui::Context) {
-        if let Some(running) = &self.running
-            && let Some(run) = running.run()
-            && self.panel_values.as_ref().is_none_or(|values| values.run != run)
-        {
-            self.panel_values = Some(panel_values::PanelValues::new(&running.function, run));
+    /// architecture 13.3): a run that has its id takes the place of the last one. After the run, its values stay until a check
+    /// of the session, which a change of the file makes (ide.md 3). Takes the answers of `run.set_element`.
+    fn follow_panel_values(&mut self, host: &dyn Host, checks: u64, ctx: &egui::Context) {
+        self.take_settings();
+        let going = self.running.as_ref().and_then(running::Running::run).map(str::to_owned);
+        let Some(values) = &mut self.panel_values else {
+            self.panel_shown.clear();
+            return;
+        };
+        // The merged elements of another run are no longer shown.
+        self.panel_shown.retain(|_, (from, _)| from.0 == values.run);
+        if going.as_ref().is_some_and(|run| *run == values.run) || values.checks.is_none() {
+            values.checks = Some(checks);
+        } else if values.checks != Some(checks) {
+            self.operator.keep(values);
+            self.panel_values = None;
+            self.panel_shown.clear();
+            return;
         }
-        let Some(values) = &mut self.panel_values else { return };
         if std::mem::take(&mut self.panel_values_wanted) && !values.ended() {
             values.follow(host);
             ctx.request_repaint();
@@ -1545,6 +1838,49 @@ impl Ide {
     /// The values of the panel of the last run the window started of `function`, as `run.panel` gave them so far.
     pub fn panel_values(&self, function: &str) -> Option<&panel_values::PanelValues> {
         self.panel_values.as_ref().filter(|values| values.function == function)
+    }
+
+    /// The run of the window, whose panel a user operates: going, in real time, and of `function`.
+    fn operated_run(&self, function: &str) -> Option<String> {
+        let running = self.running.as_ref().filter(|running| running.function == function && running.real_time())?;
+        running.run().map(str::to_owned)
+    }
+
+    /// A control operated on the panel of the run going: `run.set_element`, as an agent does it (ide.md 3).
+    fn set_element(&mut self, host: &dyn Host, run: &str, intent: labcraft_panel::Intent) {
+        let (element, act) = match intent {
+            labcraft_panel::Intent::Operate { element, act } => (element, act),
+            labcraft_panel::Intent::Say(text) => {
+                self.say(text);
+                return;
+            }
+            _ => return,
+        };
+        let value = match act {
+            labcraft_panel::Act::Set(value) => value,
+            labcraft_panel::Act::Press => Value::Bool(true),
+            labcraft_panel::Act::Release => Value::Bool(false),
+        };
+        let reply = host.send("run.set_element", json!({ "run": run, "element": element, "value": value }));
+        self.settings_asked.push((element, reply));
+    }
+
+    /// Takes the answers of `run.set_element`: a refusal is said, as the window says what a command refused.
+    fn take_settings(&mut self) {
+        let mut said = Vec::new();
+        self.settings_asked.retain(|(element, reply)| match reply.take() {
+            None => true,
+            Some(Ok(_)) => false,
+            // The run ended before the value came: nothing to say.
+            Some(Err(error)) if matches!(error.code, "run.not_running" | "run.unknown") => false,
+            Some(Err(error)) => {
+                said.push(format!("{element}: {}", error.message));
+                false
+            }
+        });
+        for text in said {
+            self.say(text);
+        }
     }
 
     /// A view of the panel shows the run of the window at this frame: its values are read at the next one.
@@ -1574,6 +1910,248 @@ impl Ide {
             }
             _ => self.outcomes.get(function).map(|outcome| panels::RunSaid { said: outcome.said.clone(), unrecorded: outcome.unrecorded }),
         }
+    }
+
+    /// Starts a run of `function` with what it is given, on the bench of the window: on a simulation file, or on the bench
+    /// by default, once the window knows the files of the project. A file the window showed, chosen or by default, that
+    /// is gone by then is said so: the run never falls back to Real hardware unseen.
+    fn start_run(&mut self, host: &dyn Host, function: String, given: running::Given) {
+        self.outcomes.remove(&function);
+        if self.reaches_hardware && self.run_on != Some(running::RunOn::RealHardware) {
+            self.simulations.ask(host);
+            let shown = match self.bench() {
+                running::RunOn::File(file) => Some(running::RunOn::File(file)),
+                running::RunOn::RealHardware => self.run_on.clone(),
+            };
+            self.starting = Some((function, shown, given));
+        } else {
+            let on = self.bench();
+            self.running = Some(running::Running::start_given(host, &function, self.now, self.settings.record_values, &on, given));
+        }
+    }
+
+    /// The operator window (ide.md 9), while the session holds it open: a window of the system where the app opens them, else
+    /// a window floating in the window of the project (the web). Closing it asks the session, and closes no tab.
+    fn show_operator(&mut self, ui: &mut egui::Ui, host: &dyn Host, view: &Published, outward: &mut Vec<Outward>) {
+        let Some(published) = view.operator.clone() else {
+            self.operator.close();
+            self.operator_closed = None;
+            return;
+        };
+        // Closed here: hidden until the session says so, unless it opens it again meanwhile.
+        if self.operator_closed == Some(published.generation) {
+            return;
+        }
+        self.operator_closed = None;
+        let ctx = ui.ctx().clone();
+        // Brought to the front again by `view.operator_window`.
+        let raised = self.operator.raised != published.raised;
+        let fresh = self.operator.follow(&published.function) || !self.operator.open || raised;
+        self.operator.raised = published.raised;
+        let title = format!("{}: operator", published.function);
+        let system = WindowHost::of(&ctx);
+        let close;
+        let mut asked = None;
+        if cfg!(feature = "native-windows") && system.opens_windows() && system.positions_reported() {
+            let place = (!self.operator.open).then(|| operator::place(&ctx, self.prefs.operator.as_ref()));
+            let document = kit_shell::document::Document { mark: brand_mark(), name: "labcraft", title: &title, place };
+            let shown = kit_shell::document::show(ui, "operator", &document, |ui| asked = self.operator_body(ui, host, view, &published));
+            close = shown.close;
+            if let Some(viewport) = shown.viewport {
+                if fresh {
+                    system.act(viewport, WindowAction::Focus);
+                }
+                // Where the user puts it, kept for the next time it opens.
+                let placement = system.placement(viewport, self.prefs.operator.clone());
+                if placement.is_some() && placement != self.prefs.operator {
+                    self.prefs.operator = placement;
+                    self.prefs_changed = true;
+                }
+            }
+        } else {
+            let mut open = true;
+            let id = egui::Id::unique("ide-operator");
+            if fresh {
+                ctx.move_to_top(egui::LayerId::new(egui::Order::Middle, id));
+            }
+            egui::Window::new(&title)
+                .id(id)
+                .open(&mut open)
+                .default_size(egui::vec2(640.0, 440.0))
+                .constrain(true)
+                .show(&ctx, |ui| asked = self.operator_body(ui, host, view, &published));
+            close = !open;
+        }
+        self.operator.open = true;
+        if close {
+            let reply = host.send("view.close_operator_window", json!({}));
+            self.pending.push(("view.close_operator_window".to_owned(), reply));
+            self.operator_closed = Some(published.generation);
+            self.operator.close();
+            return;
+        }
+        match asked {
+            Some(panels::Asked::Window(keys::RUN)) => self.operator_run(host, view, &published),
+            Some(asked) => self.panel_asked(asked, Some(host), view, outward),
+            None => {}
+        }
+    }
+
+    /// What the operator window shows (ide.md 9): `Run` and `Abort`, what the run runs on and how it goes, then the panel
+    /// alone, as the view `Panel` draws it during a run. No click selects or moves.
+    fn operator_body(
+        &mut self,
+        ui: &mut egui::Ui,
+        host: &dyn Host,
+        view: &Published,
+        published: &labcraft_engine::view::Operator,
+    ) -> Option<panels::Asked> {
+        let function = published.function.as_str();
+        let mut asked = None;
+        // Its keys while it has focus, in a window of the system: Run and Abort; nothing else acts from it.
+        if ui.ctx().viewport_id() != egui::ViewportId::ROOT && ui.input(|input| input.viewport().focused.unwrap_or(false)) {
+            for command in self.key_hits(ui.ctx()) {
+                match command.id.as_str() {
+                    keys::RUN => asked = Some(panels::Asked::Window(keys::RUN)),
+                    // As its button: a run of another function is not its to abort.
+                    keys::STOP if self.running.as_ref().is_some_and(|running| running.function == function) => {
+                        asked = Some(panels::Asked::Window(keys::STOP));
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let elements = self.operator_elements(published);
+        let refused = self.operator_refused(view, function, elements.as_deref());
+        let key = |id: &str| keys::key_of(&self.keymap, &CommandRef::new(id)).map(|key| format!(" ({key})")).unwrap_or_default();
+        egui::Frame::new().inner_margin(egui::Margin::symmetric(8, 6)).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                let hover = match &refused {
+                    Ok(()) => format!("Run {function}{}", key(keys::RUN)),
+                    Err(why) => why.clone(),
+                };
+                // Named for the readers of the screen, as the operator reads them.
+                let named = |response: egui::Response, enabled: bool, label: String| {
+                    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, &label));
+                    response.clicked()
+                };
+                if named(icon::button(ui, Icon::Run, refused.is_ok(), &hover), refused.is_ok(), format!("Run {function}")) {
+                    asked = Some(panels::Asked::Window(keys::RUN));
+                }
+                let abortable = self.running.as_ref().is_some_and(|running| running.function == function && !running.stopping());
+                let abort = icon::button(ui, Icon::Stop, abortable, &format!("Abort the run{}", key(keys::STOP)));
+                if named(abort, abortable, format!("Abort the run of {function}")) {
+                    asked = Some(panels::Asked::Window(keys::STOP));
+                }
+                ui.separator();
+                // It runs in real time, whatever the toolbar says (ide.md 9).
+                ui.label(RichText::new(format!("On: {}", self.bench_label(true))).weak());
+                ui.separator();
+                // How the run goes, or what keeps `Run` greyed.
+                match (self.run_said(Some(function), self.now), &refused) {
+                    (Some(said), _) if self.running.as_ref().is_some_and(|running| running.function == function) => {
+                        ui.label(said.said);
+                    }
+                    (_, Err(why)) => {
+                        ui.label(RichText::new(why).color(ui.visuals().warn_fg_color));
+                    }
+                    (Some(said), Ok(())) => {
+                        ui.label(said.said.lines().next().unwrap_or_default().to_owned());
+                    }
+                    (None, Ok(())) => {}
+                }
+            });
+        });
+        ui.separator();
+        let Some(elements) = elements else {
+            ui.centered_and_justified(|ui| {
+                ui.label(RichText::new("This function does not draw now: see Problems in the window of the project").weak())
+            });
+            return asked;
+        };
+        if elements.is_empty() {
+            ui.centered_and_justified(|ui| ui.label(RichText::new("No element on the panel.").weak()));
+            return asked;
+        }
+        // While the run goes, and after it until every change it made is read.
+        if self.panel_values(function).is_some_and(|values| !values.ended())
+            || self.running.as_ref().is_some_and(|running| running.function == function)
+        {
+            self.want_panel_values();
+        }
+        let theme = if self.settings.dark { labcraft_panel::Theme::Dark } else { labcraft_panel::Theme::Light };
+        let operated = self.operated_run(function);
+        let pane = &mut self.operator.pane;
+        let intents = egui::ScrollArea::both().auto_shrink(false).show(ui, |ui| pane.show(ui, &elements, theme, true)).inner;
+        for intent in intents {
+            if let labcraft_panel::Intent::Say(text) = intent {
+                self.say(text);
+                continue;
+            }
+            match &operated {
+                Some(run) => self.set_element(host, run, intent),
+                // A run of the function that is not operated (it has not given its id yet): nothing is set.
+                None if self.running.as_ref().is_some_and(|running| running.function == function)
+                    || self.starting.as_ref().is_some_and(|(starting, _, _)| *starting == function) => {}
+                None => {
+                    let labcraft_panel::Intent::Operate { element, act } = intent else { continue };
+                    self.operator.operate(&elements, &element, act);
+                }
+            }
+        }
+        asked
+    }
+
+    /// The elements the operator window shows: its panel with the values of its controls and of the last run.
+    fn operator_elements(&mut self, published: &labcraft_engine::view::Operator) -> Option<Arc<[labcraft_panel::Element]>> {
+        let values = self.panel_values.as_ref().filter(|values| values.function == published.function);
+        published.panel.as_ref().map(|panel| self.operator.elements(panel, published.generation, values))
+    }
+
+    /// Why `Run` is greyed in the operator window: what greys it everywhere, then an input that no control gives.
+    fn operator_refused(&self, view: &Published, function: &str, elements: Option<&[labcraft_panel::Element]>) -> Result<(), String> {
+        self.can_start(view, Some(function))?;
+        let Some(listed) = view.functions.iter().find(|listed| listed.function == function) else { return Ok(()) };
+        let Some(elements) = elements else { return Err("Run: the function does not draw now: see Problems".to_owned()) };
+        match self.operator.missing(listed, elements, self.panel_values(function), self.operator.pane.pending(elements)) {
+            Some(missing) => Err(missing.said()),
+            None => Ok(()),
+        }
+    }
+
+    /// `Run` of the operator window: the values of its controls, in real time, on what `Run` of the window of the
+    /// project chose; a run started by the user, which asks no question (io.md 9).
+    fn operator_run(&mut self, host: &dyn Host, view: &Published, published: &labcraft_engine::view::Operator) {
+        let function = published.function.clone();
+        let elements = self.operator_elements(published);
+        if let Err(why) = self.operator_refused(view, &function, elements.as_deref()) {
+            // A refused `Run` leaves what is typed alone: the field enters it when the focus leaves it, as the window does.
+            self.say(why);
+            return;
+        }
+        let Some(mut elements) = elements.filter(|_| view.functions.iter().any(|listed| listed.function == function)) else { return };
+        // What is typed in a field that still has the focus is the operator's: entered before the controls are read (#613).
+        // No run of the function goes here (`can_start` refused otherwise), so it is the window's to hold, not the run's.
+        let typed = self.operator.pane.enter_typed(&elements);
+        if !typed.is_empty() {
+            for intent in typed {
+                match intent {
+                    labcraft_panel::Intent::Operate { element, act } => self.operator.operate(&elements, &element, act),
+                    // A unit that spells two (#610): said, and no run starts on a value the operator did not mean.
+                    labcraft_panel::Intent::Say(text) => {
+                        self.say(text);
+                        return;
+                    }
+                    _ => {}
+                }
+            }
+            let Some(again) = self.operator_elements(published) else { return };
+            elements = again;
+        }
+        // The values of the run before stay until the new run starts (scenario 1, point 5): its controls give way at once.
+        let before = self.panel_values.as_ref().filter(|values| values.function == function).map(|values| values.run.as_str());
+        let panel = self.operator.start(&elements, before);
+        self.start_run(host, function, running::Given { panel: Some(panel), real_time: true });
     }
 
     /// Asks the session to detach, dock or close a tab, as a gesture on the dock did.
@@ -1786,7 +2364,7 @@ impl Ide {
     fn menus(&self, view: &Published, project: bool) -> Tracked<MenuBar> {
         let mut bar = Tracked::new(
             craft_menu::layout(
-                &keys::menus(self.offers_agents(), self.in_memory, self.reaches_hardware),
+                &keys::menus(self.offers_agents(), self.in_memory, self.reaches_hardware, self.checks_updates),
                 Target::current(),
                 &LayoutOptions::new("LabCraft"),
             )
@@ -1832,11 +2410,13 @@ impl Ide {
                     item_state(!held, checked)
                 }
                 keys::CONNECT_AGENT => item_state(!self.connect.is_open(), None),
-                keys::REAL_HARDWARE => item_state(true, Some(self.run_on == running::RunOn::RealHardware)),
+                keys::CHECK_UPDATES => item_state(!self.updates.is_checking(), None),
+                keys::REAL_HARDWARE => item_state(true, Some(self.bench() == running::RunOn::RealHardware)),
                 keys::PLANNED_PAUSE | keys::PLANNED_BREAKPOINT | keys::PLANNED_WATCH | keys::PLANNED_BUILD | keys::PLANNED_DETACHED_MODE => {
                     item_state(true, None)
                 }
                 keys::RECORD => item_state(true, Some(self.settings.record_values)),
+                keys::REAL_TIME => item_state(true, Some(self.settings.real_time)),
                 keys::SETTINGS => item_state(true, None),
                 keys::RUN => item_state(self.can_run(view, shown).is_ok(), None),
                 keys::STOP => item_state(self.running.as_ref().is_some_and(|running| !running.stopping()), None),
@@ -1850,6 +2430,7 @@ impl Ide {
                     item_state(shown.is_some(), Some(asked == now))
                 }
                 "view.set_standard_view" => item_state(project, Some(view.standard_everywhere)),
+                "view.operator_window" => item_state(shown.is_some(), None),
                 keys::VALUES => item_state(project, Some(self.settings.values_shown)),
                 "history.undo" => item_state(self.history.undo.is_some(), None),
                 "history.redo" => item_state(self.history.redo.is_some(), None),
@@ -1876,6 +2457,7 @@ impl Ide {
                 | keys::SURROUND_HANDLE
                 | keys::SURROUND_FOR
                 | keys::SURROUND_LOOP
+                | keys::SURROUND_EVENTS
                 | keys::EXTRACT_FUNCTION
                 | keys::ADD_ARM
                 | keys::ADD_CARRY
@@ -1892,8 +2474,40 @@ impl Ide {
         bar
     }
 
+    /// The split of `function` as the window shows it: the line the user moves, or moved and the session has not
+    /// published yet, else the `tab` the session published (ide.md 3).
+    fn divider_shown(&mut self, function: &str, tab: Tab) -> Tab {
+        let Some((held_function, held, sent)) = &self.divider_held else { return tab };
+        if held_function != function {
+            return tab;
+        }
+        // The tab shows another split, or the session has the place asked, or another one since (an agent's, say): the
+        // session's tab again.
+        let published = sent.is_some_and(|before| (held.divider - tab.divider).abs() < 1e-9 || (before - tab.divider).abs() > 1e-9);
+        if (held.view, held.split) != (tab.view, tab.split) || published {
+            self.divider_held = None;
+            return tab;
+        }
+        *held
+    }
+
     /// Whether the window can run `function` now, or why not.
     fn can_run(&self, view: &Published, function: Option<&str>) -> Result<(), String> {
+        self.can_start(view, function)?;
+        // Arguments cannot be given from a tab: a function that needs one would be refused (`LC8103`); the operator window gives
+        // them from its controls.
+        if let Some(listed) = function.and_then(|function| view.functions.iter().find(|listed| listed.function == function))
+            && !listed.needs.is_empty()
+        {
+            let inputs = listed.needs.iter().map(|name| format!("`{name}`")).collect::<Vec<_>>().join(", ");
+            let have = if listed.needs.len() == 1 { "has" } else { "have" };
+            return Err(format!("Run: {inputs} {have} no default value; the operator window gives them from its controls"));
+        }
+        Ok(())
+    }
+
+    /// Whether a run of `function` can start now, whatever its arguments, or why not.
+    fn can_start(&self, view: &Published, function: Option<&str>) -> Result<(), String> {
         if let Some(why) = labcraft_engine::runs::not_enabled_here() {
             return Err(format!("Run: here, {why}"));
         }
@@ -1904,14 +2518,6 @@ impl Ide {
         {
             return Err(format!("Run: {function} is an extern function; a run starts only at a function written in LabCraft (LC8113)"));
         }
-        // Arguments cannot be given from the window yet: a function that needs one would be refused (`LC8103`).
-        if let Some(listed) = view.functions.iter().find(|listed| listed.function == function)
-            && !listed.needs.is_empty()
-        {
-            let inputs = listed.needs.iter().map(|name| format!("`{name}`")).collect::<Vec<_>>().join(", ");
-            let have = if listed.needs.len() == 1 { "has" } else { "have" };
-            return Err(format!("Run: {inputs} {have} no default value; running with arguments comes later"));
-        }
         if let Some(running) = &self.running {
             return Err(if running.function == function {
                 format!("{function} is running")
@@ -1919,10 +2525,15 @@ impl Ide {
                 format!("Run: {} is running; one run at a time", running.function)
             });
         }
+        // A run that waits for its simulation file is one too.
+        if let Some((starting, _, _)) = &self.starting {
+            return Err(format!("Run: {starting} is starting; one run at a time"));
+        }
         Ok(())
     }
 
-    /// The status bar: the file shown, the last step; color by type, the zoom. Of the window that has focus.
+    /// The status bar: the file shown, the last step; where a run would go, the gestures under the pointer, color by
+    /// type, the zoom. Of the window that has focus.
     fn status(&self, view: &Published) -> (Vec<Segment>, Vec<Segment>) {
         let target = self.target(view);
         let shown = target.function.as_deref();
@@ -1939,12 +2550,18 @@ impl Ide {
         }
         let mut right = Vec::new();
         if shown.is_some() {
+            let operator = view.operator.as_ref().is_some_and(|published| self.operator_closed != Some(published.generation));
+            right.extend(self.bench_segment(operator));
             let (text, hover) = if self.settings.by_type {
                 ("Types in colour", "Wires in the colour of their type: click for one ink (View › Color wires by type)")
             } else {
                 ("Types in one ink", "Wires in one ink: click for the colour of their type (View › Color wires by type)")
             };
             right.push(Segment::new(text).hover(hover).command(keys::COLOR_BY_TYPE));
+        }
+        // What the pointer was over on the canvas, in the last frame (ide.md 2).
+        if let Some(hint) = shown.and_then(|function| self.drawn.get(function)).and_then(|drawn| drawn.canvas.hint()) {
+            right.insert(0, Segment::new(hint).hover("What the gestures do on what the pointer is over (Settings: Hints in the status bar)"));
         }
         if let Some(drawn) = shown.and_then(|function| self.drawn.get(function)) {
             let (zoom, _) = drawn.canvas.viewport();
@@ -2307,11 +2924,24 @@ impl Ide {
                 self.panel_asked(panels::Asked::ShowFile { file, preview: false }, host, view, outward);
             }
             panels::Asked::Command(id, params) => self.run(CommandRef::with_params(id, params), host, view, outward),
+            // Shown, then moved into a window of its own: the session takes the two in order (ide.md 4).
+            panels::Asked::OpenInWindow(tab) => {
+                if view.is_tab_detached(&tab) {
+                    self.raise = Some(tab);
+                    return;
+                }
+                self.brought = None;
+                self.run(CommandRef::with_params(tab.show_command(), tab.params()), host, view, outward);
+                self.run(CommandRef::with_params("view.detach", tab.params()), host, view, outward);
+                self.focus = Some(tab);
+            }
             panels::Asked::Window(id) => self.run(CommandRef::new(id), host, view, outward),
-            panels::Asked::RunOn(on) => self.run_on = on,
+            panels::Asked::RunOn(on) => self.choose_bench(on),
             // Unlike `view.toggle_panel` with `on`, a panel already there behind another tab comes forward too.
             panels::Asked::Reveal(pane) => {
-                self.prefs_changed |= self.dock_set_visible(pane, true).is_ok();
+                let before = self.workspace.layout().clone();
+                let shown = self.dock_set_visible(pane, true).is_ok();
+                self.prefs_changed |= shown && *self.workspace.layout() != before;
             }
             panels::Asked::PickType { file, terminal, default, add } => {
                 let purpose = if add { types::Purpose::Add { default } } else { types::Purpose::Set };
@@ -2476,7 +3106,27 @@ impl Ide {
         let seen = drawn.canvas.values_seen(&shown, &selection, None);
         let screen = drawn.canvas.selection_screen(&selection).unwrap_or_default();
         let canvas = self.canvas_focus.as_ref().filter(|(focused, _)| focused == function).map(|(_, id)| *id);
-        self.values = Some(values::ValueList::new(function.to_owned(), file, kind, around, screen, seen, canvas));
+        // An `events` asks for the source of its first arm, over the sources that the frame offers (0.7.0).
+        let sources = (kind == "events").then(|| drawn.canvas.sources_offered(&seen));
+        self.values = Some(values::ValueList::new(function.to_owned(), file, kind, around, screen, seen, canvas).with_sources(sources));
+    }
+
+    /// Opens the list of types for the type arguments of a call of `function` (notation 2.6): "Type…" of its block, or the
+    /// type of a `queue.new` or a `notifier.new` inserted; at `at`, else where the pointer is.
+    fn open_call_types(&mut self, view: &Published, function: &str, purpose: types::Purpose, at: Option<egui::Pos2>) {
+        if let Some(file) = file_of(view, function) {
+            self.open_type_list(function, file, purpose, at);
+        }
+    }
+
+    /// [`Ide::open_call_types`] on the file of `function`.
+    fn open_type_list(&mut self, function: &str, file: String, purpose: types::Purpose, at: Option<egui::Pos2>) {
+        if !matches!(purpose, types::Purpose::Insert { .. }) && self.waits_for_type() {
+            return;
+        }
+        let project = self.project_types();
+        let at = at.or(self.pointer).or_else(|| self.canvas_rect.map(|rect| rect.center())).unwrap_or_default();
+        self.types = Some(types::TypeList::new(function.to_owned(), file, String::new(), purpose, project, at));
     }
 
     /// "Make a function…" (notation 2.6): the field of the name of the new function on the nodes selected on the canvas of
@@ -2589,7 +3239,16 @@ impl Ide {
         let Some(mut list) = self.types.take() else { return };
         match list.show(ctx) {
             types::Closed::Open => self.types = Some(list),
-            types::Closed::Cancelled => {}
+            types::Closed::Cancelled => self.untyped = None,
+            // The insertion that waited for its type, with it or without one (notation 2.6).
+            types::Closed::Typed(chosen) => {
+                if let Some(untyped) = self.untyped.take() {
+                    let (function, call) = (untyped.function.clone(), untyped.call.clone());
+                    let (id, params) = untyped.typed(&chosen);
+                    let reply = host.send(&id, params);
+                    self.edits.push((function, reply, Some(call)));
+                }
+            }
             types::Closed::Picked(id, params) => {
                 let reply = host.send(id, params);
                 let function = list.function.clone();
@@ -2606,32 +3265,50 @@ impl Ide {
         }
     }
 
-    /// Opens the list of types for the definition of the new type of `path`, where the pointer is: an alias of the one
-    /// chosen.
-    fn open_definitions(&mut self, path: &str) {
-        let project: Vec<String> = self
-            .callables
+    /// The types of the project and of its libraries, as the list of types offers them after those of the language
+    /// (`Verdict`, `visa.Session`).
+    fn project_types(&self) -> Vec<String> {
+        self.callables
             .list
             .iter()
             .filter(|callable| callable.kind == "type")
             .map(|callable| if callable.library.is_empty() { callable.name.clone() } else { format!("{}.{}", callable.library, callable.name) })
-            .collect();
+            .collect()
+    }
+
+    /// Whether a `queue.new` or a `notifier.new` inserted still waits for its type (notation 2.6): no other list of types
+    /// opens over it, which would lose it, and the status bar says why.
+    fn waits_for_type(&mut self) -> bool {
+        let Some(call) = self.untyped.as_ref().map(|untyped| untyped.call.clone()) else { return false };
+        self.say(format!("Choose the type of {call} first, or Escape to add it without one"));
+        true
+    }
+
+    /// Opens the list of types for the definition of the new type of `path`, where the pointer is: an alias of the one
+    /// chosen.
+    fn open_definitions(&mut self, path: &str) {
+        if self.waits_for_type() {
+            return;
+        }
+        let project = self.project_types();
         let at = self.pointer.or_else(|| self.canvas_rect.map(|rect| rect.center())).unwrap_or_default();
         self.types = Some(types::TypeList::new(String::new(), path.to_owned(), String::new(), types::Purpose::Define, project, at));
     }
 
     /// Opens the list of types for `terminal` of the function of `file`, where the pointer is.
     fn open_types(&mut self, view: &Published, file: &str, terminal: &str, purpose: types::Purpose) {
+        if self.waits_for_type() {
+            return;
+        }
         let Some(function) = view.functions.iter().find(|listed| listed.file == file).map(|listed| listed.function.clone()) else { return };
-        let project: Vec<String> = self
-            .callables
-            .list
-            .iter()
-            .filter(|callable| callable.kind == "type")
-            .map(|callable| if callable.library.is_empty() { callable.name.clone() } else { format!("{}.{}", callable.library, callable.name) })
-            .collect();
+        let project = self.project_types();
         let at = self.pointer.or_else(|| self.canvas_rect.map(|rect| rect.center())).unwrap_or_default();
-        self.types = Some(types::TypeList::new(function, file.to_owned(), terminal.to_owned(), purpose, project, at));
+        // The type of an element parameter stays that of an element (spec 10.1, #525).
+        let element =
+            purpose == types::Purpose::Set && panels::own_slot(&self.callables, &function, terminal).and_then(panels::element_type).is_some();
+        let mut list = types::TypeList::new(function, file.to_owned(), terminal.to_owned(), purpose, project, at);
+        list.element = element;
+        self.types = Some(list);
     }
 
     fn show_values(&mut self, ctx: &egui::Context, host: &dyn Host) {
@@ -2666,9 +3343,20 @@ impl Ide {
             insert::Closed::Picked(insert::Picked::Structure(kind)) if kind != "loop" => {
                 let around = values::Around::Empty { at: list.quick.at.unwrap_or_default(), within: list.quick.within.clone() };
                 let seen = std::mem::take(&mut list.seen);
-                self.values =
-                    Some(values::ValueList::new(list.function.clone(), list.file.clone(), kind, around, list.quick.screen, seen, list.canvas));
+                let sources =
+                    (kind == "events").then(|| self.drawn.get(&list.function).map(|drawn| drawn.canvas.sources_offered(&seen)).unwrap_or_default());
+                let values = values::ValueList::new(list.function.clone(), list.file.clone(), kind, around, list.quick.screen, seen, list.canvas);
+                self.values = Some(values.with_sources(sources));
                 return;
+            }
+            // A queue or a notifier asks next for its type (notation 2.6): the command waits for it.
+            insert::Closed::Picked(insert::Picked::Entry(entry)) if insert::TYPED_AT_DROP.contains(&entry.call.as_str()) => {
+                if self.waits_for_type() {
+                    return;
+                }
+                let (id, params) = insert::command(&list.file, &list.quick, &insert::Picked::Entry(entry.clone()), &catalog);
+                self.untyped = Some(insert::Untyped { function: list.function.clone(), id, params, call: entry.call.clone() });
+                self.open_type_list(&list.function, list.file.clone(), types::Purpose::Insert { call: entry.call.clone() }, Some(list.quick.screen));
             }
             insert::Closed::Picked(picked) => {
                 let (id, params) = insert::command(&list.file, &list.quick, &picked, &catalog);
@@ -2701,33 +3389,57 @@ impl Ide {
             self.send_values(host, view, function, "", 0, &[to], &label);
             return;
         }
-        let mut wires: Vec<String> = selection.wires.clone();
+        let mut wires: Vec<labcraft_types::WireName> = selection.wires.clone();
         for terminal in &selection.terminals {
             wires.extend(drawn.canvas.wires_of_terminal(Some(terminal)));
         }
-        if selection.is_empty() {
+        // An input that names an element is cleared, a value wired there by mistake with it (#525): it takes no
+        // `wire.disconnect`.
+        let element = drawn.canvas.element_in_focus().filter(|_| selection.is_empty());
+        if selection.is_empty() && element.is_none() {
             wires.extend(drawn.canvas.wires_of_terminal(None));
         }
         // A wire that a deleted node gives or reads goes with the node.
         let deleted = |name: &str| selection.nodes.iter().any(|node| node == name);
         wires.retain(|wire| {
-            let Some((from, to)) = wire.split_once("->") else { return false };
+            let Some((from, to)) = wire.wire.split_once("->") else { return false };
             let source = from.trim().split('.').next().unwrap_or_default();
             let reader = to.trim().split('.').next().unwrap_or_default();
             !deleted(source) && !deleted(reader)
         });
+        // The source of an arm is written in the arm, which `wire.disconnect` refuses (commands.md 9.2).
+        let sources = wires.len();
+        wires.retain(|wire| !wire.is_source());
+        let sources = sources - wires.len();
         wires.sort();
         wires.dedup();
-        let mut commands: Vec<Value> =
-            wires.iter().map(|wire| json!({ "id": "wire.disconnect", "params": { "file": file, "wire": wire } })).collect();
-        // The constant of the terminal in focus goes too (notation 2.6).
+        let mut commands: Vec<Value> = wires
+            .iter()
+            .map(|wire| {
+                let mut params = Map::new();
+                params.insert("file".to_owned(), json!(file));
+                params.insert("wire".to_owned(), json!(wire.wire));
+                if let Some(arm) = &wire.arm {
+                    params.insert("arm".to_owned(), json!(arm));
+                }
+                json!({ "id": "wire.disconnect", "params": params })
+            })
+            .collect();
+        // The constant of the terminal in focus goes too (notation 2.6), and the element it names (#525).
         if selection.is_empty()
             && let Some(to) = drawn.canvas.constant_in_focus()
         {
             commands.push(json!({ "id": "input.clear_constant", "params": { "file": file, "to": to } }));
         }
+        if let Some(to) = element {
+            commands.push(json!({ "id": "input.set_element", "params": { "file": file, "to": to, "element": null } }));
+        }
         if !selection.nodes.is_empty() {
             commands.push(json!({ "id": "node.delete", "params": { "file": file, "nodes": selection.nodes } }));
+        }
+        if commands.is_empty() && sources > 0 {
+            self.say("The source of an arm is written in the arm: `structure.set_patterns` changes it");
+            return;
         }
         if commands.is_empty() {
             self.say("Delete removes the nodes and the wires selected, or the wires of the terminal in focus");
@@ -2741,6 +3453,79 @@ impl Ide {
     fn ask_select(&mut self, host: &dyn Host, function: &str, selection: Selection) {
         let reply = host.send("view.select", select_params(function, &selection));
         self.selecting.push((selection, function.to_owned(), reply));
+    }
+
+    /// Whether the panel of `function` can be edited: outside a run of it, and while its text does not lock it; the panel is
+    /// the file now, not a drawing kept, so a function that does not draw edits its panel too (ide.md 3, #611).
+    fn panel_editable(&self, view: &Published, function: &str) -> bool {
+        let running = self.running.as_ref().is_some_and(|running| running.function == function);
+        !running && file_of(view, function).is_some_and(|file| self.diagram_locked(view, &file, false).is_none())
+    }
+
+    /// Asks the session for a selection of elements of the panel of `function` (`view.select`, ide.md 3).
+    fn ask_panel_select(&mut self, host: &dyn Host, function: &str, elements: Vec<String>) {
+        let reply = host.send("view.select", json!({ "function": function, "elements": elements }));
+        self.panel_edits.push((function.to_owned(), reply, PanelAsked::Other));
+    }
+
+    /// A gesture of the panel of `function` outside a run (ide.md 3): a selection, or a `panel.*` command, which a drop,
+    /// a move, a resize precede by fixing the free elements where they are, in one step.
+    fn panel_intent(
+        &mut self,
+        host: &dyn Host,
+        view: &Published,
+        function: &str,
+        intent: labcraft_panel::Intent,
+        elements: &[labcraft_panel::Element],
+    ) {
+        if let labcraft_panel::Intent::Select(names) = intent {
+            // What is selected already is not asked again.
+            if names != panel_selected(view, function) {
+                self.ask_panel_select(host, function, names);
+            }
+            return;
+        }
+        let Some(file) = file_of(view, function) else { return };
+        // The panel is the file now, even while its drawing is kept (ide.md 3, #611).
+        if let Some(why) = self.diagram_locked(view, &file, false) {
+            self.say(why);
+            if let Some(panel) = self.panels.get_mut(function) {
+                panel.cancel();
+            }
+            return;
+        }
+        let asked = match &intent {
+            labcraft_panel::Intent::Drop { .. } => PanelAsked::Added,
+            labcraft_panel::Intent::Rename { element, name } => PanelAsked::Renamed { element: element.clone(), text: name.clone() },
+            _ => PanelAsked::Other,
+        };
+        let Some((id, params)) = panel_edit::command_of(&intent, &file, elements) else { return };
+        let reply = host.send(&id, params);
+        self.panel_edits.push((function.to_owned(), reply, asked));
+    }
+
+    /// The keys of the canvas on the view `Panel` that has the keyboard (ide.md 3): Delete removes the elements selected,
+    /// F2 opens the field of the name of the one selected, Ctrl+A selects every element; the other keys of the canvas act
+    /// on a diagram, not here.
+    fn panel_key(&mut self, host: &dyn Host, view: &Published, function: &str, id: &str) {
+        let Some(file) = file_of(view, function) else { return };
+        let elements = view.window_of(function).and_then(|window| window.drawing.as_deref()).and_then(|drawing| drawing.panel.as_deref());
+        let Some(elements) = elements else { return };
+        let selected = panel_selected(view, function);
+        match id {
+            keys::DELETE if selected.is_empty() => self.say("Delete removes the elements selected: select one"),
+            keys::DELETE => {
+                let (id, params) = panel_edit::delete(selected, &file, elements);
+                let reply = host.send(&id, params);
+                self.panel_edits.push((function.to_owned(), reply, PanelAsked::Other));
+            }
+            keys::RENAME => match selected {
+                [one] => self.panels.entry(function.to_owned()).or_default().name(one, one),
+                _ => self.say("F2 renames the element selected: select one"),
+            },
+            keys::SELECT_ALL => self.ask_panel_select(host, function, elements.iter().map(|element| element.name.clone()).collect()),
+            _ => self.say("This key acts on the diagram: click it first"),
+        }
     }
 
     /// The file of the view `Text` that a key or a menu acts on: the one that has the keyboard, else that of the function
@@ -2789,6 +3574,7 @@ impl Ide {
                 | keys::SURROUND_HANDLE
                 | keys::SURROUND_FOR
                 | keys::SURROUND_LOOP
+                | keys::SURROUND_EVENTS
                 | keys::EXTRACT_FUNCTION
                 | keys::ADD_ARM
                 | keys::ADD_CARRY
@@ -2800,11 +3586,30 @@ impl Ide {
         ) || labcraft_engine::registry::command(&id)
             .is_some_and(|command| command.undoable && !command.window && !command.id.starts_with("history."));
         // A command that names its file or the file it makes acts on the file; one that names none, on what is shown.
-        let named = params.get("file").or_else(|| params.get("path")).and_then(Value::as_str).map(str::to_owned);
-        let on_drawing = named.is_none();
-        let target = named.or_else(|| shown.as_deref().and_then(|function| file_of(view, function)));
+        // A batch of edits of the panel names its file in each of its commands (the Inspector's, `panel_edit::fixing`).
+        let named =
+            params.get("file").or_else(|| params.get("path")).and_then(Value::as_str).map(str::to_owned).or_else(|| panel_batch_file(&id, &params));
+        // A key of the view `Panel` that has the keyboard acts on the panel of its function, which is the file now (ide.md 3,
+        // #611).
+        let on_panel = self.panel_focus.as_ref().map(|(function, _)| function.clone()).filter(|_| keys::on_canvas_only(&id));
+        let on_drawing = named.is_none() && on_panel.is_none();
+        let target = named.or_else(|| on_panel.or_else(|| shown.clone()).and_then(|function| file_of(view, &function)));
         if edits && let Some(why) = target.and_then(|file| self.diagram_locked(view, &file, on_drawing)) {
             self.say(why);
+            return;
+        }
+        // Nothing of a function of a shipped library is edited (ide.md 4).
+        if edits && on_drawing && shown.as_deref().is_some_and(|function| view.is_shipped(function)) {
+            self.say(SHIPPED_READ_ONLY);
+            return;
+        }
+        // The keys of the canvas on the view `Panel` that has the keyboard (ide.md 3).
+        if let Some(function) = self.panel_focus.as_ref().map(|(function, _)| function.clone())
+            && keys::on_canvas_only(&id)
+        {
+            if let Some(host) = host {
+                self.panel_key(host, view, &function, &id);
+            }
             return;
         }
         match id.as_str() {
@@ -2857,25 +3662,23 @@ impl Ide {
                     Err(why) => self.say(why),
                     Ok(()) => {
                         if let Some(function) = function {
-                            self.outcomes.remove(&function);
-                            let on = if self.reaches_hardware { self.run_on.clone() } else { running::RunOn::NoSimulation };
-                            if matches!(on, running::RunOn::File(_)) {
-                                // Started once the window knows the file is still there.
-                                self.simulations.ask(host);
-                                self.starting = Some((function, on));
-                            } else {
-                                self.running = Some(running::Running::start(host, &function, self.now, self.settings.record_values, &on));
-                            }
+                            let given = running::Given { real_time: self.settings.real_time, ..running::Given::default() };
+                            self.start_run(host, function, given);
                         }
                     }
                 }
             }
             keys::RECORD => self.set_setting(keyed::RECORD_VALUES, json!(!self.settings.record_values), host, view, outward),
-            // The menu chooses Real hardware, as the `Run` panel does (io.md 9); a second time, No simulation again.
+            keys::REAL_TIME => self.set_setting(keyed::REAL_TIME, json!(!self.settings.real_time), host, view, outward),
+            // The menu chooses Real hardware, as the `Run` panel does (io.md 9); a second time, the simulation file chosen last.
             keys::REAL_HARDWARE if !self.reaches_hardware => self.say("Real hardware: this window runs no native library"),
-            keys::REAL_HARDWARE => {
-                self.run_on = if self.run_on == running::RunOn::RealHardware { running::RunOn::NoSimulation } else { running::RunOn::RealHardware };
-            }
+            keys::REAL_HARDWARE => match (self.bench(), self.last_file.clone()) {
+                (running::RunOn::RealHardware, Some(file)) if self.simulations.files.contains(&file) => {
+                    self.choose_bench(running::RunOn::File(file));
+                }
+                // No simulation file chosen before, or it is gone: Real hardware stays, chosen now.
+                _ => self.choose_bench(running::RunOn::RealHardware),
+            },
             keys::SETTINGS => self.settings_dialog.open(),
             keys::CONNECT_AGENT => {
                 if !self.offers_agents() {
@@ -2885,12 +3688,23 @@ impl Ide {
                     outward.push(Outward::ConnectAgent);
                 }
             }
+            keys::CHECK_UPDATES => {
+                if !self.checks_updates {
+                    self.say("Check for Updates: this window does not check, it always serves the latest");
+                } else if self.updates.is_installing() {
+                    self.say("Check for Updates: an update is being installed");
+                } else if !self.updates.is_checking() {
+                    // Over the dialog of a release too: it waits for this answer instead.
+                    self.updates.checking();
+                    outward.push(Outward::CheckUpdates);
+                }
+            }
             keys::STOP => match &mut self.running {
                 Some(running) => running.stop(),
                 None => self.say("Abort: no run going"),
             },
             keys::ABOUT => self.card.open(Planned {
-                label: format!("LabCraft {}", env!("CARGO_PKG_VERSION")),
+                label: format!("LabCraft {VERSION}"),
                 line: "A graphical dataflow language and IDE, in Rust. MIT OR Apache-2.0.".to_owned(),
                 milestone: String::new(),
                 link: Some(catalog::REPOSITORY.to_owned()),
@@ -2961,7 +3775,7 @@ impl Ide {
                 self.delete(host, view, &function);
             }
             // Copy, cut and duplicate (notation 2.6): the nodes selected on the canvas that has the keyboard.
-            keys::SURROUND_MATCH | keys::SURROUND_HANDLE | keys::SURROUND_FOR | keys::SURROUND_LOOP => {
+            keys::SURROUND_MATCH | keys::SURROUND_HANDLE | keys::SURROUND_FOR | keys::SURROUND_LOOP | keys::SURROUND_EVENTS => {
                 let function = self.canvas_focus.as_ref().map(|(function, _)| function.clone()).or(shown);
                 let (Some(host), Some(function), Some(kind)) = (host, function, keys::surround_kind(&id)) else { return };
                 self.surround(host, view, &function, kind, None);
@@ -3046,9 +3860,14 @@ impl Ide {
                 params.insert("file".to_owned(), json!(file));
                 if let Some(window) = view.window_of(&function) {
                     let selection = canvas_shown(window, &self.settings).selection;
-                    for (name, list) in [("nodes", selection.nodes), ("wires", selection.wires), ("terminals", selection.terminals)] {
-                        if !list.is_empty() {
-                            params.insert(name.to_owned(), json!(list));
+                    let lists = [
+                        ("nodes", selection.nodes.is_empty(), json!(selection.nodes)),
+                        ("wires", selection.wires.is_empty(), json!(selection.wires)),
+                        ("terminals", selection.terminals.is_empty(), json!(selection.terminals)),
+                    ];
+                    for (name, empty, list) in lists {
+                        if !empty {
+                            params.insert(name.to_owned(), list);
                         }
                     }
                 }
@@ -3180,6 +3999,13 @@ impl Ide {
                     && let Value::Object(named) = tab.params()
                 {
                     params.extend(named);
+                }
+                // The operator window of the function shown (commands.md 9.9).
+                if id == "view.operator_window"
+                    && unnamed
+                    && let Some(function) = &shown
+                {
+                    params.insert("function".to_owned(), json!(function));
                 }
                 if names_tab && unnamed {
                     if let Some(function) = &shown {
@@ -3390,6 +4216,21 @@ fn file_of(view: &Published, function: &str) -> Option<String> {
     view.functions.iter().find(|listed| listed.function == function).map(|listed| listed.file.clone())
 }
 
+/// The file of a `commands.batch` whose commands all edit the panel of one file (`panel.*`), as the view `Panel` and its
+/// `Inspector` send them: the panel is the file now, even while the drawing is kept (ide.md 3, #611).
+fn panel_batch_file(id: &str, params: &Map<String, Value>) -> Option<String> {
+    if id != "commands.batch" {
+        return None;
+    }
+    let commands = params.get("commands")?.as_array()?;
+    let mut files = commands.iter().map(|command| {
+        let panel = command.get("id").and_then(Value::as_str).is_some_and(|id| id.starts_with("panel."));
+        command.get("params").and_then(|params| params.get("file")).and_then(Value::as_str).filter(|_| panel)
+    });
+    let first = files.next()??;
+    files.all(|file| file == Some(first)).then(|| first.to_owned())
+}
+
 /// Its parameters, the tab in preview or not (ide.md 3).
 fn show_params(tab: &Opened, preview: bool) -> Value {
     let mut params = tab.params();
@@ -3409,6 +4250,8 @@ fn first_error<'a>(view: &'a Published, file: Option<&str>) -> Option<&'a labcra
 
 /// What the window says of a diagram whose text does not parse (commands.md 9.1).
 const TEXT_LOCKED: &str = "The text does not read: fix it in the view Text";
+/// The line over a function of a shipped library (ide.md 3 and 4).
+const SHIPPED_READ_ONLY: &str = "A function of a shipped library: read only";
 
 /// The height of the band over a drawing kept.
 const BAND: f32 = 30.0;
@@ -3482,6 +4325,7 @@ fn canvas_shown(window: &WindowShown, settings: &Values) -> Shown {
         into_wire: settings.into_wire,
         stay_between_frames: settings.stay_between_frames,
         scroll_bars_always: settings.scroll_bars_always,
+        gesture_hints: settings.gesture_hints,
     }
 }
 
@@ -3513,9 +4357,34 @@ fn selected_lines(window: &WindowShown) -> std::collections::BTreeSet<u32> {
 fn without_lines(selection: &Selection) -> Selection {
     Selection {
         nodes: selection.nodes.iter().filter(|name| !name.starts_with('@')).cloned().collect(),
-        wires: selection.wires.iter().filter(|name| !name.contains('@')).cloned().collect(),
+        wires: selection.wires.iter().filter(|name| !name.wire.contains('@')).cloned().collect(),
         terminals: selection.terminals.clone(),
     }
+}
+
+/// What a `panel.*` command of a gesture is, for its reply.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum PanelAsked {
+    /// `panel.add`: the field of the name of the element opens.
+    Added,
+    /// `panel.rename` of the field of a name: refused, the field opens again with the text typed.
+    Renamed { element: String, text: String },
+    /// Any other: a refusal is said.
+    Other,
+}
+
+/// The element that `panel.add` added, alone or last in a batch (commands.md 6.7, 9.9).
+fn added_element(result: &Value) -> Option<String> {
+    let named = |result: &Value| result.get("names").and_then(|names| names.get("element")).and_then(Value::as_str).map(str::to_owned);
+    named(result).or_else(|| result.get("commands").and_then(Value::as_array).and_then(|commands| commands.iter().rev().find_map(named)))
+}
+
+/// The elements selected on the panel of `function`, as the session holds them (`view.select`).
+fn panel_selected<'a>(view: &'a Published, function: &str) -> &'a [String] {
+    view.window_of(function)
+        .map(|window| &window.selection)
+        .filter(|selection| selection.function == function)
+        .map_or(&[], |selection| selection.elements.as_slice())
 }
 
 /// The parameters of `view.select` for a selection of the canvas of `function`.
@@ -3584,6 +4453,16 @@ struct Content<'a> {
     /// The keys of a window of the system, run once the dock is drawn, and what its palette chose.
     commands: Vec<CommandRef>,
     palette_chosen: Option<Chosen>,
+}
+
+/// What the elements of a panel with the values of a run were merged from: the run, the answers of `run.panel` taken of it,
+/// and the drawing, held so that its address is never that of another.
+type MergedFrom = (String, u64, Arc<labcraft_diagram::Drawing>);
+
+/// Whether `function` reads its panel while it runs, as `check` found it: on the simulated clock, its controls cannot be
+/// operated while it goes, and the toggle of the clock says so (ide.md 3, #578).
+fn reads_live(view: &Published, function: &str) -> bool {
+    view.functions.iter().any(|listed| listed.function == function && listed.live)
 }
 
 impl DockPanels<Pane> for Content<'_> {
@@ -3779,6 +4658,30 @@ impl Content<'_> {
         }
     }
 
+    /// `Palette`: the kinds of the elements while the view `Panel` of `function` was used last and its tab shows it, the
+    /// functions otherwise (ide.md 4).
+    fn palette(&mut self, ui: &mut egui::Ui, function: Option<&str>) {
+        let panel = function.filter(|function| self.ide.panel_last.as_deref() == Some(*function)).is_some_and(|function| {
+            let tab = tab_of(self.view, function);
+            tab.view == ViewKind::Panel || tab.split == Some(ViewKind::Panel)
+        });
+        if panel {
+            let theme = if self.ide.theme() == Theme::Dark { labcraft_panel::Theme::Dark } else { labcraft_panel::Theme::Light };
+            let before = self.ide.prefs.panel_palette_list;
+            panel_edit::palette(ui, theme, &mut self.ide.prefs.panel_palette_list);
+            self.ide.prefs_changed |= before != self.ide.prefs.panel_palette_list;
+        } else {
+            let file = function.and_then(|function| file_of(self.view, function));
+            // With no function shown, the blocks of the grid are drawn in a file of the project.
+            let drawn_in = file.as_deref().or_else(|| self.view.functions.first().map(|listed| listed.file.as_str()));
+            let before = self.ide.prefs.palette_list;
+            let theme = self.ide.theme();
+            let shows = panels::Shows { file: file.as_deref(), drawn_in, theme, list: &mut self.ide.prefs.palette_list };
+            panels::palette(ui, &mut self.ide.callables, shows);
+            self.ide.prefs_changed |= before != self.ide.prefs.palette_list;
+        }
+    }
+
     /// What a pane shows.
     fn body_inside(&mut self, ui: &mut egui::Ui, pane: &Pane) {
         let view = self.view;
@@ -3787,16 +4690,21 @@ impl Content<'_> {
             Pane::Project => panels::project(
                 ui,
                 view,
+                self.ide.project.as_deref(),
                 focused.function.as_deref(),
                 self.ide.settings.preview_tabs,
+                &self.ide.callables,
                 &mut self.ide.new_function,
                 &mut self.ide.renaming,
             ),
             Pane::Palette => {
-                panels::palette(ui, &mut self.ide.callables);
+                self.palette(ui, focused.function.as_deref());
                 None
             }
-            Pane::Inspector => panels::inspector(ui, view, &view.main, &self.ide.callables),
+            Pane::Inspector => {
+                let editable = view.main.function.as_deref().is_some_and(|function| self.ide.panel_editable(view, function));
+                panels::inspector(ui, view, &view.main, &self.ide.callables, editable)
+            }
             Pane::Problems => {
                 let unparsed: Vec<panels::Unparsed<'_>> = self
                     .ide
@@ -3809,14 +4717,18 @@ impl Content<'_> {
             Pane::Run => {
                 let said = self.ide.run_said(focused.function.as_deref(), ui.input(|input| input.time));
                 self.ide.run_panel_shown = true;
-                // Without the native libraries (the web), No simulation alone.
-                let (on, files) = if self.ide.reaches_hardware {
-                    (self.ide.run_on.clone(), self.ide.simulations.files.as_slice())
-                } else {
-                    (running::RunOn::NoSimulation, [].as_slice())
-                };
+                // Without the native libraries (the web), no simulation file.
+                let on = self.ide.bench();
+                let files = if self.ide.reaches_hardware { self.ide.simulations.files.as_slice() } else { [].as_slice() };
                 let console = self.ide.console_of(focused.function.as_deref());
-                let run = panels::RunPanel { said: said.as_ref(), on: &on, simulations: files, hardware: self.ide.reaches_hardware, console };
+                let run = panels::RunPanel {
+                    said: said.as_ref(),
+                    on: &on,
+                    simulations: files,
+                    hardware: self.ide.reaches_hardware,
+                    real_time: self.ide.settings.real_time,
+                    console,
+                };
                 let mut tab = self.ide.run_tab;
                 let asked = panels::run(ui, focused, self.ide.settings.values_shown, &run, &mut tab);
                 self.ide.run_tab = tab;
@@ -3854,9 +4766,13 @@ impl Content<'_> {
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing.x = 2.0;
                     let text_split = split && (tab.view == ViewKind::Text || tab.split == Some(ViewKind::Text));
+                    let panel_split = split
+                        && (tab.view == ViewKind::Panel || tab.split == Some(ViewKind::Panel))
+                        && (tab.view == ViewKind::Diagram || tab.split == Some(ViewKind::Diagram));
                     for shown in self.ide.kinds.views(file_of_tab(view, function).unwrap_or(".lcf")) {
-                        // Each view the tab shows is lit; a split with `Text` is the toggle of the split.
-                        let lit = !text_split && (tab.view == shown.id || tab.split == Some(shown.id));
+                        // Each view the tab shows is lit; a split with `Text`, or the panel beside the diagram, is the toggle
+                        // of its split.
+                        let lit = !text_split && !panel_split && (tab.view == shown.id || tab.split == Some(shown.id));
                         if icon::toggle(ui, shown.icon, lit, true, shown.hover).clicked() {
                             let params = json!({ "function": function, "view": shown.id.as_str() });
                             asked = Some(panels::Asked::Command("view.set_view".to_owned(), params));
@@ -3867,6 +4783,15 @@ impl Content<'_> {
                             json!({ "function": function, "view": "diagram" })
                         } else {
                             json!({ "function": function, "view": "text", "split": "diagram" })
+                        };
+                        asked = Some(panels::Asked::Command("view.set_view".to_owned(), params));
+                    }
+                    // The panel beside the diagram (#626).
+                    if icon::toggle(ui, Icon::PanelSplit, panel_split, true, "Panel | Diagram: the panel beside the diagram").clicked() {
+                        let params = if panel_split {
+                            json!({ "function": function, "view": "diagram" })
+                        } else {
+                            json!({ "function": function, "view": "panel", "split": "diagram" })
                         };
                         asked = Some(panels::Asked::Command("view.set_view".to_owned(), params));
                     }
@@ -3895,6 +4820,20 @@ impl Content<'_> {
             };
             if icon::toggle(ui, Icon::Record, record, true, record_hover).clicked() {
                 asked = Some(panels::Asked::Window(keys::RECORD));
+            }
+            // The clock of the run (#578): the toggle always wins; the operator window alone runs in real time whatever it says.
+            let real_time = self.ide.settings.real_time;
+            let clock_hover = if real_time {
+                "Real time: on. A run goes on the real clock: a wait lasts as long, and Real hardware reaches the instruments"
+            } else if reads_live(view, function) {
+                "Real time: off. A run goes on the simulated clock: a wait costs nothing, and no real name is reached. This \
+                 function reads its panel live: its controls cannot be operated while it runs (real time only)."
+            } else {
+                "Real time: off. A run goes on the simulated clock: a wait costs nothing, and no real name is reached."
+            };
+            let clock_text = if real_time { "Real time" } else { "Simulated" };
+            if icon::toggle_text(ui, Icon::Clock, clock_text, "Real time", real_time, true, clock_hover).clicked() {
+                asked = Some(panels::Asked::Window(keys::REAL_TIME));
             }
             for (icon, id, hover) in [
                 (Icon::Pause, keys::PLANNED_PAUSE, "Pause: planned, M5"),
@@ -4009,14 +4948,15 @@ impl Content<'_> {
             && let Some(shown) = view.window_of(function)
         {
             egui::Panel::right(("ide-detached-inspector", function)).resizable(true).default_size(260.0).show(ui, |ui| {
-                egui::Frame::new()
-                    .inner_margin(egui::Margin::symmetric(10, 8))
-                    .show(ui, |ui| self.asked.extend(panels::inspector(ui, view, shown, &self.ide.callables)));
+                egui::Frame::new().inner_margin(egui::Margin::symmetric(10, 8)).show(ui, |ui| {
+                    let editable = self.ide.panel_editable(view, function);
+                    self.asked.extend(panels::inspector(ui, view, shown, &self.ide.callables, editable));
+                });
             });
         }
         if self.ide.prefs.detached_palette {
             egui::Panel::left(("ide-detached-palette", function)).resizable(true).default_size(220.0).show(ui, |ui| {
-                egui::Frame::new().inner_margin(egui::Margin::symmetric(10, 8)).show(ui, |ui| panels::palette(ui, &mut self.ide.callables));
+                egui::Frame::new().inner_margin(egui::Margin::symmetric(10, 8)).show(ui, |ui| self.palette(ui, Some(function)));
             });
         }
         egui::CentralPanel::default().frame(egui::Frame::new()).show(ui, |ui| self.views(ui, function, true));
@@ -4036,15 +4976,41 @@ impl Content<'_> {
             drawn.split_seen = Some(placed);
         }
         match tab {
-            Tab { view: first, split: Some(second) } => {
-                ui.columns(2, |columns| {
-                    if let [left, right] = columns {
-                        self.one_view(left, function, first, file.as_deref(), theme);
-                        self.one_view(right, function, second, file.as_deref(), theme);
+            Tab { view: first, split: Some(second), .. } => {
+                let shown = self.ide.divider_shown(function, tab);
+                let rect = ui.available_rect_before_wrap();
+                let [left, grip, right] = split::places(rect, shown.divider);
+                for (place, kind) in [(left, first), (right, second)] {
+                    ui.scope_builder(egui::UiBuilder::new().max_rect(place), |ui| {
+                        ui.set_clip_rect(place.intersect(ui.clip_rect()));
+                        self.one_view(ui, function, kind, file.as_deref(), theme);
+                    });
+                }
+                let moved = split::line(ui, egui::Id::unique(("split-divider", function, detached)), rect, grip);
+                ui.advance_cursor_after_rect(rect);
+                let moved_to = |divider| (function.to_owned(), Tab { divider, ..shown });
+                // The place the session has now: a publication of another one is its answer, or a newer word.
+                let published = tab.divider;
+                match moved {
+                    // A drag that ended without its release here (the tab left, the pointer lost): the session's place.
+                    split::Moved::Nothing => {
+                        if self.ide.divider_held.as_ref().is_some_and(|(held, _, sent)| held == function && sent.is_none()) {
+                            self.ide.divider_held = None;
+                        }
                     }
-                });
+                    split::Moved::Dragging(divider) => {
+                        let (function, tab) = moved_to(divider);
+                        self.ide.divider_held = Some((function, tab, None));
+                    }
+                    split::Moved::To(divider) => {
+                        let params = json!({ "function": function, "view": first.as_str(), "split": second.as_str(), "divider": divider });
+                        self.asked.push(panels::Asked::Command("view.set_view".to_owned(), params));
+                        let (function, tab) = moved_to(divider);
+                        self.ide.divider_held = Some((function, tab, Some(published)));
+                    }
+                }
             }
-            Tab { view: kind, split: None } => self.one_view(ui, function, kind, file.as_deref(), theme),
+            Tab { view: kind, split: None, .. } => self.one_view(ui, function, kind, file.as_deref(), theme),
         }
     }
 
@@ -4077,21 +5043,31 @@ impl Content<'_> {
             ui.centered_and_justified(|ui| ui.label(RichText::new(text).weak()));
             return;
         }
-        let shown = window.map(|window| canvas_shown(window, &self.ide.settings)).unwrap_or_default();
+        let mut shown = window.map(|window| canvas_shown(window, &self.ide.settings)).unwrap_or_default();
         // It no longer draws: its last drawing stays, dimmed and read only, under a band (ide.md 3).
         let kept = window.is_some_and(|window| window.kept);
+        // A function of a shipped library is read only, and says so (ide.md 3 and 4).
+        let shipped = view.is_shipped(function);
         // Either way the drawing is not the file: no gesture edits it.
-        let read_only = locked || kept;
+        let read_only = locked || kept || shipped;
+        // No gesture edits it, so the status bar names none.
+        shown.gesture_hints &= !read_only;
         if locked {
             ui.label(RichText::new(TEXT_LOCKED).color(ui.visuals().warn_fg_color));
         }
+        if shipped {
+            ui.label(RichText::new(SHIPPED_READ_ONLY).weak());
+        }
+        // A function of a shipped library is read to be understood: its canvas pans, zooms and selects, and nothing of
+        // what it asks that would edit is sent.
+        let disabled = locked || kept;
         let response =
-            if read_only { ui.add_enabled_ui(false, |ui| drawn.canvas.show(ui, theme, &shown)).inner } else { drawn.canvas.show(ui, theme, &shown) };
+            if disabled { ui.add_enabled_ui(false, |ui| drawn.canvas.show(ui, theme, &shown)).inner } else { drawn.canvas.show(ui, theme, &shown) };
         if kept && kept_band(ui, response.response.rect, first_error(view, file.as_deref()), theme) {
             self.asked.push(panels::Asked::Reveal(Pane::Problems));
         }
         // The canvas is the window's document canvas for the Craft runtime: Tab and its keys are its own (notation 2.6).
-        if !read_only {
+        if !disabled {
             craft_ui_contract::runtime::focus::host_canvas(ui.ctx(), response.response.id, keys::canvas_keys());
         }
         if let Some(gesture) = response.gesture {
@@ -4099,6 +5075,9 @@ impl Content<'_> {
         }
         if response.response.has_focus() {
             self.ide.canvas_focus = Some((function.to_owned(), response.response.id));
+            if self.ide.panel_last.as_deref() == Some(function) {
+                self.ide.panel_last = None;
+            }
         } else if self.ide.canvas_focus.as_ref().is_some_and(|(focused, _)| focused == function) {
             self.ide.canvas_focus = None;
         }
@@ -4106,7 +5085,15 @@ impl Content<'_> {
         if view.main.function.as_deref() == Some(function) {
             self.ide.canvas_rect = Some(response.response.rect);
         }
-        if window.is_none() || read_only {
+        if window.is_none() || disabled {
+            return;
+        }
+        if shipped {
+            for intent in response.intents {
+                if let Intent::Select(selection) = intent {
+                    self.ide.ask_select(self.host, function, selection);
+                }
+            }
             return;
         }
         // A gesture asks for a selection: the session holds it (`view.select`), and the canvas shows what it holds.
@@ -4191,10 +5178,25 @@ impl Content<'_> {
                 // A function of the panel `Palette` dropped on the canvas (notation 2.5).
                 Intent::Drop { call, at, within, into } => {
                     if let Some(file) = file_of(view, function) {
-                        let params = match into {
-                            Some(wire) => json!({ "file": file, "call": call, "into": wire }),
+                        // Where its ghost showed it, fixed, over a wire too (notation 2.5). `node.add` takes `into` with
+                        // `at`, in the units of the frame of that wire, which is the frame under the drop; with `into`, it
+                        // takes no `inside` nor `arm`: the node goes in the frame of the wire.
+                        let params = match &into {
+                            Some(wire) => json!({ "file": file, "call": call, "at": [at.0, at.1], "into": wire }),
                             None => insert::within(json!({ "file": file, "call": call, "at": [at.0, at.1] }), &within),
                         };
+                        // A queue or a notifier asks next for its type, as quick insertion does (notation 2.6); not into
+                        // the notifier of an arm, which the command refuses whatever the type (commands.md 9.2, #683).
+                        let source = into.as_deref().is_some_and(|wire| labcraft_types::WireName::new(wire).is_source());
+                        if insert::TYPED_AT_DROP.contains(&call.as_str()) && !source {
+                            if self.ide.waits_for_type() {
+                                continue;
+                            }
+                            let purpose = types::Purpose::Insert { call: call.clone() };
+                            self.ide.untyped = Some(insert::Untyped { function: function.to_owned(), id: "node.add".to_owned(), params, call });
+                            self.ide.open_call_types(view, function, purpose, None);
+                            continue;
+                        }
                         let reply = self.host.send("node.add", params);
                         self.ide.edits.push((function.to_owned(), reply, Some(call)));
                     }
@@ -4233,6 +5235,21 @@ impl Content<'_> {
                     let params = json!({ "structure": structure, "arm": arm, "value": value });
                     self.ide.send_edit(self.host, view, function, "structure.add_yield", params);
                 }
+                // The `until` of a `for` (notation 2.6): a hole from its menu, a value from a wire.
+                Intent::AddUntil { structure, value } => {
+                    let params = match value {
+                        Some(value) => json!({ "structure": structure, "value": value }),
+                        None => json!({ "structure": structure }),
+                    };
+                    self.ide.send_edit(self.host, view, function, "structure.add_until", params);
+                }
+                // "Type…" of a call (notation 2.6): one list per type variable, then `node.set_types`.
+                Intent::PickTypes { node, variables } => {
+                    self.ide.open_call_types(view, function, types::Purpose::Types { node, variables, chosen: Vec::new() }, None);
+                }
+                Intent::SetTypes { node, types } => {
+                    self.ide.send_edit(self.host, view, function, "node.set_types", json!({ "node": node, "types": types }));
+                }
                 // "Surround with ▸" of the context menu of a node (notation 2.6).
                 Intent::Surround { kind, nodes } => self.ide.surround(self.host, view, function, kind, Some(nodes)),
                 Intent::Extract { nodes } => self.ide.extract(view, function, Some(nodes)),
@@ -4258,6 +5275,10 @@ impl Content<'_> {
                 }
                 Intent::ClearConstant { to } => {
                     self.ide.send_edit(self.host, view, function, "input.clear_constant", json!({ "to": to }));
+                }
+                // An element named, or cleared to the hole `?` (#525).
+                Intent::SetElement { to, element } => {
+                    self.ide.send_edit(self.host, view, function, "input.set_element", json!({ "to": to, "element": element }));
                 }
                 // The bottom edge of a variadic call or an array, or "Remove value" (notation 2.6): one step.
                 Intent::Values { to, add, remove, label } => {
@@ -4343,9 +5364,15 @@ impl Content<'_> {
             (Some(report), Some(file)) => block::diagnostics_of(report.diagnostics(), file, &own.manifest),
             _ => Vec::new(),
         };
+        // The block of a function of a shipped library is shown, never edited (ide.md 4).
+        let shipped = self.view.is_shipped(function);
+        if shipped {
+            ui.label(RichText::new(SHIPPED_READ_ONLY).weak());
+        }
         let pane = self.ide.blocks.entry(function.to_owned()).or_default();
         for asked in pane.show(ui, &drawing, theme, &diagnostics) {
             match asked {
+                block::Asked::Command(..) if shipped => self.ide.say(SHIPPED_READ_ONLY),
                 block::Asked::Command(id, params) => self.ide.send_edit(self.host, self.view, function, id, params),
                 block::Asked::Say(text) => self.ide.say(text),
             }
@@ -4359,24 +5386,101 @@ impl Content<'_> {
             ui.centered_and_justified(|ui| ui.label(RichText::new("Click to show this function").weak()));
             return;
         };
-        // A drawing kept from before the file stopped drawing has no panel, or an old one: the view says so, as the diagram
-        // does.
-        let kept = self.view.window_of(function).is_none_or(|window| window.kept);
-        let Some(elements) = drawing.panel.as_deref().filter(|_| !kept) else {
-            let text = if kept { "This function is not drawn now: see Problems" } else { "Drawing…" };
+        // The session gives the panel of the file now even when the function does not draw, on the drawing kept too (ide.md 3,
+        // #611). With none, a function that does not draw says so, as the diagram does, and a bug of the tool as the view
+        // `Block` does; one that draws waits for the drawing that holds its panel.
+        let Some(elements) = drawing.panel.as_deref() else {
+            let drawn = self.view.window_of(function).is_some_and(|window| window.drawn);
+            let text = match (drawing.panel_failed, drawn) {
+                (true, _) => "This function has no panel to show now: see Problems",
+                (false, true) => "Drawing…",
+                (false, false) => "This function is not drawn now: see Problems",
+            };
             ui.centered_and_justified(|ui| ui.label(RichText::new(text).weak()));
             return;
         };
-        if elements.is_empty() {
+        let editable = self.ide.panel_editable(self.view, function);
+        if elements.is_empty() && !editable {
             ui.centered_and_justified(|ui| ui.label(RichText::new("No element on the panel.").weak()));
             return;
         }
         let theme = if theme == Theme::Dark { labcraft_panel::Theme::Dark } else { labcraft_panel::Theme::Light };
+        // The values of the last run of the function, over its starting values: those of the run going, or kept after it. Merged
+        // again only when an answer or the drawing changed: a `chart` of 100,000 values is not copied at each frame.
+        let merged: Option<Arc<[labcraft_panel::Element]>> = match self.ide.panel_values(function) {
+            Some(values) => {
+                let key = (values.run.clone(), values.generation, drawing.clone());
+                let same = |(run, generation, drawn): &MergedFrom| *run == key.0 && *generation == key.1 && Arc::ptr_eq(drawn, &key.2);
+                match self.ide.panel_shown.get(function).filter(|(kept, _)| same(kept)) {
+                    Some((_, merged)) => Some(merged.clone()),
+                    None => {
+                        let merged: Arc<[labcraft_panel::Element]> = elements
+                            .iter()
+                            .map(|element| match values.value(&element.name) {
+                                Some(value) => labcraft_panel::Element {
+                                    value: Some(value.clone()),
+                                    text: values.text(&element.name).map(str::to_owned),
+                                    ..element.clone()
+                                },
+                                None => element.clone(),
+                            })
+                            .collect();
+                        self.ide.panel_shown.insert(function.to_owned(), (key, merged.clone()));
+                        Some(merged)
+                    }
+                }
+            }
+            None => {
+                self.ide.panel_shown.remove(function);
+                None
+            }
+        };
+        let shown = merged.as_deref().unwrap_or(elements);
+        // While the run goes, and after it until every change it made is read.
+        if self.ide.panel_values(function).is_some_and(|values| !values.ended())
+            || self.ide.running.as_ref().is_some_and(|running| running.function == function)
+        {
+            self.ide.want_panel_values();
+        }
+        let operated = self.ide.operated_run(function);
+        if editable {
+            let selected = panel_selected(self.view, function);
+            let pane = self.ide.panels.entry(function.to_owned()).or_default();
+            // The field of the name of an element dropped, once the drawing holds it (ide.md 3).
+            if let Some(element) = self.ide.panel_naming.get(function).filter(|element| elements.iter().any(|shown| shown.name == **element)) {
+                pane.name(element, element);
+                self.ide.panel_naming.remove(function);
+            }
+            let (intents, response) = egui::ScrollArea::both().auto_shrink(false).show(ui, |ui| pane.edit(ui, shown, theme, selected)).inner;
+            // An empty panel says so, and how to fill it (decision 64 of the owner).
+            if elements.is_empty() {
+                let hint = egui::Rect::from_center_size(response.rect.center(), egui::vec2(response.rect.width().min(420.0), 24.0));
+                ui.put(hint, egui::Label::new(RichText::new("No element on the panel. Drag one from the Palette.").weak()).selectable(false));
+            }
+            // The panel is the document canvas of the view for the Craft runtime: Tab and the arrows are its own.
+            craft_ui_contract::runtime::focus::host_canvas(ui.ctx(), response.id, keys::canvas_keys());
+            if response.has_focus() {
+                self.ide.panel_focus = Some((function.to_owned(), response.id));
+                self.ide.panel_last = Some(function.to_owned());
+            } else if self.ide.panel_focus.as_ref().is_some_and(|(focused, _)| focused == function) {
+                self.ide.panel_focus = None;
+            }
+            if let Some(gesture) = self.ide.panels.get(function).and_then(labcraft_panel::Panel::gesture) {
+                self.ide.canvas_gesture = Some(panel_gesture(gesture));
+            }
+            for intent in intents {
+                self.ide.panel_intent(self.host, self.view, function, intent, elements);
+            }
+            return;
+        }
         let pane = self.ide.panels.entry(function.to_owned()).or_default();
-        egui::ScrollArea::both().auto_shrink(false).show(ui, |ui| {
-            // Out of a run, no control is operated: the panel asks nothing.
-            let _ = pane.show(ui, elements, theme, false);
-        });
+        let intents = egui::ScrollArea::both().auto_shrink(false).show(ui, |ui| pane.show(ui, shown, theme, operated.is_some())).inner;
+        // Out of a run in real time, no control is operated: the panel asks nothing.
+        if let Some(run) = operated {
+            for intent in intents {
+                self.ide.set_element(self.host, &run, intent);
+            }
+        }
     }
 
     /// The view `Text` of a file: of a function, or of a type, which has no diagram.
@@ -4518,6 +5622,16 @@ fn engine_gesture(gesture: labcraft_editor::Gesture) -> labcraft_engine::Gesture
         labcraft_editor::Gesture::Wire => labcraft_engine::Gesture::Wire,
         labcraft_editor::Gesture::Route => labcraft_engine::Gesture::Route,
         labcraft_editor::Gesture::Resize => labcraft_engine::Gesture::Resize,
+    }
+}
+
+/// The gesture of a panel, as `view.get_state` names it (commands.md 9.1).
+fn panel_gesture(gesture: &str) -> labcraft_engine::Gesture {
+    match gesture {
+        "rectangle" => labcraft_engine::Gesture::Rectangle,
+        "move" => labcraft_engine::Gesture::Move,
+        "resize" => labcraft_engine::Gesture::Resize,
+        _ => labcraft_engine::Gesture::Field,
     }
 }
 

@@ -43,3 +43,13 @@ fn check_errors(session: visa.Session, err: error = none) -> (session: visa.Sess
     session = s
     err = merged
 }
+
+terminals {
+    left 3
+}
+
+icon 48 32 {
+    text "ERR" at (12, 20.68) size 13
+    path "M34 14m-7 0a7 7 0 1 0 14 0a7 7 0 1 0 -14 0" width 2
+    path "M45 25l-6 -6" width 2
+}

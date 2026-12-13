@@ -8,13 +8,13 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
 use labcraft_diagram::Drawing;
-use labcraft_engine::view::{Published, Shown};
+use labcraft_engine::view::{self, Published, Shown};
 use labcraft_engine::{CommandError, Config, Memory, Session, Still};
 use labcraft_types::{Limits, Report};
 use serde_json::{Value, json};
 
 use crate::archive::{self, Entry, Stamp};
-use crate::protocol::{Answer, Changed, Failure, File, Folder, Listed, Listing, Problem, Seen, SeenWindow, ToWorker};
+use crate::protocol::{Answer, Changed, Failure, File, Folder, Listed, Listing, Problem, Seen, SeenOperator, SeenWindow, ToWorker};
 
 /// Where the folder given lies in the memory of the worker: every path of a report is shown from it.
 const ROOT: &str = "/folder";
@@ -33,6 +33,8 @@ pub struct Host {
     on_files: Option<fn(&Changed)>,
     sent: HashMap<String, Arc<Drawing>>,
     listed: Option<Arc<Report>>,
+    /// The generation of the panel of the operator window sent last.
+    operator_sent: Option<u64>,
     files: HashMap<PathBuf, u128>,
 }
 
@@ -201,7 +203,7 @@ impl Host {
                 drawings.push((function.clone(), drawing.clone()));
             }
         }
-        Answer { request, result, seen: seen(view), listing, drawings, files, zip }
+        Answer { request, result, seen: seen(view, &mut self.operator_sent), listing, drawings, files, zip }
     }
 
     /// The files written, renamed or removed since the last answer; not the journal, which is the session's: a new
@@ -238,13 +240,13 @@ fn files(memory: &Memory) -> HashMap<PathBuf, u128> {
 }
 
 /// What the window shows, but the drawing and the listing.
-fn seen(view: &Published) -> Seen {
-    let mut tabs: Vec<(String, String, Option<String>)> = view
+fn seen(view: &Published, operator_sent: &mut Option<u64>) -> Seen {
+    let mut tabs: Vec<(String, String, Option<String>, f64)> = view
         .tabs
         .iter()
-        .map(|(function, tab)| (function.clone(), tab.view.as_str().to_owned(), tab.split.map(|split| split.as_str().to_owned())))
+        .map(|(function, tab)| (function.clone(), tab.view.as_str().to_owned(), tab.split.map(|split| split.as_str().to_owned()), tab.divider))
         .collect();
-    tabs.sort();
+    tabs.sort_by(|one, other| one.0.cmp(&other.0));
     Seen {
         generation: view.generation,
         checks: view.checks,
@@ -257,6 +259,29 @@ fn seen(view: &Published) -> Seen {
         tabs,
         preview: view.preview.clone(),
         workspace: view.workspace.0.to_owned(),
+        operator: view.operator.as_ref().map(|operator| {
+            let with_panel = operator_sent.replace(operator.generation) != Some(operator.generation);
+            SeenOperator {
+                function: operator.function.clone(),
+                panel: if with_panel { operator.panel.as_deref().map(<[_]>::to_vec) } else { None },
+                with_panel,
+                generation: operator.generation,
+                raised: operator.raised,
+            }
+        }),
+        shipped: view.shipped.iter().map(listed).collect(),
+        shipped_types: view.shipped_types.iter().map(|listed| (listed.name.clone(), listed.file.clone())).collect(),
+    }
+}
+
+/// A function of the session, as the page lists it.
+fn listed(listed: &view::Listed) -> Listed {
+    Listed {
+        function: listed.function.clone(),
+        file: listed.file.clone(),
+        drawable: listed.drawable,
+        errors: listed.errors,
+        warnings: listed.warnings,
     }
 }
 
@@ -280,23 +305,19 @@ fn seen_window(shown: &Shown) -> SeenWindow {
         glide: shown.glide,
         kept: shown.kept,
         arms,
-        selection: (selection.function.clone(), selection.nodes.clone(), selection.wires.clone(), selection.terminals.clone()),
+        selection: (
+            selection.function.clone(),
+            selection.nodes.clone(),
+            selection.wires.clone(),
+            selection.terminals.clone(),
+            selection.elements.clone(),
+        ),
     }
 }
 
 fn listing(view: &Published, report: &Report) -> Listing {
     Listing {
-        functions: view
-            .functions
-            .iter()
-            .map(|listed| Listed {
-                function: listed.function.clone(),
-                file: listed.file.clone(),
-                drawable: listed.drawable,
-                errors: listed.errors,
-                warnings: listed.warnings,
-            })
-            .collect(),
+        functions: view.functions.iter().map(listed).collect(),
         types: view.types.iter().map(|listed| (listed.name.clone(), listed.file.clone())).collect(),
         problems: report
             .diagnostics()
@@ -394,7 +415,7 @@ mod tests {
         assert!(host.handle(open(folder())).result.is_ok());
         let view = host.handle(command("view.set_view", json!({ "function": "double", "view": "text", "split": "diagram" })));
         assert!(view.result.is_ok(), "{:?}", view.result);
-        assert_eq!(view.seen.tabs, [("double".to_owned(), "text".to_owned(), Some("diagram".to_owned()))]);
+        assert_eq!(view.seen.tabs, [("double".to_owned(), "text".to_owned(), Some("diagram".to_owned()), 0.5)]);
         let text = DOUBLE.replace("core.add(x, x)", "core.multiply(x, 2.0)");
         let written = host.handle(command("file.write", json!({ "path": "double.lcf", "text": text })));
         assert!(written.result.is_ok(), "{:?}", written.result);

@@ -164,6 +164,176 @@ fn an_arm_is_one_arm_of_new_patterns() {
     refused(MATCH, Op::StructureAddArm { file: FILE.to_owned(), structure: owned("n"), patterns: owned("2") }, "edit.unknown", "structure");
 }
 
+/// An `events` whose one arm hears the control `level` (spec 6.5).
+const EVENTS: &str =
+    "fn f(d: duration) -> (y: f64) {\n    y = events {\n        level(l) => yield l\n    }\n}\n\npanel {\n    control level: numeric\n}\n";
+
+/// The arms of an `events`, by their sources (commands.md 6.7 and 9.10, spec 6.5): an arm added yields a hole, at the end;
+/// a source has one arm, and a `timeout` one at most; an arm is named by its source as the text writes it, or by the name
+/// of its source alone (9.2).
+#[test]
+fn the_arms_of_an_events_are_named_by_their_sources() {
+    let panel = "\npanel {\n    control level: numeric\n}\n";
+    let edited = gives(
+        EVENTS,
+        add_arm("stop"),
+        &format!("fn f(d: duration) -> (y: f64) {{\n    y = events {{\n        level(l) => yield l\n        stop => yield ?\n    }}\n}}\n{panel}"),
+    );
+    assert_eq!(edited.names.get("arm").map(String::as_str), Some("stop"));
+    gives(
+        EVENTS,
+        add_arm("timeout ?"),
+        &format!(
+            "fn f(d: duration) -> (y: f64) {{\n    y = events {{\n        level(l) => yield l\n        timeout ? => yield ?\n    }}\n}}\n{panel}"
+        ),
+    );
+    gives(
+        EVENTS,
+        add_arm("quit( asked )"),
+        &format!(
+            "fn f(d: duration) -> (y: f64) {{\n    y = events {{\n        level(l) => yield l\n        quit(asked) => yield ?\n    }}\n}}\n{panel}"
+        ),
+    );
+    // The same source again, with another value or none.
+    let error = refused(EVENTS, add_arm("level(m)"), "params.invalid", "patterns");
+    assert!(error.message.contains("`level`"), "{}", error.message);
+    refused(EVENTS, add_arm("level"), "params.invalid", "patterns");
+    // Patterns of a `match` are no source.
+    refused(EVENTS, add_arm("1, 2"), "params.invalid", "patterns");
+    refused(EVENTS, add_arm("_"), "params.invalid", "patterns");
+
+    // A second `timeout`.
+    let two = format!(
+        "fn f(d: duration) -> (y: f64) {{\n    y = events {{\n        level(l) => yield l\n        timeout 1 s => yield 0.0\n    }}\n}}\n{panel}"
+    );
+    refused(&two, add_arm("timeout 2 s"), "params.invalid", "patterns");
+
+    // Its source changes, by the arm named with its source alone, or as written.
+    let set = |arm: &str, patterns: &str| Op::StructureSetPatterns {
+        file: FILE.to_owned(),
+        structure: owned("y"),
+        arm: owned(arm),
+        patterns: owned(patterns),
+    };
+    gives(
+        &two,
+        set("level", "volume(l)"),
+        &format!(
+            "fn f(d: duration) -> (y: f64) {{\n    y = events {{\n        volume(l) => yield l\n        timeout 1 s => yield 0.0\n    }}\n}}\n{panel}"
+        ),
+    );
+    gives(
+        &two,
+        set("timeout 1s", "timeout ?"),
+        &format!(
+            "fn f(d: duration) -> (y: f64) {{\n    y = events {{\n        level(l) => yield l\n        timeout ? => yield 0.0\n    }}\n}}\n{panel}"
+        ),
+    );
+    refused(&two, set("level", "timeout ?"), "params.invalid", "patterns");
+    refused(&two, set("volume", "stop"), "edit.unknown", "arm");
+
+    // An arm goes with what it holds; the last one stays.
+    gives(
+        &two,
+        remove("y", "timeout"),
+        &format!("fn f(d: duration) -> (y: f64) {{\n    y = events {{\n        level(l) => yield l\n    }}\n}}\n{panel}"),
+    );
+    gives(
+        &two,
+        remove("y", "level(l)"),
+        &format!("fn f(d: duration) -> (y: f64) {{\n    y = events {{\n        timeout 1 s => yield 0.0\n    }}\n}}\n{panel}"),
+    );
+    refused(EVENTS, remove("y", "level"), "params.invalid", "part");
+}
+
+/// A source named `timeout` is not the `timeout` arm (commands.md 9.2, spec 6.5): both can be there, and `timeout` alone
+/// names the `timeout` arm.
+#[test]
+fn a_source_named_timeout_is_not_the_timeout_arm() {
+    let panel = "\npanel {\n    control timeout: numeric\n}\n";
+    let heard = format!("fn f(d: duration) -> (y: f64) {{\n    y = events {{\n        timeout(v) => yield v\n    }}\n}}\n{panel}");
+    let both = format!(
+        "fn f(d: duration) -> (y: f64) {{\n    y = events {{\n        timeout(v) => yield v\n        timeout 1 s => yield ?\n    }}\n}}\n{panel}"
+    );
+    gives(&heard, add_arm("timeout 1 s"), &both);
+    gives(&both, remove("y", "timeout"), &heard);
+    gives(
+        &both,
+        remove("y", "timeout(v)"),
+        &format!("fn f(d: duration) -> (y: f64) {{\n    y = events {{\n        timeout 1 s => yield ?\n    }}\n}}\n{panel}"),
+    );
+    refused(&both, add_arm("timeout ?"), "params.invalid", "patterns");
+}
+
+/// The duration of a `timeout` written in an arm is judged as a wire to `y.timeout` (9.2): a value that the frame sees,
+/// and not one that the structure makes.
+#[test]
+fn the_duration_written_in_an_arm_is_judged_as_its_wire() {
+    gives(
+        EVENTS,
+        add_arm("timeout d"),
+        "fn f(d: duration) -> (y: f64) {\n    y = events {\n        level(l) => yield l\n        timeout d => yield ?\n    }\n}\n\npanel {\n    control level: numeric\n}\n",
+    );
+    refused(EVENTS, add_arm("timeout y"), "wire.cycle", "patterns");
+    refused(EVENTS, add_arm("timeout nowhere"), "params.invalid", "patterns");
+}
+
+/// `structure.set_patterns` and what the patterns bind (9.1, R-3): a value that goes leaves its readers a hole, and a new
+/// name that the arm reads from outside is refused, since the pattern would take its place.
+#[test]
+fn the_values_that_patterns_bind_follow_them() {
+    let panel = "\npanel {\n    control level: numeric\n}\n";
+    let set = |arm: &str, patterns: &str| Op::StructureSetPatterns {
+        file: FILE.to_owned(),
+        structure: owned("y"),
+        arm: owned(arm),
+        patterns: owned(patterns),
+    };
+    gives(
+        EVENTS,
+        set("level", "stop"),
+        &format!("fn f(d: duration) -> (y: f64) {{\n    y = events {{\n        stop => yield ?\n    }}\n}}\n{panel}"),
+    );
+    gives(
+        EVENTS,
+        set("level", "level(m)"),
+        &format!("fn f(d: duration) -> (y: f64) {{\n    y = events {{\n        level(m) => yield ?\n    }}\n}}\n{panel}"),
+    );
+    // The same patterns: nothing to write.
+    let same = run(EVENTS, set("level", "level(l)")).unwrap_or_else(|error| panic!("{error:?}"));
+    assert_eq!(same.texts.get(FILE), None);
+    // `d` is read in the arm, from outside.
+    let reading = format!("fn f(d: duration) -> (y: f64) {{\n    y = events {{\n        level(l) => yield d\n    }}\n}}\n{panel}");
+    refused(&reading, set("level", "level(d)"), "name.taken", "patterns");
+    // An input that the arm does not read may be hidden (R-3).
+    gives(
+        EVENTS,
+        set("level", "level(d)"),
+        &format!("fn f(d: duration) -> (y: f64) {{\n    y = events {{\n        level(d) => yield ?\n    }}\n}}\n{panel}"),
+    );
+}
+
+/// The duration of the `timeout` arm of an `events` `y` is the input `y.timeout` (commands.md 9.2): wired, it fills the
+/// hole; unwired, it is a hole again (9.1).
+#[test]
+fn the_duration_of_a_timeout_is_wired() {
+    let panel = "\npanel {\n    control level: numeric\n}\n";
+    let open = format!(
+        "fn f(d: duration) -> (y: f64) {{\n    y = events {{\n        level(l) => yield l\n        timeout ? => yield 0.0\n    }}\n}}\n{panel}"
+    );
+    let wired = format!(
+        "fn f(d: duration) -> (y: f64) {{\n    y = events {{\n        level(l) => yield l\n        timeout d => yield 0.0\n    }}\n}}\n{panel}"
+    );
+    gives(&open, through("d", "y.timeout", None), &wired);
+    gives(&wired, Op::WireDisconnect { file: FILE.to_owned(), wire: "d -> y.timeout".to_owned(), arm: None }, &open);
+    // Without a `timeout` arm, and a source, which is no input.
+    refused(EVENTS, through("d", "y.timeout", None), "edit.unknown", "to");
+    refused(&open, through("d", "y.level", None), "edit.unknown", "to");
+    // The notifier of an arm is the source it names: no wire to change.
+    refused(&open, through("d", "y.source.level", None), "params.invalid", "to");
+    refused(&open, Op::WireDisconnect { file: FILE.to_owned(), wire: "level -> y.source.level".to_owned(), arm: None }, "params.invalid", "wire");
+}
+
 #[test]
 fn the_patterns_of_an_arm_change_and_its_nodes_stay() {
     let set = |arm: &str, patterns: &str| Op::StructureSetPatterns {
@@ -288,6 +458,27 @@ fn remove(structure: &str, part: &str) -> Op {
     Op::StructureRemovePart { file: FILE.to_owned(), structure: owned(structure), part: owned(part) }
 }
 
+/// The `in` clause of a notifier that an arm of the body waits on: its source has no hole, so the clause stays (#665).
+#[test]
+fn a_clause_that_an_arm_waits_on_is_not_removed() {
+    let before = "fn f(ns: [notifier<bool>], xs: [f64]) -> (y: [bool]) {
+    y = for n in ns, x in xs {
+        got = events {
+            n(v) => yield v
+            stop => yield true
+        }
+        collect got
+    }
+}
+
+panel {
+    control stop: button
+}
+";
+    let error = refused(before, remove("y", "in n"), "params.invalid", "part");
+    assert!(error.message.contains("source of the arm `n(v)`"), "{}", error.message);
+}
+
 #[test]
 fn a_part_goes_with_what_it_holds() {
     let before = "use core\n\nfn f(xs: [f64], codes: [i32]) -> (y: f64) {\n    a, b = for v in xs, c in codes, carry a = 0.0 {\n        s = core.add(a, v)\n        next a = s\n        collect c\n    }\n    t = core.abs(b)\n    y = a\n}\n";
@@ -312,6 +503,46 @@ fn a_part_goes_with_what_it_holds() {
     );
     refused(before, remove("a", "in v2"), "edit.unknown", "part");
     refused("fn f(xs: [f64]) -> () {\n    #l: _ = for v in xs {}\n}\n", remove("#l", "in v"), "params.invalid", "part");
+}
+
+/// `structure.add_until` and `until` of `structure.remove_part` (commands.md 9.10, spec 6.2): the line goes at the end of
+/// the body, where the canonical form puts it (5.2), a hole without a value; a `loop`, a `for parallel` and a `for` that has
+/// one are `params.invalid`. Each text written by hand.
+#[test]
+fn a_for_takes_one_until() {
+    let add =
+        |structure: &str, value: Option<&str>| Op::StructureAddUntil { file: FILE.to_owned(), structure: owned(structure), value: value.map(owned) };
+    let each = "fn f(xs: [bool]) -> () {\n    #l: _ = for v in xs {}\n}\n";
+    let holed = "fn f(xs: [bool]) -> () {\n    #l: _ = for v in xs {\n        until ?\n    }\n}\n";
+    gives(each, add("#l", None), holed);
+    let stops = "fn f(xs: [bool]) -> () {\n    #l: _ = for v in xs {\n        until v\n    }\n}\n";
+    gives(each, add("#l", Some("v")), stops);
+    let gathers = "fn f(xs: [bool]) -> () {\n    #l: a = for v in xs {\n        collect v\n    }\n}\n";
+    gives(gathers, add("#l", Some("v")), "fn f(xs: [bool]) -> () {\n    #l: a = for v in xs {\n        collect v\n        until v\n    }\n}\n");
+    refused(each, add("#l", Some("nothing")), "edit.unknown", "value");
+    refused(gathers, add("#l", Some("a")), "wire.cycle", "value");
+    refused(stops, add("#l", Some("v")), "params.invalid", "structure");
+    refused(LOOP, add("#l", None), "params.invalid", "structure");
+    refused("fn f(xs: [bool]) -> () {\n    #l: _ = for parallel v in xs {}\n}\n", add("#l", None), "params.invalid", "structure");
+    // `remove_part` takes it away again; a `loop` keeps its own.
+    gives(stops, remove("#l", "until"), each);
+    gives(holed, remove("#l", "until"), each);
+    refused(each, remove("#l", "until"), "edit.unknown", "part");
+    refused(LOOP, remove("#l", "until"), "params.invalid", "part");
+    // Its wire goes with its routes (spec 11): the part inside, `stop -> k`, and, read nowhere else in the body, the part
+    // outside, `stop -> k.stop`.
+    let routed = "fn g(xs: [f64], stop: bool) -> (k: [f64]) {\n    k = for x in xs {\n        collect x\n        until stop\n    }\n}\n\nlayout {\n    wire stop -> k via (100, 200)\n    wire stop -> k.stop via (50, 60)\n}\n";
+    gives(routed, remove("k", "until"), "fn g(xs: [f64], stop: bool) -> (k: [f64]) {\n    k = for x in xs {\n        collect x\n    }\n}\n");
+    // A `collect` of the same value keeps them: the entry without a terminal may be its route, and the value still crosses.
+    let kept = "fn g(stop: bool) -> (k: [bool]) {\n    k = for i in 0..3 {\n        collect stop\n        until stop\n    }\n}\n\nlayout {\n    wire stop -> k via (100, 200)\n    wire stop -> k.stop via (50, 60)\n}\n";
+    gives(
+        kept,
+        remove("k", "until"),
+        "fn g(stop: bool) -> (k: [bool]) {\n    k = for i in 0..3 {\n        collect stop\n    }\n}\n\nlayout {\n    wire stop -> k via (100, 200)\n    wire stop -> k.stop via (50, 60)\n}\n",
+    );
+    // A `for` with an `until` does not become parallel (commands.md 6.7, `structure.set_option`).
+    let set = Op::StructureSetOption { file: FILE.to_owned(), structure: owned("#l"), option: StructureOption::Parallel, on: true };
+    refused(stops, set, "params.invalid", "on");
 }
 
 #[test]
@@ -685,5 +916,42 @@ fn a_yield_refuses_a_value_that_a_name_of_the_arm_hides() {
         before,
         add_yield("#m", "_", "@6.result", None),
         "use core\n\nfn f(n: i32, x: f64) -> (y: f64) {\n    a = core.abs(x)\n    #m: y, a2 = match n {\n        1 => {\n            a = core.abs(x)\n            yield (a, ?)\n        }\n        _ => yield (a, a)\n    }\n}\n",
+    );
+}
+
+/// `value.rename` of a notifier that an arm of an `events` names renames the source of that arm (spec 6.5): no operand
+/// holds it, and it would name nothing.
+#[test]
+fn a_notifier_renamed_is_renamed_in_the_source_of_its_arm() {
+    super::gives(
+        "use notifier
+
+fn f() -> (y: bool) {
+    quit = notifier.new(initial: false)
+    y = events {
+        quit(q) => yield q
+        stop => yield true
+    }
+}
+
+panel {
+    control stop: button
+}
+",
+        Op::ValueRename { file: FILE.to_owned(), value: "quit".to_owned(), name: "done".to_owned() },
+        "use notifier
+
+fn f() -> (y: bool) {
+    done = notifier.new(initial: false)
+    y = events {
+        done(q) => yield q
+        stop => yield true
+    }
+}
+
+panel {
+    control stop: button
+}
+",
     );
 }

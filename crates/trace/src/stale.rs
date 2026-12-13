@@ -40,6 +40,19 @@ pub fn stale_hashed<'a>(header: &TraceHeader, files: &[(&'a str, Option<&str>)])
         .collect()
 }
 
+/// The first file that differs between a trace and the files a run reads now, compared by their contents alone, whatever
+/// their names (`docs/cli.md`, 6.4): a file of the first line whose SHA-256 the files of the run have fewer times, named
+/// as the trace names it, or else a file of the run whose SHA-256 the first line gives fewer times, named as `files` name
+/// it. `None` when the two hold the same contents, as many times each. Hexadecimal in either case.
+pub fn changed_by_content<'a>(header: &'a TraceHeader, files: &'a [(String, String)]) -> Option<&'a str> {
+    let count = |list: &[(String, String)], sha: &str| list.iter().filter(|(_, other)| other.eq_ignore_ascii_case(sha)).count();
+    // The file of `from` that holds its contents once more than `among` does, counted up to it.
+    let first_absent = |from: &'a [(String, String)], among: &[(String, String)]| {
+        from.iter().enumerate().find(|(at, (_, sha))| count(from.get(..=*at).unwrap_or_default(), sha) > count(among, sha)).map(|(_, file)| file)
+    };
+    first_absent(&header.files, files).or_else(|| first_absent(files, &header.files)).map(|(file, _)| file.as_str())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -65,5 +78,27 @@ mod tests {
         assert_eq!(stale(&header, &files), ["c.lcf", "d.lcf"]);
         let changed: [(&str, Option<&[u8]>); 1] = [("a.lcf", Some(b"one\n"))];
         assert_eq!(stale(&header, &changed), ["a.lcf"]);
+    }
+
+    /// By contents: the names differ, the files are the same; a file changed is named as the trace names it, a file the
+    /// run reads now and its run did not, as the run names it.
+    #[test]
+    fn files_are_compared_by_their_contents() {
+        let header = TraceHeader {
+            files: vec![("a.lcf".into(), sha256_hex(b"one")), ("b.lct".into(), sha256_hex(b"two").to_uppercase())],
+            ..TraceHeader::default()
+        };
+        let now = |files: &[(&str, &[u8])]| -> Vec<(String, String)> {
+            files.iter().map(|(name, bytes)| ((*name).to_owned(), sha256_hex(bytes))).collect()
+        };
+        assert_eq!(changed_by_content(&header, &now(&[("x/b.lct", b"two"), ("x/a.lcf", b"one")])), None);
+        assert_eq!(changed_by_content(&header, &now(&[("x/a.lcf", b"one!"), ("x/b.lct", b"two")])), Some("a.lcf"));
+        let more = now(&[("x/a.lcf", b"one"), ("x/b.lct", b"two"), ("x/c.lcf", b"three")]);
+        assert_eq!(changed_by_content(&header, &more), Some("x/c.lcf"));
+        // Two files of the same contents are two: one of them gone is a change.
+        let twice = now(&[("x/a.lcf", b"one"), ("x/b.lct", b"two"), ("x/c.lcf", b"one")]);
+        assert_eq!(changed_by_content(&header, &twice), Some("x/c.lcf"));
+        let header = TraceHeader { files: now(&[("a.lcf", b"one"), ("c.lcf", b"one")]), ..TraceHeader::default() };
+        assert_eq!(changed_by_content(&header, &now(&[("a.lcf", b"one")])), Some("c.lcf"));
     }
 }

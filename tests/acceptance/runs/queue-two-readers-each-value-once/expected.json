@@ -1,0 +1,67 @@
+{
+  "how": "Scenario 5, point 3 (acceptance-0.7.0.md). At 0 ms the loops `a` and `b` each start a `queue.dequeue` of `q`, empty, and wait without bound (spec 8.3); `sent` waits 100 ms before each `queue.enqueue` (spec A.2, `time.wait`). A value goes to the reader that has waited the longest, then to the first in the global order among those that started to wait at one time (spec 8.3, `Several readers or writers`, the rule of the locks of 8.1), and one that waited takes it at the time it is put. The canonical order of the top-level lines is `q`, `a`, `b`, `sent`, `err` (spec 5.2, by name), so `a` comes before `b` in the global order (spec 8). At 100 ms 1.0 goes to `a` (both since 0 ms, `a` first), whose iteration 1 then waits from 100 ms; at 200 ms 2.0 goes to `b` (since 0 ms), whose iteration 1 waits from 200 ms; at 300 ms 3.0 goes to `a` (since 100 ms) and `a` ends; at 400 ms 4.0 goes to `b` and `b` and `sent` end. So `first` is [1.0, 3.0] and `second` [2.0, 4.0], each value once; no call fails and `errors.merge` gives `none` (spec 7.4): status `ok` at 400 ms. `q` is never closed: `queues` lists it, at its node `q`, with no value left (commands.md 7). A queue is no resource (spec 8.1). The check warns once, `LC4108`: `q` is read by a `queue.dequeue` with no `timeout:` and no `queue.close` nor call of a function written in LabCraft receives it (spec 8.3; cli.md 5); on the first such `queue.dequeue` in the order of the text (cli.md 5, `LC4108`), `x` of the loop `a`, line 11. No other diagnostic: every `err` is wired, and a queue gives no `LC4102`.",
+  "status": "ok",
+  "outputs": [
+    {
+      "name": "first",
+      "type": "[f64]",
+      "value": [1.0, 3.0]
+    },
+    {
+      "name": "second",
+      "type": "[f64]",
+      "value": [2.0, 4.0]
+    },
+    {
+      "name": "err",
+      "type": "error",
+      "value": null
+    }
+  ],
+  "clock": {
+    "simulated_ms": 400.0
+  },
+  "resources": {
+    "opened": 0,
+    "open": [],
+    "leaked": []
+  },
+  "queues": {
+    "made": 1,
+    "open": [
+      {
+        "function": "readers",
+        "node": "q",
+        "file": "tests/acceptance/runs/queue-two-readers-each-value-once/readers.lcf",
+        "span": {
+          "start": {
+            "line": 9,
+            "column": 5
+          },
+          "end": {
+            "line": 9,
+            "column": 41
+          }
+        },
+        "items": 0
+      }
+    ]
+  },
+  "check": {
+    "summary": {
+      "errors": 0,
+      "warnings": 1
+    },
+    "diagnostics": [
+      {
+        "code": "LC4108",
+        "severity": "warning",
+        "function": "readers",
+        "node": {
+          "name": "x",
+          "text": "x, e2 = queue.dequeue(q, err: e)"
+        }
+      }
+    ]
+  }
+}

@@ -65,7 +65,9 @@ fn drawn_alike((old, before): (&Drawing, &[&Group]), (new, after): (&Drawing, &[
             (Some(Shape::Outline { x, y, extent, paint, .. }), Some(Shape::Outline { x: x2, y: y2, extent: e2, paint: p2, .. })) => {
                 (x + dx, y + dy, extent, paint) == (*x2, *y2, e2, p2)
             }
-            (Some(Shape::Icon { x, y, side, .. }), Some(Shape::Icon { x: x2, y: y2, side: s2, .. })) => (x + dx, y + dy, side) == (*x2, *y2, s2),
+            (Some(Shape::Icon { x, y, width, height, .. }), Some(Shape::Icon { x: x2, y: y2, width: w2, height: h2, .. })) => {
+                (x + dx, y + dy, width, height) == (*x2, *y2, w2, h2)
+            }
             (Some(a), Some(b)) if (dx, dy) == (0, 0) => a == b,
             (Some(a), Some(b)) => moved(a.clone(), dx, dy) == *b,
             _ => false,

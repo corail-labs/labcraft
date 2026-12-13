@@ -1,0 +1,56 @@
+{
+  "how": "Scenario 5, point 5 (acceptance-0.7.0.md). `n` is a `notifier<f64[V]>` holding 5 V (spec 8.3; a literal with a unit and nothing expected is an `f64` with that unit, spec 3.4). `sent` waits 200 ms then sends 6 V (at 200 ms), waits 200 ms more then sends 7 V (at 400 ms). The loop `a` reads `notifier.latest`, which gives the value held now and never waits, at the start of each iteration, then waits 150 ms (`after: x`): at 0, 150 and 300 ms, so `read` is [5 V, 5 V, 6 V], and `a` ends at 450 ms. The loop `waited` calls one `notifier.wait` node three times, which remembers the last send it received from one iteration to the next and at its first run has seen `initial:` and no send (spec 8.3; architecture.md 14.2): iteration 0 at 0 ms has seen nothing sent and waits, and gets 6 V at 200 ms; iteration 1 at 200 ms has seen that send and waits, at most 250 ms, and gets 7 V at 400 ms; iteration 2 at 400 ms has seen it too, and no send comes: at 650 ms it fails with `notifier.timeout` and gives the value the notifier holds, 7 V (spec 8.3, A.5). So `waited` is [6 V, 7 V, 7 V] and `errs` [none, none, `notifier.timeout`], made at the node `y`, line 24, in the top-level function, so `callers` is `[]` (commands.md 5); `code` 0, as no original code exists (spec 7.1); message not asserted. No two events meet at one time where their order would matter. `errors.merge(sent, a)` gives `none` (spec 7.4): status `ok` (spec 8.2), and the run ends at 650 ms. Values with a unit are written `\"5.0 V\"` (commands.md 5). No queue, no resource. The check finds nothing: every `err` is wired (spec 7.5), and a notifier gives no `LC4102` (spec 8.1).",
+  "status": "ok",
+  "outputs": [
+    {
+      "name": "read",
+      "type": "[f64[V]]",
+      "value": ["5.0 V", "5.0 V", "6.0 V"]
+    },
+    {
+      "name": "waited",
+      "type": "[f64[V]]",
+      "value": ["6.0 V", "7.0 V", "7.0 V"]
+    },
+    {
+      "name": "errs",
+      "type": "[error]",
+      "value": [
+        null,
+        null,
+        {
+          "category": "notifier.timeout",
+          "code": 0,
+          "origin": {
+            "function": "set_point",
+            "node": "y",
+            "file": "tests/acceptance/runs/notifier-latest-and-wait/set_point.lcf",
+            "line": 24,
+            "callers": []
+          },
+          "others": []
+        }
+      ]
+    },
+    {
+      "name": "err",
+      "type": "error",
+      "value": null
+    }
+  ],
+  "clock": {
+    "simulated_ms": 650.0
+  },
+  "resources": {
+    "opened": 0,
+    "open": [],
+    "leaked": []
+  },
+  "check": {
+    "summary": {
+      "errors": 0,
+      "warnings": 0
+    },
+    "diagnostics": []
+  }
+}

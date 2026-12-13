@@ -1,0 +1,20 @@
+labcraft 1
+
+/// Two `events` in the body of one loop.
+fn two_waits() -> (count: i32) {
+    count = loop carry n = 0 {
+        a = events {
+            start => yield 1
+        }
+        b = events {
+            stop => yield true
+        }
+        next n = a
+        until b
+    }
+}
+
+panel {
+    control start: button
+    control stop: button
+}

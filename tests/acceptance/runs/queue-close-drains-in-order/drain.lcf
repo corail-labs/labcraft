@@ -1,0 +1,19 @@
+labcraft 1
+
+use queue
+
+/// Three values, then a close: the values already in the queue are still read, in order, then the queue says it is
+/// closed; a value put after the close is refused at once.
+fn drain() -> (values: [i32], errs: [error], late: error) {
+    q, e1 = queue.new<i32>(capacity: 3)
+    e2 = queue.enqueue(q, 10, err: e1)
+    e3 = queue.enqueue(q, 20, err: e2)
+    e4 = queue.enqueue(q, 30, err: e3)
+    closed = queue.close(q, err: e4)
+    late = queue.enqueue(q, 40, err: closed)
+    values, errs = for k in 0..4 {
+        v, e5 = queue.dequeue(q, err: closed)
+        collect v
+        collect e5
+    }
+}

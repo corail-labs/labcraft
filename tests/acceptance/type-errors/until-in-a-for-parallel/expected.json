@@ -1,0 +1,29 @@
+{
+  "schema": "labcraft-check/1",
+  "status": "error",
+  "summary": {
+    "errors": 1,
+    "warnings": 0
+  },
+  "diagnostics": [
+    {
+      "code": "LC4004",
+      "severity": "error",
+      "file": "kept.lcf",
+      "span": {
+        "start": {
+          "line": 10,
+          "column": 9
+        },
+        "end": {
+          "line": 10,
+          "column": 18
+        }
+      },
+      "function": "kept",
+      "node": {
+        "text": "until set"
+      }
+    }
+  ]
+}

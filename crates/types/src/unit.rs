@@ -317,6 +317,14 @@ impl Unit {
     }
 }
 
+impl Unit {
+    /// The text written after the digits of a number of this unit, by a report, a field of `string.format` and the panel
+    /// (commands.md 5, spec 5.4): its name, or its expanded form; none for a dimensionless number.
+    pub fn text(&self) -> Option<String> {
+        (*self != Unit::ONE).then(|| self.to_string())
+    }
+}
+
 impl fmt::Display for Unit {
     /// The name of the unit when the table has one (`V`, `mV`), otherwise the expanded form, which
     /// reads back with [`parse_unit`], unless it has to start with a scale that no unit name gives
@@ -395,6 +403,121 @@ pub fn parse_unit(text: &str, max_nesting: u32) -> Result<Unit, UnitError> {
         return Err(UnitError::Syntax);
     }
     Ok(unit)
+}
+
+/// A unit typed into a control that spells two units or more, the case of its symbol aside (ide.md 3): `pa`, pascals or
+/// picoamperes. Its text says them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AmbiguousUnit {
+    /// The name as typed.
+    pub typed: String,
+    /// The units it may mean, each in its one spelling, in the order of the table.
+    pub units: Vec<String>,
+}
+
+impl fmt::Display for AmbiguousUnit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let units: Vec<String> = self.units.iter().map(|unit| format!("`{unit}`")).collect();
+        write!(f, "`{}` may be {}: type the unit as it is written", self.typed, units.join(" or "))
+    }
+}
+
+/// A number and its unit as a user types them into a control (ide.md 3), in the text the language reads (`6 V`, `500 mV`):
+/// the space between them may be left out (`6V`), and the case of a unit's symbol does not matter, its prefix being kept
+/// as typed (`500 mv` is `500 mV`, `2 MV` megavolts). A name the table has wins (`6 S` siemens, `6 s` seconds); another one
+/// is read as the one unit it spells, the case of its symbol aside, and two or more are [`AmbiguousUnit`]. `None` for a text
+/// that is not a number followed by a unit whose names all read so: the caller sends it as typed, for the run to judge. The
+/// language, `--set` and `--args` read units as written ([`parse_unit`]).
+pub fn typed_quantity(text: &str) -> Option<Result<String, AmbiguousUnit>> {
+    let text = normalize(text.trim());
+    let (number, unit) = text.split_at_checked(number_end(&text)?)?;
+    let unit = unit.trim_start();
+    if unit.is_empty() {
+        return None;
+    }
+    let mut read = String::with_capacity(unit.len());
+    let mut chars = unit.char_indices().peekable();
+    while let Some((at, c)) = chars.next() {
+        if !(c.is_alphabetic() || c == '\u{00B0}') {
+            read.push(c);
+            continue;
+        }
+        let mut end = at + c.len_utf8();
+        while let Some((next, c)) = chars.next_if(|(_, c)| is_name_char(*c)) {
+            end = next + c.len_utf8();
+        }
+        let name = unit.get(at..end)?;
+        match lenient_names(name).as_slice() {
+            [] => return None,
+            [one] => read.push_str(one),
+            several => return Some(Err(AmbiguousUnit { typed: name.to_owned(), units: several.to_vec() })),
+        }
+    }
+    parse_unit(&read, MAX_NESTING).ok()?;
+    Some(Ok(format!("{number} {read}")))
+}
+
+/// Where the number at the start of `text` ends, a number as the language writes one before a unit (spec 14: `[ "-" ]`, then
+/// an `INT` or a `FLOAT`, `1_000.5`, `2.5e-3`); `None` for a text that does not start so (`5.`, `.5`, `+5`), which goes as
+/// typed.
+fn number_end(text: &str) -> Option<usize> {
+    let bytes = text.as_bytes();
+    // `INT`: a digit, then digits and `_`.
+    let int = |from: usize| match bytes.get(from) {
+        Some(b) if b.is_ascii_digit() => from + bytes.iter().skip(from).take_while(|b| b.is_ascii_digit() || **b == b'_').count(),
+        _ => from,
+    };
+    let start = usize::from(bytes.first() == Some(&b'-'));
+    let mut end = int(start);
+    if end == start {
+        return None;
+    }
+    if bytes.get(end) == Some(&b'.') {
+        let fraction = int(end + 1);
+        if fraction == end + 1 {
+            return None;
+        }
+        end = fraction;
+    }
+    // An exponent only when an `INT` follows it: `6e` is 6 and the unit `e`.
+    if matches!(bytes.get(end), Some(b'e' | b'E')) {
+        let from = end + 1 + usize::from(bytes.get(end + 1) == Some(&b'-'));
+        let exponent = int(from);
+        if exponent > from {
+            end = exponent;
+        }
+    }
+    Some(end)
+}
+
+/// The units a name typed may mean: itself when the table has it; otherwise each name of the table that it spells, the case
+/// of the symbol aside, with no prefix or with a prefix written as typed.
+fn lenient_names(name: &str) -> Vec<String> {
+    if Unit::from_name(name).is_some() {
+        return vec![name.to_owned()];
+    }
+    let same = |a: &str, b: &str| a.to_lowercase() == b.to_lowercase();
+    let mut found: Vec<String> = Vec::new();
+    let mut add = |spelling: String| {
+        if !found.contains(&spelling) {
+            found.push(spelling);
+        }
+    };
+    for named in NAMED_UNITS {
+        if same(named.name, name) {
+            add(named.name.to_owned());
+        }
+    }
+    let mut chars = name.chars();
+    if let Some(first) = chars.next().filter(|first| PREFIXES.iter().any(|(prefix, _)| prefix == first)) {
+        let symbol = chars.as_str();
+        for named in NAMED_UNITS.iter().filter(|named| named.takes_a_prefix && !symbol.is_empty()) {
+            if same(named.name, symbol) {
+                add(format!("{first}{}", named.name));
+            }
+        }
+    }
+    found
 }
 
 struct UnitParser<'a> {
@@ -758,5 +881,53 @@ mod tests {
         assert_eq!(parse_unit(&nested(4), 3), Err(UnitError::TooDeep));
         assert_eq!(parse_unit(&nested(100_000), u32::MAX), Err(UnitError::TooDeep));
         assert_eq!(UnitError::TooDeep.code(), Code::Lc0007);
+    }
+
+    /// Worked out by hand from the table of spec 3.3 and the rule of ide.md 3: the space may go; a name the table has wins; the
+    /// case of the symbol does not matter, the prefix is kept as typed; two units spelled alike are refused, and named.
+    #[test]
+    fn a_quantity_typed_into_a_control_is_read_leniently() {
+        let read = |text: &str| typed_quantity(text).map(|read| read.map_err(|ambiguous| ambiguous.units));
+        assert_eq!(read("6 V"), Some(Ok("6 V".to_owned())));
+        assert_eq!(read("6V"), Some(Ok("6 V".to_owned())));
+        assert_eq!(read("500mV"), Some(Ok("500 mV".to_owned())));
+        assert_eq!(read(" -2.5e-3V "), Some(Ok("-2.5e-3 V".to_owned())));
+        assert_eq!(read("6v"), Some(Ok("6 V".to_owned())));
+        assert_eq!(read("500 mv"), Some(Ok("500 mV".to_owned())));
+        assert_eq!(read("6 HZ"), Some(Ok("6 Hz".to_owned())));
+        assert_eq!(read("3 m/S^2"), Some(Ok("3 m/S^2".to_owned())), "`S` is siemens, a name of the table: it stays");
+        assert_eq!(read("3 v/s"), Some(Ok("3 V/s".to_owned())));
+        // The exact spelling wins: siemens and seconds; millisiemens and milliseconds; megavolts.
+        assert_eq!(read("6 S"), Some(Ok("6 S".to_owned())));
+        assert_eq!(read("6 s"), Some(Ok("6 s".to_owned())));
+        assert_eq!(read("6 mS"), Some(Ok("6 mS".to_owned())));
+        assert_eq!(read("6 ms"), Some(Ok("6 ms".to_owned())));
+        assert_eq!(read("2 MV"), Some(Ok("2 MV".to_owned())));
+        // The prefix is kept as typed, so its case changes the meaning: `mv` milli, `Mv` mega.
+        assert_eq!(read("2 Mv"), Some(Ok("2 MV".to_owned())));
+        assert_eq!(read("2 mhz"), Some(Ok("2 mHz".to_owned())));
+        // `K` is no prefix: `KV` is no unit, and goes as typed.
+        assert_eq!(read("2 KV"), None);
+        // `pa` is pascals with no prefix, or picoamperes; `PA` only pascals, `P` being no prefix.
+        assert_eq!(read("2 pa"), Some(Err(vec!["Pa".to_owned(), "pA".to_owned()])));
+        assert_eq!(read("2 PA"), Some(Ok("2 Pa".to_owned())));
+        assert_eq!(
+            typed_quantity("2 pa").and_then(Result::err).map(|ambiguous| ambiguous.to_string()),
+            Some("`pa` may be `Pa` or `pA`: type the unit as it is written".to_owned())
+        );
+        // No unit, no number, or a name that is no unit: as typed.
+        assert_eq!(read("6"), None);
+        assert_eq!(read("V"), None);
+        assert_eq!(read("inf V"), None);
+        assert_eq!(read("6 volts"), None);
+        assert_eq!(read("6e"), None);
+        // The number as the language writes it (spec 14): `1_000` and `-2.5e-3` read; `5.`, `.5` and `+5` do not, nor `1e+3`,
+        // whose `e` starts no exponent, and go as typed.
+        assert_eq!(read("1_000mV"), Some(Ok("1_000 mV".to_owned())));
+        assert_eq!(read("5.V"), None);
+        assert_eq!(read("5. V"), None);
+        assert_eq!(read(".5V"), None);
+        assert_eq!(read("+5V"), None);
+        assert_eq!(read("1e+3V"), None);
     }
 }

@@ -353,6 +353,59 @@ fn the_trace_gives_the_iteration_of_each_node_in_a_loop() {
     assert!(!traced.truncated && traced.error.is_none());
 }
 
+/// An `events` in the trace and the report (commands.md 7 and 8): 66 settings of `level` at 10 ms, while it waits, fill its queue
+/// of 64 and drop the two oldest, each a `dropped` line with the `seq` of its `set`; the arm takes the oldest left, 3, with the
+/// `seq` of its `set` as `from`; the report counts the two by source.
+#[test]
+fn an_events_writes_the_event_it_takes_and_those_it_drops() {
+    let files = [(
+        "g.lcf",
+        "labcraft 1\n\nfn g() -> (first: i32) {\n    first = events {\n        level(l) => yield l\n    }\n}\n\npanel {\n    control level: numeric(default: 0)\n}\n",
+    )];
+    let mut names = Interner::new();
+    let (checked, program) = checked(&files, &mut names);
+    let env = Env { program: &program, names: &names };
+    let header = Header { run: "r1", function: "g", mode: "deterministic", files: &[("g.lcf", "0")] };
+    let mut observer = TraceObserver::new(Vec::new(), &header, env, &checked.files, WriteLimits::default());
+    let panel = (1..=66)
+        .map(|value| crate::run::PanelSetting {
+            element: labcraft_ir::ElementId(0),
+            value: Value::I32(value),
+            at: 10_000_000,
+            by: crate::run::SetBy::Set,
+        })
+        .collect();
+    let given = Run {
+        program: &program,
+        names: &names,
+        files: &checked.files,
+        natives: &[],
+        inputs: vec![],
+        settings: Settings { panel, ..Settings::default() },
+        context: Context::default(),
+    };
+    let end = run(given, &mut Still, &mut observer);
+    let traced = observer.finish(&end);
+    let text = String::from_utf8(traced.sink).unwrap();
+    let lines: Vec<serde_json::Value> = text.lines().skip(1).map(|line| serde_json::from_str(line).unwrap()).collect();
+    let seq_of_set =
+        |value: i64| lines.iter().find(|line| line["event"] == "set" && line["value"] == value).map(|line| line["seq"].as_u64().unwrap()).unwrap();
+    let dropped: Vec<&serde_json::Value> = lines.iter().filter(|line| line["event"] == "dropped").collect();
+    assert_eq!(dropped.len(), 2, "{text}");
+    for (line, value) in dropped.iter().zip([1, 2]) {
+        assert_eq!((line["node"].as_str(), line["source"].as_str(), line["value"].as_i64()), (Some("first"), Some("level"), Some(value)));
+        assert_eq!(line["from"].as_u64(), Some(seq_of_set(value)), "{line}");
+    }
+    let arm = lines.iter().find(|line| line["event"] == "arm").unwrap();
+    assert_eq!((arm["node"].as_str(), arm["arm"].as_str(), arm["value"].as_i64()), (Some("first"), Some("level(l)"), Some(3)));
+    assert_eq!(arm["from"].as_u64(), Some(seq_of_set(3)), "{arm}");
+    let json: serde_json::Value = serde_json::from_str(&report_of(&end, &checked, &program, &names)).unwrap();
+    assert_eq!(json["outputs"][0]["value"], 3);
+    assert_eq!(json["events"][0]["node"], "first");
+    assert_eq!(json["events"][0]["frame"], 0);
+    assert_eq!(json["events"][0]["dropped"], serde_json::json!({ "level": 2 }));
+}
+
 /// A `check` of many diagnostics, which gives them up to fit, as `engine` writes it.
 struct Diagnostics(usize);
 

@@ -1,0 +1,28 @@
+labcraft 1
+
+use errors
+use notifier
+use time
+
+/// A notifier that starts at 5 V, and two sends; one loop reads its latest value three times, another waits on it
+/// three times, with a timeout.
+fn set_point() -> (read: [f64[V]], waited: [f64[V]], errs: [error], err: error) {
+    n = notifier.new(initial: 5 V)
+    a, read = for k in 0..3, carry e = none {
+        x = notifier.latest(n, after: e)
+        w = time.wait(150 ms, err: e, after: x)
+        next e = w
+        collect x
+    }
+    sent = for v in [6 V, 7 V], carry e = none {
+        w = time.wait(200 ms, err: e)
+        s = notifier.send(n, v, err: w)
+        next e = s
+    }
+    err = errors.merge(sent, a)
+    waited, errs = for k in 0..3 {
+        y, e1 = notifier.wait(n, timeout: 250 ms)
+        collect y
+        collect e1
+    }
+}

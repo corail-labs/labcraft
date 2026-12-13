@@ -8,7 +8,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-use super::{Published, View, Which, Window, choose_tab, compose_report, draw, file_for, known, read_again_if_stale};
+use super::{Published, View, Which, Window, choose_tab, compose_report, draw, file_for, known, open_operator, read_again_if_stale};
 use crate::error::CommandError;
 use crate::params::Params;
 use crate::session::Session;
@@ -179,11 +179,23 @@ pub fn views_of(opened: &Opened) -> &'static [ViewKind] {
 }
 
 /// How a tab shows its function: a view, and a second one beside it (ide.md 3).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Tab {
     pub view: ViewKind,
     pub split: Option<ViewKind>,
+    /// The share of the tab given to the first view of the split, above 0 and below 1 (`view.set_view` with `divider`);
+    /// [`HALVES`] without a split.
+    pub divider: f64,
 }
+
+impl Default for Tab {
+    fn default() -> Self {
+        Tab { view: ViewKind::Diagram, split: None, divider: HALVES }
+    }
+}
+
+/// Where the line of a split stands until it is moved, and where a double-click on it puts it back (ide.md 3).
+pub const HALVES: f64 = 0.5;
 
 /// The selection of a window, in the function it shows, named as the editing commands name what they edit
 /// (commands.md 9.2).
@@ -191,13 +203,21 @@ pub struct Tab {
 pub struct Selection {
     pub function: String,
     pub nodes: Vec<String>,
-    pub wires: Vec<String>,
+    /// With the arm of a `yield` that the name alone does not tell apart.
+    pub wires: Vec<labcraft_types::WireName>,
     pub terminals: Vec<String>,
+    /// The elements of the panel of the function (spec 10), named by their names.
+    pub elements: Vec<String>,
 }
 
 impl Selection {
     pub fn is_empty(&self) -> bool {
-        self.nodes.is_empty() && self.wires.is_empty() && self.terminals.is_empty()
+        self.nodes.is_empty() && self.wires.is_empty() && self.terminals.is_empty() && self.elements.is_empty()
+    }
+
+    /// How many items it holds, all lists together.
+    pub fn len(&self) -> usize {
+        self.nodes.len() + self.wires.len() + self.terminals.len() + self.elements.len()
     }
 }
 
@@ -260,10 +280,10 @@ pub(super) fn named(view: &View, params: &Params) -> Result<Opened, CommandError
 
 /// The tab of a file of the folder open: the function it gives, or its type.
 fn tab_of_file(view: &View, file: &str) -> Result<Opened, CommandError> {
-    if let Some(listed) = view.now.functions.iter().find(|listed| listed.file == file) {
+    if let Some(listed) = view.now.functions.iter().chain(&view.now.shipped).find(|listed| listed.file == file) {
         return Ok(Opened::Function(listed.function.clone()));
     }
-    if view.now.types.iter().any(|listed| listed.file == file) {
+    if view.now.types.iter().chain(&view.now.shipped_types).any(|listed| listed.file == file) {
         return Ok(Opened::Type(file.to_owned()));
     }
     let files: Vec<&str> = view
@@ -285,7 +305,7 @@ fn is_open(view: &View, tab: &Opened) -> bool {
 /// The file of a function that a tab shows: when two files give its name (`a.b.lcf` and `a/b.lcf`), the first that is
 /// drawable, as `view.show_function` chooses it.
 pub fn file_of_tab<'a>(published: &'a Published, function: &str) -> Option<&'a str> {
-    file_for(&published.functions, function)
+    file_for(&published.functions, function).or_else(|| file_for(&published.shipped, function))
 }
 
 /// The file that a tab shows: that of its function, as [`file_of_tab`] gives it, or that of its type.
@@ -310,7 +330,7 @@ impl Default for WorkspaceId {
 pub const WORKSPACES: &[(&str, Option<&str>)] = &[("edit", None), ("panel", None), ("debug", Some("M5")), ("build", Some("M6"))];
 
 /// How a tab opened in the workspace `panel` shows its function: its panel, beside its diagram (ide.md 6).
-pub const PANEL_TAB: Tab = Tab { view: ViewKind::Panel, split: Some(ViewKind::Diagram) };
+pub const PANEL_TAB: Tab = Tab { view: ViewKind::Panel, split: Some(ViewKind::Diagram), divider: HALVES };
 
 /// The tabs of the window of the project lost the one at `at`, which it showed: the next tab is shown, else the one
 /// before it, else none.
@@ -468,7 +488,7 @@ pub fn detach(session: &mut Session, params: &Params) -> Result<Value, CommandEr
         match &tab {
             Opened::Function(name) => Window {
                 shown: super::Shown { function: Some(name.clone()), ..super::Shown::default() },
-                file: file_for(&view.now.functions, name).map(str::to_owned),
+                file: super::file_named(view, name).map(str::to_owned),
                 ..Window::default()
             },
             Opened::Type(file) => Window { shown: super::Shown { type_file: Some(file.clone()), ..super::Shown::default() }, ..Window::default() },
@@ -484,6 +504,46 @@ pub fn detach(session: &mut Session, params: &Params) -> Result<Value, CommandEr
         view.publish();
     }
     Ok(shown_now(view))
+}
+
+/// `view.operator_window`: opens the operator window of a function, by default that of the tab shown (ide.md 9). One per
+/// project: a call shows the function asked in it. A window of the run, not of a tab: no tab opens, moves or closes. Returns
+/// `{ "function" }`.
+pub fn operator_window(session: &mut Session, params: &Params) -> Result<Value, CommandError> {
+    read_again_if_stale(session);
+    let view = &mut session.view;
+    let function =
+        match params.get("function").and_then(Value::as_str) {
+            Some(function) => function.to_owned(),
+            None => view.main.shown.function.clone().ok_or_else(|| {
+                CommandError::of("params.invalid", "function", "the window of the project shows no function: name one in `function`")
+            })?,
+        };
+    known(view, &function)?;
+    // A window of the run: never of a shipped function, which no run starts at.
+    if !view.now.functions.iter().any(|listed| listed.function == function) {
+        return Err(CommandError::of("params.invalid", "function", format!("`{function}` is a function of a shipped library: no run starts there")));
+    }
+    match &mut view.now.operator {
+        // Open already: it comes to the front.
+        Some(operator) if operator.function == function => {
+            operator.raised = operator.raised.wrapping_add(1);
+            view.publish();
+        }
+        _ => open_operator(view, function.clone()),
+    }
+    Ok(json!({ "function": function }))
+}
+
+/// `view.close_operator_window`: closes the operator window; no tab closes and no run stops (ide.md 9). Returns
+/// `{ "function" }`, the function it showed, or `null` when none was open.
+pub fn close_operator_window(session: &mut Session) -> Value {
+    let view = &mut session.view;
+    let closed = view.now.operator.take().map(|operator| operator.function);
+    if closed.is_some() {
+        view.publish();
+    }
+    json!({ "function": closed })
 }
 
 /// `view.dock`: moves the tab of a detached function or type back among the tabs of the window of the project, as its
@@ -536,6 +596,16 @@ pub fn set_view(session: &mut Session, params: &Params) -> Result<Value, Command
         );
         return Err(CommandError::of("params.invalid", "split", message));
     }
+    // Where the line of the split stands (ide.md 3): a share of the tab, so only with a split.
+    let divider = params.get("divider").and_then(Value::as_f64);
+    if let Some(divider) = divider {
+        if second.is_none() {
+            return Err(CommandError::of("params.invalid", "divider", "`divider` places the line of a split: give `split` too"));
+        }
+        if !(divider > 0.0 && divider < 1.0) {
+            return Err(CommandError::of("params.invalid", "divider", format!("`divider` is above 0 and below 1 ({divider} given)")));
+        }
+    }
     read_again_if_stale(session);
     let view = &mut session.view;
     let named = named(view, params)?;
@@ -551,10 +621,14 @@ pub fn set_view(session: &mut Session, params: &Params) -> Result<Value, Command
         return Err(CommandError::of("params.invalid", part, format!("`{}` has no view `{}`", named.name(), other.as_str())).expecting(&names));
     }
     let Opened::Function(name) = &named else {
-        return Ok(json!({ "before": { "view": "text", "split": null } }));
+        return Ok(json!({ "before": { "view": "text", "split": null, "divider": null } }));
     };
     let name = name.as_str();
-    let tab = Tab { view: first, split: second };
+    // The same split asked again keeps its line; another split, or one view, starts at the halves.
+    let old = tab_of(&view.now, name);
+    let kept = if (old.view, old.split) == (first, second) { old.divider } else { HALVES };
+    let divider = if second.is_some() { divider.unwrap_or(kept) } else { HALVES };
+    let tab = Tab { view: first, split: second, divider };
     // `tabs` holds only the tabs whose view is not the diagram alone.
     // The drawing holds the block alone and the panel only for a tab that shows them: drawn again when the tab comes to one.
     let extras = |view: &View| [ViewKind::Block, ViewKind::Panel].map(|kind| view.shows(name, kind));
@@ -567,7 +641,9 @@ pub fn set_view(session: &mut Session, params: &Params) -> Result<Value, Command
     } else if before != tab {
         view.publish();
     }
-    Ok(json!({ "before": { "view": before.view.as_str(), "split": before.split.map(ViewKind::as_str) } }))
+    Ok(
+        json!({ "before": { "view": before.view.as_str(), "split": before.split.map(ViewKind::as_str), "divider": before.split.map(|_| before.divider) } }),
+    )
 }
 
 /// `view.set_workspace`: `edit`, or `panel`, in which a tab opens on the panel of its function (ide.md 6).
@@ -595,9 +671,14 @@ pub fn set_workspace(session: &mut Session, params: &Params) -> Result<Value, Co
 /// `view.select`: the selection of the window that shows the function.
 pub fn select(session: &mut Session, params: &Params) -> Result<Value, CommandError> {
     let name = params.text("function")?;
+    // Counted before each is read.
+    if params.get("wires").and_then(Value::as_array).is_some_and(|given| given.len() > MAX_SELECTED) {
+        return Err(CommandError::of("params.invalid", "wires", format!("at most {MAX_SELECTED} items are selected at once")));
+    }
+    let wires = crate::edits::wire_names(params, "wires")?.unwrap_or_default();
     let mut lists = Vec::new();
-    let mut count = 0usize;
-    for part in ["nodes", "wires", "terminals"] {
+    let mut count = wires.len();
+    for part in ["nodes", "terminals", "elements"] {
         let given = params.get(part).and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
         count = count.saturating_add(given.len());
         if count > MAX_SELECTED {
@@ -623,22 +704,24 @@ pub fn select(session: &mut Session, params: &Params) -> Result<Value, CommandEr
             format!("`{name}` is not shown in a window (the window of the project shows `{shown}`): `view.show_function` shows it"),
         ));
     };
-    if let [nodes, wires, terminals] = lists.as_slice() {
+    // The wires as the drawing names them, which the canvas finds again (commands.md 9.2).
+    let mut wires = wires;
+    if let [nodes, terminals, elements] = lists.as_slice() {
         let file = session.view.file_shown(&which).map(str::to_owned);
-        crate::edits::selectable(session, file.as_deref(), nodes, wires, terminals)?;
+        wires = crate::edits::selectable(session, file.as_deref(), nodes, &wires, terminals, elements)?;
     }
     let view = &mut session.view;
     let mut lists = lists.into_iter();
     let selection = Selection {
         function: name.to_owned(),
         nodes: lists.next().unwrap_or_default(),
-        wires: lists.next().unwrap_or_default(),
+        wires,
         terminals: lists.next().unwrap_or_default(),
+        elements: lists.next().unwrap_or_default(),
     };
     let Some(window) = view.window_mut(&which) else { return Err(CommandError::internal("the window of the function went away")) };
     window.shown.selection = if selection.is_empty() { Selection::default() } else { selection };
-    let selected = &window.shown.selection;
-    let count = selected.nodes.len() + selected.wires.len() + selected.terminals.len();
+    let count = window.shown.selection.len();
     view.publish();
     Ok(json!({ "selected": count }))
 }
@@ -651,16 +734,19 @@ pub fn get_state(session: &Session) -> Value {
         Opened::Function(function) => {
             let tab = tab_of(now, function);
             let file = file_of_tab(now, function);
-            json!({ "kind": "function", "function": function, "file": file, "view": tab.view.as_str(), "split": tab.split.map(ViewKind::as_str) })
+            json!({ "kind": "function", "function": function, "file": file, "view": tab.view.as_str(), "split": tab.split.map(ViewKind::as_str), "divider": tab.split.map(|_| tab.divider) })
         }
-        Opened::Type(file) => json!({ "kind": "type", "function": null, "file": file, "view": "text", "split": null }),
+        Opened::Type(file) => json!({ "kind": "type", "function": null, "file": file, "view": "text", "split": null, "divider": null }),
     };
     let selected = |list: &[String]| list.iter().take(MAX_SELECTED).cloned().collect::<Vec<_>>();
+    // A wire by its name, or with its arm (commands.md 9.2).
+    let wires_of = |list: &[labcraft_types::WireName]| list.iter().take(MAX_SELECTED).cloned().collect::<Vec<_>>();
     let selection_of = |window: &Window| {
         let selection = Some(&window.shown.selection).filter(|selection| window.shown.function.as_deref() == Some(selection.function.as_str()));
-        let (nodes, wires, terminals) =
-            selection.map(|selection| (selected(&selection.nodes), selected(&selection.wires), selected(&selection.terminals))).unwrap_or_default();
-        json!({ "nodes": nodes, "wires": wires, "terminals": terminals })
+        let (nodes, wires, terminals, elements) = selection
+            .map(|selection| (selected(&selection.nodes), wires_of(&selection.wires), selected(&selection.terminals), selected(&selection.elements)))
+            .unwrap_or_default();
+        json!({ "nodes": nodes, "wires": wires, "terminals": terminals, "elements": elements })
     };
     let main = &view.main;
     let shown = main.shown.tab().and_then(|tab| now.opened.iter().position(|opened| *opened == tab));
@@ -676,5 +762,6 @@ pub fn get_state(session: &Session) -> Value {
         windows.push(json!({ "tabs": [tab_entry(&tab)], "shown": 0, "selection": selection_of(window), "zoom": zoom }));
     }
     let gesture = view.gesture.map(crate::Gesture::as_str);
-    json!({ "workspace": now.workspace.0, "windows": windows, "gesture": gesture, "truncated": false })
+    let operator = now.operator.as_ref().map(|operator| &operator.function);
+    json!({ "workspace": now.workspace.0, "windows": windows, "operator": operator, "gesture": gesture, "truncated": false })
 }

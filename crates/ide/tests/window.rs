@@ -21,6 +21,9 @@ const MAIN: &str = "labcraft 1\n\nuse core\n\nfn main(x: f64) -> (y: f64) {\n   
 const HELPER: &str = "labcraft 1\n\nuse core\n\n/// Adds one.\nfn helper(x: f64) -> (y: f64) {\n    y = core.add(x, 1.0)\n}\n";
 const BROKEN: &str = "labcraft 1\n\nuse core\n\nfn broken(x: f64) -> (y: f64) {\n    y = core.add(nowhere, 1.0)\n}\n";
 
+/// What the session answers a command.
+type Answer = Result<Value, labcraft_engine::CommandError>;
+
 /// A session of `engine`, answered at once on the thread of the test; after each command it reads the trace of each
 /// window, as the desktop app does (`apps/labcraft/src/session.rs`).
 struct Fake {
@@ -32,6 +35,20 @@ struct Fake {
     /// The answers of `run.start` and `run.status`, in order, when a test gives them: those of a run that writes to the console,
     /// which no library of this session gives (the libraries are those of the apps).
     scripted: RefCell<std::collections::VecDeque<Value>>,
+    /// A command whose replies are held until [`Fake::release`]: a session slow to answer.
+    hold: RefCell<Option<&'static str>>,
+    held: RefCell<Vec<(std::sync::mpsc::Sender<Answer>, Answer)>>,
+    /// `project.describe` fails, as a project that does not describe itself.
+    describe_fails: std::cell::Cell<bool>,
+}
+
+impl Fake {
+    /// The replies held come; the next ones are held still while `hold` says so.
+    fn release(&self) {
+        for (sender, result) in self.held.borrow_mut().drain(..) {
+            let _ = sender.send(result);
+        }
+    }
 }
 
 impl Host for Fake {
@@ -43,8 +60,17 @@ impl Host for Fake {
             return Reply::ready(Ok(answer));
         }
         let mut session = self.session.borrow_mut();
-        let result = session.execute(id, &params);
+        let result = if id == "project.describe" && self.describe_fails.get() {
+            session.execute("no.such.command", &params)
+        } else {
+            session.execute(id, &params)
+        };
         session.look_at_trace();
+        if *self.hold.borrow() == Some(id) {
+            let (sender, reply) = Reply::channel();
+            self.held.borrow_mut().push((sender, result));
+            return reply;
+        }
         Reply::ready(result)
     }
 
@@ -77,6 +103,29 @@ fn fake() -> Fake {
 
 /// [`fake`], with more files.
 fn fake_with(files: &[(&str, &str)]) -> Fake {
+    fake_on(files, Arc::new(Still))
+}
+
+/// The real clock, for runs in real time.
+struct Real(std::time::Instant);
+
+impl labcraft_engine::Clock for Real {
+    fn real_ns(&self) -> u64 {
+        u64::try_from(self.0.elapsed().as_nanos()).unwrap_or(u64::MAX)
+    }
+    /// From 1970: no test here asserts the time of day.
+    fn utc_ns(&self) -> i64 {
+        0
+    }
+}
+
+/// [`fake_with`], on `clock`.
+fn fake_on(files: &[(&str, &str)], clock: Arc<dyn labcraft_engine::Clock>) -> Fake {
+    fake_in(files, clock, Shipped::default())
+}
+
+/// [`fake_on`], with these shipped libraries.
+fn fake_in(files: &[(&str, &str)], clock: Arc<dyn labcraft_engine::Clock>, shipped: Shipped) -> Fake {
     let memory = Arc::new(Memory::new());
     memory.put("/p/main.lcf", MAIN);
     memory.put("/p/helper.lcf", HELPER);
@@ -84,20 +133,21 @@ fn fake_with(files: &[(&str, &str)]) -> Fake {
     for (path, text) in files {
         memory.put(path, *text);
     }
-    let config = Config {
-        root: PathBuf::from("/p"),
-        lib_paths: Vec::new(),
-        limits: Limits::default(),
-        shipped: Shipped::default(),
-        natives: Vec::new(),
-        clock: Arc::new(Still),
-        process: 0,
-    };
+    let config =
+        Config { root: PathBuf::from("/p"), lib_paths: Vec::new(), limits: Limits::default(), shipped, natives: Vec::new(), clock, process: 0 };
     let mut session = Session::new(memory.clone(), config, false).unwrap();
     session.with_window();
     session.open_on(Some("main".to_owned()));
     session.execute("view.open", &json!({ "folder": "." })).unwrap();
-    Fake { session: RefCell::new(session), memory, sent: RefCell::default(), scripted: RefCell::default() }
+    Fake {
+        session: RefCell::new(session),
+        memory,
+        sent: RefCell::default(),
+        scripted: RefCell::default(),
+        hold: RefCell::default(),
+        held: RefCell::default(),
+        describe_fails: std::cell::Cell::default(),
+    }
 }
 
 /// The fonts of the app: Hack everywhere, which the canvas needs under its own name.
@@ -140,6 +190,12 @@ struct State {
 
 fn harness(host: Fake) -> Harness<'static, State> {
     harness_with(host, Prefs::default())
+}
+
+/// `prefs` on the simulated clock (#578): the clock of [`fake`] does not move, and a run in real time needs one that does.
+fn simulated(mut prefs: Prefs) -> Prefs {
+    prefs.settings.insert(labcraft_engine::settings::REAL_TIME.to_owned(), json!(false));
+    prefs
 }
 
 /// The settings of the window with one key of the user (commands.md 9.7).
@@ -216,6 +272,32 @@ fn a_project_opens_with_its_panels_and_the_function_shown_in_its_tab() {
     shot(&mut harness, "project");
 }
 
+/// `Project` (ide.md 4; #362): one root line named after the folder of the project, which holds its functions, its types
+/// and its folders; "New function" of its menu writes the function at the root of the project.
+#[test]
+fn project_holds_the_tree_under_a_root_line_whose_menu_writes_at_the_root() {
+    let mut harness = harness(fake_with(&[
+        ("/p/power/check_power.lcf", "labcraft 1\n\nfn check_power() -> () {}\n"),
+        ("/p/Volts.lct", "labcraft 1\n\ntype Volts = f64[V]\n"),
+    ]));
+    let root = harness.get_by_label("p").rect();
+    for line in ["broken  (1 error)", "helper", "type Volts", "power", "power.check_power"] {
+        let rect = harness.get_by_label(line).rect();
+        assert!(rect.top() > root.top() && rect.left() >= root.left(), "`{line}` at {rect:?}, under the root line at {root:?}");
+    }
+    assert_eq!(harness.query_all_by_label("p").count(), 1, "one root line");
+    click_with(&mut harness, root.center(), egui::PointerButton::Secondary, Modifiers::NONE);
+    let item = harness.get_by_label("New function").rect().center();
+    click_at(&mut harness, item, Modifiers::NONE);
+    harness.input_mut().events.push(egui::Event::Text("fresh".to_owned()));
+    steps(&mut harness, 2);
+    harness.key_press(Key::Enter);
+    steps(&mut harness, 6);
+    let written = harness.state().host.memory.get("/p/fresh.lcf").map(|bytes| String::from_utf8(bytes).unwrap());
+    assert!(written.is_some_and(|text| text.contains("fn fresh(")), "the function written at the root");
+    shot(&mut harness, "project-root");
+}
+
 #[test]
 fn a_click_in_project_shows_the_function_in_preview_and_the_next_preview_takes_its_place() {
     let mut harness = harness(fake());
@@ -265,6 +347,83 @@ fn a_file_given_shows_its_function_in_a_tab_that_stays() {
 }
 
 const VOLTS: &str = "labcraft 1\n\ntype Volts = f64[V]\n";
+
+/// A session with one shipped library, `tool`: a function `probe` and a type `Unit`.
+fn fake_shipped() -> Fake {
+    let shipped = Shipped::new(vec![labcraft_engine::ShippedLibrary {
+        name: "tool",
+        manifest: "name = \"tool\"\n",
+        files: vec![
+            labcraft_engine::ShippedFile {
+                name: "probe.lcf",
+                bytes: b"labcraft 1\n\n/// Gives its input.\nfn probe(x: f64) -> (y: f64) {\n    y = x\n}\n",
+            },
+            labcraft_engine::ShippedFile { name: "Unit.lct", bytes: b"labcraft 1\n\ntype Unit = struct { x: f64 }\n" },
+        ],
+        simulations: Vec::new(),
+    }]);
+    fake_in(&[], Arc::new(Still), shipped)
+}
+
+/// The shipped libraries in `Project` (ide.md 4; decisions of the owner, 2026-12-11, #697): a group line after the root
+/// line, closed, a line per library inside, closed too, its functions then its types. A click opens a function read only
+/// in its tab, with the line that says why; the right click has Open and Open in a window only; a primitive opens nothing.
+#[test]
+fn the_shipped_libraries_follow_the_project_read_only() {
+    let mut harness = harness(fake_shipped());
+    let root = harness.get_by_label("p").rect();
+    let group = harness.get_by_label("Shipped libraries").rect();
+    assert!(group.top() > harness.get_by_label("helper").rect().top() && group.left() <= root.left() + 1.0, "after the root line, outside it");
+    assert!(harness.query_by_label("tool").is_none(), "closed by default");
+    harness.get_by_label("Shipped libraries").click();
+    steps(&mut harness, 2);
+    assert!(harness.query_by_label("probe").is_none(), "a library is closed by default");
+    harness.get_by_label("tool").click();
+    harness.get_by_label("core").click();
+    steps(&mut harness, 2);
+    // Its functions, then its types.
+    assert!(harness.get_by_label("probe").rect().top() < harness.get_by_label("type Unit").rect().top());
+    // A primitive gives its help only: a click opens nothing.
+    let before = harness.state().host.sent.borrow().len();
+    harness.get_by_label("abs").click();
+    steps(&mut harness, 2);
+    let shows = |sent: &[(String, Value)]| sent.iter().filter(|(id, _)| id.starts_with("view.show")).count();
+    assert_eq!(shows(&harness.state().host.sent.borrow()[before..]), 0, "a primitive opens nothing");
+    let abs = harness.get_by_label("abs").rect().center();
+    click_with(&mut harness, abs, egui::PointerButton::Secondary, Modifiers::NONE);
+    assert!(harness.query_by_label("Open").is_none() && harness.query_by_label("Open in a window").is_none(), "no menu on a primitive");
+    harness.key_press(Key::Escape);
+    steps(&mut harness, 2);
+    // `core`, before `tool`, is closed again: its lines would push `tool` out of the panel.
+    harness.get_by_label("core").click();
+    steps(&mut harness, 2);
+    // A function of the library opens in its tab, read only.
+    harness.get_by_label("probe").click();
+    steps(&mut harness, 6);
+    let view = harness.state().host.snapshot().view;
+    assert_eq!(view.main.function.as_deref(), Some("tool.probe"));
+    assert!(view.is_shipped("tool.probe"));
+    assert!(harness.query_by_label("A function of a shipped library: read only").is_some(), "the line that says why");
+    // Its signature in `Inspector`, and its file.
+    assert!(harness.query_by_label_contains("probe(x: f64)").is_some(), "its signature in Inspector");
+    assert!(harness.query_by_label("<labcraft>/tool/probe.lcf").is_some(), "its file in Inspector");
+    // Its right click: Open and Open in a window, nothing that writes.
+    let unit = harness.get_by_label("type Unit").rect().center();
+    click_with(&mut harness, unit, egui::PointerButton::Secondary, Modifiers::NONE);
+    for absent in ["Rename", "New function", "New type", "Delete"] {
+        assert!(harness.query_by_label(absent).is_none(), "no `{absent}`");
+    }
+    assert!(harness.query_by_label("Open").is_some());
+    let item = harness.get_by_label("Open in a window").rect().center();
+    click_at(&mut harness, item, Modifiers::NONE);
+    steps(&mut harness, 6);
+    let view = harness.state().host.snapshot().view;
+    let tab = Opened::Type("<labcraft>/tool/Unit.lct".to_owned());
+    assert!(view.is_tab_detached(&tab), "in a window of its own: {:?}", view.detached);
+    assert!(harness.query_by_label("A file of a shipped library: read only").is_some());
+    assert!(harness.query_all_by_label("tool.Unit").count() >= 1, "its tab named by its library");
+    shot(&mut harness, "shipped");
+}
 
 /// A type opened from `Project` (#360): its tab, named after it, shows its text in the view `Text` alone; a change typed
 /// there is written to its `.lct` after the pause, as for a function (commands.md 9.1).
@@ -391,6 +550,162 @@ fn the_command_palette_opens_with_its_key_and_runs_a_command_typed_as_json() {
     let view = harness.state().host.snapshot().view;
     assert_eq!(view.tabs.get("main").map(|tab| tab.view.as_str()), Some("text"));
     shot(&mut harness, "text");
+}
+
+/// Whether the toggle of the toolbar named `label` is on, as AccessKit says it.
+fn toolbar_on(harness: &Harness<'_, State>, label: &'static str) -> bool {
+    use egui_kittest::kittest::NodeT as _;
+    let toggle = harness.query_all(By::new().role(egui::accesskit::Role::Button).predicate(move |node| node.label().as_deref() == Some(label)));
+    toggle.map(|node| node.accesskit_node().toggled() == Some(egui::accesskit::Toggled::True)).next().unwrap_or_else(|| panic!("no toggle `{label}`"))
+}
+
+const PANEL_SPLIT: &str = "Panel | Diagram: the panel beside the diagram";
+const TEXT_SPLIT: &str = "Text | Diagram: the text beside the diagram";
+
+/// #626: the toggle Panel | Diagram, after the one of Text | Diagram. Worked out from the issue and ide.md 3: lit when the
+/// tab shows the panel beside the diagram, the icons of the views then unlit; a click shows that split with `view.set_view`
+/// (`view: panel`, `split: diagram`), a click on it lit goes back to the diagram alone.
+#[test]
+fn the_toggle_panel_diagram_shows_the_split_and_goes_back_to_the_diagram() {
+    // The pictures in both themes; the assertions, which no theme changes, once otherwise.
+    let themes: &[&str] = if std::env::var_os("LABCRAFT_IDE_SHOT").is_some() { &["light", "dark"] } else { &["light"] };
+    for theme in themes {
+        toggle_panel_diagram_in(theme);
+    }
+}
+
+fn toggle_panel_diagram_in(theme: &str) {
+    let mut harness = harness_with(fake(), prefs_with("appearance.theme", json!(theme)));
+    steps(&mut harness, 4);
+    let views_on =
+        |harness: &Harness<'_, State>| ["Diagram", "Text", "Block", "Panel"].into_iter().filter(|view| toolbar_on(harness, view)).collect::<Vec<_>>();
+    let tab = |harness: &Harness<'_, State>| {
+        let view = harness.state().host.snapshot().view;
+        view.tabs.get("main").map(|tab| (tab.view.as_str().to_owned(), tab.split.map(|split| split.as_str().to_owned())))
+    };
+    // The diagram alone: its icon lit, neither split.
+    assert_eq!(views_on(&harness), ["Diagram"]);
+    assert!(!toolbar_on(&harness, PANEL_SPLIT) && !toolbar_on(&harness, TEXT_SPLIT));
+    shot(&mut harness, &format!("panel-split-off-{theme}"));
+    // The toggle after the one of Text | Diagram.
+    assert!(harness.get_by_label(PANEL_SPLIT).rect().left() > harness.get_by_label(TEXT_SPLIT).rect().right(), "after Text | Diagram");
+    // A click: the panel beside the diagram, the toggle lit, no icon of a view lit.
+    harness.state().host.sent.borrow_mut().clear();
+    harness.get_by_label(PANEL_SPLIT).click();
+    steps(&mut harness, 4);
+    let sent = harness.state().host.sent.borrow().clone();
+    assert!(sent.contains(&("view.set_view".to_owned(), json!({ "function": "main", "view": "panel", "split": "diagram" }))), "{sent:?}");
+    assert_eq!(tab(&harness), Some(("panel".to_owned(), Some("diagram".to_owned()))));
+    assert!(toolbar_on(&harness, PANEL_SPLIT) && !toolbar_on(&harness, TEXT_SPLIT));
+    assert!(views_on(&harness).is_empty(), "{:?}", views_on(&harness));
+    harness.hover_at(egui::pos2(600.0, 700.0));
+    steps(&mut harness, 2);
+    shot(&mut harness, &format!("panel-split-on-{theme}"));
+    // A click on it lit: the diagram alone again, the one view a tab keeps no entry for.
+    harness.state().host.sent.borrow_mut().clear();
+    harness.get_by_label(PANEL_SPLIT).click();
+    steps(&mut harness, 4);
+    let sent = harness.state().host.sent.borrow().clone();
+    assert!(sent.contains(&("view.set_view".to_owned(), json!({ "function": "main", "view": "diagram" }))), "{sent:?}");
+    assert_eq!(tab(&harness), None);
+    assert_eq!(views_on(&harness), ["Diagram"]);
+    assert!(!toolbar_on(&harness, PANEL_SPLIT));
+    // The panel beside the text is a split with the text: Text | Diagram is lit, not this one.
+    harness.state().host.session.borrow_mut().execute("view.set_view", &json!({ "function": "main", "view": "panel", "split": "text" })).unwrap();
+    steps(&mut harness, 4);
+    assert!(!toolbar_on(&harness, PANEL_SPLIT) && toolbar_on(&harness, TEXT_SPLIT));
+}
+
+/// #709: the toggle Panel | Diagram in the other order (`view: diagram`, `split: panel`), which `view.set_view`
+/// accepts since #704. Worked out from ide.md 3 and the Text | Diagram toggle: lit in either order, the icons of the
+/// views then unlit; a click on it lit goes back to the diagram alone.
+#[test]
+fn the_toggle_panel_diagram_is_lit_for_the_diagram_beside_the_panel_too() {
+    let mut harness = harness(fake());
+    steps(&mut harness, 4);
+    harness.state().host.session.borrow_mut().execute("view.set_view", &json!({ "function": "main", "view": "diagram", "split": "panel" })).unwrap();
+    steps(&mut harness, 4);
+    let views_on =
+        |harness: &Harness<'_, State>| ["Diagram", "Text", "Block", "Panel"].into_iter().filter(|view| toolbar_on(harness, view)).collect::<Vec<_>>();
+    assert!(toolbar_on(&harness, PANEL_SPLIT) && !toolbar_on(&harness, TEXT_SPLIT));
+    assert!(views_on(&harness).is_empty(), "{:?}", views_on(&harness));
+    harness.state().host.sent.borrow_mut().clear();
+    harness.get_by_label(PANEL_SPLIT).click();
+    steps(&mut harness, 4);
+    let sent = harness.state().host.sent.borrow().clone();
+    assert!(sent.contains(&("view.set_view".to_owned(), json!({ "function": "main", "view": "diagram" }))), "{sent:?}");
+    assert_eq!(views_on(&harness), ["Diagram"]);
+    assert!(!toolbar_on(&harness, PANEL_SPLIT));
+}
+
+const DIVIDER: &str = "Divider of the split";
+
+/// ide.md 3 and #627: the line between the two views of a split is dragged to give one more room than the other, each
+/// view keeps at least 160 pixels, a double-click gives back the halves, and the place is view state of the tab, kept
+/// with its split: the tab that leaves it comes back at the halves. The window measures the views by the line and by the
+/// canvas, the second view of `Text | Diagram`; the expected widths come from those rules, not from a run of the window.
+#[test]
+fn the_divider_of_a_split_moves_keeps_160_pixels_to_each_view_and_goes_back_to_the_halves() {
+    let mut harness = harness(fake());
+    steps(&mut harness, 4);
+    harness.get_by_label(TEXT_SPLIT).click();
+    steps(&mut harness, 4);
+    let line = |harness: &Harness<'_, State>| element_rect(harness, DIVIDER);
+    let diagram = |harness: &Harness<'_, State>| element_rect(harness, "Diagram of main").width();
+    let divider = |harness: &Harness<'_, State>| harness.state().host.snapshot().view.tabs.get("main").map(|tab| tab.divider);
+    let sent_divider = |harness: &Harness<'_, State>| {
+        let sent = harness.state().host.sent.borrow().clone();
+        sent.iter().rev().find(|(id, _)| id == "view.set_view").map(|(_, params)| params.clone())
+    };
+    let near = |found: f32, want: f32, what: &str| assert!((found - want).abs() <= 1.0, "{what}: {found}, not {want}");
+    // The split starts at the halves.
+    assert_eq!(divider(&harness), Some(0.5));
+    let halves = diagram(&harness);
+    let at_halves = line(&harness).center();
+    shot(&mut harness, "divider-halves");
+    // A drag 100 pixels to the right: the text gains them, the diagram loses them, and the session is told.
+    drag(&mut harness, at_halves, at_halves + egui::vec2(100.0, 0.0), None);
+    near(diagram(&harness), halves - 100.0, "the diagram after a drag of 100");
+    shot(&mut harness, "divider-moved");
+    let moved = divider(&harness).unwrap_or_default();
+    assert!(moved > 0.5, "{moved}");
+    assert_eq!(
+        sent_divider(&harness),
+        Some(json!({ "function": "main", "view": "text", "split": "diagram", "divider": moved })),
+        "the window asks the session for the place shown"
+    );
+    // Pushed against either side, each view keeps 160 pixels: the diagram 160 on the right; the text 160 on the left,
+    // so the diagram the rest of the two halves.
+    let from = line(&harness).center();
+    drag(&mut harness, from, egui::pos2(1275.0, from.y), None);
+    near(diagram(&harness), 160.0, "the diagram against the right");
+    shot(&mut harness, "divider-least");
+    let right = divider(&harness).unwrap_or_default();
+    let from = line(&harness).center();
+    drag(&mut harness, from, egui::pos2(5.0, from.y), None);
+    near(diagram(&harness), 2.0 * halves - 160.0, "the diagram with the text against the left");
+    let left = divider(&harness).unwrap_or_default();
+    assert!((left + right - 1.0).abs() <= 1e-4, "the two least places mirror each other: {left} and {right}");
+    // A double-click: the halves again.
+    let at = line(&harness).center();
+    let button = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+    harness.input_mut().events.extend([egui::Event::PointerMoved(at), button(true), button(false), button(true), button(false)]);
+    steps(&mut harness, 6);
+    assert_eq!(sent_divider(&harness), Some(json!({ "function": "main", "view": "text", "split": "diagram", "divider": 0.5 })));
+    assert_eq!(divider(&harness), Some(0.5));
+    near(diagram(&harness), halves, "the diagram after a double-click");
+    // Kept with its split: moved, then the panel beside the diagram, then the text again: the halves each time.
+    let from = line(&harness).center();
+    drag(&mut harness, from, from + egui::vec2(100.0, 0.0), None);
+    assert!(divider(&harness).is_some_and(|divider| divider > 0.5));
+    harness.get_by_label(PANEL_SPLIT).click();
+    steps(&mut harness, 4);
+    assert_eq!(divider(&harness), Some(0.5), "another split starts at the halves");
+    near(diagram(&harness), halves, "the diagram beside the panel");
+    harness.get_by_label(TEXT_SPLIT).click();
+    steps(&mut harness, 4);
+    assert_eq!(divider(&harness), Some(0.5), "the split shown again starts at the halves");
+    near(diagram(&harness), halves, "the diagram beside the text again");
 }
 
 #[test]
@@ -674,7 +989,7 @@ fn reset_layout_docks_the_detached_tabs() {
 #[test]
 fn f5_runs_the_function_shown_and_its_values_come_when_recorded() {
     for record in [true, false] {
-        let mut harness = harness_with(fake(), prefs_with(labcraft_engine::settings::RECORD_VALUES, json!(record)));
+        let mut harness = harness_with(fake(), simulated(prefs_with(labcraft_engine::settings::RECORD_VALUES, json!(record))));
         let answer = "labcraft 1
 
 use core
@@ -745,7 +1060,7 @@ fn a_planned_workspace_opens_its_card() {
 
 #[test]
 fn a_run_without_record_says_that_the_trace_shown_is_of_an_earlier_run() {
-    let mut harness = harness_with(fake(), prefs_with(labcraft_engine::settings::RECORD_VALUES, json!(true)));
+    let mut harness = harness_with(fake(), simulated(prefs_with(labcraft_engine::settings::RECORD_VALUES, json!(true))));
     let answer = "labcraft 1
 
 use core
@@ -1233,6 +1548,45 @@ fn space_on_a_wire_selected_inserts_a_node_into_it() {
     assert_eq!(text_of(&harness, "/p/main.lcf"), wired);
 }
 
+const WAITING: &str = "labcraft 1
+
+fn waiting(setpoint: notifier<f64>, level: notifier<f64>) -> (y: f64) {
+    kept = events {
+        setpoint(got) => yield got
+        level(got) => yield got
+    }
+    y = kept
+}
+";
+
+/// Delete on the wire of the notifier of an arm sends nothing: the arm writes its source (commands.md 9.2). On a `yield`
+/// that two arms give, it sends the arm with the name (`wire.disconnect`), and that `yield` alone gets a hole (9.1).
+#[test]
+fn delete_names_the_arm_of_a_yield_and_leaves_the_source_of_an_arm() {
+    let mut harness = harness(fake_with(&[("/p/waiting.lcf", WAITING)]));
+    harness.get_by_label("waiting").click();
+    steps(&mut harness, 4);
+    let select = |harness: &mut Harness<'_, State>, wire: Value| {
+        harness.state().host.session.borrow_mut().execute("view.select", &json!({ "function": "waiting", "wires": [wire] })).unwrap();
+        steps(harness, 3);
+    };
+    select(&mut harness, json!("setpoint -> kept.source.setpoint"));
+    run_in_palette(&mut harness, "ide.delete");
+    shot(&mut harness, "source_of_an_arm_deleted");
+    assert_eq!(text_of(&harness, "/p/waiting.lcf"), WAITING);
+    assert!(
+        !harness.state().host.sent.borrow().iter().any(|(id, params)| id == "wire.disconnect" || params.to_string().contains("wire.disconnect")),
+        "nothing is sent"
+    );
+    // The arm shown is the first: its `yield` is the one drawn.
+    select(&mut harness, json!({ "wire": "got -> kept", "arm": "setpoint" }));
+    shot(&mut harness, "yield_of_an_arm_selected");
+    select(&mut harness, json!({ "wire": "got -> kept", "arm": "level" }));
+    assert_eq!(selection(&harness).wires, [labcraft_types::WireName::in_arm("got -> kept", "level(got)")]);
+    run_in_palette(&mut harness, "ide.delete");
+    assert_eq!(text_of(&harness, "/p/waiting.lcf"), WAITING.replace("level(got) => yield got", "level(got) => yield ?"));
+}
+
 /// Delete removes the node selected, with its wires, in one step (notation 2.6, commands.md 6.7).
 #[test]
 fn delete_removes_the_node_selected() {
@@ -1353,7 +1707,7 @@ layout {"
 }
 
 /// A function of the panel `Palette` dragged onto the canvas: on the empty canvas, a node fixed where it falls; onto a
-/// wire that it can take, the node goes into the wire (notation 2.5).
+/// wire that it can take, the node goes into the wire, fixed where it falls too (notation 2.5).
 #[test]
 fn a_function_dragged_from_the_palette_is_added_where_it_falls_or_into_a_wire() {
     let mut harness = harness(fake());
@@ -1378,7 +1732,17 @@ fn a_function_dragged_from_the_palette_is_added_where_it_falls_or_into_a_wire() 
     let start = row(&harness);
     drag_from(&mut harness, start, from + (to - from) / 2.0);
     let wired = MAIN.replace("    y = core.add(a, 1.0)\n", "    abs = core.abs(a)\n    y = core.add(abs, 1.0)\n");
-    assert_eq!(text_of(&harness, "/p/main.lcf"), wired);
+    // Into the wire, and fixed where it fell, as its ghost showed it (`node.add` with `into` and `at`).
+    let text = text_of(&harness, "/p/main.lcf");
+    assert!(
+        text.starts_with(&wired)
+            && text.contains(
+                "
+layout {
+    node abs at ("
+            ),
+        "{text}"
+    );
     undo(&mut harness);
     let start = row(&harness);
     drag_from(&mut harness, start, from + egui::vec2(40.0, 200.0));
@@ -1987,6 +2351,44 @@ fn shift_alt_f_formats_the_file_once_the_text_is_written() {
     assert!(history["steps"].as_array().is_some_and(|steps| steps.len() >= 2), "written, then formatted: {history}");
 }
 
+/// A press of a key with `modifiers`, as egui-winit sends it, then the text it typed.
+fn press_then_text(harness: &mut Harness<'_, State>, physical: Key, modifiers: Modifiers, text: &str) {
+    harness.input_mut().events.push(egui::Event::Key { key: physical, physical_key: Some(physical), pressed: true, repeat: false, modifiers });
+    harness.input_mut().events.push(egui::Event::Text(text.to_owned()));
+    steps(harness, 2);
+}
+
+/// Windows sends a Text event for Shift+Alt+F: the command runs and the `F` is not typed (#538).
+#[test]
+fn shift_alt_f_with_its_text_formats_and_types_nothing() {
+    let mut harness = text_of_main();
+    harness.get_by_label("Text of main.lcf").type_text("\n\n");
+    steps(&mut harness, 2);
+    press_then_text(&mut harness, Key::F, Modifiers::SHIFT | Modifiers::ALT, "F");
+    steps(&mut harness, 6);
+    // With the `F` typed, the text would not parse: it would be neither written nor formatted.
+    assert_eq!(file(&harness, "/p/main.lcf").as_deref(), Some(MAIN), "formatted, with no `F` typed");
+    let history = harness.state().host.session.borrow_mut().execute("history.list", &json!({})).unwrap();
+    assert!(history["steps"].as_array().is_some_and(|steps| steps.len() >= 2), "written, then formatted: {history}");
+}
+
+/// AltGr (the right Alt held) still types its text (#538). egui-winit sends no Alt for it; the press carries Alt here
+/// so that the guard on the right Alt, not the missing modifier, is what keeps the text.
+#[test]
+fn altgr_still_types() {
+    let mut harness = text_of_main();
+    harness.input_mut().events.push(egui::Event::Key {
+        key: Key::AltRight,
+        physical_key: Some(Key::AltRight),
+        pressed: true,
+        repeat: false,
+        modifiers: Modifiers::NONE,
+    });
+    press_then_text(&mut harness, Key::F, Modifiers::SHIFT | Modifiers::ALT, "F");
+    steps(&mut harness, 5);
+    assert_eq!(file(&harness, "/p/.labcraft/recovery/main.lcf"), Some(format!("{MAIN}F")));
+}
+
 /// A diagnostic of the check is underlined in the view, and its message and code show under the pointer at rest (ide.md
 /// 7): `nowhere`, which no line binds, in `broken`.
 #[test]
@@ -2317,32 +2719,38 @@ fn a_run_of_an_agent_that_reaches_real_hardware_asks_over_the_window() {
     }
 }
 
-/// Real hardware (ide.md 4 and 6; io.md 9): an entry of the `Run` panel beside No simulation, and of the menu `Run`, no
-/// longer planned; chosen, F5 starts `run.start` with no `sim` and `mode: "real_time"` (commands.md 6.4).
+/// Real hardware (ide.md 4 and 6; io.md 9; #578): the bench with no simulation file, the default of a project that has
+/// none, and an entry of the menu `Run`; in real time, the default of the toolbar, F5 starts `run.start` with no `sim`
+/// and `mode: "real_time"` (commands.md 6.4), and the panel says Real hardware. Where the host has no native library
+/// (the web), the same bench is said No simulation.
 #[test]
-fn real_hardware_is_an_entry_of_the_run_panel_and_of_the_menu() {
+fn real_hardware_is_the_bench_with_no_simulation_file() {
     for theme in ["light", "dark"] {
         let mut harness = harness_with(fake(), prefs_with("appearance.theme", json!(theme)));
         let answer = "labcraft 1\n\nuse core\n\nfn answer() -> (y: f64) {\n    y = core.add(1.0, 2.0)\n}\n";
         harness.state().host.session.borrow_mut().execute("file.write", &json!({ "path": "answer.lcf", "text": answer })).unwrap();
         run_in_palette(&mut harness, "view.show_function {\"function\": \"answer\"}");
         steps(&mut harness, 4);
-        assert_eq!(*harness.state().ide.run_on(), labcraft_ide::RunOn::NoSimulation, "the default");
+        assert_eq!(harness.state().ide.bench(), labcraft_ide::RunOn::RealHardware);
         click_role(&mut harness, "Run", egui::accesskit::Role::Tab);
         steps(&mut harness, 3);
-        // A host without the native libraries (the web): No simulation alone.
+        // A host without the native libraries (the web): the bench has no file, and is said No simulation.
         harness.get_by_role(egui::accesskit::Role::ComboBox).click();
         steps(&mut harness, 3);
         assert!(harness.query_by_label("Real hardware").is_none(), "not on a host without the native libraries");
+        assert!(harness.query_all_by_label_contains("No simulation").count() >= 2, "the segment and the entry of the combo");
         harness.key_press(Key::Escape);
         steps(&mut harness, 3);
         harness.state_mut().ide.set_reaches_hardware(true);
-        steps(&mut harness, 3);
+        steps(&mut harness, 6);
+        // No simulation file in the project: Real hardware, in real time, which the panel says.
+        assert_eq!(harness.state().ide.bench(), labcraft_ide::RunOn::RealHardware, "the default with no simulation file");
+        assert!(harness.query_by_label_contains("Real hardware: real time").is_some());
         harness.get_by_role(egui::accesskit::Role::ComboBox).click();
         steps(&mut harness, 3);
-        harness.get_by_label("Real hardware").click();
-        steps(&mut harness, 4);
-        assert_eq!(*harness.state().ide.run_on(), labcraft_ide::RunOn::RealHardware);
+        assert!(harness.query_by_label("No simulation").is_none(), "the entry is gone");
+        harness.key_press(Key::Escape);
+        steps(&mut harness, 3);
         shot(&mut harness, &format!("run-real-hardware-{theme}"));
         harness.state().host.sent.borrow_mut().clear();
         harness.key_press(Key::F5);
@@ -2351,16 +2759,14 @@ fn real_hardware_is_an_entry_of_the_run_panel_and_of_the_menu() {
         let start = sent.iter().find(|(id, _)| id == "run.start").map(|(_, params)| params.clone()).expect("run.start");
         assert_eq!(start["mode"], "real_time", "{start}");
         assert!(start.get("sim").is_none(), "{start}");
-        // The menu chooses it too: a second time, No simulation again.
+        // The menu: no simulation file was chosen, so a second time it stays on Real hardware.
         from_palette(&mut harness, "ide.real_hardware");
-        assert_eq!(*harness.state().ide.run_on(), labcraft_ide::RunOn::NoSimulation);
-        from_palette(&mut harness, "ide.real_hardware");
-        assert_eq!(*harness.state().ide.run_on(), labcraft_ide::RunOn::RealHardware);
+        assert_eq!(harness.state().ide.bench(), labcraft_ide::RunOn::RealHardware);
     }
     // No longer planned: no card.
     let keymap = labcraft_ide::keys::keymap(craft_keymap::Platform::Windows);
-    let entries = labcraft_ide::catalog::palette_entries(&keymap, true, true, false, true);
-    let web = labcraft_ide::catalog::palette_entries(&keymap, true, true, false, false);
+    let entries = labcraft_ide::catalog::palette_entries(&keymap, true, true, false, true, true);
+    let web = labcraft_ide::catalog::palette_entries(&keymap, true, true, false, false, false);
     assert!(web.iter().all(|entry| entry.id != "ide.real_hardware"), "not where the host has no native library");
     assert!(entries.iter().all(|entry| entry.id != "ide.planned.instruments"));
     let real = entries.iter().find(|entry| entry.id == "ide.real_hardware").expect("an entry of the palette");
@@ -2394,7 +2800,8 @@ fn escape_on_the_question_reaches_nothing_else() {
 }
 
 /// Review of #239, defect 6: F5 on a simulation file looks whether it is still there before it starts: gone, nothing is
-/// sent with it, the choice goes back to No simulation, and the window says why.
+/// sent with it, the choice goes back to the default bench, and the window says why. With #578, the menu `Run > Real
+/// hardware` chooses Real hardware, and a second time the simulation file chosen last.
 #[test]
 fn f5_never_sends_a_simulation_file_gone() {
     let answer = "labcraft 1\n\nuse core\n\nfn answer() -> (y: f64) {\n    y = core.add(1.0, 2.0)\n}\n";
@@ -2408,7 +2815,11 @@ fn f5_never_sends_a_simulation_file_gone() {
     steps(&mut harness, 3);
     harness.get_by_label("bench.toml").click();
     steps(&mut harness, 3);
-    assert_eq!(*harness.state().ide.run_on(), labcraft_ide::RunOn::File("bench.toml".to_owned()));
+    assert_eq!(harness.state().ide.bench(), labcraft_ide::RunOn::File("bench.toml".to_owned()));
+    from_palette(&mut harness, "ide.real_hardware");
+    assert_eq!(harness.state().ide.bench(), labcraft_ide::RunOn::RealHardware);
+    from_palette(&mut harness, "ide.real_hardware");
+    assert_eq!(harness.state().ide.bench(), labcraft_ide::RunOn::File("bench.toml".to_owned()), "the file chosen last");
     // The file goes; the panel is not shown, so its list is not asked again.
     click_role(&mut harness, "Problems", egui::accesskit::Role::Tab);
     steps(&mut harness, 3);
@@ -2418,8 +2829,398 @@ fn f5_never_sends_a_simulation_file_gone() {
     steps(&mut harness, 6);
     let sent = harness.state().host.sent.borrow().clone();
     assert!(sent.iter().all(|(id, _)| id != "run.start"), "{sent:?}");
-    assert_eq!(*harness.state().ide.run_on(), labcraft_ide::RunOn::NoSimulation);
+    assert_eq!(harness.state().ide.bench(), labcraft_ide::RunOn::RealHardware, "no simulation file left");
     assert!(harness.query_by_label_contains("is gone").is_some());
+}
+
+/// The status-bar buttons that say `text`: the segment of the bench, not the entries of the combo of the `Run` panel
+/// (those are there only while it is open), nor the line of the panel.
+fn segments(harness: &Harness<'_, State>, text: &str) -> usize {
+    use egui_kittest::kittest::NodeT as _;
+    harness.query_all_by_label(text).filter(|node| node.accesskit_node().role() == egui::accesskit::Role::Button).count()
+}
+
+/// Whether the segment that says `text` is drawn in a warm colour (the warning colour of the theme): its rectangle,
+/// rendered, holds a pixel whose red is far above its blue; the text of the bar is grey in both themes.
+fn tinted(harness: &mut Harness<'_, State>, text: &str) -> bool {
+    let rect = harness.get_by_label(text).rect();
+    let scale = harness.ctx.pixels_per_point();
+    let image = harness.render().unwrap();
+    let (x0, x1) = ((rect.min.x * scale) as u32, ((rect.max.x * scale) as u32).min(image.width()));
+    let (y0, y1) = ((rect.min.y * scale) as u32, ((rect.max.y * scale) as u32).min(image.height()));
+    (y0..y1).flat_map(|y| (x0..x1).map(move |x| (x, y))).any(|(x, y)| {
+        let [red, _, blue, _] = image.get_pixel(x, y).0;
+        i32::from(red) - i32::from(blue) > 60
+    })
+}
+
+/// A project of a function and, when `bench` is, a simulation file; where it would run on the hardware.
+fn bench_harness(bench: bool, theme: &str) -> Harness<'static, State> {
+    let answer = "labcraft 1\n\nuse core\n\nfn answer() -> (y: f64) {\n    y = core.add(1.0, 2.0)\n}\n";
+    let mut files = vec![("/p/answer.lcf", answer)];
+    if bench {
+        files.push(("/p/bench.toml", ""));
+    }
+    let mut harness = harness_with(fake_with(&files), prefs_with("appearance.theme", json!(theme)));
+    run_in_palette(&mut harness, "view.show_function {\"function\": \"answer\"}");
+    steps(&mut harness, 4);
+    harness
+}
+
+/// A new check of the project, by writing `answer` again with a comment more.
+fn recheck(harness: &mut Harness<'_, State>, comment: &str) {
+    let text = format!("labcraft 1\n\nuse core\n\n/// {comment}\nfn answer() -> (y: f64) {{\n    y = core.add(1.0, 2.0)\n}}\n");
+    harness.state().host.session.borrow_mut().execute("file.write", &json!({ "path": "answer.lcf", "text": text })).unwrap();
+    // What the watcher of the folder does after a change of files (`Session::files_changed`): a new check.
+    harness.state().host.session.borrow_mut().files_changed();
+    steps(harness, 6);
+}
+
+/// The status bar says where a run would go (ide.md 2, #537): `Simulation` while the bench is a simulation file, the
+/// default of a project that has one; `Real hardware`, tinted, once the `Run` panel chooses it, in real time on a host
+/// that reaches it; `No simulation` where the host cannot. A click shows the `Run` panel, even behind another tab.
+/// The texts are those of the issue; the tint is read from the rendered pixels of the segment.
+#[test]
+fn the_status_bar_says_where_a_run_would_go() {
+    for theme in ["light", "dark"] {
+        let mut harness = bench_harness(true, theme);
+        // A host without the native libraries: the bench has no hardware to reach, and the segment is not tinted.
+        assert_eq!(segments(&harness, "No simulation"), 1);
+        assert!(!tinted(&mut harness, "No simulation"));
+        harness.state_mut().ide.set_reaches_hardware(true);
+        steps(&mut harness, 4);
+        assert_eq!(segments(&harness, "Simulation"), 1, "the simulation file of the project, by default");
+        assert_eq!(segments(&harness, "Real hardware"), 0);
+        assert!(!tinted(&mut harness, "Simulation"));
+        shot(&mut harness, &format!("status-simulation-{theme}"));
+        // The `Run` panel chooses Real hardware.
+        click_role(&mut harness, "Run", egui::accesskit::Role::Tab);
+        steps(&mut harness, 3);
+        harness.get_by_role(egui::accesskit::Role::ComboBox).click();
+        steps(&mut harness, 3);
+        harness.get_by_label("Real hardware").click();
+        steps(&mut harness, 4);
+        assert_eq!(harness.state().ide.bench(), labcraft_ide::RunOn::RealHardware);
+        assert_eq!(segments(&harness, "Simulation"), 0);
+        assert_eq!(segments(&harness, "Real hardware"), 1);
+        assert!(tinted(&mut harness, "Real hardware"), "only Real hardware is tinted");
+        shot(&mut harness, &format!("status-real-hardware-{theme}"));
+        // A click on the segment shows the `Run` panel, which another tab hid.
+        click_role(&mut harness, "Problems", egui::accesskit::Role::Tab);
+        steps(&mut harness, 3);
+        assert!(harness.query_by_label_contains("Real hardware: real time").is_none(), "the Run panel is hidden");
+        harness.state().host.sent.borrow_mut().clear();
+        harness.get_by_label("Real hardware").click();
+        steps(&mut harness, 4);
+        assert!(harness.query_by_label_contains("Real hardware: real time").is_some(), "the Run panel is shown");
+        assert!(harness.state().host.sent.borrow().iter().all(|(id, _)| id != "view.toggle_panel"), "no command of the program");
+    }
+}
+
+/// A project of a function, with a simulation file when `bench` is, on the simulated clock of the toolbar, where it
+/// reaches the hardware when `hardware` is; the function shown, and its operator window opened.
+fn operator_harness(bench: bool, hardware: bool, theme: &str) -> Harness<'static, State> {
+    let answer = "labcraft 1\n\nuse core\n\nfn answer() -> (y: f64) {\n    y = core.add(1.0, 2.0)\n}\n";
+    let mut files = vec![("/p/answer.lcf", answer)];
+    if bench {
+        files.push(("/p/bench.toml", ""));
+    }
+    let mut harness = harness_with(fake_with(&files), simulated(prefs_with("appearance.theme", json!(theme))));
+    run_in_palette(&mut harness, "view.show_function {\"function\": \"answer\"}");
+    harness.state_mut().ide.set_reaches_hardware(hardware);
+    steps(&mut harness, 4);
+    harness
+}
+
+/// The operator window of `answer`, asked of the session as a command does (ide.md 9).
+fn open_operator(harness: &mut Harness<'_, State>) {
+    harness.state().host.session.borrow_mut().execute("view.operator_window", &json!({ "function": "answer" })).unwrap();
+    steps(harness, 6);
+    assert!(harness.query_by_label_contains("answer: operator").is_some(), "the operator window is open");
+}
+
+/// While the operator window is open, which always runs in real time, the segment says Real hardware, tinted, even on
+/// the simulated clock of the toolbar, when Real hardware is chosen on a host that reaches it, and its hover says both;
+/// closed, by the user or by the session, it says No simulation again (ide.md 2, #605). With a simulation file chosen,
+/// or on a host that reaches no hardware, the operator window changes nothing. The texts are those of the rule of the
+/// issue, the tint is read from the rendered pixels.
+#[test]
+fn the_status_bar_says_real_hardware_while_the_operator_window_is_open() {
+    let hover_text = "The operator window runs in real time and reaches the real instruments; a run of this window, on the simulated clock, reaches none. Click to show the Run panel";
+    for theme in ["light", "dark"] {
+        // No simulation file: Real hardware is the bench, but the clock is simulated and no operator window is open.
+        let mut harness = operator_harness(false, true, theme);
+        assert_eq!(segments(&harness, "No simulation"), 1);
+        assert_eq!(segments(&harness, "Real hardware"), 0);
+        assert!(!tinted(&mut harness, "No simulation"));
+        // The operator window opens: it runs in real time, on the bench of the `Run` panel.
+        open_operator(&mut harness);
+        assert_eq!(segments(&harness, "No simulation"), 0);
+        assert_eq!(segments(&harness, "Real hardware"), 1);
+        assert!(tinted(&mut harness, "Real hardware"), "tinted as the real time of the toolbar tints it");
+        shot(&mut harness, &format!("status-operator-real-hardware-{theme}"));
+        // Its hover says both.
+        let at = harness.get_by_label("Real hardware").rect().center();
+        harness.hover_at(at);
+        steps(&mut harness, 12);
+        assert!(harness.query_by_label(hover_text).is_some(), "the hover says both");
+        // Closed by the user, with the cross of its window: the session is asked, and the bar follows.
+        harness.get_by_label("Close window").click();
+        steps(&mut harness, 6);
+        assert!(harness.query_by_label_contains("answer: operator").is_none(), "the operator window is closed");
+        assert_eq!(segments(&harness, "No simulation"), 1);
+        assert_eq!(segments(&harness, "Real hardware"), 0);
+        assert!(!tinted(&mut harness, "No simulation"));
+        // Opened again, and closed by the session.
+        open_operator(&mut harness);
+        assert_eq!(segments(&harness, "Real hardware"), 1);
+        harness.state().host.session.borrow_mut().execute("view.close_operator_window", &json!({})).unwrap();
+        steps(&mut harness, 6);
+        assert_eq!(segments(&harness, "No simulation"), 1);
+        assert_eq!(segments(&harness, "Real hardware"), 0);
+        // A simulation file is the bench: the operator window changes nothing, and nothing is tinted.
+        let mut harness = operator_harness(true, true, theme);
+        open_operator(&mut harness);
+        assert_eq!(segments(&harness, "Simulation"), 1);
+        assert_eq!(segments(&harness, "Real hardware"), 0);
+        assert!(!tinted(&mut harness, "Simulation"));
+        // A host that reaches no hardware: no tint either.
+        let mut harness = operator_harness(false, false, theme);
+        open_operator(&mut harness);
+        assert_eq!(segments(&harness, "No simulation"), 1);
+        assert_eq!(segments(&harness, "Real hardware"), 0);
+        assert!(!tinted(&mut harness, "No simulation"));
+    }
+}
+
+/// The segment is not drawn where it could say Real hardware for want of knowing the simulation files, nor with no
+/// function shown (ide.md 2).
+#[test]
+fn the_status_bar_segment_waits_for_the_files_and_for_a_function() {
+    let mut harness = bench_harness(true, "light");
+    harness.state().host.describe_fails.set(true);
+    harness.state_mut().ide.set_reaches_hardware(true);
+    steps(&mut harness, 4);
+    for text in ["Real hardware", "Simulation", "No simulation"] {
+        assert_eq!(segments(&harness, text), 0, "{text}: the files are not known");
+    }
+    // The next check, with the project described again: the list is known, and the segment says it.
+    harness.state().host.describe_fails.set(false);
+    recheck(&mut harness, "again");
+    assert_eq!(segments(&harness, "Simulation"), 1);
+    // No function shown, no segment.
+    harness.state().host.session.borrow_mut().execute("view.close_all", &json!({})).unwrap();
+    steps(&mut harness, 4);
+    for text in ["Real hardware", "Simulation", "No simulation"] {
+        assert_eq!(segments(&harness, text), 0, "{text}: no function shown");
+    }
+}
+
+/// The segment follows the files of the project after a check, with the `Run` panel hidden: a simulation file added
+/// shows `Simulation`, deleted shows Real hardware again; one chosen and gone is said so, as a run says it.
+#[test]
+fn the_status_bar_segment_follows_the_simulation_files() {
+    let mut harness = bench_harness(false, "light");
+    harness.state_mut().ide.set_reaches_hardware(true);
+    steps(&mut harness, 4);
+    assert_eq!(segments(&harness, "Real hardware"), 1, "no simulation file");
+    let memory = harness.state().host.memory.clone();
+    labcraft_engine::Workspace::write(&*memory, std::path::Path::new("/p/bench.toml"), b"").unwrap();
+    labcraft_engine::Workspace::write(&*memory, std::path::Path::new("/p/other.toml"), b"").unwrap();
+    recheck(&mut harness, "added");
+    assert_eq!(segments(&harness, "Simulation"), 1, "a file added");
+    assert_eq!(segments(&harness, "Real hardware"), 0);
+    // Chosen in the panel (the default is the first file, bench.toml), then gone: the choice stays, and the segment says so.
+    click_role(&mut harness, "Run", egui::accesskit::Role::Tab);
+    steps(&mut harness, 3);
+    harness.get_by_role(egui::accesskit::Role::ComboBox).click();
+    steps(&mut harness, 3);
+    harness.get_by_label("other.toml").click();
+    steps(&mut harness, 3);
+    click_role(&mut harness, "Problems", egui::accesskit::Role::Tab);
+    steps(&mut harness, 3);
+    labcraft_engine::Workspace::remove_file(&*memory, std::path::Path::new("/p/other.toml")).unwrap();
+    recheck(&mut harness, "gone");
+    assert_eq!(harness.state().ide.bench(), labcraft_ide::RunOn::File("other.toml".to_owned()), "still chosen");
+    assert_eq!(segments(&harness, "Simulation file gone"), 1);
+    assert_eq!(segments(&harness, "Real hardware"), 0);
+    assert_eq!(segments(&harness, "Simulation"), 0);
+}
+
+/// #578, review: a simulation file the window showed as its bench by default, never chosen, that is gone at F5 is said so,
+/// as a file chosen is: the run never falls back to Real hardware, in real time, unseen.
+#[test]
+fn f5_never_falls_back_to_real_hardware_from_a_default_file_gone() {
+    let answer = "labcraft 1
+
+use core
+
+fn answer() -> (y: f64) {
+    y = core.add(1.0, 2.0)
+}
+";
+    let mut harness = harness(fake_with(&[("/p/answer.lcf", answer), ("/p/bench.toml", "")]));
+    harness.state_mut().ide.set_reaches_hardware(true);
+    run_in_palette(&mut harness, "view.show_function {\"function\": \"answer\"}");
+    steps(&mut harness, 4);
+    assert_eq!(harness.state().ide.bench(), labcraft_ide::RunOn::File("bench.toml".to_owned()), "the default, known without the Run panel");
+    labcraft_engine::Workspace::remove_file(&*harness.state().host.memory, std::path::Path::new("/p/bench.toml")).unwrap();
+    harness.state().host.sent.borrow_mut().clear();
+    harness.key_press(Key::F5);
+    steps(&mut harness, 6);
+    let sent = harness.state().host.sent.borrow().clone();
+    assert!(sent.iter().all(|(id, _)| id != "run.start"), "{sent:?}");
+    assert!(harness.query_by_label_contains("is gone").is_some());
+    assert_eq!(harness.state().ide.bench(), labcraft_ide::RunOn::RealHardware, "said, then the default of a project with none");
+}
+
+/// #578: the toggle always wins: a function that reads its panel live (`ui.get` of a control that is no input) runs on the
+/// simulated clock when the toolbar says so, with no `mode` (ide.md 3; commands.md 6.4).
+#[test]
+fn a_function_that_reads_its_panel_live_follows_the_toggle() {
+    let peek = "labcraft 1
+
+use ui
+
+fn peek() -> (b: bool) {
+    b = ui.get(stop)
+}
+
+panel {
+    control stop: button
+}
+";
+    let mut harness = harness_with(fake_with(&[("/p/peek.lcf", peek)]), simulated(Prefs::default()));
+    run_in_palette(&mut harness, "view.show_function {\"function\": \"peek\"}");
+    steps(&mut harness, 4);
+    assert!(harness.state().host.snapshot().view.functions.iter().any(|listed| listed.function == "peek" && listed.live), "it reads its panel live");
+    harness.state().host.sent.borrow_mut().clear();
+    harness.key_press(Key::F5);
+    let report = final_report(&mut harness);
+    let sent = harness.state().host.sent.borrow().clone();
+    let start = sent.iter().find(|(id, _)| id == "run.start").map(|(_, params)| params.clone()).expect("run.start");
+    assert!(start.get("mode").is_none(), "{start}");
+    assert_eq!(report["mode"], "deterministic", "{report}");
+}
+
+/// A function that waits two seconds, for the clock of the toolbar (#578).
+const PAUSE: &str = "labcraft 1
+
+use time
+
+fn pause() -> (err: error) {
+    err = time.wait(2 s)
+}
+";
+
+/// Whether the toggle of the clock is on, real time, as the readers of the screen hear it.
+fn real_time_on(harness: &Harness<'_, State>) -> bool {
+    use egui_kittest::kittest::NodeT as _;
+    harness.get_by_label("Real time").accesskit_node().toggled() == Some(egui::accesskit::Toggled::True)
+}
+
+/// The final report of the run the window started, once it ended: `run.status` asked of the session until then.
+fn final_report(harness: &mut Harness<'_, State>) -> Value {
+    for _ in 0..1000 {
+        steps(harness, 1);
+        let status = harness.state().host.session.borrow_mut().execute("run.status", &json!({})).ok();
+        if let Some(status) = status.filter(|status| status["status"] != "running") {
+            return status;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    panic!("the run never ended");
+}
+
+/// #578, acceptance: the clock is a toggle of the toolbar, real time by default. A function that waits 2 s, with no panel,
+/// on the simulation file of the project (the default bench of a project that has one): in real time it lasts about 2 s
+/// and its report says `"mode": "real_time"`; on the simulated clock it ends at once, with `"simulated_ms": 2000`
+/// (commands.md 7). Worked out from the issue and commands.md 6.4 and 7.
+#[test]
+#[expect(clippy::disallowed_methods, reason = "a native test, never built for WASM, where the clock traps")]
+fn the_clock_of_the_toolbar_gives_the_mode_of_the_run() {
+    let fake = fake_on(&[("/p/pause.lcf", PAUSE), ("/p/bench.toml", "")], Arc::new(Real(std::time::Instant::now())));
+    let mut harness = harness(fake);
+    harness.state_mut().ide.set_reaches_hardware(true);
+    run_in_palette(&mut harness, "view.show_function {\"function\": \"pause\"}");
+    steps(&mut harness, 4);
+    assert!(real_time_on(&harness), "real time by default");
+    shot(&mut harness, "clock-real-time");
+    for real_time in [true, false] {
+        if !real_time {
+            // The toggle of the toolbar, by its name, whatever its state.
+            harness.get_by_label("Real time").click();
+            steps(&mut harness, 4);
+            assert!(!real_time_on(&harness), "the toggle says its state");
+            shot(&mut harness, "clock-simulated");
+        }
+        harness.state().host.sent.borrow_mut().clear();
+        let start = std::time::Instant::now();
+        harness.key_press(Key::F5);
+        let report = final_report(&mut harness);
+        let lasted = start.elapsed();
+        let sent = harness.state().host.sent.borrow().clone();
+        let asked = sent.iter().find(|(id, _)| id == "run.start").map(|(_, params)| params.clone()).expect("run.start");
+        assert_eq!(asked["sim"], "bench.toml", "the default bench: the simulation file of the project; {asked}");
+        assert_eq!(report["status"], "ok", "{report}");
+        if real_time {
+            assert_eq!(report["mode"], "real_time", "{report}");
+            assert!(lasted >= std::time::Duration::from_millis(1900), "{lasted:?}");
+        } else {
+            assert_eq!(report["mode"], "deterministic", "{report}");
+            assert_eq!(report["clock"]["simulated_ms"].as_f64(), Some(2000.0), "{report}");
+            assert!(lasted < std::time::Duration::from_millis(1500), "at once: {lasted:?}");
+        }
+    }
+}
+
+/// #578, acceptance: Real hardware on the simulated clock is the pure computation: `run.start` goes with no `sim` and no
+/// `mode` (deterministic, commands.md 6.4), so that a real name gives `io.needs_real_time` (io.md 3; the session test
+/// `real_hardware_on_the_simulated_clock_reaches_no_real_name` runs it), and the panel says No simulation. The clock, a
+/// setting of the user, is kept across a restart: a window opened again on the prefs it left runs on the simulated clock.
+#[test]
+fn real_hardware_on_the_simulated_clock_reaches_nothing() {
+    let answer = "labcraft 1
+
+use core
+
+fn answer() -> (y: f64) {
+    y = core.add(1.0, 2.0)
+}
+";
+    let mut harness = harness(fake_with(&[("/p/answer.lcf", answer)]));
+    harness.state_mut().ide.set_reaches_hardware(true);
+    run_in_palette(&mut harness, "view.show_function {\"function\": \"answer\"}");
+    steps(&mut harness, 4);
+    run_in_palette(&mut harness, "ide.real_time");
+    assert_eq!(harness.state().ide.prefs().settings.get(labcraft_engine::settings::REAL_TIME), Some(&json!(false)));
+    // A restart: a window on the prefs the other kept.
+    let prefs = harness.state().ide.prefs();
+    let mut harness = harness_with(fake_with(&[("/p/answer.lcf", answer)]), prefs);
+    harness.state_mut().ide.set_reaches_hardware(true);
+    run_in_palette(&mut harness, "view.show_function {\"function\": \"answer\"}");
+    steps(&mut harness, 4);
+    assert!(!real_time_on(&harness), "the toggle kept its state");
+    click_role(&mut harness, "Run", egui::accesskit::Role::Tab);
+    steps(&mut harness, 6);
+    assert_eq!(harness.state().ide.bench(), labcraft_ide::RunOn::RealHardware);
+    assert!(harness.query_by_label_contains("Real hardware").is_none(), "no warning: nothing is reached");
+    harness.get_by_role(egui::accesskit::Role::ComboBox).click();
+    steps(&mut harness, 3);
+    assert!(
+        harness.query_all_by_label("No simulation").count() >= 2,
+        "said No simulation on the simulated clock: the segment and the entry of the combo"
+    );
+    assert!(harness.query_by_label("Real hardware").is_none());
+    harness.key_press(Key::Escape);
+    steps(&mut harness, 3);
+    harness.state().host.sent.borrow_mut().clear();
+    harness.key_press(Key::F5);
+    let report = final_report(&mut harness);
+    let sent = harness.state().host.sent.borrow().clone();
+    let asked = sent.iter().find(|(id, _)| id == "run.start").map(|(_, params)| params.clone()).expect("run.start");
+    assert!(asked.get("mode").is_none() && asked.get("sim").is_none(), "{asked}");
+    assert_eq!(report["mode"], "deterministic", "{report}");
 }
 
 /// The lines of a run with `console.write_line`, as the report of `run.status` gives them (commands.md 7): `a` at 0 ms and `b`
@@ -2702,4 +3503,1418 @@ fn the_view_panel_shows_the_elements_and_says_when_there_is_none() {
     host.send("view.set_view", json!({ "function": "main", "view": "panel" })).take().unwrap().unwrap();
     steps(&mut harness, 6);
     assert!(harness.query_by_label_contains("No element on the panel.").is_some());
+}
+
+/// Sets its `count` with no wait until its `stop` is pressed: it reads its panel live.
+const LIVE: &str = "labcraft 1
+
+use core
+use ui
+
+fn live() -> (n: f64) {
+    n = loop carry i = 0.0 {
+        m = core.add(i, 1.0)
+                            shown = ui.set(count, m)
+        halt = ui.get(stop, after: shown)
+        next i = m
+        until halt
+    }
+}
+
+                    panel {
+    control stop: button
+    indicator count: numeric(format: \".1\")
+}
+";
+
+/// The value that the AccessKit tree gives the element of this label.
+fn spoken(harness: &Harness<'_, State>, label: &'static str) -> Option<String> {
+    harness.query_all(By::new().predicate(move |node| node.label().as_deref() == Some(label))).find_map(|node| node.value())
+}
+
+/// Scenario 9, point 1, and ide.md 3: with `Record values` off, `Run` on the clock by default runs a function that reads its
+/// panel live in real time;
+/// its panel shows the values of the run, written with its `format:`, a click on its `button` is `run.set_element`, which
+/// ends the run, and the values stay shown after it, until a change of the file. Out of a run, the starting value.
+#[test]
+#[expect(clippy::disallowed_methods, reason = "a native test, never built for WASM, where the clock traps")]
+fn the_panel_shows_the_run_and_its_button_stops_it() {
+    let mut harness = harness(fake_on(&[("/p/live.lcf", LIVE)], Arc::new(Real(std::time::Instant::now()))));
+    let host = &harness.state().host;
+    host.send("view.show_function", json!({ "function": "live" })).take().unwrap().unwrap();
+    host.send("view.set_view", json!({ "function": "live", "view": "panel" })).take().unwrap().unwrap();
+    steps(&mut harness, 6);
+    // Out of a run: the default of `f64`, written with `.1`.
+    assert_eq!(spoken(&harness, "count").as_deref(), Some("0.0"));
+    harness.state().host.sent.borrow_mut().clear();
+    harness.key_press(Key::F5);
+    steps(&mut harness, 2);
+    let sent = harness.state().host.sent.borrow().clone();
+    let start = sent.iter().find(|(id, _)| id == "run.start").map(|(_, params)| params.clone()).expect("run.start");
+    assert_eq!((&start["mode"], &start["trace"]), (&json!("real_time"), &json!("none")), "{start}");
+    // The values come from the run, without its trace.
+    let mut counted = None;
+    for _ in 0..300 {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        steps(&mut harness, 1);
+        counted = spoken(&harness, "count").filter(|count| count != "0.0");
+        if counted.is_some() {
+            break;
+        }
+    }
+    let counted = counted.expect("the value of the run is shown");
+    assert!(counted.ends_with(".0") && counted.parse::<f64>().is_ok_and(|count| count >= 1.0), "{counted}");
+    harness.get_by_label("stop").click();
+    steps(&mut harness, 2);
+    let pressed = harness
+        .state()
+        .host
+        .sent
+        .borrow()
+        .iter()
+        .any(|(id, params)| id == "run.set_element" && params["element"] == "stop" && params["value"] == true);
+    assert!(pressed, "a click on the button is `run.set_element`");
+    // The run ends on the press, and its last value stays.
+    let mut ended = false;
+    for _ in 0..300 {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        steps(&mut harness, 1);
+        let status = harness.state().host.session.borrow_mut().execute("run.status", &json!({})).ok();
+        if status.is_some_and(|status| status["status"] != "running") {
+            ended = true;
+            break;
+        }
+    }
+    assert!(ended, "the press ends the run");
+    // The window asks `run.status` every 0.25 s of its clock, a frame being 1/60 s: it sees the end within 30 frames.
+    steps(&mut harness, 30);
+    let last = spoken(&harness, "count").expect("a value");
+    assert_ne!(last, "0.0", "the values of the run stay after it");
+    shot(&mut harness, "panel-run");
+    // A change of the file gives the starting values back.
+    let changed = LIVE.replace("format: \".1\"", "format: \".2\"");
+    harness.state().host.session.borrow_mut().execute("file.write", &json!({ "path": "live.lcf", "text": changed })).unwrap();
+    harness.state().host.session.borrow_mut().files_changed();
+    steps(&mut harness, 6);
+    assert_eq!(spoken(&harness, "count").as_deref(), Some("0.00"));
+}
+
+/// Sets its indicator once and ends: a deterministic run, which ends at the answer of `run.start`.
+const ONCE: &str =
+    "labcraft 1\n\nuse ui\n\nfn once() -> (y: f64) {\n    y = ui.set(shown, 42.5)\n}\n\npanel {\n    indicator shown: numeric(format: \".2\")\n}\n";
+
+/// A run that ends at its first answer still shows its values after it (ide.md 3): `42.50`, its value written with `.2`.
+#[test]
+fn the_panel_of_a_run_that_ends_at_once_shows_its_values() {
+    let mut harness = harness_with(fake_with(&[("/p/once.lcf", ONCE)]), simulated(Prefs::default()));
+    let host = &harness.state().host;
+    host.send("view.show_function", json!({ "function": "once" })).take().unwrap().unwrap();
+    host.send("view.set_view", json!({ "function": "once", "view": "panel" })).take().unwrap().unwrap();
+    steps(&mut harness, 6);
+    assert_eq!(spoken(&harness, "shown").as_deref(), Some("0.00"));
+    let shown = run_until_shown(&mut harness, "shown", "42.50");
+    let sent = harness.state().host.sent.borrow().clone();
+    let start = sent.iter().find(|(id, _)| id == "run.start").map(|(_, params)| params.clone()).expect("run.start");
+    assert!(start.get("mode").is_none(), "on the simulated clock: {start}");
+    assert_eq!(shown.as_deref(), Some("42.50"), "the panel shows the value of the run");
+}
+
+/// F5, then the frames until the element `label` says `want`, which it gives, or about 3 s.
+fn run_until_shown(harness: &mut Harness<'_, State>, label: &'static str, want: &str) -> Option<String> {
+    harness.key_press(Key::F5);
+    // The answer of `run.start` is the end of the run or, when the run has not ended yet, `running`, and then the window
+    // asks `run.status` every 0.25 s of its clock (#556): either way the panel reads its values. Step until it shows them,
+    // with a bound of about 3 s, as the test above, in place of a fixed number of frames.
+    for _ in 0..300 {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        steps(harness, 1);
+        if let Some(shown) = spoken(harness, label).filter(|value| value == want) {
+            return Some(shown);
+        }
+    }
+    spoken(harness, label)
+}
+
+/// The program of #557: its indicators are its outputs, which no `ui.set` writes.
+const OUTPUTS: &str = "labcraft 1
+
+use core
+
+fn panelled(x: f64 = 100, gain: f64 = 5) -> (y: f64, on: bool) {
+    y = core.mul(x, gain)
+    on = core.gt(y, gain)
+}
+
+panel {
+    control x: numeric
+    control gain: numeric
+    indicator y: numeric(format: \".1\")
+    indicator on: led
+}
+";
+
+/// Spec 10: an indicator that has the name of an output shows it once the run produced it, `500.0`, 100 × 5 written with
+/// `.1` (#557).
+#[test]
+fn the_panel_shows_the_outputs_of_a_run() {
+    let mut harness = harness_with(fake_with(&[("/p/panelled.lcf", OUTPUTS)]), simulated(Prefs::default()));
+    let host = &harness.state().host;
+    host.send("view.show_function", json!({ "function": "panelled" })).take().unwrap().unwrap();
+    host.send("view.set_view", json!({ "function": "panelled", "view": "panel" })).take().unwrap().unwrap();
+    steps(&mut harness, 6);
+    assert_eq!(spoken(&harness, "y").as_deref(), Some("0.0"));
+    shot(&mut harness, "outputs-before");
+    assert_eq!(run_until_shown(&mut harness, "y", "500.0").as_deref(), Some("500.0"), "the panel shows the output of the run");
+    shot(&mut harness, "outputs-after");
+}
+
+/// Two free elements, placed automatically one under the other (spec 11.5): `x` at (0, 0), `y` 8 under it at (0, 56).
+const PANELLED: &str =
+    "labcraft 1\n\nfn panelled(x: f64) -> (y: f64) {\n    y = x\n}\n\npanel {\n    control x: numeric\n    indicator y: numeric\n}\n";
+
+/// The view `Panel` of `panelled`, beside its diagram.
+fn panel_shown() -> Harness<'static, State> {
+    panel_of("panelled", PANELLED)
+}
+
+/// The view `Panel` of the function `name`, the only file of the project, beside its diagram.
+fn panel_of(name: &str, text: &str) -> Harness<'static, State> {
+    let mut harness = harness(fake_with(&[(&format!("/p/{name}.lcf"), text)]));
+    let host = &harness.state().host;
+    host.send("view.show_function", json!({ "function": name })).take().unwrap().unwrap();
+    host.send("view.set_view", json!({ "function": name, "view": "panel", "split": "diagram" })).take().unwrap().unwrap();
+    steps(&mut harness, 6);
+    harness
+}
+
+/// Where the element of this label is on the screen.
+fn element_rect(harness: &Harness<'_, State>, label: &'static str) -> egui::Rect {
+    harness.query_all(By::new().predicate(move |node| node.label().as_deref() == Some(label))).last().expect(label).rect()
+}
+
+/// A press at `from`, a drag to `to` in a few moves, and the release there; with `shown`, a picture before the release.
+fn drag(harness: &mut Harness<'_, State>, from: egui::Pos2, to: egui::Pos2, shown: Option<&str>) {
+    harness.hover_at(from);
+    harness.event(egui::Event::PointerButton { pos: from, button: egui::PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE });
+    steps(harness, 2);
+    for step in 1..=4 {
+        harness.hover_at(from + (to - from) * (step as f32 / 4.0));
+        steps(harness, 1);
+    }
+    if let Some(name) = shown {
+        shot(harness, name);
+    }
+    harness.event(egui::Event::PointerButton { pos: to, button: egui::PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE });
+    steps(harness, 3);
+}
+
+fn click(harness: &mut Harness<'_, State>, at: egui::Pos2) {
+    harness.hover_at(at);
+    for pressed in [true, false] {
+        harness.event(egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::NONE });
+    }
+    steps(harness, 3);
+}
+
+/// ide.md 3 and spec 11.5 (decision 73 of the owner, 2026-12-05): a drag moves the element on the grid of 8, and fixes
+/// the free elements where they are in the same step, so that `x` stays at (0, 0); one Ctrl+Z gives the file back byte
+/// for byte. Worked out by hand: `y` at (0, 56) dragged by (161, -53) lands at (160, 0), the nearest point of the grid.
+#[test]
+fn a_drag_moves_an_element_and_fixes_the_free_ones_in_one_step() {
+    let mut harness = panel_shown();
+    let y = element_rect(&harness, "y");
+    drag(&mut harness, y.center(), y.center() + egui::vec2(161.0, -53.0), Some("panel-move"));
+    let text = text_of(&harness, "/p/panelled.lcf");
+    assert!(text.contains("    element x at (0, 0)\n"), "{text}");
+    assert!(text.contains("    element y at (160, 0)\n"), "{text}");
+    let sent = harness.state().host.sent.borrow().clone();
+    let batch = sent.iter().rev().find(|(id, _)| id == "commands.batch").map(|(_, params)| params.clone()).expect("one batch");
+    assert_eq!(batch["commands"][0]["params"]["elements"], json!(["x", "y"]), "{batch}");
+    assert_eq!(batch["commands"][1]["params"]["by"], json!([160, -56]), "{batch}");
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    steps(&mut harness, 3);
+    assert_eq!(text_of(&harness, "/p/panelled.lcf"), PANELLED);
+}
+
+/// ide.md 3: a click selects an element, which the session holds (`view.select` with `elements`) and the `Inspector`
+/// shows; Delete removes it, one step, and the free element left is fixed where it was.
+#[test]
+fn a_click_selects_an_element_and_delete_removes_it() {
+    let mut harness = panel_shown();
+    let x = element_rect(&harness, "x");
+    click(&mut harness, x.center());
+    let view = harness.state().host.snapshot().view;
+    assert_eq!(view.window_of("panelled").map(|window| window.selection.elements.clone()), Some(vec!["x".to_owned()]));
+    assert!(harness.query_by_label("Element x").is_some(), "the inspector shows the element selected");
+    shot(&mut harness, "panel-selected");
+    harness.key_press(Key::Delete);
+    steps(&mut harness, 3);
+    let text = text_of(&harness, "/p/panelled.lcf");
+    assert!(!text.contains("control x"), "{text}");
+    assert!(text.contains("    element y at (0, 56)\n"), "{text}");
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    steps(&mut harness, 3);
+    assert_eq!(text_of(&harness, "/p/panelled.lcf"), PANELLED);
+}
+
+/// ide.md 3: the field Kind of the inspector lists the kinds that show the type of the element in its direction. Worked
+/// out by hand from the table of spec 10: of the indicators, a `numeric` and a `chart` show an `f64`, which `y` is; the
+/// two are side by side, and a `panel.set_kind` to `chart` writes it.
+#[test]
+fn the_kind_of_an_element_is_chosen_among_those_that_show_its_type() {
+    let mut harness = panel_shown();
+    let y = element_rect(&harness, "y");
+    click(&mut harness, y.center());
+    shot(&mut harness, "panel-kinds");
+    let kinds = |harness: &Harness<'static, State>, kind: &str| {
+        harness.query_all(By::new().role(egui::accesskit::Role::Button).predicate(|node| node.label().as_deref() == Some(kind))).count()
+    };
+    for kind in ["numeric", "chart"] {
+        assert_eq!(kinds(&harness, kind), 1, "the field Kind offers `{kind}`");
+    }
+    for kind in ["text_box", "dropdown", "led", "graph", "error"] {
+        assert_eq!(kinds(&harness, kind), 0, "an `f64` does not show in a `{kind}`");
+    }
+    let chart = harness
+        .query_all(By::new().role(egui::accesskit::Role::Button).predicate(|node| node.label().as_deref() == Some("chart")))
+        .next()
+        .expect("the kind `chart`")
+        .rect();
+    click(&mut harness, chart.center());
+    steps(&mut harness, 3);
+    let text = text_of(&harness, "/p/panelled.lcf");
+    assert!(text.contains("    indicator y: chart\n"), "{text}");
+}
+
+/// ide.md 3 (decisions of the owner, 2026-12-05): the field Kind keeps the kind of the element even when it does not show
+/// its type, and lists only the kinds of its direction. Worked out by hand from the table of spec 10: `y`, a `string`
+/// shown in a `numeric` (`LC5011`), offers its `numeric` and the `text_box`; `on`, a `bool` output, offers a `switch`
+/// and a `led`, never a `button`, which is no indicator.
+#[test]
+fn the_kind_field_keeps_a_wrong_kind_and_follows_the_direction() {
+    let text = "labcraft 1\n\nfn wrong(y: string) -> (on: bool) {\n}\n\npanel {\n    indicator on: switch\n    control y: numeric\n}\n";
+    let mut harness = panel_of("wrong", text);
+    let offered = |harness: &Harness<'static, State>| -> Vec<String> {
+        let kinds = ["numeric", "text_box", "button", "switch", "dropdown", "led", "chart", "graph", "error"];
+        let button = |kind: &'static str| By::new().role(egui::accesskit::Role::Button).predicate(move |node| node.label().as_deref() == Some(kind));
+        kinds.into_iter().filter(|kind| harness.query_all(button(kind)).next().is_some()).map(str::to_owned).collect()
+    };
+    let y = element_rect(&harness, "y");
+    click(&mut harness, y.center());
+    shot(&mut harness, "panel-kind-wrong");
+    assert_eq!(offered(&harness), ["numeric", "text_box"]);
+    let on = element_rect(&harness, "on");
+    click(&mut harness, on.center());
+    assert_eq!(offered(&harness), ["switch", "led"]);
+}
+
+/// ide.md 3: F2 opens the field of the name of the element selected; a name refused (`y` is taken) keeps the field open
+/// with the text typed, and changes nothing.
+#[test]
+fn a_name_refused_keeps_its_field_open() {
+    let mut harness = panel_shown();
+    let x = element_rect(&harness, "x");
+    click(&mut harness, x.center());
+    harness.key_press(Key::F2);
+    steps(&mut harness, 3);
+    harness.event(egui::Event::Text("y".to_owned()));
+    steps(&mut harness, 1);
+    harness.key_press(Key::Enter);
+    steps(&mut harness, 4);
+    assert_eq!(text_of(&harness, "/p/panelled.lcf"), PANELLED);
+    let typed = harness.query_all(By::new().role(egui::accesskit::Role::TextInput)).any(|node| node.value().as_deref() == Some("y"));
+    assert!(typed, "the field is open again with the text typed");
+}
+
+/// ide.md 3 and 4 (decisions 74 and 75 of the owner): with the view `Panel` used last, the `Palette` lists the kinds;
+/// one dragged onto the panel is `panel.add` at the place of its ghost, the field of its name opens, and the name typed
+/// renames it, one step each; the free `x` and `y` are fixed where they are in the step of the drop. Worked out by hand:
+/// the default name is the kind, numbered only when an element, an input or an output has it (commands.md 9.9):
+/// `numeric`; dropped with the pointer 256 right of and 40 under the centre of `x` at (0, 0), its ghost of 144 by 48 has
+/// its centre there, so its corner at (256, 40), on the grid.
+#[test]
+fn a_kind_dragged_from_the_palette_adds_an_element_named_in_place() {
+    let mut harness = panel_shown();
+    let x = element_rect(&harness, "x");
+    // The ground of the panel, right of the elements.
+    click(&mut harness, x.center() + egui::vec2(260.0, 0.0));
+    // `Palette` is behind `Project`.
+    let tab = harness.query_all_by_label("Palette").next().expect("the tab of the palette").rect();
+    click(&mut harness, tab.center());
+    assert!(harness.query_by_label("Elements of the panel").is_some(), "the palette lists the kinds");
+    let numeric = harness
+        .query_all(By::new().role(egui::accesskit::Role::Button).predicate(|node| node.label().as_deref() == Some("numeric")))
+        .next()
+        .expect("the kind `numeric` in the palette")
+        .rect();
+    shot(&mut harness, "panel-palette");
+    drag(&mut harness, numeric.center(), x.center() + egui::vec2(256.0, 40.0), Some("panel-ghost"));
+    steps(&mut harness, 2);
+    shot(&mut harness, "panel-name");
+    let text = text_of(&harness, "/p/panelled.lcf");
+    assert!(text.contains("    control numeric: numeric\n"), "{text}");
+    for entry in [
+        "    element x at (0, 0)
+",
+        "    element y at (0, 56)
+",
+        "    element numeric at (256, 40)
+",
+    ] {
+        assert!(text.contains(entry), "{entry}{text}");
+    }
+    steps(&mut harness, 3);
+    harness.event(egui::Event::Text("volts".to_owned()));
+    steps(&mut harness, 1);
+    harness.key_press(Key::Enter);
+    steps(&mut harness, 3);
+    let text = text_of(&harness, "/p/panelled.lcf");
+    assert!(text.contains("    control volts: numeric\n"), "{text}");
+    for _ in 0..2 {
+        harness.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+        steps(&mut harness, 3);
+    }
+    assert_eq!(text_of(&harness, "/p/panelled.lcf"), PANELLED);
+}
+
+/// Reads the element `stop` of its panel.
+const GATE: &str = "labcraft 1\n\nuse ui\n\nfn gate() -> (halt: bool) {\n    halt = ui.get(stop)\n}\n\npanel {\n    control stop: button\n}\n";
+
+/// Each diagnostic of the last check of the session: its code, its file and its message.
+fn codes(harness: &Harness<'_, State>) -> Vec<String> {
+    let report = harness.state().host.snapshot().view.report.clone();
+    report
+        .map(|report| {
+            report
+                .diagnostics()
+                .iter()
+                .map(|diagnostic| format!("{} {} {}", diagnostic.code().as_str(), diagnostic.file, diagnostic.message))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Whether the session drew `function` now, as it publishes it.
+fn drawn(harness: &Harness<'_, State>, function: &str) -> bool {
+    harness.state().host.snapshot().view.window_of(function).is_some_and(|window| window.drawn)
+}
+
+/// ide.md 3 (decision of the owner, 2026-12-07, #611): a function that does not draw because its `ui.get` names an element
+/// that its panel lacks (`LC2010`) shows its panel, what the file declares, here an empty one, editable; the `Palette`
+/// lists the kinds, and the element added and named `stop` removes the error, and the function draws again. The same
+/// once the function drew and its panel went: the drawing is kept, and the panel is still the file. Worked out by hand
+/// from spec 10 (`LC2010`) and ide.md 3.
+#[test]
+fn a_function_that_does_not_draw_shows_its_panel_and_draws_once_the_element_is_added() {
+    let bare = GATE.replace("\npanel {\n    control stop: button\n}\n", "");
+    let hint = "No element on the panel. Drag one from the Palette.";
+    let mut harness = panel_of("gate", &bare);
+    assert!(codes(&harness).iter().any(|code| code.starts_with("LC2010")), "{:?}", codes(&harness));
+    assert!(!drawn(&harness, "gate"));
+    assert!(harness.query_by_label_contains("Drawing…").is_none());
+    assert!(harness.query_by_label_contains("This function is not drawn now").is_none());
+    let ground = harness.query_by_label(hint).expect("the empty panel, editable").rect().center() + egui::vec2(0.0, 60.0);
+    shot(&mut harness, "panel-not-drawn");
+    // The ground of the panel, then the `Palette`, behind `Project`.
+    click(&mut harness, ground);
+    let tab = harness.query_all_by_label("Palette").next().expect("the tab of the palette").rect();
+    click(&mut harness, tab.center());
+    assert!(harness.query_by_label("Elements of the panel").is_some(), "the palette lists the kinds");
+    let button = harness
+        .query_all(By::new().role(egui::accesskit::Role::Button).predicate(|node| node.label().as_deref() == Some("button")))
+        .next()
+        .expect("the kind `button` in the palette")
+        .rect();
+    drag(&mut harness, button.center(), ground, None);
+    steps(&mut harness, 5);
+    harness.event(egui::Event::Text("stop".to_owned()));
+    steps(&mut harness, 1);
+    harness.key_press(Key::Enter);
+    steps(&mut harness, 3);
+    let text = text_of(&harness, "/p/gate.lcf");
+    assert!(text.contains("    control stop: button\n"), "{text}");
+    // The session checks the folder again when the app sees the file change, as its watcher does.
+    harness.state().host.session.borrow_mut().files_changed();
+    steps(&mut harness, 6);
+    assert!(!codes(&harness).iter().any(|code| code.starts_with("LC2010")), "{:?}", codes(&harness));
+    assert!(drawn(&harness, "gate"), "the function draws again");
+    // Drawn, then its panel gone: its drawing is kept, and the view `Panel` still shows the panel of the file, editable.
+    harness.state().host.session.borrow_mut().execute("file.write", &json!({ "path": "gate.lcf", "text": bare })).unwrap();
+    harness.state().host.session.borrow_mut().files_changed();
+    steps(&mut harness, 6);
+    assert!(harness.state().host.session.borrow().view().main.kept, "the drawing is kept");
+    assert!(harness.query_by_label(hint).is_some(), "the empty panel, editable");
+    assert!(harness.query_by_label_contains("This function is not drawn now").is_none());
+}
+
+/// ide.md 3 (decision of the owner, 2026-12-07, #611): a function that does not draw and has no panel to show, its text not
+/// read, says so, as the diagram does, and never `Drawing…` once the session answered.
+#[test]
+fn a_function_with_no_panel_to_show_says_it_is_not_drawn() {
+    let harness = panel_of("unread", "labcraft 1\n\nfn unread() -> (y: f64) {\n    y =\n}\n");
+    assert!(harness.query_by_label("This function is not drawn now: see Problems").is_some());
+    assert!(harness.query_by_label_contains("Drawing…").is_none());
+}
+
+/// A control that shows the input `level`, and an indicator that shows the output `y`.
+const METER: &str = "labcraft 1
+
+fn meter(level: f64 = 2.5) -> (y: f64) {
+    y = level
+}
+
+panel {
+    control level: numeric
+    indicator y: numeric
+}
+";
+
+/// `y` selected, then the kind `chart` chosen in the field Kind of the `Inspector`.
+fn choose_chart(harness: &mut Harness<'static, State>) {
+    let y = element_rect(harness, "y");
+    click(harness, y.center());
+    let chart = harness
+        .query_all(By::new().role(egui::accesskit::Role::Button).predicate(|node| node.label().as_deref() == Some("chart")))
+        .next()
+        .expect("the kind `chart`")
+        .rect();
+    click(harness, chart.center());
+    steps(harness, 3);
+}
+
+/// ide.md 3 (#611): the `Inspector` edits the panel of a function that does not draw, whether it never drew or its drawing
+/// is kept: a change of kind, which fixes the free elements in the same step (a batch of `panel.*`), is written. Worked out
+/// by hand from ide.md 3: `y`, an `f64`, shows in a `chart`; `nowhere` is an unknown value (`LC2001`).
+#[test]
+fn the_inspector_edits_the_panel_of_a_function_that_does_not_draw() {
+    let broken = METER.replace("y = level", "y = nowhere");
+    let mut harness = panel_of("meter", &broken);
+    assert!(!drawn(&harness, "meter") && !harness.state().host.session.borrow().view().main.kept, "never drawn");
+    choose_chart(&mut harness);
+    let text = text_of(&harness, "/p/meter.lcf");
+    assert!(
+        text.contains(
+            "    indicator y: chart
+"
+        ),
+        "{text}"
+    );
+    let mut harness = panel_of("meter", METER);
+    assert!(drawn(&harness, "meter"));
+    harness.state().host.session.borrow_mut().execute("file.write", &json!({ "path": "meter.lcf", "text": broken })).unwrap();
+    harness.state().host.session.borrow_mut().files_changed();
+    steps(&mut harness, 6);
+    assert!(harness.state().host.session.borrow().view().main.kept, "the drawing is kept");
+    choose_chart(&mut harness);
+    let text = text_of(&harness, "/p/meter.lcf");
+    assert!(
+        text.contains(
+            "    indicator y: chart
+"
+        ),
+        "{text}"
+    );
+}
+
+/// ide.md 3 and spec 10 (#611): on a function that never drew, the field `default` of a control that shows an input is the
+/// default of that input, `2.5` as written, and what is typed there is `signature.set_default`, never a `default:` of the
+/// element, which spec 10 refuses (`LC5012`).
+#[test]
+fn the_default_of_an_input_is_edited_on_a_function_that_never_drew() {
+    use egui_kittest::kittest::NodeT as _;
+    let mut harness = panel_of("meter", &METER.replace("y = level", "y = nowhere"));
+    let level = element_rect(&harness, "level");
+    click(&mut harness, level.center());
+    let field = harness
+        .query_all_by_role(egui::accesskit::Role::TextInput)
+        .find(|node| node.accesskit_node().value().as_deref() == Some("2.5"))
+        .expect("the field `default`, with the default of the input")
+        .rect();
+    click(&mut harness, field.center());
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    steps(&mut harness, 1);
+    harness.event(egui::Event::Text("4.5".to_owned()));
+    steps(&mut harness, 1);
+    harness.key_press(Key::Enter);
+    steps(&mut harness, 3);
+    let text = text_of(&harness, "/p/meter.lcf");
+    assert!(text.contains("fn meter(level: f64 = 4.5)"), "{text}");
+    assert!(!text.contains("default:"), "{text}");
+}
+
+/// A soak test: its input `volts` has no default and an element; it counts by `volts` until its `stop` is pressed.
+const SOAK: &str = "labcraft 1
+
+use core
+use ui
+
+fn soak(volts: f64) -> (n: f64) {
+    n = loop carry i = 0.0 {
+        m = core.add(i, volts)
+        shown = ui.set(count, m)
+        halt = ui.get(stop, after: shown)
+        next i = m
+        until halt
+    }
+}
+
+panel {
+    control volts: numeric
+    control gain: numeric(default: 1.0)
+    control stop: button
+    indicator count: numeric
+}
+";
+
+/// The status of the last run of the session, once it is no longer running; none after 3 s.
+fn ended(harness: &mut Harness<'_, State>) -> Option<String> {
+    for _ in 0..300 {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        steps(harness, 1);
+        let status = harness.state().host.session.borrow_mut().execute("run.status", &json!({})).ok()?;
+        if status["status"] != "running" {
+            return status["status"].as_str().map(str::to_owned);
+        }
+    }
+    None
+}
+
+/// The `run.start` sent last.
+fn last_start(harness: &Harness<'_, State>) -> Value {
+    let sent = harness.state().host.sent.borrow().clone();
+    sent.iter().rev().find(|(id, _)| id == "run.start").map(|(_, params)| params.clone()).expect("run.start")
+}
+
+/// Scenario 1 of 0.6.0 and ide.md 9: the operator window opens with the project that names it; `Run` waits for the input with
+/// no default; its control gives the argument, and the run goes in real time; Stop ends it `ok`; `Run` again runs with the
+/// same settings; `Abort` ends a run `aborted`. Closing the window asks the session, and closes no tab.
+#[test]
+#[expect(clippy::disallowed_methods, reason = "a native test, never built for WASM, where the clock traps")]
+fn the_operator_window_runs_the_test_from_its_panel() {
+    let fake = fake_on(
+        &[("/p/soak.lcf", SOAK), ("/p/.labcraft/config.toml", "[panel]\noperator_window = \"soak\"\n")],
+        Arc::new(Real(std::time::Instant::now())),
+    );
+    // The setting is read when the session opens its folder: opened again, as the window does when it starts.
+    fake.session.borrow_mut().execute("view.open", &json!({ "folder": "." })).unwrap();
+    // On the simulated clock of the toolbar: the operator window runs in real time whatever it says (#578).
+    let mut harness = harness_with(fake, simulated(Prefs::default()));
+    steps(&mut harness, 6);
+    assert!(harness.query_by_label_contains("soak: operator").is_some(), "the window opens with the project");
+    assert!(harness.query_by_label_contains("Run: set `volts` first").is_some(), "Run waits for `volts`");
+    shot(&mut harness, "operator-waiting");
+    let tabs = harness.state().host.session.borrow().view().opened.clone();
+    // The operator sets `volts`, then runs.
+    harness.get_by_label("volts").focus();
+    steps(&mut harness, 2);
+    harness.get_by_label("volts").type_text("2");
+    steps(&mut harness, 2);
+    harness.key_press(Key::Enter);
+    steps(&mut harness, 2);
+    assert!(harness.query_by_label_contains("Run: set `volts` first").is_none(), "set, `volts` no longer greys Run");
+    harness.state().host.sent.borrow_mut().clear();
+    harness.get_by_label("Run soak").click();
+    steps(&mut harness, 2);
+    let start = last_start(&harness);
+    assert_eq!((&start["function"], &start["panel"]["volts"], &start["mode"]), (&json!("soak"), &json!(2), &json!("real_time")), "{start}");
+    // The values of the run show while it goes; Stop ends it, `ok`.
+    let mut counted = None;
+    for _ in 0..300 {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        steps(&mut harness, 1);
+        counted = spoken(&harness, "count").filter(|count| count != "0");
+        if counted.is_some() {
+            break;
+        }
+    }
+    assert!(counted.is_some(), "the values of the run are shown");
+    // Set while the run goes: `run.set_element` (scenario 1, point 3).
+    harness.get_by_label("gain").focus();
+    steps(&mut harness, 2);
+    harness.key_press(Key::End);
+    for _ in 0..6 {
+        harness.key_press(Key::Backspace);
+    }
+    harness.get_by_label("gain").type_text("5");
+    harness.key_press(Key::Enter);
+    for _ in 0..30 {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        steps(&mut harness, 1);
+    }
+    harness.get_by_label("stop").click();
+    steps(&mut harness, 2);
+    assert_eq!(ended(&mut harness).as_deref(), Some("ok"), "Stop ends the run cleanly");
+    steps(&mut harness, 30);
+    // A check drops the values of the run: each control keeps its last value (decision 80).
+    let checks = harness.state().host.session.borrow().view().checks;
+    harness
+        .state()
+        .host
+        .session
+        .borrow_mut()
+        .execute(
+            "file.write",
+            &json!({ "path": "other.lcf", "text": "labcraft 1
+" }),
+        )
+        .unwrap();
+    // Asked again while it is open: the folder is checked again, and the window comes to the front.
+    let raised = harness.state().host.session.borrow().view().operator.as_ref().map(|operator| operator.raised);
+    harness.state().host.session.borrow_mut().execute("view.operator_window", &json!({ "function": "soak" })).unwrap();
+    let view = harness.state().host.session.borrow().view().clone();
+    assert!(view.checks > checks, "checked again");
+    assert_eq!(view.operator.as_ref().map(|operator| operator.raised), raised.map(|raised| raised + 1));
+    steps(&mut harness, 6);
+    // Run again: the same settings, without a question.
+    harness.get_by_label("Run soak").click();
+    steps(&mut harness, 2);
+    let start = last_start(&harness);
+    assert_eq!(start["panel"]["volts"].as_f64(), Some(2.0), "the value the run kept, as it writes it");
+    assert_eq!(start["panel"]["gain"].as_f64(), Some(5.0), "the last value of the run: {start}");
+    for _ in 0..30 {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        steps(&mut harness, 1);
+    }
+    harness.get_by_label("Abort the run of soak").click();
+    steps(&mut harness, 2);
+    assert_eq!(ended(&mut harness).as_deref(), Some("aborted"), "Abort is `run.abort`");
+    steps(&mut harness, 30);
+    shot(&mut harness, "operator");
+    // Closed by the session: the window goes, and no tab closes.
+    harness.state().host.session.borrow_mut().execute("view.close_operator_window", &json!({})).unwrap();
+    steps(&mut harness, 6);
+    assert!(harness.query_by_label_contains("soak: operator").is_none());
+    assert_eq!(harness.state().host.session.borrow().view().opened, tabs);
+}
+
+/// A function with a `text_box` input and a `numeric` one, both with a default: the operator window of #613.
+const TYPED: &str = "labcraft 1
+
+use core
+
+fn typed(who: string = \"ASRL3::INSTR\", times: f64 = 1.0) -> (twice: f64) {
+    twice = core.add(times, times)
+}
+
+panel {
+    control who: text_box
+    control times: numeric
+    indicator twice: numeric
+}
+";
+
+/// The operator window of `typed`, open; what `Run` gave `run.start` is read with `last_start`.
+#[expect(clippy::disallowed_methods, reason = "a native test, never built for WASM, where the clock traps")]
+fn typed_window() -> Harness<'static, State> {
+    let fake = fake_on(
+        &[("/p/typed.lcf", TYPED), ("/p/.labcraft/config.toml", "[panel]\noperator_window = \"typed\"\n")],
+        Arc::new(Real(std::time::Instant::now())),
+    );
+    fake.session.borrow_mut().execute("view.open", &json!({ "folder": "." })).unwrap();
+    let mut harness = harness_with(fake, simulated(Prefs::default()));
+    steps(&mut harness, 6);
+    assert!(harness.query_by_label_contains("typed: operator").is_some(), "the window opens with the project");
+    harness
+}
+
+/// #613, ide.md 9: what the operator typed before `Run` is what the run gets, whatever ended the typing: a click on `Run` with
+/// the focus still in the field (the release, not the press, takes the focus: the click is the release), Enter, or Tab; and the field
+/// shows it afterwards. Expected values: the text typed, 2 (not the defaults "ASRL3::INSTR" and 1.0).
+#[test]
+fn what_is_typed_before_run_is_what_the_run_gets() {
+    for ending in ["click", "enter", "tab"] {
+        for (field, typed, wanted) in [("who", "ASRL21::INSTR", json!("ASRL21::INSTR")), ("times", "2", json!(2))] {
+            let mut harness = typed_window();
+            harness.get_by_label(field).focus();
+            steps(&mut harness, 2);
+            // The field's text is replaced: select it all first for the numeric, which shows "1".
+            harness.key_press_modifiers(Modifiers::COMMAND, Key::A);
+            harness.key_press(Key::Backspace);
+            harness.get_by_label(field).type_text(typed);
+            steps(&mut harness, 2);
+            match ending {
+                "enter" => {
+                    harness.key_press(Key::Enter);
+                    steps(&mut harness, 2);
+                }
+                "tab" => {
+                    harness.key_press(Key::Tab);
+                    steps(&mut harness, 2);
+                }
+                _ => {}
+            }
+            harness.state().host.sent.borrow_mut().clear();
+            harness.get_by_label("Run typed").click();
+            steps(&mut harness, 3);
+            let start = last_start(&harness);
+            assert_eq!(start["panel"][field], wanted, "{field} by {ending}: {start}");
+            steps(&mut harness, 20);
+            let shown = spoken(&harness, field).unwrap_or_default();
+            // A number shows as a number: 2 as `2.0`, as the default 1.0 does.
+            let wanted = if field == "times" { "2.0" } else { typed };
+            assert_eq!(shown, wanted, "{field} by {ending} shows what was typed");
+        }
+    }
+}
+
+/// The operator window of `soak`, open: `volts` has no default, `gain` has one, `stop` ends the run.
+#[expect(clippy::disallowed_methods, reason = "a native test, never built for WASM, where the clock traps")]
+fn soak_window() -> Harness<'static, State> {
+    let fake = fake_on(
+        &[
+            ("/p/soak.lcf", SOAK),
+            (
+                "/p/.labcraft/config.toml",
+                "[panel]
+operator_window = \"soak\"
+",
+            ),
+        ],
+        Arc::new(Real(std::time::Instant::now())),
+    );
+    fake.session.borrow_mut().execute("view.open", &json!({ "folder": "." })).unwrap();
+    let mut harness = harness_with(fake, simulated(Prefs::default()));
+    steps(&mut harness, 6);
+    assert!(harness.query_by_label_contains("soak: operator").is_some(), "the window opens with the project");
+    harness
+}
+
+/// Types `text` into the control `label`, from the start of its field, with no Enter.
+fn type_into(harness: &mut Harness<'_, State>, label: &'static str, text: &str) {
+    harness.get_by_label(label).focus();
+    steps(harness, 2);
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    harness.key_press(Key::Backspace);
+    harness.get_by_label(label).type_text(text);
+    steps(harness, 2);
+}
+
+/// #613, ide.md 9 and decision 25 of 0.6.0: an input with no default, typed and not entered, enables `Run` at once: one click
+/// runs, with what was typed (2).
+#[test]
+fn one_click_on_run_takes_what_is_typed_in_an_input_with_no_default() {
+    let mut harness = soak_window();
+    assert!(harness.query_by_label_contains("Run: set `volts` first").is_some(), "Run waits for `volts`");
+    type_into(&mut harness, "volts", "2");
+    assert!(harness.query_by_label_contains("Run: set `volts` first").is_none(), "typed, `volts` no longer greys Run");
+    harness.state().host.sent.borrow_mut().clear();
+    harness.get_by_label("Run soak").click();
+    steps(&mut harness, 3);
+    let start = last_start(&harness);
+    assert_eq!(start["panel"]["volts"], json!(2), "{start}");
+}
+
+/// #613: Escape cancels what is typed, so `Run` gives the default of the input ("ASRL3::INSTR"); a `numeric` typed then
+/// emptied is no value either, and gives its default (1.0).
+#[test]
+fn run_gives_the_default_of_a_field_whose_typing_was_cancelled() {
+    let mut harness = typed_window();
+    type_into(&mut harness, "who", "ASRL21::INSTR");
+    harness.key_press(Key::Escape);
+    steps(&mut harness, 2);
+    harness.state().host.sent.borrow_mut().clear();
+    harness.get_by_label("Run typed").click();
+    steps(&mut harness, 3);
+    assert_eq!(last_start(&harness)["panel"]["who"], json!("ASRL3::INSTR"));
+    let mut harness = typed_window();
+    type_into(&mut harness, "times", "2");
+    harness.key_press(Key::Backspace);
+    steps(&mut harness, 2);
+    harness.state().host.sent.borrow_mut().clear();
+    harness.get_by_label("Run typed").click();
+    steps(&mut harness, 3);
+    assert_eq!(last_start(&harness)["panel"]["times"].as_f64(), Some(1.0));
+}
+
+/// The `run.set_element` sent so far, by element, in order.
+fn set_elements(harness: &Harness<'_, State>) -> Vec<String> {
+    let sent = harness.state().host.sent.borrow().clone();
+    sent.iter().filter(|(id, _)| id == "run.set_element").filter_map(|(_, params)| params["element"].as_str().map(str::to_owned)).collect()
+}
+
+/// #613, ide.md 3 and 9: while a run goes, a value typed goes to the run (`run.set_element`) when its field enters it, not to the
+/// values of the window; and a click on the `stop` of the panel, with a value typed in `gain` and not entered, sends the value
+/// first, so that a program that ends on Stop reads it.
+#[test]
+fn a_value_typed_during_a_run_goes_to_the_run_before_a_click_elsewhere() {
+    let mut harness = soak_window();
+    type_into(&mut harness, "volts", "2");
+    harness.key_press(Key::Enter);
+    steps(&mut harness, 2);
+    harness.get_by_label("Run soak").click();
+    steps(&mut harness, 3);
+    for _ in 0..30 {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        steps(&mut harness, 1);
+    }
+    harness.state().host.sent.borrow_mut().clear();
+    type_into(&mut harness, "gain", "5");
+    // `Run` is greyed while the run goes: a greyed button only senses hover, so its click never reaches `operator_run` and this
+    // does not prove the refused-`Run` ordering (that path is the F5 key, only in a native viewport, which the harness cannot
+    // drive). What it proves: the field enters what is typed as its focus leaves it, and it goes to the run,
+    // `run.set_element`, with no second run.
+    harness.get_by_label("Run soak").click();
+    steps(&mut harness, 3);
+    assert!(harness.state().host.sent.borrow().iter().all(|(id, _)| id != "run.start"), "no second run");
+    assert_eq!(set_elements(&harness), ["gain"], "entered, it goes to the run");
+    // A value typed again, then the click on `stop`: the value goes first.
+    harness.state().host.sent.borrow_mut().clear();
+    type_into(&mut harness, "gain", "7");
+    harness.get_by_label("stop").click();
+    steps(&mut harness, 3);
+    assert_eq!(set_elements(&harness), ["gain", "stop"], "the value typed goes before the click on stop");
+    assert_eq!(ended(&mut harness).as_deref(), Some("ok"), "Stop ends the run cleanly");
+}
+
+/// A function of a library of the project, with an icon, for the ghost of a drag from the palette.
+const CELL: &str = "labcraft 1\n\nuse core\n\n/// Scales a reading.\nfn cell(x: f64, gain: f64 = 1) -> (y: f64) {\n    y = core.mul(x, gain)\n}\n\nterminals {\n    top 3\n    left 3\n}\n\nicon 32 {\n    path \"M6 26l20 -20\" width 2\n    path \"M6 6l20 20\" width 2\n}\n";
+
+/// The row of `call` in `Palette`, searched for there.
+fn palette_row(harness: &mut Harness<'_, State>, call: &str) -> egui::Pos2 {
+    palette_search(harness, call);
+    harness.get_by_label(call).rect().center()
+}
+
+/// `text` typed in the search field of `Palette`, over what an earlier search typed.
+fn palette_search(harness: &mut Harness<'_, State>, text: &str) {
+    use egui_kittest::kittest::NodeT as _;
+    let field = |harness: &Harness<'_, State>| {
+        harness
+            .query_all_by_role(egui::accesskit::Role::TextInput)
+            .find(|node| {
+                // Its placeholder while empty, what was searched before otherwise.
+                let found = node.accesskit_node();
+                found.placeholder() == Some("Search a function")
+                    || matches!(found.value().as_deref(), Some("core.add" | "lab.cell" | "lab.wide" | "core"))
+            })
+            .map(|node| node.rect().center())
+            .unwrap_or_else(|| panic!("no search in `Palette`"))
+    };
+    // `Palette` shares its dock with other panels: its tab shows it.
+    let shown = harness.query_all_by_role(egui::accesskit::Role::TextInput).any(|node| {
+        let found = node.accesskit_node();
+        found.placeholder() == Some("Search a function") || matches!(found.value().as_deref(), Some("core.add" | "lab.cell" | "lab.wide" | "core"))
+    });
+    if !shown {
+        let tab = harness.query_all_by_label("Palette").last().map(|node| node.rect().center()).unwrap_or_else(|| panic!("no `Palette`"));
+        click_at(harness, tab, egui::Modifiers::NONE);
+    }
+    // What an earlier search typed goes: the field selected all, then typed over.
+    let at = field(harness);
+    click_at(harness, at, egui::Modifiers::NONE);
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, Key::A);
+    steps(harness, 1);
+    harness.input_mut().events.push(egui::Event::Text(text.to_owned()));
+    steps(harness, 3);
+}
+
+/// The pointer pressed on `from` and moved to `to`, the button still down: a drag from the palette under way.
+fn drag_to(harness: &mut Harness<'_, State>, from: egui::Pos2, to: egui::Pos2) {
+    let button = egui::Event::PointerButton { pos: from, button: egui::PointerButton::Primary, pressed: true, modifiers: egui::Modifiers::NONE };
+    for events in [
+        vec![egui::Event::PointerMoved(from), button],
+        vec![egui::Event::PointerMoved(from + egui::vec2(8.0, 0.0))],
+        vec![egui::Event::PointerMoved(from + (to - from) / 2.0)],
+        vec![egui::Event::PointerMoved(to)],
+    ] {
+        harness.input_mut().events.extend(events);
+        steps(harness, 1);
+    }
+    steps(harness, 3);
+}
+
+fn release_at(harness: &mut Harness<'_, State>, at: egui::Pos2) {
+    let button = egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::NONE };
+    harness.input_mut().events.extend([egui::Event::PointerMoved(at), button]);
+    steps(harness, 4);
+}
+
+/// A drag from `Palette` asks the session for the block of the function once (`functions.block`), in the file shown, and
+/// the ghost is that block; dropped on a wire that takes it, the node goes into the wire where the ghost showed it
+/// (`node.add` with `into` and `at`, notation 2.5): the node drawn after the drop has the box of the ghost. With
+/// `LABCRAFT_IDE_SHOT`, the ghost of a primitive and of a function with an icon, alone and over a wire, and in standard view.
+#[test]
+fn a_drag_from_the_palette_asks_for_the_block_once_and_drops_into_a_wire() {
+    let mut harness = harness(fake_with(&[("/p/lab/cell.lcf", CELL)]));
+    let (on_a, _) = canvas_element(&harness, "a, core.mul");
+    let (on_y, _) = canvas_element(&harness, "y, core.add");
+    let added = |harness: &Harness<'_, State>| harness.state().host.sent.borrow().iter().filter(|(id, _)| id == "node.add").count();
+    // Alone, below the nodes.
+    let below = egui::pos2((on_a.x + on_y.x) / 2.0, on_a.y.max(on_y.y) + 120.0);
+    for (call, name) in [("core.add", "ghost-core-add"), ("lab.cell", "ghost-lab-cell")] {
+        let row = palette_row(&mut harness, call);
+        drag_to(&mut harness, row, below);
+        shot(&mut harness, name);
+        let asked: Vec<Value> = harness
+            .state()
+            .host
+            .sent
+            .borrow()
+            .iter()
+            .filter(|(id, params)| id == "functions.block" && params["name"] == json!(call))
+            .map(|(_, params)| params.clone())
+            .collect();
+        assert_eq!(asked, [json!({ "name": call, "file": "main.lcf" })], "`{call}` asked once for the drag, in the file shown");
+        // The reply reads as the block the canvas draws: nothing swallows an error here.
+        let reply = harness.state().host.session.borrow_mut().execute("functions.block", &asked[0]).unwrap();
+        let block: labcraft_diagram::CallBlock = serde_json::from_value(reply["block"].clone()).unwrap();
+        assert_eq!(block.drawing.placed.len(), 1);
+        // Released over the palette: nothing is added.
+        let before = added(&harness);
+        release_at(&mut harness, row);
+        assert_eq!(added(&harness), before, "released over the palette, `{call}` adds nothing");
+    }
+    // Over the wire from `a` to `y`: a point on its way, between the two nodes, at the height of `a`.
+    let row = palette_row(&mut harness, "core.add");
+    let on_wire = egui::pos2((on_a.x + on_y.x) / 2.0, on_a.y);
+    drag_to(&mut harness, row, on_wire);
+    shot(&mut harness, "ghost-over-wire");
+    release_at(&mut harness, on_wire);
+    let sent = harness.state().host.sent.borrow().clone();
+    let params = sent.iter().rev().find(|(id, _)| id == "node.add").map(|(_, params)| params.clone()).unwrap();
+    assert!(params["into"].as_str().is_some_and(|into| into.starts_with("a ->")), "{params}");
+    let at = params["at"].as_array().map(|at| at.iter().filter_map(Value::as_i64).collect::<Vec<_>>()).unwrap();
+    assert_eq!(at.len(), 2, "{params}");
+    // The node drawn after the drop has the box of the ghost: its corner at `at` from the origin of the body of the
+    // function, the size of the block of `functions.block`.
+    let block = harness.state().host.session.borrow_mut().execute("functions.block", &json!({ "name": "core.add", "file": "main.lcf" })).unwrap();
+    let block: labcraft_diagram::CallBlock = serde_json::from_value(block["block"].clone()).unwrap();
+    let ghost = &block.drawing.placed[0];
+    let drawing = harness.state().host.session.borrow().view().main.drawing.clone().unwrap();
+    let origin = drawing.bodies[0].origin;
+    let added =
+        drawing.placed.iter().find(|placed| placed.at == Some((at[0] * 100, at[1] * 100))).unwrap_or_else(|| {
+            panic!("no node fixed at {at:?}: {:?}", drawing.placed.iter().map(|placed| (&placed.key, placed.at)).collect::<Vec<_>>())
+        });
+    assert_eq!((added.x - origin.0, added.y - origin.1), (at[0] * 100, at[1] * 100), "the node has the corner of its ghost");
+    assert_eq!((added.width, added.height), (ghost.width, ghost.height), "the node has the size of its ghost");
+    // In standard view everywhere, the ghost has the form of a standard node.
+    harness.state().host.session.borrow_mut().execute("view.set_standard_view", &json!({ "on": true })).unwrap();
+    steps(&mut harness, 4);
+    let row = palette_row(&mut harness, "lab.cell");
+    drag_to(&mut harness, row, below);
+    shot(&mut harness, "ghost-standard-view");
+    release_at(&mut harness, row);
+}
+
+/// A function whose wire `a -> b` lies in the body of a `for`.
+const LOOPED: &str = "labcraft 1\n\nuse core\n\nfn looped(xs: [f64]) -> (ys: [f64]) {\n    ys = for x in xs {\n        a = core.mul(x, 2.0)\n        b = core.abs(a)\n        collect b\n    }\n}\n";
+
+/// Dropped on a wire in the body of a `for`, a function goes into it, fixed where its ghost was: `at` in the units of
+/// the frame of that wire, which the drop is in, and no `inside` with `into` (commands.md 9.2).
+#[test]
+fn a_function_dropped_on_a_wire_inside_a_for_goes_into_it_where_its_ghost_was() {
+    let mut harness = harness(fake_with(&[("/p/looped.lcf", LOOPED)]));
+    run_in_palette(&mut harness, "view.show_function {\"function\": \"looped\"}");
+    let (on_a, _) = canvas_element(&harness, "a, core.mul");
+    let (on_b, _) = canvas_element(&harness, "b, core.abs");
+    let row = palette_row(&mut harness, "core.add");
+    let on_wire = egui::pos2((on_a.x + on_b.x) / 2.0, on_a.y);
+    drag_to(&mut harness, row, on_wire);
+    release_at(&mut harness, on_wire);
+    let sent = harness.state().host.sent.borrow().clone();
+    let params = sent.iter().rev().find(|(id, _)| id == "node.add").map(|(_, params)| params.clone()).unwrap();
+    assert!(params["into"].as_str().is_some_and(|into| into.starts_with("a ->")), "{params}");
+    assert!(params.get("inside").is_none() && params.get("arm").is_none(), "{params}");
+    let text = text_of(&harness, "/p/looped.lcf");
+    assert!(text.contains("core.add(a"), "inserted: {text}");
+    let at = params["at"].as_array().map(|at| at.iter().filter_map(Value::as_i64).collect::<Vec<_>>()).unwrap();
+    // Fixed where its ghost was: at `at` from the origin of the body of the `for`, its frame, once drawn again.
+    harness.state().host.session.borrow_mut().execute("view.show_function", &json!({ "function": "looped" })).unwrap();
+    steps(&mut harness, 4);
+    let drawing = harness.state().host.session.borrow().view().main.drawing.clone().unwrap();
+    let added = drawing.placed.iter().find(|placed| placed.at == Some((at[0] * 100, at[1] * 100))).unwrap_or_else(|| {
+        panic!("{at:?} {:?}", drawing.placed.iter().map(|placed| (&placed.key, placed.at, placed.x, placed.y, placed.body)).collect::<Vec<_>>())
+    });
+    let origin = drawing.bodies[added.body].origin;
+    assert!(drawing.bodies[added.body].owner.is_some(), "in the body of the `for`");
+    assert_eq!((added.x - origin.0, added.y - origin.1), (at[0] * 100, at[1] * 100), "the node has the corner of its ghost");
+}
+
+/// Dropped on the wire of the notifier of an arm, a function is not inserted, and the status bar says why (#683): the
+/// canvas asks `node.add` with `into` that wire, `setpoint -> kept.source.setpoint` (commands.md 9.2), and the command
+/// refuses it, as it refuses any wire that no node goes into, so nothing is written. The text of the notice is the
+/// refusal of the command: the source of an arm is written in the arm. With `LABCRAFT_IDE_SHOT`, the ghost over that wire
+/// and the notice after the drop.
+#[test]
+fn a_function_dropped_on_the_source_of_an_arm_is_not_inserted_and_the_notice_says_why() {
+    let mut harness = harness(fake_with(&[("/p/waiting.lcf", WAITING)]));
+    run_in_palette(&mut harness, "view.show_function {\"function\": \"waiting\"}");
+    let drawing = harness.state().host.session.borrow().view().main.drawing.clone().unwrap();
+    let wire = drawing
+        .groups
+        .iter()
+        .filter_map(|group| group.wire.as_ref())
+        .find(|wire| wire.value == "setpoint")
+        .unwrap_or_else(|| panic!("no wire of `setpoint`"));
+    assert_eq!(wire.arm_sources, [Some("setpoint -> kept.source.setpoint".to_owned())], "its one reader is the source of its arm");
+    // Half way along the first segment of the wire, in the units of the canvas, then on the screen.
+    let path = &wire.readers[0].1;
+    let unit = egui::vec2((path[0].0 + path[1].0) as f32, (path[0].1 + path[1].1) as f32) / 200.0;
+    // Where the canvas is now: the notice of a refusal moves it down.
+    let on_wire = |harness: &Harness<'_, State>| {
+        let canvas = harness.get_by_label("Diagram of waiting").rect();
+        let (zoom, origin) = harness.state().ide.viewport("waiting").unwrap();
+        canvas.min + (unit - origin) * zoom
+    };
+    let at = on_wire(&harness);
+    let row = palette_row(&mut harness, "core.add");
+    drag_to(&mut harness, row, at);
+    shot(&mut harness, "drop_on_the_source_of_an_arm");
+    release_at(&mut harness, at);
+    steps(&mut harness, 3);
+    let sent = harness.state().host.sent.borrow().clone();
+    let params = sent.iter().rev().find(|(id, _)| id == "node.add").map(|(_, params)| params.clone()).unwrap();
+    assert_eq!(params["into"], json!("setpoint -> kept.source.setpoint"), "{params}");
+    assert_eq!(text_of(&harness, "/p/waiting.lcf"), WAITING, "nothing is written");
+    assert!(
+        harness.query_by_label_contains("`setpoint -> kept.source.setpoint` is the source of an arm, written in the arm").is_some(),
+        "the notice says why"
+    );
+    shot(&mut harness, "drop_on_the_source_of_an_arm_refused");
+    // A notifier asks for its type at a drop (notation 2.6), but not over the source: the command is asked at once, and
+    // refuses it whatever the type, so no type is asked for nothing.
+    let row = palette_row(&mut harness, "notifier.new");
+    let at = on_wire(&harness);
+    drag_to(&mut harness, row, at);
+    release_at(&mut harness, at);
+    steps(&mut harness, 3);
+    let sent = harness.state().host.sent.borrow().clone();
+    let params = sent.iter().rev().find(|(id, _)| id == "node.add").map(|(_, params)| params.clone()).unwrap();
+    assert_eq!((&params["call"], &params["into"]), (&json!("notifier.new"), &json!("setpoint -> kept.source.setpoint")), "{params}");
+    assert_eq!(text_of(&harness, "/p/waiting.lcf"), WAITING, "nothing is written");
+}
+
+/// The centre of the element of the canvas, in the tree of AccessKit, named so: a node or a terminal.
+fn terminal_at(harness: &Harness<'_, State>, name: &str) -> egui::Pos2 {
+    canvas_element(harness, name).0
+}
+
+/// Moves the pointer to `at`, with `held` down, and lets the frames pass.
+fn hover(harness: &mut Harness<'_, State>, at: egui::Pos2, held: Modifiers) {
+    harness.input_mut().events.push(egui::Event::ModifiersChanged(held));
+    harness.input_mut().events.push(egui::Event::PointerMoved(at));
+    steps(harness, 3);
+}
+
+/// The status bar names the gestures on what the pointer is over (#357; notation 2.6, ide.md 2): over the wire from `a`
+/// to `y`, those of a wire, and with Alt held only Alt's; over the wired input `a` of `y`, those of a terminal that holds a
+/// wire. The texts are those of the table of gestures, the keys as the platform says them. The setting
+/// `view.gesture_hints` off leaves them out at the same points.
+#[test]
+fn the_status_bar_names_the_gestures_on_what_the_pointer_is_over() {
+    let (alt, ctrl) = if cfg!(target_os = "macos") { ("Option", "Cmd") } else { ("Alt", "Ctrl") };
+    let mut harness = harness(fake());
+    steps(&mut harness, 4);
+    // The wire runs straight from the output of `a` to the input `a` of `y`: its middle is clear of every node.
+    let (from, to) = (terminal_at(&harness, "output result of a, f64"), terminal_at(&harness, "input a of y, wired from a"));
+    let on_wire = egui::pos2((from.x + to.x) / 2.0, from.y);
+    let wire = format!("drag: move a segment · {alt}+drag: branch · click: select · Shift+click: add · {ctrl}+click: add");
+    hover(&mut harness, on_wire, Modifiers::NONE);
+    assert!(harness.query_by_label(&wire).is_some(), "no `{wire}`");
+    shot(&mut harness, "status-hint-wire");
+    hover(&mut harness, on_wire, Modifiers::ALT);
+    assert!(harness.query_by_label(&format!("{alt}+drag: branch")).is_some());
+    assert!(harness.query_by_label_contains("click: select").is_none());
+    shot(&mut harness, "status-hint-wire-alt");
+    let terminal = format!("drag: wire · {ctrl}+drag: move the end of its wire · click: select");
+    hover(&mut harness, to, Modifiers::NONE);
+    assert!(harness.query_by_label(&terminal).is_some(), "no `{terminal}`");
+    shot(&mut harness, "status-hint-terminal");
+    // The setting off: the same point says nothing.
+    let mut off = harness_with(fake(), prefs_with("view.gesture_hints", json!(false)));
+    steps(&mut off, 4);
+    hover(&mut off, on_wire, Modifiers::NONE);
+    assert!(off.query_by_label_contains("drag: ").is_none());
+}
+
+/// A function of a library of the project whose block is 48 × 48 on the canvas: `top 5`, `left 5` (spec 11.2).
+const WIDE: &str = "labcraft 1\n\nfn wide(x: f64) -> (y: f64) {\n    y = x\n}\n\nterminals {\n    top 5\n    left 5\n}\n";
+/// The width of the cell of `lab.wide`, and its height but for its name: 48 × 1.25, and 6 around.
+const WIDE_CELL: f32 = 48.0 * 1.25 + 2.0 * 6.0;
+/// The height of a cell whose block has not come: the block of a primitive, 32 × 1.25 (spec 11.2 for its `left 3`), 6
+/// around, 16 for the name.
+const WAITING_CELL: f32 = 32.0 * 1.25 + 2.0 * 6.0 + 16.0;
+
+/// The cell of `call` in the grid of `Palette`: a button named after it (ide.md 4); none in the list, whose rows are labels.
+fn palette_cell(harness: &Harness<'_, State>, call: &str) -> Option<egui::Rect> {
+    harness
+        .query_all(By::new().role(egui::accesskit::Role::Button).predicate(|node| node.label().as_deref() == Some(call)))
+        .next()
+        .map(|node| node.rect())
+}
+
+/// The batches of blocks that the grid asked for (`functions.block` with `names`), each its names and its file.
+fn grid_asked(harness: &Harness<'_, State>) -> Vec<(Vec<String>, String)> {
+    let sent = harness.state().host.sent.borrow();
+    sent.iter()
+        .filter(|(id, params)| id == "functions.block" && params.get("names").is_some())
+        .map(|(_, params)| {
+            let names = params["names"].as_array().map(|names| names.iter().filter_map(Value::as_str).map(str::to_owned).collect()).unwrap();
+            (names, params["file"].as_str().unwrap_or_default().to_owned())
+        })
+        .collect()
+}
+
+/// ide.md 4 (#541): `Palette` shows the functions as a grid of their blocks by default, each drawn as its call draws it,
+/// 1.25 times its size on the canvas, its name under it; its blocks are asked in one batch for the cells shown, in the
+/// file shown; under the title of its library a cell names the function without it (decision of the owner,
+/// 2026-12-06). The search filters the grid as it filters the list. The menu … after the search field chooses the list,
+/// which asks for no block, and the choice is kept after a restart. Worked out by hand: `core.add` is 16 × 32 on the
+/// canvas (spec 11.2 and notation 3.2 for its `top 1`, `left 3`, as `functions.block` tests it in `engine`), so its block
+/// is 20 × 40 in the grid; `lab.wide` (`top 5`, `left 5`) is 48 × 48 on the canvas, (5 + 1) × 8 each way, 60 × 60 in the
+/// grid, and its cell that and the room of the grid around it (6) and for the name under it (16).
+#[test]
+fn the_palette_shows_a_grid_of_blocks_by_default_and_the_list_from_its_menu() {
+    for theme in ["light", "dark"] {
+        let mut harness =
+            harness_with(fake_with(&[("/p/lab/cell.lcf", CELL), ("/p/lab/wide.lcf", WIDE)]), prefs_with("appearance.theme", json!(theme)));
+        let tab = harness.query_all_by_label("Palette").last().map(|node| node.rect().center()).unwrap();
+        click_at(&mut harness, tab, Modifiers::NONE);
+        steps(&mut harness, 4);
+        // The functions of the project, the group open by default, each a cell, their blocks asked in `main.lcf`.
+        for call in ["main", "helper"] {
+            assert!(palette_cell(&harness, call).is_some(), "the cell of `{call}`");
+        }
+        let asked = grid_asked(&harness);
+        assert!(asked.iter().any(|(names, file)| names.iter().any(|name| name == "helper") && file == "main.lcf"), "{asked:?}");
+        // Under the title of its library, a cell names the function without it; in a search, by its call.
+        harness.get_by_label("lab").click();
+        steps(&mut harness, 4);
+        assert!(palette_cell(&harness, "cell").is_some() && palette_cell(&harness, "lab.cell").is_none(), "`cell` under `lab`");
+        shot(&mut harness, &format!("palette-grid-{theme}"));
+        // The search filters the grid: `lab.wide` there, the functions of the project gone.
+        palette_row(&mut harness, "lab.wide");
+        steps(&mut harness, 3);
+        let wide = palette_cell(&harness, "lab.wide").expect("the cell of `lab.wide`");
+        assert!(palette_cell(&harness, "helper").is_none(), "the search filters the grid");
+        assert_eq!(wide.size(), egui::vec2(WIDE_CELL, WIDE_CELL + 16.0), "the block of `lab.wide` 1.25 times its size, its name under it");
+        palette_search(&mut harness, "core");
+        steps(&mut harness, 4);
+        shot(&mut harness, &format!("palette-grid-core-{theme}"));
+    }
+    let mut harness = harness(fake());
+    let tab = harness.query_all_by_label("Palette").last().map(|node| node.rect().center()).unwrap();
+    click_at(&mut harness, tab, Modifiers::NONE);
+    steps(&mut harness, 2);
+    assert!(!harness.state().ide.prefs().palette_list, "the grid by default");
+    let _ = harness.state_mut().ide.take_prefs_changed();
+    harness.get_by_label("…").click();
+    steps(&mut harness, 2);
+    harness.get_by_label("List").click();
+    steps(&mut harness, 3);
+    assert!(harness.state().ide.prefs().palette_list, "the list chosen");
+    assert!(harness.state_mut().ide.take_prefs_changed(), "kept for the user");
+    palette_row(&mut harness, "core.add");
+    assert!(palette_cell(&harness, "core.add").is_none(), "a row of the list, no cell");
+    shot(&mut harness, "palette-list");
+    // After a restart, with the preferences the app stored: the list, and no block asked.
+    let stored = serde_json::to_value(harness.state().ide.prefs()).unwrap();
+    let prefs: Prefs = serde_json::from_value(stored).unwrap();
+    let mut harness = harness_with(fake(), prefs);
+    let tab = harness.query_all_by_label("Palette").last().map(|node| node.rect().center()).unwrap();
+    click_at(&mut harness, tab, Modifiers::NONE);
+    steps(&mut harness, 4);
+    palette_row(&mut harness, "core.add");
+    assert!(palette_cell(&harness, "core.add").is_none() && palette_cell(&harness, "helper").is_none(), "still the list");
+    assert!(grid_asked(&harness).is_empty(), "the list asks for no block");
+}
+
+/// ide.md 4 (#541): a function dragged from a cell of the grid onto the empty canvas is a node added where it falls
+/// (`node.add`), as from the list.
+#[test]
+fn a_function_dragged_from_the_grid_is_added_where_it_falls() {
+    let mut harness = harness(fake());
+    let (from, _) = canvas_element(&harness, "output result of a, f64");
+    let start = palette_row(&mut harness, "core.abs");
+    let cell = palette_cell(&harness, "core.abs").expect("the cell of `core.abs` in the grid");
+    assert!(cell.contains(start));
+    drag_from(&mut harness, cell.center(), from + egui::vec2(40.0, 200.0));
+    let text = text_of(&harness, "/p/main.lcf");
+    assert!(text.contains("    abs = core.abs()\n") && text.contains("\nlayout {\n    node abs at ("), "{text}");
+}
+
+/// A batch of the grid not answered yet leaves the frames going and the cell a box of the size of a block of a primitive,
+/// asked once; its reply draws the block. A settings change, a new check and another file shown ask again (ide.md 4).
+/// A type has no block: its cell is never asked, and a drag cannot add an alias, so it is no button.
+#[test]
+fn the_grid_asks_again_after_a_setting_a_check_and_a_file_and_never_waits() {
+    let files = [("/p/lab/wide.lcf", WIDE), ("/p/Volts.lct", "labcraft 1\n\ntype Volts = f64[V]\n")];
+    let mut harness = harness(fake_with(&files));
+    *harness.state().host.hold.borrow_mut() = Some("functions.block");
+    palette_row(&mut harness, "lab.wide");
+    // The batch of the functions of the project, shown before the search, comes; that of `lab.wide` is held.
+    harness.state().host.release();
+    steps(&mut harness, 6);
+    let asked = |harness: &Harness<'_, State>, file: &str| {
+        grid_asked(harness).iter().filter(|(names, asked_in)| names.iter().any(|name| name == "lab.wide") && asked_in == file).count()
+    };
+    assert_eq!(asked(&harness, "main.lcf"), 1, "asked once while its reply has not come");
+    assert_eq!(palette_cell(&harness, "lab.wide").map(|cell| cell.height()), Some(WAITING_CELL), "a box until its block comes");
+    *harness.state().host.hold.borrow_mut() = None;
+    harness.state().host.release();
+    steps(&mut harness, 3);
+    assert_eq!(palette_cell(&harness, "lab.wide").map(|cell| cell.size()), Some(egui::vec2(WIDE_CELL, WIDE_CELL + 16.0)), "its block");
+    // A settings change asks again.
+    harness.state().host.send("view.set_standard_view", json!({ "on": true })).take().unwrap().unwrap();
+    steps(&mut harness, 3);
+    assert_eq!(asked(&harness, "main.lcf"), 2, "asked again after a setting");
+    // A new check asks again: an edit, which the watcher of the app reports, as the other tests do.
+    harness.state().host.send("node.add", json!({ "file": "main.lcf", "call": "core.not" })).take().unwrap().unwrap();
+    harness.state().host.session.borrow_mut().files_changed();
+    steps(&mut harness, 3);
+    assert_eq!(asked(&harness, "main.lcf"), 3, "asked again after a check");
+    // Another function shown: drawn in its file.
+    harness.state().host.send("view.show_function", json!({ "function": "helper" })).take().unwrap().unwrap();
+    steps(&mut harness, 3);
+    assert_eq!(asked(&harness, "helper.lcf"), 1, "asked again in the file shown");
+    // A type: a label, never asked.
+    palette_search(&mut harness, "Volts");
+    steps(&mut harness, 3);
+    assert!(palette_cell(&harness, "Volts").is_none(), "no button for a type");
+    assert!(harness.query_by_label("Volts").is_some(), "its cell, a label");
+    assert!(grid_asked(&harness).iter().all(|(names, _)| !names.iter().any(|name| name == "Volts")), "a type never asked");
+}
+
+/// A newer version (ide.md 2, #331): what the app found, given here as GitHub would make it found, shows a mark beside
+/// the version in the top bar and opens nothing; a click opens the dialog, whose `Skip this version` keeps the version
+/// in `updates.skipped`, so that its mark goes and that of a newer one comes; `Help > Check for Updates` asks the app
+/// and always answers in the dialog, and a release found again by hand is no longer skipped.
+#[test]
+fn a_newer_version_shows_a_mark_whose_dialog_skips_it() {
+    use labcraft_ide::updates::{Found, Release};
+    let release = |version: &str| Release {
+        version: version.to_owned(),
+        notes: "What changed.".to_owned(),
+        page: format!("https://github.com/corail-labs/labcraft/releases/tag/v{version}"),
+        installs: false,
+    };
+    // The mark, as the readers of the screen hear it: the version, then what its hover says.
+    let marked = |version: &str| format!("{}, LabCraft {version} is out", labcraft_ide::VERSION);
+    let mut harness = harness(fake());
+    harness.state_mut().ide.set_checks_updates(true);
+    steps(&mut harness, 2);
+    assert!(harness.query_by_label(labcraft_ide::VERSION).is_some(), "the version, without a mark");
+    harness.state_mut().ide.update_found(Found::Newer(release("9.1.0")), false);
+    steps(&mut harness, 2);
+    assert!(harness.query_by_label("LabCraft 9.1.0 is out").is_none(), "nothing opens by itself");
+    harness.get_by_label(&marked("9.1.0")).click();
+    steps(&mut harness, 2);
+    assert!(harness.query_by_label("LabCraft 9.1.0 is out").is_some());
+    assert!(harness.query_by_label("What changed.").is_some(), "the notes of the release");
+    shot(&mut harness, "update-dialog");
+    harness.get_by_label("Open the release page").click();
+    steps(&mut harness, 2);
+    assert_eq!(harness.state().outward, [Outward::OpenLink("https://github.com/corail-labs/labcraft/releases/tag/v9.1.0".to_owned())]);
+    harness.get_by_label("Skip this version").click();
+    steps(&mut harness, 4);
+    assert!(harness.query_by_label("LabCraft 9.1.0 is out").is_none(), "the dialog closes");
+    assert_eq!(harness.state().ide.prefs().settings.get("updates.skipped"), Some(&json!("9.1.0")));
+    assert!(harness.query_by_label(&marked("9.1.0")).is_none(), "a version skipped has no mark");
+    harness.state_mut().ide.update_found(Found::Newer(release("9.1.0")), false);
+    steps(&mut harness, 2);
+    assert!(harness.query_by_label(&marked("9.1.0")).is_none(), "nor at the next day's check");
+    harness.state_mut().ide.update_found(Found::Newer(release("9.2.0")), false);
+    steps(&mut harness, 2);
+    assert!(harness.query_by_label(&marked("9.2.0")).is_some(), "a newer one shows");
+    // `Help > Check for Updates`: the app is asked, and the dialog waits for its answer.
+    harness.state_mut().outward.clear();
+    harness.state_mut().ide.ask("ide.check_updates");
+    steps(&mut harness, 2);
+    assert_eq!(harness.state().outward, [Outward::CheckUpdates]);
+    assert!(harness.query_by_label("Checking…").is_some());
+    harness.state_mut().ide.update_found(Found::UpToDate, true);
+    steps(&mut harness, 2);
+    assert!(harness.query_by_label(&format!("LabCraft {} is up to date.", labcraft_ide::VERSION)).is_some());
+    assert!(harness.query_by_label(&marked("9.2.0")).is_none(), "up to date: no mark");
+    harness.get_by_label("Close").click();
+    steps(&mut harness, 2);
+    harness.state_mut().ide.ask("ide.check_updates");
+    steps(&mut harness, 2);
+    harness.state_mut().ide.update_found(Found::Failed("couldn't reach GitHub (dns failed)".to_owned()), true);
+    steps(&mut harness, 2);
+    assert!(harness.query_by_label("The check failed: couldn't reach GitHub (dns failed).").is_some(), "a failure asked for is said");
+    harness.get_by_label("Close").click();
+    steps(&mut harness, 2);
+    // The release skipped, found again by hand: shown, and no longer skipped.
+    harness.state_mut().ide.ask("ide.check_updates");
+    steps(&mut harness, 2);
+    harness.state_mut().ide.update_found(Found::Newer(release("9.1.0")), true);
+    steps(&mut harness, 4);
+    assert!(harness.query_by_label("LabCraft 9.1.0 is out").is_some());
+    assert_eq!(harness.state().ide.prefs().settings.get("updates.skipped"), None);
+    harness.get_by_label("Remind me later").click();
+    steps(&mut harness, 2);
+    assert!(harness.query_by_label(&marked("9.1.0")).is_none(), "put off until the next check");
+    harness.state_mut().ide.update_found(Found::Newer(release("9.1.0")), false);
+    steps(&mut harness, 2);
+    assert!(harness.query_by_label(&marked("9.1.0")).is_some(), "the next day's check shows it again");
+    shot(&mut harness, "update-mark");
+}
+
+/// `Install now` (ide.md 2; decisions of the owner, 2026-12-12): only for a release that this copy installs; it says
+/// first what closing stops, then asks the app for the download, shows its progress, and says why it stopped, with the
+/// release page; `Cancel` while it downloads asks the app to stop it.
+#[test]
+fn install_now_says_what_it_stops_then_asks_the_app_for_the_download() {
+    use labcraft_ide::updates::{Found, Release};
+    let release = |installs: bool| Release {
+        version: "9.1.0".to_owned(),
+        notes: "What changed.".to_owned(),
+        page: "https://github.com/corail-labs/labcraft/releases/tag/v9.1.0".to_owned(),
+        installs,
+    };
+    let mut harness = harness(fake());
+    harness.state_mut().ide.set_checks_updates(true);
+    harness.state_mut().ide.update_found(Found::Newer(release(false)), false);
+    steps(&mut harness, 2);
+    harness.get_by_label(&format!("{}, LabCraft 9.1.0 is out", labcraft_ide::VERSION)).click();
+    steps(&mut harness, 2);
+    assert!(harness.query_by_label("Install now").is_none(), "a copy that the MSI did not install updates by hand");
+    harness.get_by_label("Remind me later").click();
+    steps(&mut harness, 2);
+    harness.state_mut().ide.update_found(Found::Newer(release(true)), false);
+    steps(&mut harness, 2);
+    harness.get_by_label(&format!("{}, LabCraft 9.1.0 is out", labcraft_ide::VERSION)).click();
+    steps(&mut harness, 2);
+    harness.get_by_label("Install now").click();
+    steps(&mut harness, 2);
+    assert!(harness.query_by_label("Install LabCraft 9.1.0").is_some());
+    assert!(harness.state().outward.is_empty(), "nothing before the answer");
+    harness.get_by_label("Cancel").click();
+    steps(&mut harness, 2);
+    assert!(harness.query_by_label("LabCraft 9.1.0 is out").is_some(), "Cancel keeps everything");
+    harness.get_by_label("Install now").click();
+    steps(&mut harness, 2);
+    harness.get_by_label("Install and close LabCraft").click();
+    steps(&mut harness, 2);
+    assert_eq!(harness.state().outward, [Outward::InstallUpdate("9.1.0".to_owned())]);
+    harness.state_mut().ide.update_downloading(10_500_000, Some(21_000_000));
+    steps(&mut harness, 2);
+    assert!(harness.query_by_label_contains("10.5 of 21.0 MB").is_some(), "its progress");
+    shot(&mut harness, "update-installing");
+    harness.get_by_label("Cancel").click();
+    steps(&mut harness, 2);
+    assert_eq!(harness.state().outward.last(), Some(&Outward::CancelUpdate));
+    harness.get_by_label("Install now").click();
+    steps(&mut harness, 2);
+    harness.get_by_label("Install and close LabCraft").click();
+    steps(&mut harness, 2);
+    harness.state_mut().ide.update_failed("the download does not match its published SHA-256".to_owned());
+    steps(&mut harness, 2);
+    assert!(harness.query_by_label("The update stopped: the download does not match its published SHA-256.").is_some());
+    harness.state_mut().outward.clear();
+    harness.get_by_label("Open the release page").click();
+    steps(&mut harness, 2);
+    assert_eq!(harness.state().outward, [Outward::OpenLink("https://github.com/corail-labs/labcraft/releases/tag/v9.1.0".to_owned())]);
+}
+
+/// The web page always serves the latest (ide.md 2): `Check for Updates` asked all the same says why, and asks nothing.
+#[test]
+fn a_window_that_does_not_check_says_so_when_asked_to() {
+    let mut harness = harness(fake());
+    harness.state_mut().ide.ask("ide.check_updates");
+    steps(&mut harness, 2);
+    assert!(harness.state().outward.is_empty());
+    assert!(harness.query_by_label_contains("it always serves the latest").is_some());
 }

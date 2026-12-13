@@ -179,8 +179,10 @@ pub fn up_to(value: i64, step: i64) -> i64 {
 
 pub use labcraft_check::places::{Line, lines};
 
-/// A terminal off its default side (`Sized::lanes`): that side, the lane of its wire above the block, and how far beside
-/// its side the wire runs up to that lane, one wire gap more for each terminal before it on that side.
+/// A terminal off its default side (`Sized::lanes`): that side, the lane of its wire above the block (below it for the
+/// bottom side, counted up from the bottom of what the node reserves there), and how far beside its side the wire runs
+/// up to that lane, one wire gap more for each terminal before it on that side, and past the pills of wires on the right
+/// side that it passes (#680).
 pub type Lane = (BlockSide, i64, i64);
 
 /// What the drawing of one node gives: its block and the shapes around it, relative to the top-left of the block.
@@ -194,8 +196,11 @@ pub struct Sized {
     /// its origin): the placement of its body does not count it, so the structure stays where it is, and the frame of
     /// its body grows upward to hold it.
     pub over: i64,
-    /// How far the shapes reach below the block: the label of a block with a top side, drawn under it (notation 3.2).
+    /// How far the shapes reach below the block: the pills and the lanes of its bottom side, then the label of a block
+    /// with a top side, drawn under them (notation 3.2).
     pub below: i64,
+    /// How far the lanes of its bottom side reach below the block, under its pills: the label goes under them (#254).
+    pub lanes_below: i64,
     /// A terminal on its top side: its label goes below it (notation 3.2).
     pub top_side: bool,
     /// For a structure, the size its content needs, from its corner, whatever its `frame … size` entry (spec 11): the
@@ -214,19 +219,28 @@ pub struct Sized {
     /// A `match` or a `handle` in tabs: the wires in its margins that each arm draws, from the top-left of the block.
     pub arms: Vec<Vec<Shape>>,
     /// For each input with a pill outside (an inline constant, the pill of its wire), how far left of the terminal the
-    /// pill starts: further when it steps past the pill of a neighbour (notation 3.2).
-    pub reaches: Vec<Option<i64>>,
+    /// pill starts, further when it steps past the pill of a neighbour (notation 3.2), less than nothing right of a terminal
+    /// of the right side (#680), and how far below the terminal its middle is: 0 on the left and the right, above or below
+    /// the block on the top or the bottom side (#568).
+    pub reaches: Vec<Option<(i64, i64)>>,
     /// For the terminals off their default side (spec 11.2), by input and by output: that side, and the lane of its wire
     /// above the block, from the top of what the node reserves for them (`above`), 8 apart, so that no two of its wires
     /// share a segment.
     pub lanes: (Vec<Option<Lane>>, Vec<Option<Lane>>),
     /// The places of a block that the lines of its section hold (spec 11.2), for the editor.
     pub held: Vec<(BlockSide, u32)>,
-    /// How far its outline reaches outside the block on the left, the right and the top (spec 11.4).
-    pub reach: (i64, i64, i64),
+    /// How far its outline reaches outside the block on the left, the right, the top and the bottom (spec 11.4).
+    pub reach: (i64, i64, i64, i64),
 }
 
 impl Sized {
+    /// The level of the lane `lane` of a terminal on `side`, off its default side, for a node at `y`: counted down from
+    /// the top of what the node reserves above the block, or up from the bottom of its lanes below it for the bottom
+    /// side, above the label that goes under them (#254).
+    pub fn lane_level(&self, side: BlockSide, lane: i64, y: i64) -> i64 {
+        if side == BlockSide::Bottom { y + self.height + self.lanes_below - lane } else { y - self.above + lane }
+    }
+
     /// How far the node reaches above the corner of its block: its label, and what the frame of a structure grows
     /// upward.
     pub fn reach_up(&self) -> i64 {
@@ -239,6 +253,7 @@ impl Sized {
             height,
             above: 0,
             below: 0,
+            lanes_below: 0,
             top_side: false,
             over: 0,
             least: (0, 0),
@@ -253,7 +268,7 @@ impl Sized {
             reaches: Vec::new(),
             lanes: (Vec::new(), Vec::new()),
             held: Vec::new(),
-            reach: (0, 0, 0),
+            reach: (0, 0, 0, 0),
         }
     }
 }
@@ -287,7 +302,7 @@ fn type_token(family: Family) -> Option<Token> {
         Base::Enum => Some("type.enum"),
         Base::Struct => Some("type.struct"),
         Base::Function => Some("type.function"),
-        Base::Session | Base::Error | Base::Order | Base::Unknown => None,
+        Base::Session | Base::Queue | Base::Notifier | Base::Error | Base::Order | Base::Unknown => None,
     }
 }
 
@@ -296,6 +311,7 @@ fn type_token(family: Family) -> Option<Token> {
 pub fn wire_token(family: Family) -> Token {
     match family.base {
         Base::Session => "wire.resource",
+        Base::Queue | Base::Notifier => "wire.channel",
         Base::Error => "wire.error",
         _ => type_token(family).unwrap_or("wire.data"),
     }
@@ -315,6 +331,8 @@ pub fn wire_style(family: Family, core: Token) -> crate::shape::WireStyle {
     let style = match family.base {
         Base::Struct => WireStyle { token, width: style::width_struct(), pattern: Pattern::Solid, core: Some(core), ticks, ground },
         Base::Session => WireStyle { token, width: style::width_session(), pattern: Pattern::Solid, core: None, ticks, ground },
+        Base::Queue => WireStyle { token, width: style::width_queue(), pattern: Pattern::Beads, core: Some(core), ticks, ground },
+        Base::Notifier => WireStyle { token, width: style::width_notifier(), pattern: Pattern::Dashed, core: None, ticks, ground },
         Base::Error => WireStyle { token, width: style::width_error(), pattern: Pattern::Chevrons, core: None, ticks, ground },
         Base::Order => WireStyle { token: "wire.order", width: style::width_order(), pattern: Pattern::Dotted, core: None, ticks: 0, ground },
         Base::Function => WireStyle { token, width: style::width_function(), pattern: Pattern::DashDot, core: None, ticks, ground },
@@ -340,10 +358,20 @@ pub fn terminal(family: Family, x: i64, y: i64, scale: i64, ignored: bool) -> Ve
             vec![Shape::Circle { x, y, radius: half, paint: Paint::both("node.fill", token, 150) }, Shape::Circle { x, y, radius: half / 2, paint }]
         }
         Base::Session => vec![Shape::Rect { x: x - half, y: y - half, width: 2 * half, height: 2 * half, radius: 0, paint }],
+        // Two bars across, `‖`, a third of its width each and a third between them.
+        Base::Queue => {
+            let bar = 2 * half / 3;
+            [x - half, x + half - bar]
+                .into_iter()
+                .map(|left| Shape::Rect { x: left, y: y - half, width: bar, height: 2 * half, radius: 0, paint })
+                .collect()
+        }
+        Base::Notifier => vec![Shape::Circle { x, y, radius: half, paint: Paint::both("node.fill", token, 150) }],
         Base::Error => {
             vec![Shape::Poly { points: vec![(x - half, y - half), (x + half, y), (x - half, y + half), (x - half / 3, y)], closed: true, paint }]
         }
-        Base::Function => vec![Shape::Circle { x, y, radius: half, paint: Paint::both("node.fill", token, 150) }],
+        // On a disc of the fill of a node, as a hollow terminal is, which hides the end of its wire.
+        Base::Function => vec![Shape::Circle { x, y, radius: half, paint: Paint::fill("node.fill") }, function_terminal(x, y, half, token)],
         Base::Order => vec![order_terminal(x, y)],
     };
     if family.dimensions > 0 {
@@ -361,6 +389,53 @@ pub fn terminal(family: Family, x: i64, y: i64, scale: i64, ignored: bool) -> Ve
         }
     }
     shapes
+}
+
+/// The terminal of a function reference, `ƒ` in the paint of its wire (notation 4.1): the glyph of the notation's font,
+/// its ink as tall as the other terminals are across, centred on `(x, y)`, and shown at every zoom as they are. A letter,
+/// it is never turned.
+fn function_terminal(x: i64, y: i64, half: i64, token: Token) -> Shape {
+    let (above, below) = (u64::from(text::FUNCTION_INK_ABOVE), u64::from(text::FUNCTION_INK_BELOW));
+    let ink = i64::from(text::FUNCTION_INK_ABOVE + text::FUNCTION_INK_BELOW);
+    let size = u32::try_from(2 * half * i64::from(text::UNITS_PER_EM) / ink).unwrap_or(0);
+    let scaled = |font_units: u64| text::scale(font_units, size).unwrap_or(0);
+    Shape::Text {
+        x: x - scaled(u64::from(text::FUNCTION_INK_WIDE) / 2),
+        // The middle of the ink, above the baseline, on `y`.
+        y: y + scaled(above.saturating_sub(below) / 2),
+        size,
+        width: text::width(1, size).unwrap_or(0),
+        runs: vec![Run { token, text: text::FUNCTION_GLYPH.to_string() }],
+        detail: Detail::Title,
+        ground: None,
+    }
+}
+
+/// The terminal of an input (`input`) or an output on `side`: on the top or the bottom side, turned a quarter about its
+/// centre, pointing the way its data go, into the block for an input, out of it for an output (notation 3.2, 4.1).
+fn terminal_on(side: BlockSide, input: bool, family: Family, (x, y): (i64, i64), ignored: bool) -> Vec<Shape> {
+    let drawn = terminal(family, x, y, 100, ignored);
+    match side {
+        BlockSide::Top | BlockSide::Bottom => turned(drawn, x, y, (side == BlockSide::Top) == input),
+        BlockSide::Left | BlockSide::Right => drawn,
+    }
+}
+
+/// Shapes turned a quarter about `(x, y)`: `clockwise` points what points right down.
+fn turned(shapes: Vec<Shape>, x: i64, y: i64, clockwise: bool) -> Vec<Shape> {
+    let turn = |(px, py): (i64, i64)| if clockwise { (x - (py - y), y + (px - x)) } else { (x + (py - y), y - (px - x)) };
+    shapes
+        .into_iter()
+        .map(|shape| match shape {
+            Shape::Poly { points, closed, paint } => Shape::Poly { points: points.into_iter().map(turn).collect(), closed, paint },
+            Shape::Rect { x: rx, y: ry, width, height, radius, paint } => {
+                let (cx, cy) = (rx + width / 2, ry + height / 2);
+                let (nx, ny) = turn((cx, cy));
+                Shape::Rect { x: nx - height / 2, y: ny - width / 2, width: height, height: width, radius, paint }
+            }
+            other => other,
+        })
+        .collect()
 }
 
 /// The order terminal of `after:`, a hollow chevron (notation 4.1).
@@ -545,13 +620,13 @@ fn grown_to(needed: i64, least: i64) -> i64 {
     height
 }
 
-/// The terminals of a block as drawn: how far its pills reach to the left, where each terminal is, and how far left of
-/// its terminal each pill starts.
+/// The terminals of a block as drawn: how far its pills reach to the left, where each terminal is, and where each pill
+/// stands (`Sized::reaches`).
 struct AtPlaces {
     left: i64,
     inputs: Vec<(i64, i64)>,
     outputs: Vec<(i64, i64)>,
-    reaches: Vec<Option<i64>>,
+    reaches: Vec<Option<(i64, i64)>>,
 }
 
 /// The body of a compact block (notation 3.2): its fill, the band of its library inside, at its top, its outline over
@@ -646,20 +721,141 @@ fn body_of(
     }
 }
 
-/// The icon of a block (notation 3.2), in the middle of what its band leaves, in all that room: the least of its width and
-/// of its height under the band, in every block; the margin is the author's, in the grid of the icon (decided
-/// 2026-11-20). Left out when no room is left.
-fn centred_icon(icon: usize, width: i64, height: i64, top: i64, shapes: &mut Vec<Shape>) {
-    let side = width.min(height - top);
-    if side > 0 {
+/// The icon of a block (notation 3.2), in the middle of what its band leaves, as large as that room allows: its whole grid
+/// scaled to fit the width of the block and its height under the band, the other side rounded down to a hundredth (#580);
+/// the margin is the author's, in the grid of the icon (decided 2026-11-20). Left out when no room is left. Where it went:
+/// its corner, its width and its height.
+fn centred_icon((icon, (across, down)): ShownIcon, width: i64, height: i64, top: i64, shapes: &mut Vec<Shape>) -> Option<(i64, i64, i64, i64)> {
+    let (room_width, room_height) = (i128::from(width), i128::from(height - top));
+    let (across, down) = (i128::from(across), i128::from(down));
+    // The room is wider than the grid, or as wide: the height fills it; otherwise the width does. A room or a grid of
+    // nothing draws nothing.
+    let drawn = if room_width * down >= room_height * across {
+        (room_height * across).checked_div(down).map(|drawn| (drawn, room_height))
+    } else {
+        (room_width * down).checked_div(across).map(|drawn| (room_width, drawn))
+    };
+    if let Some((drawn_width, drawn_height)) = drawn
+        && let (Ok(drawn_width), Ok(drawn_height)) = (i64::try_from(drawn_width), i64::try_from(drawn_height))
+        && drawn_width > 0
+        && drawn_height > 0
+    {
         let centre = top + (height - top) / 2;
-        shapes.push(Shape::Icon { x: width / 2 - side / 2, y: centre - side / 2, side, icon });
+        let (x, y) = (width / 2 - drawn_width / 2, centre - drawn_height / 2);
+        shapes.push(Shape::Icon { x, y, width: drawn_width, height: drawn_height, icon });
+        return Some((x, y, drawn_width, drawn_height));
+    }
+    None
+}
+
+/// The items of an icon that lie in the bottom-right quarter of its grid, as `check` measures them, apart from the others:
+/// the operation of a block of `queue` or `notifier`, and its channel (notation 3.2). With how far the first must rise for
+/// its top to meet that of the others, in hundredths of a unit of the grid. None when either part is empty.
+pub fn split_quarter(icon: &labcraft_graph::Icon, names: &Interner) -> Option<(labcraft_graph::Icon, labcraft_graph::Icon, i64)> {
+    let (across, down) = labcraft_check::icon_grid(icon, names).ok()?;
+    let (across, down) = (f64::from(across) / 2.0, f64::from(down) / 2.0);
+    let boxed = |item: &labcraft_graph::IconItem| labcraft_check::icon_box(item, names);
+    let (corner, rest): (Vec<_>, Vec<_>) =
+        icon.items.iter().cloned().partition(|item| boxed(item).is_some_and(|((x, y), _)| x >= across && y >= down));
+    let top = |items: &[labcraft_graph::IconItem]| items.iter().filter_map(|item| boxed(item).map(|((_, y), _)| y)).reduce(f64::min);
+    let rise = ((top(&corner)? - top(&rest)?) * 100.0).round().max(0.0) as i64;
+    let part = |items| labcraft_graph::Icon { items, ..icon.clone() };
+    Some((part(rest), part(corner), rise))
+}
+
+/// An icon that a block shows: its index in `Drawing::icons`, and the width and the height of its grid (spec 11.1).
+pub type ShownIcon = (usize, (u32, u32));
+
+/// The icon that a block shows: whole, or, on a block of `queue.new` or `notifier.new` that writes its type, the rest of it
+/// and its part of the bottom right, drawn in the top right: its index in `Drawing::icons`, and how far it rises, in
+/// hundredths of a unit of the grid (notation 3.2).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BlockIcon {
+    Whole(ShownIcon),
+    Split { rest: ShownIcon, raised: (usize, i64) },
+}
+
+impl BlockIcon {
+    /// The icon whole, for a block that draws no type: a split icon leaves it the name of the call.
+    fn whole(self) -> Option<ShownIcon> {
+        match self {
+            BlockIcon::Whole(icon) => Some(icon),
+            BlockIcon::Split { .. } => None,
+        }
+    }
+
+    /// The icon drawn in the middle of the block: the whole, or the rest of it.
+    fn centred(self) -> ShownIcon {
+        match self {
+            BlockIcon::Whole(icon) | BlockIcon::Split { rest: icon, .. } => icon,
+        }
     }
 }
 
 /// The top of the line of the `▴` of `always`, centred 8 above the bottom of a compact node `height` high (notation 3.2).
 fn always_top(height: i64) -> i64 {
     height - style::grid() - line_height(medium()) / 2
+}
+
+/// Where the `▴` of `always` goes on a block with terminals on its bottom side (notation 3.2, #254): over the place of
+/// that side nearest the centre that holds none, the left one on a tie; at the centre 4 higher when each holds one.
+/// Without a bottom side, at the centre. The `x` of its centre, and how far it rises.
+pub(crate) fn always_place(places: &crate::block::Places, width: i64) -> (i64, i64) {
+    if !places.has_side(BlockSide::Bottom) {
+        return (width / 2, 0);
+    }
+    (1..=places.top)
+        .filter(|&place| !places.inputs.iter().chain(&places.outputs).any(|&at| at == (BlockSide::Bottom, place)))
+        .map(|place| places.at((BlockSide::Bottom, place)).0)
+        .min_by_key(|x| ((x - width / 2).abs(), *x))
+        .map_or((width / 2, 400), |x| (x, 0))
+}
+
+/// What stands outside an input of the top or the bottom side: the input, the `x` of its terminal, its text, its family
+/// and what it is.
+type SidePill = (usize, i64, Text, Family, Outside);
+
+/// Where the pill of each input of the top or the bottom side stands, by input: how far left of its terminal it starts,
+/// and the height of its middle from the top of the block.
+type SideReaches = Vec<(usize, (i64, i64))>;
+
+/// The pills of the terminals of the top side (`towards` -1, `edge` 0) or of the bottom side (`towards` 1, `edge` the
+/// height), by the `x` of their terminal: each `first` from the edge (a tag 16), one that would meet a neighbour stepping
+/// away from the block, a constant with a lead to its terminal; the pill of a wire draws none, its wire comes through it
+/// (notation 3.2, 3.3, #568). How far they reach from the edge, how far left of the block, past its left edge, and where
+/// each stands.
+fn stack_pills(mut pills: Vec<SidePill>, edge: i64, towards: i64, first: i64, shapes: &mut Vec<Shape>) -> (i64, i64, SideReaches) {
+    let half = style::terminal() / 2;
+    pills.sort_by_key(|(_, x, _, _, _)| *x);
+    let mut placed: Vec<(i64, i64, i64)> = Vec::new();
+    let (mut reach, mut left, mut at_places) = (0, 0, Vec::new());
+    for (input, x, text, family, outside) in pills {
+        let width_of = outside_width(&text, outside);
+        // The right end of the pill on its terminal, its round end around the lead (notation 3.2): a neighbour on the
+        // right steps away under it, past the leads that end on the pills before it.
+        let end = x + style::pill_height() / 2;
+        let start = end - width_of;
+        let first = if outside == Outside::Tag { 2 * style::grid() } else { first };
+        // The distance from the edge to the near side of the pill.
+        let mut near = first;
+        for &(left_end, right_end, other) in &placed {
+            if start < right_end + style::grid() && end + style::grid() > left_end {
+                near = near.max(other + style::pill_height() + style::grid() / 2);
+            }
+        }
+        let at = |distance: i64| edge + towards * distance;
+        shapes.extend(outside_shapes(&text, outside, family, start, at(near + style::pill_height() / 2)));
+        if outside == Outside::Tag {
+            shapes.push(tag_lead(family, (x, at(near)), (x, at(half))));
+        } else if outside == Outside::Constant && near > first {
+            shapes.push(lead(family, (x, at(near)), (x, at(half))));
+        }
+        reach = reach.max(near + style::pill_height());
+        left = left.max(-start);
+        placed.push((start, end, near));
+        at_places.push((input, (x - start, at(near + style::pill_height() / 2))));
+    }
+    (reach, left, at_places)
 }
 
 /// A compact block (a square or an oblong) from its terminals on their places (notation 3.2).
@@ -801,8 +997,8 @@ impl Sizer {
     }
 
     /// The node in its view: its band already chosen for the whole drawing (notation 3.2).
-    /// `icon`: the index in `Drawing::icons` of the icon of what it calls, when it shows one.
-    pub fn size(&self, node: &Node<'_>, band: Option<&ShownText>, icon: Option<usize>) -> Sized {
+    /// `icon`: the icon of what it calls, when it shows one.
+    pub fn size(&self, node: &Node<'_>, band: Option<&ShownText>, icon: Option<BlockIcon>) -> Sized {
         let standard = self.standard_everywhere || node.standard;
         let mut sized = match &node.kind {
             Kind::Constant { name, value, .. } => self.constant(name, value),
@@ -812,7 +1008,7 @@ impl Sizer {
                 } else if let Some(block) = block {
                     self.sectioned(node, short, band, icon, block)
                 } else {
-                    self.square(node, short, band, icon, &Inks::default())
+                    self.square(node, short, band, icon.and_then(BlockIcon::whole), &Inks::default())
                 }
             }
             Kind::Construction { ty, .. } => {
@@ -829,7 +1025,7 @@ impl Sizer {
                     self.oblong(node, vec![Text::new(ty, label_line(), label_size()), Text::new(variant, label_line(), label_size())], band)
                 }
             }
-            Kind::Ui { operation, element } => {
+            Kind::Ui { operation, element, .. } => {
                 if standard {
                     self.standard(node, &format!("ui.{operation} {element}"))
                 } else {
@@ -845,22 +1041,23 @@ impl Sizer {
             // Above the block, whose band is inside it (notation 3.1, 3.2).
             // Right of an `after:` terminal on the top edge, which a wire reaches from above (notation 2.2).
             let text = Text::new(&format!("{label}:"), any_text(), medium());
-            let start = match sized.order {
-                Some((x, y)) if y <= 0 && x > 0 && !sized.top_side => x + style::terminal() / 2 + style::padding(),
-                _ => 0,
-            };
-            // A block with a top side draws it 4 below instead, clear of the wires that come down to that side.
-            let middle = if sized.top_side {
-                sized.height + sized.below + 400 + line_height(medium()) / 2
+            // A block with a top side draws it 4 below, clear of the wires that come down to that side, and under the
+            // lanes of its bottom side if it has one (notation 3.2, #254).
+            let room = 400 + line_height(medium());
+            let (start, middle) = if sized.top_side {
+                let middle = sized.height + sized.below + 400 + line_height(medium()) / 2;
+                sized.below += room;
+                (0, middle)
             } else {
-                -sized.above - 400 - line_height(medium()) / 2
+                let start = match sized.order {
+                    Some((x, _)) if x > 0 => x + style::terminal() / 2 + style::padding(),
+                    _ => 0,
+                };
+                let middle = -sized.above - 400 - line_height(medium()) / 2;
+                sized.above += room;
+                (start, middle)
             };
             sized.shapes.push(text.at(start, middle, "ink.muted"));
-            if sized.top_side {
-                sized.below += 400 + line_height(medium());
-            } else {
-                sized.above += 400 + line_height(medium());
-            }
             sized.right = sized.right.max(start + text.width - sized.width);
             sized.label_end = Some((start + text.width + style::padding(), middle));
         }
@@ -885,7 +1082,7 @@ impl Sizer {
     /// of the wires that reach it, which the wires draw. A pill that would overlap a pill above it steps outward, past
     /// it, and a constant so moved draws a wire to its terminal. How far the pills reach left of the block, and for each
     /// input with a pill how far left of its terminal the pill starts.
-    fn outside_pills(&self, node: &Node<'_>, at: &[(usize, i64, i64)], shapes: &mut Vec<Shape>) -> (i64, Vec<Option<i64>>) {
+    fn outside_pills(&self, node: &Node<'_>, at: &[(usize, i64, i64)], shapes: &mut Vec<Shape>) -> (i64, Vec<Option<(i64, i64)>>) {
         let mut left = style::terminal() / 2;
         let mut reaches = vec![None; node.inputs.len()];
         let mut order: Vec<(usize, i64, i64)> = at.to_vec();
@@ -924,7 +1121,7 @@ impl Sizer {
                 Outside::Constant | Outside::Wire => {}
             }
             if let Some(slot) = reaches.get_mut(input) {
-                *slot = Some(x - start);
+                *slot = Some((x - start, 0));
             }
             left = left.max(-start);
             placed.push((y, start, end));
@@ -934,7 +1131,7 @@ impl Sizer {
 
     /// A compact block (notation 3.2): `node.square` wide, as tall as its places need and at least as tall as wide, the
     /// icon or the name in its centre. Neither the name nor the band makes it larger.
-    fn square(&self, node: &Node<'_>, short: &str, band: Option<&ShownText>, icon: Option<usize>, inks: &Inks) -> Sized {
+    fn square(&self, node: &Node<'_>, short: &str, band: Option<&ShownText>, icon: Option<ShownIcon>, inks: &Inks) -> Sized {
         let width = block_width();
         let places = places(node, style::square());
         let side = places.height;
@@ -967,7 +1164,9 @@ impl Sizer {
         // In the centre of what the band leaves.
         let centre = top + (side - top) / 2;
         match icon {
-            Some(icon) => centred_icon(icon, width, side, top, &mut shapes),
+            Some(icon) => {
+                centred_icon(icon, width, side, top, &mut shapes);
+            }
             None => {
                 let height = line_height(label_size());
                 let centre = if node.always { (top + always_top(side)) / 2 } else { centre };
@@ -988,17 +1187,18 @@ impl Sizer {
     /// when the top side holds a terminal.
     /// A primitive of `core` is one, from its file of `libs/core` (spec A.1): its glyph in the centre, and `with_unit` and
     /// `unitless` as wide as their unit, whose width no section gives.
-    fn sectioned(&self, node: &Node<'_>, short: &str, band: Option<&ShownText>, icon: Option<usize>, block: &Block) -> Sized {
+    fn sectioned(&self, node: &Node<'_>, short: &str, band: Option<&ShownText>, icon: Option<BlockIcon>, block: &Block) -> Sized {
         let mut places = crate::block::places(block, node);
         if places.inputs.len() != node.inputs.len() || places.outputs.len() != node.outputs.len() {
             // The block of 40, in the colours of its file all the same: its icon was drawn in their ink.
-            return self.square(node, short, band, icon, &Inks::of(&block.colours));
+            return self.square(node, short, band, icon.and_then(BlockIcon::whole), &Inks::of(&block.colours));
         }
         let glyph = match &node.kind {
             Kind::Call { glyph, .. } => glyph.as_ref(),
             _ => None,
         };
-        if let Some(Glyph::Unit { unit, .. }) = glyph {
+        // A channel that writes its type keeps its block of 40 (notation 3.2).
+        if let Some(Glyph::Unit { unit, .. }) = glyph.filter(|_| !matches!(icon, Some(BlockIcon::Split { .. }))) {
             // `with_unit` and `unitless`: as wide as their unit and 3 on each side, in whole places (spec 11.2); a sign
             // keeps the width of the section.
             let text = Text::new(unit, any_text(), large());
@@ -1013,7 +1213,9 @@ impl Sizer {
         });
         let (width, height) = (places.width(), places.height());
         let inks = Inks::of(&block.colours);
-        let top_side = places.has_top_side();
+        let top_side = places.has_side(BlockSide::Top);
+        // Where the `▴` of `always` goes, which the name keeps clear of, raised or not (#254).
+        let always = always_place(&places, width);
         // Its outline at the size of this call: the ordinary block where a guard breaks there (11.4), which `check` says.
         let drawn = block.outline.as_ref().and_then(|read| {
             let key = (std::ptr::from_ref(block) as usize, places.inputs.iter().chain(&places.outputs).copied().collect(), places.top, places.left);
@@ -1087,9 +1289,23 @@ impl Sizer {
             }
             (Some(text), _) => body_of(&inks, drawn.as_ref(), Some(&text), band_insets(node), width, height, &mut shapes),
         };
-        // The centre: the icon, scaled down to what a small block leaves, never up; else the name, cut to the width.
+        // The centre: the icon, scaled to fit what the band leaves (#580); else the name, cut to the width.
         let centre = top + (height - top) / 2;
         match (glyph, icon) {
+            // A channel that writes its type (notation 3.2): its icon, the part of its bottom right raised to the top of
+            // the rest, and the type on the line of the third place, which neither file gives a terminal, clear of the `err` of
+            // the fourth: in small text, cut to the block less 1 on each side.
+            (Some((text, _)), Some(BlockIcon::Split { rest: icon @ (_, (_, down)), raised: (raised, rise) })) => {
+                if let Some((x, y, drawn_width, drawn_height)) = centred_icon(icon, width, height, top, &mut shapes) {
+                    let up = (i128::from(drawn_height) * i128::from(rise))
+                        .checked_div(i128::from(down) * 100)
+                        .and_then(|up| i64::try_from(up).ok())
+                        .unwrap_or(0);
+                    shapes.push(Shape::Icon { x, y: y - up, width: drawn_width, height: drawn_height, icon: raised });
+                }
+                let below = Text::new(&text.shown.text(), cells_in(width - 200, small()), small());
+                shapes.push(below.centred(width / 2, 3 * crate::block::PITCH, inks.ink));
+            }
             // The glyph of a primitive, struck through for `unitless` (notation 3.2).
             (Some((text, struck)), _) => {
                 shapes.push(text.centred(width / 2, centre, inks.ink));
@@ -1102,21 +1318,23 @@ impl Sizer {
                 }
             }
             (None, Some(icon)) => {
-                centred_icon(icon, width, height, top, &mut shapes);
+                centred_icon(icon.centred(), width, height, top, &mut shapes);
             }
             (None, None) => {
                 let cells = cells_in(width - style::terminal(), label_size());
                 let line = line_height(label_size());
                 // As many lines as what the band leaves holds: two cut on one, or none in a block too low (notation 3.2).
                 let rows = (height - top) / line;
-                let label = if rows <= 0 || cells == 0 {
+                // A `▴` raised over a full bottom side leaves the name only the room above it, which it never meets (#254).
+                let crowded = node.always && always.1 > 0 && always_top(height) - always.1 - top < line;
+                let label = if rows <= 0 || cells == 0 || crowded {
                     Vec::new()
                 } else if node.always || rows == 1 {
                     vec![Text::new(short, cells, label_size())]
                 } else {
                     label_lines(short, cells)
                 };
-                let centre = if node.always { (top + always_top(height)) / 2 } else { centre };
+                let centre = if node.always { (top + always_top(height) - always.1) / 2 } else { centre };
                 let first = centre - line * label.len() as i64 / 2;
                 for (row, text) in label.iter().enumerate() {
                     shapes.push(text.centred(width / 2, first + line * row as i64 + line / 2, inks.ink));
@@ -1128,96 +1346,160 @@ impl Sizer {
         let mut pills = Vec::new();
         let (mut right, mut over) = (half, above);
         let mut inputs = Vec::with_capacity(node.inputs.len());
-        let mut tops: Vec<(i64, Text, Family, Outside)> = Vec::new();
+        let mut tops: Vec<SidePill> = Vec::new();
+        let mut bottoms: Vec<SidePill> = Vec::new();
+        // On the right side: what the block draws there (a constant, a tag), by its height, its start and its end; and
+        // the pills of wires, which go past it (#680).
+        let mut on_right: Vec<(i64, i64, i64)> = Vec::new();
+        let mut right_wires: Vec<(usize, i64, i64, i64)> = Vec::new();
         for (index, (terminal_of, at)) in node.inputs.iter().zip(&places.inputs).enumerate() {
             let (x, y) = start(index).unwrap_or_else(|| places.at(*at));
-            shapes.extend(terminal(terminal_of.family, x, y, 100, false));
+            shapes.extend(terminal_on(at.0, true, terminal_of.family, (x, y), false));
             inputs.push((x, y));
             match at.0 {
                 BlockSide::Left => pills.push((index, x, y)),
                 BlockSide::Right => {
                     shapes.push(chevron(x + half + 400, y, (-1, 0)));
                     if let Some((text, outside)) = pill_text(terminal_of) {
-                        let gap = if outside == Outside::Tag { 2 * style::grid() } else { style::grid() };
-                        let start = x + half + gap;
-                        shapes.extend(outside_shapes(&text, outside, terminal_of.family, start, y));
-                        if outside == Outside::Tag {
-                            shapes.push(tag_lead(terminal_of.family, (start, y), (x + half, y)));
+                        let width_of = outside_width(&text, outside);
+                        if outside == Outside::Wire {
+                            right_wires.push((index, x, y, width_of));
+                        } else {
+                            let gap = if outside == Outside::Tag { 2 * style::grid() } else { style::grid() };
+                            let start = x + half + gap;
+                            shapes.extend(outside_shapes(&text, outside, terminal_of.family, start, y));
+                            if outside == Outside::Tag {
+                                shapes.push(tag_lead(terminal_of.family, (start, y), (x + half, y)));
+                            }
+                            on_right.push((y, start, start + width_of));
+                            right = right.max(start + width_of - width);
                         }
-                        right = right.max(start + outside_width(&text, outside) - width);
                     }
                 }
                 BlockSide::Top => {
-                    if let Some((text, outside @ (Outside::Constant | Outside::Tag))) = pill_text(terminal_of) {
-                        tops.push((x, text, terminal_of.family, outside));
+                    if let Some((text, outside)) = pill_text(terminal_of) {
+                        tops.push((index, x, text, terminal_of.family, outside));
+                    }
+                }
+                // Off its default side: a mark that points up into the block, then the pill below it.
+                BlockSide::Bottom => {
+                    shapes.push(chevron(x, y + half + 400, (0, -1)));
+                    if let Some((text, outside)) = pill_text(terminal_of) {
+                        bottoms.push((index, x, text, terminal_of.family, outside));
                     }
                 }
             }
         }
-        // Above a terminal of the top side, its bottom 8 above the edge; one that would meet its neighbour steps upward.
-        tops.sort_by_key(|(x, _, _, _)| *x);
-        let mut placed: Vec<(i64, i64, i64)> = Vec::new();
-        for (x, text, family, outside) in tops {
-            let width_of = outside_width(&text, outside);
-            let (start, end) = (x - width_of / 2, x + width_of / 2);
-            let mut bottom = if outside == Outside::Tag { -2 * style::grid() } else { -style::grid() };
-            for &(left_end, right_end, other_bottom) in &placed {
-                if start < right_end + style::grid() && end + style::grid() > left_end {
-                    bottom = bottom.min(other_bottom - style::pill_height() - style::grid() / 2);
-                }
-            }
-            shapes.extend(outside_shapes(&text, outside, family, start, bottom - style::pill_height() / 2));
-            if outside == Outside::Tag {
-                shapes.push(tag_lead(family, (x, bottom), (x, -half)));
-            } else if bottom < -style::grid() {
-                shapes.push(lead(family, (x, bottom), (x, -half)));
-            }
-            over = over.max(-bottom + style::pill_height());
-            placed.push((start, end, bottom));
-        }
+        // Above a terminal of the top side, its bottom 8 above the edge; below one of the bottom side, its top 10 below
+        // the edge, under its mark (notation 3.2, #254).
+        let (over_pills, left_of_tops, mut on_sides) = stack_pills(tops, 0, -1, style::grid(), &mut shapes);
+        over = over.max(over_pills);
+        // What the pills reserve below, to the grid: a node placed above another one rests on it by `below`, and stays on
+        // the grid of its frame only if that is (notation 2.2); two pills stepped down reach 42.
+        let (under, left_of_bottoms, below_pills) = stack_pills(bottoms, height, 1, style::grid() + 200, &mut shapes);
+        on_sides.extend(below_pills);
         let mut outputs = Vec::with_capacity(node.outputs.len());
         for (index, (output, at)) in node.outputs.iter().zip(&places.outputs).enumerate() {
             let (x, y) = start(node.inputs.len() + index).unwrap_or_else(|| places.at(*at));
-            shapes.extend(terminal(output.family, x, y, 100, output.ignored));
+            shapes.extend(terminal_on(at.0, false, output.family, (x, y), output.ignored));
             match at.0 {
                 BlockSide::Left => shapes.push(chevron(x - half - 400, y, (-1, 0))),
                 BlockSide::Top => shapes.push(chevron(x, y - half - 400, (0, -1))),
-                BlockSide::Right => {}
+                // Down is the way of a vertical flow: no mark (notation 3.2, #254).
+                BlockSide::Right | BlockSide::Bottom => {}
             }
             outputs.push((x, y));
         }
-        let (left, reaches) = self.outside_pills(node, &pills, &mut shapes);
+        let (left, mut reaches) = self.outside_pills(node, &pills, &mut shapes);
+        // The pills of the top and the bottom side end on their terminal: they can reach past the left edge too. Where
+        // each stands, for the pill of a wire, which its wire draws (#568).
+        let left = left.max(left_of_tops).max(left_of_bottoms);
+        for (input, (reach, middle)) in on_sides {
+            if let (Some(slot), Some(&(_, y))) = (reaches.get_mut(input), inputs.get(input)) {
+                *slot = Some((reach, middle - y));
+            }
+        }
+        // The pill of a wire to the right side, on its last horizontal, 8 right of its terminal as a constant's (notation
+        // 3.2): when it would overlap a pill above it, it steps outward, its left end 8 right of that pill, the mirror of
+        // the left side; its wire comes down past it (#680).
+        right_wires.sort_by_key(|&(_, _, y, _)| y);
+        // Where each of those pills ends, by its height.
+        let mut wire_pills: Vec<(i64, i64)> = Vec::new();
+        for (input, x, y, width_of) in right_wires {
+            let mut start = x + half + style::grid();
+            loop {
+                let mut moved = false;
+                for &(other, from, to) in &on_right {
+                    if (y - other).abs() < style::pill_height() && start - style::grid() < to && start + width_of + style::grid() > from {
+                        start = to + style::grid();
+                        moved = true;
+                    }
+                }
+                if !moved {
+                    break;
+                }
+            }
+            if let Some(slot) = reaches.get_mut(input) {
+                *slot = Some((x - start, 0));
+            }
+            on_right.push((y, start, start + width_of));
+            wire_pills.push((y, start + width_of));
+            right = right.max(start + width_of - width);
+        }
         // The `after:` terminal starts where the outline crosses its place, wherever that is (11.4).
         let after = drawn.as_ref().and_then(|(drawn, _)| crossing(drawn, BlockSide::Top, style::grid()));
-        let order = self.compact_marks_at(node, width, height, after, inks.ink, &mut shapes);
-        // A lane above the block for each wire of a terminal off its default side: the outputs first, then the inputs.
-        let (mut lane, mut beside_left, mut beside_right) = (0_i64, 0_i64, 0_i64);
+        let order = self.compact_marks_at(node, height, after, always, inks.ink, &mut shapes);
+        // A lane above the block for each wire of a terminal off its default side, the outputs first, then the inputs;
+        // below it for the bottom side, counted up from the bottom of what the node reserves there.
+        let (mut lane, mut lane_below, mut beside_left, mut beside_right) = (0_i64, 0_i64, 0_i64, 0_i64);
         let gap = style::wire_gap();
-        let mut take = |side: BlockSide, default: BlockSide| {
+        // Beside a side, each wire one gap further out than the one before, and past the pills of wires that it passes on
+        // its way down to its terminal, its own included, by 8 at least (#680).
+        let mut take = |side: BlockSide, default: BlockSide, least: i64| {
             (side != default).then(|| {
-                lane += 1;
+                let counter = if side == BlockSide::Bottom { &mut lane_below } else { &mut lane };
+                *counter += 1;
+                let offset = (*counter - 1) * gap;
                 let beside = match side {
                     BlockSide::Left => &mut beside_left,
                     BlockSide::Right => &mut beside_right,
-                    BlockSide::Top => return (side, (lane - 1) * gap, 0),
+                    BlockSide::Top | BlockSide::Bottom => return (side, offset, 0),
                 };
-                *beside += 1;
-                (side, (lane - 1) * gap, *beside * gap)
+                *beside = (*beside + gap).max(least);
+                (side, offset, *beside)
             })
         };
-        let lanes_out: Vec<Option<Lane>> = places.outputs.iter().map(|at| take(at.0, BlockSide::Right)).collect();
-        let lanes_in: Vec<Option<Lane>> = places.inputs.iter().map(|at| take(at.0, BlockSide::Left)).collect();
+        let lanes_out: Vec<Option<Lane>> = places.outputs.iter().map(|at| take(at.0, BlockSide::Right, 0)).collect();
+        let lanes_in: Vec<Option<Lane>> = places
+            .inputs
+            .iter()
+            .zip(&inputs)
+            .map(|(at, &(x, y))| {
+                let past = (at.0 == BlockSide::Right)
+                    .then(|| wire_pills.iter().filter(|&&(other, _)| other <= y).map(|&(_, end)| end - x + style::grid()).max())
+                    .flatten();
+                take(at.0, BlockSide::Left, past.unwrap_or(0))
+            })
+            .collect();
         let over = over + lane * gap;
-        let (reach_left, reach_right, reach_top) = drawn.as_ref().map_or((0, 0, 0), |(drawn, _)| (drawn.left, drawn.right, drawn.top));
+        let (reach_left, reach_right, reach_top, reach_bottom) =
+            drawn.as_ref().map_or((0, 0, 0, 0), |(drawn, _)| (drawn.left, drawn.right, drawn.top, drawn.bottom));
         let (left, right, over) = (left.max(reach_left + half), right.max(reach_right + half), over.max(reach_top));
+        // The lanes below run under the pills of the bottom side and the outline.
+        // To the grid: a node placed above another one rests on it by `below`, and stays on the grid of its frame only if
+        // that is (notation 2.2); two pills stepped down reach 42.
+        let below = under.max(reach_bottom) + lane_below * gap;
+        let below = (below + style::grid() - 1).div_euclid(style::grid()) * style::grid();
         Sized {
             lanes: (lanes_in, lanes_out),
             held: places.held.clone(),
-            reach: (reach_left, reach_right, reach_top),
+            reach: (reach_left, reach_right, reach_top, reach_bottom),
             // The wires that run up beside a side, and the chevrons, reach out that far.
-            left: left.max(if beside_left > 0 { half + beside_left * gap } else { 0 }),
-            right: right.max(if beside_right > 0 { half + beside_right * gap } else { 0 }),
+            left: left.max(if beside_left > 0 { half + beside_left } else { 0 }),
+            right: right.max(if beside_right > 0 { half + beside_right } else { 0 }),
             above: over,
+            below,
+            lanes_below: below,
             top_side,
             inputs,
             outputs,
@@ -1254,28 +1536,31 @@ impl Sizer {
     /// What the compact view never hides (notation 3.2): `always` as `▴` at the bottom, in the ink of the body, the
     /// `after:` terminal, whose centre it gives.
     fn compact_marks(&self, node: &Node<'_>, width: i64, height: i64, ink: Token, shapes: &mut Vec<Shape>) -> Option<(i64, i64)> {
-        self.compact_marks_at(node, width, height, None, ink, shapes)
+        self.compact_marks_at(node, height, None, (width / 2, 0), ink, shapes)
     }
 
-    /// The same, the `after:` terminal at `after` when an outline moves it, else on the top edge 8 from the left.
+    /// The same, the `after:` terminal at `after` when an outline moves it, else on the top edge 8 from the left, and the
+    /// `▴` centred on `always_x`, `lift` higher.
     fn compact_marks_at(
         &self,
         node: &Node<'_>,
-        width: i64,
         height: i64,
         after: Option<(i64, i64)>,
+        (always_x, lift): (i64, i64),
         ink: Token,
         shapes: &mut Vec<Shape>,
     ) -> Option<(i64, i64)> {
         if node.always {
             let mark = Text::new("\u{25B4}", 1, medium());
-            shapes.push(mark.centred(width / 2, always_top(height) + line_height(medium()) / 2, ink));
+            shapes.push(mark.centred(always_x, always_top(height) + line_height(medium()) / 2 - lift, ink));
         }
         if !node.after {
             return None;
         }
         let (x, y) = after.unwrap_or((style::grid(), 0));
-        shapes.push(order_terminal(x, y));
+        // On the top edge, its wire coming down to it: turned a quarter, its chevron points down into the block, as every
+        // input of the top side does (notation 3.2, 4.1; #691).
+        shapes.extend(turned(vec![order_terminal(x, y)], x, y, true));
         Some((x, y))
     }
 
@@ -1425,7 +1710,7 @@ impl Sizer {
             shapes.push(tag_lead(terminal_of.family, (end, y), (-half, y)));
             left = left.max(-start);
             if let Some(slot) = reaches.get_mut(index) {
-                *slot = Some(-start);
+                *slot = Some((-start, 0));
             }
         }
         let order = node.after.then_some((0, style::standard_header() / 2));
@@ -1510,7 +1795,8 @@ impl Sizer {
                 IconItem { shape, drawn, width, fill: item.fill, token }
             })
             .collect();
-        let grid = text_of(icon_number(names.resolve(icon.grid), false));
+        // `check` refused an icon whose grid is not valid, which is never drawn.
+        let grid = labcraft_check::icon_grid(icon, names).unwrap_or((32, 32));
         IconDrawing { grid, items }
     }
 }
@@ -1527,9 +1813,9 @@ fn accent(path: &labcraft_graph::Path, names: &Interner) -> Option<Token> {
 }
 
 /// The decimals of a number of an icon, those of every number of the SVG (cli.md 7.2): a hundredth of a grid of 32
-/// drawn as wide as a block of 40 is little more than a hundredth of a unit.
+/// drawn as wide as a block of 40 is little more than a hundredth of a unit, of a grid of 8 a twentieth.
 const ICON_DECIMALS: u32 = 2;
-/// A million, in hundredths. Beyond it a coordinate is far off a grid of 32 (`LC5009`) and is drawn as a million: the
+/// A million, in hundredths. Beyond it a coordinate is far off any grid (`LC5009`) and is drawn as a million: the
 /// icon is cut to its grid, so nothing that it shows changes, and no number of the SVG needs an exponent (cli.md 7.2).
 const ICON_LIMIT: f64 = 1e8;
 

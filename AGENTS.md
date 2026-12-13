@@ -11,7 +11,9 @@ another), for a contributor or for a maintainer. The guide for people is [CONTRI
 checks, writes and runs programs and serves them over MCP. Release 0.4.0, the editor (tag `v0.4.0`), draws and edits
 them in the IDE and the web page, with an agent attached (`docs/architecture.md`, section 12). Release 0.5.0, the first
 real bench (tag `v0.5.0`), runs them on real devices over TCP and serial ports, with the consent of the human (theme
-M4, `docs/io.md`). Next is 0.6.0, the front panel (theme M3; `docs/roadmap.md`).
+M4, `docs/io.md`). Release 0.6.0, the bench has its panel (tag `v0.6.0`), gives them a front panel that the developer
+draws beside the diagram and an operator runs alone (theme M3, `docs/architecture.md`, section 13). Next is 0.7.0,
+several loops (theme M2; `docs/roadmap.md`).
 
 ## Documents
 

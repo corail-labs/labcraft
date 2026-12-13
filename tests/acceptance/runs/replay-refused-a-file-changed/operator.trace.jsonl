@@ -1,0 +1,11 @@
+{"schema":"labcraft-trace/1","run":"r1","function":"follow","mode":"real_time","files":[{"file":"follow.lcf","sha256":"eb1feef3ff0ce54d24f7694bb07391f888b913fd4298b51b4cd0f26776beb0df"}]}
+{"seq":1,"t_ms":0.0,"event":"call","frame":0,"function":"follow","in":[],"types":{"quit":"bool","seen":"[f64]","done":"bool","x":"f64","v":"f64"}}
+{"seq":2,"t_ms":0.0,"event":"set","frame":0,"element":"note","value":"bench A","by":"set"}
+{"seq":3,"t_ms":12.5,"event":"set","frame":0,"element":"level","value":1.5,"by":"run.set_element"}
+{"seq":4,"t_ms":12.5,"event":"arm","frame":0,"node":"done","loops":["seen"],"iter":[0],"arm":"level(v)","value":1.5,"from":3}
+{"seq":5,"t_ms":20.000001,"event":"set","frame":0,"element":"level","value":-2.0,"by":"run.set_element"}
+{"seq":6,"t_ms":20.000001,"event":"arm","frame":0,"node":"done","loops":["seen"],"iter":[1],"arm":"level(v)","value":-2.0,"from":5}
+{"seq":7,"t_ms":31.0,"event":"set","frame":0,"element":"level","value":9.0,"by":"ui.set"}
+{"seq":8,"t_ms":40.25,"event":"set","frame":0,"element":"stop","value":true,"by":"run.set_element"}
+{"seq":9,"t_ms":40.25,"event":"arm","frame":0,"node":"done","loops":["seen"],"iter":[2],"arm":"stop","value":true,"from":8}
+{"seq":10,"t_ms":40.25,"event":"end","status":"ok"}

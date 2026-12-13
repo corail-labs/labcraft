@@ -142,8 +142,8 @@ pub enum Order { Value(Use), Node(u32) }   // a value of this region, or a node 
   constant `…`, which reaches the end of the array** (decision of the owner, 2026-11-09: the diagram shows `…` on the
   terminal, as appendix A writes it). **The default of a `timestamp`** is `Timestamp(0)`, 1970-01-01T00:00:00Z, and
   **the default of a function type** is `InvalidFunction`, with the default of each output of its type, which a call of it
-  gives (spec 7.2; Q-21, decision of the owner, 2026-11-10). **A default that Q-21 has not settled** (a `queue<T>`, a
-  `ref<T>`, from M2) is `Unsettled`. The default of an opaque type is `InvalidHandle` (7.2). **A literal takes the type of each use** (3.4): the line `k = 0.5` is a node whose output holds the
+  gives (spec 7.2; Q-21, decision of the owner, 2026-11-10). **A default that Q-21 has not settled** (a
+  `ref<T>`, from M2) is `Unsettled`; that of a `queue<T>` or a `notifier<T>` is `InvalidHandle` from 0.7.0 (spec 7.2). The default of an opaque type is `InvalidHandle` (7.2). **A literal takes the type of each use** (3.4): the line `k = 0.5` is a node whose output holds the
   literal, and each use of `k` is the constant evaluated for the type it reaches, so `k` can feed an `f32` and an
   `f64`.
 - **An array written of wires as an argument** (`string.join([a, b])`, and `[x]` for a parameter of kind value,
@@ -191,9 +191,10 @@ function it calls.
 | `Construct { ty, variant }` | the fields of a struct or a `waveform` (`t0`, `dt`, `samples`), in declaration order, or the values of a variant | one | |
 | `BuildArray` | one per item, in order | one | |
 | `Loop { continue_on_error, carries, gathers, region }` | *c* initial carries, then *k* values from outside | *c* final carries, then one output per `collect` or `last`, in the order of their lines | one |
-| `For { parallel, clauses, carries, gathers, region }` | one array per `in` clause (`Each`), or two bounds for a range (`Range`); then *c* initial carries; then *k* values from outside | as a `Loop` | one |
+| `For { parallel, clauses, carries, until, gathers, region }` | one array per `in` clause (`Each`), or two bounds for a range (`Range`); then *c* initial carries; then *k* values from outside | as a `Loop` | one |
 | `Match { arms }` | the selector, then *k* values from outside | the values of the `yield`, in order | one per arm |
 | `Handle { arms }` | the error, then *k* values from outside | as a `Match` | one per arm |
+| `Events { arms }` | the notifier of each notifier arm and the duration of a `timeout` arm, in the order of the arms, then *k* values from outside | as a `Match` | one per arm |
 
 - **`statics`** are the arguments of kind *unit*, *category* and *element* (R-1, R-5): `[V]`, `io.timeout`,
   `stop_switch` as an `ElementId`, and the template of `string.format`, its escapes read. They are data of the node,
@@ -211,14 +212,19 @@ function it calls.
   of the last iteration that ran, by index in a `for parallel`, or the constant `default`, the default value of its
   type (spec 7.2), when a `for` runs none.
 - **The region of a `For`** has one argument per `in` clause (its element, or the index of a range), then *c*
-  carries, then *k* values passed in; its results are the next carries, then the values of the `collect` and `last`
-  lines. `parallel` means each
-  iteration may run at its own pace (spec 6.2, 8); a parallel `for` has no carry.
+  carries, then *k* values passed in; its results are the next carries, then the condition of its `until` when
+  `until` says it has one (0.7.0), then the values of the `collect` and `last` lines. The node ends after the iteration
+  where that condition is true, or at the end of its shortest clause. `parallel` means each
+  iteration may run at its own pace (spec 6.2, 8); a parallel `for` has no carry and no `until`.
 - **An arm** has its patterns, as data: a literal (a constant in the type of the selector), a range, a variant by
   its index with the number of values it binds, a category (`visa.*` with `wildcard`) or a code (`handle`), `ok`, or
   `_`; several in a list (`1, 3..=5`), where none binds. The arms are stored in the order they are tried, an arm that has
   `_` last wherever it was written (spec 6.1). The region of an arm has as arguments the *b* values its pattern binds,
   then the *k* values passed in, all *k* of the structure in every arm; its results are the values of its `yield`.
+- **The arm of an `events`** (0.7.0, spec 6.5) has one pattern, `Event`, its source: an element of the panel of the
+  function or an element parameter (`Element`, by its `ElementId`), a notifier (`Notifier`, by the input of the node
+  that gives it) or `Timeout` (by the input of its duration); a source with `(name)` binds its value, the first argument
+  of its region.
 - **The values passed in** (*k*) are what the regions of a structure read from outside, at any depth, in the order a
   walk of the file first reads them: a name read three structures down is an input of each of the three. A new name
   (`e = d`) and a field read (`k = step.low`) are followed to what they name first, so `step` is passed in, not `k`.
@@ -312,7 +318,7 @@ lowering, and so is what `ir::lower` returns as a `LowerError`: what `check` sho
 6. In each region, positions strictly increase in the order the nodes are stored, and no two nodes have one line.
 7. A `Skip::OnError` names an input and an output of type `error`; each `through` names an input of the type of its
    output.
-8. A parallel `for` has no carry.
+8. A parallel `for` has no carry and no `until`.
 9. A constant holds only constants stored before it, so the table has no cycle.
 10. `holds` names, in increasing order, exactly the inputs whose type is or holds a resource, of a node that calls a
     function, and nothing on any other node; only a function with a region is `atomic` (0.5.0).
@@ -362,7 +368,7 @@ that changes them is read with them.
 
 ## 9. Changing it
 
-The IR will grow: generic functions, queues and events (M2), timed loops (horizon 2), `ref<T>`, probes (M5),
+The IR will grow: generic functions, queues, notifiers and events (0.7.0, [architecture.md](architecture.md) 14), timed loops (horizon 2), `ref<T>`, probes (M5),
 the linear IR beside it (M6). A change to it is one pull request that changes together:
 
 - this document;

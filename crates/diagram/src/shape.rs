@@ -2,12 +2,13 @@
 //! hundredths of a unit of the canvas. The canvas and the SVG paint only these.
 
 use crate::style;
+use labcraft_types::WireName;
 use labcraft_types::text::Ink;
 
 /// A drawing as data, for the web viewer (feature `serde`).
 #[cfg(feature = "serde")]
 #[path = "serial.rs"]
-mod serial;
+pub(crate) mod serial;
 
 /// A token of the theme (notation 8), by its name: `node.fill`.
 pub type Token = &'static str;
@@ -95,7 +96,7 @@ impl Paint {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum Detail {
-    /// A title of a frame, an arm or a tab: at every zoom.
+    /// A title of a frame, an arm or a tab, the glyph of a function terminal: at every zoom.
     Title,
     /// From 40 %.
     #[default]
@@ -186,12 +187,13 @@ pub enum Shape {
         /// Drawn just before the text.
         ground: Option<Ground>,
     },
-    /// The icon of a function (spec 11.1), drawn in a square of `side` and cut to its grid: `icon` is its index in
+    /// The icon of a function (spec 11.1), its whole grid drawn `width` × `height` and cut to it: `icon` is its index in
     /// `Drawing::icons`, where each icon is once, however many calls show it.
     Icon {
         x: i64,
         y: i64,
-        side: i64,
+        width: i64,
+        height: i64,
         icon: usize,
     },
     /// A wire: an orthogonal polyline, its corners rounded (notation 2), drawn as its family says (notation 4.1).
@@ -231,6 +233,10 @@ pub enum Pattern {
     Dotted,
     /// A function reference.
     DashDot,
+    /// A queue (0.7.0): a pipe, its core the ground, a bead in the colour of the wire every `wire.bead_step` in it.
+    Beads,
+    /// A notifier (0.7.0): dashed.
+    Dashed,
 }
 
 impl Pattern {
@@ -239,12 +245,19 @@ impl Pattern {
         match self {
             Pattern::Dotted => &[150, 300],
             Pattern::DashDot => &[600, 300, 150, 300],
-            Pattern::Solid | Pattern::Chevrons => &[],
+            Pattern::Dashed => &[400, 200],
+            Pattern::Solid | Pattern::Chevrons | Pattern::Beads => &[],
         }
     }
 }
 
 impl WireStyle {
+    /// The width of its core, in hundredths of a unit: within the outline of a sheath, or of the pipe of a queue.
+    pub fn core_width(&self) -> i64 {
+        let outline = if self.pattern == Pattern::Beads { PIPE_OUTLINE } else { SHEATH_OUTLINE };
+        self.width - 2 * outline
+    }
+
     /// The cross-ticks of an array, one per dimension every 8 units: alternately a dash and a gap, in hundredths of a
     /// unit; none when the wire has no tick.
     pub fn tick_dashes(&self) -> &'static [i64] {
@@ -256,6 +269,11 @@ impl WireStyle {
         }
     }
 }
+
+/// The outline of the sheath of a struct, each side of its core, in hundredths of a unit (notation 4.1).
+pub const SHEATH_OUTLINE: i64 = 120;
+/// The outline of the pipe of a queue, each side of its core (notation 4.1).
+pub const PIPE_OUTLINE: i64 = 100;
 
 /// How wide the stroke of a chevron cut into an error wire is, in hundredths of a unit.
 pub const CHEVRON_STROKE: i64 = 90;
@@ -292,8 +310,36 @@ pub fn corners(points: &[(i64, i64)]) -> Vec<Corner> {
 /// The chevrons cut into an error wire along its polyline: each three points, pointing in the direction of the flow,
 /// 1.8 long and 2.8 across, so that with their stroke they stay inside a wire of 4.
 pub fn chevrons(points: &[(i64, i64)]) -> Vec<[(i64, i64); 3]> {
+    along(points, style::chevron_step())
+        .into_iter()
+        .map(|((x, y), (dx, dy))| {
+            let (back, side) = (90, 140);
+            [
+                (x - dx * back - dy * side, y - dy * back + dx * side),
+                (x + dx * back, y + dy * back),
+                (x - dx * back + dy * side, y - dy * back - dx * side),
+            ]
+        })
+        .collect()
+}
+
+/// The diameter of a bead in the core of a queue wire, in hundredths of a unit (notation 4.1).
+pub const BEAD: i64 = 160;
+
+/// The centres of the beads in the core of a queue wire along its polyline, every `wire.bead_step`, as the chevrons of
+/// an error are placed: none within `wire.radius` of a bend or an end (notation 4.1).
+pub fn beads(points: &[(i64, i64)]) -> Vec<(i64, i64)> {
+    along(points, style::bead_step()).into_iter().map(|(point, _)| point).collect()
+}
+
+/// The points of a polyline every `step`, the first at half a step, with the direction of the flow there: none within
+/// `wire.radius` of a bend or an end, where the wire bends.
+fn along(points: &[(i64, i64)], step: i64) -> Vec<((i64, i64), (i64, i64))> {
     let mut found = Vec::new();
-    let mut next = style::chevron_step() / 2;
+    if step <= 0 {
+        return found;
+    }
+    let mut next = step / 2;
     let mut walked = 0i64;
     for pair in points.windows(2) {
         let (Some(&(x0, y0)), Some(&(x1, y1))) = (pair.first(), pair.get(1)) else { continue };
@@ -301,17 +347,11 @@ pub fn chevrons(points: &[(i64, i64)]) -> Vec<[(i64, i64); 3]> {
         let length = (x1 - x0).abs() + (y1 - y0).abs();
         // Not on a corner, where the wire bends.
         while next <= walked + length - style::wire_radius() {
-            let along = next - walked;
-            if along >= style::wire_radius() {
-                let (x, y) = (x0 + dx * along, y0 + dy * along);
-                let (back, side) = (90, 140);
-                found.push([
-                    (x - dx * back - dy * side, y - dy * back + dx * side),
-                    (x + dx * back, y + dy * back),
-                    (x - dx * back + dy * side, y - dy * back - dx * side),
-                ]);
+            let offset = next - walked;
+            if offset >= style::wire_radius() {
+                found.push(((x0 + dx * offset, y0 + dy * offset), (dx, dy)));
             }
-            next += style::chevron_step();
+            next += step;
         }
         walked += length;
         next = next.max(walked + style::wire_radius());
@@ -323,7 +363,8 @@ pub fn chevrons(points: &[(i64, i64)]) -> Vec<[(i64, i64); 3]> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct IconDrawing {
-    pub grid: String,
+    /// The width and the height of its grid, in units (`icon 48 32`, spec 11.1).
+    pub grid: (u32, u32),
     pub items: Vec<IconItem>,
 }
 
@@ -477,6 +518,8 @@ pub struct Tab {
     pub kind: TabKind,
     /// The title of its arm, as the list of a selector writes it.
     pub caption: String,
+    /// Its arm waits on a notifier: its title in the colour of channels, in the list too (notation 5.3).
+    pub channel: bool,
 }
 
 /// A tab of a row, or a part of the selector that stands for the row when its tabs do not hold in the width of the
@@ -524,10 +567,11 @@ pub struct WireOf {
     /// outside (notation 6.1). Not in the SVG.
     pub starts: bool,
     /// Its wires as an editing command names them (commands.md 9.2), `value -> node.input`, `value -> output`, one per
-    /// reader that a command can name: a click selects them all, the whole value (notation 2.5). A reader that no
-    /// command names yet (a node with no name; the `next`, `until`, `collect` or `yield` of a structure) has none. Not in
+    /// reader that a command can name: a click selects them all, the whole value (notation 2.5). A `yield` has the
+    /// patterns of its arm when another arm of its structure yields the same value to the same output, which the name
+    /// alone does not tell apart (`view.select`). A reader that no command names (a node with no name) has none. Not in
     /// the SVG.
-    pub named: Vec<String>,
+    pub named: Vec<WireName>,
     /// The node it leaves and the nodes it reaches, by [`Placed::key`]: for what feeds a node and what it feeds
     /// (notation 2.6, Alt+Left and Alt+Right). None for a terminal of a frame. Not in the SVG.
     pub from_node: Option<String>,
@@ -540,6 +584,11 @@ pub struct WireOf {
     /// By reader: whether the file gives that wire waypoints (`via`). Not in the SVG.
     #[cfg_attr(feature = "serde", serde(default))]
     pub vias: Vec<bool>,
+    /// By reader: when it is the notifier of an arm of an `events`, the source that the arm writes, which no node goes
+    /// into, its name as the commands name it (`quit -> h.source.quit`, commands.md 9.2); none for another reader. Not in
+    /// the SVG.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub arm_sources: Vec<Option<String>>,
 }
 
 /// What the tooltip says over an area of the canvas: a terminal, its name, its exact type, and the default of an input
@@ -631,7 +680,7 @@ pub struct Port {
     /// How a wire from it is drawn, in the style of its family (notation 4.1).
     pub style: WireStyle,
     /// The part of a structure that this terminal of its frame stands for, as `structure.remove_part` names it
-    /// (`carry x`, `in x`, `collect y`); empty for another terminal.
+    /// (`carry x`, `in x`, `collect y`, `until` of a `for`); empty for another terminal.
     #[cfg_attr(feature = "serde", serde(default))]
     pub part: String,
     /// For a value that a frame gives its body (a carry, an `in` clause, an input of the function): whether a wire
@@ -684,6 +733,10 @@ pub struct Drawing {
     pub placed: Vec<Placed>,
     /// What the checker of the rules of routing needs of each body (notation 2.2). Not in the SVG.
     pub bodies: Vec<BodyDrawn>,
+    /// What the routes of each body were made from, by body, so that the preview of a drag routes them again
+    /// (architecture 12.4). Not in the SVG.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub routing: Vec<crate::routing::Routing>,
     /// The marks of diagnostics, drawn over everything else, each in a `<g data-code>` (`docs/cli.md`, 7.2).
     pub marks: Vec<Mark>,
     /// A function that is not drawn: its frame and its diagnostics only, `data-drawn="false"` (`docs/cli.md`, 7.2).
@@ -718,10 +771,66 @@ pub struct Drawing {
     /// The block of the function, alone, as its callers see it, for the view `Block` (ide.md 3). Not in the SVG.
     #[cfg_attr(feature = "serde", serde(default))]
     pub block: Option<Box<crate::own::OwnBlock>>,
-    /// The elements of the panel of the function, for the view `Panel` (ide.md 3): empty for a function without one. Not in
-    /// the SVG.
+    /// The elements of the panel of the function, for the view `Panel` (ide.md 3): empty for a function without one; also on
+    /// the picture of a function that does not draw. Not in the SVG.
     #[cfg_attr(feature = "serde", serde(default))]
     pub panel: Option<Vec<crate::panel::Element>>,
+    /// The inputs of the function, with [`Drawing::panel`], from the file as it was checked: the field `default` of a control
+    /// that shows one (ide.md 3). Not in the SVG.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub panel_inputs: Vec<crate::panel::Input>,
+    /// A bug of the tool left the view `Panel` without the panel of the function, which `Problems` says (`LC0099`). Not in
+    /// the SVG.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub panel_failed: bool,
+    /// What the function can name where an element is named (spec 10.1): the elements of its panel, in their order, then
+    /// its element parameters, in the order of its signature. Not in the SVG.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub nameable: Vec<Nameable>,
+    /// The inputs that name an element (spec 10.1): the argument of each element parameter of a call, and the element of
+    /// each `ui.get` and `ui.set`, which `input.set_element` writes. Not in the SVG.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub element_inputs: Vec<ElementInput>,
+    /// By [`ElementInput::fits`], once for each type of parameter: by [`Drawing::nameable`], whether that one is of the type,
+    /// and of a kind that shows it (`LC5024`). Not in the SVG.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub element_fits: Vec<Vec<bool>>,
+}
+
+/// An element that the function can name (spec 10.1): an element of its panel, or one of its element parameters.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct Nameable {
+    pub name: String,
+    /// Its type as the language writes it; empty when nothing gives it one yet (spec 10, rule 4).
+    pub ty: String,
+    /// Its kind (`button`); empty for an element parameter.
+    pub kind: String,
+    /// A control of the panel, which an `events` can wait on as an element parameter can (spec 6.5); false for an
+    /// indicator and for an element parameter.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub control: bool,
+}
+
+/// An input that names an element (spec 10.1): what a list of the elements opens on (notation 2.6).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct ElementInput {
+    /// As `input.set_element` names it: `r.stop`, `p.element`.
+    pub to: String,
+    /// Its node, by its index in [`Drawing::placed`].
+    pub placed: usize,
+    /// Its terminal, by its index in [`Drawing::ports`]: the argument of an element parameter; none for a `ui.get` or a
+    /// `ui.set`, which name their element on their face.
+    pub port: Option<usize>,
+    /// The element that it names; empty for a hole, a missing argument, or what names no element.
+    pub named: String,
+    /// The type of the parameter as the language writes it (`element bool` takes `bool`); empty for `ui.get` and
+    /// `ui.set`, and when `check` does not know it.
+    pub ty: String,
+    /// Which of [`Drawing::nameable`] fit, by its index in [`Drawing::element_fits`], shared by the inputs of one type; none
+    /// when every one does, for a `ui.get` or a `ui.set`.
+    pub fits: Option<usize>,
 }
 
 impl Drawing {
@@ -786,6 +895,9 @@ pub struct BodyDrawn {
     /// Whether it is the body of a `loop continue_on_error` (spec 6.3).
     #[cfg_attr(feature = "serde", serde(default))]
     pub continue_on_error: bool,
+    /// Whether it is an arm of an `events` (spec 6.5), which its source names (commands.md 9.2).
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub events: bool,
     /// For an arm, its patterns as the text writes them and a command names the arm (`true`, `_`, `1, 3..=5`); empty for
     /// another body.
     #[cfg_attr(feature = "serde", serde(default))]
@@ -852,14 +964,28 @@ pub struct Placed {
     /// (`e3.errs`) or the array (`k`). Its bottom edge then adds and removes values (notation 2.6). Empty otherwise.
     #[cfg_attr(feature = "serde", serde(default))]
     pub values: String,
-    /// The places of its block that the lines of the section of its function hold, by side (`top`, `left`, `right`) and
-    /// place: a terminal moved by hand cannot take them (notation 2.4). Empty otherwise.
+    /// The places of its block that the lines of the section of its function hold, by side (`top`, `left`, `right`,
+    /// `bottom`) and place: a terminal moved by hand cannot take them (notation 2.4). Empty otherwise.
     #[cfg_attr(feature = "serde", serde(default))]
     pub held: Vec<(String, u32)>,
-    /// How far the outline of its block reaches outside its box, by its pieces (spec 11.4): on the left, the right and
-    /// the top, in hundredths. The marks around a block go around them (notation 3.2).
+    /// How far the outline of its block reaches outside its box, by its pieces (spec 11.4): on the left, the right, the
+    /// top and the bottom, in hundredths. The marks around a block go around them (notation 3.2).
     #[cfg_attr(feature = "serde", serde(default))]
-    pub reach: (i64, i64, i64),
+    pub reach: (i64, i64, i64, i64),
+    /// Room reserved above the block for top pills and wire lanes (notation 3.2), in hundredths.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub above: i64,
+    /// Room reserved below the block for bottom pills and wire lanes (notation 3.2), in hundredths.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub below: i64,
+    /// For a call, the type variables of the function it calls (`T`), in order: "Type…" of its block asks for one type
+    /// each (notation 2.6, commands.md 9.10). Empty for a function that is not generic, and for another node.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub generics: Vec<String>,
+    /// For a call, the type arguments that it writes (`f64[A]` of `queue.new<f64[A]>`), which "Remove the types" takes
+    /// away. Empty when it writes none, and for another node.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub types: Vec<String>,
 }
 
 /// The token of a run of text, from its ink (notation 2.3).

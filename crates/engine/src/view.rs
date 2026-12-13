@@ -10,7 +10,7 @@
 //! the session; the app watches them and calls [`Session::files_changed`], and a command of the session that writes
 //! marks the view stale, so that the next `view.*` command reads the folder again (decisions of the owner, 2026-11-11).
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -59,8 +59,13 @@ pub struct Listed {
     pub warnings: u64,
     /// Its inputs with no default, in their order: a run started with no argument cannot give them (`LC8103`).
     pub needs: Vec<String>,
+    /// Its inputs, in their order, its element parameters left out: an element of its panel with the name of one gives
+    /// its argument (spec 10).
+    pub inputs: Vec<String>,
     /// Declared `extern` (spec 4.1): it has no body, so no run starts at it (`LC8113`).
     pub external: bool,
+    /// It reads its panel while it runs (`check::Resolved::reads_panel_live`): `Run` runs it in real time (ide.md 3).
+    pub live: bool,
 }
 
 /// A type of the folder, as the tree of the window lists it.
@@ -88,6 +93,9 @@ pub struct Shown {
     pub glide: bool,
     /// The function is not drawable now: its last drawing stays, with its diagnostics (scenario 6, point 3).
     pub kept: bool,
+    /// Its function was drawn now, and the drawing is not kept from before nor the frame of a function that does not draw:
+    /// only then are values drawn over it.
+    pub drawn: bool,
     /// The arm shown of each structure in tabs: the one the developer picked, else the one the run took (notation 6.1).
     pub arms: HashMap<String, usize>,
     /// The trace whose values show and the iterations chosen, from which the canvas works out the values of a wire over
@@ -135,6 +143,11 @@ pub struct Published {
     pub functions: Vec<Listed>,
     /// The types of the folder, each with its file (`Step.lct`), as the tree of the window lists them (ide.md 4).
     pub types: Vec<ListedType>,
+    /// The functions of the shipped libraries that a tab or a window asked for, each library whole, read only (ide.md 4):
+    /// named by their library (`scpi.query_f64`), each file as reports show it (`<labcraft>/scpi/query_f64.lcf`).
+    pub shipped: Vec<Listed>,
+    /// Their types, the same way (`<labcraft>/visa/Address.lct`).
+    pub shipped_types: Vec<ListedType>,
     /// The report of the check of the folder, with the diagnostics of the drawings shown (`LC7005`) and of reading their
     /// traces; a new one with each check and each drawing.
     pub report: Option<Arc<Report>>,
@@ -158,6 +171,21 @@ pub struct Published {
     /// The settings of the user and of the project (commands.md 9.7): the window reads what they give, and the host
     /// keeps those of the user.
     pub settings: Arc<crate::settings::Stores>,
+    /// The operator window, when it is open (ide.md 9; `view.operator_window`).
+    pub operator: Option<Operator>,
+}
+
+/// The operator window of the project (ide.md 9): a window of the run, of one function, whatever its tabs.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Operator {
+    pub function: String,
+    /// Its panel, each element with its starting value (ide.md 3), worked out again at each check; none while the
+    /// function does not draw, which `check` says why.
+    pub panel: Option<Arc<[labcraft_diagram::panel::Element]>>,
+    /// Changes with each panel worked out, counted as `drawing_generation` is.
+    pub generation: u64,
+    /// Counts the calls of `view.operator_window` on the window already open: each brings it to the front.
+    pub raised: u64,
 }
 
 impl Published {
@@ -174,6 +202,11 @@ impl Published {
     /// Whether the function is in a window of its own.
     pub fn is_detached(&self, function: &str) -> bool {
         self.detached.iter().any(|shown| shown.function.as_deref() == Some(function))
+    }
+
+    /// Whether the function is one of a shipped library, and not of the folder: shown read only (ide.md 4).
+    pub fn is_shipped(&self, function: &str) -> bool {
+        !self.functions.iter().any(|listed| listed.function == function) && self.shipped.iter().any(|listed| listed.function == function)
     }
 
     /// Whether this tab is in a window of its own.
@@ -213,8 +246,6 @@ struct Window {
     file: Option<String>,
     /// The entry of its function in `labcraft-diagram/1`.
     entry: Value,
-    /// Whether its function was drawn now, and not kept from before: only then are values drawn over it.
-    drawn: bool,
     traced: Traced,
     /// What drawing its function added to the report of the check (`LC7005`), and what reading its trace added.
     drawing_report: Option<Report>,
@@ -244,6 +275,9 @@ pub struct View {
     /// The folder open, without links, and how it is shown.
     folder: Option<(PathBuf, String)>,
     loaded: Option<Arc<Loaded>>,
+    /// Each shipped library that a tab or a window asked for, by its name, checked once for the session: its files never
+    /// change.
+    shipped: BTreeMap<String, Arc<Loaded>>,
     /// The report of the check of the folder, as `load` published it: what the window shows when no window adds to it.
     checked: Option<Arc<Report>>,
     views: HashMap<String, ViewOf>,
@@ -301,6 +335,19 @@ impl View {
 
     pub fn published(&self) -> &Arc<Published> {
         &self.snapshot
+    }
+
+    /// The functions of the folder, then those of the shipped libraries asked for (ide.md 4).
+    fn all_listed(&self) -> impl Iterator<Item = &Listed> {
+        self.now.functions.iter().chain(&self.now.shipped)
+    }
+
+    /// The folder as it was checked that holds `file`: the folder open, or for `<labcraft>/…` its shipped library.
+    fn loaded_of(&self, file: &str) -> Option<&Arc<Loaded>> {
+        if !crate::shipped::is_shipped_file(file) {
+            return self.loaded.as_ref();
+        }
+        self.shipped.iter().find(|(_, loaded)| loaded.functions.iter().any(|function| function.shown == file)).map(|(_, loaded)| loaded)
     }
 
     /// The file of the function that this window shows: two files can give one name.
@@ -413,6 +460,9 @@ impl View {
         if let Some(tab) = self.now.tabs.remove(&old) {
             self.now.tabs.insert(new.clone(), tab);
         }
+        if let Some(operator) = &mut self.now.operator {
+            follow(&mut operator.function);
+        }
         if let Some(zoom) = self.zooms.remove(&old) {
             self.zooms.insert(new.clone(), zoom);
         }
@@ -521,9 +571,18 @@ pub fn open(session: &mut Session, params: &Params) -> Result<Value, CommandErro
     view.main = Window::default();
     view.detached.clear();
     view.now.opened.clear();
+    view.now.operator = None;
     window::forget_closed(view);
     load(session);
+    // The operator window of the function that the project names opens with it (commands.md 9.9); a name that is no
+    // function of the folder opens none.
+    let named = crate::settings::find(crate::settings::OPERATOR_WINDOW).map(|key| session.settings.stores.get(key).0);
     let view = &mut session.view;
+    if let Some(function) =
+        named.as_ref().and_then(Value::as_str).filter(|function| view.now.functions.iter().any(|listed| listed.function == *function))
+    {
+        open_operator(view, function.to_owned());
+    }
     // The function the app asked for, else the first one, so that the window shows something.
     let functions = &view.now.functions;
     let asked = view.open_on.take().filter(|asked| functions.iter().any(|listed| listed.function == *asked));
@@ -541,6 +600,12 @@ pub fn open(session: &mut Session, params: &Params) -> Result<Value, CommandErro
 pub fn show_function(session: &mut Session, params: &Params) -> Result<Value, CommandError> {
     let name = params.text("function")?;
     read_again_if_stale(session);
+    // A function of the folder first: a shipped library is checked only for one of its own.
+    if !session.view.now.functions.iter().any(|listed| listed.function == name)
+        && let Some((library, _)) = name.rsplit_once('.')
+    {
+        open_shipped(session, library);
+    }
     let view = &mut session.view;
     known(view, name)?;
     Ok(show_a_function(view, name, params.bool("preview")))
@@ -560,15 +625,19 @@ fn show_a_function(view: &mut View, name: &str, preview: bool) -> Value {
 /// function; a tab in a window of its own stays there. Returns what it shows: for a function, its entry of `diagrams` in
 /// `labcraft-diagram/1`; for a type, `{ "type", "file" }`.
 pub fn show_file(session: &mut Session, params: &Params) -> Result<Value, CommandError> {
-    params.text("file")?;
+    let file = params.text("file")?;
     read_again_if_stale(session);
+    if let Some(library) = session.config.shipped.library_of_file(file) {
+        let library = library.name;
+        open_shipped(session, library);
+    }
     let view = &mut session.view;
     let tab = window::named(view, params)?;
     let preview = params.bool("preview");
     match &tab {
         Opened::Function(name) => Ok(show_a_function(view, name, preview)),
         Opened::Type(file) => {
-            let name = view.now.types.iter().find(|listed| listed.file == *file).map(|listed| listed.name.clone());
+            let name = view.now.types.iter().chain(&view.now.shipped_types).find(|listed| listed.file == *file).map(|listed| listed.name.clone());
             let answer = json!({ "type": name, "file": file });
             if view.detached_at_tab(&tab).is_none() {
                 window::place_tab(view, &tab, preview);
@@ -590,12 +659,167 @@ pub fn set_standard_view(session: &mut Session, params: &Params) -> Result<Value
     Ok(json!({ "before": before }))
 }
 
+/// `functions.block` (commands.md 6.1): one call of the function or the primitive `name`, alone, as the function of
+/// `file` in the folder open draws it once `node.add` adds it there, in the view of a node that the settings give
+/// (compact, or standard with `view.standard_everywhere`) and the values of the notation in force, and what going into
+/// a wire changes of it: `{ "block": … }`, a [`labcraft_diagram::CallBlock`], or `null` for a name that gives no block
+/// (a type, a name that is not there). With `names` in place of `name`, `{ "drawings": { name: … } }`, the drawing of
+/// the call of each name alone, without what going into a wire changes, `null` for one that gives none or that fails to
+/// draw: what the grid of the `Palette` shows (ide.md 4), one reply for the cells shown, each name drawn once, a library
+/// that the folder does not use checked once for all its names. A library that the folder does not use yet (a shipped
+/// one, one of `--lib-path`) is found as `node.add` finds it, which adds its `use`. No folder open, or a file that it
+/// does not hold, is `params.invalid`.
+pub fn function_block(session: &mut Session, params: &Params) -> Result<Value, CommandError> {
+    // The registry has judged `names` an array of at most 256 strings.
+    let names: Option<Vec<String>> =
+        params.get("names").and_then(Value::as_array).map(|names| names.iter().filter_map(Value::as_str).map(str::to_owned).collect());
+    let name = params.str("name").map(str::to_owned);
+    let names = match (name, names) {
+        (Some(_), Some(_)) => return Err(CommandError::of("params.invalid", "names", "give `name` or `names`, not both")),
+        (None, None) => return Err(CommandError::of("params.missing", "name", "`name` or `names` is required")),
+        (Some(name), None) => Err(name),
+        (None, Some(names)) => Ok(names),
+    };
+    let file = params.text("file")?.to_owned();
+    read_again_if_stale(session);
+    let (state, style) = session.view.state_of(&file);
+    let Some(loaded) = session.view.loaded.clone() else {
+        return Err(CommandError::of("params.invalid", "file", format!("`{file}`: no folder is open, `view.open` opens one")));
+    };
+    let index = drawings::files_of(loaded.checked.as_ref()).get(file.as_str()).copied();
+    let (Some(checked), Some(index)) = (loaded.checked.as_ref(), index) else {
+        return Err(CommandError::of("params.invalid", "file", format!("`{file}` is no file of the folder open")));
+    };
+    // The check of each library that the folder does not use, made once for all the names of that library.
+    let mut used: HashMap<String, Option<(labcraft_check::Checked, labcraft_types::Interner)>> = HashMap::new();
+    let mut drawn = |name: &str, whole: bool| {
+        let library = name.rsplit_once('.').map_or("", |(library, _)| library);
+        let known = library.is_empty()
+            || checked.libraries.iter().any(|declared| declared.name == library)
+            || labcraft_check::PrimitiveLibrary::from_name(library).is_some();
+        if known {
+            return call_drawn(checked, index, &loaded.names, name, (&state, &style), whole);
+        }
+        match used.entry(library.to_owned()).or_insert_with(|| using(session, library)) {
+            Some((checked, names)) => call_drawn(checked, 0, names, name, (&state, &style), whole),
+            None => Ok(None),
+        }
+    };
+    match names {
+        Err(name) => Ok(json!({ "block": drawn(&name, true)? })),
+        Ok(names) => {
+            let mut drawings = serde_json::Map::new();
+            for name in names {
+                if !drawings.contains_key(&name) {
+                    // One name that fails to draw is `null`, the others drawn all the same.
+                    let drawing = drawn(&name, false).ok().flatten().unwrap_or(Value::Null);
+                    drawings.insert(name, drawing);
+                }
+            }
+            Ok(json!({ "drawings": drawings }))
+        }
+    }
+}
+
+/// A check of one file that uses `library`, with the libraries of the session (`--lib-path`, then the shipped ones):
+/// where a call of a library that the folder does not use yet is drawn, as `node.add` would write it with its `use`. None
+/// when the check holds no such library.
+fn using(session: &Session, library: &str) -> Option<(labcraft_check::Checked, labcraft_types::Interner)> {
+    using_for(session, library, false, &session.config.limits)
+}
+
+/// [`using`], with a check for a run when `for_run`: then the files of every library it uses are in `files`, each
+/// resolved and typed as a file of the folder is, which is what draws one.
+fn using_for(
+    session: &Session,
+    library: &str,
+    for_run: bool,
+    limits: &labcraft_types::Limits,
+) -> Option<(labcraft_check::Checked, labcraft_types::Interner)> {
+    use labcraft_check::{Content, LibrarySource, Origin, SourceFile};
+    let text = format!("labcraft 1\n\nuse {library}\n\nfn ghost() -> () {{}}\n");
+    let mut root = LibrarySource::new(String::new(), String::new(), Origin::Project);
+    root.files.push(SourceFile { shown: "ghost.lcf".to_owned(), content: Content::Bytes(std::borrow::Cow::Owned(text.into_bytes())) });
+    let in_the_walk = std::collections::HashSet::new();
+    let host = crate::folders::Host {
+        ws: &*session.ws,
+        shipped: &session.config.shipped,
+        lib_paths: &session.config.lib_paths,
+        in_the_walk: &in_the_walk,
+        current: Some(&session.root),
+        limits,
+        seen: None,
+        hashes: None,
+    };
+    let mut names = session.config.shipped.names();
+    let work = || {
+        if for_run { labcraft_check::check_for_run(root, &host, &mut names, limits) } else { labcraft_check::check(root, &host, &mut names, limits) }
+    };
+    let checked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).ok()?;
+    checked.libraries.iter().any(|declared| declared.name == library).then_some((checked, names))
+}
+
+/// Checks the shipped library `library` once for the session, when it is one, and lists its functions and its types with
+/// those of the other shipped libraries asked for (ide.md 4): what shows one of them in a tab, read only. A name that is
+/// no shipped library, or a library that does not check, lists nothing.
+fn open_shipped(session: &mut Session, library: &str) {
+    if session.view.shipped.contains_key(library) {
+        return;
+    }
+    let Some(folder) = session.config.shipped.find(library).map(crate::shipped::ShippedLibrary::shown) else { return };
+    // Each file keeps the first diagnostics of its picture, as for the folder (`drawings::load`).
+    let mut limits = session.config.limits.clone();
+    limits.keep_per_file = labcraft_diagram::MAX_LINES;
+    let Some((checked, names)) = using_for(session, library, true, &limits) else { return };
+    let loaded = drawings::shipped_loaded(checked, names, &folder, &limits);
+    let view = &mut session.view;
+    view.now.shipped.extend(listed(&loaded));
+    // A type named by its library, as `functions.list` names it (`visa.Address`).
+    view.now
+        .shipped_types
+        .extend(listed_types(&loaded).into_iter().map(|listed| ListedType { name: format!("{library}.{}", listed.name), ..listed }));
+    view.shipped.insert(library.to_owned(), Arc::new(loaded));
+    view.publish();
+}
+
+/// [`labcraft_diagram::call_block`] in `checked.files[file]`, as JSON, or with `whole` false its drawing alone
+/// ([`labcraft_diagram::call_drawing`]); none when it gives no block. A bug of the tool there is an `internal` error of
+/// the command, never the session stopped.
+fn call_drawn(
+    checked: &labcraft_check::Checked,
+    file: usize,
+    names: &labcraft_types::Interner,
+    name: &str,
+    (state, style): (&ViewState, &Arc<Style>),
+    whole: bool,
+) -> Result<Option<Value>, CommandError> {
+    let limits = DiagramLimits::default();
+    let work = || {
+        style::scope(style, || {
+            if whole {
+                labcraft_diagram::call_block(checked, file, names, name, state, &limits).map(|block| serde_json::to_value(&block))
+            } else {
+                labcraft_diagram::call_drawing(checked, file, names, name, state, &limits).map(|drawing| serde_json::to_value(&drawing))
+            }
+        })
+    };
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)) {
+        Ok(Some(written)) => written.map(Some).map_err(|error| CommandError::internal(format!("the block does not write as JSON: {error}"))),
+        Ok(None) => Ok(None),
+        Err(_) => Err(CommandError::internal(format!("internal error, which is a bug of the tool: {}", crate::panics::last_panic()))),
+    }
+}
+
 /// The settings changed, or were read: published, and the windows drawn again when what they draw changed.
 pub(crate) fn settings_changed(session: &mut Session) {
     let values = session.settings.drawn().values();
     let standard = values.standard_everywhere;
-    let appearance =
-        labcraft_diagram::Appearance { neutral_blocks: values.neutral_blocks, library_colors: values.library_colors, by_type: values.by_type };
+    let appearance = labcraft_diagram::Appearance {
+        neutral_blocks: values.neutral_blocks,
+        library_colors: values.library_colors,
+        by_type: values.by_type,
+        channel_color: values.channel_color,
+    };
     let drawn_again = standard != session.view.now.standard_everywhere || appearance != session.view.appearance;
     session.view.now.settings = Arc::new(session.settings.stores.clone());
     session.view.now.standard_everywhere = standard;
@@ -690,7 +914,7 @@ fn publish_arms(view: &View, window: &mut Window) {
 /// With `forget_picks`, an iteration selector moved or another trace arrived: the tabs the developer picked give way to
 /// the arms the run took (notation 6.1).
 fn revalue(view: &mut View, window: &mut Window, forget_picks: bool) {
-    let drawing = window.shown.drawing.clone().filter(|_| window.drawn);
+    let drawing = window.shown.drawing.clone().filter(|_| window.shown.drawn);
     let file = window.file.clone().unwrap_or_default();
     let choice = Choice { iterations: view.views.get(&file).map(|of| of.iterations.clone()).unwrap_or_default() };
     let overlay = match (drawing, &window.traced.kept) {
@@ -836,7 +1060,7 @@ fn look_at_trace_in(ws: &dyn Workspace, view: &mut View, window: &mut Window) ->
     if let (Some((path, shown)), Some(loaded)) = (&target, &view.loaded)
         && let Some(function) = loaded.functions.iter().find(|function| function.shown == file)
     {
-        let drawing = window.shown.drawing.clone().filter(|_| window.drawn);
+        let drawing = window.shown.drawing.clone().filter(|_| window.shown.drawn);
         // A trace that a run replaces while it is read is read again from its start (`docs/cli.md`, 7.4), a few times.
         let mut before = stamp.clone();
         let mut settled = false;
@@ -878,8 +1102,10 @@ fn look_at_trace_in(ws: &dyn Workspace, view: &mut View, window: &mut Window) ->
 /// added (`LC7005`) and what reading its trace added.
 fn compose_report(view: &mut View) {
     let Some(checked) = view.checked.clone() else { return };
+    // What a function of a shipped library adds is no diagnostic of the folder.
     let added: Vec<&Report> = std::iter::once(&view.main)
         .chain(&view.detached)
+        .filter(|window| !window.file.as_deref().is_some_and(|file| file.starts_with(crate::shipped::PREFIX)))
         .flat_map(|window| [&window.drawing_report, &window.trace_report])
         .flatten()
         .filter(|added| !is_empty(added))
@@ -961,8 +1187,9 @@ pub fn files_changed(session: &mut Session) {
     let view = &mut session.view;
     // A function whose file went away is no longer shown; what was kept of a file gone goes too.
     let exists = |name: &String, functions: &[Listed]| functions.iter().any(|listed| listed.function == *name);
-    let functions = view.now.functions.clone();
-    let types: BTreeSet<String> = view.now.types.iter().map(|listed| listed.file.clone()).collect();
+    // The shipped functions and types stay: their files never change.
+    let functions: Vec<Listed> = view.all_listed().cloned().collect();
+    let types: BTreeSet<String> = view.now.types.iter().chain(&view.now.shipped_types).map(|listed| listed.file.clone()).collect();
     let still = |tab: &Opened| match tab {
         Opened::Function(name) => exists(name, &functions),
         Opened::Type(file) => types.contains(file),
@@ -1011,7 +1238,46 @@ pub fn files_changed(session: &mut Session) {
             last.program = None;
         }
     }
+    refresh_operator(view);
     compose_report(view);
+}
+
+/// Works out the panel of the operator window again, after a check: a window whose function went away closes, as a detached
+/// window does.
+pub(crate) fn refresh_operator(view: &mut View) {
+    let Some(function) = view.now.operator.as_ref().map(|operator| operator.function.clone()) else { return };
+    view.publish();
+    if !view.now.functions.iter().any(|listed| listed.function == function) {
+        view.now.operator = None;
+        return;
+    }
+    let panel = operator_panel(view, &function);
+    let generation = view.count();
+    if let Some(operator) = &mut view.now.operator {
+        operator.panel = panel;
+        operator.generation = generation;
+    }
+}
+
+/// Opens the operator window on `function`, a function of the folder, with its panel.
+pub(crate) fn open_operator(view: &mut View, function: String) {
+    view.now.operator = Some(Operator { function, panel: None, generation: 0, raised: 0 });
+    refresh_operator(view);
+}
+
+/// The panel of `function` with the starting values of its elements, as the view `Panel` shows it at rest (ide.md 3), from the
+/// folder as it was checked; none while the function does not draw. A bug of the tool there leaves the window without its
+/// panel, never the session without its state.
+fn operator_panel(view: &View, function: &str) -> Option<Arc<[labcraft_diagram::panel::Element]>> {
+    let loaded = view.loaded.as_deref()?;
+    let file = file_for(&view.now.functions, function)?;
+    if !view.now.functions.iter().any(|listed| listed.function == function && listed.file == file && listed.drawable) {
+        return None;
+    }
+    let checked = loaded.checked.as_ref()?;
+    let index = *drawings::files_of(Some(checked)).get(file)?;
+    let work = || panel_at_rest(checked, index, &loaded.names);
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).ok().map(Arc::from)
 }
 
 /// Draws with these values of the notation (`--style`, notation 10); the nodes glide to their new places.
@@ -1056,9 +1322,14 @@ pub(crate) fn file_for<'a>(functions: &'a [Listed], name: &str) -> Option<&'a st
     matching().find(|listed| listed.drawable).or_else(|| matching().next()).map(|listed| listed.file.as_str())
 }
 
+/// The file that shows the function of this name, as [`file_for`] gives it: of the folder, else of a shipped library.
+pub(crate) fn file_named<'a>(view: &'a View, name: &str) -> Option<&'a str> {
+    file_for(&view.now.functions, name).or_else(|| file_for(&view.now.shipped, name))
+}
+
 /// Shows the function of this name in the window of the project.
 fn choose(view: &mut View, name: &str) {
-    let file = file_for(&view.now.functions, name).map(str::to_owned);
+    let file = file_named(view, name).map(str::to_owned);
     let main = &mut view.main;
     // A trace opened by hand is that of one function.
     if main.shown.function.as_deref() != Some(name) {
@@ -1094,14 +1365,19 @@ fn choose_tab(view: &mut View, tab: &Opened) {
 }
 
 fn known(view: &View, name: &str) -> Result<(), CommandError> {
-    if view.now.functions.iter().any(|listed| listed.function == name) {
+    if view.all_listed().any(|listed| listed.function == name) {
         return Ok(());
     }
     if view.folder.is_none() {
         return Err(CommandError::of("params.invalid", "function", format!("unknown function `{name}`: no folder is open, `view.open` opens one")));
     }
-    let names: Vec<&str> = view.now.functions.iter().map(|listed| listed.function.as_str()).take(10).collect();
-    Err(CommandError::of("params.invalid", "function", format!("unknown function `{name}`: not a function of the folder open")).expecting(&names))
+    let names: Vec<&str> = view.all_listed().map(|listed| listed.function.as_str()).take(10).collect();
+    Err(CommandError::of(
+        "params.invalid",
+        "function",
+        format!("unknown function `{name}`: not a function of the folder open nor of a shipped library"),
+    )
+    .expecting(&names))
 }
 
 /// The file of the function of this name that the viewer shows for it: the one of its window, when one shows it.
@@ -1111,13 +1387,13 @@ fn file_of(view: &View, name: &str) -> String {
     {
         return file.to_owned();
     }
-    file_for(&view.now.functions, name).unwrap_or_default().to_owned()
+    file_named(view, name).unwrap_or_default().to_owned()
 }
 
 /// The picture of a function in its view state, whether it is drawn, its entry of `diagrams` in `labcraft-diagram/1`,
 /// and what drawing it added to the report of the check (`LC7005`, in this view state).
 fn render(view: &View, name: &str, file: &str) -> Option<(Arc<Drawing>, bool, Value, Report)> {
-    render_in(view, view.loaded.as_deref()?, name, file)
+    render_in(view, view.loaded_of(file)?, name, file)
 }
 
 /// [`render`] over a folder as it was checked: the current one, or the one a file last drew in.
@@ -1133,8 +1409,11 @@ fn render_in(view: &View, loaded: &Loaded, name: &str, file: &str) -> Option<(Ar
             drawings::drawing_apart(function, loaded.checked.as_ref(), &files, &loaded.names, &state, &DiagramLimits::default(), keeping, &mut added);
         // The block of the function alone and its panel, for a tab that shows the view `Block` or `Panel` (ide.md 3); an
         // export never has them.
-        if let (Some(drawing), Some(checked), Some(&index)) = (drawing.as_mut(), loaded.checked.as_ref(), files.get(file)) {
-            if view.shows(name, window::ViewKind::Block) {
+        let (mut panel, mut panel_inputs, mut panel_failed) = (None, Vec::new(), false);
+        if let (Some(checked), Some(&index)) = (loaded.checked.as_ref(), files.get(file)) {
+            if let Some(drawing) = drawing.as_mut()
+                && view.shows(name, window::ViewKind::Block)
+            {
                 // A bug of the tool there leaves the view without its block, and says so; never the session without its
                 // drawing.
                 let work = || labcraft_diagram::own_block(checked, index, &loaded.names, &state.appearance, &DiagramLimits::default());
@@ -1146,12 +1425,14 @@ fn render_in(view: &View, loaded: &Loaded, name: &str, file: &str) -> Option<(Ar
                     }
                 }
             }
+            // The panel even when the function does not draw: what its file declares, which the view edits (ide.md 3, #611).
             if view.shows(name, window::ViewKind::Panel) {
                 // As for the block: a bug of the tool leaves the view without its panel, and says so.
-                let work = || labcraft_diagram::panel::own_panel(checked, index, &loaded.names);
+                let work = || (panel_at_rest(checked, index, &loaded.names), labcraft_diagram::panel::own_inputs(checked, index, &loaded.names));
                 match std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)) {
-                    Ok(elements) => drawing.panel = Some(elements),
+                    Ok((elements, inputs)) => (panel, panel_inputs) = (Some(elements), inputs),
                     Err(_) => {
+                        panel_failed = true;
                         let message = format!("internal error, which is a bug of the tool: {}", crate::panics::last_panic());
                         added.push(labcraft_types::Diagnostic::new(Code::Lc0099, message, function.shown.as_str()));
                     }
@@ -1159,16 +1440,50 @@ fn render_in(view: &View, loaded: &Loaded, name: &str, file: &str) -> Option<(Ar
             }
         }
         let drawn = drawing.is_some();
-        let picture = if is_empty(&added) {
+        let mut picture = if is_empty(&added) {
             drawings::picture(function, drawing, &loaded.report)
         } else {
             let mut report = loaded.report.clone();
             report.merge(added.clone());
             drawings::picture(function, drawing, &report)
         };
+        (picture.panel, picture.panel_inputs, picture.panel_failed) = (panel, panel_inputs, panel_failed);
         let picture = Arc::new(picture);
         Some((picture, drawn, entry_of(name, file, drawn, nodes, &codes), added))
     })
+}
+
+/// The panel of the function of file `index` with the starting values of its elements, as the view `Panel` shows it at rest.
+fn panel_at_rest(checked: &labcraft_check::Checked, index: usize, names: &labcraft_types::Interner) -> Vec<labcraft_diagram::panel::Element> {
+    let mut elements = labcraft_diagram::panel::own_panel(checked, index, names);
+    starting_values(&mut elements, checked, index, names);
+    elements
+}
+
+/// At most this many bytes of the text of the starting value of an element.
+const STARTING_LIMIT: usize = 64 * 1024;
+
+/// Gives the elements of a panel their starting values (ide.md 3): its panel lowered alone, as a run would start it, and
+/// the values written by the runtime. A function that does not lower, which `check` says why, shows them without values.
+fn starting_values(
+    elements: &mut [labcraft_diagram::panel::Element],
+    checked: &labcraft_check::Checked,
+    index: usize,
+    names: &labcraft_types::Interner,
+) {
+    if elements.is_empty() {
+        return;
+    }
+    // Lowering may name what it meets: on a copy, so that the names of the session stay those its check gave.
+    let mut names = names.clone();
+    let Ok(program) = labcraft_ir::lower_panel(checked, index, &mut names) else { return };
+    let mut starting: HashMap<String, labcraft_runtime::report::Starting> =
+        labcraft_runtime::report::panel_start(&program, &names, STARTING_LIMIT).into_iter().map(|start| (start.element.clone(), start)).collect();
+    for element in elements {
+        let Some(start) = starting.remove(&element.name) else { continue };
+        element.value = serde_json::from_str(&start.value).ok();
+        element.text = start.text;
+    }
 }
 
 /// Draws the function of each window.
@@ -1198,7 +1513,7 @@ fn draw_in(view: &mut View, window: &mut Window, glide: bool) -> Value {
     let before = window.shown.drawing.clone();
     // The values of the drawing before are not those of this one: they come once its trace is read.
     window.traced.due = true;
-    window.drawn = false;
+    window.shown.drawn = false;
     window.traced.kept = None;
     window.shown.run = None;
     window.trace_report = None;
@@ -1214,6 +1529,13 @@ fn draw_in(view: &mut View, window: &mut Window, glide: bool) -> Value {
         }
         _ => None,
     };
+    // An element that the panel of the file no longer has leaves the selection: a node stays while its name names one, and an
+    // element is known by its name (decision of the owner, 2026-12-05).
+    if let (Some(file), false) = (window.file.as_deref(), window.shown.selection.elements.is_empty())
+        && let Some(names) = panel_names(view, file)
+    {
+        window.shown.selection.elements.retain(|name| names.contains(name.as_str()));
+    }
     let Some((file, (picture, drawn, entry, added))) = rendered else {
         keep_lines(&mut window.shown.selection, before.as_deref(), None);
         window.shown.drawing = None;
@@ -1223,15 +1545,16 @@ fn draw_in(view: &mut View, window: &mut Window, glide: bool) -> Value {
         window.entry = Value::Null;
         return Value::Null;
     };
-    window.drawn = drawn;
+    window.shown.drawn = drawn;
     let shown = if drawn {
-        view.last.insert(file.clone(), Last { drawing: picture.clone(), program: view.loaded.clone(), appearance: view.appearance.clone() });
+        view.last
+            .insert(file.clone(), Last { drawing: picture.clone(), program: view.loaded_of(&file).cloned(), appearance: view.appearance.clone() });
         window.shown.kept = false;
         picture
     } else if let Some(last) = view.last.get(&file) {
         window.shown.kept = true;
         let (kept, program) = (last.drawing.clone(), last.program.clone());
-        if last.appearance == view.appearance {
+        let kept = if last.appearance == view.appearance {
             kept
         } else {
             // The file no longer draws, and the reader changed the appearance since: the drawing kept is drawn again in the
@@ -1251,6 +1574,16 @@ fn draw_in(view: &mut View, window: &mut Window, glide: bool) -> Value {
             let drawing = again.unwrap_or(kept);
             view.last.insert(file.clone(), Last { drawing: drawing.clone(), program, appearance: view.appearance.clone() });
             drawing
+        };
+        // Patched once per change of the panel: the drawing kept holds it after.
+        match with_panel_of(&kept, &picture) {
+            Some(patched) => {
+                if let Some(last) = view.last.get_mut(&file) {
+                    last.drawing = patched.clone();
+                }
+                patched
+            }
+            None => kept,
         }
     } else {
         window.shown.kept = false;
@@ -1263,6 +1596,32 @@ fn draw_in(view: &mut View, window: &mut Window, glide: bool) -> Value {
     window.shown.arms = view.views.get(&file).map(|of| of.arms.clone()).unwrap_or_default();
     window.entry = entry.clone();
     entry
+}
+
+/// The drawing kept of a function that no longer draws, with the panel of its file now, that of `now`: the panel is not the
+/// drawing kept, and the view `Panel` edits it (ide.md 3, #611). None when it has that panel already, or when `now` has none
+/// because no tab shows the view: the elements selected keep the panel they were read from.
+fn with_panel_of(kept: &Arc<Drawing>, now: &Drawing) -> Option<Arc<Drawing>> {
+    let asked = now.panel.is_some() || now.panel_failed;
+    let same = kept.panel == now.panel && kept.panel_inputs == now.panel_inputs && kept.panel_failed == now.panel_failed;
+    if !asked || same {
+        return None;
+    }
+    let mut drawing = Drawing::clone(kept);
+    drawing.panel.clone_from(&now.panel);
+    drawing.panel_inputs.clone_from(&now.panel_inputs);
+    drawing.panel_failed = now.panel_failed;
+    Some(Arc::new(drawing))
+}
+
+/// The names of the elements of the panel of the file, as the check of the folder reads it; none while the folder is not
+/// checked or does not hold the file.
+fn panel_names<'a>(view: &'a View, file: &str) -> Option<std::collections::HashSet<&'a str>> {
+    let loaded = view.loaded_of(file)?;
+    let checked = loaded.checked.as_ref()?;
+    let index = *drawings::files_of(loaded.checked.as_ref()).get(file)?;
+    let items = checked.files.get(index)?.file.panel.as_ref().map(|section| section.items.as_slice()).unwrap_or_default();
+    Some(items.iter().map(|item| loaded.names.resolve(item.name)).collect())
 }
 
 /// A node named by its line (`@N`, commands.md 9.2) stays in the selection while the same node, known by its key, starts
@@ -1280,7 +1639,10 @@ fn keep_lines(selection: &mut window::Selection, before: Option<&Drawing>, after
     };
     selection.nodes.retain(|name| !name.starts_with('@') || stays(name));
     selection.wires.retain(|wire| {
-        wire.split(|letter: char| !(letter.is_alphanumeric() || letter == '@' || letter == '_')).filter(|piece| piece.starts_with('@')).all(stays)
+        wire.wire
+            .split(|letter: char| !(letter.is_alphanumeric() || letter == '@' || letter == '_'))
+            .filter(|piece| piece.starts_with('@'))
+            .all(stays)
     });
 }
 
@@ -1299,33 +1661,33 @@ fn entry_of(name: &str, file: &str, drawn: bool, nodes: Option<u64>, codes: &[Co
     entry
 }
 
-/// The inputs of `function` with no default, as `check` declared them, its element parameters left out: run directly, each is an
-/// element of its own (spec 10.1); none when it did not declare it.
-fn needs(loaded: &Loaded, files: &HashMap<&str, usize>, function: &Function) -> Vec<String> {
-    let Some(checked) = loaded.checked.as_ref() else { return Vec::new() };
-    let library =
-        files.get(function.shown.as_str()).and_then(|index| checked.files.get(*index)).and_then(|file| checked.libraries.get(file.library as usize));
-    let declared = function.name.rsplit('.').next().and_then(|name| loaded.names.find(name)).and_then(|name| library?.functions.get(&name));
-    declared
-        .map(|declared| {
-            declared
-                .params
-                .iter()
-                .filter(|param| !param.has_default && !param.element)
-                .map(|param| loaded.names.resolve(param.name).to_owned())
-                .collect()
-        })
-        .unwrap_or_default()
+/// The inputs of `function`, as `check` declared them, its element parameters left out: run directly, each is an element
+/// of its own (spec 10.1). Gives those with no default, then all of them; none when it did not declare it.
+fn inputs(loaded: &Loaded, declared: Option<&DeclaredFunction>) -> (Vec<String>, Vec<String>) {
+    let mut needs = Vec::new();
+    let mut inputs = Vec::new();
+    for param in declared.iter().flat_map(|declared| declared.params.iter()).filter(|param| !param.element) {
+        let name = loaded.names.resolve(param.name).to_owned();
+        if !param.has_default {
+            needs.push(name.clone());
+        }
+        inputs.push(name);
+    }
+    (needs, inputs)
 }
 
-/// Whether `function` is declared `extern` (spec 4.1): it has no body, so no run starts at it (`LC8113`).
-fn external(loaded: &Loaded, files: &HashMap<&str, usize>, function: &Function) -> bool {
-    let Some(checked) = loaded.checked.as_ref() else { return false };
+/// Whether `function` reads its panel while it runs, as `check` found it.
+fn live(loaded: &Loaded, files: &HashMap<&str, usize>, function: &Function) -> bool {
+    let checked = loaded.checked.as_ref();
+    files.get(function.shown.as_str()).and_then(|index| checked?.files.get(*index)).is_some_and(|file| file.resolved.reads_panel_live())
+}
+
+/// `function` as `check` declared it, if it did.
+fn declared<'a>(loaded: &'a Loaded, files: &HashMap<&str, usize>, function: &Function) -> Option<&'a DeclaredFunction> {
+    let checked = loaded.checked.as_ref()?;
     let library =
         files.get(function.shown.as_str()).and_then(|index| checked.files.get(*index)).and_then(|file| checked.libraries.get(file.library as usize));
-    let declared: Option<&DeclaredFunction> =
-        function.name.rsplit('.').next().and_then(|name| loaded.names.find(name)).and_then(|name| library?.functions.get(&name));
-    declared.is_some_and(|declared| declared.external)
+    function.name.rsplit('.').next().and_then(|name| loaded.names.find(name)).and_then(|name| library?.functions.get(&name))
 }
 
 /// The types of the folder, by their file: those the check read, and each other `.lct` of the folder.
@@ -1365,14 +1727,19 @@ fn listed(loaded: &Loaded) -> Vec<Listed> {
         .map(|function: &Function| {
             let counts = loaded.report.counts_of(&function.shown);
             let drawable = files.contains_key(function.shown.as_str()) && loaded.report.keeping_from_drawing(&function.shown).is_empty();
+            let declared = declared(loaded, &files, function);
+            let (needs, inputs) = inputs(loaded, declared);
             Listed {
                 function: function.name.clone(),
                 file: function.shown.clone(),
                 drawable,
                 errors: counts.errors,
                 warnings: counts.warnings,
-                needs: needs(loaded, &files, function),
-                external: external(loaded, &files, function),
+                needs,
+                inputs,
+                // Declared `extern` (spec 4.1): it has no body, so no run starts at it (`LC8113`).
+                external: declared.is_some_and(|declared| declared.external),
+                live: live(loaded, &files, function),
             }
         })
         .collect()

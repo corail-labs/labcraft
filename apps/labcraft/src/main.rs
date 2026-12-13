@@ -1,6 +1,8 @@
 //! `labcraft`, the desktop IDE (`docs/architecture.md`, 12.9; `docs/ide.md`; `docs/cli.md`, section 8): the window of
 //! `ide` on eframe, the session of the project on a thread of its own, the disk, the dialogs, the projects opened
 //! last. One project per window: a project opened from a window that shows one opens in a window of its own.
+//! On Windows it is a program of the window: started outside a terminal it opens no console (#662).
+#![cfg_attr(windows, windows_subsystem = "windows")]
 #![deny(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -16,9 +18,9 @@
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::sync::Arc;
 use std::sync::mpsc::Receiver;
-use std::time::Instant;
+use std::sync::{Arc, OnceLock};
+use std::time::{Instant, SystemTime};
 
 use craft_dialogs::{Answer, Dialogs, FileDialog};
 use craft_settings::{Location, Settings, SettingsStore};
@@ -29,8 +31,10 @@ use labcraft::agents::{Agents, Channel};
 use labcraft::args::{self, Asked, Options};
 use labcraft::examples;
 use labcraft::frames::{self, Frames};
+use labcraft::install::{self, Installer, Step};
 use labcraft::session::{self, Handle, Opening};
 use labcraft::target;
+use labcraft::updates::Checker;
 use labcraft_diagram::style;
 use labcraft_editor::Canvas;
 use labcraft_engine::settings as keyed;
@@ -40,6 +44,13 @@ use serde_json::{Map, Value, json};
 
 /// Exit code of wrong usage, as for `labcraft-cli` (`docs/cli.md`, section 1).
 const WRONG_USAGE: u8 = 2;
+
+/// Exit code of a bug that closed the window: that of a Rust program that panics (`docs/cli.md`, section 8).
+const PANICKED: u8 = 101;
+
+/// The panic that stopped the program (#701): the first of the main thread, where the window turns. Those of the other
+/// threads, which the session and the agents catch, never reach it.
+static WINDOW_PANIC: OnceLock<String> = OnceLock::new();
 
 /// At most this many recent projects on the start page *(proposed)* (ide.md 10).
 const MAX_RECENT: usize = 12;
@@ -97,8 +108,26 @@ impl Prefs {
 
 #[cfg(test)]
 mod tests {
-    use super::{Prefs, keyed};
+    use super::{PANICKED, Prefs, bug_said, ended, keyed};
     use serde_json::{Map, json};
+    use std::process::ExitCode;
+
+    /// #701: the box of a bug that stopped the program says what the panic said and where to report it, the issues of
+    /// the repository.
+    #[test]
+    fn a_bug_says_what_it_was_and_where_to_report_it() {
+        let said = bug_said("panicked at apps/labcraft/src/main.rs:12:5:\nhalf drawn");
+        assert!(said.contains("panicked at apps/labcraft/src/main.rs:12:5:\nhalf drawn"), "{said}");
+        assert!(said.contains("https://github.com/corail-labs/labcraft/issues"), "{said}");
+    }
+
+    /// #701 and #662: a panic that stopped the program, stderr piped as in a test, a script or the CI, exits with 101
+    /// and opens no box: one would wait here for a click that never comes.
+    #[test]
+    fn a_bug_with_stderr_piped_exits_101_without_a_box() {
+        assert_eq!(ended(Err(Box::new("half drawn"))), ExitCode::from(PANICKED));
+        assert_eq!(PANICKED, 101);
+    }
 
     /// craft-settings keeps the keys of the viewer of M0v in the file: read once, then never again, and never over the
     /// settings that the window kept.
@@ -128,14 +157,21 @@ fn theme_name(theme: labcraft_diagram::Theme) -> &'static str {
 }
 
 fn main() -> ExitCode {
-    // A bug caught in the session says where it happened (`LC0099`, commands.md 3); a bug of the window is printed.
+    // A bug caught in the session is the `internal` error of its command (commands.md 3); a bug of the window, or one
+    // before it opens, is printed, and said in a box when stderr goes nowhere ([`ended`]).
     labcraft_cli::fmt::keep_panics_and_print_them();
+    keep_the_panic_of_the_window();
+    // A bug of the window comes back here once its loop has ended (winit resumes the panic of its callback): the box
+    // opens here rather than in the hook, where the loop of a dying window would turn under it (cli.md 8, #701).
+    ended(std::panic::catch_unwind(open))
+}
+
+/// Opens what the command line asks for (cli.md 8): its usage, its version, a project in its window or in the window
+/// that already shows it.
+fn open() -> ExitCode {
     let asked = match args::parse(std::env::args_os().skip(1)) {
         Ok(asked) => asked,
-        Err(message) => {
-            let _ = write!(std::io::stderr(), "labcraft: {message}\n{}", args::USAGE);
-            return ExitCode::from(WRONG_USAGE);
-        }
+        Err(message) => return wrong_usage(&message),
     };
     let mut options = match asked {
         Asked::Help => {
@@ -155,10 +191,7 @@ fn main() -> ExitCode {
                 options.folder = Some(target.folder);
                 options.file = target.file;
             }
-            Err(message) => {
-                let _ = write!(std::io::stderr(), "labcraft: {message}\n{}", args::USAGE);
-                return ExitCode::from(WRONG_USAGE);
-            }
+            Err(message) => return wrong_usage(&message),
         }
     }
     if let (Some(folder), Some(file)) = (&options.folder, &options.file)
@@ -190,7 +223,9 @@ fn main() -> ExitCode {
             let install = craft_ui_contract::InstallSpec::new(shell, Arc::new(craft_window::system::SystemWindows))
                 .frame(decision)
                 .system(system)
-                .app_id("labcraft");
+                .app_id("labcraft")
+                // The links the window opens (a release page, the cards of what is planned) go to the browser of the system.
+                .open_links(craft_platform::open::open_external);
             craft_ui_shell::shell::embed::install(&creation.egui_ctx, install, &fonts())?;
             Ok(Box::new(App::new(&creation.egui_ctx, options)))
         }),
@@ -198,9 +233,83 @@ fn main() -> ExitCode {
     match started {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            let _ = writeln!(std::io::stderr(), "labcraft: {error}");
+            let said = format!("labcraft: {error}\n");
+            let _ = write!(std::io::stderr(), "{said}");
+            tell(&said);
             ExitCode::FAILURE
         }
+    }
+}
+
+/// Whether this process has no stderr: a program of the window on Windows started without a redirect, from the Start
+/// menu, a double click or a terminal. Elsewhere, never.
+fn stderr_goes_nowhere() -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::AsRawHandle;
+        std::io::stderr().as_raw_handle().is_null()
+    }
+    #[cfg(not(windows))]
+    false
+}
+
+/// How the program ended (cli.md 8): with the code of [`open`], or stopped by a bug, which the hook has printed and
+/// which a box says too when stderr goes nowhere.
+fn ended(opened: std::thread::Result<ExitCode>) -> ExitCode {
+    opened.unwrap_or_else(|_| {
+        tell(&bug_said(WINDOW_PANIC.get().map_or("a panic", String::as_str)));
+        ExitCode::from(PANICKED)
+    })
+}
+
+/// Keeps in [`WINDOW_PANIC`] what the first panic of the main thread said, its message and where it happened; the
+/// hook that was there still runs.
+fn keep_the_panic_of_the_window() {
+    let before = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        if std::thread::current().name() == Some("main") {
+            let _ = WINDOW_PANIC.set(info.to_string());
+        }
+        before(info);
+    }));
+}
+
+/// What the box says of a bug that stopped the program (cli.md 8): what the panic said, its message and where it
+/// happened, and where to report it.
+fn bug_said(panic: &str) -> String {
+    format!("labcraft: LabCraft stopped on a bug.\n{panic}\n\nPlease report it at {}/issues\n", labcraft_ide::catalog::REPOSITORY)
+}
+
+/// A wrong usage (cli.md 8): the message and the usage on stderr, and on Windows in a message box too, exit 2.
+fn wrong_usage(message: &str) -> ExitCode {
+    let said = format!("labcraft: {message}\n{}", args::USAGE);
+    let _ = write!(std::io::stderr(), "{said}");
+    tell(&said);
+    ExitCode::from(WRONG_USAGE)
+}
+
+/// What a program of the window would say on a console that it does not have (#662): a native message box, on Windows
+/// alone, closed before the process ends. Only when stderr goes nowhere: a redirect, a pipe or a test reads it there,
+/// and a box would wait for a click that never comes. Nothing when no box can be shown.
+fn tell(said: &str) {
+    if !stderr_goes_nowhere() {
+        return;
+    }
+    let (woken, wakes) = std::sync::mpsc::channel();
+    let mut dialogs: Dialogs<()> = Dialogs::new(craft_dialogs::Wake::new(move || {
+        let _ = woken.send(());
+    }));
+    let message = craft_dialogs::Message {
+        level: craft_dialogs::MessageLevel::Error,
+        title: "LabCraft".to_owned(),
+        description: said.trim_end().to_owned(),
+        buttons: craft_dialogs::MessageButtons::Ok,
+    };
+    dialogs.ask_message(message, ());
+    dialogs.show_pending::<eframe::Frame>(None);
+    // Each answer, and a worker that stops without one, wakes it.
+    while dialogs.is_open() && wakes.recv().is_ok() {
+        let _ = dialogs.take_answers();
     }
 }
 
@@ -254,6 +363,12 @@ struct App {
     timing: Option<Timing>,
     /// The files that `labcraft FILE` asked to show, taken from the channel, shown by the next `ui` (cli.md 8).
     shows: Vec<String>,
+    /// The checks for a newer version (ide.md 2).
+    updates: Checker,
+    /// `Install now` on its way: the download of the MSI (ide.md 2).
+    installer: Option<Installer>,
+    /// A download cancelled, until its thread ends: a new one waits for it.
+    cancelled: Option<Installer>,
 }
 
 impl App {
@@ -292,9 +407,13 @@ impl App {
             connecting: None,
             timing: std::env::var_os(frames::VARIABLE).is_some().then(Timing::new),
             shows: Vec::new(),
+            updates: Checker::of_the_process(),
+            installer: None,
+            cancelled: None,
         };
         app.ide.set_connects_agents(true);
         app.ide.set_reaches_hardware(true);
+        app.ide.set_checks_updates(true);
         if let Some(problem) = problem {
             app.say_on_start(problem);
         }
@@ -517,6 +636,7 @@ impl App {
         self.found = spawned.ok().map(|_| receiver);
     }
 
+    #[expect(clippy::disallowed_methods, reason = "the desktop app, never built for WASM, where the clock traps")]
     fn outward(&mut self, ctx: &egui::Context, asked: Outward) {
         match asked {
             // A folder given (the form of the palette) is taken as the dialog would give it.
@@ -537,8 +657,71 @@ impl App {
                 self.dialogs.ask(FileDialog::open().title("Open a trace").filter("Trace", &["jsonl"]), Ask::Trace(function))
             }
             Outward::ConnectAgent => self.connect_agents(ctx),
+            Outward::InstallUpdate(version) => self.install(ctx, &version),
+            Outward::CancelUpdate => {
+                if let Some(installer) = self.installer.take() {
+                    installer.cancel();
+                    self.cancelled = Some(installer);
+                }
+            }
+            Outward::CheckUpdates => {
+                let found = self.updates.ask(SystemTime::now(), waker(ctx));
+                self.update_found(found);
+            }
             // The window never asks it here, whose files are on the disk (`catalog::DOWNLOAD_ON_DISK`).
             Outward::Download => {}
+        }
+    }
+
+    /// `Install now` (ide.md 2): the download of the MSI of `version`, on a thread of its own. Not while a download
+    /// cancelled is still stopping: both would write the same files.
+    fn install(&mut self, ctx: &egui::Context, version: &str) {
+        if self.cancelled.as_ref().is_some_and(|cancelled| !cancelled.ended()) {
+            self.ide.update_failed("the download cancelled is still stopping: try again in a moment".to_owned());
+            return;
+        }
+        self.cancelled = None;
+        let Some(release) = self.updates.newest(version).cloned() else {
+            self.ide.update_failed(format!("LabCraft {version} is no longer the newest release: check again"));
+            return;
+        };
+        let started = install::GitHub::new()
+            .and_then(|github| Installer::start(release, std::env::temp_dir().join(install::FOLDER), Arc::new(github), waker(ctx)));
+        match started {
+            Ok(installer) => self.installer = Some(installer),
+            Err(why) => self.ide.update_failed(why),
+        }
+    }
+
+    /// What the download of the MSI did since the last frame: its progress, or, once it matches, `msiexec` started and
+    /// the window closed (ide.md 2).
+    fn installing(&mut self, ctx: &egui::Context) {
+        let Some(installer) = &self.installer else { return };
+        for step in installer.steps() {
+            match step {
+                Step::Downloading(done, total) => self.ide.update_downloading(done, total),
+                Step::Ready(msi) => {
+                    self.installer = None;
+                    match install::msiexec(&msi).spawn() {
+                        // Its runs stop with the window; Windows Installer goes on alone.
+                        Ok(_) => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+                        Err(error) => self.ide.update_failed(format!("the Windows Installer cannot start ({error})")),
+                    }
+                    return;
+                }
+                Step::Failed(why) => {
+                    self.installer = None;
+                    self.ide.update_failed(why);
+                    return;
+                }
+            }
+        }
+    }
+
+    /// What a check for a newer version came to, if it answered, for the window (ide.md 2).
+    fn update_found(&mut self, found: Option<(labcraft_ide::updates::Found, bool)>) {
+        if let Some((found, asked)) = found {
+            self.ide.update_found(found, asked);
         }
     }
 
@@ -695,6 +878,13 @@ impl eframe::App for App {
                 self.ide.ask_canvas_move(project, function, &nodes, by);
             }
         }
+        let by_itself = self.ide.checks_updates_by_itself();
+        let found = self.updates.tick(SystemTime::now(), by_itself, waker(&ctx));
+        self.update_found(found);
+        // A window left alone draws no frame: the next check of the day, or the retry, asks for one.
+        if let Some(due) = self.updates.due_in(SystemTime::now()).filter(|_| by_itself) {
+            ctx.request_repaint_after(due);
+        }
         self.ask_about_agents();
         let host = self.project.as_ref().map(|project| project as &dyn Host);
         let outward = self.ide.show(ui, host, &self.start);
@@ -706,6 +896,8 @@ impl eframe::App for App {
         for asked in outward {
             self.outward(&ctx, asked);
         }
+        // After what the window asked in this frame: a `Cancel` clicked as the download ends wins over its end.
+        self.installing(&ctx);
         if self.ide.take_prefs_changed() {
             self.save_window();
             self.keep_policies();
@@ -920,4 +1112,10 @@ fn fonts() -> UiFonts<'static> {
         .app_face("Hack", FontData::from_static(labcraft_editor::HACK), &[FontRef::monospace(), FontRef::named(labcraft_editor::FAMILY)])
         .family(Family::named(labcraft_editor::FAMILY).monospaced())
         .system_fonts(SystemFonts::AfterCraft)
+}
+
+/// What a thread calls when its answer is there: the window draws it.
+fn waker(ctx: &egui::Context) -> impl Fn() + Send + 'static {
+    let ctx = ctx.clone();
+    move || ctx.request_repaint()
 }

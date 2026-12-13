@@ -34,6 +34,10 @@ pub enum Base {
     Enum,
     Struct,
     Session,
+    /// A queue (spec 8.3): a channel between loops, drawn apart from the data and from the resources (notation 4.1).
+    Queue,
+    /// A notifier (spec 8.3), a channel too.
+    Notifier,
     Error,
     Function,
     /// A type that an error left unknown, or a type variable.
@@ -77,7 +81,10 @@ pub fn family(types: &TypeTable, libraries: &[DeclaredLibrary], ty: TyId, holds:
             Ty::Struct(_) | Ty::Enum(_) if holds_resource(types, libraries, current, holds) => Base::Session,
             Ty::Struct(_) | Ty::Waveform(_) => Base::Struct,
             Ty::Enum(_) => Base::Enum,
-            Ty::Queue(_) | Ty::Ref(_) => Base::Session,
+            // A queue or a notifier is a channel, not a resource (spec 8.3, `docs/architecture.md` 14.4).
+            Ty::Queue(_) => Base::Queue,
+            Ty::Notifier(_) => Base::Notifier,
+            Ty::Ref(_) => Base::Session,
             Ty::Function { .. } => Base::Function,
             Ty::Named { library, name } => {
                 let declared = library_named(libraries, *library).and_then(|library| library.types.get(name));
@@ -102,9 +109,9 @@ enum Visit {
     Leave(TyId, Vec<TyId>),
 }
 
-/// Whether a value of this type holds one of the resource family (notation 4.1: an opaque type, a `ref<T>`, a
-/// `queue<T>`), at any depth: a struct or a variant that holds a resource is a resource too (spec 8.1). Without recursion,
-/// so a chain of declared types as long as a library allows does not overflow the stack; each type is walked once for
+/// Whether a value of this type holds one of the resource family (notation 4.1: an opaque type or a `ref<T>`; a queue or a
+/// notifier is a channel, spec 8.3), at any depth: a struct or a variant that holds a resource is a resource too (spec 8.1).
+/// Without recursion, so a chain of declared types as long as a library allows does not overflow the stack; each type is walked once for
 /// `holds`, whatever the order of its fields, and a type met again on its own path (a cycle) holds nothing through it.
 fn holds_resource(types: &TypeTable, libraries: &[DeclaredLibrary], ty: TyId, holds: &Holds) -> bool {
     let mut known = holds.0.borrow_mut();
@@ -117,7 +124,7 @@ fn holds_resource(types: &TypeTable, libraries: &[DeclaredLibrary], ty: TyId, ho
                     continue;
                 }
                 let parts: Vec<TyId> = match types.get(at) {
-                    Ty::Queue(_) | Ty::Ref(_) => Vec::new(),
+                    Ty::Queue(_) | Ty::Notifier(_) | Ty::Ref(_) => Vec::new(),
                     Ty::Named { library, name } => match library_named(libraries, *library).and_then(|library| library.types.get(name)) {
                         Some(declared) if !declared.opaque && declared.definition != at => vec![declared.definition],
                         _ => Vec::new(),
@@ -134,7 +141,8 @@ fn holds_resource(types: &TypeTable, libraries: &[DeclaredLibrary], ty: TyId, ho
             }
             Visit::Leave(at, parts) => {
                 let own = match types.get(at) {
-                    Ty::Queue(_) | Ty::Ref(_) => true,
+                    // A queue or a notifier is a channel, not a resource (spec 8.3).
+                    Ty::Ref(_) => true,
                     Ty::Named { library, name } => {
                         library_named(libraries, *library).and_then(|library| library.types.get(name)).is_some_and(|declared| declared.opaque)
                     }
@@ -339,6 +347,9 @@ pub struct Block {
     pub optional: HashSet<String>,
     /// Its outline (spec 11.4), read: none for the ordinary block.
     pub outline: Option<Read>,
+    /// The inputs that its signature declares, when it is read from one: a call with more or fewer (the values of a
+    /// variadic parameter, the fields of a template) grows one place per terminal (notation 3.2).
+    pub declared_inputs: Option<usize>,
 }
 
 impl Block {
@@ -357,7 +368,7 @@ impl Block {
             .map_or(outline, |mask| mask.outline_of(outline))
             .map(|outline| crate::outline::read(outline, names).0)
             .filter(|read| *read != Read::Block);
-        let block = Block { outline, ..Block::of(&section, names, optional) };
+        let block = Block { outline, declared_inputs: Some(inputs.len()), ..Block::of(&section, names, optional) };
         match mask {
             None => block,
             Some(mask) => Block { band: block.band.or(mask.band_place), colours: block.colours.or(mask.colours), ..block },
@@ -385,6 +396,7 @@ impl Block {
             lines,
             optional,
             outline: None,
+            declared_inputs: None,
         }
     }
 }
@@ -416,19 +428,21 @@ impl Places {
             BlockSide::Top => (along, 0),
             BlockSide::Left => (0, along),
             BlockSide::Right => (self.width(), along),
+            BlockSide::Bottom => (along, self.height()),
         }
     }
 
-    /// Whether a terminal is on the top side: the band then stays inside, and the label goes below (notation 3.2).
-    pub fn has_top_side(&self) -> bool {
-        self.inputs.iter().chain(&self.outputs).any(|(side, _)| *side == BlockSide::Top)
+    /// Whether a terminal is on that side. On the top side, the band stays inside and the label goes below; on the
+    /// bottom side, the `always` mark looks for a free place (notation 3.2, #254).
+    pub fn has_side(&self, wanted: BlockSide) -> bool {
+        self.inputs.iter().chain(&self.outputs).any(|(side, _)| *side == wanted)
     }
 
     /// Whether a line of the section holds its terminal on its place at this size: one that another line took, or that
     /// the block cannot hold, leaves its terminal to the defaults.
     pub fn holds<T: Slot>(&self, line: &Placed, inputs: &[T], outputs: &[T]) -> bool {
         let (list, placed) = if line.output { (outputs, &self.outputs) } else { (inputs, &self.inputs) };
-        let count = if line.side == BlockSide::Top { self.top } else { self.left };
+        let count = if line.side.horizontal() { self.top } else { self.left };
         let Some(index) = list.iter().position(|terminal| terminal.name() == line.name) else { return false };
         placed.get(index).is_some_and(|&at| at == (line.side, place_number(line.place, count)))
     }
@@ -446,6 +460,10 @@ pub fn places<T: Slot>(block: &Block, inputs: &[T], outputs: &[T]) -> Places {
         .filter_map(|line| {
             let (own, other) = if line.output { (&by_output, &by_input) } else { (&by_input, &by_output) };
             let terminal = *own.get(line.name.as_str())?;
+            // Spec 11.2 / #254: a variadic parameter on the top or bottom side goes back to the left.
+            if line.side.horizontal() && !line.output && inputs.get(terminal).is_some_and(|slot| !slot.anchor()) {
+                return None;
+            }
             let partner = if line.partner { other.get(line.name.as_str()).copied() } else { None };
             Some(Named { line, terminal, partner })
         })
@@ -453,7 +471,7 @@ pub fn places<T: Slot>(block: &Block, inputs: &[T], outputs: &[T]) -> Places {
     let numbered = block
         .lines
         .iter()
-        .filter(|line| line.side != BlockSide::Top)
+        .filter(|line| !line.side.horizontal())
         .filter_map(|line| match line.place {
             Place::Number(number) => Some(number),
             Place::Last | Place::Middle => None,
@@ -471,11 +489,14 @@ pub fn places<T: Slot>(block: &Block, inputs: &[T], outputs: &[T]) -> Places {
         places
     });
     let left = odd_when_middle(start, middle);
-    // Two places at a time, until they hold: the first size that holds, found by doubling the steps then halving them, so
-    // that a signature of many terminals costs a few attempts, not one per step. A side never needs more places than the
-    // terminals and the highest line.
+    // Two places at a time, until they hold, or one for a call whose terminals it makes itself, without a `middle`: the
+    // values of a variadic parameter, the fields of a template, one place each (notation 3.2). The first size that holds,
+    // found by doubling the steps then halving them, so that a signature of many terminals costs a few attempts, not one
+    // per step. A side never needs more places than the terminals and the highest line.
     let most = u32::try_from(inputs.len().saturating_add(outputs.len())).unwrap_or(u32::MAX).saturating_add(MAX_PLACES).saturating_mul(2);
-    let at = |steps: u32| left.saturating_add(steps.saturating_mul(2));
+    let made = block.declared_inputs.is_some_and(|declared| declared != inputs.len()) || inputs.iter().any(|input| !input.anchor());
+    let pitch = if !middle && made { 1 } else { 2 };
+    let at = |steps: u32| left.saturating_add(steps.saturating_mul(pitch));
     let terminals = Terminals { inputs, outputs, lines: &lines, named: &named, block };
     if let Some(found) = terminals.attempt(top, left) {
         return found;
@@ -512,13 +533,15 @@ pub fn places<T: Slot>(block: &Block, inputs: &[T], outputs: &[T]) -> Places {
 struct Free {
     top: u32,
     left: u32,
-    /// The places taken, by side (top, left, right), each from 1: a flag per place, which a large block checks in constant
-    /// time without hashing.
-    taken: [Vec<bool>; 3],
-    /// Below each, no place is free: on the top side, the left side, the right side, and both of the last two.
+    /// The places taken, by side (top, left, right, bottom), each from 1: a flag per place, which a large block checks in
+    /// constant time without hashing.
+    taken: [Vec<bool>; 4],
+    /// Below each, no place is free: on the top side, the left side, the right side, the bottom side, and both the left
+    /// and the right.
     from_top: u32,
     from_left: u32,
     from_right: u32,
+    from_bottom: u32,
     from_both: u32,
 }
 
@@ -528,6 +551,7 @@ fn side_index(side: BlockSide) -> usize {
         BlockSide::Top => 0,
         BlockSide::Left => 1,
         BlockSide::Right => 2,
+        BlockSide::Bottom => 3,
     }
 }
 
@@ -546,7 +570,7 @@ impl Free {
     /// The places taken, by side and place.
     fn held(&self) -> Vec<(BlockSide, u32)> {
         let mut held = Vec::new();
-        for side in [BlockSide::Top, BlockSide::Left, BlockSide::Right] {
+        for side in BlockSide::ALL {
             let flags = self.taken.get(side_index(side)).map_or(&[][..], Vec::as_slice);
             held.extend(
                 flags.iter().enumerate().filter(|(_, taken)| **taken).filter_map(|(place, _)| u32::try_from(place).ok()).map(|place| (side, place)),
@@ -556,7 +580,7 @@ impl Free {
     }
 
     fn count(&self, side: BlockSide) -> u32 {
-        if side == BlockSide::Top { self.top } else { self.left }
+        if side.horizontal() { self.top } else { self.left }
     }
 
     fn is_free(&self, side: BlockSide, place: u32) -> bool {
@@ -575,6 +599,7 @@ impl Free {
             BlockSide::Top => self.from_top,
             BlockSide::Left => self.from_left,
             BlockSide::Right => self.from_right,
+            BlockSide::Bottom => self.from_bottom,
         };
         while place <= self.count(side) && !self.is_free(side, place) {
             place += 1;
@@ -583,6 +608,7 @@ impl Free {
             BlockSide::Top => self.from_top = place,
             BlockSide::Left => self.from_left = place,
             BlockSide::Right => self.from_right = place,
+            BlockSide::Bottom => self.from_bottom = place,
         }
         (place <= self.count(side)).then_some(place)
     }
@@ -622,8 +648,8 @@ impl<T: Slot> Terminals<'_, T> {
     fn attempt(&self, top: u32, left: u32) -> Option<Places> {
         let (block, node_inputs, node_outputs, lines) = (self.block, self.inputs, self.outputs, self.lines);
         let flags = |count: u32| vec![false; count as usize + 1];
-        let taken = [flags(top), flags(left), flags(left)];
-        let mut free = Free { top, left, taken, from_top: 1, from_left: 1, from_right: 1, from_both: 1 };
+        let taken = [flags(top), flags(left), flags(left), flags(top)];
+        let mut free = Free { top, left, taken, from_top: 1, from_left: 1, from_right: 1, from_bottom: 1, from_both: 1 };
         let mut inputs: Vec<Option<(BlockSide, u32)>> = vec![None; node_inputs.len()];
         let mut outputs: Vec<Option<(BlockSide, u32)>> = vec![None; node_outputs.len()];
         // The lines of the section, in order: one that the block cannot hold now leaves its terminal to the defaults.
@@ -771,6 +797,24 @@ mod tests {
         assert_eq!(family(&types, &[], plain, &Holds::default()).base, Base::Struct);
         let held = tree(&mut types, Ty::Ref(TyId::ERROR));
         assert!(holds_resource(&types, &[], held, &Holds::default()));
+    }
+
+    /// A queue and a notifier are channels, each its own family, not resources (spec 8.3, notation 4.1); an array of
+    /// queues is the family of its element with its dimension, and a struct that holds a queue is a struct.
+    #[test]
+    fn a_queue_and_a_notifier_are_channels() {
+        let mut names = Interner::new();
+        let a = names.intern("a");
+        let mut types = TypeTable::new(256);
+        let queue = types.intern(Ty::Queue(TyId::ERROR)).unwrap();
+        let notifier = types.intern(Ty::Notifier(TyId::ERROR)).unwrap();
+        let queues = types.intern(Ty::Array { element: queue, dimensions: 1 }).unwrap();
+        let held = types.intern(Ty::Struct(vec![(a, queue)])).unwrap();
+        let holds = Holds::default();
+        assert_eq!(family(&types, &[], queue, &holds), Family { base: Base::Queue, dimensions: 0 });
+        assert_eq!(family(&types, &[], notifier, &holds), Family { base: Base::Notifier, dimensions: 0 });
+        assert_eq!(family(&types, &[], queues, &holds), Family { base: Base::Queue, dimensions: 1 });
+        assert_eq!(family(&types, &[], held, &holds).base, Base::Struct);
     }
 
     /// A struct that holds a resource 100 levels down and also in a field of its own is a resource, whichever field comes

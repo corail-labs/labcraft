@@ -1,0 +1,26 @@
+labcraft 1
+
+/// The parts between each separator, empty ones included.
+/// The block of a primitive of `string` (appendix A.2): this file gives its terminals and its icon; its signature
+/// is that of appendix A.2, which this one follows as far as the grammar writes it.
+extern rust(crate: "labcraft-runtime", function: "string.split")
+fn split(text: string, separator: string) -> (parts: [string])
+
+terminals {
+    top 4
+    left 4
+    right 2 parts
+    fill "#7F593D"
+    stroke "#7F593D"
+}
+
+icon 32 {
+    path "M3.35 12.956v-4.433a1.478 1.478 0 1 1 2.956 0v4.433" width 1.556
+    path "M3.35 10.739h2.956" width 1.556
+    path "M8.522 7.044v4.433a1.478 1.478 0 1 0 2.956 0v-0.739a1.478 1.478 0 1 0 -2.956 0v0.739" width 1.556
+    path "M16.452 10a1.478 1.478 0 0 0 -2.758 0.739v0.739a1.478 1.478 0 0 0 2.753 0.746" width 1.556
+    path "M28.65 25.694h-5.911l-2.586 -3.694h-4.803" width 1.556
+    path "M28.65 18.306h-5.911l-2.582 3.694" width 1.556
+    path "M26.433 20.522l2.217 -2.217l-2.217 -2.217" width 1.556
+    path "M26.433 27.911l2.217 -2.217l-2.217 -2.217" width 1.556
+}

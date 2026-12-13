@@ -1,10 +1,11 @@
 # Command line: `fmt`, `check`, `run`, `diagram` and the IDE
 
-*Last updated: 2026-12-03. Status: `fmt` and `check` implemented for milestone M0a; `run` (section 6) and `mcp`
+*Last updated: 2026-12-07. Status: `fmt` and `check` implemented for milestone M0a; `run` (section 6) and `mcp`
 ([mcp.md](mcp.md)) implemented for M0b (tag `v0.2.0-m0b`); `diagram` (section 7) and the desktop viewer `labcraft`
 (section 8) implemented for M0v (tag `v0.3.0-m0`), the window of the IDE for 0.4.0 (tag `v0.4.0`); `exec` (section 9)
 and `mcp setup` for 0.4.0; real endpoints (`--real-time` with real names, `--allow-hardware`, `--allow-path`) for
-0.5.0 (tag `v0.5.0`, [io.md](io.md)).*
+0.5.0 (tag `v0.5.0`, [io.md](io.md)); the panel (`LC5020` to `LC5024`, the element parameters of a function run
+directly, an `indicator` refused by `--set`) for 0.6.0 (tag `v0.6.0`).*
 
 This document is the contract of `labcraft-cli fmt`, `labcraft-cli check`, `labcraft-cli run`,
 `labcraft-cli diagram` and of the command line of the desktop IDE `labcraft` (section 8): their arguments, exit codes, reports and diagnostic codes. An agent reads the reports below to fix a program without help,
@@ -291,8 +292,8 @@ exist is not a file: its diagnostics stand alone.
 | `summary`, `diagnostics` | yes | Counts, complete even when the list is cut; the list, `[]` when there is none |
 | `code`, `severity`, `message` | yes | Stable code, severity set by the code (`error` or `warning`), English text |
 | `file` | yes | Path (section 1) |
-| `span` | no | Start and exclusive end. Lines and columns count from 1; **columns count Unicode code points** of the file as read, a byte order mark excluded, like the line width of spec 5.2. Absent when the problem concerns the file as a whole |
-| `function` | no | The function at fault; for a diagnostic of its `panel`, `layout` or other section, the function of the file |
+| `span` | no | Start and exclusive end. Lines and columns count from 1; **columns count Unicode code points** of the file as read, a byte order mark excluded, like the line width of spec 5.2. A diagnostic said on a structure spans its statement from its start to its end, its body included, and one said on an arm spans the arm with its body, its `node` that of the structure, as the `span` of a fault ([commands.md](commands.md) 7); a place of `related` the same. A diagnostic that the table of codes places on a call has the span of the call expression, not of the whole line (decision of the owner, 2026-12-08). Absent when the problem concerns the file as a whole |
+| `function` | no | The function at fault: the one whose body holds the place of `span` (and the line of `node`), even when what it calls has a part in the fault; for a diagnostic of its `panel`, `layout` or other section, the function of the file |
 | `node` | no | The name of its line (spec 5.2), absent if empty, and its text in canonical form |
 | `wires` | no | The wires or terminals at fault: `value`, the name of the wire; `from` and `to`, terminals (section 4.3). Each is present when it exists: a bad unit argument has only `to` (`n = core.unitless(voltage, [A])`: `to` is `n.unit`) |
 | `expected`, `found` | no | Types as written in the language, units included. A scale that no unit name gives shows as a number (`f64[1000*m^2]`), which the language cannot read back; a type that an error upstream left unknown shows as `unknown` |
@@ -407,7 +408,7 @@ section 3), not a diagnostic.
 
 | Code | Severity | Problem | Spec |
 |---|---|---|---|
-| `LC2001` | error | Unknown value, also a path `foo.bar` whose `foo` is known neither as a value nor as a library being checked or a primitive, and a type where a value is expected | 5.2 |
+| `LC2001` | error | Unknown value, also a path `foo.bar` whose `foo` is known neither as a value nor as a library being checked or a primitive, a type where a value is expected, or an element parameter used as a value | 5.2 |
 | `LC2002` | error | Unknown function; for a function of `core` written without the prefix, the fix qualifies it | 4 |
 | `LC2003` | error | Unknown type | 3 |
 | `LC2004` | error | Unknown library in `use` | 4 |
@@ -467,7 +468,7 @@ section 3), not a diagnostic.
 | `LC3016` | error | Unit not computable: `sqrt` of an odd exponent or of a scale that is no exact square, `pow` without a constant integer exponent, an exponent or a scale that goes out of bounds through a chain of `mul`, a conversion whose ratio of scales goes out of those bounds (`f64[GV^26]` to `f64[mV^26]`, 1e312), on a wire, a literal or the unit of `core.unitless` | 3.3 | |
 | `LC3017` | error | Default value of the wrong type, for a parameter or a panel element, or the default of a parameter that is not a constant: a value of the diagram, a call of a function, `after:`, a type argument. Every mistake in what a default builds has this code, in place of `LC3015` or `LC3019`, but `LC3016` and `LC3018`, which keep theirs. A parameter of unknown type says nothing of its default. A signature that is faulty as a whole (a name defined twice, `LC2019`, `LC2105`, `LC2107`), or a generic function, says nothing of any default | 4, 10, R-21 | |
 | `LC3018` | error | Literal that does not keep its value in its type: `300` for an `i8`, `16777217` for an `f32`, a bound of a range even when it is excluded (`0..256` on a `u8`), a literal too large for its type by its value in the unit it goes to (`1e39` for an `f32` or a `c64`, `1e36 V` for an `f32[mV]`), in a default value too | 3.4, 6.1 | |
-| `LC3019` | error | Type variable of a generic primitive that cannot be determined, a generic primitive as a value where no function type is expected, a `[]` whose type nothing says (on the line of a named constant, nothing does), the wrong number of type arguments, or a `waveform` that does not hold numbers (`waveform<string>`, `samples` of `[[f64]]`) | 3.2, 3.5, 4 | |
+| `LC3019` | error | Type variable of a generic primitive that cannot be determined, a generic primitive as a value where no function type is expected, a `[]` whose type nothing says (on the line of a named constant, nothing does), the wrong number of type arguments, a `waveform` that does not hold numbers (`waveform<string>`, `samples` of `[[f64]]`), or (0.7.0) a `queue.new` without a type argument whose line gives it no type, on the call, as for `array.concat()` | 3.2, 3.5, 4, 8.3 | |
 | `LC3020` | error | `for` clause over something other than an array, or a range with bounds that are not integers | 6.2 | |
 | `LC3021` | error | Unit on a type that is not a number: `string[V]`, `duration[s]`, a declared type, even an alias of a number | 3.3 | |
 | `LC3022` | error | The same pattern twice, in one branch or in two: `_`, a variant, or in a `handle` `ok`, a code or a category. On the second one, with the first in `related` | 6.1, 7.3 | |
@@ -479,17 +480,22 @@ section 3), not a diagnostic.
 | `LC4001` | error | Cycle: a value can be fed back only through a carry. An order wire counts. Once per cycle, on its first written line, naming at most five values; what only waits for a cycle has nothing more to say | 5.2 |
 | `LC4002` | error | Function output not bound (on its declaration), or bound twice (on the second written line, once per output) | R-2 |
 | `LC4003` | error | Carry with no `next` (on its declaration), or with two (on the second one). Not on a loop where a `next` names no carry, which has its `LC2018`, nor on a `for parallel`, which has its `LC4004` | R-6 |
-| `LC4004` | error | `for parallel` with a carry, once per loop | 6.2 |
+| `LC4004` | error | `for parallel` with a carry, or (0.7.0) with an `until`, once per loop: on its first carry, or else on the whole `until` line, whose node is that line | 6.2 |
 | `LC4005` | error | External function without an `err` output (but an `extern rust` function with no output at all), or that differs from its native body | R-13, 4.1 |
-| `LC4006` | error | Feature planned for a later milestone: generic function or type written by the user, `ref<T>`, `queue<T>`, `event`, `notifier`, `map`, `set`…; from 0.6.0, a `layout` item that starts with `stack`, `grid`, `tabs` or `group`, the containers of the panel (spec 11.5) | 9, 11.5 |
-| `LC4007` | error | More than 1,000,000 values passed into the structures of a function *(proposed)*, each counted once on its frame and once in each region, each arm of a `match` or a `handle`. Once per function, on the structure that weighs the most in what was counted, with its weight | 6, scenario 4 |
-| `LC4008` | error | More than 1,000,000 terminals in the calls of a function *(proposed)*: an input per parameter of what each calls, a default included, per value of a variadic parameter and per free terminal, and an output per output, a call written alone included. Once per function, on the call that has the most among those counted when the limit is passed, the first in the file of those that have as many. A call of a function whose signature has an error is not counted | 4, scenario 4 |
+| `LC4006` | error | Feature planned for a later milestone: generic function or type written by the user, `ref<T>`, `event`, `map`, `set`…; from 0.6.0, a `layout` item that starts with `stack`, `grid`, `tabs` or `group`, the containers of the panel (spec 11.5) | 9, 11.5 |
+| `LC4007` | error | More than 1,000,000 values passed into the structures of a function *(proposed)*, each counted once on its frame and once in each region, each arm of a `match`, a `handle` or (0.7.0) an `events`. Once per function, on the structure that weighs the most in what was counted, with its weight | 6, scenario 4 |
+| `LC4008` | error | More than 1,000,000 terminals in the calls of a function *(proposed)*: an input per parameter of what each calls, a default included, an element parameter (spec 10.1) not, per value of a variadic parameter and per free terminal, and an output per output, a call written alone included. Once per function, on the call that has the most among those counted when the limit is passed, the first in the file of those that have as many. A call of a function whose signature has an error is not counted | 4, scenario 4 |
+| `LC4009` | error | (0.7.0) A second `events` in the body of one loop, its arms and the arms of its `match` and `handle` included but not the loops inside it, or in the body of a function outside its loops; or an `events` in the body of a `for parallel`. On the second, with the first in `related` | 6.5 |
+| `LC4010` | error | (0.7.0) A wait for another loop in an `atomic` function: `queue.enqueue`, `queue.dequeue`, `notifier.wait` or an `events`, in its body or in a function written in LabCraft that it calls, at any depth, whatever its timeout. Said on the `atomic` function, where it is fixed: once per wait of its body, on the call of the waiting primitive or on the `events`; once per call of its body to a function that reaches a wait, on that call, with the chain of calls in the message and in `related` a wait it reaches by the fewest calls. A run that never reaches the `atomic` function is not refused for it. A way through the body of a dependency is said only by a run (section 6.1: `check` does not read those bodies) | 8.1 |
+| `LC4011` | error | (0.7.0) An arm of `events` whose source is an indicator, an element with the name of an input or an output of the function, or a value that is not a `notifier<T>`; a source named by two arms of one `events`; a second `timeout` arm; an `events` with no arm. On the arm, or on the structure for the last | 6.5, R-23 |
 | `LC4101` | warning | `err` output of a call wired nowhere: `_`, a name that nothing reads, or a call alone. An order wire is a wire | 7.5 |
 | `LC4102` | warning | Concurrent access to a resource: two function calls that receive it, with no dependency between them. Once per resource, on the second node, with the first in `related` | 8.1 |
 | `LC4103` | warning | Panel element written by two unordered nodes, once per element | 8.1 |
 | `LC4104` | warning | `for parallel` body that uses a resource from outside, or writes a panel element, once per loop | 8.1 |
-| `LC4105` | warning | Two reads of the same `button`, not in different arms: only one sees a press. Once per element | 10 |
+| `LC4105` | warning | Two reads of the same `button`, not in different arms: only one sees a press. From 0.7.0 also a `ui.get` of a button that an arm of `events` names, which would see a press twice (spec 6.5, 10); two arms in two `events` give none. Once per element | 10 |
 | `LC4106` | warning | `_` that can catch nothing, on a boolean or an enumeration whose values all have their pattern; the fix removes it from a list, and only says to remove its arm when it stands alone, since that arm can decide the type of the others (R-7). Silent when one of the patterns has a diagnostic of its own, a repeated pattern included | R-8 |
+| `LC4107` | warning | (0.7.0, #14) The carry trap: the value given to the `next` of a carry depends on that carry (`next c = core.add(c, 1)`; not the previous value of `next prev = x`), and the `until` of a `loop` or a `for` reads the carry by a path that shares no node with the path from that carry to that value and passes through no value given to a `next` of the loop. Once per carry, on the whole `until` line, whose node is that line, with no wires; the fix names the new value after the carry, `c1` for `c`, or the next number that no value of the function bears (`c2`), and reads it: it gives the lines rewritten from the program (`c1 = core.add(c, 1)`, `done = core.ge(c1, limit)`, `next c = c1`); a `next` that names a value already (`next c = d`) keeps that name; when the lines cannot be rewritten soundly (a structure on the way, a carry named like a unit), the fix only names the new value | 6.3 |
+| `LC4108` | warning | (0.7.0) A queue made by `queue.new` in a function, read there by a `queue.dequeue` with no `timeout:`, that no `queue.close` of that function receives, no call of a function written in LabCraft receives, and no `queue.enqueue` nor `notifier.send` sends as a value: the loop can wait for ever. Once per queue, on the first such `queue.dequeue` in the order of the text (the canonical order); the fixes add a `queue.close` after the producer, or a `timeout:` | 8.3 |
 
 ### Panel, layout, icon: `LC50`
 
@@ -502,20 +508,20 @@ section 3), not a diagnostic.
 | `LC5005` | error | Coordinate that is not an integer literal in the range, written in decimal (`5.0`, `1e3`, `2000000`, `0x10`); from 0.6.0, the `size` of an `element` entry that is not above zero | 11, 11.5, 3.4 |
 | `LC5006` | warning | Layout entry that is ambiguous (a `node` or `frame … size` entry on a name defined in several bodies, a `wire` entry that matches several wires: naming the input settles it), or a `wire` entry whose value and node exist with no wire between them | 11 |
 | `LC5007` | error | Two layout entries for the same node, wire, terminal, frame or (0.6.0) panel element, `node x at (…)` and `node x view standard` included | 11, 11.5 |
-| `LC5008` | error | Invalid icon: a grid not written `32`, `path` syntax, a radius or a size not above zero, `inf` or `nan`, a number not written in decimal (`0x10`, spec 3.4), an `accent` token that is not in the visual notation, section 8, or is `select.stroke` or `node.active`, more than 256 shapes, or more than 4,096 segments or 64 KiB of path in all *(proposed)*. Its calls show the label instead (spec 11.1) | R-14 |
-| `LC5009` | warning | Icon shape that leaves the grid: what it draws goes below 0 or above 32, a text by its box in the font of the notation (11.1) | R-14 |
-| `LC5010` | error | Panel element that does not say its type (not an input or an output, a kind that holds several types, no `default:`, from 0.6.0 passed to no element parameter) and that a `ui.get` reads, or that no `ui.set` writes, when the function has no other mistake, which may be a `ui.set` that nothing could bind. Not for a kind that the table of the kinds does not hold, which has only `LC5003`, nor on an `extern`, which has no diagram | 10 |
+| `LC5008` | error | Invalid icon: a side of the grid that is not an integer from 8 to 256 written in decimal digits, `path` syntax, a radius or a size not above zero, `inf` or `nan`, a number not written in decimal (`0x10`, spec 3.4), an `accent` token that is not in the visual notation, section 8, or is `select.stroke` or `node.active`, more than 256 shapes, or more than 4,096 segments or 64 KiB of path in all *(proposed)*. Its calls show the label instead (spec 11.1) | R-14 |
+| `LC5009` | warning | Icon shape that leaves the grid: what it draws goes below 0, past the width of the grid across or past its height down, a text by its box in the font of the notation (11.1) | R-14 |
+| `LC5010` | error | Panel element that does not say its type (not an input or an output, a kind that holds several types or, from 0.6.0, that the table of the kinds does not hold, no `default:`, from 0.6.0 passed to no element parameter) and that a `ui.get` reads, or that no `ui.set` writes, when the function has no other mistake, which may be a `ui.set` that nothing could bind. Not for an element of a kind that the table does not hold and that no `ui.get` reads, whose type may stay unknown; never on an `extern`, which has no diagram | 10 |
 | `LC5011` | error | Panel kind that does not show the type of the input or the output of its name: a wire that it refuses is `LC3001`, a `default:` `LC3017` | 10 |
 | `LC5012` | error | `default:` on an input or an output, whether or not its signature has a default, or given twice | 10 |
 | `LC5013` | error | Panel element that receives wires or constants of different types, `f64[V]` and `f64[mV]` included. On the element, naming at most five values. Not when its name, its kind or its `default:` gives the type, where each one goes to that type as on a terminal | 10 |
-| `LC5014` | warning | Line of a `terminals` section that cannot apply, whose terminal keeps its default place: it names no terminal of the signature (`input x` where `x` is no input), a place outside its side (0, or past the last of a side whose size the section gives), a place that another line took, or the place of `after:` (`top 1`) | 11.2 |
+| `LC5014` | warning | Line of a `terminals` section that cannot apply, whose terminal keeps its default place: it names no terminal of the signature (`input x` where `x` is no input), a place outside its side (0, or past the last of a side whose size the section gives), a place that another line took, the place of `after:` (`top 1`), or a variadic parameter on the top or bottom side | 11.2 |
 | `LC5015` | error | `terminals` section that cannot be read as one: two sizes for one side, two `band`, `color`, `fill` or `stroke` lines, two lines for one terminal, or a size outside 1 to 64 (`top`) or 0 to 64 (`left`), drawn at the nearest bound | 11.2 |
 | `LC5016` | error | `outline` section that cannot be read as one: two `path` items, two pieces for one side, a piece without a `path`, a `template` with another item, a template that is not `d` or `block`, a `round` outside 1 to 16, an integer outside 0 to 1,024, more than 64 corners in the body or 16 points in a piece *(proposed)*. The block is drawn ordinary | 11.4 |
 | `LC5017` | warning | Outline that breaks a guard at a size that the block takes, in its section or at a call: it crosses itself, the body or a piece; a corner outside the box `w` × `h`; a piece outside its bounds; a side with a piece and a terminal with no straight edge 4 on each side of it; a terminal that the outline does not meet within 4 of the box; an anchor that names no terminal it can. On the item, in the file of the function or in the manifest of the mask of its library, once whatever the number of calls and functions; the block is drawn ordinary at that size | 11.4 |
 | `LC5018` | warning | Colour of a `terminals` section whose string is not `"#RRGGBB"` (`color`, `fill` or `stroke`): the line does not apply | 11.2 |
 | `LC5019` | warning | Icon `width` outside 0.25 to 8: drawn at the nearest bound | 11.1 |
 | `LC5020` | error | (0.6.0) Panel element in a direction its kind does not take: a `control` that is a `led`, a `chart`, a `graph` or an `error`, an `indicator` that is a `button`. On the whole element, `control enabled: led` | 10 |
-| `LC5021` | warning | (0.6.0) Argument of a panel element that its kind does not take, or a value that it cannot show (`history: 0`, a `format:` that is no format of 5.4 or whose unit has another dimension), an argument without a name or `after:`, or one given twice, whose first counts: the element is drawn as if it were not written. On the whole argument, its name and its value: `history: 0` | 10 |
+| `LC5021` | warning | (0.6.0) Argument of a panel element that its kind does not take, or a value that it cannot show (`history: 0`, a `format:` that is no format of 5.4, holds a brace, or whose unit has another dimension), an argument without a name or `after:`, or one given twice, whose first counts: the element is drawn as if it were not written. On the whole argument, its name and its value: `history: 0` | 10 |
 | `LC5022` | error | (0.6.0) `mode:` that is not `latched`, `held` or `released`, given twice, or on a kind of the table other than `button`. On the whole argument, `mode: pressed`; fix: the nearest word, which replaces the value alone | 10 |
 | `LC5023` | error | (0.6.0) Parameter of kind element where it cannot be: in an `extern` function, or in a function referenced as a value (spec 4); or the argument of an element parameter that is not the name of an element: the name of a value, a literal, a field. A default or `...` on one does not parse (spec 14.2). In an `extern`, on the whole parameter, `stop: element bool`; on a function referenced as a value, on the reference, its element parameter in `related`; on an argument, on what is written after `stop:`, with `to` the input (`reads.stop`), and for a value its wire too: `value`, `from` | 10.1 |
 | `LC5024` | error | (0.6.0) Element passed to an element parameter whose type is not exactly the type of the parameter, units included, or whose type is not settled, or whose kind does not show that type. On the name written as the argument, after `trend:`, with `to` the input (`shown.trend`) and both types | 10.1 |
@@ -537,6 +543,7 @@ section 3), not a diagnostic.
 | `LC7003` | error | `FOLDER` holds no function to draw, only types | section 7.6 |
 | `LC7004` | error | An SVG cannot be written, with the message of the system; the other functions are still written | section 7.6 |
 | `LC7005` | warning | Two nodes that the `layout` section places, in one body, whose blocks overlap, the frame that a structure grows upward included. Both stay where the file puts them. Going from the left, then from the top, each node that overlaps one met before it gets one warning, at its entry, naming the nearest above it of those. Touching edges are not an overlap. Judged in the view drawn (the export of `diagram`, or the view of the viewer), whose sizes it uses; a node is compared with the 64 placed nodes nearest above it at most *(proposed)*, so that thousands in one column stay linear | notation 2.1 |
+| `LC7006` | warning | A node that the `layout` section does not place, whose block a node that it places covers, in one body, the frame that a structure grows upward included: a node of the error chain that slides right out of the way of a placed node stops the narrowest channel before the next node of the chain that the section places, so that the chain never runs backward, and can stay under it. Each such node gets one warning, at the entry of the placed node over it. Touching edges are not an overlap. Judged in the view drawn, as `LC7005`; a node is compared with the 64 nodes nearest above it at most *(proposed)* | notation 2.1 |
 | `LC7101` | warning | The trace file does not exist or cannot be read, or its first line does not read, a limit cuts it, or it names another schema or a later version: no values | section 7.4 |
 | `LC7102` | warning | The trace is that of another function: no values | section 7.3 |
 | `LC7103` | warning | Reading the trace stopped at a line that does not read or at a limit: the values up to there, as in a cut trace. Gives the line and the limit | section 7.4 |
@@ -552,7 +559,7 @@ report (`labcraft-run/1`, commands.md, section 7) and the same trace (`labcraft-
 
 ```text
 labcraft-cli run [--json] [--deny-warnings] [--lib-path DIR]... [--sim FILE]
-                 [--args FILE] [--arg NAME=VALUE]... [--set ELEMENT=VALUE@TIME]...
+                 [--args FILE] [--arg NAME=VALUE]... [--set ELEMENT=VALUE@TIME]... [--replay TRACE]
                  [--real-time] [--schedule-seed N] [--timeout DURATION]
                  [--max-iterations N] [--max-nodes N] [--max-call-depth N] [--max-memory BYTES]
                  [--max-made BYTES] [--max-real-time DURATION] [--trace FILE | --no-trace] [options] FOLDER FUNCTION
@@ -602,6 +609,7 @@ function, at its declaration, for an `extern` one.
 | `--args FILE` | The values of inputs, as one JSON object, the `args` of MCP (6.3). A path is data, as for `--sim`; the file is bounded by `--max-file-size` |
 | `--arg NAME=VALUE` | The value of an input of the function (6.3), which replaces the one of `--args` for that input. An input with a default may be left out |
 | `--set ELEMENT=VALUE@TIME` | Sets a panel element of the function at a time of the run (6.4) |
+| `--replay TRACE` | (0.7.0) Takes the settings of a trace of an earlier run of the same function, each at its time, as `--set` would (6.4) |
 | `--real-time` | Real time instead of deterministic mode. In real time, iterations, nodes and the bytes made are not limited unless a `--max-` option is given (spec 8.2) |
 | `--schedule-seed N` | Deterministic mode only. The order among the nodes ready at the same time is drawn from `N` (an integer from 0 to 2^64−1) instead of the canonical order of spec 8 (scenario 3, point 1). The noise of simulated instruments does not depend on it: it belongs to each simulated quantity (spec 8) |
 | `--timeout DURATION` | Aborts the run after `DURATION` on its clock: simulated in deterministic mode, real otherwise (spec 8.2, `abort.by` = `timeout`). A finite duration above 0, as for `--max-real-time` |
@@ -621,11 +629,11 @@ The `N` of the `--max-` options is an integer from 1 to 2^63−1, and `none` rem
 process: 16 bytes for each value, and inside it for each element of an array, each field of a struct and
 each value of a variant, so that an empty string or an empty array still costs something; plus the bytes
 of each number by its type (1 for a `bool`, 4 for an `f32`, 8 for an `f64`, an `i64` or a `duration`,
-twice that for a complex number, 16 for a `timestamp`, 8 for a function reference and for an opaque value, 4 for which variant a variant is), and the
+twice that for a complex number, 16 for a `timestamp`, 8 for a function reference, an opaque value, and from 0.7.0 a queue or a notifier, 4 for which variant a variant is), and the
 bytes of a `string` in UTF-8 and of `bytes`. An `error` counts its fields as a struct does. So `array.repeat("", 2147483647)` counts 32 GiB,
 and the limit stops it. A value counts once while some wire holds it, however many share it (D-11), and a
 value given to a panel element by `--set` or `run.set_element` counts until the run ends, since `panel` of the
-report keeps it (decision of the owner, 2026-11-11). Each
+report keeps it (decision of the owner, 2026-11-11). From 0.7.0 a value counts too while a queue or a notifier holds it, and an event while the queue of an `events` keeps it (spec 8.3, 6.5). Each
 region that runs (the body of a call, of an iteration, of an arm), each of its nodes, from when the region starts to
 when it ends, and each frame of a call, counts 256 bytes *(proposed)*, so that a `for parallel` over
 millions of elements reaches the limit as a fault rather than the memory of the process.
@@ -713,8 +721,10 @@ note=a@b@0s`); `@0s` sets it before the first node runs.
 
 - **Which elements.** Any element of the panel of the function that is run (spec 10) and that is not an
   input or an output of it, and from 0.6.0 its element parameters, which are elements of its own when it is run
-  directly (spec 10.1): panel elements belong to their call (spec 8.2), and a subfunction's are out of reach. An element with the name of an input is set with `--arg`, since it is read once, at the
-  start; one with the name of an output is written by the function. An element whose type `check` could
+  directly, and are set (spec 10.1; decision of the owner, 2026-12-07, #612): panel elements belong to their call (spec 8.2), and a subfunction's are out of reach. An element with the name of an input is set with `--arg`, since it is read once, at the
+  start; one with the name of an output is written by the function. An `indicator` is written by the
+  function as well, and an operator cannot write one (it takes no gesture): `--set`, `set` and `run.set_element`
+  refuse it, a `control` is set (decision of the owner, 2026-12-07, #612). An element whose type `check` could
   not settle cannot be set. Each of these gets `LC8108`.
 - **What a setting does**, as a user's action on the panel would: a `switch` keeps the value until
   something changes it again; a `button` set to `true` is pressed, and set to `false` released, what it then reads
@@ -722,12 +732,31 @@ note=a@b@0s`); `@0s` sets it before the first node runs.
   `released` button counts the press at 3 s. A `latched` button, the default, has nothing to release: its press stays
   true until its first read, and `false` gets `LC8108`. Any other element holds the value
   until the diagram or another setting changes it. The value converts as an argument does (6.3), to the
-  type of the element.
+  type of the element. From 0.7.0 each setting is also an event for each `events` structure that names the element
+  (spec 6.5): this is how a test drives a loop that waits for the operator, on the simulated clock.
 - **When it is seen.** Before the nodes ready at that time run, so the reads made at `TIME` see it
   (spec 8, and 6.2 above). Two settings at the same time apply in the order given. A setting after the
   end of the run never applies, and the report says so.
 - **In the report**, `panel` lists each setting with its time, its value, how it came (`set` or
   `run.set_element`) and whether it applied (commands.md, section 7).
+
+**`--replay TRACE`** (0.7.0; decision of the owner, 2026-12-07, #520) takes the settings of a trace
+(`labcraft-trace/1`, commands.md 8) of an earlier run of the same function, in real time or not: each `set` event of
+the top-level call that came from outside (`by` `set` or `run.set_element`; the window sets an element by
+`run.set_element`), with its value and its time, rounded to the nanosecond, as a `--set` of that time. With the
+simulation file of that run, a run in deterministic mode then gets the events that the operator made, in their order:
+the trace of a run on a bench replays on the simulation. A trace of another function, one that does not read as a
+trace, one whose files changed since (their SHA-256 in its first line), or one that is cut gets `LC8114`. The files
+are compared by their contents, not by their names: each SHA-256 of its first line is that of a file the run reads, and
+each file the run reads has its SHA-256 there, as many times, so that a trace of the window, whose files are named
+from the root of the project, replays from the command line, which names them from the current folder (decision of the
+owner, 2026-12-09). The `set` events written by the program (`by` `ui.set`) are not settings, and are left out. The
+values of the settings together hold at most `--max-file-size` bytes, as the text of a file, since they are held before
+the run starts; past it, `LC8114` (decision of the owner, 2026-12-09). A trace that is not there, or whose bytes cannot be read, gets `LC0001`, as for `--sim`. Only the
+settings are replayed: the inputs are given again, with `--args` or `--arg`. `--set` given with it applies after the
+settings of the trace of the same time. A setting of the trace that the function refuses (`LC8108`, or the code of a
+value that does not convert) is said at the trace. In `panel` of the report, a setting of the trace is a setting of
+this run, `by` `set`.
 
 MCP takes the same settings in `run.start`, as `set: [{ "element": "stop_switch", "value": true,
 "at": "5 s" }]`, and in real time also sets an element while the run goes, with `run.set_element`
@@ -765,19 +794,21 @@ ships its own format, and the tool does not read it.
 | `LC8007` | error | Fault: the clock of the run would pass 2^62 ns, about 146 years: a wait or a timeout that long, or one that is not finite |
 | `LC8008` | error | Fault: a value that its operation cannot take, where no `err` can say it (spec 8.2, Q-25): a number that its type cannot hold (an integer that overflows, `core.to_i32` or `core.round_to_i32` of `nan` or beyond the `i32`, a `duration` that is not finite or does not fit), a division by 0 of `core.quotient` or `core.remainder`, a negative count of `core.shl` or `core.shr` (0.5.0), or the empty separator of `string.split`, or a call of the default of a function type that has no output of type `error` to say that it designates no function (spec 7.2). Gives the node and the values |
 | `LC8009` | error | Fault: the bytes of the values the nodes made, in all, pass `--max-made`. Gives the node, and the bytes made |
+| `LC8010` | error | (0.7.0) Fault: a deadlock in deterministic mode (spec 8.3). No task is ready or asleep, no setting is still to come, and tasks wait on a queue, a notifier, an `events` or a lock. At the first wait in the global order; `waits` of the report names each loop that waits, and the message the first 16 *(proposed)* and how many others, its function and its node, and what it waits for: the queue (empty or full), the notifier, the sources of the `events`, the lock. A deadlock of locks alone stays `LC8004` |
 | `LC8101` | error | `FUNCTION` is not a function of the library; fix: the nearest names |
 | `LC8102` | error | An `--arg`, a key of `--args` or of `args` names no input of the function; fix: the nearest names |
 | `LC8103` | error | An input with no default has no `--arg`; an element parameter (spec 10.1) is not such an input: `--set` sets it, and without it it has the default value of its type |
 | `LC8104` | error | A value does not read as its type (for a number with a unit or a `duration`, a JSON value that is neither a number nor a string: `true`, `null`), or as JSON where JSON is needed, or nests too deep; an `--args` file that is not a JSON object, or that gives a key twice |
 | `LC8105` | error | A value has no unit (a JSON number, or a text without one), or a unit of another dimension, for a type with a unit or a `duration` |
 | `LC8106` | error | A value is out of the range of its type (`300` for a `u8`, `1e999`), or an integer is not exact |
-| `LC8107` | error | An input whose type holds an opaque type or a function reference, which an argument cannot give; it replaces `LC8103` for such an input |
-| `LC8108` | error | A `--set` names no panel element of the function, an element that is an input or an output, or one whose type is not settled, or sets a `latched` `button` to `false` |
+| `LC8107` | error | An input whose type holds an opaque type, a function reference, or from 0.7.0 a queue or a notifier, which an argument cannot give; it replaces `LC8103` for such an input |
+| `LC8108` | error | A `--set` names no panel element of the function, an element that is an input, an output or an `indicator` (written by the function), or one whose type is not settled, or sets a `latched` `button` to `false` |
 | `LC8109` | error | The simulation file does not read as TOML (syntax, encoding, a key given twice, an integer that does not fit in 64 bits) |
 | `LC8110` | error | A key at the top level of the simulation file names no library that simulates; fix: the nearest name |
 | `LC8111` | error | The functions the run reaches hold more than 2,000,000 terminals of calls in all, or 2,000,000 values passed into structures *(proposed)*: each function is bounded by `LC4008` and `LC4007`, and the run as a whole by this, before anything is built for it (decision of the owner, 2026-11-10). At the function given |
 | `LC8112` | error | (0.5.0) An endpoint of [io.md](io.md) 2 described by two libraries of the simulation file, such as a `serial.device` on `serial:COM3` and a `visa` instrument `ASRL3::INSTR`: the real port opens once, the simulator would give two devices (io.md 6; decision of the owner, 2026-11-24). At the value of the `endpoint` or `resource` of the second, in the order of the file. Only the sections that a library judges without error take part: a section refused gives no endpoint, so `LC8112` shows once its diagnostics are fixed |
 | `LC8113` | error | `FUNCTION` is a function of the library declared `extern` (spec 4.1), at which a run does not start: only a function written in LabCraft does (decision of the owner, 2026-11-16). At its declaration; nothing is reached |
+| `LC8114` | error | (0.7.0) The trace of `--replay` or of `replay` cannot be replayed: it does not read as `labcraft-trace/1`, its function is not `FUNCTION`, the files it names and those the run reads do not hold the same contents (their SHA-256: a file changed since, or read by one run only), its settings hold more than `--max-file-size` bytes, or it is cut: an event `truncated`, no `end`, a line that does not read or passes a bound of reading, or a `set` whose value is cut (`$cut`, or `$len` and `$head`: commands.md 5; decision of the owner, 2026-12-09), since a part of the input would be replayed as the whole. At the trace, with the first file that differs |
 
 A value that its operation cannot take, a number that its type cannot hold first, is `LC8008` (spec 8.2, Q-25, settled
 2026-11-09).
@@ -1073,6 +1104,7 @@ family `LC70` is for drawing, `LC71` for reading a trace.
 | `LC7003` | error | `FOLDER` holds no function to draw, only types |
 | `LC7004` | error | An SVG cannot be written, with the message of the system; the other functions are still written |
 | `LC7005` | warning | Two nodes that the `layout` section places, in one body, whose blocks overlap, the frame that a structure grows upward included. Both stay where the file puts them. Going from the left, then from the top, each node that overlaps one met before it gets one warning, at its entry, naming the nearest above it of those. Touching edges are not an overlap. Judged in the view drawn (the export of `diagram`, or the view of the viewer), whose sizes it uses; a node is compared with the 64 placed nodes nearest above it at most *(proposed)*, so that thousands in one column stay linear |
+| `LC7006` | warning | A node that the `layout` section does not place, whose block a node that it places covers, in one body, the frame that a structure grows upward included: a node of the error chain that slides right out of the way of a placed node stops the narrowest channel before the next node of the chain that the section places, so that the chain never runs backward, and can stay under it. Each such node gets one warning, at the entry of the placed node over it. Touching edges are not an overlap. Judged in the view drawn, as `LC7005`; a node is compared with the 64 nodes nearest above it at most *(proposed)* |
 | `LC7101` | warning | The trace file does not exist or cannot be read, or its first line does not read, a limit cuts it, or it names another schema or a later version: no values |
 | `LC7102` | warning | The trace is that of another function: no values |
 | `LC7103` | warning | Reading the trace stopped at a line that does not read or at a limit (7.4): the values up to there, as in a cut trace. Gives the line and the limit |
@@ -1133,7 +1165,15 @@ labcraft [--lib-path DIR]... [--theme light|dark] [--style FILE] [FOLDER | FILE]
   each time it is saved; when it does not exist, the window writes the defaults into it. A value unknown or out of its range leaves the values before, and the window says why; colours below the
   contrasts of visual-notation 8 are taken, and said. It is a tool to tune the notation, not a preference: nothing
   else reads the file, and every export draws with the defaults.
-- `--help` and `--version` print and exit with 0.
+- `--help` and `--version` print and exit with 0. On Windows `labcraft` is a program of the window, which opens no
+  console (#662): what it prints shows only when its output is redirected (`labcraft --version > file` in cmd) or
+  read through a pipe (`labcraft --version | Out-String` in PowerShell, whose `>` does not wait for it), and
+  `labcraft-cli --help` is the command for the console. A terminal does not wait for it either, so its exit code
+  reaches only a caller that waits for it (a pipe, a script). A wrong usage (exit 2) and a window that cannot start
+  write their message to stderr and, when stderr goes nowhere (no redirect, no pipe), show it in a message box. A
+  bug that stops the program (a panic of the window, or one before it opens; one caught in the session is the
+  `internal` error of its command, `docs/commands.md`, section 3) does the same with what the panic said, its message and where it happened,
+  and where to report it, the issues of the repository; it exits with 101, that of a Rust program that panics.
 - **`LABCRAFT_FRAMES`**, set to any value, times the frames, to see 60 frames/s by hand (`docs/architecture.md`,
   11.6; `cargo xtask frames` sets it): the window paints without pause, a corner of the canvas shows the frames of
   the last 2 seconds (frames a second, the time between two frames and the CPU time of a frame, at the median, the
@@ -1146,6 +1186,9 @@ labcraft [--lib-path DIR]... [--theme light|dark] [--style FILE] [FOLDER | FILE]
   closes. It holds 60 frames/s when there are at least 59 frames a second
   and at most 1 % of them late, on a display at 60 Hz: on a faster one, a frame between 1/60 s and 1.5/60 s misses
   60 frames/s without counting as late.
+- **`LABCRAFT_NO_UPDATE_CHECK`** *(proposed)*, set to any value but empty, stops every request of the window for a
+  newer release, for a machine without network or under a policy: `Help > Check for Updates` says that this computer
+  does not check ([ide.md](ide.md) 2, "A newer version").
 - Exit codes: 0 when the window closes, 1 when it cannot open (no graphics device), 101 for a bug of the window, with
   its message on stderr, 2 for wrong usage, with the
   reason and the usage on stderr: an unknown option, a second folder, `--theme` given twice or with another value,

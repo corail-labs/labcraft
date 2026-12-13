@@ -1,0 +1,28 @@
+labcraft 1
+
+use core
+use errors
+use notifier
+use time
+
+/// Gives a reading every `period` until one reaches `limit`; another loop waits for each and keeps the highest.
+fn latest_reading(limit: f64[V], period: duration) -> (highest: f64[V], err: error) {
+    level = notifier.new<f64[V]>(initial: 0 V)
+    e1 = for i in 0..100, carry e = none {
+        v = core.with_unit(i, [V])
+        e2 = notifier.send(level, v, err: e)
+        e3 = time.wait(period, err: e2)
+        over = core.ge(v, limit)
+        next e = e3
+        until over
+    }
+    highest, e4 = loop carry top = 0 V, carry e = none {
+        x, e5 = notifier.wait(level, timeout: 1 s, err: e)
+        done = core.ge(x, limit)
+        higher = core.max(top, x)
+        next e = e5
+        next top = higher
+        until done
+    }
+    err = errors.merge(e1, e4)
+}

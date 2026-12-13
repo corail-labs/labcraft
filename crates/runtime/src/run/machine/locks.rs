@@ -31,12 +31,13 @@ pub(in crate::run) struct Lock {
     queue: BinaryHeap<LockWaiter>,
 }
 
-/// A call that waits for a lock: the one that has waited the longest gets it, then the first in the global order.
-struct LockWaiter {
-    since: i64,
-    pos: Pos,
-    seq: u64,
-    task: TaskId,
+/// A call that waits for a lock, or on a queue (`channels.rs`, spec 8.3): the one that has waited the longest goes first, then
+/// the first in the global order.
+pub(in crate::run) struct LockWaiter {
+    pub(in crate::run) since: i64,
+    pub(in crate::run) pos: Pos,
+    pub(in crate::run) seq: u64,
+    pub(in crate::run) task: TaskId,
 }
 
 impl PartialEq for LockWaiter {
@@ -225,6 +226,10 @@ impl<'p> Machine<'p, '_> {
                 if let Some(found) = self.frames.get_mut(frame).and_then(Option::as_mut) {
                     found.locks = taken;
                 }
+                // Its body starts now: the outputs that are an input or a constant are produced.
+                if let Some(function) = self.frame(frame).map(|found| found.function) {
+                    self.outputs_at_start(frame, function, region, &inputs).map_err(|fault| self.halt(instance, node, fault))?;
+                }
                 // The task of the call, to which the instance of its body gives its results.
                 let again = self.new_task(Task { instance, node, pos: Rc::clone(&pos), state: State::Call { frame } });
                 self.new_instance(region, inputs, frame, pos, Rc::from([]), loops, Parent::Task(again))
@@ -251,6 +256,14 @@ impl<'p> Machine<'p, '_> {
             self.push_ready(waiter.pos, Ready::Resume(waiter.task));
             return;
         }
+    }
+
+    /// Where the resource was opened whose lock a waiting task waits for, for `waits` of the report (spec 8.3).
+    pub(in crate::run) fn lock_waited(&self, task: TaskId) -> Option<crate::run::MadeAt> {
+        let Some(Task { state: State::Locking(locking), .. }) = self.task(task) else { return None };
+        let handle = locking.handles.get(locking.next)?;
+        let opened = self.opened.get(*self.opened_index.get(handle)?)?;
+        Some(crate::run::MadeAt { function: opened.function, node: opened.node, origin: opened.origin })
     }
 
     /// Whether a lock held by `owner` is re-entrant for the branch of the frame `from`: one of the calls it runs in holds it.

@@ -31,8 +31,11 @@ mod edge;
 mod fields;
 mod fonts;
 mod frames;
+mod ghost;
+mod hints;
 pub mod insertion;
 pub(crate) mod moving;
+mod naming;
 pub(crate) mod paint;
 mod parts;
 mod pins;
@@ -43,6 +46,7 @@ pub(crate) mod select;
 pub(crate) mod series;
 mod signature;
 mod sizing;
+pub mod sources;
 pub mod touched;
 mod values;
 pub(crate) mod view;
@@ -52,6 +56,7 @@ pub use blockview::{BlockIntent, BlockView, MAX_ENLARGED, enlarged_zoom, swatch}
 pub use fields::FieldKind;
 pub use fonts::{FAMILY, HACK, family, has_family, install_fonts};
 pub use frames::{InFrame, STRUCTURES, Seen};
+pub use ghost::{call_size, paint_call, primitive_size};
 pub use parts::PartAsked;
 pub use quick::{Dragged, Quick, Source};
 pub use select::{Selection, Step};
@@ -126,6 +131,9 @@ pub struct Shown {
     /// The setting "scroll bars" on `always` (notation 2.6): the scroll bars of the canvas show whenever the drawing
     /// goes past the view. Off by default (`auto`): they show while the pointer is over the canvas or the view moves.
     pub scroll_bars_always: bool,
+    /// The setting "hints in the status bar" (notation 2.6, ide.md 2): the canvas works out what the gestures would do
+    /// on what the pointer is over, and the cursor of a modifier held. On in the IDE by default; the host says it.
+    pub gesture_hints: bool,
 }
 
 impl Shown {
@@ -214,6 +222,15 @@ pub enum Intent {
     /// `structure.add_yield`: a wire from a value of an arm of a `match` or a `handle` dropped on the inner right edge of
     /// that arm, which yields it (notation 2.6, #380). `arm`: its patterns as the text writes them.
     AddYield { structure: String, arm: String, value: String },
+    /// `structure.add_until` of a `for` (notation 2.6, commands.md 9.10): "Add until" of its menu, with a hole; a wire of a
+    /// `bool` dropped in the corner of its inner right edge, with `value`.
+    AddUntil { structure: String, value: Option<String> },
+    /// "Type…" of the menu of a call to a generic function (notation 2.6): the host opens the list of types once for each
+    /// of its type `variables`, in order, then writes them with `node.set_types` of `node` (decision of the owner,
+    /// 2026-12-09).
+    PickTypes { node: String, variables: Vec<String> },
+    /// `node.set_types` of `node`: "Remove the types" of the menu of a call that writes some, with none.
+    SetTypes { node: String, types: Vec<String> },
     /// "Make an input of the function", "Make an output of the function" (notation 2.4): `signature.add` of `terminal`
     /// (`input gain`) of type `ty`, then `wire.connect` from `from` to `to`, in one `commands.batch`.
     MakeTerminal { terminal: String, ty: String, from: String, to: String },
@@ -233,6 +250,9 @@ pub enum Intent {
     },
     /// "Remove the constant" of the context menu of an input of a node (notation 2.6): `input.clear_constant` of `to`.
     ClearConstant { to: String },
+    /// `input.set_element` of `to` (spec 10.1, #525): the element chosen in the list of an input that names one, or none for
+    /// "Remove the element" and Delete, which leave the hole `?`.
+    SetElement { to: String, element: Option<String> },
     /// `signature.remove`: "Remove" of the menu of a terminal of the frame of the function.
     RemoveTerminal { terminal: String },
     /// `terminal.move`: a terminal of the frame of the function (`input x`) to the height `y`, in units from the origin of
@@ -308,9 +328,15 @@ pub struct Canvas {
     /// The scroll bars (notation 2.6).
     bars: scroll::Bars,
     painter: Painter,
+    /// The hint for what the pointer is over, for the status bar of the host (notation 2.6).
+    hint: Option<String>,
+    /// The hint of the last frame, to draw another when it changes.
+    hinted: Option<String>,
     /// The list of the arms of a selector, open: its structure, by its index in [`Drawing::placed`], and the corner it
     /// opens from, in units, so that it follows a pan and a zoom (notation 5.2).
     list: Option<(usize, Pos2)>,
+    /// The list of the elements that an input can name, open (notation 2.6, #525).
+    naming: Option<naming::Naming>,
     /// The values of a run over the drawing, and whether they show (notation 6.1).
     values: Option<Values>,
     values_shown: bool,
@@ -429,7 +455,8 @@ fn paint_corner(painter: &egui::Painter, corner: Pos2, zoom: f32, color: Color32
 /// A plain drag that starts within this many units of a wire grabs it for a branch (notation 2.5), or 5 points on the
 /// screen when that is more.
 const BRANCH_REACH: f32 = 4.0;
-/// The ghost of a function dragged from the panel `Palette`, in units *(proposed)*: the size of a small block.
+/// The ghost of a function dragged from the panel `Palette` until the host has its block, in units *(proposed)*: the size
+/// of a small block.
 const GHOST: (f32, f32) = (96.0, 40.0);
 
 /// The values of a run over a drawing, with the box of each of their parts, in units, to find what the viewport shows and
@@ -557,7 +584,10 @@ impl Canvas {
             reduced_motion: false,
             bars: scroll::Bars::default(),
             list: None,
+            naming: None,
             painter: Painter::default(),
+            hint: None,
+            hinted: None,
             values: None,
             values_shown: true,
             run: None,
@@ -894,6 +924,7 @@ impl Canvas {
         self.rect = rect;
         ui.painter_at(rect).rect_filled(rect, 0.0, theme.color("canvas.fill"));
         let Some(drawing) = self.drawing.clone() else {
+            self.hint = None;
             return CanvasResponse { response, tab: None, iteration: None, hovered: None, intents: Vec::new(), gesture: None };
         };
         if self.found_for.as_ref() != Some(&shown.selection) {
@@ -921,6 +952,7 @@ impl Canvas {
         self.input(ui, &response, &frame, shown, &mut input);
         let response = self.paint(ui, response, &frame, theme, &input);
         self.paint_bars(ui, &frame, shown);
+        self.show_hint(&frame, shown);
         self.describe(ui, &response, &frame);
         // Never the same iteration twice while its values are on their way.
         let iteration = input.iteration.filter(|asked| self.asked.as_ref() != Some(asked));
@@ -1161,18 +1193,21 @@ impl Canvas {
         // closes it.
         if let Some((structure, anchor)) = self.list {
             let corner = to_screen(anchor.to_vec2() + frame.offset_of(Some(structure)));
-            let entries: Vec<(&str, usize, bool)> = drawing
+            let entries: Vec<(&str, usize, bool, bool)> = drawing
                 .tabs
                 .iter()
                 .filter(|found| found.kind == TabKind::Name && found.structure == structure)
-                .map(|found| (found.caption.as_str(), found.arm, frame.arms.get(found.arm).copied().unwrap_or(false)))
+                .map(|found| (found.caption.as_str(), found.arm, frame.arms.get(found.arm).copied().unwrap_or(false), found.channel))
                 .collect();
             let mut chosen = None;
             let area = egui::Area::new(egui::Id::unique("labcraft-arms-list")).order(egui::Order::Foreground).fixed_pos(corner).show(ctx, |ui| {
                 egui::Frame::popup(ui.style()).show(ui, |ui| {
                     egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
-                        for &(caption, arm, is_shown) in &entries {
-                            if ui.selectable_label(is_shown, caption).clicked() {
+                        for &(caption, arm, is_shown, channel) in &entries {
+                            // An arm that waits on a notifier in the colour of channels, as its tab (notation 5.3).
+                            let text = egui::RichText::new(caption);
+                            let text = if channel { text.color(frame.theme.color("wire.channel")) } else { text };
+                            if ui.selectable_label(is_shown, text).clicked() {
                                 chosen = Some(arm);
                             }
                         }
@@ -1187,6 +1222,27 @@ impl Canvas {
                 let elsewhere = clicked_at.is_some_and(|at| !area.response.rect.contains(at));
                 if entries.is_empty() || (elsewhere && !opened) {
                     self.list = None;
+                }
+            }
+        }
+        // A double-click on an input that names an element, its tag or its hole, or on a `ui.get` or a `ui.set`, opens the
+        // list of the elements (notation 2.6, #525).
+        if let Some(unit) = double.filter(|_| !opened && patterns.is_none() && !self.field_open()) {
+            let offset_of = |placed: usize| frame.offset_of(Some(placed));
+            if let Some(found) = naming::input_at(drawing, unit, &offset_of, &visible) {
+                let placed = drawing.element_inputs.get(found).map(|input| input.placed);
+                self.open_naming(drawing, found, Some(unit - frame.offset_of(placed)));
+                opened = self.naming.is_some();
+            }
+        }
+        if let Some(naming) = &mut self.naming {
+            match naming.show(ctx, drawing, to_screen(naming.at.to_vec2() + frame.offset_of(Some(naming.placed)))) {
+                naming::Closed::Open => opened = true,
+                naming::Closed::Cancelled => self.naming = None,
+                naming::Closed::Picked(element) => {
+                    input.intents.push(Intent::SetElement { to: naming.to.clone(), element: Some(element) });
+                    self.naming = None;
+                    opened = true;
                 }
             }
         }
@@ -1274,7 +1330,7 @@ impl Canvas {
         }
         self.show_field(frame, input);
         self.pinned_values(frame, input);
-        self.palette_drop(response, frame, shown, input);
+        let ghost_hint = self.palette_drop(response, frame, shown, input);
         // The tooltip of a terminal under the pointer: its name, its exact type, the default of an input that no argument
         // wires (notation 3.2, 4.1).
         input.hint = frame.at.filter(|_| self.wiring.is_none()).and_then(|unit| {
@@ -1295,53 +1351,56 @@ impl Canvas {
             let fixed = sizing::fixed(drawing, &|placed| self.grid.shown(placed, &|within| frame.visible(within)));
             input.hint = frame.at.and_then(|unit| sizing::corner_under(&fixed, unit)).map(|target| sizing::tooltip(drawing, target));
         }
+        // While a function is dragged from the palette, the name of the one whose block has an icon.
+        if ghost_hint.is_some() {
+            input.hint = ghost_hint;
+        }
     }
 
-    /// A function dragged from the panel `Palette` (notation 2.5): its ghost follows the pointer, outlined dashed in
-    /// `select.stroke`, on the grid; over a wire it can take, that wire shows in `select.stroke`, and the drop inserts the
-    /// node into it; elsewhere the node falls where the ghost is.
-    fn palette_drop(&mut self, response: &Response, frame: &Frame, shown: &Shown, input: &mut Input) {
-        let Some(dragged) = egui::DragAndDrop::payload::<Dragged>(&frame.ctx) else { return };
+    /// A function dragged from the panel `Palette` (notation 2.5): its ghost follows the pointer, its block outlined dashed in
+    /// `select.stroke`, on the grid; over a wire it can take, that wire shows in `select.stroke`, the terminals the insertion
+    /// uses are ringed and the holes it leaves drawn, and the drop inserts the node into it; elsewhere the node falls where
+    /// the ghost is. Over the notifier of an arm, nothing is lit and the drop is `node.add` into it, which the command
+    /// refuses (commands.md 9.2, #683). Returns the tooltip the ghost asks for.
+    fn palette_drop(&mut self, response: &Response, frame: &Frame, shown: &Shown, input: &mut Input) -> Option<String> {
+        let dragged = egui::DragAndDrop::payload::<Dragged>(&frame.ctx)?;
         let rect = frame.rect;
-        let Some(pointer) = frame.ctx.pointer_latest_pos().filter(|at| rect.contains(*at)) else { return };
+        let pointer = frame.ctx.pointer_latest_pos().filter(|at| rect.contains(*at))?;
         let (zoom, origin) = (self.viewport.zoom, self.viewport.origin);
         let unit = (origin + (pointer - rect.min) / zoom).to_pos2();
         let reach = (5.0 / zoom).max(WIRE_REACH);
         let visible = |within: Option<usize>| frame.visible(within);
         let wire_under = select::wire_at(&frame.drawing, &frame.groups, unit, reach, &visible);
         let into = self.dragged_over(&dragged, unit, wire_under, shown.into_wire);
-        // The frame under the pointer, where the ghost is drawn and the node falls.
-        let (within, at, body) = self.frame_body(&frame.drawing, &visible, unit);
+        // The frame under the pointer, where the ghost is drawn and the node falls: the block centred under the pointer,
+        // its corner on the grid of that frame, so that a wire under the pointer runs through it.
+        let (within, _, body) = self.frame_body(&frame.drawing, &visible, unit);
+        let at = frames::snapped(&frame.drawing, body, unit - ghost::size(&dragged) / 2.0);
         if response.dnd_release_payload::<Dragged>().is_some() {
             let call = dragged.catalog.entries.get(dragged.entry).map(|entry| entry.call.clone()).unwrap_or_default();
-            input.intents.push(Intent::Drop { call, at, within, into: into.map(|(_, name)| name) });
-            return;
+            input.intents.push(Intent::Drop { call, at, within, into: into.map(|over| over.name) });
+            return None;
         }
         let to_screen = |unit: Vec2| rect.min + (unit - origin) * zoom;
         let painter =
             frame.ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("labcraft-palette-ghost"))).with_clip_rect(rect);
         let stroke = egui::Stroke::new(2.0, frame.theme.color("select.stroke"));
-        if let Some(wire) = into.and_then(|(group, _)| frame.drawing.groups.get(group)).and_then(|group| group.wire.as_ref()) {
+        // The notifier of an arm takes no node: neither lit nor marked, the drop asks the command, which refuses it (#683).
+        let group = into.filter(|over| !over.source).map(|over| over.group);
+        if let Some(wire) = group.and_then(|group| frame.drawing.groups.get(group)).and_then(|group| group.wire.as_ref()) {
             for (_, path) in &wire.readers {
                 let points: Vec<Pos2> = path.iter().map(|&(x, y)| to_screen(Vec2::new(x as f32, y as f32) / 100.0)).collect();
                 painter.add(egui::Shape::line(points, stroke));
             }
         }
-        // The ghost: a block of the size of a small node, on the grid, with what it calls; `at` is in units of the frame
-        // found under the pointer, so its corner adds back the origin of that frame's body.
+        // The ghost, its corner on the grid; `at` is in units of the frame found under the pointer, so its corner adds
+        // back the origin of that frame's body.
         let corner = to_screen(
             Vec2::new(at.0 as f32, at.1 as f32)
                 + frame.drawing.bodies.get(body).map_or(Vec2::ZERO, |body| Vec2::new(body.origin.0 as f32, body.origin.1 as f32) / 100.0),
         );
-        let ghost = Rect::from_min_size(corner, Vec2::new(GHOST.0, GHOST.1) * zoom);
-        painter.add(egui::Shape::dashed_line(
-            &[ghost.left_top(), ghost.right_top(), ghost.right_bottom(), ghost.left_bottom(), ghost.left_top()],
-            stroke,
-            6.0,
-            4.0,
-        ));
-        let call = dragged.catalog.entries.get(dragged.entry).map(|entry| entry.call.as_str()).unwrap_or_default();
-        painter.text(ghost.center(), egui::Align2::CENTER_CENTER, call, egui::FontId::proportional((12.0 * zoom).clamp(9.0, 18.0)), stroke.color);
+        let wanted = group.and_then(|group| insertion::Wanted::of_wire(&frame.drawing, group));
+        ghost::paint(&painter, &frame.ctx, frame.theme, zoom, corner, &dragged, wanted.as_ref())
     }
 
     /// A run of presses of Ctrl and an arrow ends a second after the last press, or at a press of the pointer or of
@@ -1374,6 +1433,18 @@ impl Canvas {
         let visible = |within: Option<usize>| frame.visible(within);
         let on_terminal = port_at(&frame.drawing, unit, (6.0 / self.viewport.zoom).max(5.0), &visible).is_some();
         (!on_terminal).then(|| function.clone())
+    }
+
+    /// Opens the list of the elements on the input `found` of [`Drawing::element_inputs`] (#525): under `pointer`, in
+    /// units without the glide of its node, else under its terminal, or under the node of a `ui.get` or a `ui.set`.
+    fn open_naming(&mut self, drawing: &Drawing, found: usize, pointer: Option<Pos2>) {
+        let Some(input) = drawing.element_inputs.get(found) else { return };
+        let at = match (pointer, input.port.and_then(|port| drawing.ports.get(port))) {
+            (Some(pointer), _) => pointer + Vec2::new(0.0, 8.0),
+            (None, Some(port)) => wiring::centre(port) + Vec2::new(0.0, 8.0),
+            (None, None) => select::node_rect(drawing, input.placed).map_or(Pos2::ZERO, |node| node.left_bottom()),
+        };
+        self.naming = naming::Naming::new(drawing, found, at);
     }
 
     /// A right-click on a fixed node opens its menu: "Remove the fixed position"; on a wire routed by hand, "Arrange this
@@ -1418,7 +1489,7 @@ impl Canvas {
             self.context_port = target;
         }
         if let Some(group) = self.wire_context {
-            let wires = routed(&frame.drawing, group);
+            let wires = routed(&frame.drawing, group).into_iter().map(labcraft_types::WireName::new).collect();
             let mut asked = false;
             response.context_menu(|ui| {
                 if ui.button("Arrange this wire").clicked() {
@@ -1473,6 +1544,16 @@ impl Canvas {
         let mut reset = false;
         let opens = frame.drawing.placed.get(placed).map(|found| found.opens.clone()).unwrap_or_default();
         let mut open = false;
+        // The type arguments of a call (commands.md 9.10): "Type…" on a generic one, "Remove the types" on one that writes
+        // some; a call that a command cannot name has neither.
+        let (generics, typed) = frame
+            .drawing
+            .placed
+            .get(placed)
+            .filter(|found| !found.name.is_empty())
+            .map(|found| (found.generics.clone(), !found.types.is_empty()))
+            .unwrap_or_default();
+        let (mut pick_types, mut untype) = (false, false);
         let (mut arrange, mut label, mut surround, mut extract) = (false, false, None, false);
         // The node right-clicked, or the selection when it holds that node.
         let around = if name.is_empty() || shown.selection.nodes.contains(&name) { shown.selection.nodes.clone() } else { vec![name.clone()] };
@@ -1484,10 +1565,30 @@ impl Canvas {
         let mut make = false;
         let (mut constant, mut clear) = (None, None);
         let mut remove_value = false;
+        // The input that names an element there: the terminal right-clicked, or a `ui.get` or a `ui.set` (#525).
+        let at_port = context_port
+            .filter(|&port| frame.drawing.ports.get(port).is_some_and(|found| found.placed == Some(placed)))
+            .and_then(|port| naming::of_port(&frame.drawing, port));
+        let element_input = at_port.or_else(|| frame.drawing.element_inputs.iter().position(|found| found.placed == placed && found.port.is_none()));
+        let clearable =
+            element_input.and_then(|at| frame.drawing.element_inputs.get(at)).is_some_and(|found| naming::clearable(&frame.drawing, found));
+        let (mut name_element, mut clear_element) = (false, false);
         // A value of a variadic parameter or an element of an array, right-clicked (notation 2.6).
         let value_port =
             context_port.filter(|&port| frame.drawing.ports.get(port).is_some_and(|found| found.placed == Some(placed) && found.removable));
         response.context_menu(|ui| {
+            if element_input.is_some() {
+                // The keys work on a terminal in focus, not on a node of `ui`.
+                let key = |key: &'static str| if at_port.is_some() { key } else { "" };
+                if ui.add(egui::Button::new("Element…").shortcut_text(key("Enter"))).clicked() {
+                    name_element = true;
+                    ui.close();
+                }
+                if clearable && ui.add(egui::Button::new("Remove the element").shortcut_text(key("Delete"))).clicked() {
+                    clear_element = true;
+                    ui.close();
+                }
+            }
             if value_port.is_some() && ui.add(egui::Button::new("Remove value").shortcut_text("Delete")).clicked() {
                 remove_value = true;
                 ui.close();
@@ -1510,6 +1611,14 @@ impl Canvas {
             }
             if !callee.is_empty() && ui.button("Reset the terminals of this block").clicked() {
                 reset = true;
+                ui.close();
+            }
+            if !generics.is_empty() && ui.button("Type…").clicked() {
+                pick_types = true;
+                ui.close();
+            }
+            if typed && ui.button("Remove the types").clicked() {
+                untype = true;
                 ui.close();
             }
             ui.menu_button("Surround with", |ui| {
@@ -1575,6 +1684,15 @@ impl Canvas {
                 }
             }
         });
+        if let Some(found) = element_input.filter(|_| name_element || clear_element) {
+            if clear_element && let Some(to) = frame.drawing.element_inputs.get(found).map(|found| found.to.clone()) {
+                input.intents.push(Intent::SetElement { to, element: None });
+            }
+            if name_element {
+                self.open_naming(&frame.drawing, found, None);
+            }
+            self.context = None;
+        }
         if remove_value && let Some((name, label)) = value_port.and_then(|port| values::remove_one(&frame.drawing, port)) {
             input.intents.push(Intent::Values { to: String::new(), add: 0, remove: vec![name], label });
             self.context = None;
@@ -1620,6 +1738,14 @@ impl Canvas {
         }
         if reset {
             input.intents.push(Intent::ResetBlock { file: callee });
+            self.context = None;
+        }
+        if pick_types {
+            input.intents.push(Intent::PickTypes { node: name.clone(), variables: generics });
+            self.context = None;
+        }
+        if untype {
+            input.intents.push(Intent::SetTypes { node: name.clone(), types: Vec::new() });
             self.context = None;
         }
         if arrange {
@@ -2381,6 +2507,11 @@ impl Canvas {
             self.port_focus = None;
             return true;
         }
+        if let Some(found) = naming::of_port(drawing, focus).filter(|_| pressed(egui::Key::Enter)) {
+            // An input that names an element: the list of the elements (#525).
+            self.open_naming(drawing, found, None);
+            return true;
+        }
         if pressed(egui::Key::Enter) {
             let wired = port.holds == labcraft_diagram::Holds::Wire || !port.input;
             match (wired, port.group) {
@@ -2774,6 +2905,89 @@ impl Canvas {
         }
     }
 
+    /// What the pointer is over, as a press would take it, in the order of the press (`select_by_pointer`): a terminal of the
+    /// frame by its name, a terminal, the pill of a constant, a grip of an edge, the bottom edge of a variadic, then what
+    /// a click selects: a wire, a node. What a terminal is, wired, of a block, of the frame, is asked of the modules
+    /// that the press asks.
+    fn hint_over(&self, frame: &Frame, held: egui::Modifiers) -> Option<hints::Over> {
+        let (drawing, at) = (&frame.drawing, frame.at.filter(|_| frame.offsets.is_none())?);
+        let zoom = self.viewport.zoom;
+        let visible = |within: Option<usize>| frame.visible(within);
+        let pill = (!held.alt && !held.command).then(|| fields::pill_under(drawing, at, &visible)).flatten();
+        let inside = pill.filter(|(_, capsule)| capsule.contains(at));
+        let port = inside.is_none().then(|| port_at(drawing, at, (6.0 / zoom).max(5.0), &visible)).flatten();
+        let of_the_function = |port: usize| drawing.ports.get(port).is_some_and(|found| found.frame && found.placed.is_none());
+        let by_label = inside.is_none() && !held.command && port.is_none_or(of_the_function);
+        if by_label && signature::terminal_by_label(drawing, at).is_some() {
+            return Some(hints::Over::of(hints::Target::Name));
+        }
+        if let Some((index, found)) = port.and_then(|port| drawing.ports.get(port).map(|found| (port, found))) {
+            let target = if found.input { hints::Target::Input } else { hints::Target::Output };
+            return Some(hints::Over {
+                target,
+                wired: Wiring::taking(drawing, index, at).is_some(),
+                block: blockdrag::BlockDrag::new(drawing, index, at).is_ok(),
+                frame: found.frame && found.placed.is_none(),
+                named: false,
+            });
+        }
+        if pill.is_some() {
+            return Some(hints::Over::of(hints::Target::Pill));
+        }
+        if let Some((_, grip)) = frame.grip {
+            return Some(hints::Over::of(if grip == Grip::Move { hints::Target::Header } else { hints::Target::Resize }));
+        }
+        if frame.values_edge.is_some() {
+            return Some(hints::Over::of(hints::Target::Values));
+        }
+        match select::hit(drawing, &self.index, &frame.groups, at, (5.0 / zoom).max(WIRE_REACH), &visible)? {
+            Hit::Wire(_) => Some(hints::Over::of(hints::Target::Wire)),
+            // The press moves a node only when it has a name (`select_by_pointer`).
+            Hit::Node(placed) => Some(hints::Over {
+                named: drawing.placed.get(placed).is_some_and(|found| !found.name.is_empty()),
+                ..hints::Over::of(hints::Target::Node)
+            }),
+            Hit::Terminal(_) => None,
+        }
+    }
+
+    /// The hint of the status bar for what the pointer is over, and the cursor of the keys held (notation 2.6): none
+    /// while a gesture is under way or nodes glide, or when the setting hides it.
+    fn show_hint(&mut self, frame: &Frame, shown: &Shown) {
+        let busy = self.drag.is_some()
+            || self.moving.is_some()
+            || self.wiring.is_some()
+            || self.rerouting.is_some()
+            || self.resizing.is_some()
+            || self.growing.is_some()
+            || self.sliding.is_some()
+            || self.block_drag.is_some();
+        let held = frame.ctx.input(|input| input.modifiers);
+        let found = (shown.gesture_hints && !busy).then(|| self.hint_over(frame, held)).flatten().and_then(|over| hints::hint(over, held, shown));
+        if let Some(cursor) = found.as_ref().and_then(|found| found.cursor).filter(|_| frame.grip.is_none()) {
+            frame.ctx.set_cursor_icon(cursor);
+        }
+        let text = found.map(|found| found.text);
+        // A change of the hint draws another frame, where the host reads it.
+        if text != self.hinted {
+            self.hinted.clone_from(&text);
+            frame.ctx.request_repaint();
+        }
+        self.hint = text;
+    }
+
+    /// The hint of the status bar for what the pointer was over in the last frame that drew the canvas: the gestures that
+    /// would act on it, or those of the keys held (notation 2.6). None when nothing is under the pointer, a gesture is
+    /// under way, the diagram is read only, or the setting `view.gesture_hints` is off.
+    pub fn hint(&self) -> Option<&str> {
+        self.hint.as_deref()
+    }
+
+    /// The host has read the hint: a frame that does not draw the canvas leaves none (a view that is not the diagram).
+    pub fn clear_hint(&mut self) {
+        self.hint = None;
+    }
+
     /// Paints the scroll bars over the canvas (notation 2.6).
     fn paint_bars(&mut self, ui: &Ui, frame: &Frame, shown: &Shown) {
         let view = (self.viewport.zoom, self.viewport.origin);
@@ -3000,6 +3214,21 @@ impl Canvas {
         if let Some(marks) = passing {
             paint_note(painter, theme, screen(wiring::reason_at(wiring.at)), marks, theme.color(start.style.token));
         }
+        // In the corner of a `for` that takes its `until`, the terminal shows under the pointer, as an insertion is marked
+        // (notation 2.6, "The `until` of a `for`").
+        if wiring.over.is_none()
+            && wiring.taken == wiring::Taken::Nothing
+            && wiring.branch.is_none()
+            && let Some((_, corner)) = parts::until_corner(drawing, start, wiring.at, (6.0 / zoom).max(4.0), &visible)
+        {
+            // The `until` is a `bool`: a diamond, as its terminal (notation 2.4).
+            let half = style::terminal() as f32 / 200.0 * zoom;
+            let centre = screen(Pos2::new(corner.x, wiring.at.y));
+            let points =
+                vec![centre - Vec2::new(0.0, half), centre + Vec2::new(half, 0.0), centre + Vec2::new(0.0, half), centre - Vec2::new(half, 0.0)];
+            painter.add(egui::Shape::convex_polygon(points, select, egui::Stroke::NONE));
+            paint_note(painter, theme, screen(wiring::reason_at(wiring.at)), "until".to_owned(), select);
+        }
         if wiring.state == wiring::State::Dragging {
             frame.ctx.request_repaint();
         }
@@ -3047,6 +3276,10 @@ impl Canvas {
 
     /// The canvas in the tree of AccessKit (notation 2.6): a list of what can be selected, each node and terminal of the
     /// frame of the function an element with its name, selected or not. Built only while a reader of the tree asks.
+    /// The elements are in the units of the drawing, under a container that carries the viewport as its transform, so
+    /// that a pan or a zoom changes that container alone: the adapter of the platform compares the tree it is given with
+    /// the one it holds, and thousands of elements moved at each frame of a motion cost it most of the frame (#651). The
+    /// list itself keeps the points of the window, as what else hangs under it does (a menu opened on the canvas).
     fn describe(&self, ui: &mut Ui, response: &Response, frame: &Frame) {
         let drawing = &frame.drawing;
         let label = format!("Diagram of {}", drawing.function);
@@ -3058,14 +3291,25 @@ impl Canvas {
         let (zoom, origin, rect) = (self.viewport.zoom, self.viewport.origin, frame.rect);
         let screen =
             |area: Rect| Rect::from_min_max(rect.min + (area.min.to_vec2() - origin) * zoom, rect.min + (area.max.to_vec2() - origin) * zoom);
+        let bounds =
+            |area: Rect| egui::accesskit::Rect { x0: area.min.x.into(), y0: area.min.y.into(), x1: area.max.x.into(), y1: area.max.y.into() };
+        // From the units of the drawing to the points of the window, as `screen`; the container's own bounds are in its
+        // space too: the part of the drawing that the canvas shows. A container is no element: the adapters leave it out.
+        let (to_window, seen) = (rect.min.to_vec2() - origin * zoom, Rect::from_min_size(origin.to_pos2(), rect.size() / zoom));
+        let elements = ui.new_child(egui::UiBuilder::new().id_salt("elements").max_rect(rect).accessibility_parent(response.id)).unique_id();
+        frame.ctx.accesskit_node_builder(elements, |node| {
+            let scale = f64::from(zoom);
+            node.set_role(egui::accesskit::Role::GenericContainer);
+            node.set_transform(egui::accesskit::Affine::new([scale, 0.0, 0.0, scale, to_window.x.into(), to_window.y.into()]));
+            node.set_bounds(bounds(seen));
+        });
         let mut element = |salt: (&str, usize), area: Rect, name: String, selected: bool| {
-            let child = ui.new_child(egui::UiBuilder::new().id_salt(salt).max_rect(screen(area)).accessibility_parent(response.id));
+            let child = ui.new_child(egui::UiBuilder::new().id_salt(salt).max_rect(screen(area)).accessibility_parent(elements));
             frame.ctx.accesskit_node_builder(child.unique_id(), |node| {
                 node.set_role(egui::accesskit::Role::ListBoxOption);
                 node.set_label(name);
                 node.set_selected(selected);
-                let area = screen(area);
-                node.set_bounds(egui::accesskit::Rect { x0: area.min.x.into(), y0: area.min.y.into(), x1: area.max.x.into(), y1: area.max.y.into() });
+                node.set_bounds(bounds(area));
             });
         };
         for (at, hint) in drawing.hints.iter().enumerate() {

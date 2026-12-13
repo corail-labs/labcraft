@@ -12,8 +12,9 @@ use std::rc::Rc;
 
 use labcraft_format::write_line;
 use labcraft_graph::{
-    Arg, Binding, Body, Branching, Call, Clause, ClauseKind, Constant, Decl, For, ForIn, Function, Id, IntBound, Loop, Numeral, NumeralKind, Operand,
-    OrderRef, PanelDirection, Path, Pattern, Rhs, Signature, Statement, StatementKind, StructLit, Target as Line, TypeExpr, UnitExpr, UnitTerm,
+    Arg, Arm, Binding, Body, Call, Clause, ClauseKind, Constant, Decl, Events, For, ForIn, Function, Id, IntBound, Loop, Numeral, NumeralKind,
+    Operand, OrderRef, PanelDirection, Path, Pattern, Rhs, Signature, Statement, StatementKind, StructLit, Target as Line, TypeExpr, UnitExpr,
+    UnitTerm,
 };
 use labcraft_types::{Code, Diagnostic, Edit, Fix, Interner, LibraryId, Name, Node, Related, Report, Ty, TyId, UnitError, cut_text, normalize};
 
@@ -22,13 +23,16 @@ use crate::load::{Target, at, cycles, last_resort};
 
 use crate::primitives::{PRIMITIVES, ParamKind, Primitive, PrimitiveLibrary};
 use crate::resolved::{Meaning, Resolved, ResolvedCall, Terminal};
-pub use sections::{ICON_STROKE, ICON_WIDTHS, MAX_ICON_SHAPES, PathSegment, icon_refused, icon_width, path_segments};
+pub use sections::{
+    ICON_GRIDS, ICON_STROKE, ICON_WIDTHS, MAX_ICON_SHAPES, PathSegment, icon_box, icon_grid, icon_refused, icon_width, path_segments,
+};
 
 pub(super) mod flow;
 mod outlines;
 pub(super) mod sections;
 #[cfg(test)]
 mod tests;
+mod waits;
 
 /// What only passes 5 and 6 say: the programs that test the passes before them are written for what those judge.
 #[cfg(test)]
@@ -38,7 +42,7 @@ pub(in crate::declare) fn later_pass(code: Code) -> bool {
 mod types;
 
 pub use types::{Align, Format, Piece};
-pub(crate) use types::{read_escapes, template_fields, template_pieces, template_read};
+pub(crate) use types::{format_mistake, format_unit, read_escapes, template_fields, template_pieces, template_read};
 
 /// What a call binds to, made once for each function: a hostile file can hold a million parameters and a million calls.
 struct Callable {
@@ -230,6 +234,8 @@ struct Walker<'p, 'w, 'a> {
     outputs: HashMap<Name, Id>,
     /// The panel elements of the function by name, and those that are neither an input nor an output.
     elements: HashMap<Name, Id>,
+    /// The element parameters of the function's own signature (spec 10.1), which cannot be read as values.
+    element_params: HashSet<Name>,
     live: HashMap<Name, Id>,
     body: u32,
     last_body: u32,
@@ -345,7 +351,7 @@ impl<'a> Pass<'a> {
         let known_libraries =
             loaded.iter().filter(|library| library.checked && !library.name.is_empty()).map(|library| library.name.as_str()).collect();
         let mut context = Context { declared, primitives, callables: HashMap::new(), facts, known_libraries };
-        self.judge_atomic(declared, &mut context);
+        let atomic = self.judge_atomic(declared, &mut context);
         let mut all = Vec::with_capacity(loaded.len());
         for (library, source) in loaded.iter().enumerate() {
             let mut resolved = Vec::with_capacity(source.files.len());
@@ -413,6 +419,7 @@ impl<'a> Pass<'a> {
             all.push(resolved);
         }
         self.judge_blocks(declared, &all);
+        self.judge_waits(&all, &atomic);
         all
     }
 
@@ -421,9 +428,10 @@ impl<'a> Pass<'a> {
     /// could not be read is `LC0105` in a library that has such a function, which it may mark, and `LC0106` elsewhere
     /// (cli.md 3; decision of the owner, 2026-11-29). A library whose `atomic` says something wrong, or whose manifest is
     /// lost where `atomic` could mark, refuses a run that reaches it (`atomic_refused`), so that no run goes on without its
-    /// `atomic` and without a word.
-    fn judge_atomic(&mut self, declared: &[DeclaredLibrary], context: &mut Context<'_, 'a>) {
+    /// `atomic` and without a word. Returns the functions that the manifests mark rightly, by library and name.
+    fn judge_atomic(&mut self, declared: &[DeclaredLibrary], context: &mut Context<'_, 'a>) -> Vec<(usize, Name)> {
         let loaded = self.loaded;
+        let mut marked = Vec::new();
         for (library, source) in loaded.iter().enumerate() {
             let Some(found) = declared.get(library) else { continue };
             if source.manifest.atomic_wrong {
@@ -435,13 +443,17 @@ impl<'a> Pass<'a> {
             let path = crate::manifest::shown(&source.shown);
             let mut said = Vec::new();
             for text in &source.manifest.atomic {
-                let function = self.names.find(&normalize(text)).and_then(|name| found.functions.get(&name));
+                let name = self.names.find(&normalize(text));
+                let function = name.and_then(|name| found.functions.get(&name));
                 let why = match function {
                     // A file that did not read has its own diagnostic, and may declare the function named here.
                     None if found.broken => continue,
                     None => "is no function of it",
                     Some(function) if function.external => "is a native function, whose library says what its calls guarantee",
-                    Some(function) if function.faulty || self.receives_a_resource(context, function) => continue,
+                    Some(function) if function.faulty || self.receives_a_resource(context, function) => {
+                        marked.extend(name.map(|name| (library, name)));
+                        continue;
+                    }
                     Some(_) => "receives no resource",
                 };
                 let message = format!(
@@ -477,6 +489,7 @@ impl<'a> Pass<'a> {
                 }
             }
         }
+        marked
     }
 
     /// Whether an input of the function is or holds a resource (spec 8.1).
@@ -556,6 +569,7 @@ impl<'p, 'w, 'a> Walker<'p, 'w, 'a> {
             all_labels: HashMap::new(),
             outputs: HashMap::new(),
             elements: HashMap::new(),
+            element_params: HashSet::new(),
             live: HashMap::new(),
             body: SIGNATURE_BODY,
             last_body: SIGNATURE_BODY,
@@ -821,6 +835,7 @@ impl<'p, 'w, 'a> Walker<'p, 'w, 'a> {
             if param.element {
                 // Before the items of the panel: it names the parameter, and an item of its name has its `LC5001` (10.1).
                 self.elements.entry(param.name).or_insert(param.id);
+                self.element_params.insert(param.name);
                 self.live.entry(param.name).or_insert(param.id);
             } else if own.insert(param.name) {
                 self.values.insert(param.name, Value { id: param.id, body: SIGNATURE_BODY, carry: false });
@@ -889,7 +904,14 @@ impl<'p, 'w, 'a> Walker<'p, 'w, 'a> {
     fn walk_rhs(&mut self, targets: usize, rhs: &'a Rhs, id: Id) {
         match rhs {
             Rhs::Call(call) => self.walk_call(call, Some((targets, id))),
-            Rhs::Match(branching) | Rhs::Handle(branching) => self.walk_branching(branching, targets, id),
+            Rhs::Match(branching) | Rhs::Handle(branching) => {
+                self.value_operand(&branching.selector);
+                self.walk_arms(&branching.arms, targets, id);
+            }
+            Rhs::Events(events) => {
+                self.judge_sources(events, id);
+                self.walk_arms(&events.arms, targets, id);
+            }
             Rhs::For(structure) => self.walk_for(structure, targets, id),
             Rhs::Loop(structure) => self.walk_loop(structure, targets, id),
             Rhs::Struct(literal) => {
@@ -903,9 +925,62 @@ impl<'p, 'w, 'a> Walker<'p, 'w, 'a> {
         }
     }
 
-    fn walk_branching(&mut self, branching: &'a Branching, targets: usize, id: Id) {
-        self.value_operand(&branching.selector);
-        for arm in &branching.arms {
+    /// `LC4011`, of what the names of the sources tell (R-23): a source named twice, a second `timeout`, no arm, and an
+    /// element that is an indicator or bears the name of an input or an output of the function. The type of a value is
+    /// judged by pass 4.
+    fn judge_sources(&mut self, events: &'a Events, id: Id) {
+        if events.arms.is_empty() {
+            self.say(Code::Lc4011, "an `events` has one arm at least: an element, a notifier or `timeout` (6.5)".to_owned(), id);
+        }
+        let mut named: HashMap<Name, Id> = HashMap::new();
+        let mut timeout: Option<Id> = None;
+        for arm in &events.arms {
+            match &arm.pattern {
+                Pattern::Source { source, .. } => {
+                    if let Some(first) = named.get(&source.first).copied() {
+                        let text = self.text(source.first);
+                        let related = vec![self.here(format!("`{text}` has an arm here"), first)];
+                        let message = format!("`{text}` is the source of two arms of this `events`: one arm per source (6.5)");
+                        self.say_with(Code::Lc4011, message, arm.id, related, Vec::new());
+                    } else {
+                        named.insert(source.first, arm.id);
+                        self.judge_element_source(source, arm.id);
+                    }
+                }
+                Pattern::Timeout { .. } => match timeout {
+                    Some(first) => {
+                        let related = vec![self.here("the first `timeout` arm is here".to_owned(), first)];
+                        self.say_with(Code::Lc4011, "an `events` has one `timeout` arm at most (6.5)".to_owned(), arm.id, related, Vec::new());
+                    }
+                    None => timeout = Some(arm.id),
+                },
+                _ => {}
+            }
+        }
+    }
+
+    /// An element source is a control of the panel, or an element parameter (R-23), whatever value bears its name.
+    fn judge_element_source(&mut self, source: &Path, arm: Id) {
+        let Some(panel) = &self.scope.model.file.panel else { return };
+        if self.element_params.contains(&source.first) {
+            return;
+        }
+        let Some(item) = panel.items.iter().find(|item| item.name == source.first) else { return };
+        let text = self.text(source.first);
+        let why = if item.direction == PanelDirection::Indicator {
+            "an indicator, which the function writes".to_owned()
+        } else if self.outputs.contains_key(&source.first) {
+            "the element of an output, which the function writes".to_owned()
+        } else if self.values.get(&source.first).is_some_and(|value| value.body == SIGNATURE_BODY) {
+            "the element of an input, read once as the call starts".to_owned()
+        } else {
+            return;
+        };
+        self.say(Code::Lc4011, format!("`{text}` cannot be the source of an arm: it is {why} (6.5, R-23)"), arm);
+    }
+
+    fn walk_arms(&mut self, arms: &'a [Arm], targets: usize, id: Id) {
+        for arm in arms {
             let mark = self.enter();
             for pattern in arm.patterns() {
                 self.walk_pattern(pattern);
@@ -918,8 +993,8 @@ impl<'p, 'w, 'a> Walker<'p, 'w, 'a> {
             self.leave(mark);
         }
         // Arms that disagree have their `LC3006` (pass 4).
-        let mut counts = branching.arms.iter().map(|arm| arm.yields.values.len());
-        // A `match` or a `handle` that gives nothing has `_` alone as its target, and no `yield` (6.1).
+        let mut counts = arms.iter().map(|arm| arm.yields.values.len());
+        // A `match`, a `handle` or an `events` that gives nothing has `_` alone as its target, and no `yield` (6.1).
         let gives_nothing = matches!(self.statement.map(targets_of), Some([Line::Skip(_)]));
         if let Some(first) = counts.next()
             && counts.all(|count| count == first)
@@ -952,6 +1027,25 @@ impl<'p, 'w, 'a> Walker<'p, 'w, 'a> {
                 self.judge_bound(*code, *id);
                 self.bind_optional(binding.as_ref());
             }
+            Pattern::Source { source, binding, .. } => {
+                self.source(source);
+                self.bind_optional(binding.as_ref());
+            }
+            Pattern::Timeout { duration, .. } => self.value_operand(duration),
+        }
+    }
+
+    /// The source of an arm (R-23): an element of the panel or an element parameter, even if a value has its name; otherwise a value
+    /// that the frame of the structure sees, whose type pass 4 judges.
+    fn source(&mut self, source: &Path) {
+        if self.elements.contains_key(&source.first) {
+            self.panel_element(source);
+        } else if let Some(value) = self.read(source.first) {
+            self.resolved.set(source.id, Meaning::Value(value.id));
+        } else {
+            let text = self.text(source.first);
+            let message = format!("unknown source `{text}`: neither a panel element of this function nor a value that the `events` sees (R-23)");
+            self.say(Code::Lc2010, message, source.id);
         }
     }
 
@@ -1053,7 +1147,7 @@ impl<'p, 'w, 'a> Walker<'p, 'w, 'a> {
                 self.judge_waveform_fields(literal);
                 return;
             }
-            super::Lookup::Base(_) | super::Lookup::Later | super::Lookup::Opaque => {
+            super::Lookup::Base(_) | super::Lookup::Channel(_) | super::Lookup::Later | super::Lookup::Opaque => {
                 self.resolved.set(literal.id, Meaning::NotAStruct);
                 return;
             }
@@ -1286,6 +1380,31 @@ impl<'p, 'w, 'a> Walker<'p, 'w, 'a> {
     fn value_path(&mut self, path: &'a Path) {
         if let Some(value) = self.read(path.first) {
             self.resolved.set(path.id, Meaning::Value(value.id));
+            return;
+        }
+        if path.rest.is_empty() && self.element_params.contains(&path.first) {
+            let name = self.text(path.first);
+            let fixes = self
+                .scope
+                .model
+                .source_map
+                .span(path.id)
+                .map(|span| {
+                    let mut edits = vec![Edit { span, text: format!("ui.get({name})") }];
+                    if !self.scope.file.imports.contains_key("ui") {
+                        edits.extend(add_use(&self.pass.current.sorted_uses, "ui").edits);
+                    }
+                    Fix { title: format!("Read `{name}` with `ui.get({name})`"), edits }
+                })
+                .into_iter()
+                .collect();
+            self.say_with(
+                Code::Lc2001,
+                format!("`{name}` is an element parameter, not a value: read it with `ui.get({name})`"),
+                path.id,
+                Vec::new(),
+                fixes,
+            );
             return;
         }
         let names = self.names();
@@ -1610,6 +1729,9 @@ impl<'p, 'w, 'a> Walker<'p, 'w, 'a> {
     /// may be a unit.
     fn bind_nothing(&mut self, call: &'a Call, type_args: Box<[TyId]>) {
         let mut after = false;
+        let mut first_positional = true;
+        let is_ui_access =
+            self.text(call.callee.first) == "ui" && matches!(call.callee.rest.as_ref(), [name] if matches!(self.text(*name), "get" | "set"));
         let mut terminals = Vec::with_capacity(call.args.len());
         for arg in &call.args {
             match arg {
@@ -1617,9 +1739,13 @@ impl<'p, 'w, 'a> Walker<'p, 'w, 'a> {
                     self.walk_after(*id, refs, &mut after);
                     terminals.push(Terminal::Order);
                 }
-                Arg::Value { value, .. } => {
-                    if !matches!(value, Operand::Bracket(..)) {
-                        self.value_operand(value);
+                Arg::Value { name, value, .. } => {
+                    let element_slot = is_ui_access && name.map_or(first_positional, |name| self.text(name) == "element");
+                    first_positional &= name.is_some();
+                    if element_slot && matches!(value, Operand::Path(path) if path.rest.is_empty() && self.element_params.contains(&path.first)) {
+                        self.element_argument(value);
+                    } else {
+                        self.argument_of_unknown_kind(value);
                     }
                     terminals.push(Terminal::Free);
                 }

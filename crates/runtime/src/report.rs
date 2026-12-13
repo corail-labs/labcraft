@@ -22,7 +22,7 @@ use labcraft_types::{Interner, Name, TyId};
 use crate::convert::Env;
 use crate::json::{Describe, Json, write_callers};
 use crate::native::{ConsoleLines, HandleInfo, LogEntry};
-use crate::run::{AbortBy, Applied, LoopAt, Native, PanelRead, Points, Progress, Resource, RunEnd, SetBy, Status};
+use crate::run::{AbortBy, Applied, LoopAt, MadeAt, Native, PanelRead, Points, Progress, Resource, RunEnd, SetBy, Status, WaitFor};
 use crate::trace::status_text;
 use crate::value::{Handle, Value};
 
@@ -38,6 +38,9 @@ pub const INSTRUMENTS_MAX: usize = 64;
 pub const COMMANDS_MAX: usize = 1000;
 /// Resources still open, and leaked, shown in a report *(proposed)*: past them, `truncated`.
 pub const RESOURCES_MAX: usize = 1000;
+
+/// The open queues and the waits shown in a report *(proposed)*: past them, `truncated` or `waits_more` (commands.md 7).
+pub const CHANNELS_MAX: usize = 1000;
 /// What the `callers` of all the resources of a report take at most *(proposed)*: past it, a list is cut as a value is
 /// (commands.md 5), and `resources` says `truncated`. The resources are never cut otherwise.
 pub const CALLERS_MAX: usize = 256 << 10;
@@ -144,6 +147,9 @@ pub fn report(end: &RunEnd, of: &ReportOf<'_>) -> String {
         fixed.push_str(",\"truncated\":true");
     }
     fixed.push('}');
+    queues(&mut fixed, end, of);
+    events(&mut fixed, end, of);
+    waits(&mut fixed, end, of);
     // The trace and the check at their smallest; each takes more once the values are written.
     let least_trace = of.trace.map(Part::least);
     let least_check = of.check.least();
@@ -361,8 +367,18 @@ pub fn panel_answer(program: &Program, names: &Interner, run: &str, read: &Panel
             }
             None => {
                 out.push_str("\"value\":");
+                let before = out.len();
                 spent = write(&mut out, changed.value.as_ref(), room);
+                let left = room.saturating_sub(out.len() - before);
                 out.push(',');
+                // The text of a `numeric` with its `format:`, which the window shows as it is (commands.md 6.4).
+                let format = declared.and_then(|declared| declared.format.as_deref());
+                if let (Some(format), Some(value), Some(top), false) = (format, changed.value.as_ref(), top, spent) {
+                    let env = Env { program, names };
+                    if let Some(text) = crate::text::formatted(env, top.library, value, ty, format, left) {
+                        let _ = write!(out, "\"text\":{},", quoted(&text));
+                    }
+                }
             }
         }
         let at = changed.at.map_or_else(|| "null".to_owned(), ms);
@@ -388,6 +404,41 @@ pub fn panel_answer(program: &Program, names: &Interner, run: &str, read: &Panel
     let fields = format!("\"seq\":{seq},\"ended\":{},\"more\":{more},", read.ended);
     out.insert_str(head, &fields);
     out
+}
+
+/// The starting value of an element of a panel, out of a run (ide.md 3).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Starting {
+    pub element: String,
+    /// Its text in the JSON of commands.md 5; for a `chart`, an array of that one value, as its history.
+    pub value: String,
+    /// The text of a `numeric` with its `format:`, as `run.panel` gives it.
+    pub text: Option<String>,
+}
+
+/// The starting values of the panel of `program.functions[0]`, as `labcraft_ir::lower_panel` gives it: of each element of
+/// its `panel` section that has a type, the default its input gives, its `default:`, or the default of its type (spec 10),
+/// each written within `limit` bytes; one that does not fit has none. An element parameter has none: it exists only live.
+pub fn panel_start(program: &Program, names: &Interner, limit: usize) -> Vec<Starting> {
+    let Some(top) = program.functions.first() else { return Vec::new() };
+    let env = Env { program, names };
+    let json = Json { env, viewer: top.library, handles: &crate::json::NoHandles };
+    let mut starting = Vec::new();
+    for element in top.elements.iter().filter(|element| element.kind.is_some()) {
+        let (Some(ty), Some(default)) = (element.ty, element.default) else { continue };
+        let Ok(value) = crate::convert::constant(env, default) else { continue };
+        let mut out = String::new();
+        let mut writer = ValueWriter::whole(&mut out, limit);
+        json.typed(&value, ty).write_value(&mut writer);
+        if writer.finish().cut {
+            continue;
+        }
+        let text = element.format.as_deref().and_then(|format| crate::text::formatted(env, top.library, &value, ty, format, limit));
+        // A `chart` shows its history, which holds its starting value alone until the run sets it (spec 10).
+        let value = if element.history.is_some() { format!("[{out}]") } else { out };
+        starting.push(Starting { element: names.resolve(element.name).to_owned(), value, text });
+    }
+    starting
 }
 
 /// What an answer of `run.panel` keeps for the end of an element and its own fields.
@@ -461,13 +512,19 @@ fn text(out: &mut String, kept: &str, length: u64) {
     }
 }
 
-/// `"function":…,"node":…,"file":…,"span":…`: where a node is.
+/// `,"function":…,"node":…,"file":…,"span":…`: where a node is, after other keys.
 fn place(out: &mut String, of: &ReportOf<'_>, function: FunctionId, node: Option<Name>, origin: Option<Id>) {
+    out.push(',');
+    place_fields(out, of, function, node, origin);
+}
+
+/// `"function":…,"node":…,"file":…,"span":…`: where a node is, as the first keys of an object.
+fn place_fields(out: &mut String, of: &ReportOf<'_>, function: FunctionId, node: Option<Name>, origin: Option<Id>) {
     let declared = of.program.functions.get(function.0 as usize);
-    let _ = write!(out, ",\"function\":{}", quoted(declared.map_or("", |function| &function.shown)));
+    let _ = write!(out, "\"function\":{}", quoted(&cut(declared.map_or("", |function| &function.shown))));
     match node {
         Some(node) => {
-            let _ = write!(out, ",\"node\":{}", quoted(of.names.resolve(node)));
+            let _ = write!(out, ",\"node\":{}", quoted(&cut(of.names.resolve(node))));
         }
         None => out.push_str(",\"node\":null"),
     }
@@ -493,11 +550,102 @@ fn loops(out: &mut String, of: &ReportOf<'_>, loops: &[LoopAt]) {
             out.push(',');
         }
         let function = of.program.functions.get(at.function.0 as usize).map_or("", |function| &function.shown);
-        let _ = write!(out, "{{\"function\":{},\"node\":{},\"iteration\":{}}}", quoted(function), quoted(of.names.resolve(at.node)), at.iteration);
+        let _ = write!(
+            out,
+            "{{\"function\":{},\"node\":{},\"iteration\":{}}}",
+            quoted(&cut(function)),
+            quoted(&cut(of.names.resolve(at.node))),
+            at.iteration
+        );
     }
     out.push(']');
     if loops.len() > LOOPS_MAX {
         let _ = write!(out, ",\"loops_more\":{}", loops.len() - LOOPS_MAX);
+    }
+}
+
+/// `,"queues":{…}` (spec 8.3): how many the run made, and those never closed, each with where it was made and how many
+/// values it still held, at most [`CHANNELS_MAX`]. Absent when the run made none.
+fn queues(out: &mut String, end: &RunEnd, of: &ReportOf<'_>) {
+    if end.queues_made == 0 {
+        return;
+    }
+    let _ = write!(out, ",\"queues\":{{\"made\":{},\"open\":[", end.queues_made);
+    for (index, queue) in end.open_queues.iter().take(CHANNELS_MAX).enumerate() {
+        if index > 0 {
+            out.push(',');
+        }
+        out.push('{');
+        place_fields(out, of, queue.made.function, queue.made.node, queue.made.origin);
+        let _ = write!(out, ",\"items\":{}}}", queue.items);
+    }
+    out.push(']');
+    if end.open_queues.len() > CHANNELS_MAX {
+        out.push_str(",\"truncated\":true");
+    }
+    out.push('}');
+}
+
+/// `,"events":[…]` (spec 6.5): each `events` that dropped events past the bound of its queue, with where it is, the number of its
+/// frame and how many it dropped by source, at most [`CHANNELS_MAX`], then `events_more`. Absent when none dropped any.
+fn events(out: &mut String, end: &RunEnd, of: &ReportOf<'_>) {
+    if end.events.is_empty() {
+        return;
+    }
+    out.push_str(",\"events\":[");
+    for (index, at) in end.events.iter().take(CHANNELS_MAX).enumerate() {
+        if index > 0 {
+            out.push(',');
+        }
+        out.push('{');
+        place_fields(out, of, at.function, Some(at.node), Some(at.origin));
+        let _ = write!(out, ",\"frame\":{},\"dropped\":{{", at.frame);
+        for (index, (source, count)) in at.dropped.iter().enumerate() {
+            if index > 0 {
+                out.push(',');
+            }
+            let _ = write!(out, "{}:{count}", quoted(&cut(of.names.resolve(*source))));
+        }
+        out.push_str("}}");
+    }
+    out.push(']');
+    if end.events.len() > CHANNELS_MAX {
+        let _ = write!(out, ",\"events_more\":{}", end.events.len() - CHANNELS_MAX);
+    }
+}
+
+/// `,"waits":[…]` (spec 8.3): on a deadlock (`LC8010`) or an abort, each task that waited, in the global order, with what it
+/// waited for, at most [`CHANNELS_MAX`], then `waits_more`.
+fn waits(out: &mut String, end: &RunEnd, of: &ReportOf<'_>) {
+    let deadlock = end.fault.as_ref().is_some_and(|fault| fault.fault.code == crate::fault::FaultCode::Deadlock);
+    if !deadlock && end.status != Status::Aborted {
+        return;
+    }
+    let function = |id: FunctionId| cut(of.program.functions.get(id.0 as usize).map_or("", |function| &*function.shown));
+    let node = |name: Option<Name>| name.map_or_else(|| "null".to_owned(), |name| quoted(&cut(of.names.resolve(name))));
+    let made = |made: &MadeAt| format!("{{\"function\":{},\"node\":{}}}", quoted(&function(made.function)), node(made.node));
+    out.push_str(",\"waits\":[");
+    for (index, wait) in end.waits.iter().take(CHANNELS_MAX).enumerate() {
+        if index > 0 {
+            out.push(',');
+        }
+        let _ = write!(out, "{{\"function\":{},\"node\":{}", quoted(&function(wait.function)), node(wait.node));
+        loops(out, of, &wait.loops);
+        let what = match &wait.what {
+            WaitFor::Queue { made: at, full } => format!("{{\"queue\":{},\"state\":{}}}", made(at), quoted(if *full { "full" } else { "empty" })),
+            WaitFor::Notifier { made: at } => format!("{{\"notifier\":{}}}", made(at)),
+            WaitFor::Lock { made: at } => format!("{{\"lock\":{}}}", made(at)),
+            WaitFor::Timeout { ns } => format!("{{\"timeout_ms\":{}}}", ms(*ns)),
+            WaitFor::Events { sources } => {
+                let names: Vec<String> = sources.iter().map(|source| quoted(&cut(of.names.resolve(*source)))).collect();
+                format!("{{\"events\":[{}]}}", names.join(","))
+            }
+        };
+        let _ = write!(out, ",\"for\":{what}}}");
+    }
+    out.push(']');
+    if end.waits.len() > CHANNELS_MAX {
+        let _ = write!(out, ",\"waits_more\":{}", end.waits.len() - CHANNELS_MAX);
     }
 }
 

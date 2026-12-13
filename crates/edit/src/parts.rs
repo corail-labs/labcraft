@@ -1,6 +1,6 @@
-//! The parts of a structure (commands.md 6.7, "Structures"): the arms of a `match` or a `handle` and their patterns, the
-//! carries, the `in` clauses and the `collect` lines of a loop, its options. What a part holds goes with it, and what it
-//! fed becomes unwired or gets a hole (9.1), as `node.delete` leaves it.
+//! The parts of a structure (commands.md 6.7, "Structures"): the arms of a `match`, a `handle` or an `events` and their
+//! patterns or sources (9.10), the carries, the `in` clauses and the `collect` lines of a loop, the `until` of a `for`, its
+//! options. What a part holds goes with it, and what it fed becomes unwired or gets a hole (9.1), as `node.delete` leaves it.
 
 use std::collections::HashSet;
 
@@ -8,7 +8,8 @@ use labcraft_format::{is_name, read};
 use labcraft_graph::{Arm, Attached, Carry, Clause, ClauseKind, Gather, LayoutKind, Operand, Path, Rhs, Statement, StatementKind, Target, TypeExpr};
 use labcraft_types::Name;
 
-use crate::delete::{Reader, forget_in_layout, label_readers, readers, take_out};
+use crate::delete::{Reader, forget_in_layout, label_readers, readers, refuse_sources, take_out};
+use crate::frame::Source;
 use crate::model::Edit;
 use crate::names::{fresh, given, taken};
 use crate::refs::{NodeName, node};
@@ -32,12 +33,67 @@ fn shown(text: &str) -> String {
     crate::cut(text.trim())
 }
 
-/// The arms of the structure, or `params.invalid` for one that has none.
-fn branching_of<'s>(statement: &'s mut Statement, text: &str) -> Result<&'s mut labcraft_graph::Branching, EditError> {
-    match &mut statement.kind {
-        StatementKind::Binding { value: Rhs::Match(branching) | Rhs::Handle(branching), .. } => Ok(branching),
-        _ => Err(EditError::invalid("structure", format!("`{}` is not a `match` or a `handle`: it has no arm", shown(text)))),
+/// A structure with arms: a `match`, a `handle`, or from 0.7.0 an `events`, whose arms are named by their sources.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Armed {
+    Match,
+    Handle,
+    Events,
+}
+
+impl Armed {
+    fn of(statement: &Statement) -> Option<Armed> {
+        match &statement.kind {
+            StatementKind::Binding { value: Rhs::Match(_), .. } => Some(Armed::Match),
+            StatementKind::Binding { value: Rhs::Handle(_), .. } => Some(Armed::Handle),
+            StatementKind::Binding { value: Rhs::Events(_), .. } => Some(Armed::Events),
+            _ => None,
+        }
     }
+
+    fn keyword(self) -> &'static str {
+        match self {
+            Armed::Match => "match",
+            Armed::Handle => "handle",
+            Armed::Events => "events",
+        }
+    }
+
+    /// The head of a structure of this kind, as `read_arm` writes it around the patterns.
+    fn head(self) -> &'static str {
+        match self {
+            Armed::Match => "match x",
+            Armed::Handle => "handle x",
+            Armed::Events => "events",
+        }
+    }
+
+    /// What its patterns look like, for a message.
+    fn example(self) -> &'static str {
+        match self {
+            Armed::Match | Armed::Handle => "`1, 3..=5`, `io.timeout(err)`",
+            Armed::Events => "`stop`, `voltage(x)`, `timeout 1 s`",
+        }
+    }
+}
+
+/// `params.invalid` for a structure that has no arm.
+fn no_arm(text: &str) -> EditError {
+    EditError::invalid("structure", format!("`{}` is not a `match`, a `handle` or an `events`: it has no arm", shown(text)))
+}
+
+/// The arms of the structure, or `params.invalid` for one that has none.
+fn arms_of<'s>(statement: &'s mut Statement, text: &str) -> Result<&'s mut Vec<Arm>, EditError> {
+    match &mut statement.kind {
+        StatementKind::Binding { value: Rhs::Match(branching) | Rhs::Handle(branching), .. } => Ok(&mut branching.arms),
+        StatementKind::Binding { value: Rhs::Events(events), .. } => Ok(&mut events.arms),
+        _ => Err(no_arm(text)),
+    }
+}
+
+/// The kind of a structure with arms, or `params.invalid`.
+fn armed_of(statement: &Statement, text: &str) -> Result<Armed, EditError> {
+    Armed::of(statement).ok_or_else(|| no_arm(text))
 }
 
 /// The statement back in its place.
@@ -68,21 +124,29 @@ pub(crate) fn read_one(edit: &mut Edit, text: &str) -> Result<Option<Statement>,
     Ok(statements.pop())
 }
 
-/// The patterns of one arm of a `match` or a `handle`, read from their text.
-fn read_arm(edit: &mut Edit, keyword: &str, patterns: &str) -> Result<Arm, EditError> {
+/// The patterns of one arm of a `match` or a `handle`, or the source of one arm of an `events`, read from their text; the
+/// messages name `parameter`.
+pub(crate) fn read_arm(edit: &mut Edit, kind: Armed, patterns: &str, parameter: &'static str) -> Result<Arm, EditError> {
     let text = patterns.trim();
     let shown = shown(text);
+    let keyword = kind.keyword();
     if text.is_empty() || text.contains(['\n', '\r']) {
-        return Err(EditError::invalid("patterns", format!("`{shown}` is not the patterns of one arm, on one line: `1, 3..=5`, `io.timeout(err)`")));
+        let example = kind.example();
+        return Err(EditError::invalid(parameter, format!("`{shown}` is not the patterns of one arm, on one line: {example}")));
     }
-    let not_one = || EditError::invalid("patterns", format!("`{shown}` is not the patterns of one arm of a `{keyword}`"));
-    let statement = match read_one(edit, &format!("    _ = {keyword} x {{\n        {text} => {{\n        }}\n    }}\n")) {
+    let not_one = || EditError::invalid(parameter, format!("`{shown}` is not the patterns of one arm of a `{keyword}`"));
+    let head = kind.head();
+    let statement = match read_one(edit, &format!("    _ = {head} {{\n        {text} => {{\n        }}\n    }}\n")) {
         Ok(Some(statement)) => statement,
         Ok(None) => return Err(not_one()),
-        Err(why) => return Err(EditError::invalid("patterns", format!("`{shown}` does not read as patterns: {why}"))),
+        Err(why) => return Err(EditError::invalid(parameter, format!("`{shown}` does not read as patterns: {why}"))),
     };
-    let StatementKind::Binding { value: Rhs::Match(branching) | Rhs::Handle(branching), .. } = statement.kind else { return Err(not_one()) };
-    let mut arms = branching.arms;
+    // The head is of `kind`: what reads is a structure of that kind.
+    let mut arms = match statement.kind {
+        StatementKind::Binding { value: Rhs::Match(branching) | Rhs::Handle(branching), .. } => branching.arms,
+        StatementKind::Binding { value: Rhs::Events(events), .. } => events.arms,
+        _ => return Err(not_one()),
+    };
     let (Some(arm), true) = (arms.pop(), arms.is_empty()) else { return Err(not_one()) };
     if arm.comments != Attached::default() || arm.open.is_some() || !arm.body.statements.is_empty() || !arm.yields.values.is_empty() {
         return Err(not_one());
@@ -93,68 +157,123 @@ fn read_arm(edit: &mut Edit, keyword: &str, patterns: &str) -> Result<Arm, EditE
 /// `structure.add_arm`.
 pub(crate) fn add_arm(edit: &mut Edit, structure: &str, patterns: &str, edited: &mut Edited) -> Result<(), EditError> {
     let (loc, mut statement) = structure_at(edit, structure)?;
-    let keyword = match &statement.kind {
-        StatementKind::Binding { value: Rhs::Handle(_), .. } => "handle",
-        _ => "match",
-    };
-    let mut arm = read_arm(edit, keyword, patterns)?;
+    let kind = armed_of(&statement, structure)?;
+    let mut arm = read_arm(edit, kind, patterns, "patterns")?;
+    check_duration(edit, &arm, &loc)?;
     let written = patterns_text_of(&edit.names, &arm);
-    let outputs = branching_of(&mut statement, structure)?.arms.first().map_or(0, |first| first.yields.values.len());
+    let outputs = arms_of(&mut statement, structure)?.first().map_or(0, |first| first.yields.values.len());
     let mut holes = Vec::with_capacity(outputs);
     for _ in 0..outputs {
         holes.push(Operand::Hole(edit.id()));
     }
     arm.yields.values = holes;
     arm.id = edit.id();
-    let branching = branching_of(&mut statement, structure)?;
-    if branching.arms.iter().any(|known| patterns_text_of(&edit.names, known) == written) {
-        return Err(EditError::invalid("patterns", format!("`{}` has an arm `{}` already", shown(structure), crate::cut(&written))));
-    }
+    let arms = arms_of(&mut statement, structure)?;
+    refuse_twice(&edit.names, arms, &arm, None, structure)?;
     // A last `_` takes what the arms before it do not: the new arm goes before it.
-    let last_is_wildcard =
-        branching.arms.last().is_some_and(|last| last.others.is_empty() && matches!(last.pattern, labcraft_graph::Pattern::Wildcard { .. }));
+    let last_is_wildcard = arms.last().is_some_and(|last| last.others.is_empty() && matches!(last.pattern, labcraft_graph::Pattern::Wildcard { .. }));
     if last_is_wildcard {
-        let at = branching.arms.len().saturating_sub(1);
-        branching.arms.insert(at, arm);
+        let at = arms.len().saturating_sub(1);
+        arms.insert(at, arm);
     } else {
-        branching.arms.push(arm);
+        arms.push(arm);
     }
     put_back(edit, &loc, statement)?;
     edited.names.insert("arm", written);
     Ok(())
 }
 
+/// The duration of a `timeout` arm that names a value: one that the frame of the structure sees and that the structure does
+/// not make, as a wire to its `h.timeout` is judged (9.2).
+fn check_duration(edit: &mut Edit, arm: &Arm, structure: &Loc) -> Result<(), EditError> {
+    let labcraft_graph::Pattern::Timeout { duration: Operand::Path(path), .. } = &arm.pattern else { return Ok(()) };
+    let text = edit.text(path.first).to_owned();
+    operand_of(edit, &text, &structure.body, structure, "patterns").map(|_| ())
+}
+
 fn patterns_text_of(names: &labcraft_types::Interner, arm: &Arm) -> String {
     arm.patterns().map(|pattern| labcraft_format::write_pattern(pattern, names, usize::MAX)).collect::<Vec<_>>().join(", ")
 }
 
-/// The index of the arm that `arm` names, by its patterns.
-fn arm_named(edit: &Edit, branching: &labcraft_graph::Branching, structure: &str, arm: &str) -> Result<usize, EditError> {
-    crate::frame::arm_index(edit, branching, arm).ok_or_else(|| {
+/// `params.invalid` when an arm other than `skip` has the patterns of `new` already, or for an `events` its source: each
+/// source has one arm, and one `timeout` at most (spec 6.5).
+fn refuse_twice(names: &labcraft_types::Interner, arms: &[Arm], new: &Arm, skip: Option<usize>, structure: &str) -> Result<(), EditError> {
+    let others = || arms.iter().enumerate().filter(|(rank, _)| Some(*rank) != skip).map(|(_, known)| known);
+    match crate::frame::source_of(names, new) {
+        Some(source) if others().any(|known| crate::frame::source_of(names, known).as_ref() == Some(&source)) => Err(EditError::invalid(
+            "patterns",
+            match source {
+                Source::Named(name) => {
+                    format!("`{}` has an arm for `{}` already: each source has one arm (spec 6.5)", shown(structure), crate::cut(&name))
+                }
+                Source::Timeout => format!("`{}` has a `timeout` arm already: it has one at most (spec 6.5)", shown(structure)),
+            },
+        )),
+        Some(_) => Ok(()),
+        None => {
+            let written = patterns_text_of(names, new);
+            if others().any(|known| patterns_text_of(names, known) == written) {
+                return Err(EditError::invalid("patterns", format!("`{}` has an arm `{}` already", shown(structure), crate::cut(&written))));
+            }
+            Ok(())
+        }
+    }
+}
+
+/// The index of the arm that `arm` names, by its patterns, or for an `events` by its source.
+fn arm_named(edit: &Edit, arms: &[Arm], structure: &str, arm: &str) -> Result<usize, EditError> {
+    crate::frame::arm_index(edit, arms, arm).ok_or_else(|| {
         EditError::new("edit.unknown", format!("`{}` has no arm `{}`", shown(structure), crate::cut(arm)))
             .of("arm")
-            .expecting(crate::frame::arm_names(edit, branching))
+            .expecting(crate::frame::arm_names(edit, arms))
     })
 }
 
 /// `structure.set_patterns`.
-pub(crate) fn set_patterns(edit: &mut Edit, structure: &str, arm: &str, patterns: &str, edited: &mut Edited) -> Result<(), EditError> {
+pub(crate) fn set_patterns(
+    edit: &mut Edit,
+    judge: &dyn Judge,
+    structure: &str,
+    arm: &str,
+    patterns: &str,
+    edited: &mut Edited,
+) -> Result<(), EditError> {
     let (loc, mut statement) = structure_at(edit, structure)?;
-    let keyword = match &statement.kind {
-        StatementKind::Binding { value: Rhs::Handle(_), .. } => "handle",
-        _ => "match",
-    };
-    let index = {
-        let branching = branching_of(&mut statement, structure)?;
-        arm_named(edit, branching, structure, arm)?
-    };
-    let new = read_arm(edit, keyword, patterns)?;
+    let kind = armed_of(&statement, structure)?;
+    let index = arm_named(edit, arms_of(&mut statement, structure)?, structure, arm)?;
+    let new = read_arm(edit, kind, patterns, "patterns")?;
+    check_duration(edit, &new, &loc)?;
     let written = patterns_text_of(&edit.names, &new);
-    let branching = branching_of(&mut statement, structure)?;
-    if branching.arms.iter().enumerate().any(|(rank, known)| rank != index && patterns_text_of(&edit.names, known) == written) {
-        return Err(EditError::invalid("patterns", format!("`{}` has an arm `{}` already", shown(structure), crate::cut(&written))));
+    refuse_twice(&edit.names, arms_of(&mut statement, structure)?, &new, Some(index), structure)?;
+    // What the patterns bind: a new name that a line of the arm reads from outside would be taken by the pattern (R-3); a
+    // value that the old patterns bound and the new ones do not leaves its readers a hole (9.1).
+    let binds: Vec<Name> = new.patterns().flat_map(|pattern| pattern.bindings()).map(|binding| binding.name).collect();
+    let function = edit.body_function()?.clone();
+    let arm_path = loc.sub(index);
+    let values = scope::values(&function);
+    let bound_here = |value: &Value| matches!(&value.bound, Bound::Head(at, sub) if *at == loc && *sub == index);
+    let read_in_arm = |value: &Value| {
+        readers(&function, value, &[]).iter().any(|reader| match reader {
+            // The `yield` of the arm is read by the structure.
+            Reader::Slot(at, crate::places::Slot::Yield { arm, .. }) if *at == loc => *arm == index,
+            Reader::Slot(at, _) | Reader::After(at) | Reader::Source(at, _) => at.body.starts_with(&arm_path),
+        })
+    };
+    if let Some(taken) = values
+        .iter()
+        .find(|value| binds.contains(&value.name) && !bound_here(value) && scope::sees(&function, value, &arm_path) && read_in_arm(value))
+    {
+        return Err(EditError::new(
+            "name.taken",
+            format!("`{}` is read in the arm: the pattern would take its place; bind another name", edit.text(taken.name)),
+        )
+        .of("patterns"));
     }
-    let Some(target) = branching.arms.get_mut(index) else { return Err(EditError::internal("an arm that went")) };
+    let gone: Vec<Value> = values.iter().filter(|value| bound_here(value) && !binds.contains(&value.name)).cloned().collect();
+    take_values_out(edit, judge, &gone, &[], "patterns")?;
+    let mut statement = scope::statement(edit.body_function()?, &loc).cloned().ok_or_else(|| EditError::internal("a structure that went"))?;
+    let arms = arms_of(&mut statement, structure)?;
+    let Some(target) = arms.get_mut(index) else { return Err(EditError::internal("an arm that went")) };
     target.pattern = new.pattern;
     target.others = new.others;
     put_back(edit, &loc, statement)?;
@@ -226,25 +345,41 @@ fn remove_target(edit: &mut Edit, statement: &mut Statement, at: usize) -> Resul
 }
 
 /// A type of a library (`visa.Session`, `[visa.Session]`) needs its `use` line in the file: it is added.
-pub(crate) fn use_library_of(edit: &mut Edit, ty: &str) {
-    let library = ty.trim().trim_start_matches('[').split_once('.').map(|(first, _)| first.trim()).filter(|first| is_name(first));
+pub(crate) fn use_library_of(edit: &mut Edit, ty: &TypeExpr) {
+    let library = match ty {
+        TypeExpr::Named(named) if !named.path.rest.is_empty() => Some(named.path.first),
+        TypeExpr::Array(array) => return use_library_of(edit, &array.element),
+        _ => None,
+    };
     if let Some(library) = library {
-        crate::add::add_use(edit, library);
+        let library = edit.text(library).to_owned();
+        crate::add::add_use(edit, &library);
     }
 }
 
-/// A type written as the text writes it (`f64[V]`), read by the grammar.
+/// A type written as the text writes it (`f64[V]`), read by the grammar; an element parameter's (`element bool`) is none.
 pub(crate) fn read_type(edit: &mut Edit, text: &str) -> Option<TypeExpr> {
+    read_param_type(edit, text).ok().filter(|(_, element)| !element).map(|(ty, _)| ty)
+}
+
+/// The type of a parameter as the text writes it, read by the grammar, and whether it is an element parameter's
+/// (`element bool`, spec 10.1). Otherwise the message of the parser, or an empty one when the text is no one type.
+pub(crate) fn read_param_type(edit: &mut Edit, text: &str) -> Result<(TypeExpr, bool), String> {
     let text = text.trim();
     if text.is_empty() || text.contains(['\n', '\r', '{', '}']) {
-        return None;
+        return Err(String::new());
     }
     let wrapped = format!("labcraft 1\n\nfn f(x: {text}) -> () {{\n}}\n");
     let limits = edit.limits().clone();
     let reading = read(wrapped.as_bytes(), &mut edit.names, &limits);
-    let labcraft_graph::Decl::Function(function) = reading.file?.decl else { return None };
-    let [param] = function.signature.params.as_slice() else { return None };
-    (param.default.is_none() && !param.variadic).then(|| param.ty.clone())
+    if let Some(why) = reading.report.diagnostics().first() {
+        return Err(why.message.clone());
+    }
+    let Some(labcraft_graph::Decl::Function(function)) = reading.file.map(|file| file.decl) else { return Err(String::new()) };
+    match function.signature.params.as_slice() {
+        [param] if param.default.is_none() && !param.variadic => Ok((param.ty.clone(), param.element)),
+        _ => Err(String::new()),
+    }
 }
 
 /// An operand that a part reads: a value that `frame` sees, by its name, or a constant. A value that the structure at
@@ -351,7 +486,7 @@ pub(crate) fn add_carry(
     let ty = match ty {
         Some(text) => {
             let found = read_type(edit, text).ok_or_else(|| EditError::invalid("type", format!("`{}` is not a type", shown(text))))?;
-            use_library_of(edit, text);
+            use_library_of(edit, &found);
             Some(found)
         }
         None => None,
@@ -481,6 +616,35 @@ pub(crate) fn add_gather(
     Ok(())
 }
 
+/// `structure.add_until` (commands.md 9.10): `until value` at the end of the body of a `for`, which then stops after the
+/// iteration where `value` is true (spec 6.2). Without `value`, a hole. A `loop` has its `until` already, a `for` takes one
+/// at most and a `for parallel` none: `params.invalid`.
+pub(crate) fn add_until(edit: &mut Edit, structure: &str, value: Option<&str>) -> Result<(), EditError> {
+    let (loc, mut statement) = structure_at(edit, structure)?;
+    match &statement.kind {
+        StatementKind::Binding { value: Rhs::For(each), .. } if each.parallel => {
+            return Err(EditError::invalid("structure", format!("`{}` is a `for parallel`: it takes no `until` (spec 6.2)", shown(structure))));
+        }
+        StatementKind::Binding { value: Rhs::For(each), .. } => {
+            if each.body.statements.iter().any(|line| matches!(line.kind, StatementKind::Until(_))) {
+                return Err(EditError::invalid("structure", format!("`{}` has an `until` already: a `for` takes one", shown(structure))));
+            }
+        }
+        StatementKind::Binding { value: Rhs::Loop(_), .. } => {
+            return Err(EditError::invalid("structure", format!("`{}` is a `loop`: it has its `until` already", shown(structure))));
+        }
+        _ => return Err(EditError::invalid("structure", format!("`{}` is not a `for`", shown(structure)))),
+    }
+    let condition = match value {
+        Some(text) => operand_of(edit, text, &loc.sub(0), &loc, "value")?,
+        None => Operand::Hole(edit.id()),
+    };
+    let line_id = edit.id();
+    let body = loop_body_mut(&mut statement).ok_or_else(|| EditError::internal("an `until` for what is not a loop"))?;
+    body.statements.push(Statement { id: line_id, comments: Attached::default(), label: None, kind: StatementKind::Until(condition) });
+    put_back(edit, &loc, statement)
+}
+
 /// `structure.add_yield`: a new output of a `match` or a `handle`, which the arm `arm`, named by its patterns, yields
 /// (commands.md 6.7). An arm that the structure does not have is `edit.unknown`, as for `structure.set_patterns`.
 pub(crate) fn add_yield(
@@ -493,8 +657,7 @@ pub(crate) fn add_yield(
     edited: &mut Edited,
 ) -> Result<(), EditError> {
     let (loc, mut statement) = structure_at(edit, structure)?;
-    let branching = branching_of(&mut statement, structure)?;
-    let index = arm_named(edit, branching, structure, arm)?;
+    let index = arm_named(edit, arms_of(&mut statement, structure)?, structure, arm)?;
     crate::wire::add_yield(edit, judge, &loc, index, value, name, edited)
 }
 
@@ -504,10 +667,15 @@ enum Part {
     Carry(String),
     In(String),
     Gather(Gather, String),
+    /// The `until` of a `for` (0.7.0).
+    Until,
 }
 
 fn part_of(text: &str) -> Part {
     let text = text.trim();
+    if text == "until" {
+        return Part::Until;
+    }
     if let Some(name) = text.strip_prefix("carry ") {
         return Part::Carry(name.trim().to_owned());
     }
@@ -522,11 +690,13 @@ fn part_of(text: &str) -> Part {
     Part::Arm(text.to_owned())
 }
 
-/// Takes each value out of what reads it outside the places of `skip`, then lets `layout` forget the names that go.
-fn take_values_out(edit: &mut Edit, judge: &dyn Judge, values: &[Value], skip: &[Loc]) -> Result<(), EditError> {
+/// Takes each value out of what reads it outside the places of `skip`, then lets `layout` forget the names that go. A value
+/// that an arm waits on is refused, about `parameter` (#665).
+fn take_values_out(edit: &mut Edit, judge: &dyn Judge, values: &[Value], skip: &[Loc], parameter: &'static str) -> Result<(), EditError> {
     for value in values {
         let now = edit.body_function()?.clone();
         let found = readers(&now, value, skip);
+        refuse_sources(edit, value.name, &found, parameter)?;
         take_out(edit, judge, value.name, false, &found)?;
     }
     Ok(())
@@ -542,9 +712,9 @@ pub(crate) fn remove_part(edit: &mut Edit, judge: &dyn Judge, structure: &str, p
     match part_of(part) {
         Part::Arm(text) => {
             let mut held = statement.clone();
-            let branching = branching_of(&mut held, structure)?;
-            let index = arm_named(edit, branching, structure, &text).map_err(|error| EditError { parameter: Some("part"), ..error })?;
-            if branching.arms.len() < 2 {
+            let arms = arms_of(&mut held, structure)?;
+            let index = arm_named(edit, arms, structure, &text).map_err(|error| EditError { parameter: Some("part"), ..error })?;
+            if arms.len() < 2 {
                 return Err(EditError::invalid("part", format!("`{}` has one arm: delete the structure (`node.delete`)", shown(structure))));
             }
             let arm_path = loc.sub(index);
@@ -561,23 +731,18 @@ pub(crate) fn remove_part(edit: &mut Edit, judge: &dyn Judge, structure: &str, p
                 .collect();
             let arm_locs: Vec<Loc> = scope::all(&function).into_iter().filter(|at| inside_arm(at)).collect();
             let labels: Vec<Name> = scope::labels(&function).into_iter().filter(|(_, at)| inside_arm(at)).map(|(label, _)| label).collect();
-            take_values_out(edit, judge, &held_values, &arm_locs)?;
+            take_values_out(edit, judge, &held_values, &arm_locs, "part")?;
             for label in &labels {
                 let now = edit.body_function()?.clone();
-                let found: Vec<Reader> = label_readers(&now, *label)
-                    .into_iter()
-                    .filter(|reader| match reader {
-                        Reader::After(at) | Reader::Slot(at, _) => !inside_arm(at),
-                    })
-                    .collect();
+                let found: Vec<Reader> = label_readers(&now, *label).into_iter().filter(|reader| !inside_arm(reader.loc())).collect();
                 take_out(edit, judge, *label, true, &found)?;
             }
             gone.extend(held_values.iter().map(|value| value.name));
             gone.extend(labels);
             let mut now = scope::statement(edit.body_function()?, &loc).cloned().ok_or_else(|| EditError::internal("a structure that went"))?;
-            let branching = branching_of(&mut now, structure)?;
-            if index < branching.arms.len() {
-                branching.arms.remove(index);
+            let arms = arms_of(&mut now, structure)?;
+            if index < arms.len() {
+                arms.remove(index);
             }
             put_back(edit, &loc, now)?;
         }
@@ -589,8 +754,8 @@ pub(crate) fn remove_part(edit: &mut Edit, judge: &dyn Judge, structure: &str, p
                 values.iter().filter(|value| value.name == carry && matches!(&value.bound, Bound::Head(at, _) if *at == loc)).cloned().collect();
             let outer: Vec<Value> =
                 values.iter().filter(|value| matches!(&value.bound, Bound::Line(at, i) if *at == loc && *i == rank)).cloned().collect();
-            take_values_out(edit, judge, &inner, &[])?;
-            take_values_out(edit, judge, &outer, &[])?;
+            take_values_out(edit, judge, &inner, &[], "part")?;
+            take_values_out(edit, judge, &outer, &[], "part")?;
             gone.extend(inner.iter().chain(&outer).map(|value| value.name));
             // Its `next`: the line goes; a node that binds it binds `_` there.
             let now_function = edit.body_function()?.clone();
@@ -643,7 +808,7 @@ pub(crate) fn remove_part(edit: &mut Edit, judge: &dyn Judge, structure: &str, p
             }
             let inner: Vec<Value> =
                 values.iter().filter(|value| value.name == name && matches!(&value.bound, Bound::Head(at, _) if *at == loc)).cloned().collect();
-            take_values_out(edit, judge, &inner, &[])?;
+            take_values_out(edit, judge, &inner, &[], "part")?;
             gone.insert(name);
             let mut now = scope::statement(edit.body_function()?, &loc).cloned().ok_or_else(|| EditError::internal("a structure that went"))?;
             let (clauses, _, _) = clauses_of(&mut now, structure)?;
@@ -656,7 +821,7 @@ pub(crate) fn remove_part(edit: &mut Edit, judge: &dyn Judge, structure: &str, p
             let rank = index - carries;
             let outer: Vec<Value> =
                 values.iter().filter(|value| matches!(&value.bound, Bound::Line(at, i) if *at == loc && *i == index)).cloned().collect();
-            take_values_out(edit, judge, &outer, &[])?;
+            take_values_out(edit, judge, &outer, &[], "part")?;
             gone.insert(output);
             let mut now = scope::statement(edit.body_function()?, &loc).cloned().ok_or_else(|| EditError::internal("a structure that went"))?;
             if let Some(body) = loop_body_mut(&mut now) {
@@ -673,6 +838,30 @@ pub(crate) fn remove_part(edit: &mut Edit, judge: &dyn Judge, structure: &str, p
             }
             remove_target(edit, &mut now, index)?;
             put_back(edit, &loc, now)?;
+        }
+        Part::Until => {
+            let mut now = statement;
+            let holder = crate::wire::statement_node(&now);
+            let read = match &mut now.kind {
+                StatementKind::Binding { value: Rhs::For(each), .. } => {
+                    let Some(at) = each.body.statements.iter().position(|line| matches!(line.kind, StatementKind::Until(_))) else {
+                        return Err(EditError::new("edit.unknown", format!("`{}` has no `until`", shown(structure))).of("part"));
+                    };
+                    let line = each.body.statements.remove(at);
+                    match line.kind {
+                        StatementKind::Until(Operand::Path(path)) if path.rest.is_empty() => Some(path.first),
+                        _ => None,
+                    }
+                }
+                StatementKind::Binding { value: Rhs::Loop(_), .. } => {
+                    return Err(EditError::invalid("part", format!("`{}` is a `loop`: it keeps its `until` (spec 6.3)", shown(structure))));
+                }
+                _ => return Err(EditError::invalid("part", format!("`{}` is not a `for`: it has no `until`", shown(structure)))),
+            };
+            put_back(edit, &loc, now)?;
+            if let Some(name) = read {
+                forget_until_routes(edit, &function, &loc, holder, name)?;
+            }
         }
     }
     follow_name(edit, &loc, before)?;
@@ -756,6 +945,38 @@ fn move_target(statement: &mut Statement, from: usize, to: usize) -> Result<(), 
 
 /// Forgets the entries of `layout` of the wires that end at `node`: those to its input `terminal`, or, with `from`, those
 /// from that value to an input without a name. The routes of an input that goes.
+/// The routes of the wire that fed the `until` removed from the loop at `loc` (spec 11): its part inside, `wire stop -> k`,
+/// when no other input without a name of the body (a `collect`, a `last`) reads that value now; and, for a value from
+/// outside that nothing in the body reads now, its part outside, `wire stop -> k.stop`. `before` is the function before.
+fn forget_until_routes(
+    edit: &mut Edit,
+    before: &labcraft_graph::Function,
+    loc: &Loc,
+    holder: Option<(Name, bool)>,
+    name: Name,
+) -> Result<(), EditError> {
+    let body_path = loc.sub(0);
+    let Some(value) = scope::values(before).into_iter().find(|value| value.name == name && scope::sees(before, value, &body_path)) else {
+        return Ok(());
+    };
+    let now = edit.body_function()?.clone();
+    let inside: Vec<Reader> =
+        readers(&now, &value, &[]).into_iter().filter(|reader| matches!(reader, Reader::Slot(at, _) if at.body.starts_with(&body_path))).collect();
+    let unnamed = inside.iter().any(|reader| matches!(reader, Reader::Slot(_, crate::places::Slot::Collect | crate::places::Slot::Until)));
+    if !unnamed {
+        forget_routes(edit, holder, None, Some(name));
+    }
+    let from_outside = match &value.bound {
+        Bound::Line(at, _) => !at.body.starts_with(&body_path),
+        Bound::Head(at, _) => at != loc,
+        Bound::Input => true,
+    };
+    if from_outside && inside.is_empty() {
+        forget_routes(edit, holder, Some(name), None);
+    }
+    Ok(())
+}
+
 fn forget_routes(edit: &mut Edit, node: Option<(Name, bool)>, terminal: Option<Name>, from: Option<Name>) {
     let (Some((node, is_label)), Some(layout)) = (node, &mut edit.file.layout) else { return };
     layout.items.retain(|item| match &item.kind {
@@ -820,7 +1041,7 @@ pub(crate) fn set_passage(
             }
             Some(gather_into_carry(edit, judge, &loc, &statement, structure, gather, &text, holder)?)
         }
-        (Part::Arm(_) | Part::In(_), _) => {
+        (Part::Arm(_) | Part::In(_) | Part::Until, _) => {
             return Err(EditError::invalid(
                 "part",
                 "only a carry, a `collect` or a `last` changes how the loop takes it out: `carry x`, `collect y`, `last y`",
@@ -998,8 +1219,8 @@ fn gather_into_carry(
         (None, Operand::None(edit.id()))
     } else {
         let ty = shown_type.as_deref().and_then(|text| read_type(edit, text));
-        if let (Some(text), true) = (shown_type.as_deref(), ty.is_some()) {
-            use_library_of(edit, text);
+        if let Some(ty) = &ty {
+            use_library_of(edit, ty);
         }
         (ty, Operand::Hole(edit.id()))
     };
@@ -1065,6 +1286,12 @@ pub(crate) fn set_option(edit: &mut Edit, structure: &str, option: StructureOpti
                 return Err(EditError::invalid(
                     "on",
                     format!("`{}` has a carry: a `for parallel` takes none (spec 6.2); remove it first", shown(structure)),
+                ));
+            }
+            if on && each.body.statements.iter().any(|line| matches!(line.kind, StatementKind::Until(_))) {
+                return Err(EditError::invalid(
+                    "on",
+                    format!("`{}` has an `until`: a `for parallel` takes none (spec 6.2); remove it first", shown(structure)),
                 ));
             }
             each.parallel = on;

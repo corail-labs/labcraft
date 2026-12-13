@@ -1,0 +1,12 @@
+labcraft 1
+
+use core
+
+/// Keeps each flag, and was meant to stop at the first one that is set.
+fn kept(flags: [bool]) -> (seen: [bool]) {
+    seen = for parallel flag in flags {
+        set = core.not(flag)
+        collect flag
+        until set
+    }
+}

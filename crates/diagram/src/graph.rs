@@ -16,7 +16,7 @@ use labcraft_graph::{
 use labcraft_types::{Interner, LibraryId, Name, Ty, TyId, TypeTable, cut_text};
 
 /// How many bytes of a constant are written before it is cut: far more than the 40 cells a pill shows.
-const CONSTANT_BYTES: usize = 1024;
+pub(crate) const CONSTANT_BYTES: usize = 1024;
 /// At most this many bytes of a constant as the file writes it, for a field in place *(proposed)*: a longer one is
 /// edited in the view `Text`.
 pub const LITERAL_BYTES: usize = 4096;
@@ -115,6 +115,16 @@ pub enum Expects {
     Never(&'static str),
 }
 
+/// The type variables of the function that a call calls and the type arguments that the call writes (spec 3.5): what
+/// "Type…" of its block offers and what "Remove the types" takes away (notation 2.6, commands.md 9.10).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TypeArgs {
+    /// Its type variables, in order (`T`); none for a function that is not generic.
+    pub variables: &'static [&'static str],
+    /// The type arguments written, as the text writes them (`f64[A]`); none when the call writes none.
+    pub written: Vec<String>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Kind<'a> {
     /// A call: `qualified` as the text writes it (`visa.open`), the library of the callee for its band, and its glyph
@@ -131,13 +141,16 @@ pub enum Kind<'a> {
         file: Option<String>,
         /// The function of the project that it calls, by the name the IDE lists; empty for another call.
         opens: String,
+        /// The library of the primitive that it calls, whose icon its file gives (spec A.1, A.2); none for a function.
+        primitive: Option<PrimitiveLibrary>,
+        types: TypeArgs,
     },
     /// A struct construction: the name of its type without its library, which goes to the band.
     Construction { ty: String, library: Option<String> },
     /// A variant constructor with values.
     Variant { ty: String, variant: String, library: Option<String> },
     /// `ui.set` or `ui.get`: the operation and the element on two lines.
-    Ui { operation: String, element: String },
+    Ui { operation: String, element: String, types: TypeArgs },
     /// A named constant, or a construction whose fields are all constants, folded (notation 3.1). `literal`: the value of
     /// a named constant as the file writes it, escapes kept, for the field of a double-click on its pill (notation 2.6);
     /// none for a construction, and above `LITERAL_BYTES`.
@@ -152,6 +165,9 @@ pub enum StructureKind {
     For,
     Match,
     Handle,
+    /// An `events` (spec 6.5): drawn as a `match` without a selector, one arm per source; its notifiers and the duration of its
+    /// `timeout` are its inputs.
+    Events,
 }
 
 /// A structure: its header, and which terminal of its bodies each of its own terminals is.
@@ -177,15 +193,31 @@ pub struct Structure {
     /// How many of its inputs are its own: the selector, the first value of each carry, what each `in` walks. The
     /// outer values read inside come after them.
     pub own_inputs: usize,
+    /// For an `events`, how many of its own inputs are the notifiers of its arms, first, before the duration of its
+    /// `timeout`; none for another structure.
+    pub sources: usize,
 }
 
 impl Structure {
+    /// How many of its inputs stand on its header, from its top line down, each the notch of its value too: the selector
+    /// of a `match` or a `handle`, the notifiers and the duration of an `events` (notation 5.2, 5.3); none for a loop.
+    pub fn header_inputs(&self) -> usize {
+        match self.kind {
+            StructureKind::Match | StructureKind::Handle | StructureKind::Events => self.own_inputs,
+            StructureKind::Loop | StructureKind::For => 0,
+        }
+    }
+
     /// How a command names its input `terminal`, the structure named `name` (commands.md 9.2): the selector by the node
     /// alone, or by its place when the node bears the name of an output of the function, which a bare name names; a carry
-    /// or an `in` by its name; none for an outer value read inside, no place to wire.
+    /// or an `in` by its name; the notifier of an arm of an `events` by `h.source.quit`, which names its wire but which no
+    /// command wires ([`Structure::is_source`]); none for an outer value read inside, no place to wire.
     pub fn input_name(&self, name: &str, terminal: usize, terminal_name: &str, is_output: bool) -> Option<String> {
         if name.is_empty() || terminal >= self.own_inputs {
             return None;
+        }
+        if self.is_source(terminal) {
+            return Some(format!("{name}.source.{terminal_name}"));
         }
         let selects = matches!(self.kind, StructureKind::Match | StructureKind::Handle);
         Some(match (selects && terminal == 0, is_output) {
@@ -193,6 +225,13 @@ impl Structure {
             (true, true) => format!("{name}.0"),
             (false, _) => format!("{name}.{terminal_name}"),
         })
+    }
+
+    /// Whether its input `terminal` is the notifier of an arm of an `events`: the source that the arm writes, which
+    /// `wire.connect` and `wire.disconnect` refuse, and which a `wire` entry of `layout` names by the notifier, `h.quit`
+    /// (commands.md 9.2, spec 11).
+    pub fn is_source(&self, terminal: usize) -> bool {
+        terminal < self.sources
     }
 
     /// Whether `read`, into the input `input`, is the end of a range whose two bounds are wires: `range_ends` is in the
@@ -259,6 +298,7 @@ pub struct Slot {
 
 /// Where a wire starts or ends, in the body that holds it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum End {
     /// A terminal of a node: an output where a wire starts, an input where it ends.
     Node {
@@ -288,7 +328,8 @@ pub struct Wire {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Glyph {
     Sign(&'static str),
-    /// `with_unit`, and `unitless` struck through.
+    /// A text in the centre of the block: the unit of `with_unit`, and of `unitless` struck through; the type argument
+    /// of `queue.new` and `notifier.new` (spec A.5).
     Unit {
         unit: String,
         struck: bool,
@@ -349,6 +390,8 @@ pub struct BodyOf {
     pub traced: String,
     /// The number of its arm, from 0.
     pub arm: Option<usize>,
+    /// An arm of an `events` that waits on a notifier (spec 6.5): its title in the colour of channels (notation 5.3).
+    pub channel: bool,
     /// Indices in `Graph::nodes`, in canonical order.
     pub nodes: Vec<usize>,
     /// The structure that holds it.
@@ -433,10 +476,13 @@ struct Callee<'a> {
     icon: Option<&'a Icon>,
     block: Option<Rc<Block>>,
     file: Option<String>,
+    primitive: Option<PrimitiveLibrary>,
     /// The name of a function of the folder given or of one of its sub-libraries, as the IDE lists it; empty for another.
     opens: String,
     /// The position of the template of `string.format`, whose fields are its other inputs (spec 5.4); none for another.
     template: Option<usize>,
+    /// Its type variables, for a generic primitive (spec 3.5); none for a function, whose own are `LC4006`.
+    variables: &'static [&'static str],
 }
 
 impl Callee<'_> {
@@ -476,8 +522,8 @@ fn bodies<'a>(function: &'a Function, orders: &BodyOrders) -> Vec<Walked<'a>> {
                 match value {
                     Rhs::Loop(structure) => inner.push((Some(statement), None, &structure.body, order_of(&structure.body, orders.of(statement.id)))),
                     Rhs::For(structure) => inner.push((Some(statement), None, &structure.body, order_of(&structure.body, orders.of(statement.id)))),
-                    Rhs::Match(branching) | Rhs::Handle(branching) => {
-                        for (number, arm) in branching.arms.iter().enumerate() {
+                    Rhs::Match(_) | Rhs::Handle(_) | Rhs::Events(_) => {
+                        for (number, arm) in value.arms().iter().enumerate() {
                             inner.push((Some(statement), Some(number), &arm.body, order_of(&arm.body, orders.of(arm.id))));
                         }
                     }
@@ -610,27 +656,7 @@ impl<'a> Builder<'a> {
     pub fn own_block(&mut self, name: Name, statement: Id) -> Graph<'a> {
         let library = self.file.library;
         let callee = self.callee(Meaning::Function { library, name });
-        let declared = self.checked.libraries.get(library as usize).and_then(|declared| declared.functions.get(&name));
-        let mut inputs = Vec::new();
-        for &position in &callee.wires {
-            match callee.params.get(position) {
-                Some(param) if param.variadic => {
-                    let mut terminal = self.of_param(param);
-                    terminal.place = Some(0);
-                    inputs.push(terminal);
-                }
-                _ => self.unwired(&callee, position, &mut inputs),
-            }
-        }
-        let outputs = callee
-            .outputs
-            .iter()
-            .enumerate()
-            .map(|(index, output)| {
-                let ty = declared.and_then(|declared| declared.outputs.get(index)).map_or(TyId::ERROR, |output| output.ty);
-                self.terminal(output.clone(), ty, None, false)
-            })
-            .collect();
+        let outputs = self.output_types(library, name);
         // The band that a caller of another library sees: none for the root library, nor for a primitive one (11.2).
         let band = Some(cut_text(self.own).into_owned()).filter(|own| !own.is_empty() && PrimitiveLibrary::from_name(own).is_none());
         let short = self.text(name);
@@ -643,7 +669,88 @@ impl<'a> Builder<'a> {
             block: callee.block.clone(),
             file: callee.file.clone(),
             opens: String::new(),
+            primitive: callee.primitive,
+            types: TypeArgs { variables: callee.variables, written: Vec::new() },
         };
+        self.alone(&callee, kind, short, self.qualified(name), &outputs, statement)
+    }
+
+    /// The graph of one call of `callee`, a function or a primitive, alone, as a function of the file calls it when it
+    /// is added (`node.add`): its inputs unwired, a variadic parameter with one value, the template of `string.format`
+    /// empty as `node.add` writes it, the band of a library that is not the file's; for the ghost of a function dragged
+    /// from the palette (notation 2.5). With it, the parameter of each input of the node, by its position in the
+    /// signature, and how many parameters the signature has. None for anything else.
+    pub fn call_alone(&mut self, callee: Meaning, statement: Id) -> Option<(Graph<'a>, Vec<usize>, usize)> {
+        let (signature, outputs, qualified, short) = match callee {
+            Meaning::Function { library, name } => {
+                let declared = self.checked.libraries.get(library as usize)?;
+                declared.functions.get(&name)?;
+                let short = self.text(name);
+                let qualified = if declared.name.is_empty() { short.clone() } else { format!("{}.{short}", declared.name) };
+                (self.callee(callee), self.output_types(library, name), cut_text(&qualified).into_owned(), short)
+            }
+            Meaning::Primitive { library, name } => {
+                let short = self.text(name);
+                primitive(library, &short)?;
+                let qualified = format!("{}.{short}", library.as_str());
+                (self.callee(callee), Vec::new(), qualified, short)
+            }
+            _ => return None,
+        };
+        let kind = if signature.primitive == Some(PrimitiveLibrary::Ui) {
+            Kind::Ui { operation: short.clone(), element: String::new(), types: TypeArgs { variables: signature.variables, written: Vec::new() } }
+        } else {
+            // As a call draws it: a glyph that needs a unit written is not there yet, and the block is then the ordinary one.
+            let glyph = signature.glyph.filter(|sign| *sign != "unit").map(Glyph::Sign);
+            let block = if signature.glyph.is_some() && glyph.is_none() { None } else { signature.block.clone() };
+            Kind::Call {
+                qualified: qualified.clone(),
+                short: short.clone(),
+                library: signature.band.clone(),
+                glyph,
+                icon: signature.icon,
+                block,
+                file: signature.file.clone(),
+                opens: signature.opens.clone(),
+                primitive: signature.primitive,
+                types: TypeArgs { variables: signature.variables, written: Vec::new() },
+            }
+        };
+        let mut graph = self.alone(&signature, kind, short, qualified, &outputs, statement);
+        let template = signature.template.and_then(|template| signature.wires.iter().position(|&position| position == template));
+        if let Some(input) = template.and_then(|at| graph.nodes.first_mut()?.inputs.get_mut(at)) {
+            input.constant = Some("\"\"".to_owned());
+            input.literal = Some("\"\"".to_owned());
+        }
+        Some((graph, signature.wires.clone(), signature.params.len()))
+    }
+
+    /// The types of the outputs of the function `name` of `library`, as it declares them.
+    fn output_types(&self, library: u32, name: Name) -> Vec<TyId> {
+        let declared = self.checked.libraries.get(library as usize).and_then(|declared| declared.functions.get(&name));
+        declared.map(|declared| declared.outputs.iter().map(|output| output.ty).collect()).unwrap_or_default()
+    }
+
+    /// One node of `kind`, calling `callee`, alone in a body: its inputs unwired, a variadic parameter with one value, its
+    /// outputs of `output_types` (an error type past them).
+    fn alone(&mut self, callee: &Callee<'a>, kind: Kind<'a>, short: String, function: String, output_types: &[TyId], statement: Id) -> Graph<'a> {
+        let mut inputs = Vec::new();
+        for &position in &callee.wires {
+            match callee.params.get(position) {
+                Some(param) if param.variadic => {
+                    let mut terminal = self.of_param(param);
+                    terminal.place = Some(0);
+                    inputs.push(terminal);
+                }
+                _ => self.unwired(callee, position, &mut inputs),
+            }
+        }
+        let outputs = callee
+            .outputs
+            .iter()
+            .enumerate()
+            .map(|(index, output)| self.terminal(output.clone(), output_types.get(index).copied().unwrap_or(TyId::ERROR), None, false))
+            .collect();
         let node = Node {
             kind,
             key: short.clone(),
@@ -669,6 +776,7 @@ impl<'a> Builder<'a> {
             caption: String::new(),
             pattern: String::new(),
             traced: String::new(),
+            channel: false,
             arm: None,
             nodes: vec![0],
             owner: None,
@@ -680,7 +788,7 @@ impl<'a> Builder<'a> {
             wires: Vec::new(),
         };
         Graph {
-            function: self.qualified(name),
+            function,
             bodies: vec![body],
             nodes: vec![node],
             pills: HashMap::new(),
@@ -1095,7 +1203,7 @@ impl<'a> Builder<'a> {
                     (kind, Vec::new(), vec![self.output_of(targets, 0, "value")], false, false)
                 }
                 Rhs::Operand(_) => return None,
-                Rhs::Loop(_) | Rhs::For(_) | Rhs::Match(_) | Rhs::Handle(_) => {
+                Rhs::Loop(_) | Rhs::For(_) | Rhs::Match(_) | Rhs::Handle(_) | Rhs::Events(_) => {
                     let (kind, inputs, outputs) = self.structure(value, targets);
                     (kind, inputs, outputs, false, false)
                 }
@@ -1229,6 +1337,8 @@ impl<'a> Builder<'a> {
                 }
             })
             .collect();
+        let written: Vec<String> =
+            call.type_args.iter().map(|ty| cut_text(&labcraft_format::write_type(ty, self.names, CONSTANT_BYTES)).into_owned()).collect();
         let kind = match callee {
             Meaning::Primitive { library: PrimitiveLibrary::Ui, .. } => {
                 let element = call
@@ -1241,12 +1351,18 @@ impl<'a> Builder<'a> {
                         _ => None,
                     })
                     .unwrap_or_default();
-                Kind::Ui { operation: short.clone(), element }
+                Kind::Ui { operation: short.clone(), element, types: TypeArgs { variables: signature.variables, written } }
             }
             _ => {
+                let channel = matches!(callee, Meaning::Primitive { library: PrimitiveLibrary::Queue | PrimitiveLibrary::Notifier, .. });
                 let glyph = match (signature.glyph, short.as_str()) {
                     (Some("unit"), name) => self.unit_arg(call).map(|unit| Glyph::Unit { unit, struck: name == "unitless" }),
                     (Some(sign), _) => Some(Glyph::Sign(sign)),
+                    // The type argument of `queue.new` and `notifier.new`, written under its icon (spec A.5, notation 3.2).
+                    (None, "new") if channel => call.type_args.first().map(|ty| Glyph::Unit {
+                        unit: cut_text(&labcraft_format::write_type(ty, self.names, CONSTANT_BYTES)).into_owned(),
+                        struck: false,
+                    }),
                     (None, _) => None,
                 };
                 // A primitive whose glyph does not read (a unit that is not written) has the ordinary block.
@@ -1260,6 +1376,8 @@ impl<'a> Builder<'a> {
                     block,
                     file: signature.file.clone(),
                     opens: signature.opens.clone(),
+                    primitive: signature.primitive,
+                    types: TypeArgs { variables: signature.variables, written },
                 }
             }
         };
@@ -1295,8 +1413,10 @@ impl<'a> Builder<'a> {
             icon: None,
             block: None,
             file: None,
+            primitive: None,
             opens: String::new(),
             template: None,
+            variables: &[],
         };
         // The parameters: name, whether it is a wire at all (not a unit, a category, an element), its type or its family.
         match callee {
@@ -1397,6 +1517,7 @@ impl<'a> Builder<'a> {
             }
             Meaning::Primitive { library, name } => {
                 if let Some(primitive) = primitive(library, self.names.resolve(name)) {
+                    found.variables = primitive.variables.names;
                     found.params = primitive
                         .params
                         .iter()
@@ -1414,6 +1535,8 @@ impl<'a> Builder<'a> {
                                     | PrimitiveTy::ArrayOf(_)
                                     | PrimitiveTy::Rows(_)
                                     | PrimitiveTy::Rectangle(_)
+                                    | PrimitiveTy::QueueOf(_)
+                                    | PrimitiveTy::NotifierOf(_)
                                     | PrimitiveTy::Function
                             ),
                             takes: Some(match param.ty {
@@ -1438,9 +1561,12 @@ impl<'a> Builder<'a> {
                                 | PrimitiveTy::Error => Expects::Fixed(param.ty),
                                 // An array of a type variable takes an array of as many dimensions; a function, a
                                 // function.
-                                PrimitiveTy::ArrayOf(_) | PrimitiveTy::Rows(_) | PrimitiveTy::Rectangle(_) | PrimitiveTy::Function => {
-                                    Expects::Family(primitive_family(param.ty))
-                                }
+                                PrimitiveTy::ArrayOf(_)
+                                | PrimitiveTy::Rows(_)
+                                | PrimitiveTy::Rectangle(_)
+                                | PrimitiveTy::QueueOf(_)
+                                | PrimitiveTy::NotifierOf(_)
+                                | PrimitiveTy::Function => Expects::Family(primitive_family(param.ty)),
                                 PrimitiveTy::None => Expects::Any,
                             }),
                             default: param.default.map(|default| default.text().to_owned()),
@@ -1448,12 +1574,21 @@ impl<'a> Builder<'a> {
                         .collect();
                     found.template = primitive.open.then(|| primitive.params.iter().position(|param| param.name == "template")).flatten();
                     found.outputs = primitive.outputs.map_or_else(Vec::new, |outputs| outputs.iter().map(|&output| output.to_owned()).collect());
+                    found.always = primitive.always();
                 }
                 found.glyph = (library == PrimitiveLibrary::Core).then(|| sign_of(self.names.resolve(name))).flatten();
-                // Its block, from its file of `libs/core` (spec A.1): the D is drawn by the rules of every block.
-                if found.glyph.is_some() {
-                    found.block = labcraft_check::core_blocks::block(self.names.resolve(name)).map(|block| Rc::new(block.clone()));
-                }
+                found.primitive = Some(library);
+                // Its block, from its file (spec A.1, A.2): the D of `core`, or the ordinary block of `string` and
+                // `errors`, drawn by the rules of every block.
+                // Neutral for a reader who asks it (commands.md 9.7), as the block of a function: the colours of
+                // `string` and `errors`; the slate of the D of `core` stays, as before.
+                found.block = labcraft_check::primitive_blocks::block(library, self.names.resolve(name)).map(|block| {
+                    let mut block = block.clone();
+                    if self.appearance.neutral_blocks && library != PrimitiveLibrary::Core {
+                        block.colours = labcraft_format::block::Colours::default();
+                    }
+                    Rc::new(block)
+                });
             }
             Meaning::Variant { ty, variant } => {
                 found.params = self
@@ -1844,7 +1979,7 @@ struct Param {
 }
 
 /// What the terminal of an element parameter says to a wire (spec 10.1).
-const ELEMENT: &str = "an element parameter takes an element of the panel, written by its name, not a wire (10.1)";
+pub(crate) const ELEMENT: &str = "an element parameter takes an element of the panel, written by its name, not a wire (10.1)";
 
 /// What a port whose name the drawing cut says: no command can name it (commands.md 9.2).
 const TOO_LONG: &str = "its name is longer than the drawing shows, so no command names it: it takes no wire";
@@ -1880,6 +2015,8 @@ fn primitive_family(ty: PrimitiveTy) -> Family {
         PrimitiveTy::Function => (Base::Function, 0),
         PrimitiveTy::ArrayOf(_) => (Base::Unknown, 1),
         PrimitiveTy::Rows(_) | PrimitiveTy::Rectangle(_) => (Base::Unknown, 2),
+        PrimitiveTy::QueueOf(_) => (Base::Queue, 0),
+        PrimitiveTy::NotifierOf(_) => (Base::Notifier, 0),
         PrimitiveTy::Var(_) | PrimitiveTy::None => (Base::Unknown, 0),
     };
     Family { base, dimensions }

@@ -1,0 +1,59 @@
+labcraft 1
+
+use core
+use errors
+use notifier
+use queue
+use scpi
+use time
+use visa
+
+/// Three loops of a bench. The HMI waits in an `events` for a press of `stop` or for `quit`; the acquisition measures
+/// the current of the supply every 100 ms and queues each measure until a command fails, then sends `quit`, turns the
+/// output off and closes the queue; the log takes each measure until the queue is closed.
+fn bench(err: error = none) -> (asked: bool, count: i32, logged: i32, err: error) {
+    measures, e2 = queue.new<f64>(capacity: 16)
+    logged, e9 = loop carry got = 0, carry e = none {
+        more = core.add(got, 1)
+        v, e10 = queue.dequeue(measures)
+        done, kept, e11 = handle e10 {
+            ok => yield (false, more, none)
+            queue.closed => yield (true, got, none)
+            _(x) => yield (true, got, x)
+        }
+        next e = e11
+        next got = kept
+        until done
+    }
+    quit = notifier.new(initial: false)
+    _, asked = loop carry k = 0 {
+        halt = events {
+            stop => yield true
+            quit(q) => yield q
+        }
+        next k = core.add(k, 1)
+        last halt
+        until halt
+    }
+    s, e0 = visa.open("ASRL3::INSTR", timeout: 200 ms, err: err)
+    s1, e1 = visa.write(s, "OUTP ON", err: e0)
+    s2, count, e3 = loop carry session = s1, carry n = 0, carry e = e1 {
+        s3, amps, e4 = scpi.query_f64(session, "MEAS:CURR?", err: e)
+        e5 = queue.enqueue(measures, amps, err: e4)
+        e6 = time.wait(100 ms, err: e5)
+        failed = core.ne(e6, none)
+        next e = e6
+        next n = core.add(n, 1)
+        next session = s3
+        until failed
+    }
+    closed = queue.close(measures, err: e3)
+    sent = notifier.send(quit, true, after: e3)
+    s4, e7 = visa.write(s2, "OUTP OFF", after: sent)
+    e8 = visa.close(s4, after: e7)
+    err = errors.merge(closed, e2, e9, e8)
+}
+
+panel {
+    control stop: button
+}

@@ -255,7 +255,11 @@ fn read_format<'t>(format: &'t str, position: usize, say: Say<'_>) -> Result<For
 
 /// The first mistake of the `format:` of a panel element, which is the format of a field of `string.format` without its braces
 /// (spec 10, 5.4), or `None`.
-pub(in crate::declare::body) fn format_mistake(format: &str) -> Option<String> {
+pub(crate) fn format_mistake(format: &str) -> Option<String> {
+    // Its text goes into a field of a template, where a brace would end it (decision of the owner, 2026-12-05).
+    if format.contains(['{', '}']) {
+        return Some("a brace cannot be written in a format, not even as its fill".to_owned());
+    }
     let mut first = None;
     let message = match read_format(format, 1, &mut |mistake| {
         first.get_or_insert(mistake.message);
@@ -265,6 +269,12 @@ pub(in crate::declare::body) fn format_mistake(format: &str) -> Option<String> {
     };
     // The messages are those of a template, whose fields have a place: a `format:` is one field alone.
     message.map(|message| message.replace("the field 1", "the format"))
+}
+
+/// The unit that the `format:` of a panel element names, as it is written (`mV` of `".2 mV"`), which the runtime writes after
+/// the number (5.4); `None` when it names none, or when it does not read.
+pub(crate) fn format_unit(format: &str) -> Option<&str> {
+    read_format(format, 1, &mut |_| {}).ok()?.unit.map(|(_, written)| written)
 }
 
 fn align_of(c: char) -> Option<Align> {
@@ -465,7 +475,7 @@ impl<'a> Typer<'_, '_, '_, 'a> {
             Ty::Number { kind, unit } => Shown::number(kind.is_integer() && *unit == Unit::ONE, *unit),
             Ty::Duration => Shown::number(false, Unit::SECOND),
             // A type declared as opaque stands for itself.
-            Ty::Function { .. } | Ty::Queue(_) | Ty::Ref(_) | Ty::Named { .. } => Shown { refused: Some(ty), ..Shown::TEXT },
+            Ty::Function { .. } | Ty::Queue(_) | Ty::Notifier(_) | Ty::Ref(_) | Ty::Named { .. } => Shown { refused: Some(ty), ..Shown::TEXT },
             _ => Shown::TEXT,
         };
         let shown = parts.into_iter().fold(own, |shown, part| shown.and(self.shown(part)));

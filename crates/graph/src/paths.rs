@@ -26,6 +26,8 @@ pub enum PathAt {
     Variant,
     /// The category of a pattern of `handle` (`io.timeout`).
     Category,
+    /// The source of an arm of `events` (`voltage`, `quit`): an element or a value, never a function or a type (R-23).
+    Source,
 }
 
 impl File {
@@ -157,6 +159,11 @@ impl Walk<'_> {
         match rhs {
             Rhs::Call(call) => self.call(call),
             Rhs::Match(branching) | Rhs::Handle(branching) => self.branching(branching),
+            Rhs::Events(events) => {
+                for arm in &mut events.arms {
+                    self.arm(arm);
+                }
+            }
             Rhs::For(structure) => {
                 let For { clauses, body, .. } = &mut **structure;
                 self.clauses(clauses);
@@ -212,6 +219,8 @@ impl Walk<'_> {
             Pattern::Literal(operand) => self.operand(operand),
             Pattern::Variant { path, .. } => (self.0)(PathAt::Variant, path),
             Pattern::Category { path, .. } => (self.0)(PathAt::Category, path),
+            Pattern::Source { source, .. } => (self.0)(PathAt::Source, source),
+            Pattern::Timeout { duration, .. } => self.operand(duration),
             Pattern::Range { .. } | Pattern::Ok { .. } | Pattern::Wildcard { .. } | Pattern::Code { .. } => {}
         }
     }

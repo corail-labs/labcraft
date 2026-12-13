@@ -1,0 +1,12 @@
+labcraft 1
+
+/// Waits for a press of `go`, with no `timeout` arm.
+fn wait() -> (pressed: bool) {
+    pressed = events {
+        go => yield true
+    }
+}
+
+panel {
+    control go: button
+}

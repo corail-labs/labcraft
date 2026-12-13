@@ -4,9 +4,10 @@
 //! and the commands sent meanwhile wait behind it on the session. The values of the run reach the canvas as those of any
 //! run, by its trace.
 //!
-//! **What it runs on** (ide.md 4; io.md 9): No simulation, the default; a simulation file of the project or of
-//! `<labcraft>/`, given as `sim`; or Real hardware, with no simulation file and in real time (`mode: "real_time"`), so that
-//! real names reach the hardware and a `SIM::` name is not found (io.md 3).
+//! **What it runs on** (ide.md 4; io.md 9): the bench, a simulation file of the project or of `<labcraft>/`, given as `sim`,
+//! or Real hardware, with no simulation file; and the clock, a toggle of the toolbar (#578): real time by default
+//! (`mode: "real_time"`), so that real names reach the hardware and a `SIM::` name is not found (io.md 3), or the
+//! simulated clock, on which Real hardware is the pure computation that no real name reaches (`io.needs_real_time`).
 
 use serde_json::{Value, json};
 
@@ -16,39 +17,40 @@ use crate::host::{Host, Reply, Texts};
 /// How often the window asks how the run goes.
 pub const EVERY: f64 = 0.25;
 
-/// What a run of the window runs on (ide.md 4), chosen in the `Run` panel; not kept between two launches.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+/// The bench a run of the window runs on (ide.md 4), chosen in the `Run` panel; not kept between two launches. The clock
+/// is apart, a setting of the user (`run.real_time`).
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RunOn {
-    /// No simulation file, in deterministic mode: a `SIM::` name and a real name are not found.
-    #[default]
-    NoSimulation,
     /// A simulation file, as `project.describe` names it (`bench.toml`, `<labcraft>/visa/bench.toml`).
     File(String),
-    /// No simulation file, in real time: real names reach the hardware (io.md 3).
+    /// No simulation file: in real time, real names reach the hardware (io.md 3); on the simulated clock, a real name
+    /// gives `io.needs_real_time` and nothing reaches it.
     RealHardware,
 }
 
 impl RunOn {
-    /// What the `Run` panel says of it.
-    pub fn label(&self) -> String {
+    /// What the window says of it: Real hardware only where a run would reach it, in real time on a host that has the
+    /// native libraries; No simulation otherwise.
+    pub fn label(&self, real_time: bool, hardware: bool) -> String {
         match self {
-            RunOn::NoSimulation => "No simulation".to_owned(),
             RunOn::File(file) => file.clone(),
-            RunOn::RealHardware => "Real hardware".to_owned(),
+            RunOn::RealHardware if real_time && hardware => "Real hardware".to_owned(),
+            RunOn::RealHardware => "No simulation".to_owned(),
         }
     }
 
-    /// What it adds to the parameters of `run.start`.
-    fn add_to(&self, params: &mut serde_json::Map<String, Value>) {
+    /// What the status bar says of it (ide.md 2): a simulation file is said `Simulation`, its name being in the
+    /// `Run` panel; the rest as `label` says it.
+    pub fn short(&self, real_time: bool, hardware: bool) -> String {
         match self {
-            RunOn::NoSimulation => {}
-            RunOn::File(file) => {
-                params.insert("sim".to_owned(), json!(file));
-            }
-            RunOn::RealHardware => {
-                params.insert("mode".to_owned(), json!("real_time"));
-            }
+            RunOn::File(_) => "Simulation".to_owned(),
+            RunOn::RealHardware => self.label(real_time, hardware),
         }
+    }
+
+    /// Whether a run on it reaches the hardware: Real hardware in real time, where the host has the native libraries.
+    pub fn reaches(&self, real_time: bool, hardware: bool) -> bool {
+        *self == RunOn::RealHardware && real_time && hardware
     }
 }
 
@@ -58,6 +60,8 @@ pub struct Simulations {
     checks: Option<u64>,
     asked: Option<Reply>,
     pub files: Vec<String>,
+    /// `project.describe` answered once: `files` are those of the project, not an empty list for want of an answer.
+    pub known: bool,
 }
 
 impl Simulations {
@@ -74,23 +78,34 @@ impl Simulations {
     }
 
     /// Asks for the files again after a check, and takes them once they come: a file chosen in `on` that is no longer
-    /// among them (deleted, renamed) gives No simulation back.
-    pub fn refresh(&mut self, host: &dyn Host, checks: u64, on: &mut RunOn) {
+    /// among them (deleted, renamed) is chosen no more, and the bench of the window is its default again.
+    pub fn refresh(&mut self, host: &dyn Host, checks: u64, on: &mut Option<RunOn>) {
         if self.checks != Some(checks) && self.asked.is_none() {
             self.checks = Some(checks);
             self.asked = Some(host.send("project.describe", json!({})));
         }
         let Some(result) = self.asked.as_ref().and_then(Reply::take) else { return };
         self.asked = None;
-        // A project that does not describe itself keeps the list it had: the panel still offers No simulation.
+        // A project that does not describe itself keeps the list it had: the panel still offers Real hardware.
         if let Ok(value) = result {
             let listed = value.get("simulations").and_then(Value::as_array).into_iter().flatten();
             self.files = listed.filter_map(|simulation| simulation.get("file").and_then(Value::as_str).map(str::to_owned)).collect();
-            if matches!(on, RunOn::File(file) if !self.files.contains(file)) {
-                *on = RunOn::NoSimulation;
+            self.known = true;
+            if matches!(on, Some(RunOn::File(file)) if !self.files.contains(file)) {
+                *on = None;
             }
         }
     }
+}
+
+/// What a run is given beside its function and what it runs on.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Given {
+    /// The values of its panel, which the session splits into arguments and settings at 0 s (`panel`, commands.md 6.4): the
+    /// operator window gives them, even none, so that a `button` that is an input is given released.
+    pub panel: Option<serde_json::Map<String, Value>>,
+    /// It runs in real time: the clock of the toolbar says so, or the operator window runs it (ide.md 2, 9).
+    pub real_time: bool,
 }
 
 /// A run that the window follows.
@@ -112,6 +127,8 @@ pub struct Running {
     console: Console,
     /// The run that ended, and the texts of its outputs, which the session gives at a later frame.
     finishing: Option<Finishing>,
+    /// Started with `mode: "real_time"`.
+    real_time: bool,
 }
 
 /// A run that ended, whose texts the session is still to give: the outcome is shown once they are there, so that the
@@ -149,14 +166,30 @@ pub struct Outcome {
 }
 
 impl Running {
-    /// Starts a run of `function` on `on`; `record`, whether it writes its trace (its values on the wires).
-    pub fn start(host: &dyn Host, function: &str, now: f64, record: bool, on: &RunOn) -> Running {
+    /// Starts a run of `function` on `on`; `record`, whether it writes its trace (its values on the wires); `real_time`,
+    /// the clock of the toolbar (ide.md 2).
+    pub fn start(host: &dyn Host, function: &str, now: f64, record: bool, on: &RunOn, real_time: bool) -> Running {
+        Running::start_given(host, function, now, record, on, Given { real_time, ..Given::default() })
+    }
+
+    /// [`Running::start`], with what the operator window gives the run (ide.md 9): the values of its panel, and real time
+    /// whatever the toolbar says.
+    pub fn start_given(host: &dyn Host, function: &str, now: f64, record: bool, on: &RunOn, given: Given) -> Running {
         let trace = if record { "file" } else { "none" };
         let mut params = serde_json::Map::new();
         params.insert("function".to_owned(), json!(function));
         params.insert("wait".to_owned(), json!("0 s"));
         params.insert("trace".to_owned(), json!(trace));
-        on.add_to(&mut params);
+        if let RunOn::File(file) = on {
+            params.insert("sim".to_owned(), json!(file));
+        }
+        let real_time = given.real_time;
+        if real_time {
+            params.insert("mode".to_owned(), json!("real_time"));
+        }
+        if let Some(panel) = given.panel {
+            params.insert("panel".to_owned(), Value::Object(panel));
+        }
         let asked = host.send("run.start", Value::Object(params));
         Running {
             function: function.to_owned(),
@@ -168,7 +201,13 @@ impl Running {
             record,
             console: Console::default(),
             finishing: None,
+            real_time,
         }
+    }
+
+    /// Whether it runs in real time: only such a run takes `run.set_element`, so only its panel is operated.
+    pub fn real_time(&self) -> bool {
+        self.real_time
     }
 
     /// The id of the run, once the session gave it.
@@ -228,6 +267,11 @@ impl Running {
             let status = report.get("status").and_then(Value::as_str);
             if status != Some("running") {
                 let ran = status.is_some_and(|status| status != "refused");
+                // A run that ended within its start keeps its id too: its panel still has its values to read (ide.md 3). A
+                // refused run did not run: the panel keeps the values it shows.
+                if self.run.is_none() && ran {
+                    self.run = report.get("run").and_then(Value::as_str).map(str::to_owned);
+                }
                 // The text of each output, which the session kept for the run (cli.md 6.7): the panel shows it as the
                 // command line does. A session that runs nothing gives none (the page of `labcraft-web`, D-22).
                 let run = self.run.as_deref().or_else(|| report.get("run").and_then(Value::as_str));
@@ -379,7 +423,7 @@ mod tests {
     #[test]
     fn a_run_is_started_with_no_wait_then_followed_to_its_end() {
         let host = Scripted::new(vec![going("r1"), going("r1"), Ok(json!({ "status": "ok", "clock": { "real_ms": 12.0 } }))]);
-        let mut running = Running::start(&host, "main", 0.0, false, &RunOn::NoSimulation);
+        let mut running = Running::start(&host, "main", 0.0, false, &RunOn::RealHardware, false);
         assert_eq!(host.asked.borrow()[0].1, json!({ "function": "main", "wait": "0 s", "trace": "none" }));
         // The answer of `run.start`: the run goes on, asked again after a quarter of a second, not before.
         assert_eq!(running.follow(&host, 0.0), Heard::Going);
@@ -401,7 +445,7 @@ mod tests {
     #[test]
     fn stop_aborts_the_run_once_its_id_is_known() {
         let host = Scripted::new(vec![going("r2"), Ok(json!({ "status": "aborted", "clock": { "real_ms": 2500.0 } }))]);
-        let mut running = Running::start(&host, "main", 0.0, true, &RunOn::NoSimulation);
+        let mut running = Running::start(&host, "main", 0.0, true, &RunOn::RealHardware, false);
         assert_eq!(host.asked.borrow()[0].1["trace"], "file");
         running.stop();
         // `run.start` answers first; then `run.abort`, at once, not after the quarter of a second.
@@ -419,40 +463,86 @@ mod tests {
     #[test]
     fn a_run_that_ends_within_the_start_or_fails_says_so() {
         let host = Scripted::new(vec![Ok(json!({ "status": "ok" }))]);
-        let mut running = Running::start(&host, "main", 0.0, false, &RunOn::NoSimulation);
+        let mut running = Running::start(&host, "main", 0.0, false, &RunOn::RealHardware, false);
         assert_eq!(running.follow(&host, 0.0), Heard::Going, "the report is there, the texts are not");
         assert_eq!(running.follow(&host, 0.0), Heard::Ended(Outcome { said: "Ended".to_owned(), unrecorded: true, ..Outcome::default() }));
         // Refused, it did not run: no trace is not for want of `Record values`. A refused run has no id to ask texts of.
         let host = Scripted::new(vec![Ok(json!({ "status": "refused" }))]);
         let refused = Outcome { said: "Not run".to_owned(), unrecorded: false, ..Outcome::default() };
-        let mut running = Running::start(&host, "main", 0.0, false, &RunOn::NoSimulation);
+        let mut running = Running::start(&host, "main", 0.0, false, &RunOn::RealHardware, false);
         assert_eq!(running.follow(&host, 0.0), Heard::Going);
         assert_eq!(running.follow(&host, 0.0), Heard::Ended(refused));
         assert!(host.asked_texts.borrow().is_empty());
         // Going, but with no id to follow it or stop it by.
         let host = Scripted::new(vec![Ok(json!({ "status": "running" }))]);
         assert!(
-            matches!(Running::start(&host, "main", 0.0, false, &RunOn::NoSimulation).follow(&host, 0.0), Heard::Failed(message) if message.contains("no id"))
+            matches!(Running::start(&host, "main", 0.0, false, &RunOn::RealHardware, false).follow(&host, 0.0), Heard::Failed(message) if message.contains("no id"))
         );
         let host = Scripted::new(vec![Err(CommandError::internal("boom"))]);
         assert!(
-            matches!(Running::start(&host, "main", 0.0, false, &RunOn::NoSimulation).follow(&host, 0.0), Heard::Failed(message) if message.contains("boom"))
+            matches!(Running::start(&host, "main", 0.0, false, &RunOn::RealHardware, false).follow(&host, 0.0), Heard::Failed(message) if message.contains("boom"))
         );
     }
 
-    /// ide.md 4 and io.md 9: a simulation file is given as `sim`; Real hardware runs with no `sim` and `mode: "real_time"`
-    /// (commands.md 6.4, the parameters of `run.start`). Worked out from those documents.
+    /// #556: the answer of `run.start` can already be the end of the run (commands.md 6.4, `wait`). Its id is kept, as for a
+    /// run that goes on, so that its panel is read after it (ide.md 3), and the texts of its outputs are asked of that run.
     #[test]
-    fn what_a_run_runs_on_is_given_to_run_start() {
-        let started = |on: RunOn| {
+    fn a_run_that_ends_within_the_start_keeps_its_id() {
+        let host = Scripted::with_texts(vec![Ok(json!({ "status": "ok", "run": "r7" }))], &["42.50"]);
+        let mut running = Running::start(&host, "once", 0.0, false, &RunOn::RealHardware, false);
+        assert_eq!(running.run(), None, "no answer yet");
+        assert_eq!(running.follow(&host, 0.0), Heard::Going);
+        assert_eq!(running.run(), Some("r7"));
+        assert_eq!(host.asked_texts.borrow().as_slice(), ["r7"]);
+        assert!(matches!(running.follow(&host, 0.0), Heard::Ended(_)));
+        assert_eq!(host.ids(), ["run.start"], "an ended run is not asked about again");
+        // Refused, it did not run: its id is not the run whose panel is read, and the panel keeps what it shows.
+        let host = Scripted::new(vec![Ok(json!({ "status": "refused", "run": "r8" }))]);
+        let mut running = Running::start(&host, "once", 0.0, false, &RunOn::RealHardware, false);
+        assert_eq!(running.follow(&host, 0.0), Heard::Going);
+        assert_eq!(running.run(), None);
+    }
+
+    /// ide.md 4 and io.md 9, #578: the bench is given as `sim` (a simulation file) or not at all (Real hardware); the clock
+    /// is apart, `mode: "real_time"` in real time and no `mode` on the simulated clock, the default of `run.start`
+    /// (commands.md 6.4). Real hardware is said only where a run reaches it. Worked out from those documents.
+    #[test]
+    fn the_bench_and_the_clock_are_given_to_run_start_apart() {
+        let started = |on: RunOn, real_time: bool| {
             let host = Scripted::new(vec![going("r1")]);
-            Running::start(&host, "main", 0.0, false, &on);
+            let running = Running::start(&host, "main", 0.0, false, &on, real_time);
+            assert_eq!(running.real_time(), real_time);
             host.asked.borrow()[0].1.clone()
         };
-        assert_eq!(started(RunOn::NoSimulation), json!({ "function": "main", "wait": "0 s", "trace": "none" }));
-        assert_eq!(started(RunOn::File("bench.toml".to_owned())), json!({ "function": "main", "wait": "0 s", "trace": "none", "sim": "bench.toml" }));
-        assert_eq!(started(RunOn::RealHardware), json!({ "function": "main", "wait": "0 s", "trace": "none", "mode": "real_time" }));
-        assert_eq!(RunOn::RealHardware.label(), "Real hardware");
+        let file = || RunOn::File("bench.toml".to_owned());
+        assert_eq!(started(file(), true), json!({ "function": "main", "wait": "0 s", "trace": "none", "sim": "bench.toml", "mode": "real_time" }));
+        assert_eq!(started(file(), false), json!({ "function": "main", "wait": "0 s", "trace": "none", "sim": "bench.toml" }));
+        assert_eq!(started(RunOn::RealHardware, true), json!({ "function": "main", "wait": "0 s", "trace": "none", "mode": "real_time" }));
+        assert_eq!(started(RunOn::RealHardware, false), json!({ "function": "main", "wait": "0 s", "trace": "none" }));
+        assert_eq!(RunOn::RealHardware.label(true, true), "Real hardware");
+        assert_eq!(RunOn::RealHardware.label(false, true), "No simulation", "the simulated clock reaches nothing");
+        assert_eq!(RunOn::RealHardware.label(true, false), "No simulation", "a host without the native libraries");
+        assert_eq!(file().label(true, true), "bench.toml");
+        assert!(RunOn::RealHardware.reaches(true, true));
+        assert!(!RunOn::RealHardware.reaches(false, true) && !RunOn::RealHardware.reaches(true, false) && !file().reaches(true, true));
+    }
+
+    /// ide.md 9: the operator window gives `run.start` the values of its panel, even none, and real time on a simulation file
+    /// too (commands.md 6.4). Worked out from those documents.
+    #[test]
+    fn what_the_operator_window_gives_goes_to_run_start() {
+        let host = Scripted::new(vec![going("r1"), going("r2")]);
+        let panel = serde_json::Map::from_iter([("volts".to_owned(), json!(2.0)), ("fast".to_owned(), json!(true))]);
+        let on = RunOn::File("bench.toml".to_owned());
+        let running = Running::start_given(&host, "soak", 0.0, false, &on, Given { panel: Some(panel), real_time: true });
+        assert!(running.real_time());
+        assert_eq!(
+            host.asked.borrow()[0].1,
+            json!({ "function": "soak", "wait": "0 s", "trace": "none", "sim": "bench.toml", "mode": "real_time",
+                    "panel": { "volts": 2.0, "fast": true } })
+        );
+        Running::start_given(&host, "soak", 0.0, false, &on, Given { panel: Some(serde_json::Map::new()), real_time: true });
+        assert_eq!(host.asked.borrow()[1].1["panel"], json!({}));
     }
 
     #[test]
@@ -460,28 +550,29 @@ mod tests {
         let described = json!({ "simulations": [{ "file": "bench.toml", "valid": true }, { "file": "<labcraft>/visa/bench.toml" }] });
         let host = Scripted::new(vec![Ok(described)]);
         let mut simulations = Simulations::default();
-        let mut on = RunOn::File("bench.toml".to_owned());
+        let mut on = Some(RunOn::File("bench.toml".to_owned()));
         simulations.refresh(&host, 1, &mut on);
         assert_eq!(simulations.files, ["bench.toml", "<labcraft>/visa/bench.toml"]);
-        assert_eq!(on, RunOn::File("bench.toml".to_owned()), "still there");
+        assert_eq!(on, Some(RunOn::File("bench.toml".to_owned())), "still there");
         // Not asked again before the next check.
         simulations.refresh(&host, 1, &mut on);
         assert_eq!(host.ids(), ["project.describe"]);
     }
 
-    /// Review of #239: the file chosen goes, deleted or renamed: the panel runs on No simulation again.
+    /// Review of #239: the file chosen goes, deleted or renamed: it is chosen no more, and the window runs on its default
+    /// again (#578).
     #[test]
-    fn a_simulation_file_chosen_that_goes_gives_no_simulation_back() {
+    fn a_simulation_file_chosen_that_goes_is_chosen_no_more() {
         let host = Scripted::new(vec![Ok(json!({ "simulations": [{ "file": "renamed.toml" }] }))]);
         let mut simulations = Simulations::default();
-        let mut on = RunOn::File("bench.toml".to_owned());
+        let mut on = Some(RunOn::File("bench.toml".to_owned()));
         simulations.refresh(&host, 2, &mut on);
-        assert_eq!(on, RunOn::NoSimulation);
+        assert_eq!(on, None);
         // Real hardware is no file: it stays.
         let host = Scripted::new(vec![Ok(json!({ "simulations": [] }))]);
-        let mut on = RunOn::RealHardware;
+        let mut on = Some(RunOn::RealHardware);
         Simulations::default().refresh(&host, 3, &mut on);
-        assert_eq!(on, RunOn::RealHardware);
+        assert_eq!(on, Some(RunOn::RealHardware));
     }
 
     /// ide.md 4 and io.md 5, issue 236: the tab `Console` shows the lines of the run with their times as `run.status` gives them, the
@@ -498,7 +589,7 @@ mod tests {
             Ok(json!({ "status": "running", "run": "r1", "console": lines(1) })),
             Ok(json!({ "status": "ok", "console": lines(2) })),
         ]);
-        let mut running = Running::start(&host, "main", 0.0, true, &RunOn::NoSimulation);
+        let mut running = Running::start(&host, "main", 0.0, true, &RunOn::RealHardware, false);
         // Started: nothing written yet.
         assert!(running.console().is_empty());
         assert_eq!(running.follow(&host, 0.0), Heard::Going);
@@ -514,7 +605,7 @@ mod tests {
         assert_eq!(outcome.console.rows(), [(Some(0.0), "a"), (Some(5.0), "b")]);
         // Running the function again empties it.
         let host = Scripted::new(vec![going("r2")]);
-        let again = Running::start(&host, "main", 1.0, true, &RunOn::NoSimulation);
+        let again = Running::start(&host, "main", 1.0, true, &RunOn::RealHardware, false);
         assert!(again.console().is_empty());
     }
 
@@ -576,7 +667,7 @@ mod tests {
     fn the_texts_of_the_outputs_come_at_a_later_frame() {
         let report = json!({ "status": "ok", "outputs": [{ "name": "err", "type": "error", "value": null }] });
         let host = Scripted::with_texts(vec![going("r1"), Ok(report)], &["none"]);
-        let mut running = Running::start(&host, "main", 0.0, false, &RunOn::NoSimulation);
+        let mut running = Running::start(&host, "main", 0.0, false, &RunOn::RealHardware, false);
         assert_eq!(running.follow(&host, 0.0), Heard::Going);
         assert!(host.asked_texts.borrow().is_empty(), "nothing is asked while the run goes");
         assert_eq!(running.follow(&host, 0.3), Heard::Going);

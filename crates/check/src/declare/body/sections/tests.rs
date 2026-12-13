@@ -397,8 +397,8 @@ fn the_icon_of_check_voltage_is_valid() {
 }
 
 #[test]
-fn the_grid_is_written_32() {
-    for grid in ["0", "64", "032", "3_2"] {
+fn the_grid_is_written_in_decimal_digits() {
+    for grid in ["0", "7", "257", "032", "3_2"] {
         assert_eq!(with(ICON_FUNCTION, &format!("icon {grid} {{}}")), ["LC5008"], "{grid}");
     }
 }
@@ -490,6 +490,31 @@ fn an_icon_has_at_most_256_shapes_and_4096_segments_of_path() {
     assert_eq!(icon(&format!("{}\n{}", path(2047), path(2048))), ["LC5008"]);
 }
 
+/// A grid that is not square (spec 11.1, #580): each side an integer from 8 to 256 written in decimal digits, `LC5008`
+/// otherwise; a shape stays within its width across and its height down, `LC5009` past them.
+#[test]
+fn a_grid_that_is_not_square_holds_its_shapes_across_and_down() {
+    let on = |grid: &str, items: &str| with(ICON_FUNCTION, &format!("icon {grid} {{\n{items}\n}}"));
+    // `01` of size 10: 2 cells of 1233/2048 × 10, from 5.98 to 18.02 across, 16.71 to 26.36 down.
+    assert_eq!(on("48 32", "rect (0, 0) (48, 32)\nline (2, 30) (46, 2)\ntext \"01\" at (12, 24)"), NOTHING);
+    assert_eq!(on("48 32", "line (50, 1) (50, 2)"), ["LC5009"]);
+    assert_eq!(on("48 32", "line (1, 1) (1, 33)"), ["LC5009"]);
+    assert_eq!(on("32 48", "line (1, 1) (1, 48)"), NOTHING);
+    assert_eq!(on("32 48", "line (1, 1) (33, 1)"), ["LC5009"]);
+    assert_eq!(on("32 32", "line (0, 0) (32, 32)"), NOTHING);
+    for grid in ["8", "256", "8 256", "256 8", "24"] {
+        assert_eq!(on(grid, ""), NOTHING, "{grid}");
+    }
+    // Past a bound, or not in decimal digits; the shapes of a refused grid leave no grid.
+    for grid in ["7", "257", "0", "48 7", "48 257", "032", "3_2", "48 032", "4294967328", "7 300"] {
+        assert_eq!(on(grid, "line (50, 1) (50, 2)"), ["LC5008"], "{grid}");
+    }
+    // Both sides wrong: one diagnostic names both.
+    let said = judged(&format!("{ICON_FUNCTION}\n\nicon 7 300 {{}}"));
+    assert_eq!(said.len(), 1);
+    assert!(said[0].1.starts_with("`7` and `300` are not sides of the grid of an icon"), "{said:?}");
+}
+
 /// 11.1: at most 64 KiB for the `path` strings of an icon together, whatever their segments: `M0 0` and spaces, a path of
 /// one segment, at 65 536 bytes and at one more. An arc that ends where it starts counts as a segment too: `M0 0`, then
 /// 4 095 such arcs, make 4 096, one more is past the bound.
@@ -506,7 +531,7 @@ fn the_paths_of_an_icon_have_at_most_64_kib_and_every_arc_counts() {
 #[test]
 fn the_icon_of_an_extern_is_judged_too() {
     let function = "extern rust(crate: \"c\", function: \"f\")\nfn f(a: f64) -> (err: error)";
-    assert_eq!(with(function, "icon 16 {}"), ["LC5008"]);
+    assert_eq!(with(function, "icon 4 {}"), ["LC5008"]);
 }
 
 // The limits: past them, nothing more is said of the wires.
@@ -804,6 +829,37 @@ top 5 a"
     );
 }
 
+/// Spec 11.2 (#254), worked out by hand on `f(a, err, b) -> (y, err)`: the bottom side has the places of the top one, 4
+/// without `top`, its first place included (`after:` keeps the first of the top side only); a pair named alone there
+/// moves its output alone, as on the top it moves its input alone.
+#[test]
+fn the_bottom_side_has_the_places_of_the_top_one() {
+    assert_eq!(block("bottom 1 a"), NOTHING);
+    assert_eq!(block("bottom 4 a\nbottom 2 b"), NOTHING);
+    assert_eq!(block("top 5\nbottom 5 a"), NOTHING);
+    // `middle` on the bottom makes both sides odd: 4 becomes 5, whose place 5 the top side has too.
+    assert_eq!(block("bottom middle a\ntop 5 b"), NOTHING);
+    // The name alone on the bottom is the output `y`; `y` is no input.
+    assert_eq!(block("bottom 2 y"), NOTHING);
+    // `err` alone on the bottom: the output only, so the left 2 stays free for `a`. On the right it took both.
+    assert_eq!(block("bottom 2 err\nleft 2 a"), NOTHING);
+    assert_eq!(block("top 3 err\nbottom 3 err"), NOTHING);
+    for lines in [
+        // Past the last place of the 4 of the top side, place 0, or a place that another line took.
+        "bottom 5 a",
+        "top 3\nbottom 4 a",
+        "bottom 0 a",
+        "bottom 2 a\nbottom 2 b",
+        // `input y` names no input, `output a` no output.
+        "bottom 2 input y",
+        "bottom 2 output a",
+    ] {
+        assert_eq!(block(lines), ["LC5014"], "{lines}");
+    }
+    // A second line for the input `err`, whatever its side.
+    assert_eq!(block("bottom 2 input err\nleft 2 err"), ["LC5015"]);
+}
+
 // The `outline` section (11.4). `f` has 3 lines of terminals: its block is 40 × 40, `a` on the left at 8, `b` at 16, the
 // `err` pair on the last place, 32, and `y` on the right at 8.
 
@@ -882,6 +938,14 @@ fn a_line_on_a_side_that_grows_is_judged_at_the_size_of_each_call() {
     assert_eq!(judged_files(&[("g.lcf", g), ("one.lcf", one)]), []);
     let five = "fn five(x: f64) -> (y: f64, z: f64) {\n    y = g(x, x, x, x, x, x, x)\n    z = g(x, x, 1.0, 2.0, 3.0, 4.0, 5.0)\n}";
     assert_eq!(judged_files(&[("g.lcf", g), ("five.lcf", five)]), [("g.lcf".to_owned(), "LC5014")]);
+}
+
+#[test]
+fn a_variadic_parameter_on_the_top_or_bottom_side_is_a_warning() {
+    let f = "fn f(values: f64...) -> (s: f64) {\n    s = 0.0\n}";
+    assert_eq!(with(f, "terminals {\n    top 5\n    top 2 values\n}"), ["LC5014"]);
+    assert_eq!(with(f, "terminals {\n    top 5\n    bottom 2 values\n}"), ["LC5014"]);
+    assert_eq!(with(f, "terminals {\n    left 2 values\n}"), NOTHING);
 }
 
 /// The diagnostics (file, line of the span, code) of a library of several files and a manifest.

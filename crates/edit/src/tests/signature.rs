@@ -192,6 +192,24 @@ fn an_input_removed_leaves_its_readers_unwired_or_with_a_hole() {
     gives(SIMPLE, remove(input("x")), "fn f() -> (y: f64) {\n    y = ?\n}\n");
 }
 
+/// An input that an arm waits on is refused, as `node.delete` refuses the node of such a notifier (#665).
+#[test]
+fn an_input_that_an_arm_waits_on_is_not_removed() {
+    let before = "fn f(quit: notifier<bool>) -> (y: bool) {
+    y = events {
+        quit(q) => yield q
+        stop => yield true
+    }
+}
+
+panel {
+    control stop: button
+}
+";
+    let error = refused(before, remove(input("quit")), "params.invalid");
+    assert_eq!(error.parameter, Some("terminal"));
+}
+
 #[test]
 fn an_input_removed_takes_its_wires_out_of_layout() {
     let placed = "use core\n\nfn f(x: f64, k: f64) -> (y: f64) {\n    a = core.add(x, k)\n    y = a\n}\n\nlayout {\n    wire k -> a.b via (10, 10)\n    wire x -> a.a via (10, 20)\n}\n";
@@ -231,6 +249,16 @@ fn an_input_renamed_is_renamed_where_it_is_read_and_in_layout() {
         "use core\n\nfn f(volts: f64) -> (y: f64) {\n    a = core.add(volts, 1)\n    y = volts\n}\n\nlayout {\n    wire volts -> a.a via (10, 10)\n}\n",
     );
     assert_eq!(edited.names.get("terminal").map(String::as_str), Some("input volts"));
+}
+
+/// An `events` waits on a notifier that an input gives by the source of an arm (spec 6.5), which no operand holds.
+#[test]
+fn an_input_renamed_is_renamed_in_the_source_of_an_arm() {
+    gives(
+        "fn f(quit: notifier<bool>) -> (y: bool) {\n    y = events {\n        quit(q) => yield q\n    }\n}\n",
+        rename(input("quit"), "done"),
+        "fn f(done: notifier<bool>) -> (y: bool) {\n    y = events {\n        done(q) => yield q\n    }\n}\n",
+    );
 }
 
 #[test]
@@ -411,4 +439,66 @@ fn an_element_parameter_takes_no_default() {
     let error = refused(before, set_default(input("stop"), Some("true")), "params.invalid");
     assert!(error.message.contains("element parameter"), "{error:?}");
     assert_eq!(error.parameter, Some("terminal"));
+}
+
+// Element parameters (spec 10.1, 14.2)
+
+const WITH_STOP: &str = "use ui\n\nfn f(stop: element bool) -> (x: bool) {\n    x = ui.get(stop)\n}\n";
+const READS_X: &str = "use ui\n\nfn f(x: bool) -> (y: bool) {\n    y = ui.get(x)\n}\n";
+
+/// Rule: a `type` written `element T` adds an element parameter `stop: element bool`, last before `err`, as a value
+/// parameter goes, and by position when asked. Worked out by hand from spec 10.1 and 14.2 (`name: element T`).
+#[test]
+fn signature_add_with_element_t_adds_an_element_parameter() {
+    gives(SIMPLE, add(input("stop"), "element bool", None, None), "fn f(x: f64, stop: element bool) -> (y: f64) {\n    y = x\n}\n");
+    gives(SIMPLE, add(input("stop"), "element bool", None, Some(0)), "fn f(stop: element bool, x: f64) -> (y: f64) {\n    y = x\n}\n");
+}
+
+/// Rule: an element parameter is never an output and never has a default: `params.invalid` (spec 10.1, 14.2).
+#[test]
+fn signature_add_refuses_an_element_output_and_an_element_with_a_default() {
+    assert_eq!(refused(SIMPLE, add(output("z"), "element bool", None, None), "params.invalid").parameter, Some("type"));
+    assert_eq!(refused(SIMPLE, add(input("stop"), "element bool", Some("true"), None), "params.invalid").parameter, Some("type"));
+}
+
+/// Rule: an element parameter named like an element of the panel is `LC5001` (spec 10.1): refused with the code in the
+/// message; a value parameter of that name shows its element, as before, and is not refused. Expected texts by hand.
+#[test]
+fn signature_add_refuses_a_name_that_an_element_of_the_panel_has() {
+    let before = "fn f(x: f64) -> (y: f64) {\n    y = x\n}\n\npanel {\n    control stop: switch\n}\n";
+    let error = refused(before, add(input("stop"), "element bool", None, None), "params.invalid");
+    assert!(error.message.contains("LC5001"), "{error:?}");
+    gives(
+        before,
+        add(input("stop"), "bool", None, None),
+        "fn f(x: f64, stop: bool) -> (y: f64) {\n    y = x\n}\n\npanel {\n    control stop: switch\n}\n",
+    );
+}
+
+/// Rule: `signature.set_type` with `element T` makes an input an element parameter, `T` makes it a value parameter
+/// again; the body and the callers are not changed. Expected texts by hand.
+#[test]
+fn signature_set_type_makes_an_input_an_element_parameter_and_back() {
+    gives(READS_X, set_type(input("x"), "element bool"), "use ui\n\nfn f(x: element bool) -> (y: bool) {\n    y = ui.get(x)\n}\n");
+    gives(WITH_STOP, set_type(input("stop"), "bool"), "use ui\n\nfn f(stop: bool) -> (x: bool) {\n    x = ui.get(stop)\n}\n");
+}
+
+/// Rule: an output, an input with a default and a variadic input are never element parameters (spec 10.1, 14.2).
+#[test]
+fn signature_set_type_refuses_an_element_output_default_or_variadic() {
+    let output = refused(SIMPLE, set_type(output("y"), "element f64"), "params.invalid");
+    assert!(output.message.contains("is an output"), "{output:?}");
+    let default = refused("fn f(x: f64 = 1.5) -> (y: f64) {\n    y = x\n}\n", set_type(input("x"), "element f64"), "params.invalid");
+    assert!(default.message.contains("default value"), "{default:?}");
+    let variadic = refused("fn f(parts: f64...) -> (y: f64) {\n    y = 1.0\n}\n", set_type(input("parts"), "element f64"), "params.invalid");
+    assert!(variadic.message.contains("variadic"), "{variadic:?}");
+}
+
+/// Rule: an input that an element of the panel names cannot become an element parameter: `LC5001` in the message
+/// (spec 10.1, R-1). Expected values by hand.
+#[test]
+fn signature_set_type_refuses_an_input_that_the_panel_shows() {
+    let before = "fn f(x: bool) -> (y: bool) {\n    y = x\n}\n\npanel {\n    control x: switch\n}\n";
+    let error = refused(before, set_type(input("x"), "element bool"), "params.invalid");
+    assert!(error.message.contains("LC5001"), "{error:?}");
 }

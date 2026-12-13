@@ -3,22 +3,24 @@
 //! `Problems`, the diagnostics by file, error first; `Run`, the trace of the function shown. Each shows the
 //! window it is given: the one that has focus, or for the inspector of a detached window, that window (ide.md 9).
 
-use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::{Arc, OnceLock};
 
 use egui::RichText;
 use kit_shell::icon::{self, Icon};
 use kit_shell::inspector::{self, Field, Section};
-use labcraft_diagram::{Drawing, Overlay};
+use labcraft_diagram::{CallBlock, Drawing, Overlay};
 use labcraft_editor::insertion::{self, Catalog, EntryKind};
 use labcraft_editor::{Dragged, own_name};
 use labcraft_engine::drawings::TracePart;
-use labcraft_engine::view::{Listed, ListedType, Published, Shown};
+use labcraft_engine::settings::Stores;
+use labcraft_engine::view::{Listed, ListedType, Opened, Published, Shown};
 use labcraft_types::Severity;
 use labcraft_types::listing::Typed;
 use serde_json::{Value, json};
 
 use crate::console::{Console, RunTab};
+use crate::grid;
 use crate::host::{Host, Reply};
 use crate::running::RunOn;
 
@@ -53,6 +55,9 @@ pub enum Asked {
     PickType { file: String, terminal: String, default: Option<String>, add: bool },
     /// What the runs of the window run on, chosen in `Run` (ide.md 4).
     RunOn(crate::running::RunOn),
+    /// This tab shown, then moved into a window of its own: "Open in a window" of a line of the shipped libraries in
+    /// `Project` (ide.md 4).
+    OpenInWindow(Opened),
 }
 
 /// The field of "New function" or "New type" in the tree of `Project` (ide.md 4): the folder it writes in, from the
@@ -270,15 +275,34 @@ fn alone(file: &str, functions: &[&Listed]) -> bool {
     matches!(functions, [only] if only.function.rsplit('.').next() == Some(stem))
 }
 
-/// `Project`: the files of the folder, as a tree of folders, each file with its functions.
+/// The name of the root line of `Project` and its tooltip (#362): the last name of the folder shown, and its whole path.
+/// `project`: the folder of the project, as the app shows it (`Snapshot::project`); `folder`: the folder open in it, as
+/// the paths of the session show it (`.` for the root).
+fn root_of(project: Option<&str>, folder: &str) -> (String, String) {
+    let project = project.unwrap_or_default().trim_end_matches(['/', '\\']);
+    let path = match (project.is_empty(), folder) {
+        (true, folder) => folder.to_owned(),
+        (false, ".") => project.to_owned(),
+        (false, folder) => format!("{project}/{folder}"),
+    };
+    let name = path.trim_end_matches(['/', '\\']).rsplit(['/', '\\']).find(|part| !part.is_empty() && *part != ".").unwrap_or(&path);
+    (name.to_owned(), path)
+}
+
+/// `Project`: the files of the folder, as a tree of folders under a root line named after the folder, each file with
+/// its functions. `project`: the folder of the project, as the app shows it.
 /// `focused`: the function of the window that has focus, marked in the tree.
 /// `new`: the field of "New function" or "New type", which a right-click on a folder, or on the tree, opens; `renaming`:
-/// the field of "Rename", from the menu of a function or a type, or F2 on its line (ide.md 4).
+/// the field of "Rename", from the menu of a function or a type, or F2 on its line (ide.md 4). `callables`: what
+/// `functions.list` gives, for the shipped libraries after the root line.
+#[allow(clippy::too_many_arguments)]
 pub fn project(
     ui: &mut egui::Ui,
     published: &Published,
+    project: Option<&str>,
     focused: Option<&str>,
     preview_tabs: bool,
+    callables: &Callables,
     new: &mut NewFunction,
     renaming: &mut Renaming,
 ) -> Option<Asked> {
@@ -324,118 +348,145 @@ pub fn project(
     for folders in types.keys() {
         tree.entry(folders.clone()).or_default();
     }
+    let (name, path) = root_of(project, folder);
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-        if folder != "." {
-            ui.label(RichText::new(folder).weak().small()).context_menu(|ui| menu(ui, "", new));
-        }
-        if new.folder.as_deref() == Some("") {
-            asked = asked.take().or(new.ui(ui));
-        }
         // A folder whose header asked for "New function" or "New type": its body holds the field from the next frame.
         let mut open_in: Option<(String, bool)> = None;
-        for (folders, files) in &tree {
-            let joined = folders.join("/");
-            let mut body = |ui: &mut egui::Ui| {
-                if !joined.is_empty() && new.folder.as_deref() == Some(joined.as_str()) {
-                    asked = asked.take().or(new.ui(ui));
+        // The root line: the folder of the project, open by default, which holds its functions, its types and its
+        // folders; its menu writes at the root (#362).
+        // Its own state for each project; it opens when the field of a new function or type at the root is open, or that
+        // field would be hidden in it.
+        let mut root =
+            egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), ui.make_persistent_id(("project-root", &path)), true);
+        if new.folder.as_deref() == Some("") && !root.is_open() {
+            root.set_open(true);
+            root.store(ui.ctx());
+        }
+        root.show_header(ui, |ui| {
+            icon::leading(ui, Icon::Folder, ui.visuals().text_color());
+            ui.label(RichText::new(name).strong()).on_hover_text(path.as_str()).context_menu(|ui| {
+                if ui.button("New function").clicked() {
+                    open_in = Some((String::new(), false));
+                    ui.close();
                 }
-                for (file, functions) in files {
-                    // A file of one function of its name is that function: one line, its file on hover. Else the
-                    // file, then its functions under it.
-                    let alone = alone(file, functions);
-                    if !alone {
-                        ui.horizontal(|ui| {
-                            icon::leading(ui, Icon::File, ui.visuals().weak_text_color());
-                            ui.label(RichText::new(*file).small().weak());
-                        });
+                if ui.button("New type").clicked() {
+                    open_in = Some((String::new(), true));
+                    ui.close();
+                }
+            });
+        })
+        .body(|ui| {
+            if new.folder.as_deref() == Some("") {
+                asked = asked.take().or(new.ui(ui));
+            }
+            for (folders, files) in &tree {
+                let joined = folders.join("/");
+                let mut body = |ui: &mut egui::Ui| {
+                    if !joined.is_empty() && new.folder.as_deref() == Some(joined.as_str()) {
+                        asked = asked.take().or(new.ui(ui));
                     }
-                    for listed in functions {
+                    for (file, functions) in files {
+                        // A file of one function of its name is that function: one line, its file on hover. Else the
+                        // file, then its functions under it.
+                        let alone = alone(file, functions);
+                        if !alone {
+                            ui.horizontal(|ui| {
+                                icon::leading(ui, Icon::File, ui.visuals().weak_text_color());
+                                ui.label(RichText::new(*file).small().weak());
+                            });
+                        }
+                        for listed in functions {
+                            if renaming.on(&listed.file) {
+                                asked = asked.take().or(renaming.ui(ui, Icon::Diagram, own_name(&listed.function)));
+                                continue;
+                            }
+                            let shown = focused == Some(listed.function.as_str());
+                            let warned = !listed.drawable && listed.errors > 0;
+                            let text = if warned {
+                                RichText::new(format!("{}  ({} error{})", listed.function, listed.errors, if listed.errors == 1 { "" } else { "s" }))
+                                    .color(ui.visuals().warn_fg_color)
+                            } else {
+                                RichText::new(&listed.function)
+                            };
+                            // A function opens on its diagram: the icon of the view `Diagram`, in the colour of its text.
+                            let line = |ui: &mut egui::Ui| {
+                                ui.horizontal(|ui| {
+                                    let colour = if warned { ui.visuals().warn_fg_color } else { ui.visuals().text_color() };
+                                    icon::leading(ui, Icon::Diagram, colour);
+                                    ui.selectable_label(shown, text)
+                                })
+                                .inner
+                            };
+                            let response = if alone { line(ui) } else { ui.indent(("project", &listed.file, &listed.function), line).inner };
+                            let response = response.on_hover_text(&listed.file);
+                            response.context_menu(|ui| line_menu(ui, &joined, &listed.file, own_name(&listed.function), new, renaming));
+                            if (response.hovered() || response.has_focus())
+                                && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::F2))
+                            {
+                                renaming.open(&listed.file, own_name(&listed.function));
+                            }
+                            if response.double_clicked() {
+                                asked = Some(Asked::Show { function: listed.function.clone(), preview: false });
+                            } else if response.clicked() {
+                                asked = Some(Asked::Show { function: listed.function.clone(), preview: preview_tabs });
+                            }
+                        }
+                    }
+                    // Its types: a line each, its file on hover; a click opens it in its tab, in the view `Text`, as a
+                    // function opens.
+                    for listed in types.get(folders).map_or(&[][..], Vec::as_slice) {
                         if renaming.on(&listed.file) {
-                            asked = asked.take().or(renaming.ui(ui, Icon::Diagram, own_name(&listed.function)));
+                            asked = asked.take().or(renaming.ui(ui, Icon::File, &listed.name));
                             continue;
                         }
-                        let shown = focused == Some(listed.function.as_str());
-                        let warned = !listed.drawable && listed.errors > 0;
-                        let text = if warned {
-                            RichText::new(format!("{}  ({} error{})", listed.function, listed.errors, if listed.errors == 1 { "" } else { "s" }))
-                                .color(ui.visuals().warn_fg_color)
-                        } else {
-                            RichText::new(&listed.function)
-                        };
-                        // A function opens on its diagram: the icon of the view `Diagram`, in the colour of its text.
-                        let line = |ui: &mut egui::Ui| {
-                            ui.horizontal(|ui| {
-                                let colour = if warned { ui.visuals().warn_fg_color } else { ui.visuals().text_color() };
-                                icon::leading(ui, Icon::Diagram, colour);
-                                ui.selectable_label(shown, text)
+                        let shown = published.main.type_file.as_deref() == Some(listed.file.as_str());
+                        let response = ui
+                            .horizontal(|ui| {
+                                icon::leading(ui, Icon::File, ui.visuals().text_color());
+                                ui.selectable_label(shown, RichText::new(format!("type {}", listed.name)))
                             })
                             .inner
-                        };
-                        let response = if alone { line(ui) } else { ui.indent(("project", &listed.file, &listed.function), line).inner };
-                        let response = response.on_hover_text(&listed.file);
-                        response.context_menu(|ui| line_menu(ui, &joined, &listed.file, own_name(&listed.function), new, renaming));
+                            .on_hover_text(&listed.file);
+                        response.context_menu(|ui| line_menu(ui, &joined, &listed.file, &listed.name, new, renaming));
                         if (response.hovered() || response.has_focus())
                             && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::F2))
                         {
-                            renaming.open(&listed.file, own_name(&listed.function));
+                            renaming.open(&listed.file, &listed.name);
                         }
                         if response.double_clicked() {
-                            asked = Some(Asked::Show { function: listed.function.clone(), preview: false });
+                            asked = Some(Asked::ShowFile { file: listed.file.clone(), preview: false });
                         } else if response.clicked() {
-                            asked = Some(Asked::Show { function: listed.function.clone(), preview: preview_tabs });
+                            asked = Some(Asked::ShowFile { file: listed.file.clone(), preview: preview_tabs });
                         }
                     }
-                }
-                // Its types: a line each, its file on hover; a click opens it in its tab, in the view `Text`, as a
-                // function opens.
-                for listed in types.get(folders).map_or(&[][..], Vec::as_slice) {
-                    if renaming.on(&listed.file) {
-                        asked = asked.take().or(renaming.ui(ui, Icon::File, &listed.name));
-                        continue;
-                    }
-                    let shown = published.main.type_file.as_deref() == Some(listed.file.as_str());
-                    let response = ui
-                        .horizontal(|ui| {
-                            icon::leading(ui, Icon::File, ui.visuals().text_color());
-                            ui.selectable_label(shown, RichText::new(format!("type {}", listed.name)))
+                };
+                if folders.is_empty() {
+                    body(ui);
+                } else {
+                    let id = ui.make_persistent_id(("project-folder", folders));
+                    egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, true)
+                        .show_header(ui, |ui| {
+                            icon::leading(ui, Icon::Folder, ui.visuals().weak_text_color());
+                            ui.label(joined.as_str()).context_menu(|ui| {
+                                if ui.button("New function").clicked() {
+                                    open_in = Some((joined.clone(), false));
+                                    ui.close();
+                                }
+                                if ui.button("New type").clicked() {
+                                    open_in = Some((joined.clone(), true));
+                                    ui.close();
+                                }
+                            });
                         })
-                        .inner
-                        .on_hover_text(&listed.file);
-                    response.context_menu(|ui| line_menu(ui, &joined, &listed.file, &listed.name, new, renaming));
-                    if (response.hovered() || response.has_focus()) && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::F2)) {
-                        renaming.open(&listed.file, &listed.name);
-                    }
-                    if response.double_clicked() {
-                        asked = Some(Asked::ShowFile { file: listed.file.clone(), preview: false });
-                    } else if response.clicked() {
-                        asked = Some(Asked::ShowFile { file: listed.file.clone(), preview: preview_tabs });
-                    }
+                        .body(body);
                 }
-            };
-            if folders.is_empty() {
-                body(ui);
-            } else {
-                let id = ui.make_persistent_id(("project-folder", folders));
-                egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, true)
-                    .show_header(ui, |ui| {
-                        icon::leading(ui, Icon::Folder, ui.visuals().weak_text_color());
-                        ui.label(joined.as_str()).context_menu(|ui| {
-                            if ui.button("New function").clicked() {
-                                open_in = Some((joined.clone(), false));
-                                ui.close();
-                            }
-                            if ui.button("New type").clicked() {
-                                open_in = Some((joined.clone(), true));
-                                ui.close();
-                            }
-                        });
-                    })
-                    .body(body);
             }
-        }
-        if published.functions.is_empty() {
-            ui.label(RichText::new("No function in this folder").weak());
-        }
+            if published.functions.is_empty() {
+                ui.label(RichText::new("No function in this folder").weak());
+            }
+        });
+        // The shipped libraries, read only, after the root line, outside it (ide.md 4).
+        asked = asked.take().or(shipped(ui, published, callables, focused, preview_tabs));
         match open_in {
             Some((folder, true)) => new.open_type(&folder),
             Some((folder, false)) => new.open(&folder),
@@ -449,6 +500,108 @@ pub fn project(
     asked
 }
 
+/// The group line **Shipped libraries** of `Project` and its lines (ide.md 4; decisions of the owner, 2026-12-11, #697):
+/// closed by default, a line per library inside, closed by default too, and in each its functions then its types
+/// (`type Address`), each with its help on hover. A click opens a function or a type of the library read only in its
+/// tab; its right click has Open and Open in a window. A primitive has no file to open: its line gives its help only.
+/// Every shipped library is there, as `functions.list` gives them, whatever the project uses.
+fn shipped(ui: &mut egui::Ui, published: &Published, callables: &Callables, focused: Option<&str>, preview_tabs: bool) -> Option<Asked> {
+    let mut libraries: BTreeMap<&str, Vec<&Callable>> = BTreeMap::new();
+    for callable in callables.list.iter().filter(|callable| callable.shipped()) {
+        libraries.entry(callable.library.as_str()).or_default().push(callable);
+    }
+    // A library of the project of the name of a shipped one replaces it (cli.md 3): the tree of the project holds it.
+    for callable in callables.list.iter().filter(|callable| !callable.shipped()) {
+        libraries.remove(callable.library.as_str());
+    }
+    if libraries.is_empty() {
+        return None;
+    }
+    let mut asked = None;
+    let header = |text: RichText| {
+        move |ui: &mut egui::Ui| {
+            icon::leading(ui, Icon::Folder, ui.visuals().weak_text_color());
+            ui.add(egui::Label::new(text).sense(egui::Sense::click()))
+        }
+    };
+    closed_group(ui, ui.make_persistent_id("project-shipped"), header(RichText::new("Shipped libraries").strong()), |ui| {
+        for (library, mut callables) in libraries {
+            // Its functions, then its types, each by name.
+            callables.sort_by_key(|callable| (callable.kind == "type", callable.name.as_str()));
+            closed_group(ui, ui.make_persistent_id(("project-shipped", library)), header(RichText::new(library)), |ui| {
+                for callable in callables {
+                    asked = asked.take().or(shipped_line(ui, published, callable, focused, preview_tabs));
+                }
+            });
+        }
+    });
+    asked
+}
+
+/// A line that opens and closes what it holds, closed by default: by its arrow, or by a click on its header.
+fn closed_group(ui: &mut egui::Ui, id: egui::Id, header: impl FnOnce(&mut egui::Ui) -> egui::Response, body: impl FnOnce(&mut egui::Ui)) {
+    let state = egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, false);
+    let (_, clicked, _) = state.show_header(ui, header).body(body);
+    if clicked.inner.clicked() {
+        let mut state = egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, false);
+        state.toggle(ui);
+        state.store(ui.ctx());
+    }
+}
+
+/// A line of a shipped library: a function or a type, which opens read only, or a primitive, which gives its help only.
+fn shipped_line(ui: &mut egui::Ui, published: &Published, callable: &Callable, focused: Option<&str>, preview_tabs: bool) -> Option<Asked> {
+    let is_type = callable.kind == "type";
+    let name = own_name(&callable.name);
+    let (icon, text) = if is_type { (Icon::File, format!("type {name}")) } else { (Icon::Diagram, name.to_owned()) };
+    // Its help, worked out only while the pointer is on it.
+    let hover = |response: egui::Response| if response.hovered() { response.on_hover_text(callable.help()) } else { response };
+    let Some(file) = &callable.file else {
+        // A primitive: its help, and nothing to open.
+        hover(
+            ui.horizontal(|ui| {
+                icon::leading(ui, icon, ui.visuals().weak_text_color());
+                ui.label(text)
+            })
+            .inner,
+        );
+        return None;
+    };
+    let (tab, shown) = if is_type {
+        (Opened::Type(file.clone()), published.main.type_file.as_deref() == Some(file.as_str()))
+    } else {
+        (Opened::Function(callable.name.clone()), focused == Some(callable.name.as_str()))
+    };
+    let response = hover(
+        ui.horizontal(|ui| {
+            icon::leading(ui, icon, ui.visuals().text_color());
+            ui.selectable_label(shown, text)
+        })
+        .inner,
+    );
+    let show = |preview: bool| match &tab {
+        Opened::Function(function) => Asked::Show { function: function.clone(), preview },
+        Opened::Type(file) => Asked::ShowFile { file: file.clone(), preview },
+    };
+    let mut asked = None;
+    response.context_menu(|ui| {
+        if ui.button("Open").clicked() {
+            asked = Some(show(false));
+            ui.close();
+        }
+        if ui.button("Open in a window").clicked() {
+            asked = Some(Asked::OpenInWindow(tab.clone()));
+            ui.close();
+        }
+    });
+    if response.double_clicked() {
+        asked = Some(show(false));
+    } else if response.clicked() {
+        asked = Some(show(preview_tabs));
+    }
+    asked
+}
+
 /// An entry of `functions.list`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Callable {
@@ -458,8 +611,27 @@ pub struct Callable {
     pub kind: String,
     pub signature: String,
     pub doc: Option<String>,
+    /// Its file as reports show it (`<labcraft>/visa/open.lcf` for a shipped one); none for a primitive.
+    pub file: Option<String>,
     /// Its inputs and outputs, or the fields, variants or alias of a type.
     pub typed: Typed,
+}
+
+impl Callable {
+    /// Of a shipped library, read only (ide.md 4): a primitive, which has no file, or a file under `<labcraft>/`.
+    pub fn shipped(&self) -> bool {
+        !self.library.is_empty() && self.file.as_deref().is_none_or(labcraft_engine::shipped::is_shipped_file)
+    }
+
+    /// Its help, as a line of the tree shows it on hover: its signature, then its documentation, then its file.
+    pub fn help(&self) -> String {
+        let mut help = self.signature.clone();
+        for more in [self.doc.as_deref(), self.file.as_deref()].into_iter().flatten().filter(|more| !more.is_empty()) {
+            help.push_str("\n\n");
+            help.push_str(more);
+        }
+        help
+    }
 }
 
 /// What `Palette` keeps: the list of `functions.list`, asked again after each check.
@@ -474,10 +646,110 @@ pub struct Callables {
     pub search: String,
     /// The catalog of quick insertion and of the palette, read from the list (notation 2.6).
     pub catalog: Arc<Catalog>,
+    /// The block of the function being dragged from the palette, asked of `functions.block` once for the drag: the
+    /// canvas draws it as the ghost once the reply comes (notation 2.5), and never waits for it.
+    ghost: Option<GhostAsked>,
+    /// Why the last block asked for a ghost did not read: the ghost stayed a box. Never shown in the panel, which says
+    /// what `functions.list` says.
+    pub ghost_unread: Option<String>,
+    /// The blocks of the grid of the palette (ide.md 4).
+    blocks: Blocks,
+}
+
+/// How many times its size on the canvas a block is drawn in the grid of the palette (ide.md 4).
+const GRID_ZOOM: f32 = 1.25;
+/// The most blocks one `functions.block` of the grid asks for *(proposed)*: about the cells a palette shows at once.
+const BATCH: usize = 64;
+
+/// The file, the check and the settings that the drawings of the grid are drawn for.
+type DrawnFor = (String, u64, Arc<Stores>);
+
+fn same(one: &DrawnFor, other: &DrawnFor) -> bool {
+    one.0 == other.0 && one.1 == other.1 && (Arc::ptr_eq(&one.2, &other.2) || *one.2 == *other.2)
+}
+
+/// The drawings of the grid of the palette (ide.md 4), by call, as `functions.block` with `names` draws them in
+/// `file`: those of the cells shown, asked at the next frame, a batch at a time, and asked again after a check, a change
+/// of the settings or of the file, the drawing before still shown until the new one comes. Until a drawing comes, its
+/// cell is a box; the frame never waits for it (architecture 12.7).
+#[derive(Default)]
+struct Blocks {
+    /// The file they are drawn in, as the palette last gave it.
+    file: Option<String>,
+    /// What the drawings of `fresh` were drawn for.
+    drawn_for: Option<DrawnFor>,
+    /// Each call answered, and its drawing; none for a call that gives no block, whose cell is a neutral box.
+    drawn: HashMap<String, Option<Drawing>>,
+    /// The calls answered for `drawn_for`.
+    fresh: HashSet<String>,
+    /// The calls of a batch that failed for `drawn_for`: asked again at the next frame that comes, never at one asked
+    /// for them, so that a session that keeps failing is not asked at every frame.
+    failed: HashSet<String>,
+    /// The calls whose cells the palette showed at its last frame, each once, in the order shown.
+    wanted: Vec<String>,
+    /// The batch asked, its calls, and what it was asked for.
+    asked: Option<(Reply, Vec<String>, DrawnFor)>,
+}
+
+impl Blocks {
+    /// The reply of the batch asked, once it comes; then the next batch, of the cells shown whose drawing is not fresh.
+    fn refresh(&mut self, host: &dyn Host, checks: u64, settings: &Arc<Stores>) {
+        let wanted = std::mem::take(&mut self.wanted);
+        let Some(file) = self.file.clone() else { return };
+        let now = (file.clone(), checks, settings.clone());
+        if !self.drawn_for.as_ref().is_some_and(|before| same(before, &now)) {
+            // The drawings of the cells shown stay until theirs come; the others go.
+            self.drawn.retain(|call, _| wanted.contains(call));
+            self.fresh.clear();
+            self.failed.clear();
+            self.drawn_for = Some(now.clone());
+        }
+        if let Some((reply, calls, asked_for)) = &self.asked {
+            let Some(result) = reply.take() else { return };
+            // A reply for what is no longer drawn is shown until the new one comes, and asked again.
+            let current = same(asked_for, &now);
+            match result {
+                Ok(value) => {
+                    let drawings = value.get("drawings").and_then(Value::as_object);
+                    for call in calls {
+                        // A drawing that does not read is a neutral box, as one that the session does not give.
+                        let drawing = drawings.and_then(|drawings| drawings.get(call)).cloned();
+                        self.drawn.insert(call.clone(), drawing.and_then(|drawing| serde_json::from_value(drawing).ok()));
+                        if current {
+                            self.fresh.insert(call.clone());
+                        }
+                    }
+                }
+                Err(_) if current => self.failed.extend(calls.iter().cloned()),
+                Err(_) => {}
+            }
+            self.asked = None;
+        }
+        let calls: Vec<String> = wanted.into_iter().filter(|call| !self.fresh.contains(call)).take(BATCH).collect();
+        if !calls.is_empty() {
+            self.asked = Some((host.send("functions.block", json!({ "names": calls, "file": file })), calls, now));
+        }
+    }
+
+    /// A call whose cell shows waits for a batch that no frame will ask, unless one comes: the next frame asks it.
+    fn waiting(&self) -> bool {
+        self.asked.is_none() && self.wanted.iter().any(|call| !self.fresh.contains(call) && !self.failed.contains(call))
+    }
+}
+
+/// The block that a drag from the palette asks for: the function, the file it would be added to, where its reply goes,
+/// and the reply once asked.
+struct GhostAsked {
+    call: String,
+    file: String,
+    block: Arc<OnceLock<CallBlock>>,
+    reply: Option<Reply>,
 }
 
 impl Callables {
-    pub fn refresh(&mut self, host: &dyn Host, checks: u64) {
+    pub fn refresh(&mut self, host: &dyn Host, checks: u64, settings: &Arc<Stores>) {
+        self.ask_ghost(host);
+        self.blocks.refresh(host, checks, settings);
         if self.checks != Some(checks) && self.asked.is_none() {
             self.checks = Some(checks);
             self.asked = Some(host.send("functions.list", json!({ "docs": true })));
@@ -502,6 +774,7 @@ impl Callables {
                                     kind: text(entry, "kind").unwrap_or_default(),
                                     signature: text(entry, "signature").unwrap_or_default(),
                                     doc: text(entry, "doc"),
+                                    file: text(entry, "file"),
                                     typed: serde_json::from_value(entry.clone()).unwrap_or_default(),
                                 })
                             })
@@ -525,15 +798,55 @@ impl Callables {
         }
     }
 
+    /// The block of the function dragged from the palette: asked at the frame after the drag starts, and given to the drag
+    /// at the frame its reply comes; a reply with no block leaves the ghost a box.
+    fn ask_ghost(&mut self, host: &dyn Host) {
+        let Some(ghost) = self.ghost.as_mut() else { return };
+        let Some(reply) = &ghost.reply else {
+            ghost.reply = Some(host.send("functions.block", json!({ "name": ghost.call, "file": ghost.file })));
+            return;
+        };
+        let Some(result) = reply.take() else { return };
+        // An error of the command, `null`, or a block that does not read leave the box; the last is kept, never shown.
+        let block = result.ok().and_then(|mut value| value.get_mut("block").map(Value::take)).filter(|block| !block.is_null());
+        match block.map(serde_json::from_value::<CallBlock>) {
+            Some(Ok(block)) => {
+                let _ = ghost.block.set(block);
+            }
+            Some(Err(error)) => self.ghost_unread = Some(format!("the block of `{}` does not read: {error}", ghost.call)),
+            None => {}
+        }
+        self.ghost = None;
+    }
+
     /// The entry of a function of the project: its library is the root, `""`.
     pub fn own(&self, function: &str) -> Option<&Callable> {
         self.list.iter().find(|callable| callable.library.is_empty() && callable.name == function)
     }
 }
 
-/// `Palette`: the functions to place, by library, searched as quick insertion searches; each dragged onto the canvas.
-pub fn palette(ui: &mut egui::Ui, callables: &mut Callables) {
-    ui.add(egui::TextEdit::singleline(&mut callables.search).hint_text("Search a function").desired_width(f32::INFINITY));
+/// What `Palette` shows the functions with (ide.md 4): `file`, the file of the function shown, which a function dragged
+/// would be added to, for its ghost; `drawn_in`, the file the blocks of the grid are drawn in, that one or, with none
+/// shown, a file of the project; `list`, the view "list" chosen in the menu …, rather than the grid.
+pub struct Shows<'a> {
+    pub file: Option<&'a str>,
+    pub drawn_in: Option<&'a str>,
+    pub theme: labcraft_editor::Theme,
+    pub list: &'a mut bool,
+}
+
+/// `Palette`: the functions to place, by library, searched as quick insertion searches, in a grid of their blocks, each
+/// with its name under it, or in a list, as the menu … after the search field chooses (ide.md 4); each dragged onto the
+/// canvas. A drop in a window of its own (ide.md 9) gets the ghost drawn in the file shown all the same: the same block
+/// but for a band, accepted.
+pub fn palette(ui: &mut egui::Ui, callables: &mut Callables, shows: Shows<'_>) {
+    let Shows { file, drawn_in, theme, list } = shows;
+    ui.horizontal(|ui| {
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            grid::views(ui, list);
+            ui.add(egui::TextEdit::singleline(&mut callables.search).hint_text("Search a function").desired_width(f32::INFINITY));
+        });
+    });
     if let Some(failure) = &callables.failure {
         ui.label(RichText::new(failure).color(ui.visuals().warn_fg_color));
     }
@@ -546,29 +859,48 @@ pub fn palette(ui: &mut egui::Ui, callables: &mut Callables) {
         .collect();
     ranked.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
     let catalog = callables.catalog.clone();
+    let Callables { list: callables_list, ghost, blocks, search, truncated, .. } = callables;
+    blocks.file = drawn_in.map(str::to_owned);
+    let grid = !*list;
+    // `grouped`: under the title of their library, which the names of the grid leave out.
+    let mut shown = |ui: &mut egui::Ui, callables: &mut dyn Iterator<Item = &Callable>, grouped: bool| {
+        if grid {
+            ui.horizontal_wrapped(|ui| {
+                for callable in callables {
+                    let response = cell(ui, callable, (grouped, entry_of(&catalog, callable).is_some()), blocks, theme);
+                    dragged(ui, response, callable, &catalog, ghost, file);
+                }
+            });
+        } else {
+            for callable in callables {
+                // Not selectable: the drag of a row would select its text.
+                let sense = if entry_of(&catalog, callable).is_some() { egui::Sense::drag() } else { egui::Sense::hover() };
+                let response = ui.add(egui::Label::new(RichText::new(call_of(callable)).monospace()).selectable(false).sense(sense));
+                dragged(ui, response, callable, &catalog, ghost, file);
+            }
+        }
+    };
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-        if callables.search.trim().is_empty() {
+        if search.trim().is_empty() {
             let mut by_library: BTreeMap<&str, Vec<&Callable>> = BTreeMap::new();
-            for callable in &callables.list {
+            for callable in callables_list.iter() {
                 by_library.entry(callable.library.as_str()).or_default().push(callable);
             }
             for (library, listed) in by_library {
                 let title = if library.is_empty() { "This project" } else { library };
-                egui::CollapsingHeader::new(title).default_open(library.is_empty()).show(ui, |ui| {
-                    for callable in listed {
-                        row(ui, callable, &catalog);
-                    }
-                });
+                egui::CollapsingHeader::new(title).default_open(library.is_empty()).show(ui, |ui| shown(ui, &mut listed.into_iter(), true));
             }
         } else {
-            for callable in ranked.iter().filter_map(|&(_, at)| callables.list.get(at)) {
-                row(ui, callable, &catalog);
-            }
+            shown(ui, &mut ranked.iter().filter_map(|&(_, at)| callables_list.get(at)), false);
         }
-        if callables.truncated {
+        if *truncated {
             ui.label(RichText::new("The list is cut: search to narrow it").small().weak());
         }
     });
+    // A cell that showed at this frame alone, at the end of a scroll or in a group just opened, is asked at the next.
+    if blocks.waiting() {
+        ui.ctx().request_repaint();
+    }
 }
 
 /// How a call names the callable: `visa.open`, `settle`.
@@ -576,15 +908,63 @@ fn call_of(callable: &Callable) -> String {
     if callable.library.is_empty() || callable.name.contains('.') { callable.name.clone() } else { format!("{}.{}", callable.library, callable.name) }
 }
 
-/// A row of the palette: dragged onto the canvas, its function is a node added there, or into the wire it is dropped on
-/// (`node.add`, notation 2.5).
-fn row(ui: &mut egui::Ui, callable: &Callable, catalog: &Arc<Catalog>) {
+/// A cell of the grid: the block of the function as its call draws it, `GRID_ZOOM` times its size on the canvas, its
+/// name under it. Until its drawing comes, a box outlined of the size of the block of a primitive; for a type or a call
+/// that gives no block, a neutral box of that size, never asked again (decisions of the owner, 2026-12-06 and
+/// 2026-12-07). The name is the call (`core.add`), or, `grouped` under the title of its library, the name without it
+/// (`add`). A cell that a drag cannot add, `draggable` false, senses only the pointer over it, as a row of the list. A
+/// function whose cell shows and has no drawing for what is drawn now is wanted.
+fn cell(
+    ui: &mut egui::Ui,
+    callable: &Callable,
+    (grouped, draggable): (bool, bool),
+    blocks: &mut Blocks,
+    theme: labcraft_editor::Theme,
+) -> egui::Response {
     let name = call_of(callable);
-    let entry = catalog.index_of(&name).filter(|&at| catalog.entries.get(at).is_some_and(|entry| entry.kind != EntryKind::Constant));
-    let response =
-        ui.add(egui::Label::new(RichText::new(&name).monospace()).sense(if entry.is_some() { egui::Sense::drag() } else { egui::Sense::hover() }));
-    if let Some(entry) = entry {
-        response.dnd_set_drag_payload(Dragged { catalog: catalog.clone(), entry });
+    let library = format!("{}.", callable.library);
+    let shown = if grouped && !callable.library.is_empty() { name.strip_prefix(&library).unwrap_or(&name) } else { &name };
+    let function = callable.kind == "function";
+    // Some drawing, a block or none; nothing yet.
+    let drawn = if function { blocks.drawn.get(&name).map(Option::as_ref) } else { Some(None) };
+    let size = drawn.flatten().map_or_else(labcraft_editor::primitive_size, |drawing| labcraft_editor::call_size(Some(drawing))) * GRID_ZOOM;
+    let ctx = ui.ctx().clone();
+    let weak = ui.visuals().widgets.noninteractive.bg_stroke;
+    let sense = if draggable { egui::Sense::drag() } else { egui::Sense::hover() };
+    let response = grid::cell(ui, size, shown, sense, |painter, corner| {
+        let area = egui::Rect::from_min_size(corner, size);
+        match drawn {
+            Some(Some(drawing)) => labcraft_editor::paint_call(painter, &ctx, theme, GRID_ZOOM, corner, drawing),
+            Some(None) => {
+                let stroke = egui::Stroke::new(1.0, theme.color("node.stroke"));
+                painter.rect(area, 3.0, theme.color("node.fill"), stroke, egui::StrokeKind::Inside);
+            }
+            None => {
+                painter.rect_stroke(area, 3.0, weak, egui::StrokeKind::Inside);
+            }
+        }
+    });
+    if function && ui.is_rect_visible(response.rect) && !blocks.wanted.contains(&name) {
+        blocks.wanted.push(name);
+    }
+    response
+}
+
+/// The entry of the catalog that a drag of `callable` adds: none for a constant, which is no node.
+fn entry_of(catalog: &Catalog, callable: &Callable) -> Option<usize> {
+    catalog.index_of(&call_of(callable)).filter(|&at| catalog.entries.get(at).is_some_and(|entry| entry.kind != EntryKind::Constant))
+}
+
+/// A cell of the grid or a row of the list, dragged onto the canvas: its function is a node added there, or into the
+/// wire it is dropped on (`node.add`, notation 2.5); the drag asks for its block in `file`, for the ghost.
+fn dragged(ui: &egui::Ui, response: egui::Response, callable: &Callable, catalog: &Arc<Catalog>, ghost: &mut Option<GhostAsked>, file: Option<&str>) {
+    let name = call_of(callable);
+    if let Some(entry) = entry_of(catalog, callable) {
+        if response.drag_started() {
+            let dragged = Dragged::new(catalog.clone(), entry);
+            *ghost = file.map(|file| GhostAsked { call: name.clone(), file: file.to_owned(), block: dragged.block.clone(), reply: None });
+            response.dnd_set_drag_payload(dragged);
+        }
         if response.dragged() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
         } else if response.hovered() {
@@ -602,13 +982,28 @@ fn row(ui: &mut egui::Ui, callable: &Callable, catalog: &Arc<Catalog>) {
 /// one terminal of the frame, several; nothing selected, the function itself, its signature, its documentation and its
 /// frame (decisions of the owner, 2026-11-16). From step 2b, a node's place (`node.place`), its view (`node.set_view`)
 /// and "Remove the fixed position" (`layout.arrange`) change there, each the command of the same gesture (decision of
-/// the owner, 2026-11-17); its name and its constants come with step 4.
-pub fn inspector(ui: &mut egui::Ui, published: &Published, shown: &Shown, callables: &Callables) -> Option<Asked> {
+/// the owner, 2026-11-17); its name and its constants come with step 4. `editable_panel`: whether the elements of the
+/// panel can be edited, outside a run and a lock (ide.md 3).
+pub fn inspector(ui: &mut egui::Ui, published: &Published, shown: &Shown, callables: &Callables, editable_panel: bool) -> Option<Asked> {
+    // A function of a shipped library shows what it is, and nothing of it is edited (ide.md 4).
+    if shown.function.as_deref().is_some_and(|function| published.is_shipped(function)) {
+        ui.add_enabled_ui(false, |ui| inspector_of(ui, published, shown, callables, false));
+        return None;
+    }
+    inspector_of(ui, published, shown, callables, editable_panel)
+}
+
+/// [`inspector`], of a window whose function can be edited.
+fn inspector_of(ui: &mut egui::Ui, published: &Published, shown: &Shown, callables: &Callables, editable_panel: bool) -> Option<Asked> {
     let Some(function) = &shown.function else {
         inspector::show(ui, "Nothing shown", &[]);
         return None;
     };
     let selection = &shown.selection;
+    // Elements of the panel selected (ide.md 3).
+    if selection.function == *function && !selection.elements.is_empty() {
+        return ui.add_enabled_ui(editable_panel, |ui| crate::panel_edit::of_selection(ui, published, shown, function)).inner;
+    }
     let drawing = shown.drawing.as_deref();
     let (Some(drawing), true) = (drawing, selection.function == *function && !selection.is_empty()) else {
         let answer = of_function(ui, published, shown, function, callables)?;
@@ -638,8 +1033,10 @@ pub fn inspector(ui: &mut egui::Ui, published: &Published, shown: &Shown, callab
             return Some(Asked::Command("layout.arrange".to_owned(), json!({ "file": file?, "wires": wires })));
         }
         ([], 0, [terminal]) => {
-            let answer = of_terminal(ui, drawing, terminal)?;
-            return terminal_asked(answer, &file?, terminal);
+            let slot = own_slot(callables, function, terminal);
+            let answer = of_terminal(ui, drawing, terminal, slot)?;
+            let had_default = !labcraft_editor::frame_default(drawing, terminal).is_empty();
+            return terminal_asked(answer, &file?, terminal, slot, had_default);
         }
         (nodes, values, terminals) => {
             let mut fields = Vec::new();
@@ -722,8 +1119,26 @@ fn function_asked(answer: inspector::Answer, file: &str) -> Option<Asked> {
     }
 }
 
-/// The command of a field of the inspector of a terminal of the frame of the function (ide.md 4).
-fn terminal_asked(answer: inspector::Answer, file: &str, terminal: &str) -> Option<Asked> {
+/// The type of a terminal of the function (`input stop`) as its signature writes it: `element bool` for an element
+/// parameter (spec 10.1).
+pub(crate) fn own_slot<'a>(callables: &'a Callables, function: &str, terminal: &str) -> Option<&'a str> {
+    let (side, name) = terminal.split_once(' ')?;
+    let typed = &callables.own(function)?.typed;
+    let slots = if side == "input" { &typed.inputs } else { &typed.outputs };
+    slots.iter().find(|slot| slot.name == name).map(|slot| slot.ty.as_str())
+}
+
+/// The type of an element parameter without its `element` (`element bool` gives `bool`); none for a value parameter.
+pub(crate) fn element_type(slot: &str) -> Option<&str> {
+    slot.strip_prefix("element ")
+}
+
+/// The field "Kind" of an input of the function: a value, or an element of the caller (spec 10.1, #525).
+const PARAMETER_KINDS: [&str; 2] = ["Value", "Element"];
+
+/// The command of a field of the inspector of a terminal of the frame of the function (ide.md 4). `slot`: its type as
+/// the signature writes it; `had_default`: whether it has a default, which an element parameter cannot keep.
+fn terminal_asked(answer: inspector::Answer, file: &str, terminal: &str, slot: Option<&str>, had_default: bool) -> Option<Asked> {
     let command = |id: &str, mut params: Value| {
         if let Some(object) = params.as_object_mut() {
             object.insert("file".to_owned(), json!(file));
@@ -746,6 +1161,26 @@ fn terminal_asked(answer: inspector::Answer, file: &str, terminal: &str) -> Opti
         inspector::Answer::Pressed { key } if key == "unfix" => {
             Some(Asked::Command("layout.arrange".to_owned(), json!({ "file": file, "terminals": [terminal] })))
         }
+        // Value or element (#525): the type stays, `element` before it or not; an input with a default loses it in the same
+        // step, since an element parameter has none (spec 14.2; decision of the owner, 2026-12-05).
+        inspector::Answer::Choice { key, chosen } if key == "kind" => {
+            let slot = slot.filter(|slot| !slot.is_empty())?;
+            let element = PARAMETER_KINDS.get(chosen) == Some(&"Element");
+            let bare = match element_type(slot) {
+                Some(_) if element => return None,
+                Some(bare) => bare,
+                None if element => slot,
+                None => return None,
+            };
+            let ty = if element { format!("element {bare}") } else { bare.to_owned() };
+            let set_type = json!({ "file": file, "terminal": terminal, "type": ty });
+            if !(element && had_default) {
+                return Some(Asked::Command("signature.set_type".to_owned(), set_type));
+            }
+            let clear = json!({ "file": file, "terminal": terminal, "default": null });
+            let commands = json!([{ "id": "signature.set_default", "params": clear }, { "id": "signature.set_type", "params": set_type }]);
+            Some(Asked::Command("commands.batch".to_owned(), json!({ "commands": commands, "label": "Make an element parameter" })))
+        }
         inspector::Answer::Pressed { key } if key == "pick type" => {
             Some(Asked::PickType { file: file.to_owned(), terminal: terminal.to_owned(), default: None, add: false })
         }
@@ -757,7 +1192,8 @@ fn terminal_asked(answer: inspector::Answer, file: &str, terminal: &str) -> Opti
 /// signature (decision of the owner, 2026-11-19).
 fn of_function(ui: &mut egui::Ui, published: &Published, shown: &Shown, function: &str, callables: &Callables) -> Option<inspector::Answer> {
     let mut sections = Vec::new();
-    let listed = published.functions.iter().find(|listed| listed.function == *function);
+    // One of a shipped library, opened read only, has its file too.
+    let listed = published.functions.iter().chain(&published.shipped).find(|listed| listed.function == *function);
     let mut fields = vec![Field::code("Function", function)];
     if let Some(listed) = listed {
         fields.push(Field::code("File", listed.file.as_str()));
@@ -765,7 +1201,8 @@ fn of_function(ui: &mut egui::Ui, published: &Published, shown: &Shown, function
             fields.push(Field::new("Problems", format!("{}, {}", counted(listed.errors, "error"), counted(listed.warnings, "warning"))));
         }
     }
-    let own = callables.own(function);
+    // Its signature and its help: of the project, or of a shipped library (ide.md 4).
+    let own = callables.own(function).or_else(|| callables.list.iter().find(|callable| callable.shipped() && callable.name == function));
     if let Some(callable) = own {
         fields.push(Field::code("Signature", callable.signature.as_str()));
     }
@@ -872,9 +1309,14 @@ fn of_wire(ui: &mut egui::Ui, drawing: &Drawing, overlay: Option<&Overlay>, grou
 
 /// The inspector of one terminal of the frame: its name, its type and its default, as its tooltip gives them, and its
 /// height on its edge, which moves it (`terminal.move`), with "Remove the fixed position" when `layout` fixes it.
-fn of_terminal(ui: &mut egui::Ui, drawing: &Drawing, name: &str) -> Option<inspector::Answer> {
+fn of_terminal(ui: &mut egui::Ui, drawing: &Drawing, name: &str, slot: Option<&str>) -> Option<inspector::Answer> {
     let (side, caption) = name.split_once(' ').unwrap_or(("", name));
     let mut fields = vec![Field::code("Terminal", name), Field::text("Name", "name", caption, "a name")];
+    let element = slot.and_then(element_type).is_some();
+    // An input takes a value or an element of the caller (spec 10.1, #525), once its signature is known.
+    if side == "input" && slot.is_some() {
+        fields.push(Field::choice("Kind", "kind", &PARAMETER_KINDS, usize::from(element)));
+    }
     let mut ty = String::new();
     if let Some(hint) = drawing.hints.iter().find(|hint| hint.selects.as_deref() == Some(name)) {
         let mut lines = hint.text.lines();
@@ -895,8 +1337,8 @@ fn of_terminal(ui: &mut egui::Ui, drawing: &Drawing, name: &str) -> Option<inspe
     } else {
         fields.push(Field::button("Type", "pick type", "choose ▾"));
     }
-    // An input of the function: its default, which an empty field removes (spec 4).
-    if side == "input" {
+    // An input of the function: its default, which an empty field removes (spec 4); an element parameter has none (14.2).
+    if side == "input" && !element {
         let default = labcraft_editor::frame_default(drawing, name);
         // A default cut by the drawing is shown, not edited: the field would write it cut.
         if labcraft_editor::default_is_cut(&default) {
@@ -1021,10 +1463,12 @@ pub struct RunSaid {
 pub struct RunPanel<'a> {
     /// The run of the function shown that the window started, going or ended.
     pub said: Option<&'a RunSaid>,
-    /// What the runs of the window run on, among `simulations`.
+    /// The bench the runs of the window run on, among `simulations`.
     pub on: &'a RunOn,
     pub simulations: &'a [String],
     pub hardware: bool,
+    /// The clock of the toolbar: Real hardware is said so only in real time (#578).
+    pub real_time: bool,
     /// The lines of that run, for the tab `Console`.
     pub console: &'a Console,
 }
@@ -1082,31 +1526,37 @@ fn console(ui: &mut egui::Ui, function: bool, ran: bool, console: &Console) {
     });
 }
 
-/// `Run`: what the runs of the window run on, among `simulations` (ide.md 4), the trace of the function shown and how its
+/// `Run`: the bench the runs of the window run on, a simulation file among `simulations` or Real hardware (ide.md 4), the trace of the function shown and how its
 /// run ended (the bar of the viewer of M0v, as a panel); `said`, the run of that function that the window started, going
 /// or ended.
 fn run_body(ui: &mut egui::Ui, shown: &Shown, values_shown: bool, panel: &RunPanel<'_>) -> Option<Asked> {
-    let &RunPanel { said, on, simulations, hardware, .. } = panel;
+    let &RunPanel { said, on, simulations, hardware, real_time, .. } = panel;
     let mut asked = None;
     ui.horizontal(|ui| {
         ui.label("Run on");
         let mut chosen = on.clone();
-        egui::ComboBox::from_id_salt("ide-run-on").selected_text(on.label()).show_ui(ui, |ui| {
-            ui.selectable_value(&mut chosen, RunOn::NoSimulation, RunOn::NoSimulation.label());
+        egui::ComboBox::from_id_salt("ide-run-on").selected_text(on.label(real_time, hardware)).show_ui(ui, |ui| {
             for file in simulations {
                 ui.selectable_value(&mut chosen, RunOn::File(file.clone()), file.as_str());
             }
-            if hardware {
+            if !simulations.is_empty() {
                 ui.separator();
-                ui.selectable_value(&mut chosen, RunOn::RealHardware, RunOn::RealHardware.label())
-                    .on_hover_text("No simulation file, in real time: real names reach the instruments and devices");
             }
+            // No simulation file: Real hardware in real time; on the simulated clock, a computation that no real name reaches.
+            let hover = if real_time && hardware {
+                "No simulation file, in real time: real names reach the instruments and devices"
+            } else if hardware {
+                "No simulation file, on the simulated clock: a real name is not reached (io.needs_real_time); Real hardware in real time"
+            } else {
+                "No simulation file: this window runs no native library"
+            };
+            ui.selectable_value(&mut chosen, RunOn::RealHardware, RunOn::RealHardware.label(real_time, hardware)).on_hover_text(hover);
         });
         if chosen != *on {
             asked = Some(Asked::RunOn(chosen));
         }
     });
-    if *on == RunOn::RealHardware {
+    if on.reaches(real_time, hardware) {
         ui.label(RichText::new("Real hardware: real time, no simulation file; a SIM:: name is not found").color(ui.visuals().warn_fg_color));
     }
     let Some(function) = &shown.function else {
@@ -1180,7 +1630,17 @@ mod tests {
     use super::*;
 
     fn listed(function: &str, file: &str) -> Listed {
-        Listed { function: function.to_owned(), file: file.to_owned(), drawable: true, errors: 0, warnings: 0, needs: Vec::new(), external: false }
+        Listed {
+            function: function.to_owned(),
+            file: file.to_owned(),
+            drawable: true,
+            errors: 0,
+            warnings: 0,
+            needs: Vec::new(),
+            inputs: Vec::new(),
+            external: false,
+            live: false,
+        }
     }
 
     #[test]
@@ -1193,5 +1653,39 @@ mod tests {
         assert!(!alone("main.lcf", &[&main, &helper]));
         assert!(!alone("main.lcf", &[&helper]));
         assert!(!alone("main.lcf", &[]));
+    }
+
+    /// The root line of `Project` (#362): the last name of the folder, the whole path on hover; the desktop gives the path
+    /// of the project, the web its name alone.
+    #[test]
+    fn the_root_line_is_named_after_the_last_folder_of_its_path() {
+        let named = |project: Option<&str>, folder: &str| root_of(project, folder);
+        assert_eq!(named(Some("/home/me/bench"), "."), ("bench".to_owned(), "/home/me/bench".to_owned()));
+        assert_eq!(named(Some(r"C:\work\bench\"), "."), ("bench".to_owned(), r"C:\work\bench".to_owned()));
+        assert_eq!(named(Some("bench"), "."), ("bench".to_owned(), "bench".to_owned()));
+        assert_eq!(named(Some("/p"), "drivers/psu"), ("psu".to_owned(), "/p/drivers/psu".to_owned()));
+        assert_eq!(named(None, "."), (".".to_owned(), ".".to_owned()));
+    }
+
+    /// The field "Kind" of an input (#525), its commands written by hand from commands.md 9.4 and the decision of the owner
+    /// (2026-12-05): to an element, `signature.set_type` with `element T`, and with a default, `signature.set_default`
+    /// null first, in one step; back to a value, the bare type; the kind it has already, nothing.
+    #[test]
+    fn the_kind_of_an_input_turns_it_into_an_element_parameter_and_back() {
+        let kind = |chosen: usize| inspector::Answer::Choice { key: "kind".to_owned(), chosen };
+        let asked = terminal_asked(kind(1), "f.lcf", "input stop", Some("bool"), false);
+        let set = json!({ "file": "f.lcf", "terminal": "input stop", "type": "element bool" });
+        assert_eq!(asked, Some(Asked::Command("signature.set_type".to_owned(), set)));
+        let asked = terminal_asked(kind(1), "f.lcf", "input stop", Some("bool"), true);
+        let batch = json!({ "commands": [
+            { "id": "signature.set_default", "params": { "file": "f.lcf", "terminal": "input stop", "default": null } },
+            { "id": "signature.set_type", "params": { "file": "f.lcf", "terminal": "input stop", "type": "element bool" } },
+        ], "label": "Make an element parameter" });
+        assert_eq!(asked, Some(Asked::Command("commands.batch".to_owned(), batch)));
+        let asked = terminal_asked(kind(0), "f.lcf", "input stop", Some("element f64[V]"), false);
+        let back = json!({ "file": "f.lcf", "terminal": "input stop", "type": "f64[V]" });
+        assert_eq!(asked, Some(Asked::Command("signature.set_type".to_owned(), back)));
+        assert_eq!(terminal_asked(kind(1), "f.lcf", "input stop", Some("element bool"), false), None);
+        assert_eq!(terminal_asked(kind(1), "f.lcf", "input stop", None, false), None);
     }
 }

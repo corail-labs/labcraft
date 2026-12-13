@@ -1,0 +1,99 @@
+{
+  "how": "Scenario 7, point 3 (acceptance-0.7.0.md). At 0 ms `q` (empty, capacity 8) and `stop` (holding `false`) are made; `seen` is a `notifier.wait` at its first run, which has seen `initial:` and no send, so it waits for a send, without bound as no `timeout:` is wired (spec 8.3, A.5); iteration 0 of the loop `total` runs `x`, a `queue.dequeue` of `q`, empty, with no `timeout:`, which waits without bound (spec 8.3). Then no task is ready, none is asleep and no setting is to come, while two tasks wait on a queue and a notifier: in deterministic mode that is the fault `LC8010` (spec 8.3; cli.md 6.6), at the first wait in the global order. The canonical order of the top-level lines is `q`, `stop`, `seen`, `total`, `err` (spec 5.2, by name), so `seen` comes before the loop `total` and its `x` (spec 8): the fault is at `seen`, line 12, with no loop around it, and its span is that of the statement (commands.md 7; cli.md 4.2, exclusive end, columns counted on the file). `waits` names both tasks in the global order (commands.md 7): `seen` on the notifier made at `stop`, and `x` in iteration 0 of `total` on the queue made at `q`, empty, each named by where it was made, as an object of its `function` and `node` (commands.md 7, `waits`). No output, no resource (spec 8.2, 8.1); the clock stays at 0 ms. `q` was never closed: `queues` lists it with no value. The check warns once, `LC4108`, on the `queue.dequeue` `x`: `q` is read with no `timeout:` and no `queue.close` nor call of a function written in LabCraft receives it (spec 8.3; cli.md 5); a warning does not refuse the run (cli.md 6.1).",
+  "status": "fault",
+  "outputs": [],
+  "fault": {
+    "code": "LC8010",
+    "function": "stuck",
+    "node": "seen",
+    "file": "tests/acceptance/runs/fault-LC8010-deadlock/stuck.lcf",
+    "span": {
+      "start": {
+        "line": 12,
+        "column": 5
+      },
+      "end": {
+        "line": 12,
+        "column": 34
+      }
+    },
+    "loops": []
+  },
+  "clock": {
+    "simulated_ms": 0.0
+  },
+  "resources": {
+    "opened": 0,
+    "open": [],
+    "leaked": []
+  },
+  "queues": {
+    "made": 1,
+    "open": [
+      {
+        "function": "stuck",
+        "node": "q",
+        "file": "tests/acceptance/runs/fault-LC8010-deadlock/stuck.lcf",
+        "span": {
+          "start": {
+            "line": 10,
+            "column": 5
+          },
+          "end": {
+            "line": 10,
+            "column": 40
+          }
+        },
+        "items": 0
+      }
+    ]
+  },
+  "waits": [
+    {
+      "function": "stuck",
+      "node": "seen",
+      "loops": [],
+      "for": {
+        "notifier": {
+          "function": "stuck",
+          "node": "stop"
+        }
+      }
+    },
+    {
+      "function": "stuck",
+      "node": "x",
+      "loops": [
+        {
+          "function": "stuck",
+          "node": "total",
+          "iteration": 0
+        }
+      ],
+      "for": {
+        "queue": {
+          "function": "stuck",
+          "node": "q"
+        },
+        "state": "empty"
+      }
+    }
+  ],
+  "check": {
+    "summary": {
+      "errors": 0,
+      "warnings": 1
+    },
+    "diagnostics": [
+      {
+        "code": "LC4108",
+        "severity": "warning",
+        "function": "stuck",
+        "node": {
+          "name": "x",
+          "text": "x, e2 = queue.dequeue(q, err: e)"
+        }
+      }
+    ]
+  }
+}

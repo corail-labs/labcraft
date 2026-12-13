@@ -1,0 +1,31 @@
+labcraft 1
+
+use core
+use errors
+use queue
+use time
+
+/// Makes `count` values in one loop and adds them up in another, through a queue.
+fn two_loops(count: i32, period: duration) -> (total: f64[V], err: error) {
+    readings, e0 = queue.new<f64[V]>(capacity: 100)
+    e1 = for i in 0..count, carry e = e0 {
+        v = core.with_unit(i, [V])
+        e2 = queue.enqueue(readings, v, timeout: 1 s, err: e)
+        e3 = time.wait(period, err: e2)
+        next e = e3
+    }
+    e4 = queue.close(readings, err: e1)
+    total, e5 = loop carry acc = 0 V, carry e = none {
+        v, e6 = queue.dequeue(readings)
+        s = core.add(acc, v)
+        done, kept, e7 = handle e6 {
+            ok => yield (false, s, none)
+            queue.closed => yield (true, acc, none)
+            _(x) => yield (true, acc, x)
+        }
+        next acc = kept
+        next e = e7
+        until done
+    }
+    err = errors.merge(e4, e5)
+}

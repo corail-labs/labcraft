@@ -1,0 +1,46 @@
+labcraft 1
+
+use core
+
+/// Three `for` loops with an `until`, a carry, a `collect` and a `last`: one whose condition comes true in the middle of
+/// its array, one whose condition never comes true, and one whose condition is true at its first element.
+fn for_until(
+    readings: [f64] = [0.5, 1.0, 0.75, 3.0, 0.25],
+    small: [f64] = [0.25, 0.5, 0.5],
+    first: [f64] = [4.0, 1.0],
+) -> (
+    total: f64,
+    kept: [f64],
+    at: f64,
+    total_small: f64,
+    kept_small: [f64],
+    at_small: f64,
+    total_first: f64,
+    kept_first: [f64],
+    at_first: f64,
+) {
+    total, kept, at = for x in readings, carry acc = 0.0 {
+        sum = core.add(acc, x)
+        full = core.gt(sum, 2.0)
+        next acc = sum
+        collect x
+        last x
+        until full
+    }
+    total_first, kept_first, at_first = for z in first, carry acc = 0.0 {
+        sum = core.add(acc, z)
+        full = core.gt(sum, 2.0)
+        next acc = sum
+        collect z
+        last z
+        until full
+    }
+    total_small, kept_small, at_small = for y in small, carry acc = 0.0 {
+        sum = core.add(acc, y)
+        full = core.gt(sum, 2.0)
+        next acc = sum
+        collect y
+        last y
+        until full
+    }
+}

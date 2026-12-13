@@ -1,0 +1,64 @@
+{
+  "how": "No argument is given, so `x` and `gain` take the defaults of their signature, 100.0 and 5.0 (spec 4; 3.4, a constant converts to the type of its terminal). `core.mul` gives `y` = 500.0 and `core.gt(500.0, 5.0)` gives `on` = true, both at 0 ms; `time.wait(100 ms, after: on)` (A.2) waits 100 ms on the simulated clock (spec 8) and gives `done` = none, written `null` (commands.md 5). No error, so `ok` (commands.md 7); the run ends at 100 ms, and nothing opens a resource. No setting is given and an indicator of an output is held by neither the `panel` of the report nor the trace (commands.md 6.4, `run.panel`), so the report has no `panel`. `run_panel` is `run.panel` with no parameter after the end (commands.md 6.4; README, `runs/`): `ended` true, nothing past the bound, so `more` false; every element, in frame 0, the top-level call (commands.md 8). The controls `x` and `gain` are inputs, never set: their default, the default of their input in the signature (spec 10, Without a user interface), with `at_ms` and `by` null, and no `text` since they have no `format:`. The indicators `y` and `on` have the names of outputs: each shows its output when its node ends, at 0 ms, `by` `program` (spec 10, At the call terminals; commands.md 6.4). `text` of `y` is 500.0 written by `string.format` with `.1`, one decimal, `500.0` (spec 5.4); `on`, a `led`, has no `format:`, so no `text`. Order: the order of the panel section (commands.md 5, Order: lists keep the order of the program), which here is also the order of the changes (commands.md 6.4), the never-set controls first and `y` before `on`, since `on` takes `y`. `run` and `seq` are not asserted.",
+  "status": "ok",
+  "outputs": [
+    {
+      "name": "y",
+      "type": "f64",
+      "value": 500.0
+    },
+    {
+      "name": "on",
+      "type": "bool",
+      "value": true
+    },
+    {
+      "name": "done",
+      "type": "error",
+      "value": null
+    }
+  ],
+  "clock": {
+    "simulated_ms": 100.0
+  },
+  "resources": {
+    "opened": 0,
+    "open": [],
+    "leaked": []
+  },
+  "run_panel": {
+    "ended": true,
+    "more": false,
+    "elements": [
+      {
+        "element": "x",
+        "frame": 0,
+        "value": 100.0,
+        "at_ms": null,
+        "by": null
+      },
+      {
+        "element": "gain",
+        "frame": 0,
+        "value": 5.0,
+        "at_ms": null,
+        "by": null
+      },
+      {
+        "element": "y",
+        "frame": 0,
+        "value": 500.0,
+        "text": "500.0",
+        "at_ms": 0.0,
+        "by": "program"
+      },
+      {
+        "element": "on",
+        "frame": 0,
+        "value": true,
+        "at_ms": 0.0,
+        "by": "program"
+      }
+    ]
+  }
+}

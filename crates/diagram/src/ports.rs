@@ -61,7 +61,11 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
             // A structure: its selector by the node alone, a carry or an `in` by its name (commands.md 9.2); an outer value
             // read inside is no place to wire.
             let to = if let Kind::Structure(found) = &node.kind {
-                found.input_name(&name, input, &terminal.name, function_outputs.contains(&name.as_str())).unwrap_or_default()
+                // The source of an arm is written in the arm: no wire is drawn to it (commands.md 9.2).
+                (!found.is_source(input))
+                    .then(|| found.input_name(&name, input, &terminal.name, function_outputs.contains(&name.as_str())))
+                    .flatten()
+                    .unwrap_or_default()
             } else if name.is_empty() {
                 String::new()
             } else if terminal.name.is_empty() {
@@ -278,6 +282,15 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
                     (Edge::In | Edge::Range, false) if is_plain(caption) => format!("in {caption}"),
                     (Edge::Collect, true) if is_plain(caption) && !caption.contains(' ') => format!("collect {caption}"),
                     (Edge::Last, true) if is_plain(caption) && !caption.contains(' ') => format!("last {caption}"),
+                    // The `until` of a `for`, which it can lose (commands.md 9.10); a `loop` keeps its own.
+                    (Edge::Until, true)
+                        if of
+                            .owner
+                            .and_then(|owner| graph.nodes.get(owner))
+                            .is_some_and(|owner| matches!(&owner.kind, Kind::Structure(structure) if structure.kind == StructureKind::For)) =>
+                    {
+                        "until".to_owned()
+                    }
                     _ => String::new(),
                 };
                 let wire = at_edge.get(&if right { graph::End::Right(index) } else { graph::End::Left(index) }).copied();
@@ -464,6 +477,8 @@ fn family_text(key: &str) -> String {
         "Text" => "string",
         "Error" => "error",
         "Session" => "a session",
+        "Queue" => "a queue",
+        "Notifier" => "a notifier",
         "Function" => "a function",
         _ => "a value of another family",
     }
@@ -947,8 +962,9 @@ pub(crate) fn owners(graph: &Graph<'_>, placed_of: &[Option<usize>]) -> Vec<Owne
             let each = structure.is_some_and(|structure| structure.kind == StructureKind::For);
             let parallel = structure.is_some_and(|structure| structure.parallel);
             let continue_on_error = structure.is_some_and(|structure| structure.kind == StructureKind::Loop && structure.badge.is_some());
+            let events = structure.is_some_and(|structure| structure.kind == StructureKind::Events);
             let arm = if body.arm.is_some() { body.traced.clone() } else { String::new() };
-            Owner { owner, looping, each, parallel, continue_on_error, arm }
+            Owner { owner, looping, each, parallel, continue_on_error, events, arm }
         })
         .collect()
 }
@@ -960,5 +976,6 @@ pub(crate) struct Owner {
     pub each: bool,
     pub parallel: bool,
     pub continue_on_error: bool,
+    pub events: bool,
     pub arm: String,
 }

@@ -1,0 +1,18 @@
+labcraft 1
+
+use core
+use time
+
+/// Gives `y` and `on` at once, then waits 100 ms before it gives `done`.
+fn panelled(x: f64 = 100, gain: f64 = 5) -> (y: f64, on: bool, done: error) {
+    y = core.mul(x, gain)
+    on = core.gt(y, gain)
+    done = time.wait(100 ms, after: on)
+}
+
+panel {
+    control x: numeric
+    control gain: numeric
+    indicator y: numeric(format: ".1")
+    indicator on: led
+}

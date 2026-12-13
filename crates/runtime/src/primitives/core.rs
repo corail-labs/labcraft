@@ -315,6 +315,8 @@ pub fn equal(env: Env<'_>, a: &Value, b: &Value) -> Result<bool, Fault> {
             (Value::Error(Some(a)), Value::Error(Some(b))) => same_error(a, b),
             (Value::Error(_), Value::Error(_)) => false,
             (Value::Handle(a), Value::Handle(b)) => a == b,
+            // A queue or a notifier is what it designates, as an opaque value is (spec 8.3).
+            (Value::Channel(a), Value::Channel(b)) => a == b,
             (Value::Function(_), Value::Function(_)) => {
                 let (x, y) = (function_of(env, a), function_of(env, b));
                 x.is_some() && x == y

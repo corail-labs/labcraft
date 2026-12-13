@@ -33,6 +33,14 @@ pub const ASCENT: u32 = 1901;
 pub const DESCENT: u32 = 483;
 pub const CAP_HEIGHT: u32 = 1493;
 
+/// The glyph of the terminal of a function reference (`docs/visual-notation.md`, section 4.1), and the box of its ink
+/// in units of the font: from `FUNCTION_INK_BELOW` under the baseline to `FUNCTION_INK_ABOVE` over it, from the start
+/// of its cell to `FUNCTION_INK_WIDE` across.
+pub const FUNCTION_GLYPH: char = 'ƒ';
+pub const FUNCTION_INK_ABOVE: u32 = 1556;
+pub const FUNCTION_INK_BELOW: u32 = 426;
+pub const FUNCTION_INK_WIDE: u32 = 1200;
+
 /// What ends a cut text, in one cell.
 pub const ELLIPSIS: char = '\u{2026}';
 

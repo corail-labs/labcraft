@@ -10,7 +10,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use labcraft_graph::{Arg, Body, Branching, ClauseKind, Function, Id, Operand, Rhs, Statement, StatementKind, Target};
+use labcraft_graph::{Arg, Body, ClauseKind, Function, Id, Operand, Pattern, Rhs, Statement, StatementKind, Target};
 
 use crate::resolved::{Meaning, Resolved};
 
@@ -169,7 +169,7 @@ impl<'f> Count<'f, '_> {
                         });
                         self.define_clauses(&structure.clauses, first);
                     }
-                    Rhs::Match(branching) | Rhs::Handle(branching) => self.arms(statement, branching, index),
+                    Rhs::Match(_) | Rhs::Handle(_) | Rhs::Events(_) => self.arms(statement, value.arms(), index),
                     Rhs::Call(_) | Rhs::Struct(_) => {}
                 }
                 let last = u32::try_from(self.regions.len()).unwrap_or(u32::MAX);
@@ -192,9 +192,9 @@ impl<'f> Count<'f, '_> {
         }
     }
 
-    fn arms(&mut self, statement: &'f Statement, branching: &'f Branching, parent: u32) {
-        let arms = u64::try_from(branching.arms.len()).unwrap_or(u64::MAX);
-        for arm in &branching.arms {
+    fn arms(&mut self, statement: &'f Statement, all: &'f [labcraft_graph::Arm], parent: u32) {
+        let arms = u64::try_from(all.len()).unwrap_or(u64::MAX);
+        for arm in all {
             let index = u32::try_from(self.regions.len()).unwrap_or(u32::MAX);
             for pattern in arm.patterns() {
                 for binding in pattern.bindings() {
@@ -361,6 +361,20 @@ impl<'f> Count<'f, '_> {
                     }
                 }
                 Rhs::Match(branching) | Rhs::Handle(branching) => self.read(region, &branching.selector),
+                // Its notifiers and the duration of its `timeout`, as a selector (spec 6.5).
+                Rhs::Events(events) => {
+                    for arm in &events.arms {
+                        match &arm.pattern {
+                            Pattern::Source { source, .. } => {
+                                if let Meaning::Value(value) = self.resolved.of(source.id) {
+                                    self.read_in(region, value);
+                                }
+                            }
+                            Pattern::Timeout { duration, .. } => self.read(region, duration),
+                            _ => {}
+                        }
+                    }
+                }
                 Rhs::Loop(structure) => self.read_initial(region, &structure.clauses),
                 Rhs::For(structure) => self.read_initial(region, &structure.clauses),
             },

@@ -31,6 +31,8 @@ pub const OPEN_TRACE: &str = "ide.open_trace";
 pub const ABOUT: &str = "ide.about";
 /// `Connect an AI agent` (ide.md 8): the entry of the MCP server in the MCP clients found, as `labcraft-cli mcp setup`.
 pub const CONNECT_AGENT: &str = "ide.connect_agent";
+/// `Help > Check for Updates` (ide.md 2): asks GitHub for a newer release at once, and always answers; the desktop only.
+pub const CHECK_UPDATES: &str = "ide.check_updates";
 /// The inspector and the palette of functions beside the canvas of a detached window (ide.md 9).
 pub const DETACHED_INSPECTOR: &str = "ide.detached_inspector";
 pub const DETACHED_PALETTE: &str = "ide.detached_palette";
@@ -47,6 +49,9 @@ pub const RUN: &str = "ide.run";
 pub const STOP: &str = "ide.stop";
 /// Whether a run records its values (its trace, `trace: file`), off by default (decision of the owner, 2026-11-16).
 pub const RECORD: &str = "ide.record_values";
+/// The clock of a run of the window, real time or simulated, real time by default (#578; decision of the owner,
+/// 2026-12-06): `run.real_time`.
+pub const REAL_TIME: &str = "ide.real_time";
 /// Every function in a window of its own, planned (#472).
 pub const PLANNED_DETACHED_MODE: &str = "ide.planned.detached_mode";
 /// The selection on the canvas that has the focus (notation 2.6): every node of its frame, what feeds it, what it feeds.
@@ -98,11 +103,13 @@ pub const DUPLICATE: &str = "ide.duplicate";
 /// the user until the card `Settings` of step 6, as those of steps 2 and 3.
 pub const AUTOPATCH: &str = "ide.autopatch";
 /// "Surround with ▸" (notation 2.6): the nodes selected in a new structure, after the list of values for a `match`, a
-/// `handle` or a `for` (`structure.surround`; decision of the owner, 2026-11-18).
+/// `handle` or a `for` (`structure.surround`; decision of the owner, 2026-11-18), or the field of the source of the first
+/// arm of an `events` (0.7.0).
 pub const SURROUND_MATCH: &str = "ide.surround_match";
 pub const SURROUND_HANDLE: &str = "ide.surround_handle";
 pub const SURROUND_FOR: &str = "ide.surround_for";
 pub const SURROUND_LOOP: &str = "ide.surround_loop";
+pub const SURROUND_EVENTS: &str = "ide.surround_events";
 /// "Make a function…" (notation 2.6): the nodes selected moved into a new function, after the field of its name
 /// (`function.extract`, commands.md 9.8; decisions of the owner, 2026-11-24).
 pub const EXTRACT_FUNCTION: &str = "ide.extract_function";
@@ -114,6 +121,7 @@ pub fn surround_kind(id: &str) -> Option<&'static str> {
         SURROUND_HANDLE => Some("handle"),
         SURROUND_FOR => Some("for"),
         SURROUND_LOOP => Some("loop"),
+        SURROUND_EVENTS => Some("events"),
         _ => None,
     }
 }
@@ -146,6 +154,7 @@ pub fn setting_of(id: &str) -> Option<&'static str> {
         REDUCED_MOTION => keyed::REDUCED_MOTION,
         VALUES => keyed::VALUES_SHOWN,
         RECORD => keyed::RECORD_VALUES,
+        REAL_TIME => keyed::REAL_TIME,
         DRAG_PANS => keyed::DRAG_PANS,
         FIX_EVERY_NODE => keyed::FIX_EVERY_NODE,
         MARK_FIXED => keyed::MARK_FIXED,
@@ -179,6 +188,7 @@ pub const WINDOW_ACTIONS: &[(&str, &str)] = &[
     (RUN, "Run the function shown"),
     (STOP, "Abort the run"),
     (RECORD, "Record the values of a run"),
+    (REAL_TIME, "Real time: run on the real clock, else on the simulated clock"),
     (REAL_HARDWARE, "Run on real hardware"),
     (DETACHED_INSPECTOR, "Inspector in detached windows"),
     (DETACHED_PALETTE, "Palette of functions in detached windows"),
@@ -209,6 +219,7 @@ pub const WINDOW_ACTIONS: &[(&str, &str)] = &[
     (SURROUND_HANDLE, "Surround with handle"),
     (SURROUND_FOR, "Surround with for"),
     (SURROUND_LOOP, "Surround with loop"),
+    (SURROUND_EVENTS, "Surround with events"),
     (EXTRACT_FUNCTION, "Make a function from the selection"),
     (ADD_ARM, "Add an arm to the structure selected"),
     (ADD_CARRY, "Add a carry to the loop selected"),
@@ -219,6 +230,7 @@ pub const WINDOW_ACTIONS: &[(&str, &str)] = &[
     (INTO_WIRE, "Insert into a wire on a drop"),
     (ABOUT, "About LabCraft"),
     (CONNECT_AGENT, "Connect an AI agent…"),
+    (CHECK_UPDATES, "Check for Updates"),
 ];
 
 fn binding(text: &str) -> Option<Binding> {
@@ -289,7 +301,8 @@ pub fn keymap(platform: Platform) -> Keymap {
     let catalog = catalog.into_iter().chain(canvas.into_iter().flatten()).collect();
     // A key of the canvas never acts when the canvas does not have the focus, nor one of the view Text out of it.
     // While a field types, only its plain keys wait (Shift+Alt+F formats the view `Text`), as craft-keymap did before
-    // its default became `CommandKeysOnly`: a key that typed a character (AltGr) stays the field's (`crate::dispatch`).
+    // its default became `CommandKeysOnly`: a key that typed a character (AltGr) stays the field's, except off macOS with
+    // the left Alt held, which runs its command (`crate::dispatch`).
     Keymap::new(catalog, Scopes::new().with_panel(DIAGRAM_SCOPE).with_panel(TEXT_SCOPE).with_panel_fallthrough(false), platform)
         .with_typing_rule(craft_keymap::TypingRule::PlainKeysWait)
 }
@@ -310,6 +323,17 @@ static CANVAS_CLAIMS: std::sync::LazyLock<Vec<craft_keymap::Chord>> = std::sync:
         .collect();
     moves.filter_map(|text| craft_keymap::Chord::parse(&text).ok()).chain(diagram).collect()
 });
+
+/// The commands of the keys of the scope `Diagram`, which act on the canvas that has the keyboard only.
+static CANVAS_COMMANDS: std::sync::LazyLock<Vec<String>> = std::sync::LazyLock::new(|| {
+    keymap(Platform::Windows).catalog().iter().filter(|def| def.scope.as_str() == DIAGRAM_SCOPE).map(|def| def.command.id.clone()).collect()
+});
+
+/// Whether `id` is the command of a key of the canvas (notation 2.6), which the view `Panel` that has the keyboard takes
+/// in its place (ide.md 3).
+pub fn on_canvas_only(id: &str) -> bool {
+    CANVAS_COMMANDS.iter().any(|command| command == id)
+}
 
 /// The keys of a canvas, as the window declares it to the Craft runtime (`host_canvas`): Tab and Shift+Tab move through
 /// its nodes, its claims stay in egui's input for it, and Escape and Enter are its own while it has the focus.
@@ -406,8 +430,9 @@ pub fn set_view(view: &str, split: Option<&str>) -> CommandRef {
 
 /// The menus `File`, `Edit`, `View`, `Run`, `Help`, before the layout of the platform: `Connect an AI agent` in `Help`
 /// only with `ai`, where the window shows something of AI (ide.md 8); `Download` in `File` only with `in_memory`, where
-/// the project is held in memory, as on the web (ide.md 12).
-pub fn menus(ai: bool, in_memory: bool, hardware: bool) -> MenuBar {
+/// the project is held in memory, as on the web (ide.md 12); `Check for Updates` in `Help` only with `updates`, the
+/// desktop (ide.md 2).
+pub fn menus(ai: bool, in_memory: bool, hardware: bool, updates: bool) -> MenuBar {
     let item = |id: &str, label: &str| Node::Item(Item::new(CommandRef::new(id), label));
     let file = Menu::new(
         "File",
@@ -447,6 +472,7 @@ pub fn menus(ai: bool, in_memory: bool, hardware: bool) -> MenuBar {
             item(SURROUND_HANDLE, "Surround with handle…"),
             item(SURROUND_FOR, "Surround with for…"),
             item(SURROUND_LOOP, "Surround with loop"),
+            item(SURROUND_EVENTS, "Surround with events…"),
             item(EXTRACT_FUNCTION, "Make a function…"),
             item(ADD_ARM, "Add arm…"),
             item(ADD_CARRY, "Add carry…"),
@@ -469,6 +495,7 @@ pub fn menus(ai: bool, in_memory: bool, hardware: bool) -> MenuBar {
     view.push(Node::Item(Item::new(set_view("text", Some("diagram")), "Text beside the diagram")));
     view.push(Node::Item(Item::new(set_view("block", None), "Block")));
     view.push(Node::Item(Item::new(set_view("panel", Some("diagram")), "Panel beside the diagram")));
+    view.push(Node::Item(Item::new(CommandRef::new("view.operator_window"), "Operator window")));
     view.push(Node::Separator);
     view.push(item(FIT, "Fit"));
     view.push(item(ZOOM_ACTUAL, "Actual size"));
@@ -497,6 +524,7 @@ pub fn menus(ai: bool, in_memory: bool, hardware: bool) -> MenuBar {
             item(STOP, "Abort"),
             item(PLANNED_PAUSE, "Pause  ·  Planned, M5"),
             Node::Item(Item::new(CommandRef::new(RECORD), "Record values").check(false)),
+            Node::Item(Item::new(CommandRef::new(REAL_TIME), "Real time").check(true)),
             Node::Separator,
             Node::Item(Item::new(CommandRef::with_params("view.open_trace", json!({})), "Values of the last run")),
             item(OPEN_TRACE, "Open a trace…"),
@@ -514,6 +542,9 @@ pub fn menus(ai: bool, in_memory: bool, hardware: bool) -> MenuBar {
     if ai {
         help.extend([item(CONNECT_AGENT, "Connect an AI agent…"), Node::Separator]);
     }
+    if updates {
+        help.push(item(CHECK_UPDATES, "Check for Updates"));
+    }
     help.push(item(ABOUT, "About LabCraft"));
     let help = Menu::new("Help", help).role(MenuRole::Help);
     MenuBar::new(vec![file, edit, view, run, help])
@@ -525,7 +556,7 @@ mod tests {
 
     #[test]
     fn the_rows_of_the_menu_of_a_tab_are_commands_of_the_window() {
-        let (catalog, _) = runtime_catalog(&keymap(Platform::Windows), &menus(false, false, true), &[], 1);
+        let (catalog, _) = runtime_catalog(&keymap(Platform::Windows), &menus(false, false, true, true), &[], 1);
         let catalog = catalog.expect("the catalog of the window");
         for (id, label) in [
             ("view.detach", "Detach"),
@@ -546,7 +577,7 @@ mod tests {
         // the menu and its entry in the keys say Abort, and only the id `ide.stop` and the key keep their names.
         let label = WINDOW_ACTIONS.iter().find(|(id, _)| *id == STOP).map(|(_, label)| *label);
         assert_eq!(label, Some("Abort the run"), "the palette and the hover of the button");
-        let (catalog, _) = runtime_catalog(&keymap(Platform::Windows), &menus(false, false, true), &[], 1);
+        let (catalog, _) = runtime_catalog(&keymap(Platform::Windows), &menus(false, false, true, true), &[], 1);
         let catalog = catalog.expect("the catalog of the window");
         let def = catalog.defs().iter().find(|def| def.command.id == STOP).expect("the command of the run");
         assert_eq!(def.label, "Abort", "the menu and the list of keys");
@@ -592,7 +623,7 @@ mod tests {
     #[test]
     fn download_is_in_the_file_menu_of_a_project_in_memory_only() {
         let file = |in_memory: bool| -> Vec<String> {
-            let bar = menus(false, in_memory, true);
+            let bar = menus(false, in_memory, true, true);
             let children = bar.menus.first().map(|menu| menu.children.clone()).unwrap_or_default();
             children
                 .into_iter()

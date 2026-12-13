@@ -1,0 +1,12 @@
+labcraft 1
+
+use core
+
+/// Counts from 0 up to `limit`.
+fn count_to(limit: i32 = 10) -> (count: i32) {
+    count = loop carry c = 0 {
+        done = core.ge(c, limit)
+        next c = core.add(c, 1)
+        until done
+    }
+}

@@ -16,13 +16,23 @@ fn main() {
     }
     writeln!(out, "pub static PROGRAMS: &[Embedded] = &[{}];", embedded(&root, &programs)).unwrap();
 
-    // The manifests of these folders, which say what their libraries mark `always` and declare as resources.
+    // The manifests of these folders, which say what their libraries mark `always` or `atomic` and declare as resources; those
+    // of the type errors too, for a case of `atomic` (scenario 7 of 0.7.0).
     let mut manifests = Vec::new();
-    for folder in ["examples", "libs", "docs/rfc"] {
+    for folder in ["examples", "libs", "docs/rfc", "tests/acceptance/type-errors"] {
         walk_with(&root.join(folder), &mut manifests, "toml");
     }
     manifests.retain(|path| path.file_name().is_some_and(|name| name == "labcraft.toml"));
     writeln!(out, "pub static MANIFESTS: &[Embedded] = &[{}];", embedded(&root, &manifests)).unwrap();
+
+    // The simulation files of `examples/`, which a case of the corpus of runs may name (`examples/soak_bench/`, scenarios 1
+    // and 3 of 0.7.0): every `.toml` but the manifests and what a session writes in `.labcraft/`.
+    let mut simulations = Vec::new();
+    walk_with(&root.join("examples"), &mut simulations, "toml");
+    simulations.retain(|path| {
+        path.file_name().is_some_and(|name| name != "labcraft.toml") && !path.components().any(|part| part.as_os_str() == ".labcraft")
+    });
+    writeln!(out, "pub static SIMULATIONS: &[Embedded] = &[{}];", embedded(&root, &simulations)).unwrap();
 
     // The text form of the IR of each function of `PROGRAMS` (`docs/ir.md`, section 8).
     let snapshots = root.join("tests/harness/snapshots");
@@ -65,8 +75,8 @@ fn main() {
         writeln!(out, "];").unwrap();
     }
 
-    // The corpus of runs (`tests/acceptance/runs/`): each case its `run.json` and `expected.json`, its own programs and
-    // simulation files if it has some, and the simulation files shipped with `visa`, which most cases name.
+    // The corpus of runs (`tests/acceptance/runs/`): each case its `run.json` and `expected.json`, its own programs,
+    // simulation files and traces if it has some, and the simulation files shipped with `visa`, which most cases name.
     let sims = root.join("libs/visa/sim");
     let mut shipped = Vec::new();
     walk_with(&sims, &mut shipped, "toml");
@@ -81,6 +91,8 @@ fn main() {
         let mut files = Vec::new();
         walk(&case, &mut files);
         walk_with(&case, &mut files, "toml");
+        // The trace that a case replays (`replay` of `run.start`, cli.md 6.4).
+        walk_with(&case, &mut files, "jsonl");
         let name = case.file_name().unwrap().to_str().unwrap();
         let (run, expected) = (case.join("run.json"), case.join("expected.json"));
         writeln!(

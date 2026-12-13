@@ -20,6 +20,9 @@ use crate::value::{Handle, Value};
 
 const MS: i64 = 1_000_000;
 
+mod channels;
+mod events;
+
 /// A library shipped for these tests: `bench.open` gives a handle, `bench.slow` holds the key of its handle for one second,
 /// `bench.block` holds it while work that blocks waits for the gate of the test, `bench.close` closes it and is `always`.
 /// `bench.connect` opens a real name as a transport of M4 does (io.md 3, 4), reaching no hardware: it notes the name.
@@ -559,8 +562,10 @@ fn the_memory_of_a_run_is_bounded() {
     // 100,000 items of 24 bytes each (16 for a value, 8 for an `f64`): 2.4 MB, past 1 MiB.
     let ran = run_with(source, vec![Value::I32(100_000)], settings.clone(), &Arc::default());
     assert_eq!(ran.fault(), FaultCode::Memory);
+    assert_eq!(ran.end.held, 0);
     let ran = run_with(source, vec![Value::I32(1000)], settings, &Arc::default());
     assert_eq!(ran.end.status, Status::Ok);
+    assert_eq!(ran.end.held, 0);
 }
 
 #[test]
@@ -573,8 +578,10 @@ fn the_bytes_made_count_copies_and_not_changes_in_place() {
     let settings = Settings { max_made: Some(100_000), max_iterations: Some(50), ..Settings::default() };
     let ran = run_with(in_place, vec![], settings.clone(), &Arc::default());
     assert_eq!(ran.fault(), FaultCode::Iterations);
+    assert_eq!(ran.end.held, 0);
     let ran = run_with(copies, vec![], settings.clone(), &Arc::default());
     assert_eq!(ran.fault(), FaultCode::Made);
+    assert_eq!(ran.end.held, 0);
     let message = format!("{:?}", ran.end);
     assert!(message.contains("made 120080 bytes of values, past its limit of 100000"), "{message}");
     // No limit, as in real time by default: the loop reaches its limit of iterations.
@@ -613,6 +620,34 @@ fn a_last_gives_the_value_of_the_last_iteration_or_the_default_of_its_type() {
     let none = "labcraft 1\n\nfn f(n: i32) -> (k: i32) {\n    k = for i in 0..n {\n        last i\n    }\n}\n";
     assert_eq!(ran(none, vec![Value::I32(0)]).outputs(), ["0"]);
     assert_eq!(ran(none, vec![Value::I32(4)]).outputs(), ["3"]);
+}
+
+#[test]
+fn a_for_with_until_ends_after_the_iteration_where_it_is_true() {
+    // The example of spec 6.2, in `f64`: the sums are 1.0, 1.5 then 2.25, past 2.0 at the third reading, which ends the `for`
+    // and which the carry, the `collect` and the `last` keep.
+    let source = "labcraft 1\n\nuse core\n\nfn f(xs: [f64]) -> (total: f64, kept: [f64], at: f64) {\n    total, kept, at = for x in xs, carry acc = 0.0 {\n        sum = core.add(acc, x)\n        full = core.gt(sum, 2.0)\n        next acc = sum\n        collect x\n        last x\n        until full\n    }\n}\n";
+    let four = ran(source, vec![Value::array(vec![Value::F64(1.0), Value::F64(0.5), Value::F64(0.75), Value::F64(3.0)])]);
+    assert_eq!(four.outputs(), ["2.25", "[1.0, 0.5, 0.75]", "0.75"]);
+    // No sum past 2.0: the whole array, as a `for` without `until`; none at all: no iteration, the default values.
+    assert_eq!(ran(source, vec![Value::array(vec![Value::F64(0.5), Value::F64(0.5)])]).outputs(), ["1.0", "[0.5, 0.5]", "0.5"]);
+    assert_eq!(ran(source, vec![Value::array(Vec::new())]).outputs(), ["0.0", "[]", "0.0"]);
+    // True at the first iteration: one iteration runs.
+    assert_eq!(ran(source, vec![Value::array(vec![Value::F64(5.0), Value::F64(1.0)])]).outputs(), ["5.0", "[5.0]", "5.0"]);
+}
+
+#[test]
+fn an_error_carry_does_not_stop_a_for() {
+    // Spec 6.3 (Q-7): only a `loop` stops on an error in a carry; this `for` runs its three iterations.
+    let source = "labcraft 1\n\nuse errors\n\nfn f(xs: [f64]) -> (seen: [f64], failed: error) {\n    failed, seen = for x in xs, carry e = none {\n        e1 = errors.make(code: 7, message: \"no\", category: io.timeout)\n        next e = e1\n        collect x\n    }\n}\n";
+    let ran = ran(source, vec![Value::array(vec![Value::F64(1.0), Value::F64(2.0), Value::F64(3.0)])]);
+    assert_eq!(ran.outputs()[0], "[1.0, 2.0, 3.0]");
+    // With an `until` (0.7.0): the error held from the first iteration stops nothing either, and the `until`, true at the
+    // third of four, ends it after that one.
+    let source = "labcraft 1\n\nuse core\nuse errors\n\nfn f(xs: [f64]) -> (seen: [f64], failed: error) {\n    failed, seen = for x in xs, carry e = none {\n        done = core.ge(x, 3.0)\n        e1 = errors.make(code: 7, message: \"no\", category: io.timeout)\n        next e = e1\n        collect x\n        until done\n    }\n}\n";
+    let four = vec![Value::F64(1.0), Value::F64(2.0), Value::F64(3.0), Value::F64(4.0)];
+    let ran = run_with(source, vec![Value::array(four)], Settings::default(), &Arc::default());
+    assert_eq!(ran.outputs()[0], "[1.0, 2.0, 3.0]");
 }
 
 #[test]
@@ -823,6 +858,7 @@ fn a_fault_releases_what_the_run_opened() {
     // `core.to_i32` of 1e20 is beyond the `i32`: `LC8008` (Q-25); `close` does not run, the runtime releases `h`.
     assert_eq!(ran.fault(), FaultCode::OutOfRange);
     assert_eq!(seen.lock().unwrap().released, [1]);
+    assert_eq!(ran.end.held, 0);
 }
 
 #[test]
@@ -1636,12 +1672,16 @@ impl Observer for Sets {
 }
 
 fn run_sets(files: &[(&str, &str)], settings: Settings) -> (RunEnd, Vec<SetSeen>, Interner) {
+    run_sets_with(files, vec![], settings)
+}
+
+fn run_sets_with(files: &[(&str, &str)], inputs: Vec<Value>, settings: Settings) -> (RunEnd, Vec<SetSeen>, Interner) {
     let mut names = Interner::new();
     let checked = checked(files, &mut names);
     let start = checked.files.iter().position(|file| file.shown == files[0].0).unwrap();
     let program = lower_for_run(&checked, start, &mut names).unwrap();
     let mut sets = Sets::default();
-    let run = Run { program: &program, names: &names, files: &checked.files, natives: &[], inputs: vec![], settings, context: Context::default() };
+    let run = Run { program: &program, names: &names, files: &checked.files, natives: &[], inputs, settings, context: Context::default() };
     let end = run_observed(run, &mut sets);
     (end, sets.0, names)
 }
@@ -1761,6 +1801,7 @@ fn the_history_of_a_chart_counts_in_the_memory_of_the_run() {
     let settings = Settings { store: Some(store.clone()), max_memory: 1 << 20, ..Settings::default() };
     let watched = run_with(source, vec![Value::I32(200)], settings, &Arc::default());
     assert_eq!(watched.fault(), FaultCode::Memory);
+    assert_eq!(watched.end.held, 0);
 }
 
 #[test]
@@ -1787,6 +1828,60 @@ fn an_element_passed_down_is_set_in_the_store_of_the_top_level_call() {
     let read = store.read(0, usize::MAX);
     assert_eq!(read.elements.len(), 1, "the panel of the top-level call only");
     assert_eq!(i32_of(read.elements[0].value.as_ref()), 7);
+}
+
+#[test]
+fn an_indicator_of_an_output_shows_it_when_it_is_produced() {
+    // The program of #557, then a wait of 100 ms after `on`: `y` and `on` are produced at 0 ms, the call ends at 100 ms.
+    let source = "labcraft 1\n\nuse core\nuse time\n\nfn panelled(x: f64 = 100, gain: f64 = 5) -> (y: f64, on: bool, done: error) {\n    y = core.mul(x, gain)\n    on = core.gt(y, gain)\n    done = time.wait(100 ms, after: on)\n}\n\npanel {\n    control x: numeric\n    control gain: numeric\n    indicator y: numeric\n    indicator on: led\n}\n";
+    let store = super::PanelStore::default();
+    let settings = Settings { store: Some(store.clone()), ..Settings::default() };
+    let (end, sets, _) = run_sets_with(&[("panelled.lcf", source)], vec![Value::F64(100.0), Value::F64(5.0)], settings);
+    assert_eq!(end.status, Status::Ok, "{:?}", end.fault);
+    let read = store.read(0, usize::MAX);
+    let of = |element: u32| read.elements.iter().find(|changed| changed.element == ElementId(element)).unwrap();
+    // By hand: 100 × 5 = 500, and 500 > 5; both when their node ends, at 0 ms, set by the program (decision of the owner).
+    let y = of(2);
+    assert!(matches!(y.value, Some(Value::F64(v)) if v == 500.0), "{:?}", y.value);
+    assert_eq!((y.by, y.at), (Some(SetBy::Program), Some(0)));
+    let on = of(3);
+    assert!(matches!(on.value, Some(Value::Bool(true))), "{:?}", on.value);
+    assert_eq!((on.by, on.at), (Some(SetBy::Program), Some(0)));
+    // Neither the trace nor the report hears it: the store alone (decision of the owner, 2026-12-05).
+    assert_eq!(sets, []);
+    assert!(end.panel.is_empty());
+    assert_eq!(end.held, 0);
+}
+
+#[test]
+fn a_read_of_the_indicator_of_an_output_sees_the_output_once_it_is_produced() {
+    // Without a store as well: what a read sees does not depend on whoever watches (decision of the owner, 2026-12-05).
+    let source = "labcraft 1\n\nuse core\nuse ui\n\nfn f(x: f64 = 3) -> (y: f64, seen: f64) {\n    y = core.mul(x, 2.0)\n    seen = ui.get(y, after: y)\n}\n\npanel {\n    indicator y: numeric\n}\n";
+    for store in [None, Some(super::PanelStore::default())] {
+        let ran = run_with(source, vec![Value::F64(3.0)], Settings { store, ..Settings::default() }, &Arc::default());
+        assert_eq!(ran.outputs(), ["6.0", "6.0"], "by hand: 3 × 2, then the read after it");
+    }
+}
+
+#[test]
+fn a_read_of_the_indicator_of_an_output_sees_it_in_a_call_below_the_top_too() {
+    // The same function called by another: its own panel, which no store shows, still holds the output for its read (spec 10).
+    let top = "labcraft 1\n\nfn top() -> (y: f64, seen: f64) {\n    y, seen = f(x: 3.0)\n}\n";
+    let f = "labcraft 1\n\nuse core\nuse ui\n\nfn f(x: f64) -> (y: f64, seen: f64) {\n    y = core.mul(x, 2.0)\n    seen = ui.get(y, after: y)\n}\n\npanel {\n    indicator y: numeric\n}\n";
+    let ran = run_files(&[("top.lcf", top), ("f.lcf", f)], vec![], Settings::default(), &Arc::default());
+    assert_eq!(ran.outputs(), ["6.0", "6.0"], "by hand: 3 × 2, then the read after it");
+}
+
+#[test]
+fn an_output_that_is_an_input_or_a_constant_shows_as_the_call_starts() {
+    let source = "labcraft 1\n\nuse time\n\nfn f(x: f64 = 2) -> (same: f64, seven: i32, done: error) {\n    same = x\n    seven = 7\n    done = time.wait(100 ms)\n}\n\npanel {\n    indicator same: numeric\n    indicator seven: numeric\n}\n";
+    let store = super::PanelStore::default();
+    let (end, _, _) = run_sets_with(&[("f.lcf", source)], vec![Value::F64(2.0)], Settings { store: Some(store.clone()), ..Settings::default() });
+    assert_eq!(end.status, Status::Ok, "{:?}", end.fault);
+    let read = store.read(0, usize::MAX);
+    assert!(matches!(read.elements[0].value, Some(Value::F64(v)) if v == 2.0), "{:?}", read.elements[0].value);
+    assert!(matches!(read.elements[1].value, Some(Value::I32(7))), "{:?}", read.elements[1].value);
+    assert!(read.elements.iter().all(|changed| changed.by == Some(SetBy::Program) && changed.at == Some(0)));
 }
 
 /// The answer of `run.panel` for a run of [`SETS`], read from `since`, within `limit` bytes.

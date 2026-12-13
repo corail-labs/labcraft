@@ -8,12 +8,15 @@ use egui::epaint::{ClippedShape, Shape as Painted};
 use egui::{FontFamily, Pos2, RawInput, Rect, Vec2};
 use labcraft_check::{Content, Found, Libraries, LibrarySource, Origin, SourceFile, check};
 use labcraft_diagram::{DiagramLimits, Drawing, Drawn, ViewState, draw};
-use labcraft_types::{Interner, Limits};
+use labcraft_types::{Interner, Limits, WireName};
 
 use super::*;
 
+mod access;
 mod constants;
+mod events;
 mod gestures;
+mod hints;
 mod reframing;
 mod scrolling;
 
@@ -248,7 +251,7 @@ fn a_new_drawing_glides_then_shows_its_wires() {
 fn the_glide_eases_from_the_old_place() {
     let old = Drawing {
         placed: vec![labcraft_diagram::Placed {
-            reach: (0, 0, 0),
+            reach: (0, 0, 0, 0),
             key: "a".into(),
             x: 1000,
             y: 0,
@@ -270,6 +273,10 @@ fn the_glide_eases_from_the_old_place() {
             literal: String::new(),
             values: String::new(),
             held: Vec::new(),
+            above: 0,
+            below: 0,
+            generics: Vec::new(),
+            types: Vec::new(),
         }],
         ..Drawing::default()
     };
@@ -357,11 +364,11 @@ fn the_zoom_decides_what_shows() {
     assert_eq!(count(&at(1.0, 30.0), |shape| matches!(shape, Painted::Rect(_))), 1 + grounds);
 }
 
-/// An icon that `check` only warns about (`LC5009`) draws within its square, quickly: a text of size 100,000, at the
+/// An icon that `check` only warns about (`LC5009`) draws within its grid, quickly: a text of size 100,000, at the
 /// largest zoom, and a filled path left open, which the SVG fills as if closed.
 #[test]
 #[expect(clippy::disallowed_methods, reason = "a native test, never built for WASM, where the clock traps")]
-fn a_hostile_icon_is_drawn_quickly_and_cut_to_its_square() {
+fn a_hostile_icon_is_drawn_quickly_and_cut_to_its_grid() {
     let f = "labcraft 1\n\nfn f(x: f64) -> (y: f64) {\n    y = x\n}\n\nicon 32 {\n    text \"W\" at (16, 30) size 100000\n    path \"M4 4 L28 4 L16 28\" fill\n    path \"M4 28 L16 20 L28 28 L16 4 Z\" fill\n}\n";
     let main = "labcraft 1\n\nfn main(x: f64) -> (y: f64) {\n    y = f(x)\n}\n";
     let drawn = drawing_of(&[("main.lcf", main), ("f.lcf", f)], &ViewState::default());
@@ -387,6 +394,34 @@ fn a_hostile_icon_is_drawn_quickly_and_cut_to_its_square() {
         // Its square is the whole block of 40, which has no band (notation 3.2).
         assert!(largest > 0.0 && largest <= 64.0 * 40.0 / 32.0 * zoom + 0.01, "{largest}");
     }
+}
+
+/// A grid that is not square is painted as the SVG draws it (#580): a grid of 64 × 32 on a block of 40 without a band is
+/// cut to an area of 40 × 20 (40 / 64 = 0.625 of its size), and a filled rect of the whole grid is centred in it.
+#[test]
+fn a_grid_that_is_not_square_is_painted_as_the_svg_draws_it() {
+    let f = "labcraft 1\n\nfn f(x: f64) -> (y: f64) {\n    y = x\n}\n\nicon 64 32 {\n    rect (0, 0) (64, 32) fill\n}\n";
+    let main = "labcraft 1\n\nfn main(x: f64) -> (y: f64) {\n    y = f(x)\n}\n";
+    let drawn = drawing_of(&[("main.lcf", main), ("f.lcf", f)], &ViewState::default());
+    assert_eq!(drawn.icons.len(), 1);
+    let ctx = context();
+    let mut canvas = Canvas::new();
+    canvas.set_drawing(drawn, false);
+    canvas.set_viewport(1.0, Vec2::ZERO);
+    let (shapes, _) = frame(&ctx, &mut canvas, &Shown::default(), input(0.0));
+    let (clip, mesh) = shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            Painted::Mesh(mesh) if (clipped.clip_rect.width() - 40.0).abs() < 0.01 && (clipped.clip_rect.height() - 20.0).abs() < 0.01 => {
+                Some((clipped.clip_rect, mesh.clone()))
+            }
+            _ => None,
+        })
+        .unwrap();
+    let bounds = mesh.vertices.iter().fold(Rect::NOTHING, |bounds, vertex| bounds.union(Rect::from_min_max(vertex.pos, vertex.pos)));
+    assert!((bounds.center() - clip.center()).length() < 0.01, "{bounds:?} {clip:?}");
+    // The rect of the whole grid, 40 × 20, with half its stroke (1.5 × 0.625) and the feathering of epaint outside.
+    assert!(bounds.width() > 40.0 && bounds.width() < 43.0 && bounds.height() > 20.0 && bounds.height() < 23.0, "{bounds:?}");
 }
 
 /// A polygon that is not convex is filled as the SVG fills it: its triangles cover its area, no more.
@@ -601,7 +636,12 @@ fn centre_of(drawing: &Drawing, name: &str) -> Pos2 {
     Pos2::new((placed.x + placed.width / 2) as f32 / 100.0, (placed.y + placed.height / 2) as f32 / 100.0)
 }
 
-fn selecting(nodes: &[&str], wires: &[String], terminals: &[&str]) -> Intent {
+/// The names of wires, without their arms.
+fn names(wires: &[WireName]) -> Vec<&str> {
+    wires.iter().map(|wire| wire.wire.as_str()).collect()
+}
+
+fn selecting(nodes: &[&str], wires: &[WireName], terminals: &[&str]) -> Intent {
     Intent::Select(Selection {
         nodes: nodes.iter().map(|name| (*name).to_owned()).collect(),
         wires: wires.to_vec(),
@@ -655,7 +695,7 @@ fn a_selector_steps_its_iterations_and_a_click_asks_for_a_selection_that_the_hos
     // it selected: a curve from 1 to 3, by hand.
     let m = drawn.groups.iter().position(|group| group.wire.as_ref().is_some_and(|wire| wire.value == "m")).unwrap();
     let wire = drawn.groups[m].wire.as_ref().unwrap();
-    assert_eq!(wire.named, ["m -> done.a", "m -> n.next.i"], "`m` also reaches `next i`, named `n.next.i` (commands.md 9.2)");
+    assert_eq!(names(&wire.named), ["m -> done.a", "m -> n.next.i"], "`m` also reaches `next i`, named `n.next.i` (commands.md 9.2)");
     let path = &wire.readers[0].1;
     let ((x0, y0), (x1, y1)) = (path[0], path[1]);
     let on_wire = Pos2::new((x0 + x1) as f32 / 200.0, (y0 + y1) as f32 / 200.0);
@@ -1008,7 +1048,7 @@ fn a_node_with_no_name_is_named_by_its_line_and_a_click_on_a_wire_asks_for_each_
     // The wire `a`, read three times: its three wires, as a command names each (commands.md 9.2).
     let group = drawn.groups.iter().position(|group| group.wire.as_ref().is_some_and(|wire| wire.value == "a")).unwrap();
     let wire = drawn.groups[group].wire.as_ref().unwrap();
-    assert_eq!(wire.named, ["a -> @7.a", "a -> y.x", "a -> z.a"], "by hand: `add(a, b)`, `neg(x)`, `mul(a, b)`");
+    assert_eq!(names(&wire.named), ["a -> @7.a", "a -> y.x", "a -> z.a"], "by hand: `add(a, b)`, `neg(x)`, `mul(a, b)`");
     let path = &wire.readers[0].1;
     let on_wire = Pos2::new((path[0].0 + path[1].0) as f32 / 200.0, (path[0].1 + path[1].1) as f32 / 200.0);
     let (_, intents) = click_with(&ctx, &mut canvas, on_wire, 0.6, egui::Modifiers::NONE, &Shown::default());
@@ -1589,7 +1629,7 @@ fn a_drawing_that_comes_while_a_wire_is_drawn_keeps_it() {
     frame_shown(&ctx, &mut canvas, 1.3, vec![key(egui::Key::ArrowRight, egui::Modifiers::NONE)], &a);
     assert_eq!(canvas.port_focus(), Some(("a".to_owned(), false)));
     let (_, _, intents) = frame_shown(&ctx, &mut canvas, 1.4, vec![key(egui::Key::Enter, egui::Modifiers::NONE)], &a);
-    assert!(matches!(intents.as_slice(), [Intent::Select(selection)] if selection.wires.contains(&"a -> b.a".to_owned())), "{intents:?}");
+    assert!(matches!(intents.as_slice(), [Intent::Select(selection)] if selection.wires.contains(&WireName::new("a -> b.a"))), "{intents:?}");
 }
 
 /// The path of the first reader of the wire of `value`, in hundredths, and the origin of its frame.
@@ -2397,6 +2437,11 @@ fn a_terminal_goes_to_the_nearest_side_and_place_of_the_pointer() {
     assert_eq!(to(1.0, 100.0), (blockdrag::Side::Left, 4));
     assert_eq!(to(39.0, 100.0), (blockdrag::Side::Right, 4));
     assert_eq!(to(100.0, 1.0), (blockdrag::Side::Top, 4));
+    // 1 above the bottom edge (y = 39), 25 along: place 3. The bottom side has the places of the top, its first one too
+    // (spec 11.2, #254): 9 along is place 1. Past the last: 4.
+    assert_eq!(to(25.0, 39.0), (blockdrag::Side::Bottom, 3));
+    assert_eq!(to(9.0, 39.0), (blockdrag::Side::Bottom, 1));
+    assert_eq!(to(100.0, 39.0), (blockdrag::Side::Bottom, 4));
     assert!(drag.changed());
 }
 
@@ -2421,9 +2466,28 @@ fn a_side_without_a_free_place_is_never_offered() {
 fn the_free_places_are_all_but_its_own_and_the_first_of_the_top() {
     let (drawing, _, drag, _) = block_drag();
     // A place held by default is free (commands.md 9.4): only the place of `x` itself, left 1, is left out, and top 1, which
-    // is `after:`'s. The top side lists places 2 to 4, then each place of the left and the right in turn.
-    use blockdrag::Side::{Left, Right, Top};
-    assert_eq!(drag.free(&drawing), [(Top, 2), (Top, 3), (Top, 4), (Right, 1), (Left, 2), (Right, 2), (Left, 3), (Right, 3), (Left, 4), (Right, 4)]);
+    // is `after:`'s. The top side lists places 2 to 4, then each place of the left and the right in turn, then the bottom
+    // side its places 1 to 4 (spec 11.2, #254).
+    use blockdrag::Side::{Bottom, Left, Right, Top};
+    assert_eq!(
+        drag.free(&drawing),
+        [
+            (Top, 2),
+            (Top, 3),
+            (Top, 4),
+            (Right, 1),
+            (Left, 2),
+            (Right, 2),
+            (Left, 3),
+            (Right, 3),
+            (Left, 4),
+            (Right, 4),
+            (Bottom, 1),
+            (Bottom, 2),
+            (Bottom, 3),
+            (Bottom, 4)
+        ]
+    );
 }
 
 // The block of the view `Block` (ide.md 3): a drag on a terminal moves it to a place, a drag of an edge changes the size,
@@ -2676,15 +2740,15 @@ fn the_ghost_of_a_drop_from_the_palette_is_at_the_pointer_in_every_frame() {
             None => 0,
             Some(_) => drawn.bodies.iter().position(|body| body.owner.is_some() && body.arm == arm).unwrap(),
         };
-        // A point on the grid of that body, 16 units right and down of its origin: the ghost's corner is there, at the
-        // pointer (notation 2.5, "The ghost of an insertion").
+        // A point on the grid of that body, 16 units right and down of its origin: the ghost is centred under it, on the
+        // grid (notation 2.5, "The ghost of an insertion").
         let origin = drawn.bodies[body].origin;
         let unit = Vec2::new(origin.0 as f32, origin.1 as f32) / 100.0 + Vec2::new(16.0, 16.0);
         let (zoom, view) = canvas.viewport();
         let pointer = canvas.rect.min + (unit - view) * zoom;
         let found = canvas.frame_at(&shown, pointer).unwrap().0;
         assert_eq!((found.inside.as_deref(), found.arm.as_deref()), (inside, arm_found), "body {body}");
-        egui::DragAndDrop::set_payload(&ctx, Dragged { catalog: catalog.clone(), entry: 0 });
+        egui::DragAndDrop::set_payload(&ctx, Dragged::new(catalog.clone(), 0));
         let (painted, _, _) = frame_shown(&ctx, &mut canvas, 0.2, vec![egui::Event::PointerMoved(pointer)], &shown);
         let centre = painted
             .iter()
@@ -2693,10 +2757,236 @@ fn the_ghost_of_a_drop_from_the_palette_is_at_the_pointer_in_every_frame() {
                 _ => None,
             })
             .unwrap();
-        let expected = pointer + Vec2::new(GHOST.0, GHOST.1) * zoom / 2.0;
+        // Centred under the pointer, then its corner on the grid of 8 of that body: the pointer is 16 units right and
+        // down of the origin, so the corner goes to the nearest point of the grid to (16 - 48, 16 - 20) = (-32, -4),
+        // (-32, -8) (a half rounds away from zero), and the centre to (16, 12).
+        let expected = canvas.rect.min + (Vec2::new(origin.0 as f32, origin.1 as f32) / 100.0 + Vec2::new(16.0, 12.0) - view) * zoom;
         assert!((centre - expected).length() < 1.0, "body {body}: ghost centred at {centre:?}, expected {expected:?}");
         egui::DragAndDrop::clear_payload(&ctx);
     }
+}
+
+/// Every shape painted, those of a `Shape::Vec` (a dashed line) one by one.
+fn leaves(painted: &[ClippedShape]) -> Vec<Painted> {
+    fn walk(shape: &Painted, out: &mut Vec<Painted>) {
+        match shape {
+            Painted::Vec(shapes) => shapes.iter().for_each(|shape| walk(shape, out)),
+            other => out.push(other.clone()),
+        }
+    }
+    let mut out = Vec::new();
+    painted.iter().for_each(|clipped| walk(&clipped.shape, &mut out));
+    out
+}
+
+/// `main.lcf` drawn among `files`, and one call of `call` alone as `functions.block` gives it for the ghost of a drag from
+/// the palette (`labcraft_diagram::call_block`), in `view`.
+fn drawing_and_block(files: &[(&str, &str)], call: &str, view: &ViewState) -> (Arc<Drawing>, labcraft_diagram::CallBlock) {
+    let mut names = Interner::new();
+    let mut root = LibrarySource::new(String::new(), String::new(), Origin::Project);
+    for (shown, text) in files {
+        root.files.push(SourceFile { shown: (*shown).to_owned(), content: Content::Bytes(Cow::Owned(text.as_bytes().to_vec())) });
+    }
+    let checked = check(root, &Nothing, &mut names, &Limits::default());
+    let main = checked.files.iter().position(|file| file.shown == "main.lcf").unwrap();
+    let Drawn::Drawing(drawing) = draw(&checked, main, &names, view, &DiagramLimits::default()) else { panic!("not drawn") };
+    let block = labcraft_diagram::call_block(&checked, main, &names, call, view, &DiagramLimits::default()).unwrap();
+    (Arc::new(drawing), block)
+}
+
+/// The entry of `core.add` as `functions.list` gives it.
+fn add_listed() -> insertion::Listed {
+    let number = serde_json::json!({ "variable": "N", "bound": "Number" });
+    let typed = serde_json::json!({
+        "inputs": [
+            { "name": "a", "type": "N", "fit": number, "required": true },
+            { "name": "b", "type": "N", "fit": number, "required": true },
+        ],
+        "outputs": [{ "name": "result", "type": "N", "fit": number }],
+    });
+    insertion::Listed {
+        name: "core.add".to_owned(),
+        library: "core".to_owned(),
+        kind: "function".to_owned(),
+        signature: "fn core.add<N: Number>(a: N, b: N) -> (result: N)".to_owned(),
+        typed: serde_json::from_value(typed).unwrap(),
+    }
+}
+
+/// The ghost of a drop from the palette is the block of the function (notation 2.5, "The ghost of an insertion"), on the
+/// grid, and over a wire that takes it, the wire lit, the input that receives it and the output that carries it on
+/// ringed, and the required input left unwired a hole; the drop is `node.add` with `into`.
+///
+/// By hand, from the documents rather than the output: `core.add` (libs/core/add.lcf) writes `top 1` and `left 3`, so its
+/// compact block is (1 + 1) × 8 = 16 wide and (3 + 1) × 8 = 32 high (spec 11.2, notation 3.2); `a` on place 1 of the left
+/// side, 8 under its corner; `b` on the last, 24 under it; `result` in the middle of the right side, at (16, 16). A drop
+/// on the wire `x -> …` of an `f64` puts `x` into `a`, the first input that takes it, and gives `result` back, the first
+/// output that gives it (commands.md 9.2, `node.add` `into`); `b` stays unwired, a hole: the pill `?` where a constant
+/// would sit (notation 2.5, 4), its right end one step of the grid, 8, before the dot of its terminal, which is 6 across
+/// (`node.terminal`), so 3 + 8 = 11 left of the terminal, and `node.pill_height` = 14 high. A ring hugs its terminal:
+/// the radius of its dot, 3, at the zoom, and 2.5 points more. The block is centred under the pointer, then its corner on
+/// the grid of 8 of the frame, which is where the drop puts the node (`at`).
+#[test]
+fn the_ghost_of_a_drop_from_the_palette_is_the_block_with_the_insertion_marked() {
+    let text = "labcraft 1\n\nuse core\n\nfn main(x: f64) -> (y: f64) {\n    y = core.abs(x)\n}\n";
+    let (drawn, block) = drawing_and_block(&[("main.lcf", text)], "core.add", &ViewState::default());
+    let placed = &block.drawing.placed[0];
+    assert_eq!((placed.width, placed.height), (1600, 3200), "the size of its compact block");
+    let catalog = Arc::new(insertion::Catalog::new(&[add_listed()]));
+    let ctx = context();
+    let mut canvas = Canvas::new();
+    canvas.set_drawing(drawn.clone(), false);
+    let shown = Shown { into_wire: true, ..Shown::default() };
+    frame(&ctx, &mut canvas, &shown, input(0.0));
+    let (zoom, view) = canvas.viewport();
+    // A point on the wire of `x`, half way along its first segment.
+    let wire = drawn.groups.iter().position(|group| group.wire.as_ref().is_some_and(|wire| wire.value == "x")).unwrap();
+    let path = &drawn.groups[wire].wire.as_ref().unwrap().readers[0].1;
+    let on_wire = Vec2::new((path[0].0 + path[1].0) as f32, (path[0].1 + path[1].1) as f32) / 200.0;
+    let pointer = canvas.rect.min + (on_wire - view) * zoom;
+    let dragged = Dragged::new(catalog.clone(), 0);
+    let _ = dragged.block.set(block.clone());
+    egui::DragAndDrop::set_payload(&ctx, dragged);
+    let (painted, _, _) = frame_shown(&ctx, &mut canvas, 0.2, vec![egui::Event::PointerMoved(pointer)], &shown);
+    let select = Theme::Light.color("select.stroke");
+    // The dashed outline of the block: the segments of 2 in `select.stroke`, 16 × 32 at the zoom.
+    let outline = leaves(&painted)
+        .iter()
+        .filter_map(|shape| match shape {
+            Painted::LineSegment { points, stroke } if stroke.width == 2.0 && stroke.color == select => {
+                Some(Rect::from_two_pos(points[0], points[1]))
+            }
+            _ => None,
+        })
+        .reduce(|a, b| a.union(b))
+        .unwrap();
+    assert!((outline.size() - Vec2::new(16.0, 32.0) * zoom).length() < 0.5, "{outline:?}");
+    let corner = outline.min;
+    // Under the pointer: its centre within half a step of the grid of it, so the wire runs through the block.
+    let off = (outline.center() - pointer) / zoom;
+    assert!(off.x.abs() <= 4.0 && off.y.abs() <= 4.0, "the ghost is {off:?} off the pointer");
+    // On the grid of 8 of the body of the function.
+    let origin = drawn.bodies[0].origin;
+    let unit = (corner - canvas.rect.min) / zoom + view - Vec2::new(origin.0 as f32, origin.1 as f32) / 100.0;
+    for along in [unit.x, unit.y] {
+        assert!((along / 8.0 - (along / 8.0).round()).abs() < 0.01, "{unit:?} is not on the grid");
+    }
+    // The wire lit: a line of 2 in `select.stroke` along it.
+    let lit = painted.iter().any(|clipped| matches!(&clipped.shape, Painted::Path(path) if path.stroke.color == egui::epaint::ColorMode::Solid(select) && path.stroke.width == 2.0));
+    assert!(lit, "the wire is lit");
+    // `a` and `result` ringed, solid, thin, hugging their dots; the hole of `b`, a pill `?` 11 left of its terminal.
+    let rings: Vec<Pos2> = painted
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            Painted::Circle(circle) if circle.stroke.color == select && circle.fill == egui::Color32::TRANSPARENT => {
+                assert!((circle.radius - (3.0 * zoom + 2.5)).abs() < 0.01 && circle.stroke.width == 1.0, "{circle:?}");
+                Some(circle.center)
+            }
+            _ => None,
+        })
+        .collect();
+    let near = |found: &[Pos2], expected: Pos2| found.iter().any(|at| (*at - expected).length() < 0.5);
+    for expected in [corner + Vec2::new(0.0, 8.0) * zoom, corner + Vec2::new(16.0, 16.0) * zoom] {
+        assert!(near(&rings, expected), "a ring at {expected:?}: {rings:?}");
+    }
+    assert_eq!(rings.len(), 2, "{rings:?}");
+    let holes: Vec<Pos2> = painted
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            Painted::Text(text) if text.galley.job.text == "?" => Some(text.pos + text.galley.size() / 2.0),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(holes.len(), 1, "{holes:?}");
+    let b = corner + Vec2::new(0.0, 24.0) * zoom;
+    assert!((holes[0].y - b.y).abs() < 1.0 && holes[0].x < b.x - 11.0 * zoom, "{holes:?}");
+    // Its outline, dashed and thin, in `select.stroke`, tessellated as the canvas paints a drawing: it ends 11 left of the
+    // terminal, 14 high, around its `?`.
+    let pill = leaves(&painted)
+        .iter()
+        .filter_map(|shape| match shape {
+            Painted::Mesh(mesh) => mesh
+                .vertices
+                .iter()
+                .filter(|vertex| vertex.color == select)
+                .map(|vertex| Rect::from_min_max(vertex.pos, vertex.pos))
+                .reduce(|a, b| a.union(b)),
+            _ => None,
+        })
+        .reduce(|a, b| a.union(b))
+        .unwrap();
+    // Within a point: the tessellator puts a thin line on the middle of a pixel.
+    assert!((pill.max.x - (b.x - 11.0 * zoom)).abs() <= 1.0 && (pill.height() - 14.0 * zoom).abs() <= 1.0, "{pill:?}, terminal {b:?}");
+    assert!(pill.contains(holes[0]), "{pill:?} around {holes:?}");
+    // Released there: `node.add` with `into`, the wire of `x`, the node where the ghost shows it.
+    let release = egui::Event::PointerButton { pos: pointer, button: egui::PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::NONE };
+    let (_, _, intents) = frame_shown(&ctx, &mut canvas, 0.4, vec![release], &shown);
+    let dropped = intents.iter().find_map(|intent| match intent {
+        Intent::Drop { call, into, at, .. } => Some((call.clone(), into.clone(), *at)),
+        _ => None,
+    });
+    let (call, into, at) = dropped.unwrap();
+    assert_eq!(call, "core.add");
+    assert_eq!((at.0 as f32, at.1 as f32), (unit.x.round(), unit.y.round()), "the drop puts the node where its ghost is");
+    assert!(into.as_deref().is_some_and(|into| into.starts_with("x ->")), "{into:?}");
+}
+
+/// Until the host has the block of the function dragged, the ghost is a dashed box of the size of a small node, and the
+/// frame goes on without it; the frame after the reply draws the block instead. Off a wire, no ring and no hole.
+#[test]
+fn the_ghost_is_a_box_until_the_block_comes_and_the_frame_does_not_wait() {
+    let text = "labcraft 1\n\nuse core\n\nfn main(x: f64) -> (y: f64) {\n    y = core.abs(x)\n}\n";
+    let (drawn, block) = drawing_and_block(&[("main.lcf", text)], "core.add", &ViewState::default());
+    let catalog = Arc::new(insertion::Catalog::new(&[add_listed()]));
+    let ctx = context();
+    let mut canvas = Canvas::new();
+    canvas.set_drawing(drawn.clone(), false);
+    let shown = Shown { into_wire: true, ..Shown::default() };
+    frame(&ctx, &mut canvas, &shown, input(0.0));
+    let (zoom, view) = canvas.viewport();
+    // Far below the function, on no wire.
+    let unit = Vec2::new(16.0, drawn.height as f32 / 100.0 + 200.0);
+    let pointer = canvas.rect.min + (unit - view) * zoom;
+    let dragged = Dragged::new(catalog.clone(), 0);
+    let cell = dragged.block.clone();
+    egui::DragAndDrop::set_payload(&ctx, dragged);
+    let select = Theme::Light.color("select.stroke");
+    let outline = |painted: &[ClippedShape]| {
+        leaves(painted)
+            .iter()
+            .filter_map(|shape| match shape {
+                Painted::LineSegment { points, stroke } if stroke.width == 2.0 && stroke.color == select => {
+                    Some(Rect::from_two_pos(points[0], points[1]))
+                }
+                _ => None,
+            })
+            .reduce(|a, b| a.union(b))
+    };
+    let (painted, _, _) = frame_shown(&ctx, &mut canvas, 0.2, vec![egui::Event::PointerMoved(pointer)], &shown);
+    let boxed = outline(&painted).unwrap();
+    assert!((boxed.size() - Vec2::new(GHOST.0, GHOST.1) * zoom).length() < 0.5, "{boxed:?}");
+    assert!(texts(&painted).iter().any(|text| text == "core.add"), "the box says what it calls");
+    // The reply comes: the next frame draws the block, 16 × 32, with nothing ringed off a wire.
+    let _ = cell.set(block);
+    let (painted, _, _) = frame_shown(&ctx, &mut canvas, 0.3, vec![egui::Event::PointerMoved(pointer)], &shown);
+    let boxed = outline(&painted).unwrap();
+    assert!((boxed.size() - Vec2::new(16.0, 32.0) * zoom).length() < 0.5, "{boxed:?}");
+    let rings = painted.iter().filter(|clipped| matches!(&clipped.shape, Painted::Circle(circle) if circle.stroke.color == select)).count();
+    assert_eq!(rings, 0);
+    assert!(!texts(&painted).iter().any(|text| text == "?"), "no hole off a wire");
+    egui::DragAndDrop::clear_payload(&ctx);
+}
+
+/// With the setting that shows every node in standard view, the ghost has the form of a standard node, as the node will
+/// once dropped: at least `standard.width`, 112, wide (notation 10).
+#[test]
+fn the_ghost_follows_the_standard_view_everywhere() {
+    let text = "labcraft 1\n\nuse core\n\nfn main(x: f64) -> (y: f64) {\n    y = core.abs(x)\n}\n";
+    let standard = ViewState { standard_everywhere: true, ..ViewState::default() };
+    let (_, block) = drawing_and_block(&[("main.lcf", text)], "core.add", &standard);
+    assert!(block.drawing.placed[0].width >= 11_200, "{}", block.drawing.placed[0].width);
+    let (_, compact) = drawing_and_block(&[("main.lcf", text)], "core.add", &ViewState::default());
+    assert_eq!(compact.drawing.placed[0].width, 1600);
 }
 
 /// A `match` in tabs: the zone that takes the structure ends at the bottom of the row of tabs, not at the top of the arm
@@ -3070,4 +3360,50 @@ fn delete_on_a_value_in_focus_removes_it() {
     canvas.set_drawing(row.clone(), false);
     canvas.port_focus = row.ports.iter().position(|port| port.input && !port.name.is_empty());
     assert_eq!(canvas.value_in_focus(), None);
+}
+
+// Naming an element (notation 2.6, #525): the list of the elements opens on the input of an element parameter, its tag
+// or its hole, and on a `ui.get` or a `ui.set`; a choice is `input.set_element`.
+
+const NAMES_MAIN: &str = "labcraft 1\n\nuse ui\n\nfn main(go: element bool) -> (reads: i32) {\n    reads = wait_for(stop: halt)\n    put = ui.set(count, reads)\n}\n\npanel {\n    control halt: button\n    indicator lamp: led\n    indicator count: numeric\n}\n";
+const NAMES_CALLEE: &str =
+    "labcraft 1\n\nuse ui\n\nfn wait_for(stop: element bool, n: i32 = 1) -> (reads: i32) {\n    pressed = ui.get(stop)\n    reads = n\n}\n";
+
+/// Worked out by hand from spec 10.1: the list of `reads.stop` opens on `halt`, which it names; the arrows skip `count`,
+/// an `i32`, greyed; Down then Enter names `lamp`, the next that fits. Escape closes it and names nothing.
+#[test]
+fn a_double_click_on_a_tag_opens_the_list_of_the_elements_and_a_choice_names_one() {
+    let drawn = drawing_of(&[("main.lcf", NAMES_MAIN), ("wait_for.lcf", NAMES_CALLEE)], &ViewState::default());
+    let call = drawn.placed.iter().position(|node| node.name == "reads").expect("the call");
+    let tag = fields::texts_of(&drawn, call).into_iter().find(|written| written.text == "halt" && written.capsule != written.rect).expect("the tag");
+    let (ctx, mut canvas) = canvas_of(&drawn);
+    let intents = double_click(&ctx, &mut canvas, tag.capsule.center(), 0.2);
+    assert!(!intents.iter().any(|intent| matches!(intent, Intent::Open { .. })), "{intents:?}");
+    assert_eq!(canvas.naming.as_ref().map(|naming| naming.to.as_str()), Some("reads.stop"));
+    let (_, _, intents) = frame_shown(&ctx, &mut canvas, 0.8, vec![key(egui::Key::ArrowDown, egui::Modifiers::NONE)], &Shown::default());
+    assert!(intents.is_empty(), "{intents:?}");
+    let (_, _, intents) = frame_shown(&ctx, &mut canvas, 0.9, vec![key(egui::Key::Enter, egui::Modifiers::NONE)], &Shown::default());
+    assert_eq!(intents, [Intent::SetElement { to: "reads.stop".to_owned(), element: Some("lamp".to_owned()) }]);
+    assert!(canvas.naming.is_none());
+    // Escape closes it, naming nothing.
+    double_click(&ctx, &mut canvas, tag.capsule.center(), 1.2);
+    assert!(canvas.naming.is_some());
+    let (_, _, intents) = frame_shown(&ctx, &mut canvas, 1.8, vec![key(egui::Key::Escape, egui::Modifiers::NONE)], &Shown::default());
+    assert!(intents.is_empty() && canvas.naming.is_none(), "{intents:?}");
+}
+
+/// A `ui.set` opens the list on its face; the terminal of the element parameter in focus opens it with Enter, and gives
+/// Delete what it clears (#525).
+#[test]
+fn a_ui_node_and_a_terminal_in_focus_open_the_list_too() {
+    let drawn = drawing_of(&[("main.lcf", NAMES_MAIN), ("wait_for.lcf", NAMES_CALLEE)], &ViewState::default());
+    let (ctx, mut canvas) = canvas_of(&drawn);
+    double_click(&ctx, &mut canvas, centre_of(&drawn, "put"), 0.2);
+    assert_eq!(canvas.naming.as_ref().map(|naming| naming.to.as_str()), Some("put.element"));
+    frame_shown(&ctx, &mut canvas, 0.8, vec![key(egui::Key::Escape, egui::Modifiers::NONE)], &Shown::default());
+    let stop = drawn.ports.iter().position(|port| port.name == "reads.stop").expect("the terminal");
+    canvas.port_focus = Some(stop);
+    assert_eq!(canvas.element_in_focus().as_deref(), Some("reads.stop"));
+    frame_shown(&ctx, &mut canvas, 1.0, vec![key(egui::Key::Enter, egui::Modifiers::NONE)], &Shown::default());
+    assert_eq!(canvas.naming.as_ref().map(|naming| naming.to.as_str()), Some("reads.stop"));
 }

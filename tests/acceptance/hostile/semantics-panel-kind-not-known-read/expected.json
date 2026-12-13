@@ -1,0 +1,14 @@
+{
+  "check": {
+    "exit": 1,
+    "codes": [
+      "LC5003",
+      "LC5010"
+    ]
+  },
+  "fmt": {
+    "exit": 0,
+    "codes": [],
+    "changes": false
+  }
+}

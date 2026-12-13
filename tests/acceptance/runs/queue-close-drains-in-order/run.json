@@ -1,0 +1,4 @@
+{
+  "function": "drain",
+  "folder": "tests/acceptance/runs/queue-close-drains-in-order"
+}

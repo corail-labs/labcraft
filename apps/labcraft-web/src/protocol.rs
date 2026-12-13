@@ -104,7 +104,7 @@ pub struct Failure {
 
 /// What the window shows of the session: `engine::view::Published`, without the drawing and the [`Listing`]. No trace
 /// and no values: a run needs threads, which the WASM build does not have (D-22).
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Seen {
     /// The generation of the publication of the session: what the page counts as a change.
     pub generation: u64,
@@ -119,10 +119,31 @@ pub struct Seen {
     pub standard_everywhere: bool,
     /// The settings of the session (`engine::settings::Stores`), as JSON: `{ "user", "project", "given" }`.
     pub settings: String,
-    /// The view of each tab whose view is not the diagram alone: the function, its view, the second view of a split.
-    pub tabs: Vec<(String, String, Option<String>)>,
+    /// The view of each tab whose view is not the diagram alone: the function, its view, the second view of a split, and
+    /// the share of the tab given to the first view of the split (ide.md 3).
+    pub tabs: Vec<(String, String, Option<String>, f64)>,
     pub preview: Option<Opened>,
     pub workspace: String,
+    /// The operator window, when it is open (ide.md 9): on the page, a floating panel, with `Run` greyed.
+    pub operator: Option<SeenOperator>,
+    /// The functions of the shipped libraries that a tab asked for, read only (ide.md 4): few, so sent with each answer.
+    #[serde(default)]
+    pub shipped: Vec<Listed>,
+    /// Their types, by name and file.
+    #[serde(default)]
+    pub shipped_types: Vec<(String, String)>,
+}
+
+/// The operator window: `engine::view::Operator`, its panel at its starting values.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SeenOperator {
+    pub function: String,
+    /// Given only with a new `generation`, as a drawing goes only when it changes: else the page keeps the panel it has.
+    pub panel: Option<Vec<labcraft_diagram::panel::Element>>,
+    /// Whether `panel` is given.
+    pub with_panel: bool,
+    pub generation: u64,
+    pub raised: u64,
 }
 
 /// What one window shows: `engine::view::Shown`, without the drawing, the trace and the values.
@@ -135,8 +156,8 @@ pub struct SeenWindow {
     pub kept: bool,
     /// The arm shown of each structure in tabs, by its key.
     pub arms: Vec<(String, usize)>,
-    /// The selection: the function, its nodes, wires and terminals.
-    pub selection: (String, Vec<String>, Vec<String>, Vec<String>),
+    /// The selection: the function, its nodes, wires (with the arm of a `yield`), terminals and panel elements.
+    pub selection: (String, Vec<String>, Vec<labcraft_types::WireName>, Vec<String>, Vec<String>),
 }
 
 /// The functions of the folder and its diagnostics, from one report.
@@ -218,6 +239,36 @@ mod tests {
         assert!(decode::<ToWorker>(bytes.get(..bytes.len() - 1).unwrap()).is_err());
         bytes.push(0);
         assert!(decode::<ToWorker>(&bytes).unwrap_err().contains("1 bytes too many"));
+    }
+
+    /// The value of a panel element is JSON, which `postcard` cannot read back by itself: it goes as its text, and comes back
+    /// the same, a chart with its history and a number with a unit.
+    #[test]
+    fn a_panel_element_with_its_value_reads_back_the_same() {
+        use labcraft_diagram::panel::Element;
+        use labcraft_types::panel::{Rect, Size};
+        let element = |value: Option<serde_json::Value>, text: Option<&str>| Element {
+            name: "limit".to_owned(),
+            kind: "numeric".to_owned(),
+            control: true,
+            arguments: vec![("format".to_owned(), ".1 kV".to_owned())],
+            place: Rect { x: 0, y: 8, size: Size { width: 144, height: 48 } },
+            value,
+            text: text.map(str::to_owned),
+            unit: Some("kV".to_owned()),
+            variants: Arc::from(["Mode.Fast".to_owned()]),
+            kinds: Arc::from(["numeric".to_owned(), "chart".to_owned()]),
+            fixed: true,
+        };
+        for element in [
+            element(Some(serde_json::json!("230.0 V")), Some("0.2 kV")),
+            element(Some(serde_json::json!([0.0, 1.5, [1, 2]])), None),
+            element(Some(serde_json::json!({ "category": "io", "code": 3 })), None),
+            element(None, None),
+        ] {
+            let bytes = encode(&element).unwrap();
+            assert_eq!(decode::<Element>(&bytes), Ok(element));
+        }
     }
 
     #[test]
