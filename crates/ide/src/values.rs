@@ -150,7 +150,7 @@ impl ValueList {
                     let before = self.query.clone();
                     let field = ui.add(egui::TextEdit::singleline(&mut self.query).hint_text(hint(self.kind)).desired_width(f32::INFINITY));
                     if !self.focused {
-                        field.request_focus();
+                        ui.memory_mut(|memory| memory.request_focus_with_filter(field.id, labcraft_editor::sources::ARROWS));
                         self.focused = true;
                     }
                     if self.query != before {

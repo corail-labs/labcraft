@@ -277,7 +277,7 @@ impl TypeList {
                 let before = self.query.clone();
                 let field = ui.add(egui::TextEdit::singleline(&mut self.query).hint_text("Search a type").desired_width(f32::INFINITY));
                 if !self.focused {
-                    field.request_focus();
+                    ui.memory_mut(|memory| memory.request_focus_with_filter(field.id, labcraft_editor::sources::ARROWS));
                     self.focused = true;
                 }
                 if self.query != before {
@@ -329,6 +329,32 @@ mod tests {
 
     fn list(purpose: Purpose) -> TypeList {
         TypeList::new("main".to_owned(), "main.lcf".to_owned(), "input gain".to_owned(), purpose, vec!["Verdict".to_owned()], egui::Pos2::ZERO)
+    }
+
+    /// ArrowDown on the very next frame must leave the focus in the search field (#667).
+    fn arrow_after_opening(mut show: impl FnMut(&egui::Context)) {
+        let ctx = egui::Context::default();
+        ctx.run_pass(Default::default(), &mut show).drop_without_applying_deltas();
+        let field = ctx.memory(|memory| memory.focused()).unwrap();
+        let down = egui::Event::Key { key: egui::Key::ArrowDown, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE };
+        ctx.run_pass(egui::RawInput { events: vec![down], ..Default::default() }, show).drop_without_applying_deltas();
+        assert!(ctx.memory(|memory| memory.has_focus(field)));
+    }
+
+    #[test]
+    fn arrow_down_chooses_the_second_type_and_keeps_focus() {
+        let mut types = list(Purpose::Set);
+        arrow_after_opening(|ctx| assert!(matches!(types.show(ctx), super::Closed::Open)));
+        assert_eq!(types.chosen, 1);
+    }
+
+    #[test]
+    fn arrow_down_chooses_the_second_value_and_keeps_focus() {
+        use crate::values::{Around, Chosen, ValueList};
+        let values = ["a", "b"].map(|name| labcraft_editor::Seen { name: name.to_owned(), ty: "bool".to_owned() });
+        let mut list = ValueList::new("main".into(), "main.lcf".into(), "match", Around::Nodes(vec![]), egui::Pos2::ZERO, values.into(), None);
+        arrow_after_opening(|ctx| assert!(matches!(list.show(ctx), Chosen::Open)));
+        assert_eq!(list.chosen, 1);
     }
 
     /// The rows, written by hand: the types that hold what is typed, those of the language first, then what is typed.
