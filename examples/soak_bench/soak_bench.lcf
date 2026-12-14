@@ -15,11 +15,11 @@ use visa
 /// The soak test of `examples/soak/` as three loops that talk to each other. The HMI waits on the panel in an
 /// `events`: it passes each voltage set to the acquisition by the notifier `setpoint`, and a press of `stop` by the
 /// notifier `quit`. The acquisition holds the session of the supply: at each iteration it writes the set point, measures
-/// the current, shows it and queues it, then waits `period`; it ends when `quit` is true or a command fails, and then
-/// sends `quit` itself, so that the HMI ends too. The log takes each measure from the queue and appends it to the file
-/// `log`, one line each, until the queue is closed. After the acquisition, the queue is closed and the output switched
-/// off, even after an error; an Abort runs none of this (spec 8.2). `measured` is the current of the last iteration,
-/// `count` the number of iterations, and `logged` the number of measures the log took.
+/// the current, shows it (or the last good one, when the measure failed) and queues it, then waits `period`; it ends when
+/// `quit` is true or a command fails, and then sends `quit` itself, so that the HMI ends too. The log takes each measure
+/// from the queue and appends it to the file `log`, one line each, until the queue is closed. After the acquisition, the
+/// queue is closed and the output switched off, even after an error; an Abort runs none of this (spec 8.2). `measured`
+/// is the current of the last iteration, `count` the number of iterations, and `logged` the number of measures logged.
 fn soak_bench(
     supply: string = "ASRL3::INSTR",
     limit: f64[A] = 0.5 A,
@@ -82,15 +82,20 @@ fn soak_bench(
         s1, e7 = visa.write(s, order, err: e)
         s2, raw, e8 = scpi.query_f64(s1, "MEAS:CURR?", err: e7)
         amps = core.with_unit(raw, [A])
-        drawn = ui.set(trend, amps)
         e9 = queue.enqueue(measures, amps, err: e8)
         e10 = time.wait(period, err: e9)
         asked = notifier.latest(quit, after: e10)
         failed = core.ne(e10, none)
+        // A failed measure is not shown: the panel keeps the last good one, not the 0 of the failed query.
+        good = handle e8 {
+            ok => yield amps
+            _ => yield last
+        }
+        drawn = ui.set(trend, good)
         halt = core.or(asked, failed)
-        high = core.gt(amps, limit)
+        high = core.gt(good, limit)
         lit = ui.set(over_limit, high)
-        shown = ui.set(current, amps)
+        shown = ui.set(current, good)
         next e = e10
         next last = amps
         next n = core.add(n, 1)
