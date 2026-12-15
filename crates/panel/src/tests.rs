@@ -42,7 +42,7 @@ fn fills(shapes: &[Shape]) -> Vec<&str> {
 /// Every token that a widget names is one of the theme (notation 8): none is drawn magenta.
 #[test]
 fn every_token_of_every_widget_is_of_the_theme() {
-    let looks = [Look::default(), Look { focused: true, held: true, typed: Some("1"), open: true }];
+    let looks = [Look::default(), Look { focused: true, held: true, typing: true, open: true }];
     let values = [
         None,
         Some(json!(true)),
@@ -95,12 +95,15 @@ fn a_numeric_shows_its_label_and_its_value() {
     assert_eq!(shapes.iter().filter(|shape| matches!(shape, Shape::Polyline { .. })).count(), 2);
 }
 
-/// What is typed is shown in place of the value, from the start of the field, with a caret; the focus is a ring.
+/// A field being typed into leaves its text to the text field over it (architecture 13.4): its label, its box and the ring of
+/// the focus stay; at rest, its value is there.
 #[test]
-fn a_value_typed_is_shown_with_a_caret() {
+fn a_field_typed_into_leaves_its_text_to_the_text_field() {
     let text_box = element("text_box", true, Some(json!("MEAS?")));
-    let shapes = display_list(&text_box, Look { focused: true, typed: Some("*IDN"), ..Look::default() });
-    assert!(shapes.iter().any(|shape| matches!(shape, Shape::Text { text, caret: true, align: Align::Start, .. } if text == "*IDN")));
+    assert_eq!(texts(&display_list(&text_box, Look { focused: true, ..Look::default() })), ["x", "MEAS?"]);
+    let shapes = display_list(&text_box, Look { focused: true, typing: true, ..Look::default() });
+    assert_eq!(texts(&shapes), ["x"]);
+    assert_eq!(fills(&shapes), ["panel.field"]);
     assert!(shapes.iter().any(|shape| matches!(shape, Shape::Rect { stroke: Some(stroke), .. } if stroke.token == "select.stroke")));
 }
 
@@ -383,4 +386,21 @@ fn a_numeric_with_a_format_shows_and_steps_its_text() {
     assert_eq!(value::step_shown(&with(json!(3), Some("3.00")), true), Some(json!(4)));
     assert_eq!(value::step_shown(&with(json!("3 V"), Some("3.00 V")), true), Some(json!("4 V")));
     assert_eq!(value::step_shown(&with(json!(1.2), None), true), Some(json!(1.3)));
+}
+
+/// The text a field starts from (ide.md 3, #614), worked out from the rule: the text of its `format:` when it is its value
+/// in decimal (`230.03 V` of 230.0312 V, within half its last digit; `500.0 mV` of 0.5 V, another unit); otherwise its value
+/// as JSON writes it: `5` for `101` in base 2, `12.0` for `*****12` filled, `500 mV` for an integer shown `0.5 V`; nothing
+/// for a value cut by its report; and the value of a `text_box`, which has no format.
+#[test]
+fn a_field_starts_from_a_text_that_reads_as_its_value() {
+    let shown_as = |value: Value, text: &str| Element { text: Some(text.to_owned()), ..element("numeric", true, Some(value)) };
+    assert_eq!(value::to_correct(&shown_as(json!("230.0312 V"), "230.03 V")), "230.03 V");
+    assert_eq!(value::to_correct(&shown_as(json!("0.5 V"), "500.0 mV")), "500.0 mV");
+    assert_eq!(value::to_correct(&shown_as(json!(5), "101")), "5");
+    assert_eq!(value::to_correct(&shown_as(json!(12.0), "*****12")), "12.0");
+    assert_eq!(value::to_correct(&shown_as(json!("500 mV"), "0.5 V")), "500 mV");
+    let cut = element("text_box", true, Some(json!({ "$head": "ASRL", "$len": 5_000_000 })));
+    assert_eq!(value::to_correct(&cut), "");
+    assert_eq!(value::to_correct(&element("text_box", true, Some(json!("ASRL3::INSTR")))), "ASRL3::INSTR");
 }

@@ -2499,7 +2499,9 @@ As `editor` takes the shapes of `diagram` and gives intents (12.6), `panel` take
   by a `panel.move` by `[0, 0]` of the free elements in the same batch (spec 11.5). Its state is what is in progress:
   a gesture (a drag, a run of the keys of a move, a value typed and not entered yet, the list of a `dropdown` open), a
   move or a resize asked and shown where it lands until `engine` gives the elements back, or `ide` says it was refused,
-  and the field of a name open over its element. The selection is the session's (`view.select` with `elements`). The list of a `dropdown` is drawn on a layer
+  and the field of a name open over its element. The field of a `numeric` or a `text_box` that has the focus while the panel is operated
+  is likewise a text field of egui over its widget, with the id of its element, so that its caret, its selection and its
+  keys are those of every text field of the window (#614); its widget draws the rest of it, and the whole of it at rest. The selection is the session's (`view.select` with `elements`). The list of a `dropdown` is drawn on a layer
   of egui above the panel, so that it shows over the elements under it and past the edge of the panel.
 - **Accessibility**: each element allocates its own response, with a stable id from its name and the role of its kind
   (D-03), as the nodes of the canvas do.

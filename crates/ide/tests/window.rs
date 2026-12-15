@@ -4257,6 +4257,32 @@ fn what_is_typed_before_run_is_what_the_run_gets() {
     }
 }
 
+/// #614, ide.md 3: in the operator window, the field entered holds the value shown, so one character is corrected with the
+/// keys of a text field: Home, four times →, Delete and `21` make `ASRL3::INSTR` into `ASRL21::INSTR`, which `Run` gives. A
+/// field entered and left as it was gives the default, `1.0` of `times`, as written.
+#[test]
+fn a_value_shown_is_corrected_in_place() {
+    let mut harness = typed_window();
+    harness.get_by_label("who").focus();
+    steps(&mut harness, 2);
+    harness.key_press(Key::Home);
+    for _ in 0..4 {
+        harness.key_press(Key::ArrowRight);
+    }
+    harness.key_press(Key::Delete);
+    harness.get_by_label("who").type_text("21");
+    steps(&mut harness, 2);
+    harness.get_by_label("times").focus();
+    steps(&mut harness, 2);
+    harness.state().host.sent.borrow_mut().clear();
+    harness.get_by_label("Run typed").click();
+    steps(&mut harness, 3);
+    let start = last_start(&harness);
+    assert_eq!(start["panel"]["who"], json!("ASRL21::INSTR"), "{start}");
+    assert!(start["panel"].get("times").is_none_or(|times| times.as_f64() == Some(1.0)), "{start}");
+    steps(&mut harness, 20);
+}
+
 /// The operator window of `soak`, open: `volts` has no default, `gain` has one, `stop` ends the run.
 #[expect(clippy::disallowed_methods, reason = "a native test, never built for WASM, where the clock traps")]
 fn soak_window() -> Harness<'static, State> {

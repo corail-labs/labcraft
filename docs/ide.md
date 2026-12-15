@@ -360,8 +360,13 @@ owner, 2026-12-07, #611).
   9.9), each at most once per frame of the window, the last value set; a `chart` keeps its history until the next run,
   which clears it when it starts. A control is operated as a user expects: a click on a `button` presses it (held, it
   is pressed until the pointer is released, for a `held` or a `released` button), a `switch` flips, a `numeric` or a
-  `text_box` takes its value when it is entered (Enter, or the focus that leaves it), what is typed taking
-  the place of the value shown, the caret at its end, Escape cancelling it, and a `numeric` left empty sending nothing;
+  `text_box` takes its value when it is entered (Enter, or the focus that leaves it): entering its field, by Tab or a
+  click, selects the value shown, all of it (the text its `format:` writes when that is its value in decimal, otherwise
+  its value as the language writes it, `5` for `101` shown with `b`, and nothing for a value cut by its report), so that
+  what is typed takes its place, and a click in the field or ← and
+  → place the caret to correct one character of it, the keys of a text field working there as elsewhere in the
+  window (notation 2.6); a field left as it was sends nothing, Escape cancels what is typed, and a `numeric` left empty
+  sends nothing (decision of the owner, 2026-12-07, #614);
   a number typed alone into a `numeric` whose type has a unit, `inf`, `-inf` and `nan` included, takes the unit the
   control shows, the one its `format:` names, else the one of its type, a `duration` in seconds, whether it shows a value
   yet or not (`5` in `numeric(default: 5 V, format: ".2 V")` is 5 V, and 5 mV with `format: ".2 mV"`; an integer shown at
@@ -394,8 +399,9 @@ owner, 2026-12-07, #611).
   its list is open, a label for an indicator, a status for a `led` and an `error`, which says the whole error as
   `string.format` writes it, an image for a `chart` or a `graph`, with the last value of a `chart` and how many curves
   and points a `graph` draws) and the name of its label. Tab goes through the controls in the order of their places, top to bottom then left to right;
-  Space presses a `button` and flips a `switch`; the arrows
-  change a `numeric` by its last digit shown and a `dropdown` by a variant (one with no variant yet goes to the first
+  Space presses a `button` and flips a `switch`; ↑ and ↓
+  change a `numeric` by its last digit shown while its field holds the value shown, ← and → placing the caret, and the
+  arrows change a `dropdown` by a variant (one with no variant yet goes to the first
   with ↓ and to the last with ↑). In the view that edits, Tab goes through the
   elements and the arrows move the selection, as on the canvas.
 - **On the web**, the view shows and edits the panel; the page has no run that lasts yet (M10, #599), so it shows no value of a run.

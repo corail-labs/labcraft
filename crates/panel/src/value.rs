@@ -8,6 +8,21 @@ pub fn shown(element: &crate::Element) -> String {
     element.text.clone().unwrap_or_else(|| element.value.as_ref().map(text).unwrap_or_default())
 }
 
+/// The text its field starts from when it is entered, to be corrected (ide.md 3, #614): the text of its `format:` when that
+/// text is its value written in decimal, in its own unit or in another one, as for [`step_shown`]; otherwise its value as
+/// the language writes it ([`text`]), `5` for `101` shown with `b`, so that what is corrected reads as a value; and nothing
+/// for a value that a report cut, whose text is not all of it.
+pub fn to_correct(element: &crate::Element) -> String {
+    let Some(value) = element.value.as_ref() else { return shown(element) };
+    if value.as_object().is_some_and(|fields| fields.contains_key("$len")) {
+        return String::new();
+    }
+    match element.text.as_deref().map(|text| text.trim().trim_start_matches('+')) {
+        Some(written) if decimal_of(written, value) => written.to_owned(),
+        _ => text(value),
+    }
+}
+
 /// Its value changed by the last digit it shows (ide.md 3), as a value typed is sent ([`typed_number`]): of the text of its
 /// `format:` when that text is the value written in decimal ([`step`]), in its own unit or in another one; otherwise of its
 /// value. An integer steps its value, by one: the decimals a format shows of it are not its own; and a text in another base

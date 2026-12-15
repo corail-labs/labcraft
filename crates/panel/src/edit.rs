@@ -192,7 +192,7 @@ impl Panel {
         let mut clicked: Option<&Element> = None;
         for element in &order {
             let response = ui.interact(rect_of(element), element_id(ui.scope_id(), &element.name), Sense::click_and_drag());
-            crate::accessible(ui, &response, element, None);
+            crate::accessible(ui, &response, element, (None, None));
             if response.drag_started() {
                 pressed = Some(element);
             }
@@ -466,11 +466,7 @@ impl Panel {
         let response = ui.put(rect, edit);
         if !naming.focused {
             response.request_focus();
-            if let Some(mut state) = egui::TextEdit::load_state(ui.ctx(), id) {
-                let all = egui::text::CCursorRange::two(egui::text::CCursor::new(0), egui::text::CCursor::new(naming.text.chars().count()));
-                state.cursor.set_char_range(Some(all));
-                state.store(ui.ctx(), id);
-            }
+            crate::select_all(ui, id, &naming.text);
             naming.focused = true;
             return Some(naming);
         }

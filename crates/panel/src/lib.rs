@@ -26,7 +26,7 @@ pub mod plot;
 pub mod value;
 pub mod widgets;
 
-use egui::{Color32, Event, EventFilter, Id, ImeEvent, Key, Rect, Sense, Ui, Vec2, vec2};
+use egui::{Color32, Event, EventFilter, Id, Key, Rect, Sense, Ui, Vec2, vec2};
 use labcraft_diagram::style;
 use labcraft_types::panel::{Role, Widget};
 use serde_json::Value;
@@ -139,8 +139,8 @@ fn bounds<'a>(elements: impl Iterator<Item = &'a Element>) -> (Vec2, Vec2) {
 /// The gestures in progress on a panel: the only state the panel keeps, as a gesture of the canvas.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Panel {
-    /// The element being typed into, and what is typed.
-    typed: Option<(String, String)>,
+    /// The `numeric` or the `text_box` being typed into.
+    typed: Option<Typed>,
     /// The `button` held down, by the pointer or by Space.
     held: Option<String>,
     /// The `dropdown` whose list is open.
@@ -151,6 +151,36 @@ pub struct Panel {
     asked: Option<edit::Asked>,
     /// The field of the name of an element, open.
     naming: Option<edit::Naming>,
+}
+
+/// A `numeric` or a `text_box` being typed into: the text of its field, and the one it started from ([`value::to_correct`]),
+/// which a field left as it was does not send (ide.md 3, #614).
+#[derive(Clone, Debug, PartialEq)]
+struct Typed {
+    element: String,
+    text: String,
+    shown: String,
+}
+
+impl Typed {
+    /// The field of `element`, entered: the value shown, all of it selected.
+    fn entered(ui: &Ui, id: Id, element: &Element, shown: &str) -> Self {
+        select_all(ui, id, shown);
+        Typed { element: element.name.clone(), text: shown.to_owned(), shown: shown.to_owned() }
+    }
+
+    /// What is typed, when it is not the value shown.
+    fn changed(&self) -> Option<&str> {
+        (self.text != self.shown).then_some(self.text.as_str())
+    }
+}
+
+/// Selects all of `text` in the text field `id`, for the next time it is shown.
+pub(crate) fn select_all(ui: &Ui, id: Id, text: &str) {
+    let mut state = egui::text_edit::TextEditState::load(ui.ctx(), id).unwrap_or_default();
+    let all = egui::text::CCursorRange::two(egui::text::CCursor::new(0), egui::text::CCursor::new(text.chars().count()));
+    state.cursor.set_char_range(Some(all));
+    state.store(ui.ctx(), id);
 }
 
 /// The list of a `dropdown`, open: the variant lit in it, the first one shown, what the wheel scrolled short of a row, and
@@ -192,14 +222,19 @@ impl Panel {
         let (ground, _) = ui.allocate_exact_size(size, Sense::hover());
         let origin = ground.min + zero;
         let mut intents = Vec::new();
+        // The panel is drawn under the text fields, which egui draws as they are shown.
+        let painter = ui.painter_at(ground);
+        let drawn = painter.add(egui::Shape::Noop);
         // A value typed is entered when the focus has left it (ide.md 3), before another control takes what is typed; it
         // is forgotten when its element is gone.
         let focus = ui.memory(|memory| memory.focused());
-        if let Some((name, typed)) = self.typed.take_if(|(name, _)| focus != Some(element_id(ui.scope_id(), name)))
-            && let Some(element) = elements.iter().find(|element| element.name == name).filter(|_| operable)
+        if let Some(typed) = self.typed.take_if(|typed| focus != Some(element_id(ui.scope_id(), &typed.element)))
+            && let Some(element) = elements.iter().find(|element| element.name == typed.element).filter(|_| operable)
+            && let Some(text) = typed.changed()
         {
-            intents.extend(entered(element, &typed));
+            intents.extend(entered(element, text));
         }
+        let texts = paint::has_fonts(ui.painter());
         // Interacted with in the order of their places, top to bottom then left to right, which is the order of Tab.
         let mut order: Vec<&Element> = elements.iter().collect();
         order.sort_by_key(|element| (element.place.y, element.place.x));
@@ -207,9 +242,16 @@ impl Panel {
             let rect = Rect::from_min_size(origin + element.corner(), place_size(element));
             let id = element_id(ui.scope_id(), &element.name);
             let operated = operable && element.operable();
-            let response = ui.interact(rect, id, if operated { Sense::click() } else { Sense::hover() });
+            // A field that has the focus is a text field, with the id of its element (architecture 13.4).
+            let typing = operated && texts && focus == Some(id) && matches!(element.widget(), Some(Widget::Numeric | Widget::TextBox));
+            let response = if typing {
+                self.field(ui, rect, element, theme, &mut intents)
+            } else {
+                ui.interact(rect, id, if operated { Sense::click() } else { Sense::hover() })
+            };
             let lit = self.open.as_ref().filter(|open| open.element == element.name).map(|open| open.lit);
-            accessible(ui, &response, element, lit);
+            let typed = self.typed.as_ref().filter(|_| typing).map(|typed| typed.text.as_str());
+            accessible(ui, &response, element, (lit, typed));
             if operated {
                 self.operate(ui, &response, (rect, element, elements), &mut intents);
             }
@@ -234,18 +276,17 @@ impl Panel {
             self.typed = None;
             self.open = None;
         }
-        let painter = ui.painter_at(ground);
-        painter.rect_filled(ground, 0.0, theme.color("panel.fill"));
-        let texts = paint::has_fonts(&painter);
+        let mut shapes = vec![egui::Shape::rect_filled(ground, 0.0, theme.color("panel.fill"))];
         for element in elements {
             let look = Look {
                 focused: operable && element.operable() && focus == Some(element_id(ui.scope_id(), &element.name)),
                 held: self.held.as_deref() == Some(element.name.as_str()),
-                typed: self.typed.as_ref().filter(|(name, _)| *name == element.name).map(|(_, typed)| typed.as_str()),
+                typing: self.typed.as_ref().is_some_and(|typed| typed.element == element.name),
                 open: self.is_open(element),
             };
-            paint::paint(&painter, origin + element.corner(), &display_list(element, look), (theme, texts));
+            paint::shapes(&painter, origin + element.corner(), &display_list(element, look), (theme, texts), &mut shapes);
         }
+        painter.set(drawn, egui::Shape::Vec(shapes));
         if let Some(element) = self.open.as_ref().and_then(|open| elements.iter().find(|element| element.name == open.element)) {
             self.list(ui, origin, element, (theme, texts), &mut intents);
         }
@@ -254,9 +295,9 @@ impl Panel {
 
     /// The element whose typed value is not entered yet and would be entered: what `Run` of a window counts as set (#613).
     pub fn pending<'a>(&self, elements: &'a [Element]) -> Option<&'a str> {
-        let (name, typed) = self.typed.as_ref()?;
-        let element = elements.iter().find(|element| element.name == *name)?;
-        entered(element, typed).map(|_| element.name.as_str())
+        let typed = self.typed.as_ref()?;
+        let element = elements.iter().find(|element| element.name == typed.element)?;
+        entered(element, typed.changed()?).map(|_| element.name.as_str())
     }
 
     /// A value typed and not entered yet is entered now, as the focus leaving its field would (ide.md 3): for a caller that
@@ -265,8 +306,9 @@ impl Panel {
         if self.pending(elements).is_none() {
             return Vec::new();
         }
-        let Some((name, typed)) = self.typed.take() else { return Vec::new() };
-        elements.iter().find(|element| element.name == name).and_then(|element| entered(element, &typed)).into_iter().collect()
+        let Some(typed) = self.typed.take() else { return Vec::new() };
+        let element = elements.iter().find(|element| element.name == typed.element);
+        element.zip(typed.changed()).and_then(|(element, text)| entered(element, text)).into_iter().collect()
     }
 
     fn is_open(&self, element: &Element) -> bool {
@@ -335,13 +377,11 @@ impl Panel {
 
     /// The gestures on a control that has the focus or the pointer.
     fn operate(&mut self, ui: &Ui, response: &egui::Response, (rect, element, elements): (Rect, &Element, &[Element]), intents: &mut Vec<Intent>) {
-        if response.clicked() || response.is_pointer_button_down_on() {
-            // A value typed elsewhere is entered before this click acts, so that a program that ends on it reads it (#613).
-            if let Some((name, typed)) = self.typed.take_if(|(name, _)| *name != element.name)
-                && let Some(other) = elements.iter().find(|other| other.name == name)
-            {
-                intents.extend(entered(other, &typed));
-            }
+        // A field takes the focus when the click ends, so that its text field, there from the next frame, starts with the value
+        // shown selected, not with a caret where the pointer is (ide.md 3).
+        let field = matches!(element.widget(), Some(Widget::Numeric | Widget::TextBox));
+        if response.clicked() || (!field && response.is_pointer_button_down_on()) {
+            self.enter_other(element, elements, intents);
             response.request_focus();
         }
         match element.widget() {
@@ -378,10 +418,51 @@ impl Panel {
                     intents.push(element.intent(Act::Set(Value::Bool(!value::flag(element.value.as_ref())))));
                 }
             }
-            Some(Widget::Numeric | Widget::TextBox) => self.type_into(ui, response, rect, element, intents),
+            Some(Widget::Numeric) => self.arrows(ui, rect, (element, elements), intents),
             Some(Widget::Dropdown) => self.choose(ui, response, element, intents),
             _ => {}
         }
+    }
+
+    /// A value typed in another field is entered before a gesture on `element` acts, so that a program that ends on it reads
+    /// it (#613).
+    fn enter_other(&mut self, element: &Element, elements: &[Element], intents: &mut Vec<Intent>) {
+        if let Some(typed) = self.typed.take_if(|typed| typed.element != element.name)
+            && let Some(other) = elements.iter().find(|other| other.name == typed.element)
+            && let Some(text) = typed.changed()
+        {
+            intents.extend(entered(other, text));
+        }
+    }
+
+    /// The arrows at the end of the field of a `numeric` control: a press on the upper half changes it up, on the lower one
+    /// down, from what is typed in its field when that was changed, and gives the field the focus; a value typed in another
+    /// field is entered first. They take no focus of their own, and a screen reader has the ↑ and ↓ of the field instead.
+    fn arrows(&mut self, ui: &Ui, rect: Rect, (element, elements): (&Element, &[Element]), intents: &mut Vec<Intent>) {
+        let field = Rect::from_min_max(rect.min + vec2(0.0, widgets::LABEL), rect.max);
+        let arrows = Rect::from_min_max(egui::pos2(field.max.x - widgets::ARROWS - 2.0, field.min.y), field.max);
+        let id = element_id(ui.scope_id(), &element.name);
+        let response = ui.interact(arrows, id.with("arrows"), Sense::CLICK);
+        let _ = ui.ctx().accesskit_node_builder(response.id, |node| node.set_hidden());
+        // On the press: the field loses the focus to it, and what is typed in it would be entered alone on the next frame.
+        let pressed = response.is_pointer_button_down_on() && ui.input(|input| input.pointer.primary_pressed());
+        if response.clicked() {
+            // The field keeps the focus that egui gives up on a press elsewhere.
+            ui.memory_mut(|memory| memory.request_focus(id));
+        }
+        let Some(pointer) = response.interact_pointer_pos().filter(|_| pressed) else { return };
+        self.enter_other(element, elements, intents);
+        let up = pointer.y < field.center().y;
+        let typed = self.typed.take_if(|typed| typed.element == element.name && typed.changed().is_some());
+        match typed.as_ref().and_then(Typed::changed).and_then(|text| entered(element, text)) {
+            Some(Intent::Operate { act: Act::Set(from), .. }) => {
+                let from = Element { value: Some(from), text: None, ..element.clone() };
+                intents.extend(value::step_shown(&from, up).map(|moved| element.intent(Act::Set(moved))));
+            }
+            Some(said) => intents.push(said),
+            None => intents.extend(value::step_shown(element, up).map(|moved| element.intent(Act::Set(moved)))),
+        }
+        ui.memory_mut(|memory| memory.request_focus(id));
     }
 
     /// A `dropdown`: a click, Space or Enter opens its list, or closes it, Space and Enter sending the variant lit; the
@@ -410,11 +491,8 @@ impl Panel {
         ui.memory_mut(|memory| {
             memory.set_focus_lock_filter(response.id, EventFilter { horizontal_arrows: false, vertical_arrows: true, tab: false, escape: is_open });
         });
-        let keys: Vec<Key> = ui.input(|input| {
-            input.events.iter().filter_map(|event| if let Event::Key { key, pressed: true, .. } = event { Some(*key) } else { None }).collect()
-        });
         let mut from = chosen();
-        for key in keys {
+        for key in pressed_keys(ui) {
             let up = match key {
                 Key::ArrowUp => true,
                 Key::ArrowDown => false,
@@ -445,68 +523,64 @@ impl Panel {
         }
     }
 
-    /// Typing into a `numeric` or a `text_box`, its arrows and the arrow keys of a `numeric`.
-    fn type_into(&mut self, ui: &Ui, response: &egui::Response, rect: Rect, element: &Element, intents: &mut Vec<Intent>) {
-        let numeric = element.widget() == Some(Widget::Numeric);
-        // A click of the pointer, not the click that egui makes of Space or Enter on a focused field.
-        if numeric && response.clicked() && ui.input(|input| input.pointer.primary_released()) {
-            // The arrows at the end of the field: the upper half up, the lower one down.
-            let field = Rect::from_min_max(rect.min + vec2(0.0, widgets::LABEL), rect.max);
-            let arrows = Rect::from_min_max(egui::pos2(field.max.x - widgets::ARROWS - 2.0, field.min.y), field.max);
-            if let Some(pointer) = response.interact_pointer_pos().filter(|pointer| arrows.contains(*pointer)) {
-                let up = pointer.y < field.center().y;
-                if let Some(moved) = value::step_shown(element, up) {
-                    intents.push(element.intent(Act::Set(moved)));
+    /// The text field of a `numeric` or a `text_box` that has the focus (ide.md 3, #614): entered, it holds the value shown,
+    /// all of it selected, and follows it while it is left as it was; Enter sends what is typed, Escape puts the value shown
+    /// back, and ↑ and ↓ change a `numeric` while it holds the value shown. The focus that leaves it is seen by `show`.
+    fn field(&mut self, ui: &mut Ui, rect: Rect, element: &Element, theme: Theme, intents: &mut Vec<Intent>) -> egui::Response {
+        let id = element_id(ui.scope_id(), &element.name);
+        let shown = value::to_correct(element);
+        let mut typed = match self.typed.take() {
+            Some(typed) if typed.element == element.name && (typed.changed().is_some() || typed.shown == shown) => typed,
+            _ => Typed::entered(ui, id, element, &shown),
+        };
+        let escape = typed.changed().is_some();
+        let area = widgets::typing_area(element);
+        let at = Rect::from_min_size(rect.min + vec2(area.x, area.y), vec2(area.width, area.height));
+        let edit = egui::TextEdit::singleline(&mut typed.text)
+            .id(id)
+            .frame(egui::Frame::NONE)
+            .margin(egui::Margin::symmetric(widgets::PAD as i8, 0))
+            .font(egui::FontId::proportional(widgets::VALUE_SIZE))
+            .text_color(theme.color("panel.text"))
+            .desired_width(at.width())
+            .align(egui::Align2::LEFT_CENTER)
+            // Enter sends the value and keeps the focus, as it did before the field was a text field.
+            .return_key(None)
+            // The arrows stay in the field; Escape leaves it only when nothing is typed, as in egui.
+            .event_filter(EventFilter { horizontal_arrows: true, vertical_arrows: true, tab: false, escape });
+        let response = ui.put(at, edit);
+        // What this frame typed counts: a key that comes with it finds the field changed.
+        let unchanged = typed.changed().is_none();
+        if response.has_focus() {
+            for key in pressed_keys(ui) {
+                match key {
+                    Key::Enter => {
+                        if let Some(text) = typed.changed() {
+                            intents.extend(entered(element, text));
+                        }
+                        typed = Typed::entered(ui, id, element, &shown);
+                    }
+                    Key::Escape => typed = Typed::entered(ui, id, element, &shown),
+                    Key::ArrowUp | Key::ArrowDown if unchanged && element.widget() == Some(Widget::Numeric) => {
+                        if let Some(moved) = value::step_shown(element, key == Key::ArrowUp) {
+                            intents.push(element.intent(Act::Set(moved)));
+                        }
+                        typed = Typed::entered(ui, id, element, &shown);
+                    }
+                    _ => {}
                 }
             }
         }
-        if !response.has_focus() {
-            return;
-        }
-        ui.memory_mut(|memory| {
-            // Escape cancels what is typed; with nothing typed, it leaves the field, as egui does.
-            let escape = self.typed.as_ref().is_some_and(|(name, _)| *name == element.name);
-            memory.set_focus_lock_filter(response.id, EventFilter { horizontal_arrows: true, vertical_arrows: true, tab: false, escape });
-        });
-        // Only the events that typing reads: the others stay with egui.
-        let events: Vec<Event> = ui.input(|input| {
-            input
-                .events
-                .iter()
-                .filter(|event| matches!(event, Event::Text(_) | Event::Paste(_) | Event::Ime(_) | Event::Key { .. }))
-                .cloned()
-                .collect()
-        });
-        for event in events {
-            let typing = self.typed.as_ref().is_some_and(|(name, _)| *name == element.name);
-            match event {
-                Event::Text(text) | Event::Paste(text) | Event::Ime(ImeEvent::Commit(text)) => {
-                    let line: String = text.chars().filter(|c| !c.is_control()).collect();
-                    match self.typed.as_mut().filter(|_| typing) {
-                        Some((_, typed)) => typed.push_str(&line),
-                        None => self.typed = Some((element.name.clone(), line)),
-                    }
-                }
-                Event::Key { key: Key::Backspace, pressed: true, .. } if typing => {
-                    if let Some((_, typed)) = self.typed.as_mut() {
-                        typed.pop();
-                    }
-                }
-                Event::Key { key: Key::Enter, pressed: true, .. } if typing => {
-                    if let Some((_, typed)) = self.typed.take() {
-                        intents.extend(entered(element, &typed));
-                    }
-                }
-                Event::Key { key: Key::Escape, pressed: true, .. } if typing => self.typed = None,
-                Event::Key { key: key @ (Key::ArrowUp | Key::ArrowDown), pressed: true, .. } if numeric && !typing => {
-                    if let Some(moved) = value::step_shown(element, key == Key::ArrowUp) {
-                        intents.push(element.intent(Act::Set(moved)));
-                    }
-                }
-                _ => {}
-            }
-        }
+        self.typed = Some(typed);
+        response
     }
+}
+
+/// The keys pressed this frame, in order.
+fn pressed_keys(ui: &Ui) -> Vec<Key> {
+    ui.input(|input| {
+        input.events.iter().filter_map(|event| if let Event::Key { key, pressed: true, .. } = event { Some(*key) } else { None }).collect()
+    })
 }
 
 /// The size an element is drawn at.
@@ -518,6 +592,9 @@ fn place_size(element: &Element) -> Vec2 {
 /// said of a unit that it refuses; for a `text_box`, the text; nothing for a `numeric` left empty, which is no value and
 /// cancels, as Escape does.
 fn entered(element: &Element, typed: &str) -> Option<Intent> {
+    // What a paste brought that no key types in a field, a tab or a line break, is not part of the value.
+    let typed: String = typed.chars().filter(|c| !c.is_control()).collect();
+    let typed = typed.as_str();
     if element.widget() != Some(Widget::Numeric) {
         return Some(element.intent(Act::Set(Value::String(typed.to_owned()))));
     }
@@ -532,8 +609,8 @@ fn entered(element: &Element, typed: &str) -> Option<Intent> {
 
 /// The node of an element in the AccessKit tree: the role of its kind, the name of its label, and its value; a `dropdown`
 /// control says whether its list is open, and while it is, gives the variant lit in it (`lit`) as its value, so that a
-/// screen reader says what Enter would send.
-fn accessible(ui: &Ui, response: &egui::Response, element: &Element, lit: Option<usize>) {
+/// screen reader says what Enter would send; a field being typed into gives what is typed.
+fn accessible(ui: &Ui, response: &egui::Response, element: &Element, (lit, typed): (Option<usize>, Option<&str>)) {
     // The role and the state through egui, which places the node; the name and the value on the node, since egui gives a
     // label its text as its value. Each is built only when AccessKit is on.
     response.widget_info(|| {
@@ -544,6 +621,7 @@ fn accessible(ui: &Ui, response: &egui::Response, element: &Element, lit: Option
     let _ = ui.ctx().accesskit_node_builder(response.id, |node| {
         node.set_label(element.label());
         match (lit.and_then(|lit| element.variants.get(lit)), &element.value) {
+            _ if let Some(typed) = typed => node.set_value(typed),
             (Some(variant), _) => node.set_value(value::short_name(variant)),
             (None, Some(shown)) => node.set_value(widgets::spoken(element, shown)),
             (None, None) => node.clear_value(),

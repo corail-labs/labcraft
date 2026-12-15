@@ -13,7 +13,7 @@ pub const LABEL: f32 = 18.0;
 pub const LABEL_SIZE: f32 = 12.0;
 pub const VALUE_SIZE: f32 = 14.0;
 /// The room between the edge of a field and its text.
-const PAD: f32 = 6.0;
+pub(crate) const PAD: f32 = 6.0;
 /// The width of the arrows of a `numeric` control, at the end of its field.
 pub const ARROWS: f32 = 16.0;
 /// The track of a `switch`.
@@ -29,20 +29,20 @@ const MARK: f32 = 5.0;
 
 /// How an element is shown this frame, besides its value: what the gestures of the user do to it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Look<'a> {
+pub struct Look {
     /// It has the focus of the keyboard.
     pub focused: bool,
     /// A `button` held down by the user.
     pub held: bool,
-    /// The text typed into a `numeric` or a `text_box`, not entered yet.
-    pub typed: Option<&'a str>,
+    /// A `numeric` or a `text_box` being typed into: the text field over it draws its text (architecture 13.4).
+    pub typing: bool,
     /// The list of a `dropdown`, open.
     pub open: bool,
 }
 
 /// The display list of an element, in the box of its size: drawn by the widget that the table of the kinds names, or as a
 /// plain box for a kind that the table does not hold.
-pub fn display_list(element: &Element, look: Look<'_>) -> Vec<Shape> {
+pub fn display_list(element: &Element, look: Look) -> Vec<Shape> {
     let size = (element.place.size.width as f32, element.place.size.height as f32);
     match element.widget() {
         Some(Widget::Numeric) => field(element, look, size, Align::End),
@@ -65,7 +65,7 @@ pub(crate) fn label(element: &Element, width: f32) -> Shape {
 
 /// One line of text of a widget, cut at `width`.
 pub(crate) fn text(anchor: Point, align: Align, size: f32, token: Token, text: &str, width: f32) -> Shape {
-    Shape::Text { anchor, align, size, token, text: text.to_owned(), width: width.max(0.0), caret: false }
+    Shape::Text { anchor, align, size, token, text: text.to_owned(), width: width.max(0.0) }
 }
 
 /// Where the widget of an element is, under its label.
@@ -88,6 +88,15 @@ fn field_box(element: &Element, (width, height): (f32, f32), trailing: bool) -> 
     (boxed, Shape::Rect { area: boxed, radius: 4.0, fill: Some(fill), stroke: outline }, room)
 }
 
+/// Where the text of a `numeric` or a `text_box` is typed, in its box: its field, short of the arrows of a `numeric`
+/// control; its text starts [`PAD`] inside it.
+pub fn typing_area(element: &Element) -> Area {
+    let arrows = element.control && element.widget() == Some(Widget::Numeric);
+    let (boxed, _, _) = field_box(element, (element.place.size.width as f32, element.place.size.height as f32), arrows);
+    let short = if arrows { ARROWS + 2.0 } else { 0.0 };
+    area(boxed.x, boxed.y, (boxed.width - short).max(1.0), boxed.height)
+}
+
 /// The x of the middle of what ends a field: the arrows of a `numeric`, the chevron of a `dropdown`.
 fn trailing_x(boxed: Area) -> f32 {
     boxed.x + boxed.width - ARROWS / 2.0 - 2.0
@@ -95,22 +104,16 @@ fn trailing_x(boxed: Area) -> f32 {
 
 /// A `numeric` or a `text_box`: its label, then its field, with an outline for a control and none for an indicator; a
 /// `numeric` control has its arrows at the end of its field.
-fn field(element: &Element, look: Look<'_>, (width, height): (f32, f32), align: Align) -> Vec<Shape> {
+fn field(element: &Element, look: Look, (width, height): (f32, f32), align: Align) -> Vec<Shape> {
     let arrows = element.control && element.widget() == Some(Widget::Numeric);
     let (boxed, field, room) = field_box(element, (width, height), arrows);
     let mut shapes = vec![label(element, width), field];
     let middle = boxed.center().y;
     let start = point(boxed.x + PAD, middle);
-    // A value being typed starts where the user types it, at the start of the field.
-    let (shown, anchor, align, caret) = match look.typed {
-        Some(typed) => (typed.to_owned(), start, Align::Start, true),
-        None => {
-            let shown = value::shown(element);
-            let anchor = if align == Align::End { point(start.x + room, middle) } else { start };
-            (shown, anchor, align, false)
-        }
-    };
-    shapes.push(Shape::Text { anchor, align, size: VALUE_SIZE, token: "panel.text", text: shown, width: room.max(0.0), caret });
+    if !look.typing {
+        let anchor = if align == Align::End { point(start.x + room, middle) } else { start };
+        shapes.push(text(anchor, align, VALUE_SIZE, "panel.text", &value::shown(element), room));
+    }
     if arrows {
         let x = trailing_x(boxed);
         let arrow = |dy: f32| {
@@ -133,7 +136,7 @@ fn field(element: &Element, look: Look<'_>, (width, height): (f32, f32), align: 
 }
 
 /// A `button`: its label on it; pressed, held by the user or true for the run, in the colour of what is on.
-fn button(element: &Element, look: Look<'_>, (width, height): (f32, f32)) -> Vec<Shape> {
+fn button(element: &Element, look: Look, (width, height): (f32, f32)) -> Vec<Shape> {
     let pressed = look.held || value::flag(element.value.as_ref());
     let boxed = area(0.0, 0.0, width, height);
     let (fill, ink) = if pressed { ("panel.accent", "panel.accent.text") } else { ("panel.button", "panel.text") };
@@ -148,7 +151,7 @@ fn button(element: &Element, look: Look<'_>, (width, height): (f32, f32)) -> Vec
 }
 
 /// A `switch`: its label, then a track whose knob is at the end when it is on.
-fn switch(element: &Element, look: Look<'_>, (width, height): (f32, f32)) -> Vec<Shape> {
+fn switch(element: &Element, look: Look, (width, height): (f32, f32)) -> Vec<Shape> {
     let on = value::flag(element.value.as_ref());
     let below = under_label(width, height);
     let track = area(0.0, below.center().y - TRACK.1 / 2.0, TRACK.0, TRACK.1);
@@ -190,7 +193,7 @@ fn led(element: &Element, (width, height): (f32, f32)) -> Vec<Shape> {
 
 /// A `dropdown`: its label, then the name of its variant in a field, with an outline and a chevron at its end for a control,
 /// up while its list is open, and as a readout for an indicator.
-fn dropdown(element: &Element, look: Look<'_>, (width, height): (f32, f32)) -> Vec<Shape> {
+fn dropdown(element: &Element, look: Look, (width, height): (f32, f32)) -> Vec<Shape> {
     let (boxed, field, room) = field_box(element, (width, height), element.control);
     let middle = boxed.center().y;
     let shown = element.value.as_ref().and_then(value::variant).unwrap_or_default();

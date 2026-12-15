@@ -228,6 +228,187 @@ fn a_value_typed_is_entered() {
     assert_eq!(taken(&mut harness), []);
 }
 
+/// Scenario 2 of `docs/acceptance-0.6.0.md` with a resource that ends `INSTR`, as `ASRL3::INSTR`.
+fn resource() -> Vec<labcraft_panel::Element> {
+    vec![
+        with(element("resource", "text_box", true, (0, 0), Some(json!("ASRL3::INSTR"))), "label", "Resource"),
+        element("count", "numeric", true, (0, 56), Some(json!(12))),
+    ]
+}
+
+fn press(harness: &mut egui_kittest::Harness<'_, common::State>, key: Key, modifiers: egui::Modifiers) {
+    harness.key_press_modifiers(modifiers, key);
+    harness.run_steps(2);
+}
+
+/// Entering a field selects the value shown, all of it: a character typed takes its place (ide.md 3, #614). Worked out from
+/// the rule: `7` typed into `12` entered is `7`, and into `ASRL3::INSTR` entered, `7`.
+#[test]
+fn entering_a_field_selects_the_value_shown() {
+    let mut harness = harness(common::builder(&resource()), resource(), Theme::Light, true);
+    named(&harness, "count").focus();
+    harness.run_steps(2);
+    named(&harness, "count").type_text("7");
+    harness.run_steps(2);
+    press(&mut harness, Key::Enter, egui::Modifiers::NONE);
+    assert_eq!(taken(&mut harness), [operate("count", Act::Set(json!(7)))]);
+
+    // By Tab, from the field before it.
+    named(&harness, "count").focus();
+    harness.run_steps(2);
+    press(&mut harness, Key::Tab, egui::Modifiers::SHIFT);
+    assert!(named(&harness, "Resource").is_focused());
+    named(&harness, "Resource").type_text("7");
+    harness.run_steps(2);
+    press(&mut harness, Key::Enter, egui::Modifiers::NONE);
+    assert_eq!(taken(&mut harness), [operate("resource", Act::Set(json!("7")))]);
+}
+
+/// The keys of a text field place the caret, so that one character is corrected: Home, four times →, Delete, then `21`,
+/// make `ASRL3::INSTR` into `ASRL21::INSTR`; → then ← puts the caret before the last character, where `1` goes.
+#[test]
+fn the_arrows_place_the_caret_to_correct_a_character() {
+    let mut harness = harness(common::builder(&resource()), resource(), Theme::Light, true);
+    named(&harness, "Resource").focus();
+    harness.run_steps(2);
+    press(&mut harness, Key::Home, egui::Modifiers::NONE);
+    for _ in 0..4 {
+        press(&mut harness, Key::ArrowRight, egui::Modifiers::NONE);
+    }
+    press(&mut harness, Key::Delete, egui::Modifiers::NONE);
+    named(&harness, "Resource").type_text("21");
+    harness.run_steps(2);
+    // What is typed is not sent before it is entered; the field says it.
+    assert_eq!(taken(&mut harness), []);
+    assert_eq!(named(&harness, "Resource").accesskit_node().value(), Some("ASRL21::INSTR".to_owned()));
+    press(&mut harness, Key::Enter, egui::Modifiers::NONE);
+    assert_eq!(taken(&mut harness), [operate("resource", Act::Set(json!("ASRL21::INSTR")))]);
+    assert!(named(&harness, "Resource").is_focused());
+
+    named(&harness, "count").focus();
+    harness.run_steps(2);
+    press(&mut harness, Key::ArrowRight, egui::Modifiers::NONE);
+    press(&mut harness, Key::ArrowLeft, egui::Modifiers::NONE);
+    named(&harness, "count").type_text("5");
+    harness.run_steps(2);
+    press(&mut harness, Key::Tab, egui::Modifiers::NONE);
+    assert_eq!(taken(&mut harness), [operate("count", Act::Set(json!(152)))]);
+}
+
+/// The click that enters a field selects the value shown, as Tab does: `COM3` typed then takes its place. A click in a field
+/// entered places the caret where it is: at the end of the text, past its last character, `?` goes after `ASRL3::INSTR`.
+/// The window puts 8 around the panel and the panel 16 around its elements: the field of `Resource` is from x 24, and from
+/// y 24 + 18 = 42 to 24 + 48 = 72, so (150, 57) is in it, past the text.
+#[test]
+fn a_click_enters_then_places_the_caret() {
+    let mut harness = harness(common::builder(&resource()), resource(), Theme::Light, true);
+    click_at(&mut harness, egui::pos2(150.0, 57.0));
+    assert!(named(&harness, "Resource").is_focused());
+    named(&harness, "Resource").type_text("COM3");
+    harness.run_steps(2);
+    press(&mut harness, Key::Enter, egui::Modifiers::NONE);
+    assert_eq!(taken(&mut harness), [operate("resource", Act::Set(json!("COM3")))]);
+    // The run has not given `COM3` back: the field holds `ASRL3::INSTR` again, all of it selected.
+    click_at(&mut harness, egui::pos2(150.0, 57.0));
+    named(&harness, "Resource").type_text("?");
+    harness.run_steps(2);
+    press(&mut harness, Key::Enter, egui::Modifiers::NONE);
+    assert_eq!(taken(&mut harness), [operate("resource", Act::Set(json!("ASRL3::INSTR?")))]);
+}
+
+/// ↑ and ↓ change a `numeric` only while its field holds the value shown: once `5` is typed, ↑ sends nothing, and Enter
+/// sends 5.
+#[test]
+fn the_arrows_leave_a_number_typed_alone() {
+    let mut harness = harness(common::builder(&resource()), resource(), Theme::Light, true);
+    named(&harness, "count").focus();
+    harness.run_steps(2);
+    named(&harness, "count").type_text("5");
+    harness.run_steps(2);
+    press(&mut harness, Key::ArrowUp, egui::Modifiers::NONE);
+    assert_eq!(taken(&mut harness), []);
+    press(&mut harness, Key::Enter, egui::Modifiers::NONE);
+    assert_eq!(taken(&mut harness), [operate("count", Act::Set(json!(5)))]);
+}
+
+/// The arrows at the end of `count` (at (0, 56), 144 by 48): the window puts 8 around the panel and the panel 16 around
+/// its elements, so its field is from x 24 to 168 and from y 80 + 18 = 98 to 128, its arrows from x 168 - 16 - 2 = 150, the
+/// upper one above y 113: (159, 105) is on it. Pressed, it steps what is typed when the field was changed (`50` up is 51,
+/// and nothing else is sent), otherwise the value (12 up is 13), after a value typed in another field (`COM3`).
+#[test]
+fn the_arrow_buttons_step_what_is_typed() {
+    let up = egui::pos2(159.0, 105.0);
+    let mut harness = harness(common::builder(&resource()), resource(), Theme::Light, true);
+    named(&harness, "count").focus();
+    harness.run_steps(2);
+    named(&harness, "count").type_text("50");
+    harness.run_steps(2);
+    click_at(&mut harness, up);
+    assert_eq!(taken(&mut harness), [operate("count", Act::Set(json!(51)))]);
+    assert!(named(&harness, "count").is_focused());
+    press(&mut harness, Key::Tab, egui::Modifiers::NONE);
+    assert_eq!(taken(&mut harness), []);
+
+    named(&harness, "Resource").focus();
+    harness.run_steps(2);
+    named(&harness, "Resource").type_text("COM3");
+    harness.run_steps(2);
+    click_at(&mut harness, up);
+    assert_eq!(taken(&mut harness), [operate("resource", Act::Set(json!("COM3"))), operate("count", Act::Set(json!(13)))]);
+}
+
+/// What a paste brings that no key types in a field, a tab or a line break, is not sent: `COM3` pasted with a tab
+/// after it is `COM3`.
+#[test]
+fn a_paste_sends_no_control_character() {
+    let mut harness = harness(common::builder(&resource()), resource(), Theme::Light, true);
+    named(&harness, "Resource").focus();
+    harness.run_steps(2);
+    harness.input_mut().events.push(egui::Event::Paste("COM3\t".to_owned()));
+    harness.run_steps(2);
+    press(&mut harness, Key::Enter, egui::Modifiers::NONE);
+    assert_eq!(taken(&mut harness), [operate("resource", Act::Set(json!("COM3")))]);
+}
+
+/// A field entered and left as it was sends nothing, by Tab, Enter or Escape; Escape puts the value shown back in place of
+/// what is typed, and keeps the focus.
+#[test]
+fn a_field_left_as_it_was_sends_nothing() {
+    let mut harness = harness(common::builder(&resource()), resource(), Theme::Light, true);
+    named(&harness, "Resource").focus();
+    harness.run_steps(2);
+    press(&mut harness, Key::Enter, egui::Modifiers::NONE);
+    press(&mut harness, Key::Tab, egui::Modifiers::NONE);
+    assert!(named(&harness, "count").is_focused());
+    press(&mut harness, Key::Tab, egui::Modifiers::NONE);
+    assert_eq!(taken(&mut harness), []);
+
+    named(&harness, "Resource").focus();
+    harness.run_steps(2);
+    named(&harness, "Resource").type_text("COM3");
+    harness.run_steps(2);
+    press(&mut harness, Key::Escape, egui::Modifiers::NONE);
+    assert!(named(&harness, "Resource").is_focused());
+    assert_eq!(named(&harness, "Resource").accesskit_node().value(), Some("ASRL3::INSTR".to_owned()));
+    press(&mut harness, Key::Enter, egui::Modifiers::NONE);
+    assert_eq!(taken(&mut harness), []);
+}
+
+/// A field left as it was follows its value: the run changes it, and what is typed then takes the place of the new one.
+#[test]
+fn a_field_left_as_it_was_follows_its_value() {
+    let mut harness = harness(common::builder(&resource()), resource(), Theme::Light, true);
+    named(&harness, "Resource").focus();
+    harness.run_steps(2);
+    harness.state_mut().elements[0].value = Some(json!("TCPIP::10.0.0.7::INSTR"));
+    harness.run_steps(2);
+    assert_eq!(named(&harness, "Resource").accesskit_node().value(), Some("TCPIP::10.0.0.7::INSTR".to_owned()));
+    named(&harness, "Resource").type_text("COM3");
+    harness.run_steps(2);
+    press(&mut harness, Key::Enter, egui::Modifiers::NONE);
+    assert_eq!(taken(&mut harness), [operate("resource", Act::Set(json!("COM3")))]);
+}
+
 /// Outside a run, the controls show their values and take no gesture, nor the focus.
 #[test]
 fn outside_a_run_nothing_is_operated() {

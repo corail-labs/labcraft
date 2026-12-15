@@ -81,8 +81,7 @@ pub enum Shape {
         points: Vec<Point>,
         stroke: Stroke,
     },
-    /// One line of text, its anchor on the middle of its height, cut with `…` at `width`; with `caret`, a caret after it,
-    /// where a value is being typed.
+    /// One line of text, its anchor on the middle of its height, cut with `…` at `width`.
     Text {
         anchor: Point,
         align: Align,
@@ -90,6 +89,5 @@ pub enum Shape {
         token: Token,
         text: String,
         width: f32,
-        caret: bool,
     },
 }
