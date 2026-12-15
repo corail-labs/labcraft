@@ -621,6 +621,7 @@ fn shapes(
             below: sized.below,
             generics: type_args.map(|types| types.variables.iter().map(|&name| name.to_owned()).collect()).unwrap_or_default(),
             types: type_args.map(|types| types.written.clone()).unwrap_or_default(),
+            coarse: sized.coarse,
         });
         let placed = Some(drawing.placed.len() - 1);
         let half = style::terminal() / 2;

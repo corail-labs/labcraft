@@ -12,7 +12,7 @@ use labcraft_types::{Interner, cut_text};
 use crate::block::Block;
 use crate::colour::Inks;
 use crate::graph::{Base, Family, Glyph, Kind, Node, Terminal};
-use crate::shape::{Detail, IconDrawing, IconDrawn, IconItem, IconShape, Paint, Run, Shape, Token, token_of};
+use crate::shape::{COARSE_NODE, Detail, IconDrawing, IconDrawn, IconItem, IconShape, Paint, Run, Shape, Token, token_of};
 use crate::style;
 use labcraft_check::outline::{Drawn, Frame, crossing, draw};
 use labcraft_check::places::Slot as _;
@@ -231,6 +231,8 @@ pub struct Sized {
     pub held: Vec<(BlockSide, u32)>,
     /// How far its outline reaches outside the block on the left, the right, the top and the bottom (spec 11.4).
     pub reach: (i64, i64, i64, i64),
+    /// Its plain rectangle below the coarse zoom (notation 7): the colours of a compact block, [`COARSE_NODE`] otherwise.
+    pub coarse: Paint,
 }
 
 impl Sized {
@@ -269,6 +271,7 @@ impl Sized {
             lanes: (Vec::new(), Vec::new()),
             held: Vec::new(),
             reach: (0, 0, 0, 0),
+            coarse: COARSE_NODE,
         }
     }
 }
@@ -1179,7 +1182,7 @@ impl Sizer {
         let drawn = self.terminals(node, &places, width, &mut shapes);
         let order = self.compact_marks(node, width, side, inks.ink, &mut shapes);
         let raised = if above.is_some() { band_height } else { 0 };
-        Sized { above: raised, ..compact(width, side, shapes, drawn, order) }
+        Sized { above: raised, coarse: inks.coarse(), ..compact(width, side, shapes, drawn, order) }
     }
 
     /// A compact block whose function places its terminals (spec 11.2, notation 3.2): as large as its places, each
@@ -1491,6 +1494,7 @@ impl Sizer {
         let below = under.max(reach_bottom) + lane_below * gap;
         let below = (below + style::grid() - 1).div_euclid(style::grid()) * style::grid();
         Sized {
+            coarse: inks.coarse(),
             lanes: (lanes_in, lanes_out),
             held: places.held.clone(),
             reach: (reach_left, reach_right, reach_top, reach_bottom),

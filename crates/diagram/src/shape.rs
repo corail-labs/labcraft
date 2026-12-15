@@ -986,6 +986,16 @@ pub struct Placed {
     /// away. Empty when it writes none, and for another node.
     #[cfg_attr(feature = "serde", serde(default))]
     pub types: Vec<String>,
+    /// Its plain rectangle below the coarse zoom (notation 7): a compact block in the colours of its body and its
+    /// outline, another node in [`COARSE_NODE`].
+    #[cfg_attr(feature = "serde", serde(default = "coarse_node"))]
+    pub coarse: Paint,
+}
+
+/// What a node drawn without [`Placed::coarse`] is painted with.
+#[cfg(feature = "serde")]
+fn coarse_node() -> Paint {
+    COARSE_NODE
 }
 
 /// The token of a run of text, from its ink (notation 2.3).

@@ -5,7 +5,7 @@
 use labcraft_format::block::Colours;
 use labcraft_graph::Rgb as Written;
 
-use crate::shape::{Colour, Token};
+use crate::shape::{COARSE_NODE, Colour, Paint, Token};
 use crate::style::{self, Rgb};
 use crate::theme::{GROUNDS, contrast, linear};
 
@@ -71,6 +71,11 @@ impl Inks {
             inks.stroke = Colour::Written(stroke, stroke);
         }
         inks
+    }
+
+    /// The plain rectangle of its block below the coarse zoom (notation 7): its body and its outline.
+    pub const fn coarse(&self) -> Paint {
+        Paint::inks(Some(self.body), Some(self.stroke), COARSE_NODE.width)
     }
 }
 

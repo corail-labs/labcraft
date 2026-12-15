@@ -1712,7 +1712,7 @@ M0v (1340 × 560 units *(proposed)*), as it reports the figure of stability (2.1
 |---|---|
 | ≥ 75% | everything |
 | 40 to 75% | no terminal names or units, and a wire that leaves a terminal of a frame shows up to it (5); the names of the wires stay; the values of a run (6.1) down to 50 % (`zoom.values`, section 10), only on hover below |
-| < 40% | shapes, wires, structure titles and the marks of their families (5); nodes as plain rectangles; no values |
+| < 40% | shapes, wires, structure titles and the marks of their families (5); nodes as plain rectangles, a compact block in the colours of its body and its outline (3.2, spec 11.2), another node in `node.fill` and `node.stroke`; no values |
 
 ## 8. Theme tokens
 

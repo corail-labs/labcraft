@@ -98,8 +98,13 @@ fn input(time: f64) -> RawInput {
 }
 
 fn frame(ctx: &egui::Context, canvas: &mut Canvas, shown: &Shown, input: RawInput) -> (Vec<ClippedShape>, Option<(String, usize)>) {
+    frame_in(ctx, canvas, Theme::Light, shown, input)
+}
+
+/// [`frame`], in `theme`.
+fn frame_in(ctx: &egui::Context, canvas: &mut Canvas, theme: Theme, shown: &Shown, input: RawInput) -> (Vec<ClippedShape>, Option<(String, usize)>) {
     let mut tab = None;
-    let mut output = ctx.run_ui(input, |ui| tab = canvas.show(ui, Theme::Light, shown).tab);
+    let mut output = ctx.run_ui(input, |ui| tab = canvas.show(ui, theme, shown).tab);
     let shapes = std::mem::take(&mut output.shapes);
     output.drop_without_applying_deltas();
     (shapes, tab)
@@ -277,6 +282,7 @@ fn the_glide_eases_from_the_old_place() {
             below: 0,
             generics: Vec::new(),
             types: Vec::new(),
+            coarse: labcraft_diagram::COARSE_NODE,
         }],
         ..Drawing::default()
     };
@@ -362,6 +368,40 @@ fn the_zoom_decides_what_shows() {
         .count();
     assert!(grounds >= 3, "{grounds}");
     assert_eq!(count(&at(1.0, 30.0), |shape| matches!(shape, Painted::Rect(_))), 1 + grounds);
+}
+
+/// Notation 7, #269: below 40 %, the rectangle of a compact block keeps the colours of its body and its outline, in
+/// both themes; a block that its file does not colour keeps `node.fill` and `node.stroke`.
+#[test]
+fn a_coarse_block_keeps_its_colours() {
+    let main = "labcraft 1\n\nfn main(a: f64) -> (r: i64, s: i64) {\n    r = g(a)\n    s = h(a)\n}\n";
+    let g = "labcraft 1\n\nfn g(x: f64) -> (n: i64) {\n    n = 1\n}\n\nterminals {\n    fill \"#9F1239\"\n    stroke \"#102030\"\n}\n";
+    let h = "labcraft 1\n\nfn h(x: f64) -> (n: i64) {\n    n = 1\n}\n";
+    let drawn = drawing_of(&[("main.lcf", main), ("g.lcf", g), ("h.lcf", h)], &ViewState::default());
+    let ctx = context();
+    install_fonts(&ctx);
+    let mut canvas = Canvas::new();
+    canvas.set_drawing(drawn.clone(), false);
+    canvas.set_viewport(0.3, Vec2::ZERO);
+    for theme in [Theme::Light, Theme::Dark] {
+        frame_in(&ctx, &mut canvas, theme, &Shown::default(), input(0.0));
+        let (shapes, _) = frame_in(&ctx, &mut canvas, theme, &Shown::default(), input(1.0));
+        let (zoom, view) = canvas.viewport();
+        // The rectangle painted at the corner of the block of the call to `callee`: its fill and its outline.
+        let painted = |callee: &str| {
+            let placed = drawn.placed.iter().find(|placed| placed.opens == callee).expect("the call");
+            let corner = canvas.rect.min + (Vec2::new(placed.x as f32, placed.y as f32) / 100.0 - view) * zoom;
+            shapes
+                .iter()
+                .find_map(|clipped| match &clipped.shape {
+                    Painted::Rect(rect) if (rect.rect.min - corner).length() < 0.01 => Some((rect.fill, rect.stroke.color)),
+                    _ => None,
+                })
+                .expect("a plain rectangle")
+        };
+        assert_eq!(painted("g"), (Color32::from_rgb(0x9F, 0x12, 0x39), Color32::from_rgb(0x10, 0x20, 0x30)), "{theme:?}");
+        assert_eq!(painted("h"), (theme.color("node.fill"), theme.color("node.stroke")), "{theme:?}");
+    }
 }
 
 /// An icon that `check` only warns about (`LC5009`) draws within its grid, quickly: a text of size 100,000, at the

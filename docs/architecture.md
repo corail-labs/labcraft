@@ -1498,7 +1498,8 @@ pub fn svg_not_drawn(function: &FunctionRef, diagnostics: &[Diagnostic], theme: 
   click and its shapes shown or not.
 - **What shows at each zoom** (notation 7) is in the `Drawing` too: each text has a `Detail` (a title at every zoom,
   a label from 40 %, the name of a terminal or its unit from 75 %), and below 40 % a node is the rectangle of its
-  `Placed` in `COARSE_NODE`.
+  `Placed` in its paint `coarse`: the body and the outline of a compact block, as `colour::Inks::of` gives them, and
+  `COARSE_NODE` for another node.
 - **An icon** comes in two forms: its numbers as its file writes them, for the SVG, and in numbers of its grid, a
   path in absolute segments read by `check` (`check::path_segments`, the reader of `LC5008`), for the canvas.
 - **Coordinates are integers**, in hundredths of a unit, in `i64`: every text is cut before it is measured, and

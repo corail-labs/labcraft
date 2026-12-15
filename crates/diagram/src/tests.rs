@@ -3906,6 +3906,27 @@ fn color_gives_the_band_as_written_and_tints_the_body() {
     assert!(fills(&sized).contains(&Colour::Written(0x2F_6F9F, 0x2F_6F9F)), "{:?}", fills(&sized));
 }
 
+/// Notation 7, #269: below the coarse zoom, a compact block is a rectangle in the colours of its body and its outline
+/// (`fill`, the tint of `color`, `stroke`); in the standard view, a call keeps `COARSE_NODE`.
+#[test]
+fn the_coarse_rectangle_of_a_block_takes_its_body_and_its_outline() {
+    use crate::shape::{COARSE_NODE, Colour, Paint};
+    let written = |rgb| Some(Colour::Written(rgb, rgb));
+    let sized = g_sized("\nterminals {\n    fill \"#9F1239\"\n    stroke \"#102030\"\n}\n");
+    assert_eq!(sized.coarse, Paint::inks(written(0x9F_1239), written(0x10_2030), COARSE_NODE.width));
+    // The tint of `#2F6F9F` worked out by hand in `color_gives_the_band_as_written_and_tints_the_body`, not its band.
+    let sized = g_sized("\nterminals {\n    color \"#2F6F9F\"\n}\n");
+    assert_eq!(sized.coarse, Paint::inks(Some(Colour::Written(0xDE_E8F0, 0x22_303D)), COARSE_NODE.stroke, COARSE_NODE.width));
+    assert_eq!(g_sized("").coarse, COARSE_NODE);
+    // The same call in the standard view.
+    let callee = format!("labcraft 1\n\n{G}\nterminals {{\n    fill \"#9F1239\"\n}}\n");
+    let main = "labcraft 1\n\nfn main(v: f64) -> (r: i64) {\n    r = g(v)\n}\n";
+    let (checked, names) = checked(&[("main.lcf", main), ("g.lcf", &callee)]);
+    let graph = graph(&checked, &names, "main.lcf");
+    let node = graph.nodes.iter().find(|node| matches!(node.kind, Kind::Call { .. })).unwrap();
+    assert_eq!(Sizer::new(true).size(node, None, None).coarse, COARSE_NODE);
+}
+
 // The mask of a library (spec 11.3). `lib.g(x) -> (n)` is called by `main`; the manifest of `lib` is `manifest`, and `sections`
 // follows the function. The block is 40 × 40 (11.2), the band 12 high (notation 3.2).
 

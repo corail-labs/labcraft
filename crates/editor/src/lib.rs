@@ -22,7 +22,7 @@ use std::sync::Arc;
 
 use egui::{Color32, PointerButton, Pos2, Rect, Response, Sense, Ui, Vec2};
 use labcraft_diagram::style;
-use labcraft_diagram::{COARSE_NODE, Choice, Drawing, Leaving, Overlay, Reframing, Series, Shape, TabKind, Trace};
+use labcraft_diagram::{Choice, Drawing, Leaving, Overlay, Reframing, Series, Shape, TabKind, Trace};
 
 mod blockdrag;
 mod blockview;
@@ -2660,7 +2660,7 @@ impl Canvas {
                 // A node as a plain rectangle (notation 7).
                 let corner = to_screen(offset + Vec2::new(placed.x as f32, placed.y as f32) / 100.0);
                 let size = Vec2::new(placed.width as f32, placed.height as f32) / 100.0 * zoom;
-                painter.add(paint::coarse_rect(Rect::from_min_size(corner, size), COARSE_NODE, theme, zoom));
+                painter.add(paint::coarse_rect(Rect::from_min_size(corner, size), placed.coarse, theme, zoom));
                 continue;
             }
             if let Some(painted) = self.painter.group(ctx, drawing, index, theme, step) {
