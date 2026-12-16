@@ -435,7 +435,8 @@ dmm, e1 = visa.open(resource)
   no node.
 - **Naming a constant**: `limit = 240 V` makes a *named constant*, for a value that feeds several terminals or that
   the user wants to place. In the diagram it is a small node without a body: its name, its value and one output
-  terminal, called `value` (visual notation, 3.1). It stays a constant: each terminal it reaches gives it a type, as
+  terminal, called `value` (visual notation, 3.1; from 0.8.0, its name only when it says more than the input it feeds,
+  2.7). It stays a constant: each terminal it reaches gives it a type, as
   for a constant written on that terminal (3.4), so `limit` can go to an `f32[V]` and to an `f64[mV]`. A name given to
   a named constant is the same constant. An array that holds only constants is a constant; an array that holds a wire
   (`k = [s, s]`) is not: it is a node that receives its wires, which the user places too, and it has the type of its
@@ -599,7 +600,8 @@ has one text:
 - **Items of `layout`**: the `frame size` item, the `frame … size` items of the structures by name, the `input` items,
   then the `output` items, each in signature order (an entry that names no terminal after those of its kind), then the
   `node` items by name, then the `wire` items by source and destination, the `frame`, `node` and `wire` items in code
-  point order on the text of the reference (so `#close` comes before `dmm`), then the `element` items (11.5, 0.6.0)
+  point order on the text of the reference (so `#close` comes before `dmm`; an open wire, whose destination is `?`, by its
+  end after that, the smaller x first, then the smaller y), then the `element` items (11.5, 0.6.0)
   by name in code point order, then the items kept for the containers (11.5), as written and in their written order.
   Ties keep the written order, and so do the points after `via`. A coordinate that is an integer literal in
   the range (section 11) is written in plain decimal: `1_000` becomes `1000`, `-0` becomes `0`.
@@ -1399,7 +1401,7 @@ every value already queued, then `queue.closed`, and ends: nothing is lost, and 
   lists those that were never closed ([commands.md](commands.md) 7).
 - **What 0.7.0 leaves out**: a queue that drops its oldest value rather than wait, a queue found by its name, a reply
   to a request (`reply<T>`, which a queue of capacity 1 does today), the library of actors, which needs the generics
-  of the user (after 0.8.0).
+  of the user (a later release).
 
 **Notifiers.**
 
@@ -1466,6 +1468,7 @@ to it.
 | Maps and sets (6.4) | M2 |
 | Timed loops, cyclic tasks (6.4) | Horizon 2 |
 | The `frame size`, `input` and `output` entries of `layout` (11), which the editor writes | M1 |
+| The `size` of a constant and the open wire in `layout` (11) | 0.8.0 (M1) |
 
 **Libraries.**
 
@@ -1784,10 +1787,14 @@ layout {
   the frame spans from the origin to `(w, h)`, and further wherever its content needs, negative coordinates
   included, so a node moved above it leaves `frame size` as it is. The frame always holds what it holds: a size too
   small for its content is drawn as large as the content needs, and the editor never writes one. Without this
-  entry, the size is automatic; surrounding nodes with a structure writes none. A `match` or a `handle` unfolded
+  entry, the size is automatic; surrounding the nodes selected with a structure writes none, and a structure drawn by its
+  two corners (0.8.0, visual notation 2.7) writes the size drawn. A `match` or a `handle` unfolded
   gives the width to every arm and the height that its arms lack to its last one; in tabs, every arm takes the whole
   box. A `frame … size` entry on a node that is no structure names nothing (`LC5004`). The editor marks a frame of
   fixed size by its corner, and "Remove the fixed size" deletes the entry (visual notation 2.4).
+- **`node k at (x, y) size (w, h)`** (0.8.0) is also the size of a named constant (5.1) that is a text or an array of
+  constants, enlarged by hand so that it reads whole (visual notation 2.7). `w` and `h` are above zero (`LC5005`), and a
+  size needs the position before it. On another node, the size names nothing (`LC5004`). It says nothing of the value.
 - **`input x at y`** and **`output x at y`** set the height of a terminal of the frame of the function, moved
   by hand along its edge: an input on the left edge, an output on the right one. `y` is where its wire
   meets the edge, in the coordinates of the frame. `input err` and `output err` name the two terminals of a
@@ -1850,6 +1857,13 @@ layout {
   that reaches a node twice through inputs without a name (`[x, x]`, a variadic parameter) counts as
   one wire for an entry that does not number its place (above). Two entries for one wire, one terminal or the frame are an error (`LC5007`).
 - Wires without a route are routed automatically.
+- **An open wire** (0.8.0) is a wire that the user left unfinished, `?` in the place of the node it goes to and its end
+  after `at`: `wire value -> ? via (110, 56) (110, 96) at (220, 96)`. It starts at a value, named without a terminal,
+  never at a label; its points and its end are in the frame of the body that binds the value. It joins nothing, so the
+  body does not say it and the program computes the same without it; it is an error all the same (`LC5025`), as a hole
+  is (5.1), so that a function does not run half drawn. A value can have several, each with its own end: two with the
+  same end are `LC5007`. A name that several bodies bind is ambiguous (`LC5006`), and the wire is the same error. `fmt`
+  keeps the entry while the function binds its value.
 - **View of a node**: compact by default, standard on request (visual notation, section 3).
   `view standard` or `view compact` sets the view of a node, alone or after its position. The IDE
   preference "everything in standard" is not in the file.
@@ -2722,8 +2736,9 @@ layout_section = "layout" "{" { layout_item } "}" ;
 layout_item    = "frame" [ node_ref ] "size" point       (* the frame of the function, or of a structure (11);
                                                              a structure named `size`: frame size size (…) *)
                | ( "input" | "output" ) IDENT "at" number  (* a terminal, its height on its edge *)
-               | "node" node_ref ( "at" point [ view ] | view )
+               | "node" node_ref ( "at" point [ "size" point ] [ view ] | view )   (* size: 0.8.0, a constant (11) *)
                | "wire" terminal_ref "->" terminal_ref [ "via" point { point } ]
+               | "wire" IDENT "->" "?" [ "via" point { point } ] "at" point   (* 0.8.0, an open wire (11) *)
                | "element" IDENT "at" point [ "size" point ]   (* a panel element, 11.5 (0.6.0) *)
                | ( "stack" | "grid" | "tabs" | "group" ) …     (* kept for the containers: read to the end of its
                                                                   line or to its closing "}", LC4006, 11.5 *) ;

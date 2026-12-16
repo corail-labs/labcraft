@@ -3,12 +3,13 @@
 *Last updated: 2026-12-16. Status: implemented for M0a (sections 1 to 9), M0b (section 10) and M0v
 (section 11); M0 is tagged `v0.3.0-m0`. Section 12, M1, is implemented for 0.4.0 (tag `v0.4.0`). The real I/O of
 0.5.0 (tag `v0.5.0`) is described in [io.md](io.md) and the pages of its libraries. Section 13, the panel, is
-implemented for 0.6.0 (tag `v0.6.0`), and section 14, several loops, for 0.7.0 (tag `v0.7.0`).*
+implemented for 0.6.0 (tag `v0.6.0`), and section 14, several loops, for 0.7.0 (tag `v0.7.0`). Section 15, drawing with
+the mouse, is written for 0.8.0, before its code.*
 
 How the Rust code is arranged. Sections 1 to 9: M0a, the crates `types`, `graph`, `format` and `check`, the app
 `labcraft-cli`, and `xtask`. Section 10: M0b, the crates `ir`, `runtime`, `engine` and `mcp`, and the native crate of
 `visa`. Section 11: M0v, the crates `trace`, `diagram` and `editor`, and the viewers. Section 12: M1, an outline. Section 13:
-0.6.0, the panel. Section 14: 0.7.0, several loops. It is written for whoever
+0.6.0, the panel. Section 14: 0.7.0, several loops. Section 15: 0.8.0, drawing with the mouse. It is written for whoever
 implements them, person or agent. The contract
 to meet is elsewhere: [spec](language-spec-v0.md), [command line](cli.md),
 [acceptance scenarios 2, 4, 5](acceptance-m0.md), [corpora](../tests/acceptance/README.md). The layers
@@ -2684,3 +2685,53 @@ side, the language (1, 2, 3, 5) and the window (4a after 1 and 2, then 4b after 
 6. **Before the tag.** `examples/soak_bench/` and its simulation files, the scenarios of
    [acceptance-0.7.0.md](acceptance-0.7.0.md) by hand, a review of the style of the channels and of `events`, 8 hours of
    fuzzing, the release. Needs 1 to 5.
+
+## 15. 0.8.0: drawing with the mouse
+
+*Written with step 0 of 0.8.0 (2026-12-16), from the decisions of the owner of 2026-12-16. The contract is in
+[visual-notation.md](visual-notation.md) (2.7), the [spec](language-spec-v0.md) (11 and 14.6),
+[commands.md](commands.md) (9.11), [ide.md](ide.md) (3 and 4) and [cli.md](cli.md) (`LC5025`); the scenarios are
+[acceptance-0.8.0.md](acceptance-0.8.0.md). What follows is the arrangement of the code.*
+
+The release adds no concept to the language: its program runs as in 0.7.0. `ir` and `runtime` do not change.
+
+### 15.1 Crates and layers
+
+| Layer | Crate | In 0.8.0 |
+|---|---|---|
+| L0 | `types` | `LC5025` |
+| L1, L2 | `graph`, `format` | The `size` of a `node` entry and the open wire of `layout`, read, kept and written in canonical form |
+| L3 | `check` | `LC5025`; `LC5004`, `LC5005`, `LC5006` and `LC5007` on the two new forms; the fields of a struct that fit a type, asked by `edit` and by the window; the uses of a type and of its members |
+| L4 | `edit` | `structure.surround` with a hole, a place and a size; a path as `from`; `wire.leave`, `node.resize`, `node.set_unit`, the `type.*` commands; the open wire that follows a rename, a delete and a change of frame |
+| L5 | `diagram` | The frame that two corners give, for the preview; the shapes of the constants; the open wire; the stub past the pill of a field; no terminal for a structure that gives nothing |
+| L6 | `engine` | The commands of 9.11 and their settings |
+| L7 | `editor` | The wire by clicks, the tool of two points, the click, the drag and the corner of a constant, the list of fields |
+| L8 | `ide` | The list of quick insertion, the group `Structures` of `Palette`, the list of the arms of an `events`, the view `Type` |
+
+### 15.2 What to hold
+
+- **One state for the wire being drawn.** A drag, clicks and the keyboard (`W`, notation 2.6) are three ways into one
+  gesture: one state, one verdict (`ports::wiring`), one end. A second path would drift from the first.
+- **What the preview shows is what is written.** The frame previewed by the tool of two points, its nodes lit and its
+  growth come from `diagram`, which sizes every frame; `structure.surround` is given the place and the size previewed,
+  and a test holds the two together. `editor` computes neither.
+- **The shape of a constant is in `diagram`**, for every constant and every drawing. `editor` asks which shape is under
+  the pointer, and acts on the answer.
+- **The hints.** A step that changes a row of the table of gestures (notation 2.6) changes `hints.rs` with it: a test
+  ties them.
+- **The uses of a type** come from the resolution of `check`, never from a search in the text.
+
+### 15.3 Order of work
+
+Each step ends with something the owner tries. The blocks go apart, beside the other steps.
+
+0. **The documents.** Notation 2.7, the spec, [commands.md](commands.md), [ide.md](ide.md), this section,
+   [acceptance-0.8.0.md](acceptance-0.8.0.md), the roadmap.
+1. **Adding a node.** The list, the right-click, the structures in `Palette`, the tool of two points, the hole and its
+   dashed box, the arms that come with the first wire, a structure that gives nothing (scenarios 2, 3 and 6).
+2. **Constants.** The shapes, the click, moving, folding back, the size, the unit of `with_unit` (#378) (scenario 4).
+   Needs 1 for the hole.
+3. **Wires.** The wire by clicks, the open wire, the first `after:` of a node (#349) (scenario 5).
+4. **Types.** A field of a struct (#276), the view `Type` (#277), the arms of an `events` (scenarios 7, 8 and 9).
+5. **The blocks** of `array`, `time`, `file`, `console` and the two of units (scenario 10). Needs 0 only.
+6. **The release.** `soak_bench` built with the mouse (scenario 1), the long fuzz, the notes.

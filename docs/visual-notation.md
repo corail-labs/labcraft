@@ -1,6 +1,6 @@
 # Visual notation — v0
 
-*Last updated: 2026-12-16. Status: draft, nothing is frozen; the compact view (3.2), automatic placement (2.1), wire routing (2.2), the font (2.3), the values of a run (6.1) and the theme (8) are implemented for M0v; editing by hand (2.4), the editing states (2.5) and color by type (4.3) for 0.4.0; the wires of a channel (4.1) and the frame of `events` (5.3) for 0.7.0 (tag `v0.7.0`).*
+*Last updated: 2026-12-16. Status: draft, nothing is frozen; the compact view (3.2), automatic placement (2.1), wire routing (2.2), the font (2.3), the values of a run (6.1) and the theme (8) are implemented for M0v; editing by hand (2.4), the editing states (2.5) and color by type (4.3) for 0.4.0; the wires of a channel (4.1) and the frame of `events` (5.3) for 0.7.0 (tag `v0.7.0`); drawing with the mouse (2.7) is written for 0.8.0, before its code.*
 
 How a LabCraft diagram is drawn. The language spec (`language-spec-v0.md`) defines the text; this
 document defines its graphical view. It serves the M0v viewer and the M1 editor and, before them,
@@ -586,7 +586,7 @@ set aside: too close to a constant at a glance, and heavy on a wide node.
 ### 2.6 Gestures and keys (M1)
 
 What the hand and the keyboard do in the editor of M1, decided with the owner on 2026-11-15, after the prototype of
-2.4. Every gesture ends in a command of [commands.md](commands.md), section 9, the same that an agent calls; a gesture
+2.4; what 0.8.0 changes is in 2.7. Every gesture ends in a command of [commands.md](commands.md), section 9, the same that an agent calls; a gesture
 in progress writes nothing (2.4).
 
 - **The keys are the user's.** Each binding below is a default. The user changes it in their settings, never in
@@ -871,6 +871,175 @@ the canvas shows.
   limit", "default 1.0" or "required input, not wired". A wire is reached from its terminals. What the status bar says
   (an undo and its author, a refusal) is announced.
 
+### 2.7 Drawing with the mouse (0.8.0)
+
+What 0.8.0 changes so that a program is drawn with the mouse, without the view `Text` (decisions of the owner,
+2026-12-16, on five sheets). Where this section differs from 2.4 to 2.6, 3.1 to 3.3, 5.2 and 5.3, it holds from 0.8.0;
+the step that builds a part brings the other sections, the table of 2.6 among them, into line with it. Every gesture
+still ends in commands that an agent calls too ([commands.md](commands.md), 9.11), and is one step of undo.
+
+Three gestures change their meaning, an exception to the rule of 2.6 decided by the owner: a click on a terminal, a
+click on a constant and a drag of a constant.
+
+| Gesture | On | Until 0.7.0 | From 0.8.0 |
+|---|---|---|---|
+| Click | a terminal | Selects it | Selects it and starts a wire ("A wire by clicks"). Setting: "click on a terminal", `wire` by default; `select` only selects |
+| Click | a constant | Selects its node | Selects the constant and acts on it: changes a boolean, opens a field or a list ("Constants") |
+| Shift+click | a constant | Adds its node to the selection | Selects the constant without acting on it |
+| Drag | a constant | Draws a wire to a second input | Moves the constant; a wire starts from its terminal |
+| Drag | the corner of a text or of an array | — | Changes its size |
+| Click, twice | the canvas, a structure chosen in the list | Asks for a value, then places the structure | Draws the structure from corner to corner, around the nodes it touches |
+| Click | the empty canvas, a wire started | — | Adds a bend |
+| Double-click | the empty canvas, a wire started from an output | — | Leaves the wire open there |
+| Right-click | the empty canvas | Specified, not built | Opens the list of quick insertion |
+
+A press that moves less than 4 points on the screen before its release is a click; more is a drag.
+
+**One list to add a node.** Space, a right-click on the empty canvas and a wire dropped on it open the same list, at the
+pointer:
+
+- **At rest**, under the search field: `Structures`, one row of five buttons, `match`, `handle`, `for`, `loop` and
+  `events`, each with its mark; `Recent`, the four functions inserted last; `Functions`, the libraries, folded, each
+  with how many functions it has. A click on a library or Right unfolds it. Left and Right go along the row of buttons.
+- **Once something is typed**, the titles go and the best answers come first, as 2.6 orders them, the structures among
+  them by their name.
+- **A row** shows the icon of the function, its name, its signature with the names alone, `err` left out, and its
+  library; the whole signature, with its types, is on hover.
+- **Its height** shows ten rows at least when the window holds them; with no room below the pointer, it opens upward.
+- **From a wire**, the structures that take its value stay, the others are greyed: `handle` for an error; `match` for a
+  boolean, an integer, a text or an enumeration; `for` for an array; `events` for a notifier.
+- **From a right-click**, the list has `Paste` at its bottom. Setting: "right-click on the empty canvas", `list` by
+  default; `menu` opens a menu first, with "Add a node…" and "Paste".
+
+The panel `Palette` has the structures too, as a group on top, open ([ide.md](ide.md) 4).
+
+**A structure in two points.** A structure chosen in the list, or by a click in `Palette`, is not placed: the pointer
+becomes a cross with the mark of the structure, for one structure.
+
+- **Two corners.** A click gives the first corner, a click the second; a press, a drag and a release do the same. Both
+  land on the grid of 8. Escape gives the tool up and writes nothing.
+- **What it surrounds.** The structure goes in the frame under its first corner. The nodes of that frame that the
+  rectangle touches go in, as a selection rectangle takes them, a node half inside included: left out, it would lie
+  under the edge. They are lit in `select.stroke` while the second corner moves, and the status bar counts them. They do
+  not move, and what crosses the frame follows 2.6, "Surrounding with a structure". On the empty canvas, the structure
+  is empty.
+- **The preview is the frame itself**, its band and its tabs included. The frame goes past the corners where it must:
+  upward when the nodes leave no room for its band and its tabs, sideways and downward for a node half inside.
+- **Its size** is written (`frame … size`, spec 11), since the user drew it; "Surround with" still writes none.
+- **The default size.** A double-click, or Enter a second time after the choice in the list, places the structure at its
+  default size, 160 × 96 or what its tabs need, its corner at the pointer. So does a drag from `Palette`, where it is
+  released. It takes the nodes it touches in the same way.
+- **Its entry is a hole** `?`, wired afterwards: no list of values opens first. `match` starts with the arm `other`,
+  `handle` with `ok` and `other`, `loop` with the hole of its `until`, and `events` with `timeout 1 s`. "Surround with
+  ▸" (2.6) keeps its list of values, since the selection already says what it reads. A structure chosen from a wire
+  takes that wire in place of the hole.
+- **The arms come with the first wire.** The first wire on the hole of a `match` whose only arm is still `other` writes
+  its arms: `true` and `false`, or each variant of an enumeration. The nodes of `other` stay in the first. It is the
+  same step as the wire.
+- **A refusal** is said at the second corner, in the status bar, and writes nothing: the refusals of
+  `structure.surround` ([commands.md](commands.md), 9.6).
+
+**Constants.** The shape of a constant says its type, and its color doubles it (4.3). It holds for every constant:
+written on a terminal, named (3.1), the default of an input of the function, the first value of a register.
+
+| Constant | Drawn as | A click |
+|---|---|---|
+| Boolean | a toggle, without text | changes it |
+| Number, duration | a box rounded on its left, its unit in the color of its family | opens a field |
+| Text | a box with a bar on its left | opens a field |
+| Enumeration, error category, `none`, function reference | a box with a small arrow on its right | opens the list of its values |
+| Array of constants | a box between brackets, its first elements, then how many it has (`0.1, 0.2, … 12`) | opens a field |
+| Hole `?` | a box dashed in `mark.invalid` (2.5) | opens a field *(proposed)* |
+
+- **Its box** is 12 high, so that it clears the wires of the places next to its own, 8 above and 8 below *(proposed)*. A
+  line joins it to its terminal, always, however short. A text is cut at 12 cells, the others at 8. With "Color wires by
+  type" off and in an export, the shapes stay and the color is the neutral ink.
+- **What has none.** An input left to its default keeps its dot (2.5). A struct is a construction, whose fields have
+  their constants.
+- **Moving.** A drag moves it, on the grid of 8. A constant written on a terminal becomes a named constant (spec 5.1)
+  where it is dropped, named after the input it feeds (`duration`), or `constant` when that name says nothing (`a` and
+  `b` of `core`, a value of a variadic parameter), numbered when taken (N-14). Brought back within 8 of the place it
+  would have on its terminal *(proposed)*, a named constant with one reader and no size is written on the terminal
+  again, and the text comes back as it was.
+- **Its name.** A name that nobody chose is not drawn beside it: that of an input it feeds, or `constant`, numbered or
+  not, as this gesture gives it. It shows on hover, and on its wire as any name does (4). Any other name is drawn, as
+  `limit` on an input `b`. The rule reads the text alone, so a file opened again draws the same. Setting: "show constant
+  names", which draws all of them, off by default.
+- **A wire to a second input** starts from the terminal that the pointer makes appear on the right of the box, and
+  makes a named constant, as the drag of 2.6 did.
+- **Size.** A text or an array has a corner, shown on hover and when it is selected, that a drag moves by steps of 8: it
+  reads whole, a line break drawn `↵`, an array one element per line, with a scroll bar in the editor for what does not
+  hold and a last line `…` in an export. One written on a terminal becomes a named constant in the same step. Its size
+  is on its line of `layout`, `node command at (40, 32) size (200, 88)` (spec 11). In an array so shown, a click on an
+  element edits it, and `+` adds one. In a field of several lines, Enter makes a line, and Ctrl+Enter or a click
+  elsewhere writes.
+- **Delete** removes the constant selected: from its terminal, or its node. Escape closes the field and leaves the
+  constant selected.
+- **What stays in its place.** The template of a `string.format` (spec 5.4), an error category (`category: io.timeout`)
+  and a unit are text of the call, which no wire could bring: they are neither moved nor enlarged, and the refusal says
+  so. A click on a template opens a field of several lines. The default of an input of the function belongs to its
+  signature: a click acts on it, and a drag moves its terminal, as in 2.6.
+- **The unit of `core.with_unit` and `core.unitless`** (#378) is given where the glyph shows it: a click on
+  the glyph opens a field with the list of the units (`V`, `mV`, `Ω`…), searched as "Type…" searches them (2.6), and
+  the field is open when the node is inserted. Enter writes it (`node.set_unit`); Escape leaves the node without, a
+  hole in its glyph.
+
+**A wire by clicks.** The drag of 2.6 stays; a click on a terminal starts a wire too, from an output or back from an
+input, and the inputs that would take it are lit as for a drag (2.5).
+
+- **Bends.** Each click on the empty canvas puts one on the grid of 8; Backspace takes the last one away. They are the
+  `via` points of the wire, each in the entry of the frame where it was clicked (spec 11).
+- **The end.** A click on a terminal ends the wire, and does what a drop there does: it replaces a wire (2.4), takes the
+  value out of a loop, adds an output to an arm, reads Alt as a drop does. Over an input that refuses it, the click
+  writes nothing, the reason shows (2.5) and the wire goes on. Nothing is written before the end. Escape gives the wire
+  up and leaves the terminal selected, so that Delete then empties it.
+- **The list.** Space or a right-click, a wire started, opens the list of nodes, filtered; the node chosen is wired, the
+  bends kept.
+- **A double-click on an input** that holds nothing opens its field, as in 2.6: the second click on the same terminal
+  gives the wire up.
+- **A branch.** Alt and a click on a wire start one, as Alt and a drag do.
+- **The first `after:` of a node** (#349). The order terminal of a node shows on hover of the node, and on
+  every node that can take it while a wire is drawn, in `ink.muted`, where an `after:` has it (3.1, 3.2). A wire ended
+  there writes `after:` (`wire.connect` to `node.after`), whatever the type of its value.
+
+**An open wire.** A double-click on the empty canvas, a wire started from an output, leaves the wire there, its bends
+kept; the first click of the two adds none. "Leave the wire open", at the bottom of the list that a wire opens, does the
+same *(proposed)*.
+
+- **It is written** in `layout`, since it changes nothing that the program computes:
+  `wire value -> ? via (110, 56) (110, 96) at (220, 96)` (spec 11). It is an error, `LC5025`: the program does not run
+  until it is wired or removed, as with a hole.
+- **Drawn** in `mark.invalid`, dashed, with a hollow end, in every drawing, as the other states of the file (2.5). Its
+  tooltip says "`value` goes nowhere yet".
+- **A click on its end** takes it up again, its bends kept; wired, the entry becomes that of the wire, in one step.
+  Escape leaves it as it was. A drag of its end moves it. Delete removes it.
+- **It stays in its frame.** Left outside the frame of its value, it is refused for now: a loop would have to choose
+  between a `last` and a `collect` without knowing what reads it.
+- **From an input**, the double-click opens the list of what gives that value: the input is a hole already, which the
+  drawing shows.
+
+**A structure that gives nothing.** A `match`, a `handle` or an `events` whose arms yield nothing shows nothing on its
+right edge: no `_`, which read as an output to fill. While a wire from a value of an arm is drawn, the inner right edge
+of that arm lights in `select.stroke`, with `New output`; the drop, or the click, adds the output
+(`structure.add_yield`), that arm yielding the value and the others a hole, as 2.6 says. A `loop` or a `for` lights its
+edge in the same way, with the mark of what it would make (`[•]`, `•]`, `↻`).
+
+**A field of a struct** (#276). A wire of a struct ended on an input that does not take it offers its fields that fit:
+
+- one fits: it is taken at once; several: a short list, `.voltage  f64[V]`; none: the refusal of 2.5. "Show all", at the
+  bottom of the list, shows the others, greyed, with the reason. The fields of a struct in a struct are listed in full
+  (`.source.limit`), three levels down at most;
+- it writes the path as the argument (`core.lt(volts, step.high)`), in one `wire.connect` from `step.high`. A click on
+  the pill `.high` (3.3) opens the list again and changes the field, the route kept;
+- past the pill, the wire takes the family and the color of the field, for a short stub up to its terminal. An image has
+  the stub too.
+
+**The arms of an `events`.** The `+` after its tabs, and "Add arm…", open a list: the controls, the element parameters
+and the notifiers that have no arm yet, then `timeout 1 s` when there is none, then "Type it…", which opens the field of
+2.6. A control or a notifier comes with its value, `gain(x)`, its name numbered when taken; a `button` comes without,
+`stop`. "With its value", checked or not in the context menu of the tab, changes it (`structure.set_patterns`). "Add
+arm…" of a `match` and of a `handle` does not change.
+
 ## 3. Nodes
 
 A function call has **two views**:
@@ -887,6 +1056,8 @@ the file, like the branch shown in a `match` (N-2). **Primitives** are not a spe
 case: they are the `core` functions whose compact view is a D with a glyph (3.2); a project's own
 `add` is an ordinary function, with no glyph. The choice
 of view changes nothing in the program: the text, its canonical form and its diffs stay the same.
+
+From 0.8.0, the constants, a field access and the wires left open are drawn as 2.7 says, in both views.
 
 ### 3.1 Standard view
 

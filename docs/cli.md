@@ -6,7 +6,8 @@
 and `mcp setup` for 0.4.0; real endpoints (`--real-time` with real names, `--allow-hardware`, `--allow-path`) for
 0.5.0 (tag `v0.5.0`, [io.md](io.md)); the panel (`LC5020` to `LC5024`, the element parameters of a function run
 directly, an `indicator` refused by `--set`) for 0.6.0 (tag `v0.6.0`); several loops (`LC4009` to `LC4011`, `LC4107`,
-`LC4108`, `LC8010`) and `--replay` (`LC8114`) for 0.7.0 (tag `v0.7.0`).*
+`LC4108`, `LC8010`) and `--replay` (`LC8114`) for 0.7.0 (tag `v0.7.0`); the open wire (`LC5025`) is written for 0.8.0,
+before its code.*
 
 This document is the contract of `labcraft-cli fmt`, `labcraft-cli check`, `labcraft-cli run`,
 `labcraft-cli diagram` and of the command line of the desktop IDE `labcraft` (section 8): their arguments, exit codes, reports and diagnostic codes. An agent reads the reports below to fix a program without help,
@@ -109,7 +110,7 @@ An entry that names an input or an output of the function, or a line such as `k 
 file cannot tell from a constant, stays for `check` (spec 11).
 
 **Layout entries outside a function.** An `extern` file has no node, so `fmt` removes all of its
-entries, even those that name a parameter (`LC5004`); an item kept for the containers of the panel stays, for `check` to
+entries, even those that name a parameter (`LC5004`), and (0.8.0) the `size` of a constant that cannot have one, whose position stays; an item kept for the containers of the panel stays, for `check` to
 refuse (`LC4006`). In a type file it removes none: the section
 stays for `check` to refuse (`LC0104`).
 
@@ -505,10 +506,10 @@ section 3), not a diagnostic.
 | `LC5001` | error | Panel element declared twice, or (0.6.0) with the name of an element parameter of its function | 10, 10.1 |
 | `LC5002` | error | `control` with the name of an output only, or `indicator` with the name of an input only | 10 |
 | `LC5003` | warning | Panel kind that LabCraft does not know (section 10); the element works, drawn as a plain box with its name and its value, and its arguments other than `default:` are not judged | 10 |
-| `LC5004` | warning | Layout entry that names nothing: a `node` entry on no node (an input, an output, a line such as `k = step.low`), a `frame … size` entry on no structure, a `wire` entry that starts at no value or label, ends at no node or output, names an input that the node does not have (a place past its inputs included), or starts with a terminal (`raw.session`). An `input` or `output` entry on no input or output of that kind. An `element` entry on no element of the panel (0.6.0, spec 11.5). Every entry of an `extern` but an item kept for the containers (`LC4006`). `fmt` removes those that a single file can tell (spec 11) | 11 |
-| `LC5005` | error | Coordinate that is not an integer literal in the range, written in decimal (`5.0`, `1e3`, `2000000`, `0x10`); from 0.6.0, the `size` of an `element` entry that is not above zero | 11, 11.5, 3.4 |
-| `LC5006` | warning | Layout entry that is ambiguous (a `node` or `frame … size` entry on a name defined in several bodies, a `wire` entry that matches several wires: naming the input settles it), or a `wire` entry whose value and node exist with no wire between them | 11 |
-| `LC5007` | error | Two layout entries for the same node, wire, terminal, frame or (0.6.0) panel element, `node x at (…)` and `node x view standard` included | 11, 11.5 |
+| `LC5004` | warning | Layout entry that names nothing: a `node` entry on no node (an input, an output, a line such as `k = step.low`), a `frame … size` entry on no structure, (0.8.0) the `size` of a `node` entry on no named constant that is a text or an array, a `wire` entry that starts at no value or label, ends at no node or output, names an input that the node does not have (a place past its inputs included), or starts with a terminal (`raw.session`). An `input` or `output` entry on no input or output of that kind. An `element` entry on no element of the panel (0.6.0, spec 11.5). Every entry of an `extern` but an item kept for the containers (`LC4006`). `fmt` removes those that a single file can tell (spec 11) | 11 |
+| `LC5005` | error | Coordinate that is not an integer literal in the range, written in decimal (`5.0`, `1e3`, `2000000`, `0x10`); from 0.6.0, the `size` of an `element` entry, and from 0.8.0 that of a `node` entry, that is not above zero | 11, 11.5, 3.4 |
+| `LC5006` | warning | Layout entry that is ambiguous (a `node` or `frame … size` entry, or (0.8.0) an open wire, on a name defined in several bodies, a `wire` entry that matches several wires: naming the input settles it), or a `wire` entry whose value and node exist with no wire between them | 11 |
+| `LC5007` | error | Two layout entries for the same node, wire, terminal, frame or (0.6.0) panel element, `node x at (…)` and `node x view standard` included, and (0.8.0) two open wires of one value with the same end | 11, 11.5 |
 | `LC5008` | error | Invalid icon: a side of the grid that is not an integer from 8 to 256 written in decimal digits, `path` syntax, a radius or a size not above zero, `inf` or `nan`, a number not written in decimal (`0x10`, spec 3.4), an `accent` token that is not in the visual notation, section 8, or is `select.stroke` or `node.active`, more than 256 shapes, or more than 4,096 segments or 64 KiB of path in all *(proposed)*. Its calls show the label instead (spec 11.1) | R-14 |
 | `LC5009` | warning | Icon shape that leaves the grid: what it draws goes below 0, past the width of the grid across or past its height down, a text by its box in the font of the notation (11.1) | R-14 |
 | `LC5010` | error | Panel element that does not say its type (not an input or an output, a kind that holds several types or, from 0.6.0, that the table of the kinds does not hold, no `default:`, from 0.6.0 passed to no element parameter) and that a `ui.get` reads, or that no `ui.set` writes, when the function has no other mistake, which may be a `ui.set` that nothing could bind. Not for an element of a kind that the table does not hold and that no `ui.get` reads, whose type may stay unknown; never on an `extern`, which has no diagram | 10 |
@@ -526,6 +527,7 @@ section 3), not a diagnostic.
 | `LC5022` | error | (0.6.0) `mode:` that is not `latched`, `held` or `released`, given twice, or on a kind of the table other than `button`. On the whole argument, `mode: pressed`; fix: the nearest word, which replaces the value alone | 10 |
 | `LC5023` | error | (0.6.0) Parameter of kind element where it cannot be: in an `extern` function, or in a function referenced as a value (spec 4); or the argument of an element parameter that is not the name of an element: the name of a value, a literal, a field. A default or `...` on one does not parse (spec 14.2). In an `extern`, on the whole parameter, `stop: element bool`; on a function referenced as a value, on the reference, its element parameter in `related`; on an argument, on what is written after `stop:`, with `to` the input (`reads.stop`), and for a value its wire too: `value`, `from` | 10.1 |
 | `LC5024` | error | (0.6.0) Element passed to an element parameter whose type is not exactly the type of the parameter, units included, or whose type is not settled, or whose kind does not show that type. On the name written as the argument, after `trend:`, with `to` the input (`shown.trend`) and both types | 10.1 |
+| `LC5025` | error | (0.8.0) Wire left open in `layout` (`wire value -> ? … at (x, y)`): the value goes nowhere yet, so the function does not run until the wire is wired or removed. On the entry, naming the value. Beside `LC5006` when several bodies bind the name; not when the entry names no value (`LC5004`), which `fmt` removes | 11 |
 
 ### `fmt`: `LC60`
 

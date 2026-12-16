@@ -256,16 +256,16 @@ preview before it, and a tab dragged along the strip moves there (`view.move_tab
 the order reads the first group, then the second; a tab opened goes last of the group it opens in, and a tab keeps its
 group when a command moves it. "To the right" and "the next tab" follow this order.
 
-**The tab of a type** (#360) shows the `.lct` of one type, named after the type, in the view `Text` alone: no
-`Diagram`, no `Block`, no split. It opens as a function opens: from its line in `Project` (a single click as a preview,
-a double click to keep it), from `labcraft FILE.lct` (cli.md 8), from "Go to definition" on a type (section 7), from a
-problem of its file in `Problems`, and once "New type" has written it. It detaches into a window of its own and docks
-back as the tab of a function does (section 9; decision of the owner, 2026-11-28), and follows `type.rename`. The
-commands of the window name it by its `file` (`view.show_file`, commands.md 6.7). The form of a type (#277) comes later,
-as a second view of the same tab. The views a tab offers, with their icons, come from a registry of `kit-shell`, "kind
-of file → its views" (section 11), which the IDE fills with the views the session gives each kind (`view.set_view`
-refuses another): a `.lcf` has those of the table below, a `.lct` has `Text`. A `.lct` that does not read still opens,
-on its text and its errors, named after its file.
+**The tab of a type** (#360) shows the `.lct` of one type, named after the type, in the view `Text` alone: no `Diagram`,
+no `Block`, no split. It opens as a function opens: from its line in `Project` (a single click as a preview, a double
+click to keep it), from `labcraft FILE.lct` (cli.md 8), from "Go to definition" on a type (section 7), from a problem of
+its file in `Problems`, and once "New type" has written it. It detaches into a window of its own and docks back as the
+tab of a function does (section 9; decision of the owner, 2026-11-28), and follows `type.rename`. The commands of the
+window name it by its `file` (`view.show_file`, commands.md 6.7). The form of a type (#277) comes with 0.8.0, as a
+second view of the same tab, `Type` (below). The views a tab offers, with their icons, come from a registry of
+`kit-shell`, "kind of file → its views" (section 11), which the IDE fills with the views the session gives each kind
+(`view.set_view` refuses another): a `.lcf` has those of the table below, a `.lct` has `Text`, and from 0.8.0 `Type`,
+the default. A `.lct` that does not read still opens, on its text and its errors, named after its file.
 
 The **views** of a tab are the parts of its file, each its own way:
 
@@ -434,6 +434,26 @@ inspector (section 9). After a run that wrote no trace, the `Run` panel says so,
 the values on the wires, is of an earlier run. The zoom stays in the status bar. On the web, where runs cannot go (D-22), `Run` is
 greyed and says why.
 
+**The view `Type`** (0.8.0, #277; decisions of the owner, 2026-12-16) edits a `.lct` as a form, in the tab of the type,
+beside `Text`. A type opens on it; the toggle `Type | Text` keeps its last choice for each file open. A `.lct` that does
+not read opens on `Text`.
+
+- **The head** shows `struct`, `enum` or `alias`, and the documentation of the type, a field (`type.set_doc`).
+- **A struct** is a table, a line per field: `Name`, `Type`, `Unit`, `Used`. A click on a cell changes it: a field in
+  place for the name (`type.rename_member`), the list of types of notation 2.6, "Type…", for the type and for the unit
+  (`type.set_member`). "Add field" below the last line asks for a name, then a type (`type.add_member`).
+- **An enumeration** has `Variant`, `Value`, the types of the values that the variant holds, and `Used`, with "Add
+  variant".
+- **An alias** is one picker of type (`type.set_alias`).
+- **Order.** The grip at the head of a line drags it (`type.move_member`); Delete removes the line selected
+  (`type.remove_member`). The context menu of a line has both, "Move up", "Move down" and "Remove", with their keys.
+- **`Used`** counts the uses in the project (`type.uses`), and says `new` for a member that nothing uses yet. A click on
+  it lists the nodes; a click on one opens its function and selects it.
+- **A change that breaks uses** is done at once, without a dialog: the column said how many there are, the status bar says
+  what broke ("Removed `low`: 2 uses are now unknown. Ctrl+Z puts it back."), `Problems` lists it, and undo puts it back.
+  A rename breaks nothing, since every use follows.
+- **A type of a shipped library** shows in the same view, read only.
+
 ## 4. The panels
 
 - **`Project`**: the tree of the folder, the files of each library under it, each line with its icon (a folder, a
@@ -475,6 +495,9 @@ greyed and says why.
   focus is `Panel`, the palette lists the kinds of the elements instead (section 3), as a grid in two groups, Controls
   then Indicators, each kind drawn as it is on the panel at its least size, its name under it, or as a list of their
   names, chosen in the menu … after its title and kept for the user (decisions of the owner, 2026-12-04 and 2026-12-05, #513).
+  From 0.8.0, the structures are its first group, `Structures`, open: five tiles, `match`, `handle`, `for`, `loop` and
+  `events`, each with its mark. A click on one takes it as a tool, whose two points draw it on the canvas; a drag places
+  it at its default size (notation 2.7; decisions of the owner, 2026-12-16).
 - **`Git`** *(proposed)* (decision of the owner, 2026-11-30, #445): the branch, the files changed and the commit, from
   the activity bar (section 2). Later, the diff of a function drawn: its two diagrams, what changed marked, which the
   text of a `.lcf` makes possible; its own issue when it comes. A folder that is not in a repository shows a line that

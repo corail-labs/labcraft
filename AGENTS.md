@@ -14,7 +14,8 @@ real bench (tag `v0.5.0`), runs them on real devices over TCP and serial ports, 
 M4, `docs/io.md`). Release 0.6.0, the bench has its panel (tag `v0.6.0`), gives them a front panel that the developer
 draws beside the diagram and an operator runs alone (theme M3, `docs/architecture.md`, section 13). Release 0.7.0,
 several loops (tag `v0.7.0`), lets the loops of a program talk to each other by queues, notifiers and events (theme M2,
-`docs/architecture.md`, section 14). Next is 0.8.0, libraries and generics (theme M2; `docs/roadmap.md`).
+`docs/architecture.md`, section 14). Next is 0.8.0, drawing with the mouse (theme M1; `docs/visual-notation.md`, 2.7,
+and `docs/architecture.md`, section 15).
 
 ## Documents
 

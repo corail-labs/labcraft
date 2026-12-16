@@ -36,9 +36,9 @@ simulated instruments or real devices over TCP and serial ports, the same progra
 hardware only after you have said yes. `labcraft-cli` reads, checks, writes and runs programs (`fmt`, `check`, `run`,
 `exec`), and an agent drives it over MCP (`labcraft-cli mcp`).**
 The language and its text format are described (spec v0), with example programs. M0, the first milestone in Rust,
-was tagged `v0.3.0-m0`, 0.4.0, the editor, `v0.4.0`, 0.5.0, the first real bench, `v0.5.0`, and 0.6.0, the bench has
-its panel, `v0.6.0`. The themes and the releases are described in [docs/roadmap.md](docs/roadmap.md): the next release,
-0.8.0, brings user libraries and generic functions.
+was tagged `v0.3.0-m0`, 0.4.0, the editor, `v0.4.0`, 0.5.0, the first real bench, `v0.5.0`, 0.6.0, the bench has
+its panel, `v0.6.0`, and 0.7.0, several loops, `v0.7.0`. The themes and the releases are described in [docs/roadmap.md](docs/roadmap.md): the next release,
+0.8.0, is about drawing: a whole program built with the mouse, without opening its text.
 
 ## One program, two views
 
@@ -168,7 +168,8 @@ The server is described in [docs/mcp.md](docs/mcp.md), and the skills an agent c
 | [docs/acceptance-0.5.0.md](docs/acceptance-0.5.0.md) | The scenarios that release 0.5.0, the first real bench, passes, and what they gave on a real bench |
 | [docs/acceptance-0.6.0.md](docs/acceptance-0.6.0.md) | The scenarios that release 0.6.0, the bench has its panel, passes, and what they gave on a real bench |
 | [docs/acceptance-0.7.0.md](docs/acceptance-0.7.0.md) | The scenarios that release 0.7.0, several loops, passes, and what they gave on a real bench |
-| [docs/architecture.md](docs/architecture.md) | How the Rust code is arranged, and the order of work: M0a, M0b, M0v, M1, the panel of 0.6.0 and the loops of 0.7.0 (implemented) |
+| [docs/acceptance-0.8.0.md](docs/acceptance-0.8.0.md) | The scenarios that release 0.8.0, drawing with the mouse, has to pass |
+| [docs/architecture.md](docs/architecture.md) | How the Rust code is arranged, and the order of work: M0a, M0b, M0v, M1, the panel of 0.6.0 and the loops of 0.7.0 (implemented), drawing with the mouse of 0.8.0 (written before its code) |
 | [docs/ir.md](docs/ir.md) | The dataflow IR that a checked program is lowered to and the runtime runs: regions, one node per line, origins, invariants (implemented for M0b) |
 | [docs/decisions.md](docs/decisions.md) | The project decisions: options, recommendation, status |
 | [docs/alternatives.md](docs/alternatives.md) | Existing products and what they teach us |

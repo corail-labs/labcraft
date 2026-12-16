@@ -4,7 +4,8 @@
 of section 6.5, implemented for M0v (tag `v0.3.0-m0`), are in `engine::view` and `engine::drawings` (`docs/architecture.md`, 10.8 and 11.5).
 The editing commands of section 9 are implemented for 0.4.0 (tag `v0.4.0`), in `edit`; what a run reports of real
 endpoints (section 7, `instruments`) for 0.5.0 (tag `v0.5.0`, [io.md](io.md) 6); the commands of the panel (9.9) for
-0.6.0 (tag `v0.6.0`); those of several loops (9.10) for 0.7.0 (tag `v0.7.0`).*
+0.6.0 (tag `v0.6.0`); those of several loops (9.10) for 0.7.0 (tag `v0.7.0`); those of drawing with the
+mouse (9.11) are written for 0.8.0, before their code.*
 
 Everything LabCraft does is a command (D-18, [Craft conventions](craft-ecosystem.md)): the MCP server,
 the IDE, scripts and plugins call the same ones, with the same parameters, results and errors. This
@@ -1234,12 +1235,93 @@ The fuzz of `edit` (architecture 12.10) runs these commands with the others.
 |---|---|---|---|---|
 | `appearance.channel_color` | `"#RRGGBB"`, or none | none | no | The colour of the wires of a queue or a notifier, in place of `wire.channel` of the theme: in each theme the colour as written, its lightness moved until it holds 4.5:1 on the grounds of that theme, as every wire token (visual notation 4.1, 8) |
 
+### 9.11 Drawing with the mouse (0.8.0)
+
+The commands and the settings that 0.8.0 adds for its gestures ([visual-notation.md](visual-notation.md) 2.7) and for
+the view `Type` ([ide.md](ide.md) 3). Each joins the catalog of section 6, the registry of `engine` and the table of 9.7
+with the step that builds it ([architecture.md](architecture.md) 15.3).
+
+**What changes in commands that exist.**
+
+- **`structure.surround`** takes `?` as `selector` and as `over`: the structure starts from a hole, which 9.1 allows
+  there. A `match` on a hole has the single arm `_`, the clause of a `for` is named `item`. With `nodes`, it also takes
+  `at`, the top-left corner of the structure in the frame of its nodes, and, with or without `nodes`, *`size`*,
+  `[w, h]`, written as `frame … size`. The nodes do not move on the screen. An `at` too low or too far right for them,
+  or a `size` too small, is moved or grown to hold them, the band and the tabs included, and `names` is joined by `at`
+  and `size`, what was written.
+- **`structure.add_yield`** is what a wire dropped on the right edge of an arm calls, in a structure that gives nothing
+  too.
+- **`wire.connect`** takes as `from` a path that reads a field of a value, `step.high`, `bench.source.limit` (#276),
+  judged as a wire of the type of that field, its unit included; the argument written is that path. A field that the
+  struct does not have is `edit.unknown`, and `expected` gives its fields. A path that could also be read as
+  `node.output` (9.2) is the field, as the text of the language reads it, when that output has a name of its own, which
+  names it; otherwise it is `edit.ambiguous`, which a name given to that output settles. With `replace`, a path from the
+  same value keeps the `wire` entry of the input, since the wire is the same but for its field. A value wired with its
+  struct where a field would fit is still `wire.type_mismatch`, and the message names the fields that fit, ten at most.
+- **`structure.set_patterns`** and **`structure.add_arm`** add the `use` that a pattern of an enumeration of a library
+  needs, and rename a value named after that library, as `structure.surround` does (9.2).
+- **`constant.add`** and **`constant.set`** take a function reference too (`measure = one`, spec 4).
+- **`constant.set`** removes a `size` that the new value cannot have, and keeps the position.
+- **`view.set_view`**, **`view.get_state`** and **`view.show_file`** know the view `type` of a `.lct` (ide.md 3), the
+  one that `view.show_file` opens it on; `text` is the other, and there is no split.
+- **`wire.disconnect`** and **`wire.route`** name an open wire `value -> ?`, with *`at`*, the place of its end, when the
+  value has several (`edit.ambiguous` without it).
+- **`layout.arrange`** removes the `size` of a constant it arranges with its position, and the `via` points of an open
+  wire, whose end stays.
+
+**New commands.**
+
+| Command | Parameters | What it does |
+|---|---|---|
+| `wire.leave` | `file`, `from`, `at`, *`via`* (a straight route), *`expected_revision`* | Writes an open wire (spec 11): `wire from -> ? via … at (x, y)`, in the frame of the value. `from` is named as for `wire.connect`, an output without a name getting one; a label, a constant and a path are `params.invalid`. An entry of that value with the same `at` is replaced. A name that several bodies bind cannot be named in `layout`: the value of `from`, when a structure holds it, then takes a name of its own, with the suffix of N-14; when it is in the body of the function, or is an input, the values of that name in the structures take one each, so that a name of the signature never changes. `renamed` lists them. `check` gives `LC5025` |
+| `node.set_unit` | `file`, `node`, `unit`, *`expected_revision`* | (#378) Writes the unit of a `core.with_unit` or a `core.unitless` (spec 3.3), as the text writes it without its brackets: `V`, `kg/(m*s)`. `null` takes it away, and `check` gives `LC2101`. A text that is no unit is `params.invalid`, with the message of `check`, and so is another node; a unit of another dimension is written, and `check` says so (`LC3005`) |
+| `node.resize` | `file`, `node`, `size`, *`expected_revision`* | Writes `size (w, h)` on the `node … at` entry of a named constant that is a text or an array (spec 11), placing it where it stands when it has no entry; `null` removes it. Another node is `params.invalid`, and so is a size below one line, with the smallest size in the message. The size of a structure is `frame.resize` |
+| `type.add_member` | `file`, `name`, *`type`*, *`values`*, *`position`* (the last), *`expected_revision`* | Adds a field to a struct, of `type`, or a variant to an enumeration, with the types of its `values` when it holds some. A member of that name is `name.taken`. What uses the type is not changed: a construction lacks the field, a `match` the variant, and `check` says so |
+| `type.rename_member` | `file`, `member`, `name`, *`expected_revision`* | Renames a field or a variant, and every use of it in the project in the same step: paths, constructions, constants and patterns. `files` lists what changed |
+| `type.set_member` | `file`, `member`, *`type`*, *`values`*, *`expected_revision`* | Changes the type of a field, its unit included, or the types of the values of a variant (`[]` for none). The uses are not changed: `check` says which no longer fit |
+| `type.move_member` | `file`, `member`, `position`, *`expected_revision`* | Moves a field or a variant to a position, from 0 |
+| `type.remove_member` | `file`, `member`, *`expected_revision`* | Removes a field or a variant. Its uses stay as written, and `check` says which are unknown. The last variant of an enumeration is `params.invalid` |
+| `type.set_alias` | `file`, `type`, *`expected_revision`* | Changes the type that an alias names. A struct or an enumeration is `params.invalid` |
+| `type.set_doc` | `file`, `doc`, *`expected_revision`* | Writes the documentation of a type, as `function.set_doc` writes that of a function; empty, removes it |
+| `type.uses` | `file`, *`member`* | Where a type, or one of its members, is used in the project: each function, its file and the node, 200 at most, then `truncated`. It changes nothing |
+
+Each editing command that takes a `.lct` refuses one that does not parse (`file.unparsed`) and a type of a shipped
+library (`path.outside_project`). The commands of a member never ask: their result counts what they broke
+(`summary`, 9.3), which the window says in the status bar, and undo puts it back.
+
+**An open wire and the other commands.** It belongs to the node that gives its value. When that node changes frame
+(`structure.surround`, `node.reframe`), goes into a new function (`function.extract`) or is copied, its open wires go
+with it, their points in the new frame; `node.delete` deletes them; `value.rename` renames them; and a frame holds the
+end of an open wire as it holds a node. Those of an input of the function, of a carry or of a name bound by a pattern
+stay with it.
+
+**What a gesture calls.** One `commands.batch`, so one step:
+
+| Gesture | Commands |
+|---|---|
+| Moving a constant off its terminal | `constant.add` with `name` and `at`, then `wire.connect` with `replace` |
+| Enlarging it there | the same, then `node.resize` |
+| Bringing it back to its terminal | `input.set_constant` with `replace`, then `node.delete` |
+| A wire with bends | `wire.connect`, then one `wire.route` per frame with bends |
+| An open wire, wired | `wire.disconnect` of `value -> ?`, `wire.connect`, `wire.route` |
+| Moving the end of an open wire | `wire.disconnect` of `value -> ?`, then `wire.leave` |
+| The first wire of a `match` with the arm `_` alone | `wire.connect`, `structure.set_patterns` of `_` to the first arm, then `structure.add_arm` for each other one |
+
+The fuzz of `edit` (architecture 12.10) runs the commands that edit with the others.
+
+**The settings.**
+
+| Key | Values | Default | Project | What it does |
+|---|---|---|---|---|
+| `editor.click_terminal` | `wire`, `select` | `wire` | yes | What a click on a terminal does: `wire` selects it and starts a wire, `select` only selects it (visual notation 2.7) |
+| `editor.right_click` | `list`, `menu` | `list` | yes | What a right-click on the empty canvas opens: the list of quick insertion, or a menu with "Add a node…" and "Paste" (visual notation 2.7) |
+| `view.constant_names` | boolean | `false` | no | The name of every named constant beside it, those that a gesture gave included (visual notation 2.7) |
+
 ## 10. Left for later
 
 Each can be added without breaking anything above: the other commands of the viewer (M0v: zoom, pan), probes and breakpoints (M5),
 scripts of commands in a file, run by `labcraft-cli script` (D-18; `run` runs
 a program), the journal of commands (M1, step 8 of its specifications), pasting with the wires from outside kept (notation 2.6), taking nodes out
-of a structure, reordering a signature, moving a function to another library, editing the fields of a type (the text
-does it in M1), crash reports that replay the commands
+of a structure, reordering a signature, moving a function to another library, crash reports that replay the commands
 that led to a bug (a Craft rule). Real instruments and the consent they need are specified for 0.5.0 (M4,
 [io.md](io.md)): they add no command, only the effect `hardware` (section 1).

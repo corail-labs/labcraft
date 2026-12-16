@@ -40,6 +40,9 @@ Still to write, besides what the acceptance scenarios list under "write first"
   places of the panel (spec 10, 10.1 and 11.5), the view `Panel` and the operator window ([ide.md](ide.md), 3 and 9),
   their commands ([commands.md](commands.md), 9.9), the crates ([architecture.md](architecture.md), 13) and the
   scenarios ([acceptance-0.6.0.md](acceptance-0.6.0.md)).
+- **for 0.8.0**: written. The gestures, the constants and the open wire ([visual-notation.md](visual-notation.md), 2.7; spec
+  11), their commands ([commands.md](commands.md), 9.11), the view `Type` ([ide.md](ide.md), 3), the crates
+  ([architecture.md](architecture.md), 15) and the scenarios ([acceptance-0.8.0.md](acceptance-0.8.0.md)).
 - **for 0.7.0**: written. Queues, notifiers, the `events` structure and the `until` of a `for` (spec 6.2, 6.5 and 8.3),
   the replay of a run ([cli.md](cli.md), 6.4), their commands ([commands.md](commands.md), 9.10), the crates
   ([architecture.md](architecture.md), 14) and the scenarios ([acceptance-0.7.0.md](acceptance-0.7.0.md)).
@@ -108,16 +111,17 @@ What M4 to M5 hold is outlined in [outline.md](outline.md), so that the editor b
 
 ### Releases
 
-0.4.0, 0.5.0, 0.6.0 and 0.7.0 are released. The next release is cut in detail when its documents are written; the later ones are one line each, proposed, and their order and numbers may change (decision of the owner, 2026-12-03).
+0.4.0, 0.5.0, 0.6.0 and 0.7.0 are released. 0.8.0 is next. A release is cut in detail when its documents are written; the later ones are one line each, proposed, and their order and numbers may change (decision of the owner, 2026-12-03).
 
 | Release | Exit criterion | Slice |
 |---|---|---|
 | **0.4.0**, the editor | The scenarios of [acceptance-m1.md](acceptance-m1.md); and someone outside the project installs LabCraft from the installer on Windows or from the Linux archive, opens an example, changes it in the diagram and runs it on the simulator (waived for 0.4.0, decision of the owner, 2026-11-28); the installer need not be signed for 0.4.0 (decision of the owner, 2026-11-19) | M1 ([acceptance-m1.md](acceptance-m1.md)) and #218, which adds its scenario there; Distribution: the installer for Windows (#255), the archives for Linux and macOS. The first release for people outside the project |
 | **0.5.0**, the first real bench | A program drawn in the IDE talks to a real device over TCP (Modbus TCP, for example) and to another over a serial port; the same program runs on a `--sim` file without changing a line; an attached agent touches the hardware only after the human has said yes ([acceptance-0.5.0.md](acceptance-0.5.0.md)) | M4 ([io.md](io.md)): TCP, UDP and serial, `net`, `serial`, `file`, `console`, `bytes`, the bitwise operations and hexadecimal integers, consent, `visa` on TCP and serial, the extended `scpi`, Modbus TCP, #138. Its work goes on in parallel with M1; it is released after 0.4.0 |
 | **0.6.0**, the bench has its panel | An operator starts a test from a front panel, with buttons, values, graphs and Stop, on the simulation and on the bench power supply of 0.5.0; the developer draws that panel with the mouse in the IDE ([acceptance-0.6.0.md](acceptance-0.6.0.md)) | M3: nine kinds of element (`numeric`, `text_box`, `button`, `switch`, `dropdown`, `led`, `chart`, `graph`, `error`) from one table of kinds; the three modes of a `button` (Q-30); an element passed to a subfunction (Q-24); the places of the panel, containers reserved; `run.panel`, the values of a run at the rate of the window; the view `Panel`, live during a run and edited outside it (`panel.*`); the operator window; the crate `panel` and its snapshots ([architecture.md](architecture.md), 13). After 0.6.0, in M3: `table`, `tabs`, the containers, the properties changed by the program, the kinds of a library, a composed element |
-| **0.7.0**, several loops | Acquisition, HMI and log in loops that talk to each other: the soak test of 0.6.0 as three loops, whose Stop ends them all without losing a measure, on the simulation and on the bench power supply ([acceptance-0.7.0.md](acceptance-0.7.0.md)) | M2, communication: `queue<T>` and `notifier<T>` (spec 8.3), the `events` structure on the controls of the panel, a notifier and a timeout (6.5), `until` in a `for` (Q-22) and the warning of the carry trap (#14), a deadlock named in simulation, a run replayed from its trace (#520), the wires of a channel drawn apart ([architecture.md](architecture.md), 14). Out of 0.7.0, in M2: `ref<T>` and its access structure (Q-19), request and reply, the library of actors (after 0.8.0) |
-| 0.8.0, libraries and generics | A generic function and a user library with its manifest | M2: types and libraries |
-| 0.9.0, the debugger | See the program run and stop it where one wants, the human as well as the agent | M5 |
+| **0.7.0**, several loops | Acquisition, HMI and log in loops that talk to each other: the soak test of 0.6.0 as three loops, whose Stop ends them all without losing a measure, on the simulation and on the bench power supply ([acceptance-0.7.0.md](acceptance-0.7.0.md)) | M2, communication: `queue<T>` and `notifier<T>` (spec 8.3), the `events` structure on the controls of the panel, a notifier and a timeout (6.5), `until` in a `for` (Q-22) and the warning of the carry trap (#14), a deadlock named in simulation, a run replayed from its trace (#520), the wires of a channel drawn apart ([architecture.md](architecture.md), 14). Out of 0.7.0, in M2: `ref<T>` and its access structure (Q-19), request and reply, the library of actors |
+| **0.8.0**, drawing with the mouse | A user builds `examples/soak_bench` with the mouse, without opening the view `Text`, and it runs on the simulator ([acceptance-0.8.0.md](acceptance-0.8.0.md)) | M1 ([visual-notation.md](visual-notation.md), 2.7): one list to add a node, the structures in it; a structure drawn by two points around the nodes it takes; a shape per type of constant, which a click changes and a drag moves; a wire by clicks, and a wire left open; a field of a struct taken from a list (#276); the view `Type` (#277); the arms of an `events` from a list; the unit of `core.with_unit` (#378) and a first `after:` (#349). Libraries: the blocks of `array`, `time`, `file` and `console`, then those of `net` and `serial` if time allows. The release adds two entries to `layout` and nothing to the language. It comes before the libraries: what stops a user today is the drawing (decision of the owner, 2026-12-16) |
+| 0.9.0, libraries | A user makes a library, with its manifest and its private functions, and uses it in another project | M2: user libraries; Libraries: `csv` (#636) |
+| Later, the debugger | See the program run and stop it where one wants, the human as well as the agent | M5 |
 
 What a release does not need stays in its theme: for M4, USB and USBTMC, the other buses and transports, Modbus RTU
 ([io.md](io.md), section 11).
@@ -229,4 +233,5 @@ LabCraft/
 
 ## Next
 
-0.8.0, libraries and generics (theme M2, types and libraries): its documents are written first, then its code.
+0.8.0, drawing with the mouse (theme M1): its documents are written ([acceptance-0.8.0.md](acceptance-0.8.0.md)), its code
+is next ([architecture.md](architecture.md), 15.3).
