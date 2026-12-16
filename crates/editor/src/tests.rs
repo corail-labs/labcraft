@@ -3171,91 +3171,53 @@ fn a_call_to_a_function_of_a_library_of_the_folder_opens_it_by_its_qualified_nam
     assert_eq!(call.opens, "dev.g");
 }
 
-/// #379: in a structure that gives nothing, a wire from inside an arm dropped on the `_` of that arm, or on the output `_`
-/// of the structure, asks `wire.connect` to the `yield` of that arm, named by the structure and the arm (commands.md 6.7,
-/// "Into a structure that gives nothing"; 9.2; notation 2.6), in tabs and unfolded, for a `match` and a `handle`. The
-/// intents are written by hand from those rules: the structure is named by its line, `@4`.
+/// The middle of the inner right edge of the arm `arm` of a structure that gives nothing, in units: no terminal is there.
+fn bare_edge(drawing: &Drawing, arm: &str) -> Pos2 {
+    let (index, body) = drawing.bodies.iter().enumerate().find(|(_, body)| body.arm == arm).expect("the arm");
+    assert!(!drawing.ports.iter().any(|port| port.frame && port.input && port.body == index), "a terminal on the right of `{arm}`");
+    let (x, y, width, height) = body.frame;
+    Pos2::new((x + width) as f32 / 100.0, (y + height / 2) as f32 / 100.0)
+}
+
+/// Scenario 6 of acceptance-0.8.0.md (#379 before it): a structure that gives nothing shows nothing on its right edge; a wire
+/// from a value of an arm dropped on the inner right edge of that arm asks `structure.add_yield` of it, in tabs and unfolded,
+/// for a `match` and a `handle` (notation 2.7). The intents are written by hand: the structure is named by its line, `@4`.
 #[test]
-fn a_wire_dropped_on_the_yield_of_a_structure_that_gives_nothing_adds_its_output() {
-    let verdict = "labcraft 1\n\ntype Verdict = enum { Pass, Fail, Error }\n";
-    let matching = "labcraft 1\n\nfn main(c: bool) -> (verdict: Verdict) {\n    _ = match c {\n        true => {\n            constant = Verdict.Pass\n        }\n        false => {\n            constant3 = Verdict.Fail\n        }\n    }\n}\n";
-    let handling = "labcraft 1\n\nfn main(e: error) -> (verdict: Verdict) {\n    _ = handle e {\n        ok => {\n            constant = Verdict.Pass\n        }\n        _ => {\n        }\n    }\n}\n";
+fn a_wire_dropped_on_the_edge_of_a_structure_that_gives_nothing_adds_its_output() {
+    let matching = "labcraft 1\n\nfn main(c: bool) -> () {\n    _ = match c {\n        true => {\n            constant = 1.0\n        }\n        false => {\n        }\n    }\n}\n";
+    let handling = "labcraft 1\n\nfn main(e: error) -> () {\n    _ = handle e {\n        ok => {\n            constant = 1.0\n        }\n        _ => {\n        }\n    }\n}\n";
     for (text, arm) in [(matching, "true"), (handling, "ok")] {
         for tabs in [true, false] {
-            let ctx = context();
-            install_fonts(&ctx);
-            let mut canvas = Canvas::new();
-            let drawn = drawing_of(&[("main.lcf", text), ("Verdict.lct", verdict)], &ViewState { tabs, ..ViewState::default() });
-            canvas.set_drawing(drawn.clone(), false);
-            canvas.set_viewport(1.0, Vec2::ZERO);
-            let none = Shown::default();
-            frame_shown(&ctx, &mut canvas, 0.0, Vec::new(), &none);
-            let centre = wiring::centre;
-            let of_arm = drawn
-                .ports
-                .iter()
-                .find(|port| port.frame && port.input && port.name.is_empty() && drawn.bodies[port.body].arm == arm)
-                .expect("the `_` of the arm");
-            let output = drawn.ports.iter().find(|port| !port.frame && !port.input && port.name.is_empty()).expect("the output `_`");
-            let expected = Intent::Wire {
-                from: "constant".to_owned(),
-                to: "@4".to_owned(),
-                arm: Some(arm.to_owned()),
-                replace: false,
-                accept_mismatch: false,
-                route: None,
-                through: Vec::new(),
-            };
-            for (at, to) in [(1.0, centre(of_arm)), (2.0, centre(output))] {
-                let intents = drag_with(&ctx, &mut canvas, (port_of(&drawn, "constant", false), to), at, &none);
-                assert_eq!(intents, vec![expected.clone()], "tabs {tabs}, arm {arm}, to {to:?}");
-                canvas.cancel_wire();
-            }
+            let drawn = drawing(text, &ViewState { tabs, ..ViewState::default() });
+            assert!(drawn.ports.iter().all(|port| port.placed.is_none() || port.caption != "_"), "no terminal `_`");
+            let (ctx, mut canvas) = canvas_of(&drawn);
+            let intents = drag_with(&ctx, &mut canvas, (port_of(&drawn, "constant", false), bare_edge(&drawn, arm)), 1.0, &Shown::default());
+            let expected = Intent::AddYield { structure: "@4".to_owned(), arm: arm.to_owned(), value: "constant".to_owned() };
+            assert_eq!(intents, vec![expected], "tabs {tabs}, arm {arm}");
         }
     }
 }
 
-/// #379: Ctrl and a drag that moves the end of a wire inside an arm keeps its value, so it adds no output: the `_` of the
-/// arm refuses it and says why, and the wire stays as it was (notation 2.6, the row "Ctrl+drag"). A new wire from the
-/// same value adds it.
+/// Ctrl and a drag that moves the end of a wire inside an arm keeps its value: on the edge of the arm it adds no output and
+/// says why, and the wire stays as it was (notation 2.6, the row "Ctrl+drag"). A new wire from the same value adds it.
 #[test]
 fn a_wire_moved_by_ctrl_does_not_add_an_output_to_a_structure_that_gives_nothing() {
     let text = "labcraft 1\n\nuse core\n\nfn main(c: bool, v: f64) -> (y: f64) {\n    _ = match c {\n        true => {\n            a = core.abs(v)\n            b = core.abs(a)\n        }\n        false => {\n        }\n    }\n    y = v\n}\n";
-    let ctx = context();
-    install_fonts(&ctx);
-    let mut canvas = Canvas::new();
     let drawn = drawing(text, &ViewState::default());
-    canvas.set_drawing(drawn.clone(), false);
-    canvas.set_viewport(1.0, Vec2::ZERO);
+    let (ctx, mut canvas) = canvas_of(&drawn);
     let none = Shown::default();
-    frame_shown(&ctx, &mut canvas, 0.0, Vec::new(), &none);
-    let of_arm = drawn
-        .ports
-        .iter()
-        .find(|port| port.frame && port.input && port.name.is_empty() && drawn.bodies[port.body].arm == "true")
-        .expect("the `_` of the arm");
+    let edge = bare_edge(&drawn, "true");
     let wired = drawn.ports.iter().find(|port| port.input && !port.frame && port.value == "a").expect("the input of `b`");
-    let intents = drag_holding(&ctx, &mut canvas, (wiring::centre(wired), wiring::centre(of_arm)), 0.2, egui::Modifiers::COMMAND, &none);
+    let intents = drag_holding(&ctx, &mut canvas, (wiring::centre(wired), edge), 0.2, egui::Modifiers::COMMAND, &none);
     assert_eq!(intents, vec![Intent::Say("Ctrl and a drag does not add an output to a structure: draw a new wire from the value".to_owned())]);
-    // A new wire from `a`: the structure, by its line, gives it from the arm `true`.
-    let intents = drag_with(&ctx, &mut canvas, (port_of(&drawn, "a", false), wiring::centre(of_arm)), 1.0, &none);
-    let expected = Intent::Wire {
-        from: "a".to_owned(),
-        to: "@6".to_owned(),
-        arm: Some("true".to_owned()),
-        replace: false,
-        accept_mismatch: false,
-        route: None,
-        through: Vec::new(),
-    };
-    assert_eq!(intents, vec![expected]);
+    let intents = drag_with(&ctx, &mut canvas, (port_of(&drawn, "a", false), edge), 1.0, &none);
+    assert_eq!(intents, vec![Intent::AddYield { structure: "@6".to_owned(), arm: "true".to_owned(), value: "a".to_owned() }]);
 }
 
-/// #379: a structure whose arms yield to `_` gives something, which `_` discards (spec 6.1): its terminals `_` take no
-/// wire, on the arm or on the structure (commands.md 6.7: `wire.connect` to its `yield` is `wire.occupied`, and replaces
-/// that value with `replace`, which adds no output). A labelled structure that gives nothing is named by its label.
+/// #379: a structure whose arms yield to `_` gives something, which `_` discards (spec 6.1): it keeps its terminals `_`, which
+/// take no wire, on the arm or on the structure.
 #[test]
-fn only_a_structure_without_a_yield_takes_a_wire_on_its_underscore() {
+fn the_underscore_of_a_structure_that_yields_takes_no_wire() {
     let yielding = "labcraft 1
 
 fn main(c: bool, v: f64) -> (y: f64) {
@@ -3269,49 +3231,9 @@ fn main(c: bool, v: f64) -> (y: f64) {
     let drawn = drawing(yielding, &ViewState::default());
     let from = drawn.ports.iter().position(|port| port.frame && !port.input && port.name == "v").expect("the input `v`");
     let verdicts = labcraft_diagram::wiring(&drawn, from);
-    for (at, port) in drawn.ports.iter().enumerate() {
-        if port.name.is_empty() && port.placed.is_some() {
-            assert_eq!(verdicts.get(at), Some(&None), "{port:?}");
-        }
-    }
-    let labelled = "labcraft 1
-
-fn main(c: bool, v: f64) -> (y: f64) {
-    k = 2.0
-    #m: _ = match c {
-        true => {
-        }
-        false => {
-        }
-    }
-    y = v
-}
-";
-    let ctx = context();
-    install_fonts(&ctx);
-    let mut canvas = Canvas::new();
-    let drawn = drawing(labelled, &ViewState::default());
-    canvas.set_drawing(drawn.clone(), false);
-    canvas.set_viewport(1.0, Vec2::ZERO);
-    let none = Shown::default();
-    frame_shown(&ctx, &mut canvas, 0.0, Vec::new(), &none);
-    let of_arm = drawn
-        .ports
-        .iter()
-        .find(|port| port.frame && port.input && port.name.is_empty() && drawn.bodies[port.body].arm == "false")
-        .expect("the `_` of the arm");
-    // An outer value, which the arm sees.
-    let intents = drag_with(&ctx, &mut canvas, (port_of(&drawn, "k", false), wiring::centre(of_arm)), 0.2, &none);
-    let expected = Intent::Wire {
-        from: "k".to_owned(),
-        to: "#m".to_owned(),
-        arm: Some("false".to_owned()),
-        replace: false,
-        accept_mismatch: false,
-        route: None,
-        through: Vec::new(),
-    };
-    assert_eq!(intents, vec![expected]);
+    let unnamed: Vec<usize> = (0..drawn.ports.len()).filter(|&at| drawn.ports[at].caption == "_").collect();
+    assert_eq!(unnamed.len(), 3, "its output and the `yield` of each arm");
+    assert!(unnamed.iter().all(|&at| verdicts.get(at) == Some(&None)), "{verdicts:?}");
 }
 
 /// Three error chains joined, the last place a hole (notation 2.6, #419).

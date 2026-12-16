@@ -156,9 +156,13 @@ pub struct Plan {
 impl Plan {
     /// The width that channel `k` needs: its slots 8 apart, a margin of 8 on each side.
     pub fn channel(&self, k: usize) -> i64 {
-        let slots = i64::from(self.slots.get(k).copied().unwrap_or(0));
-        (style::wire_gap() * (slots + 1)).max(style::min_channel())
+        channel_width(self.slots.get(k).copied().unwrap_or(0))
     }
+}
+
+/// How wide a channel of `slots` verticals is, 8 around them (notation 2.2).
+pub fn channel_width(slots: u32) -> i64 {
+    (style::wire_gap() * (i64::from(slots) + 1)).max(style::min_channel())
 }
 
 /// One unit of the drawing, in the hundredths that its lengths count: the grid of the slots of a channel too narrow for

@@ -444,18 +444,16 @@ pub(crate) fn set_layout(edit: &mut Edit, items: Vec<(LayoutItem, bool)>) {
 
 /// The entries of `items` that are counted from the corner of the selection, moved by `by`.
 pub(crate) fn shift_items(edit: &mut Edit, items: &mut [(LayoutItem, bool)], by: Point) -> Result<(), EditError> {
-    for (item, _) in items.iter_mut().filter(|(_, in_frame)| *in_frame) {
-        match &mut item.kind {
-            LayoutKind::Node { at: Some(point), .. } => shifted(edit, point, by, "nodes")?,
-            LayoutKind::Wire { via, .. } => {
-                for point in via.iter_mut() {
-                    shifted(edit, point, by, "nodes")?;
-                }
-            }
-            _ => {}
-        }
+    items.iter_mut().filter(|(_, in_frame)| *in_frame).try_for_each(|(item, _)| shift_entry(edit, item, by, "nodes"))
+}
+
+/// An entry moved by `by`: the place of a node, the waypoints of a wire.
+pub(crate) fn shift_entry(edit: &mut Edit, item: &mut LayoutItem, by: Point, parameter: &'static str) -> Result<(), EditError> {
+    match &mut item.kind {
+        LayoutKind::Node { at: Some(point), .. } => shifted(edit, point, by, parameter),
+        LayoutKind::Wire { via, .. } => via.iter_mut().try_for_each(|point| shifted(edit, point, by, parameter)),
+        _ => Ok(()),
     }
-    Ok(())
 }
 
 /// Takes out of the function of `edit` each value and each label that it reads without binding them: left out, or a

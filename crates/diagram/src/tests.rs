@@ -1889,8 +1889,13 @@ fn drawing_of(main: &str) -> crate::Drawing {
 
 /// The drawing of `main.lcf` among `files`, which must check without a diagnostic.
 fn drawing_with(files: &[(&str, &str)]) -> crate::Drawing {
+    drawing_that_says(files, &[])
+}
+
+/// The drawing of `main.lcf` among `files`, whose diagnostics have each a code of `codes`.
+fn drawing_that_says(files: &[(&str, &str)], codes: &[&str]) -> crate::Drawing {
     let (checked, names) = checked(files);
-    assert!(checked.report.diagnostics().is_empty(), "{:?}", checked.report.diagnostics());
+    assert!(checked.report.diagnostics().iter().all(|found| codes.contains(&found.code().as_str())), "{:?}", checked.report.diagnostics());
     let Drawn::Drawing(drawing) = draw(&checked, index_of(&checked, "main.lcf"), &names, &ViewState::default(), &DiagramLimits::default()) else {
         panic!()
     };
@@ -5225,4 +5230,47 @@ fn the_beads_are_drawn_and_the_channel_colour_is_the_users() {
     let mine = draw_in(&ViewState { appearance: crate::Appearance { channel_color: Some(red), ..Default::default() }, ..ViewState::default() });
     assert_eq!(crate::style::scope(&mine.style, || crate::style::color("wire.channel", false)), Some(0x8B_1A1A));
     assert_eq!(mine.groups, plain.groups);
+}
+
+const HOLES: &str = "labcraft 1\n\nuse core\n\nfn main(x: f64) -> (y: f64) {\n    _ = match ? {\n        _ => {}\n    }\n    _ = handle ? {\n        ok => {}\n        _ => {}\n    }\n    _ = for item in ? {}\n    _ = loop {\n        until ?\n    }\n    k = \"?\"\n    y = core.add(x, ?)\n}\n";
+
+/// Notation 2.5 and 2.7: a hole is a pill `?` dashed in `mark.invalid`, wherever nothing feeds a place yet: an input, what a
+/// `match` or a `handle` looks at, what a `for` goes over, an `until`. The text `"?"` is a constant like another.
+#[test]
+fn a_hole_is_a_dashed_pill() {
+    let drawing = drawing_that_says(&[("main.lcf", HOLES)], &["LC2101"]);
+    let shapes: Vec<&Shape> = drawing.loose.iter().chain(drawing.groups.iter().flat_map(|group| &group.shapes)).collect();
+    let dashed = shapes
+        .iter()
+        .filter(|shape| matches!(shape, Shape::Rect { paint, .. } if paint.dashed && paint.stroke_token() == Some("mark.invalid")))
+        .count();
+    let marks = shapes.iter().filter(|shape| matches!(shape, Shape::Text { runs, .. } if runs.iter().any(|run| run.token == "mark.invalid"))).count();
+    assert_eq!((dashed, marks), (5, 5));
+    let text = |wanted: &str| {
+        shapes.iter().find_map(|shape| match shape {
+            Shape::Text { runs, .. } => runs.iter().find(|run| run.text == wanted).map(|run| run.token),
+            _ => None,
+        })
+    };
+    assert_eq!((text("?"), text("\u{25C2} ?")), (Some("mark.invalid"), Some("mark.invalid")));
+    assert_ne!(text("\"?\""), Some("mark.invalid"));
+}
+
+/// Scenario 6 of acceptance-0.8.0.md: a structure that gives nothing has no terminal on its right edge, and no `_`; one
+/// whose value is dropped (`_ = match … { … yield v }`) keeps its hollow one.
+#[test]
+fn a_structure_that_gives_nothing_has_no_terminal_on_its_right() {
+    let drawing = drawing_that_says(&[("main.lcf", HOLES)], &["LC2101"]);
+    let right = |drawing: &crate::Drawing| drawing.ports.iter().filter(|port| port.caption == "_").count();
+    assert_eq!(right(&drawing), 0);
+    let written = |drawing: &crate::Drawing| {
+        let groups = drawing.groups.iter().flat_map(|group| &group.shapes);
+        groups.filter(|shape| matches!(shape, Shape::Text { runs, .. } if runs.iter().any(|run| run.text == "_"))).count()
+    };
+    assert_eq!(written(&drawing), 0);
+    let dropped = drawing_of(
+        "labcraft 1\n\nfn main(x: f64, on: bool) -> (y: f64) {\n    _ = match on {\n        true => yield x\n        false => yield 0.0\n    }\n    y = x\n}\n",
+    );
+    // Its output, and the `yield` of each of its two arms.
+    assert_eq!((right(&dropped), written(&dropped)), (3, 2));
 }

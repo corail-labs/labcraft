@@ -522,7 +522,8 @@ list of diagnostics. The shape of a mark doubles its color (principle
   9.1) is drawn the same, since for the user who draws it is the same state: a value must reach it and nothing does
   (decided with the owner, 2026-11-15). Each such pill has its tooltip, "required input, not wired", even where `check`
   gives one `LC2101` for the call and the list shows that one. It is neither the glyph of `select` nor a hollow
-  terminal, which would read as an output left unwired.
+  terminal, which would read as an output left unwired. On the edge of a structure it stands left of the terminal that
+  waits, what a `match` or a `handle` looks at included, and beside the name of an `until` or of a `collect` (0.8.0).
 - **A broken wire** (`LC3001`, written with "accept it"): in `mark.invalid`, stopped short of the terminal as a unit
   error is (4.2), with the disc of an error on it. An export draws it whole, as 4.2 says.
 - **A diagnostic on a node**: a mark on the top-right corner of its body, a disc of 14 in `mark.invalid` with a white
@@ -770,14 +771,11 @@ structure selected:
 - **A `collect` or a `last`.** A wire from inside a loop dropped on its inner right edge: `structure.add_collect`, or
   `structure.add_last` with Alt held. A wire to an input outside the loop takes the value out too ("Out of a loop", in
   "Drawing a wire" above).
-- **An output of a `match` or a `handle`.** In one that gives nothing (`_ = match …` without a `yield`), a wire dropped on
-  the `_` of the inner right edge of an arm, from a value that the arm sees, or a wire from inside an arm dropped on the
-  output `_` of the structure, which stands for the `_` of that arm: `wire.connect` to the structure with `arm`, which adds
-  the output, that arm yielding the value and the other arms a hole (commands.md 6.7, "Into a structure that gives
-  nothing"). In any `match` or `handle`, a wire from a value of an arm dropped on the inner right edge of that arm,
-  on no terminal, as a loop takes a `collect`: `structure.add_yield`, the same output, after the others (decision of
-  the owner, 2026-11-30, #380). The arm is the one shown in tabs, or, unfolded, the one whose edge it is. A wire from
-  that output then takes it further.
+- **An output of a `match`, a `handle` or an `events`.** A wire from a value of an arm dropped on the inner right edge of
+  that arm, on no terminal, as a loop takes a `collect`: `structure.add_yield`, which adds the output, after the others,
+  that arm yielding the value and the other arms a hole (decision of the owner, 2026-11-30, #380). One that gives nothing
+  (`_ = match …` without a `yield`) shows no terminal there, and takes it in the same way (0.8.0, 2.7). The arm is the
+  one shown in tabs, or, unfolded, the one whose edge it is. A wire from that output then takes it further.
 - **Removing a part.** "Remove carry `x`", "Remove clause `x`", "Remove collect `y`", "Remove last `y`", in the context menu of its
   terminal: `structure.remove_part`. Delete on the terminal still removes only what it holds (its wires, its constant).
 - **Changing how a loop takes a value out.** The context menu of the terminal of a carry, a `collect` or a `last` (`↻`,

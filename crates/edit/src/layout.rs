@@ -237,6 +237,11 @@ fn report(edit: &Edit, locs: &[Loc], labelled: &[(Loc, String)], edited: &mut Ed
 /// depend on either.
 const GRID: i64 = 8;
 
+/// `value` on the line of the grid of its frame at or after it.
+pub(crate) fn up_to_grid(value: i64) -> i64 {
+    value.saturating_add(GRID - 1).div_euclid(GRID).saturating_mul(GRID)
+}
+
 /// `value` on the nearest line of the grid of its frame, the larger one on a tie.
 pub(crate) fn on_grid(value: i64) -> i64 {
     value.saturating_add(GRID / 2).div_euclid(GRID).saturating_mul(GRID)
@@ -294,10 +299,7 @@ pub(crate) fn move_nodes(edit: &mut Edit, judge: &dyn Judge, nodes: &[String], b
 /// function is drawn. No size removes the entry: the size is automatic again (notation 2.4).
 pub(crate) fn resize(edit: &mut Edit, judge: &dyn Judge, inside: Option<&str>, size: Option<Point>, edited: &mut Edited) -> Result<(), EditError> {
     if let Some(size) = size {
-        crate::add::in_range(size, "size")?;
-        if size.x < 1 || size.y < 1 {
-            return Err(EditError::invalid("size", format!("[{}, {}] is no size: a width and a height are at least 1", size.x, size.y)));
-        }
+        is_size(size)?;
     }
     // The structure, and the index of the entry that sizes it now, found by the structure it names, whatever its spelling.
     let loc = match inside {
@@ -360,7 +362,21 @@ pub(crate) fn resize(edit: &mut Edit, judge: &dyn Judge, inside: Option<&str>, s
             Some(NodeRef { id: edit.id(), is_label: designation.is_label, name: designation.name })
         }
     };
-    // The new entry takes the place of the one it replaces.
+    put_size(edit, node, size, at);
+    Ok(())
+}
+
+/// A size of `layout`: within the bounds of a coordinate and at least 1 each way, or `params.invalid` of `size`.
+pub(crate) fn is_size(size: Point) -> Result<(), EditError> {
+    crate::add::in_range(size, "size")?;
+    if size.x < 1 || size.y < 1 {
+        return Err(EditError::invalid("size", format!("[{}, {}] is no size: a width and a height are at least 1", size.x, size.y)));
+    }
+    Ok(())
+}
+
+/// The `frame … size` entry of the structure `node`, or of the function, in place of the entry at `at` if there is one.
+pub(crate) fn put_size(edit: &mut Edit, node: Option<NodeRef>, size: Point, at: Option<usize>) {
     let point = labcraft_graph::Point { id: edit.id(), x: coordinate(edit, size.x), y: coordinate(edit, size.y) };
     let (layout_id, item_id) = (edit.id(), edit.id());
     let layout = edit.file.layout.get_or_insert_with(|| Layout { id: layout_id, comments: Attached::default(), items: Vec::new(), end: Vec::new() });
@@ -373,7 +389,6 @@ pub(crate) fn resize(edit: &mut Edit, judge: &dyn Judge, inside: Option<&str>, s
         }
         None => layout.items.push(item),
     }
-    Ok(())
 }
 
 /// `terminal.move` (commands.md 6.7): writes `input x at y` or `output x at y` with `y` as given (spec 11), in place of

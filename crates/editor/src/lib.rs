@@ -2181,6 +2181,14 @@ impl Canvas {
                 input.intents.push(intent);
                 return;
             }
+            // Ctrl and a drag keeps the value of the wire: it adds no part to a structure, and says why.
+            if matches!(wiring.taken, wiring::Taken::Input(_))
+                && let Some(port) = drawing.ports.get(wiring.from)
+                && let Some(Intent::AddYield { .. }) = parts::edge_drop(drawing, port, wiring.at, reach, rules.alt, visible)
+            {
+                input.intents.push(Intent::Say("Ctrl and a drag does not add an output to a structure: draw a new wire from the value".to_owned()));
+                return;
+            }
             // Ctrl and a drag that ends nowhere leaves the wire as it was.
             if wiring.taken == wiring::Taken::Nothing
                 && let Some(port) = drawing.ports.get(wiring.from)

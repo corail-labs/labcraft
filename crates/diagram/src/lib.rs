@@ -42,17 +42,19 @@ mod shift;
 mod short;
 mod size;
 pub mod style;
+mod surrounding;
 mod svg;
 pub mod theme;
 pub mod values;
 
 pub use block::PITCH as PLACE_PITCH;
+pub use graph::StructureKind;
 pub use labcraft_check::{PathSegment, path_segments};
 pub use labcraft_graph::{BlockSide, MAX_PLACES, Rgb};
 pub use labcraft_trace::Trace;
 pub use marks::{MAX_LINES, mark, undrawn};
 pub use own::{BlockFields, CallBlock, Insertion, OutlineChoice, OwnBlock, written_rgb};
-pub use ports::{Refusal, Verdict, constant_wiring, occupied, passage_refusal, unnamed_yields, wiring, yield_of_output};
+pub use ports::{Refusal, Verdict, constant_wiring, occupied, passage_refusal, wiring};
 pub use preview::{PREVIEW_WORK, Preview, preview, square};
 pub use reframing::{Leaving, Reframing, reframing};
 pub use route::{on_segment, prefix_to, simplify};
@@ -63,13 +65,14 @@ pub use shape::{
     beads, chevrons, corners,
 };
 pub use shift::shift_between;
+pub use surrounding::{Surrounding, short_of, surrounding};
 pub use svg::{FONT_FAMILY, SCHEMA, Theme, svg, svg_with};
 pub use values::{
     Choice, Judged, Overlay, Sample, Selector, Series, Valued, expected, input_boxes, inputs_of, loops_inside, selected_node, selected_wire, series,
     values,
 };
 
-use graph::{Base, Builder, Graph, Kind, StructureKind};
+use graph::{Base, Builder, Graph, Kind};
 use size::{Sizer, Text};
 
 /// What placement depends on, of the view (notation 2.1): the preference of the IDE that shows every node in standard
@@ -817,13 +820,7 @@ fn titles(graph: &Graph<'_>, view: &ViewState) -> place::Titles {
             }
         }
     }
-    let header_width = |structure: &graph::Structure| {
-        let header = Text::new(&structure.header, crate::size::any_text(), crate::size::large()).width;
-        let badge = structure
-            .badge
-            .map_or(0, |badge| style::grid() + Text::new(badge, crate::size::any_text(), crate::size::medium()).width + 2 * style::padding());
-        2 * style::label_start() + mark_room(Some(Family::of(structure))) + header + badge
-    };
+    let header_width = |structure: &graph::Structure| header_width(&structure.header, structure.badge, Family::of(structure));
     for (index, body) in graph.bodies.iter().enumerate() {
         let width = match body.owner.and_then(|owner| graph.nodes.get(owner)).map(|owner| &owner.kind) {
             // In tabs, an arm has no title: its tab names it.
@@ -852,6 +849,14 @@ fn titles(graph: &Graph<'_>, view: &ViewState) -> place::Titles {
         }
     }
     titles
+}
+
+/// The width that the title of a structure needs: its mark, its text and its badge, with their margins.
+fn header_width(header: &str, badge: Option<&str>, family: Family) -> i64 {
+    let header = Text::new(header, crate::size::any_text(), crate::size::large()).width;
+    let badge =
+        badge.map_or(0, |badge| style::grid() + Text::new(badge, crate::size::any_text(), crate::size::medium()).width + 2 * style::padding());
+    2 * style::label_start() + mark_room(Some(family)) + header + badge
 }
 
 /// The least width of a selector, from the values of the notation: its two steps, as wide as a tab is high, a gap on
@@ -1096,16 +1101,15 @@ enum Family {
 
 impl Family {
     fn of(structure: &graph::Structure) -> Family {
-        match structure.kind {
+        if structure.parallel { Family::Parallel } else { Family::of_kind(structure.kind) }
+    }
+
+    /// That of a new structure of `kind`, which is not parallel.
+    fn of_kind(kind: StructureKind) -> Family {
+        match kind {
             StructureKind::Match | StructureKind::Handle => Family::Choice,
             StructureKind::Events => Family::Wait,
-            StructureKind::Loop | StructureKind::For => {
-                if structure.parallel {
-                    Family::Parallel
-                } else {
-                    Family::Loop
-                }
-            }
+            StructureKind::Loop | StructureKind::For => Family::Loop,
         }
     }
 }
@@ -1182,7 +1186,7 @@ fn frame_terminals(body: &graph::BodyOf, frame: &place::FrameAt, arm: bool) -> V
                 shapes.push(unit.shown_from(start + label.name.width + style::padding(), y, "ink.muted", shape::Detail::Name));
             }
             if let Some(pill) = &label.pill {
-                shapes.extend(size::pill(pill, at + style::grid(), y));
+                shapes.extend(size::pill(pill, terminal.terminal.is_hole(), at + style::grid(), y));
             }
         }
     }
@@ -1335,16 +1339,13 @@ fn structure_shapes(
                 ..place::FrameAt::default()
             };
             let mut shapes = frame_shapes(&outer, &title, structure.badge, Some(Family::of(structure)), (stroke, band));
-            // The selector, or the terminals of an `events` (a duration given as a constant on its pill, notation 5.3), then
-            // the notches of the outer values that the arms read.
+            // The selector, or the terminals of an `events`, with their pills, then the notches of the outer values that the
+            // arms read.
             for (index, (input, &(x, y))) in node.inputs.iter().zip(inputs).enumerate() {
                 let on_header = index < structure.header_inputs();
                 let edge = if on_header { graph::Edge::Input } else { graph::Edge::Notch };
                 shapes.extend(edge_terminal(&graph::FrameTerminal::new(input.clone(), edge), at.x + x, at.y + y));
-                if on_header
-                    && structure.kind == StructureKind::Events
-                    && let Some(constant) = &input.constant
-                {
+                if let Some(constant) = place::header_pill(structure, index, input) {
                     shapes.extend(place::constant_pill(constant, at.x + x, at.y + y));
                 }
             }

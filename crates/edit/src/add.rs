@@ -166,7 +166,7 @@ pub(crate) fn set_constant(edit: &mut Edit, judge: &dyn Judge, constant: &str, v
     if name.text.is_empty() {
         return Err(EditError::invalid("constant", "a named constant is named as a node: the name of its line, its label, or `@N`"));
     }
-    if value.trim() == "?" {
+    if value.trim() == labcraft_graph::HOLE {
         return Err(EditError::invalid("value", "a constant is never `?`: delete the node to take it out"));
     }
     let function = edit.body_function()?.clone();

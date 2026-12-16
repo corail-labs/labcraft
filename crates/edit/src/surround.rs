@@ -7,7 +7,8 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 use labcraft_format::{is_name, read};
 use labcraft_graph::{
-    Attached, Carry, Clause, ClauseKind, Gather, LayoutItem, LayoutKind, NodeRef, Operand, Path, Rhs, Statement, StatementKind, Target, View,
+    Attached, Carry, Clause, ClauseKind, Gather, HOLE, Id, LayoutItem, LayoutKind, NodeRef, Operand, Path, Rhs, Statement, StatementKind, Target,
+    View,
 };
 use labcraft_types::Name;
 
@@ -30,6 +31,20 @@ pub(crate) struct Given<'a> {
     pub over: Option<&'a str>,
     pub arm: Option<&'a str>,
     pub at: Option<Point>,
+    pub size: Option<Point>,
+}
+
+impl Given<'_> {
+    /// The value that a `match` or a `handle` looks at, unless it starts from a hole (9.6), wired afterwards.
+    fn wired_selector(&self) -> Option<&str> {
+        self.selector.filter(|text| text.trim() != HOLE)
+    }
+
+    /// What its head writes after `match` or `handle`, and the type of it: the value `wired`, or a hole, of no type.
+    fn selector_text(&self, edit: &Edit, wired: Option<(&Value, ValueType)>) -> Option<(String, ValueType)> {
+        let hole = || self.selector.filter(|text| text.trim() == HOLE).map(|_| (HOLE.to_owned(), ValueType::default()));
+        wired.map(|(value, found)| (edit.text(value.name).to_owned(), found)).or_else(hole)
+    }
 }
 
 /// A value made inside that is read outside: an output of the structure.
@@ -54,6 +69,12 @@ pub(crate) fn surround(
     edited: &mut Edited,
 ) -> Result<(), EditError> {
     check_params(given)?;
+    if let Some(at) = given.at {
+        crate::add::in_range(at, "at")?;
+    }
+    if let Some(size) = given.size {
+        crate::layout::is_size(size)?;
+    }
     if nodes.is_empty() {
         return empty(edit, judge, within, given, edited);
     }
@@ -62,9 +83,6 @@ pub(crate) fn surround(
     }
     if within.arm.is_some() {
         return Err(EditError::invalid("inside_arm", "the structure goes in the frame of its nodes: `inside_arm` is for an empty one"));
-    }
-    if given.at.is_some() {
-        return Err(EditError::invalid("at", "the structure goes where its nodes are: `at` is for an empty one"));
     }
     let function = edit.body_function()?.clone();
     // Each name through one index; `@N`, and a name that the index does not settle, as a command names it.
@@ -269,7 +287,15 @@ pub(crate) fn surround(
             placed.push((rank, at, view));
         }
     }
-    let corner = Point { x: placed.iter().map(|(_, at, _)| at.x).min().unwrap_or(0), y: placed.iter().map(|(_, at, _)| at.y).min().unwrap_or(0) };
+    let first_corner =
+        Point { x: placed.iter().map(|(_, at, _)| at.x).min().unwrap_or(0), y: placed.iter().map(|(_, at, _)| at.y).min().unwrap_or(0) };
+    // A corner right of the nodes or under them cannot hold them: it goes back to theirs at once, and the size with it.
+    let corner = match given.at {
+        Some(at) if !placed.is_empty() => Point { x: at.x.min(first_corner.x), y: at.y.min(first_corner.y) },
+        Some(at) => at,
+        None => first_corner,
+    };
+    let size = given.size.zip(given.at).map(|(size, at)| Point { x: size.x + at.x - corner.x, y: size.y + at.y - corner.y });
     let entries: HashSet<usize> = entry_at.values().map(|(index, _, _)| *index).collect();
     // The routes of `layout`, sorted before anything is renamed: between two nodes surrounded (kept, counted in the new
     // frame, when the wire is in their frame), across the edge (gone), or neither.
@@ -293,8 +319,8 @@ pub(crate) fn surround(
         .collect();
 
     // The head, read from its text, then the nodes put in it.
-    let selector_value = given.selector.map(|text| visible(edit, &function, text, &frame, "selector")).transpose()?;
-    let over = given.over.map(|text| over_of(edit, &function, text, &frame)).transpose()?;
+    let selector_value = given.wired_selector().map(|text| visible(edit, &function, text, &frame, "selector")).transpose()?;
+    let over = given.over.map(|text| over_or_hole(edit, &function, text, &frame)).transpose()?;
     // A selector, a range or what a source reads that the nodes surrounded make: the structure would read its own output.
     let made_inside = |name: Name| {
         values.iter().any(|value| {
@@ -384,6 +410,8 @@ pub(crate) fn surround(
     // inside, those that cross the edge gone.
     let inner_names: HashMap<Name, Name> = outputs.iter().filter_map(|output| Some((output.name, edit.names.find(&output.inner)?))).collect();
     let mut kept_items = Vec::new();
+    // The entries counted in the new frame: they move together when the structure does and its nodes must not.
+    let mut held: HashSet<Id> = HashSet::new();
     if let Some(layout) = edit.file.layout.take() {
         let mut layout = layout;
         for ((index, mut item), class) in std::mem::take(&mut layout.items).into_iter().enumerate().zip(classes) {
@@ -406,6 +434,7 @@ pub(crate) fn surround(
                             point.y = crate::add::coordinate(edit, y - corner.y);
                         }
                     }
+                    held.insert(item.id);
                     kept_items.push(item);
                 }
                 // Across the edge: the automatic routing draws it.
@@ -425,33 +454,29 @@ pub(crate) fn surround(
             Some(named) => named,
             None => designate(edit, &loc, &mut labelled)?,
         };
-        push_entry(edit, named, Point { x: at.x - corner.x, y: at.y - corner.y }, *view)?;
+        let inner = Point { x: at.x - corner.x, y: at.y - corner.y };
+        crate::add::in_range(inner, if given.at.is_some() { "at" } else { "nodes" })?;
+        held.insert(push_entry(edit, named, inner, *view)?);
     }
     let named = designate(edit, &structure_loc, &mut labelled)?;
     let structure_shown = shown(edit, named);
-    if !placed.is_empty() {
+    if given.at.is_some() || !placed.is_empty() {
         push_entry(edit, named, corner, None)?;
-        // Where the frame of the arm starts in the structure, from a drawing of the text: the structure goes that much up
-        // and to the left, so that its nodes stay where they were. Its header can depend on where it stands (a frame
-        // that grows up), so the drawing is asked again until the first node is where it was, a few times at most.
-        let first = placed.first().map(|(rank, at, _)| (Loc { body: inner_body.clone(), index: *rank }, *at));
-        let inner_shown = first.as_ref().and_then(|(loc, _)| designation(edit, edit.body_function().ok()?, loc)).map(|found| shown(edit, found));
-        let mut at = corner;
-        for _ in 0..4 {
-            let text = edit.render()?;
-            let places = judge.places(&edit.path, &text);
-            let structure_place = places.iter().find(|place| place.name == structure_shown);
-            let inner_place = inner_shown.as_ref().and_then(|name| places.iter().find(|place| &place.name == name));
-            let (Some(outer), Some(inner), Some(wanted)) = (structure_place, inner_place, first.as_ref().map(|(_, wanted)| *wanted)) else { break };
-            // Where the first node is now, in the frame of the structure.
-            let now = Point { x: inner.absolute.x - outer.absolute.x + outer.at.x, y: inner.absolute.y - outer.absolute.y + outer.at.y };
-            if now == wanted {
-                break;
-            }
-            at = Point { x: at.x + wanted.x - now.x, y: at.y + wanted.y - now.y };
-            crate::add::in_range(at, "nodes")?;
-            set_entry(edit, named, at)?;
+        // Where the first node stands, in the frame of the structure: the others follow it.
+        let first = placed.first().and_then(|(rank, at, _)| {
+            let loc = Loc { body: inner_body.clone(), index: *rank };
+            Some((designation(edit, edit.body_function().ok()?, &loc)?, *at))
+        });
+        let settled = crate::settle::Settled { named, first };
+        match given.at {
+            // Where the frame of the arm starts in the structure, from a drawing of the text: the structure goes that much
+            // up and to the left, so that its nodes stay where they were.
+            None => settled.by_the_structure(edit, judge, corner)?,
+            Some(_) => settled.by_the_nodes(edit, judge, (corner, size), &held, edited)?,
         }
+    }
+    if let (None, Some(size)) = (given.at, given.size) {
+        crate::settle::put_size(edit, judge, named, size, edited)?;
     }
     // `edit.lines` holds the lines before the command: a node of the new arm was at its old place, and the structure,
     // new, had no `@N` to rename.
@@ -484,7 +509,7 @@ fn check_params(given: &Given) -> Result<(), EditError> {
     match given.kind {
         StructureKind::Match | StructureKind::Handle => {
             if given.selector.is_none() {
-                return Err(EditError::invalid("selector", format!("a `{kind}` needs `selector`, the value it looks at")));
+                return Err(EditError::invalid("selector", format!("a `{kind}` needs `selector`, the value it looks at, or `?`")));
             }
             if given.over.is_some() {
                 return Err(EditError::invalid("over", format!("a `{kind}` goes over nothing: `over` is for a `for`")));
@@ -492,7 +517,7 @@ fn check_params(given: &Given) -> Result<(), EditError> {
         }
         StructureKind::For => {
             if given.over.is_none() {
-                return Err(EditError::invalid("over", "a `for` needs `over`, an array value or a range (`0..n`)"));
+                return Err(EditError::invalid("over", "a `for` needs `over`, an array value, a range (`0..n`) or `?`"));
             }
             if given.selector.is_some() {
                 return Err(EditError::invalid("selector", "a `for` has no selector: `selector` is for a `match` or a `handle`"));
@@ -532,8 +557,8 @@ fn check_params(given: &Given) -> Result<(), EditError> {
 fn empty(edit: &mut Edit, judge: &dyn Judge, within: &Within, given: &Given, edited: &mut Edited) -> Result<(), EditError> {
     let frame = target(edit, within, "inside", "inside_arm")?;
     let function = edit.body_function()?.clone();
-    let selector_value = given.selector.map(|text| visible(edit, &function, text, &frame, "selector")).transpose()?;
-    let over = given.over.map(|text| over_of(edit, &function, text, &frame)).transpose()?;
+    let selector_value = given.wired_selector().map(|text| visible(edit, &function, text, &frame, "selector")).transpose()?;
+    let over = given.over.map(|text| over_or_hole(edit, &function, text, &frame)).transpose()?;
     if let Some(text) = given.arm.filter(|_| given.kind == StructureKind::Events) {
         event_of(edit, &function, text, &frame)?;
     }
@@ -549,11 +574,15 @@ fn empty(edit: &mut Edit, judge: &dyn Judge, within: &Within, given: &Given, edi
     let loc = Loc { body: frame.clone(), index: body.statements.len().saturating_sub(1) };
     let mut labelled = Vec::new();
     let named = designate(edit, &loc, &mut labelled)?;
+    let structure_shown = shown(edit, named);
     if let Some(at) = given.at {
-        crate::add::in_range(at, "at")?;
         push_entry(edit, named, at, None)?;
+        edited.points.insert("at", at);
     }
-    edited.names.insert("structure", shown(edit, named));
+    if let Some(size) = given.size {
+        crate::settle::put_size(edit, judge, named, size, edited)?;
+    }
+    edited.names.insert("structure", structure_shown);
     edited.lists.insert("outputs", Vec::new());
     Ok(())
 }
@@ -593,6 +622,14 @@ pub(crate) struct Over {
     pub names: Vec<Name>,
     /// The value of an array, for the name of its element; none for a range.
     pub array: Option<Value>,
+}
+
+/// What a `for` goes over, or a hole, whose element is named `item`.
+fn over_or_hole(edit: &Edit, function: &labcraft_graph::Function, text: &str, frame: &[scope::Step]) -> Result<Over, EditError> {
+    if text.trim() == HOLE {
+        return Ok(Over { text: HOLE.to_owned(), names: Vec::new(), array: None });
+    }
+    over_of(edit, function, text, frame)
 }
 
 pub(crate) fn over_of(edit: &Edit, function: &labcraft_graph::Function, text: &str, frame: &[scope::Step]) -> Result<Over, EditError> {
@@ -637,9 +674,9 @@ pub(crate) fn type_of(edit: &Edit, judge: &dyn Judge, value: &Value) -> ValueTyp
 }
 
 /// The base of the name of the element of a clause `in over` (9.6): `readings` gives `reading`, another array `item`, a
-/// range `i`. A value that is not an array is `wire.type_mismatch`.
+/// range `i`, a hole `item`. A value that is not an array is `wire.type_mismatch`.
 pub(crate) fn element_base(edit: &Edit, over: &Over, found: Option<&ValueType>) -> Result<String, EditError> {
-    let Some(array) = &over.array else { return Ok("i".to_owned()) };
+    let Some(array) = &over.array else { return Ok(if over.text == HOLE { "item" } else { "i" }.to_owned()) };
     let name = edit.text(array.name).to_owned();
     if let Some(found) = found
         && !matches!(found.kind, TypeKind::Array | TypeKind::Unknown)
@@ -690,8 +727,7 @@ fn head(
     let mut chosen = chosen.clone();
     let text = match given.kind {
         StructureKind::Match => {
-            let Some((selector, found)) = selector else { return Err(EditError::internal("a `match` without selector")) };
-            let name = edit.text(selector.name).to_owned();
+            let Some((name, found)) = given.selector_text(edit, selector) else { return Err(EditError::internal("a `match` without selector")) };
             let arms: Vec<String> = match &found.kind {
                 TypeKind::Bool => vec!["true".to_owned(), "false".to_owned()],
                 TypeKind::Integer | TypeKind::Text | TypeKind::Unknown => vec!["_".to_owned()],
@@ -737,8 +773,7 @@ fn head(
             text
         }
         StructureKind::Handle => {
-            let Some((selector, found)) = selector else { return Err(EditError::internal("a `handle` without selector")) };
-            let name = edit.text(selector.name).to_owned();
+            let Some((name, found)) = given.selector_text(edit, selector) else { return Err(EditError::internal("a `handle` without selector")) };
             if !matches!(found.kind, TypeKind::Error | TypeKind::Unknown) {
                 return Err(EditError::new(
                     "wire.type_mismatch",
@@ -912,34 +947,18 @@ fn read_carry(edit: &mut Edit, inner: &[scope::Step], error: Name, carry: Name) 
     Ok(())
 }
 
-/// A `node … at` entry for a node that has none.
-pub(crate) fn push_entry(edit: &mut Edit, named: Designation, at: Point, view: Option<View>) -> Result<(), EditError> {
+/// A `node … at` entry for a node that has none; its id.
+pub(crate) fn push_entry(edit: &mut Edit, named: Designation, at: Point, view: Option<View>) -> Result<Id, EditError> {
     crate::add::in_range(at, "nodes")?;
     let point = labcraft_graph::Point { id: edit.id(), x: crate::add::coordinate(edit, at.x), y: crate::add::coordinate(edit, at.y) };
     let node = NodeRef { id: edit.id(), is_label: named.is_label, name: named.name };
-    let item = LayoutItem { id: edit.id(), comments: Attached::default(), kind: LayoutKind::Node { node, at: Some(point), view } };
+    let item_id = edit.id();
+    let item = LayoutItem { id: item_id, comments: Attached::default(), kind: LayoutKind::Node { node, at: Some(point), view } };
     let id = edit.id();
     edit.file
         .layout
         .get_or_insert_with(|| labcraft_graph::Layout { id, comments: Attached::default(), items: Vec::new(), end: Vec::new() })
         .items
         .push(item);
-    Ok(())
-}
-
-/// Moves the entry of the node of this designation to `at`.
-fn set_entry(edit: &mut Edit, named: Designation, at: Point) -> Result<(), EditError> {
-    let x = crate::add::coordinate(edit, at.x);
-    let y = crate::add::coordinate(edit, at.y);
-    let Some(layout) = &mut edit.file.layout else { return Ok(()) };
-    for item in &mut layout.items {
-        if let LayoutKind::Node { node, at: Some(point), .. } = &mut item.kind
-            && node.is_label == named.is_label
-            && node.name == named.name
-        {
-            point.x = x;
-            point.y = y;
-        }
-    }
-    Ok(())
+    Ok(item_id)
 }

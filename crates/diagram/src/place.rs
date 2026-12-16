@@ -35,13 +35,14 @@ pub struct TerminalLabel {
 impl TerminalLabel {
     pub fn of(terminal: &FrameTerminal) -> TerminalLabel {
         let terminal = &terminal.terminal;
+        TerminalLabel::new(&terminal.name, terminal.unit.as_deref(), terminal.constant.as_deref())
+    }
+
+    pub fn new(name: &str, unit: Option<&str>, constant: Option<&str>) -> TerminalLabel {
         TerminalLabel {
-            name: Text::new(&terminal.name, crate::size::any_text(), crate::size::medium()),
-            unit: terminal.unit.as_ref().map(|unit| Text::new(&format!("[{unit}]"), crate::size::any_text(), crate::size::small())),
-            pill: terminal
-                .constant
-                .as_ref()
-                .map(|constant| Text::new(&format!("\u{25C2} {constant}"), crate::size::any_text(), crate::size::medium())),
+            name: Text::new(name, crate::size::any_text(), crate::size::medium()),
+            unit: unit.map(|unit| Text::new(&format!("[{unit}]"), crate::size::any_text(), crate::size::small())),
+            pill: constant.map(|constant| Text::new(&format!("\u{25C2} {constant}"), crate::size::any_text(), crate::size::medium())),
         }
     }
 
@@ -49,6 +50,30 @@ impl TerminalLabel {
         self.name.width
             + self.unit.as_ref().map_or(0, |unit| style::padding() + unit.width)
             + self.pill.as_ref().map_or(0, |pill| style::grid() + pill_width(pill))
+    }
+}
+
+/// How far the names of the terminals of an edge of a frame reach into it, the widest `widest`: none without a terminal.
+pub fn label_zone(widest: Option<i64>) -> i64 {
+    widest.map_or(0, |widest| style::label_start() + widest + style::grid())
+}
+
+/// From the corner of a structure to that of its first body: its title, and the row of its tabs (notation 5). A loop is the
+/// frame of its body.
+pub fn body_top(kind: StructureKind, tabs: bool) -> i64 {
+    match (kind.loops(), tabs) {
+        (true, _) => 0,
+        (false, true) => style::frame_header() + style::tab_row() + style::frame_pad(),
+        (false, false) => style::frame_header() + style::frame_pad(),
+    }
+}
+
+/// The height of the header of a body of a structure: the title of a loop, that of an arm, or what stands for it in tabs.
+pub fn body_header(kind: StructureKind, tabs: bool) -> i64 {
+    match (kind.loops(), tabs) {
+        (true, _) => style::frame_header(),
+        (false, true) => style::tab_arm_header(),
+        (false, false) => style::arm_header(),
     }
 }
 
@@ -246,11 +271,8 @@ fn place_with(
                 size_structure(graph, node, &mut bodies, &mut offsets, sized, titles);
             }
         }
-        let header = match body.owner.and_then(|owner| Some((owner, graph.nodes.get(owner)?))) {
-            Some((owner, _)) if titles.tabs.contains(&owner) => style::tab_arm_header(),
-            Some((_, found)) if matches!(&found.kind, Kind::Structure(structure) if matches!(structure.kind, StructureKind::Match | StructureKind::Handle | StructureKind::Events)) => {
-                style::arm_header()
-            }
+        let header = match body.owner.and_then(|owner| Some((owner, &graph.nodes.get(owner)?.kind))) {
+            Some((owner, Kind::Structure(structure))) => body_header(structure.kind, titles.tabs.contains(&owner)),
             _ => style::frame_header(),
         };
         let title = titles.bodies.get(index).copied().unwrap_or(0);
@@ -427,7 +449,7 @@ fn size_structure(graph: &Graph<'_>, node: usize, bodies: &mut [BodyPlace], offs
             let width = size::up(widest.max(header_width));
             // A height asked for: what the arms lack goes to the last one. What an arm grows upward does not count: the
             // height is measured from the origin (spec 11).
-            let first = (style::frame_header() + style::frame_pad()).max(below_header(structure));
+            let first = body_top(structure.kind, false).max(below_header(structure));
             let stacked = |bodies: &[BodyPlace]| {
                 found.bodies.iter().filter_map(|&body| bodies.get(body)).fold(first, |y, placed| y + placed.height + style::arm_gap())
             };
@@ -534,7 +556,7 @@ fn tabs_block(
     let header_width = titles.structures.get(&node).copied().unwrap_or(0);
     let widest = found.bodies.iter().filter_map(|&body| bodies.get(body)).map(|placed| placed.width).max().unwrap_or(0);
     let width = size::up(widest.max(header_width));
-    let top = (style::frame_header() + style::tab_row() + style::frame_pad()).max(below_header(structure));
+    let top = body_top(structure.kind, true).max(below_header(structure));
     // The highest axis, from the corner of each box: every arm moves down until its axis meets it. What an arm grows
     // upward does not count: it goes above, over the header if need be, which then stands higher (`Sized::over`), so that
     // the corner of each arm stays where it is (spec 11).
@@ -682,13 +704,17 @@ fn below_header(structure: &crate::graph::Structure) -> i64 {
     }
 }
 
-/// How far the pill of the duration of an `events` given as a constant reaches out of its frame, left of its terminal
-/// (notation 5.3); none for another structure.
+/// How far the pills that a `match`, a `handle` or an `events` draws left of its header reach out of its frame.
 fn own_pills(structure: &crate::graph::Structure, found: &Node<'_>) -> i64 {
-    if structure.kind != StructureKind::Events {
-        return 0;
-    }
-    found.inputs.iter().take(structure.header_inputs()).filter_map(|input| input.constant.as_deref()).map(constant_reach).max().unwrap_or(0)
+    (0..structure.header_inputs()).filter_map(|input| header_pill(structure, input, found.inputs.get(input)?)).map(constant_reach).max().unwrap_or(0)
+}
+
+/// The constant that the input `index` of a structure shows on a pill left of its header: the duration of the `timeout`
+/// of an `events` (notation 5.3), and a hole (2.5), what a `match` or a `handle` looks at included; another constant
+/// selector is in the title alone.
+pub fn header_pill<'t>(structure: &crate::graph::Structure, index: usize, input: &'t crate::graph::Terminal) -> Option<&'t str> {
+    let shows = index < structure.header_inputs() && (structure.kind == StructureKind::Events || input.is_hole());
+    input.constant.as_deref().filter(|_| shows)
 }
 
 /// The heights of the outputs of a `match` or `handle` frame: those of the last arm, given as its corner and its place;
@@ -777,7 +803,8 @@ fn gap_shapes(branches: &[Vec<(i64, i64)>], family: crate::graph::Family, core: 
 
 /// The pill of a constant given to the input at `(x, y)`, outside, left of it (notation 3.1, 5.1).
 pub fn constant_pill(constant: &str, x: i64, y: i64) -> Vec<crate::shape::Shape> {
-    size::pill(&Text::new(constant, crate::size::compact_constant(), crate::size::medium()), x - constant_reach(constant), y)
+    let text = Text::new(constant, crate::size::compact_constant(), crate::size::medium());
+    size::pill(&text, constant == labcraft_graph::HOLE, x - constant_reach(constant), y)
 }
 
 /// How far the pill of an inline constant reaches left of its terminal (notation 3.2).
@@ -988,14 +1015,9 @@ fn layout_body(graph: &Graph<'_>, index: usize, sized: &[Sized], header: i64, ti
         (None, members, left, right, plan)
     };
     // Across: each column as wide as its widest node, its blocks aligned on the left, each channel as wide as its wires.
-    let left_zone =
-        frame.left.iter().map(|terminal| TerminalLabel::of(terminal).width()).max().map_or(0, |widest| style::label_start() + widest + style::grid());
-    let mut right_zone = frame
-        .right
-        .iter()
-        .map(|terminal| TerminalLabel::of(terminal).width())
-        .max()
-        .map_or(0, |widest| style::label_start() + widest + style::grid());
+    let zone = |terminals: &[FrameTerminal]| label_zone(terminals.iter().map(|terminal| TerminalLabel::of(terminal).width()).max());
+    let left_zone = zone(&frame.left);
+    let mut right_zone = zone(&frame.right);
     // The pill of a conversion into a terminal on the right, before its name.
     for (wire_index, wire) in wires.iter().enumerate() {
         if let (End::Right(at), Some(pill), Some(terminal)) = (wire.to, graph.pills.get(&(index, wire_index)), wire_right(frame, wire)) {

@@ -606,6 +606,7 @@ panel {
         arm: None,
         within: Within::default(),
         at: None,
+        size: None,
     };
     if let Err(error) = super::run(&before, surround) {
         panic!("{error:?}");

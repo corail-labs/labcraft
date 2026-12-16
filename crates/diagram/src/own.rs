@@ -193,14 +193,14 @@ pub struct Insertion {
     pub holes: Vec<Shape>,
 }
 
-/// The token of the holes that an insertion leaves (notation 2.5).
-const HOLE_TOKEN: &str = "select.stroke";
+/// The token of the holes that an insertion leaves (notation 2.5), in place of that of a hole of the file.
+const INSERTED_TOKEN: &str = "select.stroke";
 
-/// The holes of `drawing`, taken out of it, dashed in [`HOLE_TOKEN`]. They are the pills of the inputs that [`call`]
+/// The holes of `drawing`, taken out of it, dashed in [`INSERTED_TOKEN`]. They are the pills of the inputs that [`call`]
 /// gives the constant `?`, the only `?` of a call alone: each pill is the one that holds such a `?`.
 fn take_holes(drawing: &mut Drawing) -> Vec<Shape> {
     let is_mark =
-        |shape: &Shape| matches!(shape, Shape::Text { runs, .. } if matches!(runs.as_slice(), [run] if run.text == "?" && run.token == "pill.text"));
+        |shape: &Shape| matches!(shape, Shape::Text { runs, .. } if matches!(runs.as_slice(), [run] if run.token == crate::size::HOLE_TOKEN));
     let mut holes = Vec::new();
     for group in &mut drawing.groups {
         let marks: Vec<(i64, i64)> = group
@@ -226,10 +226,10 @@ fn take_holes(drawing: &mut Drawing) -> Vec<Shape> {
         group.shapes = kept;
         holes.extend(taken.into_iter().map(|shape| match shape {
             Shape::Rect { x, y, width, height, radius, paint } => {
-                Shape::Rect { x, y, width, height, radius, paint: Paint::both("pill.fill", HOLE_TOKEN, paint.width).dashed() }
+                Shape::Rect { x, y, width, height, radius, paint: Paint::both("pill.fill", INSERTED_TOKEN, paint.width).dashed() }
             }
             Shape::Text { x, y, size, width, mut runs, detail, ground } => {
-                runs.iter_mut().for_each(|run| run.token = HOLE_TOKEN);
+                runs.iter_mut().for_each(|run| run.token = INSERTED_TOKEN);
                 Shape::Text { x, y, size, width, runs, detail, ground }
             }
             other => other,
@@ -304,7 +304,7 @@ pub(crate) fn call(
         if let Some(node) = graph.nodes.first_mut() {
             for (at, (terminal, before)) in node.inputs.iter_mut().zip(&inputs_of).enumerate() {
                 let hole = at != wired && takes(before) && before.default.is_none();
-                terminal.constant = if hole { Some("?".to_owned()) } else { before.constant.clone() };
+                terminal.constant = if hole { Some(labcraft_graph::HOLE.to_owned()) } else { before.constant.clone() };
             }
         }
         if let (Some(mut drawing), Some(slot)) = (drawn_alone(&graph, &names, view, checked), into.get_mut(param)) {

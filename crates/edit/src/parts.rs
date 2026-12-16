@@ -155,7 +155,7 @@ pub(crate) fn read_arm(edit: &mut Edit, kind: Armed, patterns: &str, parameter: 
 }
 
 /// `structure.add_arm`.
-pub(crate) fn add_arm(edit: &mut Edit, structure: &str, patterns: &str, edited: &mut Edited) -> Result<(), EditError> {
+pub(crate) fn add_arm(edit: &mut Edit, judge: &dyn Judge, structure: &str, patterns: &str, edited: &mut Edited) -> Result<(), EditError> {
     let (loc, mut statement) = structure_at(edit, structure)?;
     let kind = armed_of(&statement, structure)?;
     let mut arm = read_arm(edit, kind, patterns, "patterns")?;
@@ -168,8 +168,11 @@ pub(crate) fn add_arm(edit: &mut Edit, structure: &str, patterns: &str, edited: 
     }
     arm.yields.values = holes;
     arm.id = edit.id();
+    refuse_twice(&edit.names, arms_of(&mut statement, structure)?, &arm, None, structure)?;
+    // The library of an enumeration, imported, can rename a value that the structure reads: it is read again.
+    crate::imports::import_patterns(edit, judge, &arm, edited)?;
+    let mut statement = scope::statement(edit.body_function()?, &loc).cloned().ok_or_else(|| EditError::internal("a structure that went"))?;
     let arms = arms_of(&mut statement, structure)?;
-    refuse_twice(&edit.names, arms, &arm, None, structure)?;
     // A last `_` takes what the arms before it do not: the new arm goes before it.
     let last_is_wildcard = arms.last().is_some_and(|last| last.others.is_empty() && matches!(last.pattern, labcraft_graph::Pattern::Wildcard { .. }));
     if last_is_wildcard {
@@ -271,6 +274,7 @@ pub(crate) fn set_patterns(
     }
     let gone: Vec<Value> = values.iter().filter(|value| bound_here(value) && !binds.contains(&value.name)).cloned().collect();
     take_values_out(edit, judge, &gone, &[], "patterns")?;
+    crate::imports::import_patterns(edit, judge, &new, edited)?;
     let mut statement = scope::statement(edit.body_function()?, &loc).cloned().ok_or_else(|| EditError::internal("a structure that went"))?;
     let arms = arms_of(&mut statement, structure)?;
     let Some(target) = arms.get_mut(index) else { return Err(EditError::internal("an arm that went")) };

@@ -657,6 +657,9 @@ pub struct Port {
     pub caption: String,
     /// Its type, by its index in [`Drawing::types`]; none when `check` does not know it, which takes anything.
     pub ty: Option<usize>,
+    /// The unit of its type, as its name shows it (`V`); none without one.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub unit: Option<String>,
     /// A value of a variadic parameter or an element of an array: what `input.remove_value` removes (notation 2.6).
     #[cfg_attr(feature = "serde", serde(default))]
     pub removable: bool,

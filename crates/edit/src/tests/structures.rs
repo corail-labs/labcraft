@@ -70,13 +70,14 @@ fn surround(kind: StructureKind, nodes: &[&str]) -> Op {
         arm: None,
         within: Within::default(),
         at: None,
+        size: None,
     }
 }
 
 fn with_selector(op: Op, value: &str) -> Op {
     match op {
-        Op::StructureSurround { file, kind, nodes, over, arm, within, at, .. } => {
-            Op::StructureSurround { file, kind, nodes, selector: Some(value.to_owned()), over, arm, within, at }
+        Op::StructureSurround { file, kind, nodes, over, arm, within, at, size, .. } => {
+            Op::StructureSurround { file, kind, nodes, selector: Some(value.to_owned()), over, arm, within, at, size }
         }
         other => other,
     }
@@ -84,8 +85,8 @@ fn with_selector(op: Op, value: &str) -> Op {
 
 fn with_over(op: Op, value: &str) -> Op {
     match op {
-        Op::StructureSurround { file, kind, nodes, selector, arm, within, at, .. } => {
-            Op::StructureSurround { file, kind, nodes, selector, over: Some(value.to_owned()), arm, within, at }
+        Op::StructureSurround { file, kind, nodes, selector, arm, within, at, size, .. } => {
+            Op::StructureSurround { file, kind, nodes, selector, over: Some(value.to_owned()), arm, within, at, size }
         }
         other => other,
     }
@@ -283,18 +284,80 @@ fn an_empty_structure_goes_where_it_is_asked_and_gives_nothing() {
         op,
         "fn f(items: [f64], ok: bool) -> () {\n    #m: _ = match ok {\n        true => {\n        }\n        false => {\n            #loop_node: _ = loop {\n                until ?\n            }\n        }\n    }\n}\n",
     );
-    // With nodes, the frame and the place are theirs.
+    // With nodes, the frame is theirs.
     let mut op = surround(StructureKind::Loop, &["b"]);
-    if let Op::StructureSurround { at, .. } = &mut op {
-        *at = Some(Point { x: 0, y: 0 });
+    if let Op::StructureSurround { within, .. } = &mut op {
+        *within = Within { inside: Some("b".to_owned()), arm: None };
     }
-    refused_with(&typed(&[]), CHAIN, op, "params.invalid", "at");
+    refused_with(&typed(&[]), CHAIN, op, "params.invalid", "inside");
+}
+
+/// `op` with a corner and a size (9.11).
+fn placed(op: Op, corner: Option<(i64, i64)>, area: Option<(i64, i64)>) -> Op {
+    let point = |pair: Option<(i64, i64)>| pair.map(|(x, y)| Point { x, y });
+    match op {
+        Op::StructureSurround { file, kind, nodes, selector, over, arm, within, .. } => {
+            Op::StructureSurround { file, kind, nodes, selector, over, arm, within, at: point(corner), size: point(area) }
+        }
+        other => other,
+    }
+}
+
+#[test]
+fn a_structure_starts_from_a_hole() {
+    // A `match` on a hole has the arm `_` alone, which takes the nodes; nothing reads its type.
+    gives_with(
+        &typed(&[]),
+        CHAIN,
+        with_selector(surround(StructureKind::Match, &["b"]), "?"),
+        "use core\n\nfn f(x: f64, ok: bool) -> (y: f64) {\n    a = core.add(x, 1)\n    b = match ? {\n        _ => {\n            b2 = core.mul(a, 2)\n            yield b2\n        }\n    }\n    y = core.abs(b)\n}\n",
+    );
+    let before = "fn f(item: f64) -> () {\n}\n";
+    let empty = |op: Op, body: &str| gives_with(&typed(&[]), before, op, &format!("fn f(item: f64) -> () {{\n{body}}}\n"));
+    empty(
+        with_selector(surround(StructureKind::Handle, &[]), "?"),
+        "    #handle_node: _ = handle ? {\n        ok => {\n        }\n        _ => {\n        }\n    }\n",
+    );
+    // The clause is named `item`, numbered when taken (N-14).
+    empty(with_over(surround(StructureKind::For, &[]), "?"), "    #for_node: _ = for item2 in ? {}\n");
+    // A hole is not a bound of a range, and a kind that takes no value takes no hole.
+    refused_with(&typed(&[]), before, with_over(surround(StructureKind::For, &[]), "?..3"), "params.invalid", "over");
+    refused_with(&typed(&[]), before, with_selector(surround(StructureKind::Loop, &[]), "?"), "params.invalid", "selector");
+}
+
+#[test]
+fn a_place_and_a_size_are_written_and_the_nodes_stay_where_they_are() {
+    let before = "use core\n\nfn f(x: f64) -> (y: f64) {\n    a = core.add(x, 1)\n    b = core.mul(a, 2)\n    y = core.abs(b)\n}\n\nlayout {\n    node a at (160, 80)\n    node b at (320, 88)\n    node y at (480, 80)\n    wire a -> b.a via (240, 40) (240, 48)\n}\n";
+    // 160 - 104 and 80 + 16, and so on: each place, the points of a wire included, from the corner of the structure.
+    let edited = gives_with(
+        &typed(&[]),
+        before,
+        placed(with_selector(surround(StructureKind::Match, &["a", "b"]), "?"), Some((104, -16)), Some((320, 200))),
+        "use core\n\nfn f(x: f64) -> (y: f64) {\n    b = match ? {\n        _ => {\n            a = core.add(x, 1)\n            b2 = core.mul(a, 2)\n            yield b2\n        }\n    }\n    y = core.abs(b)\n}\n\nlayout {\n    frame b size (320, 200)\n    node a at (56, 96)\n    node b at (104, -16)\n    node b2 at (216, 104)\n    node y at (480, 80)\n    wire a -> b2.a via (136, 56) (136, 64)\n}\n",
+    );
+    assert_eq!(edited.points.get("at"), Some(&Point { x: 104, y: -16 }));
+    assert_eq!(edited.points.get("size"), Some(&Point { x: 320, y: 200 }));
+    // An empty one, at its corner.
+    let edited = gives_with(
+        &typed(&[]),
+        "fn f() -> () {\n}\n",
+        placed(surround(StructureKind::Loop, &[]), Some((40, 80)), Some((160, 96))),
+        "fn f() -> () {\n    #loop_node: _ = loop {\n        until ?\n    }\n}\n\nlayout {\n    frame #loop_node size (160, 96)\n    node #loop_node at (40, 80)\n}\n",
+    );
+    assert_eq!(edited.points.get("size"), Some(&Point { x: 160, y: 96 }));
+    // Without `size`, none is written, and nothing says one was.
+    let edited = run_with(&typed(&[]), "fn f() -> () {\n}\n", surround(StructureKind::Loop, &[])).unwrap_or_else(|error| panic!("{error:?}"));
+    assert!(edited.points.is_empty());
+    for size in [(0, 96), (160, -8), (1_000_001, 96)] {
+        refused_with(&typed(&[]), before, placed(surround(StructureKind::Loop, &["a"]), None, Some(size)), "params.invalid", "size");
+    }
+    refused_with(&typed(&[]), before, placed(surround(StructureKind::Loop, &["a"]), Some((1_000_001, 0)), None), "params.invalid", "at");
 }
 
 fn with_arm(op: Op, source: &str) -> Op {
     match op {
-        Op::StructureSurround { file, kind, nodes, selector, over, within, at, .. } => {
-            Op::StructureSurround { file, kind, nodes, selector, over, arm: Some(source.to_owned()), within, at }
+        Op::StructureSurround { file, kind, nodes, selector, over, within, at, size, .. } => {
+            Op::StructureSurround { file, kind, nodes, selector, over, arm: Some(source.to_owned()), within, at, size }
         }
         other => other,
     }

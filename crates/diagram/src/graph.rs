@@ -198,6 +198,20 @@ pub struct Structure {
     pub sources: usize,
 }
 
+impl Terminal {
+    /// Whether a hole fills it (spec 5.1). A constant text of that value has its quotes.
+    pub fn is_hole(&self) -> bool {
+        self.constant.as_deref() == Some(labcraft_graph::HOLE)
+    }
+}
+
+impl StructureKind {
+    /// Whether its frame is that of its one body: a `loop` or a `for`.
+    pub fn loops(self) -> bool {
+        matches!(self, StructureKind::Loop | StructureKind::For)
+    }
+}
+
 impl Structure {
     /// How many of its inputs stand on its header, from its top line down, each the notch of its value too: the selector
     /// of a `match` or a `handle`, the notifiers and the duration of an `events` (notation 5.2, 5.3); none for a loop.

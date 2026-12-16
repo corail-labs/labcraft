@@ -527,7 +527,14 @@ fn wires_of(session: &mut Session, file: &str, text: &str) -> Vec<labcraft_edit:
     session.checked(&root).unwrap();
     let kept = session.kept_root().unwrap();
     let memory = std::collections::BTreeMap::new();
-    let judge = super::SessionJudge { session, kept: &kept.checked, memory: &memory, typed: Default::default(), with_use_known: Default::default() };
+    let judge = super::SessionJudge {
+        session,
+        kept: &kept.checked,
+        memory: &memory,
+        typed: Default::default(),
+        drawn: Default::default(),
+        with_use_known: Default::default(),
+    };
     judge.wires(file, text)
 }
 
@@ -699,7 +706,14 @@ fn absolute_of(session: &mut Session, file: &str, text: &str) -> std::collection
     session.checked(&root).unwrap();
     let kept = session.kept_root().unwrap();
     let memory = std::collections::BTreeMap::new();
-    let judge = super::SessionJudge { session, kept: &kept.checked, memory: &memory, typed: Default::default(), with_use_known: Default::default() };
+    let judge = super::SessionJudge {
+        session,
+        kept: &kept.checked,
+        memory: &memory,
+        typed: Default::default(),
+        drawn: Default::default(),
+        with_use_known: Default::default(),
+    };
     let places = judge.places(file, text);
     // In the frame of the function: the place of a node of the body, less where it is on the canvas.
     let origin =
@@ -2078,4 +2092,228 @@ panel {
         ok(&mut session, "history.undo", json!({}));
     }
     assert_eq!(text(&memory, "/p/bench.lcf"), "labcraft 1\n\nfn bench(count: i32) -> () {\n}\n\npanel {\n    control stop: button\n}\n");
+}
+
+/// The drawing of `file` with `text`, as a command of the session judges it.
+fn drawn(session: &mut Session, file: &str, text: &str) -> Arc<labcraft_diagram::Drawing> {
+    let root = session.root.clone();
+    session.checked(&root).unwrap();
+    let kept = session.kept_root().unwrap();
+    let memory = std::collections::BTreeMap::new();
+    let judge = super::SessionJudge {
+        session,
+        kept: &kept.checked,
+        memory: &memory,
+        typed: Default::default(),
+        drawn: Default::default(),
+        with_use_known: Default::default(),
+    };
+    judge.drawing(file, text).unwrap()
+}
+
+const GAINED: &str = "labcraft 1\n\nuse core\n\nfn h(raw: f64, offset: f64) -> (high: bool) {\n    gained = core.mul(raw, 2.0)\n    value = core.add(gained, offset)\n    high = core.gt(value, 5.0)\n}\n\nlayout {\n    node gained at (160, 160)\n    node high at (520, 160)\n    node value at (320, 168)\n}\n";
+
+/// The structures that the tool of two points draws, and the `kind` of each.
+const STRUCTURES: [(labcraft_diagram::StructureKind, &str); 5] = [
+    (labcraft_diagram::StructureKind::Match, "match"),
+    (labcraft_diagram::StructureKind::Handle, "handle"),
+    (labcraft_diagram::StructureKind::For, "for"),
+    (labcraft_diagram::StructureKind::Loop, "loop"),
+    (labcraft_diagram::StructureKind::Events, "events"),
+];
+
+/// The head of a structure drawn by its corners (notation 2.7): a hole, or for an `events` a `timeout`.
+fn starts_from_a_hole(params: &mut Value) {
+    match params["kind"].as_str() {
+        Some("match" | "handle") => params["selector"] = json!("?"),
+        Some("for") => params["over"] = json!("?"),
+        Some("events") => params["arm"] = json!("timeout 1 s"),
+        _ => {}
+    }
+}
+
+/// Scenario 3 of acceptance-0.8.0.md: what the tool of two points previews is what `structure.surround` writes
+/// (architecture 15.2), the nodes do not move, the frame holds them, and undo gives the text back.
+#[test]
+fn a_structure_drawn_by_two_corners_is_written_as_previewed() {
+    let mut differ = Vec::new();
+    // Around the two nodes with room, with none above, from a corner in the middle of `gained`, and around `value` alone.
+    let corners = [((96, 48), (456, 280)), ((136, 152), (400, 216)), ((176, 40), (448, 320)), ((272, 72), (440, 296))];
+    for (structure, kind) in STRUCTURES {
+        for (from, to) in corners {
+            let (mut session, memory) = session();
+            memory.put("/p/h.lcf", GAINED);
+            let before = drawn(&mut session, "h.lcf", GAINED);
+            let (ox, oy) = before.bodies[0].origin;
+            let point = |(x, y): (i64, i64)| (ox + x * 100, oy + y * 100);
+            let seen = labcraft_diagram::surrounding(&before, structure, 0, point(from), point(to)).unwrap();
+            let (at, size) = (seen.at(), seen.size());
+            let names: Vec<&str> = seen.nodes.iter().map(|&node| before.placed[node].name.as_str()).collect();
+            let alone = from == corners[3].0;
+            assert_eq!(names.len(), if alone { 1 } else { 2 }, "{names:?}");
+            let mut params = json!({ "file": "h.lcf", "kind": kind, "nodes": names, "at": [at.0, at.1], "size": [size.0, size.1] });
+            starts_from_a_hole(&mut params);
+            let result = ok(&mut session, "structure.surround", params);
+            let after = text(&memory, "/p/h.lcf");
+            let written = (result["names"]["at"].clone(), result["names"]["size"].clone());
+            if written != (json!([at.0, at.1]), json!([size.0, size.1])) {
+                differ.push(format!("{kind} {from:?} {to:?}: previewed {at:?} {size:?}, written {written:?}"));
+            }
+            let drawing = drawn(&mut session, "h.lcf", &after);
+            let (ox, oy) = drawing.bodies[0].origin;
+            let stands = |name: &str| {
+                let node = drawing.placed.iter().find(|placed| placed.name == name).unwrap_or_else(|| panic!("no {name}: {after}"));
+                ((node.x - ox) / 100, (node.y + node.over - oy) / 100)
+            };
+            // `value` gives its output, so it takes a name of its own inside; alone, `gained` stays outside.
+            assert_eq!((stands("gained"), stands("value2"), stands("high")), ((160, 160), (320, 168), (520, 160)), "{kind} {from:?}: {after}");
+            let at = drawing.placed.iter().position(|placed| !placed.holds.is_empty()).unwrap();
+            assert_eq!(labcraft_diagram::short_of(&drawing, at), (0, 0), "{kind} {from:?}: {after}");
+            let least = drawing.placed[at].least;
+            assert!(least.0 <= size.0 * 100 && least.1 <= size.1 * 100, "{kind} {from:?}: {least:?} {after}");
+            ok(&mut session, "history.undo", json!({}));
+            assert_eq!(text(&memory, "/p/h.lcf"), GAINED);
+        }
+    }
+    assert_eq!(differ, Vec::<String>::new());
+}
+
+/// Scenario 3, point 3: on the empty canvas, each structure is placed at its default size; `check` says the hole alone, and
+/// nothing for an `events`.
+#[test]
+fn an_empty_structure_is_drawn_at_its_default_size() {
+    for (structure, kind) in STRUCTURES {
+        let codes: &[&str] = if kind == "events" { &[] } else { &["LC2101"] };
+        let (mut session, memory) = session();
+        let before = text(&memory, "/p/f.lcf");
+        let mut params = json!({ "file": "f.lcf", "kind": kind, "at": [40, 80], "size": [160, 96] });
+        starts_from_a_hole(&mut params);
+        let result = ok(&mut session, "structure.surround", params);
+        assert_eq!((&result["names"]["at"], &result["names"]["outputs"]), (&json!([40, 80]), &json!([])), "{kind}");
+        let found: Vec<&str> = result["diagnostics"].as_array().unwrap().iter().map(|found| found["code"].as_str().unwrap()).collect();
+        assert_eq!(found, codes, "{kind}");
+        let after = text(&memory, "/p/f.lcf");
+        let (w, h) = (result["names"]["size"][0].as_i64().unwrap(), result["names"]["size"][1].as_i64().unwrap());
+        assert!(after.contains(&format!("    frame #{kind}_node size ({w}, {h})\n    node #{kind}_node at (40, 80)\n")), "{after}");
+        let drawing = drawn(&mut session, "f.lcf", &after);
+        let seen = labcraft_diagram::surrounding(&drawing, structure, 0, (100_000, 0), (116_000, 9_600)).unwrap();
+        assert_eq!((seen.nodes.as_slice(), seen.size()), (&[][..], (w, h)), "{kind}: the preview of an empty one");
+        ok(&mut session, "history.undo", json!({}));
+        assert_eq!(text(&memory, "/p/f.lcf"), before);
+    }
+}
+
+/// Scenario 3, point 5: nodes that cannot go in, and nothing is written.
+#[test]
+fn a_structure_that_cannot_hold_its_nodes_writes_nothing() {
+    let (mut session, memory) = session();
+    let before = "labcraft 1\n\nuse core\nuse time\n\nfn h(x: f64) -> (y: f64, err: error) {\n    #first: e1 = time.wait(1 s)\n    a = core.neg(x)\n    b = core.abs(a)\n    err = time.wait(2 s, after: #first)\n    y = core.add(a, b)\n}\n";
+    memory.put("/p/h.lcf", before);
+    let author = Author::User;
+    let mut asked = |nodes: Value| {
+        let params = json!({ "file": "h.lcf", "kind": "match", "selector": "?", "nodes": nodes, "at": [0, 0], "size": [400, 200] });
+        let error = refused(&mut session, &author, "structure.surround", params);
+        (error.code, error.message)
+    };
+    let waited = asked(json!(["#first"]));
+    assert!(waited.0 == "params.invalid" && waited.1.contains("R-17"), "{waited:?}");
+    // `b`, between `a` and `y`, reads the one and is read by the other.
+    assert_eq!(asked(json!(["a", "y"])).0, "wire.cycle");
+    assert_eq!(text(&memory, "/p/h.lcf"), before);
+}
+
+/// Scenario 3, point 4, and 11: the first wire of a `match` on a hole and the arms that it brings, in one batch, so one
+/// step; the nodes of `_` stay in the first.
+#[test]
+fn the_first_wire_of_a_match_brings_its_arms() {
+    let (mut session, memory) = session();
+    memory.put("/p/Mode.lct", "labcraft 1\n\ntype Mode = enum {\n    Fast\n    Slow\n}\n");
+    let before = "labcraft 1\n\nuse core\n\nfn h(x: f64, on: bool, mode: Mode) -> (y: f64) {\n    y = match ? {\n        _ => {\n            a = core.neg(x)\n            yield a\n        }\n    }\n}\n";
+    memory.put("/p/h.lcf", before);
+    let after = |selector: &str, first: &str, second: &str| {
+        before
+            .replace("match ?", &format!("match {selector}"))
+            .replace("        _ =>", &format!("        {first} =>"))
+            .replace("        }\n    }\n", &format!("        }}\n        {second} => yield ?\n    }}\n"))
+    };
+    for (selector, first, second) in [("on", "true", "false"), ("mode", "Mode.Fast", "Mode.Slow")] {
+        let commands = json!([
+            { "id": "wire.connect", "params": { "file": "h.lcf", "from": selector, "to": "y.0" } },
+            { "id": "structure.set_patterns", "params": { "file": "h.lcf", "structure": "y", "arm": "_", "patterns": first } },
+            { "id": "structure.add_arm", "params": { "file": "h.lcf", "structure": "y", "patterns": second } },
+        ]);
+        ok(&mut session, "commands.batch", json!({ "commands": commands }));
+        assert_eq!(text(&memory, "/p/h.lcf"), after(selector, first, second));
+        ok(&mut session, "history.undo", json!({}));
+        assert_eq!(text(&memory, "/p/h.lcf"), before);
+    }
+}
+
+/// A corner far past the nodes goes back to hold them (commands.md 9.6), and so does one that leaves out the waypoint of a
+/// wire that goes in with them; the size grows by as much.
+#[test]
+fn a_corner_past_the_nodes_goes_back_to_hold_them() {
+    let (mut session, memory) = session();
+    let wired =
+        GAINED.replace("    node value at (320, 168)\n", "    node value at (320, 168)\n    wire gained -> value.a via (80, 144) (80, 136)\n");
+    for (before, at) in [(GAINED.to_owned(), [900_000, 900_000]), (wired, [136, 40])] {
+        memory.put("/p/h.lcf", before.as_str());
+        let params = json!({ "file": "h.lcf", "kind": "match", "selector": "?", "nodes": ["gained", "value"], "at": at, "size": [320, 240] });
+        let result = ok(&mut session, "structure.surround", params);
+        let after = text(&memory, "/p/h.lcf");
+        let (x, y) = (result["names"]["at"][0].as_i64().unwrap(), result["names"]["at"][1].as_i64().unwrap());
+        let (w, h) = (result["names"]["size"][0].as_i64().unwrap(), result["names"]["size"][1].as_i64().unwrap());
+        assert!(after.contains(&format!("node value at ({x}, {y})\n")) && after.contains(&format!("frame value size ({w}, {h})\n")), "{after}");
+        // Its other corner stays.
+        assert!(x + w >= at[0] + 320 && y + h >= at[1] + 240, "{at:?}: {after}");
+        let drawing = drawn(&mut session, "h.lcf", &after);
+        let structure = drawing.placed.iter().position(|placed| !placed.holds.is_empty()).unwrap();
+        assert_eq!(labcraft_diagram::short_of(&drawing, structure), (0, 0), "{after}");
+        let (left, ox) = (drawing.placed[structure].x, drawing.bodies[0].origin.0);
+        let node = drawing.placed.iter().find(|placed| placed.name == "gained").unwrap();
+        assert_eq!((node.x - ox) / 100, 160, "{after}");
+        assert!(left < node.x && (!before.contains("via") || left <= ox + 8_000), "{after}");
+    }
+}
+
+/// A node is found in the drawing by its line, whatever names it: a label, which the drawing gives after the name of the line,
+/// or a name that two arms bear. It does not move, with a corner and a size or without, and the size holds it.
+#[test]
+fn a_node_with_a_label_or_a_name_of_two_arms_stays_where_it_is() {
+    let labelled = "labcraft 1\n\nuse core\n\nfn h(x: f64) -> () {\n    #q: a = core.neg(x)\n}\n\nlayout {\n    node #q at (160, 160)\n}\n";
+    let twice = "labcraft 1\n\nuse core\n\nfn h(x: f64, on: bool) -> () {\n    #m: _ = match on {\n        true => {\n            a = core.neg(x)\n        }\n        false => {\n            #b: a = core.abs(x)\n        }\n    }\n}\n\nlayout {\n    node #b at (160, 160)\n}\n";
+    for (before, node) in [(labelled, "#q"), (twice, "#b")] {
+        for place in [json!({}), json!({ "at": [152, 152], "size": [8, 8] })] {
+            let (mut session, memory) = session();
+            memory.put("/p/h.lcf", before);
+            // Where the node is in the frame that held it before, in units; and what its new structure lacks to hold it.
+            let stands = |session: &mut Session, text: &str, surrounded: bool| {
+                let drawing = drawn(session, "h.lcf", text);
+                let label = format!("{node}: ");
+                let line = text.lines().position(|line| line.trim_start().starts_with(&label)).unwrap() as u32 + 1;
+                let found = drawing.placed.iter().find(|placed| placed.line == line).unwrap();
+                let holder = drawing.bodies[found.body].owner.filter(|_| surrounded);
+                let (ox, oy) = drawing.bodies[holder.map_or(found.body, |holder| drawing.placed[holder].body)].origin;
+                let short = holder.map(|holder| labcraft_diagram::short_of(&drawing, holder));
+                (((found.x - ox) / 100, (found.y + found.over - oy) / 100), short)
+            };
+            assert_eq!(stands(&mut session, before, false), ((160, 160), None));
+            let mut params = json!({ "file": "h.lcf", "kind": "match", "selector": "?", "nodes": [node] });
+            for (key, value) in place.as_object().unwrap() {
+                params[key] = value.clone();
+            }
+            let result = ok(&mut session, "structure.surround", params);
+            let after = text(&memory, "/p/h.lcf");
+            let (now, short) = stands(&mut session, &after, true);
+            assert_eq!(now, (160, 160), "{place}: {after}");
+            if place != json!({}) {
+                assert_eq!(short, Some((0, 0)), "{after}");
+                let size = result["names"]["size"].as_array().unwrap();
+                let structure = result["names"]["structure"].clone();
+                // What `frame.resize` takes as the least is under what was written.
+                let resized = json!({ "file": "h.lcf", "inside": structure, "size": size });
+                ok(&mut session, "frame.resize", resized);
+            }
+        }
+    }
 }

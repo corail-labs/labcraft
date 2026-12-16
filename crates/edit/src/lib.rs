@@ -47,6 +47,7 @@ mod rename;
 mod route;
 mod scope;
 mod select;
+mod settle;
 mod signature;
 mod surround;
 mod type_args;
@@ -111,6 +112,14 @@ impl<'a> Files<'a> {
 pub struct Point {
     pub x: i64,
     pub y: i64,
+}
+
+impl Point {
+    pub(crate) const ZERO: Point = Point { x: 0, y: 0 };
+
+    pub(crate) fn plus(self, by: Point) -> Point {
+        Point { x: self.x.saturating_add(by.x), y: self.y.saturating_add(by.y) }
+    }
 }
 
 /// The bound of a coordinate (spec 11, *proposed*).
@@ -299,7 +308,10 @@ pub enum Op {
         /// The arm that takes the nodes.
         arm: Option<String>,
         within: Within,
+        /// The corner of the structure in the frame of its nodes, or in that of `within`; moved to hold its nodes.
         at: Option<Point>,
+        /// Its `frame … size`, grown to hold its nodes.
+        size: Option<Point>,
     },
     /// `structure.add_arm`.
     StructureAddArm {
@@ -625,6 +637,9 @@ pub struct Edited {
     pub names: BTreeMap<&'static str, String>,
     /// What it named, when that is several names: `nodes` of `node.move`, as a command names them after it.
     pub lists: BTreeMap<&'static str, Vec<String>>,
+    /// The places and the sizes that it wrote where they can differ from those given: `at` and `size` of
+    /// `structure.surround`.
+    pub points: BTreeMap<&'static str, Point>,
     pub renamed: Vec<Renamed>,
 }
 
@@ -859,6 +874,9 @@ pub struct FrameDrawn {
     /// The width and the height that its content needs from its origin, in units, rounded up: the least `frame.resize`
     /// writes.
     pub least: Point,
+    /// How far the structure must go up and to the left for its frame to hold its nodes where they stand, in units,
+    /// rounded up: how far a node reaches past the room that the frame keeps on the left and under its band.
+    pub short: Point,
 }
 
 /// A node of a drawing, where it is in its frame, in units (spec 11).
@@ -984,11 +1002,12 @@ pub fn apply(files: &Files, op: &Op, judge: &dyn Judge, limits: &Limits) -> Resu
             let body = frame::target(&edit, within, "inside", "arm")?;
             fragment::paste(&mut edit, judge, text, *at, &body, &mut edited)?;
         }
-        Op::StructureSurround { kind, nodes, selector, over, arm, within, at, .. } => {
-            let given = surround::Given { kind: *kind, selector: selector.as_deref(), over: over.as_deref(), arm: arm.as_deref(), at: *at };
+        Op::StructureSurround { kind, nodes, selector, over, arm, within, at, size, .. } => {
+            let given =
+                surround::Given { kind: *kind, selector: selector.as_deref(), over: over.as_deref(), arm: arm.as_deref(), at: *at, size: *size };
             surround::surround(&mut edit, judge, nodes, within, &given, &mut edited)?;
         }
-        Op::StructureAddArm { structure, patterns, .. } => parts::add_arm(&mut edit, structure, patterns, &mut edited)?,
+        Op::StructureAddArm { structure, patterns, .. } => parts::add_arm(&mut edit, judge, structure, patterns, &mut edited)?,
         Op::StructureSetPatterns { structure, arm, patterns, .. } => parts::set_patterns(&mut edit, judge, structure, arm, patterns, &mut edited)?,
         Op::StructureAddCarry { structure, name, initial, ty, .. } => {
             parts::add_carry(&mut edit, judge, structure, name, initial.as_deref(), ty.as_deref(), &mut edited)?;

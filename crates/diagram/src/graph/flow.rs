@@ -115,8 +115,8 @@ impl<'a> Builder<'a> {
     }
 
     /// A structure as a node: its header, its inputs (the first value of each register, what an `in` walks, the
-    /// selector), and one output per name that its line binds. The outer values read inside are added as inputs when
-    /// the wires are made.
+    /// selector), and one output per name that its line binds, none when it gives nothing. The outer values read inside
+    /// are added as inputs when the wires are made.
     pub(super) fn structure(&self, value: &Rhs, targets: &[Target]) -> (Kind<'a>, Vec<Terminal>, Vec<Terminal>) {
         let text = |operand: &Operand| cut_text(&write_operand(operand, self.names, CONSTANT_BYTES)).into_owned();
         let input = |name: String, operand: &Operand| self.input(name, operand, None);
@@ -180,8 +180,10 @@ impl<'a> Builder<'a> {
             }
             Rhs::Call(_) | Rhs::Struct(_) | Rhs::Operand(_) => (StructureKind::Loop, String::new(), None, false),
         };
-        let outputs = (0..targets.len())
-            .map(|index| self.output_of(targets, index, &targets.get(index).map(|target| self.target_text(target)).unwrap_or_default()))
+        let outputs = shown_targets(value, targets)
+            .iter()
+            .enumerate()
+            .map(|(index, target)| self.output_of(targets, index, &self.target_text(target)))
             .collect();
         let own_inputs = inputs.len();
         let structure = Structure {
@@ -258,7 +260,7 @@ impl<'a> Builder<'a> {
                                 Gather::Last => (Edge::Last, "]"),
                             };
                             let name = targets.get(carries + collects).map_or_else(|| missing.to_owned(), |target| self.target_text(target));
-                            frame.right.push(self.frame_terminal(name, self.resolved().ty(operand.id()), edge));
+                            frame.right.push(self.filled_by(name, operand, edge));
                             collects += 1;
                         }
                         StatementKind::Until(_) => {}
@@ -269,7 +271,7 @@ impl<'a> Builder<'a> {
                     StatementKind::Until(operand) => Some(operand),
                     _ => None,
                 }) {
-                    frame.right.push(self.frame_terminal("until".to_owned(), self.resolved().ty(operand.id()), Edge::Until));
+                    frame.right.push(self.filled_by("until".to_owned(), operand, Edge::Until));
                 }
             }
             Rhs::Match(_) | Rhs::Handle(_) | Rhs::Events(_) => {
@@ -317,7 +319,7 @@ impl<'a> Builder<'a> {
                         frame.left.push(terminal);
                     }
                 }
-                for (index, target) in targets.iter().enumerate() {
+                for (index, target) in shown_targets(value, targets).iter().enumerate() {
                     let mut terminal = self.output_of(targets, index, &self.target_text(target));
                     terminal.ignored = false;
                     if let Some(operand) = arm_of.yields.values.get(index)
@@ -331,6 +333,16 @@ impl<'a> Builder<'a> {
             Rhs::Call(_) | Rhs::Struct(_) | Rhs::Operand(_) => {}
         }
         frame
+    }
+
+    /// A terminal on the right of a loop, the `until` or what a `collect` or a `last` takes: a hole there is the pill `?`
+    /// beside its name (notation 2.5).
+    fn filled_by(&self, name: String, operand: &Operand, edge: Edge) -> FrameTerminal {
+        let mut terminal = self.frame_terminal(name, self.resolved().ty(operand.id()), edge);
+        if matches!(operand, Operand::Hole(_)) {
+            terminal.terminal.constant = Some(labcraft_graph::HOLE.to_owned());
+        }
+        terminal
     }
 
     /// The wires of every body: first where each value is defined, then, in the order of the lines, what each line reads.
@@ -649,6 +661,12 @@ impl<'a> Builder<'a> {
         }
         Ok(Some((from, family)))
     }
+}
+
+/// The targets of a structure that show a terminal on its right edge: all of them, or none when it gives nothing, whose
+/// `_` there read as an output to fill (notation 2.7).
+fn shown_targets<'t>(value: &Rhs, targets: &'t [Target]) -> &'t [Target] {
+    if matches!(targets, [Target::Skip(_)]) && value.gives_nothing() { &[] } else { targets }
 }
 
 fn push(graph: &mut Graph<'_>, body: usize, wire: Wire) {

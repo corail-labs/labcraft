@@ -311,7 +311,7 @@ pub(crate) fn add_yield(
         }
         (Operand::Path(Path { id: edit.id(), first, rest: Box::new([]) }), from)
     } else {
-        if text == "?" {
+        if text == labcraft_graph::HOLE {
             return Err(EditError::invalid("value", "a `yield` gives a value or a constant, never `?`: the other arms get the holes"));
         }
         let constant = crate::add::read_constant(edit, text)?;

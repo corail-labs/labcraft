@@ -455,6 +455,7 @@ fn op_of(session: &Session, id: &str, params: &Params) -> Result<(Op, Target), C
                 arm: params.str("arm").map(str::to_owned),
                 within: within(params, "inside", "inside_arm"),
                 at: point(params, "at")?,
+                size: point(params, "size")?,
             }
         }
         "structure.add_arm" => {
@@ -691,6 +692,9 @@ impl Workspace for Overlay<'_> {
     }
 }
 
+/// A file, a text of it and its drawing, none when it does not draw.
+type Pictured = (String, String, Option<Arc<labcraft_diagram::Drawing>>);
+
 /// The last text typed by [`SessionJudge::value_type`]: its file, its text, and its check, none when every text in memory
 /// is the one on the disk.
 type Typed = (String, String, Option<Arc<FoldersChecked>>);
@@ -705,6 +709,8 @@ struct SessionJudge<'a> {
     /// The last check that `value_type` made of a text that is not the one on the disk, with that file and text: a
     /// structure asks the type of several values of one text (commands.md 9.6).
     typed: std::cell::RefCell<Option<Typed>>,
+    /// The last drawing that a command asked for, with its file and its text (`drawing`).
+    drawn: std::cell::RefCell<Option<Pictured>>,
     /// By the first name of a path: the check with `use` of that name, none when no library may bear it
     /// (`library_of_path`).
     with_use_known: std::cell::RefCell<BTreeMap<String, Option<FoldersChecked>>>,
@@ -1025,10 +1031,15 @@ impl Judge for SessionJudge<'_> {
         let size = |(width, height): (i64, i64)| Point { x: unit(width), y: unit(height) };
         let mut found = Vec::new();
         if let Some(least) = drawing.bodies.first().and_then(|body| body.least) {
-            found.push(labcraft_edit::FrameDrawn { structure: None, line: 0, least: size(least) });
+            found.push(labcraft_edit::FrameDrawn { structure: None, line: 0, least: size(least), short: Point { x: 0, y: 0 } });
         }
-        for placed in drawing.placed.iter().filter(|placed| !placed.holds.is_empty() && !placed.name.is_empty()) {
-            found.push(labcraft_edit::FrameDrawn { structure: Some(placed.name.clone()), line: placed.line, least: size(placed.least) });
+        for (at, placed) in drawing.placed.iter().enumerate().filter(|(_, placed)| !placed.holds.is_empty() && !placed.name.is_empty()) {
+            found.push(labcraft_edit::FrameDrawn {
+                structure: Some(placed.name.clone()),
+                line: placed.line,
+                least: size(placed.least),
+                short: size(labcraft_diagram::short_of(&drawing, at)),
+            });
         }
         found
     }
@@ -1106,7 +1117,20 @@ fn find_in(checked: &Checked, names: &Interner, file: &str, segments: &[&str]) -
 impl SessionJudge<'_> {
     /// The drawing of the function of `file` with `text` in place of the file, in the view of the session: what the
     /// window would show (architecture 12.3). None when it does not draw.
-    fn drawing(&self, file: &str, text: &str) -> Option<labcraft_diagram::Drawing> {
+    /// The last one is kept: a command asks several questions of one text.
+    fn drawing(&self, file: &str, text: &str) -> Option<Arc<labcraft_diagram::Drawing>> {
+        if let Some((known_file, known_text, drawing)) = &*self.drawn.borrow()
+            && known_file == file
+            && known_text == text
+        {
+            return drawing.clone();
+        }
+        let drawing = self.draw(file, text).map(Arc::new);
+        *self.drawn.borrow_mut() = Some((file.to_owned(), text.to_owned(), drawing.clone()));
+        drawing
+    }
+
+    fn draw(&self, file: &str, text: &str) -> Option<labcraft_diagram::Drawing> {
         let session = self.session;
         let mut files = self.memory.clone();
         files.insert(session.root.join(file), text.as_bytes().to_vec());
@@ -1301,7 +1325,14 @@ fn reading<T>(
     session.checked(&root)?;
     let kept = session.kept_root().ok_or_else(|| CommandError::internal("the check of the root is not kept"))?;
     let memory = BTreeMap::new();
-    let judge = SessionJudge { session, kept: &kept.checked, memory: &memory, typed: Default::default(), with_use_known: Default::default() };
+    let judge = SessionJudge {
+        session,
+        kept: &kept.checked,
+        memory: &memory,
+        typed: Default::default(),
+        drawn: Default::default(),
+        with_use_known: Default::default(),
+    };
     let mut files = Files::new();
     files.insert(&target.shown, &text);
     read(&files, &target.shown, &judge, &session.config.limits).map_err(command_error)
@@ -1335,7 +1366,14 @@ fn apply_one(session: &mut Session, id: &str, params: &Params, texts: &mut Texts
     let edited = {
         let root = session.kept_root().ok_or_else(|| CommandError::internal("the check of the root is not kept"))?;
         let checked = judged.as_deref().unwrap_or(&root.checked);
-        let judge = SessionJudge { session, kept: checked, memory: &memory, typed: Default::default(), with_use_known: Default::default() };
+        let judge = SessionJudge {
+            session,
+            kept: checked,
+            memory: &memory,
+            typed: Default::default(),
+            drawn: Default::default(),
+            with_use_known: Default::default(),
+        };
         let mut files = Files::new();
         for (shown, _, text) in texts.files.values() {
             files.insert(shown, text);
@@ -1407,8 +1445,15 @@ pub(crate) fn create_function(session: &mut Session, author: &Author, command: &
     let imported = {
         let kept = session.kept_root().ok_or_else(|| CommandError::internal("the check of the root is not kept"))?;
         let memory = BTreeMap::new();
-        SessionJudge { session, kept: &kept.checked, memory: &memory, typed: Default::default(), with_use_known: Default::default() }
-            .imports_library(&shown, &name)
+        SessionJudge {
+            session,
+            kept: &kept.checked,
+            memory: &memory,
+            typed: Default::default(),
+            drawn: Default::default(),
+            with_use_known: Default::default(),
+        }
+        .imports_library(&shown, &name)
     };
     if imported {
         return Err(command_error(labcraft_edit::imported_name(&name, "path")));
@@ -1472,7 +1517,14 @@ pub(crate) fn extract_function(session: &mut Session, author: &Author, command: 
     session.checked(&root)?;
     let edited = {
         let kept = session.kept_root().ok_or_else(|| CommandError::internal("the check of the root is not kept"))?;
-        let judge = SessionJudge { session, kept: &kept.checked, memory: &memory, typed: Default::default(), with_use_known: Default::default() };
+        let judge = SessionJudge {
+            session,
+            kept: &kept.checked,
+            memory: &memory,
+            typed: Default::default(),
+            drawn: Default::default(),
+            with_use_known: Default::default(),
+        };
         let mut files = Files::new();
         files.insert(&target.shown, &text);
         labcraft_edit::extract(&files, &target.shown, &nodes, &name, &wanted, &judge, &session.config.limits).map_err(command_error)?
@@ -1537,7 +1589,14 @@ pub(crate) fn rename_declaration(session: &mut Session, author: &Author, command
     session.checked(&root)?;
     let edited = {
         let kept = session.kept_root().ok_or_else(|| CommandError::internal("the check of the root is not kept"))?;
-        let judge = SessionJudge { session, kept: &kept.checked, memory: &memory, typed: Default::default(), with_use_known: Default::default() };
+        let judge = SessionJudge {
+            session,
+            kept: &kept.checked,
+            memory: &memory,
+            typed: Default::default(),
+            drawn: Default::default(),
+            with_use_known: Default::default(),
+        };
         let mut files = Files::new();
         files.insert(&shown, &text);
         for other in &others {
@@ -1593,6 +1652,7 @@ pub(crate) fn rename_declaration(session: &mut Session, author: &Author, command
 fn names_json(edited: &labcraft_edit::Edited) -> (Value, Value) {
     let mut names: Map<String, Value> = edited.names.iter().map(|(key, value)| ((*key).to_owned(), json!(value))).collect();
     names.extend(edited.lists.iter().map(|(key, value)| ((*key).to_owned(), json!(value))));
+    names.extend(edited.points.iter().map(|(key, point)| ((*key).to_owned(), json!([point.x, point.y]))));
     let renamed: Vec<Value> = edited.renamed.iter().map(|renamed| json!({ "file": renamed.file, "from": renamed.from, "to": renamed.to })).collect();
     (Value::Object(names), Value::Array(renamed))
 }

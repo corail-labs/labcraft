@@ -5,7 +5,7 @@
 
 use std::collections::BTreeSet;
 
-use labcraft_graph::{Arg, Constant, Operand, Path, TypeExpr};
+use labcraft_graph::{Arg, Arm, Constant, Operand, Path, Pattern, TypeExpr};
 use labcraft_types::Limits;
 
 use crate::model::Edit;
@@ -43,7 +43,7 @@ pub(crate) fn import_operand(
 ) -> Result<(), EditError> {
     let mut paths = BTreeSet::new();
     paths_of_operand(edit, operand, &mut paths);
-    import(edit, judge, &paths, given, given, edited)
+    import(edit, judge, &paths, given, &given.map(str::to_owned).into_iter().collect(), edited)
 }
 
 /// `import_operand` for the default value of an input (spec 4): a variant with its values and a struct too. `input` is
@@ -71,7 +71,7 @@ pub(crate) fn import_constant(
             built.fields.iter().for_each(|field| paths_of_operand(edit, &field.value, &mut paths));
         }
     }
-    import(edit, judge, &paths, None, input, edited)
+    import(edit, judge, &paths, None, &input.map(str::to_owned).into_iter().collect(), edited)
 }
 
 /// Imports the libraries that the type arguments of a call name (`node.set_types`, `node.add` with `queue.new<power.Reading>`),
@@ -101,7 +101,31 @@ pub(crate) fn import_types(
             }
         }
     }
-    import(edit, judge, &paths, given, given, edited)
+    import(edit, judge, &paths, given, &given.map(str::to_owned).into_iter().collect(), edited)
+}
+
+/// Imports the libraries of the enumerations that the patterns of an arm name (`structure.add_arm`,
+/// `structure.set_patterns`), as `import_operand` does for a constant. A value renamed takes no name that the patterns
+/// bind, which would hide it from the arm (R-3); a pattern that binds the name of a library it brings is refused (R-1).
+pub(crate) fn import_patterns(edit: &mut Edit, judge: &dyn Judge, arm: &Arm, edited: &mut Edited) -> Result<(), EditError> {
+    let mut paths = BTreeSet::new();
+    let mut binds = BTreeSet::new();
+    for pattern in arm.patterns() {
+        if let Pattern::Variant { path, .. } = pattern {
+            push_path(edit, path, &mut paths);
+        }
+        binds.extend(pattern.bindings().iter().map(|binding| edit.text(binding.name).to_owned()));
+    }
+    let before = imported(edit);
+    import(edit, judge, &paths, None, &binds, edited)?;
+    match imported(edit).into_iter().find(|library| !before.contains(library) && binds.contains(library)) {
+        Some(library) => Err(EditError::new(
+            "name.taken",
+            format!("`{library}` is the name of the library that this pattern imports, which a value cannot bear (R-1): bind another name"),
+        )
+        .of("patterns")),
+        None => Ok(()),
+    }
 }
 
 /// The paths of two names or more that a constant writes (commands.md 9.2), each as the text writes it: the paths that
@@ -137,7 +161,7 @@ fn import(
     judge: &dyn Judge,
     paths: &BTreeSet<String>,
     given: Option<&str>,
-    coming: Option<&str>,
+    coming: &BTreeSet<String>,
     edited: &mut Edited,
 ) -> Result<(), EditError> {
     if paths.is_empty() {
@@ -160,8 +184,7 @@ fn import(
             new.push(first);
         }
     }
-    let coming: BTreeSet<String> = coming.map(str::to_owned).into_iter().collect();
-    rename_values(edit, &new, given, &coming, edited)
+    rename_values(edit, &new, given, coming, edited)
 }
 
 /// Renames the values of the function named after one of `libraries`, each to a name free in the function and outside

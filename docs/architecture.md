@@ -2713,8 +2713,9 @@ The release adds no concept to the language: its program runs as in 0.7.0. `ir` 
 - **One state for the wire being drawn.** A drag, clicks and the keyboard (`W`, notation 2.6) are three ways into one
   gesture: one state, one verdict (`ports::wiring`), one end. A second path would drift from the first.
 - **What the preview shows is what is written.** The frame previewed by the tool of two points, its nodes lit and its
-  growth come from `diagram`, which sizes every frame; `structure.surround` is given the place and the size previewed,
-  and a test holds the two together. `editor` computes neither.
+  growth come from `diagram`, which sizes every frame (`surrounding.rs`, on the geometry of `place.rs`);
+  `structure.surround` is given the place and the size previewed, and a test holds the two together. The command judges
+  them again on the drawing of its text (`settle.rs` of `edit`). `editor` computes neither.
 - **The shape of a constant is in `diagram`**, for every constant and every drawing. `editor` asks which shape is under
   the pointer, and acts on the answer.
 - **The hints.** A step that changes a row of the table of gestures (notation 2.6) changes `hints.rs` with it: a test

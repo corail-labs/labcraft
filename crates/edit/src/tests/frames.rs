@@ -20,9 +20,9 @@ impl Judge for Framed {
     }
     fn frames(&self, _: &str, _: &str) -> Vec<FrameDrawn> {
         vec![
-            FrameDrawn { structure: None, line: 0, least: Point { x: 20, y: 12 } },
-            FrameDrawn { structure: Some("ys".to_owned()), line: 7, least: Point { x: 10, y: 6 } },
-            FrameDrawn { structure: Some("@6".to_owned()), line: 6, least: Point { x: 10, y: 6 } },
+            FrameDrawn { structure: None, line: 0, least: Point { x: 20, y: 12 }, short: Point { x: 0, y: 0 } },
+            FrameDrawn { structure: Some("ys".to_owned()), line: 7, least: Point { x: 10, y: 6 }, short: Point { x: 0, y: 0 } },
+            FrameDrawn { structure: Some("@6".to_owned()), line: 6, least: Point { x: 10, y: 6 }, short: Point { x: 0, y: 0 } },
         ]
     }
 }

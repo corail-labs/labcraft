@@ -49,7 +49,7 @@ pub(crate) fn set(
     accept_mismatch: bool,
     edited: &mut Edited,
 ) -> Result<(), EditError> {
-    if value.trim() == "?" {
+    if value.trim() == labcraft_graph::HOLE {
         return Err(EditError::invalid("value", "a constant is never `?`: `input.clear_constant` is what leaves a hole"));
     }
     let constant = read_constant(edit, value)?;

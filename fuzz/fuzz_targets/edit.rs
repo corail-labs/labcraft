@@ -228,6 +228,12 @@ fn structure(input: &mut Input<'_>, file: &str, names: &[String]) -> (&'static s
             if input.flag() {
                 params["inside"] = json!(name(input, names));
             }
+            if input.flag() {
+                params["at"] = point(input);
+            }
+            if input.flag() {
+                params["size"] = point(input);
+            }
             ("structure.surround", params)
         }
         1 => ("structure.add_arm", json!({ "file": file, "structure": structure, "patterns": input.pick(PATTERNS) })),
@@ -266,11 +272,14 @@ fn element(input: &mut Input<'_>, file: &str, names: &[String]) -> (&'static str
     }
 }
 
+/// A place or a size, off the grid too.
+fn point(input: &mut Input<'_>) -> Json {
+    json!([i64::from(input.byte()) * 9 - 1024, i64::from(input.byte()) * 9 - 1024])
+}
+
 /// A command of the panel (commands.md 6.7, "The panel"), on elements that exist and elements that do not.
 fn panel(input: &mut Input<'_>, file: &str, names: &[String]) -> (&'static str, Json) {
     let element = name(input, names);
-    // Off the grid too: the commands put places and sizes on it.
-    let point = |input: &mut Input<'_>| json!([i64::from(input.byte()) * 9 - 1024, i64::from(input.byte()) * 9 - 1024]);
     match input.byte() % 8 {
         0 => {
             let mut params = json!({ "file": file, "kind": input.pick(KINDS), "direction": input.pick(DIRECTIONS) });

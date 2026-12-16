@@ -1243,7 +1243,7 @@ pub(super) fn catalog() -> Vec<Command> {
             "structure.surround",
             "Surround With Structure",
             "Put nodes in a new `match`, `handle`, `for`, `loop` or `events`, or make an empty one",
-            "Puts the nodes of one frame in a new `match`, `handle`, `for`, `loop` or `events`, as section 9.6 of `docs/commands.md` says, one step: nothing moves on the screen. A `match` and a `handle` need `selector`, a value, and get the arms that make them complete; a `for` needs `over`, an array value or a range (`0..n`); an `events` needs `arm`, the source of its one arm as the text writes it (`stop`, `voltage(x)`, `timeout 1 s`, `timeout ?`), and gets the nodes in that arm. Otherwise the nodes go into `arm`, by its patterns, or the first. A value made inside and read outside becomes an output that keeps its name, and the value inside takes a suffix (`renamed`); in a loop, a `collect`. With no `nodes`, the structure is empty: it goes `inside` a structure and its `inside_arm`, or in the body of the function, at `at` or placed automatically. `names.structure` names it and `names.outputs` gives its outputs.",
+            "Puts the nodes of one frame in a new `match`, `handle`, `for`, `loop` or `events`, as section 9.6 of `docs/commands.md` says, one step: nothing moves on the screen. A `match` and a `handle` need `selector`, a value, and get the arms that make them complete; a `for` needs `over`, an array value or a range (`0..n`); each of them takes `?` instead, a hole to wire afterwards, and a `match` then has the single arm `_`; an `events` needs `arm`, the source of its one arm as the text writes it (`stop`, `voltage(x)`, `timeout 1 s`, `timeout ?`), and gets the nodes in that arm. Otherwise the nodes go into `arm`, by its patterns, or the first. A value made inside and read outside becomes an output that keeps its name, and the value inside takes a suffix (`renamed`); in a loop, a `collect`. With no `nodes`, the structure is empty: it goes `inside` a structure and its `inside_arm`, or in the body of the function, at `at` or placed automatically. `at` with `nodes` is the corner of the structure in their frame, moved up or to the left when it would not hold them, and `size` writes its size, grown when it is too small: `names.at` and `names.size` say what was written. `names.structure` names it and `names.outputs` gives its outputs.",
             object(
                 &[
                     ("file", string(FILE)),
@@ -1252,12 +1252,18 @@ pub(super) fn catalog() -> Vec<Command> {
                         json!({ "type": "string", "description": "The structure to make.", "enum": ["match", "handle", "for", "loop", "events"] }),
                     ),
                     ("nodes", names("The nodes to surround, of one frame; none for an empty structure.")),
-                    ("selector", string("The value a `match` or a `handle` looks at.")),
-                    ("over", string("The array or the range a `for` goes over: `readings`, `0..n`.")),
+                    ("selector", string("The value a `match` or a `handle` looks at, or `?`.")),
+                    ("over", string("The array or the range a `for` goes over: `readings`, `0..n`, or `?`.")),
                     ("arm", string("The arm that takes the nodes, by its patterns; by default, the first. For an `events`, the source of its arm.")),
                     ("inside", string("For an empty structure: the structure it goes in.")),
                     ("inside_arm", string("For an empty structure: the arm of `inside` it goes in, by its patterns.")),
-                    ("at", position("For an empty structure: where to fix it, `[x, y]` in canvas units.")),
+                    (
+                        "at",
+                        position(
+                            "The top-left corner of the structure, `[x, y]` in units of its frame; by default, where its nodes are, or placed automatically when it is empty.",
+                        ),
+                    ),
+                    ("size", position("The size of the structure, `[w, h]` in canvas units, from its corner; automatic by default.")),
                     ("expected_revision", revision()),
                 ],
                 &["file", "kind"],

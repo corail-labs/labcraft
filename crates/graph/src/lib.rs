@@ -410,10 +410,19 @@ impl Rhs {
         }
     }
 
-    /// Whether a `match`, a `handle` or an `events` gives nothing: none of its arms has a `yield`, and its target is `_`
-    /// (spec 6.1). Anything else is not said to give nothing.
+    /// Whether a structure gives nothing, and its target is `_`: no arm of a `match`, a `handle` or an `events` has a `yield`
+    /// (spec 6.1); a loop has no carry, no `collect` and no `last` (6.2). Anything else is not said to give nothing.
     pub fn gives_nothing(&self) -> bool {
-        matches!(self, Rhs::Match(_) | Rhs::Handle(_) | Rhs::Events(_)) && self.arms().iter().all(|arm| arm.yields.values.is_empty())
+        let loops = |clauses: &[Clause], body: &Body| {
+            clauses.iter().all(|clause| !matches!(clause.kind, ClauseKind::Carry(_)))
+                && body.statements.iter().all(|line| !matches!(line.kind, StatementKind::Gather(_, _)))
+        };
+        match self {
+            Rhs::Match(_) | Rhs::Handle(_) | Rhs::Events(_) => self.arms().iter().all(|arm| arm.yields.values.is_empty()),
+            Rhs::For(each) => loops(&each.clauses, &each.body),
+            Rhs::Loop(repeat) => loops(&repeat.clauses, &repeat.body),
+            Rhs::Call(_) | Rhs::Struct(_) | Rhs::Operand(_) => false,
+        }
     }
 
     /// As [`Rhs::arms`].
@@ -462,6 +471,9 @@ pub struct FieldInit {
     pub name: Name,
     pub value: Operand,
 }
+
+/// A hole ([`Operand::Hole`]) as the text writes it, and as the commands take it.
+pub const HOLE: &str = "?";
 
 /// A value, written directly. `[x]` as an argument stays a `Bracket` until `check` knows the kind of the
 /// parameter (R-5); `[1]` too, since `1` is also a unit term.

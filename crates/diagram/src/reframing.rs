@@ -33,23 +33,23 @@ pub struct Leaving {
 
 /// Where a value is made or read once the nodes moved: a body, and the node of it, none for a terminal of its frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Spot {
-    body: usize,
-    node: Option<usize>,
+pub(crate) struct Spot {
+    pub body: usize,
+    pub node: Option<usize>,
 }
 
 /// What a read takes: a value by the port that gives it, or the node that an order wire waits for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Source {
+pub(crate) enum Source {
     Port(usize),
     Node(usize),
 }
 
 /// A read: the port that reads (an input, the `after:` of a node, a part of a frame), and what it reads.
-struct Read {
-    reader: usize,
-    source: Source,
-    order: bool,
+pub(crate) struct Read {
+    pub reader: usize,
+    pub source: Source,
+    pub order: bool,
 }
 
 /// What the frame `body` would do with `nodes`, by their index in [`Drawing::placed`], all of one frame, moved into it.
@@ -194,7 +194,7 @@ pub fn reframing(drawing: &Drawing, nodes: &[usize], body: usize) -> Reframing {
 
 /// The node of `body` that holds `spot` once the nodes moved: its node, or the structure around it there; none for a
 /// terminal of the frame of `body` itself.
-fn lifted(drawing: &Drawing, at: &dyn Fn(usize) -> usize, spot: Spot, body: usize) -> Option<usize> {
+pub(crate) fn lifted(drawing: &Drawing, at: &dyn Fn(usize) -> usize, spot: Spot, body: usize) -> Option<usize> {
     if spot.body == body {
         return spot.node;
     }
@@ -227,12 +227,12 @@ fn reaches(next: &HashMap<usize, Vec<usize>>, from: usize, to: usize) -> bool {
 
 /// The values that each body binds, by their ports: those where a wire starts, notches left out (they stand for a value
 /// of a body around). As `crate::ports::Values`, by the index of the port, which a read keeps.
-struct Bound<'a> {
+pub(crate) struct Bound<'a> {
     by_name: HashMap<(usize, &'a str), usize>,
 }
 
 impl<'a> Bound<'a> {
-    fn of(drawing: &'a Drawing) -> Bound<'a> {
+    pub(crate) fn of(drawing: &'a Drawing) -> Bound<'a> {
         let mut by_name = HashMap::new();
         for (index, port) in drawing.ports.iter().enumerate().filter(|(_, port)| !port.input && !port.notch && !port.name.is_empty()) {
             by_name.entry((port.body, port.name.as_str())).or_insert(index);
@@ -252,7 +252,7 @@ impl<'a> Bound<'a> {
 
 /// Every read of the drawing: each input that a wire reaches, by the value it reads; each order wire, by the node it
 /// waits for, or the value when no node makes it.
-fn reads(drawing: &Drawing, bound: &Bound<'_>) -> Vec<Read> {
+pub(crate) fn reads(drawing: &Drawing, bound: &Bound<'_>) -> Vec<Read> {
     let mut found: Vec<Read> = drawing
         .ports
         .iter()

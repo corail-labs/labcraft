@@ -955,3 +955,42 @@ panel {
 ",
     );
 }
+
+/// The variants of an enumeration of another library come with its `use`, and a value named after the library takes another
+/// name (commands.md 9.2 and 9.11, R-1), as a constant of that enumeration does.
+#[test]
+fn a_pattern_of_an_enumeration_of_a_library_brings_its_use() {
+    let before = "fn f(bits: serial.StopBits) -> () {\n    #m: _ = match bits {\n        _ => {\n        }\n    }\n    serial = 2\n}\n";
+    let first = Op::StructureSetPatterns { file: FILE.to_owned(), structure: owned("#m"), arm: owned("_"), patterns: owned("serial.StopBits.One") };
+    let edited = super::run(&text(before), first).unwrap_or_else(|error| panic!("{error:?}"));
+    let after = "use serial\n\nfn f(bits: serial.StopBits) -> () {\n    #m: _ = match bits {\n        serial.StopBits.One => {\n        }\n    }\n    serial2 = 2\n}\n";
+    assert_eq!(edited.texts.get(FILE), Some(&text(after)));
+    assert_eq!(edited.renamed.iter().map(|renamed| (renamed.from.as_str(), renamed.to.as_str())).collect::<Vec<_>>(), [("serial", "serial2")]);
+    let second = Op::StructureAddArm { file: FILE.to_owned(), structure: owned("#m"), patterns: owned("serial.StopBits.Two") };
+    // The import is there: nothing else changes.
+    let edited = super::run(&text(after), second.clone()).unwrap_or_else(|error| panic!("{error:?}"));
+    let both = after.replace("    }\n    serial2", "        serial.StopBits.Two => {\n        }\n    }\n    serial2");
+    assert_eq!(edited.texts.get(FILE), Some(&text(&both)));
+    // `structure.add_arm` alone brings it too, before the `_` that takes the rest.
+    let edited = super::run(&text(before), second).unwrap_or_else(|error| panic!("{error:?}"));
+    let added = "use serial\n\nfn f(bits: serial.StopBits) -> () {\n    #m: _ = match bits {\n        serial.StopBits.Two => {\n        }\n        _ => {\n        }\n    }\n    serial2 = 2\n}\n";
+    assert_eq!(edited.texts.get(FILE), Some(&text(added)));
+}
+
+/// The names that a pattern binds come before those of the values renamed for its library (commands.md 9.2, R-1, R-3).
+#[test]
+fn what_a_pattern_binds_is_not_the_name_of_its_library_nor_hidden_by_it() {
+    let before =
+        "fn f(x: file.Frame) -> () {\n    #m: _ = match x {\n        _ => {\n            a = core.abs(serial)\n        }\n    }\n    serial = 2\n}\n";
+    let set = |patterns: &str| Op::StructureSetPatterns { file: FILE.to_owned(), structure: owned("#m"), arm: owned("_"), patterns: owned(patterns) };
+    // Read outside as `serial`, the value becomes `serial3`: the pattern takes `serial2`.
+    let edited = super::run(&text(before), set("serial.StopBits.One(serial2)")).unwrap_or_else(|error| panic!("{error:?}"));
+    let after = "use serial\n\nfn f(x: file.Frame) -> () {\n    serial3 = 2\n    #m: _ = match x {\n        serial.StopBits.One(serial2) => {\n            a = core.abs(serial3)\n        }\n    }\n}\n";
+    assert_eq!(edited.texts.get(FILE), Some(&text(after)));
+    // Bound by the pattern itself, the name of the library is refused, and nothing is written.
+    let add = Op::StructureAddArm { file: FILE.to_owned(), structure: owned("#m"), patterns: owned("serial.StopBits.One(serial)") };
+    for op in [set("serial.StopBits.One(serial)"), add] {
+        let error = super::run(&text(&before.replace("core.abs(serial)", "core.abs(1)")), op).map(|edited| edited.texts);
+        assert_eq!(error.map_err(|error| (error.code, error.parameter)), Err(("name.taken", Some("patterns"))));
+    }
+}
