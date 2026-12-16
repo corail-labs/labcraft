@@ -386,18 +386,20 @@ impl<'a> Pass<'a> {
                     (Err(payload), _) => self.report_a_panic(library, &file.shown, payload),
                     (Ok(()), function) => {
                         let typed = last_resort(|| types::type_function(self, &mut context, scope, &mut done, name, signature, function));
-                        if let Err(payload) = typed {
-                            self.report_a_panic(library, &file.shown, payload);
-                        } else {
-                            if let Some(function) = function {
-                                let judged = last_resort(|| flow::judge_function(self, &mut context, scope, &done, name, signature, function));
+                        match typed {
+                            Err(payload) => self.report_a_panic(library, &file.shown, payload),
+                            Ok(sources) => {
+                                if let Some(function) = function {
+                                    let judged = last_resort(|| flow::judge_function(self, &mut context, scope, &done, name, signature, function));
+                                    if let Err(payload) = judged {
+                                        self.report_a_panic(library, &file.shown, payload);
+                                    }
+                                }
+                                let judged =
+                                    last_resort(|| sections::judge_sections(self, &context, scope, &done, name, signature, function, &sources));
                                 if let Err(payload) = judged {
                                     self.report_a_panic(library, &file.shown, payload);
                                 }
-                            }
-                            let judged = last_resort(|| sections::judge_sections(self, &context, scope, &done, name, signature, function));
-                            if let Err(payload) = judged {
-                                self.report_a_panic(library, &file.shown, payload);
                             }
                         }
                     }

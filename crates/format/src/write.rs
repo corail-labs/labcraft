@@ -1111,12 +1111,17 @@ impl<'a> Writer<'a> {
                 self.push(" at ");
                 self.numeral(*y);
             }
-            LayoutKind::Node { node, at, view } => {
+            LayoutKind::Node { node, at, size, view } => {
                 self.push("node ");
                 self.node_ref(*node);
                 if let Some(at) = at {
                     self.push(" at ");
                     self.point(*at);
+                    // A size needs the position before it (spec 11).
+                    if let Some(size) = size {
+                        self.push(" size ");
+                        self.point(*size);
+                    }
                 }
                 if let Some(view) = view {
                     self.push(match view {
@@ -1130,10 +1135,15 @@ impl<'a> Writer<'a> {
                 self.terminal_ref(*from);
                 self.push(" -> ");
                 self.terminal_ref(*to);
-                if !via.is_empty() {
-                    self.push(" via ");
-                    self.list(via, " ", |writer, point| writer.point(*point));
-                }
+                self.via(via);
+            }
+            LayoutKind::OpenWire { from, via, at, .. } => {
+                self.push("wire ");
+                self.name(*from);
+                self.push(" -> ?");
+                self.via(via);
+                self.push(" at ");
+                self.point(*at);
             }
             LayoutKind::Element { name, at, size } => {
                 self.push("element ");
@@ -1156,6 +1166,13 @@ impl<'a> Writer<'a> {
             }
         }
         self.end_line(item.comments.line.as_deref());
+    }
+
+    fn via(&mut self, via: &[Point]) {
+        if !via.is_empty() {
+            self.push(" via ");
+            self.list(via, " ", |writer, point| writer.point(*point));
+        }
     }
 
     fn node_ref(&mut self, node: NodeRef) {

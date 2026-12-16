@@ -497,6 +497,11 @@ fn shapes(
     let mut wires: Vec<Vec<GroupOfWires>> = (0..graph.bodies.len())
         .map(|body| {
             let mut groups = wire_groups(graph, body, placement, &sized, &sources, &command_names, &twice);
+            for (group, hint) in open_wires(graph, body, placement) {
+                let owner = graph.bodies.get(body).and_then(|of| of.owner).and_then(|owner| placed_of.get(owner).copied().flatten());
+                drawing.hints.push(Hint { placed: owner, within: within(body), ..hint });
+                groups.push((group, Vec::new()));
+            }
             groups.iter_mut().for_each(|(group, _)| group.within = within(body));
             groups
         })
@@ -1727,6 +1732,13 @@ fn wire_groups(
             }
         }
     }
+    for path in placement.opens.get(body).into_iter().flatten() {
+        for pair in path.windows(2) {
+            if let (Some(&a), Some(&b)) = (pair.first(), pair.get(1)) {
+                obstacles.segment(a, b);
+            }
+        }
+    }
     // The number of each `collect`, `last` and `yield` on the right, among those of its kind.
     let mut counted = (0usize, 0usize, 0usize);
     let ordinals: Vec<usize> = of
@@ -1894,12 +1906,64 @@ fn wire_groups(
                             of.wires.get(wire).filter(|wire| to_a_source(graph, wire)).and_then(|wire| command_wire(graph, of, body, wire, names))
                         })
                         .collect(),
+                    left_open: None,
                 }),
                 placed: None,
                 within: None,
                 terminals: None,
             };
             Some((group, drawn))
+        })
+        .collect()
+}
+
+/// The open wires of a body (notation 2.7): each dashed in `mark.invalid` up to its hollow end, whatever it carries, and
+/// the tooltip of that end. A group of its own, after the wires of its value: it has no reader, so nothing selects it yet.
+fn open_wires(graph: &Graph<'_>, body: usize, placement: &place::Placement) -> Vec<(Group, Hint)> {
+    let (Some(of), Some(paths), Some(opens)) = (graph.bodies.get(body), placement.opens.get(body), graph.opens.get(&body)) else { return Vec::new() };
+    let frame = placement.frames.get(body);
+    let ground = frame_fill(frame.map_or(0, |frame| frame.depth));
+    let edges = frame.map(|frame| (frame.x, frame.x + frame.width));
+    let style = WireStyle { token: "mark.invalid", width: style::width_data(), pattern: shape::Pattern::Dashed, core: None, ticks: 0, ground };
+    let half = style::terminal() / 2;
+    opens
+        .iter()
+        .zip(paths)
+        .filter_map(|(open, path)| {
+            let &(x, y) = path.last()?;
+            let from_left = matches!(open.from, graph::End::Left(_));
+            let points = to_frame_terminals(edges, from_left, &[], std::slice::from_ref(path)).pop()?;
+            let shapes = vec![
+                Shape::Wire { points, style },
+                // Hollow: the fill of the frame hides the end of the dashes in it.
+                Shape::Circle { x, y, radius: half, paint: Paint::both(ground, "mark.invalid", style::width_data()) },
+            ];
+            let wire = WireOf {
+                body,
+                error: false,
+                via: !open.via.is_empty(),
+                value: open.name.clone(),
+                from: terminal_form(graph, of, body, &open.from, true, &[]),
+                to: Vec::new(),
+                readers: Vec::new(),
+                ty: source_type(graph, of, &open.from),
+                conversions: Vec::new(),
+                source: None,
+                starts: false,
+                named: Vec::new(),
+                from_node: None,
+                to_nodes: Vec::new(),
+                entries: Vec::new(),
+                vias: Vec::new(),
+                arm_sources: Vec::new(),
+                left_open: Some(open.line),
+            };
+            let group =
+                Group { node: String::new(), title: String::new(), shapes, arm: None, wire: Some(wire), placed: None, within: None, terminals: None };
+            let reach = half.max(400);
+            let text = format!("`{}` goes nowhere yet", labcraft_types::cut_text(&open.name));
+            let hint = Hint { x: x - reach, y: y - reach, width: 2 * reach, height: 2 * reach, text, placed: None, within: None, selects: None };
+            Some((group, hint))
         })
         .collect()
 }

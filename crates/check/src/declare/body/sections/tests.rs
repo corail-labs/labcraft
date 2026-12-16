@@ -236,6 +236,77 @@ fn one_value_twice_through_inputs_without_a_name_is_one_wire_without_the_number(
     assert_eq!(with(PLACES, "layout {\n    wire x -> d.0\n    wire x -> d.1\n    wire x -> t.parts.1\n    wire x -> t.parts.2\n}"), NOTHING);
 }
 
+/// The open wire and the size of a constant (spec 11, 0.8.0). `t` is bound by two arms, `n` by the body of the function and
+/// by the loop.
+const OPEN: &str = "fn f(x: f64, c: bool) -> (y: f64, n: f64) {\n    \
+gap = core.abs(x)\n    names = [\"a\", \"b\"]\n    title = \"CONF\"\n    limit = 240.0\n    wired = [gap, x]\n    \
+y = match c {\n        true => {\n            t = core.abs(x)\n            yield t\n        }\n        false => {\n            t = core.neg(gap)\n            yield t\n        }\n    }\n    \
+n = loop carry n = limit {\n        only = core.abs(n)\n        next n = only\n        until true\n    }\n}";
+
+fn open(entries: &str) -> Vec<&'static str> {
+    let found = codes(&format!("{OPEN}\n\nlayout {{\n{entries}\n}}"));
+    // What the function itself says, without its section: `title` and `wired` are read by nothing.
+    let alone = codes(OPEN);
+    let mut found = found;
+    for code in alone {
+        if let Some(at) = found.iter().position(|one| *one == code) {
+            found.remove(at);
+        }
+    }
+    found
+}
+
+#[test]
+fn a_wire_left_open_is_an_error() {
+    for entry in ["wire gap -> ? at (1, 2)", "wire x -> ? via (1, 1) at (1, 2)", "wire only -> ? at (-1, 2)", "wire names -> ? at (1, 2)"] {
+        assert_eq!(open(entry), ["LC5025"], "{entry}");
+    }
+    assert_eq!(open("wire gap -> ? at (1, 2)\nwire gap -> ? at (1, 3)"), ["LC5025", "LC5025"]);
+    // The whole value alone: an output without its name, or nothing.
+    assert_eq!(open("wire nowhere -> ? at (1, 2)"), ["LC5004"]);
+    // Bound in two arms, or in the function and in the loop: it has no frame.
+    assert_eq!(open("wire t -> ? at (1, 2)"), ["LC5006", "LC5025"]);
+    assert_eq!(open("wire n -> ? at (1, 2)"), ["LC5006", "LC5025"]);
+    assert_eq!(open("wire gap -> ? at (1, 2)\nwire gap -> ? via (3, 3) at (1, 2)"), ["LC5025", "LC5007", "LC5025"]);
+    assert_eq!(open("wire gap -> ? at (1.5, 2)"), ["LC5025", "LC5005"]);
+}
+
+/// Its wire has a value and a start, in the forms of cli.md 4.3, and no end (decision of the owner, 2026-12-16).
+#[test]
+fn a_wire_left_open_names_its_value_and_its_start() {
+    let wires = |entry: &str| {
+        let mut names = Interner::new();
+        let text = format!("labcraft 1\n\nuse core\n\n{OPEN}\n\nlayout {{\n    wire {entry} -> ? at (1, 2)\n}}\n");
+        let file = SourceFile { shown: "f.lcf".to_owned(), content: Content::Bytes(Cow::Owned(text.into_bytes())) };
+        let source = LibrarySource { files: vec![file], ..LibrarySource::new(String::new(), String::new(), Origin::Project) };
+        let report = check(source, &Nothing, &mut names, &Limits::default()).report;
+        let found = report.diagnostics().iter().find(|found| found.code().as_str() == "LC5025").unwrap().clone();
+        assert!(found.node.is_none());
+        found.wires.into_iter().map(|wire| (wire.value.unwrap(), wire.from, wire.to)).collect::<Vec<_>>()
+    };
+    let one = |value: &str, from: Option<&str>| vec![(value.to_owned(), from.map(str::to_owned), None)];
+    assert_eq!(wires("gap"), one("gap", Some("gap.result")));
+    assert_eq!(wires("x"), one("x", Some("fn.x")));
+    assert_eq!(wires("names"), one("names", Some("names.value")));
+    // Two arms bind it: which one is not known.
+    assert_eq!(wires("t"), one("t", None));
+}
+
+#[test]
+fn a_size_is_that_of_a_text_or_an_array_of_constants() {
+    for entry in ["node names at (1, 2) size (96, 48)", "node title at (1, 2) size (1, 1) view standard"] {
+        assert_eq!(open(entry), NOTHING, "{entry}");
+    }
+    // A number, an array that wires reach, a call.
+    for node in ["limit", "wired", "gap"] {
+        assert_eq!(open(&format!("node {node} at (1, 2) size (96, 48)")), ["LC5004"], "{node}");
+    }
+    for size in ["(0, 48)", "(96, -1)", "(96, 1.5)", "(1000001, 48)"] {
+        assert_eq!(open(&format!("node names at (1, 2) size {size}")), ["LC5005"], "{size}");
+    }
+    assert_eq!(open("node names at (1, 2)\nnode names at (1, 2) size (96, 48)"), ["LC5007"]);
+}
+
 #[test]
 fn the_messages_say_what_to_write() {
     let found = judged(&format!("use time\n\n{WIRES}\n\nlayout {{\n    wire k -> total\n    wire raw.x -> mean\n}}"));

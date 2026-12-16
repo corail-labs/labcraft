@@ -1,0 +1,18 @@
+labcraft 1
+
+use array
+use core
+
+/// How far apart the two limits are, against their middle.
+fn spread(low: f64[V], high: f64[V]) -> (half: f64[V], count: i32) {
+    gap = core.sub(high, low)
+    half = core.div(gap, 2.0)
+    names = ["low", "high"]
+    count = array.len(names)
+}
+
+layout {
+    node gap at (200, 120)
+    node names at (40, 40) size (96, 48)
+    wire gap -> ? via (320, 128) at (400, 200)
+}

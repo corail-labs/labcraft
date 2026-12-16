@@ -413,6 +413,7 @@ fn rewrite(
                 // A structure names an input by a value, never by a place.
                 refs.push((to.node, to.terminal.and_then(labcraft_graph::Terminal::name).map(|name| (to.id, name))));
             }
+            LayoutKind::OpenWire { id, from, .. } => refs.push((NodeRef { id: *id, is_label: false, name: *from }, None)),
             LayoutKind::Frame { node: None, .. } | LayoutKind::Terminal { .. } | LayoutKind::Element { .. } | LayoutKind::Container { .. } => {}
         }
     }

@@ -171,7 +171,7 @@ codes! {
     Lc5022 = "LC5022" Error,
     Lc5023 = "LC5023" Error,
     Lc5024 = "LC5024" Error,
-    // 0.8.0, the open wire (spec 11): written with the documents, given by `check` from step 3.
+    // 0.8.0, the open wire (spec 11): given by `check`.
     Lc5025 = "LC5025" Error,
     Lc6001 = "LC6001" Error,
     Lc6002 = "LC6002" Warning,

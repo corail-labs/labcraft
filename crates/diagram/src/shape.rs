@@ -589,6 +589,10 @@ pub struct WireOf {
     /// the SVG.
     #[cfg_attr(feature = "serde", serde(default))]
     pub arm_sources: Vec<Option<String>>,
+    /// The line of the file that leaves it open (spec 11), for the mark of its `LC5025`; none for a wire that reaches a reader.
+    /// Not in the SVG.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub left_open: Option<u32>,
 }
 
 /// What the tooltip says over an area of the canvas: a terminal, its name, its exact type, and the default of an input

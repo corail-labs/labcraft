@@ -150,7 +150,7 @@ fn no_wire_and_no_constant_gives_the_element_of_ui_get_and_ui_set() {
 /// `input.set_element` clears the element passed.
 #[test]
 fn the_element_passed_is_neither_disconnected_nor_cleared() {
-    let disconnect = Op::WireDisconnect { file: FILE.to_owned(), wire: "halt -> reads.stop".to_owned(), arm: None };
+    let disconnect = Op::WireDisconnect { file: FILE.to_owned(), wire: "halt -> reads.stop".to_owned(), arm: None, at: None };
     let error = refused(ELEMENT_CALL, disconnect, "params.invalid");
     assert!(error.message.contains("element parameter"), "{error:?}");
     let clear = Op::InputClearConstant { file: FILE.to_owned(), to: "reads.stop".to_owned(), arm: None };
@@ -159,7 +159,7 @@ fn the_element_passed_is_neither_disconnected_nor_cleared() {
     // The `element` of `ui.get` and `ui.set` neither (#549).
     let ui = "use ui\n\nfn f(x: bool) -> (pressed: bool, shown: bool) {\n    pressed = ui.get(halt)\n    shown = ui.set(lamp, x)\n}\n\npanel {\n    control halt: button\n    indicator lamp: led\n}\n";
     for (wire, to) in [("halt -> pressed.element", "pressed.element"), ("lamp -> shown.element", "shown.element")] {
-        let disconnect = Op::WireDisconnect { file: FILE.to_owned(), wire: wire.to_owned(), arm: None };
+        let disconnect = Op::WireDisconnect { file: FILE.to_owned(), wire: wire.to_owned(), arm: None, at: None };
         let error = refused(ui, disconnect, "params.invalid");
         assert!(error.message.contains("element parameter"), "{error:?}");
         let clear = Op::InputClearConstant { file: FILE.to_owned(), to: to.to_owned(), arm: None };

@@ -12,7 +12,7 @@ use labcraft_types::Name;
 use crate::delete::{Reader, label_readers, readers, sources};
 use crate::fragment::loop_only;
 use crate::frame::{Within, target};
-use crate::layout::{designate, designation, drawn_at, entry_of, fix, fixed_at, on_grid, shown, value_of};
+use crate::layout::{designate, designation, drawn_at, entry_of, fix, fixed_at, on_grid, shown};
 use crate::model::Edit;
 use crate::names::{fresh, rename, rename_in_layout, taken};
 use crate::places::{Slot, operand, operand_mut, rename_read, slots};
@@ -87,8 +87,13 @@ pub(crate) fn reframe(
     });
 
     // Where the nodes were, before anything moves, for the place they keep among themselves.
+    let open: HashSet<Name> = crate::open::owners(edit, &function)
+        .into_iter()
+        .filter(|(_, value)| matches!(&value.bound, Bound::Line(loc, _) if locs.contains(loc)))
+        .map(|(name, _)| name)
+        .collect();
     let mut olds: Vec<Option<Point>> = Vec::with_capacity(locs.len());
-    if at.is_some() {
+    if at.is_some() || !open.is_empty() {
         let mut places = None;
         for loc in &locs {
             let old = match fixed_at(edit, &function, loc) {
@@ -234,22 +239,17 @@ pub(crate) fn reframe(
             if gone.contains(&index) {
                 continue;
             }
-            // A node moved: its place goes, and the view it is shown in stays (spec 11).
+            // A node moved: its place goes, and the view it is shown in stays (spec 11); the size of a constant waits for
+            // the place that the node takes.
             if entries.contains(&index) {
                 match &mut item.kind {
-                    LayoutKind::Node { at, view: Some(_), .. } => *at = None,
+                    LayoutKind::Node { at, size, view, .. } if size.is_some() || view.is_some() => *at = None,
                     _ => continue,
                 }
             }
             if shift.contains(&index) {
                 let Some(delta) = delta else { continue };
-                if let LayoutKind::Wire { via, .. } = &mut item.kind {
-                    for point in via.iter_mut() {
-                        let (Some(x), Some(y)) = (value_of(edit, &point.x), value_of(edit, &point.y)) else { continue };
-                        point.x = crate::add::coordinate(edit, x.saturating_add(delta.x));
-                        point.y = crate::add::coordinate(edit, y.saturating_add(delta.y));
-                    }
-                }
+                crate::fragment::shift_wire(edit, &mut item.kind, delta, "at")?;
             }
             kept.push(item);
         }
@@ -538,6 +538,32 @@ pub(crate) fn reframe(
         if let Some(line) = before.and_then(|rank| locs.get(rank)).and_then(|old| edit.lines.get(old)) {
             edited.renamed.push(Renamed { file: edit.path.clone(), from: format!("@{line}"), to: label.clone() });
         }
+    }
+    // A size is written with a place alone (spec 11).
+    for item in edit.file.layout.iter_mut().flat_map(|layout| &mut layout.items) {
+        if let LayoutKind::Node { at: None, size, .. } = &mut item.kind {
+            *size = None;
+        }
+    }
+    crate::layout::drop_empty(edit);
+    // The open wires of the nodes moved go with them (commands.md 9.11), each as far as its node: from where it was to where
+    // it is drawn now.
+    if !open.is_empty() {
+        let text = edit.render()?;
+        let places = judge.places(&edit.path, &text);
+        let mut moves: HashMap<Name, Point> = HashMap::new();
+        for (found, name) in held.iter().filter(|(_, name)| open.contains(name)) {
+            let Key::Line(id, _) = found else { continue };
+            let Some(rank) = moved.iter().position(|moved| moved == id) else { continue };
+            let Some(loc) = new_locs.get(rank) else { continue };
+            let drawn = || names.get(rank).and_then(|name| places.iter().find(|place| &place.name == name)).map(|place| place.at);
+            let now = fixed_at(edit, edit.body_function()?, loc).or_else(drawn);
+            let Some((old, now)) = olds.get(rank).copied().flatten().zip(now) else { continue };
+            // In its new frame, the value may have taken another name.
+            let name = levels_of.get(found).and_then(|(_, levels)| levels.first()).map_or(*name, |(_, inner)| *inner);
+            moves.insert(name, Point { x: now.x.saturating_sub(old.x), y: now.y.saturating_sub(old.y) });
+        }
+        crate::open::shift(edit, &moves, "at")?;
     }
     edited.lists.insert("nodes", names);
     edited.lists.insert("outputs", outputs);

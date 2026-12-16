@@ -552,7 +552,7 @@ fn a_node_a_constant_and_a_paste_go_into_the_arm_named() {
 }
 
 fn disconnect_arm(wire: &str, arm: Option<&str>) -> Op {
-    Op::WireDisconnect { file: FILE.to_owned(), wire: wire.to_owned(), arm: arm.map(str::to_owned) }
+    Op::WireDisconnect { file: FILE.to_owned(), wire: wire.to_owned(), arm: arm.map(str::to_owned), at: None }
 }
 
 /// Every part of `PARTS` wired.

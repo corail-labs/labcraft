@@ -1965,23 +1965,27 @@ impl<'a> Parser<'a, '_> {
             let node = self.node_ref()?;
             if self.eat_word("at")? {
                 let at = Some(self.point()?);
+                let size = if self.eat_word("size")? { Some(self.point()?) } else { None };
                 let view = if self.at_word("view")? { Some(self.view()?) } else { None };
-                LayoutKind::Node { node, at, view }
+                LayoutKind::Node { node, at, size, view }
             } else {
-                LayoutKind::Node { node, at: None, view: Some(self.view()?) }
+                LayoutKind::Node { node, at: None, size: None, view: Some(self.view()?) }
             }
         } else if self.eat_word("wire")? {
             let from = self.terminal_ref()?;
             self.expect(T::Arrow, "`.` or `->`")?;
-            let to = self.terminal_ref()?;
-            let mut via = Vec::new();
-            if self.eat_word("via")? {
-                via.push(self.point()?);
-                while self.at(T::LeftParen)? {
-                    via.push(self.point()?);
+            // An open wire starts at a value by its name, never at a label or a terminal (spec 11).
+            let opens = !from.node.is_label && from.terminal.is_none();
+            if opens && self.eat(T::Question)? {
+                let via = self.via()?;
+                if !self.eat_word("at")? {
+                    return Err(self.unexpected(if via.is_empty() { "`via` or `at`" } else { "`(` or `at`" }));
                 }
+                LayoutKind::OpenWire { id: from.id, from: from.node.name, via, at: self.point()? }
+            } else {
+                let to = self.terminal_ref()?;
+                LayoutKind::Wire { from, to, via: self.via()? }
             }
-            LayoutKind::Wire { from, to, via }
         } else if self.eat_word("element")? {
             let (name, _) = self.name("the name of a panel element")?;
             if !self.eat_word("at")? {
@@ -1998,6 +2002,18 @@ impl<'a> Parser<'a, '_> {
         let id = self.place(start);
         let comments = self.end_item(before)?;
         Ok(LayoutItem { id, comments, kind })
+    }
+
+    /// `via (x, y) (x, y)`, or nothing.
+    fn via(&mut self) -> Parse<Vec<Point>> {
+        let mut via = Vec::new();
+        if self.eat_word("via")? {
+            via.push(self.point()?);
+            while self.at(T::LeftParen)? {
+                via.push(self.point()?);
+            }
+        }
+        Ok(via)
     }
 
     /// The word of [`CONTAINER_WORDS`] that the next token is, if it is one.

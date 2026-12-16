@@ -22,6 +22,8 @@ pub struct Routing {
     pub(crate) sources: Vec<(End, bool)>,
     /// By wire: the waypoints that the file gives it (spec 11).
     pub(crate) vias: Vec<Option<Vec<(i64, i64)>>>,
+    /// The open wires (spec 11): where each starts, then its waypoints and its end.
+    pub(crate) opens: Vec<(Anchor, Vec<(i64, i64)>)>,
     pub(crate) axis: Option<i64>,
     pub(crate) origin: i64,
     /// Where the first channel starts, after the names of the terminals on the left of the frame.

@@ -1,7 +1,7 @@
 //! What a diagnostic shows in an SVG (`docs/cli.md`, 7.1 and 7.2): the marks of its errors on a function that is drawn,
 //! and, for one that is not, its frame with its diagnostics in place of the drawing.
 
-use labcraft_types::{Diagnostic, MAX_TEXT, Severity, text};
+use labcraft_types::{Code, Diagnostic, MAX_TEXT, Severity, text};
 
 use crate::shape::{Drawing, Mark, Paint, Run, Shape, WireStyle, token_of};
 use crate::size::Text;
@@ -89,7 +89,7 @@ fn line(diagnostic: &Diagnostic, x: i64, middle: i64) -> Shape {
 
 /// The marks of the errors of `diagnostics` on a drawing (`docs/cli.md`, 7.1): each wire at fault drawn again in
 /// `mark.invalid` (notation 4.2), each node at fault outlined in it, and the frame of the function for an error that
-/// names neither. Each mark carries its code. A warning has no mark: the report lists it.
+/// names neither. A wire left open (`LC5025`) is marked alone, not the other wires of its value. Each mark carries its code. A warning has no mark: the report lists it.
 pub fn mark(drawing: &mut Drawing, diagnostics: &[Diagnostic]) {
     let mut marks = Vec::new();
     for diagnostic in diagnostics.iter().filter(|diagnostic| diagnostic.severity() == Severity::Error) {
@@ -100,6 +100,13 @@ pub fn mark(drawing: &mut Drawing, diagnostics: &[Diagnostic]) {
                 Some(value) => {
                     for group in &drawing.groups {
                         let Some(of) = &group.wire else { continue };
+                        // A wire left open is marked by its entry: it has no reader to name it, and the other wires of its value are sound.
+                        if diagnostic.code() == Code::Lc5025 {
+                            if of.left_open.is_some() && of.left_open == diagnostic.span.map(|span| span.start.line) {
+                                shapes.extend(group.shapes.iter().cloned());
+                            }
+                            continue;
+                        }
                         if of.value != *value || (wire.to.is_none() && wire.from.is_some() && wire.from != of.from) {
                             continue;
                         }

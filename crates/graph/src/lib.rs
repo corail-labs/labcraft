@@ -770,15 +770,26 @@ pub enum LayoutKind {
         name: Name,
         y: Numeral,
     },
+    /// `node k at (x, y) size (w, h) view standard`, or `node k view standard`. A size comes with a place: it is that of a
+    /// named constant that is a text or an array, enlarged by hand (spec 11). `check` judges both (`LC5004`, `LC5005`).
     Node {
         node: NodeRef,
         at: Option<Point>,
+        size: Option<Point>,
         view: Option<View>,
     },
     Wire {
         from: TerminalRef,
         to: TerminalRef,
         via: Vec<Point>,
+    },
+    /// `wire value -> ? via (x, y) at (x, y)`: a wire that the user left open (spec 11), from a value by its name, its
+    /// points and its end in the frame of the body that binds it. It joins nothing, and `check` says so (`LC5025`).
+    OpenWire {
+        id: Id,
+        from: Name,
+        via: Vec<Point>,
+        at: Point,
     },
     /// `element x at (x, y)` or `element x at (x, y) size (w, h)`: where an element of the panel is, from the top-left
     /// corner of the panel, and its size (spec 11.5). `check` judges the coordinates and the size (`LC5005`).

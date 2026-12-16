@@ -123,6 +123,8 @@ pub struct Placement {
     pub frames: Vec<FrameAt>,
     /// The wires of each body, routed, by net.
     pub routes: Vec<Vec<Routed>>,
+    /// The open wires of each body, in the order of [`Graph::opens`]: the path of each, empty when its start is not drawn.
+    pub opens: Vec<Vec<Vec<(i64, i64)>>>,
     /// What the routes of each body were made from, for the preview of a drag (architecture 12.4).
     pub routings: Vec<Routing>,
 }
@@ -142,6 +144,8 @@ struct BodyPlace {
     rise: i64,
     /// Its wires, from the corner.
     routes: Vec<Routed>,
+    /// Its open wires, from the corner.
+    opens: Vec<Vec<(i64, i64)>>,
     from_file: bool,
     routing: Routing,
 }
@@ -292,6 +296,7 @@ fn place_with(
         nodes: vec![None; graph.nodes.len()],
         frames: vec![FrameAt::default(); count],
         routes: vec![Vec::new(); count],
+        opens: vec![Vec::new(); count],
         routings: vec![Routing::default(); count],
     };
     let mut corners: Vec<(i64, i64, u32)> = vec![(0, 0, 0); count];
@@ -325,6 +330,10 @@ fn place_with(
         }
         if let Some(slot) = placement.routes.get_mut(index) {
             *slot = placed.routes.iter().cloned().map(|routed| routed.stretched(width - placed.width).moved(x, y)).collect();
+        }
+        if let Some(slot) = placement.opens.get_mut(index) {
+            let moved = |path: &Vec<(i64, i64)>| path.iter().map(|point| (point.0 + x, point.1 + y)).collect();
+            *slot = placed.opens.iter().map(moved).collect();
         }
         for &(node, at) in &placed.nodes {
             let absolute = NodeAt { x: x + at.x, y: y + at.y, ..at };
@@ -1101,12 +1110,20 @@ fn layout_body(graph: &Graph<'_>, index: usize, sized: &[Sized], header: i64, ti
     // through its terminals and its notches (notation 2.2): the frame holds them as it holds a track, above with room for
     // the name of the wire; below, 8 then its margin; on the right, 8 then the names of its terminals (notation 2.2, #653).
     // Only the frame of a structure: the frame of the function does not grow for them.
+    let opens = graph.opens.get(&index).map_or(&[][..], Vec::as_slice);
     if index != 0 {
-        for &(x, y) in vias.iter().flatten().flatten() {
+        for &(x, y) in vias.iter().flatten().flatten().chain(opens.iter().flat_map(|open| &open.via)) {
             width = width.max(size::up(x + style::wire_gap() + right_zone));
             height = height.max(y + style::wire_gap() + style::frame_pad());
             highest = highest.min(y - style::track_room());
         }
+    }
+    // The end of an open wire is held as a node is, in the frame of the function too (commands.md 9.11).
+    for &(x, y) in opens.iter().map(|open| &open.at) {
+        let half = style::terminal() / 2;
+        width = width.max(size::up(x + half + style::min_channel() + right_zone));
+        height = height.max(y + half + style::frame_pad());
+        highest = highest.min(y - half);
     }
     // The wires, where the nodes ended.
     let mut left_at: Vec<i64> = left.iter().map(|y| y + shift).collect();
@@ -1142,6 +1159,10 @@ fn layout_body(graph: &Graph<'_>, index: usize, sized: &[Sized], header: i64, ti
         ends: wire_ends(&body, frame, &left_at, &right_at),
         sources,
         vias,
+        opens: opens
+            .iter()
+            .filter_map(|open| Some((wire_start(&body, frame, &left_at, &open.from)?.0, open.via.iter().copied().chain([open.at]).collect())))
+            .collect(),
         axis: has_axis.then_some(shift),
         origin: shift,
         left_zone,
@@ -1172,6 +1193,7 @@ fn layout_body(graph: &Graph<'_>, index: usize, sized: &[Sized], header: i64, ti
         height = size::up(size::up_to(height, style::wire_gap()));
     }
     let rise = size::up(header + style::frame_pad() - highest);
+    let opens = opens.iter().map(|open| open_path(&body, frame, &left_at, &placed, open)).collect();
     BodyPlace {
         width,
         height,
@@ -1182,6 +1204,7 @@ fn layout_body(graph: &Graph<'_>, index: usize, sized: &[Sized], header: i64, ti
         axis: has_axis.then_some(shift),
         rise,
         routes,
+        opens,
         from_file: fixed,
         routing,
     }
@@ -1463,48 +1486,68 @@ fn column_blocks(body: &Body<'_>, columns: &[usize], column_count: usize, ys: &[
     blocks
 }
 
+/// Where the wires of `end` leave it, its node by its place in the body, whose corner the point is measured from.
+fn wire_start(body: &Body<'_>, frame: &BodyOf, left: &[i64], end: &End) -> Option<(Anchor, At)> {
+    let node = |node: usize| -> Option<(Anchor, &Sized)> {
+        let local = *body.local.get(&node)?;
+        Some((Anchor::Node(local), *body.sized.get(local)?))
+    };
+    match *end {
+        End::Node { node: index, terminal } => {
+            let (anchor, sized) = node(index)?;
+            let &(dx, dy) = sized.outputs.get(terminal)?;
+            // An output on the left or the top edge (spec 11.2): out of its side, then over the block to its right edge, on
+            // its own lane above the block, which the node reserves; one on the bottom edge under the block (#254).
+            if let Some((side, lane, beside)) = sized.lanes.1.get(terminal).copied().flatten() {
+                let over = sized.lane_level(side, lane, 0);
+                let right = sized.width;
+                let head = if side == labcraft_graph::BlockSide::Left {
+                    let out = dx - beside;
+                    [(dx, dy), (out, dy), (out, over)]
+                } else {
+                    [(dx, dy), (dx, over), (dx, over)]
+                };
+                return Some((anchor, At { head: Some(head), ..At::side(right, over, Side::Right) }));
+            }
+            Some((anchor, At::side(dx, dy, Side::Right)))
+        }
+        // An order wire from a label starts right after the label.
+        End::Order(index) => {
+            let (anchor, sized) = node(index)?;
+            let (dx, dy) = sized.label_end.unwrap_or((sized.width, style::grid()));
+            Some((anchor, At::side(dx, dy, Side::Right)))
+        }
+        End::Left(index) => {
+            let terminal = frame.left.get(index)?;
+            Some((
+                Anchor::Left,
+                At::side(style::label_start() + TerminalLabel::of(terminal).width() + style::padding(), *left.get(index)?, Side::Right),
+            ))
+        }
+        End::Right(_) => None,
+    }
+}
+
+/// The path of an open wire from the corner of the frame: from its value through its waypoints to its free end, across then
+/// down to each, as a wire with waypoints goes (`route::waypoints_from`). Empty when its start is not drawn.
+fn open_path(body: &Body<'_>, frame: &BodyOf, left: &[i64], placed: &[(usize, NodeAt)], open: &crate::graph::OpenWire) -> Vec<(i64, i64)> {
+    let start = wire_start(body, frame, left, &open.from).and_then(|(anchor, at)| match anchor {
+        Anchor::Node(local) => placed.get(local).map(|(_, node)| at.moved(node.x, node.y)),
+        Anchor::Left => Some(at),
+        Anchor::Right => None,
+    });
+    let Some(start) = start else { return Vec::new() };
+    let mut points: Vec<(i64, i64)> = start.head.into_iter().flatten().chain([(start.x, start.y)]).collect();
+    crate::route::through_points(&mut points, open.via.iter().chain([&open.at]));
+    crate::route::simplify(points)
+}
+
 /// Where each wire of a body leaves and reaches its terminals: at a node, from the corner of its block; at a terminal of
 /// the frame, past its name, on the right from the width of the frame ([`Routing`]).
 fn wire_ends(body: &Body<'_>, frame: &BodyOf, left: &[i64], right: &[i64]) -> Vec<Option<(Anchor, At, Anchor, At)>> {
     let node = |node: usize| -> Option<(Anchor, &Sized)> {
         let local = *body.local.get(&node)?;
         Some((Anchor::Node(local), *body.sized.get(local)?))
-    };
-    let start = |end: &End| -> Option<(Anchor, At)> {
-        match *end {
-            End::Node { node: index, terminal } => {
-                let (anchor, sized) = node(index)?;
-                let &(dx, dy) = sized.outputs.get(terminal)?;
-                // An output on the left or the top edge (spec 11.2): out of its side, then over the block to its right edge, on
-                // its own lane above the block, which the node reserves; one on the bottom edge under the block (#254).
-                if let Some((side, lane, beside)) = sized.lanes.1.get(terminal).copied().flatten() {
-                    let over = sized.lane_level(side, lane, 0);
-                    let right = sized.width;
-                    let head = if side == labcraft_graph::BlockSide::Left {
-                        let out = dx - beside;
-                        [(dx, dy), (out, dy), (out, over)]
-                    } else {
-                        [(dx, dy), (dx, over), (dx, over)]
-                    };
-                    return Some((anchor, At { head: Some(head), ..At::side(right, over, Side::Right) }));
-                }
-                Some((anchor, At::side(dx, dy, Side::Right)))
-            }
-            // An order wire from a label starts right after the label.
-            End::Order(index) => {
-                let (anchor, sized) = node(index)?;
-                let (dx, dy) = sized.label_end.unwrap_or((sized.width, style::grid()));
-                Some((anchor, At::side(dx, dy, Side::Right)))
-            }
-            End::Left(index) => {
-                let terminal = frame.left.get(index)?;
-                Some((
-                    Anchor::Left,
-                    At::side(style::label_start() + TerminalLabel::of(terminal).width() + style::padding(), *left.get(index)?, Side::Right),
-                ))
-            }
-            End::Right(_) => None,
-        }
     };
     let finish = |end: &End| -> Option<(Anchor, At)> {
         match *end {
@@ -1550,7 +1593,7 @@ fn wire_ends(body: &Body<'_>, frame: &BodyOf, left: &[i64], right: &[i64]) -> Ve
         .wires
         .iter()
         .map(|wire| {
-            let (from_anchor, from) = start(&wire.from)?;
+            let (from_anchor, from) = wire_start(body, frame, left, &wire.from)?;
             let (to_anchor, mut to) = finish(&wire.to)?;
             // The end of a range whose two bounds are wires enters a place below its start (notation 5.1).
             if let (End::Node { node, terminal }, Some(read)) = (wire.to, wire.read)

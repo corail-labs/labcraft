@@ -82,7 +82,7 @@ pub(crate) fn add_next(edit: &mut Edit, loc: &Loc, carry: Name, value: Operand) 
 
 /// Where a wire starts.
 #[derive(Clone, Debug)]
-enum Start {
+pub(crate) enum Start {
     Value(Value),
     /// A label, for an order wire.
     Label(Name),
@@ -1103,7 +1103,8 @@ fn to_output(edit: &mut Edit, judge: &dyn Judge, value: &Value, output: Name, re
         scope::values(&function).into_iter().find(|other| other.name == value.name && other.bound == value.bound).unwrap_or_else(|| value.clone());
     let is_input = |name: Name| function.signature.params.iter().any(|param| param.name == name);
     let other_output = function.signature.outputs.iter().any(|other| other.name == value.name);
-    let has_readers = !crate::delete::readers(&function, &value, &[]).is_empty();
+    // An open wire from the value would start at the input (spec 11).
+    let has_readers = !crate::delete::readers(&function, &value, &[]).is_empty() || crate::open::leaves(edit, value.name);
     let line_of_body = matches!(&value.bound, Bound::Line(loc, _) if loc.body.is_empty());
     // A body inside that binds the name of the output for itself would read its own value instead (R-3).
     let hidden = scope::values(&function).iter().any(|other| other.name == output);
@@ -1171,6 +1172,7 @@ pub(crate) fn forget_wire(edit: &mut Edit, value: Name, node: Option<(Name, bool
             !(this && (named_input || (to.terminal.is_none() && !still_reaches)))
         }
         LayoutKind::Node { .. }
+        | LayoutKind::OpenWire { .. }
         | LayoutKind::Frame { .. }
         | LayoutKind::Terminal { .. }
         | LayoutKind::Element { .. }
@@ -1659,8 +1661,17 @@ pub(crate) fn edit_node_text(edit: &Edit, call: &labcraft_graph::Call) -> String
     segments.join(".")
 }
 
+/// No value of the function is named `from`, with the nearest names.
+pub(crate) fn unknown_value(edit: &Edit, function: &Function, from: &str) -> EditError {
+    let known: Vec<String> =
+        scope::values(function).iter().map(|value| edit.text(value.name).to_owned()).collect::<BTreeSet<_>>().into_iter().collect();
+    EditError::new("edit.unknown", format!("no value is named `{}` in this function", crate::cut(from)))
+        .of("from")
+        .expecting(crate::refs::nearest(from, &known))
+}
+
 /// What the start of a wire names, seen from the body of its reader.
-fn resolve_start(
+pub(crate) fn resolve_start(
     edit: &mut Edit,
     judge: &dyn Judge,
     function: &Function,
@@ -1743,22 +1754,14 @@ fn resolve_start(
         return Ok(Start::Value(value));
     }
     let Some(name) = edit.names.find(from) else {
-        let known: Vec<String> =
-            scope::values(function).iter().map(|value| edit.text(value.name).to_owned()).collect::<BTreeSet<_>>().into_iter().collect();
-        return Err(EditError::new("edit.unknown", format!("no value is named `{from}` in this function"))
-            .of("from")
-            .expecting(crate::refs::nearest(from, &known)));
+        return Err(unknown_value(edit, function, from));
     };
     let mut candidates: Vec<Value> = scope::values(function).into_iter().filter(|value| value.name == name).collect();
     // Reading a name that is an input and an output reads the input (R-2): the line of the function that binds it binds
     // the output.
     candidates.retain(|value| !scope::binds_the_output_of_an_input(function, value));
     if candidates.is_empty() {
-        let known: Vec<String> =
-            scope::values(function).iter().map(|value| edit.text(value.name).to_owned()).collect::<BTreeSet<_>>().into_iter().collect();
-        return Err(EditError::new("edit.unknown", format!("no value is named `{from}` in this function"))
-            .of("from")
-            .expecting(crate::refs::nearest(from, &known)));
+        return Err(unknown_value(edit, function, from));
     }
     let seen: Vec<&Value> = candidates.iter().filter(|value| scope::sees(function, value, reader)).collect();
     match seen.as_slice() {

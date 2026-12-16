@@ -48,7 +48,7 @@ fn codes() -> BTreeMap<String, (String, bool)> {
 
 /// The cases of scenario 2 are those of its codes; the others are those of scenarios 4 and 5 of 0.6.0, the kinds of the panel
 /// and the element parameters, which has several cases of one code, of scenario 4 of 0.7.0, `events`, of scenario 6 of 0.7.0, a
-/// `for` that stops early, and of scenario 7 of 0.7.0, the promise of `atomic`.
+/// `for` that stops early, of scenario 7 of 0.7.0, the promise of `atomic`, and of scenario 5 of 0.8.0, a wire with an open end.
 #[test]
 fn each_code_of_scenario_2_has_one_case() {
     let s2: BTreeSet<String> = codes().into_iter().filter(|(_, (_, s2))| *s2).map(|(code, _)| code).collect();
@@ -67,7 +67,10 @@ fn each_code_of_scenario_2_has_one_case() {
     let atomic = ["LC4010"].map(str::to_owned);
     // Scenario 4 of 0.7.0: two `events` in one loop, an arm on an indicator.
     let events = ["LC4009", "LC4011"].map(str::to_owned);
-    let mut wanted: Vec<String> = s2.into_iter().chain(panel).chain(elements).chain(channels).chain(loops).chain(atomic).chain(events).collect();
+    // Scenario 5 of 0.8.0: an open end in the `layout`.
+    let open = ["LC5025"].map(str::to_owned);
+    let mut wanted: Vec<String> =
+        s2.into_iter().chain(panel).chain(elements).chain(channels).chain(loops).chain(atomic).chain(events).chain(open).collect();
     wanted.sort();
     assert_eq!(found, wanted);
 }
@@ -79,6 +82,7 @@ fn the_span_points_at_the_fault() {
         ("a-function-with-an-element-parameter-as-a-value", "wait_for"),
         ("a-led-as-a-control", "control enabled: led"),
         ("a-mode-that-is-no-mode", "mode: pressed"),
+        ("a-wire-left-open", "wire gap -> ? via (320, 128) at (400, 200)"),
         ("an-argument-the-kind-does-not-take", "history: 100"),
         ("an-element-argument-of-no-element", "stop_button"),
         ("an-element-argument-that-is-a-field", "limits.armed"),

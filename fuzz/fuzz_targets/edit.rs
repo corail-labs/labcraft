@@ -170,7 +170,7 @@ fn input_of(input: &mut Input<'_>, names: &[String]) -> String {
 fn edit(input: &mut Input<'_>, memory: &Memory) -> (&'static str, Json) {
     let file = input.pick(FILES);
     let names = names_of(memory, file);
-    let (id, mut params) = match input.byte() % 9 {
+    let (id, mut params) = match input.byte() % 10 {
         0 => {
             let mut params = json!({ "file": file, "call": input.pick(CALLS) });
             if input.flag() {
@@ -194,6 +194,7 @@ fn edit(input: &mut Input<'_>, memory: &Memory) -> (&'static str, Json) {
             ("node.set_types", json!({ "file": file, "node": name(input, &names), "types": types }))
         }
         7 => structure(input, file, &names),
+        8 => drawn(input, file, &names),
         _ => panel(input, file, &names),
     };
     // `name` only where the command takes it, so that the others reach the edit code.
@@ -201,6 +202,7 @@ fn edit(input: &mut Input<'_>, memory: &Memory) -> (&'static str, Json) {
         || id.starts_with("signature.")
         || id.starts_with("structure.")
         || id == "node.set_types"
+        || ["wire.leave", "wire.disconnect", "wire.route", "node.resize", "node.move", "constant.set", "layout.arrange"].contains(&id)
         || (id.starts_with("panel.") && id != "panel.add");
     if input.byte() % 4 == 0 && !takes_no_name {
         params["name"] = json!(name(input, &names));
@@ -249,6 +251,35 @@ fn structure(input: &mut Input<'_>, file: &str, names: &[String]) -> (&'static s
             }
             ("structure.add_until", params)
         }
+    }
+}
+
+/// A command on an open wire or the size of a constant (commands.md 9.11), or one that carries them along: a rename, a
+/// move, a new value, an arrangement.
+fn drawn(input: &mut Input<'_>, file: &str, names: &[String]) -> (&'static str, Json) {
+    // Few places, so that two open wires of a value share an end now and then.
+    let point = |input: &mut Input<'_>| json!([i64::from(input.byte() % 8) * 40 - 80, i64::from(input.byte() % 8) * 40 - 80]);
+    let value = name(input, names);
+    match input.byte() % 8 {
+        0 | 1 => {
+            let via: Vec<Json> = (0..input.byte() % 3).map(|_| point(input)).collect();
+            ("wire.leave", json!({ "file": file, "from": value, "at": point(input), "via": via }))
+        }
+        2 => {
+            let size = if input.flag() { Json::Null } else { json!([input.byte(), input.byte()]) };
+            ("node.resize", json!({ "file": file, "node": value, "size": size }))
+        }
+        3 => {
+            let mut params = json!({ "file": file, "wire": format!("{value} -> ?") });
+            if input.flag() {
+                params["at"] = point(input);
+            }
+            ("wire.disconnect", params)
+        }
+        4 => ("wire.route", json!({ "file": file, "wire": format!("{value} -> ?"), "via": [point(input)] })),
+        5 => ("node.move", json!({ "file": file, "nodes": [value], "by": point(input) })),
+        6 => ("constant.set", json!({ "file": file, "constant": value, "value": input.pick(CONSTANTS) })),
+        _ => ("layout.arrange", json!({ "file": file })),
     }
 }
 

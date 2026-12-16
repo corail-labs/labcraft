@@ -46,8 +46,10 @@ pub const EDITING: &[&str] = &[
     "node.delete",
     "wire.connect",
     "wire.disconnect",
+    "wire.leave",
     "node.move",
     "frame.resize",
+    "node.resize",
     "terminal.move",
     "node.place",
     "node.reframe",
@@ -356,6 +358,7 @@ fn op_of(session: &Session, id: &str, params: &Params) -> Result<(Op, Target), C
         "node.move" => Op::NodeMove { file, nodes: texts(params, "nodes")?.unwrap_or_default(), by: required_point(params, "by")? },
         // `size` is required (the schema), and `null` removes the entry (notation 2.4).
         "frame.resize" => Op::FrameResize { file, inside: params.str("inside").map(str::to_owned), size: point(params, "size")? },
+        "node.resize" => Op::NodeResize { file, node: params.text("node")?.to_owned(), size: point(params, "size")? },
         "node.place" => Op::NodePlace { file, node: params.text("node")?.to_owned(), at: required_point(params, "at")? },
         "node.reframe" => Op::NodeReframe {
             file,
@@ -395,10 +398,21 @@ fn op_of(session: &Session, id: &str, params: &Params) -> Result<(Op, Target), C
             arm: params.str("arm").map(str::to_owned),
             through: through(params)?,
         },
-        "wire.disconnect" => Op::WireDisconnect { file, wire: params.text("wire")?.to_owned(), arm: params.str("arm").map(str::to_owned) },
-        "wire.route" => {
-            Op::WireRoute { file, wire: params.text("wire")?.to_owned(), arm: params.str("arm").map(str::to_owned), via: points(params, "via")? }
+        "wire.disconnect" => {
+            let arm = params.str("arm").map(str::to_owned);
+            Op::WireDisconnect { file, wire: params.text("wire")?.to_owned(), arm, at: point(params, "at")? }
         }
+        "wire.route" => {
+            let arm = params.str("arm").map(str::to_owned);
+            Op::WireRoute { file, wire: params.text("wire")?.to_owned(), arm, at: point(params, "at")?, via: points(params, "via")? }
+        }
+        "wire.leave" => Op::WireLeave {
+            file,
+            from: params.text("from")?.to_owned(),
+            within: within(params, "inside", "arm"),
+            at: required_point(params, "at")?,
+            via: points(params, "via")?,
+        },
         "input.set_constant" => Op::InputSetConstant {
             file,
             to: params.text("to")?.to_owned(),

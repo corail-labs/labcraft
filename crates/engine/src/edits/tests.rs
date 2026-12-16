@@ -2139,11 +2139,14 @@ fn a_structure_drawn_by_two_corners_is_written_as_previewed() {
     let mut differ = Vec::new();
     // Around the two nodes with room, with none above, from a corner in the middle of `gained`, and around `value` alone.
     let corners = [((96, 48), (456, 280)), ((136, 152), (400, 216)), ((176, 40), (448, 320)), ((272, 72), (440, 296))];
-    for (structure, kind) in STRUCTURES {
+    // With the open wires of both nodes too, whose ends the frame holds (commands.md 9.11): one under them, one on their right.
+    let left_open =
+        format!("{}    wire gained -> ? via (216, 232) at (240, 264)\n    wire value -> ? at (480, 264)\n}}\n", GAINED.strip_suffix("}\n").unwrap());
+    for ((structure, kind), given) in STRUCTURES.into_iter().flat_map(|each| [(each, GAINED), (each, left_open.as_str())]) {
         for (from, to) in corners {
             let (mut session, memory) = session();
-            memory.put("/p/h.lcf", GAINED);
-            let before = drawn(&mut session, "h.lcf", GAINED);
+            memory.put("/p/h.lcf", given);
+            let before = drawn(&mut session, "h.lcf", given);
             let (ox, oy) = before.bodies[0].origin;
             let point = |(x, y): (i64, i64)| (ox + x * 100, oy + y * 100);
             let seen = labcraft_diagram::surrounding(&before, &labcraft_diagram::Head::of_a_hole(structure), 0, point(from), point(to)).unwrap();
@@ -2167,12 +2170,27 @@ fn a_structure_drawn_by_two_corners_is_written_as_previewed() {
             };
             // `value` gives its output, so it takes a name of its own inside; alone, `gained` stays outside.
             assert_eq!((stands("gained"), stands("value2"), stands("high")), ((160, 160), (320, 168), (520, 160)), "{kind} {from:?}: {after}");
+            // The ends stay where they were too.
+            let ends: Vec<(i64, i64)> = drawing
+                .groups
+                .iter()
+                .filter(|group| group.wire.as_ref().is_some_and(|wire| wire.left_open.is_some()))
+                .flat_map(|group| &group.shapes)
+                .filter_map(|shape| match shape {
+                    labcraft_diagram::Shape::Circle { x, y, .. } => Some(((x - ox) / 100, (y - oy) / 100)),
+                    _ => None,
+                })
+                .collect::<std::collections::BTreeSet<_>>()
+                .into_iter()
+                .collect();
+            let wanted: &[(i64, i64)] = if given == GAINED { &[] } else { &[(240, 264), (480, 264)] };
+            assert_eq!(ends, wanted, "{kind} {from:?}: {after}");
             let at = drawing.placed.iter().position(|placed| !placed.holds.is_empty()).unwrap();
             assert_eq!(labcraft_diagram::short_of(&drawing, at), (0, 0), "{kind} {from:?}: {after}");
             let least = drawing.placed[at].least;
             assert!(least.0 <= size.0 * 100 && least.1 <= size.1 * 100, "{kind} {from:?}: {least:?} {after}");
             ok(&mut session, "history.undo", json!({}));
-            assert_eq!(text(&memory, "/p/h.lcf"), GAINED);
+            assert_eq!(text(&memory, "/p/h.lcf"), given);
         }
     }
     assert_eq!(differ, Vec::<String>::new());
@@ -2250,6 +2268,68 @@ fn a_structure_drawn_on_a_wire_is_written_as_previewed() {
         let written = (&result["names"]["at"], &result["names"]["size"]);
         assert_eq!(written, (&json!([at.0, at.1]), &json!([size.0, size.1])), "{word}: {}", text(&memory, "/p/h.lcf"));
     }
+}
+
+/// A structure chosen from a wire and drawn around nodes with open wires: it holds their ends as previewed, and they go with
+/// their nodes (commands.md 9.11); the open wire of the value that its head reads, an input, stays outside.
+#[test]
+fn a_structure_drawn_on_a_wire_takes_the_open_wires_of_its_nodes() {
+    use labcraft_diagram::StructureKind::{For, Match};
+    let given = GAINED.replace("offset: f64)", "offset: f64, on: bool, readings: [f64])").replace(
+        "    node value at (320, 168)\n",
+        "    node value at (320, 168)\n    wire gained -> ? via (216, 232) at (240, 264)\n    wire on -> ? at (40, 400)\n    wire value -> ? at (480, 264)\n",
+    );
+    let cases =
+        [(Match, "match", "selector", "on", "match on", &["true", "false"][..]), (For, "for", "over", "readings", "for reading in readings", &[])];
+    for (kind, word, key, reads, title, tabs) in cases {
+        for (from, to) in [((96, 48), (456, 280)), ((136, 152), (400, 216))] {
+            let (mut session, memory) = session();
+            memory.put("/p/h.lcf", given.as_str());
+            let before = drawn(&mut session, "h.lcf", &given);
+            let head =
+                labcraft_diagram::Head { kind, title: title.to_owned(), tabs: tabs.iter().map(|&tab| tab.to_owned()).collect(), channel: false };
+            let (ox, oy) = before.bodies[0].origin;
+            let point = |(x, y): (i64, i64)| (ox + x * 100, oy + y * 100);
+            let seen = labcraft_diagram::surrounding(&before, &head, 0, point(from), point(to)).unwrap();
+            let (at, size) = (seen.at(), seen.size());
+            let names: Vec<&str> = seen.nodes.iter().map(|&node| before.placed[node].name.as_str()).collect();
+            let mut params = json!({ "file": "h.lcf", "kind": word, "nodes": names, "at": [at.0, at.1], "size": [size.0, size.1] });
+            params[key] = json!(reads);
+            let result = ok(&mut session, "structure.surround", params);
+            let after = text(&memory, "/p/h.lcf");
+            let written = (&result["names"]["at"], &result["names"]["size"]);
+            assert_eq!(written, (&json!([at.0, at.1]), &json!([size.0, size.1])), "{word} {from:?}: {after}");
+            // The value that the structure gives takes a name of its own inside, and its open wire with it.
+            for wire in ["    wire gained -> ? via (", "    wire on -> ? at (40, 400)\n", "    wire value2 -> ? at ("] {
+                assert_eq!(after.matches(wire).count(), 1, "{word} {from:?}: {wire} in {after}");
+            }
+            assert_eq!(after.matches(" -> ? ").count(), 3, "{word} {from:?}: {after}");
+            ok(&mut session, "history.undo", json!({}));
+            assert_eq!(text(&memory, "/p/h.lcf"), given, "{word} {from:?}");
+        }
+    }
+}
+
+/// The first wire of a `match` with the arm `_` alone (commands.md 9.11), one batch: an open wire of that arm stays in it, and
+/// the open wire of the value wired stays too.
+#[test]
+fn the_first_wire_of_a_match_keeps_the_open_wires() {
+    let (mut session, memory) = session();
+    let before = "labcraft 1\n\nuse core\n\nfn h(x: f64, on: bool) -> () {\n    #m: _ = match ? {\n        _ => {\n            a = core.neg(x)\n        }\n    }\n}\n\nlayout {\n    node #m at (40, 40)\n    wire a -> ? at (200, 120)\n    wire on -> ? at (40, 300)\n}\n";
+    memory.put("/p/h.lcf", before);
+    let commands = json!([
+        { "id": "wire.connect", "params": { "file": "h.lcf", "from": "on", "to": "#m" } },
+        { "id": "structure.set_patterns", "params": { "file": "h.lcf", "structure": "#m", "arm": "_", "patterns": "true" } },
+        { "id": "structure.add_arm", "params": { "file": "h.lcf", "structure": "#m", "patterns": "false" } },
+    ]);
+    ok(&mut session, "commands.batch", json!({ "commands": commands }));
+    let after = before
+        .replace("match ? {", "match on {")
+        .replace("        _ => {", "        true => {")
+        .replace("            a = core.neg(x)\n        }\n", "            a = core.neg(x)\n        }\n        false => {\n        }\n");
+    assert_eq!(text(&memory, "/p/h.lcf"), after);
+    ok(&mut session, "history.undo", json!({}));
+    assert_eq!(text(&memory, "/p/h.lcf"), before);
 }
 
 /// Commands.md 9.6, "An output without a name": `node.output` gives it one (N-14), and the arms are those of its type;
@@ -2413,4 +2493,210 @@ fn a_node_with_a_label_or_a_name_of_two_arms_stays_where_it_is() {
             }
         }
     }
+}
+
+/// Scenario 5 of acceptance-0.8.0.md through commands alone, its points 3, 5 and 7: an open wire is written, `check` says
+/// `LC5025` and the run is refused; the file opened again keeps it; it follows a rename and goes with its node; undo gives
+/// back the file byte for byte.
+#[test]
+fn a_wire_left_open_is_refused_by_a_run_and_undone_byte_for_byte() {
+    let (mut session, memory) = session();
+    // Not canonical, so that undo shows it gives back the bytes.
+    let loose = "labcraft 1\n\nuse core\n\nfn h(x: f64 = 1.0) -> (y: f64) {\n  a =  core.neg(x)\n  y = core.abs( a )\n}\n";
+    let canonical = |name: &str, rest: &str| {
+        format!("labcraft 1\n\nuse core\n\nfn h(x: f64 = 1.0) -> (y: f64) {{\n    {name} = core.neg(x)\n    y = core.abs({name})\n}}\n{rest}")
+    };
+    memory.put("/p/h.lcf", loose);
+    let left = ok(&mut session, "wire.leave", json!({ "file": "h.lcf", "from": "a", "at": [220, 96], "via": [[110, 56], [110, 96]] }));
+    let open = canonical("a", "\nlayout {\n    wire a -> ? via (110, 56) (110, 96) at (220, 96)\n}\n");
+    assert_eq!(text(&memory, "/p/h.lcf"), open);
+    assert_eq!(left["names"], json!({ "wire": "a -> ?" }));
+    let codes = |result: &Value| -> Vec<String> {
+        result["diagnostics"].as_array().into_iter().flatten().filter_map(|found| Some(found["code"].as_str()?.to_owned())).collect()
+    };
+    assert_eq!(codes(&left), ["LC5025"], "{left}");
+    let run = ok(&mut session, "run.start", json!({ "function": "h", "trace": "none" }));
+    assert_eq!(codes(&run["check"]), ["LC5025"], "{run}");
+    assert!(run["outputs"].as_array().is_none_or(Vec::is_empty), "nothing ran: {run}");
+    // Opened again, the file still has it.
+    let ws: Arc<dyn Workspace> = memory.clone();
+    let mut again = Session::new(ws, config(Vec::new()), false).unwrap_or_else(|error| panic!("{error:?}"));
+    assert_eq!(codes(&ok(&mut again, "library.check", json!({}))), ["LC5025"]);
+
+    ok(&mut session, "value.rename", json!({ "file": "h.lcf", "value": "a", "name": "b" }));
+    assert_eq!(text(&memory, "/p/h.lcf"), canonical("b", "\nlayout {\n    wire b -> ? via (110, 56) (110, 96) at (220, 96)\n}\n"));
+    ok(&mut session, "node.delete", json!({ "file": "h.lcf", "nodes": ["b"] }));
+    assert!(!text(&memory, "/p/h.lcf").contains("layout"), "{}", text(&memory, "/p/h.lcf"));
+    for _ in 0..3 {
+        ok(&mut session, "history.undo", json!({}));
+    }
+    assert_eq!(text(&memory, "/p/h.lcf"), loose);
+}
+
+/// Taken up and wired (commands.md 9.11, "What a gesture calls"): one batch, so one step, and no `?` left.
+#[test]
+fn an_open_wire_is_wired_in_one_step() {
+    let (mut session, memory) = session();
+    let before = "labcraft 1\n\nuse core\n\nfn h(x: f64) -> (y: f64) {\n    a = core.neg(x)\n    y = core.abs(?)\n}\n\nlayout {\n    wire a -> ? via (110, 56) at (220, 96)\n}\n";
+    memory.put("/p/h.lcf", before);
+    let commands = json!([
+        { "id": "wire.disconnect", "params": { "file": "h.lcf", "wire": "a -> ?", "at": [220, 96] } },
+        { "id": "wire.connect", "params": { "file": "h.lcf", "from": "a", "to": "y.x" } },
+        { "id": "wire.route", "params": { "file": "h.lcf", "wire": "a -> y.x", "via": [[110, 56]] } },
+    ]);
+    ok(&mut session, "commands.batch", json!({ "commands": commands }));
+    let after = "labcraft 1\n\nuse core\n\nfn h(x: f64) -> (y: f64) {\n    a = core.neg(x)\n    y = core.abs(a)\n}\n\nlayout {\n    wire a -> y via (110, 56)\n}\n";
+    assert_eq!(text(&memory, "/p/h.lcf"), after);
+    ok(&mut session, "history.undo", json!({}));
+    assert_eq!(text(&memory, "/p/h.lcf"), before);
+}
+
+/// `node.resize` through the session (commands.md 9.11): a constant placed automatically is fixed where it is drawn.
+#[test]
+fn a_constant_is_enlarged_where_it_stands() {
+    let (mut session, memory) = session();
+    let before = "labcraft 1\n\nuse array\n\nfn h() -> (n: i32) {\n  names =  [\"a\", \"b\"]\n  n = array.len(names)\n}\n";
+    memory.put("/p/h.lcf", before);
+    let result = ok(&mut session, "node.resize", json!({ "file": "h.lcf", "node": "names", "size": [96, 48] }));
+    assert_eq!(result["names"]["node"], "names");
+    let sized = text(&memory, "/p/h.lcf");
+    let entry = sized.lines().find(|line| line.contains("node names at (")).unwrap_or_else(|| panic!("{sized}")).to_owned();
+    assert!(entry.ends_with(") size (96, 48)"), "{entry}");
+    assert_eq!(result["summary"]["errors"], 0, "{result}");
+    ok(&mut session, "node.resize", json!({ "file": "h.lcf", "node": "names", "size": null }));
+    assert_eq!(text(&memory, "/p/h.lcf"), sized.replace(" size (96, 48)", ""));
+    let missing = refused(&mut session, &Author::User, "node.resize", json!({ "file": "h.lcf", "node": "names" }));
+    assert_eq!(missing.code, "params.missing");
+    ok(&mut session, "history.undo", json!({}));
+    ok(&mut session, "history.undo", json!({}));
+    assert_eq!(text(&memory, "/p/h.lcf"), before);
+}
+
+/// Which constant has a size (spec 11): `node.resize` takes the ones that `check` takes, and refuses the ones whose `size` is
+/// `LC5004`. The answers are those of the spec: a text, or an array whose elements are constants or names of constants (5.1).
+#[test]
+fn node_resize_and_check_agree_on_what_has_a_size() {
+    let cases = [
+        ("\"a\"", true),
+        ("[\"a\", \"b\"]", true),
+        ("[[1.0, 2.0], [3.0, 4.0]]", true),
+        ("[one, 2.0]", true),
+        ("[two, 2.0]", true),
+        ("2.0", false),
+        ("true", false),
+        ("[v, 2.0]", false),
+        ("[one, w]", false),
+    ];
+    for (value, has) in cases {
+        let program = |size: &str| {
+            format!(
+                "labcraft 1\n\nuse core\n\nfn h(v: f64) -> (y: f64) {{\n    k = {value}\n    one = 1.0\n    two = one\n    w = core.neg(v)\n    y = core.abs(w)\n}}\n\nlayout {{\n    node k at (24, 40){size}\n}}\n"
+            )
+        };
+        let (mut session, memory) = session();
+        memory.put("/p/h.lcf", program(" size (96, 48)"));
+        let checked = ok(&mut session, "library.check", json!({}));
+        assert_eq!(checked["summary"]["errors"], 0, "{value}: {checked}");
+        let refused_size = checked["diagnostics"].as_array().into_iter().flatten().any(|found| found["code"] == "LC5004");
+        assert_eq!(!refused_size, has, "check, {value}: {checked}");
+        let (mut session, memory) = self::session();
+        memory.put("/p/h.lcf", program(""));
+        let params = json!({ "file": "h.lcf", "node": "k", "size": [96, 48] });
+        if has {
+            ok(&mut session, "node.resize", params);
+            assert!(text(&memory, "/p/h.lcf").contains("node k at (24, 40) size (96, 48)"), "{value}");
+        } else {
+            assert_eq!(refused(&mut session, &Author::User, "node.resize", params).code, "params.invalid", "{value}");
+        }
+    }
+}
+
+/// A structure copied with an open wire at its head: each copy keeps its own (commands.md 9.11), so each has a frame.
+#[test]
+fn a_loop_copied_takes_its_open_wires_with_it() {
+    let (mut session, memory) = session();
+    let before = "labcraft 1\n\nuse core\n\nfn h(v: [f64]) -> (y: [f64]) {\n    y = for e in v {\n        a = core.abs(e)\n        collect a\n    }\n}\n\nlayout {\n    wire e -> ? via (40, 40) at (90, 90)\n}\n";
+    memory.put("/p/h.lcf", before);
+    let copied = ok(&mut session, "fragment.copy", json!({ "file": "h.lcf", "nodes": ["y"] }));
+    let pasted = ok(&mut session, "fragment.paste", json!({ "file": "h.lcf", "text": copied["text"], "at": [0, 300] }));
+    let after = text(&memory, "/p/h.lcf");
+    for expected in
+        ["for e in v {", "for e2 in ", "core.abs(e2)", "    wire e -> ? via (40, 40) at (90, 90)\n", "    wire e2 -> ? via (40, 40) at (90, 90)\n"]
+    {
+        assert_eq!(after.matches(expected).count(), 1, "{expected}: {after}");
+    }
+    assert!(pasted["renamed"].as_array().unwrap().iter().any(|renamed| renamed["from"] == "e" && renamed["to"] == "e2"), "{pasted}");
+    // A loop that binds the name of an open wire of the function gives it up too, with no open wire of its own.
+    let single = "labcraft 1\n\nuse core\n\nfn h(v: [f64], x: f64) -> (y: f64) {\n    e = core.neg(x)\n    y = core.abs(e)\n}\n\nlayout {\n    wire e -> ? at (90, 90)\n}\n";
+    memory.put("/p/h.lcf", single);
+    let plain = copied["text"].as_str().unwrap().replace("    wire e -> ? via (40, 40) at (90, 90)\n", "");
+    ok(&mut session, "fragment.paste", json!({ "file": "h.lcf", "text": plain, "at": [0, 300] }));
+    let after = text(&memory, "/p/h.lcf");
+    assert!(after.contains("for e2 in ") && after.contains("    wire e -> ? at (90, 90)\n"), "{after}");
+}
+
+/// The name of an output that a line gives reads the input once an input bears it (R-2): an open wire from that line would
+/// change its start, so the name is taken.
+#[test]
+fn an_input_does_not_take_the_open_wire_of_an_output() {
+    let (mut session, memory) = session();
+    let program = |layout: &str| format!("labcraft 1\n\nuse core\n\nfn h(x: f64) -> (y: f64) {{\n    y = core.abs(x)\n}}\n{layout}");
+    let add = json!({ "file": "h.lcf", "terminal": "input y", "type": "f64" });
+    memory.put("/p/h.lcf", program("\nlayout {\n    wire y -> ? at (300, 90)\n}\n"));
+    assert_eq!(refused(&mut session, &Author::User, "signature.add", add.clone()).code, "name.taken");
+    memory.put("/p/h.lcf", program(""));
+    ok(&mut session, "signature.add", add);
+}
+
+/// The error that leaves is already `err`: in the new function that name reads the input (R-2), so the node keeps its open
+/// wire under a name of its own.
+#[test]
+fn a_function_made_of_nodes_keeps_the_open_wire_of_err() {
+    let (mut session, memory) = session();
+    let before = "labcraft 1\n\nuse time\n\nfn h(d: duration) -> (err: error) {\n    e1 = time.wait(d)\n    err = time.wait(d, err: e1)\n}\n\nlayout {\n    node e1 at (100, 40)\n    node err at (300, 40)\n    wire err -> ? at (500, 190)\n}\n";
+    memory.put("/p/h.lcf", before);
+    ok(&mut session, "function.extract", json!({ "file": "h.lcf", "nodes": ["err"], "name": "mid" }));
+    let made = text(&memory, "/p/mid.lcf");
+    for expected in
+        ["(d: duration, err: error = none) -> (err: error)", "    err2 = time.wait(d, err: err)\n", "    err = err2\n", "    wire err2 -> ? at ("]
+    {
+        assert!(made.contains(expected), "{expected}: {made}");
+    }
+    assert!(!text(&memory, "/p/h.lcf").contains("-> ?"), "{}", text(&memory, "/p/h.lcf"));
+}
+
+/// A constant that stays outside enters the new function by a wire, so the array that names it has no size there (spec 11).
+#[test]
+fn a_function_made_of_nodes_drops_the_size_of_an_array_that_a_wire_reaches() {
+    let (mut session, memory) = session();
+    let before = "labcraft 1\n\nuse array\n\nfn h() -> (n: i32) {\n    one: f64 = 1.0\n    k = [one, 2.0]\n    n = array.len(k)\n}\n\nlayout {\n    node k at (100, 40) size (96, 48)\n}\n".replace("one: f64 = 1.0", "one = 1.0");
+    memory.put("/p/h.lcf", before);
+    let sized = ok(&mut session, "library.check", json!({}));
+    assert_eq!(sized["summary"]["errors"], 0, "{sized}");
+    ok(&mut session, "function.extract", json!({ "file": "h.lcf", "nodes": ["k", "n"], "name": "mid" }));
+    let made = text(&memory, "/p/mid.lcf");
+    assert!(made.contains("[one, 2.0]") && made.contains("node k at (") && !made.contains("size"), "{made}");
+}
+
+/// A node moved into another frame (commands.md 6.7, `node.reframe`): the end and the bends of its open wire go as far as it
+/// does, and the size of a constant goes with its position when it is placed automatically.
+#[test]
+fn a_node_moved_to_another_frame_keeps_its_open_wire_and_its_size() {
+    let (mut session, memory) = session();
+    let before = "labcraft 1\n\nuse core\n\nfn h(x: f64, on: bool) -> (y: f64) {\n    a = core.neg(x)\n    k = \"text\"\n    y = match on {\n        true => yield 1.0\n        false => yield 2.0\n    }\n}\n\nlayout {\n    node a at (16, 16)\n    node k at (16, 200) size (96, 48)\n    wire a -> ? via (60, 64) at (100, 64)\n}\n";
+    memory.put("/p/h.lcf", before);
+    // From (16, 16) to (40, 48): 24 to the right, 32 down.
+    ok(&mut session, "node.reframe", json!({ "file": "h.lcf", "nodes": ["a"], "inside": "y", "arm": "true", "at": [40, 48] }));
+    let after = text(&memory, "/p/h.lcf");
+    for expected in ["    node a at (40, 48)\n", "    wire a -> ? via (84, 96) at (124, 96)\n", "    node k at (16, 200) size (96, 48)\n"] {
+        assert!(after.contains(expected), "{expected}: {after}");
+    }
+    ok(&mut session, "node.reframe", json!({ "file": "h.lcf", "nodes": ["k"], "inside": "y", "arm": "true", "at": [40, 120] }));
+    assert!(text(&memory, "/p/h.lcf").contains("    node k at (40, 120) size (96, 48)\n"), "{}", text(&memory, "/p/h.lcf"));
+    ok(&mut session, "node.reframe", json!({ "file": "h.lcf", "nodes": ["k"] }));
+    assert!(!text(&memory, "/p/h.lcf").contains("node k"), "{}", text(&memory, "/p/h.lcf"));
+    for _ in 0..3 {
+        ok(&mut session, "history.undo", json!({}));
+    }
+    assert_eq!(text(&memory, "/p/h.lcf"), before);
 }

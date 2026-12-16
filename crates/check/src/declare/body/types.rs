@@ -13,8 +13,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use labcraft_graph::{
-    Arg, Arm, Body, Branching, Call, Clause, ClauseKind, Events, Function, Gather, Id, Numeral, NumeralKind, Operand, Path, Pattern, Rhs, Signature,
-    Statement, StatementKind, Target as Line, UnitExpr, UnitTerm,
+    Arg, Arm, Body, Branching, Call, Clause, ClauseKind, Events, Function, Gather, Id, Layout, Numeral, NumeralKind, Operand, Path, Pattern, Rhs,
+    Signature, Statement, StatementKind, Target as Line, UnitExpr, UnitTerm,
 };
 use labcraft_types::{
     Bound as TypeBound, Code, Diagnostic, Edit, Fit, Fix, FnParam, Interner, LibraryId, MAX_TEXT, Name, Node, NumberKind, Related, Ty, TyId, Unit,
@@ -464,7 +464,7 @@ struct Typer<'p, 'c, 'w, 'a> {
 }
 
 /// Types one function, or the default values of an `extern`, unless its signature has an error or is generic, which have their
-/// diagnostics.
+/// diagnostics. Gives where the value of each open wire of `layout` starts, for pass 6 (11).
 pub(super) fn type_function<'a>(
     pass: &mut Pass<'a>,
     context: &mut Context<'_, 'a>,
@@ -473,13 +473,13 @@ pub(super) fn type_function<'a>(
     name: Name,
     signature: &'a Signature,
     function: Option<&'a Function>,
-) {
+) -> HashMap<Name, String> {
     let declared = context.declared;
-    let Some(declaration) = declared.get(scope.library).and_then(|library| library.functions.get(&name)) else { return };
+    let Some(declaration) = declared.get(scope.library).and_then(|library| library.functions.get(&name)) else { return HashMap::new() };
     if declaration.faulty || declaration.generic {
-        return;
+        return HashMap::new();
     }
-    let Some(viewer) = pass.ids.get(scope.library).copied() else { return };
+    let Some(viewer) = pass.ids.get(scope.library).copied() else { return HashMap::new() };
     let places = scope.model.source_map.len();
     let mut plan = function.map(|function| Plan::of(function, resolved, places, pass.names));
     let late_names = plan.as_mut().map_or_else(HashMap::new, |plan| std::mem::take(&mut plan.late_names));
@@ -539,6 +539,7 @@ pub(super) fn type_function<'a>(
     }
     typer.close_panel(&elements_written);
     typer.judge_formats();
+    scope.model.file.layout.as_ref().zip(function).map_or_else(HashMap::new, |(layout, function)| typer.open_sources(layout, function))
 }
 
 fn line_name(target: &Line) -> Option<Name> {
@@ -954,6 +955,20 @@ impl<'p, 'c, 'w, 'a> Typer<'p, 'c, 'w, 'a> {
                 }
             }
         }
+    }
+
+    /// Where the value of each open wire starts, when one body alone binds its name and it starts at a terminal that has a form.
+    fn open_sources(&self, layout: &Layout, function: &Function) -> HashMap<Name, String> {
+        let bound = super::sections::bound_by(layout, function).into_iter().filter(|(_, bound)| bound.bodies == 1);
+        bound
+            .filter_map(|(name, bound)| {
+                let value = match self.resolved.of(bound.value) {
+                    Meaning::Value(output) => output,
+                    _ => bound.value,
+                };
+                Some((name, self.origin_text(*self.origins.get(&value)?)))
+            })
+            .collect()
     }
 
     /// The wire from an operand to a terminal: a literal or a function has no wire behind it, only where it goes.

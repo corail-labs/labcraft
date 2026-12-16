@@ -438,6 +438,7 @@ pub(crate) fn follow_name(edit: &mut Edit, loc: &Loc, before: Option<(Name, bool
             let named = edit.file.layout.as_ref().is_some_and(|layout| {
                 layout.items.iter().any(|item| match &item.kind {
                     LayoutKind::Frame { node: None, .. }
+                    | LayoutKind::OpenWire { .. }
                     | LayoutKind::Terminal { .. }
                     | LayoutKind::Element { .. }
                     | LayoutKind::Container { .. } => false,

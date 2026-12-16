@@ -10,7 +10,7 @@ use labcraft_graph::{Arg, Decl, LayoutKind, OrderRef, Rhs, Statement, StatementK
 use labcraft_types::{Limits, Name};
 
 use crate::fragment::{self, Clipped};
-use crate::layout::{designate, shown};
+use crate::layout::{Look, designate, shown};
 use crate::model::Edit;
 use crate::names::fresh;
 use crate::places::{args, operand, slots};
@@ -115,15 +115,31 @@ pub fn extract(
     let mut edited = Edited::default();
     let err = clip.intern(ERR);
     if chain {
-        let (from_in, from_out) = (inputs.last().map(|found| found.name), outputs.last().map(|found| found.name));
+        let from_in = inputs.last().map(|found| found.name);
+        let mut from_out = outputs.last().map(|found| found.name);
+        // Beside the input `err`, the name `err` reads that input (R-2): an open wire from the error that leaves needs the value
+        // to have a name of its own.
+        if from_out == Some(err) && starts_open(&items, err) {
+            let value = scope::values(clip.body_function()?)
+                .into_iter()
+                .find(|value| value.name == err && matches!(value.bound, Bound::Line(..)))
+                .ok_or_else(|| EditError::internal("the error that leaves went"))?;
+            let to = crate::names::fresh(ERR, &crate::names::taken(&clip));
+            let name = clip.intern(&to);
+            crate::names::rename(&mut clip, &value, name)?;
+            rename_items(&mut items, err, name);
+            edited.renamed.push(Renamed { file: new_file.to_owned(), from: ERR.to_owned(), to });
+            from_out = Some(name);
+        }
         if let Some(from) = from_in.filter(|from| *from != err) {
             crate::names::rename_everywhere(&mut clip, from, err)?;
             edited.renamed.push(Renamed { file: new_file.to_owned(), from: clip.text(from).to_owned(), to: ERR.to_owned() });
         }
-        if let Some(from) = from_out.filter(|from| *from != err)
-            && give_err(&mut clip, from, err)?
-        {
-            rename_items(&mut items, from, err);
+        if let Some(from) = from_out.filter(|from| *from != err) {
+            let open = starts_open(&items, from);
+            if give_err(&mut clip, from, err, open)? {
+                rename_items(&mut items, from, err);
+            }
         }
     }
 
@@ -155,6 +171,8 @@ pub fn extract(
         None => items.retain(|(_, in_frame)| !in_frame),
     }
     fragment::set_layout(&mut clip, items);
+    // An array can read there as a wire what was a constant here.
+    crate::layout::drop_sizes(&mut clip)?;
     let new_text = clip.render()?;
     if new_text.len() as u64 > limits.max_file_size {
         return Err(EditError::new("file.too_large", format!("`{new_file}` would be over the limit of {} bytes", limits.max_file_size)).of("nodes"));
@@ -186,7 +204,7 @@ pub fn extract(
     let mut labelled = Vec::new();
     let named = designate(&mut edit, &call_loc, &mut labelled)?;
     if drawn {
-        push_entry(&mut edit, named, origin, None)?;
+        push_entry(&mut edit, named, origin, Look::default())?;
     }
     edited.names.insert("function", name.to_owned());
     edited.names.insert("file", new_file.to_owned());
@@ -197,12 +215,18 @@ pub fn extract(
     Ok(edited)
 }
 
+/// Whether one of these entries is an open wire from `name`.
+fn starts_open(items: &[(labcraft_graph::LayoutItem, bool)], name: Name) -> bool {
+    items.iter().any(|(item, _)| matches!(&item.kind, LayoutKind::OpenWire { from, .. } if *from == name))
+}
+
 /// The entries of the new function follow a value renamed: a `node` entry that names its line, a `wire` from it.
 fn rename_items(items: &mut [(labcraft_graph::LayoutItem, bool)], from: Name, to: Name) {
     for (item, _) in items.iter_mut() {
         match &mut item.kind {
             LayoutKind::Node { node, .. } | LayoutKind::Frame { node: Some(node), .. } if !node.is_label && node.name == from => node.name = to,
             LayoutKind::Wire { from: start, .. } if !start.node.is_label && start.node.name == from => start.node.name = to,
+            LayoutKind::OpenWire { from: start, .. } if *start == from => *start = to,
             _ => {}
         }
     }
@@ -325,11 +349,12 @@ fn chain(clip: &Edit, inputs: &[Crossing], outputs: &[Crossing]) -> Result<Optio
 }
 
 /// The error `from` that leaves becomes the output `err`: renamed, when the new function does not read it, else given
-/// by a line `err = from`, since a reader of `err` reads the input (R-2). Whether it was renamed.
-fn give_err(clip: &mut Edit, from: Name, err: Name) -> Result<bool, EditError> {
+/// by a line `err = from`, since a reader of `err` reads the input (R-2), where an open wire from it would start (`open`).
+/// Whether it was renamed.
+fn give_err(clip: &mut Edit, from: Name, err: Name, open: bool) -> Result<bool, EditError> {
     let (read_inside, value) = {
         let function = clip.body_function()?;
-        let read_inside = reads_outside(function, &HashSet::new()).contains_key(&from);
+        let read_inside = open || reads_outside(function, &HashSet::new()).contains_key(&from);
         let value = scope::values(function)
             .into_iter()
             .find(|value| value.name == from && matches!(&value.bound, Bound::Line(loc, _) if loc.body.is_empty()));
@@ -455,6 +480,15 @@ fn forget_held(edit: &mut Edit, function: &labcraft_graph::Function, held: &Hash
         .map(|value| value.name)
         .collect();
     let labels_inside: HashSet<Name> = scope::labels(function).into_iter().filter(|(_, loc)| held.contains(loc)).map(|(label, _)| label).collect();
+    // The call gives values of the same names, where an open wire that went with its node would start again.
+    let stays: HashSet<Name> = scope::values(function)
+        .into_iter()
+        .filter(|value| match &value.bound {
+            Bound::Line(loc, _) | Bound::Head(loc, _) => !held.contains(loc),
+            Bound::Input => true,
+        })
+        .map(|value| value.name)
+        .collect();
     let is_held = |node: &labcraft_graph::NodeRef| fragment::named_by(&nodes_of, node).is_some_and(|loc| held.contains(loc));
     let Some(layout) = &mut edit.file.layout else { return };
     layout.items.retain(|item| match &item.kind {
@@ -463,6 +497,7 @@ fn forget_held(edit: &mut Edit, function: &labcraft_graph::Function, held: &Hash
             let from_inside = if from.node.is_label { labels_inside.contains(&from.node.name) } else { values_inside.contains(&from.node.name) };
             !from_inside && !is_held(&to.node)
         }
+        LayoutKind::OpenWire { from, .. } => stays.contains(from),
         LayoutKind::Frame { node: None, .. } | LayoutKind::Terminal { .. } | LayoutKind::Element { .. } | LayoutKind::Container { .. } => true,
     });
 }

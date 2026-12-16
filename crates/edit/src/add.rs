@@ -1,10 +1,11 @@
 //! `node.add` and `constant.add` (commands.md 6.7): a new line in the body of the function, named at once (N-14), with
 //! its required inputs unwired (`LC2101`, 9.1), and an entry of `layout` when it is given a place.
 
+use std::collections::{HashMap, HashSet};
+
 use labcraft_format::{is_name, read};
 use labcraft_graph::{
-    Arg, Attached, Call, FieldInit, Label, Layout, LayoutItem, LayoutKind, NodeRef, Numeral, NumeralKind, Operand, Path, Rhs, Statement,
-    StatementKind, StructLit, Target, Use,
+    Arg, Attached, Call, FieldInit, Label, Layout, Numeral, NumeralKind, Operand, Path, Rhs, Statement, StatementKind, StructLit, Target, Use,
 };
 use labcraft_types::Name;
 
@@ -210,6 +211,113 @@ pub(crate) fn set_constant(edit: &mut Edit, judge: &dyn Judge, constant: &str, v
     }
 }
 
+/// Which nodes of a function can have a size (spec 11): a named constant that is a text or an array of constants. A name in an
+/// array is one when it is that of a named constant (5.1), as `check` judges it. One value for all the nodes of a command, so
+/// that constants that name one another are walked once.
+pub(crate) struct Sizes<'f> {
+    function: &'f labcraft_graph::Function,
+    values: HashMap<Name, Vec<scope::Value>>,
+    /// The lines already judged: whether each is a named constant.
+    known: HashMap<scope::Loc, bool>,
+}
+
+impl<'f> Sizes<'f> {
+    pub fn of(function: &'f labcraft_graph::Function) -> Self {
+        let mut values: HashMap<Name, Vec<scope::Value>> = HashMap::new();
+        for value in scope::values(function) {
+            values.entry(value.name).or_default().push(value);
+        }
+        Sizes { function, values, known: HashMap::new() }
+    }
+
+    /// Whether the node at `loc` can have one.
+    pub fn has(&mut self, loc: &scope::Loc) -> bool {
+        match self.held_by(loc) {
+            Some(Operand::Text(..)) => true,
+            Some(held @ (Operand::Array(..) | Operand::Bracket(..))) => {
+                self.needs(held, &loc.body).is_some_and(|needed| needed.iter().all(|needed| self.is_constant(needed)))
+            }
+            _ => false,
+        }
+    }
+
+    /// The value of a line `limit = 240 V`, of one name and no call; none when the line binds an output of the function, which
+    /// makes no node (R-4).
+    fn held_by(&self, loc: &scope::Loc) -> Option<&'f Operand> {
+        let StatementKind::Binding { targets, value: Rhs::Operand(held) } = &scope::statement(self.function, loc)?.kind else { return None };
+        let [Target::Name(_, name)] = targets.as_ref() else { return None };
+        let output = loc.body.is_empty() && self.function.signature.outputs.iter().any(|output| output.name == *name);
+        (!output).then_some(held)
+    }
+
+    /// The lines that must be constants for `held`, read in the body at `seen_in`, to hold no wire; none when it holds one
+    /// whatever they are: a field, or a value that no line binds.
+    fn needs(&self, held: &Operand, seen_in: &[Step]) -> Option<Vec<scope::Loc>> {
+        let mut names = Vec::new();
+        crate::wire::names_in(held, &mut names);
+        let mut read: HashSet<Name> = HashSet::new();
+        // A variant such as `Verdict.Pass` names a type, not a value.
+        read.extend(names.into_iter().filter(|name| self.values.contains_key(name)));
+        if reads_a_field(held, &read) {
+            return None;
+        }
+        read.into_iter()
+            .map(|name| {
+                let seen = self.values.get(&name)?.iter().find(|value| scope::sees(self.function, value, seen_in))?;
+                match &seen.bound {
+                    scope::Bound::Line(loc, _) => Some(loc.clone()),
+                    scope::Bound::Input | scope::Bound::Head(..) => None,
+                }
+            })
+            .collect()
+    }
+
+    /// Whether the line at `loc` is a named constant, through new names and arrays of constants. With an explicit stack: a file can
+    /// chain a hundred thousand of them. A line met again before its answer, an array that names itself, is none.
+    fn is_constant(&mut self, loc: &scope::Loc) -> bool {
+        let mut needed: HashMap<scope::Loc, Vec<scope::Loc>> = HashMap::new();
+        let mut stack = vec![(loc.clone(), false)];
+        while let Some((current, leaving)) = stack.pop() {
+            if self.known.contains_key(&current) {
+                continue;
+            }
+            if leaving {
+                let found = needed.remove(&current).unwrap_or_default();
+                let answer = found.iter().all(|need| self.known.get(need).copied().unwrap_or(false));
+                self.known.insert(current, answer);
+                continue;
+            }
+            if needed.contains_key(&current) {
+                continue;
+            }
+            let needs = match self.held_by(&current) {
+                Some(Operand::Number(..) | Operand::Text(..) | Operand::Bool(..) | Operand::None(_)) => Some(Vec::new()),
+                Some(held @ Operand::Array(..)) => self.needs(held, &current.body),
+                // A new name of a constant; another path names a variant.
+                Some(held @ Operand::Path(_)) => self.needs(held, &current.body).filter(|needs| !needs.is_empty()),
+                Some(Operand::Bracket(..) | Operand::Hole(_)) | None => None,
+            };
+            let Some(needs) = needs else {
+                self.known.insert(current, false);
+                continue;
+            };
+            stack.push((current.clone(), true));
+            stack.extend(needs.iter().map(|need| (need.clone(), false)));
+            needed.insert(current, needs);
+        }
+        self.known.get(loc).copied().unwrap_or(false)
+    }
+}
+
+/// Whether an operand reads a field of one of `names`, `p.volts`.
+fn reads_a_field(held: &Operand, names: &HashSet<Name>) -> bool {
+    match held {
+        Operand::Path(path) => !path.rest.is_empty() && names.contains(&path.first),
+        Operand::Array(_, values) => values.iter().any(|value| reads_a_field(value, names)),
+        _ => false,
+    }
+}
+
 /// Adds a statement at the end of the body at `body`, before its `yield` when it is an arm.
 pub(crate) fn push(edit: &mut Edit, body: &[Step], statement: Statement) -> Result<(), EditError> {
     let function = edit.body_function_mut()?;
@@ -302,9 +410,8 @@ pub(crate) fn place(edit: &mut Edit, named: &str, at: Point) -> Result<(), EditE
         Some(label) => (true, label),
         None => (false, named),
     };
-    let node = NodeRef { id: edit.id(), is_label, name: edit.intern(text) };
-    let point = labcraft_graph::Point { id: edit.id(), x: coordinate(edit, at.x), y: coordinate(edit, at.y) };
-    let item = LayoutItem { id: edit.id(), comments: Attached::default(), kind: LayoutKind::Node { node, at: Some(point), view: None } };
+    let name = edit.intern(text);
+    let item = crate::layout::node_item(edit, crate::layout::Designation { is_label, name }, at, crate::layout::Look::default());
     match &mut edit.file.layout {
         Some(layout) => layout.items.push(item),
         None => {

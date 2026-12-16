@@ -4,8 +4,9 @@
 use std::collections::{HashMap, HashSet};
 
 use labcraft_graph::{
-    Anchor, Attached, BlockPlace, BlockSide, Body, Clause, ClauseKind, Decl, File, LayoutItem, LayoutKind, NodeRef, Numeral, NumeralKind, Operand,
-    OutlineKind, Panel, PanelDirection, PanelItem, Path, Point, Rhs, Signature, SourceMap, Statement, StatementKind, Target, TerminalsKind, Use,
+    Anchor, Attached, BlockPlace, BlockSide, Body, Clause, ClauseKind, Decl, File, Id, LayoutItem, LayoutKind, NodeRef, Numeral, NumeralKind,
+    Operand, OutlineKind, Panel, PanelDirection, PanelItem, Path, Point, Rhs, Signature, SourceMap, Statement, StatementKind, Target, TerminalsKind,
+    Use,
 };
 use labcraft_types::{Code, Diagnostic, Interner, Limits, Name, Report};
 
@@ -183,9 +184,12 @@ fn canonicalize_layout(file: &mut File, ordered: bool, map: &SourceMap, names: &
             // A wire starts at the value it carries, or at a label (spec 11): any name that the function binds.
             let mut starts = nodes.clone();
             add_values(&function.body, &mut starts);
+            let passed = function.signature.params.iter().filter(|param| param.element).map(|param| param.name).collect();
+            let mut sized = HashSet::new();
+            add_sized(&function.body, &outputs, &mut sized);
             let inputs = function.signature.params.iter().map(|param| param.name).collect();
             let elements = file.panel.iter().flat_map(|panel| &panel.items).map(|item| item.name).collect();
-            Some(Known { nodes, starts, inputs, outputs, elements })
+            Some(Known { nodes, starts, passed, sized, inputs, outputs, elements })
         }
         Decl::Extern(_) => Some(Known::default()),
         // A section in a type file is the business of `check` (`LC0104`).
@@ -202,13 +206,28 @@ fn canonicalize_layout(file: &mut File, ordered: bool, map: &SourceMap, names: &
             }
             keep
         });
+        for item in &mut layout.items {
+            let LayoutKind::Node { node, size, .. } = &mut item.kind else { continue };
+            if size.is_some() && !known.sized.contains(&(node.name, node.is_label)) {
+                *size = None;
+                let what = format!("node {} size", reference_text(*node, None, names));
+                let message =
+                    format!("`{what}` names nothing: only a named constant that is a text or an array has a size, so canonical form leaves it out");
+                push_at(Diagnostic::new(Code::Lc5004, message, ""), item.id, map, report);
+            }
+        }
     }
     for item in &mut layout.items {
         match &mut item.kind {
             LayoutKind::Frame { size, .. } => plain_point(size, names),
             LayoutKind::Terminal { y, .. } => plain_coordinate(y, names),
-            LayoutKind::Node { at, .. } => {
-                if let Some(point) = at {
+            LayoutKind::Node { at, size, .. } => {
+                for point in [at, size].into_iter().flatten() {
+                    plain_point(point, names);
+                }
+            }
+            LayoutKind::OpenWire { via, at, .. } => {
+                for point in via.iter_mut().chain([at]) {
                     plain_point(point, names);
                 }
             }
@@ -238,9 +257,9 @@ fn canonicalize_layout(file: &mut File, ordered: bool, map: &SourceMap, names: &
         }
     }
     // The frame of the function, those of the structures by name, the inputs then the outputs in signature order (an
-    // entry that names no terminal after those of its kind), the nodes, the wires, the elements of the panel by name, then the
-    // items kept for the containers of the panel in their written order (spec 5.2).
-    layout.items.sort_by_cached_key(|item| match &item.kind {
+    // entry that names no terminal after those of its kind), the nodes, the wires (an open one goes to `?`, then by its end), the
+    // elements of the panel by name, then the items kept for the containers of the panel in their written order (spec 5.2).
+    let key = |item: &LayoutItem| match &item.kind {
         LayoutKind::Frame { node: None, .. } => (0_u8, 0, String::new(), String::new()),
         LayoutKind::Frame { node: Some(node), .. } => (1_u8, 0, reference_text(*node, None, names), String::new()),
         LayoutKind::Terminal { output, name, .. } => {
@@ -249,9 +268,11 @@ fn canonicalize_layout(file: &mut File, ordered: bool, map: &SourceMap, names: &
         }
         LayoutKind::Node { node, .. } => (4_u8, 0, reference_text(*node, None, names), String::new()),
         LayoutKind::Wire { from, to, .. } => (5_u8, 0, reference_text(from.node, from.terminal, names), reference_text(to.node, to.terminal, names)),
+        LayoutKind::OpenWire { from, .. } => (5_u8, 0, names.resolve(*from).to_owned(), "?".to_owned()),
         LayoutKind::Element { name, .. } => (6_u8, 0, names.resolve(*name).to_owned(), String::new()),
         LayoutKind::Container { .. } => (7_u8, 0, String::new(), String::new()),
-    });
+    };
+    layout.items.sort_by_cached_key(|item| (key(item), open_end(item, names)));
     if layout.items.is_empty() && layout.end.is_empty() && nothing_attached(&layout.comments) {
         file.layout = None;
     }
@@ -388,17 +409,31 @@ fn report_stale_entry(item: &LayoutItem, map: &SourceMap, names: &Interner, repo
         LayoutKind::Wire { from, to, .. } => {
             format!("wire {} -> {}", reference_text(from.node, from.terminal, names), reference_text(to.node, to.terminal, names))
         }
+        LayoutKind::OpenWire { from, .. } => format!("wire {} -> ?", names.resolve(*from)),
         LayoutKind::Element { name, .. } => format!("element {}", names.resolve(*name)),
         // Never left out (`names_what_is_known`).
         LayoutKind::Container { .. } => return,
     };
     let on = if matches!(item.kind, LayoutKind::Element { .. }) { "the panel" } else { "the diagram" };
-    let mut diagnostic =
-        Diagnostic::new(Code::Lc5004, format!("`{what}` names nothing on {on} of this function, so canonical form leaves it out"), "");
-    if let Some(span) = map.span(item.id) {
-        diagnostic = diagnostic.with_span(span);
-    }
-    report.push(diagnostic);
+    let message = format!("`{what}` names nothing on {on} of this function, so canonical form leaves it out");
+    push_at(Diagnostic::new(Code::Lc5004, message, ""), item.id, map, report);
+}
+
+fn push_at(diagnostic: Diagnostic, id: Id, map: &SourceMap, report: &mut Report) {
+    report.push(match map.span(id) {
+        Some(span) => diagnostic.with_span(span),
+        None => diagnostic,
+    });
+}
+
+/// The end of an open wire, for the order of those of one value: the smaller x first, then the smaller y (spec 5.2). One whose
+/// end is no place (`LC5005`) comes after the others, in written order.
+fn open_end(item: &LayoutItem, names: &Interner) -> Option<(bool, i64, i64)> {
+    let LayoutKind::OpenWire { at, .. } = &item.kind else { return None };
+    Some(match (signed_coordinate(at.x, names), signed_coordinate(at.y, names)) {
+        (Some(x), Some(y)) => (false, x, y),
+        _ => (true, 0, 0),
+    })
 }
 
 /// What a layout entry can name, by name and whether it is a label.
@@ -408,6 +443,10 @@ struct Known {
     nodes: HashSet<(Name, bool)>,
     /// Those, and every value and label of the function: where a wire starts.
     starts: HashSet<(Name, bool)>,
+    /// The element parameters, which are inputs but no values (10.1).
+    passed: HashSet<Name>,
+    /// The nodes that one file cannot tell from a named constant that is a text or an array: what can have a size (11).
+    sized: HashSet<(Name, bool)>,
     /// The inputs and the outputs of the function: what an `input` or an `output` entry names.
     inputs: HashSet<Name>,
     outputs: HashSet<Name>,
@@ -424,6 +463,8 @@ fn names_what_is_known(item: &LayoutItem, known: &Known) -> bool {
         LayoutKind::Frame { node: Some(node), .. } | LayoutKind::Node { node, .. } => is(&known.nodes, node),
         // A wire starts at the value it carries, never at a terminal (`raw.session`): one file is enough to see it.
         LayoutKind::Wire { from, to, .. } => from.terminal.is_none() && is(&known.starts, &from.node) && is(&known.nodes, &to.node),
+        // An element parameter is no value (10.1).
+        LayoutKind::OpenWire { from, .. } => known.starts.contains(&(*from, false)) && !known.passed.contains(from),
         LayoutKind::Element { name, .. } => known.elements.contains(name),
         // Refused by `check` (`LC4006`), never left out: what it holds is kept for the containers that come later.
         LayoutKind::Container { .. } => true,
@@ -481,6 +522,25 @@ fn nodes_of(body: &Body, outputs: &HashSet<Name>) -> HashSet<(Name, bool)> {
     let mut nodes = HashSet::new();
     add_nodes(body, outputs, &mut nodes);
     nodes
+}
+
+/// The named constants that are a text or an array, in every body of the function. The elements of an array are not looked at:
+/// one file cannot tell the name of a constant from that of a wire, and `check` judges it.
+fn add_sized(body: &Body, outputs: &HashSet<Name>, sized: &mut HashSet<(Name, bool)>) {
+    for statement in &body.statements {
+        let StatementKind::Binding { value, .. } = &statement.kind else { continue };
+        match value {
+            Rhs::Operand(Operand::Text(..) | Operand::Array(..) | Operand::Bracket(..)) => add_node(statement, outputs, sized),
+            Rhs::Operand(_) | Rhs::Call(_) | Rhs::Struct(_) => {}
+            Rhs::Match(_) | Rhs::Handle(_) | Rhs::Events(_) => {
+                for arm in value.arms() {
+                    add_sized(&arm.body, outputs, sized);
+                }
+            }
+            Rhs::For(structure) => add_sized(&structure.body, outputs, sized),
+            Rhs::Loop(structure) => add_sized(&structure.body, outputs, sized),
+        }
+    }
 }
 
 fn add_nodes(body: &Body, outputs: &HashSet<Name>, nodes: &mut HashSet<(Name, bool)>) {
@@ -545,6 +605,13 @@ fn plain_coordinate(numeral: &mut Numeral, names: &mut Interner) {
     if value == 0 {
         numeral.negative = false;
     }
+}
+
+/// A coordinate of `layout` with its sign (spec 11); none for one that `check` refuses (`LC5005`).
+pub fn signed_coordinate(numeral: Numeral, names: &Interner) -> Option<i64> {
+    let NumeralKind::Int(digits) = numeral.kind else { return None };
+    let value = i64::from(coordinate_value(names.resolve(digits))?);
+    Some(if numeral.negative { -value } else { value })
 }
 
 /// The value of the digits of a coordinate (`INT`, spec 14.1), if it is in the range of spec 11, whatever the zeros and

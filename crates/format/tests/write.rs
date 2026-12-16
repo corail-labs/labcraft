@@ -1442,3 +1442,33 @@ fn a_container_that_is_never_closed_stops_the_reading_at_its_brace() {
     let line = result.report.diagnostics().first().and_then(|diagnostic| diagnostic.span).map(|span| span.start.line);
     assert_eq!(line, Some(11), "{:?}", result.report.diagnostics());
 }
+
+/// The open wire and the size of a constant (spec 5.2, 11; 0.8.0): an open wire goes among the wires of its value as `?`,
+/// before every name, those of one value by their end, the smaller x then the smaller y.
+#[test]
+fn an_open_wire_and_a_size_are_kept_in_order() {
+    let function = "labcraft 1\n\nfn f(x: f64) -> (y: f64) {\n    a = g(x)\n    names = [\"a\", \"b\"]\n    y = h(a, names)\n}\n\n";
+    assert_canonical(
+        &format!(
+            "{function}layout {{\nwire x -> ? at (0,0)\nwire a -> y\nwire a -> ? at (30, 1) // last\nwire a -> ? via (1,2) (3,4) at (4, 9)\nwire a -> ? at (4, -1_0)\nnode names at (1,2) size (9_6, 48)\nnode a at (5, 5)\n}}\n"
+        ),
+        &format!(
+            "{function}layout {{\n    node a at (5, 5)\n    node names at (1, 2) size (96, 48)\n    wire a -> ? at (4, -10)\n    wire a -> ? via (1, 2) (3, 4) at (4, 9)\n    wire a -> ? at (30, 1) // last\n    wire a -> y\n    wire x -> ? at (0, 0)\n}}\n"
+        ),
+    );
+    assert_stays(&format!("{function}layout {{\n    node names at (1, 2) size (96, 48) view standard\n}}\n"));
+}
+
+#[test]
+fn an_open_wire_of_nothing_and_a_size_of_nothing_are_removed() {
+    let function = "labcraft 1\n\nfn f(x: f64, led: element bool) -> (y: f64) {\n    n = 240\n    y = h(x, n, led)\n}\n\n";
+    for stale in ["wire nowhere -> ? at (1, 2)", "wire led -> ? at (1, 2)"] {
+        let result = formatted(&format!("{function}layout {{\n    {stale}\n}}\n"));
+        assert_eq!(result.text, format!("{}\n", function.trim_end()), "{stale}");
+    }
+    // The place stays: only the size names nothing.
+    assert_eq!(
+        formatted(&format!("{function}layout {{\n    node n at (1, 2) size (96, 48)\n}}\n")).text,
+        format!("{function}layout {{\n    node n at (1, 2)\n}}\n")
+    );
+}

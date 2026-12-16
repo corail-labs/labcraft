@@ -325,13 +325,18 @@ fn the_duration_of_a_timeout_is_wired() {
         "fn f(d: duration) -> (y: f64) {{\n    y = events {{\n        level(l) => yield l\n        timeout d => yield 0.0\n    }}\n}}\n{panel}"
     );
     gives(&open, through("d", "y.timeout", None), &wired);
-    gives(&wired, Op::WireDisconnect { file: FILE.to_owned(), wire: "d -> y.timeout".to_owned(), arm: None }, &open);
+    gives(&wired, Op::WireDisconnect { file: FILE.to_owned(), wire: "d -> y.timeout".to_owned(), arm: None, at: None }, &open);
     // Without a `timeout` arm, and a source, which is no input.
     refused(EVENTS, through("d", "y.timeout", None), "edit.unknown", "to");
     refused(&open, through("d", "y.level", None), "edit.unknown", "to");
     // The notifier of an arm is the source it names: no wire to change.
     refused(&open, through("d", "y.source.level", None), "params.invalid", "to");
-    refused(&open, Op::WireDisconnect { file: FILE.to_owned(), wire: "level -> y.source.level".to_owned(), arm: None }, "params.invalid", "wire");
+    refused(
+        &open,
+        Op::WireDisconnect { file: FILE.to_owned(), wire: "level -> y.source.level".to_owned(), arm: None, at: None },
+        "params.invalid",
+        "wire",
+    );
 }
 
 #[test]

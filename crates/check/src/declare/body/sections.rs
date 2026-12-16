@@ -8,16 +8,17 @@
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-use labcraft_format::coordinate_value;
+use labcraft_format::{coordinate_value, signed_coordinate};
 use labcraft_graph::{
     Arg, Body, CONTAINER_WORDS, Call, Clause, ClauseKind, Function, Id, Layout, LayoutItem, LayoutKind, NodeRef, Numeral, NumeralKind, Operand,
-    OrderRef, Panel, PanelDirection, Pattern, Rhs, Signature, Statement, StatementKind, Target as Line, Terminal as Entry, TerminalRef,
+    OrderRef, Panel, PanelDirection, Pattern, Point, Rhs, Signature, Statement, StatementKind, Target as Line, Terminal as Entry, TerminalRef,
 };
-use labcraft_types::{Code, Diagnostic, Fix, Interner, Name, Related, Report, cut_text, panel};
+use labcraft_types::{Code, Diagnostic, Fix, Interner, Name, Related, Report, Wire as Source, cut_text, panel};
 
 use super::super::{Pass, Scope};
 use super::Context;
 use crate::load::at;
+use crate::passed_in::holds_wire;
 use crate::primitives::PrimitiveLibrary;
 use crate::resolved::{Meaning, Resolved, Terminal};
 
@@ -63,10 +64,13 @@ pub(in crate::declare) fn only_this_pass(code: Code) -> bool {
             // Pass 5 also says it, of a `format:` against the type of its element.
             | Code::Lc5021
             | Code::Lc5022
+            | Code::Lc5025
     )
 }
 
-/// Judges the sections of one function, or of an `extern`, which has no diagram.
+/// Judges the sections of one function, or of an `extern`, which has no diagram. `sources`: where the value of each open
+/// wire starts, as pass 5 knows it.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn judge_sections<'a>(
     pass: &mut Pass<'a>,
     context: &Context<'_, 'a>,
@@ -75,6 +79,7 @@ pub(super) fn judge_sections<'a>(
     name: Name,
     signature: &'a Signature,
     function: Option<&'a Function>,
+    sources: &HashMap<Name, String>,
 ) {
     // Before anything this pass says: its own errors are not the mistakes of the function. Those of its signature were said before
     // its body, so they count apart, as in pass 5.
@@ -87,8 +92,10 @@ pub(super) fn judge_sections<'a>(
     }
     if let Some(layout) = &file.layout {
         sections.coordinates(layout);
+        let bound = function.map_or_else(HashMap::new, |function| bound_by(layout, function));
         if function.is_some() {
             sections.elements(layout, file.panel.as_ref());
+            sections.open_wires(layout, &bound, sources);
         }
         match function {
             None => sections.no_diagram(layout),
@@ -106,7 +113,8 @@ pub(super) fn judge_sections<'a>(
                 let limit = scope.model.source_map.len().saturating_mul(WIRES_PER_PLACE).max(MIN_WIRES);
                 let wires = Wires::of(function, signature, resolved, context, &mentioned, limit);
                 sections.pass.cut_short |= wires.overflow;
-                sections.layout(layout, &wires, signature);
+                let sized = sized_nodes(layout, function, resolved);
+                sections.layout(layout, &wires, signature, (&sized, &bound));
             }
             Some(_) => {}
         }
@@ -253,14 +261,19 @@ impl<'a> Sections<'_, 'a> {
                     continue;
                 }
                 LayoutKind::Frame { size, .. } => std::slice::from_ref(size),
-                LayoutKind::Node { at, .. } => at.as_slice(),
+                LayoutKind::Node { at, size, .. } => {
+                    self.size(size.as_ref(), "a constant", "11");
+                    at.as_slice()
+                }
                 LayoutKind::Wire { via, .. } => via.as_slice(),
-                LayoutKind::Element { at, size, .. } => {
-                    if let Some(size) = size {
-                        for numeral in [size.x, size.y] {
-                            self.size(numeral, size.id);
-                        }
+                LayoutKind::OpenWire { via, at, .. } => {
+                    for numeral in [at.x, at.y] {
+                        self.coordinate(numeral, at.id);
                     }
+                    via.as_slice()
+                }
+                LayoutKind::Element { at, size, .. } => {
+                    self.size(size.as_ref(), "an element", "11.5");
                     std::slice::from_ref(at)
                 }
                 LayoutKind::Container { text } => {
@@ -289,16 +302,34 @@ impl<'a> Sections<'_, 'a> {
         }
     }
 
-    /// The size of an element: a coordinate above zero (11.5).
-    fn size(&mut self, numeral: Numeral, id: Id) {
-        if !self.is_coordinate(numeral) {
-            self.coordinate(numeral, id);
-        } else if let NumeralKind::Int(text) = numeral.kind
-            && (numeral.negative || coordinate_value(self.names().resolve(text)) == Some(0))
-        {
-            let text = numeral_text(numeral, self.names());
-            let message = format!("`{text}` is no size: the width and the height of an element are above zero (11.5)");
-            self.say(Code::Lc5005, message, id, Vec::new());
+    /// The size of an element of the panel (11.5) or of a constant (11): two coordinates above zero.
+    fn size(&mut self, size: Option<&Point>, what: &str, section: &str) {
+        let Some(size) = size else { return };
+        for numeral in [size.x, size.y] {
+            if !self.is_coordinate(numeral) {
+                self.coordinate(numeral, size.id);
+            } else if let NumeralKind::Int(text) = numeral.kind
+                && (numeral.negative || coordinate_value(self.names().resolve(text)) == Some(0))
+            {
+                let text = numeral_text(numeral, self.names());
+                let message = format!("`{text}` is no size: the width and the height of {what} are above zero ({section})");
+                self.say(Code::Lc5005, message, size.id, Vec::new());
+            }
+        }
+    }
+
+    /// `LC5025`: the wires left open from a value of the function (11). It does not wait for the other errors, as a hole does not:
+    /// a name that nothing binds has its `LC5004`, which waits. Its wire has a value and a start, and no end.
+    fn open_wires(&mut self, layout: &'a Layout, bound: &HashMap<Name, BoundBy>, sources: &HashMap<Name, String>) {
+        for item in &layout.items {
+            let LayoutKind::OpenWire { from, .. } = &item.kind else { continue };
+            if bound.contains_key(from) {
+                let shown = self.text(*from);
+                let message = format!("the wire of `{shown}` is left open: it goes nowhere yet, so wire it to an input or remove it (11)");
+                let mut diagnostic = self.diagnostic(Code::Lc5025, message, item.id);
+                diagnostic.wires = vec![Source { value: Some(shown), from: sources.get(from).cloned(), to: None }];
+                self.pass.push(self.scope.library, diagnostic);
+            }
         }
     }
 
@@ -337,7 +368,8 @@ impl<'a> Sections<'_, 'a> {
         }
     }
 
-    fn layout(&mut self, layout: &'a Layout, wires: &Wires, signature: &Signature) {
+    /// `sized`: the nodes that can have a size; `bound`: how many bodies bind the name of each open wire.
+    fn layout(&mut self, layout: &'a Layout, wires: &Wires, signature: &Signature, (sized, bound): (&HashSet<Id>, &HashMap<Name, BoundBy>)) {
         // The inputs and the outputs, once: a file can have an entry for each of a hundred thousand.
         let frame: (HashSet<Name>, HashSet<Name>) =
             (signature.params.iter().map(|param| param.name).collect(), signature.outputs.iter().map(|output| output.name).collect());
@@ -351,7 +383,21 @@ impl<'a> Sections<'_, 'a> {
                 LayoutKind::Frame { node: None, .. } => (Some(Designated::Frame(None)), None),
                 LayoutKind::Frame { node: Some(node), .. } => (self.frame_entry(item, node, wires), None),
                 LayoutKind::Terminal { output, name, .. } => (self.terminal_entry(item, *output, *name, &frame), None),
-                LayoutKind::Node { node, .. } => (self.node_entry(item, node, wires), None),
+                LayoutKind::Node { node, size, .. } => {
+                    let found = self.node_entry(item, node, wires);
+                    if let Some(Designated::Node(statement)) = found
+                        && size.is_some()
+                        && !sized.contains(&statement)
+                    {
+                        let shown = self.reference(*node);
+                        let message = format!(
+                            "the size of `node {shown}` names nothing: `{shown}` is no named constant that is a text or an array, and only those have a size (11)"
+                        );
+                        self.say(Code::Lc5004, message, item.id, Vec::new());
+                    }
+                    (found, None)
+                }
+                LayoutKind::OpenWire { from, at, .. } => (self.open_entry(item, *from, at, bound), None),
                 LayoutKind::Wire { from, to, .. } => match self.wire_entry(item, from, to, wires, &mut work) {
                     Some((found, counted)) => (Some(found), counted),
                     None => (None, None),
@@ -371,10 +417,14 @@ impl<'a> Sections<'_, 'a> {
                     Designated::Frame(_) => "frame",
                     Designated::Terminal(..) => "terminal",
                     Designated::Node(_) => "node",
-                    Designated::Wire(_) | Designated::Places(_) => "wire",
+                    Designated::Wire(_) | Designated::Places(_) | Designated::Open(..) => "wire",
                 };
                 let related = vec![self.here(format!("the first entry for this {what}"), first)];
-                self.say(Code::Lc5007, format!("a second entry for the same {what}: a {what} has at most one entry (11)"), item.id, related);
+                let message = match found {
+                    Designated::Open(..) => "a second open wire of the same value with the same end (11)".to_owned(),
+                    _ => format!("a second entry for the same {what}: a {what} has at most one entry (11)"),
+                };
+                self.say(Code::Lc5007, message, item.id, related);
             } else {
                 designated.insert(found, item.id);
                 if let Some(key) = counted {
@@ -471,6 +521,24 @@ impl<'a> Sections<'_, 'a> {
                 None
             }
         }
+    }
+
+    /// `wire value -> ? … at (x, y)`: the open wire of a value that one body binds, by its end (11).
+    fn open_entry(&mut self, item: &'a LayoutItem, from: Name, at: &Point, bound: &HashMap<Name, BoundBy>) -> Option<Designated> {
+        let shown = self.text(from);
+        match bound.get(&from).map(|bound| bound.bodies) {
+            None => {
+                let message = format!("`wire {shown} -> ?` names no wire: `{shown}` is no value of this function (11)");
+                self.say(Code::Lc5004, message, item.id, Vec::new());
+                return None;
+            }
+            Some(1) => {}
+            Some(_) => {
+                let message = format!("`wire {shown} -> ?` is ambiguous: `{shown}` is bound in several bodies, so the wire has no frame (11)");
+                self.say(Code::Lc5006, message, item.id, Vec::new());
+            }
+        }
+        Some(Designated::Open(from, signed_coordinate(at.x, self.names())?, signed_coordinate(at.y, self.names())?))
     }
 
     /// What a `wire` entry designates, and the wire that a wire at a place counts as for an entry that does not number it.
@@ -669,6 +737,111 @@ enum Designated {
     Wire(usize),
     /// The wires of one value to the places of one node, which an entry that does not number its place counts as one (11).
     Places(Counted),
+    /// An open wire, by its value and its end (11).
+    Open(Name, i64, i64),
+}
+
+/// What binds the name of an open wire.
+#[derive(Clone, Copy)]
+pub(super) struct BoundBy {
+    /// How many bodies bind it.
+    pub bodies: usize,
+    /// The first value of that name, in the order of the bodies.
+    pub value: Id,
+}
+
+/// What binds the name of each open wire of `layout`, for the names that one body binds at least (11): an input, a target of a
+/// line, an `in`, a carry, a name of a pattern. An element parameter is no value (10.1).
+pub(super) fn bound_by(layout: &Layout, function: &Function) -> HashMap<Name, BoundBy> {
+    let wanted: HashSet<Name> = layout
+        .items
+        .iter()
+        .filter_map(|item| match &item.kind {
+            LayoutKind::OpenWire { from, .. } => Some(*from),
+            _ => None,
+        })
+        .collect();
+    let mut bound = HashMap::new();
+    if wanted.is_empty() {
+        return bound;
+    }
+    let inputs = function.signature.params.iter().filter(|param| !param.element).map(|param| (param.name, param.id)).collect();
+    count_body(&function.body, inputs, &wanted, &mut bound);
+    bound
+}
+
+/// `head`: the names that the body binds before its lines.
+fn count_body(body: &Body, head: Vec<(Name, Id)>, wanted: &HashSet<Name>, bound: &mut HashMap<Name, BoundBy>) {
+    let lines = body.statements.iter().flat_map(targets).filter_map(|target| match target {
+        Line::Name(id, name) => Some((*name, *id)),
+        Line::Next(..) | Line::Skip(_) => None,
+    });
+    // Once for each body: an input and an output of one name are both of the body of the function (R-2).
+    let mut here = HashSet::new();
+    for (name, value) in head.into_iter().chain(lines).filter(|(name, _)| wanted.contains(name)) {
+        if here.insert(name) {
+            bound.entry(name).or_insert(BoundBy { bodies: 0, value }).bodies += 1;
+        }
+    }
+    let clauses = |clauses: &[Clause]| {
+        let name = |clause: &Clause| match &clause.kind {
+            ClauseKind::In(clause) => (clause.name, clause.id),
+            ClauseKind::Carry(carry) => (carry.name, carry.id),
+        };
+        clauses.iter().map(name).collect::<Vec<_>>()
+    };
+    for statement in &body.statements {
+        let StatementKind::Binding { value, .. } = &statement.kind else { continue };
+        match value {
+            Rhs::Match(_) | Rhs::Handle(_) | Rhs::Events(_) => {
+                for arm in value.arms() {
+                    let names = arm.patterns().flat_map(|pattern| pattern.bindings().iter().map(|binding| (binding.name, binding.id))).collect();
+                    count_body(&arm.body, names, wanted, bound);
+                }
+            }
+            Rhs::For(structure) => count_body(&structure.body, clauses(&structure.clauses), wanted, bound),
+            Rhs::Loop(structure) => count_body(&structure.body, clauses(&structure.clauses), wanted, bound),
+            Rhs::Call(_) | Rhs::Struct(_) | Rhs::Operand(_) => {}
+        }
+    }
+}
+
+/// The nodes that can have a size, when an entry gives one: the named constants that are a text or an array of constants (11, 5.1), by
+/// the id of their line.
+fn sized_nodes(layout: &Layout, function: &Function, resolved: &Resolved) -> HashSet<Id> {
+    if !layout.items.iter().any(|item| matches!(item.kind, LayoutKind::Node { size: Some(_), .. })) {
+        return HashSet::new();
+    }
+    let mut lines = HashMap::new();
+    let mut statements = Vec::new();
+    let mut pending = vec![&function.body];
+    while let Some(body) = pending.pop() {
+        for statement in &body.statements {
+            let StatementKind::Binding { targets, value } = &statement.kind else { continue };
+            match value {
+                Rhs::Operand(operand) => {
+                    if let [Line::Name(id, _)] = targets.as_ref() {
+                        lines.insert(*id, operand);
+                        statements.push((statement.id, operand));
+                    }
+                }
+                Rhs::Match(_) | Rhs::Handle(_) | Rhs::Events(_) => pending.extend(value.arms().iter().map(|arm| &arm.body)),
+                Rhs::For(structure) => pending.push(&structure.body),
+                Rhs::Loop(structure) => pending.push(&structure.body),
+                Rhs::Call(_) | Rhs::Struct(_) => {}
+            }
+        }
+    }
+    let mut known = HashMap::new();
+    statements
+        .into_iter()
+        .filter(|(_, operand)| match operand {
+            Operand::Text(..) => true,
+            Operand::Array(..) | Operand::Bracket(..) => !holds_wire(std::slice::from_ref(*operand), &lines, resolved, &mut known),
+            _ => false,
+        })
+        .map(|(statement, _)| statement)
+        .collect()
 }
 
 /// Where a wire starts: a value, through the names that a line `x = y` gives it, or the label that an `after:` names.

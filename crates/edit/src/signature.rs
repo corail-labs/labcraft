@@ -158,8 +158,8 @@ fn taken_for(edit: &Edit, terminal: &Terminal, except: Option<Name>, given: bool
     for value in scope::values(function) {
         let gives_it = given && matches!(terminal, Terminal::Output(_)) && value.seen_in.is_empty() && matches!(value.bound, Bound::Line(..));
         // `err = e2` gives the output `err`: an input `err` beside it is read where `err` is read (R-2), so only while
-        // nothing reads the value of that line.
-        let beside = matches!(terminal, Terminal::Input(_)) && gives_unread_output(function, &value);
+        // nothing reads the value of that line, and no open wire starts at it.
+        let beside = matches!(terminal, Terminal::Input(_)) && gives_unread_output(function, &value) && !crate::open::leaves(edit, value.name);
         if !matches!(value.bound, Bound::Input) && Some(value.name) != except && !gives_it && !beside {
             taken.insert(edit.text(value.name).to_owned());
         }
@@ -423,7 +423,11 @@ pub(crate) fn remove(edit: &mut Edit, judge: &dyn Judge, terminal: &Terminal, ed
             let left = edit.body_function()?.clone();
             let other_value = scope::values(&left).iter().any(|other| other.name == name && !gives_unread_output(&left, other));
             if !other_value && let Some(layout) = &mut edit.file.layout {
-                layout.items.retain(|item| !matches!(&item.kind, LayoutKind::Wire { from, .. } if !from.node.is_label && from.node.name == name));
+                layout.items.retain(|item| match &item.kind {
+                    LayoutKind::Wire { from, .. } => from.node.is_label || from.node.name != name,
+                    LayoutKind::OpenWire { from, .. } => *from != name,
+                    _ => true,
+                });
             }
         }
         Terminal::Output(_) => {
@@ -480,7 +484,7 @@ fn rename_input(edit: &mut Edit, from: Name, to: Name) -> Result<(), EditError> 
     Ok(())
 }
 
-/// The `wire` entries of `layout` that start at the value `from` start at `to` (spec 11).
+/// The `wire` entries of `layout` that start at the value `from` start at `to` (spec 11), the open wires included.
 fn wires_from(edit: &mut Edit, from: Name, to: Name) {
     if let Some(layout) = &mut edit.file.layout {
         for item in &mut layout.items {
@@ -489,6 +493,11 @@ fn wires_from(edit: &mut Edit, from: Name, to: Name) {
                 && start.node.name == from
             {
                 start.node.name = to;
+            }
+            if let LayoutKind::OpenWire { from: start, .. } = &mut item.kind
+                && *start == from
+            {
+                *start = to;
             }
         }
     }
@@ -577,7 +586,8 @@ fn rename_terminal(edit: &mut Edit, terminal: &Terminal, new: &str, edited: &mut
                 } else {
                     // Onto the name of an input, the value of the output would be read in place of the input: only while
                     // nothing reads it (notation 2.4).
-                    if function.signature.params.iter().any(|param| param.name == to) && !readers(&function, value, &[]).is_empty() {
+                    let read = !readers(&function, value, &[]).is_empty() || crate::open::leaves(edit, from);
+                    if function.signature.params.iter().any(|param| param.name == to) && read {
                         return Err(EditError::new(
                             "name.taken",
                             format!("`{}` is an input, and the value of the output has readers that would read it", cut(new)),

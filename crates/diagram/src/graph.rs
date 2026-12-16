@@ -8,10 +8,11 @@ use std::rc::Rc;
 
 use labcraft_check::primitives::{ParamKind, PrimitiveTy, primitive};
 use labcraft_check::{Checked, CheckedFile, DeclaredLibrary, Meaning, PrimitiveLibrary, Resolved, Terminal as Wiring, read_escapes};
+pub(crate) use labcraft_format::signed_coordinate as coordinate;
 use labcraft_format::{BodyOrders, canonical_orders, write_operand};
 use labcraft_graph::{
-    Arg, Body, Call, Decl, File, Function, Icon, Id, LayoutKind, Numeral, NumeralKind, Operand, Rhs, Signature, Statement, StatementKind, StructLit,
-    Target, Terminal as Reference, View,
+    Arg, Body, Call, Decl, File, Function, Icon, Id, LayoutKind, Numeral, Operand, Rhs, Signature, Statement, StatementKind, StructLit, Target,
+    Terminal as Reference, View,
 };
 use labcraft_types::{Interner, LibraryId, Name, Ty, TyId, TypeTable, cut_text};
 
@@ -447,6 +448,8 @@ pub struct Graph<'a> {
     /// The waypoints that a `wire` entry of the `layout` section gives (spec 11), by body and wire, in hundredths, from the
     /// top-left corner of the frame of the body.
     pub vias: HashMap<(usize, usize), Vec<(i64, i64)>>,
+    /// The open wires of the `layout` section (spec 11), by the body that holds them.
+    pub opens: HashMap<usize, Vec<OpenWire>>,
     /// The size of the frame of the function that `frame size` sets (spec 11), in hundredths, from its origin.
     pub frame_size: Option<(i64, i64)>,
     /// The heights of the terminals of the frame of the function that `input x at y` and `output x at y` set (spec 11).
@@ -471,6 +474,20 @@ type WiresByReader = HashMap<(String, Reader), Vec<(usize, usize)>>;
 enum Reader {
     Node(usize),
     Output(String),
+}
+
+/// An open wire of the `layout` section (spec 11): its points in hundredths, from the top-left corner of the frame of its
+/// body, as the waypoints of the others.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OpenWire {
+    pub from: End,
+    /// The value it carries.
+    pub name: String,
+    pub via: Vec<(i64, i64)>,
+    /// Its free end.
+    pub at: (i64, i64),
+    /// The line of its entry.
+    pub line: u32,
 }
 
 /// A pill on a wire: its text, and the conversion it shows, whole, for the tooltip of its reader (`mV→V`).
@@ -672,6 +689,7 @@ impl<'a> Builder<'a> {
             nodes: Vec::new(),
             pills: HashMap::new(),
             vias: HashMap::new(),
+            opens: HashMap::new(),
             frame_size,
             terminals_at,
             band_texts: HashMap::new(),
@@ -820,6 +838,7 @@ impl<'a> Builder<'a> {
             nodes: vec![node],
             pills: HashMap::new(),
             vias: HashMap::new(),
+            opens: HashMap::new(),
             frame_size: None,
             terminals_at: TerminalsAt::default(),
             band_texts: self
@@ -848,6 +867,7 @@ impl<'a> Builder<'a> {
             nodes: Vec::new(),
             pills: HashMap::new(),
             vias: HashMap::new(),
+            opens: HashMap::new(),
             frame_size: None,
             terminals_at: self.terminal_entries(&self.file.file, &function.signature),
             band_texts: self
@@ -946,6 +966,7 @@ impl<'a> Builder<'a> {
         flow::structure_pairs(&mut graph, &flow);
         graph.pills = self.pills(&graph);
         graph.vias = self.vias(&graph, &flow);
+        graph.opens = self.opens(&flow);
         for (&(body, wire), pill) in &graph.pills {
             if let Some(End::Node { node, terminal }) = graph.bodies.get(body).and_then(|of| of.wires.get(wire)).map(|wire| wire.to)
                 && let Some(input) = graph.nodes.get_mut(node).and_then(|node| node.inputs.get_mut(terminal))
@@ -954,6 +975,26 @@ impl<'a> Builder<'a> {
             }
         }
         Ok(graph)
+    }
+
+    /// The open wires, `wire value -> ? via … at (x, y)` (spec 11). One of a name that no body binds or that several do is an
+    /// error or a warning of `check` (`LC5004`, `LC5006`) and nothing here; of two with one end (`LC5007`), the first counts.
+    fn opens(&self, flow: &flow::Flow) -> HashMap<usize, Vec<OpenWire>> {
+        let mut opens: HashMap<usize, Vec<OpenWire>> = HashMap::new();
+        let mut seen = HashSet::new();
+        let point = |point: &labcraft_graph::Point| {
+            let coordinate = |numeral: Numeral| coordinate(numeral, self.names).map(|value| value * 100);
+            Some((coordinate(point.x)?, coordinate(point.y)?))
+        };
+        for item in self.file.file.layout.iter().flat_map(|layout| &layout.items) {
+            let LayoutKind::OpenWire { from: name, via, at, .. } = &item.kind else { continue };
+            let (Some((body, from)), Some(at), Some(via)) = (flow.open_start(*name), point(at), via.iter().map(point).collect()) else { continue };
+            if seen.insert((*name, at)) {
+                let line = self.file.source_map.span(item.id).map_or(0, |span| span.start.line);
+                opens.entry(body).or_default().push(OpenWire { from, name: self.text(*name), via, at, line });
+            }
+        }
+        opens
     }
 
     /// The waypoints of the `wire` entries that name one wire (spec 11): by the value it carries and the node it goes to,
@@ -1142,7 +1183,7 @@ impl<'a> Builder<'a> {
             .iter()
             .filter_map(|item| match &item.kind {
                 // A second entry for one node is `LC5007`: the first one counts.
-                LayoutKind::Node { node, at, view } if seen.insert((node.is_label, node.name)) => {
+                LayoutKind::Node { node, at, view, .. } if seen.insert((node.is_label, node.name)) => {
                     let at = at.as_ref().and_then(|point| Some((coordinate(&point.x)?, coordinate(&point.y)?)));
                     Some(((node.is_label, node.name), (at, *view, self.file.source_map.span(item.id))))
                 }
@@ -2192,12 +2233,4 @@ fn input_fits(node: &Node<'_>, terminal: usize, entry: Reference, names: &Intern
                 }
         }
     }
-}
-
-/// A coordinate of `layout` (spec 11): an integer within the range that `check` takes (`LC5005`), with its sign; none
-/// otherwise.
-pub(crate) fn coordinate(numeral: Numeral, names: &Interner) -> Option<i64> {
-    let NumeralKind::Int(digits) = numeral.kind else { return None };
-    let value = i64::from(labcraft_format::coordinate_value(names.resolve(digits))?);
-    Some(if numeral.negative { -value } else { value })
 }

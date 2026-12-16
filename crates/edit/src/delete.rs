@@ -108,7 +108,7 @@ pub(crate) fn label_readers(function: &Function, label: Name) -> Vec<Reader> {
         .collect()
 }
 
-fn after_reads(statement: &Statement, name: Name, label: bool) -> bool {
+pub(crate) fn after_reads(statement: &Statement, name: Name, label: bool) -> bool {
     args(statement).is_some_and(|args| {
         args.iter().any(|arg| match arg {
             Arg::After { refs, .. } => refs.iter().any(|reference| match reference {
@@ -253,16 +253,18 @@ pub(crate) fn nodes(edit: &mut Edit, judge: &dyn Judge, nodes: &[String]) -> Res
 /// Removes the entries of `layout` that name what is gone, when nothing of the function bears the name any more.
 pub(crate) fn forget_in_layout(edit: &mut Edit, gone: &HashSet<Name>) -> Result<(), EditError> {
     let function = edit.body_function()?;
-    let mut still: HashSet<Name> = scope::values(function).iter().map(|value| value.name).collect();
-    still.extend(scope::labels(function).into_iter().map(|(label, _)| label));
+    let values: HashSet<Name> = scope::values(function).iter().map(|value| value.name).collect();
+    let labels: HashSet<Name> = scope::labels(function).into_iter().map(|(label, _)| label).collect();
     // A wire can end at an output of the function (`wire e3 -> err`); a `node` entry cannot name one (spec 11).
     let outputs: HashSet<Name> = function.signature.outputs.iter().map(|output| output.name).collect();
-    let missing = |name: &Name| gone.contains(name) && !still.contains(name);
+    let missing = |name: &Name| gone.contains(name) && !values.contains(name) && !labels.contains(name);
     if let Some(layout) = &mut edit.file.layout {
         layout.items.retain(|item| match &item.kind {
             LayoutKind::Frame { node: None, .. } | LayoutKind::Terminal { .. } | LayoutKind::Element { .. } | LayoutKind::Container { .. } => true,
             LayoutKind::Frame { node: Some(node), .. } | LayoutKind::Node { node, .. } => !missing(&node.name),
             LayoutKind::Wire { from, to, .. } => !missing(&from.node.name) && !(missing(&to.node.name) && !outputs.contains(&to.node.name)),
+            // It starts at a value, never at a label of its name.
+            LayoutKind::OpenWire { from, .. } => !gone.contains(from) || values.contains(from),
         });
     }
     Ok(())

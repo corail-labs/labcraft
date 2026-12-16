@@ -162,7 +162,7 @@ pub(super) fn connect(from: &str, to: &str) -> Op {
 }
 
 fn disconnect(wire: &str) -> Op {
-    Op::WireDisconnect { file: FILE.to_owned(), wire: wire.to_owned(), arm: None }
+    Op::WireDisconnect { file: FILE.to_owned(), wire: wire.to_owned(), arm: None, at: None }
 }
 
 fn delete(nodes: &[&str]) -> Op {
@@ -1325,12 +1325,12 @@ fn drawn(name: &str, path: &[(i64, i64)]) -> crate::WireDrawn {
 }
 
 fn route(wire: &str, via: &[(i64, i64)]) -> Op {
-    Op::WireRoute { file: FILE.to_owned(), wire: wire.to_owned(), arm: None, via: via.iter().map(|&(x, y)| Point { x, y }).collect() }
+    Op::WireRoute { file: FILE.to_owned(), wire: wire.to_owned(), arm: None, at: None, via: via.iter().map(|&(x, y)| Point { x, y }).collect() }
 }
 
 fn with_arm(op: Op, given: &str) -> Op {
     match op {
-        Op::WireRoute { file, wire, via, .. } => Op::WireRoute { file, wire, arm: Some(given.to_owned()), via },
+        Op::WireRoute { file, wire, via, .. } => Op::WireRoute { file, wire, arm: Some(given.to_owned()), at: None, via },
         other => other,
     }
 }
@@ -1744,6 +1744,7 @@ mod fields;
 mod fragment;
 mod frames;
 mod imports;
+mod open;
 mod panel;
 mod parts;
 mod reframe;

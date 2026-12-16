@@ -144,12 +144,37 @@ fn designates(edit: &Edit, function: &Function, node: &NodeRef, loc: &Loc) -> bo
     }
 }
 
+/// What a `node` entry says beside the place of the node: its size, of a constant enlarged by hand, and its view (spec 11).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Look {
+    pub size: Option<Point>,
+    pub view: Option<View>,
+}
+
+/// A point of `layout` in integers; none when a coordinate is not one (`LC5005`).
+pub(crate) fn point_of(edit: &Edit, point: &labcraft_graph::Point) -> Option<Point> {
+    Some(Point { x: value_of(edit, &point.x)?, y: value_of(edit, &point.y)? })
+}
+
+/// A point as `layout` writes it.
+pub(crate) fn written(edit: &mut Edit, point: Point) -> labcraft_graph::Point {
+    labcraft_graph::Point { id: edit.id(), x: coordinate(edit, point.x), y: coordinate(edit, point.y) }
+}
+
+/// A `node … at` entry, with its size and its view when it has them.
+pub(crate) fn node_item(edit: &mut Edit, named: Designation, at: Point, look: Look) -> LayoutItem {
+    let node = NodeRef { id: edit.id(), is_label: named.is_label, name: named.name };
+    let at = Some(written(edit, at));
+    let size = look.size.map(|size| written(edit, size));
+    LayoutItem { id: edit.id(), comments: Attached::default(), kind: LayoutKind::Node { node, at, size, view: look.view } }
+}
+
 /// Where the `node` entry of the node at `loc` fixes it, in its frame; none for a free node.
 pub(crate) fn fixed_at(edit: &Edit, function: &Function, loc: &Loc) -> Option<Point> {
     let index = entry_of(edit, function, loc)?;
     let item = edit.file.layout.as_ref()?.items.get(index)?;
     let LayoutKind::Node { at: Some(at), .. } = &item.kind else { return None };
-    Some(Point { x: value_of(edit, &at.x)?, y: value_of(edit, &at.y)? })
+    point_of(edit, at)
 }
 
 /// Where a free node is, in its frame, as the drawing of the text before the operation places it (architecture 12.3).
@@ -193,7 +218,7 @@ pub(crate) fn pick_place<'p>(
     here.iter().find(named).copied().or(alone).or_else(|| elsewhere(name?))
 }
 
-/// Fixes the node of this designation at `at`: its `node … at` entry, made or changed, its view kept (spec 11).
+/// Fixes the node of this designation at `at`: its `node … at` entry, made or changed, its size and its view kept (spec 11).
 pub(crate) fn fix(edit: &mut Edit, loc: &Loc, designation: Designation, at: Point, parameter: &'static str) -> Result<(), EditError> {
     crate::add::in_range(at, parameter)?;
     let point = labcraft_graph::Point { id: edit.id(), x: coordinate(edit, at.x), y: coordinate(edit, at.y) };
@@ -212,7 +237,7 @@ pub(crate) fn fix(edit: &mut Edit, loc: &Loc, designation: Designation, at: Poin
             layout.items.push(LayoutItem {
                 id: item_id,
                 comments: Attached::default(),
-                kind: LayoutKind::Node { node, at: Some(point), view: None },
+                kind: LayoutKind::Node { node, at: Some(point), size: None, view: None },
             });
         }
     }
@@ -486,7 +511,11 @@ pub(crate) fn set_view(edit: &mut Edit, nodes: &[String], view: Option<View>, ed
                 let designation = designate(edit, loc, &mut labelled)?;
                 let node = NodeRef { id: edit.id(), is_label: designation.is_label, name: designation.name };
                 let (item_id, layout_id) = (edit.id(), edit.id());
-                let item = LayoutItem { id: item_id, comments: Attached::default(), kind: LayoutKind::Node { node, at: None, view: Some(view) } };
+                let item = LayoutItem {
+                    id: item_id,
+                    comments: Attached::default(),
+                    kind: LayoutKind::Node { node, at: None, size: None, view: Some(view) },
+                };
                 let layout = edit.file.layout.get_or_insert_with(|| Layout {
                     id: layout_id,
                     comments: Attached::default(),
@@ -503,6 +532,77 @@ pub(crate) fn set_view(edit: &mut Edit, nodes: &[String], view: Option<View>, ed
     Ok(())
 }
 
+/// The smallest size of a constant enlarged by hand, in units (decision of the owner, 2026-12-16): its box, 12 high for one line (notation 2.7),
+/// on the grid by which its corner moves.
+const LEAST_SIZE: Point = Point { x: 2 * GRID, y: 2 * GRID };
+
+/// `node.resize`: the size of a named constant that is a text or an array (spec 11), on its `node … at` entry, the constant
+/// placed where it stands when it has none. No size removes it, and the place stays.
+pub(crate) fn resize_node(edit: &mut Edit, judge: &dyn Judge, node: &str, size: Option<Point>, edited: &mut Edited) -> Result<(), EditError> {
+    let locs = locs(edit, &[node.to_owned()], "node")?;
+    let Some(loc) = locs.first() else { return Err(EditError::invalid("node", "`node` names a node")) };
+    let function = edit.body_function()?;
+    if !crate::add::Sizes::of(function).has(loc) {
+        return Err(EditError::invalid(
+            "node",
+            format!("`{}` is no named constant that is a text or an array: only those have a size (spec 11)", crate::cut(node.trim())),
+        ));
+    }
+    let mut labelled = Vec::new();
+    if let Some(size) = size {
+        crate::add::in_range(size, "size")?;
+        if size.x < LEAST_SIZE.x || size.y < LEAST_SIZE.y {
+            return Err(EditError::invalid(
+                "size",
+                format!("[{}, {}] does not hold one line: the smallest size is [{}, {}]", size.x, size.y, LEAST_SIZE.x, LEAST_SIZE.y),
+            ));
+        }
+        if fixed_at(edit, function, loc).is_none() {
+            let at = drawn_at(edit, judge, &mut None, loc, "node")?;
+            let designation = designate(edit, loc, &mut labelled)?;
+            fix(edit, loc, designation, at, "node")?;
+        }
+    }
+    let wanted = size.map(|size| written(edit, size));
+    let index = entry_of(edit, edit.body_function()?, loc);
+    if let Some(item) = index.and_then(|index| edit.file.layout.as_mut()?.items.get_mut(index))
+        && let LayoutKind::Node { size, .. } = &mut item.kind
+    {
+        *size = wanted;
+    }
+    let names = report(edit, &locs, &labelled, edited)?;
+    edited.names.insert("node", names.into_iter().next().unwrap_or_default());
+    Ok(())
+}
+
+/// After a command, a size goes from a node that can have none now: a constant of another type, an array that a wire
+/// reaches (commands.md 9.11). Its place stays.
+pub(crate) fn drop_sizes(edit: &mut Edit) -> Result<(), EditError> {
+    let function = edit.body_function()?;
+    let sized = |item: &LayoutItem| matches!(item.kind, LayoutKind::Node { size: Some(_), .. });
+    let Some(layout) = edit.file.layout.as_ref().filter(|layout| layout.items.iter().any(sized)) else { return Ok(()) };
+    let nodes_of = crate::fragment::index(function);
+    let mut sizes = crate::add::Sizes::of(function);
+    let gone: HashSet<usize> = layout
+        .items
+        .iter()
+        .enumerate()
+        .filter(|(_, item)| match &item.kind {
+            LayoutKind::Node { node, size: Some(_), .. } => crate::fragment::named_by(&nodes_of, node).is_some_and(|loc| !sizes.has(loc)),
+            _ => false,
+        })
+        .map(|(index, _)| index)
+        .collect();
+    for (index, item) in edit.file.layout.iter_mut().flat_map(|layout| layout.items.iter_mut().enumerate()) {
+        if gone.contains(&index)
+            && let LayoutKind::Node { size, .. } = &mut item.kind
+        {
+            *size = None;
+        }
+    }
+    Ok(())
+}
+
 /// Removes the `node` entries with neither a place nor a view, and the section when nothing is left in it.
 pub(crate) fn drop_empty(edit: &mut Edit) {
     if let Some(layout) = &mut edit.file.layout {
@@ -516,7 +616,8 @@ pub(crate) fn drop_empty(edit: &mut Edit) {
 /// `layout.arrange` (commands.md 9.1): removes the entries of what it arranges, and the automatic placement places it
 /// again around the rest. The nodes and the routes of the wires between them, the routes of `wires`, the terminals; with
 /// none of these, the whole function. A `node` entry keeps its view (spec 11): arranging places, it does not change a
-/// view.
+/// view. The size of a constant goes with its place. An open wire keeps its end and loses its points: those of the nodes
+/// arranged, those of `wires` (`value -> ?`), or all with the whole function (9.11).
 pub(crate) fn arrange(
     edit: &mut Edit,
     judge: &dyn Judge,
@@ -530,6 +631,12 @@ pub(crate) fn arrange(
     for name in terminals {
         crate::select::terminal(edit, function, name)?;
     }
+    let (open, wires): (Vec<&labcraft_types::WireName>, Vec<&labcraft_types::WireName>) =
+        wires.iter().partition(|wire| crate::open::is_open(&wire.wire));
+    let mut straight: HashSet<Name> = HashSet::new();
+    for wire in open {
+        straight.insert(crate::open::named(edit, &wire.wire).map_err(|error| error.of("wires"))?);
+    }
     // The routes of the wires named, as `wire.disconnect` names them, or as `wire.route` does: a wire that an entry
     // routes, into a structure or to its `until` too. Each name stands for the wire drawn that it designates (spec 11).
     let drawn = if wires.is_empty() { Vec::new() } else { judge.wires(&edit.path, &edit.original) };
@@ -542,6 +649,7 @@ pub(crate) fn arrange(
         let names = |item: &LayoutItem| match &item.kind {
             LayoutKind::Wire { from, to, .. } => crate::route::entry_names(edit, &of_value, from, to, name, None),
             LayoutKind::Node { .. }
+            | LayoutKind::OpenWire { .. }
             | LayoutKind::Frame { .. }
             | LayoutKind::Terminal { .. }
             | LayoutKind::Element { .. }
@@ -578,13 +686,24 @@ pub(crate) fn arrange(
         entries.extend(entry_of(edit, function, loc));
         entries.extend(frame_entry_of(edit, function, loc));
     }
+    straight.extend(crate::open::owners(edit, function).into_iter().filter_map(|(name, value)| match &value.bound {
+        scope::Bound::Line(loc, _) if locs.contains(loc) => Some(name),
+        scope::Bound::Head(..) if branch.is_some_and(|branch| value.seen_in.starts_with(branch)) => Some(name),
+        _ => None,
+    }));
     let Some(mut layout) = edit.file.layout.take() else { return Ok(()) };
     let mut items = std::mem::take(&mut layout.items);
     for (index, item) in items.iter_mut().enumerate() {
         match &mut item.kind {
-            LayoutKind::Node { at, .. } => {
+            LayoutKind::Node { at, size, .. } => {
                 if whole || entries.contains(&index) {
                     *at = None;
+                    *size = None;
+                }
+            }
+            LayoutKind::OpenWire { from, via, .. } => {
+                if whole || straight.contains(from) {
+                    via.clear();
                 }
             }
             LayoutKind::Wire { .. }
@@ -611,7 +730,11 @@ pub(crate) fn arrange(
             };
             !(whole || terminals.iter().any(named))
         }
-        LayoutKind::Node { .. } | LayoutKind::Frame { .. } | LayoutKind::Element { .. } | LayoutKind::Container { .. } => true,
+        LayoutKind::Node { .. }
+        | LayoutKind::OpenWire { .. }
+        | LayoutKind::Frame { .. }
+        | LayoutKind::Element { .. }
+        | LayoutKind::Container { .. } => true,
         LayoutKind::Wire { from, to, .. } => {
             let between = named.contains(&from.node.name) && named.contains(&to.node.name);
             let routed = resolved.iter().any(|(wire, drawn)| crate::route::entry_names(edit, &of_value, from, to, wire, drawn.as_deref()));

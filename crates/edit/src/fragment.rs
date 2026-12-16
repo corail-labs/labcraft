@@ -11,13 +11,12 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use labcraft_format::{Lexer, TokenKind, canonicalize, read};
 use labcraft_graph::{
     Arg, Attached, Body, Decl, File, Function, Layout, LayoutItem, LayoutKind, NodeRef, Operand, OrderRef, Signature, StatementKind, Target, Use,
-    View,
 };
 use labcraft_types::{Name, Report};
 
 use crate::add::{coordinate, in_range};
 use crate::delete::{label_readers, readers, take_out};
-use crate::layout::{Designation, shown, value_of};
+use crate::layout::{Designation, Look, node_item, point_of, shown, value_of};
 use crate::model::Edit;
 use crate::names::{fresh, taken};
 use crate::places::{args, args_mut, bracket_name, operand, operand_mut, slots};
@@ -73,13 +72,6 @@ pub(crate) fn designated(index: &Index, function: &Function, loc: &Loc) -> Optio
     matches!(index.get(&(false, name)).map(Vec::as_slice), Some([one]) if one == loc).then_some(Designation { is_label: false, name })
 }
 
-/// The `node` entry of a node of the fragment.
-fn node_item(edit: &mut Edit, named: Designation, at: Point, view: Option<View>) -> LayoutItem {
-    let node = NodeRef { id: edit.id(), is_label: named.is_label, name: named.name };
-    let point = labcraft_graph::Point { id: edit.id(), x: coordinate(edit, at.x), y: coordinate(edit, at.y) };
-    LayoutItem { id: edit.id(), comments: Attached::default(), kind: LayoutKind::Node { node, at: Some(point), view } }
-}
-
 /// The `frame … size` entry of a structure of the fragment.
 fn frame_item(edit: &mut Edit, named: Designation, size: Point) -> LayoutItem {
     let node = NodeRef { id: edit.id(), is_label: named.is_label, name: named.name };
@@ -95,6 +87,19 @@ fn shifted(edit: &mut Edit, point: &mut labcraft_graph::Point, by: Point, parame
     in_range(Point { x, y }, parameter)?;
     point.x = coordinate(edit, x);
     point.y = coordinate(edit, y);
+    Ok(())
+}
+
+/// The points of a wire of `layout`, with the end of an open one, moved by `by`; nothing of another entry.
+pub(crate) fn shift_wire(edit: &mut Edit, kind: &mut LayoutKind, by: Point, parameter: &'static str) -> Result<(), EditError> {
+    let (via, end) = match kind {
+        LayoutKind::Wire { via, .. } => (via, None),
+        LayoutKind::OpenWire { via, at, .. } => (via, Some(at)),
+        _ => return Ok(()),
+    };
+    for point in via.iter_mut().chain(end) {
+        shifted(edit, point, by, parameter)?;
+    }
     Ok(())
 }
 
@@ -292,7 +297,8 @@ pub(crate) fn clip(edit: &Edit, judge: &dyn Judge, nodes: &[String], verb: &str)
     // The entries of `layout` of what is copied, each read once: the place and the view of a node, the route of a wire
     // between the nodes selected or inside what they hold (an order wire from a label too), with whether it is in the
     // frame of the selection.
-    let mut entries: HashMap<Loc, (Option<Point>, Option<View>)> = HashMap::new();
+    let mut entries: HashMap<Loc, (Option<Point>, Look)> = HashMap::new();
+    let owned = crate::open::owners(edit, function);
     let mut sizes: HashMap<Loc, Point> = HashMap::new();
     let mut wires: Vec<(LayoutItem, bool)> = Vec::new();
     for item in edit.file.layout.iter().flat_map(|layout| &layout.items) {
@@ -304,10 +310,22 @@ pub(crate) fn clip(edit: &Edit, judge: &dyn Judge, nodes: &[String], verb: &str)
                     sizes.insert(loc.clone(), Point { x, y });
                 }
             }
-            LayoutKind::Node { node, at, view } => {
+            LayoutKind::Node { node, at, size, view } => {
                 let Some(loc) = named_by(&nodes_of, node).filter(|loc| held.contains(*loc)) else { continue };
-                let at = at.as_ref().and_then(|point| Some(Point { x: value_of(edit, &point.x)?, y: value_of(edit, &point.y)? }));
-                entries.insert(loc.clone(), (at, *view));
+                let at = at.as_ref().and_then(|point| point_of(edit, point));
+                let size = size.as_ref().and_then(|size| point_of(edit, size));
+                entries.insert(loc.clone(), (at, Look { size, view: *view }));
+            }
+            // An open wire goes with the node that gives its value, or that binds it for one of its bodies.
+            LayoutKind::OpenWire { from, .. } => {
+                let (loc, in_frame) = match owned.get(from).map(|value| &value.bound) {
+                    Some(Bound::Line(loc, _)) => (loc, loc.body.len() == frame),
+                    Some(Bound::Head(loc, _)) => (loc, false),
+                    Some(Bound::Input) | None => continue,
+                };
+                if held.contains(loc) {
+                    wires.push((item.clone(), in_frame));
+                }
             }
             LayoutKind::Wire { from, to, .. } => {
                 let Some(loc) = named_by(&nodes_of, &to.node).filter(|loc| held.contains(*loc)) else { continue };
@@ -328,11 +346,11 @@ pub(crate) fn clip(edit: &Edit, judge: &dyn Judge, nodes: &[String], verb: &str)
         on_line.entry(place.line).or_default().push(place);
         by_name.entry(place.name.as_str()).or_insert(place);
     }
-    let mut at: Vec<(Loc, Point, Option<View>)> = Vec::new();
+    let mut at: Vec<(Loc, Point, Look)> = Vec::new();
     let mut order: Vec<&Loc> = held.iter().collect();
     order.sort();
     for loc in order {
-        let (fixed, view) = entries.get(loc).copied().unwrap_or_default();
+        let (fixed, look) = entries.get(loc).copied().unwrap_or_default();
         let point = fixed.or_else(|| {
             // As `layout::drawn_at` finds it.
             let name = designated(&nodes_of, function, loc).map(|named| shown(edit, named));
@@ -340,7 +358,7 @@ pub(crate) fn clip(edit: &Edit, judge: &dyn Judge, nodes: &[String], verb: &str)
             crate::layout::pick_place(here, name.as_deref(), |name| by_name.get(name).copied()).map(|place| place.at)
         });
         let Some(point) = point else { continue };
-        at.push((loc.clone(), point, view));
+        at.push((loc.clone(), point, look));
     }
     // The selected ones are counted from the top-left corner of the selection.
     let corner =
@@ -396,7 +414,7 @@ pub(crate) fn clip(edit: &Edit, judge: &dyn Judge, nodes: &[String], verb: &str)
     let clip_nodes = index(&clip_function);
     let mut items = Vec::new();
     let drawn = at.iter().any(|(loc, _, _)| loc.body.len() == frame);
-    for (loc, point, view) in at {
+    for (loc, point, look) in at {
         let Some(selected) = selected_of(&loc) else { continue };
         let Some(&place_index) = position.get(&selected) else { continue };
         // In the function `clipboard`, the body path of `loc` starts at the selected statement, now at `place_index`.
@@ -417,16 +435,14 @@ pub(crate) fn clip(edit: &Edit, judge: &dyn Judge, nodes: &[String], verb: &str)
             ));
         }
         let in_frame = loc.body.len() == frame;
-        items.push((node_item(&mut clip, named, point, view), in_frame));
+        items.push((node_item(&mut clip, named, point, look), in_frame));
         if let Some(size) = sizes.get(&loc).copied() {
             items.push((frame_item(&mut clip, named, size), false));
         }
     }
     for (mut item, of_selection) in wires {
-        if of_selection && let LayoutKind::Wire { via, .. } = &mut item.kind {
-            for point in via.iter_mut() {
-                shifted(&mut clip, point, Point { x: -origin.x, y: -origin.y }, "nodes")?;
-            }
+        if of_selection {
+            shift_wire(&mut clip, &mut item.kind, Point { x: -origin.x, y: -origin.y }, "nodes")?;
         }
         items.push((item, of_selection));
     }
@@ -447,12 +463,11 @@ pub(crate) fn shift_items(edit: &mut Edit, items: &mut [(LayoutItem, bool)], by:
     items.iter_mut().filter(|(_, in_frame)| *in_frame).try_for_each(|(item, _)| shift_entry(edit, item, by, "nodes"))
 }
 
-/// An entry moved by `by`: the place of a node, the waypoints of a wire.
+/// An entry moved by `by`: the place of a node, the points of a wire, with the end of an open one.
 pub(crate) fn shift_entry(edit: &mut Edit, item: &mut LayoutItem, by: Point, parameter: &'static str) -> Result<(), EditError> {
     match &mut item.kind {
         LayoutKind::Node { at: Some(point), .. } => shifted(edit, point, by, parameter),
-        LayoutKind::Wire { via, .. } => via.iter_mut().try_for_each(|point| shifted(edit, point, by, parameter)),
-        _ => Ok(()),
+        other => shift_wire(edit, other, by, parameter),
     }
 }
 
@@ -580,24 +595,26 @@ fn rename_all(edit: &mut Edit, values: &HashMap<Name, Name>, labels: &HashMap<Na
                 of(&mut from.node);
                 of(&mut to.node);
             }
+            LayoutKind::OpenWire { from, .. } => *from = values.get(from).copied().unwrap_or(*from),
         }
     }
     Ok(())
 }
 
 /// The fragment, in `edit` in place of the file: what it reads from outside taken out, its names free in the function
-/// (`taken`), and the entries of its `layout` that come, moved so that its top-left corner is at `at`; with the `use`
+/// (`taken`, with those of its open wires, `left_open`), and the entries of its `layout` that come, moved so that its top-left corner is at `at`; with the `use`
 /// lines it needs.
 fn prepare(
     edit: &mut Edit,
     judge: &dyn Judge,
-    taken: &BTreeSet<String>,
+    (taken, left_open): (&BTreeSet<String>, &HashSet<Name>),
     at: Point,
     edited: &mut Edited,
     file: &str,
 ) -> Result<(Vec<LayoutItem>, Vec<Use>), EditError> {
     let (values, waited) = unbound(edit.body_function()?);
     take_out_all(edit, judge, values, waited)?;
+    crate::open::heads_alone(edit, taken, left_open, edited, file)?;
 
     // A name of a line or a label already taken in the function gets a suffix, and its readers in the fragment follow
     // (N-14); a suffix is free in the function and in the fragment, the names its structures bind included.
@@ -636,6 +653,7 @@ fn prepare(
     let bound: HashSet<Name> = scope::values(&function).into_iter().filter(|value| value.bound != Bound::Input).map(|value| value.name).collect();
     let labels: HashSet<Name> = scope::labels(&function).into_iter().map(|(label, _)| label).collect();
     let mut kept: Vec<(LayoutItem, bool)> = Vec::new();
+    let owned = crate::open::owners(edit, &function);
     for item in edit.file.layout.take().map(|layout| layout.items).unwrap_or_default() {
         let (node, from) = match &item.kind {
             // The terminals of the frame of the clipboard are not those of this one.
@@ -644,6 +662,14 @@ fn prepare(
             }
             LayoutKind::Frame { node: Some(node), .. } | LayoutKind::Node { node, .. } => (*node, None),
             LayoutKind::Wire { from, to, .. } => (to.node, Some(from.node)),
+            LayoutKind::OpenWire { from, .. } => {
+                match owned.get(from).map(|value| &value.bound) {
+                    Some(Bound::Line(loc, _)) => kept.push((item, loc.body.is_empty())),
+                    Some(Bound::Head(..)) => kept.push((item, false)),
+                    Some(Bound::Input) | None => {}
+                }
+                continue;
+            }
         };
         let Some(loc) = named_by(&nodes_of, &node) else { continue };
         if from.is_some_and(|from| !(if from.is_label { &labels } else { &bound }).contains(&from.name)) {
@@ -673,11 +699,7 @@ fn prepare(
                 | LayoutKind::Terminal { .. }
                 | LayoutKind::Element { .. }
                 | LayoutKind::Container { .. } => {}
-                LayoutKind::Wire { via, .. } => {
-                    for point in via.iter_mut() {
-                        shifted(edit, point, by, "at")?;
-                    }
-                }
+                wire @ (LayoutKind::Wire { .. } | LayoutKind::OpenWire { .. }) => shift_wire(edit, wire, by, "at")?,
             }
         }
         items.push(item);
@@ -713,10 +735,11 @@ pub(crate) fn paste(edit: &mut Edit, judge: &dyn Judge, text: &str, at: Point, f
     let mut taken = taken(edit);
     taken.extend(fragment.uses.iter().map(|used| edit.text(used.path.first).to_owned()));
     let path = edit.path.clone();
+    let left_open: HashSet<Name> = crate::open::names(edit).collect();
     // The fragment is edited as the file of `edit`, in the names of the file, then the file comes back whatever happens.
     let own = std::mem::replace(&mut edit.file, fragment);
     let own_lines = std::mem::take(&mut edit.lines);
-    let prepared = prepare(edit, judge, &taken, at, edited, &path);
+    let prepared = prepare(edit, judge, (&taken, &left_open), at, edited, &path);
     let fragment = std::mem::replace(&mut edit.file, own);
     edit.lines = own_lines;
     let (items, uses) = prepared?;

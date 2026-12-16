@@ -21,6 +21,8 @@ macro_rules! imports_its_library {
 const FILE: &str = "The `.lcf` of the function, from the root of the project, written with `/`.";
 const REVISION: &str = "For each file the command may write, the revision it expects (`sha256:…`, from the `files` of an earlier result): a file that changed since is `file.stale`, and nothing is written.";
 
+const OPEN_END: &str = "Of an open wire `value -> ?`, the place of its end, `[x, y]`, when the value has several.";
+
 /// What every editing command can return (commands.md 6.7).
 pub(super) const EDIT_ERRORS: &[&str] = &[
     "params.unknown",
@@ -447,18 +449,42 @@ pub(super) fn catalog() -> Vec<Command> {
             "wire.disconnect",
             "Disconnect Wire",
             "Remove a wire, and its entry of layout",
-            "Removes the wire `value -> node` or `value -> node.input` and its entry in `layout`. Its input goes back to its default, is unwired, or gets a hole `?` where the text cannot leave it out. A value unwired from an output of the function takes back the name of its node, and `renamed` says so.",
+            "Removes the wire `value -> node` or `value -> node.input` and its entry in `layout`. Its input goes back to its default, is unwired, or gets a hole `?` where the text cannot leave it out. A value unwired from an output of the function takes back the name of its node, and `renamed` says so. `value -> ?` is an open wire of that value (`wire.leave`): with several, `at` says which, and without it they are `edit.ambiguous`.",
             object(
                 &[
                     ("file", string(FILE)),
-                    ("wire", string("The wire: `reading -> verdict`, `x -> sq.b`.")),
+                    ("wire", string("The wire: `reading -> verdict`, `x -> sq.b`, or the open wire `x -> ?`.")),
                     ("arm", string("The arm of a `yield` that the wire reaches, by its patterns.")),
+                    ("at", position(OPEN_END)),
                     ("expected_revision", revision()),
                 ],
                 &["file", "wire"],
             ),
             EDIT_ERRORS,
             true,
+        ),
+        editing(
+            "wire.leave",
+            "Leave Wire Open",
+            "Write an open wire, which ends nowhere yet: `wire value -> ? at (x, y)`",
+            "Writes an open wire in `layout` (spec 11): `wire from -> ? via … at (x, y)`, from the value `from` to a free end at `at`, in the frame of that value. `from` is named as for `wire.connect`, and an output without a name gets one; a label, a constant and a path are `params.invalid`. An entry of that value with the same `at` is replaced. A name that several bodies bind means the value of the body of the function when it binds it, and with `inside` (and `arm`) the one that the body of that structure binds, such as a carry named as the output of its loop. `layout` cannot name such a name: the value of `from`, when a structure holds it, then takes a name of its own; when it is in the body of the function, or is an input, the values of that name in the structures take one each, and `renamed` lists them. `check` gives `LC5025` until the wire is wired or removed, so the function does not run: to wire it, `wire.disconnect` of `value -> ?` and `wire.connect`. `names.wire` gives the wire.",
+            object(
+                &[
+                    ("file", string(FILE)),
+                    ("from", string("The value, as `wire.connect` names it: `reading`, `@12.value`.")),
+                    ("at", position("The end of the wire, `[x, y]` in canvas units, in the frame of the value.")),
+                    (
+                        "via",
+                        json!({ "type": "array", "description": "The points of its bends, `[x, y]` each, in the same frame; without them, its route is straight.", "items": { "type": "array", "items": { "type": "integer" }, "minItems": 2, "maxItems": 2 }, "maxItems": 256 }),
+                    ),
+                    ("inside", string("The structure whose body binds `from`; the body of the function without it.")),
+                    ("arm", string("The arm of that structure, by its patterns; the first one without it.")),
+                    ("expected_revision", revision()),
+                ],
+                &["file", "from", "at"],
+            ),
+            EDIT_ERRORS,
+            false,
         ),
         Command {
             id: "history.undo",
@@ -735,7 +761,7 @@ pub(super) fn catalog() -> Vec<Command> {
             "Set Constant Value",
             "Write the value of a named constant: `limit = 250 V`",
             imports_its_library!(
-                "Writes the value of the named constant `constant`, named as a node (`limit`), in place of the old one. `value` is a constant as `constant.add` reads it; `?` and what does not read as a constant are `params.invalid`. Its type is not judged, since a named constant takes its type at each terminal it reaches (spec 3.4): `check` reports a mismatch. Its name, its wires and its entry of `layout` stay. A node that is not a named constant (a line whose value is a call, a wire or a value read) is `params.invalid`.",
+                "Writes the value of the named constant `constant`, named as a node (`limit`), in place of the old one. `value` is a constant as `constant.add` reads it; `?` and what does not read as a constant are `params.invalid`. Its type is not judged, since a named constant takes its type at each terminal it reaches (spec 3.4): `check` reports a mismatch. Its name, its wires and its place in `layout` stay; a size that the new value cannot have goes. A node that is not a named constant (a line whose value is a call, a wire or a value read) is `params.invalid`.",
                 "constant"
             ),
             object(
@@ -860,12 +886,13 @@ pub(super) fn catalog() -> Vec<Command> {
             "wire.route",
             "Route Wire",
             "Write the points of a wire (`wire … via`)",
-            "Writes `wire … via` with the points of `via`, in the frame of the wire (spec 11), in place of the entry it had. A wire is named as `wire.disconnect` names it, `reading -> verdict.a`, the input left out when one wire joins them; also a wire into a structure (`k -> total.k`) or, from inside, to its `next`, `until`, `collect` or `yield` (`stop -> n`), and the notifier of an arm of an `events` (`quit -> h.source.quit`), written `wire quit -> h.quit`. A `yield` that several arms give to one output is named with `arm`, and keeps its automatic route: `params.invalid`. A branch starts at its first point when that point lies on a wire of the same value: its junction, which then follows its trunk after every editing command (notation 2.5). `layout.arrange` with `wires` gives a wire its automatic route back. `names.wire` gives the wire.",
+            "Writes `wire … via` with the points of `via`, in the frame of the wire (spec 11), in place of the entry it had. A wire is named as `wire.disconnect` names it, `reading -> verdict.a`, the input left out when one wire joins them; also a wire into a structure (`k -> total.k`) or, from inside, to its `next`, `until`, `collect` or `yield` (`stop -> n`), and the notifier of an arm of an `events` (`quit -> h.source.quit`), written `wire quit -> h.quit`. A `yield` that several arms give to one output is named with `arm`, and keeps its automatic route: `params.invalid`. A branch starts at its first point when that point lies on a wire of the same value: its junction, which then follows its trunk after every editing command (notation 2.5). `layout.arrange` with `wires` gives a wire its automatic route back. `value -> ?` is an open wire of that value, whose end stays: with several, `at` says which. `names.wire` gives the wire.",
             object(
                 &[
                     ("file", string(FILE)),
-                    ("wire", string("The wire: `reading -> verdict.a`.")),
+                    ("wire", string("The wire: `reading -> verdict.a`, or the open wire `reading -> ?`.")),
                     ("arm", string("The arm of a `yield` that the wire reaches, by its patterns.")),
+                    ("at", position(OPEN_END)),
                     (
                         "via",
                         json!({ "type": "array", "description": "The points, `[x, y]` each, in canvas units, in the frame of the wire.", "items": { "type": "array", "items": { "type": "integer" }, "minItems": 2, "maxItems": 2 }, "minItems": 1, "maxItems": 256 }),
@@ -881,7 +908,7 @@ pub(super) fn catalog() -> Vec<Command> {
             "layout.arrange",
             "Arrange",
             "Remove fixed positions so that the automatic placement arranges them",
-            "Removes the entries of what it arranges, and the automatic placement places that again around the rest, which stays fixed. It arranges the `nodes` and the routes of the wires between them, the routes of the `wires`, and the `terminals`. With `inside` (and `arm`), it arranges that branch. With none of these, it arranges the whole function, and `frame size` goes too.",
+            "Removes the entries of what it arranges, and the automatic placement places that again around the rest, which stays fixed. It arranges the `nodes` and the routes of the wires between them, the routes of the `wires`, and the `terminals`. With `inside` (and `arm`), it arranges that branch. With none of these, it arranges the whole function, and `frame size` goes too. The size of a constant goes with its position; an open wire (`value -> ?`) loses its bends and keeps its end.",
             object(
                 &[
                     ("file", string(FILE)),
@@ -919,6 +946,26 @@ pub(super) fn catalog() -> Vec<Command> {
                     ("expected_revision", revision()),
                 ],
                 &["file", "size"],
+            ),
+            EDIT_ERRORS,
+            false,
+        ),
+        editing(
+            "node.resize",
+            "Resize Constant",
+            "Write `size (w, h)` on the entry of a named constant that is a text or an array",
+            "Writes `node k at (x, y) size (w, h)` (spec 11) from `[w, h]`, for a named constant that is a text or an array, placed where it stands when it has no entry. Another node is `params.invalid`, and so is a size below one line: the message gives the smallest size. `size` `null` removes the size, and the position stays. The size of a structure is `frame.resize`.",
+            object(
+                &[
+                    ("file", string(FILE)),
+                    ("node", string("The named constant: `names`, `#lbl`, `@12`.")),
+                    (
+                        "size",
+                        json!({ "type": ["array", "null"], "items": { "type": "integer" }, "minItems": 2, "maxItems": 2, "description": "The size `[w, h]`, in canvas units; `null` removes it." }),
+                    ),
+                    ("expected_revision", revision()),
+                ],
+                &["file", "node", "size"],
             ),
             EDIT_ERRORS,
             false,

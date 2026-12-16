@@ -576,7 +576,7 @@ fn places(related: &Value) -> Value {
 fn the_programs_of_scenario_2_give_their_one_diagnostic() {
     let root = repository().join("tests/acceptance/type-errors");
     let cases: Vec<PathBuf> = fs::read_dir(&root).unwrap().map(|entry| entry.unwrap().path()).filter(|path| path.is_dir()).collect();
-    assert_eq!(cases.len(), 26);
+    assert_eq!(cases.len(), 27);
     for case in cases {
         let name = case.file_name().unwrap().to_str().unwrap().to_owned();
         let expected: Value = serde_json::from_slice(&fs::read(case.join("expected.json")).unwrap()).unwrap();
@@ -611,9 +611,12 @@ const ATOMIC_0_7_0: [&str; 1] = ["atomic-waits-for-another-loop"];
 /// The cases of scenario 4 of 0.7.0, `events`: `LC4009` and `LC4011`.
 const EVENTS_0_7_0: [&str; 2] = ["events-two-in-one-loop", "events-an-arm-on-an-indicator"];
 
+/// The case of scenario 5 of 0.8.0, a wire with an open end: `LC5025`.
+const OPEN_0_8_0: [&str; 1] = ["a-wire-left-open"];
+
 /// "Each code marked `S2` in `docs/cli.md` has one case" (`tests/acceptance/README.md`); the other cases are those of the kinds
-/// of the panel, one per code too, those of the element parameters, several for one code (scenario 5 of 0.6.0), and those of
-/// scenarios 4, 6 and 7 of 0.7.0.
+/// of the panel, one per code too, those of the element parameters, several for one code (scenario 5 of 0.6.0), those of
+/// scenarios 4, 6 and 7 of 0.7.0, and that of scenario 5 of 0.8.0.
 #[test]
 fn each_code_marked_s2_has_one_case() {
     let root = repository();
@@ -628,14 +631,15 @@ fn each_code_marked_s2_has_one_case() {
             let code = expected["diagnostics"][0]["code"].as_str().unwrap().to_owned();
             let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
             // Those of the element parameters (0.6.0), of `events` (scenario 4 of 0.7.0), of the queues and notifiers
-            // (scenario 5 of 0.7.0), of the loops (scenario 6 of 0.7.0) and of `atomic` (scenario 7 of 0.7.0), which are not of
-            // scenario 2.
+            // (scenario 5 of 0.7.0), of the loops (scenario 6 of 0.7.0), of `atomic` (scenario 7 of 0.7.0) and of the open wire
+            // (scenario 5 of 0.8.0), which are not of scenario 2.
             if name.starts_with("an-element-")
                 || name == "a-function-with-an-element-parameter-as-a-value"
                 || name.starts_with("queue-")
                 || LOOPS_0_7_0.contains(&name.as_str())
                 || ATOMIC_0_7_0.contains(&name.as_str())
                 || EVENTS_0_7_0.contains(&name.as_str())
+                || OPEN_0_8_0.contains(&name.as_str())
             {
                 continue;
             }

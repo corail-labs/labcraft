@@ -7,7 +7,7 @@ use crate::add::coordinate;
 use crate::layout::{designate, value_of};
 use crate::model::Edit;
 use crate::refs::{self, NodeName};
-use crate::{EditError, Edited, Judge, MAX_COORDINATE, Point, WireDrawn};
+use crate::{EditError, Edited, Judge, Point, WireDrawn};
 
 /// At most this many points in one `via` *(proposed)*.
 pub const MAX_VIA: usize = 256;
@@ -177,21 +177,23 @@ pub(crate) fn entry_names(edit: &Edit, of_value: &ByValue<'_>, from: &TerminalRe
     v == texts.0 && texts.2 == i.map(plain) && same_node(edit, n, &texts.1)
 }
 
-/// `wire.route`: the wire named goes through the points of `via`, in the frame of the wire (spec 11): its `wire … via`
-/// entry, made or changed. The node it reaches gets a label when the section could not name it otherwise. The notifier of
-/// an arm, `h.source.quit`, is written `wire quit -> h.quit`; a `yield` that several arms give, named with its `arm`, keeps
-/// its automatic route (spec 11).
-pub(crate) fn route(edit: &mut Edit, judge: &dyn Judge, wire: &str, arm: Option<&str>, via: &[Point], edited: &mut Edited) -> Result<(), EditError> {
+/// Whether `via` is the points of a route: one at least, no more than a route has, within the bounds of a coordinate.
+pub(crate) fn check_via(via: &[Point]) -> Result<(), EditError> {
     if via.is_empty() {
         return Err(EditError::invalid("via", "`via` gives at least one point; `layout.arrange` with `wires` gives a wire its automatic route back"));
     }
     if via.len() > MAX_VIA {
         return Err(EditError::invalid("via", format!("a route has at most {MAX_VIA} points")));
     }
-    let range = -MAX_COORDINATE..=MAX_COORDINATE;
-    if via.iter().any(|point| !range.contains(&point.x) || !range.contains(&point.y)) {
-        return Err(EditError::invalid("via", format!("a coordinate is between -{MAX_COORDINATE} and {MAX_COORDINATE}")));
-    }
+    via.iter().try_for_each(|point| crate::add::in_range(*point, "via"))
+}
+
+/// `wire.route`: the wire named goes through the points of `via`, in the frame of the wire (spec 11): its `wire … via`
+/// entry, made or changed. The node it reaches gets a label when the section could not name it otherwise. The notifier of
+/// an arm, `h.source.quit`, is written `wire quit -> h.quit`; a `yield` that several arms give, named with its `arm`, keeps
+/// its automatic route (spec 11).
+pub(crate) fn route(edit: &mut Edit, judge: &dyn Judge, wire: &str, arm: Option<&str>, via: &[Point], edited: &mut Edited) -> Result<(), EditError> {
+    check_via(via)?;
     let function = edit.body_function()?.clone();
     match arm {
         // Named with its arm, as `wire.disconnect` names it.
@@ -281,6 +283,7 @@ pub(crate) fn route(edit: &mut Edit, judge: &dyn Judge, wire: &str, arm: Option<
                 designated(edit, &of_value, &texts_of(edit, old_from, old_to)).is_none_or(|other| other.name != found.name)
             }
             LayoutKind::Node { .. }
+            | LayoutKind::OpenWire { .. }
             | LayoutKind::Frame { .. }
             | LayoutKind::Terminal { .. }
             | LayoutKind::Element { .. }

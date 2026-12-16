@@ -1117,16 +1117,21 @@ fn through(plan: &Plan, ends: &[Option<Ends>], routed: &mut Vec<Routed>) {
 
 /// The route from `start` (the source, or a branch up to its junction) through the waypoints to the reader.
 fn waypoints_from(mut points: Vec<(i64, i64)>, waypoints: &[(i64, i64)], found: &Ends) -> Vec<(i64, i64)> {
-    for &(x, y) in waypoints {
-        let height = points.last().map_or(y, |point| point.1);
-        points.push((x, height));
-        points.push((x, y));
-    }
+    through_points(&mut points, waypoints);
     if let Some(&(x, _)) = points.last() {
         points.push((x, found.to.approach));
     }
     tail(&found.to, &mut points);
     simplify(points)
+}
+
+/// Goes on from the last of `points` through the waypoints, across then down to each.
+pub fn through_points<'a>(points: &mut Vec<(i64, i64)>, waypoints: impl IntoIterator<Item = &'a (i64, i64)>) {
+    for &(x, y) in waypoints {
+        let height = points.last().map_or(y, |point| point.1);
+        points.push((x, height));
+        points.push((x, y));
+    }
 }
 
 /// The part of a polyline from its start to `at`, when `at` lies on it; none otherwise.

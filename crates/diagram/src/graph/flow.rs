@@ -22,6 +22,9 @@ pub(super) struct Flow {
     pub designations: HashMap<(bool, Name), Vec<usize>>,
     /// Where each value is defined: its body, where its wires start there, its name and its type.
     defs: HashMap<Id, (usize, End, String, TyId)>,
+    /// The value that each name of the function names for an open wire (spec 11), its first one in the body that binds it;
+    /// none for a name that several bodies bind, whose wire has no frame (`LC5006`).
+    named: HashMap<Name, Option<(usize, Id)>>,
     /// The output of the function that a name binds, by the id of that output.
     outputs: HashMap<Id, usize>,
     /// The `next` box of each carry: its body and its index on the right.
@@ -35,6 +38,28 @@ pub(super) struct Flow {
     /// For each input of a structure that an outer value takes, its notch in each body that reads it: the number of
     /// the body among the bodies of the structure, and the index of the notch.
     pub arm_notches: HashMap<(usize, usize), Vec<(usize, usize)>>,
+}
+
+impl Flow {
+    /// Where the value `id` is defined, under the name that binds it.
+    fn define(&mut self, id: Id, name: Name, def: (usize, End, String, TyId)) {
+        let body = def.0;
+        self.named
+            .entry(name)
+            .and_modify(|found| {
+                if found.is_some_and(|(other, _)| other != body) {
+                    *found = None;
+                }
+            })
+            .or_insert(Some((body, id)));
+        self.defs.insert(id, def);
+    }
+
+    /// Where the open wire of `name` starts: the body that binds it, alone, and the terminal of its value there.
+    pub fn open_start(&self, name: Name) -> Option<(usize, End)> {
+        let (_, id) = (*self.named.get(&name)?)?;
+        self.defs.get(&id).map(|&(body, end, _, _)| (body, end))
+    }
 }
 
 impl<'a> Builder<'a> {
@@ -360,7 +385,13 @@ impl<'a> Builder<'a> {
         };
         for (index, param) in function.signature.params.iter().enumerate() {
             let ty = graph.bodies.first().and_then(|body| body.left.get(index)).map_or(TyId::ERROR, |terminal| terminal.terminal.ty);
-            flow.defs.insert(param.id, (0, End::Left(index), self.text(param.name), ty));
+            let def = (0, End::Left(index), self.text(param.name), ty);
+            // An element parameter names an element of the panel, and is no value (spec 10.1).
+            if param.element {
+                flow.defs.insert(param.id, def);
+            } else {
+                flow.define(param.id, param.name, def);
+            }
         }
         for (index, output) in function.signature.outputs.iter().enumerate() {
             flow.outputs.insert(output.id, index);
@@ -378,12 +409,16 @@ impl<'a> Builder<'a> {
                     match &clause.kind {
                         ClauseKind::Carry(carry) => {
                             let ty = self.resolved().ty(carry.id);
-                            flow.defs.insert(carry.id, (body_index, End::Left(index), self.text(carry.name), ty));
+                            flow.define(carry.id, carry.name, (body_index, End::Left(index), self.text(carry.name), ty));
                             flow.nexts.insert(carry.id, (body_index, carries));
                             carries += 1;
                         }
                         ClauseKind::In(clause) => {
-                            flow.defs.insert(clause.id, (body_index, End::Left(index), self.text(clause.name), self.resolved().ty(clause.id)));
+                            flow.define(
+                                clause.id,
+                                clause.name,
+                                (body_index, End::Left(index), self.text(clause.name), self.resolved().ty(clause.id)),
+                            );
                         }
                     }
                 }
@@ -393,7 +428,11 @@ impl<'a> Builder<'a> {
                     let mut index = 0;
                     for pattern in arm.patterns() {
                         for binding in pattern.bindings() {
-                            flow.defs.insert(binding.id, (body_index, End::Left(index), self.text(binding.name), self.resolved().ty(binding.id)));
+                            flow.define(
+                                binding.id,
+                                binding.name,
+                                (body_index, End::Left(index), self.text(binding.name), self.resolved().ty(binding.id)),
+                            );
                             index += 1;
                         }
                     }
@@ -410,7 +449,12 @@ impl<'a> Builder<'a> {
                     {
                         flow.defs.insert(output, entry.clone());
                     }
-                    flow.defs.insert(*id, entry);
+                    match target {
+                        Target::Name(..) => flow.define(*id, *name, entry),
+                        _ => {
+                            flow.defs.insert(*id, entry);
+                        }
+                    }
                 }
             }
         }
@@ -448,9 +492,14 @@ impl<'a> Builder<'a> {
                         let Some((from, family)) = self.source(graph, flow, body_index, path.id, counts, max_terminals)? else { continue };
                         let name = cut_text(&path_text(path, self.names)).into_owned();
                         for target in targets.iter() {
-                            let (Target::Name(id, _) | Target::Next(id, _)) = target else { continue };
-                            let ty = self.resolved().ty(*id);
-                            flow.defs.insert(*id, (body_index, from, name.clone(), ty));
+                            let (Target::Name(id, bound) | Target::Next(id, bound)) = target else { continue };
+                            let def = (body_index, from, name.clone(), self.resolved().ty(*id));
+                            match target {
+                                Target::Name(..) => flow.define(*id, *bound, def),
+                                _ => {
+                                    flow.defs.insert(*id, def);
+                                }
+                            }
                             self.bind(graph, flow, body_index, target, from, family, &name);
                         }
                     }

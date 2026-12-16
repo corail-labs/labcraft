@@ -38,6 +38,7 @@ mod into;
 mod layout;
 mod model;
 mod names;
+mod open;
 mod panel;
 mod parts;
 mod places;
@@ -176,6 +177,23 @@ pub enum Op {
         wire: String,
         /// The arm of a `yield` that the wire reaches.
         arm: Option<String>,
+        /// The end of an open wire, `value -> ?`, when the value has several (commands.md 9.11).
+        at: Option<Point>,
+    },
+    /// `wire.leave`: an open wire from `from` through `via` to `at`, in the frame of the value (commands.md 9.11).
+    WireLeave {
+        file: String,
+        from: String,
+        /// The body that binds the value `from`, when a name of several bodies is meant.
+        within: Within,
+        at: Point,
+        via: Vec<Point>,
+    },
+    /// `node.resize`: the size of a named constant that is a text or an array; with no size, it goes (commands.md 9.11).
+    NodeResize {
+        file: String,
+        node: String,
+        size: Option<Point>,
     },
     /// `node.move`: the nodes of one frame by `by`, each fixed.
     NodeMove {
@@ -232,6 +250,7 @@ pub enum Op {
         wire: String,
         arm: Option<String>,
         via: Vec<Point>,
+        at: Option<Point>,
     },
     /// `input.set_constant`: `value` is a constant written as in a file.
     InputSetConstant {
@@ -576,6 +595,8 @@ impl Op {
             | Op::NodeDelete { file, .. }
             | Op::WireConnect { file, .. }
             | Op::WireDisconnect { file, .. }
+            | Op::WireLeave { file, .. }
+            | Op::NodeResize { file, .. }
             | Op::NodeMove { file, .. }
             | Op::FrameResize { file, .. }
             | Op::TerminalMove { file, .. }
@@ -976,7 +997,16 @@ pub fn apply(files: &Files, op: &Op, judge: &dyn Judge, limits: &Limits) -> Resu
             let how = wire::How { replace: *replace, accept_mismatch: *accept_mismatch, through: through.as_ref() };
             wire::connect(&mut edit, judge, from, to, arm.as_deref(), &how, &mut edited)?;
         }
-        Op::WireDisconnect { wire, arm, .. } => wire::disconnect(&mut edit, judge, wire, arm.as_deref(), &mut edited)?,
+        Op::WireDisconnect { wire, arm, at, .. } if open::is_open(wire) => {
+            open::refuse_arm(arm.as_deref())?;
+            open::disconnect(&mut edit, wire, *at)?;
+        }
+        Op::WireDisconnect { wire, arm, at, .. } => {
+            open::refuse_at(*at)?;
+            wire::disconnect(&mut edit, judge, wire, arm.as_deref(), &mut edited)?;
+        }
+        Op::WireLeave { from, within, at, via, .. } => open::leave(&mut edit, judge, (from, within), *at, via, &mut edited)?,
+        Op::NodeResize { node, size, .. } => layout::resize_node(&mut edit, judge, node, *size, &mut edited)?,
         Op::NodeMove { nodes, by, .. } => layout::move_nodes(&mut edit, judge, nodes, *by, &mut edited)?,
         Op::NodePlace { node, at, .. } => layout::place_node(&mut edit, node, *at, &mut edited)?,
         Op::NodeReframe { nodes, within, at, through, .. } => reframe::reframe(&mut edit, judge, nodes, within, *at, through, &mut edited)?,
@@ -987,7 +1017,14 @@ pub fn apply(files: &Files, op: &Op, judge: &dyn Judge, limits: &Limits) -> Resu
             let branch = if *within == Within::default() { None } else { Some(frame::target(&edit, within, "inside", "arm")?) };
             layout::arrange(&mut edit, judge, nodes.as_deref(), wires, terminals, branch.as_deref())?;
         }
-        Op::WireRoute { wire, arm, via, .. } => route::route(&mut edit, judge, wire, arm.as_deref(), via, &mut edited)?,
+        Op::WireRoute { wire, arm, via, at, .. } if open::is_open(wire) => {
+            open::refuse_arm(arm.as_deref())?;
+            open::route(&mut edit, wire, *at, via, &mut edited)?;
+        }
+        Op::WireRoute { wire, arm, via, at, .. } => {
+            open::refuse_at(*at)?;
+            route::route(&mut edit, judge, wire, arm.as_deref(), via, &mut edited)?;
+        }
         Op::InputSetConstant { to, arm, value, replace, accept_mismatch, .. } => {
             constant::set(&mut edit, judge, to, arm.as_deref(), value, *replace, *accept_mismatch, &mut edited)?;
         }
@@ -1065,6 +1102,7 @@ pub fn apply(files: &Files, op: &Op, judge: &dyn Judge, limits: &Limits) -> Resu
         _ => None,
     };
     imports::follow(&mut edit, &imported, given, &mut edited)?;
+    layout::drop_sizes(&mut edit)?;
     let new_text = route::follow(path, text, edit.finish()?, judge, limits)?;
     if new_text != text {
         edited.texts.insert(path.to_owned(), new_text);

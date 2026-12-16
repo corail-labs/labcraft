@@ -10,7 +10,7 @@ use crate::graph::StructureKind;
 use crate::place::{TerminalLabel, body_header, body_top, label_zone};
 use crate::reframing::{Bound, Source, Spot, lifted, reads};
 use crate::route::channel_width;
-use crate::routing::{Anchor, Standing};
+use crate::routing::{Anchor, Routing, Standing};
 use crate::shape::{Drawing, Placed, Shape};
 use crate::size;
 use crate::style;
@@ -169,6 +169,14 @@ pub fn surrounding(drawing: &Drawing, head: &Head, body: usize, from: (i64, i64)
         right = right.max(up_to(x + style::wire_gap() + names + margin));
         bottom = bottom.max(up_to(y + style::wire_gap() + below));
     }
+    // The ends of their open wires, which the frame holds as it holds a node (commands.md 9.11).
+    for (x, y) in inner_ends(drawing, body, &|placed| nodes.binary_search(&placed).is_ok()) {
+        let half = style::terminal() / 2;
+        left = left.min(down_to(x - half - before));
+        top = top.min(down_to(y - half - above));
+        right = right.max(up_to(x + half + style::min_channel() + names + margin));
+        bottom = bottom.max(up_to(y + half + below));
+    }
     // What the automatic placement of the body needs, which no size goes under (spec 11): across, its title, and the names
     // on its two edges around its widest node; down, the terminals of its edges a place apart, and with nodes a place more,
     // since the wires are straightened.
@@ -265,16 +273,28 @@ fn channel(wires: &[i64]) -> i64 {
     channel_width(u32::try_from(wires.len()).unwrap_or(0))
 }
 
-/// The waypoints that the file gives the wires of `body` between two nodes that `held` holds, by their index in
-/// [`Drawing::placed`].
-fn inner_vias(drawing: &Drawing, body: usize, held: &dyn Fn(usize) -> bool) -> Vec<(i64, i64)> {
-    let Some(routing) = drawing.routing.get(body) else { return Vec::new() };
-    let holds = |anchor: &Anchor| match anchor {
+/// Whether a wire of `routing` starts or ends at a node that `held` holds, by its index in [`Drawing::placed`].
+fn is_at(routing: &Routing, anchor: &Anchor, held: &dyn Fn(usize) -> bool) -> bool {
+    match anchor {
         Anchor::Node(local) => routing.nodes.get(*local).and_then(|node| node.placed).is_some_and(held),
         Anchor::Left | Anchor::Right => false,
-    };
+    }
+}
+
+/// The waypoints that the file gives the wires of `body` between two nodes that `held` holds, and the open wires of one.
+fn inner_vias(drawing: &Drawing, body: usize, held: &dyn Fn(usize) -> bool) -> Vec<(i64, i64)> {
+    let Some(routing) = drawing.routing.get(body) else { return Vec::new() };
+    let holds = |anchor: &Anchor| is_at(routing, anchor, held);
     let inside = |ends: &Option<(Anchor, _, Anchor, _)>| ends.as_ref().is_some_and(|(from, _, to, _)| holds(from) && holds(to));
-    routing.ends.iter().zip(&routing.vias).filter(|(ends, _)| inside(ends)).filter_map(|(_, via)| via.as_ref()).flatten().copied().collect()
+    let wired = routing.ends.iter().zip(&routing.vias).filter(|(ends, _)| inside(ends)).filter_map(|(_, via)| via.as_ref()).flatten();
+    let open = routing.opens.iter().filter(|(from, _)| holds(from)).filter_map(|(_, points)| Some(points.split_last()?.1)).flatten();
+    wired.chain(open).copied().collect()
+}
+
+/// The free ends of the open wires of `body` that start at a node that `held` holds.
+fn inner_ends(drawing: &Drawing, body: usize, held: &dyn Fn(usize) -> bool) -> Vec<(i64, i64)> {
+    let Some(routing) = drawing.routing.get(body) else { return Vec::new() };
+    routing.opens.iter().filter(|(from, _)| is_at(routing, from, held)).filter_map(|(_, points)| points.last().copied()).collect()
 }
 
 /// How far left of the body of a structure, in hundredths, its nodes must stay from what they reach: its margin in a loop,
@@ -295,6 +315,11 @@ pub fn short_of(drawing: &Drawing, placed: usize) -> (i64, i64) {
         let entered = routing.ends.iter().flatten().any(|(from, ..)| *from == Anchor::Left);
         for (x, _) in inner_vias(drawing, body, &|_| true) {
             short.0 = short.0.max(room(of.looping, false) - (x - style::wire_gap()));
+        }
+        for (x, y) in inner_ends(drawing, body, &|_| true) {
+            let half = style::terminal() / 2;
+            short.0 = short.0.max(room(of.looping, entered) - (x - half));
+            short.1 = short.1.max(of.header + style::frame_pad() - (y - half));
         }
         for node in &routing.nodes {
             short.0 = short.0.max(room(of.looping, entered) - (node.x - node.left));

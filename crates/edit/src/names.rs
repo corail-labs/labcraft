@@ -1,10 +1,10 @@
 //! The names that the editor gives (visual notation N-14) and the renames that follow the gestures (2.4): a value renamed
 //! is renamed in its line, in every reader that sees it, and in `layout`.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use labcraft_format::is_name;
-use labcraft_graph::{Arg, ClauseKind, Function, LayoutKind, OrderRef, Pattern, Rhs, Statement, StatementKind, Target};
+use labcraft_graph::{Arg, ClauseKind, Function, LayoutKind, OrderRef, Pattern, Rhs, Statement, StatementKind, Target, Terminal};
 use labcraft_types::Name;
 
 use crate::model::Edit;
@@ -159,6 +159,105 @@ pub(crate) fn rename(edit: &mut Edit, value: &Value, to: Name) -> Result<(), Edi
     Ok(())
 }
 
+/// Renames the values named `from` that the bodies of `to` bind, by a line or at their head (a pattern, an `in` clause, a
+/// carry), each to its own name, in one walk of the function: what binds them, their readers, the routes of the wires to
+/// those, and the input of a loop that a clause names. The values of that name in the other bodies keep it.
+pub(crate) fn rename_in_bodies(edit: &mut Edit, from: Name, to: &HashMap<scope::BodyPath, Name>) -> Result<(), EditError> {
+    let function = edit.body_function()?.clone();
+    let binders: HashSet<scope::BodyPath> =
+        scope::values(&function).into_iter().filter(|value| value.name == from).map(|value| value.seen_in).collect();
+    // The value that a reader in the body `reader` sees, the nearest (R-3): its new name, none when it keeps it.
+    let seen = |reader: &[scope::Step]| -> Option<Option<Name>> {
+        let path = (0..=reader.len()).rev().filter_map(|depth| reader.get(..depth)).find(|path| binders.contains(*path))?;
+        Some(to.get(path).copied())
+    };
+    // A `next`, a `collect` and an `until` have no node: their wires end at their loop (spec 11).
+    let node_of = |loc: &scope::Loc, statement: &Statement| {
+        crate::wire::statement_node(statement).or_else(|| {
+            let (last, body) = loc.body.split_last().filter(|_| crate::fragment::loop_only(statement))?;
+            crate::wire::statement_node(scope::statement(&function, &scope::Loc { body: body.to_vec(), index: last.stmt })?)
+        })
+    };
+    // By node, the names that its readers now read: an entry that can name two of these wires stays as it is.
+    let mut reached: HashMap<(Name, bool), HashSet<Option<Name>>> = HashMap::new();
+    let mut holders: HashMap<(Name, bool), Name> = HashMap::new();
+    let target = edit.body_function_mut()?;
+    for loc in scope::all(&function) {
+        let Some(before) = scope::statement(&function, &loc) else { continue };
+        let Some(statement) = scope::statement_mut(target, &loc) else { continue };
+        let node = node_of(&loc, before);
+        let mut reads = |now: Option<Name>| {
+            if let Some(node) = node {
+                reached.entry(node).or_default().insert(now);
+            }
+        };
+        for (slot, seen_in) in slots(before, &loc) {
+            if !crate::places::operand(before, slot).is_some_and(|operand| crate::places::reads(operand, from)) {
+                continue;
+            }
+            let Some(now) = seen(&seen_in) else { continue };
+            reads(now);
+            if let Some(to) = now
+                && let Some(operand) = crate::places::operand_mut(statement, slot)
+            {
+                rename_read(operand, from, to);
+            }
+        }
+        // The `after:` of a call and the source of an arm are read in the body of the statement (spec 6.5).
+        if crate::delete::after_reads(before, from, false) || crate::delete::sources(before).iter().any(|(_, source)| *source == from) {
+            let now = seen(&loc.body).flatten();
+            reads(now);
+            if let Some(to) = now {
+                if let Some(args) = crate::places::args_mut(statement) {
+                    rename_after(args, from, to);
+                }
+                rename_sources(statement, from, to);
+            }
+        }
+        let StatementKind::Binding { value, .. } = &before.kind else { continue };
+        let bodies = match value {
+            Rhs::For(_) | Rhs::Loop(_) => 1,
+            _ => value.arms().len(),
+        };
+        for sub in 0..bodies {
+            if let Some(to) = to.get(&loc.sub(sub)) {
+                rename_head(statement, sub, from, *to);
+                if let Some(node) = node.filter(|_| matches!(value, Rhs::For(_) | Rhs::Loop(_))) {
+                    holders.insert(node, *to);
+                }
+            }
+        }
+        if let Some(to) = to.get(&loc.body)
+            && let StatementKind::Binding { targets, .. } = &mut statement.kind
+        {
+            for target in targets.iter_mut() {
+                if let Target::Name(_, name) = target
+                    && *name == from
+                {
+                    *name = *to;
+                }
+            }
+        }
+    }
+    for item in edit.file.layout.iter_mut().flat_map(|layout| &mut layout.items) {
+        let LayoutKind::Wire { from: start, to: end, .. } = &mut item.kind else { continue };
+        let node = (end.node.name, end.node.is_label);
+        if !start.node.is_label
+            && start.node.name == from
+            && let Some(names) = reached.get(&node).filter(|names| names.len() == 1)
+            && let Some(Some(to)) = names.iter().next()
+        {
+            start.node.name = *to;
+        }
+        if let Some(to) = holders.get(&node)
+            && end.terminal == Some(Terminal::Name(from))
+        {
+            end.terminal = Some(Terminal::Name(*to));
+        }
+    }
+    Ok(())
+}
+
 /// The arms of an `events` whose source is `from` wait on `to` (spec 6.5): a notifier that `rename` renames, or an element
 /// that `panel.rename` renames. A source of one segment only.
 pub(crate) fn rename_sources(statement: &mut Statement, from: Name, to: Name) {
@@ -289,6 +388,11 @@ pub(crate) fn rename_in_layout(edit: &mut Edit, from: Name, to: Name, is_label: 
                 }
                 if end.node.is_label == is_label && end.node.name == from {
                     end.node.name = to;
+                }
+            }
+            LayoutKind::OpenWire { from: start, .. } => {
+                if !is_label && *start == from {
+                    *start = to;
                 }
             }
         }

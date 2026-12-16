@@ -373,10 +373,10 @@ impl Ids {
                     self.point(size);
                 }
                 LayoutKind::Terminal { .. } => {}
-                LayoutKind::Node { node, at, .. } => {
+                LayoutKind::Node { node, at, size, .. } => {
                     self.node_ref(node);
-                    if let Some(at) = at {
-                        self.point(at);
+                    for point in [at, size].into_iter().flatten() {
+                        self.point(point);
                     }
                 }
                 LayoutKind::Wire { from, to, via } => {
@@ -385,6 +385,13 @@ impl Ids {
                     for point in via {
                         self.point(point);
                     }
+                }
+                LayoutKind::OpenWire { id, via, at, .. } => {
+                    self.next(id);
+                    for point in via {
+                        self.point(point);
+                    }
+                    self.point(at);
                 }
                 LayoutKind::Element { at, size, .. } => {
                     self.point(at);

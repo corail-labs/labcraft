@@ -1144,7 +1144,7 @@ fn every_item_of_the_sections_reads() {
     assert_eq!(panel.items[2].args.as_ref().map(|args| args.len()), Some(0));
     let layout = file.layout.as_ref().unwrap();
     assert_eq!(layout.items.len(), 5);
-    let LayoutKind::Node { node, at: Some(point), view: Some(_) } = layout.items[1].kind else { panic!() };
+    let LayoutKind::Node { node, at: Some(point), view: Some(_), .. } = layout.items[1].kind else { panic!() };
     assert!(node.is_label);
     assert_eq!(numeral_text(&reading, point.y), "1e3");
     let LayoutKind::Wire { from, via, .. } = &layout.items[4].kind else { panic!() };
@@ -1203,6 +1203,18 @@ fn a_bad_item_of_a_section_is_a_syntax_error() {
         "layout {\nnode a view compact at (1, 2)\n}",
         "layout {\nwire a\n}",
         "layout {\nwire a -> b via\n}",
+        // An open wire starts at a value, named alone, and has its end; a size comes after the place (spec 14).
+        "layout {\nwire a -> ?\n}",
+        "layout {\nwire a -> ? via (1, 2)\n}",
+        "layout {\nwire a -> ? at (1, 2) via (1, 2)\n}",
+        "layout {\nwire a -> ? via at (1, 2)\n}",
+        "layout {\nwire a.b -> ? at (1, 2)\n}",
+        "layout {\nwire #a -> ? at (1, 2)\n}",
+        "layout {\nwire a -> ?.b at (1, 2)\n}",
+        "layout {\nwire a -> b at (1, 2)\n}",
+        "layout {\nnode a size (1, 2)\n}",
+        "layout {\nnode a size (1, 2) at (1, 2)\n}",
+        "layout {\nnode a at (1, 2) size\n}",
         // A place is an INT after the node or after one name (spec 14): no third level, no other number.
         "layout {\nwire a -> b.c.d\n}",
         "layout {\nwire a -> b.c.\n}",

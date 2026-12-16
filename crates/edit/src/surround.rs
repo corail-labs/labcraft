@@ -6,16 +6,13 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use labcraft_format::{is_name, read};
-use labcraft_graph::{
-    Attached, Carry, Clause, ClauseKind, Gather, HOLE, Id, LayoutItem, LayoutKind, NodeRef, Operand, Path, Rhs, Statement, StatementKind, Target,
-    View,
-};
+use labcraft_graph::{Attached, Carry, Clause, ClauseKind, Gather, HOLE, Id, LayoutKind, Operand, Path, Rhs, Statement, StatementKind, Target};
 use labcraft_types::Name;
 
 use crate::delete::{inside, label_readers};
 use crate::fragment;
 use crate::frame::{Within, target};
-use crate::layout::{Designation, designate, designation, pick_place, shown, value_of};
+use crate::layout::{Designation, Look, designate, designation, pick_place, point_of, shown};
 use crate::model::Edit;
 use crate::names::{fresh, rename, taken};
 use crate::places::{operand_mut, rename_read, slots};
@@ -295,12 +292,13 @@ pub(crate) fn surround(
     // The places, before anything moves: of each node surrounded, its entry or where the drawing has it, and the entries
     // that go; each found through one index, so that a large selection stays near linear.
     let nodes_of = fragment::index(&function);
-    let mut entry_at: HashMap<Loc, (usize, Option<Point>, Option<View>)> = HashMap::new();
+    let mut entry_at: HashMap<Loc, (usize, Option<Point>, Look)> = HashMap::new();
     for (index, item) in edit.file.layout.iter().flat_map(|layout| layout.items.iter().enumerate()) {
-        let LayoutKind::Node { node, at, view } = &item.kind else { continue };
+        let LayoutKind::Node { node, at, size, view } = &item.kind else { continue };
         let Some(loc) = fragment::named_by(&nodes_of, node).filter(|loc| loc.body == frame && selected.contains(&loc.index)) else { continue };
-        let at = at.as_ref().and_then(|point| Some(Point { x: value_of(edit, &point.x)?, y: value_of(edit, &point.y)? }));
-        entry_at.entry(loc.clone()).or_insert((index, at, *view));
+        let at = at.as_ref().and_then(|point| point_of(edit, point));
+        let look = Look { size: size.as_ref().and_then(|size| point_of(edit, size)), view: *view };
+        entry_at.entry(loc.clone()).or_insert((index, at, look));
     }
     let free = locs.iter().any(|loc| entry_at.get(loc).is_none_or(|(_, at, _)| at.is_none()));
     let drawn = if free { judge.places(&edit.path, &edit.original) } else { Vec::new() };
@@ -310,9 +308,9 @@ pub(crate) fn surround(
         on_line.entry(place.line).or_default().push(place);
         by_name.entry(place.name.as_str()).or_insert(place);
     }
-    let mut placed: Vec<(usize, Point, Option<View>)> = Vec::new();
+    let mut placed: Vec<(usize, Point, Look)> = Vec::new();
     for (rank, loc) in locs.iter().enumerate() {
-        let (fixed, view) = entry_at.get(loc).map_or((None, None), |(_, at, view)| (*at, *view));
+        let (fixed, look) = entry_at.get(loc).map_or((None, Look::default()), |(_, at, look)| (*at, *look));
         // As `layout::drawn_at` finds it: by its line and its name, by its line alone when it is the one node there, by
         // its name otherwise.
         let at = fixed.or_else(|| {
@@ -321,7 +319,7 @@ pub(crate) fn surround(
             pick_place(here, name.as_deref(), |name| by_name.get(name).copied()).map(|place| place.at)
         });
         if let Some(at) = at {
-            placed.push((rank, at, view));
+            placed.push((rank, at, look));
         }
     }
     let first_corner =
@@ -335,13 +333,19 @@ pub(crate) fn surround(
     let size = given.size.zip(given.at).map(|(size, at)| Point { x: size.x + at.x - corner.x, y: size.y + at.y - corner.y });
     let entries: HashSet<usize> = entry_at.values().map(|(index, _, _)| *index).collect();
     // The routes of `layout`, sorted before anything is renamed: between two nodes surrounded (kept, counted in the new
-    // frame, when the wire is in their frame), across the edge (gone), or neither.
+    // frame, when the wire is in their frame), across the edge (gone), or neither. An open wire goes with the node
+    // surrounded that gives its value (commands.md 9.11).
+    let owned = crate::open::owners(edit, &function);
     let classes: Vec<Option<bool>> = edit
         .file
         .layout
         .iter()
         .flat_map(|layout| &layout.items)
         .map(|item| {
+            if let LayoutKind::OpenWire { from, .. } = &item.kind {
+                let given = owned.get(from).is_some_and(|value| matches!(&value.bound, Bound::Line(loc, _) if locs.contains(loc)));
+                return given.then_some(true);
+            }
             let LayoutKind::Wire { from, to, .. } = &item.kind else { return None };
             let from_inside = held_values.contains(&from.node.name);
             let to_nodes = nodes_named.get(&(to.node.name, to.node.is_label)).map(Vec::as_slice).unwrap_or_default();
@@ -457,21 +461,20 @@ pub(crate) fn surround(
                 continue;
             }
             match class {
-                // Between two nodes of the frame: counted in the new frame.
+                // Between two nodes of the frame, or left open from one: counted in the new frame.
                 Some(true) => {
-                    if let LayoutKind::Wire { from, to, via } = &mut item.kind {
+                    if let LayoutKind::OpenWire { from, .. } = &mut item.kind {
+                        *from = inner_names.get(from).copied().unwrap_or(*from);
+                    }
+                    if let LayoutKind::Wire { from, to, .. } = &mut item.kind {
                         if let Some(inner) = inner_names.get(&from.node.name).filter(|_| !from.node.is_label) {
                             from.node.name = *inner;
                         }
                         if let Some(inner) = inner_names.get(&to.node.name).filter(|_| !to.node.is_label) {
                             to.node.name = *inner;
                         }
-                        for point in via.iter_mut() {
-                            let (Some(x), Some(y)) = (value_of(edit, &point.x), value_of(edit, &point.y)) else { continue };
-                            point.x = crate::add::coordinate(edit, x - corner.x);
-                            point.y = crate::add::coordinate(edit, y - corner.y);
-                        }
                     }
+                    fragment::shift_wire(edit, &mut item.kind, Point { x: -corner.x, y: -corner.y }, "nodes")?;
                     held.insert(item.id);
                     kept_items.push(item);
                 }
@@ -485,7 +488,7 @@ pub(crate) fn surround(
     }
     let mut labelled = Vec::new();
     let nodes_now = fragment::index(edit.body_function()?);
-    for (rank, at, view) in &placed {
+    for (rank, at, look) in &placed {
         let loc = Loc { body: inner_body.clone(), index: *rank };
         // A label only where the section cannot name the node as it is.
         let named = match fragment::designated(&nodes_now, edit.body_function()?, &loc) {
@@ -494,12 +497,12 @@ pub(crate) fn surround(
         };
         let inner = Point { x: at.x - corner.x, y: at.y - corner.y };
         crate::add::in_range(inner, if given.at.is_some() { "at" } else { "nodes" })?;
-        held.insert(push_entry(edit, named, inner, *view)?);
+        held.insert(push_entry(edit, named, inner, *look)?);
     }
     let named = designate(edit, &structure_loc, &mut labelled)?;
     let structure_shown = shown(edit, named);
     if given.at.is_some() || !placed.is_empty() {
-        push_entry(edit, named, corner, None)?;
+        push_entry(edit, named, corner, Look::default())?;
         // Where the first node stands, in the frame of the structure: the others follow it.
         let first = placed.first().and_then(|(rank, at, _)| {
             let loc = Loc { body: inner_body.clone(), index: *rank };
@@ -616,7 +619,7 @@ fn empty(edit: &mut Edit, judge: &dyn Judge, within: &Within, given: &Given, edi
     let named = designate(edit, &loc, &mut labelled)?;
     let structure_shown = shown(edit, named);
     if let Some(at) = given.at {
-        push_entry(edit, named, at, None)?;
+        push_entry(edit, named, at, Look::default())?;
         edited.points.insert("at", at);
     }
     if let Some(size) = given.size {
@@ -1003,12 +1006,10 @@ fn read_carry(edit: &mut Edit, inner: &[scope::Step], error: Name, carry: Name) 
 }
 
 /// A `node … at` entry for a node that has none; its id.
-pub(crate) fn push_entry(edit: &mut Edit, named: Designation, at: Point, view: Option<View>) -> Result<Id, EditError> {
+pub(crate) fn push_entry(edit: &mut Edit, named: Designation, at: Point, look: Look) -> Result<Id, EditError> {
     crate::add::in_range(at, "nodes")?;
-    let point = labcraft_graph::Point { id: edit.id(), x: crate::add::coordinate(edit, at.x), y: crate::add::coordinate(edit, at.y) };
-    let node = NodeRef { id: edit.id(), is_label: named.is_label, name: named.name };
-    let item_id = edit.id();
-    let item = LayoutItem { id: item_id, comments: Attached::default(), kind: LayoutKind::Node { node, at: Some(point), view } };
+    let item = crate::layout::node_item(edit, named, at, look);
+    let item_id = item.id;
     let id = edit.id();
     edit.file
         .layout

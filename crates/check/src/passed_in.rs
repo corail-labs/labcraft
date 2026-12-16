@@ -424,7 +424,7 @@ fn needs(operand: &Operand, resolved: &Resolved, deps: &mut Vec<Id>) -> bool {
 }
 
 /// Whether an array written on a line holds a wire, at any depth (spec 5.1): a name of a constant is no wire.
-fn holds_wire(values: &[Operand], lines: &HashMap<Id, &Operand>, resolved: &Resolved, known: &mut HashMap<Id, bool>) -> bool {
+pub(crate) fn holds_wire(values: &[Operand], lines: &HashMap<Id, &Operand>, resolved: &Resolved, known: &mut HashMap<Id, bool>) -> bool {
     let mut deps = Vec::new();
     let all = values.iter().all(|value| needs(value, resolved, &mut deps));
     !all || deps.into_iter().any(|value| !is_constant(value, lines, resolved, known))
