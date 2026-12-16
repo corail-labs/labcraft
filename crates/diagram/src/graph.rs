@@ -170,6 +170,22 @@ pub enum StructureKind {
     Events,
 }
 
+impl StructureKind {
+    /// Those that a gesture makes, in the order of their menu and of their buttons (notation 2.6, 2.7).
+    pub const ALL: [StructureKind; 5] = [StructureKind::Match, StructureKind::Handle, StructureKind::For, StructureKind::Loop, StructureKind::Events];
+
+    /// Its keyword, which is the `kind` of `structure.surround` (commands.md 9.6).
+    pub fn keyword(self) -> &'static str {
+        match self {
+            StructureKind::Match => "match",
+            StructureKind::Handle => "handle",
+            StructureKind::For => "for",
+            StructureKind::Loop => "loop",
+            StructureKind::Events => "events",
+        }
+    }
+}
+
 /// A structure: its header, and which terminal of its bodies each of its own terminals is.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Structure {

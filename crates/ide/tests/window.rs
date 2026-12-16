@@ -1628,7 +1628,7 @@ fn space_on_the_empty_canvas_inserts_a_node_where_the_pointer_is() {
     click_at(&mut harness, on_a + egui::vec2(40.0, 200.0), Modifiers::NONE);
     harness.key_press(Key::Space);
     steps(&mut harness, 3);
-    assert!(harness.query_by_label("core.not").is_some(), "no wire filters the list");
+    assert!(harness.query_by_label("core").is_some() && harness.query_by_label("What takes this value").is_none(), "no wire filters the list");
     type_then_enter(&mut harness, "abs");
     let text = text_of(&harness, "/p/main.lcf");
     let body = text
@@ -4944,3 +4944,6 @@ fn a_window_that_does_not_check_says_so_when_asked_to() {
     assert!(harness.state().outward.is_empty());
     assert!(harness.query_by_label_contains("it always serves the latest").is_some());
 }
+
+#[path = "window/structures.rs"]
+mod structures;

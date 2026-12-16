@@ -71,7 +71,7 @@ placed.
 4. A wire of a boolean on the hole gives the arms `true` and `false`, the nodes in `true`; of an enumeration, one arm per
    variant; in one step.
 5. Around nodes that cannot go in (a label waited for outside, R-17; a value that would close a cycle), nothing is
-   written and the status bar says why.
+   written and the band of messages says why.
 
 **Verified** in CI by tests of `edit` and of the window.
 

@@ -343,6 +343,43 @@ pub(crate) fn until_corner(
     inside.then(|| (node.name.clone(), Pos2::new(right, bottom - UNTIL_CORNER / 2.0)))
 }
 
+/// The inner right edge of the frame that holds a value, where a wire from it adds an output (notation 2.7), in units.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct OutEdge {
+    /// Where it lights: the edge of the structure.
+    pub x: f32,
+    /// The right of the body, from which a drop is on it.
+    inner: f32,
+    pub top: f32,
+    pub bottom: f32,
+    /// What it makes: `New output`, or the mark of a loop.
+    pub makes: String,
+}
+
+impl OutEdge {
+    /// Whether a drop at `at` is on it.
+    pub fn holds(&self, at: Pos2, reach: f32) -> bool {
+        (self.inner - reach..=self.x + reach).contains(&at.x) && (self.top..=self.bottom).contains(&at.y)
+    }
+}
+
+/// The edge of [`OutEdge`] for a wire from `source`, a value of the body of a loop or of an arm itself, shown: what
+/// [`edge_drop`] makes there, `alt` a `last` in place of a `collect`.
+pub(crate) fn out_edge(drawing: &Drawing, source: &labcraft_diagram::Port, alt: bool, visible: &dyn Fn(Option<usize>) -> bool) -> Option<OutEdge> {
+    let body = drawing.bodies.get(source.body)?;
+    let (x, y, width, height) = body.frame;
+    let units = |value: i64| value as f32 / 100.0;
+    let wall = body.owner.and_then(|owner| drawing.placed.get(owner)).map_or(x + width, |node| node.x + node.width);
+    let (inner, x, top, bottom) = (units(x + width), units(wall), units(y), units(y + height));
+    // The middle of the edge, off the corner of an `until`, which has its own mark.
+    let makes = match edge_drop(drawing, source, Pos2::new(x, (top + bottom) / 2.0), 1.0, alt, visible)? {
+        crate::Intent::AddYield { .. } => "New output".to_owned(),
+        crate::Intent::AddCollect { last, .. } => crate::wiring::passage_marks(&[if last { "last" } else { "collect" }]),
+        _ => return None,
+    };
+    Some(OutEdge { inner, x, top, bottom, makes })
+}
+
 /// Where a wire from `source` dropped at `at`, on no terminal, adds a part (notation 2.6): in the corner of the inner right
 /// edge of a `for` above its error register, a wire of a `bool`, its `until`; elsewhere on the inner right edge of a loop
 /// that holds the value, a `collect`, or a `last` with `alt`; on that of an arm shown that holds it, a `yield`; on the
@@ -379,19 +416,21 @@ pub(crate) fn edge_drop(
         let Some(node) = drawing.placed.get(owner).filter(|node| !node.name.is_empty()) else { continue };
         let (x, y, width, height) = body.frame;
         let (left, right) = (x as f32 / 100.0, (x + width) as f32 / 100.0);
+        // An arm has no box (notation 5.2): its edge is that of its structure, a margin past it.
+        let wall = if body.looping { right } else { right.max((node.x + node.width) as f32 / 100.0) };
         let (top, bottom) = (y as f32 / 100.0, (y + height) as f32 / 100.0);
         if at.y < top || at.y > bottom {
             continue;
         }
         // A `collect` reads a value of the loop body itself: one from an arm or an inner loop is taken out by a wire; a
         // `yield`, a value of the arm itself (#380).
-        let candidate = if (at.x - right).abs() <= reach && source.body == index {
+        let candidate = if (right - reach..=wall + reach).contains(&at.x) && source.body == index {
             let intent = if body.looping {
                 crate::Intent::AddCollect { structure: node.name.clone(), value: source.name.clone(), last: alt }
             } else {
                 crate::Intent::AddYield { structure: node.name.clone(), arm: body.arm.clone(), value: source.name.clone() }
             };
-            Some(((at.x - right).abs(), intent))
+            Some(((at.x - wall).abs(), intent))
         } else if body.each && (at.x - left).abs() <= reach && !inside(source.body, index) {
             Some(((at.x - left).abs(), crate::Intent::AddClause { structure: node.name.clone(), over: Some(source.name.clone()) }))
         } else {

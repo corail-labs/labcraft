@@ -6,18 +6,14 @@
 //! chosen makes it (decisions of the owner, 2026-12-09).
 
 use egui::RichText;
+use labcraft_editor::Seen;
 use labcraft_editor::sources::Offers;
-use labcraft_editor::{InFrame, Seen};
 use serde_json::{Value, json};
 
-/// What the structure surrounds: nodes of one frame, or nothing, an empty one placed in a frame.
+/// What the value is for: nodes of one frame surrounded, or a clause.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Around {
     Nodes(Vec<String>),
-    Empty {
-        at: (i64, i64),
-        within: InFrame,
-    },
     /// "Add clause…" of a `for`, as a command names it: the value goes over in a new `in` clause (notation 2.6).
     Clause {
         structure: String,
@@ -283,15 +279,6 @@ pub fn command(file: &str, kind: &str, around: &Around, value: Option<&str>) -> 
         Around::Nodes(nodes) => {
             object.insert("nodes".to_owned(), json!(nodes));
         }
-        Around::Empty { at, within } => {
-            object.insert("at".to_owned(), json!([at.0, at.1]));
-            if let Some(inside) = &within.inside {
-                object.insert("inside".to_owned(), json!(inside));
-                if let Some(arm) = &within.arm {
-                    object.insert("inside_arm".to_owned(), json!(arm));
-                }
-            }
-        }
         Around::Clause { .. } => {}
     }
     params
@@ -301,7 +288,7 @@ pub fn command(file: &str, kind: &str, around: &Around, value: Option<&str>) -> 
 pub fn command_id(around: &Around) -> &'static str {
     match around {
         Around::Clause { .. } => "structure.add_clause",
-        Around::Nodes(_) | Around::Empty { .. } => "structure.surround",
+        Around::Nodes(_) => "structure.surround",
     }
 }
 
@@ -309,10 +296,9 @@ pub fn command_id(around: &Around) -> &'static str {
 mod tests {
     use super::*;
 
-    /// By hand from commands.md 9.6 and 6.7: the value goes as `selector`, or `over` for a `for`; an empty structure takes
-    /// its place and its frame, `inside` and `inside_arm`.
+    /// By hand from commands.md 9.6 and 6.7: the value goes as `selector`, or `over` for a `for`.
     #[test]
-    fn the_command_carries_the_value_and_the_frame() {
+    fn the_command_carries_the_value() {
         let nodes = Around::Nodes(vec!["a".to_owned(), "#close".to_owned()]);
         assert_eq!(
             command("f.lcf", "match", &nodes, Some("ok")),
@@ -326,12 +312,6 @@ mod tests {
         assert_eq!(
             command("f.lcf", "events", &nodes, Some("voltage(x)")),
             json!({ "file": "f.lcf", "kind": "events", "arm": "voltage(x)", "nodes": ["a", "#close"] })
-        );
-        let within = InFrame { inside: Some("m".to_owned()), arm: Some("_".to_owned()) };
-        let empty = Around::Empty { at: (40, 80), within };
-        assert_eq!(
-            command("f.lcf", "loop", &empty, None),
-            json!({ "file": "f.lcf", "kind": "loop", "at": [40, 80], "inside": "m", "inside_arm": "_" })
         );
     }
 

@@ -267,6 +267,18 @@ fn start_seen_from(
     Ok((start, from))
 }
 
+/// The name of the value that `text` names as `node.output` (9.2), an output without a name getting one, for a command that
+/// then finds the value by its name; none when `text` starts with the name of no node.
+pub(crate) fn output_named(edit: &mut Edit, judge: &dyn Judge, text: &str, edited: &mut Edited) -> Result<Option<String>, EditError> {
+    let Some((node_text, _)) = text.split_once('.').filter(|(node_text, _)| !node_text.is_empty()) else { return Ok(None) };
+    let function = edit.body_function()?.clone();
+    let Ok(loc) = node(edit, &function, &NodeName::parse(node_text), "from") else { return Ok(None) };
+    Ok(match resolve_start(edit, judge, &function, text, &loc.body, edited)? {
+        Start::Value(value) => Some(edit.text(value.name).to_owned()),
+        Start::Label(_) => None,
+    })
+}
+
 /// Whether a wire from `start` into the statement at `reader` closes a cycle (spec 5.2): the statement that makes what it
 /// carries, the line of a value or the node of a label, holds the reader or depends on it.
 fn closes(function: &Function, start: &Start, reader: &Loc) -> bool {
@@ -462,7 +474,7 @@ fn lift(
 
 /// The type of a value as the check sees it: in the text before the command, or, for a value that the command named
 /// (an output that was `_`), in the text as it is now, where the value is found by its name.
-fn type_now(edit: &Edit, judge: &dyn Judge, value: &Value) -> crate::ValueType {
+pub(crate) fn type_now(edit: &Edit, judge: &dyn Judge, value: &Value) -> crate::ValueType {
     let found = crate::surround::type_of(edit, judge, value);
     if found.kind != crate::TypeKind::Unknown {
         return found;

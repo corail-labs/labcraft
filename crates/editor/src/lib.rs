@@ -22,7 +22,7 @@ use std::sync::Arc;
 
 use egui::{Color32, PointerButton, Pos2, Rect, Response, Sense, Ui, Vec2};
 use labcraft_diagram::style;
-use labcraft_diagram::{Choice, Drawing, Leaving, Overlay, Reframing, Series, Shape, TabKind, Trace};
+use labcraft_diagram::{Choice, Drawing, Leaving, Overlay, Reframing, Series, Shape, StructureKind, TabKind, Trace};
 
 mod blockdrag;
 mod blockview;
@@ -31,6 +31,7 @@ mod edge;
 mod fields;
 mod fonts;
 mod frames;
+mod framing;
 mod ghost;
 mod hints;
 pub mod insertion;
@@ -55,8 +56,10 @@ pub(crate) mod wiring;
 pub use blockview::{BlockIntent, BlockView, MAX_ENLARGED, enlarged_zoom, swatch};
 pub use fields::FieldKind;
 pub use fonts::{FAMILY, HACK, family, has_family, install_fonts};
-pub use frames::{InFrame, STRUCTURES, Seen};
+pub use frames::{InFrame, Seen};
+pub use framing::{NewStructure, paint_structure_mark};
 pub use ghost::{call_size, paint_call, primitive_size};
+pub use hints::CTRL;
 pub use parts::PartAsked;
 pub use quick::{Dragged, Quick, Source};
 pub use select::{Selection, Step};
@@ -134,6 +137,9 @@ pub struct Shown {
     /// The setting "hints in the status bar" (notation 2.6, ide.md 2): the canvas works out what the gestures would do
     /// on what the pointer is over, and the cursor of a modifier held. On in the IDE by default; the host says it.
     pub gesture_hints: bool,
+    /// The setting "right-click on the empty canvas" on `menu` (notation 2.7): a menu first, with "Add a node…" and
+    /// "Paste". Off by default (`list`): the list of quick insertion.
+    pub right_click_menu: bool,
 }
 
 impl Shown {
@@ -190,6 +196,12 @@ pub enum Intent {
     /// of the function, or `into` the wire it was dropped on.
     /// `within`: the frame under the drop, an arm or a loop body (commands.md 6.7).
     Drop { call: String, at: (i64, i64), within: InFrame, into: Option<String> },
+    /// A structure drawn from corner to corner, or dropped from `Palette` (notation 2.7): `structure.surround` of `nodes`, or
+    /// an empty one in the frame `within` when it touches none, at `at` and of `size`, in units of that frame. The canvas
+    /// shows its frame until the next drawing, or until the host calls [`Canvas::cancel_move`].
+    Structure { new: NewStructure, nodes: Vec<String>, within: InFrame, at: (i64, i64), size: (i64, i64) },
+    /// "Paste" of the menu of the empty canvas (notation 2.7): `fragment.paste` at this point of the screen.
+    Paste(Pos2),
     /// What the status bar says, and a screen reader announces (notation 2.6): why a drop wrote nothing.
     Say(String),
     /// The values of a variadic call or an array (notation 2.6), in one `commands.batch` labelled `label`: `add` holes
@@ -275,7 +287,7 @@ pub enum Intent {
 /// A gesture in progress: the canvas's own state, which the host follows, for the gesture lock (architecture 12.5).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Gesture {
-    /// A rectangle of selection is being drawn.
+    /// A rectangle of selection is being drawn, or a structure from its first corner.
     Rectangle,
     /// Nodes are being moved, by a drag or by a run of presses of Ctrl and an arrow.
     Move,
@@ -406,6 +418,10 @@ pub struct Canvas {
     frame_context: bool,
     /// The terminal of the frame of the function right-clicked, by its index in [`Drawing::ports`], for its menu.
     terminal_context: Option<usize>,
+    /// The empty canvas right-clicked, on the screen, when the setting opens a menu there (notation 2.7).
+    empty_context: Option<Pos2>,
+    /// A structure being drawn by its two corners, or asked of the host and not drawn yet (notation 2.7).
+    framing: Option<framing::Framing>,
     /// Where the last right-click was, in units: where a field of its menu opens.
     context_at: Option<Pos2>,
     /// What the command palette asked of the canvas, for the next frame to give back.
@@ -618,6 +634,8 @@ impl Canvas {
             refocus: false,
             context_arm: None,
             context_port: None,
+            empty_context: None,
+            framing: None,
             frame_context: false,
             terminal_context: None,
             context_at: None,
@@ -686,6 +704,7 @@ impl Canvas {
         if let Some((dx, dy)) = shift {
             self.viewport.origin += Vec2::new(dx as f32, dy as f32) / 100.0;
         }
+        self.framing_again(&drawing, shift.map_or(Vec2::ZERO, |(dx, dy)| Vec2::new(dx as f32, dy as f32) / 100.0));
         self.context = None;
         self.wire_context = None;
         // A size asked for is in the new drawing; a resize under way ends, its frame drawn anew. So does a terminal moved,
@@ -815,6 +834,7 @@ impl Canvas {
         if self.sliding.as_ref().is_some_and(|sliding| sliding.state == edge::State::Asked) {
             self.sliding = None;
         }
+        self.end_framing_asked();
     }
 
     /// The rules of a wire dropped with `alt` down: the Alt that started a branch, still held, does not count.
@@ -959,7 +979,7 @@ impl Canvas {
         if iteration.is_some() {
             self.asked.clone_from(&iteration);
         }
-        let gesture = if matches!(self.drag, Some(Drag::Rectangle { .. })) {
+        let gesture = if matches!(self.drag, Some(Drag::Rectangle { .. })) || self.frames_from_a_corner() {
             Some(Gesture::Rectangle)
         } else if self.moving.as_ref().is_some_and(|moving| !matches!(moving.state, moving::State::Asked)) {
             Some(Gesture::Move)
@@ -1094,9 +1114,11 @@ impl Canvas {
         // What is under the pointer: a node, and a wire within its reach; no wire while nodes glide, as wires do not
         // show.
         let at = response.hover_pos().map(|at| unit_of(&self.viewport, at));
-        let hovered = at.and_then(|unit| select::node_at(&drawing, &self.index, unit, &visible_arm));
+        // While a structure is drawn, nothing under the pointer is for it: no tooltip, no grip.
+        let free = at.filter(|_| !self.draws_structure());
+        let hovered = free.and_then(|unit| select::node_at(&drawing, &self.index, unit, &visible_arm));
         let reach = (5.0 / zoom).max(WIRE_REACH);
-        let wire_under = at.filter(|_| offsets.is_none()).and_then(|unit| select::wire_at(&drawing, &groups, unit, reach, &visible_arm));
+        let wire_under = free.filter(|_| offsets.is_none()).and_then(|unit| select::wire_at(&drawing, &groups, unit, reach, &visible_arm));
         // While nodes move, what moves shows wherever it started.
         if let Some(moving) = &self.moving {
             groups.extend(moving.preview.wires.iter().map(|(group, _)| *group));
@@ -1115,8 +1137,8 @@ impl Canvas {
             groups.dedup();
         }
         let mark_fixed = shown.mark_fixed;
-        let grip = at.filter(|_| offsets.is_none()).and_then(|unit| grip_under(&drawing, &self.index, &groups, unit, zoom, &visible_arm));
-        let values_edge = at
+        let grip = free.filter(|_| offsets.is_none()).and_then(|unit| grip_under(&drawing, &self.index, &groups, unit, zoom, &visible_arm));
+        let values_edge = free
             .filter(|_| offsets.is_none() && grip.is_none())
             .and_then(|unit| values_edge_under(&drawing, &self.index, &groups, unit, zoom, &visible_arm));
         Frame {
@@ -1153,6 +1175,11 @@ impl Canvas {
         let pointer = response.interact_pointer_pos().filter(|_| response.clicked());
         let clicked_unit = pointer.map(unit_of);
         self.end_run_when_due(frame, input);
+        // While a structure is drawn by its corners, the pointer and the keys are its own (notation 2.7).
+        if self.frame_structure(ui, response, frame, input) {
+            self.show_field(frame, input);
+            return;
+        }
         self.fixed_menu(response, frame, shown, input);
         // A click on a tab shows its arm; on the title of a selector, opens the list of its arms. A double-click on a tab
         // opens the field of its patterns (notation 2.6).
@@ -1487,6 +1514,37 @@ impl Canvas {
                 })
             });
             self.context_port = target;
+            // Nothing there: the list of quick insertion, or a menu first by the setting (notation 2.7).
+            let held = self.wire_context.is_some() || self.context.is_some() || self.terminal_context.is_some() || self.frame_context;
+            let empty = at.filter(|_| !held && target.is_none() && self.context_arm.is_none() && frame.grip.is_none() && frame.offsets.is_none());
+            let empty = empty.filter(|&at| select::hit(&frame.drawing, &self.index, &frame.groups, at, reach, &visible).is_none());
+            self.empty_context = None;
+            if let Some(at) = empty {
+                if shown.right_click_menu {
+                    self.empty_context = Some(self.screen_of(at));
+                } else {
+                    input.intents.push(Intent::QuickInsert(self.quick_at(&frame.drawing, &visible, at, true)));
+                }
+            }
+        }
+        if let Some(at) = self.empty_context {
+            let visible = |within: Option<usize>| frame.visible(within);
+            let mut chosen = None;
+            response.context_menu(|ui| {
+                if ui.add(egui::Button::new("Add a node…").shortcut_text("Space")).clicked() {
+                    chosen = Some(Intent::QuickInsert(self.quick_at(&frame.drawing, &visible, self.unit_at(at), false)));
+                    ui.close();
+                }
+                if ui.add(egui::Button::new("Paste").shortcut_text(format!("{CTRL}+V"))).clicked() {
+                    chosen = Some(Intent::Paste(at));
+                    ui.close();
+                }
+            });
+            if let Some(chosen) = chosen {
+                self.empty_context = None;
+                input.intents.push(chosen);
+            }
+            return;
         }
         if let Some(group) = self.wire_context {
             let wires = routed(&frame.drawing, group).into_iter().map(labcraft_types::WireName::new).collect();
@@ -1622,7 +1680,7 @@ impl Canvas {
                 ui.close();
             }
             ui.menu_button("Surround with", |ui| {
-                for kind in STRUCTURES {
+                for kind in StructureKind::ALL.map(StructureKind::keyword) {
                     if ui.button(kind).clicked() {
                         surround = Some(kind);
                         ui.close();
@@ -2197,9 +2255,7 @@ impl Canvas {
                 let replace = port.input && matches!(port.holds, labcraft_diagram::Holds::Wire | labcraft_diagram::Holds::Constant(_));
                 let arm = (!port.arm.is_empty()).then(|| port.arm.clone());
                 let source = Source::Terminal { name: port.name.clone(), arm, wanted, replace };
-                let screen = self.rect.min + (wiring.at.to_vec2() - self.viewport.origin) * self.viewport.zoom;
-                let (within, at) = self.frame_under(drawing, visible, wiring.at);
-                input.intents.push(Intent::QuickInsert(Quick { at: Some(at), within, screen, source }));
+                input.intents.push(Intent::QuickInsert(Quick { source, ..self.quick_at(drawing, visible, wiring.at, false) }));
             }
             return;
         };
@@ -2865,6 +2921,7 @@ impl Canvas {
         if frame.offsets.is_none() {
             self.paint_grips(&painter, frame, &selected_nodes, theme, &to_screen);
         }
+        self.paint_framing(&painter, frame, theme, step, &to_screen);
         self.paint_wiring(&painter, frame, theme, &to_screen);
         self.paint_entering(&painter, frame, theme, &to_screen);
         // The rectangle of selection under way, in `select.stroke`.
@@ -2877,7 +2934,7 @@ impl Canvas {
         // The tooltip under the pointer: a bubble, its value whole (notation 6.1); a terminal (input); else the node, the
         // full name of what it calls (notation 3.2); else a wire, its name, its exact type, its value, and its values
         // over the iterations of its loop.
-        let readable = shown_values.filter(|_| !coarse);
+        let readable = self.values.as_ref().filter(|_| !coarse && frame.values.is_some() && frame.offsets.is_none());
         let bubble = || {
             let (unit, readable) = (frame.at?, readable?);
             readable.overlay.bubbles.iter().zip(&readable.bubbles).enumerate().rev().find_map(|(index, (bubble, area))| {
@@ -2969,13 +3026,15 @@ impl Canvas {
             || self.resizing.is_some()
             || self.growing.is_some()
             || self.sliding.is_some()
-            || self.block_drag.is_some();
+            || self.block_drag.is_some()
+            || self.framing.is_some();
         let held = frame.ctx.input(|input| input.modifiers);
         let found = (shown.gesture_hints && !busy).then(|| self.hint_over(frame, held)).flatten().and_then(|over| hints::hint(over, held, shown));
         if let Some(cursor) = found.as_ref().and_then(|found| found.cursor).filter(|_| frame.grip.is_none()) {
             frame.ctx.set_cursor_icon(cursor);
         }
-        let text = found.map(|found| found.text);
+        // What the tool of two points asks next shows whatever the setting says: it is no hint (notation 2.7).
+        let text = self.framing_said().or(found.map(|found| found.text));
         // A change of the hint draws another frame, where the host reads it.
         if text != self.hinted {
             self.hinted.clone_from(&text);
@@ -3194,6 +3253,24 @@ impl Canvas {
             if let Some(port) = drawing.ports.get(at) {
                 painter.circle_stroke(screen(wiring::centre(port)), 5.0 * zoom, ring);
             }
+        }
+        // The inner right edge of the frame that holds the value: what a drop there would make (notation 2.7).
+        if wiring.state != wiring::State::Asked
+            && wiring.taken == wiring::Taken::Nothing
+            && wiring.branch.is_none()
+            && let Some(edge) = drawing.ports.get(wiring.from).and_then(|source| parts::out_edge(drawing, source, rules.alt, &visible))
+        {
+            let near = wiring.over.is_none() && edge.holds(wiring.at, (6.0 / zoom).max(4.0));
+            let ink = if near { select } else { select.gamma_multiply(0.7) };
+            let (top, bottom) = (screen(Pos2::new(edge.x, edge.top)), screen(Pos2::new(edge.x, edge.bottom)));
+            painter.line_segment([top, bottom], egui::Stroke::new((3.0 * zoom).max(2.0), ink));
+            let galley = painter.layout_no_wrap(edge.makes, egui::FontId::proportional((11.0 * zoom).clamp(9.0, 16.0)), ink);
+            let middle = screen(wiring.at).y.clamp(top.y, bottom.y);
+            let height = galley.size().y;
+            // Over the wire, which comes in at its height.
+            let corner = Pos2::new(top.x - galley.size().x - 8.0, (middle - height - 8.0).clamp(top.y, (bottom.y - height).max(top.y)));
+            painter.rect_filled(Rect::from_min_size(corner, galley.size()).expand(3.0), 3.0, theme.color("canvas.fill").gamma_multiply(0.85));
+            painter.galley(corner, galley, ink);
         }
         let dropped = wiring.over.and_then(|over| wiring.drop_on(drawing, over, rules));
         // Out of loops, the mark of what each makes, beside the pointer (notation 2.6).

@@ -490,8 +490,7 @@ not read opens on `Text`.
   without its library under the title of the group (`add` under `core`) and the call in a search (`core.add`), a box of
   the size of a block of a primitive until its block comes (decisions of the owner, 2026-12-06); a type, or a function
   that gives no block, is a neutral box with its name, for good (decision of the owner, 2026-12-07); and **list**, the
-  lines of today. *(proposed)* (#445): a third, **blocks only**, the same grid, tighter, the name on hover. The palette
-  of the right click on the empty canvas (notation 2.4) has the same three, blocks only by default, and its own choice. From 0.6.0, when the view that has the
+  lines of today. *(proposed)* (#445): a third, **blocks only**, the same grid, tighter, the name on hover. From 0.6.0, when the view that has the
   focus is `Panel`, the palette lists the kinds of the elements instead (section 3), as a grid in two groups, Controls
   then Indicators, each kind drawn as it is on the panel at its least size, its name under it, or as a list of their
   names, chosen in the menu … after its title and kept for the user (decisions of the owner, 2026-12-04 and 2026-12-05, #513).

@@ -65,7 +65,7 @@ pub use shape::{
     beads, chevrons, corners,
 };
 pub use shift::shift_between;
-pub use surrounding::{Surrounding, short_of, surrounding};
+pub use surrounding::{FIRST_EVENT, Head, Surrounding, previewed, short_of, surrounding};
 pub use svg::{FONT_FAMILY, SCHEMA, Theme, svg, svg_with};
 pub use values::{
     Choice, Judged, Overlay, Sample, Selector, Series, Valued, expected, input_boxes, inputs_of, loops_inside, selected_node, selected_wire, series,
@@ -841,14 +841,23 @@ fn titles(graph: &Graph<'_>, view: &ViewState) -> place::Titles {
             // The tabs widen the frame no more than a selector needs: when they do not hold, it stands for them (notation
             // 5.2).
             if titles.tabs.contains(&index) {
-                let row: i64 =
-                    node.bodies.iter().filter_map(|&body| graph.bodies.get(body)).map(|body| tab_width(&body.caption) + style::tab_gap()).sum();
-                width = width.max(2 * style::label_start() + (row - style::tab_gap()).min(selector_least()));
+                let captions: Vec<&str> = node.bodies.iter().filter_map(|&body| graph.bodies.get(body)).map(|body| body.caption.as_str()).collect();
+                width = width.max(tabs_width(&captions));
             }
             titles.structures.insert(index, width);
         }
     }
     titles
+}
+
+/// The width that the tabs of a structure need, with their margins: their row, or a selector when it is wider; nothing
+/// without tabs.
+fn tabs_width(captions: &[&str]) -> i64 {
+    if captions.is_empty() {
+        return 0;
+    }
+    let row: i64 = captions.iter().map(|caption| tab_width(caption) + style::tab_gap()).sum();
+    2 * style::label_start() + (row - style::tab_gap()).min(selector_least())
 }
 
 /// The width that the title of a structure needs: its mark, its text and its badge, with their margins.
@@ -1006,14 +1015,10 @@ fn frame_shapes(frame: &place::FrameAt, title: &Text, badge: Option<&str>, famil
         }],
         Some(family) => structure_edge(frame, family, stroke, band),
     };
-    let middle = frame.y + frame.header / 2;
-    let mut start = frame.x + style::label_start();
-    if let Some(family) = family {
-        shapes.extend(family_mark(family, start + style::frame_mark() / 2, middle, stroke));
-        start += mark_room(Some(family));
-    }
-    shapes.push(title.shown_from(start, middle, "node.title", shape::Detail::Title));
+    let (titled, start) = title_shapes(frame, title, family, stroke);
+    shapes.extend(titled);
     if let Some(badge) = badge {
+        let middle = frame.y + frame.header / 2;
         let text = Text::new(badge, crate::size::any_text(), crate::size::medium());
         let x = start + title.width + style::grid();
         shapes.push(Shape::Rect {
@@ -1029,6 +1034,83 @@ fn frame_shapes(frame: &place::FrameAt, title: &Text, badge: Option<&str>, famil
     shapes
 }
 
+/// The mark of a kind of structure where the kind is chosen (notation 2.7, the list and `Palette`), in a square of `side`
+/// centred on the origin: that of its title, and for a loop, which has none there, the snake of its edge.
+pub fn structure_mark(kind: StructureKind, side: i64) -> Vec<Shape> {
+    let stroke = head_colours(kind).0;
+    let family = Family::of_kind(kind);
+    if family != Family::Loop {
+        return family_mark(family, (0, 0), side, stroke);
+    }
+    // In thousandths of the side: round the box clockwise from its top, the head over its top-left corner.
+    let at = |(x, y): (i64, i64)| (x * side / 1000, y * side / 1000);
+    let edge = [(50, -380), (330, -380), (450, -260), (450, 260), (330, 380), (-330, 380), (-450, 260), (-450, -260), (-330, -380), (-250, -380)];
+    vec![
+        Shape::Poly { points: edge.into_iter().map(at).collect(), closed: false, paint: Paint::stroke(stroke, 150) },
+        Shape::Poly { points: [(-270, -590), (-270, -170), (0, -380)].into_iter().map(at).collect(), closed: true, paint: Paint::fill(stroke) },
+    ]
+}
+
+/// The edge and the band of a structure of `kind`: those of an error for a `handle` (notation 5.2).
+fn head_colours(kind: StructureKind) -> (Token, Token) {
+    if kind == StructureKind::Handle { ("wire.error", "frame.band.error") } else { ("frame.stroke", "frame.band") }
+}
+
+/// The band of a structure not made yet, with its title, the line under its tabs and its tabs, the first shown, in its box
+/// `area`; `depth`: that of the frame it goes in, whose ground shows through.
+fn head_shapes(head: &Head, (x, y, width, height): (i64, i64, i64, i64), depth: u32) -> Vec<Shape> {
+    let (stroke, band) = head_colours(head.kind);
+    let family = Family::of_kind(head.kind);
+    let frame = place::FrameAt { x, y, width, height, header: style::frame_header(), depth, ..place::FrameAt::default() };
+    let mut shapes = band_shapes(&frame, band);
+    shapes.extend(title_shapes(&frame, &Text::new(&head.title, crate::size::any_text(), crate::size::large()), Some(family), stroke).0);
+    if !head.tabs.is_empty() {
+        let gap = (style::tab_row() - style::tab_height()).max(0);
+        let top = y + style::frame_header() + gap;
+        let line = top + style::tab_height();
+        shapes.push(Shape::Poly {
+            points: vec![(x, line), (x + width, line)],
+            closed: false,
+            paint: Paint::stroke("frame.divider", style::outline()),
+        });
+        let captions: Vec<(&str, bool)> = head.tabs.iter().map(|tab| (tab.as_str(), head.channel)).collect();
+        let tabs = tab_row(&captions, (x + style::label_start(), top), width - 2 * style::label_start(), stroke, frame_fill(depth));
+        shapes.extend(tabs.into_iter().flat_map(|tab| match (tab.when, tab.arm) {
+            (None | Some(0), 0) => tab.shown,
+            (None, _) | (Some(0), _) => tab.other,
+            _ => Vec::new(),
+        }));
+    }
+    shapes
+}
+
+/// The band under the header of a frame, its top corners rounded as the frame's, its bottom straight; none without a header.
+fn band_shapes(frame: &place::FrameAt, band: Token) -> Vec<Shape> {
+    let (x, y, width) = (frame.x, frame.y, frame.width);
+    let header = frame.header.min(frame.height);
+    if header <= 0 {
+        return Vec::new();
+    }
+    let half = header / 2;
+    vec![
+        Shape::Rect { x, y, width, height: header, radius: style::frame_radius(), paint: Paint::fill(band) },
+        Shape::Rect { x, y: y + half, width, height: header - half, radius: 0, paint: Paint::fill(band) },
+    ]
+}
+
+/// The mark of the family of a frame and its title, in its header, and where the title starts.
+fn title_shapes(frame: &place::FrameAt, title: &Text, family: Option<Family>, stroke: Token) -> (Vec<Shape>, i64) {
+    let middle = frame.y + frame.header / 2;
+    let mut start = frame.x + style::label_start();
+    let mut shapes = Vec::new();
+    if let Some(family) = family {
+        shapes.extend(family_mark(family, (start + style::frame_mark() / 2, middle), style::frame_mark(), stroke));
+        start += mark_room(Some(family));
+    }
+    shapes.push(title.shown_from(start, middle, "node.title", shape::Detail::Title));
+    (shapes, start)
+}
+
 /// The box of a structure (notation 5): its fill, a band under its header, and its edge: a line of `frame.choice_edge`
 /// for a `match`, a `handle` or an `events`, the snake of a loop ([`snake`]).
 fn structure_edge(frame: &place::FrameAt, family: Family, stroke: Token, band: Token) -> Vec<Shape> {
@@ -1036,13 +1118,7 @@ fn structure_edge(frame: &place::FrameAt, family: Family, stroke: Token, band: T
     let radius = style::frame_radius();
     let fill = frame_fill(frame.depth);
     let mut shapes = vec![Shape::Rect { x, y, width, height, radius, paint: Paint::fill(fill) }];
-    let header = frame.header.min(height);
-    if header > 0 {
-        // Its top corners rounded as the frame's, its bottom straight.
-        let half = header / 2;
-        shapes.push(Shape::Rect { x, y, width, height: header, radius, paint: Paint::fill(band) });
-        shapes.push(Shape::Rect { x, y: y + half, width, height: header - half, radius: 0, paint: Paint::fill(band) });
-    }
+    shapes.extend(band_shapes(frame, band));
     if matches!(family, Family::Choice | Family::Wait) {
         shapes.push(Shape::Rect { x, y, width, height, radius, paint: Paint::stroke(stroke, style::choice_edge()) });
     } else {
@@ -1123,9 +1199,8 @@ fn mark_room(family: Option<Family>) -> i64 {
     }
 }
 
-/// The mark of a family in a square of `frame.mark` centred on `(cx, cy)`, in the color of the frame (notation 5).
-fn family_mark(family: Family, cx: i64, cy: i64, stroke: Token) -> Vec<Shape> {
-    let side = style::frame_mark();
+/// The mark of a family in a square of `side` centred on `(cx, cy)`, in the color of the frame (notation 5).
+fn family_mark(family: Family, (cx, cy): (i64, i64), side: i64, stroke: Token) -> Vec<Shape> {
     // In thousandths of the side, from the middle of the square.
     let at = |x: i64, y: i64| (cx + x * side / 1000, cy + y * side / 1000);
     let line = |points: Vec<(i64, i64)>| Shape::Poly { points, closed: false, paint: Paint::stroke(stroke, 150) };
@@ -1297,8 +1372,7 @@ fn structure_shapes(
     in_tabs: bool,
 ) -> (Vec<Shape>, Vec<ArmShapes>, Vec<TabShapes>) {
     let title = Text::new(&structure.header, crate::size::any_text(), crate::size::large());
-    // A `handle` in error style: its edge, its band (notation 5.2).
-    let (stroke, band) = if structure.kind == StructureKind::Handle { ("wire.error", "frame.band.error") } else { ("frame.stroke", "frame.band") };
+    let (stroke, band) = head_colours(structure.kind);
     match structure.kind {
         StructureKind::Loop | StructureKind::For => {
             let Some(frame) = node.bodies.first().and_then(|index| placement.frames.get(*index)) else {

@@ -138,11 +138,10 @@ impl Ide {
     /// A paste asked by a menu or the palette: the Paste event that egui sends back once asked for one
     /// (`ViewportCommand::RequestPaste`), taken out of the input before the keymap reads it. egui sends none when the
     /// clipboard holds no text: after a second the ask goes, so that a later Ctrl+V in a field stays the field's.
-    pub(crate) fn asked_paste(&mut self, ctx: &egui::Context) -> Option<(String, String)> {
-        let (function, _, since) = self.paste_asked.as_ref()?;
-        let (function, since) = (function.clone(), *since);
+    pub(crate) fn asked_paste(&mut self, ctx: &egui::Context) -> Option<(String, String, Option<egui::Pos2>)> {
+        let asked = self.paste_asked.as_ref()?;
         // Checked first: a frame can come long after the ask, with a Ctrl+V meant for a field.
-        if self.now - since > PASTE_WAIT {
+        if self.now - asked.since > PASTE_WAIT {
             self.paste_asked = None;
             self.say("Paste: the clipboard holds no text");
             return None;
@@ -155,9 +154,24 @@ impl Ide {
             }
         });
         let text = text?;
-        self.paste_asked = None;
-        Some((function, text))
+        let asked = self.paste_asked.take()?;
+        Some((asked.function, text, asked.at))
     }
+
+    /// Asks egui for the text of the clipboard, to paste it in `function`; `at`: where on the screen the canvas was
+    /// right-clicked, when the paste goes there.
+    pub(crate) fn ask_paste(&mut self, function: String, at: Option<egui::Pos2>) {
+        self.paste_asked = Some(PasteAsked { function, request: true, since: self.now, at });
+    }
+}
+
+/// A paste asked by a menu or the palette, until egui gives the text of the clipboard.
+pub(crate) struct PasteAsked {
+    function: String,
+    /// egui is still to be asked for it, at the end of the frame.
+    pub request: bool,
+    since: f64,
+    at: Option<egui::Pos2>,
 }
 
 /// The nodes that a paste named, in its result or in the one command of a batch (`names.nodes`).

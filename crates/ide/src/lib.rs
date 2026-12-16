@@ -76,6 +76,7 @@ mod running;
 pub mod service;
 mod settings_dialog;
 mod split;
+mod structures;
 pub mod text;
 mod types;
 pub mod updates;
@@ -523,9 +524,7 @@ pub struct Ide {
     copying: Vec<clipboard::Copying>,
     /// The pastes sent, by function: the nodes pasted are selected once done.
     pasting: Vec<(String, Reply)>,
-    /// A paste asked by a menu or the palette, by function, until egui gives the text of the clipboard: whether egui is
-    /// still to be asked for it, at the end of the frame, and when it was asked.
-    paste_asked: Option<(String, bool, f64)>,
+    paste_asked: Option<clipboard::PasteAsked>,
 }
 
 /// The Escape that the Craft runtime routed to no component (nothing has its focus, nor a widget of the window), given
@@ -1069,9 +1068,10 @@ impl Ide {
             (None, Some(_)) => Some(keys::TEXT_SCOPE),
             (None, None) => None,
         };
-        let asked = self
-            .asked_paste(ctx)
-            .map(|(function, text)| CommandRef::with_params(keys::PASTE, json!({ "function": function, "text": text, "menu": true })));
+        let asked = self.asked_paste(ctx).map(|(function, text, at)| {
+            let at = at.map(|at| [at.x, at.y]);
+            CommandRef::with_params(keys::PASTE, json!({ "function": function, "text": text, "menu": true, "at": at }))
+        });
         let hits = ctx.input_mut(|input| self.dispatcher.dispatch(input, &self.keymap, &Active { panel, contexts: &[], typing }));
         // Ctrl+V brings the text of the clipboard with it.
         let commands = hits.into_iter().map(|hit| match hit.pasted {
@@ -1205,8 +1205,8 @@ impl Ide {
         for command in hits {
             self.run(command, host, &view, &mut outward);
         }
-        if let Some((_, ask, _)) = &mut self.paste_asked
-            && std::mem::take(ask)
+        if let Some(asked) = &mut self.paste_asked
+            && std::mem::take(&mut asked.request)
         {
             ui.ctx().send_viewport_cmd(egui::ViewportCommand::RequestPaste);
         }
@@ -3070,15 +3070,61 @@ impl Ide {
     fn open_quick(&mut self, view: &Published, function: &str, quick: labcraft_editor::Quick) {
         let Some(file) = file_of(view, function) else { return };
         let canvas = self.canvas_focus.as_ref().filter(|(focused, _)| focused == function).map(|(_, id)| *id);
-        let shown = view.window_of(function).map(|window| canvas_shown(window, &self.settings)).unwrap_or_default();
-        // The values a structure could look at: only quick insertion on the empty canvas lists the structures.
-        let seen = match quick.source {
-            labcraft_editor::Source::Nothing => {
-                self.drawn.get(function).map(|drawn| drawn.canvas.values_seen(&shown, &Selection::default(), Some(quick.screen))).unwrap_or_default()
-            }
-            _ => Vec::new(),
+        self.quick = Some(insert::QuickList::new(function.to_owned(), file, quick, canvas));
+    }
+
+    /// Takes a structure of `kind` as the tool of the canvas of `function` (notation 2.7), from a tile of `Palette`.
+    fn take_structure(&mut self, view: &Published, function: Option<&str>, kind: labcraft_diagram::StructureKind) {
+        let shows = |function: &&str| {
+            let tab = tab_of(view, function);
+            tab.view == ViewKind::Diagram || tab.split == Some(ViewKind::Diagram)
         };
-        self.quick = Some(insert::QuickList::new(function.to_owned(), file, quick, canvas, seen));
+        let Some(function) = function.filter(shows) else {
+            self.say(format!("{}: show the diagram of a function to draw it there", kind.keyword()));
+            return;
+        };
+        if let Some(why) = self.read_only(view, function) {
+            self.say(why);
+            return;
+        }
+        if let Some(drawn) = self.drawn.get_mut(function) {
+            drawn.canvas.draw_structure(labcraft_editor::NewStructure::of_a_hole(kind), None);
+        }
+    }
+
+    /// Why no gesture edits the diagram of `function` (ide.md 3), if none does.
+    fn read_only(&self, view: &Published, function: &str) -> Option<&'static str> {
+        if view.is_shipped(function) {
+            return Some(SHIPPED_READ_ONLY);
+        }
+        self.diagram_locked(view, &file_of(view, function)?, true)
+    }
+
+    /// The commands that write the arms that come with a wire of the value `from` on the input `to` of `function`, when it
+    /// is the first one of a `match` (notation 2.7): none for any other input, such as a `yield`, which `arm` names, nor for
+    /// a type whose only arm is `other`. `picked`: the node inserted with that wire, whose names they leave.
+    fn first_arms(
+        &self,
+        function: &str,
+        file: &str,
+        (to, arm): (&str, Option<&str>),
+        from: Option<&labcraft_editor::insertion::Wanted>,
+        picked: Option<&insert::Picked>,
+    ) -> Vec<Value> {
+        let Some(canvas) = self.drawn.get(function).map(|drawn| &drawn.canvas) else { return Vec::new() };
+        let (None, Some(structure), Some(from)) = (arm, canvas.first_wire_of(to), from) else { return Vec::new() };
+        let shown = canvas.names_shown();
+        let taken = match picked {
+            Some(picked) => insert::names_with(picked, shown),
+            None => shown,
+        };
+        let arms = structures::arms(from, &self.callables.catalog, &structures::library_of(file), &taken);
+        structures::write_arms(file, &structure, &arms)
+    }
+
+    /// The value that a command names `from` on the canvas of `function`, with its type.
+    fn value_named(&self, function: &str, from: &str) -> Option<labcraft_editor::insertion::Wanted> {
+        self.drawn.get(function)?.canvas.value_named(from)
     }
 
     /// "Surround with ▸" a structure of `kind` the nodes selected on the canvas of `function` (notation 2.6): at once for
@@ -3103,7 +3149,7 @@ impl Ide {
             return;
         }
         let Some(drawn) = self.drawn.get(function) else { return };
-        let seen = drawn.canvas.values_seen(&shown, &selection, None);
+        let seen = drawn.canvas.values_seen(&selection);
         let screen = drawn.canvas.selection_screen(&selection).unwrap_or_default();
         let canvas = self.canvas_focus.as_ref().filter(|(focused, _)| focused == function).map(|(_, id)| *id);
         // An `events` asks for the source of its first arm, over the sources that the frame offers (0.7.0).
@@ -3222,11 +3268,9 @@ impl Ide {
     /// lists them, where the `for` is.
     fn add_clause(&mut self, view: &Published, function: &str, structure: String) {
         let Some(file) = file_of(view, function) else { return };
-        let Some(window) = view.window_of(function) else { return };
-        let shown = canvas_shown(window, &self.settings);
-        let Some(drawn) = self.drawn.get(function) else { return };
+        let Some(drawn) = self.drawn.get(function).filter(|_| view.window_of(function).is_some()) else { return };
         let selection = Selection { nodes: vec![structure.clone()], ..Selection::default() };
-        let seen = drawn.canvas.values_seen(&shown, &selection, None);
+        let seen = drawn.canvas.values_seen(&selection);
         let screen = drawn.canvas.selection_screen(&selection).unwrap_or_default();
         let canvas = self.canvas_focus.as_ref().filter(|(focused, _)| focused == function).map(|(_, id)| *id);
         let around = values::Around::Clause { structure };
@@ -3333,33 +3377,49 @@ impl Ide {
     fn show_quick(&mut self, ctx: &egui::Context, host: &dyn Host) {
         let Some(mut list) = self.quick.take() else { return };
         let catalog = self.callables.catalog.clone();
-        match list.show(ctx, &catalog, &self.prefs.recent) {
+        let theme = self.theme();
+        let (callables, file) = (&mut self.callables, list.file.clone());
+        let mut block =
+            |ui: &egui::Ui, entry: &labcraft_editor::insertion::Entry, area: egui::Rect| callables.paint_small(ui, entry, area, &file, theme);
+        match list.show(ctx, insert::Shows { catalog: &catalog, recent: &self.prefs.recent, theme, block: &mut block }) {
             insert::Closed::Open => {
                 self.quick = Some(list);
                 return;
             }
             insert::Closed::Cancelled => {}
-            // A structure that needs a value asks for it first, where the list was.
-            insert::Closed::Picked(insert::Picked::Structure(kind)) if kind != "loop" => {
-                let around = values::Around::Empty { at: list.quick.at.unwrap_or_default(), within: list.quick.within.clone() };
-                let seen = std::mem::take(&mut list.seen);
-                let sources =
-                    (kind == "events").then(|| self.drawn.get(&list.function).map(|drawn| drawn.canvas.sources_offered(&seen)).unwrap_or_default());
-                let values = values::ValueList::new(list.function.clone(), list.file.clone(), kind, around, list.quick.screen, seen, list.canvas);
-                self.values = Some(values.with_sources(sources));
-                return;
+            // A structure is drawn by its two corners, on the wire it was chosen from, or on a hole (notation 2.7).
+            insert::Closed::Picked(insert::Picked::Structure(kind)) => {
+                let library = structures::library_of(&list.file);
+                if let Some(drawn) = self.drawn.get_mut(&list.function) {
+                    let new = match &list.quick.source {
+                        labcraft_editor::Source::Terminal { name, wanted, .. } | labcraft_editor::Source::Node { name, wanted } => {
+                            structures::on_a_wire(kind, name, wanted, &catalog, &library, &drawn.canvas.names_shown())
+                        }
+                        _ => labcraft_editor::NewStructure::of_a_hole(kind),
+                    };
+                    drawn.canvas.draw_structure(new, Some(list.quick.screen));
+                }
             }
+            insert::Closed::Paste => self.ask_paste(list.function.clone(), Some(list.quick.screen)),
             // A queue or a notifier asks next for its type (notation 2.6): the command waits for it.
             insert::Closed::Picked(insert::Picked::Entry(entry)) if insert::TYPED_AT_DROP.contains(&entry.call.as_str()) => {
                 if self.waits_for_type() {
                     return;
                 }
-                let (id, params) = insert::command(&list.file, &list.quick, &insert::Picked::Entry(entry.clone()), &catalog);
+                let picked = insert::Picked::Entry(entry.clone());
+                let Some((id, params)) = insert::command(&list.file, &list.quick, &picked, &catalog, Vec::new()) else { return };
                 self.untyped = Some(insert::Untyped { function: list.function.clone(), id, params, call: entry.call.clone() });
                 self.open_type_list(&list.function, list.file.clone(), types::Purpose::Insert { call: entry.call.clone() }, Some(list.quick.screen));
             }
             insert::Closed::Picked(picked) => {
-                let (id, params) = insert::command(&list.file, &list.quick, &picked, &catalog);
+                let arms = match &list.quick.source {
+                    labcraft_editor::Source::Terminal { name, arm, .. } => {
+                        let given = insert::gives(&list.quick, &picked, &catalog);
+                        self.first_arms(&list.function, &list.file, (name, arm.as_deref()), given.as_ref(), Some(&picked))
+                    }
+                    _ => Vec::new(),
+                };
+                let Some((id, params)) = insert::command(&list.file, &list.quick, &picked, &catalog, arms) else { return };
                 let reply = host.send(&id, params);
                 let call = match &picked {
                     insert::Picked::Entry(entry) => Some(entry.call.clone()),
@@ -3813,12 +3873,15 @@ impl Ide {
                 let function = function.or_else(|| self.canvas_focus.as_ref().map(|(function, _)| function.clone())).or(shown);
                 let (Some(host), Some(function)) = (host, function) else { return };
                 match params.get("text").and_then(Value::as_str) {
-                    // From a menu, the pointer is on the menu: the paste falls in the middle of the view.
+                    // From a menu, the pointer is on the menu: the paste falls where the canvas was right-clicked, or in
+                    // the middle of the view.
                     Some(text) => {
-                        let pointer = if params.get("menu").and_then(Value::as_bool) == Some(true) { None } else { self.pointer };
+                        let clicked = params.get("at").and_then(|at| serde_json::from_value::<[f32; 2]>(at.clone()).ok()).map(egui::Pos2::from);
+                        let menu = params.get("menu").and_then(Value::as_bool) == Some(true);
+                        let pointer = if menu { clicked } else { self.pointer };
                         self.paste(host, view, &function, text, pointer);
                     }
-                    None => self.paste_asked = Some((function, true, self.now)),
+                    None => self.ask_paste(function, None),
                 }
             }
             // F12 (decision of the owner, 2026-11-21): where the name at the cursor of the view Text is defined.
@@ -4326,6 +4389,7 @@ fn canvas_shown(window: &WindowShown, settings: &Values) -> Shown {
         stay_between_frames: settings.stay_between_frames,
         scroll_bars_always: settings.scroll_bars_always,
         gesture_hints: settings.gesture_hints,
+        right_click_menu: settings.right_click_menu,
     }
 }
 
@@ -4677,8 +4741,11 @@ impl Content<'_> {
             let before = self.ide.prefs.palette_list;
             let theme = self.ide.theme();
             let shows = panels::Shows { file: file.as_deref(), drawn_in, theme, list: &mut self.ide.prefs.palette_list };
-            panels::palette(ui, &mut self.ide.callables, shows);
+            let taken = panels::palette(ui, &mut self.ide.callables, shows);
             self.ide.prefs_changed |= before != self.ide.prefs.palette_list;
+            if let Some(kind) = taken {
+                self.ide.take_structure(self.view, function, kind);
+            }
         }
     }
 
@@ -5085,6 +5152,15 @@ impl Content<'_> {
         if view.main.function.as_deref() == Some(function) {
             self.ide.canvas_rect = Some(response.response.rect);
         }
+        // A structure dropped from `Palette` on a diagram that nothing edits: its preview goes, and the window says why.
+        if let Some(why) =
+            self.ide.read_only(view, function).filter(|_| response.intents.iter().any(|intent| matches!(intent, Intent::Structure { .. })))
+        {
+            if let Some(drawn) = self.ide.drawn.get_mut(function) {
+                drawn.canvas.cancel_move();
+            }
+            self.ide.say(why);
+        }
         if window.is_none() || disabled {
             return;
         }
@@ -5133,16 +5209,21 @@ impl Content<'_> {
                         if let (false, Some(object)) = (through.is_empty(), params.as_object_mut()) {
                             object.insert("through".to_owned(), json!(through));
                         }
+                        // The first wire of a `match` brings its arms (notation 2.7); the array of a `collect` has none.
+                        let value = self.ide.value_named(function, &from).filter(|_| !through.contains(&"collect"));
+                        let arms = self.ide.first_arms(function, &file, (&to, arm.as_deref()), value.as_ref(), None);
                         let params = insert::with_arm(params, arm.as_deref());
-                        let reply = match route {
-                            None => self.host.send("wire.connect", params),
-                            Some((wire, via)) => {
-                                let commands = json!([
-                                    { "id": "wire.connect", "params": params },
-                                    { "id": "wire.route", "params": { "file": file, "wire": wire, "via": via } },
-                                ]);
-                                self.host.send("commands.batch", json!({ "commands": commands, "label": "Branch Wire" }))
-                            }
+                        let label = if route.is_some() { "Branch Wire" } else { "Connect Wire" };
+                        let mut after: Vec<Value> = route
+                            .into_iter()
+                            .map(|(wire, via)| json!({ "id": "wire.route", "params": { "file": file, "wire": wire, "via": via } }))
+                            .collect();
+                        after.extend(arms);
+                        let reply = if after.is_empty() {
+                            self.host.send("wire.connect", params)
+                        } else {
+                            after.insert(0, json!({ "id": "wire.connect", "params": params }));
+                            self.host.send("commands.batch", json!({ "commands": after, "label": label }))
                         };
                         self.ide.edits.push((function.to_owned(), reply, None));
                     }
@@ -5161,6 +5242,13 @@ impl Content<'_> {
                 // Ctrl and a drag on a wired terminal: its wires to another terminal, in one step (notation 2.6).
                 Intent::Rewire { disconnect, connect } => {
                     if let Some(file) = file_of(view, function) {
+                        // The end of a wire taken to the hole of a `match` is its first wire too.
+                        let arms: Vec<Value> = connect
+                            .iter()
+                            .flat_map(|(from, to, _, _, arm)| {
+                                self.ide.first_arms(function, &file, (to, arm.as_deref()), self.ide.value_named(function, from).as_ref(), None)
+                            })
+                            .collect();
                         let commands: Vec<Value> = disconnect
                             .into_iter()
                             .map(|(wire, arm)| json!({ "id": "wire.disconnect", "params": insert::with_arm(json!({ "file": file, "wire": wire }), arm.as_deref()) }))
@@ -5168,6 +5256,7 @@ impl Content<'_> {
                                 let params = json!({ "file": file, "from": from, "to": to, "replace": replace, "accept_mismatch": accept_mismatch });
                                 json!({ "id": "wire.connect", "params": insert::with_arm(params, arm.as_deref()) })
                             }))
+                            .chain(arms)
                             .collect();
                         let reply = self.host.send("commands.batch", json!({ "commands": commands, "label": "Move Wire" }));
                         self.ide.edits.push((function.to_owned(), reply, None));
@@ -5175,6 +5264,14 @@ impl Content<'_> {
                 }
                 // Quick insertion (notation 2.6): the list opens where the wire was dropped.
                 Intent::QuickInsert(quick) => self.ide.open_quick(view, function, quick),
+                // A structure drawn by its two corners, or dropped from `Palette` (notation 2.7).
+                Intent::Structure { new, nodes, within, at, size } => {
+                    if let Some(file) = file_of(view, function) {
+                        let reply = self.host.send("structure.surround", structures::surround(&file, &new, &nodes, &within, at, size));
+                        self.ide.edits.push((function.to_owned(), reply, None));
+                    }
+                }
+                Intent::Paste(at) => self.ide.ask_paste(function.to_owned(), Some(at)),
                 // A function of the panel `Palette` dropped on the canvas (notation 2.5).
                 Intent::Drop { call, at, within, into } => {
                     if let Some(file) = file_of(view, function) {
@@ -5268,7 +5365,12 @@ impl Content<'_> {
                 // A pill dropped on a second input (notation 2.6): one step.
                 Intent::NamedConstant { value, name, at, within, first, second, replace, accept_mismatch } => {
                     if let Some(file) = file_of(view, function) {
-                        let batch = named_constant_batch(&file, &value, &name, at, &within, &first, &second, (replace, accept_mismatch));
+                        let given = insert::constant_value(&value, &self.ide.callables.catalog);
+                        let arms = self.ide.first_arms(function, &file, (&second.0, second.1.as_deref()), given.as_ref(), None);
+                        let mut batch = named_constant_batch(&file, &value, &name, at, &within, &first, &second, (replace, accept_mismatch));
+                        if let Some(commands) = batch.get_mut("commands").and_then(Value::as_array_mut) {
+                            commands.extend(arms);
+                        }
                         let reply = self.host.send("commands.batch", batch);
                         self.ide.edits.push((function.to_owned(), reply, None));
                     }

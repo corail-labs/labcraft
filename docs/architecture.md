@@ -2218,7 +2218,8 @@ pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gestur
 - **As step 4a writes them.** `ide.quick_insert` (Space) and `ide.delete` (Delete, Backspace), scope `Diagram`, menu
   `Edit`. The list of quick insertion (`insert.rs`) opens where the canvas says, takes the keyboard, and gives it back
   to the canvas when it closes; a choice is one `node.add` or `constant.add`, or a `commands.batch` ("Insert Node") of
-  it and its `wire.connect`, which names the new node `$0` (commands.md 6.7; decision of the owner, 2026-11-17). Delete
+  it and its `wire.connect`, which names the new node `$0` (commands.md 6.7; decision of the owner, 2026-11-17). From
+  0.8.0, a structure chosen there becomes the tool of two points of the canvas (15.4). Delete
   is a `commands.batch` ("Delete") of the `wire.disconnect` of the wires selected and of those of the terminals, then
   `node.delete`. The catalog is read again after each check (`Callables::catalog`); the recent insertions, at most 32,
   and the settings "autopatch from the keyboard" and "inserting into a wire" (both on) are preferences of the user.
@@ -2736,3 +2737,20 @@ Each step ends with something the owner tries. The blocks go apart, beside the o
 4. **Types.** A field of a struct (#276), the view `Type` (#277), the arms of an `events` (scenarios 7, 8 and 9).
 5. **The blocks** of `array`, `time`, `file`, `console` and the two of units (scenario 10). Needs 0 only.
 6. **The release.** `soak_bench` built with the mouse (scenario 1), the long fuzz, the notes.
+
+### 15.4 As step 1 writes it
+
+- **The tool of two points** is `Canvas::draw_structure` (`editor/src/framing.rs`): it takes a `NewStructure`, the head of
+  the structure for its preview and what it reads in place of its hole, and keeps the pointer, Enter and Escape until its
+  second corner, or Escape, or until another field takes the keyboard. Nothing else of the canvas reads them meanwhile. `labcraft_diagram::surrounding` gives the nodes,
+  the place and the size, worked out again only when a corner changes place on the grid; `previewed` gives the band and
+  the tabs. `Intent::Structure` is `structure.surround`. From its first corner, it is a gesture for the lock of 12.5. A
+  structure dragged from `Palette` is the same preview, at the default size, its payload the `NewStructure`.
+- **The list** is `ide/src/insert.rs`, its lines worked out from the catalog, the search and what is unfolded; the blocks
+  of its rows are those of the grid of `Palette`, asked in the same batches. `ide/src/structures.rs` says which structures
+  take a wire, what they read, and the arms of a type, from the variants that `functions.list` gives and with the names
+  that `edit` gives them (`labcraft_edit::match_arms`).
+- **The first wire of a `match`**: `Canvas::first_wire_of` says that an input is the hole of a `match` whose only arm is
+  `_`, and the window adds the commands of its arms to the batch of the wire, whichever gesture draws it.
+- **The right edge of an arm** is that of its structure: `parts::out_edge` lights it while a wire is drawn from a value of
+  the arm, asking `parts::edge_drop` what a drop there makes, so that the two never differ.

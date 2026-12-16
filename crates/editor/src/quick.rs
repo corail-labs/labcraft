@@ -38,6 +38,8 @@ pub struct Quick {
     /// Where the list opens, on the screen.
     pub screen: Pos2,
     pub source: Source,
+    /// A right-click opened it: "Paste" is at its bottom (notation 2.7).
+    pub paste: bool,
 }
 
 /// A function dragged from the panel `Palette`: the catalog and its entry, by its index, for its ghost and the wire it
@@ -71,6 +73,40 @@ pub(crate) fn frame_point(drawing: &Drawing, unit: Pos2) -> (i64, i64) {
 }
 
 impl Canvas {
+    /// Quick insertion at `unit`, from nothing: the whole list, the node in the frame under it.
+    pub(crate) fn quick_at(&self, drawing: &Drawing, visible: &dyn Fn(Option<usize>) -> bool, unit: Pos2, paste: bool) -> Quick {
+        let (within, at) = self.frame_under(drawing, visible, unit);
+        Quick { at: Some(at), within, screen: self.screen_of(unit), source: Source::Nothing, paste }
+    }
+
+    /// The structure whose arms come with the first wire on `to` (notation 2.7), as a command names it: `to`, as
+    /// `wire.connect` names it without `arm`, is the hole of a `match` whose only arm is still `other`. None for any other
+    /// input.
+    pub fn first_wire_of(&self, to: &str) -> Option<String> {
+        let drawing = self.drawing.as_ref()?;
+        let port = drawing.ports.iter().find(|port| port.input && !port.frame && port.name == to && port.holds == Holds::Hole)?;
+        let node = drawing.placed.get(port.placed?)?;
+        let [arm] = node.holds.as_slice() else { return None };
+        let alone = drawing.bodies.get(*arm).is_some_and(|body| body.arm == "_" && !body.events);
+        (alone && !node.name.is_empty()).then(|| node.name.clone())
+    }
+
+    /// The value that a command names `from`, with its type: none when no wire starts from it.
+    pub fn value_named(&self, from: &str) -> Option<Wanted> {
+        let drawing = self.drawing.as_ref()?;
+        let of_node = |port: &labcraft_diagram::Port| {
+            let node = port.placed.and_then(|placed| drawing.placed.get(placed))?;
+            (from.strip_prefix(node.name.as_str())?.strip_prefix('.')? == port.caption).then_some(())
+        };
+        let port = drawing.ports.iter().position(|port| !port.input && !port.name.is_empty() && (port.name == from || of_node(port).is_some()))?;
+        Wanted::of_port(drawing, port)
+    }
+
+    /// The names that the drawing shows, for a name that a gesture gives (N-14).
+    pub fn names_shown(&self) -> std::collections::BTreeSet<String> {
+        self.drawing.as_ref().map(|drawing| crate::signature::shown_names(drawing)).unwrap_or_default()
+    }
+
     /// Quick insertion from what the canvas holds (notation 2.6): the wire drawn from the keyboard, the terminal in
     /// focus, the one node selected (autopatch, when `autopatch` is on), the wire selected, else nothing; the node falls
     /// under `pointer` when it is on the canvas, else at the focus. None without a drawing.
@@ -94,7 +130,7 @@ impl Canvas {
             let arm = (!port.arm.is_empty()).then(|| port.arm.clone());
             let source = Source::Terminal { name: port.name.clone(), arm, wanted, replace };
             let (within, at) = self.frame_under(&drawing, &visible, unit);
-            return Some(Quick { at: Some(at), within, screen: to_screen(unit), source });
+            return Some(Quick { at: Some(at), within, screen: to_screen(unit), source, paste: false });
         }
         let found = self.index.find(&shown.selection);
         let under = pointer.filter(|at| rect.contains(*at)).map(unit_of);
@@ -106,7 +142,7 @@ impl Canvas {
             let name = nearest_entry(wire, near)?;
             let wanted = Wanted::of_wire(&drawing, group)?;
             let screen = near.map_or(rect.center(), to_screen);
-            return Some(Quick { at: None, within: crate::InFrame::default(), screen, source: Source::Wire { name, wanted } });
+            return Some(Quick { at: None, within: crate::InFrame::default(), screen, source: Source::Wire { name, wanted }, paste: false });
         }
         // One node selected: autopatch from its first output, the node to its right.
         if autopatch
@@ -122,13 +158,12 @@ impl Canvas {
             let source = output
                 .and_then(|output| Some(Source::Node { name: drawing.ports.get(output)?.name.clone(), wanted: Wanted::of_port(&drawing, output)? }))
                 .unwrap_or(Source::Nothing);
-            return Some(Quick { at, within, screen: to_screen(unit), source });
+            return Some(Quick { at, within, screen: to_screen(unit), source, paste: false });
         }
         // The whole list, under the pointer, else at the focus, else in the middle of the view.
         let focus = select::focus_rect(&drawing, &found).map(|area| area.center());
         let unit = under.or(focus).unwrap_or_else(|| unit_of(rect.center()));
-        let (within, at) = self.frame_under(&drawing, &visible, unit);
-        Some(Quick { at: Some(at), within, screen: to_screen(unit), source: Source::Nothing })
+        Some(self.quick_at(&drawing, &visible, unit, false))
     }
 
     /// The value of a variadic parameter or the element of an array in focus, as `input.remove_value` names it, and the

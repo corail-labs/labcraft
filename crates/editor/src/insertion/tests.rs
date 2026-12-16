@@ -217,6 +217,7 @@ fn calls(catalog: &Catalog, rows: &[Row]) -> Vec<String> {
         .map(|row| match row {
             Row::Typed(text) => format!("constant {text}"),
             Row::Entry(index) => catalog.entries.get(*index).map(|entry| entry.call.clone()).unwrap_or_default(),
+            Row::Structure(kind) => kind.keyword().to_owned(),
         })
         .collect()
 }
@@ -397,4 +398,21 @@ fn bits_and_integers_take_what_their_bound_holds() {
     assert_eq!(calls(&catalog, &catalog.rows("", Some(&back), &[])), ["core.not"], "and gives it back");
     let to_real = Wanted { from_output: false, ..real };
     assert_eq!(calls(&catalog, &catalog.rows("", Some(&to_real), &[])), ["core.not", "core.shl"], "an integer widens to an `f64` (3.4)");
+}
+
+/// Notation 2.7, "Once something is typed": the structures are among the answers by their name, the best match first, then
+/// the alphabet; none at rest, where they have their buttons.
+#[test]
+fn a_search_finds_the_structures_among_the_functions() {
+    let catalog = Catalog::new(&[
+        listed("", "format", "function", "", json!({})),
+        listed("", "former", "function", "", json!({})),
+        listed("", "zfor", "function", "", json!({})),
+    ]);
+    let rows =
+        |query: &str| calls(&catalog, &catalog.rows_with(query, None, &[], &[StructureKind::Match, StructureKind::Handle, StructureKind::For]));
+    assert_eq!(rows("for"), ["for", "format", "former", "zfor"].map(str::to_owned));
+    assert_eq!(rows(""), ["format", "former", "zfor"]);
+    assert_eq!(rows("hand"), ["handle"]);
+    assert_eq!(calls(&catalog, &catalog.rows("for", None, &[])).first().map(String::as_str), Some("format"));
 }

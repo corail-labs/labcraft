@@ -12,7 +12,7 @@ use egui::{CursorIcon, Modifiers};
 use crate::Shown;
 
 /// How a key reads in a hint: `Ctrl` and `Alt`, `Cmd` and `Option` on macOS (notation 2.6).
-pub(crate) const CTRL: &str = if cfg!(target_os = "macos") { "Cmd" } else { "Ctrl" };
+pub const CTRL: &str = if cfg!(target_os = "macos") { "Cmd" } else { "Ctrl" };
 pub(crate) const ALT: &str = if cfg!(target_os = "macos") { "Option" } else { "Alt" };
 
 /// What the pointer is over, as a press would take it.
@@ -160,6 +160,7 @@ const NOT_HINTED: &[(&str, &str)] = &[
     ("Right-click", "a node, a wire, a terminal"),
     ("Right-click", "the edge of the frame"),
     ("Right-click", "the empty canvas"),
+    ("Click, twice, or drag", "the canvas, with a structure chosen"),
     ("Drop", "from the panel"),
 ];
 

@@ -1029,6 +1029,9 @@ saying so (decision of the owner, 2026-11-15).
   `params.invalid`: the frame is that of the nodes (decision of the owner, 2026-11-18).
 - **A hole** (0.8.0). `?` as `selector` or `over` starts the structure from a hole (9.1), wired afterwards: a `match` has the
   single arm `_`, a `handle` its `ok` and `_`, and the clause of a `for` is named `item`. It is not a bound of a range.
+- **An output without a name** (0.8.0). `selector`, `over` and the notifier of `arm` are named by the name of the value, or
+  as `node.output` (9.2; `n.level(x)` in `arm`), which gives that output a name when it has none, as `wire.connect` does; a
+  bound of a range is a name.
 - **The head of each kind:**
   - `match` needs `selector`, a value. Its arms are those that make it complete: `true` and `false` for a boolean,
     each variant of an enumeration, and `_` alone for an integer or a string. A variant that holds values binds
@@ -1118,6 +1121,7 @@ saying so (decision of the owner, 2026-11-15).
 | `editor.route_with_shift_alt` | boolean | `false` | yes | Shift+Alt in place of Alt, for the drag on a wire with the modifier and on a terminal of a block (visual notation 2.6) |
 | `editor.autopatch` | boolean | `true` | yes | Autopatch from the keyboard (visual notation 2.6) |
 | `editor.into_wire` | boolean | `true` | yes | Inserting into a wire (visual notation 2.6) |
+| `editor.right_click` | `list`, `menu` | `list` | yes | What a right-click on the empty canvas opens: the list of quick insertion, or a menu with "Add a node…" and "Paste" (visual notation 2.7) |
 | `run.record_values` | boolean | `false` | no | A run records its values, its trace, for the wires (ide.md 3) |
 | `run.real_time` | boolean | `true` | no | A run of the window goes on the real clock (`mode: "real_time"`); off, on the simulated clock; the operator window runs in real time whatever it says, and `run.start` keeps its own default (ide.md 3) |
 | `ai.enabled` | boolean | `true` | no | The switch of AI: off, no agent attaches to the window, and the window shows nothing of AI (ide.md 8) |
@@ -1308,16 +1312,15 @@ stay with it.
 | A wire with bends | `wire.connect`, then one `wire.route` per frame with bends |
 | An open wire, wired | `wire.disconnect` of `value -> ?`, `wire.connect`, `wire.route` |
 | Moving the end of an open wire | `wire.disconnect` of `value -> ?`, then `wire.leave` |
-| The first wire of a `match` with the arm `_` alone | `wire.connect`, `structure.set_patterns` of `_` to the first arm, then `structure.add_arm` for each other one |
+| The first wire of a `match` with the arm `_` alone | `wire.connect`, `structure.set_patterns` of `_` to the first arm, then `structure.add_arm` for each other one; `wire.connect` alone, and `_` stays, for an enumeration of more than 256 variants *(proposed)* or that `functions.list` cuts |
 
 The fuzz of `edit` (architecture 12.10) runs the commands that edit with the others.
 
-**The settings.**
+**The settings.** `editor.right_click` is built, in 9.7.
 
 | Key | Values | Default | Project | What it does |
 |---|---|---|---|---|
 | `editor.click_terminal` | `wire`, `select` | `wire` | yes | What a click on a terminal does: `wire` selects it and starts a wire, `select` only selects it (visual notation 2.7) |
-| `editor.right_click` | `list`, `menu` | `list` | yes | What a right-click on the empty canvas opens: the list of quick insertion, or a menu with "Add a node…" and "Paste" (visual notation 2.7) |
 | `view.constant_names` | boolean | `false` | no | The name of every named constant beside it, those that a gesture gave included (visual notation 2.7) |
 
 ## 10. Left for later

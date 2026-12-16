@@ -10,10 +10,6 @@ use crate::{Canvas, Shown, arms_shown};
 /// The grid of a gesture (notation 2.4).
 const GRID: f32 = 8.0;
 
-/// The structures that surrounding makes and quick insertion lists, in the order of the menu (notation 2.6), `events`
-/// from 0.7.0.
-pub const STRUCTURES: [&str; 5] = ["match", "handle", "for", "loop", "events"];
-
 /// A value that a frame sees, by its name, with its type as the language writes it (empty when `check` does not know it).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Seen {
@@ -99,29 +95,25 @@ impl Canvas {
         (frame, snapped(drawing, body, unit), body)
     }
 
-    /// The values that a structure could look at or go over, with their types (notation 2.6): those that the frame sees,
-    /// of the nodes selected when `selection` names some, else of the frame under `screen`; the values that those nodes
-    /// read come first, then the others in the order of the drawing; none that the nodes make. Each value once.
-    pub fn values_seen(&self, shown: &Shown, selection: &Selection, screen: Option<Pos2>) -> Vec<Seen> {
+    /// The values that a structure around the nodes of `selection` could look at or go over, with their types (notation
+    /// 2.6): those that their frame sees; the values that those nodes read come first, then the others in the order of the
+    /// drawing; none that the nodes make. Each value once.
+    pub fn values_seen(&self, selection: &Selection) -> Vec<Seen> {
         let Some(drawing) = self.drawing.as_ref() else { return Vec::new() };
-        let found = self.index.find(selection);
-        let selected = &found.nodes;
-        let body = match selected.first().and_then(|placed| drawing.placed.get(*placed)) {
-            Some(node) => node.body,
-            None => {
-                let arms = arms_shown(drawing, shown);
-                let visible = |within: Option<usize>| within.is_none_or(|arm| arms.get(arm).copied().unwrap_or(false));
-                let unit = screen.map(|at| self.unit_at(at));
-                unit.map_or(0, |unit| self.frame_body(drawing, &visible, unit).2)
-            }
-        };
-        seen_by(drawing, body, selected)
+        let selected = self.index.find(selection).nodes;
+        let body = selected.first().and_then(|placed| drawing.placed.get(*placed)).map_or(0, |node| node.body);
+        seen_by(drawing, body, &selected)
     }
 
     /// The sources that an `events` made there could wait on (spec 6.5, notation 2.6): the controls of the panel and the
     /// element parameters of the function, then the notifiers among `seen`, which [`Canvas::values_seen`] gives.
     pub fn sources_offered(&self, seen: &[Seen]) -> Vec<String> {
         self.drawing.as_ref().map(|drawing| crate::sources::offered(drawing, seen, &[])).unwrap_or_default()
+    }
+
+    /// A point of the canvas, in units, on the screen.
+    pub(crate) fn screen_of(&self, unit: Pos2) -> Pos2 {
+        self.rect.min + (unit.to_vec2() - self.viewport.origin) * self.viewport.zoom
     }
 
     /// A point of the screen as a point of the canvas, in units.
@@ -178,8 +170,7 @@ impl Canvas {
     pub fn selection_screen(&self, selection: &Selection) -> Option<Pos2> {
         let drawing = self.drawing.as_ref()?;
         let area = crate::select::focus_rect(drawing, &self.index.find(selection))?;
-        let unit = area.left_bottom();
-        Some(self.rect.min + (unit.to_vec2() - self.viewport.origin) * self.viewport.zoom)
+        Some(self.screen_of(area.left_bottom()))
     }
 
     /// [`Canvas::frame_under`] a point of the screen, when the canvas holds a drawing.

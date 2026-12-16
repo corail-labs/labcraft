@@ -97,6 +97,7 @@ pub const DRAG_BETWEEN_FRAMES: &str = "editor.drag_between_frames";
 pub const ROUTE_WITH_SHIFT_ALT: &str = "editor.route_with_shift_alt";
 pub const AUTOPATCH: &str = "editor.autopatch";
 pub const INTO_WIRE: &str = "editor.into_wire";
+pub const RIGHT_CLICK: &str = "editor.right_click";
 pub const RECORD_VALUES: &str = "run.record_values";
 pub const REAL_TIME: &str = "run.real_time";
 pub const OPERATOR_WINDOW: &str = "panel.operator_window";
@@ -183,6 +184,13 @@ pub const KEYS: &[Key] = &[
     key(ROUTE_WITH_SHIFT_ALT, "Shift+Alt in place of Alt", "For a desktop that keeps Alt+drag.", Kind::Bool(false), true),
     key(AUTOPATCH, "Autopatch from the keyboard", "Quick insertion wires the new node to the selection.", Kind::Bool(true), true),
     key(INTO_WIRE, "Insert into a wire on a drop", "A node dropped on a wire goes into it.", Kind::Bool(true), true),
+    key(
+        RIGHT_CLICK,
+        "Right-click on the empty canvas",
+        "List: the list of the structures and the functions. Menu: a menu first, with Add a node and Paste.",
+        Kind::Choice(&["list", "menu"], "list"),
+        true,
+    ),
     key(RECORD_VALUES, "Record values", "A run records its values, its trace, for the wires.", Kind::Bool(false), false),
     key(REAL_TIME, "Real time", "A run of the window goes on the real clock; off, on the simulated clock.", Kind::Bool(true), false),
     key(OPERATOR_WINDOW, "Operator window", "The function whose operator window opens with the project.", Kind::Function, true),
@@ -485,6 +493,7 @@ impl Stores {
             route_with_shift_alt: on(ROUTE_WITH_SHIFT_ALT),
             autopatch: on(AUTOPATCH),
             into_wire: on(INTO_WIRE),
+            right_click_menu: named(RIGHT_CLICK) == "menu",
             record_values: on(RECORD_VALUES),
             real_time: on(REAL_TIME),
             ai: on(AI_ENABLED),
@@ -551,6 +560,8 @@ pub struct Values {
     pub route_with_shift_alt: bool,
     pub autopatch: bool,
     pub into_wire: bool,
+    /// `editor.right_click` is `menu`: a right-click on the empty canvas opens a menu before the list (notation 2.7).
+    pub right_click_menu: bool,
     pub record_values: bool,
     /// `run.real_time`: the clock of a run of the window (ide.md 2, #578); the operator window runs in real time whatever it is.
     pub real_time: bool,
@@ -861,6 +872,16 @@ mod tests {
         stores.project.insert(DRAG_ON_WIRE.to_owned(), json!("branch"));
         assert!(stores.values().branch_on_drag);
         assert!(find(DRAG_ON_WIRE).unwrap().refuses(&json!("both")).is_some());
+    }
+
+    /// `editor.right_click` on `menu` opens a menu before the list (notation 2.7); `list` is the default.
+    #[test]
+    fn a_right_click_opens_a_menu_only_on_menu() {
+        let mut stores = Stores::default();
+        assert!(!stores.values().right_click_menu);
+        stores.project.insert(RIGHT_CLICK.to_owned(), json!("menu"));
+        assert!(stores.values().right_click_menu);
+        assert!(find(RIGHT_CLICK).unwrap().refuses(&json!("palette")).is_some());
     }
 
     /// `editor.drag_between_frames` on `stay` swaps the two drops over another frame (notation 2.4); `move` is the default.

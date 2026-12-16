@@ -449,7 +449,8 @@ is level with it (decision of the owner, 2026-11-24).
   that junction follows the trunk. No syntax is added: the first `via` point of a branch that lies on a wire of the
   same value is its junction, a rule of the editor. Its tolerance, and what a junction does when an automatic trunk
   moves, are in 2.5.
-- **A right-click on the empty canvas** opens the palette of functions. Setting: "menu first".
+- **A right-click on the empty canvas** opens the list of quick insertion (2.6). Setting: "right-click on the empty canvas",
+  `menu` for a menu first.
 - **The name of a value bound to an output.** A value bound to an output of the function carries the name of that
   output (`voltage = core.with_unit(…)`, R-2); otherwise, the name that inserting its node would have given it (the
   name of the output of its function, numbered when taken, N-14). Unwiring it from the output renames it, and its
@@ -638,8 +639,9 @@ in progress writes nothing (2.4).
 | Double-click | the body of a call to a function of the project | Opens that function in a tab that stays, or in its window when it has one; "Open `name`" of the context menu of the node does the same. A function of the project is one of the folder given or of one of its sub-libraries: a call to a primitive, or to a function of a library shipped with LabCraft or given by `--lib-path`, opens nothing, and its menu has no such entry (decision of the owner, 2026-11-25) |
 | Right-click | a node, a wire, a terminal | The context menu of what it is on, each entry with its key. On a terminal of a node that holds nothing, "Make an input of the function" or "Make an output of the function": `signature.add` and `wire.connect` in one `commands.batch`, one step, the terminal named after it (N-14, numbered when the name is taken) and of its type; greyed when its type is not known. On an input of a node, "Constant…" (Enter, except on a wired input, where Enter selects the wire): the field of the double-click (below), empty on an input that is wired or holds nothing, `input.set_constant` on Enter, which replaces its wire in the same step; and "Remove the constant" (Delete) on one that holds a constant, even one too long for a field, `input.clear_constant`. Neither is offered on `after:`, on the template of a `string.format` or on an input of a structure. A right-click on the pill of a constant, or on the terminal of an input outside the box of its node, opens the menu of that node, on that input (decisions of the owner, 2026-11-29). On a value of a variadic parameter or an element of an array but the only one, "Remove value" (Delete): `input.remove_value`, the values after it move up one place (#419) |
 | Right-click | the edge of the frame, a terminal of the frame | "Add input" and "Add output": a field in place on that edge for its name (`name`, or `name = default` for an input), then the list of types, searched as quick insertion searches, the types of the language first, then those of the project and its libraries; a unit typed by its name gives the number of that unit (`mV` gives `f64[mV]`; `ohm`, `u` and `deg` spell `Ω`, `µ` and `°`), any named unit of spec 3.3 with its prefixes; the type chosen is `signature.add`. `name: type` typed in full adds it at once. On a terminal of the frame, also "Rename", "Type…" (the same list, `signature.set_type`), "Default…" (an input) and "Remove" (`signature.remove`), and "Remove the fixed position" on a terminal that `layout` places (decisions of the owner, 2026-11-19) |
-| Right-click | the empty canvas | The palette of functions (2.4); setting: "menu first" |
-| Drop | from the panel `Palette` ([ide.md](ide.md), 4) | `node.add` with `at`, where it is dropped; over a wire, into it (2.5) |
+| Right-click | the empty canvas | The list of quick insertion (below), "Paste" at its bottom. Setting: "right-click on the empty canvas", `menu` opens a menu first, "Add a node…" and "Paste" (0.8.0, 2.7) |
+| Click, twice, or drag | the canvas, with a structure chosen in the list or clicked in `Palette` | Draws the structure from corner to corner, around the nodes it touches: `structure.surround` with `at` and `size`. A double-click, or Enter, places it at its default size; Escape gives it up (0.8.0, 2.7) |
+| Drop | from the panel `Palette` ([ide.md](ide.md), 4) | `node.add` with `at`, where it is dropped; over a wire, into it (2.5). A structure, at its default size: `structure.surround` (2.7) |
 
 **The hints.** The status bar names what the rows above do on what the pointer is over (a node, a wire, a terminal), and
 with a modifier held, the rows of that modifier; its texts are the rows of this table, kept once in the editor
@@ -695,6 +697,7 @@ bear the name of a value. While the command of a field is on its way, no other f
   the wire was dropped, already wired, in one step (`node.add` and `wire.connect`, one `commands.batch`);
 - **Space on the empty canvas**: the whole list; the node falls under the pointer, or at the focus when the pointer is
   not on the canvas;
+- **a right-click on the empty canvas** (0.8.0): the same, with "Paste" at its bottom, which pastes there;
 - **Space with a node selected (autopatch)**: the node falls to the right of the one selected, without moving the
   others, and its first input that takes the first output of the selected node is wired to it. Setting: "autopatch
   from the keyboard", on by default; off, Space works as on the empty canvas;
@@ -709,16 +712,15 @@ and the variants that hold values (a construction), and a constant: text that re
 library. The order is deterministic and works offline: first what takes the type (when a wire filters), among those
 first the ones whose first required input takes it, then what this user inserted most recently, then the alphabet.
 The recent insertions are kept on the machine of the user; no model ranks the list and nothing asks the network. The filter is the predicate of `wire.connect`, so the list never offers what the drop would refuse.
-Each row shows the signature and the library. The arrows move in the list, Enter inserts, Escape closes. The node gets
+What it shows at rest, its rows and its height are in 2.7. The arrows move in the list, Enter inserts, Escape closes. The node gets
 its name at once (N-14), and the `use` it needs is added (`node.add`). A call of `queue.new` or `notifier.new`
 (0.7.0) asks next for its type, in the list of types of "Type…" (2.6), and is added with it (`queue.new<f64[A]>`);
 Escape there adds it without, which `check` reports (`LC3019`) until "Type…" on the block gives one
 (`node.set_types`, [commands.md](commands.md) 9.10). "Type…", in the context menu of a call to a generic function, opens
 that list once for each of its type variables, in order, and writes them in one step; Escape on any of them writes
 nothing. "Remove the types", in the context menu of a call that writes some, writes none (`[]`) (decisions of the owner,
-2026-12-09). The list also holds the structures, `match`, `handle`, `for`,
-`loop` and from 0.7.0 `events`, after what takes the type: Enter makes an empty one where the list was opened, in
-the frame under it (`structure.surround` with no nodes), and asks first for its value as surrounding does (below).
+2026-12-09). The list also holds the structures, `match`, `handle`, `for`, `loop` and `events`: one chosen is drawn by its
+two corners, on a hole or on the wire that the list was opened from (0.8.0, 2.7).
 
 **Surrounding with a structure.** "Surround with ▸ `match`, `handle`, `for`, `loop`, `events`" (`events` from 0.7.0), in the context menu of a
 selection, the menu `Edit` and the command palette, puts the selected nodes, of one frame, in a new structure
@@ -775,7 +777,8 @@ structure selected:
   that arm, on no terminal, as a loop takes a `collect`: `structure.add_yield`, which adds the output, after the others,
   that arm yielding the value and the other arms a hole (decision of the owner, 2026-11-30, #380). One that gives nothing
   (`_ = match …` without a `yield`) shows no terminal there, and takes it in the same way (0.8.0, 2.7). The arm is the
-  one shown in tabs, or, unfolded, the one whose edge it is. A wire from that output then takes it further.
+  one shown in tabs, or, unfolded, the one whose edge it is; an arm has no box, so its edge is that of its structure. A
+  wire from that output then takes it further.
 - **Removing a part.** "Remove carry `x`", "Remove clause `x`", "Remove collect `y`", "Remove last `y`", in the context menu of its
   terminal: `structure.remove_part`. Delete on the terminal still removes only what it holds (its wires, its constant).
 - **Changing how a loop takes a value out.** The context menu of the terminal of a carry, a `collect` or a `last` (`↻`,
@@ -898,14 +901,17 @@ pointer:
 
 - **At rest**, under the search field: `Structures`, one row of five buttons, `match`, `handle`, `for`, `loop` and
   `events`, each with its mark; `Recent`, the four functions inserted last; `Functions`, the libraries, folded, each
-  with how many functions it has. A click on a library or Right unfolds it. Left and Right go along the row of buttons.
+  with how many functions it has. A click on a library or Right unfolds it, Left folds it. Left and Right go along the row
+  of buttons.
 - **Once something is typed**, the titles go and the best answers come first, as 2.6 orders them, the structures among
   them by their name.
 - **A row** shows the icon of the function, its name, its signature with the names alone, `err` left out, and its
   library; the whole signature, with its types, is on hover.
 - **Its height** shows ten rows at least when the window holds them; with no room below the pointer, it opens upward.
 - **From a wire**, the structures that take its value stay, the others are greyed: `handle` for an error; `match` for a
-  boolean, an integer, a text or an enumeration; `for` for an array; `events` for a notifier.
+  boolean, an integer, a text or an enumeration; `for` for an array; `events` for a notifier. The functions that take it
+  are listed under them, unfolded, as 2.6 orders them. A wire drawn back from an input, and one that the node goes into,
+  keep no structure.
 - **From a right-click**, the list has `Paste` at its bottom. Setting: "right-click on the empty canvas", `list` by
   default; `menu` opens a menu first, with "Add a node…" and "Paste".
 
@@ -930,12 +936,14 @@ becomes a cross with the mark of the structure, for one structure.
 - **Its entry is a hole** `?`, wired afterwards: no list of values opens first. `match` starts with the arm `other`,
   `handle` with `ok` and `other`, `loop` with the hole of its `until`, and `events` with `timeout 1 s`. "Surround with
   ▸" (2.6) keeps its list of values, since the selection already says what it reads. A structure chosen from a wire
-  takes that wire in place of the hole.
+  takes that wire in place of the hole, an output without a name getting one; a `match` has the arms of its type at once,
+  and an `events` the arm of that notifier with its value, `level(x)`, in place of its `timeout`.
 - **The arms come with the first wire.** The first wire on the hole of a `match` whose only arm is still `other` writes
   its arms: `true` and `false`, or each variant of an enumeration. The nodes of `other` stay in the first. It is the
-  same step as the wire.
-- **A refusal** is said at the second corner, in the status bar, and writes nothing: the refusals of
-  `structure.surround` ([commands.md](commands.md), 9.6).
+  same step as the wire, whether the wire is drawn, brought there by Ctrl and a drag, or comes with a node inserted from
+  the hole.
+- **A refusal** is said at the second corner, in the band of messages at the top of the window, as every refusal, and
+  writes nothing: the refusals of `structure.surround` ([commands.md](commands.md), 9.6).
 
 **Constants.** The shape of a constant says its type, and its color doubles it (4.3). It holds for every constant:
 written on a terminal, named (3.1), the default of an input of the function, the first value of a register.

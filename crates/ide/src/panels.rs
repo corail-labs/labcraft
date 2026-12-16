@@ -9,7 +9,7 @@ use std::sync::{Arc, OnceLock};
 use egui::RichText;
 use kit_shell::icon::{self, Icon};
 use kit_shell::inspector::{self, Field, Section};
-use labcraft_diagram::{CallBlock, Drawing, Overlay};
+use labcraft_diagram::{CallBlock, Drawing, Overlay, StructureKind};
 use labcraft_editor::insertion::{self, Catalog, EntryKind};
 use labcraft_editor::{Dragged, own_name};
 use labcraft_engine::drawings::TracePart;
@@ -674,7 +674,7 @@ fn same(one: &DrawnFor, other: &DrawnFor) -> bool {
 /// cell is a box; the frame never waits for it (architecture 12.7).
 #[derive(Default)]
 struct Blocks {
-    /// The file they are drawn in, as the palette last gave it.
+    /// The file they are drawn in, as the palette gave it at this frame, or else the list of quick insertion.
     file: Option<String>,
     /// What the drawings of `fresh` were drawn for.
     drawn_for: Option<DrawnFor>,
@@ -695,7 +695,7 @@ impl Blocks {
     /// The reply of the batch asked, once it comes; then the next batch, of the cells shown whose drawing is not fresh.
     fn refresh(&mut self, host: &dyn Host, checks: u64, settings: &Arc<Stores>) {
         let wanted = std::mem::take(&mut self.wanted);
-        let Some(file) = self.file.clone() else { return };
+        let Some(file) = self.file.take() else { return };
         let now = (file.clone(), checks, settings.clone());
         if !self.drawn_for.as_ref().is_some_and(|before| same(before, &now)) {
             // The drawings of the cells shown stay until theirs come; the others go.
@@ -819,10 +819,93 @@ impl Callables {
         self.ghost = None;
     }
 
+    /// Paints the block of `entry` in `area`, as large as it holds, as its call draws it in `file` (notation 2.7, a row of the
+    /// list of quick insertion): a box until its drawing comes, and for a type.
+    pub fn paint_small(&mut self, ui: &egui::Ui, entry: &insertion::Entry, area: egui::Rect, file: &str, theme: labcraft_editor::Theme) {
+        let blocks = &mut self.blocks;
+        if blocks.file.is_none() {
+            blocks.file = Some(file.to_owned());
+        }
+        let function = entry.kind == EntryKind::Function;
+        let drawing = blocks.drawn.get(&entry.call).and_then(Option::as_ref).filter(|_| function);
+        let size = labcraft_editor::call_size(drawing);
+        match drawing {
+            Some(drawing) => {
+                let zoom = (area.width() / size.x).min(area.height() / size.y).min(1.0);
+                labcraft_editor::paint_call(ui.painter(), ui.ctx(), theme, zoom, area.center() - size * zoom / 2.0, drawing);
+            }
+            None => {
+                let stroke = egui::Stroke::new(1.0, theme.color("node.stroke"));
+                let side = egui::Rect::from_center_size(area.center(), egui::Vec2::splat(area.height() - 4.0));
+                ui.painter().rect(side, 2.0, theme.color("node.fill"), stroke, egui::StrokeKind::Inside);
+            }
+        }
+        if function && !blocks.wanted.contains(&entry.call) {
+            blocks.wanted.push(entry.call.clone());
+        }
+        if blocks.waiting() {
+            ui.ctx().request_repaint();
+        }
+    }
+
     /// The entry of a function of the project: its library is the root, `""`.
     pub fn own(&self, function: &str) -> Option<&Callable> {
         self.list.iter().find(|callable| callable.library.is_empty() && callable.name == function)
     }
+}
+
+/// The room around a tile of a structure, its mark in it, in points *(proposed)*.
+const TILE: egui::Vec2 = egui::vec2(48.0, 34.0);
+const TILE_MARK: f32 = 18.0;
+
+/// The structures, the first group of `Palette` (notation 2.7, ide.md 4): a click on one gives it back, to draw it by its
+/// two corners; a drag places it at its default size where it is dropped.
+fn structures(ui: &mut egui::Ui, search: &str, grid: bool, theme: labcraft_editor::Theme) -> Option<StructureKind> {
+    let mut taken = None;
+    let shown = StructureKind::ALL.into_iter().filter(|kind| Catalog::search(search, kind.keyword(), "").is_some());
+    let tiles = |ui: &mut egui::Ui| {
+        for kind in shown.clone() {
+            let word = kind.keyword();
+            let sense = egui::Sense::click_and_drag();
+            let response = if grid {
+                grid::cell(ui, TILE, word, sense, |painter, corner| {
+                    let area = egui::Rect::from_min_size(corner, TILE);
+                    painter.rect_stroke(area, 3.0, egui::Stroke::new(1.0, theme.color("node.stroke")), egui::StrokeKind::Inside);
+                    labcraft_editor::paint_structure_mark(painter, theme, kind, area.center(), TILE_MARK, 1.0);
+                })
+            } else {
+                ui.add(egui::Label::new(RichText::new(word).monospace()).selectable(false).sense(sense))
+            };
+            if response.drag_started() {
+                response.dnd_set_drag_payload(labcraft_editor::NewStructure::of_a_hole(kind));
+            }
+            if response.dragged() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+            } else if response.hovered() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
+            }
+            if response.clicked() {
+                taken = Some(kind);
+            }
+            response.on_hover_text(format!("`{word}`: click, then draw it from corner to corner; or drag it to the canvas"));
+        }
+    };
+    if !search.is_empty() {
+        if grid {
+            ui.horizontal_wrapped(tiles)
+        } else {
+            ui.vertical(tiles)
+        };
+    } else {
+        egui::CollapsingHeader::new("Structures").default_open(true).show(ui, |ui| {
+            if grid {
+                ui.horizontal_wrapped(tiles)
+            } else {
+                ui.vertical(tiles)
+            };
+        });
+    }
+    taken
 }
 
 /// What `Palette` shows the functions with (ide.md 4): `file`, the file of the function shown, which a function dragged
@@ -838,8 +921,8 @@ pub struct Shows<'a> {
 /// `Palette`: the functions to place, by library, searched as quick insertion searches, in a grid of their blocks, each
 /// with its name under it, or in a list, as the menu … after the search field chooses (ide.md 4); each dragged onto the
 /// canvas. A drop in a window of its own (ide.md 9) gets the ghost drawn in the file shown all the same: the same block
-/// but for a band, accepted.
-pub fn palette(ui: &mut egui::Ui, callables: &mut Callables, shows: Shows<'_>) {
+/// but for a band, accepted. The structures come first (notation 2.7): the one clicked, if any, is given back.
+pub fn palette(ui: &mut egui::Ui, callables: &mut Callables, shows: Shows<'_>) -> Option<StructureKind> {
     let Shows { file, drawn_in, theme, list } = shows;
     ui.horizontal(|ui| {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -880,7 +963,9 @@ pub fn palette(ui: &mut egui::Ui, callables: &mut Callables, shows: Shows<'_>) {
             }
         }
     };
+    let mut taken = None;
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+        taken = structures(ui, search.trim(), grid, theme);
         if search.trim().is_empty() {
             let mut by_library: BTreeMap<&str, Vec<&Callable>> = BTreeMap::new();
             for callable in callables_list.iter() {
@@ -901,6 +986,7 @@ pub fn palette(ui: &mut egui::Ui, callables: &mut Callables, shows: Shows<'_>) {
     if blocks.waiting() {
         ui.ctx().request_repaint();
     }
+    taken
 }
 
 /// How a call names the callable: `visa.open`, `settle`.

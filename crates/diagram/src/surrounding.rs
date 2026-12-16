@@ -11,7 +11,7 @@ use crate::place::{TerminalLabel, body_header, body_top, label_zone};
 use crate::reframing::{Bound, Source, Spot, lifted, reads};
 use crate::route::channel_width;
 use crate::routing::{Anchor, Standing};
-use crate::shape::{Drawing, Placed};
+use crate::shape::{Drawing, Placed, Shape};
 use crate::size;
 use crate::style;
 
@@ -19,14 +19,66 @@ use crate::style;
 /// style draws.
 const GRID: i64 = 800;
 
-/// The structure that a hole starts, as its title writes it.
-fn title(kind: StructureKind) -> &'static str {
-    match kind {
-        StructureKind::Match => "match ?",
-        StructureKind::Handle => "handle ?",
-        StructureKind::For => "for item in ?",
-        StructureKind::Loop => "loop",
-        StructureKind::Events => "events",
+/// The arm that an `events` starts from when it has no source yet (notation 2.7), as the text writes it.
+pub const FIRST_EVENT: &str = "timeout 1 s";
+
+/// The head of a structure not made yet: its title and its tabs, as the drawing of what is written shows them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Head {
+    pub kind: StructureKind,
+    /// `match ?`, `handle err`.
+    pub title: String,
+    /// The titles of its arms, the first shown; none for a loop.
+    pub tabs: Vec<String>,
+    /// Its arm waits on a notifier, whose title has the colour of channels (notation 5.3).
+    pub channel: bool,
+}
+
+impl Head {
+    /// That of a structure that starts from a hole (notation 2.7).
+    pub fn of_a_hole(kind: StructureKind) -> Head {
+        let (title, tabs): (_, &[&str]) = match kind {
+            StructureKind::Match => ("match ?", &["other"]),
+            StructureKind::Handle => ("handle ?", &["ok", "other"]),
+            StructureKind::For => ("for item in ?", &[]),
+            StructureKind::Loop => ("loop", &[]),
+            StructureKind::Events => ("events", &[FIRST_EVENT]),
+        };
+        Head { kind, title: title.to_owned(), tabs: tabs.iter().map(|&tab| tab.to_owned()).collect(), channel: false }
+    }
+
+    /// That of a structure that reads a value: `reads`, what its title writes after its keyword (`state`, `reading in
+    /// readings`); `arms`, the patterns of its arms as the text writes them, none for those it has from a hole.
+    pub fn on(kind: StructureKind, reads: &str, arms: &[String]) -> Head {
+        let hole = Head::of_a_hole(kind);
+        let title = match kind {
+            StructureKind::Loop | StructureKind::Events => hole.title,
+            StructureKind::Match | StructureKind::Handle | StructureKind::For => format!("{} {reads}", kind.keyword()),
+        };
+        let tabs = if arms.is_empty() { hole.tabs } else { arms.iter().map(|arm| caption(arm)).collect() };
+        Head { kind, title, tabs, channel: kind == StructureKind::Events && !arms.is_empty() }
+    }
+
+    /// The most values that the pattern of one of its arms binds, each a terminal on the left of that arm: one for
+    /// `level(x)`.
+    fn binds(&self) -> usize {
+        self.tabs.iter().filter_map(|tab| tab.split_once('(')).map(|(_, values)| values.split(',').count()).max().unwrap_or(0)
+    }
+
+    /// The width that its title and its tabs need.
+    fn width(&self) -> i64 {
+        let tabs: Vec<&str> = self.tabs.iter().map(String::as_str).collect();
+        crate::header_width(&self.title, None, Family::of_kind(self.kind)).max(crate::tabs_width(&tabs))
+    }
+}
+
+/// How a tab shows the pattern of an arm (notation 5.2), as the drawing of the arm written does: the variant without its
+/// type, `other` for `_`.
+fn caption(pattern: &str) -> String {
+    let (path, values) = pattern.split_at(pattern.find('(').unwrap_or(pattern.len()));
+    match path {
+        "_" => "other".to_owned(),
+        _ => format!("{}{values}", path.rsplit('.').next().unwrap_or(path)),
     }
 }
 
@@ -58,10 +110,11 @@ impl Surrounding {
     }
 }
 
-/// A structure of `kind` in the frame `body`, from the corner `from` to the corner `to`, in hundredths of the drawing. Both
+/// A structure of head `head` in the frame `body`, from the corner `from` to the corner `to`, in hundredths of the drawing. Both
 /// land on the grid of 8 of that frame, whatever the second one is over. Its box goes past them where it must: up for its
 /// band and its tabs, since a new structure is in tabs (notation 5.2), sideways and down for a node half inside.
-pub fn surrounding(drawing: &Drawing, kind: StructureKind, body: usize, from: (i64, i64), to: (i64, i64)) -> Option<Surrounding> {
+pub fn surrounding(drawing: &Drawing, head: &Head, body: usize, from: (i64, i64), to: (i64, i64)) -> Option<Surrounding> {
+    let kind = head.kind;
     let origin = drawing.bodies.get(body)?.origin;
     let near = |value: i64| (value + GRID / 2).div_euclid(GRID) * GRID;
     let down_to = |value: i64| value.div_euclid(GRID) * GRID;
@@ -88,8 +141,14 @@ pub fn surrounding(drawing: &Drawing, kind: StructureKind, body: usize, from: (i
     let before = margin + room(kind.loops(), !crossing.entering.is_empty());
     let names = crossing.leaving_zone(kind);
     let after = channel(&crossing.leaving) + names + margin;
-    let standing: HashMap<usize, &Standing> =
-        drawing.routing.get(body).into_iter().flat_map(|routing| &routing.nodes).filter_map(|node| Some((node.placed?, node))).collect();
+    let standing: HashMap<usize, &Standing> = drawing
+        .routing
+        .get(body)
+        .filter(|_| !nodes.is_empty())
+        .into_iter()
+        .flat_map(|routing| &routing.nodes)
+        .filter_map(|node| Some((node.placed?, node)))
+        .collect();
     // The farthest that they reach left of their blocks, and the widest block with what it reaches on its right.
     let mut widest: Option<(i64, i64)> = None;
     for &(at, placed) in &touched {
@@ -111,22 +170,30 @@ pub fn surrounding(drawing: &Drawing, kind: StructureKind, body: usize, from: (i
         bottom = bottom.max(up_to(y + style::wire_gap() + below));
     }
     // What the automatic placement of the body needs, which no size goes under (spec 11): across, its title, and the names
-    // on its two edges around its widest node; down, the terminals of its edges a place apart, and a place more, since the
-    // wires are straightened.
-    let mut across = crate::header_width(title(kind), None, Family::of_kind(kind)) + 2 * margin;
-    let mut down = above + below;
+    // on its two edges around its widest node; down, the terminals of its edges a place apart, and with nodes a place more,
+    // since the wires are straightened.
+    let mut across = head.width().max(crossing.entering_zone(kind) + channel_width(1) + names) + 2 * margin;
+    let terminals = crossing.terminals(kind, head.binds());
+    let down = match (terminals, widest) {
+        (0, _) => above + below,
+        (count, None) => size::up(above + style::slot() / 2) + (count - 1) * style::slot() + style::slot() / 2 + below,
+        (count, Some(_)) => above + below + (count + 1) * style::slot(),
+    };
     if let Some((reach, widest)) = widest {
         // Its block on the grid, as the column of a node is (notation 2.2).
         let start = size::up(crossing.entering_zone(kind) + channel(&crossing.entering) + reach);
         across = across.max(margin + start + widest + after);
-        down += match crossing.terminals(kind) {
-            0 => 0,
-            count => (count + 1) * style::slot(),
-        };
     }
     right = right.max(left + up_to(across));
     bottom = bottom.max(top + up_to(down));
     Some(Surrounding { nodes, area: (left + origin.0, top + origin.1, right - left, bottom - top), origin })
+}
+
+/// The frame previewed (notation 2.7): its band with its title, and its tabs, without its ground, which would hide the nodes
+/// it takes; its edge is for the canvas, dashed. `body`: the frame it goes in.
+pub fn previewed(drawing: &Drawing, head: &Head, body: usize, area: (i64, i64, i64, i64)) -> Vec<Shape> {
+    let depth = drawing.trace.bodies.get(body).map_or(0, |plan| plan.depth);
+    crate::head_shapes(head, area, depth)
 }
 
 /// What crosses the edge of a structure put around some nodes of one body, each value once, by the width of its name with
@@ -180,13 +247,14 @@ impl Crossing {
         label_zone(self.leaving.iter().copied().chain(until).max())
     }
 
-    /// How many places the terminals of its edges take, one below the other (notation 5).
-    fn terminals(&self, kind: StructureKind) -> i64 {
+    /// How many places the terminals of its edges take, one below the other (notation 5); `bound`: the values that an arm
+    /// binds, beside those that enter.
+    fn terminals(&self, kind: StructureKind, bound: usize) -> i64 {
         let count = if kind.loops() {
             // One list for its two edges: its `until`, or the clause of a `for`, with what crosses them.
             self.entering.len() + self.leaving.len() + 1
         } else {
-            self.entering.len().max(self.leaving.len())
+            (self.entering.len() + bound).max(self.leaving.len())
         };
         i64::try_from(count).unwrap_or(0)
     }

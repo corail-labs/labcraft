@@ -2146,7 +2146,7 @@ fn a_structure_drawn_by_two_corners_is_written_as_previewed() {
             let before = drawn(&mut session, "h.lcf", GAINED);
             let (ox, oy) = before.bodies[0].origin;
             let point = |(x, y): (i64, i64)| (ox + x * 100, oy + y * 100);
-            let seen = labcraft_diagram::surrounding(&before, structure, 0, point(from), point(to)).unwrap();
+            let seen = labcraft_diagram::surrounding(&before, &labcraft_diagram::Head::of_a_hole(structure), 0, point(from), point(to)).unwrap();
             let (at, size) = (seen.at(), seen.size());
             let names: Vec<&str> = seen.nodes.iter().map(|&node| before.placed[node].name.as_str()).collect();
             let alone = from == corners[3].0;
@@ -2196,11 +2196,108 @@ fn an_empty_structure_is_drawn_at_its_default_size() {
         let (w, h) = (result["names"]["size"][0].as_i64().unwrap(), result["names"]["size"][1].as_i64().unwrap());
         assert!(after.contains(&format!("    frame #{kind}_node size ({w}, {h})\n    node #{kind}_node at (40, 80)\n")), "{after}");
         let drawing = drawn(&mut session, "f.lcf", &after);
-        let seen = labcraft_diagram::surrounding(&drawing, structure, 0, (100_000, 0), (116_000, 9_600)).unwrap();
+        let seen = labcraft_diagram::surrounding(&drawing, &labcraft_diagram::Head::of_a_hole(structure), 0, (100_000, 0), (116_000, 9_600)).unwrap();
         assert_eq!((seen.nodes.as_slice(), seen.size()), (&[][..], (w, h)), "{kind}: the preview of an empty one");
         ok(&mut session, "history.undo", json!({}));
         assert_eq!(text(&memory, "/p/f.lcf"), before);
     }
+}
+
+/// Two corners on one spot, away from every node: the least that the structure needs, as it is written.
+#[test]
+fn a_structure_drawn_on_one_spot_is_written_as_previewed() {
+    for (structure, kind) in STRUCTURES {
+        let (mut session, memory) = session();
+        memory.put("/p/h.lcf", GAINED);
+        let drawing = drawn(&mut session, "h.lcf", GAINED);
+        let (ox, oy) = drawing.bodies[0].origin;
+        let corner = (ox + 80_000, oy + 40_000);
+        let seen = labcraft_diagram::surrounding(&drawing, &labcraft_diagram::Head::of_a_hole(structure), 0, corner, corner).unwrap();
+        let (at, size) = (seen.at(), seen.size());
+        let mut params = json!({ "file": "h.lcf", "kind": kind, "at": [at.0, at.1], "size": [size.0, size.1] });
+        starts_from_a_hole(&mut params);
+        let result = ok(&mut session, "structure.surround", params);
+        assert_eq!((&result["names"]["at"], &result["names"]["size"]), (&json!([at.0, at.1]), &json!([size.0, size.1])), "{kind}");
+    }
+}
+
+/// The same for a structure chosen from a wire (notation 2.7): its head is longer, and its tabs are those of its arms.
+#[test]
+fn a_structure_drawn_on_a_wire_is_written_as_previewed() {
+    use labcraft_diagram::StructureKind::{Events, For, Handle, Match};
+    let before = GAINED
+        .replace("offset: f64)", "offset: f64, a_boolean_of_a_long_name: bool, fault: error, readings: [f64], level_of_the_tank: notifier<f64>)");
+    let cases = [
+        (Match, "match", "selector", "a_boolean_of_a_long_name", "match a_boolean_of_a_long_name", &["true", "false"][..]),
+        (Handle, "handle", "selector", "fault", "handle fault", &["ok", "other"]),
+        (For, "for", "over", "readings", "for reading in readings", &[]),
+        (Events, "events", "arm", "level_of_the_tank(x)", "events", &["level_of_the_tank(x)"]),
+    ];
+    for (kind, word, key, reads, title, tabs) in cases {
+        let (mut session, memory) = session();
+        memory.put("/p/h.lcf", before.as_str());
+        let drawing = drawn(&mut session, "h.lcf", &before);
+        let head =
+            labcraft_diagram::Head { kind, title: title.to_owned(), tabs: tabs.iter().map(|&tab| tab.to_owned()).collect(), channel: kind == Events };
+        // Far from the nodes, from a corner to itself: what the head needs.
+        let (ox, oy) = drawing.bodies[0].origin;
+        let corner = (ox + 80_000, oy + 40_000);
+        let seen = labcraft_diagram::surrounding(&drawing, &head, 0, corner, corner).unwrap();
+        let (at, size) = (seen.at(), seen.size());
+        let mut params = json!({ "file": "h.lcf", "kind": word, "at": [at.0, at.1], "size": [size.0, size.1] });
+        params[key] = json!(reads);
+        let result = ok(&mut session, "structure.surround", params);
+        let written = (&result["names"]["at"], &result["names"]["size"]);
+        assert_eq!(written, (&json!([at.0, at.1]), &json!([size.0, size.1])), "{word}: {}", text(&memory, "/p/h.lcf"));
+    }
+}
+
+/// Commands.md 9.6, "An output without a name": `node.output` gives it one (N-14), and the arms are those of its type;
+/// empty, and around a node that reads it.
+#[test]
+fn a_structure_starts_from_an_output_that_has_no_name() {
+    let (mut session, memory) = session();
+    memory.put(
+        "/p/both.lcf",
+        "labcraft 1\n\nuse core\n\nfn both(x: f64) -> (low: bool, high: bool) {\n    low = core.lt(x, 1.0)\n    high = core.gt(x, 2.0)\n}\n",
+    );
+    let before = "labcraft 1\n\nuse core\n\nfn h(x: f64) -> () {\n    a = core.neg(x)\n    low, _ = both(x)\n}\n";
+    let arms =
+        |first: &str| format!("    #match_node: _ = match high {{\n        true => {{\n{first}        }}\n        false => {{\n        }}\n    }}\n");
+    for (nodes, after) in [
+        (json!([]), format!("    a = core.neg(x)\n    low, high = both(x)\n{}}}\n", arms(""))),
+        (json!(["a"]), format!("    low, high = both(x)\n{}}}\n", arms("            a = core.neg(x)\n"))),
+    ] {
+        memory.put("/p/h.lcf", before);
+        ok(&mut session, "structure.surround", json!({ "file": "h.lcf", "kind": "match", "selector": "low.high", "nodes": nodes }));
+        let found = text(&memory, "/p/h.lcf");
+        let body = found.split("\nlayout {").next().unwrap();
+        assert_eq!(body, format!("labcraft 1\n\nuse core\n\nfn h(x: f64) -> () {{\n{after}"), "{nodes}");
+    }
+    // A file written by hand, its blank lines and its lines out of order: the type is that of the value all the same.
+    let by_hand = "labcraft 1\nuse core\n\n\n\nfn h(x: f64) -> () {\n\n    b = core.neg(a)\n\n\n    a = core.neg(x)\n    low, _ = both(x)\n}\n";
+    memory.put("/p/h.lcf", by_hand);
+    ok(&mut session, "structure.surround", json!({ "file": "h.lcf", "kind": "match", "selector": "low.high" }));
+    let found = text(&memory, "/p/h.lcf");
+    assert!(found.contains(&arms("")), "{found}");
+    // The source of an `events`, as a wire from that output chooses it.
+    memory.put(
+        "/p/watch.lcf",
+        "labcraft 1\n\nuse core\n\nfn watch(x: notifier<f64>) -> (count: f64, level: notifier<f64>) {\n    count = core.neg(1.0)\n    level = x\n}\n",
+    );
+    memory.put("/p/h.lcf", "labcraft 1\n\nfn h(x: notifier<f64>) -> () {\n    count, _ = watch(x)\n}\n");
+    ok(&mut session, "structure.surround", json!({ "file": "h.lcf", "kind": "events", "arm": "count.level(x2)" }));
+    let found = text(&memory, "/p/h.lcf");
+    let waits = "    count, level = watch(x)\n    #events_node: _ = events {\n        level(x2) => {\n        }\n    }\n";
+    assert!(found.contains(waits), "{found}");
+    // Neither an output of the node nor a node: refused, about the parameter given.
+    memory.put("/p/h.lcf", before);
+    for (selector, code) in [("low.none", "edit.unknown"), ("x.low", "params.invalid")] {
+        let params = json!({ "file": "h.lcf", "kind": "match", "selector": selector });
+        let error = refused(&mut session, &Author::User, "structure.surround", params);
+        assert_eq!((error.code, error.parameter.as_deref()), (code, Some("selector")), "{selector}");
+    }
+    assert_eq!(text(&memory, "/p/h.lcf"), before);
 }
 
 /// Scenario 3, point 5: nodes that cannot go in, and nothing is written.

@@ -7,10 +7,10 @@
 //! match of the search, then what the user inserted most recently, then the alphabet. No model ranks the list and
 //! nothing asks the network.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
-use labcraft_diagram::Drawing;
-use labcraft_types::listing::{Slot as ListedSlot, SlotFit, Typed};
+use labcraft_diagram::{Drawing, StructureKind};
+use labcraft_types::listing::{Slot as ListedSlot, SlotFit, Typed, VariantSlots};
 use labcraft_types::{Bound, Fit, FitKey, MAX_NESTING, NumberKind, Ty, Unit, parse_unit};
 
 /// An entry of `functions.list`, as the host reads it.
@@ -86,6 +86,22 @@ pub struct Catalog {
     aliases: HashMap<String, String>,
     /// Each call to the index of its entry, built once.
     by_call: HashMap<String, usize>,
+    /// Each enumeration, by its full name, to its variants in their order, with the types of the values they hold, and
+    /// whether they are all there.
+    variants: HashMap<String, (Vec<VariantSlots>, bool)>,
+    /// The full name of each type that the list holds: it is cut past its bound (commands.md 6.7).
+    types: HashSet<String>,
+}
+
+/// An enumeration of the catalog.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Enumeration<'a> {
+    /// Its full name, its aliases followed.
+    pub name: String,
+    /// Its variants, in their order.
+    pub variants: &'a [VariantSlots],
+    /// False when `functions.list` cut them: it lists the first ones only.
+    pub whole: bool,
 }
 
 /// The wire that the list is opened from: its type, and which way it goes.
@@ -129,12 +145,16 @@ pub enum Row {
     Typed(String),
     /// An entry of the catalog, by its index.
     Entry(usize),
+    /// A structure, by its kind (notation 2.7).
+    Structure(StructureKind),
 }
 
 impl Catalog {
     pub fn new(listed: &[Listed]) -> Catalog {
         let mut aliases = HashMap::new();
         let mut entries = Vec::new();
+        let mut enumerations = HashMap::new();
+        let mut types = HashSet::new();
         for item in listed {
             let name = full_name(item);
             let typed = &item.typed;
@@ -154,11 +174,13 @@ impl Catalog {
                 });
                 continue;
             }
+            types.insert(name.clone());
             let itself = Slot { name: name.clone(), ty: SlotTy::Named(name.clone()), required: true, variadic: false };
             if !typed.fields.is_empty() {
                 let fields = typed.fields.iter().map(|field| Slot { required: true, ..slot(field) }).collect();
                 entries.push(Entry { outputs: vec![itself], ..entry(name, EntryKind::Struct, fields) });
             } else if !typed.variants.is_empty() {
+                enumerations.insert(name.clone(), (typed.variants.clone(), !typed.truncated));
                 for variant in &typed.variants {
                     let call = format!("{name}.{}", variant.name);
                     let (kind, values) = if variant.values.is_empty() {
@@ -178,7 +200,7 @@ impl Catalog {
         }
         entries.sort_by(|a, b| a.call.cmp(&b.call));
         let by_call = entries.iter().enumerate().map(|(index, entry)| (entry.call.clone(), index)).collect();
-        let mut catalog = Catalog { entries, aliases, by_call };
+        let mut catalog = Catalog { entries, aliases, by_call, variants: enumerations, types };
         let aliases = catalog.aliases.clone();
         for entry in &mut catalog.entries {
             for slot in entry.inputs.iter_mut().chain(entry.outputs.iter_mut()) {
@@ -256,10 +278,29 @@ impl Catalog {
         }
     }
 
+    /// The enumeration that `ty` names, seen from a file of `library` (`Mode`, `stations.State`). None for any other type.
+    pub fn enumeration(&self, ty: &str, library: &str) -> Option<Enumeration<'_>> {
+        let of = |name: String| {
+            let name = follow(&self.aliases, &name);
+            self.variants.get(&name).map(|(variants, whole)| Enumeration { variants, whole: *whole, name })
+        };
+        seen_as(ty, library).into_iter().find_map(of)
+    }
+
+    /// Whether the list holds the type that `ty` names, seen from a file of `library`.
+    pub fn lists_type(&self, ty: &str, library: &str) -> bool {
+        seen_as(ty, library).iter().any(|name| self.types.contains(name))
+    }
+
     /// The rows of the list for a search, in their order (notation 2.6). With a wire, only what takes it, the entries
     /// whose first required input takes it first; then the best match of the search; then what `recent` holds, the most
     /// recent first; then the alphabet. Text that reads as a constant puts it first, when the wire takes one.
     pub fn rows(&self, query: &str, wanted: Option<&Wanted>, recent: &[String]) -> Vec<Row> {
+        self.rows_with(query, wanted, recent, &[])
+    }
+
+    /// [`Catalog::rows`], with these structures among them by their name once something is searched (notation 2.7).
+    pub fn rows_with(&self, query: &str, wanted: Option<&Wanted>, recent: &[String], structures: &[StructureKind]) -> Vec<Row> {
         let query = query.trim();
         let mut rows = Vec::new();
         if let Some(ty) = constant_type(query)
@@ -267,7 +308,16 @@ impl Catalog {
         {
             rows.push(Row::Typed(query.to_owned()));
         }
-        let mut found: Vec<(u8, i64, usize, usize)> = Vec::new();
+        // Last, the alphabet: the entries are in its order, on the odd ranks, and a structure stands before the first entry
+        // after it.
+        let mut found: Vec<(u8, i64, usize, usize, Row)> = Vec::new();
+        for &kind in structures.iter().filter(|_| !query.is_empty()) {
+            let word = kind.keyword();
+            if let Some(score) = score(query, word) {
+                let before = self.entries.partition_point(|entry| entry.call.as_str() < word);
+                found.push((0, score, usize::MAX, 2 * before, Row::Structure(kind)));
+            }
+        }
         for (index, entry) in self.entries.iter().enumerate() {
             let tier = match wanted {
                 None => 0,
@@ -291,10 +341,10 @@ impl Catalog {
                 }
             };
             let recency = recent.iter().position(|call| *call == entry.call).unwrap_or(usize::MAX);
-            found.push((tier, score, recency, index));
+            found.push((tier, score, recency, 2 * index + 1, Row::Entry(index)));
         }
         found.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| b.1.cmp(&a.1)).then_with(|| a.2.cmp(&b.2)).then_with(|| a.3.cmp(&b.3)));
-        rows.extend(found.into_iter().map(|(_, _, _, index)| Row::Entry(index)));
+        rows.extend(found.into_iter().map(|(.., row)| row));
         rows
     }
 
@@ -349,6 +399,13 @@ fn family_of(key: &FitKey) -> Option<&'static str> {
         FitKey::Error => "Error/",
         _ => return None,
     })
+}
+
+/// The full names that `ty` may have in a file of `library`: a type of that library goes before one of the root of the same
+/// name, as a file sees them.
+fn seen_as(ty: &str, library: &str) -> Vec<String> {
+    let own = (!library.is_empty()).then(|| format!("{library}.{ty}"));
+    own.into_iter().chain([ty.to_owned()]).collect()
 }
 
 /// The type of a text that reads as a constant (spec 5.1): a number with or without a unit, a string, `true` or

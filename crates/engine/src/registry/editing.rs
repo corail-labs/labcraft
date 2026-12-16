@@ -1252,7 +1252,7 @@ pub(super) fn catalog() -> Vec<Command> {
                         json!({ "type": "string", "description": "The structure to make.", "enum": ["match", "handle", "for", "loop", "events"] }),
                     ),
                     ("nodes", names("The nodes to surround, of one frame; none for an empty structure.")),
-                    ("selector", string("The value a `match` or a `handle` looks at, or `?`.")),
+                    ("selector", string("The value a `match` or a `handle` looks at, by its name or as `node.output`, or `?`.")),
                     ("over", string("The array or the range a `for` goes over: `readings`, `0..n`, or `?`.")),
                     ("arm", string("The arm that takes the nodes, by its patterns; by default, the first. For an `events`, the source of its arm.")),
                     ("inside", string("For an empty structure: the structure it goes in.")),

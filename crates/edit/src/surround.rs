@@ -21,8 +21,8 @@ use crate::names::{fresh, rename, taken};
 use crate::places::{operand_mut, rename_read, slots};
 use crate::refs::{NodeName, node};
 use crate::scope::{self, BodyPath, Bound, Loc, Value};
-use crate::wire::{closes_a_cycle, depends_on_itself, names_in, node_name_of};
-use crate::{EditError, Edited, Judge, Point, Renamed, StructureKind, TypeKind, ValueType};
+use crate::wire::{closes_a_cycle, depends_on_itself, names_in, node_name_of, type_now};
+use crate::{EditError, Edited, Judge, Point, Renamed, StructureKind, TypeKind, ValueType, VariantShape};
 
 /// What `structure.surround` is given besides the nodes and the frame.
 pub(crate) struct Given<'a> {
@@ -44,6 +44,41 @@ impl Given<'_> {
     fn selector_text(&self, edit: &Edit, wired: Option<(&Value, ValueType)>) -> Option<(String, ValueType)> {
         let hole = || self.selector.filter(|text| text.trim() == HOLE).map(|_| (HOLE.to_owned(), ValueType::default()));
         wired.map(|(value, found)| (edit.text(value.name).to_owned(), found)).or_else(hole)
+    }
+}
+
+/// The values that `selector`, `over` and the source of `arm` name as `node.output` (9.6), by their names: an output
+/// without one gets one.
+struct Heads {
+    selector: Option<String>,
+    over: Option<String>,
+    arm: Option<String>,
+}
+
+impl Heads {
+    fn of(edit: &mut Edit, judge: &dyn Judge, given: &Given, edited: &mut Edited) -> Result<Heads, EditError> {
+        let mut named = |text: Option<&str>, parameter: &'static str| match text.map(str::trim).filter(|text| !text.contains("..")) {
+            Some(text) => crate::wire::output_named(edit, judge, text, edited).map_err(|error| error.of(parameter)),
+            None => Ok(None),
+        };
+        let (selector, over) = (named(given.selector, "selector")?, named(given.over, "over")?);
+        // `n.level(x)`, the source of an `events`: in an arm of a `match`, `lib.Type.Variant(x)` is a pattern.
+        let source = given.arm.filter(|_| given.kind == StructureKind::Events);
+        let arm = match source.and_then(|arm| arm.split_once('(')) {
+            Some((source, binds)) => named(Some(source), "arm")?.map(|name| format!("{name}({binds}")),
+            None => None,
+        };
+        Ok(Heads { selector, over, arm })
+    }
+
+    /// `given` with those names in place of what it wrote.
+    fn given<'a>(&'a self, given: &Given<'a>) -> Given<'a> {
+        Given {
+            selector: self.selector.as_deref().or(given.selector),
+            over: self.over.as_deref().or(given.over),
+            arm: self.arm.as_deref().or(given.arm),
+            ..*given
+        }
     }
 }
 
@@ -84,6 +119,8 @@ pub(crate) fn surround(
     if within.arm.is_some() {
         return Err(EditError::invalid("inside_arm", "the structure goes in the frame of its nodes: `inside_arm` is for an empty one"));
     }
+    let heads = Heads::of(edit, judge, given, edited)?;
+    let given = &heads.given(given);
     let function = edit.body_function()?.clone();
     // Each name through one index; `@N`, and a name that the index does not settle, as a command names it.
     let names_of = fragment::index(&function);
@@ -340,8 +377,9 @@ pub(crate) fn surround(
         )
         .of(parameter));
     }
-    let selector_type = selector_value.as_ref().map(&type_of);
-    let over_type = over.as_ref().map(|over| over.array.as_ref().map(&type_of).unwrap_or_default());
+    let head_type = |value: &Value| type_now(edit, judge, value);
+    let selector_type = selector_value.as_ref().map(&head_type);
+    let over_type = over.as_ref().map(|over| over.array.as_ref().map(&head_type).unwrap_or_default());
     let selector_given = selector_value.as_ref().zip(selector_type);
     let over_given = over.as_ref().zip(over_type);
     let mut structure = head(edit, given, selector_given, over_given, &chosen)?;
@@ -556,13 +594,15 @@ fn check_params(given: &Given) -> Result<(), EditError> {
 /// An empty structure, in the frame of `within` (9.6): it gives nothing.
 fn empty(edit: &mut Edit, judge: &dyn Judge, within: &Within, given: &Given, edited: &mut Edited) -> Result<(), EditError> {
     let frame = target(edit, within, "inside", "inside_arm")?;
+    let heads = Heads::of(edit, judge, given, edited)?;
+    let given = &heads.given(given);
     let function = edit.body_function()?.clone();
     let selector_value = given.wired_selector().map(|text| visible(edit, &function, text, &frame, "selector")).transpose()?;
     let over = given.over.map(|text| over_or_hole(edit, &function, text, &frame)).transpose()?;
     if let Some(text) = given.arm.filter(|_| given.kind == StructureKind::Events) {
         event_of(edit, &function, text, &frame)?;
     }
-    let type_of = |value: &Value| type_of(edit, judge, value);
+    let type_of = |value: &Value| type_now(edit, judge, value);
     let chosen = taken(edit);
     let selector_type = selector_value.as_ref().map(&type_of);
     let over_type = over.as_ref().map(|over| over.array.as_ref().map(&type_of).unwrap_or_default());
@@ -687,10 +727,12 @@ pub(crate) fn element_base(edit: &Edit, over: &Over, found: Option<&ValueType>) 
         )
         .of("over"));
     }
-    Ok(match name.strip_suffix('s') {
-        Some(single) if !single.is_empty() && is_name(single) => single.to_owned(),
-        _ => "item".to_owned(),
-    })
+    Ok(element_of(&name).to_owned())
+}
+
+/// The base of the name of an element of the array `name`: `reading` for `readings`, `item` for any other.
+pub fn element_of(name: &str) -> &str {
+    name.strip_suffix('s').filter(|single| !single.is_empty() && is_name(single)).unwrap_or("item")
 }
 
 /// What the source of the arm of a new `events` reads and binds (spec 6.5, R-23).
@@ -715,6 +757,43 @@ fn event_of(edit: &mut Edit, function: &labcraft_graph::Function, text: &str, fr
     Ok(Event { reads, binds })
 }
 
+/// The patterns of the arms that make a `match` on a value of this type complete, as the text writes them (9.6): `true`
+/// and `false`, each variant of an enumeration, or `_` alone. None for a type that a `match` does not look at.
+pub fn match_arms(kind: &TypeKind, chosen: &mut BTreeSet<String>) -> Option<Vec<String>> {
+    match kind {
+        TypeKind::Bool => Some(vec!["true".to_owned(), "false".to_owned()]),
+        TypeKind::Integer | TypeKind::Text | TypeKind::Unknown => Some(vec![WILDCARD.to_owned()]),
+        TypeKind::Enum { variants, .. } => Some(arms_of(variants, chosen)),
+        TypeKind::Error | TypeKind::Array | TypeKind::Other => None,
+    }
+}
+
+/// The pattern of the arm that takes every value left.
+const WILDCARD: &str = "_";
+
+/// The arms of a `match` on an enumeration of these variants: a value that a variant holds is bound under a name of its
+/// own, which joins `chosen`, the names taken.
+fn arms_of(variants: &[VariantShape], chosen: &mut BTreeSet<String>) -> Vec<String> {
+    variants
+        .iter()
+        .map(|variant| {
+            if variant.values.is_empty() {
+                return variant.path.clone();
+            }
+            let bound: Vec<String> = variant
+                .values
+                .iter()
+                .map(|base| {
+                    let name = fresh(base, chosen);
+                    chosen.insert(name.clone());
+                    name
+                })
+                .collect();
+            format!("{}({})", variant.path, bound.join(", "))
+        })
+        .collect()
+}
+
 /// The structure with its head and its arms, empty, read from its text (`_ = match x { … }`): what the grammar reads is
 /// what the command writes.
 fn head(
@@ -728,43 +807,19 @@ fn head(
     let text = match given.kind {
         StructureKind::Match => {
             let Some((name, found)) = given.selector_text(edit, selector) else { return Err(EditError::internal("a `match` without selector")) };
-            let arms: Vec<String> = match &found.kind {
-                TypeKind::Bool => vec!["true".to_owned(), "false".to_owned()],
-                TypeKind::Integer | TypeKind::Text | TypeKind::Unknown => vec!["_".to_owned()],
-                TypeKind::Enum { library, variants } => {
-                    if let Some(library) = library {
-                        crate::add::add_use(edit, library);
-                    }
-                    variants
-                        .iter()
-                        .map(|variant| {
-                            if variant.values.is_empty() {
-                                return variant.path.clone();
-                            }
-                            let bound: Vec<String> = variant
-                                .values
-                                .iter()
-                                .map(|base| {
-                                    let name = fresh(base, &chosen);
-                                    chosen.insert(name.clone());
-                                    name
-                                })
-                                .collect();
-                            format!("{}({})", variant.path, bound.join(", "))
-                        })
-                        .collect()
-                }
-                TypeKind::Error | TypeKind::Array | TypeKind::Other => {
-                    return Err(EditError::new(
-                        "wire.type_mismatch",
-                        format!(
-                            "`{name}` is a `{}`: a `match` looks at a boolean, an integer without a unit, a string or an enumeration (spec 6.1)",
-                            found.shown
-                        ),
-                    )
-                    .of("selector"));
-                }
+            let Some(arms) = match_arms(&found.kind, &mut chosen) else {
+                return Err(EditError::new(
+                    "wire.type_mismatch",
+                    format!(
+                        "`{name}` is a `{}`: a `match` looks at a boolean, an integer without a unit, a string or an enumeration (spec 6.1)",
+                        found.shown
+                    ),
+                )
+                .of("selector"));
             };
+            if let TypeKind::Enum { library: Some(library), .. } = &found.kind {
+                crate::add::add_use(edit, library);
+            }
             let mut text = format!("_ = match {name} {{\n");
             for arm in arms {
                 text.push_str(&format!("    {arm} => {{\n    }}\n"));

@@ -63,6 +63,7 @@ pub use names::of_type;
 pub use route::MAX_VIA;
 pub use select::{Named, selectable};
 pub use signature::{Terminal, new_function};
+pub use surround::{element_of, match_arms};
 pub use whole::{new_type, rename_function, rename_type};
 
 #[cfg(test)]
