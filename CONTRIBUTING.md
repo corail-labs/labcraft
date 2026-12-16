@@ -55,7 +55,8 @@ LabCraft has **done M0, its first milestone in Rust** (tag `v0.3.0-m0`): `labcra
 runs programs against simulated instruments and serves them to an agent over MCP, and a viewer draws them. Release
 0.4.0 (tag `v0.4.0`) makes the viewer an editor, with an agent attached to the window; release 0.5.0 (tag `v0.5.0`),
 the first real bench, runs programs on real devices over TCP and serial ports; release 0.6.0 (tag `v0.6.0`) gives them
-a front panel, drawn beside the diagram and run by an operator; 0.7.0, several loops, comes next.
+a front panel, drawn beside the diagram and run by an operator; release 0.7.0 (tag `v0.7.0`) lets their loops talk to
+each other, by queues, notifiers and events; 0.8.0, libraries and generics, comes next.
 The repository holds the language and file format specification, the decisions behind
 it, example programs and the Rust workspace. The throwaway Python tools of the specification phase (a proof of
 concept and a viewer) were retired after M0 (2026-11-15).

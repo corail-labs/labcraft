@@ -1,6 +1,6 @@
 # Visual notation — v0
 
-*Last updated: 2026-11-16. Status: draft, nothing is frozen; the compact view (3.2), automatic placement (2.1), wire routing (2.2), the font (2.3), the values of a run (6.1) and the theme (8) are implemented for M0v; editing by hand (2.4), the editing states (2.5) and color by type (4.3) are for M1.*
+*Last updated: 2026-12-16. Status: draft, nothing is frozen; the compact view (3.2), automatic placement (2.1), wire routing (2.2), the font (2.3), the values of a run (6.1) and the theme (8) are implemented for M0v; editing by hand (2.4), the editing states (2.5) and color by type (4.3) for 0.4.0; the wires of a channel (4.1) and the frame of `events` (5.3) for 0.7.0 (tag `v0.7.0`).*
 
 How a LabCraft diagram is drawn. The language spec (`language-spec-v0.md`) defines the text; this
 document defines its graphical view. It serves the M0v viewer and the M1 editor and, before them,

@@ -1,10 +1,10 @@
 # Commands: the catalog v0
 
-*Last updated: 2026-12-07. Status: implemented for milestone M0b (tag `v0.2.0-m0b`), in `engine`. The commands
+*Last updated: 2026-12-16. Status: implemented for milestone M0b (tag `v0.2.0-m0b`), in `engine`. The commands
 of section 6.5, implemented for M0v (tag `v0.3.0-m0`), are in `engine::view` and `engine::drawings` (`docs/architecture.md`, 10.8 and 11.5).
 The editing commands of section 9 are implemented for 0.4.0 (tag `v0.4.0`), in `edit`; what a run reports of real
 endpoints (section 7, `instruments`) for 0.5.0 (tag `v0.5.0`, [io.md](io.md) 6); the commands of the panel (9.9) for
-0.6.0 (tag `v0.6.0`).*
+0.6.0 (tag `v0.6.0`); those of several loops (9.10) for 0.7.0 (tag `v0.7.0`).*
 
 Everything LabCraft does is a command (D-18, [Craft conventions](craft-ecosystem.md)): the MCP server,
 the IDE, scripts and plugins call the same ones, with the same parameters, results and errors. This
@@ -1206,8 +1206,8 @@ runs them with the others.
 ### 9.10 Several loops (0.7.0)
 
 The commands and the setting that 0.7.0 adds for its loops (spec 6.2, 6.5, 8.3; [visual-notation.md](visual-notation.md)
-2.4, 4.1 and 5.3). They are written here first; each joins the catalog of section 6, and the registry of `engine`,
-with the step that builds it ([architecture.md](architecture.md) 14.6), and the key below joins the table of 9.7.
+2.4, 4.1 and 5.3). Each is in the catalog of section 6 and the registry of `engine` since the step that built it
+([architecture.md](architecture.md) 14.6), and the key below is in the table of 9.7.
 
 **Runs.** `run.start` takes *`replay`*, a trace of the project (`labcraft-trace/1`, section 8) whose settings the run
 takes, each at its time, before those of `set` of the same time, as `labcraft-cli run --replay` does ([cli.md](cli.md)

@@ -1,7 +1,9 @@
 # 0.7.0 acceptance scenarios: several loops
 
-*Last updated: 2026-12-07. Status: written before the code of 0.7.0 (step 0 of [architecture.md](architecture.md),
-14.6); nothing here passes yet.*
+*Last updated: 2026-12-16. Status: the scenarios pass for 0.7.0 (tag `v0.7.0`): those by hand on Windows, in a release
+build of `main` at `d769443`, from 2026-12-14 to 2026-12-16; those in CI on every pull request. Three changes were merged
+after that build: the correction of the example (#725), which scenario 2 was played with, and the coarse view (#726) and
+the fields of the panel (#727), each tried by hand on its own. What got in the way is written under each scenario.*
 
 Release 0.7.0, several loops ([roadmap](roadmap.md), "Releases"), is the communication part of the theme M2:
 acquisition, HMI and log in loops that talk to each other. These scenarios say when that is true; `ref<T>` and its
@@ -45,6 +47,12 @@ Values marked *proposed* are starting points, to adjust when the scenarios are a
 **Verified** in CI by the run case, its `expected.json` worked out by the oracle agent from the documents alone; and
 by hand, by the owner, in the operator window before the tag.
 
+**Result (2026-12-14).** Passed in the operator window, in real time, on the simulated supply: a run of 46.8 s, the
+voltage changed three times, then Stop; the run ended `ok`, with `count` and `logged` at 233 and 233 lines in the log.
+A second run emptied the log and the chart at its start, and an Abort ended `aborted`. Read on 2026-12-12 in the reports
+and the traces of the command line, at `3f82241`: `OUTP OFF` after the last measure, no queue left open (points 3 and 4),
+the same file with two other seeds (point 5), and no `OUTP OFF` after an abort, as spec 8.2 says.
+
 ## Scenario 2: the same test on a real supply
 
 **Setup.** As scenario 1, on the Keysight E3645A of 0.5.0, chosen by the `Real hardware` entry of the `Run` panel.
@@ -53,6 +61,12 @@ by hand, by the owner, in the operator window before the tag.
 applied by the acquisition at its next iteration, without polling in the HMI loop (it waits on `events`).
 
 **Verified** by hand, by the owner, before the tag.
+
+**Result (2026-12-14).** Passed on the E3645A, on its serial port, named Real hardware in the bar of the operator window:
+29.9 s, then Stop, `ok`; `count` and `logged` at 80, 80 lines in the log, and `OUTP OFF` right after the last measure. The
+voltage was changed 16 times, each change one `voltage(v)` arm; the acquisition sent at its next turn the last value of
+the notifier, so a value replaced before that turn never reached the supply, as a notifier is meant to do. A turn took
+about 363 ms, the 200 ms of `period` and the query on the serial line. Nothing got in the way.
 
 ## Scenario 3: a failure ends everything too
 
@@ -64,6 +78,12 @@ source of an arm) and ends; the log empties the queue and ends. The run ends wit
 `err`, merged as spec 7.4 says; `OUTP OFF` is sent all the same. Nothing waits at the end.
 
 **Verified** in CI by a run case.
+
+**Result (2026-12-14).** Played by hand too, in the view `Panel`: the run ended by itself at 7.0 s, its `io.timeout` in
+the `Error` element, with `count` at 26 (the turn that failed included) and `logged` at 25. Found: the turn that failed
+showed a current of 0 A, and the chart fell to 0, because the example showed the default value of the failed query; the
+log was right. Fixed in the example before the tag (#725: the panel keeps the last good measure), and played again. The
+first attempt at that fix found #724: moving a node inside an arm of a `handle` can move the frame of the arm.
 
 ## Scenario 4: events
 
@@ -135,6 +155,13 @@ on the simulation: the events that the operator made are the input of the replay
 
 **Verified** in CI on the simulation; by hand once on the real supply, with the trace of scenario 2.
 
+**Result (2026-12-12 and 2026-12-14).** A run on the simulation with three changes of the voltage and Stop replayed to
+the same outputs, the same log, byte for byte, and the same arms in the same order, with two other seeds too. The trace
+of scenario 2 replayed on the simulation: `ok`, the 17 arms in the same order at the same times, `OUTP OFF` after the last measure;
+it measured 150 times instead of 80, since the simulated supply answers at once. A trace that was cut, and the trace of
+another function, were refused with `LC8114`. A replay is asked from the command line or by `run.start`: the window has
+no gesture for it yet.
+
 ## Scenario 9: the three loops are drawn and edited
 
 **Setup.** `examples/soak_bench/` open in the IDE.
@@ -152,6 +179,24 @@ on the simulation: the events that the operator made are the input of the replay
 
 **Verified** in CI by headless command tests and the snapshots of the diagram (reference images validated by eye
 once); by hand, the gestures, by the owner before the tag.
+
+**Result (2026-12-16).** Passed, by hand: the diagram of the example, light and dark, and its values after a run; then,
+in an empty project, each construct of point 2 by its gesture, the text in its canonical form at the end and without a
+hole. 71 undo took the function back to its creation, and 71 redo gave the same file, byte for byte. In the way:
+
+- the value of an arm (`voltage(v)`) and a `timeout` are typed in the field of "Add arm…", which lists only the names of
+  the sources;
+- a wire dropped on the source of an arm is refused without a word (#729);
+- the message of a hole does not say which place is not wired (#728).
+
+The review of the style of the channels and of `events` (2026-12-12) kept the size of the blocks of `queue.new` and
+`notifier.new` and gave them back their icon beside the type (#722).
+
+## The long fuzz runs
+
+On 2026-12-16, on `9042c61`, the last commit with code before the release, each of the ten targets of the workflow
+`fuzz` ran for 150 minutes on four workers: `edit`, `read`, `round_trip`, `check`, `diagram`, `simulation`, `run`, `mcp`,
+`trace` and `channels`, about 10 worker-hours each, with no crash.
 
 ## Not covered by these scenarios
 

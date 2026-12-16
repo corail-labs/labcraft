@@ -1,6 +1,6 @@
 # Outline of the themes after M1 — not a specification
 
-*Last updated: 2026-12-07*
+*Last updated: 2026-12-16*
 
 This page outlines what the themes after M1 hold (M4, M3, M2, M5, in the order of work), so that M1 blocks
 none of them, and what must be decided early for the themes beyond. It is not a specification and decides no rule of
@@ -115,7 +115,9 @@ operator sees): snapshots of the front panel from the first element.
 
 ### M2: the full language
 
-*Outlined 2026-11-14, revised 2026-11-18. State: outline.*
+*Outlined 2026-11-14, revised 2026-11-18, communication specified for release 0.7.0 2026-12-07. State: the slice of 0.7.0
+is implemented (tag `v0.7.0`; spec 6.2, 6.3, 6.5, 8.1 and 8.3; [commands.md](commands.md) 9.10;
+[architecture.md](architecture.md) 14; [acceptance-0.7.0.md](acceptance-0.7.0.md)); the rest of the theme stays an outline.*
 
 **Goal.** Write a real program with several loops (acquisition, HMI, log: a bench, a supervision, a control system), on
 which the analysis libraries of the theme Libraries (`stats`, `signal`, `fit`) then build.
