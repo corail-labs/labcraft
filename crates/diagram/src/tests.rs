@@ -506,17 +506,18 @@ fn a_long_unit_widens_the_d() {
     let (checked, names) = checked(&[("main.lcf", source)]);
     let graph = graph(&checked, &names, "main.lcf");
     let sized = Sizer::new(false).size(&graph.nodes[0], None, None);
-    // `[kg/(m*s)]`, 10 cells at 10: 10 × 1233 × 10 / 2048 = 60.21, and 3 on each side, 66.21: 72 on the grid.
+    // `→kg/(m*s)`, 9 cells at 10: 9 × 1233 × 10 / 2048 = 54.19, and 3 on each side, 60.19: 64 on the grid.
     // One value in: 16 high, the output on the tip, 0.83 inside the box.
-    assert_eq!((sized.width, sized.height), (7200, 1600));
-    assert_eq!(sized.outputs, [(7117, 800)]);
+    assert_eq!((sized.width, sized.height), (6400, 1600));
+    assert_eq!(sized.outputs, [(6317, 800)]);
 }
 
-/// Notation 3.2, spec 11.2: only the unit of `with_unit` and `unitless` widens the D. `[V]`, 3 cells at 10, 18.06, and 3
-/// on each side, 24.06: 32. `|x|`, as wide, leaves `abs` at the 16 of its section (`top 1`).
+/// Notation 3.2, spec 11.2: only the unit of `with_unit` and `unitless` widens the D. `→V`, 2 cells at 10, 12.04, and 3
+/// on each side, 18.04, holds in the 24 of its section (`top 2`); `→mV` and `mV→`, 3 cells, 24.06: 32. `|x|`, as wide,
+/// leaves `abs` at the 16 of its section (`top 1`).
 #[test]
 fn a_unit_widens_the_d_and_a_sign_never_does() {
-    let source = "labcraft 1\n\nuse core\n\nfn main(a: f64) -> (y: f64[V], z: f64) {\n    y = core.with_unit(a, [V])\n    z = core.abs(a)\n}\n";
+    let source = "labcraft 1\n\nuse core\n\nfn main(a: f64) -> (y: f64[V], m: f64[mV], u: f64, z: f64) {\n    y = core.with_unit(a, [V])\n    m = core.with_unit(a, [mV])\n    u = core.unitless(m, [mV])\n    z = core.abs(a)\n}\n";
     let (checked, names) = checked(&[("main.lcf", source)]);
     let graph = graph(&checked, &names, "main.lcf");
     let sizer = Sizer::new(false);
@@ -524,7 +525,29 @@ fn a_unit_widens_the_d_and_a_sign_never_does() {
         let sized = sizer.size(graph.nodes.iter().find(|node| node.key == key).unwrap(), None, None);
         (sized.width, sized.height)
     };
-    assert_eq!((size("y"), size("z")), ((3200, 1600), (1600, 1600)));
+    assert_eq!((size("y"), size("z")), ((2400, 1600), (1600, 1600)));
+    assert_eq!((size("m"), size("u")), ((3200, 1600), (3200, 1600)));
+}
+
+/// Notation 3.2: the arrow says whether the value goes into the unit, `→V`, or comes out of it, `V→`; the unit has no
+/// brackets, and no line strikes it through.
+#[test]
+fn the_arrow_of_a_unit_says_its_direction() {
+    let source =
+        "labcraft 1\n\nuse core\n\nfn main(a: f64) -> (y: f64[V], u: f64) {\n    y = core.with_unit(a, [V])\n    u = core.unitless(y, [V])\n}\n";
+    let (checked, names) = checked(&[("main.lcf", source)]);
+    let graph = graph(&checked, &names, "main.lcf");
+    let sizer = Sizer::new(false);
+    let drawn = |key: &str| -> (Vec<String>, usize) {
+        let sized = sizer.size(graph.nodes.iter().find(|node| node.key == key).unwrap(), None, None);
+        let texts = sized.shapes.iter().filter_map(|shape| match shape {
+            Shape::Text { runs, .. } => Some(runs.iter().map(|run| run.text.as_str()).collect()),
+            _ => None,
+        });
+        (texts.collect(), sized.shapes.iter().filter(|shape| matches!(shape, Shape::Poly { closed: false, .. })).count())
+    };
+    assert_eq!(drawn("y"), (vec!["\u{2192}V".to_owned()], 0));
+    assert_eq!(drawn("u"), (vec!["V\u{2192}".to_owned()], 0));
 }
 
 /// Decided at step 2 of M0v: 24 for the header, the first line at 40, lines 24 apart, the last 16 above the bottom, 12
@@ -830,18 +853,18 @@ fn the_outputs_too_many_of_a_d_take_places() {
     assert_ne!(cut.outputs.first(), cut.outputs.get(1));
     assert!(cut.shapes.iter().any(|shape| matches!(shape, Shape::Outline { .. })), "{:?}", cut.outputs);
     assert_eq!(cut.outputs, [(1600, 1600), (1200, 800)]);
-    // `with_unit` and its long unit, 72 wide, with two targets: its one place on the right holds one, so it grows by two
-    // places, 32 high. Its body runs from 4 to 28, so the cut of 16 is at most half of 24, 12, from (60, 4) to (72, 16),
-    // and the output at 8 lies on it at 60 + 4 = 64, 8 inside the box: a guard of 11.4 breaks, and the block is drawn
+    // `with_unit` and its long unit, 64 wide, with two targets: its one place on the right holds one, so it grows by two
+    // places, 32 high. Its body runs from 4 to 28, so the cut of 16 is at most half of 24, 12, from (52, 4) to (64, 16),
+    // and the output at 8 lies on it at 52 + 4 = 56, 8 inside the box: a guard of 11.4 breaks, and the block is drawn
     // ordinary, its outputs on its right edge, none off the block.
     let source = "labcraft 1\n\nuse core\n\nfn main(a: f64) -> (y: f64[kg/(m*s)], z: f64[kg/(m*s)]) {\n    y, z = core.with_unit(a, [kg/(m*s)])\n}\n";
     let (checked, names) = checked(&[("main.lcf", source)]);
     let graph = graph(&checked, &names, "main.lcf");
     let sizer = Sizer::new(false);
     let wide = crate::style::scope(&std::sync::Arc::new(tried), || sizer.size(&graph.nodes[0], None, None));
-    assert_eq!((wide.width, wide.height), (7200, 3200));
+    assert_eq!((wide.width, wide.height), (6400, 3200));
     assert!(!wide.shapes.iter().any(|shape| matches!(shape, Shape::Outline { .. })), "{:?}", wide.outputs);
-    assert_eq!(wide.outputs, [(7200, 1600), (7200, 800)]);
+    assert_eq!(wide.outputs, [(6400, 1600), (6400, 800)]);
 }
 
 /// Notation 3.2: the band of a construction is inside it, at its top, and its label in the middle of what the band
@@ -3499,6 +3522,32 @@ fn the_primitives_of_string_and_errors_have_their_blocks() {
     use labcraft_check::primitives::PrimitiveLibrary;
     for (library, name) in [(PrimitiveLibrary::String, "concat"), (PrimitiveLibrary::Errors, "merge")] {
         assert!(labcraft_check::primitive_blocks::icon(library, name).is_some(), "{name}");
+    }
+}
+
+/// Spec A.2, notation 3.2 (0.8.0): the primitives of `array` and `time` are drawn by their files, the ordinary block of
+/// 40 × 40 with no band; the array goes straight through on the first line, at 8; `array.concat` has one place per value,
+/// 16 high for one, 32 for three. Every primitive of the two libraries has its block and its icon.
+#[test]
+fn the_primitives_of_array_and_time_have_their_blocks() {
+    use labcraft_check::primitives::{PRIMITIVES, PrimitiveLibrary};
+    let source = "labcraft 1\n\nuse array\nuse time\n\nfn main(a: [f64], x: f64) -> (c1: [f64], c3: [f64], p: [f64], n: i32, t: timestamp) {\n    c1 = array.concat(a)\n    c3 = array.concat(a, a, a)\n    p = array.push(a, x)\n    n = array.len(a)\n    t = time.now()\n}\n";
+    let (checked, names) = checked(&[("main.lcf", source)]);
+    let placed = placed_of(&checked, &names, "main.lcf");
+    let size = |key: &str| (placed[key].width, placed[key].height);
+    assert_eq!((size("c1"), size("c3")), ((4000, 1600), (4000, 3200)));
+    assert_eq!((size("p"), size("n"), size("t")), ((4000, 4000), (4000, 4000), (4000, 4000)));
+    let graph = graph(&checked, &names, "main.lcf");
+    let push = graph.nodes.iter().find(|node| node.key == "p").unwrap();
+    assert!(matches!(&push.kind, Kind::Call { library: None, .. }));
+    let sized = Sizer::new(false).size(push, None, None);
+    assert_eq!((sized.inputs[0], sized.outputs[0]), ((0, 800), (4000, 800)));
+    // The value of `time.now` on the first place, so that its wire goes straight to the first input of `time.elapsed`.
+    let now = graph.nodes.iter().find(|node| node.key == "t").unwrap();
+    assert_eq!(Sizer::new(false).size(now, None, None).outputs, [(4000, 800)]);
+    for primitive in PRIMITIVES.iter().filter(|primitive| matches!(primitive.library, PrimitiveLibrary::Array | PrimitiveLibrary::Time)) {
+        assert!(labcraft_check::primitive_blocks::block(primitive.library, primitive.name).is_some(), "{}", primitive.name);
+        assert!(labcraft_check::primitive_blocks::icon(primitive.library, primitive.name).is_some(), "{}", primitive.name);
     }
 }
 

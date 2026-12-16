@@ -1,7 +1,7 @@
 //! The blocks of the primitives (spec, appendix A.1, A.2 and A.5): the files of `libs/core`, `libs/string`,
-//! `libs/errors`, `libs/queue` and `libs/notifier`, which give their terminals, their outline and their icon in the
-//! grammar that every library uses, embedded here so that every drawing has them, in WASM too. They are no library:
-//! `use core`, `use string`, `use errors`, `use queue` and `use notifier` name the primitives, whose signatures stay in
+//! `libs/errors`, `libs/array`, `libs/time`, `libs/queue` and `libs/notifier`, which give their terminals, their outline
+//! and their icon in the grammar that every library uses, embedded here so that every drawing has them, in WASM too. They
+//! are no library: `use core`, `use string` and the others name the primitives, whose signatures stay in
 //! [`crate::primitives`] (spec A.1, A.2, A.5). `cargo xtask libs` allows this one embedding of `libs/` by a crate of
 //! `crates/`.
 
@@ -14,8 +14,7 @@ use labcraft_types::{Interner, Limits, Name};
 use crate::places::Block;
 use crate::primitives::PrimitiveLibrary;
 
-/// Each file of `libs/core`, `libs/string`, `libs/errors`, `libs/queue` and `libs/notifier`: the library of its
-/// primitive, the name of the primitive, its text.
+/// Each file of these folders of `libs/`: the library of its primitive, the name of the primitive, its text.
 pub const FILES: &[(PrimitiveLibrary, &str, &str)] = &[
     (PrimitiveLibrary::Core, "abs", include_str!("../../../libs/core/abs.lcf")),
     (PrimitiveLibrary::Core, "add", include_str!("../../../libs/core/add.lcf")),
@@ -56,6 +55,19 @@ pub const FILES: &[(PrimitiveLibrary, &str, &str)] = &[
     (PrimitiveLibrary::Errors, "make", include_str!("../../../libs/errors/make.lcf")),
     (PrimitiveLibrary::Errors, "merge", include_str!("../../../libs/errors/merge.lcf")),
     (PrimitiveLibrary::Errors, "raise_if", include_str!("../../../libs/errors/raise_if.lcf")),
+    (PrimitiveLibrary::Array, "concat", include_str!("../../../libs/array/concat.lcf")),
+    (PrimitiveLibrary::Array, "from_rows", include_str!("../../../libs/array/from_rows.lcf")),
+    (PrimitiveLibrary::Array, "get", include_str!("../../../libs/array/get.lcf")),
+    (PrimitiveLibrary::Array, "len", include_str!("../../../libs/array/len.lcf")),
+    (PrimitiveLibrary::Array, "push", include_str!("../../../libs/array/push.lcf")),
+    (PrimitiveLibrary::Array, "repeat", include_str!("../../../libs/array/repeat.lcf")),
+    (PrimitiveLibrary::Array, "set", include_str!("../../../libs/array/set.lcf")),
+    (PrimitiveLibrary::Array, "slice", include_str!("../../../libs/array/slice.lcf")),
+    (PrimitiveLibrary::Array, "sum", include_str!("../../../libs/array/sum.lcf")),
+    (PrimitiveLibrary::Array, "to_rows", include_str!("../../../libs/array/to_rows.lcf")),
+    (PrimitiveLibrary::Time, "elapsed", include_str!("../../../libs/time/elapsed.lcf")),
+    (PrimitiveLibrary::Time, "now", include_str!("../../../libs/time/now.lcf")),
+    (PrimitiveLibrary::Time, "wait", include_str!("../../../libs/time/wait.lcf")),
     (PrimitiveLibrary::Queue, "close", include_str!("../../../libs/queue/close.lcf")),
     (PrimitiveLibrary::Queue, "dequeue", include_str!("../../../libs/queue/dequeue.lcf")),
     (PrimitiveLibrary::Queue, "enqueue", include_str!("../../../libs/queue/enqueue.lcf")),
@@ -67,8 +79,7 @@ pub const FILES: &[(PrimitiveLibrary, &str, &str)] = &[
 ];
 
 /// Whether a file is one of these, by its name and its canonical form, which is the embedded file byte for byte: `check`
-/// reads it as the block of a primitive, not as a program (spec A.1, A.2), so that `libs/core`, `libs/string` and
-/// `libs/errors` say nothing of them, whatever
+/// reads it as the block of a primitive, not as a program (spec A.1, A.2), so that it says nothing of them, whatever
 /// folder is given. A change that `fmt` undoes (a byte order mark, CR LF, the layout) changes nothing; a file changed in
 /// any other way, or under another name, is a program again, and is judged as one. Two files of one name (`to_i32` of
 /// `core` and of `string`) are each known by its own text.
@@ -176,7 +187,7 @@ mod tests {
     }
 
     /// Its sections read with no problem; the outline of a primitive of `core` is `template primitive`, which names no
-    /// terminal, and those of `string`, `errors`, `queue` and `notifier` have none: the ordinary block (A.2, A.5).
+    /// terminal, and those of the other libraries have none: the ordinary block (A.2, A.5).
     #[test]
     fn each_file_has_sections_that_read_and_the_d() {
         for &(library, name, text) in FILES {
@@ -195,13 +206,19 @@ mod tests {
         }
     }
 
-    /// Every file of `libs/core`, `libs/string`, `libs/errors`, `libs/queue` and `libs/notifier` is in `FILES`, and only
-    /// those, in the order of their names.
+    /// Every file of the folders of `libs/` that hold blocks of primitives is in `FILES`, and only those, in the order of
+    /// their names.
     #[test]
     fn files_lists_the_folders() {
-        for library in
-            [PrimitiveLibrary::Core, PrimitiveLibrary::String, PrimitiveLibrary::Errors, PrimitiveLibrary::Queue, PrimitiveLibrary::Notifier]
-        {
+        for library in [
+            PrimitiveLibrary::Core,
+            PrimitiveLibrary::String,
+            PrimitiveLibrary::Errors,
+            PrimitiveLibrary::Array,
+            PrimitiveLibrary::Time,
+            PrimitiveLibrary::Queue,
+            PrimitiveLibrary::Notifier,
+        ] {
             let name = library.as_str();
             let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../libs").join(name);
             let mut found: Vec<String> = std::fs::read_dir(path)

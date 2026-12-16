@@ -3068,6 +3068,14 @@ terminals {
 }
 ```
 
+**Blocks of `array` and `time` (0.8.0).** Each primitive above of `array` and of `time` has its file in `libs/array` and
+`libs/time`, known as those of `string` and `errors` are. A file declares the signature given here as far as the grammar
+writes it, type variables included: `fn get<T>(array: [T], index: i32, err: error = none) -> (item: T, err: error)`;
+`array.slice` declares its `length` with no default, since no constant says "to the end". Its `terminals` section gives
+the ordinary block of 40 × 40, an output that is an array on the first place of the right side and any other value of
+`array` on the second, the value of `time.now` and `time.elapsed` on the first; `array.concat` starts from one place,
+as `string.concat`. Its `icon` section is the icon of visual notation 3.2.
+
 **`bytes`** (0.5.0, M4): the binary data of frames and of instrument responses ([io.md](io.md)), on the type `bytes`
 (3.1). A protocol is built from these, as the example Modbus TCP of 0.5.0 is: a frame is a `bytes.concat` of
 fields, and a response is read field by field at its position.

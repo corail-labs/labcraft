@@ -1,0 +1,23 @@
+labcraft 1
+
+/// The time since `since`.
+/// The block of a primitive of `time` (appendix A.2): this file gives its terminals and its icon; its signature
+/// is that of appendix A.2, which this one follows as far as the grammar writes it.
+extern rust(crate: "labcraft-runtime", function: "time.elapsed")
+fn elapsed(since: timestamp) -> (duration: duration)
+
+terminals {
+    top 4
+    left 4
+    right 1 duration
+    fill "#85556A"
+    stroke "#85556A"
+}
+
+icon 32 {
+    path "M9.56 12.6a6.44 6.44 0 1 0 12.88 0a6.44 6.44 0 0 0 -12.88 0z" width 1.84
+    path "M18.3 10.3l-2.3 2.3" width 1.84
+    path "M20.6 8l0.92 -0.92" width 1.84
+    path "M17.84 3.4h-3.68" width 1.84
+    text "elapsed" at (16, 28.48) size 6.4
+}

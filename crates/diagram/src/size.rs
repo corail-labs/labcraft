@@ -1204,7 +1204,7 @@ impl Sizer {
             _ => None,
         };
         // A channel that writes its type keeps its block of 40 (notation 3.2).
-        if let Some(Glyph::Unit { unit, .. }) = glyph.filter(|_| !matches!(icon, Some(BlockIcon::Split { .. }))) {
+        if let Some(Glyph::Unit(unit)) = glyph.filter(|_| !matches!(icon, Some(BlockIcon::Split { .. }))) {
             // `with_unit` and `unitless`: as wide as their unit and 3 on each side, in whole places (spec 11.2); a sign
             // keeps the width of the section.
             let text = Text::new(unit, any_text(), large());
@@ -1214,8 +1214,8 @@ impl Sizer {
         // A sign is drawn by the icon of its file (spec A.1), and stays a text only without one; a unit is a text.
         let glyph = glyph.and_then(|glyph| match glyph {
             Glyph::Sign(_) if icon.is_some() => None,
-            Glyph::Sign(sign) => Some((Text::new(sign, any_text(), large()), false)),
-            Glyph::Unit { unit, struck } => Some((Text::new(unit, any_text(), large()), *struck)),
+            Glyph::Sign(sign) => Some(Text::new(sign, any_text(), large())),
+            Glyph::Unit(unit) => Some(Text::new(unit, any_text(), large())),
         });
         let (width, height) = (places.width(), places.height());
         let inks = Inks::of(&block.colours);
@@ -1301,7 +1301,7 @@ impl Sizer {
             // A channel that writes its type (notation 3.2): its icon, the part of its bottom right raised to the top of
             // the rest, and the type on the line of the third place, which neither file gives a terminal, clear of the `err` of
             // the fourth: in small text, cut to the block less 1 on each side.
-            (Some((text, _)), Some(BlockIcon::Split { rest: icon @ (_, (_, down)), raised: (raised, rise) })) => {
+            (Some(text), Some(BlockIcon::Split { rest: icon @ (_, (_, down)), raised: (raised, rise) })) => {
                 if let Some((x, y, drawn_width, drawn_height)) = centred_icon(icon, width, height, top, &mut shapes) {
                     let up = (i128::from(drawn_height) * i128::from(rise))
                         .checked_div(i128::from(down) * 100)
@@ -1312,17 +1312,8 @@ impl Sizer {
                 let below = Text::new(&text.shown.text(), cells_in(width - 200, small()), small());
                 shapes.push(below.centred(width / 2, 3 * crate::block::PITCH, inks.ink));
             }
-            // The glyph of a primitive, struck through for `unitless` (notation 3.2).
-            (Some((text, struck)), _) => {
-                shapes.push(text.centred(width / 2, centre, inks.ink));
-                if struck {
-                    shapes.push(Shape::Poly {
-                        points: vec![(width / 2 - text.width / 2, centre), (width / 2 + text.width / 2, centre)],
-                        closed: false,
-                        paint: Paint::stroke(inks.ink, style::outline()),
-                    });
-                }
-            }
+            // The glyph of a primitive that is a text (notation 3.2).
+            (Some(text), _) => shapes.push(text.centred(width / 2, centre, inks.ink)),
             (None, Some(icon)) => {
                 centred_icon(icon.centred(), width, height, top, &mut shapes);
             }

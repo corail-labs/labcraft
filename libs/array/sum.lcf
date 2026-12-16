@@ -1,0 +1,21 @@
+labcraft 1
+
+/// The sum of the values.
+/// The block of a primitive of `array` (appendix A.2): this file gives its terminals and its icon; its signature
+/// is that of appendix A.2, which this one follows as far as the grammar writes it.
+extern rust(crate: "labcraft-runtime", function: "array.sum")
+fn sum<N: Number>(values: [N]) -> (sum: N)
+
+terminals {
+    top 4
+    left 4
+    right 2 sum
+    fill "#475569"
+    stroke "#475569"
+}
+
+icon 32 {
+    path "M12.4 4.3h-2v10h2" width 1.556
+    path "M17.6 4.3h2v10h-2" width 1.556
+    path "M26.433 24.956v1.478a0.739 0.739 0 0 1 -0.739 0.739h-8.128l4.433 -5.172l-4.433 -5.172h8.128a0.739 0.739 0 0 1 0.739 0.739v1.478" width 1.556
+}

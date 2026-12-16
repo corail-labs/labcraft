@@ -7,3 +7,8 @@ dependencies = []
 always = []
 resources = []
 categories = []
+
+[mask]
+band = "CONS"
+color = "#57534E"
+stroke = "#57534E"

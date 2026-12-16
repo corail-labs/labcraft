@@ -1,0 +1,22 @@
+labcraft 1
+
+/// The array with the element at `index` replaced; `array.index_out_of_range` when there is none.
+/// The block of a primitive of `array` (appendix A.2): this file gives its terminals and its icon; its signature
+/// is that of appendix A.2, which this one follows as far as the grammar writes it.
+extern rust(crate: "labcraft-runtime", function: "array.set")
+fn set<T>(array: [T], index: i32, item: T, err: error = none) -> (array: [T], err: error)
+
+terminals {
+    top 4
+    left 4
+    right 1 array
+    fill "#475569"
+    stroke "#475569"
+}
+
+icon 32 {
+    path "M12.4 4.3h-2v10h2" width 1.556
+    path "M17.6 4.3h2v10h-2" width 1.556
+    path "M16.089 27.911h2.956l7.758 -7.758a2.09 2.09 0 1 0 -2.956 -2.956l-7.758 7.758v2.956" width 1.556
+    path "M23.108 17.936l2.956 2.956" width 1.556
+}

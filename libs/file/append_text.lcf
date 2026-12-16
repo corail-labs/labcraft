@@ -3,3 +3,18 @@ labcraft 1
 /// Adds the text at the end of the file, all of it or nothing, creating the file if it does not exist.
 extern rust(crate: "labcraft-file", function: "append_text")
 fn append_text(path: string, text: string, err: error = none) -> (err: error)
+
+terminals {
+    left 3
+}
+
+icon 48 32 {
+    path "M14 7v4a1 1 0 0 0 1 1h4" width 2
+    path "M17 25h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2z" width 2
+    path "M9 13l1 0" width 2
+    path "M9 17l6 0" width 2
+    path "M9 21l6 0" width 2
+    path "M44 10v4a1 1 0 0 1 -1 1h-14a1 1 0 0 1 -1 -1v-4a1 1 0 0 1 1 -1h14a1 1 0 0 1 1 1z" width 2
+    path "M36 19l0 4" width 2
+    path "M38 21l-4 0" width 2
+}

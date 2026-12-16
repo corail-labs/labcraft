@@ -3,3 +3,17 @@ labcraft 1
 /// Removes a file or an empty folder; a folder that holds something is `file.not_empty`.
 extern rust(crate: "labcraft-file", function: "delete")
 fn delete(path: string, err: error = none) -> (err: error)
+
+terminals {
+    left 3
+}
+
+icon 48 32 {
+    path "M14 7v4a1 1 0 0 0 1 1h4" width 2
+    path "M17 25h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2z" width 2
+    path "M28 11l16 0" width 2
+    path "M34 15l0 6" width 2
+    path "M38 15l0 6" width 2
+    path "M29 11l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2 -2l1 -12" width 2
+    path "M33 11v-3a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v3" width 2
+}

@@ -200,6 +200,7 @@ When the registry exists, these libraries can be published as packages.
 | `libs/core` | No library (M1): a file per primitive of `core` drawn as a D, which gives its block, `terminals` and `outline { template primitive }` (spec A.1). `use core` names the primitives; `check` embeds these files for the drawing (`labcraft_check::primitive_blocks`), and says nothing of them as they are, or changed only in what `fmt` undoes |
 | `libs/string`, `libs/errors` | No library (0.6.0): a file per primitive of `string` and `errors` of spec A.2, which gives its ordinary block, `terminals` and `icon` (spec A.2); embedded and known as those of `libs/core` |
 | `libs/queue`, `libs/notifier` | No library (0.7.0): a file per primitive of `queue` and `notifier` of spec A.5, as those of `libs/string` |
+| `libs/array`, `libs/time` | No library (0.8.0): a file per primitive of `array` and `time` of spec A.2, as those of `libs/string` |
 
 The primitives of the language (`core`, `string`, `array`, `errors`, `time`, `ui`, `bytes`) stay native in
 `runtime`: they are the standard library.

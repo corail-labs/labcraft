@@ -1308,7 +1308,7 @@ above and below, so that a tall D stays as light as one of 16 (decided 2026-11-2
 from the colours that say something (`wire.resource`, `mark.invalid`, `select.stroke`, `node.active`) (decided
 2026-11-20; the families 2026-11-22): `#64748B` for arithmetic (`add` to `max`), `#557F88` for the comparisons,
 `#686B9E` for logic and the integers (`and`, `or`, `xor`, `not`, `shl`, `shr`, `quotient`, `remainder`), `#7E6B8C` for
-`select`, `#7F7464` for the units and the conversions. The unit of `with_unit` and `unitless` stays a text, in the same
+`select`, `#7F7464` for the units and the conversions. The unit of `with_unit` and `unitless`, with its arrow, stays a text, in the same
 ink. The list is closed (N-4):
 
 | Glyph | Primitives |
@@ -1324,11 +1324,11 @@ ink. The list is closed (N-4):
 | `«` `»` | `shl`, `shr` |
 | `//` `%` | `quotient`, `remainder` |
 | `?` | `select` (condition on the upper input, then value if true, value if false) |
-| `[V]` | `with_unit` (shows the added unit); `unitless`: the requested unit, struck through |
+| `→V` `V→` | `with_unit` (the value goes into the unit added), `unitless` (it comes out of the unit requested, a bare number): the unit as written, without its brackets (0.8.0; `[V]` before, struck through for `unitless`) |
 | `i32` `~i32` `f32` | `to_i32`, `round_to_i32`, `to_f32` |
 
 **Size** *(decided 2026-11-13; sizes and rounding 2026-11-20; widths 2026-11-22)*: 16 × 32 for two values in and for `select` (`top 1`, `left 3` in its file of `libs/core`, spec A.1, from M1), 16 × 16 for one value in (`top 1`, `left 1`), 24 × 16 for the units and the conversions (`top 2`), whose glyph is a word. The right corners are cut by 8 (`node.chamfer`), so that a D 16 high has a single tip, at the middle of its right edge, and its six corners, those of the cut too, are rounded by 2. A D that grows keeps them (the cut at most half its height and its width, for a value tried with `--style`). A unit too
-long for it (`[V]` already, 32 × 16; `[kg/(m*s)]`, 72 × 16) makes it wider, as wide as the unit needs with 3 on each
+long for it (`→mV`, 32 × 16; `→kg/(m*s)`, 64 × 16) makes it wider, as wide as the unit needs with 3 on each
 side, rounded up to the grid; it keeps its height. A sign never widens it. `core.call`, the one `core` function
 without a glyph, has the ordinary compact view (block, no band).
 
@@ -1376,6 +1376,25 @@ the right one, at the second place; the options of `visa.set_serial` on its bott
 `open`, `close`, `write`, `read`, `query`, `resolve`, `set_serial` and `wait_complete`, and two side by side, what the
 value is and what the function does with it, for `write_bytes` and `read_bytes` (`binary`, then `pencil` or `eye`) and
 for the queries of `scpi` (what they ask, `f64`, `#` or `ESR`, then `zoom`) (decisions of the owner, 2026-12-06).
+
+**The blocks of `array`, `time`, `file` and `console` (0.8.0).** The primitives of `array` and `time` (spec A.2) have
+the ordinary block, 40 × 40, no band, from their files in `libs/array` and `libs/time`, white on their colour, `fill`
+and `stroke` alike. `array` is `#475569`, a neutral slate, since an array has the colour of its element, with an icon
+of two parts as those of `string`: the Tabler icon `brackets` at the top, left of the centre, and `hash` (`len`), `eye`
+(`get`), `pencil` (`set`), `row-insert-bottom` (`push`), `plus` (`concat`), `copy` (`repeat`), `scissors` (`slice`),
+`table` (`from_rows`), `layout-rows` (`to_rows`) and `sum` (`sum`) in the bottom right. The array goes straight through:
+an output that is an array takes the first place of the right side, any other value the second. `concat` starts from one
+place and grows by one per value, as `string.concat`. `time` is `#85556A`, with one large icon, `clock` (`now`),
+`stopwatch` (`elapsed`) and `hourglass` (`wait`), and under it the name of the function, a text of the icon, since a
+clock alone does not say which of the three it is. Nothing goes through `now` and `elapsed`, so their value takes the
+first place, and the wire from one to the other is straight. `file` and `console` are libraries, whose masks (spec 11.3) give their
+band, `FILE` and `CONS`, its `color` and the `stroke` of their blocks in one colour, `#6E5E42` and `#57534E`, on the
+neutral body. Their blocks are 40 × 32 (`left 3`), as those of `visa`, with an icon on a grid of 48 × 32. That of `file`
+has two parts, what the function works on at the left and what it does at the right: `file-text`, `binary`, `file` or
+`folder`, then `eye` (`read_text`, `read_bytes`), `pencil` (`write_text`, `write_bytes`), `row-insert-bottom`
+(`append_text`, `append_bytes`), `question-mark` (`exists`), `list` (`list`), `plus` (`create_folder`), `trash`
+(`delete`) and `cursor-text` (`rename`). That of `console.write_line` is `terminal-2` alone (decisions of the owner,
+2026-12-16).
 
 **Constant on a primitive input**: the pill lies where a wire would, 8 left of the terminal, as on a block (`◂ 0.5` in
 front of `>`); two neighbouring pills step outward in the same way (above), so the D never grows for its pills.

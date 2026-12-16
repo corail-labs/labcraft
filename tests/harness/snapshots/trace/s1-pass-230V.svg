@@ -42,7 +42,7 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 </symbol>
 </defs>
 <defs>
-<polygon id="outline-0" points="0,2 0.15,1.23 0.59,0.59 1.23,0.15 2,0 23.17,0 23.94,0.15 24.59,0.59 30.59,6.59 31.02,7.23 31.17,8 31.02,8.77 30.59,9.41 24.59,15.41 23.94,15.85 23.17,16 2,16 1.23,15.85 0.59,15.41 0.15,14.77 0,14"/>
+<polygon id="outline-0" points="0,2 0.15,1.23 0.59,0.59 1.23,0.15 2,0 15.17,0 15.94,0.15 16.59,0.59 22.59,6.59 23.02,7.23 23.17,8 23.02,8.77 22.59,9.41 16.59,15.41 15.94,15.85 15.17,16 2,16 1.23,15.85 0.59,15.41 0.15,14.77 0,14"/>
 <polygon id="outline-1" points="0,6 0.15,5.23 0.59,4.59 1.23,4.15 2,4 7.17,4 7.94,4.15 8.59,4.59 15.41,11.41 15.85,12.06 16,12.83 16,19.17 15.85,19.94 15.41,20.59 8.59,27.41 7.94,27.85 7.17,28 2,28 1.23,27.85 0.59,27.41 0.15,26.77 0,26"/>
 </defs>
 <rect x="19" y="16" width="1016" height="376" rx="2" style="fill: none; stroke: var(--frame-stroke); stroke-width: 1"/>
@@ -77,7 +77,7 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <path d="M379 336 L384.5 336 Q390 336 390 330.5 L390 278.36 Q390 272.36 396 272.36 L403 272.36" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
 </g>
 <g data-wire="voltage" data-from="voltage.result" data-to="fn.voltage above.a below.a">
-<path d="M434.17 272.36 L448 272.36 Q454 272.36 454 278.36 L454 314 Q454 320 460 320 L933 320 Q939 320 939 314 L939 286 Q939 280 945 280 L1035 280" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<path d="M426.17 272.36 L448 272.36 Q454 272.36 454 278.36 L454 314 Q454 320 460 320 L933 320 Q939 320 939 314 L939 286 Q939 280 945 280 L1035 280" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
 <path d="M454 272.36 L454 222.36 Q454 216.36 460 216.36 L475 216.36" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
 <path d="M454 272.36 L475 272.36" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
 <circle cx="454" cy="272.36" r="3" style="fill: var(--wire-data)"/>
@@ -191,9 +191,9 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 </g>
 <g data-node="voltage"><title>core.with_unit</title>
 <use href="#outline-0" x="403" y="264.36" style="fill: var(--rgb-7F7464-7F7464); stroke: var(--node-stroke); stroke-width: 1"/>
-<text x="409.97" y="276.01" font-size="10" style="fill: var(--ink-light)">[V]</text>
+<text x="408.98" y="276.01" font-size="10" style="fill: var(--ink-light)">→V</text>
 <circle cx="403" cy="272.36" r="3" style="fill: var(--wire-data)"/>
-<circle cx="434.17" cy="272.36" r="3" style="fill: var(--wire-data)"/>
+<circle cx="426.17" cy="272.36" r="3" style="fill: var(--wire-data)"/>
 </g>
 <g data-node="above"><title>core.ge</title>
 <use href="#outline-1" x="475" y="208.36" style="fill: var(--rgb-557F88-557F88); stroke: var(--node-stroke); stroke-width: 1"/>

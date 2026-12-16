@@ -15,3 +15,8 @@ categories = [
     "io.not_allowed",
     "io.unsupported",
 ]
+
+[mask]
+band = "FILE"
+color = "#6E5E42"
+stroke = "#6E5E42"

@@ -1,0 +1,22 @@
+labcraft 1
+
+/// The array of two dimensions as its rows.
+/// The block of a primitive of `array` (appendix A.2): this file gives its terminals and its icon; its signature
+/// is that of appendix A.2, which this one follows as far as the grammar writes it.
+extern rust(crate: "labcraft-runtime", function: "array.to_rows")
+fn to_rows<T>(array: [T; 2]) -> (rows: [[T]])
+
+terminals {
+    top 4
+    left 4
+    right 1 rows
+    fill "#475569"
+    stroke "#475569"
+}
+
+icon 32 {
+    path "M12.4 4.3h-2v10h2" width 1.556
+    path "M17.6 4.3h2v10h-2" width 1.556
+    path "M16.089 16.089m0 1.478a1.478 1.478 0 0 1 1.478 -1.478h8.867a1.478 1.478 0 0 1 1.478 1.478v8.867a1.478 1.478 0 0 1 -1.478 1.478h-8.867a1.478 1.478 0 0 1 -1.478 -1.478z" width 1.556
+    path "M16.089 22l11.822 0" width 1.556
+}

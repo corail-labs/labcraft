@@ -342,12 +342,9 @@ pub struct Wire {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Glyph {
     Sign(&'static str),
-    /// A text in the centre of the block: the unit of `with_unit`, and of `unitless` struck through; the type argument
-    /// of `queue.new` and `notifier.new` (spec A.5).
-    Unit {
-        unit: String,
-        struck: bool,
-    },
+    /// A text in the centre of the block: the unit and its arrow, `→V` for `with_unit` and `V→` for `unitless`; the type
+    /// argument of `queue.new` and `notifier.new` (spec A.5).
+    Unit(String),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1370,13 +1367,15 @@ impl<'a> Builder<'a> {
             _ => {
                 let channel = matches!(callee, Meaning::Primitive { library: PrimitiveLibrary::Queue | PrimitiveLibrary::Notifier, .. });
                 let glyph = match (signature.glyph, short.as_str()) {
-                    (Some("unit"), name) => self.unit_arg(call).map(|unit| Glyph::Unit { unit, struck: name == "unitless" }),
+                    // The value goes into the unit, or comes out of it as a bare number (notation 3.2).
+                    (Some("unit"), "unitless") => self.unit_arg(call).map(|unit| Glyph::Unit(format!("{unit}\u{2192}"))),
+                    (Some("unit"), _) => self.unit_arg(call).map(|unit| Glyph::Unit(format!("\u{2192}{unit}"))),
                     (Some(sign), _) => Some(Glyph::Sign(sign)),
                     // The type argument of `queue.new` and `notifier.new`, written under its icon (spec A.5, notation 3.2).
-                    (None, "new") if channel => call.type_args.first().map(|ty| Glyph::Unit {
-                        unit: cut_text(&labcraft_format::write_type(ty, self.names, CONSTANT_BYTES)).into_owned(),
-                        struck: false,
-                    }),
+                    (None, "new") if channel => call
+                        .type_args
+                        .first()
+                        .map(|ty| Glyph::Unit(cut_text(&labcraft_format::write_type(ty, self.names, CONSTANT_BYTES)).into_owned())),
                     (None, _) => None,
                 };
                 // A primitive whose glyph does not read (a unit that is not written) has the ordinary block.
@@ -1592,10 +1591,10 @@ impl<'a> Builder<'a> {
                 }
                 found.glyph = (library == PrimitiveLibrary::Core).then(|| sign_of(self.names.resolve(name))).flatten();
                 found.primitive = Some(library);
-                // Its block, from its file (spec A.1, A.2): the D of `core`, or the ordinary block of `string` and
-                // `errors`, drawn by the rules of every block.
-                // Neutral for a reader who asks it (commands.md 9.7), as the block of a function: the colours of
-                // `string` and `errors`; the slate of the D of `core` stays, as before.
+                // Its block, from its file (spec A.1, A.2, A.5): the D of `core`, or the ordinary block of the other
+                // libraries, drawn by the rules of every block.
+                // Neutral for a reader who asks it (commands.md 9.7), as the block of a function; the slate of the D of
+                // `core` stays, as before.
                 found.block = labcraft_check::primitive_blocks::block(library, self.names.resolve(name)).map(|block| {
                     let mut block = block.clone();
                     if self.appearance.neutral_blocks && library != PrimitiveLibrary::Core {
@@ -1913,10 +1912,10 @@ impl<'a> Builder<'a> {
         }
     }
 
-    /// The unit that `with_unit` or `unitless` takes, as written.
+    /// The unit that `with_unit` or `unitless` takes, as written, without its brackets.
     fn unit_arg(&self, call: &Call) -> Option<String> {
         call.args.iter().find_map(|arg| match arg {
-            Arg::Value { value: operand @ Operand::Bracket(..), .. } => Some(write_operand(operand, self.names, CONSTANT_BYTES)),
+            Arg::Value { value: Operand::Bracket(_, unit), .. } => Some(labcraft_format::write_unit(unit, self.names, CONSTANT_BYTES)),
             _ => None,
         })
     }

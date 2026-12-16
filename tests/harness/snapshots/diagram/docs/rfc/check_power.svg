@@ -38,7 +38,7 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 </symbol>
 </defs>
 <defs>
-<polygon id="outline-0" points="0,2 0.15,1.23 0.59,0.59 1.23,0.15 2,0 23.17,0 23.94,0.15 24.59,0.59 30.59,6.59 31.02,7.23 31.17,8 31.02,8.77 30.59,9.41 24.59,15.41 23.94,15.85 23.17,16 2,16 1.23,15.85 0.59,15.41 0.15,14.77 0,14"/>
+<polygon id="outline-0" points="0,2 0.15,1.23 0.59,0.59 1.23,0.15 2,0 15.17,0 15.94,0.15 16.59,0.59 22.59,6.59 23.02,7.23 23.17,8 23.02,8.77 22.59,9.41 16.59,15.41 15.94,15.85 15.17,16 2,16 1.23,15.85 0.59,15.41 0.15,14.77 0,14"/>
 <polygon id="outline-1" points="0,6 0.15,5.23 0.59,4.59 1.23,4.15 2,4 7.17,4 7.94,4.15 8.59,4.59 15.41,11.41 15.85,12.06 16,12.83 16,19.17 15.85,19.94 15.41,20.59 8.59,27.41 7.94,27.85 7.17,28 2,28 1.23,27.85 0.59,27.41 0.15,26.77 0,26"/>
 </defs>
 <rect x="19" y="16" width="1136" height="376" rx="2" style="fill: none; stroke: var(--frame-stroke); stroke-width: 1"/>
@@ -84,10 +84,10 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <text x="386" y="285" font-size="10" style="fill: var(--ink-muted)">raw_v</text>
 </g>
 <g data-wire="voltage" data-from="voltage.result" data-to="power.a">
-<path d="M490.17 288 L504 288 Q510 288 510 282 L510 254 Q510 248 516 248 L584 248 Q590 248 590 254 L590 274 Q590 280 596 280 L603 280" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<path d="M482.17 288 L504 288 Q510 288 510 282 L510 254 Q510 248 516 248 L584 248 Q590 248 590 254 L590 274 Q590 280 596 280 L603 280" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
 </g>
 <g data-wire="current" data-from="current.result" data-to="power.b">
-<path d="M562.17 272.36 L576 272.36 Q582 272.36 582 278.36 L582 290 Q582 296 588 296 L603 296" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<path d="M554.17 272.36 L576 272.36 Q582 272.36 582 278.36 L582 290 Q582 296 588 296 L603 296" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
 </g>
 <g data-wire="power" data-from="power.result" data-to="fn.power below.a">
 <path d="M619 288 L624.5 288 Q630 288 630 293.5 L630 314 Q630 320 636 320 L1069 320 Q1075 320 1075 314 L1075 294 Q1075 288 1081 288 L1155 288" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
@@ -191,9 +191,9 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 </g>
 <g data-node="current"><title>core.with_unit</title>
 <use href="#outline-0" x="531" y="264.36" style="fill: var(--rgb-7F7464-7F7464); stroke: var(--node-stroke); stroke-width: 1"/>
-<text x="537.97" y="276.01" font-size="10" style="fill: var(--ink-light)">[A]</text>
+<text x="536.98" y="276.01" font-size="10" style="fill: var(--ink-light)">→A</text>
 <circle cx="531" cy="272.36" r="3" style="fill: var(--wire-data)"/>
-<circle cx="562.17" cy="272.36" r="3" style="fill: var(--wire-data)"/>
+<circle cx="554.17" cy="272.36" r="3" style="fill: var(--wire-data)"/>
 </g>
 <g data-node="e4"><title>visa.close</title>
 <rect x="531" y="320" width="40" height="32" rx="2" style="fill: var(--rgb-E3E7EC-272F39)"/>
@@ -210,9 +210,9 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 </g>
 <g data-node="voltage"><title>core.with_unit</title>
 <use href="#outline-0" x="459" y="280" style="fill: var(--rgb-7F7464-7F7464); stroke: var(--node-stroke); stroke-width: 1"/>
-<text x="465.97" y="291.65" font-size="10" style="fill: var(--ink-light)">[V]</text>
+<text x="464.98" y="291.65" font-size="10" style="fill: var(--ink-light)">→V</text>
 <circle cx="459" cy="288" r="3" style="fill: var(--wire-data)"/>
-<circle cx="490.17" cy="288" r="3" style="fill: var(--wire-data)"/>
+<circle cx="482.17" cy="288" r="3" style="fill: var(--wire-data)"/>
 </g>
 <g data-node="power"><title>core.mul</title>
 <use href="#outline-1" x="603" y="272" style="fill: var(--rgb-64748B-64748B); stroke: var(--node-stroke); stroke-width: 1"/>

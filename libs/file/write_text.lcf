@@ -3,3 +3,17 @@ labcraft 1
 /// Creates the file, or replaces it whole, at once: a reader sees the old file or the new one. The folder must exist.
 extern rust(crate: "labcraft-file", function: "write_text")
 fn write_text(path: string, text: string, err: error = none) -> (err: error)
+
+terminals {
+    left 3
+}
+
+icon 48 32 {
+    path "M14 7v4a1 1 0 0 0 1 1h4" width 2
+    path "M17 25h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2z" width 2
+    path "M9 13l1 0" width 2
+    path "M9 17l6 0" width 2
+    path "M9 21l6 0" width 2
+    path "M28 24h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4" width 2
+    path "M37.5 10.5l4 4" width 2
+}

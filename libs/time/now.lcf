@@ -1,0 +1,21 @@
+labcraft 1
+
+/// The time of the clock.
+/// The block of a primitive of `time` (appendix A.2): this file gives its terminals and its icon; its signature
+/// is that of appendix A.2, which this one follows as far as the grammar writes it.
+extern rust(crate: "labcraft-runtime", function: "time.now")
+fn now() -> (timestamp: timestamp)
+
+terminals {
+    top 4
+    left 4
+    right 1 timestamp
+    fill "#85556A"
+    stroke "#85556A"
+}
+
+icon 32 {
+    path "M7.72 11.68a8.28 8.28 0 1 0 16.56 0a8.28 8.28 0 0 0 -16.56 0" width 1.84
+    path "M16 7.08v4.6l2.76 2.76" width 1.84
+    text "now" at (16, 28.48) size 6.4
+}

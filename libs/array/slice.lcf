@@ -1,0 +1,24 @@
+labcraft 1
+
+/// The elements from `start`, for `length` of them, up to the end when it is left out.
+/// The block of a primitive of `array` (appendix A.2): this file gives its terminals and its icon; its signature
+/// is that of appendix A.2, which this one follows as far as the grammar writes it.
+extern rust(crate: "labcraft-runtime", function: "array.slice")
+fn slice<T>(array: [T], start: i32 = 0, length: i32, err: error = none) -> (array: [T], err: error)
+
+terminals {
+    top 4
+    left 4
+    right 1 array
+    fill "#475569"
+    stroke "#475569"
+}
+
+icon 32 {
+    path "M12.4 4.3h-2v10h2" width 1.556
+    path "M17.6 4.3h2v10h-2" width 1.556
+    path "M17.567 18.306m-2.217 0a2.217 2.217 0 1 0 4.433 0a2.217 2.217 0 1 0 -4.433 0" width 1.556
+    path "M17.567 25.694m-2.217 0a2.217 2.217 0 1 0 4.433 0a2.217 2.217 0 1 0 -4.433 0" width 1.556
+    path "M19.488 19.488l7.684 7.684" width 1.556
+    path "M19.488 24.512l7.684 -7.684" width 1.556
+}

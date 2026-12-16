@@ -3,3 +3,13 @@ labcraft 1
 /// Writes a line of text to the console of the host and to the report of the run. It never fails and needs no consent.
 extern rust(crate: "labcraft-console", function: "write_line")
 fn write_line(text: string) -> ()
+
+terminals {
+    left 3
+}
+
+icon 48 32 {
+    path "M19.64 12.73l3.27 3.27l-3.27 3.27" width 2.18
+    path "M25.09 19.27l3.27 0" width 2.18
+    path "M14.19 7.28m0 2.18a2.18 2.18 0 0 1 2.18 -2.18h15.26a2.18 2.18 0 0 1 2.18 2.18v13.08a2.18 2.18 0 0 1 -2.18 2.18h-15.26a2.18 2.18 0 0 1 -2.18 -2.18z" width 2.18
+}

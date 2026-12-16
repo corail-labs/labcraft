@@ -1,0 +1,22 @@
+labcraft 1
+
+/// Waits for `duration`.
+/// The block of a primitive of `time` (appendix A.2): this file gives its terminals and its icon; its signature
+/// is that of appendix A.2, which this one follows as far as the grammar writes it.
+extern rust(crate: "labcraft-runtime", function: "time.wait")
+fn wait(duration: duration, err: error = none) -> (err: error)
+
+terminals {
+    top 4
+    left 4
+    fill "#85556A"
+    stroke "#85556A"
+}
+
+icon 32 {
+    path "M10.94 7.08h10.12" width 1.84
+    path "M10.94 16.28h10.12" width 1.84
+    path "M10.48 19.04v-1.84a5.52 5.52 0 1 1 11.04 0v1.84a0.92 0.92 0 0 1 -0.92 0.92h-9.2a0.92 0.92 0 0 1 -0.92 -0.92z" width 1.84
+    path "M10.48 4.32v1.84a5.52 5.52 0 1 0 11.04 0v-1.84a0.92 0.92 0 0 0 -0.92 -0.92h-9.2a0.92 0.92 0 0 0 -0.92 0.92z" width 1.84
+    text "wait" at (16, 28.48) size 6.4
+}

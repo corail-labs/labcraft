@@ -1,0 +1,24 @@
+labcraft 1
+
+/// The number of elements.
+/// The block of a primitive of `array` (appendix A.2): this file gives its terminals and its icon; its signature
+/// is that of appendix A.2, which this one follows as far as the grammar writes it.
+extern rust(crate: "labcraft-runtime", function: "array.len")
+fn len<T>(array: [T]) -> (length: i32)
+
+terminals {
+    top 4
+    left 4
+    right 2 length
+    fill "#475569"
+    stroke "#475569"
+}
+
+icon 32 {
+    path "M12.4 4.3h-2v10h2" width 1.556
+    path "M17.6 4.3h2v10h-2" width 1.556
+    path "M16.828 19.783l10.344 0" width 1.556
+    path "M16.828 24.217l10.344 0" width 1.556
+    path "M21.261 16.089l-2.956 11.822" width 1.556
+    path "M25.694 16.089l-2.956 11.822" width 1.556
+}

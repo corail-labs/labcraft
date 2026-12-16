@@ -1,0 +1,23 @@
+labcraft 1
+
+/// The array with `item` added at its end.
+/// The block of a primitive of `array` (appendix A.2): this file gives its terminals and its icon; its signature
+/// is that of appendix A.2, which this one follows as far as the grammar writes it.
+extern rust(crate: "labcraft-runtime", function: "array.push")
+fn push<T>(array: [T], item: T) -> (array: [T])
+
+terminals {
+    top 4
+    left 4
+    right 1 array
+    fill "#475569"
+    stroke "#475569"
+}
+
+icon 32 {
+    path "M12.4 4.3h-2v10h2" width 1.556
+    path "M17.6 4.3h2v10h-2" width 1.556
+    path "M27.911 17.567v2.956a0.739 0.739 0 0 1 -0.739 0.739h-10.344a0.739 0.739 0 0 1 -0.739 -0.739v-2.956a0.739 0.739 0 0 1 0.739 -0.739h10.344a0.739 0.739 0 0 1 0.739 0.739z" width 1.556
+    path "M22 24.217l0 2.956" width 1.556
+    path "M23.478 25.694l-2.956 0" width 1.556
+}

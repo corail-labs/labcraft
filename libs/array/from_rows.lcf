@@ -1,0 +1,23 @@
+labcraft 1
+
+/// The rows as one array of two dimensions; `array.unequal_rows` when their lengths differ.
+/// The block of a primitive of `array` (appendix A.2): this file gives its terminals and its icon; its signature
+/// is that of appendix A.2, which this one follows as far as the grammar writes it.
+extern rust(crate: "labcraft-runtime", function: "array.from_rows")
+fn from_rows<T>(rows: [[T]], err: error = none) -> (array: [T; 2], err: error)
+
+terminals {
+    top 4
+    left 4
+    right 1 array
+    fill "#475569"
+    stroke "#475569"
+}
+
+icon 32 {
+    path "M12.4 4.3h-2v10h2" width 1.556
+    path "M17.6 4.3h2v10h-2" width 1.556
+    path "M15.35 16.828a1.478 1.478 0 0 1 1.478 -1.478h10.344a1.478 1.478 0 0 1 1.478 1.478v10.344a1.478 1.478 0 0 1 -1.478 1.478h-10.344a1.478 1.478 0 0 1 -1.478 -1.478v-10.344z" width 1.556
+    path "M15.35 20.522h13.3" width 1.556
+    path "M20.522 15.35v13.3" width 1.556
+}

@@ -108,8 +108,8 @@ fn every_function_of_the_repository_is_drawn_as_its_snapshot() {
         let output = run_in(&repository, &["--svg", "--out", target.to_str().unwrap(), root]);
         assert_eq!(output.status.code(), Some(0), "{root}: {}", String::from_utf8_lossy(&output.stdout));
         let written = svgs_under(&target);
-        // `libs/core`, `libs/string` and `libs/errors` give the blocks of the primitives and no program (spec A.1, A.2):
-        // nothing is drawn of them.
+        // The folders of `FILES` (`libs/core`, `libs/string`…) give the blocks of the primitives and no program (spec A.1,
+        // A.2, A.5): nothing is drawn of them.
         let folders: std::collections::BTreeSet<&str> =
             labcraft_check::primitive_blocks::FILES.iter().map(|&(library, _, _)| library.as_str()).collect();
         let blocks = if root == "libs" { folders.iter().map(|name| walk_lcf(&repository.join("libs").join(name))).sum::<usize>() } else { 0 };
@@ -120,6 +120,61 @@ fn every_function_of_the_repository_is_drawn_as_its_snapshot() {
             let snapshot = repository.join("tests/harness/snapshots/diagram").join(root).join(relative);
             assert!(fs::read(&svg).unwrap() == fs::read(&snapshot).unwrap(), "{root}/{} differs from its snapshot", relative.display());
         }
+    }
+}
+
+/// Notation 3.2 (0.8.0): a block of `file` and of `console` is 40 × 32, with the band of its mask and its icon. The second
+/// place of the right side, 16 below the top, holds the value of `file.read_text` and `file.read_bytes`, and the folders of
+/// `file.list`, after its files on the first: the terminal of a text or of bytes, 6 × 4.2, has its corner 3 left of the
+/// edge and 2.1 higher.
+#[test]
+fn the_blocks_of_file_and_console_have_their_bands() {
+    // Each function, what its call binds and takes, and whether its second place holds texts or bytes.
+    const FILE: [(&str, &str, &str, bool); 11] = [
+        ("append_bytes", "_", "path, data", false),
+        ("append_text", "_", "path, path", false),
+        ("create_folder", "_", "path", false),
+        ("delete", "_", "path", false),
+        ("exists", "_, _, _", "path", false),
+        ("list", "_, _, _", "path", true),
+        ("read_bytes", "_, _", "path", true),
+        ("read_text", "_, _", "path", true),
+        ("rename", "_", "path, path", false),
+        ("write_bytes", "_", "path, data", false),
+        ("write_text", "_", "path, path", false),
+    ];
+    // No function of the two libraries is left out.
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../libs");
+    for (library, functions) in [("file", FILE.map(|f| f.0).to_vec()), ("console", vec!["write_line"])] {
+        let files = std::fs::read_dir(root.join(library)).unwrap().map(|entry| entry.unwrap().path());
+        let mut found: Vec<String> = files
+            .filter(|path| path.extension().is_some_and(|extension| extension == "lcf"))
+            .map(|path| path.file_stem().unwrap().to_str().unwrap().to_string())
+            .collect();
+        found.sort();
+        assert_eq!(found, functions, "{library}");
+    }
+    let mut program = String::from("labcraft 1\n\nuse console\nuse file\n\nfn blocks(path: string, data: bytes) -> () {\n");
+    for (name, outputs, inputs, _) in FILE {
+        program.push_str(&format!("    {outputs} = file.{name}({inputs})\n"));
+    }
+    program.push_str("    console.write_line(path)\n}\n");
+    let folder = Folder::new("file_blocks");
+    folder.file("lib/blocks.lcf", &program);
+    let output = folder.run(&["--svg", "--out", "diagrams", "lib"]);
+    assert_eq!(output.status.code(), Some(0), "{}", String::from_utf8_lossy(&output.stdout));
+    let svg = folder.read("diagrams/blocks.svg");
+    let blocks = FILE.map(|(name, _, _, gives)| (format!("file.{name}"), "FILE", gives));
+    for (title, band, gives) in blocks.into_iter().chain([("console.write_line".to_string(), "CONS", false)]) {
+        let (_, block) = svg.split_once(&format!("<title>{title}</title>\n")).unwrap();
+        let (block, _) = block.split_once("</g>").unwrap();
+        // Its body, the first shape: `<rect x="83" y="152" width="40" height="32" …`.
+        let mut parts = block.split('"');
+        let (x, y): (f64, f64) = (parts.nth(1).unwrap().parse().unwrap(), parts.nth(1).unwrap().parse().unwrap());
+        assert!(block.starts_with(&format!("<rect x=\"{x}\" y=\"{y}\" width=\"40\" height=\"32\"")), "{title}: {block}");
+        assert!(block.contains(&format!(">{band}</text>")) && block.contains("<use href=\"#icon-"), "{title}: {block}");
+        let value = format!("<rect x=\"{}\" y=\"{:.1}\" width=\"6\" height=\"4.2\"", x + 37.0, y + 13.9);
+        assert_eq!(block.contains(&value), gives, "{title}: {value} in {block}");
     }
 }
 

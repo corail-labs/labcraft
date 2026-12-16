@@ -1,0 +1,22 @@
+labcraft 1
+
+/// The arrays given, one after the other.
+/// The block of a primitive of `array` (appendix A.2): this file gives its terminals and its icon; its signature
+/// is that of appendix A.2, which this one follows as far as the grammar writes it.
+extern rust(crate: "labcraft-runtime", function: "array.concat")
+fn concat<T>(parts: [T]...) -> (array: [T])
+
+terminals {
+    top 4
+    left 1
+    right 1 array
+    fill "#475569"
+    stroke "#475569"
+}
+
+icon 32 {
+    path "M12.4 4.3h-2v10h2" width 1.556
+    path "M17.6 4.3h2v10h-2" width 1.556
+    path "M22 16.828l0 10.344" width 1.556
+    path "M16.828 22l10.344 0" width 1.556
+}

@@ -3,3 +3,13 @@ labcraft 1
 /// Creates the folder and those above it that are missing; one that exists already is no error.
 extern rust(crate: "labcraft-file", function: "create_folder")
 fn create_folder(path: string, err: error = none) -> (err: error)
+
+terminals {
+    left 3
+}
+
+icon 48 32 {
+    path "M5 8h4l3 3h7a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-11a2 2 0 0 1 2 -2" width 2
+    path "M36 9l0 14" width 2
+    path "M29 16l14 0" width 2
+}

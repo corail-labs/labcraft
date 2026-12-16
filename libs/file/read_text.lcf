@@ -3,3 +3,18 @@ labcraft 1
 /// Reads a UTF-8 file whole, a byte order mark at its start removed and its line endings as they are; one that is not UTF-8 is `io.invalid_text`.
 extern rust(crate: "labcraft-file", function: "read_text")
 fn read_text(path: string, err: error = none) -> (text: string, err: error)
+
+terminals {
+    left 3
+    right 2 text
+}
+
+icon 48 32 {
+    path "M14 7v4a1 1 0 0 0 1 1h4" width 2
+    path "M17 25h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2z" width 2
+    path "M9 13l1 0" width 2
+    path "M9 17l6 0" width 2
+    path "M9 21l6 0" width 2
+    path "M34 16a2 2 0 1 0 4 0a2 2 0 0 0 -4 0" width 2
+    path "M45 16c-2.4 4 -5.4 6 -9 6c-3.6 0 -6.6 -2 -9 -6c2.4 -4 5.4 -6 9 -6c3.6 0 6.6 2 9 6" width 2
+}

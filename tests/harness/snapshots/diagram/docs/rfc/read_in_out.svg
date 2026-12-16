@@ -39,7 +39,7 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 </symbol>
 </defs>
 <defs>
-<polygon id="outline-0" points="0,2 0.15,1.23 0.59,0.59 1.23,0.15 2,0 23.17,0 23.94,0.15 24.59,0.59 30.59,6.59 31.02,7.23 31.17,8 31.02,8.77 30.59,9.41 24.59,15.41 23.94,15.85 23.17,16 2,16 1.23,15.85 0.59,15.41 0.15,14.77 0,14"/>
+<polygon id="outline-0" points="0,2 0.15,1.23 0.59,0.59 1.23,0.15 2,0 15.17,0 15.94,0.15 16.59,0.59 22.59,6.59 23.02,7.23 23.17,8 23.02,8.77 22.59,9.41 16.59,15.41 15.94,15.85 15.17,16 2,16 1.23,15.85 0.59,15.41 0.15,14.77 0,14"/>
 </defs>
 <rect x="19" y="16" width="616" height="276" rx="2" style="fill: none; stroke: var(--frame-stroke); stroke-width: 1"/>
 <text x="31" y="31.65" font-size="10" style="fill: var(--node-title)">fn read_in_out</text>
@@ -105,15 +105,15 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <path d="M347 256 L376 256 Q382 256 382 250 L382 198.36 Q382 192.36 388 192.36 L395 192.36" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
 </g>
 <g data-wire="v_in" data-from="v_in.result" data-to="fn.v_in">
-<path d="M426.17 192.36 L465.05 192.36 Q469.23 192.36 469.23 188.18 L469.23 188.18 Q469.23 184 473.41 184 L537.82 184 Q542 184 542 188.18 L542 188.18 Q542 192.36 546.18 192.36 L635 192.36" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
-<text x="430.17" y="189.36" font-size="10" style="fill: var(--ink-muted)">v_in</text>
+<path d="M418.17 192.36 L465.05 192.36 Q469.23 192.36 469.23 188.18 L469.23 188.18 Q469.23 184 473.41 184 L537.82 184 Q542 184 542 188.18 L542 188.18 Q542 192.36 546.18 192.36 L635 192.36" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<text x="422.17" y="189.36" font-size="10" style="fill: var(--ink-muted)">v_in</text>
 </g>
 <g data-wire="raw_out" data-from="dmm_out2.value" data-to="v_out.x">
 <path d="M347 200 L360 200 Q366 200 366 194 L366 86.72 Q366 80.72 372 80.72 L395 80.72" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
 </g>
 <g data-wire="v_out" data-from="v_out.result" data-to="fn.v_out">
-<path d="M426.17 80.72 L544 80.72 Q550 80.72 550 86.72 L550 210.36 Q550 216.36 556 216.36 L635 216.36" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
-<text x="430.17" y="77.72" font-size="10" style="fill: var(--ink-muted)">v_out</text>
+<path d="M418.17 80.72 L544 80.72 Q550 80.72 550 86.72 L550 210.36 Q550 216.36 556 216.36 L635 216.36" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<text x="422.17" y="77.72" font-size="10" style="fill: var(--ink-muted)">v_out</text>
 </g>
 <g>
 <rect x="16" y="213.9" width="6" height="4.2" style="fill: var(--wire-data)"/>
@@ -240,14 +240,14 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 </g>
 <g data-node="v_in"><title>core.with_unit</title>
 <use href="#outline-0" x="395" y="184.36" style="fill: var(--rgb-7F7464-7F7464); stroke: var(--node-stroke); stroke-width: 1"/>
-<text x="401.97" y="196.01" font-size="10" style="fill: var(--ink-light)">[V]</text>
+<text x="400.98" y="196.01" font-size="10" style="fill: var(--ink-light)">→V</text>
 <circle cx="395" cy="192.36" r="3" style="fill: var(--wire-data)"/>
-<circle cx="426.17" cy="192.36" r="3" style="fill: var(--wire-data)"/>
+<circle cx="418.17" cy="192.36" r="3" style="fill: var(--wire-data)"/>
 </g>
 <g data-node="v_out"><title>core.with_unit</title>
 <use href="#outline-0" x="395" y="72.72" style="fill: var(--rgb-7F7464-7F7464); stroke: var(--node-stroke); stroke-width: 1"/>
-<text x="401.97" y="84.37" font-size="10" style="fill: var(--ink-light)">[V]</text>
+<text x="400.98" y="84.37" font-size="10" style="fill: var(--ink-light)">→V</text>
 <circle cx="395" cy="80.72" r="3" style="fill: var(--wire-data)"/>
-<circle cx="426.17" cy="80.72" r="3" style="fill: var(--wire-data)"/>
+<circle cx="418.17" cy="80.72" r="3" style="fill: var(--wire-data)"/>
 </g>
 </svg>

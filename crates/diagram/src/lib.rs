@@ -374,10 +374,10 @@ fn sizes(
                 Kind::Call { glyph, icon, block, short, primitive, .. } if !(view.standard_everywhere || node.standard) => {
                     // `queue.new` and `notifier.new` that write their type: the type under their icon, split (notation 3.2).
                     let (found, split) = match (glyph, icon, primitive) {
-                        (Some(graph::Glyph::Unit { .. }), _, Some(library @ (PrimitiveLibrary::Queue | PrimitiveLibrary::Notifier))) => {
+                        (Some(graph::Glyph::Unit(_)), _, Some(library @ (PrimitiveLibrary::Queue | PrimitiveLibrary::Notifier))) => {
                             (labcraft_check::primitive_blocks::icon(*library, short), true)
                         }
-                        (Some(graph::Glyph::Unit { .. }), _, _) => (None, false),
+                        (Some(graph::Glyph::Unit(_)), _, _) => (None, false),
                         (_, Some(icon), _) => (Some((*icon, names)), false),
                         (_, None, Some(library)) => (labcraft_check::primitive_blocks::icon(*library, short), false),
                         (_, None, None) => (None, false),
