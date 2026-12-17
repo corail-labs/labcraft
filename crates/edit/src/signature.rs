@@ -103,17 +103,21 @@ pub(crate) fn doc_lines(doc: &str) -> Vec<Comment> {
 
 /// `function.set_doc`: the documentation where it was among the comments before the function, or after them.
 pub(crate) fn set_doc(edit: &mut Edit, doc: &str) -> Result<(), EditError> {
+    set_doc_of(&mut edit.body_function_mut()?.comments, doc)
+}
+
+/// The documentation among the comments of a declaration, a function or a type.
+pub(crate) fn set_doc_of(comments: &mut Attached, doc: &str) -> Result<(), EditError> {
     let lines = doc_lines(doc);
     if lines.iter().any(|line| line.text.chars().any(|c| c.is_control() && c != '\t')) {
         return Err(EditError::invalid("doc", "a documentation holds no control character but the tab and the line ending"));
     }
-    let function = edit.body_function_mut()?;
-    let before = function.comments.before.to_vec();
+    let before = comments.before.to_vec();
     let first = before.iter().position(|comment| comment.kind == CommentKind::Doc);
     let mut kept: Vec<Comment> = before.iter().filter(|comment| comment.kind != CommentKind::Doc).cloned().collect();
     let at = first.map_or(kept.len(), |first| before.iter().take(first).filter(|comment| comment.kind != CommentKind::Doc).count());
     kept.splice(at..at, lines);
-    function.comments.before = kept.into_boxed_slice();
+    comments.before = kept.into_boxed_slice();
     Ok(())
 }
 

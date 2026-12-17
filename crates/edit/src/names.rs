@@ -399,6 +399,20 @@ pub(crate) fn rename_in_layout(edit: &mut Edit, from: Name, to: Name, is_label: 
     }
 }
 
+/// Whether a text writes `name` as a whole name, anywhere, a comment included: what a file that does not parse, or that the
+/// check did not read, may use (commands.md 6.7). The two are compared normalized, as names are (R-20).
+pub fn writes_name(text: &str, name: &str) -> bool {
+    let (text, name) = (labcraft_types::normalize(text), labcraft_types::normalize(name));
+    if name.is_empty() {
+        return false;
+    }
+    text.match_indices(name.as_ref()).any(|(at, found)| {
+        let before = text.get(..at).and_then(|before| before.chars().next_back());
+        let after = text.get(at + found.len()..).and_then(|after| after.chars().next());
+        !before.into_iter().chain(after).any(labcraft_format::is_name_char)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeSet;

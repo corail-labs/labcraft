@@ -5,8 +5,8 @@
 //! It recurses on the model, as `Clone` and `Eq` do: the nesting limit bounds it.
 
 use crate::{
-    Arg, Arm, Body, Branching, Call, Carry, Clause, ClauseKind, Constant, Decl, File, For, ForIn, Loop, Operand, OrderRef, Path, Pattern, Rhs,
-    Signature, Statement, StatementKind, StructLit, TypeExpr, Yield,
+    Arg, Arm, Body, Branching, Call, Carry, Clause, ClauseKind, Constant, Decl, FieldInit, File, For, ForIn, Loop, Operand, OrderRef, Path, Pattern,
+    Rhs, Signature, Statement, StatementKind, StructLit, TypeExpr, Yield,
 };
 
 /// Where a path stands.
@@ -34,9 +34,23 @@ impl File {
     /// Calls `each` on every path of the file but those of its `panel`, `layout` and `icon` sections, which name no
     /// function and no type.
     pub fn paths_mut(&mut self, each: &mut dyn FnMut(PathAt, &mut Path)) {
-        let mut walk = Walk(each);
+        self.walk(&mut Walk { path: each, field: &mut |_| {} });
+    }
+
+    /// Calls `path` on every path that can name a member of a type (spec 3.2), a field or a variant, those of
+    /// [`File::paths_mut`] and those of the arguments of the `panel` section (`default: Mode.Fast`), and `field` on every
+    /// field that a construction gives (`Step { low: 1 V }`).
+    pub fn members_mut(&mut self, path: &mut dyn FnMut(PathAt, &mut Path), field: &mut dyn FnMut(&mut FieldInit)) {
+        let mut walk = Walk { path, field };
+        self.walk(&mut walk);
+        for item in self.panel.iter_mut().flat_map(|panel| &mut panel.items) {
+            walk.args(item.args.as_deref_mut().unwrap_or_default());
+        }
+    }
+
+    fn walk(&mut self, walk: &mut Walk<'_>) {
         for line in &mut self.uses {
-            (walk.0)(PathAt::Use, &mut line.path);
+            (walk.path)(PathAt::Use, &mut line.path);
         }
         match &mut self.decl {
             Decl::Function(function) => {
@@ -50,7 +64,7 @@ impl File {
             Decl::Type(decl) => {
                 for generic in &mut decl.generics {
                     if let Some(bound) = &mut generic.bound {
-                        (walk.0)(PathAt::Type, bound);
+                        (walk.path)(PathAt::Type, bound);
                     }
                 }
                 walk.type_expr(&mut decl.ty);
@@ -59,13 +73,16 @@ impl File {
     }
 }
 
-struct Walk<'a>(&'a mut dyn FnMut(PathAt, &mut Path));
+struct Walk<'a> {
+    path: &'a mut dyn FnMut(PathAt, &mut Path),
+    field: &'a mut dyn FnMut(&mut FieldInit),
+}
 
 impl Walk<'_> {
     fn signature(&mut self, signature: &mut Signature) {
         for generic in &mut signature.generics {
             if let Some(bound) = &mut generic.bound {
-                (self.0)(PathAt::Type, bound);
+                (self.path)(PathAt::Type, bound);
             }
         }
         for param in &mut signature.params {
@@ -85,7 +102,7 @@ impl Walk<'_> {
     fn type_expr(&mut self, ty: &mut TypeExpr) {
         match ty {
             TypeExpr::Named(named) => {
-                (self.0)(PathAt::Type, &mut named.path);
+                (self.path)(PathAt::Type, &mut named.path);
                 for arg in &mut named.args {
                     self.type_expr(arg);
                 }
@@ -116,7 +133,7 @@ impl Walk<'_> {
 
     fn operand(&mut self, operand: &mut Operand) {
         match operand {
-            Operand::Path(path) => (self.0)(PathAt::Operand, path),
+            Operand::Path(path) => (self.path)(PathAt::Operand, path),
             Operand::Array(_, values) => {
                 for value in values {
                     self.operand(value);
@@ -181,14 +198,15 @@ impl Walk<'_> {
 
     fn struct_literal(&mut self, literal: &mut StructLit) {
         let StructLit { path, fields, .. } = literal;
-        (self.0)(PathAt::Struct, path);
+        (self.path)(PathAt::Struct, path);
         for field in fields {
+            (self.field)(field);
             self.operand(&mut field.value);
         }
     }
 
     fn call(&mut self, call: &mut Call) {
-        (self.0)(PathAt::Callee, &mut call.callee);
+        (self.path)(PathAt::Callee, &mut call.callee);
         for ty in &mut call.type_args {
             self.type_expr(ty);
         }
@@ -217,9 +235,9 @@ impl Walk<'_> {
     fn pattern(&mut self, pattern: &mut Pattern) {
         match pattern {
             Pattern::Literal(operand) => self.operand(operand),
-            Pattern::Variant { path, .. } => (self.0)(PathAt::Variant, path),
-            Pattern::Category { path, .. } => (self.0)(PathAt::Category, path),
-            Pattern::Source { source, .. } => (self.0)(PathAt::Source, source),
+            Pattern::Variant { path, .. } => (self.path)(PathAt::Variant, path),
+            Pattern::Category { path, .. } => (self.path)(PathAt::Category, path),
+            Pattern::Source { source, .. } => (self.path)(PathAt::Source, source),
             Pattern::Timeout { duration, .. } => self.operand(duration),
             Pattern::Range { .. } | Pattern::Ok { .. } | Pattern::Wildcard { .. } | Pattern::Code { .. } => {}
         }

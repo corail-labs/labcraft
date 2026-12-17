@@ -174,7 +174,8 @@ fn is_mark(c: char) -> bool {
     !c.is_ascii() && c.general_category_group() == GeneralCategoryGroup::Mark && !is_default_ignorable(c)
 }
 
-fn is_name_char(c: char) -> bool {
+/// Whether this character can follow the first of a name (14.1), in a normalized text.
+pub fn is_name_char(c: char) -> bool {
     if c.is_ascii() {
         return c.is_ascii_alphanumeric() || c == '_';
     }

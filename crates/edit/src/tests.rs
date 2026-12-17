@@ -1744,6 +1744,7 @@ mod fields;
 mod fragment;
 mod frames;
 mod imports;
+mod members;
 mod open;
 mod panel;
 mod parts;

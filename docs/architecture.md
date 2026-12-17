@@ -2754,3 +2754,16 @@ Each step ends with something the owner tries. The blocks go apart, beside the o
   `_`, and the window adds the commands of its arms to the batch of the wire, whichever gesture draws it.
 - **The right edge of an arm** is that of its structure: `parts::out_edge` lights it while a wire is drawn from a value of
   the arm, asking `parts::edge_drop` what a drop there makes, so that the two never differ.
+
+### 15.5 As step 4 writes it
+
+- **The uses of a type and of its members** are `check/src/uses.rs`: one walk of each file that the check read, which
+  asks `Resolved` what each path means. `Checked::places_of_member` gives every place that names a member, by the ids of
+  the file, and `Checked::uses_of_type` the nodes, up to a bound, named as `command_names` of `diagram` names them (a test
+  of `engine` holds the two together). Pass 4 types nothing of a generic function, nor what a cycle holds: there,
+  `check/src/uses/values.rs` takes the type of a value from the signature and from the line that binds it. It reports
+  nothing, and what it cannot tell is `unresolved`. The value of a type that has an error, or that holds a type with one,
+  has no type (pass 2): `Checked::knows_members_of` says when, and `Checked::fault_of_type` in which file.
+- **The commands of a type** are `edit/src/members.rs`. `type.rename_member` asks `Judge::places_of_member`, reads each
+  file that has some, and renames there: the same text gives the same ids, and a place that is not there is `file.stale`.
+  `File::members_mut` (`graph/src/paths.rs`) goes through the paths and the fields, those of the panel included.

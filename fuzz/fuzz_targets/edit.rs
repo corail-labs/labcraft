@@ -29,6 +29,10 @@ const MAX_STEPS: usize = 500;
 
 const PROJECT: &[(&str, &str)] = &[
     ("Verdict.lct", include_str!("../../examples/Verdict.lct")),
+    // A struct, an alias, and a function that builds it and reads its fields, for the commands of a type (0.8.0).
+    ("Step.lct", include_str!("../../examples/Step.lct")),
+    ("Level.lct", "labcraft 1\n\ntype Level = f64[V]\n"),
+    ("widen.lcf", WIDEN),
     ("check_voltage.lcf", include_str!("../../examples/check_voltage.lcf")),
     ("settle.lcf", include_str!("../../examples/settle.lcf")),
     ("projectile.lcf", include_str!("../../examples/projectile.lcf")),
@@ -37,9 +41,27 @@ const PROJECT: &[(&str, &str)] = &[
     ("latest_reading.lcf", include_str!("../../docs/rfc/latest_reading.lcf")),
 ];
 
+const WIDEN: &str = "labcraft 1\n\nuse core\n\nfn widen(step: Step, by: Level) -> (wide: Step) {\n    high = core.add(step.high, by)\n    wide = Step { name: step.name, route: step.route, voltage: step.voltage, low: step.low, high: high }\n}\n\nlayout {\n    wire high -> wide.high via (200, 80)\n}\n";
+
 /// The files a command names: those of the project, and some that are not.
-const FILES: &[&str] =
-    &["check_voltage.lcf", "settle.lcf", "projectile.lcf", "supply_panel.lcf", "latest_reading.lcf", "Verdict.lct", "none.lcf", "../out.lcf", ""];
+const FILES: &[&str] = &[
+    "check_voltage.lcf",
+    "settle.lcf",
+    "projectile.lcf",
+    "supply_panel.lcf",
+    "latest_reading.lcf",
+    "Verdict.lct",
+    "none.lcf",
+    "../out.lcf",
+    "",
+    "Step.lct",
+    "widen.lcf",
+];
+/// The files that a command of a type names.
+const TYPE_FILES: &[&str] = &["Step.lct", "Verdict.lct", "Level.lct", "widen.lcf", "none.lct"];
+/// Types of a member (commands.md 6.7, `type.*`): some read, some do not, one names a library, one is written in place.
+const MEMBER_TYPES: &[&str] =
+    &["f64[V]", "bool", "Verdict", "Step", "visa.Session", "struct { a: [bool] }", "bool, b: bool", "bool }", "opaque", "Nothing", ""];
 const CALLS: &[&str] = &[
     "core.add",
     "core.mul",
@@ -170,7 +192,7 @@ fn input_of(input: &mut Input<'_>, names: &[String]) -> String {
 fn edit(input: &mut Input<'_>, memory: &Memory) -> (&'static str, Json) {
     let file = input.pick(FILES);
     let names = names_of(memory, file);
-    let (id, mut params) = match input.byte() % 10 {
+    let (id, mut params) = match input.byte() % 11 {
         0 => {
             let mut params = json!({ "file": file, "call": input.pick(CALLS) });
             if input.flag() {
@@ -195,6 +217,7 @@ fn edit(input: &mut Input<'_>, memory: &Memory) -> (&'static str, Json) {
         }
         7 => structure(input, file, &names),
         8 => drawn(input, file, &names),
+        9 => return member(input, memory),
         _ => panel(input, file, &names),
     };
     // `name` only where the command takes it, so that the others reach the edit code.
@@ -208,6 +231,50 @@ fn edit(input: &mut Input<'_>, memory: &Memory) -> (&'static str, Json) {
         params["name"] = json!(name(input, &names));
     }
     (id, params)
+}
+
+/// A command on a type and its members (commands.md 6.7, `type.*`), on names that exist and names that do not.
+fn member(input: &mut Input<'_>, memory: &Memory) -> (&'static str, Json) {
+    let file = input.pick(TYPE_FILES);
+    let names = names_of(memory, file);
+    let of = name(input, &names);
+    let mut params = json!({ "file": file });
+    let id = match input.byte() % 8 {
+        0 => "type.add_member",
+        1 => "type.set_member",
+        2 => "type.move_member",
+        3 => "type.remove_member",
+        4 => "type.set_alias",
+        5 => "type.set_doc",
+        // Twice as often: it is the one that writes other files.
+        _ => "type.rename_member",
+    };
+    match id {
+        "type.add_member" => params["name"] = json!(new_name(input, &names)),
+        "type.set_alias" => params["type"] = json!(input.pick(MEMBER_TYPES)),
+        "type.set_doc" => params["doc"] = json!(of),
+        _ => params["member"] = json!(of),
+    }
+    if matches!(id, "type.add_member" | "type.set_member") {
+        if input.flag() {
+            params["type"] = json!(input.pick(MEMBER_TYPES));
+        } else {
+            let values: Vec<&str> = (0..input.byte() % 3).map(|_| input.pick(MEMBER_TYPES)).collect();
+            params["values"] = json!(values);
+        }
+    }
+    if id == "type.move_member" || (id == "type.add_member" && input.flag()) {
+        params["position"] = json!(input.byte() % 8);
+    }
+    if id == "type.rename_member" {
+        params["name"] = json!(new_name(input, &names));
+    }
+    (id, params)
+}
+
+/// A name for a member: one that its type does not have, or one of its file.
+fn new_name(input: &mut Input<'_>, names: &[String]) -> String {
+    if input.flag() { format!("m{}", input.byte() % 4) } else { name(input, names) }
 }
 
 /// A command on a structure and its parts (commands.md 9.6, 9.10): surrounding, an `events` included, its arms by their

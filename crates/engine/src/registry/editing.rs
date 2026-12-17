@@ -19,6 +19,8 @@ macro_rules! imports_its_library {
 }
 
 const FILE: &str = "The `.lcf` of the function, from the root of the project, written with `/`.";
+/// The `file` of the commands of a type.
+const TYPE_FILE: &str = "The `.lct` of the type, from the root of the project, written with `/`.";
 const REVISION: &str = "For each file the command may write, the revision it expects (`sha256:…`, from the `files` of an earlier result): a file that changed since is `file.stale`, and nothing is written.";
 
 const OPEN_END: &str = "Of an open wire `value -> ?`, the place of its end, `[x, y]`, when the value has several.";
@@ -40,6 +42,10 @@ pub(super) const EDIT_ERRORS: &[&str] = &[
     "edit.ambiguous",
     "internal",
 ];
+
+/// The highest position of a member of a type, past the members that a file holds (`--max-file-size`): the command judges it
+/// against the type.
+const MAX_POSITION: u64 = u32::MAX as u64;
 
 const NAMING_ERRORS: &[&str] = &[
     "params.unknown",
@@ -326,6 +332,11 @@ pub(super) fn wire_item() -> Value {
 
 pub(super) fn names(description: &str) -> Value {
     json!({ "type": "array", "description": description, "items": { "type": "string" }, "minItems": 1 })
+}
+
+/// `values` of a variant: a list of types, which can be empty.
+fn value_types(description: &str) -> Value {
+    json!({ "type": "array", "description": description, "items": { "type": "string" } })
 }
 
 /// An editing command that makes a step.
@@ -1685,17 +1696,145 @@ pub(super) fn catalog() -> Vec<Command> {
             "Rename Type",
             "Rename a type and its file, and every use of it",
             "Renames the type and its file, in its folder, and every use of it in the project (signatures, other types, constructions, variants), in the same step; `names.file` gives the new file. It does not go in a `commands.batch`.",
+            object(&[("file", string(TYPE_FILE)), ("name", string("Its new name.")), ("expected_revision", revision())], &["file", "name"]),
+            MAKING_ERRORS,
+            false,
+        ),
+        editing(
+            "type.add_member",
+            "Add Member",
+            "Add a field to a struct, or a variant to an enumeration",
+            "Adds a field to a struct, of `type`, or a variant to an enumeration, with the types of its `values` when it holds some. A member of that name is `name.taken`. What uses the type is not changed: a construction lacks the field, a `match` the variant, and `check` says so. A type of a library that the file does not import adds its `use`.",
             object(
                 &[
-                    ("file", string("The `.lct` of the type, from the root of the project, written with `/`.")),
-                    ("name", string("Its new name.")),
+                    ("file", string(TYPE_FILE)),
+                    ("name", string("The name of the new field or variant.")),
+                    ("type", string("The type of a field, its unit included: `f64[V]`. A struct needs it, and an enumeration takes none.")),
+                    (
+                        "values",
+                        value_types("The types of the values that a variant holds, each as the text writes it: `[\"f64[V]\"]`; without it, none."),
+                    ),
+                    ("position", integer("Its position among the members, from 0; by default, the last.", 0, MAX_POSITION, None)),
                     ("expected_revision", revision()),
                 ],
                 &["file", "name"],
             ),
-            MAKING_ERRORS,
+            NAMING_ERRORS,
             false,
         ),
+        Command {
+            result: "the result of an edit, and `unresolved`, `[{ \"file\", \"line\" }]`: the places left as written, whose type nothing tells",
+            ..editing(
+                "type.rename_member",
+                "Rename Member",
+                "Rename a field or a variant, and every use of it",
+                "Renames a field or a variant, and every use of it in the project in the same step: paths (`bench.source.limit`), constructions, constants and patterns, and the `wire` entries that end at the field of a construction. `files` lists what changed. What names the member after a value whose type nothing tells stays as written, and `unresolved` lists it, each its file and its line after the step, 200 at most. A member of that name is `name.taken`; a type that has an error, or that holds a type with one, whose uses cannot be found, is `params.invalid`; a `.lcf` that does not parse and writes the name of the member is `file.unparsed`.",
+                object(
+                    &[
+                        ("file", string(TYPE_FILE)),
+                        ("member", string("The field or the variant, by its name.")),
+                        ("name", string("Its new name.")),
+                        ("expected_revision", revision()),
+                    ],
+                    &["file", "member", "name"],
+                ),
+                NAMING_ERRORS,
+                false,
+            )
+        },
+        editing(
+            "type.set_member",
+            "Set Member Type",
+            "Change the type of a field, or the types of the values of a variant",
+            "Changes the type of a field, its unit included, or the types of the values of a variant (`[]` for none). The uses are not changed: `check` says which no longer fit. A type of a library that the file does not import adds its `use`.",
+            object(
+                &[
+                    ("file", string(TYPE_FILE)),
+                    ("member", string("The field or the variant, by its name.")),
+                    ("type", string("The new type of a field: `f64[V]`.")),
+                    ("values", value_types("The types of the values of a variant, each as the text writes it; `[]` for none.")),
+                    ("expected_revision", revision()),
+                ],
+                &["file", "member"],
+            ),
+            EDIT_ERRORS,
+            false,
+        ),
+        editing(
+            "type.move_member",
+            "Move Member",
+            "Move a field or a variant to a position",
+            "Moves a field or a variant, with its comments, to a position, from 0: its place after the command.",
+            object(
+                &[
+                    ("file", string(TYPE_FILE)),
+                    ("member", string("The field or the variant, by its name.")),
+                    ("position", integer("Its position among the members, from 0.", 0, MAX_POSITION, None)),
+                    ("expected_revision", revision()),
+                ],
+                &["file", "member", "position"],
+            ),
+            EDIT_ERRORS,
+            false,
+        ),
+        editing(
+            "type.remove_member",
+            "Remove Member",
+            "Remove a field or a variant; its uses stay as written",
+            "Removes a field or a variant. Its uses stay as written, and `check` says which are unknown. The last variant of an enumeration is `params.invalid`, and so is the last field of a struct.",
+            object(
+                &[("file", string(TYPE_FILE)), ("member", string("The field or the variant, by its name.")), ("expected_revision", revision())],
+                &["file", "member"],
+            ),
+            EDIT_ERRORS,
+            false,
+        ),
+        editing(
+            "type.set_alias",
+            "Set Alias",
+            "Change the type that an alias names",
+            "Changes the type that an alias names. A struct or an enumeration is `params.invalid`, as the type of the file and as the new type. A type of a library that the file does not import adds its `use`.",
+            object(
+                &[
+                    ("file", string(TYPE_FILE)),
+                    ("type", string("The type that the alias names now: `f64[V]`, `visa.Session`.")),
+                    ("expected_revision", revision()),
+                ],
+                &["file", "type"],
+            ),
+            EDIT_ERRORS,
+            false,
+        ),
+        editing(
+            "type.set_doc",
+            "Set Type Documentation",
+            "Write the documentation comment of a type",
+            "Writes the documentation of a type (`///`), as `function.set_doc` writes that of a function; an empty text removes it.",
+            object(
+                &[("file", string(TYPE_FILE)), ("doc", string("The documentation; empty removes it.")), ("expected_revision", revision())],
+                &["file", "doc"],
+            ),
+            EDIT_ERRORS,
+            false,
+        ),
+        Command {
+            result: "`{ \"uses\": [{ \"function\" or \"type\", \"file\", \"node\", \"value\", \"terminal\" or \"element\", \"line\" }], \"unresolved\": [{ \"file\", \"line\" }], \"unread\": [file], \"truncated\" }`",
+            ..plain(
+                "type.uses",
+                "Type Uses",
+                "List where a type, or one of its members, is used in the project",
+                "Returns where a type, or one of its members, is used in the project: each function, its file and the node, 200 at most, then `truncated`. Each node comes once, named as an editing command names it, `@N` when its name does not tell it apart; `value` takes the place of `node` for a line that reads a field and draws no node (`k = step.low`), `terminal` (`input x`) or `element` for a use in the signature or in the panel, and an entry with `type` is another type that names it. `line` is where it starts in the file. A type of a shipped library is taken too, `<labcraft>/visa/Session.lct`. With `member`, `unresolved` lists the lines that name it after a value whose type nothing tells; `unread` lists the programs that do not read, whose uses are not known: 200 at most of each, then `truncated`. A type of the project that has an error, or that holds a type with one, is `params.invalid`. It changes nothing.",
+                object(
+                    &[
+                        ("file", string("The `.lct` of the type, of the project or of a shipped library, written with `/`.")),
+                        ("member", string("One of its fields or variants; without it, every use of the type.")),
+                    ],
+                    &["file"],
+                ),
+                EDIT_ERRORS,
+                &[],
+            )
+        },
         Command {
             result: "`{ \"text\": … }`, the nodes as the text of a function `clipboard`",
             ..plain(

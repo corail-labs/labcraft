@@ -23,6 +23,7 @@
 
 use std::collections::BTreeMap;
 
+use labcraft_check::MemberPlaces;
 use labcraft_types::{Diagnostic, Limits, WireName};
 
 mod add;
@@ -36,6 +37,7 @@ mod frame;
 mod imports;
 mod into;
 mod layout;
+mod members;
 mod model;
 mod names;
 mod open;
@@ -60,7 +62,8 @@ pub use extract::extract;
 pub use follow::{Followed, follow_renames};
 pub use fragment::MAX_FRAGMENT;
 pub use frame::Within;
-pub use names::of_type;
+pub use members::{members_of, unknown_member, uses_unknown};
+pub use names::{of_type, writes_name};
 pub use route::MAX_VIA;
 pub use select::{Named, selectable};
 pub use signature::{Terminal, new_function};
@@ -414,6 +417,47 @@ pub enum Op {
         file: String,
         doc: String,
     },
+    /// `type.add_member`: a field of type `ty`, or a variant that holds `values`, at `position`, or the last.
+    TypeAddMember {
+        file: String,
+        name: String,
+        ty: Option<String>,
+        values: Option<Vec<String>>,
+        position: Option<u64>,
+    },
+    /// `type.rename_member`: the field or the variant `member`, and every use of it in the project.
+    TypeRenameMember {
+        file: String,
+        member: String,
+        name: String,
+    },
+    /// `type.set_member`: the type of a field, or the types of the values of a variant.
+    TypeSetMember {
+        file: String,
+        member: String,
+        ty: Option<String>,
+        values: Option<Vec<String>>,
+    },
+    /// `type.move_member`: `position` is its place after the command, from 0.
+    TypeMoveMember {
+        file: String,
+        member: String,
+        position: u64,
+    },
+    TypeRemoveMember {
+        file: String,
+        member: String,
+    },
+    /// `type.set_alias`: the type that an alias names.
+    TypeSetAlias {
+        file: String,
+        ty: String,
+    },
+    /// `type.set_doc`: an empty text removes the documentation.
+    TypeSetDoc {
+        file: String,
+        doc: String,
+    },
     /// `signature.add`: `ty` and `default` as a file writes them; `position` among the terminals of its side.
     SignatureAdd {
         file: String,
@@ -628,6 +672,13 @@ impl Op {
             | Op::StructureSetPassage { file, .. }
             | Op::StructureSetOption { file, .. }
             | Op::FunctionSetDoc { file, .. }
+            | Op::TypeAddMember { file, .. }
+            | Op::TypeRenameMember { file, .. }
+            | Op::TypeSetMember { file, .. }
+            | Op::TypeMoveMember { file, .. }
+            | Op::TypeRemoveMember { file, .. }
+            | Op::TypeSetAlias { file, .. }
+            | Op::TypeSetDoc { file, .. }
             | Op::SignatureAdd { file, .. }
             | Op::SignatureRemove { file, .. }
             | Op::SignatureRename { file, .. }
@@ -812,6 +863,14 @@ pub trait Judge {
         None
     }
 
+    /// Where each file that the check read names the member `member` of the type that `file` declares, by the path of the
+    /// file as the project shows it: what `type.rename_member` rewrites. A file that names it nowhere has none. An error
+    /// when the check cannot tell, since the type or one that it holds has an error: the file of that error, when known.
+    fn places_of_member(&self, file: &str, member: &str) -> Result<BTreeMap<String, MemberPlaces>, Option<String>> {
+        let _ = (file, member);
+        Err(None)
+    }
+
     /// Whether a file of the library of `file` imports a library `name`, by the first name of its `use` (`a` for `use
     /// a.b`), the names compared normalized (R-20): a function or a type of that library cannot bear it (R-1). `file`, as
     /// the project shows its path, need not exist yet: its folder is its library, as the file system names it.
@@ -953,6 +1012,9 @@ pub fn apply(files: &Files, op: &Op, judge: &dyn Judge, limits: &Limits) -> Resu
     let Some(text) = files.get(path) else {
         return Err(EditError::new("path.not_found", format!("`{path}` is not a file of the project")).of("file"));
     };
+    if let Some(edited) = members::apply(files, path, text, op, judge, limits) {
+        return edited;
+    }
     let mut edited = Edited::default();
     if let Op::NodeAdd { call, at, name, into: Some(into), within, .. } = op {
         if within.inside.is_some() || within.arm.is_some() {
@@ -1065,6 +1127,16 @@ pub fn apply(files: &Files, op: &Op, judge: &dyn Judge, limits: &Limits) -> Resu
         Op::StructureSetPassage { structure, part, to, .. } => parts::set_passage(&mut edit, judge, structure, part, *to, &mut edited)?,
         Op::StructureSetOption { structure, option, on, .. } => parts::set_option(&mut edit, structure, *option, *on)?,
         Op::FunctionSetDoc { doc, .. } => signature::set_doc(&mut edit, doc)?,
+        // Handled above, since they edit a type and not a function.
+        Op::TypeAddMember { .. }
+        | Op::TypeRenameMember { .. }
+        | Op::TypeSetMember { .. }
+        | Op::TypeMoveMember { .. }
+        | Op::TypeRemoveMember { .. }
+        | Op::TypeSetAlias { .. }
+        | Op::TypeSetDoc { .. } => {
+            return Err(EditError::internal("an operation on a type goes through its own path"));
+        }
         Op::SignatureAdd { terminal, ty, default, position, .. } => {
             signature::add(&mut edit, judge, terminal, ty, default.as_deref(), *position, &mut edited)?;
         }

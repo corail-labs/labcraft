@@ -11,6 +11,8 @@ use sha2::{Digest, Sha256};
 use crate::history::Author;
 use crate::{CommandError, Config, Memory, Session, Shipped, Still, Workspace};
 
+mod members;
+
 const START: &str = "labcraft 1\n\nfn f(x: f64) -> (y: f64) {\n    y = x\n}\n";
 /// Not canonical: undo must give these bytes back.
 const LOOSE: &str = "labcraft 1\n\nfn g(x: f64) -> (y: f64) {\n  y   =   x\n}\n";

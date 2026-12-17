@@ -460,8 +460,8 @@ as a run of a folder that uses its library would check it: every command that ed
 ### 6.7 Editing (M1)
 
 Every command of this section also takes *`expected_revision`*, except `history.*`, `settings.*`, the commands of
-the window (`project.*`, `view.*`), `fragment.copy`, which writes nothing, and `commands.execute`, whose `params` carry
-the `expected_revision` of the command it runs. It is an object that maps a path to a revision, for the files that the command may write
+the window (`project.*`, `view.*`), `fragment.copy` and `type.uses`, which write nothing, and `commands.execute`, whose
+`params` carry the `expected_revision` of the command it runs. It is an object that maps a path to a revision, for the files that the command may write
 (9.1). A file it does not name is not judged. Each row lists it. An editing command can return `params.*`, `path.*`, `file.*` (section 3), `edit.unknown`,
 `edit.ambiguous` and `internal`; a command that takes a new name, `name.taken` and `name.invalid`; a command that adds a
 `use` line, `name.taken` (9.2); a command that
@@ -569,6 +569,14 @@ On the `panel` section and the `element` entries of `layout` (spec 10, 11.5), on
 | `signature.set_default` | `file`, `terminal`, `default`, *`expected_revision`* | Sets the default value of an input (a constant, spec 4); `null` makes the input required. A `default` that names a library that the file does not import adds its `use`, and renames a value named after that library (9.2) |
 | `type.create` | `path`, `definition`, *`doc`*, *`expected_revision`* | Writes a new `.lct`: `type Name = definition`, named after its file (R-22). `definition` is a type in text (spec 3.2): one that does not read, that is more than one type, or that a section follows (`layout`), is `params.invalid`, with why. An existing file is `path.exists` |
 | `type.rename` | `file`, `name`, *`expected_revision`* | Renames the type and its file, in its folder (R-22), and every use of it in the project, in the same step: a type written in a signature, a carry or another type (`Step`, `lib.Step`), a construction (`Step { … }`), a variant (`State.Init`, `lib.State.Init`, `a.b.State.Init`), but not a generic variable of its name. A new name taken in a file it changes is `name.taken`, as for `function.rename`. `names.file` gives its new file; a name whose file exists is `path.exists` |
+| `type.add_member` | `file`, `name`, *`type`*, *`values`*, *`position`* (the last), *`expected_revision`* | Adds a field to a struct, of `type`, or a variant to an enumeration, with the types of its `values` when it holds some. A member of that name is `name.taken`. What uses the type is not changed: a construction lacks the field, a `match` the variant, and `check` says so. A field needs its `type` and takes no `values`, a variant the reverse. A type of a library that the file does not import adds its `use`, as that of an input does (9.2). `names.member` gives its name |
+| `type.rename_member` | `file`, `member`, `name`, *`expected_revision`* | Renames a field or a variant, and every use of it in the project in the same step: paths, constructions, constants and patterns. `files` lists what changed. The `wire` entries that end at the field of a construction (`wire v -> step.limit`) follow it. A member of that name is `name.taken`. The uses are those that `check` resolves, and where it gives a value no type (a generic function, a cycle), those that the signature and the lines say. What they do not tell (the value of an unknown function, a node with another number of outputs, and there an element of an array written in place or of a container in a container) stays as written, and `unresolved` lists it, `[{ "file", "line" }]`, each line once, as the files are after the step: 200 at most, then `truncated`; empty when there is none. In a `commands.batch`, it is in the result of the command. A type that has an error, or that holds a type with one, has values without a type: `params.invalid`, with the file of the error. A `.lcf` that does not parse and writes the name of the member, as a whole name, is `file.unparsed`, and nothing is written |
+| `type.set_member` | `file`, `member`, *`type`*, *`values`*, *`expected_revision`* | Changes the type of a field, its unit included, or the types of the values of a variant (`[]` for none). The uses are not changed: `check` says which no longer fit. A type of a library adds its `use`, as for `type.add_member` |
+| `type.move_member` | `file`, `member`, `position`, *`expected_revision`* | Moves a field or a variant to a position, from 0: its place after the command. Its comments go with it |
+| `type.remove_member` | `file`, `member`, *`expected_revision`* | Removes a field or a variant. Its uses stay as written, and `check` says which are unknown. The last variant of an enumeration is `params.invalid`, and so is the last field of a struct (spec 14.3) |
+| `type.set_alias` | `file`, `type`, *`expected_revision`* | Changes the type that an alias names. A struct or an enumeration is `params.invalid`, as the type of the file and as the new type: an alias names a type that exists (spec 3.2). A type of a library adds its `use`, as for `type.add_member` |
+| `type.set_doc` | `file`, `doc`, *`expected_revision`* | Writes the documentation of a type, as `function.set_doc` writes that of a function; empty, removes it |
+| `type.uses` | `file`, *`member`* | Where a type, or one of its members, is used in the project: each function, its file and the node, 200 at most, then `truncated`. It changes nothing. Returns `{ "uses": [{ "function", "file", "node", "line" }], "unresolved", "unread", "truncated" }`: each node once, named as the drawing names it to a command (9.2), `@N` when its name does not tell it apart, and `line` is where it starts. `value` takes the place of `node` for a line that reads a field and draws no node (`k = step.low`, spec 11). `terminal` (`input x`, `output y`) takes the place of `node` for a type or a default of the signature and for an output that a field gives without a node, `element` for a `default:` of the panel; `type` takes the place of `function` for another type that names this one. A type of a shipped library is taken too (`<labcraft>/visa/Session.lct`). With `member`, `unresolved` lists the lines that name it after a value whose type nothing tells, as for `type.rename_member`. `unread` lists the programs of the project that do not read, whose uses are not known. Both are empty when there is none, and hold 200 at most, then `truncated`. A type that has an error, or that holds a type with one, is `params.invalid`, as for `type.rename_member` |
 
 **Copy and paste**
 
@@ -871,7 +879,7 @@ An editing command uses the names of the `layout` section (spec 11), written the
 file and calls a command uses one vocabulary.
 
 - **A function is its file.** An editing command takes `file`, the path of a `.lcf` of the project (section 2), or
-  of a `.lct` for `type.rename`; a file holds one function or one type. A command that makes a file takes `path`. The shipped libraries are never written: `path.outside_project`. A file whose text does
+  of a `.lct` for the commands of a type (`type.*`); a file holds one function or one type. A command that makes a file takes `path`. The shipped libraries are never written: `path.outside_project`. A file whose text does
   not parse cannot be edited as a graph: `file.unparsed`, and `file.write` or the `Text` panel mends it. A file with
   errors of types or of `check` is edited like any other.
 - **A node** is named by its label (`#close`) or by the name of its line, and a named constant by its name (spec 11).
@@ -1279,14 +1287,9 @@ with the step that builds it ([architecture.md](architecture.md) 15.3).
 | Command | Parameters | What it does |
 |---|---|---|
 | `node.set_unit` | `file`, `node`, `unit`, *`expected_revision`* | (#378) Writes the unit of a `core.with_unit` or a `core.unitless` (spec 3.3), as the text writes it without its brackets: `V`, `kg/(m*s)`. `null` takes it away, and `check` gives `LC2101`. A text that is no unit is `params.invalid`, with the message of `check`, and so is another node; a unit of another dimension is written, and `check` says so (`LC3005`) |
-| `type.add_member` | `file`, `name`, *`type`*, *`values`*, *`position`* (the last), *`expected_revision`* | Adds a field to a struct, of `type`, or a variant to an enumeration, with the types of its `values` when it holds some. A member of that name is `name.taken`. What uses the type is not changed: a construction lacks the field, a `match` the variant, and `check` says so |
-| `type.rename_member` | `file`, `member`, `name`, *`expected_revision`* | Renames a field or a variant, and every use of it in the project in the same step: paths, constructions, constants and patterns. `files` lists what changed |
-| `type.set_member` | `file`, `member`, *`type`*, *`values`*, *`expected_revision`* | Changes the type of a field, its unit included, or the types of the values of a variant (`[]` for none). The uses are not changed: `check` says which no longer fit |
-| `type.move_member` | `file`, `member`, `position`, *`expected_revision`* | Moves a field or a variant to a position, from 0 |
-| `type.remove_member` | `file`, `member`, *`expected_revision`* | Removes a field or a variant. Its uses stay as written, and `check` says which are unknown. The last variant of an enumeration is `params.invalid` |
-| `type.set_alias` | `file`, `type`, *`expected_revision`* | Changes the type that an alias names. A struct or an enumeration is `params.invalid` |
-| `type.set_doc` | `file`, `doc`, *`expected_revision`* | Writes the documentation of a type, as `function.set_doc` writes that of a function; empty, removes it |
-| `type.uses` | `file`, *`member`* | Where a type, or one of its members, is used in the project: each function, its file and the node, 200 at most, then `truncated`. It changes nothing |
+
+The commands of a type, `type.add_member`, `type.rename_member`, `type.set_member`, `type.move_member`,
+`type.remove_member`, `type.set_alias`, `type.set_doc` and `type.uses`, are built, in 6.7.
 
 Each editing command that takes a `.lct` refuses one that does not parse (`file.unparsed`) and a type of a shipped
 library (`path.outside_project`). The commands of a member never ask: their result counts what they broke

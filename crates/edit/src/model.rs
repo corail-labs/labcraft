@@ -46,19 +46,38 @@ impl Edit {
     /// Reads the file and puts it in canonical form. A text that does not parse cannot be edited as a graph
     /// (`file.unparsed`), and a file that holds no function body has nothing a command of 6.7 edits.
     pub fn read(path: &str, text: &str, limits: &Limits) -> Result<Edit, EditError> {
+        let edit = Edit::read_any(path, text, limits, "it cannot be edited")?;
+        if edit.function().is_none() {
+            return Err(EditError::invalid("file", format!("`{path}` holds no function with a body")));
+        }
+        Ok(edit)
+    }
+
+    /// As [`Edit::read`], for the commands that edit a type (commands.md 6.7, `type.*`).
+    pub fn read_type(path: &str, text: &str, limits: &Limits) -> Result<Edit, EditError> {
+        Edit::read_type_or(path, text, limits, "it cannot be edited")
+    }
+
+    /// As [`Edit::read_type`]; `so` says what a text that does not parse prevents.
+    pub fn read_type_or(path: &str, text: &str, limits: &Limits, so: &str) -> Result<Edit, EditError> {
+        let edit = Edit::read_any(path, text, limits, so)?;
+        if !matches!(edit.file.decl, Decl::Type(_)) {
+            return Err(EditError::invalid("file", format!("`{path}` holds no type")));
+        }
+        Ok(edit)
+    }
+
+    fn read_any(path: &str, text: &str, limits: &Limits, so: &str) -> Result<Edit, EditError> {
         let limits = limits.clone();
         let mut names = Interner::new();
         let reading = read(text.as_bytes(), &mut names, &limits);
         let Some(file) = reading.file else {
             let why = reading.report.diagnostics().first().map(|diagnostic| diagnostic.message.clone()).unwrap_or_default();
-            return Err(EditError::new("file.unparsed", format!("`{path}` does not parse, so it cannot be edited as a graph: {why}")).of("file"));
+            return Err(EditError::new("file.unparsed", format!("`{path}` does not parse, so {so}: {why}")).of("file"));
         };
         let before = shapes(&file, Some(&reading.source_map));
         let mut changes = Report::for_limits(&limits);
         let file = canonicalize(file, &reading.source_map, &mut names, &mut changes);
-        if !matches!(file.decl, Decl::Function(_)) {
-            return Err(EditError::invalid("file", format!("`{path}` holds no function with a body")));
-        }
         let after = shapes(&file, None);
         let same = before.len() == after.len() && before.iter().zip(&after).all(|(a, b)| a.0 == b.0 && a.2 == b.2);
         let lines = if same { before.into_iter().filter_map(|(loc, line, _)| Some((loc, line?))).collect() } else { HashMap::new() };

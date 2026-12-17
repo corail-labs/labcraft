@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use labcraft_check::primitives::{PRIMITIVES, ParamKind, PrimitiveLibrary, primitive};
-use labcraft_check::{Checked, DeclaredFunction, DeclaredLibrary};
+use labcraft_check::{Checked, DeclaredFunction, DeclaredLibrary, MemberPlaces};
 use labcraft_diagram::{DiagramLimits, Drawn, style};
 use labcraft_edit::{
     Callable, EditError, Files, Input, Judge, Kind, Lookup, Op, Passage, Point, StructureKind, StructureOption, Terminal, Through, Within,
@@ -18,7 +18,9 @@ use labcraft_types::{Diagnostic, Interner, Severity, Ty, WireName};
 use serde_json::{Map, Value, json};
 
 mod mask;
+mod members;
 pub(crate) use mask::set_mask;
+pub(crate) use members::uses;
 
 use crate::error::CommandError;
 use crate::files::{bytes_of, text_of};
@@ -79,6 +81,13 @@ pub const EDITING: &[&str] = &[
     "structure.set_passage",
     "structure.set_option",
     "function.set_doc",
+    "type.add_member",
+    "type.rename_member",
+    "type.set_member",
+    "type.move_member",
+    "type.remove_member",
+    "type.set_alias",
+    "type.set_doc",
     "signature.add",
     "signature.remove",
     "signature.rename",
@@ -150,6 +159,20 @@ pub fn revision(bytes: &[u8]) -> String {
 struct Target {
     path: PathBuf,
     shown: String,
+}
+
+/// The `.lct` of the project that `file` names, for the commands that edit a type (commands.md 6.7, `type.*`).
+fn type_target(session: &Session, text: &str) -> Result<Target, CommandError> {
+    let (path, shown) = paths::existing_in_project(&*session.ws, &session.root, text, "file", Wanted::File)?;
+    refuse_no_type(&path, &shown)?;
+    Ok(Target { path, shown })
+}
+
+fn refuse_no_type(path: &Path, shown: &str) -> Result<(), CommandError> {
+    if path.extension().is_some_and(|extension| extension == "lct") {
+        return Ok(());
+    }
+    Err(CommandError::of("path.invalid", "file", format!("`{shown}` is not a type file: a type is written in a `.lct` named after it")))
 }
 
 /// The `.lcf` of the project that `file` names (commands.md 9.2).
@@ -342,7 +365,7 @@ fn terminal(params: &Params) -> Result<Terminal, CommandError> {
 
 /// The operation of an editing command, from its parameters.
 fn op_of(session: &Session, id: &str, params: &Params) -> Result<(Op, Target), CommandError> {
-    let target = target(session, params.text("file")?)?;
+    let target = if id.starts_with("type.") { type_target(session, params.text("file")?)? } else { target(session, params.text("file")?)? };
     let file = target.shown.clone();
     let name = params.str("name").map(str::to_owned);
     let op = match id {
@@ -531,6 +554,28 @@ fn op_of(session: &Session, id: &str, params: &Params) -> Result<(Op, Target), C
             Op::StructureSetOption { file, structure: params.text("structure")?.to_owned(), option, on }
         }
         "function.set_doc" => Op::FunctionSetDoc { file, doc: params.str("doc").unwrap_or_default().to_owned() },
+        "type.add_member" => Op::TypeAddMember {
+            file,
+            name: params.text("name")?.to_owned(),
+            ty: params.str("type").map(str::to_owned),
+            values: texts(params, "values")?,
+            position: params.u64("position"),
+        },
+        "type.rename_member" => Op::TypeRenameMember { file, member: params.text("member")?.to_owned(), name: params.text("name")?.to_owned() },
+        "type.set_member" => Op::TypeSetMember {
+            file,
+            member: params.text("member")?.to_owned(),
+            ty: params.str("type").map(str::to_owned),
+            values: texts(params, "values")?,
+        },
+        "type.move_member" => {
+            let position =
+                params.u64("position").ok_or_else(|| CommandError::of("params.invalid", "position", "`position` is a whole number, from 0"))?;
+            Op::TypeMoveMember { file, member: params.text("member")?.to_owned(), position }
+        }
+        "type.remove_member" => Op::TypeRemoveMember { file, member: params.text("member")?.to_owned() },
+        "type.set_alias" => Op::TypeSetAlias { file, ty: params.text("type")?.to_owned() },
+        "type.set_doc" => Op::TypeSetDoc { file, doc: params.str("doc").unwrap_or_default().to_owned() },
         "signature.add" => Op::SignatureAdd {
             file,
             terminal: terminal(params)?,
@@ -977,6 +1022,14 @@ impl Judge for SessionJudge<'_> {
             .map(|found| found.shown.clone())
     }
 
+    fn places_of_member(&self, file: &str, member: &str) -> Result<BTreeMap<String, MemberPlaces>, Option<String>> {
+        // The ids of the places are those of the texts that the check read: those of a batch are not all in the kept one.
+        let as_on_disk = self.memory.iter().all(|(path, bytes)| bytes_now(self.session, path).ok().flatten().as_deref() == Some(bytes.as_slice()));
+        let fresh = (!as_on_disk).then(|| self.check_with(self.memory));
+        let (checked, names) = fresh.as_ref().unwrap_or(self.kept).checked.first().ok_or(None)?;
+        members::places(checked, names, file, member)
+    }
+
     fn imports_library(&self, file: &str, name: &str) -> bool {
         // A library is a folder, as the system names it: where names are compared without their case, `TOOLS/f.lcf`,
         // which does not exist yet, is of the library `tools`. A folder that does not exist holds no file.
@@ -1367,9 +1420,15 @@ fn apply_one(session: &mut Session, id: &str, params: &Params, texts: &mut Texts
         let text = read_text(session, &target)?;
         texts.files.insert(target.path.clone(), (target.shown.clone(), text.as_bytes().to_vec(), text));
     }
-    // A rename of an input also updates the calls of the other files of the project (commands.md 6.7).
+    // A rename of an input also updates the calls of the other files of the project (commands.md 6.7), and that of a member
+    // of a type, its uses.
     let others = match &op {
-        Op::SignatureRename { terminal: Terminal::Input(_), .. } => programs_besides(session, texts, &["lcf"])?,
+        Op::SignatureRename { terminal: Terminal::Input(_), .. } => programs_besides(session, texts, &["lcf"], &|_, text| text.contains('('))?,
+        // A type that does not read holds no use of a member.
+        Op::TypeRenameMember { member, .. } => {
+            let uses = |shown: &str, text: &str| shown.ends_with(".lcf") && labcraft_edit::writes_name(text, member);
+            programs_besides(session, texts, &["lcf", "lct"], &uses)?
+        }
         _ => Vec::new(),
     };
     let root = session.root.clone();
@@ -1408,8 +1467,9 @@ fn apply_one(session: &mut Session, id: &str, params: &Params, texts: &mut Texts
 }
 
 /// The `.lcf` files of the project that the command has not read yet: their path, their name as shown, their bytes and
-/// their text. One that is not UTF-8 does not parse, and stops a command that changes other files (`file.unparsed`).
-fn programs_besides(session: &Session, texts: &Texts, extensions: &[&str]) -> Result<Vec<Other>, CommandError> {
+/// their text. One that is not UTF-8 does not parse, and stops a command that changes other files (`file.unparsed`) when it
+/// `may_use` what the command renames, from its name as shown and what reads of its text.
+fn programs_besides(session: &Session, texts: &Texts, extensions: &[&str], may_use: &dyn Fn(&str, &str) -> bool) -> Result<Vec<Other>, CommandError> {
     let root = session.root.clone();
     let walked = crate::walk::walk(&*session.ws, std::slice::from_ref(&root), Some(&root), &session.config.limits);
     let mut found = Vec::new();
@@ -1419,9 +1479,8 @@ fn programs_besides(session: &Session, texts: &Texts, extensions: &[&str]) -> Re
             continue;
         }
         let Some(bytes) = bytes_now(session, &file.path)? else { continue };
-        // Not UTF-8, it does not parse: it stops the rename only when it seems to call (commands.md 6.7).
         let Ok(text) = String::from_utf8(bytes.clone()) else {
-            if String::from_utf8_lossy(&bytes).contains('(') {
+            if may_use(&file.shown, &String::from_utf8_lossy(&bytes)) {
                 return Err(CommandError::of("file.unparsed", "file", format!("`{}` does not parse: it is not UTF-8", file.shown)));
             }
             continue;
@@ -1597,7 +1656,7 @@ pub(crate) fn rename_declaration(session: &mut Session, author: &Author, command
     let text = read_text(session, &Target { path: path.clone(), shown: shown.clone() })?;
     let mut texts = Texts::default();
     texts.files.insert(path.clone(), (shown.clone(), text.as_bytes().to_vec(), text.clone()));
-    let others = programs_besides(session, &texts, if is_type { &["lcf", "lct"] } else { &["lcf"] })?;
+    let others = programs_besides(session, &texts, if is_type { &["lcf", "lct"] } else { &["lcf"] }, &|_, text| text.contains('('))?;
     let root = session.root.clone();
     let memory = texts.memory();
     session.checked(&root)?;
@@ -1803,7 +1862,11 @@ pub(crate) fn edit(session: &mut Session, author: &Author, command: &Command, pa
     let mut extra = Map::new();
     extra.insert("names".to_owned(), names);
     extra.insert("renamed".to_owned(), renamed);
-    finish(session, author, command.label.to_owned(), texts, &before, extra)
+    let mut result = finish(session, author, command.label.to_owned(), texts, &before, extra)?;
+    if command.id == "type.rename_member" {
+        members::add_unresolved(session, params, &mut result);
+    }
+    Ok(result)
 }
 
 /// `commands.batch`: its commands on the texts in memory, written once at the end, one step (commands.md 6.7).
@@ -1818,6 +1881,8 @@ pub(crate) fn batch(session: &mut Session, author: &Author, params: &Params) -> 
     let mut early = label_first(session, &mut list, &mut texts);
     let mut results = Vec::with_capacity(list.len());
     let mut labels = Vec::new();
+    // The members renamed, whose unresolved places are those of the texts once written.
+    let mut members_renamed = Vec::new();
     // The node that each command named (`names.node`), for the `$i` of a later one.
     let mut named: Vec<Option<String>> = Vec::with_capacity(list.len());
     for (index, item) in list.iter().enumerate() {
@@ -1869,12 +1934,21 @@ pub(crate) fn batch(session: &mut Session, author: &Author, params: &Params) -> 
             list.splice(0..0, given);
         }
         results.push(json!({ "names": names, "renamed": renamed }));
+        if id == "type.rename_member" {
+            members_renamed.push((index, judged));
+        }
         labels.push(command.label);
     }
     let label = params.str("label").map(str::to_owned).unwrap_or_else(|| labels.join(", "));
     let mut extra = Map::new();
     extra.insert("commands".to_owned(), Value::Array(results));
-    finish(session, author, label, texts, &before, extra)
+    let mut result = finish(session, author, label, texts, &before, extra)?;
+    for (index, params) in members_renamed {
+        if let Some(of_command) = result.get_mut("commands").and_then(|commands| commands.get_mut(index)) {
+            members::add_unresolved(session, &params, of_command);
+        }
+    }
+    Ok(result)
 }
 
 /// The parameters of the editing commands that name nodes, wires or inputs (commands.md 9.2): the only ones where a batch

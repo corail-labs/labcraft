@@ -79,7 +79,7 @@ fn rename(files: &Files, path: &str, new: &str, kind: Renamed, judge: &dyn Judge
     // rename (commands.md 6.7).
     for (other, other_text) in files.iter() {
         let readable = other.ends_with(".lcf") || (kind == Renamed::Type && other.ends_with(".lct"));
-        if other == path || !readable || !other_text.contains(old_text.as_str()) {
+        if other == path || !readable || !crate::writes_name(other_text, &old_text) {
             continue;
         }
         let mut parsed = Parsed::read(other, other_text, limits)?;
@@ -94,14 +94,14 @@ fn rename(files: &Files, path: &str, new: &str, kind: Renamed, judge: &dyn Judge
 }
 
 /// A file read as it is, for the paths it holds.
-struct Parsed {
+pub(crate) struct Parsed {
     path: String,
-    names: Interner,
-    file: File,
+    pub names: Interner,
+    pub file: File,
 }
 
 impl Parsed {
-    fn read(path: &str, text: &str, limits: &Limits) -> Result<Parsed, EditError> {
+    pub fn read(path: &str, text: &str, limits: &Limits) -> Result<Parsed, EditError> {
         let mut names = Interner::new();
         let reading = read(text.as_bytes(), &mut names, limits);
         let Some(file) = reading.file else {
@@ -149,7 +149,7 @@ impl Parsed {
         Ok(changed)
     }
 
-    fn render(&self, limits: &Limits) -> Result<String, EditError> {
+    pub fn render(&self, limits: &Limits) -> Result<String, EditError> {
         let written = write(&self.file, &self.names, limits)
             .map_err(|_| EditError::new("file.too_large", format!("`{}` would be over the limit of {} bytes", self.path, limits.max_file_size)))?;
         let mut names = Interner::new();
@@ -223,7 +223,7 @@ fn type_use(
     }
 }
 
-fn set_segment(path: &mut Path, place: usize, name: Name) {
+pub(crate) fn set_segment(path: &mut Path, place: usize, name: Name) {
     match place.checked_sub(1) {
         None => path.first = name,
         Some(rest) => {
