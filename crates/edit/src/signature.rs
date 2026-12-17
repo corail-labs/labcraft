@@ -278,10 +278,13 @@ fn default_of(edit: &mut Edit, judge: &dyn Judge, text: &str, input: Option<&str
         return Err(EditError::invalid("default", format!("`{shown}` is not one constant of the language")));
     };
     match &param.default {
-        Some(Constant::Operand(Operand::Path(path))) if path.rest.is_empty() => Err(EditError::invalid(
-            "default",
-            format!("`{shown}` is a value, not a constant: a literal, an array of them, or a variant such as `Verdict.Pass`"),
-        )),
+        // A bare name is a function reference when it names a function (commands.md 9.11): a default reads no value.
+        Some(Constant::Operand(operand @ Operand::Path(path))) if path.rest.is_empty() && !crate::add::names_a_function(edit, judge, operand) => {
+            Err(EditError::invalid(
+                "default",
+                format!("`{shown}` is a value, not a constant: a literal, an array of them, or a variant such as `Verdict.Pass`"),
+            ))
+        }
         Some(Constant::Operand(Operand::Hole(_))) | None => {
             Err(EditError::invalid("default", format!("`{shown}` is not one constant of the language")))
         }

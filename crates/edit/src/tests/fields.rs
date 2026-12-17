@@ -418,6 +418,16 @@ fn a_named_constant_takes_a_function_reference() {
     assert_eq!(refused("fn f(g: f64) -> () {\n    measure = g\n}\n", set_named("measure", "1"), "params.invalid").parameter, Some("constant"));
 }
 
+/// Commands.md 9.11 (decision of the owner, 2026-12-17): `input.set_constant` takes a function reference too, `g` of the
+/// table, named bare; a value of the function stays a value, which a wire gives, and a name of nothing keeps its refusal.
+/// By hand from 9.11 and spec 5.2.
+#[test]
+fn a_constant_on_an_input_can_be_a_function_reference() {
+    gives(OPEN, set("s.a", "g"), &OPEN.replace("core.add()", "core.add(g)"));
+    assert_eq!(refused(OPEN, set("s.a", "x"), "params.invalid").parameter, Some("value"));
+    assert_eq!(refused(OPEN, set("s.a", "nowhere"), "params.invalid").parameter, Some("value"));
+}
+
 // input.set_element (spec 10.1)
 
 fn set_element(to: &str, element: Option<&str>) -> Op {

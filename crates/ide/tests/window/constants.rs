@@ -70,6 +70,7 @@ fn a_category_is_picked_in_a_list() {
     let mut harness = on(MAIN);
     let category = area(&harness, |drawing| drawing.placed.iter().find(|node| node.name == "b").and_then(|node| node.category.clone()).unwrap().area);
     double_click(&mut harness, category);
+    shot(&mut harness, "constants-category-list");
     let row = harness
         .query_all_by(|node| node.label().is_some_and(|label| label == "string.parse"))
         .map(|node| node.rect().center())

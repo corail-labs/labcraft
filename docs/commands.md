@@ -1277,7 +1277,9 @@ with the step that builds it ([architecture.md](architecture.md) 15.3).
   same value keeps the `wire` entry of the input, since the wire is the same but for its field. A value wired with its
   struct where a field would fit is still `wire.type_mismatch`, and the message names the fields that fit, ten at most.
 - **`structure.set_patterns`** and **`structure.add_arm`** add the `use` of an enumeration: built, in 6.7.
-- **`constant.add`** and **`constant.set`** take a function reference too (`measure = one`, spec 4).
+- **`constant.add`** and **`constant.set`** take a function reference too (`measure = one`, spec 4), and so do
+  **`input.set_constant`** (`core.call(one, x)`) and **`signature.set_default`**: a bare name that names a function of the
+  library of the file, when no value of the function bears it (decision of the owner, 2026-12-17).
 - **`view.set_view`**, **`view.get_state`** and **`view.show_file`** know the view `type` of a `.lct` (ide.md 3), the
   one that `view.show_file` opens it on; `text` is the other, and there is no split.
 

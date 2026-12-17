@@ -364,7 +364,7 @@ pub(crate) fn read_constant(edit: &mut Edit, value: &str) -> Result<Operand, Edi
 /// the library of the file, a function reference (commands.md 9.11, spec 4: `measure = one`). One of another library is a
 /// path, which `read_constant` reads. A value of the function comes first, as `check` reads a name (a value can bear the
 /// name of a function), and keeps the refusal of `read_constant`, as does any other bare name.
-fn read_named_constant(edit: &mut Edit, judge: &dyn Judge, value: &str) -> Result<Operand, EditError> {
+pub(crate) fn read_named_constant(edit: &mut Edit, judge: &dyn Judge, value: &str) -> Result<Operand, EditError> {
     let refusal = match read_constant(edit, value) {
         Ok(operand) => return Ok(operand),
         Err(refusal) => refusal,
@@ -383,7 +383,7 @@ fn read_named_constant(edit: &mut Edit, judge: &dyn Judge, value: &str) -> Resul
 
 /// Whether an operand is a bare name that names a function, seen from the file (spec 4): what a line `measure = one`
 /// holds when `one` is no value of the function.
-fn names_a_function(edit: &Edit, judge: &dyn Judge, operand: &Operand) -> bool {
+pub(crate) fn names_a_function(edit: &Edit, judge: &dyn Judge, operand: &Operand) -> bool {
     let Operand::Path(path) = operand else { return false };
     path.rest.is_empty() && matches!(judge.callable(&edit.path, edit.text(path.first)), Lookup::Found(found) if found.kind == Kind::Function)
 }

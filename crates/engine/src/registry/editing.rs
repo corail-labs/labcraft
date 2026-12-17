@@ -809,7 +809,7 @@ pub(super) fn catalog() -> Vec<Command> {
             "Set Constant",
             "Write a constant on an input",
             imports_its_library!(
-                "Writes a constant on the input (spec 5.1). For an input that is already wired or that holds a constant, and for a constant of a type that the input does not take, `replace` and `accept_mismatch` act as in `wire.connect`.",
+                "Writes a constant on the input (spec 5.1), or a function reference (spec 4): `one` for a function of the same library, when no value of the function bears that name. For an input that is already wired or that holds a constant, and for a constant of a type that the input does not take, `replace` and `accept_mismatch` act as in `wire.connect`.",
                 "constant"
             ),
             object(

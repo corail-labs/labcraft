@@ -6,7 +6,6 @@
 use labcraft_graph::{Arg, LayoutKind, Operand, Rhs, StatementKind, Terminal};
 use labcraft_types::Code;
 
-use crate::add::read_constant;
 use crate::delete::{callee, leave_out_holes};
 use crate::model::Edit;
 use crate::places::{Slot, args_mut, operand, operand_mut};
@@ -52,7 +51,8 @@ pub(crate) fn set(
     if value.trim() == labcraft_graph::HOLE {
         return Err(EditError::invalid("value", "a constant is never `?`: `input.clear_constant` is what leaves a hole"));
     }
-    let constant = read_constant(edit, value)?;
+    // A function reference too, `twice` for a function of the library of the file (commands.md 9.11).
+    let constant = crate::add::read_named_constant(edit, judge, value)?;
     let function = edit.body_function()?.clone();
     let end = resolve_end(edit, judge, &function, &InputName::parse(to, "to")?, None, arm)?;
     refuse_template(edit, &function, &end)?;

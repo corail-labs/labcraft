@@ -400,6 +400,8 @@ fn a_default_is_set_and_removed() {
     gives("fn f(x: f64 = 1.5) -> (y: f64) {\n    y = x\n}\n", set_default(input("x"), None), SIMPLE);
     assert_eq!(refused(SIMPLE, set_default(output("y"), Some("1")), "params.invalid").parameter, Some("terminal"));
     assert_eq!(refused(SIMPLE, set_default(input("x"), Some("y")), "params.invalid").parameter, Some("default"));
+    // A function reference (commands.md 9.11): `g` of the table, named bare.
+    gives(SIMPLE, set_default(input("x"), Some("g")), "fn f(x: f64 = g) -> (y: f64) {\n    y = x\n}\n");
     assert_eq!(refused(SIMPLE, set_default(input("x"), Some("(")), "params.invalid").parameter, Some("default"));
 }
 
