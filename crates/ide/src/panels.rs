@@ -29,10 +29,10 @@ use crate::running::RunOn;
 pub enum Asked {
     /// Show this function: in preview after a single click, kept after a double one (ide.md 3).
     Show { function: String, preview: bool },
-    /// Show the type of this file in its tab, in the view `Text` (ide.md 3), in preview or not as `Show`.
+    /// Show the type of this file in its tab, in the view the tab has (ide.md 3), in preview or not as `Show`.
     ShowFile { file: String, preview: bool },
-    /// Show the type of this file in its tab, and this place of its text, lines and columns from 1: a click in
-    /// `Problems`.
+    /// Show the type of this file in its tab, on its view `Text`, and this place of its text, lines and columns from 1: a
+    /// click in `Problems`.
     ShowTypeAt { file: String, at: Option<(u32, u32)> },
     /// Show this function, and in its view `Text` this place of its file, lines and columns from 1: a click in
     /// `Problems`.

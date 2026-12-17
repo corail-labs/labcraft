@@ -711,7 +711,7 @@ fn catalog() -> Vec<Command> {
             id: "view.show_file",
             label: "Show File",
             summary: "Show a function or a type of the open folder in its tab",
-            description: "Shows the function or the type of a file of the open folder, or of a shipped library read only, in its tab: a function as `view.show_function` shows it, a type in the view `text` alone. Returns, for a function, its entry of `diagrams` in `labcraft-diagram/1`; for a type, `{ \"type\", \"file\" }`.",
+            description: "Shows the function or the type of a file of the open folder, or of a shipped library read only, in its tab: a function as `view.show_function` shows it, a type in the view it had while its tab was open, else in its form, the view `type`, or in `text` when its file does not read. Returns, for a function, its entry of `diagrams` in `labcraft-diagram/1`; for a type, `{ \"type\", \"file\" }`.",
             params: object(
                 &[
                     (

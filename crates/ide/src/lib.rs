@@ -49,7 +49,7 @@ use labcraft_editor::{Canvas, Intent, Selection, Shown, Step, Theme};
 use labcraft_engine::settings::{self as keyed, Stores, Values};
 use labcraft_engine::view::{
     Opened, Published, Shown as WindowShown, Tab, ViewKind, views_of,
-    window::{file_of_opened, file_of_tab, tab_of},
+    window::{file_of_opened, file_of_tab, tab_of, view_of_type},
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -81,6 +81,7 @@ mod settings_dialog;
 mod split;
 mod structures;
 pub mod text;
+mod type_view;
 mod types;
 pub mod updates;
 mod values;
@@ -413,6 +414,8 @@ pub struct Ide {
     panels: HashMap<String, labcraft_panel::Panel>,
     /// The text of each file that a view `Text` showed, edited there (ide.md 7).
     texts: HashMap<String, text::Editing>,
+    /// The view `Type` of each type whose tab showed it (ide.md 3).
+    type_views: HashMap<String, type_view::TypeView>,
     /// `text.recovered`, asked once a project is open (architecture 12.6).
     recovery: Option<Reply>,
     recovery_asked: bool,
@@ -614,6 +617,7 @@ impl Ide {
             blocks: HashMap::new(),
             panels: HashMap::new(),
             texts: HashMap::new(),
+            type_views: HashMap::new(),
             recovery: None,
             recovery_asked: false,
             callables: panels::Callables::default(),
@@ -1165,6 +1169,7 @@ impl Ide {
         if let Some(host) = host {
             self.take_replies(host, &view);
             self.follow_texts(host, &view, ui.ctx());
+            self.follow_type_views(&view, ui.ctx());
             self.take_clips(ui.ctx(), host);
             self.follow_run(host, ui.ctx());
             self.follow_panel_values(host, view.checks, ui.ctx());
@@ -1531,6 +1536,7 @@ impl Ide {
         self.blocks.clear();
         self.panels.clear();
         self.texts.clear();
+        self.type_views.clear();
         self.recovery = None;
         self.recovery_asked = false;
         self.callables = panels::Callables::default();
@@ -1575,6 +1581,23 @@ impl Ide {
         }
         if waiting {
             ctx.request_repaint_after(std::time::Duration::from_millis(100));
+        }
+    }
+
+    /// The views `Type`: the answers that came, what they say in the status bar; those of a tab closed go.
+    fn follow_type_views(&mut self, view: &Published, ctx: &egui::Context) {
+        self.type_views.retain(|file, _| view.has_type_tab(file));
+        let mut said = Vec::new();
+        let mut waiting = false;
+        for form in self.type_views.values_mut() {
+            said.extend(form.follow());
+            waiting |= form.waiting();
+        }
+        for message in said {
+            self.say(message);
+        }
+        if waiting {
+            ctx.request_repaint_after(std::time::Duration::from_millis(50));
         }
     }
 
@@ -2962,14 +2985,18 @@ impl Ide {
                 self.brought = None;
                 self.run(CommandRef::with_params("view.show_file", show_params(&tab, preview)), host, view, outward);
             }
-            // A place of a type: its view Text is the one it has.
+            // A place of a type: its tab, on its view Text, which shows that place.
             panels::Asked::ShowTypeAt { file, at } => {
                 if let Some((line, column)) = at
                     && let Some(editing) = self.texts.get_mut(&file)
                 {
                     editing.reveal = Some(editing.place_of(line, column));
                 }
+                let params = json!({ "file": file, "view": "text" });
                 self.panel_asked(panels::Asked::ShowFile { file, preview: false }, host, view, outward);
+                if at.is_some() {
+                    self.run(CommandRef::with_params("view.set_view", params), host, view, outward);
+                }
             }
             panels::Asked::Command(id, params) => self.run(CommandRef::with_params(id, params), host, view, outward),
             // Shown, then moved into a window of its own: the session takes the two in order (ide.md 4).
@@ -3332,6 +3359,7 @@ impl Ide {
         match list.show(ctx) {
             types::Closed::Open => self.types = Some(list),
             types::Closed::Cancelled => self.untyped = None,
+            types::Closed::Refused(why) => self.say(why),
             // The insertion that waited for its type, with it or without one (notation 2.6).
             types::Closed::Typed(chosen) => {
                 if let Some(untyped) = self.untyped.take() {
@@ -3694,9 +3722,9 @@ impl Ide {
         if let Some(file) = &self.text_focus {
             return Some(file.clone());
         }
-        // The tab of a type shown is its text.
+        // The tab of a type shown, on its text.
         if let Some(file) = self.target(view).type_file.as_ref().filter(|_| shown.is_none()) {
-            return Some(file.clone()).filter(|file| self.texts.contains_key(file));
+            return Some(file.clone()).filter(|file| view_of_type(view, file) == ViewKind::Text && self.texts.contains_key(file));
         }
         let function = shown?;
         let tab = tab_of(view, function);
@@ -4385,7 +4413,7 @@ const EDITS: &[&str] = &[
 ];
 
 /// The kinds of file that open in a tab (ide.md 3; #364): a function, with the views of the session for it, and a
-/// type, with its view `Text` alone; each view with its icon and what its button says.
+/// type, with its form and its text; each view with its icon and what its button says.
 fn kinds() -> Kinds<ViewKind> {
     let view = |id: &ViewKind| {
         let (icon, hover) = match id {
@@ -4393,6 +4421,7 @@ fn kinds() -> Kinds<ViewKind> {
             ViewKind::Text => (Icon::Text, "Text"),
             ViewKind::Block => (Icon::Block, "Block"),
             ViewKind::Panel => (Icon::Panel, "Panel"),
+            ViewKind::Type => (Icon::Table, "Type"),
         };
         kinds::View { id: *id, icon, hover }
     };
@@ -5083,8 +5112,12 @@ impl Content<'_> {
     /// tab of a type that is not shown shows it, as in the tab of a function.
     fn type_tab(&mut self, ui: &mut egui::Ui, file: &str, detached: bool) -> Option<panels::Asked> {
         let asked = self.type_toolbar(ui, file, detached);
-        let theme = self.ide.theme();
-        self.text(ui, None, file, theme);
+        if view_of_type(self.view, file) == ViewKind::Type {
+            self.type_form(ui, file);
+        } else {
+            let theme = self.ide.theme();
+            self.text(ui, None, file, theme);
+        }
         let shown = self.view.main.type_file.as_deref() == Some(file);
         if !detached && !shown && ui.ui_contains_pointer() && ui.input(|input| input.pointer.primary_pressed()) {
             return asked.or(Some(panels::Asked::ShowFile { file: file.to_owned(), preview: false }));
@@ -5092,7 +5125,7 @@ impl Content<'_> {
         asked
     }
 
-    /// The toolbar of the tab of a type: its views, the one of its kind (`Text`), then `Detach` or `Dock`.
+    /// The toolbar of the tab of a type: its views, `Type` and `Text` (`view.set_view`), then `Detach` or `Dock`.
     fn type_toolbar(&mut self, ui: &mut egui::Ui, file: &str, detached: bool) -> Option<panels::Asked> {
         let tokens = kit_shell::theme::Tokens::of(ui.ctx());
         let mut asked = None;
@@ -5104,9 +5137,12 @@ impl Content<'_> {
                 .inner_margin(egui::Margin::same(2))
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing.x = 2.0;
-                    // Its one view is the one shown.
+                    let now = view_of_type(self.view, file);
                     for shown in self.ide.kinds.views(file) {
-                        let _ = icon::toggle(ui, shown.icon, shown.id == ViewKind::Text, true, shown.hover);
+                        if icon::toggle(ui, shown.icon, shown.id == now, true, shown.hover).clicked() && shown.id != now {
+                            let params = json!({ "file": file, "view": shown.id.as_str() });
+                            asked = Some(panels::Asked::Command("view.set_view".to_owned(), params));
+                        }
                     }
                 });
             ui.separator();
@@ -5121,6 +5157,46 @@ impl Content<'_> {
         });
         ui.separator();
         asked
+    }
+
+    /// The view `Type` of the tab of a type (ide.md 3): its form, made from the text that the view `Text` reads of its file.
+    fn type_form(&mut self, ui: &mut egui::Ui, file: &str) {
+        let Ide { texts, type_views, now, .. } = &mut *self.ide;
+        let editing = texts.entry(file.to_owned()).or_insert_with(|| text::Editing::new(file));
+        if editing.loading() {
+            editing.update(self.host, self.view.checks, self.view.report.as_ref(), *now, false);
+        }
+        let form = type_views.entry(file.to_owned()).or_insert_with(|| type_view::TypeView::new(file));
+        let wanted =
+            egui::Frame::new().inner_margin(egui::Margin::symmetric(12, 4)).show(ui, |ui| form.show(ui, self.host, editing, self.view.checks)).inner;
+        let revision = editing.revision().map(str::to_owned);
+        for wanted in wanted {
+            match wanted {
+                type_view::Wanted::Types { purpose, at } => {
+                    self.ide.open_type_list("", file.to_owned(), purpose, Some(at));
+                    if let Some(list) = &mut self.ide.types {
+                        list.against(revision.clone());
+                    }
+                }
+                type_view::Wanted::ShowText => {
+                    let params = json!({ "file": file, "view": "text" });
+                    self.asked.push(panels::Asked::Command("view.set_view".to_owned(), params));
+                }
+                type_view::Wanted::Go(found) => match &found.function {
+                    Some(function) => {
+                        self.asked.push(panels::Asked::Show { function: function.clone(), preview: false });
+                        if let Some((part, name)) = &found.select {
+                            let mut params = json!({ "function": function });
+                            if let Some(object) = params.as_object_mut() {
+                                object.insert((*part).to_owned(), json!([name]));
+                            }
+                            self.asked.push(panels::Asked::Command("view.select".to_owned(), params));
+                        }
+                    }
+                    None => self.asked.push(panels::Asked::ShowFile { file: found.file.clone(), preview: false }),
+                },
+            }
+        }
     }
 
     /// The tab of a function among the tabs of the project: its toolbar, and the view or the two of a split.
@@ -5217,7 +5293,8 @@ impl Content<'_> {
 
     fn one_view(&mut self, ui: &mut egui::Ui, function: &str, kind: ViewKind, file: Option<&str>, theme: Theme) {
         match kind {
-            ViewKind::Diagram => self.diagram(ui, function, theme),
+            // A function has no view `Type` (`view.set_view` refuses it): its diagram.
+            ViewKind::Diagram | ViewKind::Type => self.diagram(ui, function, theme),
             ViewKind::Text => match file {
                 Some(file) => self.text(ui, Some(function), file, theme),
                 None => {

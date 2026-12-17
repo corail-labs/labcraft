@@ -106,6 +106,17 @@ pub(crate) fn set_doc(edit: &mut Edit, doc: &str) -> Result<(), EditError> {
     set_doc_of(&mut edit.body_function_mut()?.comments, doc)
 }
 
+/// The documentation of a declaration, a function or a type: its `///` lines, without the marks, whole, as
+/// [`set_doc_of`] writes them back.
+pub fn doc_of(comments: &Attached) -> Vec<String> {
+    comments
+        .before
+        .iter()
+        .filter(|comment| comment.kind == CommentKind::Doc)
+        .map(|comment| comment.text.strip_prefix(' ').unwrap_or(&comment.text).trim_end().to_owned())
+        .collect()
+}
+
 /// The documentation among the comments of a declaration, a function or a type.
 pub(crate) fn set_doc_of(comments: &mut Attached, doc: &str) -> Result<(), EditError> {
     let lines = doc_lines(doc);

@@ -10,7 +10,7 @@
 //! the session; the app watches them and calls [`Session::files_changed`], and a command of the session that writes
 //! marks the view stale, so that the next `view.*` command reads the folder again (decisions of the owner, 2026-11-11).
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -73,6 +73,8 @@ pub struct Listed {
 pub struct ListedType {
     pub name: String,
     pub file: String,
+    /// The check read its declaration: its tab opens on its form, else on its text (ide.md 3).
+    pub reads: bool,
 }
 
 /// What one window shows (ide.md 9): the window of the project, the function of its tab shown; a detached window, its
@@ -82,7 +84,7 @@ pub struct Shown {
     /// None in the window of the project when no tab is open or its tab shown is a type; in a detached window, none
     /// only when it holds a type.
     pub function: Option<String>,
-    /// The file of the type that the window shows (`Step.lct`), in the view `Text` alone (ide.md 3): no drawing, no
+    /// The file of the type that the window shows (`Step.lct`), in the view `Type` or `Text` (ide.md 3): no drawing, no
     /// values, no selection.
     pub type_file: Option<String>,
     pub drawing: Option<Arc<Drawing>>,
@@ -166,6 +168,9 @@ pub struct Published {
     pub constant_names: bool,
     /// The view of each tab open, in any window, whose view is not the diagram alone (ide.md 3).
     pub tabs: HashMap<String, Tab>,
+    /// The view chosen for the tab of each type open, by its file (`view.set_view`): `window::view_of_type` gives the
+    /// view of one that has none.
+    pub type_views: HashMap<String, window::ViewKind>,
     /// The tab that is a preview, replaced by the next one (ide.md 3).
     pub preview: Option<Opened>,
     /// The workspace of the window (`view.set_workspace`).
@@ -516,6 +521,9 @@ impl View {
                 followed = true;
             }
         }
+        if let Some(chosen) = self.now.type_views.remove(file) {
+            self.now.type_views.insert(new_file.to_owned(), chosen);
+        }
         if let Some(listed) = self.now.types.iter_mut().find(|listed| listed.file == file) {
             listed.file = new_file.to_owned();
             if let Some(stem) = Path::new(new_file).file_stem() {
@@ -642,6 +650,11 @@ pub fn show_file(session: &mut Session, params: &Params) -> Result<Value, Comman
         Opened::Type(file) => {
             let name = view.now.types.iter().chain(&view.now.shipped_types).find(|listed| listed.file == *file).map(|listed| listed.name.clone());
             let answer = json!({ "type": name, "file": file });
+            // Its view is fixed as it opens: a file that starts or stops reading while it is open keeps the view it shows.
+            if !view.now.type_views.contains_key(file.as_str()) {
+                let kind = window::view_of_type(&view.now, file);
+                view.now.type_views.insert(file.clone(), kind);
+            }
             if view.detached_at_tab(&tab).is_none() {
                 window::place_tab(view, &tab, preview);
                 choose_tab(view, &tab);
@@ -1353,7 +1366,7 @@ fn choose(view: &mut View, name: &str) {
     }
 }
 
-/// Shows this tab in the window of the project: a function as [`choose`] does, a type in the view `Text`.
+/// Shows this tab in the window of the project: a function as [`choose`] does, a type in the view its tab has.
 fn choose_tab(view: &mut View, tab: &Opened) {
     match tab {
         Opened::Function(name) => choose(view, name),
@@ -1705,7 +1718,7 @@ fn listed_types(loaded: &Loaded) -> Vec<ListedType> {
             checked.files.iter().filter(|file| checked.libraries.get(file.library as usize).is_some_and(|library| library.checked)).filter_map(
                 |file| match &file.file.decl {
                     labcraft_graph::Decl::Type(declared) => {
-                        Some(ListedType { name: loaded.names.resolve(declared.name).to_owned(), file: file.shown.clone() })
+                        Some(ListedType { name: loaded.names.resolve(declared.name).to_owned(), file: file.shown.clone(), reads: true })
                     }
                     _ => None,
                 },
@@ -1713,11 +1726,21 @@ fn listed_types(loaded: &Loaded) -> Vec<ListedType> {
         })
         .collect();
     // A `.lct` of the folder that declares no type it reads, or that does not read: named after its file, so that its
-    // tab opens on its text and its errors (ide.md 3).
+    // tab opens on its text and its errors (ide.md 3). One that the check read in a library it did not judge (a shipped one)
+    // reads.
+    let read: HashSet<&str> = loaded
+        .checked
+        .iter()
+        .flat_map(|checked| {
+            checked.files.iter().filter(|file| matches!(file.file.decl, labcraft_graph::Decl::Type(_))).map(|file| file.shown.as_str())
+        })
+        .collect();
+    let listed: HashSet<String> = found.iter().map(|listed| listed.file.clone()).collect();
     for file in &loaded.type_files {
-        if !found.iter().any(|listed| listed.file == *file) {
+        if !listed.contains(file) {
             let stem = file.rsplit_once('/').map_or(file.as_str(), |(_, name)| name);
-            found.push(ListedType { name: stem.strip_suffix(".lct").unwrap_or(stem).to_owned(), file: file.clone() });
+            let reads = read.contains(file.as_str());
+            found.push(ListedType { name: stem.strip_suffix(".lct").unwrap_or(stem).to_owned(), file: file.clone(), reads });
         }
     }
     found.sort_by(|a, b| a.file.cmp(&b.file));

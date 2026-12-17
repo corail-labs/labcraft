@@ -76,7 +76,7 @@ impl Asked {
         Asked {
             callables: callables(),
             functions: vec![listed("scale", "scale.lcf"), listed("double", "double.lcf")],
-            types: vec![ListedType { name: "State".to_owned(), file: "State.lct".to_owned() }],
+            types: vec![ListedType { name: "State".to_owned(), file: "State.lct".to_owned(), reads: true }],
             published: Vec::new(),
             scanned: Scanned::default(),
             field: Field::new(text),

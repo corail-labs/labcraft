@@ -543,9 +543,18 @@ impl Supervisor {
             generation: self.counts.generation,
             folder: seen.folder.clone(),
             functions,
-            types: self.listing.types.iter().map(|(name, file)| view::ListedType { name: name.clone(), file: file.clone() }).collect(),
+            types: self
+                .listing
+                .types
+                .iter()
+                .map(|(name, file, reads)| view::ListedType { name: name.clone(), file: file.clone(), reads: *reads })
+                .collect(),
             shipped: seen.shipped.iter().map(listed).collect(),
-            shipped_types: seen.shipped_types.iter().map(|(name, file)| view::ListedType { name: name.clone(), file: file.clone() }).collect(),
+            shipped_types: seen
+                .shipped_types
+                .iter()
+                .map(|(name, file, reads)| view::ListedType { name: name.clone(), file: file.clone(), reads: *reads })
+                .collect(),
             report: self.report.clone(),
             checks: self.counts.checks,
             errors: self.listing.errors,
@@ -556,6 +565,7 @@ impl Supervisor {
             standard_everywhere: seen.standard_everywhere,
             constant_names: seen.constant_names,
             tabs,
+            type_views: seen.type_views.iter().filter_map(|(file, kind)| Some((file.clone(), ViewKind::parse(kind)?))).collect(),
             settings: Arc::new(stores_of(&seen.settings)),
             preview: seen.preview.clone(),
             workspace,

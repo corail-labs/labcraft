@@ -1,0 +1,797 @@
+//! The view `Type` (ide.md 3, #277; decisions of the owner, 2026-12-16): a `.lct` as a form, in the tab of the type. The
+//! head says `struct`, `enum` or `alias` and holds the documentation in a field; a struct is a table of its fields
+//! (`Name`, `Type`, `Unit`, `Used`), an enumeration of its variants (`Variant`, `Value`, `Used`), an alias one picker of
+//! type. Each gesture is one command of `type.*` (commands.md 6.7), one step. What the form shows is asked of `edit`
+//! (`labcraft_edit::type_form`) on the text that the view `Text` reads of the file, and the uses of each member of the
+//! session (`type.uses`), once a check: the window never waits for either (architecture 12.7).
+
+use std::collections::BTreeMap;
+use std::rc::Rc;
+
+use egui::{Key, Modifiers, RichText};
+use labcraft_edit::{Form, FormKind};
+use labcraft_types::Limits;
+use serde_json::{Value, json};
+
+use crate::host::{Host, Reply};
+use crate::text::Editing;
+use crate::types::Purpose;
+
+/// The width of the grip at the head of a line.
+const GRIP: f32 = 18.0;
+
+/// What the uses of a member are, as the session last said them; a member without one is asked, never answered yet.
+#[derive(Clone, Debug, PartialEq)]
+enum Used {
+    Known {
+        uses: Vec<Use>,
+        more: bool,
+    },
+    /// The session cannot tell them: the type, or one it holds, has an error.
+    Unknown(String),
+}
+
+/// One use of a member, as `type.uses` names it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Use {
+    /// The function that uses it; none for another type that names it.
+    pub function: Option<String>,
+    pub file: String,
+    /// What the drawing selects of it: `nodes` or `terminals`, and its name; none for a line that draws nothing.
+    pub select: Option<(&'static str, String)>,
+    /// How the list of the uses says it.
+    pub label: String,
+}
+
+impl Use {
+    fn of(found: &Value) -> Option<Use> {
+        let text = |key: &str| found.get(key).and_then(Value::as_str).map(str::to_owned);
+        let file = text("file")?;
+        let line = found.get("line").and_then(Value::as_u64).map(|line| format!(", line {line}")).unwrap_or_default();
+        if let Some(ty) = text("type") {
+            return Some(Use { function: None, file, select: None, label: format!("type {ty}{line}") });
+        }
+        let function = text("function")?;
+        let (select, what) = if let Some(node) = text("node") {
+            (Some(("nodes", node.clone())), node)
+        } else if let Some(terminal) = text("terminal") {
+            (Some(("terminals", terminal.clone())), terminal)
+        } else if let Some(value) = text("value") {
+            (None, value)
+        } else if let Some(element) = text("element") {
+            (None, format!("element {element}"))
+        } else {
+            (None, String::new())
+        };
+        Some(Use { label: format!("{function} · {what}{line}"), function: Some(function), file, select })
+    }
+}
+
+/// A command sent, and what its answer brings.
+enum Sent {
+    /// `type.remove_member` of a member that had this many uses (and more); none when they were not known.
+    Removed {
+        member: String,
+        uses: Option<usize>,
+        more: bool,
+    },
+    Other,
+}
+
+/// A name typed in place: a member renamed, or the name of a new one.
+struct Typed {
+    /// The member renamed; none for a new one.
+    member: Option<String>,
+    text: String,
+    focused: bool,
+}
+
+impl Typed {
+    /// `member` renamed, its name in the field; none for the name of a new member.
+    fn of(member: Option<String>) -> Option<Typed> {
+        let text = member.clone().unwrap_or_default();
+        Some(Typed { member, text, focused: false })
+    }
+}
+
+/// What the view asks of the window after a frame.
+pub(crate) enum Wanted {
+    /// The list of types, or of the units, for this purpose, on the file of the type, at this place.
+    Types { purpose: Purpose, at: egui::Pos2 },
+    /// This use shown: its function, and what the drawing selects of it, or the type that names it.
+    Go(Use),
+    /// The view `Text` of the tab: the file does not read.
+    ShowText,
+}
+
+/// The view `Type` of the tab of one `.lct`.
+pub(crate) struct TypeView {
+    file: String,
+    /// A type of a shipped library: shown, read only (ide.md 3).
+    read_only: bool,
+    /// The view `Text` holds a text not written yet: the form shows the file as it was, read only until it is written.
+    unwritten: bool,
+    /// The revision of the file the form was made from, which each command is made against (`expected_revision`), and
+    /// the form, or why there is none.
+    revision: Option<String>,
+    form: Option<Result<Rc<Form>, String>>,
+    /// The uses of each member, by its name, and the check they were asked for.
+    uses: BTreeMap<String, Used>,
+    uses_for: Option<u64>,
+    asking: Vec<(String, Reply)>,
+    sent: Vec<(Sent, Reply)>,
+    /// The member of the line selected.
+    selected: Option<String>,
+    /// The keys are the form's: a line was clicked, and nothing else since.
+    focused: bool,
+    typed: Option<Typed>,
+    /// The documentation typed, while its field has the keyboard.
+    doc: Option<String>,
+    /// The member whose uses are listed, and where the list opens.
+    listed: Option<(String, egui::Pos2)>,
+    /// The member whose grip is dragged.
+    dragged: Option<String>,
+    /// The frame it was last drawn in.
+    drawn: Option<u64>,
+}
+
+impl TypeView {
+    pub fn new(file: &str) -> TypeView {
+        TypeView {
+            file: file.to_owned(),
+            read_only: labcraft_engine::shipped::is_shipped_file(file),
+            unwritten: false,
+            revision: None,
+            form: None,
+            uses: BTreeMap::new(),
+            uses_for: None,
+            asking: Vec::new(),
+            sent: Vec::new(),
+            selected: None,
+            focused: false,
+            typed: None,
+            doc: None,
+            listed: None,
+            dragged: None,
+            drawn: None,
+        }
+    }
+
+    /// The form of the file as `editing` last read or wrote it, made again at each new revision.
+    fn read(&mut self, editing: &Editing) {
+        let (Some(text), Some(revision)) = (editing.file_text(), editing.revision()) else { return };
+        if self.revision.as_deref() == Some(revision) {
+            return;
+        }
+        self.revision = Some(revision.to_owned());
+        // Its members are asked again: a check may have come before this revision, for the members of the one before.
+        self.uses_for = None;
+        self.form = Some(labcraft_edit::type_form(&self.file, text, &Limits::default()).map(Rc::new).map_err(|error| error.message));
+        let names = self.names();
+        self.uses.retain(|member, _| names.contains(member));
+        if self.selected.as_ref().is_some_and(|selected| !names.contains(selected)) {
+            self.selected = None;
+        }
+    }
+
+    /// Nothing is changed from the form: a type of a shipped library, or a text of `Text` not written yet.
+    fn fixed(&self) -> bool {
+        self.read_only || self.unwritten
+    }
+
+    fn names(&self) -> Vec<String> {
+        self.members().iter().map(|member| member.name.clone()).collect()
+    }
+
+    fn members(&self) -> &[labcraft_edit::Member] {
+        match &self.form {
+            Some(Ok(form)) => &form.members,
+            _ => &[],
+        }
+    }
+
+    /// Once a frame, shown or not: the answers that came. What the status bar is to say.
+    pub fn follow(&mut self) -> Vec<String> {
+        let mut said = Vec::new();
+        let uses = &mut self.uses;
+        self.asking.retain(|(member, reply)| match reply.take() {
+            None => true,
+            Some(answer) => {
+                let used = match answer {
+                    Ok(found) => Used::Known {
+                        uses: found.get("uses").and_then(Value::as_array).into_iter().flatten().filter_map(Use::of).collect(),
+                        more: found.get("truncated").and_then(Value::as_bool).unwrap_or(false),
+                    },
+                    Err(error) => Used::Unknown(error.message),
+                };
+                uses.insert(member.clone(), used);
+                false
+            }
+        });
+        self.sent.retain(|(sent, reply)| match reply.take() {
+            None => true,
+            Some(Ok(_)) => {
+                if let Sent::Removed { member, uses, more } = sent {
+                    said.push(removed(member, *uses, *more));
+                }
+                false
+            }
+            Some(Err(error)) => {
+                said.push(error.message);
+                false
+            }
+        });
+        said
+    }
+
+    /// Whether it waits for an answer.
+    pub fn waiting(&self) -> bool {
+        !self.asking.is_empty() || !self.sent.is_empty()
+    }
+
+    fn send(&mut self, host: &dyn Host, id: &str, mut params: Value, sent: Sent) {
+        if let Some(object) = params.as_object_mut() {
+            object.insert("file".to_owned(), json!(self.file));
+            if let Some(revision) = &self.revision {
+                object.insert("expected_revision".to_owned(), json!({ (self.file.clone()): revision }));
+            }
+        }
+        self.sent.push((sent, host.send(id, params)));
+    }
+
+    /// Asks the uses of each member, once for each check.
+    fn ask_uses(&mut self, host: &dyn Host, checks: u64) {
+        if self.uses_for == Some(checks) || !self.asking.is_empty() {
+            return;
+        }
+        self.uses_for = Some(checks);
+        for member in self.names() {
+            let reply = host.send("type.uses", json!({ "file": self.file, "member": member }));
+            self.asking.push((member, reply));
+        }
+    }
+
+    /// `type.remove_member` of `member`, which the status bar says once it is done.
+    fn remove(&mut self, host: &dyn Host, member: &str) {
+        let (uses, more) = match self.uses.get(member) {
+            Some(Used::Known { uses, more }) => (Some(uses.len()), *more),
+            _ => (None, false),
+        };
+        self.send(host, "type.remove_member", json!({ "member": member }), Sent::Removed { member: member.to_owned(), uses, more });
+        self.selected = None;
+    }
+
+    /// `type.move_member` of `member` to `position`, when it moves.
+    fn move_to(&mut self, host: &dyn Host, member: &str, position: usize) {
+        let now = self.members().iter().position(|found| found.name == member);
+        if now.is_some_and(|now| now != position) && position < self.members().len() {
+            self.send(host, "type.move_member", json!({ "member": member, "position": position }), Sent::Other);
+        }
+    }
+
+    /// The view, in `ui`, of the file as `editing` last read or wrote it (nothing while it is read), for the check
+    /// `checks`.
+    pub fn show(&mut self, ui: &mut egui::Ui, host: &dyn Host, editing: &Editing, checks: u64) -> Vec<Wanted> {
+        self.read(editing);
+        self.unwritten = editing.dirty();
+        // A frame without it (another tab shown) gives the keys back to the window.
+        let frame = ui.ctx().cumulative_frame_nr();
+        if self.drawn.is_some_and(|drawn| drawn + 1 < frame) {
+            self.focused = false;
+        }
+        self.drawn = Some(frame);
+        let mut wanted = Vec::new();
+        let form = match &self.form {
+            None => {
+                self.doc = None;
+                ui.label(RichText::new("Reading…").weak());
+                return wanted;
+            }
+            Some(Err(why)) => {
+                self.doc = None;
+                ui.add_space(8.0);
+                ui.label(RichText::new("This file does not read, so its form cannot be shown:").strong());
+                ui.label(RichText::new(why.as_str()).weak());
+                if ui.button("Show the text").clicked() {
+                    wanted.push(Wanted::ShowText);
+                }
+                return wanted;
+            }
+            Some(Ok(form)) => Rc::clone(form),
+        };
+        self.ask_uses(host, checks);
+        let area = egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+            ui.add_space(6.0);
+            self.head(ui, host, &form);
+            ui.add_space(8.0);
+            match form.kind {
+                FormKind::Struct | FormKind::Enum => self.table(ui, host, &form, &mut wanted),
+                FormKind::Alias => self.alias(ui, &form, &mut wanted),
+                FormKind::Opaque => {
+                    ui.label(RichText::new("An opaque type: only the functions of its library make one").weak());
+                }
+            }
+        });
+        // A click elsewhere gives the keys back to the window.
+        let clicked_elsewhere = ui.input(|input| input.pointer.any_pressed().then(|| input.pointer.interact_pos()).flatten());
+        if clicked_elsewhere.is_some_and(|at| !area.inner_rect.contains(at)) {
+            self.focused = false;
+        }
+        // A field of the window that has the keyboard (the list of types, the palette) takes its keys.
+        if self.focused && !self.fixed() && self.typed.is_none() && self.doc.is_none() && !ui.ctx().text_edit_focused() {
+            self.keys(ui, host);
+        }
+        self.uses_list(ui.ctx(), &mut wanted);
+        wanted
+    }
+
+    /// `struct Step`, and its documentation in a field (`type.set_doc`).
+    fn head(&mut self, ui: &mut egui::Ui, host: &dyn Host, form: &Form) {
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(form.kind.word()).monospace().weak());
+            ui.label(RichText::new(&form.name).heading().strong());
+            if self.read_only {
+                ui.label(RichText::new("A type of a shipped library: read only").weak());
+            } else if self.unwritten {
+                ui.label(RichText::new("Text holds changes not written yet: read only until they are").weak());
+            }
+        });
+        if self.fixed() {
+            self.doc = None;
+            if !form.doc.is_empty() {
+                ui.label(&form.doc);
+            }
+            return;
+        }
+        let mut doc = self.doc.clone().unwrap_or_else(|| form.doc.clone());
+        let label = format!("Documentation of {}", form.name);
+        let field = ui.add(egui::TextEdit::multiline(&mut doc).desired_rows(1).desired_width(f32::INFINITY).hint_text("Documentation"));
+        field.widget_info(|| egui::WidgetInfo::labeled(egui::Role::MultilineTextInput, true, &label));
+        if field.has_focus() {
+            self.doc = Some(doc);
+        } else if let Some(typed) = self.doc.take()
+            && typed.trim_end() != form.doc
+        {
+            // Written when the field gives the keyboard back.
+            self.send(host, "type.set_doc", json!({ "doc": typed }), Sent::Other);
+        }
+    }
+
+    /// The type that an alias names: one picker (`type.set_alias`).
+    fn alias(&mut self, ui: &mut egui::Ui, form: &Form, wanted: &mut Vec<Wanted>) {
+        let ty = form.alias.clone().unwrap_or_default();
+        ui.horizontal(|ui| {
+            ui.label("Names the type");
+            let button = ui.add_enabled(!self.fixed(), egui::Button::new(RichText::new(&ty).monospace()));
+            button.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, !self.fixed(), format!("Type of {}: {ty}", form.name)));
+            if button.clicked() {
+                wanted.push(Wanted::Types { purpose: Purpose::Alias { name: form.name.clone() }, at: button.rect.left_bottom() });
+            }
+        });
+    }
+
+    /// The table of the members: a line each, with its grip, and "Add field" or "Add variant" under the last.
+    fn table(&mut self, ui: &mut egui::Ui, host: &dyn Host, form: &Form, wanted: &mut Vec<Wanted>) {
+        let is_struct = form.kind == FormKind::Struct;
+        let headers: &[&str] = if is_struct { &["", "Name", "Type", "Unit", "Used"] } else { &["", "Variant", "Value", "Used"] };
+        let mut lines: Vec<egui::Rect> = Vec::new();
+        let mut asked: Vec<Line> = Vec::new();
+        egui::Grid::new(("labcraft-type-form", &self.file)).num_columns(headers.len()).spacing([14.0, 6.0]).striped(true).show(ui, |ui| {
+            for header in headers {
+                ui.label(RichText::new(*header).small().strong());
+            }
+            ui.end_row();
+            for (at, member) in form.members.iter().enumerate() {
+                let selected = self.selected.as_deref() == Some(member.name.as_str());
+                let (place, mut grip) = ui.allocate_exact_size(egui::vec2(GRIP, 18.0), egui::Sense::click_and_drag());
+                let colour = if grip.hovered() && !self.fixed() { ui.visuals().text_color() } else { ui.visuals().weak_text_color() };
+                kit_shell::icon::paint(
+                    ui,
+                    egui::Rect::from_center_size(place.center(), egui::Vec2::splat(14.0)),
+                    kit_shell::icon::Icon::Grip,
+                    colour,
+                );
+                if !self.fixed() {
+                    grip = grip.on_hover_cursor(egui::CursorIcon::Grab);
+                }
+                grip.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, !self.fixed(), format!("Move {}", member.name)));
+                let mut row = grip.rect;
+                if grip.clicked() || grip.drag_started() {
+                    asked.push(Line::Select(member.name.clone()));
+                }
+                if grip.drag_started() && !self.fixed() {
+                    self.dragged = Some(member.name.clone());
+                }
+                // The name, or its field while it is renamed.
+                let renaming = self.typed.as_ref().is_some_and(|typed| typed.member.as_deref() == Some(member.name.as_str()));
+                let name = if renaming { self.name_field(ui, &format!("New name of {}", member.name)) } else { None };
+                let name_cell = match name {
+                    Some((response, done)) => {
+                        if let Some(done) = done {
+                            asked.push(done);
+                        }
+                        response
+                    }
+                    None => cell(ui, selected, &member.name, &format!("Name of {}", member.name), true),
+                };
+                row = row.union(name_cell.rect);
+                if name_cell.clicked() && !renaming {
+                    asked.push(Line::Select(member.name.clone()));
+                    if !self.fixed() {
+                        asked.push(Line::Rename(member.name.clone()));
+                    }
+                }
+                if is_struct {
+                    let ty = cell(ui, selected, &member.base, &format!("Type of {}: {}", member.name, member.ty), false);
+                    if ty.clicked() {
+                        asked.push(Line::Select(member.name.clone()));
+                        if !self.fixed() {
+                            wanted.push(Wanted::Types {
+                                purpose: Purpose::Member { member: member.name.clone(), unit: member.unit.clone() },
+                                at: ty.rect.left_bottom(),
+                            });
+                        }
+                    }
+                    let unit = member.unit.clone().unwrap_or_else(|| "—".to_owned());
+                    let unit_cell = if member.takes_unit {
+                        let said = member.unit.as_deref().unwrap_or("none");
+                        cell(ui, selected, &unit, &format!("Unit of {}: {said}", member.name), false)
+                    } else {
+                        ui.label("")
+                    };
+                    if unit_cell.clicked() && member.takes_unit {
+                        asked.push(Line::Select(member.name.clone()));
+                        if !self.fixed() {
+                            let purpose = Purpose::MemberUnit { member: member.name.clone(), ty: member.ty.clone() };
+                            wanted.push(Wanted::Types { purpose, at: unit_cell.rect.left_bottom() });
+                        }
+                    }
+                    row = row.union(ty.rect).union(unit_cell.rect);
+                } else {
+                    let values = self.values(ui, member, selected, wanted, &mut asked);
+                    row = row.union(values);
+                }
+                let used = self.used_cell(ui, &member.name, selected);
+                row = row.union(used.rect);
+                if used.clicked() {
+                    asked.push(Line::Select(member.name.clone()));
+                    self.listed = Some((member.name.clone(), used.rect.left_bottom()));
+                }
+                // The context menu of a line: "Move up", "Move down" and "Remove", with their keys.
+                if !self.fixed() {
+                    for response in [&grip, &name_cell, &used] {
+                        response.context_menu(|ui| {
+                            asked.push(Line::Select(member.name.clone()));
+                            if ui.add_enabled(at > 0, egui::Button::new("Move up").shortcut_text("Alt+Up")).clicked() {
+                                asked.push(Line::Move(member.name.clone(), at.saturating_sub(1)));
+                                ui.close();
+                            }
+                            if ui.add_enabled(at + 1 < form.members.len(), egui::Button::new("Move down").shortcut_text("Alt+Down")).clicked() {
+                                asked.push(Line::Move(member.name.clone(), at + 1));
+                                ui.close();
+                            }
+                            if ui.button("Rename").clicked() {
+                                asked.push(Line::Rename(member.name.clone()));
+                                ui.close();
+                            }
+                            if ui.add(egui::Button::new("Remove").shortcut_text("Delete")).clicked() {
+                                asked.push(Line::Remove(member.name.clone()));
+                                ui.close();
+                            }
+                        });
+                    }
+                }
+                lines.push(row);
+                ui.end_row();
+            }
+        });
+        self.drag(ui, host, &lines, form);
+        if !self.fixed() {
+            ui.add_space(6.0);
+            let adding = self.typed.as_ref().is_some_and(|typed| typed.member.is_none());
+            let add = if is_struct { "Add field" } else { "Add variant" };
+            if adding {
+                let hint = if is_struct { "Name of the new field" } else { "Name of the new variant" };
+                if let Some((_, Some(done))) = self.name_field(ui, hint) {
+                    asked.push(done);
+                }
+            } else if ui.button(add).clicked() {
+                self.typed = Typed::of(None);
+            }
+        }
+        for line in asked {
+            self.line_asked(host, line, is_struct, ui, wanted);
+        }
+    }
+
+    /// The types of the values of a variant, each a button that changes it, then `+` that adds one.
+    fn values(
+        &mut self,
+        ui: &mut egui::Ui,
+        member: &labcraft_edit::Member,
+        selected: bool,
+        wanted: &mut Vec<Wanted>,
+        asked: &mut Vec<Line>,
+    ) -> egui::Rect {
+        let inner = ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            let mut rect = egui::Rect::NOTHING;
+            for (index, value) in member.values.iter().enumerate() {
+                let button = cell(ui, selected, value, &format!("Value {} of {}: {value}", index + 1, member.name), false);
+                rect = rect.union(button.rect);
+                if button.clicked() {
+                    asked.push(Line::Select(member.name.clone()));
+                    if !self.fixed() {
+                        let purpose = Purpose::Values { member: member.name.clone(), values: member.values.clone(), at: Some(index) };
+                        wanted.push(Wanted::Types { purpose, at: button.rect.left_bottom() });
+                    }
+                }
+                if !self.fixed() {
+                    button.context_menu(|ui| {
+                        if ui.button("Remove the value").clicked() {
+                            let mut values = member.values.clone();
+                            values.remove(index);
+                            asked.push(Line::Values(member.name.clone(), values));
+                            ui.close();
+                        }
+                    });
+                }
+            }
+            if member.values.is_empty() {
+                let none = ui.label(RichText::new("—").weak());
+                none.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, format!("Value of {}: none", member.name)));
+                rect = rect.union(none.rect);
+            }
+            if !self.fixed() {
+                let add = ui.small_button("+");
+                add.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Add a value to {}", member.name)));
+                rect = rect.union(add.rect);
+                if add.clicked() {
+                    asked.push(Line::Select(member.name.clone()));
+                    let purpose = Purpose::Values { member: member.name.clone(), values: member.values.clone(), at: None };
+                    wanted.push(Wanted::Types { purpose, at: add.rect.left_bottom() });
+                }
+            }
+            rect
+        });
+        inner.inner.union(inner.response.rect)
+    }
+
+    /// `Used`: how many uses, `new` for none, `…` while asked.
+    fn used_cell(&self, ui: &mut egui::Ui, member: &str, selected: bool) -> egui::Response {
+        let (text, hover) = match self.uses.get(member) {
+            None => ("…".to_owned(), None),
+            Some(Used::Known { uses, more: false }) if uses.is_empty() => ("new".to_owned(), None),
+            Some(Used::Known { uses, more }) => (if *more { format!("{}+", uses.len()) } else { uses.len().to_string() }, None),
+            Some(Used::Unknown(why)) => ("?".to_owned(), Some(why.clone())),
+        };
+        let response = cell(ui, selected, &text, &format!("Used of {member}: {text}"), false);
+        match hover {
+            Some(why) => response.on_hover_text(why),
+            None => response,
+        }
+    }
+
+    /// The field of a name typed in place: its response, and what it asks once it gives the keyboard back, as the fields of
+    /// `Project` do: the name typed, or to close it after Escape or with nothing typed.
+    fn name_field(&mut self, ui: &mut egui::Ui, label: &str) -> Option<(egui::Response, Option<Line>)> {
+        let typed = self.typed.as_mut()?;
+        let mut output = egui::TextEdit::singleline(&mut typed.text).desired_width(140.0).hint_text(label).show(ui);
+        let field = output.response.response.clone();
+        field.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, label));
+        if !typed.focused {
+            // It opens with its name selected, so that what is typed replaces it.
+            let all = egui::text::CCursorRange::two(egui::text::CCursor::new(0), egui::text::CCursor::new(typed.text.chars().count()));
+            output.state.cursor.set_char_range(Some(all));
+            output.state.store(ui.ctx(), field.id);
+            field.request_focus();
+            typed.focused = true;
+            return Some((field, None));
+        }
+        // The Enter that gives the name is the field's: the list of types that it opens does not take it too.
+        if field.lost_focus() {
+            ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Enter));
+        }
+        let escape = (field.has_focus() || field.lost_focus()) && ui.input(|input| input.key_pressed(Key::Escape));
+        let done = if field.lost_focus() && !escape && !typed.text.trim().is_empty() {
+            Some(Line::Named(typed.member.clone(), typed.text.trim().to_owned()))
+        } else if field.lost_focus() || escape {
+            Some(Line::Unnamed)
+        } else {
+            None
+        };
+        Some((field, done))
+    }
+
+    /// The grip dragged: a line drawn where the member would go, and `type.move_member` when it is dropped.
+    fn drag(&mut self, ui: &mut egui::Ui, host: &dyn Host, lines: &[egui::Rect], form: &Form) {
+        let Some(member) = self.dragged.clone() else { return };
+        let pointer = ui.ctx().pointer_interact_pos();
+        let target = pointer.map(|at| lines.iter().filter(|line| at.y > line.center().y).count());
+        let from = form.members.iter().position(|found| found.name == member);
+        // The place after the move: past its own line, one less.
+        let position = match (target, from) {
+            (Some(target), Some(from)) if target > from => Some(target - 1),
+            (target, _) => target,
+        };
+        if let (Some(target), Some(first)) = (target, lines.first()) {
+            let y = lines.get(target).map_or_else(|| lines.last().map_or(first.bottom(), |last| last.bottom()), |line| line.top()) - 3.0;
+            let stroke = egui::Stroke::new(2.0, ui.visuals().selection.stroke.color);
+            ui.painter().hline(first.left()..=lines.iter().fold(first.right(), |right, line| right.max(line.right())), y, stroke);
+        }
+        if ui.input(|input| input.pointer.any_released()) {
+            self.dragged = None;
+            if let Some(position) = position {
+                self.move_to(host, &member, position);
+            }
+        }
+    }
+
+    /// Delete removes the line selected, Alt+Up and Alt+Down move it, F2 renames it.
+    fn keys(&mut self, ui: &mut egui::Ui, host: &dyn Host) {
+        let Some(member) = self.selected.clone() else { return };
+        let Some(at) = self.members().iter().position(|found| found.name == member) else { return };
+        let (delete, up, down, rename) = ui.input_mut(|input| {
+            (
+                input.consume_key(Modifiers::NONE, Key::Delete) || input.consume_key(Modifiers::NONE, Key::Backspace),
+                input.consume_key(Modifiers::ALT, Key::ArrowUp),
+                input.consume_key(Modifiers::ALT, Key::ArrowDown),
+                input.consume_key(Modifiers::NONE, Key::F2),
+            )
+        });
+        if delete {
+            self.remove(host, &member);
+        } else if up && at > 0 {
+            self.move_to(host, &member, at - 1);
+        } else if down {
+            self.move_to(host, &member, at + 1);
+        } else if rename {
+            self.typed = Typed::of(Some(member));
+        }
+    }
+
+    /// What a line asked during the frame.
+    fn line_asked(&mut self, host: &dyn Host, line: Line, is_struct: bool, ui: &egui::Ui, wanted: &mut Vec<Wanted>) {
+        match line {
+            Line::Select(member) => {
+                self.selected = Some(member);
+                self.focused = true;
+            }
+            Line::Rename(member) => self.typed = Typed::of(Some(member)),
+            Line::Move(member, position) => self.move_to(host, &member, position),
+            Line::Remove(member) => self.remove(host, &member),
+            Line::Values(member, values) => self.send(host, "type.set_member", json!({ "member": member, "values": values }), Sent::Other),
+            Line::Unnamed => self.typed = None,
+            Line::Named(member, name) => {
+                self.typed = None;
+                match member {
+                    Some(member) if member != name && !name.is_empty() => {
+                        self.send(host, "type.rename_member", json!({ "member": member, "name": name }), Sent::Other);
+                        self.selected = Some(name);
+                    }
+                    Some(_) => {}
+                    // A field then takes its type, from the list; a variant is added at once, holding nothing.
+                    None if name.is_empty() => {}
+                    None if is_struct => {
+                        let at = ui.min_rect().left_bottom();
+                        wanted.push(Wanted::Types { purpose: Purpose::AddField { name }, at });
+                    }
+                    None => self.send(host, "type.add_member", json!({ "name": name }), Sent::Other),
+                }
+            }
+        }
+    }
+
+    /// The uses of the member whose `Used` was clicked, in a list over the view: a click on one shows it.
+    fn uses_list(&mut self, ctx: &egui::Context, wanted: &mut Vec<Wanted>) {
+        let Some((member, at)) = self.listed.clone() else { return };
+        let mut chosen = None;
+        let area =
+            egui::Area::new(egui::Id::unique(("labcraft-type-uses", &self.file))).order(egui::Order::Foreground).fixed_pos(at).show(ctx, |ui| {
+                egui::Frame::popup(ui.style()).show(ui, |ui| {
+                    ui.set_min_width(220.0);
+                    ui.label(RichText::new(format!("The uses of {member}")).small().weak());
+                    match self.uses.get(&member) {
+                        None => {
+                            ui.label(RichText::new("Asking…").weak());
+                        }
+                        Some(Used::Unknown(why)) => {
+                            ui.label(RichText::new(why.as_str()).weak());
+                        }
+                        Some(Used::Known { uses, more }) => {
+                            if uses.is_empty() {
+                                ui.label(RichText::new("Nothing uses it yet").weak());
+                            }
+                            for found in uses {
+                                if ui.selectable_label(false, RichText::new(&found.label).monospace()).clicked() {
+                                    chosen = Some(found.clone());
+                                }
+                            }
+                            if *more {
+                                ui.label(RichText::new("And more: the first 200 are listed").weak());
+                            }
+                        }
+                    }
+                });
+            });
+        let escape = ctx.input(|input| input.key_pressed(Key::Escape));
+        let clicked_elsewhere = ctx.input(|input| input.pointer.any_pressed().then(|| input.pointer.interact_pos()).flatten());
+        let opened_now = area.response.rect.min == at && ctx.input(|input| input.pointer.any_released());
+        if let Some(found) = chosen {
+            self.listed = None;
+            wanted.push(Wanted::Go(found));
+        } else if escape || (!opened_now && clicked_elsewhere.is_some_and(|pressed| !area.response.rect.contains(pressed))) {
+            self.listed = None;
+        }
+    }
+}
+
+/// What a line asks, taken once the table is drawn.
+enum Line {
+    Select(String),
+    Rename(String),
+    Move(String, usize),
+    Remove(String),
+    /// The types of the values of a variant, in place of those it holds.
+    Values(String, Vec<String>),
+    /// The name typed: of a member renamed, or of a new one.
+    Named(Option<String>, String),
+    /// The field of the name closed without one.
+    Unnamed,
+}
+
+/// A cell of the table: its text, selectable as its line is, named for AccessKit by `label`.
+fn cell(ui: &mut egui::Ui, selected: bool, text: &str, label: &str, strong: bool) -> egui::Response {
+    let rich = if strong { RichText::new(text).monospace().strong() } else { RichText::new(text).monospace() };
+    let response = ui.selectable_label(selected, rich);
+    let label = label.to_owned();
+    response.widget_info(move || egui::WidgetInfo::labeled(egui::Role::Button, true, &label));
+    response
+}
+
+/// What the status bar says once a member is removed (ide.md 3): how many uses are now unknown, and that undo puts it back.
+/// Uses that were not known (`type.uses` refused, or had not answered) are not counted: `Problems` lists what broke.
+fn removed(member: &str, uses: Option<usize>, more: bool) -> String {
+    let undo = format!("{}+Z puts it back.", labcraft_editor::CTRL);
+    match (uses, more) {
+        (None, _) => format!("Removed `{member}`: Problems lists the uses now unknown. {undo}"),
+        (Some(0), false) => format!("Removed `{member}`: nothing used it. {undo}"),
+        (Some(1), false) => format!("Removed `{member}`: 1 use is now unknown. {undo}"),
+        (Some(count), false) => format!("Removed `{member}`: {count} uses are now unknown. {undo}"),
+        (Some(count), true) => format!("Removed `{member}`: more than {count} uses are now unknown. {undo}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The words of ide.md 3: "Removed `low`: 2 uses are now unknown. Ctrl+Z puts it back."
+    #[test]
+    fn the_status_bar_counts_the_uses_now_unknown() {
+        let ctrl = labcraft_editor::CTRL;
+        assert_eq!(removed("low", Some(2), false), format!("Removed `low`: 2 uses are now unknown. {ctrl}+Z puts it back."));
+        assert_eq!(removed("low", Some(1), false), format!("Removed `low`: 1 use is now unknown. {ctrl}+Z puts it back."));
+        assert_eq!(removed("low", Some(0), false), format!("Removed `low`: nothing used it. {ctrl}+Z puts it back."));
+        assert_eq!(removed("low", Some(200), true), format!("Removed `low`: more than 200 uses are now unknown. {ctrl}+Z puts it back."));
+        // Uses not known are never counted as none.
+        assert_eq!(removed("low", None, false), format!("Removed `low`: Problems lists the uses now unknown. {ctrl}+Z puts it back."));
+    }
+
+    /// A use as `type.uses` gives it (commands.md 6.7): a node and a terminal are selected, a line that reads a field and
+    /// another type are shown.
+    #[test]
+    fn a_use_says_its_function_and_what_the_drawing_selects() {
+        let node = Use::of(&json!({ "function": "judge", "file": "judge.lcf", "node": "ok", "line": 7 })).unwrap();
+        assert_eq!(
+            (node.function.as_deref(), node.select, node.label.as_str()),
+            (Some("judge"), Some(("nodes", "ok".to_owned())), "judge · ok, line 7")
+        );
+        let terminal = Use::of(&json!({ "function": "judge", "file": "judge.lcf", "terminal": "output verdict", "line": 6 })).unwrap();
+        assert_eq!(terminal.select, Some(("terminals", "output verdict".to_owned())));
+        let value = Use::of(&json!({ "function": "f", "file": "f.lcf", "value": "k", "line": 3 })).unwrap();
+        assert_eq!((value.select, value.label.as_str()), (None, "f · k, line 3"));
+        let ty = Use::of(&json!({ "type": "Plan", "file": "Plan.lct", "line": 5 })).unwrap();
+        assert_eq!((ty.function, ty.label.as_str()), (None, "type Plan, line 5"));
+    }
+}

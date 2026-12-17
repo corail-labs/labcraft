@@ -329,6 +329,17 @@ impl Editing {
         self.base.is_none()
     }
 
+    /// The text of the file as the view last read or wrote it: what the view `Type` shows (ide.md 3). None while it is read.
+    pub fn file_text(&self) -> Option<&str> {
+        self.base.as_ref().map(|base| base.text.as_str())
+    }
+
+    /// The revision of the file as the view last read or wrote it, which a command made from that text names as its
+    /// `expected_revision` (commands.md 9.1). None while it is read.
+    pub fn revision(&self) -> Option<&str> {
+        self.base.as_ref().map(|base| base.revision.as_str())
+    }
+
     /// The text differs from what the file was when the view read or wrote it.
     pub fn dirty(&self) -> bool {
         self.base.as_ref().is_some_and(|base| base.field != self.code.field.revision())

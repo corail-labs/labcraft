@@ -2183,8 +2183,9 @@ fn a_tab_detaches_into_a_window_of_its_own_and_docks_back() {
     assert!(session.view().detached.is_empty() && session.view().opened == ["double"]);
 }
 
-/// The tab of a type (#360; ide.md 3): `view.show_file` opens it in the view `text` alone, the commands of the window
-/// name it by its file, and it closes when its file goes. Expected values worked out by hand from commands.md 6.7.
+/// The tab of a type (#360, #277; ide.md 3): `view.show_file` opens it on its form, the view `type`, or on `text` when its
+/// file does not read; the view chosen stays while the tab is open; the commands of the window name it by its file, and it
+/// closes when its file goes. Expected values worked out by hand from commands.md 6.7 and 9.11.
 #[test]
 fn a_type_opens_in_a_tab_of_its_own_named_by_its_file() {
     use crate::view::Opened;
@@ -2204,15 +2205,23 @@ fn a_type_opens_in_a_tab_of_its_own_named_by_its_file() {
     let state = ok(&mut session, "view.get_state", json!({}));
     assert_eq!(
         state["windows"][0]["tabs"][1],
-        json!({ "kind": "type", "function": null, "file": "Volts.lct", "view": "text", "split": null, "divider": null })
+        json!({ "kind": "type", "function": null, "file": "Volts.lct", "view": "type", "split": null, "divider": null })
     );
     assert_eq!(state["windows"][0]["shown"], 1);
-    // Its one view is `text`.
+    // Its views are `type` and `text`, without a split.
     let refused = error(&mut session, "view.set_view", json!({ "file": "Volts.lct", "view": "diagram" }));
     assert_eq!((refused.code, refused.parameter.as_deref()), ("params.invalid", Some("view")));
     let refused = error(&mut session, "view.set_view", json!({ "file": "Volts.lct", "view": "text", "split": "diagram" }));
     assert_eq!((refused.code, refused.parameter.as_deref()), ("params.invalid", Some("split")));
-    ok(&mut session, "view.set_view", json!({ "file": "Volts.lct", "view": "text" }));
+    let refused = error(&mut session, "view.set_view", json!({ "file": "Volts.lct", "view": "type", "split": "text" }));
+    assert_eq!((refused.code, refused.parameter.as_deref()), ("params.invalid", Some("split")));
+    let before = json!({ "before": { "view": "type", "split": null, "divider": null } });
+    assert_eq!(ok(&mut session, "view.set_view", json!({ "file": "Volts.lct", "view": "text" })), before);
+    let state = ok(&mut session, "view.get_state", json!({}));
+    assert_eq!(state["windows"][0]["tabs"][1]["view"], "text");
+    // A function has no view `type`.
+    let refused = error(&mut session, "view.set_view", json!({ "function": "double", "view": "type" }));
+    assert_eq!((refused.code, refused.parameter.as_deref()), ("params.invalid", Some("view")));
     // A tab is named by `function` or by `file`, never both; a file of no function and no type is refused.
     let both = error(&mut session, "view.set_view", json!({ "function": "double", "file": "Volts.lct", "view": "text" }));
     assert_eq!(both.code, "params.invalid");
@@ -2233,9 +2242,17 @@ fn a_type_opens_in_a_tab_of_its_own_named_by_its_file() {
     let view = session.view();
     assert_eq!((view.opened.clone(), view.main.type_file.clone()), (vec![tab("double"), other(), volts()], Some("Volts.lct".to_owned())));
     assert!(view.detached.is_empty());
+    // The view chosen went with it into its window and back.
+    let state = ok(&mut session, "view.get_state", json!({}));
+    assert_eq!(state["windows"][0]["tabs"][2]["view"], "text");
     // Closed by its file: `Other` was not shown, `Volts` stays shown.
     assert_eq!(ok(&mut session, "view.close_function", json!({ "file": "Other.lct" })), json!({ "shown": null }));
     assert_eq!(session.view().opened, [tab("double"), volts()]);
+    // Closed and opened again, it opens on its form.
+    ok(&mut session, "view.close_function", json!({ "file": "Volts.lct" }));
+    ok(&mut session, "view.show_file", json!({ "file": "Volts.lct" }));
+    let state = ok(&mut session, "view.get_state", json!({}));
+    assert_eq!(state["windows"][0]["tabs"][1]["view"], "type");
     // A text that does not read keeps its tab, named after its file, so that its errors can be fixed there.
     counting.memory.put("/p/Volts.lct", "labcraft 1\n\ntype Volts =\n");
     session.files_changed();
@@ -2244,6 +2261,19 @@ fn a_type_opens_in_a_tab_of_its_own_named_by_its_file() {
     counting.memory.put("/p/Broken.lct", "labcraft 1\n\ntype\n");
     session.files_changed();
     assert_eq!(ok(&mut session, "view.show_file", json!({ "file": "Broken.lct" })), json!({ "type": "Broken", "file": "Broken.lct" }));
+    // A file that does not read opens on its text.
+    let state = ok(&mut session, "view.get_state", json!({}));
+    assert_eq!(
+        state["windows"][0]["tabs"][2],
+        json!({ "kind": "type", "function": null, "file": "Broken.lct", "view": "text", "split": null, "divider": null })
+    );
+    // Fixed there, it stays on its text, which the user is typing in; it opens again on its form.
+    counting.memory.put("/p/Broken.lct", "labcraft 1\n\ntype Broken = struct { x: f64 }\n");
+    session.files_changed();
+    assert_eq!(ok(&mut session, "view.get_state", json!({}))["windows"][0]["tabs"][2]["view"], "text");
+    ok(&mut session, "view.close_function", json!({ "file": "Broken.lct" }));
+    ok(&mut session, "view.show_file", json!({ "file": "Broken.lct" }));
+    assert_eq!(ok(&mut session, "view.get_state", json!({}))["windows"][0]["tabs"][2]["view"], "type");
     ok(&mut session, "view.close_function", json!({ "file": "Broken.lct" }));
     // Its file gone, its tab closes, and the window of the project shows the first tab left.
     counting.memory.remove_file(Path::new("/p/Volts.lct")).unwrap();

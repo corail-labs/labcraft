@@ -67,10 +67,12 @@ pub enum ViewKind {
     Block,
     /// The front panel of the function (0.6.0).
     Panel,
+    /// The form of a type (0.8.0, #277).
+    Type,
 }
 
 /// The names of the views, for the message of a view that is none.
-const VIEW_NAMES: [&str; 4] = ["diagram", "text", "block", "panel"];
+const VIEW_NAMES: [&str; 5] = ["diagram", "text", "block", "panel", "type"];
 
 impl ViewKind {
     pub fn as_str(self) -> &'static str {
@@ -79,6 +81,7 @@ impl ViewKind {
             ViewKind::Text => "text",
             ViewKind::Block => "block",
             ViewKind::Panel => "panel",
+            ViewKind::Type => "type",
         }
     }
 
@@ -88,6 +91,7 @@ impl ViewKind {
             "text" => Some(ViewKind::Text),
             "block" => Some(ViewKind::Block),
             "panel" => Some(ViewKind::Panel),
+            "type" => Some(ViewKind::Type),
             _ => None,
         }
     }
@@ -100,7 +104,7 @@ impl ViewKind {
     }
 }
 
-/// What a tab shows (ide.md 3): a function, by its name, or a type, by its file (`Step.lct`), whose one view is `Text`.
+/// What a tab shows (ide.md 3): a function, by its name, or a type, by its file (`Step.lct`), in its form or its text.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Opened {
     Function(String),
@@ -170,12 +174,23 @@ impl PartialEq<&str> for Opened {
     }
 }
 
-/// The views of a tab, by what it shows (ide.md 3): a function has the three of M1 and its panel, a type `Text` alone.
+/// The views of a tab, by what it shows (ide.md 3): a function has the three of M1 and its panel, a type its form and its
+/// text, without a split.
 pub fn views_of(opened: &Opened) -> &'static [ViewKind] {
     match opened {
         Opened::Function(_) => &[ViewKind::Diagram, ViewKind::Text, ViewKind::Block, ViewKind::Panel],
-        Opened::Type(_) => &[ViewKind::Text],
+        Opened::Type(_) => &[ViewKind::Type, ViewKind::Text],
     }
+}
+
+/// The view of the tab of the type of `file` (ide.md 3): the last one chosen while its tab is open; else its form, or its
+/// text when the file does not read.
+pub fn view_of_type(published: &Published, file: &str) -> ViewKind {
+    if let Some(chosen) = published.type_views.get(file) {
+        return *chosen;
+    }
+    let reads = published.types.iter().chain(&published.shipped_types).find(|listed| listed.file == file).is_some_and(|listed| listed.reads);
+    if reads { ViewKind::Type } else { ViewKind::Text }
 }
 
 /// How a tab shows its function: a view, and a second one beside it (ide.md 3).
@@ -233,6 +248,8 @@ pub(super) fn forget_closed(view: &mut View) {
     let opened = &now.opened;
     let open = |function: &String| opened.iter().any(|opened| opened.is_function(function)) || detached.contains(function);
     now.tabs.retain(|function, _| open(function));
+    let detached_types: Vec<String> = view.detached.iter().filter_map(|window| window.shown.type_file.clone()).collect();
+    now.type_views.retain(|file, _| opened.iter().any(|opened| opened.is_type(file)) || detached_types.contains(file));
     view.zooms.retain(|function, _| open(function));
     if now.preview.as_ref().is_some_and(|preview| !opened.contains(preview)) {
         now.preview = None;
@@ -613,15 +630,16 @@ pub fn set_view(session: &mut Session, params: &Params) -> Result<Value, Command
         let part = named.parameter();
         return Err(CommandError::of("params.invalid", part, format!("`{}` has no tab open: `view.show_file` opens it", named.name())));
     }
-    // A type has the view `Text` alone (ide.md 3).
+    // A type has its form and its text (ide.md 3).
     let views = views_of(&named);
     if let Some(other) = std::iter::once(first).chain(second).find(|kind| !views.contains(kind)) {
         let part = if other == first { "view" } else { "split" };
         let names: Vec<&str> = views.iter().map(|kind| kind.as_str()).collect();
         return Err(CommandError::of("params.invalid", part, format!("`{}` has no view `{}`", named.name(), other.as_str())).expecting(&names));
     }
-    let Opened::Function(name) = &named else {
-        return Ok(json!({ "before": { "view": "text", "split": null, "divider": null } }));
+    let name = match &named {
+        Opened::Function(name) => name,
+        Opened::Type(file) => return set_type_view(view, file, first, second.is_some()),
     };
     let name = name.as_str();
     // The same split asked again keeps its line; another split, or one view, starts at the halves.
@@ -644,6 +662,19 @@ pub fn set_view(session: &mut Session, params: &Params) -> Result<Value, Command
     Ok(
         json!({ "before": { "view": before.view.as_str(), "split": before.split.map(ViewKind::as_str), "divider": before.split.map(|_| before.divider) } }),
     )
+}
+
+/// `view.set_view` on the tab of a type: its form or its text, never both (ide.md 3), kept while its tab is open.
+fn set_type_view(view: &mut View, file: &str, kind: ViewKind, split: bool) -> Result<Value, CommandError> {
+    if split {
+        return Err(CommandError::of("params.invalid", "split", format!("the tab of a type shows its form or its text, not both: `{file}`")));
+    }
+    let before = view_of_type(&view.now, file);
+    view.now.type_views.insert(file.to_owned(), kind);
+    if before != kind {
+        view.publish();
+    }
+    Ok(json!({ "before": { "view": before.as_str(), "split": null, "divider": null } }))
 }
 
 /// `view.set_workspace`: `edit`, or `panel`, in which a tab opens on the panel of its function (ide.md 6).
@@ -736,7 +767,9 @@ pub fn get_state(session: &Session) -> Value {
             let file = file_of_tab(now, function);
             json!({ "kind": "function", "function": function, "file": file, "view": tab.view.as_str(), "split": tab.split.map(ViewKind::as_str), "divider": tab.split.map(|_| tab.divider) })
         }
-        Opened::Type(file) => json!({ "kind": "type", "function": null, "file": file, "view": "text", "split": null, "divider": null }),
+        Opened::Type(file) => {
+            json!({ "kind": "type", "function": null, "file": file, "view": view_of_type(now, file).as_str(), "split": null, "divider": null })
+        }
     };
     let selected = |list: &[String]| list.iter().take(MAX_SELECTED).cloned().collect::<Vec<_>>();
     // A wire by its name, or with its arm (commands.md 9.2).

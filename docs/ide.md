@@ -256,16 +256,16 @@ preview before it, and a tab dragged along the strip moves there (`view.move_tab
 the order reads the first group, then the second; a tab opened goes last of the group it opens in, and a tab keeps its
 group when a command moves it. "To the right" and "the next tab" follow this order.
 
-**The tab of a type** (#360) shows the `.lct` of one type, named after the type, in the view `Text` alone: no `Diagram`,
-no `Block`, no split. It opens as a function opens: from its line in `Project` (a single click as a preview, a double
-click to keep it), from `labcraft FILE.lct` (cli.md 8), from "Go to definition" on a type (section 7), from a problem of
-its file in `Problems`, and once "New type" has written it. It detaches into a window of its own and docks back as the
-tab of a function does (section 9; decision of the owner, 2026-11-28), and follows `type.rename`. The commands of the
-window name it by its `file` (`view.show_file`, commands.md 6.7). The form of a type (#277) comes with 0.8.0, as a
-second view of the same tab, `Type` (below). The views a tab offers, with their icons, come from a registry of
-`kit-shell`, "kind of file → its views" (section 11), which the IDE fills with the views the session gives each kind
-(`view.set_view` refuses another): a `.lcf` has those of the table below, a `.lct` has `Text`, and from 0.8.0 `Type`,
-the default. A `.lct` that does not read still opens, on its text and its errors, named after its file.
+**The tab of a type** (#360) shows the `.lct` of one type, named after the type, in the view `Type` or the view `Text`:
+no `Diagram`, no `Block`, no split. It opens as a function opens: from its line in `Project` (a single click as a
+preview, a double click to keep it), from `labcraft FILE.lct` (cli.md 8), from "Go to definition" on a type (section 7),
+from a problem of its file in `Problems`, and once "New type" has written it. It detaches into a window of its own and
+docks back as the tab of a function does (section 9; decision of the owner, 2026-11-28), and follows `type.rename`. The
+commands of the window name it by its `file` (`view.show_file`, commands.md 6.7). The form of a type (#277) is the view
+`Type` of the same tab (below). The views a tab offers, with their icons, come from a registry of `kit-shell`, "kind of
+file → its views" (section 11), which the IDE fills with the views the session gives each kind (`view.set_view` refuses
+another): a `.lcf` has those of the table below, a `.lct` has `Text`, and from 0.8.0 `Type`, the default. A `.lct` that
+does not read still opens, on its text and its errors, named after its file.
 
 The **views** of a tab are the parts of its file, each its own way:
 

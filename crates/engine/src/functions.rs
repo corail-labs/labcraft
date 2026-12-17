@@ -6,7 +6,7 @@ use std::collections::HashMap;
 
 use labcraft_check::manifest::Manifest;
 use labcraft_check::primitives::{PRIMITIVES, ParamKind, Primitive, PrimitiveLibrary, PrimitiveOutput, PrimitiveParam, PrimitiveTy, Variables};
-use labcraft_graph::{Attached, CommentKind, Decl, File, Generic, NamedType, Param, Path as NamePath, TypeExpr};
+use labcraft_graph::{Attached, Decl, File, Generic, NamedType, Param, Path as NamePath, TypeExpr};
 use labcraft_types::Interner;
 use labcraft_types::listing::{Slot, SlotFit, Typed, VariantSlots};
 use serde_json::{Value, json};
@@ -420,14 +420,9 @@ fn follow_aliases(entries: &mut [Entry]) {
     }
 }
 
-/// The documentation of a declaration: its `///` lines, without the marks.
+/// The documentation of a declaration, each line cut as a text of the language is cut.
 fn doc_of(comments: &Attached) -> Vec<String> {
-    comments
-        .before
-        .iter()
-        .filter(|comment| comment.kind == CommentKind::Doc)
-        .map(|comment| labcraft_types::cut_text(comment.text.strip_prefix(' ').unwrap_or(&comment.text).trim_end()).into_owned())
-        .collect()
+    labcraft_edit::doc_of(comments).iter().map(|line| labcraft_types::cut_text(line).into_owned()).collect()
 }
 
 /// Names a type of its own library by the library, as a program that uses it writes it: `session` in `visa` is

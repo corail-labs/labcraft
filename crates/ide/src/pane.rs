@@ -19,7 +19,7 @@ pub enum Pane {
     Start,
     /// The tab of a function.
     Function(String),
-    /// The tab of a type, by its file (`Step.lct`), in the view `Text` alone (ide.md 3).
+    /// The tab of a type, by its file (`Step.lct`), in the view `Type` or `Text` (ide.md 3).
     Type(String),
 }
 

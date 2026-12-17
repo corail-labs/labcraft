@@ -89,6 +89,18 @@ pub(crate) enum Purpose {
     /// `node.set_unit` of `node`, a `core.with_unit` or a `core.unitless`: a unit, not a type, from the list of the units;
     /// Escape leaves the node as it is, without one when it was just inserted (notation 2.7).
     Unit { node: String },
+    /// The view `Type` of the `.lct` of `file` (ide.md 3): `type.set_member` of the field `member`, which keeps its `unit`
+    /// when the type chosen has a number without one.
+    Member { member: String, unit: Option<String> },
+    /// The same, its unit, from the list of the units, [`NO_UNIT`] first: its type `ty` with the unit chosen, or without.
+    MemberUnit { member: String, ty: String },
+    /// `type.add_member` of the field `name`, which waits for its type.
+    AddField { name: String },
+    /// `type.set_member` of the variant `member`, which holds `values`: the type chosen in place of the one `at`, or
+    /// added after them.
+    Values { member: String, values: Vec<String>, at: Option<usize> },
+    /// `type.set_alias` of the alias `name`.
+    Alias { name: String },
 }
 
 /// The list open, over the window.
@@ -106,7 +118,12 @@ pub(crate) struct TypeList {
     query: String,
     chosen: usize,
     focused: bool,
+    /// The revision of `file` that the command is made against: `expected_revision` (commands.md 9.1).
+    revision: Option<String>,
 }
+
+/// The first row of the units of a field: its type without a unit.
+pub(crate) const NO_UNIT: &str = "no unit";
 
 /// How the list closed.
 pub(crate) enum Closed {
@@ -116,16 +133,23 @@ pub(crate) enum Closed {
     Picked(&'static str, Value),
     /// For [`Purpose::Insert`], the type arguments that the call takes: none after Escape.
     Typed(Vec<String>),
+    /// What was chosen gives no command, and why: a unit that is not one.
+    Refused(String),
 }
 
 impl TypeList {
     pub fn new(function: String, file: String, terminal: String, purpose: Purpose, project: Vec<String>, at: egui::Pos2) -> TypeList {
-        TypeList { function, file, terminal, purpose, element: false, project, at, query: String::new(), chosen: 0, focused: false }
+        TypeList { function, file, terminal, purpose, element: false, project, at, query: String::new(), chosen: 0, focused: false, revision: None }
+    }
+
+    /// The command chosen is made against this `revision` of the file: a file changed since is `file.stale`.
+    pub fn against(&mut self, revision: Option<String>) {
+        self.revision = revision;
     }
 
     /// The rows for the query: the types that hold it, those of the language first; what is typed, when no row is it.
     fn rows(&self) -> Vec<String> {
-        if let Purpose::Unit { .. } = self.purpose {
+        if let Purpose::Unit { .. } | Purpose::MemberUnit { .. } = self.purpose {
             return self.unit_rows();
         }
         let query = self.query.trim().to_lowercase();
@@ -151,6 +175,9 @@ impl TypeList {
         let typed = self.query.trim();
         if typed.is_empty() {
             let mut rows = labcraft_types::unit_names(false);
+            if let Purpose::MemberUnit { .. } = self.purpose {
+                rows.insert(0, NO_UNIT.to_owned());
+            }
             let prefixed: Vec<String> = labcraft_types::unit_names(true).into_iter().filter(|unit| !rows.contains(unit)).collect();
             rows.extend(prefixed);
             return rows;
@@ -183,6 +210,22 @@ impl TypeList {
                 ("node.set_types", json!({ "file": self.file, "node": node, "types": types }))
             }
             Purpose::Unit { node } => ("node.set_unit", json!({ "file": self.file, "node": node, "unit": ty })),
+            Purpose::Member { member, unit } => {
+                let ty = labcraft_edit::keep_unit(ty, unit.as_deref(), &labcraft_types::Limits::default());
+                ("type.set_member", json!({ "file": self.file, "member": member, "type": ty }))
+            }
+            // Never asked: [`TypeList::chosen`] gives the type with its unit.
+            Purpose::MemberUnit { member, .. } => ("type.set_member", json!({ "file": self.file, "member": member })),
+            Purpose::AddField { name } => ("type.add_member", json!({ "file": self.file, "name": name, "type": ty })),
+            Purpose::Values { member, values, at } => {
+                let mut values = values.clone();
+                match at.and_then(|at| values.get_mut(at)) {
+                    Some(value) => ty.clone_into(value),
+                    None => values.push(ty.to_owned()),
+                }
+                ("type.set_member", json!({ "file": self.file, "member": member, "values": values }))
+            }
+            Purpose::Alias { .. } => ("type.set_alias", json!({ "file": self.file, "type": ty })),
             // Never asked: the insertion takes the type, which [`TypeList::chosen`] gives it.
             Purpose::Insert { .. } => ("node.add", json!({ "file": self.file, "call": ty })),
         }
@@ -197,10 +240,31 @@ impl TypeList {
         }
     }
 
-    /// The type `ty` chosen: the list goes on to the next variable of a call while one is left, or it closes.
+    /// The type `ty` chosen: the list goes on to the next variable of a call while one is left, or it closes, with the
+    /// command made against the revision of its file when it has one.
     fn chosen(&mut self, ty: &str) -> Closed {
+        match (self.pick(ty), &self.revision) {
+            (Closed::Picked(id, mut params), Some(revision)) => {
+                if let Some(object) = params.as_object_mut() {
+                    object.insert("expected_revision".to_owned(), json!({ (self.file.clone()): revision }));
+                }
+                Closed::Picked(id, params)
+            }
+            (closed, _) => closed,
+        }
+    }
+
+    fn pick(&mut self, ty: &str) -> Closed {
         if let Purpose::Insert { .. } = self.purpose {
             return Closed::Typed(vec![ty.to_owned()]);
+        }
+        // The unit of a field: its type with that unit, which `edit` writes.
+        if let Purpose::MemberUnit { member, ty: of } = &self.purpose {
+            let unit = Some(ty).filter(|unit| *unit != NO_UNIT);
+            return match labcraft_edit::with_unit(of, unit, &labcraft_types::Limits::default()) {
+                Ok(typed) => Closed::Picked("type.set_member", json!({ "file": self.file, "member": member, "type": typed })),
+                Err(error) => Closed::Refused(error.message),
+            };
         }
         if let Purpose::Types { variables, chosen, .. } = &mut self.purpose
             && chosen.len() + 1 < variables.len()
@@ -251,8 +315,14 @@ impl TypeList {
             },
             Purpose::Insert { call } => format!("The type of {call} (Escape: none yet)"),
             Purpose::Unit { node } => format!("The unit of {node}"),
+            Purpose::Member { member, .. } => format!("A new type for {member}"),
+            Purpose::MemberUnit { member, .. } => format!("The unit of {member}"),
+            Purpose::AddField { name } => format!("The type of {name}"),
+            Purpose::Values { member, at: Some(_), .. } => format!("A new type for a value of {member}"),
+            Purpose::Values { member, at: None, .. } => format!("The type of a new value of {member}"),
+            Purpose::Alias { name } => format!("The type that {name} names"),
         };
-        let hint = if let Purpose::Unit { .. } = self.purpose { "Search a unit" } else { "Search a type" };
+        let hint = if let Purpose::Unit { .. } | Purpose::MemberUnit { .. } = self.purpose { "Search a unit" } else { "Search a type" };
         let area = egui::Area::new(egui::Id::unique("labcraft-type-list")).order(egui::Order::Foreground).fixed_pos(self.at).show(ctx, |ui| {
             egui::Frame::popup(ui.style()).show(ui, |ui| {
                 ui.set_width(260.0);

@@ -125,6 +125,9 @@ pub struct Seen {
     /// The view of each tab whose view is not the diagram alone: the function, its view, the second view of a split, and
     /// the share of the tab given to the first view of the split (ide.md 3).
     pub tabs: Vec<(String, String, Option<String>, f64)>,
+    /// The view chosen for the tab of each type open: its file and its view (`type` or `text`).
+    #[serde(default)]
+    pub type_views: Vec<(String, String)>,
     pub preview: Option<Opened>,
     pub workspace: String,
     /// The operator window, when it is open (ide.md 9): on the page, a floating panel, with `Run` greyed.
@@ -132,9 +135,9 @@ pub struct Seen {
     /// The functions of the shipped libraries that a tab asked for, read only (ide.md 4): few, so sent with each answer.
     #[serde(default)]
     pub shipped: Vec<Listed>,
-    /// Their types, by name and file.
+    /// Their types, by name and file, and whether the check read them.
     #[serde(default)]
-    pub shipped_types: Vec<(String, String)>,
+    pub shipped_types: Vec<(String, String, bool)>,
 }
 
 /// The operator window: `engine::view::Operator`, its panel at its starting values.
@@ -153,7 +156,7 @@ pub struct SeenOperator {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SeenWindow {
     pub function: Option<String>,
-    /// The file of the type it shows, in the view `Text`, when it shows one.
+    /// The file of the type it shows, when it shows one.
     pub type_file: Option<String>,
     pub glide: bool,
     pub kept: bool,
@@ -167,9 +170,9 @@ pub struct SeenWindow {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Listing {
     pub functions: Vec<Listed>,
-    /// The types of the folder, by name and file.
+    /// The types of the folder, by name and file, and whether the check read them.
     #[serde(default)]
-    pub types: Vec<(String, String)>,
+    pub types: Vec<(String, String, bool)>,
     pub problems: Vec<Problem>,
     pub errors: u64,
     pub warnings: u64,

@@ -1977,12 +1977,12 @@ pub(super) fn catalog() -> Vec<Command> {
             "view.set_view",
             "Set View",
             "Show a function with a view, and a second one beside it",
-            "Shows the function in its tab with that view, and with `split` the second view beside it: `text` with `diagram`, `block` or `panel`, or `panel` with `diagram`. The tab of a type, named by its `file`, has `text` alone: another view is `params.invalid`. `panel` shows the front panel, alone or with `diagram` or `text`; another pair is `params.invalid`. `divider` places the line between the two views, as a drag of it does. Returns `{ \"before\" }`: the `view`, `split` and `divider` the tab had.",
+            "Shows the function in its tab with that view, and with `split` the second view beside it: `text` with `diagram`, `block` or `panel`, or `panel` with `diagram`. The tab of a type, named by its `file`, has `type`, its form, and `text`, without a split: another view, or a split, is `params.invalid`. `panel` shows the front panel, alone or with `diagram` or `text`; another pair is `params.invalid`. `divider` places the line between the two views, as a drag of it does. Returns `{ \"before\" }`: the `view`, `split` and `divider` the tab had.",
             object(
                 &[
                     ("function", string("The function, or `file`.")),
                     ("file", string("The `.lcf` or the `.lct` of the tab, in place of `function`.")),
-                    ("view", json!({ "type": "string", "description": "The view.", "enum": ["diagram", "text", "block", "panel"] })),
+                    ("view", json!({ "type": "string", "description": "The view.", "enum": ["diagram", "text", "block", "panel", "type"] })),
                     (
                         "split",
                         json!({ "type": ["string", "null"], "description": "The second view, beside the first; `null` for none.", "enum": ["diagram", "text", "block", "panel", null], "default": null }),

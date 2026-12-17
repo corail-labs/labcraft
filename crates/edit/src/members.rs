@@ -6,7 +6,7 @@
 use labcraft_check::MemberPlaces;
 use labcraft_format::{is_name, read};
 use labcraft_graph::{Attached, Decl, EnumType, Field, LayoutKind, Path, StructType, Terminal, TypeDecl, TypeExpr, VariantDecl};
-use labcraft_types::{Limits, Name};
+use labcraft_types::{Interner, Limits, Name};
 
 use crate::model::Edit;
 use crate::refs::nearest;
@@ -142,6 +142,27 @@ fn free_name(edit: &mut Edit, name: &str, except: Option<Name>) -> Result<Name, 
     Ok(name)
 }
 
+/// `text`, one type as a file writes it, read as the declaration `type T = {before}{text}{after}` reads it: one
+/// declaration and nothing after it, with no comment, which the type alone would lose. Refused with what the parser says,
+/// or with nothing to add.
+pub(crate) fn one_type(text: &str, (before, after): (&str, &str), names: &mut Interner, limits: &Limits) -> Result<TypeExpr, String> {
+    let text = text.trim();
+    // A comma after the type would be that of the list around it.
+    if text.is_empty() || text.ends_with(',') || text.contains(['\n', '\r']) {
+        return Err(String::new());
+    }
+    let wrapped = format!("labcraft 1\n\ntype T = {before}{text}{after}\n");
+    let reading = read(wrapped.as_bytes(), names, limits);
+    if let Some(why) = reading.report.diagnostics().first() {
+        return Err(why.message.clone());
+    }
+    let file = reading.file.filter(|file| file.panel.is_none() && file.layout.is_none() && file.terminals.is_none() && file.icon.is_none());
+    match file.map(|file| file.decl) {
+        Some(Decl::Type(declared)) if declared.comments == Attached::default() => Ok(declared.ty),
+        _ => Err(String::new()),
+    }
+}
+
 /// A type as a file writes it, read where it goes, so that its depth is judged as it will be: `before` and `after` are what
 /// the declaration holds around it, and `take` takes it out of them. It comes with the library that it names, as the type
 /// of an input does (commands.md 9.2).
@@ -154,28 +175,14 @@ fn type_in(
     take: fn(TypeExpr) -> Option<TypeExpr>,
     edited: &mut Edited,
 ) -> Result<TypeExpr, EditError> {
-    let text = text.trim();
+    let shown = text.trim();
     let refused = |why: &str| {
         let why = if why.is_empty() { String::new() } else { format!(": {why}") };
-        EditError::invalid(parameter, format!("`{}` is not one type of the language (spec 3.2){why}", cut(text)))
+        EditError::invalid(parameter, format!("`{}` is not one type of the language (spec 3.2){why}", cut(shown)))
     };
-    // A comma after the type would be that of the list around it.
-    if text.is_empty() || text.ends_with(',') || text.contains(['\n', '\r']) {
-        return Err(refused(""));
-    }
-    let wrapped = format!("labcraft 1\n\ntype T = {before}{text}{after}\n");
     let limits = edit.limits().clone();
-    let reading = read(wrapped.as_bytes(), &mut edit.names, &limits);
-    if let Some(why) = reading.report.diagnostics().first() {
-        return Err(refused(&why.message));
-    }
-    // One declaration and nothing after it, with no comment, which the type alone would lose.
-    let file = reading.file.filter(|file| file.panel.is_none() && file.layout.is_none() && file.terminals.is_none() && file.icon.is_none());
-    let Some(Decl::Type(declared)) = file.map(|file| file.decl) else { return Err(refused("")) };
-    if declared.comments != Attached::default() {
-        return Err(refused(""));
-    }
-    let ty = take(declared.ty).ok_or_else(|| refused(""))?;
+    let read = one_type(text, (before, after), &mut edit.names, &limits).map_err(|why| refused(&why))?;
+    let ty = take(read).ok_or_else(|| refused(""))?;
     if matches!(&ty, TypeExpr::Named(named) if named.path.rest.is_empty() && edit.text(named.path.first) == "opaque") {
         return Err(refused("`opaque` is the whole of a declaration"));
     }

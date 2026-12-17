@@ -420,13 +420,13 @@ fn the_shipped_libraries_follow_the_project_read_only() {
     let view = harness.state().host.snapshot().view;
     let tab = Opened::Type("<labcraft>/tool/Unit.lct".to_owned());
     assert!(view.is_tab_detached(&tab), "in a window of its own: {:?}", view.detached);
-    assert!(harness.query_by_label("A file of a shipped library: read only").is_some());
+    assert!(harness.query_by_label("A type of a shipped library: read only").is_some());
     assert!(harness.query_all_by_label("tool.Unit").count() >= 1, "its tab named by its library");
     shot(&mut harness, "shipped");
 }
 
-/// A type opened from `Project` (#360): its tab, named after it, shows its text in the view `Text` alone; a change typed
-/// there is written to its `.lct` after the pause, as for a function (commands.md 9.1).
+/// A type opened from `Project` (#360): its tab, named after it, opens on its form (#277); its view `Text` shows its text,
+/// and a change typed there is written to its `.lct` after the pause, as for a function (commands.md 9.1).
 #[test]
 fn a_type_opens_from_project_in_a_tab_that_shows_and_writes_its_text() {
     let mut harness = harness(fake_with(&[("/p/Volts.lct", VOLTS)]));
@@ -438,6 +438,9 @@ fn a_type_opens_from_project_in_a_tab_that_shows_and_writes_its_text() {
     // Its tab, its one view, and its text.
     assert!(harness.query_all_by_label("Volts").count() >= 1, "the tab is named after the type");
     assert!(harness.query_by_label("Diagram").is_none() && harness.query_by_label("Block").is_none(), "no other view");
+    assert!(harness.query_all_by_label_contains("Type of Volts: f64[V]").next().is_some(), "its form");
+    harness.get_by_label("Text").click();
+    steps(&mut harness, 4);
     harness.get_by_label("Text of Volts.lct").click();
     steps(&mut harness, 1);
     harness.key_press_modifiers(Modifiers::COMMAND, Key::End);
@@ -448,7 +451,8 @@ fn a_type_opens_from_project_in_a_tab_that_shows_and_writes_its_text() {
     shot(&mut harness, "type-tab");
 }
 
-/// A type with an error has it in `Problems`, and a click there opens its tab (#360).
+/// A type with an error has it in `Problems`, and a click there opens its tab (#360) on its view `Text`, which shows the
+/// place of the error; its form is a click away (#277).
 #[test]
 fn the_error_of_a_type_is_in_problems_and_opens_its_tab() {
     let mut harness = harness(fake_with(&[("/p/Bad.lct", "labcraft 1\n\ntype Bad = nowhere\n")]));
@@ -459,7 +463,13 @@ fn the_error_of_a_type_is_in_problems_and_opens_its_tab() {
     harness.get_by_label_contains(&format!("{}:", error.code().as_str())).click();
     steps(&mut harness, 4);
     assert_eq!(harness.state().host.snapshot().view.main.type_file.as_deref(), Some("Bad.lct"));
+    let state = harness.state().host.session.borrow_mut().execute("view.get_state", &json!({})).unwrap();
+    assert_eq!(state["windows"][0]["tabs"][1]["view"], "text", "the place of the error is in the text");
     assert!(harness.query_by_label("Text of Bad.lct").is_some());
+    // It reads: its form shows the alias, which its picker mends (#277).
+    harness.get_by_label("Type").click();
+    steps(&mut harness, 4);
+    assert!(harness.query_all_by_label_contains("Type of Bad: nowhere").next().is_some());
 }
 
 /// Go to definition on a type, from the view `Text` of a function, opens the tab of the type (#360).
@@ -490,7 +500,7 @@ fn the_tab_of_a_type_detaches_docks_and_closes() {
     steps(&mut harness, 4);
     let view = harness.state().host.snapshot().view;
     assert!(view.has_type_tab("Volts.lct") && view.opened == ["main"], "{:?}", view.opened);
-    assert!(harness.query_by_label("Text of Volts.lct").is_some(), "the detached window shows its text");
+    assert!(harness.query_all_by_label_contains("Type of Volts: f64[V]").next().is_some(), "the detached window shows its form");
     // A press in its window gives it focus: Ctrl+W there closes its tab, not the tab of `main`.
     let place = harness.state().ide.prefs().detached.unwrap().rect;
     let centre = egui::pos2(place[0] + place[2] / 2.0, place[1] + place[3] / 2.0);
@@ -4951,5 +4961,7 @@ mod arms;
 mod constants;
 #[path = "window/structures.rs"]
 mod structures;
+#[path = "window/types.rs"]
+mod types;
 #[path = "window/units.rs"]
 mod units;

@@ -19,6 +19,10 @@ pub enum Icon {
     Diagram,
     /// Lines of text.
     Text,
+    /// A table with a column of names: the form of a type (#277).
+    Table,
+    /// Two columns of dots: the grip that drags a line (#277).
+    Grip,
     /// A box with its terminals.
     Block,
     /// Two columns: the text beside the diagram.
@@ -172,6 +176,7 @@ const LUCIDE: &[(&str, &[u8])] = &[
     ("file-code", include_bytes!("../../../assets/icons/lucide/file-code.svg")),
     ("folder", include_bytes!("../../../assets/icons/lucide/folder.svg")),
     ("gauge", include_bytes!("../../../assets/icons/lucide/gauge.svg")),
+    ("grip-vertical", include_bytes!("../../../assets/icons/lucide/grip-vertical.svg")),
     ("house", include_bytes!("../../../assets/icons/lucide/house.svg")),
     ("moon", include_bytes!("../../../assets/icons/lucide/moon.svg")),
     ("panel-left", include_bytes!("../../../assets/icons/lucide/panel-left.svg")),
@@ -186,6 +191,7 @@ const LUCIDE: &[(&str, &[u8])] = &[
     ("square-function", include_bytes!("../../../assets/icons/lucide/square-function.svg")),
     ("settings", include_bytes!("../../../assets/icons/lucide/settings.svg")),
     ("sun", include_bytes!("../../../assets/icons/lucide/sun.svg")),
+    ("table-properties", include_bytes!("../../../assets/icons/lucide/table-properties.svg")),
     ("text", include_bytes!("../../../assets/icons/lucide/text.svg")),
     ("undo-2", include_bytes!("../../../assets/icons/lucide/undo-2.svg")),
     ("workflow", include_bytes!("../../../assets/icons/lucide/workflow.svg")),
@@ -202,6 +208,8 @@ impl Icon {
             Icon::Close => "x",
             Icon::Diagram => "workflow",
             Icon::Text => "text",
+            Icon::Table => "table-properties",
+            Icon::Grip => "grip-vertical",
             Icon::Block => "square-function",
             Icon::Split => "columns-2",
             Icon::PanelSplit => "columns-2-knob",

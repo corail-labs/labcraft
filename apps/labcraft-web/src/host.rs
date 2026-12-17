@@ -258,6 +258,7 @@ fn seen(view: &Published, operator_sent: &mut Option<u64>) -> Seen {
         constant_names: view.constant_names,
         settings: settings_json(&view.settings).to_string(),
         tabs,
+        type_views: type_views(view),
         preview: view.preview.clone(),
         workspace: view.workspace.0.to_owned(),
         operator: view.operator.as_ref().map(|operator| {
@@ -271,8 +272,15 @@ fn seen(view: &Published, operator_sent: &mut Option<u64>) -> Seen {
             }
         }),
         shipped: view.shipped.iter().map(listed).collect(),
-        shipped_types: view.shipped_types.iter().map(|listed| (listed.name.clone(), listed.file.clone())).collect(),
+        shipped_types: view.shipped_types.iter().map(|listed| (listed.name.clone(), listed.file.clone(), listed.reads)).collect(),
     }
+}
+
+/// The view chosen for the tab of each type, by its file, in order.
+fn type_views(view: &view::Published) -> Vec<(String, String)> {
+    let mut chosen: Vec<(String, String)> = view.type_views.iter().map(|(file, kind)| (file.clone(), kind.as_str().to_owned())).collect();
+    chosen.sort();
+    chosen
 }
 
 /// A function of the session, as the page lists it.
@@ -319,7 +327,7 @@ fn seen_window(shown: &Shown) -> SeenWindow {
 fn listing(view: &Published, report: &Report) -> Listing {
     Listing {
         functions: view.functions.iter().map(listed).collect(),
-        types: view.types.iter().map(|listed| (listed.name.clone(), listed.file.clone())).collect(),
+        types: view.types.iter().map(|listed| (listed.name.clone(), listed.file.clone(), listed.reads)).collect(),
         problems: report
             .diagnostics()
             .iter()
