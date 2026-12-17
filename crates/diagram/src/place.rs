@@ -31,7 +31,7 @@ const SWEEPS: usize = 4;
 pub struct TerminalLabel {
     pub name: Text,
     pub unit: Option<Text>,
-    pub constant: Option<ConstantBox>,
+    pub constant: Option<Box<ConstantBox>>,
 }
 
 /// Where the parts of a label start, each right of the one before.
@@ -46,14 +46,14 @@ pub struct LabelAt {
 impl TerminalLabel {
     pub fn of(terminal: &FrameTerminal) -> TerminalLabel {
         let terminal = &terminal.terminal;
-        TerminalLabel::new(&terminal.name, terminal.unit.as_deref(), terminal.constant.as_ref().map(|constant| (constant, terminal.family)))
+        TerminalLabel::new(&terminal.name, terminal.unit.as_deref(), terminal.constant.as_deref().map(|constant| (constant, terminal.family)))
     }
 
     pub fn new(name: &str, unit: Option<&str>, constant: Option<(&Constant, Family)>) -> TerminalLabel {
         TerminalLabel {
             name: Text::new(name, crate::size::any_text(), crate::size::medium()),
             unit: unit.map(|unit| Text::new(&format!("[{unit}]"), crate::size::any_text(), crate::size::small())),
-            constant: constant.map(|(constant, family)| ConstantBox::of(constant, family)),
+            constant: constant.map(|(constant, family)| Box::new(ConstantBox::of(constant, family))),
         }
     }
 

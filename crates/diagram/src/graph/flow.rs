@@ -97,17 +97,19 @@ impl<'a> Builder<'a> {
                 let ty = declared.and_then(|declared| declared.params.get(index)).map_or(TyId::ERROR, |param| param.ty);
                 let edge = if param.element { Edge::Element } else { Edge::Input };
                 let mut terminal = self.frame_terminal(self.text(param.name), ty, edge);
-                terminal.terminal.constant = param.default.as_ref().map(|default| match default {
-                    Constant::Operand(operand) => self.constant(operand),
-                    // A variant with data shows alone too (notation 3.3).
-                    Constant::Call(call) => {
-                        let callee = match self.resolved().of(call.callee.id) {
-                            Meaning::Variant { .. } => call.callee.segments().last().map(|name| self.text(name)).unwrap_or_default(),
-                            _ => path_text(&call.callee, self.names),
-                        };
-                        Written { text: format!("{callee}(\u{2026})"), form: Form::List }
-                    }
-                    Constant::Struct(lit) => Written { text: format!("{} {{\u{2026}}}", path_text(&lit.path, self.names)), form: Form::Folded },
+                terminal.terminal.constant = param.default.as_ref().map(|default| {
+                    Box::new(match default {
+                        Constant::Operand(operand) => self.constant(operand),
+                        // A variant with data shows alone too (notation 3.3).
+                        Constant::Call(call) => {
+                            let callee = match self.resolved().of(call.callee.id) {
+                                Meaning::Variant { .. } => call.callee.segments().last().map(|name| self.text(name)).unwrap_or_default(),
+                                _ => path_text(&call.callee, self.names),
+                            };
+                            Written { text: format!("{callee}(\u{2026})"), form: Form::List }
+                        }
+                        Constant::Struct(lit) => Written { text: format!("{} {{\u{2026}}}", path_text(&lit.path, self.names)), form: Form::Folded },
+                    })
                 });
                 terminal.terminal.literal = param
                     .default
@@ -361,7 +363,7 @@ impl<'a> Builder<'a> {
                     if let Some(operand) = arm_of.yields.values.get(index)
                         && super::is_constant(operand, self.resolved())
                     {
-                        terminal.constant = Some(self.constant(operand));
+                        terminal.constant = Some(Box::new(self.constant(operand)));
                     }
                     frame.right.push(FrameTerminal::new(terminal, Edge::Yield));
                 }
@@ -376,7 +378,7 @@ impl<'a> Builder<'a> {
     fn filled_by(&self, name: String, operand: &Operand, edge: Edge) -> FrameTerminal {
         let mut terminal = self.frame_terminal(name, self.resolved().ty(operand.id()), edge);
         if matches!(operand, Operand::Hole(_)) {
-            terminal.terminal.constant = Some(Written::hole());
+            terminal.terminal.constant = Some(Box::new(Written::hole()));
         }
         terminal
     }

@@ -50,7 +50,7 @@ pub struct Terminal {
     /// `V` for `f64[V]`.
     pub unit: Option<String>,
     /// The inline constant on an input (spec 5.1), as the text writes it, escapes read, and what its shape shows.
-    pub constant: Option<Constant>,
+    pub constant: Option<Box<Constant>>,
     /// That constant as the file writes it, escapes kept, for a field in place that edits it (notation 2.6); none above
     /// `LITERAL_BYTES`.
     pub literal: Option<String>,
@@ -224,7 +224,7 @@ pub struct Structure {
 impl Terminal {
     /// Whether a hole fills it (spec 5.1). A constant text of that value has its quotes.
     pub fn is_hole(&self) -> bool {
-        self.constant.as_ref().is_some_and(Constant::is_hole)
+        self.constant.as_deref().is_some_and(Constant::is_hole)
     }
 }
 
@@ -781,7 +781,7 @@ impl<'a> Builder<'a> {
         let mut graph = self.alone(&signature, kind, short, qualified, &outputs, statement);
         let template = signature.template.and_then(|template| signature.wires.iter().position(|&position| position == template));
         if let Some(input) = template.and_then(|at| graph.nodes.first_mut()?.inputs.get_mut(at)) {
-            input.constant = Some(Constant::empty_text());
+            input.constant = Some(Box::new(Constant::empty_text()));
             input.literal = Some("\"\"".to_owned());
         }
         Some((graph, signature.wires.clone(), signature.params.len()))
@@ -1402,7 +1402,7 @@ impl<'a> Builder<'a> {
             ty,
             family: family(self.types(), &self.checked.libraries, ty, &self.holds),
             unit: unit(self.types(), ty),
-            constant,
+            constant: constant.map(Box::new),
             literal: None,
             ignored,
             reads: Vec::new(),

@@ -319,7 +319,7 @@ pub(crate) fn call(
         if let Some(node) = graph.nodes.first_mut() {
             for (at, (terminal, before)) in node.inputs.iter_mut().zip(&inputs_of).enumerate() {
                 let hole = at != wired && takes(before) && before.default.is_none();
-                terminal.constant = if hole { Some(crate::constant::Constant::hole()) } else { before.constant.clone() };
+                terminal.constant = if hole { Some(Box::new(crate::constant::Constant::hole())) } else { before.constant.clone() };
             }
         }
         if let (Some(mut drawing), Some(slot)) = (drawn_alone(&graph, &names, view, checked), into.get_mut(param)) {
