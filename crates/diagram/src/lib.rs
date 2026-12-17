@@ -62,9 +62,9 @@ pub use reframing::{Leaving, Reframing, reframing};
 pub use route::{on_segment, prefix_to, simplify};
 pub use routing::Routing;
 pub use shape::{
-    Area, ArmOf, BEAD, BodyDrawn, CHEVRON_STROKE, COARSE_NODE, CategoryBox, Colour, Corner, Detail, Drawing, ElementInput, Ground, Group, Hint,
-    Holds, Home, IconDrawing, IconDrawn, IconItem, IconShape, Mark, Nameable, Opening, Paint, Pattern, Placed, Port, Run, Shape, Tab, TabKind,
-    TerminalsOf, Token, WireOf, WireStyle, beads, chevrons, corners,
+    Area, ArmOf, ArrayBox, BEAD, BodyDrawn, CHEVRON_STROKE, COARSE_NODE, CategoryBox, Colour, Corner, Detail, Drawing, ElementBox, ElementInput,
+    Ground, Group, Hint, Holds, Home, IconDrawing, IconDrawn, IconItem, IconShape, Mark, Nameable, Opening, Paint, Pattern, Placed, Port, Run, Shape,
+    Tab, TabKind, TerminalsOf, Token, WireOf, WireStyle, beads, chevrons, corners,
 };
 pub use shift::shift_between;
 pub use surrounding::{FIRST_EVENT, Head, Surrounding, previewed, short_of, surrounding};
@@ -649,6 +649,23 @@ fn shapes(
                 }
                 _ => None,
             },
+            array: match (&node.kind, sized.value, command_names.get(index).and_then(Option::as_deref)) {
+                (
+                    Kind::Constant {
+                        enlarged: Some(constant::Enlarged { content: constant::Content::Array { first, count, literals, element_ty }, .. }), ..
+                    },
+                    Some((x, y, width, height)),
+                    Some(name),
+                ) if !name.is_empty() => {
+                    let area = (at.x + x, at.y + y, width, height);
+                    let elements = constant::element_areas(area, *count)
+                        .zip(literals.iter().zip(first))
+                        .map(|(area, (literal, element))| ElementBox { area, literal: literal.clone(), opening: element.form.opening() });
+                    let plus = constant::plus_of(area);
+                    Some(ArrayBox { elements: elements.collect(), count: *count, plus, element_ty: element_ty.clone() })
+                }
+                _ => None,
+            },
             home: None,
             category: match (&node.kind, sized.category, command_names.get(index).and_then(Option::as_deref)) {
                 (Kind::Call { category: Some((param, category)), .. }, Some((x, y, width, height)), Some(name)) if !name.is_empty() => {
@@ -830,14 +847,18 @@ pub(crate) fn shift(drawing: &mut Drawing, dx: i64, dy: i64) {
             points.iter_mut().for_each(|point| *point = (point.0 + dx, point.1 + dy));
         }
     }
-    let move_box = |area: &mut Option<Area>| {
-        if let Some((x, y, ..)) = area {
-            (*x, *y) = (*x + dx, *y + dy);
-        }
-    };
+    let move_area = |(x, y, ..): &mut Area| (*x, *y) = (*x + dx, *y + dy);
+    let move_box = |area: &mut Option<Area>| area.iter_mut().for_each(move_area);
     for placed in &mut drawing.placed {
         (placed.x, placed.y) = (placed.x + dx, placed.y + dy);
         move_box(&mut placed.constant);
+        // The boxes that the editor reads, which `placed.constant` holds or stands beside.
+        placed.category.iter_mut().for_each(|category| move_area(&mut category.area));
+        placed.home.iter_mut().for_each(|home| move_area(&mut home.area));
+        if let Some(array) = &mut placed.array {
+            array.elements.iter_mut().for_each(|element| move_area(&mut element.area));
+            move_area(&mut array.plus);
+        }
     }
     for hint in &mut drawing.hints {
         (hint.x, hint.y) = (hint.x + dx, hint.y + dy);

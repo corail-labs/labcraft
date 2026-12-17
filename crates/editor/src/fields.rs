@@ -23,6 +23,12 @@ pub enum FieldKind {
     Constant { to: String, held: bool },
     /// `constant.set`: the value of the named constant `constant`, from its pill; an empty text writes nothing (#380).
     NamedConstant { constant: String },
+    /// `input.set_constant` on the element `to` of an enlarged array (`k.1`), with `replace`; an empty text writes nothing,
+    /// so that the array keeps no hole and stays a constant (notation 2.7, "Size").
+    Element { to: String },
+    /// `input.add_value` on the enlarged array `array`, then `input.set_constant` on its new element, at `place`, in one
+    /// `commands.batch`: its `+` (notation 2.7, "Size"). An empty text writes nothing.
+    AddElement { array: String, place: usize },
     /// `node.set_template` on a `string.format`.
     Template { node: String },
     /// `structure.add_arm`: the patterns of a new arm (notation 2.6).
@@ -499,6 +505,19 @@ impl Canvas {
             self.open_constant(kind, text, at, Some(placed), shaped, intents);
             return true;
         }
+        // An element of an enlarged array: its own field (notation 2.7, "Size").
+        let element = drawing.placed.get(placed).filter(|node| !node.name.is_empty()).and_then(|node| {
+            let mut elements = node.array.as_ref()?.elements.iter().enumerate();
+            let found = elements.find(|(_, element)| !element.literal.is_empty() && units(element.area).translate(offset).contains(unit));
+            found.map(|(place, element)| (format!("{}.{place}", node.name), element))
+        });
+        if let Some((to, element)) = element {
+            // What its shape says (2.7): a boolean changes, a value of a list is picked, any other has a field.
+            let ty = drawing.placed.get(placed).and_then(|node| node.array.as_ref()).map(|array| array.element_ty.clone()).unwrap_or_default();
+            let (text, at) = (element.literal.clone(), units(element.area).min);
+            self.open_constant(FieldKind::Element { to }, text, at, Some(placed), Some((element.opening, ty)), intents);
+            return true;
+        }
         // The pill of a named constant: its value (#380).
         if let Some(node) = drawing.placed.get(placed).filter(|node| !node.literal.is_empty() && !node.name.is_empty())
             && let Some(pill) = node.constant.map(units).filter(|pill| pill.translate(offset).expand(2.0).contains(unit))
@@ -524,6 +543,24 @@ impl Canvas {
             }
         }
         false
+    }
+
+    /// A click on the `+` of the enlarged array `placed` (notation 2.7, "Size"): the list of the values of its elements when
+    /// they are picked in one or are booleans, which are never typed, otherwise a field for the new element, on the `+`. Nothing while a field is open or waits
+    /// for its answer: the click writes that one first.
+    pub(crate) fn open_add_element(&mut self, drawing: &Drawing, placed: usize, intents: &mut Vec<Intent>) {
+        if self.field.is_some() || self.waiting() {
+            return;
+        }
+        let Some(node) = drawing.placed.get(placed) else { return };
+        let Some(array) = &node.array else { return };
+        let kind = FieldKind::AddElement { array: node.name.clone(), place: array.count };
+        match array.elements.first().map(|element| element.opening) {
+            Some(Opening::List | Opening::Toggle(_)) if !array.element_ty.is_empty() => {
+                intents.push(Intent::PickConstant { kind, ty: array.element_ty.clone(), category: false, current: String::new() });
+            }
+            _ => self.field = Some(Field::new(kind, String::new(), units(array.plus).min, Some(placed))),
+        }
     }
 
     /// What a double-click on a constant does, by its shape (notation 2.7), `shaped` giving it with its type: a boolean
@@ -627,13 +664,23 @@ impl Canvas {
         }
         let Some(text) = written else { return };
         let unchanged = text == field.original.trim();
-        let nothing = text.is_empty() && matches!(field.kind, FieldKind::Constant { held: false, .. } | FieldKind::NamedConstant { .. });
+        let nothing = text.is_empty()
+            && matches!(
+                field.kind,
+                FieldKind::Constant { held: false, .. } | FieldKind::NamedConstant { .. } | FieldKind::Element { .. } | FieldKind::AddElement { .. }
+            );
         if unchanged || nothing {
             self.close_field();
             return;
         }
         field.pending = true;
         field.error = None;
+        // A new element goes after the last one of the drawing as it is now, which may have changed since the field opened.
+        if let FieldKind::AddElement { array, place } = &mut field.kind
+            && let Some(now) = frame.drawing.placed.iter().find(|node| node.name == *array).and_then(|node| node.array.as_ref())
+        {
+            *place = now.count;
+        }
         input.intents.push(Intent::Field { kind: field.kind.clone(), text });
     }
 }

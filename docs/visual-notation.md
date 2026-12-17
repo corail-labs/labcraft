@@ -638,6 +638,8 @@ in progress writes nothing (2.4).
 | Double-click, or F2 | the name of a node, its label | A field in place: `value.rename` on Enter, nothing on Escape. F2 on a node with no name opens the field of its label above it (`node.set_label`), as "Label…" of its context menu does for any node (decision of the owner, 2026-11-17) |
 | Double-click | the box of a constant, anywhere on it, a dot of a default, a hole, an input of a node that holds nothing | What the shape of the constant says (2.7): a boolean changes, one step; an enumeration, an error category, `none` or a function reference opens the list of its values, the one picked written; a number or a text opens a field in place: `input.set_constant` on Enter, with `replace`. An empty field on Enter clears a constant (`input.clear_constant`), and does nothing on a dot, a hole or an input that holds nothing. On a dot, the field opens with the default, all of it selected; on an input that holds nothing, empty, as "Constant…" opens it (below; #380); on the template of a `string.format`, `node.set_template` |
 | Double-click | the box of a named constant (3.1) | What the shape of the constant says, as above, written by `constant.set`; a field in place for its value, all of it selected: `constant.set` on Enter. The type is not judged there, since a named constant takes its type at each terminal it reaches (spec 3.4): `check` reports a mismatch. An empty field writes nothing; Delete removes the node. A value too long for a field opens none, as for an inline constant: the view `Text` edits it. Its name is renamed by a double-click on the name, as for any value (decisions of the owner, 2026-11-30, #380) |
+| Double-click | an element of an enlarged array | A field on that element alone: `input.set_constant` on its place (`k.1`) on Enter; empty, nothing (2.7, "Size") |
+| Click | the `+` under an enlarged array | The field of a new element, or its list for an enumeration or a boolean: `input.add_value`, then `input.set_constant` on it, one `commands.batch`, one step; empty, nothing (2.7, "Size") |
 | Double-click, or F2 | the name of a terminal of the frame | A field in place: `signature.rename` on Enter, which also renames the calls that name an input (decision of the owner, 2026-11-19) |
 | Double-click, or F2 with nothing selected | the title of the frame of the function (`fn name`) | A field in place: `function.rename` on Enter, which renames its file and every call to it (decision of the owner, 2026-11-19) |
 | Double-click | the box of the default of an input of the function | What the shape of the constant says, as above, written by `signature.set_default`; a field in place: `signature.set_default` on Enter; an empty field makes the input required |
@@ -999,8 +1001,11 @@ written on a terminal, named (3.1), the default of an input of the function, the
   selected, that a drag moves by steps of 8: it
   reads whole, a line break drawn `↵`, an array one element per line, with a scroll bar in the editor for what does not
   hold and a last line `…` in an export; 256 lines at most, however high the box, the last one `…`. One written on a terminal becomes a named constant in the same step. Its size
-  is on its line of `layout`, `node command at (40, 32) size (200, 88)` (spec 11). In an array so shown, a click on an
-  element edits it, and `+` adds one. In a field of several lines, Enter makes a line, and Ctrl+Enter or a click
+  is on its line of `layout`, `node command at (40, 32) size (200, 88)` (spec 11). In an array so shown, a double-click on an
+  element opens a field on it alone (`input.set_constant` on its place, `k.1`), and a click on the `+` under the box, shown
+  on hover and when it is selected, opens the field of a new element (`input.add_value` then `input.set_constant`, one
+  step), the list of its values for an enumeration or a boolean, never typed; an empty field writes nothing, so that the array keeps no hole and stays a constant (decisions of the owner,
+  2026-12-17). In a field of several lines, Enter makes a line, and Ctrl+Enter or a click
   elsewhere writes.
 - **Delete** removes the constant whose terminal has the focus, which a click on its box gives it, or the named constant
   selected, its node. Escape closes the field.

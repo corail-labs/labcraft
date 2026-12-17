@@ -489,3 +489,65 @@ fn the_text_of_a_call_stays_in_its_place() {
         assert!(matches!(intents.as_slice(), [Intent::Say(text)] if text.contains(said)), "{intents:?}");
     }
 }
+
+/// The strokes drawn in the corner of a box take a press, not only its tip: a drag from the middle of the last one, 6 units
+/// inside the corner of an enlarged array on each side, enlarges it.
+#[test]
+fn the_strokes_of_a_corner_take_it() {
+    let drawn = Arc::new(drawing(ARRAY, &ViewState::default()));
+    let (ctx, mut canvas) = canvas_of(&drawn);
+    let area = drawn.placed.iter().find(|node| node.name == "k").and_then(|node| node.constant).map(fields::units).unwrap();
+    let press = area.max - Vec2::new(6.0, 6.0);
+    let intents = drag_with(&ctx, &mut canvas, (press, press + Vec2::new(16.0, 16.0)), 0.2, &Shown::default());
+    assert_eq!(intents, vec![Intent::ResizeConstant { constant: "k".to_owned(), size: (96, 80) }]);
+}
+
+const ARRAY: &str =
+    "labcraft 1\n\nfn main() -> (y: [f64]) {\n    k = [1.0, 2.0, 3.0]\n    y = k\n}\n\nlayout {\n    node k at (40, 32) size (80, 64)\n}\n";
+
+/// Notation 2.7, "Size": in an enlarged array, a double-click on the second element opens a field on it alone, on `k.1`,
+/// with `2.0`; a click on the `+` under the box opens the field of a fourth element, at the place 3, empty.
+#[test]
+fn an_element_of_an_enlarged_array_has_its_field_and_the_plus_adds_one() {
+    let drawn = Arc::new(drawing(ARRAY, &ViewState::default()));
+    let node = drawn.placed.iter().find(|node| node.name == "k").unwrap();
+    let area = fields::units(node.constant.unwrap());
+    // The second line of 16, from the top of the box.
+    let (ctx, mut canvas) = canvas_of(&drawn);
+    double_click(&ctx, &mut canvas, Pos2::new(area.center().x, area.min.y + 16.0 + 8.0), 0.1);
+    let field = canvas.field.as_ref().map(|field| (field.kind.clone(), field.text.clone()));
+    assert_eq!(field, Some((FieldKind::Element { to: "k.1".to_owned() }, "2.0".to_owned())));
+    // The `+`, a square of 10, 2 under the left of the box.
+    let (ctx, mut canvas) = canvas_of(&drawn);
+    click_with(&ctx, &mut canvas, Pos2::new(area.min.x + 5.0, area.max.y + 7.0), 0.1, egui::Modifiers::NONE, &Shown::default());
+    let field = canvas.field.as_ref().map(|field| (field.kind.clone(), field.text.clone()));
+    assert_eq!(field, Some((FieldKind::AddElement { array: "k".to_owned(), place: 3 }, String::new())));
+}
+
+/// Notation 2.7: an element does what its shape says, as any constant: a double-click on `false` of an enlarged array of
+/// booleans changes it, with no field, and its `+` asks for the list of `bool`, with none either; the `+` of an array
+/// whose field is open opens nothing, so that the click writes that field first.
+#[test]
+fn an_element_does_what_its_shape_says() {
+    let text = "labcraft 1\n\nfn main() -> (y: [bool]) {\n    k = [true, false]\n    y = k\n}\n\nlayout {\n    node k at (40, 32) size (80, 48)\n}\n";
+    let drawn = Arc::new(drawing(text, &ViewState::default()));
+    let area = drawn.placed.iter().find(|node| node.name == "k").and_then(|node| node.constant).map(fields::units).unwrap();
+    let (ctx, mut canvas) = canvas_of(&drawn);
+    let intents = double_click(&ctx, &mut canvas, Pos2::new(area.center().x, area.min.y + 24.0), 0.1);
+    assert!(canvas.field.is_none());
+    assert!(intents.contains(&Intent::Write { kind: FieldKind::Element { to: "k.1".to_owned() }, text: "true".to_owned() }), "{intents:?}");
+    let (ctx, mut canvas) = canvas_of(&drawn);
+    let (_, intents) = click_with(&ctx, &mut canvas, Pos2::new(area.min.x + 5.0, area.max.y + 7.0), 0.1, egui::Modifiers::NONE, &Shown::default());
+    assert!(canvas.field.is_none());
+    let kind = FieldKind::AddElement { array: "k".to_owned(), place: 2 };
+    let added = Intent::PickConstant { kind, ty: "bool".to_owned(), category: false, current: String::new() };
+    assert!(intents.contains(&added), "{intents:?}");
+    let drawn = Arc::new(drawing(ARRAY, &ViewState::default()));
+    let area = drawn.placed.iter().find(|node| node.name == "k").and_then(|node| node.constant).map(fields::units).unwrap();
+    let (ctx, mut canvas) = canvas_of(&drawn);
+    double_click(&ctx, &mut canvas, Pos2::new(area.center().x, area.min.y + 8.0), 0.1);
+    let open = canvas.field.as_ref().map(|field| field.kind.clone());
+    assert_eq!(open, Some(FieldKind::Element { to: "k.0".to_owned() }));
+    canvas.open_add_element(&drawn, drawn.placed.iter().position(|node| node.name == "k").unwrap(), &mut Vec::new());
+    assert_eq!(canvas.field.as_ref().map(|field| field.kind.clone()), open);
+}

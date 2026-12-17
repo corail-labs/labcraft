@@ -272,7 +272,7 @@ fn an_enlarged_text_reads_whole() {
 fn an_enlarged_array_has_an_element_a_line() {
     let lines = |count: usize, height: i64| {
         let first = (0..count).map(|index| number(&format!("{index}.5"), "V")).collect();
-        let enlarged = Enlarged { size: (8800, height), content: Content::Array { first, count } };
+        let enlarged = Enlarged { size: (8800, height), content: Content::Array { first, count, literals: Vec::new(), element_ty: String::new() } };
         written(&by_type(true, || ConstantBox::enlarged(&enlarged, Family { base: Base::Number, dimensions: 1 })).shapes(0, 1200))
     };
     let run = |text: &str, token| (text.to_owned(), token);
@@ -486,4 +486,50 @@ fn a_constant_of_one_reader_knows_its_terminal() {
     assert_eq!((inline.x - x - width, inline.y - y), (300 + 800, 600));
     let (x, y, width_home, height_home) = duration.area;
     assert_eq!((reader.x - x - width_home, reader.y - y, width_home, height_home), (300 + 800, 600, width, height));
+}
+
+/// 2.7, "Size": an enlarged array tells each element it shows, a line of 16 each from the top of its box, and the
+/// element as written, and its `+`; 64 high holds 4 lines: 3 elements of 3, or 3 of 6 and `…`.
+#[test]
+fn an_enlarged_array_tells_its_elements() {
+    let main = |values: &str| {
+        format!(
+            "labcraft 1\n\nfn main() -> (y: [f64]) {{\n    k = [{values}]\n    y = k\n}}\n\nlayout {{\n    node k at (40, 32) size (80, 64)\n}}\n"
+        )
+    };
+    let array = |values: &str| drawing_of(&main(values), &ViewState::default()).placed.into_iter().find(|node| node.name == "k").unwrap();
+    let three = array("1.0, 2.0, 3.5");
+    let found = three.array.clone().unwrap();
+    let (x, y, width, _) = three.constant.unwrap();
+    let expected: Vec<_> = ["1.0", "2.0", "3.5"]
+        .iter()
+        .enumerate()
+        .map(|(line, literal)| crate::ElementBox {
+            area: (x, y + 1600 * line as i64, width, 1600),
+            literal: (*literal).to_owned(),
+            opening: crate::Opening::Field,
+        })
+        .collect();
+    // The `+`, a square of 10, 2 under the left of the box of 64.
+    assert_eq!((found.elements, found.count, found.plus, found.element_ty), (expected, 3, (x, y + 6400 + 200, 1000, 1000), "f64".to_owned()));
+    let six = array("1.0, 2.0, 3.0, 4.0, 5.0, 6.0").array.unwrap();
+    assert_eq!((six.elements.len(), six.count), (3, 6));
+}
+
+/// A node that the file places above and left of the frame moves the whole drawing (`shift`): the lines of an enlarged
+/// array, its `+` and the category of an `errors.make` move with their boxes.
+#[test]
+fn the_boxes_of_a_node_move_with_the_drawing() {
+    let main = "labcraft 1\n\nuse errors\n\nfn main() -> (y: [f64], b: error) {\n    b = errors.make(io.timeout)\n    k = [1.0, 2.0]\n    y = k\n}\n\n\
+                layout {\n    node b at (-200, -120)\n    node k at (-120, -80) size (80, 48)\n}\n";
+    let drawing = drawing_of(main, &ViewState::default());
+    let k = drawing.placed.iter().find(|node| node.name == "k").unwrap();
+    let (x, y, _, height) = k.constant.unwrap();
+    let array = k.array.clone().unwrap();
+    assert_eq!(array.elements.first().map(|element| (element.area.0, element.area.1)), Some((x, y)));
+    assert_eq!((array.plus.0, array.plus.1), (x, y + height + 200));
+    let b = drawing.placed.iter().find(|node| node.name == "b").unwrap();
+    let category = b.category.clone().unwrap().area;
+    // Left of its block, on its height.
+    assert!(category.0 + category.2 <= b.x && category.1 >= b.y && category.1 + category.3 <= b.y + b.height, "{category:?} {b:?}");
 }

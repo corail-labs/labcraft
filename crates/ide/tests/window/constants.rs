@@ -136,3 +136,57 @@ fn a_category_dragged_stays_and_says_why() {
     assert_eq!(text_of(&harness, path()), MAIN);
     assert!(harness.query_by_label_contains("An error category is text of the call").is_some());
 }
+
+const ARRAY: &str = "labcraft 1\n\nuse core\nuse errors\n\nfn main(x: bool) -> (y: bool, b: error, z: [f64]) {\n    \
+                     b = errors.make(io.timeout)\n    k = [1.0, 2.0, 3.0]\n    y = core.and(x, true)\n    z = k\n}\n\nlayout {\n    \
+                     node k at (40, 120) size (80, 64)\n}\n";
+
+/// Notation 2.7, "Size": a double-click on the second element of an enlarged array, `9.5` typed and Enter, writes it alone;
+/// a click on the `+` under the box, `4.5` and Enter, adds a fourth element, one step.
+#[test]
+fn an_element_of_an_enlarged_array_is_edited_and_added() {
+    let mut harness = on(ARRAY);
+    let box_of = |harness: &Harness<'_, State>| {
+        let drawing = harness.state().host.session.borrow().view().main.drawing.clone().unwrap();
+        let (x, y, width, height) = drawing.placed.iter().find(|node| node.name == "k").and_then(|node| node.constant).unwrap();
+        egui::Rect::from_min_size(egui::pos2(x as f32, y as f32) / 100.0, egui::vec2(width as f32, height as f32) / 100.0)
+    };
+    let area = box_of(&harness);
+    let second = on_screen(&harness, egui::pos2(area.center().x, area.min.y + 24.0));
+    double_click(&mut harness, second);
+    type_then_enter(&mut harness, "9.5");
+    assert_eq!(text_of(&harness, path()), ARRAY.replace("[1.0, 2.0, 3.0]", "[1.0, 9.5, 3.0]"));
+    harness.state().host.send("view.show_function", json!({ "function": "main" })).take().unwrap().unwrap();
+    steps(&mut harness, 6);
+    let area = box_of(&harness);
+    let plus = on_screen(&harness, egui::pos2(area.min.x + 5.0, area.max.y + 7.0));
+    harness.hover_at(plus);
+    steps(&mut harness, 2);
+    shot(&mut harness, "constants-array-plus");
+    click_at(&mut harness, plus, Modifiers::NONE);
+    steps(&mut harness, 2);
+    type_then_enter(&mut harness, "4.5");
+    assert_eq!(text_of(&harness, path()), ARRAY.replace("[1.0, 2.0, 3.0]", "[1.0, 9.5, 3.0, 4.5]"));
+}
+
+/// Notation 2.7, "Size": the `+` of an enlarged array of booleans opens the list of `false` and `true`, never a field to
+/// type in; `true` clicked adds it, one step.
+#[test]
+fn the_plus_of_an_array_of_booleans_picks_in_a_list() {
+    let flags = ARRAY.replace("z: [f64]", "z: [bool]").replace("[1.0, 2.0, 3.0]", "[true, false]");
+    let mut harness = on(&flags);
+    let drawing = harness.state().host.session.borrow().view().main.drawing.clone().unwrap();
+    let (x, y, _, height) = drawing.placed.iter().find(|node| node.name == "k").and_then(|node| node.constant).unwrap();
+    let plus = on_screen(&harness, egui::pos2(x as f32 / 100.0 + 5.0, (y + height) as f32 / 100.0 + 7.0));
+    click_at(&mut harness, plus, Modifiers::NONE);
+    steps(&mut harness, 4);
+    shot(&mut harness, "constants-array-bool-list");
+    let row = harness
+        .query_all_by(|node| node.role() == egui::accesskit::Role::Button && node.label().is_some_and(|label| label == "true"))
+        .map(|node| node.rect().center())
+        .next()
+        .expect("the row `true` in the list of `bool`");
+    click_at(&mut harness, row, Modifiers::NONE);
+    steps(&mut harness, 4);
+    assert_eq!(text_of(&harness, path()), flags.replace("[true, false]", "[true, false, true]"));
+}

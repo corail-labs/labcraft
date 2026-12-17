@@ -12,8 +12,11 @@ use crate::moving::GRID;
 use crate::sizing::State;
 use crate::wiring::{hundredths, unit};
 
-/// How near the corner of a box a press takes it, in units, inside or out.
+/// How near the corner of a box a press takes it, in units, outside it.
 const CORNER: f32 = 3.0;
+/// How far into the box from its corner a press takes it, in units: the three strokes that the editor draws there reach
+/// 13 units along its diagonal (`paint_corner`), and a press on them takes the corner.
+const GRIP: f32 = 14.0;
 /// How far from the corner or the dot of a constant a press takes it, on the screen, in points: a reach that a small zoom
 /// does not shrink.
 pub(crate) const REACH: f32 = 4.0;
@@ -94,7 +97,11 @@ pub(crate) fn handle_under(
     visible: &dyn Fn(Option<usize>) -> bool,
     shown: &dyn Fn(usize) -> bool,
 ) -> Option<Handle> {
-    let near_corner = |area: Rect| (area.max - unit).abs().max_elem() <= reach.max(CORNER).min(area.height() / 3.0).max(1.0);
+    // Just outside the box, or on the strokes drawn in its corner, no further than half its height into it.
+    let near_corner = |area: Rect| {
+        let (inside, outside) = (area.max - unit, reach.max(CORNER));
+        inside.min_elem() >= -outside && inside.x.max(0.0) + inside.y.max(0.0) <= GRIP.min(area.height() / 2.0).max(outside)
+    };
     // Nor nearer its terminal than the dot, which a small zoom would let the dot take.
     let near_dot = |area: Rect, port: &labcraft_diagram::Port| {
         let dot = dot_of(area).distance(unit);
@@ -150,6 +157,15 @@ pub(crate) fn stays_under(
     } else {
         None
     }
+}
+
+/// The enlarged array, a named constant shown, whose `+` (notation 2.7, "Size") is under `unit`: its node, by its index in
+/// [`Drawing::placed`], and the `+` in units.
+pub(crate) fn plus_under(drawing: &Drawing, unit: Pos2, shown: &dyn Fn(usize) -> bool) -> Option<(usize, Rect)> {
+    drawing.placed.iter().enumerate().find_map(|(placed, found)| {
+        let plus = found.array.as_ref().map(|array| units(array.plus)).filter(|plus| plus.contains(unit))?;
+        (!found.name.is_empty() && shown(placed)).then_some((placed, plus))
+    })
 }
 
 impl Lifting {

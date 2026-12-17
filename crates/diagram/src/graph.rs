@@ -964,8 +964,9 @@ impl<'a> Builder<'a> {
                 node.placed_by = at.and(span);
                 node.standard = view == Some(View::Standard);
                 node.view = view;
+                let ty = node.outputs.first().map(|output| output.ty);
                 if let (Some(size), Kind::Constant { operand: Some(operand), enlarged, .. }) = (size, &mut node.kind) {
-                    *enlarged = self.enlarged(operand, size);
+                    *enlarged = self.enlarged(operand, size, ty);
                 }
             }
         }
@@ -2053,13 +2054,23 @@ impl<'a> Builder<'a> {
 
     /// What a constant enlarged by hand shows (notation 2.7): its text whole, or as many elements as its height holds;
     /// none for another constant, whose size names nothing (`LC5004`).
-    fn enlarged(&self, operand: &Operand, size: (i64, i64)) -> Option<Enlarged> {
+    /// `ty`: the type of the constant, whose element type an array says, for the list of an element (notation 2.7).
+    fn enlarged(&self, operand: &Operand, size: (i64, i64), ty: Option<TyId>) -> Option<Enlarged> {
         let content = match operand {
             Operand::Text(_, text) => Content::Text(read_escapes(text).into_owned()),
-            Operand::Array(_, values) => Content::Array {
-                first: values.iter().take(constant::lines_in(size.1)).map(|value| self.constant(value)).collect(),
-                count: values.len(),
-            },
+            Operand::Array(_, values) => {
+                let (first, literals) = values
+                    .iter()
+                    .take(constant::lines_in(size.1))
+                    .map(|value| (self.constant(value), self.literal(value).unwrap_or_default()))
+                    .unzip();
+                let element = ty.and_then(|ty| match self.types().get(ty) {
+                    Ty::Array { element, .. } => Some(*element),
+                    _ => None,
+                });
+                let element_ty = element.zip(self.own_id).map(|(element, own)| self.types().display(element, own, self.names)).unwrap_or_default();
+                Content::Array { first, count: values.len(), literals, element_ty }
+            }
             _ => return None,
         };
         Some(Enlarged { size, content })

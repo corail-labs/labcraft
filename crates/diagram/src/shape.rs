@@ -744,6 +744,32 @@ pub struct CategoryBox {
     pub to: String,
 }
 
+/// The elements of an enlarged array (notation 2.7, "Size").
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct ArrayBox {
+    /// Each element shown, from the first, at its place: `input.set_constant` takes `k.1` for the second of `k`.
+    pub elements: Vec<ElementBox>,
+    /// How many elements it has: the place of one that `+` adds.
+    pub count: usize,
+    /// The `+` under the box, which adds one, in hundredths.
+    pub plus: Area,
+    /// The type of an element as the language writes it, for the list of its values; empty when `check` does not know it.
+    pub element_ty: String,
+}
+
+/// An element shown of an enlarged array.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct ElementBox {
+    /// Its line in the box, in hundredths.
+    pub area: Area,
+    /// As the file writes it, for its field; empty above `LITERAL_BYTES`.
+    pub literal: String,
+    /// What a double-click on it does, by its shape (notation 2.7).
+    pub opening: Opening,
+}
+
 /// The terminal that a named constant goes back onto (notation 2.7, "Moving"): one with a single reader, of no size, whose
 /// name nobody chose.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1061,6 +1087,10 @@ pub struct Placed {
     /// it is drawn at, which its corner enlarges (notation 2.7, "Size"), in hundredths; none for another node.
     #[cfg_attr(feature = "serde", serde(default))]
     pub box_size: Option<(i64, i64)>,
+    /// For a named constant that is an array enlarged, each element shown and how many it has: a double-click on one
+    /// edits it, `+` adds one (notation 2.7, "Size"); none for another node.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub array: Option<ArrayBox>,
     /// For a named constant that a drag brings back onto its terminal (notation 2.7, "Moving"), that terminal and the box it
     /// would have there; none for another node.
     #[cfg_attr(feature = "serde", serde(default))]

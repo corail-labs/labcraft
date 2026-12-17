@@ -42,8 +42,8 @@ pub enum Picked {
 /// The values of a constant of the type `ty`, as the drawing writes it, or of an error category when `category`, as a
 /// file of `library` writes them, what is of that library without it: the variants of an enumeration that hold no
 /// value, `Mode.Fast`; the categories that the functions of the catalog make; the functions, for a function type
-/// (`fn(f64) -> f64`), the command judging the one picked; `none` for an error. None other is known: the search writes
-/// what is typed.
+/// (`fn(f64) -> f64`), the command judging the one picked; `none` for an error; `false` and `true` for a boolean, which
+/// the `+` of an enlarged array asks for (notation 2.7, "Size"). None other is known: the search writes what is typed.
 pub fn values(catalog: &Catalog, categories: &[String], ty: &str, category: bool, library: &str) -> Vec<String> {
     let written = |name: &str| match name.rsplit_once('.') {
         Some((of, own)) if of == library => own.to_owned(),
@@ -61,6 +61,9 @@ pub fn values(catalog: &Catalog, categories: &[String], ty: &str, category: bool
     }
     if ty == "error" {
         return vec!["none".to_owned()];
+    }
+    if ty == "bool" {
+        return vec!["false".to_owned(), "true".to_owned()];
     }
     Vec::new()
 }
@@ -210,5 +213,6 @@ mod tests {
         // In the order of the catalog, by name.
         assert_eq!(values(&catalog, &categories, "fn(f64) -> f64", false, ""), ["core.add", "measure", "sub.shift"]);
         assert_eq!(values(&catalog, &categories, "error", false, ""), ["none"]);
+        assert_eq!(values(&catalog, &categories, "bool", false, ""), ["false", "true"]);
     }
 }

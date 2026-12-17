@@ -4250,8 +4250,17 @@ fn field_command(file: &str, kind: labcraft_editor::FieldKind, text: &str, accep
         FieldKind::Label { line } => ("node.set_label", json!({ "file": file, "line": line, "label": text })),
         // An empty field clears the constant (notation 2.6).
         FieldKind::Constant { to, .. } if text.is_empty() => ("input.clear_constant", json!({ "file": file, "to": to })),
-        FieldKind::Constant { to, .. } => {
+        // An element of an enlarged array too, and one added by its `+`, one step (notation 2.7, "Size").
+        FieldKind::Constant { to, .. } | FieldKind::Element { to } => {
             ("input.set_constant", json!({ "file": file, "to": to, "value": text, "replace": true, "accept_mismatch": accept_mismatch }))
+        }
+        FieldKind::AddElement { array, place } => {
+            let set = json!({ "file": file, "to": format!("{array}.{place}"), "value": text, "replace": true, "accept_mismatch": accept_mismatch });
+            let commands = json!([
+                { "id": "input.add_value", "params": { "file": file, "to": array } },
+                { "id": "input.set_constant", "params": set },
+            ]);
+            ("commands.batch", json!({ "commands": commands, "label": "Add Element" }))
         }
         // The value of a named constant: its type is not judged (#380).
         FieldKind::NamedConstant { constant } => ("constant.set", json!({ "file": file, "constant": constant, "value": text })),
@@ -5874,6 +5883,24 @@ mod field_tests {
     fn read(session: &mut labcraft_engine::Session) -> String {
         let read = session.execute("file.read", &json!({ "path": "main.lcf" })).unwrap();
         read.get("text").and_then(Value::as_str).unwrap_or_default().to_owned()
+    }
+
+    /// Notation 2.7, "Size": the field of an element of an enlarged array writes that element alone; the field of its `+`
+    /// adds one, in one step, which undo takes back byte for byte; the array keeps its size and stays a constant.
+    #[test]
+    fn an_element_of_an_enlarged_array_is_edited_and_added() {
+        let text =
+            "labcraft 1\n\nfn main() -> (y: [f64]) {\n    k = [1.0, 2.0, 3.0]\n    y = k\n}\n\nlayout {\n    node k at (40, 32) size (80, 64)\n}\n";
+        let mut session = session_of(text);
+        let (id, params) = field_command("main.lcf", FieldKind::Element { to: "k.1".to_owned() }, "9.5", false);
+        session.execute(id, &params).unwrap();
+        assert_eq!(read(&mut session), text.replace("[1.0, 2.0, 3.0]", "[1.0, 9.5, 3.0]"));
+        let (id, params) = field_command("main.lcf", FieldKind::AddElement { array: "k".to_owned(), place: 3 }, "4.5", false);
+        assert_eq!(id, "commands.batch");
+        session.execute(id, &params).unwrap();
+        assert_eq!(read(&mut session), text.replace("[1.0, 2.0, 3.0]", "[1.0, 9.5, 3.0, 4.5]"));
+        session.execute("history.undo", &json!({})).unwrap();
+        assert_eq!(read(&mut session), text.replace("[1.0, 2.0, 3.0]", "[1.0, 9.5, 3.0]"));
     }
 
     /// The command of each field in place (notation 2.6, commands.md 6.7), written by hand.

@@ -82,8 +82,10 @@ pub struct Enlarged {
 pub enum Content {
     /// The text whole, its escapes read.
     Text(String),
-    /// The elements that hold, and how many the array has.
-    Array { first: Vec<Constant>, count: usize },
+    /// The elements that hold, and how many the array has; each element as the file writes it, for its field (notation
+    /// 2.7, "Size").
+    /// `element_ty`: the type of an element as the language writes it, empty when `check` does not know it.
+    Array { first: Vec<Constant>, count: usize, literals: Vec<String>, element_ty: String },
 }
 
 /// Between two lines of an enlarged constant, in hundredths: two steps of the grid of terminals.
@@ -115,6 +117,23 @@ const SINES: [i64; 7] = [0, 2_588, 5_000, 7_071, 8_660, 9_659, 10_000];
 /// The most lines that an enlarged constant draws, however high its box: what does not hold ends in its last line `…`,
 /// so that a size written by hand never costs more than this (notation 2.7).
 pub const MOST_LINES: usize = 256;
+
+/// How many of the `count` elements of an array its `most` lines show: all, or all but the last line, which says `…`.
+pub fn kept(count: usize, most: usize) -> usize {
+    if count > most { most.saturating_sub(1) } else { count }
+}
+
+/// Where each element shown of an enlarged array of `count` elements is, its box being `area`: a line each, from its top
+/// (notation 2.7, "Size").
+pub fn element_areas((x, y, width, height): crate::Area, count: usize) -> impl Iterator<Item = crate::Area> {
+    (0..kept(count, lines_in(height))).map(move |line| (x, y + LINE * line as i64, width, LINE))
+}
+
+/// The `+` under an enlarged array of box `area`, which adds an element (notation 2.7, "Size"): a square of 10, 2 under
+/// the left of the box.
+pub fn plus_of((x, y, _, height): crate::Area) -> crate::Area {
+    (x, y + height + 200, 1000, 1000)
+}
 
 /// How many lines an enlarged constant of this height shows, [`MOST_LINES`] at most.
 pub fn lines_in(height: i64) -> usize {
@@ -220,7 +239,7 @@ impl ConstantBox {
         let token = wire_token(family);
         let (array, lines) = match &enlarged.content {
             Content::Text(text) => (false, text_lines(text, width, most)),
-            Content::Array { first, count } => (true, array_lines(first, *count, width, most, token)),
+            Content::Array { first, count, .. } => (true, array_lines(first, *count, width, most, token)),
         };
         ConstantBox { width, height, shown: Shown::Lines { array, lines }, token }
     }
@@ -417,7 +436,7 @@ fn text_lines(text: &str, width: i64, most: usize) -> Vec<Line> {
 /// `array.get` counts, then the element, a number on the right of the box, its unit in `token`.
 fn array_lines(first: &[Constant], count: usize, width: i64, most: usize, token: Token) -> Vec<Line> {
     let edge = BRACKET + style::padding();
-    let kept = if count > most { most - 1 } else { count };
+    let kept = kept(count, most);
     // As wide as the last place shown.
     let place_cells = u64::try_from(kept.saturating_sub(1).to_string().len()).unwrap_or(1);
     let at = edge + text::width(place_cells, small()).unwrap_or(0) + style::grid();

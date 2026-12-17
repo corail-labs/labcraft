@@ -488,6 +488,13 @@ fn band_height() -> f32 {
     style::frame_header() as f32 / 100.0
 }
 
+/// A `+` that adds something, in the editor only (notation 2.6, 2.7): outlined as a tab not shown, its mark muted.
+fn paint_plus(painter: &egui::Painter, area: Rect, zoom: f32, theme: Theme) {
+    painter.rect_stroke(area, 3.0 * zoom, egui::Stroke::new(1.0, theme.color("frame.divider")), egui::StrokeKind::Inside);
+    let font = egui::FontId::proportional((area.height() * 0.7).max(6.0));
+    painter.text(area.center(), egui::Align2::CENTER_CENTER, "+", font, theme.color("ink.muted"));
+}
+
 /// The corner of a frame that resizes it (notation 2.6): three short diagonals inside its bottom-right corner.
 fn paint_corner(painter: &egui::Painter, corner: Pos2, zoom: f32, color: Color32) {
     let stroke = egui::Stroke::new((zoom).clamp(0.75, 1.5), color);
@@ -2325,6 +2332,17 @@ impl Canvas {
         let adding = modifiers.shift || modifiers.command;
         // Another click forgets the focus that the last one was to give.
         self.focus_after = None;
+        // The `+` under an enlarged array opens the field of a new element (notation 2.7, "Size").
+        // Not over what the canvas draws there: a node, a wire, a terminal under the `+` takes the click.
+        let shown_node = |placed: usize| self.grid.shown(placed, &visible);
+        if !adding
+            && frame.offsets.is_none()
+            && let Some((placed, _)) = lifting::plus_under(drawing, at, &shown_node)
+            && select::hit(drawing, &self.index, &frame.groups, at, reach, &visible).is_none_or(|hit| hit == Hit::Node(placed))
+        {
+            self.open_add_element(drawing, placed, &mut input.intents);
+            return;
+        }
         // A click on the box of an inline constant gives its terminal the focus, as the keys do: Delete removes it, Enter
         // opens its field; a double-click edits it (notation 2.6, 2.7; decisions of the owner, 2026-12-17).
         if !adding
@@ -2927,11 +2945,7 @@ impl Canvas {
                 if !unit.intersects(seen) {
                     continue;
                 }
-                let area = Rect::from_min_max(to_screen(unit.min.to_vec2()), to_screen(unit.max.to_vec2()));
-                let stroke = egui::Stroke::new(1.0, theme.color("frame.divider"));
-                painter.rect_stroke(area, 3.0 * zoom, stroke, egui::StrokeKind::Inside);
-                let font = egui::FontId::proportional((area.height() * 0.7).max(6.0));
-                painter.text(area.center(), egui::Align2::CENTER_CENTER, "+", font, theme.color("ink.muted"));
+                paint_plus(&painter, Rect::from_min_max(to_screen(unit.min.to_vec2()), to_screen(unit.max.to_vec2())), zoom, theme);
             }
         }
         // The values of the run, but while nodes glide (notation 6.1): the veils, hatching, outlines and counters under the
@@ -3424,9 +3438,15 @@ impl Canvas {
                 paint_corner(painter, to_screen(area.max.to_vec2()), zoom, muted);
             }
         }
-        for placed in frame.hovered.into_iter().chain(selected.iter().copied()) {
-            if let Some(area) = drawing.placed.get(placed).filter(|found| found.box_size.is_some()).and_then(|found| found.constant) {
-                paint_corner(painter, to_screen(fields::units(area).max.to_vec2()), zoom, muted);
+        let over_plus = frame.at.and_then(|at| lifting::plus_under(drawing, at, &|placed| self.grid.shown(placed, &visible)));
+        for placed in frame.hovered.into_iter().chain(selected.iter().copied()).chain(over_plus.map(|(placed, _)| placed)) {
+            let Some(found) = drawing.placed.get(placed) else { continue };
+            if let Some(area) = found.constant.map(fields::units).filter(|_| found.box_size.is_some()) {
+                paint_corner(painter, to_screen(area.max.to_vec2()), zoom, muted);
+            }
+            // The `+` of an enlarged array, as the `+` after the tabs.
+            if let Some(array) = &found.array {
+                paint_plus(painter, screen(fields::units(array.plus)), zoom, theme);
             }
         }
     }

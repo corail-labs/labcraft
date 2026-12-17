@@ -159,6 +159,8 @@ const NOT_HINTED: &[(&str, &str)] = &[
     ("Double-click, or F2", "the name of a node"),
     ("Double-click", "the box of a constant"),
     ("Double-click", "the box of a named constant"),
+    ("Double-click", "an element of an enlarged array"),
+    ("Click", "the `+` under an enlarged array"),
     ("Double-click, or F2", "the name of a terminal of the frame"),
     ("Double-click, or F2 with nothing selected", "the title of the frame"),
     ("Double-click", "the box of the default"),

@@ -1302,13 +1302,15 @@ with it, their points in the new frame; `node.delete` deletes them; `value.renam
 end of an open wire as it holds a node. Those of an input of the function, of a carry or of a name bound by a pattern
 stay with it.
 
-**What a gesture calls.** One `commands.batch`, so one step:
+**What a gesture calls.** One `commands.batch` when there are several, so one step:
 
 | Gesture | Commands |
 |---|---|
 | Moving a constant off its terminal | `constant.add` with `name` and `at`, then `wire.connect` with `replace` |
 | Enlarging it there | the same, then `node.resize` |
 | Bringing it back to its terminal | `input.set_constant` with `replace`, then `node.delete` |
+| Editing an element of an enlarged array | `input.set_constant` with `replace` on its place (`k.1`) |
+| Adding one by its `+` | `input.add_value`, then `input.set_constant` on the new place |
 | A wire with bends | `wire.connect`, then one `wire.route` per frame with bends |
 | An open wire, wired | `wire.disconnect` of `value -> ?`, `wire.connect`, `wire.route` |
 | Moving the end of an open wire | `wire.disconnect` of `value -> ?`, then `wire.leave` |
