@@ -201,6 +201,11 @@ impl ConstantBox {
         ConstantBox { width, height, shown: Shown::Lines { array, lines }, token }
     }
 
+    /// Whether it is enlarged, its text or its elements on lines.
+    pub fn has_lines(&self) -> bool {
+        matches!(self.shown, Shown::Lines { .. })
+    }
+
     /// Its shapes, its left edge at `x`: on `middle`, the height of its terminal, which is that of its first line when it
     /// is enlarged.
     pub fn shapes(&self, x: i64, middle: i64) -> Vec<Shape> {

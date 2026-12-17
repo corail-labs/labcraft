@@ -450,3 +450,16 @@ fn the_default_of_an_input_has_its_shape() {
     let armed = port("armed");
     assert_eq!(armed.constant, Some((armed.x + 1200 + 3010 + 800, armed.y - 600, 2400, 1200)));
 }
+
+/// A box taller than the node of 16 (`node.constant_height` at 32, which its range allows) stays inside its node, its
+/// terminal at its middle.
+#[test]
+fn a_tall_box_stays_inside_its_named_constant() {
+    let mut style = crate::style::Style::default();
+    style.numbers.constant_height = 3200;
+    let main = "labcraft 1\n\nuse core\n\nfn main(x: f64) -> (y: f64) {\n    k = 2.5\n    y = core.mul(x, k)\n}\n";
+    let drawing = crate::style::scope(&std::sync::Arc::new(style), || drawing_of(main, &ViewState::default()));
+    let k = drawing.placed.iter().find(|node| node.name == "k").unwrap();
+    let (_, top, _, height) = k.constant.unwrap();
+    assert_eq!((top, height, k.height), (k.y, 3200, 3200));
+}

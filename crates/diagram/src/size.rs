@@ -1104,7 +1104,8 @@ impl Sizer {
     /// a line (notation 2.7, 3.1). Enlarged, its name and its output are level with its first line.
     fn constant(&self, name: Option<&str>, boxed: &ConstantBox, family: Family, ignored: bool) -> Sized {
         let height = constant::NODE_HEIGHT.max(boxed.height);
-        let middle = constant::NODE_HEIGHT / 2;
+        // Its first line, enlarged; otherwise its middle, which a box taller than 16 (`node.constant_height`) moves down.
+        let middle = if boxed.has_lines() { constant::NODE_HEIGHT / 2 } else { height / 2 };
         let mut shapes = Vec::new();
         let mut x = 0;
         if let Some(name) = name {
@@ -1473,9 +1474,10 @@ impl Sizer {
             }
             outputs.push((x, y));
         }
-        // The category of an error, on the first place of the left side that no terminal takes, else one below the last.
+        // The category of an error, on the first place of the left side that no terminal takes, else on the first, past
+        // the pill there: within the height of the block, which nothing below it reserves.
         let taken = |place: u32| places.inputs.iter().chain(&places.outputs).any(|&at| at == (BlockSide::Left, place));
-        let free = (1..=places.left).find(|&place| !taken(place)).unwrap_or(places.left + 1);
+        let free = (1..=places.left).find(|&place| !taken(place)).unwrap_or(1);
         let category = places.at((BlockSide::Left, free)).1;
         let (left, mut reaches) = self.outside_pills(node, &pills, Some(category), &mut shapes, &mut constants);
         // The pills of the top and the bottom side end on their terminal: they can reach past the left edge too. Where
@@ -1599,13 +1601,14 @@ impl Sizer {
             }
         }
         let mut constants = vec![None; node.inputs.len()];
-        // The category of an error, on the first place without an input, else one below the last.
+        // The category of an error, on the first place without an input, else on the first, past the pill there: within
+        // the height of the block, which nothing below it reserves.
         let pitch = style::compact_pitch();
         let category = (0..)
             .map(|row| style::grid() + row * pitch)
             .find(|y| pills.iter().all(|&(_, _, taken)| taken != *y))
-            .filter(|&y| y <= places.height - style::grid());
-        let category = category.or_else(|| places.ys.iter().max().map(|last| last + pitch));
+            .filter(|&y| y <= places.height - style::grid())
+            .or(Some(style::grid()));
         let (left, reaches) = self.outside_pills(node, &pills, category, shapes, &mut constants);
         AtPlaces { left, inputs, outputs, reaches, constants }
     }
