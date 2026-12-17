@@ -88,7 +88,7 @@ numbers! {
     small: "text"."small" = 900, Length, 600..=2400, "2.3", "Units of terminals, bands, marks.";
     any_text: "text"."any_text" = 40, Count, 4..=160, "2.3", "A text that no other rule cuts.";
     label_line: "text"."label_line" = 10, Count, 4..=48, "3.2", "A line of the label of an oblong, the pill of a wire.";
-    compact_constant: "text"."compact_constant" = 8, Count, 2..=32, "2.7", "A constant, but a text, in its box.";
+    compact_constant: "text"."compact_constant" = 8, Count, 2..=32, "2.7", "A constant, but a text, in its box; not a number in standard view or on a named constant, nor an error category, which `text.any_text` cuts.";
     compact_text: "text"."compact_text" = 12, Count, 2..=64, "2.7", "A text constant in its box.";
 
     terminal: "node"."terminal" = 600, Length, 400..=4000, "4.1", "The shape of a terminal.";

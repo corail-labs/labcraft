@@ -49,8 +49,7 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <path d="M19 400 L378 400 Q382 400 382 404 L382 404 Q382 408 386 408 L459 408" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
 </g>
 <g data-wire="vy0" data-from="fn.vy0" data-to="flight_time.vy">
-<path d="M19 424 L157.71 424 Q161.71 424 161.71 420 L161.71 420 Q161.71 416 165.71 416 L376 416 Q382 416 382 422 L382 426 Q382 432 388 432 L459 432" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
-<text x="262.82" y="413" font-size="10" style="fill: var(--ink-muted)">vy0</text>
+<path d="M19 424 L378 424 Q382 424 382 428 L382 428 Q382 432 386 432 L459 432" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
 </g>
 <g data-wire="flight_time" data-from="flight_time.flight_time" data-to="fn.flight_time">
 <path d="M1155 224 L1159 224 Q1163 224 1163 220 L1163 220 Q1163 216 1167 216 L1283 216" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
@@ -66,7 +65,7 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <text x="304.33" y="501" font-size="10" style="fill: var(--ink-muted)">dt</text>
 </g>
 <g data-wire="g" data-from="g.value" data-to="flight_time.g">
-<path d="M259.18 444 L376 444 Q382 444 382 450 L382 474 Q382 480 388 480 L459 480" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<path d="M271.23 448 L376 448 Q382 448 382 454 L382 474 Q382 480 388 480 L459 480" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
 </g>
 <g data-wire="k" data-from="k.result" data-to="flight_time.k">
 <path d="M371 568 L413 568 Q419 568 419 562 L419 534 Q419 528 425 528 L459 528" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
@@ -113,11 +112,11 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <text x="1254.74" y="451.28" font-size="9" style="fill: var(--ink-muted)">[m]</text>
 </g>
 <g data-node="g"><title>g = 9.81 m/s^2</title>
-<text x="179" y="447.65" font-size="10" style="fill: var(--node-title)">g</text>
-<polygon points="251.18,438 251.18,450 199.02,450 197.47,449.8 196.02,449.2 194.78,448.24 193.82,447 193.22,445.55 193.02,444 193.22,442.45 193.82,441 194.78,439.76 196.02,438.8 197.47,438.2 199.02,438" style="fill: var(--pill-fill); stroke: var(--wire-data); stroke-width: 1"/>
-<text x="199.02" y="447.65" font-size="10"><tspan style="fill: var(--pill-text)">9.81 </tspan><tspan style="fill: var(--wire-data)">m/…</tspan></text>
-<polyline points="251.18,444 256.18,444" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
-<circle cx="259.18" cy="444" r="3" style="fill: var(--wire-data)"/>
+<text x="179" y="451.65" font-size="10" style="fill: var(--node-title)">g</text>
+<polygon points="263.23,442 263.23,454 199.02,454 197.47,453.8 196.02,453.2 194.78,452.24 193.82,451 193.22,449.55 193.02,448 193.22,446.45 193.82,445 194.78,443.76 196.02,442.8 197.47,442.2 199.02,442" style="fill: var(--pill-fill); stroke: var(--wire-data); stroke-width: 1"/>
+<text x="199.02" y="451.65" font-size="10"><tspan style="fill: var(--pill-text)">9.81 </tspan><tspan style="fill: var(--wire-data)">m/s^2</tspan></text>
+<polyline points="263.23,448 268.23,448" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<circle cx="271.23" cy="448" r="3" style="fill: var(--wire-data)"/>
 </g>
 <g data-node="k"><title>core.div</title>
 <rect x="203" y="528" width="168" height="80" rx="2" style="fill: var(--node-fill); stroke: var(--node-stroke); stroke-width: 1"/>

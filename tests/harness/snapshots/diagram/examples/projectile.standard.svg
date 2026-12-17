@@ -34,7 +34,7 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <text x="308.83" y="701" font-size="10" style="fill: var(--ink-muted)">dt</text>
 </g>
 <g data-wire="g" data-from="g.value" data-to="flight_time.g">
-<path d="M259.18 748 L376 748 Q382 748 382 742 L382 734 Q382 728 388 728 L459 728" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<path d="M271.23 744 L376 744 Q382 744 382 738 L382 734 Q382 728 388 728 L459 728" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
 </g>
 <g data-wire="k" data-from="k.result" data-to="flight_time.k">
 <path d="M371 568 L413 568 Q419 568 419 574 L419 674 Q419 680 425 680 L459 680" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
@@ -81,11 +81,11 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <text x="2702.74" y="651.28" font-size="9" style="fill: var(--ink-muted)">[m]</text>
 </g>
 <g data-node="g"><title>g = 9.81 m/s^2</title>
-<text x="179" y="751.65" font-size="10" style="fill: var(--node-title)">g</text>
-<polygon points="251.18,742 251.18,754 199.02,754 197.47,753.8 196.02,753.2 194.78,752.24 193.82,751 193.22,749.55 193.02,748 193.22,746.45 193.82,745 194.78,743.76 196.02,742.8 197.47,742.2 199.02,742" style="fill: var(--pill-fill); stroke: var(--wire-data); stroke-width: 1"/>
-<text x="199.02" y="751.65" font-size="10"><tspan style="fill: var(--pill-text)">9.81 </tspan><tspan style="fill: var(--wire-data)">m/…</tspan></text>
-<polyline points="251.18,748 256.18,748" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
-<circle cx="259.18" cy="748" r="3" style="fill: var(--wire-data)"/>
+<text x="179" y="747.65" font-size="10" style="fill: var(--node-title)">g</text>
+<polygon points="263.23,738 263.23,750 199.02,750 197.47,749.8 196.02,749.2 194.78,748.24 193.82,747 193.22,745.55 193.02,744 193.22,742.45 193.82,741 194.78,739.76 196.02,738.8 197.47,738.2 199.02,738" style="fill: var(--pill-fill); stroke: var(--wire-data); stroke-width: 1"/>
+<text x="199.02" y="747.65" font-size="10"><tspan style="fill: var(--pill-text)">9.81 </tspan><tspan style="fill: var(--wire-data)">m/s^2</tspan></text>
+<polyline points="263.23,744 268.23,744" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<circle cx="271.23" cy="744" r="3" style="fill: var(--wire-data)"/>
 </g>
 <g data-node="k"><title>core.div</title>
 <rect x="203" y="528" width="168" height="80" rx="2" style="fill: var(--node-fill); stroke: var(--node-stroke); stroke-width: 1"/>

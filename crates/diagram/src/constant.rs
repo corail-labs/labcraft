@@ -74,8 +74,9 @@ pub enum Content {
 const LINE: i64 = 1600;
 /// The middle of its first line, from its top: that of the terminal of a constant that is not enlarged.
 pub const FIRST_LINE: i64 = NODE_HEIGHT / 2;
-/// The height of a named constant that is not enlarged (notation 3.1), and the least of an enlarged one.
-pub const NODE_HEIGHT: i64 = 2400;
+/// The height of a named constant that is not enlarged (notation 3.1), and the least of an enlarged one: two steps of the
+/// grid, so that its terminal, at its middle, is on the grid as those of a block are, and its wires go straight.
+pub const NODE_HEIGHT: i64 = 1600;
 /// The bar on the left of a text.
 const BAR: i64 = 350;
 /// The arm of a bracket of an array, and its stroke; the stroke of the line between two brackets.
@@ -87,10 +88,14 @@ const ARROW: (i64, i64) = (600, 400);
 /// The sines of 0 to 90 degrees by 15, in ten-thousandths: the round end of a number, within 0.06 of its circle.
 const SINES: [i64; 7] = [0, 2_588, 5_000, 7_071, 8_660, 9_659, 10_000];
 
-/// How many lines an enlarged constant of this height shows.
+/// The most lines that an enlarged constant draws, however high its box: what does not hold ends in its last line `…`,
+/// so that a size written by hand never costs more than this (notation 2.7).
+pub const MOST_LINES: usize = 256;
+
+/// How many lines an enlarged constant of this height shows, [`MOST_LINES`] at most.
 pub fn lines_in(height: i64) -> usize {
     let above = FIRST_LINE - LINE / 2;
-    usize::try_from((height.max(NODE_HEIGHT) - above) / LINE).unwrap_or(0).max(1)
+    usize::try_from((height.max(NODE_HEIGHT) - above) / LINE).unwrap_or(0).clamp(1, MOST_LINES)
 }
 
 /// The box of a constant, laid out: its size, then its shapes where it goes.
@@ -129,6 +134,23 @@ struct Line {
 impl ConstantBox {
     /// The box of `constant`, of the family of what it feeds: a text cut at 12 cells, the others at 8.
     pub fn of(constant: &Constant, family: Family) -> ConstantBox {
+        ConstantBox::cut(constant, family, (compact_constant(), compact_constant()))
+    }
+
+    /// As [`ConstantBox::of`], but a number whole, as a block in standard view and a named constant show it (notation
+    /// 2.7): up to [`any_text`], as any text.
+    pub fn whole(constant: &Constant, family: Family) -> ConstantBox {
+        ConstantBox::cut(constant, family, (any_text(), compact_constant()))
+    }
+
+    /// The box of the category of an error (`io.timeout`), text of the call: whole, up to [`any_text`], since nothing
+    /// else on the block says it (notation 2.7).
+    pub fn category(constant: &Constant, family: Family) -> ConstantBox {
+        ConstantBox::cut(constant, family, (compact_constant(), any_text()))
+    }
+
+    /// The box of `constant`, a number cut at `number` cells and what one picks in a list at `list`.
+    fn cut(constant: &Constant, family: Family, (number, list): (u64, u64)) -> ConstantBox {
         let height = style::constant_height();
         let round = (height / 2).max(style::padding());
         let token = if constant.is_hole() { HOLE_TOKEN } else { wire_token(family) };
@@ -136,7 +158,7 @@ impl ConstantBox {
         let (width, shown) = match &constant.form {
             Form::Toggle(on) => (2 * height, Shown::Toggle(*on)),
             Form::Number { value, unit } => {
-                let text = cut(compact_constant());
+                let text = cut(number);
                 let digits = if unit.is_some() { value.len() + 1 } else { usize::MAX };
                 (round + text.width + style::padding(), Shown::Number(text, digits))
             }
@@ -147,7 +169,7 @@ impl ConstantBox {
                 (BAR + 2 * style::padding() + width, Shown::Text(text))
             }
             Form::List => {
-                let text = cut(compact_constant());
+                let text = cut(list);
                 (3 * style::padding() + text.width + ARROW.0, Shown::List(text))
             }
             Form::Array { first, count } => {
@@ -166,7 +188,7 @@ impl ConstantBox {
         ConstantBox { width, height, shown, token }
     }
 
-    /// The box of a text or an array enlarged by hand: of its size, 24 each way at the least, its text whole, what does
+    /// The box of a text or an array enlarged by hand: of its size, 16 each way at the least, its text whole, what does
     /// not hold left to a last line `…`.
     pub fn enlarged(enlarged: &Enlarged, family: Family) -> ConstantBox {
         let (width, height) = (enlarged.size.0.max(NODE_HEIGHT), enlarged.size.1.max(NODE_HEIGHT));
@@ -392,14 +414,18 @@ fn array_lines(first: &[Constant], count: usize, width: i64, most: usize, token:
 }
 
 /// Whether `name` is the one that the editor gives a constant that feeds an input called `base` (notation 2.7, N-14):
-/// `base`, or numbered, `base2`, `base3`, and `e2_2` for a base that ends in a digit.
+/// `base`, or numbered as `labcraft_format::numbering` says, `base2`, `e2_2`, and `e2_3` after `e2_2`.
 pub fn given(name: &str, base: &str) -> bool {
-    let Some(rest) = name.strip_prefix(base).filter(|_| !base.is_empty()) else { return false };
-    if rest.is_empty() {
+    if base.is_empty() {
+        return false;
+    }
+    if name == base {
         return true;
     }
-    let number = if base.ends_with(|c: char| c.is_ascii_digit()) { rest.strip_prefix('_') } else { Some(rest) };
-    number.is_some_and(|number| number.bytes().all(|byte| byte.is_ascii_digit()) && !number.starts_with('0') && !matches!(number, "" | "1"))
+    let (stem, gap, first) = labcraft_format::numbering(base);
+    let number = name.strip_prefix(stem).and_then(|rest| rest.strip_prefix(gap)).unwrap_or_default();
+    let digits = !number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit()) && !number.starts_with('0');
+    digits && number.parse::<u64>().is_ok_and(|n| n >= first)
 }
 
 /// What a constant is named when the input that it feeds says nothing (notation 2.7).

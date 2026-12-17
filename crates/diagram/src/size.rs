@@ -876,6 +876,17 @@ fn compact(width: i64, height: i64, shapes: Vec<Shape>, drawn: AtPlaces, order: 
     }
 }
 
+/// The family of an error, whose colour the box of its category takes (notation 2.7, 4.3).
+const ERROR: Family = Family { base: Base::Error, dimensions: 0 };
+
+/// The box of the category of `errors.make` or `errors.raise_if` (notation 2.7): a list, in the colour of an error.
+fn category_box(node: &Node<'_>) -> Option<ConstantBox> {
+    match &node.kind {
+        Kind::Call { category: Some(category), .. } => Some(ConstantBox::category(category, ERROR)),
+        _ => None,
+    }
+}
+
 /// What stands outside an input, left of it.
 enum Outside {
     /// An inline constant, or a hole, which the block draws with the line to its terminal (notation 2.7).
@@ -1024,7 +1035,7 @@ impl Sizer {
         let mut sized = match &node.kind {
             Kind::Constant { name, value, unnamed, enlarged, .. } => {
                 let family = node.outputs.first().map_or(Family { base: Base::Unknown, dimensions: 0 }, |output| output.family);
-                let boxed = enlarged.as_ref().map_or_else(|| ConstantBox::of(value, family), |enlarged| ConstantBox::enlarged(enlarged, family));
+                let boxed = enlarged.as_ref().map_or_else(|| ConstantBox::whole(value, family), |enlarged| ConstantBox::enlarged(enlarged, family));
                 self.constant((!unnamed).then_some(name.as_str()), &boxed, family, node.outputs.first().is_some_and(|output| output.ignored))
             }
             Kind::Call { qualified, short, block, .. } => {
@@ -1111,26 +1122,42 @@ impl Sizer {
     }
 
     /// The pills left of the inputs of a node, outside (notation 3.2): its inline constants, which it draws, each with a
-    /// line to its terminal, and the pills of the wires that reach it, which the wires draw. A pill that would overlap a
-    /// pill above it steps outward, past it. How far the pills reach left of the block, and for each input with a pill how
-    /// far left of its terminal the pill starts.
+    /// line to its terminal, and the pills of the wires that reach it, which the wires draw; and the category of an error
+    /// at `category`, the height of a place that no terminal takes, its line to the edge (2.7). A pill that would overlap
+    /// a pill above it steps outward, past it. How far the pills reach left of the block, and for each input with a pill
+    /// how far left of its terminal the pill starts.
     fn outside_pills(
         &self,
         node: &Node<'_>,
         at: &[(usize, i64, i64)],
+        category: Option<i64>,
         shapes: &mut Vec<Shape>,
         constants: &mut [Option<Area>],
     ) -> (i64, Vec<Option<(i64, i64)>>) {
         let mut left = style::terminal() / 2;
         let mut reaches = vec![None; node.inputs.len()];
-        let mut order: Vec<(usize, i64, i64)> = at.to_vec();
+        // Each input by its index, the category without one.
+        let mut order: Vec<(Option<usize>, i64, i64)> = at.iter().map(|&(input, x, y)| (Some(input), x, y)).collect();
+        let category = category.zip(category_box(node));
+        if let Some((y, _)) = category {
+            order.push((None, 0, y));
+        }
         order.sort_by_key(|&(_, _, y)| y);
         // The pills placed, from the top: the middle of each, half its height, where it starts and ends.
         let mut placed: Vec<(i64, i64, i64, i64)> = Vec::new();
         let tallest = style::pill_height().max(style::constant_height());
         for (input, x, y) in order {
-            let Some(terminal_of) = node.inputs.get(input) else { continue };
-            let Some(outside) = Outside::of(terminal_of) else { continue };
+            let (outside, family) = match input {
+                Some(input) => {
+                    let Some(terminal_of) = node.inputs.get(input) else { continue };
+                    let Some(outside) = Outside::of(terminal_of) else { continue };
+                    (outside, terminal_of.family)
+                }
+                None => {
+                    let Some((_, boxed)) = &category else { continue };
+                    (Outside::Constant(boxed.clone()), ERROR)
+                }
+            };
             let (width, half) = (outside.width(), outside.height() / 2);
             let edge = x - style::terminal() / 2;
             // A tag stands a little before its terminal, wired to it (notation 3.1).
@@ -1153,8 +1180,15 @@ impl Sizer {
                 }
             }
             let start = end - width;
-            shapes.extend(outside.shapes(terminal_of.family, start, y));
-            shapes.extend(outside.lead(terminal_of.family, (end, y), |short| (x - short, y)));
+            shapes.extend(outside.shapes(family, start, y));
+            let Some(input) = input else {
+                // No terminal: its line goes to the edge.
+                shapes.extend(outside.lead(family, (end, y), |_| (x, y)));
+                left = left.max(-start);
+                placed.push((y, half, start, end));
+                continue;
+            };
+            shapes.extend(outside.lead(family, (end, y), |short| (x - short, y)));
             if let (Outside::Constant(_), Some(slot)) = (&outside, constants.get_mut(input)) {
                 *slot = Some((start, y - half, width, 2 * half));
             }
@@ -1439,7 +1473,11 @@ impl Sizer {
             }
             outputs.push((x, y));
         }
-        let (left, mut reaches) = self.outside_pills(node, &pills, &mut shapes, &mut constants);
+        // The category of an error, on the first place of the left side that no terminal takes, else one below the last.
+        let taken = |place: u32| places.inputs.iter().chain(&places.outputs).any(|&at| at == (BlockSide::Left, place));
+        let free = (1..=places.left).find(|&place| !taken(place)).unwrap_or(places.left + 1);
+        let category = places.at((BlockSide::Left, free)).1;
+        let (left, mut reaches) = self.outside_pills(node, &pills, Some(category), &mut shapes, &mut constants);
         // The pills of the top and the bottom side end on their terminal: they can reach past the left edge too. Where
         // each stands, for the pill of a wire, which its wire draws (#568).
         let left = left.max(left_of_tops).max(left_of_bottoms);
@@ -1561,7 +1599,14 @@ impl Sizer {
             }
         }
         let mut constants = vec![None; node.inputs.len()];
-        let (left, reaches) = self.outside_pills(node, &pills, shapes, &mut constants);
+        // The category of an error, on the first place without an input, else one below the last.
+        let pitch = style::compact_pitch();
+        let category = (0..)
+            .map(|row| style::grid() + row * pitch)
+            .find(|y| pills.iter().all(|&(_, _, taken)| taken != *y))
+            .filter(|&y| y <= places.height - style::grid());
+        let category = category.or_else(|| places.ys.iter().max().map(|last| last + pitch));
+        let (left, reaches) = self.outside_pills(node, &pills, category, shapes, &mut constants);
         AtPlaces { left, inputs, outputs, reaches, constants }
     }
 
@@ -1625,14 +1670,18 @@ impl Sizer {
         let drawn = title_text.shown.text();
         let library = drawn.rfind('.').filter(|_| matches!(node.kind, Kind::Call { .. })).map(|dot| dot + 1);
         let always = node.always.then(|| Text::new("always", any_text(), medium()));
+        let category = category_box(node);
         let mut header = style::side() + title_text.width + style::side();
+        if let Some(category) = &category {
+            header += style::grid() + category.width;
+        }
         if let Some(always) = &always {
             header += style::grid() + always.width + 2 * style::padding();
         }
         let names = |terminal: &Terminal, constant: bool| -> (Text, Option<Text>, Option<ConstantBox>) {
             let name = Text::new(&terminal.name, any_text(), large());
             let unit = terminal.unit.as_ref().map(|unit| Text::new(&format!("[{unit}]"), any_text(), medium()));
-            let boxed = if constant { terminal.constant.as_ref().map(|constant| ConstantBox::of(constant, terminal.family)) } else { None };
+            let boxed = if constant { terminal.constant.as_ref().map(|constant| ConstantBox::whole(constant, terminal.family)) } else { None };
             (name, unit, boxed)
         };
         let side_width = |(name, unit, boxed): &(Text, Option<Text>, Option<ConstantBox>)| {
@@ -1678,6 +1727,12 @@ impl Sizer {
                 shapes.push(title_text.at(x, style::standard_header() / 2, "node.title"));
                 x += title_text.width;
             }
+        }
+        // The category of an error, text of the call that no wire brings, after its name (notation 2.7).
+        if let Some(category) = &category {
+            x += style::grid();
+            shapes.extend(category.shapes(x, style::standard_header() / 2));
+            x += category.width;
         }
         if let Some(always) = &always {
             x += style::grid();

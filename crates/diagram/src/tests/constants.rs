@@ -3,7 +3,7 @@
 //! and 14 are 84.29; a text keeps 4 from the edge of its box, and 6 from the round end of a number, half its height.
 
 use super::{checked, index_of};
-use crate::constant::{Constant, ConstantBox, Content, Enlarged, Form, NODE_HEIGHT, given, lines_in};
+use crate::constant::{Constant, ConstantBox, Content, Enlarged, Form, MOST_LINES, NODE_HEIGHT, given, lines_in};
 use crate::graph::{Base, Family};
 use crate::shape::Paint;
 use crate::size::by_type;
@@ -86,6 +86,29 @@ fn a_number_is_round_on_its_left_and_its_unit_has_its_colour() {
         assert_eq!(shown(&number("1234567.125", "V"), Base::Number), "1234567\u{2026}");
         assert_eq!(shown(&number("-55.0", "degC"), Base::Number), "-55.0 d\u{2026}");
     });
+}
+
+/// A number is whole where there is room for it, in standard view and on a named constant; a text and a list stay cut.
+#[test]
+fn a_number_is_whole_in_standard_view_and_on_a_named_constant() {
+    let whole = |constant: &Constant, base: Base| -> String {
+        written(&ConstantBox::whole(constant, family(base)).shapes(0, 0)).concat().into_iter().map(|(text, _)| text).collect()
+    };
+    let code = constant("-1073807339", Form::Number { value: "-1073807339".to_owned(), unit: None });
+    assert_eq!((shown(&code, Base::Number), whole(&code, Base::Number)), ("-107380\u{2026}".to_owned(), "-1073807339".to_owned()));
+    assert_eq!(whole(&number("-55.0", "degC"), Base::Number), "-55.0 degC");
+    assert_eq!(whole(&text("MEAS:VOLT:DC? 10"), Base::Text), shown(&text("MEAS:VOLT:DC? 10"), Base::Text));
+    let main = "labcraft 1\n\nuse core\n\nfn main(x: i32) -> (y: i32, z: i32) {\n    code = -1073807339\n    y = core.add(x, code)\n    \
+                z = core.add(x, -1073807339)\n}\n";
+    let texts = |standard_everywhere: bool| -> Vec<String> {
+        let drawing = drawing_of(main, &ViewState { standard_everywhere, ..ViewState::default() });
+        drawing.groups.iter().filter(|group| group.is_node()).flat_map(|group| written(&group.shapes).concat()).map(|(text, _)| text).collect()
+    };
+    let count = |texts: &[String], text: &str| texts.iter().filter(|written| written.as_str() == text).count();
+    // In compact view the inline constant is cut and the named one is whole; in standard view both are whole.
+    let (compact, standard) = (texts(false), texts(true));
+    assert_eq!((count(&compact, "-1073807339"), count(&compact, "-107380\u{2026}")), (1, 1), "{compact:?}");
+    assert_eq!(count(&standard, "-1073807339"), 2, "{standard:?}");
 }
 
 #[test]
@@ -196,7 +219,15 @@ fn without_the_mode_the_shapes_stay_and_the_ink_is_neutral() {
 /// N-14: `duration`, `duration2`, and `e2_2` for a name that ends in a digit.
 #[test]
 fn a_name_that_the_editor_gives_is_that_of_its_input_numbered_or_not() {
-    for (name, base) in [("duration", "duration"), ("duration2", "duration"), ("duration12", "duration"), ("e2_2", "e2"), ("constant3", "constant")] {
+    for (name, base) in [
+        ("duration", "duration"),
+        ("duration2", "duration"),
+        ("duration12", "duration"),
+        ("e2_2", "e2"),
+        ("e2_3", "e2_2"),
+        ("e2_2", "e2_2"),
+        ("constant3", "constant"),
+    ] {
         assert!(given(name, base), "{name} {base}");
     }
     for (name, base) in [
@@ -206,16 +237,20 @@ fn a_name_that_the_editor_gives_is_that_of_its_input_numbered_or_not() {
         ("durations", "duration"),
         ("e22", "e2"),
         ("duration_2", "duration"),
+        ("e2_2", "e2_3"),
+        ("e2_1", "e2_2"),
         ("x", ""),
     ] {
         assert!(!given(name, base), "{name} {base}");
     }
 }
 
-/// The lines of an enlarged constant: 12, then every 16, 4 at least under the last: 24 holds one, 40 two, 88 five.
+/// The lines of an enlarged constant: 8, then every 16, 8 at least under the last: 16 holds one, 32 two, 88 five.
 #[test]
 fn an_enlarged_text_reads_whole() {
-    assert_eq!([0, 2400, 3900, 4000, 8800].map(lines_in), [1, 1, 2, 2, 5]);
+    assert_eq!([0, 1600, 3100, 3200, 8800].map(lines_in), [1, 1, 1, 2, 5]);
+    // However high the box, a ceiling.
+    assert_eq!([100_000_000, i64::MAX].map(lines_in), [MOST_LINES, MOST_LINES]);
     let lines = |inner: &str, size: (i64, i64)| -> Vec<String> {
         let enlarged = Enlarged { size, content: Content::Text(inner.to_owned()) };
         let shapes = ConstantBox::enlarged(&enlarged, family(Base::Text)).shapes(0, 1200);
@@ -339,8 +374,46 @@ fn main(x: f64, on: bool) -> (y: f64, z: f64) {
         }
         let k = drawing.placed.iter().find(|node| node.name == "k").unwrap();
         let (x, y, width, height) = k.constant.unwrap();
-        assert_eq!((height, y + height / 2, x + width + 800), (1200, k.y + 1200, k.x + k.width));
-        assert!(lines.contains(&((x + width, k.y + 1200), (k.x + k.width - 300, k.y + 1200))));
+        assert_eq!((height, y + height / 2, x + width + 800), (1200, k.y + 800, k.x + k.width));
+        assert!(lines.contains(&((x + width, k.y + 800), (k.x + k.width - 300, k.y + 800))));
+    }
+}
+
+/// The category of an error has no terminal: a list, whole, left of the block on the first place that no terminal takes
+/// in compact view, its line to the edge; after the name in standard view (notation 2.7).
+#[test]
+fn the_category_of_an_error_is_a_list_beside_its_block() {
+    let main = "labcraft 1\n\nuse errors\n\nfn main(late: bool) -> (a: error, b: error) {\n    \
+                a = errors.raise_if(late, instrument.no_answer, \"late\")\n    b = errors.make(io.timeout)\n}\n";
+    for standard_everywhere in [false, true] {
+        let drawing = drawing_of(main, &ViewState { standard_everywhere, ..ViewState::default() });
+        for (name, category) in [("a", "instrument.no_answer"), ("b", "io.timeout")] {
+            let placed = drawing.placed.iter().position(|node| node.name == name).unwrap();
+            let node = &drawing.placed[placed];
+            let group = drawing.groups.iter().find(|group| group.is_node() && group.placed == Some(placed)).unwrap();
+            let at = group.shapes.iter().find_map(|shape| match shape {
+                Shape::Text { x, y, runs, .. } if runs.iter().map(|run| run.text.as_str()).collect::<String>() == category => Some((*x, *y)),
+                _ => None,
+            });
+            let Some((x, y)) = at else { panic!("{name}: {:?}", written(&group.shapes)) };
+            // Once, in the colour of an error, with the arrow of a list.
+            let drawn = group.shapes.iter().filter(
+                |shape| matches!(shape, Shape::Text { runs, .. } if runs.iter().map(|run| run.text.as_str()).collect::<String>() == category),
+            );
+            assert_eq!(drawn.count(), 1, "{name}");
+            let boxed = ConstantBox::category(&constant(category, Form::List), Family { base: Base::Error, dimensions: 0 });
+            let paint = |shape: &Shape| match shape {
+                Shape::Rect { paint, .. } | Shape::Circle { paint, .. } | Shape::Poly { paint, .. } => paint.stroke_token().or(paint.fill_token()),
+                _ => None,
+            };
+            assert!(boxed.shapes(0, 0).iter().filter_map(paint).all(|ink| ink == "wire.error"), "{name}");
+            if standard_everywhere {
+                assert!(x > node.x && y < node.y + 2400, "{name}: {x} {y}");
+            } else {
+                // Left of the block, within its height.
+                assert!(x < node.x && (node.y..node.y + node.height).contains(&y), "{name}: {x} {y}");
+            }
+        }
     }
 }
 
@@ -356,11 +429,11 @@ fn a_size_in_layout_enlarges_a_text_or_an_array() {
     };
     let node = |text: &str| drawing_of(text, &ViewState::default()).placed.into_iter().find(|node| node.name == "parts").unwrap();
     let (plain, sized) = (node(&main("")), node(&main(" size (200, 88)")));
-    assert_eq!((plain.height, sized.height), (2400, 8800));
+    assert_eq!((plain.height, sized.height), (1600, 8800));
     assert_eq!((plain.at, sized.at), (Some((4000, 3200)), Some((4000, 3200))));
     // `parts` is the name of the input that it feeds, so that its box starts at its corner; 8 right of it, its terminal.
     assert_eq!((sized.constant, sized.width), (Some((sized.x, sized.y, 20_000, 8800)), 20_800));
-    assert_eq!(plain.constant.map(|(x, y, _, height)| (x, y, height)), Some((plain.x, plain.y + 600, 1200)));
+    assert_eq!(plain.constant.map(|(x, y, _, height)| (x, y, height)), Some((plain.x, plain.y + 200, 1200)));
 }
 
 /// The default of an input of the function has the shape of its type, after its name, and its port says where and as the

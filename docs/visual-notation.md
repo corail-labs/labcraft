@@ -972,8 +972,10 @@ written on a terminal, named (3.1), the default of an input of the function, the
 | Hole `?` | a box dashed in `mark.invalid` (2.5) | opens a field *(proposed)* |
 
 - **Its box** is 12 high, so that it clears the wires of the places next to its own, 8 above and 8 below *(proposed)*. A
-  line joins it to its terminal, always, however short. A text is cut at 12 cells, the others at 8. With "Color wires by
-  type" off and in an export, the shapes stay and the color is the neutral ink.
+  line joins it to its terminal, always, however short. A text is cut at 12 cells, the others at 8; a number is whole in
+  standard view and on a named constant, where nothing crowds it. With "Color wires by type" off and in an export, the
+  shapes stay and the color is the neutral ink, but for an error (a category, a `none` on an error input), which keeps
+  `wire.error`, as its wire does.
 - **What has none.** An input left to its default keeps its dot (2.5). A struct is a construction, whose fields have
   their constants.
 - **Moving.** A drag moves it, on the grid of 8. A constant written on a terminal becomes a named constant (spec 5.1)
@@ -989,7 +991,7 @@ written on a terminal, named (3.1), the default of an input of the function, the
   makes a named constant, as the drag of 2.6 did.
 - **Size.** A text or an array has a corner, shown on hover and when it is selected, that a drag moves by steps of 8: it
   reads whole, a line break drawn `↵`, an array one element per line, with a scroll bar in the editor for what does not
-  hold and a last line `…` in an export. One written on a terminal becomes a named constant in the same step. Its size
+  hold and a last line `…` in an export; 256 lines at most, however high the box, the last one `…`. One written on a terminal becomes a named constant in the same step. Its size
   is on its line of `layout`, `node command at (40, 32) size (200, 88)` (spec 11). In an array so shown, a click on an
   element edits it, and `+` adds one. In a field of several lines, Enter makes a line, and Ctrl+Enter or a click
   elsewhere writes.
@@ -997,7 +999,8 @@ written on a terminal, named (3.1), the default of an input of the function, the
   constant selected.
 - **What stays in its place.** The template of a `string.format` (spec 5.4), an error category (`category: io.timeout`)
   and a unit are text of the call, which no wire could bring: they are neither moved nor enlarged, and the refusal says
-  so. A click on a template opens a field of several lines. The default of an input of the function belongs to its
+  so. An error category has no terminal: its box, whole, in the color of an error, stands left of the block on the first
+  place of its left side that no terminal takes, its line to the edge, and in standard view after the name of the block. A click on a template opens a field of several lines. The default of an input of the function belongs to its
   signature: a click acts on it, and a drag moves its terminal, as in 2.6.
 - **The unit of `core.with_unit` and `core.unitless`** (#378) is given where the glyph shows it: a click on
   the glyph opens a field with the list of the units (`V`, `mV`, `Ω`…), searched as "Type…" searches them (2.6), and
@@ -1122,8 +1125,9 @@ terminals (N-15).
   (`timeout ◂ 2 s`, `◂ "MEAS:VOLT:DC?"`), not as a separate node. Long text is truncated (`…`),
   in full in the tooltip.
 - **Named constant** (`limit = 240 V`, spec 5.1): a small node without a body, the user places it near what it
-  feeds. It shows its name, its value in a pill and one output terminal (`limit  240 V ●`), and its wire splits like any
-  other. *(proposed)* It is 24 high: its name in `text.large`, then 8, the pill, 8, and the terminal on its right edge. Dragging a wire from an inline constant to a second terminal makes one, and a double-click on its pill edits its
+  feeds. It shows its name, its value in its box (2.7) and one output terminal (`limit  240 V ●`), and its wire splits like any
+  other. *(proposed)* It is 16 high, so that its terminal, at its middle, is on the grid of 8 and its wires go straight: its
+  name in `text.large`, then 8, its box (2.7), 8, and the terminal on its right edge. Dragging a wire from an inline constant to a second terminal makes one, and a double-click on its box edits its
   value (2.6). A new name for a wire (`err = e3`) still draws nothing.
 - **Constant construction** (`k = Limits { low: 220 V, high: 240 V }`, or a variant with values): when every field is a
   constant and the values fit in a tooltip, it is drawn folded by default, as a small node (`k  Limits {…} ●`). Each node can be
@@ -2146,7 +2150,7 @@ always draws with the defaults. Only the colours may become a choice of the deve
 | `text.small` | 9 units | 6 to 24 | 2.3 | Units of terminals, bands, marks. |
 | `text.any_text` | 40 cells | 4 to 160 | 2.3 | A text that no other rule cuts. |
 | `text.label_line` | 10 cells | 4 to 48 | 3.2 | A line of the label of an oblong, the pill of a wire. |
-| `text.compact_constant` | 8 cells | 2 to 32 | 2.7 | A constant, but a text, in its box. |
+| `text.compact_constant` | 8 cells | 2 to 32 | 2.7 | A constant, but a text, in its box; not a number in standard view or on a named constant, nor an error category, which `text.any_text` cuts. |
 | `text.compact_text` | 12 cells | 2 to 64 | 2.7 | A text constant in its box. |
 | `node.terminal` | 6 units | 4 to 40 | 4.1 | The shape of a terminal. |
 | `node.pill_height` | 14 units | 8 to 72 | 3.2 | A pill of a wire, the tag of an element. |

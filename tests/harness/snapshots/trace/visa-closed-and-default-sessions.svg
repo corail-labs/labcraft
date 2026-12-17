@@ -32,7 +32,7 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <rect x="19" y="16" width="776" height="216" rx="2" style="fill: none; stroke: var(--frame-stroke); stroke-width: 1"/>
 <text x="31" y="31.65" font-size="10" style="fill: var(--node-title)">fn sessions</text>
 <g data-wire="d" data-from="d.value" data-to="d2.session">
-<path d="M207.14 132 L212.64 132 Q218.14 132 218.14 126.5 L218.14 118 Q218.14 112 224.14 112 L307 112" style="fill: none; stroke: var(--wire-resource); stroke-width: 2.5"/>
+<path d="M207.14 136 L212.64 136 Q218.14 136 218.14 130.5 L218.14 118 Q218.14 112 224.14 112 L307 112" style="fill: none; stroke: var(--wire-resource); stroke-width: 2.5"/>
 </g>
 <g data-wire="d2" data-from="d2.session" data-to="e6.session">
 <path d="M347 112 L379 112" style="fill: none; stroke: var(--wire-resource); stroke-width: 2.5"/>
@@ -111,12 +111,12 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <text x="764.94" y="187.65" font-size="10" style="fill: var(--node-title)">err</text>
 </g>
 <g data-node="d"><title>d = Closed</title>
-<text x="131" y="135.65" font-size="10" style="fill: var(--node-title)">d</text>
-<rect x="145.02" y="126" width="54.12" height="12" rx="2" style="fill: var(--pill-fill); stroke: var(--wire-resource); stroke-width: 1"/>
-<text x="149.02" y="135.65" font-size="10" style="fill: var(--pill-text)">Closed</text>
-<polygon points="189.14,130 195.14,130 192.14,134" style="fill: var(--wire-resource)"/>
-<polyline points="199.14,132 204.14,132" style="fill: none; stroke: var(--wire-resource); stroke-width: 1.5"/>
-<rect x="204.14" y="129" width="6" height="6" style="fill: var(--wire-resource)"/>
+<text x="131" y="139.65" font-size="10" style="fill: var(--node-title)">d</text>
+<rect x="145.02" y="130" width="54.12" height="12" rx="2" style="fill: var(--pill-fill); stroke: var(--wire-resource); stroke-width: 1"/>
+<text x="149.02" y="139.65" font-size="10" style="fill: var(--pill-text)">Closed</text>
+<polygon points="189.14,134 195.14,134 192.14,138" style="fill: var(--wire-resource)"/>
+<polyline points="199.14,136 204.14,136" style="fill: none; stroke: var(--wire-resource); stroke-width: 1.5"/>
+<rect x="204.14" y="133" width="6" height="6" style="fill: var(--wire-resource)"/>
 </g>
 <g data-node="d2"><title>visa.write</title>
 <rect x="307" y="104" width="40" height="32" rx="2" style="fill: var(--rgb-E3E7EC-272F39)"/>

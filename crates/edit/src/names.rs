@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-use labcraft_format::is_name;
+use labcraft_format::{is_name, numbering};
 use labcraft_graph::{Arg, ClauseKind, Function, LayoutKind, OrderRef, Pattern, Rhs, Statement, StatementKind, Target, Terminal};
 use labcraft_types::Name;
 
@@ -33,21 +33,12 @@ pub(crate) fn taken(edit: &Edit) -> BTreeSet<String> {
     taken
 }
 
-/// `base`, or `base2`, `base3`… the first that is free (N-14); a base that ends in a digit takes `_` before its number,
-/// `e2_2`, so that the number reads apart, and a base already numbered so goes on with its number, `e2_2` gives `e2_3`
-/// (decisions of the owner, 2026-11-18).
+/// `base`, or `base2`, `base3`… the first that is free, numbered as [`numbering`] says (N-14).
 pub(crate) fn fresh(base: &str, taken: &BTreeSet<String>) -> String {
     if !taken.contains(base) {
         return base.to_owned();
     }
-    // `e2_2`: the stem `e2`, numbered from 3.
-    let numbered = base.rsplit_once('_').and_then(|(stem, number)| {
-        let digits = !number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit()) && !number.starts_with('0');
-        let n = number.parse::<u64>().ok().filter(|n| digits && *n >= 2)?;
-        stem.ends_with(|c: char| c.is_ascii_digit()).then_some((stem, n + 1))
-    });
-    let (stem, first) = numbered.unwrap_or((base, 2));
-    let gap = if stem.ends_with(|c: char| c.is_ascii_digit()) { "_" } else { "" };
+    let (stem, gap, first) = numbering(base);
     (first..).map(|n| format!("{stem}{gap}{n}")).find(|name| !taken.contains(name)).unwrap_or_else(|| base.to_owned())
 }
 

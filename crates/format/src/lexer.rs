@@ -200,6 +200,21 @@ pub fn is_name(text: &str) -> bool {
     chars.next().is_some_and(is_letter) && chars.all(is_name_char) && Keyword::from_text(&text).is_none()
 }
 
+/// How the editor numbers a name that is taken (N-14): the stem, what goes before the number, and the first number.
+/// `base2`, `base3`…; a base that ends in a digit takes `_` before its number, `e2_2`, so that the number reads apart, and
+/// a base already numbered so goes on with its number, `e2_2` gives `e2_3` (decisions of the owner, 2026-11-18).
+pub fn numbering(base: &str) -> (&str, &'static str, u64) {
+    // `e2_2`: the stem `e2`, numbered from 3.
+    let numbered = base.rsplit_once('_').and_then(|(stem, number)| {
+        let digits = !number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit()) && !number.starts_with('0');
+        let n = number.parse::<u64>().ok().filter(|n| digits && *n >= 2)?;
+        stem.ends_with(|c: char| c.is_ascii_digit()).then_some((stem, n.saturating_add(1)))
+    });
+    let (stem, first) = numbered.unwrap_or((base, 2));
+    let gap = if stem.ends_with(|c: char| c.is_ascii_digit()) { "_" } else { "" };
+    (stem, gap, first)
+}
+
 /// Whether this character shows nothing: a control, or what spec 14.1 keeps out of names.
 pub fn is_invisible(c: char) -> bool {
     c.is_control() || is_default_ignorable(c)
