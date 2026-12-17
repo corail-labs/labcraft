@@ -42,6 +42,12 @@ pub struct Quick {
     pub paste: bool,
     /// The bends of a wire by clicks, which the node chosen keeps (notation 2.7, "A wire by clicks").
     pub bends: Option<Bends>,
+    /// The open wire that the wire was taken up from (notation 2.7, "An open wire"): the node chosen removes it first, in
+    /// the same step.
+    pub open: Option<crate::OpenEnd>,
+    /// "Leave the wire open", at the bottom of the list (notation 2.7): the wire left open where the list opens. None for
+    /// a list that no wire opened, from an input, or outside the frame of the value.
+    pub leave: Option<crate::Leave>,
 }
 
 /// The bends of a wire by clicks that the list keeps: `wire.route` after the wire, one per frame (commands.md 9.11).
@@ -93,7 +99,7 @@ impl Canvas {
     /// Quick insertion at `unit`, from nothing: the whole list, the node in the frame under it.
     pub(crate) fn quick_at(&self, drawing: &Drawing, visible: &dyn Fn(Option<usize>) -> bool, unit: Pos2, paste: bool) -> Quick {
         let (within, at) = self.frame_under(drawing, visible, unit);
-        Quick { at: Some(at), within, screen: self.screen_of(unit), source: Source::Nothing, paste, bends: None }
+        Quick { at: Some(at), within, screen: self.screen_of(unit), source: Source::Nothing, paste, bends: None, open: None, leave: None }
     }
 
     /// The structure whose arms come with the first wire on `to` (notation 2.7), as a command names it: `to`, as
@@ -152,6 +158,8 @@ impl Canvas {
             let arm = (!port.arm.is_empty()).then(|| port.arm.clone());
             let source = Source::Terminal { name: port.name.clone(), arm, wanted, replace };
             let (within, at, body) = self.frame_body(&drawing, &visible, unit);
+            let open = wiring.as_ref().and_then(|wiring| wiring.open.as_ref()).map(|open| open.end.clone());
+            let leave = wiring.as_ref().and_then(|wiring| wiring.leave(&drawing, body, at).ok()).map(|(leave, _)| leave);
             // The bends kept: the node goes in the frame under the pointer, the reader of the wire or its source.
             let bends = wiring.filter(|wiring| !wiring.bends.is_empty()).map(|wiring| {
                 let (source, reader) = if port.input { (body, port.body) } else { (port.body, body) };
@@ -162,7 +170,7 @@ impl Canvas {
                 }
                 Bends { value, frames }
             });
-            return Some(Quick { at: Some(at), within, screen: to_screen(unit), source, paste: false, bends });
+            return Some(Quick { at: Some(at), within, screen: to_screen(unit), source, paste: false, bends, open, leave });
         }
         let found = self.index.find(&shown.selection);
         let under = pointer.filter(|at| rect.contains(*at)).map(unit_of);
@@ -181,6 +189,8 @@ impl Canvas {
                 source: Source::Wire { name, wanted },
                 paste: false,
                 bends: None,
+                open: None,
+                leave: None,
             });
         }
         // One node selected: autopatch from its first output, the node to its right.
@@ -197,7 +207,7 @@ impl Canvas {
             let source = output
                 .and_then(|output| Some(Source::Node { name: drawing.ports.get(output)?.name.clone(), wanted: Wanted::of_port(&drawing, output)? }))
                 .unwrap_or(Source::Nothing);
-            return Some(Quick { at, within, screen: to_screen(unit), source, paste: false, bends: None });
+            return Some(Quick { at, within, screen: to_screen(unit), source, paste: false, bends: None, open: None, leave: None });
         }
         // The whole list, under the pointer, else at the focus, else in the middle of the view.
         let focus = select::focus_rect(&drawing, &found).map(|area| area.center());

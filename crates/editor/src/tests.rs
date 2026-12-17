@@ -18,6 +18,7 @@ mod constants;
 mod events;
 mod gestures;
 mod hints;
+mod open;
 mod reframing;
 mod scrolling;
 
@@ -1452,6 +1453,7 @@ fn wiring_of(from: &str, to: &str, replace: bool) -> Intent {
         routes: Vec::new(),
         branch: false,
         through: Vec::new(),
+        open: None,
     }
 }
 
@@ -1569,14 +1571,15 @@ fn a_wire_that_the_input_refuses_writes_nothing_and_says_why() {
             accept_mismatch: true,
             routes: Vec::new(),
             branch: false,
-            through: Vec::new()
+            through: Vec::new(),
+            open: None
         }]
     );
     canvas.cancel_wire();
     // On the empty canvas, far from every terminal.
     let intents = drag_with(&ctx, &mut canvas, (from, from + Vec2::new(0.0, 160.0)), 5.0, &none);
     assert!(
-        matches!(intents.as_slice(), [Intent::QuickInsert(Quick { source: Source::Terminal { name, replace: false, .. }, at: Some(_), .. })] if name == "a"),
+        matches!(intents.as_slice(), [Intent::QuickInsert(quick)] if matches!(&**quick, Quick { source: Source::Terminal { name, replace: false, .. }, at: Some(_), .. } if name == "a")),
         "{intents:?}"
     );
 }
@@ -1673,7 +1676,8 @@ fn the_focus_of_a_terminal_follows_the_selection_and_alt_and_a_drag_on_the_frame
             accept_mismatch: true,
             routes: Vec::new(),
             branch: false,
-            through: Vec::new()
+            through: Vec::new(),
+            open: None
         }]
     );
 }
@@ -1800,6 +1804,7 @@ fn alt_and_a_drag_on_a_wire_draw_a_branch_from_a_junction() {
         routes: vec![("a -> y.b".to_owned(), vec![(unit(jx - ox), unit(sy - oy))])],
         branch: true,
         through: Vec::new(),
+        open: None,
     };
     assert_eq!(intents.last(), Some(&wired), "{intents:?}");
     canvas.cancel_wire();

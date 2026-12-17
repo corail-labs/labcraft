@@ -63,8 +63,8 @@ pub use route::{on_segment, prefix_to, simplify, through_points};
 pub use routing::Routing;
 pub use shape::{
     Area, ArmOf, ArrayBox, BEAD, BodyDrawn, CHEVRON_STROKE, COARSE_NODE, CategoryBox, Colour, Corner, Detail, Drawing, ElementBox, ElementInput,
-    Ground, Group, Hint, Holds, Home, IconDrawing, IconDrawn, IconItem, IconShape, Mark, Nameable, Opening, Paint, Pattern, Placed, Port, Run, Shape,
-    Tab, TabKind, TerminalsOf, Token, WireOf, WireStyle, beads, chevrons, corners,
+    Ground, Group, Hint, Holds, Home, IconDrawing, IconDrawn, IconItem, IconShape, Mark, Nameable, OpenPoints, Opening, Paint, Pattern, Placed, Port,
+    Run, Shape, Tab, TabKind, TerminalsOf, Token, WireOf, WireStyle, beads, chevrons, corners,
 };
 pub use shift::shift_between;
 pub use surrounding::{FIRST_EVENT, Head, Surrounding, previewed, short_of, surrounding};
@@ -2001,6 +2001,7 @@ fn wire_groups(
                         })
                         .collect(),
                     left_open: None,
+                    open: None,
                 }),
                 placed: None,
                 within: None,
@@ -2051,6 +2052,7 @@ fn open_wires(graph: &Graph<'_>, body: usize, placement: &place::Placement) -> V
                 vias: Vec::new(),
                 arm_sources: Vec::new(),
                 left_open: Some(open.line),
+                open: Some(OpenPoints { at: open.at, via: open.via.clone() }),
             };
             let group =
                 Group { node: String::new(), title: String::new(), shapes, arm: None, wire: Some(wire), placed: None, within: None, terminals: None };

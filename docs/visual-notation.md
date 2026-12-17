@@ -620,6 +620,10 @@ in progress writes nothing (2.4).
 |---|---|---|
 | Click | a terminal | Selects it and starts a wire, from an output or back from an input (2.7, "A wire by clicks"): a click on a terminal that takes it ends it as a drop does, one on a terminal that refuses it says why and the wire goes on, one on the terminal it starts from or Escape gives it up, and a drag gives it up too. A terminal of a node takes the focus, so that Delete gives the wire up and empties the terminal, as before 0.8.0; one of the frame of the function is selected, by its dot or its name. Backspace takes the last bend away. The setting "click on a terminal" on `select` only selects it (decisions of the owner, 2026-12-17) |
 | Click | the empty canvas, a wire started by a click or by W | A bend, on the grid of 8 of the frame under it: a `via` of the wire in that frame (2.7). On a node or a wire, nothing, and the status bar says why; on the tabs of a structure, the arm, so that an input of another arm can be reached; on an edge that takes the wire, what a drop there does (decisions of the owner, 2026-12-17) |
+| Double-click | the empty canvas, a wire started by a click or by W | From an output, leaves the wire open there, its bends kept, the first click of the two adding none: `wire.leave` (2.7, "An open wire"). Outside the frame of its value it is refused, the status bar says why, and the wire goes on. From an input, opens the list of what gives its value, the bends kept |
+| Click | the end of an open wire | Takes it up again, its bends kept, as a wire by clicks: a terminal that takes it wires it, `wire.disconnect` of `value -> ?`, `wire.connect` and `wire.route` in one step; a double-click leaves it open elsewhere; Escape leaves it as it was; Delete removes it. While it is taken up, its drawing hides. The setting "click on a terminal" on `select` selects it instead (decisions of the owner, 2026-12-17) |
+| Drag | the end of an open wire | Moves its end, its bends kept: `wire.disconnect` of `value -> ?`, then `wire.leave`; dropped on a terminal that takes it, wires it, as the click does; outside the frame of its value, it stays where it was, and the status bar says why (decision of the owner, 2026-12-17) |
+| Click | an open wire | Selects it, its halo as a wire has it: Delete, or Delete in its context menu, removes it, `wire.disconnect` of `value -> ?` at its end. The canvas holds this selection, as a terminal in focus: `view.select` names no open wire (decision of the owner, 2026-12-17) |
 | Alt+click | a wire | Starts a branch from the nearest point of the grid on it, as Alt+drag does, then goes on as a wire by clicks (2.7) |
 | Click | a node, a wire, a constant | Selects it, as 2.5 draws it; a wire selects its whole value. A click on the box of an inline constant selects nothing: it gives its terminal the focus, as the keys do (below), and Delete removes the constant, Enter opens its field; a double-click edits it (2.7; decisions of the owner, 2026-12-17) |
 | Shift+click, Ctrl+click | a node, a wire | Adds it to the selection, or removes it |
@@ -634,7 +638,7 @@ in progress writes nothing (2.4).
 | Drag | the corner of a text or an array | Enlarges it by steps of 8, one line at least (2.7, "Size"): `node.resize` of a named constant; a constant written on a terminal becomes a named constant where it stands, in the same step (`constant.add`, `wire.connect`, `node.resize`, one `commands.batch`). The preview shows the box that the drop gives; Escape during the drag puts it back |
 | Drag | an input | Draws a wire back to an output; from an input already wired, the new wire replaces the old one (2.4) |
 | Ctrl+drag | a wired terminal | Takes the end of its wire to another terminal: `wire.disconnect` and `wire.connect` in one `commands.batch`, one step. On an input, its wire, dropped as any wire is (2.4), but it adds no output to a structure that gives nothing (refused, with why: a new wire does it); on an output, every wire of that value, so that its readers read another output |
-| Drag | a segment of a wire | `wire.route` (2.4) |
+| Drag | a segment of a wire | `wire.route` (2.4); on an open wire, its end stays (2.7) |
 | Alt+drag | a wire | Starts a branch at a junction (2.5). The setting "drag on a wire" on `branch` swaps this row and the one above. The modifier is a setting, Shift+Alt, for a desktop that keeps Alt+drag to move windows |
 | Drag | the header or the left edge of a structure | `node.move`, as for a node |
 | Drag | the right edge, the bottom edge or the corner of the frame, or of a structure | `frame.resize`, with `inside` for a structure (2.4). Escape during the drag puts it back |
@@ -912,7 +916,7 @@ click on a constant and a drag of a constant.
 
 | Gesture | On | Until 0.7.0 | From 0.8.0 |
 |---|---|---|---|
-| Click | a terminal | Selects it | Selects it and starts a wire ("A wire by clicks"). Setting: "click on a terminal", `wire` by default; `select` only selects |
+| Click | a terminal | Selects it | Selects it and starts a wire ("A wire by clicks"). Setting: "click on a terminal", `wire` by default; `select` only selects, the end of an open wire too |
 | Click | a constant | Selects its node | Selects the constant and acts on it: changes a boolean, opens a field or a list ("Constants") |
 | Shift+click | a constant | Adds its node to the selection | Selects the constant without acting on it |
 | Drag | a constant | Draws a wire to a second input | Moves the constant; a wire starts from its terminal |
@@ -1059,8 +1063,11 @@ same *(proposed)*.
   until it is wired or removed, as with a hole.
 - **Drawn** in `mark.invalid`, dashed, with a hollow end, in every drawing, as the other states of the file (2.5). Its
   tooltip says "`value` goes nowhere yet".
-- **A click on its end** takes it up again, its bends kept; wired, the entry becomes that of the wire, in one step.
-  Escape leaves it as it was. A drag of its end moves it. Delete removes it.
+- **A click on its end** takes it up again, its bends kept, its drawing hidden meanwhile; wired, the entry becomes that
+  of the wire, in one step. Escape leaves it as it was. A drag of its end moves it, or wires it on a terminal that takes
+  it. A click on its line selects it, and Delete removes it; with the setting "click on a terminal" on `select`, a click
+  on its end selects it too. A drag on a segment of its line moves that segment as for another wire (2.4), its end
+  staying: `wire.route` of `value -> ?` with `at` (decisions of the owner, 2026-12-17).
 - **It stays in its frame.** Left outside the frame of its value, it is refused for now: a loop would have to choose
   between a `last` and a `collect` without knowing what reads it.
 - **From an input**, the double-click opens the list of what gives that value: the input is a hole already, which the

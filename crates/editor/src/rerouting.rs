@@ -36,6 +36,8 @@ pub(crate) struct Rerouting {
     pub by: i64,
     pub state: State,
     pub asked_at: Option<f64>,
+    /// The open wire whose segment moves (notation 2.7): its line is its path, and its end stays.
+    pub open: Option<crate::OpenEnd>,
 }
 
 /// A point of a path in hundredths.
@@ -72,7 +74,28 @@ impl Rerouting {
         if into_edge && segment + 3 >= path.len() {
             return None;
         }
-        Some(Rerouting { group, reader, segment, vertical, from: at, by: 0, state: State::Dragging, asked_at: None })
+        Some(Rerouting { group, reader, segment, vertical, from: at, by: 0, state: State::Dragging, asked_at: None, open: None })
+    }
+
+    /// The segment of the open wire `group` nearest `at`, within `reach` units (notation 2.7, decision of the owner,
+    /// 2026-12-17): it moves as the segment of another wire does, its end staying where it is.
+    pub fn grab_open(drawing: &Drawing, group: usize, at: Pos2, reach: f32) -> Option<Rerouting> {
+        let open = crate::open::of_group(drawing, group)?;
+        let path = crate::open::path(drawing, group);
+        let (segment, a, b) = path.windows(2).enumerate().find_map(|(segment, pair)| match pair {
+            &[a, b] if crate::select::near_segment(at, a, b, reach) => Some((segment, a, b)),
+            _ => None,
+        })?;
+        let vertical = a.0 == b.0;
+        Some(Rerouting { group, reader: 0, segment, vertical, from: at, by: 0, state: State::Dragging, asked_at: None, open: Some(open.end) })
+    }
+
+    /// The path that moves: the line of an open wire, or the path of the reader dragged.
+    fn path<'d>(&self, drawing: &'d Drawing) -> Option<&'d [At]> {
+        if self.open.is_some() {
+            return Some(crate::open::path(drawing, self.group));
+        }
+        Some(&drawing.groups.get(self.group)?.wire.as_ref()?.readers.get(self.reader)?.1)
     }
 
     /// The same move over a new drawing, while it is dragged and its wire is drawn there along the same path; none
@@ -80,6 +103,13 @@ impl Rerouting {
     pub fn again(&self, old: &Drawing, new: &Drawing) -> Option<Rerouting> {
         if self.state != State::Dragging {
             return None;
+        }
+        // An open wire, found again by its value and its end, drawn along the same line.
+        if let Some(end) = &self.open {
+            let line = crate::open::path(old, self.group);
+            let group = (0..new.groups.len())
+                .find(|&group| crate::open::of_group(new, group).is_some_and(|found| &found.end == end) && crate::open::path(new, group) == line)?;
+            return Some(Rerouting { group, asked_at: None, open: self.open.clone(), ..*self });
         }
         let wire = old.groups.get(self.group)?.wire.as_ref()?;
         let (_, path) = wire.readers.get(self.reader)?;
@@ -98,6 +128,7 @@ impl Rerouting {
                 by: self.by,
                 state: self.state,
                 asked_at: None,
+                open: None,
             })
         })
     }
@@ -112,7 +143,7 @@ impl Rerouting {
     }
 
     fn ends(&self, drawing: &Drawing) -> Option<(At, At)> {
-        let path = &drawing.groups.get(self.group)?.wire.as_ref()?.readers.get(self.reader)?.1;
+        let path = self.path(drawing)?;
         Some((*path.get(self.segment)?, *path.get(self.segment + 1)?))
     }
 
@@ -120,6 +151,14 @@ impl Rerouting {
     /// `wire.route` takes it, with its new path in hundredths and its points in units of its frame.
     pub fn routes(&self, drawing: &Drawing) -> Vec<(String, Vec<At>, Vec<At>)> {
         let Some(wire) = drawing.groups.get(self.group).and_then(|group| group.wire.as_ref()) else { return Vec::new() };
+        // An open wire: its line moved, and its waypoints; its last segment reaches its end, which stays (`at`).
+        if let Some(end) = &self.open {
+            let path = crate::open::path(drawing, self.group);
+            let Some(moved) = moved(path, self.segment, self.by, self.vertical).filter(|_| self.by != 0) else { return Vec::new() };
+            let origin = origin_of(drawing, self.group);
+            let via: Vec<At> = vias_of(&moved, 0).into_iter().map(|(x, y)| (unit(x - origin.0), unit(y - origin.1))).collect();
+            return vec![(end.wire(), moved, via)];
+        }
         let Some((_, path)) = wire.readers.get(self.reader) else { return Vec::new() };
         if self.by == 0 {
             return Vec::new();

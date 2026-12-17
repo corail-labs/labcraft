@@ -38,7 +38,17 @@ fn below(drawing: &Drawing) -> i64 {
 }
 
 fn wired(from: &str, to: &str, replace: bool, routes: Vec<(String, Vec<(i64, i64)>)>) -> Intent {
-    Intent::Wire { from: from.to_owned(), to: to.to_owned(), arm: None, replace, accept_mismatch: false, routes, branch: false, through: Vec::new() }
+    Intent::Wire {
+        from: from.to_owned(),
+        to: to.to_owned(),
+        arm: None,
+        replace,
+        accept_mismatch: false,
+        routes,
+        branch: false,
+        through: Vec::new(),
+        open: None,
+    }
 }
 
 /// A click on an output, two on the empty canvas, one on an input: one wire, its two bends its `via`, in the order of the

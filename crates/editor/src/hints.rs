@@ -38,6 +38,10 @@ pub(crate) enum Target {
     Resize,
     /// The bottom edge of a variadic call or of an array.
     Values,
+    /// The free end of an open wire (notation 2.7).
+    OpenEnd,
+    /// The line of an open wire.
+    OpenWire,
 }
 
 /// What the target is, beyond its kind, for the rows that hold only for some.
@@ -146,6 +150,11 @@ const ROWS: &[Row] = &[
     },
     Row { needs: Needs::ClickWires, ..row(&[Target::Input, Target::Output], Keys::None, false, "start a wire", CLICK_TERMINAL) },
     Row { needs: Needs::ClickSelects, ..row(&[Target::Input, Target::Output], Keys::None, false, "select", CLICK_TERMINAL) },
+    row(&[Target::OpenEnd], Keys::None, true, "move it, or wire it", ("Drag", "the end of an open wire")),
+    Row { needs: Needs::ClickWires, ..row(&[Target::OpenEnd], Keys::None, false, "take it up", ("Click", "the end of an open wire")) },
+    Row { needs: Needs::ClickSelects, ..row(&[Target::OpenEnd], Keys::None, false, "select", ("Click", "the end of an open wire")) },
+    row(&[Target::OpenWire], Keys::None, false, "select", ("Click", "an open wire")),
+    row(&[Target::OpenWire], Keys::None, true, "move a segment", ("Drag", "a segment of a wire")),
     row(&[Target::Node, Target::Wire], Keys::None, false, "select", SELECTS),
     row(&[Target::Pill], Keys::None, false, "focus its terminal", SELECTS),
     row(&[Target::Node, Target::Wire], Keys::Shift, false, "add", ADDS),
@@ -162,6 +171,7 @@ const NOT_HINTED: &[(&str, &str)] = &[
     ("Drag", "the thumb of a scroll bar"),
     ("Click", "the track of a scroll bar"),
     ("Click", "the empty canvas, a wire started"),
+    ("Double-click", "the empty canvas, a wire started"),
     ("Alt+click", "a wire"),
     ("Drop", "a wire from a terminal of a node that holds nothing"),
     ("Drag", "a terminal, the right edge, the bottom edge or their corner, of the block"),

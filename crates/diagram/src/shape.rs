@@ -486,6 +486,21 @@ impl Group {
     pub fn is_node(&self) -> bool {
         self.wire.is_none() && self.arm.is_none() && self.terminals.is_none()
     }
+
+    /// The line of an open wire (notation 2.7), in hundredths: the path of its group, which has no reader. Empty for
+    /// another group.
+    pub fn open_line(&self) -> &[(i64, i64)] {
+        if self.wire.as_ref().is_none_or(|wire| wire.open.is_none()) {
+            return &[];
+        }
+        self.shapes
+            .iter()
+            .find_map(|shape| match shape {
+                Shape::Wire { points, .. } => Some(points.as_slice()),
+                _ => None,
+            })
+            .unwrap_or_default()
+    }
 }
 
 /// An arm of a `match` or a `handle` drawn in tabs (notation 5.2): its arms lie on one another, in one frame as large
@@ -596,6 +611,18 @@ pub struct WireOf {
     /// Not in the SVG.
     #[cfg_attr(feature = "serde", serde(default))]
     pub left_open: Option<u32>,
+    /// For an open wire, its end and its waypoints as the file writes them (spec 11), which the editor takes up again
+    /// (notation 2.7); none for a wire that reaches a reader. Not in the SVG.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub open: Option<OpenPoints>,
+}
+
+/// The end and the waypoints of an open wire, in hundredths from the top-left corner of the frame of its value (spec 11).
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct OpenPoints {
+    pub at: (i64, i64),
+    pub via: Vec<(i64, i64)>,
 }
 
 /// What the tooltip says over an area of the canvas: a terminal, its name, its exact type, and the default of an input

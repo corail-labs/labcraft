@@ -3542,6 +3542,14 @@ impl Ide {
                 }
             }
             insert::Closed::Paste => self.ask_paste(list.function.clone(), Some(list.quick.screen)),
+            // The wire left open where the list opened (notation 2.7).
+            insert::Closed::Leave => {
+                if let Some(leave) = &list.quick.leave {
+                    let (id, params) = insert::leave(&list.file, leave);
+                    let reply = host.send(&id, params);
+                    self.edits.push((list.function.clone(), reply, None));
+                }
+            }
             // A queue or a notifier asks next for its type (notation 2.6): the command waits for it.
             insert::Closed::Picked(insert::Picked::Entry(entry)) if insert::TYPED_AT_DROP.contains(&entry.call.as_str()) => {
                 if self.waits_for_type() {
@@ -3582,6 +3590,14 @@ impl Ide {
         let Some(window) = view.window_of(function) else { return };
         let selection = canvas_shown(window, &self.settings).selection;
         let Some(drawn) = self.drawn.get(function) else { return };
+        // The open wire selected goes (notation 2.7).
+        if selection.is_empty()
+            && let Some(open) = drawn.canvas.open_in_focus()
+        {
+            let reply = host.send("wire.disconnect", insert::open_params(&file, &open));
+            self.edits.push((function.to_owned(), reply, None));
+            return;
+        }
         // A value of a variadic parameter or an element of an array in focus goes, with its wire or its constant, and the
         // values after it move up (notation 2.6).
         if selection.is_empty()
@@ -5427,7 +5443,7 @@ impl Content<'_> {
                 }
                 // A wire dropped, or wired with Enter (notation 2.6): one step of undo; a branch with its junction, in one
                 // step too (notation 2.4).
-                Intent::Wire { from, to, arm, replace, accept_mismatch, routes, branch, through } => {
+                Intent::Wire { from, to, arm, replace, accept_mismatch, routes, branch, through, open } => {
                     if let Some(file) = file_of(view, function) {
                         let mut params = json!({ "file": file, "from": from, "to": to, "replace": replace, "accept_mismatch": accept_mismatch });
                         // Out of loops: how each takes the value out (notation 2.6).
@@ -5444,12 +5460,37 @@ impl Content<'_> {
                             .map(|(wire, via)| json!({ "id": "wire.route", "params": { "file": file, "wire": wire, "via": via } }))
                             .collect();
                         after.extend(arms);
-                        let reply = if after.is_empty() {
+                        // An open wire taken up and wired: `wire.disconnect` of `value -> ?` first, one step (commands.md 9.11).
+                        let reply = if after.is_empty() && open.is_none() {
                             self.host.send("wire.connect", params)
                         } else {
-                            after.insert(0, json!({ "id": "wire.connect", "params": params }));
-                            self.host.send("commands.batch", json!({ "commands": after, "label": label }))
+                            let mut commands: Vec<Value> = open.iter().map(|open| insert::remove_open(&file, open)).collect();
+                            commands.push(json!({ "id": "wire.connect", "params": params }));
+                            commands.extend(after);
+                            self.host.send("commands.batch", json!({ "commands": commands, "label": label }))
                         };
+                        self.ide.edits.push((function.to_owned(), reply, None));
+                    }
+                }
+                // A wire left open, or its end moved (notation 2.7).
+                Intent::Leave(leave) => {
+                    if let Some(file) = file_of(view, function) {
+                        let (id, params) = insert::leave(&file, &leave);
+                        let reply = self.host.send(&id, params);
+                        self.ide.edits.push((function.to_owned(), reply, None));
+                    }
+                }
+                // A segment of an open wire moved by hand (notation 2.7): its end stays.
+                Intent::RouteOpen { open, via } => {
+                    if let Some(file) = file_of(view, function) {
+                        let reply = self.host.send("wire.route", insert::with_via(insert::open_params(&file, &open), &via));
+                        self.ide.edits.push((function.to_owned(), reply, None));
+                    }
+                }
+                // An open wire removed from its menu (notation 2.7).
+                Intent::RemoveOpen(open) => {
+                    if let Some(file) = file_of(view, function) {
+                        let reply = self.host.send("wire.disconnect", insert::open_params(&file, &open));
                         self.ide.edits.push((function.to_owned(), reply, None));
                     }
                 }
@@ -5488,7 +5529,7 @@ impl Content<'_> {
                     }
                 }
                 // Quick insertion (notation 2.6): the list opens where the wire was dropped.
-                Intent::QuickInsert(quick) => self.ide.open_quick(view, function, quick),
+                Intent::QuickInsert(quick) => self.ide.open_quick(view, function, *quick),
                 // A structure drawn by its two corners, or dropped from `Palette` (notation 2.7).
                 Intent::Structure { new, nodes, within, at, size } => {
                     if let Some(file) = file_of(view, function) {

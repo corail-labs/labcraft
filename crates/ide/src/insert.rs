@@ -51,6 +51,8 @@ pub enum Closed {
     Picked(Picked),
     /// "Paste", at the bottom of the list that a right-click opens.
     Paste,
+    /// "Leave the wire open", at the bottom of the list that a wire opens (notation 2.7): [`leave`] gives its command.
+    Leave,
 }
 
 /// The rows the list shows at most *(proposed)*: the search narrows them.
@@ -79,6 +81,7 @@ enum Line {
         open: bool,
     },
     Paste,
+    Leave,
 }
 
 /// Paints the block of an entry in a box.
@@ -111,6 +114,10 @@ impl QuickList {
 
     /// The structures that the list offers, with what the catalog says now.
     fn structures_offered(&self, catalog: &Catalog) -> Vec<StructureKind> {
+        // An open wire taken up: a structure drawn on it would leave the open wire in the file (notation 2.7).
+        if self.quick.open.is_some() {
+            return Vec::new();
+        }
         let library = structures::library_of(&self.file);
         let offers = |kind: StructureKind| match &self.quick.source {
             Source::Nothing => true,
@@ -176,6 +183,9 @@ impl QuickList {
         if self.quick.paste {
             lines.push(Line::Paste);
         }
+        if self.quick.leave.is_some() {
+            lines.push(Line::Leave);
+        }
         lines
     }
 
@@ -184,7 +194,7 @@ impl QuickList {
         let can = |line: &Line| match line {
             Line::Title(_) => false,
             Line::Structures => !self.offered.is_empty(),
-            Line::Row(_) | Line::Library { .. } | Line::Paste => true,
+            Line::Row(_) | Line::Library { .. } | Line::Paste | Line::Leave => true,
         };
         lines.iter().enumerate().filter(|(_, line)| can(line)).map(|(index, _)| index).collect()
     }
@@ -209,6 +219,7 @@ impl QuickList {
                 Closed::Open
             }
             Line::Paste => Closed::Paste,
+            Line::Leave => Closed::Leave,
         }
     }
 
@@ -281,6 +292,7 @@ impl QuickList {
         let moved = down || up || left || right;
         let (listed, foot) = match lines.split_last() {
             Some((Line::Paste, listed)) => (listed, Some(("Paste", Some(format!("{CTRL}+V")), at == Some(listed.len())))),
+            Some((Line::Leave, listed)) => (listed, Some(("Leave the wire open", None, at == Some(listed.len())))),
             _ => (lines.as_slice(), None),
         };
         let mut clicked: Option<Line> = None;
@@ -308,7 +320,7 @@ impl QuickList {
             self.chosen = 0;
         }
         if shown.foot {
-            clicked = Some(Line::Paste);
+            clicked = lines.last().cloned();
         }
         if let Some(line) = clicked.or_else(|| enter.then(|| at.and_then(|at| lines.get(at)).cloned()).flatten()) {
             let does = self.choose(&line, catalog);
@@ -396,7 +408,7 @@ impl QuickList {
                     _ => response,
                 }
             }
-            Line::Paste => ui.allocate_response(Vec2::ZERO, egui::Sense::hover()),
+            Line::Paste | Line::Leave => ui.allocate_response(Vec2::ZERO, egui::Sense::hover()),
         }
     }
 
@@ -575,12 +587,47 @@ pub fn command(file: &str, quick: &Quick, picked: &Picked, catalog: &Catalog, af
         None => (id.to_owned(), Value::Object(add)),
         Some(wire) => {
             let routes = bend_routes(file, quick, &wire);
-            let mut commands = vec![json!({ "id": id, "params": Value::Object(add) }), json!({ "id": "wire.connect", "params": wire })];
+            // A wire taken up from an open wire: that one goes, in the same step (notation 2.7).
+            let mut commands: Vec<Value> = quick.open.iter().map(|open| remove_open(file, open)).collect();
+            commands.extend([json!({ "id": id, "params": Value::Object(add) }), json!({ "id": "wire.connect", "params": wire })]);
             commands.extend(routes);
             commands.extend(after);
             ("commands.batch".to_owned(), json!({ "commands": commands, "label": "Insert Node" }))
         }
     })
+}
+
+/// An open wire as `wire.disconnect` and `wire.route` name it: `value -> ?` at its end (commands.md 6.7).
+pub(crate) fn open_params(file: &str, open: &labcraft_editor::OpenEnd) -> Value {
+    json!({ "file": file, "wire": open.wire(), "at": [open.at.0, open.at.1] })
+}
+
+/// `params` with the points `via`, in units, as `wire.leave` and `wire.route` take them.
+pub(crate) fn with_via(mut params: Value, via: &[(i64, i64)]) -> Value {
+    if let Some(object) = params.as_object_mut() {
+        object.insert("via".to_owned(), json!(via.iter().map(|&(x, y)| [x, y]).collect::<Vec<_>>()));
+    }
+    params
+}
+
+/// `wire.disconnect` of an open wire, as a command of a `commands.batch`.
+pub(crate) fn remove_open(file: &str, open: &labcraft_editor::OpenEnd) -> Value {
+    json!({ "id": "wire.disconnect", "params": open_params(file, open) })
+}
+
+/// The command of a wire left open (notation 2.7, commands.md 9.11), `(id, params)`: `wire.leave`; for one moved,
+/// `wire.disconnect` of its old end first, in one `commands.batch`.
+pub(crate) fn leave(file: &str, leave: &labcraft_editor::Leave) -> (String, Value) {
+    let params = json!({ "file": file, "from": leave.from, "at": [leave.at.0, leave.at.1] });
+    let params = if leave.via.is_empty() { params } else { with_via(params, &leave.via) };
+    let params = within(params, &leave.within);
+    match &leave.moved {
+        None => ("wire.leave".to_owned(), params),
+        Some(moved) => {
+            let commands = vec![remove_open(file, moved), json!({ "id": "wire.leave", "params": params })];
+            ("commands.batch".to_owned(), json!({ "commands": commands, "label": "Move Wire End" }))
+        }
+    }
 }
 
 /// The `wire.route` of the bends that a wire by clicks keeps (notation 2.7), after its `wire.connect` `wire`: each wire as

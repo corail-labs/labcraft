@@ -1651,7 +1651,9 @@ pub fn selected_wire(drawing: &Drawing, group: usize) -> Vec<Shape> {
     let Some(wire) = drawing.groups.get(group).and_then(|group| group.wire.as_ref()) else { return Vec::new() };
     let mut seen = std::collections::BTreeSet::new();
     let mut halo = Vec::new();
-    for (_, points) in &wire.readers {
+    // An open wire has no reader: its path is the line of its group (notation 2.7).
+    let open = drawing.groups.get(group).map(|group| group.open_line()).filter(|line| !line.is_empty());
+    for points in wire.readers.iter().map(|(_, points)| points.as_slice()).chain(open) {
         for pair in points.windows(2) {
             if let [a, b] = pair
                 && seen.insert(if a <= b { (*a, *b) } else { (*b, *a) })

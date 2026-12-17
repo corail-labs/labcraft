@@ -63,6 +63,11 @@ pub(crate) struct Wiring {
     /// Whether the pointer leads it: it moved since the wire started, so that the list places a node there rather than
     /// beside its terminal.
     pub pointer: bool,
+    /// The open wire it was taken up from (notation 2.7, "An open wire"): its drawing hides while it is drawn, and the
+    /// command that ends it removes it first, in the same step.
+    pub open: Option<crate::open::Open>,
+    /// Whether the last click added a bend: the first click of a double-click adds none (notation 2.7).
+    pub bent: bool,
 }
 
 /// A bend of a wire by clicks: on the grid of 8 of the frame where it was clicked, the body of that frame and the point in
@@ -164,7 +169,49 @@ impl Wiring {
             branch: None,
             bends: Vec::new(),
             pointer: false,
+            open: None,
+            bent: false,
         })
+    }
+
+    /// The open wire `open` taken up again by its end (notation 2.7): from the terminal of its value, its bends kept.
+    pub fn open(drawing: &Drawing, open: &crate::open::Open, at: Pos2, state: State) -> Option<Wiring> {
+        let from = crate::open::source(drawing, open)?;
+        let mut wiring = Wiring::new(drawing, from, at, state)?;
+        let origin = drawing.bodies.get(open.body)?.origin;
+        wiring.bends =
+            open.via.iter().map(|&via| Bend { body: open.body, via, at: unit((origin.0 + via.0 * 100, origin.1 + via.1 * 100)) }).collect();
+        wiring.open = Some(open.clone());
+        Some(wiring)
+    }
+
+    /// The wire left open at `at`, in units of the frame of `body` (notation 2.7, "An open wire"): its bends in the frame
+    /// of its value, and how many lie elsewhere, which are left out. Refused, with the reason, from an input, or with its
+    /// end outside the frame of its value: a loop would have to choose between a `last` and a `collect` without knowing
+    /// what reads it.
+    pub fn leave(&self, drawing: &Drawing, body: usize, at: (i64, i64)) -> Result<(crate::Leave, usize), String> {
+        let start = drawing.ports.get(self.from).ok_or_else(String::new)?;
+        if start.input {
+            return Err("A wire drawn back from an input is not left open: its input is a hole already".to_owned());
+        }
+        if body != start.body {
+            return Err("An open wire stays in the frame of its value: end it on a terminal to take it further".to_owned());
+        }
+        // A value that a frame gives its body is named in that body; another, as `wire.connect` names it.
+        let within = if start.frame && start.placed.is_some() {
+            crate::frames::in_frame_of(drawing, start.body).ok_or_else(|| "Its structure has no name that a command gives".to_owned())?
+        } else {
+            crate::InFrame::default()
+        };
+        let mut via: Vec<(i64, i64)> = self.junction_in(start.body).into_iter().collect();
+        via.extend(self.bends.iter().filter(|bend| bend.body == start.body).map(|bend| bend.via));
+        let mut left_out = self.bends.iter().filter(|bend| bend.body != start.body).count();
+        if via.len() > MOST_BENDS {
+            left_out += via.len() - MOST_BENDS;
+            via.truncate(MOST_BENDS);
+        }
+        let moved = self.open.as_ref().map(|open| open.end.clone());
+        Ok((crate::Leave { from: start_name(drawing, start), within, at, via, moved }, left_out))
     }
 
     /// A drag from the pill of the inline constant of the input `from`, whose box is `pill` in units (notation 2.6).
@@ -187,6 +234,8 @@ impl Wiring {
             branch: None,
             bends: Vec::new(),
             pointer: false,
+            open: None,
+            bent: false,
         })
     }
 
@@ -210,6 +259,8 @@ impl Wiring {
                 branch: None,
                 bends: Vec::new(),
                 pointer: false,
+                open: None,
+                bent: false,
             });
         }
         let readers: Vec<usize> = drawing
@@ -258,6 +309,8 @@ impl Wiring {
             branch: None,
             bends: Vec::new(),
             pointer: false,
+            open: None,
+            bent: false,
         })
     }
 
@@ -469,13 +522,9 @@ impl Wiring {
         for (body, into) in crossed.iter().rev() {
             let Some(into) = into else { continue };
             let mut via: Vec<(i64, i64)> = bends.iter().filter(|bend| bend.body == *body).map(|bend| bend.via).collect();
-            // A branch starts at its junction, its first point (notation 2.4), whether or not its frame has bends; one off
-            // the grid of units is left to the drawing, as for a branch by a drag.
-            if let Some(branch) = self.branch.filter(|branch| branch.body == *body)
-                && (branch.at.0 - branch.origin.0) % 100 == 0
-                && (branch.at.1 - branch.origin.1) % 100 == 0
-            {
-                via.insert(0, (crate::rerouting::unit(branch.at.0 - branch.origin.0), crate::rerouting::unit(branch.at.1 - branch.origin.1)));
+            // A branch starts at its junction, its first point (notation 2.4), whether or not its frame has bends.
+            if let Some(junction) = self.junction_in(*body) {
+                via.insert(0, junction);
             }
             if !via.is_empty() {
                 frames.push((into.clone(), via));
@@ -484,6 +533,14 @@ impl Wiring {
         let kept = |bend: &Bend| crossed.iter().any(|(body, into)| *body == bend.body && into.is_some());
         let left_out = bends.iter().filter(|bend| !kept(bend)).count();
         (frames, left_out)
+    }
+
+    /// The junction of a branch whose frame is `body`, in units of that frame: its first point (notation 2.4). One off the
+    /// grid of units is left to the drawing, as for a branch by a drag.
+    fn junction_in(&self, body: usize) -> Option<(i64, i64)> {
+        let branch = self.branch.filter(|branch| branch.body == body)?;
+        let (x, y) = (branch.at.0 - branch.origin.0, branch.at.1 - branch.origin.1);
+        (x % 100 == 0 && y % 100 == 0).then(|| (crate::rerouting::unit(x), crate::rerouting::unit(y)))
     }
 
     /// The terminal under the pointer that is an end of this wire, within `reach` units, shown.
@@ -587,6 +644,7 @@ impl Wiring {
                     routes,
                     branch: self.branch.is_some(),
                     through,
+                    open: self.open.as_ref().map(|open| open.end.clone()),
                 }
             }
             Taken::Input(input) => {
