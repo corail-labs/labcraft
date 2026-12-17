@@ -90,8 +90,16 @@ fn rows(harness: &Harness<'_, State>) -> Vec<String> {
     found.into_iter().map(|(_, label)| label).collect()
 }
 
+/// The arm of the `events` `seen` shown in tabs, as the view state of the session holds it.
+fn arm_shown(harness: &Harness<'_, State>) -> Option<usize> {
+    let session = harness.state().host.session.borrow();
+    let shown = &session.view().main;
+    let key = shown.drawing.as_ref()?.placed.iter().find(|placed| placed.name == "seen")?.key.clone();
+    shown.arms.get(&key).copied()
+}
+
 /// Scenario 9: the list of the `+`, in its order, and the arm that each line writes, with a hole for the output, in one
-/// step.
+/// step; the arm chosen, second of the `events`, is the one shown (decision of the owner, 2026-12-17).
 #[test]
 fn the_plus_lists_the_arms_and_one_chosen_is_written() {
     let mut harness = on(BENCH, Prefs::default());
@@ -107,6 +115,8 @@ fn the_plus_lists_the_arms_and_one_chosen_is_written() {
         click_plus(&mut harness);
         click_on(&mut harness, arm);
         assert_eq!(body(&harness), with_arm(&format!("{arm} => yield ?")));
+        steps(&mut harness, 2);
+        assert_eq!(arm_shown(&harness), Some(1), "{arm} is shown");
         if arm == "gain(x)" {
             redrawn(&mut harness);
             shot(&mut harness, "arms_picked");

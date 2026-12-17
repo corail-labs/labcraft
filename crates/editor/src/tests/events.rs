@@ -64,7 +64,7 @@ fn texts(text: &str, name: &str) -> Vec<String> {
     arms_of(text, name).into_iter().map(|(arm, ..)| arm).collect()
 }
 
-/// Notation 2.7, on `done`: the button without its value, the parameter and the notifier with theirs, under `x2`, since the
+/// Notation 2.7, on `done`: the button without its value (with it when `held`), the parameter and the notifier with theirs, under `x2`, since the
 /// second output of `done` is `x` (N-14); no `timeout`, which it has.
 #[test]
 fn the_list_offers_each_arm_as_it_is_written() {
@@ -85,6 +85,12 @@ fn the_list_offers_each_arm_as_it_is_written() {
     // A control named `timeout`, a contextual word (spec 14.1), beside the `timeout` of the structure.
     let timeout = free.replace("control stop: button", "control timeout: numeric(default: 0.0)");
     assert_eq!(texts(&timeout, "done"), ["timeout(x)", "level(x)", "quit(x)"]);
+    // A `held` button sends `true` at the press and `false` at the release (spec 6.5): it comes with its value, which tells
+    // them apart (decision of the owner, 2026-12-17); a `released` one, whose every event is `true`, without.
+    let held = free.replace("control stop: button", "control stop: button(mode: held)");
+    assert_eq!(texts(&held, "done"), ["stop(x)", "level(x)", "quit(x)"]);
+    let released = free.replace("control stop: button", "control stop: button(mode: released)");
+    assert_eq!(texts(&released, "done"), ["stop", "level(x)", "quit(x)"]);
 }
 
 /// `timeout 1 s` is last, while the structure has none; every source with its arm, nothing is left but "Type it…", which

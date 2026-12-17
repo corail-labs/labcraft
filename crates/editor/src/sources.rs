@@ -70,8 +70,8 @@ pub struct Offer {
     pub of: String,
 }
 
-/// The arms that the `events` `placed` can take (notation 2.7): what has none yet, each with its value but for a button,
-/// then `timeout 1 s` when it has no `timeout`. None for another structure.
+/// The arms that the `events` `placed` can take (notation 2.7): what has none yet, each with its value but for a button
+/// that is not `held`, then `timeout 1 s` when it has no `timeout`. None for another structure.
 pub(crate) fn arms_offered(drawing: &Drawing, index: &Index, placed: usize) -> Option<Vec<Offer>> {
     let taken = crate::signature::names_taken(drawing);
     let mut offers: Vec<Offer> = unarmed(drawing, index, placed, None)?
@@ -132,7 +132,7 @@ pub(crate) struct Found {
 pub(crate) fn offered(drawing: &Drawing, seen: &[Seen], armed: &[String]) -> Vec<Found> {
     let elements = drawing.nameable.iter().filter(|element| element.is_source()).map(|element| {
         let (group, of) = if element.control { (Group::Control, &element.kind) } else { (Group::Parameter, &element.ty) };
-        Found { name: element.name.clone(), group, of: of.clone(), press: element.is_press() }
+        Found { name: element.name.clone(), group, of: of.clone(), press: element.press }
     });
     let notifiers = seen.iter().filter(|value| value.ty.starts_with("notifier<")).map(|value| Found {
         name: value.name.clone(),

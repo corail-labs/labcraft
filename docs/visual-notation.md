@@ -760,10 +760,10 @@ structure selected:
   in the same menu removes it with its nodes (`structure.remove_part`); the last arm has no such entry.
 - **An arm of an `events`** (0.8.0). "Add arm…" and the `+` open a list under the `+`, or over it near the bottom, that of quick insertion: a search
   field, on the names of the sources, the lines under the titles `Controls`, `Element parameters`, `Notifiers` and `Time`, the arrows, Enter and Escape. A line is the
-  arm it writes, with the kind of its control or its type: `gain(x)`, `stop` for a `button`, `quit(x)`, `timeout 1 s`; those
+  arm it writes, with the kind of its control or its type: `gain(x)`, `stop` for a `button` (`stop(x)` when `held`), `quit(x)`, `timeout 1 s`; those
   that have an arm already are not there, nor what an arm cannot wait on: the control of an input or an output of the function (R-23), a
   notifier that depends on the structure. `x` is numbered when a value or an element has that name (N-14, R-1). One
-  chosen is `structure.add_arm`, one step. "Type it…", at the bottom, opens the field above on what was searched, its cursor at the end, the source typed
+  chosen is `structure.add_arm`, one step, and its tab is shown. "Type it…", at the bottom, opens the field above on what was searched, its cursor at the end, the source typed
   as the text writes it, over the list of the sources, chosen as when surrounding. A search that says more than a name, as `timeout 5 s`,
   chooses that line. "With its value", in the context menu, after
   "Edit patterns of …" and on the same arm, is checked when the arm has its value: it takes the value away, what read it left
@@ -1053,7 +1053,7 @@ edge in the same way, with the mark of what it would make (`[•]`, `•]`, `↻
 **The arms of an `events`.** The `+` after its tabs, and "Add arm…", open a list: the controls, the element parameters
 and the notifiers that have no arm yet, then `timeout 1 s` when there is none, then "Type it…", which opens the field of
 2.6. A control or a notifier comes with its value, `gain(x)`, its name numbered when taken; a `button` comes without,
-`stop`. "With its value", checked or not in the context menu of the tab, changes it (`structure.set_patterns`). "Add
+`stop`, but a `held` one, whose value tells its press from its release (spec 6.5). The arm chosen is the one shown. "With its value", checked or not in the context menu of the tab, changes it (`structure.set_patterns`). "Add
 arm…" of a `match` and of a `handle` does not change. Its lines, its search and its keys are in 2.6, "An arm of an `events`".
 
 ## 3. Nodes

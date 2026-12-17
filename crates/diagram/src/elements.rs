@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 
 use labcraft_check::{Checked, CheckedFile};
 use labcraft_graph::{Function, PanelDirection};
+use labcraft_types::panel::Press;
 use labcraft_types::{Interner, Name, TyId, panel};
 
 use crate::graph::{ELEMENT, Expects, Graph, Kind, Node, definition};
@@ -45,6 +46,7 @@ pub(crate) fn fill(checked: &Checked, file: &CheckedFile, function: &Function, g
                 kind: kind.to_owned(),
                 control: item.direction == PanelDirection::Control,
                 in_signature: signature.contains(&item.name),
+                press: labcraft_check::press_of(item, names).is_some_and(|press| press != Press::Held),
             },
             ty,
             kind: panel::kind(kind),
@@ -52,8 +54,14 @@ pub(crate) fn fill(checked: &Checked, file: &CheckedFile, function: &Function, g
     }
     if let Some(own) = declared.and_then(|library| library.functions.get(&function.name)) {
         for param in own.params.iter().filter(|param| param.element) {
-            let shown =
-                Nameable { name: names.resolve(param.name).to_owned(), ty: show(param.ty), kind: String::new(), control: false, in_signature: false };
+            let shown = Nameable {
+                name: names.resolve(param.name).to_owned(),
+                ty: show(param.ty),
+                kind: String::new(),
+                control: false,
+                in_signature: false,
+                press: false,
+            };
             candidates.push(Candidate { shown, ty: param.ty, kind: None });
         }
     }

@@ -195,7 +195,14 @@ mod tests {
     use labcraft_diagram::{Drawing, ElementInput, Nameable};
 
     fn nameable(name: &str, ty: &str, kind: &str) -> Nameable {
-        Nameable { name: name.to_owned(), ty: ty.to_owned(), kind: kind.to_owned(), control: !kind.is_empty(), in_signature: false }
+        Nameable {
+            name: name.to_owned(),
+            ty: ty.to_owned(),
+            kind: kind.to_owned(),
+            control: !kind.is_empty(),
+            in_signature: false,
+            press: kind == "button",
+        }
     }
 
     /// The rows, written by hand: those that fit first, in the order of the function, the others after, greyed.

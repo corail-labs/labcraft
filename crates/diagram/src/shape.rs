@@ -821,6 +821,10 @@ pub struct Nameable {
     /// written by the function, so that no `events` waits on it (R-23).
     #[cfg_attr(feature = "serde", serde(default))]
     pub in_signature: bool,
+    /// A `button` whose every event is `true` (`latched`, `released`; spec 6.5): an arm on it has no value to bind. A
+    /// `held` one sends `true` at the press and `false` at the release.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub press: bool,
 }
 
 impl Nameable {
@@ -828,12 +832,6 @@ impl Nameable {
     /// element parameter.
     pub fn is_source(&self) -> bool {
         self.kind.is_empty() || (self.control && !self.in_signature)
-    }
-
-    /// Whether it is a press, a `button` (spec 10), whose arm starts without its value (notation 2.7), even a `held` one,
-    /// whose value tells its press from its release.
-    pub fn is_press(&self) -> bool {
-        labcraft_types::panel::kind(&self.kind).is_some_and(|kind| kind.run == labcraft_types::panel::Run::Press)
     }
 }
 

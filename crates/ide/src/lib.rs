@@ -3396,6 +3396,13 @@ impl Ide {
             arms::Closed::Cancelled => {}
             arms::Closed::Picked(arm) => {
                 self.send_edit(host, view, &list.function, "structure.add_arm", json!({ "structure": list.structure, "patterns": arm }));
+                // The new arm, last of the `events`, is the one shown (decision of the owner, 2026-12-17): the session
+                // takes the two commands in order.
+                let drawing = self.drawn.get(&list.function).and_then(|drawn| drawn.canvas.drawing());
+                if let Some(node) = drawing.and_then(|drawing| drawing.placed.iter().find(|node| node.name == list.structure)) {
+                    let state = json!({ "arms": { node.key.clone(): node.holds.len() } });
+                    self.asked.push(CommandRef::with_params("view.set_state", json!({ "function": list.function, "state": state })));
+                }
             }
             arms::Closed::Typed(text) => {
                 if self.drawn.get_mut(&list.function).is_some_and(|drawn| drawn.canvas.type_arm(&list.structure, &text)) {
