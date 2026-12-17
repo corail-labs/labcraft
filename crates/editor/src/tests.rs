@@ -2763,10 +2763,9 @@ fn a_highlight_fades_at_its_end_unless_motion_is_reduced() {
     assert!((wait(10.5, false, true) - (HIGHLIGHT_SECONDS - 0.5)).abs() < 1e-9, "with reduced motion, at its end");
 }
 
-/// A line that grows the placement upward moves the whole drawing down: the canvas scrolls by as much, so that the
-/// nodes stay where they were on the screen (#266, notation 2.1).
-#[test]
-fn a_placement_that_grows_upward_keeps_the_nodes_still_on_the_screen() {
+/// `main` of a bench, over the functions of `labcraft-dev` that it calls: `dmm` opens, `raw` reads, `#close` closes, on the
+/// error chain, then `last`, then `layout`.
+fn bench(last: &str, layout: &str) -> Arc<Drawing> {
     let dev =
         |name: &str, signature: &str| format!("labcraft 1\n\nextern rust(crate: \"labcraft-dev\", function: \"{name}\")\nfn {name}{signature}\n");
     let (open, query, close) = (
@@ -2774,35 +2773,39 @@ fn a_placement_that_grows_upward_keeps_the_nodes_still_on_the_screen() {
         dev("query_f64", "(session: session, command: string, err: error = none) -> (value: f64, session: session, err: error)"),
         dev("close", "(session: session, err: error = none) -> (err: error)"),
     );
-    let main = |last: &str| {
-        format!(
-            "labcraft 1\n\nuse core\nuse dev\n\nfn main(resource: string, err: error = none) -> (value: f64, err: error) {{\n    \
-             dmm, e1 = dev.open(resource, err: err)\n    raw, dmm2, e2 = dev.query_f64(dmm, \"MEAS:VOLT:DC?\", err: e1)\n    \
-             #close: e3 = dev.close(dmm2, err: e2)\n{last}    err = e3\n}}\n"
-        )
-    };
-    let drawn = |main: &str| {
-        let files = [
-            ("main.lcf", main),
-            ("dev/session.lct", "labcraft 1\n\ntype session = opaque\n"),
-            ("dev/open.lcf", open.as_str()),
-            ("dev/query_f64.lcf", query.as_str()),
-            ("dev/close.lcf", close.as_str()),
-        ];
-        drawing_of(&files, &ViewState::default())
-    };
-    let before = drawn(&main("    value = core.abs(raw)\n"));
-    let after = drawn(&main("    probe = core.select(true, raw, raw)\n    value = core.abs(probe)\n"));
+    let main = format!(
+        "labcraft 1\n\nuse core\nuse dev\n\nfn main(resource: string, err: error = none) -> (value: f64, err: error) {{\n    \
+         dmm, e1 = dev.open(resource, err: err)\n    raw, dmm2, e2 = dev.query_f64(dmm, \"MEAS:VOLT:DC?\", err: e1)\n    \
+         #close: e3 = dev.close(dmm2, err: e2)\n{last}    err = e3\n}}\n{layout}"
+    );
+    let files = [
+        ("main.lcf", main.as_str()),
+        ("dev/session.lct", "labcraft 1\n\ntype session = opaque\n"),
+        ("dev/open.lcf", open.as_str()),
+        ("dev/query_f64.lcf", query.as_str()),
+        ("dev/close.lcf", close.as_str()),
+    ];
+    drawing_of(&files, &ViewState::default())
+}
+
+/// Where the node `key` of `drawing` is on the screen of `canvas`, in hundredths of a point of the screen, so that a
+/// rounding of the last bit does not count.
+fn on_screen(canvas: &Canvas, drawing: &Drawing, key: &str) -> Vec2 {
+    let (zoom, origin) = canvas.viewport();
+    let placed = drawing.placed.iter().find(|placed| placed.key == key).unwrap();
+    (((Vec2::new(placed.x as f32, placed.y as f32) / 100.0 - origin) * zoom) * 100.0).round()
+}
+
+/// A line that grows the placement upward moves the whole drawing down: the canvas scrolls by as much, so that the
+/// nodes stay where they were on the screen (#266, notation 2.1).
+#[test]
+fn a_placement_that_grows_upward_keeps_the_nodes_still_on_the_screen() {
+    let before = bench("    value = core.abs(raw)\n", "");
+    let after = bench("    probe = core.select(true, raw, raw)\n    value = core.abs(probe)\n", "");
     let ctx = context();
     let mut canvas = Canvas::new();
     canvas.set_drawing(before.clone(), true);
     frame(&ctx, &mut canvas, &Shown::default(), input(0.0));
-    let on_screen = |canvas: &Canvas, drawing: &Drawing, key: &str| {
-        let (zoom, origin) = canvas.viewport();
-        let placed = drawing.placed.iter().find(|placed| placed.key == key).unwrap();
-        // In hundredths of a point of the screen, so that a rounding of the last bit does not count.
-        (((Vec2::new(placed.x as f32, placed.y as f32) / 100.0 - origin) * zoom) * 100.0).round()
-    };
     // `e3` is the output of the node `#close`.
     let keys = ["dmm", "raw", "#close"];
     let was: Vec<Vec2> = keys.iter().map(|key| on_screen(&canvas, &before, key)).collect();
@@ -2816,6 +2819,32 @@ fn a_placement_that_grows_upward_keeps_the_nodes_still_on_the_screen() {
     // Each at the same height on the screen; `#close` alone moves across, one column on, since the probe takes one.
     assert_eq!(was.iter().map(|at| at.y).collect::<Vec<_>>(), now.iter().map(|at| at.y).collect::<Vec<_>>());
     assert_eq!(was[..2], now[..2]);
+}
+
+/// The first node of the error chain moved down: the axis of the frame of the function goes through it (notation 2.1), so
+/// the whole drawing follows it, and the canvas follows the frame: the node is on the screen where it was dropped, and the
+/// rest of the drawing moves with it (decision of the owner, 2026-12-17, #755).
+#[test]
+fn the_first_node_of_the_chain_moved_is_on_the_screen_where_it_was_dropped() {
+    let before = bench("    value = core.abs(raw)\n", "");
+    let at = before.placed.iter().position(|placed| placed.key == "dmm").unwrap();
+    let (x, y) = before.in_frame(at).unwrap();
+    let after = bench("    value = core.abs(raw)\n", &format!("\nlayout {{\n    node dmm at ({}, {})\n}}\n", x / 100, y / 100 + 16));
+    let ctx = context();
+    let mut canvas = Canvas::new();
+    canvas.set_drawing(before.clone(), true);
+    frame(&ctx, &mut canvas, &Shown::default(), input(0.0));
+    let (zoom, _) = canvas.viewport();
+    let was = ["dmm", "raw"].map(|key| on_screen(&canvas, &before, key));
+    let down = |key: &str| {
+        let [old, new] = [&before, &after].map(|drawing| drawing.placed.iter().find(|placed| placed.key == key).unwrap().y);
+        new - old
+    };
+    assert_eq!(down("raw"), down("dmm"), "the chain follows its first node");
+    canvas.set_drawing(after.clone(), true);
+    let now = ["dmm", "raw"].map(|key| on_screen(&canvas, &after, key));
+    let dropped = Vec2::new(0.0, (16.0 * zoom * 100.0).round());
+    assert_eq!(now, [was[0] + dropped, was[1] + dropped], "where it was dropped, the chain with it");
 }
 
 #[test]

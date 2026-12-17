@@ -1939,8 +1939,9 @@ fuzzing looks for (12.10).
   (notation 2.1; decision of the owner, 2026-11-17); what the frame of a loop or of an arm in tabs grows upward stands
   above the block of its structure (`Sized::over`, `Placed::over`), which the placement of the body around does not
   count, so that the structure keeps its place and the frame around grows upward instead. What such a frame grows
-  downward raises a structure off the chain, which stands on what is below it: the canvas follows its frame (12.6, #724).
-  The scenario 5 test holds both, the scroll of the canvas counted, moving each node down and up.
+  downward raises a structure off the chain, which stands on what is below it: the canvas follows its frame (12.6, #724),
+  and the frame of the function too, whose axis follows the first node of its chain (#755). The scenario 5 test holds
+  both, the scroll of the canvas counted, moving each node down and up.
 - **As #363 writes them.** The routes of a body are made from what its placement leaves (`Routing`, by body in
   `Drawing::routing`, which the web viewer gets too, empty for a body past the budget below): where each node stands and
   what it reaches across, up and down; where each wire leaves and reaches its terminals, at a node from the corner of
@@ -2133,8 +2134,9 @@ pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gestur
   the viewport follows the whole drawing (`labcraft_diagram::shift_between`, notation 2.1): across, the frame of the
   function, which a node placed left of it moves (spec 11); down, the shift that the most nodes share among those that
   kept their `layout` entry, as when the placement grows upward or a node is placed above the frame. A node that the file
-  moves does not count in that shift; when the file moved nodes in the frame of one structure alone, the viewport follows
-  that frame instead, so that they stay where they were dropped (#724). The glide and the figure of stability count from
+  moves does not count in that shift; when the file placed nodes in one frame alone, the viewport follows that frame
+  instead, so that they stay where they were dropped (#724): a node moved there, or that came into it with its place
+  (`node.reframe`, `node.add` with `at`), or else went from it (#755). The glide and the figure of stability count from
   the same shift; the highlight of what an agent touched compares the waypoints of a wire from the origin of the frame
   that holds it, which can move by itself. A right-click on a fixed node opens its
   menu, "Remove the fixed position"; the pin is drawn by `pins.rs` under the setting "mark the fixed nodes"

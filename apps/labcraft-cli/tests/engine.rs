@@ -608,18 +608,13 @@ fn scenario_5_moving_a_node_changes_one_entry_of_layout() {
                         // the file places, which `LC7005` names.
                         let covered = covered_nodes(&after);
                         assert!(covered.is_empty(), "{function}, {}: {covered:?}", placed.name);
-                        // And on the screen: the canvas follows `shift_between` (#266), and the frame of a structure stays
+                        // And on the screen: the canvas follows `shift_between` (#266), and the frame of the node stays
                         // where it was once that is counted, so the node goes where it is dropped (decisions of the owner,
-                        // 2026-11-17 and 2026-12-17, #724). Not held for the frame of the function, whose axis follows the
+                        // 2026-11-17 and 2026-12-17, #724, #755), in the frame of the function too, whose axis follows the
                         // first node of its chain (notation 2.1).
                         let was = before.bodies[placed.body].origin;
-                        let landed = match placed.body {
-                            0 => was,
-                            body => {
-                                let shift = labcraft_diagram::shift_between(&before, &after);
-                                (after.bodies[body].origin.0 - shift.0, after.bodies[body].origin.1 - shift.1)
-                            }
-                        };
+                        let shift = labcraft_diagram::shift_between(&before, &after);
+                        let landed = (after.bodies[placed.body].origin.0 - shift.0, after.bodies[placed.body].origin.1 - shift.1);
                         // The header of an unfolded `match` that rose takes its selector with it (notation 5.2), whose wire
                         // can need one more slot before the structure: across by a slot of 8 at most, counted, not held
                         // (decision of the owner, 2026-11-23, #192).
@@ -646,12 +641,9 @@ fn scenario_5_moving_a_node_changes_one_entry_of_layout() {
                         assert!(parted <= grew, "{function}, {}: its frame parted by {parted}, the structures grew by {grew}", placed.name);
                         ok(&mut session, "history.undo", json!({}));
                         session.files_changed();
-                        // The undo of a move in a structure takes the canvas back where it was.
-                        if placed.body != 0 {
-                            let undone = session.view().main.drawing.clone().unwrap();
-                            let (there, back) = (labcraft_diagram::shift_between(&before, &after), labcraft_diagram::shift_between(&after, &undone));
-                            assert_eq!(back, (-there.0, -there.1), "{function}, {}: its undo", placed.name);
-                        }
+                        // The undo of a move takes the canvas back where it was.
+                        let undone = session.view().main.drawing.clone().unwrap();
+                        assert_eq!(labcraft_diagram::shift_between(&after, &undone), (-shift.0, -shift.1), "{function}, {}: its undo", placed.name);
                         assert_eq!(String::from_utf8(memory.get(&path).unwrap()).unwrap(), text, "undo gives the bytes back");
                         moved += 1;
                         labels += usize::from(labelled);

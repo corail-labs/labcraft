@@ -4726,10 +4726,10 @@ fn a_node_that_gets_its_label_with_its_move_stays_where_it_was_dropped() {
     }
 }
 
-/// A node added in an arm is not a move: the canvas follows what the most nodes share, and the same way back, even when
-/// the line of the new node is that of a node that the file fixes.
+/// A node added free in an arm is not a move: the placement puts it, and the canvas follows what the most nodes share, and
+/// the same way back, even when the line of the new node is that of a node that the file fixes.
 #[test]
-fn a_node_added_in_an_arm_is_not_a_move_of_its_frame() {
+fn a_node_added_free_in_an_arm_is_not_a_move_of_its_frame() {
     let (s, t) = ("s = core.neg(a)", "t = core.abs(a)");
     let free = arm_of(&[s, t], "");
     let layout = format!("{}{}", entry_from(&free, "s", (0, 0)), entry_from(&free, "t", (0, 40)));
@@ -4740,17 +4740,103 @@ fn a_node_added_in_an_arm_is_not_a_move_of_its_frame() {
     assert_eq!(crate::shift_between(&after, &before), (0, -chain));
 }
 
-/// A node surrounded, or replaced by another, is not a move either, though as many nodes come as go.
+/// A node added in an arm where it is dropped (`node.add` with `at`) stays there on the screen: the canvas follows the frame
+/// of the arm, which parts from the chain as the structure grows, and the same way back at its undo (#755).
 #[test]
-fn a_node_replaced_in_an_arm_is_not_a_move_of_its_frame() {
+fn a_node_added_in_an_arm_where_it_is_dropped_stays_there() {
+    let (s, t) = ("s = core.neg(a)", "t = core.abs(a)");
+    let free = arm_of(&[s, t], "");
+    let layout = format!("{}{}", entry_from(&free, "s", (0, 0)), entry_from(&free, "t", (0, 40)));
+    let before = arm_of(&[s, t], &layout);
+    let arm = |drawing: &crate::Drawing| drawing.bodies[placed_named(drawing, "y").holds[0]].origin;
+    for at in [(48, 160), (8, -40)] {
+        let after = arm_of(&["k = core.add(a, a)", s, t], &format!("{layout}    node k at ({}, {})\n", at.0, at.1));
+        let shift = crate::shift_between(&before, &after);
+        let k = placed_named(&after, "k");
+        let dropped = (arm(&before).0 + at.0 * 100, arm(&before).1 + at.1 * 100);
+        assert_eq!((k.x - shift.0, k.y + k.over - shift.1), dropped, "at {at:?}: where it was dropped");
+        let chain = placed_named(&after, "e3").y - placed_named(&before, "e3").y;
+        assert_ne!(shift.1, chain, "at {at:?}: the arm parts from the chain");
+        assert_eq!(crate::shift_between(&after, &before), (-shift.0, -shift.1), "at {at:?}: its undo");
+    }
+}
+
+/// A node replaced by another free one is not a move, though as many nodes come as go; a structure drawn around it, which
+/// its entry places, is a node added to the arm, which the canvas follows.
+#[test]
+fn a_node_replaced_in_an_arm_moves_the_canvas_with_its_place_alone() {
     let before = arm_of(&["s = core.neg(a)"], "");
     let surrounded = ["k = match c {", "    true => {", "        s = core.neg(a)", "        yield s", "    }", "    _ => yield 0.0", "}"];
-    let after = arm_of(&surrounded, "    node k at (48, 160)\n");
-    let chain = placed_named(&after, "e3").y - placed_named(&before, "e3").y;
     let arm = |drawing: &crate::Drawing| drawing.bodies[placed_named(drawing, "y").holds[0]].origin.1;
-    assert_ne!(chain, arm(&after) - arm(&before), "the arm parts from the chain");
+    let free = arm_of(&surrounded, "");
+    let chain = placed_named(&free, "e3").y - placed_named(&before, "e3").y;
+    assert_eq!(crate::shift_between(&before, &free), (0, chain));
+    assert_eq!(crate::shift_between(&free, &before), (0, -chain));
+    let drawn = arm_of(&surrounded, "    node k at (48, 160)\n");
+    let chain = placed_named(&drawn, "e3").y - placed_named(&before, "e3").y;
+    assert_ne!(chain, arm(&drawn) - arm(&before), "the arm parts from the chain");
+    assert_eq!(crate::shift_between(&before, &drawn), (0, arm(&drawn) - arm(&before)));
+    assert_eq!(crate::shift_between(&drawn, &before), (0, arm(&before) - arm(&drawn)));
+}
+
+/// A node dropped into an arm from the frame of the function (`node.reframe` with `at`) stays where it was dropped: the
+/// canvas follows the frame it came into (#755).
+#[test]
+fn a_node_dropped_into_an_arm_stays_where_it_was_dropped() {
+    let outside = OFF_THE_CHAIN.replace("    y = handle", "    u = core.neg(a)\n    y = handle");
+    let inside = OFF_THE_CHAIN.replace("            s = core.add", "            u = core.neg(a)\n            s = core.add");
+    let before = drawing_with_steps(&outside);
+    let arm = |drawing: &crate::Drawing| drawing.bodies[placed_named(drawing, "t").body].origin;
+    for at in [(8, 160), (16, -40)] {
+        let after = drawing_with_steps(&format!("{inside}\nlayout {{\n    node u at ({}, {})\n}}\n", at.0, at.1));
+        let shift = crate::shift_between(&before, &after);
+        let u = placed_named(&after, "u");
+        assert_eq!(u.body, placed_named(&after, "t").body);
+        let dropped = (arm(&before).0 + at.0 * 100, arm(&before).1 + at.1 * 100);
+        assert_eq!((u.x - shift.0, u.y + u.over - shift.1), dropped, "at {at:?}: where it was dropped");
+        let chain = placed_named(&after, "e3").y - placed_named(&before, "e3").y;
+        assert_ne!(shift.1, chain, "at {at:?}: the arm parts from the chain");
+        // Free before the drop, it went from the arm with its place at the undo, which the canvas follows back.
+        assert_eq!(crate::shift_between(&after, &before), (-shift.0, -shift.1), "at {at:?}: its undo");
+    }
+}
+
+/// An arm that goes keys the arms after it again (`y:3` becomes `y:2`): their nodes neither came nor went, and an arm is
+/// found again by its patterns, not its place, so the canvas follows what the most nodes share.
+#[test]
+fn an_arm_that_goes_moves_no_node_into_the_next() {
+    let main = |arms: &str, layout: &str| {
+        format!(
+            "labcraft 1\n\nuse core\n\nfn main(a: f64, n: i64, err: error = none) -> (y: f64, err: error) {{\n    e1 = step(err: err)\n    \
+             y = match n {{\n{arms}        _ => {{\n            s = core.neg(a)\n            yield s\n        }}\n    }}\n    \
+             e2 = step(err: e1)\n    e3 = step(err: e2)\n    err = step(err: e3)\n}}\n\nlayout {{\n    node s at (8, 40)\n{layout}}}\n"
+        )
+    };
+    let tall = "        1 => {\n            k = core.abs(a)\n            yield k\n        }\n";
+    let one = "        2 => yield a\n";
+    let before = drawing_with_steps(&main(&format!("{tall}{one}"), "    node k at (8, 200)\n"));
+    let after = drawing_with_steps(&main(one, ""));
+    let chain = placed_named(&after, "e3").y - placed_named(&before, "e3").y;
+    let arm = |drawing: &crate::Drawing| drawing.bodies[placed_named(drawing, "y").holds[1]].origin.1;
+    assert_ne!(arm(&after) - arm(&before), chain, "the second arm of before is not the second of after");
     assert_eq!(crate::shift_between(&before, &after), (0, chain));
     assert_eq!(crate::shift_between(&after, &before), (0, -chain));
+}
+
+/// A node moved in the frame of the function stays where it was dropped, the first node of the error chain too, whose
+/// axis the rest of the drawing follows (notation 2.1): the canvas follows the frame of the function (#755).
+#[test]
+fn a_node_moved_in_the_frame_of_the_function_stays_where_it_was_dropped() {
+    let before = off_the_chain("");
+    for name in ["e1", "e2", "y"] {
+        for by in [16, 64, -40] {
+            let after = off_the_chain(&entry_from(&before, name, (0, by)));
+            let shift = crate::shift_between(&before, &after);
+            let (was, now) = (placed_named(&before, name), placed_named(&after, name));
+            assert_eq!((now.x - shift.0 - was.x, now.y - shift.1 - was.y), (0, by * 100), "{name} by {by}: where it was dropped");
+            assert_eq!(crate::shift_between(&after, &before), (-shift.0, -shift.1), "{name} by {by}: its undo");
+        }
+    }
 }
 
 /// Two structures without a name in one arm: the label of the first changes the rank of the second, whose nodes stay.
