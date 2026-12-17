@@ -1190,6 +1190,20 @@ pub(crate) fn call_args<'e>(edit: &'e mut Edit, loc: &Loc) -> Result<&'e mut Box
 /// in its position when every parameter before it is given by position, by name otherwise. A value of a variadic parameter
 /// is positional: the parameters before it are given by position first, a hole where nothing feeds them (9.1).
 pub(crate) fn add_arg(edit: &mut Edit, loc: &Loc, callable: &Callable, param: usize, variadic: bool, operand: Operand) -> Result<(), EditError> {
+    place_arg(edit, loc, callable, param, variadic, false, operand)
+}
+
+/// [`add_arg`], and with `by_position`, the value goes in its position whatever gives the parameters before it, as a value of
+/// a variadic parameter goes: the unit of `core.with_unit(raw, [V])`, which the text writes there (`node.set_unit`).
+pub(crate) fn place_arg(
+    edit: &mut Edit,
+    loc: &Loc,
+    callable: &Callable,
+    param: usize,
+    variadic: bool,
+    by_position: bool,
+    operand: Operand,
+) -> Result<(), EditError> {
     let names: Vec<Name> = callable.inputs.iter().map(|input| edit.intern(&input.name)).collect();
     let mut ids = Vec::with_capacity(param + 2);
     for _ in 0..=param + 1 {
@@ -1200,7 +1214,7 @@ pub(crate) fn add_arg(edit: &mut Edit, loc: &Loc, callable: &Callable, param: us
     let positional = list.iter().take_while(|arg| matches!(arg, Arg::Value { name: None, .. })).count();
     let value_id = ids.pop().unwrap_or_else(|| labcraft_graph_id_fallback(&list));
     let named_only = callable.inputs.get(param).is_some_and(|input| input.named_only);
-    if variadic || (positional == param && !named_only) {
+    if variadic || ((by_position || positional == param) && !named_only) {
         let target = if variadic { callable.inputs.iter().position(|input| input.variadic).unwrap_or(param) } else { param };
         // The parameters before it, by position: a named argument moves to its place, a hole fills the others.
         let mut head: Vec<Arg> = list.drain(..positional).collect();

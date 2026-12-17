@@ -48,6 +48,8 @@ impl Judge for Table {
         match call {
             "core.add" | "core.mul" | "core.div" | "core.quotient" => function(Some("core"), vec![input("a", true), input("b", true)], &["result"]),
             "core.abs" => function(Some("core"), vec![input("x", true)], &["result"]),
+            // Their unit is text written in the call, with no terminal (spec A.1).
+            "core.with_unit" | "core.unitless" => function(Some("core"), vec![input("x", true), input("unit", true)], &["result"]),
             "visa.open" => function(Some("visa"), vec![input("resource", true), input("err", false)], &["session", "err"]),
             "sound.beep" => function(Some("sound"), vec![input("err", false)], &[]),
             "array.repeat" => function(Some("array"), vec![input("item", true), input("count", true), input("err", false)], &["array", "err"]),

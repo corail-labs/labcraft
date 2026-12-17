@@ -450,6 +450,14 @@ fn dimensions_of(text: &str) -> Option<u8> {
     u8::try_from(value).ok()
 }
 
+/// What the check says of a written unit that [`unit_of`] refuses, its code being [`UnitError::code`].
+pub(crate) fn unit_mistake(error: &UnitError) -> String {
+    match error {
+        UnitError::Unknown(name) => format!("unknown unit `{name}`"),
+        _ => "this unit is out of bounds: an exponent goes beyond 127, or the scale beyond 1e300".to_owned(),
+    }
+}
+
 /// A `UnitExpr` has the shape that `parse_unit` reads from a text: equal precedence, from left to right.
 pub(crate) fn unit_of(expr: &UnitExpr, names: &Interner) -> Result<Unit, UnitError> {
     let mut unit = term_of(&expr.first, names)?;
@@ -1504,11 +1512,7 @@ impl<'a> Pass<'a> {
         match unit_of(expr, self.names) {
             Ok(unit) => self.intern(Ty::Number { kind, unit }, scope, named.id),
             Err(error) => {
-                let message = match &error {
-                    UnitError::Unknown(name) => format!("unknown unit `{name}`"),
-                    _ => "this unit is out of bounds: an exponent goes beyond 127, or the scale beyond 1e300".to_owned(),
-                };
-                self.error(scope, error.code(), message, expr.id);
+                self.error(scope, error.code(), unit_mistake(&error), expr.id);
                 TyId::ERROR
             }
         }

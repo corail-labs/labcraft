@@ -285,6 +285,7 @@ fn the_glide_eases_from_the_old_place() {
             below: 0,
             generics: Vec::new(),
             types: Vec::new(),
+            unit_glyph: false,
             coarse: labcraft_diagram::COARSE_NODE,
         }],
         ..Drawing::default()
@@ -3156,6 +3157,35 @@ fn a_double_click_on_the_body_of_a_call_to_a_function_of_the_project_asks_to_ope
     let intents = double_click(&ctx, &mut canvas, centre_of(&drawn, "r"), 0.2);
     assert!(intents.contains(&Intent::Open { function: "g".to_owned() }), "{intents:?}");
     assert!(!canvas.field_open(), "no field");
+}
+
+/// Notation 2.7 (#378): a double-click on the glyph of a `core.with_unit` or a `core.unitless`, with a unit or without
+/// one, asks for the list of the units of that node; on its terminal, or on another primitive, it does not. The list of a
+/// node that quick insertion added opens below its block.
+#[test]
+fn a_double_click_on_the_glyph_of_a_unit_asks_for_the_list_of_the_units() {
+    let text = "labcraft 1\n\nuse core\n\nfn main(a: f64) -> (y: f64[V], u: f64, z: f64, w: f64) {\n    y = core.with_unit(a, [V])\n    u = core.unitless(y, [V])\n    z = core.abs(a)\n    w = core.with_unit(a)\n}\n";
+    let drawn = drawing(text, &ViewState::default());
+    let picks = |intents: &[Intent]| -> Vec<String> {
+        intents.iter().filter_map(|intent| if let Intent::PickUnit { node } = intent { Some(node.clone()) } else { None }).collect()
+    };
+    for node in ["y", "u", "w"] {
+        let (ctx, mut canvas) = canvas_of(&drawn);
+        let intents = double_click(&ctx, &mut canvas, centre_of(&drawn, node), 0.2);
+        assert_eq!(picks(&intents), [node], "{intents:?}");
+        assert!(!canvas.field_open(), "no field");
+    }
+    let (ctx, mut canvas) = canvas_of(&drawn);
+    assert!(picks(&double_click(&ctx, &mut canvas, centre_of(&drawn, "z"), 0.2)).is_empty());
+    let (ctx, mut canvas) = canvas_of(&drawn);
+    assert!(picks(&double_click(&ctx, &mut canvas, port_of(&drawn, "y.x", true), 0.2)).is_empty());
+    // Below the block of the node: the list follows it on the screen.
+    let (_, canvas) = canvas_of(&drawn);
+    let below = canvas.unit_list_at("w").expect("w is drawn");
+    let w = drawn.placed.iter().find(|placed| placed.name == "w").unwrap();
+    let bottom = canvas.screen_of(Pos2::new(w.x as f32, (w.y + w.height) as f32) / 100.0);
+    assert!(below.y >= bottom.y, "{below:?} below {bottom:?}");
+    assert_eq!((canvas.unit_list_at("z"), canvas.unit_list_at("gone")), (None, None));
 }
 
 #[test]

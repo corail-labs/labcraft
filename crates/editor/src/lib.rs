@@ -254,6 +254,9 @@ pub enum Intent {
     /// of its type `variables`, in order, then writes them with `node.set_types` of `node` (decision of the owner,
     /// 2026-12-09).
     PickTypes { node: String, variables: Vec<String> },
+    /// A double-click on the glyph of a `core.with_unit` or a `core.unitless` (notation 2.7): the host opens the list of
+    /// the units, searched as "Type…" searches them, and writes the one chosen with `node.set_unit` of `node`.
+    PickUnit { node: String },
     /// `node.set_types` of `node`: "Remove the types" of the menu of a call that writes some, with none.
     SetTypes { node: String, types: Vec<String> },
     /// "Make an input of the function", "Make an output of the function" (notation 2.4): `signature.add` of `terminal`
@@ -1346,6 +1349,15 @@ impl Canvas {
             input.intents.push(Intent::Open { function });
             consumed = true;
         }
+        // A double-click on the glyph of a `core.with_unit` or a `core.unitless` opens the list of the units (notation 2.7).
+        if response.double_clicked()
+            && !consumed
+            && let Some(at) = response.interact_pointer_pos()
+            && let Some(node) = self.unit_glyph_at(frame, unit_of(at))
+        {
+            input.intents.push(Intent::PickUnit { node });
+            consumed = true;
+        }
         self.select_by_pointer(response, frame, shown, clicked_unit.filter(|_| !consumed), input);
         self.select_by_keys(ui, response, frame, input);
         // The number typed into a selector: Enter chooses that iteration, from 1 as the selector counts; Escape, or a click
@@ -1479,6 +1491,15 @@ impl Canvas {
         let visible = |within: Option<usize>| frame.visible(within);
         let on_terminal = port_at(&frame.drawing, unit, (6.0 / self.viewport.zoom).max(5.0), &visible).is_some();
         (!on_terminal).then(|| function.clone())
+    }
+
+    /// The `core.with_unit` or `core.unitless` whose glyph, the body of its block, is at `unit`, by its name: not on one of
+    /// its terminals, which have their own gestures.
+    fn unit_glyph_at(&self, frame: &Frame, unit: Pos2) -> Option<String> {
+        let placed = frame.drawing.placed.get(frame.hovered?).filter(|found| found.unit_glyph && !found.name.is_empty())?;
+        let visible = |within: Option<usize>| frame.visible(within);
+        let on_terminal = port_at(&frame.drawing, unit, (6.0 / self.viewport.zoom).max(5.0), &visible).is_some();
+        (!on_terminal).then(|| placed.name.clone())
     }
 
     /// Opens the list of the elements on the input `found` of [`Drawing::element_inputs`] (#525): under `pointer`, in

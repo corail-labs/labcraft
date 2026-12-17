@@ -33,5 +33,5 @@ pub use report::{
     Node, Position, Related, Report, Span, Status, Wire, cut_text,
 };
 pub use ty::{Bound, Fit, FitKey, FnParam, LibraryId, MAX_ARRAY_DIMENSIONS, NumberKind, Ty, TyId, TypeOutOfBounds, TypeTable, Variant};
-pub use unit::{AmbiguousUnit, Unit, UnitError, parse_unit, typed_quantity};
+pub use unit::{AmbiguousUnit, Unit, UnitError, parse_unit, typed_quantity, unit_names};
 pub use wire_name::WireName;

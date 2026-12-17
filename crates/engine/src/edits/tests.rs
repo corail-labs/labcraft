@@ -604,6 +604,45 @@ fn the_fields_in_place_are_steps_of_history() {
     assert_eq!(text(&memory, "/p/h.lcf"), before);
 }
 
+/// `node.set_unit` through the session (commands.md 6.7, acceptance-0.8.0.md, scenario 4, point 6): `with_unit` inserted,
+/// `V` chosen, `raw` wired gives `core.with_unit(raw, [V])` and no `LC2101`, which the real check judges; a text that is no
+/// unit is refused with the message of `check`; `null` takes the unit away and `check` gives `LC2101`. Each is one step,
+/// and undo gives back each byte of a text that was not canonical.
+#[test]
+fn the_unit_of_a_with_unit_is_a_step_of_history() {
+    let (mut session, memory) = session();
+    let before = "labcraft 1\n\nuse core\n\nfn h(raw: f64) -> (y: f64) {\n  y   =   raw\n}\n";
+    memory.put("/p/h.lcf", before);
+    let codes = |result: &Value| -> Vec<String> {
+        result["diagnostics"].as_array().into_iter().flatten().filter_map(|diagnostic| diagnostic["code"].as_str().map(str::to_owned)).collect()
+    };
+    let added = ok(&mut session, "node.add", json!({ "file": "h.lcf", "call": "core.with_unit" }));
+    let node = added["names"]["node"].as_str().unwrap_or_default().to_owned();
+    let set = ok(&mut session, "node.set_unit", json!({ "file": "h.lcf", "node": node, "unit": "V" }));
+    assert!(text(&memory, "/p/h.lcf").contains(&format!("    {node} = core.with_unit(?, [V])\n")), "{}", text(&memory, "/p/h.lcf"));
+    // Only the hole of its value is left (9.1): the unit is given.
+    assert_eq!(codes(&set), ["LC2101"], "{set}");
+    let wired = ok(&mut session, "wire.connect", json!({ "file": "h.lcf", "from": "raw", "to": format!("{node}.x") }));
+    assert!(text(&memory, "/p/h.lcf").contains(&format!("    {node} = core.with_unit(raw, [V])\n")), "{}", text(&memory, "/p/h.lcf"));
+    assert!(!codes(&wired).iter().any(|code| code == "LC2101"), "{wired}");
+    let author = Author::User;
+    let bad = refused(&mut session, &author, "node.set_unit", json!({ "file": "h.lcf", "node": node, "unit": "Vx" }));
+    assert_eq!((bad.code, bad.parameter.as_deref()), ("params.invalid", Some("unit")));
+    assert!(bad.message.contains("unknown unit `Vx`"), "{}", bad.message);
+    let other = refused(&mut session, &author, "node.set_unit", json!({ "file": "h.lcf", "node": node, "unit": 5 }));
+    assert_eq!((other.code, other.parameter.as_deref()), ("params.invalid", Some("unit")));
+    let taken = ok(&mut session, "node.set_unit", json!({ "file": "h.lcf", "node": node, "unit": null }));
+    assert!(text(&memory, "/p/h.lcf").contains(&format!("    {node} = core.with_unit(raw)\n")), "{}", text(&memory, "/p/h.lcf"));
+    assert_eq!(codes(&taken), ["LC2101"], "{taken}");
+    let undone = ok(&mut session, "history.undo", json!({}));
+    assert_eq!(undone["label"], json!("Set Unit"));
+    assert!(text(&memory, "/p/h.lcf").contains(&format!("    {node} = core.with_unit(raw, [V])\n")));
+    for _ in 0..3 {
+        ok(&mut session, "history.undo", json!({}));
+    }
+    assert_eq!(text(&memory, "/p/h.lcf"), before, "byte for byte");
+}
+
 /// `node.set_types` and `node.add` with type arguments through the session (commands.md 9.10): what the real check knows of
 /// the primitives of A.5 judges the call, and undo gives back each byte. The texts are written by hand from spec 3.5.
 #[test]

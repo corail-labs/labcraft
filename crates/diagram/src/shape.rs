@@ -1054,6 +1054,10 @@ pub struct Placed {
     /// away. Empty when it writes none, and for another node.
     #[cfg_attr(feature = "serde", serde(default))]
     pub types: Vec<String>,
+    /// A `core.with_unit` or a `core.unitless`, whose glyph shows its unit, or a hole without one: a double-click on it
+    /// opens the list of the units (notation 2.7). False for another node.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub unit_glyph: bool,
     /// Its plain rectangle below the coarse zoom (notation 7): a compact block in the colours of its body and its
     /// outline, another node in [`COARSE_NODE`].
     #[cfg_attr(feature = "serde", serde(default = "coarse_node"))]

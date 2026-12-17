@@ -645,6 +645,26 @@ pub(super) fn catalog() -> Vec<Command> {
             false,
         ),
         editing(
+            "node.set_unit",
+            "Set Unit",
+            "Write the unit of a `core.with_unit` or a `core.unitless`",
+            "Writes the unit of a `core.with_unit` or a `core.unitless` (spec 3.3), as the text writes it without its brackets: `V`, `kg/(m*s)`. `null` takes it away, and `check` gives `LC2101`. A text that is no unit is `params.invalid`, with the message of `check`, and so is another node; a unit of another dimension is written, and `check` says so (`LC3005`).",
+            object(
+                &[
+                    ("file", string(FILE)),
+                    ("node", string("The `core.with_unit` or `core.unitless` node.")),
+                    (
+                        "unit",
+                        json!({ "type": ["string", "null"], "description": "The unit without its brackets: `V`, `kg/(m*s)`; `null` takes it away." }),
+                    ),
+                    ("expected_revision", revision()),
+                ],
+                &["file", "node", "unit"],
+            ),
+            EDIT_ERRORS,
+            false,
+        ),
+        editing(
             "node.set_types",
             "Set Types",
             "Write the type arguments of a call",

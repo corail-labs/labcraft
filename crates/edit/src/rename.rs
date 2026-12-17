@@ -1,10 +1,11 @@
 //! The names that a user writes in a field in place (commands.md 6.7, visual notation 2.6): `value.rename`, the name of a
-//! value or a label everywhere in the function; `node.set_label`, the one command that names a node by its line; and
-//! `node.set_template`, the template of a `string.format`, whose fields are its other inputs.
+//! value or a label everywhere in the function; `node.set_label`, the one command that names a node by its line;
+//! `node.set_template`, the template of a `string.format`, whose fields are its other inputs; and `node.set_unit`, the
+//! unit of a `core.with_unit` or a `core.unitless` (visual notation 2.7).
 
 use std::collections::BTreeSet;
 
-use labcraft_graph::{Arg, Label, LayoutKind, Operand, OrderRef};
+use labcraft_graph::{Arg, Label, LayoutKind, Operand, OrderRef, Rhs, StatementKind};
 use labcraft_types::Name;
 
 use crate::add::read_constant;
@@ -12,7 +13,7 @@ use crate::model::Edit;
 use crate::names::{given, rename, taken};
 use crate::refs::{NodeName, find_nodes, nearest, node};
 use crate::scope::{self, Bound};
-use crate::wire::{forget_wire, format_call, statement_node, step_five, template_of};
+use crate::wire::{edit_node_text, forget_wire, format_call, place_arg, statement_node, step_five, template_of};
 use crate::{EditError, Edited, Judge, cut};
 
 /// `value.rename`.
@@ -212,4 +213,83 @@ pub(crate) fn set_template(edit: &mut Edit, judge: &dyn Judge, node_name: &str, 
         }
     }
     Ok(())
+}
+
+/// The primitives whose unit is text written in the call, with no terminal (spec A.1): what `node.set_unit` writes.
+const UNIT_CALLS: [&str; 2] = ["core.with_unit", "core.unitless"];
+
+/// `node.set_unit`: the unit of a `core.with_unit` or a `core.unitless` (spec 3.3), `unit` as the text writes it without its
+/// brackets, in place of the one the call gives, by its name or by position; otherwise by position after its value, a
+/// hole where nothing gives that value (9.1), as `core.with_unit(raw, [V])` writes it. `None` takes it away (`LC2101`).
+/// A unit of another dimension is written: `check` says so (`LC3005`).
+pub(crate) fn set_unit(edit: &mut Edit, judge: &dyn Judge, node_name: &str, unit: Option<&str>) -> Result<(), EditError> {
+    let function = edit.body_function()?.clone();
+    let loc = node(edit, &function, &NodeName::parse(node_name), "node")?;
+    let statement = scope::statement(&function, &loc).cloned().ok_or_else(|| EditError::internal("a node that went"))?;
+    let called = match &statement.kind {
+        StatementKind::Call(call) | StatementKind::Binding { value: Rhs::Call(call), .. } => edit_node_text(edit, call),
+        _ => String::new(),
+    };
+    if !UNIT_CALLS.contains(&called.as_str()) {
+        return Err(EditError::invalid("node", format!("`{}` is not a `core.with_unit` or a `core.unitless`", cut(node_name))));
+    }
+    let written = unit.map(|text| read_unit(edit, text)).transpose()?;
+    let callable = crate::delete::callee(edit, judge, &statement).ok_or_else(|| EditError::internal("a primitive that the check does not know"))?;
+    let param = callable.inputs.iter().position(|input| input.name == "unit").ok_or_else(|| EditError::internal("a unit that goes nowhere"))?;
+    // Where the call gives its unit: by its name, or as its positional argument of that rank (R-11).
+    let unit_name = edit.names.find("unit");
+    let args = crate::places::args(&statement).unwrap_or_default();
+    let given = args
+        .iter()
+        .position(|arg| matches!(arg, Arg::Value { name: Some(name), .. } if Some(*name) == unit_name))
+        .or_else(|| args.iter().enumerate().filter(|(_, arg)| matches!(arg, Arg::Value { name: None, .. })).nth(param).map(|(index, _)| index));
+    match (given, written) {
+        (Some(index), Some(operand)) => {
+            let args = crate::wire::call_args(edit, &loc)?;
+            if let Some(Arg::Value { value, .. }) = args.get_mut(index) {
+                *value = operand;
+            }
+        }
+        (Some(index), None) => {
+            let args = crate::wire::call_args(edit, &loc)?;
+            let mut kept = std::mem::take(args).into_vec();
+            kept.remove(index);
+            // A hole before it held its place, which nothing holds now: it is left out where it can be (9.1).
+            let holes: Vec<(crate::scope::Loc, usize)> = kept
+                .iter()
+                .enumerate()
+                .take(index)
+                .filter(|(_, arg)| matches!(arg, Arg::Value { name: None, value: Operand::Hole(_), .. }))
+                .map(|(at, _)| (loc.clone(), at))
+                .collect();
+            *args = kept.into_boxed_slice();
+            crate::delete::leave_out_holes(edit, judge, holes)?;
+        }
+        (None, Some(operand)) => place_arg(edit, &loc, &callable, param, false, true, operand)?,
+        (None, None) => {}
+    }
+    Ok(())
+}
+
+/// A unit as `node.set_unit` takes it, without its brackets, read as the text of a call reads it (spec 14.3, R-5): what
+/// the text writes, or `params.invalid` with what the parser or `check` says of it.
+fn read_unit(edit: &mut Edit, text: &str) -> Result<Operand, EditError> {
+    let shown = cut(text);
+    let source = format!("labcraft 1\n\nfn f() -> () {{\n    x = f([{text}])\n}}\n");
+    let limits = edit.limits().clone();
+    let reading = labcraft_format::read(source.as_bytes(), &mut edit.names, &limits);
+    let not_one = || EditError::invalid("unit", format!("`{shown}` is not one unit (spec 3.3): `V`, `kg/(m*s)`"));
+    let Some(file) = reading.file else {
+        let why = reading.report.diagnostics().first().map(|diagnostic| diagnostic.message.clone()).unwrap_or_default();
+        return Err(EditError::invalid("unit", format!("`{shown}` is not a unit that reads: {why}")));
+    };
+    let labcraft_graph::Decl::Function(function) = file.decl else { return Err(not_one()) };
+    let [statement] = function.body.statements.as_slice() else { return Err(not_one()) };
+    if !function.body.end.is_empty() || statement.comments != labcraft_graph::Attached::default() || statement.label.is_some() {
+        return Err(not_one());
+    }
+    let StatementKind::Binding { value: Rhs::Call(call), .. } = &statement.kind else { return Err(not_one()) };
+    let [Arg::Value { name: None, value: written @ Operand::Bracket(_, expr), .. }] = &*call.args else { return Err(not_one()) };
+    labcraft_check::unit_of(expr, &edit.names).map_err(|error| EditError::invalid("unit", labcraft_check::unit_mistake(&error)))?;
+    Ok(written.clone())
 }

@@ -2,7 +2,8 @@
 //! new terminal, or from "Type…", the types to choose from, searched as quick insertion searches, so that nobody types a
 //! type. What is typed and is no entry of the list is offered as it is (`f64[mV]`); the command judges it. The same list
 //! gives the type arguments of a call (0.7.0, notation 2.6): "Type…" of its block, one list per type variable, and the
-//! type of `queue.new` or `notifier.new` inserted.
+//! type of `queue.new` or `notifier.new` inserted. The units alone give the unit of a `core.with_unit` or a
+//! `core.unitless` (0.8.0, notation 2.7), searched the same way.
 
 use egui::RichText;
 use serde_json::{Value, json};
@@ -36,52 +37,8 @@ const BUILT_IN: &[&str] = &[
     "c128",
 ];
 
-/// The named units of v0 (spec 3.3), and whether they take a prefix.
-const UNITS: &[(&str, bool)] = &[
-    ("m", true),
-    ("kg", false),
-    ("s", true),
-    ("A", true),
-    ("K", true),
-    ("mol", true),
-    ("cd", true),
-    ("g", true),
-    ("Hz", true),
-    ("N", true),
-    ("Pa", true),
-    ("J", true),
-    ("W", true),
-    ("C", true),
-    ("V", true),
-    ("F", true),
-    ("Ω", true),
-    ("S", true),
-    ("Wb", true),
-    ("T", true),
-    ("H", true),
-    ("min", false),
-    ("h", false),
-    ("°C", false),
-    ("°F", false),
-];
-
-/// The prefixes of spec 3.3.
-const PREFIXES: &[&str] = &["p", "n", "µ", "m", "k", "M", "G"];
-
 /// At most this many units found by their name show (decision of the owner, 2026-11-19).
 const UNITS_SHOWN: usize = 12;
-
-/// Every unit that a type can carry without being composed: each named unit, and each with each prefix it takes.
-fn all_units() -> Vec<String> {
-    let mut found = Vec::new();
-    for (unit, prefixed) in UNITS {
-        found.push((*unit).to_owned());
-        if *prefixed {
-            found.extend(PREFIXES.iter().map(|prefix| format!("{prefix}{unit}")));
-        }
-    }
-    found
-}
 
 /// What is typed as a unit is spelt: `ohm` is `Ω`, `deg` is `°`, and a `u` before a unit is `µ`, so that a keyboard
 /// without them finds them.
@@ -102,7 +59,7 @@ fn units_for(query: &str) -> Vec<String> {
     if query.is_empty() || query.contains(['[', ']', ' ']) {
         return Vec::new();
     }
-    let units = all_units();
+    let units = labcraft_types::unit_names(true);
     let lower = query.to_lowercase();
     let mut found: Vec<String> = units.iter().filter(|unit| **unit == query).cloned().collect();
     found.extend(units.iter().filter(|unit| unit.starts_with(&query) && **unit != query).cloned());
@@ -129,6 +86,9 @@ pub(crate) enum Purpose {
     Types { node: String, variables: Vec<String>, chosen: Vec<String> },
     /// The type of `call` inserted (`queue.new`), which waits for it: Escape inserts it without one (notation 2.6).
     Insert { call: String },
+    /// `node.set_unit` of `node`, a `core.with_unit` or a `core.unitless`: a unit, not a type, from the list of the units;
+    /// Escape leaves the node as it is, without one when it was just inserted (notation 2.7).
+    Unit { node: String },
 }
 
 /// The list open, over the window.
@@ -165,6 +125,9 @@ impl TypeList {
 
     /// The rows for the query: the types that hold it, those of the language first; what is typed, when no row is it.
     fn rows(&self) -> Vec<String> {
+        if let Purpose::Unit { .. } = self.purpose {
+            return self.unit_rows();
+        }
         let query = self.query.trim().to_lowercase();
         let units: Vec<String> = units_for(&self.query).into_iter().map(|unit| format!("f64[{unit}]")).collect();
         // A unit spelt exactly comes first: `mV` gives `f64[mV]`.
@@ -177,6 +140,23 @@ impl TypeList {
         }
         let typed = self.query.trim();
         if !typed.is_empty() && !rows.iter().any(|row| row == typed) {
+            rows.push(typed.to_owned());
+        }
+        rows
+    }
+
+    /// The rows of the list of the units for the query: with nothing typed, the names of the table, then their prefixed
+    /// forms; otherwise the units that it names, as for a type, then what is typed (`V/s`), when no row is it.
+    fn unit_rows(&self) -> Vec<String> {
+        let typed = self.query.trim();
+        if typed.is_empty() {
+            let mut rows = labcraft_types::unit_names(false);
+            let prefixed: Vec<String> = labcraft_types::unit_names(true).into_iter().filter(|unit| !rows.contains(unit)).collect();
+            rows.extend(prefixed);
+            return rows;
+        }
+        let mut rows = units_for(typed);
+        if !rows.iter().any(|row| row == typed) {
             rows.push(typed.to_owned());
         }
         rows
@@ -202,6 +182,7 @@ impl TypeList {
                 let types: Vec<&str> = chosen.iter().map(String::as_str).chain([ty]).collect();
                 ("node.set_types", json!({ "file": self.file, "node": node, "types": types }))
             }
+            Purpose::Unit { node } => ("node.set_unit", json!({ "file": self.file, "node": node, "unit": ty })),
             // Never asked: the insertion takes the type, which [`TypeList::chosen`] gives it.
             Purpose::Insert { .. } => ("node.add", json!({ "file": self.file, "call": ty })),
         }
@@ -269,13 +250,15 @@ impl TypeList {
                 None => format!("The types of {node}"),
             },
             Purpose::Insert { call } => format!("The type of {call} (Escape: none yet)"),
+            Purpose::Unit { node } => format!("The unit of {node}"),
         };
+        let hint = if let Purpose::Unit { .. } = self.purpose { "Search a unit" } else { "Search a type" };
         let area = egui::Area::new(egui::Id::unique("labcraft-type-list")).order(egui::Order::Foreground).fixed_pos(self.at).show(ctx, |ui| {
             egui::Frame::popup(ui.style()).show(ui, |ui| {
                 ui.set_width(260.0);
                 ui.label(RichText::new(title).small().weak());
                 let before = self.query.clone();
-                let field = ui.add(egui::TextEdit::singleline(&mut self.query).hint_text("Search a type").desired_width(f32::INFINITY));
+                let field = ui.add(egui::TextEdit::singleline(&mut self.query).hint_text(hint).desired_width(f32::INFINITY));
                 if !self.focused {
                     ui.memory_mut(|memory| memory.request_focus_with_filter(field.id, labcraft_editor::sources::ARROWS));
                     self.focused = true;
@@ -382,6 +365,30 @@ mod tests {
         assert_eq!(types.rows().first().map(String::as_str), Some("f64[kg]"));
         types.query = String::new();
         assert_eq!(types.rows().last().map(String::as_str), Some("Verdict"));
+    }
+
+    /// The list of the units of a `core.with_unit` (notation 2.7, #378), written by hand from spec 3.3: with nothing typed,
+    /// the 25 names of its table first, then the prefixed ones; a name typed, searched as for a type; a compound unit, as
+    /// typed. No type is offered, and the unit chosen is `node.set_unit` of the node; Escape writes nothing.
+    #[test]
+    fn the_list_of_the_units_offers_units_and_writes_set_unit() {
+        let mut units = list(Purpose::Unit { node: "v".to_owned() });
+        let rows = units.rows();
+        let mut first: Vec<&str> = rows.iter().take(25).map(String::as_str).collect();
+        first.sort_unstable();
+        let mut spec: Vec<&str> = "m kg s A K mol cd g Hz N Pa J W C V F Ω S Wb T H min h °C °F".split(' ').collect();
+        spec.sort_unstable();
+        assert_eq!(first, spec);
+        assert!(rows.iter().skip(25).any(|row| row == "mV") && rows.iter().skip(25).all(|row| !spec.contains(&row.as_str())));
+        assert!(!rows.iter().any(|row| row.starts_with("f64") || row == "Verdict"), "units, not types");
+        units.query = "mV".to_owned();
+        assert_eq!(units.rows().first().map(String::as_str), Some("mV"));
+        units.query = "kohm".to_owned();
+        assert_eq!(units.rows().first().map(String::as_str), Some("kΩ"));
+        units.query = "kg/(m*s)".to_owned();
+        assert_eq!(units.rows(), ["kg/(m*s)"]);
+        assert_eq!(units.command("mV"), ("node.set_unit", json!({ "file": "main.lcf", "node": "v", "unit": "mV" })));
+        assert!(matches!(units.dismissed(), super::Closed::Cancelled));
     }
 
     #[test]

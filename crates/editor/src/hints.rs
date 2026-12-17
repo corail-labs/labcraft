@@ -158,6 +158,7 @@ const NOT_HINTED: &[(&str, &str)] = &[
     ("Double-click", "the box of the default"),
     ("Double-click", "the tag of an element"),
     ("Double-click", "the body of a call"),
+    ("Double-click", "the glyph of a"),
     ("Right-click", "a node, a wire, a terminal"),
     ("Right-click", "the edge of the frame"),
     ("Right-click", "the empty canvas"),

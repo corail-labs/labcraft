@@ -335,6 +335,12 @@ pub fn unit_of(expr: &UnitExpr, names: &Interner) -> Result<Unit, UnitError> {
     declare::unit_of(expr, names)
 }
 
+/// What `check` says of a written unit that [`unit_of`] refuses, an unknown name or a unit out of bounds; its code is
+/// [`UnitError::code`].
+pub fn unit_mistake(error: &UnitError) -> String {
+    declare::unit_mistake(error)
+}
+
 /// The text of a string literal, as it runs: its escapes read (14.1).
 pub fn read_escapes(text: &str) -> Cow<'_, str> {
     declare::read_escapes(text)

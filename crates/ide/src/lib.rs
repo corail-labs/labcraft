@@ -464,6 +464,9 @@ pub struct Ide {
     field_edits: Vec<(String, Reply)>,
     /// A `string.format` inserted, by function and name: its template field opens once the drawing holds it.
     templates: Vec<(String, String)>,
+    /// A `core.with_unit` or a `core.unitless` inserted, by function and name: the list of the units opens below it once
+    /// the drawing holds it (notation 2.7).
+    units: Vec<(String, String)>,
     failures: Vec<String>,
     /// Where the canvas of the function shown in the window of the project was painted last.
     canvas_rect: Option<egui::Rect>,
@@ -639,6 +642,7 @@ impl Ide {
             pasting: Vec::new(),
             paste_asked: None,
             templates: Vec::new(),
+            units: Vec::new(),
             failures: Vec::new(),
             canvas_rect: None,
             canvas_focus: None,
@@ -1627,6 +1631,7 @@ impl Ide {
         let mut relabelled = Vec::new();
         let mut inserted = Vec::new();
         let mut templates = Vec::new();
+        let mut units = Vec::new();
         self.edits.retain(|(function, reply, call)| match reply.take() {
             None => true,
             Some(Ok(result)) => {
@@ -1637,6 +1642,12 @@ impl Ide {
                     && let Some(node) = result.get("names").and_then(|names| names.get("node")).and_then(Value::as_str)
                 {
                     templates.push((function.clone(), node.to_owned()));
+                }
+                // So do `core.with_unit` and `core.unitless`, with the list of the units (notation 2.7).
+                if matches!(call.as_deref(), Some("core.with_unit" | "core.unitless"))
+                    && let Some(node) = result.get("names").and_then(|names| names.get("node")).and_then(Value::as_str)
+                {
+                    units.push((function.clone(), node.to_owned()));
                 }
                 // A move that changed nothing brings no new drawing: its nodes go back now.
                 if result.get("step").is_some_and(Value::is_null) {
@@ -1660,6 +1671,22 @@ impl Ide {
             Some(drawn) => !drawn.canvas.edit_template(node),
             None => false,
         });
+        self.units.extend(units);
+        // One list at a time: the first node that the drawing holds, while no other list of types is open or waits; the
+        // others wait their turn, and those of a function no longer drawn go.
+        let drawn = &self.drawn;
+        self.units.retain(|(function, _)| drawn.contains_key(function));
+        let free = self.types.is_none() && self.untyped.is_none();
+        let ready = self.units.iter().enumerate().find_map(|(index, (function, node))| {
+            let at = self.drawn.get(function).and_then(|drawn| drawn.canvas.unit_list_at(node))?;
+            Some((index, at))
+        });
+        if let Some((index, at)) = ready.filter(|_| free) {
+            let (function, node) = self.units.remove(index);
+            if let Some(file) = file_of(view, &function) {
+                self.open_type_list(&function, file, types::Purpose::Unit { node }, Some(at));
+            }
+        }
         // A field in place: closed when its command is done, open with the message when it refuses (notation 2.6).
         let drawn = &mut self.drawn;
         self.field_edits.retain(|(function, reply)| match reply.take() {
@@ -5431,6 +5458,10 @@ impl Content<'_> {
                 // "Type…" of a call (notation 2.6): one list per type variable, then `node.set_types`.
                 Intent::PickTypes { node, variables } => {
                     self.ide.open_call_types(view, function, types::Purpose::Types { node, variables, chosen: Vec::new() }, None);
+                }
+                // The glyph of a `core.with_unit` or a `core.unitless` (notation 2.7): the list of the units, then `node.set_unit`.
+                Intent::PickUnit { node } => {
+                    self.ide.open_call_types(view, function, types::Purpose::Unit { node }, None);
                 }
                 Intent::SetTypes { node, types } => {
                     self.ide.send_edit(self.host, view, function, "node.set_types", json!({ "node": node, "types": types }));

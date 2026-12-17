@@ -16,9 +16,9 @@ use labcraft_graph::{
     Operand, OrderRef, PanelDirection, Path, Pattern, Rhs, Signature, Statement, StatementKind, StructLit, Target as Line, TypeExpr, UnitExpr,
     UnitTerm,
 };
-use labcraft_types::{Code, Diagnostic, Edit, Fix, Interner, LibraryId, Name, Node, Related, Report, Ty, TyId, UnitError, cut_text, normalize};
+use labcraft_types::{Code, Diagnostic, Edit, Fix, Interner, LibraryId, Name, Node, Related, Report, Ty, TyId, cut_text, normalize};
 
-use super::{DeclaredFunction, DeclaredLibrary, DeclaredType, Pass, Scope, add_use, path_text, unit_of};
+use super::{DeclaredFunction, DeclaredLibrary, DeclaredType, Pass, Scope, add_use, path_text, unit_mistake, unit_of};
 use crate::load::{Target, at, cycles, last_resort};
 
 use crate::primitives::{PRIMITIVES, ParamKind, Primitive, PrimitiveLibrary};
@@ -1650,11 +1650,7 @@ impl<'p, 'w, 'a> Walker<'p, 'w, 'a> {
 
     fn judge_unit(&mut self, unit: &UnitExpr) {
         if let Err(error) = unit_of(unit, self.names()) {
-            let message = match &error {
-                UnitError::Unknown(name) => format!("unknown unit `{name}`"),
-                _ => "this unit is out of bounds: an exponent goes beyond 127, or the scale beyond 1e300".to_owned(),
-            };
-            self.say(error.code(), message, unit.id);
+            self.say(error.code(), unit_mistake(&error), unit.id);
         }
     }
 

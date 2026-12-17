@@ -353,6 +353,62 @@ fn set_template_refuses_what_is_no_template_of_a_format() {
     assert_eq!(refused(TWO, template("a", "\"{v}\""), "params.invalid").parameter, Some("node"));
 }
 
+// node.set_unit (#378)
+
+fn unit(node: &str, unit: Option<&str>) -> Op {
+    Op::NodeSetUnit { file: FILE.to_owned(), node: node.to_owned(), unit: unit.map(str::to_owned) }
+}
+
+/// `v = core.with_unit(…)` with what its arguments are, in `f(raw: f64) -> (y: f64)`.
+fn with_unit(args: &str) -> String {
+    format!("use core\n\nfn f(raw: f64) -> (y: f64) {{\n    v = core.with_unit({args})\n    y = raw\n}}\n")
+}
+
+/// Commands.md 6.7, `node.set_unit`, and acceptance-0.8.0.md, scenario 4, point 6: `with_unit` inserted, `V` chosen, then
+/// `raw` wired gives `core.with_unit(raw, [V])`. The unit goes by position after its value (spec A.1 writes it so), a hole
+/// where nothing gives the value yet (9.1), which the wire fills. Written by hand from that row and R-11.
+#[test]
+fn a_unit_goes_after_the_value_by_position() {
+    gives(&with_unit(""), unit("v", Some("V")), &with_unit("?, [V]"));
+    gives(&with_unit("?, [V]"), connect("raw", "v.x"), &with_unit("raw, [V]"));
+    gives(&with_unit("raw"), unit("v", Some("V")), &with_unit("raw, [V]"));
+    // A compound unit, as the text writes it.
+    gives(&with_unit("raw"), unit("v", Some("kg/(m*s)")), &with_unit("raw, [kg/(m*s)]"));
+    // `core.unitless` the same; a unit of another dimension is written, and `check` says so (`LC3005`).
+    let unitless = "use core\n\nfn f(raw: f64) -> (y: f64) {\n    n = core.unitless(raw)\n    y = raw\n}\n";
+    gives(unitless, unit("n", Some("mV")), "use core\n\nfn f(raw: f64) -> (y: f64) {\n    n = core.unitless(raw, [mV])\n    y = raw\n}\n");
+}
+
+/// The unit given is replaced where the call gives it, by position or by its name; `null` takes it away, and nothing is
+/// left to take from a call that gives none.
+#[test]
+fn a_unit_is_replaced_in_its_place_or_taken_away() {
+    gives(&with_unit("raw, [V]"), unit("v", Some("mV")), &with_unit("raw, [mV]"));
+    gives(&with_unit("raw, unit: [V]"), unit("v", Some("A")), &with_unit("raw, unit: [A]"));
+    gives(&with_unit("x: raw, unit: [V]"), unit("v", Some("A")), &with_unit("x: raw, unit: [A]"));
+    gives(&with_unit("raw, [V]"), unit("v", None), &with_unit("raw"));
+    gives(&with_unit("raw, unit: [V]"), unit("v", None), &with_unit("raw"));
+    // The hole that held the place of the value goes with the unit (9.1): the call reads as before the unit came.
+    gives(&with_unit("?, [V]"), unit("v", None), &with_unit(""));
+    // Nothing to take away: no file is written.
+    let unchanged = super::run(&super::text(&with_unit("raw")), unit("v", None)).unwrap_or_else(|error| panic!("{error:?}"));
+    assert!(unchanged.texts.is_empty(), "{unchanged:?}");
+}
+
+/// A text that is no unit is `params.invalid`, with the message of `check` for a name that the table does not have
+/// (`LC2008`, "unknown unit"); so is a node that is not a `core.with_unit` or a `core.unitless`.
+#[test]
+fn set_unit_refuses_what_is_no_unit_or_no_such_node() {
+    let error = refused(&with_unit("raw"), unit("v", Some("Vx")), "params.invalid");
+    assert!(error.message.contains("unknown unit `Vx`"), "the message of check: {error:?}");
+    assert_eq!(error.parameter, Some("unit"));
+    for text in ["", "V]", "[V", "V, A", "V])\n    w = core.abs(raw", "2 V", "\"V\""] {
+        assert_eq!(refused(&with_unit("raw"), unit("v", Some(text)), "params.invalid").parameter, Some("unit"), "{text:?}");
+    }
+    assert_eq!(refused(TWO, unit("a", Some("V")), "params.invalid").parameter, Some("node"));
+    refused(&with_unit("raw"), unit("w", Some("V")), "edit.unknown");
+}
+
 // constant.set (#380)
 
 fn set_named(constant: &str, value: &str) -> Op {

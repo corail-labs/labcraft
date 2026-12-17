@@ -307,6 +307,13 @@ pub enum Op {
         node: String,
         template: String,
     },
+    /// `node.set_unit`: the unit of a `core.with_unit` or a `core.unitless`, as the text writes it without its brackets
+    /// (`V`); none takes it away.
+    NodeSetUnit {
+        file: String,
+        node: String,
+        unit: Option<String>,
+    },
     /// `node.set_types`: the type arguments of a call, each as the text writes it (`f64[A]`); none removes them.
     NodeSetTypes {
         file: String,
@@ -657,6 +664,7 @@ impl Op {
             | Op::ValueRename { file, .. }
             | Op::NodeSetLabel { file, .. }
             | Op::NodeSetTemplate { file, .. }
+            | Op::NodeSetUnit { file, .. }
             | Op::NodeSetTypes { file, .. }
             | Op::FragmentPaste { file, .. }
             | Op::StructureSurround { file, .. }
@@ -1097,6 +1105,7 @@ pub fn apply(files: &Files, op: &Op, judge: &dyn Judge, limits: &Limits) -> Resu
         Op::ValueRename { value, name, .. } => rename::value(&mut edit, value, name, &mut edited)?,
         Op::NodeSetLabel { line, label, .. } => rename::set_label(&mut edit, *line, label, &mut edited)?,
         Op::NodeSetTemplate { node, template, .. } => rename::set_template(&mut edit, judge, node, template)?,
+        Op::NodeSetUnit { node, unit, .. } => rename::set_unit(&mut edit, judge, node, unit.as_deref())?,
         Op::NodeSetTypes { node, types, .. } => type_args::set(&mut edit, judge, node, types, &mut edited)?,
         Op::FragmentPaste { text, at, within, .. } => {
             let body = frame::target(&edit, within, "inside", "arm")?;

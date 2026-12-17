@@ -91,6 +91,22 @@ const NAMED_UNITS: &[NamedUnit] = &[
 
 const PREFIXES: [(char, i32); 7] = [('p', -12), ('n', -9), ('\u{00B5}', -6), ('m', -3), ('k', 3), ('M', 6), ('G', 9)];
 
+/// Every unit that one name writes (spec 3.3), what a list of units offers (visual notation 2.6, 2.7): each name of the
+/// table, in its order, each followed by its prefixed forms when it takes them (`V`, `pV`, `nV`, `µV`, `mV`, `kV`, `MV`,
+/// `GV`). With `prefixed` false, the names of the table alone.
+pub fn unit_names(prefixed: bool) -> Vec<String> {
+    let mut names = Vec::new();
+    for named in NAMED_UNITS {
+        names.push(named.name.to_owned());
+        if prefixed && named.takes_a_prefix {
+            // `kg` is a name of the table already, not `g` with a prefix.
+            let forms = PREFIXES.iter().map(|(prefix, _)| format!("{prefix}{}", named.name));
+            names.extend(forms.filter(|form| !NAMED_UNITS.iter().any(|other| other.name == form)));
+        }
+    }
+    names
+}
+
 impl NamedUnit {
     fn with_prefix(&self, power: i32) -> Unit {
         let [two, three, five] = self.unit.scale;
@@ -616,6 +632,25 @@ mod tests {
 
     fn shown(text: &str) -> String {
         parsed(text).to_string()
+    }
+
+    /// The names of spec 3.3, copied from its text: 25 names, of which 20 take the 7 prefixes (`kg`, `min`, `h`, `°C` and
+    /// `°F` take none), less `kg`, which `g` would give again; each reads as a unit.
+    #[test]
+    fn the_unit_names_are_those_of_the_table_and_their_prefixed_forms() {
+        const SPEC: &str = "m kg s A K mol cd g Hz N Pa J W C V F \u{03A9} S Wb T H min h \u{00B0}C \u{00B0}F";
+        let mut plain = unit_names(false);
+        plain.sort();
+        let mut spec: Vec<&str> = SPEC.split(' ').collect();
+        spec.sort_unstable();
+        assert_eq!(plain, spec);
+        let all = unit_names(true);
+        assert_eq!(all.len(), 25 + 20 * 7 - 1);
+        assert_eq!(all.iter().filter(|name| *name == "kg").count(), 1);
+        assert!(all.iter().all(|name| parse_unit(name, 256).is_ok()), "{all:?}");
+        let volts = all.iter().position(|name| name == "V").unwrap();
+        assert_eq!(all[volts..volts + 8].join(" "), "V pV nV \u{00B5}V mV kV MV GV");
+        assert!(!all.contains(&"kkg".to_owned()) && !all.contains(&"m\u{00B0}C".to_owned()));
     }
 
     /// Worked out by hand from the scales of spec 3.3: a numerator and a denominator in lowest terms, each an integer.

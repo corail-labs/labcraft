@@ -653,6 +653,7 @@ fn shapes(
             below: sized.below,
             generics: type_args.map(|types| types.variables.iter().map(|&name| name.to_owned()).collect()).unwrap_or_default(),
             types: type_args.map(|types| types.written.clone()).unwrap_or_default(),
+            unit_glyph: matches!(&node.kind, Kind::Call { primitive: Some(PrimitiveLibrary::Core), short, .. } if short == "with_unit" || short == "unitless"),
             coarse: sized.coarse,
         });
         let placed = Some(drawing.placed.len() - 1);

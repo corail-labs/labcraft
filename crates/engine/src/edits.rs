@@ -66,6 +66,7 @@ pub const EDITING: &[&str] = &[
     "value.rename",
     "node.set_label",
     "node.set_template",
+    "node.set_unit",
     "node.set_types",
     "fragment.paste",
     "structure.surround",
@@ -147,6 +148,15 @@ fn element_name(params: &Params) -> Result<Option<String>, CommandError> {
         None if params.is_null("element") => Ok(None),
         Some(Value::String(name)) => Ok(Some(name.clone())),
         _ => Err(CommandError::of("params.invalid", "element", "`element` is the name of an element (`stop_button`), or `null`")),
+    }
+}
+
+/// `unit` of `node.set_unit`: a unit as the text writes it without its brackets, or `null` to take it away.
+fn unit_text(params: &Params) -> Result<Option<String>, CommandError> {
+    match params.get("unit") {
+        None if params.is_null("unit") => Ok(None),
+        Some(Value::String(unit)) => Ok(Some(unit.clone())),
+        _ => Err(CommandError::of("params.invalid", "unit", "`unit` is a unit as the text writes it without its brackets (`V`), or `null`")),
     }
 }
 
@@ -467,6 +477,7 @@ fn op_of(session: &Session, id: &str, params: &Params) -> Result<(Op, Target), C
             Op::NodeSetLabel { file, line, label: params.text("label")?.to_owned() }
         }
         "node.set_template" => Op::NodeSetTemplate { file, node: params.text("node")?.to_owned(), template: params.text("template")?.to_owned() },
+        "node.set_unit" => Op::NodeSetUnit { file, node: params.text("node")?.to_owned(), unit: unit_text(params)? },
         "node.set_types" => Op::NodeSetTypes { file, node: params.text("node")?.to_owned(), types: types(params)? },
         "fragment.paste" => Op::FragmentPaste {
             file,

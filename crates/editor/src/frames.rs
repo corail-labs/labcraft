@@ -195,6 +195,14 @@ impl Canvas {
         Some(self.screen_of(area.left_bottom()))
     }
 
+    /// Where on the screen the list of the units of `node` opens, a `core.with_unit` or a `core.unitless` that quick
+    /// insertion added (notation 2.7): below its block. None while the drawing does not hold it yet.
+    pub fn unit_list_at(&self, node: &str) -> Option<Pos2> {
+        let drawing = self.drawing.as_ref()?;
+        drawing.placed.iter().find(|placed| placed.name == node && placed.unit_glyph)?;
+        self.selection_screen(&Selection { nodes: vec![node.to_owned()], ..Selection::default() })
+    }
+
     /// [`Canvas::frame_under`] a point of the screen, when the canvas holds a drawing.
     pub fn frame_at(&self, shown: &Shown, screen: Pos2) -> Option<(InFrame, (i64, i64))> {
         let drawing = self.drawing.as_ref()?;
