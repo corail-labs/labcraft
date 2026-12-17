@@ -94,7 +94,11 @@ are the nodes that a `layout` section does not place (spec 11).
   it, so that what the screen shows stays in place (decision of the owner, 2026-11-23, #266). Down, it is the shift
   that the most nodes share, as when the placement grows upward, counted only on the nodes whose `layout` entry did
   not change: a node that the file moves (a drag, an undo, an agent) moved, even when it is the only one; across, that
-  of the frame of the function, which a node that the file places left of it moves (spec 11). M0 reports the figure, without a threshold; M1 sets one, on measures of the editor, where a
+  of the frame of the function, which a node that the file places left of it moves (spec 11). But when nodes moved in
+  the frame of one structure, and in no other frame, the editor scrolls down or up by what that frame moved, so that
+  they stay where they were dropped: a structure off the error chain stands on what is below it, so its frame rises
+  when a node moved down makes it taller, and it is then the rest of the drawing that moves on the screen (decision of
+  the owner, 2026-12-17, #724). M0 reports the figure, without a threshold; M1 sets one, on measures of the editor, where a
   node the user places stays in `layout` (owner, 2026-11-14).
 - **Columns.** The flow goes left to right: a node stands in the column after the last of the nodes
   that feed it, and a node fed only by the inputs of the function in the first column. Nodes with no

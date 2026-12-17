@@ -4549,6 +4549,195 @@ fn a_node_that_the_file_moves_is_not_a_shift_of_the_whole_drawing() {
     assert_eq!(shift(&all(100), &all(140)), (0, 0), "every node moved by the file");
 }
 
+/// A `handle` off the error chain, over `step` which is on it, with two nodes in its arm.
+const OFF_THE_CHAIN: &str = "labcraft 1
+
+use core
+
+fn main(a: f64, b: f64, err: error = none) -> (y: f64, err: error) {
+    e1 = step(err: err)
+    y = handle e1 {
+        ok => {
+            s = core.add(a, b)
+            t = core.mul(s, b)
+            yield t
+        }
+        _ => yield a
+    }
+    e2 = step(err: e1)
+    e3 = step(err: e2)
+    e4 = step(err: e3)
+    err = step(err: e4)
+}
+";
+
+fn off_the_chain(layout: &str) -> crate::Drawing {
+    drawing_with_steps(&if layout.is_empty() { OFF_THE_CHAIN.to_owned() } else { format!("{OFF_THE_CHAIN}\nlayout {{\n{layout}}}\n") })
+}
+
+/// `main` drawn beside `step`, a node of the error chain.
+fn drawing_with_steps(main: &str) -> crate::Drawing {
+    let (checked, names) = checked(&[("main.lcf", main), ("step.lcf", "labcraft 1\n\nfn step(err: error = none) -> (err: error) {}\n")]);
+    let file = index_of(&checked, "main.lcf");
+    assert_eq!(checked.counts_of(file).errors, 0, "{:?}", checked.report.diagnostics());
+    let Drawn::Drawing(drawing) = draw(&checked, file, &names, &ViewState::default(), &DiagramLimits::default()) else { panic!("not drawn") };
+    drawing
+}
+
+/// The entry of `layout` that places the node `name` of `drawing` `by` units from where it stands in its frame.
+fn entry_from(drawing: &crate::Drawing, name: &str, by: (i64, i64)) -> String {
+    let at = drawing.placed.iter().position(|placed| placed.name == name).unwrap();
+    let (x, y) = drawing.in_frame(at).unwrap();
+    format!("    node {name} at ({}, {})\n", x / 100 + by.0, y / 100 + by.1)
+}
+
+/// A node moved down in an arm makes its structure taller. Off the error chain, the structure stands over the block below
+/// it (notation 2.1), so the two part by as much as it grows: the canvas follows the frame of the arm, so the node is on
+/// the screen where it was dropped, and the chain goes down (#724). Its undo, the same move the other way, does too.
+#[test]
+fn a_frame_that_grows_downward_off_the_chain_stays_where_it_was_on_the_screen() {
+    let before = off_the_chain("");
+    // From the bottom of the structure to the block of the chain under it.
+    let gap = |drawing: &crate::Drawing| {
+        let (over, below) = (placed_named(drawing, "y"), placed_named(drawing, "e2"));
+        below.y - over.y - over.height
+    };
+    for by in [8, 16, 64, -40] {
+        let after = off_the_chain(&entry_from(&before, "t", (0, by)));
+        assert_eq!(gap(&after), gap(&before), "by {by}: the structure stands where it stood over the chain");
+        let shift = crate::shift_between(&before, &after);
+        let on_screen = |name: &str| {
+            let (was, now) = (placed_named(&before, name), placed_named(&after, name));
+            (now.x - shift.0 - was.x, now.y - shift.1 - was.y)
+        };
+        assert_eq!(on_screen("t"), (0, by * 100), "by {by}: where it was dropped");
+        // The bottom of `t` was less than 64 over the bottom of its frame, so the frame is taller, and the chain lower.
+        if by == 64 {
+            let grew = placed_named(&after, "y").height - placed_named(&before, "y").height;
+            assert!(grew > 0, "the structure did not grow");
+            assert_eq!(on_screen("e2"), (0, grew), "the chain goes down by what the structure grew");
+        }
+        let undone = crate::shift_between(&after, &before);
+        assert_eq!(undone, (-shift.0, -shift.1), "by {by}: its undo");
+    }
+}
+
+/// A `handle` off the error chain whose arm holds `lines`, over `step` four times on the chain.
+fn arm_of(lines: &[&str], layout: &str) -> crate::Drawing {
+    let lines: String = lines.iter().map(|line| format!("            {line}\n")).collect();
+    let layout = if layout.is_empty() { String::new() } else { format!("\nlayout {{\n{layout}}}\n") };
+    drawing_with_steps(&format!(
+        "labcraft 1\n\nuse core\n\nfn main(a: f64, c: bool, err: error = none) -> (y: f64, err: error) {{\n    e1 = step(err: err)\n    \
+         y = handle e1 {{\n        ok => {{\n{lines}            yield a\n        }}\n        _ => yield a\n    }}\n    \
+         e2 = step(err: e1)\n    e3 = step(err: e2)\n    e4 = step(err: e3)\n    err = step(err: e4)\n}}\n{layout}"
+    ))
+}
+
+/// The first move of a node without a name gives it a label, so another key, and can move its line (commands.md 6.7): the
+/// canvas follows its frame all the same, and at its undo, whatever else the arm holds.
+#[test]
+fn a_node_that_gets_its_label_with_its_move_stays_where_it_was_dropped() {
+    let (neg, abs, low) = ("_ = core.neg(a)", "_ = core.abs(a)", "#low: _ = core.neg(a)");
+    let add = "k = core.add(a, a)";
+    let nested = ["k = match c {", "    true => yield a", "    _ => yield 0.0", "}"];
+    let cases: [(Vec<&str>, Vec<&str>); 5] = [
+        (vec![neg], vec![low]),
+        (vec![neg, abs], vec![low, abs]),
+        (vec![neg, abs], vec![abs, low]),
+        (vec![neg, add], vec![add, low]),
+        ([&[neg], &nested[..]].concat(), [&nested[..], &[low]].concat()),
+    ];
+    for (was, now) in cases {
+        let before = arm_of(&was, "");
+        // `core.neg` by its line: the arm starts at line 9.
+        let line = 9 + was.iter().position(|line| line.contains("core.neg")).unwrap() as u32;
+        let at = before.placed.iter().position(|placed| placed.line == line).unwrap();
+        let (x, y) = before.in_frame(at).unwrap();
+        for by in [64, 400, -40] {
+            let after = arm_of(&now, &format!("    node #low at ({}, {})\n", x / 100, y / 100 + by));
+            let low = placed_named(&after, "#low");
+            assert_ne!(before.placed[at].key, low.key, "its label is its key");
+            let shift = crate::shift_between(&before, &after);
+            let dropped = (before.placed[at].x, before.placed[at].y + by * 100);
+            assert_eq!((low.x - shift.0, low.y - shift.1), dropped, "{now:?} by {by}: where it was dropped");
+            assert_eq!(crate::shift_between(&after, &before), (-shift.0, -shift.1), "{now:?} by {by}: its undo");
+        }
+    }
+}
+
+/// A node added in an arm is not a move: the canvas follows what the most nodes share, and the same way back, even when
+/// the line of the new node is that of a node that the file fixes.
+#[test]
+fn a_node_added_in_an_arm_is_not_a_move_of_its_frame() {
+    let (s, t) = ("s = core.neg(a)", "t = core.abs(a)");
+    let free = arm_of(&[s, t], "");
+    let layout = format!("{}{}", entry_from(&free, "s", (0, 0)), entry_from(&free, "t", (0, 40)));
+    let before = arm_of(&[s, t], &layout);
+    let after = arm_of(&["k = core.add(a, a)", "l = core.mul(a, a)", s, t], &layout);
+    let chain = placed_named(&after, "e3").y - placed_named(&before, "e3").y;
+    assert_eq!(crate::shift_between(&before, &after), (0, chain));
+    assert_eq!(crate::shift_between(&after, &before), (0, -chain));
+}
+
+/// A node surrounded, or replaced by another, is not a move either, though as many nodes come as go.
+#[test]
+fn a_node_replaced_in_an_arm_is_not_a_move_of_its_frame() {
+    let before = arm_of(&["s = core.neg(a)"], "");
+    let surrounded = ["k = match c {", "    true => {", "        s = core.neg(a)", "        yield s", "    }", "    _ => yield 0.0", "}"];
+    let after = arm_of(&surrounded, "    node k at (48, 160)\n");
+    let chain = placed_named(&after, "e3").y - placed_named(&before, "e3").y;
+    let arm = |drawing: &crate::Drawing| drawing.bodies[placed_named(drawing, "y").holds[0]].origin.1;
+    assert_ne!(chain, arm(&after) - arm(&before), "the arm parts from the chain");
+    assert_eq!(crate::shift_between(&before, &after), (0, chain));
+    assert_eq!(crate::shift_between(&after, &before), (0, -chain));
+}
+
+/// Two structures without a name in one arm: the label of the first changes the rank of the second, whose nodes stay.
+#[test]
+fn a_structure_that_gets_its_label_with_its_move_stays_where_it_was_dropped() {
+    let matched = |label: &str, inner: &str| {
+        [
+            format!("{label}_ = match c {{"),
+            "    true => {".into(),
+            format!("        {inner}"),
+            "        yield 1.0".into(),
+            "    }".into(),
+            "    _ => yield 0.0".into(),
+            "}".into(),
+        ]
+    };
+    let arm = |matches: &[[String; 7]], layout: &str| arm_of(&matches.concat().iter().map(String::as_str).collect::<Vec<_>>(), layout);
+    let (p, q) = ("#p: _ = core.neg(a)", "#q: _ = core.abs(a)");
+    let fixed = "    node #p at (40, 80)\n    node #q at (48, 120)\n";
+    let before = arm(&[matched("", p), matched("", q)], fixed);
+    let at = before.placed.iter().position(|placed| placed.line == 9).unwrap();
+    let (x, y) = before.in_frame(at).unwrap();
+    let after = arm(&[matched("", q), matched("#m: ", p)], &format!("{fixed}    node #m at ({}, {})\n", x / 100, y / 100 + 400));
+    let low = placed_named(&after, "#m");
+    let shift = crate::shift_between(&before, &after);
+    assert_eq!((low.x - shift.0, low.y + low.over - shift.1), (before.placed[at].x, before.placed[at].y + before.placed[at].over + 40_000));
+    assert_eq!(crate::shift_between(&after, &before), (-shift.0, -shift.1), "its undo");
+}
+
+/// The frame followed is that of the nodes moved: a node fixed where it stands (the setting "fix every node at the first
+/// move") did not move, and nodes moved in two frames, or in that of the function, name no frame of a structure.
+#[test]
+fn the_canvas_follows_the_frame_of_the_nodes_moved_alone() {
+    let before = off_the_chain("");
+    let t = entry_from(&before, "t", (0, 64));
+    let fixed: String = ["e1", "s"].iter().map(|name| entry_from(&before, name, (0, 0))).collect();
+    let after = off_the_chain(&format!("{fixed}{t}"));
+    let origin = |drawing: &crate::Drawing| drawing.bodies[placed_named(drawing, "t").body].origin.1;
+    let moved = origin(&after) - origin(&before);
+    let chain = placed_named(&after, "e2").y - placed_named(&before, "e2").y;
+    assert!(chain > moved, "the structure parts from the chain under it");
+    assert_eq!(crate::shift_between(&before, &after), (0, moved), "the others fixed in place");
+    // The nodes of the chain have no entry: they are the most, and the screen follows them.
+    let both = off_the_chain(&format!("{}{t}", entry_from(&before, "y", (16, 0))));
+    let chain = placed_named(&both, "e3").y - placed_named(&before, "e3").y;
+    assert_eq!(crate::shift_between(&before, &both), (0, chain), "nodes of two frames");
+}
+
 /// The pairs of nodes of one body whose boxes overlap, the frame that a structure grows upward included, leaving out
 /// two that the file places (`LC7005` says so). Touching edges are not an overlap.
 fn covered(drawing: &crate::Drawing) -> Vec<(String, String)> {

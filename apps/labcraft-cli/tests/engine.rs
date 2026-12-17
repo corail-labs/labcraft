@@ -582,7 +582,10 @@ fn scenario_5_moving_a_node_changes_one_entry_of_layout() {
                         // it wrote.
                         session.files_changed();
                         let after = session.view().main.drawing.clone().unwrap();
-                        let now = after.placed.iter().position(|found| found.line == placed.line && found.body == placed.body).unwrap();
+                        // Found by its label when the move gave it one, which can move its line (commands.md 6.7).
+                        let name = result["renamed"][0]["to"].as_str().unwrap_or(&placed.name);
+                        let named = |found: &labcraft_diagram::Placed| found.name == name || found.key.rsplit('/').next() == Some(name);
+                        let now = after.placed.iter().position(|found| found.body == placed.body && named(found)).unwrap();
                         let unit = |hundredths: i64| (hundredths + 50).div_euclid(100);
                         let near = |units: i64| (units + 4).div_euclid(8) * 8;
                         let (x, y) = before.in_frame(at).unwrap();
@@ -605,36 +608,50 @@ fn scenario_5_moving_a_node_changes_one_entry_of_layout() {
                         // the file places, which `LC7005` names.
                         let covered = covered_nodes(&after);
                         assert!(covered.is_empty(), "{function}, {}: {covered:?}", placed.name);
-                        // And on the screen: its frame stays where it was from the frame of the function, which the canvas
-                        // keeps in place, so the node goes where it is dropped (a frame that its structure moved back over
-                        // it would bring it back: decision of the owner, 2026-11-17). Or where the canvas shows it when it
-                        // follows the shift of the whole drawing (`shift_between`, #266): a frame that grows upward, and a
-                        // header that rises with it (#192), move down what is below their new top.
-                        let from_function = |drawing: &labcraft_diagram::Drawing, dy: i64| {
-                            let (frame, function) = (drawing.bodies[placed.body].origin, drawing.bodies[0].origin);
-                            (frame.0 - function.0, frame.1 - function.1 - dy)
+                        // And on the screen: the canvas follows `shift_between` (#266), and the frame of a structure stays
+                        // where it was once that is counted, so the node goes where it is dropped (decisions of the owner,
+                        // 2026-11-17 and 2026-12-17, #724). Not held for the frame of the function, whose axis follows the
+                        // first node of its chain (notation 2.1).
+                        let was = before.bodies[placed.body].origin;
+                        let landed = match placed.body {
+                            0 => was,
+                            body => {
+                                let shift = labcraft_diagram::shift_between(&before, &after);
+                                (after.bodies[body].origin.0 - shift.0, after.bodies[body].origin.1 - shift.1)
+                            }
                         };
-                        let shift = labcraft_diagram::shift_between(&before, &after);
-                        let was = from_function(&before, 0);
-                        let landed = match from_function(&after, 0) {
-                            raw if raw.1 == was.1 => raw,
-                            _ => from_function(&after, shift.1),
-                        };
-                        // A node that got its label shows it above itself, which can move what is around it by the height
-                        // of a line: counted, not held. The header of an unfolded `match` that rose takes its selector
-                        // with it (notation 5.2), whose wire can need one more slot before the structure: across by a slot
-                        // of 8 at most, counted, not held (decision of the owner, 2026-11-23, #192).
+                        // The header of an unfolded `match` that rose takes its selector with it (notation 5.2), whose wire
+                        // can need one more slot before the structure: across by a slot of 8 at most, counted, not held
+                        // (decision of the owner, 2026-11-23, #192).
                         let risen = |drawing: &labcraft_diagram::Drawing| {
                             drawing.bodies[placed.body].owner.and_then(|owner| drawing.placed.get(owner)).map_or(0, |owner| owner.over)
                         };
                         let header_rose = risen(&after) > risen(&before) && was.1 == landed.1 && (landed.0 - was.0).abs() <= SLOT;
-                        if labelled || header_rose {
+                        if header_rose {
                             frames_moved += usize::from(landed != was);
                         } else {
                             assert_eq!(landed, was, "{function}, {}: its frame moved", placed.name);
                         }
+                        // What the canvas follows is a structure that grew, never one that the placement put elsewhere: its
+                        // frame parts from that of the function by no more than the structures around the node grew.
+                        let from_function = |drawing: &labcraft_diagram::Drawing| drawing.bodies[placed.body].origin.1 - drawing.bodies[0].origin.1;
+                        let parted = (from_function(&after) - from_function(&before)).abs();
+                        let mut grew = 0;
+                        let (mut was_in, mut now_in) = (before.bodies[placed.body].owner, after.bodies[placed.body].owner);
+                        while let (Some(was), Some(now)) = (was_in, now_in) {
+                            let (was, now) = (&before.placed[was], &after.placed[now]);
+                            grew = grew.max((now.height - was.height).abs());
+                            (was_in, now_in) = (before.bodies[was.body].owner, after.bodies[now.body].owner);
+                        }
+                        assert!(parted <= grew, "{function}, {}: its frame parted by {parted}, the structures grew by {grew}", placed.name);
                         ok(&mut session, "history.undo", json!({}));
                         session.files_changed();
+                        // The undo of a move in a structure takes the canvas back where it was.
+                        if placed.body != 0 {
+                            let undone = session.view().main.drawing.clone().unwrap();
+                            let (there, back) = (labcraft_diagram::shift_between(&before, &after), labcraft_diagram::shift_between(&after, &undone));
+                            assert_eq!(back, (-there.0, -there.1), "{function}, {}: its undo", placed.name);
+                        }
                         assert_eq!(String::from_utf8(memory.get(&path).unwrap()).unwrap(), text, "undo gives the bytes back");
                         moved += 1;
                         labels += usize::from(labelled);
@@ -642,9 +659,9 @@ fn scenario_5_moving_a_node_changes_one_entry_of_layout() {
                 }
                 // The three `s` of the arms of `station` are named by their line: they get a label (commands.md 9.2).
                 assert!(moved > 50 && labels >= 3, "{moved} nodes moved, {labels} labelled");
-                // The five functions of the wiring cases, each moved down then up.
-                assert_eq!(wiring_cases, 10, "the wiring cases are drawn");
-                eprintln!("scenario 5: {moved} nodes moved, {labels} labelled, of which {frames_moved} moved their frame");
+                // The six functions of the wiring cases, each moved down then up.
+                assert_eq!(wiring_cases, 12, "the wiring cases are drawn");
+                eprintln!("scenario 5: {moved} nodes moved, {labels} labelled, {frames_moved} moved their frame across");
             })
             .unwrap()
             .join()
@@ -828,7 +845,7 @@ fn the_canvas_judges_a_wire_as_wire_connect_does() {
                 }
                 eprintln!("{counts:?}");
                 assert!(wrong.is_empty(), "{} of {}:\n{}", wrong.len(), counts.values().sum::<usize>(), wrong.join("\n"));
-                assert_eq!(wiring_cases, 5, "the five functions of the wiring cases are drawn");
+                assert_eq!(wiring_cases, 6, "the six functions of the wiring cases are drawn");
                 // Each verdict is met, agreed on.
                 // A wire out of a loop is no longer refused (commands.md 6.7, `through`): the examples hold few other
                 // values out of scope.

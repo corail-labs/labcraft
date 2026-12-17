@@ -1,26 +1,33 @@
 //! How far the whole drawing moved from one drawing of a function to the next, which the canvas follows and the figure
 //! of stability leaves out (notation 2.1, #266).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::Drawing;
 
 /// How far the whole drawing moved from `old` to `new`, the same function drawn again, in hundredths. Across, by the frame
-/// of the function: a node that the file places left of it moves the whole drawing (spec 11). Down, by the shift that
-/// the most nodes share, so that the most nodes stay still on the screen: a placement that grows upward moves everything
-/// below its new top, and a node that the file places above the frame does too. Only the nodes found again by their key
-/// count, among them those that kept their place across and whose `layout` entry did not change: a node that a move,
-/// an undo or an agent put elsewhere moved, whatever the others did. On a tie, the shift of the frame, then the smallest.
+/// of the function: a node that the file places left of it moves the whole drawing (spec 11). Down, when the file moved
+/// nodes in one frame of a structure and in no other frame, by the origin of that frame ([`frame_of_the_move`]): they
+/// stay where they were dropped. Otherwise, by the shift that the most nodes share, so that the most nodes stay still on
+/// the screen: a placement that grows upward moves everything below its new top, and a node that the file places above the
+/// frame does too. Only the nodes found again by their key count for that shift, among them those that kept their place
+/// across and whose `layout` entry did not change: a node that a move, an undo or an agent put elsewhere moved, whatever
+/// the others did. On a tie, the shift of the frame, then the smallest.
 pub fn shift_between(old: &Drawing, new: &Drawing) -> (i64, i64) {
     let frame = match (old.bodies.first(), new.bodies.first()) {
         (Some(old), Some(new)) => (new.origin.0 - old.origin.0, new.origin.1 - old.origin.1),
         _ => (0, 0),
     };
-    let was: HashMap<&str, &crate::Placed> =
-        old.placed.iter().filter(|placed| !placed.key.is_empty()).map(|placed| (placed.key.as_str(), placed)).collect();
+    let was: HashMap<&str, usize> =
+        old.placed.iter().enumerate().filter(|(_, placed)| !placed.key.is_empty()).map(|(at, placed)| (placed.key.as_str(), at)).collect();
+    if let Some((was, now)) = frame_of_the_move(old, new, &was)
+        && let (Some(was), Some(now)) = (old.bodies.get(was), new.bodies.get(now))
+    {
+        return (frame.0, now.origin.1 - was.origin.1);
+    }
     let mut counts: HashMap<i64, usize> = HashMap::new();
     for placed in &new.placed {
-        if let Some(was) = was.get(placed.key.as_str())
+        if let Some(was) = was.get(placed.key.as_str()).and_then(|&at| old.placed.get(at))
             && was.at == placed.at
             && placed.x - was.x == frame.0
         {
@@ -30,4 +37,101 @@ pub fn shift_between(old: &Drawing, new: &Drawing) -> (i64, i64) {
     let down =
         counts.into_iter().max_by_key(|&(dy, count)| (count, dy == frame.1, std::cmp::Reverse(dy.abs()), dy > 0)).map_or(frame.1, |(dy, _)| dy);
     (frame.0, down)
+}
+
+/// The frame of a structure that holds every node that the file moved from `old` to `new`, by its index in each: the body
+/// of a loop, or an arm. A structure off the error chain stands on what is below it, so a frame of it that grows
+/// downward rises, and a node moved in it with it (#724). None when the file moved no node, nodes of several frames, or a
+/// node of the frame of the function. A node whose `layout` entry came or went without moving it in its frame, as the
+/// setting "fix every node at the first move" writes them, did not move. `by_key`: the nodes of `old` by their key.
+fn frame_of_the_move(old: &Drawing, new: &Drawing, by_key: &HashMap<&str, usize>) -> Option<(usize, usize)> {
+    let kept: HashSet<&str> = new.placed.iter().map(|placed| placed.key.as_str()).collect();
+    let mut moved = Vec::new();
+    // The nodes that no key follows, by frame. A node without a name is keyed by its rank, and its first move gives it a
+    // label, which can move its line too (commands.md 6.7): nothing says which it was. But such a move keeps their number
+    // in the frame, changes their entries, and no key but a label comes, nor goes at its undo.
+    let mut loose: Vec<(Loose, Loose)> = vec![Default::default(); new.bodies.len()];
+    for (at, placed) in new.placed.iter().enumerate() {
+        let known = by_key.get(placed.key.as_str()).filter(|_| !by_rank(&placed.key)).and_then(|&before| Some((before, old.placed.get(before)?)));
+        match known {
+            Some((before, was)) if was.at != placed.at && !same_place(old.in_frame(before), new.in_frame(at)) => {
+                moved.push((was.body, placed.body));
+            }
+            Some(_) => {}
+            None => loose.get_mut(placed.body)?.1.add(placed),
+        }
+    }
+    let frames = same_frames(old, new);
+    for placed in old.placed.iter().filter(|placed| by_rank(&placed.key) || !kept.contains(placed.key.as_str())) {
+        if let Some(of_frame) = frames.get(placed.body).copied().flatten().and_then(|body| loose.get_mut(body)) {
+            of_frame.0.add(placed);
+        }
+    }
+    for (was, now) in frames.iter().enumerate().filter_map(|(was, now)| Some((was, (*now)?))) {
+        let Some((before, after)) = loose.get_mut(now) else { continue };
+        before.entries.sort_unstable();
+        after.entries.sort_unstable();
+        let labelled = (!before.labels && !after.names) || (!after.labels && !before.names);
+        if labelled && before.entries.len() == after.entries.len() && before.entries != after.entries {
+            moved.push((was, now));
+        }
+    }
+    let &frame = moved.first()?;
+    (frame.1 != 0 && moved.iter().all(|&other| other == frame)).then_some(frame)
+}
+
+/// The nodes of a frame, in one drawing, that no key follows to the other.
+#[derive(Clone, Default)]
+struct Loose {
+    /// Their `node … at` entries, none for a node placed automatically.
+    entries: Vec<Option<(i64, i64)>>,
+    /// Whether one is keyed by its label, and one by the name of its line.
+    labels: bool,
+    names: bool,
+}
+
+impl Loose {
+    fn add(&mut self, placed: &crate::Placed) {
+        self.entries.push(placed.at);
+        if !by_rank(&placed.key) {
+            let label = last_of(&placed.key).starts_with('#');
+            self.labels |= label;
+            self.names |= !label;
+        }
+    }
+}
+
+/// What designates a node in its body, the last part of its key: its label (`#low`), the name of its line, or its rank.
+fn last_of(key: &str) -> &str {
+    key.rsplit('/').next().unwrap_or_default()
+}
+
+/// Whether a key is that of a node without a name, its rank among those of its body (`~1`), which another edit can give
+/// to another node.
+fn by_rank(key: &str) -> bool {
+    let last = last_of(key);
+    last.is_empty() || last.starts_with('~')
+}
+
+/// Whether a node stands where it stood in its frame, to less than a unit: an entry is written in whole units.
+fn same_place(was: Option<(i64, i64)>, now: Option<(i64, i64)>) -> bool {
+    was.zip(now).is_some_and(|(was, now)| (was.0 - now.0).abs() < 100 && (was.1 - now.1).abs() < 100)
+}
+
+/// The bodies of `old` in `new`, by their index: that of the function, and each body of a structure, found by the key of
+/// the structure and its place in it.
+fn same_frames(old: &Drawing, new: &Drawing) -> Vec<Option<usize>> {
+    let holds: HashMap<&str, &[usize]> = new.placed.iter().map(|placed| (placed.key.as_str(), placed.holds.as_slice())).collect();
+    let mut frames = vec![None; old.bodies.len()];
+    if let Some(function) = frames.first_mut() {
+        *function = Some(0);
+    }
+    for placed in &old.placed {
+        for (&was, &now) in placed.holds.iter().zip(holds.get(placed.key.as_str()).copied().unwrap_or_default()) {
+            if let Some(frame) = frames.get_mut(was) {
+                *frame = Some(now);
+            }
+        }
+    }
+    frames
 }

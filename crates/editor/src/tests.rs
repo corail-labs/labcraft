@@ -2687,6 +2687,40 @@ fn an_edit_touches_the_nodes_it_adds_or_changes_and_the_wires_it_adds() {
     assert!(!set.nodes.is_empty() && set.wires.is_empty(), "{set:?}");
 }
 
+/// A node moved in an arm moves the rest of the drawing on the canvas (#724): a wire with waypoints in the frame around it,
+/// which the edit did not touch, is not highlighted.
+#[test]
+fn a_move_in_an_arm_does_not_touch_the_waypoints_of_the_frame_around() {
+    let view = ViewState::default();
+    let place = |drawing: &Drawing, name: &str, by: i64| {
+        let at = drawing.placed.iter().position(|placed| placed.name == name).unwrap();
+        let (x, y) = drawing.in_frame(at).unwrap();
+        format!("    node {name} at ({}, {})\n", x / 100, y / 100 + by)
+    };
+    let drawn = |layout: &str| {
+        drawing(
+            &format!(
+                "labcraft 1\n\nuse core\n\nfn main(a: f64, c: bool, err: error = none) -> (y: f64, z: f64, err: error) {{\n    \
+                 v = core.neg(a)\n    err = loop carry e = err {{\n        next e = e\n        until true\n    }}\n    \
+                 y = match c {{\n        true => {{\n            t = core.abs(a)\n            yield t\n        }}\n        _ => yield a\n    }}\n    \
+                 z = core.abs(v)\n}}\n{layout}"
+            ),
+            &view,
+        )
+    };
+    // The loop, fixed, holds the chain in its frame (notation 2.1): the `match` over it rises when it grows.
+    let free = drawn("");
+    let fixed = ["err", "v", "z"].map(|name| place(&free, name, 0)).concat();
+    let layout = |t: &str| format!("\nlayout {{\n{fixed}{t}    wire v -> z via (200, 10) (240, 10)\n}}\n");
+    let before = drawn(&layout(""));
+    let after = drawn(&layout(&place(&before, "t", 64)));
+    let origin = after.bodies[0].origin.1 - before.bodies[0].origin.1;
+    assert_ne!(origin, labcraft_diagram::shift_between(&before, &after).1, "the frame around moves on the canvas");
+    let found = touched(&before, &after);
+    assert!(found.nodes.contains(&key_of(&after, "t")), "{found:?}");
+    assert!(!found.wires.iter().any(|(value, ..)| value == "v"), "{found:?}");
+}
+
 #[test]
 fn a_highlight_paints_over_the_drawing_then_goes() {
     let ctx = context();

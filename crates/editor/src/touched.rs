@@ -89,9 +89,14 @@ fn wire_points(group: &Group) -> impl Iterator<Item = (i64, i64)> + '_ {
         .flatten()
 }
 
+/// The points of a wire of `drawing` from the origin of the frame that holds it.
+fn points_in_frame<'a>(drawing: &Drawing, group: &'a Group) -> impl Iterator<Item = (i64, i64)> + 'a {
+    let origin = group.wire.as_ref().and_then(|wire| drawing.bodies.get(wire.body)).map_or((0, 0), |body| body.origin);
+    wire_points(group).map(move |(x, y)| (x - origin.0, y - origin.1))
+}
+
 /// What differs from `old` to `new`, the same function drawn again after an edit.
 pub fn touched(old: &Drawing, new: &Drawing) -> Touched {
-    let (dx, dy) = labcraft_diagram::shift_between(old, new);
     let (old_groups, new_groups) = (groups_by_node(old), groups_by_node(new));
     let by_key: HashMap<&str, usize> = old.placed.iter().enumerate().map(|(at, placed)| (placed.key.as_str(), at)).collect();
     let mut touched = Touched::default();
@@ -118,7 +123,8 @@ pub fn touched(old: &Drawing, new: &Drawing) -> Touched {
     for group in &new.groups {
         let Some(wire) = &group.wire else { continue };
         let key = wire_key(wire);
-        let same = before.get(&key).is_some_and(|was| !wire.via || wire_points(was).map(|(x, y)| (x + dx, y + dy)).eq(wire_points(group)));
+        // Its waypoints are in the frame that holds it (spec 11), which can move by itself: from the origin of that frame.
+        let same = before.get(&key).is_some_and(|was| !wire.via || points_in_frame(old, was).eq(points_in_frame(new, group)));
         if !same && seen.insert(key.clone()) {
             touched.wires.push(key);
         }

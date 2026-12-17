@@ -1,0 +1,30 @@
+labcraft 1
+
+use core
+use errors
+
+/// A `handle` off the error chain, over a node of the chain: a node moved down in its arm makes it taller, so it rises
+/// (#724). The arm holds nodes without a name, which get a label at their first move, and a structure.
+fn off_the_chain(a: f64, c: bool, err: error = none) -> (y: f64, err: error) {
+    e1 = errors.merge(err, none)
+    e2 = errors.merge(e1, none)
+    e3 = errors.merge(e2, none)
+    e4 = errors.merge(e3, none)
+    err = errors.merge(e4, none)
+    y = handle e1 {
+        ok => {
+            _ = core.abs(a)
+            _ = core.neg(a)
+            k = match c {
+                true => {
+                    n = core.neg(a)
+                    yield n
+                }
+                _ => yield 0.0
+            }
+            t = core.mul(k, a)
+            yield t
+        }
+        _ => yield a
+    }
+}
