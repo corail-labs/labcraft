@@ -1316,7 +1316,22 @@ fn the_title_of_an_arm_on_a_notifier_is_in_the_colour_of_channels() {
     else {
         panic!()
     };
-    let tab = |arm: &str| tabs.tabs.iter().find(|tab| tab.caption == arm).map(|tab| (ink(&tab.shown, arm), ink(&tab.other, arm)));
+    // Its tabs leave the room of the `+`, and no longer hold: the title of the selector, with the arm it shows.
+    assert!(tabs.tabs.iter().all(|tab| tab.kind != crate::TabKind::Tab));
+    let title = |arm: &str| tabs.tabs.iter().find(|tab| tab.caption == arm && tab.kind == crate::TabKind::Name).map(|tab| ink(&tab.shown, arm));
+    assert_eq!(title("b(x)"), Some(Some("wire.channel")));
+    assert_eq!(title("level(v)"), Some(Some("node.title")));
+    // Three arms, whose tabs hold: each tab shown and not.
+    let three = "labcraft 1\n\nfn main(a: notifier<bool>, b: notifier<bool>, k: f64) -> (y: f64) {\n    y = events {\n        level(v) => yield k\n        b(x) => yield 1.0\n        a => yield 2.0\n    }\n}\n\npanel {\n    control level: numeric(default: 0.0)\n}\n";
+    let (held, held_names) = self::checked(&[("main.lcf", three)]);
+    let Drawn::Drawing(tabs) =
+        draw(&held, index_of(&held, "main.lcf"), &held_names, &ViewState { tabs: true, ..ViewState::default() }, &DiagramLimits::default())
+    else {
+        panic!()
+    };
+    let tab = |arm: &str| {
+        tabs.tabs.iter().find(|tab| tab.caption == arm && tab.kind == crate::TabKind::Tab).map(|tab| (ink(&tab.shown, arm), ink(&tab.other, arm)))
+    };
     assert_eq!(tab("b(x)"), Some((Some("wire.channel"), Some("wire.channel"))));
     assert_eq!(tab("level(v)"), Some((Some("node.title"), Some("ink.muted"))));
 }
@@ -2395,6 +2410,43 @@ fn tabs_that_do_not_hold_give_way_to_a_selector() {
     let steps: Vec<usize> = drawing.tabs.iter().filter(|tab| tab.kind == crate::TabKind::Step && tab.when == first.when).map(|tab| tab.arm).collect();
     let rank = |arm: usize| drawing.arms[arm].arm;
     assert_eq!(steps.iter().map(|&arm| rank(arm)).collect::<Vec<_>>(), [8, 1]);
+}
+
+/// Notation 2.7, 5.2: the `+` that the canvas draws after the last tab, or after the `›` of a selector, stays in the frame:
+/// the row leaves its room, a gap and a square as high as a tab (4 + 20), before the margin of the frame (12). The row of
+/// a selector, which the frame cannot hold, and a row of short tabs that sets the width of the frame.
+#[test]
+fn the_plus_after_the_tabs_stays_in_the_frame() {
+    let ty = "labcraft 1\n\ntype Range = enum { Millivolts, Volts, TenVolts, HundredVolts, Kilovolts, Milliamps, Amps, Ohms, Kiloohms }\n";
+    let variants = ["Millivolts", "Volts", "TenVolts", "HundredVolts", "Kilovolts", "Milliamps", "Amps", "Ohms", "Kiloohms"];
+    let arms = |count: usize| -> String {
+        let mut arms: String = variants.iter().take(count).map(|variant| format!("        Range.{variant} => yield 1.0\n")).collect();
+        if count < variants.len() {
+            arms.push_str("        _ => yield 0.0\n");
+        }
+        arms
+    };
+    for (count, selector) in [(9, true), (2, false)] {
+        let main = format!("labcraft 1\n\nfn main(r: Range) -> (scale: f64) {{\n    scale = match r {{\n{}    }}\n}}\n", arms(count));
+        let (checked, names) = checked(&[("main.lcf", &main), ("Range.lct", ty)]);
+        assert!(checked.report.diagnostics().is_empty(), "{:?}", checked.report.diagnostics());
+        let Drawn::Drawing(drawing) =
+            draw(&checked, index_of(&checked, "main.lcf"), &names, &ViewState { tabs: true, ..ViewState::default() }, &DiagramLimits::default())
+        else {
+            panic!()
+        };
+        assert_eq!(drawing.tabs.iter().any(|tab| tab.kind == crate::TabKind::Name), selector);
+        for tab in &drawing.tabs {
+            let frame = &drawing.placed[tab.structure];
+            // The `+`: 4 after the tab, 20 wide; then the margin of 12 inside the edge.
+            assert!(tab.x + tab.width + 400 + 2000 <= frame.x + frame.width - 1200, "{tab:?} {frame:?}");
+        }
+        // The title of the selector keeps its 13 cells and its padding: 78.27 + 8.
+        if selector {
+            let name = drawing.tabs.iter().find(|tab| tab.kind == crate::TabKind::Name).unwrap();
+            assert!(name.width >= 8627, "{}", name.width);
+        }
+    }
 }
 
 /// Notation 3.2, 4.1: the tooltip of a terminal says its name and its exact type, and the default of an input that no

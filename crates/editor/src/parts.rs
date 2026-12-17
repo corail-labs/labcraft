@@ -275,7 +275,8 @@ impl crate::Canvas {
 }
 
 /// The `+` after the last tab of each `match`, `handle` or `events` shown in tabs (notation 2.6), in units: what a click
-/// on it opens, "Add arm…". It stands right after the last tab, or the last part of the selector, as high as a tab.
+/// on it opens, "Add arm…". It stands right after the last tab, or the last part of the selector, as high as a tab, in
+/// the room that the row leaves for it inside the frame.
 pub(crate) fn plus_tabs(
     drawing: &Drawing,
     offset_of: &dyn Fn(usize) -> egui::Vec2,
@@ -293,8 +294,9 @@ pub(crate) fn plus_tabs(
     last.into_iter()
         .filter(|(structure, _)| drawing.placed.get(*structure).is_some_and(|node| !node.name.is_empty()))
         .map(|(structure, area)| {
-            let side = area.height();
-            (structure, egui::Rect::from_min_size(Pos2::new(area.max.x + 4.0, area.min.y), egui::Vec2::splat(side)))
+            // A square as high as a tab, at the end of the room that the row leaves for it.
+            let (room, side) = (labcraft_diagram::plus_room() as f32 / 100.0, area.height());
+            (structure, egui::Rect::from_min_size(Pos2::new(area.max.x + room - side, area.min.y), egui::Vec2::splat(side)))
         })
         .collect()
 }

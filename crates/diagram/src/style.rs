@@ -126,8 +126,8 @@ numbers! {
     arm_gap: "frame"."arm_gap" = 1600, Length, 0..=6400, "5.2", "Between two arms unfolded.";
 
     tab_row: "tabs"."row" = 2400, Length, 1200..=9600, "5.2", "The row of tabs of a `match`, a `handle` or an `events` in tabs.";
-    tab_height: "tabs"."height" = 2000, Length, 1200..=8000, "5.2", "A tab.";
-    tab_gap: "tabs"."gap" = 400, Length, 0..=1600, "5.2", "Between two tabs.";
+    tab_height: "tabs"."height" = 2000, Length, 1200..=8000, "5.2", "A tab, and the `+` after a row of tabs.";
+    tab_gap: "tabs"."gap" = 400, Length, 0..=1600, "5.2", "Between two tabs, and before the `+` after them.";
     tab_arm_header: "tabs"."arm_header" = 800, Length, 0..=3200, "5.2", "Under the row of tabs, above the arm shown.";
 
     wire_gap: "wire"."gap" = 800, Length, 400..=3200, "2.2", "Between two wires side by side.";

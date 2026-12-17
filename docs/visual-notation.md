@@ -751,7 +751,8 @@ carry…", "Add clause…", "Continue on error" and "Parallel" are also in the m
 structure selected:
 
 - **An arm.** "Add arm…", in the context menu of a `match`, a `handle` or (0.7.0) an `events`, or the `+` after its last tab (after the `›` of
-  its selector when the tabs do not hold; the canvas draws it, an image does not), opens a field in place, where the
+  its selector when the tabs do not hold; the canvas draws it, an image does not; in the room that the row leaves for it
+  inside the frame, 5.2), opens a field in place, where the
   patterns are typed as the text writes them (`1, 3..=5`, `io.timeout(err)`), or for an `events` its source, with the
   list of the controls, the element parameters and the notifiers that have no arm yet, chosen as when surrounding
   (above). Enter writes `structure.add_arm`, Escape writes nothing. A double-click on a tab, or "Edit patterns of …" in
@@ -1682,7 +1683,9 @@ chain crosses the frame in a straight line (2.1).
   others outlined with `frame.divider`, their text in `ink.muted` (decided by the owner on mock-ups, 2026-12-01). The
   number of branches never sets the width of the frame, which its branches and its title set: when the tabs do not
   hold in it, a **selector** stands for them, `‹ WaitDut ▾ 2/5 ›`: its two steps as wide as a tab is high, and a
-  title of 13 cells at least, 134.27 with the values of section 10, which is all the tabs can widen the frame; `‹` and `›` show the
+  title of 13 cells at least, 134.27 with the values of section 10. The row, tabs or selector, leaves at its end the room
+  of the `+` of the canvas (2.7), `tabs.gap` then a square of `tabs.height`, 24, which an image leaves empty, so that the
+  `+` stays in the frame: 158.27 is all the tabs can widen the frame; `‹` and `›` show the
   branch before and after, round, and a click on the title lists the branches to choose one *(proposed)*. The
   title of the selector stays filled with `tab.fill`. A branch has no title of its own in tabs, and its frame starts `frame.pad` (16) under
   the tabs; all the branches start from one corner, moved down so that their error chains meet on one line: the frame is
@@ -2162,8 +2165,8 @@ always draws with the defaults. Only the colours may become a choice of the deve
 | `frame.arm_header` | 24 units | 0 to 96 | 5.2 | The title of an arm of a `match` or `handle` unfolded. |
 | `frame.arm_gap` | 16 units | 0 to 64 | 5.2 | Between two arms unfolded. |
 | `tabs.row` | 24 units | 12 to 96 | 5.2 | The row of tabs of a `match`, a `handle` or an `events` in tabs. |
-| `tabs.height` | 20 units | 12 to 80 | 5.2 | A tab. |
-| `tabs.gap` | 4 units | 0 to 16 | 5.2 | Between two tabs. |
+| `tabs.height` | 20 units | 12 to 80 | 5.2 | A tab, and the `+` after a row of tabs. |
+| `tabs.gap` | 4 units | 0 to 16 | 5.2 | Between two tabs, and before the `+` after them. |
 | `tabs.arm_header` | 8 units | 0 to 32 | 5.2 | Under the row of tabs, above the arm shown. |
 | `wire.gap` | 8 units | 4 to 32 | 2.2 | Between two wires side by side. |
 | `wire.clear` | 16 units | 0 to 64 | 2.2 | Between a wire and a node it passes. |

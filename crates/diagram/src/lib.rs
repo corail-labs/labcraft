@@ -843,8 +843,8 @@ fn titles(graph: &Graph<'_>, view: &ViewState) -> place::Titles {
             && matches!(structure.kind, StructureKind::Match | StructureKind::Handle | StructureKind::Events)
         {
             let mut width = header_width(structure);
-            // The tabs widen the frame no more than a selector needs: when they do not hold, it stands for them (notation
-            // 5.2).
+            // The tabs widen the frame no more than a selector and the room of the `+` need: when they do not hold, it
+            // stands for them (notation 5.2).
             if titles.tabs.contains(&index) {
                 let captions: Vec<&str> = node.bodies.iter().filter_map(|&body| graph.bodies.get(body)).map(|body| body.caption.as_str()).collect();
                 width = width.max(tabs_width(&captions));
@@ -855,14 +855,21 @@ fn titles(graph: &Graph<'_>, view: &ViewState) -> place::Titles {
     titles
 }
 
-/// The width that the tabs of a structure need, with their margins: their row, or a selector when it is wider; nothing
-/// without tabs.
+/// The width that the tabs of a structure need, with their margins and the room of the `+` after them: their row, or a
+/// selector when it is wider; nothing without tabs.
 fn tabs_width(captions: &[&str]) -> i64 {
     if captions.is_empty() {
         return 0;
     }
     let row: i64 = captions.iter().map(|caption| tab_width(caption) + style::tab_gap()).sum();
-    2 * style::label_start() + (row - style::tab_gap()).min(selector_least())
+    2 * style::label_start() + (row - style::tab_gap()).min(selector_least()) + plus_room()
+}
+
+/// The room of the `+` that the canvas draws after the last tab, or the `›` of a selector (notation 2.7, 5.2): a gap,
+/// and a square as high as a tab. The row leaves it free at its end, so that the `+` stays in the frame; an image does
+/// not draw it, and keeps the same room.
+pub fn plus_room() -> i64 {
+    style::tab_gap() + style::tab_height()
 }
 
 /// The width that the title of a structure needs: its mark, its text and its badge, with their margins.
@@ -882,10 +889,12 @@ fn selector_least() -> i64 {
 }
 
 /// The tabs of a `match`, a `handle` or an `events` in tabs (notation 5.2), in the row under its header, from `x` at
-/// `y`, in the width `room`: a tab per arm when they hold; else a selector, `‹ State.Init ▾ 1/5 ›`, its steps to the arm
-/// before and after, its title a list of the arms, each part shown with the arm it stands for. The title of an arm that
+/// `y`, in the width `room` less the room of the `+` ([`plus_room`]): a tab per arm when they hold; else a selector,
+/// `‹ State.Init ▾ 1/5 ›`, its steps to the arm before and after, its title a list of the arms, each part shown with the
+/// arm it stands for. The title of an arm that
 /// waits on a notifier is in the colour of channels, shown or not (5.3).
 fn tab_row(captions: &[(&str, bool)], (x, y): (i64, i64), room: i64, stroke: Token, fill: Token) -> Vec<TabShapes> {
+    let room = room - plus_room();
     let height = style::tab_height();
     let middle = y + height / 2;
     const RADIUS: i64 = 300;
