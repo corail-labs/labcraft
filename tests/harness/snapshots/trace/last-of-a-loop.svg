@@ -45,8 +45,9 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <polyline points="88,56 250,56 252.29,56.46 254.24,57.76 255.54,59.71 256,62 256,290 255.54,292.29 254.24,294.24 252.29,295.54 250,296 70,296 67.71,295.54 65.76,294.24 64.46,292.29 64,290 64,62 64.46,59.71 65.76,57.76 67.71,56.46 70,56 76,56" style="fill: none; stroke: var(--frame-stroke); stroke-width: 4"/>
 <polygon points="84,56 76,61 76,51" style="fill: var(--frame-stroke)"/>
 <text x="76" y="71.65" font-size="10" style="fill: var(--node-title)">loop</text>
-<rect x="38.98" y="209" width="14.02" height="14" rx="7" style="fill: var(--pill-fill); stroke: var(--pill-stroke); stroke-width: 1"/>
+<polygon points="53,210 53,222 42.98,222 41.43,221.8 39.98,221.2 38.74,220.24 37.78,219 37.18,217.55 36.98,216 37.18,214.45 37.78,213 38.74,211.76 39.98,210.8 41.43,210.2 42.98,210" style="fill: var(--pill-fill); stroke: var(--wire-data); stroke-width: 1"/>
 <text x="42.98" y="219.65" font-size="10" style="fill: var(--pill-text)">1</text>
+<polyline points="53,216 61,216" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
 </g>
 <g data-wire="k" data-to="done.a last.a last.b @10.a">
 <path d="M64 216 L136 216" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
@@ -91,8 +92,9 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <circle cx="136" cy="216" r="3" style="fill: var(--wire-data)"/>
 <circle cx="136" cy="232" r="3" style="fill: var(--wire-data)"/>
 <polygon points="152,221 155,224 152,227 149,224" style="fill: var(--wire-data)"/>
-<rect x="110.98" y="225" width="14.02" height="14" rx="7" style="fill: var(--pill-fill); stroke: var(--pill-stroke); stroke-width: 1"/>
+<polygon points="125,226 125,238 114.98,238 113.43,237.8 111.98,237.2 110.74,236.24 109.78,235 109.18,233.55 108.98,232 109.18,230.45 109.78,229 110.74,227.76 111.98,226.8 113.43,226.2 114.98,226" style="fill: var(--pill-fill); stroke: var(--wire-data); stroke-width: 1"/>
 <text x="114.98" y="235.65" font-size="10" style="fill: var(--pill-text)">3</text>
+<polyline points="125,232 133,232" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
 </g>
 <g data-node="last"><title>core.mul</title>
 <use href="#outline-0" x="136" y="152" style="fill: var(--rgb-64748B-64748B); stroke: var(--node-stroke); stroke-width: 1"/>
@@ -107,8 +109,9 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <circle cx="136" cy="104" r="3" style="fill: var(--wire-data)"/>
 <circle cx="136" cy="120" r="3" style="fill: var(--wire-data)"/>
 <circle cx="152" cy="112" r="3" style="fill: var(--wire-data)"/>
-<rect x="110.98" y="113" width="14.02" height="14" rx="7" style="fill: var(--pill-fill); stroke: var(--pill-stroke); stroke-width: 1"/>
+<polygon points="125,114 125,126 114.98,126 113.43,125.8 111.98,125.2 110.74,124.24 109.78,123 109.18,121.55 108.98,120 109.18,118.45 109.78,117 110.74,115.76 111.98,114.8 113.43,114.2 114.98,114" style="fill: var(--pill-fill); stroke: var(--wire-data); stroke-width: 1"/>
 <text x="114.98" y="123.65" font-size="10" style="fill: var(--pill-text)">1</text>
+<polyline points="125,120 133,120" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
 </g>
 <g>
 <text x="225.94" y="71.65" font-size="10" style="fill: var(--ink-muted)">× 3</text>

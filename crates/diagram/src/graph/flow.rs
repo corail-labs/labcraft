@@ -8,6 +8,8 @@ use labcraft_format::{write_operand, write_pattern};
 use labcraft_graph::{Body, ClauseKind, Constant, Gather, Id, Operand, OrderRef, Path, Pattern, Rhs, Signature, Statement, StatementKind, Target};
 use labcraft_types::{Name, TyId, cut_text};
 
+use crate::constant::{Constant as Written, Form};
+
 use super::{
     BodyOf, Builder, CONSTANT_BYTES, Counts, Edge, End, Family, FrameTerminal, Graph, Kind, Node, Slot, Structure, StructureKind, Terminal, TooLarge,
     Walked, Wire, path_text,
@@ -60,6 +62,11 @@ impl Flow {
         let (_, id) = (*self.named.get(&name)?)?;
         self.defs.get(&id).map(|&(body, end, _, _)| (body, end))
     }
+
+    /// The end that gives the value `def`.
+    pub(super) fn defined_at(&self, def: Id) -> Option<End> {
+        self.defs.get(&def).map(|&(_, end, _, _)| end)
+    }
 }
 
 impl<'a> Builder<'a> {
@@ -91,17 +98,21 @@ impl<'a> Builder<'a> {
                 let edge = if param.element { Edge::Element } else { Edge::Input };
                 let mut terminal = self.frame_terminal(self.text(param.name), ty, edge);
                 terminal.terminal.constant = param.default.as_ref().map(|default| match default {
-                    Constant::Operand(operand) => self.constant_text(operand),
+                    Constant::Operand(operand) => self.constant(operand),
                     // A variant with data shows alone too (notation 3.3).
                     Constant::Call(call) => {
                         let callee = match self.resolved().of(call.callee.id) {
                             Meaning::Variant { .. } => call.callee.segments().last().map(|name| self.text(name)).unwrap_or_default(),
                             _ => path_text(&call.callee, self.names),
                         };
-                        format!("{callee}(\u{2026})")
+                        Written { text: format!("{callee}(\u{2026})"), form: Form::List }
                     }
-                    Constant::Struct(lit) => format!("{} {{\u{2026}}}", path_text(&lit.path, self.names)),
+                    Constant::Struct(lit) => Written { text: format!("{} {{\u{2026}}}", path_text(&lit.path, self.names)), form: Form::Folded },
                 });
+                terminal.terminal.literal = param
+                    .default
+                    .as_ref()
+                    .and_then(|default| super::whole(labcraft_format::write_constant(default, self.names, super::LITERAL_BYTES)));
                 terminal
             })
             .collect();
@@ -350,7 +361,7 @@ impl<'a> Builder<'a> {
                     if let Some(operand) = arm_of.yields.values.get(index)
                         && super::is_constant(operand, self.resolved())
                     {
-                        terminal.constant = Some(self.constant_text(operand));
+                        terminal.constant = Some(self.constant(operand));
                     }
                     frame.right.push(FrameTerminal::new(terminal, Edge::Yield));
                 }
@@ -365,7 +376,7 @@ impl<'a> Builder<'a> {
     fn filled_by(&self, name: String, operand: &Operand, edge: Edge) -> FrameTerminal {
         let mut terminal = self.frame_terminal(name, self.resolved().ty(operand.id()), edge);
         if matches!(operand, Operand::Hole(_)) {
-            terminal.terminal.constant = Some(labcraft_graph::HOLE.to_owned());
+            terminal.terminal.constant = Some(Written::hole());
         }
         terminal
     }

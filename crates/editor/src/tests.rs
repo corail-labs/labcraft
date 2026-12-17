@@ -276,6 +276,7 @@ fn the_glide_eases_from_the_old_place() {
             callee: String::new(),
             opens: String::new(),
             literal: String::new(),
+            constant: None,
             values: String::new(),
             held: Vec::new(),
             above: 0,
@@ -2352,7 +2353,7 @@ fn the_name_and_the_default_of_a_terminal_of_the_frame_open_their_fields() {
     };
     let name = signature::text_under(&drawing, text_at("low")).map(|(kind, text, _)| (kind, text));
     assert_eq!(name, Some((FieldKind::TerminalName { terminal: "input low".to_owned() }, "low".to_owned())));
-    let default = signature::text_under(&drawing, text_at("◂ 220 V")).map(|(kind, text, _)| (kind, text));
+    let default = signature::text_under(&drawing, text_at("220 V")).map(|(kind, text, _)| (kind, text));
     assert_eq!(default, Some((FieldKind::TerminalDefault { terminal: "input low".to_owned() }, "220 V".to_owned())));
     assert_eq!(signature::frame_default(&drawing, "input low"), "220 V");
 }
@@ -2916,7 +2917,8 @@ fn add_listed() -> insertion::Listed {
 /// on the wire `x -> …` of an `f64` puts `x` into `a`, the first input that takes it, and gives `result` back, the first
 /// output that gives it (commands.md 9.2, `node.add` `into`); `b` stays unwired, a hole: the pill `?` where a constant
 /// would sit (notation 2.5, 4), its right end one step of the grid, 8, before the dot of its terminal, which is 6 across
-/// (`node.terminal`), so 3 + 8 = 11 left of the terminal, and `node.pill_height` = 14 high. A ring hugs its terminal:
+/// (`node.terminal`), so 3 + 8 = 11 left of the terminal, and `node.constant_height` = 12 high, with its line to the
+/// terminal (2.7). A ring hugs its terminal:
 /// the radius of its dot, 3, at the zoom, and 2.5 points more. The block is centred under the pointer, then its corner on
 /// the grid of 8 of the frame, which is where the drop puts the node (`at`).
 #[test]
@@ -2993,8 +2995,8 @@ fn the_ghost_of_a_drop_from_the_palette_is_the_block_with_the_insertion_marked()
     assert_eq!(holes.len(), 1, "{holes:?}");
     let b = corner + Vec2::new(0.0, 24.0) * zoom;
     assert!((holes[0].y - b.y).abs() < 1.0 && holes[0].x < b.x - 11.0 * zoom, "{holes:?}");
-    // Its outline, dashed and thin, in `select.stroke`, tessellated as the canvas paints a drawing: it ends 11 left of the
-    // terminal, 14 high, around its `?`.
+    // Its outline, dashed and thin, in `select.stroke`, and its line, tessellated as the canvas paints a drawing: the line
+    // ends on the edge of the terminal, 3 left of its centre; the box is 12 high, around its `?`.
     let pill = leaves(&painted)
         .iter()
         .filter_map(|shape| match shape {
@@ -3009,7 +3011,7 @@ fn the_ghost_of_a_drop_from_the_palette_is_the_block_with_the_insertion_marked()
         .reduce(|a, b| a.union(b))
         .unwrap();
     // Within a point: the tessellator puts a thin line on the middle of a pixel.
-    assert!((pill.max.x - (b.x - 11.0 * zoom)).abs() <= 1.0 && (pill.height() - 14.0 * zoom).abs() <= 1.0, "{pill:?}, terminal {b:?}");
+    assert!((pill.max.x - (b.x - 3.0 * zoom)).abs() <= 1.0 && (pill.height() - 12.0 * zoom).abs() <= 1.5, "{pill:?}, terminal {b:?}");
     assert!(pill.contains(holes[0]), "{pill:?} around {holes:?}");
     // Released there: `node.add` with `into`, the wire of `x`, the node where the ghost shows it.
     let release = egui::Event::PointerButton { pos: pointer, button: egui::PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::NONE };

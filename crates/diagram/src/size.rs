@@ -11,8 +11,9 @@ use labcraft_types::{Interner, cut_text};
 
 use crate::block::Block;
 use crate::colour::Inks;
+use crate::constant::{self, ConstantBox};
 use crate::graph::{Base, Family, Glyph, Kind, Node, Terminal};
-use crate::shape::{COARSE_NODE, Detail, IconDrawing, IconDrawn, IconItem, IconShape, Paint, Run, Shape, Token, token_of};
+use crate::shape::{Area, COARSE_NODE, Detail, IconDrawing, IconDrawn, IconItem, IconShape, Paint, Run, Shape, Token, token_of};
 use crate::style;
 use labcraft_check::outline::{Drawn, Frame, crossing, draw};
 use labcraft_check::places::Slot as _;
@@ -110,9 +111,14 @@ pub fn label_line() -> u64 {
     u64::try_from(style::label_line()).unwrap_or(12)
 }
 
-/// An inline constant in compact view (notation 3.2).
+/// A constant, but a text, in its box (notation 2.7).
 pub fn compact_constant() -> u64 {
     u64::try_from(style::compact_constant()).unwrap_or(8)
+}
+
+/// A text constant in its box (notation 2.7).
+pub fn compact_text() -> u64 {
+    u64::try_from(style::compact_text()).unwrap_or(12)
 }
 
 /// A text cut and measured.
@@ -223,6 +229,10 @@ pub struct Sized {
     /// of the right side (#680), and how far below the terminal its middle is: 0 on the left and the right, above or below
     /// the block on the top or the bottom side (#568).
     pub reaches: Vec<Option<(i64, i64)>>,
+    /// The box of the constant written on each input, by input, and that of a named constant: `(x, y, width, height)`
+    /// from the top-left of the block (notation 2.7).
+    pub constants: Vec<Option<Area>>,
+    pub value: Option<Area>,
     /// For the terminals off their default side (spec 11.2), by input and by output: that side, and the lane of its wire
     /// above the block, from the top of what the node reserves for them (`above`), 8 apart, so that no two of its wires
     /// share a segment.
@@ -268,6 +278,8 @@ impl Sized {
             label_end: None,
             arms: Vec::new(),
             reaches: Vec::new(),
+            constants: Vec::new(),
+            value: None,
             lanes: (Vec::new(), Vec::new()),
             held: Vec::new(),
             reach: (0, 0, 0, 0),
@@ -450,37 +462,17 @@ pub fn order_terminal(x: i64, y: i64) -> Shape {
 /// The token of a hole, its pill and its `?` (notation 2.5).
 pub const HOLE_TOKEN: Token = "mark.invalid";
 
-/// A pill of an inline constant: its text in 11, 4 on each side, 18 high (notation 2.3, 3.2); that of a hole
-/// (`hole`) dashed (2.5).
-pub fn pill(text: &Text, hole: bool, x: i64, middle: i64) -> Vec<Shape> {
-    let width = text.width + 2 * style::padding();
-    let (paint, ink) = if hole {
-        (Paint::both("pill.fill", HOLE_TOKEN, style::outline()).dashed(), HOLE_TOKEN)
-    } else {
-        (Paint::both("pill.fill", "pill.stroke", style::outline()), "pill.text")
-    };
-    vec![
-        Shape::Rect { x, y: middle - style::pill_height() / 2, width, height: style::pill_height(), radius: style::pill_height() / 2, paint },
-        text.at(x + style::padding(), middle, ink),
-    ]
-}
-
 /// The pill of a wire just before its reader: a field it reads (notation 3.3), or a conversion: its arrow, and what it
 /// arrives in, in `mark.coercion` on a ground without outline, never a round mark (notation 4.2).
 pub fn wire_pill(text: &Text, x: i64, middle: i64, conversion: bool) -> Vec<Shape> {
-    if !conversion {
-        return pill(text, false, x, middle);
-    }
+    let (radius, paint, ink) = if conversion {
+        (style::radius(), Paint::fill("pill.fill"), "mark.coercion")
+    } else {
+        (style::pill_height() / 2, Paint::both("pill.fill", "pill.stroke", style::outline()), "pill.text")
+    };
     vec![
-        Shape::Rect {
-            x,
-            y: middle - style::pill_height() / 2,
-            width: pill_width(text),
-            height: style::pill_height(),
-            radius: style::radius(),
-            paint: Paint::fill("pill.fill"),
-        },
-        text.at(x + style::padding(), middle, "mark.coercion"),
+        Shape::Rect { x, y: middle - style::pill_height() / 2, width: pill_width(text), height: style::pill_height(), radius, paint },
+        text.at(x + style::padding(), middle, ink),
     ]
 }
 
@@ -632,6 +624,7 @@ struct AtPlaces {
     inputs: Vec<(i64, i64)>,
     outputs: Vec<(i64, i64)>,
     reaches: Vec<Option<(i64, i64)>>,
+    constants: Vec<Option<Area>>,
 }
 
 /// The body of a compact block (notation 3.2): its fill, the band of its library inside, at its top, its outline over
@@ -816,9 +809,9 @@ pub(crate) fn always_place(places: &crate::block::Places, width: i64) -> (i64, i
         .map_or((width / 2, 400), |x| (x, 0))
 }
 
-/// What stands outside an input of the top or the bottom side: the input, the `x` of its terminal, its text, its family
-/// and what it is.
-type SidePill = (usize, i64, Text, Family, Outside);
+/// What stands outside an input of the top or the bottom side: the input, the `x` of its terminal, its family and what it
+/// is.
+type SidePill = (usize, i64, Family, Outside);
 
 /// Where the pill of each input of the top or the bottom side stands, by input: how far left of its terminal it starts,
 /// and the height of its middle from the top of the block.
@@ -826,39 +819,45 @@ type SideReaches = Vec<(usize, (i64, i64))>;
 
 /// The pills of the terminals of the top side (`towards` -1, `edge` 0) or of the bottom side (`towards` 1, `edge` the
 /// height), by the `x` of their terminal: each `first` from the edge (a tag 16), one that would meet a neighbour stepping
-/// away from the block, a constant with a lead to its terminal; the pill of a wire draws none, its wire comes through it
-/// (notation 3.2, 3.3, #568). How far they reach from the edge, how far left of the block, past its left edge, and where
-/// each stands.
-fn stack_pills(mut pills: Vec<SidePill>, edge: i64, towards: i64, first: i64, shapes: &mut Vec<Shape>) -> (i64, i64, SideReaches) {
-    let half = style::terminal() / 2;
-    pills.sort_by_key(|(_, x, _, _, _)| *x);
+/// away from the block, a constant and a tag with a line to their terminal; the pill of a wire draws none, its wire comes
+/// through it (notation 2.7, 3.2, 3.3, #568). How far they reach from the edge, how far left of the block, past its left
+/// edge, and where each stands.
+fn stack_pills(
+    mut pills: Vec<SidePill>,
+    edge: i64,
+    towards: i64,
+    first: i64,
+    shapes: &mut Vec<Shape>,
+    constants: &mut [Option<Area>],
+) -> (i64, i64, SideReaches) {
+    pills.sort_by_key(|(_, x, _, _)| *x);
+    // The pills placed: where each starts and ends across, and its far side from the edge.
     let mut placed: Vec<(i64, i64, i64)> = Vec::new();
     let (mut reach, mut left, mut at_places) = (0, 0, Vec::new());
-    for (input, x, text, family, outside) in pills {
-        let width_of = outside_width(&text, outside);
+    for (input, x, family, outside) in pills {
+        let (width_of, height) = (outside.width(), outside.height());
         // The right end of the pill on its terminal, its round end around the lead (notation 3.2): a neighbour on the
         // right steps away under it, past the leads that end on the pills before it.
-        let end = x + style::pill_height() / 2;
+        let end = x + height / 2;
         let start = end - width_of;
-        let first = if outside == Outside::Tag { 2 * style::grid() } else { first };
         // The distance from the edge to the near side of the pill.
-        let mut near = first;
-        for &(left_end, right_end, other) in &placed {
+        let mut near = if matches!(outside, Outside::Tag(_)) { 2 * style::grid() } else { first };
+        for &(left_end, right_end, far) in &placed {
             if start < right_end + style::grid() && end + style::grid() > left_end {
-                near = near.max(other + style::pill_height() + style::grid() / 2);
+                near = near.max(far + style::grid() / 2);
             }
         }
         let at = |distance: i64| edge + towards * distance;
-        shapes.extend(outside_shapes(&text, outside, family, start, at(near + style::pill_height() / 2)));
-        if outside == Outside::Tag {
-            shapes.push(tag_lead(family, (x, at(near)), (x, at(half))));
-        } else if matches!(outside, Outside::Constant { .. }) && near > first {
-            shapes.push(lead(family, (x, at(near)), (x, at(half))));
+        let middle = at(near + height / 2);
+        shapes.extend(outside.shapes(family, start, middle));
+        shapes.extend(outside.lead(family, (x, at(near)), |short| (x, at(short))));
+        if let (Outside::Constant(_), Some(slot)) = (&outside, constants.get_mut(input)) {
+            *slot = Some((start, middle - height / 2, width_of, height));
         }
-        reach = reach.max(near + style::pill_height());
+        reach = reach.max(near + height);
         left = left.max(-start);
-        placed.push((start, end, near));
-        at_places.push((input, (x - start, at(near + style::pill_height() / 2))));
+        placed.push((start, end, near + height));
+        at_places.push((input, (x - start, middle)));
     }
     (reach, left, at_places)
 }
@@ -872,44 +871,66 @@ fn compact(width: i64, height: i64, shapes: Vec<Shape>, drawn: AtPlaces, order: 
         outputs: drawn.outputs,
         order,
         reaches: drawn.reaches,
+        constants: drawn.constants,
         ..Sized::new(width, height, shapes)
     }
 }
 
 /// What stands outside an input, left of it.
-#[derive(Clone, Copy, PartialEq, Eq)]
 enum Outside {
-    /// An inline constant, or a hole, which the block draws (notation 3.2).
-    Constant { hole: bool },
+    /// An inline constant, or a hole, which the block draws with the line to its terminal (notation 2.7).
+    Constant(ConstantBox),
     /// The pill of its wire (a field, a conversion), which the wire draws.
-    Wire,
+    Wire(Text),
     /// The tag of the element that the argument of an element parameter names, which the block draws with its wire
     /// (notation 3.1, spec 10.1).
-    Tag,
+    Tag(Text),
 }
 
-/// The pill outside an input: its inline constant, else the tag of its element, else the pill of its wire (a field, a
-/// conversion), and what it is.
-fn pill_text(terminal: &Terminal) -> Option<(Text, Outside)> {
-    match (&terminal.constant, &terminal.element, &terminal.pill) {
-        (Some(constant), _, _) => Some((Text::new(constant, compact_constant(), medium()), Outside::Constant { hole: terminal.is_hole() })),
-        (None, Some(element), _) => Some((Text::new(element, label_line(), medium()), Outside::Tag)),
-        (None, None, Some(pill)) => Some((Text::new(pill, label_line(), medium()), Outside::Wire)),
-        (None, None, None) => None,
+impl Outside {
+    /// What stands outside an input: its inline constant, else the tag of its element, else the pill of its wire (a field,
+    /// a conversion).
+    fn of(terminal: &Terminal) -> Option<Outside> {
+        match (&terminal.constant, &terminal.element, &terminal.pill) {
+            (Some(constant), _, _) => Some(Outside::Constant(ConstantBox::of(constant, terminal.family))),
+            (None, Some(element), _) => Some(Outside::Tag(Text::new(element, label_line(), medium()))),
+            (None, None, Some(pill)) => Some(Outside::Wire(Text::new(pill, label_line(), medium()))),
+            (None, None, None) => None,
+        }
     }
-}
 
-/// How wide what stands outside an input is.
-fn outside_width(text: &Text, outside: Outside) -> i64 {
-    if outside == Outside::Tag { tag_width(text) } else { pill_width(text) }
-}
+    fn width(&self) -> i64 {
+        match self {
+            Outside::Constant(constant) => constant.width,
+            Outside::Wire(text) => pill_width(text),
+            Outside::Tag(text) => tag_width(text),
+        }
+    }
 
-/// What a block draws outside an input, from `x`: a constant, or a tag; the pill of a wire is the wire's.
-fn outside_shapes(text: &Text, outside: Outside, family: Family, x: i64, middle: i64) -> Vec<Shape> {
-    match outside {
-        Outside::Constant { hole } => pill(text, hole, x, middle),
-        Outside::Tag => tag(text, family, x, middle),
-        Outside::Wire => Vec::new(),
+    fn height(&self) -> i64 {
+        match self {
+            Outside::Constant(constant) => constant.height,
+            Outside::Wire(_) | Outside::Tag(_) => style::pill_height(),
+        }
+    }
+
+    /// What a block draws of it, from `x`: a constant, or a tag; the pill of a wire is the wire's.
+    fn shapes(&self, family: Family, x: i64, middle: i64) -> Vec<Shape> {
+        match self {
+            Outside::Constant(constant) => constant.shapes(x, middle),
+            Outside::Tag(text) => tag(text, family, x, middle),
+            Outside::Wire(_) => Vec::new(),
+        }
+    }
+
+    /// The line from its edge, at `from`, to its terminal, whose point at a distance of its centre `to` gives; none for the
+    /// pill of a wire, which has its wire.
+    fn lead(&self, family: Family, from: (i64, i64), to: impl Fn(i64) -> (i64, i64)) -> Option<Shape> {
+        match self {
+            Outside::Constant(constant) => Some(constant.lead(from, to(constant::lead_end(family)))),
+            Outside::Tag(_) => Some(tag_lead(family, from, to(style::terminal() / 2))),
+            Outside::Wire(_) => None,
+        }
     }
 }
 
@@ -965,11 +986,6 @@ fn chevron(x: i64, y: i64, towards: (i64, i64)) -> Shape {
     Shape::Poly { points, closed: false, paint: Paint::stroke("ink.muted", 150) }
 }
 
-/// The wire from a constant that stepped away from its terminal to that terminal (notation 3.2).
-fn lead(family: Family, from: (i64, i64), to: (i64, i64)) -> Shape {
-    Shape::Poly { points: vec![from, to], closed: false, paint: Paint::stroke(wire_token(family), wire_style(family, "node.fill").width) }
-}
-
 /// A block, by the address of the section of its function, and the places of its terminals and its sides.
 type OutlineKey = (usize, Vec<(BlockSide, u32)>, u32, u32);
 
@@ -1006,7 +1022,11 @@ impl Sizer {
     pub fn size(&self, node: &Node<'_>, band: Option<&ShownText>, icon: Option<BlockIcon>) -> Sized {
         let standard = self.standard_everywhere || node.standard;
         let mut sized = match &node.kind {
-            Kind::Constant { name, value, .. } => self.constant(name, value),
+            Kind::Constant { name, value, unnamed, enlarged, .. } => {
+                let family = node.outputs.first().map_or(Family { base: Base::Unknown, dimensions: 0 }, |output| output.family);
+                let boxed = enlarged.as_ref().map_or_else(|| ConstantBox::of(value, family), |enlarged| ConstantBox::enlarged(enlarged, family));
+                self.constant((!unnamed).then_some(name.as_str()), &boxed, family, node.outputs.first().is_some_and(|output| output.ignored))
+            }
             Kind::Call { qualified, short, block, .. } => {
                 if standard {
                     self.standard(node, qualified)
@@ -1069,48 +1089,61 @@ impl Sizer {
         sized
     }
 
-    /// A named constant, or a construction folded: its name, its value in a pill, one output (notation 3.1).
-    fn constant(&self, name: &str, value: &str) -> Sized {
-        let name = Text::new(name, any_text(), large());
-        let hole = value == labcraft_graph::HOLE;
-        let value = Text::new(value, any_text(), medium());
-        let height = 2400;
-        let middle = height / 2;
-        let mut shapes = vec![name.at(0, middle, "node.title")];
-        let pill_x = name.width + style::grid();
-        shapes.extend(pill(&value, hole, pill_x, middle));
-        let width = pill_x + pill_width(&value) + style::grid();
-        shapes.extend(terminal(Family { base: Base::Unknown, dimensions: 0 }, width, middle, 100, false));
-        Sized { right: style::terminal() / 2, outputs: vec![(width, middle)], ..Sized::new(width, height, shapes) }
+    /// A named constant, or a construction folded: its name, unless nobody chose it, its box, and its output, joined to it by
+    /// a line (notation 2.7, 3.1). Enlarged, its name and its output are level with its first line.
+    fn constant(&self, name: Option<&str>, boxed: &ConstantBox, family: Family, ignored: bool) -> Sized {
+        let height = constant::NODE_HEIGHT.max(boxed.height);
+        let middle = constant::NODE_HEIGHT / 2;
+        let mut shapes = Vec::new();
+        let mut x = 0;
+        if let Some(name) = name {
+            let name = Text::new(name, any_text(), large());
+            shapes.push(name.at(0, middle, "node.title"));
+            x = name.width + style::grid();
+        }
+        shapes.extend(boxed.shapes(x, middle));
+        let end = x + boxed.width;
+        let width = end + style::grid();
+        shapes.push(boxed.lead((end, middle), (width - style::terminal() / 2, middle)));
+        shapes.extend(terminal(family, width, middle, 100, ignored));
+        let value = Some((x, boxed.top(middle), boxed.width, boxed.height));
+        Sized { right: style::terminal() / 2, outputs: vec![(width, middle)], value, ..Sized::new(width, height, shapes) }
     }
 
-    /// The pills left of the inputs of a node, outside (notation 3.2): its inline constants, which it draws, and the pills
-    /// of the wires that reach it, which the wires draw. A pill that would overlap a pill above it steps outward, past
-    /// it, and a constant so moved draws a wire to its terminal. How far the pills reach left of the block, and for each
-    /// input with a pill how far left of its terminal the pill starts.
-    fn outside_pills(&self, node: &Node<'_>, at: &[(usize, i64, i64)], shapes: &mut Vec<Shape>) -> (i64, Vec<Option<(i64, i64)>>) {
+    /// The pills left of the inputs of a node, outside (notation 3.2): its inline constants, which it draws, each with a
+    /// line to its terminal, and the pills of the wires that reach it, which the wires draw. A pill that would overlap a
+    /// pill above it steps outward, past it. How far the pills reach left of the block, and for each input with a pill how
+    /// far left of its terminal the pill starts.
+    fn outside_pills(
+        &self,
+        node: &Node<'_>,
+        at: &[(usize, i64, i64)],
+        shapes: &mut Vec<Shape>,
+        constants: &mut [Option<Area>],
+    ) -> (i64, Vec<Option<(i64, i64)>>) {
         let mut left = style::terminal() / 2;
         let mut reaches = vec![None; node.inputs.len()];
         let mut order: Vec<(usize, i64, i64)> = at.to_vec();
         order.sort_by_key(|&(_, _, y)| y);
-        // The pills placed, from the top: the height of each, where it starts and ends.
-        let mut placed: Vec<(i64, i64, i64)> = Vec::new();
+        // The pills placed, from the top: the middle of each, half its height, where it starts and ends.
+        let mut placed: Vec<(i64, i64, i64, i64)> = Vec::new();
+        let tallest = style::pill_height().max(style::constant_height());
         for (input, x, y) in order {
             let Some(terminal_of) = node.inputs.get(input) else { continue };
-            let Some((text, outside)) = pill_text(terminal_of) else { continue };
-            let width = outside_width(&text, outside);
+            let Some(outside) = Outside::of(terminal_of) else { continue };
+            let (width, half) = (outside.width(), outside.height() / 2);
             let edge = x - style::terminal() / 2;
             // A tag stands a little before its terminal, wired to it (notation 3.1).
-            let mut end = edge - if outside == Outside::Tag { 2 * style::grid() } else { style::grid() };
+            let mut end = edge - if matches!(outside, Outside::Tag(_)) { 2 * style::grid() } else { style::grid() };
             // Past each pill above that it would overlap: each move leaves one pill behind for good, so that a pill moves
             // at most once past each of the few that are less than a pill above it.
             loop {
                 let mut moved = false;
-                for &(above, start, stop) in placed.iter().rev() {
-                    if y - above >= style::pill_height() {
+                for &(above, half_above, start, stop) in placed.iter().rev() {
+                    if y - above >= tallest {
                         break;
                     }
-                    if end + style::grid() > start && end - width < stop + style::grid() {
+                    if y - above < half + half_above && end + style::grid() > start && end - width < stop + style::grid() {
                         end = start - style::grid();
                         moved = true;
                     }
@@ -1120,17 +1153,16 @@ impl Sizer {
                 }
             }
             let start = end - width;
-            shapes.extend(outside_shapes(&text, outside, terminal_of.family, start, y));
-            match outside {
-                Outside::Constant { .. } if end < edge - style::grid() => shapes.push(lead(terminal_of.family, (end, y), (edge, y))),
-                Outside::Tag => shapes.push(tag_lead(terminal_of.family, (end, y), (edge, y))),
-                Outside::Constant { .. } | Outside::Wire => {}
+            shapes.extend(outside.shapes(terminal_of.family, start, y));
+            shapes.extend(outside.lead(terminal_of.family, (end, y), |short| (x - short, y)));
+            if let (Outside::Constant(_), Some(slot)) = (&outside, constants.get_mut(input)) {
+                *slot = Some((start, y - half, width, 2 * half));
             }
             if let Some(slot) = reaches.get_mut(input) {
                 *slot = Some((x - start, 0));
             }
             left = left.max(-start);
-            placed.push((y, start, end));
+            placed.push((y, half, start, end));
         }
         (left, reaches)
     }
@@ -1343,6 +1375,7 @@ impl Sizer {
         let mut pills = Vec::new();
         let (mut right, mut over) = (half, above);
         let mut inputs = Vec::with_capacity(node.inputs.len());
+        let mut constants = vec![None; node.inputs.len()];
         let mut tops: Vec<SidePill> = Vec::new();
         let mut bottoms: Vec<SidePill> = Vec::new();
         // On the right side: what the block draws there (a constant, a tag), by its height, its start and its end; and
@@ -1357,16 +1390,19 @@ impl Sizer {
                 BlockSide::Left => pills.push((index, x, y)),
                 BlockSide::Right => {
                     shapes.push(chevron(x + half + 400, y, (-1, 0)));
-                    if let Some((text, outside)) = pill_text(terminal_of) {
-                        let width_of = outside_width(&text, outside);
-                        if outside == Outside::Wire {
+                    if let Some(outside) = Outside::of(terminal_of) {
+                        let width_of = outside.width();
+                        if matches!(outside, Outside::Wire(_)) {
                             right_wires.push((index, x, y, width_of));
                         } else {
-                            let gap = if outside == Outside::Tag { 2 * style::grid() } else { style::grid() };
+                            let gap = if matches!(outside, Outside::Tag(_)) { 2 * style::grid() } else { style::grid() };
                             let start = x + half + gap;
-                            shapes.extend(outside_shapes(&text, outside, terminal_of.family, start, y));
-                            if outside == Outside::Tag {
-                                shapes.push(tag_lead(terminal_of.family, (start, y), (x + half, y)));
+                            shapes.extend(outside.shapes(terminal_of.family, start, y));
+                            // To the point of the terminal of an error on that side, not to its notch.
+                            let reach = |short: i64| (x + short.max(half), y);
+                            shapes.extend(outside.lead(terminal_of.family, (start, y), reach));
+                            if let (Outside::Constant(_), Some(slot)) = (&outside, constants.get_mut(index)) {
+                                *slot = Some((start, y - outside.height() / 2, width_of, outside.height()));
                             }
                             on_right.push((y, start, start + width_of));
                             right = right.max(start + width_of - width);
@@ -1374,26 +1410,22 @@ impl Sizer {
                     }
                 }
                 BlockSide::Top => {
-                    if let Some((text, outside)) = pill_text(terminal_of) {
-                        tops.push((index, x, text, terminal_of.family, outside));
-                    }
+                    tops.extend(Outside::of(terminal_of).map(|outside| (index, x, terminal_of.family, outside)));
                 }
                 // Off its default side: a mark that points up into the block, then the pill below it.
                 BlockSide::Bottom => {
                     shapes.push(chevron(x, y + half + 400, (0, -1)));
-                    if let Some((text, outside)) = pill_text(terminal_of) {
-                        bottoms.push((index, x, text, terminal_of.family, outside));
-                    }
+                    bottoms.extend(Outside::of(terminal_of).map(|outside| (index, x, terminal_of.family, outside)));
                 }
             }
         }
         // Above a terminal of the top side, its bottom 8 above the edge; below one of the bottom side, its top 10 below
         // the edge, under its mark (notation 3.2, #254).
-        let (over_pills, left_of_tops, mut on_sides) = stack_pills(tops, 0, -1, style::grid(), &mut shapes);
+        let (over_pills, left_of_tops, mut on_sides) = stack_pills(tops, 0, -1, style::grid(), &mut shapes, &mut constants);
         over = over.max(over_pills);
         // What the pills reserve below, to the grid: a node placed above another one rests on it by `below`, and stays on
         // the grid of its frame only if that is (notation 2.2); two pills stepped down reach 42.
-        let (under, left_of_bottoms, below_pills) = stack_pills(bottoms, height, 1, style::grid() + 200, &mut shapes);
+        let (under, left_of_bottoms, below_pills) = stack_pills(bottoms, height, 1, style::grid() + 200, &mut shapes, &mut constants);
         on_sides.extend(below_pills);
         let mut outputs = Vec::with_capacity(node.outputs.len());
         for (index, (output, at)) in node.outputs.iter().zip(&places.outputs).enumerate() {
@@ -1407,7 +1439,7 @@ impl Sizer {
             }
             outputs.push((x, y));
         }
-        let (left, mut reaches) = self.outside_pills(node, &pills, &mut shapes);
+        let (left, mut reaches) = self.outside_pills(node, &pills, &mut shapes, &mut constants);
         // The pills of the top and the bottom side end on their terminal: they can reach past the left edge too. Where
         // each stands, for the pill of a wire, which its wire draws (#568).
         let left = left.max(left_of_tops).max(left_of_bottoms);
@@ -1503,6 +1535,7 @@ impl Sizer {
             outputs,
             order,
             reaches,
+            constants,
             ..Sized::new(width, height, shapes)
         }
     }
@@ -1527,8 +1560,9 @@ impl Sizer {
                 }
             }
         }
-        let (left, reaches) = self.outside_pills(node, &pills, shapes);
-        AtPlaces { left, inputs, outputs, reaches }
+        let mut constants = vec![None; node.inputs.len()];
+        let (left, reaches) = self.outside_pills(node, &pills, shapes, &mut constants);
+        AtPlaces { left, inputs, outputs, reaches, constants }
     }
 
     /// What the compact view never hides (notation 3.2): `always` as `▴` at the bottom, in the ink of the body, the
@@ -1595,16 +1629,14 @@ impl Sizer {
         if let Some(always) = &always {
             header += style::grid() + always.width + 2 * style::padding();
         }
-        let names = |terminal: &Terminal, constant: bool| -> (Text, Option<Text>, Option<Text>) {
+        let names = |terminal: &Terminal, constant: bool| -> (Text, Option<Text>, Option<ConstantBox>) {
             let name = Text::new(&terminal.name, any_text(), large());
             let unit = terminal.unit.as_ref().map(|unit| Text::new(&format!("[{unit}]"), any_text(), medium()));
-            let pill = if constant { terminal.constant.as_ref().map(|constant| Text::new(constant, any_text(), medium())) } else { None };
-            (name, unit, pill)
+            let boxed = if constant { terminal.constant.as_ref().map(|constant| ConstantBox::of(constant, terminal.family)) } else { None };
+            (name, unit, boxed)
         };
-        let side_width = |(name, unit, pill): &(Text, Option<Text>, Option<Text>)| {
-            name.width
-                + unit.as_ref().map_or(0, |unit| style::padding() + unit.width)
-                + pill.as_ref().map_or(0, |pill| style::grid() + pill_width(pill))
+        let side_width = |(name, unit, boxed): &(Text, Option<Text>, Option<ConstantBox>)| {
+            name.width + unit.as_ref().map_or(0, |unit| style::padding() + unit.width) + boxed.as_ref().map_or(0, |boxed| style::grid() + boxed.width)
         };
         let mut widest = 0;
         let mut rows = Vec::new();
@@ -1664,6 +1696,7 @@ impl Sizer {
         }
         let mut inputs = vec![(0, 0); node.inputs.len()];
         let mut outputs = vec![(width, 0); node.outputs.len()];
+        let mut constants = vec![None; node.inputs.len()];
         for (index, (line, (input, output))) in lines.iter().zip(&rows).enumerate() {
             let y = style::first_line() + style::pitch() * index as i64;
             if let Some(at) = line.0.and_then(|at| inputs.get_mut(at)) {
@@ -1672,7 +1705,7 @@ impl Sizer {
             if let Some(at) = line.1.and_then(|at| outputs.get_mut(at)) {
                 *at = (width, y);
             }
-            if let (Some(terminal_of), Some((name, unit, pill_text))) = (line.0.and_then(|at| node.inputs.get(at)), input) {
+            if let (Some(terminal_of), Some((name, unit, boxed))) = (line.0.and_then(|at| node.inputs.get(at)), input) {
                 shapes.extend(terminal(terminal_of.family, 0, y, 100, false));
                 shapes.push(name.shown_from(style::side(), y, "node.title", Detail::Name));
                 let mut x = style::side() + name.width;
@@ -1680,8 +1713,14 @@ impl Sizer {
                     shapes.push(unit.shown_from(x + style::padding(), y, "ink.muted", Detail::Name));
                     x += style::padding() + unit.width;
                 }
-                if let Some(pill_text) = pill_text {
-                    shapes.extend(pill(pill_text, terminal_of.is_hole(), x + style::grid(), y));
+                if let Some(boxed) = boxed {
+                    // The name stands between the terminal and the box: the line goes from one to the other.
+                    let start = x + style::grid();
+                    shapes.push(boxed.lead((x + style::padding() / 2, y), (start, y)));
+                    shapes.extend(boxed.shapes(start, y));
+                    if let Some(slot) = line.0.and_then(|at| constants.get_mut(at)) {
+                        *slot = Some((start, boxed.top(y), boxed.width, boxed.height));
+                    }
                 }
             }
             if let (Some(terminal_of), Some((name, unit, _))) = (line.1.and_then(|at| node.outputs.get(at)), output) {
@@ -1712,7 +1751,7 @@ impl Sizer {
             }
         }
         let order = node.after.then_some((0, style::standard_header() / 2));
-        Sized { left, right: half, inputs, outputs, order, reaches, ..Sized::new(width, height, shapes) }
+        Sized { left, right: half, inputs, outputs, order, reaches, constants, ..Sized::new(width, height, shapes) }
     }
 
     /// The icon of the function, in the numbers its file writes (spec 11.1); its texts cut at 40 cells (decided at

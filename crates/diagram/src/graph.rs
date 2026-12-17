@@ -3,6 +3,7 @@
 //! decided here: the nodes are counted before anything is built, the terminals as the graph is built.
 
 use crate::block::Block;
+use crate::constant::{self, Constant, Content, Enlarged, Form};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
@@ -48,8 +49,8 @@ pub struct Terminal {
     pub family: Family,
     /// `V` for `f64[V]`.
     pub unit: Option<String>,
-    /// The text of an inline constant on an input (spec 5.1), as the text writes it, escapes read.
-    pub constant: Option<String>,
+    /// The inline constant on an input (spec 5.1), as the text writes it, escapes read, and what its shape shows.
+    pub constant: Option<Constant>,
     /// That constant as the file writes it, escapes kept, for a field in place that edits it (notation 2.6); none above
     /// `LITERAL_BYTES`.
     pub literal: Option<String>,
@@ -154,8 +155,10 @@ pub enum Kind<'a> {
     Ui { operation: String, element: String, types: TypeArgs },
     /// A named constant, or a construction whose fields are all constants, folded (notation 3.1). `literal`: the value of
     /// a named constant as the file writes it, escapes kept, for the field of a double-click on its pill (notation 2.6);
-    /// none for a construction, and above `LITERAL_BYTES`.
-    Constant { name: String, value: String, literal: Option<String> },
+    /// none for a construction, and above `LITERAL_BYTES`. `unnamed`: its name is not drawn beside it, since nobody chose
+    /// it (2.7). `operand`: what the line writes, none for a construction. `enlarged`: the size that its entry of `layout`
+    /// gives, for a text or an array, and what it shows.
+    Constant { name: String, value: Constant, literal: Option<String>, unnamed: bool, operand: Option<&'a Operand>, enlarged: Option<Enlarged> },
     /// A `loop`, a `for`, a `match` or a `handle`: a frame around its bodies (notation 5).
     Structure(Structure),
 }
@@ -218,7 +221,7 @@ pub struct Structure {
 impl Terminal {
     /// Whether a hole fills it (spec 5.1). A constant text of that value has its quotes.
     pub fn is_hole(&self) -> bool {
-        self.constant.as_deref() == Some(labcraft_graph::HOLE)
+        self.constant.as_ref().is_some_and(Constant::is_hole)
     }
 }
 
@@ -604,6 +607,12 @@ fn draws_a_node(statement: &Statement, resolved: &Resolved) -> bool {
     }
 }
 
+/// A constant written by a writer that stops at `LITERAL_BYTES`: none when it does not hold in them, where the writer ends
+/// what it wrote with `…`, which a whole constant never does (a `…` of a string is inside its quotes).
+fn whole(written: String) -> Option<String> {
+    (!written.ends_with('\u{2026}')).then_some(written)
+}
+
 /// An operand that gives a constant rather than reading a wire: a literal, a variant without values, a function.
 fn is_constant(operand: &Operand, resolved: &Resolved) -> bool {
     !matches!(operand, Operand::Path(_)) || matches!(resolved.of(operand.id()), Meaning::Variant { .. } | Meaning::Function { .. })
@@ -764,7 +773,7 @@ impl<'a> Builder<'a> {
         let mut graph = self.alone(&signature, kind, short, qualified, &outputs, statement);
         let template = signature.template.and_then(|template| signature.wires.iter().position(|&position| position == template));
         if let Some(input) = template.and_then(|at| graph.nodes.first_mut()?.inputs.get_mut(at)) {
-            input.constant = Some("\"\"".to_owned());
+            input.constant = Some(Constant::empty_text());
             input.literal = Some("\"\"".to_owned());
         }
         Some((graph, signature.wires.clone(), signature.params.len()))
@@ -939,13 +948,16 @@ impl<'a> Builder<'a> {
             graph.bodies.push(frame);
         }
         // A `node` entry designates a node only when it names one (spec 11): one that names several gives `LC5006`.
-        for ((is_label, name), (at, view, span)) in entries {
+        for ((is_label, name), (at, size, view, span)) in entries {
             let Some(&[node]) = flow.designations.get(&(is_label, name)).map(Vec::as_slice) else { continue };
             if let Some(node) = graph.nodes.get_mut(node) {
                 node.at = at;
                 node.placed_by = at.and(span);
                 node.standard = view == Some(View::Standard);
                 node.view = view;
+                if let (Some(size), Kind::Constant { operand: Some(operand), enlarged, .. }) = (size, &mut node.kind) {
+                    *enlarged = self.enlarged(operand, size);
+                }
             }
         }
         // A `frame … size` entry sizes a structure only (`LC5004` otherwise).
@@ -956,6 +968,7 @@ impl<'a> Builder<'a> {
             }
         }
         self.wires(&mut graph, &walked, &mut flow, &mut counts, max_terminals)?;
+        self.hide_given_names(&mut graph, &flow);
         for body in &mut graph.bodies {
             let owner = body.owner.and_then(|owner| graph.nodes.get(owner)).and_then(|node| match &node.kind {
                 Kind::Structure(structure) => Some(structure.kind),
@@ -975,6 +988,29 @@ impl<'a> Builder<'a> {
             }
         }
         Ok(graph)
+    }
+
+    /// The named constants whose name nobody chose, which is not drawn beside them (notation 2.7): that of an input that
+    /// they feed, or `constant`, numbered or not, as the editor gives it. The rule reads the text alone.
+    fn hide_given_names(&self, graph: &mut Graph<'_>, flow: &flow::Flow) {
+        let mut hidden: HashSet<usize> = HashSet::new();
+        for input in graph.nodes.iter().flat_map(|node| &node.inputs) {
+            // A field of a value is no constant: a constant is read whole.
+            for (read, _) in input.reads.iter().filter(|(_, text)| !text.contains('.')) {
+                if let Meaning::Value(def) = self.resolved().of(*read)
+                    && let Some(End::Node { node, .. }) = flow.defined_at(def)
+                    && let Some(Kind::Constant { name, .. }) = graph.nodes.get(node).map(|node| &node.kind)
+                    && constant::given(name, input.name.rsplit('.').next().unwrap_or_default())
+                {
+                    hidden.insert(node);
+                }
+            }
+        }
+        for (index, node) in graph.nodes.iter_mut().enumerate() {
+            if let Kind::Constant { name, unnamed, .. } = &mut node.kind {
+                *unnamed = hidden.contains(&index) || constant::given(name, constant::NAMELESS);
+            }
+        }
     }
 
     /// The open wires, `wire value -> ? via … at (x, y)` (spec 11). One of a name that no body binds or that several do is an
@@ -1172,8 +1208,8 @@ impl<'a> Builder<'a> {
         (shown, whole)
     }
 
-    /// The entries of the `layout` section that place a node or set its view, by how they designate it (spec 11): a
-    /// position in hundredths, from the top-left corner of the frame that holds the node.
+    /// The entries of the `layout` section that place a node, enlarge it or set its view, by how they designate it (spec
+    /// 11): a position in hundredths, from the top-left corner of the frame that holds the node, and a size.
     fn layout_entries(&self, file: &File) -> Vec<(Designation, Entry)> {
         let Some(layout) = &file.layout else { return Vec::new() };
         let coordinate = |numeral: &Numeral| coordinate(*numeral, self.names).map(|value| value * 100);
@@ -1183,9 +1219,10 @@ impl<'a> Builder<'a> {
             .iter()
             .filter_map(|item| match &item.kind {
                 // A second entry for one node is `LC5007`: the first one counts.
-                LayoutKind::Node { node, at, view, .. } if seen.insert((node.is_label, node.name)) => {
-                    let at = at.as_ref().and_then(|point| Some((coordinate(&point.x)?, coordinate(&point.y)?)));
-                    Some(((node.is_label, node.name), (at, *view, self.file.source_map.span(item.id))))
+                LayoutKind::Node { node, at, size, view } if seen.insert((node.is_label, node.name)) => {
+                    let pair = |point: &labcraft_graph::Point| Some((coordinate(&point.x)?, coordinate(&point.y)?));
+                    let (at, size) = (at.as_ref().and_then(pair), size.as_ref().and_then(pair));
+                    Some(((node.is_label, node.name), (at, size, *view, self.file.source_map.span(item.id))))
                 }
                 _ => None,
             })
@@ -1267,7 +1304,14 @@ impl<'a> Builder<'a> {
                 }
                 Rhs::Operand(operand) if is_constant(operand, self.resolved()) => {
                     let name = targets.first().map_or_else(String::new, |target| self.target_text(target));
-                    let kind = Kind::Constant { name, value: self.constant_text(operand), literal: self.literal(operand) };
+                    let kind = Kind::Constant {
+                        name,
+                        value: self.constant(operand),
+                        literal: self.literal(operand),
+                        unnamed: false,
+                        operand: Some(operand),
+                        enlarged: None,
+                    };
                     (kind, Vec::new(), vec![self.output_of(targets, 0, "value")], false, false)
                 }
                 Rhs::Operand(_) => return None,
@@ -1344,7 +1388,7 @@ impl<'a> Builder<'a> {
         terminal
     }
 
-    fn terminal(&self, name: String, ty: TyId, constant: Option<String>, ignored: bool) -> Terminal {
+    fn terminal(&self, name: String, ty: TyId, constant: Option<Constant>, ignored: bool) -> Terminal {
         Terminal {
             name,
             ty,
@@ -1889,9 +1933,9 @@ impl<'a> Builder<'a> {
         let constant = match operand {
             Operand::Path(path) => match self.resolved().of(path.id) {
                 Meaning::Value(_) | Meaning::None | Meaning::Element(_) => None,
-                _ => Some(self.constant_text(operand)),
+                _ => Some(self.constant(operand)),
             },
-            _ => Some(self.constant_text(operand)),
+            _ => Some(self.constant(operand)),
         };
         let literal = constant.as_ref().and_then(|_| self.literal(operand));
         let mut terminal = self.terminal(name, ty, constant, false);
@@ -1924,12 +1968,9 @@ impl<'a> Builder<'a> {
         found
     }
 
-    /// A constant as the file writes it, escapes kept, for a field in place (notation 2.6): none when it does not hold in
-    /// `LITERAL_BYTES`, where the writer stops and ends what it wrote with `…`, which a whole constant never does (a `…`
-    /// of a string is inside its quotes).
+    /// A constant as the file writes it, escapes kept, for a field in place (notation 2.6), as [`whole`] says.
     fn literal(&self, operand: &Operand) -> Option<String> {
-        let written = labcraft_format::write_operand(operand, self.names, LITERAL_BYTES);
-        (!written.ends_with('\u{2026}')).then_some(written)
+        whole(labcraft_format::write_operand(operand, self.names, LITERAL_BYTES))
     }
 
     /// An inline constant as the text writes it: a string in quotes with its escapes read, which the drawing shows by
@@ -1969,6 +2010,42 @@ impl<'a> Builder<'a> {
         }
     }
 
+    /// A constant, as its text and as what its shape shows of its type (notation 2.7).
+    fn constant(&self, operand: &Operand) -> Constant {
+        let text = self.constant_text(operand);
+        let form = match operand {
+            Operand::Bool(_, on) => Form::Toggle(*on),
+            Operand::Number(_, _, unit) => {
+                let unit = unit.as_ref().map(|unit| labcraft_format::write_unit(unit, self.names, CONSTANT_BYTES));
+                let value = unit.as_ref().and_then(|unit| text.strip_suffix(unit.as_str())).unwrap_or(&text).trim_end().to_owned();
+                Form::Number { value, unit }
+            }
+            Operand::Text(..) => Form::Text(text.strip_prefix('"').map(|inner| inner.strip_suffix('"').unwrap_or(inner)).unwrap_or(&text).to_owned()),
+            Operand::Path(_) | Operand::None(_) => Form::List,
+            Operand::Array(_, values) => Form::Array {
+                first: values.iter().take(constant::SHOWN_ELEMENTS).map(|value| self.constant_text(value)).collect(),
+                count: values.len(),
+            },
+            Operand::Hole(_) => Form::Hole,
+            Operand::Bracket(..) => Form::Folded,
+        };
+        Constant { text, form }
+    }
+
+    /// What a constant enlarged by hand shows (notation 2.7): its text whole, or as many elements as its height holds;
+    /// none for another constant, whose size names nothing (`LC5004`).
+    fn enlarged(&self, operand: &Operand, size: (i64, i64)) -> Option<Enlarged> {
+        let content = match operand {
+            Operand::Text(_, text) => Content::Text(read_escapes(text).into_owned()),
+            Operand::Array(_, values) => Content::Array {
+                first: values.iter().take(constant::lines_in(size.1)).map(|value| self.constant(value)).collect(),
+                count: values.len(),
+            },
+            _ => return None,
+        };
+        Some(Enlarged { size, content })
+    }
+
     /// The unit that `with_unit` or `unitless` takes, as written, without its brackets.
     fn unit_arg(&self, call: &Call) -> Option<String> {
         call.args.iter().find_map(|arg| match arg {
@@ -1990,7 +2067,8 @@ impl<'a> Builder<'a> {
         };
         if self.fold && lit.fields.iter().all(|field| is_constant(&field.value, self.resolved())) {
             let name = targets.first().map_or_else(String::new, |target| self.target_text(target));
-            return (Kind::Constant { name, value: format!("{type_name} {{\u{2026}}}"), literal: None }, Vec::new());
+            let value = Constant { text: format!("{type_name} {{\u{2026}}}"), form: Form::Folded };
+            return (Kind::Constant { name, value, literal: None, unnamed: false, operand: None, enlarged: None }, Vec::new());
         }
         let declared: Vec<Name> = match self.types().get(definition(self.types(), &self.checked.libraries, ty)) {
             Ty::Struct(fields) => fields.iter().map(|(name, _)| *name).collect(),
@@ -2094,8 +2172,8 @@ fn primitive_family(ty: PrimitiveTy) -> Family {
 
 /// How the `layout` section designates a node: by its label (`true`), or by the name of its line.
 type Designation = (bool, Name);
-/// What a `node` entry gives: a position, and whether the node is in standard view.
-type Entry = (Option<(i64, i64)>, Option<View>, Option<labcraft_types::Span>);
+/// What a `node` entry gives: a position, the size of a constant enlarged, and whether the node is in standard view.
+type Entry = (Option<(i64, i64)>, Option<Size>, Option<View>, Option<labcraft_types::Span>);
 /// A width and a height, in hundredths.
 type Size = (i64, i64);
 /// The size of the frame of the function, and those of the structures by their designation.

@@ -187,6 +187,18 @@ pub fn faults(drawing: &Drawing) -> Vec<String> {
                         && node.body == body
                     {
                         boxes.extend(node_boxes(node, group));
+                        // The boxes of its constants, of whichever shape (notation 2.7).
+                        let constants = drawing.ports.iter().filter(|port| port.placed == group.placed && !port.frame);
+                        boxes.extend(constants.filter_map(|port| port.constant).map(|(x, y, width, height)| Box {
+                            x0: x,
+                            y0: y,
+                            x1: x + width,
+                            y1: y + height,
+                            net: None,
+                            what: "a constant",
+                            grounded: None,
+                            edges: false,
+                        }));
                     }
                 }
             }
@@ -283,7 +295,7 @@ fn node_boxes(placed: &labcraft_diagram::Placed, group: &Group) -> Vec<Box> {
                     boxes.push(area);
                 }
             }
-            // A pill of an inline constant, a band, a badge: not a terminal, such as the box of a register.
+            // A tag, a band, a badge: not a terminal, such as the box of a register. The constants are given by their ports.
             Shape::Rect { x, y, width, height, paint, .. }
                 if !inside(*x, *y, x + width, y + height)
                     && (matches!(paint.fill_token(), Some("pill.fill" | "band.fill" | "badge.fill"))

@@ -12,10 +12,12 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <rect x="23" y="66.18" width="60.16" height="11.64" style="fill: var(--canvas-fill)"/>
 <text x="31" y="75.65" font-size="10" style="fill: var(--node-title)">resource</text>
 <polygon points="16,93 22,96 16,99 18,96" style="fill: var(--wire-error)"/>
-<rect x="23" y="90.18" width="34.06" height="11.64" style="fill: var(--canvas-fill)"/>
+<rect x="23" y="90.18" width="28.06" height="11.64" style="fill: var(--canvas-fill)"/>
 <text x="31" y="99.65" font-size="10" style="fill: var(--node-title)">err</text>
-<rect x="57.06" y="89" width="44.12" height="14" rx="7" style="fill: var(--pill-fill); stroke: var(--pill-stroke); stroke-width: 1"/>
-<text x="61.06" y="99.65" font-size="10" style="fill: var(--pill-text)">◂ none</text>
+<polyline points="51.06,96 57.06,96" style="fill: none; stroke: var(--wire-error); stroke-width: 1.5"/>
+<rect x="57.06" y="90" width="42.08" height="12" rx="2" style="fill: var(--pill-fill); stroke: var(--wire-error); stroke-width: 1"/>
+<text x="61.06" y="99.65" font-size="10" style="fill: var(--pill-text)">none</text>
+<polygon points="89.14,94 95.14,94 92.14,98" style="fill: var(--wire-error)"/>
 <polygon points="176,69 182,72 176,75" style="fill: var(--wire-data)"/>
 <rect x="132.9" y="66.18" width="42.1" height="11.64" style="fill: var(--canvas-fill)"/>
 <text x="136.9" y="75.65" font-size="10" style="fill: var(--node-title)">route</text>

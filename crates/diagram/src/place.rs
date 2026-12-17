@@ -17,7 +17,8 @@
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BinaryHeap, HashMap};
 
-use crate::graph::{BodyOf, Edge, End, FrameTerminal, Graph, Kind, Node, StructureKind};
+use crate::constant::{self, Constant, ConstantBox};
+use crate::graph::{BodyOf, Edge, End, Family, FrameTerminal, Graph, Kind, Node, StructureKind, Terminal};
 use crate::route::{self, At, Routed, Side};
 use crate::routing::{Anchor, Routing, Standing};
 use crate::size::{self, Sized, Text, pill_width};
@@ -25,31 +26,49 @@ use crate::style;
 /// Sweeps of barycentres, each one way then the other.
 const SWEEPS: usize = 4;
 
-/// The name of a terminal of a frame, its unit and its default (notation 2: `low ◂ 220 V`).
+/// The name of a terminal of a frame, its unit and the box of its constant: the default of an input of the function, what
+/// an arm yields (notation 2.7).
 pub struct TerminalLabel {
     pub name: Text,
     pub unit: Option<Text>,
-    pub pill: Option<Text>,
+    pub constant: Option<ConstantBox>,
+}
+
+/// Where the parts of a label start, each right of the one before.
+pub struct LabelAt {
+    pub name: i64,
+    pub unit: i64,
+    pub constant: i64,
+    /// Where its name ends, its unit included.
+    pub named: i64,
 }
 
 impl TerminalLabel {
     pub fn of(terminal: &FrameTerminal) -> TerminalLabel {
         let terminal = &terminal.terminal;
-        TerminalLabel::new(&terminal.name, terminal.unit.as_deref(), terminal.constant.as_deref())
+        TerminalLabel::new(&terminal.name, terminal.unit.as_deref(), terminal.constant.as_ref().map(|constant| (constant, terminal.family)))
     }
 
-    pub fn new(name: &str, unit: Option<&str>, constant: Option<&str>) -> TerminalLabel {
+    pub fn new(name: &str, unit: Option<&str>, constant: Option<(&Constant, Family)>) -> TerminalLabel {
         TerminalLabel {
             name: Text::new(name, crate::size::any_text(), crate::size::medium()),
             unit: unit.map(|unit| Text::new(&format!("[{unit}]"), crate::size::any_text(), crate::size::small())),
-            pill: constant.map(|constant| Text::new(&format!("\u{25C2} {constant}"), crate::size::any_text(), crate::size::medium())),
+            constant: constant.map(|(constant, family)| ConstantBox::of(constant, family)),
         }
     }
 
     pub fn width(&self) -> i64 {
         self.name.width
             + self.unit.as_ref().map_or(0, |unit| style::padding() + unit.width)
-            + self.pill.as_ref().map_or(0, |pill| style::grid() + pill_width(pill))
+            + self.constant.as_ref().map_or(0, |constant| style::grid() + constant.width)
+    }
+
+    /// Where its parts are, inside the frame whose edge on its side, the right one when `right`, is at `x`.
+    pub fn at(&self, right: bool, x: i64) -> LabelAt {
+        let name = if right { x - style::label_start() - self.width() } else { x + style::label_start() };
+        let unit = name + self.name.width + style::padding();
+        let named = self.unit.as_ref().map_or(name + self.name.width, |found| unit + found.width);
+        LabelAt { name, unit, constant: named + style::grid(), named }
     }
 }
 
@@ -443,7 +462,7 @@ fn size_structure(graph: &Graph<'_>, node: usize, bodies: &mut [BodyPlace], offs
             block.outputs =
                 edge_outputs(found.outputs.len(), given, &placed.right, placed.height / 2, room).into_iter().map(|y| (width, y)).collect();
             // The first value of a register given as a constant: its pill outside, left of the box (notation 5.1).
-            block.left = found.inputs.iter().filter_map(|input| input.constant.as_ref()).map(|constant| constant_reach(constant)).max().unwrap_or(0);
+            block.left = found.inputs.iter().filter_map(OutsideConstant::of).map(|constant| constant.reach()).max().unwrap_or(0);
             if let Some(offset) = offsets.get_mut(body) {
                 *offset = (0, 0, width);
             }
@@ -715,15 +734,31 @@ fn below_header(structure: &crate::graph::Structure) -> i64 {
 
 /// How far the pills that a `match`, a `handle` or an `events` draws left of its header reach out of its frame.
 fn own_pills(structure: &crate::graph::Structure, found: &Node<'_>) -> i64 {
-    (0..structure.header_inputs()).filter_map(|input| header_pill(structure, input, found.inputs.get(input)?)).map(constant_reach).max().unwrap_or(0)
+    (0..structure.header_inputs())
+        .filter_map(|input| header_constant(structure, input, found.inputs.get(input)?))
+        .map(|constant| constant.reach())
+        .max()
+        .unwrap_or(0)
 }
 
 /// The constant that the input `index` of a structure shows on a pill left of its header: the duration of the `timeout`
 /// of an `events` (notation 5.3), and a hole (2.5), what a `match` or a `handle` looks at included; another constant
 /// selector is in the title alone.
-pub fn header_pill<'t>(structure: &crate::graph::Structure, index: usize, input: &'t crate::graph::Terminal) -> Option<&'t str> {
+fn header_constant(structure: &crate::graph::Structure, index: usize, input: &Terminal) -> Option<OutsideConstant> {
     let shows = index < structure.header_inputs() && (structure.kind == StructureKind::Events || input.is_hole());
-    input.constant.as_deref().filter(|_| shows)
+    if shows { OutsideConstant::of(input) } else { None }
+}
+
+/// The constant that the input `index` of the structure `node` shows outside its frame: what [`header_constant`] says, and
+/// for a loop the first value of a register; the start of a range is in its box, not outside (notation 5.1).
+pub fn outside_constant(graph: &Graph<'_>, node: &Node<'_>, structure: &crate::graph::Structure, index: usize) -> Option<OutsideConstant> {
+    let input = node.inputs.get(index)?;
+    if !structure.kind.loops() {
+        return header_constant(structure, index, input);
+    }
+    // The inputs follow the clauses, as the left of the frame does.
+    let inside = node.bodies.first().and_then(|&body| graph.bodies.get(body)).and_then(|body| body.left.get(index));
+    if inside.is_some_and(|terminal| terminal.edge == Edge::Range) { None } else { OutsideConstant::of(input) }
 }
 
 /// The heights of the outputs of a `match` or `handle` frame: those of the last arm, given as its corner and its place;
@@ -810,15 +845,39 @@ fn gap_shapes(branches: &[Vec<(i64, i64)>], family: crate::graph::Family, core: 
     }));
 }
 
-/// The pill of a constant given to the input at `(x, y)`, outside, left of it (notation 3.1, 5.1).
-pub fn constant_pill(constant: &str, x: i64, y: i64) -> Vec<crate::shape::Shape> {
-    let text = Text::new(constant, crate::size::compact_constant(), crate::size::medium());
-    size::pill(&text, constant == labcraft_graph::HOLE, x - constant_reach(constant), y)
+/// The constant given to an input of a structure, outside, left of it, joined to it by a line (notation 2.7, 5.1).
+pub struct OutsideConstant {
+    boxed: ConstantBox,
+    family: Family,
 }
 
-/// How far the pill of an inline constant reaches left of its terminal (notation 3.2).
-pub fn constant_reach(constant: &str) -> i64 {
-    style::terminal() / 2 + style::grid() + pill_width(&Text::new(constant, crate::size::compact_constant(), crate::size::medium()))
+impl OutsideConstant {
+    /// A hole, on an input of any type.
+    pub fn hole() -> OutsideConstant {
+        let family = Family { base: crate::graph::Base::Unknown, dimensions: 0 };
+        OutsideConstant { boxed: ConstantBox::of(&Constant::hole(), family), family }
+    }
+
+    fn of(input: &Terminal) -> Option<OutsideConstant> {
+        input.constant.as_ref().map(|constant| OutsideConstant { boxed: ConstantBox::of(constant, input.family), family: input.family })
+    }
+
+    /// How far it reaches left of its terminal.
+    pub fn reach(&self) -> i64 {
+        style::terminal() / 2 + style::grid() + self.boxed.width
+    }
+
+    /// Its box, its terminal at `(x, y)`.
+    pub fn area(&self, x: i64, y: i64) -> crate::shape::Area {
+        (x - self.reach(), self.boxed.top(y), self.boxed.width, self.boxed.height)
+    }
+
+    pub fn shapes(&self, x: i64, y: i64) -> Vec<crate::shape::Shape> {
+        let start = x - self.reach();
+        let mut shapes = self.boxed.shapes(start, y);
+        shapes.push(self.boxed.lead((start + self.boxed.width, y), (x - constant::lead_end(self.family), y)));
+        shapes
+    }
 }
 
 /// The height of a terminal of a node, from the top of its block.

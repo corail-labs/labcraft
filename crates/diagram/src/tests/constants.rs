@@ -1,0 +1,379 @@
+//! The shapes of the constants (visual notation 2.7, "Constants"). Each expected number is worked out by hand from its
+//! table and from 2.3: a cell is 1233/2048 of the size, so at 10, 1 cell is 6.02, 4 are 24.08, 7 are 42.14, 12 are 72.25
+//! and 14 are 84.29; a text keeps 4 from the edge of its box, and 6 from the round end of a number, half its height.
+
+use super::{checked, index_of};
+use crate::constant::{Constant, ConstantBox, Content, Enlarged, Form, NODE_HEIGHT, given, lines_in};
+use crate::graph::{Base, Family};
+use crate::shape::Paint;
+use crate::size::by_type;
+use crate::{DiagramLimits, Drawing, Drawn, Holds, Shape, ViewState, draw};
+
+fn family(base: Base) -> Family {
+    Family { base, dimensions: 0 }
+}
+
+fn constant(text: &str, form: Form) -> Constant {
+    Constant { text: text.to_owned(), form }
+}
+
+fn number(value: &str, unit: &str) -> Constant {
+    constant(&format!("{value} {unit}"), Form::Number { value: value.to_owned(), unit: Some(unit.to_owned()) })
+}
+
+fn text(inner: &str) -> Constant {
+    constant(&format!("\"{inner}\""), Form::Text(inner.to_owned()))
+}
+
+/// The texts of shapes, each with the token of its runs.
+fn written(shapes: &[Shape]) -> Vec<Vec<(String, &'static str)>> {
+    shapes
+        .iter()
+        .filter_map(|shape| match shape {
+            Shape::Text { runs, .. } => Some(runs.iter().map(|run| (run.text.clone(), run.token)).collect()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The text of a constant in its box, all its runs joined.
+fn shown(constant: &Constant, base: Base) -> String {
+    written(&ConstantBox::of(constant, family(base)).shapes(0, 0)).concat().into_iter().map(|(text, _)| text).collect()
+}
+
+#[test]
+fn a_boolean_is_a_toggle_without_text() {
+    by_type(true, || {
+        let of = |on| ConstantBox::of(&constant("true", Form::Toggle(on)), family(Base::Bool));
+        assert_eq!((of(true).width, of(true).height), (2400, 1200));
+        let (token, edge) = ("type.boolean", 100);
+        // True: filled, its knob of the ground on the right; false: empty, its knob of the colour on the left.
+        assert_eq!(
+            of(true).shapes(1000, 600),
+            [
+                Shape::Rect { x: 1000, y: 0, width: 2400, height: 1200, radius: 600, paint: Paint::both(token, token, edge) },
+                Shape::Circle { x: 2800, y: 600, radius: 360, paint: Paint::fill("pill.fill") },
+            ]
+        );
+        assert_eq!(
+            of(false).shapes(1000, 600),
+            [
+                Shape::Rect { x: 1000, y: 0, width: 2400, height: 1200, radius: 600, paint: Paint::both("pill.fill", token, edge) },
+                Shape::Circle { x: 1600, y: 600, radius: 360, paint: Paint::fill(token) },
+            ]
+        );
+    });
+}
+
+#[test]
+fn a_number_is_round_on_its_left_and_its_unit_has_its_colour() {
+    by_type(true, || {
+        let boxed = ConstantBox::of(&number("240.0", "V"), family(Base::Number));
+        // 6, 7 cells, 4.
+        assert_eq!((boxed.width, boxed.height), (600 + 4214 + 400, 1200));
+        let shapes = boxed.shapes(0, 600);
+        let [Shape::Poly { points, closed: true, paint }, Shape::Text { x: 600, .. }] = shapes.as_slice() else { panic!("{shapes:?}") };
+        assert_eq!(*paint, Paint::both("pill.fill", "type.number", 100));
+        // Square on the right, a half circle of 6 on the left: its ends on the top and the bottom, its middle on the edge.
+        assert!([(5214, 0), (5214, 1200), (600, 0), (600, 1200), (0, 600)].iter().all(|corner| points.contains(corner)), "{points:?}");
+        let off = |&(x, y): &(i64, i64)| (((x - 600).pow(2) + (y - 600).pow(2)) as f64).sqrt() - 600.0;
+        assert!(points.iter().filter(|(x, _)| *x < 600).all(|point| off(point).abs() < 2.0), "{points:?}");
+        assert_eq!(written(&shapes), [[("240.0 ".to_owned(), "pill.text"), ("V".to_owned(), "type.number")]]);
+        // A duration is a number; one without a unit has one ink; a long one is cut at 8 cells, its unit with it.
+        assert_eq!(written(&ConstantBox::of(&number("200", "ms"), family(Base::Number)).shapes(0, 0))[0][1], ("ms".to_owned(), "type.number"));
+        let plain = constant("0.5", Form::Number { value: "0.5".to_owned(), unit: None });
+        assert_eq!(written(&ConstantBox::of(&plain, family(Base::Number)).shapes(0, 0)), [[("0.5".to_owned(), "pill.text")]]);
+        assert_eq!(shown(&number("1234567.125", "V"), Base::Number), "1234567\u{2026}");
+        assert_eq!(shown(&number("-55.0", "degC"), Base::Number), "-55.0 d\u{2026}");
+    });
+}
+
+#[test]
+fn a_text_has_a_bar_on_its_left_and_is_cut_at_12_cells() {
+    by_type(true, || {
+        let boxed = ConstantBox::of(&text("MEAS:VOLT:DC?"), family(Base::Text));
+        // The bar 3.5, 4, 12 cells, 4: 13 cells are cut to 11 and `…`.
+        assert_eq!((boxed.width, boxed.height), (350 + 400 + 7225 + 400, 1200));
+        let shapes = boxed.shapes(0, 600);
+        assert_eq!(shapes[0], Shape::Rect { x: 0, y: 0, width: 8375, height: 1200, radius: 0, paint: Paint::both("pill.fill", "type.text", 100) });
+        assert_eq!(shapes[1], Shape::Rect { x: 0, y: 0, width: 350, height: 1200, radius: 0, paint: Paint::fill("type.text") });
+        assert!(matches!(shapes[2], Shape::Text { x: 750, .. }));
+        assert_eq!(shown(&text("MEAS:VOLT:DC?"), Base::Text), "MEAS:VOLT:D\u{2026}");
+        assert_eq!(shown(&text("MEAS:VOLT:DC"), Base::Text), "MEAS:VOLT:DC");
+        assert_eq!(shown(&text("\n"), Base::Text), "\u{21B5}");
+        // An empty text keeps the place of a character.
+        assert_eq!(ConstantBox::of(&text(""), family(Base::Text)).width, 350 + 400 + 602 + 400);
+    });
+}
+
+#[test]
+fn what_one_picks_in_a_list_has_an_arrow_on_its_right() {
+    by_type(true, || {
+        let list = |text: &str| constant(text, Form::List);
+        for (value, base, token) in
+            [("Pass", Base::Enum, "type.enum"), ("none", Base::Error, "wire.error"), ("core", Base::Function, "type.function")]
+        {
+            let boxed = ConstantBox::of(&list(value), family(base));
+            // 4, 4 cells, 4, the arrow 6, 4.
+            assert_eq!((boxed.width, boxed.height), (400 + 2408 + 400 + 600 + 400, 1200), "{value}");
+            let shapes = boxed.shapes(0, 600);
+            assert_eq!(
+                shapes[0],
+                Shape::Rect { x: 0, y: 0, width: 4208, height: 1200, radius: 200, paint: Paint::both("pill.fill", token, 100) },
+                "{value}"
+            );
+            // Its tip down, on the middle of its height.
+            let arrow = vec![(3208, 400), (3808, 400), (3508, 800)];
+            assert_eq!(shapes[2], Shape::Poly { points: arrow, closed: true, paint: Paint::fill(token) }, "{value}");
+        }
+        assert_eq!(shown(&list("io.timeout"), Base::Error), "io.time\u{2026}");
+    });
+}
+
+#[test]
+fn an_array_is_between_brackets_with_its_count() {
+    let array =
+        |values: &[&str], count| constant("[…]", Form::Array { first: values.iter().take(4).map(|value| (*value).to_owned()).collect(), count });
+    by_type(true, || {
+        let boxed = ConstantBox::of(&array(&["0.1", "0.2", "0.5", "1.0"], 12), Family { base: Base::Number, dimensions: 1 });
+        // 8, 14 cells, 8: the arm of a bracket and 4 on each side.
+        assert_eq!((boxed.width, boxed.height), (800 + 8429 + 800, 1200));
+        let shapes = boxed.shapes(0, 600);
+        // In the colour of its element, the ground without an outline, a thin line above and below, two brackets.
+        assert_eq!(shapes[0], Shape::Rect { x: 0, y: 0, width: 10029, height: 1200, radius: 0, paint: Paint::fill("pill.fill") });
+        let line = |points: &[(i64, i64)], width| Shape::Poly { points: points.to_vec(), closed: false, paint: Paint::stroke("type.number", width) };
+        assert_eq!(shapes[1], line(&[(400, 0), (9629, 0)], 50));
+        assert_eq!(shapes[2], line(&[(400, 1200), (9629, 1200)], 50));
+        assert_eq!(shapes[3], line(&[(400, 0), (0, 0), (0, 1200), (400, 1200)], 160));
+        assert_eq!(shapes[4], line(&[(9629, 0), (10029, 0), (10029, 1200), (9629, 1200)], 160));
+    });
+    let shown = |values: &[&str], count| shown(&array(values, count), Base::Number);
+    // The example of 2.7: `0.1, 0.2` is 8 cells. Every element shown says how many there are.
+    assert_eq!(shown(&["0.1", "0.2", "0.5", "1.0"], 12), "0.1, 0.2, \u{2026} 12");
+    assert_eq!(shown(&["1", "2", "3"], 3), "1, 2, 3");
+    assert_eq!(shown(&["1", "2", "3", "4"], 4), "1, 2, 3, \u{2026} 4");
+    assert_eq!(shown(&[], 0), "");
+    // An element that does not hold alone is cut, its own sign before the count.
+    assert_eq!(shown(&["\"MEAS:VOLT\"", "\"B\""], 2), "\"MEAS:V\u{2026} 2");
+    assert_eq!(shown(&["\"MEAS:VOLT\""], 1), "\"MEAS:V\u{2026}");
+}
+
+#[test]
+fn a_hole_is_dashed_in_the_ink_of_what_is_wrong() {
+    let boxed = ConstantBox::of(&Constant::hole(), family(Base::Number));
+    assert_eq!((boxed.width, boxed.height), (600 + 602 + 600, 1200));
+    let shapes = boxed.shapes(0, 600);
+    let dashed = Paint::both("pill.fill", "mark.invalid", 100).dashed();
+    assert_eq!(shapes[0], Shape::Rect { x: 0, y: 0, width: 1802, height: 1200, radius: 600, paint: dashed });
+    assert_eq!(written(&shapes), [[("?".to_owned(), "mark.invalid")]]);
+    assert!(matches!(boxed.lead((1802, 600), (2602, 600)), Shape::Poly { paint, .. } if paint.stroke_token() == Some("mark.invalid")));
+}
+
+/// Without the mode of colour by type and in an export: the same shapes, in the neutral ink; an error keeps its own (4.3).
+#[test]
+fn without_the_mode_the_shapes_stay_and_the_ink_is_neutral() {
+    let inks = |shapes: &[Shape]| -> Vec<&'static str> {
+        let paint_of = |shape: &Shape| match shape {
+            Shape::Rect { paint, .. } | Shape::Circle { paint, .. } | Shape::Poly { paint, .. } => paint.stroke_token().or(paint.fill_token()),
+            _ => None,
+        };
+        shapes.iter().filter_map(paint_of).collect()
+    };
+    let cases = [
+        (constant("true", Form::Toggle(false)), Base::Bool, "wire.data"),
+        (number("240.0", "V"), Base::Number, "wire.data"),
+        (text("*IDN?"), Base::Text, "wire.data"),
+        (constant("Pass", Form::List), Base::Enum, "wire.data"),
+        (constant("none", Form::List), Base::Error, "wire.error"),
+    ];
+    for (constant, base, token) in cases {
+        let (off, on) = (ConstantBox::of(&constant, family(base)), by_type(true, || ConstantBox::of(&constant, family(base))));
+        assert!(inks(&off.shapes(0, 0)).iter().all(|ink| *ink == token), "{constant:?}");
+        assert_eq!((off.width, off.height, off.shapes(0, 0).len()), (on.width, on.height, on.shapes(0, 0).len()));
+    }
+}
+
+/// N-14: `duration`, `duration2`, and `e2_2` for a name that ends in a digit.
+#[test]
+fn a_name_that_the_editor_gives_is_that_of_its_input_numbered_or_not() {
+    for (name, base) in [("duration", "duration"), ("duration2", "duration"), ("duration12", "duration"), ("e2_2", "e2"), ("constant3", "constant")] {
+        assert!(given(name, base), "{name} {base}");
+    }
+    for (name, base) in [
+        ("limit", "b"),
+        ("duration1", "duration"),
+        ("duration02", "duration"),
+        ("durations", "duration"),
+        ("e22", "e2"),
+        ("duration_2", "duration"),
+        ("x", ""),
+    ] {
+        assert!(!given(name, base), "{name} {base}");
+    }
+}
+
+/// The lines of an enlarged constant: 12, then every 16, 4 at least under the last: 24 holds one, 40 two, 88 five.
+#[test]
+fn an_enlarged_text_reads_whole() {
+    assert_eq!([0, 2400, 3900, 4000, 8800].map(lines_in), [1, 1, 2, 2, 5]);
+    let lines = |inner: &str, size: (i64, i64)| -> Vec<String> {
+        let enlarged = Enlarged { size, content: Content::Text(inner.to_owned()) };
+        let shapes = ConstantBox::enlarged(&enlarged, family(Base::Text)).shapes(0, 1200);
+        written(&shapes).into_iter().map(|runs| runs.into_iter().map(|(text, _)| text).collect()).collect()
+    };
+    // 200 wide: 200 less 11.5, 188.5, is 31 cells of 6.02.
+    assert_eq!(lines("MEAS:VOLT:DC?\nCONF:VOLT:DC 10, 0.001\n", (20_000, 8800)), ["MEAS:VOLT:DC?\u{21B5}", "CONF:VOLT:DC 10, 0.001\u{21B5}"]);
+    // 48 wide: 36.5 is 6 cells. A line goes on under itself, without the sign of a break.
+    assert_eq!(lines("ABCDEFGH\nIJ", (4800, 8800)), ["ABCDEF", "GH\u{21B5}", "IJ"]);
+    // Three lines in a box of two: the last says that there is more.
+    assert_eq!(lines("A\nB\nC", (4800, 4000)), ["A\u{21B5}", "\u{2026}"]);
+    assert_eq!(lines("A\nB", (4800, 4000)), ["A\u{21B5}", "B"]);
+    // A size below the least is drawn at the least.
+    let small = ConstantBox::enlarged(&Enlarged { size: (100, 100), content: Content::Text("A".to_owned()) }, family(Base::Text));
+    assert_eq!((small.width, small.height), (NODE_HEIGHT, NODE_HEIGHT));
+}
+
+#[test]
+fn an_enlarged_array_has_an_element_a_line() {
+    let lines = |count: usize, height: i64| {
+        let first = (0..count).map(|index| number(&format!("{index}.5"), "V")).collect();
+        let enlarged = Enlarged { size: (8800, height), content: Content::Array { first, count } };
+        written(&by_type(true, || ConstantBox::enlarged(&enlarged, Family { base: Base::Number, dimensions: 1 })).shapes(0, 1200))
+    };
+    let run = |text: &str, token| (text.to_owned(), token);
+    assert_eq!(
+        lines(2, 4000),
+        [
+            vec![run("0", "ink.muted")],
+            vec![run("0.5 ", "pill.text"), run("V", "type.number")],
+            vec![run("1", "ink.muted")],
+            vec![run("1.5 ", "pill.text"), run("V", "type.number")],
+        ]
+    );
+    assert_eq!(lines(3, 4000)[2..], [vec![run("\u{2026}", "ink.muted")]]);
+}
+
+fn drawing_of(main: &str, view: &ViewState) -> Drawing {
+    let (checked, names) = checked(&[("main.lcf", main)]);
+    let errors: Vec<_> = checked.report.diagnostics().iter().filter(|diagnostic| diagnostic.severity() == labcraft_types::Severity::Error).collect();
+    assert!(errors.is_empty(), "{errors:?}");
+    let Drawn::Drawing(drawing) = draw(&checked, index_of(&checked, "main.lcf"), &names, view, &DiagramLimits::default()) else { panic!() };
+    drawing
+}
+
+/// Whether the node `name` shows its name beside its box: the first text of its group.
+fn shows_its_name(drawing: &Drawing, name: &str) -> bool {
+    let placed = drawing.placed.iter().position(|node| node.name == name).unwrap();
+    let group = drawing.groups.iter().find(|group| group.is_node() && group.placed == Some(placed)).unwrap();
+    written(&group.shapes).first().is_some_and(|runs| runs[0].0 == name)
+}
+
+const NAMES: &str = "labcraft 1
+
+use core
+use time
+
+fn main(x: f64, done: bool) -> (y: f64, z: f64, err: error) {
+    duration = 200 ms
+    duration2 = 100 ms
+    limit = 2.5
+    constant = 4.0
+    pause = 1 s
+    e1 = time.wait(duration)
+    e2 = time.wait(pause, err: e1)
+    y = core.add(x, limit)
+    z = core.add(x, constant)
+    err = loop carry e = e2 {
+        next e = time.wait(duration2, err: e)
+        until done
+    }
+}
+";
+
+/// 2.7: a name that nobody chose is not drawn, that of an input that it feeds, in a loop too, or `constant`; any other is.
+/// Its wire then says it, as that of any value (4); its tooltip always does.
+#[test]
+fn the_name_that_nobody_chose_is_hidden() {
+    let drawing = drawing_of(NAMES, &ViewState::default());
+    let shown = ["duration", "duration2", "constant", "limit", "pause"].map(|name| shows_its_name(&drawing, name));
+    assert_eq!(shown, [false, false, false, true, true]);
+    let title = |name: &str| drawing.groups.iter().find(|group| group.is_node() && group.node == name).map(|group| group.title.clone());
+    assert_eq!(title("duration").as_deref(), Some("duration = 200 ms"));
+}
+
+/// Every constant of a drawing has its line, from the edge of its box to its terminal, in both views; a named one too.
+#[test]
+fn every_constant_is_joined_to_its_terminal() {
+    const CONSTANTS: &str = "labcraft 1
+
+use core
+
+fn main(x: f64, on: bool) -> (y: f64, z: f64) {
+    k = 2.5
+    a = core.select(true, 1.0, 2.0)
+    b = core.add(a, k)
+    y = core.mul(b, x)
+    z = core.select(on, x, 0.0)
+}
+";
+    for standard_everywhere in [false, true] {
+        let drawing = drawing_of(CONSTANTS, &ViewState { standard_everywhere, ..ViewState::default() });
+        let lines: Vec<((i64, i64), (i64, i64))> = drawing
+            .groups
+            .iter()
+            .filter(|group| group.is_node())
+            .flat_map(|group| &group.shapes)
+            .filter_map(|shape| match shape {
+                Shape::Poly { points, closed: false, paint } if paint.width == 150 => Some((*points.first()?, *points.get(1)?)),
+                _ => None,
+            })
+            .collect();
+        let inputs: Vec<_> = drawing.ports.iter().filter(|port| matches!(port.holds, Holds::Constant(_))).collect();
+        assert_eq!(inputs.len(), 4);
+        for port in inputs {
+            let (x, y, width, height) = port.constant.unwrap();
+            assert_eq!((height, y + height / 2), (1200, port.y), "{}", port.name);
+            // In standard view the name stands between the terminal and the box.
+            let line = if standard_everywhere { (None, (x, port.y)) } else { (Some((x + width, port.y)), (port.x - 300, port.y)) };
+            assert!(lines.iter().any(|&(from, to)| line.0.is_none_or(|start| start == from) && to == line.1), "{}: {lines:?}", port.name);
+        }
+        let k = drawing.placed.iter().find(|node| node.name == "k").unwrap();
+        let (x, y, width, height) = k.constant.unwrap();
+        assert_eq!((height, y + height / 2, x + width + 800), (1200, k.y + 1200, k.x + k.width));
+        assert!(lines.contains(&((x + width, k.y + 1200), (k.x + k.width - 300, k.y + 1200))));
+    }
+}
+
+/// Spec 11: `node command at (40, 32) size (200, 88)` is the size of its box, its corner where the entry says, its wire at
+/// the height that it has when it is not enlarged; the size of a number names nothing.
+#[test]
+fn a_size_in_layout_enlarges_a_text_or_an_array() {
+    let main = |size: &str| {
+        format!(
+            "labcraft 1\n\nuse string\n\nfn main() -> (line: string, more: string) {{\n    parts = \"MEAS:VOLT:DC?\\nCONF:VOLT:DC 10\"\n    \
+             line = string.concat(parts, \"A\")\n    more = string.concat(\"A\", \"B\")\n}}\n\nlayout {{\n    node parts at (40, 32){size}\n}}\n"
+        )
+    };
+    let node = |text: &str| drawing_of(text, &ViewState::default()).placed.into_iter().find(|node| node.name == "parts").unwrap();
+    let (plain, sized) = (node(&main("")), node(&main(" size (200, 88)")));
+    assert_eq!((plain.height, sized.height), (2400, 8800));
+    assert_eq!((plain.at, sized.at), (Some((4000, 3200)), Some((4000, 3200))));
+    // `parts` is the name of the input that it feeds, so that its box starts at its corner; 8 right of it, its terminal.
+    assert_eq!((sized.constant, sized.width), (Some((sized.x, sized.y, 20_000, 8800)), 20_800));
+    assert_eq!(plain.constant.map(|(x, y, _, height)| (x, y, height)), Some((plain.x, plain.y + 600, 1200)));
+}
+
+/// The default of an input of the function has the shape of its type, after its name, and its port says where and as the
+/// file writes it, which a field in place opens with.
+#[test]
+fn the_default_of_an_input_has_its_shape() {
+    let main =
+        "labcraft 1\n\nfn main(armed: bool = true, query: string = \"MEAS:VOLT:DC?\") -> (a: bool, q: string) {\n    a = armed\n    q = query\n}\n";
+    let drawing = drawing_of(main, &ViewState::default());
+    let port = |caption: &str| drawing.ports.iter().find(|port| port.frame && port.caption == caption && !port.input).unwrap();
+    let literals = ["armed", "query"].map(|caption| port(caption).literal.as_str());
+    assert_eq!(literals, ["true", "\"MEAS:VOLT:DC?\""]);
+    // `armed` is 5 cells, 30.10: 12 from the edge of the frame, the name, then 8.
+    let armed = port("armed");
+    assert_eq!(armed.constant, Some((armed.x + 1200 + 3010 + 800, armed.y - 600, 2400, 1200)));
+}

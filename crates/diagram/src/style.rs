@@ -88,10 +88,12 @@ numbers! {
     small: "text"."small" = 900, Length, 600..=2400, "2.3", "Units of terminals, bands, marks.";
     any_text: "text"."any_text" = 40, Count, 4..=160, "2.3", "A text that no other rule cuts.";
     label_line: "text"."label_line" = 10, Count, 4..=48, "3.2", "A line of the label of an oblong, the pill of a wire.";
-    compact_constant: "text"."compact_constant" = 8, Count, 2..=32, "3.2", "An inline constant in compact view.";
+    compact_constant: "text"."compact_constant" = 8, Count, 2..=32, "2.7", "A constant, but a text, in its box.";
+    compact_text: "text"."compact_text" = 12, Count, 2..=64, "2.7", "A text constant in its box.";
 
     terminal: "node"."terminal" = 600, Length, 400..=4000, "4.1", "The shape of a terminal.";
-    pill_height: "node"."pill_height" = 1400, Length, 800..=7200, "3.2", "A pill of an inline constant.";
+    pill_height: "node"."pill_height" = 1400, Length, 800..=7200, "3.2", "A pill of a wire, the tag of an element.";
+    constant_height: "node"."constant_height" = 1200, Length, 800..=7200, "2.7", "The box of a constant.";
     band_height: "node"."band_height" = 1200, Length, 600..=4800, "3.2", "The band of a library, at the top of a block.";
     padding: "node"."padding" = 400, Length, 0..=1600, "3.2", "Inside a pill, on each side.";
     label_padding: "node"."label_padding" = 200, Length, 0..=3600, "3.2", "Inside an oblong label, on each side.";

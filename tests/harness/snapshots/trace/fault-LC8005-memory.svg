@@ -43,11 +43,12 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <polyline points="164.5,69 162.5,69 162.5,75 164.5,75" style="fill: none; stroke: var(--wire-data); stroke-width: 1.2"/>
 <polyline points="171.5,69 173.5,69 173.5,75 171.5,75" style="fill: none; stroke: var(--wire-data); stroke-width: 1.2"/>
 <polygon points="165,93 171,96 165,99 167,96" style="fill: var(--wire-error)"/>
-<rect x="90.94" y="65" width="26.06" height="14" rx="7" style="fill: var(--pill-fill); stroke: var(--pill-stroke); stroke-width: 1"/>
+<polygon points="117,66 117,78 94.94,78 93.39,77.8 91.94,77.2 90.7,76.24 89.74,75 89.14,73.55 88.94,72 89.14,70.45 89.74,69 90.7,67.76 91.94,66.8 93.39,66.2 94.94,66" style="fill: var(--pill-fill); stroke: var(--wire-data); stroke-width: 1"/>
 <text x="94.94" y="75.65" font-size="10" style="fill: var(--pill-text)">1.0</text>
-<rect x="38.82" y="73" width="44.12" height="14" rx="7" style="fill: var(--pill-fill); stroke: var(--pill-stroke); stroke-width: 1"/>
-<text x="42.82" y="83.65" font-size="10" style="fill: var(--pill-text)">100000</text>
-<polyline points="82.94,80 125,80" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<polyline points="117,72 125,72" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<polygon points="80.94,74 80.94,86 40.82,86 39.27,85.8 37.82,85.2 36.58,84.24 35.62,83 35.02,81.55 34.82,80 35.02,78.45 35.62,77 36.58,75.76 37.82,74.8 39.27,74.2 40.82,74" style="fill: var(--pill-fill); stroke: var(--wire-data); stroke-width: 1"/>
+<text x="40.82" y="83.65" font-size="10" style="fill: var(--pill-text)">100000</text>
+<polyline points="80.94,80 125,80" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
 </g>
 <g>
 <rect x="16" y="-24" width="221.5" height="20" rx="3" style="fill: var(--probe-fill); stroke: var(--probe-stroke); stroke-width: 1"/>

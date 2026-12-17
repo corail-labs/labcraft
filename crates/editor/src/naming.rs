@@ -31,7 +31,10 @@ pub(crate) fn input_at(drawing: &Drawing, unit: Pos2, offset_of: &dyn Fn(usize) 
         if point.distance(unit) <= REACH {
             return true;
         }
-        // The tag, or the pill of a hole: a capsule left of the terminal, level with it.
+        // A constant there by mistake, or a hole; the tag: a capsule left of the terminal, level with it.
+        if port.constant.is_some_and(|area| crate::fields::units(area).translate(offset).expand(2.0).contains(unit)) {
+            return true;
+        }
         texts_of(drawing, input.placed).iter().any(|written| {
             let capsule = written.capsule.translate(offset);
             written.capsule != written.rect

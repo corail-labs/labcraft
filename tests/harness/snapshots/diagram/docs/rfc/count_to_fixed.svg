@@ -41,8 +41,9 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <polyline points="139,56 341,56 343.29,56.46 345.24,57.76 346.54,59.71 347,62 347,210 346.54,212.29 345.24,214.24 343.29,215.54 341,216 121,216 118.71,215.54 116.76,214.24 115.46,212.29 115,210 115,62 115.46,59.71 116.76,57.76 118.71,56.46 121,56 127,56" style="fill: none; stroke: var(--frame-stroke); stroke-width: 4"/>
 <polygon points="135,56 127,61 127,51" style="fill: var(--frame-stroke)"/>
 <text x="127" y="71.65" font-size="10" style="fill: var(--node-title)">loop</text>
-<rect x="89.98" y="129" width="14.02" height="14" rx="7" style="fill: var(--pill-fill); stroke: var(--pill-stroke); stroke-width: 1"/>
+<polygon points="104,130 104,142 93.98,142 92.43,141.8 90.98,141.2 89.74,140.24 88.78,139 88.18,137.55 87.98,136 88.18,134.45 88.78,133 89.74,131.76 90.98,130.8 92.43,130.2 93.98,130" style="fill: var(--pill-fill); stroke: var(--wire-data); stroke-width: 1"/>
 <text x="93.98" y="139.65" font-size="10" style="fill: var(--pill-text)">0</text>
+<polyline points="104,136 112,136" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
 </g>
 <g data-wire="c" data-to="c1.a">
 <path d="M115 136 L211 136" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
@@ -80,8 +81,9 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <circle cx="211" cy="136" r="3" style="fill: var(--wire-data)"/>
 <circle cx="211" cy="152" r="3" style="fill: var(--wire-data)"/>
 <circle cx="227" cy="144" r="3" style="fill: var(--wire-data)"/>
-<rect x="185.98" y="145" width="14.02" height="14" rx="7" style="fill: var(--pill-fill); stroke: var(--pill-stroke); stroke-width: 1"/>
+<polygon points="200,146 200,158 189.98,158 188.43,157.8 186.98,157.2 185.74,156.24 184.78,155 184.18,153.55 183.98,152 184.18,150.45 184.78,149 185.74,147.76 186.98,146.8 188.43,146.2 189.98,146" style="fill: var(--pill-fill); stroke: var(--wire-data); stroke-width: 1"/>
 <text x="189.98" y="155.65" font-size="10" style="fill: var(--pill-text)">1</text>
+<polyline points="200,152 208,152" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
 </g>
 <g data-node="done"><title>core.ge</title>
 <use href="#outline-0" x="251" y="136" style="fill: var(--rgb-557F88-557F88); stroke: var(--node-stroke); stroke-width: 1"/>

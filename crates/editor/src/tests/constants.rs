@@ -12,9 +12,9 @@ fn index_of(drawing: &Drawing, name: &str) -> usize {
     drawing.ports.iter().position(|port| port.name == name && port.input).unwrap_or_else(|| panic!("no input {name}"))
 }
 
-/// The pill of the input `name`, in units, read from the drawing itself and not through the editor: the capsule in
-/// `pill.fill` of its node that lies left of its terminal and level with it (notation 3.2: the pill stands where a wire
-/// would, left of the terminal).
+/// The box of the constant of the input `name`, in units, read from the shapes of the drawing and not through the editor:
+/// the closed shape in `pill.fill` of its node, whatever its form (notation 2.7), that lies left of its terminal and level
+/// with it (3.2).
 fn pill_of(drawing: &Drawing, name: &str) -> Rect {
     let port = drawing.ports.get(index_of(drawing, name)).unwrap();
     let point = port_of(drawing, name, true);
@@ -24,14 +24,22 @@ fn pill_of(drawing: &Drawing, name: &str) -> Rect {
         .filter(|group| group.placed == port.placed)
         .flat_map(|group| &group.shapes)
         .filter_map(|shape| match shape {
-            labcraft_diagram::Shape::Rect { x, y, width, height, paint, .. } if paint.fill_token() == Some("pill.fill") => {
-                Some(Rect::from_min_size(Pos2::new(*x as f32, *y as f32) / 100.0, Vec2::new(*width as f32, *height as f32) / 100.0))
+            labcraft_diagram::Shape::Rect { paint, .. } | labcraft_diagram::Shape::Poly { paint, closed: true, .. }
+                if paint.fill_token() == Some("pill.fill") =>
+            {
+                Some(box_of(shape))
             }
             _ => None,
         })
         .filter(|capsule| capsule.max.x <= point.x && capsule.y_range().contains(point.y))
         .min_by(|a, b| (point.x - a.max.x).total_cmp(&(point.x - b.max.x)))
         .unwrap_or_else(|| panic!("no pill left of {name}"))
+}
+
+/// What a shape takes, in units.
+pub(super) fn box_of(shape: &labcraft_diagram::Shape) -> Rect {
+    let (x0, y0, x1, y1) = labcraft_diagram::extent(shape);
+    Rect::from_min_max(Pos2::new(x0 as f32, y0 as f32) / 100.0, Pos2::new(x1 as f32, y1 as f32) / 100.0)
 }
 
 /// "Constant…" opens the field of the double-click on any input of a node: the constant it holds, empty on a wired one;
@@ -256,4 +264,31 @@ fn zoomed_out_a_press_inside_a_pill_takes_the_pill() {
     assert!(press.distance(port_of(&drawn, "a.b", true)) < 24.0);
     let intents = drag_with(&ctx, &mut canvas, (screen(press), screen(port_of(&drawn, "b.b", true))), 0.2, &none);
     assert!(matches!(intents.as_slice(), [Intent::NamedConstant { .. }]), "{intents:?}");
+}
+
+/// Notation 2.7: a boolean is a toggle, without a text to point at. Its whole box takes the gestures of 2.6 all the same: a
+/// double-click opens its field, on a terminal, named, or the default of an input of the function; a drag takes it to a
+/// second input.
+#[test]
+fn a_toggle_takes_the_gestures_of_a_constant() {
+    let text = "labcraft 1\n\nuse core\n\nfn main(on: bool = true, x: bool) -> (y: bool, z: bool, w: bool) {\n    spare = false\n    y = core.and(x, true)\n    z = core.or(on, x)\n    w = core.or(spare, x)\n}\n";
+    let drawn = drawing(text, &ViewState::default());
+    let opened = |at: Pos2| {
+        let (ctx, mut canvas) = canvas_of(&drawn);
+        double_click(&ctx, &mut canvas, at, 0.1);
+        canvas.field.as_ref().map(|field| (field.kind.clone(), field.text.clone()))
+    };
+    // By its knob, on its right, and by its end on the left.
+    let inline = drawn.ports.get(index_of(&drawn, "y.b")).and_then(|port| port.constant).map(fields::units).unwrap();
+    assert_eq!(inline.size(), Vec2::new(24.0, 12.0));
+    for at in [inline.right_center() - Vec2::new(5.0, 0.0), inline.left_center() + Vec2::new(2.0, 0.0)] {
+        assert_eq!(opened(at), Some((FieldKind::Constant { to: "y.b".to_owned(), held: true }, "true".to_owned())));
+    }
+    let spare = drawn.placed.iter().find(|node| node.name == "spare").and_then(|node| node.constant).map(fields::units).unwrap();
+    assert_eq!(opened(spare.center()), Some((FieldKind::NamedConstant { constant: "spare".to_owned() }, "false".to_owned())));
+    let default = drawn.ports.iter().find(|port| port.frame && port.caption == "on").and_then(|port| port.constant).map(fields::units).unwrap();
+    assert_eq!(opened(default.center()), Some((FieldKind::TerminalDefault { terminal: "input on".to_owned() }, "true".to_owned())));
+    let (ctx, mut canvas) = canvas_of(&drawn);
+    let intents = drag_with(&ctx, &mut canvas, (inline.center(), port_of(&drawn, "z.b", true)), 0.2, &Shown::default());
+    assert!(matches!(intents.as_slice(), [Intent::NamedConstant { value, .. }] if value == "true"), "{intents:?}");
 }

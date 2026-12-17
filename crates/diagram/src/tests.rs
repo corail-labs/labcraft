@@ -2,6 +2,7 @@
 //! decisions of step 2 of M0v; none comes from the output of the code. A cell is 1233/2048 of the size: at 12,
 //! `n` cells are `n × 1233 × 1200 / 2048` hundredths, rounded to the nearest (7.22 units for one).
 
+mod constants;
 mod open;
 mod panel;
 mod preview;
@@ -177,13 +178,15 @@ fn the_graph_has_a_node_per_drawn_line() {
     assert!(matches!(&close.kind, Kind::Call { qualified, short, library: Some(library), glyph: None, .. }
         if qualified == "dev.close" && short == "close" && library == "dev"));
     let raw = &graph.nodes[graph.bodies[0].nodes[1]];
-    let inputs: Vec<(&str, Option<&str>)> = raw.inputs.iter().map(|input| (input.name.as_str(), input.constant.as_deref())).collect();
+    let inputs: Vec<(&str, Option<&str>)> =
+        raw.inputs.iter().map(|input| (input.name.as_str(), input.constant.as_ref().map(|constant| constant.text.as_str()))).collect();
     assert_eq!(inputs, [("session", None), ("command", Some("\"MEAS:VOLT:DC?\"")), ("err", None)]);
     assert_eq!(raw.outputs.iter().map(|output| output.family.base).collect::<Vec<_>>(), [Base::Number, Base::Session, Base::Error]);
     let dmm = &graph.nodes[graph.bodies[0].nodes[0]];
     // `timeout` has a default and no argument: still a terminal, at its place, so that the node has the size of its
     // signature at every call (notation 3.2).
-    let names: Vec<(&str, Option<&str>)> = dmm.inputs.iter().map(|input| (input.name.as_str(), input.constant.as_deref())).collect();
+    let names: Vec<(&str, Option<&str>)> =
+        dmm.inputs.iter().map(|input| (input.name.as_str(), input.constant.as_ref().map(|constant| constant.text.as_str()))).collect();
     assert_eq!(names, [("resource", None), ("timeout", None), ("err", None)]);
     let value = &graph.nodes[graph.bodies[0].nodes[3]];
     assert!(matches!(&value.kind, Kind::Call { glyph: Some(crate::graph::Glyph::Sign("+")), library: None, .. }));
@@ -413,8 +416,8 @@ fn an_oblong_takes_the_places_of_a_square() {
     assert_eq!(sized.inputs, [(0, 800), (0, 1600), (0, 2400), (0, 3200), (0, 4000)]);
 }
 
-/// Notation 3.2: two pills less than a pill apart step outward, the lower one past the upper one, 8 from it, and the
-/// constant so moved draws a wire to its terminal; a pill 16 below the first one keeps its place.
+/// Notation 2.7, 3.2: two constants less than a box apart step outward, the lower one past the upper one, 8 from it; one 16
+/// below the first keeps its place. Each has a line to its terminal, which passes between the boxes above and below it.
 #[test]
 fn neighbouring_pills_step_outward() {
     let callee = "labcraft 1\n\nfn three(a: f64, b: f64, c: f64) -> (y: f64) {\n    y = a\n}\n";
@@ -422,12 +425,13 @@ fn neighbouring_pills_step_outward() {
     let (checked, names) = checked(&[("main.lcf", source), ("three.lcf", callee)]);
     let graph = graph(&checked, &names, "main.lcf");
     let sized = Sizer::new(false).size(&graph.nodes[0], None, None);
-    // Lines at 8, 16 and 24. A pill of 3 cells at 10, 3 × 1233 × 10 / 2048 = 18.06, and 4 on each side: 26.06. Its right
-    // end 8 left of the half terminal of 6: -11; it starts at -37.06. The second, 8 lower, under 14, ends 8 left of that,
-    // -45.06, and starts at -71.12. The third is 8 below the second, whose right end is 8 left of its own start: it keeps
-    // its place.
-    assert_eq!(sized.reaches, [Some((3706, 0)), Some((7112, 0)), Some((3706, 0))]);
-    assert_eq!(sized.left, 7112);
+    // Lines at 8, 16 and 24. A number of 3 cells at 10, 3 × 1233 × 10 / 2048 = 18.06, 6 in its round end and 4 on its
+    // right: 28.06. Its right end 8 left of the half terminal of 6: -11; it starts at -39.06. The second, 8 lower, under 12,
+    // ends 8 left of that, -47.06, and starts at -75.12. The third is 8 below the second, whose right end is 8 left of its
+    // own start: it keeps its place.
+    assert_eq!(sized.reaches, [Some((3906, 0)), Some((7512, 0)), Some((3906, 0))]);
+    assert_eq!(sized.left, 7512);
+    assert_eq!(sized.constants[1], Some((-7512, 1000, 2806, 1200)));
     let leads: Vec<&Vec<(i64, i64)>> = sized
         .shapes
         .iter()
@@ -436,7 +440,7 @@ fn neighbouring_pills_step_outward() {
             _ => None,
         })
         .collect();
-    assert_eq!(leads, [&vec![(-4506, 1600), (-300, 1600)]]);
+    assert_eq!(leads, [&vec![(-1100, 800), (-300, 800)], &vec![(-4706, 1600), (-300, 1600)], &vec![(-1100, 2400), (-300, 2400)]]);
 }
 
 /// The points where the arcs of a D of `w` × `h`, 32 high or more, meet its edges (spec 11.4), worked out by hand:
@@ -490,9 +494,9 @@ fn a_primitive_is_a_d() {
     let select = sizer.size(node("z"), None, None);
     assert_eq!((select.width, select.height), (1600, 3200));
     assert_eq!(select.inputs, [(0, 800), (0, 1600), (0, 2400)]);
-    // `1.0` at 16, 3 cells at 10 and 4 on each side, 26.06, its right end 8 left of the half terminal: from -37.06. `0.0`,
-    // 8 lower, steps past it: its right end 8 left of -37.06, from -71.12.
-    assert_eq!(select.reaches, [None, Some((3706, 0)), Some((7112, 0))]);
+    // `1.0` at 16, 3 cells at 10, 6 on its left and 4 on its right (2.7), 28.06, its right end 8 left of the half terminal:
+    // from -39.06. `0.0`, 8 lower, steps past it: its right end 8 left of -39.06, from -75.12.
+    assert_eq!(select.reaches, [None, Some((3906, 0)), Some((7512, 0))]);
     // 16 high, one tip at (16, 8), a corner of 90° rounded by 2: its arc 2 / sin 45° - 2 = 0.83 inside the box.
     let neg = sizer.size(node("w"), None, None);
     assert_eq!((neg.width, neg.height), (1600, 1600));
@@ -562,24 +566,25 @@ fn a_standard_block_has_the_numbers_of_step_2() {
     let sized = sizer.size(raw, None, None);
     // Four lines: 40 + 3 × 24 + 16 = 128.
     assert_eq!(sized.height, 12_800);
-    // At 10 a cell is 1233 × 10 / 2048. The widest line is `command`, alone, with its pill: 12, then 7 cells (4214), 8,
-    // the pill of 15 cells (9031) and 4 on each side, then 12: 17,245. `session` and `session`: 12 + 4214 + 24 + 4214 +
-    // 12 = 13,228. The header `dev.query_f64`, 13 cells (7827), with 12 on each side: 10,227. So 17,245, up to 17,600.
-    assert_eq!(sized.width, 17_600);
+    // At 10 a cell is 1233 × 10 / 2048. The widest line is `command`, alone, with its text: 12, then 7 cells (4214), 8,
+    // the box of a text cut at 12 cells (7225), its bar of 3.5 and 4 on each side of the text (2.7), then 12: 15,789.
+    // `session` and `session`: 12 + 4214 + 24 + 4214 + 12 = 13,228. The header `dev.query_f64`, 13 cells (7827), with 12 on
+    // each side: 10,227. So 15,789, up to 16,000.
+    assert_eq!(sized.width, 16_000);
     let close = graph.nodes.iter().find(|node| node.key == "e3").unwrap();
     // Two lines (`session` alone, then the `err` pair): 40 + 24 + 16 = 80; at least 112 wide.
     assert_eq!((sizer.size(close, None, None).height, sizer.size(close, None, None).width), (8000, 11_200));
 }
 
 /// Decided at step 2 of M0v: a line break of a constant is drawn `↵`, a bidirectional control as its code in
-/// `mark.invalid`; in compact view a constant is cut at 8 cells.
+/// `mark.invalid`; a text is cut at 12 cells, and its bar stands for its quotes (2.7).
 #[test]
 fn a_constant_shows_its_controls_by_their_signs() {
     let source = "labcraft 1\n\nuse string\n\nfn main(a: string) -> (y: string) {\n    y = string.concat(a, \"x\\ny\")\n}\n";
     let (checked, names) = checked(&[("main.lcf", source)]);
     let graph = graph(&checked, &names, "main.lcf");
     let node = &graph.nodes[0];
-    assert_eq!(node.inputs[1].constant.as_deref(), Some("\"x\ny\""));
+    assert_eq!(node.inputs[1].constant.as_ref().map(|constant| constant.text.as_str()), Some("\"x\ny\""));
     let sized = Sizer::new(false).size(node, None, None);
     let pills: Vec<String> = sized
         .shapes
@@ -589,8 +594,8 @@ fn a_constant_shows_its_controls_by_their_signs() {
             _ => None,
         })
         .collect();
-    // Left of the block, the pill: `"x↵y"` is 5 cells, under the 8 of the compact view.
-    assert_eq!(pills, ["\"x\u{21B5}y\""]);
+    // Left of the block, the box: `x↵y` is 3 cells, under 12.
+    assert_eq!(pills, ["x\u{21B5}y"]);
 }
 
 fn codes(drawn: &Drawn) -> Vec<Code> {
@@ -656,7 +661,7 @@ fn a_construction_of_constants_is_folded_only_in_the_viewer() {
     assert!(matches!(&exported.nodes[0].kind, Kind::Construction { ty, .. } if ty == "P"));
     assert_eq!(exported.nodes[0].inputs.iter().map(|input| input.name.as_str()).collect::<Vec<_>>(), ["low", "v"]);
     let viewer = Builder::new(&checked, file, &names).folding(true).graph(function, &orders, u64::MAX).unwrap();
-    assert!(matches!(&viewer.nodes[0].kind, Kind::Constant { name, value, literal: None } if name == "p" && value == "P {\u{2026}}"));
+    assert!(matches!(&viewer.nodes[0].kind, Kind::Constant { name, value, literal: None, .. } if name == "p" && value.text == "P {\u{2026}}"));
 }
 
 /// Notation 3.2: the name is in the centre of the block, which a band never widens.
@@ -1305,12 +1310,14 @@ fn the_title_of_an_arm_on_a_notifier_is_in_the_colour_of_channels() {
             _ => None,
         })
     };
-    let unfolded = drawing_of(EVENTS);
+    // An outer value of a long name, so that the arms are wide enough for the four tabs, rather than a selector (5.2).
+    let events = EVENTS.replace("k: f64", "outer_level: f64").replace("(k, none)", "(outer_level, none)");
+    let unfolded = drawing_of(&events);
     let title = |arm: &str| unfolded.groups.iter().filter(|group| group.arm.as_deref() == Some(arm)).find_map(|group| ink(&group.shapes, arm));
     assert_eq!(title("b(x)"), Some("wire.channel"));
     assert_eq!(title("a"), Some("wire.channel"));
     assert_eq!(title("level(v)"), Some("ink.muted"));
-    let (checked, names) = checked(&[("main.lcf", EVENTS)]);
+    let (checked, names) = checked(&[("main.lcf", &events)]);
     let Drawn::Drawing(tabs) =
         draw(&checked, index_of(&checked, "main.lcf"), &names, &ViewState { tabs: true, ..ViewState::default() }, &DiagramLimits::default())
     else {
@@ -1708,15 +1715,15 @@ fn a_node_of_the_chain_under_a_placed_node_slides_right() {
     assert_eq!(e1.y, e2.y);
     // `e1`, before `out`, stays where the automatic placement puts it.
     assert_eq!((e1.x, e1.y), (free["e1"].x, free["e1"].y));
-    // `e2` reaches 43.08 left of its block: its pill `2 ms`, 4 cells of 6.02 at 10 (24.08) and 4 inside on each side, ends
-    // 8 left of its terminal, which reaches 3 out of the block (notation 2.3, 3.1, 3.2). `out`, a D of 16 across, reaches
-    // at most 3 right of its block, by the half of its terminal: 240 + 16 + 3 = 259 from the corner of the frame. With the
-    // narrowest channel, 16, the block of `e2` starts at 259 + 16 + 43.08 = 318.08 at the most, 315.08 at the least,
-    // which the grid of 8 of the frame puts at 320 either way.
-    assert_eq!(e2.x, 1900 + 32000);
+    // `e2` reaches 45.08 left of its block: its box `2 ms`, 4 cells of 6.02 at 10 (24.08), 6 in its round end and 4 on its
+    // right, ends 8 left of its terminal, which reaches 3 out of the block (notation 2.3, 2.7, 3.2). `out`, a D of 16
+    // across, reaches 3 right of its block, by the half of its terminal: 240 + 16 + 3 = 259 from the corner of the frame.
+    // With the narrowest channel, 16, the block of `e2` starts at 259 + 16 + 45.08 = 320.08, which the grid of 8 of the
+    // frame puts at 328.
+    assert_eq!(e2.x, 1900 + 32800);
     // Without the slide, `out` covered `e2`: the automatic placement put its pill under the right half of `out`, the
     // blocks one over the other in height (the 16 of `out` from 90, the 40 of `e2` from the same top as `e1`).
-    let reach = |node: &crate::Placed| node.x - 4308;
+    let reach = |node: &crate::Placed| node.x - 4508;
     assert!(reach(&free["e2"]) < out.x + out.width && free["e2"].y < out.y + out.height && out.y < free["e2"].y + free["e2"].height);
     // Now its pill is clear of `out` by the narrowest channel, at least.
     assert!(reach(e2) >= out.x + out.width + 1600);
@@ -1753,19 +1760,19 @@ fn a_node_of_the_chain_stops_before_one_that_the_file_places() {
     let (x2, top) = ((free["e2"].x - 1900) / 100, (free["e2"].y - 1600) / 100);
     assert_eq!(((free["e2"].x - 1900) % 100, (free["e2"].y - 1600) % 100), (0, 0));
     let width = free["e2"].width;
-    // `out`, a D of 16, over the block of `e2`, 8 into it across and down. `e3` on the axis, where its pill `3 ms`
-    // (43.08 left of its block, as the `2 ms` of `e2`) leaves `e2` 12 to 13 to slide with the narrowest channel, 16, after
-    // its terminal, which reaches 3 out of its block: e2 + width + 3 + 16 + 12 + 43.08, rounded up to a whole unit.
-    let e3_at = x2 * 100 + width + 300 + 1600 + 1200 + 4308;
+    // `out`, a D of 16, over the block of `e2`, 8 into it across and down. `e3` on the axis, where its box `3 ms`
+    // (45.08 left of its block, as the `2 ms` of `e2`) leaves `e2` 12 to 13 to slide with the narrowest channel, 16, after
+    // its terminal, which reaches 3 out of its block: e2 + width + 3 + 16 + 12 + 45.08, rounded up to a whole unit.
+    let e3_at = x2 * 100 + width + 300 + 1600 + 1200 + 4508;
     let e3_at = (e3_at + 99) / 100;
     let layout = format!("\nlayout {{\n    node e3 at ({e3_at}, {top})\n    node out at ({}, {})\n}}\n", x2 + 8, top + 8);
     let (placed, warnings) = placed_with(&layout);
     let (e2, e3) = (&placed["e2"], &placed["e3"]);
-    // `e2` would need 8 + 16 + 3 + 16 + 43.08 = 86.08 to clear `out`, 88 on the grid; the wall leaves it 12 to 13, which
+    // `e2` would need 8 + 16 + 3 + 16 + 45.08 = 88.08 to clear `out`, 96 on the grid; the wall leaves it 12 to 13, which
     // the grid of 8 makes 8.
     assert_eq!(e2.x, free["e2"].x + 800);
     assert_eq!((e2.y, e3.y, e3.x), (placed["e1"].y, placed["e1"].y, 1900 + e3_at * 100));
-    assert!(e2.x + e2.width + 300 + 1600 <= e3.x - 4308);
+    assert!(e2.x + e2.width + 300 + 1600 <= e3.x - 4508);
     // `out` still covers its block: one `LC7006`, at the entry of `out`, line 17 (1 `labcraft`, 3 and 4 `use`, 6 the
     // comment, 7 `fn`, 13 its `}`, 15 `layout {`, 16 `node e3`, 17 `node out`).
     assert_eq!(warnings.len(), 1, "{warnings:?}");
@@ -1775,7 +1782,7 @@ fn a_node_of_the_chain_stops_before_one_that_the_file_places() {
     // With room to clear `out`, the same `e2` slides past it and nothing is said.
     let far = format!("\nlayout {{\n    node e3 at ({}, {top})\n    node out at ({}, {})\n}}\n", e3_at + 120, x2 + 8, top + 8);
     let (placed, warnings) = placed_with(&far);
-    assert_eq!(placed["e2"].x, free["e2"].x + 8800);
+    assert_eq!(placed["e2"].x, free["e2"].x + 9600);
     assert!(warnings.is_empty(), "{warnings:?}");
 }
 
@@ -2509,12 +2516,12 @@ fn a_value_of_an_enumeration_shows_its_variant_alone() {
         .bodies
         .iter()
         .filter(|body| body.arm.is_some())
-        .map(|body| body.right.first().and_then(|terminal| terminal.terminal.constant.as_deref()))
+        .map(|body| body.right.first().and_then(|terminal| terminal.terminal.constant.as_ref().map(|constant| constant.text.as_str())))
         .collect();
     assert_eq!(yielded, [Some("Init"), Some("Init")]);
-    assert_eq!(graph.bodies[0].left[1].terminal.constant.as_deref(), Some("RunStep(\u{2026})"));
+    assert_eq!(graph.bodies[0].left[1].terminal.constant.as_ref().map(|constant| constant.text.as_str()), Some("RunStep(\u{2026})"));
     let call = graph.nodes.iter().find(|node| node.inputs.first().is_some_and(|input| input.name == "v")).unwrap();
-    assert_eq!(call.inputs[0].constant.as_deref(), Some("[Init, Init]"));
+    assert_eq!(call.inputs[0].constant.as_ref().map(|constant| constant.text.as_str()), Some("[Init, Init]"));
 }
 
 /// Notation 5.1: `x in values` enters by `]` and the shape of the element's family, `collect` leaves by that shape in
@@ -3530,24 +3537,16 @@ fn a_terminal_of_the_top_or_the_bottom_side_points_into_the_block() {
     assert!(points.contains(&(x, y - 300)) && !points.contains(&(x + 300, y)), "{points:?}");
 }
 
-/// Notation 3.2 (#535): a pill of the top side has its right end on its terminal, half a pill (7) past it, about the
-/// lead; the pill on its right steps outward, above the first, so that no lead crosses a pill.
+/// Notation 3.2 (#535): a constant of the top side has its right end on its terminal, half its height (6) past it, about
+/// its line; the one on its right steps outward, above the first, so that no line crosses a box: the first 8 above the
+/// edge, 12 high, the second 4 past it, at 24.
 #[test]
 fn the_pills_of_the_top_side_end_on_their_terminals_and_step_up_to_the_right() {
     const P: &str = "fn p(a: f64, b: f64) -> (n: i64) {\n    n = 1\n}\n";
     let sized = block_sized(P, "r = p(1.5, 2.5)", "\nterminals {\n    top 4\n    top 2 a\n    top 3 b\n}\n");
     assert_eq!(sized.inputs, [(1600, 0), (2400, 0)]);
-    let pills: Vec<(i64, i64)> = sized
-        .shapes
-        .iter()
-        .filter_map(|shape| match shape {
-            Shape::Rect { x, y, width, height: 1400, .. } => Some((x + width, *y)),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(pills.len(), 2, "{pills:?}");
-    assert_eq!((pills[0].0, pills[1].0), (1600 + 700, 2400 + 700));
-    assert!(pills[1].1 < pills[0].1, "{pills:?}");
+    let ends = sized.constants.iter().flatten().map(|(x, y, width, height)| (x + width, *y, y + height));
+    assert_eq!(ends.collect::<Vec<_>>(), [(1600 + 600, -2000, -800), (2400 + 600, -3600, -2400)]);
 }
 
 /// Notation 3.2 (#535): a call that makes terminals of its own grows past its section by one place per terminal, not
@@ -3669,15 +3668,11 @@ fn a_wire_to_the_bottom_side_has_its_lane_below_the_block() {
 
 #[test]
 fn a_constant_on_the_bottom_side_is_a_pill_10_below_the_edge() {
-    // `g(1.0)`: the pill from 40 + 10 = 50 down, as high as a pill; the node reserves it below, then the lane that a
-    // terminal off its default side keeps, as on the top side, a wire or not.
+    // `g(1.0)`: the box from 40 + 10 = 50 down, 12 high; the node reserves it below, then the lane that a terminal off its
+    // default side keeps, as on the top side, a wire or not: 10 + 12 + 8 = 30, to the grid 32.
     let sized = block_sized(G, "r = g(1.0)", "\nterminals {\n    bottom 3 x\n}\n");
-    let pill = sized.shapes.iter().find_map(|shape| match shape {
-        Shape::Rect { y, height, paint, .. } if paint.fill_token() == Some("pill.fill") => Some((*y, *height)),
-        _ => None,
-    });
-    assert_eq!(pill, Some((5000, crate::style::pill_height())));
-    assert_eq!(sized.below, 1000 + crate::style::pill_height() + crate::style::wire_gap());
+    assert_eq!(sized.constants[0].map(|(_, y, _, height)| (y, height)), Some((5000, 1200)));
+    assert_eq!(sized.below, 3200);
 }
 
 #[test]
@@ -3770,8 +3765,8 @@ fn the_pill_of_a_wire_to_the_top_or_the_bottom_side_is_on_its_last_vertical() {
 }
 
 /// #568 (notation 3.2, 3.3): the pill of a wire steps outward past the pill of a neighbour on its left as a constant does,
-/// and draws no lead: its wire comes down through it. `a` on place 2 holds `1.5`, its pill 8 above the edge, 14 high;
-/// the pill of `b`, on place 3, steps 4 past it: its bottom 8 + 14 + 4 = 26 above the edge, its top 40.
+/// and draws no lead: its wire comes down through it. `a` on place 2 holds `1.5`, its box 8 above the edge, 12 high; the
+/// pill of `b`, on place 3, 14 high, steps 4 past it: its bottom 8 + 12 + 4 = 24 above the edge, its top 38.
 #[test]
 fn the_pill_of_a_wire_on_the_top_side_steps_past_a_neighbour() {
     const P: &str = "fn p(a: f64, b: f64) -> (n: i64) {\n    n = 1\n}\n";
@@ -3779,12 +3774,16 @@ fn the_pill_of_a_wire_on_the_top_side_steps_past_a_neighbour() {
     let main = "labcraft 1\n\nfn main(r: R) -> (n: i64) {\n    n = p(1.5, r.low)\n}\n";
     let callee = format!("labcraft 1\n\n{P}\nterminals {{\n    top 4\n    top 2 a\n    top 3 b\n}}\n");
     let files = [("main.lcf", main), ("p.lcf", callee.as_str()), ("R.lct", ty)];
-    // The block draws the pill of `1.5` and no lead: neither pill steps away with one (`Poly` open, notation 3.2).
+    // The block draws the box of `1.5` and its line (`Poly` open), the only one: the pill of the wire has none.
     let (checked, names) = checked(&files);
     let graph = graph(&checked, &names, "main.lcf");
     let call = graph.nodes.iter().find(|node| matches!(node.kind, Kind::Call { .. })).unwrap();
     let sized = Sizer::new(false).size(call, None, None);
-    assert!(!sized.shapes.iter().any(|shape| matches!(shape, Shape::Poly { closed: false, .. })), "{:?}", sized.shapes);
+    let lines = sized.shapes.iter().filter_map(|shape| match shape {
+        Shape::Poly { points, closed: false, .. } => Some(points.clone()),
+        _ => None,
+    });
+    assert_eq!(lines.collect::<Vec<_>>(), [[(1600, -800), (1600, -300)]]);
     let drawing = drawing_with(&files);
     let node = drawing.placed.iter().find(|placed| placed.width == 4000).unwrap();
     let pill = wire_of(&drawing, "r")
@@ -3795,11 +3794,11 @@ fn the_pill_of_a_wire_on_the_top_side_steps_past_a_neighbour() {
             _ => None,
         })
         .unwrap();
-    assert_eq!((pill.0 + pill.2, pill.1, pill.1 + pill.3), (node.x + 2400 + 700, node.y - 4000, node.y - 2600));
+    assert_eq!((pill.0 + pill.2, pill.1, pill.1 + pill.3), (node.x + 2400 + 700, node.y - 3800, node.y - 2400));
     let path = reader_paths(&drawing, "r").into_iter().next().unwrap();
     let before = path[path.len() - 2];
     assert_eq!(before.0, node.x + 2400, "{path:?}");
-    assert!(before.1 <= node.y - 4000 - 800, "{path:?}");
+    assert!(before.1 <= node.y - 3800 - 800, "{path:?}");
 }
 
 /// The pills of wire `r` in a drawing, by their left end, top, width and height.
@@ -5545,8 +5544,11 @@ fn a_hole_is_a_dashed_pill() {
             _ => None,
         })
     };
-    assert_eq!((text("?"), text("\u{25C2} ?")), (Some("mark.invalid"), Some("mark.invalid")));
-    assert_ne!(text("\"?\""), Some("mark.invalid"));
+    assert_eq!(text("?"), Some("mark.invalid"));
+    // The line of each, from its box to its terminal.
+    let lines =
+        shapes.iter().filter(|shape| matches!(shape, Shape::Poly { closed: false, paint, .. } if paint.stroke_token() == Some("mark.invalid")));
+    assert_eq!(lines.count(), 5);
 }
 
 /// Scenario 6 of acceptance-0.8.0.md: a structure that gives nothing has no terminal on its right edge, and no `_`; one

@@ -28,8 +28,9 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <polyline points="139,56 381,56 383.29,56.46 385.24,57.76 386.54,59.71 387,62 387,314 386.54,316.29 385.24,318.24 383.29,319.54 381,320 121,320 118.71,319.54 116.76,318.24 115.46,316.29 115,314 115,62 115.46,59.71 116.76,57.76 118.71,56.46 121,56 127,56" style="fill: none; stroke: var(--frame-stroke); stroke-width: 4"/>
 <polygon points="135,56 127,61 127,51" style="fill: var(--frame-stroke)"/>
 <text x="127" y="71.65" font-size="10" style="fill: var(--node-title)">loop</text>
-<rect x="89.98" y="233" width="14.02" height="14" rx="7" style="fill: var(--pill-fill); stroke: var(--pill-stroke); stroke-width: 1"/>
+<polygon points="104,234 104,246 93.98,246 92.43,245.8 90.98,245.2 89.74,244.24 88.78,243 88.18,241.55 87.98,240 88.18,238.45 88.78,237 89.74,235.76 90.98,234.8 92.43,234.2 93.98,234" style="fill: var(--pill-fill); stroke: var(--wire-data); stroke-width: 1"/>
 <text x="93.98" y="243.65" font-size="10" style="fill: var(--pill-text)">0</text>
+<polyline points="104,240 112,240" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
 </g>
 <g data-wire="c" data-to="done.a @9.a">
 <path d="M115 240 L187 240" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
@@ -85,7 +86,8 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <text x="250.88" y="139.65" font-size="10" style="fill: var(--node-title)">result</text>
 <circle cx="187" cy="160" r="3" style="fill: var(--wire-data)"/>
 <text x="199" y="163.65" font-size="10" style="fill: var(--node-title)">b</text>
-<rect x="213.02" y="153" width="14.02" height="14" rx="7" style="fill: var(--pill-fill); stroke: var(--pill-stroke); stroke-width: 1"/>
-<text x="217.02" y="163.65" font-size="10" style="fill: var(--pill-text)">1</text>
+<polyline points="207.02,160 213.02,160" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<polygon points="229.04,154 229.04,166 219.02,166 217.47,165.8 216.02,165.2 214.78,164.24 213.82,163 213.22,161.55 213.02,160 213.22,158.45 213.82,157 214.78,155.76 216.02,154.8 217.47,154.2 219.02,154" style="fill: var(--pill-fill); stroke: var(--wire-data); stroke-width: 1"/>
+<text x="219.02" y="163.65" font-size="10" style="fill: var(--pill-text)">1</text>
 </g>
 </svg>

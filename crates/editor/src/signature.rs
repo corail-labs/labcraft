@@ -11,10 +11,10 @@ use labcraft_diagram::{Drawing, Holds, Port, Shape};
 use crate::Intent;
 use crate::fields::FieldKind;
 
-/// The mark before the default of an input of the function, on its pill (notation 2.5).
-const DEFAULT_MARK: &str = "◂ ";
+/// What stands for a default longer than a field in place opens with, which the drawing does not give.
+const TOO_LONG: &str = "…";
 
-/// Whether a default as the drawing shows it is cut (a long text ends with `…`): a field would write the cut text, so
+/// Whether a default as the drawing gives it is cut (a long text ends with `…`): a field would write the cut text, so
 /// none opens on it, and the `Text` view edits it.
 pub fn default_is_cut(default: &str) -> bool {
     default.ends_with('…')
@@ -181,14 +181,16 @@ pub(crate) fn title(drawing: &Drawing) -> Option<(String, Pos2)> {
 /// A text of the terminals of the frame of the function under `unit`: the name of a terminal, or the pill of the default
 /// of an input. The field it opens, its text, and where.
 pub(crate) fn text_under(drawing: &Drawing, unit: Pos2) -> Option<(FieldKind, String, Pos2)> {
-    let (port, text, rect) = label_under(drawing, unit)?;
-    let port = drawing.ports.get(port)?;
+    let (index, part, rect) = label_under(drawing, unit)?;
+    let port = drawing.ports.get(index)?;
     let terminal = frame_terminal(port)?;
-    if text == port.caption {
-        return Some((FieldKind::TerminalName { terminal }, text, rect.min));
+    match part {
+        LabelPart::Name => Some((FieldKind::TerminalName { terminal }, port.caption.clone(), rect.min)),
+        LabelPart::Default => {
+            let default = default_at(drawing, index);
+            (!default_is_cut(&default)).then_some((FieldKind::TerminalDefault { terminal }, default, rect.min))
+        }
     }
-    let default = text.strip_prefix(DEFAULT_MARK).filter(|default| !port.input && !default_is_cut(default))?;
-    Some((FieldKind::TerminalDefault { terminal }, default.to_owned(), rect.min))
 }
 
 /// The terminal of the frame of the function whose name, or the pill of whose default, is under `unit`: what a drag
@@ -197,9 +199,23 @@ pub(crate) fn terminal_by_label(drawing: &Drawing, unit: Pos2) -> Option<usize> 
     label_under(drawing, unit).map(|(port, ..)| port)
 }
 
-/// The name of a terminal of the frame of the function, or the pill of its default, under `unit`: the terminal by its
-/// index in [`Drawing::ports`], the text and where it is.
-fn label_under(drawing: &Drawing, unit: Pos2) -> Option<(usize, String, egui::Rect)> {
+/// What of the label of a terminal of the frame of the function is under the pointer.
+enum LabelPart {
+    Name,
+    /// The box of the default of an input, of whichever shape (notation 2.7).
+    Default,
+}
+
+/// The name of a terminal of the frame of the function, or the box of its default, under `unit`: the terminal by its
+/// index in [`Drawing::ports`], which of the two, and where it is.
+fn label_under(drawing: &Drawing, unit: Pos2) -> Option<(usize, LabelPart, egui::Rect)> {
+    let default = drawing.ports.iter().enumerate().find_map(|(index, port)| {
+        let area = port.constant.filter(|_| !port.input && frame_terminal(port).is_some()).map(crate::fields::units)?;
+        area.expand(2.0).contains(unit).then_some((index, LabelPart::Default, area))
+    });
+    if default.is_some() {
+        return default;
+    }
     for group in drawing.groups.iter().filter(|group| group.terminals.is_some() && group.placed.is_none()) {
         for shape in &group.shapes {
             let Shape::Text { x, y, size, width, runs, .. } = shape else { continue };
@@ -222,34 +238,25 @@ fn label_under(drawing: &Drawing, unit: Pos2) -> Option<(usize, String, egui::Re
             if (port.y as f32 / 100.0 - rect.center().y).abs() > 12.0 {
                 continue;
             }
-            if text == port.caption || (text.starts_with(DEFAULT_MARK) && !port.input) {
-                return Some((index, text, rect));
+            if text == port.caption {
+                return Some((index, LabelPart::Name, rect));
             }
         }
     }
     None
 }
 
-/// The default of an input of the function as its pill shows it, the mark before it taken off; empty when it has none.
+/// The default of an input of the function as the file writes it, whole, whatever its box shows of it; `…` for one that is
+/// too long for a field; empty when it has none.
 pub(crate) fn default_at(drawing: &Drawing, port: usize) -> String {
-    let Some(found) = drawing.ports.get(port) else { return String::new() };
-    let line = found.y as f32 / 100.0;
-    for group in drawing.groups.iter().filter(|group| group.terminals.is_some() && group.placed.is_none()) {
-        for shape in &group.shapes {
-            if let Shape::Text { y, runs, .. } = shape {
-                let text: String = runs.iter().map(|run| run.text.as_str()).collect();
-                if let Some(default) = text.strip_prefix(DEFAULT_MARK)
-                    && (*y as f32 / 100.0 - line).abs() <= 8.0
-                {
-                    return default.to_owned();
-                }
-            }
-        }
+    match drawing.ports.get(port) {
+        Some(port) if port.literal.is_empty() && port.constant.is_some() => TOO_LONG.to_owned(),
+        Some(port) => port.literal.clone(),
+        None => String::new(),
     }
-    String::new()
 }
 
-/// The default of the input of the function `terminal` (`input low`) as the drawing shows it; empty when it has none.
+/// The default of the input of the function `terminal` (`input low`), as [`default_at`] gives it; empty when it has none.
 pub fn frame_default(drawing: &Drawing, terminal: &str) -> String {
     let port = drawing.ports.iter().position(|port| frame_terminal(port).as_deref() == Some(terminal) && !port.input);
     port.map(|port| default_at(drawing, port)).unwrap_or_default()

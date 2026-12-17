@@ -177,12 +177,8 @@ pub fn plan(graph: &Graph<'_>, placement: &Placement, placed: &[Option<usize>]) 
         for (terminal, &height) in body.left.iter().zip(&frame.left) {
             plan.inputs.push(PlanWire { name: terminal.terminal.name.clone(), ty: terminal.terminal.ty_text.clone(), passes: false });
             let label = place::TerminalLabel::of(terminal);
-            let mut at = frame.x + style::label_start() + label.name.width;
-            if let Some(unit) = &label.unit {
-                at += style::padding() + unit.width;
-            }
-            plan.anchors.push((at + style::grid(), frame.y + height));
-            plan.defaulted.push(label.pill.as_ref().map_or(0, size::pill_width));
+            plan.anchors.push((label.at(false, frame.x).constant, frame.y + height));
+            plan.defaulted.push(label.constant.as_ref().map_or(0, |constant| constant.width));
         }
     }
     for (index, node) in graph.nodes.iter().enumerate() {
@@ -341,7 +337,8 @@ fn source_of(graph: &Graph<'_>, plan: &mut TracePlan, found: &Sources, into: &Ha
                 if let Some(source) = into.get(&(outer, End::Node { node: owner, terminal: input })).and_then(|from| found.get(&(outer, *from))) {
                     return *source;
                 }
-                let constant = structure.inputs.get(input).and_then(|terminal| terminal.constant.as_deref()).and_then(literal);
+                let constant =
+                    structure.inputs.get(input).and_then(|terminal| terminal.constant.as_ref()).and_then(|constant| literal(&constant.text));
                 push(plan, constant.map_or(Source::None, Source::Constant))
             };
             let input_of = |at: usize| -> Option<usize> {
@@ -1035,6 +1032,11 @@ impl Obstacles {
                 }
             }
         }
+        let constants = drawing.ports.iter().map(|port| port.constant).chain(drawing.placed.iter().map(|placed| placed.constant));
+        for (x, y, width, height) in constants.flatten() {
+            found.push((x, y, x + width, y + height), None);
+        }
+        // The pills of the wires, the tags.
         let pill = |shape: &Shape| matches!(shape, Shape::Rect { paint, .. } if paint.fill_token() == Some("pill.fill"));
         for group in &drawing.groups {
             for shape in &group.shapes {

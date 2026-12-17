@@ -251,7 +251,10 @@ impl Crossing {
 
     /// What the names on the right of the body take: those of its outputs, and in a `loop` its `until` with its hole.
     fn leaving_zone(&self, kind: StructureKind) -> i64 {
-        let until = (kind == StructureKind::Loop).then(|| TerminalLabel::new("until", None, Some(labcraft_graph::HOLE)).width());
+        let until = (kind == StructureKind::Loop).then(|| {
+            let hole = crate::constant::Constant::hole();
+            TerminalLabel::new("until", None, Some((&hole, crate::graph::Family { base: crate::graph::Base::Bool, dimensions: 0 }))).width()
+        });
         label_zone(self.leaving.iter().copied().chain(until).max())
     }
 

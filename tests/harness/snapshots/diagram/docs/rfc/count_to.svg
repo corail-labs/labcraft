@@ -41,8 +41,9 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <polyline points="139,56 301,56 303.29,56.46 305.24,57.76 306.54,59.71 307,62 307,234 306.54,236.29 305.24,238.24 303.29,239.54 301,240 121,240 118.71,239.54 116.76,238.24 115.46,236.29 115,234 115,62 115.46,59.71 116.76,57.76 118.71,56.46 121,56 127,56" style="fill: none; stroke: var(--frame-stroke); stroke-width: 4"/>
 <polygon points="135,56 127,61 127,51" style="fill: var(--frame-stroke)"/>
 <text x="127" y="71.65" font-size="10" style="fill: var(--node-title)">loop</text>
-<rect x="89.98" y="153" width="14.02" height="14" rx="7" style="fill: var(--pill-fill); stroke: var(--pill-stroke); stroke-width: 1"/>
+<polygon points="104,154 104,166 93.98,166 92.43,165.8 90.98,165.2 89.74,164.24 88.78,163 88.18,161.55 87.98,160 88.18,158.45 88.78,157 89.74,155.76 90.98,154.8 92.43,154.2 93.98,154" style="fill: var(--pill-fill); stroke: var(--wire-data); stroke-width: 1"/>
 <text x="93.98" y="163.65" font-size="10" style="fill: var(--pill-text)">0</text>
+<polyline points="104,160 112,160" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
 </g>
 <g data-wire="c" data-to="done.a @9.a">
 <path d="M115 160 L211 160" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
@@ -87,7 +88,8 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <circle cx="211" cy="104" r="3" style="fill: var(--wire-data)"/>
 <circle cx="211" cy="120" r="3" style="fill: var(--wire-data)"/>
 <circle cx="227" cy="112" r="3" style="fill: var(--wire-data)"/>
-<rect x="185.98" y="113" width="14.02" height="14" rx="7" style="fill: var(--pill-fill); stroke: var(--pill-stroke); stroke-width: 1"/>
+<polygon points="200,114 200,126 189.98,126 188.43,125.8 186.98,125.2 185.74,124.24 184.78,123 184.18,121.55 183.98,120 184.18,118.45 184.78,117 185.74,115.76 186.98,114.8 188.43,114.2 189.98,114" style="fill: var(--pill-fill); stroke: var(--wire-data); stroke-width: 1"/>
 <text x="189.98" y="123.65" font-size="10" style="fill: var(--pill-text)">1</text>
+<polyline points="200,120 208,120" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
 </g>
 </svg>

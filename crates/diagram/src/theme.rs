@@ -149,7 +149,7 @@ pub fn contrasts() -> Vec<(&'static str, &'static str, f64)> {
         ("select.stroke", "panel.field", 3.0),
     ];
     const OUTLINES: [&str; 6] = ["node.stroke", "frame.stroke", "pill.stroke", "probe.stroke", "node.active", "select.stroke"];
-    const OWN: [(&str, &str); 15] = [
+    const OWN: [(&str, &str); 24] = [
         ("node.title", "node.fill"),
         ("node.title", "frame.band"),
         ("node.title", "frame.band.error"),
@@ -157,6 +157,16 @@ pub fn contrasts() -> Vec<(&'static str, &'static str, f64)> {
         ("ink.faint", "node.fill"),
         ("pill.text", "pill.fill"),
         ("mark.invalid", "pill.fill"),
+        // The box of a constant (2.7): its outline, its mark and its unit, and the signs of one enlarged.
+        ("wire.data", "pill.fill"),
+        ("wire.error", "pill.fill"),
+        ("type.number", "pill.fill"),
+        ("type.boolean", "pill.fill"),
+        ("type.text", "pill.fill"),
+        ("type.enum", "pill.fill"),
+        ("type.struct", "pill.fill"),
+        ("type.function", "pill.fill"),
+        ("ink.muted", "pill.fill"),
         ("badge.text", "badge.fill"),
         ("band.text", "band.fill"),
         ("node.title", "tab.fill"),
@@ -218,7 +228,7 @@ mod tests {
     #[test]
     fn the_contrasts_of_notation_8_hold() {
         assert_eq!(crate::style::contrast_problems(&crate::style::Style::default()), Vec::<String>::new());
-        assert_eq!(contrasts().len(), 5 * 23 + 23 + 2 + 15);
+        assert_eq!(contrasts().len(), 5 * 23 + 23 + 2 + 24);
     }
 
     /// The ratio of WCAG 2, by hand: white on black 21:1, a colour on itself 1:1, `#777777` on white 4.48:1.

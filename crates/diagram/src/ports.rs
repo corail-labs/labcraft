@@ -8,8 +8,8 @@ use labcraft_check::primitives::PrimitiveTy;
 use labcraft_types::{Fit, FitKey, Ty, TyId, TypeTable, Unit};
 
 use crate::graph::{self, Edge, Graph, Kind, StructureKind};
-use crate::place::Placement;
-use crate::shape::{Drawing, Holds, Port};
+use crate::place::{Placement, TerminalLabel};
+use crate::shape::{Area, Drawing, Holds, Port};
 use crate::size;
 
 /// The centres of the terminals of a node in the drawing, in hundredths: its inputs, its outputs, its `after:`.
@@ -18,6 +18,8 @@ pub(crate) struct NodeTerminals {
     pub inputs: Vec<(i64, i64)>,
     pub outputs: Vec<(i64, i64)>,
     pub order: Option<(i64, i64)>,
+    /// The box of the constant of each input, by input.
+    pub constants: Vec<Option<Area>>,
 }
 
 /// What `shapes` knows of a drawing that the ports need.
@@ -83,7 +85,7 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
             } else {
                 match (&terminal.constant, &terminal.default) {
                     (Some(_), _) if terminal.is_hole() => Holds::Hole,
-                    (Some(constant), _) => Holds::Constant(constant.clone()),
+                    (Some(constant), _) => Holds::Constant(constant.text.clone()),
                     (None, Some(default)) => Holds::Default(default.clone()),
                     (None, None) => Holds::Missing,
                 }
@@ -143,6 +145,7 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
                 meets,
                 bound,
                 literal: terminal.literal.clone().unwrap_or_default(),
+                constant: at.constants.get(input).copied().flatten(),
                 holds,
                 value,
                 group: None,
@@ -185,6 +188,7 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
                 meets: false,
                 bound: None,
                 literal: String::new(),
+                constant: None,
                 holds: Holds::Nothing,
                 value: bound.unwrap_or_default(),
                 group: None,
@@ -219,6 +223,7 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
                 meets: false,
                 bound: None,
                 literal: String::new(),
+                constant: None,
                 holds: Holds::Nothing,
                 value: String::new(),
                 group: None,
@@ -312,6 +317,9 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
                     Edge::Notch => of.owner.and_then(|owner| graph.nodes.get(owner)).map_or(body, |owner| owner.body),
                     _ => body,
                 };
+                let label = TerminalLabel::of(terminal);
+                let constant =
+                    label.constant.as_ref().map(|boxed| (label.at(right, x).constant, boxed.top(frame.y + height), boxed.width, boxed.height));
                 let port = Port {
                     x,
                     y: frame.y + height,
@@ -336,7 +344,8 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
                     removable: false,
                     meets: false,
                     bound: None,
-                    literal: String::new(),
+                    literal: terminal.terminal.literal.clone().unwrap_or_default(),
+                    constant,
                     holds,
                     value,
                     group: None,

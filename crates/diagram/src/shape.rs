@@ -10,6 +10,9 @@ use labcraft_types::text::Ink;
 #[path = "serial.rs"]
 pub(crate) mod serial;
 
+/// A box: `(x, y, width, height)`, in hundredths.
+pub type Area = (i64, i64, i64, i64);
+
 /// A token of the theme (notation 8), by its name: `node.fill`.
 pub type Token = &'static str;
 
@@ -674,10 +677,14 @@ pub struct Port {
     /// The bound of that variable, which decides how two types meet (spec 3.5); none for another terminal.
     #[cfg_attr(feature = "serde", serde(default))]
     pub bound: Option<labcraft_types::Bound>,
-    /// The constant it holds as the file writes it, escapes kept: what a field in place opens with (notation 2.6). Empty
-    /// for another input, or a constant above `LITERAL_BYTES`.
+    /// The constant it holds as the file writes it, escapes kept: what a field in place opens with (notation 2.6); for an
+    /// input of the function, its default. Empty for another terminal, or a constant above `LITERAL_BYTES`.
     #[cfg_attr(feature = "serde", serde(default))]
     pub literal: String,
+    /// Where the constant that it holds is drawn, its whole box (notation 2.7), for a hole too, and for the default of an
+    /// input of the function: what the pointer asks. None without one.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub constant: Option<Area>,
     /// What it holds.
     pub holds: Holds,
     /// The value it gives, or that its wire carries; empty otherwise.
@@ -983,6 +990,9 @@ pub struct Placed {
     /// above `LITERAL_BYTES`.
     #[cfg_attr(feature = "serde", serde(default))]
     pub literal: String,
+    /// For a named constant, where its value is drawn, its whole box (notation 2.7). None for another node.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub constant: Option<Area>,
     /// For a variadic call or an array in compact view, what `input.add_value` takes as `to`: the variadic parameter
     /// (`e3.errs`) or the array (`k`). Its bottom edge then adds and removes values (notation 2.6). Empty otherwise.
     #[cfg_attr(feature = "serde", serde(default))]

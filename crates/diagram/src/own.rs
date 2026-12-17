@@ -196,11 +196,14 @@ pub struct Insertion {
 /// The token of the holes that an insertion leaves (notation 2.5), in place of that of a hole of the file.
 const INSERTED_TOKEN: &str = "select.stroke";
 
-/// The holes of `drawing`, taken out of it, dashed in [`INSERTED_TOKEN`]. They are the pills of the inputs that [`call`]
-/// gives the constant `?`, the only `?` of a call alone: each pill is the one that holds such a `?`.
+/// The holes of `drawing`, taken out of it, dashed in [`INSERTED_TOKEN`]. They are the constants `?` of the inputs that
+/// [`call`] gives, the only `?` of a call alone: each a box that holds such a `?`, and the line to its terminal.
 fn take_holes(drawing: &mut Drawing) -> Vec<Shape> {
-    let is_mark =
-        |shape: &Shape| matches!(shape, Shape::Text { runs, .. } if matches!(runs.as_slice(), [run] if run.token == crate::size::HOLE_TOKEN));
+    let is_mark = |shape: &Shape| match shape {
+        Shape::Text { runs, .. } => matches!(runs.as_slice(), [run] if run.token == crate::size::HOLE_TOKEN),
+        Shape::Poly { paint, .. } => paint.stroke_token() == Some(crate::size::HOLE_TOKEN),
+        _ => false,
+    };
     let mut holes = Vec::new();
     for group in &mut drawing.groups {
         let marks: Vec<(i64, i64)> = group
@@ -224,18 +227,30 @@ fn take_holes(drawing: &mut Drawing) -> Vec<Shape> {
         let (taken, kept): (Vec<Shape>, Vec<Shape>) =
             std::mem::take(&mut group.shapes).into_iter().partition(|shape| is_mark(shape) || is_pill(shape));
         group.shapes = kept;
-        holes.extend(taken.into_iter().map(|shape| match shape {
-            Shape::Rect { x, y, width, height, radius, paint } => {
-                Shape::Rect { x, y, width, height, radius, paint: Paint::both("pill.fill", INSERTED_TOKEN, paint.width).dashed() }
-            }
-            Shape::Text { x, y, size, width, mut runs, detail, ground } => {
-                runs.iter_mut().for_each(|run| run.token = INSERTED_TOKEN);
-                Shape::Text { x, y, size, width, runs, detail, ground }
-            }
-            other => other,
-        }));
+        holes.extend(taken.into_iter().map(inserted));
     }
     holes
+}
+
+/// A shape of a hole of the file, as one that an insertion leaves: in [`INSERTED_TOKEN`].
+fn inserted(shape: Shape) -> Shape {
+    match shape {
+        Shape::Rect { x, y, width, height, radius, paint } => {
+            Shape::Rect { x, y, width, height, radius, paint: Paint::both("pill.fill", INSERTED_TOKEN, paint.width).dashed() }
+        }
+        Shape::Text { x, y, size, width, mut runs, detail, ground } => {
+            runs.iter_mut().for_each(|run| run.token = INSERTED_TOKEN);
+            Shape::Text { x, y, size, width, runs, detail, ground }
+        }
+        Shape::Poly { points, closed, paint } => Shape::Poly { points, closed, paint: Paint::stroke(INSERTED_TOKEN, paint.width) },
+        other => other,
+    }
+}
+
+/// A hole that a gesture would leave on an input of the left side whose terminal is at `(x, y)`, in hundredths, as the
+/// block will draw it (notation 2.5): its box, its `?` and the line to its terminal.
+pub fn hole_to_come(x: i64, y: i64) -> Vec<Shape> {
+    crate::place::OutsideConstant::hole().shapes(x, y).into_iter().map(inserted).collect()
 }
 
 /// One call of `call`, a function of the check or a primitive named as `node.add` names it (`core.add`, `visa.write`,
@@ -304,7 +319,7 @@ pub(crate) fn call(
         if let Some(node) = graph.nodes.first_mut() {
             for (at, (terminal, before)) in node.inputs.iter_mut().zip(&inputs_of).enumerate() {
                 let hole = at != wired && takes(before) && before.default.is_none();
-                terminal.constant = if hole { Some(labcraft_graph::HOLE.to_owned()) } else { before.constant.clone() };
+                terminal.constant = if hole { Some(crate::constant::Constant::hole()) } else { before.constant.clone() };
             }
         }
         if let (Some(mut drawing), Some(slot)) = (drawn_alone(&graph, &names, view, checked), into.get_mut(param)) {

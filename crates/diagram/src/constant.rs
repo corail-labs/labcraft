@@ -1,0 +1,406 @@
+//! The shape of a constant (notation 2.7, "Constants"): it says the type, and its colour doubles it (4.3). The one place
+//! that knows it, for every constant and every drawing: written on a terminal, named, the default of an input of the
+//! function, the first value of a register. What draws a constant asks [`ConstantBox`] for its size and its shapes.
+
+use labcraft_types::text;
+
+use crate::graph::{Base, Family};
+use crate::shape::{Detail, Paint, Run, Shape, Token, token_of};
+use crate::size::{HOLE_TOKEN, Text, any_text, cells_in, compact_constant, compact_text, medium, small, wire_token};
+use crate::style;
+
+/// A constant as the drawing needs it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Constant {
+    /// As the text writes it, escapes read (spec 5.1): what a tooltip and a command say of it.
+    pub text: String,
+    pub form: Form,
+}
+
+/// What the shape of a constant says of its type (the table of notation 2.7), with what each shape shows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Form {
+    /// A boolean: a toggle, without text.
+    Toggle(bool),
+    /// A number or a duration: its digits and its unit.
+    Number { value: String, unit: Option<String> },
+    /// A text, its escapes read, without its quotes: the bar says that it is one.
+    Text(String),
+    /// What one picks in a list: a value of an enumeration, an error category, `none`, a reference to a function.
+    List,
+    /// An array of constants: its first elements, as [`SHOWN_ELEMENTS`] says, and how many it has.
+    Array { first: Vec<String>, count: usize },
+    /// The hole `?` (notation 2.5).
+    Hole,
+    /// A value that has no constant of its own: a construction folded (3.1), the default of a struct.
+    Folded,
+}
+
+/// The elements of an array that its box can show: more never hold in 8 cells, `1, 2, 3`.
+pub const SHOWN_ELEMENTS: usize = 4;
+
+impl Constant {
+    pub fn hole() -> Constant {
+        Constant { text: labcraft_graph::HOLE.to_owned(), form: Form::Hole }
+    }
+
+    /// An empty text, `""`.
+    pub fn empty_text() -> Constant {
+        Constant { text: "\"\"".to_owned(), form: Form::Text(String::new()) }
+    }
+
+    pub fn is_hole(&self) -> bool {
+        self.form == Form::Hole
+    }
+}
+
+/// A text or an array enlarged by hand (notation 2.7): the size that its entry of `layout` writes (spec 11), in
+/// hundredths, and what it shows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Enlarged {
+    pub size: (i64, i64),
+    pub content: Content,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Content {
+    /// The text whole, its escapes read.
+    Text(String),
+    /// The elements that hold, and how many the array has.
+    Array { first: Vec<Constant>, count: usize },
+}
+
+/// Between two lines of an enlarged constant, in hundredths: two steps of the grid of terminals.
+const LINE: i64 = 1600;
+/// The middle of its first line, from its top: that of the terminal of a constant that is not enlarged.
+pub const FIRST_LINE: i64 = NODE_HEIGHT / 2;
+/// The height of a named constant that is not enlarged (notation 3.1), and the least of an enlarged one.
+pub const NODE_HEIGHT: i64 = 2400;
+/// The bar on the left of a text.
+const BAR: i64 = 350;
+/// The arm of a bracket of an array, and its stroke; the stroke of the line between two brackets.
+const BRACKET: i64 = 400;
+const BRACKET_WIDTH: i64 = 160;
+const BETWEEN_BRACKETS: i64 = 50;
+/// The arrow of a list, its width and its height.
+const ARROW: (i64, i64) = (600, 400);
+/// The sines of 0 to 90 degrees by 15, in ten-thousandths: the round end of a number, within 0.06 of its circle.
+const SINES: [i64; 7] = [0, 2_588, 5_000, 7_071, 8_660, 9_659, 10_000];
+
+/// How many lines an enlarged constant of this height shows.
+pub fn lines_in(height: i64) -> usize {
+    let above = FIRST_LINE - LINE / 2;
+    usize::try_from((height.max(NODE_HEIGHT) - above) / LINE).unwrap_or(0).max(1)
+}
+
+/// The box of a constant, laid out: its size, then its shapes where it goes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ConstantBox {
+    pub width: i64,
+    pub height: i64,
+    shown: Shown,
+    /// The colour of its family (4.3), the neutral ink without the mode, `mark.invalid` for a hole.
+    token: Token,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Shown {
+    Toggle(bool),
+    /// Its text, and the bytes of it before its unit.
+    Number(Text, usize),
+    Text(Text),
+    List(Text),
+    Array(Text),
+    Hole(Text),
+    Folded(Text),
+    /// An enlarged text or array: its lines.
+    Lines {
+        array: bool,
+        lines: Vec<Line>,
+    },
+}
+
+/// A line of an enlarged constant: the runs of each of its texts, from the left of the box.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct Line {
+    texts: Vec<(i64, u32, u64, Vec<Run>)>,
+}
+
+impl ConstantBox {
+    /// The box of `constant`, of the family of what it feeds: a text cut at 12 cells, the others at 8.
+    pub fn of(constant: &Constant, family: Family) -> ConstantBox {
+        let height = style::constant_height();
+        let round = (height / 2).max(style::padding());
+        let token = if constant.is_hole() { HOLE_TOKEN } else { wire_token(family) };
+        let cut = |max: u64| Text::new(&constant.text, max, medium());
+        let (width, shown) = match &constant.form {
+            Form::Toggle(on) => (2 * height, Shown::Toggle(*on)),
+            Form::Number { value, unit } => {
+                let text = cut(compact_constant());
+                let digits = if unit.is_some() { value.len() + 1 } else { usize::MAX };
+                (round + text.width + style::padding(), Shown::Number(text, digits))
+            }
+            Form::Text(inner) => {
+                let text = Text::new(inner, compact_text(), medium());
+                // An empty text keeps the place of a character.
+                let width = text.width.max(text::width(1, medium()).unwrap_or(0));
+                (BAR + 2 * style::padding() + width, Shown::Text(text))
+            }
+            Form::List => {
+                let text = cut(compact_constant());
+                (3 * style::padding() + text.width + ARROW.0, Shown::List(text))
+            }
+            Form::Array { first, count } => {
+                let text = Text::new(&elements(first, *count), u64::MAX, medium());
+                (2 * (BRACKET + style::padding()) + text.width, Shown::Array(text))
+            }
+            Form::Hole => {
+                let text = cut(compact_constant());
+                (2 * round + text.width, Shown::Hole(text))
+            }
+            Form::Folded => {
+                let text = cut(any_text());
+                (2 * style::padding() + text.width, Shown::Folded(text))
+            }
+        };
+        ConstantBox { width, height, shown, token }
+    }
+
+    /// The box of a text or an array enlarged by hand: of its size, 24 each way at the least, its text whole, what does
+    /// not hold left to a last line `…`.
+    pub fn enlarged(enlarged: &Enlarged, family: Family) -> ConstantBox {
+        let (width, height) = (enlarged.size.0.max(NODE_HEIGHT), enlarged.size.1.max(NODE_HEIGHT));
+        let most = lines_in(height);
+        let token = wire_token(family);
+        let (array, lines) = match &enlarged.content {
+            Content::Text(text) => (false, text_lines(text, width, most)),
+            Content::Array { first, count } => (true, array_lines(first, *count, width, most, token)),
+        };
+        ConstantBox { width, height, shown: Shown::Lines { array, lines }, token }
+    }
+
+    /// Its shapes, its left edge at `x`: on `middle`, the height of its terminal, which is that of its first line when it
+    /// is enlarged.
+    pub fn shapes(&self, x: i64, middle: i64) -> Vec<Shape> {
+        let top = self.top(middle);
+        let (width, height, token) = (self.width, self.height, self.token);
+        let rect = |radius: i64, paint: Paint| Shape::Rect { x, y: top, width, height, radius, paint };
+        let outlined = Paint::both("pill.fill", token, style::outline());
+        let padding = style::padding();
+        match &self.shown {
+            Shown::Toggle(on) => {
+                let (body, knob, at) =
+                    if *on { (Paint::both(token, token, style::outline()), "pill.fill", width - height / 2) } else { (outlined, token, height / 2) };
+                vec![rect(height / 2, body), Shape::Circle { x: x + at, y: middle, radius: height * 3 / 10, paint: Paint::fill(knob) }]
+            }
+            Shown::Number(text, digits) => {
+                let outline = Shape::Poly { points: rounded_on_its_left(x, top, width, height), closed: true, paint: outlined };
+                let start = x + (height / 2).max(padding);
+                vec![outline, with_unit(text.at(start, middle, "pill.text"), *digits, token)]
+            }
+            Shown::Text(text) => vec![rect(0, outlined), bar(x, top, height, token), text.at(x + BAR + padding, middle, "pill.text")],
+            Shown::List(text) => {
+                let (across, down) = ARROW;
+                let right = x + width - padding;
+                let arrow = vec![(right - across, middle - down / 2), (right, middle - down / 2), (right - across / 2, middle + down / 2)];
+                vec![
+                    rect(style::radius(), outlined),
+                    text.at(x + padding, middle, "pill.text"),
+                    Shape::Poly { points: arrow, closed: true, paint: Paint::fill(token) },
+                ]
+            }
+            Shown::Array(text) => {
+                let mut shapes = brackets((x, top), (width, height), token);
+                shapes.push(text.at(x + BRACKET + padding, middle, "pill.text"));
+                shapes
+            }
+            Shown::Hole(text) => {
+                vec![rect(height / 2, outlined.dashed()), text.at(x + (width - text.width) / 2, middle, token)]
+            }
+            Shown::Folded(text) => vec![rect(style::radius(), outlined), text.at(x + padding, middle, "pill.text")],
+            Shown::Lines { array, lines } => {
+                let mut shapes =
+                    if *array { brackets((x, top), (width, height), token) } else { vec![rect(0, outlined), bar(x, top, height, token)] };
+                for (index, line) in lines.iter().enumerate() {
+                    let middle = middle + LINE * i64::try_from(index).unwrap_or(0);
+                    for (at, size, cells, runs) in &line.texts {
+                        shapes.push(runs_at(x + at, middle, *size, *cells, runs));
+                    }
+                }
+                shapes
+            }
+        }
+    }
+
+    /// Its top when the middle of its line, its first when it is enlarged, is at `middle`.
+    pub fn top(&self, middle: i64) -> i64 {
+        middle - if matches!(self.shown, Shown::Lines { .. }) { FIRST_LINE } else { self.height / 2 }
+    }
+
+    /// The line that joins it to its terminal, always, however short: from `from`, on its edge, to `to`.
+    pub fn lead(&self, from: (i64, i64), to: (i64, i64)) -> Shape {
+        Shape::Poly { points: vec![from, to], closed: false, paint: Paint::stroke(self.token, style::width_data()) }
+    }
+}
+
+/// How far from the centre of a terminal the line of its constant ends: on its edge, or in the notch of that of an error
+/// (notation 4.1), whose left side is hollow.
+pub fn lead_end(family: Family) -> i64 {
+    let half = style::terminal() / 2;
+    if family.base == Base::Error { half / 3 } else { half }
+}
+
+/// The first elements of an array that hold whole in 8 cells, then, when there are more, how many it has: `0.1, 0.2, … 12`.
+/// A first element that does not hold alone is cut.
+fn elements(first: &[String], count: usize) -> String {
+    let mut text = String::new();
+    let mut shown = 0;
+    for element in first {
+        let next = if shown == 0 { element.clone() } else { format!("{text}, {element}") };
+        if text::cells(&text::shown(&next)) > compact_constant() {
+            break;
+        }
+        (text, shown) = (next, shown + 1);
+    }
+    match (shown, first.first()) {
+        _ if shown == count => text,
+        (0, Some(element)) => {
+            let cut = text::cut(&text::shown(element), compact_constant()).into_owned();
+            if count == 1 { cut } else { format!("{cut} {count}") }
+        }
+        _ => format!("{text}, \u{2026} {count}"),
+    }
+}
+
+/// The outline of a number: a half circle on its left, square on its right.
+fn rounded_on_its_left(x: i64, y: i64, width: i64, height: i64) -> Vec<(i64, i64)> {
+    let radius = height / 2;
+    let mut points = vec![(x + width, y), (x + width, y + height)];
+    // From the bottom of the half circle to its top, by its left: on integers, the same on every platform.
+    let along = |part: usize| SINES.get(part).map_or(0, |sine| (sine * radius + 5_000) / 10_000);
+    let quarter = SINES.len() - 1;
+    points.extend((0..=quarter).map(|part| (x + radius - along(part), y + radius + along(quarter - part))));
+    points.extend((0..quarter).rev().map(|part| (x + radius - along(part), y + radius - along(quarter - part))));
+    points
+}
+
+fn bar(x: i64, y: i64, height: i64, token: Token) -> Shape {
+    Shape::Rect { x, y, width: BAR, height, radius: 0, paint: Paint::fill(token) }
+}
+
+/// The ground of an array, a thin line above and below it, and its two brackets.
+fn brackets((x, y): (i64, i64), (width, height): (i64, i64), token: Token) -> Vec<Shape> {
+    let line = |points: Vec<(i64, i64)>, width: i64| Shape::Poly { points, closed: false, paint: Paint::stroke(token, width) };
+    let (right, bottom) = (x + width, y + height);
+    let mut shapes = vec![Shape::Rect { x, y, width, height, radius: 0, paint: Paint::fill("pill.fill") }];
+    shapes.extend([y, bottom].map(|level| line(vec![(x + BRACKET, level), (right - BRACKET, level)], BETWEEN_BRACKETS)));
+    shapes.extend(
+        [(x, BRACKET), (right, -BRACKET)]
+            .map(|(edge, arm)| line(vec![(edge + arm, y), (edge, y), (edge, bottom), (edge + arm, bottom)], BRACKET_WIDTH)),
+    );
+    shapes
+}
+
+/// The text of a number, what comes after its first `digits` bytes, its unit, in `token`.
+fn with_unit(mut text: Shape, digits: usize, token: Token) -> Shape {
+    if let Shape::Text { runs, .. } = &mut text
+        && let [run] = runs.as_mut_slice()
+        && let Some((value, unit)) = run.text.split_at_checked(digits).filter(|(_, unit)| !unit.is_empty())
+    {
+        *runs = vec![Run { token: run.token, text: value.to_owned() }, Run { token, text: unit.to_owned() }];
+    }
+    text
+}
+
+/// A text of several inks, its capitals centred on `middle` (notation 2.3).
+fn runs_at(x: i64, middle: i64, size: u32, cells: u64, runs: &[Run]) -> Shape {
+    let cap = text::scale(u64::from(text::CAP_HEIGHT), size).unwrap_or(0);
+    let width = text::width(cells, size).unwrap_or(0);
+    Shape::Text { x, y: middle + (cap + 1) / 2, size, width, runs: runs.to_vec(), detail: Detail::Label, ground: None }
+}
+
+/// What does not hold: the last line of an enlarged constant.
+fn more(at: i64) -> Line {
+    Line { texts: vec![(at, medium(), 1, vec![Run { token: "ink.muted", text: text::ELLIPSIS.to_string() }])] }
+}
+
+/// The lines of a text in a box `width` wide, `most` at most: each line of the text, its break drawn `↵` in the muted ink,
+/// and one that does not hold in the box goes on under itself, without that sign.
+fn text_lines(text: &str, width: i64, most: usize) -> Vec<Line> {
+    let at = BAR + style::padding();
+    let room = cells_in(width - at - style::padding(), medium()).max(1);
+    let mut lines: Vec<(u64, Vec<Run>)> = vec![(0, Vec::new())];
+    let mut broken = false;
+    for grapheme in text::graphemes(text) {
+        let breaks = matches!(grapheme, "\n" | "\r" | "\r\n");
+        let shown = text::show(grapheme, u64::MAX);
+        let full = lines.last().is_some_and(|(cells, _)| *cells > 0 && cells.saturating_add(shown.cells) > room);
+        if broken || full {
+            if lines.len() == most {
+                // What does not hold takes the last line.
+                lines.pop();
+                return lines.into_iter().map(|(cells, runs)| Line { texts: vec![(at, medium(), cells, runs)] }).chain([more(at)]).collect();
+            }
+            lines.push((0, Vec::new()));
+        }
+        broken = breaks;
+        let Some((cells, runs)) = lines.last_mut() else { break };
+        *cells = cells.saturating_add(shown.cells);
+        for (ink, piece) in shown.runs {
+            let token = if breaks { "ink.muted" } else { token_of(ink, "pill.text") };
+            match runs.last_mut() {
+                Some(last) if last.token == token => last.text.push_str(&piece),
+                _ => runs.push(Run { token, text: piece }),
+            }
+        }
+    }
+    lines.into_iter().filter(|(cells, _)| *cells > 0).map(|(cells, runs)| Line { texts: vec![(at, medium(), cells, runs)] }).collect()
+}
+
+/// The elements of an array in a box `width` wide, one a line, `most` at most: the place of each in the muted ink, as
+/// `array.get` counts, then the element, a number on the right of the box, its unit in `token`.
+fn array_lines(first: &[Constant], count: usize, width: i64, most: usize, token: Token) -> Vec<Line> {
+    let edge = BRACKET + style::padding();
+    let kept = if count > most { most - 1 } else { count };
+    // As wide as the last place shown.
+    let place_cells = u64::try_from(kept.saturating_sub(1).to_string().len()).unwrap_or(1);
+    let at = edge + text::width(place_cells, small()).unwrap_or(0) + style::grid();
+    let room = cells_in(width - at - edge, medium()).max(1);
+    let mut lines: Vec<Line> = first
+        .iter()
+        .take(kept)
+        .enumerate()
+        .map(|(place, element)| {
+            let shown = Text::new(&element.text, room, medium());
+            let (start, digits) = match &element.form {
+                Form::Number { value, unit } => ((width - edge - shown.width).max(at), if unit.is_some() { value.len() + 1 } else { usize::MAX }),
+                _ => (at, usize::MAX),
+            };
+            let runs = match with_unit(shown.at(0, 0, "pill.text"), digits, token) {
+                Shape::Text { runs, .. } => runs,
+                _ => Vec::new(),
+            };
+            let place = place.to_string();
+            let cells = text::cells(&place);
+            Line { texts: vec![(edge, small(), cells, vec![Run { token: "ink.muted", text: place }]), (start, medium(), shown.shown.cells, runs)] }
+        })
+        .collect();
+    if count > kept {
+        lines.push(more(edge));
+    }
+    lines
+}
+
+/// Whether `name` is the one that the editor gives a constant that feeds an input called `base` (notation 2.7, N-14):
+/// `base`, or numbered, `base2`, `base3`, and `e2_2` for a base that ends in a digit.
+pub fn given(name: &str, base: &str) -> bool {
+    let Some(rest) = name.strip_prefix(base).filter(|_| !base.is_empty()) else { return false };
+    if rest.is_empty() {
+        return true;
+    }
+    let number = if base.ends_with(|c: char| c.is_ascii_digit()) { rest.strip_prefix('_') } else { Some(rest) };
+    number.is_some_and(|number| number.bytes().all(|byte| byte.is_ascii_digit()) && !number.starts_with('0') && !matches!(number, "" | "1"))
+}
+
+/// What a constant is named when the input that it feeds says nothing (notation 2.7).
+pub const NAMELESS: &str = "constant";

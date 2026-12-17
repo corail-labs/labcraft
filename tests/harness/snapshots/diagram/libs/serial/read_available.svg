@@ -12,15 +12,18 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <rect x="23" y="66.18" width="36.08" height="11.64" style="fill: var(--canvas-fill)"/>
 <text x="31" y="75.65" font-size="10" style="fill: var(--node-title)">port</text>
 <circle cx="19" cy="96" r="3" style="fill: var(--wire-data)"/>
-<rect x="23" y="90.18" width="34.06" height="11.64" style="fill: var(--canvas-fill)"/>
+<rect x="23" y="90.18" width="28.06" height="11.64" style="fill: var(--canvas-fill)"/>
 <text x="31" y="99.65" font-size="10" style="fill: var(--node-title)">max</text>
-<rect x="57.06" y="89" width="50.14" height="14" rx="7" style="fill: var(--pill-fill); stroke: var(--pill-stroke); stroke-width: 1"/>
-<text x="61.06" y="99.65" font-size="10" style="fill: var(--pill-text)">◂ 65536</text>
+<polyline points="51.06,96 57.06,96" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<polygon points="97.16,90 97.16,102 63.06,102 61.51,101.8 60.06,101.2 58.82,100.24 57.86,99 57.26,97.55 57.06,96 57.26,94.45 57.86,93 58.82,91.76 60.06,90.8 61.51,90.2 63.06,90" style="fill: var(--pill-fill); stroke: var(--wire-data); stroke-width: 1"/>
+<text x="63.06" y="99.65" font-size="10" style="fill: var(--pill-text)">65536</text>
 <polygon points="16,117 22,120 16,123 18,120" style="fill: var(--wire-error)"/>
-<rect x="23" y="114.18" width="34.06" height="11.64" style="fill: var(--canvas-fill)"/>
+<rect x="23" y="114.18" width="28.06" height="11.64" style="fill: var(--canvas-fill)"/>
 <text x="31" y="123.65" font-size="10" style="fill: var(--node-title)">err</text>
-<rect x="57.06" y="113" width="44.12" height="14" rx="7" style="fill: var(--pill-fill); stroke: var(--pill-stroke); stroke-width: 1"/>
-<text x="61.06" y="123.65" font-size="10" style="fill: var(--pill-text)">◂ none</text>
+<polyline points="51.06,120 57.06,120" style="fill: none; stroke: var(--wire-error); stroke-width: 1.5"/>
+<rect x="57.06" y="114" width="42.08" height="12" rx="2" style="fill: var(--pill-fill); stroke: var(--wire-error); stroke-width: 1"/>
+<text x="61.06" y="123.65" font-size="10" style="fill: var(--pill-text)">none</text>
+<polygon points="89.14,118 95.14,118 92.14,122" style="fill: var(--wire-error)"/>
 <rect x="192" y="69.9" width="6" height="4.2" style="fill: var(--wire-data)"/>
 <rect x="154.92" y="66.18" width="36.08" height="11.64" style="fill: var(--canvas-fill)"/>
 <text x="158.92" y="75.65" font-size="10" style="fill: var(--node-title)">data</text>

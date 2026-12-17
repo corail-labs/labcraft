@@ -136,8 +136,9 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <rect x="101" y="269" width="2" height="6" style="fill: var(--wire-channel)"/>
 <rect x="105" y="269" width="2" height="6" style="fill: var(--wire-channel)"/>
 <polygon points="101,293 107,296 101,299 103,296" style="fill: var(--wire-error)"/>
-<rect x="38.98" y="265" width="14.02" height="14" rx="7" style="fill: var(--pill-fill); stroke: var(--pill-stroke); stroke-width: 1"/>
+<polygon points="53,266 53,278 42.98,278 41.43,277.8 39.98,277.2 38.74,276.24 37.78,275 37.18,273.55 36.98,272 37.18,270.45 37.78,269 38.74,267.76 39.98,266.8 41.43,266.2 42.98,266" style="fill: var(--pill-fill); stroke: var(--wire-data); stroke-width: 1"/>
 <text x="42.98" y="275.65" font-size="10" style="fill: var(--pill-text)">3</text>
+<polyline points="53,272 61,272" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
 </g>
 <g data-node="e2"><title>queue.enqueue</title>
 <rect x="160" y="264" width="40" height="40" rx="2" style="fill: var(--rgb-0B6B57-0B6B57); stroke: var(--rgb-0B6B57-0B6B57); stroke-width: 1"/>
@@ -148,8 +149,9 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <circle cx="160" cy="288" r="3" style="fill: var(--wire-data)"/>
 <polygon points="157,293 163,296 157,299 159,296" style="fill: var(--wire-error)"/>
 <polygon points="197,293 203,296 197,299 199,296" style="fill: var(--wire-error)"/>
-<rect x="128.96" y="273" width="20.04" height="14" rx="7" style="fill: var(--pill-fill); stroke: var(--pill-stroke); stroke-width: 1"/>
+<polygon points="149,274 149,286 132.96,286 131.41,285.8 129.96,285.2 128.72,284.24 127.76,283 127.16,281.55 126.96,280 127.16,278.45 127.76,277 128.72,275.76 129.96,274.8 131.41,274.2 132.96,274" style="fill: var(--pill-fill); stroke: var(--wire-data); stroke-width: 1"/>
 <text x="132.96" y="283.65" font-size="10" style="fill: var(--pill-text)">10</text>
+<polyline points="149,280 157,280" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
 </g>
 <g data-node="e3"><title>queue.enqueue</title>
 <rect x="256" y="264" width="40" height="40" rx="2" style="fill: var(--rgb-0B6B57-0B6B57); stroke: var(--rgb-0B6B57-0B6B57); stroke-width: 1"/>
@@ -160,8 +162,9 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <circle cx="256" cy="288" r="3" style="fill: var(--wire-data)"/>
 <polygon points="253,293 259,296 253,299 255,296" style="fill: var(--wire-error)"/>
 <polygon points="293,293 299,296 293,299 295,296" style="fill: var(--wire-error)"/>
-<rect x="224.96" y="273" width="20.04" height="14" rx="7" style="fill: var(--pill-fill); stroke: var(--pill-stroke); stroke-width: 1"/>
+<polygon points="245,274 245,286 228.96,286 227.41,285.8 225.96,285.2 224.72,284.24 223.76,283 223.16,281.55 222.96,280 223.16,278.45 223.76,277 224.72,275.76 225.96,274.8 227.41,274.2 228.96,274" style="fill: var(--pill-fill); stroke: var(--wire-data); stroke-width: 1"/>
 <text x="228.96" y="283.65" font-size="10" style="fill: var(--pill-text)">20</text>
+<polyline points="245,280 253,280" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
 </g>
 <g data-node="e4"><title>queue.enqueue</title>
 <rect x="352" y="264" width="40" height="40" rx="2" style="fill: var(--rgb-0B6B57-0B6B57); stroke: var(--rgb-0B6B57-0B6B57); stroke-width: 1"/>
@@ -172,8 +175,9 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <circle cx="352" cy="288" r="3" style="fill: var(--wire-data)"/>
 <polygon points="349,293 355,296 349,299 351,296" style="fill: var(--wire-error)"/>
 <polygon points="389,293 395,296 389,299 391,296" style="fill: var(--wire-error)"/>
-<rect x="320.96" y="273" width="20.04" height="14" rx="7" style="fill: var(--pill-fill); stroke: var(--pill-stroke); stroke-width: 1"/>
+<polygon points="341,274 341,286 324.96,286 323.41,285.8 321.96,285.2 320.72,284.24 319.76,283 319.16,281.55 318.96,280 319.16,278.45 319.76,277 320.72,275.76 321.96,274.8 323.41,274.2 324.96,274" style="fill: var(--pill-fill); stroke: var(--wire-data); stroke-width: 1"/>
 <text x="324.96" y="283.65" font-size="10" style="fill: var(--pill-text)">30</text>
+<polyline points="341,280 349,280" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
 </g>
 <g data-node="closed"><title>queue.close</title>
 <rect x="416" y="264" width="40" height="40" rx="2" style="fill: var(--rgb-0B6B57-0B6B57); stroke: var(--rgb-0B6B57-0B6B57); stroke-width: 1"/>
@@ -193,8 +197,9 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <circle cx="520" cy="288" r="3" style="fill: var(--wire-data)"/>
 <polygon points="517,293 523,296 517,299 519,296" style="fill: var(--wire-error)"/>
 <polygon points="557,293 563,296 557,299 559,296" style="fill: var(--wire-error)"/>
-<rect x="488.96" y="273" width="20.04" height="14" rx="7" style="fill: var(--pill-fill); stroke: var(--pill-stroke); stroke-width: 1"/>
+<polygon points="509,274 509,286 492.96,286 491.41,285.8 489.96,285.2 488.72,284.24 487.76,283 487.16,281.55 486.96,280 487.16,278.45 487.76,277 488.72,275.76 489.96,274.8 491.41,274.2 492.96,274" style="fill: var(--pill-fill); stroke: var(--wire-data); stroke-width: 1"/>
 <text x="492.96" y="283.65" font-size="10" style="fill: var(--pill-text)">40</text>
+<polyline points="509,280 517,280" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
 </g>
 <g data-node="values"><title>for k in 0..4</title>
 <rect x="520" y="56" width="208" height="184" rx="6" style="fill: var(--frame-fill-1)"/>

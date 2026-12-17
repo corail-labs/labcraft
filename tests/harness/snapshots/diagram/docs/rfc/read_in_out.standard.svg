@@ -1,11 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 966 464" width="966" height="464" font-family="Hack, DejaVu Sans Mono, Menlo, monospace" data-schema="labcraft-diagram/1" data-function="read_in_out">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 950 464" width="950" height="464" font-family="Hack, DejaVu Sans Mono, Menlo, monospace" data-schema="labcraft-diagram/1" data-function="read_in_out">
 <style>
 svg { --canvas-fill: #F7F7F5; --canvas-grid: #E6E6E2; --node-fill: #FFFFFF; --node-stroke: #777D88; --node-title: #1F2328; --node-active: #15803D; --node-divider: #E1E3E6; --frame-fill-1: #F0F1F3; --frame-fill-2: #E9EBEE; --frame-fill-3: #E2E5E9; --frame-fill-4: #DBDFE4; --frame-stroke: #777D88; --frame-divider: #C9CDD2; --frame-band: #E1E4E8; --frame-band-error: #E7D7D3; --wire-data: #3D4148; --wire-resource: #1A63A4; --wire-error: #AD3A0B; --wire-order: #5C6168; --wire-channel: #0B6B57; --mark-coercion: #752FEC; --mark-invalid: #BD1E1E; --coercion-fill: #F1EAFE; --ink-muted: #5D6168; --ink-faint: #5D6168; --pill-fill: #F0F1F3; --pill-stroke: #777D88; --pill-text: #3D4148; --probe-fill: #FFF7D6; --probe-stroke: #777D88; --badge-fill: #1F2328; --badge-text: #FFFFFF; --tab-fill: #E1E4E8; --band-fill: #E1E4E8; --band-text: #1F2328; --select-stroke: #0E7490; --ink-light: #FFFFFF; --ink-dark: #1F2328; }
 @media (prefers-color-scheme: dark) { svg { --canvas-fill: #16181C; --canvas-grid: #23262B; --node-fill: #20242A; --node-stroke: #7B8390; --node-title: #ECEFF3; --node-active: #4ADE80; --node-divider: #343A43; --frame-fill-1: #1C1F24; --frame-fill-2: #22262C; --frame-fill-3: #282D34; --frame-fill-4: #2E343C; --frame-stroke: #7B8390; --frame-divider: #434A55; --frame-band: #2B3038; --frame-band-error: #3C2F2C; --wire-data: #C5CBD3; --wire-resource: #5BA8F0; --wire-error: #FF8F5E; --wire-order: #A3ABB6; --wire-channel: #34C9A6; --mark-coercion: #B197FC; --mark-invalid: #FF6E6E; --coercion-fill: #2E2646; --ink-muted: #A3ABB6; --ink-faint: #979EAA; --pill-fill: #2B3038; --pill-stroke: #7B8390; --pill-text: #C5CBD3; --probe-fill: #3A3419; --probe-stroke: #7B8390; --badge-fill: #ECEFF3; --badge-text: #16181C; --tab-fill: #2B3038; --band-fill: #2B3038; --band-text: #ECEFF3; --select-stroke: #22D3EE; --ink-light: #FFFFFF; --ink-dark: #1F2328; } }
 text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 </style>
-<rect width="966" height="464" style="fill: var(--canvas-fill)"/>
-<rect x="19" y="16" width="928" height="432" rx="2" style="fill: none; stroke: var(--frame-stroke); stroke-width: 1"/>
+<rect width="950" height="464" style="fill: var(--canvas-fill)"/>
+<rect x="19" y="16" width="912" height="432" rx="2" style="fill: none; stroke: var(--frame-stroke); stroke-width: 1"/>
 <text x="31" y="31.65" font-size="10" style="fill: var(--node-title)">fn read_in_out</text>
 <g data-wire="input" data-from="fn.input" data-to="dmm_in.resource">
 <path d="M19 368 L139 368" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
@@ -13,9 +13,9 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <g data-wire="err" data-from="fn.err" data-to="dmm_in.err dmm_out.err">
 <path d="M19 416 L139 416" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
 <path d="M30.1 417.4 L31.9 416 L30.1 414.6 M38.1 417.4 L39.9 416 L38.1 414.6 M46.1 417.4 L47.9 416 L46.1 414.6 M54.1 417.4 L55.9 416 L54.1 414.6 M62.1 417.4 L63.9 416 L62.1 414.6 M70.1 417.4 L71.9 416 L70.1 414.6 M78.1 417.4 L79.9 416 L78.1 414.6 M86.1 417.4 L87.9 416 L86.1 414.6 M94.1 417.4 L95.9 416 L94.1 414.6 M102.1 417.4 L103.9 416 L102.1 414.6 M110.1 417.4 L111.9 416 L110.1 414.6 M118.1 417.4 L119.9 416 L118.1 414.6 M126.1 417.4 L127.9 416 L126.1 414.6" style="fill: none; stroke: var(--canvas-fill); stroke-width: 0.9"/>
-<path d="M125.18 416 L125.18 294 Q125.18 288 131.18 288 L139 288" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
-<path d="M126.58 404.9 L125.18 403.1 L123.78 404.9 M126.58 396.9 L125.18 395.1 L123.78 396.9 M126.58 388.9 L125.18 387.1 L123.78 388.9 M126.58 380.9 L125.18 379.1 L123.78 380.9 M126.58 372.9 L125.18 371.1 L123.78 372.9 M126.58 364.9 L125.18 363.1 L123.78 364.9 M126.58 356.9 L125.18 355.1 L123.78 356.9 M126.58 348.9 L125.18 347.1 L123.78 348.9 M126.58 340.9 L125.18 339.1 L123.78 340.9 M126.58 332.9 L125.18 331.1 L123.78 332.9 M126.58 324.9 L125.18 323.1 L123.78 324.9 M126.58 316.9 L125.18 315.1 L123.78 316.9 M126.58 308.9 L125.18 307.1 L123.78 308.9 M126.58 300.9 L125.18 299.1 L123.78 300.9 M130.28 289.4 L132.08 288 L130.28 286.6" style="fill: none; stroke: var(--canvas-fill); stroke-width: 0.9"/>
-<circle cx="125.18" cy="416" r="3" style="fill: var(--wire-error)"/>
+<path d="M123.14 416 L123.14 294 Q123.14 288 129.14 288 L139 288" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
+<path d="M124.54 404.9 L123.14 403.1 L121.74 404.9 M124.54 396.9 L123.14 395.1 L121.74 396.9 M124.54 388.9 L123.14 387.1 L121.74 388.9 M124.54 380.9 L123.14 379.1 L121.74 380.9 M124.54 372.9 L123.14 371.1 L121.74 372.9 M124.54 364.9 L123.14 363.1 L121.74 364.9 M124.54 356.9 L123.14 355.1 L121.74 356.9 M124.54 348.9 L123.14 347.1 L121.74 348.9 M124.54 340.9 L123.14 339.1 L121.74 340.9 M124.54 332.9 L123.14 331.1 L121.74 332.9 M124.54 324.9 L123.14 323.1 L121.74 324.9 M124.54 316.9 L123.14 315.1 L121.74 316.9 M124.54 308.9 L123.14 307.1 L121.74 308.9 M124.54 300.9 L123.14 299.1 L121.74 300.9 M128.24 289.4 L130.04 288 L128.24 286.6" style="fill: none; stroke: var(--canvas-fill); stroke-width: 0.9"/>
+<circle cx="123.14" cy="416" r="3" style="fill: var(--wire-error)"/>
 </g>
 <g data-wire="dmm_in" data-from="dmm_in.session" data-to="dmm_in2.session">
 <path d="M283 368 L307 368" style="fill: none; stroke: var(--wire-resource); stroke-width: 2.5"/>
@@ -26,7 +26,7 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <text x="287" y="413" font-size="10" style="fill: var(--ink-muted)">e1</text>
 </g>
 <g data-wire="output" data-from="fn.output" data-to="dmm_out.resource">
-<path d="M19 392 L111.18 392 Q117.18 392 117.18 386 L117.18 246 Q117.18 240 123.18 240 L139 240" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<path d="M19 392 L109.14 392 Q115.14 392 115.14 386 L115.14 246 Q115.14 240 121.14 240 L139 240" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
 </g>
 <g data-wire="dmm_out" data-from="dmm_out.session" data-to="dmm_out2.session">
 <path d="M283 240 L307 240" style="fill: none; stroke: var(--wire-resource); stroke-width: 2.5"/>
@@ -37,47 +37,47 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <text x="287" y="285" font-size="10" style="fill: var(--ink-muted)">e4</text>
 </g>
 <g data-wire="dmm_in2" data-from="dmm_in2.session" data-to="e3.session">
-<path d="M539 368 L552 368 Q558 368 558 374 L558 386 Q558 392 564 392 L579 392" style="fill: none; stroke: var(--wire-resource); stroke-width: 2.5"/>
+<path d="M523 368 L536 368 Q542 368 542 374 L542 386 Q542 392 548 392 L563 392" style="fill: none; stroke: var(--wire-resource); stroke-width: 2.5"/>
 </g>
 <g data-wire="e2" data-from="dmm_in2.err" data-to="e3.err">
-<path d="M539 416 L579 416" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
-<path d="M550.1 417.4 L551.9 416 L550.1 414.6 M558.1 417.4 L559.9 416 L558.1 414.6 M566.1 417.4 L567.9 416 L566.1 414.6" style="fill: none; stroke: var(--canvas-fill); stroke-width: 0.9"/>
-<text x="543" y="413" font-size="10" style="fill: var(--ink-muted)">e2</text>
+<path d="M523 416 L563 416" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
+<path d="M534.1 417.4 L535.9 416 L534.1 414.6 M542.1 417.4 L543.9 416 L542.1 414.6 M550.1 417.4 L551.9 416 L550.1 414.6" style="fill: none; stroke: var(--canvas-fill); stroke-width: 0.9"/>
+<text x="527" y="413" font-size="10" style="fill: var(--ink-muted)">e2</text>
 </g>
 <g data-wire="dmm_out2" data-from="dmm_out2.session" data-to="e6.session">
-<path d="M539 240 L544.5 240 Q550 240 550 234.5 L550 198.36 Q550 192.36 556 192.36 L579 192.36" style="fill: none; stroke: var(--wire-resource); stroke-width: 2.5"/>
+<path d="M523 240 L528.5 240 Q534 240 534 234.5 L534 198.36 Q534 192.36 540 192.36 L563 192.36" style="fill: none; stroke: var(--wire-resource); stroke-width: 2.5"/>
 </g>
 <g data-wire="e5" data-from="dmm_out2.err" data-to="e6.err">
-<path d="M539 288 L560 288 Q566 288 566 282 L566 222.36 Q566 216.36 572 216.36 L579 216.36" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
-<path d="M550.1 289.4 L551.9 288 L550.1 286.6 M558.1 289.4 L559.9 288 L558.1 286.6 M567.4 282.9 L566 281.1 L564.6 282.9 M567.4 274.9 L566 273.1 L564.6 274.9 M567.4 266.9 L566 265.1 L564.6 266.9 M567.4 258.9 L566 257.1 L564.6 258.9 M567.4 250.9 L566 249.1 L564.6 250.9 M567.4 242.9 L566 241.1 L564.6 242.9 M567.4 234.9 L566 233.1 L564.6 234.9 M567.4 226.9 L566 225.1 L564.6 226.9 M571.1 217.76 L572.9 216.36 L571.1 214.96" style="fill: none; stroke: var(--canvas-fill); stroke-width: 0.9"/>
-<text x="543" y="285" font-size="10" style="fill: var(--ink-muted)">e5</text>
+<path d="M523 288 L544 288 Q550 288 550 282 L550 222.36 Q550 216.36 556 216.36 L563 216.36" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
+<path d="M534.1 289.4 L535.9 288 L534.1 286.6 M542.1 289.4 L543.9 288 L542.1 286.6 M551.4 282.9 L550 281.1 L548.6 282.9 M551.4 274.9 L550 273.1 L548.6 274.9 M551.4 266.9 L550 265.1 L548.6 266.9 M551.4 258.9 L550 257.1 L548.6 258.9 M551.4 250.9 L550 249.1 L548.6 250.9 M551.4 242.9 L550 241.1 L548.6 242.9 M551.4 234.9 L550 233.1 L548.6 234.9 M551.4 226.9 L550 225.1 L548.6 226.9 M555.1 217.76 L556.9 216.36 L555.1 214.96" style="fill: none; stroke: var(--canvas-fill); stroke-width: 0.9"/>
+<text x="527" y="285" font-size="10" style="fill: var(--ink-muted)">e5</text>
 </g>
 <g data-wire="e3" data-from="e3.err" data-to="err.errs">
-<path d="M691 416 L704 416 Q710 416 710 410 L710 342 Q710 336 716 336 L731 336" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
-<path d="M702.1 417.4 L703.9 416 L702.1 414.6 M711.4 410.9 L710 409.1 L708.6 410.9 M711.4 402.9 L710 401.1 L708.6 402.9 M711.4 394.9 L710 393.1 L708.6 394.9 M711.4 386.9 L710 385.1 L708.6 386.9 M711.4 378.9 L710 377.1 L708.6 378.9 M711.4 370.9 L710 369.1 L708.6 370.9 M711.4 362.9 L710 361.1 L708.6 362.9 M711.4 354.9 L710 353.1 L708.6 354.9 M711.4 346.9 L710 345.1 L708.6 346.9 M715.1 337.4 L716.9 336 L715.1 334.6 M723.1 337.4 L724.9 336 L723.1 334.6" style="fill: none; stroke: var(--canvas-fill); stroke-width: 0.9"/>
+<path d="M675 416 L688 416 Q694 416 694 410 L694 342 Q694 336 700 336 L715 336" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
+<path d="M686.1 417.4 L687.9 416 L686.1 414.6 M695.4 410.9 L694 409.1 L692.6 410.9 M695.4 402.9 L694 401.1 L692.6 402.9 M695.4 394.9 L694 393.1 L692.6 394.9 M695.4 386.9 L694 385.1 L692.6 386.9 M695.4 378.9 L694 377.1 L692.6 378.9 M695.4 370.9 L694 369.1 L692.6 370.9 M695.4 362.9 L694 361.1 L692.6 362.9 M695.4 354.9 L694 353.1 L692.6 354.9 M695.4 346.9 L694 345.1 L692.6 346.9 M699.1 337.4 L700.9 336 L699.1 334.6 M707.1 337.4 L708.9 336 L707.1 334.6" style="fill: none; stroke: var(--canvas-fill); stroke-width: 0.9"/>
 </g>
 <g data-wire="e6" data-from="e6.err" data-to="err.errs">
-<path d="M691 216.36 L712 216.36 Q718 216.36 718 222.36 L718 354 Q718 360 724 360 L731 360" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
-<path d="M702.1 217.76 L703.9 216.36 L702.1 214.96 M710.1 217.76 L711.9 216.36 L710.1 214.96 M716.6 221.46 L718 223.26 L719.4 221.46 M716.6 229.46 L718 231.26 L719.4 229.46 M716.6 237.46 L718 239.26 L719.4 237.46 M716.6 245.46 L718 247.26 L719.4 245.46 M716.6 253.46 L718 255.26 L719.4 253.46 M716.6 261.46 L718 263.26 L719.4 261.46 M716.6 269.46 L718 271.26 L719.4 269.46 M716.6 277.46 L718 279.26 L719.4 277.46 M716.6 285.46 L718 287.26 L719.4 285.46 M716.6 293.46 L718 295.26 L719.4 293.46 M716.6 301.46 L718 303.26 L719.4 301.46 M716.6 309.46 L718 311.26 L719.4 309.46 M716.6 317.46 L718 319.26 L719.4 317.46 M716.6 325.46 L718 327.26 L719.4 325.46 M716.6 333.46 L718 335.26 L719.4 333.46 M716.6 341.46 L718 343.26 L719.4 341.46 M716.6 349.46 L718 351.26 L719.4 349.46 M723.1 361.4 L724.9 360 L723.1 358.6" style="fill: none; stroke: var(--canvas-fill); stroke-width: 0.9"/>
-<text x="695" y="213.36" font-size="10" style="fill: var(--ink-muted)">e6</text>
+<path d="M675 216.36 L696 216.36 Q702 216.36 702 222.36 L702 354 Q702 360 708 360 L715 360" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
+<path d="M686.1 217.76 L687.9 216.36 L686.1 214.96 M694.1 217.76 L695.9 216.36 L694.1 214.96 M700.6 221.46 L702 223.26 L703.4 221.46 M700.6 229.46 L702 231.26 L703.4 229.46 M700.6 237.46 L702 239.26 L703.4 237.46 M700.6 245.46 L702 247.26 L703.4 245.46 M700.6 253.46 L702 255.26 L703.4 253.46 M700.6 261.46 L702 263.26 L703.4 261.46 M700.6 269.46 L702 271.26 L703.4 269.46 M700.6 277.46 L702 279.26 L703.4 277.46 M700.6 285.46 L702 287.26 L703.4 285.46 M700.6 293.46 L702 295.26 L703.4 293.46 M700.6 301.46 L702 303.26 L703.4 301.46 M700.6 309.46 L702 311.26 L703.4 309.46 M700.6 317.46 L702 319.26 L703.4 317.46 M700.6 325.46 L702 327.26 L703.4 325.46 M700.6 333.46 L702 335.26 L703.4 333.46 M700.6 341.46 L702 343.26 L703.4 341.46 M700.6 349.46 L702 351.26 L703.4 349.46 M707.1 361.4 L708.9 360 L707.1 358.6" style="fill: none; stroke: var(--canvas-fill); stroke-width: 0.9"/>
+<text x="679" y="213.36" font-size="10" style="fill: var(--ink-muted)">e6</text>
 </g>
 <g data-wire="err" data-from="err.err" data-to="fn.err">
-<path d="M843 336 L848.5 336 Q854 336 854 341.5 L854 410 Q854 416 860 416 L947 416" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
-<path d="M852.6 341.1 L854 342.9 L855.4 341.1 M852.6 349.1 L854 350.9 L855.4 349.1 M852.6 357.1 L854 358.9 L855.4 357.1 M852.6 365.1 L854 366.9 L855.4 365.1 M852.6 373.1 L854 374.9 L855.4 373.1 M852.6 381.1 L854 382.9 L855.4 381.1 M852.6 389.1 L854 390.9 L855.4 389.1 M852.6 397.1 L854 398.9 L855.4 397.1 M852.6 405.1 L854 406.9 L855.4 405.1 M859.1 417.4 L860.9 416 L859.1 414.6 M867.1 417.4 L868.9 416 L867.1 414.6 M875.1 417.4 L876.9 416 L875.1 414.6 M883.1 417.4 L884.9 416 L883.1 414.6 M891.1 417.4 L892.9 416 L891.1 414.6 M899.1 417.4 L900.9 416 L899.1 414.6 M907.1 417.4 L908.9 416 L907.1 414.6 M915.1 417.4 L916.9 416 L915.1 414.6 M923.1 417.4 L924.9 416 L923.1 414.6 M931.1 417.4 L932.9 416 L931.1 414.6 M939.1 417.4 L940.9 416 L939.1 414.6" style="fill: none; stroke: var(--canvas-fill); stroke-width: 0.9"/>
+<path d="M827 336 L832.5 336 Q838 336 838 341.5 L838 410 Q838 416 844 416 L931 416" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
+<path d="M836.6 341.1 L838 342.9 L839.4 341.1 M836.6 349.1 L838 350.9 L839.4 349.1 M836.6 357.1 L838 358.9 L839.4 357.1 M836.6 365.1 L838 366.9 L839.4 365.1 M836.6 373.1 L838 374.9 L839.4 373.1 M836.6 381.1 L838 382.9 L839.4 381.1 M836.6 389.1 L838 390.9 L839.4 389.1 M836.6 397.1 L838 398.9 L839.4 397.1 M836.6 405.1 L838 406.9 L839.4 405.1 M843.1 417.4 L844.9 416 L843.1 414.6 M851.1 417.4 L852.9 416 L851.1 414.6 M859.1 417.4 L860.9 416 L859.1 414.6 M867.1 417.4 L868.9 416 L867.1 414.6 M875.1 417.4 L876.9 416 L875.1 414.6 M883.1 417.4 L884.9 416 L883.1 414.6 M891.1 417.4 L892.9 416 L891.1 414.6 M899.1 417.4 L900.9 416 L899.1 414.6 M907.1 417.4 L908.9 416 L907.1 414.6 M915.1 417.4 L916.9 416 L915.1 414.6 M923.1 417.4 L924.9 416 L923.1 414.6" style="fill: none; stroke: var(--canvas-fill); stroke-width: 0.9"/>
 </g>
 <g data-wire="raw_in" data-from="dmm_in2.value" data-to="v_in.x">
-<path d="M539 392 L544.5 392 Q550 392 550 386.5 L550 302.36 Q550 296.36 556 296.36 L579 296.36" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<path d="M523 392 L528.5 392 Q534 392 534 386.5 L534 302.36 Q534 296.36 540 296.36 L563 296.36" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
 </g>
 <g data-wire="v_in" data-from="v_in.result" data-to="fn.v_in">
-<path d="M699 296.36 L704.5 296.36 Q710 296.36 710 290.86 L710 286 Q710 280 716 280 L848 280 Q854 280 854 286 L854 290.36 Q854 296.36 860 296.36 L947 296.36" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
-<text x="769.96" y="277" font-size="10" style="fill: var(--ink-muted)">v_in</text>
+<path d="M683 296.36 L688.5 296.36 Q694 296.36 694 290.86 L694 286 Q694 280 700 280 L832 280 Q838 280 838 286 L838 290.36 Q838 296.36 844 296.36 L931 296.36" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<text x="753.96" y="277" font-size="10" style="fill: var(--ink-muted)">v_in</text>
 </g>
 <g data-wire="raw_out" data-from="dmm_out2.value" data-to="v_out.x">
-<path d="M539 264 L552 264 Q558 264 558 258 L558 102.72 Q558 96.72 564 96.72 L579 96.72" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<path d="M523 264 L536 264 Q542 264 542 258 L542 102.72 Q542 96.72 548 96.72 L563 96.72" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
 </g>
 <g data-wire="v_out" data-from="v_out.result" data-to="fn.v_out">
-<path d="M699 96.72 L856 96.72 Q862 96.72 862 102.72 L862 314.36 Q862 320.36 868 320.36 L947 320.36" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
-<text x="703" y="93.72" font-size="10" style="fill: var(--ink-muted)">v_out</text>
+<path d="M683 96.72 L840 96.72 Q846 96.72 846 102.72 L846 314.36 Q846 320.36 852 320.36 L931 320.36" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<text x="687" y="93.72" font-size="10" style="fill: var(--ink-muted)">v_out</text>
 </g>
 <g>
 <rect x="16" y="365.9" width="6" height="4.2" style="fill: var(--wire-data)"/>
@@ -87,21 +87,23 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <rect x="23" y="386.18" width="48.12" height="11.64" style="fill: var(--canvas-fill)"/>
 <text x="31" y="395.65" font-size="10" style="fill: var(--node-title)">output</text>
 <polygon points="16,413 22,416 16,419 18,416" style="fill: var(--wire-error)"/>
-<rect x="23" y="410.18" width="34.06" height="11.64" style="fill: var(--canvas-fill)"/>
+<rect x="23" y="410.18" width="28.06" height="11.64" style="fill: var(--canvas-fill)"/>
 <text x="31" y="419.65" font-size="10" style="fill: var(--node-title)">err</text>
-<rect x="57.06" y="409" width="44.12" height="14" rx="7" style="fill: var(--pill-fill); stroke: var(--pill-stroke); stroke-width: 1"/>
-<text x="61.06" y="419.65" font-size="10" style="fill: var(--pill-text)">◂ none</text>
-<circle cx="947" cy="296.36" r="3" style="fill: var(--wire-data)"/>
-<rect x="886.66" y="290.54" width="56.34" height="11.64" style="fill: var(--canvas-fill)"/>
-<text x="890.66" y="300.01" font-size="10" style="fill: var(--node-title)">v_in</text>
-<text x="918.74" y="299.64" font-size="9" style="fill: var(--ink-muted)">[V]</text>
-<circle cx="947" cy="320.36" r="3" style="fill: var(--wire-data)"/>
-<rect x="880.64" y="314.54" width="62.36" height="11.64" style="fill: var(--canvas-fill)"/>
-<text x="884.64" y="324.01" font-size="10" style="fill: var(--node-title)">v_out</text>
-<text x="918.74" y="323.64" font-size="9" style="fill: var(--ink-muted)">[V]</text>
-<polygon points="944,413 950,416 944,419 946,416" style="fill: var(--wire-error)"/>
-<rect x="912.94" y="410.18" width="30.06" height="11.64" style="fill: var(--canvas-fill)"/>
-<text x="916.94" y="419.65" font-size="10" style="fill: var(--node-title)">err</text>
+<polyline points="51.06,416 57.06,416" style="fill: none; stroke: var(--wire-error); stroke-width: 1.5"/>
+<rect x="57.06" y="410" width="42.08" height="12" rx="2" style="fill: var(--pill-fill); stroke: var(--wire-error); stroke-width: 1"/>
+<text x="61.06" y="419.65" font-size="10" style="fill: var(--pill-text)">none</text>
+<polygon points="89.14,414 95.14,414 92.14,418" style="fill: var(--wire-error)"/>
+<circle cx="931" cy="296.36" r="3" style="fill: var(--wire-data)"/>
+<rect x="870.66" y="290.54" width="56.34" height="11.64" style="fill: var(--canvas-fill)"/>
+<text x="874.66" y="300.01" font-size="10" style="fill: var(--node-title)">v_in</text>
+<text x="902.74" y="299.64" font-size="9" style="fill: var(--ink-muted)">[V]</text>
+<circle cx="931" cy="320.36" r="3" style="fill: var(--wire-data)"/>
+<rect x="864.64" y="314.54" width="62.36" height="11.64" style="fill: var(--canvas-fill)"/>
+<text x="868.64" y="324.01" font-size="10" style="fill: var(--node-title)">v_out</text>
+<text x="902.74" y="323.64" font-size="9" style="fill: var(--ink-muted)">[V]</text>
+<polygon points="928,413 934,416 928,419 930,416" style="fill: var(--wire-error)"/>
+<rect x="896.94" y="410.18" width="30.06" height="11.64" style="fill: var(--canvas-fill)"/>
+<text x="900.94" y="419.65" font-size="10" style="fill: var(--node-title)">err</text>
 </g>
 <g data-node="dmm_in"><title>visa.open</title>
 <rect x="139" y="328" width="144" height="104" rx="2" style="fill: var(--node-fill); stroke: var(--node-stroke); stroke-width: 1"/>
@@ -114,32 +116,35 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <text x="228.86" y="371.65" font-size="10" style="fill: var(--node-title)">session</text>
 <circle cx="139" cy="392" r="3" style="fill: var(--wire-data)"/>
 <text x="151" y="395.65" font-size="10" style="fill: var(--node-title)">timeout</text>
-<rect x="201.14" y="385" width="26.06" height="14" rx="7" style="fill: var(--pill-fill); stroke: var(--pill-stroke); stroke-width: 1"/>
-<text x="205.14" y="395.65" font-size="10" style="fill: var(--pill-text)">2 s</text>
+<polyline points="195.14,392 201.14,392" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<polygon points="229.2,386 229.2,398 207.14,398 205.59,397.8 204.14,397.2 202.9,396.24 201.94,395 201.34,393.55 201.14,392 201.34,390.45 201.94,389 202.9,387.76 204.14,386.8 205.59,386.2 207.14,386" style="fill: var(--pill-fill); stroke: var(--wire-data); stroke-width: 1"/>
+<text x="207.14" y="395.65" font-size="10"><tspan style="fill: var(--pill-text)">2 </tspan><tspan style="fill: var(--wire-data)">s</tspan></text>
 <polygon points="136,413 142,416 136,419 138,416" style="fill: var(--wire-error)"/>
 <text x="151" y="419.65" font-size="10" style="fill: var(--node-title)">err</text>
 <polygon points="280,413 286,416 280,419 282,416" style="fill: var(--wire-error)"/>
 <text x="252.94" y="419.65" font-size="10" style="fill: var(--node-title)">err</text>
 </g>
 <g data-node="dmm_in2"><title>scpi.query_f64</title>
-<rect x="307" y="328" width="232" height="104" rx="2" style="fill: var(--node-fill); stroke: var(--node-stroke); stroke-width: 1"/>
-<polyline points="307,352 539,352" style="fill: none; stroke: var(--node-divider); stroke-width: 1"/>
+<rect x="307" y="328" width="216" height="104" rx="2" style="fill: var(--node-fill); stroke: var(--node-stroke); stroke-width: 1"/>
+<polyline points="307,352 523,352" style="fill: none; stroke: var(--node-divider); stroke-width: 1"/>
 <text x="319" y="343.65" font-size="10" style="fill: var(--ink-muted)">scpi.</text>
 <text x="349.1" y="343.65" font-size="10" style="fill: var(--node-title)">query_f64</text>
 <rect x="304" y="365" width="6" height="6" style="fill: var(--wire-resource)"/>
 <text x="319" y="371.65" font-size="10" style="fill: var(--node-title)">session</text>
-<rect x="536" y="365" width="6" height="6" style="fill: var(--wire-resource)"/>
-<text x="484.86" y="371.65" font-size="10" style="fill: var(--node-title)">session</text>
+<rect x="520" y="365" width="6" height="6" style="fill: var(--wire-resource)"/>
+<text x="468.86" y="371.65" font-size="10" style="fill: var(--node-title)">session</text>
 <rect x="304" y="389.9" width="6" height="4.2" style="fill: var(--wire-data)"/>
 <text x="319" y="395.65" font-size="10" style="fill: var(--node-title)">command</text>
-<rect x="369.14" y="385" width="98.31" height="14" rx="7" style="fill: var(--pill-fill); stroke: var(--pill-stroke); stroke-width: 1"/>
-<text x="373.14" y="395.65" font-size="10" style="fill: var(--pill-text)">&quot;MEAS:VOLT:DC?&quot;</text>
-<circle cx="539" cy="392" r="3" style="fill: var(--wire-data)"/>
-<text x="496.9" y="395.65" font-size="10" style="fill: var(--node-title)">value</text>
+<polyline points="363.14,392 369.14,392" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<rect x="369.14" y="386" width="83.75" height="12" style="fill: var(--pill-fill); stroke: var(--wire-data); stroke-width: 1"/>
+<rect x="369.14" y="386" width="3.5" height="12" style="fill: var(--wire-data)"/>
+<text x="376.64" y="395.65" font-size="10" style="fill: var(--pill-text)">MEAS:VOLT:D…</text>
+<circle cx="523" cy="392" r="3" style="fill: var(--wire-data)"/>
+<text x="480.9" y="395.65" font-size="10" style="fill: var(--node-title)">value</text>
 <polygon points="304,413 310,416 304,419 306,416" style="fill: var(--wire-error)"/>
 <text x="319" y="419.65" font-size="10" style="fill: var(--node-title)">err</text>
-<polygon points="536,413 542,416 536,419 538,416" style="fill: var(--wire-error)"/>
-<text x="508.94" y="419.65" font-size="10" style="fill: var(--node-title)">err</text>
+<polygon points="520,413 526,416 520,419 522,416" style="fill: var(--wire-error)"/>
+<text x="492.94" y="419.65" font-size="10" style="fill: var(--node-title)">err</text>
 </g>
 <g data-node="dmm_out"><title>visa.open</title>
 <rect x="139" y="200" width="144" height="104" rx="2" style="fill: var(--node-fill); stroke: var(--node-stroke); stroke-width: 1"/>
@@ -152,91 +157,94 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <text x="228.86" y="243.65" font-size="10" style="fill: var(--node-title)">session</text>
 <circle cx="139" cy="264" r="3" style="fill: var(--wire-data)"/>
 <text x="151" y="267.65" font-size="10" style="fill: var(--node-title)">timeout</text>
-<rect x="201.14" y="257" width="26.06" height="14" rx="7" style="fill: var(--pill-fill); stroke: var(--pill-stroke); stroke-width: 1"/>
-<text x="205.14" y="267.65" font-size="10" style="fill: var(--pill-text)">2 s</text>
+<polyline points="195.14,264 201.14,264" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<polygon points="229.2,258 229.2,270 207.14,270 205.59,269.8 204.14,269.2 202.9,268.24 201.94,267 201.34,265.55 201.14,264 201.34,262.45 201.94,261 202.9,259.76 204.14,258.8 205.59,258.2 207.14,258" style="fill: var(--pill-fill); stroke: var(--wire-data); stroke-width: 1"/>
+<text x="207.14" y="267.65" font-size="10"><tspan style="fill: var(--pill-text)">2 </tspan><tspan style="fill: var(--wire-data)">s</tspan></text>
 <polygon points="136,285 142,288 136,291 138,288" style="fill: var(--wire-error)"/>
 <text x="151" y="291.65" font-size="10" style="fill: var(--node-title)">err</text>
 <polygon points="280,285 286,288 280,291 282,288" style="fill: var(--wire-error)"/>
 <text x="252.94" y="291.65" font-size="10" style="fill: var(--node-title)">err</text>
 </g>
 <g data-node="dmm_out2"><title>scpi.query_f64</title>
-<rect x="307" y="200" width="232" height="104" rx="2" style="fill: var(--node-fill); stroke: var(--node-stroke); stroke-width: 1"/>
-<polyline points="307,224 539,224" style="fill: none; stroke: var(--node-divider); stroke-width: 1"/>
+<rect x="307" y="200" width="216" height="104" rx="2" style="fill: var(--node-fill); stroke: var(--node-stroke); stroke-width: 1"/>
+<polyline points="307,224 523,224" style="fill: none; stroke: var(--node-divider); stroke-width: 1"/>
 <text x="319" y="215.65" font-size="10" style="fill: var(--ink-muted)">scpi.</text>
 <text x="349.1" y="215.65" font-size="10" style="fill: var(--node-title)">query_f64</text>
 <rect x="304" y="237" width="6" height="6" style="fill: var(--wire-resource)"/>
 <text x="319" y="243.65" font-size="10" style="fill: var(--node-title)">session</text>
-<rect x="536" y="237" width="6" height="6" style="fill: var(--wire-resource)"/>
-<text x="484.86" y="243.65" font-size="10" style="fill: var(--node-title)">session</text>
+<rect x="520" y="237" width="6" height="6" style="fill: var(--wire-resource)"/>
+<text x="468.86" y="243.65" font-size="10" style="fill: var(--node-title)">session</text>
 <rect x="304" y="261.9" width="6" height="4.2" style="fill: var(--wire-data)"/>
 <text x="319" y="267.65" font-size="10" style="fill: var(--node-title)">command</text>
-<rect x="369.14" y="257" width="98.31" height="14" rx="7" style="fill: var(--pill-fill); stroke: var(--pill-stroke); stroke-width: 1"/>
-<text x="373.14" y="267.65" font-size="10" style="fill: var(--pill-text)">&quot;MEAS:VOLT:DC?&quot;</text>
-<circle cx="539" cy="264" r="3" style="fill: var(--wire-data)"/>
-<text x="496.9" y="267.65" font-size="10" style="fill: var(--node-title)">value</text>
+<polyline points="363.14,264 369.14,264" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<rect x="369.14" y="258" width="83.75" height="12" style="fill: var(--pill-fill); stroke: var(--wire-data); stroke-width: 1"/>
+<rect x="369.14" y="258" width="3.5" height="12" style="fill: var(--wire-data)"/>
+<text x="376.64" y="267.65" font-size="10" style="fill: var(--pill-text)">MEAS:VOLT:D…</text>
+<circle cx="523" cy="264" r="3" style="fill: var(--wire-data)"/>
+<text x="480.9" y="267.65" font-size="10" style="fill: var(--node-title)">value</text>
 <polygon points="304,285 310,288 304,291 306,288" style="fill: var(--wire-error)"/>
 <text x="319" y="291.65" font-size="10" style="fill: var(--node-title)">err</text>
-<polygon points="536,285 542,288 536,291 538,288" style="fill: var(--wire-error)"/>
-<text x="508.94" y="291.65" font-size="10" style="fill: var(--node-title)">err</text>
+<polygon points="520,285 526,288 520,291 522,288" style="fill: var(--wire-error)"/>
+<text x="492.94" y="291.65" font-size="10" style="fill: var(--node-title)">err</text>
 </g>
 <g data-node="e3"><title>visa.close</title>
-<rect x="579" y="352" width="112" height="80" rx="2" style="fill: var(--node-fill); stroke: var(--node-stroke); stroke-width: 1"/>
-<polyline points="579,376 691,376" style="fill: none; stroke: var(--node-divider); stroke-width: 1"/>
-<text x="591" y="367.65" font-size="10" style="fill: var(--ink-muted)">visa.</text>
-<text x="621.1" y="367.65" font-size="10" style="fill: var(--node-title)">close</text>
-<rect x="576" y="389" width="6" height="6" style="fill: var(--wire-resource)"/>
-<text x="591" y="395.65" font-size="10" style="fill: var(--node-title)">session</text>
-<polygon points="576,413 582,416 576,419 578,416" style="fill: var(--wire-error)"/>
-<text x="591" y="419.65" font-size="10" style="fill: var(--node-title)">err</text>
-<polygon points="688,413 694,416 688,419 690,416" style="fill: var(--wire-error)"/>
-<text x="660.94" y="419.65" font-size="10" style="fill: var(--node-title)">err</text>
-<text x="579" y="345.83" font-size="10" style="fill: var(--ink-muted)">#close_in:</text>
+<rect x="563" y="352" width="112" height="80" rx="2" style="fill: var(--node-fill); stroke: var(--node-stroke); stroke-width: 1"/>
+<polyline points="563,376 675,376" style="fill: none; stroke: var(--node-divider); stroke-width: 1"/>
+<text x="575" y="367.65" font-size="10" style="fill: var(--ink-muted)">visa.</text>
+<text x="605.1" y="367.65" font-size="10" style="fill: var(--node-title)">close</text>
+<rect x="560" y="389" width="6" height="6" style="fill: var(--wire-resource)"/>
+<text x="575" y="395.65" font-size="10" style="fill: var(--node-title)">session</text>
+<polygon points="560,413 566,416 560,419 562,416" style="fill: var(--wire-error)"/>
+<text x="575" y="419.65" font-size="10" style="fill: var(--node-title)">err</text>
+<polygon points="672,413 678,416 672,419 674,416" style="fill: var(--wire-error)"/>
+<text x="644.94" y="419.65" font-size="10" style="fill: var(--node-title)">err</text>
+<text x="563" y="345.83" font-size="10" style="fill: var(--ink-muted)">#close_in:</text>
 </g>
 <g data-node="e6"><title>visa.close</title>
-<rect x="579" y="152.36" width="112" height="80" rx="2" style="fill: var(--node-fill); stroke: var(--node-stroke); stroke-width: 1"/>
-<polyline points="579,176.36 691,176.36" style="fill: none; stroke: var(--node-divider); stroke-width: 1"/>
-<text x="591" y="168.01" font-size="10" style="fill: var(--ink-muted)">visa.</text>
-<text x="621.1" y="168.01" font-size="10" style="fill: var(--node-title)">close</text>
-<rect x="576" y="189.36" width="6" height="6" style="fill: var(--wire-resource)"/>
-<text x="591" y="196.01" font-size="10" style="fill: var(--node-title)">session</text>
-<polygon points="576,213.36 582,216.36 576,219.36 578,216.36" style="fill: var(--wire-error)"/>
-<text x="591" y="220.01" font-size="10" style="fill: var(--node-title)">err</text>
-<polygon points="688,213.36 694,216.36 688,219.36 690,216.36" style="fill: var(--wire-error)"/>
-<text x="660.94" y="220.01" font-size="10" style="fill: var(--node-title)">err</text>
-<text x="579" y="146.19" font-size="10" style="fill: var(--ink-muted)">#close_out:</text>
+<rect x="563" y="152.36" width="112" height="80" rx="2" style="fill: var(--node-fill); stroke: var(--node-stroke); stroke-width: 1"/>
+<polyline points="563,176.36 675,176.36" style="fill: none; stroke: var(--node-divider); stroke-width: 1"/>
+<text x="575" y="168.01" font-size="10" style="fill: var(--ink-muted)">visa.</text>
+<text x="605.1" y="168.01" font-size="10" style="fill: var(--node-title)">close</text>
+<rect x="560" y="189.36" width="6" height="6" style="fill: var(--wire-resource)"/>
+<text x="575" y="196.01" font-size="10" style="fill: var(--node-title)">session</text>
+<polygon points="560,213.36 566,216.36 560,219.36 562,216.36" style="fill: var(--wire-error)"/>
+<text x="575" y="220.01" font-size="10" style="fill: var(--node-title)">err</text>
+<polygon points="672,213.36 678,216.36 672,219.36 674,216.36" style="fill: var(--wire-error)"/>
+<text x="644.94" y="220.01" font-size="10" style="fill: var(--node-title)">err</text>
+<text x="563" y="146.19" font-size="10" style="fill: var(--ink-muted)">#close_out:</text>
 </g>
 <g data-node="err"><title>errors.merge</title>
-<rect x="731" y="296" width="112" height="80" rx="2" style="fill: var(--node-fill); stroke: var(--node-stroke); stroke-width: 1"/>
-<polyline points="731,320 843,320" style="fill: none; stroke: var(--node-divider); stroke-width: 1"/>
-<text x="743" y="311.65" font-size="10" style="fill: var(--ink-muted)">errors.</text>
-<text x="785.14" y="311.65" font-size="10" style="fill: var(--node-title)">merge</text>
-<polygon points="728,333 734,336 728,339 730,336" style="fill: var(--wire-error)"/>
-<text x="743" y="339.65" font-size="10" style="fill: var(--node-title)">errs</text>
-<polygon points="840,333 846,336 840,339 842,336" style="fill: var(--wire-error)"/>
-<text x="812.94" y="339.65" font-size="10" style="fill: var(--node-title)">err</text>
-<polygon points="728,357 734,360 728,363 730,360" style="fill: var(--wire-error)"/>
-<text x="743" y="363.65" font-size="10" style="fill: var(--node-title)">errs</text>
+<rect x="715" y="296" width="112" height="80" rx="2" style="fill: var(--node-fill); stroke: var(--node-stroke); stroke-width: 1"/>
+<polyline points="715,320 827,320" style="fill: none; stroke: var(--node-divider); stroke-width: 1"/>
+<text x="727" y="311.65" font-size="10" style="fill: var(--ink-muted)">errors.</text>
+<text x="769.14" y="311.65" font-size="10" style="fill: var(--node-title)">merge</text>
+<polygon points="712,333 718,336 712,339 714,336" style="fill: var(--wire-error)"/>
+<text x="727" y="339.65" font-size="10" style="fill: var(--node-title)">errs</text>
+<polygon points="824,333 830,336 824,339 826,336" style="fill: var(--wire-error)"/>
+<text x="796.94" y="339.65" font-size="10" style="fill: var(--node-title)">err</text>
+<polygon points="712,357 718,360 712,363 714,360" style="fill: var(--wire-error)"/>
+<text x="727" y="363.65" font-size="10" style="fill: var(--node-title)">errs</text>
 </g>
 <g data-node="v_in"><title>core.with_unit</title>
-<rect x="579" y="256.36" width="120" height="56" rx="2" style="fill: var(--node-fill); stroke: var(--node-stroke); stroke-width: 1"/>
-<polyline points="579,280.36 699,280.36" style="fill: none; stroke: var(--node-divider); stroke-width: 1"/>
-<text x="591" y="272.01" font-size="10" style="fill: var(--ink-muted)">core.</text>
-<text x="621.1" y="272.01" font-size="10" style="fill: var(--node-title)">with_unit</text>
-<circle cx="579" cy="296.36" r="3" style="fill: var(--wire-data)"/>
-<text x="591" y="300.01" font-size="10" style="fill: var(--node-title)">x</text>
-<circle cx="699" cy="296.36" r="3" style="fill: var(--wire-data)"/>
-<text x="668.94" y="300.01" font-size="10" style="fill: var(--ink-muted)">[V]</text>
-<text x="628.82" y="300.01" font-size="10" style="fill: var(--node-title)">result</text>
+<rect x="563" y="256.36" width="120" height="56" rx="2" style="fill: var(--node-fill); stroke: var(--node-stroke); stroke-width: 1"/>
+<polyline points="563,280.36 683,280.36" style="fill: none; stroke: var(--node-divider); stroke-width: 1"/>
+<text x="575" y="272.01" font-size="10" style="fill: var(--ink-muted)">core.</text>
+<text x="605.1" y="272.01" font-size="10" style="fill: var(--node-title)">with_unit</text>
+<circle cx="563" cy="296.36" r="3" style="fill: var(--wire-data)"/>
+<text x="575" y="300.01" font-size="10" style="fill: var(--node-title)">x</text>
+<circle cx="683" cy="296.36" r="3" style="fill: var(--wire-data)"/>
+<text x="652.94" y="300.01" font-size="10" style="fill: var(--ink-muted)">[V]</text>
+<text x="612.82" y="300.01" font-size="10" style="fill: var(--node-title)">result</text>
 </g>
 <g data-node="v_out"><title>core.with_unit</title>
-<rect x="579" y="56.72" width="120" height="56" rx="2" style="fill: var(--node-fill); stroke: var(--node-stroke); stroke-width: 1"/>
-<polyline points="579,80.72 699,80.72" style="fill: none; stroke: var(--node-divider); stroke-width: 1"/>
-<text x="591" y="72.37" font-size="10" style="fill: var(--ink-muted)">core.</text>
-<text x="621.1" y="72.37" font-size="10" style="fill: var(--node-title)">with_unit</text>
-<circle cx="579" cy="96.72" r="3" style="fill: var(--wire-data)"/>
-<text x="591" y="100.37" font-size="10" style="fill: var(--node-title)">x</text>
-<circle cx="699" cy="96.72" r="3" style="fill: var(--wire-data)"/>
-<text x="668.94" y="100.37" font-size="10" style="fill: var(--ink-muted)">[V]</text>
-<text x="628.82" y="100.37" font-size="10" style="fill: var(--node-title)">result</text>
+<rect x="563" y="56.72" width="120" height="56" rx="2" style="fill: var(--node-fill); stroke: var(--node-stroke); stroke-width: 1"/>
+<polyline points="563,80.72 683,80.72" style="fill: none; stroke: var(--node-divider); stroke-width: 1"/>
+<text x="575" y="72.37" font-size="10" style="fill: var(--ink-muted)">core.</text>
+<text x="605.1" y="72.37" font-size="10" style="fill: var(--node-title)">with_unit</text>
+<circle cx="563" cy="96.72" r="3" style="fill: var(--wire-data)"/>
+<text x="575" y="100.37" font-size="10" style="fill: var(--node-title)">x</text>
+<circle cx="683" cy="96.72" r="3" style="fill: var(--wire-data)"/>
+<text x="652.94" y="100.37" font-size="10" style="fill: var(--ink-muted)">[V]</text>
+<text x="612.82" y="100.37" font-size="10" style="fill: var(--node-title)">result</text>
 </g>
 </svg>

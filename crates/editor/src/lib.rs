@@ -3095,12 +3095,11 @@ impl Canvas {
                 .collect();
             painter.extend(egui::Shape::dashed_line(&points, egui::Stroke::new(1.5, colour), 2.5 * zoom, 2.0 * zoom));
         };
-        for at in growing.holes(drawing) {
-            // A hole where a constant would sit, 12 to the left of its terminal (notation 2.5).
-            let centre = to_screen(at.to_vec2() - Vec2::new(12.0, 0.0));
-            dashed(centre, 7.0 * zoom, select);
-            painter.text(centre, egui::Align2::CENTER_CENTER, "?", egui::FontId::monospace((9.0 * zoom).max(6.0)), select);
-        }
+        // The holes where the block will draw them (notation 2.5).
+        let hundredths = |value: f32| (value * 100.0).round() as i64;
+        let holes: Vec<Shape> =
+            growing.holes(drawing).into_iter().flat_map(|at| labcraft_diagram::hole_to_come(hundredths(at.x), hundredths(at.y))).collect();
+        Painted::of(&frame.ctx, drawing, &holes, theme, zoom).paint(painter, to_screen(Vec2::ZERO), 1.0, zoom, true);
         for &port in growing.removed() {
             if let Some(found) = drawing.ports.get(port) {
                 dashed(to_screen(wiring::centre(found).to_vec2()), 6.0 * zoom, invalid);

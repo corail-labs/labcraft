@@ -25,6 +25,7 @@ use labcraft_types::{Code, Diagnostic, Interner, WireName};
 
 mod block;
 mod colour;
+mod constant;
 mod elements;
 mod graph;
 mod marks;
@@ -53,16 +54,16 @@ pub use labcraft_check::{PathSegment, path_segments};
 pub use labcraft_graph::{BlockSide, MAX_PLACES, Rgb};
 pub use labcraft_trace::Trace;
 pub use marks::{MAX_LINES, mark, undrawn};
-pub use own::{BlockFields, CallBlock, Insertion, OutlineChoice, OwnBlock, written_rgb};
+pub use own::{BlockFields, CallBlock, Insertion, OutlineChoice, OwnBlock, hole_to_come, written_rgb};
 pub use ports::{Refusal, Verdict, constant_wiring, occupied, passage_refusal, wiring};
 pub use preview::{PREVIEW_WORK, Preview, preview, square};
 pub use reframing::{Leaving, Reframing, reframing};
 pub use route::{on_segment, prefix_to, simplify};
 pub use routing::Routing;
 pub use shape::{
-    ArmOf, BEAD, BodyDrawn, CHEVRON_STROKE, COARSE_NODE, Colour, Corner, Detail, Drawing, ElementInput, Ground, Group, Hint, Holds, IconDrawing,
-    IconDrawn, IconItem, IconShape, Mark, Nameable, Paint, Pattern, Placed, Port, Run, Shape, Tab, TabKind, TerminalsOf, Token, WireOf, WireStyle,
-    beads, chevrons, corners,
+    Area, ArmOf, BEAD, BodyDrawn, CHEVRON_STROKE, COARSE_NODE, Colour, Corner, Detail, Drawing, ElementInput, Ground, Group, Hint, Holds,
+    IconDrawing, IconDrawn, IconItem, IconShape, Mark, Nameable, Paint, Pattern, Placed, Port, Run, Shape, Tab, TabKind, TerminalsOf, Token, WireOf,
+    WireStyle, beads, chevrons, corners,
 };
 pub use shift::shift_between;
 pub use surrounding::{FIRST_EVENT, Head, Surrounding, previewed, short_of, surrounding};
@@ -313,7 +314,7 @@ fn title(kind: &Kind<'_>) -> String {
             None => format!("{ty}.{variant}"),
         },
         Kind::Ui { operation, element, .. } => format!("ui.{operation} {element}"),
-        Kind::Constant { name, value, .. } => format!("{name} = {value}"),
+        Kind::Constant { name, value, .. } => format!("{name} = {}", value.text),
         Kind::Structure(structure) => structure.header.clone(),
     };
     labcraft_types::cut_text(&text).into_owned()
@@ -542,13 +543,20 @@ fn shapes(
         .iter()
         .zip(&sized)
         .enumerate()
-        .map(|(index, (_, sized))| {
+        .map(|(index, (node, sized))| {
             let at = placement.nodes.get(index).and_then(Option::as_ref)?;
             let moved = |&(dx, dy): &(i64, i64)| (at.x + dx, at.y + dy);
+            let constant = |(input, &(dx, dy)): (usize, &(i64, i64))| match &node.kind {
+                Kind::Structure(structure) => {
+                    place::outside_constant(graph, node, structure, input).map(|constant| constant.area(at.x + dx, at.y + dy))
+                }
+                _ => sized.constants.get(input).copied().flatten().map(|(x, y, width, height)| (at.x + x, at.y + y, width, height)),
+            };
             Some(ports::NodeTerminals {
                 inputs: sized.inputs.iter().map(moved).collect(),
                 outputs: sized.outputs.iter().map(moved).collect(),
                 order: sized.order.as_ref().map(moved),
+                constants: sized.inputs.iter().enumerate().map(constant).collect(),
             })
         })
         .collect();
@@ -610,6 +618,7 @@ fn shapes(
                 Kind::Constant { literal: Some(literal), .. } => literal.clone(),
                 _ => String::new(),
             },
+            constant: sized.value.map(|(x, y, width, height)| (at.x + x, at.y + y, width, height)),
             values: match (&node.per_value, command_names.get(index).and_then(Option::as_deref)) {
                 // Not a block that the `terminals` section of a function draws, which can place its values anywhere; a
                 // primitive (`string.concat`, `errors.merge`) takes them from its first place down, one each (A.2).
@@ -774,14 +783,21 @@ pub(crate) fn shift(drawing: &mut Drawing, dx: i64, dy: i64) {
             points.iter_mut().for_each(|point| *point = (point.0 + dx, point.1 + dy));
         }
     }
+    let move_box = |area: &mut Option<Area>| {
+        if let Some((x, y, ..)) = area {
+            (*x, *y) = (*x + dx, *y + dy);
+        }
+    };
     for placed in &mut drawing.placed {
         (placed.x, placed.y) = (placed.x + dx, placed.y + dy);
+        move_box(&mut placed.constant);
     }
     for hint in &mut drawing.hints {
         (hint.x, hint.y) = (hint.x + dx, hint.y + dy);
     }
     for port in &mut drawing.ports {
         (port.x, port.y) = (port.x + dx, port.y + dy);
+        move_box(&mut port.constant);
     }
     for anchor in &mut drawing.trace.anchors {
         *anchor = (anchor.0 + dx, anchor.1 + dy);
@@ -1250,19 +1266,15 @@ fn frame_terminals(body: &graph::BodyOf, frame: &place::FrameAt, arm: bool) -> V
                 shapes.extend(edge_terminal(terminal, x, y));
             }
             let label = place::TerminalLabel::of(terminal);
-            let width = label.width();
-            let start = if side { x - style::label_start() - width } else { x + style::label_start() };
-            let mut at = start + label.name.width;
-            if let Some(unit) = &label.unit {
-                at += style::padding() + unit.width;
-            }
-            // From the terminal to the pill, or to where the route starts; on the right, from where it ends. It stops a
-            // outline short of the terminal, so that it never covers its outline (a register's box).
+            let at = label.at(side, x);
+            let start = at.name;
+            // From the terminal to the line of the constant, or to where the route starts; on the right, from where it ends.
+            // It stops an outline short of the terminal, so that it never covers its outline (a register's box).
             let reach = edge_reach(terminal, Some(side)) + style::outline();
-            let (from, to) = match (side, &label.pill) {
-                (false, Some(_)) => (x + reach, at + style::grid()),
-                (false, None) => (x + reach, start + width + style::padding()),
-                (true, Some(_)) => (start - style::padding(), at + style::grid()),
+            let (from, to) = match (side, &label.constant) {
+                (false, Some(_)) => (x + reach, at.named + style::padding() / 2),
+                (false, None) => (x + reach, at.named + style::padding()),
+                (true, Some(_)) => (start - style::padding(), at.constant),
                 (true, None) => (start - style::padding(), x - reach),
             };
             let ground = Ground { token: frame_fill(frame.depth), x: from, y: y - height / 2, width: (to - from).max(0), height };
@@ -1272,10 +1284,17 @@ fn frame_terminals(body: &graph::BodyOf, frame: &place::FrameAt, arm: bool) -> V
             }
             shapes.push(name);
             if let Some(unit) = &label.unit {
-                shapes.push(unit.shown_from(start + label.name.width + style::padding(), y, "ink.muted", shape::Detail::Name));
+                shapes.push(unit.shown_from(at.unit, y, "ink.muted", shape::Detail::Name));
             }
-            if let Some(pill) = &label.pill {
-                shapes.extend(size::pill(pill, terminal.terminal.is_hole(), at + style::grid(), y));
+            if let Some(constant) = &label.constant {
+                // On the right, its line goes to its terminal; on the left its name stands between them, and the line
+                // goes from the name to the box.
+                let ends = match side {
+                    false => ((at.named + style::padding() / 2, y), (at.constant, y)),
+                    true => ((at.constant + constant.width, y), (x - crate::constant::lead_end(terminal.terminal.family), y)),
+                };
+                shapes.push(constant.lead(ends.0, ends.1));
+                shapes.extend(constant.shapes(at.constant, y));
             }
         }
     }
@@ -1393,14 +1412,9 @@ fn structure_shapes(
                 return (Vec::new(), Vec::new(), Vec::new());
             };
             let mut shapes = frame_shapes(frame, &title, structure.badge, Some(Family::of(structure)), (stroke, band));
-            // The inputs follow the clauses, as the left of the frame does: the start of a range is in its box, not on a pill.
-            let left = node.bodies.first().and_then(|index| graph.bodies.get(*index)).map_or(&[][..], |body| &body.left[..]);
-            for (index, (input, &(_, y))) in node.inputs.iter().zip(inputs).enumerate() {
-                if left.get(index).is_some_and(|terminal| terminal.edge == graph::Edge::Range) {
-                    continue;
-                }
-                if let Some(constant) = &input.constant {
-                    shapes.extend(place::constant_pill(constant, at.x, at.y + y));
+            for (index, &(_, y)) in inputs.iter().enumerate() {
+                if let Some(constant) = place::outside_constant(graph, node, structure, index) {
+                    shapes.extend(constant.shapes(at.x, at.y + y));
                 }
             }
             (shapes, Vec::new(), Vec::new())
@@ -1433,8 +1447,8 @@ fn structure_shapes(
                 let on_header = index < structure.header_inputs();
                 let edge = if on_header { graph::Edge::Input } else { graph::Edge::Notch };
                 shapes.extend(edge_terminal(&graph::FrameTerminal::new(input.clone(), edge), at.x + x, at.y + y));
-                if let Some(constant) = place::header_pill(structure, index, input) {
-                    shapes.extend(place::constant_pill(constant, at.x + x, at.y + y));
+                if let Some(constant) = place::outside_constant(graph, node, structure, index) {
+                    shapes.extend(constant.shapes(at.x + x, at.y + y));
                 }
             }
             for (output, &(x, y)) in node.outputs.iter().zip(outputs) {
@@ -1822,11 +1836,13 @@ fn wire_groups(
             }
             let value = first.name.split('.').next().unwrap_or_default().to_owned();
             // A wire that leaves a terminal of the frame already named the same has no name at its start, nor one that
-            // leaves a constant node, which shows its name (notation 4, B1). Nor on the last segment of a branch that ends
+            // leaves a constant node that shows its name (notation 2.7, 4, B1). Nor on the last segment of a branch that ends
             // at a terminal of the frame named the same, `next s` for `s`.
             let named_at_start = match first.from {
                 graph::End::Left(index) => of.left.get(index).is_some_and(|terminal| terminal.terminal.name == value),
-                graph::End::Node { node, .. } => graph.nodes.get(node).is_some_and(|node| matches!(node.kind, graph::Kind::Constant { .. })),
+                graph::End::Node { node, .. } => {
+                    graph.nodes.get(node).is_some_and(|node| matches!(node.kind, graph::Kind::Constant { unnamed: false, .. }))
+                }
                 _ => false,
             };
             let named_at_end: Vec<bool> = routed

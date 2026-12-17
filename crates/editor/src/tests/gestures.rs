@@ -22,8 +22,10 @@ fn texts_of_node(drawing: &Drawing, name: &str) -> Vec<(String, Pos2, Rect)> {
     let capsules: Vec<Rect> = shapes
         .iter()
         .filter_map(|shape| match shape {
-            labcraft_diagram::Shape::Rect { x, y, width, height, paint, .. } if paint.fill_token() == Some("pill.fill") => {
-                Some(Rect::from_min_size(Pos2::new(*x as f32, *y as f32) / 100.0, Vec2::new(*width as f32, *height as f32) / 100.0))
+            labcraft_diagram::Shape::Rect { paint, .. } | labcraft_diagram::Shape::Poly { paint, closed: true, .. }
+                if paint.fill_token() == Some("pill.fill") =>
+            {
+                Some(constants::box_of(shape))
             }
             _ => None,
         })

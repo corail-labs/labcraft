@@ -15,9 +15,9 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <rect x="19" y="16" width="384" height="132" rx="2" style="fill: none; stroke: var(--frame-stroke); stroke-width: 1"/>
 <text x="31" y="31.65" font-size="10" style="fill: var(--node-title)">fn bench_selftest</text>
 <g data-wire="bench" data-from="fn.bench" data-to="e1.session e2.session">
-<path d="M19 96 L113.18 96 Q117.18 96 117.18 100 L117.18 100 Q117.18 104 121.18 104 L171 104" style="fill: none; stroke: var(--wire-resource); stroke-width: 2.5"/>
-<path d="M117.18 96 L117.18 86 Q117.18 80 123.18 80 L216 80 Q222 80 222 86 L222 98 Q222 104 228 104 L299 104" style="fill: none; stroke: var(--wire-resource); stroke-width: 2.5"/>
-<circle cx="117.18" cy="96" r="3" style="fill: var(--wire-resource)"/>
+<path d="M19 96 L111.14 96 Q115.14 96 115.14 100 L115.14 100 Q115.14 104 119.14 104 L171 104" style="fill: none; stroke: var(--wire-resource); stroke-width: 2.5"/>
+<path d="M115.14 96 L115.14 86 Q115.14 80 121.14 80 L216 80 Q222 80 222 86 L222 98 Q222 104 228 104 L299 104" style="fill: none; stroke: var(--wire-resource); stroke-width: 2.5"/>
+<circle cx="115.14" cy="96" r="3" style="fill: var(--wire-resource)"/>
 <rect x="127.92" y="97" width="32.08" height="14" rx="7" style="fill: var(--pill-fill); stroke: var(--pill-stroke); stroke-width: 1"/>
 <text x="131.92" y="107.65" font-size="10" style="fill: var(--pill-text)">.dmm</text>
 <rect x="237.86" y="97" width="50.14" height="14" rx="7" style="fill: var(--pill-fill); stroke: var(--pill-stroke); stroke-width: 1"/>
@@ -42,10 +42,12 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <rect x="23" y="90.18" width="42.1" height="11.64" style="fill: var(--canvas-fill)"/>
 <text x="31" y="99.65" font-size="10" style="fill: var(--node-title)">bench</text>
 <polygon points="16,117 22,120 16,123 18,120" style="fill: var(--wire-error)"/>
-<rect x="23" y="114.18" width="34.06" height="11.64" style="fill: var(--canvas-fill)"/>
+<rect x="23" y="114.18" width="28.06" height="11.64" style="fill: var(--canvas-fill)"/>
 <text x="31" y="123.65" font-size="10" style="fill: var(--node-title)">err</text>
-<rect x="57.06" y="113" width="44.12" height="14" rx="7" style="fill: var(--pill-fill); stroke: var(--pill-stroke); stroke-width: 1"/>
-<text x="61.06" y="123.65" font-size="10" style="fill: var(--pill-text)">◂ none</text>
+<polyline points="51.06,120 57.06,120" style="fill: none; stroke: var(--wire-error); stroke-width: 1.5"/>
+<rect x="57.06" y="114" width="42.08" height="12" rx="2" style="fill: var(--pill-fill); stroke: var(--wire-error); stroke-width: 1"/>
+<text x="61.06" y="123.65" font-size="10" style="fill: var(--pill-text)">none</text>
+<polygon points="89.14,118 95.14,118 92.14,122" style="fill: var(--wire-error)"/>
 <polygon points="400,117 406,120 400,123 402,120" style="fill: var(--wire-error)"/>
 <rect x="368.94" y="114.18" width="30.06" height="11.64" style="fill: var(--canvas-fill)"/>
 <text x="372.94" y="123.65" font-size="10" style="fill: var(--node-title)">err</text>

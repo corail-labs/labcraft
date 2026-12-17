@@ -757,8 +757,8 @@ fn functions_block_with_names_gives_the_drawing_of_each_once() {
 
 /// Over a wire, the required inputs that the insertion leaves unwired are holes, placed as the block places a constant
 /// of that input (notation 2.5, 3.2): left of a left input, its right end one step of the grid (8) before the dot of the
-/// terminal (6 across, `node.terminal`), 3 + 8 = 11 left of the terminal, `node.pill_height` 14 high, centred on it;
-/// above a terminal of the top side, its bottom 8 above the edge. The input that takes the wire is no hole, an optional
+/// terminal (6 across, `node.terminal`), 3 + 8 = 11 left of the terminal, 12 high (2.7), centred on it; above a terminal
+/// of the top side, its bottom 8 above the edge. The input that takes the wire is no hole, an optional
 /// one neither, and the template of `string.format`, which `node.add` writes empty, is none either. Two pills that would
 /// overlap step outward, as two constants do.
 #[test]
@@ -779,12 +779,12 @@ fn functions_block_draws_the_holes_an_insertion_leaves_where_a_constant_would_si
     let mut holes = holes_of(&into.holes);
     holes.sort_by_key(|hole| hole.1);
     assert_eq!(holes.len(), 2, "{holes:?}");
-    // `b`, 11 left of its terminal, centred on it; `c`, on the next place, 8 lower, would overlap it (14 high): it steps
+    // `b`, 11 left of its terminal, centred on it; `c`, on the next place, 8 lower, would overlap it (12 high): it steps
     // outward, its right end one step of the grid (8) left of the start of the pill of `b` (notation 3.2, "their pills
     // step outward").
     let ((bx, by), (_, cy)) = (terminal(block.inputs[1]), terminal(block.inputs[2]));
-    assert_eq!((holes[0].0 + holes[0].2, holes[0].1 + holes[0].3 / 2, holes[0].3), (bx - 1100, by, 1400), "the hole of `b`");
-    assert_eq!((holes[1].0 + holes[1].2, holes[1].1 + holes[1].3 / 2, holes[1].3), (holes[0].0 - 800, cy, 1400), "the hole of `c`");
+    assert_eq!((holes[0].0 + holes[0].2, holes[0].1 + holes[0].3 / 2, holes[0].3), (bx - 1100, by, 1200), "the hole of `b`");
+    assert_eq!((holes[1].0 + holes[1].2, holes[1].1 + holes[1].3 / 2, holes[1].3), (holes[0].0 - 800, cy, 1200), "the hole of `c`");
     // Into `b`: `a` and `c`.
     assert_eq!(holes_of(&block.into[1].as_ref().unwrap().holes).len(), 2);
     // A terminal of the top side: its hole above it.

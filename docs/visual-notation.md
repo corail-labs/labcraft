@@ -1264,9 +1264,9 @@ When the function comes from another library, a **band** at the top of the block
   `string.concat`, `string.format` and `errors.merge`, whose files give one place (spec A.2), stay as tall as their lines
   (decision of the owner, 2026-12-06, #535). From M1 the `terminals` section of the function (spec 11.2, N-15) sets the size of the
   block and the place of each terminal on its grid, and an optional input goes to the top side when the left side is
-  full. A pill (an inline constant, or the pill of its wire, 3.3, 4.2) is 14 high and lies where a
+  full. A pill (an inline constant, 12 high, 2.7, or the pill of its wire, 14 high, 3.3, 4.2) lies where a
   wire would, 8 left of the terminal; when it would overlap the pill of a line above, it steps outward, its right end 8
-  left of that pill, and a constant so moved has a wire to its terminal, as N-15 does for M1. The name of a terminal is shown in the tooltip and while wiring, on the targeted
+  left of that pill; a constant, moved so or not, has a line to its terminal (2.7). The name of a terminal is shown in the tooltip and while wiring, on the targeted
   terminal. The shape of the terminal still tells its family (4.1).
 - **The top and the bottom side, and the direction (M1).** A terminal of the top side is on the top edge, at its place,
   its wire coming down to it; the first place is the `after:` terminal's (below). A constant on it is a pill above it,
@@ -1943,7 +1943,8 @@ IDE, the diagram takes its colors from this table.
 - **Contrast of at least 4.5:1, in both themes**, checked by a test of CI on the table: every wire and
   mark token, and every text token (`node.title`, `ink.muted`, `ink.faint`, `pill.text`), against
   `canvas.fill` and each `frame.fill`; and every text on its own fill: `node.title`, `ink.muted` and
-  `ink.faint` on `node.fill`, `pill.text` on `pill.fill`, `badge.text` on `badge.fill`, `band.text` on
+  `ink.faint` on `node.fill`, `pill.text`, `ink.muted`, and the colors of the box of a constant (`wire.data`, `wire.error`
+  and each `type.*`, 2.7) on `pill.fill`, `badge.text` on `badge.fill`, `band.text` on
   `band.fill`, `node.title` on `frame.band` and `frame.band.error` (the title of a structure), `node.title` and
   `ink.muted` on `tab.fill` (a tab, an iteration selector), and the texts of a value bubble (`node.title`, `ink.muted`,
   `wire.error`, `mark.invalid`) on `probe.fill`.
@@ -2145,9 +2146,11 @@ always draws with the defaults. Only the colours may become a choice of the deve
 | `text.small` | 9 units | 6 to 24 | 2.3 | Units of terminals, bands, marks. |
 | `text.any_text` | 40 cells | 4 to 160 | 2.3 | A text that no other rule cuts. |
 | `text.label_line` | 10 cells | 4 to 48 | 3.2 | A line of the label of an oblong, the pill of a wire. |
-| `text.compact_constant` | 8 cells | 2 to 32 | 3.2 | An inline constant in compact view. |
+| `text.compact_constant` | 8 cells | 2 to 32 | 2.7 | A constant, but a text, in its box. |
+| `text.compact_text` | 12 cells | 2 to 64 | 2.7 | A text constant in its box. |
 | `node.terminal` | 6 units | 4 to 40 | 4.1 | The shape of a terminal. |
-| `node.pill_height` | 14 units | 8 to 72 | 3.2 | A pill of an inline constant. |
+| `node.pill_height` | 14 units | 8 to 72 | 3.2 | A pill of a wire, the tag of an element. |
+| `node.constant_height` | 12 units | 8 to 72 | 2.7 | The box of a constant. |
 | `node.band_height` | 12 units | 6 to 48 | 3.2 | The band of a library, at the top of a block. |
 | `node.padding` | 4 units | 0 to 16 | 3.2 | Inside a pill, on each side. |
 | `node.label_padding` | 2 units | 0 to 36 | 3.2 | Inside an oblong label, on each side. |

@@ -18,10 +18,10 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <rect x="19" y="16" width="320" height="132" rx="2" style="fill: none; stroke: var(--frame-stroke); stroke-width: 1"/>
 <text x="31" y="31.65" font-size="10" style="fill: var(--node-title)">fn visa.query</text>
 <g data-wire="session" data-from="fn.session" data-to="s1.session">
-<path d="M19 72 L119.18 72 Q125.18 72 125.18 78 L125.18 98 Q125.18 104 131.18 104 L139 104" style="fill: none; stroke: var(--wire-resource); stroke-width: 2.5"/>
+<path d="M19 72 L117.14 72 Q123.14 72 123.14 78 L123.14 98 Q123.14 104 129.14 104 L139 104" style="fill: none; stroke: var(--wire-resource); stroke-width: 2.5"/>
 </g>
 <g data-wire="command" data-from="fn.command" data-to="s1.command">
-<path d="M19 96 L111.18 96 Q117.18 96 117.18 102 L117.18 106 Q117.18 112 123.18 112 L139 112" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<path d="M19 96 L109.14 96 Q115.14 96 115.14 102 L115.14 106 Q115.14 112 121.14 112 L139 112" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
 </g>
 <g data-wire="err" data-from="fn.err" data-to="s1.err">
 <path d="M19 120 L139 120" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
@@ -54,10 +54,12 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <rect x="23" y="90.18" width="54.14" height="11.64" style="fill: var(--canvas-fill)"/>
 <text x="31" y="99.65" font-size="10" style="fill: var(--node-title)">command</text>
 <polygon points="16,117 22,120 16,123 18,120" style="fill: var(--wire-error)"/>
-<rect x="23" y="114.18" width="34.06" height="11.64" style="fill: var(--canvas-fill)"/>
+<rect x="23" y="114.18" width="28.06" height="11.64" style="fill: var(--canvas-fill)"/>
 <text x="31" y="123.65" font-size="10" style="fill: var(--node-title)">err</text>
-<rect x="57.06" y="113" width="44.12" height="14" rx="7" style="fill: var(--pill-fill); stroke: var(--pill-stroke); stroke-width: 1"/>
-<text x="61.06" y="123.65" font-size="10" style="fill: var(--pill-text)">◂ none</text>
+<polyline points="51.06,120 57.06,120" style="fill: none; stroke: var(--wire-error); stroke-width: 1.5"/>
+<rect x="57.06" y="114" width="42.08" height="12" rx="2" style="fill: var(--pill-fill); stroke: var(--wire-error); stroke-width: 1"/>
+<text x="61.06" y="123.65" font-size="10" style="fill: var(--pill-text)">none</text>
+<polygon points="89.14,118 95.14,118 92.14,122" style="fill: var(--wire-error)"/>
 <rect x="336" y="69.9" width="6" height="4.2" style="fill: var(--wire-data)"/>
 <rect x="298.92" y="66.18" width="36.08" height="11.64" style="fill: var(--canvas-fill)"/>
 <text x="302.92" y="75.65" font-size="10" style="fill: var(--node-title)">text</text>
