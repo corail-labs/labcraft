@@ -207,6 +207,12 @@ pub(crate) fn terminal_by_label(drawing: &Drawing, unit: Pos2) -> Option<usize> 
     label_under(drawing, unit).map(|(port, ..)| port)
 }
 
+/// The terminal of the frame of the function whose name, not the box of its default, is under `unit`: what a click there
+/// starts a wire from (notation 2.7).
+pub(crate) fn terminal_by_name(drawing: &Drawing, unit: Pos2) -> Option<usize> {
+    label_under(drawing, unit).filter(|(_, part, _)| matches!(part, LabelPart::Name)).map(|(port, ..)| port)
+}
+
 /// What of the label of a terminal of the frame of the function is under the pointer.
 enum LabelPart {
     Name,

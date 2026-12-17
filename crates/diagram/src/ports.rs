@@ -18,6 +18,8 @@ pub(crate) struct NodeTerminals {
     pub inputs: Vec<(i64, i64)>,
     pub outputs: Vec<(i64, i64)>,
     pub order: Option<(i64, i64)>,
+    /// Where it would stand on a call that has none (notation 2.7).
+    pub latent_order: Option<(i64, i64)>,
     /// The box of the constant of each input, by input.
     pub constants: Vec<Option<Area>>,
 }
@@ -38,6 +40,8 @@ pub(crate) struct Context<'a, 'g> {
 pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
     let graph = context.graph;
     let mut ports: Vec<(Port, Option<(Key, String)>)> = Vec::new();
+    // The `after:` that the calls do not have yet, after every other port (notation 2.7).
+    let mut latent: Vec<(Port, Option<(Key, String)>)> = Vec::new();
     // The notches, and the body of the value each stands for.
     let mut notches: Vec<(usize, usize)> = Vec::new();
     let style = |family: graph::Family, body: usize| {
@@ -156,6 +160,7 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
                 part: String::new(),
                 read: false,
                 fixed: false,
+                latent: false,
             };
             ports.push((port, key.map(|key| (key, terminal.ty_text.clone()))));
         }
@@ -201,10 +206,18 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
                 part: String::new(),
                 read: false,
                 fixed: false,
+                latent: false,
             };
             ports.push((port, Some((Key::Id(terminal.ty), terminal.ty_text.clone()))));
         }
-        if let Some((x, y)) = at.order
+        // A call that has none has one where it would stand, when a command can name it (notation 2.7).
+        let order = match (at.order, at.latent_order) {
+            (Some(at), _) => Some((at, false)),
+            // `after:` is an argument of a call (spec 5.3): a construction or a variant has none.
+            (None, Some(at)) if !name.is_empty() && matches!(node.kind, Kind::Call { .. } | Kind::Ui { .. }) => Some((at, true)),
+            _ => None,
+        };
+        if let Some(((x, y), is_latent)) = order
             && !structure
         {
             let port = Port {
@@ -238,8 +251,13 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
                 part: String::new(),
                 read: false,
                 fixed: false,
+                latent: is_latent,
             };
-            ports.push((port, None));
+            if is_latent {
+                latent.push((port, None));
+            } else {
+                ports.push((port, None));
+            }
         }
     }
     for (body, of) in graph.bodies.iter().enumerate() {
@@ -363,6 +381,7 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
                     read: !input && wire.is_some(),
                     fixed: body == 0
                         && if right { graph.terminals_at.right.contains_key(&index) } else { graph.terminals_at.left.contains_key(&index) },
+                    latent: false,
                 };
                 if bound_in != body {
                     notches.push((ports.len(), bound_in));
@@ -418,6 +437,9 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
             groups.entry((wire.body, wire.value.as_str())).or_insert(index);
         }
     }
+    // By node, for `Drawing::latent_order_of`.
+    latent.sort_by_key(|(port, _)| port.placed);
+    ports.append(&mut latent);
     let found: Vec<Option<usize>> =
         ports.iter().map(|(port, _)| (!port.value.is_empty()).then(|| groups.get(&(port.body, port.value.as_str())).copied()).flatten()).collect();
     // Each type once; what `check` does not know has none, and takes anything.

@@ -40,7 +40,24 @@ pub struct Quick {
     pub source: Source,
     /// A right-click opened it: "Paste" is at its bottom (notation 2.7).
     pub paste: bool,
+    /// The bends of a wire by clicks, which the node chosen keeps (notation 2.7, "A wire by clicks").
+    pub bends: Option<Bends>,
 }
+
+/// The bends of a wire by clicks that the list keeps: `wire.route` after the wire, one per frame (commands.md 9.11).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Bends {
+    /// The value of the wire, as `wire.route` names it; empty for a wire drawn back from an input, whose value the new node
+    /// gives.
+    pub value: String,
+    /// By frame, from the value down to its reader: the structure that the wire goes into from that frame, none in the
+    /// frame of the reader, and the points, in units of that frame.
+    pub frames: Vec<FrameBends>,
+}
+
+/// The bends of a wire in one frame: the structure that it goes into from there, none in the frame of its reader, and
+/// the points, in units of that frame.
+pub type FrameBends = (Option<String>, Vec<(i64, i64)>);
 
 /// A function dragged from the panel `Palette`: the catalog and its entry, by its index, for its ghost and the wire it
 /// can go into (notation 2.5).
@@ -76,7 +93,7 @@ impl Canvas {
     /// Quick insertion at `unit`, from nothing: the whole list, the node in the frame under it.
     pub(crate) fn quick_at(&self, drawing: &Drawing, visible: &dyn Fn(Option<usize>) -> bool, unit: Pos2, paste: bool) -> Quick {
         let (within, at) = self.frame_under(drawing, visible, unit);
-        Quick { at: Some(at), within, screen: self.screen_of(unit), source: Source::Nothing, paste }
+        Quick { at: Some(at), within, screen: self.screen_of(unit), source: Source::Nothing, paste, bends: None }
     }
 
     /// The structure whose arms come with the first wire on `to` (notation 2.7), as a command names it: `to`, as
@@ -117,20 +134,35 @@ impl Canvas {
         let visible = |within: Option<usize>| within.is_none_or(|arm| arms.get(arm).copied().unwrap_or(false));
         let to_screen = |unit: Pos2| rect.min + (unit.to_vec2() - self.viewport.origin) * self.viewport.zoom;
         let unit_of = |at: Pos2| (self.viewport.origin + (at - rect.min) / self.viewport.zoom).to_pos2();
-        // A wire drawn from the keyboard, or the terminal in focus.
+        // A wire drawn by clicks or from the keyboard, or the terminal in focus.
         let from = self.wiring.as_ref().map(|wiring| wiring.from).or(self.port_focus);
         if let Some(port) = from.and_then(|at| drawing.ports.get(at).map(|port| (at, port))) {
             let (index, port) = port;
             // A terminal whose type is not known keeps the wire being drawn.
             let wanted = Wanted::of_port(&drawing, index)?;
-            self.wiring = None;
+            let wiring = self.wiring.take();
             let centre = wiring::centre(port);
-            let unit = if port.input { centre - egui::vec2(BESIDE * 3.0, 0.0) } else { centre + egui::vec2(BESIDE, 0.0) };
+            // At the pointer once it has left the terminal, as a wire by clicks has it; else beside the terminal.
+            let unit = match wiring.as_ref().filter(|wiring| wiring.pointer).map(|wiring| wiring.at).filter(|at| at.distance(centre) > wiring::SNAP) {
+                Some(at) => at,
+                None if port.input => centre - egui::vec2(BESIDE * 3.0, 0.0),
+                None => centre + egui::vec2(BESIDE, 0.0),
+            };
             let replace = port.input && matches!(port.holds, Holds::Wire | Holds::Constant(_));
             let arm = (!port.arm.is_empty()).then(|| port.arm.clone());
             let source = Source::Terminal { name: port.name.clone(), arm, wanted, replace };
-            let (within, at) = self.frame_under(&drawing, &visible, unit);
-            return Some(Quick { at: Some(at), within, screen: to_screen(unit), source, paste: false });
+            let (within, at, body) = self.frame_body(&drawing, &visible, unit);
+            // The bends kept: the node goes in the frame under the pointer, the reader of the wire or its source.
+            let bends = wiring.filter(|wiring| !wiring.bends.is_empty()).map(|wiring| {
+                let (source, reader) = if port.input { (body, port.body) } else { (port.body, body) };
+                let value = if port.input { String::new() } else { port.value.clone() };
+                let (frames, left_out) = wiring.frames(&drawing, source, reader);
+                if left_out > 0 {
+                    self.queued.push(crate::Intent::Say(crate::bends_left_out(left_out)));
+                }
+                Bends { value, frames }
+            });
+            return Some(Quick { at: Some(at), within, screen: to_screen(unit), source, paste: false, bends });
         }
         let found = self.index.find(&shown.selection);
         let under = pointer.filter(|at| rect.contains(*at)).map(unit_of);
@@ -142,7 +174,14 @@ impl Canvas {
             let name = nearest_entry(wire, near)?;
             let wanted = Wanted::of_wire(&drawing, group)?;
             let screen = near.map_or(rect.center(), to_screen);
-            return Some(Quick { at: None, within: crate::InFrame::default(), screen, source: Source::Wire { name, wanted }, paste: false });
+            return Some(Quick {
+                at: None,
+                within: crate::InFrame::default(),
+                screen,
+                source: Source::Wire { name, wanted },
+                paste: false,
+                bends: None,
+            });
         }
         // One node selected: autopatch from its first output, the node to its right.
         if autopatch
@@ -158,7 +197,7 @@ impl Canvas {
             let source = output
                 .and_then(|output| Some(Source::Node { name: drawing.ports.get(output)?.name.clone(), wanted: Wanted::of_port(&drawing, output)? }))
                 .unwrap_or(Source::Nothing);
-            return Some(Quick { at, within, screen: to_screen(unit), source, paste: false });
+            return Some(Quick { at, within, screen: to_screen(unit), source, paste: false, bends: None });
         }
         // The whole list, under the pointer, else at the focus, else in the middle of the view.
         let focus = select::focus_rect(&drawing, &found).map(|area| area.center());

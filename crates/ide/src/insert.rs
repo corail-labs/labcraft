@@ -574,11 +574,35 @@ pub fn command(file: &str, quick: &Quick, picked: &Picked, catalog: &Catalog, af
     Some(match wire {
         None => (id.to_owned(), Value::Object(add)),
         Some(wire) => {
+            let routes = bend_routes(file, quick, &wire);
             let mut commands = vec![json!({ "id": id, "params": Value::Object(add) }), json!({ "id": "wire.connect", "params": wire })];
+            commands.extend(routes);
             commands.extend(after);
             ("commands.batch".to_owned(), json!({ "commands": commands, "label": "Insert Node" }))
         }
     })
+}
+
+/// The `wire.route` of the bends that a wire by clicks keeps (notation 2.7), after its `wire.connect` `wire`: each wire as
+/// `wire.route` names it in its frame, the new node by `$0`. A value that the new node gives at another output than its
+/// first has no name that a route can take yet: the bends go.
+fn bend_routes(file: &str, quick: &Quick, wire: &Value) -> Vec<Value> {
+    let Some(bends) = &quick.bends else { return Vec::new() };
+    let text = |key: &str| wire.get(key).and_then(Value::as_str).unwrap_or_default().to_owned();
+    let (from, to) = (text("from"), text("to"));
+    let value = if bends.value.is_empty() { from } else { bends.value.clone() };
+    if value.is_empty() || value.contains('.') {
+        return Vec::new();
+    }
+    let reader = to.strip_prefix("output ").unwrap_or(&to).to_owned();
+    bends
+        .frames
+        .iter()
+        .map(|(into, via)| {
+            let name = format!("{value} -> {}", into.as_deref().unwrap_or(&reader));
+            json!({ "id": "wire.route", "params": { "file": file, "wire": name, "via": via } })
+        })
+        .collect()
 }
 
 /// The calls whose type quick insertion and a drop from the `Palette` ask for next, in the list of types of "Type…"

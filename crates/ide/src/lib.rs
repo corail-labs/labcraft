@@ -1089,6 +1089,19 @@ impl Ide {
             let at = at.map(|at| [at.x, at.y]);
             CommandRef::with_params(keys::PASTE, json!({ "function": function, "text": text, "menu": true, "at": at }))
         });
+        // A wire by clicks takes Backspace for its last bend; Delete gives it up first, then empties its terminal as the
+        // command does (notation 2.7; decision of the owner, 2026-12-17).
+        if let Some(canvas) = self.canvas_focus.as_ref().and_then(|(function, _)| self.drawn.get_mut(function)).map(|drawn| &mut drawn.canvas)
+            && canvas.wiring_by_clicks()
+        {
+            if ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Backspace)) {
+                canvas.take_bend_away();
+            }
+            // A branch given up deletes nothing.
+            if ctx.input(|input| input.key_pressed(egui::Key::Delete)) && !canvas.give_up_wire() {
+                ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Delete));
+            }
+        }
         let hits = ctx.input_mut(|input| self.dispatcher.dispatch(input, &self.keymap, &Active { panel, contexts: &[], typing }));
         // Ctrl+V brings the text of the clipboard with it.
         let commands = hits.into_iter().map(|hit| match hit.pasted {
@@ -4547,6 +4560,7 @@ fn canvas_shown(window: &WindowShown, settings: &Values) -> Shown {
         scroll_bars_always: settings.scroll_bars_always,
         gesture_hints: settings.gesture_hints,
         right_click_menu: settings.right_click_menu,
+        click_terminal_selects: settings.click_terminal_selects,
     }
 }
 
@@ -5413,7 +5427,7 @@ impl Content<'_> {
                 }
                 // A wire dropped, or wired with Enter (notation 2.6): one step of undo; a branch with its junction, in one
                 // step too (notation 2.4).
-                Intent::Wire { from, to, arm, replace, accept_mismatch, route, through } => {
+                Intent::Wire { from, to, arm, replace, accept_mismatch, routes, branch, through } => {
                     if let Some(file) = file_of(view, function) {
                         let mut params = json!({ "file": file, "from": from, "to": to, "replace": replace, "accept_mismatch": accept_mismatch });
                         // Out of loops: how each takes the value out (notation 2.6).
@@ -5424,8 +5438,8 @@ impl Content<'_> {
                         let value = self.ide.value_named(function, &from).filter(|_| !through.contains(&"collect"));
                         let arms = self.ide.first_arms(function, &file, (&to, arm.as_deref()), value.as_ref(), None);
                         let params = insert::with_arm(params, arm.as_deref());
-                        let label = if route.is_some() { "Branch Wire" } else { "Connect Wire" };
-                        let mut after: Vec<Value> = route
+                        let label = if branch { "Branch Wire" } else { "Connect Wire" };
+                        let mut after: Vec<Value> = routes
                             .into_iter()
                             .map(|(wire, via)| json!({ "id": "wire.route", "params": { "file": file, "wire": wire, "via": via } }))
                             .collect();

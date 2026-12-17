@@ -78,6 +78,10 @@ enum Needs {
     Block,
     Frame,
     Named,
+    /// The setting "click on a terminal" on `wire`, the default (notation 2.7).
+    ClickWires,
+    /// The setting "click on a terminal" on `select`.
+    ClickSelects,
 }
 
 /// A row of the table of gestures that the status bar names.
@@ -102,7 +106,8 @@ const fn row(targets: &'static [Target], keys: Keys, drag: bool, does: &'static 
     Row { targets, keys, needs: Needs::Nothing, drag, does, cursor: None, swapped_by_drag_on_wire: false, notation }
 }
 
-const SELECTS: (&str, &str) = ("Click", "a node, a wire, a terminal");
+const SELECTS: (&str, &str) = ("Click", "a node, a wire, a constant");
+const CLICK_TERMINAL: (&str, &str) = ("Click", "a terminal");
 const ADDS: (&str, &str) = ("Shift+click, Ctrl+click", "a node, a wire");
 const FRAME_TERMINAL: (&str, &str) = ("Drag", "the name of a terminal of the frame");
 
@@ -139,7 +144,9 @@ const ROWS: &[Row] = &[
         cursor: Some(CursorIcon::Move),
         ..row(&[Target::Input, Target::Output], Keys::Alt, true, "slide along its edge", FRAME_TERMINAL)
     },
-    row(&[Target::Node, Target::Wire, Target::Input, Target::Output], Keys::None, false, "select", SELECTS),
+    Row { needs: Needs::ClickWires, ..row(&[Target::Input, Target::Output], Keys::None, false, "start a wire", CLICK_TERMINAL) },
+    Row { needs: Needs::ClickSelects, ..row(&[Target::Input, Target::Output], Keys::None, false, "select", CLICK_TERMINAL) },
+    row(&[Target::Node, Target::Wire], Keys::None, false, "select", SELECTS),
     row(&[Target::Pill], Keys::None, false, "focus its terminal", SELECTS),
     row(&[Target::Node, Target::Wire], Keys::Shift, false, "add", ADDS),
     row(&[Target::Node, Target::Wire], Keys::Ctrl, false, "add", ADDS),
@@ -154,6 +161,8 @@ const NOT_HINTED: &[(&str, &str)] = &[
     ("Middle drag, wheel, two fingers", "anywhere"),
     ("Drag", "the thumb of a scroll bar"),
     ("Click", "the track of a scroll bar"),
+    ("Click", "the empty canvas, a wire started"),
+    ("Alt+click", "a wire"),
     ("Drop", "a wire from a terminal of a node that holds nothing"),
     ("Drag", "a terminal, the right edge, the bottom edge or their corner, of the block"),
     ("Double-click, or F2", "the name of a node"),
@@ -225,6 +234,8 @@ pub(crate) fn hint(over: Over, held: Modifiers, shown: &Shown) -> Option<Hint> {
             Needs::Block => over.block,
             Needs::Frame => over.frame,
             Needs::Named => over.named,
+            Needs::ClickWires => !shown.click_terminal_selects,
+            Needs::ClickSelects => shown.click_terminal_selects,
         };
         if !holds {
             continue;
@@ -312,10 +323,13 @@ mod tests {
     fn a_terminal_says_the_rows_that_hold_for_it() {
         let plain = Shown::default();
         let free = Over::of(Target::Output);
-        assert_eq!(text(free, Modifiers::NONE, &plain).as_deref(), Some("drag: wire · click: select"));
+        assert_eq!(text(free, Modifiers::NONE, &plain).as_deref(), Some("drag: wire · click: start a wire"));
+        // The setting "click on a terminal" on `select` (notation 2.7).
+        let selects = Shown { click_terminal_selects: true, ..Shown::default() };
+        assert_eq!(text(free, Modifiers::NONE, &selects).as_deref(), Some("drag: wire · click: select"));
         assert_eq!(text(free, Modifiers::COMMAND, &plain), None);
         let wired = Over { wired: true, ..free };
-        assert_eq!(text(wired, Modifiers::NONE, &plain), Some(format!("drag: wire · {CTRL}+drag: move the end of its wire · click: select")));
+        assert_eq!(text(wired, Modifiers::NONE, &plain), Some(format!("drag: wire · {CTRL}+drag: move the end of its wire · click: start a wire")));
         assert_eq!(hint(wired, Modifiers::COMMAND, &plain).map(|hint| hint.cursor), Some(Some(CursorIcon::Grab)));
         let block = Over { block: true, ..free };
         assert_eq!(text(block, alt(), &plain), Some(format!("{ALT}+drag: move it")));

@@ -618,7 +618,10 @@ in progress writes nothing (2.4).
 
 | Gesture | On | Does |
 |---|---|---|
-| Click | a node, a wire, a terminal, a constant | Selects it, as 2.5 draws it; a wire selects its whole value. A click on the box of an inline constant selects nothing: it gives its terminal the focus, as the keys do (below), and Delete removes the constant, Enter opens its field; a double-click edits it (2.7; decisions of the owner, 2026-12-17) |
+| Click | a terminal | Selects it and starts a wire, from an output or back from an input (2.7, "A wire by clicks"): a click on a terminal that takes it ends it as a drop does, one on a terminal that refuses it says why and the wire goes on, one on the terminal it starts from or Escape gives it up, and a drag gives it up too. A terminal of a node takes the focus, so that Delete gives the wire up and empties the terminal, as before 0.8.0; one of the frame of the function is selected, by its dot or its name. Backspace takes the last bend away. The setting "click on a terminal" on `select` only selects it (decisions of the owner, 2026-12-17) |
+| Click | the empty canvas, a wire started by a click or by W | A bend, on the grid of 8 of the frame under it: a `via` of the wire in that frame (2.7). On a node or a wire, nothing, and the status bar says why; on the tabs of a structure, the arm, so that an input of another arm can be reached; on an edge that takes the wire, what a drop there does (decisions of the owner, 2026-12-17) |
+| Alt+click | a wire | Starts a branch from the nearest point of the grid on it, as Alt+drag does, then goes on as a wire by clicks (2.7) |
+| Click | a node, a wire, a constant | Selects it, as 2.5 draws it; a wire selects its whole value. A click on the box of an inline constant selects nothing: it gives its terminal the focus, as the keys do (below), and Delete removes the constant, Enter opens its field; a double-click edits it (2.7; decisions of the owner, 2026-12-17) |
 | Shift+click, Ctrl+click | a node, a wire | Adds it to the selection, or removes it |
 | Drag | the empty canvas | Selects the nodes that the rectangle touches. Setting: "drag on the empty canvas pans", Shift+drag then selects |
 | Middle drag, wheel, two fingers | anywhere | Pans; Shift+wheel pans sideways; Ctrl+wheel or a pinch zooms around the pointer, as the viewer does |
@@ -693,6 +696,7 @@ second after; `always` keeps them whenever the drawing goes past the view (decis
 | Ctrl+P | The palette of the project: functions, types and files; `>` commands, `@` nodes, `:` a line ([ide.md](ide.md) 5) *(proposed)* |
 | Ctrl+Tab, Ctrl+Shift+Tab | The tabs in the order of their use, Control on macOS too ([ide.md](ide.md) 3) *(proposed)* |
 | F8, Shift+F8 | Moves the focus to the next or the previous diagnostic, on what it names (2.5) |
+| Backspace, a wire started by a click or by W | Takes its last bend away, and nothing else (2.7; decision of the owner, 2026-12-17) |
 | Escape | Cancels the gesture in progress; otherwise goes up one level (a terminal to its node, a node inside a structure to that structure); otherwise clears the selection |
 | Tab, the arrows, Enter, W, Ctrl+arrows | Moving around and wiring without a pointer (below) |
 
@@ -1028,11 +1032,15 @@ written on a terminal, named (3.1), the default of an input of the function, the
 input, and the inputs that would take it are lit as for a drag (2.5).
 
 - **Bends.** Each click on the empty canvas puts one on the grid of 8; Backspace takes the last one away. They are the
-  `via` points of the wire, each in the entry of the frame where it was clicked (spec 11).
+  `via` points of the wire, each in the entry of the frame where it was clicked (spec 11). A click on a node or a wire
+  adds none, and the status bar says why. A bend in a frame that the finished wire does not cross, past a loop that it
+  leaves, or where the file cannot name the wire yet (a value of a variadic parameter, a part that an edge adds), is
+  left out, and the status bar says how many (decisions of the owner, 2026-12-17).
 - **The end.** A click on a terminal ends the wire, and does what a drop there does: it replaces a wire (2.4), takes the
   value out of a loop, adds an output to an arm, reads Alt as a drop does. Over an input that refuses it, the click
   writes nothing, the reason shows (2.5) and the wire goes on. Nothing is written before the end. Escape gives the wire
-  up and leaves the terminal selected, so that Delete then empties it.
+  up and leaves the terminal selected; Delete gives it up and empties the terminal at once, as a click and Delete did
+  before 0.8.0 (decision of the owner, 2026-12-17).
 - **The list.** Space or a right-click, a wire started, opens the list of nodes, filtered; the node chosen is wired, the
   bends kept.
 - **A double-click on an input** that holds nothing opens its field, as in 2.6: the second click on the same terminal

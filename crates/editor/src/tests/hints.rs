@@ -93,7 +93,7 @@ fn a_terminal_says_only_the_rows_that_hold_for_it() {
         units_of((port.x, port.y))
     };
     let wired = at_of("y.a");
-    let said = format!("drag: wire · {CTRL}+drag: move the end of its wire · click: select");
+    let said = format!("drag: wire · {CTRL}+drag: move the end of its wire · click: start a wire");
     assert_eq!(hint_at(&ctx, &mut canvas, wired, 0.1, egui::Modifiers::NONE, &shown).as_deref(), Some(said.as_str()));
     assert_eq!(hint_at(&ctx, &mut canvas, wired, 0.2, egui::Modifiers::ALT, &shown), None);
     let free = at_of("y.b");

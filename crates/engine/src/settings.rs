@@ -99,6 +99,7 @@ pub const ROUTE_WITH_SHIFT_ALT: &str = "editor.route_with_shift_alt";
 pub const AUTOPATCH: &str = "editor.autopatch";
 pub const INTO_WIRE: &str = "editor.into_wire";
 pub const RIGHT_CLICK: &str = "editor.right_click";
+pub const CLICK_TERMINAL: &str = "editor.click_terminal";
 pub const RECORD_VALUES: &str = "run.record_values";
 pub const REAL_TIME: &str = "run.real_time";
 pub const OPERATOR_WINDOW: &str = "panel.operator_window";
@@ -197,6 +198,13 @@ pub const KEYS: &[Key] = &[
         "Right-click on the empty canvas",
         "List: the list of the structures and the functions. Menu: a menu first, with Add a node and Paste.",
         Kind::Choice(&["list", "menu"], "list"),
+        true,
+    ),
+    key(
+        CLICK_TERMINAL,
+        "Click on a terminal",
+        "Wire: a click selects the terminal and starts a wire, each click on the canvas a bend. Select: it only selects it.",
+        Kind::Choice(&["wire", "select"], "wire"),
         true,
     ),
     key(RECORD_VALUES, "Record values", "A run records its values, its trace, for the wires.", Kind::Bool(false), false),
@@ -503,6 +511,7 @@ impl Stores {
             autopatch: on(AUTOPATCH),
             into_wire: on(INTO_WIRE),
             right_click_menu: named(RIGHT_CLICK) == "menu",
+            click_terminal_selects: named(CLICK_TERMINAL) == "select",
             record_values: on(RECORD_VALUES),
             real_time: on(REAL_TIME),
             ai: on(AI_ENABLED),
@@ -573,6 +582,8 @@ pub struct Values {
     pub into_wire: bool,
     /// `editor.right_click` is `menu`: a right-click on the empty canvas opens a menu before the list (notation 2.7).
     pub right_click_menu: bool,
+    /// `editor.click_terminal` is `select`: a click on a terminal only selects it, and starts no wire (notation 2.7).
+    pub click_terminal_selects: bool,
     pub record_values: bool,
     /// `run.real_time`: the clock of a run of the window (ide.md 2, #578); the operator window runs in real time whatever it is.
     pub real_time: bool,
@@ -893,6 +904,16 @@ mod tests {
         stores.project.insert(RIGHT_CLICK.to_owned(), json!("menu"));
         assert!(stores.values().right_click_menu);
         assert!(find(RIGHT_CLICK).unwrap().refuses(&json!("palette")).is_some());
+    }
+
+    /// `editor.click_terminal` on `select` only selects a terminal (notation 2.7); `wire` is the default.
+    #[test]
+    fn a_click_on_a_terminal_starts_a_wire_but_on_select() {
+        let mut stores = Stores::default();
+        assert!(!stores.values().click_terminal_selects);
+        stores.project.insert(CLICK_TERMINAL.to_owned(), json!("select"));
+        assert!(stores.values().click_terminal_selects);
+        assert!(find(CLICK_TERMINAL).unwrap().refuses(&json!("drag")).is_some());
     }
 
     /// `editor.drag_between_frames` on `stay` swaps the two drops over another frame (notation 2.4); `move` is the default.

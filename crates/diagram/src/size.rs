@@ -220,6 +220,9 @@ pub struct Sized {
     pub outputs: Vec<(i64, i64)>,
     /// The centre of the `after:` terminal, when the node has one.
     pub order: Option<(i64, i64)>,
+    /// Where it would stand on a call that has none (notation 2.7, "The first `after:` of a node"): the editor shows it on
+    /// hover and while a wire is drawn.
+    pub latent_order: Option<(i64, i64)>,
     /// Where an order wire from its label starts: right after the label, at its middle.
     pub label_end: Option<(i64, i64)>,
     /// A `match` or a `handle` in tabs: the wires in its margins that each arm draws, from the top-left of the block.
@@ -277,6 +280,7 @@ impl Sized {
             inputs: Vec::new(),
             outputs: Vec::new(),
             order: None,
+            latent_order: None,
             label_end: None,
             arms: Vec::new(),
             reaches: Vec::new(),
@@ -870,6 +874,12 @@ fn stack_pills(
     (reach, left, at_places)
 }
 
+/// Where the `after:` of a compact block that has none would stand (notation 2.7): at `after` when an outline moves it,
+/// else on the top edge 8 from the left, as `compact_marks_at` places one.
+fn latent_order(node: &Node<'_>, after: Option<(i64, i64)>) -> Option<(i64, i64)> {
+    (!node.after).then(|| after.unwrap_or((style::grid(), 0)))
+}
+
 /// A compact block (a square or an oblong) from its terminals on their places (notation 3.2).
 fn compact(width: i64, height: i64, shapes: Vec<Shape>, drawn: AtPlaces, order: Option<(i64, i64)>) -> Sized {
     Sized {
@@ -1271,7 +1281,7 @@ impl Sizer {
         let drawn = self.terminals(node, &places, width, &mut shapes);
         let order = self.compact_marks(node, width, side, inks.ink, &mut shapes);
         let raised = if above.is_some() { band_height } else { 0 };
-        Sized { above: raised, coarse: inks.coarse(), ..compact(width, side, shapes, drawn, order) }
+        Sized { above: raised, coarse: inks.coarse(), latent_order: latent_order(node, None), ..compact(width, side, shapes, drawn, order) }
     }
 
     /// A compact block whose function places its terminals (spec 11.2, notation 3.2): as large as its places, each
@@ -1537,6 +1547,7 @@ impl Sizer {
         // The `after:` terminal starts where the outline crosses its place, wherever that is (11.4).
         let after = drawn.as_ref().and_then(|(drawn, _)| crossing(drawn, BlockSide::Top, style::grid()));
         let order = self.compact_marks_at(node, height, after, always, inks.ink, &mut shapes);
+        let latent_order = latent_order(node, after);
         // A lane above the block for each wire of a terminal off its default side, the outputs first, then the inputs;
         // below it for the bottom side, counted up from the bottom of what the node reserves there.
         let (mut lane, mut lane_below, mut beside_left, mut beside_right) = (0_i64, 0_i64, 0_i64, 0_i64);
@@ -1579,6 +1590,7 @@ impl Sizer {
         let below = under.max(reach_bottom) + lane_below * gap;
         let below = (below + style::grid() - 1).div_euclid(style::grid()) * style::grid();
         Sized {
+            latent_order,
             coarse: inks.coarse(),
             lanes: (lanes_in, lanes_out),
             held: places.held.clone(),
@@ -1681,7 +1693,7 @@ impl Sizer {
         }
         let drawn = self.terminals(node, &places, width, &mut shapes);
         let order = self.compact_marks(node, width, height, "node.title", &mut shapes);
-        compact(width, height, shapes, drawn, order)
+        Sized { latent_order: latent_order(node, None), ..compact(width, height, shapes, drawn, order) }
     }
 
     /// A block in standard view (notation 3.1, with the numbers decided at step 2 of M0v): the name as a header, the
@@ -1831,7 +1843,19 @@ impl Sizer {
             }
         }
         let order = node.after.then_some((0, style::standard_header() / 2));
-        Sized { left, right: half, inputs, outputs, order, reaches, constants, category: category_at, ..Sized::new(width, height, shapes) }
+        let latent_order = (!node.after).then_some((0, style::standard_header() / 2));
+        Sized {
+            left,
+            right: half,
+            inputs,
+            outputs,
+            order,
+            latent_order,
+            reaches,
+            constants,
+            category: category_at,
+            ..Sized::new(width, height, shapes)
+        }
     }
 
     /// The icon of the function, in the numbers its file writes (spec 11.1); its texts cut at 40 cells (decided at

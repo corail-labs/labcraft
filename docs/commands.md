@@ -1134,6 +1134,7 @@ saying so (decision of the owner, 2026-11-15).
 | `editor.autopatch` | boolean | `true` | yes | Autopatch from the keyboard (visual notation 2.6) |
 | `editor.into_wire` | boolean | `true` | yes | Inserting into a wire (visual notation 2.6) |
 | `editor.right_click` | `list`, `menu` | `list` | yes | What a right-click on the empty canvas opens: the list of quick insertion, or a menu with "Add a node…" and "Paste" (visual notation 2.7) |
+| `editor.click_terminal` | `wire`, `select` | `wire` | yes | What a click on a terminal does: `wire` selects it and starts a wire, `select` only selects it (visual notation 2.7) |
 | `run.record_values` | boolean | `false` | no | A run records its values, its trace, for the wires (ide.md 3) |
 | `run.real_time` | boolean | `true` | no | A run of the window goes on the real clock (`mode: "real_time"`); off, on the simulated clock; the operator window runs in real time whatever it says, and `run.start` keeps its own default (ide.md 3) |
 | `ai.enabled` | boolean | `true` | no | The switch of AI: off, no agent attaches to the window, and the window shows nothing of AI (ide.md 8) |
@@ -1318,11 +1319,10 @@ stay with it.
 
 The fuzz of `edit` (architecture 12.10) runs the commands that edit with the others.
 
-**The settings.** `editor.right_click` is built, in 9.7.
+**The settings.** `editor.right_click` and `editor.click_terminal` are built, in 9.7.
 
 | Key | Values | Default | Project | What it does |
 |---|---|---|---|---|
-| `editor.click_terminal` | `wire`, `select` | `wire` | yes | What a click on a terminal does: `wire` selects it and starts a wire, `select` only selects it (visual notation 2.7) |
 | `view.constant_names` | boolean | `false` | no | The name of every named constant beside it, those that a gesture gave included (visual notation 2.7) |
 
 ## 10. Left for later

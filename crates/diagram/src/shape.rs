@@ -638,6 +638,11 @@ pub struct Port {
     pub input: bool,
     /// The `after:` of a node (R-15): it takes an order wire from any value.
     pub order: bool,
+    /// An `after:` that the call does not have yet, where it would stand (notation 2.7, "The first `after:` of a node"):
+    /// not drawn, the editor shows it on hover of its node and while a wire is drawn, and a wire ended there writes it.
+    /// These come after every other port.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub latent: bool,
     /// A terminal of a frame: of the function, or of the body of a structure.
     #[cfg_attr(feature = "serde", serde(default))]
     pub frame: bool,
@@ -935,6 +940,21 @@ pub struct ElementInput {
 }
 
 impl Drawing {
+    /// Its ports but the latent `after:` (notation 2.7), which come last: those that a click, the focus and AccessKit
+    /// reach. An index into them is an index into [`Drawing::ports`].
+    pub fn real_ports(&self) -> &[Port] {
+        let real = self.ports.partition_point(|port| !port.latent);
+        self.ports.get(..real).unwrap_or_default()
+    }
+
+    /// The latent `after:` of the node `placed`, by its index in [`Drawing::ports`]: where an `after:` would stand on a
+    /// call that has none (notation 2.7). The latent ones go by node.
+    pub fn latent_order_of(&self, placed: usize) -> Option<usize> {
+        let first = self.real_ports().len();
+        let latent = self.ports.get(first..)?;
+        latent.binary_search_by_key(&Some(placed), |port| port.placed).ok().map(|at| first + at)
+    }
+
     /// Where a node is in its frame, in hundredths, as its `node … at` entry would write it (spec 11): what a move by
     /// `[dx, dy]` of a node placed automatically starts from (architecture 12.3).
     pub fn in_frame(&self, placed: usize) -> Option<(i64, i64)> {

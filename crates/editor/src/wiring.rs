@@ -1,5 +1,5 @@
-//! A wire being drawn (notation 2.4, 2.5, 2.6): from a terminal, by a drag or by W, to a terminal that would take it.
-//! Nothing is written meanwhile. The terminals that would take it get a ring; near one, the wire snaps to it on a square
+//! A wire being drawn (notation 2.4, 2.5, 2.6, 2.7): from a terminal, by a drag, by a click or by W, to a terminal that
+//! would take it, one state and one verdict for the three (architecture 15.2). Nothing is written meanwhile. The terminals that would take it get a ring; near one, the wire snaps to it on a square
 //! route, the one of a drag (decision of the owner, 2026-11-17), its route coming with the drop; over one that would
 //! refuse it, the wire is dashed in `mark.invalid` and the reason stands where it would be dropped. The drop is one
 //! `wire.connect`, which judges the wire again (architecture 12.6).
@@ -20,8 +20,10 @@ pub(crate) const RETRACT_SECONDS: f64 = 0.2;
 pub(crate) enum State {
     /// The primary button draws it.
     Dragging,
-    /// From the keyboard (W): Tab goes through the terminals that would take it, Enter wires it.
-    Keys,
+    /// Started by a click or by W (notation 2.6, 2.7): it follows the pointer, each click on the empty canvas adds a bend
+    /// and a click on a terminal ends it; Tab goes through the terminals that would take it, Enter wires it, Backspace
+    /// takes the last bend away.
+    Clicks,
     /// Asked of the host: it shows until the new drawing comes, or the host says it failed.
     Asked,
 }
@@ -56,6 +58,36 @@ pub(crate) struct Wiring {
     pub asked_at: Option<f64>,
     /// A branch drawn from a wire (notation 2.4): it starts at its junction on the wire.
     pub branch: Option<Branch>,
+    /// The bends clicked on the empty canvas, in the order of the clicks (notation 2.7, "A wire by clicks").
+    pub bends: Vec<Bend>,
+    /// Whether the pointer leads it: it moved since the wire started, so that the list places a node there rather than
+    /// beside its terminal.
+    pub pointer: bool,
+}
+
+/// A bend of a wire by clicks: on the grid of 8 of the frame where it was clicked, the body of that frame and the point in
+/// its units, its `via` (spec 11), and the point on the canvas, in units.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Bend {
+    pub body: usize,
+    pub via: (i64, i64),
+    pub at: Pos2,
+}
+
+impl Bend {
+    /// The same bend over a new drawing: in the frame of the same structure and arm, or of the function; none when that
+    /// frame is gone.
+    pub fn again(&self, old: &Drawing, new: &Drawing) -> Option<Bend> {
+        let key = |drawing: &Drawing, body: usize| {
+            let found = drawing.bodies.get(body)?;
+            let owner = found.owner.and_then(|owner| drawing.placed.get(owner)).map(|owner| owner.name.clone());
+            Some((owner, found.arm.clone()))
+        };
+        let wanted = key(old, self.body)?;
+        let body = (0..new.bodies.len()).find(|&body| key(new, body).as_ref() == Some(&wanted))?;
+        let origin = new.bodies.get(body)?.origin;
+        Some(Bend { body, via: self.via, at: unit((origin.0 + self.via.0 * 100, origin.1 + self.via.1 * 100)) })
+    }
 }
 
 /// Where a branch starts: its junction, in hundredths, on the grid of 8 of the frame, on a segment of the wire, and
@@ -70,6 +102,26 @@ pub(crate) struct Branch {
 
 /// Points in hundredths, or in units.
 type Path = Vec<(i64, i64)>;
+
+/// A wire as `wire.route` names it, and its points in units of its frame.
+type Route = (String, Vec<(i64, i64)>);
+
+/// The points that one `wire.route` takes at most (commands.md 6.7).
+const MOST_BENDS: usize = 256;
+
+/// The end of a wire into `reader` as `wire.route` names it in the frame of the reader (spec 11): the input of a node,
+/// an output of the function, or for a part of a structure (`next`, `until`, `collect`, `yield`), the structure; none
+/// for a value of a variadic parameter or an element of an array, which no entry names yet.
+fn reader_entry(drawing: &Drawing, reader: &Port) -> Option<String> {
+    if reader.frame && reader.placed.is_some() {
+        return reader.placed.and_then(|placed| drawing.placed.get(placed)).map(|node| node.name.clone()).filter(|name| !name.is_empty());
+    }
+    let numbered = |name: &str| name.contains('.') || name.starts_with(|letter: char| letter.is_ascii_digit());
+    if reader.name.split_once('.').is_some_and(|(_, name)| numbered(name)) && !reader.order {
+        return None;
+    }
+    Some(wire_end(reader))
+}
 
 /// How far a branch from a vertical goes across before it turns to its reader, in hundredths *(proposed)*.
 const ACROSS: i64 = 1_600;
@@ -101,7 +153,18 @@ impl Wiring {
     /// A wire from the port `from`; none from a port that no command wires yet.
     pub fn new(drawing: &Drawing, from: usize, at: Pos2, state: State) -> Option<Wiring> {
         drawing.ports.get(from).filter(|port| !port.name.is_empty())?;
-        Some(Wiring { from, taken: Taken::Nothing, verdicts: wiring(drawing, from), at, over: None, state, asked_at: None, branch: None })
+        Some(Wiring {
+            from,
+            taken: Taken::Nothing,
+            verdicts: wiring(drawing, from),
+            at,
+            over: None,
+            state,
+            asked_at: None,
+            branch: None,
+            bends: Vec::new(),
+            pointer: false,
+        })
     }
 
     /// A drag from the pill of the inline constant of the input `from`, whose box is `pill` in units (notation 2.6).
@@ -113,7 +176,18 @@ impl Wiring {
         // The named constant goes in the frame of its node, which a command must name (commands.md 9.2).
         crate::frames::in_frame_of(drawing, port.body)?;
         let taken = Taken::Constant { corner: hundredths(pill.min), start: hundredths(pill.right_center()) };
-        Some(Wiring { from, taken, verdicts: constant_wiring(drawing, from), at, over: None, state: State::Dragging, asked_at: None, branch: None })
+        Some(Wiring {
+            from,
+            taken,
+            verdicts: constant_wiring(drawing, from),
+            at,
+            over: None,
+            state: State::Dragging,
+            asked_at: None,
+            branch: None,
+            bends: Vec::new(),
+            pointer: false,
+        })
     }
 
     /// Ctrl and a drag on a wired terminal: the end of its wire (an input), or every wire of its value (an output).
@@ -134,6 +208,8 @@ impl Wiring {
                 state: State::Dragging,
                 asked_at: None,
                 branch: None,
+                bends: Vec::new(),
+                pointer: false,
             });
         }
         let readers: Vec<usize> = drawing
@@ -171,7 +247,18 @@ impl Wiring {
                 }
             }
         }
-        Some(Wiring { from, taken: Taken::Readers(readers), verdicts, at, over: None, state: State::Dragging, asked_at: None, branch: None })
+        Some(Wiring {
+            from,
+            taken: Taken::Readers(readers),
+            verdicts,
+            at,
+            over: None,
+            state: State::Dragging,
+            asked_at: None,
+            branch: None,
+            bends: Vec::new(),
+            pointer: false,
+        })
     }
 
     /// A drag on the wire of `group` that starts a branch (with the modifier, or plain on `branch`, notation 2.6),
@@ -259,7 +346,144 @@ impl Wiring {
         {
             return vec![path.into_iter().map(unit).collect()];
         }
+        // A wire by clicks, or with bends: as the drawing will route it (notation 2.2), from its value across then down to
+        // each bend, and from the last down to the height of its reader, then across to it. The pointer, on no terminal, is
+        // the next bend it would make, so that a click changes nothing of what shows (decisions of the owner, 2026-12-17).
+        let free = self.over.is_none() && self.state == State::Clicks;
+        if (free || !self.bends.is_empty())
+            && let Some(start) = drawing.ports.get(self.from)
+        {
+            let first = hundredths(self.branch.map_or_else(|| centre(start), |branch| unit(branch.at)));
+            let end = hundredths(self.over.and_then(|over| drawing.ports.get(over)).map_or(self.at, centre));
+            let mut bends: Vec<(i64, i64)> = self.bends.iter().map(|bend| hundredths(bend.at)).collect();
+            let mut points = Vec::new();
+            if start.input {
+                // In the order of the wire, from the pointer (or the output it snaps to) to the input.
+                bends.reverse();
+                points.push(end);
+                labcraft_diagram::through_points(&mut points, &bends);
+                down_then_across(&mut points, first);
+            } else {
+                points.push(first);
+                labcraft_diagram::through_points(&mut points, &bends);
+                if free {
+                    labcraft_diagram::through_points(&mut points, &[end]);
+                } else {
+                    down_then_across(&mut points, end);
+                }
+            }
+            return vec![labcraft_diagram::simplify(points).into_iter().map(unit).collect()];
+        }
         self.ends(drawing).into_iter().map(|(from, to)| route(from, to)).collect()
+    }
+
+    /// A bend clicked at `at`, in the frame of `body`, `via` its point in units of that frame on its grid of 8.
+    pub fn bend(&mut self, drawing: &Drawing, body: usize, via: (i64, i64)) {
+        let origin = drawing.bodies.get(body).map_or((0, 0), |found| found.origin);
+        let at = unit((origin.0 + via.0 * 100, origin.1 + via.1 * 100));
+        self.bends.push(Bend { body, via, at });
+    }
+
+    /// The `wire.route` that the bends make once the wire reaches `port` (commands.md 9.11, "A wire with bends"), each wire
+    /// as `wire.route` names it in its frame (spec 11), and how many bends are left out (decision of the owner, 2026-12-17).
+    /// A wire that leaves a loop (`through`) keeps none: past its passage, its value has a name that the command gives.
+    pub fn routes(&self, drawing: &Drawing, port: usize, through: &[&str]) -> (Vec<Route>, usize) {
+        let (Some(start), Some(end)) = (drawing.ports.get(self.from), drawing.ports.get(port)) else { return (Vec::new(), self.bends.len()) };
+        let (source, reader) = if start.input { (end, start) } else { (start, end) };
+        // Out of a loop, the wire in the frame of its value goes to the loop, which names it (`value -> loop`); past its
+        // passage, its value has a name that the command gives: those bends are left out.
+        let (frames, mut left_out) = if through.is_empty() {
+            self.frames(drawing, source.body, reader.body)
+        } else {
+            let owner = drawing.bodies.get(source.body).and_then(|body| body.owner).and_then(|owner| drawing.placed.get(owner));
+            let (frames, left_out) = self.frames(drawing, source.body, source.body);
+            match owner.filter(|owner| !owner.name.is_empty()) {
+                Some(owner) => (frames.into_iter().map(|(_, via)| (Some(owner.name.clone()), via)).collect(), left_out),
+                None => (Vec::new(), self.bends.len()),
+            }
+        };
+        let reader_entry = reader_entry(drawing, reader);
+        let mut routes: Vec<Route> = Vec::new();
+        for (into, mut via) in frames {
+            let name = match (into, &reader_entry) {
+                (Some(structure), _) => format!("{} -> {structure}", source.value),
+                (None, Some(end)) => format!("{} -> {end}", source.value),
+                // A reader that `wire.route` cannot name yet (a value of a variadic parameter, spec 11).
+                (None, None) => {
+                    left_out += via.len();
+                    continue;
+                }
+            };
+            // `wire.route` takes 256 points at most (commands.md 6.7).
+            if via.len() > MOST_BENDS {
+                left_out += via.len() - MOST_BENDS;
+                via.truncate(MOST_BENDS);
+            }
+            routes.push((name, via));
+        }
+        // Two frames that name the wire alike (a wire into a structure whose part it reaches, `x -> y` outside and inside):
+        // the frame of the reader keeps its bends, the other leaves them out.
+        let mut kept: Vec<Route> = Vec::new();
+        for route in routes.into_iter().rev() {
+            if kept.iter().any(|(name, _)| *name == route.0) {
+                left_out += route.1.len();
+            } else {
+                kept.push(route);
+            }
+        }
+        kept.reverse();
+        (kept, left_out)
+    }
+
+    /// The bends of a wire from a value in the frame of `source` to a reader in the frame of `reader`, by frame from the
+    /// value down to the reader, each with the structure that the wire goes into from that frame, none in the frame of
+    /// the reader; and how many lie in a frame that it does not cross, which are left out. A frame of a structure that a
+    /// command cannot name keeps none.
+    pub fn frames(&self, drawing: &Drawing, source: usize, reader: usize) -> (Vec<crate::quick::FrameBends>, usize) {
+        if self.bends.is_empty() {
+            return (Vec::new(), 0);
+        }
+        // In the order of the wire, from its value to its reader.
+        let mut bends: Vec<Bend> = self.bends.clone();
+        if drawing.ports.get(self.from).is_some_and(|start| start.input) {
+            bends.reverse();
+        }
+        // Each frame crossed, with the structure the wire goes into from there; none in the frame of the reader, and a
+        // frame whose structure has no name that a command gives cannot be named.
+        let mut crossed: Vec<(usize, Option<Option<String>>)> = Vec::new();
+        let mut body = reader;
+        let mut into: Option<Option<String>> = Some(None);
+        for _ in 0..=drawing.bodies.len() {
+            crossed.push((body, into.clone()));
+            if body == source {
+                break;
+            }
+            let Some(owner) = drawing.bodies.get(body).and_then(|found| found.owner).and_then(|owner| drawing.placed.get(owner)) else { break };
+            into = (!owner.name.is_empty()).then(|| Some(owner.name.clone()));
+            body = owner.body;
+        }
+        if crossed.last().is_none_or(|(body, _)| *body != source) {
+            crossed.clear();
+        }
+        let mut frames = Vec::new();
+        for (body, into) in crossed.iter().rev() {
+            let Some(into) = into else { continue };
+            let mut via: Vec<(i64, i64)> = bends.iter().filter(|bend| bend.body == *body).map(|bend| bend.via).collect();
+            // A branch starts at its junction, its first point (notation 2.4), whether or not its frame has bends; one off
+            // the grid of units is left to the drawing, as for a branch by a drag.
+            if let Some(branch) = self.branch.filter(|branch| branch.body == *body)
+                && (branch.at.0 - branch.origin.0) % 100 == 0
+                && (branch.at.1 - branch.origin.1) % 100 == 0
+            {
+                via.insert(0, (crate::rerouting::unit(branch.at.0 - branch.origin.0), crate::rerouting::unit(branch.at.1 - branch.origin.1)));
+            }
+            if !via.is_empty() {
+                frames.push((into.clone(), via));
+            }
+        }
+        let kept = |bend: &Bend| crossed.iter().any(|(body, into)| *body == bend.body && into.is_some());
+        let left_out = bends.iter().filter(|bend| !kept(bend)).count();
+        (frames, left_out)
     }
 
     /// The terminal under the pointer that is an end of this wire, within `reach` units, shown.
@@ -347,15 +571,21 @@ impl Wiring {
         let (source, target) = if start.input { (end, start) } else { (start, end) };
         Some(match &self.taken {
             Taken::Nothing => {
-                // A branch names its wire by its value and the input it reaches, as `wire.route` names it.
-                let route = self.branch_route(target).map(|(_, points)| (format!("{} -> {}", source.value, target.name), points));
+                // A branch names its wire by its value and the input it reaches, as `wire.route` names it; bends clicked
+                // give the routes of the frames they lie in, a value out of a loop none (notation 2.7).
+                let routes = if !self.bends.is_empty() {
+                    self.routes(drawing, port, &through).0
+                } else {
+                    self.branch_route(target).map(|(_, points)| (format!("{} -> {}", source.value, target.name), points)).into_iter().collect()
+                };
                 crate::Intent::Wire {
                     from: start_name(drawing, source),
                     to: target.name.clone(),
                     arm: (!target.arm.is_empty()).then(|| target.arm.clone()),
                     replace,
                     accept_mismatch,
-                    route,
+                    routes,
+                    branch: self.branch.is_some(),
                     through,
                 }
             }
@@ -568,6 +798,15 @@ pub(crate) fn unit((x, y): (i64, i64)) -> Pos2 {
 /// A point in units, in hundredths, rounded: the inverse of [`unit`].
 pub(crate) fn hundredths(at: Pos2) -> (i64, i64) {
     ((at.x * 100.0).round() as i64, (at.y * 100.0).round() as i64)
+}
+
+/// From the last of `points` down to the height of `reader`, then across to it: how the drawing ends a wire after its last
+/// waypoint (notation 2.2).
+fn down_then_across(points: &mut Vec<(i64, i64)>, reader: (i64, i64)) {
+    if let Some(&(x, _)) = points.last() {
+        points.push((x, reader.1));
+    }
+    points.push(reader);
 }
 
 /// The square route from `from` to `to`, in units, as a wire snapped is drawn (notation 2.5).

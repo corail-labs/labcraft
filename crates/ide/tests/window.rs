@@ -4653,7 +4653,7 @@ fn the_status_bar_names_the_gestures_on_what_the_pointer_is_over() {
     assert!(harness.query_by_label(&format!("{alt}+drag: branch")).is_some());
     assert!(harness.query_by_label_contains("click: select").is_none());
     shot(&mut harness, "status-hint-wire-alt");
-    let terminal = format!("drag: wire · {ctrl}+drag: move the end of its wire · click: select");
+    let terminal = format!("drag: wire · {ctrl}+drag: move the end of its wire · click: start a wire");
     hover(&mut harness, to, Modifiers::NONE);
     assert!(harness.query_by_label(&terminal).is_some(), "no `{terminal}`");
     shot(&mut harness, "status-hint-terminal");
@@ -4965,3 +4965,5 @@ mod structures;
 mod types;
 #[path = "window/units.rs"]
 mod units;
+#[path = "window/wires.rs"]
+mod wires;

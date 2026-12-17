@@ -1448,7 +1448,7 @@ fn each_field_of_a_template_is_an_input_wired_or_not() {
         let Drawn::Drawing(drawing) = draw(&checked, index_of(&checked, "main.lcf"), &names, &ViewState::default(), &DiagramLimits::default()) else {
             panic!()
         };
-        let ports: Vec<_> = drawing.ports.iter().filter(|port| port.input && port.name.starts_with("t.")).collect();
+        let ports: Vec<_> = drawing.real_ports().iter().filter(|port| port.input && port.name.starts_with("t.")).collect();
         let named: Vec<&str> = ports.iter().map(|port| port.name.as_str()).collect();
         assert_eq!(named, ["t.template", "t.a", "t.b"], "{call}");
         // The template takes no wire; its fields do.
@@ -1539,7 +1539,7 @@ fn a_template_that_does_not_read_has_no_field_and_an_argument_by_position_takes_
             panic!()
         };
         let ports: Vec<(&str, bool)> = drawing
-            .ports
+            .real_ports()
             .iter()
             .filter(|port| port.input && port.name.starts_with("t."))
             .map(|port| (port.name.as_str(), port.never.is_empty()))
@@ -5664,4 +5664,26 @@ fn a_structure_that_gives_nothing_has_no_terminal_on_its_right() {
     );
     // Its output, and the `yield` of each of its two arms.
     assert_eq!((right(&dropped), written(&dropped)), (3, 2));
+}
+
+/// A call without `after:` has the order terminal where one would stand, latent, after every other port: it takes an
+/// order wire from any value, as `wire.connect` to `node.after` writes it (notation 2.7, #349). A call that has one keeps
+/// it, and has no latent one; a structure has none. Written by hand from notation 2.7 and 3.1.
+#[test]
+fn a_call_without_after_has_a_latent_order_terminal_that_takes_any_value() {
+    let text =
+        "labcraft 1\n\nuse core\n\nfn main(x: f64, flag: bool) -> (y: f64) {\n    a = core.mul(x, 2.0)\n    y = core.add(a, 1.0, after: flag)\n}\n";
+    let (checked, names) = checked(&[("main.lcf", text)]);
+    let Drawn::Drawing(drawing) = draw(&checked, index_of(&checked, "main.lcf"), &names, &ViewState::default(), &DiagramLimits::default()) else {
+        panic!()
+    };
+    let orders: Vec<(&str, bool)> = drawing.ports.iter().filter(|port| port.order).map(|port| (port.name.as_str(), port.latent)).collect();
+    assert_eq!(orders, [("y.after", false), ("a.after", true)]);
+    let first_latent = drawing.real_ports().len();
+    assert!(drawing.ports[first_latent..].iter().all(|port| port.latent), "the latent ones come last");
+    let a = drawing.placed.iter().position(|placed| placed.name == "a").unwrap();
+    assert_eq!(drawing.latent_order_of(a), Some(first_latent));
+    let flag = drawing.ports.iter().position(|port| port.name == "flag" && !port.input).unwrap();
+    let verdicts = crate::wiring(&drawing, flag);
+    assert!(matches!(verdicts[first_latent], Some(crate::Verdict::Takes { replaces: false, .. })), "{:?}", verdicts[first_latent]);
 }

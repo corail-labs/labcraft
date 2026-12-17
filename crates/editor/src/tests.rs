@@ -13,6 +13,7 @@ use labcraft_types::{Interner, Limits, WireName};
 use super::*;
 
 mod access;
+mod clicks;
 mod constants;
 mod events;
 mod gestures;
@@ -1115,8 +1116,10 @@ fn a_node_with_no_name_is_named_by_its_line_and_a_click_on_a_wire_asks_for_each_
     let group = drawn.groups.iter().position(|group| group.wire.as_ref().is_some_and(|wire| wire.value == "a")).unwrap();
     let wire = drawn.groups[group].wire.as_ref().unwrap();
     assert_eq!(names(&wire.named), ["a -> @7.a", "a -> y.x", "a -> z.a"], "by hand: `add(a, b)`, `neg(x)`, `mul(a, b)`");
+    // The middle of its longest segment, away from the terminals, whose click starts a wire (notation 2.7).
     let path = &wire.readers[0].1;
-    let on_wire = Pos2::new((path[0].0 + path[1].0) as f32 / 200.0, (path[0].1 + path[1].1) as f32 / 200.0);
+    let (a, b) = path.windows(2).map(|pair| (pair[0], pair[1])).max_by_key(|(a, b)| (b.0 - a.0).abs() + (b.1 - a.1).abs()).unwrap();
+    let on_wire = Pos2::new((a.0 + b.0) as f32 / 200.0, (a.1 + b.1) as f32 / 200.0);
     let (_, intents) = click_with(&ctx, &mut canvas, on_wire, 0.6, egui::Modifiers::NONE, &Shown::default());
     assert_eq!(intents, vec![selecting(&[], &wire.named, &[])]);
 }
@@ -1440,7 +1443,16 @@ fn port_of(drawing: &Drawing, name: &str, input: bool) -> Pos2 {
 }
 
 fn wiring_of(from: &str, to: &str, replace: bool) -> Intent {
-    Intent::Wire { from: from.to_owned(), to: to.to_owned(), arm: None, replace, accept_mismatch: false, route: None, through: Vec::new() }
+    Intent::Wire {
+        from: from.to_owned(),
+        to: to.to_owned(),
+        arm: None,
+        replace,
+        accept_mismatch: false,
+        routes: Vec::new(),
+        branch: false,
+        through: Vec::new(),
+    }
 }
 
 /// A drag of the primary button from `from` to `to`, with `modifiers` held, over frames from `time`: what it asks for.
@@ -1555,7 +1567,8 @@ fn a_wire_that_the_input_refuses_writes_nothing_and_says_why() {
             arm: None,
             replace: true,
             accept_mismatch: true,
-            route: None,
+            routes: Vec::new(),
+            branch: false,
             through: Vec::new()
         }]
     );
@@ -1658,7 +1671,8 @@ fn the_focus_of_a_terminal_follows_the_selection_and_alt_and_a_drag_on_the_frame
             arm: None,
             replace: true,
             accept_mismatch: true,
-            route: None,
+            routes: Vec::new(),
+            branch: false,
             through: Vec::new()
         }]
     );
@@ -1783,7 +1797,8 @@ fn alt_and_a_drag_on_a_wire_draw_a_branch_from_a_junction() {
         arm: None,
         replace: true,
         accept_mismatch: false,
-        route: Some(("a -> y.b".to_owned(), vec![(unit(jx - ox), unit(sy - oy))])),
+        routes: vec![("a -> y.b".to_owned(), vec![(unit(jx - ox), unit(sy - oy))])],
+        branch: true,
         through: Vec::new(),
     };
     assert_eq!(intents.last(), Some(&wired), "{intents:?}");

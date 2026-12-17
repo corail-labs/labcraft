@@ -59,7 +59,7 @@ pub use own::{BlockFields, CallBlock, Insertion, OutlineChoice, OwnBlock, hole_t
 pub use ports::{Refusal, Verdict, constant_wiring, occupied, passage_refusal, wiring};
 pub use preview::{PREVIEW_WORK, Preview, preview, square};
 pub use reframing::{Leaving, Reframing, reframing};
-pub use route::{on_segment, prefix_to, simplify};
+pub use route::{on_segment, prefix_to, simplify, through_points};
 pub use routing::Routing;
 pub use shape::{
     Area, ArmOf, ArrayBox, BEAD, BodyDrawn, CHEVRON_STROKE, COARSE_NODE, CategoryBox, Colour, Corner, Detail, Drawing, ElementBox, ElementInput,
@@ -565,6 +565,7 @@ fn shapes(
                 inputs: sized.inputs.iter().map(moved).collect(),
                 outputs: sized.outputs.iter().map(moved).collect(),
                 order: sized.order.as_ref().map(moved),
+                latent_order: sized.latent_order.as_ref().map(moved),
                 constants: sized.inputs.iter().enumerate().map(constant).collect(),
             })
         })
