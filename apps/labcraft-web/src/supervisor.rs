@@ -554,6 +554,7 @@ impl Supervisor {
             detached,
             opened: seen.opened.clone(),
             standard_everywhere: seen.standard_everywhere,
+            constant_names: seen.constant_names,
             tabs,
             settings: Arc::new(stores_of(&seen.settings)),
             preview: seen.preview.clone(),

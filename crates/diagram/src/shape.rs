@@ -685,6 +685,9 @@ pub struct Port {
     /// input of the function: what the pointer asks. None without one.
     #[cfg_attr(feature = "serde", serde(default))]
     pub constant: Option<Area>,
+    /// What a double-click on that constant does, by its shape; [`Opening::Field`] without one.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub opening: Opening,
     /// What it holds.
     pub holds: Holds,
     /// The value it gives, or that its wire carries; empty otherwise.
@@ -724,6 +727,31 @@ pub enum Holds {
     Hole,
     /// A required input that the call leaves out (`LC2101`).
     Missing,
+}
+
+/// The category of an `errors.make` or an `errors.raise_if`, text of the call with no terminal (notation 2.7).
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct CategoryBox {
+    /// Where its box is.
+    pub area: Area,
+    /// As the file writes it (`io.timeout`), empty for a hole.
+    pub text: String,
+    /// What `input.set_constant` takes as `to`: `b.category`.
+    pub to: String,
+}
+
+/// What a double-click on a constant does, by the shape that says its type (notation 2.7, the table of constants).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum Opening {
+    /// A number, a duration, a text, an array, a hole, a construction folded: a field in place.
+    #[default]
+    Field,
+    /// A boolean, which changes: the value that it has.
+    Toggle(bool),
+    /// An enumeration, an error category, `none`, a function reference: the list of its values.
+    List,
 }
 
 /// A drawing: what it draws, in the order of drawing, and its extent.
@@ -993,6 +1021,13 @@ pub struct Placed {
     /// For a named constant, where its value is drawn, its whole box (notation 2.7). None for another node.
     #[cfg_attr(feature = "serde", serde(default))]
     pub constant: Option<Area>,
+    /// What a double-click on that box does, by its shape; [`Opening::Field`] for another node.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub opening: Opening,
+    /// For an `errors.make` or an `errors.raise_if` that a command names, its category, which a double-click opens the list
+    /// of (notation 2.7); none for another node.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub category: Option<CategoryBox>,
     /// For a variadic call or an array in compact view, what `input.add_value` takes as `to`: the variadic parameter
     /// (`e3.errs`) or the array (`k`). Its bottom edge then adds and removes values (notation 2.6). Empty otherwise.
     #[cfg_attr(feature = "serde", serde(default))]

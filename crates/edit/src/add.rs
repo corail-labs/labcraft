@@ -135,7 +135,7 @@ pub(crate) fn constant(
     body: &[Step],
     edited: &mut Edited,
 ) -> Result<(), EditError> {
-    let operand = read_constant(edit, value)?;
+    let operand = read_named_constant(edit, judge, value)?;
     crate::imports::import_operand(edit, judge, &operand, name, edited)?;
     let taken = taken(edit);
     let named = match name {
@@ -173,13 +173,15 @@ pub(crate) fn set_constant(edit: &mut Edit, judge: &dyn Judge, constant: &str, v
     let function = edit.body_function()?.clone();
     let loc = crate::refs::node(edit, &function, &name, "constant")?;
     let statement = scope::statement(&function, &loc).ok_or_else(|| EditError::internal("a node that went"))?;
-    // A line `limit = 240 V` of one name, whose value reads no value of the function; a hole is a constant not written yet.
-    // A line that binds an output of the function to a constant makes no node (R-4).
+    // A line `limit = 240 V` of one name, whose value reads no value of the function; a hole is a constant not written yet,
+    // and a function reference is a constant (`measure = one`, spec 4). A line that binds an output of the function to a
+    // constant makes no node (R-4).
     let is_named_constant = match &statement.kind {
         StatementKind::Binding { targets, value: Rhs::Operand(held) } => match targets.as_ref() {
             [Target::Name(_, bound)] => {
                 let output = loc.body.is_empty() && function.signature.outputs.iter().any(|output| output.name == *bound);
-                !output && (is_constant(held) || matches!(held, Operand::Hole(_))) && crate::constant::values_read(&function, held).is_empty()
+                let constant = is_constant(held) || matches!(held, Operand::Hole(_)) || names_a_function(edit, judge, held);
+                !output && constant && crate::constant::values_read(&function, held).is_empty()
             }
             _ => false,
         },
@@ -193,7 +195,7 @@ pub(crate) fn set_constant(edit: &mut Edit, judge: &dyn Judge, constant: &str, v
             ),
         ));
     }
-    let operand = read_constant(edit, value)?;
+    let operand = read_named_constant(edit, judge, value)?;
     crate::imports::import_operand(edit, judge, &operand, None, edited)?;
     if !crate::constant::values_read(edit.body_function()?, &operand).is_empty() {
         return Err(EditError::invalid(
@@ -356,6 +358,34 @@ pub(crate) fn read_constant(edit: &mut Edit, value: &str) -> Result<Operand, Edi
         ));
     }
     Ok(operand.clone())
+}
+
+/// A constant as `constant.add` and `constant.set` read it: one that `read_constant` reads, or the name of a function of
+/// the library of the file, a function reference (commands.md 9.11, spec 4: `measure = one`). One of another library is a
+/// path, which `read_constant` reads. A value of the function comes first, as `check` reads a name (a value can bear the
+/// name of a function), and keeps the refusal of `read_constant`, as does any other bare name.
+fn read_named_constant(edit: &mut Edit, judge: &dyn Judge, value: &str) -> Result<Operand, EditError> {
+    let refusal = match read_constant(edit, value) {
+        Ok(operand) => return Ok(operand),
+        Err(refusal) => refusal,
+    };
+    let text = value.trim();
+    if !is_name(text) {
+        return Err(refusal);
+    }
+    let id = edit.id();
+    let operand = Operand::Path(Path { id, first: edit.intern(text), rest: Box::default() });
+    if !crate::constant::values_read(edit.body_function()?, &operand).is_empty() || !names_a_function(edit, judge, &operand) {
+        return Err(refusal);
+    }
+    Ok(operand)
+}
+
+/// Whether an operand is a bare name that names a function, seen from the file (spec 4): what a line `measure = one`
+/// holds when `one` is no value of the function.
+fn names_a_function(edit: &Edit, judge: &dyn Judge, operand: &Operand) -> bool {
+    let Operand::Path(path) = operand else { return false };
+    path.rest.is_empty() && matches!(judge.callable(&edit.path, edit.text(path.first)), Lookup::Found(found) if found.kind == Kind::Function)
 }
 
 fn is_constant(operand: &Operand) -> bool {

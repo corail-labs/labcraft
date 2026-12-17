@@ -401,6 +401,23 @@ fn only_a_named_constant_takes_only_a_constant() {
     assert_eq!(refused(before, set_named("nothing", "1.0"), "edit.unknown").parameter, Some("constant"));
 }
 
+/// Commands.md 9.11: `constant.set` takes a function reference too (`measure = one`, spec 4), and a line that holds one is
+/// a named constant (spec 4: the name of a function is a constant). A function of the library of the file is named bare
+/// (`g` of the table), one of another library by its qualified name, which brings its `use` (commands.md 9.2). Written by
+/// hand from those and spec 5.2 (the `use` lines first).
+#[test]
+fn a_named_constant_takes_a_function_reference() {
+    gives("fn f() -> () {\n    measure = 1\n}\n", set_named("measure", "g"), "fn f() -> () {\n    measure = g\n}\n");
+    gives("fn f() -> () {\n    measure = g\n}\n", set_named("measure", "2.5 V"), "fn f() -> () {\n    measure = 2.5 V\n}\n");
+    gives("fn f() -> () {\n    measure = g\n}\n", set_named("measure", "visa.read"), "use visa\n\nfn f() -> () {\n    measure = visa.read\n}\n");
+    // A bare name that is no function keeps its refusal: a value, which comes first, and a name of nothing; and a line that
+    // reads a value is no named constant.
+    assert_eq!(refused("fn f(x: f64) -> () {\n    measure = 1\n}\n", set_named("measure", "x"), "params.invalid").parameter, Some("value"));
+    assert_eq!(refused("fn f() -> () {\n    measure = 1\n}\n", set_named("measure", "nowhere"), "params.invalid").parameter, Some("value"));
+    assert_eq!(refused("fn f(g: f64) -> () {\n    measure = 1\n}\n", set_named("measure", "g"), "params.invalid").parameter, Some("value"));
+    assert_eq!(refused("fn f(g: f64) -> () {\n    measure = g\n}\n", set_named("measure", "1"), "params.invalid").parameter, Some("constant"));
+}
+
 // input.set_element (spec 10.1)
 
 fn set_element(to: &str, element: Option<&str>) -> Op {

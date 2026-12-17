@@ -39,6 +39,17 @@ pub enum Form {
 /// The elements of an array that its box can show: more never hold in 8 cells, `1, 2, 3`.
 pub const SHOWN_ELEMENTS: usize = 4;
 
+impl Form {
+    /// What a double-click on a constant of this shape does (notation 2.7).
+    pub fn opening(&self) -> crate::Opening {
+        match self {
+            Form::Toggle(on) => crate::Opening::Toggle(*on),
+            Form::List => crate::Opening::List,
+            Form::Number { .. } | Form::Text(_) | Form::Array { .. } | Form::Hole | Form::Folded => crate::Opening::Field,
+        }
+    }
+}
+
 impl Constant {
     pub fn hole() -> Constant {
         Constant { text: labcraft_graph::HOLE.to_owned(), form: Form::Hole }
@@ -204,6 +215,11 @@ impl ConstantBox {
     /// Whether it is enlarged, its text or its elements on lines.
     pub fn has_lines(&self) -> bool {
         matches!(self.shown, Shown::Lines { .. })
+    }
+
+    /// Where it stands, its left edge at `x` and its terminal at the height `middle`: what the pointer asks.
+    pub fn area(&self, x: i64, middle: i64) -> crate::Area {
+        (x, self.top(middle), self.width, self.height)
     }
 
     /// Its shapes, its left edge at `x`: on `middle`, the height of its terminal, which is that of its first line when it

@@ -73,6 +73,7 @@ pub mod pane;
 mod panel_edit;
 pub mod panel_values;
 mod panels;
+mod picks;
 mod pill;
 mod running;
 pub mod service;
@@ -501,6 +502,8 @@ pub struct Ide {
     arms: Option<arms::ArmList>,
     /// The value that a structure being made needs, asked for (notation 2.6).
     values: Option<values::ValueList>,
+    /// The list of the values of a constant, opened by a double-click on its box (notation 2.7).
+    picks: Option<picks::PickList>,
     /// The list of types of a terminal of the function (notation 2.4), or of the type arguments of a call (2.6).
     types: Option<types::TypeList>,
     /// A `queue.new` or a `notifier.new` inserted, waiting for its type in [`Ide::types`] (notation 2.6).
@@ -652,6 +655,7 @@ impl Ide {
             quick: None,
             arms: None,
             values: None,
+            picks: None,
             types: None,
             untyped: None,
             selecting: Vec::new(),
@@ -1366,6 +1370,12 @@ impl Ide {
             && !values_elsewhere
         {
             self.show_values(ui.ctx(), host);
+        }
+        let picks_elsewhere = self.picks.as_ref().is_some_and(|list| self.native.contains(&Opened::Function(list.function.clone())));
+        if let Some(host) = host
+            && !picks_elsewhere
+        {
+            self.show_picks(ui.ctx(), host);
         }
         // The palette opened in a window of the system is drawn there (`Content::window_drawn`).
         let elsewhere = self.palette_in.as_ref().is_some_and(|tab| self.native.contains(tab));
@@ -3366,6 +3376,27 @@ impl Ide {
         self.types = Some(list);
     }
 
+    /// The list of the values of a constant, while it is open (notation 2.7): a value picked is written as its field would
+    /// write it, one step.
+    fn show_picks(&mut self, ctx: &egui::Context, host: &dyn Host) {
+        let Some(mut list) = self.picks.take() else { return };
+        match list.show(ctx) {
+            picks::Picked::Open => {
+                self.picks = Some(list);
+                return;
+            }
+            picks::Picked::Cancelled => {}
+            picks::Picked::Value(value) => {
+                let (id, params) = field_command(&list.file, list.kind.clone(), &value, self.settings.accept_mismatch);
+                let reply = host.send(id, params);
+                self.edits.push((list.function.clone(), reply, None));
+            }
+        }
+        if let Some(canvas) = list.canvas {
+            ctx.memory_mut(|memory| memory.request_focus(canvas));
+        }
+    }
+
     fn show_values(&mut self, ctx: &egui::Context, host: &dyn Host) {
         let Some(mut list) = self.values.take() else { return };
         match list.show(ctx) {
@@ -4760,6 +4791,9 @@ impl Content<'_> {
         if self.ide.values.as_ref().is_some_and(|list| list.function == function) {
             self.ide.show_values(&ctx, self.host);
         }
+        if self.ide.picks.as_ref().is_some_and(|list| list.function == function) {
+            self.ide.show_picks(&ctx, self.host);
+        }
         if self.ide.palette_in.as_ref().is_some_and(|tab| tab.is_function(&function))
             && let Some(chosen) = self.ide.palette.show(&ctx, self.entries)
         {
@@ -5479,6 +5513,24 @@ impl Content<'_> {
                         }
                         let side = if input { "input" } else { "output" };
                         self.ide.open_types(view, &file, &format!("{side} {name}"), types::Purpose::Add { default });
+                    }
+                }
+                // A constant written without a field: a boolean changed, a value picked (notation 2.7).
+                Intent::Write { kind, text } => {
+                    if let Some(file) = file_of(view, function) {
+                        let (id, params) = field_command(&file, kind, &text, self.ide.settings.accept_mismatch);
+                        self.ide.send_edit(self.host, view, function, id, params);
+                    }
+                }
+                // The list of the values of a constant (notation 2.7), at the pointer.
+                Intent::PickConstant { kind, ty, category, current } => {
+                    if let Some(file) = file_of(view, function) {
+                        let library = structures::library_of(&file);
+                        let callables = &self.ide.callables;
+                        let values = picks::values(&callables.catalog, &callables.categories, &ty, category, &library);
+                        let canvas = self.ide.canvas_focus.as_ref().filter(|(focused, _)| focused == function).map(|(_, id)| *id);
+                        let at = self.ide.pointer.or_else(|| self.ide.canvas_rect.map(|rect| rect.center())).unwrap_or_default();
+                        self.ide.picks = Some(picks::PickList::new((function.to_owned(), file), kind, values, current, at, canvas));
                     }
                 }
                 // A field in place written (notation 2.6).

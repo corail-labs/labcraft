@@ -87,6 +87,7 @@ pub const VALUES_SHOWN: &str = "view.values_shown";
 pub const PREVIEW_TABS: &str = "view.preview_tabs";
 pub const SCROLL_BARS: &str = "view.scroll_bars";
 pub const GESTURE_HINTS: &str = "view.gesture_hints";
+pub const CONSTANT_NAMES: &str = "view.constant_names";
 pub const DRAG_PANS: &str = "editor.drag_pans";
 pub const FIX_EVERY_NODE: &str = "editor.fix_every_node";
 pub const MARK_FIXED: &str = "editor.mark_fixed";
@@ -154,6 +155,13 @@ pub const KEYS: &[Key] = &[
         "Hints in the status bar",
         "With the pointer over a node, a wire or a terminal, the status bar names the gestures that act on it.",
         Kind::Bool(true),
+        false,
+    ),
+    key(
+        CONSTANT_NAMES,
+        "Show constant names",
+        "The name of every named constant beside it, those that a gesture gave included.",
+        Kind::Bool(false),
         false,
     ),
     key(DRAG_PANS, "Drag on the empty canvas pans", "Off, a drag on the empty canvas selects with a rectangle.", Kind::Bool(false), true),
@@ -483,6 +491,7 @@ impl Stores {
             preview_tabs: on(PREVIEW_TABS),
             scroll_bars_always: named(SCROLL_BARS) == "always",
             gesture_hints: on(GESTURE_HINTS),
+            constant_names: on(CONSTANT_NAMES),
             drag_pans: on(DRAG_PANS),
             fix_every_node: on(FIX_EVERY_NODE),
             mark_fixed: on(MARK_FIXED),
@@ -547,6 +556,8 @@ pub struct Values {
     pub scroll_bars_always: bool,
     /// `view.gesture_hints`: the status bar names the gestures on what the pointer is over (notation 2.6).
     pub gesture_hints: bool,
+    /// `view.constant_names`: every named constant with its name (notation 2.7).
+    pub constant_names: bool,
     pub drag_pans: bool,
     pub fix_every_node: bool,
     pub mark_fixed: bool,

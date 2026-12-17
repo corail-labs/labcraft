@@ -147,8 +147,9 @@ pub enum Kind<'a> {
         primitive: Option<PrimitiveLibrary>,
         types: TypeArgs,
         /// The category of `errors.make` and `errors.raise_if` (`io.timeout`), text of the call and no terminal: a box
-        /// of a list beside the block (notation 2.7); a hole when the call gives none. None for another call.
-        category: Option<Constant>,
+        /// of a list beside the block (notation 2.7), with the name of its parameter; a hole when the call gives none.
+        /// None for another call.
+        category: Option<(&'static str, Constant)>,
     },
     /// A struct construction: the name of its type without its library, which goes to the band.
     Construction { ty: String, library: Option<String> },
@@ -532,8 +533,8 @@ struct Callee<'a> {
     /// The position of the template of `string.format`, whose fields are its other inputs (spec 5.4); none for another.
     template: Option<usize>,
     /// The position of the category of `errors.make` and `errors.raise_if` (spec A.2), which is no terminal; none for
-    /// another.
-    category: Option<usize>,
+    /// another; with its name.
+    category: Option<(usize, &'static str)>,
     /// Its type variables, for a generic primitive (spec 3.5); none for a function, whose own are `LC4006`.
     variables: &'static [&'static str],
 }
@@ -775,7 +776,7 @@ impl<'a> Builder<'a> {
                 opens: signature.opens.clone(),
                 primitive: signature.primitive,
                 types: TypeArgs { variables: signature.variables, written: Vec::new() },
-                category: signature.category.map(|_| Constant::hole()),
+                category: signature.category.map(|(_, param)| (param, Constant::hole())),
             }
         };
         let mut graph = self.alone(&signature, kind, short, qualified, &outputs, statement);
@@ -1500,12 +1501,12 @@ impl<'a> Builder<'a> {
                     opens: signature.opens.clone(),
                     primitive: signature.primitive,
                     types: TypeArgs { variables: signature.variables, written },
-                    category: signature.category.map(|position| {
+                    category: signature.category.map(|(position, param)| {
                         let given = call.args.iter().enumerate().find_map(|(index, arg)| match (arg, wiring(index)) {
                             (Arg::Value { value, .. }, Some(Wiring::Param(at))) if at as usize == position => Some(value),
                             _ => None,
                         });
-                        given.map_or_else(Constant::hole, |operand| self.constant(operand))
+                        (param, given.map_or_else(Constant::hole, |operand| self.constant(operand)))
                     }),
                 }
             }
@@ -1648,7 +1649,8 @@ impl<'a> Builder<'a> {
             Meaning::Primitive { library, name } => {
                 if let Some(primitive) = primitive(library, self.names.resolve(name)) {
                     found.variables = primitive.variables.names;
-                    found.category = primitive.params.iter().position(|param| param.kind == ParamKind::Category);
+                    found.category =
+                        primitive.params.iter().enumerate().find(|(_, param)| param.kind == ParamKind::Category).map(|(at, param)| (at, param.name));
                     found.params = primitive
                         .params
                         .iter()

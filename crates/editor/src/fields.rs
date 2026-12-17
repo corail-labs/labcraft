@@ -4,7 +4,7 @@
 //! nothing. A command that refuses leaves the field open, its text kept, a red border and the message under it.
 
 use egui::{Pos2, Rect, Vec2};
-use labcraft_diagram::{Area, Drawing, Holds, Port, Shape};
+use labcraft_diagram::{Area, Drawing, Holds, Opening, Port, Shape};
 
 use crate::select::Index;
 use crate::sources::{self, Offers};
@@ -175,12 +175,15 @@ fn pill_of(port: &Port, offset: Vec2) -> Option<Rect> {
     port.constant.filter(|_| matches!(port.holds, Holds::Constant(_))).map(|area| units(area).translate(offset))
 }
 
-/// An input of a node under `unit` that a field edits, with the text it opens with and where (notation 2.6): a pill of
-/// a constant, by the pill of that input (two pills may show the same text), else the dot of a default, a hole or an
-/// input that holds nothing near its terminal; the template of a `string.format`.
-pub(crate) fn input_under(drawing: &Drawing, placed: usize, unit: Pos2, offset: Vec2) -> Option<(FieldKind, String, Pos2)> {
-    let mut near: Option<(f32, FieldKind, String, Pos2)> = None;
-    for port in drawing.ports.iter().filter(|port| port.placed == Some(placed) && port.input && !port.order && !port.name.is_empty()) {
+/// An input of a node under `unit` that a field edits, with the text it opens with, where, and the port whose constant
+/// it is, by its index in [`Drawing::ports`], when it holds one (notation 2.6): a pill of a constant, by the pill of that
+/// input (two pills may show the same text), else the dot of a default, a hole or an input that holds nothing near its
+/// terminal; the template of a `string.format`.
+pub(crate) fn input_under(drawing: &Drawing, placed: usize, unit: Pos2, offset: Vec2) -> Option<(FieldKind, String, Pos2, Option<usize>)> {
+    let mut near: Option<(f32, FieldKind, String, Pos2, Option<usize>)> = None;
+    for (index, port) in
+        drawing.ports.iter().enumerate().filter(|(_, port)| port.placed == Some(placed) && port.input && !port.order && !port.name.is_empty())
+    {
         // A wire is selected, not edited. An input that holds nothing opens the field of "Constant…", empty, where the
         // node takes a constant (#380).
         if port.holds == Holds::Wire || (port.holds == Holds::Missing && !takes_constant(drawing, port)) {
@@ -205,9 +208,9 @@ pub(crate) fn input_under(drawing: &Drawing, placed: usize, unit: Pos2, offset: 
                 _ => continue,
             }
         };
-        near = Some((distance, kind, text, at));
+        near = Some((distance, kind, text, at, held.then_some(index)));
     }
-    near.map(|(_, kind, text, at)| (kind, text, at))
+    near.map(|(_, kind, text, at, port)| (kind, text, at, port))
 }
 
 /// The pill of an inline constant of a node under `unit`, which a drag takes to a second input (notation 2.6): its input,
@@ -433,8 +436,10 @@ impl Canvas {
         drawing.placed.get(placed).map_or(Pos2::ZERO, |found| Pos2::new(found.x as f32, found.y as f32) / 100.0)
     }
 
-    /// A double-click at `unit`: a field when it is on what one edits (notation 2.6). True when it opened one.
-    pub(crate) fn field_at(&mut self, frame: &Frame, unit: Pos2) -> bool {
+    /// A double-click at `unit`: a field when it is on what one edits (notation 2.6); on a constant, what its shape says
+    /// (2.7): a boolean changes, a box with an arrow asks the host for the list of its values, in `intents`. True when it
+    /// did one of these.
+    pub(crate) fn field_at(&mut self, frame: &Frame, unit: Pos2, intents: &mut Vec<Intent>) -> bool {
         if self.waiting() {
             return false;
         }
@@ -448,9 +453,21 @@ impl Canvas {
         }
         // A terminal of the frame of the function: its name, the pill of its default (notation 2.4).
         if frame.hovered.is_none()
-            && let Some((kind, text, at)) = crate::signature::text_under(&drawing, unit)
+            && let Some((kind, text, at, port)) = crate::signature::text_under(&drawing, unit)
         {
-            self.field = Some(Field::new(kind, text, at, None));
+            let shaped = port.and_then(|port| drawing.ports.get(port)).map(|port| (port.opening, type_of(&drawing, port.ty)));
+            self.open_constant(kind, text, at, None, shaped, intents);
+            return true;
+        }
+        // The category of an `errors.make` or an `errors.raise_if`: the list of the categories (notation 2.7).
+        let category = drawing.placed.iter().enumerate().find_map(|(index, node)| {
+            let category = node.category.as_ref()?;
+            let inside = units(category.area).translate(frame.offset_of(Some(index))).expand(2.0).contains(unit);
+            (inside && self.index.node_shown(index, &|within| frame.visible(within))).then_some(category)
+        });
+        if let Some(category) = category {
+            let kind = FieldKind::Constant { to: category.to.clone(), held: true };
+            intents.push(Intent::PickConstant { kind, ty: String::new(), category: true, current: category.text.clone() });
             return true;
         }
         let Some(placed) = frame
@@ -477,8 +494,9 @@ impl Canvas {
         let texts = texts_of(&drawing, placed);
         let under = |text: &str| texts.iter().find(|written| written.text == text && written.rect.translate(offset).expand(2.0).contains(unit));
         // An input: a pill of a constant, a dot of a default, a hole; the template of a `string.format`.
-        if let Some((kind, text, at)) = input_under(&drawing, placed, unit, offset) {
-            self.field = Some(Field::new(kind, text, at, Some(placed)));
+        if let Some((kind, text, at, port)) = input_under(&drawing, placed, unit, offset) {
+            let shaped = port.and_then(|port| drawing.ports.get(port)).map(|port| (port.opening, type_of(&drawing, port.ty)));
+            self.open_constant(kind, text, at, Some(placed), shaped, intents);
             return true;
         }
         // The pill of a named constant: its value (#380).
@@ -486,7 +504,9 @@ impl Canvas {
             && let Some(pill) = node.constant.map(units).filter(|pill| pill.translate(offset).expand(2.0).contains(unit))
         {
             let kind = FieldKind::NamedConstant { constant: node.name.clone() };
-            self.field = Some(Field::new(kind, node.literal.clone(), pill.min, Some(placed)));
+            // Its type, that of its output.
+            let ty = drawing.ports.iter().find(|port| port.placed == Some(placed) && !port.input).and_then(|port| port.ty);
+            self.open_constant(kind, node.literal.clone(), pill.min, Some(placed), Some((node.opening, type_of(&drawing, ty))), intents);
             return true;
         }
         // The label of the node, and the name of a value it gives.
@@ -504,6 +524,26 @@ impl Canvas {
             }
         }
         false
+    }
+
+    /// What a double-click on a constant does, by its shape (notation 2.7), `shaped` giving it with its type: a boolean
+    /// changes, a box with an arrow asks for the list of its values, any other opens the field of `kind`. Without a
+    /// constant (a dot, a hole), the field.
+    fn open_constant(
+        &mut self,
+        kind: FieldKind,
+        text: String,
+        at: Pos2,
+        placed: Option<usize>,
+        shaped: Option<(Opening, String)>,
+        intents: &mut Vec<Intent>,
+    ) {
+        match shaped {
+            Some((Opening::Toggle(on), _)) => intents.push(Intent::Write { kind, text: (!on).to_string() }),
+            // A type that `check` does not know has no list: its field.
+            Some((Opening::List, ty)) if !ty.is_empty() => intents.push(Intent::PickConstant { kind, ty, category: false, current: text }),
+            _ => self.field = Some(Field::new(kind, text, at, placed)),
+        }
     }
 
     /// The field, over the canvas: Enter or a click elsewhere writes, Escape closes.
@@ -596,4 +636,10 @@ impl Canvas {
         field.error = None;
         input.intents.push(Intent::Field { kind: field.kind.clone(), text });
     }
+}
+
+/// The type of a terminal as the drawing writes it (`Mode`, `fn(f64) -> f64`), by its index in [`Drawing::types`]; empty
+/// when `check` does not know it.
+fn type_of(drawing: &Drawing, ty: Option<usize>) -> String {
+    ty.and_then(|ty| drawing.types.get(ty)).cloned().unwrap_or_default()
 }

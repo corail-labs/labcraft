@@ -162,6 +162,8 @@ pub struct Published {
     /// The detached windows, in the order they were detached, each with its function (ide.md 9).
     pub detached: Vec<Shown>,
     pub standard_everywhere: bool,
+    /// `view.constant_names` (notation 2.7).
+    pub constant_names: bool,
     /// The view of each tab open, in any window, whose view is not the diagram alone (ide.md 3).
     pub tabs: HashMap<String, Tab>,
     /// The tab that is a preview, replaced by the next one (ide.md 3).
@@ -324,6 +326,7 @@ impl View {
         let of = self.views.get(file).cloned().unwrap_or_default();
         let state = ViewState {
             standard_everywhere: self.now.standard_everywhere,
+            constant_names: self.now.constant_names,
             fold_constructions: true,
             tabs: true,
             unfolded: of.unfolded,
@@ -820,9 +823,12 @@ pub(crate) fn settings_changed(session: &mut Session) {
         by_type: values.by_type,
         channel_color: values.channel_color,
     };
-    let drawn_again = standard != session.view.now.standard_everywhere || appearance != session.view.appearance;
+    let names = values.constant_names;
+    let drawn_again =
+        standard != session.view.now.standard_everywhere || names != session.view.now.constant_names || appearance != session.view.appearance;
     session.view.now.settings = Arc::new(session.settings.stores.clone());
     session.view.now.standard_everywhere = standard;
+    session.view.now.constant_names = names;
     session.view.appearance = appearance;
     if drawn_again {
         read_again_if_stale(session);

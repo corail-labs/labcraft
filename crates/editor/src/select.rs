@@ -203,7 +203,7 @@ impl Index {
     }
 
     /// Whether a node shows: every arm in tabs around it is shown.
-    fn node_shown(&self, placed: usize, visible: &dyn Fn(Option<usize>) -> bool) -> bool {
+    pub(crate) fn node_shown(&self, placed: usize, visible: &dyn Fn(Option<usize>) -> bool) -> bool {
         visible(self.within.get(placed).copied().flatten())
     }
 

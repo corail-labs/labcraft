@@ -134,6 +134,7 @@ const ROWS: &[Row] = &[
         ..row(&[Target::Input, Target::Output], Keys::Alt, true, "slide along its edge", FRAME_TERMINAL)
     },
     row(&[Target::Node, Target::Wire, Target::Input, Target::Output], Keys::None, false, "select", SELECTS),
+    row(&[Target::Pill], Keys::None, false, "focus its terminal", SELECTS),
     row(&[Target::Node, Target::Wire], Keys::Shift, false, "add", ADDS),
     row(&[Target::Node, Target::Wire], Keys::Ctrl, false, "add", ADDS),
 ];
@@ -150,11 +151,11 @@ const NOT_HINTED: &[(&str, &str)] = &[
     ("Drop", "a wire from a terminal of a node that holds nothing"),
     ("Drag", "a terminal, the right edge, the bottom edge or their corner, of the block"),
     ("Double-click, or F2", "the name of a node"),
-    ("Double-click", "a pill of a constant"),
-    ("Double-click", "the pill of a named constant"),
+    ("Double-click", "the box of a constant"),
+    ("Double-click", "the box of a named constant"),
     ("Double-click, or F2", "the name of a terminal of the frame"),
     ("Double-click, or F2 with nothing selected", "the title of the frame"),
-    ("Double-click", "the pill of the default"),
+    ("Double-click", "the box of the default"),
     ("Double-click", "the tag of an element"),
     ("Double-click", "the body of a call"),
     ("Right-click", "a node, a wire, a terminal"),
@@ -313,7 +314,10 @@ mod tests {
         assert_eq!(text(frame, alt(), &plain), Some(format!("{ALT}+drag: slide along its edge")));
         assert_eq!(text(Over::of(Target::Resize), Modifiers::NONE, &plain).as_deref(), Some("drag: resize"));
         assert_eq!(text(Over::of(Target::Values), Modifiers::NONE, &plain).as_deref(), Some("drag: add or remove values"));
-        assert_eq!(text(Over::of(Target::Pill), Modifiers::NONE, &plain).as_deref(), Some("drag: wire to a second input"));
+        assert_eq!(
+            text(Over::of(Target::Pill), Modifiers::NONE, &plain).as_deref(),
+            Some("drag: wire to a second input · click: focus its terminal")
+        );
     }
 
     /// A press on a node without a name selects it and moves nothing (the drag of a node needs a name): no `drag: move`.

@@ -117,6 +117,9 @@ pub struct Seen {
     /// The tabs of the window of the project: a function, or a type by its file.
     pub opened: Vec<Opened>,
     pub standard_everywhere: bool,
+    /// `view.constant_names` (visual notation 2.7).
+    #[serde(default)]
+    pub constant_names: bool,
     /// The settings of the session (`engine::settings::Stores`), as JSON: `{ "user", "project", "given" }`.
     pub settings: String,
     /// The view of each tab whose view is not the diagram alone: the function, its view, the second view of a split, and

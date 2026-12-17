@@ -334,6 +334,9 @@ fn the_name_that_nobody_chose_is_hidden() {
     assert_eq!(shown, [false, false, false, true, true]);
     let title = |name: &str| drawing.groups.iter().find(|group| group.is_node() && group.node == name).map(|group| group.title.clone());
     assert_eq!(title("duration").as_deref(), Some("duration = 200 ms"));
+    // The setting "show constant names" draws them all (commands.md 9.11).
+    let all = drawing_of(NAMES, &ViewState { constant_names: true, ..ViewState::default() });
+    assert_eq!(["duration", "duration2", "constant", "limit", "pause"].map(|name| shows_its_name(&all, name)), [true; 5]);
 }
 
 /// Every constant of a drawing has its line, from the edge of its box to its terminal, in both views; a named one too.

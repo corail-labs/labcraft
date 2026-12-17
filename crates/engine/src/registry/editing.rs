@@ -396,13 +396,13 @@ pub(super) fn catalog() -> Vec<Command> {
             "Add Constant",
             "Add a named constant: `limit = 240 V`",
             imports_its_library!(
-                "Adds a named constant to the body of the function (spec 5.1). `value` is a constant written as in a file: a literal, an array of them, or a variant without values. A bare name is a value, not a constant. It is named `constant`, numbered when taken, or `name`. `at` fixes it there. `inside` names a structure and `arm` an arm of it, by its patterns, for a node inside it.",
+                "Adds a named constant to the body of the function (spec 5.1). `value` is a constant written as in a file: a literal, an array of them, a variant without values, or a function reference (spec 4): `one` for a function of the same library, `core.add` for one of another. Any other bare name is a value, not a constant. It is named `constant`, numbered when taken, or `name`. `at` fixes it there. `inside` names a structure and `arm` an arm of it, by its patterns, for a node inside it.",
                 "constant"
             ),
             object(
                 &[
                     ("file", string(FILE)),
-                    ("value", string("The constant, as a file writes it: `240 V`, `\"MEAS?\"`, `Verdict.Pass`.")),
+                    ("value", string("The constant, as a file writes it: `240 V`, `\"MEAS?\"`, `Verdict.Pass`, `core.add`.")),
                     ("inside", string("A structure, for a constant inside it.")),
                     ("arm", string("The arm of that structure, by its patterns; by default, the first.")),
                     ("at", position("Where to fix the constant, `[x, y]` in canvas units.")),

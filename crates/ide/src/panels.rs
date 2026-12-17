@@ -646,6 +646,9 @@ pub struct Callables {
     pub search: String,
     /// The catalog of quick insertion and of the palette, read from the list (notation 2.6).
     pub catalog: Arc<Catalog>,
+    /// The error categories that the functions listed make, each once, in order: the list of the category of an
+    /// `errors.make` (notation 2.7).
+    pub categories: Vec<String>,
     /// The block of the function being dragged from the palette, asked of `functions.block` once for the drag: the
     /// canvas draws it as the ghost once the reply comes (notation 2.5), and never waits for it.
     ghost: Option<GhostAsked>,
@@ -761,6 +764,17 @@ impl Callables {
                 self.failure = None;
                 self.truncated = value.get("truncated").and_then(Value::as_bool).unwrap_or(false);
                 let text = |entry: &Value, key: &str| entry.get(key).and_then(Value::as_str).map(str::to_owned);
+                let categories: std::collections::BTreeSet<String> = value
+                    .get("entries")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|entry| entry.get("categories").and_then(Value::as_array))
+                    .flatten()
+                    .filter_map(Value::as_str)
+                    .map(str::to_owned)
+                    .collect();
+                self.categories = categories.into_iter().collect();
                 self.list = value
                     .get("entries")
                     .and_then(Value::as_array)

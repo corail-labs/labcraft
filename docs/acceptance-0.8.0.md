@@ -81,7 +81,7 @@ placed.
 
 1. Each type of constant has its shape, in both themes, with the colors by type on and off, and in an SVG; every one has
    a line to its terminal.
-2. A click changes a boolean, opens the field of a number, the list of an enumeration. Shift and a click select.
+2. A double-click changes a boolean, opens the field of a number, the list of an enumeration. A click gives its terminal the focus, and Delete removes it.
 3. `time.wait(200 ms)`: the constant dragged away gives `duration = 200 ms`, `time.wait(duration)` and a `node` entry;
    brought back, the first text, byte for byte.
 4. `"CONF:VOLT:DC 10, 0.001\nSAMP:COUN 25"` enlarged reads whole, its `size` in `layout`; the file closed and opened

@@ -277,6 +277,8 @@ fn the_glide_eases_from_the_old_place() {
             opens: String::new(),
             literal: String::new(),
             constant: None,
+            opening: labcraft_diagram::Opening::Field,
+            category: None,
             values: String::new(),
             held: Vec::new(),
             above: 0,
@@ -2003,7 +2005,7 @@ fn a_pill_double_clicked_edits_its_own_input() {
     let nearest = |to: Pos2| *pills.iter().min_by(|a, b| a.right_center().distance(to).total_cmp(&b.right_center().distance(to))).unwrap();
     for to in ["sum.a", "sum.b"] {
         let pill = nearest(port(to));
-        let (kind, shown, _) = fields::input_under(&drawn, placed, pill.center(), Vec2::ZERO).unwrap();
+        let (kind, shown, _, _) = fields::input_under(&drawn, placed, pill.center(), Vec2::ZERO).unwrap();
         assert_eq!((kind, shown.as_str()), (FieldKind::Constant { to: to.to_owned(), held: true }, "2.0"));
     }
     // F2 on the node selected renames its value; Delete in focus takes the constant out; a field waiting for its answer
@@ -2351,9 +2353,9 @@ fn the_name_and_the_default_of_a_terminal_of_the_frame_open_their_fields() {
             })
             .unwrap_or_else(|| panic!("no text {wanted}"))
     };
-    let name = signature::text_under(&drawing, text_at("low")).map(|(kind, text, _)| (kind, text));
+    let name = signature::text_under(&drawing, text_at("low")).map(|(kind, text, ..)| (kind, text));
     assert_eq!(name, Some((FieldKind::TerminalName { terminal: "input low".to_owned() }, "low".to_owned())));
-    let default = signature::text_under(&drawing, text_at("220 V")).map(|(kind, text, _)| (kind, text));
+    let default = signature::text_under(&drawing, text_at("220 V")).map(|(kind, text, ..)| (kind, text));
     assert_eq!(default, Some((FieldKind::TerminalDefault { terminal: "input low".to_owned() }, "220 V".to_owned())));
     assert_eq!(signature::frame_default(&drawing, "input low"), "220 V");
 }

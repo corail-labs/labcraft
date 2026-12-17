@@ -4947,5 +4947,7 @@ fn a_window_that_does_not_check_says_so_when_asked_to() {
 
 #[path = "window/arms.rs"]
 mod arms;
+#[path = "window/constants.rs"]
+mod constants;
 #[path = "window/structures.rs"]
 mod structures;

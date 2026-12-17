@@ -1720,6 +1720,32 @@ fn a_constant_of_a_sub_library_of_a_lib_path_brings_the_use_of_the_sub_library()
     assert_eq!(added["summary"]["errors"], 0, "{added}");
 }
 
+/// Commands.md 9.11: `constant.add` and `constant.set` take a function reference too (`measure = one`, spec 4): `f`, a
+/// function of the same library, bare; `core.add`, of another library, qualified, with its `use` (9.2). One step each, and
+/// undo gives back the text that was not canonical, byte for byte. A bare name that is no function stays refused: the
+/// input `x`, a value, and a name of nothing. By hand, from those rows, spec 4, 5.1 and 5.2, and N-14 (`constant`).
+#[test]
+fn a_named_constant_takes_a_function_reference() {
+    let (mut session, memory) = session();
+    let added = ok(&mut session, "constant.add", json!({ "file": "g.lcf", "value": "f" }));
+    let referred = "labcraft 1\n\nfn g(x: f64) -> (y: f64) {\n    constant = f\n    y = x\n}\n";
+    assert_eq!(text(&memory, "/p/g.lcf"), referred);
+    assert_eq!(added["names"]["node"], "constant");
+    assert_eq!(added["summary"]["errors"], 0, "{added}");
+    ok(&mut session, "constant.set", json!({ "file": "g.lcf", "constant": "constant", "value": "core.add" }));
+    assert_eq!(text(&memory, "/p/g.lcf"), "labcraft 1\n\nuse core\n\nfn g(x: f64) -> (y: f64) {\n    constant = core.add\n    y = x\n}\n");
+    ok(&mut session, "history.undo", json!({}));
+    assert_eq!(text(&memory, "/p/g.lcf"), referred);
+    ok(&mut session, "history.undo", json!({}));
+    assert_eq!(text(&memory, "/p/g.lcf"), LOOSE);
+    let author = Author::User;
+    for value in ["x", "nowhere"] {
+        let error = refused(&mut session, &author, "constant.add", json!({ "file": "g.lcf", "value": value }));
+        assert_eq!(error.code, "params.invalid", "{value}");
+    }
+    assert_eq!(text(&memory, "/p/g.lcf"), LOOSE);
+}
+
 // The panel (commands.md 6.7, "The panel"; spec 10, 11.5). The texts expected are written by hand from them: canonical
 // form puts the controls, then the indicators by name, and the `element` entries by name (spec 5.2); a place goes to the
 // nearest point of the grid of 8.

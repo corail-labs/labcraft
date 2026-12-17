@@ -392,6 +392,31 @@ fn a_constant_is_one_constant_of_the_language() {
     refused(EMPTY, constant("Point { x: 1, y: 2 }"), "params.invalid");
 }
 
+/// Commands.md 9.11: `constant.add` takes a function reference too (`measure = one`, spec 4). A function of the library of
+/// the file is named bare (`g` of the table), one of another library by its qualified name, which brings its `use`
+/// (commands.md 9.2: `visa` in `visa.read`). Written by hand from those, spec 5.1 and 5.2 (the `use` lines first), and
+/// N-14 for the name `constant`.
+#[test]
+fn a_constant_can_be_a_function_reference() {
+    gives(EMPTY, constant("g"), "fn f(x: f64) -> (y: f64) {\n    constant = g\n    y = x\n}\n");
+    gives(EMPTY, constant(" g "), "fn f(x: f64) -> (y: f64) {\n    constant = g\n    y = x\n}\n");
+    gives(EMPTY, constant("visa.read"), "use visa\n\nfn f(x: f64) -> (y: f64) {\n    constant = visa.read\n    y = x\n}\n");
+    let named =
+        Op::ConstantAdd { file: FILE.to_owned(), value: "g".to_owned(), at: None, name: Some("measure".to_owned()), within: Default::default() };
+    gives(EMPTY, named, "fn f(x: f64) -> (y: f64) {\n    measure = g\n    y = x\n}\n");
+}
+
+/// A bare name that is no function keeps its refusal: a value of the function (an input, a line), which comes first as
+/// the check reads a name (a value can bear the name of a function), a name of nothing, and a struct type.
+#[test]
+fn a_bare_name_that_is_no_function_is_no_constant() {
+    refused(EMPTY, constant("x"), "params.invalid");
+    refused(EMPTY, constant("nowhere"), "params.invalid");
+    refused(EMPTY, constant("Point"), "params.invalid");
+    refused("fn f(g: f64) -> (y: f64) {\n    y = g\n}\n", constant("g"), "params.invalid");
+    refused("fn f(x: f64) -> (y: f64) {\n    g = x\n    y = g\n}\n", constant("g"), "params.invalid");
+}
+
 // node.add with `into` (commands.md 6.7; decision of the owner, 2026-11-17): the value enters the first input that takes
 // it, and the first output that the reader takes goes where the wire went; the lines in the order of spec 5.2.
 

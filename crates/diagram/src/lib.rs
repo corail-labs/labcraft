@@ -61,9 +61,9 @@ pub use reframing::{Leaving, Reframing, reframing};
 pub use route::{on_segment, prefix_to, simplify};
 pub use routing::Routing;
 pub use shape::{
-    Area, ArmOf, BEAD, BodyDrawn, CHEVRON_STROKE, COARSE_NODE, Colour, Corner, Detail, Drawing, ElementInput, Ground, Group, Hint, Holds,
-    IconDrawing, IconDrawn, IconItem, IconShape, Mark, Nameable, Paint, Pattern, Placed, Port, Run, Shape, Tab, TabKind, TerminalsOf, Token, WireOf,
-    WireStyle, beads, chevrons, corners,
+    Area, ArmOf, BEAD, BodyDrawn, CHEVRON_STROKE, COARSE_NODE, CategoryBox, Colour, Corner, Detail, Drawing, ElementInput, Ground, Group, Hint,
+    Holds, IconDrawing, IconDrawn, IconItem, IconShape, Mark, Nameable, Opening, Paint, Pattern, Placed, Port, Run, Shape, Tab, TabKind, TerminalsOf,
+    Token, WireOf, WireStyle, beads, chevrons, corners,
 };
 pub use shift::shift_between;
 pub use surrounding::{FIRST_EVENT, Head, Surrounding, previewed, short_of, surrounding};
@@ -97,6 +97,9 @@ pub struct ViewState {
     pub standard: BTreeSet<String>,
     /// How the reader asks for the blocks to be painted: the window's, never an export's.
     pub appearance: Appearance,
+    /// `view.constant_names`: the name of every named constant beside it, those that a gesture gave included (notation
+    /// 2.7). The window's, never an export's.
+    pub constant_names: bool,
 }
 
 /// What the settings of the reader change of the colours of the blocks (commands.md 9.7).
@@ -361,7 +364,8 @@ fn sizes(
     icons_drawn: &mut Vec<IconDrawing>,
     outlines_drawn: &mut Vec<Vec<(i64, i64)>>,
 ) -> Vec<size::Sized> {
-    let sizer = Sizer::new(view.standard_everywhere);
+    let mut sizer = Sizer::new(view.standard_everywhere);
+    sizer.constant_names = view.constant_names;
     let bands = bands(graph);
     // Each icon once in the drawing, however many calls show it, whole or split.
     let mut icons: HashMap<(*const labcraft_graph::Icon, Token, bool), Option<size::BlockIcon>> = HashMap::new();
@@ -619,6 +623,17 @@ fn shapes(
                 _ => String::new(),
             },
             constant: sized.value.map(|(x, y, width, height)| (at.x + x, at.y + y, width, height)),
+            opening: match &node.kind {
+                Kind::Constant { value, .. } => value.form.opening(),
+                _ => Opening::Field,
+            },
+            category: match (&node.kind, sized.category, command_names.get(index).and_then(Option::as_deref)) {
+                (Kind::Call { category: Some((param, category)), .. }, Some((x, y, width, height)), Some(name)) if !name.is_empty() => {
+                    let text = if category.form == crate::constant::Form::Hole { String::new() } else { category.text.clone() };
+                    Some(CategoryBox { area: (at.x + x, at.y + y, width, height), text, to: format!("{name}.{param}") })
+                }
+                _ => None,
+            },
             values: match (&node.per_value, command_names.get(index).and_then(Option::as_deref)) {
                 // Not a block that the `terminals` section of a function draws, which can place its values anywhere; a
                 // primitive (`string.concat`, `errors.merge`) takes them from its first place down, one each (A.2).

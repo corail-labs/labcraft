@@ -233,6 +233,8 @@ pub struct Sized {
     /// from the top-left of the block (notation 2.7).
     pub constants: Vec<Option<Area>>,
     pub value: Option<Area>,
+    /// The box of the category of `errors.make` or `errors.raise_if`, from the top-left of the block (notation 2.7).
+    pub category: Option<Area>,
     /// For the terminals off their default side (spec 11.2), by input and by output: that side, and the lane of its wire
     /// above the block, from the top of what the node reserves for them (`above`), 8 apart, so that no two of its wires
     /// share a segment.
@@ -280,6 +282,7 @@ impl Sized {
             reaches: Vec::new(),
             constants: Vec::new(),
             value: None,
+            category: None,
             lanes: (Vec::new(), Vec::new()),
             held: Vec::new(),
             reach: (0, 0, 0, 0),
@@ -617,6 +620,10 @@ fn grown_to(needed: i64, least: i64) -> i64 {
     height
 }
 
+/// What the pills left of a block give: how far they reach left of it, for each input with one how far left of its
+/// terminal it starts (`Sized::reaches`), and the box of the category of an error.
+type PillsLeft = (i64, Vec<Option<(i64, i64)>>, Option<Area>);
+
 /// The terminals of a block as drawn: how far its pills reach to the left, where each terminal is, and where each pill
 /// stands (`Sized::reaches`).
 struct AtPlaces {
@@ -625,6 +632,7 @@ struct AtPlaces {
     outputs: Vec<(i64, i64)>,
     reaches: Vec<Option<(i64, i64)>>,
     constants: Vec<Option<Area>>,
+    category: Option<Area>,
 }
 
 /// The body of a compact block (notation 3.2): its fill, the band of its library inside, at its top, its outline over
@@ -872,6 +880,7 @@ fn compact(width: i64, height: i64, shapes: Vec<Shape>, drawn: AtPlaces, order: 
         order,
         reaches: drawn.reaches,
         constants: drawn.constants,
+        category: drawn.category,
         ..Sized::new(width, height, shapes)
     }
 }
@@ -882,7 +891,7 @@ const ERROR: Family = Family { base: Base::Error, dimensions: 0 };
 /// The box of the category of `errors.make` or `errors.raise_if` (notation 2.7): a list, in the colour of an error.
 fn category_box(node: &Node<'_>) -> Option<ConstantBox> {
     match &node.kind {
-        Kind::Call { category: Some(category), .. } => Some(ConstantBox::category(category, ERROR)),
+        Kind::Call { category: Some((_, category)), .. } => Some(ConstantBox::category(category, ERROR)),
         _ => None,
     }
 }
@@ -1002,6 +1011,8 @@ type OutlineKey = (usize, Vec<(BlockSide, u32)>, u32, u32);
 
 pub struct Sizer {
     pub standard_everywhere: bool,
+    /// Every named constant with its name, as [`crate::ViewState::constant_names`] asks.
+    pub constant_names: bool,
     /// The outlines drawn, by the block of their function and the places of their terminals: the calls of one function at
     /// one size share one, so that drawing them costs one outline, not one per call (spec 11.4).
     pub outlines: RefCell<HashMap<OutlineKey, Option<(Drawn, usize)>>>,
@@ -1016,6 +1027,7 @@ impl Sizer {
     pub fn new(standard_everywhere: bool) -> Sizer {
         Sizer {
             standard_everywhere,
+            constant_names: false,
             outlines: RefCell::new(HashMap::new()),
             outlines_drawn: RefCell::new(Vec::new()),
             outline_index: RefCell::new(HashMap::new()),
@@ -1036,7 +1048,12 @@ impl Sizer {
             Kind::Constant { name, value, unnamed, enlarged, .. } => {
                 let family = node.outputs.first().map_or(Family { base: Base::Unknown, dimensions: 0 }, |output| output.family);
                 let boxed = enlarged.as_ref().map_or_else(|| ConstantBox::whole(value, family), |enlarged| ConstantBox::enlarged(enlarged, family));
-                self.constant((!unnamed).then_some(name.as_str()), &boxed, family, node.outputs.first().is_some_and(|output| output.ignored))
+                self.constant(
+                    (!unnamed || self.constant_names).then_some(name.as_str()),
+                    &boxed,
+                    family,
+                    node.outputs.first().is_some_and(|output| output.ignored),
+                )
             }
             Kind::Call { qualified, short, block, .. } => {
                 if standard {
@@ -1125,8 +1142,8 @@ impl Sizer {
     /// The pills left of the inputs of a node, outside (notation 3.2): its inline constants, which it draws, each with a
     /// line to its terminal, and the pills of the wires that reach it, which the wires draw; and the category of an error
     /// at `category`, the height of a place that no terminal takes, its line to the edge (2.7). A pill that would overlap
-    /// a pill above it steps outward, past it. How far the pills reach left of the block, and for each input with a pill
-    /// how far left of its terminal the pill starts.
+    /// a pill above it steps outward, past it. How far the pills reach left of the block, for each input with a pill
+    /// how far left of its terminal the pill starts, and the box of the category.
     fn outside_pills(
         &self,
         node: &Node<'_>,
@@ -1134,9 +1151,10 @@ impl Sizer {
         category: Option<i64>,
         shapes: &mut Vec<Shape>,
         constants: &mut [Option<Area>],
-    ) -> (i64, Vec<Option<(i64, i64)>>) {
+    ) -> PillsLeft {
         let mut left = style::terminal() / 2;
         let mut reaches = vec![None; node.inputs.len()];
+        let mut category_at = None;
         // Each input by its index, the category without one.
         let mut order: Vec<(Option<usize>, i64, i64)> = at.iter().map(|&(input, x, y)| (Some(input), x, y)).collect();
         let category = category.zip(category_box(node));
@@ -1185,6 +1203,7 @@ impl Sizer {
             let Some(input) = input else {
                 // No terminal: its line goes to the edge.
                 shapes.extend(outside.lead(family, (end, y), |_| (x, y)));
+                category_at = Some((start, y - half, width, 2 * half));
                 left = left.max(-start);
                 placed.push((y, half, start, end));
                 continue;
@@ -1199,7 +1218,7 @@ impl Sizer {
             left = left.max(-start);
             placed.push((y, half, start, end));
         }
-        (left, reaches)
+        (left, reaches, category_at)
     }
 
     /// A compact block (notation 3.2): `node.square` wide, as tall as its places need and at least as tall as wide, the
@@ -1479,7 +1498,7 @@ impl Sizer {
         let taken = |place: u32| places.inputs.iter().chain(&places.outputs).any(|&at| at == (BlockSide::Left, place));
         let free = (1..=places.left).find(|&place| !taken(place)).unwrap_or(1);
         let category = places.at((BlockSide::Left, free)).1;
-        let (left, mut reaches) = self.outside_pills(node, &pills, Some(category), &mut shapes, &mut constants);
+        let (left, mut reaches, category) = self.outside_pills(node, &pills, Some(category), &mut shapes, &mut constants);
         // The pills of the top and the bottom side end on their terminal: they can reach past the left edge too. Where
         // each stands, for the pill of a wire, which its wire draws (#568).
         let left = left.max(left_of_tops).max(left_of_bottoms);
@@ -1576,6 +1595,7 @@ impl Sizer {
             order,
             reaches,
             constants,
+            category,
             ..Sized::new(width, height, shapes)
         }
     }
@@ -1609,8 +1629,8 @@ impl Sizer {
             .find(|y| pills.iter().all(|&(_, _, taken)| taken != *y))
             .filter(|&y| y <= places.height - style::grid())
             .or(Some(style::grid()));
-        let (left, reaches) = self.outside_pills(node, &pills, category, shapes, &mut constants);
-        AtPlaces { left, inputs, outputs, reaches, constants }
+        let (left, reaches, category) = self.outside_pills(node, &pills, category, shapes, &mut constants);
+        AtPlaces { left, inputs, outputs, reaches, constants, category }
     }
 
     /// What the compact view never hides (notation 3.2): `always` as `▴` at the bottom, in the ink of the body, the
@@ -1732,9 +1752,11 @@ impl Sizer {
             }
         }
         // The category of an error, text of the call that no wire brings, after its name (notation 2.7).
+        let mut category_at = None;
         if let Some(category) = &category {
             x += style::grid();
             shapes.extend(category.shapes(x, style::standard_header() / 2));
+            category_at = Some(category.area(x, style::standard_header() / 2));
             x += category.width;
         }
         if let Some(always) = &always {
@@ -1809,7 +1831,7 @@ impl Sizer {
             }
         }
         let order = node.after.then_some((0, style::standard_header() / 2));
-        Sized { left, right: half, inputs, outputs, order, reaches, constants, ..Sized::new(width, height, shapes) }
+        Sized { left, right: half, inputs, outputs, order, reaches, constants, category: category_at, ..Sized::new(width, height, shapes) }
     }
 
     /// The icon of the function, in the numbers its file writes (spec 11.1); its texts cut at 40 cells (decided at

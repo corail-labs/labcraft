@@ -180,15 +180,15 @@ pub(crate) fn title(drawing: &Drawing) -> Option<(String, Pos2)> {
 
 /// A text of the terminals of the frame of the function under `unit`: the name of a terminal, or the pill of the default
 /// of an input. The field it opens, its text, and where.
-pub(crate) fn text_under(drawing: &Drawing, unit: Pos2) -> Option<(FieldKind, String, Pos2)> {
+pub(crate) fn text_under(drawing: &Drawing, unit: Pos2) -> Option<(FieldKind, String, Pos2, Option<usize>)> {
     let (index, part, rect) = label_under(drawing, unit)?;
     let port = drawing.ports.get(index)?;
     let terminal = frame_terminal(port)?;
     match part {
-        LabelPart::Name => Some((FieldKind::TerminalName { terminal }, port.caption.clone(), rect.min)),
+        LabelPart::Name => Some((FieldKind::TerminalName { terminal }, port.caption.clone(), rect.min, None)),
         LabelPart::Default => {
             let default = default_at(drawing, index);
-            (!default_is_cut(&default)).then_some((FieldKind::TerminalDefault { terminal }, default, rect.min))
+            (!default_is_cut(&default)).then_some((FieldKind::TerminalDefault { terminal }, default, rect.min, Some(index)))
         }
     }
 }

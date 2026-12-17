@@ -218,6 +218,13 @@ pub enum Intent {
     /// A field in place written (notation 2.6): the host sends its command, and calls [`Canvas::close_field`] when it is
     /// done or [`Canvas::field_refused`] with the message of a refusal.
     Field { kind: FieldKind, text: String },
+    /// A constant written without a field (notation 2.7): a boolean changed by a double-click, a value picked in the list
+    /// of its values. The host sends what [`Intent::Field`] sends for `kind`, and says a refusal.
+    Write { kind: FieldKind, text: String },
+    /// A double-click on a constant whose box has an arrow (notation 2.7): the host opens, at the pointer, the list of the
+    /// values of the type `ty`, as the drawing writes it (`Mode`, `error`, `fn(f64) -> f64`), or of the error categories
+    /// when `category`; `current` is what it holds. What is picked is written as [`Intent::Write`] writes it.
+    PickConstant { kind: FieldKind, ty: String, category: bool, current: String },
     /// "Add arm…" of an `events`, or the `+` after its tabs (notation 2.7): the host opens under `beside`, or over it, the list
     /// of what its new arm can wait on, and sends `structure.add_arm` with the one chosen; "Type it…" is [`Canvas::type_arm`].
     ListArms { structure: String, offers: Vec<sources::Offer>, beside: Rect },
@@ -390,6 +397,9 @@ pub struct Canvas {
     /// The terminal that has the focus, by its index in [`Drawing::ports`]: Enter on a node goes to its terminals
     /// (notation 2.6).
     port_focus: Option<usize>,
+    /// The terminal of a constant clicked, which takes the focus when the selection that the click emptied comes back
+    /// from the host.
+    focus_after: Option<usize>,
     /// The settings that a drop reads, from the host ([`Shown`]).
     rules: Rules,
     /// The old wire that a new one replaces, retracting (notation 2.4): asked with the wire, started by the new drawing.
@@ -625,6 +635,7 @@ impl Canvas {
             context: None,
             wiring: None,
             port_focus: None,
+            focus_after: None,
             rules: Rules::default(),
             retract: None,
             rerouting: None,
@@ -958,6 +969,10 @@ impl Canvas {
             self.port_focus = self
                 .port_focus
                 .filter(|&at| drawing.ports.get(at).and_then(|port| port.placed).is_some_and(|placed| self.found.nodes.contains(&placed)));
+            // A constant clicked while something else was selected: its terminal, once nothing is.
+            if let Some(port) = self.focus_after.take().filter(|_| self.found.is_empty()) {
+                self.port_focus = Some(port);
+            }
             self.found_for = Some(shown.selection.clone());
             self.asked_found = None;
             // A wire that a command names is pinned while the host holds it; one that it cannot name, while nothing
@@ -1318,7 +1333,7 @@ impl Canvas {
         if response.double_clicked()
             && !consumed
             && let Some(at) = response.interact_pointer_pos()
-            && self.field_at(frame, unit_of(at))
+            && self.field_at(frame, unit_of(at), &mut input.intents)
         {
             consumed = true;
         }
@@ -2207,6 +2222,24 @@ impl Canvas {
         }
         let Some(at) = clicked else { return };
         let adding = modifiers.shift || modifiers.command;
+        // Another click forgets the focus that the last one was to give.
+        self.focus_after = None;
+        // A click on the box of an inline constant gives its terminal the focus, as the keys do: Delete removes it, Enter
+        // opens its field; a double-click edits it (notation 2.6, 2.7; decisions of the owner, 2026-12-17).
+        if !adding
+            && frame.offsets.is_none()
+            && let Some((port, _)) = fields::pill_under(drawing, at, &visible)
+        {
+            self.port_focus = Some(port);
+            self.pinned = None;
+            // What was selected, or asked for, goes; the focus stays once the host has the new selection.
+            if !self.asked_found.as_ref().unwrap_or(&self.found).is_empty() {
+                self.focus_after = Some(port);
+                input.intents.push(Intent::Select(Selection::default()));
+                self.asked_found = Some(Found::default());
+            }
+            return;
+        }
         let hit = select::hit(drawing, &self.index, &frame.groups, at, reach, &visible);
         let base = self.asked_found.clone().unwrap_or_else(|| self.found.clone());
         let found = select::click(&base, hit, adding);

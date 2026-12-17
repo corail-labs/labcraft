@@ -255,6 +255,7 @@ fn seen(view: &Published, operator_sent: &mut Option<u64>) -> Seen {
         detached: view.detached.iter().map(seen_window).collect(),
         opened: view.opened.clone(),
         standard_everywhere: view.standard_everywhere,
+        constant_names: view.constant_names,
         settings: settings_json(&view.settings).to_string(),
         tabs,
         preview: view.preview.clone(),

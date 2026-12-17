@@ -266,29 +266,72 @@ fn zoomed_out_a_press_inside_a_pill_takes_the_pill() {
     assert!(matches!(intents.as_slice(), [Intent::NamedConstant { .. }]), "{intents:?}");
 }
 
-/// Notation 2.7: a boolean is a toggle, without a text to point at. Its whole box takes the gestures of 2.6 all the same: a
-/// double-click opens its field, on a terminal, named, or the default of an input of the function; a drag takes it to a
-/// second input.
+/// Notation 2.7: a boolean is a toggle, without a text to point at. Its whole box takes the gestures all the same: a
+/// double-click changes it, on a terminal, named, or the default of an input of the function, with no field (decision of
+/// the owner, 2026-12-17); a drag takes it to a second input.
 #[test]
 fn a_toggle_takes_the_gestures_of_a_constant() {
     let text = "labcraft 1\n\nuse core\n\nfn main(on: bool = true, x: bool) -> (y: bool, z: bool, w: bool) {\n    spare = false\n    y = core.and(x, true)\n    z = core.or(on, x)\n    w = core.or(spare, x)\n}\n";
     let drawn = drawing(text, &ViewState::default());
+    // What a double-click writes, with no field open.
     let opened = |at: Pos2| {
         let (ctx, mut canvas) = canvas_of(&drawn);
-        double_click(&ctx, &mut canvas, at, 0.1);
-        canvas.field.as_ref().map(|field| (field.kind.clone(), field.text.clone()))
+        let intents = double_click(&ctx, &mut canvas, at, 0.1);
+        assert!(canvas.field.is_none());
+        intents.into_iter().find_map(|intent| match intent {
+            Intent::Write { kind, text } => Some((kind, text)),
+            _ => None,
+        })
     };
     // By its knob, on its right, and by its end on the left.
     let inline = drawn.ports.get(index_of(&drawn, "y.b")).and_then(|port| port.constant).map(fields::units).unwrap();
     assert_eq!(inline.size(), Vec2::new(24.0, 12.0));
     for at in [inline.right_center() - Vec2::new(5.0, 0.0), inline.left_center() + Vec2::new(2.0, 0.0)] {
-        assert_eq!(opened(at), Some((FieldKind::Constant { to: "y.b".to_owned(), held: true }, "true".to_owned())));
+        assert_eq!(opened(at), Some((FieldKind::Constant { to: "y.b".to_owned(), held: true }, "false".to_owned())));
     }
     let spare = drawn.placed.iter().find(|node| node.name == "spare").and_then(|node| node.constant).map(fields::units).unwrap();
-    assert_eq!(opened(spare.center()), Some((FieldKind::NamedConstant { constant: "spare".to_owned() }, "false".to_owned())));
+    assert_eq!(opened(spare.center()), Some((FieldKind::NamedConstant { constant: "spare".to_owned() }, "true".to_owned())));
     let default = drawn.ports.iter().find(|port| port.frame && port.caption == "on").and_then(|port| port.constant).map(fields::units).unwrap();
-    assert_eq!(opened(default.center()), Some((FieldKind::TerminalDefault { terminal: "input on".to_owned() }, "true".to_owned())));
+    assert_eq!(opened(default.center()), Some((FieldKind::TerminalDefault { terminal: "input on".to_owned() }, "false".to_owned())));
     let (ctx, mut canvas) = canvas_of(&drawn);
     let intents = drag_with(&ctx, &mut canvas, (inline.center(), port_of(&drawn, "z.b", true)), 0.2, &Shown::default());
     assert!(matches!(intents.as_slice(), [Intent::NamedConstant { value, .. }] if value == "true"), "{intents:?}");
+}
+
+/// Notation 2.7: a double-click on a box with an arrow asks the host for the list of its values, of the type of its input
+/// or of the error categories, and opens no field: an enumeration (`Mode.Fast` on `pick`), `none` on the `err` of an
+/// `errors.raise_if`, the category of an `errors.make`, which has no terminal and is written on `b.category`.
+#[test]
+fn a_double_click_on_a_box_with_an_arrow_asks_for_its_values() {
+    let main = "labcraft 1\n\nuse errors\n\nfn main(late: bool) -> (m: Mode, a: error, b: error) {\n    m = pick(Mode.Fast)\n    \
+                a = errors.raise_if(late, io.timeout, \"late\", none)\n    b = errors.make(io.timeout)\n}\n";
+    let pick = "labcraft 1\n\nfn pick(mode: Mode) -> (y: Mode) {\n    y = mode\n}\n";
+    let mode = "labcraft 1\n\ntype Mode = enum { Fast, Slow }\n";
+    let drawn = drawing_of(&[("main.lcf", main), ("pick.lcf", pick), ("Mode.lct", mode)], &ViewState::default());
+    let asked = |at: Pos2| {
+        let (ctx, mut canvas) = canvas_of(&drawn);
+        let intents = double_click(&ctx, &mut canvas, at, 0.1);
+        assert!(canvas.field.is_none());
+        intents.into_iter().find_map(|intent| match intent {
+            Intent::PickConstant { kind, ty, category, current } => Some((kind, ty, category, current)),
+            _ => None,
+        })
+    };
+    let constant = |to: &str| FieldKind::Constant { to: to.to_owned(), held: true };
+    assert_eq!(asked(pill_of(&drawn, "m.mode").center()), Some((constant("m.mode"), "Mode".to_owned(), false, "Mode.Fast".to_owned())));
+    assert_eq!(asked(pill_of(&drawn, "a.err").center()), Some((constant("a.err"), "error".to_owned(), false, "none".to_owned())));
+    let category = drawn.placed.iter().find(|node| node.name == "b").and_then(|node| node.category.clone()).unwrap();
+    assert_eq!((category.text.as_str(), category.to.as_str()), ("io.timeout", "b.category"));
+    assert_eq!(asked(fields::units(category.area).center()), Some((constant("b.category"), String::new(), true, "io.timeout".to_owned())));
+}
+
+/// Notation 2.6: a click on the box of an inline constant gives its terminal the focus, what Delete clears, and selects
+/// nothing (decision of the owner, 2026-12-17).
+#[test]
+fn a_click_on_a_constant_gives_its_terminal_the_focus() {
+    let drawn = drawing(TWO, &ViewState::default());
+    let (ctx, mut canvas) = canvas_of(&drawn);
+    click(&ctx, &mut canvas, pill_of(&drawn, "a.b").center(), 0.1);
+    assert_eq!(canvas.constant_in_focus().as_deref(), Some("a.b"));
+    assert!(canvas.field.is_none());
 }
