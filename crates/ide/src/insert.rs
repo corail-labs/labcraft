@@ -12,6 +12,7 @@ use labcraft_editor::{CTRL, Quick, Source, Theme};
 use labcraft_types::FitKey;
 use serde_json::{Map, Value, json};
 
+use crate::list::{self, MOST, Popup, ROW, TITLE, row};
 use crate::structures;
 
 /// The list of quick insertion, open on a function.
@@ -56,17 +57,12 @@ pub enum Closed {
 const SHOWN: usize = 200;
 /// The functions inserted last that the list shows at rest (notation 2.7).
 const RECENT: usize = 4;
-/// The width of the list, the height of a row, of a title and of the buttons of the structures, in points *(proposed)*.
+/// The width of the list, and the height of the buttons of the structures, in points *(proposed)*.
 const WIDTH: f32 = 480.0;
-const ROW: f32 = 22.0;
-const TITLE: f32 = 20.0;
 const BUTTONS: f32 = 30.0;
-/// The room of the rows: at most this high, and at least ten rows under their titles and the buttons, when the window has
-/// it on a side of the pointer (notation 2.7).
-const MOST: f32 = 420.0;
+/// The room of the rows at least, when the window has it on a side of the pointer (notation 2.7): ten rows under their
+/// titles and the buttons.
 const LEAST: f32 = 10.0 * ROW + BUTTONS + 2.0 * TITLE;
-/// What stands around the rows: the search field, the foot, the margins.
-const AROUND: f32 = 76.0;
 
 /// One line of the list, in its order.
 #[derive(Clone, Debug, PartialEq)]
@@ -280,75 +276,40 @@ impl QuickList {
             self.chosen = choosable.iter().position(|&line| Some(line) == now).unwrap_or(self.chosen);
         }
         let count = choosable.len();
-        if down && count > 0 {
-            self.chosen = (self.chosen + 1) % count;
-        }
-        if up && count > 0 {
-            self.chosen = self.chosen.checked_sub(1).unwrap_or(count - 1);
-        }
-        self.chosen = self.chosen.min(count.saturating_sub(1));
+        self.chosen = list::step(self.chosen, count, (down, up));
         let at = choosable.get(self.chosen).copied();
         let moved = down || up || left || right;
-        // Below the pointer when ten rows hold there, else above when there is more room.
-        let window = ctx.content_rect();
-        let screen = self.quick.screen;
-        let (below, above) = (window.max.y - screen.y - AROUND, screen.y - window.min.y - AROUND);
-        let upward = below < LEAST && above > below;
-        let room = (if upward { above } else { below }).clamp(3.0 * ROW, MOST);
-        let x = screen.x.min(window.max.x - WIDTH - 24.0).max(window.min.x);
-        // Opened upward, it keeps its height, so that the search field does not move as the answers change.
-        let corner = Pos2::new(x, if upward { screen.y - room - AROUND } else { screen.y });
-        // The first frame still sees the click that opened the list, a right-click or the entry of a menu.
-        let first = !self.focused;
+        let (listed, foot) = match lines.split_last() {
+            Some((Line::Paste, listed)) => (listed, Some(("Paste", Some(format!("{CTRL}+V")), at == Some(listed.len())))),
+            _ => (lines.as_slice(), None),
+        };
         let mut clicked: Option<Line> = None;
-        let mut search = None;
-        let area = egui::Area::new(egui::Id::unique("labcraft-quick-insertion")).order(egui::Order::Foreground).fixed_pos(corner).show(ctx, |ui| {
-            egui::Frame::popup(ui.style()).show(ui, |ui| {
-                ui.set_width(WIDTH);
-                let before = self.query.clone();
-                let field = ui.add(egui::TextEdit::singleline(&mut self.query).hint_text(hint(&self.quick.source)).desired_width(f32::INFINITY));
-                search = Some(field.id);
-                if !self.focused {
-                    field.request_focus();
-                    self.focused = true;
+        let (beside, hint) = (Rect::from_pos(self.quick.screen), hint(&self.quick.source));
+        let popup =
+            Popup { id: "labcraft-quick-insertion", beside, width: WIDTH, least: LEAST, most: MOST, hint, foot, keys: "Enter insert   Esc close" };
+        let (mut query, mut focused) = (std::mem::take(&mut self.query), self.focused);
+        let shown = popup.show(ctx, &mut query, &mut focused, |ui| {
+            for (index, line) in listed.iter().enumerate() {
+                let is_chosen = at == Some(index);
+                let response = self.line(ui, line, is_chosen, (catalog, theme, &mut *block));
+                if is_chosen && moved {
+                    response.scroll_to_me(None);
                 }
-                if self.query != before {
-                    self.chosen = 0;
+                if response.clicked() {
+                    clicked = Some(line.clone());
                 }
-                let (listed, foot) = match lines.split_last() {
-                    Some((Line::Paste, listed)) => (listed, true),
-                    _ => (lines.as_slice(), false),
-                };
-                // `min_scrolled_height`: an area is drawn in the room it took at its last frame, where a list cut short by a
-                // search would otherwise keep its few rows for good.
-                let scroll = egui::ScrollArea::vertical().max_height(room).min_scrolled_height(room).auto_shrink([false, !upward]);
-                scroll.show(ui, |ui| {
-                    ui.spacing_mut().item_spacing.y = 0.0;
-                    for (index, line) in listed.iter().enumerate() {
-                        let is_chosen = at == Some(index);
-                        let response = self.line(ui, line, is_chosen, (catalog, theme, &mut *block));
-                        if is_chosen && moved {
-                            response.scroll_to_me(None);
-                        }
-                        if response.clicked() {
-                            clicked = Some(line.clone());
-                        }
-                    }
-                    if !listed.iter().any(|line| matches!(line, Line::Row(_) | Line::Library { .. })) {
-                        ui.label(RichText::new(nothing(&self.quick.source)).weak());
-                    }
-                });
-                ui.separator();
-                ui.horizontal(|ui| {
-                    if foot && paste_button(ui, at == Some(listed.len())).clicked() {
-                        clicked = Some(Line::Paste);
-                    }
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.label(RichText::new("Enter insert   Esc close").small().weak());
-                    });
-                });
-            });
+            }
+            if !listed.iter().any(|line| matches!(line, Line::Row(_) | Line::Library { .. })) {
+                ui.label(RichText::new(nothing(&self.quick.source)).weak());
+            }
         });
+        (self.query, self.focused) = (query, focused);
+        if shown.typed {
+            self.chosen = 0;
+        }
+        if shown.foot {
+            clicked = Some(Line::Paste);
+        }
         if let Some(line) = clicked.or_else(|| enter.then(|| at.and_then(|at| lines.get(at)).cloned()).flatten()) {
             let does = self.choose(&line, catalog);
             // A library that a click folds or unfolds becomes the line chosen, and the search field keeps the keyboard.
@@ -356,17 +317,11 @@ impl QuickList {
                 let lines = self.lines(catalog, recent);
                 let is_it = |&at: &usize| matches!(lines.get(at), Some(Line::Library { name, .. }) if name == folded);
                 self.chosen = self.choosable(&lines).iter().position(is_it).unwrap_or(0);
-                if let Some(field) = search {
-                    ctx.memory_mut(|memory| memory.request_focus(field));
-                }
+                list::focus(ctx, shown.field);
             }
             return does;
         }
-        let clicked_elsewhere = ctx.input(|input| input.pointer.any_click().then(|| input.pointer.interact_pos()).flatten());
-        if !first && clicked_elsewhere.is_some_and(|at| !area.response.rect.contains(at)) {
-            return Closed::Cancelled;
-        }
-        Closed::Open
+        if shown.elsewhere { Closed::Cancelled } else { Closed::Open }
     }
 
     /// One line of the list. The response of the structures is that of the button clicked.
@@ -378,13 +333,7 @@ impl QuickList {
         (catalog, theme, block): (&Catalog, Theme, &mut PaintBlock<'_>),
     ) -> egui::Response {
         match line {
-            Line::Title(title) => {
-                let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), TITLE), egui::Sense::hover());
-                let font = FontId::proportional(11.0);
-                ui.painter().text(rect.left_bottom() + Vec2::new(4.0, -3.0), Align2::LEFT_BOTTOM, title, font, ui.visuals().weak_text_color());
-                response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, *title));
-                response
-            }
+            Line::Title(title) => list::title(ui, title),
             Line::Structures => self.buttons(ui, chosen, theme),
             Line::Library { name, count, open } => {
                 let title = if name.is_empty() { "This project" } else { name };
@@ -492,22 +441,6 @@ impl QuickList {
         }
         whole
     }
-}
-
-/// The room of a line that can be chosen, its ground, and its response, named `title` for a screen reader.
-fn row(ui: &mut egui::Ui, chosen: bool, title: &str) -> (Rect, egui::Response) {
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), ROW), egui::Sense::click());
-    if ui.is_rect_visible(rect) && (chosen || response.hovered()) {
-        let visuals = ui.visuals();
-        let fill = if chosen { visuals.selection.bg_fill } else { visuals.widgets.hovered.weak_bg_fill };
-        ui.painter().rect_filled(rect, 3.0, fill);
-    }
-    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, chosen, title));
-    (rect, response)
-}
-
-fn paste_button(ui: &mut egui::Ui, chosen: bool) -> egui::Response {
-    ui.add(egui::Button::selectable(chosen, "Paste").shortcut_text(format!("{CTRL}+V")))
 }
 
 /// The signature with its names alone, `err` left out (notation 2.7): `(session, command) → session, response`.

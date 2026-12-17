@@ -56,6 +56,7 @@ use serde_json::{Map, Value, json};
 
 mod agent_view;
 pub mod agents;
+mod arms;
 mod block;
 pub mod catalog;
 mod clipboard;
@@ -66,6 +67,7 @@ mod grid;
 pub mod host;
 mod insert;
 pub mod keys;
+mod list;
 mod operator;
 pub mod pane;
 mod panel_edit;
@@ -495,6 +497,8 @@ pub struct Ide {
     pointer: Option<egui::Pos2>,
     /// The list of quick insertion, while it is open (notation 2.6).
     quick: Option<insert::QuickList>,
+    /// The list of the arms of an `events`, while it is open (notation 2.7).
+    arms: Option<arms::ArmList>,
     /// The value that a structure being made needs, asked for (notation 2.6).
     values: Option<values::ValueList>,
     /// The list of types of a terminal of the function (notation 2.4), or of the type arguments of a call (2.6).
@@ -646,6 +650,7 @@ impl Ide {
             text_focus: None,
             pointer: None,
             quick: None,
+            arms: None,
             values: None,
             types: None,
             untyped: None,
@@ -1346,6 +1351,12 @@ impl Ide {
             && !quick_elsewhere
         {
             self.show_quick(ui.ctx(), host);
+        }
+        let arms_elsewhere = self.arms.as_ref().is_some_and(|list| self.native.contains(&Opened::Function(list.function.clone())));
+        if let Some(host) = host
+            && !arms_elsewhere
+        {
+            self.show_arms(ui.ctx(), host, &view);
         }
         if let Some(host) = host {
             self.show_types(ui.ctx(), host, &view);
@@ -3113,7 +3124,7 @@ impl Ide {
     ) -> Vec<Value> {
         let Some(canvas) = self.drawn.get(function).map(|drawn| &drawn.canvas) else { return Vec::new() };
         let (None, Some(structure), Some(from)) = (arm, canvas.first_wire_of(to), from) else { return Vec::new() };
-        let shown = canvas.names_shown();
+        let shown = canvas.names_taken();
         let taken = match picked {
             Some(picked) => insert::names_with(picked, shown),
             None => shown,
@@ -3373,6 +3384,30 @@ impl Ide {
         }
     }
 
+    /// The list of the arms of an `events`, while it is open (notation 2.7): a choice is `structure.add_arm`, one step; "Type
+    /// it…" opens the field of notation 2.6, which takes the keyboard.
+    fn show_arms(&mut self, ctx: &egui::Context, host: &dyn Host, view: &Published) {
+        let Some(mut list) = self.arms.take() else { return };
+        match list.show(ctx, self.theme()) {
+            arms::Closed::Open => {
+                self.arms = Some(list);
+                return;
+            }
+            arms::Closed::Cancelled => {}
+            arms::Closed::Picked(arm) => {
+                self.send_edit(host, view, &list.function, "structure.add_arm", json!({ "structure": list.structure, "patterns": arm }));
+            }
+            arms::Closed::Typed(text) => {
+                if self.drawn.get_mut(&list.function).is_some_and(|drawn| drawn.canvas.type_arm(&list.structure, &text)) {
+                    return;
+                }
+            }
+        }
+        if let Some(canvas) = list.canvas {
+            ctx.memory_mut(|memory| memory.request_focus(canvas));
+        }
+    }
+
     /// The list of quick insertion, while it is open: a choice is one step, the node and its wire (notation 2.6).
     fn show_quick(&mut self, ctx: &egui::Context, host: &dyn Host) {
         let Some(mut list) = self.quick.take() else { return };
@@ -3393,7 +3428,7 @@ impl Ide {
                 if let Some(drawn) = self.drawn.get_mut(&list.function) {
                     let new = match &list.quick.source {
                         labcraft_editor::Source::Terminal { name, wanted, .. } | labcraft_editor::Source::Node { name, wanted } => {
-                            structures::on_a_wire(kind, name, wanted, &catalog, &library, &drawn.canvas.names_shown())
+                            structures::on_a_wire(kind, name, wanted, &catalog, &library, &drawn.canvas.names_taken())
                         }
                         _ => labcraft_editor::NewStructure::of_a_hole(kind),
                     };
@@ -4712,6 +4747,9 @@ impl Content<'_> {
         if self.ide.quick.as_ref().is_some_and(|list| list.function == function) {
             self.ide.show_quick(&ctx, self.host);
         }
+        if self.ide.arms.as_ref().is_some_and(|list| list.function == function) {
+            self.ide.show_arms(&ctx, self.host, self.view);
+        }
         if self.ide.values.as_ref().is_some_and(|list| list.function == function) {
             self.ide.show_values(&ctx, self.host);
         }
@@ -5299,6 +5337,15 @@ impl Content<'_> {
                     }
                 }
                 Intent::Say(text) => self.ide.say(text),
+                // The arms of an `events` from a list (notation 2.7).
+                Intent::ListArms { structure, offers, beside } => {
+                    let canvas = self.ide.canvas_focus.as_ref().filter(|(focused, _)| focused == function).map(|(_, id)| *id);
+                    self.ide.arms = Some(arms::ArmList::new(function.to_owned(), structure, offers, beside, canvas));
+                }
+                Intent::SetPatterns { structure, arm, patterns } => {
+                    let params = json!({ "structure": structure, "arm": arm, "patterns": patterns });
+                    self.ide.send_edit(self.host, view, function, "structure.set_patterns", params);
+                }
                 // The parts of a structure (notation 2.6).
                 Intent::RemovePart { structure, part } => {
                     self.ide.send_edit(self.host, view, function, "structure.remove_part", json!({ "structure": structure, "part": part }));

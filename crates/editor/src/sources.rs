@@ -1,16 +1,18 @@
-//! The sources of an `events` (spec 6.5, notation 2.6): the list under the field where a source is typed, when the
-//! structure is made ("Surround with ▸ `events`", quick insertion) and when an arm is added or its source changed ("Add
-//! arm…", the `+` after its tabs, a double-click on a tab). It holds the controls of the panel of the function and its
-//! element parameters, in their order, then the notifiers that the frame sees, each only while no arm names it; a
-//! `timeout` is typed. The arrows choose a row, and Enter on it or a click writes its name, bare, the field staying open
-//! for `(x)`; Enter with no row chosen sends what the field holds (decisions of the owner, 2026-12-09).
+//! The sources of an `events` (spec 6.5, notation 2.6). What an arm can name, for the list of "Add arm…" and of the `+`
+//! after its tabs, which the host shows ([`Offer`], notation 2.7); and the list under the field where a source is typed,
+//! when the structure is made ("Surround with ▸ `events`"), when the source of an arm changes (a double-click on its tab)
+//! and after "Type it…". That one holds the controls of the panel of the function and its element parameters, in their
+//! order, then the notifiers that the frame sees, each only while no arm names it; a `timeout` is typed. The arrows choose
+//! a row, and Enter on it or a click writes its name, bare, the field staying open for `(x)`; Enter with no row chosen
+//! sends what the field holds (decisions of the owner, 2026-12-09).
 
 use std::collections::BTreeSet;
 
 use egui::RichText;
-use labcraft_diagram::Drawing;
+use labcraft_diagram::{Drawing, FIRST_EVENT};
 
 use crate::frames::Seen;
+use crate::select::Index;
 
 /// The keys that the field of a source keeps while it has the focus: the arrows, as a text edit does, from the frame it
 /// takes the focus, so that the arrows that choose a row never move the focus onto the rows.
@@ -23,32 +25,129 @@ const SHOWN: usize = 200;
 /// `timeout` for `timeout 1 s`.
 pub fn bare(source: &str) -> &str {
     let source = source.trim();
-    if source == "timeout" || source.starts_with("timeout ") {
+    if source == "timeout" || is_timeout(source) {
         return "timeout";
     }
     source.split('(').next().unwrap_or(source).trim_end()
 }
 
+/// Whether an arm is the `timeout D` of its structure: `timeout` alone, or `timeout(x)`, names an element or a notifier.
+fn is_timeout(arm: &str) -> bool {
+    arm.trim().starts_with("timeout ")
+}
+
+/// The arm of `source` with its value, under the name `x`, numbered when `taken` holds it (N-14): `gain(x)`.
+pub fn with_value(source: &str, taken: &BTreeSet<String>) -> String {
+    format!("{source}({})", crate::fresh("x", taken))
+}
+
+/// "With its value" of an arm of an `events` (notation 2.7): whether it has it, and the arm once that changes. None for a
+/// `timeout`, which has no value.
+pub(crate) fn toggled(drawing: &Drawing, arm: &str) -> Option<(bool, String)> {
+    if is_timeout(arm) {
+        return None;
+    }
+    let source = bare(arm);
+    Some(if arm.contains('(') { (true, source.to_owned()) } else { (false, with_value(source, &crate::signature::names_taken(drawing))) })
+}
+
+/// What an arm of an `events` can wait on, in the order of their list (notation 2.7).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Group {
+    Control,
+    Parameter,
+    Notifier,
+    Timeout,
+}
+
+/// An arm that an `events` can take, as its list offers it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Offer {
+    /// The arm, as `structure.add_arm` takes it: `gain(x)`, `stop`, `timeout 1 s`.
+    pub arm: String,
+    pub group: Group,
+    /// The kind of a control, else the type; empty for the `timeout`.
+    pub of: String,
+}
+
+/// The arms that the `events` `placed` can take (notation 2.7): what has none yet, each with its value but for a button,
+/// then `timeout 1 s` when it has no `timeout`. None for another structure.
+pub(crate) fn arms_offered(drawing: &Drawing, index: &Index, placed: usize) -> Option<Vec<Offer>> {
+    let taken = crate::signature::names_taken(drawing);
+    let mut offers: Vec<Offer> = unarmed(drawing, index, placed, None)?
+        .into_iter()
+        .map(|found| Offer { arm: if found.press { found.name } else { with_value(&found.name, &taken) }, group: found.group, of: found.of })
+        .collect();
+    let mut arms = drawing.placed.get(placed)?.holds.iter().filter_map(|&body| drawing.bodies.get(body));
+    if !arms.any(|body| is_timeout(&body.arm)) {
+        offers.push(Offer { arm: FIRST_EVENT.to_owned(), group: Group::Timeout, of: String::new() });
+    }
+    Some(offers)
+}
+
+/// The sources that the `events` `placed` has no arm for, `but` the one of the arm whose source changes. None for another
+/// structure.
+pub(crate) fn unarmed(drawing: &Drawing, index: &Index, placed: usize, but: Option<&str>) -> Option<Vec<Found>> {
+    let node = drawing.placed.get(placed)?;
+    drawing.bodies.get(*node.holds.first()?).filter(|body| body.events)?;
+    let mut armed = armed(drawing, placed);
+    if let Some(arm) = but {
+        armed.retain(|source| source != bare(arm));
+    }
+    // Not what depends on the structure, or on one that holds it: it would wait on its own output.
+    let mut around = BTreeSet::from([placed]);
+    let mut body = node.body;
+    while let Some(owner) = drawing.bodies.get(body).and_then(|found| found.owner)
+        && let Some(node) = drawing.placed.get(owner)
+        && around.insert(owner)
+    {
+        body = node.body;
+    }
+    let seen = crate::frames::seen_but(drawing, node.body, &BTreeSet::from([placed]), &index.depend_on(around));
+    Some(offered(drawing, &seen, &armed))
+}
+
 /// The sources of the arms of the structure `placed` that name one, bare: an arm `timeout D` names none, so that a
 /// source named `timeout` keeps its place in the list.
-pub(crate) fn armed(drawing: &Drawing, placed: usize) -> Vec<String> {
+fn armed(drawing: &Drawing, placed: usize) -> Vec<String> {
     let Some(node) = drawing.placed.get(placed) else { return Vec::new() };
     node.holds
         .iter()
         .filter_map(|&body| drawing.bodies.get(body))
-        .filter(|body| !body.arm.trim().starts_with("timeout "))
+        .filter(|body| !is_timeout(&body.arm))
         .map(|body| bare(&body.arm).to_owned())
         .collect()
 }
 
+/// A source that no arm names.
+pub(crate) struct Found {
+    pub name: String,
+    group: Group,
+    of: String,
+    press: bool,
+}
+
 /// The sources that the list offers: the controls of the panel and the element parameters of the function, then the
 /// notifiers among `seen`, the values that the frame sees; none that `armed` names.
-pub(crate) fn offered(drawing: &Drawing, seen: &[Seen], armed: &[String]) -> Vec<String> {
-    let elements = drawing.nameable.iter().filter(|element| element.control || element.kind.is_empty()).map(|element| element.name.clone());
-    let notifiers = seen.iter().filter(|value| value.ty.starts_with("notifier<")).map(|value| value.name.clone());
+pub(crate) fn offered(drawing: &Drawing, seen: &[Seen], armed: &[String]) -> Vec<Found> {
+    let elements = drawing.nameable.iter().filter(|element| element.is_source()).map(|element| {
+        let (group, of) = if element.control { (Group::Control, &element.kind) } else { (Group::Parameter, &element.ty) };
+        Found { name: element.name.clone(), group, of: of.clone(), press: element.is_press() }
+    });
+    let notifiers = seen.iter().filter(|value| value.ty.starts_with("notifier<")).map(|value| Found {
+        name: value.name.clone(),
+        group: Group::Notifier,
+        of: value.ty.clone(),
+        press: false,
+    });
     // A set, so that a hostile panel of many controls stays linear.
     let mut met: BTreeSet<String> = armed.iter().cloned().collect();
-    elements.chain(notifiers).filter(|name| met.insert(name.clone())).collect()
+    elements.chain(notifiers).filter(|found| met.insert(found.name.clone())).collect()
+}
+
+/// The names of these sources, as the field offers them.
+pub(crate) fn names(found: Vec<Found>) -> Vec<String> {
+    found.into_iter().map(|found| found.name).collect()
 }
 
 /// The list of sources under a field, and the row chosen with the arrows.

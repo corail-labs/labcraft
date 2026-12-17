@@ -640,6 +640,7 @@ in progress writes nothing (2.4).
 | Right-click | a node, a wire, a terminal | The context menu of what it is on, each entry with its key. On a terminal of a node that holds nothing, "Make an input of the function" or "Make an output of the function": `signature.add` and `wire.connect` in one `commands.batch`, one step, the terminal named after it (N-14, numbered when the name is taken) and of its type; greyed when its type is not known. On an input of a node, "Constant…" (Enter, except on a wired input, where Enter selects the wire): the field of the double-click (below), empty on an input that is wired or holds nothing, `input.set_constant` on Enter, which replaces its wire in the same step; and "Remove the constant" (Delete) on one that holds a constant, even one too long for a field, `input.clear_constant`. Neither is offered on `after:`, on the template of a `string.format` or on an input of a structure. A right-click on the pill of a constant, or on the terminal of an input outside the box of its node, opens the menu of that node, on that input (decisions of the owner, 2026-11-29). On a value of a variadic parameter or an element of an array but the only one, "Remove value" (Delete): `input.remove_value`, the values after it move up one place (#419) |
 | Right-click | the edge of the frame, a terminal of the frame | "Add input" and "Add output": a field in place on that edge for its name (`name`, or `name = default` for an input), then the list of types, searched as quick insertion searches, the types of the language first, then those of the project and its libraries; a unit typed by its name gives the number of that unit (`mV` gives `f64[mV]`; `ohm`, `u` and `deg` spell `Ω`, `µ` and `°`), any named unit of spec 3.3 with its prefixes; the type chosen is `signature.add`. `name: type` typed in full adds it at once. On a terminal of the frame, also "Rename", "Type…" (the same list, `signature.set_type`), "Default…" (an input) and "Remove" (`signature.remove`), and "Remove the fixed position" on a terminal that `layout` places (decisions of the owner, 2026-11-19) |
 | Right-click | the empty canvas | The list of quick insertion (below), "Paste" at its bottom. Setting: "right-click on the empty canvas", `menu` opens a menu first, "Add a node…" and "Paste" (0.8.0, 2.7) |
+| Click | the `+` after the tabs of a structure | "Add arm…" (below): the field of its patterns, or for an `events` the list of the arms it can take (0.8.0): `structure.add_arm` |
 | Click, twice, or drag | the canvas, with a structure chosen in the list or clicked in `Palette` | Draws the structure from corner to corner, around the nodes it touches: `structure.surround` with `at` and `size`. A double-click, or Enter, places it at its default size; Escape gives it up (0.8.0, 2.7) |
 | Drop | from the panel `Palette` ([ide.md](ide.md), 4) | `node.add` with `at`, where it is dropped; over a wire, into it (2.5). A structure, at its default size: `structure.surround` (2.7) |
 
@@ -731,8 +732,8 @@ an array for a `for`, which also takes a range typed as the text writes it, `0..
 first, then in the order of the text. Enter surrounds, Escape cancels and writes nothing. The arms come complete
 (`true` and `false`, each variant), and the nodes go into the first. A `loop` surrounds at once (decision of the owner,
 2026-11-18). An `events` asks first for the source of its arm, typed as the text writes it (`stop`, `voltage(x)`,
-`timeout 1 s`), in a field that lists the controls of the panel of the function, its element parameters, and the notifiers
-that the frame sees; the nodes go into that arm (0.7.0). The arrows choose a row, and Enter on it or a click writes its
+`timeout 1 s`), in a field that lists the controls of the panel of the function (but that of an input or an output, R-23), its element
+parameters, and the notifiers that the frame sees; the nodes go into that arm (0.7.0). The arrows choose a row, and Enter on it or a click writes its
 name, bare, the field staying open for `(x)`; Enter with no row chosen surrounds. A `timeout` is typed (decisions of the
 owner, 2026-12-09).
 
@@ -752,13 +753,21 @@ structure selected:
 
 - **An arm.** "Add arm…", in the context menu of a `match`, a `handle` or (0.7.0) an `events`, or the `+` after its last tab (after the `›` of
   its selector when the tabs do not hold; the canvas draws it, an image does not; in the room that the row leaves for it
-  inside the frame, 5.2), opens a field in place, where the
-  patterns are typed as the text writes them (`1, 3..=5`, `io.timeout(err)`), or for an `events` its source, with the
-  list of the controls, the element parameters and the notifiers that have no arm yet, chosen as when surrounding
-  (above). Enter writes `structure.add_arm`, Escape writes nothing. A double-click on a tab, or "Edit patterns of …" in
+  inside the frame, 5.2), opens a field in place, where the patterns are typed as the text writes them (`1, 3..=5`,
+  `io.timeout(err)`). Enter writes `structure.add_arm`, Escape writes nothing. A double-click on a tab, or "Edit patterns of …" in
   the context menu of the structure, opens the same
   field on the patterns of that arm (the one right-clicked, else the one shown): `structure.set_patterns`. "Remove arm"
   in the same menu removes it with its nodes (`structure.remove_part`); the last arm has no such entry.
+- **An arm of an `events`** (0.8.0). "Add arm…" and the `+` open a list under the `+`, or over it near the bottom, that of quick insertion: a search
+  field, on the names of the sources, the lines under the titles `Controls`, `Element parameters`, `Notifiers` and `Time`, the arrows, Enter and Escape. A line is the
+  arm it writes, with the kind of its control or its type: `gain(x)`, `stop` for a `button`, `quit(x)`, `timeout 1 s`; those
+  that have an arm already are not there, nor what an arm cannot wait on: the control of an input or an output of the function (R-23), a
+  notifier that depends on the structure. `x` is numbered when a value or an element has that name (N-14, R-1). One
+  chosen is `structure.add_arm`, one step. "Type it…", at the bottom, opens the field above on what was searched, its cursor at the end, the source typed
+  as the text writes it, over the list of the sources, chosen as when surrounding. A search that says more than a name, as `timeout 5 s`,
+  chooses that line. "With its value", in the context menu, after
+  "Edit patterns of …" and on the same arm, is checked when the arm has its value: it takes the value away, what read it left
+  with a hole, or gives one back (`structure.set_patterns`). A `timeout` has no such entry.
 - **A carry.** "Add carry…", in the context menu of a `loop` or a `for`, opens a field in place at its left edge,
   `name = initial` (`acc = 0 V`), or `name: type = ?` for a carry that starts from a hole: `structure.add_carry`. Its
   `next` is wired as any input.
@@ -1045,7 +1054,7 @@ edge in the same way, with the mark of what it would make (`[•]`, `•]`, `↻
 and the notifiers that have no arm yet, then `timeout 1 s` when there is none, then "Type it…", which opens the field of
 2.6. A control or a notifier comes with its value, `gain(x)`, its name numbered when taken; a `button` comes without,
 `stop`. "With its value", checked or not in the context menu of the tab, changes it (`structure.set_patterns`). "Add
-arm…" of a `match` and of a `handle` does not change.
+arm…" of a `match` and of a `handle` does not change. Its lines, its search and its keys are in 2.6, "An arm of an `events`".
 
 ## 3. Nodes
 

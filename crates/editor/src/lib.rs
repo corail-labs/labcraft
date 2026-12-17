@@ -218,6 +218,12 @@ pub enum Intent {
     /// A field in place written (notation 2.6): the host sends its command, and calls [`Canvas::close_field`] when it is
     /// done or [`Canvas::field_refused`] with the message of a refusal.
     Field { kind: FieldKind, text: String },
+    /// "Add arm…" of an `events`, or the `+` after its tabs (notation 2.7): the host opens under `beside`, or over it, the list
+    /// of what its new arm can wait on, and sends `structure.add_arm` with the one chosen; "Type it…" is [`Canvas::type_arm`].
+    ListArms { structure: String, offers: Vec<sources::Offer>, beside: Rect },
+    /// `structure.set_patterns` of the arm `arm`, by its patterns: "With its value" of the menu of an arm of an `events`
+    /// (notation 2.7).
+    SetPatterns { structure: String, arm: String, patterns: String },
     /// `structure.remove_part` (notation 2.6): an arm by its patterns, `carry x`, `in x` or `collect y`.
     RemovePart { structure: String, part: String },
     /// `structure.set_passage` (notation 2.6): a part `carry x`, `collect y` or `last y` of a loop becomes a `to`, `carry`,
@@ -558,10 +564,9 @@ impl Frame {
         within.is_none_or(|arm| self.arms.get(arm).copied().unwrap_or(false))
     }
 
-    /// Whether a tab shows: its structure is shown, and a part of a selector with the arm it stands for.
+    /// [`tab_shown`], in this frame.
     fn tab_shown(&self, tab: &labcraft_diagram::Tab) -> bool {
-        self.drawing.arms.get(tab.arm).is_some_and(|arm| self.visible(arm.within))
-            && tab.when.is_none_or(|when| self.arms.get(when).copied().unwrap_or(false))
+        tab_shown(&self.drawing, &self.arms, tab)
     }
 
     fn offset_of(&self, placed: Option<usize>) -> Vec2 {
@@ -1305,10 +1310,9 @@ impl Canvas {
         let plus = clicked_unit.filter(|_| !consumed).and_then(|at| {
             parts::plus_tabs(drawing, &|placed| frame.offset_of(Some(placed)), &tab_shown).into_iter().find(|(_, area)| area.contains(at))
         });
-        if let Some((placed, _)) = plus
-            && let Some(node) = drawing.placed.get(placed)
-        {
-            consumed |= self.edit_part(placed, FieldKind::AddArm { structure: node.name.clone() }, String::new());
+        if let Some((placed, _)) = plus {
+            input.intents.extend(self.add_arm(drawing, placed, &tab_shown));
+            consumed = true;
         }
         // A double-click on what a field in place edits opens it (notation 2.6).
         if response.double_clicked()
@@ -1768,6 +1772,10 @@ impl Canvas {
             self.context = None;
         }
         match part {
+            Some(parts::Chosen::AddArm) => {
+                input.intents.extend(self.add_arm(&frame.drawing, placed, &|tab| frame.tab_shown(tab)));
+                self.context = None;
+            }
             Some(parts::Chosen::Field(kind, text)) => {
                 self.edit_part(placed, kind, text);
                 self.context = None;
@@ -3528,6 +3536,13 @@ fn node_ports(drawing: &Drawing, placed: usize) -> Vec<usize> {
 /// An arrow key.
 fn is_arrow(key: egui::Key) -> bool {
     matches!(key, egui::Key::ArrowLeft | egui::Key::ArrowRight | egui::Key::ArrowUp | egui::Key::ArrowDown)
+}
+
+/// Whether a tab shows, `arms` saying which arms do: its structure is shown, and a part of a selector with the arm it stands
+/// for.
+fn tab_shown(drawing: &Drawing, arms: &[bool], tab: &labcraft_diagram::Tab) -> bool {
+    let visible = |arm: Option<usize>| arm.is_none_or(|arm| arms.get(arm).copied().unwrap_or(false));
+    drawing.arms.get(tab.arm).is_some_and(|arm| visible(arm.within)) && visible(tab.when)
 }
 
 pub(crate) fn arms_shown(drawing: &Drawing, shown: &Shown) -> Vec<bool> {

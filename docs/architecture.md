@@ -2767,3 +2767,15 @@ Each step ends with something the owner tries. The blocks go apart, beside the o
 - **The commands of a type** are `edit/src/members.rs`. `type.rename_member` asks `Judge::places_of_member`, reads each
   file that has some, and renames there: the same text gives the same ids, and a place that is not there is `file.stale`.
   `File::members_mut` (`graph/src/paths.rs`) goes through the paths and the fields, those of the panel included.
+
+### 15.6 As step 4 writes the arms of an `events`
+
+- **What an arm can wait on** is in `editor/src/sources.rs`, from the drawing: `Nameable` of `diagram` says which elements an
+  `events` can wait on (R-23) and which are a press, `seen_but` which notifiers its frame sees, without those that
+  `Index::depend_on` says depend on it. `arms_offered` gives the arms as
+  `structure.add_arm` takes them; `with_value` binds the value, for a structure drawn from a wire (15.4) too, under a name that
+  `signature::names_taken` leaves, the one rule of the names that a gesture gives.
+- **The list** is opened by `Intent::ListArms` and drawn by `ide/src/arms.rs`. Its frame, its rows and its keys are those of quick
+  insertion, in `ide/src/list.rs`, which both use. "Type it…" goes back to the canvas (`Canvas::type_arm`).
+- **"With its value"** is `Intent::SetPatterns`: `structure.set_patterns` leaves the holes, as it does for any pattern. No
+  command changed.

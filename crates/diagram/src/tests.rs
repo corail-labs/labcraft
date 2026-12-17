@@ -5040,6 +5040,8 @@ fn the_inputs_that_name_an_element_list_the_elements_that_fit() {
     };
     let nameable: Vec<(&str, &str, &str)> =
         drawing.nameable.iter().map(|found| (found.name.as_str(), found.ty.as_str(), found.kind.as_str())).collect();
+    // No indicator is a source; a control is, and an element parameter (R-23).
+    assert_eq!(drawing.nameable.iter().filter(|found| found.is_source()).map(|found| found.name.as_str()).collect::<Vec<_>>(), ["halt", "go"]);
     assert_eq!(
         nameable,
         [("halt", "bool", "button"), ("lamp", "", "led"), ("count", "i32", "numeric"), ("level", "", "numeric"), ("go", "bool", "")]

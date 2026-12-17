@@ -102,9 +102,9 @@ impl Canvas {
         Wanted::of_port(drawing, port)
     }
 
-    /// The names that the drawing shows, for a name that a gesture gives (N-14).
-    pub fn names_shown(&self) -> std::collections::BTreeSet<String> {
-        self.drawing.as_ref().map(|drawing| crate::signature::shown_names(drawing)).unwrap_or_default()
+    /// The names that a name given by a gesture leaves (N-14): those that the drawing shows, and the elements.
+    pub fn names_taken(&self) -> std::collections::BTreeSet<String> {
+        self.drawing.as_ref().map(|drawing| crate::signature::names_taken(drawing)).unwrap_or_default()
     }
 
     /// Quick insertion from what the canvas holds (notation 2.6): the wire drawn from the keyboard, the terminal in

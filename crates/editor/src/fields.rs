@@ -3,12 +3,10 @@
 //! inserted. Enter, or a click elsewhere, writes what was typed (decision of the owner, 2026-11-17); Escape writes
 //! nothing. A command that refuses leaves the field open, its text kept, a red border and the message under it.
 
-use std::collections::BTreeSet;
-
 use egui::{Pos2, Rect, Vec2};
 use labcraft_diagram::{Drawing, Holds, Port, Shape};
 
-use crate::frames::seen_by;
+use crate::select::Index;
 use crate::sources::{self, Offers};
 use crate::wiring::centre;
 use crate::{Canvas, Frame, Input, Intent};
@@ -75,18 +73,14 @@ impl Field {
 
 /// The list of sources of the field of an arm of the structure `placed`, when it is an `events` (notation 2.6): what has
 /// no arm yet, the source of the arm whose patterns change being its own.
-fn source_offers(drawing: &Drawing, placed: usize, kind: &FieldKind) -> Option<Offers> {
-    let node = drawing.placed.get(placed)?;
-    drawing.bodies.get(*node.holds.first()?).filter(|body| body.events)?;
-    let mut armed = sources::armed(drawing, placed);
+fn source_offers(drawing: &Drawing, index: &Index, placed: usize, kind: &FieldKind) -> Option<Offers> {
+    let offers = |but| Some(Offers::new(sources::names(sources::unarmed(drawing, index, placed, but)?)));
     match kind {
-        FieldKind::AddArm { .. } => {}
-        FieldKind::Patterns { arm, .. } => armed.retain(|source| source != sources::bare(arm)),
-        _ => return None,
+        FieldKind::AddArm { .. } => offers(None),
+        // Every row until the patterns change.
+        FieldKind::Patterns { arm, .. } => Some(offers(Some(arm.as_str()))?.opened_on(arm)),
+        _ => None,
     }
-    // Not what the structure itself gives, which it cannot wait on.
-    let seen = seen_by(drawing, node.body, &BTreeSet::from([placed]));
-    Some(Offers::new(sources::offered(drawing, &seen, &armed)))
 }
 
 /// A text of a node, where it is in units.
@@ -294,7 +288,7 @@ impl Canvas {
     }
 
     /// A field written whose answer has not come: no other opens before it, so that the answer is its own.
-    fn waiting(&self) -> bool {
+    pub(crate) fn waiting(&self) -> bool {
         self.field.as_ref().is_some_and(|field| field.pending)
     }
 
@@ -404,12 +398,14 @@ impl Canvas {
         let Some(drawing) = self.drawing.clone() else { return false };
         let at = crate::parts::field_at(&drawing, placed, &kind);
         let adds = matches!(kind, FieldKind::AddArm { .. } | FieldKind::AddCarry { .. });
-        let offers = source_offers(&drawing, placed, &kind);
+        let offers = source_offers(&drawing, &self.index, placed, &kind);
         let mut field = Field::new(kind, text, at, Some(placed));
         if adds {
             field.original = String::new();
         }
-        field.offers = offers.map(|offers| offers.opened_on(&field.text));
+        field.offers = offers;
+        // A new arm that starts from what was searched goes on from its end.
+        field.refocus = matches!(field.kind, FieldKind::AddArm { .. }) && !field.text.is_empty();
         self.field = Some(field);
         true
     }

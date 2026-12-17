@@ -1,11 +1,11 @@
 //! What names an element (spec 10.1): the elements that a function can name, and the inputs where it names one, with the
 //! elements that fit each, for the list that the editor opens on such an input (notation 2.6, #525).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use labcraft_check::{Checked, CheckedFile};
 use labcraft_graph::{Function, PanelDirection};
-use labcraft_types::{Interner, TyId, panel};
+use labcraft_types::{Interner, Name, TyId, panel};
 
 use crate::graph::{ELEMENT, Expects, Graph, Kind, Node, definition};
 use crate::shape::{Drawing, ElementInput, Nameable};
@@ -32,6 +32,8 @@ pub(crate) fn fill(checked: &Checked, file: &CheckedFile, function: &Function, g
         Some(viewer) if !checked.types.has_error(ty) => checked.types.display(ty, viewer, names),
         _ => String::new(),
     };
+    let signature: HashSet<Name> =
+        function.signature.params.iter().map(|param| param.name).chain(function.signature.outputs.iter().map(|output| output.name)).collect();
     let mut candidates: Vec<Candidate> = Vec::new();
     for item in file.file.panel.iter().flat_map(|section| &section.items) {
         let ty = file.resolved.ty(item.id);
@@ -42,6 +44,7 @@ pub(crate) fn fill(checked: &Checked, file: &CheckedFile, function: &Function, g
                 ty: show(ty),
                 kind: kind.to_owned(),
                 control: item.direction == PanelDirection::Control,
+                in_signature: signature.contains(&item.name),
             },
             ty,
             kind: panel::kind(kind),
@@ -49,7 +52,8 @@ pub(crate) fn fill(checked: &Checked, file: &CheckedFile, function: &Function, g
     }
     if let Some(own) = declared.and_then(|library| library.functions.get(&function.name)) {
         for param in own.params.iter().filter(|param| param.element) {
-            let shown = Nameable { name: names.resolve(param.name).to_owned(), ty: show(param.ty), kind: String::new(), control: false };
+            let shown =
+                Nameable { name: names.resolve(param.name).to_owned(), ty: show(param.ty), kind: String::new(), control: false, in_signature: false };
             candidates.push(Candidate { shown, ty: param.ty, kind: None });
         }
     }

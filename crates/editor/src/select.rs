@@ -173,6 +173,11 @@ impl Index {
         index
     }
 
+    /// These nodes and every node that depends on them.
+    pub fn depend_on(&self, nodes: BTreeSet<usize>) -> BTreeSet<usize> {
+        spread(&Found { nodes, ..Found::default() }, &self.downstream, true).nodes
+    }
+
     /// What the host's selection is on the drawing; a name that the drawing does not have is left out.
     pub fn find(&self, selection: &Selection) -> Found {
         Found {

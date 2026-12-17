@@ -22,8 +22,9 @@ pub(crate) struct PartsMenu {
 }
 
 enum Shape {
-    /// A `match`, a `handle` or an `events`: the patterns of the arm right-clicked or shown, and how many arms it has.
-    Arms { arm: Option<String>, count: usize },
+    /// A `match`, a `handle` or an `events`: the patterns of the arm right-clicked or shown, how many arms it has, and for
+    /// an arm of an `events` that has a value or could, whether it has it, and the arm once that changes.
+    Arms { arm: Option<String>, count: usize, value: Option<(bool, String)> },
     /// A `for` or a `loop`; `until`, a `for` that has an `until` (spec 6.2).
     Loop { each: bool, parallel: bool, continue_on_error: bool, carries: bool, until: bool },
 }
@@ -35,6 +36,8 @@ fn has_until(drawing: &Drawing, placed: usize) -> bool {
 
 /// What the menu chose.
 pub(crate) enum Chosen {
+    /// "Add arm…": the list of the arms of an `events`, the field of another structure.
+    AddArm,
     /// A field in place to open, with its text.
     Field(FieldKind, String),
     Intent(crate::Intent),
@@ -65,8 +68,9 @@ impl PartsMenu {
             let rank = arm.or_else(|| {
                 drawing.arms.iter().enumerate().find(|(index, found)| found.structure == node.key && shown(*index)).map(|(_, found)| found.arm)
             });
-            let arm = rank.and_then(|rank| node.holds.get(rank)).and_then(|&body| drawing.bodies.get(body)).map(|body| body.arm.clone());
-            Shape::Arms { arm: arm.filter(|arm| !arm.is_empty()), count: node.holds.len() }
+            let body = rank.and_then(|rank| node.holds.get(rank)).and_then(|&body| drawing.bodies.get(body)).filter(|body| !body.arm.is_empty());
+            let value = body.filter(|body| body.events).and_then(|body| crate::sources::toggled(drawing, &body.arm));
+            Shape::Arms { arm: body.map(|body| body.arm.clone()), count: node.holds.len(), value }
         };
         Some(PartsMenu { structure: node.name.clone(), shape, part, read_inside, error })
     }
@@ -77,13 +81,18 @@ impl PartsMenu {
         let mut chosen = None;
         ui.separator();
         match &self.shape {
-            Shape::Arms { arm, count } => {
+            Shape::Arms { arm, count, value } => {
                 if ui.button("Add arm…").clicked() {
-                    chosen = Some(Chosen::Field(FieldKind::AddArm { structure: structure.clone() }, String::new()));
+                    chosen = Some(Chosen::AddArm);
                 }
                 if let Some(arm) = arm {
                     if ui.button(format!("Edit patterns of `{}`…", shown_arm(arm))).clicked() {
                         chosen = Some(Chosen::Field(FieldKind::Patterns { structure: structure.clone(), arm: arm.clone() }, arm.clone()));
+                    }
+                    if let Some((mut with, patterns)) = value.clone()
+                        && ui.checkbox(&mut with, "With its value").clicked()
+                    {
+                        chosen = Some(Chosen::Intent(crate::Intent::SetPatterns { structure: structure.clone(), arm: arm.clone(), patterns }));
                     }
                     if *count > 1 && ui.button(format!("Remove arm `{}`", shown_arm(arm))).clicked() {
                         chosen = Some(Chosen::Intent(crate::Intent::RemovePart { structure: structure.clone(), part: arm.clone() }));
@@ -234,6 +243,32 @@ pub enum PartAsked {
 }
 
 impl crate::Canvas {
+    /// "Add arm…" of the structure `placed`, or its `+`: for an `events`, the list of what its arm can wait on, which the
+    /// host shows under the `+` (notation 2.7), or above a structure unfolded, which has none; for another, the field of its
+    /// patterns opens (notation 2.6). Nothing while a field waits for its answer.
+    pub(crate) fn add_arm(&mut self, drawing: &Drawing, placed: usize, shown: &dyn Fn(&labcraft_diagram::Tab) -> bool) -> Option<crate::Intent> {
+        let structure = drawing.placed.get(placed)?.name.clone();
+        let Some(offers) = crate::sources::arms_offered(drawing, &self.index, placed) else {
+            self.edit_part(placed, FieldKind::AddArm { structure }, String::new());
+            return None;
+        };
+        if self.waiting() {
+            return None;
+        }
+        let plus = plus_tabs(drawing, &|_| egui::Vec2::ZERO, shown).into_iter().find(|(found, _)| *found == placed);
+        let beside = plus
+            .map_or_else(|| egui::Rect::from_pos(field_at(drawing, placed, &FieldKind::AddArm { structure: structure.clone() })), |(_, area)| area);
+        let beside = egui::Rect::from_min_max(self.screen_of(beside.min), self.screen_of(beside.max));
+        Some(crate::Intent::ListArms { structure, offers, beside })
+    }
+
+    /// "Type it…" of that list: the field where the source of a new arm of `structure` is typed (notation 2.6), open on
+    /// `text`. False when the structure is not drawn any more.
+    pub fn type_arm(&mut self, structure: &str, text: &str) -> bool {
+        let placed = self.drawing.as_ref().and_then(|drawing| drawing.placed.iter().position(|node| node.name == structure));
+        placed.is_some_and(|placed| self.edit_part(placed, FieldKind::AddArm { structure: structure.to_owned() }, text.to_owned()))
+    }
+
     /// A part of the one structure selected, as its context menu gives it: a field opens, or what it asks for comes
     /// with the next frame. Why not, for the status bar, when the selection is not a structure of that kind.
     pub fn ask_part(&mut self, shown: &crate::Shown, asked: PartAsked) -> Result<(), String> {
@@ -249,7 +284,10 @@ impl crate::Canvas {
         let carries = node.holds.iter().any(|&body| drawing.ports.iter().any(|port| port.body == body && port.part.starts_with("carry ")));
         match asked {
             PartAsked::AddArm if !first.looping => {
-                self.edit_part(placed, FieldKind::AddArm { structure }, String::new());
+                let arms = crate::arms_shown(&drawing, shown);
+                if let Some(intent) = self.add_arm(&drawing, placed, &|tab| crate::tab_shown(&drawing, &arms, tab)) {
+                    self.queued.push(intent);
+                }
             }
             PartAsked::AddArm => return Err("a loop has one body: arms are for a `match`, a `handle` or an `events`".to_owned()),
             PartAsked::AddCarry if first.parallel => return Err("a `for parallel` takes no carry (spec 6.2)".to_owned()),

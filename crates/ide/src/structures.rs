@@ -7,6 +7,7 @@ use std::collections::BTreeSet;
 use labcraft_diagram::{FIRST_EVENT, Head, StructureKind};
 use labcraft_edit::{TypeKind, VariantShape, element_of, match_arms, of_type};
 use labcraft_editor::insertion::{Catalog, Wanted};
+use labcraft_editor::sources::with_value;
 use labcraft_editor::{InFrame, NewStructure};
 use labcraft_types::{FitKey, Unit};
 use serde_json::{Value, json};
@@ -104,10 +105,7 @@ pub fn on_a_wire(kind: StructureKind, from: &str, wanted: &Wanted, catalog: &Cat
         StructureKind::Match => on(name, &arms(wanted, catalog, library, taken), from.to_owned()),
         StructureKind::Handle => on(name, &[], from.to_owned()),
         StructureKind::For => on(&format!("{} in {name}", element_of(name)), &[], from.to_owned()),
-        StructureKind::Events => {
-            let x = labcraft_editor::fresh("x", taken);
-            on(name, &[format!("{name}({x})")], format!("{from}({x})"))
-        }
+        StructureKind::Events => on(name, &[with_value(name, taken)], with_value(from, taken)),
         StructureKind::Loop => NewStructure::of_a_hole(kind),
     }
 }

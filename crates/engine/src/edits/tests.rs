@@ -2312,6 +2312,53 @@ fn a_structure_drawn_on_a_wire_takes_the_open_wires_of_its_nodes() {
     }
 }
 
+/// Scenarios 9 and 11 of acceptance-0.8.0.md: the texts of the arms of an `events`, by commands alone. A number comes with its
+/// value, a button without; a value taken away leaves a hole where it was read, and its wires leave `layout` with it
+/// (commands.md 6.7, 9.1). By hand from spec 5.2 and 6.5; `check` says the holes alone.
+#[test]
+fn the_arms_of_an_events_come_and_lose_their_value_by_commands() {
+    let (mut session, memory) = session();
+    let layout = "\nlayout {\n    node seen at (40, 40)\n    wire v -> ? at (200, 120)\n}\n";
+    let program = |arms: &str| {
+        format!(
+            "labcraft 1\n\nuse core\n\nfn bench() -> (seen: f64) {{\n    seen = events {{\n{arms}    }}\n}}\n\npanel {{\n    control gain: numeric(default: 0.0)\n    control stop: button\n    control voltage: numeric(default: 0.0)\n}}\n"
+        )
+    };
+    let first =
+        |head: &str, read: &str| format!("        {head} => {{\n            twice = core.mul({read}, 2.0)\n            yield twice\n        }}\n");
+    let before = format!("{}{layout}", program(&first("voltage(v)", "v")));
+    memory.put("/p/bench.lcf", before.as_str());
+    let on = |more: Value| {
+        let mut params = json!({ "file": "bench.lcf", "structure": "seen" });
+        params.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        params
+    };
+    let more = ["gain(x)", "stop", "timeout 1 s"];
+    let mut arms = first("voltage(v)", "v");
+    for arm in more {
+        let result = ok(&mut session, "structure.add_arm", on(json!({ "patterns": arm })));
+        assert_eq!(result["names"]["arm"], json!(arm));
+        arms.push_str(&format!("        {arm} => yield ?\n"));
+        assert_eq!(text(&memory, "/p/bench.lcf"), format!("{}{layout}", program(&arms)));
+    }
+    ok(&mut session, "structure.set_patterns", on(json!({ "arm": "voltage(v)", "patterns": "voltage" })));
+    let without = program(&arms.replace(&first("voltage(v)", "v"), &first("voltage", "?")));
+    assert_eq!(text(&memory, "/p/bench.lcf"), format!("{without}\nlayout {{\n    node seen at (40, 40)\n}}\n"));
+    let report = ok(&mut session, "library.check", json!({}));
+    let found: Vec<&str> = report["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|found| found["file"] == "bench.lcf")
+        .filter_map(|found| found["code"].as_str())
+        .collect();
+    assert_eq!(found, ["LC2101"; 4], "{report}");
+    for _ in 0..4 {
+        ok(&mut session, "history.undo", json!({}));
+    }
+    assert_eq!(text(&memory, "/p/bench.lcf"), before);
+}
+
 /// The first wire of a `match` with the arm `_` alone (commands.md 9.11), one batch: an open wire of that arm stays in it, and
 /// the open wire of the value wired stays too.
 #[test]

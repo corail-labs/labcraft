@@ -91,8 +91,10 @@ pub(crate) fn base_name<'a>(caption: &'a str, otherwise: &'a str) -> &'a str {
     caption.rsplit('.').next().filter(|base| !base.is_empty() && !base.chars().all(|c| c.is_ascii_digit())).unwrap_or(otherwise)
 }
 
-/// The names that the drawing shows: the terminals of the frame of the function, the values on the wires and the nodes.
-pub(crate) fn shown_names(drawing: &Drawing) -> BTreeSet<String> {
+/// The names that a value made by a gesture cannot take, or would hide: those that the drawing shows (the terminals of the
+/// frame of the function, the values on the wires and the nodes), and the elements that the function can name (R-1). Not the
+/// types of its library nor the libraries that its file imports, which the drawing does not hold.
+pub(crate) fn names_taken(drawing: &Drawing) -> BTreeSet<String> {
     let mut taken = BTreeSet::new();
     for port in &drawing.ports {
         if port.frame && port.placed.is_none() && !port.caption.is_empty() {
@@ -107,6 +109,7 @@ pub(crate) fn shown_names(drawing: &Drawing) -> BTreeSet<String> {
             taken.insert(placed.name.trim_start_matches('#').to_owned());
         }
     }
+    taken.extend(drawing.nameable.iter().map(|element| element.name.clone()));
     taken
 }
 
@@ -133,7 +136,7 @@ pub(crate) fn make(drawing: &Drawing, at: usize) -> Option<Intent> {
     let ty = ty?;
     let port = drawing.ports.get(at)?;
     let base = if port.caption.is_empty() { if input { "input" } else { "output" } } else { port.caption.as_str() };
-    let mut taken = shown_names(drawing);
+    let mut taken = names_taken(drawing);
     // The value of an output is the one the output takes: its own name is free for it.
     if !input {
         taken.remove(&port.value);

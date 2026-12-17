@@ -108,7 +108,7 @@ impl Canvas {
     /// The sources that an `events` made there could wait on (spec 6.5, notation 2.6): the controls of the panel and the
     /// element parameters of the function, then the notifiers among `seen`, which [`Canvas::values_seen`] gives.
     pub fn sources_offered(&self, seen: &[Seen]) -> Vec<String> {
-        self.drawing.as_ref().map(|drawing| crate::sources::offered(drawing, seen, &[])).unwrap_or_default()
+        self.drawing.as_ref().map(|drawing| crate::sources::names(crate::sources::offered(drawing, seen, &[]))).unwrap_or_default()
     }
 
     /// A point of the canvas, in units, on the screen.
@@ -125,6 +125,16 @@ impl Canvas {
 /// The values that the frame of `body` sees, with their types, for [`Canvas::values_seen`]: those that the nodes `selected`
 /// read come first, then the others in the order of the drawing; none that those nodes make. Each value once.
 pub(crate) fn seen_by(drawing: &Drawing, body: usize, selected: &std::collections::BTreeSet<usize>) -> Vec<Seen> {
+    seen_but(drawing, body, selected, selected)
+}
+
+/// [`seen_by`], without what the nodes `but` make.
+pub(crate) fn seen_but(
+    drawing: &Drawing,
+    body: usize,
+    selected: &std::collections::BTreeSet<usize>,
+    but: &std::collections::BTreeSet<usize>,
+) -> Vec<Seen> {
     // The body and those around it, which it sees; not the outputs of the structures that hold it, which it would
     // read from inside.
     let mut seen_bodies = vec![body];
@@ -143,13 +153,25 @@ pub(crate) fn seen_by(drawing: &Drawing, body: usize, selected: &std::collection
     let mut rest: Vec<Seen> = Vec::new();
     let read: std::collections::HashSet<&str> =
         drawing.ports.iter().filter(|port| port.input && inside(port.placed)).map(|port| port.value.as_str()).collect();
+    // How far out each body is, from the one that looks; a name is that of the innermost body that gives it (R-3), whatever
+    // the node that does.
+    let depth: std::collections::HashMap<usize, usize> = seen_bodies.iter().enumerate().map(|(depth, &body)| (body, depth)).collect();
+    let gives = |port: &labcraft_diagram::Port| {
+        let plain = !port.name.is_empty() && !port.name.contains(['.', ' ']) && port.name != "_";
+        depth.get(&port.body).copied().filter(|_| plain && !port.input)
+    };
+    let mut nearest: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
+    for port in &drawing.ports {
+        if let Some(depth) = gives(port) {
+            let known = nearest.entry(port.name.as_str()).or_insert(depth);
+            *known = depth.min(*known);
+        }
+    }
     let mut listed: std::collections::HashSet<&str> = std::collections::HashSet::new();
     for port in &drawing.ports {
-        let plain = !port.name.is_empty() && !port.name.contains(['.', ' ']) && port.name != "_";
-        if port.input
-            || !plain
-            || !seen_bodies.contains(&port.body)
-            || inside(port.placed)
+        let hidden = gives(port).is_none_or(|depth| nearest.get(port.name.as_str()) != Some(&depth));
+        if hidden
+            || port.placed.is_some_and(|placed| but.contains(&placed))
             || port.placed.is_some_and(|placed| owners.contains(&placed) && drawing.placed.get(placed).is_some_and(|node| node.body == port.body))
         {
             continue;

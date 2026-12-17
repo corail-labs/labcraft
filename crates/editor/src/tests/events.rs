@@ -52,6 +52,179 @@ fn a_control_named_timeout_is_not_armed_by_the_timeout() {
     assert_eq!(names, Some(vec!["timeout".to_owned(), "level".to_owned(), "quit".to_owned()]));
 }
 
+/// The arms that the list offers for the structure `name` of `text`, each with its group and what its source is.
+fn arms_of(text: &str, name: &str) -> Vec<(String, sources::Group, String)> {
+    let drawn = drawing(text, &ViewState::default());
+    let offers = sources::arms_offered(&drawn, &select::Index::of(&drawn), placed_named(&drawn, name)).expect("an events");
+    offers.into_iter().map(|offer| (offer.arm, offer.group, offer.of)).collect()
+}
+
+/// The arms alone.
+fn texts(text: &str, name: &str) -> Vec<String> {
+    arms_of(text, name).into_iter().map(|(arm, ..)| arm).collect()
+}
+
+/// Notation 2.7, on `done`: the button without its value, the parameter and the notifier with theirs, under `x2`, since the
+/// second output of `done` is `x` (N-14); no `timeout`, which it has.
+#[test]
+fn the_list_offers_each_arm_as_it_is_written() {
+    use sources::Group::{Control, Notifier, Parameter};
+    let arm = |arm: &str, group, of: &str| (arm.to_owned(), group, of.to_owned());
+    assert_eq!(
+        arms_of(BENCH, "done"),
+        [arm("stop", Control, "button"), arm("level(x2)", Parameter, "f64"), arm("quit(x2)", Notifier, "notifier<bool>")]
+    );
+    let free = BENCH.replace("done, x = events", "done, y = events").replace("collect x\n", "collect y\n");
+    assert_eq!(texts(&free, "done"), ["stop", "level(x)", "quit(x)"]);
+    // A control named `x`: no value takes the name of an element (R-1).
+    let named = free.replace("control stop: button", "control x: numeric(default: 0.0)");
+    assert_eq!(texts(&named, "done"), ["x(x2)", "level(x2)", "quit(x2)"]);
+    // A value bound by another arm counts, whichever arm is shown.
+    let bound = free.replace("voltage(v) => yield (false, v)", "voltage(x) => yield (false, x)");
+    assert_eq!(texts(&bound, "done"), ["stop", "level(x2)", "quit(x2)"]);
+    // A control named `timeout`, a contextual word (spec 14.1), beside the `timeout` of the structure.
+    let timeout = free.replace("control stop: button", "control timeout: numeric(default: 0.0)");
+    assert_eq!(texts(&timeout, "done"), ["timeout(x)", "level(x)", "quit(x)"]);
+}
+
+/// `timeout 1 s` is last, while the structure has none; every source with its arm, nothing is left but "Type it…", which
+/// the host adds.
+#[test]
+fn a_timeout_is_offered_once_and_nothing_when_every_source_has_its_arm() {
+    let waits = BENCH.replace("            timeout 1 s => yield (true, 0.0)\n", "            stop => yield (true, 0.0)\n");
+    assert_eq!(texts(&waits, "done"), ["level(x2)", "quit(x2)", "timeout 1 s"]);
+    let all = BENCH.replace(
+        "            timeout 1 s => yield (true, 0.0)\n",
+        "            stop => yield (true, 0.0)\n            level(l) => yield (false, l)\n            quit => yield (true, 0.0)\n            timeout 1 s => yield (true, 0.0)\n",
+    );
+    assert!(texts(&all, "done").is_empty());
+}
+
+/// Two loops that wait each in its `events`: an arm of one takes nothing from the other (spec 6.5).
+#[test]
+fn two_events_of_a_function_offer_each_its_own() {
+    let text = "labcraft 1\n\nfn two() -> () {\n    #a: _ = loop {\n        one = events {\n            stop => yield true\n        }\n        until one\n    }\n    #b: _ = loop {\n        other = events {\n            gain(x) => yield false\n        }\n        until other\n    }\n}\n\npanel {\n    control gain: numeric(default: 0.0)\n    control stop: button\n}\n";
+    assert_eq!(texts(text, "one"), ["gain(x2)", "timeout 1 s"]);
+    assert_eq!(texts(text, "other"), ["stop", "timeout 1 s"]);
+}
+
+/// A container of the panel, kept for later (spec 11.5), holds the place of an element, which the section `panel` still
+/// declares (spec 10): a button in a group stays a button.
+#[test]
+fn a_button_placed_in_a_group_of_the_panel_is_a_button() {
+    let text = format!("{BENCH}\nlayout {{\n    group \"Supply\" {{\n        element stop at (8, 8)\n    }}\n}}\n");
+    assert_eq!(texts(&text, "done"), ["stop", "level(x2)", "quit(x2)"]);
+}
+
+/// R-23: a control that has the name of an input or of an output of the function is read once or written by it, and no
+/// `events` waits on it; nor does the field offer it. An element parameter is no such control.
+#[test]
+fn the_control_of_an_input_or_of_an_output_is_no_source() {
+    let text = "labcraft 1\n\nuse core\n\nfn main(gain: f64 = 0.0, go: element bool) -> (seen: bool, shown: f64) {\n    seen = events {\n        timeout 1 s => yield true\n    }\n    shown = core.add(gain, 1.0)\n}\n\npanel {\n    control gain: numeric\n    control shown: numeric\n    control level: numeric(default: 0.0)\n}\n";
+    assert_eq!(texts(text, "seen"), ["level(x)", "go(x)"]);
+    let drawn = drawing(text, &ViewState::default());
+    let (_, mut canvas) = canvas_of(&drawn);
+    assert!(canvas.edit_part(placed_named(&drawn, "seen"), FieldKind::AddArm { structure: "seen".to_owned() }, String::new()));
+    let names = canvas.field.as_ref().and_then(|field| field.offers.as_ref()).map(|offers| offers.names.clone());
+    assert_eq!(names, Some(vec!["level".to_owned(), "go".to_owned()]));
+    assert_eq!(canvas.sources_offered(&[]), ["level", "go"], "nor does \"Surround with\"");
+}
+
+/// A notifier made from what the structure gives, at once or through other nodes, or from what the loop that holds it
+/// gives: waiting on it would close a cycle (spec 5.2, `LC4001`). One that only feeds the structure is offered.
+#[test]
+fn a_notifier_that_depends_on_the_structure_is_not_offered() {
+    let sorted = |text: &str| {
+        let mut found = texts(text, "seen");
+        found.sort();
+        found
+    };
+    let text = "labcraft 1\n\nuse core\nuse notifier\n\nfn main(early: notifier<bool>) -> (seen: bool) {\n    seen = events {\n        timeout 1 s => yield true\n    }\n    late = notifier.new<bool>(seen)\n    flipped = core.not(seen)\n    later = notifier.new<bool>(flipped)\n    other = notifier.new<bool>(false)\n}\n";
+    assert_eq!(sorted(text), ["early(x)", "other(x)"]);
+    let held = "labcraft 1\n\nuse notifier\n\nfn main(early: notifier<bool>) -> (done: bool) {\n    done = loop carry last = false {\n        seen = events {\n            timeout 1 s => yield true\n        }\n        inner = notifier.new<bool>(last)\n        next last = seen\n        until seen\n    }\n    late = notifier.new<bool>(done)\n}\n";
+    assert_eq!(sorted(held), ["early(x)", "inner(x)"]);
+}
+
+/// R-3: a carry that has the name of a notifier outside hides it in its loop, where the name is a number; and a notifier
+/// inside hides a number outside.
+#[test]
+fn a_name_is_that_of_the_innermost_frame() {
+    let text = "labcraft 1\n\nuse core\nuse notifier\n\nfn main(level: f64) -> () {\n    quit = notifier.new<bool>(false)\n    #l: _ = loop carry quit = 0.0 {\n        level = notifier.new<bool>(false)\n        seen = events {\n            stop => yield true\n        }\n        next quit = core.add(quit, 1.0)\n        until seen\n    }\n}\n\npanel {\n    control stop: button\n}\n";
+    assert_eq!(texts(text, "seen"), ["level(x)", "timeout 1 s"]);
+}
+
+/// "Type it…" opens its field with the cursor after what was searched, so that one goes on typing, over the sources that
+/// the text leaves; the patterns of an arm open selected, over every source.
+#[test]
+fn the_field_goes_on_from_what_was_searched() {
+    let drawn = drawing(BENCH, &ViewState::default());
+    let (ctx, mut canvas) = canvas_of(&drawn);
+    assert!(canvas.type_arm("done", "st"));
+    let field = canvas.field.as_ref().expect("the field");
+    assert_eq!(field.offers.as_ref().map(|offers| offers.rows("st")), Some(vec!["stop".to_owned()]));
+    let step = |canvas: &mut Canvas, time: f64, events: Vec<egui::Event>| {
+        let mut raw = input(time);
+        raw.events = events;
+        run_frame(&ctx, canvas, raw, &Shown::default());
+    };
+    step(&mut canvas, 0.1, Vec::new());
+    step(&mut canvas, 0.2, vec![egui::Event::Text("op(y)".to_owned())]);
+    assert_eq!(canvas.field.as_ref().map(|field| field.text.as_str()), Some("stop(y)"));
+    canvas.close_field();
+    let kind = FieldKind::Patterns { structure: "done".to_owned(), arm: "voltage(v)".to_owned() };
+    assert!(canvas.edit_part(placed_named(&drawn, "done"), kind, "voltage(v)".to_owned()));
+    assert_eq!(canvas.field.as_ref().and_then(|field| field.offers.as_ref()).map(|offers| offers.rows("voltage(v)").len()), Some(4));
+    step(&mut canvas, 0.3, Vec::new());
+    step(&mut canvas, 0.4, vec![egui::Event::Text("stop".to_owned())]);
+    assert_eq!(canvas.field.as_ref().map(|field| field.text.as_str()), Some("stop"));
+}
+
+/// "With its value" of each arm (notation 2.7): taken away or given back under a free name; a `timeout` has none, nor has
+/// an arm of a `match`.
+#[test]
+fn with_its_value_takes_it_away_and_gives_it_back() {
+    let drawn = drawing(BENCH, &ViewState::default());
+    assert_eq!(sources::toggled(&drawn, "voltage(v)"), Some((true, "voltage".to_owned())));
+    assert_eq!(sources::toggled(&drawn, "stop"), Some((false, "stop(x2)".to_owned())));
+    assert_eq!(sources::toggled(&drawn, "timeout 1 s"), None);
+    assert_eq!(sources::toggled(&drawn, "timeout"), Some((false, "timeout(x2)".to_owned())), "an element named `timeout`");
+}
+
+/// A click on the `+` of an `events` asks the host for its list, under the `+`, and opens no field; "Type it…" opens it on
+/// what was searched. The `+` of a `match` opens its field, as before.
+#[test]
+fn the_plus_of_an_events_asks_for_its_list() {
+    let tabbed = ViewState { tabs: true, ..ViewState::default() };
+    let plus_of = |drawn: &Arc<Drawing>, name: &str| {
+        let placed = placed_named(drawn, name);
+        let arms = arms_shown(drawn, &Shown::default());
+        let tabs = parts::plus_tabs(drawn, &|_| Vec2::ZERO, &|tab| tab_shown(drawn, &arms, tab));
+        tabs.into_iter().find(|(found, _)| *found == placed).expect("its `+`").1
+    };
+    let drawn = drawing(BENCH, &tabbed);
+    let (ctx, mut canvas) = canvas_of(&drawn);
+    let plus = plus_of(&drawn, "done");
+    let origin = canvas.rect.min.to_vec2();
+    let (_, intents) = click_with(&ctx, &mut canvas, plus.center() + origin, 0.2, egui::Modifiers::NONE, &Shown::default());
+    let asked = intents.into_iter().find_map(|intent| match intent {
+        Intent::ListArms { structure, offers, beside } => Some((structure, offers.len(), beside)),
+        _ => None,
+    });
+    assert_eq!(asked, Some(("done".to_owned(), 3, plus.translate(origin))));
+    assert!(!canvas.field_open());
+    assert!(canvas.type_arm("done", "timeout 5 s"));
+    let field = canvas.field.as_ref().map(|field| (field.kind.clone(), field.text.clone()));
+    assert_eq!(field, Some((FieldKind::AddArm { structure: "done".to_owned() }, "timeout 5 s".to_owned())));
+    assert!(!canvas.type_arm("gone", ""), "a structure that went");
+
+    let drawn = drawing(ARMS, &tabbed);
+    let (ctx, mut canvas) = canvas_of(&drawn);
+    let at = plus_of(&drawn, "y").center() + canvas.rect.min.to_vec2();
+    let (_, intents) = click_with(&ctx, &mut canvas, at, 0.2, egui::Modifiers::NONE, &Shown::default());
+    assert!(!intents.iter().any(|intent| matches!(intent, Intent::ListArms { .. })));
+    assert!(canvas.field.as_ref().is_some_and(|field| field.kind == FieldKind::AddArm { structure: "y".to_owned() }));
+}
+
 /// In the field of "Add arm…", ArrowDown then Enter writes the first row, bare, and the field stays open for `(x)`; Enter
 /// again, with no row chosen and the pointer resting over the list, adds the arm (decision of the owner, 2026-12-09).
 #[test]

@@ -817,6 +817,24 @@ pub struct Nameable {
     /// indicator and for an element parameter.
     #[cfg_attr(feature = "serde", serde(default))]
     pub control: bool,
+    /// An element of the panel with the name of an input or an output of the function: read once as the call starts, or
+    /// written by the function, so that no `events` waits on it (R-23).
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub in_signature: bool,
+}
+
+impl Nameable {
+    /// Whether an `events` can wait on it (spec 6.5, R-23): a control of the panel that is no input of the function, or an
+    /// element parameter.
+    pub fn is_source(&self) -> bool {
+        self.kind.is_empty() || (self.control && !self.in_signature)
+    }
+
+    /// Whether it is a press, a `button` (spec 10), whose arm starts without its value (notation 2.7), even a `held` one,
+    /// whose value tells its press from its release.
+    pub fn is_press(&self) -> bool {
+        labcraft_types::panel::kind(&self.kind).is_some_and(|kind| kind.run == labcraft_types::panel::Run::Press)
+    }
 }
 
 /// An input that names an element (spec 10.1): what a list of the elements opens on (notation 2.6).

@@ -160,6 +160,7 @@ const NOT_HINTED: &[(&str, &str)] = &[
     ("Right-click", "a node, a wire, a terminal"),
     ("Right-click", "the edge of the frame"),
     ("Right-click", "the empty canvas"),
+    ("Click", "the `+` after the tabs"),
     ("Click, twice, or drag", "the canvas, with a structure chosen"),
     ("Drop", "from the panel"),
 ];
