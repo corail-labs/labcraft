@@ -4200,9 +4200,10 @@ impl Ide {
     }
 }
 
-/// The `commands.batch` of a pill dropped on a second input (notation 2.6), one step: the named constant `name`, then a
-/// wire from it to the input `first` that held it, which replaces that constant, and one to `second` with `replace` and
-/// `accept_mismatch`; each input by its name and its arm.
+/// The `commands.batch` of a constant written on a terminal made a named constant (notation 2.7), one step: the named
+/// constant `name`, then a wire from it to the input `first` that held it, which replaces that constant; for a wire from
+/// its dot, one to `second` with `replace` and `accept_mismatch`; for its corner, `node.resize` to `size`. Each input by
+/// its name and its arm.
 #[allow(clippy::too_many_arguments)]
 fn named_constant_batch(
     file: &str,
@@ -4211,7 +4212,8 @@ fn named_constant_batch(
     at: (i64, i64),
     within: &labcraft_editor::InFrame,
     first: &(String, Option<String>),
-    second: &(String, Option<String>),
+    second: Option<&(String, Option<String>)>,
+    size: Option<(i64, i64)>,
     (replace, accept_mismatch): (bool, bool),
 ) -> Value {
     let add = insert::within(json!({ "file": file, "value": value, "name": name, "at": [at.0, at.1] }), within);
@@ -4219,8 +4221,25 @@ fn named_constant_batch(
         let params = json!({ "file": file, "from": name, "to": to, "replace": replace, "accept_mismatch": accept_mismatch });
         json!({ "id": "wire.connect", "params": insert::with_arm(params, arm.as_deref()) })
     };
-    let commands = json!([{ "id": "constant.add", "params": add }, wire(first, true, false), wire(second, replace, accept_mismatch)]);
-    json!({ "commands": commands, "label": "Make Constant" })
+    let mut commands = vec![json!({ "id": "constant.add", "params": add }), wire(first, true, false)];
+    commands.extend(second.map(|second| wire(second, replace, accept_mismatch)));
+    commands.extend(size.map(|(width, height)| json!({ "id": "node.resize", "params": { "file": file, "node": name, "size": [width, height] } })));
+    let label = match (second, size) {
+        (Some(_), _) => "Make Constant",
+        (None, Some(_)) => "Enlarge Constant",
+        (None, None) => "Move Constant",
+    };
+    json!({ "commands": commands, "label": label })
+}
+
+/// The `commands.batch` of a named constant brought back onto its terminal (notation 2.7, "Moving"), one step: its value
+/// written on the input `to`, which replaces its wire, then the named constant deleted.
+fn put_back_batch(file: &str, constant: &str, to: &str, value: &str) -> Value {
+    let commands = json!([
+        { "id": "input.set_constant", "params": { "file": file, "to": to, "value": value, "replace": true } },
+        { "id": "node.delete", "params": { "file": file, "nodes": [constant] } },
+    ]);
+    json!({ "commands": commands, "label": "Put Constant Back" })
 }
 
 /// The command of a field in place (notation 2.6, commands.md 6.7).
@@ -5481,18 +5500,35 @@ impl Content<'_> {
                         self.ide.edits.push((function.to_owned(), reply, None));
                     }
                 }
-                // A pill dropped on a second input (notation 2.6): one step.
-                Intent::NamedConstant { value, name, at, within, first, second, replace, accept_mismatch } => {
+                // A constant written on a terminal made a named constant: off its terminal, by its corner, or by a wire from
+                // its dot to a second input (notation 2.7): one step.
+                Intent::NamedConstant { value, name, at, within, first, second, size, replace, accept_mismatch } => {
                     if let Some(file) = file_of(view, function) {
-                        let given = insert::constant_value(&value, &self.ide.callables.catalog);
-                        let arms = self.ide.first_arms(function, &file, (&second.0, second.1.as_deref()), given.as_ref(), None);
-                        let mut batch = named_constant_batch(&file, &value, &name, at, &within, &first, &second, (replace, accept_mismatch));
+                        let arms = match &second {
+                            Some(second) => {
+                                let given = insert::constant_value(&value, &self.ide.callables.catalog);
+                                self.ide.first_arms(function, &file, (&second.0, second.1.as_deref()), given.as_ref(), None)
+                            }
+                            None => Vec::new(),
+                        };
+                        let rules = (replace, accept_mismatch);
+                        let mut batch = named_constant_batch(&file, &value, &name, at, &within, &first, second.as_ref(), size, rules);
                         if let Some(commands) = batch.get_mut("commands").and_then(Value::as_array_mut) {
                             commands.extend(arms);
                         }
                         let reply = self.host.send("commands.batch", batch);
                         self.ide.edits.push((function.to_owned(), reply, None));
                     }
+                }
+                // A named constant brought back onto its terminal (notation 2.7): one step.
+                Intent::PutBack { constant, to, value } => {
+                    if let Some(file) = file_of(view, function) {
+                        let reply = self.host.send("commands.batch", put_back_batch(&file, &constant, &to, &value));
+                        self.ide.edits.push((function.to_owned(), reply, None));
+                    }
+                }
+                Intent::ResizeConstant { constant, size } => {
+                    self.ide.send_edit(self.host, view, function, "node.resize", json!({ "node": constant, "size": [size.0, size.1] }));
                 }
                 Intent::ClearConstant { to } => {
                     self.ide.send_edit(self.host, view, function, "input.clear_constant", json!({ "to": to }));
@@ -5763,6 +5799,63 @@ mod field_tests {
     #[test]
     fn a_named_constant_from_a_pill_is_one_step() {
         let text = "labcraft 1\n\nuse core\n\nfn main(x: f64) -> (y: f64, z: f64) {\n    a = core.add(x, 1.0)\n    b = core.mul(x, 2.0)\n    y = a\n    z = b\n}\n";
+        let mut session = session_of(text);
+        let batch = named_constant_batch(
+            "main.lcf",
+            "1.0",
+            "b2",
+            (16, 8),
+            &labcraft_editor::InFrame::default(),
+            &("a.b".to_owned(), None),
+            Some(&("b.b".to_owned(), None)),
+            None,
+            (true, false),
+        );
+        session.execute("commands.batch", &batch).unwrap();
+        let after = read(&mut session);
+        for line in ["b2 = 1.0", "a = core.add(x, b2)", "b = core.mul(x, b2)"] {
+            assert!(after.contains(line), "{line} in {after}");
+        }
+        session.execute("history.undo", &json!({})).unwrap();
+        assert_eq!(read(&mut session), text);
+    }
+
+    /// Acceptance 0.8.0, scenario 4, point 3: the constant of `time.wait(200 ms)` dragged off its terminal gives
+    /// `duration = 200 ms`, `time.wait(duration)` and a `node` entry, in one step; brought back, the first text, byte for
+    /// byte. Its corner, on a text, writes its size in `layout` in the same step (notation 2.7, "Size").
+    #[test]
+    fn a_constant_goes_off_its_terminal_and_back_in_one_step_each() {
+        let text = "labcraft 1\n\nuse time\n\nfn main() -> (err: error) {\n    err = time.wait(200 ms)\n}\n";
+        let mut session = session_of(text);
+        let within = labcraft_editor::InFrame::default();
+        let first = ("err.duration".to_owned(), None);
+        let off = named_constant_batch("main.lcf", "200 ms", "duration", (40, 64), &within, &first, None, None, (false, false));
+        assert_eq!(off.get("label"), Some(&json!("Move Constant")));
+        session.execute("commands.batch", &off).unwrap();
+        let after = read(&mut session);
+        for line in ["    duration = 200 ms\n", "    err = time.wait(duration)\n", "    node duration at (40, 64)\n"] {
+            assert!(after.contains(line), "{line} in {after}");
+        }
+        let back = put_back_batch("main.lcf", "duration", "err.duration", "200 ms");
+        session.execute("commands.batch", &back).unwrap();
+        assert_eq!(read(&mut session), text);
+        session.execute("history.undo", &json!({})).unwrap();
+        assert_eq!(read(&mut session), after);
+        // A text enlarged by its corner.
+        let query = "labcraft 1\n\nuse string\n\nfn main() -> (line: string) {\n    line = string.concat(\"MEAS:VOLT:DC?\", \"A\")\n}\n";
+        session.execute("file.write", &json!({ "path": "main.lcf", "text": query })).unwrap();
+        let first = ("line.parts.0".to_owned(), None);
+        let corner = named_constant_batch("main.lcf", "\"MEAS:VOLT:DC?\"", "parts", (40, 32), &within, &first, None, Some((120, 32)), (false, false));
+        assert_eq!(corner.get("label"), Some(&json!("Enlarge Constant")));
+        session.execute("commands.batch", &corner).unwrap();
+        let after = read(&mut session);
+        for line in ["    parts = \"MEAS:VOLT:DC?\"\n", "    line = string.concat(parts, \"A\")\n", "    node parts at (40, 32) size (120, 32)\n"] {
+            assert!(after.contains(line), "{line} in {after}");
+        }
+    }
+
+    /// A session over a project of one file, `main.lcf`, holding `text`.
+    fn session_of(text: &str) -> labcraft_engine::Session {
         let memory = std::sync::Arc::new(labcraft_engine::Memory::new());
         memory.put("/p/main.lcf", text);
         let config = labcraft_engine::Config {
@@ -5774,28 +5867,13 @@ mod field_tests {
             clock: std::sync::Arc::new(labcraft_engine::Still),
             process: 0,
         };
-        let mut session = labcraft_engine::Session::new(memory, config, false).unwrap();
-        let batch = named_constant_batch(
-            "main.lcf",
-            "1.0",
-            "b2",
-            (16, 8),
-            &labcraft_editor::InFrame::default(),
-            &("a.b".to_owned(), None),
-            &("b.b".to_owned(), None),
-            (true, false),
-        );
-        session.execute("commands.batch", &batch).unwrap();
-        let read = |session: &mut labcraft_engine::Session| {
-            let read = session.execute("file.read", &json!({ "path": "main.lcf" })).unwrap();
-            read.get("text").and_then(Value::as_str).unwrap_or_default().to_owned()
-        };
-        let after = read(&mut session);
-        for line in ["b2 = 1.0", "a = core.add(x, b2)", "b = core.mul(x, b2)"] {
-            assert!(after.contains(line), "{line} in {after}");
-        }
-        session.execute("history.undo", &json!({})).unwrap();
-        assert_eq!(read(&mut session), text);
+        labcraft_engine::Session::new(memory, config, false).unwrap()
+    }
+
+    /// The text of `main.lcf`.
+    fn read(session: &mut labcraft_engine::Session) -> String {
+        let read = session.execute("file.read", &json!({ "path": "main.lcf" })).unwrap();
+        read.get("text").and_then(Value::as_str).unwrap_or_default().to_owned()
     }
 
     /// The command of each field in place (notation 2.6, commands.md 6.7), written by hand.

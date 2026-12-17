@@ -1,8 +1,8 @@
 //! Constants from the canvas (#280; notation 2.6, "Constant…" of the menu of an input, Enter on an input in focus, and
-//! the drag from a pill). What is expected is worked out by hand from those rules: the field opens with the constant as
-//! the file writes it, the default, or nothing; a pill dropped on a second input names the constant after the input it
-//! came from (N-14: `b` is taken by a node, so `b2`), puts it where the pill was on the grid of 8, and wires both
-//! inputs, the first one replacing its constant.
+//! the drag from the dot right of a box; 2.7, "Moving" and "Size"). What is expected is worked out by hand from those
+//! rules: the field opens with the constant as the file writes it, the default, or nothing; a wire from the dot dropped
+//! on a second input names the constant after the input it came from, or `constant` for a name of one letter as `b`,
+//! puts it where the box was on the grid of 8, and wires both inputs, the first one replacing its constant.
 
 use super::*;
 
@@ -85,8 +85,8 @@ fn enter_on_an_input_in_focus_opens_its_field() {
     );
 }
 
-/// A drag from the pill of `a.b` to `b.b` asks for the named constant `b2 = 1.0` that feeds both; dropped on the
-/// empty canvas or on its own input, nothing.
+/// A drag from the dot right of the box of `a.b` (3 right of it, notation 2.7) to `b.b` asks for the named constant
+/// `constant = 1.0` (`b` says nothing) that feeds both; dropped on the empty canvas or on its own input, nothing.
 #[test]
 fn a_pill_dragged_to_a_second_input_makes_a_named_constant() {
     let ctx = context();
@@ -102,31 +102,33 @@ fn a_pill_dragged_to_a_second_input_makes_a_named_constant() {
     let origin = drawn.bodies.first().map_or((0, 0), |body| body.origin);
     let snap = |value: f32, origin: i64| ((value - origin as f32 / 100.0) / 8.0).round() as i64 * 8;
     let at = (snap(pill.min.x, origin.0), snap(pill.min.y, origin.1));
-    let intents = drag_with(&ctx, &mut canvas, (pill.center(), port_of(&drawn, "b.b", true)), 0.2, &none);
+    let dot = Pos2::new(pill.max.x + 3.0, pill.center().y);
+    let intents = drag_with(&ctx, &mut canvas, (dot, port_of(&drawn, "b.b", true)), 0.2, &none);
     let expected = Intent::NamedConstant {
         value: "1.0".to_owned(),
-        name: "b2".to_owned(),
+        name: "constant".to_owned(),
         at,
         within: InFrame::default(),
         first: ("a.b".to_owned(), None),
-        second: ("b.b".to_owned(), None),
+        second: Some(("b.b".to_owned(), None)),
+        size: None,
         replace: true,
         accept_mismatch: false,
     };
     assert_eq!(intents, vec![expected]);
     canvas.cancel_wire();
     // To the wired input `a.a`: it replaces the wire.
-    let intents = drag_with(&ctx, &mut canvas, (pill.center(), port_of(&drawn, "a.a", true)), 1.0, &none);
+    let intents = drag_with(&ctx, &mut canvas, (dot, port_of(&drawn, "a.a", true)), 1.0, &none);
     assert!(
-        matches!(intents.as_slice(), [Intent::NamedConstant { second, replace: true, .. }] if *second == ("a.a".to_owned(), None)),
+        matches!(intents.as_slice(), [Intent::NamedConstant { second, replace: true, .. }] if *second == Some(("a.a".to_owned(), None))),
         "{intents:?}"
     );
     canvas.cancel_wire();
     // Nowhere: nothing is written, and the node does not move.
-    let intents = drag_with(&ctx, &mut canvas, (pill.center(), pill.center() + Vec2::new(0.0, 200.0)), 2.0, &none);
+    let intents = drag_with(&ctx, &mut canvas, (dot, dot + Vec2::new(0.0, 200.0)), 2.0, &none);
     assert!(intents.is_empty(), "{intents:?}");
     // Back on its own input: nothing.
-    let intents = drag_with(&ctx, &mut canvas, (pill.center(), port_of(&drawn, "a.b", true)), 3.0, &none);
+    let intents = drag_with(&ctx, &mut canvas, (dot, port_of(&drawn, "a.b", true)), 3.0, &none);
     assert!(intents.iter().all(|intent| !matches!(intent, Intent::NamedConstant { .. })), "{intents:?}");
 }
 
@@ -241,11 +243,28 @@ fn a_pill_dropped_outside_its_structure_is_refused() {
     canvas.set_viewport(1.0, Vec2::ZERO);
     let none = Shown::default();
     frame_shown(&ctx, &mut canvas, 0.0, Vec::new(), &none);
-    let intents = drag_with(&ctx, &mut canvas, (pill_of(&drawn, "s.b").center(), port_of(&drawn, "z.b", true)), 0.2, &none);
+    let pill = pill_of(&drawn, "s.b");
+    let dot = Pos2::new(pill.max.x + 3.0, pill.center().y);
+    let intents = drag_with(&ctx, &mut canvas, (dot, port_of(&drawn, "z.b", true)), 0.2, &none);
     assert!(matches!(intents.as_slice(), [Intent::Say(text)] if text.contains("does not see")), "{intents:?}");
+    // Its box taken into the frame of the function: there, its input sees it (decision of the owner, 2026-12-17).
+    let below = drawn.placed.iter().map(|node| node.y + node.height).max().unwrap_or_default() as f32 / 100.0;
+    let intents = drag_with(&ctx, &mut canvas, (pill.center(), Pos2::new(pill.center().x, below + 40.0)), 1.0, &none);
+    assert!(
+        matches!(intents.as_slice(), [Intent::NamedConstant { within, second: None, first, .. }]
+            if *within == InFrame::default() && first.0 == "s.b"),
+        "{intents:?}"
+    );
+    // The box of `z.b`, in the frame of the function, taken into the arm: its input would not see it there.
+    canvas.cancel_move();
+    let arm = drawn.ports.get(index_of(&drawn, "s.b")).map(|port| port.body).unwrap();
+    let inside = drawn.bodies.get(arm).map(|body| Pos2::new(body.origin.0 as f32, body.origin.1 as f32) / 100.0).unwrap();
+    let z = pill_of(&drawn, "z.b");
+    let intents = drag_with(&ctx, &mut canvas, (z.center(), inside + Vec2::new(4.0, 4.0)), 2.0, &none);
+    assert!(matches!(intents.as_slice(), [Intent::Say(text)] if text.contains("frame of its node")), "{intents:?}");
 }
 
-/// Zoomed out, the reach of a terminal covers its pill: a press inside the capsule still takes the pill.
+/// Zoomed out, the reach of a terminal covers its box: a press inside it still takes the box, off its terminal.
 #[test]
 fn zoomed_out_a_press_inside_a_pill_takes_the_pill() {
     let ctx = context();
@@ -263,12 +282,12 @@ fn zoomed_out_a_press_inside_a_pill_takes_the_pill() {
     let press = Pos2::new(pill.max.x - 1.0, pill.center().y);
     assert!(press.distance(port_of(&drawn, "a.b", true)) < 24.0);
     let intents = drag_with(&ctx, &mut canvas, (screen(press), screen(port_of(&drawn, "b.b", true))), 0.2, &none);
-    assert!(matches!(intents.as_slice(), [Intent::NamedConstant { .. }]), "{intents:?}");
+    assert!(matches!(intents.as_slice(), [Intent::NamedConstant { second: None, .. }]), "{intents:?}");
 }
 
 /// Notation 2.7: a boolean is a toggle, without a text to point at. Its whole box takes the gestures all the same: a
 /// double-click changes it, on a terminal, named, or the default of an input of the function, with no field (decision of
-/// the owner, 2026-12-17); a drag takes it to a second input.
+/// the owner, 2026-12-17); a drag from its dot takes it to a second input.
 #[test]
 fn a_toggle_takes_the_gestures_of_a_constant() {
     let text = "labcraft 1\n\nuse core\n\nfn main(on: bool = true, x: bool) -> (y: bool, z: bool, w: bool) {\n    spare = false\n    y = core.and(x, true)\n    z = core.or(on, x)\n    w = core.or(spare, x)\n}\n";
@@ -294,7 +313,8 @@ fn a_toggle_takes_the_gestures_of_a_constant() {
     let default = drawn.ports.iter().find(|port| port.frame && port.caption == "on").and_then(|port| port.constant).map(fields::units).unwrap();
     assert_eq!(opened(default.center()), Some((FieldKind::TerminalDefault { terminal: "input on".to_owned() }, "false".to_owned())));
     let (ctx, mut canvas) = canvas_of(&drawn);
-    let intents = drag_with(&ctx, &mut canvas, (inline.center(), port_of(&drawn, "z.b", true)), 0.2, &Shown::default());
+    let dot = Pos2::new(inline.max.x + 3.0, inline.center().y);
+    let intents = drag_with(&ctx, &mut canvas, (dot, port_of(&drawn, "z.b", true)), 0.2, &Shown::default());
     assert!(matches!(intents.as_slice(), [Intent::NamedConstant { value, .. }] if value == "true"), "{intents:?}");
 }
 
@@ -334,4 +354,138 @@ fn a_click_on_a_constant_gives_its_terminal_the_focus() {
     click(&ctx, &mut canvas, pill_of(&drawn, "a.b").center(), 0.1);
     assert_eq!(canvas.constant_in_focus().as_deref(), Some("a.b"));
     assert!(canvas.field.is_none());
+}
+
+/// Notation 2.7, "Moving": the box of `a.b` dragged 40 down goes off its terminal, a named constant `constant` (`b` says
+/// nothing) whose box lands where it was dropped: its corner 2 above the box, which a node of 16 holds in its middle, on the
+/// grid of 8 of the frame of the function. Moved less than 8, nothing.
+#[test]
+fn a_box_dragged_off_its_terminal_makes_a_named_constant() {
+    let drawn = Arc::new(drawing(TWO, &ViewState::default()));
+    let (ctx, mut canvas) = canvas_of(&drawn);
+    let none = Shown::default();
+    let pill = pill_of(&drawn, "a.b");
+    let origin = drawn.bodies.first().map_or((0, 0), |body| body.origin);
+    let snap = |value: f32, origin: i64| ((value - origin as f32 / 100.0) / 8.0).round() as i64 * 8;
+    let at = (snap(pill.min.x, origin.0), snap(pill.min.y + 40.0 - 2.0, origin.1));
+    let intents = drag_with(&ctx, &mut canvas, (pill.center(), pill.center() + Vec2::new(0.0, 40.0)), 0.2, &none);
+    let expected = Intent::NamedConstant {
+        value: "1.0".to_owned(),
+        name: "constant".to_owned(),
+        at,
+        within: InFrame::default(),
+        first: ("a.b".to_owned(), None),
+        second: None,
+        size: None,
+        replace: false,
+        accept_mismatch: false,
+    };
+    assert_eq!(intents, vec![expected]);
+    canvas.cancel_move();
+    let intents = drag_with(&ctx, &mut canvas, (pill.center(), pill.center() + Vec2::new(5.0, 6.0)), 1.0, &none);
+    assert!(intents.is_empty(), "{intents:?}");
+}
+
+const HOMES: &str = "labcraft 1\n\nuse time\n\nfn main() -> (err: error) {\n    duration = 200 ms\n    limit = 1 s\n    \
+                     e1 = time.wait(duration)\n    err = time.wait(limit, err: e1)\n}\n";
+
+/// Notation 2.7, "Moving": `duration`, which only `e1.duration` reads and whose name nobody chose, dragged to within 8 of
+/// the box it would have there goes back onto it: its value written there, the constant deleted. `limit`, a name chosen,
+/// is only moved (decision of the owner, 2026-12-17).
+#[test]
+fn a_constant_brought_near_its_terminal_goes_back_onto_it() {
+    let drawn = Arc::new(drawing(HOMES, &ViewState::default()));
+    let node = |name: &str| drawn.placed.iter().find(|node| node.name == name).unwrap();
+    // The move that puts its box on the one it would have on its terminal: right edges and middles together.
+    let home_by = |name: &str| {
+        let (found, home) = (node(name), node("duration").home.clone().unwrap().area);
+        let boxed = fields::units(found.constant.unwrap());
+        let home = fields::units(home);
+        (boxed.center(), Vec2::new(home.max.x - boxed.max.x, home.center().y - boxed.center().y))
+    };
+    let (ctx, mut canvas) = canvas_of(&drawn);
+    let none = Shown::default();
+    let (from, by) = home_by("duration");
+    let intents = drag_with(&ctx, &mut canvas, (from, from + by + Vec2::new(5.0, -6.0)), 0.2, &none);
+    let expected = Intent::PutBack { constant: "duration".to_owned(), to: "e1.duration".to_owned(), value: "200 ms".to_owned() };
+    assert_eq!(intents.last(), Some(&expected), "{intents:?}");
+    canvas.cancel_move();
+    assert!(node("limit").home.is_none());
+    let (from, _) = home_by("limit");
+    let intents = drag_with(&ctx, &mut canvas, (from, from + Vec2::new(0.0, 24.0)), 1.0, &none);
+    assert!(intents.iter().any(|intent| matches!(intent, Intent::Move { .. })), "{intents:?}");
+    assert!(!intents.iter().any(|intent| matches!(intent, Intent::PutBack { .. })), "{intents:?}");
+}
+
+/// Notation 2.7, "Size": the corner of a text dragged 20 right and 16 down gives a box by steps of 8, from 12 high to 32
+/// (28, to the nearest step); on a terminal it becomes a named constant where its box stands; named, `node.resize`.
+#[test]
+fn the_corner_of_a_text_enlarges_it() {
+    let inline = "labcraft 1\n\nuse string\n\nfn main() -> (line: string) {\n    line = string.concat(\"MEAS:VOLT:DC?\", \"A\")\n}\n";
+    let drawn = Arc::new(drawing(inline, &ViewState::default()));
+    let (ctx, mut canvas) = canvas_of(&drawn);
+    let none = Shown::default();
+    let area = drawn.ports.get(index_of(&drawn, "line.parts.0")).and_then(|port| port.constant).map(fields::units).unwrap();
+    let width = ((area.width() + 20.0) / 8.0).round() as i64 * 8;
+    let origin = drawn.bodies.first().map_or((0, 0), |body| body.origin);
+    let snap = |value: f32, origin: i64| ((value - origin as f32 / 100.0) / 8.0).round() as i64 * 8;
+    let press = area.max - Vec2::new(1.0, 1.0);
+    let intents = drag_with(&ctx, &mut canvas, (press, press + Vec2::new(20.0, 16.0)), 0.2, &none);
+    assert!(
+        matches!(intents.as_slice(), [Intent::NamedConstant { size: Some(size), second: None, at, first, .. }]
+            if *size == (width, 32) && *at == (snap(area.min.x, origin.0), snap(area.min.y, origin.1)) && first.0 == "line.parts.0"),
+        "{intents:?}"
+    );
+    let named =
+        "labcraft 1\n\nuse string\n\nfn main() -> (line: string) {\n    parts = \"MEAS:VOLT:DC?\"\n    line = string.concat(parts, \"A\")\n}\n";
+    let drawn = Arc::new(drawing(named, &ViewState::default()));
+    let (ctx, mut canvas) = canvas_of(&drawn);
+    let area = drawn.placed.iter().find(|node| node.name == "parts").and_then(|node| node.constant).map(fields::units).unwrap();
+    let width = ((area.width() + 20.0) / 8.0).round() as i64 * 8;
+    let press = area.max - Vec2::new(1.0, 1.0);
+    let intents = drag_with(&ctx, &mut canvas, (press, press + Vec2::new(20.0, 16.0)), 0.2, &none);
+    assert_eq!(intents, vec![Intent::ResizeConstant { constant: "parts".to_owned(), size: (width, 32) }]);
+}
+
+/// At half size, the reach of the dot (4 points, 8 units) would cover the terminal 8 units right of it: a press on the
+/// terminal of `a.b` draws a wire from the input, not from the dot; a corner let go where it was pressed writes nothing.
+#[test]
+fn the_dot_and_the_corner_keep_to_their_place() {
+    let ctx = context();
+    install_fonts(&ctx);
+    let mut canvas = Canvas::new();
+    let drawn = drawing(TWO, &ViewState::default());
+    canvas.set_drawing(drawn.clone(), false);
+    let zoom = 0.5;
+    canvas.set_viewport(zoom, Vec2::ZERO);
+    let none = Shown::default();
+    frame_shown(&ctx, &mut canvas, 0.0, Vec::new(), &none);
+    let screen = |unit: Pos2| (unit.to_vec2() * zoom).to_pos2();
+    let intents = drag_with(&ctx, &mut canvas, (screen(port_of(&drawn, "a.b", true)), screen(port_of(&drawn, "b", false))), 0.2, &none);
+    assert!(!intents.iter().any(|intent| matches!(intent, Intent::NamedConstant { .. })), "{intents:?}");
+    let text = "labcraft 1\n\nuse string\n\nfn main() -> (line: string) {\n    line = string.concat(\"MEAS:VOLT:DC?\", \"A\")\n}\n";
+    let drawn = Arc::new(drawing(text, &ViewState::default()));
+    let (ctx, mut canvas) = canvas_of(&drawn);
+    let area = drawn.ports.get(index_of(&drawn, "line.parts.0")).and_then(|port| port.constant).map(fields::units).unwrap();
+    let press = area.max - Vec2::new(1.0, 1.0);
+    let intents = drag_with(&ctx, &mut canvas, (press, press + Vec2::new(2.0, 1.0)), 0.2, &none);
+    assert!(intents.is_empty(), "{intents:?}");
+}
+
+/// Point 5 of scenario 4 (notation 2.7, "What stays in its place"): the template of a `string.format` and an error
+/// category are text of the call; a drag on them moves nothing, and the status bar says why.
+#[test]
+fn the_text_of_a_call_stays_in_its_place() {
+    let main = "labcraft 1\n\nuse errors\nuse string\n\nfn main(x: f64) -> (line: string, b: error) {\n    \
+                line = string.format(\"V={v}\", v: x)\n    b = errors.make(io.timeout)\n}\n";
+    let drawn = Arc::new(drawing(main, &ViewState::default()));
+    let none = Shown::default();
+    let template = drawn.ports.iter().find(|port| !port.never.is_empty()).and_then(|port| port.constant).map(fields::units).unwrap();
+    let category =
+        drawn.placed.iter().find(|node| node.name == "b").and_then(|node| node.category.clone()).map(|found| fields::units(found.area)).unwrap();
+    for (area, said) in [(template, "template"), (category, "category")] {
+        let (ctx, mut canvas) = canvas_of(&drawn);
+        let intents = drag_with(&ctx, &mut canvas, (area.center(), area.center() + Vec2::new(0.0, 40.0)), 0.2, &none);
+        assert!(matches!(intents.as_slice(), [Intent::Say(text)] if text.contains(said)), "{intents:?}");
+    }
 }

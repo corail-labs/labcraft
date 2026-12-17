@@ -48,6 +48,11 @@ impl Form {
             Form::Number { .. } | Form::Text(_) | Form::Array { .. } | Form::Hole | Form::Folded => crate::Opening::Field,
         }
     }
+
+    /// Whether its corner enlarges it: a text or an array (notation 2.7, "Size").
+    pub fn enlarges(&self) -> bool {
+        matches!(self, Form::Text(_) | Form::Array { .. })
+    }
 }
 
 impl Constant {
@@ -88,6 +93,14 @@ pub const FIRST_LINE: i64 = NODE_HEIGHT / 2;
 /// The height of a named constant that is not enlarged (notation 3.1), and the least of an enlarged one: two steps of the
 /// grid, so that its terminal, at its middle, is on the grid as those of a block are, and its wires go straight.
 pub const NODE_HEIGHT: i64 = 1600;
+
+/// How far below the corner of a named constant whose name is not drawn its box of `height` starts, in hundredths: its
+/// middle on that of the node, which is 16 high or as high as the box (notation 2.7). Where a box dragged off its terminal
+/// lands, as [`crate::Placed::at`] places the named constant it makes.
+pub fn below_corner(height: i64) -> i64 {
+    (NODE_HEIGHT.max(height) - height) / 2
+}
+
 /// The bar on the left of a text.
 const BAR: i64 = 350;
 /// The arm of a bracket of an array, and its stroke; the stroke of the line between two brackets.

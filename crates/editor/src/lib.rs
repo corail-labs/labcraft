@@ -35,6 +35,7 @@ mod framing;
 mod ghost;
 mod hints;
 pub mod insertion;
+mod lifting;
 pub(crate) mod moving;
 mod naming;
 pub(crate) mod paint;
@@ -262,20 +263,28 @@ pub enum Intent {
     /// "Make an input of the function", "Make an output of the function" (notation 2.4): `signature.add` of `terminal`
     /// (`input gain`) of type `ty`, then `wire.connect` from `from` to `to`, in one `commands.batch`.
     MakeTerminal { terminal: String, ty: String, from: String, to: String },
-    /// A drag from the pill of an inline constant dropped on a second input (notation 2.6): `constant.add` of `value`
-    /// named `name`, at `at` in units of the frame `within`, then `wire.connect` from it to the input `first` that held
-    /// it, which it replaces, and to `second`, with `replace` and `accept_mismatch`; each input by its name and the arm
-    /// of a `yield` it is; in one `commands.batch`, one step.
+    /// A constant written on a terminal made a named constant (notation 2.7): `constant.add` of `value` named `name`, at
+    /// `at` in units of the frame `within`, then `wire.connect` from it to the input `first` that held it, which it
+    /// replaces; for a wire from its dot dropped on a second input, one to `second` too, with `replace` and
+    /// `accept_mismatch`; for its corner dragged, `node.resize` to `size`, in units. Each input by its name and the arm of
+    /// a `yield` it is; in one `commands.batch`, one step.
     NamedConstant {
         value: String,
         name: String,
         at: (i64, i64),
         within: InFrame,
         first: (String, Option<String>),
-        second: (String, Option<String>),
+        second: Option<(String, Option<String>)>,
+        size: Option<(i64, i64)>,
         replace: bool,
         accept_mismatch: bool,
     },
+    /// A named constant brought back onto its terminal (notation 2.7, "Moving"): `input.set_constant` of `value` on `to`,
+    /// which replaces its wire, then `node.delete` of `constant`; in one `commands.batch`.
+    PutBack { constant: String, to: String, value: String },
+    /// The corner of a named constant that is a text or an array dragged (notation 2.7, "Size"): `node.resize` of
+    /// `constant` to `size`, in units.
+    ResizeConstant { constant: String, size: (i64, i64) },
     /// "Remove the constant" of the context menu of an input of a node (notation 2.6): `input.clear_constant` of `to`.
     ClearConstant { to: String },
     /// `input.set_element` of `to` (spec 10.1, #525): the element chosen in the list of an input that names one, or none for
@@ -416,6 +425,8 @@ pub struct Canvas {
     resizing: Option<Resizing>,
     /// The bottom edge of a variadic call or an array dragged (notation 2.6).
     growing: Option<values::Growing>,
+    /// A constant dragged by its box or its corner, or asked of the host and not drawn yet (notation 2.7).
+    lifting: Option<lifting::Lifting>,
     /// A terminal of the frame of the function moved along its edge, or asked of the host and not drawn yet (notation 2.4).
     sliding: Option<edge::Sliding>,
     /// A terminal of a block moved by Alt and a drag (notation 2.4).
@@ -645,6 +656,7 @@ impl Canvas {
             alt_held: false,
             resizing: None,
             growing: None,
+            lifting: None,
             sliding: None,
             block_drag: None,
             wire_context: None,
@@ -730,6 +742,7 @@ impl Canvas {
         // and the values of a block.
         self.resizing = None;
         self.growing = None;
+        self.lifting = None;
         self.sliding = match self.sliding.take() {
             Some(sliding) if sliding.state != edge::State::Asked => sliding.again(&drawing),
             _ => None,
@@ -849,6 +862,9 @@ impl Canvas {
         }
         if self.growing.as_ref().is_some_and(|growing| growing.state == sizing::State::Asked) {
             self.growing = None;
+        }
+        if self.lifting.as_ref().is_some_and(|lifting| lifting.state == sizing::State::Asked) {
+            self.lifting = None;
         }
         if self.sliding.as_ref().is_some_and(|sliding| sliding.state == edge::State::Asked) {
             self.sliding = None;
@@ -1017,7 +1033,7 @@ impl Canvas {
         } else if self.sliding.as_ref().is_some_and(|sliding| sliding.state != edge::State::Asked) || self.block_drag.is_some() {
             Some(Gesture::Move)
         } else {
-            None
+            self.lifting.as_ref().and_then(lifting::Lifting::gesture)
         };
         CanvasResponse { response, tab: input.tab, iteration, hovered: frame.hovered, intents: input.intents, gesture }
     }
@@ -1943,11 +1959,38 @@ impl Canvas {
         let rules = self.rules_with(modifiers.alt);
         if response.drag_started_by(PointerButton::Primary) && frame.offsets.is_none() {
             let from = ctx.input(|input| input.pointer.press_origin()).map(unit_of);
+            // The corner of a text or an array enlarges it, and the dot right of a constant written on a terminal draws a
+            // wire to a second input, before the terminal near them and the node they are on (notation 2.7).
+            if let Some(from) = from {
+                let taken = match self.handle_at(frame, from, modifiers) {
+                    Some(lifting::Handle::Corner(held, area)) => {
+                        self.lifting = Some(lifting::Lifting::corner(held, area, from));
+                        true
+                    }
+                    Some(lifting::Handle::Dot(port, area)) => {
+                        self.wiring = Wiring::constant(drawing, port, area, from);
+                        self.wiring.is_some()
+                    }
+                    None => false,
+                };
+                if taken {
+                    self.port_focus = None;
+                    self.drag = Some(Drag::Held);
+                    return;
+                }
+                // The text of a call that no wire could bring stays: the drag moves nothing, and says why (notation 2.7).
+                let shown_node = |placed: usize| self.grid.shown(placed, &visible);
+                if let Some(why) = lifting::stays_under(drawing, from, &visible, &shown_node).filter(|_| !modifiers.alt && !modifiers.command) {
+                    input.intents.push(Intent::Say(why.to_owned()));
+                    self.drag = Some(Drag::Held);
+                    return;
+                }
+            }
             // A drag from a terminal draws a wire; Ctrl with it takes the end of its wire (notation 2.6). Alt with it moves
             // a terminal of a block, or one of the frame of the function along its edge (notation 2.4).
-            // From the pill of an inline constant, a wire to a second input: a named constant (notation 2.6); the node
-            // moves by its body. A press inside the capsule is on the pill, whatever terminal the reach of a small zoom
-            // finds; just around it, the terminal goes first.
+            // The box of a constant written on a terminal goes off it (notation 2.7, "Moving"); the node moves by its body.
+            // A press inside the box is on it, whatever terminal the reach of a small zoom finds; just around it, the
+            // terminal goes first.
             let pill = from.filter(|_| !modifiers.alt && !modifiers.command).and_then(|from| fields::pill_under(drawing, from, &visible));
             let inside = pill.filter(|(_, capsule)| from.is_some_and(|from| capsule.contains(from)));
             let port = from.filter(|_| inside.is_none()).and_then(|from| port_at(drawing, from, (6.0 / zoom).max(5.0), &visible));
@@ -1991,9 +2034,9 @@ impl Canvas {
                     self.port_focus = None;
                     self.drag = Some(Drag::Held);
                 }
-            } else if let (Some(from), Some((port, pill))) = (from, pill) {
-                self.wiring = Wiring::constant(drawing, port, pill, from);
-                if self.wiring.is_some() {
+            } else if let (Some(from), Some((port, _))) = (from, pill) {
+                self.lifting = lifting::Lifting::lift(drawing, port, from);
+                if self.lifting.is_some() {
                     self.port_focus = None;
                     self.drag = Some(Drag::Held);
                 }
@@ -2039,6 +2082,34 @@ impl Canvas {
                     input.intents.push(Intent::Values { to, add, remove, label });
                 } else {
                     self.growing = None;
+                }
+                self.drag = None;
+            }
+            return;
+        }
+        if self.lifting.as_ref().is_some_and(|lifting| lifting.state == sizing::State::Dragging) {
+            if let Some(at) = response.interact_pointer_pos() {
+                let pointer = unit_of(at);
+                let (_, _, body) = self.frame_body(drawing, &visible, pointer);
+                if let Some(lifting) = self.lifting.as_mut() {
+                    lifting.set_at(drawing, pointer, body);
+                }
+                ctx.request_repaint();
+            }
+            if response.drag_stopped_by(PointerButton::Primary) {
+                match self.lifting.as_ref().map(|lifting| lifting.intent(drawing)) {
+                    Some(Ok(Some(intent))) => {
+                        if let Some(lifting) = self.lifting.as_mut() {
+                            lifting.state = sizing::State::Asked;
+                        }
+                        input.intents.push(intent);
+                    }
+                    // Refused: the box goes back, and the status bar says why (notation 2.5).
+                    Some(Err(why)) => {
+                        self.lifting = None;
+                        input.intents.push(Intent::Say(why));
+                    }
+                    _ => self.lifting = None,
                 }
                 self.drag = None;
             }
@@ -2193,13 +2264,18 @@ impl Canvas {
             // Over another frame, the drop moves the nodes into it; Shift keeps them in theirs, and the setting swaps the
             // two (notation 2.4).
             let pointer = unit_of(at);
-            let entering = if modifiers.shift == shown.stay_between_frames {
-                frames::entered(drawing, &self.index, &moving.nodes, pointer, &visible)
-            } else {
-                None
-            };
-            moving.enter(drawing, entering, pointer);
-            moving.set_by(drawing, moving::snapped(pointer - from));
+            // A named constant brought within a step of the place it would have on its terminal goes there (notation
+            // 2.7, "Moving").
+            let moved = pointer - from;
+            if !moving.try_home(drawing, moved, &visible) {
+                let entering = if modifiers.shift == shown.stay_between_frames {
+                    frames::entered(drawing, &self.index, &moving.nodes, pointer, &visible)
+                } else {
+                    None
+                };
+                moving.enter(drawing, entering, pointer);
+                moving.set_by(drawing, moving::snapped(moved));
+            }
             ctx.request_repaint();
         }
         if response.drag_stopped_by(PointerButton::Primary)
@@ -2207,8 +2283,12 @@ impl Canvas {
         {
             // Where the first node lands in the frame it enters, before the frame is let go.
             let at = moving.landed(drawing);
-            match moving.entering.take() {
-                Some(entering) => match entering.verdict {
+            match (moving.put_back(drawing), moving.entering.take()) {
+                (Some(put_back), _) => {
+                    moving.state = moving::State::Asked;
+                    input.intents.push(put_back);
+                }
+                (None, Some(entering)) => match entering.verdict {
                     Reframing::Takes { leaving } => {
                         moving.state = moving::State::Asked;
                         let nodes = names_of(drawing, &moving.nodes);
@@ -2221,7 +2301,7 @@ impl Canvas {
                         input.intents.push(Intent::Say(refusal.message));
                     }
                 },
-                None => {
+                (None, None) => {
                     moving.state = moving::State::Asked;
                     let (nodes, by) = (moving.nodes.clone(), moving.by);
                     let asked = self.move_intent(drawing, &nodes, by);
@@ -2474,6 +2554,9 @@ impl Canvas {
                 self.drag = Some(Drag::Held);
             } else if self.growing.as_ref().is_some_and(|growing| growing.state == sizing::State::Dragging) {
                 self.growing = None;
+                self.drag = Some(Drag::Held);
+            } else if self.lifting.as_ref().is_some_and(|lifting| lifting.state == sizing::State::Dragging) {
+                self.lifting = None;
                 self.drag = Some(Drag::Held);
             } else if self.sliding.as_ref().is_some_and(|sliding| sliding.state == edge::State::Dragging) {
                 self.sliding = None;
@@ -2985,6 +3068,7 @@ impl Canvas {
         }
         self.paint_framing(&painter, frame, theme, step, &to_screen);
         self.paint_wiring(&painter, frame, theme, &to_screen);
+        self.paint_constants(&painter, frame, theme, &to_screen, &selected_nodes);
         self.paint_entering(&painter, frame, theme, &to_screen);
         // The rectangle of selection under way, in `select.stroke`.
         if let Some(Drag::Rectangle { from, to, .. }) = self.drag {
@@ -3032,14 +3116,20 @@ impl Canvas {
         }
     }
 
-    /// What the pointer is over, as a press would take it, in the order of the press (`select_by_pointer`): a terminal of the
-    /// frame by its name, a terminal, the pill of a constant, a grip of an edge, the bottom edge of a variadic, then what
+    /// What the pointer is over, as a press would take it, in the order of the press (`select_by_pointer`): the corner and the
+    /// dot of a constant, a terminal of the frame by its name, a terminal, the box of a constant, a grip of an edge, the bottom edge of a variadic, then what
     /// a click selects: a wire, a node. What a terminal is, wired, of a block, of the frame, is asked of the modules
     /// that the press asks.
     fn hint_over(&self, frame: &Frame, held: egui::Modifiers) -> Option<hints::Over> {
         let (drawing, at) = (&frame.drawing, frame.at.filter(|_| frame.offsets.is_none())?);
         let zoom = self.viewport.zoom;
         let visible = |within: Option<usize>| frame.visible(within);
+        // The corner and the dot of a constant first, as the press takes them (notation 2.7).
+        match self.handle_at(frame, at, held) {
+            Some(lifting::Handle::Corner(..)) => return Some(hints::Over::of(hints::Target::Corner)),
+            Some(lifting::Handle::Dot(..)) => return Some(hints::Over::of(hints::Target::Dot)),
+            None => {}
+        }
         let pill = (!held.alt && !held.command).then(|| fields::pill_under(drawing, at, &visible)).flatten();
         let inside = pill.filter(|(_, capsule)| capsule.contains(at));
         let port = inside.is_none().then(|| port_at(drawing, at, (6.0 / zoom).max(5.0), &visible)).flatten();
@@ -3081,15 +3171,7 @@ impl Canvas {
     /// The hint of the status bar for what the pointer is over, and the cursor of the keys held (notation 2.6): none
     /// while a gesture is under way or nodes glide, or when the setting hides it.
     fn show_hint(&mut self, frame: &Frame, shown: &Shown) {
-        let busy = self.drag.is_some()
-            || self.moving.is_some()
-            || self.wiring.is_some()
-            || self.rerouting.is_some()
-            || self.resizing.is_some()
-            || self.growing.is_some()
-            || self.sliding.is_some()
-            || self.block_drag.is_some()
-            || self.framing.is_some();
+        let busy = self.busy();
         let held = frame.ctx.input(|input| input.modifiers);
         let found = (shown.gesture_hints && !busy).then(|| self.hint_over(frame, held)).flatten().and_then(|over| hints::hint(over, held, shown));
         if let Some(cursor) = found.as_ref().and_then(|found| found.cursor).filter(|_| frame.grip.is_none()) {
@@ -3276,6 +3358,102 @@ impl Canvas {
             paint_corner(painter, to_screen(area.max.to_vec2()), zoom, muted);
         }
         frame.ctx.set_cursor_icon(grip.cursor(false));
+    }
+
+    /// What a constant offers and what is done to it (notation 2.7): a box dragged off its terminal, where the drop puts it,
+    /// in `mark.invalid` with the reason where it refuses, and there until the new drawing comes once it is asked for; a corner dragged, the box it gives. Otherwise, under the pointer,
+    /// the dot right of a box written on a terminal, where a wire to a second input starts, and the corner of a text or an
+    /// array, on the one whose terminal has the focus and on a named constant selected too.
+    fn paint_constants(&self, painter: &egui::Painter, frame: &Frame, theme: Theme, to_screen: &dyn Fn(Vec2) -> Pos2, selected: &[usize]) {
+        let (drawing, zoom) = (&frame.drawing, self.viewport.zoom);
+        let screen = |area: Rect| Rect::from_min_max(to_screen(area.min.to_vec2()), to_screen(area.max.to_vec2()));
+        let select = theme.color("select.stroke");
+        let shown = |lifting: &&lifting::Lifting| lifting.state == sizing::State::Dragging || matches!(lifting.held, lifting::Held::Lift { .. });
+        if let Some(lifting) = self.lifting.as_ref().filter(shown) {
+            match lifting.held {
+                lifting::Held::Lift { port } => {
+                    let Some(landing) = &lifting.landing else { return };
+                    let ink = if landing.refused.is_some() { theme.color("mark.invalid") } else { select };
+                    let area = screen(landing.area);
+                    let stroke = egui::Stroke::new((1.5 * zoom).clamp(1.0, 2.0), ink);
+                    painter.rect(area, area.height() / 2.0, theme.color("pill.fill"), stroke, egui::StrokeKind::Inside);
+                    if let Some(input) = drawing.ports.get(port) {
+                        painter.line_segment([area.right_center(), to_screen(wiring::centre(input).to_vec2())], stroke);
+                        let font = egui::FontId::monospace((area.height() * 0.6).max(6.0));
+                        // Its text, as far as the box holds it.
+                        let inside = painter.with_clip_rect(area.intersect(painter.clip_rect()));
+                        inside.text(
+                            area.left_center() + Vec2::new(4.0 * zoom, 0.0),
+                            egui::Align2::LEFT_CENTER,
+                            &input.literal,
+                            font,
+                            theme.color("pill.text"),
+                        );
+                    }
+                    if let Some(why) = landing.refused {
+                        paint_note(painter, theme, to_screen(lifting.at.to_vec2()) + Vec2::new(12.0, 12.0), why.to_owned(), ink);
+                    }
+                }
+                lifting::Held::Inline { .. } | lifting::Held::Named { .. } => {
+                    let area = screen(lifting.enlarged());
+                    painter.rect_stroke(area, 2.0 * zoom, egui::Stroke::new((1.5 * zoom).clamp(1.0, 2.0), select), egui::StrokeKind::Inside);
+                    paint_corner(painter, area.max, zoom, select);
+                }
+            }
+            return;
+        }
+        if frame.offsets.is_some() || self.busy() {
+            return;
+        }
+        let visible = |within: Option<usize>| frame.visible(within);
+        let muted = theme.color("ink.muted");
+        let hovered = frame.at.and_then(|at| {
+            fields::pill_under(drawing, at, &visible).or_else(|| match self.handle_at(frame, at, egui::Modifiers::NONE) {
+                Some(lifting::Handle::Dot(port, area)) => Some((port, area)),
+                _ => None,
+            })
+        });
+        if let Some((_, area)) = hovered {
+            painter.circle_filled(to_screen(lifting::dot_of(area).to_vec2()), lifting::DOT * zoom, select);
+        }
+        let ports = [hovered.map(|(port, _)| port), self.port_focus].into_iter().flatten();
+        for port in ports {
+            if let Some(found) = drawing.ports.get(port).filter(|found| found.enlarges && visible(found.within))
+                && let Some(area) = found.constant.map(fields::units)
+            {
+                paint_corner(painter, to_screen(area.max.to_vec2()), zoom, muted);
+            }
+        }
+        for placed in frame.hovered.into_iter().chain(selected.iter().copied()) {
+            if let Some(area) = drawing.placed.get(placed).filter(|found| found.box_size.is_some()).and_then(|found| found.constant) {
+                paint_corner(painter, to_screen(fields::units(area).max.to_vec2()), zoom, muted);
+            }
+        }
+    }
+
+    /// The corner or the dot of a constant under `at`, in units, as a press takes them (notation 2.7); none with Alt or Ctrl
+    /// held, which a terminal takes.
+    fn handle_at(&self, frame: &Frame, at: Pos2, held: egui::Modifiers) -> Option<lifting::Handle> {
+        if held.alt || held.command {
+            return None;
+        }
+        let visible = |within: Option<usize>| frame.visible(within);
+        let shown = |placed: usize| self.grid.shown(placed, &visible);
+        lifting::handle_under(&frame.drawing, at, lifting::REACH / self.viewport.zoom, &visible, &shown)
+    }
+
+    /// Whether a gesture is under way, or nodes glide.
+    fn busy(&self) -> bool {
+        self.drag.is_some()
+            || self.moving.is_some()
+            || self.wiring.is_some()
+            || self.rerouting.is_some()
+            || self.resizing.is_some()
+            || self.growing.is_some()
+            || self.lifting.is_some()
+            || self.sliding.is_some()
+            || self.block_drag.is_some()
+            || self.framing.is_some()
     }
 
     /// The wire being drawn (notation 2.5): a ring on each terminal that would take it, the wire in the style of its

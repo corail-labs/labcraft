@@ -213,7 +213,7 @@ pub(crate) fn input_under(drawing: &Drawing, placed: usize, unit: Pos2, offset: 
     near.map(|(_, kind, text, at, port)| (kind, text, at, port))
 }
 
-/// The pill of an inline constant of a node under `unit`, which a drag takes to a second input (notation 2.6): its input,
+/// The box of an inline constant of a node under `unit`, which a drag takes off its terminal (notation 2.7): its input,
 /// by its index in [`Drawing::ports`], and its box in units, of whichever shape (2.7).
 pub(crate) fn pill_under(drawing: &Drawing, unit: Pos2, visible: &dyn Fn(Option<usize>) -> bool) -> Option<(usize, Rect)> {
     drawing.ports.iter().enumerate().find_map(|(index, port)| {

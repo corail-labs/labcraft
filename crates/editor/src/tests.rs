@@ -278,6 +278,8 @@ fn the_glide_eases_from_the_old_place() {
             literal: String::new(),
             constant: None,
             opening: labcraft_diagram::Opening::Field,
+            box_size: None,
+            home: None,
             category: None,
             values: String::new(),
             held: Vec::new(),

@@ -147,6 +147,7 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
                 literal: terminal.literal.clone().unwrap_or_default(),
                 constant: at.constants.get(input).copied().flatten(),
                 opening: terminal.constant.as_ref().map(|constant| constant.form.opening()).unwrap_or_default(),
+                enlarges: terminal.constant.as_ref().is_some_and(|constant| constant.form.enlarges()),
                 holds,
                 value,
                 group: None,
@@ -191,6 +192,7 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
                 literal: String::new(),
                 constant: None,
                 opening: crate::Opening::Field,
+                enlarges: false,
                 holds: Holds::Nothing,
                 value: bound.unwrap_or_default(),
                 group: None,
@@ -227,6 +229,7 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
                 literal: String::new(),
                 constant: None,
                 opening: crate::Opening::Field,
+                enlarges: false,
                 holds: Holds::Nothing,
                 value: String::new(),
                 group: None,
@@ -350,6 +353,7 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
                     literal: terminal.terminal.literal.clone().unwrap_or_default(),
                     constant,
                     opening: terminal.terminal.constant.as_ref().map(|constant| constant.form.opening()).unwrap_or_default(),
+                    enlarges: false,
                     holds,
                     value,
                     group: None,
@@ -500,6 +504,45 @@ fn family_text(key: &str) -> String {
         _ => "a value of another family",
     }
     .to_owned()
+}
+
+/// The named constants that could go back onto their terminal, by their index in `placed`, with the size of their box
+/// written there, in hundredths.
+pub(crate) type Homes = Vec<(usize, (i64, i64))>;
+
+/// Where each named constant of `homes`, by its index in `placed` with the size of its box written on a terminal, goes
+/// back (notation 2.7, "Moving"): onto the one input that reads it, a terminal of a node in its body or in a body
+/// within it, in a box that ends a step of the grid before that terminal, as the pills of a node stand (notation 3.2).
+/// None for a constant that something else reads, a frame or a structure among them; `homes` leaves out those that an
+/// `after:` waits for.
+pub(crate) fn homes(drawing: &mut Drawing, homes: &[(usize, (i64, i64))]) {
+    // The inputs that read each value, by its name: one pass over the ports.
+    let mut readers: HashMap<&str, Vec<usize>> = HashMap::new();
+    for (index, port) in drawing.ports.iter().enumerate().filter(|(_, port)| port.input && !port.value.is_empty()) {
+        readers.entry(port.value.as_str()).or_default().push(index);
+    }
+    let found: Vec<(usize, crate::shape::Home)> = homes
+        .iter()
+        .filter_map(|&(placed, (width, height))| {
+            let constant = drawing.placed.get(placed).filter(|constant| !constant.name.is_empty())?;
+            let seen = readers.get(constant.name.as_str())?.iter().filter_map(|&port| drawing.ports.get(port));
+            let mut reading = seen.filter(|port| drawing.body_within(port.body, constant.body));
+            let (Some(reader), None) = (reading.next(), reading.next()) else { return None };
+            // An input of a node that takes a constant: not a structure, nor the template of a `string.format`.
+            let of_a_node = reader.placed.and_then(|node| drawing.placed.get(node)).is_some_and(|node| node.holds.is_empty());
+            if reader.order || reader.frame || !of_a_node || !reader.never.is_empty() || reader.name.is_empty() || reader.holds != Holds::Wire {
+                return None;
+            }
+            let end = reader.x - crate::style::terminal() / 2 - crate::style::grid();
+            let area = (end - width, reader.y - height / 2, width, height);
+            Some((placed, crate::shape::Home { to: reader.name.clone(), area, within: reader.within }))
+        })
+        .collect();
+    for (placed, home) in found {
+        if let Some(constant) = drawing.placed.get_mut(placed) {
+            constant.home = Some(home);
+        }
+    }
 }
 
 /// The value that a wire bears, without the field it reads: `step` for `step.low`.

@@ -91,6 +91,14 @@ pub(crate) fn base_name<'a>(caption: &'a str, otherwise: &'a str) -> &'a str {
     caption.rsplit('.').next().filter(|base| !base.is_empty() && !base.chars().all(|c| c.is_ascii_digit())).unwrap_or(otherwise)
 }
 
+/// The name that a constant made from the terminal `caption` takes before its number (notation 2.7, "Moving"): the name
+/// of that input, or `constant` when it says nothing, a name of one letter (`a` and `b` of `core`) or none (decision of
+/// the owner, 2026-12-17).
+pub(crate) fn constant_base(caption: &str) -> &str {
+    let base = base_name(caption, labcraft_diagram::NAMELESS);
+    if base.chars().count() == 1 { labcraft_diagram::NAMELESS } else { base }
+}
+
 /// The names that a value made by a gesture cannot take, or would hide: those that the drawing shows (the terminals of the
 /// frame of the function, the values on the wires and the nodes), and the elements that the function can name (R-1). Not the
 /// types of its library nor the libraries that its file imports, which the drawing does not hold.

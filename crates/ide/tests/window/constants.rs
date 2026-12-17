@@ -95,3 +95,44 @@ fn a_click_then_delete_clears_a_constant() {
     steps(&mut harness, 4);
     assert_eq!(body(&harness), MAIN.replace("core.and(x, true)", "core.and(x)"));
 }
+
+const WAIT: &str =
+    "labcraft 1\n\nuse core\nuse time\n\nfn main(x: bool) -> (y: bool, b: error) {\n    b = time.wait(200 ms)\n    y = core.and(x, true)\n}\n";
+
+/// Point 3 of scenario 4 (notation 2.7, "Moving"): the box of `200 ms` dragged off its terminal gives `duration = 200 ms`
+/// and `time.wait(duration)`, one step; the named constant dragged back near its terminal goes onto it, and the text
+/// comes back byte for byte.
+#[test]
+fn a_constant_goes_off_its_terminal_and_back() {
+    let mut harness = on(WAIT);
+    let input = |drawing: &labcraft_diagram::Drawing| drawing.ports.iter().find(|port| port.name == "b.duration" && port.input).cloned().unwrap();
+    let from = area(&harness, |drawing| input(drawing).constant.unwrap());
+    let below = on_screen(&harness, egui::pos2(0.0, 48.0)) - on_screen(&harness, egui::pos2(0.0, 0.0));
+    drag(&mut harness, from, from + below, Some("constants-off-its-terminal"));
+    let written = WAIT.replace("    b = time.wait(200 ms)\n", "    duration = 200 ms\n    b = time.wait(duration)\n");
+    assert_eq!(body(&harness), written);
+    // The new drawing, which the window takes on a later frame (architecture 12.7).
+    harness.state().host.send("view.show_function", json!({ "function": "main" })).take().unwrap().unwrap();
+    steps(&mut harness, 6);
+    let drawing = harness.state().host.session.borrow().view().main.drawing.clone().unwrap();
+    let duration = drawing.placed.iter().find(|node| node.name == "duration").unwrap();
+    let ((x, y, width, height), home) = (duration.constant.unwrap(), duration.home.clone().unwrap().area);
+    let by = egui::vec2((home.0 + home.2 - x - width) as f32, (home.1 + home.3 / 2 - y - height / 2) as f32) / 100.0;
+    let centre = egui::pos2((x + width / 2) as f32, (y + height / 2) as f32) / 100.0;
+    let (start, end) = (on_screen(&harness, centre), on_screen(&harness, centre + by + egui::vec2(4.0, -3.0)));
+    drag(&mut harness, start, end, Some("constants-back-on-its-terminal"));
+    assert_eq!(text_of(&harness, path()), WAIT);
+}
+
+/// Point 5 of scenario 4 (notation 2.7, "What stays in its place"): the category of an `errors.make` dragged moves nothing,
+/// and the status bar says why.
+#[test]
+fn a_category_dragged_stays_and_says_why() {
+    let mut harness = on(MAIN);
+    let category = area(&harness, |drawing| drawing.placed.iter().find(|node| node.name == "b").and_then(|node| node.category.clone()).unwrap().area);
+    let below = on_screen(&harness, egui::pos2(0.0, 40.0)) - on_screen(&harness, egui::pos2(0.0, 0.0));
+    drag(&mut harness, category, category + below, None);
+    shot(&mut harness, "constants-category-stays");
+    assert_eq!(text_of(&harness, path()), MAIN);
+    assert!(harness.query_by_label_contains("An error category is text of the call").is_some());
+}

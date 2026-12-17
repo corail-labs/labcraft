@@ -392,7 +392,7 @@ fn named_constant(drawing: &Drawing, first: &Port, second: &Port, corner: (i64, 
         return None;
     }
     let within = crate::frames::in_frame_of(drawing, first.body)?;
-    let name = crate::signature::fresh(crate::signature::base_name(&first.caption, "constant"), &crate::signature::names_taken(drawing));
+    let name = crate::signature::fresh(crate::signature::constant_base(&first.caption), &crate::signature::names_taken(drawing));
     let origin = drawing.bodies.get(first.body).map_or((0, 0), |body| body.origin);
     // On the grid of 8 of its frame, in units from its origin.
     let on_grid = |value: i64, origin: i64| crate::rerouting::unit(crate::rerouting::snap(value, origin) - origin);
@@ -404,7 +404,8 @@ fn named_constant(drawing: &Drawing, first: &Port, second: &Port, corner: (i64, 
         at,
         within,
         first: (first.name.clone(), arm(first)),
-        second: (second.name.clone(), arm(second)),
+        second: Some((second.name.clone(), arm(second))),
+        size: None,
         replace,
         accept_mismatch,
     })

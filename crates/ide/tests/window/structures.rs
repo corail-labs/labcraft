@@ -284,7 +284,7 @@ fn a_match_is_drawn_around_two_nodes_and_its_first_wire_brings_its_arms() {
 }
 
 /// The arms come whichever gesture draws the first wire (architecture 15.4), from a type of the project that is a boolean,
-/// and with the pill of a constant dropped on the hole.
+/// and with a wire from the dot of a constant (3 right of its box, 8 left of its terminal; notation 2.7) dropped on the hole.
 #[test]
 fn the_arms_come_with_a_boolean_of_the_project_and_with_a_pill() {
     let inside = "    both = core.and(on, true)\n    #m: _ = match ? {\n        _ => {}\n    }\n";
@@ -297,7 +297,7 @@ fn the_arms_come_with_a_boolean_of_the_project_and_with_a_pill() {
     let hole = input_at(&harness, "#m");
     let (flag, _) = canvas_element(&harness, "input on, bool");
     let (pill, _) = canvas_element(&harness, "input b of both, bool, constant true");
-    for (from, selector) in [(flag, "on"), (pill - egui::vec2(12.0, 0.0), "b")] {
+    for (from, selector) in [(flag, "on"), (pill - egui::vec2(8.0, 0.0), "constant")] {
         drag_from(&mut harness, from, hole);
         steps(&mut harness, 3);
         let found = body(&harness);

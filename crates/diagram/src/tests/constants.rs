@@ -466,3 +466,24 @@ fn a_tall_box_stays_inside_its_named_constant() {
     let (_, top, _, height) = k.constant.unwrap();
     assert_eq!((top, height, k.height), (k.y, 3200, 3200));
 }
+
+/// 2.7, "Moving": a named constant whose name nobody chose and that one input reads goes back onto it, in a loop too; one
+/// with a chosen name does not. Its box there is the one the constant written on that input has: 12 high on the height of
+/// the terminal, ending 8 before its dot (notation 3.2), as wide as `200 ms` written there.
+#[test]
+fn a_constant_of_one_reader_knows_its_terminal() {
+    let drawing = drawing_of(NAMES, &ViewState::default());
+    let home = |name: &str| drawing.placed.iter().find(|node| node.name == name).and_then(|node| node.home.clone());
+    let to = ["duration", "constant", "limit", "pause"].map(|name| home(name).map(|home| home.to));
+    assert_eq!(to, [Some("e1.duration".to_owned()), Some("z.b".to_owned()), None, None]);
+    assert!(home("duration2").is_some());
+    let duration = home("duration").unwrap();
+    let reader = drawing.ports.iter().find(|port| port.input && port.name == "e1.duration").unwrap();
+    let written = drawing_of(&NAMES.replace("time.wait(duration)", "time.wait(200 ms)"), &ViewState::default());
+    let inline = written.ports.iter().find(|port| port.input && port.name == "e1.duration").unwrap();
+    let (x, y, width, height) = inline.constant.unwrap();
+    assert_eq!(height, 1200);
+    assert_eq!((inline.x - x - width, inline.y - y), (300 + 800, 600));
+    let (x, y, width_home, height_home) = duration.area;
+    assert_eq!((reader.x - x - width_home, reader.y - y, width_home, height_home), (300 + 800, 600, width, height));
+}

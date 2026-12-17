@@ -688,6 +688,9 @@ pub struct Port {
     /// What a double-click on that constant does, by its shape; [`Opening::Field`] without one.
     #[cfg_attr(feature = "serde", serde(default))]
     pub opening: Opening,
+    /// Whether that constant is a text or an array, which its corner enlarges (notation 2.7, "Size"); false otherwise.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub enlarges: bool,
     /// What it holds.
     pub holds: Holds,
     /// The value it gives, or that its wire carries; empty otherwise.
@@ -739,6 +742,20 @@ pub struct CategoryBox {
     pub text: String,
     /// What `input.set_constant` takes as `to`: `b.category`.
     pub to: String,
+}
+
+/// The terminal that a named constant goes back onto (notation 2.7, "Moving"): one with a single reader, of no size, whose
+/// name nobody chose.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct Home {
+    /// The input that reads it, as `input.set_constant` takes it as `to`.
+    pub to: String,
+    /// Where its box would be, written on that input, in hundredths.
+    pub area: Area,
+    /// The arm that shows that input, as [`Group::within`]: a constant goes back onto a terminal that shows.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub within: Option<usize>,
 }
 
 /// What a double-click on a constant does, by the shape that says its type (notation 2.7, the table of constants).
@@ -905,6 +922,22 @@ impl Drawing {
         let body = self.bodies.get(body)?;
         Some((node.x - body.origin.0, node.y + node.over - body.origin.1))
     }
+
+    /// Whether the body `inner` is `outer` or lies within it, by the structures that hold it: a value of `outer` is seen
+    /// there (spec 6). Bodies by their index in [`Drawing::bodies`].
+    pub fn body_within(&self, inner: usize, outer: usize) -> bool {
+        let mut at = inner;
+        for _ in 0..=self.bodies.len() {
+            if at == outer {
+                return true;
+            }
+            let Some(owner) = self.bodies.get(at).and_then(|found| found.owner).and_then(|owner| self.placed.get(owner)) else {
+                return false;
+            };
+            at = owner.body;
+        }
+        false
+    }
 }
 
 /// The mark of a diagnostic: what shows where it is, and its code.
@@ -1024,6 +1057,14 @@ pub struct Placed {
     /// What a double-click on that box does, by its shape; [`Opening::Field`] for another node.
     #[cfg_attr(feature = "serde", serde(default))]
     pub opening: Opening,
+    /// For a named constant that is a text or an array, its size: the one that its `node … at` entry writes, or the one
+    /// it is drawn at, which its corner enlarges (notation 2.7, "Size"), in hundredths; none for another node.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub box_size: Option<(i64, i64)>,
+    /// For a named constant that a drag brings back onto its terminal (notation 2.7, "Moving"), that terminal and the box it
+    /// would have there; none for another node.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub home: Option<Home>,
     /// For an `errors.make` or an `errors.raise_if` that a command names, its category, which a double-click opens the list
     /// of (notation 2.7); none for another node.
     #[cfg_attr(feature = "serde", serde(default))]

@@ -49,6 +49,7 @@ pub mod theme;
 pub mod values;
 
 pub use block::PITCH as PLACE_PITCH;
+pub use constant::{NAMELESS, NODE_HEIGHT, below_corner};
 pub use graph::StructureKind;
 pub use labcraft_check::{PathSegment, path_segments};
 pub use labcraft_graph::{BlockSide, MAX_PLACES, Rgb};
@@ -62,8 +63,8 @@ pub use route::{on_segment, prefix_to, simplify};
 pub use routing::Routing;
 pub use shape::{
     Area, ArmOf, BEAD, BodyDrawn, CHEVRON_STROKE, COARSE_NODE, CategoryBox, Colour, Corner, Detail, Drawing, ElementInput, Ground, Group, Hint,
-    Holds, IconDrawing, IconDrawn, IconItem, IconShape, Mark, Nameable, Opening, Paint, Pattern, Placed, Port, Run, Shape, Tab, TabKind, TerminalsOf,
-    Token, WireOf, WireStyle, beads, chevrons, corners,
+    Holds, Home, IconDrawing, IconDrawn, IconItem, IconShape, Mark, Nameable, Opening, Paint, Pattern, Placed, Port, Run, Shape, Tab, TabKind,
+    TerminalsOf, Token, WireOf, WireStyle, beads, chevrons, corners,
 };
 pub use shift::shift_between;
 pub use surrounding::{FIRST_EVENT, Head, Surrounding, previewed, short_of, surrounding};
@@ -345,13 +346,15 @@ fn drawing_in_mode(graph: &Graph<'_>, names: &Interner, view: &ViewState, types:
         .map(|routing| if routing.work() <= PREVIEW_WORK { routing } else { Routing::default() })
         .collect();
     drawing.warnings = overlapping(graph, &sized, &placement);
-    let owners = shapes(graph, &titles, &placement, sized, types, &mut drawing);
+    let (owners, homes) = shapes(graph, &titles, &placement, sized, types, &mut drawing);
     extent_and_margin(&placement, &mut drawing);
     for (body, owner) in drawing.bodies.iter_mut().zip(owners) {
         body.arm = owner.arm;
         (body.owner, body.looping, body.each, body.parallel) = (owner.owner, owner.looping, owner.each, owner.parallel);
         (body.continue_on_error, body.events) = (owner.continue_on_error, owner.events);
     }
+    // After the owners of the bodies, which say what a body is within.
+    ports::homes(&mut drawing, &homes);
     drawing
 }
 
@@ -430,7 +433,9 @@ fn sizes(
 }
 
 /// The shapes of the drawing, each node where `placement` puts it, with the routes of the wires of each body: the frame
-/// of the function, the wires, the nodes, the frames of the structures and what they hold, the hints and the tabs.
+/// of the function, the wires, the nodes, the frames of the structures and what they hold, the hints and the tabs. The
+/// owners of the bodies, and the named constants that could go back onto their terminal, by their index in `placed`, with
+/// the size of their box there, for [`ports::homes`].
 fn shapes(
     graph: &Graph<'_>,
     titles: &place::Titles,
@@ -438,7 +443,7 @@ fn shapes(
     sized: Vec<size::Sized>,
     types: Option<&labcraft_types::TypeTable>,
     drawing: &mut Drawing,
-) -> Vec<ports::Owner> {
+) -> (Vec<ports::Owner>, ports::Homes) {
     // The arms in tabs, outermost first, and the innermost arm in tabs that holds each body.
     let mut inside: Vec<Option<usize>> = vec![None; graph.bodies.len()];
     // The rank of each body among the arms of its structure.
@@ -564,6 +569,17 @@ fn shapes(
             })
         })
         .collect();
+    // The named constants that could go back onto their terminal, by their index in `placed`, with the size of their box
+    // there.
+    let mut homes: ports::Homes = Vec::new();
+    // The values that an `after:` waits for: a constant one of them goes back onto no terminal, which would drop the order.
+    let ordered: HashSet<&str> = graph
+        .bodies
+        .iter()
+        .flat_map(|body| &body.wires)
+        .filter(|wire| matches!(wire.to, graph::End::Order(_)) || matches!(wire.from, graph::End::Order(_)))
+        .map(|wire| wire.name.as_str())
+        .collect();
     for (index, (node, sized)) in graph.nodes.iter().zip(sized).enumerate() {
         let Some(Some(at)) = placement.nodes.get(index) else { continue };
         let mut shapes: Vec<Shape> = sized.shapes.into_iter().map(|shape| moved(shape, at.x, at.y)).collect();
@@ -627,6 +643,13 @@ fn shapes(
                 Kind::Constant { value, .. } => value.form.opening(),
                 _ => Opening::Field,
             },
+            box_size: match (&node.kind, sized.value) {
+                (Kind::Constant { value, enlarged, .. }, Some((_, _, width, height))) if value.form.enlarges() => {
+                    Some(enlarged.as_ref().map_or((width, height), |enlarged| enlarged.size))
+                }
+                _ => None,
+            },
+            home: None,
             category: match (&node.kind, sized.category, command_names.get(index).and_then(Option::as_deref)) {
                 (Kind::Call { category: Some((param, category)), .. }, Some((x, y, width, height)), Some(name)) if !name.is_empty() => {
                     let text = if category.form == crate::constant::Form::Hole { String::new() } else { category.text.clone() };
@@ -657,6 +680,14 @@ fn shapes(
             coarse: sized.coarse,
         });
         let placed = Some(drawing.placed.len() - 1);
+        // A named constant that a drag could bring back onto its terminal: its box as it would be there (notation 2.7).
+        if let Kind::Constant { name, value, literal: Some(_), unnamed: true, enlarged: None, .. } = &node.kind
+            && !ordered.contains(name.as_str())
+        {
+            let family = node.outputs.first().map_or(graph::Family { base: Base::Unknown, dimensions: 0 }, |output| output.family);
+            let boxed = constant::ConstantBox::of(value, family);
+            homes.push((drawing.placed.len() - 1, (boxed.width, boxed.height)));
+        }
         let half = style::terminal() / 2;
         let first_hint = drawing.hints.len();
         for (terminal, &(dx, dy)) in node.inputs.iter().zip(&sized.inputs).chain(node.outputs.iter().zip(&sized.outputs)) {
@@ -715,7 +746,7 @@ fn shapes(
     let context =
         ports::Context { graph, placement, terminals: &terminals, placed_of: &placed_of, command_names: &command_names, within: &within, types };
     ports::build(&context, drawing);
-    ports::owners(graph, &placed_of)
+    (ports::owners(graph, &placed_of), homes)
 }
 
 /// A group of the wires of a value, with its wires in their order, the style of each and whether it is an order.

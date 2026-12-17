@@ -50,6 +50,9 @@ pub(crate) struct Moving {
     /// The frame that a drag would move the nodes into, under the pointer (notation 2.4, "Moving nodes into another
     /// frame"); none when the drop keeps them in their frame.
     pub entering: Option<Entering>,
+    /// A named constant dragged alone onto the place it would have on its terminal: the drop writes it there again
+    /// (notation 2.7, "Moving").
+    pub homing: bool,
 }
 
 /// Another frame under the pointer of a drag, which the drop moves the nodes into (`node.reframe`).
@@ -67,7 +70,7 @@ impl Moving {
     pub fn new(drawing: &Drawing, nodes: Vec<usize>, state: State) -> Moving {
         let preview = preview(drawing, &nodes, (0, 0));
         let rerouted = preview.wires.iter().enumerate().map(|(at, (group, _))| (*group, at)).collect();
-        Moving { nodes, by: (0, 0), state, preview, painted: HashMap::new(), rerouted, asked_at: None, entering: None }
+        Moving { nodes, by: (0, 0), state, preview, painted: HashMap::new(), rerouted, asked_at: None, entering: None, homing: false }
     }
 
     /// The frame under the pointer that the drop would move the nodes into, by its body and as a command names it, or
@@ -113,6 +116,42 @@ impl Moving {
             }
             _ => by,
         };
+        self.homing = false;
+        self.apply(drawing, by);
+    }
+
+    /// A named constant dragged alone by `moved`, in units, to within a step of the box it would have on its terminal goes
+    /// there, its right edge and its middle on theirs, off the grid (notation 2.7, "Moving"): whether it does. Not onto a
+    /// terminal in an arm that `visible` hides.
+    pub fn try_home(&mut self, drawing: &Drawing, moved: Vec2, visible: &dyn Fn(Option<usize>) -> bool) -> bool {
+        let home = match self.nodes.as_slice() {
+            [lead] => drawing.placed.get(*lead).and_then(|found| {
+                let home = found.home.as_ref().filter(|home| visible(home.within))?;
+                Some((found.constant?, home.area))
+            }),
+            _ => None,
+        };
+        let Some(((x, y, width, height), (home_x, home_y, home_width, home_height))) = home else { return false };
+        let by = (unit(home_x + home_width - x - width), unit(home_y + home_height / 2 - y - height / 2));
+        if (moved.x - by.0 as f32).abs() > GRID || (moved.y - by.1 as f32).abs() > GRID {
+            return false;
+        }
+        self.entering = None;
+        self.homing = true;
+        self.apply(drawing, by);
+        true
+    }
+
+    /// What the drop of a named constant brought onto its terminal asks for: its value written there again, the constant
+    /// deleted (notation 2.7, "Moving"); none for another move.
+    pub fn put_back(&self, drawing: &Drawing) -> Option<crate::Intent> {
+        let found = self.nodes.first().and_then(|&lead| drawing.placed.get(lead)).filter(|_| self.homing)?;
+        let home = found.home.as_ref()?;
+        Some(crate::Intent::PutBack { constant: found.name.clone(), to: home.to.clone(), value: found.literal.clone() })
+    }
+
+    /// Moves by `by`, in units, the preview following.
+    fn apply(&mut self, drawing: &Drawing, by: (i64, i64)) {
         if by == self.by {
             return;
         }
@@ -138,7 +177,11 @@ impl Moving {
             })
             .collect::<Option<Vec<usize>>>()?;
         let mut moving = Moving::new(new, nodes, self.state);
-        moving.set_by(new, self.by);
+        // A constant on its terminal stays there, if the new drawing still has that place.
+        let by = Vec2::new(self.by.0 as f32, self.by.1 as f32);
+        if !(self.homing && moving.try_home(new, by, &|_| true)) {
+            moving.set_by(new, self.by);
+        }
         Some(moving)
     }
 
