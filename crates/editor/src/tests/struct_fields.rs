@@ -19,7 +19,8 @@ fn canvas() -> (egui::Context, Canvas, Arc<Drawing>) {
     let ctx = context();
     install_fonts(&ctx);
     let mut canvas = Canvas::new();
-    let drawing = drawing_of(&[("main.lcf", MAIN), ("Step.lct", STEP), ("Limit.lct", LIMIT)], &ViewState::default());
+    let view = ViewState { fields: true, ..ViewState::default() };
+    let drawing = drawing_of(&[("main.lcf", MAIN), ("Step.lct", STEP), ("Limit.lct", LIMIT)], &view);
     canvas.set_drawing(drawing.clone(), false);
     canvas.set_viewport(1.0, Vec2::ZERO);
     frame_shown(&ctx, &mut canvas, 0.0, Vec::new(), &Shown::default());
@@ -35,9 +36,8 @@ fn offer(path: &str, ty: &str, why: &str) -> FieldFit {
     FieldFit { path: path.to_owned(), ty: ty.to_owned(), refusal }
 }
 
-/// The fields of a `Step` offered to an input of `f64[V]`.
-fn step_offers() -> Vec<FieldFit> {
-    let why = "`string` where `f64[V]` is expected";
+/// The fields of a `Step` offered to an input of `f64[V]`, those that do not fit refused with `why`.
+fn step_offers(why: &str) -> Vec<FieldFit> {
     vec![
         offer("name", "string", why),
         offer("route", "string", why),
@@ -54,9 +54,11 @@ fn a_struct_on_an_input_where_several_fields_fit_opens_the_list() {
     let (ctx, mut canvas, drawing) = canvas();
     tap(&ctx, &mut canvas, port_of(&drawing, "step", false), 1.0);
     let intents = tap(&ctx, &mut canvas, port_of(&drawing, "under.b", true), 2.0);
-    let expected = Intent::ListFields { offers: step_offers(), wire: Box::new(wiring_of("step", "under.b", false)), current: String::new() };
+    // The input holds a hole: the drawing names what it expects `unknown` (a question apart from #276).
+    let offers = step_offers("`string` where `unknown` is expected");
+    let expected = Intent::ListFields { offers: offers.clone(), wire: Box::new(wiring_of("step", "under.b", false)), current: String::new() };
     assert_eq!(intents, vec![expected]);
-    assert_eq!(step_offers().iter().filter(|offer| offer.fits()).map(|offer| offer.path.as_str()).collect::<Vec<_>>(), ["voltage", "low", "high"]);
+    assert_eq!(offers.iter().filter(|offer| offer.fits()).map(|offer| offer.path.as_str()).collect::<Vec<_>>(), ["voltage", "low", "high"]);
 }
 
 /// When one field alone fits, it is written with no list: `wire.connect` from `limit.high`.
@@ -78,7 +80,8 @@ fn a_click_on_the_pill_of_a_field_opens_the_list_again() {
     let (x, y, width, height) = input.pill.unwrap();
     let pill = Pos2::new((x + width / 2) as f32, (y + height / 2) as f32) / 100.0;
     let intents = tap(&ctx, &mut canvas, pill, 1.0);
-    let expected = Intent::ListFields { offers: step_offers(), wire: Box::new(wiring_of("step", "over.b", true)), current: "low".to_owned() };
+    let offers = step_offers("`string` where `f64[V]` is expected");
+    let expected = Intent::ListFields { offers, wire: Box::new(wiring_of("step", "over.b", true)), current: "low".to_owned() };
     assert_eq!(intents, vec![expected]);
     assert_eq!(crate::paths::with_field(wiring_of("step", "over.b", true), "high"), wiring_of("step.high", "over.b", true));
 }

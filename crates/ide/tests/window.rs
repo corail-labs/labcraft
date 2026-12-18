@@ -1201,6 +1201,17 @@ fn click_with(harness: &mut Harness<'_, State>, at: egui::Pos2, button: egui::Po
     steps(harness, 3);
 }
 
+/// From the units of the drawing to the screen, by the box of the node `name`, which AccessKit names `label`.
+fn screen_of(harness: &Harness<'_, State>, name: &str, label: &str) -> impl Fn(egui::Pos2) -> egui::Pos2 + use<> {
+    use egui_kittest::kittest::NodeT as _;
+    let drawing = harness.state().host.session.borrow().view().main.drawing.clone().unwrap();
+    let placed = drawing.placed.iter().find(|placed| placed.name == name).unwrap();
+    let rect = harness.query_all_by_label(label).find(|node| node.accesskit_node().role() == egui::accesskit::Role::ListBoxOption).unwrap().rect();
+    let scale = rect.width() / (placed.width as f32 / 100.0);
+    let origin = rect.min - egui::vec2(placed.x as f32, placed.y as f32) / 100.0 * scale;
+    move |at: egui::Pos2| origin + at.to_vec2() * scale
+}
+
 /// The element of the canvas of this name in the tree of AccessKit: its centre, and whether it is selected.
 fn canvas_element(harness: &Harness<'_, State>, name: &str) -> (egui::Pos2, bool) {
     use egui_kittest::kittest::NodeT as _;
@@ -4959,6 +4970,8 @@ fn a_window_that_does_not_check_says_so_when_asked_to() {
 mod arms;
 #[path = "window/constants.rs"]
 mod constants;
+#[path = "window/fields.rs"]
+mod fields;
 #[path = "window/open.rs"]
 mod open;
 #[path = "window/structures.rs"]

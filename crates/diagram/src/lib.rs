@@ -104,6 +104,9 @@ pub struct ViewState {
     /// An enlarged array whose elements do not all hold scrolls (notation 2.7, "Size"): its box draws none of its lines,
     /// which [`ArrayScroll`] gives the window. The window's, never an export's, whose box ends in a last line `…`.
     pub scrolling: bool,
+    /// The fields of the structs that the wires carry, in [`Drawing::fields`], for the gestures on a field (notation 2.7,
+    /// "A field of a struct"): the window's, never an export's, which has no gesture.
+    pub fields: bool,
 }
 
 /// What the settings of the reader change of the colours of the blocks (commands.md 9.7).
@@ -174,6 +177,10 @@ pub fn draw(checked: &Checked, file: usize, names: &Interner, view: &ViewState, 
         Ok(mut graph) => {
             for node in &mut graph.nodes {
                 node.standard |= view.standard.contains(&node.stable);
+            }
+            // Only the window offers the fields of a struct (notation 2.7): an export lists none.
+            if view.fields {
+                graph.fields = builder.fields(&graph);
             }
             let mut drawn = drawing(&graph, names, view, Some(&checked.types));
             elements::fill(checked, checked_file, function, &graph, names, &mut drawn);

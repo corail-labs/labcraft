@@ -15,7 +15,7 @@ const MAIN: &str = "labcraft 1\n\nuse core\n\nfn main(step: Step, volts: f64[V])
 fn drawn(by_type: bool) -> crate::Drawing {
     let (checked, names) = checked(&[("main.lcf", MAIN), ("Step.lct", STEP)]);
     assert!(checked.report.diagnostics().is_empty(), "{:?}", checked.report.diagnostics());
-    let view = ViewState { appearance: crate::Appearance { by_type, ..Default::default() }, ..ViewState::default() };
+    let view = ViewState { appearance: crate::Appearance { by_type, ..Default::default() }, fields: true, ..ViewState::default() };
     let Drawn::Drawing(drawing) = draw(&checked, index_of(&checked, "main.lcf"), &names, &view, &DiagramLimits::default()) else { panic!() };
     drawing
 }
@@ -46,6 +46,24 @@ fn the_fields_that_fit_an_input_are_the_fields_of_its_type() {
     let verdicts = crate::wiring(&drawing, drawing.ports.iter().position(|port| std::ptr::eq(port, source)).unwrap());
     let at = drawing.ports.iter().position(|port| std::ptr::eq(port, input)).unwrap();
     assert!(matches!(verdicts[at], Some(crate::Verdict::Refused { wrong_type: true, .. })), "{:?}", verdicts[at]);
+}
+
+/// The fields are the window's: an export lists none (notation 2.7). A field whose path is longer than a gesture would
+/// write is left out, and the list keeps its bound.
+#[test]
+fn an_export_lists_no_field_and_a_long_path_is_left_out() {
+    let (plain, names) = checked(&[("main.lcf", MAIN), ("Step.lct", STEP)]);
+    let Drawn::Drawing(export) = draw(&plain, index_of(&plain, "main.lcf"), &names, &ViewState::default(), &DiagramLimits::default()) else {
+        panic!()
+    };
+    assert!(export.fields.iter().all(Vec::is_empty), "{:?}", export.fields);
+    let long = "n".repeat(crate::graph::LONGEST_FIELD_PATH + 1);
+    let ty = format!("labcraft 1\n\ntype Step = struct {{\n    {long}: string,\n    high: f64[V],\n}}\n");
+    let (long_named, names) = checked(&[("main.lcf", MAIN), ("Step.lct", &ty)]);
+    let view = ViewState { fields: true, ..ViewState::default() };
+    let Drawn::Drawing(drawing) = draw(&long_named, index_of(&long_named, "main.lcf"), &names, &view, &DiagramLimits::default()) else { panic!() };
+    let listed: Vec<&str> = drawing.fields.iter().flatten().map(|field| field.path.as_str()).collect();
+    assert_eq!(listed, ["high"]);
 }
 
 /// Scenario 7, 4: past the pill, the wire is a stub of the family of the field up to its terminal, in its colour in the

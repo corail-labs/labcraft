@@ -335,6 +335,7 @@ impl View {
             scrolling: true,
             fold_constructions: true,
             tabs: true,
+            fields: true,
             unfolded: of.unfolded,
             standard: of.standard,
             appearance: self.appearance.clone(),

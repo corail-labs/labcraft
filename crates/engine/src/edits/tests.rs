@@ -2835,3 +2835,42 @@ fn a_node_moved_to_another_frame_keeps_its_open_wire_and_its_size() {
     }
     assert_eq!(text(&memory, "/p/h.lcf"), before);
 }
+
+/// The `Step` of `examples/Step.lct`: its fields are worked out by hand from it, in the order of their declaration.
+const STEP: &str =
+    "labcraft 1\n\ntype Step = struct {\n    name: string,\n    route: string,\n    voltage: f64[V],\n    low: f64[V],\n    high: f64[V],\n}\n";
+
+/// The fields of a value, as the session gives them to `edit` (notation 2.7, "A field of a struct"; commands.md 9.11): by
+/// their names, with their types as the file writes them; and a wire of the struct where a field would fit names the three
+/// `f64[V]` of `Step`, through `wire.connect` itself.
+#[test]
+fn the_session_gives_the_fields_of_a_value_and_names_those_that_fit() {
+    use labcraft_edit::Judge;
+    let (mut session, memory) = session();
+    let main = "labcraft 1\n\nuse core\n\nfn h(step: Step, volts: f64[V]) -> (under: bool) {\n    under = core.lt(volts, ?)\n}\n";
+    memory.put("/p/Step.lct", STEP);
+    memory.put("/p/h.lcf", main);
+    let root = session.root.clone();
+    session.checked(&root).unwrap();
+    let kept = session.kept_root().unwrap();
+    let in_memory = std::collections::BTreeMap::new();
+    let judge = super::SessionJudge {
+        session: &session,
+        kept: &kept.checked,
+        memory: &in_memory,
+        typed: Default::default(),
+        drawn: Default::default(),
+        with_use_known: Default::default(),
+    };
+    let fields = judge.fields_of("h.lcf", main, 0, "step").expect("the type of `step` is known");
+    let listed: Vec<(String, &str)> = fields.fields.iter().map(|field| (field.path.join("."), field.ty.as_str())).collect();
+    let expected = [("name", "string"), ("route", "string"), ("voltage", "f64[V]"), ("low", "f64[V]"), ("high", "f64[V]")];
+    assert_eq!(listed, expected.map(|(path, ty)| (path.to_owned(), ty)));
+    assert!(fields.complete);
+    assert_eq!(judge.fields_of("h.lcf", main, 0, "volts").map(|found| found.fields.len()), Some(0));
+    drop(judge);
+    let author = Author::User;
+    let error = refused(&mut session, &author, "wire.connect", json!({ "file": "h.lcf", "from": "step", "to": "under.b" }));
+    assert_eq!(error.code, "wire.type_mismatch");
+    assert!(error.message.contains("`.voltage`, `.low`, `.high`"), "{error:?}");
+}

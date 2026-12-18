@@ -10,23 +10,55 @@ use labcraft_check::{Content, LibrarySource, Origin, SourceFile, check};
 use labcraft_types::{Diagnostic, Interner, Limits, Severity};
 
 use super::{FILE, Nothing, Table, text};
-use crate::{EditError, Edited, FieldShape, Files, Judge, Lookup, Op, apply};
+use crate::{Callable, EditError, Edited, FieldList, FieldShape, Files, Judge, Kind, Lookup, Op, apply};
 
 const STEP: &str =
     "labcraft 1\n\ntype Step = struct {\n    name: string,\n    route: string,\n    voltage: f64[V],\n    low: f64[V],\n    high: f64[V],\n}\n";
 
-/// The signatures of the table, the errors of the real check of `Step.lct` and the file, and the fields of `step`, a
-/// `Step`, and of `s`, whose type has a field `err`.
-struct Stepped;
+/// `make() -> (result: Step)`, a node whose value is a `Step`.
+const MAKE: &str =
+    "labcraft 1\n\nfn make() -> (result: Step) {\n    result = Step { name: \"a\", route: \"b\", voltage: 1 V, low: 0 V, high: 2 V }\n}\n";
+
+/// The signatures of the table and of `make`, the errors of the real check of the types and the file, and the fields of
+/// each value by its name, as `fields` gives them.
+struct Stepped {
+    types: Vec<(String, String)>,
+    fields: fn(&str) -> Option<FieldList>,
+}
+
+/// The fields of `step`, `other` and `t`, each a `Step`, and of `s`, whose type has a field `err`: all of them.
+fn step_fields(name: &str) -> Option<FieldList> {
+    let fields: &[(&str, &str)] = match name {
+        "step" | "other" | "t" => &[("name", "string"), ("route", "string"), ("voltage", "f64[V]"), ("low", "f64[V]"), ("high", "f64[V]")],
+        "s" => &[("err", "error")],
+        _ => return None,
+    };
+    Some(listed(fields, true))
+}
+
+/// A list of fields, each by its path and its type.
+fn listed(fields: &[(&str, &str)], complete: bool) -> FieldList {
+    let fields = fields.iter().map(|(path, ty)| FieldShape { path: path.split('.').map(str::to_owned).collect(), ty: (*ty).to_owned() }).collect();
+    FieldList { fields, complete }
+}
+
+fn stepped() -> Stepped {
+    Stepped { types: vec![("Step.lct".to_owned(), STEP.to_owned()), ("make.lcf".to_owned(), MAKE.to_owned())], fields: step_fields }
+}
 
 impl Judge for Stepped {
     fn callable(&self, file: &str, call: &str) -> Lookup {
-        Table.callable(file, call)
+        match call {
+            "make" => {
+                Lookup::Found(Callable { kind: Kind::Function, library: None, inputs: Vec::new(), outputs: vec!["result".to_owned()], generics: 0 })
+            }
+            _ => Table.callable(file, call),
+        }
     }
 
     fn errors(&self, file: &str, text: &str) -> Vec<Diagnostic> {
         let source = |shown: &str, text: &str| SourceFile { shown: shown.to_owned(), content: Content::Bytes(Cow::Owned(text.as_bytes().to_vec())) };
-        let files = vec![source("Step.lct", STEP), source(file, text)];
+        let files = self.types.iter().map(|(shown, text)| source(shown, text)).chain([source(file, text)]).collect();
         let root = LibrarySource { files, ..LibrarySource::new(String::new(), String::new(), Origin::Project) };
         let mut names = Interner::new();
         let mut report = check(root, &Nothing, &mut names, &Limits::default()).report;
@@ -34,25 +66,30 @@ impl Judge for Stepped {
         report.diagnostics().iter().filter(|diagnostic| diagnostic.severity() == Severity::Error && diagnostic.file == file).cloned().collect()
     }
 
-    fn fields_of(&self, _: &str, _: &str, _: u32, name: &str) -> Option<Vec<FieldShape>> {
-        let fields: &[(&str, &str)] = match name {
-            "step" | "other" => &[("name", "string"), ("route", "string"), ("voltage", "f64[V]"), ("low", "f64[V]"), ("high", "f64[V]")],
-            "s" => &[("err", "error")],
-            _ => return None,
-        };
-        Some(fields.iter().map(|(path, ty)| FieldShape { path: vec![(*path).to_owned()], ty: (*ty).to_owned() }).collect())
+    fn fields_of(&self, _: &str, _: &str, _: u32, name: &str) -> Option<FieldList> {
+        (self.fields)(name)
     }
 }
 
-fn run(before: &str, op: &Op) -> Result<Edited, EditError> {
+fn run_with(judge: &Stepped, before: &str, op: &Op) -> Result<Edited, EditError> {
     let before = text(before);
     let mut files = Files::new();
     files.insert(FILE, &before);
-    apply(&files, op, &Stepped, &Limits::default())
+    apply(&files, op, judge, &Limits::default())
+}
+
+fn run(before: &str, op: &Op) -> Result<Edited, EditError> {
+    run_with(&stepped(), before, op)
 }
 
 fn connect(from: &str, to: &str, replace: bool) -> Op {
     Op::WireConnect { file: FILE.to_owned(), from: from.to_owned(), to: to.to_owned(), replace, accept_mismatch: false, arm: None, through: None }
+}
+
+#[track_caller]
+fn gives_with(judge: &Stepped, before: &str, op: &Op, after: &str) {
+    let edited = run_with(judge, before, op).unwrap_or_else(|error| panic!("{error:?}"));
+    assert_eq!(edited.texts.get(FILE).map(String::as_str), Some(text(after).as_str()));
 }
 
 #[track_caller]
@@ -121,14 +158,86 @@ fn another_field_of_the_same_value_keeps_the_route() {
 }
 
 /// A path that could be read as `node.output` (9.2) is the field when that output has a name of its own; an output
-/// without one makes it ambiguous. One that the value has no field of is the output, as before.
+/// without one makes it ambiguous. A path that is an output and no field is the output; one that is neither is a field,
+/// so that a mistyped field of a value made by a node gives its fields (commands.md 9.11).
 #[test]
 fn a_path_that_names_an_output_too() {
-    let opened = "use visa\n\nfn f() -> () {\n    s, _ = visa.open(\"r\")\n}\n";
-    refused(opened, &connect("s.err", "s.err", false), "edit.ambiguous");
-    // `visa.open` has no `after:` here: whatever the end, the start was read as an output, not a field.
-    let error = refused(opened, &connect("s.session", "nowhere.x", false), "edit.unknown");
-    assert!(!error.message.contains("field"), "{error:?}");
+    let opened = "use core\nuse visa\n\nfn f() -> () {\n    s, _ = visa.open(\"r\")\n    n = core.abs(?)\n}\n";
+    refused(opened, &connect("s.err", "n.x", false), "edit.ambiguous");
+    // The output `session`: refused for its type, as a value, never as an unknown field.
+    let error = run(opened, &connect("s.session", "n.x", false)).err();
+    assert!(error.as_ref().is_none_or(|error| error.code != "edit.unknown"), "{error:?}");
+    let error = refused(opened, &connect("s.nope", "n.x", false), "edit.unknown");
+    assert_eq!(error.expected, ["err"]);
+}
+
+/// A field of a struct that the list of its fields leaves out, past three levels or past its bound, is still a field:
+/// the command writes it, and `check` judges it (`LC2006` for one that does not exist). The list of `a` here is cut.
+#[test]
+fn a_field_past_the_list_is_written() {
+    let ten = |of: &str, name: &str| (0..10).map(|at| format!("{name}{at}: {of}")).collect::<Vec<_>>().join(", ");
+    let judge = Stepped {
+        types: vec![
+            ("A.lct".to_owned(), format!("labcraft 1\n\ntype A = struct {{ {}, last: f64[V] }}\n", ten("B", "a"))),
+            ("B.lct".to_owned(), format!("labcraft 1\n\ntype B = struct {{ {} }}\n", ten("C", "b"))),
+            ("C.lct".to_owned(), format!("labcraft 1\n\ntype C = struct {{ {} }}\n", ten("f64[V]", "c"))),
+            ("W.lct".to_owned(), "labcraft 1\n\ntype W = struct { a: X }\n".to_owned()),
+            ("X.lct".to_owned(), "labcraft 1\n\ntype X = struct { b: Y }\n".to_owned()),
+            ("Y.lct".to_owned(), "labcraft 1\n\ntype Y = struct { c: Z }\n".to_owned()),
+            ("Z.lct".to_owned(), "labcraft 1\n\ntype Z = struct { d: f64[V] }\n".to_owned()),
+        ],
+        fields: |name| match name {
+            "a" => Some(listed(&[("a0", "B"), ("a0.b0", "C"), ("a0.b0.c0", "f64[V]")], false)),
+            "w" => Some(listed(&[("a", "X"), ("a.b", "Y"), ("a.b.c", "Z")], false)),
+            _ => None,
+        },
+    };
+    let compare = |read: &str| format!("use core\n\nfn f(a: A, w: W, volts: f64[V]) -> (under: bool) {{\n    under = core.lt(volts, {read})\n}}\n");
+    for path in ["a.last", "a.a9.b9.c9", "w.a.b.c.d"] {
+        gives_with(&judge, &compare("?"), &connect(path, "under.b", false), &compare(path));
+    }
+    let error = run_with(&judge, &compare("?"), &connect("a.zz", "under.b", false)).expect_err("`zz` is no field of `A`");
+    assert_eq!(error.code, "edit.unknown", "{error:?}");
+    assert!(error.message.contains("zz"), "{error:?}");
+}
+
+/// A start named `node.output` (9.2), as the window names a value whose name another body binds too, by the label of its
+/// node, then its field.
+#[test]
+fn a_field_after_an_output_of_a_node() {
+    let two = |read: &str| {
+        format!(
+            "use core\n\nfn f(volts: f64[V], v: [f64]) -> (under: bool) {{\n    _ = for e in v {{\n        t = make()\n    }}\n    #mk: t = make()\n    under = core.lt(volts, {read})\n}}\n"
+        )
+    };
+    gives(&two("?"), &connect("#mk.result.high", "under.b", false), &two("t.high"));
+}
+
+/// The struct where a field would fit names it, whatever its place among the fields: here the 71st, after 70 texts, which
+/// are tried after it.
+#[test]
+fn a_field_that_fits_is_named_after_many_that_do_not() {
+    let strings = (0..70).map(|at| format!("f{at}: string")).collect::<Vec<_>>().join(", ");
+    let judge = Stepped {
+        types: vec![("S.lct".to_owned(), format!("labcraft 1\n\ntype S = struct {{ {strings}, v: f64[V] }}\n"))],
+        fields: |name| {
+            let mut fields: Vec<(String, &str)> = (0..70).map(|at| (format!("f{at}"), "string")).collect();
+            fields.push(("v".to_owned(), "f64[V]"));
+            let fields: Vec<(&str, &str)> = fields.iter().map(|(path, ty)| (path.as_str(), *ty)).collect();
+            (name == "s").then(|| listed(&fields, true))
+        },
+    };
+    let compare = "use core\n\nfn f(s: S, volts: f64[V]) -> (under: bool) {\n    under = core.lt(volts, ?)\n}\n";
+    let error = run_with(&judge, compare, &connect("s", "under.b", false)).expect_err("a struct is no number");
+    assert_eq!(error.code, "wire.type_mismatch");
+    assert!(error.message.contains("the fields of `s` that fit: `.v`"), "{error:?}");
+}
+
+/// A field leaves no frame: the `collect` of a loop takes the value itself (commands.md 9.11).
+#[test]
+fn a_field_to_a_collect_is_refused() {
+    let collecting = "use core\n\nfn f(step: Step, v: [f64]) -> (ys: [f64[V]]) {\n    ws = for e in v {\n        collect ?\n    }\n    ys = ws\n}\n";
+    refused(collecting, &connect("step.high", "ws", false), "params.invalid");
 }
 
 /// A field goes to an input or a carry: an order, an output of the function and a new output of a structure take the

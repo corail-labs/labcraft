@@ -2,7 +2,7 @@
 //! enumeration as a pattern writes them from the file.
 
 use labcraft_check::Checked;
-use labcraft_edit::{FieldShape, TypeKind, ValueType, VariantShape};
+use labcraft_edit::{FieldList, FieldShape, TypeKind, ValueType, VariantShape};
 use labcraft_graph::{Body, ClauseKind, Decl, Id, Rhs, SourceMap, Statement, StatementKind, Target};
 use labcraft_types::{Interner, LibraryId, Name, Ty, TyId, Unit};
 
@@ -16,18 +16,19 @@ pub(super) fn of(checked: &Checked, names: &Interner, index: usize, line: u32, n
 
 /// The fields that a path can read from that value (notation 2.7, "A field of a struct"), by their names and with their
 /// types as the file writes them; none when its type is not known.
-pub(super) fn fields(checked: &Checked, names: &Interner, index: usize, line: u32, name: &str) -> Option<Vec<FieldShape>> {
+pub(super) fn fields(checked: &Checked, names: &Interner, index: usize, line: u32, name: &str) -> Option<FieldList> {
     let (ty, viewer) = value_ty(checked, names, index, line, name)?;
     if ty == TyId::ERROR {
         return None;
     }
     let shown = |field: TyId| viewer.map(|viewer| checked.types.display(field, viewer, names)).unwrap_or_default();
-    let fields = checked
-        .fields_of(ty)
+    let found = checked.fields_of(ty);
+    let fields = found
+        .list
         .into_iter()
         .map(|field| FieldShape { path: field.path.iter().map(|name| names.resolve(*name).to_owned()).collect(), ty: shown(field.ty) })
         .collect();
-    Some(fields)
+    Some(FieldList { fields, complete: found.complete })
 }
 
 /// The type of that value, and the library of its file, which writes the types.

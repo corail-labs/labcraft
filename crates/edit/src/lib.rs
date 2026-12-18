@@ -854,7 +854,7 @@ pub trait Judge {
     /// The fields that a path can read from the value that [`Judge::value_type`] finds, in the order of their declaration,
     /// a struct in a struct listed in full (`source.limit`), three levels down at most (notation 2.7, "A field of a
     /// struct"). None when the check does not know its type; empty for a type that is no struct.
-    fn fields_of(&self, file: &str, text: &str, line: u32, name: &str) -> Option<Vec<FieldShape>> {
+    fn fields_of(&self, file: &str, text: &str, line: u32, name: &str) -> Option<FieldList> {
         let _ = (file, text, line, name);
         None
     }
@@ -929,6 +929,14 @@ pub struct ValueType {
 pub struct FieldShape {
     pub path: Vec<String>,
     pub ty: String,
+}
+
+/// The fields of a value, as [`Judge::fields_of`] gives them, and whether the list holds them all: it is cut three levels
+/// down and past a bound (notation 2.7), so a path that it does not hold may still read a field.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FieldList {
+    pub fields: Vec<FieldShape>,
+    pub complete: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -1084,7 +1092,7 @@ pub fn apply(files: &Files, op: &Op, judge: &dyn Judge, limits: &Limits) -> Resu
         Op::NodeDelete { nodes, .. } => delete::nodes(&mut edit, judge, nodes)?,
         Op::WireConnect { from, to, arm, replace, accept_mismatch, through, .. } => {
             let how = wire::How { replace: *replace, accept_mismatch: *accept_mismatch, through: through.as_ref() };
-            wire::connect(&mut edit, judge, from, to, arm.as_deref(), &how, &mut edited)?;
+            wire::connect_command(&mut edit, judge, from, to, arm.as_deref(), &how, &mut edited)?;
         }
         Op::WireDisconnect { wire, arm, at, .. } if open::is_open(wire) => {
             open::refuse_arm(arm.as_deref())?;

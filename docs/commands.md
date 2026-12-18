@@ -1279,6 +1279,11 @@ with the step that builds it ([architecture.md](architecture.md) 15.3).
   names it; otherwise it is `edit.ambiguous`, which a name given to that output settles. With `replace`, a path from the
   same value keeps the `wire` entry of the input, since the wire is the same but for its field. A value wired with its
   struct where a field would fit is still `wire.type_mismatch`, and the message names the fields that fit, ten at most.
+  A field goes to an input of a node or of a structure (the selector of a `match`, the `in` of a `for`); to a terminal of
+  a frame (`collect`, `last`, `until`, `yield`, `next`), an `after:`, an output of the function or a new output of a
+  structure, a path is `params.invalid`, and the value itself goes there. The path may also start at `node.output`
+  (`@41.result.high`), and a path past the fields that the window lists (three levels down) is written all the same, as
+  `check` judges it.
 - **`structure.set_patterns`** and **`structure.add_arm`** add the `use` of an enumeration: built, in 6.7.
 - **`constant.add`** and **`constant.set`** take a function reference too (`measure = one`, spec 4), and so do
   **`input.set_constant`** (`core.call(one, x)`) and **`signature.set_default`**: a bare name that names a function of the

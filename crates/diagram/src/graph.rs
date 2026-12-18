@@ -500,6 +500,12 @@ pub struct OpenWire {
     pub line: u32,
 }
 
+/// The fields of structs that a drawing lists at most, of all its types *(proposed)*: each holds its path and its type.
+pub const MOST_DRAWN_FIELDS: usize = 10_000;
+
+/// The longest path of a field that a drawing lists, in bytes *(proposed)*: a path is as long as the names of its fields.
+pub const LONGEST_FIELD_PATH: usize = 200;
+
 /// A field of a struct: its path after the value (`source.limit`), its type, as the language writes it, and its family.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FieldType {
@@ -1015,7 +1021,6 @@ impl<'a> Builder<'a> {
         }
         flow::structure_pairs(&mut graph, &flow);
         graph.pills = self.pills(&graph);
-        graph.fields = self.fields(&graph);
         graph.vias = self.vias(&graph, &flow);
         graph.opens = self.opens(&flow);
         for (&(body, wire), pill) in &graph.pills {
@@ -1206,26 +1211,39 @@ impl<'a> Builder<'a> {
     }
 
     /// The fields of each struct that a wire of the graph carries from where it starts, an output of a node or a value that
-    /// a frame gives its body, as `check` lists them, three levels down.
-    fn fields(&self, graph: &Graph<'_>) -> HashMap<TyId, Vec<FieldType>> {
+    /// a frame gives its body, as `check` lists them, three levels down: what the window offers (notation 2.7). At most
+    /// [`MOST_DRAWN_FIELDS`] in all, a path longer than [`LONGEST_FIELD_PATH`] bytes left out, since no gesture could
+    /// write it, and each type cut as a text is.
+    pub(crate) fn fields(&self, graph: &Graph<'_>) -> HashMap<TyId, Vec<FieldType>> {
         let of_nodes = graph.nodes.iter().flat_map(|node| &node.outputs).map(|terminal| terminal.ty);
         let of_frames = graph.bodies.iter().flat_map(|body| &body.left).map(|terminal| terminal.terminal.ty);
         let mut found: HashMap<TyId, Vec<FieldType>> = HashMap::new();
+        let mut room = MOST_DRAWN_FIELDS;
         for ty in of_nodes.chain(of_frames) {
+            if room == 0 {
+                break;
+            }
             if found.contains_key(&ty) || self.types().has_error(ty) {
                 continue;
             }
-            let fields = self
-                .checked
-                .fields_of(ty)
-                .into_iter()
-                .map(|field| FieldType {
+            let mut fields = Vec::new();
+            for field in self.checked.fields_of(ty).list {
+                if fields.len() >= room {
+                    break;
+                }
+                let length = field.path.iter().map(|name| self.names.resolve(*name).len() + 1).sum::<usize>();
+                if length > LONGEST_FIELD_PATH {
+                    continue;
+                }
+                let text = self.own_id.map_or_else(String::new, |own| cut_text(&self.types().display(field.ty, own, self.names)).into_owned());
+                fields.push(FieldType {
                     path: field.path.iter().map(|name| self.names.resolve(*name)).collect::<Vec<_>>().join("."),
                     ty: field.ty,
-                    text: self.own_id.map_or_else(String::new, |own| self.types().display(field.ty, own, self.names)),
+                    text,
                     family: family(self.types(), &self.checked.libraries, field.ty, &self.holds),
-                })
-                .collect();
+                });
+            }
+            room -= fields.len();
             found.insert(ty, fields);
         }
         found.retain(|_, fields| !fields.is_empty());

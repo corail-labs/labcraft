@@ -1126,7 +1126,7 @@ impl Judge for SessionJudge<'_> {
         self.with_typed(file, text, |checked, names, index| value_type::of(checked, names, index, line, name)).unwrap_or_default()
     }
 
-    fn fields_of(&self, file: &str, text: &str, line: u32, name: &str) -> Option<Vec<labcraft_edit::FieldShape>> {
+    fn fields_of(&self, file: &str, text: &str, line: u32, name: &str) -> Option<labcraft_edit::FieldList> {
         self.with_typed(file, text, |checked, names, index| value_type::fields(checked, names, index, line, name)).flatten()
     }
 

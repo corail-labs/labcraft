@@ -9,17 +9,6 @@ use super::*;
 /// A `for` fixed and enlarged, so that its body has room for a bend below its node.
 const LOOPED: &str = "labcraft 1\n\nuse core\n\nfn main(x: f64, xs: [f64]) -> (y: [f64]) {\n    y = for v in xs {\n        s = core.add(v, 1.0)\n        collect s\n    }\n}\n\nlayout {\n    node y at (160, 40)\n    frame y size (320, 240)\n}\n";
 
-/// From the units of the drawing to the screen, by the box of the node `name`, which AccessKit names `label`.
-fn screen_of(harness: &Harness<'_, State>, name: &str, label: &str) -> impl Fn(egui::Pos2) -> egui::Pos2 + use<> {
-    use egui_kittest::kittest::NodeT as _;
-    let drawing = harness.state().host.session.borrow().view().main.drawing.clone().unwrap();
-    let placed = drawing.placed.iter().find(|placed| placed.name == name).unwrap();
-    let rect = harness.query_all_by_label(label).find(|node| node.accesskit_node().role() == egui::accesskit::Role::ListBoxOption).unwrap().rect();
-    let scale = rect.width() / (placed.width as f32 / 100.0);
-    let origin = rect.min - egui::vec2(placed.x as f32, placed.y as f32) / 100.0 * scale;
-    move |at: egui::Pos2| origin + at.to_vec2() * scale
-}
-
 /// The points after `via` of the entry `wire {name} via …` of `text`.
 fn via_of(text: &str, name: &str) -> Vec<(i64, i64)> {
     let line =

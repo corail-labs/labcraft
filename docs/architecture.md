@@ -2787,9 +2787,10 @@ Each step ends with something the owner tries. The blocks go apart, beside the o
 
 ### 15.7 As step 4 writes a field of a struct
 
-- **The fields of a struct** are `Checked::fields_of` (`check/src/fields.rs`), three levels down: `edit` asks them of its
-  judge (`Judge::fields_of`) only for a path, the drawing reads them through `Graph::fields`, which puts them, typed, in
-  `Drawing::fields`.
+- **The fields of a struct** are `Checked::fields_of` (`check/src/fields.rs`), three levels down, cut at a bound, and say
+  whether they are all there: `edit` asks them of its judge (`Judge::fields_of`) only for a path, and reads a path that a
+  cut list does not hold as a field all the same; the drawing of the window (`ViewState::fields`, never an export) lists
+  them through `Builder::fields`, bounded in number and in length, typed, in `Drawing::fields`.
 - **A path as `from`** is `field_path` of `edit/src/wire.rs`: the wire starts at the value and writes the path; `check` judges
   the type, as for any wire. A struct refused where a field would fit is tried again with each field, on a copy of the text
   before the command, to name the fields that fit in its message: only the check of the text knows what the input takes.
