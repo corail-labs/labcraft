@@ -248,6 +248,9 @@ pub struct Sized {
     pub reach: (i64, i64, i64, i64),
     /// Its plain rectangle below the coarse zoom (notation 7): the colours of a compact block, [`COARSE_NODE`] otherwise.
     pub coarse: Paint,
+    /// For an enlarged array that scrolls, each of its lines, from the top-left of the block, as if its box showed them all
+    /// from its top (notation 2.7, "Size"); empty otherwise.
+    pub rows: Vec<Vec<Shape>>,
 }
 
 impl Sized {
@@ -291,6 +294,7 @@ impl Sized {
             held: Vec::new(),
             reach: (0, 0, 0, 0),
             coarse: COARSE_NODE,
+            rows: Vec::new(),
         }
     }
 }
@@ -1023,6 +1027,8 @@ pub struct Sizer {
     pub standard_everywhere: bool,
     /// Every named constant with its name, as [`crate::ViewState::constant_names`] asks.
     pub constant_names: bool,
+    /// An enlarged array whose elements do not all hold scrolls, as [`crate::ViewState::scrolling`] asks.
+    pub scrolling: bool,
     /// The outlines drawn, by the block of their function and the places of their terminals: the calls of one function at
     /// one size share one, so that drawing them costs one outline, not one per call (spec 11.4).
     pub outlines: RefCell<HashMap<OutlineKey, Option<(Drawn, usize)>>>,
@@ -1038,6 +1044,7 @@ impl Sizer {
         Sizer {
             standard_everywhere,
             constant_names: false,
+            scrolling: false,
             outlines: RefCell::new(HashMap::new()),
             outlines_drawn: RefCell::new(Vec::new()),
             outline_index: RefCell::new(HashMap::new()),
@@ -1057,7 +1064,9 @@ impl Sizer {
         let mut sized = match &node.kind {
             Kind::Constant { name, value, unnamed, enlarged, .. } => {
                 let family = node.outputs.first().map_or(Family { base: Base::Unknown, dimensions: 0 }, |output| output.family);
-                let boxed = enlarged.as_ref().map_or_else(|| ConstantBox::whole(value, family), |enlarged| ConstantBox::enlarged(enlarged, family));
+                let boxed = enlarged
+                    .as_ref()
+                    .map_or_else(|| ConstantBox::whole(value, family), |enlarged| ConstantBox::enlarged(enlarged, family, self.scrolling));
                 self.constant(
                     (!unnamed || self.constant_names).then_some(name.as_str()),
                     &boxed,
@@ -1146,7 +1155,8 @@ impl Sizer {
         shapes.push(boxed.lead((end, middle), (width - style::terminal() / 2, middle)));
         shapes.extend(terminal(family, width, middle, 100, ignored));
         let value = Some((x, boxed.top(middle), boxed.width, boxed.height));
-        Sized { right: style::terminal() / 2, outputs: vec![(width, middle)], value, ..Sized::new(width, height, shapes) }
+        let rows = boxed.rows(x, middle);
+        Sized { right: style::terminal() / 2, outputs: vec![(width, middle)], value, rows, ..Sized::new(width, height, shapes) }
     }
 
     /// The pills left of the inputs of a node, outside (notation 3.2): its inline constants, which it draws, each with a

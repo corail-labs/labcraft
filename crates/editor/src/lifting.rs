@@ -97,11 +97,13 @@ pub(crate) fn handle_under(
     visible: &dyn Fn(Option<usize>) -> bool,
     shown: &dyn Fn(usize) -> bool,
 ) -> Option<Handle> {
-    // Just outside the box, or on the strokes drawn in its corner, no further than half its height into it.
-    let near_corner = |area: Rect| {
+    // Just outside the box, or on the strokes drawn in its corner, no further than half its height into it; on all of
+    // them over the scroll bar of an array, which would take them otherwise (notation 2.7, "Size").
+    let near_corner_grip = |area: Rect, grip: f32| {
         let (inside, outside) = (area.max - unit, reach.max(CORNER));
-        inside.min_elem() >= -outside && inside.x.max(0.0) + inside.y.max(0.0) <= GRIP.min(area.height() / 2.0).max(outside)
+        inside.min_elem() >= -outside && inside.x.max(0.0) + inside.y.max(0.0) <= grip.max(outside)
     };
+    let near_corner = |area: Rect| near_corner_grip(area, GRIP.min(area.height() / 2.0));
     // Nor nearer its terminal than the dot, which a small zoom would let the dot take.
     let near_dot = |area: Rect, port: &labcraft_diagram::Port| {
         let dot = dot_of(area).distance(unit);
@@ -119,7 +121,8 @@ pub(crate) fn handle_under(
         .find_map(|port| inline(port, &near_corner_of).map(|area| Handle::Corner(Held::Inline { port }, area)))
         .or_else(|| {
             drawing.placed.iter().enumerate().find_map(|(placed, found)| {
-                let area = found.constant.map(units).filter(|&area| found.box_size.is_some() && near_corner(area))?;
+                let near = |area: Rect| if crate::arrays::scroll_of(found).is_some() { near_corner_grip(area, GRIP) } else { near_corner(area) };
+                let area = found.constant.map(units).filter(|&area| found.box_size.is_some() && near(area))?;
                 (!found.name.is_empty() && shown(placed)).then_some(Handle::Corner(Held::Named { placed }, area))
             })
         });

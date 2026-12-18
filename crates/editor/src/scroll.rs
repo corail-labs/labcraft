@@ -291,12 +291,19 @@ impl Bars {
         if alpha <= 0.0 {
             return;
         }
-        let ink = theme.color("ink.muted");
-        let round = CornerRadius::same((THICKNESS / 2.0) as u8);
         for bar in bars.into_iter().flatten() {
             let strong = self.hot == Some(bar.axis) || self.held.is_some_and(|held| held.axis == bar.axis);
-            painter.rect_filled(bar.track, round, ink.gamma_multiply(0.08 * alpha));
-            painter.rect_filled(bar.thumb(), round, ink.gamma_multiply(if strong { 0.7 } else { 0.4 } * alpha));
+            paint_bar(painter, (bar.track, bar.thumb()), strong, alpha, theme);
         }
     }
+}
+
+/// A scroll bar, its track and its thumb, in the colours of the theme (`ink.muted`, faint for the track), the thumb
+/// stronger when it is hovered or held, the whole at `alpha`: those of the canvas, and that of an enlarged array (notation
+/// 2.7, "Size").
+pub(crate) fn paint_bar(painter: &Painter, (track, thumb): (Rect, Rect), strong: bool, alpha: f32, theme: Theme) {
+    let ink = theme.color("ink.muted");
+    let round = CornerRadius::same((track.width().min(track.height()) / 2.0).clamp(0.0, f32::from(u8::MAX)) as u8);
+    painter.rect_filled(track, round, ink.gamma_multiply(0.08 * alpha));
+    painter.rect_filled(thumb, round, ink.gamma_multiply(if strong { 0.7 } else { 0.4 } * alpha));
 }

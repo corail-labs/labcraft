@@ -2052,18 +2052,16 @@ impl<'a> Builder<'a> {
         Constant { text, form }
     }
 
-    /// What a constant enlarged by hand shows (notation 2.7): its text whole, or as many elements as its height holds;
+    /// What a constant enlarged by hand shows (notation 2.7): its text whole, or the elements of as many lines as a box
+    /// may have, which scroll in the window;
     /// none for another constant, whose size names nothing (`LC5004`).
     /// `ty`: the type of the constant, whose element type an array says, for the list of an element (notation 2.7).
     fn enlarged(&self, operand: &Operand, size: (i64, i64), ty: Option<TyId>) -> Option<Enlarged> {
         let content = match operand {
             Operand::Text(_, text) => Content::Text(read_escapes(text).into_owned()),
             Operand::Array(_, values) => {
-                let (first, literals) = values
-                    .iter()
-                    .take(constant::lines_in(size.1))
-                    .map(|value| (self.constant(value), self.literal(value).unwrap_or_default()))
-                    .unzip();
+                let (first, literals) =
+                    values.iter().take(constant::MOST_LINES).map(|value| (self.constant(value), self.literal(value).unwrap_or_default())).unzip();
                 let element = ty.and_then(|ty| match self.types().get(ty) {
                     Ty::Array { element, .. } => Some(*element),
                     _ => None,

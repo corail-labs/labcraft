@@ -332,6 +332,7 @@ impl View {
         let state = ViewState {
             standard_everywhere: self.now.standard_everywhere,
             constant_names: self.now.constant_names,
+            scrolling: true,
             fold_constructions: true,
             tabs: true,
             unfolded: of.unfolded,

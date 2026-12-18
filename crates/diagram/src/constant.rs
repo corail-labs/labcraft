@@ -82,14 +82,14 @@ pub struct Enlarged {
 pub enum Content {
     /// The text whole, its escapes read.
     Text(String),
-    /// The elements that hold, and how many the array has; each element as the file writes it, for its field (notation
-    /// 2.7, "Size").
+    /// The elements of as many lines as a box may have, [`MOST_LINES`], and how many the array has; each element as the
+    /// file writes it, for its field (notation 2.7, "Size").
     /// `element_ty`: the type of an element as the language writes it, empty when `check` does not know it.
     Array { first: Vec<Constant>, count: usize, literals: Vec<String>, element_ty: String },
 }
 
 /// Between two lines of an enlarged constant, in hundredths: two steps of the grid of terminals.
-const LINE: i64 = 1600;
+pub(crate) const LINE: i64 = 1600;
 /// The middle of its first line, from its top: that of the terminal of a constant that is not enlarged.
 pub const FIRST_LINE: i64 = NODE_HEIGHT / 2;
 /// The height of a named constant that is not enlarged (notation 3.1), and the least of an enlarged one: two steps of the
@@ -124,9 +124,18 @@ pub fn kept(count: usize, most: usize) -> usize {
 }
 
 /// Where each element shown of an enlarged array of `count` elements is, its box being `area`: a line each, from its top
-/// (notation 2.7, "Size").
-pub fn element_areas((x, y, width, height): crate::Area, count: usize) -> impl Iterator<Item = crate::Area> {
-    (0..kept(count, lines_in(height))).map(move |line| (x, y + LINE * line as i64, width, LINE))
+/// (notation 2.7, "Size"); when it `scrolls`, every element of its lines, as if the box showed them all.
+pub fn element_areas((x, y, width, height): crate::Area, count: usize, scrolls: bool) -> impl Iterator<Item = crate::Area> {
+    let most = if scrolls { MOST_LINES } else { lines_in(height) };
+    (0..kept(count, most)).map(move |line| (x, y + LINE * line as i64, width, LINE))
+}
+
+/// How far from the left of the box of an enlarged array the column of its places goes, which a double-click opens the
+/// field of the whole array on (notation 2.7, "Size"): its bracket, then the place of the last of the `kept` elements
+/// shown, then a step of the grid, where the elements start.
+pub fn places_width(kept: usize) -> i64 {
+    let cells = u64::try_from(kept.saturating_sub(1).to_string().len()).unwrap_or(1);
+    BRACKET + style::padding() + text::width(cells, small()).unwrap_or(0) + style::grid()
 }
 
 /// The `+` under an enlarged array of box `area`, which adds an element (notation 2.7, "Size"): a square of 10, 2 under
@@ -161,10 +170,12 @@ enum Shown {
     Array(Text),
     Hole(Text),
     Folded(Text),
-    /// An enlarged text or array: its lines.
+    /// An enlarged text or array: its lines; for an array that scrolls, none, and every line it scrolls through in
+    /// `rows`, which the window draws (notation 2.7, "Size").
     Lines {
         array: bool,
         lines: Vec<Line>,
+        rows: Vec<Line>,
     },
 }
 
@@ -172,6 +183,13 @@ enum Shown {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct Line {
     texts: Vec<(i64, u32, u64, Vec<Run>)>,
+}
+
+impl Line {
+    /// Its texts, the left edge of the box at `x`, their capitals centred on `middle`.
+    fn shapes(&self, x: i64, middle: i64) -> Vec<Shape> {
+        self.texts.iter().map(|(at, size, cells, runs)| runs_at(x + at, middle, *size, *cells, runs)).collect()
+    }
 }
 
 impl ConstantBox {
@@ -232,16 +250,30 @@ impl ConstantBox {
     }
 
     /// The box of a text or an array enlarged by hand: of its size, 16 each way at the least, its text whole, what does
-    /// not hold left to a last line `…`.
-    pub fn enlarged(enlarged: &Enlarged, family: Family) -> ConstantBox {
+    /// not hold left to a last line `…`; with `scrolling`, an array whose elements do not all hold draws none of its
+    /// lines, which [`ConstantBox::rows`] gives, up to [`MOST_LINES`] (notation 2.7, "Size").
+    pub fn enlarged(enlarged: &Enlarged, family: Family, scrolling: bool) -> ConstantBox {
         let (width, height) = (enlarged.size.0.max(NODE_HEIGHT), enlarged.size.1.max(NODE_HEIGHT));
         let most = lines_in(height);
         let token = wire_token(family);
-        let (array, lines) = match &enlarged.content {
-            Content::Text(text) => (false, text_lines(text, width, most)),
-            Content::Array { first, count, .. } => (true, array_lines(first, *count, width, most, token)),
+        let (array, lines, rows) = match &enlarged.content {
+            Content::Text(text) => (false, text_lines(text, width, most), Vec::new()),
+            Content::Array { first, count, .. } => {
+                let scrolls = scrolling && *count > most;
+                let lines = array_lines(first, *count, width, if scrolls { MOST_LINES } else { most }, token);
+                if scrolls { (true, Vec::new(), lines) } else { (true, lines, Vec::new()) }
+            }
         };
-        ConstantBox { width, height, shown: Shown::Lines { array, lines }, token }
+        ConstantBox { width, height, shown: Shown::Lines { array, lines, rows }, token }
+    }
+
+    /// For an array that scrolls, each line it scrolls through, its left edge at `x` and its first line on `middle`, as if
+    /// the box showed them all from its top; none for another box.
+    pub fn rows(&self, x: i64, middle: i64) -> Vec<Vec<Shape>> {
+        match &self.shown {
+            Shown::Lines { rows, .. } => rows.iter().enumerate().map(|(index, line)| line.shapes(x, middle + LINE * index as i64)).collect(),
+            _ => Vec::new(),
+        }
     }
 
     /// Whether it is enlarged, its text or its elements on lines.
@@ -293,14 +325,11 @@ impl ConstantBox {
                 vec![rect(height / 2, outlined.dashed()), text.at(x + (width - text.width) / 2, middle, token)]
             }
             Shown::Folded(text) => vec![rect(style::radius(), outlined), text.at(x + padding, middle, "pill.text")],
-            Shown::Lines { array, lines } => {
+            Shown::Lines { array, lines, .. } => {
                 let mut shapes =
                     if *array { brackets((x, top), (width, height), token) } else { vec![rect(0, outlined), bar(x, top, height, token)] };
                 for (index, line) in lines.iter().enumerate() {
-                    let middle = middle + LINE * i64::try_from(index).unwrap_or(0);
-                    for (at, size, cells, runs) in &line.texts {
-                        shapes.push(runs_at(x + at, middle, *size, *cells, runs));
-                    }
+                    shapes.extend(line.shapes(x, middle + LINE * i64::try_from(index).unwrap_or(0)));
                 }
                 shapes
             }
@@ -438,8 +467,7 @@ fn array_lines(first: &[Constant], count: usize, width: i64, most: usize, token:
     let edge = BRACKET + style::padding();
     let kept = kept(count, most);
     // As wide as the last place shown.
-    let place_cells = u64::try_from(kept.saturating_sub(1).to_string().len()).unwrap_or(1);
-    let at = edge + text::width(place_cells, small()).unwrap_or(0) + style::grid();
+    let at = places_width(kept);
     let room = cells_in(width - at - edge, medium()).max(1);
     let mut lines: Vec<Line> = first
         .iter()

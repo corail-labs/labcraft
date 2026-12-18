@@ -6,6 +6,7 @@
 use egui::{Pos2, Rect, Vec2};
 use labcraft_diagram::{Area, Drawing, Holds, Opening, Port, Shape};
 
+use crate::arrays;
 use crate::select::Index;
 use crate::sources::{self, Offers};
 use crate::wiring::centre;
@@ -505,17 +506,33 @@ impl Canvas {
             self.open_constant(kind, text, at, Some(placed), shaped, intents);
             return true;
         }
-        // An element of an enlarged array: its own field (notation 2.7, "Size").
+        // The scroll bar of an enlarged array opens no field: two clicks on its track move its lines twice. Not at the coarse
+        // zoom, which does not draw it.
+        let coarse = self.viewport.zoom < labcraft_diagram::style::factor(labcraft_diagram::style::coarse_zoom());
+        if frame.offsets.is_none() && !coarse && arrays::on_track(&drawing, unit, &|index| index == placed).is_some() {
+            return true;
+        }
+        // An element of an enlarged array: its own field (notation 2.7, "Size"); of one that scrolls, an element that its box
+        // shows. The column of the places, on its left, opens the field of the whole array, below.
         let element = drawing.placed.get(placed).filter(|node| !node.name.is_empty()).and_then(|node| {
-            let mut elements = node.array.as_ref()?.elements.iter().enumerate();
-            let found = elements.find(|(_, element)| !element.literal.is_empty() && units(element.area).translate(offset).contains(unit));
-            found.map(|(place, element)| (format!("{}.{place}", node.name), element))
+            let array = node.array.as_ref()?;
+            if units(array.places).translate(offset).contains(unit) {
+                return None;
+            }
+            let (place, element) = array.elements.iter().enumerate().find(|(place, element)| {
+                !element.literal.is_empty()
+                    && self.arrays.element_area(node, *place).is_some_and(|shown| units(shown).translate(offset).contains(unit))
+            })?;
+            Some((node, array, place, element))
         });
-        if let Some((to, element)) = element {
+        if let Some((node, array, place, element)) = element {
+            // Half out of its box, it comes in whole first (decision of the owner, 2026-12-17).
+            self.arrays.show(node, place);
             // What its shape says (2.7): a boolean changes, a value of a list is picked, any other has a field.
-            let ty = drawing.placed.get(placed).and_then(|node| node.array.as_ref()).map(|array| array.element_ty.clone()).unwrap_or_default();
-            let (text, at) = (element.literal.clone(), units(element.area).min);
-            self.open_constant(FieldKind::Element { to }, text, at, Some(placed), Some((element.opening, ty)), intents);
+            let at = units(self.arrays.element_area(node, place).unwrap_or(element.area)).min;
+            let to = format!("{}.{place}", node.name);
+            let shaped = Some((element.opening, array.element_ty.clone()));
+            self.open_constant(FieldKind::Element { to }, element.literal.clone(), at, Some(placed), shaped, intents);
             return true;
         }
         // The pill of a named constant: its value (#380).
@@ -554,6 +571,9 @@ impl Canvas {
         }
         let Some(node) = drawing.placed.get(placed) else { return };
         let Some(array) = &node.array else { return };
+        // Its last element shows, and the new one once it is written (decision of the owner, 2026-12-17).
+        self.arrays.show(node, array.count.saturating_sub(1));
+        self.arrays.reveal(&node.name, array.count);
         let kind = FieldKind::AddElement { array: node.name.clone(), place: array.count };
         match array.elements.first().map(|element| element.opening) {
             Some(Opening::List | Opening::Toggle(_)) if !array.element_ty.is_empty() => {
@@ -659,6 +679,7 @@ impl Canvas {
             field.refocus = true;
         }
         if cancelled {
+            self.arrays.forget_reveal();
             self.close_field();
             return;
         }
@@ -670,6 +691,7 @@ impl Canvas {
                 FieldKind::Constant { held: false, .. } | FieldKind::NamedConstant { .. } | FieldKind::Element { .. } | FieldKind::AddElement { .. }
             );
         if unchanged || nothing {
+            self.arrays.forget_reveal();
             self.close_field();
             return;
         }
@@ -680,6 +702,7 @@ impl Canvas {
             && let Some(now) = frame.drawing.placed.iter().find(|node| node.name == *array).and_then(|node| node.array.as_ref())
         {
             *place = now.count;
+            self.arrays.reveal(array, now.count);
         }
         input.intents.push(Intent::Field { kind: field.kind.clone(), text });
     }

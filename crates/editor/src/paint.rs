@@ -64,6 +64,8 @@ pub struct Painter {
     groups: HashMap<usize, Arc<Painted>>,
     tabs: HashMap<(usize, bool), Arc<Painted>>,
     marks: HashMap<usize, Arc<Painted>>,
+    /// The lines of the enlarged arrays that scroll, by the index of the node in [`Drawing::placed`] and the line.
+    rows: HashMap<(usize, usize), Arc<Painted>>,
     values: HashMap<Over, Arc<Painted>>,
     /// The boxes of the values at the inputs of a node, by its index in [`Drawing::placed`], each with the group of its
     /// wire, in units: what they cover of the bubbles.
@@ -96,6 +98,7 @@ impl Painter {
             self.groups.clear();
             self.tabs.clear();
             self.marks.clear();
+            self.rows.clear();
             self.values.clear();
             self.boxes.clear();
             self.key = Some(key);
@@ -119,6 +122,12 @@ impl Painter {
         let tab = drawing.tabs.get(index)?;
         let shapes = if shown { &tab.shown } else { &tab.other };
         Some(self.tabs.entry((index, shown)).or_insert_with(|| Arc::new(Painted::of(ctx, drawing, shapes, theme, step))).clone())
+    }
+
+    /// Line `line` of the enlarged array `placed` that scrolls (notation 2.7, "Size"), made when first shown.
+    pub fn row(&mut self, ctx: &egui::Context, drawing: &Drawing, placed: usize, line: usize, theme: Theme, step: f32) -> Option<Arc<Painted>> {
+        let shapes = drawing.placed.get(placed)?.array.as_ref()?.scroll.as_ref()?.rows.get(line)?;
+        Some(self.rows.entry((placed, line)).or_insert_with(|| Arc::new(Painted::of(ctx, drawing, shapes, theme, step))).clone())
     }
 
     pub fn mark(&mut self, ctx: &egui::Context, drawing: &Drawing, index: usize, theme: Theme, step: f32) -> Option<Arc<Painted>> {

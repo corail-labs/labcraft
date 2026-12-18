@@ -24,6 +24,7 @@ use egui::{Color32, PointerButton, Pos2, Rect, Response, Sense, Ui, Vec2};
 use labcraft_diagram::style;
 use labcraft_diagram::{Choice, Drawing, Leaving, Overlay, Reframing, Series, Shape, StructureKind, TabKind, Trace};
 
+mod arrays;
 mod blockdrag;
 mod blockview;
 mod clip;
@@ -381,6 +382,8 @@ pub struct Canvas {
     reduced_motion: bool,
     /// The scroll bars (notation 2.6).
     bars: scroll::Bars,
+    /// Where the lines of each enlarged array that scrolls are (notation 2.7, "Size").
+    arrays: arrays::Arrays,
     painter: Painter,
     /// The hint for what the pointer is over, for the status bar of the host (notation 2.6).
     hint: Option<String>,
@@ -658,6 +661,7 @@ impl Canvas {
             glide: None,
             reduced_motion: false,
             bars: scroll::Bars::default(),
+            arrays: arrays::Arrays::default(),
             list: None,
             naming: None,
             painter: Painter::default(),
@@ -1161,6 +1165,26 @@ impl Canvas {
             }
             _ => self.wheel = 0.0,
         }
+        // The wheel over an enlarged array that scrolls moves its lines as far as they go, then pans; not sideways nor with
+        // Ctrl, which pan and zoom (notation 2.7, "Size"; decision of the owner, 2026-12-17).
+        self.arrays.revealed(&drawing);
+        let (scroll, modifiers, zoom_delta) = ctx.input(|input| (input.smooth_scroll_delta, input.modifiers, input.zoom_delta()));
+        let array_wheel = under_wheel.is_none()
+            && self.glide.is_none()
+            && self.field.is_none()
+            && self.moving.is_none()
+            && self.viewport.zoom >= style::factor(style::coarse_zoom())
+            && scroll.y.abs() > scroll.x.abs()
+            && !modifiers.shift
+            && !modifiers.command
+            && zoom_delta == 1.0
+            && response.hover_pos().is_some_and(|at| {
+                let shown = |placed: usize| self.grid.shown(placed, &visible_arm);
+                self.arrays.wheel(&drawing, unit_of(&self.viewport, at), -scroll.y / self.viewport.zoom, &shown)
+            });
+        if array_wheel {
+            ctx.request_repaint();
+        }
         // The middle button pans, and the primary one when the setting says so (notation 2.6).
         let pan = response.dragged_by(PointerButton::Middle) || (response.dragged_by(PointerButton::Primary) && self.drag == Some(Drag::Pan));
         // The scroll bars first, over the canvas; the wheel pans over them too.
@@ -1168,7 +1192,7 @@ impl Canvas {
         let view = (self.viewport.zoom, &mut self.viewport.origin);
         let over_bar =
             self.viewport.fitted && self.bars.read_input(ui, response.id, rect, bounds, view, now, (shown.scroll_bars_always, self.reduced_motion));
-        self.viewport.read_input(&ctx, response, rect, &drawing, room, under_wheel.is_some(), (pan, over_bar));
+        self.viewport.read_input(&ctx, response, rect, &drawing, room, under_wheel.is_some() || array_wheel, (pan, over_bar));
         // A frame when the zoom has settled, to lay its texts out again at the zoom itself.
         if let Some(left) = self.viewport.settles_in(now) {
             ctx.request_repaint_after(std::time::Duration::from_secs_f64(left));
@@ -2078,6 +2102,8 @@ impl Canvas {
     fn select_by_pointer(&mut self, response: &Response, frame: &Frame, shown: &Shown, clicked: Option<Pos2>, input: &mut Input) {
         let (ctx, drawing, rect) = (&frame.ctx, &frame.drawing, frame.rect);
         let (zoom, origin) = (self.viewport.zoom, self.viewport.origin);
+        // Below it, the nodes are plain rectangles, without the scroll bars of their arrays (notation 7).
+        let coarse = zoom < style::factor(style::coarse_zoom());
         let unit_of = |at: Pos2| (origin + (at - rect.min) / zoom).to_pos2();
         let visible = |within: Option<usize>| frame.visible(within);
         let modifiers = ctx.input(|input| input.modifiers);
@@ -2102,6 +2128,18 @@ impl Canvas {
         if response.drag_started_by(PointerButton::Primary) && self.wiring_by_clicks() {
             self.wiring = None;
         }
+        // The thumb of an enlarged array held: its lines follow the pointer (notation 2.7, "Size").
+        if self.arrays.holds() {
+            if let Some(at) = response.interact_pointer_pos() {
+                self.arrays.drag_to(drawing, unit_of(at).y);
+                ctx.request_repaint();
+            }
+            if !response.dragged_by(PointerButton::Primary) {
+                self.arrays.release();
+                self.drag = None;
+            }
+            return;
+        }
         if response.drag_started_by(PointerButton::Primary) && frame.offsets.is_none() {
             let from = ctx.input(|input| input.pointer.press_origin()).map(unit_of);
             // The corner of a text or an array enlarges it, and the dot right of a constant written on a terminal draws a
@@ -2118,6 +2156,10 @@ impl Canvas {
                     }
                     None => false,
                 };
+                // The scroll bar of an enlarged array, over its box, but where the corner is: its thumb is taken, its track
+                // moves the lines; not at the coarse zoom, which does not draw it.
+                let shown_node = |placed: usize| self.grid.shown(placed, &visible);
+                let taken = taken || (!coarse && self.arrays.press(drawing, from, &shown_node));
                 if taken {
                     self.port_focus = None;
                     self.drag = Some(Drag::Held);
@@ -2517,9 +2559,14 @@ impl Canvas {
             self.wiring = Some(branch);
             return;
         }
+        let shown_node = |placed: usize| self.grid.shown(placed, &visible);
+        // A click on the track of an enlarged array that scrolls moves its lines a box toward it, and selects nothing.
+        if frame.offsets.is_none() && !coarse && self.arrays.press(drawing, at, &shown_node) {
+            ctx.request_repaint();
+            return;
+        }
         // The `+` under an enlarged array opens the field of a new element (notation 2.7, "Size").
         // Not over what the canvas draws there: a node, a wire, a terminal under the `+` takes the click.
-        let shown_node = |placed: usize| self.grid.shown(placed, &visible);
         if !adding
             && frame.offsets.is_none()
             && let Some((placed, _)) = lifting::plus_under(drawing, at, &shown_node)
@@ -3264,6 +3311,25 @@ impl Canvas {
             }
             if let Some(painted) = self.painter.group(ctx, drawing, index, theme, step) {
                 put(&painted, offset);
+            }
+            // The lines of an enlarged array that scrolls, cut to its box, and its scroll bar (notation 2.7, "Size").
+            if let Some((node_index, node)) = group.placed.zip(placed).filter(|_| group.is_node())
+                && let Some(scroll) = arrays::scroll_of(node)
+            {
+                let up = self.arrays.offset(node);
+                let screen = |area: labcraft_diagram::Area| {
+                    let area = fields::units(area).translate(offset);
+                    Rect::from_min_max(to_screen(area.min.to_vec2()), to_screen(area.max.to_vec2()))
+                };
+                let clipped = painter.with_clip_rect(screen(scroll.area).intersect(painter.clip_rect()));
+                let corner = to_screen(offset - Vec2::new(0.0, up as f32 / 100.0));
+                for line in scroll.shown(up) {
+                    if let Some(painted) = self.painter.row(ctx, drawing, node_index, line, theme, step) {
+                        painted.paint(&clipped, corner, zoom / step, zoom, texts);
+                    }
+                }
+                // Always shown, as the setting `always` shows those of the canvas (decision of the owner, 2026-12-17).
+                scroll::paint_bar(&painter, (screen(scroll.track()), screen(scroll.thumb(up))), self.arrays.held(node), 1.0, theme);
             }
         }
         // The pin of each fixed node shown (notation 2.4, 2.5), at the real scale.

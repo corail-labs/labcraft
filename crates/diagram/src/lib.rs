@@ -62,9 +62,9 @@ pub use reframing::{Leaving, Reframing, reframing};
 pub use route::{on_segment, prefix_to, simplify, through_points};
 pub use routing::Routing;
 pub use shape::{
-    Area, ArmOf, ArrayBox, BEAD, BodyDrawn, CHEVRON_STROKE, COARSE_NODE, CategoryBox, Colour, Corner, Detail, Drawing, ElementBox, ElementInput,
-    Ground, Group, Hint, Holds, Home, IconDrawing, IconDrawn, IconItem, IconShape, Mark, Nameable, OpenPoints, Opening, Paint, Pattern, Placed, Port,
-    Run, Shape, Tab, TabKind, TerminalsOf, Token, WireOf, WireStyle, beads, chevrons, corners,
+    Area, ArmOf, ArrayBox, ArrayScroll, BEAD, BodyDrawn, CHEVRON_STROKE, COARSE_NODE, CategoryBox, Colour, Corner, Detail, Drawing, ElementBox,
+    ElementInput, Ground, Group, Hint, Holds, Home, IconDrawing, IconDrawn, IconItem, IconShape, Mark, Nameable, OpenPoints, Opening, Paint, Pattern,
+    Placed, Port, Run, Shape, Tab, TabKind, TerminalsOf, Token, WireOf, WireStyle, beads, chevrons, corners,
 };
 pub use shift::shift_between;
 pub use surrounding::{FIRST_EVENT, Head, Surrounding, previewed, short_of, surrounding};
@@ -101,6 +101,9 @@ pub struct ViewState {
     /// `view.constant_names`: the name of every named constant beside it, those that a gesture gave included (notation
     /// 2.7). The window's, never an export's.
     pub constant_names: bool,
+    /// An enlarged array whose elements do not all hold scrolls (notation 2.7, "Size"): its box draws none of its lines,
+    /// which [`ArrayScroll`] gives the window. The window's, never an export's, whose box ends in a last line `…`.
+    pub scrolling: bool,
 }
 
 /// What the settings of the reader change of the colours of the blocks (commands.md 9.7).
@@ -369,6 +372,7 @@ fn sizes(
 ) -> Vec<size::Sized> {
     let mut sizer = Sizer::new(view.standard_everywhere);
     sizer.constant_names = view.constant_names;
+    sizer.scrolling = view.scrolling;
     let bands = bands(graph);
     // Each icon once in the drawing, however many calls show it, whole or split.
     let mut icons: HashMap<(*const labcraft_graph::Icon, Token, bool), Option<size::BlockIcon>> = HashMap::new();
@@ -583,6 +587,8 @@ fn shapes(
         .collect();
     for (index, (node, sized)) in graph.nodes.iter().zip(sized).enumerate() {
         let Some(Some(at)) = placement.nodes.get(index) else { continue };
+        let rows: Vec<Vec<Shape>> = sized.rows.into_iter().map(|row| row.into_iter().map(|shape| moved(shape, at.x, at.y)).collect()).collect();
+        let scrolls = !rows.is_empty();
         let mut shapes: Vec<Shape> = sized.shapes.into_iter().map(|shape| moved(shape, at.x, at.y)).collect();
         let mut arms = Vec::new();
         let mut tabs = Vec::new();
@@ -659,13 +665,23 @@ fn shapes(
                     Some(name),
                 ) if !name.is_empty() => {
                     let area = (at.x + x, at.y + y, width, height);
-                    let elements = constant::element_areas(area, *count)
+                    let elements: Vec<_> = constant::element_areas(area, *count, scrolls)
                         .zip(literals.iter().zip(first))
-                        .map(|(area, (literal, element))| ElementBox { area, literal: literal.clone(), opening: element.form.opening() });
+                        .map(|(area, (literal, element))| ElementBox { area, literal: literal.clone(), opening: element.form.opening() })
+                        .collect();
                     let plus = constant::plus_of(area);
-                    Some(ArrayBox { elements: elements.collect(), count: *count, plus, element_ty: element_ty.clone() })
+                    // As wide as the place of the last element shown, as its lines draw it.
+                    let places = (area.0, area.1, constant::places_width(elements.len()), height);
+                    let scroll = scrolls.then_some(ArrayScroll { area, rows });
+                    Some(ArrayBox { elements, count: *count, places, plus, element_ty: element_ty.clone(), scroll })
                 }
-                _ => None,
+                _ => {
+                    // No name, which no command could scroll by: the lines that its box holds (never in practice).
+                    if let Some((_, _, _, height)) = sized.value {
+                        shapes.extend(rows.into_iter().take(constant::lines_in(height)).flatten());
+                    }
+                    None
+                }
             },
             home: None,
             category: match (&node.kind, sized.category, command_names.get(index).and_then(Option::as_deref)) {
@@ -859,6 +875,13 @@ pub(crate) fn shift(drawing: &mut Drawing, dx: i64, dy: i64) {
         if let Some(array) = &mut placed.array {
             array.elements.iter_mut().for_each(|element| move_area(&mut element.area));
             move_area(&mut array.plus);
+            move_area(&mut array.places);
+            if let Some(scroll) = &mut array.scroll {
+                move_area(&mut scroll.area);
+                for row in &mut scroll.rows {
+                    *row = std::mem::take(row).into_iter().map(|shape| moved(shape, dx, dy)).collect();
+                }
+            }
         }
     }
     for hint in &mut drawing.hints {

@@ -253,7 +253,7 @@ fn an_enlarged_text_reads_whole() {
     assert_eq!([100_000_000, i64::MAX].map(lines_in), [MOST_LINES, MOST_LINES]);
     let lines = |inner: &str, size: (i64, i64)| -> Vec<String> {
         let enlarged = Enlarged { size, content: Content::Text(inner.to_owned()) };
-        let shapes = ConstantBox::enlarged(&enlarged, family(Base::Text)).shapes(0, 1200);
+        let shapes = ConstantBox::enlarged(&enlarged, family(Base::Text), false).shapes(0, 1200);
         written(&shapes).into_iter().map(|runs| runs.into_iter().map(|(text, _)| text).collect()).collect()
     };
     // 200 wide: 200 less 11.5, 188.5, is 31 cells of 6.02.
@@ -264,7 +264,7 @@ fn an_enlarged_text_reads_whole() {
     assert_eq!(lines("A\nB\nC", (4800, 4000)), ["A\u{21B5}", "\u{2026}"]);
     assert_eq!(lines("A\nB", (4800, 4000)), ["A\u{21B5}", "B"]);
     // A size below the least is drawn at the least.
-    let small = ConstantBox::enlarged(&Enlarged { size: (100, 100), content: Content::Text("A".to_owned()) }, family(Base::Text));
+    let small = ConstantBox::enlarged(&Enlarged { size: (100, 100), content: Content::Text("A".to_owned()) }, family(Base::Text), false);
     assert_eq!((small.width, small.height), (NODE_HEIGHT, NODE_HEIGHT));
 }
 
@@ -273,7 +273,7 @@ fn an_enlarged_array_has_an_element_a_line() {
     let lines = |count: usize, height: i64| {
         let first = (0..count).map(|index| number(&format!("{index}.5"), "V")).collect();
         let enlarged = Enlarged { size: (8800, height), content: Content::Array { first, count, literals: Vec::new(), element_ty: String::new() } };
-        written(&by_type(true, || ConstantBox::enlarged(&enlarged, Family { base: Base::Number, dimensions: 1 })).shapes(0, 1200))
+        written(&by_type(true, || ConstantBox::enlarged(&enlarged, Family { base: Base::Number, dimensions: 1 }, false)).shapes(0, 1200))
     };
     let run = |text: &str, token| (text.to_owned(), token);
     assert_eq!(
@@ -532,4 +532,81 @@ fn the_boxes_of_a_node_move_with_the_drawing() {
     let category = b.category.clone().unwrap().area;
     // Left of its block, on its height.
     assert!(category.0 + category.2 <= b.x && category.1 >= b.y && category.1 + category.3 <= b.y + b.height, "{category:?} {b:?}");
+}
+
+/// `main` with `k`, an array of `count` elements `0.5`, `1.5`…, in a box 80 wide and 80 high: 5 lines.
+fn array_of(count: usize) -> String {
+    let values: Vec<String> = (0..count).map(|index| format!("{index}.5")).collect();
+    format!(
+        "labcraft 1\n\nfn main() -> (y: [f64]) {{\n    k = [{}]\n    y = k\n}}\n\nlayout {{\n    node k at (40, 32) size (80, 80)\n}}\n",
+        values.join(", ")
+    )
+}
+
+/// The texts of the group of the node `name`.
+fn texts_of_node(drawing: &Drawing, name: &str) -> Vec<String> {
+    let placed = drawing.placed.iter().position(|node| node.name == name).unwrap();
+    let group = drawing.groups.iter().find(|group| group.placed == Some(placed) && group.is_node()).unwrap();
+    written(&group.shapes).into_iter().map(|runs| runs.into_iter().map(|(text, _)| text).collect()).collect()
+}
+
+/// 2.7, "Size": in the window, an enlarged array whose 40 elements do not hold in its 5 lines draws none of them in its
+/// box; its 40 lines scroll, each element at its place as if the box showed them all. An export, and an array that holds,
+/// keep their box as it was: 4 elements and `…`.
+#[test]
+fn an_enlarged_array_that_does_not_hold_scrolls_in_the_window() {
+    let window = ViewState { scrolling: true, ..ViewState::default() };
+    let drawn = drawing_of(&array_of(40), &window);
+    let k = drawn.placed.iter().find(|node| node.name == "k").unwrap();
+    let (x, y, width, height) = k.constant.unwrap();
+    let array = k.array.clone().unwrap();
+    let scroll = array.scroll.clone().unwrap();
+    assert_eq!((scroll.area, scroll.rows.len(), array.elements.len(), array.count), ((x, y, width, height), 40, 40, 40));
+    assert_eq!(array.elements.last().map(|element| (element.area, element.literal.as_str())), Some(((x, y + 1600 * 39, width, 1600), "39.5")));
+    // Each line its place and its element, the place as wide as the last one, `39`.
+    assert_eq!(written(&scroll.rows[12]).into_iter().map(|runs| runs[0].0.clone()).collect::<Vec<_>>(), ["12", "12.5"]);
+    assert!(!texts_of_node(&drawn, "k").iter().any(|text| text.contains(".5") || text == "…"), "{:?}", texts_of_node(&drawn, "k"));
+    // The column of the places: the bracket 4 and the padding 4, the 2 cells of `39` at 9 (1233 × 900 / 2048 each, 10.84
+    // for two), a step of the grid 8.
+    assert_eq!(array.places, (x, y, 400 + 400 + 1084 + 800, height));
+    // An export: the box as before, its last line `…`.
+    let export = drawing_of(&array_of(40), &ViewState::default());
+    let k = export.placed.iter().find(|node| node.name == "k").unwrap().array.clone().unwrap();
+    assert_eq!((k.scroll, k.elements.len()), (None, 4));
+    // The places of 4 elements, `0` to `3`: one cell, 5.42.
+    assert_eq!(k.places.2, 400 + 400 + 542 + 800);
+    assert!(texts_of_node(&export, "k").iter().any(|text| text == "…"));
+    // Five elements hold in five lines.
+    let five = drawing_of(&array_of(5), &window).placed.into_iter().find(|node| node.name == "k").unwrap().array.unwrap();
+    assert_eq!((five.scroll, five.elements.len()), (None, 5));
+}
+
+/// 2.7, "Size": 256 lines at most, however many elements: of 300, the lines of 255 and a last `…`.
+#[test]
+fn an_array_that_scrolls_has_256_lines_at_most() {
+    let drawn = drawing_of(&array_of(300), &ViewState { scrolling: true, ..ViewState::default() });
+    let array = drawn.placed.into_iter().find(|node| node.name == "k").unwrap().array.unwrap();
+    let scroll = array.scroll.unwrap();
+    assert_eq!((scroll.rows.len(), array.elements.len(), array.count), (256, 255, 300));
+    assert_eq!(written(&scroll.rows[255]), [vec![("…".to_owned(), "ink.muted")]]);
+}
+
+/// Where the lines of an array that scrolls go, worked out by hand for 40 lines of 16 in a box of 80 at (0, 0): they go
+/// up 640 - 80 = 560 at most; the track is 2 from the top and 12 from the bottom, 66 long, 3 wide, 1.6 from the right; the
+/// thumb 66 × 80 / 640 = 8.25 long, and 57.75 of track for 560 of lines.
+#[test]
+fn the_lines_of_an_array_that_scrolls_go_where_the_bar_says() {
+    let scroll = crate::ArrayScroll { area: (0, 0, 8000, 8000), rows: vec![Vec::new(); 40] };
+    assert_eq!((scroll.most(), scroll.clamped(-5), scroll.clamped(99_999)), (56_000, 0, 56_000));
+    assert_eq!((scroll.shown(0), scroll.shown(800), scroll.shown(56_000)), (0..5, 0..6, 35..40));
+    // The first line, half out of the box, then out of it.
+    assert_eq!((scroll.visible((0, 0, 8000, 1600), 800), scroll.visible((0, 0, 8000, 1600), 1600)), (Some((0, 0, 8000, 800)), None));
+    // The eighth line, below the box, comes in at its bottom; the third, above it, at its top; the fifth stays.
+    assert_eq!((scroll.showing(0, 7), scroll.showing(4800, 2), scroll.showing(4800, 4)), (4800, 3200, 4800));
+    assert_eq!(scroll.track(), (7540, 200, 300, 6600));
+    assert_eq!((scroll.thumb(0), scroll.thumb(56_000)), ((7540, 200, 300, 825), (7540, 5975, 300, 825)));
+    // 33 of thumb: 33 × 560 / 57.75 = 320.
+    assert_eq!(scroll.dragged(0, 3300), 32_000);
+    // A click below the thumb, a box down; above it, a box up.
+    assert_eq!((scroll.paged(0, 5000), scroll.paged(8000, 100), scroll.paged(0, 500)), (8000, 0, 0));
 }

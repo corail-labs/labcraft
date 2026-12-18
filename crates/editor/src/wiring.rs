@@ -855,7 +855,12 @@ pub(crate) fn unit((x, y): (i64, i64)) -> Pos2 {
 
 /// A point in units, in hundredths, rounded: the inverse of [`unit`].
 pub(crate) fn hundredths(at: Pos2) -> (i64, i64) {
-    ((at.x * 100.0).round() as i64, (at.y * 100.0).round() as i64)
+    (hundredths_of(at.x), hundredths_of(at.y))
+}
+
+/// A length in units, in hundredths, rounded.
+pub(crate) fn hundredths_of(units: f32) -> i64 {
+    (units * 100.0).round() as i64
 }
 
 /// From the last of `points` down to the height of `reader`, then across to it: how the drawing ends a wire after its last

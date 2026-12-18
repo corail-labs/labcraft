@@ -190,3 +190,161 @@ fn the_plus_of_an_array_of_booleans_picks_in_a_list() {
     steps(&mut harness, 4);
     assert_eq!(text_of(&harness, path()), flags.replace("[true, false]", "[true, false, true]"));
 }
+
+/// [`ARRAY`] with forty elements, `0.5` to `39.5`, in a box of 80, which holds 5 lines: 35 do not hold.
+fn forty() -> String {
+    forty_with(&[])
+}
+
+/// [`forty`] with each element of `changed`, by its place, written as given.
+fn forty_with(changed: &[(usize, &str)]) -> String {
+    let values: Vec<String> = (0..40)
+        .map(|index| changed.iter().find(|(place, _)| *place == index).map_or_else(|| format!("{index}.5"), |(_, value)| (*value).to_owned()))
+        .collect();
+    ARRAY.replace("[1.0, 2.0, 3.0]", &format!("[{}]", values.join(", "))).replace("size (80, 64)", "size (80, 80)")
+}
+
+/// The box of `k` on the screen, and the points of the screen for a unit of the drawing.
+fn box_of_k(harness: &Harness<'_, State>) -> (egui::Rect, f32) {
+    let drawing = harness.state().host.session.borrow().view().main.drawing.clone().unwrap();
+    let (x, y, width, height) = drawing.placed.iter().find(|node| node.name == "k").and_then(|node| node.constant).unwrap();
+    let (x, y, width, height) = (x as f32, y as f32, width as f32, height as f32);
+    let area = egui::Rect::from_min_max(on_screen(harness, egui::pos2(x, y) / 100.0), on_screen(harness, egui::pos2(x + width, y + height) / 100.0));
+    (area, area.width() / width * 100.0)
+}
+
+/// The wheel turned at `at`, `dy` points (down for less than nothing), with `modifiers`, then the frames that its smoothing
+/// spreads it over.
+fn wheel_at(harness: &mut Harness<'_, State>, at: egui::Pos2, dy: f32, modifiers: Modifiers) {
+    harness.input_mut().events.extend([
+        egui::Event::ModifiersChanged(modifiers),
+        egui::Event::PointerMoved(at),
+        egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, dy),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Unknown,
+            modifiers,
+        },
+    ]);
+    steps(harness, 40);
+    harness.input_mut().events.push(egui::Event::ModifiersChanged(Modifiers::NONE));
+    steps(harness, 1);
+}
+
+/// A double-click on the line of `area` whose middle is `y` units down, then `value` typed and Enter.
+fn edit_line(harness: &mut Harness<'_, State>, (area, zoom): (egui::Rect, f32), y: f32, value: &str) {
+    double_click(harness, egui::pos2(area.center().x - 10.0, area.min.y + y * zoom));
+    type_then_enter(harness, value);
+}
+
+/// Notation 2.7, "Size": the wheel over an enlarged array whose elements do not all hold moves its lines, 16 units a line;
+/// a double-click on the second line then edits the element it shows, not the second of the array; the wheel past its last
+/// line pans the canvas (decision of the owner, 2026-12-17). The lines move the view only: the file does not change.
+#[test]
+fn the_wheel_scrolls_an_enlarged_array_then_the_canvas() {
+    // The pictures in both themes; the assertions, which no theme changes, once otherwise.
+    let themes: &[&str] = if std::env::var_os("LABCRAFT_IDE_SHOT").is_some() { &["light", "dark"] } else { &["light"] };
+    for theme in themes {
+        wheel_in(theme);
+    }
+}
+
+fn wheel_in(theme: &str) {
+    let text = forty();
+    let mut harness = harness_with(fake_with(&[(path(), &text)]), prefs_with("appearance.theme", json!(theme)));
+    harness.state().host.send("view.show_function", json!({ "function": "main" })).take().unwrap().unwrap();
+    steps(&mut harness, 6);
+    let (area, zoom) = box_of_k(&harness);
+    shot(&mut harness, &format!("constants-array-scroll-top-{theme}"));
+    // Ten lines down.
+    wheel_at(&mut harness, area.center(), -160.0 * zoom, Modifiers::NONE);
+    assert_eq!(text_of(&harness, path()), text, "scrolling writes nothing");
+    assert_eq!(box_of_k(&harness).0, area, "the lines moved, not the canvas");
+    // The pointer away, for a picture without the tooltip of `k`.
+    harness.hover_at(area.min - egui::vec2(40.0, 40.0));
+    steps(&mut harness, 2);
+    shot(&mut harness, &format!("constants-array-scroll-moved-{theme}"));
+    // The second line shows the element 11.
+    edit_line(&mut harness, (area, zoom), 24.0, "9.25");
+    assert_eq!(text_of(&harness, path()), forty_with(&[(11, "9.25")]));
+    // Shift with the wheel pans the canvas, the lines staying: the box moves on the screen.
+    wheel_at(&mut harness, area.center(), -40.0, Modifiers::SHIFT);
+    let (panned, _) = box_of_k(&harness);
+    assert_ne!(panned, area, "Shift with the wheel pans the canvas");
+    // Far past the last line: the lines stop there, 35 lines down, and the canvas pans.
+    wheel_at(&mut harness, panned.center(), -1600.0 * zoom, Modifiers::NONE);
+    let (last, _) = box_of_k(&harness);
+    assert!(last.min.y < panned.min.y - 1.0, "the canvas panned: {last:?} {panned:?}");
+    edit_line(&mut harness, (last, zoom), 8.0, "8.25");
+    assert_eq!(text_of(&harness, path()), forty_with(&[(11, "9.25"), (35, "8.25")]));
+}
+
+/// Notation 2.7, "Size": the thumb of the scroll bar of an enlarged array, dragged, moves its lines; worked out by hand: a
+/// track of 80 - 2 - 12 = 66, a thumb of 66 × 80 / 640 = 8.25, so 33 units down move the lines 33 × 560 / 57.75 = 320,
+/// 20 lines, and the first line shows the element 20. A click on the track under the thumb then moves them a box, 5
+/// lines: the first shows the element 25.
+#[test]
+fn the_thumb_of_an_enlarged_array_moves_its_lines() {
+    let text = forty();
+    let mut harness = on(&text);
+    let (area, zoom) = box_of_k(&harness);
+    // On the thumb, on the right of the box: 1.6 from its edge, 3 wide; its top 2 below that of the box.
+    let thumb = egui::pos2(area.max.x - 3.1 * zoom, area.min.y + 6.0 * zoom);
+    drag_from(&mut harness, thumb, thumb + egui::vec2(0.0, 33.0 * zoom));
+    assert_eq!(text_of(&harness, path()), text, "the drag writes nothing");
+    edit_line(&mut harness, (area, zoom), 8.0, "9.25");
+    assert_eq!(text_of(&harness, path()), forty_with(&[(20, "9.25")]));
+    // The thumb is now 20 × 16 × 57.75 / 560 = 33 down, from 35 to 43.25; the track ends at 68.
+    click_at(&mut harness, egui::pos2(thumb.x, area.min.y + 60.0 * zoom), Modifiers::NONE);
+    steps(&mut harness, 2);
+    edit_line(&mut harness, (area, zoom), 8.0, "9.25");
+    assert_eq!(text_of(&harness, path()), forty_with(&[(20, "9.25"), (25, "9.25")]));
+}
+
+/// Notation 2.7, "Size": the `+` of an enlarged array that scrolls brings its last line in, and the element it adds once
+/// written: a double-click on the last line of the box then edits that new element, the 41st.
+#[test]
+fn the_plus_of_an_array_that_scrolls_shows_the_new_element() {
+    let text = forty();
+    let mut harness = on(&text);
+    let (area, zoom) = box_of_k(&harness);
+    let plus = egui::pos2(area.min.x + 5.0 * zoom, area.max.y + 7.0 * zoom);
+    click_at(&mut harness, plus, Modifiers::NONE);
+    steps(&mut harness, 2);
+    type_then_enter(&mut harness, "40.5");
+    steps(&mut harness, 6);
+    let added = text.replace("39.5]", "39.5, 40.5]");
+    assert_eq!(text_of(&harness, path()), added);
+    // The last line of the box, 64 to 80 down, shows the new element.
+    edit_line(&mut harness, (area, zoom), 72.0, "9.25");
+    assert_eq!(text_of(&harness, path()), added.replace("40.5]", "9.25]"));
+}
+
+/// Notation 2.7, "Size": a double-click on the column of the places of an enlarged array, on its left, opens the field of
+/// the whole array, its forty elements, which a value typed replaces (`constant.set`), one step (decision of the owner,
+/// 2026-12-17). The column: the bracket and the padding, 8, then `39`, 10.84, then 8; 4 in, on the place.
+#[test]
+fn the_column_of_the_places_opens_the_whole_array() {
+    let text = forty();
+    let mut harness = on(&text);
+    let (area, zoom) = box_of_k(&harness);
+    double_click(&mut harness, egui::pos2(area.min.x + 12.0 * zoom, area.min.y + 24.0 * zoom));
+    type_then_enter(&mut harness, "[1.0, 2.0]");
+    let all = (0..40).map(|index| format!("{index}.5")).collect::<Vec<_>>().join(", ");
+    assert_eq!(text_of(&harness, path()), text.replace(&all, "1.0, 2.0"));
+}
+
+/// Notation 2.7, "Size": the corner of a box of one line whose lines scroll takes a press on any of its three strokes,
+/// drawn over the scroll bar, which would take it otherwise: on the outer one, 13 in from the corner along its diagonal
+/// (`paint_corner`), a drag of 48 down enlarges the box from 16 to 64, one step of `layout`.
+#[test]
+fn the_corner_of_a_box_of_one_line_that_scrolls_enlarges_it() {
+    let text = forty().replace("size (80, 80)", "size (80, 16)");
+    let mut harness = on(&text);
+    let (area, zoom) = box_of_k(&harness);
+    // On the outer stroke, from (-11, -2) to (-2, -11): its middle.
+    let from = area.max - egui::vec2(6.5, 6.5) * zoom;
+    drag_from(&mut harness, from, from + egui::vec2(0.0, 48.0 * zoom));
+    assert_eq!(text_of(&harness, path()), text.replace("size (80, 16)", "size (80, 64)"));
+}

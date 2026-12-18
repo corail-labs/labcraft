@@ -784,10 +784,128 @@ pub struct ArrayBox {
     pub elements: Vec<ElementBox>,
     /// How many elements it has: the place of one that `+` adds.
     pub count: usize,
+    /// The column of the places, on the left of the box, in hundredths: a double-click there opens the field of the whole
+    /// array, one on an element its own.
+    pub places: Area,
     /// The `+` under the box, which adds one, in hundredths.
     pub plus: Area,
     /// The type of an element as the language writes it, for the list of its values; empty when `check` does not know it.
     pub element_ty: String,
+    /// In the window, when its elements do not all hold: its lines, which go up and down in its box; `elements` then
+    /// has every element of them, each at its place as if the box showed them all from its top. None otherwise, and
+    /// always in an export, whose box ends in a last line `…`.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub scroll: Option<ArrayScroll>,
+}
+
+/// The lines of an enlarged array whose elements do not all hold, in the window (notation 2.7, "Size"): they go up in its
+/// box by an offset that the window keeps, in hundredths, which no command writes; a scroll bar on the right of the box
+/// says where they are.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct ArrayScroll {
+    /// The box, which shows the lines, in hundredths.
+    pub area: Area,
+    /// Each line, from the first, as if the box showed them all from its top: an element each, 256 at most
+    /// (notation 2.7), the last `…` when more do not hold.
+    pub rows: Vec<Vec<Shape>>,
+}
+
+/// The width of the track of the scroll bar of an enlarged array.
+const TRACK: i64 = 300;
+/// How far the right edge of the track is from the right of the box: clear of the stroke of the bracket.
+const TRACK_RIGHT: i64 = 160;
+/// How far the track starts below the top of the box.
+const TRACK_TOP: i64 = 200;
+/// How far the track ends above the bottom of the box: clear of the corner that enlarges it (notation 2.7), drawn 11 up,
+/// in a box [`ROOM_FOR_CORNER`] high at least; as far as from its top in a smaller one, whose thumb needs the room.
+const TRACK_BOTTOM: i64 = 1200;
+const ROOM_FOR_CORNER: i64 = 4800;
+/// The shortest thumb.
+const LEAST_THUMB: i64 = 800;
+
+impl ArrayScroll {
+    /// How high its lines are, all of them.
+    fn whole(&self) -> i64 {
+        crate::constant::LINE * self.rows.len() as i64
+    }
+
+    /// How far its lines go up at most: the last one at the bottom of the box.
+    pub fn most(&self) -> i64 {
+        (self.whole() - self.area.3).max(0)
+    }
+
+    /// `offset`, kept between its first line on top and its last at the bottom.
+    pub fn clamped(&self, offset: i64) -> i64 {
+        offset.clamp(0, self.most())
+    }
+
+    /// The lines that show, whole or in part, the lines `offset` up.
+    pub fn shown(&self, offset: i64) -> std::ops::Range<usize> {
+        let line = crate::constant::LINE;
+        let first = usize::try_from(offset.max(0) / line).unwrap_or(0);
+        let end = usize::try_from((offset + self.area.3 + line - 1) / line).unwrap_or(0);
+        first.min(self.rows.len())..end.min(self.rows.len())
+    }
+
+    /// Where `area`, a line as if the box showed them all from its top, shows with the lines `offset` up: what of it the
+    /// box holds; none when it does not show.
+    pub fn visible(&self, (x, y, width, height): Area, offset: i64) -> Option<Area> {
+        let (top, bottom) = ((y - offset).max(self.area.1), (y - offset + height).min(self.area.1 + self.area.3));
+        (bottom > top).then_some((x, top, width, bottom - top))
+    }
+
+    /// The offset that shows line `line` whole from `offset`, moving the lines the least.
+    pub fn showing(&self, offset: i64, line: usize) -> i64 {
+        let top = crate::constant::LINE * line as i64;
+        let bottom = top + crate::constant::LINE;
+        let offset = if top < offset {
+            top
+        } else if bottom > offset + self.area.3 {
+            bottom - self.area.3
+        } else {
+            offset
+        };
+        self.clamped(offset)
+    }
+
+    /// The track of its scroll bar, on the right of the box.
+    pub fn track(&self) -> Area {
+        let (x, y, width, height) = self.area;
+        let bottom = if height >= ROOM_FOR_CORNER { TRACK_BOTTOM } else { TRACK_TOP };
+        (x + width - TRACK_RIGHT - TRACK, y + TRACK_TOP, TRACK, (height - TRACK_TOP - bottom).max(0))
+    }
+
+    /// Its thumb, the lines `offset` up: the share of the lines that the box shows, at its place along the track,
+    /// [`LEAST_THUMB`] long at least.
+    pub fn thumb(&self, offset: i64) -> Area {
+        let (x, y, width, length) = self.track();
+        let size = (length * self.area.3 / self.whole().max(1)).max(LEAST_THUMB).min(length);
+        let most = self.most();
+        let at = if most > 0 { (length - size) * self.clamped(offset) / most } else { 0 };
+        (x, y + at, width, size)
+    }
+
+    /// The offset when the thumb, dragged from where it was with the lines `from` up, has moved `dy` down.
+    pub fn dragged(&self, from: i64, dy: i64) -> i64 {
+        let (_, _, _, length) = self.track();
+        let (_, _, _, size) = self.thumb(from);
+        let room = length - size;
+        if room > 0 { self.clamped(from + dy * self.most() / room) } else { self.clamped(from) }
+    }
+
+    /// The offset after a click on the track at the height `y`: a box of lines toward the click; a click on the thumb
+    /// moves nothing.
+    pub fn paged(&self, offset: i64, y: i64) -> i64 {
+        let (_, top, _, size) = self.thumb(offset);
+        if y < top {
+            self.clamped(offset - self.area.3)
+        } else if y > top + size {
+            self.clamped(offset + self.area.3)
+        } else {
+            offset
+        }
+    }
 }
 
 /// An element shown of an enlarged array.
