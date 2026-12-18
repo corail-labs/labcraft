@@ -117,7 +117,8 @@ are the nodes that a `layout` section does not place (spec 11).
   is not wired. The chain runs along the bottom of the nodes it crosses. Every other node goes above it,
   stacked in its column, in the order that keeps crossings low, ties broken by the canonical order of
   lines. Below the axis, apart from the lower edge of the nodes on the chain, there are only error wires
-  that leave the main chain (`e2` in `check_voltage` leaves it at `query` and joins `handle e2`). A
+  that leave the main chain (`e2` in `check_voltage` leaves it at `query` and joins `handle e2`), and what reaches
+  the bottom side of a block: the lanes of its wires (2.2) and the pills of its constants (3.2). A
   function with no error pair at all (`projectile`) has no axis: its nodes stack upward from the bottom
   of the frame, by the same rules, and the first node of a column may go below it to straighten its wire ("The
   numbers").
@@ -259,7 +260,8 @@ are the nodes that a `layout` section does not place (spec 11).
   diagrams could not afford (scenario 6, point 4).
 - A value that feeds several inputs runs as one trunk, with a junction point at each split (section 4).
 - Every wire that is not an error wire (data, session, order, function) stays above the main error
-  chain and never crosses it. An error wire that leaves the main chain runs below it, and crosses it
+  chain and never crosses it, but one that reaches a terminal on the bottom side of a block: it goes down in the channel
+  before that block, to its lane under it (#254). An error wire that leaves the main chain runs below it, and crosses it
   once, in the channel before the node it reaches.
 - Order wires are routed like the others.
 - The waypoints that a `via` gives (spec 11) are kept, and the routing joins them: across, then down to each, and
@@ -1473,6 +1475,24 @@ has two parts, what the function works on at the left and what it does at the ri
 (`append_text`, `append_bytes`), `question-mark` (`exists`), `list` (`list`), `plus` (`create_folder`), `trash`
 (`delete`) and `cursor-text` (`rename`). That of `console.write_line` is `terminal-2` alone (decisions of the owner,
 2026-12-16).
+
+**The blocks of `net` and `serial` (0.8.0).** As those of `visa`: their masks (spec 11.3) give their band, `NET` and
+`SER` (`SERIAL` would be cut in a block of 40), its `color` and the `stroke` of their blocks in one colour, `#5B4B8A`
+and `#5F6B2E`, on the neutral body; a block is 40 × 32 (`left 3`), with an icon on a grid of 48 × 32. The connection,
+the socket or the port goes straight through on the first line, `err` on the last; what the call needs beside them
+(`port` of a TCP or UDP endpoint, `count`, `terminator`, `data`, `text`) is on the second place of the left side, the
+value on that of the right one (the ports of `serial.list`, which nothing goes through, on the first), and the options
+on the bottom side, but the `terminator` of `read_line`, which stands where that of `read_until` does.
+`serial.configure` is 72 × 32 (`top 8`) for its seven settings, and `serial.open` 80 × 32 (`top 9`), its `timeout` on
+the left side. A verb that `visa` has takes its icon, and the same verb has the same icon in both libraries, which the
+band and the colour tell apart: `plug-connected` (`net.connect`, `serial.open`), `plug-connected-x` (`close`), `eye`
+(`read`) and `pencil` (`write`), alone although they carry bytes, and `adjustments-horizontal` (`configure`, as
+`visa.set_serial`). The others have two parts, what the function works on at the left and what it does at the right:
+`corner-down-left`, then `eye` (`read_line`) or `pencil` (`write_line`); `flag` and `eye` (`read_until`); `inbox` and
+`eye` (`read_available`); `plug` and `list` (`serial.list`); and, for a datagram, the text `UDP`, then
+`plug-connected` (`open_udp`), `plug-connected-x` (`close_udp`), `arrow-up` (`send`) and `arrow-down` (`receive`). The
+closes, unlike `visa.close`, are marked `always`: their icon is smaller and right of the centre, clear of the `▴`
+(decisions of the owner, 2026-12-18).
 
 **Constant on a primitive input**: the pill lies where a wire would, 8 left of the terminal, as on a block (`◂ 0.5` in
 front of `>`); two neighbouring pills step outward in the same way (above), so the D never grows for its pills.

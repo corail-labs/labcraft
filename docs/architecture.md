@@ -1782,7 +1782,7 @@ of the files, from the same code, which a test compares on `examples/`.
 |---|---|---|
 | The metrics, the cells, the Unicode version of the tables, the SHA-256 of Hack | `types` tests, `apps/labcraft` tests | 6 |
 | The SVG of each function of `examples/`, `docs/rfc/` and `libs/`, as its file gives it and with every node in standard view, compared byte for byte with a snapshot, native and WASM | `tests/harness` | 6.2 |
-| The rules of 2.2, checked on every drawing by a checker of their own, not by comparing with an output: no wire crosses a node, a label, a pill, a band or a wire name, no bubble covers a node, a pill or another bubble, parallel wires 8 units apart, nothing but error wires below the main chain, which no other wire crosses | `tests/harness` | 6.1 |
+| The rules of 2.2, checked on every drawing by a checker of their own, not by comparing with an output: no wire crosses a node, a label, a pill, a band or a wire name, no bubble covers a node, a pill or another bubble, parallel wires 8 units apart, nothing but error wires below the main chain, which no other wire crosses, except the way into a terminal of the bottom side of a block | `tests/harness` | 6.1 |
 | The figure of stability: a neutral node on each data wire between two nodes, the nodes that move, and those whose column holds other nodes or another order (2.1) | `tests/harness/tests/figures.rs`, `cargo xtask figures`, in the summary of the job `checks` | 6.3 |
 | The size of each example and the zoom at which it fits whole in the canvas of the window (notation 7), a figure without a threshold | the same | — |
 | The SVG of `diagram --trace` for each case of the corpus of runs that traces, as a snapshot in `tests/harness/snapshots/trace/`, native and WASM; every trace of that corpus fits its drawing, no event ignored | `tests/harness` | 6.7 |
@@ -2750,7 +2750,8 @@ Each step ends with something the owner tries. The blocks go apart, beside the o
    Needs 1 for the hole.
 3. **Wires.** The wire by clicks, the open wire, the first `after:` of a node (#349) (scenario 5).
 4. **Types.** A field of a struct (#276), the view `Type` (#277), the arms of an `events` (scenarios 7, 8 and 9).
-5. **The blocks** of `array`, `time`, `file`, `console` and the two of units (scenario 10). Needs 0 only.
+5. **The blocks** of `array`, `time`, `file`, `console` and the two of units, then those of `net` and `serial`
+   (scenario 10). Needs 0 only.
 6. **The release.** `soak_bench` built with the mouse (scenario 1), the long fuzz, the notes.
 
 ### 15.4 As step 1 writes it

@@ -3,3 +3,20 @@ labcraft 1
 /// The ports the system has, sorted in code point order, each once; under `--sim`, the serial endpoints of the file.
 extern rust(crate: "labcraft-serial", function: "list")
 fn list(err: error = none) -> (ports: [string], err: error)
+
+terminals {
+    left 3
+}
+
+icon 48 32 {
+    path "M9.785 10l8.215 8.215l-2.054 2.054a5.81 5.81 0 1 1 -8.215 -8.215l2.054 -2.054z" width 2
+    path "M4 24l3.5 -3.5" width 2
+    path "M15 8l-3.5 3.5" width 2
+    path "M20 13l-3.5 3.5" width 2
+    path "M33 10l11 0" width 2
+    path "M33 16l11 0" width 2
+    path "M33 22l11 0" width 2
+    path "M29 10l0 0.01" width 2
+    path "M29 16l0 0.01" width 2
+    path "M29 22l0 0.01" width 2
+}

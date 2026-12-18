@@ -6,7 +6,8 @@
 //!   leaves or reaches, which lies over it on a ground (notation 5);
 //! - parallel wires of two values keep 8 units apart: no two share a segment, but the last one of two values that reach
 //!   the same terminal;
-//! - nothing but error wires below the main chain of a body, which no other wire crosses.
+//! - nothing but error wires below the main chain of a body, which no other wire crosses, but the way of a wire into a
+//!   terminal of the bottom side of a block: down before the block, along its lane under it, up into the terminal.
 //!
 //! A body whose file places a node is not checked, nor a wire that the file gives waypoints: there the rules hold only
 //! as far as they can (notation 2.1). The titles and the names of the terminals of the frames count as labels.
@@ -30,6 +31,9 @@ struct Segment {
     /// Whether it is the first or the last segment of its wire: the one that may run under the name of a terminal of a
     /// frame.
     end: bool,
+    /// Whether it is on the way into a terminal of the bottom side of a block, which is reached from below: the last
+    /// three segments of such a wire.
+    under: bool,
 }
 
 /// A box, its edges excluded.
@@ -156,13 +160,18 @@ pub fn faults(drawing: &Drawing) -> Vec<String> {
                                     Some(&(x, y)) => end.is_some_and(|end| end.0 == x && end.1 > y),
                                     None => false,
                                 };
+                                let from_below = match points.len().checked_sub(2).and_then(|at| points.get(at)) {
+                                    Some(&(x, y)) => end.is_some_and(|end| end.0 == x && end.1 < y && on_a_bottom_edge(drawing, body, end)),
+                                    None => false,
+                                };
                                 for (index, pair) in points.windows(2).enumerate() {
                                     let (Some(&a), Some(&b)) = (pair.first(), pair.get(1)) else { continue };
                                     let a = if index == 0 { toward(a, b, TERMINAL) } else { a };
                                     let into = index + 1 == last || (from_above && index + 2 == last);
                                     let reaches = if into { end } else { None };
                                     let b = if index + 1 == last { toward(b, a, TERMINAL) } else { b };
-                                    segments.push(Segment { a, b, net, reaches, end: index == 0 || index + 1 == last });
+                                    let end = index == 0 || index + 1 == last;
+                                    segments.push(Segment { a, b, net, reaches, end, under: from_below && index + 3 >= last });
                                 }
                             }
                             Shape::Rect { x, y, width, height, .. } => boxes.push(Box {
@@ -248,7 +257,7 @@ pub fn faults(drawing: &Drawing) -> Vec<String> {
         if let Some(axis) = axis {
             for segment in &segments {
                 let error = errors.iter().any(|(net, error, _)| *net == segment.net && *error);
-                if !error && segment.a.1.max(segment.b.1) > axis {
+                if !error && !segment.under && segment.a.1.max(segment.b.1) > axis {
                     found.push(format!("{}: the wire `{}` goes below the main chain", drawing.function, value(segment.net)));
                 }
             }
@@ -257,6 +266,11 @@ pub fn faults(drawing: &Drawing) -> Vec<String> {
     found.sort();
     found.dedup();
     found
+}
+
+/// Whether a point is on the bottom edge of a node of the body, where the terminals of its bottom side are.
+fn on_a_bottom_edge(drawing: &Drawing, body: usize, (x, y): (i64, i64)) -> bool {
+    drawing.placed.iter().any(|node| node.body == body && y == node.y + node.height && x > node.x && x < node.x + node.width)
 }
 
 /// `from` moved `by` toward `to`, no further than `to`.
@@ -555,6 +569,57 @@ fn main(x: f64) -> () {{
     /// The group of the wires of `value`.
     fn group_of<'a>(drawing: &'a mut Drawing, value: &str) -> &'a mut Group {
         drawing.groups.iter_mut().find(|group| group.wire.as_ref().is_some_and(|wire| wire.value == value)).expect("a wire")
+    }
+
+    /// A wire into the bottom side of a block of the main chain goes under that chain (notation 2.2, #254). The same wire
+    /// does not keep the rule when it also goes under the chain before its way into the terminal, when it ends below the
+    /// block and not on its edge, nor when it stops on its lane.
+    #[test]
+    fn only_the_way_into_a_bottom_side_goes_below_the_main_chain() {
+        const FILES: [(&str, &str); 2] = [
+            ("g.lcf", "labcraft 1\n\nfn g(x: f64, err: error = none) -> (err: error) {\n    err = err\n}\n\nterminals {\n    bottom 3 x\n}\n"),
+            ("main.lcf", "labcraft 1\n\nfn main(v: f64, err: error = none) -> (err: error) {\n    e1 = g(v, err: err)\n    err = e1\n}\n"),
+        ];
+        let mut root = LibrarySource::new(String::new(), String::new(), Origin::Project);
+        for (shown, text) in FILES {
+            root.files.push(SourceFile { shown: shown.to_owned(), content: Content::Bytes(Cow::Borrowed(text.as_bytes())) });
+        }
+        let mut names = Interner::new();
+        let checked = check(root, &Nothing, &mut names, &Limits::default());
+        assert_eq!(checked.report.errors(), 0, "{:?}", checked.report.diagnostics());
+        let main = checked.files.iter().position(|file| file.shown == "main.lcf").expect("main");
+        let Drawn::Drawing(mut drawing) = draw(&checked, main, &names, &ViewState::default(), &DiagramLimits::default()) else { panic!("not drawn") };
+        let axis = drawing.bodies.first().and_then(|body| body.axis).expect("a main chain");
+        assert_eq!(super::faults(&drawing), Vec::<String>::new());
+        let below = ["main: the wire `v` goes below the main chain"];
+        type Points = Vec<(i64, i64)>;
+        let mut faults_of = |change: &dyn Fn(&mut Points)| {
+            let wire = group_of(&mut drawing, "v");
+            let kept = wire.shapes.clone();
+            for shape in &mut wire.shapes {
+                if let Shape::Wire { points, .. } = shape {
+                    change(points);
+                }
+            }
+            let faults = super::faults(&drawing);
+            group_of(&mut drawing, "v").shapes = kept;
+            faults
+        };
+        // A dip under the chain, 1 across, 1 before the wire turns down to its lane, past the name of `v`.
+        let dip = |points: &mut Points| {
+            let (x, y) = points[1];
+            points.splice(1..1, [(x - 200, y), (x - 200, axis + 800), (x - 100, axis + 800), (x - 100, y)]);
+        };
+        assert_eq!(faults_of(&dip), below);
+        // Its end 1 below the edge of the block.
+        assert_eq!(faults_of(&|points| points.last_mut().expect("an end").1 += 100), below);
+        // Its lane alone.
+        let on_its_lane = |points: &mut Points| {
+            points.pop();
+            assert!(points.last().is_some_and(|last| last.1 > axis), "{points:?}");
+        };
+        assert_eq!(faults_of(&on_its_lane), below);
+        assert_eq!(faults_of(&|_| ()), Vec::<String>::new());
     }
 
     /// Two values that reach one terminal share only the way into it: the pill of the one, moved off its own way onto a

@@ -18,3 +18,8 @@ categories = [
     "net.datagram_too_long",
     "net.host_not_found",
 ]
+
+[mask]
+band = "NET"
+color = "#5B4B8A"
+stroke = "#5B4B8A"

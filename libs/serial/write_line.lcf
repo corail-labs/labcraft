@@ -8,3 +8,15 @@ fn write_line(
     terminator: string = "\n",
     err: error = none,
 ) -> (port: port, err: error)
+
+terminals {
+    left 3
+    left 2 text
+    bottom 2 terminator
+}
+
+icon 48 32 {
+    path "M18 10v6a3 3 0 0 1 -3 3h-10l4 -4m0 8l-4 -4" width 2
+    path "M28 24h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4" width 2
+    path "M37.5 10.5l4 4" width 2
+}

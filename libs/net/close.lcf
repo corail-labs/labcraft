@@ -3,3 +3,18 @@ labcraft 1
 /// Closes the connection. Marked `always`: it runs even if an error arrives on its input.
 extern rust(crate: "labcraft-net", function: "close")
 fn close(connection: connection, err: error = none) -> (err: error)
+
+terminals {
+    left 3
+}
+
+icon 48 32 {
+    path "M43.8 19.4l-3.4 3.4" width 1.7
+    path "M32.75 16l4.25 4.25l-1.275 1.275a3.006 3.006 0 1 1 -4.25 -4.25l1.275 -1.275z" width 1.7
+    path "M41.25 16l-4.25 -4.25l1.275 -1.275a3.006 3.006 0 1 1 4.25 4.25l-1.275 1.275z" width 1.7
+    path "M29.35 23.65l2.125 -2.125" width 1.7
+    path "M42.525 10.475l2.125 -2.125" width 1.7
+    path "M35.3 15.15l-1.7 1.7" width 1.7
+    path "M37.85 17.7l-1.7 1.7" width 1.7
+    path "M40.4 19.4l3.4 3.4" width 1.7
+}

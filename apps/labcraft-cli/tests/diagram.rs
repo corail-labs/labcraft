@@ -123,58 +123,92 @@ fn every_function_of_the_repository_is_drawn_as_its_snapshot() {
     }
 }
 
-/// Notation 3.2 (0.8.0): a block of `file` and of `console` is 40 × 32, with the band of its mask and its icon. The second
-/// place of the right side, 16 below the top, holds the value of `file.read_text` and `file.read_bytes`, and the folders of
-/// `file.list`, after its files on the first: the terminal of a text or of bytes, 6 × 4.2, has its corner 3 left of the
-/// edge and 2.1 higher.
+/// Notation 3.2 (0.8.0): a block of `file`, `console`, `net` and `serial` is 32 high, and 40 wide but for the settings of
+/// `serial.configure` (72) and `serial.open` (80), with the band of its mask and its icon. The second place of the right
+/// side, 16 below the top, holds the text or the bytes that a function reads, and the folders of `file.list`, after its
+/// files on the first: the terminal of a text or of bytes, 6 × 4.2, has its corner 3 left of the edge and 2.1 higher.
 #[test]
-fn the_blocks_of_file_and_console_have_their_bands() {
-    // Each function, what its call binds and takes, and whether its second place holds texts or bytes.
-    const FILE: [(&str, &str, &str, bool); 11] = [
-        ("append_bytes", "_", "path, data", false),
-        ("append_text", "_", "path, path", false),
-        ("create_folder", "_", "path", false),
-        ("delete", "_", "path", false),
-        ("exists", "_, _, _", "path", false),
-        ("list", "_, _, _", "path", true),
-        ("read_bytes", "_, _", "path", true),
-        ("read_text", "_, _", "path", true),
-        ("rename", "_", "path, path", false),
-        ("write_bytes", "_", "path, data", false),
-        ("write_text", "_", "path, path", false),
+fn the_blocks_of_the_shipped_libraries_have_their_bands() {
+    // Each function, what its call binds and takes, its width, and whether its second place holds texts or bytes.
+    type Block = (&'static str, &'static str, &'static str, u32, bool);
+    const FILE: &[Block] = &[
+        ("append_bytes", "_", "path, data", 40, false),
+        ("append_text", "_", "path, path", 40, false),
+        ("create_folder", "_", "path", 40, false),
+        ("delete", "_", "path", 40, false),
+        ("exists", "_, _, _", "path", 40, false),
+        ("list", "_, _, _", "path", 40, true),
+        ("read_bytes", "_, _", "path", 40, true),
+        ("read_text", "_, _", "path", 40, true),
+        ("rename", "_", "path, path", 40, false),
+        ("write_bytes", "_", "path, data", 40, false),
+        ("write_text", "_", "path, path", 40, false),
     ];
-    // No function of the two libraries is left out.
+    const CONSOLE: &[Block] = &[("write_line", "", "path", 40, false)];
+    const NET: &[Block] = &[
+        ("close", "_", "connection", 40, false),
+        ("close_udp", "_", "socket", 40, false),
+        ("connect", "_, _", "path, 502", 40, false),
+        ("open_udp", "_, _", "path, 502", 40, false),
+        ("read", "_, _, _", "connection, 8", 40, true),
+        ("read_available", "_, _, _", "connection", 40, true),
+        ("read_line", "_, _, _", "connection", 40, true),
+        ("read_until", "_, _, _", "connection, data", 40, true),
+        ("receive", "_, _, _", "socket", 40, true),
+        ("send", "_, _", "socket, data", 40, false),
+        ("write", "_, _", "connection, data", 40, false),
+        ("write_line", "_, _", "connection, path", 40, false),
+    ];
+    const SERIAL: &[Block] = &[
+        ("close", "_", "port", 40, false),
+        ("configure", "_, _", "port", 72, false),
+        ("list", "_, _", "", 40, false),
+        ("open", "_, _", "path", 80, false),
+        ("read", "_, _, _", "port, 8", 40, true),
+        ("read_available", "_, _, _", "port", 40, true),
+        ("read_line", "_, _, _", "port", 40, true),
+        ("read_until", "_, _, _", "port, data", 40, true),
+        ("write", "_, _", "port, data", 40, false),
+        ("write_line", "_, _", "port, path", 40, false),
+    ];
+    let libraries = [("console", "CONS", CONSOLE), ("file", "FILE", FILE), ("net", "NET", NET), ("serial", "SER", SERIAL)];
+    let mut program = String::from(
+        "labcraft 1\n\nuse console\nuse file\nuse net\nuse serial\n\nfn blocks(\n    path: string,\n    data: bytes,\n    connection: net.connection,\n    socket: net.udp_socket,\n    port: serial.port,\n) -> () {\n",
+    );
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../libs");
-    for (library, functions) in [("file", FILE.map(|f| f.0).to_vec()), ("console", vec!["write_line"])] {
+    for (library, _, blocks) in libraries {
+        // No function of the library is left out.
         let files = std::fs::read_dir(root.join(library)).unwrap().map(|entry| entry.unwrap().path());
         let mut found: Vec<String> = files
             .filter(|path| path.extension().is_some_and(|extension| extension == "lcf"))
             .map(|path| path.file_stem().unwrap().to_str().unwrap().to_string())
             .collect();
         found.sort();
-        assert_eq!(found, functions, "{library}");
+        assert_eq!(found, blocks.iter().map(|block| block.0).collect::<Vec<_>>(), "{library}");
+        for (name, outputs, inputs, _, _) in blocks {
+            let bound = if outputs.is_empty() { String::new() } else { format!("{outputs} = ") };
+            program.push_str(&format!("    {bound}{library}.{name}({inputs})\n"));
+        }
     }
-    let mut program = String::from("labcraft 1\n\nuse console\nuse file\n\nfn blocks(path: string, data: bytes) -> () {\n");
-    for (name, outputs, inputs, _) in FILE {
-        program.push_str(&format!("    {outputs} = file.{name}({inputs})\n"));
-    }
-    program.push_str("    console.write_line(path)\n}\n");
-    let folder = Folder::new("file_blocks");
+    program.push_str("}\n");
+    let folder = Folder::new("library_blocks");
     folder.file("lib/blocks.lcf", &program);
     let output = folder.run(&["--svg", "--out", "diagrams", "lib"]);
     assert_eq!(output.status.code(), Some(0), "{}", String::from_utf8_lossy(&output.stdout));
     let svg = folder.read("diagrams/blocks.svg");
-    let blocks = FILE.map(|(name, _, _, gives)| (format!("file.{name}"), "FILE", gives));
-    for (title, band, gives) in blocks.into_iter().chain([("console.write_line".to_string(), "CONS", false)]) {
-        let (_, block) = svg.split_once(&format!("<title>{title}</title>\n")).unwrap();
-        let (block, _) = block.split_once("</g>").unwrap();
-        // Its body, the first shape: `<rect x="83" y="152" width="40" height="32" …`.
-        let mut parts = block.split('"');
-        let (x, y): (f64, f64) = (parts.nth(1).unwrap().parse().unwrap(), parts.nth(1).unwrap().parse().unwrap());
-        assert!(block.starts_with(&format!("<rect x=\"{x}\" y=\"{y}\" width=\"40\" height=\"32\"")), "{title}: {block}");
-        assert!(block.contains(&format!(">{band}</text>")) && block.contains("<use href=\"#icon-"), "{title}: {block}");
-        let value = format!("<rect x=\"{}\" y=\"{:.1}\" width=\"6\" height=\"4.2\"", x + 37.0, y + 13.9);
-        assert_eq!(block.contains(&value), gives, "{title}: {value} in {block}");
+    for (library, band, blocks) in libraries {
+        for &(name, _, _, width, gives) in blocks {
+            let title = format!("{library}.{name}");
+            let (_, block) = svg.split_once(&format!("<title>{title}</title>\n")).unwrap();
+            let (block, _) = block.split_once("</g>").unwrap();
+            // Its body, the first shape: `<rect x="83" y="152" width="40" height="32" …`.
+            let mut parts = block.split('"');
+            let (x, y): (f64, f64) = (parts.nth(1).unwrap().parse().unwrap(), parts.nth(1).unwrap().parse().unwrap());
+            assert!(block.starts_with(&format!("<rect x=\"{x}\" y=\"{y}\" width=\"{width}\" height=\"32\"")), "{title}: {block}");
+            assert!(block.contains(&format!(">{band}</text>")) && block.contains("<use href=\"#icon-"), "{title}: {block}");
+            let value = format!("<rect x=\"{}\" y=\"{:.1}\" width=\"6\" height=\"4.2\"", x + f64::from(width) - 3.0, y + 13.9);
+            assert_eq!(block.contains(&value), gives, "{title}: {value} in {block}");
+        }
     }
 }
 

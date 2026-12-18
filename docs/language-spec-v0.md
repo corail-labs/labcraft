@@ -3221,7 +3221,8 @@ the crate of `visa`.
 `color` and the `stroke` of their blocks. Each function of theirs ends with a `terminals` section, 40 × 32 with no top
 side (`left 3`, the command or the value on the second place of the left or the right side, the options of
 `visa.set_serial` on its bottom side, which `top 8` makes 72 wide), and an `icon 48 32` section (11.1), as visual
-notation 3.2 draws them.
+notation 3.2 draws them. From 0.8.0 the functions of `net`, `serial`, `file` and `console` have theirs in the same way,
+with the bands `NET`, `SER`, `FILE` and `CONS`; `top 9` makes `serial.open` 80 wide.
 
 ### A.4 Libraries of the examples
 

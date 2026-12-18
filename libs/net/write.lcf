@@ -7,3 +7,13 @@ fn write(
     data: bytes,
     err: error = none,
 ) -> (connection: connection, err: error)
+
+terminals {
+    left 3
+    left 2 data
+}
+
+icon 48 32 {
+    path "M15.28 24.72h4.36l11.445 -11.445a3.083 3.083 0 1 0 -4.36 -4.36l-11.445 11.445v4.36" width 2.18
+    path "M25.635 10.005l4.36 4.36" width 2.18
+}

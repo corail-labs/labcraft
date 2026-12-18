@@ -18,3 +18,8 @@ categories = [
     "serial.port_busy",
     "serial.port_not_found",
 ]
+
+[mask]
+band = "SER"
+color = "#5F6B2E"
+stroke = "#5F6B2E"

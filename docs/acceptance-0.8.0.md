@@ -154,8 +154,8 @@ typed.
 
 ## Scenario 10: the blocks of the shipped libraries
 
-**Expected.** Every function of `array`, `time`, `file` and `console` has its icon and its color, light and dark;
-`core.with_unit` and `core.unitless` read apart at 100 %.
+**Expected.** Every function of `array`, `time`, `file`, `console`, `net` and `serial` has its icon and its color, light
+and dark; `core.with_unit` and `core.unitless` read apart at 100 %.
 
 **Verified** in CI by the files themselves (`check`, `fmt`) and snapshots; the look by hand, by the owner.
 
@@ -169,8 +169,7 @@ through `labcraft-cli exec`, with no window.
 ## Not covered by these scenarios
 
 A carry and a pattern of a `match` or a `handle` added without typing syntax; the automatic placement beside nodes placed
-by hand; an open wire that leaves its frame; the blocks of `net`, `serial` and `bytes`; user libraries (0.9.0) and
-generics (M2).
+by hand; an open wire that leaves its frame; the blocks of `bytes`; user libraries (0.9.0) and generics (M2).
 
 ## Summary
 
