@@ -64,6 +64,8 @@ craft-window = { git = "https://github.com/storytold/craft-libs", rev = "0283011
 # the canvas and the app install their own (architecture 11.5).
 egui = { version = "0.37", default-features = false }
 eframe = { version = "0.37", default-features = false, features = ["accesskit", "clipboard", "wayland", "wgpu", "x11"] }
+# The windowing of eframe, for the monitors the desktop app lists (`apps/labcraft/src/monitors.rs`).
+winit = { version = "0.30", default-features = false }
 
 # foundation
 ctrlc = "3.4"

@@ -20,6 +20,7 @@ pub mod examples;
 pub mod frames;
 pub mod held;
 pub mod install;
+pub mod monitors;
 pub mod session;
 pub mod style_file;
 pub mod target;

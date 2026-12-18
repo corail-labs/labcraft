@@ -200,6 +200,7 @@ pub fn place(ctx: &egui::Context, saved: Option<&craft_behavior::placement::Plac
 
 #[cfg(test)]
 mod tests {
+    use craft_behavior::{Monitor, MonitorKey};
     use serde_json::json;
 
     use super::*;
@@ -290,5 +291,35 @@ mod tests {
         assert_eq!(Value::Object(given), json!({ "volts": 5.0, "cycles": 3, "fast": true }), "Run again: the same settings");
         window.follow("other");
         assert_eq!(window.elements(&panel, 0, None)[1].value, Some(json!(0)));
+    }
+
+    /// Where the operator window (720 × 520) opens when it was left at 2100, 600 on a monitor at 1920, 0 and only the one
+    /// at 0, 0 (1920 × 1080 pixels at scale 1, the taskbar over its last 40) is listed: kept at y = 600 it would reach
+    /// under the taskbar.
+    fn placed_with(system: Arc<dyn craft_window::system::WindowSystem>) -> egui::Rect {
+        use craft_behavior::placement::Placement;
+        let ctx = egui::Context::default();
+        let spec = craft_ui_contract::InstallSpec::new(craft_host::target::ShellInfo::default(), system);
+        assert!(craft_ui_contract::runtime::install(&ctx, spec).is_ok());
+        let mut saved = Placement::new([720.0, 520.0], 1.0);
+        saved.normal.pos = [2100.0, 600.0];
+        saved.position_px = Some([2100, 600]);
+        saved.monitor = Some(MonitorKey::new("second", [1920, 1080]));
+        place(&ctx, Some(&saved))
+    }
+
+    /// #638: a window left on a monitor that is no longer connected opens on one that is, in the part the taskbar leaves
+    /// free; a platform that lists no monitor keeps it where it was left, off every screen.
+    #[test]
+    fn a_window_left_on_a_monitor_gone_opens_on_one_connected() {
+        let first = Monitor::new(MonitorKey::new("first", [1920, 1080]), [0, 0], [1920, 1080], 1.0).with_work_px([0, 0], [1920, 1040]);
+        let listing = craft_window::system::FakeSystem::new();
+        listing.set_monitors(vec![first]);
+        let rect = placed_with(Arc::new(listing));
+        let free = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1920.0, 1040.0));
+        assert!(free.contains_rect(rect), "{rect:?}");
+        assert_eq!(rect.size(), egui::vec2(720.0, 520.0));
+        let rect = placed_with(Arc::new(craft_window::system::NoWindows));
+        assert_eq!(rect.min, egui::pos2(2100.0, 600.0));
     }
 }

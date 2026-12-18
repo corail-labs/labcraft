@@ -8,6 +8,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+craft-behavior = { workspace = true }
 craft-dialogs = { workspace = true }
 craft-host = { workspace = true }
 craft-platform = { workspace = true }
@@ -30,6 +31,7 @@ labcraft-types = { workspace = true }
 notify = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+winit = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]
 # `App Paths\labcraft.exe`, which the MSI writes: the copy that `Install now` updates (ide.md 2).

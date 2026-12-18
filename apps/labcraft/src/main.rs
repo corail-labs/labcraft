@@ -220,7 +220,9 @@ fn open() -> ExitCode {
             let ctx = creation.egui_ctx.clone();
             let system = craft_ui_contract::runtime::env::SystemReader::start(move || ctx.request_repaint());
             let shell = craft_host::target::ShellInfo::default().backend(backend).double_click(craft_window::desktop::double_click());
-            let install = craft_ui_contract::InstallSpec::new(shell, Arc::new(craft_window::system::SystemWindows))
+            // The window system lists the monitors connected now, and again after a second: the operator window and a
+            // detached tab are placed against them (#638).
+            let install = craft_ui_contract::InstallSpec::new(shell, labcraft::monitors::listed(creation))
                 .frame(decision)
                 .system(system)
                 .app_id("labcraft")
@@ -262,12 +264,12 @@ fn ended(opened: std::thread::Result<ExitCode>) -> ExitCode {
     })
 }
 
-/// Keeps in [`WINDOW_PANIC`] what the first panic of the main thread said, its message and where it happened; the
-/// hook that was there still runs.
+/// Keeps in [`WINDOW_PANIC`] what the first panic of the main thread said, its message and where it happened, but for
+/// one that the listing of the monitors recovers; the hook that was there still runs.
 fn keep_the_panic_of_the_window() {
     let before = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
-        if std::thread::current().name() == Some("main") {
+        if std::thread::current().name() == Some("main") && !labcraft::monitors::listing() {
             let _ = WINDOW_PANIC.set(info.to_string());
         }
         before(info);
