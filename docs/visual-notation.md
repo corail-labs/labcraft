@@ -1016,7 +1016,9 @@ written on a terminal, named (3.1), the default of an input of the function, the
   reads whole, a line break drawn `↵`, an array one element per line, with a scroll bar in the editor for what does not
   hold and a last line `…` in an export; 256 lines at most, however high the box, the last one `…`. That scroll bar, on
   the right inside the box, 3 wide, from 2 below its top to 12 above its bottom, clear of the corner, which a press on any
-  of its three strokes takes first (to 2 above it in a box less than 48 high, the strokes over it), shows whenever elements do not hold, in place of the `…`, in the ink of the bars of the canvas (2.6); the wheel over the box moves its lines as long as they can move, then
+  of its three strokes takes first (to 2 above it in a box less than 48 high, the strokes over it), shows whenever
+  elements do not hold, except in a box that already shows its 256 lines. It takes the place of the `…` and uses the ink
+  of the bars of the canvas (2.6). The wheel over the box moves its lines as long as they can move, then
   pans the canvas, and with Shift or Ctrl still pans or zooms; a drag of its thumb or a click on its track moves them, as on
   the canvas: no command, no step of undo. Where they are is the window's, never in `layout`: a file opened again shows
   its first line on top. A double-click on an element half out of the box brings it in whole, and the `+` brings in the
