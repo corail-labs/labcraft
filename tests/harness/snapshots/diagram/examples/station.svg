@@ -580,9 +580,10 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <g data-wire="r" data-from="r.result" data-to="all.item go_on.b">
 <path d="M717.5 792 L730.5 792 Q736.5 792 736.5 786 L736.5 694 Q736.5 688 742.5 688 L813.5 688" style="fill: none; stroke: var(--wire-data); stroke-width: 4"/>
 <path d="M717.5 792 L730.5 792 Q736.5 792 736.5 786 L736.5 694 Q736.5 688 742.5 688 L813.5 688" style="fill: none; stroke: var(--frame-fill-2); stroke-width: 1.6"/>
-<path d="M736.5 760 L813.5 760" style="fill: none; stroke: var(--wire-data); stroke-width: 4"/>
-<path d="M736.5 760 L813.5 760" style="fill: none; stroke: var(--frame-fill-2); stroke-width: 1.6"/>
+<path d="M736.5 760 L802.5 760" style="fill: none; stroke: var(--wire-data); stroke-width: 4"/>
+<path d="M736.5 760 L802.5 760" style="fill: none; stroke: var(--frame-fill-2); stroke-width: 1.6"/>
 <circle cx="736.5" cy="760" r="3" style="fill: var(--wire-data)"/>
+<path d="M802.5 760 L813.5 760" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
 <rect x="752.36" y="753" width="50.14" height="14" rx="7" style="fill: var(--pill-fill); stroke: var(--pill-stroke); stroke-width: 1"/>
 <text x="756.36" y="763.65" font-size="10" style="fill: var(--pill-text)">.passed</text>
 <text x="721.5" y="789" font-size="10" style="fill: var(--ink-muted)">r</text>
