@@ -3371,7 +3371,8 @@ impl Canvas {
             {
                 // The new wires show at the end of the glide.
                 let Some(moving) = self.moving.as_mut().filter(|_| frame.moving) else { continue };
-                // A wire to a node moved: its preview (architecture 12.4); one inside a structure moved: with it.
+                // A wire that the drag draws otherwise, to a node moved or in its body: its preview (architecture 12.4,
+                // #707); one inside a structure moved: with it.
                 if let Some(&at) = moving.rerouted.get(&index) {
                     let shapes = moving.preview.wires.get(at).map(|(_, shapes)| shapes.as_slice()).unwrap_or_default();
                     let painted = moving.painted.entry(index).or_insert_with(|| Arc::new(Painted::of(ctx, drawing, shapes, theme, step))).clone();

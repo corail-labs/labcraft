@@ -368,10 +368,11 @@ is level with it (decision of the owner, 2026-11-24).
   first lands on the grid and the others go as far, so that a node off the grid stays off it in a group (decision of
   the owner, 2026-11-25). The
   others stay automatic and move as little as they can around it; their place still depends on the file alone (2.1),
-  so the fixed nodes are what keeps the drawing stable. While nodes are dragged, the wires that touch them take the
-  routes that the drop gives them, routed around the drawing as it is, and the other wires keep theirs; at the drop,
-  the wires of the nodes dropped keep those routes, unless a node or a terminal placed automatically moves round them,
-  or a frame grows across (architecture 12.4, #363). Setting: "fix every node at the first move". A node that an
+  so the fixed nodes are what keeps the drawing stable. While nodes are dragged, the wires of the frame where they
+  stand take the routes that the drop gives them, routed around the drawing as it is: those that touch them, and the
+  others whose route the drop changes though their nodes stay, so that nothing changes shape at the drop (decision of
+  the owner, 2026-12-18, #707); at the drop, the wires keep those routes, unless a node or a terminal placed
+  automatically moves round them, or a frame grows across (architecture 12.4, #363). Setting: "fix every node at the first move". A node that an
   agent adds without a position is placed near its neighbours, without moving the others, and stays free until
   someone moves it.
 - **A fixed node shows it.** A pin icon (`pin` of Lucide, ISC, the family of the icons of the window, attributed with the other assets; decision of the owner, 2026-11-17) in `ink.muted` (2.5), and on hover: "Position fixed

@@ -1910,14 +1910,16 @@ fuzzing looks for (12.10).
   moves few nodes is a figure, measured as the figures of stability of M0v (`cargo xtask figures`), not a memory of
   the previous drawing.
 - **The preview of a drag.** While nodes are dragged, nothing is written: the canvas moves their shapes and asks
-  `diagram` for the wires that touch them, `diagram::preview(&Drawing, &[Node], by) -> Preview`, which routes those
-  wires alone with the router, around the drawing as it is, as the drawing after the drop routes them, within a budget
-  of 4 ms *(proposed)*; over that budget, on a large function, they go on a square route through the middle. The others
-  do not move. At the drop the command writes the file, and the new drawing replaces the preview without a glide of the
-  moved nodes: the wires of the nodes dragged keep the route of the preview, unless what is placed automatically moves
-  (a node, a terminal of a frame) or a frame grows across; the other wires are to move only when their nodes move, which
-  the router does not always keep, and a figure of `cargo xtask figures` counts those that change, as the figures of
-  stability count the nodes that move (#363). The new drawing of a function of 1,000 nodes comes within 300 ms *(proposed)*, off the
+  `diagram` for the wires that the drag draws otherwise, `diagram::preview(&Drawing, &[Node], by) -> Preview`, which
+  routes again with the router the bodies where they stand, around the drawing as it is, as the drawing after the drop
+  routes them, within a budget of 4 ms *(proposed)*: the wires that touch the nodes dragged take their new routes, and
+  so do the other wires of those bodies whose route the drop changes, though their nodes stay, so that nothing changes
+  shape at the drop (decision of the owner, 2026-12-18, #707, rather than a router that keeps their routes). Over that
+  budget, on a large function, the wires that touch them go on a square route through the middle, and the others stay.
+  At the drop the command writes the file, and the new drawing replaces the preview without a glide of the moved nodes:
+  the wires keep the route of the preview, unless what is placed automatically moves (a node, a terminal of a frame) or
+  a frame grows across; a figure of `cargo xtask figures` counts the other wires that still change at the drop, as the
+  figures of stability count the nodes that move (#363). The new drawing of a function of 1,000 nodes comes within 300 ms *(proposed)*, off the
   thread of the window; the canvas keeps the preview until it comes, so no frame waits for it.
 - **What a drag recomputes decides the cuts** of the three long functions of `diagram`: `drawing` becomes "the graph and the
   sizes", "the placement" and "the routes and the shapes", each a function of its own that `preview` calls in part;
@@ -1958,10 +1960,14 @@ fuzzing looks for (12.10).
   stays within 4 ms. On a Windows laptop with a Core i7-8550U, in release, that median is 1.3 to 1.8 ms, and its slowest
   frames 2.4 to 4.6 ms. The drawing reads no clock, which WASM lacks, and a count gives the same preview everywhere.
   Past it the preview keeps the square route of step 2b, as the drag of 100 nodes of the function of 1,000 that
-  `cargo xtask frames` times does; a move by nothing routes nothing again. The tests of `diagram` hold the preview to
-  the drawing after the drop (`tests/preview.rs`); the figure of the drop drags each node of each example 16 units
-  across and 40 down, and counts, among the drags that put the node where it was dropped and after which nothing else
-  moved, those that the drop draws as the preview did, and the other wires whose route changed.
+  `cargo xtask frames` times does; a move by nothing routes nothing again. Since #707 the preview routes again the body
+  where a node dragged stands even when no wire reaches it, and `Preview::wires` holds, after the wires that touch the
+  nodes dragged, the other wires of the bodies routed again whose shapes (`net_shapes`) differ from the drawing; a wire
+  drawn as it is stays out, so that the canvas does not paint it again on each frame. The tests of `diagram` hold the
+  preview to the drawing after the drop, every wire of the body (`tests/preview.rs`); the figure of the drop drags each
+  node of each example 16 units across and 40 down, and counts, among the drags that put the node where it was dropped
+  and after which nothing else moved, those that the drop draws as the preview did, and the wires that the preview left
+  where they were whose route changed at the drop.
 - **As step 3a writes them.** The drawing lists its terminals as ports (`Drawing::ports`, `Port`), not in the SVG:
   where a wire meets each, the node or the frame it belongs to, its body, whether it takes a wire, its name as
   `wire.connect` names it (commands.md 9.2: `sq.b`, `msg.parts.2`, `n.after`, `output y` for an end, a value or

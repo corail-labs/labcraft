@@ -1270,6 +1270,61 @@ fn escape_cancels_a_drag() {
     assert!(!intents.iter().any(|intent| matches!(intent, Intent::Move { .. })), "{intents:?}");
 }
 
+/// A drag whose drop routes another wire of the body otherwise draws that wire on its new route meanwhile (#707);
+/// Escape leaves every wire as the drawing draws it, and nothing is written.
+#[test]
+fn escape_after_a_drag_that_routes_another_wire_leaves_the_drawing() {
+    // `p` reads `s` and feeds `y`. Moved 16 right, the drop routes another wire of the body otherwise: the preview tests
+    // of `diagram` hold that drag against the drop.
+    let text = "labcraft 1\n\nuse core\n\nfn main(a: f64, b: f64) -> (y: f64, w: f64) {\n    s = core.add(a, b)\n    p = core.mul(s, 2.0)\n    \
+                q = core.sub(s, a)\n    y = core.add(p, q)\n    z = core.mul(b, 3.0)\n    w = core.add(z, 1.0)\n}\n";
+    let ctx = context();
+    install_fonts(&ctx);
+    let mut canvas = Canvas::new();
+    let drawn = drawing(text, &ViewState::default());
+    canvas.set_drawing(drawn.clone(), false);
+    canvas.set_viewport(1.0, Vec2::ZERO);
+    let p = showing(&selecting(&["p"], &[], &[]));
+    frame_shown(&ctx, &mut canvas, 0.0, Vec::new(), &p);
+    let on_p = centre_of(&drawn, "p");
+    let button =
+        |at, pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };
+    let far = on_p + Vec2::new(16.0, 0.0);
+    let mut intents = Vec::new();
+    for (at, events) in [
+        vec![egui::Event::PointerMoved(on_p), button(on_p, true)],
+        vec![egui::Event::PointerMoved(on_p + Vec2::new(8.0, 0.0))],
+        vec![egui::Event::PointerMoved(far)],
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        intents.extend(frame_shown(&ctx, &mut canvas, 0.2 + at as f64 * 0.1, events, &p).2);
+    }
+    let dragged = &drawn.placed.iter().find(|placed| placed.name == "p").unwrap().key;
+    let moving = canvas.moving.as_ref().expect("a drag");
+    let others: Vec<&str> = moving
+        .preview
+        .wires
+        .iter()
+        .filter_map(|(group, _)| drawn.groups[*group].wire.as_ref())
+        .filter(|wire| wire.from_node.as_ref() != Some(dragged) && !wire.to_nodes.contains(dragged))
+        .map(|wire| wire.value.as_str())
+        .collect();
+    assert!(!others.is_empty(), "no other wire drawn otherwise during the drag, by {:?}", moving.by);
+    for (at, events) in [
+        vec![egui::Event::PointerMoved(far), key(egui::Key::Escape, egui::Modifiers::NONE)],
+        vec![egui::Event::PointerMoved(far), button(far, false)],
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        intents.extend(frame_shown(&ctx, &mut canvas, 0.6 + at as f64 * 0.1, events, &p).2);
+    }
+    assert!(canvas.moving.is_none(), "the drag goes on after Escape");
+    assert!(!intents.iter().any(|intent| matches!(intent, Intent::Move { .. })), "{intents:?}");
+}
+
 #[test]
 fn a_run_of_ctrl_and_the_arrows_is_one_move() {
     let ctx = context();
