@@ -210,7 +210,7 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <polygon points="277,261 283,264 277,267 279,264" style="fill: var(--wire-error)"/>
 </g>
 <g data-node="@15"><title>core.add</title>
-<use href="#outline-0" x="304" y="192" style="fill: var(--rgb-64748B-64748B); stroke: var(--node-stroke); stroke-width: 1"/>
+<use href="#outline-0" x="304" y="192" style="fill: var(--rgb-64748B-64748B); stroke: var(--rgb-64748B-64748B); stroke-width: 1"/>
 <use href="#icon-a464ab62d3482605" x="304" y="200" width="16" height="16"/>
 <circle cx="304" cy="200" r="3" style="fill: var(--wire-data)"/>
 <circle cx="304" cy="216" r="3" style="fill: var(--wire-data)"/>

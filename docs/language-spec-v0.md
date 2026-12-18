@@ -2933,7 +2933,7 @@ is given, is the block of a primitive and no program: a change that `fmt` undoes
 changes nothing, and changed in any other way, it is judged as any program (decisions of the owner, 2026-11-20 and
 2026-11-23). Two values in, on the first and the last
 place, for `add`, `sub`, `mul`, `div`, `pow`, `min`, `max`, the comparisons, `and`, `or`, `xor`, `shl`, `shr`,
-`quotient` and `remainder`, a block of 16 × 32 (the `fill` of the family of each; `pow`, `shl` and `shr` name their
+`quotient` and `remainder`, a block of 16 × 32 (the `fill` of the family of each, and a `stroke` of the same colour; `pow`, `shl` and `shr` name their
 inputs `x` and `exponent` or `count`):
 
 ```text
@@ -2944,6 +2944,7 @@ terminals {
     left last b
     right middle result
     fill "#64748B"
+    stroke "#64748B"
 }
 
 outline {
@@ -2960,6 +2961,7 @@ terminals {
     left middle x
     right middle result
     fill "#64748B"
+    stroke "#64748B"
 }
 
 outline {
@@ -2975,6 +2977,7 @@ terminals {
     left 3
     right middle result
     fill "#7E6B8C"
+    stroke "#7E6B8C"
 }
 
 outline {

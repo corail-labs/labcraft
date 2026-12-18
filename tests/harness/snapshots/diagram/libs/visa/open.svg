@@ -517,7 +517,7 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <rect x="600" y="1021" width="6" height="6" style="fill: var(--wire-resource)"/>
 </g>
 <g data-node="v6"><title>core.gt</title>
-<use href="#outline-0" x="651" y="1088" style="fill: var(--rgb-557F88-557F88); stroke: var(--node-stroke); stroke-width: 1"/>
+<use href="#outline-0" x="651" y="1088" style="fill: var(--rgb-557F88-557F88); stroke: var(--rgb-557F88-557F88); stroke-width: 1"/>
 <use href="#icon-450a415aa71b7265" x="651" y="1096" width="16" height="16"/>
 <circle cx="651" cy="1096" r="3" style="fill: var(--wire-data)"/>
 <circle cx="651" cy="1112" r="3" style="fill: var(--wire-data)"/>

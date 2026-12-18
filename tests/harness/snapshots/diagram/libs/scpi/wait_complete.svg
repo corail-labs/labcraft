@@ -149,7 +149,7 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <polygon points="392,173 398,176 392,179 394,176" style="fill: var(--wire-error)"/>
 </g>
 <g data-node="other"><title>core.ne</title>
-<use href="#outline-0" x="443" y="144" style="fill: var(--rgb-557F88-557F88); stroke: var(--node-stroke); stroke-width: 1"/>
+<use href="#outline-0" x="443" y="144" style="fill: var(--rgb-557F88-557F88); stroke: var(--rgb-557F88-557F88); stroke-width: 1"/>
 <use href="#icon-74abc996cefed113" x="443" y="152" width="16" height="16"/>
 <circle cx="443" cy="152" r="3" style="fill: var(--wire-data)"/>
 <circle cx="443" cy="168" r="3" style="fill: var(--wire-data)"/>

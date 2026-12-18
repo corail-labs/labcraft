@@ -112,7 +112,7 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <circle cx="209.2" cy="456" r="3" style="fill: var(--wire-data)"/>
 </g>
 <g data-node="word"><title>core.add</title>
-<use href="#outline-0" x="291" y="448" style="fill: var(--rgb-64748B-64748B); stroke: var(--node-stroke); stroke-width: 1"/>
+<use href="#outline-0" x="291" y="448" style="fill: var(--rgb-64748B-64748B); stroke: var(--rgb-64748B-64748B); stroke-width: 1"/>
 <use href="#icon-a464ab62d3482605" x="291" y="456" width="16" height="16"/>
 <circle cx="291" cy="456" r="3" style="fill: var(--wire-data)"/>
 <circle cx="291" cy="472" r="3" style="fill: var(--wire-data)"/>

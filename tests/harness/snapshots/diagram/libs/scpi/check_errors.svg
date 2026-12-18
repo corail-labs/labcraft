@@ -252,7 +252,7 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <polygon points="1400,421 1406,424 1400,427 1402,424" style="fill: var(--wire-error)"/>
 </g>
 <g data-node="i2"><title>core.add</title>
-<use href="#outline-0" x="347" y="352" style="fill: var(--rgb-64748B-64748B); stroke: var(--node-stroke); stroke-width: 1"/>
+<use href="#outline-0" x="347" y="352" style="fill: var(--rgb-64748B-64748B); stroke: var(--rgb-64748B-64748B); stroke-width: 1"/>
 <use href="#icon-a464ab62d3482605" x="347" y="360" width="16" height="16"/>
 <circle cx="347" cy="360" r="3" style="fill: var(--wire-data)"/>
 <circle cx="347" cy="376" r="3" style="fill: var(--wire-data)"/>
@@ -262,7 +262,7 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <polyline points="336,376 344,376" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
 </g>
 <g data-node="full"><title>core.ge</title>
-<use href="#outline-0" x="467" y="344" style="fill: var(--rgb-557F88-557F88); stroke: var(--node-stroke); stroke-width: 1"/>
+<use href="#outline-0" x="467" y="344" style="fill: var(--rgb-557F88-557F88); stroke: var(--rgb-557F88-557F88); stroke-width: 1"/>
 <use href="#icon-837d05473d228145" x="467" y="352" width="16" height="16"/>
 <circle cx="467" cy="352" r="3" style="fill: var(--wire-data)"/>
 <circle cx="467" cy="368" r="3" style="fill: var(--wire-data)"/>
@@ -326,7 +326,7 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <polygon points="656,429 662,432 656,435 658,432" style="fill: var(--wire-error)"/>
 </g>
 <g data-node="done"><title>core.eq</title>
-<use href="#outline-0" x="715" y="400" style="fill: var(--rgb-557F88-557F88); stroke: var(--node-stroke); stroke-width: 1"/>
+<use href="#outline-0" x="715" y="400" style="fill: var(--rgb-557F88-557F88); stroke: var(--rgb-557F88-557F88); stroke-width: 1"/>
 <use href="#icon-dc3441969d30c968" x="715" y="408" width="16" height="16"/>
 <circle cx="715" cy="408" r="3" style="fill: var(--wire-data)"/>
 <circle cx="715" cy="424" r="3" style="fill: var(--wire-data)"/>
@@ -408,7 +408,7 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <text x="1136.9" y="483.65" font-size="10" style="fill: var(--node-title)">added</text>
 </g>
 <g data-node="stop"><title>core.or</title>
-<use href="#outline-0" x="771" y="152" style="fill: var(--rgb-686B9E-686B9E); stroke: var(--node-stroke); stroke-width: 1"/>
+<use href="#outline-0" x="771" y="152" style="fill: var(--rgb-686B9E-686B9E); stroke: var(--rgb-686B9E-686B9E); stroke-width: 1"/>
 <use href="#icon-beefa4ce14f1b38c" x="771" y="160" width="16" height="16"/>
 <polygon points="771,157 774,160 771,163 768,160" style="fill: var(--wire-data)"/>
 <polygon points="771,173 774,176 771,179 768,176" style="fill: var(--wire-data)"/>

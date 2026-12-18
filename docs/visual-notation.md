@@ -1384,11 +1384,12 @@ at the middle of the right edge, so that its shape says which way the data go (d
 M0v). The cut is moderate, so that it reads as a block with cut corners, not as an arrow; like a block, its corners
 are rounded by 2, those of the cut too. From 32 high (three places on a side, or a D grown to it), its body leaves 4 of the box
 above and below, so that a tall D stays as light as one of 16 (decided 2026-11-22). Its glyph is the icon of its file
-(spec A.1, from M1), white on the `fill` that the file gives: a shade of slate per family, neutral in both themes and far
+(spec A.1, from M1), white on the `fill` that the file gives, `fill` and `stroke` alike: a shade of slate per family, neutral in both themes and far
 from the colours that say something (`wire.resource`, `mark.invalid`, `select.stroke`, `node.active`) (decided
 2026-11-20; the families 2026-11-22): `#64748B` for arithmetic (`add` to `max`), `#557F88` for the comparisons,
 `#686B9E` for logic and the integers (`and`, `or`, `xor`, `not`, `shl`, `shr`, `quotient`, `remainder`), `#7E6B8C` for
-`select`, `#7F7464` for the units and the conversions. The unit of `with_unit` and `unitless`, with its arrow, stays a text, in the same
+`select`, `#7F7464` for the units and the conversions. A block of a full colour has no visible outline, a block with a
+neutral body has one (decision of the owner, 2026-12-18). The unit of `with_unit` and `unitless`, with its arrow, stays a text, in the same
 ink. The list is closed (N-4):
 
 | Glyph | Primitives |

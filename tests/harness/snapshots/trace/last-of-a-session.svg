@@ -208,7 +208,7 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <polyline points="336,176 344,176" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
 </g>
 <g data-node="@14"><title>core.add</title>
-<use href="#outline-0" x="347" y="104" style="fill: var(--rgb-64748B-64748B); stroke: var(--node-stroke); stroke-width: 1"/>
+<use href="#outline-0" x="347" y="104" style="fill: var(--rgb-64748B-64748B); stroke: var(--rgb-64748B-64748B); stroke-width: 1"/>
 <use href="#icon-a464ab62d3482605" x="347" y="112" width="16" height="16"/>
 <circle cx="347" cy="112" r="3" style="fill: var(--wire-data)"/>
 <circle cx="347" cy="128" r="3" style="fill: var(--wire-data)"/>

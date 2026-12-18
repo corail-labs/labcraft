@@ -76,14 +76,14 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <text x="264.9" y="211.65" font-size="10" style="fill: var(--node-title)">until</text>
 </g>
 <g data-node="done"><title>core.ge</title>
-<use href="#outline-0" x="211" y="152" style="fill: var(--rgb-557F88-557F88); stroke: var(--node-stroke); stroke-width: 1"/>
+<use href="#outline-0" x="211" y="152" style="fill: var(--rgb-557F88-557F88); stroke: var(--rgb-557F88-557F88); stroke-width: 1"/>
 <use href="#icon-837d05473d228145" x="211" y="160" width="16" height="16"/>
 <circle cx="211" cy="160" r="3" style="fill: var(--wire-data)"/>
 <circle cx="211" cy="176" r="3" style="fill: var(--wire-data)"/>
 <polygon points="227,165 230,168 227,171 224,168" style="fill: var(--wire-data)"/>
 </g>
 <g data-node="@9"><title>core.add</title>
-<use href="#outline-0" x="211" y="96" style="fill: var(--rgb-64748B-64748B); stroke: var(--node-stroke); stroke-width: 1"/>
+<use href="#outline-0" x="211" y="96" style="fill: var(--rgb-64748B-64748B); stroke: var(--rgb-64748B-64748B); stroke-width: 1"/>
 <use href="#icon-a464ab62d3482605" x="211" y="104" width="16" height="16"/>
 <circle cx="211" cy="104" r="3" style="fill: var(--wire-data)"/>
 <circle cx="211" cy="120" r="3" style="fill: var(--wire-data)"/>

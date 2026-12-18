@@ -171,13 +171,13 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <text x="295.36" y="139.65" font-size="10" style="fill: var(--node-title)">nothing</text>
 </g>
 <g data-node="a"><title>core.abs</title>
-<use href="#outline-0" x="205.5" y="240" style="fill: var(--rgb-64748B-64748B); stroke: var(--node-stroke); stroke-width: 1"/>
+<use href="#outline-0" x="205.5" y="240" style="fill: var(--rgb-64748B-64748B); stroke: var(--rgb-64748B-64748B); stroke-width: 1"/>
 <use href="#icon-265c49932d119857" x="205.5" y="240" width="16" height="16"/>
 <circle cx="205.5" cy="248" r="3" style="fill: var(--wire-data)"/>
 <circle cx="220.67" cy="248" r="3" style="fill: var(--wire-data)"/>
 </g>
 <g data-node="b"><title>core.mul</title>
-<use href="#outline-1" x="245.5" y="104" style="fill: var(--rgb-64748B-64748B); stroke: var(--node-stroke); stroke-width: 1"/>
+<use href="#outline-1" x="245.5" y="104" style="fill: var(--rgb-64748B-64748B); stroke: var(--rgb-64748B-64748B); stroke-width: 1"/>
 <use href="#icon-f72059769a98a2ea" x="245.5" y="112" width="16" height="16"/>
 <circle cx="245.5" cy="112" r="3" style="fill: var(--wire-data)"/>
 <circle cx="245.5" cy="128" r="3" style="fill: var(--wire-data)"/>

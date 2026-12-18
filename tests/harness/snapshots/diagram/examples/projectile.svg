@@ -362,28 +362,28 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <text x="1112.9" y="555.65" font-size="10" style="fill: var(--node-title)">until</text>
 </g>
 <g data-node="dx"><title>core.mul</title>
-<use href="#outline-0" x="579" y="328" style="fill: var(--rgb-64748B-64748B); stroke: var(--node-stroke); stroke-width: 1"/>
+<use href="#outline-0" x="579" y="328" style="fill: var(--rgb-64748B-64748B); stroke: var(--rgb-64748B-64748B); stroke-width: 1"/>
 <use href="#icon-f72059769a98a2ea" x="579" y="336" width="16" height="16"/>
 <circle cx="579" cy="336" r="3" style="fill: var(--wire-data)"/>
 <circle cx="579" cy="352" r="3" style="fill: var(--wire-data)"/>
 <circle cx="595" cy="344" r="3" style="fill: var(--wire-data)"/>
 </g>
 <g data-node="dy"><title>core.mul</title>
-<use href="#outline-0" x="579" y="384" style="fill: var(--rgb-64748B-64748B); stroke: var(--node-stroke); stroke-width: 1"/>
+<use href="#outline-0" x="579" y="384" style="fill: var(--rgb-64748B-64748B); stroke: var(--rgb-64748B-64748B); stroke-width: 1"/>
 <use href="#icon-f72059769a98a2ea" x="579" y="392" width="16" height="16"/>
 <circle cx="579" cy="392" r="3" style="fill: var(--wire-data)"/>
 <circle cx="579" cy="408" r="3" style="fill: var(--wire-data)"/>
 <circle cx="595" cy="400" r="3" style="fill: var(--wire-data)"/>
 </g>
 <g data-node="ny"><title>core.add</title>
-<use href="#outline-0" x="627" y="376" style="fill: var(--rgb-64748B-64748B); stroke: var(--node-stroke); stroke-width: 1"/>
+<use href="#outline-0" x="627" y="376" style="fill: var(--rgb-64748B-64748B); stroke: var(--rgb-64748B-64748B); stroke-width: 1"/>
 <use href="#icon-a464ab62d3482605" x="627" y="384" width="16" height="16"/>
 <circle cx="627" cy="384" r="3" style="fill: var(--wire-data)"/>
 <circle cx="627" cy="400" r="3" style="fill: var(--wire-data)"/>
 <circle cx="643" cy="392" r="3" style="fill: var(--wire-data)"/>
 </g>
 <g data-node="landed"><title>core.le</title>
-<use href="#outline-0" x="723" y="384" style="fill: var(--rgb-557F88-557F88); stroke: var(--node-stroke); stroke-width: 1"/>
+<use href="#outline-0" x="723" y="384" style="fill: var(--rgb-557F88-557F88); stroke: var(--rgb-557F88-557F88); stroke-width: 1"/>
 <use href="#icon-27abccef3d32ed80" x="723" y="392" width="16" height="16"/>
 <circle cx="723" cy="392" r="3" style="fill: var(--wire-data)"/>
 <circle cx="723" cy="408" r="3" style="fill: var(--wire-data)"/>
@@ -393,116 +393,116 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <polyline points="712,408 720,408" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
 </g>
 <g data-node="vx2"><title>core.mul</title>
-<use href="#outline-0" x="579" y="160" style="fill: var(--rgb-64748B-64748B); stroke: var(--node-stroke); stroke-width: 1"/>
+<use href="#outline-0" x="579" y="160" style="fill: var(--rgb-64748B-64748B); stroke: var(--rgb-64748B-64748B); stroke-width: 1"/>
 <use href="#icon-f72059769a98a2ea" x="579" y="168" width="16" height="16"/>
 <circle cx="579" cy="168" r="3" style="fill: var(--wire-data)"/>
 <circle cx="579" cy="184" r="3" style="fill: var(--wire-data)"/>
 <circle cx="595" cy="176" r="3" style="fill: var(--wire-data)"/>
 </g>
 <g data-node="vy2"><title>core.mul</title>
-<use href="#outline-0" x="579" y="272" style="fill: var(--rgb-64748B-64748B); stroke: var(--node-stroke); stroke-width: 1"/>
+<use href="#outline-0" x="579" y="272" style="fill: var(--rgb-64748B-64748B); stroke: var(--rgb-64748B-64748B); stroke-width: 1"/>
 <use href="#icon-f72059769a98a2ea" x="579" y="280" width="16" height="16"/>
 <circle cx="579" cy="280" r="3" style="fill: var(--wire-data)"/>
 <circle cx="579" cy="296" r="3" style="fill: var(--wire-data)"/>
 <circle cx="595" cy="288" r="3" style="fill: var(--wire-data)"/>
 </g>
 <g data-node="v2"><title>core.add</title>
-<use href="#outline-0" x="627" y="168" style="fill: var(--rgb-64748B-64748B); stroke: var(--node-stroke); stroke-width: 1"/>
+<use href="#outline-0" x="627" y="168" style="fill: var(--rgb-64748B-64748B); stroke: var(--rgb-64748B-64748B); stroke-width: 1"/>
 <use href="#icon-a464ab62d3482605" x="627" y="176" width="16" height="16"/>
 <circle cx="627" cy="176" r="3" style="fill: var(--wire-data)"/>
 <circle cx="627" cy="192" r="3" style="fill: var(--wire-data)"/>
 <circle cx="643" cy="184" r="3" style="fill: var(--wire-data)"/>
 </g>
 <g data-node="speed"><title>core.sqrt</title>
-<use href="#outline-1" x="723" y="176" style="fill: var(--rgb-64748B-64748B); stroke: var(--node-stroke); stroke-width: 1"/>
+<use href="#outline-1" x="723" y="176" style="fill: var(--rgb-64748B-64748B); stroke: var(--rgb-64748B-64748B); stroke-width: 1"/>
 <use href="#icon-1157d11f38ea7139" x="723" y="176" width="16" height="16"/>
 <circle cx="723" cy="184" r="3" style="fill: var(--wire-data)"/>
 <circle cx="738.17" cy="184" r="3" style="fill: var(--wire-data)"/>
 </g>
 <g data-node="ks"><title>core.mul</title>
-<use href="#outline-0" x="763" y="160" style="fill: var(--rgb-64748B-64748B); stroke: var(--node-stroke); stroke-width: 1"/>
+<use href="#outline-0" x="763" y="160" style="fill: var(--rgb-64748B-64748B); stroke: var(--rgb-64748B-64748B); stroke-width: 1"/>
 <use href="#icon-f72059769a98a2ea" x="763" y="168" width="16" height="16"/>
 <circle cx="763" cy="168" r="3" style="fill: var(--wire-data)"/>
 <circle cx="763" cy="184" r="3" style="fill: var(--wire-data)"/>
 <circle cx="779" cy="176" r="3" style="fill: var(--wire-data)"/>
 </g>
 <g data-node="kvx"><title>core.mul</title>
-<use href="#outline-0" x="811" y="112" style="fill: var(--rgb-64748B-64748B); stroke: var(--node-stroke); stroke-width: 1"/>
+<use href="#outline-0" x="811" y="112" style="fill: var(--rgb-64748B-64748B); stroke: var(--rgb-64748B-64748B); stroke-width: 1"/>
 <use href="#icon-f72059769a98a2ea" x="811" y="120" width="16" height="16"/>
 <circle cx="811" cy="120" r="3" style="fill: var(--wire-data)"/>
 <circle cx="811" cy="136" r="3" style="fill: var(--wire-data)"/>
 <circle cx="827" cy="128" r="3" style="fill: var(--wire-data)"/>
 </g>
 <g data-node="ax"><title>core.neg</title>
-<use href="#outline-1" x="851" y="120" style="fill: var(--rgb-64748B-64748B); stroke: var(--node-stroke); stroke-width: 1"/>
+<use href="#outline-1" x="851" y="120" style="fill: var(--rgb-64748B-64748B); stroke: var(--rgb-64748B-64748B); stroke-width: 1"/>
 <use href="#icon-02fd12bcdffc4bae" x="851" y="120" width="16" height="16"/>
 <circle cx="851" cy="128" r="3" style="fill: var(--wire-data)"/>
 <circle cx="866.17" cy="128" r="3" style="fill: var(--wire-data)"/>
 </g>
 <g data-node="dvx"><title>core.mul</title>
-<use href="#outline-0" x="899" y="120" style="fill: var(--rgb-64748B-64748B); stroke: var(--node-stroke); stroke-width: 1"/>
+<use href="#outline-0" x="899" y="120" style="fill: var(--rgb-64748B-64748B); stroke: var(--rgb-64748B-64748B); stroke-width: 1"/>
 <use href="#icon-f72059769a98a2ea" x="899" y="128" width="16" height="16"/>
 <circle cx="899" cy="128" r="3" style="fill: var(--wire-data)"/>
 <circle cx="899" cy="144" r="3" style="fill: var(--wire-data)"/>
 <circle cx="915" cy="136" r="3" style="fill: var(--wire-data)"/>
 </g>
 <g data-node="kvy"><title>core.mul</title>
-<use href="#outline-0" x="811" y="168" style="fill: var(--rgb-64748B-64748B); stroke: var(--node-stroke); stroke-width: 1"/>
+<use href="#outline-0" x="811" y="168" style="fill: var(--rgb-64748B-64748B); stroke: var(--rgb-64748B-64748B); stroke-width: 1"/>
 <use href="#icon-f72059769a98a2ea" x="811" y="176" width="16" height="16"/>
 <circle cx="811" cy="176" r="3" style="fill: var(--wire-data)"/>
 <circle cx="811" cy="192" r="3" style="fill: var(--wire-data)"/>
 <circle cx="827" cy="184" r="3" style="fill: var(--wire-data)"/>
 </g>
 <g data-node="drag_y"><title>core.neg</title>
-<use href="#outline-1" x="851" y="176" style="fill: var(--rgb-64748B-64748B); stroke: var(--node-stroke); stroke-width: 1"/>
+<use href="#outline-1" x="851" y="176" style="fill: var(--rgb-64748B-64748B); stroke: var(--rgb-64748B-64748B); stroke-width: 1"/>
 <use href="#icon-02fd12bcdffc4bae" x="851" y="176" width="16" height="16"/>
 <circle cx="851" cy="184" r="3" style="fill: var(--wire-data)"/>
 <circle cx="866.17" cy="184" r="3" style="fill: var(--wire-data)"/>
 </g>
 <g data-node="ay"><title>core.sub</title>
-<use href="#outline-0" x="899" y="176" style="fill: var(--rgb-64748B-64748B); stroke: var(--node-stroke); stroke-width: 1"/>
+<use href="#outline-0" x="899" y="176" style="fill: var(--rgb-64748B-64748B); stroke: var(--rgb-64748B-64748B); stroke-width: 1"/>
 <use href="#icon-15545918ca89e3ce" x="899" y="184" width="16" height="16"/>
 <circle cx="899" cy="184" r="3" style="fill: var(--wire-data)"/>
 <circle cx="899" cy="200" r="3" style="fill: var(--wire-data)"/>
 <circle cx="915" cy="192" r="3" style="fill: var(--wire-data)"/>
 </g>
 <g data-node="dvy"><title>core.mul</title>
-<use href="#outline-0" x="947" y="184" style="fill: var(--rgb-64748B-64748B); stroke: var(--node-stroke); stroke-width: 1"/>
+<use href="#outline-0" x="947" y="184" style="fill: var(--rgb-64748B-64748B); stroke: var(--rgb-64748B-64748B); stroke-width: 1"/>
 <use href="#icon-f72059769a98a2ea" x="947" y="192" width="16" height="16"/>
 <circle cx="947" cy="192" r="3" style="fill: var(--wire-data)"/>
 <circle cx="947" cy="208" r="3" style="fill: var(--wire-data)"/>
 <circle cx="963" cy="200" r="3" style="fill: var(--wire-data)"/>
 </g>
 <g data-node="@41"><title>core.add</title>
-<use href="#outline-0" x="579" y="216" style="fill: var(--rgb-64748B-64748B); stroke: var(--node-stroke); stroke-width: 1"/>
+<use href="#outline-0" x="579" y="216" style="fill: var(--rgb-64748B-64748B); stroke: var(--rgb-64748B-64748B); stroke-width: 1"/>
 <use href="#icon-a464ab62d3482605" x="579" y="224" width="16" height="16"/>
 <circle cx="579" cy="224" r="3" style="fill: var(--wire-data)"/>
 <circle cx="579" cy="240" r="3" style="fill: var(--wire-data)"/>
 <circle cx="595" cy="232" r="3" style="fill: var(--wire-data)"/>
 </g>
 <g data-node="@42"><title>core.max</title>
-<use href="#outline-0" x="723" y="328" style="fill: var(--rgb-64748B-64748B); stroke: var(--node-stroke); stroke-width: 1"/>
+<use href="#outline-0" x="723" y="328" style="fill: var(--rgb-64748B-64748B); stroke: var(--rgb-64748B-64748B); stroke-width: 1"/>
 <use href="#icon-7b80fc8e1fde499d" x="723" y="336" width="16" height="16"/>
 <circle cx="723" cy="336" r="3" style="fill: var(--wire-data)"/>
 <circle cx="723" cy="352" r="3" style="fill: var(--wire-data)"/>
 <circle cx="739" cy="344" r="3" style="fill: var(--wire-data)"/>
 </g>
 <g data-node="@43"><title>core.add</title>
-<use href="#outline-0" x="947" y="112" style="fill: var(--rgb-64748B-64748B); stroke: var(--node-stroke); stroke-width: 1"/>
+<use href="#outline-0" x="947" y="112" style="fill: var(--rgb-64748B-64748B); stroke: var(--rgb-64748B-64748B); stroke-width: 1"/>
 <use href="#icon-a464ab62d3482605" x="947" y="120" width="16" height="16"/>
 <circle cx="947" cy="120" r="3" style="fill: var(--wire-data)"/>
 <circle cx="947" cy="136" r="3" style="fill: var(--wire-data)"/>
 <circle cx="963" cy="128" r="3" style="fill: var(--wire-data)"/>
 </g>
 <g data-node="@44"><title>core.add</title>
-<use href="#outline-0" x="987" y="176" style="fill: var(--rgb-64748B-64748B); stroke: var(--node-stroke); stroke-width: 1"/>
+<use href="#outline-0" x="987" y="176" style="fill: var(--rgb-64748B-64748B); stroke: var(--rgb-64748B-64748B); stroke-width: 1"/>
 <use href="#icon-a464ab62d3482605" x="987" y="184" width="16" height="16"/>
 <circle cx="987" cy="184" r="3" style="fill: var(--wire-data)"/>
 <circle cx="987" cy="200" r="3" style="fill: var(--wire-data)"/>
 <circle cx="1003" cy="192" r="3" style="fill: var(--wire-data)"/>
 </g>
 <g data-node="@45"><title>core.add</title>
-<use href="#outline-0" x="627" y="320" style="fill: var(--rgb-64748B-64748B); stroke: var(--node-stroke); stroke-width: 1"/>
+<use href="#outline-0" x="627" y="320" style="fill: var(--rgb-64748B-64748B); stroke: var(--rgb-64748B-64748B); stroke-width: 1"/>
 <use href="#icon-a464ab62d3482605" x="627" y="328" width="16" height="16"/>
 <circle cx="627" cy="328" r="3" style="fill: var(--wire-data)"/>
 <circle cx="627" cy="344" r="3" style="fill: var(--wire-data)"/>

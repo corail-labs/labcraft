@@ -127,14 +127,14 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <text x="467.32" y="251.65" font-size="10" style="fill: var(--node-title)">full_seen</text>
 </g>
 <g data-node="sum"><title>core.add</title>
-<use href="#outline-0" x="325.5" y="128" style="fill: var(--rgb-64748B-64748B); stroke: var(--node-stroke); stroke-width: 1"/>
+<use href="#outline-0" x="325.5" y="128" style="fill: var(--rgb-64748B-64748B); stroke: var(--rgb-64748B-64748B); stroke-width: 1"/>
 <use href="#icon-a464ab62d3482605" x="325.5" y="136" width="16" height="16"/>
 <circle cx="325.5" cy="136" r="3" style="fill: var(--wire-data)"/>
 <circle cx="325.5" cy="152" r="3" style="fill: var(--wire-data)"/>
 <circle cx="341.5" cy="144" r="3" style="fill: var(--wire-data)"/>
 </g>
 <g data-node="full"><title>core.gt</title>
-<use href="#outline-0" x="405.5" y="136" style="fill: var(--rgb-557F88-557F88); stroke: var(--node-stroke); stroke-width: 1"/>
+<use href="#outline-0" x="405.5" y="136" style="fill: var(--rgb-557F88-557F88); stroke: var(--rgb-557F88-557F88); stroke-width: 1"/>
 <use href="#icon-450a415aa71b7265" x="405.5" y="144" width="16" height="16"/>
 <circle cx="405.5" cy="144" r="3" style="fill: var(--wire-data)"/>
 <circle cx="405.5" cy="160" r="3" style="fill: var(--wire-data)"/>
