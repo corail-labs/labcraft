@@ -4,6 +4,7 @@
 use crate::style;
 use labcraft_types::WireName;
 use labcraft_types::text::Ink;
+use std::collections::BTreeSet;
 
 /// A drawing as data, for the web viewer (feature `serde`).
 #[cfg(feature = "serde")]
@@ -607,6 +608,10 @@ pub struct WireOf {
     /// the SVG.
     #[cfg_attr(feature = "serde", serde(default))]
     pub arm_sources: Vec<Option<String>>,
+    /// By reader, in the order of `readers`: the branch that "Remove this branch" takes away (notation 2.6), none for a
+    /// reader that `wire.disconnect` does not take, one with no name (`named`) or the notifier of an arm. Not in the SVG.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub branches: Vec<Option<BranchOf>>,
     /// The line of the file that leaves it open (spec 11), for the mark of its `LC5025`; none for a wire that reaches a reader.
     /// Not in the SVG.
     #[cfg_attr(feature = "serde", serde(default))]
@@ -615,6 +620,59 @@ pub struct WireOf {
     /// (notation 2.7); none for a wire that reaches a reader. Not in the SVG.
     #[cfg_attr(feature = "serde", serde(default))]
     pub open: Option<OpenPoints>,
+}
+
+impl WireOf {
+    /// The readers whose branch runs along the segment nearest `at`, within `reach`, both in hundredths: the one reader
+    /// of a branch of its own, every reader that shares a trunk or a junction (notation 2.6, "Remove this branch"), none
+    /// away from the wire.
+    pub fn readers_at(&self, at: (i64, i64), reach: i64) -> Vec<usize> {
+        // How far `at` is from the orthogonal segment `a`–`b`, along the axis where it is farther.
+        let distance = |a: (i64, i64), b: (i64, i64)| {
+            let x = at.0.clamp(a.0.min(b.0), a.0.max(b.0));
+            let y = at.1.clamp(a.1.min(b.1), a.1.max(b.1));
+            (at.0 - x).abs().max((at.1 - y).abs())
+        };
+        let nearest: Vec<Option<i64>> = self
+            .readers
+            .iter()
+            .map(|(_, points)| {
+                points
+                    .windows(2)
+                    .filter_map(|pair| match pair {
+                        [a, b] => Some(distance(*a, *b)),
+                        _ => None,
+                    })
+                    .min()
+            })
+            .collect();
+        let Some(least) = nearest.iter().flatten().copied().min().filter(|&least| least <= reach) else { return Vec::new() };
+        nearest.iter().enumerate().filter(|(_, found)| **found == Some(least)).map(|(reader, _)| reader).collect()
+    }
+
+    /// What a right-click at `at` can take away (notation 2.6), within `reach`, both in hundredths: the branches of the
+    /// readers that [`WireOf::readers_at`] gives; one alone is "Remove this branch". Nothing on a wire of one branch that
+    /// `wire.disconnect` takes, which Delete takes away (decision of the owner, 2026-12-18): a reader that no command
+    /// names (the notifier of an arm, a node with no name) does not count, nor a second reader of the same name.
+    pub fn branches_at(&self, at: (i64, i64), reach: i64) -> Vec<&BranchOf> {
+        let named: BTreeSet<&WireName> = self.branches.iter().flatten().map(|branch| &branch.wire).collect();
+        if named.len() < 2 {
+            return Vec::new();
+        }
+        self.readers_at(at, reach).into_iter().filter_map(|reader| self.branches.get(reader)?.as_ref()).collect()
+    }
+}
+
+/// A branch of a wire that `wire.disconnect` takes away alone (notation 2.6).
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct BranchOf {
+    /// The wire as `wire.disconnect` names it, with its arm when the name alone is ambiguous.
+    pub wire: WireName,
+    /// Its reader as the context menu names it: the node alone when it reads the value once (`a`), its input when it reads
+    /// it more than once (`a.x`, `a.y`), the part of a structure or the output otherwise (decision of the owner,
+    /// 2026-12-18).
+    pub reader: String,
 }
 
 /// The end and the waypoints of an open wire, in hundredths from the top-left corner of the frame of its value (spec 11).

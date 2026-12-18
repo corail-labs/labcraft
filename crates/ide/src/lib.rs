@@ -5533,6 +5533,14 @@ impl Content<'_> {
                         self.ide.edits.push((function.to_owned(), reply, None));
                     }
                 }
+                // One branch of a wire taken away from its menu (notation 2.6, #758).
+                Intent::Disconnect(wire) => {
+                    if let Some(file) = file_of(view, function) {
+                        let params = insert::with_arm(json!({ "file": file, "wire": wire.wire }), wire.arm.as_deref());
+                        let reply = self.host.send("wire.disconnect", params);
+                        self.ide.edits.push((function.to_owned(), reply, None));
+                    }
+                }
                 // A segment moved by hand (notation 2.4): every wire it moves, in one step.
                 Intent::Route(routes) => {
                     if let Some(file) = file_of(view, function) {

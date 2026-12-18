@@ -55,6 +55,7 @@ pub mod sources;
 pub mod touched;
 mod values;
 pub(crate) mod view;
+mod wire_menu;
 pub(crate) mod wiring;
 
 pub use blockview::{BlockIntent, BlockView, MAX_ENLARGED, enlarged_zoom, swatch};
@@ -196,6 +197,8 @@ pub enum Intent {
     Leave(Leave),
     /// Delete on an open wire (notation 2.7): `wire.disconnect` of `value -> ?` at its end.
     RemoveOpen(OpenEnd),
+    /// "Remove this branch" in the menu of a wire (notation 2.6): `wire.disconnect` of that wire, with its arm.
+    Disconnect(labcraft_types::WireName),
     /// A segment of an open wire moved by hand (notation 2.7): `wire.route` of `value -> ?` at its end, with these points
     /// in units of the frame of its value; its end stays.
     RouteOpen { open: OpenEnd, via: Vec<(i64, i64)> },
@@ -463,8 +466,8 @@ pub struct Canvas {
     sliding: Option<edge::Sliding>,
     /// A terminal of a block moved by Alt and a drag (notation 2.4).
     block_drag: Option<blockdrag::BlockDrag>,
-    /// The wire routed by hand that a right-click was on, by its group, for its menu (notation 2.4).
-    wire_context: Option<usize>,
+    /// The menu of the wire that a right-click was on: "Arrange this wire" (notation 2.4), "Remove this branch" (2.6).
+    wire_context: Option<wire_menu::WireMenu>,
     /// The room of the last frame, on the screen: where quick insertion opens.
     rect: Rect,
     /// The field in place open (notation 2.6).
@@ -1677,8 +1680,8 @@ impl Canvas {
         self.naming = naming::Naming::new(drawing, found, at);
     }
 
-    /// A right-click on a fixed node opens its menu: "Remove the fixed position"; on a wire routed by hand, "Arrange this
-    /// wire" (notation 2.4).
+    /// A right-click on a fixed node opens its menu: "Remove the fixed position"; on a wire, its menu: "Arrange this wire"
+    /// on one routed by hand (notation 2.4), "Take a field" (2.7), "Remove this branch" (2.6).
     fn fixed_menu(&mut self, response: &Response, frame: &Frame, shown: &Shown, input: &mut Input) {
         // A wire by clicks: the list of nodes, filtered, the bends kept (notation 2.7).
         if response.secondary_clicked() && self.wiring_by_clicks() {
@@ -1698,15 +1701,16 @@ impl Canvas {
                 .filter(|&at| port_at(&frame.drawing, at, (6.0 / self.viewport.zoom).max(5.0), &visible).is_none())
                 .and_then(|at| self.open_under(frame, at))
                 .map(|(found, _)| found.end);
-            // A wire routed by hand within reach has its menu, over a node too; otherwise the node under the pointer.
-            // So has a wire of a struct, off a node: "Take a field ▸" (notation 2.7).
+            // A wire routed by hand within reach has its menu, over a node too; so has a wire of a struct, off a node: "Take
+            // a field" (notation 2.7); a branch to take away, only where a click would take the wire, not a terminal or a
+            // node (notation 2.6); otherwise the node under the pointer.
             self.wire_context = frame.ctx.input(|input| input.pointer.interact_pos()).map(unit_of).and_then(|at| {
-                select::wire_at(&frame.drawing, &frame.groups, at, reach, &visible).filter(|&group| {
-                    !routed(&frame.drawing, group).is_empty()
-                        || (frame.hovered.is_none()
-                            && wiring::source_of_group(&frame.drawing, group)
-                                .is_some_and(|source| !paths::of_value(&frame.drawing, source).is_empty()))
-                })
+                let group = select::wire_at(&frame.drawing, &frame.groups, at, reach, &visible)?;
+                let bare = port_at(&frame.drawing, at, (6.0 / self.viewport.zoom).max(5.0), &visible).is_none()
+                    && matches!(select::hit(&frame.drawing, &self.index, &frame.groups, at, reach, &visible), Some(Hit::Wire(_)));
+                let fields = frame.hovered.is_none()
+                    && wiring::source_of_group(&frame.drawing, group).is_some_and(|source| !paths::of_value(&frame.drawing, source).is_empty());
+                wire_menu::WireMenu::at(&frame.drawing, group, at, reach, bare, fields)
             });
             // The tab and the terminal under the pointer, for the parts of a structure (notation 2.6).
             let at = frame.ctx.input(|input| input.pointer.interact_pos()).map(unit_of);
@@ -1787,20 +1791,12 @@ impl Canvas {
             }
             return;
         }
-        if let Some(group) = self.wire_context {
-            let wires: Vec<labcraft_types::WireName> = routed(&frame.drawing, group).into_iter().map(labcraft_types::WireName::new).collect();
-            let source = wiring::source_of_group(&frame.drawing, group);
+        if let Some(menu) = self.wire_context.clone() {
+            let source = wiring::source_of_group(&frame.drawing, menu.group);
             let fields = source.map_or(&[][..], |source| paths::of_value(&frame.drawing, source));
-            let (mut asked, mut take) = (false, None);
-            response.context_menu(|ui| {
-                if !wires.is_empty() && ui.button("Arrange this wire").clicked() {
-                    asked = true;
-                    ui.close();
-                }
-                take = take_a_field(ui, &frame.drawing, fields);
-            });
-            if asked {
-                input.intents.push(Intent::Arrange(Selection { wires, ..Selection::default() }));
+            let mut take = None;
+            if let Some(chosen) = menu.show(response, |ui| take = take_a_field(ui, &frame.drawing, fields)) {
+                input.intents.push(chosen);
                 self.wire_context = None;
             }
             if let (Some(field), Some(source)) = (take, source) {

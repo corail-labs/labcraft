@@ -4968,6 +4968,8 @@ fn a_window_that_does_not_check_says_so_when_asked_to() {
 
 #[path = "window/arms.rs"]
 mod arms;
+#[path = "window/branches.rs"]
+mod branches;
 #[path = "window/constants.rs"]
 mod constants;
 #[path = "window/fields.rs"]

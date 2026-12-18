@@ -2717,10 +2717,10 @@ The release adds no concept to the language: its program runs as in 0.7.0. `ir` 
 | L1, L2 | `graph`, `format` | The `size` of a `node` entry and the open wire of `layout`, read, kept and written in canonical form |
 | L3 | `check` | `LC5025`; `LC5004`, `LC5005`, `LC5006` and `LC5007` on the two new forms; the fields of a struct that fit a type, asked by `edit` and by the window; the uses of a type and of its members |
 | L4 | `edit` | `structure.surround` with a hole, a place and a size; a path as `from`; `wire.leave`, `node.resize`, `node.set_unit`, the `type.*` commands; the open wire that follows a rename, a delete and a change of frame |
-| L5 | `diagram` | The frame that two corners give, for the preview; the shapes of the constants; the open wire; the stub past the pill of a field; no terminal for a structure that gives nothing |
+| L5 | `diagram` | The frame that two corners give, for the preview; the shapes of the constants; the open wire; the stub past the pill of a field; no terminal for a structure that gives nothing; the branches of a wire that a right-click at a point can take away (`WireOf::branches_at`) |
 | L6 | `engine` | The commands of 9.11 and their settings |
-| L7 | `editor` | The wire by clicks, the tool of two points, the click, the drag and the corner of a constant, the list of fields |
-| L8 | `ide` | The list of quick insertion, the group `Structures` of `Palette`, the list of the arms of an `events`, the view `Type` |
+| L7 | `editor` | The wire by clicks, the tool of two points, the click, the drag and the corner of a constant, the list of fields; the menu of the branches of a wire |
+| L8 | `ide` | The list of quick insertion, the group `Structures` of `Palette`, the list of the arms of an `events`, the view `Type`; `wire.disconnect` of the branch chosen |
 
 ### 15.2 What to hold
 
@@ -2731,7 +2731,9 @@ The release adds no concept to the language: its program runs as in 0.7.0. `ir` 
   `structure.surround` is given the place and the size previewed, and a test holds the two together. The command judges
   them again on the drawing of its text (`settle.rs` of `edit`). `editor` computes neither.
 - **The shape of a constant is in `diagram`**, for every constant and every drawing. `editor` asks which shape is under
-  the pointer, and acts on the answer.
+  the pointer, and acts on the answer. So do the branches of a wire: which readers run along the point right-clicked,
+  each branch as `wire.disconnect` names it and its reader as the menu names it come from `diagram` (#758); `editor`
+  builds the menu of the answer.
 - **The hints.** A step that changes a row of the table of gestures (notation 2.6) changes `hints.rs` with it: a test
   ties them.
 - **The uses of a type** come from the resolution of `check`, never from a search in the text.
