@@ -800,8 +800,9 @@ fn shapes(
     (ports::owners(graph, &placed_of), homes)
 }
 
-/// A group of the wires of a value, with its wires in their order, the style of each and whether it is an order.
-type GroupOfWires = (Group, Vec<(usize, WireStyle, bool)>);
+/// A group of the wires of a value, with its wires in their order, the style of each, whether it is an order and the stub
+/// of the field it reads.
+type GroupOfWires = (Group, Vec<(usize, WireStyle, bool, Option<routing::FieldStub>)>);
 
 /// The groups of the wires of a body after the others, each wire of each group noted in the routing of the body, with how
 /// it is drawn, for the preview of a drag (architecture 12.4).
@@ -813,9 +814,9 @@ fn append_wires(drawing: &mut Drawing, body: usize, groups: Vec<GroupOfWires>) {
         let index = drawing.groups.len();
         drawing.groups.push(group);
         let Some(routing) = drawing.routing.get_mut(body) else { continue };
-        for (wire, style, order) in wires {
+        for (wire, style, order, stub) in wires {
             if let Some(slot) = routing.drawn.get_mut(wire) {
-                *slot = Some(routing::WireDrawn { style, order, group: index });
+                *slot = Some(routing::WireDrawn { style, order, group: index, stub });
             }
         }
     }
@@ -1898,7 +1899,7 @@ fn wire_groups(
     let mut pills: HashMap<usize, Vec<Shape>> = HashMap::new();
     // The pill of a field, and the family of the field where it is not that of its wire: past the pill, a stub of that
     // family up to the terminal (notation 2.7, "A field of a struct").
-    let mut stubs: HashMap<usize, (Area, graph::Family)> = HashMap::new();
+    let mut stubs: HashMap<usize, routing::FieldStub> = HashMap::new();
     let mut placed: PillsPlaced = Vec::new();
     for routed in routes {
         for (&wire, branch) in routed.wires.iter().zip(&routed.branches) {
@@ -1918,7 +1919,9 @@ fn wire_groups(
             let area = (start, middle - style::pill_height() / 2, size::pill_width(&text), style::pill_height());
             if let Some(field) = &pill.field {
                 if let Some(family) = field.family.filter(|&family| of.wires.get(wire).is_some_and(|wire| wire.family != family)) {
-                    stubs.insert(wire, (area, family));
+                    let (left, top, width, height) = area;
+                    let style = size::wire_style(family, core);
+                    stubs.insert(wire, routing::FieldStub { from_end: (left - x, top - y), size: (width, height), style });
                 }
                 placed.extend(field.reader.map(|reader| (reader, area)));
             }
@@ -1951,21 +1954,10 @@ fn wire_groups(
             let to_right: Vec<bool> =
                 routed.wires.iter().map(|&wire| of.wires.get(wire).is_some_and(|wire| matches!(wire.to, graph::End::Right(_)))).collect();
             let branches = to_frame_terminals(frame, from_left, &to_right, &routed.branches);
-            // A wire with the stub of a field stops at its pill; the stub goes on to the terminal. Only such a net is cut.
-            let mut stub_shapes = Vec::new();
-            let cut = routed.wires.iter().any(|wire| stubs.contains_key(wire)).then(|| {
-                let mut cut = branches.clone();
-                for (&wire, branch) in routed.wires.iter().zip(&mut cut) {
-                    if let Some(&(area, field)) = stubs.get(&wire)
-                        && let Some(tail) = cut_at(branch, area)
-                    {
-                        stub_shapes.push(Shape::Wire { points: tail, style: size::wire_style(field, core) });
-                    }
-                }
-                cut
-            });
-            let mut shapes = net_shapes(cut.as_ref().unwrap_or(&branches), &styles, &routed.junctions);
-            shapes.extend(stub_shapes);
+            let wire_stubs: Vec<Option<routing::FieldStub>> = routed.wires.iter().map(|wire| stubs.get(wire).copied()).collect();
+            let pills_cut: Vec<Option<(Area, WireStyle)>> =
+                wire_stubs.iter().zip(&routed.branches).map(|(stub, branch)| Some(stub.as_ref()?.at(*branch.last()?))).collect();
+            let mut shapes = stubbed_net_shapes(&branches, &styles, &routed.junctions, &pills_cut);
             for wire in &routed.wires {
                 shapes.extend(pills.remove(wire).unwrap_or_default());
             }
@@ -2032,7 +2024,8 @@ fn wire_groups(
             let starts =
                 !matches!(first.from, graph::End::Left(index) if of.left.get(index).is_some_and(|terminal| terminal.edge == graph::Edge::Notch));
             let source = (first.family != graph::Family::ORDER).then(|| sources.get(&(body, first.from)).copied()).flatten();
-            let drawn = routed.wires.iter().zip(&styles).map(|(&wire, &style)| (wire, style, is_order(wire))).collect();
+            let drawn =
+                routed.wires.iter().zip(&styles).zip(&wire_stubs).map(|((&wire, &style), &stub)| (wire, style, is_order(wire), stub)).collect();
             let group = Group {
                 node: String::new(),
                 title: String::new(),
@@ -2085,6 +2078,33 @@ type PillsPlaced = Vec<((usize, usize), Area)>;
 /// Cuts `branch` where, from its end, it first meets the box `area`: it keeps what comes before, up to that edge, and the
 /// rest is given back, from that edge to the end. None when it does not meet the box, or ends in it. The segments are
 /// across or down, as the routes are (notation 2.2).
+/// The wires of a net as drawn, as [`net_shapes`] draws them, each branch with the pill of a field (`stubs`, by branch:
+/// the pill and the style of its stub, [`routing::FieldStub::at`]) cut there, then the stubs from the pill to the terminal
+/// (notation 2.7, "A field of a struct"). The drawing and the preview of a drag both draw a net so.
+pub(crate) fn stubbed_net_shapes(
+    branches: &[Vec<(i64, i64)>],
+    styles: &[WireStyle],
+    junctions: &[(i64, i64)],
+    stubs: &[Option<(Area, WireStyle)>],
+) -> Vec<Shape> {
+    // Only a net with a stub is cut.
+    if stubs.iter().all(Option::is_none) {
+        return net_shapes(branches, styles, junctions);
+    }
+    let mut cut = branches.to_vec();
+    let mut tails = Vec::new();
+    for (branch, stub) in cut.iter_mut().zip(stubs) {
+        if let Some((area, style)) = *stub
+            && let Some(points) = cut_at(branch, area)
+        {
+            tails.push(Shape::Wire { points, style });
+        }
+    }
+    let mut shapes = net_shapes(&cut, styles, junctions);
+    shapes.extend(tails);
+    shapes
+}
+
 fn cut_at(branch: &mut Vec<(i64, i64)>, (x, y, width, height): Area) -> Option<Vec<(i64, i64)>> {
     let inside = |(px, py): (i64, i64)| px >= x && px <= x + width && py >= y && py <= y + height;
     if branch.last().is_none_or(|&end| inside(end)) {

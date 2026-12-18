@@ -62,13 +62,34 @@ pub(crate) enum Anchor {
     Right,
 }
 
-/// How the drawing draws a wire: its style, whether it is an order, the group that draws it.
+/// How the drawing draws a wire: its style, whether it is an order, the group that draws it, and the stub of the field it
+/// reads, if any.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub(crate) struct WireDrawn {
     pub style: WireStyle,
     pub order: bool,
     pub group: usize,
+    pub stub: Option<FieldStub>,
+}
+
+/// The pill of a field that a wire reads, where the family of the field is not that of the wire: the wire stops at the
+/// pill, and a stub in the style of the field goes on to the terminal (notation 2.7, "A field of a struct"). The pill
+/// stands where the end of the wire puts it, so a wire routed again keeps it at the same place from its end.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub(crate) struct FieldStub {
+    /// The corner of the pill from the end of the wire, and its size.
+    pub from_end: (i64, i64),
+    pub size: (i64, i64),
+    pub style: WireStyle,
+}
+
+impl FieldStub {
+    /// Its pill, for a route that ends at `end`, before it goes on to a terminal of the frame, and the style of the stub.
+    pub fn at(&self, (x, y): (i64, i64)) -> ((i64, i64, i64, i64), WireStyle) {
+        ((x + self.from_end.0, y + self.from_end.1, self.size.0, self.size.1), self.style)
+    }
 }
 
 impl Routing {

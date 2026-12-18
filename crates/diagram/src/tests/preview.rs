@@ -8,7 +8,7 @@
 //! other node moves (checked too). Nothing here is a value read from the program: each check is that two drawings agree,
 //! or which wires a drag routes, worked out from the program by hand.
 
-use super::drawing_of;
+use super::{drawing_of, drawing_with};
 use crate::{Drawing, Group, PREVIEW_WORK, Shape, moved, preview, shift_between};
 
 /// A node read by two others, which read it on: `p` is fed by `s` and feeds `y`; `z` and `w` touch neither.
@@ -62,6 +62,21 @@ fn main(x: f64, on: bool) -> (y: f64) {
         }
         false => yield x
     }
+}
+";
+
+/// The struct `Step` of `examples/Step.lct`, and a function that reads a field of it: `under` reads `step.high`, a number
+/// out of a struct, so past the pill of `.high` its wire goes on as a stub of a number (notation 2.7, "A field of a
+/// struct"); `twice` reads `volts`.
+const STEP: &str =
+    "labcraft 1\n\ntype Step = struct {\n    name: string,\n    route: string,\n    voltage: f64[V],\n    low: f64[V],\n    high: f64[V],\n}\n";
+const FIELD: &str = "labcraft 1
+
+use core
+
+fn main(step: Step, volts: f64[V]) -> (under: bool, twice: f64[V]) {
+    under = core.lt(volts, step.high)
+    twice = core.add(volts, volts)
 }
 ";
 
@@ -123,9 +138,9 @@ fn others_moved(before: &Drawing, after: &Drawing, carried: &std::collections::B
 
 /// Drags `name` by `by` in `text`: the preview, and the drawings before and after the drop.
 fn drag(text: &str, name: &str, by: (i64, i64)) -> (Drawing, crate::Preview, Drawing) {
-    let before = drawing_of(text);
+    let before = drawing_with(&[("main.lcf", text), ("Step.lct", STEP)]);
     let preview = preview(&before, &[node(&before, name)], (by.0 * 100, by.1 * 100));
-    let after = drawing_of(&dropped(text, &before, name, by));
+    let after = drawing_with(&[("main.lcf", &dropped(text, &before, name, by)), ("Step.lct", STEP)]);
     (before, preview, after)
 }
 
@@ -186,6 +201,22 @@ fn the_wires_of_a_node_dragged_are_those_of_the_drop() {
 fn a_wire_that_touches_no_node_dragged_takes_the_route_of_the_drop() {
     for (text, name, by) in [(CHAIN, "p", (16, 0)), (CHAIN, "z", (-16, 0)), (PLACED_AND_LOOP, "t", (0, 96))] {
         assert!(!holds(text, name, by).is_empty(), "{name} by {by:?}: the drop changes no other wire");
+    }
+}
+
+/// The wire of a struct that reads a field stops at its pill, and its stub goes on to the terminal: the preview draws it
+/// so, where the drop does, the pill where the end of the route puts it.
+#[test]
+fn the_stub_of_a_field_is_drawn_as_the_drop_draws_it() {
+    let before = drawing_with(&[("main.lcf", FIELD), ("Step.lct", STEP)]);
+    let step = before.groups.iter().find(|group| group.wire.as_ref().is_some_and(|wire| wire.value == "step")).unwrap();
+    // One reader: its wire up to the pill, then the stub.
+    assert_eq!(step.shapes.iter().filter(|shape| matches!(shape, Shape::Wire { .. })).count(), 2, "{:?}", step.shapes);
+    for by in [(-16, 0), (0, -40), (-32, 64)] {
+        holds(FIELD, "under", by);
+    }
+    for by in [(-16, 32), (-48, 0)] {
+        holds(FIELD, "twice", by);
     }
 }
 

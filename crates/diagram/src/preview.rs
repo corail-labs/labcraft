@@ -12,7 +12,7 @@ use crate::graph::End;
 use crate::route::{self, Routed};
 use crate::routing::{Anchor, Routing, WireDrawn};
 use crate::shape::{Drawing, Shape};
-use crate::{net_shapes, to_frame_terminals};
+use crate::{stubbed_net_shapes, to_frame_terminals};
 
 /// What a drag moves, and the wires it routes again.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -126,7 +126,8 @@ pub fn preview(drawing: &Drawing, moved: &[usize], by: (i64, i64)) -> Preview {
             continue;
         }
         let Some(shapes) = rerouted.shapes(index) else { continue };
-        // What the drawing draws of its routes: the shapes of `net_shapes`, which come first, before its pills and its names.
+        // What the drawing draws of its routes: the shapes of `stubbed_net_shapes`, which come first, before its pills and
+        // its names.
         let drawn = group.shapes.iter().take_while(|shape| matches!(shape, Shape::Wire { .. } | Shape::Circle { .. }));
         if !shapes.iter().eq(drawn) {
             preview.wires.push((index, shapes));
@@ -195,10 +196,15 @@ impl<'d> Rerouted<'d> {
         wires.sort_by_key(|wire| found.get(wire).is_some_and(|drawn| drawn.order));
         let mut branches = Vec::with_capacity(wires.len());
         let mut styles = Vec::with_capacity(wires.len());
+        let mut stubs = Vec::with_capacity(wires.len());
         for wire in &wires {
             let &(net, branch) = self.of_wire.get(wire)?;
-            branches.push(self.routes.get(net)?.branches.get(branch)?.clone());
-            styles.push(found.get(wire)?.style);
+            let branch = self.routes.get(net)?.branches.get(branch)?;
+            let drawn = found.get(wire)?;
+            // The pill of its field, where the route puts it.
+            stubs.push(drawn.stub.and_then(|stub| Some(stub.at(*branch.last()?))));
+            branches.push(branch.clone());
+            styles.push(drawn.style);
         }
         let junctions = whole.map_or_else(|| route::junctions(&branches), |routed| routed.junctions.clone());
         let from_left = wires.first().and_then(|&wire| self.routing.sources.get(wire)).is_some_and(|(source, _)| matches!(source, End::Left(_)));
@@ -206,7 +212,7 @@ impl<'d> Rerouted<'d> {
             .iter()
             .map(|&wire| self.routing.ends.get(wire).copied().flatten().is_some_and(|(_, _, anchor, _)| anchor == Anchor::Right))
             .collect();
-        Some(net_shapes(&to_frame_terminals(Some(self.frame), from_left, &to_right, &branches), &styles, &junctions))
+        Some(stubbed_net_shapes(&to_frame_terminals(Some(self.frame), from_left, &to_right, &branches), &styles, &junctions, &stubs))
     }
 }
 
