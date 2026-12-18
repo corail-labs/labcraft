@@ -42,6 +42,11 @@ fn listed(fields: &[(&str, &str)], complete: bool) -> FieldList {
     FieldList { fields, complete }
 }
 
+thread_local! {
+    /// The checks that the judge of this thread has made: what a refusal costs, a check of the whole text each.
+    static CHECKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 fn stepped() -> Stepped {
     Stepped { types: vec![("Step.lct".to_owned(), STEP.to_owned()), ("make.lcf".to_owned(), MAKE.to_owned())], fields: step_fields }
 }
@@ -57,6 +62,7 @@ impl Judge for Stepped {
     }
 
     fn errors(&self, file: &str, text: &str) -> Vec<Diagnostic> {
+        CHECKS.with(|checks| checks.set(checks.get() + 1));
         let source = |shown: &str, text: &str| SourceFile { shown: shown.to_owned(), content: Content::Bytes(Cow::Owned(text.as_bytes().to_vec())) };
         let files = self.types.iter().map(|(shown, text)| source(shown, text)).chain([source(file, text)]).collect();
         let root = LibrarySource { files, ..LibrarySource::new(String::new(), String::new(), Origin::Project) };
@@ -228,9 +234,37 @@ fn a_field_that_fits_is_named_after_many_that_do_not() {
         },
     };
     let compare = "use core\n\nfn f(s: S, volts: f64[V]) -> (under: bool) {\n    under = core.lt(volts, ?)\n}\n";
+    CHECKS.with(|checks| checks.set(0));
     let error = run_with(&judge, compare, &connect("s", "under.b", false)).expect_err("a struct is no number");
     assert_eq!(error.code, "wire.type_mismatch");
     assert!(error.message.contains("the fields of `s` that fit: `.v`"), "{error:?}");
+    // The number is tried first and fits: the 70 texts are not tried, each a check of the whole text. The wire refused,
+    // the type it expects and the trial of `.v` make three checks, and the rest of the command a few more, ten at most.
+    let checks = CHECKS.with(std::cell::Cell::get);
+    assert!(checks <= 10, "{checks} checks");
+}
+
+/// No field fits: a few fields of another type are tried, not all of them, since each trial is a check of the whole text.
+#[test]
+fn a_struct_where_no_field_fits_tries_few_of_them() {
+    let strings = (0..70).map(|at| format!("f{at}: string")).collect::<Vec<_>>().join(", ");
+    let judge = Stepped {
+        types: vec![("S.lct".to_owned(), format!("labcraft 1\n\ntype S = struct {{ {strings} }}\n"))],
+        fields: |name| {
+            let fields: Vec<(String, &str)> = (0..70).map(|at| (format!("f{at}"), "string")).collect();
+            let fields: Vec<(&str, &str)> = fields.iter().map(|(path, ty)| (path.as_str(), *ty)).collect();
+            (name == "s").then(|| listed(&fields, true))
+        },
+    };
+    let compare = "use core\n\nfn f(s: S, volts: f64[V]) -> (under: bool) {\n    under = core.lt(volts, ?)\n}\n";
+    CHECKS.with(|checks| checks.set(0));
+    let error = run_with(&judge, compare, &connect("s", "under.b", false)).expect_err("a struct is no number");
+    assert_eq!(error.code, "wire.type_mismatch");
+    assert!(!error.message.contains("that fit"), "{error:?}");
+    // Four texts tried at most, a few checks each (the wire tried, the errors before and after it), where the 64 fields
+    // tried before cost close to 200.
+    let checks = CHECKS.with(std::cell::Cell::get);
+    assert!(checks <= 20, "{checks} checks");
 }
 
 /// A field leaves no frame: the `collect` of a loop takes the value itself (commands.md 9.11).

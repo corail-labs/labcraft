@@ -101,6 +101,10 @@ const FIELDS_TRIED: usize = 64;
 /// The fields that fit named at most in that message (commands.md 9.11).
 const FIELDS_NAMED: usize = 10;
 
+/// The fields of another type than the one expected tried at most, when none of that type fits *(proposed)*: each trial is
+/// a check of the whole text, and such a field seldom fits.
+const UNLIKE_TRIED: usize = 4;
+
 /// `wire.connect` as the command gives it (commands.md 6.7, 9.11): [`connect`], and when it refuses a struct where a field
 /// would fit, its message names those fields. A command that wires on its way (`node.add` into a wire) calls [`connect`].
 pub(crate) fn connect_command(
@@ -122,8 +126,8 @@ pub(crate) fn connect_command(
 /// fit, ten at most (commands.md 9.11). `edit` holds the wire refused. Whether a field fits takes the rules of the type of
 /// the input, which only the check of the text knows (a type variable that another input settles, a conversion of unit):
 /// each field is tried as `from` on a copy of the text before the command, until ten fit or [`FIELDS_TRIED`] are tried,
-/// those of the type that the input expects first, then the numbers where a number is expected, so that a field that fits
-/// is tried before the others.
+/// those of the type that the input expects first, then the numbers where a number is expected. The fields of another
+/// type come last, and only when none of those fits, [`UNLIKE_TRIED`] at most.
 fn naming_fields(mut error: EditError, judge: &dyn Judge, edit: &Edit, (from, to, arm): (&str, &str, Option<&str>), how: &How) -> EditError {
     if !labcraft_format::is_name(from) {
         return error;
@@ -132,10 +136,17 @@ fn naming_fields(mut error: EditError, judge: &dyn Judge, edit: &Edit, (from, to
     let Ok(before) = Edit::read(&edit.path, &edit.original, edit.limits()) else { return error };
     let value = before.names.find(from).and_then(|name| scope::values(before.function()?).into_iter().find(|value| value.name == name));
     let Some(list) = value.and_then(|value| fields_of_value(&before, judge, &value)) else { return error };
-    let mut fields: Vec<&FieldShape> = list.fields.iter().collect();
-    fields.sort_by_key(|field| likeness(&field.ty, expected.as_deref()));
+    let mut fields: Vec<(u8, &FieldShape)> = list.fields.iter().map(|field| (likeness(&field.ty, expected.as_deref()), field)).collect();
+    fields.sort_by_key(|&(like, _)| like);
     let mut fit = Vec::new();
-    for field in fields.iter().take(FIELDS_TRIED) {
+    let mut unlike = 0;
+    for (like, field) in fields.into_iter().take(FIELDS_TRIED) {
+        if like == UNLIKE {
+            if !fit.is_empty() || unlike == UNLIKE_TRIED {
+                break;
+            }
+            unlike += 1;
+        }
         let path = field.path.join(".");
         let mut trial = before.clone();
         if connect(&mut trial, judge, &format!("{from}.{path}"), to, arm, how, &mut Edited::default()).is_ok() {
@@ -158,9 +169,12 @@ fn likeness(ty: &str, expected: Option<&str>) -> u8 {
     match expected {
         Some(expected) if expected == ty => 0,
         Some(expected) if number(ty) && (number(expected) || expected.contains("number")) => 1,
-        _ => 2,
+        _ => UNLIKE,
     }
 }
+
+/// The [`likeness`] of a field of another type than the one expected.
+const UNLIKE: u8 = 2;
 
 /// A path that reads fields of a value (commands.md 9.11): where the wire starts, a value or `node.output`, the fields
 /// after it (`source`, `limit`), and the fields that the type of that value lists, when the check knows it.
