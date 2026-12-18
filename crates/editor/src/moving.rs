@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use egui::{Pos2, Vec2};
-use labcraft_diagram::{Drawing, Preview, Reframing, preview, reframing};
+use labcraft_diagram::{Drawing, Preview, Reframing, Shape, preview, reframing};
 
 use crate::frames::InFrame;
 use crate::paint::Painted;
@@ -43,8 +43,8 @@ pub(crate) struct Moving {
     pub preview: Preview,
     /// What is painted of each wire of the preview, for `by`.
     pub painted: HashMap<usize, Arc<Painted>>,
-    /// The place of each wire of the preview in it, by its group.
-    pub rerouted: HashMap<usize, usize>,
+    /// The place of each wire of the preview in it, by its group: in `wires`, or in `others` (true).
+    pub rerouted: HashMap<usize, (bool, usize)>,
     /// When the canvas first saw the move asked for, by the time of egui.
     pub asked_at: Option<f64>,
     /// The frame that a drag would move the nodes into, under the pointer (notation 2.4, "Moving nodes into another
@@ -53,6 +53,12 @@ pub(crate) struct Moving {
     /// A named constant dragged alone onto the place it would have on its terminal: the drop writes it there again
     /// (notation 2.7, "Moving").
     pub homing: bool,
+}
+
+/// The place of each wire of `preview` in it, by its group: in `wires`, or in `others` (true).
+fn rerouted(preview: &Preview) -> HashMap<usize, (bool, usize)> {
+    let wires = preview.wires.iter().enumerate().map(|(at, (group, _))| (*group, (false, at)));
+    wires.chain(preview.others.iter().enumerate().map(|(at, (group, _))| (*group, (true, at)))).collect()
 }
 
 /// Another frame under the pointer of a drag, which the drop moves the nodes into (`node.reframe`).
@@ -69,7 +75,7 @@ pub(crate) struct Entering {
 impl Moving {
     pub fn new(drawing: &Drawing, nodes: Vec<usize>, state: State) -> Moving {
         let preview = preview(drawing, &nodes, (0, 0));
-        let rerouted = preview.wires.iter().enumerate().map(|(at, (group, _))| (*group, at)).collect();
+        let rerouted = rerouted(&preview);
         Moving { nodes, by: (0, 0), state, preview, painted: HashMap::new(), rerouted, asked_at: None, entering: None, homing: false }
     }
 
@@ -157,8 +163,24 @@ impl Moving {
         }
         self.by = by;
         self.preview = preview(drawing, &self.nodes, (by.0 * 100, by.1 * 100));
-        self.rerouted = self.preview.wires.iter().enumerate().map(|(at, (group, _))| (*group, at)).collect();
+        self.rerouted = rerouted(&self.preview);
         self.painted.clear();
+    }
+
+    /// The shapes that stand for the wire of group `group` meanwhile, if the preview draws it otherwise: the other wires
+    /// of the body only while the drop stays in the frame of the nodes, neither entering another one nor putting a
+    /// constant back on its terminal, after which they keep their routes (#707).
+    pub fn rerouted(&self, group: usize) -> Option<&[Shape]> {
+        let &(other, at) = self.rerouted.get(&group)?;
+        let list = if other {
+            if self.entering.is_some() || self.homing {
+                return None;
+            }
+            &self.preview.others
+        } else {
+            &self.preview.wires
+        };
+        Some(list.get(at).map(|(_, shapes)| shapes.as_slice()).unwrap_or_default())
     }
 
     /// Whether it moves these nodes, in any order: a drag puts the node it holds first.

@@ -22,9 +22,12 @@ pub struct Preview {
     pub carried: BTreeSet<usize>,
     /// The bodies inside a structure dragged, by their index in the graph: their wires move with it.
     pub bodies: BTreeSet<usize>,
-    /// The wires that the drag draws otherwise, by their group, with the shapes that stand for them meanwhile: those
-    /// that reach a node dragged from outside, then the others of a body routed again whose route changes (#707).
+    /// The wires that reach a node dragged from outside, by their group, with the shapes that stand for them meanwhile.
     pub wires: Vec<(usize, Vec<Shape>)>,
+    /// The other wires of a body routed again whose route the drop changes, though their nodes stay (#707), by their
+    /// group, in the same way: their new routes, then their pills and their names as the drawing draws them, which stand
+    /// where their ends do. They hold only for a drop in the frame where the nodes stand.
+    pub others: Vec<(usize, Vec<Shape>)>,
 }
 
 /// How far around the box of a node the end of a wire is still at the node, in hundredths: its terminals stand on the
@@ -125,12 +128,13 @@ pub fn preview(drawing: &Drawing, moved: &[usize], by: (i64, i64)) -> Preview {
         if touched.contains(&index) {
             continue;
         }
-        let Some(shapes) = rerouted.shapes(index) else { continue };
+        let Some(mut shapes) = rerouted.shapes(index) else { continue };
         // What the drawing draws of its routes: the shapes of `stubbed_net_shapes`, which come first, before its pills and
         // its names.
-        let drawn = group.shapes.iter().take_while(|shape| matches!(shape, Shape::Wire { .. } | Shape::Circle { .. }));
-        if !shapes.iter().eq(drawn) {
-            preview.wires.push((index, shapes));
+        let routes = group.shapes.iter().take_while(|shape| matches!(shape, Shape::Wire { .. } | Shape::Circle { .. })).count();
+        if shapes.as_slice() != group.shapes.get(..routes).unwrap_or_default() {
+            shapes.extend(group.shapes.iter().skip(routes).cloned());
+            preview.others.push((index, shapes));
         }
     }
     preview
@@ -174,8 +178,8 @@ impl<'d> Rerouted<'d> {
         Some(Rerouted { routing, routes, of_wire, of_group, frame: (drawn.frame.0, drawn.frame.0 + drawn.frame.2) })
     }
 
-    /// The wires of group `group` of the drawing, routed again and drawn as the drawing draws them (`net_shapes`); none
-    /// for a group of no wire of the body.
+    /// The wires of group `group` of the drawing, routed again and drawn as the drawing draws them (`stubbed_net_shapes`);
+    /// none for a group of no wire of the body.
     fn shapes(&self, group: usize) -> Option<Vec<Shape>> {
         // Its wires, with how the drawing draws each.
         let found: HashMap<usize, WireDrawn> = self.of_group.get(&group)?.iter().copied().collect();

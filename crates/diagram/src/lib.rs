@@ -2075,9 +2075,6 @@ fn wire_groups(
 /// Where the pill of each field that a wire reads is drawn, by the node of the graph and the input that reads it.
 type PillsPlaced = Vec<((usize, usize), Area)>;
 
-/// Cuts `branch` where, from its end, it first meets the box `area`: it keeps what comes before, up to that edge, and the
-/// rest is given back, from that edge to the end. None when it does not meet the box, or ends in it. The segments are
-/// across or down, as the routes are (notation 2.2).
 /// The wires of a net as drawn, as [`net_shapes`] draws them, each branch with the pill of a field (`stubs`, by branch:
 /// the pill and the style of its stub, [`routing::FieldStub::at`]) cut there, then the stubs from the pill to the terminal
 /// (notation 2.7, "A field of a struct"). The drawing and the preview of a drag both draw a net so.
@@ -2105,6 +2102,9 @@ pub(crate) fn stubbed_net_shapes(
     shapes
 }
 
+/// Cuts `branch` where, from its end, it first meets the box `area`: it keeps what comes before, up to that edge, and the
+/// rest is given back, from that edge to the end. None when it does not meet the box, or ends in it. The segments are
+/// across or down, as the routes are (notation 2.2).
 fn cut_at(branch: &mut Vec<(i64, i64)>, (x, y, width, height): Area) -> Option<Vec<(i64, i64)>> {
     let inside = |(px, py): (i64, i64)| px >= x && px <= x + width && py >= y && py <= y + height;
     if branch.last().is_none_or(|&end| inside(end)) {

@@ -203,8 +203,8 @@ fn compare(old: &Drawing, new: &Drawing, at: usize, by: (i64, i64)) -> Dropped {
             found.wire.as_ref().is_some_and(|found| found.value == wire.value && found.from_node == wire.from_node && found.body == wire.body)
         })
     };
-    let as_previewed =
-        shown.wires.iter().all(|(index, shapes)| same(*index).is_some_and(|after| routes(shapes, shift) == routes(&after.shapes, (0, 0))));
+    let previewed = || shown.wires.iter().chain(&shown.others);
+    let as_previewed = previewed().all(|(index, shapes)| same(*index).is_some_and(|after| routes(shapes, shift) == routes(&after.shapes, (0, 0))));
     // The other wires, those the preview leaves where they are (#707: it draws otherwise each wire whose route changes,
     // within its budget): after a drop that moved nothing else, their nodes and the terminals of the frames stayed.
     let others = old
@@ -212,11 +212,11 @@ fn compare(old: &Drawing, new: &Drawing, at: usize, by: (i64, i64)) -> Dropped {
         .iter()
         .enumerate()
         .filter(|(index, group)| {
-            group.wire.as_ref().is_some_and(|wire| !shown.wires.iter().any(|(at, _)| at == index) && !shown.bodies.contains(&wire.body))
+            group.wire.as_ref().is_some_and(|wire| !previewed().any(|(at, _)| at == index) && !shown.bodies.contains(&wire.body))
         })
         .filter(|(index, group)| same(*index).is_none_or(|after| routes(&group.shapes, shift) != routes(&after.shapes, (0, 0))))
         .count();
-    Dropped { routed: !shown.wires.is_empty(), alone, as_previewed, others }
+    Dropped { routed: previewed().next().is_some(), alone, as_previewed, others }
 }
 
 #[test]

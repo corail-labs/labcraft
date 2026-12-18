@@ -1293,7 +1293,7 @@ impl Canvas {
         let wire_under = free.filter(|_| offsets.is_none()).and_then(|unit| select::wire_at(&drawing, &groups, unit, reach, &visible_arm));
         // While nodes move, what moves shows wherever it started.
         if let Some(moving) = &self.moving {
-            groups.extend(moving.preview.wires.iter().map(|(group, _)| *group));
+            groups.extend(moving.preview.wires.iter().chain(&moving.preview.others).map(|(group, _)| *group));
             for &placed in &moving.preview.carried {
                 groups.extend_from_slice(self.grid.groups_of(placed));
             }
@@ -3373,9 +3373,12 @@ impl Canvas {
                 let Some(moving) = self.moving.as_mut().filter(|_| frame.moving) else { continue };
                 // A wire that the drag draws otherwise, to a node moved or in its body: its preview (architecture 12.4,
                 // #707); one inside a structure moved: with it.
-                if let Some(&at) = moving.rerouted.get(&index) {
-                    let shapes = moving.preview.wires.get(at).map(|(_, shapes)| shapes.as_slice()).unwrap_or_default();
-                    let painted = moving.painted.entry(index).or_insert_with(|| Arc::new(Painted::of(ctx, drawing, shapes, theme, step))).clone();
+                if let Some(shapes) = moving.rerouted(index) {
+                    let painted = match moving.painted.get(&index) {
+                        Some(painted) => painted.clone(),
+                        None => Arc::new(Painted::of(ctx, drawing, shapes, theme, step)),
+                    };
+                    moving.painted.insert(index, painted.clone());
                     put(&painted, Vec2::ZERO);
                     continue;
                 }

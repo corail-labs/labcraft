@@ -1301,17 +1301,14 @@ fn escape_after_a_drag_that_routes_another_wire_leaves_the_drawing() {
     {
         intents.extend(frame_shown(&ctx, &mut canvas, 0.2 + at as f64 * 0.1, events, &p).2);
     }
-    let dragged = &drawn.placed.iter().find(|placed| placed.name == "p").unwrap().key;
     let moving = canvas.moving.as_ref().expect("a drag");
-    let others: Vec<&str> = moving
-        .preview
-        .wires
-        .iter()
-        .filter_map(|(group, _)| drawn.groups[*group].wire.as_ref())
-        .filter(|wire| wire.from_node.as_ref() != Some(dragged) && !wire.to_nodes.contains(dragged))
-        .map(|wire| wire.value.as_str())
-        .collect();
-    assert!(!others.is_empty(), "no other wire drawn otherwise during the drag, by {:?}", moving.by);
+    let other = moving.preview.others.first().map(|(group, _)| *group);
+    assert!(other.is_some_and(|group| moving.rerouted(group).is_some()), "no other wire drawn otherwise during the drag, by {:?}", moving.by);
+    // Over a frame that it would enter, or onto the terminal of a constant, the others keep their routes.
+    let moving = canvas.moving.as_mut().expect("a drag");
+    moving.homing = true;
+    assert!(other.is_some_and(|group| moving.rerouted(group).is_none()));
+    moving.homing = false;
     for (at, events) in [
         vec![egui::Event::PointerMoved(far), key(egui::Key::Escape, egui::Modifiers::NONE)],
         vec![egui::Event::PointerMoved(far), button(far, false)],

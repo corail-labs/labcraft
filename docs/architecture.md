@@ -1961,9 +1961,11 @@ fuzzing looks for (12.10).
   frames 2.4 to 4.6 ms. The drawing reads no clock, which WASM lacks, and a count gives the same preview everywhere.
   Past it the preview keeps the square route of step 2b, as the drag of 100 nodes of the function of 1,000 that
   `cargo xtask frames` times does; a move by nothing routes nothing again. Since #707 the preview routes again the body
-  where a node dragged stands even when no wire reaches it, and `Preview::wires` holds, after the wires that touch the
-  nodes dragged, the other wires of the bodies routed again whose shapes (`net_shapes`) differ from the drawing; a wire
-  drawn as it is stays out, so that the canvas does not paint it again on each frame. The tests of `diagram` hold the
+  where a node dragged stands even when no wire reaches it, and `Preview::others` holds the other wires of the bodies
+  routed again whose routes as drawn (`stubbed_net_shapes`, the stub of a field included) differ from the drawing, with
+  their pills and their names as the drawing draws them, which stand where their ends do; a wire drawn as it is stays
+  out, so that the canvas does not paint it again on each frame. The canvas draws them only while the drop stays in the
+  frame of the nodes: over a frame that it would enter, or a constant over its terminal, they keep their routes. The tests of `diagram` hold the
   preview to the drawing after the drop, every wire of the body (`tests/preview.rs`); the figure of the drop drags each
   node of each example 16 units across and 40 down, and counts, among the drags that put the node where it was dropped
   and after which nothing else moved, those that the drop draws as the preview did, and the wires that the preview left
