@@ -27,7 +27,7 @@ impl Judge for Typed {
             TypeKind::Bool => "bool".to_owned(),
             _ => String::new(),
         };
-        ValueType { kind, shown }
+        ValueType { kind, shown, fields: Vec::new() }
     }
 }
 

@@ -26,6 +26,8 @@ pub(crate) enum Target {
     Output,
     /// The box of an inline constant.
     Pill,
+    /// The pill of a field that a wire reads (notation 3.3).
+    FieldPill,
     /// The dot right of the box of an inline constant, where a wire to a second input starts.
     Dot,
     /// The corner of a text or an array.
@@ -157,6 +159,7 @@ const ROWS: &[Row] = &[
     row(&[Target::OpenWire], Keys::None, true, "move a segment", ("Drag", "a segment of a wire")),
     row(&[Target::Node, Target::Wire], Keys::None, false, "select", SELECTS),
     row(&[Target::Pill], Keys::None, false, "focus its terminal", SELECTS),
+    row(&[Target::FieldPill], Keys::None, false, "change the field", ("Click", "the pill of a field")),
     row(&[Target::Node, Target::Wire], Keys::Shift, false, "add", ADDS),
     row(&[Target::Node, Target::Wire], Keys::Ctrl, false, "add", ADDS),
 ];

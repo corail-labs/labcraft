@@ -84,7 +84,7 @@ fn describe(checked: &Checked, names: &Interner, ty: TyId, viewer: Option<Librar
     for _ in 0..16 {
         let Ty::Named { library, name } = checked.types.get(current) else { break };
         let Some(declared) = checked.libraries.iter().find(|found| found.id == *library).and_then(|found| found.types.get(name)) else {
-            return ValueType { kind: TypeKind::Unknown, shown };
+            return ValueType { kind: TypeKind::Unknown, shown, fields: Vec::new() };
         };
         named = Some((*library, *name));
         if declared.definition == current {
@@ -100,7 +100,7 @@ fn describe(checked: &Checked, names: &Interner, ty: TyId, viewer: Option<Librar
         Ty::ErrorValue => TypeKind::Error,
         Ty::Array { .. } => TypeKind::Array,
         Ty::Enum(variants) => {
-            let Some((library, type_name)) = named else { return ValueType { kind: TypeKind::Other, shown } };
+            let Some((library, type_name)) = named else { return ValueType { kind: TypeKind::Other, shown, fields: Vec::new() } };
             let other = (Some(library) != viewer).then(|| checked.libraries.iter().find(|found| found.id == library)).flatten();
             let prefix = match other {
                 Some(found) => format!("{}.{}", found.name, names.resolve(type_name)),
@@ -117,7 +117,9 @@ fn describe(checked: &Checked, names: &Interner, ty: TyId, viewer: Option<Librar
         }
         _ => TypeKind::Other,
     };
-    ValueType { kind, shown }
+    // A path reads them by their names, whatever library declares the struct (spec 5.1).
+    let fields = checked.fields_of(ty).iter().map(|field| field.path.iter().map(|name| names.resolve(*name)).collect::<Vec<_>>().join(".")).collect();
+    ValueType { kind, shown, fields }
 }
 
 /// The base of the name of a value of a type (N-14): `step` for a `Step`, `value` for a type of spec 3.1.

@@ -21,6 +21,7 @@ mod hints;
 mod open;
 mod reframing;
 mod scrolling;
+mod struct_fields;
 
 struct Nothing;
 

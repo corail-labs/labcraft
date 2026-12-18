@@ -63,6 +63,7 @@ mod clipboard;
 mod connect;
 mod console;
 mod dispatch;
+mod field_list;
 mod grid;
 pub mod host;
 mod insert;
@@ -506,6 +507,8 @@ pub struct Ide {
     quick: Option<insert::QuickList>,
     /// The list of the arms of an `events`, while it is open (notation 2.7).
     arms: Option<arms::ArmList>,
+    /// The list of the fields of a struct, while it is open (notation 2.7, "A field of a struct").
+    fields: Option<field_list::FieldList>,
     /// The value that a structure being made needs, asked for (notation 2.6).
     values: Option<values::ValueList>,
     /// The list of the values of a constant, opened by a double-click on its box (notation 2.7).
@@ -662,6 +665,7 @@ impl Ide {
             pointer: None,
             quick: None,
             arms: None,
+            fields: None,
             values: None,
             picks: None,
             types: None,
@@ -1383,6 +1387,12 @@ impl Ide {
             && !arms_elsewhere
         {
             self.show_arms(ui.ctx(), host, &view);
+        }
+        let fields_elsewhere = self.fields.as_ref().is_some_and(|list| self.native.contains(&Opened::Function(list.function.clone())));
+        if let Some(host) = host
+            && !fields_elsewhere
+        {
+            self.show_fields(ui.ctx(), host, &view);
         }
         if let Some(host) = host {
             self.show_types(ui.ctx(), host, &view);
@@ -3514,6 +3524,56 @@ impl Ide {
         }
     }
 
+    /// The list of the fields of a struct, while it is open (notation 2.7, "A field of a struct"): the field chosen is wired
+    /// from its path, one `wire.connect`, one step.
+    fn show_fields(&mut self, ctx: &egui::Context, host: &dyn Host, view: &Published) {
+        let Some(mut list) = self.fields.take() else { return };
+        match list.show(ctx) {
+            field_list::Closed::Open => {
+                self.fields = Some(list);
+                return;
+            }
+            field_list::Closed::Cancelled => {}
+            field_list::Closed::Picked(path) => {
+                let wire = labcraft_editor::paths::with_field(list.wire.clone(), &path);
+                self.send_wire(host, view, &list.function, wire);
+            }
+        }
+        if let Some(canvas) = list.canvas {
+            ctx.memory_mut(|memory| memory.request_focus(canvas));
+        }
+    }
+
+    /// A wire dropped, or wired with Enter (notation 2.6): one step of undo; a branch with its junction, in one step too
+    /// (notation 2.4). Anything but an [`Intent::Wire`] sends nothing.
+    fn send_wire(&mut self, host: &dyn Host, view: &Published, function: &str, wire: Intent) {
+        let Intent::Wire { from, to, arm, replace, accept_mismatch, routes, branch, through, open } = wire else { return };
+        let Some(file) = file_of(view, function) else { return };
+        let mut params = json!({ "file": file, "from": from, "to": to, "replace": replace, "accept_mismatch": accept_mismatch });
+        // Out of loops: how each takes the value out (notation 2.6).
+        if let (false, Some(object)) = (through.is_empty(), params.as_object_mut()) {
+            object.insert("through".to_owned(), json!(through));
+        }
+        // The first wire of a `match` brings its arms (notation 2.7); the array of a `collect` has none.
+        let value = self.value_named(function, &from).filter(|_| !through.contains(&"collect"));
+        let arms = self.first_arms(function, &file, (&to, arm.as_deref()), value.as_ref(), None);
+        let params = insert::with_arm(params, arm.as_deref());
+        let label = if branch { "Branch Wire" } else { "Connect Wire" };
+        let mut after: Vec<Value> =
+            routes.into_iter().map(|(wire, via)| json!({ "id": "wire.route", "params": { "file": file, "wire": wire, "via": via } })).collect();
+        after.extend(arms);
+        // An open wire taken up and wired: `wire.disconnect` of `value -> ?` first, one step (commands.md 9.11).
+        let reply = if after.is_empty() && open.is_none() {
+            host.send("wire.connect", params)
+        } else {
+            let mut commands: Vec<Value> = open.iter().map(|open| insert::remove_open(&file, open)).collect();
+            commands.push(json!({ "id": "wire.connect", "params": params }));
+            commands.extend(after);
+            host.send("commands.batch", json!({ "commands": commands, "label": label }))
+        };
+        self.edits.push((function.to_owned(), reply, None));
+    }
+
     /// The list of quick insertion, while it is open: a choice is one step, the node and its wire (notation 2.6).
     fn show_quick(&mut self, ctx: &egui::Context, host: &dyn Host) {
         let Some(mut list) = self.quick.take() else { return };
@@ -4902,6 +4962,9 @@ impl Content<'_> {
         if self.ide.arms.as_ref().is_some_and(|list| list.function == function) {
             self.ide.show_arms(&ctx, self.host, self.view);
         }
+        if self.ide.fields.as_ref().is_some_and(|list| list.function == function) {
+            self.ide.show_fields(&ctx, self.host, self.view);
+        }
         if self.ide.values.as_ref().is_some_and(|list| list.function == function) {
             self.ide.show_values(&ctx, self.host);
         }
@@ -5441,36 +5504,12 @@ impl Content<'_> {
                         self.ide.edits.push((function.to_owned(), reply, None));
                     }
                 }
-                // A wire dropped, or wired with Enter (notation 2.6): one step of undo; a branch with its junction, in one
-                // step too (notation 2.4).
-                Intent::Wire { from, to, arm, replace, accept_mismatch, routes, branch, through, open } => {
-                    if let Some(file) = file_of(view, function) {
-                        let mut params = json!({ "file": file, "from": from, "to": to, "replace": replace, "accept_mismatch": accept_mismatch });
-                        // Out of loops: how each takes the value out (notation 2.6).
-                        if let (false, Some(object)) = (through.is_empty(), params.as_object_mut()) {
-                            object.insert("through".to_owned(), json!(through));
-                        }
-                        // The first wire of a `match` brings its arms (notation 2.7); the array of a `collect` has none.
-                        let value = self.ide.value_named(function, &from).filter(|_| !through.contains(&"collect"));
-                        let arms = self.ide.first_arms(function, &file, (&to, arm.as_deref()), value.as_ref(), None);
-                        let params = insert::with_arm(params, arm.as_deref());
-                        let label = if branch { "Branch Wire" } else { "Connect Wire" };
-                        let mut after: Vec<Value> = routes
-                            .into_iter()
-                            .map(|(wire, via)| json!({ "id": "wire.route", "params": { "file": file, "wire": wire, "via": via } }))
-                            .collect();
-                        after.extend(arms);
-                        // An open wire taken up and wired: `wire.disconnect` of `value -> ?` first, one step (commands.md 9.11).
-                        let reply = if after.is_empty() && open.is_none() {
-                            self.host.send("wire.connect", params)
-                        } else {
-                            let mut commands: Vec<Value> = open.iter().map(|open| insert::remove_open(&file, open)).collect();
-                            commands.push(json!({ "id": "wire.connect", "params": params }));
-                            commands.extend(after);
-                            self.host.send("commands.batch", json!({ "commands": commands, "label": label }))
-                        };
-                        self.ide.edits.push((function.to_owned(), reply, None));
-                    }
+                wire @ Intent::Wire { .. } => self.ide.send_wire(self.host, view, function, wire),
+                // A field of a struct from a list, at the pointer (notation 2.7).
+                Intent::ListFields { offers, wire, current } => {
+                    let canvas = self.ide.canvas_focus.as_ref().filter(|(focused, _)| focused == function).map(|(_, id)| *id);
+                    let at = self.ide.pointer.or_else(|| self.ide.canvas_rect.map(|rect| rect.center())).unwrap_or_default();
+                    self.ide.fields = Some(field_list::FieldList::new(function.to_owned(), offers, *wire, current, at, canvas));
                 }
                 // A wire left open, or its end moved (notation 2.7).
                 Intent::Leave(leave) => {

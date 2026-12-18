@@ -56,14 +56,14 @@ pub use labcraft_graph::{BlockSide, MAX_PLACES, Rgb};
 pub use labcraft_trace::Trace;
 pub use marks::{MAX_LINES, mark, undrawn};
 pub use own::{BlockFields, CallBlock, Insertion, OutlineChoice, OwnBlock, hole_to_come, written_rgb};
-pub use ports::{Refusal, Verdict, constant_wiring, occupied, passage_refusal, wiring};
+pub use ports::{FieldFit, Refusal, Verdict, as_field, constant_wiring, field_wiring, fields_for, occupied, passage_refusal, wiring};
 pub use preview::{PREVIEW_WORK, Preview, preview, square};
 pub use reframing::{Leaving, Reframing, reframing};
 pub use route::{on_segment, prefix_to, simplify, through_points};
 pub use routing::Routing;
 pub use shape::{
     Area, ArmOf, ArrayBox, ArrayScroll, BEAD, BodyDrawn, CHEVRON_STROKE, COARSE_NODE, CategoryBox, Colour, Corner, Detail, Drawing, ElementBox,
-    ElementInput, Ground, Group, Hint, Holds, Home, IconDrawing, IconDrawn, IconItem, IconShape, Mark, Nameable, OpenPoints, Opening, Paint, Pattern,
+    ElementInput, FieldOf, Ground, Group, Hint, Holds, Home, IconDrawing, IconDrawn, IconItem, IconShape, Mark, Nameable, OpenPoints, Opening, Paint, Pattern,
     Placed, Port, Run, Shape, Tab, TabKind, TerminalsOf, Token, WireOf, WireStyle, beads, chevrons, corners,
 };
 pub use shift::shift_between;
@@ -507,10 +507,11 @@ fn shapes(
             }
         }
     }
-    // The wires of each body, drawn over its frame and under its nodes.
+    // The wires of each body, drawn over its frame and under its nodes; the pill of each field read, by its input.
+    let mut field_pills: HashMap<(usize, usize), Area> = HashMap::new();
     let mut wires: Vec<Vec<GroupOfWires>> = (0..graph.bodies.len())
         .map(|body| {
-            let mut groups = wire_groups(graph, body, placement, &sized, &sources, &command_names, &twice);
+            let mut groups = wire_groups(graph, body, placement, &sized, (&sources, &command_names, &twice), &mut field_pills);
             for (group, hint) in open_wires(graph, body, placement) {
                 let owner = graph.bodies.get(body).and_then(|of| of.owner).and_then(|owner| placed_of.get(owner).copied().flatten());
                 drawing.hints.push(Hint { placed: owner, within: within(body), ..hint });
@@ -777,8 +778,16 @@ fn shapes(
             drawing.groups.extend(edges(body, placed, &mut drawing.hints));
         }
     }
-    let context =
-        ports::Context { graph, placement, terminals: &terminals, placed_of: &placed_of, command_names: &command_names, within: &within, types };
+    let context = ports::Context {
+        graph,
+        placement,
+        terminals: &terminals,
+        placed_of: &placed_of,
+        command_names: &command_names,
+        within: &within,
+        types,
+        field_pills: &field_pills,
+    };
     ports::build(&context, drawing);
     (ports::owners(graph, &placed_of), homes)
 }
@@ -890,6 +899,7 @@ pub(crate) fn shift(drawing: &mut Drawing, dx: i64, dy: i64) {
     for port in &mut drawing.ports {
         (port.x, port.y) = (port.x + dx, port.y + dy);
         move_box(&mut port.constant);
+        move_box(&mut port.pill);
     }
     for anchor in &mut drawing.trace.anchors {
         *anchor = (anchor.0 + dx, anchor.1 + dy);
@@ -1814,9 +1824,8 @@ fn wire_groups(
     body: usize,
     placement: &place::Placement,
     sized: &[size::Sized],
-    sources: &values::Sources,
-    names: &[Option<String>],
-    twice: &HashSet<String>,
+    (sources, names, twice): (&values::Sources, &[Option<String>], &HashSet<String>),
+    field_pills: &mut HashMap<(usize, usize), Area>,
 ) -> Vec<GroupOfWires> {
     let (Some(of), Some(routes)) = (graph.bodies.get(body), placement.routes.get(body)) else { return Vec::new() };
     let core = frame_fill(placement.frames.get(body).map_or(0, |frame| frame.depth));
@@ -1878,6 +1887,9 @@ fn wire_groups(
     // The pill of each wire, just before its reader, where the reader keeps it: past the pill of a neighbour when it
     // steps outward (notation 3.2).
     let mut pills: HashMap<usize, Vec<Shape>> = HashMap::new();
+    // The pill of a field, and the family of the field where it is not that of its wire: past the pill, a stub of that
+    // family up to the terminal (notation 2.7, "A field of a struct").
+    let mut stubs: HashMap<usize, (Area, graph::Family)> = HashMap::new();
     for routed in routes {
         for (&wire, branch) in routed.wires.iter().zip(&routed.branches) {
             let (Some(pill), Some(&(x, y))) = (graph.pills.get(&(body, wire)), branch.last()) else { continue };
@@ -1893,6 +1905,13 @@ fn wire_groups(
             let (reach, down) = kept.unwrap_or_else(|| (pill_reach(pill), 0));
             let (start, middle) = (x - reach, y + down);
             obstacles.rect(start, middle - style::pill_height() / 2, start + size::pill_width(&text), middle + style::pill_height() / 2);
+            let area = (start, middle - style::pill_height() / 2, size::pill_width(&text), style::pill_height());
+            if let Some(field) = pill.field.filter(|&field| of.wires.get(wire).is_some_and(|wire| wire.family != field)) {
+                stubs.insert(wire, (area, field));
+            }
+            if let Some(graph::Wire { to: graph::End::Node { node, terminal }, .. }) = of.wires.get(wire).filter(|wire| wire.name.contains('.')) {
+                field_pills.insert((*node, *terminal), area);
+            }
             pills.entry(wire).or_default().extend(size::wire_pill(&text, start, middle, pill.conversion.is_some()));
         }
     }
@@ -1922,7 +1941,18 @@ fn wire_groups(
             let to_right: Vec<bool> =
                 routed.wires.iter().map(|&wire| of.wires.get(wire).is_some_and(|wire| matches!(wire.to, graph::End::Right(_)))).collect();
             let branches = to_frame_terminals(frame, from_left, &to_right, &routed.branches);
-            let mut shapes = net_shapes(&branches, &styles, &routed.junctions);
+            // A wire with the stub of a field stops at its pill; the stub goes on to the terminal.
+            let mut drawn_branches = branches.clone();
+            let mut stub_shapes = Vec::new();
+            for (&wire, branch) in routed.wires.iter().zip(&mut drawn_branches) {
+                if let Some(&(area, field)) = stubs.get(&wire)
+                    && let Some(tail) = cut_at(branch, area)
+                {
+                    stub_shapes.push(Shape::Wire { points: tail, style: size::wire_style(field, core) });
+                }
+            }
+            let mut shapes = net_shapes(&drawn_branches, &styles, &routed.junctions);
+            shapes.extend(stub_shapes);
             for wire in &routed.wires {
                 shapes.extend(pills.remove(wire).unwrap_or_default());
             }
@@ -2033,6 +2063,38 @@ fn wire_groups(
             Some((group, drawn))
         })
         .collect()
+}
+
+/// Cuts `branch` where, from its end, it first meets the box `area`: it keeps what comes before, up to that edge, and the
+/// rest is given back, from that edge to the end. None when it does not meet the box, or ends in it. The segments are
+/// across or down, as the routes are (notation 2.2).
+fn cut_at(branch: &mut Vec<(i64, i64)>, (x, y, width, height): Area) -> Option<Vec<(i64, i64)>> {
+    let inside = |(px, py): (i64, i64)| px >= x && px <= x + width && py >= y && py <= y + height;
+    if branch.last().is_none_or(|&end| inside(end)) {
+        return None;
+    }
+    for at in (1..branch.len()).rev() {
+        let (Some(&a), Some(&b)) = (branch.get(at - 1), branch.get(at)) else { return None };
+        // From `b` toward `a`, the first point in the box: its edge on the side of `b`.
+        let enter = if a.1 == b.1 && (y..=y + height).contains(&b.1) {
+            let (low, high) = (a.0.min(b.0), a.0.max(b.0));
+            let edge = if b.0 > x + width { x + width } else { x };
+            (low <= edge && edge <= high).then_some((edge, b.1))
+        } else if a.0 == b.0 && (x..=x + width).contains(&b.0) {
+            let (low, high) = (a.1.min(b.1), a.1.max(b.1));
+            let edge = if b.1 > y + height { y + height } else { y };
+            (low <= edge && edge <= high).then_some((b.0, edge))
+        } else {
+            None
+        };
+        if let Some(enter) = enter {
+            let mut tail = vec![enter];
+            tail.extend(branch.drain(at..));
+            branch.push(enter);
+            return Some(tail);
+        }
+    }
+    None
 }
 
 /// The open wires of a body (notation 2.7): each dashed in `mark.invalid` up to its hollow end, whatever it carries, and

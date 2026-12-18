@@ -2784,3 +2784,17 @@ Each step ends with something the owner tries. The blocks go apart, beside the o
   insertion, in `ide/src/list.rs`, which both use. "Type it…" goes back to the canvas (`Canvas::type_arm`).
 - **"With its value"** is `Intent::SetPatterns`: `structure.set_patterns` leaves the holes, as it does for any pattern. No
   command changed.
+
+### 15.7 As step 4 writes a field of a struct
+
+- **The fields of a struct** are `Checked::fields_of` (`check/src/fields.rs`), three levels down: `edit` reads them through the
+  type of a value (`ValueType::fields`), the drawing through `Graph::fields`, which puts them, typed, in `Drawing::fields`.
+- **A path as `from`** is `field_path` of `edit/src/wire.rs`: the wire starts at the value and writes the path; `check` judges
+  the type, as for any wire. A struct refused where a field would fit is tried again with each field, on the text before
+  the command, to name the fields that fit in its message.
+- **Whether a field fits** is `fields_for` of `diagram`, which judges each field as `wiring` judges a value (`passage_refusal`);
+  `field_wiring` judges a wire from a field. The editor asks them (`editor/src/paths.rs`) and computes neither.
+- **The stub** is drawn by `wire_groups` of `diagram`: the wire stops at the pill of a field of another family, and a wire of
+  that family goes on to the terminal. The pill is kept on its input (`Port::pill`), which a click opens the list on.
+- **The list** is opened by `Intent::ListFields` and drawn by `ide/src/field_list.rs`, on the frame of `ide/src/list.rs`; the
+  field chosen is the `Intent::Wire` it holds, from the path.

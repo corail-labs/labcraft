@@ -1,0 +1,140 @@
+//! `wire.connect` from a path that reads a field (commands.md 9.11, #276; acceptance-0.8.0.md, scenario 7). The struct is
+//! the `Step` of `examples/Step.lct`; its fields, three levels down at most (notation 2.7), are written here by hand from
+//! that file, as the check of the session lists them. Each expected text is written by hand from commands.md 9.11 and
+//! 9.1, spec 5.1 ("A path can be an argument") and the canonical form of spec 5.2; the type errors come from the real
+//! check of the two files.
+
+use std::borrow::Cow;
+
+use labcraft_check::{Content, LibrarySource, Origin, SourceFile, check};
+use labcraft_types::{Diagnostic, Interner, Limits, Severity};
+
+use super::{FILE, Nothing, Table, text};
+use crate::{EditError, Edited, Files, Judge, Lookup, Op, TypeKind, ValueType, apply};
+
+const STEP: &str =
+    "labcraft 1\n\ntype Step = struct {\n    name: string,\n    route: string,\n    voltage: f64[V],\n    low: f64[V],\n    high: f64[V],\n}\n";
+
+/// The signatures of the table, the errors of the real check of `Step.lct` and the file, and the fields of `step`, a
+/// `Step`, and of `s`, whose type has a field `err`.
+struct Stepped;
+
+impl Judge for Stepped {
+    fn callable(&self, file: &str, call: &str) -> Lookup {
+        Table.callable(file, call)
+    }
+
+    fn errors(&self, file: &str, text: &str) -> Vec<Diagnostic> {
+        let source = |shown: &str, text: &str| SourceFile { shown: shown.to_owned(), content: Content::Bytes(Cow::Owned(text.as_bytes().to_vec())) };
+        let files = vec![source("Step.lct", STEP), source(file, text)];
+        let root = LibrarySource { files, ..LibrarySource::new(String::new(), String::new(), Origin::Project) };
+        let mut names = Interner::new();
+        let mut report = check(root, &Nothing, &mut names, &Limits::default()).report;
+        report.finish();
+        report.diagnostics().iter().filter(|diagnostic| diagnostic.severity() == Severity::Error && diagnostic.file == file).cloned().collect()
+    }
+
+    fn value_type(&self, _: &str, _: &str, _: u32, name: &str) -> ValueType {
+        let fields: &[&str] = match name {
+            "step" => &["name", "route", "voltage", "low", "high"],
+            "s" => &["err"],
+            _ => return ValueType::default(),
+        };
+        ValueType { kind: TypeKind::Other, shown: "Step".to_owned(), fields: fields.iter().map(|field| (*field).to_owned()).collect() }
+    }
+}
+
+fn run(before: &str, op: &Op) -> Result<Edited, EditError> {
+    let before = text(before);
+    let mut files = Files::new();
+    files.insert(FILE, &before);
+    apply(&files, op, &Stepped, &Limits::default())
+}
+
+fn connect(from: &str, to: &str, replace: bool) -> Op {
+    Op::WireConnect { file: FILE.to_owned(), from: from.to_owned(), to: to.to_owned(), replace, accept_mismatch: false, arm: None, through: None }
+}
+
+#[track_caller]
+fn gives(before: &str, op: &Op, after: &str) {
+    let edited = run(before, op).unwrap_or_else(|error| panic!("{error:?}"));
+    assert_eq!(edited.texts.get(FILE).map(String::as_str), Some(text(after).as_str()));
+}
+
+#[track_caller]
+fn refused(before: &str, op: &Op, code: &str) -> EditError {
+    match run(before, op) {
+        Ok(edited) => panic!("{code} expected, got {edited:?}"),
+        Err(error) => {
+            assert_eq!(error.code, code, "{error:?}");
+            error
+        }
+    }
+}
+
+const COMPARE: &str = "use core\n\nfn f(step: Step, volts: f64[V]) -> (under: bool) {\n    under = core.lt(volts, ?)\n}\n";
+
+/// Scenario 7, 2: the argument written is the path.
+#[test]
+fn a_path_is_wired_as_the_argument() {
+    gives(
+        COMPARE,
+        &connect("step.high", "under.b", false),
+        "use core\n\nfn f(step: Step, volts: f64[V]) -> (under: bool) {\n    under = core.lt(volts, step.high)\n}\n",
+    );
+}
+
+/// The struct where a field would fit is refused, and the message names the fields that fit: the three `f64[V]` of
+/// `Step`, not its two texts.
+#[test]
+fn the_struct_where_a_field_fits_names_the_fields() {
+    let error = refused(COMPARE, &connect("step", "under.b", false), "wire.type_mismatch");
+    assert!(error.message.contains("`.voltage`, `.low`, `.high`"), "{error:?}");
+    assert!(!error.message.contains("`.name`") && !error.message.contains("`.route`"), "{error:?}");
+    // A field of the wrong type is refused as any wire of the wrong type.
+    refused(COMPARE, &connect("step.name", "under.b", false), "wire.type_mismatch");
+}
+
+/// A field that the struct does not have names its fields.
+#[test]
+fn a_field_that_the_struct_does_not_have_is_unknown() {
+    let error = refused(COMPARE, &connect("step.limit", "under.b", false), "edit.unknown");
+    assert_eq!(error.expected, ["name", "route", "voltage", "low", "high"]);
+    assert_eq!(error.parameter, Some("from"));
+}
+
+/// With `replace`, a path from the same value keeps the entry of the wire, which is the same but for its field; a wire
+/// of another value takes it away (commands.md 9.11, 6.7).
+#[test]
+fn another_field_of_the_same_value_keeps_the_route() {
+    let routed = |read: &str| {
+        format!(
+            "use core\n\nfn f(step: Step, volts: f64[V], other: Step) -> (under: bool) {{\n    under = core.lt(volts, {read})\n}}\n\nlayout {{\n    wire step -> under.b via (40, 80)\n}}\n"
+        )
+    };
+    gives(&routed("step.low"), &connect("step.high", "under.b", true), &routed("step.high"));
+    gives(
+        &routed("step.low"),
+        &connect("other.high", "under.b", true),
+        "use core\n\nfn f(step: Step, volts: f64[V], other: Step) -> (under: bool) {\n    under = core.lt(volts, other.high)\n}\n",
+    );
+}
+
+/// A path that could be read as `node.output` (9.2) is the field when that output has a name of its own; an output
+/// without one makes it ambiguous. One that the value has no field of is the output, as before.
+#[test]
+fn a_path_that_names_an_output_too() {
+    let opened = "use visa\n\nfn f() -> () {\n    s, _ = visa.open(\"r\")\n}\n";
+    refused(opened, &connect("s.err", "s.err", false), "edit.ambiguous");
+    // `visa.open` has no `after:` here: whatever the end, the start was read as an output, not a field.
+    let error = refused(opened, &connect("s.session", "nowhere.x", false), "edit.unknown");
+    assert!(!error.message.contains("field"), "{error:?}");
+}
+
+/// A field goes to an input or a carry: an order, an output of the function and a new output of a structure take the
+/// value itself.
+#[test]
+fn a_field_to_an_output_of_the_function_is_refused() {
+    let to_output = "use core\n\nfn f(step: Step) -> (top: f64[V]) {\n    top = ?\n}\n";
+    refused(to_output, &connect("step.high", "output top", false), "params.invalid");
+}

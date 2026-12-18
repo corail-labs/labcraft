@@ -3,6 +3,7 @@
 //! `n` cells are `n × 1233 × 1200 / 2048` hundredths, rounded to the nearest (7.22 units for one).
 
 mod constants;
+mod fields;
 mod open;
 mod panel;
 mod preview;

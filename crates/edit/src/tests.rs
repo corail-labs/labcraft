@@ -46,7 +46,9 @@ impl Judge for Table {
             })
         };
         match call {
-            "core.add" | "core.mul" | "core.div" | "core.quotient" => function(Some("core"), vec![input("a", true), input("b", true)], &["result"]),
+            "core.add" | "core.mul" | "core.div" | "core.quotient" | "core.lt" => {
+                function(Some("core"), vec![input("a", true), input("b", true)], &["result"])
+            }
             "core.abs" => function(Some("core"), vec![input("x", true)], &["result"]),
             // Their unit is text written in the call, with no terminal (spec A.1).
             "core.with_unit" | "core.unitless" => function(Some("core"), vec![input("x", true), input("unit", true)], &["result"]),
@@ -1775,6 +1777,7 @@ mod members;
 mod open;
 mod panel;
 mod parts;
+mod paths;
 mod reframe;
 mod signature;
 mod structures;

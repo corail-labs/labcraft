@@ -913,6 +913,9 @@ pub fn imported_name(name: &str, parameter: &'static str) -> EditError {
 pub struct ValueType {
     pub kind: TypeKind,
     pub shown: String,
+    /// The fields that a path can read from it, a struct in a struct listed in full (`source.limit`), three levels down at
+    /// most (notation 2.7, "A field of a struct"), in the order of their declaration; empty for a type that is no struct.
+    pub fields: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

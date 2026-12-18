@@ -743,6 +743,25 @@ pub struct Port {
     /// (spec 11), which the editor marks with a pin (notation 2.4). False for another terminal.
     #[cfg_attr(feature = "serde", serde(default))]
     pub fixed: bool,
+    /// For an input whose wire reads a field of its value (`step.high`, notation 3.3): that field, as the path writes it
+    /// after the value (`high`, `source.limit`). Empty otherwise.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub field: String,
+    /// Where the pill of that field is drawn, which a click opens the list of the fields on (notation 2.7, "A field of a
+    /// struct"). None without one.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub pill: Option<Area>,
+}
+
+/// A field of a struct, as a path reads it after the value (`source.limit`), and its type, by its index in
+/// [`Drawing::types`]; none when `check` does not know it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct FieldOf {
+    pub path: String,
+    pub ty: Option<usize>,
+    /// Its family, as [`Port::family`] writes that of a value.
+    pub family: String,
 }
 
 /// What a terminal holds (notation 2.5): an input is wired, given a constant, left to its default, a hole, or a required
@@ -990,6 +1009,10 @@ pub struct Drawing {
     pub types: Vec<String>,
     #[cfg_attr(feature = "serde", serde(default))]
     pub type_keys: Vec<labcraft_types::FitKey>,
+    /// The fields of each type of [`Drawing::types`] that is a struct, as `check` lists them (notation 2.7, "A field of a
+    /// struct"): what a wire of that struct offers where it does not fit. Empty for another type. Not in the SVG.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub fields: Vec<Vec<FieldOf>>,
     /// The values of the notation it was drawn with (notation 10), which the SVG and the canvas paint it with.
     pub style: std::sync::Arc<crate::style::Style>,
     /// Drawn in the mode of color by type (notation 4.3): the SVG then defines the tokens of the families too.

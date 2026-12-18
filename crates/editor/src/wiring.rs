@@ -5,7 +5,7 @@
 //! `wire.connect`, which judges the wire again (architecture 12.6).
 
 use egui::{Pos2, Vec2};
-use labcraft_diagram::{Drawing, Holds, Port, Refusal, Verdict, constant_wiring, occupied, wiring};
+use labcraft_diagram::{Drawing, FieldOf, Holds, Port, Refusal, Verdict, constant_wiring, field_wiring, occupied, wiring};
 
 /// A terminal within this many units of the pointer takes a wire dropped there *(proposed)*, or 10 points on the screen
 /// when that is more.
@@ -68,6 +68,9 @@ pub(crate) struct Wiring {
     pub open: Option<crate::open::Open>,
     /// Whether the last click added a bend: the first click of a double-click adds none (notation 2.7).
     pub bent: bool,
+    /// The field of its value that it carries, from "Take a field ▸" (notation 2.7, "A field of a struct"): each input is
+    /// judged by the type of the field, and the wire written from the path. None for the value itself.
+    pub field: Option<FieldOf>,
 }
 
 /// A bend of a wire by clicks: on the grid of 8 of the frame where it was clicked, the body of that frame and the point in
@@ -140,6 +143,12 @@ pub(crate) enum Drop {
         accept_mismatch: bool,
         through: Vec<&'static str>,
     },
+    /// A wire of a struct on an input that does not take it, where these fields of it fit, by their paths (notation 2.7,
+    /// "A field of a struct"): one is written at once, several open the list.
+    Field {
+        replace: bool,
+        fits: Vec<String>,
+    },
     Refused(Refusal),
 }
 
@@ -171,7 +180,17 @@ impl Wiring {
             pointer: false,
             open: None,
             bent: false,
+            field: None,
         })
+    }
+
+    /// A wire by clicks from the field `field` of the value of the output `from`: "Take a field ▸" (notation 2.7, "A field of
+    /// a struct").
+    pub fn field(drawing: &Drawing, from: usize, field: FieldOf, at: Pos2) -> Option<Wiring> {
+        let mut wiring = Wiring::new(drawing, from, at, State::Clicks)?;
+        wiring.verdicts = field_wiring(drawing, from, &field);
+        wiring.field = Some(field);
+        Some(wiring)
     }
 
     /// The open wire `open` taken up again by its end (notation 2.7): from the terminal of its value, its bends kept.
@@ -236,6 +255,7 @@ impl Wiring {
             pointer: false,
             open: None,
             bent: false,
+            field: None,
         })
     }
 
@@ -261,6 +281,7 @@ impl Wiring {
                 pointer: false,
                 open: None,
                 bent: false,
+                field: None,
             });
         }
         let readers: Vec<usize> = drawing
@@ -311,6 +332,7 @@ impl Wiring {
             pointer: false,
             open: None,
             bent: false,
+            field: None,
         })
     }
 
@@ -567,7 +589,18 @@ impl Wiring {
         let source = if target.input { drawing.ports.get(self.from)? } else { target };
         let holds = matches!(input.holds, Holds::Wire | Holds::Constant(_)) && !input.order;
         let refused_without_alt = |replace: bool| replace && rules.replace_with_alt && !rules.alt && !matches!(self.taken, Taken::Readers(_));
+        // A new wire of a struct where a field of it fits offers its fields (notation 2.7).
+        let fits = match verdict {
+            Verdict::Refused { wrong_type: true, .. } if self.taken == Taken::Nothing && self.field.is_none() => {
+                crate::paths::fitting(&crate::paths::offers(drawing, source, input))
+            }
+            _ => Vec::new(),
+        };
+        let field_source = self.field.as_ref().map(|field| labcraft_diagram::as_field(source, field));
+        let source = field_source.as_ref().unwrap_or(source);
         Some(match verdict {
+            Verdict::Refused { .. } if !fits.is_empty() && refused_without_alt(holds) => Drop::Refused(occupied(input)),
+            Verdict::Refused { .. } if !fits.is_empty() => Drop::Field { replace: holds, fits },
             Verdict::Takes { replaces, .. } if refused_without_alt(*replaces) => Drop::Refused(occupied(input)),
             Verdict::Takes { replaces, exits } if exits.is_empty() => Drop::Wire { replace: *replaces, accept_mismatch: false, through: Vec::new() },
             // Ctrl and a drag moves the end of a wire: a new one takes a value out of a loop.
@@ -600,7 +633,7 @@ impl Wiring {
     pub fn takers(&self, drawing: &Drawing, rules: Rules, visible: &dyn Fn(Option<usize>) -> bool) -> Vec<usize> {
         (0..drawing.ports.len())
             .filter(|&at| drawing.ports.get(at).is_some_and(|port| visible(port.within)))
-            .filter(|&at| matches!(self.drop_on(drawing, at, rules), Some(Drop::Wire { .. })))
+            .filter(|&at| matches!(self.drop_on(drawing, at, rules), Some(Drop::Wire { .. } | Drop::Field { .. })))
             .collect()
     }
 
@@ -635,8 +668,12 @@ impl Wiring {
                 } else {
                     self.branch_route(target).map(|(_, points)| (format!("{} -> {}", source.value, target.name), points)).into_iter().collect()
                 };
+                let from = match &self.field {
+                    Some(field) => format!("{}.{}", start_name(drawing, source), field.path),
+                    None => start_name(drawing, source),
+                };
                 crate::Intent::Wire {
-                    from: start_name(drawing, source),
+                    from,
                     to: target.name.clone(),
                     arm: (!target.arm.is_empty()).then(|| target.arm.clone()),
                     replace,
@@ -707,7 +744,7 @@ fn out_by_ctrl() -> Verdict {
 
 /// How a wire names where it starts: the name of its value, or `node.output` when that name is also a value of another
 /// body (9.2), which the command would find ambiguous out of its structure.
-fn start_name(drawing: &Drawing, source: &Port) -> String {
+pub(crate) fn start_name(drawing: &Drawing, source: &Port) -> String {
     let elsewhere = drawing.ports.iter().any(|port| !port.input && !port.notch && port.name == source.name && port.body != source.body);
     let node = source.placed.and_then(|placed| drawing.placed.get(placed)).filter(|node| !node.name.is_empty() && node.body == source.body);
     match node {
@@ -781,7 +818,7 @@ fn wire_end(input: &Port) -> String {
 }
 
 /// The output whose value the input reads, the one it sees: in its body, or in a body around it.
-fn source_of(drawing: &Drawing, input: &Port) -> Option<usize> {
+pub(crate) fn source_of(drawing: &Drawing, input: &Port) -> Option<usize> {
     let mut body = Some(input.body);
     let mut seen = 0;
     while let Some(at) = body {

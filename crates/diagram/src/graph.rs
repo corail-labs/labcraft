@@ -452,6 +452,9 @@ pub struct Graph<'a> {
     /// The pill that a wire carries just before its reader, by body and wire: the field it reads (`.low`, notation 3.3),
     /// the conversion it goes through (`mV→V`, notation 4.2), or both.
     pub pills: HashMap<(usize, usize), Pill>,
+    /// The fields of each struct that a terminal carries or takes, by its type, as `check` lists them (notation 2.7, "A field
+    /// of a struct"); a type that is no struct has none.
+    pub fields: HashMap<TyId, Vec<FieldType>>,
     /// The waypoints that a `wire` entry of the `layout` section gives (spec 11), by body and wire, in hundredths, from the
     /// top-left corner of the frame of the body.
     pub vias: HashMap<(usize, usize), Vec<(i64, i64)>>,
@@ -497,11 +500,23 @@ pub struct OpenWire {
     pub line: u32,
 }
 
+/// A field of a struct: its path after the value (`source.limit`), its type, as the language writes it, and its family.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FieldType {
+    pub path: String,
+    pub ty: TyId,
+    pub text: String,
+    pub family: Family,
+}
+
 /// A pill on a wire: its text, and the conversion it shows, whole, for the tooltip of its reader (`mV→V`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Pill {
     pub text: String,
     pub conversion: Option<String>,
+    /// For the pill of a field (`.low`), the family of that field: past the pill, its wire is a stub of that family up to
+    /// its terminal (notation 2.7, "A field of a struct"). None for a conversion alone, or a field whose type is not known.
+    pub field: Option<Family>,
 }
 
 /// What `LC7002` counts (`docs/cli.md`, 7.6): nodes at every level, structures included, and their terminals. The
@@ -704,6 +719,7 @@ impl<'a> Builder<'a> {
             function,
             nodes: Vec::new(),
             pills: HashMap::new(),
+            fields: HashMap::new(),
             vias: HashMap::new(),
             opens: HashMap::new(),
             frame_size,
@@ -855,6 +871,7 @@ impl<'a> Builder<'a> {
             bodies: vec![body],
             nodes: vec![node],
             pills: HashMap::new(),
+            fields: HashMap::new(),
             vias: HashMap::new(),
             opens: HashMap::new(),
             frame_size: None,
@@ -884,6 +901,7 @@ impl<'a> Builder<'a> {
             bodies: Vec::new(),
             nodes: Vec::new(),
             pills: HashMap::new(),
+            fields: HashMap::new(),
             vias: HashMap::new(),
             opens: HashMap::new(),
             frame_size: None,
@@ -988,6 +1006,7 @@ impl<'a> Builder<'a> {
         }
         flow::structure_pairs(&mut graph, &flow);
         graph.pills = self.pills(&graph);
+        graph.fields = self.fields(&graph);
         graph.vias = self.vias(&graph, &flow);
         graph.opens = self.opens(&flow);
         for (&(body, wire), pill) in &graph.pills {
@@ -1177,6 +1196,32 @@ impl<'a> Builder<'a> {
         vias
     }
 
+    /// The fields of each struct that a terminal of the graph carries or takes, as `check` lists them, three levels down.
+    fn fields(&self, graph: &Graph<'_>) -> HashMap<TyId, Vec<FieldType>> {
+        let of_nodes = graph.nodes.iter().flat_map(|node| node.inputs.iter().chain(&node.outputs)).map(|terminal| terminal.ty);
+        let of_frames = graph.bodies.iter().flat_map(|body| body.left.iter().chain(&body.right)).map(|terminal| terminal.terminal.ty);
+        let mut found: HashMap<TyId, Vec<FieldType>> = HashMap::new();
+        for ty in of_nodes.chain(of_frames) {
+            if found.contains_key(&ty) || self.types().has_error(ty) {
+                continue;
+            }
+            let fields = self
+                .checked
+                .fields_of(ty)
+                .into_iter()
+                .map(|field| FieldType {
+                    path: field.path.iter().map(|name| self.names.resolve(*name)).collect::<Vec<_>>().join("."),
+                    ty: field.ty,
+                    text: self.own_id.map_or_else(String::new, |own| self.types().display(field.ty, own, self.names)),
+                    family: family(self.types(), &self.checked.libraries, field.ty, &self.holds),
+                })
+                .collect();
+            found.insert(ty, fields);
+        }
+        found.retain(|_, fields| !fields.is_empty());
+        found
+    }
+
     /// The pills on the wires into nodes: the field that a path reads after its value, the conversion that `check` puts
     /// on what it reads.
     fn pills(&self, graph: &Graph<'_>) -> HashMap<(usize, usize), Pill> {
@@ -1188,12 +1233,15 @@ impl<'a> Builder<'a> {
                 let Some(read) = wire.read else { continue };
                 let field = wire.name.find('.').and_then(|at| wire.name.get(at..)).map(str::to_owned);
                 let conversion = conversions.get(&read).map(|&(from, to)| self.conversion(from, to));
+                let ty = self.resolved().ty(read);
+                let field_family =
+                    field.as_ref().filter(|_| ty != TyId::ERROR).map(|_| family(self.types(), &self.checked.libraries, ty, &self.holds));
                 let text = match (&field, &conversion) {
                     (Some(field), Some((shown, _))) => format!("{field} {shown}"),
                     (Some(text), None) | (None, Some((text, _))) => text.clone(),
                     (None, None) => continue,
                 };
-                pills.insert((body, index), Pill { text, conversion: conversion.map(|(_, whole)| whole) });
+                pills.insert((body, index), Pill { text, conversion: conversion.map(|(_, whole)| whole), field: field_family });
             }
         }
         pills
