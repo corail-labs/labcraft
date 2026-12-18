@@ -63,8 +63,8 @@ pub use route::{on_segment, prefix_to, simplify, through_points};
 pub use routing::Routing;
 pub use shape::{
     Area, ArmOf, ArrayBox, ArrayScroll, BEAD, BodyDrawn, CHEVRON_STROKE, COARSE_NODE, CategoryBox, Colour, Corner, Detail, Drawing, ElementBox,
-    ElementInput, FieldOf, Ground, Group, Hint, Holds, Home, IconDrawing, IconDrawn, IconItem, IconShape, Mark, Nameable, OpenPoints, Opening, Paint, Pattern,
-    Placed, Port, Run, Shape, Tab, TabKind, TerminalsOf, Token, WireOf, WireStyle, beads, chevrons, corners,
+    ElementInput, FieldOf, Ground, Group, Hint, Holds, Home, IconDrawing, IconDrawn, IconItem, IconShape, Mark, Nameable, OpenPoints, Opening, Paint,
+    Pattern, Placed, Port, Run, Shape, Tab, TabKind, TerminalsOf, Token, WireOf, WireStyle, beads, chevrons, corners,
 };
 pub use shift::shift_between;
 pub use surrounding::{FIRST_EVENT, Head, Surrounding, previewed, short_of, surrounding};
