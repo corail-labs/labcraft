@@ -851,6 +851,14 @@ pub trait Judge {
         ValueType::default()
     }
 
+    /// The fields that a path can read from the value that [`Judge::value_type`] finds, in the order of their declaration,
+    /// a struct in a struct listed in full (`source.limit`), three levels down at most (notation 2.7, "A field of a
+    /// struct"). None when the check does not know its type; empty for a type that is no struct.
+    fn fields_of(&self, file: &str, text: &str, line: u32, name: &str) -> Option<Vec<FieldShape>> {
+        let _ = (file, text, line, name);
+        None
+    }
+
     /// The fields of a `string.format` template, `literal` as the text writes it between its quotes, each once in the
     /// order they first appear (spec 5.4); or the message of `check` for a template whose fields do not read (R-12).
     fn template(&self, literal: &str) -> Result<Vec<String>, String> {
@@ -913,9 +921,14 @@ pub fn imported_name(name: &str, parameter: &'static str) -> EditError {
 pub struct ValueType {
     pub kind: TypeKind,
     pub shown: String,
-    /// The fields that a path can read from it, a struct in a struct listed in full (`source.limit`), three levels down at
-    /// most (notation 2.7, "A field of a struct"), in the order of their declaration; empty for a type that is no struct.
-    pub fields: Vec<String>,
+}
+
+/// A field of a value, as a path reads it after the value (`source`, `limit` for `.source.limit`), and its type as the
+/// check writes it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FieldShape {
+    pub path: Vec<String>,
+    pub ty: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

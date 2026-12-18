@@ -10,7 +10,7 @@ use labcraft_check::{Content, LibrarySource, Origin, SourceFile, check};
 use labcraft_types::{Diagnostic, Interner, Limits, Severity};
 
 use super::{FILE, Nothing, Table, text};
-use crate::{EditError, Edited, Files, Judge, Lookup, Op, TypeKind, ValueType, apply};
+use crate::{EditError, Edited, FieldShape, Files, Judge, Lookup, Op, apply};
 
 const STEP: &str =
     "labcraft 1\n\ntype Step = struct {\n    name: string,\n    route: string,\n    voltage: f64[V],\n    low: f64[V],\n    high: f64[V],\n}\n";
@@ -34,13 +34,13 @@ impl Judge for Stepped {
         report.diagnostics().iter().filter(|diagnostic| diagnostic.severity() == Severity::Error && diagnostic.file == file).cloned().collect()
     }
 
-    fn value_type(&self, _: &str, _: &str, _: u32, name: &str) -> ValueType {
-        let fields: &[&str] = match name {
-            "step" => &["name", "route", "voltage", "low", "high"],
-            "s" => &["err"],
-            _ => return ValueType::default(),
+    fn fields_of(&self, _: &str, _: &str, _: u32, name: &str) -> Option<Vec<FieldShape>> {
+        let fields: &[(&str, &str)] = match name {
+            "step" | "other" => &[("name", "string"), ("route", "string"), ("voltage", "f64[V]"), ("low", "f64[V]"), ("high", "f64[V]")],
+            "s" => &[("err", "error")],
+            _ => return None,
         };
-        ValueType { kind: TypeKind::Other, shown: "Step".to_owned(), fields: fields.iter().map(|field| (*field).to_owned()).collect() }
+        Some(fields.iter().map(|(path, ty)| FieldShape { path: vec![(*path).to_owned()], ty: (*ty).to_owned() }).collect())
     }
 }
 

@@ -2787,14 +2787,17 @@ Each step ends with something the owner tries. The blocks go apart, beside the o
 
 ### 15.7 As step 4 writes a field of a struct
 
-- **The fields of a struct** are `Checked::fields_of` (`check/src/fields.rs`), three levels down: `edit` reads them through the
-  type of a value (`ValueType::fields`), the drawing through `Graph::fields`, which puts them, typed, in `Drawing::fields`.
+- **The fields of a struct** are `Checked::fields_of` (`check/src/fields.rs`), three levels down: `edit` asks them of its
+  judge (`Judge::fields_of`) only for a path, the drawing reads them through `Graph::fields`, which puts them, typed, in
+  `Drawing::fields`.
 - **A path as `from`** is `field_path` of `edit/src/wire.rs`: the wire starts at the value and writes the path; `check` judges
-  the type, as for any wire. A struct refused where a field would fit is tried again with each field, on the text before
-  the command, to name the fields that fit in its message.
-- **Whether a field fits** is `fields_for` of `diagram`, which judges each field as `wiring` judges a value (`passage_refusal`);
-  `field_wiring` judges a wire from a field. The editor asks them (`editor/src/paths.rs`) and computes neither.
-- **The stub** is drawn by `wire_groups` of `diagram`: the wire stops at the pill of a field of another family, and a wire of
-  that family goes on to the terminal. The pill is kept on its input (`Port::pill`), which a click opens the list on.
+  the type, as for any wire. A struct refused where a field would fit is tried again with each field, on a copy of the text
+  before the command, to name the fields that fit in its message: only the check of the text knows what the input takes.
+- **Whether a field goes there, and fits** is `takes_field` and `fields_for` of `diagram`, which judge each field as `wiring`
+  judges a value (`refusal_of`); `field_wiring` judges a wire from a field. The editor asks them (`editor/src/paths.rs`),
+  once when a wire starts (`Wiring::field_fits`), and computes neither.
+- **The stub** is drawn by `wire_groups` of `diagram`, from the field that `graph` puts on the pill (`PillField`): the wire
+  stops at the pill of a field of another family, and a wire of that family goes on to the terminal. The pill is kept on
+  its input (`Port::pill`), which a click opens the list on.
 - **The list** is opened by `Intent::ListFields` and drawn by `ide/src/field_list.rs`, on the frame of `ide/src/list.rs`; the
   field chosen is the `Intent::Wire` it holds, from the path.

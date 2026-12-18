@@ -2,7 +2,9 @@
 //! offers where its struct does not fit (visual notation 2.7, "A field of a struct"; commands.md 9.11), asked by `edit`
 //! and by the drawing, so that both list the same fields of the same types.
 
-use labcraft_types::{Name, Ty, TyId};
+use std::collections::HashSet;
+
+use labcraft_types::{LibraryId, Name, Ty, TyId};
 
 use crate::Checked;
 
@@ -23,19 +25,32 @@ impl Checked {
     /// What `ty` stands for: a declared type followed through its aliases to its definition. [`TyId::ERROR`] for a name
     /// that no library of the check declares.
     pub fn definition_of(&self, ty: TyId) -> TyId {
+        self.declared_definition(ty).0
+    }
+
+    /// [`Checked::definition_of`], and the last declared type met on the way, by its library and its name: the one whose
+    /// declaration is the definition (`Verdict` for its `enum`). None for a type that is no name.
+    pub fn declared_definition(&self, ty: TyId) -> (TyId, Option<(LibraryId, Name)>) {
         let mut current = ty;
-        // An alias of an alias: a chain is at most as long as the types declared.
-        let most: usize = self.libraries.iter().map(|library| library.types.len()).sum();
-        for _ in 0..=most {
-            let Ty::Named { library, name } = self.types.get(current) else { return current };
+        let mut named = None;
+        // An alias of an alias: a chain is at most as long as the types declared, counted once a name is met.
+        let mut most: Option<usize> = None;
+        let mut steps = 0;
+        loop {
+            let Ty::Named { library, name } = self.types.get(current) else { return (current, named) };
+            let most = *most.get_or_insert_with(|| self.libraries.iter().map(|library| library.types.len()).sum());
+            if steps > most {
+                return (TyId::ERROR, named);
+            }
+            steps += 1;
             let declared = self.libraries.iter().find(|found| found.id == *library).and_then(|found| found.types.get(name));
+            named = Some((*library, *name));
             match declared {
-                Some(declared) if declared.definition == current => return current,
+                Some(declared) if declared.definition == current => return (current, named),
                 Some(declared) => current = declared.definition,
-                None => return TyId::ERROR,
+                None => return (TyId::ERROR, named),
             }
         }
-        TyId::ERROR
     }
 
     /// The fields that a path can read from a value of type `ty`, in the order of their declaration, each followed by its own
@@ -49,12 +64,11 @@ impl Checked {
 
     fn fields_into(&self, ty: TyId, prefix: &mut Vec<Name>, found: &mut Vec<Field>) {
         let Ty::Struct(fields) = self.types.get(self.definition_of(ty)) else { return };
-        let mut seen: Vec<Name> = Vec::new();
+        let mut seen: HashSet<Name> = HashSet::new();
         for &(name, field) in fields {
-            if seen.contains(&name) {
+            if !seen.insert(name) {
                 continue;
             }
-            seen.push(name);
             if found.len() >= MOST_FIELDS {
                 return;
             }

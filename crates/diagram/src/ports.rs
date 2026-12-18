@@ -59,6 +59,9 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
         })
         .unwrap_or_default();
     let outputs = &function_outputs;
+    // The field that each input of a node reads, from the pill of its wire (notation 3.3).
+    let field_read: HashMap<(usize, usize), &graph::PillField> =
+        graph.pills.values().filter_map(|pill| pill.field.as_ref()).filter_map(|field| Some((field.reader?, field))).collect();
     for (index, node) in graph.nodes.iter().enumerate() {
         let (Some(Some(at)), Some(&Some(placed))) = (context.terminals.get(index), context.placed_of.get(index)) else { continue };
         let structure = matches!(node.kind, Kind::Structure(_));
@@ -166,7 +169,7 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
                 read: false,
                 fixed: false,
                 latent: false,
-                field: terminal.reads.first().and_then(|(_, read)| read.split_once('.')).map(|(_, field)| field.to_owned()).unwrap_or_default(),
+                field: field_read.get(&(index, input)).map(|field| field.path.clone()).unwrap_or_default(),
                 pill: context.field_pills.get(&(index, input)).copied(),
             };
             ports.push((port, key.map(|key| (key, ty_text.clone()))));
@@ -466,8 +469,8 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
             keys.len() - 1
         })
     };
-    // A struct of the table, by the type it was first seen as: its fields.
-    let mut structs: Vec<(usize, TyId)> = Vec::new();
+    // The fields of each struct of the table, listed when the struct is first met, their types in the table too.
+    let mut fields: Vec<Vec<FieldOf>> = Vec::new();
     let mut out = Vec::with_capacity(ports.len());
     for ((mut port, ty), group) in ports.into_iter().zip(found) {
         port.group = group;
@@ -477,33 +480,28 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
             _ => (None, None),
         };
         port.ty = key.map(|(key, text)| intern(key, text));
-        if let (Some(class), Some(id)) = (port.ty, id)
-            && graph.fields.contains_key(&id)
-            && !structs.iter().any(|&(known, _)| known == class)
+        if let (Some(class), Some(of), Some(types)) = (port.ty, id.and_then(|id| graph.fields.get(&id)), context.types)
+            && fields.get(class).is_none_or(Vec::is_empty)
         {
-            structs.push((class, id));
+            let listed: Vec<FieldOf> = of
+                .iter()
+                .map(|field| FieldOf {
+                    path: field.path.clone(),
+                    ty: (!types.has_error(field.ty)).then(|| intern(types.fit_key(field.ty), field.text.clone())),
+                    family: family_key(field.family),
+                })
+                .collect();
+            if fields.len() <= class {
+                fields.resize_with(class + 1, Vec::new);
+            }
+            if let Some(slot) = fields.get_mut(class) {
+                *slot = listed;
+            }
         }
         out.push(port);
     }
-    let mut fields: Vec<(usize, Vec<FieldOf>)> = Vec::new();
-    for (class, id) in structs {
-        let of = graph.fields.get(&id).map_or(&[][..], Vec::as_slice);
-        let listed = of
-            .iter()
-            .map(|field| FieldOf {
-                path: field.path.clone(),
-                ty: context.types.filter(|types| !types.has_error(field.ty)).map(|types| intern(types.fit_key(field.ty), field.text.clone())),
-                family: family_key(field.family),
-            })
-            .collect();
-        fields.push((class, listed));
-    }
-    drawing.fields = vec![Vec::new(); keys.len()];
-    for (class, listed) in fields {
-        if let Some(slot) = drawing.fields.get_mut(class) {
-            *slot = listed;
-        }
-    }
+    fields.resize_with(keys.len(), Vec::new);
+    drawing.fields = fields;
     drawing.type_keys = keys;
     drawing.types = texts;
     drawing.ports = out;
@@ -647,11 +645,16 @@ pub fn wiring(drawing: &Drawing, from: usize) -> Vec<Option<Verdict>> {
 
 /// [`wiring`] of a wire that reads the field `field` of the value of the output `from` (notation 2.7, "A field of a
 /// struct"): each input judged as for a wire of the type of the field, as `wire.connect` judges a path (commands.md 9.11).
-/// An order, an output of the function and a part of a structure take the value itself: none of them is an end of it.
+/// Only an input that [`takes_field`] is an end of it.
 pub fn field_wiring(drawing: &Drawing, from: usize, field: &FieldOf) -> Vec<Option<Verdict>> {
     let verdicts = wiring_as(drawing, from, Some(field));
-    let takes = |port: &Port| port.input && !port.order && !port.frame && port.placed.is_some();
-    verdicts.into_iter().zip(&drawing.ports).map(|(verdict, port)| verdict.filter(|_| takes(port))).collect()
+    verdicts.into_iter().zip(&drawing.ports).map(|(verdict, port)| verdict.filter(|_| takes_field(port))).collect()
+}
+
+/// Whether a field can go to `target` (commands.md 9.11): an input of a node, a carry or a value of an array included.
+/// An order, an output of the function and a part of a structure take the value itself.
+pub fn takes_field(target: &Port) -> bool {
+    target.input && !target.order && !target.frame && target.placed.is_some()
 }
 
 /// A field of the value of `source`, offered to the input `target` (notation 2.7, "A field of a struct"): its path after
@@ -663,28 +666,38 @@ pub struct FieldFit {
     pub refusal: Option<Refusal>,
 }
 
-/// The fields of the struct that a wire from `source` carries, as `check` lists them, each judged as a wire of its type to
-/// `target`, as `wire.connect` judges a path (commands.md 9.11). Empty when it carries no struct.
+impl FieldFit {
+    pub fn fits(&self) -> bool {
+        self.refusal.is_none()
+    }
+
+    /// Why it does not fit; empty when it does.
+    pub fn why(&self) -> &str {
+        self.refusal.as_ref().map_or("", |refusal| refusal.message.as_str())
+    }
+}
+
+/// The fields of the struct that a wire from the output `source` carries, as `check` lists them, each judged as a wire of
+/// its type to `target`, as `wire.connect` judges a path (commands.md 9.11). Empty when it carries no struct, or when no
+/// field goes to `target` ([`takes_field`]).
 pub fn fields_for(drawing: &Drawing, source: &Port, target: &Port) -> Vec<FieldFit> {
+    if source.input || !takes_field(target) {
+        return Vec::new();
+    }
     let Some(fields) = source.ty.and_then(|ty| drawing.fields.get(ty)) else { return Vec::new() };
     fields
         .iter()
         .map(|field| FieldFit {
             path: field.path.clone(),
             ty: field.ty.and_then(|ty| drawing.types.get(ty)).cloned().unwrap_or_default(),
-            refusal: passage_refusal(drawing, &as_field(source, field), target, 0),
+            refusal: refusal_of(drawing, (field.ty, &field.family), target, 0),
         })
         .collect()
 }
 
-/// A source that gives the field `field` of its value.
-pub fn as_field(source: &Port, field: &FieldOf) -> Port {
-    Port { ty: field.ty, family: field.family.clone(), ..source.clone() }
-}
-
 fn wiring_as(drawing: &Drawing, from: usize, field: Option<&FieldOf>) -> Vec<Option<Verdict>> {
     let Some(start) = drawing.ports.get(from) else { return vec![None; drawing.ports.len()] };
-    let reading = field.filter(|_| !start.input).map(|field| as_field(start, field));
+    let reading = field.filter(|_| !start.input);
     let graph = Dependencies::of(drawing);
     let values = Values::of(drawing);
     let made_by = |source: &Port| values.made_by(source);
@@ -731,7 +744,7 @@ fn wiring_as(drawing: &Drawing, from: usize, field: Option<&FieldOf>) -> Vec<Opt
                 },
                 _ => false,
             };
-            Some(judge(drawing, &values, source, target, cycle, reading.as_ref()))
+            Some(judge(drawing, &values, source, target, cycle, reading))
         })
         .collect()
 }
@@ -814,7 +827,7 @@ impl<'a> Values<'a> {
 
 /// A wire from `source` to `target`, judged in the order of `wire.connect`: the scope, the cycle, what the input holds,
 /// the type.
-fn judge(drawing: &Drawing, values: &Values<'_>, source: &Port, target: &Port, cycle: bool, field: Option<&Port>) -> Verdict {
+fn judge(drawing: &Drawing, values: &Values<'_>, source: &Port, target: &Port, cycle: bool, field: Option<&FieldOf>) -> Verdict {
     let refused = |code: &'static str, message: String| Verdict::Refused { refusal: Refusal { code, message }, wrong_type: false };
     if !target.never.is_empty() {
         return refused("params.invalid", target.never.clone());
@@ -836,7 +849,8 @@ fn judge(drawing: &Drawing, values: &Values<'_>, source: &Port, target: &Port, c
         return Verdict::Takes { replaces, exits };
     }
     // A field is judged by its own type (commands.md 9.11).
-    if let Some(refusal) = passage_refusal(drawing, field.unwrap_or(source), target, 0) {
+    let carried = field.map_or((source.ty, source.family.as_str()), |field| (field.ty, field.family.as_str()));
+    if let Some(refusal) = refusal_of(drawing, carried, target, 0) {
         return Verdict::Refused { refusal, wrong_type: true };
     }
     Verdict::Takes { replaces, exits }
@@ -845,10 +859,16 @@ fn judge(drawing: &Drawing, values: &Values<'_>, source: &Port, target: &Port, c
 /// Whether a value of `source`, put in an array `collects` times by the loops it leaves (a carry keeps its type, spec
 /// 6.2), is of a type that `target` does not take: the refusal `wire.connect` gives, `wire.type_mismatch`.
 pub fn passage_refusal(drawing: &Drawing, source: &Port, target: &Port, collects: usize) -> Option<Refusal> {
+    refusal_of(drawing, (source.ty, &source.family), target, collects)
+}
+
+/// [`passage_refusal`] of a value of the type `ty` and the family `family`, as [`Port::ty`] and [`Port::family`] give
+/// them: a value, or a field of it (notation 2.7, "A field of a struct").
+pub fn refusal_of(drawing: &Drawing, (ty, family): (Option<usize>, &str), target: &Port, collects: usize) -> Option<Refusal> {
     let text = |ty: Option<usize>| ty.and_then(|ty| drawing.types.get(ty)).cloned().unwrap_or_default();
-    let found = text(source.ty);
+    let found = text(ty);
     let arrayed = |inner: &str| format!("{}{inner}{}", "[".repeat(collects), "]".repeat(collects));
-    let wrong = match (source.ty, target.ty) {
+    let wrong = match (ty, target.ty) {
         _ if target.order => None,
         // In an array, a wire keeps its type (spec 6.2): an `[i32]` is no `[f64]`.
         (Some(_), Some(expected)) if collects > 0 => (arrayed(&found) != text(Some(expected))).then(|| text(Some(expected))),
@@ -862,12 +882,12 @@ pub fn passage_refusal(drawing: &Drawing, source: &Port, target: &Port, collects
             (!fits).then(|| text(Some(expected)))
         }
         // A parameter of a primitive takes one family, whatever its unit.
-        (_, None) if !target.family.is_empty() && !source.family.is_empty() => {
-            let family = match source.family.rsplit_once('/') {
+        (_, None) if !target.family.is_empty() && !family.is_empty() => {
+            let family = match family.rsplit_once('/') {
                 Some((base, dimensions)) if collects > 0 => {
                     format!("{base}/{}", dimensions.parse::<usize>().unwrap_or_default().saturating_add(collects))
                 }
-                _ => source.family.clone(),
+                _ => family.to_owned(),
             };
             (!family_fits(&family, &target.family)).then(|| family_text(&target.family))
         }

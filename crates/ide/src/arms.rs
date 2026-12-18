@@ -2,7 +2,7 @@
 //! element parameters and the notifiers that have no arm yet, then `timeout 1 s`, each the arm it writes, worked out by the
 //! canvas ([`labcraft_editor::sources`]); then "Type it…", the field of notation 2.6. The list is that of quick insertion.
 
-use egui::{Align2, FontId, Key, Modifiers, Pos2, Rect, RichText, TextStyle, TextWrapMode, Vec2, WidgetText};
+use egui::{Key, Modifiers, Rect, RichText};
 use labcraft_editor::Theme;
 use labcraft_editor::sources::{Group, Offer, bare};
 
@@ -133,24 +133,14 @@ impl ArmList {
 
 /// A row: the arm, a notifier in the colour of channels, as its tab (notation 5.3), and what its source is.
 fn line(ui: &mut egui::Ui, offer: &Offer, chosen: bool, theme: Theme) -> egui::Response {
-    let (rect, response) = list::row(ui, chosen, &offer.arm);
-    if !ui.is_rect_visible(rect) {
-        return response;
-    }
-    let cut =
-        |ui: &egui::Ui, text: RichText, room: f32| WidgetText::from(text).into_galley(ui, Some(TextWrapMode::Truncate), room, TextStyle::Monospace);
-    let of = cut(ui, RichText::new(&offer.of).font(FontId::proportional(11.0)), rect.width() * 0.5);
-    let right = Align2::RIGHT_CENTER.anchor_size(Pos2::new(rect.max.x - 8.0, rect.center().y), of.size());
-    let arm = cut(ui, RichText::new(&offer.arm).monospace().size(13.0), right.min.x - rect.min.x - 20.0);
     let colour = if offer.group == Group::Notifier && !chosen { theme.color("wire.channel") } else { ui.visuals().text_color() };
-    let whole = arm.elided || of.elided;
-    ui.painter().galley(right.min, of, ui.visuals().weak_text_color());
-    ui.painter().galley(Pos2::new(rect.min.x + 12.0, rect.center().y) - Vec2::new(0.0, arm.size().y / 2.0), arm, colour);
-    if whole { response.on_hover_text(format!("{}  {}", offer.arm, offer.of)) } else { response }
+    list::two_columns(ui, chosen, (&offer.arm, &offer.of), colour, false)
 }
 
 #[cfg(test)]
 mod tests {
+    use egui::{Pos2, Vec2};
+
     use super::*;
 
     /// A frame of `list` in a window of 800 × 600, with these keys pressed: what it says, and where it is.

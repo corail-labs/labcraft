@@ -252,7 +252,7 @@ pub enum Intent {
     /// 2.7, "A field of a struct"): the host opens, at the pointer, the list of the `offers` that fit, "Show all" at its
     /// bottom showing the others greyed with why, `current` chosen (the field that the pill shows; empty otherwise), and
     /// sends `wire`, an [`Intent::Wire`] from the value, from the field chosen ([`paths::with_field`]).
-    ListFields { offers: Vec<paths::FieldOffer>, wire: Box<Intent>, current: String },
+    ListFields { offers: Vec<labcraft_diagram::FieldFit>, wire: Box<Intent>, current: String },
     /// `structure.set_patterns` of the arm `arm`, by its patterns: "With its value" of the menu of an arm of an `events`
     /// (notation 2.7).
     SetPatterns { structure: String, arm: String, patterns: String },
@@ -490,11 +490,6 @@ pub struct Canvas {
     queued: Vec<Intent>,
     /// What an edit of an agent touched, highlighted for a moment (ide.md 8).
     highlight: Option<touched::Highlight>,
-}
-
-/// The terminal where the wire of `group` starts, by its index in [`Drawing::ports`].
-fn wire_source(drawing: &Drawing, group: usize) -> Option<usize> {
-    drawing.ports.iter().position(|port| !port.input && port.group == Some(group) && !port.name.is_empty())
 }
 
 /// "Take a field ▸" (notation 2.7, "A field of a struct"), when the value has `fields`: the field chosen, from which a wire
@@ -1709,7 +1704,8 @@ impl Canvas {
                 select::wire_at(&frame.drawing, &frame.groups, at, reach, &visible).filter(|&group| {
                     !routed(&frame.drawing, group).is_empty()
                         || (frame.hovered.is_none()
-                            && !paths::of_value(&frame.drawing, wire_source(&frame.drawing, group).unwrap_or(usize::MAX)).is_empty())
+                            && wiring::source_of_group(&frame.drawing, group)
+                                .is_some_and(|source| !paths::of_value(&frame.drawing, source).is_empty()))
                 })
             });
             // The tab and the terminal under the pointer, for the parts of a structure (notation 2.6).
@@ -1793,23 +1789,22 @@ impl Canvas {
         }
         if let Some(group) = self.wire_context {
             let wires: Vec<labcraft_types::WireName> = routed(&frame.drawing, group).into_iter().map(labcraft_types::WireName::new).collect();
-            let source = wire_source(&frame.drawing, group);
-            let fields = source.map(|source| paths::of_value(&frame.drawing, source)).unwrap_or_default();
+            let source = wiring::source_of_group(&frame.drawing, group);
+            let fields = source.map_or(&[][..], |source| paths::of_value(&frame.drawing, source));
             let (mut asked, mut take) = (false, None);
             response.context_menu(|ui| {
                 if !wires.is_empty() && ui.button("Arrange this wire").clicked() {
                     asked = true;
                     ui.close();
                 }
-                take = take_a_field(ui, &frame.drawing, &fields);
+                take = take_a_field(ui, &frame.drawing, fields);
             });
             if asked {
                 input.intents.push(Intent::Arrange(Selection { wires, ..Selection::default() }));
                 self.wire_context = None;
             }
             if let (Some(field), Some(source)) = (take, source) {
-                self.wiring = Wiring::field(&frame.drawing, source, field, self.context_at.unwrap_or_default());
-                self.wire_context = None;
+                self.take_field(&frame.drawing, source, field);
             }
             return;
         }
@@ -1888,7 +1883,7 @@ impl Canvas {
             context_port.filter(|&port| frame.drawing.ports.get(port).is_some_and(|found| found.placed == Some(placed) && found.removable));
         // An output of the node that gives a struct: "Take a field ▸" (notation 2.7).
         let struct_port = context_port.filter(|&port| frame.drawing.ports.get(port).is_some_and(|found| found.placed == Some(placed)));
-        let fields = struct_port.map(|port| paths::of_value(&frame.drawing, port)).unwrap_or_default();
+        let fields = struct_port.map_or(&[][..], |port| paths::of_value(&frame.drawing, port));
         let mut take = None;
         response.context_menu(|ui| {
             if element_input.is_some() {
@@ -1950,7 +1945,7 @@ impl Canvas {
                 extract = true;
                 ui.close();
             }
-            take = take_a_field(ui, &frame.drawing, &fields);
+            take = take_a_field(ui, &frame.drawing, fields);
             // Built while the menu shows, not on each frame of the canvas.
             if let Some(parts) = parts::PartsMenu::of(&frame.drawing, placed, context_arm, context_port, &shown_arm) {
                 part = parts.ui(ui);
@@ -2000,8 +1995,7 @@ impl Canvas {
             }
         });
         if let (Some(field), Some(port)) = (take, struct_port) {
-            self.wiring = Wiring::field(&frame.drawing, port, field, self.context_at.unwrap_or_default());
-            self.context = None;
+            self.take_field(&frame.drawing, port, field);
         }
         if let Some(found) = element_input.filter(|_| name_element || clear_element) {
             if clear_element && let Some(to) = frame.drawing.element_inputs.get(found).map(|found| found.to.clone()) {
@@ -2093,7 +2087,7 @@ impl Canvas {
         let fields = paths::of_value(&frame.drawing, port);
         let mut take = None;
         response.context_menu(|ui| {
-            take = take_a_field(ui, &frame.drawing, &fields);
+            take = take_a_field(ui, &frame.drawing, fields);
             if fixed && ui.button("Remove the fixed position").clicked() {
                 chosen = Some("unfix");
                 ui.close();
@@ -2121,8 +2115,7 @@ impl Canvas {
             }
         });
         if let Some(field) = take {
-            self.wiring = Wiring::field(&frame.drawing, port, field, self.context_at.unwrap_or_default());
-            self.terminal_context = None;
+            self.take_field(&frame.drawing, port, field);
         }
         let Some(chosen) = chosen else { return };
         self.terminal_context = None;
@@ -2145,6 +2138,13 @@ impl Canvas {
             "add input" => self.add_terminal(&frame.drawing, true),
             _ => self.add_terminal(&frame.drawing, false),
         }
+    }
+
+    /// The field `field` of the value of `port` taken from a context menu (notation 2.7, "A field of a struct"): a wire by
+    /// clicks from it, where the menu was opened; the menu closes.
+    fn take_field(&mut self, drawing: &Drawing, port: usize, field: labcraft_diagram::FieldOf) {
+        self.wiring = Wiring::field(drawing, port, field, self.context_at.unwrap_or_default());
+        (self.context, self.wire_context, self.terminal_context) = (None, None, None);
     }
 
     /// "Add input", "Add output" (notation 2.4): the field of a new terminal, on its edge, where the menu was opened.
@@ -2911,21 +2911,16 @@ impl Canvas {
             }
             // A field of the struct: the one that fits written at once, its route as for the value; several, the list
             // (notation 2.7, "A field of a struct").
-            Some(wiring::Drop::Field { replace, fits }) => {
+            Some(wiring::Drop::Field { replace, offers }) => {
                 let Some(intent) = wiring.intent(drawing, over, replace, false, Vec::new()) else { return };
-                if let [only] = fits.as_slice() {
-                    input.intents.push(paths::with_field(intent, only));
+                let mut fitting = offers.iter().filter(|offer| offer.fits());
+                if let (Some(only), None) = (fitting.next(), fitting.next()) {
+                    input.intents.push(paths::with_field(intent, &only.path));
                     wiring.state = wiring::State::Asked;
                     self.wiring = Some(wiring);
                     return;
                 }
-                let (start, end) = (drawing.ports.get(wiring.from), drawing.ports.get(over));
-                let offers = match (start, end) {
-                    (Some(start), Some(end)) if start.input => paths::offers(drawing, end, start),
-                    (Some(start), Some(end)) => paths::offers(drawing, start, end),
-                    _ => Vec::new(),
-                };
-                input.intents.push(Intent::ListFields { offers, wire: Box::new(intent), current: String::new() });
+                input.intents.push(Intent::ListFields { offers: offers.to_vec(), wire: Box::new(intent), current: String::new() });
             }
             Some(wiring::Drop::Refused(refusal)) => input.intents.push(Intent::Say(refusal.message)),
             None => {}
@@ -4093,7 +4088,9 @@ impl Canvas {
         };
         // The field that the wire carries, or the fields of its struct that the input under it takes (notation 2.7).
         let carried = match (&dropped, &wiring.field) {
-            (Some(wiring::Drop::Field { fits, .. }), _) => Some(fits.iter().map(|path| format!(".{path}")).collect::<Vec<_>>().join("  ")),
+            (Some(wiring::Drop::Field { offers, .. }), _) => {
+                Some(offers.iter().filter(|offer| offer.fits()).map(|offer| format!(".{}", offer.path)).collect::<Vec<_>>().join("  "))
+            }
             (_, Some(field)) => Some(format!(".{}", field.path)),
             _ => None,
         };

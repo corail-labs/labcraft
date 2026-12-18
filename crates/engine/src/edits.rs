@@ -1123,31 +1123,11 @@ impl Judge for SessionJudge<'_> {
     }
 
     fn value_type(&self, file: &str, text: &str, line: u32, name: &str) -> labcraft_edit::ValueType {
-        // Once per text: whether every text in memory is the one on the disk (the kept check says it), else a check of
-        // them; the files are read again only for a new text.
-        let mut typed = self.typed.borrow_mut();
-        let known =
-            typed.as_ref().filter(|(known_file, known_text, _)| known_file == file && known_text == text).map(|(_, _, checked)| checked.clone());
-        let checked = match known {
-            Some(checked) => checked,
-            None => {
-                let session = self.session;
-                let mut files = self.memory.clone();
-                files.insert(session.root.join(file), text.as_bytes().to_vec());
-                let as_on_disk = files.iter().all(|(path, bytes)| bytes_now(session, path).ok().flatten().as_deref() == Some(bytes.as_slice()));
-                let checked = (!as_on_disk).then(|| Arc::new(self.check_with(&files)));
-                *typed = Some((file.to_owned(), text.to_owned(), checked.clone()));
-                checked
-            }
-        };
-        drop(typed);
-        let kept = match &checked {
-            Some(fresh) => &**fresh,
-            None => self.kept,
-        };
-        let Some((checked, names)) = kept.checked.first() else { return labcraft_edit::ValueType::default() };
-        let Some(index) = checked.files.iter().position(|found| found.shown == file) else { return labcraft_edit::ValueType::default() };
-        value_type::of(checked, names, index, line, name)
+        self.with_typed(file, text, |checked, names, index| value_type::of(checked, names, index, line, name)).unwrap_or_default()
+    }
+
+    fn fields_of(&self, file: &str, text: &str, line: u32, name: &str) -> Option<Vec<labcraft_edit::FieldShape>> {
+        self.with_typed(file, text, |checked, names, index| value_type::fields(checked, names, index, line, name)).flatten()
     }
 
     fn wires(&self, file: &str, text: &str) -> Vec<labcraft_edit::WireDrawn> {
@@ -1193,6 +1173,35 @@ fn find_in(checked: &Checked, names: &Interner, file: &str, segments: &[&str]) -
 }
 
 impl SessionJudge<'_> {
+    /// What `ask` says of the check of the project with `text` in place of `file`, the index of `file` in it given: once
+    /// per text, whether every text in memory is the one on the disk (the kept check says it), else a check of them; the
+    /// files are read again only for a new text. None when the check holds no such file.
+    fn with_typed<R>(&self, file: &str, text: &str, ask: impl FnOnce(&Checked, &Interner, usize) -> R) -> Option<R> {
+        let mut typed = self.typed.borrow_mut();
+        let known =
+            typed.as_ref().filter(|(known_file, known_text, _)| known_file == file && known_text == text).map(|(_, _, checked)| checked.clone());
+        let checked = match known {
+            Some(checked) => checked,
+            None => {
+                let session = self.session;
+                let mut files = self.memory.clone();
+                files.insert(session.root.join(file), text.as_bytes().to_vec());
+                let as_on_disk = files.iter().all(|(path, bytes)| bytes_now(session, path).ok().flatten().as_deref() == Some(bytes.as_slice()));
+                let checked = (!as_on_disk).then(|| Arc::new(self.check_with(&files)));
+                *typed = Some((file.to_owned(), text.to_owned(), checked.clone()));
+                checked
+            }
+        };
+        drop(typed);
+        let kept = match &checked {
+            Some(fresh) => &**fresh,
+            None => self.kept,
+        };
+        let (checked, names) = kept.checked.first()?;
+        let index = checked.files.iter().position(|found| found.shown == file)?;
+        Some(ask(checked, names, index))
+    }
+
     /// The drawing of the function of `file` with `text` in place of the file, in the view of the session: what the
     /// window would show (architecture 12.3). None when it does not draw.
     /// The last one is kept: a command asks several questions of one text.

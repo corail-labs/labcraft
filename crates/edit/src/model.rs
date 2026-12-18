@@ -9,6 +9,7 @@ use labcraft_types::{Interner, Limits, Name, Position, Report, Span};
 use crate::EditError;
 use crate::scope::{self, Loc};
 
+#[derive(Clone)]
 pub(crate) struct Edit {
     pub path: String,
     /// The text as it was given, before the operation.

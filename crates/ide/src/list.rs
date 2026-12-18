@@ -2,7 +2,7 @@
 //! where there is room. Quick insertion ([`crate::insert`]) and the arms of an `events` ([`crate::arms`]) are both this
 //! list, so they look and behave alike.
 
-use egui::{Align2, FontId, Pos2, Rect, RichText, Ui, Vec2};
+use egui::{Align2, Color32, FontId, Pos2, Rect, RichText, TextStyle, TextWrapMode, Ui, Vec2, WidgetText};
 
 pub const ROW: f32 = 22.0;
 pub const TITLE: f32 = 20.0;
@@ -126,4 +126,21 @@ pub fn row(ui: &mut Ui, chosen: bool, title: &str) -> (Rect, egui::Response) {
     }
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, chosen, title));
     (rect, response)
+}
+
+/// A row of two columns, which can be chosen: `main` at its left, in `ink`, and `side` at its right, small and weak, each
+/// cut to its room. Both show whole on hover when one is cut, or always with `explain`.
+pub fn two_columns(ui: &mut Ui, chosen: bool, (main, side): (&str, &str), ink: Color32, explain: bool) -> egui::Response {
+    let (rect, response) = row(ui, chosen, main);
+    if !ui.is_rect_visible(rect) {
+        return response;
+    }
+    let cut = |ui: &Ui, text: RichText, room: f32| WidgetText::from(text).into_galley(ui, Some(TextWrapMode::Truncate), room, TextStyle::Monospace);
+    let of = cut(ui, RichText::new(side).font(FontId::proportional(11.0)), rect.width() * 0.5);
+    let right = Align2::RIGHT_CENTER.anchor_size(Pos2::new(rect.max.x - 8.0, rect.center().y), of.size());
+    let left = cut(ui, RichText::new(main).monospace().size(13.0), right.min.x - rect.min.x - 20.0);
+    let whole = explain || left.elided || of.elided;
+    ui.painter().galley(right.min, of, ui.visuals().weak_text_color());
+    ui.painter().galley(Pos2::new(rect.min.x + 12.0, rect.center().y) - Vec2::new(0.0, left.size().y / 2.0), left, ink);
+    if whole { response.on_hover_text(format!("{main}  {side}")) } else { response }
 }

@@ -13,7 +13,7 @@ use crate::names::{fresh, of_output, rename, taken};
 use crate::places::{Slot, args, operand, operand_mut, reads, slots};
 use crate::refs::{InputName, NodeName, Part, node, split_wire};
 use crate::scope::{self, BodyPath, Bound, Frame, Loc, Value};
-use crate::{Callable, EditError, Edited, Judge, Kind, Passage, Renamed, Through};
+use crate::{Callable, EditError, Edited, FieldShape, Judge, Kind, Passage, Renamed, Through};
 
 /// The errors of `check` that a wire of the wrong type makes, where it goes and downstream (cli.md 5).
 const TYPE_CODES: &[Code] = &[
@@ -110,36 +110,30 @@ pub(crate) fn connect(
     how: &How,
     edited: &mut Edited,
 ) -> Result<(), EditError> {
-    let before = (edit.path.clone(), edit.original.clone(), edit.limits().clone());
     match connect_once(edit, judge, from, to, arm, how, edited) {
-        Err(error) if error.code == "wire.type_mismatch" => Err(naming_fields(error, judge, &before, (from, to, arm), how)),
+        Err(error) if error.code == "wire.type_mismatch" => Err(naming_fields(error, judge, edit, (from, to, arm), how)),
         done => done,
     }
 }
 
 /// A value wired with its struct where a field would fit is refused all the same, and the message names the fields that
 /// fit, ten at most (commands.md 9.11): each field of the value, as its type lists them, is tried as `from` on the text
-/// before the command, as `wire.connect` would judge it, until ten fit or [`FIELDS_TRIED`] are tried.
-fn naming_fields(
-    mut error: EditError,
-    judge: &dyn Judge,
-    (path, text, limits): &(String, String, labcraft_types::Limits),
-    (from, to, arm): (&str, &str, Option<&str>),
-    how: &How,
-) -> EditError {
-    let bare = labcraft_format::is_name(from);
-    let Some((edit, value)) = Edit::read(path, text, limits).ok().filter(|_| bare).and_then(|edit| {
-        let name = edit.names.find(from)?;
-        let value = scope::values(edit.function()?).into_iter().find(|value| value.name == name)?;
-        Some((edit, value))
-    }) else {
+/// before the command, read once, as `wire.connect` would judge it, until ten fit or [`FIELDS_TRIED`] are tried. Whether
+/// a field fits takes the rules of the type of the input, which only the check of the text knows (a type variable that
+/// another input settles, a conversion of unit).
+fn naming_fields(mut error: EditError, judge: &dyn Judge, edit: &Edit, (from, to, arm): (&str, &str, Option<&str>), how: &How) -> EditError {
+    if !labcraft_format::is_name(from) {
         return error;
-    };
+    }
+    let Ok(before) = Edit::read(&edit.path, &edit.original, edit.limits()) else { return error };
+    let value = before.names.find(from).and_then(|name| scope::values(before.function()?).into_iter().find(|value| value.name == name));
+    let Some(fields) = value.and_then(|value| fields_of_value(&before, judge, &value)) else { return error };
     let mut fit = Vec::new();
-    for field in type_now(&edit, judge, &value).fields.iter().take(FIELDS_TRIED) {
-        let Ok(mut trial) = Edit::read(path, text, limits) else { break };
-        if connect_once(&mut trial, judge, &format!("{from}.{field}"), to, arm, how, &mut Edited::default()).is_ok() {
-            fit.push(format!("`.{field}`"));
+    for field in fields.iter().take(FIELDS_TRIED) {
+        let path = field.path.join(".");
+        let mut trial = before.clone();
+        if connect_once(&mut trial, judge, &format!("{from}.{path}"), to, arm, how, &mut Edited::default()).is_ok() {
+            fit.push(format!("`.{path}`"));
         }
         if fit.len() == FIELDS_NAMED {
             break;
@@ -151,12 +145,28 @@ fn naming_fields(
     error
 }
 
-/// A path that reads a field of a value (commands.md 9.11, `bench.source.limit`): the value, then its fields, `source` and
-/// `limit`. None for a bare name, for what `#` or `@` starts, and for `node.output` (9.2). A path that could also be read
-/// as `node.output` is the field, as the text of the language reads it, when that output has a name of its own, which
-/// names it; otherwise it is `edit.ambiguous`. It is read as a field when the value has such a field, or when its first
-/// name names a value and no node.
-fn field_path(edit: &Edit, judge: &dyn Judge, from: &str) -> Result<Option<(String, Vec<String>)>, EditError> {
+/// A path that reads fields of a value (commands.md 9.11): the value, its fields after it (`source`, `limit`), and the
+/// fields that the type of the value lists, when the check knows it.
+struct FieldRead {
+    head: String,
+    rest: Vec<String>,
+    known: Option<Vec<FieldShape>>,
+}
+
+/// The fields of `value` as the check sees them in the text before the command.
+fn fields_of_value(edit: &Edit, judge: &dyn Judge, value: &Value) -> Option<Vec<FieldShape>> {
+    let line = match &value.bound {
+        Bound::Input => 0,
+        Bound::Line(loc, _) | Bound::Head(loc, _) => edit.lines.get(loc).copied().unwrap_or(0),
+    };
+    judge.fields_of(&edit.path, &edit.original, line, edit.text(value.name))
+}
+
+/// A path that reads a field of a value (commands.md 9.11, `bench.source.limit`). None for a bare name, for what `#` or `@`
+/// starts, and for `node.output` (9.2). A path that could also be read as `node.output` is the field, as the text of the
+/// language reads it, when that output has a name of its own, which names it; otherwise it is `edit.ambiguous`. It is
+/// read as a field when the value has such a field, or when its first name names a value and no node.
+fn field_path(edit: &Edit, judge: &dyn Judge, from: &str) -> Result<Option<FieldRead>, EditError> {
     let segments: Vec<&str> = from.split('.').collect();
     let (Some((head, rest)), false) = (segments.split_first(), from.starts_with(['#', '@'])) else { return Ok(None) };
     if rest.is_empty() || !segments.iter().all(|segment| labcraft_format::is_name(segment)) {
@@ -165,8 +175,8 @@ fn field_path(edit: &Edit, judge: &dyn Judge, from: &str) -> Result<Option<(Stri
     let function = edit.body_function()?;
     let Some(name) = edit.names.find(head) else { return Ok(None) };
     let Some(value) = scope::values(function).into_iter().find(|value| value.name == name) else { return Ok(None) };
-    let joined = rest.join(".");
-    let has_field = type_now(edit, judge, &value).fields.contains(&joined);
+    let known = fields_of_value(edit, judge, &value);
+    let has_field = known.iter().flatten().any(|field| field.path.iter().map(String::as_str).eq(rest.iter().copied()));
     let node_text = NodeName::parse(head);
     let names_a_node = !crate::refs::find_nodes(edit, function, &node_text).is_empty();
     let as_output = match rest {
@@ -174,16 +184,19 @@ fn field_path(edit: &Edit, judge: &dyn Judge, from: &str) -> Result<Option<(Stri
         _ => None,
     };
     match as_output {
-        Some(false) if has_field => Err(EditError::new(
-            "edit.ambiguous",
-            format!(
-                "`{from}` reads the field `{joined}` of `{head}`, or names the output `{joined}` of its node, which has no name: name that output"
-            ),
-        )
-        .of("from")),
+        Some(false) if has_field => {
+            let joined = rest.join(".");
+            Err(EditError::new(
+                "edit.ambiguous",
+                format!(
+                    "`{from}` reads the field `{joined}` of `{head}`, or names the output `{joined}` of its node, which has no name: name that output"
+                ),
+            )
+            .of("from"))
+        }
         Some(_) if !has_field => Ok(None),
         None if !has_field && names_a_node => Ok(None),
-        _ => Ok(Some(((*head).to_owned(), rest.iter().map(|segment| (*segment).to_owned()).collect()))),
+        _ => Ok(Some(FieldRead { head: (*head).to_owned(), rest: rest.iter().map(|segment| (*segment).to_owned()).collect(), known })),
     }
 }
 
@@ -221,14 +234,14 @@ fn connect_once(
 ) -> Result<(), EditError> {
     let (replace, accept_mismatch) = (how.replace, how.accept_mismatch);
     // A path that reads a field: the wire starts at its value (commands.md 9.11).
-    let (from, fields) = match field_path(edit, judge, from)? {
-        Some((head, fields)) => (head, fields),
-        None => (from.to_owned(), Vec::new()),
+    let (from, rest, known) = match field_path(edit, judge, from)? {
+        Some(read) => (read.head, read.rest, read.known),
+        None => (from.to_owned(), Vec::new(), None),
     };
     let from = from.as_str();
     let function = edit.body_function()?.clone();
     let end = resolve_end(edit, judge, &function, &InputName::parse(to, "to")?, Some(from), arm)?;
-    if !fields.is_empty() && matches!(end, End::After(_) | End::Output(_) | End::NewYield { .. }) {
+    if !rest.is_empty() && matches!(end, End::After(_) | End::Output(_) | End::NewYield { .. }) {
         return Err(EditError::invalid(
             "from",
             format!("a field goes to an input of a node or a carry: `{to}` takes `{from}` itself (commands.md 9.11)"),
@@ -253,16 +266,14 @@ fn connect_once(
         return Err(EditError::invalid("from", format!("`{from}` is a label: a wire from a label is an order wire, to `node.after`")));
     }
     // A field that the struct does not have, as its type lists them; deeper, or of another type, `check` says it after.
-    if let (Start::Value(value), false) = (&start, fields.is_empty()) {
-        let joined = fields.join(".");
-        let known = type_now(edit, judge, value).fields;
-        if !known.is_empty() && fields.len() <= labcraft_check::FIELD_DEPTH && !known.contains(&joined) {
-            return Err(EditError::new("edit.unknown", format!("`{from}` has no field `{joined}`")).of("from").expecting(known));
-        }
+    if let Some(known) = known.filter(|known| !known.is_empty() && !rest.is_empty() && rest.len() <= labcraft_check::FIELD_DEPTH)
+        && !known.iter().any(|field| field.path == rest)
+    {
+        let expected = known.iter().map(|field| field.path.join(".")).collect();
+        return Err(EditError::new("edit.unknown", format!("`{from}` has no field `{}`", rest.join("."))).of("from").expecting(expected));
     }
-    let fields: Vec<Name> = fields.iter().map(|field| edit.intern(field)).collect();
-    let from =
-        if fields.is_empty() { from } else { format!("{from}.{}", fields.iter().map(|field| edit.text(*field)).collect::<Vec<_>>().join(".")) };
+    let fields: Vec<Name> = rest.iter().map(|field| edit.intern(field)).collect();
+    let from = if rest.is_empty() { from } else { format!("{from}.{}", rest.join(".")) };
     let from = from.as_str();
     // A `next` is read by its loop: a value that the loop makes, or that depends on it, would close a cycle; one of its body
     // comes back through the carry (spec 6.2).

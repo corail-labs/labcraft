@@ -22,7 +22,7 @@ impl Judge for Typed {
     }
     fn value_type(&self, _: &str, _: &str, _: u32, name: &str) -> ValueType {
         match self.0.get(name) {
-            Some((kind, shown)) => ValueType { kind: kind.clone(), shown: (*shown).to_owned(), fields: Vec::new() },
+            Some((kind, shown)) => ValueType { kind: kind.clone(), shown: (*shown).to_owned() },
             None => ValueType::default(),
         }
     }

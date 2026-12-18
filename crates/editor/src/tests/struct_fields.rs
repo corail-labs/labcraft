@@ -5,7 +5,7 @@
 //! `replace` and no route, so that the route is kept; "Take a field ▸" starts a wire judged by the type of the field.
 
 use super::*;
-use crate::paths::FieldOffer;
+use labcraft_diagram::{FieldFit, Refusal};
 
 const STEP: &str =
     "labcraft 1\n\ntype Step = struct {\n    name: string,\n    route: string,\n    voltage: f64[V],\n    low: f64[V],\n    high: f64[V],\n}\n";
@@ -30,12 +30,13 @@ fn tap(ctx: &egui::Context, canvas: &mut Canvas, at: Pos2, time: f64) -> Vec<Int
     click_with(ctx, canvas, at, time, egui::Modifiers::NONE, &Shown::default()).1
 }
 
-fn offer(path: &str, ty: &str, why: &str) -> FieldOffer {
-    FieldOffer { path: path.to_owned(), ty: ty.to_owned(), why: why.to_owned() }
+fn offer(path: &str, ty: &str, why: &str) -> FieldFit {
+    let refusal = (!why.is_empty()).then(|| Refusal { code: "wire.type_mismatch", message: why.to_owned() });
+    FieldFit { path: path.to_owned(), ty: ty.to_owned(), refusal }
 }
 
 /// The fields of a `Step` offered to an input of `f64[V]`.
-fn step_offers() -> Vec<FieldOffer> {
+fn step_offers() -> Vec<FieldFit> {
     let why = "`string` where `f64[V]` is expected";
     vec![
         offer("name", "string", why),
@@ -55,7 +56,7 @@ fn a_struct_on_an_input_where_several_fields_fit_opens_the_list() {
     let intents = tap(&ctx, &mut canvas, port_of(&drawing, "under.b", true), 2.0);
     let expected = Intent::ListFields { offers: step_offers(), wire: Box::new(wiring_of("step", "under.b", false)), current: String::new() };
     assert_eq!(intents, vec![expected]);
-    assert_eq!(crate::paths::fitting(&step_offers()), ["voltage", "low", "high"]);
+    assert_eq!(step_offers().iter().filter(|offer| offer.fits()).map(|offer| offer.path.as_str()).collect::<Vec<_>>(), ["voltage", "low", "high"]);
 }
 
 /// When one field alone fits, it is written with no list: `wire.connect` from `limit.high`.
