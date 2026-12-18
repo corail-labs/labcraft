@@ -7,7 +7,7 @@
 use std::borrow::Cow;
 
 use labcraft_check::{Content, LibrarySource, Origin, SourceFile, check};
-use labcraft_types::{Diagnostic, Interner, Limits, Severity};
+use labcraft_types::{Bound, Diagnostic, Interner, Limits, Severity};
 
 use super::{FILE, Nothing, Table, text};
 use crate::{Callable, EditError, Edited, FieldList, FieldShape, Files, Judge, Kind, Lookup, Op, apply};
@@ -38,8 +38,19 @@ fn step_fields(name: &str) -> Option<FieldList> {
 
 /// A list of fields, each by its path and its type.
 fn listed(fields: &[(&str, &str)], complete: bool) -> FieldList {
-    let fields = fields.iter().map(|(path, ty)| FieldShape { path: path.split('.').map(str::to_owned).collect(), ty: (*ty).to_owned() }).collect();
-    FieldList { fields, complete }
+    let shape =
+        |(path, ty): &(&str, &str)| FieldShape { path: path.split('.').map(str::to_owned).collect(), ty: (*ty).to_owned(), bounds: bounds_of(ty) };
+    FieldList { fields: fields.iter().map(shape).collect(), complete }
+}
+
+/// The bounds that hold a type of these tests, by hand from spec 3.5: a number of any unit is a `Number`, an integer
+/// without a unit an `Integer` and a `Bits` too.
+fn bounds_of(ty: &str) -> Vec<Bound> {
+    match ty {
+        "i32" => vec![Bound::Number, Bound::Integer, Bound::Bits],
+        "f64[V]" | "f64[s]" => vec![Bound::Number],
+        _ => Vec::new(),
+    }
 }
 
 thread_local! {
@@ -219,6 +230,17 @@ fn a_field_after_an_output_of_a_node() {
     gives(&two("?"), &connect("#mk.result.high", "under.b", false), &two("t.high"));
 }
 
+/// A name that two bodies bind names two nodes (9.2): `t.result` and `t.result.high` are `edit.ambiguous`, which a label
+/// settles, not a field that `t` lacks.
+#[test]
+fn an_output_of_a_name_of_two_nodes_is_ambiguous() {
+    let two = "use core\n\nfn f(volts: f64[V], v: [f64]) -> (a: [bool], b: [bool]) {\n    a = for e in v {\n        t = make()\n        u = core.lt(volts, ?)\n        collect u\n    }\n    b = for e in v {\n        t = make()\n        w = core.lt(volts, ?)\n        collect w\n    }\n}\n";
+    for from in ["t.result", "t.result.high"] {
+        let error = refused(two, &connect(from, "u.b", false), "edit.ambiguous");
+        assert!(error.message.contains("label"), "{from}: {error:?}");
+    }
+}
+
 /// The struct where a field would fit names it, whatever its place among the fields: here the 71st, after 70 texts, which
 /// are tried after it.
 #[test]
@@ -244,14 +266,16 @@ fn a_field_that_fits_is_named_after_many_that_do_not() {
     assert!(checks <= 10, "{checks} checks");
 }
 
-/// No field fits: a few fields of another type are tried, not all of them, since each trial is a check of the whole text.
+/// No field fits among 70 numbers of another unit: eight are tried, not all of them, since each trial is a check of the
+/// whole text, and the text after them, which does not fit either, is not tried.
 #[test]
-fn a_struct_where_no_field_fits_tries_few_of_them() {
-    let strings = (0..70).map(|at| format!("f{at}: string")).collect::<Vec<_>>().join(", ");
+fn a_struct_of_many_numbers_that_do_not_fit_tries_eight() {
+    let seconds = (0..70).map(|at| format!("t{at}: f64[s]")).collect::<Vec<_>>().join(", ");
     let judge = Stepped {
-        types: vec![("S.lct".to_owned(), format!("labcraft 1\n\ntype S = struct {{ {strings} }}\n"))],
+        types: vec![("S.lct".to_owned(), format!("labcraft 1\n\ntype S = struct {{ {seconds}, v: string }}\n"))],
         fields: |name| {
-            let fields: Vec<(String, &str)> = (0..70).map(|at| (format!("f{at}"), "string")).collect();
+            let mut fields: Vec<(String, &str)> = (0..70).map(|at| (format!("t{at}"), "f64[s]")).collect();
+            fields.push(("v".to_owned(), "string"));
             let fields: Vec<(&str, &str)> = fields.iter().map(|(path, ty)| (path.as_str(), *ty)).collect();
             (name == "s").then(|| listed(&fields, true))
         },
@@ -261,10 +285,32 @@ fn a_struct_where_no_field_fits_tries_few_of_them() {
     let error = run_with(&judge, compare, &connect("s", "under.b", false)).expect_err("a struct is no number");
     assert_eq!(error.code, "wire.type_mismatch");
     assert!(!error.message.contains("that fit"), "{error:?}");
-    // Four texts tried at most, a few checks each (the wire tried, the errors before and after it), where the 64 fields
-    // tried before cost close to 200.
+    // Eight trials, three checks each at most (the wire tried, the errors before and after it), and the few of the wire
+    // refused: 30 at most, where 64 trials cost close to 200.
     let checks = CHECKS.with(std::cell::Cell::get);
-    assert!(checks <= 20, "{checks} checks");
+    assert!(checks <= 30, "{checks} checks");
+}
+
+/// An integer without a unit fits the bound `Integer` (spec 3.5) of `core.quotient`: the `i32` is named, after ten texts,
+/// more than are tried.
+#[test]
+fn an_integer_field_where_an_integer_is_expected_is_named() {
+    let judge = Stepped {
+        types: vec![(
+            "R.lct".to_owned(),
+            format!("labcraft 1\n\ntype R = struct {{ {}, n: i32 }}\n", (0..10).map(|at| format!("t{at}: string")).collect::<Vec<_>>().join(", ")),
+        )],
+        fields: |name| {
+            let mut fields: Vec<(String, &str)> = (0..10).map(|at| (format!("t{at}"), "string")).collect();
+            fields.push(("n".to_owned(), "i32"));
+            let fields: Vec<(&str, &str)> = fields.iter().map(|(path, ty)| (path.as_str(), *ty)).collect();
+            (name == "r").then(|| listed(&fields, true))
+        },
+    };
+    let dividing = "use core\n\nfn f(r: R, k: i32) -> (q: i32) {\n    q = core.quotient(k, ?)\n}\n";
+    let error = run_with(&judge, dividing, &connect("r", "q.b", false)).expect_err("a struct is no integer");
+    assert_eq!(error.code, "wire.type_mismatch");
+    assert!(error.message.contains("the fields of `r` that fit: `.n`"), "{error:?}");
 }
 
 /// A field leaves no frame: the `collect` of a loop takes the value itself (commands.md 9.11).

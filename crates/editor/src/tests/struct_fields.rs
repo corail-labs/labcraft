@@ -54,8 +54,8 @@ fn a_struct_on_an_input_where_several_fields_fit_opens_the_list() {
     let (ctx, mut canvas, drawing) = canvas();
     tap(&ctx, &mut canvas, port_of(&drawing, "step", false), 1.0);
     let intents = tap(&ctx, &mut canvas, port_of(&drawing, "under.b", true), 2.0);
-    // The input holds a hole: the drawing names what it expects `unknown` (a question apart from #276).
-    let offers = step_offers("`string` where `unknown` is expected");
+    // `under.b` takes the type of `volts`, which settles the variable of `core.lt`: the refusal names it.
+    let offers = step_offers("`string` where `f64[V]` is expected");
     let expected = Intent::ListFields { offers: offers.clone(), wire: Box::new(wiring_of("step", "under.b", false)), current: String::new() };
     assert_eq!(intents, vec![expected]);
     assert_eq!(offers.iter().filter(|offer| offer.fits()).map(|offer| offer.path.as_str()).collect::<Vec<_>>(), ["voltage", "low", "high"]);

@@ -2792,8 +2792,10 @@ Each step ends with something the owner tries. The blocks go apart, beside the o
   cut list does not hold as a field all the same; the drawing of the window (`ViewState::fields`, never an export) lists
   them through `Builder::fields`, bounded in number and in length, typed, in `Drawing::fields`.
 - **A path as `from`** is `field_path` of `edit/src/wire.rs`: the wire starts at the value and writes the path; `check` judges
-  the type, as for any wire. A struct refused where a field would fit is tried again with each field, on a copy of the text
+  the type, as for any wire. A struct refused where a field would fit is tried again with its fields, on a copy of the text
   before the command, to name the fields that fit in its message: only the check of the text knows what the input takes.
+  Eight at most, the likest first: `FieldShape::bounds`, the bounds that the check finds holding the type of each field,
+  against the bound that the refusal describes (`Bound::described`).
 - **Whether a field goes there, and fits** is `takes_field` and `fields_for` of `diagram`, which judge each field as `wiring`
   judges a value (`refusal_of`); `field_wiring` judges a wire from a field. The editor asks them (`editor/src/paths.rs`),
   once when a wire starts (`Wiring::field_fits`), and computes neither.

@@ -609,11 +609,7 @@ fn is_ordered(primitive: &Primitive) -> bool {
 
 /// What the bound of the variables of a primitive takes, as a message says it (3.5).
 fn bound_text(primitive: &Primitive) -> &'static str {
-    match primitive.variables.bound {
-        Some(TypeBound::Integer) => "an integer without a unit",
-        Some(TypeBound::Bits) => "a bool or an integer without a unit",
-        Some(TypeBound::Number) | None => "a number",
-    }
+    primitive.variables.bound.unwrap_or(TypeBound::Number).described()
 }
 
 /// What `core.div`, `core.sqrt` and `core.pow` give: integers give an `f64` (3.4), and an `i64` or a `u64` does not widen to it.

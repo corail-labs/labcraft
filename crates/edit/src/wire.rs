@@ -5,7 +5,7 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use labcraft_graph::{Arg, Function, Gather, Label, LayoutKind, Operand, OrderRef, Path, Pattern, Rhs, Statement, StatementKind, Target};
-use labcraft_types::{Code, Diagnostic, Name};
+use labcraft_types::{Bound as TypeBound, Code, Diagnostic, Name};
 
 use crate::delete::{Reader, callee, sources, take_out};
 use crate::model::Edit;
@@ -95,15 +95,9 @@ pub(crate) struct How<'a> {
     pub through: Option<&'a Through>,
 }
 
-/// The fields of a value tried at most, for the message of a wire of its struct where a field would fit *(proposed)*.
-const FIELDS_TRIED: usize = 64;
-
-/// The fields that fit named at most in that message (commands.md 9.11).
-const FIELDS_NAMED: usize = 10;
-
-/// The fields of another type than the one expected tried at most, when none of that type fits *(proposed)*: each trial is
-/// a check of the whole text, and such a field seldom fits.
-const UNLIKE_TRIED: usize = 4;
+/// The fields of a value tried at most, for the message of a wire of its struct where a field would fit (commands.md 9.11,
+/// *(proposed)*): each trial is a check of the whole text.
+const FIELDS_TRIED: usize = 8;
 
 /// `wire.connect` as the command gives it (commands.md 6.7, 9.11): [`connect`], and when it refuses a struct where a field
 /// would fit, its message names those fields. A command that wires on its way (`node.add` into a wire) calls [`connect`].
@@ -123,11 +117,10 @@ pub(crate) fn connect_command(
 }
 
 /// A value wired with its struct where a field would fit is refused all the same, and the message names the fields that
-/// fit, ten at most (commands.md 9.11). `edit` holds the wire refused. Whether a field fits takes the rules of the type of
-/// the input, which only the check of the text knows (a type variable that another input settles, a conversion of unit):
-/// each field is tried as `from` on a copy of the text before the command, until ten fit or [`FIELDS_TRIED`] are tried,
-/// those of the type that the input expects first, then the numbers where a number is expected. The fields of another
-/// type come last, and only when none of those fits, [`UNLIKE_TRIED`] at most.
+/// fit (commands.md 9.11). `edit` holds the wire refused. Whether a field fits takes the rules of the type of the input,
+/// which only the check of the text knows (a type variable that another input settles, a conversion of unit): each field
+/// is tried as `from` on a copy of the text before the command, [`FIELDS_TRIED`] at most, the likest first ([`likeness`]).
+/// A field of another type is tried only while none has fit; one that fits past the bound goes unnamed.
 fn naming_fields(mut error: EditError, judge: &dyn Judge, edit: &Edit, (from, to, arm): (&str, &str, Option<&str>), how: &How) -> EditError {
     if !labcraft_format::is_name(from) {
         return error;
@@ -136,24 +129,17 @@ fn naming_fields(mut error: EditError, judge: &dyn Judge, edit: &Edit, (from, to
     let Ok(before) = Edit::read(&edit.path, &edit.original, edit.limits()) else { return error };
     let value = before.names.find(from).and_then(|name| scope::values(before.function()?).into_iter().find(|value| value.name == name));
     let Some(list) = value.and_then(|value| fields_of_value(&before, judge, &value)) else { return error };
-    let mut fields: Vec<(u8, &FieldShape)> = list.fields.iter().map(|field| (likeness(&field.ty, expected.as_deref()), field)).collect();
+    let mut fields: Vec<(u8, &FieldShape)> = list.fields.iter().map(|field| (likeness(field, expected.as_deref()), field)).collect();
     fields.sort_by_key(|&(like, _)| like);
     let mut fit = Vec::new();
-    let mut unlike = 0;
     for (like, field) in fields.into_iter().take(FIELDS_TRIED) {
-        if like == UNLIKE {
-            if !fit.is_empty() || unlike == UNLIKE_TRIED {
-                break;
-            }
-            unlike += 1;
+        if like == UNLIKE && !fit.is_empty() {
+            break;
         }
         let path = field.path.join(".");
         let mut trial = before.clone();
         if connect(&mut trial, judge, &format!("{from}.{path}"), to, arm, how, &mut Edited::default()).is_ok() {
             fit.push(format!("`.{path}`"));
-        }
-        if fit.len() == FIELDS_NAMED {
-            break;
         }
     }
     if !fit.is_empty() {
@@ -162,13 +148,16 @@ fn naming_fields(mut error: EditError, judge: &dyn Judge, edit: &Edit, (from, to
     error
 }
 
-/// How near a field of the type `ty` is to what an input expects, as the check writes both: 0 for that type, 1 for a number
-/// where a number is expected, 2 for another.
-fn likeness(ty: &str, expected: Option<&str>) -> u8 {
-    let number = |text: &str| labcraft_types::NumberKind::from_name(text.split('[').next().unwrap_or(text)).is_some();
-    match expected {
-        Some(expected) if expected == ty => 0,
-        Some(expected) if number(ty) && (number(expected) || expected.contains("number")) => 1,
+/// How near a field is to what an input expects, as the refusal says it: 0 for the type expected, 1 for a field that the
+/// bound of a type variable holds (`an integer without a unit`, spec 3.5), or a number where a type of number is expected
+/// (a widening, a conversion of unit), [`UNLIKE`] for another. The bounds that hold the field come from the check.
+fn likeness(field: &FieldShape, expected: Option<&str>) -> u8 {
+    let Some(expected) = expected else { return UNLIKE };
+    let number = labcraft_types::NumberKind::from_name(expected.split('[').next().unwrap_or(expected)).is_some();
+    let bound = TypeBound::from_described(expected).or(number.then_some(TypeBound::Number));
+    match bound {
+        _ if field.ty == expected => 0,
+        Some(bound) if field.bounds.contains(&bound) => 1,
         _ => UNLIKE,
     }
 }
@@ -231,6 +220,12 @@ fn field_path(edit: &Edit, judge: &dyn Judge, from: &str) -> Result<Option<Field
     let node_text = NodeName::parse(head);
     let names_a_node = !crate::refs::find_nodes(edit, function, &node_text).is_empty();
     let of_node = |output: &str| if names_a_node { output_of_node(edit, judge, function, &node_text, output) } else { None };
+    // A name of nodes in two bodies names no output: `edit.ambiguous`, which a label settles (9.2), when the path is no
+    // field of the value.
+    let several = || match node(edit, function, &node_text, "from") {
+        Err(error) if names_a_node && error.code == "edit.ambiguous" => Err(error),
+        _ => Ok(Some(read((*head).to_owned(), rest, known.clone()))),
+    };
     match rest {
         [output] => match of_node(output) {
             Some(found) if has(rest) && found.name.is_none() => {
@@ -244,12 +239,13 @@ fn field_path(edit: &Edit, judge: &dyn Judge, from: &str) -> Result<Option<Field
                 .of("from"))
             }
             Some(_) if !has(rest) => Ok(None),
+            None if !has(rest) => several(),
             _ => Ok(Some(read((*head).to_owned(), rest, known))),
         },
         // An output of the node of that name, then its fields, when the path is no field of the value.
         [output, fields @ ..] if !has(rest) => match of_node(output) {
             Some(found) => Ok(Some(read(format!("{head}.{output}"), fields, output_fields(edit, judge, function, found)))),
-            None => Ok(Some(read((*head).to_owned(), rest, known))),
+            None => several(),
         },
         _ => Ok(Some(read((*head).to_owned(), rest, known))),
     }

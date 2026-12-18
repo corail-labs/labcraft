@@ -101,6 +101,8 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
             };
             let mut never = String::new();
             let (mut meets, mut bound) = (false, None);
+            // The type of an input of a type variable is that of the input that settles it, as a refusal writes it.
+            let mut ty_text = &terminal.ty_text;
             let (key, family) = match terminal.expects {
                 graph::Expects::Type => (Some(Key::Id(terminal.ty)), String::new()),
                 graph::Expects::Fixed(ty) => (fixed(ty).map(Key::Fixed), String::new()),
@@ -116,6 +118,7 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
                     match settled {
                         Some(other) => {
                             (meets, bound) = (true, of_variable);
+                            ty_text = &other.ty_text;
                             (Some(Key::Id(other.ty)), String::new())
                         }
                         // A variable that only numbers can be: `Number` or `Integer`, not `Bits`, which holds `bool` too.
@@ -169,7 +172,7 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
                 field: field_read.get(&(index, input)).map(|field| field.path.clone()).unwrap_or_default(),
                 pill: context.field_pills.get(&(index, input)).copied(),
             };
-            ports.push((port, key.map(|key| (key, terminal.ty_text.clone()))));
+            ports.push((port, key.map(|key| (key, ty_text.clone()))));
         }
         for (rank, (terminal, &(x, y))) in node.outputs.iter().zip(&at.outputs).enumerate() {
             let value = node.values.get(rank).cloned().flatten();

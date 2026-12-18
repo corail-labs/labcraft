@@ -4,7 +4,7 @@
 use labcraft_check::Checked;
 use labcraft_edit::{FieldList, FieldShape, TypeKind, ValueType, VariantShape};
 use labcraft_graph::{Body, ClauseKind, Decl, Id, Rhs, SourceMap, Statement, StatementKind, Target};
-use labcraft_types::{Interner, LibraryId, Name, Ty, TyId, Unit};
+use labcraft_types::{Bound, Interner, LibraryId, Name, Ty, TyId, Unit};
 
 /// The type of the value `name` bound on `line` of the file at `index` of `checked`, or of the input `name` when `line` is 0.
 pub(super) fn of(checked: &Checked, names: &Interner, index: usize, line: u32, name: &str) -> ValueType {
@@ -26,7 +26,11 @@ pub(super) fn fields(checked: &Checked, names: &Interner, index: usize, line: u3
     let fields = found
         .list
         .into_iter()
-        .map(|field| FieldShape { path: field.path.iter().map(|name| names.resolve(*name).to_owned()).collect(), ty: shown(field.ty) })
+        .map(|field| FieldShape {
+            path: field.path.iter().map(|name| names.resolve(*name).to_owned()).collect(),
+            ty: shown(field.ty),
+            bounds: [Bound::Number, Bound::Integer, Bound::Bits].into_iter().filter(|bound| bound.holds(checked.types.get(field.ty))).collect(),
+        })
         .collect();
     Some(FieldList { fields, complete: found.complete })
 }

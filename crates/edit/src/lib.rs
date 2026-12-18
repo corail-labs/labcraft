@@ -923,12 +923,15 @@ pub struct ValueType {
     pub shown: String,
 }
 
-/// A field of a value, as a path reads it after the value (`source`, `limit` for `.source.limit`), and its type as the
-/// check writes it.
+/// A field of a value, as a path reads it after the value (`source`, `limit` for `.source.limit`), its type as the check
+/// writes it, and the bounds that hold it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FieldShape {
     pub path: Vec<String>,
     pub ty: String,
+    /// The bounds of a type variable that hold its type (spec 3.5), as the check judges them: what tells a field that may
+    /// fit an input of a type variable from one that cannot.
+    pub bounds: Vec<labcraft_types::Bound>,
 }
 
 /// The fields of a value, as [`Judge::fields_of`] gives them, and whether the list holds them all: it is cut three levels

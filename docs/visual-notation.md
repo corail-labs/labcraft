@@ -1094,8 +1094,9 @@ edge in the same way, with the mark of what it would make (`[•]`, `•]`, `↻
   bottom of the list, shows the others, greyed, with the reason. The fields of a struct in a struct are listed in full
   (`.source.limit`), three levels down at most, and a path longer than 200 bytes is left out *(proposed)*. With "accept
   it" on (2.5), the fields that fit come first: the struct is written with its mismatch only when none fits;
-- a field goes to an input of a node or of a structure; a terminal of a frame (`collect`, `next`, the output of an arm),
-  an `after:` and an output of the function take the value itself, and offer no field;
+- a field goes to an input of a node or of a structure *(proposed)*; `collect`, `last`, `until`, `yield`, `next`, an
+  `after:`, an output of the function and a new output of a structure or of an arm take the value itself, and offer no
+  field. The text may still write a path there (spec 5.1);
 - it writes the path as the argument (`core.lt(volts, step.high)`), in one `wire.connect` from `step.high`. A click on
   the pill `.high` (3.3) opens the list again and changes the field, the route kept;
 - past the pill, the wire takes the family and the color of the field, for a short stub up to its terminal. An image has

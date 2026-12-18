@@ -183,6 +183,20 @@ impl Bound {
         }
     }
 
+    /// What the bound takes, as a message of `check` says it: "`string` where `an integer without a unit` is expected".
+    pub fn described(self) -> &'static str {
+        match self {
+            Bound::Number => "a number",
+            Bound::Integer => "an integer without a unit",
+            Bound::Bits => "a bool or an integer without a unit",
+        }
+    }
+
+    /// The bound that a message describes so, as [`Bound::described`] writes it.
+    pub fn from_described(text: &str) -> Option<Bound> {
+        [Bound::Number, Bound::Integer, Bound::Bits].into_iter().find(|bound| bound.described() == text)
+    }
+
     /// Whether the bound holds this type: `i32[mV]` is a `Number`, and neither an `Integer` nor a `Bits`.
     pub fn holds(self, ty: &Ty) -> bool {
         let integer = matches!(ty, Ty::Number { kind, unit } if kind.is_integer() && *unit == Unit::ONE);
