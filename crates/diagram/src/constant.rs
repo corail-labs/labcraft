@@ -259,7 +259,7 @@ impl ConstantBox {
         let (array, lines, rows) = match &enlarged.content {
             Content::Text(text) => (false, text_lines(text, width, most), Vec::new()),
             Content::Array { first, count, .. } => {
-                let scrolls = scrolling && *count > most;
+                let scrolls = scrolling && most < MOST_LINES && *count > most;
                 let lines = array_lines(first, *count, width, if scrolls { MOST_LINES } else { most }, token);
                 if scrolls { (true, Vec::new(), lines) } else { (true, lines, Vec::new()) }
             }

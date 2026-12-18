@@ -591,6 +591,22 @@ fn an_array_that_scrolls_has_256_lines_at_most() {
     assert_eq!(written(&scroll.rows[255]), [vec![("…".to_owned(), "ink.muted")]]);
 }
 
+/// 2.7, "Size": 256 lines of 16 fit in 4096, including the final `…`; 4080 fits only 255 lines.
+#[test]
+fn an_enlarged_array_that_fits_all_256_lines_does_not_scroll() {
+    let window = ViewState { scrolling: true, ..ViewState::default() };
+    let source = array_of(300);
+    let drawn = drawing_of(&source.replace("size (80, 80)", "size (80, 4096)"), &window);
+    let array = drawn.placed.iter().find(|node| node.name == "k").unwrap().array.as_ref().unwrap();
+    assert!(array.scroll.is_none(), "all 256 lines fit in the box");
+    assert_eq!(array.elements.len(), 255);
+    assert_eq!(texts_of_node(&drawn, "k").last().map(String::as_str), Some("…"));
+
+    let drawn = drawing_of(&source.replace("size (80, 80)", "size (80, 4080)"), &window);
+    let array = drawn.placed.into_iter().find(|node| node.name == "k").unwrap().array.unwrap();
+    assert!(array.scroll.is_some(), "only 255 lines fit in the box");
+}
+
 /// Where the lines of an array that scrolls go, worked out by hand for 40 lines of 16 in a box of 80 at (0, 0): they go
 /// up 640 - 80 = 560 at most; the track is 2 from the top and 12 from the bottom, 66 long, 3 wide, 1.6 from the right; the
 /// thumb 66 × 80 / 640 = 8.25 long, and 57.75 of track for 560 of lines.
