@@ -102,6 +102,8 @@ zmij = "1"
 wasm-bindgen-test = "0.3"
 # Tests of the window without a window: frames driven, the AccessKit tree read, a render on wgpu.
 egui_kittest = { version = "0.37", default-features = false, features = ["wgpu"] }
+# The image a render of egui_kittest returns, named by the renderer of the window tests that renders one at a time (#763).
+image = { version = "0.25", default-features = false }
 # The SVG loader, for the icons of the window (Lucide, `assets/icons/lucide/`).
 egui_extras = { version = "0.37", default-features = false, features = ["svg"] }
 

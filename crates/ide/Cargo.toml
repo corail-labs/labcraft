@@ -42,6 +42,7 @@ native-windows = []
 
 [dev-dependencies]
 egui_kittest = { workspace = true }
+image = { workspace = true }
 
 [lints]
 workspace = true

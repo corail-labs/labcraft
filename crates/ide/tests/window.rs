@@ -2,15 +2,17 @@
 //! `engine` on a project in memory, its frames run by `egui_kittest`, what it shows read from its AccessKit tree.
 //!
 //! With `LABCRAFT_IDE_SHOT` set to a folder, each test also renders its last frame there, as a BMP file: for a person to
-//! look at, never compared. Only then does it need a GPU (wgpu): a runner of the CI has none.
+//! look at, never compared. Only then do the tests render with wgpu, but for the two of the status bar, which read the
+//! colour of a segment from its pixels ([`tinted`]): on the CPU adapter egui_kittest prefers, when there is one (WARP
+//! under Windows), one harness at a time ([`OneAtATime`]).
 
 use std::cell::RefCell;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use egui::{FontData, Key, Modifiers};
-use egui_kittest::Harness;
 use egui_kittest::kittest::{By, Queryable};
+use egui_kittest::{Harness, LazyRenderer, TestRenderer};
 use labcraft_engine::view::Opened;
 use labcraft_engine::{Config, Memory, Session, Shipped, Still};
 use labcraft_ide::{Host, Ide, Outward, Prefs, Reply, Snapshot, StartList};
@@ -211,10 +213,11 @@ fn harness_with(host: Fake, prefs: Prefs) -> Harness<'static, State> {
     install_runtime(&ctx);
     let mut ide = Ide::new(&ctx, prefs);
     ide.before_input(&ctx);
-    let mut builder = Harness::builder().with_size(egui::vec2(1280.0, 800.0)).with_context(ctx).allow_missing_glyphs();
-    if std::env::var_os("LABCRAFT_IDE_SHOT").is_some() {
-        builder = builder.wgpu();
-    }
+    let builder = Harness::builder()
+        .with_size(egui::vec2(1280.0, 800.0))
+        .with_context(ctx)
+        .allow_missing_glyphs()
+        .renderer(OneAtATime(Some(LazyRenderer::default())));
     let mut harness = builder.build_ui_state(
         |ui, state: &mut State| {
             let outward = state.ide.show(ui, Some(&state.host), &state.start);
@@ -224,6 +227,48 @@ fn harness_with(host: Fake, prefs: Prefs) -> Harness<'static, State> {
     );
     steps(&mut harness, 4);
     harness
+}
+
+/// Held while a harness touches the GPU (#763). egui_kittest gives each harness its own device, on the CPU adapter it
+/// prefers (WARP under Windows); two threads that upload textures or render at once on two such devices stop the process
+/// with an access violation, without a test failing. The creation of the device, its use and its drop take the lock.
+static GPU: Mutex<()> = Mutex::new(());
+
+/// The lock of [`GPU`], even when a test panicked while it held it: the other tests still render.
+fn gpu() -> MutexGuard<'static, ()> {
+    GPU.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// egui_kittest's renderer, which creates its device at the first render, used by one harness at a time ([`GPU`]).
+/// Until then it only keeps the textures: a test that never renders never waits for another's render.
+struct OneAtATime(Option<LazyRenderer>);
+
+impl OneAtATime {
+    fn has_device(&self) -> bool {
+        matches!(self.0, Some(LazyRenderer::Initialized { .. }))
+    }
+}
+
+impl TestRenderer for OneAtATime {
+    fn handle_delta(&mut self, delta: &mut egui::TexturesDelta) {
+        // An empty delta touches no GPU: a test that steps frames, and may time them, does not wait for a render.
+        let _gpu = (self.has_device() && !delta.is_empty()).then(gpu);
+        if let Some(renderer) = &mut self.0 {
+            renderer.handle_delta(delta);
+        }
+    }
+
+    fn render(&mut self, ctx: &egui::Context, output: &egui::FullOutput) -> Result<image::RgbaImage, String> {
+        let _gpu = gpu();
+        self.0.as_mut().ok_or_else(|| "the renderer is dropped".to_owned())?.render(ctx, output)
+    }
+}
+
+impl Drop for OneAtATime {
+    fn drop(&mut self) {
+        let _gpu = self.has_device().then(gpu);
+        self.0 = None;
+    }
 }
 
 /// Renders the last frame into `LABCRAFT_IDE_SHOT`, when it is set.

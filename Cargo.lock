@@ -3493,6 +3493,7 @@ dependencies = [
  "craft-window",
  "egui",
  "egui_kittest",
+ "image",
  "kit-shell",
  "kit-text",
  "kit-text-egui",
