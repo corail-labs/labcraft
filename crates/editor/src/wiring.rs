@@ -58,6 +58,10 @@ pub(crate) struct Wiring {
     pub at: Pos2,
     /// The terminal it would end at: the one it snaps to, or the one that refuses it.
     pub over: Option<usize>,
+    /// Where the pointer reached `over` by the notch of its value on the edge of a structure: the wire shows up to there.
+    pub notch: Option<Pos2>,
+    /// The notch it was drawn from, on the edge of a structure where its value enters: the wire shows from there.
+    pub start: Option<Pos2>,
     pub state: State,
     /// When the canvas first saw it asked for, by the time of egui.
     pub asked_at: Option<f64>,
@@ -209,6 +213,8 @@ impl Wiring {
             verdicts,
             at,
             over: None,
+            notch: None,
+            start: None,
             state,
             asked_at: None,
             branch: None,
@@ -229,7 +235,7 @@ impl Wiring {
     pub fn lead(&mut self, drawing: &Drawing, at: Pos2, zoom: f32, visible: &dyn Fn(Option<usize>) -> bool) {
         self.at = at;
         self.find_over(drawing, (10.0 / zoom).max(SNAP), visible);
-        let plain = self.taken == Taken::Nothing && self.branch.is_none() && self.open.is_none() && self.field.is_none();
+        let plain = self.taken == Taken::Nothing && self.branch.is_none() && self.open.is_none() && self.field.is_none() && self.start.is_none();
         if !plain || !self.bends.is_empty() {
             return;
         }
@@ -313,6 +319,8 @@ impl Wiring {
             verdicts: constant_wiring(drawing, from),
             at,
             over: None,
+            notch: None,
+            start: None,
             state: State::Dragging,
             asked_at: None,
             branch: None,
@@ -340,6 +348,8 @@ impl Wiring {
                 verdicts: wiring(drawing, source),
                 at,
                 over: None,
+                notch: None,
+                start: None,
                 state: State::Dragging,
                 asked_at: None,
                 branch: None,
@@ -392,6 +402,8 @@ impl Wiring {
             verdicts,
             at,
             over: None,
+            notch: None,
+            start: None,
             state: State::Dragging,
             asked_at: None,
             branch: None,
@@ -496,8 +508,8 @@ impl Wiring {
         if (free || !self.bends.is_empty())
             && let Some(start) = drawing.ports.get(self.from)
         {
-            let first = hundredths(self.branch.map_or_else(|| centre(start), |branch| unit(branch.at)));
-            let end = hundredths(self.over.and_then(|over| drawing.ports.get(over)).map_or(self.at, centre));
+            let first = hundredths(self.branch.map_or_else(|| self.start.unwrap_or(centre(start)), |branch| unit(branch.at)));
+            let end = hundredths(self.end(drawing));
             let mut bends: Vec<(i64, i64)> = self.bends.iter().map(|bend| hundredths(bend.at)).collect();
             let mut points = Vec::new();
             if start.input {
@@ -647,6 +659,19 @@ impl Wiring {
             .filter(|(index, distance)| *distance <= reach && self.verdicts.get(*index).is_some_and(Option::is_some))
             .min_by(|a, b| a.1.total_cmp(&b.1))
             .map(|(index, _)| index);
+        self.notch = None;
+        // No terminal there: a notch on the edge of a structure stands for the value that enters by it.
+        if self.over.is_none()
+            && let Some((value, notch)) = notch_near(drawing, at, reach, visible)
+            && self.verdicts.get(value).is_some_and(Option::is_some)
+        {
+            (self.over, self.notch) = (Some(value), Some(centre(notch)));
+        }
+    }
+
+    /// Where the wire ends as it shows: at the terminal or the notch it snaps to, else at the pointer.
+    fn end(&self, drawing: &Drawing) -> Pos2 {
+        self.notch.or_else(|| self.over.and_then(|over| drawing.ports.get(over)).map(centre)).unwrap_or(self.at)
     }
 
     /// What a drop on `port` would do.
@@ -719,7 +744,7 @@ impl Wiring {
     /// terminal it snaps to.
     pub fn ends(&self, drawing: &Drawing) -> Vec<(Pos2, Pos2)> {
         let Some(start) = drawing.ports.get(self.from) else { return Vec::new() };
-        let end = self.over.and_then(|over| drawing.ports.get(over)).map_or(self.at, centre);
+        let end = self.end(drawing);
         if let Some(branch) = self.branch {
             return vec![(unit(branch.at), end)];
         }
@@ -728,7 +753,7 @@ impl Wiring {
             Taken::Readers(readers) => readers.iter().filter_map(|&reader| drawing.ports.get(reader)).map(|reader| (end, centre(reader))).collect(),
             Taken::Constant { start, .. } => vec![(unit(*start), end)],
             _ if start.input => vec![(end, centre(start))],
-            _ => vec![(centre(start), end)],
+            _ => vec![(self.start.unwrap_or(centre(start)), end)],
         }
     }
 
@@ -928,6 +953,44 @@ pub(crate) fn centre(port: &Port) -> Pos2 {
 pub(crate) fn distance(port: &Port, at: Pos2) -> f32 {
     let hole = port.constant.filter(|_| port.input && matches!(port.holds, Holds::Hole | Holds::Missing));
     if hole.is_some_and(|area| crate::fields::units(area).contains(at)) { 0.0 } else { centre(port).distance(at) }
+}
+
+/// The notches of the drawing (notation 5, "Outer values"), each with the value it lets in as its caption.
+fn notches(drawing: &Drawing) -> impl Iterator<Item = &Port> {
+    let structure = |port: &Port| port.placed.and_then(|placed| drawing.placed.get(placed)).is_some_and(|node| !node.holds.is_empty());
+    (drawing.ports.iter())
+        .filter(|port| port.input && !port.frame && !port.order && port.name.is_empty() && !port.caption.is_empty())
+        .filter(move |port| structure(port))
+}
+
+/// Where the notch that stood at `start` in `old` stands in `new`: that of the same value, on the same structure.
+pub(crate) fn notch_again(old: &Drawing, new: &Drawing, start: Pos2) -> Option<Pos2> {
+    let key = |drawing: &Drawing, port: &Port| port.placed.and_then(|placed| drawing.placed.get(placed)).map(|placed| placed.key.clone());
+    let notch = notches(old).find(|port| centre(port) == start)?;
+    let node = key(old, notch);
+    notches(new).find(|port| port.caption == notch.caption && key(new, port) == node).map(centre)
+}
+
+/// The notch within `reach` units of `at` where a value enters a structure (notation 5, "Outer values"): the terminal of
+/// that value, and the notch, which has no name and which no command wires.
+pub(crate) fn notch_near<'d>(drawing: &'d Drawing, at: Pos2, reach: f32, visible: &dyn Fn(Option<usize>) -> bool) -> Option<(usize, &'d Port)> {
+    let (notch, _) = notches(drawing)
+        .filter(|port| visible(port.within))
+        .map(|port| (port, centre(port).distance(at)))
+        .filter(|(_, distance)| *distance <= reach)
+        .min_by(|a, b| a.1.total_cmp(&b.1))?;
+    // The value of that name that the frame of the structure sees, its own first; of an input and an output of the function,
+    // the input (R-2), since the node that gives the output is then named after itself.
+    let mut body = notch.body;
+    for _ in 0..=drawing.bodies.len() {
+        let gives = |port: &Port| !port.input && port.body == body && port.name == notch.caption;
+        if let Some(value) = drawing.ports.iter().position(gives) {
+            return Some((value, notch));
+        }
+        let owner = drawing.bodies.get(body)?.owner?;
+        body = drawing.placed.get(owner)?.body;
+    }
+    None
 }
 
 /// The end of a wire into `input` as `wire.disconnect` names it (commands.md 9.2): `node.input`, or an output of the

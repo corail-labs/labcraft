@@ -844,6 +844,7 @@ impl Canvas {
                 let old = self.drawing.as_ref()?;
                 again.bends = wiring.bends.iter().filter_map(|bend| bend.again(old, &drawing)).collect();
                 again.open = open;
+                again.start = wiring.start.and_then(|start| wiring::notch_again(old, &drawing, start));
                 Some(again)
             });
         if let Some(retract) = &mut self.retract {
@@ -1010,7 +1011,8 @@ impl Canvas {
             self.open_focus = Some(open);
             return true;
         }
-        if wiring.branch.is_some() {
+        // Nor for a wire from a notch, which holds nothing to empty: the terminal of its value took no click.
+        if wiring.branch.is_some() || wiring.start.is_some() {
             return false;
         }
         // Led inside a loop, it starts from the value of a carry, which holds nothing to empty: the first value, whose
@@ -2455,6 +2457,21 @@ impl Canvas {
             self.port_focus = None;
             self.drag = Some(Drag::Held);
         }
+        // A plain drag from a notch on the edge of a structure draws a wire from the value that enters there, rather than
+        // moving the segment that ends there (notation 2.6, #741).
+        if response.drag_started_by(PointerButton::Primary)
+            && frame.offsets.is_none()
+            && self.wiring.is_none()
+            && self.drag.is_none()
+            && !modifiers.command
+            && !modifiers.alt
+            && let Some(from) = ctx.input(|input| input.pointer.press_origin()).map(unit_of)
+            && let Some(started) = self.wire_from_a_notch(frame, from, wiring::State::Dragging)
+        {
+            self.wiring = Some(started);
+            self.port_focus = None;
+            self.drag = Some(Drag::Held);
+        }
         // A drag on a wire moves its segment (`wire.route`); with the modifier of the setting, a branch starts at a
         // junction on it. The setting "drag on a wire" on `branch` swaps the two (notation 2.6).
         if response.drag_started_by(PointerButton::Primary)
@@ -2692,6 +2709,13 @@ impl Canvas {
                 self.focus_terminal(port, input);
                 return;
             }
+        } else if !adding
+            && !shown.click_terminal_selects
+            && frame.offsets.is_none()
+            && let Some(started) = self.wire_from_a_notch(frame, at, wiring::State::Clicks)
+        {
+            // A notch stands for the value that enters there; the click selects what is under it too.
+            self.wiring = Some(started);
         }
         let hit = select::hit(drawing, &self.index, &frame.groups, at, reach, &visible);
         let base = self.asked_found.clone().unwrap_or_else(|| self.found.clone());
@@ -2703,6 +2727,25 @@ impl Canvas {
         };
         input.intents.push(Intent::Select(self.index.name(drawing, &found)));
         self.asked_found = Some(found);
+    }
+
+    /// A wire from the notch under `at` (notation 2.6), shown from there.
+    fn wire_from_a_notch(&self, frame: &Frame, at: Pos2, state: wiring::State) -> Option<Wiring> {
+        let (value, notch) = self.notch_under(frame, at)?;
+        Wiring::new(&frame.drawing, value, at, state).map(|wiring| Wiring { start: Some(wiring::centre(notch)), ..wiring })
+    }
+
+    /// The notch under `at` and the terminal of its value; none on a terminal, or on a node beside the structure, which the
+    /// reach of a small zoom covers.
+    fn notch_under<'f>(&self, frame: &'f Frame, at: Pos2) -> Option<(usize, &'f labcraft_diagram::Port)> {
+        let (drawing, zoom) = (&frame.drawing, self.viewport.zoom);
+        let visible = |within: Option<usize>| frame.visible(within);
+        if terminal_near(drawing, at, zoom, &visible).is_some() {
+            return None;
+        }
+        let found = wiring::notch_near(drawing, at, (6.0 / zoom).max(5.0), &visible)?;
+        let hit = select::hit(drawing, &self.index, &frame.groups, at, (5.0 / zoom).max(WIRE_REACH), &visible);
+        (!matches!(hit, Some(Hit::Node(node)) if found.1.placed != Some(node))).then_some(found)
     }
 
     /// The open wire under `at` as a press takes it (notation 2.7): its end as a terminal, before a node it lies on; its
@@ -2748,7 +2791,12 @@ impl Canvas {
         let (drawing, zoom) = (&frame.drawing, self.viewport.zoom);
         let visible = |within: Option<usize>| frame.visible(within);
         let Some((from, plain)) = self.wiring.as_ref().map(|wiring| (wiring.from, wiring.branch.is_none())) else { return };
-        if plain && terminal_near(drawing, at, zoom, &visible).is_some_and(|near| wiring::at_one_point(drawing, near, from)) {
+        let start = self.wiring.as_ref().and_then(|wiring| wiring.start);
+        let on_start = match start {
+            Some(notch) => notch.distance(at) <= (6.0 / zoom).max(5.0),
+            None => terminal_near(drawing, at, zoom, &visible).is_some_and(|near| wiring::at_one_point(drawing, near, from)),
+        };
+        if plain && on_start {
             self.wiring = None;
             return;
         }
@@ -3217,7 +3265,7 @@ impl Canvas {
                 (None, true) => takers.first(),
                 (None, false) => takers.last(),
             };
-            wiring.over = next.copied();
+            (wiring.over, wiring.notch) = (next.copied(), None);
             if let Some(port) = wiring.over.and_then(|over| drawing.ports.get(over)) {
                 wiring.at = wiring::centre(port);
             }
@@ -3721,6 +3769,10 @@ impl Canvas {
         }
         if pill.is_some() {
             return Some(hints::Over::of(hints::Target::Pill));
+        }
+        // A notch, as the press takes it: the value that enters there.
+        if !held.alt && !held.command && self.notch_under(frame, at).is_some() {
+            return Some(hints::Over::of(hints::Target::Output));
         }
         if let Some((_, grip)) = frame.grip {
             return Some(hints::Over::of(if grip == Grip::Move { hints::Target::Header } else { hints::Target::Resize }));
