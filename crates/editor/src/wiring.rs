@@ -142,6 +142,29 @@ fn reader_entry(drawing: &Drawing, reader: &Port) -> Option<String> {
     Some(wire_end(reader))
 }
 
+/// The other terminal at the point of `port`: that of the frame of a structure for that of the structure, and the reverse;
+/// none when no command wires one of them.
+fn facing(drawing: &Drawing, port: usize) -> Option<usize> {
+    let found = drawing.ports.get(port).filter(|found| found.placed.is_some() && !found.name.is_empty())?;
+    drawing.ports.iter().position(|other| {
+        other.placed == found.placed && other.frame != found.frame && (other.x, other.y) == (found.x, found.y) && !other.name.is_empty()
+    })
+}
+
+/// Whether the terminals `a` and `b` are at one point of one structure, or are the same one.
+pub(crate) fn at_one_point(drawing: &Drawing, a: usize, b: usize) -> bool {
+    a == b || facing(drawing, a) == Some(b)
+}
+
+/// Of `port` and the terminal that faces it, the one on the side of the frame where `at` is.
+fn terminal_on_the_side_of(drawing: &Drawing, port: usize, at: Pos2) -> Option<usize> {
+    let other = facing(drawing, port)?;
+    let of_the_frame = |index: usize| drawing.ports.get(index).filter(|found| found.frame);
+    let frame = drawing.bodies.get(of_the_frame(port).or_else(|| of_the_frame(other))?.body)?.frame;
+    let inside = crate::fields::units(frame).contains(at);
+    Some(if of_the_frame(port).is_some() == inside { port } else { other })
+}
+
 /// How far a branch from a vertical goes across before it turns to its reader, in hundredths *(proposed)*.
 const ACROSS: i64 = 1_600;
 
@@ -196,6 +219,33 @@ impl Wiring {
             field: None,
             field_fits,
         })
+    }
+
+    /// The pointer leads it to `at`, in units. Started where a structure and its frame each have a terminal, as the `↻` of a
+    /// carry, the wire is that of the side the pointer is on: inside the frame, the value that the body reads or gives;
+    /// outside, the terminal of the structure (notation 2.6; decision of the owner, 2026-12-19, #741). Its first bend
+    /// settles it. The terminals of the frame are on its edge, and take a drop a little past it: there, the wire stays what
+    /// it was. The terminal under the pointer is found again, at the zoom `zoom`.
+    pub fn lead(&mut self, drawing: &Drawing, at: Pos2, zoom: f32, visible: &dyn Fn(Option<usize>) -> bool) {
+        self.at = at;
+        self.find_over(drawing, (10.0 / zoom).max(SNAP), visible);
+        let plain = self.taken == Taken::Nothing && self.branch.is_none() && self.open.is_none() && self.field.is_none();
+        if !plain || !self.bends.is_empty() {
+            return;
+        }
+        let Some(from) = terminal_on_the_side_of(drawing, self.from, at).filter(|&from| from != self.from) else { return };
+        let Some(start) = drawing.ports.get(self.from) else { return };
+        let ends_there = self.over.is_some_and(|over| {
+            let of_its_frame = drawing.ports.get(over).is_some_and(|found| found.placed == start.placed && found.frame == start.frame);
+            of_its_frame || matches!(self.verdicts.get(over), Some(Some(Verdict::Takes { .. })))
+        });
+        if ends_there || crate::parts::edge_drop(drawing, start, at, (6.0 / zoom).max(4.0), false, visible).is_some() {
+            return;
+        }
+        if let Some(other) = Wiring::new(drawing, from, at, self.state) {
+            *self = Wiring { asked_at: self.asked_at, pointer: self.pointer, bent: self.bent, ..other };
+            self.find_over(drawing, (10.0 / zoom).max(SNAP), visible);
+        }
     }
 
     /// A wire by clicks from the field `field` of the value of the output `from`: "Take a field ▸" (notation 2.7, "A field of
@@ -586,11 +636,13 @@ impl Wiring {
     /// The terminal under the pointer that is an end of this wire, within `reach` units, shown.
     pub fn find_over(&mut self, drawing: &Drawing, reach: f32, visible: &dyn Fn(Option<usize>) -> bool) {
         let at = self.at;
+        // The terminal that faces its start is no end of it: the wire would have no length.
+        let start = facing(drawing, self.from).filter(|_| self.taken == Taken::Nothing);
         self.over = drawing
             .ports
             .iter()
             .enumerate()
-            .filter(|(_, port)| visible(port.within))
+            .filter(|(index, port)| visible(port.within) && Some(*index) != start)
             .map(|(index, port)| (index, centre(port).distance(at)))
             .filter(|(index, distance)| *distance <= reach && self.verdicts.get(*index).is_some_and(Option::is_some))
             .min_by(|a, b| a.1.total_cmp(&b.1))

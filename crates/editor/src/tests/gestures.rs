@@ -264,3 +264,132 @@ fn the_only_clause_of_a_for_is_not_removed() {
     let placed = drawn.ports[port].placed.unwrap();
     assert_eq!(crate::parts::PartsMenu::of(&drawn, placed, None, Some(port), &|_| true).unwrap().part, None);
 }
+
+/// A loop whose carry `n` starts from a constant and whose body has one node with an input that holds nothing.
+const CARRY: &str = "labcraft 1\n\nuse core\n\nfn main(x: f64, xs: [f64]) -> (y: f64) {\n    s = core.abs(x)\n    n = for v in xs, carry n = 1.0 {\n        w = core.add(n, 2.0)\n        next n = n\n    }\n    y = 0.0\n}\n";
+
+/// The terminal `name` of the frame of the loop of [`CARRY`], or of the loop itself, in units.
+fn of_the_loop(drawing: &Drawing, frame: bool, input: bool, name: &str) -> Pos2 {
+    let port = drawing.ports.iter().find(|port| port.frame == frame && port.input == input && port.name == name && port.placed.is_some());
+    let port = port.unwrap_or_else(|| panic!("no terminal {name}"));
+    Pos2::new(port.x as f32, port.y as f32) / 100.0
+}
+
+/// At the `↻` of a carry, the loop and its frame have each a terminal: a wire drawn from there into the loop starts from the
+/// value of the carry, or goes back from its `next`, and one drawn out of it from its first value, or from the output of
+/// the loop; so does one from an `in` clause (notation 2.6; decision of the owner, 2026-12-19, #741). By a drag and by
+/// clicks.
+#[test]
+fn a_wire_from_a_carry_is_that_of_the_side_it_goes_to() {
+    let drawn = drawing(CARRY, &ViewState::default());
+    let (carry, next) = (of_the_loop(&drawn, true, false, "n"), of_the_loop(&drawn, true, true, "n.next.n"));
+    assert_eq!(carry, of_the_loop(&drawn, false, true, "n.n"), "the two are at one point");
+    assert_eq!(next, of_the_loop(&drawn, false, false, "n"), "the two are at one point");
+    let clause = of_the_loop(&drawn, true, false, "v");
+    let cases = [
+        ("the value of the carry", carry, port_of(&drawn, "w.b", true), ("n", "w.b")),
+        ("its first value", carry, port_of(&drawn, "s", false), ("s", "n.n")),
+        ("its next", next, port_of(&drawn, "w", false), ("w", "n.next.n")),
+        // The carry has the same name inside: the output is named after its node (commands.md 9.2).
+        ("the output of the loop", next, port_of(&drawn, "output y", true), ("n.n", "output y")),
+        ("an element", clause, port_of(&drawn, "w.b", true), ("v", "w.b")),
+    ];
+    for (what, from, to, (source, reader)) in cases {
+        let wire = |intents: Vec<Intent>| {
+            intents.into_iter().find_map(|intent| match intent {
+                Intent::Wire { from, to, .. } => Some((from, to)),
+                _ => None,
+            })
+        };
+        let expected = Some((source.to_owned(), reader.to_owned()));
+        let (ctx, mut canvas) = canvas_of(&drawn);
+        assert_eq!(wire(drag_with(&ctx, &mut canvas, (from, to), 0.2, &Shown::default())), expected, "{what}, by a drag");
+        let (ctx, mut canvas) = canvas_of(&drawn);
+        assert_eq!(wire(click_with(&ctx, &mut canvas, from, 0.2, egui::Modifiers::NONE, &Shown::default()).1), None, "{what}");
+        assert_eq!(wire(click_with(&ctx, &mut canvas, to, 1.0, egui::Modifiers::NONE, &Shown::default()).1), expected, "{what}, by clicks");
+    }
+}
+
+/// A click on the `↻` where a wire by clicks started gives it up, whichever of its two terminals the pointer has chosen.
+#[test]
+fn a_second_click_on_a_carry_gives_the_wire_up() {
+    let drawn = drawing(CARRY, &ViewState::default());
+    let carry = of_the_loop(&drawn, true, false, "n");
+    let (ctx, mut canvas) = canvas_of(&drawn);
+    click_with(&ctx, &mut canvas, carry, 0.2, egui::Modifiers::NONE, &Shown::default());
+    frame_with(&ctx, &mut canvas, 1.0, vec![egui::Event::PointerMoved(carry + Vec2::new(40.0, 0.0))]);
+    assert!(canvas.wiring.as_ref().is_some_and(|wiring| drawn.ports[wiring.from].frame), "inside, it starts from the value of the carry");
+    let intents = click_with(&ctx, &mut canvas, carry, 2.0, egui::Modifiers::NONE, &Shown::default()).1;
+    assert!(canvas.wiring.is_none() && intents.is_empty(), "{intents:?}");
+}
+
+/// The terminals of the right edge take a wire a little past it, and so does the edge for a `collect` (notation 2.6): there,
+/// a wire from the left `↻` or from an element stays that of the value inside.
+#[test]
+fn a_wire_from_a_carry_ends_on_the_edge_of_its_loop() {
+    let text = "labcraft 1\n\nuse core\n\nfn main(xs: [f64]) -> (y: f64) {\n    n, m = for v in xs, carry n = 1.0, carry m = 2.0 {\n        w = core.add(n, 2.0)\n        next m = m\n        next n = w\n    }\n    y = 0.0\n}\n";
+    let drawn = drawing(text, &ViewState::default());
+    let next = of_the_loop(&drawn, true, true, "n.next.m");
+    let header = of_the_loop(&drawn, true, true, "n.next.n").y.min(next.y) - 24.0;
+    for past in [-3.0, 0.0, 3.0] {
+        for source in ["n", "v"] {
+            let from = of_the_loop(&drawn, true, false, source);
+            let to = next + Vec2::new(past, 0.0);
+            let (ctx, mut canvas) = canvas_of(&drawn);
+            let intents = drag_with(&ctx, &mut canvas, (from, to), 0.2, &Shown::default());
+            let wired = intents.iter().any(|intent| matches!(intent, Intent::Wire { from, to, .. } if from == source && to == "n.next.m"));
+            assert!(wired, "{source}, {past} past the terminal: {intents:?}");
+            let edge = Pos2::new(next.x + past, header);
+            for clicks in [false, true] {
+                let (ctx, mut canvas) = canvas_of(&drawn);
+                let intents = if clicks {
+                    click_with(&ctx, &mut canvas, from, 0.2, egui::Modifiers::NONE, &Shown::default());
+                    frame_with(&ctx, &mut canvas, 0.8, vec![egui::Event::PointerMoved(from + Vec2::new(30.0, 0.0))]);
+                    click_with(&ctx, &mut canvas, edge, 1.0, egui::Modifiers::NONE, &Shown::default()).1
+                } else {
+                    drag_with(&ctx, &mut canvas, (from, edge), 0.2, &Shown::default())
+                };
+                let collects = intents.iter().any(|intent| matches!(intent, Intent::AddCollect { value, .. } if value == source));
+                assert!(collects, "{source}, {past} past the edge, clicks {clicks}: {intents:?}");
+            }
+        }
+    }
+}
+
+/// Led inside, the wire holds the value of the carry: Delete gives it up and leaves the first value; a new drawing keeps it
+/// on that side of its own loop, and one without that loop ends it, though another loop has a carry of that name.
+#[test]
+fn a_wire_led_inside_a_loop_stays_that_of_its_carry() {
+    let body = "carry n = 1.0 {\n        w = core.add(n, 2.0)\n        next n = w\n    }\n";
+    let text = |first: &str, second: &str| {
+        let of = |name: &str, shown: &str| if shown.is_empty() { String::new() } else { format!("    #{name}: {shown} = for v in xs, {body}") };
+        format!("labcraft 1\n\nuse core\n\nfn main(xs: [f64]) -> (y: f64) {{\n{}{}    y = 0.0\n}}\n", of("one", first), of("two", second))
+    };
+    let drawn = drawing(&text("n", "k"), &ViewState::default());
+    // The carry of the loop `k`, drawn first.
+    let carry = of_the_loop(&drawn, true, false, "n");
+    assert_eq!(drawn.placed[0].name, "k");
+    let led = || {
+        let (ctx, mut canvas) = canvas_of(&drawn);
+        click_with(&ctx, &mut canvas, carry, 0.2, egui::Modifiers::NONE, &Shown::default());
+        frame_with(&ctx, &mut canvas, 1.0, vec![egui::Event::PointerMoved(carry + Vec2::new(20.0, 0.0))]);
+        canvas
+    };
+    let from = |canvas: &Canvas| {
+        let drawing = canvas.drawing.clone().unwrap();
+        canvas
+            .wiring
+            .as_ref()
+            .map(|wiring| (drawing.ports[wiring.from].frame, drawing.ports[wiring.from].input, drawing.ports[wiring.from].name.clone()))
+    };
+    let mut canvas = led();
+    assert_eq!(from(&canvas), Some((true, false, "n".to_owned())));
+    assert!(!canvas.give_up_wire(), "nothing to empty");
+    assert!(canvas.wiring.is_none());
+    let mut canvas = led();
+    canvas.set_drawing(drawing(&text("n", "k").replace("y = 0.0", "y = 1.0"), &ViewState::default()), false);
+    assert_eq!(from(&canvas), Some((true, false, "n".to_owned())));
+    let mut canvas = led();
+    canvas.set_drawing(drawing(&text("n", ""), &ViewState::default()), false);
+    assert_eq!(from(&canvas), None);
+}

@@ -828,7 +828,15 @@ impl Canvas {
                     None => None,
                 };
                 let old = self.drawing.as_ref()?.ports.get(wiring.from)?;
-                let from = drawing.ports.iter().position(|port| port.input == old.input && port.name == old.name)?;
+                // A carry gives its name to its value in the loop and to the output of the loop: that of the same side, of
+                // the same structure first. A value that a structure gives its body is that of no other one.
+                let same = |port: &labcraft_diagram::Port| port.input == old.input && port.name == old.name && port.frame == old.frame;
+                let key = |drawing: &Drawing, port: &labcraft_diagram::Port| {
+                    port.placed.and_then(|placed| drawing.placed.get(placed)).map(|placed| placed.key.clone())
+                };
+                let node = key(self.drawing.as_ref()?, old);
+                let from = (drawing.ports.iter().position(|port| same(port) && key(&drawing, port) == node))
+                    .or_else(|| drawing.ports.iter().position(same).filter(|_| !old.frame || old.placed.is_none()))?;
                 let mut again = Wiring::new(&drawing, from, wiring.at, wiring.state)?;
                 again.over = None;
                 again.pointer = wiring.pointer;
@@ -1003,6 +1011,14 @@ impl Canvas {
             return true;
         }
         if wiring.branch.is_some() {
+            return false;
+        }
+        // Led inside a loop, it starts from the value of a carry, which holds nothing to empty: the first value, whose
+        // terminal took the click, stays.
+        if let (Some(drawing), Some(focus)) = (&self.drawing, self.port_focus)
+            && focus != wiring.from
+            && wiring::at_one_point(drawing, focus, wiring.from)
+        {
             return false;
         }
         // The arrows may have moved the focus meanwhile: Delete empties the terminal that has it.
@@ -2174,9 +2190,8 @@ impl Canvas {
             && ctx.input(|input| input.pointer.delta() != Vec2::ZERO)
             && let Some(at) = response.hover_pos()
         {
-            wiring.at = unit_of(at);
+            wiring.lead(drawing, unit_of(at), zoom, &visible);
             wiring.pointer = true;
-            wiring.find_over(drawing, (10.0 / zoom).max(wiring::SNAP), &visible);
         }
         // A drag gives a wire by clicks up: it is a gesture of its own.
         if response.drag_started_by(PointerButton::Primary) && self.wiring_by_clicks() {
@@ -2487,8 +2502,7 @@ impl Canvas {
         if let Some(wiring) = self.wiring.as_mut().filter(|wiring| wiring.state == wiring::State::Dragging)
             && let Some(at) = response.interact_pointer_pos()
         {
-            wiring.at = unit_of(at);
-            wiring.find_over(drawing, (10.0 / zoom).max(wiring::SNAP), &visible);
+            wiring.lead(drawing, unit_of(at), zoom, &visible);
             ctx.request_repaint();
         }
         if response.drag_stopped_by(PointerButton::Primary) && self.wiring.as_ref().is_some_and(|wiring| wiring.state == wiring::State::Dragging) {
@@ -2734,7 +2748,7 @@ impl Canvas {
         let (drawing, zoom) = (&frame.drawing, self.viewport.zoom);
         let visible = |within: Option<usize>| frame.visible(within);
         let Some((from, plain)) = self.wiring.as_ref().map(|wiring| (wiring.from, wiring.branch.is_none())) else { return };
-        if plain && terminal_near(drawing, at, zoom, &visible) == Some(from) {
+        if plain && terminal_near(drawing, at, zoom, &visible).is_some_and(|near| wiring::at_one_point(drawing, near, from)) {
             self.wiring = None;
             return;
         }
@@ -2743,9 +2757,9 @@ impl Canvas {
             || terminal_near(drawing, at, zoom, &visible).is_some();
         let (_, via, body) = self.frame_body(drawing, &visible, at);
         let Some(wiring) = self.wiring.as_mut() else { return };
-        wiring.at = at;
+        wiring.lead(drawing, at, zoom, &visible);
+        let from = wiring.from;
         wiring.bent = false;
-        wiring.find_over(drawing, (10.0 / zoom).max(wiring::SNAP), &visible);
         if let Some(over) = wiring.over {
             match wiring.drop_on(drawing, over, rules) {
                 Some(wiring::Drop::Refused(refusal)) => input.intents.push(Intent::Say(refusal.message)),
