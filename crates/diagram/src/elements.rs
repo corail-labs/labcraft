@@ -97,7 +97,7 @@ pub(crate) fn fill(checked: &Checked, file: &CheckedFile, function: &Function, g
             let port = port_of.get(&(placed, terminal.name.as_str())).copied();
             let Some(to) = port.and_then(|port| drawing.ports.get(port)).map(|port| port.name.clone()).filter(|to| !to.is_empty()) else { continue };
             let fits = Some(fits(terminal.ty));
-            let named = terminal.element.clone().unwrap_or_default();
+            let named = terminal.seldom().element.clone().unwrap_or_default();
             inputs.push(ElementInput { to, placed, port, named, ty: show(terminal.ty), fits });
         }
     }

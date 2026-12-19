@@ -140,7 +140,7 @@ pub struct Placement {
     pub nodes: Vec<Option<NodeAt>>,
     /// By body.
     pub frames: Vec<FrameAt>,
-    /// The wires of each body, routed, by net.
+    /// The wires of each body, routed, by net; empty once the shapes of the drawing are made from them.
     pub routes: Vec<Vec<Routed>>,
     /// The open wires of each body, in the order of [`Graph::opens`]: the path of each, empty when its start is not drawn.
     pub opens: Vec<Vec<Vec<(i64, i64)>>>,
@@ -327,7 +327,7 @@ fn place_with(
         *slot = std::mem::take(&mut placed.routing);
     }
     for index in 0..count {
-        let (Some(body), Some(placed), Some(&(x, y, depth))) = (graph.bodies.get(index), bodies.get(index), corners.get(index)) else { continue };
+        let (Some(body), Some(placed), Some(&(x, y, depth))) = (graph.bodies.get(index), bodies.get_mut(index), corners.get(index)) else { continue };
         let width = offsets.get(index).map_or(0, |offset| offset.2).max(placed.width);
         let rise = placed.rise;
         if let Some(frame) = placement.frames.get_mut(index) {
@@ -348,7 +348,7 @@ fn place_with(
             };
         }
         if let Some(slot) = placement.routes.get_mut(index) {
-            *slot = placed.routes.iter().cloned().map(|routed| routed.stretched(width - placed.width).moved(x, y)).collect();
+            *slot = std::mem::take(&mut placed.routes).into_iter().map(|routed| routed.stretched(width - placed.width).moved(x, y)).collect();
         }
         if let Some(slot) = placement.opens.get_mut(index) {
             let moved = |path: &Vec<(i64, i64)>| path.iter().map(|point| (point.0 + x, point.1 + y)).collect();

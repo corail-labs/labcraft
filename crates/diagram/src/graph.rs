@@ -51,32 +51,40 @@ pub struct Terminal {
     pub unit: Option<String>,
     /// The inline constant on an input (spec 5.1), as the text writes it, escapes read, and what its shape shows.
     pub constant: Option<Box<Constant>>,
-    /// That constant as the file writes it, escapes kept, for a field in place that edits it (notation 2.6); none above
-    /// `LITERAL_BYTES`.
-    pub literal: Option<String>,
     /// An output that the line binds to `_` has no wire (notation 3.1).
     pub ignored: bool,
     /// What an input reads: the paths of its operand that read a value, each the end of a wire, with the name that the
     /// wire bears (`step.low`).
     pub reads: Vec<(Id, String)>,
+    /// Its exact type as the language writes it (`f64[V]`, `visa.Session`), for its tooltip (notation 4.1).
+    pub ty_text: String,
+    /// A value of a variadic parameter: its place in it, from 0, by which a command names it (`e3.errs.1`, spec 11).
+    pub place: Option<usize>,
+    /// What an input takes, which the wiring of the editor judges a wire by.
+    pub expects: Expects,
+    /// What few terminals have, read by [`Terminal::seldom`]: apart, since a function can have tens of thousands of
+    /// terminals that have none of it (#744).
+    pub(crate) seldom: Option<Box<Seldom>>,
+}
+
+/// What few terminals have.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Seldom {
+    /// The inline constant as the file writes it, escapes kept, for a field in place that edits it (notation 2.6); none above
+    /// `LITERAL_BYTES`.
+    pub literal: Option<String>,
     /// The text of the pill of the wire that reaches it (a field, a conversion): it stands left of the input, as an
     /// inline constant does (notation 3.2).
     pub pill: Option<String>,
     /// The name of the element of the caller that the argument of an element parameter names (spec 10.1): a tag a little
     /// before the input, wired to it (notation 3.1). No wire of a value reaches it.
     pub element: Option<String>,
-    /// Its exact type as the language writes it (`f64[V]`, `visa.Session`), for its tooltip (notation 4.1).
-    pub ty_text: String,
     /// The default of a parameter that no argument wires, as the text writes it, for its tooltip (notation 3.2).
     pub default: Option<String>,
     /// The type of the value of an output as a trace writes it, when `check` converts it into what the line binds
     /// (spec 3.3): the node gives the value before the conversion, as `ir` lowers it, and so does the trace
     /// (`docs/commands.md`, 8).
     pub traced: Option<String>,
-    /// A value of a variadic parameter: its place in it, from 0, by which a command names it (`e3.errs.1`, spec 11).
-    pub place: Option<usize>,
-    /// What an input takes, which the wiring of the editor judges a wire by.
-    pub expects: Expects,
 }
 
 impl labcraft_check::places::Slot for Terminal {
@@ -223,6 +231,21 @@ pub struct Structure {
 }
 
 impl Terminal {
+    pub fn seldom(&self) -> &Seldom {
+        static NONE: Seldom = Seldom { literal: None, pill: None, element: None, default: None, traced: None };
+        self.seldom.as_deref().unwrap_or(&NONE)
+    }
+
+    fn seldom_mut(&mut self) -> &mut Seldom {
+        self.seldom.get_or_insert_default()
+    }
+
+    fn set_literal(&mut self, literal: Option<String>) {
+        if literal.is_some() || self.seldom.is_some() {
+            self.seldom_mut().literal = literal;
+        }
+    }
+
     /// Whether a hole fills it (spec 5.1). A constant text of that value has its quotes.
     pub fn is_hole(&self) -> bool {
         self.constant.as_deref().is_some_and(Constant::is_hole)
@@ -232,12 +255,12 @@ impl Terminal {
     /// so that it has no literal.
     fn leave_out(&mut self) {
         self.constant = Some(Box::new(Constant::hole()));
-        self.literal = None;
+        self.set_literal(None);
     }
 
     /// Whether the call leaves it out although it is required (`LC2101`), rather than writing `?`.
     pub fn is_left_out(&self) -> bool {
-        self.is_hole() && self.literal.is_none()
+        self.is_hole() && self.seldom().literal.is_none()
     }
 }
 
@@ -826,7 +849,7 @@ impl<'a> Builder<'a> {
         let template = signature.template.and_then(|template| signature.wires.iter().position(|&position| position == template));
         if let Some(input) = template.and_then(|at| graph.nodes.first_mut()?.inputs.get_mut(at)) {
             input.constant = Some(Box::new(Constant::empty_text()));
-            input.literal = Some("\"\"".to_owned());
+            input.seldom_mut().literal = Some("\"\"".to_owned());
         }
         Some((graph, signature.wires.clone(), signature.params.len()))
     }
@@ -1040,7 +1063,7 @@ impl<'a> Builder<'a> {
             if let Some(End::Node { node, terminal }) = graph.bodies.get(body).and_then(|of| of.wires.get(wire)).map(|wire| wire.to)
                 && let Some(input) = graph.nodes.get_mut(node).and_then(|node| node.inputs.get_mut(terminal))
             {
-                input.pill = Some(pill.text.clone());
+                input.seldom_mut().pill = Some(pill.text.clone());
             }
         }
         Ok(graph)
@@ -1490,7 +1513,7 @@ impl<'a> Builder<'a> {
         if let (Some(id), Some(own)) = (id, self.own_id)
             && let Some(&from) = self.converted.get(&id)
         {
-            terminal.traced = Some(self.types().display(from, own, self.names));
+            terminal.seldom_mut().traced = Some(self.types().display(from, own, self.names));
         }
         terminal
     }
@@ -1502,16 +1525,12 @@ impl<'a> Builder<'a> {
             family: family(self.types(), &self.checked.libraries, ty, &self.holds),
             unit: unit(self.types(), ty),
             constant: constant.map(Box::new),
-            literal: None,
             ignored,
             reads: Vec::new(),
-            pill: None,
-            element: None,
             ty_text: self.own_id.map_or_else(String::new, |own| self.types().display(ty, own, self.names)),
-            default: None,
-            traced: None,
             place: None,
             expects: Expects::Type,
+            seldom: None,
         }
     }
 
@@ -1993,7 +2012,7 @@ impl<'a> Builder<'a> {
         if let Operand::Path(path) = operand
             && matches!(self.resolved().of(path.id), Meaning::Element(_))
         {
-            input.element = Some(cut_text(&path_text(path, self.names)).into_owned());
+            input.seldom_mut().element = Some(cut_text(&path_text(path, self.names)).into_owned());
         }
         input.expects = Expects::Never(ELEMENT);
     }
@@ -2022,7 +2041,7 @@ impl<'a> Builder<'a> {
     fn unwired(&self, callee: &Callee<'_>, position: usize, inputs: &mut Vec<Terminal>) {
         let Some(param) = callee.params.get(position).filter(|param| !param.variadic) else { return };
         let mut terminal = self.of_param(param);
-        if terminal.default.is_none() {
+        if terminal.seldom().default.is_none() {
             terminal.leave_out();
         }
         inputs.push(terminal);
@@ -2042,7 +2061,9 @@ impl<'a> Builder<'a> {
             None => param.takes.unwrap_or(Expects::Any),
             Some(_) => Expects::Any,
         };
-        terminal.default.clone_from(&param.default);
+        if param.default.is_some() {
+            terminal.seldom_mut().default.clone_from(&param.default);
+        }
         if param.element {
             terminal.expects = Expects::Never(ELEMENT);
         }
@@ -2062,7 +2083,7 @@ impl<'a> Builder<'a> {
         };
         let literal = constant.as_ref().and_then(|_| self.literal(operand));
         let mut terminal = self.terminal(name, ty, constant, false);
-        terminal.literal = literal;
+        terminal.set_literal(literal);
         terminal.reads = self.reads(operand);
         // What the call settles is what it receives, not what it takes.
         if !declared.is_some_and(|ty| !self.types().has_error(ty)) {

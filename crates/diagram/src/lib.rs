@@ -356,7 +356,9 @@ fn drawing_in_mode(graph: &Graph<'_>, names: &Interner, view: &ViewState, types:
         .map(|routing| if routing.work() <= PREVIEW_WORK { routing } else { Routing::default() })
         .collect();
     drawing.warnings = overlapping(graph, &sized, &placement);
-    let (owners, homes) = shapes(graph, &titles, &placement, sized, types, &mut drawing);
+    // Taken out of the placement: freed once drawn, before the ports (#744).
+    let routes = std::mem::take(&mut placement.routes);
+    let (owners, homes) = shapes(graph, &titles, (&placement, routes), sized, types, &mut drawing);
     extent_and_margin(&placement, &mut drawing);
     for (body, owner) in drawing.bodies.iter_mut().zip(owners) {
         body.arm = owner.arm;
@@ -450,7 +452,7 @@ fn sizes(
 fn shapes(
     graph: &Graph<'_>,
     titles: &place::Titles,
-    placement: &place::Placement,
+    (placement, routes): (&place::Placement, Vec<Vec<route::Routed>>),
     sized: Vec<size::Sized>,
     types: Option<&labcraft_types::TypeTable>,
     drawing: &mut Drawing,
@@ -518,7 +520,7 @@ fn shapes(
     let mut field_pills: HashMap<(usize, usize), Area> = HashMap::new();
     let mut wires: Vec<Vec<GroupOfWires>> = (0..graph.bodies.len())
         .map(|body| {
-            let (mut groups, placed) = wire_groups(graph, body, placement, &sized, &sources, &command_names, &twice);
+            let (mut groups, placed) = wire_groups(graph, body, (placement, &routes), &sized, &sources, &command_names, &twice);
             field_pills.extend(placed);
             for (group, hint) in open_wires(graph, body, placement) {
                 let owner = graph.bodies.get(body).and_then(|of| of.owner).and_then(|owner| placed_of.get(owner).copied().flatten());
@@ -529,6 +531,7 @@ fn shapes(
             groups
         })
         .collect();
+    drop((routes, sources));
     // The terminals of the frame of a body and their names, over its wires.
     let edges = |body: usize, placed: Option<usize>, hints: &mut Vec<Hint>| -> Option<Group> {
         let (Some(of), Some(frame)) = (graph.bodies.get(body), placement.frames.get(body)) else { return None };
@@ -1675,7 +1678,7 @@ fn hint_text(terminal: &graph::Terminal) -> String {
         text.push_str(": ");
         text.push_str(&terminal.ty_text);
     }
-    if let Some(default) = &terminal.default {
+    if let Some(default) = &terminal.seldom().default {
         text.push_str("\ndefault: ");
         text.push_str(&labcraft_types::cut_text(default));
     }
@@ -1831,13 +1834,13 @@ pub(crate) fn frame_fill(depth: u32) -> Token {
 fn wire_groups(
     graph: &Graph<'_>,
     body: usize,
-    placement: &place::Placement,
+    (placement, routes): (&place::Placement, &[Vec<route::Routed>]),
     sized: &[size::Sized],
     sources: &values::Sources,
     names: &[Option<String>],
     twice: &HashSet<String>,
 ) -> (Vec<GroupOfWires>, PillsPlaced) {
-    let (Some(of), Some(routes)) = (graph.bodies.get(body), placement.routes.get(body)) else { return (Vec::new(), Vec::new()) };
+    let (Some(of), Some(routes)) = (graph.bodies.get(body), routes.get(body)) else { return (Vec::new(), Vec::new()) };
     let core = frame_fill(placement.frames.get(body).map_or(0, |frame| frame.depth));
     // What a name must not cover: the nodes of the body, its wires, the pills.
     let mut obstacles = names::Obstacles::default();
@@ -2021,6 +2024,11 @@ fn wire_groups(
             let source = (first.family != graph::Family::ORDER).then(|| sources.get(&(body, first.from)).copied()).flatten();
             let drawn =
                 routed.wires.iter().zip(&styles).zip(&wire_stubs).map(|((&wire, &style), &stub)| (wire, style, is_order(wire), stub)).collect();
+            // Each list grew to more than it holds: a function can have tens of thousands of wires (#744).
+            shapes.shrink_to_fit();
+            to.shrink_to_fit();
+            named.shrink_to_fit();
+            to_nodes.shrink_to_fit();
             let group = Group {
                 node: String::new(),
                 title: String::new(),

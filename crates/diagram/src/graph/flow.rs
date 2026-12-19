@@ -111,10 +111,11 @@ impl<'a> Builder<'a> {
                         Constant::Struct(lit) => Written { text: format!("{} {{\u{2026}}}", path_text(&lit.path, self.names)), form: Form::Folded },
                     })
                 });
-                terminal.terminal.literal = param
+                let literal = param
                     .default
                     .as_ref()
                     .and_then(|default| super::whole(labcraft_format::write_constant(default, self.names, super::LITERAL_BYTES)));
+                terminal.terminal.set_literal(literal);
                 terminal
             })
             .collect();

@@ -41,9 +41,12 @@ pub(crate) struct Context<'a, 'g> {
 /// The ports of the drawing, the types they carry and which go to which, and the owner of each body.
 pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
     let graph = context.graph;
-    let mut ports: Vec<(Port, Option<(Key, String)>)> = Vec::new();
+    let terminals = graph.nodes.iter().map(|node| node.inputs.len() + node.outputs.len() + 1).sum::<usize>()
+        + graph.bodies.iter().map(|body| body.left.len() + body.right.len()).sum::<usize>();
+    let mut ports: Vec<Port> = Vec::with_capacity(terminals);
+    let mut types = PortTypes::default();
     // The `after:` that the calls do not have yet, after every other port (notation 2.7).
-    let mut latent: Vec<(Port, Option<(Key, String)>)> = Vec::new();
+    let mut latent: Vec<Port> = Vec::new();
     // The notches, and the body of the value each stands for.
     let mut notches: Vec<(usize, usize)> = Vec::new();
     let style = |family: graph::Family, body: usize| {
@@ -92,7 +95,7 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
             let holds = if !terminal.reads.is_empty() {
                 Holds::Wire
             } else {
-                match (&terminal.constant, &terminal.default) {
+                match (&terminal.constant, &terminal.seldom().default) {
                     (Some(_), _) if terminal.is_left_out() => Holds::Missing,
                     (Some(_), _) if terminal.is_hole() => Holds::Hole,
                     (Some(constant), _) => Holds::Constant(constant.text.clone()),
@@ -150,7 +153,7 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
                 never,
                 name: to,
                 caption: terminal.name.clone(),
-                ty: None,
+                ty: key.and_then(|key| types.of(context, key, ty_text)),
                 unit: terminal.unit.clone(),
                 // A value of a variadic parameter, or an element of an array, whose node names it; not the only element of
                 // an array, which keeps one (`[]` has no type of its own).
@@ -158,7 +161,7 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
                     && (terminal.place.is_some() || (node.per_value == Some(crate::graph::PerValue::Array) && node.inputs.len() > 1)),
                 meets,
                 bound,
-                literal: terminal.literal.clone().unwrap_or_default(),
+                literal: terminal.seldom().literal.clone().unwrap_or_default(),
                 constant: at.constants.get(input).copied().flatten(),
                 opening: opening(terminal, settled_family),
                 enlarges: terminal.constant.as_ref().is_some_and(|constant| constant.form.enlarges()),
@@ -174,7 +177,7 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
                 field: field_read.get(&(index, input)).map(|field| field.path.clone()).unwrap_or_default(),
                 pill: context.field_pills.get(&(index, input)).copied(),
             };
-            ports.push((port, key.map(|key| (key, ty_text.clone()))));
+            ports.push(port);
         }
         for (rank, (terminal, &(x, y))) in node.outputs.iter().zip(&at.outputs).enumerate() {
             let value = node.values.get(rank).cloned().flatten();
@@ -201,7 +204,7 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
                 never: String::new(),
                 name: from,
                 caption: terminal.name.clone(),
-                ty: None,
+                ty: types.of(context, Key::Id(terminal.ty), &terminal.ty_text),
                 unit: terminal.unit.clone(),
                 removable: false,
                 meets: false,
@@ -222,7 +225,7 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
                 field: String::new(),
                 pill: None,
             };
-            ports.push((port, Some((Key::Id(terminal.ty), terminal.ty_text.clone()))));
+            ports.push(port);
         }
         // A call that has none has one where it would stand, when a command can name it (notation 2.7).
         let order = match (at.order, at.latent_order) {
@@ -270,9 +273,9 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
                 pill: None,
             };
             if is_latent {
-                latent.push((port, None));
+                latent.push(port);
             } else {
-                ports.push((port, None));
+                ports.push(port);
             }
         }
     }
@@ -379,12 +382,12 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
                     },
                     name,
                     caption: terminal.terminal.name.clone(),
-                    ty: None,
+                    ty: types.of(context, Key::Id(terminal.terminal.ty), &terminal.terminal.ty_text),
                     unit: terminal.terminal.unit.clone(),
                     removable: false,
                     meets: false,
                     bound: None,
-                    literal: terminal.terminal.literal.clone().unwrap_or_default(),
+                    literal: terminal.terminal.seldom().literal.clone().unwrap_or_default(),
                     constant,
                     opening: opening(&terminal.terminal, terminal.terminal.family),
                     enlarges: false,
@@ -404,39 +407,45 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
                 if bound_in != body {
                     notches.push((ports.len(), bound_in));
                 }
-                ports.push((port, Some((Key::Id(terminal.terminal.ty), terminal.terminal.ty_text.clone()))));
+                ports.push(port);
             }
         }
     }
     // A name that two values of one body bear names neither (`edit.ambiguous`): an output of a node is then named after its
     // node, and a terminal of the frame of a structure not at all. Reading a name that is an input of the function and an
     // output reads the input (R-2): the input keeps it, and a node that binds the output is named after its node.
-    let mut counts: HashMap<(usize, String), usize> = HashMap::new();
-    for (port, _) in ports.iter().filter(|(port, _)| !port.input && !port.name.is_empty()) {
-        *counts.entry((port.body, port.name.clone())).or_insert(0) += 1;
+    let mut counts: HashMap<(usize, &str), usize> = HashMap::new();
+    for port in ports.iter().filter(|port| !port.input && !port.name.is_empty()) {
+        *counts.entry((port.body, port.name.as_str())).or_insert(0) += 1;
     }
-    let inputs: HashSet<String> =
-        ports.iter().filter(|(port, _)| port.frame && !port.input && port.placed.is_none()).map(|(port, _)| port.name.clone()).collect();
-    for (port, _) in ports.iter_mut().filter(|(port, _)| !port.input && !port.name.is_empty()) {
+    let inputs: HashSet<&str> =
+        ports.iter().filter(|port| port.frame && !port.input && port.placed.is_none()).map(|port| port.name.as_str()).collect();
+    let mut renamed: Vec<(usize, String)> = Vec::new();
+    for (index, port) in ports.iter().enumerate().filter(|(_, port)| !port.input && !port.name.is_empty()) {
         if port.frame && port.placed.is_none() {
             continue;
         }
-        if port.body == 0 && inputs.contains(&port.name) {
-            counts.insert((port.body, port.name.clone()), 2);
-        }
-        if counts.get(&(port.body, port.name.clone())).is_some_and(|&count| count > 1) {
+        let of_an_input = port.body == 0 && inputs.contains(port.name.as_str());
+        if of_an_input || counts.get(&(port.body, port.name.as_str())).is_some_and(|&count| count > 1) {
             let node = port.placed.and_then(|placed| drawing.placed.get(placed)).filter(|node| node.body == port.body);
-            port.name = match node {
+            let name = match node {
                 Some(node) if !node.name.is_empty() && !port.caption.is_empty() && port.caption != "_" => format!("{}.{}", node.name, port.caption),
                 _ => String::new(),
             };
+            renamed.push((index, name));
+        }
+    }
+    drop((counts, inputs));
+    for (index, name) in renamed {
+        if let Some(port) = ports.get_mut(index) {
+            port.name = name;
         }
     }
     // A notch of a notch reads a value from further out: its body is the one that binds it.
     let notched: HashSet<(usize, String)> =
-        notches.iter().filter_map(|&(index, _)| ports.get(index)).map(|(port, _)| (port.body, port.name.clone())).collect();
+        notches.iter().filter_map(|&(index, _)| ports.get(index)).map(|port| (port.body, port.name.clone())).collect();
     for (index, mut body) in notches {
-        let Some(name) = ports.get(index).map(|(port, _)| port.name.clone()) else { continue };
+        let Some(name) = ports.get(index).map(|port| port.name.clone()) else { continue };
         let mut steps = 0;
         while notched.contains(&(body, name.clone())) && steps <= graph.bodies.len() {
             let owner = graph.bodies.get(body).and_then(|of| of.owner).and_then(|owner| graph.nodes.get(owner));
@@ -444,10 +453,11 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
             body = owner.body;
             steps += 1;
         }
-        if let Some((port, _)) = ports.get_mut(index) {
+        if let Some(port) = ports.get_mut(index) {
             port.body = body;
         }
     }
+    drop(notched);
     // The wire at each port: that of its value in its body.
     let mut groups: HashMap<(usize, &str), usize> = HashMap::new();
     for (index, group) in drawing.groups.iter().enumerate() {
@@ -456,57 +466,67 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
         }
     }
     // By node, for `Drawing::latent_order_of`.
-    latent.sort_by_key(|(port, _)| port.placed);
+    latent.sort_by_key(|port| port.placed);
     ports.append(&mut latent);
-    let found: Vec<Option<usize>> =
-        ports.iter().map(|(port, _)| (!port.value.is_empty()).then(|| groups.get(&(port.body, port.value.as_str())).copied()).flatten()).collect();
-    // Each type once; what `check` does not know has none, and takes anything.
-    let mut keys: Vec<FitKey> = Vec::new();
-    let mut texts: Vec<String> = Vec::new();
-    let mut class_of: HashMap<(FitKey, String), usize> = HashMap::new();
-    let mut intern = |key: FitKey, text: String| {
-        *class_of.entry((key, text.clone())).or_insert_with(|| {
-            keys.push(key);
-            texts.push(text);
-            keys.len() - 1
-        })
-    };
-    // The fields of each struct of the table, listed when the struct is first met, their types in the table too.
-    let mut fields: Vec<Vec<FieldOf>> = Vec::new();
-    let mut out = Vec::with_capacity(ports.len());
-    for ((mut port, ty), group) in ports.into_iter().zip(found) {
-        port.group = group;
-        let (key, id) = match (ty, context.types) {
-            (Some((Key::Id(ty), text)), Some(types)) if !types.has_error(ty) => (Some((types.fit_key(ty), text)), Some(ty)),
-            (Some((Key::Fixed(ty), text)), Some(_)) => (FitKey::of(&ty).map(|key| (key, text)), None),
-            _ => (None, None),
+    ports.shrink_to_fit();
+    for port in ports.iter_mut().filter(|port| !port.value.is_empty()) {
+        port.group = groups.get(&(port.body, port.value.as_str())).copied();
+    }
+    types.fields.resize_with(types.keys.len(), Vec::new);
+    drawing.fields = types.fields;
+    drawing.type_keys = types.keys;
+    drawing.types = types.texts;
+    drawing.ports = ports;
+}
+
+/// The types of the ports, each once, for [`Drawing::types`], [`Drawing::type_keys`] and [`Drawing::fields`].
+#[derive(Default)]
+struct PortTypes {
+    keys: Vec<FitKey>,
+    texts: Vec<String>,
+    /// The fields of each struct, listed when it is first met, their types in the table too.
+    fields: Vec<Vec<FieldOf>>,
+    class_of: HashMap<(FitKey, String), usize>,
+}
+
+impl PortTypes {
+    /// The index of a type, whose text is `text`; none for what `check` does not know, which takes anything.
+    fn of(&mut self, context: &Context<'_, '_>, key: Key, text: &str) -> Option<usize> {
+        let types = context.types?;
+        let (key, id) = match key {
+            Key::Id(ty) if types.has_error(ty) => return None,
+            Key::Id(ty) => (types.fit_key(ty), Some(ty)),
+            Key::Fixed(ty) => (FitKey::of(&ty)?, None),
         };
-        port.ty = key.map(|(key, text)| intern(key, text));
-        if let (Some(class), Some(of), Some(types)) = (port.ty, id.and_then(|id| graph.fields.get(&id)), context.types)
-            && fields.get(class).is_none_or(Vec::is_empty)
+        let class = self.intern(key, text.to_owned());
+        if let Some(of) = id.and_then(|id| context.graph.fields.get(&id))
+            && self.fields.get(class).is_none_or(Vec::is_empty)
         {
             let listed: Vec<FieldOf> = of
                 .iter()
                 .map(|field| FieldOf {
                     path: field.path.clone(),
-                    ty: (!types.has_error(field.ty)).then(|| intern(types.fit_key(field.ty), field.text.clone())),
+                    ty: (!types.has_error(field.ty)).then(|| self.intern(types.fit_key(field.ty), field.text.clone())),
                     family: family_key(field.family),
                 })
                 .collect();
-            if fields.len() <= class {
-                fields.resize_with(class + 1, Vec::new);
+            if self.fields.len() <= class {
+                self.fields.resize_with(class + 1, Vec::new);
             }
-            if let Some(slot) = fields.get_mut(class) {
+            if let Some(slot) = self.fields.get_mut(class) {
                 *slot = listed;
             }
         }
-        out.push(port);
+        Some(class)
     }
-    fields.resize_with(keys.len(), Vec::new);
-    drawing.fields = fields;
-    drawing.type_keys = keys;
-    drawing.types = texts;
-    drawing.ports = out;
+
+    fn intern(&mut self, key: FitKey, text: String) -> usize {
+        *self.class_of.entry((key, text.clone())).or_insert_with(|| {
+            self.keys.push(key);
+            self.texts.push(text);
+            self.keys.len() - 1
+        })
+    }
 }
 
 /// A type that a port carries or takes: one of the table, or a parameter of a primitive.

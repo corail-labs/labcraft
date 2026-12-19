@@ -189,7 +189,7 @@ pub fn plan(graph: &Graph<'_>, placement: &Placement, placed: &[Option<usize>]) 
             .enumerate()
             .map(|(at, terminal)| {
                 let name = node.values.get(at).cloned().flatten()?;
-                let ty = terminal.traced.clone().unwrap_or_else(|| terminal.ty_text.clone());
+                let ty = terminal.seldom().traced.clone().unwrap_or_else(|| terminal.ty_text.clone());
                 wires.push(PlanWire { name, ty, passes: terminal.family.passes_through() });
                 u32::try_from(wires.len() - 1).ok()
             })

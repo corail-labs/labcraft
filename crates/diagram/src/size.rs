@@ -925,7 +925,7 @@ impl Outside {
     /// What stands outside an input: its inline constant, else the tag of its element, else the pill of its wire (a field,
     /// a conversion).
     fn of(terminal: &Terminal) -> Option<Outside> {
-        match (&terminal.constant, &terminal.element, &terminal.pill) {
+        match (&terminal.constant, &terminal.seldom().element, &terminal.seldom().pill) {
             (Some(constant), _, _) => Some(Outside::Constant(ConstantBox::of(constant, terminal.family))),
             (None, Some(element), _) => Some(Outside::Tag(Text::new(element, label_line(), medium()))),
             (None, None, Some(pill)) => Some(Outside::Wire(Text::new(pill, label_line(), medium()))),
@@ -1841,7 +1841,7 @@ impl Sizer {
         let half = style::terminal() / 2;
         let (mut left, mut reaches) = (half, vec![None; node.inputs.len()]);
         for (index, terminal_of) in node.inputs.iter().enumerate() {
-            let (Some(element), Some(&(_, y))) = (&terminal_of.element, inputs.get(index)) else { continue };
+            let (Some(element), Some(&(_, y))) = (&terminal_of.seldom().element, inputs.get(index)) else { continue };
             let text = Text::new(element, label_line(), medium());
             let end = -half - 2 * style::grid();
             let start = end - tag_width(&text);

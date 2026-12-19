@@ -318,7 +318,7 @@ pub(crate) fn call(
         // The other inputs that nothing reaches hold `?`, which the block places as it places a constant (3.2).
         if let Some(node) = graph.nodes.first_mut() {
             for (at, (terminal, before)) in node.inputs.iter_mut().zip(&inputs_of).enumerate() {
-                let hole = at != wired && takes(before) && before.default.is_none();
+                let hole = at != wired && takes(before) && before.seldom().default.is_none();
                 terminal.constant = if hole { Some(Box::new(crate::constant::Constant::hole())) } else { before.constant.clone() };
             }
         }
@@ -337,7 +337,7 @@ fn needed_left(graph: &crate::graph::Graph<'_>, top: u32) -> u32 {
     let block = match &node.kind {
         Kind::Call { block: Some(block), .. } => Block { left: Some(0), ..(**block).clone() },
         _ => {
-            let optional = node.inputs.iter().filter(|input| input.default.is_some()).map(|input| input.name.clone()).collect();
+            let optional = node.inputs.iter().filter(|input| input.seldom().default.is_some()).map(|input| input.name.clone()).collect();
             Block {
                 left: Some(0),
                 ..Block::of(&labcraft_format::block::Section { top_places: top, ..Default::default() }, &Interner::new(), optional)

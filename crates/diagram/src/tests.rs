@@ -121,16 +121,12 @@ fn terminal(name: &str, ty: labcraft_types::TyId, base: Base) -> Terminal {
         family: Family { base, dimensions: 0 },
         unit: None,
         constant: None,
-        literal: None,
         ignored: false,
         reads: Vec::new(),
-        pill: None,
-        element: None,
         ty_text: String::new(),
-        default: None,
-        traced: None,
         place: None,
         expects: crate::graph::Expects::Type,
+        seldom: None,
     }
 }
 
@@ -2015,7 +2011,7 @@ fn a_conversion_is_a_pill_on_its_wire() {
     let graph = graph(&checked, &names, "main.lcf");
     let pills: Vec<(&str, Option<&str>)> = graph.pills.values().map(|pill| (pill.text.as_str(), pill.conversion.as_deref())).collect();
     assert_eq!(pills, [("\u{2192}V", Some("f64[mV]\u{2192}f64[V]"))]);
-    assert_eq!(graph.nodes[0].inputs[0].pill.as_deref(), Some("\u{2192}V"));
+    assert_eq!(graph.nodes[0].inputs[0].seldom().pill.as_deref(), Some("\u{2192}V"));
     // `f32` into `f64`: the value is kept.
     let f1 = "labcraft 1\n\nfn f1(v: f64) -> (w: f64) {\n    w = v\n}\n";
     let main = "labcraft 1\n\nfn main(x: f32) -> (y: f64) {\n    y = f1(x)\n}\n";
@@ -5355,7 +5351,7 @@ fn an_element_parameter_has_a_mark_at_the_frame_and_a_tag_and_no_wire_at_a_call(
     let caller = graph(&checked, &names, "top.lcf");
     let call = caller.nodes.iter().position(|node| matches!(&node.kind, Kind::Call { qualified, .. } if qualified == "wait_for")).unwrap();
     let inputs = &caller.nodes[call].inputs;
-    let tagged: Vec<(&str, Option<&str>)> = inputs.iter().map(|input| (input.name.as_str(), input.element.as_deref())).collect();
+    let tagged: Vec<(&str, Option<&str>)> = inputs.iter().map(|input| (input.name.as_str(), input.seldom().element.as_deref())).collect();
     assert_eq!(tagged[0], ("stop", Some("halt")));
     assert!(tagged[1..].iter().all(|(_, element)| element.is_none()), "{tagged:?}");
     // No wire ends at the terminal of the element.
