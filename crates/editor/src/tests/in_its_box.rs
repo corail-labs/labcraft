@@ -158,3 +158,30 @@ fn an_array_opens_over_its_box_and_a_template_is_a_text() {
     let template = Field::constant(FieldKind::Template { node: "f".to_owned() }, "", "", Pos2::ZERO, None, None);
     assert!(template.quotes);
 }
+
+/// Enter on an input in focus opens its field; held down, its repeat closes the field and writes nothing. Released and
+/// pressed again, it writes the empty text of a text that holds nothing (#741).
+#[test]
+fn the_enter_that_opens_a_field_held_down_writes_nothing() {
+    let text = "labcraft 1\n\nuse string\n\nfn main(x: string) -> (p: [string]) {\n    p = string.split(x)\n}\n";
+    let drawn = drawing(text, &ViewState::default());
+    let none = Shown::default();
+    let enter = |pressed| egui::Event::Key { key: egui::Key::Enter, physical_key: None, pressed, repeat: false, modifiers: egui::Modifiers::NONE };
+    let after_opening = |events: [Vec<egui::Event>; 2]| {
+        let (ctx, mut canvas) = canvas_of(&drawn);
+        click(&ctx, &mut canvas, centre_of(&drawn, "p"), 0.1);
+        canvas.port_focus = drawn.ports.iter().position(|port| port.name == "p.separator" && port.input);
+        frame_shown(&ctx, &mut canvas, 0.5, vec![enter(true)], &none);
+        assert!(canvas.field.is_some(), "Enter opens the field");
+        frame_shown(&ctx, &mut canvas, 0.6, Vec::new(), &none);
+        let mut intents = Vec::new();
+        for (at, events) in events.into_iter().enumerate() {
+            intents.extend(frame_shown(&ctx, &mut canvas, 1.0 + at as f64 * 0.1, events, &none).2);
+        }
+        intents.into_iter().filter(|intent| matches!(intent, Intent::Field { .. })).collect::<Vec<_>>()
+    };
+    // egui tells a repeat by the key still down.
+    assert_eq!(after_opening([vec![enter(true)], Vec::new()]), Vec::new());
+    let kind = FieldKind::Constant { to: "p.separator".to_owned(), held: false };
+    assert_eq!(after_opening([vec![enter(false)], vec![enter(true)]]), vec![Intent::Field { kind, text: "\"\"".to_owned() }]);
+}

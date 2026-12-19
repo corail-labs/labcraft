@@ -24,7 +24,7 @@ pub enum FieldKind {
     /// `node.set_label` on the node that starts on `line`, which has no label yet.
     Label { line: u32 },
     /// `input.set_constant` on the input `to`, with `replace`; an empty text clears the constant `held`
-    /// (`input.clear_constant`), and does nothing on a dot or a hole.
+    /// (`input.clear_constant`), and does nothing on a dot or a hole, but for a text, `""`.
     Constant { to: String, held: bool },
     /// `constant.set`: the value of the named constant `constant`, from its pill; an empty text writes nothing (#380).
     NamedConstant { constant: String },
@@ -32,7 +32,7 @@ pub enum FieldKind {
     /// so that the array keeps no hole and stays a constant (notation 2.7, "Size").
     Element { to: String },
     /// `input.add_value` on the enlarged array `array`, then `input.set_constant` on its new element, at `place`, in one
-    /// `commands.batch`: its `+` (notation 2.7, "Size"). An empty text writes nothing.
+    /// `commands.batch`: its `+` (notation 2.7, "Size"). Empty, it writes nothing, but for a text, `""`.
     AddElement { array: String, place: usize },
     /// `node.set_template` on a `string.format`.
     Template { node: String },
@@ -61,7 +61,7 @@ pub enum FieldKind {
 pub(crate) struct Field {
     pub kind: FieldKind,
     pub text: String,
-    /// What it opened with: Enter on it unchanged writes nothing.
+    /// What it opened with: Enter on it unchanged writes nothing, but in a text that holds nothing (#741).
     original: String,
     /// Its top-left corner, in units, and the node it follows.
     at: Pos2,
@@ -841,14 +841,14 @@ impl Canvas {
             Some(boxed) => in_its_box(field, frame, &boxed, (screen(boxed.area.min), screen(boxed.area.max)), zoom),
             None => over_the_canvas(field, frame, screen(field.at)),
         };
-        let mut written = match did {
+        let (mut written, enter) = match did {
             Did::Cancelled => {
                 self.arrays.forget_reveal();
                 self.close_field();
                 return;
             }
-            Did::Wrote(text) => Some(text),
-            Did::Nothing => ctrl_enter.then(|| field.text.clone()),
+            Did::Wrote { text, enter } => (Some(text), enter),
+            Did::Nothing => (ctrl_enter.then(|| field.text.clone()), ctrl_enter),
         };
         // A press on the list takes the focus from the text: it writes nothing, and the field takes it back. A pointer that
         // only rests there is no press: Enter still writes.
@@ -863,7 +863,18 @@ impl Canvas {
         let Some(text) = written else { return };
         // A text is written as it is typed, its spaces kept (#778).
         let (text, original) = if field.quotes { (text, field.original.as_str()) } else { (text.trim().to_owned(), field.original.trim()) };
-        let unchanged = text == original;
+        // Enter in a text that holds nothing gives it the text `""` (decision of the owner, 2026-12-19, #741): an input as
+        // the drawing has it now, which an agent may have wired since the field opened, or a new element.
+        let gives_a_text = enter
+            && field.quotes
+            && match &field.kind {
+                FieldKind::Constant { to, held: false } => {
+                    frame.drawing.ports.iter().any(|port| port.input && port.name == *to && matches!(port.holds, Holds::Hole | Holds::Missing))
+                }
+                FieldKind::AddElement { .. } => true,
+                _ => false,
+            };
+        let unchanged = text == original && !gives_a_text;
         // An empty text is the text `""`; an empty number writes nothing where nothing is to clear (decision of the
         // owner, 2026-12-19).
         let nothing = text.is_empty()
@@ -898,8 +909,11 @@ pub(crate) const LEAST_POINTS: f32 = 10.0;
 /// What a text edit did on a frame.
 enum Did {
     Nothing,
-    /// It lost the keyboard: its text, to write.
-    Wrote(String),
+    /// It lost the keyboard: its text, to write, and whether Enter took it, not a click elsewhere or Tab.
+    Wrote {
+        text: String,
+        enter: bool,
+    },
     /// Escape.
     Cancelled,
 }
@@ -927,7 +941,9 @@ fn text_edit(ui: &mut egui::Ui, field: &mut Field, styled: impl for<'t> FnOnce(e
         if ui.input(|keys| keys.key_pressed(egui::Key::Escape)) {
             return Did::Cancelled;
         }
-        return Did::Wrote(field.text.clone());
+        // Not the repeat of the Enter that opened the field, held down.
+        let enter = |event: &egui::Event| matches!(event, egui::Event::Key { key: egui::Key::Enter, pressed: true, repeat: false, .. });
+        return Did::Wrote { text: field.text.clone(), enter: ui.input(|keys| keys.events.iter().any(enter)) };
     }
     Did::Nothing
 }

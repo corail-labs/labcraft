@@ -15,7 +15,11 @@ fn path() -> &'static str {
 
 /// [`SPLIT`] shown in `theme`, at the zoom `percent`, chosen in the menu of the zoom of the status bar.
 fn on(theme: &str, percent: &str) -> Harness<'static, State> {
-    let mut harness = harness_with(fake_with(&[(path(), SPLIT)]), prefs_with("appearance.theme", json!(theme)));
+    shown(SPLIT, theme, percent)
+}
+
+fn shown(text: &str, theme: &str, percent: &str) -> Harness<'static, State> {
+    let mut harness = harness_with(fake_with(&[(path(), text)]), prefs_with("appearance.theme", json!(theme)));
     harness.state().host.send("view.show_function", json!({ "function": "main" })).take().unwrap().unwrap();
     steps(&mut harness, 6);
     let zoom = harness.state().ide.viewport("main").unwrap().0;
@@ -149,4 +153,92 @@ fn a_text_emptied_writes_the_empty_text() {
     harness.key_press(Key::Enter);
     steps(&mut harness, 4);
     assert_eq!(text_of(&harness, path()), SPLIT.replace("\",\"", "\"\""));
+}
+
+/// Decision of the owner, 2026-12-19 (#741): Enter in the box of a text that holds nothing yet, nothing typed, writes the
+/// empty text `""`, one step; a click elsewhere and Escape write nothing. A number with nothing typed stays missing, and
+/// the dot of a default, which has its value, stays a dot.
+#[test]
+fn enter_on_a_text_that_holds_nothing_writes_the_empty_text() {
+    let missing = SPLIT.replace("string.split(x, \",\")", "string.split(x)");
+    let opened = |text: &str, node: &str, label: &str, input: &str| {
+        let mut harness = shown(text, "light", "100 %");
+        let drawing = harness.state().host.session.borrow().view().main.drawing.clone().unwrap();
+        let port = drawing.ports.iter().find(|port| port.name == input && port.input).unwrap();
+        let at = screen_of(&harness, node, label)(egui::pos2(port.x as f32, port.y as f32) / 100.0);
+        double_click(&mut harness, at);
+        assert_eq!(field(&harness).1, "", "{input}");
+        harness
+    };
+    let separator = || opened(&missing, "p", "p, string.split", "p.separator");
+    let mut harness = separator();
+    harness.key_press(Key::Enter);
+    steps(&mut harness, 4);
+    assert_eq!(text_of(&harness, path()), SPLIT.replace("\",\"", "\"\""));
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    steps(&mut harness, 4);
+    assert_eq!(text_of(&harness, path()), missing);
+    let mut harness = separator();
+    let beside = screen_of(&harness, "p", "p, string.split")(egui::Pos2::ZERO) + egui::vec2(4.0, 4.0);
+    click_with(&mut harness, beside, egui::PointerButton::Primary, Modifiers::NONE);
+    steps(&mut harness, 4);
+    assert!(harness.query_all_by_role(egui::accesskit::Role::TextInput).all(|node| !node.is_focused()), "the field is closed");
+    assert_eq!(text_of(&harness, path()), missing);
+    let mut harness = separator();
+    harness.key_press(Key::Escape);
+    steps(&mut harness, 4);
+    assert_eq!(text_of(&harness, path()), missing);
+    let number = SPLIT.replace("core.mul(v, 2.0)", "core.mul(v)");
+    let mut harness = opened(&number, "y", "y, core.mul", "y.b");
+    harness.key_press(Key::Enter);
+    steps(&mut harness, 4);
+    assert_eq!(text_of(&harness, path()), number);
+    let default = "labcraft 1\n\nuse errors\n\nfn main() -> (b: error) {\n    b = errors.make(io.timeout)\n}\n";
+    let mut harness = opened(default, "b", "b, errors.make", "b.message");
+    harness.key_press(Key::Enter);
+    steps(&mut harness, 4);
+    assert_eq!(text_of(&harness, path()), default);
+}
+
+/// The same rule where else a text holds nothing: a hole, and the new element of an enlarged array (notation 2.7, "Size").
+/// A wired input holds its wire: "Constant…" then Enter with nothing typed leaves it.
+#[test]
+fn the_empty_text_goes_in_a_hole_and_an_array_and_never_over_a_wire() {
+    let port_at = |harness: &Harness<'_, State>| {
+        let drawing = harness.state().host.session.borrow().view().main.drawing.clone().unwrap();
+        let port = drawing.ports.iter().find(|port| port.name == "p.separator" && port.input).unwrap();
+        screen_of(harness, "p", "p, string.split")(egui::pos2(port.x as f32, port.y as f32) / 100.0)
+    };
+    let hole = SPLIT.replace("\",\"", "?");
+    let mut harness = shown(&hole, "light", "100 %");
+    let at = port_at(&harness);
+    double_click(&mut harness, at - egui::vec2(16.0, 0.0));
+    assert_eq!(field(&harness).1, "");
+    harness.key_press(Key::Enter);
+    steps(&mut harness, 4);
+    assert_eq!(text_of(&harness, path()), SPLIT.replace("\",\"", "\"\""));
+    let wired = SPLIT.replace("\",\"", "x");
+    let mut harness = shown(&wired, "light", "100 %");
+    let at = port_at(&harness);
+    click_with(&mut harness, at, egui::PointerButton::Secondary, Modifiers::NONE);
+    menu_entry(&harness, "Constant…").click();
+    steps(&mut harness, 4);
+    assert_eq!(field(&harness).1, "");
+    harness.key_press(Key::Enter);
+    steps(&mut harness, 4);
+    assert_eq!(text_of(&harness, path()), wired);
+    let array = "labcraft 1\n\nuse string\n\nfn main() -> (t: string) {\n    k = [\"a\", \"b\"]\n    t = string.join(k)\n}\n\nlayout {\n    node k at (40, 40) size (80, 64)\n}\n";
+    let mut harness = shown(array, "light", "100 %");
+    let drawing = harness.state().host.session.borrow().view().main.drawing.clone().unwrap();
+    let (x, y, _, height) = drawing.placed.iter().find(|node| node.name == "k").and_then(|node| node.constant).unwrap();
+    let under = egui::pos2(x as f32, (y + height) as f32) / 100.0 + egui::vec2(5.0, 7.0);
+    let plus = screen_of(&harness, "t", "t, string.join")(under);
+    harness.hover_at(plus);
+    steps(&mut harness, 2);
+    click_at(&mut harness, plus, Modifiers::NONE);
+    steps(&mut harness, 2);
+    assert_eq!(field(&harness).1, "");
+    harness.key_press(Key::Enter);
+    steps(&mut harness, 4);
+    assert_eq!(text_of(&harness, path()), array.replace("[\"a\", \"b\"]", "[\"a\", \"b\", \"\"]"));
 }

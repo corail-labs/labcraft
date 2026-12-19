@@ -658,7 +658,7 @@ in progress writes nothing (2.4).
 | Alt+drag | a terminal of a block | `block.set_terminal` on the function called, to the place where it is dropped (2.4); the same setting as for a wire |
 | Drag | a terminal, the right edge, the bottom edge or their corner, of the block in the view `Block` | `block.set_terminal`, or `block.set_size`, on the function shown ([ide.md](ide.md) 3). Escape during the drag puts it back |
 | Double-click, or F2 | the name of a node, its label | A field in place: `value.rename` on Enter, nothing on Escape. F2 on a node with no name opens the field of its label above it (`node.set_label`), as "Label…" of its context menu does for any node (decision of the owner, 2026-11-17) |
-| Double-click | the box of a constant, anywhere on it, a dot of a default, a hole, an input of a node that holds nothing | What the shape of the constant says (2.7): a boolean changes, one step; an enumeration, an error category, `none` or a function reference opens the list of its values, the one picked written; a number or a text is edited in its box (2.7, "Editing in its box"): `input.set_constant` on Enter, with `replace`. A dot, a hole and an input that holds nothing do what their type says: the same list for what is picked, and for a boolean, whose dot does not say what would change, the list of `false` and `true`; a field for the rest, and for an input whose type `check` does not know yet (decision of the owner, 2026-12-18). An empty field on Enter clears a constant that is not a text (`input.clear_constant`), and does nothing on a dot, a hole or an input that holds nothing; a text emptied, there too, is the text `""` (#778). On a dot, the field opens with the default, all of it selected; on an input that holds nothing, empty, as "Constant…" opens it (below; #380); on the template of a `string.format`, `node.set_template` |
+| Double-click | the box of a constant, anywhere on it, a dot of a default, a hole, an input of a node that holds nothing | What the shape of the constant says (2.7): a boolean changes, one step; an enumeration, an error category, `none` or a function reference opens the list of its values, the one picked written; a number or a text is edited in its box (2.7, "Editing in its box"): `input.set_constant` on Enter, with `replace`. A dot, a hole and an input that holds nothing do what their type says: the same list for what is picked, and for a boolean, whose dot does not say what would change, the list of `false` and `true`; a field for the rest, and for an input whose type `check` does not know yet (decision of the owner, 2026-12-18). An empty field on Enter clears a constant that is not a text (`input.clear_constant`), and does nothing on a dot, a hole or an input that holds nothing; a text emptied, there too, is the text `""` (#778), and so is a text that holds nothing yet, on Enter with nothing typed (2.7). On a dot, the field opens with the default, all of it selected; on an input that holds nothing, empty, as "Constant…" opens it (below; #380); on the template of a `string.format`, `node.set_template` |
 | Double-click | the box of a named constant (3.1) | What the shape of the constant says, as above, written by `constant.set`; a field in place for its value, all of it selected: `constant.set` on Enter. The type is not judged there, since a named constant takes its type at each terminal it reaches (spec 3.4): `check` reports a mismatch. An empty field writes nothing, but for a text, which it makes `""` (#778); Delete removes the node. A value too long for a field opens none, as for an inline constant: the view `Text` edits it. Its name is renamed by a double-click on the name, as for any value (decisions of the owner, 2026-11-30, #380) |
 | Double-click | an element of an enlarged array | A field on that element alone: `input.set_constant` on its place (`k.1`) on Enter; empty, nothing, but for a text, `""` (#778). On the column of the places, on its left, the field of the whole array, as on the box of a named constant (2.7, "Size") |
 | Click | the `+` under an enlarged array | The field of a new element, or its list for an enumeration or a boolean: `input.add_value`, then `input.set_constant` on it, one `commands.batch`, one step; empty, nothing, but for a text, `""` (#778) (2.7, "Size") |
@@ -720,7 +720,7 @@ Alt+Right for Back and Forward, Ctrl+P to print, Ctrl+Tab between the tabs of th
 Ctrl+1 for the first tab, Alt and a letter) belong to the browser, and F1 is there for the palette, the arrows of the
 top bar for Back and Forward, the menu of the zoom for 100 %.
 
-**A field in place** writes on Enter, and on a click elsewhere: what was typed is never lost; Escape writes nothing. A command that refuses leaves the field open with its text, a border in `mark.invalid` and the message under it (decisions of the owner, 2026-11-17). Enter on a text unchanged writes nothing. The field of a template shows it
+**A field in place** writes on Enter, and on a click elsewhere: what was typed is never lost; Escape writes nothing. A command that refuses leaves the field open with its text, a border in `mark.invalid` and the message under it (decisions of the owner, 2026-11-17). Enter on a text unchanged writes nothing, but in a text that holds nothing yet (2.7). The field of a template shows it
 between its quotes, which the IDE writes back, a `"` typed escaped; a label is unique among the labels (R-17), and may
 bear the name of a value. While the command of a field is on its way, no other field opens.
 
@@ -1015,8 +1015,9 @@ written on a terminal, named (3.1), the default of an input of the function, the
   rules above, cut again if it is too long. Enter, or a click elsewhere, writes; Escape writes nothing. In a box of
   several lines (below, "Size"), each `\n` is a line: Enter makes one, Ctrl+Enter writes. A refusal leaves the box in
   edition, its text kept, its outline in `mark.invalid` and the message under it. Emptied, a text writes the empty text
-  `""`, anything else clears its constant. A hole is edited in its box; at a dot, a box appears where the constant will
-  stand, left of the terminal. Where the text of the box would be under 10 points on the screen, below 100 % for its
+  `""`, anything else clears its constant; on a text that holds nothing yet, Enter with nothing typed writes `""` too, a
+  click elsewhere nothing (decision of the owner, 2026-12-19, #741). A hole is edited in its box; at a dot, a box appears
+  where the constant will stand, left of the terminal. Where the text of the box would be under 10 points on the screen, below 100 % for its
   size of 10, the field opens over the box instead, with the same rules; an array, and the template of `string.format`,
   keep that field. A text stays a text: what is typed is its content, quotes included, and the Text view makes it
   another value; a text default is made required there too, since emptied on the canvas it is `""` (decisions of the
@@ -1055,8 +1056,9 @@ written on a terminal, named (3.1), the default of an input of the function, the
   is on its line of `layout`, `node command at (40, 32) size (200, 88)` (spec 11). In an array so shown, a double-click on an
   element opens a field on it alone (`input.set_constant` on its place, `k.1`), and a click on the `+` under the box, shown
   on hover and when it is selected, opens the field of a new element (`input.add_value` then `input.set_constant`, one
-  step), the list of its values for an enumeration or a boolean, never typed; an empty field writes nothing, so that the array keeps no hole and stays a constant (decisions of the owner,
-  2026-12-17). In a field of several lines, Enter makes a line, and Ctrl+Enter or a click
+  step), the list of its values for an enumeration or a boolean, never typed; an empty field writes nothing, but for
+  a text on Enter, `""`, so that the array keeps no hole and stays a constant (decisions of the owner, 2026-12-17 and
+  2026-12-19). In a field of several lines, Enter makes a line, and Ctrl+Enter or a click
   elsewhere writes.
 - **Delete** removes the constant whose terminal has the focus, which a click on its box gives it, or the named constant
   selected, its node. Escape closes the field.
