@@ -254,7 +254,7 @@ pub enum Skip {
     Runs,                                   // a call to a LabCraft function: it runs its body, whose own nodes skip (7.2)
     OnError { err: u32, always: bool,       // which input is `err`; `always` from the manifest (7.2)
               defaults: Vec<ConstId>,       // the default of each output (7.2)
-              through: Vec<Option<u32>> },  // the output named like an input passes that input through (5.3)
+              through: Vec<Option<u32>> },  // the output with the name and type of an input passes it through (7.2)
     ByCallee,                               // `core.call`: the skip of the function it runs, which that function holds
 }
 ```

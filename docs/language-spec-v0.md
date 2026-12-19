@@ -1030,7 +1030,7 @@ An `error` value is either `none`, or an error with:
 | Field | Example |
 |---|---|
 | `category` | `io.timeout`, `visa.resource_not_found`, `scpi.instrument_error`, `dmm.overload` |
-| `code` | original code (VISA, `SYST:ERR?`), or 0 |
+| `code` | original code (VISA, `SYST:ERR?`), or 0 for an error with no original code, such as one that a primitive makes of its own |
 | `message` | readable text |
 | `origin` | node, function and chain of callers |
 | `others` | merged errors (7.4) |
@@ -1044,16 +1044,21 @@ fields as a path in v0: `e.code` is rejected, and `handle` is how an error is to
 - **A native function** (a standard-library primitive, or an `extern` function, 4.1) whose `err`
   input holds an error, which excludes a field named `err` of `string.format` (5.4), is **skipped**: the node does not run, its outputs take their default value
   and the error is passed on unchanged.
-- **An output that has the name of an input passes it through** when the node is skipped or fails,
+- **An output that has the name and the type of an input passes it through** when the node is skipped or fails,
   instead of taking its default value. This is what lets a session pass through (5.3): after a
   failed measurement, `visa.close` still receives the session and can close it. Drivers therefore
-  name their session output like their input.
+  name their session output like their input. With the same name but another type, the output takes its default value:
+  the `port` that `serial.open` gives is a session, and the `port` that it takes is a text. One difference of type
+  still passes through: the `array` of `array.set` gives an `[f64; 2]` as its rows (A.2).
 - Exception: a native function marked `always` (in the manifest of its library) runs anyway
   (closing a session, switching off a power supply) and passes on the error it received in
   preference to its own. `always` can only mark native functions. One primitive behaves so, with no manifest:
   `queue.close` (0.7.0, A.5), so that a producer that fails still closes its queue. From 0.5.0 the manifest can mark functions
   `atomic` too (8.1), which is the other way round: `atomic` can only mark functions written in LabCraft, since what a
   native call guarantees on its resource is up to its library (8.1).
+- **A native function that fails** gives its other outputs their default value, as when it is skipped: the `value` of a
+  `string.to_i32` that reads no number is `0`, that of `string.to_f64` is `0.0`. Only `notifier.wait`, on its
+  timeout, gives another value, the one that the notifier holds (A.5).
 - **`core.call` skips as the function it runs would**, by the `err` input of that function, whatever names the
   function type gives: `fn(duration, error)` and `fn(duration, err: error)` behave alike.
 - **A function written in LabCraft (`.lcf`), from any library, always runs its body**, like a

@@ -772,7 +772,7 @@ pub fn outputs_on_error(env: Env, skip: &Skip, inputs: &[Value], failed: Option<
   template). It gives its outputs; or fails with a new error, which the host makes, so that the error has the origin of its
   node; or, for `time.wait`, a wait on the clock of the run; or, for `core.call`, the function to run.
 - **A node that fails gives the outputs of a node that skips** (spec 7.2): `outputs_on_error` passes through each input
-  named like an output, gives the others their default, and the `err` output the error received, else the new one. So
+  with the name and the type of an output (`ir::passes_through`), gives the others their default, and the `err` output the error received, else the new one. So
   `array.slice` and `array.set` that fail give their array unchanged.
 - **What `err` cannot say is a fault** (`runtime::Fault`): `LC8008` for a value that its operation cannot take, a number
   that its type cannot hold first (spec 8.2, Q-25), `LC8005` when a body would build a value beyond the memory the host

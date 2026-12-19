@@ -245,6 +245,10 @@ cut as any list (section 2).
 `others` is flat: the errors that `errors.merge` gathered, each without its own `others`, however they
 were merged, at most 32 *(proposed)*, then `others_more` gives how many are left out.
 
+Every key of an error is written, even empty: `message` is `""` for an error with no message, `others` is `[]` when
+nothing was merged. Only `others_more` is left out, when nothing is cut, and the `others` of an error listed in `others`,
+which has none of its own.
+
 - **An argument** takes the same forms, and a little more, since it is converted as a literal of the
   language is (spec 3.4, literals; cli.md, section 6.3): `"230 V"`, `"230V"` or `"0.23 kV"` for an
   `f64[V]`, `2` for an `f64`, `0.5` for an `f32`, `"Verdict.Pass"` or `"Pass"` for a `Verdict`. A number
