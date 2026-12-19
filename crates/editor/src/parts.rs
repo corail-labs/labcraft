@@ -3,7 +3,7 @@
 //! commands judge it again.
 
 use egui::{Pos2, Ui};
-use labcraft_diagram::Drawing;
+use labcraft_diagram::{Drawing, Port};
 
 use crate::fields::FieldKind;
 use crate::wiring::centre;
@@ -14,9 +14,9 @@ pub(crate) struct PartsMenu {
     structure: String,
     shape: Shape,
     /// The part that the terminal right-clicked stands for (`carry x`, `in x`, `collect y`).
-    part: Option<String>,
+    pub(crate) part: Option<String>,
     /// Whether the body reads the value of that terminal: a carry that it reads becomes no `collect` or `last`.
-    read_inside: bool,
+    pub(crate) read_inside: bool,
     /// Whether that terminal carries an `error`: a carry of one stops a `loop` on the first error (spec 6.3).
     error: bool,
 }
@@ -32,6 +32,15 @@ enum Shape {
 /// Whether the `for` `placed` has an `until`: the part of a terminal of its body (commands.md 9.10).
 fn has_until(drawing: &Drawing, placed: usize) -> bool {
     drawing.placed.get(placed).is_some_and(|node| drawing.ports.iter().any(|port| node.holds.contains(&port.body) && port.part == "until"))
+}
+
+/// The terminal of the frame of the structure `placed` that stands for a part, where its terminal `port` is. The
+/// structure has a terminal of its own at that very point, the initial value of a carry or the output of a `collect`,
+/// which names no part and which the pointer finds first.
+fn terminal_of_a_part(drawing: &Drawing, placed: usize, port: usize) -> Option<&Port> {
+    let found = drawing.ports.get(port).filter(|found| found.placed == Some(placed))?;
+    let here = |other: &&Port| other.placed == Some(placed) && (other.x, other.y) == (found.x, found.y) && !other.part.is_empty();
+    drawing.ports.iter().find(here)
 }
 
 /// What the menu chose.
@@ -52,9 +61,13 @@ impl PartsMenu {
         if node.name.is_empty() {
             return None;
         }
-        let terminal = port.and_then(|at| drawing.ports.get(at)).filter(|found| found.placed == Some(placed) && !found.part.is_empty());
-        let part = terminal.map(|found| found.part.clone());
-        let read_inside = terminal.is_some_and(|found| found.read);
+        let terminal = port.and_then(|at| terminal_of_a_part(drawing, placed, at));
+        // The only `in` clause of a `for` goes with it (commands.md 6.7), as the last arm of a `match` does.
+        let clauses = || drawing.ports.iter().filter(|other| other.placed == Some(placed) && other.part.starts_with("in ")).count();
+        let part = terminal.map(|found| found.part.clone()).filter(|part| !part.starts_with("in ") || clauses() > 1);
+        // The terminal of a carry on the left edge knows whether the body reads it, the one on the right edge does not.
+        let read_inside =
+            terminal.is_some_and(|found| drawing.ports.iter().any(|other| other.read && other.placed == Some(placed) && other.part == found.part));
         let error = terminal
             .and_then(|found| found.ty)
             .and_then(|ty| drawing.types.get(ty))

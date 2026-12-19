@@ -140,10 +140,7 @@ fn a_right_click_on_a_pill_opens_the_menu_of_its_input() {
     canvas.set_viewport(1.0, Vec2::ZERO);
     let none = Shown::default();
     frame_shown(&ctx, &mut canvas, 0.0, Vec::new(), &none);
-    let at = pill_of(&drawn, "a.b").center();
-    let button = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Secondary, pressed, modifiers: egui::Modifiers::NONE };
-    frame_shown(&ctx, &mut canvas, 0.1, vec![egui::Event::PointerMoved(at), button(true)], &none);
-    frame_shown(&ctx, &mut canvas, 0.15, vec![button(false)], &none);
+    right_click(&ctx, &mut canvas, pill_of(&drawn, "a.b").center(), 0.1);
     let port = index_of(&drawn, "a.b");
     assert_eq!(canvas.context_port, Some(port));
     assert_eq!(canvas.context, drawn.ports.get(port).and_then(|found| found.placed));
@@ -182,10 +179,7 @@ fn a_pill_inside_a_structure_is_its_input_not_the_structure() {
     double_click(&ctx, &mut canvas, pill.center(), 0.2);
     assert_eq!(canvas.field.as_ref().map(|field| field.kind.clone()), Some(FieldKind::Constant { to: "s.b".to_owned(), held: true }));
     let (ctx, mut canvas) = canvas_of(&drawn);
-    let at = pill.center();
-    let button = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Secondary, pressed, modifiers: egui::Modifiers::NONE };
-    frame_with(&ctx, &mut canvas, 0.1, vec![egui::Event::PointerMoved(at), button(true)]);
-    frame_with(&ctx, &mut canvas, 0.15, vec![button(false)]);
+    right_click(&ctx, &mut canvas, pill.center(), 0.1);
     let port = index_of(&drawn, "s.b");
     assert_eq!(canvas.context_port, Some(port));
     assert_eq!(canvas.context, drawn.ports.get(port).and_then(|found| found.placed));

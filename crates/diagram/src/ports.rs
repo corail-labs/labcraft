@@ -329,10 +329,11 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
                     _ => (right, String::new()),
                 };
                 let arm = if right && terminal.edge == Edge::Yield && !name.is_empty() { of.traced.clone() } else { String::new() };
-                // The part it stands for, as `structure.remove_part` names it.
+                // The part it stands for, as `structure.remove_part` names it: a carry has one on each edge.
                 let caption = &terminal.terminal.name;
+                let carry = caption.strip_prefix("next ").unwrap_or(caption);
                 let part = match (terminal.edge, right) {
-                    (Edge::Register, false) if is_plain(caption) => format!("carry {caption}"),
+                    (Edge::Register, _) if is_plain(carry) => format!("carry {carry}"),
                     (Edge::In | Edge::Range, false) if is_plain(caption) => format!("in {caption}"),
                     (Edge::Collect, true) if is_plain(caption) && !caption.contains(' ') => format!("collect {caption}"),
                     (Edge::Last, true) if is_plain(caption) && !caption.contains(' ') => format!("last {caption}"),

@@ -640,6 +640,13 @@ fn frame_with(ctx: &egui::Context, canvas: &mut Canvas, time: f64, events: Vec<e
     (shapes, iteration)
 }
 
+/// A press and a release of the secondary button at `at`, over two frames from `time`: the menu there.
+fn right_click(ctx: &egui::Context, canvas: &mut Canvas, at: Pos2, time: f64) {
+    let button = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Secondary, pressed, modifiers: egui::Modifiers::NONE };
+    frame_with(ctx, canvas, time, vec![egui::Event::PointerMoved(at), button(true)]);
+    frame_with(ctx, canvas, time + 0.05, vec![button(false)]);
+}
+
 /// A press and a release of the primary button at `at`, with `modifiers`, over two frames from `time`, the host showing
 /// `shown`: the iteration and what the gestures ask for.
 fn click_with(

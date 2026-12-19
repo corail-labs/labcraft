@@ -219,3 +219,48 @@ fn alt_and_a_drag_on_the_dot_of_an_output_of_the_frame_move_it() {
     let expected = ((y.y - origin + 48.0) / 8.0).round() as i64 * 8;
     assert_eq!(intents, vec![Intent::MoveTerminal { terminal: "output y".to_owned(), y: expected }]);
 }
+
+/// The menu of a structure opened by a right-click on the terminal of each of its parts has that part to remove (notation
+/// 2.6, "Removing a part"), on either edge for a carry, and knows whether the body reads it: the structure has its own
+/// terminal at the same point, which names no part (#741). Away from a terminal, it has none.
+#[test]
+fn a_right_click_on_the_terminal_of_a_part_offers_to_remove_it() {
+    let text = "labcraft 1\n\nuse core\n\nfn main(xs: [f64]) -> (n: i32, all: [f64], top: f64) {\n    n, m, all, top = for v in xs, k in 0..3, carry n = 0, carry m = 0.0 {\n        w = core.abs(v)\n        next m = w\n        next n = core.add(n, 1)\n        collect w\n        last w\n    }\n}\n";
+    let drawn = drawing(text, &ViewState::default());
+    let of_the_frame: Vec<&labcraft_diagram::Port> = drawn.ports.iter().filter(|port| port.frame && port.placed.is_some()).collect();
+    let menu_at = |at: Pos2| {
+        let (ctx, mut canvas) = canvas_of(&drawn);
+        right_click(&ctx, &mut canvas, at, 0.1);
+        let menu = crate::parts::PartsMenu::of(&drawn, canvas.context.unwrap(), canvas.context_arm, canvas.context_port, &|_| true).unwrap();
+        (menu.part, menu.read_inside)
+    };
+    for (caption, part, read) in [
+        ("v", "in v", true),
+        ("k", "in k", false),
+        ("n", "carry n", true),
+        ("m", "carry m", false),
+        ("next n", "carry n", true),
+        ("next m", "carry m", false),
+        ("all", "collect all", false),
+        ("top", "last top", false),
+    ] {
+        let port = of_the_frame.iter().find(|port| port.caption == caption).unwrap_or_else(|| panic!("no terminal {caption}"));
+        let at = Pos2::new(port.x as f32, port.y as f32) / 100.0;
+        assert_eq!(menu_at(at), (Some(part.to_owned()), read), "{caption}");
+    }
+    // The header of the structure, above its terminals.
+    let placed = of_the_frame[0].placed.and_then(|placed| drawn.placed.get(placed)).unwrap();
+    let header = Pos2::new(placed.x as f32, placed.y as f32) / 100.0 + Vec2::new(60.0, 8.0);
+    assert_eq!(menu_at(header), (None, false));
+}
+
+/// The only `in` clause of a `for` is not offered to remove, which `structure.remove_part` refuses (commands.md 6.7): the
+/// `for` is deleted instead.
+#[test]
+fn the_only_clause_of_a_for_is_not_removed() {
+    let text = "labcraft 1\n\nuse core\n\nfn main(xs: [f64]) -> (all: [f64]) {\n    all = for v in xs {\n        w = core.abs(v)\n        collect w\n    }\n}\n";
+    let drawn = drawing(text, &ViewState::default());
+    let port = drawn.ports.iter().position(|port| port.frame && port.part == "in v").unwrap();
+    let placed = drawn.ports[port].placed.unwrap();
+    assert_eq!(crate::parts::PartsMenu::of(&drawn, placed, None, Some(port), &|_| true).unwrap().part, None);
+}
