@@ -4766,6 +4766,10 @@ struct Content<'a> {
     palette_chosen: Option<Chosen>,
 }
 
+/// The margin around the buttons of the toolbar of a tab: 4 seen on every side. The line of the dock covers the first
+/// pixel of a tab at its sides, so it is 5 there.
+const TOOLBAR_MARGIN: egui::Margin = egui::Margin::symmetric(5, 4);
+
 /// What the elements of a panel with the values of a run were merged from: the run, the answers of `run.panel` taken of it,
 /// and the drawing, held so that its address is never that of another.
 type MergedFrom = (String, u64, Arc<labcraft_diagram::Drawing>);
@@ -4774,6 +4778,18 @@ type MergedFrom = (String, u64, Arc<labcraft_diagram::Drawing>);
 /// operated while it goes, and the toggle of the clock says so (ide.md 3, #578).
 fn reads_live(view: &Published, function: &str) -> bool {
     view.functions.iter().any(|listed| listed.function == function && listed.live)
+}
+
+/// The row of the toolbar of a tab, over the whole width of the tab: a margin around its buttons, and the line under it.
+/// What follows starts at that line, with no space between: a canvas keeps the whole of its tab.
+fn toolbar_row(ui: &mut egui::Ui, buttons: impl FnOnce(&mut egui::Ui)) {
+    let gap = std::mem::take(&mut ui.spacing_mut().item_spacing.y);
+    egui::Frame::new().inner_margin(TOOLBAR_MARGIN).show(ui, |ui| {
+        ui.spacing_mut().item_spacing.y = gap;
+        ui.horizontal(buttons);
+    });
+    ui.add(egui::Separator::default().spacing(1.0));
+    ui.spacing_mut().item_spacing.y = gap;
 }
 
 impl DockPanels<Pane> for Content<'_> {
@@ -5079,7 +5095,7 @@ impl Content<'_> {
         let zoom = self.ide.drawn.get(function).map(|drawn| drawn.canvas.viewport().0);
         let tokens = kit_shell::theme::Tokens::of(ui.ctx());
         let mut asked = None;
-        ui.horizontal(|ui| {
+        toolbar_row(ui, |ui| {
             // The views are a mode, one at a time: a group of their own, apart from the actions that follow.
             egui::Frame::new()
                 .fill(tokens.sunken)
@@ -5197,7 +5213,6 @@ impl Content<'_> {
                 }
             }
         });
-        ui.separator();
         asked
     }
 
@@ -5222,7 +5237,7 @@ impl Content<'_> {
     fn type_toolbar(&mut self, ui: &mut egui::Ui, file: &str, detached: bool) -> Option<panels::Asked> {
         let tokens = kit_shell::theme::Tokens::of(ui.ctx());
         let mut asked = None;
-        ui.horizontal(|ui| {
+        toolbar_row(ui, |ui| {
             egui::Frame::new()
                 .fill(tokens.sunken)
                 .stroke(egui::Stroke::new(1.0, tokens.border))
@@ -5248,7 +5263,6 @@ impl Content<'_> {
                 asked = Some(panels::Asked::Command(id.to_owned(), json!({ "file": file })));
             }
         });
-        ui.separator();
         asked
     }
 

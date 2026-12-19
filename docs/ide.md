@@ -408,7 +408,8 @@ owner, 2026-12-07, #611).
 
 The view of each tab, and its split, are view state (spec 11): kept for the user, never in the file.
 
-**The toolbar of a tab**, one thin line above its views: the views first, as a group of icons of which one is on (a
+**The toolbar of a tab**, one thin line above its views, with a margin around its buttons while the canvas under it has
+none: the views first, as a group of icons of which one is on (a
 mode, the name of each on hover), and in that group two toggles of a split, `Text | Diagram` and `Panel | Diagram`
 (#626), the second the icon of the first with a knob in its left half. The first is lit while the tab shows the text
 beside another view, the second while it shows the panel beside the diagram, and the icons of the views are then unlit;

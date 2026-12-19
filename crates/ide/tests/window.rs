@@ -614,6 +614,24 @@ fn toolbar_on(harness: &Harness<'_, State>, label: &'static str) -> bool {
     toggle.map(|node| node.accesskit_node().toggled() == Some(egui::accesskit::Toggled::True)).next().unwrap_or_else(|| panic!("no toggle `{label}`"))
 }
 
+/// The toolbar of a tab has a margin around its buttons, the same above and below, and the canvas keeps the whole of its
+/// tab under it. Worked out by hand: a margin of 4 above and below, and of 5 at the left, where the line of the dock
+/// covers 1, around a group as high as a button (24) with its own margin (2) and line (1) on each side, then the line of 1
+/// under the toolbar.
+#[test]
+fn the_toolbar_of_a_tab_has_a_margin_and_the_canvas_none() {
+    let mut harness = harness(fake());
+    steps(&mut harness, 4);
+    let canvas = harness.get_by_label("Diagram of main").rect();
+    let first = harness.get_by_role_and_label(egui::accesskit::Role::Button, "Diagram").rect();
+    let near = |found: f32, wanted: f32, what: &str| assert!((found - wanted).abs() < 0.6, "{what}: {found}, not {wanted}");
+    near(first.left() - canvas.left(), 5.0 + 3.0, "left of the first button");
+    near(canvas.top() - first.bottom(), 3.0 + 4.0 + 1.0, "below the first button");
+    // Above it, the tab of the function ends where its toolbar starts.
+    let tab = harness.get_by_role_and_label(egui::accesskit::Role::Tab, "main").rect();
+    near(first.top() - tab.bottom(), 4.0 + 3.0, "above the first button");
+}
+
 const PANEL_SPLIT: &str = "Panel | Diagram: the panel beside the diagram";
 const TEXT_SPLIT: &str = "Text | Diagram: the text beside the diagram";
 
