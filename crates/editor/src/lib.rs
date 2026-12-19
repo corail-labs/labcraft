@@ -310,8 +310,8 @@ pub enum Intent {
     /// which replaces its wire, then `node.delete` of `constant`; in one `commands.batch`.
     PutBack { constant: String, to: String, value: String },
     /// The corner of a named constant that is a text or an array dragged (notation 2.7, "Size"): `node.resize` of
-    /// `constant` to `size`, in units.
-    ResizeConstant { constant: String, size: (i64, i64) },
+    /// `constant` to `size`, in units; by its left edge, after a `node.place` of it `at`, in one `commands.batch`.
+    ResizeConstant { constant: String, size: (i64, i64), at: Option<(i64, i64)> },
     /// "Remove the constant" of the context menu of an input of a node (notation 2.6): `input.clear_constant` of `to`.
     ClearConstant { to: String },
     /// `input.set_element` of `to` (spec 10.1, #525): the element chosen in the list of an input that names one, or none for
@@ -548,12 +548,13 @@ fn paint_plus(painter: &egui::Painter, area: Rect, zoom: f32, theme: Theme) {
     painter.text(area.center(), egui::Align2::CENTER_CENTER, "+", font, theme.color("ink.muted"));
 }
 
-/// The corner of a frame that resizes it (notation 2.6): three short diagonals inside its bottom-right corner.
-fn paint_corner(painter: &egui::Painter, corner: Pos2, zoom: f32, color: Color32) {
-    let stroke = egui::Stroke::new((zoom).clamp(0.75, 1.5), color);
-    for reach in [3.0, 6.0, 9.0] {
+/// The corner of a frame or of a constant that resizes it (notation 2.6, 2.7): short diagonals inside the bottom-right
+/// corner of `area`, on the screen, as many as its height holds ([`lifting::strokes`]).
+fn paint_corner(painter: &egui::Painter, area: Rect, zoom: f32, color: Color32) {
+    let (corner, stroke) = (area.max, egui::Stroke::new((zoom).clamp(0.75, 1.5), color));
+    for reach in lifting::strokes(area.height() / zoom) {
         let reach = reach * zoom;
-        let inset = 2.0 * zoom;
+        let inset = lifting::INSET * zoom;
         painter.line_segment([corner + Vec2::new(-reach - inset, -inset), corner + Vec2::new(-inset, -reach - inset)], stroke);
     }
 }
@@ -2195,12 +2196,13 @@ impl Canvas {
         }
         if response.drag_started_by(PointerButton::Primary) && frame.offsets.is_none() {
             let from = ctx.input(|input| input.pointer.press_origin()).map(unit_of);
-            // The corner of a text or an array enlarges it, and the dot right of a constant written on a terminal draws a
-            // wire to a second input, before the terminal near them and the node they are on (notation 2.7).
+            // The corner of a text or an array enlarges it, its left edge changes its width, and the dot right of a
+            // constant written on a terminal draws a wire to a second input, before the terminal near them and the node
+            // they are on (notation 2.7).
             if let Some(from) = from {
                 let taken = match self.handle_at(frame, from, modifiers) {
-                    Some(lifting::Handle::Corner(held, area)) => {
-                        self.lifting = Some(lifting::Lifting::corner(held, area, from));
+                    Some(lifting::Handle::Size(pull, held, area)) => {
+                        self.lifting = Some(lifting::Lifting::size_of(pull, held, area, from));
                         true
                     }
                     Some(lifting::Handle::Dot(port, area)) => {
@@ -3434,7 +3436,8 @@ impl Canvas {
                     }
                 }
                 for (_, area) in sizing::fixed(drawing, &|placed| self.grid.shown(placed, &visible)) {
-                    paint_corner(&painter, to_screen(area.max.to_vec2()), zoom, theme.color("ink.muted"));
+                    let area = Rect::from_min_max(to_screen(area.min.to_vec2()), to_screen(area.max.to_vec2()));
+                    paint_corner(&painter, area, zoom, theme.color("ink.muted"));
                 }
             }
         }
@@ -3666,7 +3669,8 @@ impl Canvas {
         let visible = |within: Option<usize>| frame.visible(within);
         // The corner and the dot of a constant first, as the press takes them (notation 2.7).
         match self.handle_at(frame, at, held) {
-            Some(lifting::Handle::Corner(..)) => return Some(hints::Over::of(hints::Target::Corner)),
+            Some(lifting::Handle::Size(lifting::Pull::Corner, ..)) => return Some(hints::Over::of(hints::Target::Corner)),
+            Some(lifting::Handle::Size(lifting::Pull::Left, ..)) => return Some(hints::Over::of(hints::Target::LeftEdge)),
             Some(lifting::Handle::Dot(..)) => return Some(hints::Over::of(hints::Target::Dot)),
             None => {}
         }
@@ -3868,7 +3872,7 @@ impl Canvas {
                     painter.circle_filled(to_screen(Vec2::new(area.min.x + column, middle + row)), dot, muted);
                 }
             }
-            paint_corner(painter, to_screen(area.max.to_vec2()), zoom, muted);
+            paint_corner(painter, screen(area), zoom, muted);
         }
         if let Some(area) = frame.values_edge.filter(|_| self.drag.is_none()).and_then(|placed| select::node_rect(drawing, placed)) {
             let band = Rect::from_min_max(Pos2::new(area.min.x, area.max.y - 2.0), Pos2::new(area.max.x, area.max.y + 2.0));
@@ -3906,15 +3910,16 @@ impl Canvas {
             }
         }
         if target.is_none() {
-            paint_corner(painter, to_screen(area.max.to_vec2()), zoom, muted);
+            paint_corner(painter, screen(area), zoom, muted);
         }
         frame.ctx.set_cursor_icon(grip.cursor(false));
     }
 
-    /// What a constant offers and what is done to it (notation 2.7): a box dragged off its terminal, where the drop puts it,
-    /// in `mark.invalid` with the reason where it refuses, and there until the new drawing comes once it is asked for; a corner dragged, the box it gives. Otherwise, under the pointer,
-    /// the dot right of a box written on a terminal, where a wire to a second input starts, and the corner of a text or an
-    /// array, on the one whose terminal has the focus and on a named constant selected too.
+    /// What a constant offers and what is done to it (notation 2.7): a box dragged off its terminal, where the drop
+    /// puts it, in `mark.invalid` with the reason where it refuses, and there until the new drawing comes once it is
+    /// asked for; a corner dragged, the box it gives. Otherwise, under the pointer, the left edge of a text or an
+    /// array, the dot right of a box written on a terminal, where a wire to a second input starts, and the corner of a
+    /// text or an array, on the one whose terminal has the focus and on a named constant selected too.
     fn paint_constants(&self, painter: &egui::Painter, frame: &Frame, theme: Theme, to_screen: &dyn Fn(Vec2) -> Pos2, selected: &[usize]) {
         let (drawing, zoom) = (&frame.drawing, self.viewport.zoom);
         let screen = |area: Rect| Rect::from_min_max(to_screen(area.min.to_vec2()), to_screen(area.max.to_vec2()));
@@ -3946,9 +3951,12 @@ impl Canvas {
                     }
                 }
                 lifting::Held::Inline { .. } | lifting::Held::Named { .. } => {
-                    let area = screen(lifting.enlarged());
+                    let area = screen(lifting.enlarged(drawing));
                     painter.rect_stroke(area, 2.0 * zoom, egui::Stroke::new((1.5 * zoom).clamp(1.0, 2.0), select), egui::StrokeKind::Inside);
-                    paint_corner(painter, area.max, zoom, select);
+                    if lifting.pull == lifting::Pull::Corner {
+                        paint_corner(painter, area, zoom, select);
+                    }
+                    frame.ctx.set_cursor_icon(lifting.pull.cursor());
                 }
             }
             return;
@@ -3958,8 +3966,18 @@ impl Canvas {
         }
         let visible = |within: Option<usize>| frame.visible(within);
         let muted = theme.color("ink.muted");
+        // The corner and the left edge say by the pointer what a drag does there, the edge lit as that of a frame is.
+        let held = frame.ctx.input(|input| input.modifiers);
+        let handle = frame.at.and_then(|at| self.handle_at(frame, at, egui::Modifiers::NONE));
+        if let Some(lifting::Handle::Size(pull, _, area)) = handle.filter(|_| !held.alt && !held.command) {
+            if pull == lifting::Pull::Left {
+                let band = Rect::from_min_max(area.min, Pos2::new(area.min.x + lifting::EDGE.min(area.width() / 4.0), area.max.y));
+                painter.rect_filled(screen(band), 0.0, select.gamma_multiply(0.35));
+            }
+            frame.ctx.set_cursor_icon(pull.cursor());
+        }
         let hovered = frame.at.and_then(|at| {
-            fields::pill_under(drawing, at, &visible).or_else(|| match self.handle_at(frame, at, egui::Modifiers::NONE) {
+            fields::pill_under(drawing, at, &visible).or(match handle {
                 Some(lifting::Handle::Dot(port, area)) => Some((port, area)),
                 _ => None,
             })
@@ -3972,14 +3990,14 @@ impl Canvas {
             if let Some(found) = drawing.ports.get(port).filter(|found| found.enlarges && visible(found.within))
                 && let Some(area) = found.constant.map(fields::units)
             {
-                paint_corner(painter, to_screen(area.max.to_vec2()), zoom, muted);
+                paint_corner(painter, screen(area), zoom, muted);
             }
         }
         let over_plus = frame.at.and_then(|at| lifting::plus_under(drawing, at, &|placed| self.grid.shown(placed, &visible)));
         for placed in frame.hovered.into_iter().chain(selected.iter().copied()).chain(over_plus.map(|(placed, _)| placed)) {
             let Some(found) = drawing.placed.get(placed) else { continue };
             if let Some(area) = found.constant.map(fields::units).filter(|_| found.box_size.is_some()) {
-                paint_corner(painter, to_screen(area.max.to_vec2()), zoom, muted);
+                paint_corner(painter, screen(area), zoom, muted);
             }
             // The `+` of an enlarged array, as the `+` after the tabs.
             if let Some(array) = &found.array {

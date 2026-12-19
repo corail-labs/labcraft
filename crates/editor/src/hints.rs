@@ -32,6 +32,8 @@ pub(crate) enum Target {
     Dot,
     /// The corner of a text or an array.
     Corner,
+    /// The left edge of a text or an array (notation 2.7, "Size").
+    LeftEdge,
     /// The name of a terminal of the frame of the function, or the pill of its default.
     Name,
     /// The header or the left edge of a structure.
@@ -131,6 +133,7 @@ const ROWS: &[Row] = &[
     row(&[Target::Pill], Keys::None, true, "move off its terminal", ("Drag", "the box of an inline constant")),
     row(&[Target::Dot], Keys::None, true, "wire to a second input", ("Drag", "the dot right of the box of an inline constant")),
     row(&[Target::Corner], Keys::None, true, "enlarge", ("Drag", "the corner of a text or an array")),
+    row(&[Target::LeftEdge], Keys::None, true, "change its width", ("Drag", "the left edge of a text or an array")),
     row(&[Target::Name], Keys::None, true, "slide along its edge", FRAME_TERMINAL),
     row(&[Target::Header], Keys::None, true, "move", ("Drag", "the header or the left edge of a structure")),
     row(&[Target::Resize], Keys::None, true, "resize", ("Drag", "the right edge, the bottom edge")),
@@ -353,6 +356,7 @@ mod tests {
         assert_eq!(text(Over::of(Target::Pill), Modifiers::NONE, &plain).as_deref(), Some("drag: move off its terminal · click: focus its terminal"));
         assert_eq!(text(Over::of(Target::Dot), Modifiers::NONE, &plain).as_deref(), Some("drag: wire to a second input"));
         assert_eq!(text(Over::of(Target::Corner), Modifiers::NONE, &plain).as_deref(), Some("drag: enlarge"));
+        assert_eq!(text(Over::of(Target::LeftEdge), Modifiers::NONE, &plain).as_deref(), Some("drag: change its width"));
     }
 
     /// A press on a node without a name selects it and moves nothing (the drag of a node needs a name): no `drag: move`.

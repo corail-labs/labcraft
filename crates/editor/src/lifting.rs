@@ -1,5 +1,6 @@
 //! A constant dragged by its box or by its corner (notation 2.7, "Moving" and "Size"): the box of a constant written on a
-//! terminal goes off it and makes a named constant where it is dropped, and the corner of a text or an array enlarges it.
+//! terminal goes off it and makes a named constant where it is dropped, the corner of a text or an array enlarges it, and
+//! its left edge makes it wider or narrower.
 //! Nothing is written while the pointer moves: the canvas shows the box where the drop puts it.
 
 use egui::{Pos2, Rect, Vec2};
@@ -9,14 +10,23 @@ use crate::Gesture;
 use crate::fields::{takes_constant, units};
 use crate::frames::{InFrame, in_frame_of, snapped};
 use crate::moving::GRID;
+use crate::rerouting;
 use crate::sizing::State;
 use crate::wiring::{hundredths, unit};
 
 /// How near the corner of a box a press takes it, in units, outside it.
 const CORNER: f32 = 3.0;
-/// How far into the box from its corner a press takes it, in units: the three strokes that the editor draws there reach
-/// 13 units along its diagonal (`paint_corner`), and a press on them takes the corner.
-const GRIP: f32 = 14.0;
+/// The strokes drawn in a corner that enlarges what it ends, how far each goes from it along an edge, in units, and how far
+/// inside the edges they stay. A press on any of them takes the corner, so that what is drawn is what is taken.
+const STROKES: &[f32] = &[3.0, 6.0, 9.0];
+/// Those of a box of one line, where the third would cover its last character.
+const STROKES_OF_A_LINE: &[f32] = &[3.0, 6.0];
+pub(crate) const INSET: f32 = 2.0;
+/// Under this height a box holds one line, in units: its lines are 16 high (notation 2.7, "Size").
+const ONE_LINE: f32 = 24.0;
+/// How far into a box its left edge is taken, in units, but no more than a quarter of it, and how far outside.
+pub(crate) const EDGE: f32 = 4.0;
+const OUTSIDE: f32 = 2.0;
 /// How far from the corner or the dot of a constant a press takes it, on the screen, in points: a reach that a small zoom
 /// does not shrink.
 pub(crate) const REACH: f32 = 4.0;
@@ -27,23 +37,47 @@ const MOST_REACH: f32 = 6.0;
 const DOT_GAP: f32 = 3.0;
 pub(crate) const DOT: f32 = 2.0;
 
+/// The strokes of the corner of a box of `height`, in units.
+pub(crate) fn strokes(height: f32) -> &'static [f32] {
+    if height < ONE_LINE { STROKES_OF_A_LINE } else { STROKES }
+}
+
+/// What of a box a drag pulls to give it another size.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Pull {
+    /// Its bottom right corner: its width and its height, its top left corner staying.
+    Corner,
+    /// Its left edge: its width, its right edge staying, where its wire leaves it.
+    Left,
+}
+
+impl Pull {
+    /// The pointer over it, or while it is dragged.
+    pub fn cursor(self) -> egui::CursorIcon {
+        match self {
+            Pull::Corner => egui::CursorIcon::ResizeNwSe,
+            Pull::Left => egui::CursorIcon::ResizeHorizontal,
+        }
+    }
+}
+
 /// What the drag holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Held {
     /// The box of the constant of the input `port`, by its index in [`Drawing::ports`], taken off its terminal.
     Lift { port: usize },
-    /// The corner of a text or an array written on the input `port`.
+    /// The corner or the left edge of a text or an array written on the input `port`.
     Inline { port: usize },
-    /// The corner of the named constant `placed`, a text or an array, by its index in [`Drawing::placed`].
+    /// The corner or the left edge of the named constant `placed`, a text or an array, by its index in [`Drawing::placed`].
     Named { placed: usize },
 }
 
-/// What a press near a constant takes, before what it is on (notation 2.7): a corner, which enlarges its box, or the dot
-/// right of a box written on a terminal, where a wire to a second input starts, with its input by its index in
-/// [`Drawing::ports`]. Each with the box, in units.
+/// What a press near a constant takes, before what it is on (notation 2.7): its corner or its left edge, which give its
+/// box another size, or the dot right of a box written on a terminal, where a wire to a second input starts, with its
+/// input by its index in [`Drawing::ports`]. Each with the box, in units.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Handle {
-    Corner(Held, Rect),
+    Size(Pull, Held, Rect),
     Dot(usize, Rect),
 }
 
@@ -64,6 +98,8 @@ pub(crate) struct Landing {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Lifting {
     pub held: Held,
+    /// What of it a drag that gives it another size pulls; [`Pull::Corner`] for one that takes it off its terminal.
+    pub pull: Pull,
     /// Its box where the drawing has it, in units.
     pub area: Rect,
     /// Where the press was, and where the pointer is, in units.
@@ -82,14 +118,20 @@ fn inline_box(drawing: &Drawing, port: usize) -> Option<Rect> {
     found.constant.filter(|_| held).map(units)
 }
 
+/// Whether a constant is an array, as the file writes it.
+fn is_array(literal: &str) -> bool {
+    literal.starts_with('[')
+}
+
 /// The dot right of the box of `area`, where a wire to a second input starts, in units.
 pub(crate) fn dot_of(area: Rect) -> Pos2 {
     Pos2::new(area.max.x + DOT_GAP, area.center().y)
 }
 
-/// The corner or the dot of a constant under `unit` (notation 2.7), as a press takes them: a corner first, then a dot.
-/// `reach` is how far from them a press takes them, in units: no more than a third of the height of the box for a corner,
-/// never inside the box for a dot, so that a small zoom leaves the box to its drag. `shown` says whether a node shows.
+/// The corner, the left edge or the dot of a constant under `unit` (notation 2.7), as a press takes them, in that order.
+/// `reach` is how far from them a press takes them, in units: outside the box for a corner, no more than a third of its
+/// height, which leaves its dot to the press beside it; never inside the box for a dot, so that a small zoom leaves the
+/// box to its drag. `shown` says whether a node shows.
 pub(crate) fn handle_under(
     drawing: &Drawing,
     unit: Pos2,
@@ -97,13 +139,24 @@ pub(crate) fn handle_under(
     visible: &dyn Fn(Option<usize>) -> bool,
     shown: &dyn Fn(usize) -> bool,
 ) -> Option<Handle> {
-    // Just outside the box, or on the strokes drawn in its corner, no further than half its height into it; on all of
-    // them over the scroll bar of an array, which would take them otherwise (notation 2.7, "Size").
-    let near_corner_grip = |area: Rect, grip: f32| {
-        let (inside, outside) = (area.max - unit, reach.max(CORNER));
-        inside.min_elem() >= -outside && inside.x.max(0.0) + inside.y.max(0.0) <= grip.max(outside)
+    // On the strokes drawn in the corner of the box, over the scroll bar of an array too (notation 2.7, "Size"), both
+    // ends of a stroke being `INSET` from an edge, and 1 more for its thickness; or just outside the box, near the corner.
+    let near_corner = |area: Rect| {
+        let inside = area.max - unit;
+        if area.contains(unit) {
+            inside.x + inside.y <= strokes(area.height()).last().copied().unwrap_or_default() + 2.0 * INSET + 1.0
+        } else {
+            inside.abs().max_elem() <= reach.min(area.height() / 3.0).max(CORNER)
+        }
     };
-    let near_corner = |area: Rect| near_corner_grip(area, GRIP.min(area.height() / 2.0));
+    let near_left = |area: Rect| {
+        let inside = EDGE.max(reach).min(area.width() / 4.0);
+        area.y_range().contains(unit.y) && (-OUTSIDE..=inside).contains(&(unit.x - area.min.x))
+    };
+    // An array on one line has its corner alone: enlarged, it has a line for each element, which its width does not say.
+    let pulled = |area: Rect, one_line_array: bool| {
+        if near_corner(area) { Some(Pull::Corner) } else { (!one_line_array && near_left(area)).then_some(Pull::Left) }
+    };
     // Nor nearer its terminal than the dot, which a small zoom would let the dot take.
     let near_dot = |area: Rect, port: &labcraft_diagram::Port| {
         let dot = dot_of(area).distance(unit);
@@ -115,19 +168,22 @@ pub(crate) fn handle_under(
         found.constant.map(units).filter(|&area| near(area, found))?;
         inline_box(drawing, port).filter(|_| visible(found.within))
     };
-    let near_corner_of = |area: Rect, _: &labcraft_diagram::Port| near_corner(area);
-    let corner = (0..drawing.ports.len())
+    let sized = (0..drawing.ports.len())
         .filter(|&port| drawing.ports.get(port).is_some_and(|found| found.enlarges))
-        .find_map(|port| inline(port, &near_corner_of).map(|area| Handle::Corner(Held::Inline { port }, area)))
+        .find_map(|port| {
+            let array = is_array(&drawing.ports.get(port)?.literal);
+            let area = inline(port, &|area, _| pulled(area, array).is_some())?;
+            Some(Handle::Size(pulled(area, array)?, Held::Inline { port }, area))
+        })
         .or_else(|| {
             drawing.placed.iter().enumerate().find_map(|(placed, found)| {
-                let near = |area: Rect| if crate::arrays::scroll_of(found).is_some() { near_corner_grip(area, GRIP) } else { near_corner(area) };
-                let area = found.constant.map(units).filter(|&area| found.box_size.is_some() && near(area))?;
-                (!found.name.is_empty() && shown(placed)).then_some(Handle::Corner(Held::Named { placed }, area))
+                let area = found.constant.map(units).filter(|_| found.box_size.is_some())?;
+                let pull = pulled(area, found.array.is_none() && is_array(&found.literal))?;
+                (!found.name.is_empty() && shown(placed)).then_some(Handle::Size(pull, Held::Named { placed }, area))
             })
         });
     // The nearest dot, of the few that reach it.
-    corner.or_else(|| {
+    sized.or_else(|| {
         (0..drawing.ports.len())
             .filter_map(|port| inline(port, &near_dot).map(|area| (port, area)))
             .min_by(|a, b| dot_of(a.1).distance(unit).total_cmp(&dot_of(b.1).distance(unit)))
@@ -176,12 +232,12 @@ impl Lifting {
     /// that holds none that a gesture takes.
     pub fn lift(drawing: &Drawing, port: usize, from: Pos2) -> Option<Lifting> {
         let area = inline_box(drawing, port)?;
-        Some(Lifting { held: Held::Lift { port }, area, from, at: from, state: State::Dragging, landing: None })
+        Some(Lifting { held: Held::Lift { port }, pull: Pull::Corner, area, from, at: from, state: State::Dragging, landing: None })
     }
 
-    /// The corner `held` of the box `area`, pressed at `from`.
-    pub fn corner(held: Held, area: Rect, from: Pos2) -> Lifting {
-        Lifting { held, area, from, at: from, state: State::Dragging, landing: None }
+    /// The corner or the left edge of the box `area` of `held`, pressed at `from`.
+    pub fn size_of(pull: Pull, held: Held, area: Rect, from: Pos2) -> Lifting {
+        Lifting { held, pull, area, from, at: from, state: State::Dragging, landing: None }
     }
 
     /// The gesture it is, for the lock of the host (architecture 12.5): none once asked.
@@ -235,10 +291,41 @@ impl Lifting {
         (step(grown.x), step(grown.y))
     }
 
-    /// The box as the corner leaves it, in units.
-    pub fn enlarged(&self) -> Rect {
-        let (width, height) = self.size();
-        Rect::from_min_size(self.area.min, Vec2::new(width as f32, height as f32))
+    /// Where the left edge puts the constant, as `node.place` takes it, and the size it gives its box, in units (notation
+    /// 2.7, "Size"): the constant on the grid, and the right edge of its box where it was. None when the drawing does not
+    /// say where it is.
+    fn widened(&self, drawing: &Drawing) -> Option<((i64, i64), (i64, i64))> {
+        let grid = GRID as i64;
+        let least = NODE_HEIGHT / 100;
+        let width = self.area.width().round() as i64;
+        // Where the named constant is, or would be with its box where the one on the terminal stands, its middle kept.
+        let (x, y) = match self.held {
+            Held::Named { placed } => drawing.in_frame(placed).map(|(x, y)| (rerouting::unit(x), rerouting::unit(y)))?,
+            Held::Lift { .. } => return None,
+            Held::Inline { port } => {
+                let body = drawing.ports.get(port)?.body;
+                let origin = unit(drawing.bodies.get(body)?.origin);
+                let corner = self.area.left_center() - Vec2::new(0.0, least as f32 / 2.0);
+                ((corner.x - origin.x).round() as i64, snapped(drawing, body, corner).1)
+            }
+        };
+        let most = (x + width - least).div_euclid(grid) * grid;
+        let to = (((x as f32 + self.moved().x) / GRID).round() as i64 * grid).min(most);
+        let height = (self.area.height().round() as i64).max(least);
+        Some(((to, y), (x + width - to, height)))
+    }
+
+    /// The box as the corner or the left edge leaves it, in units.
+    pub fn enlarged(&self, drawing: &Drawing) -> Rect {
+        let sized = |(width, height): (i64, i64)| Vec2::new(width as f32, height as f32);
+        let widened = if self.pull == Pull::Left { self.widened(drawing) } else { None };
+        match widened {
+            Some((_, size)) => {
+                let size = sized(size);
+                Rect::from_min_size(Pos2::new(self.area.max.x - size.x, self.area.min.y), size)
+            }
+            None => Rect::from_min_size(self.area.min, sized(self.size())),
+        }
     }
 
     /// Whether the corner changes the size of the box: that of its entry for a named constant, the box drawn otherwise. A
@@ -269,10 +356,11 @@ impl Lifting {
                 let (Some(input), Some(within)) = (drawing.ports.get(port), landing.frame.clone()) else { return Ok(None) };
                 Ok(Some(named(drawing, input, landing.at, within, None)))
             }
+            _ if self.pull == Pull::Left => Ok(self.widen(drawing)),
             _ if !self.resized(drawing) => Ok(None),
             Held::Named { placed } => {
                 let constant = drawing.placed.get(placed).map(|found| found.name.clone()).unwrap_or_default();
-                Ok(Some(crate::Intent::ResizeConstant { constant, size: self.size() }))
+                Ok(Some(crate::Intent::ResizeConstant { constant, size: self.size(), at: None }))
             }
             Held::Inline { port } => {
                 // Enlarged where it stands, its box from the corner of the named constant (2.7, "Size").
@@ -280,6 +368,25 @@ impl Lifting {
                 let Some(within) = in_frame_of(drawing, input.body) else { return Ok(None) };
                 let at = snapped(drawing, input.body, self.area.min);
                 Ok(Some(named(drawing, input, at, within, Some(self.size()))))
+            }
+        }
+    }
+
+    /// What the drop of the left edge asks for: nothing when it was let go within half a step of where it was pressed.
+    fn widen(&self, drawing: &Drawing) -> Option<crate::Intent> {
+        if self.moved().x.abs() < GRID / 2.0 {
+            return None;
+        }
+        let (at, size) = self.widened(drawing)?;
+        match self.held {
+            Held::Lift { .. } => None,
+            Held::Named { placed } => {
+                let constant = drawing.placed.get(placed)?.name.clone();
+                (size.0 != self.area.width().round() as i64).then_some(crate::Intent::ResizeConstant { constant, size, at: Some(at) })
+            }
+            Held::Inline { port } => {
+                let input = drawing.ports.get(port)?;
+                Some(named(drawing, input, at, in_frame_of(drawing, input.body)?, Some(size)))
             }
         }
     }

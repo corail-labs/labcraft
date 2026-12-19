@@ -444,7 +444,7 @@ fn the_corner_of_a_text_enlarges_it() {
     let width = ((area.width() + 20.0) / 8.0).round() as i64 * 8;
     let press = area.max - Vec2::new(1.0, 1.0);
     let intents = drag_with(&ctx, &mut canvas, (press, press + Vec2::new(20.0, 16.0)), 0.2, &none);
-    assert_eq!(intents, vec![Intent::ResizeConstant { constant: "parts".to_owned(), size: (width, 32) }]);
+    assert_eq!(intents, vec![Intent::ResizeConstant { constant: "parts".to_owned(), size: (width, 32), at: None }]);
 }
 
 /// At half size, the reach of the dot (4 points, 8 units) would cover the terminal 8 units right of it: a press on the
@@ -499,7 +499,124 @@ fn the_strokes_of_a_corner_take_it() {
     let area = drawn.placed.iter().find(|node| node.name == "k").and_then(|node| node.constant).map(fields::units).unwrap();
     let press = area.max - Vec2::new(6.0, 6.0);
     let intents = drag_with(&ctx, &mut canvas, (press, press + Vec2::new(16.0, 16.0)), 0.2, &Shown::default());
-    assert_eq!(intents, vec![Intent::ResizeConstant { constant: "k".to_owned(), size: (96, 80) }]);
+    assert_eq!(intents, vec![Intent::ResizeConstant { constant: "k".to_owned(), size: (96, 80), at: None }]);
+}
+
+/// A text of one line on a terminal, `line.parts.0`, and the same named, `parts`, its box 12 high.
+const LINES: [&str; 2] = [
+    "labcraft 1\n\nuse string\n\nfn main() -> (line: string) {\n    line = string.concat(\"MEAS:VOLT\", \"A\")\n}\n",
+    "labcraft 1\n\nuse string\n\nfn main() -> (line: string) {\n    parts = \"MEAS:VOLT\"\n    line = string.concat(parts, \"A\")\n}\n\nlayout {\n    node parts at (80, 40)\n}\n",
+];
+
+/// The pointer over `at`, once the canvas has seen it there.
+fn cursor_at(ctx: &egui::Context, canvas: &mut Canvas, at: Pos2) -> egui::CursorIcon {
+    frame_shown(ctx, canvas, 0.2, vec![egui::Event::PointerMoved(at)], &Shown::default());
+    let mut output = ctx.run_ui(input(0.3), |ui| {
+        canvas.show(ui, Theme::Light, &Shown::default());
+    });
+    let cursor = output.platform_output.cursor_icon;
+    output.shapes.clear();
+    output.drop_without_applying_deltas();
+    cursor
+}
+
+/// The box of the text of `LINES`, on its terminal or named.
+fn line_box(drawn: &Drawing) -> Rect {
+    let inline = drawn.ports.iter().find(|port| port.name == "line.parts.0" && port.enlarges).and_then(|port| port.constant);
+    let named = || drawn.placed.iter().find(|node| node.name == "parts").and_then(|node| node.constant);
+    fields::units(inline.or_else(named).unwrap())
+}
+
+/// Notation 2.7, "Size": the box of one line has two strokes, the outer one from (-8, -2) to (-2, -8) of its corner; a drag
+/// from the middle or an end of either enlarges it, named or on its terminal, and does not move it (seen by the owner,
+/// 2026-12-18). The pointer says it before.
+#[test]
+fn the_strokes_of_the_corner_of_one_line_take_it() {
+    for text in LINES {
+        let drawn = Arc::new(drawing(text, &ViewState::default()));
+        let area = line_box(&drawn);
+        assert_eq!(area.height(), 12.0);
+        for off in [Vec2::new(5.0, 5.0), Vec2::new(8.0, 2.0), Vec2::new(2.0, 8.0), Vec2::new(3.5, 3.5)] {
+            let (ctx, mut canvas) = canvas_of(&drawn);
+            let press = area.max - off;
+            let intents = drag_with(&ctx, &mut canvas, (press, press + Vec2::new(16.0, 16.0)), 0.2, &Shown::default());
+            let sized = |intent: &Intent| matches!(intent, Intent::ResizeConstant { at: None, .. } | Intent::NamedConstant { size: Some(_), .. });
+            assert!(intents.iter().any(sized) && !intents.iter().any(|intent| matches!(intent, Intent::Move { .. })), "{off:?}: {intents:?}");
+            let (ctx, mut canvas) = canvas_of(&drawn);
+            assert_eq!(cursor_at(&ctx, &mut canvas, press), egui::CursorIcon::ResizeNwSe, "{off:?}");
+        }
+    }
+}
+
+/// Notation 2.7, "Size": the left edge dragged 20 left gives a box wider by the steps of 8 that put the constant on the
+/// grid, 16 high at least, its right edge where it was, so that its wire stays: `parts`, at (80, 40), goes to (64, 40),
+/// since 80 - 20 = 60 is nearest 64, and its box is 16 wider. Dragged right, narrower, 16 wide at the least. Let go
+/// within half a step, nothing; in the middle of the box, a move as before.
+#[test]
+fn the_left_edge_of_a_text_changes_its_width() {
+    let [inline, named] = LINES;
+    let drawn = Arc::new(drawing(named, &ViewState::default()));
+    let area = line_box(&drawn);
+    let width = area.width().round() as i64;
+    let drag = |drawn: &Arc<Drawing>, press: Pos2, by: f32| {
+        let (ctx, mut canvas) = canvas_of(drawn);
+        drag_with(&ctx, &mut canvas, (press, press + Vec2::new(by, 3.0)), 0.2, &Shown::default())
+    };
+    let edge = area.left_center() + Vec2::new(2.0, 0.0);
+    let sized = |at: (i64, i64), size: (i64, i64)| vec![Intent::ResizeConstant { constant: "parts".to_owned(), size, at: Some(at) }];
+    // The name `parts`, of the input it feeds, is not drawn: the box starts where the constant is.
+    assert_eq!(drag(&drawn, edge, -20.0), sized((64, 40), (width + 16, 16)));
+    let most = (80 + width - 16).div_euclid(8) * 8;
+    assert_eq!(drag(&drawn, edge, 500.0), sized((most, 40), (80 + width - most, 16)));
+    let still = drag(&drawn, edge, 2.0);
+    assert!(!still.iter().any(|intent| matches!(intent, Intent::ResizeConstant { .. } | Intent::Move { .. })), "{still:?}");
+    let (ctx, mut canvas) = canvas_of(&drawn);
+    assert_eq!(cursor_at(&ctx, &mut canvas, edge), egui::CursorIcon::ResizeHorizontal);
+    let (ctx, mut canvas) = canvas_of(&drawn);
+    assert_ne!(cursor_at(&ctx, &mut canvas, area.center()), egui::CursorIcon::ResizeHorizontal);
+    assert!(drag(&drawn, area.center(), -20.0).iter().any(|intent| matches!(intent, Intent::Move { .. })));
+    // On its terminal it becomes a named constant, its right edge where the box ended.
+    let drawn = Arc::new(drawing(inline, &ViewState::default()));
+    let area = line_box(&drawn);
+    let origin = drawn.bodies.first().map_or((0, 0), |body| body.origin);
+    let intents = drag(&drawn, area.left_center() + Vec2::new(2.0, 0.0), -20.0);
+    let [Intent::NamedConstant { name, at, size: Some(size), second: None, .. }] = intents.as_slice() else { panic!("{intents:?}") };
+    let right = area.max.x - origin.0 as f32 / 100.0;
+    assert_eq!((name.as_str(), at.0 % 8, at.1 % 8, size.1), ("parts", 0, 0, 16));
+    assert!(((at.0 + size.0) as f32 - right).abs() <= 1.0, "{at:?} {size:?} {right}");
+    assert!((area.min.x - origin.0 as f32 / 100.0 - 20.0 - at.0 as f32).abs() <= 4.0, "{at:?}");
+}
+
+/// Notation 2.6 and 2.7: a text has a corner and a dot, which do not take each other's press. Its box is 12 high: the dot,
+/// 3 right of it, is 6 from its bottom, past the 4 around the corner that are its own.
+#[test]
+fn the_dot_of_a_text_starts_a_wire_beside_its_corner() {
+    let drawn = Arc::new(drawing(LINES[0], &ViewState::default()));
+    let area = line_box(&drawn);
+    assert_eq!(area.height(), 12.0);
+    let taken = |at: Pos2, reach: f32| lifting::handle_under(&drawn, at, reach, &|_| true, &|_| true);
+    for reach in [2.0, 4.0, 8.0] {
+        for up in [0.0, 1.5] {
+            let found = taken(lifting::dot_of(area) - Vec2::new(0.0, up), reach);
+            assert!(matches!(found, Some(lifting::Handle::Dot(..))), "{reach} {up}: {found:?}");
+        }
+        let found = taken(area.max + Vec2::splat(2.0), reach);
+        assert!(matches!(found, Some(lifting::Handle::Size(lifting::Pull::Corner, ..))), "{reach}: {found:?}");
+    }
+}
+
+/// Notation 2.7, "Size": an array on one line has no left edge to pull, since enlarged it has a line for each element;
+/// once enlarged, it has one.
+#[test]
+fn an_array_has_a_left_edge_once_enlarged() {
+    let edge = |source: &str| {
+        let drawn = drawing(source, &ViewState::default());
+        let node = drawn.placed.iter().find(|node| node.name == "k").unwrap();
+        let area = fields::units(node.constant.unwrap());
+        lifting::handle_under(&drawn, area.left_center() + Vec2::new(1.0, 0.0), 4.0, &|_| true, &|_| true)
+    };
+    assert!(matches!(edge(ARRAY), Some(lifting::Handle::Size(lifting::Pull::Left, ..))), "{:?}", edge(ARRAY));
+    assert_eq!(edge(&ARRAY.replace(" size (80, 64)", "")), None);
 }
 
 const ARRAY: &str =

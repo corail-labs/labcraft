@@ -1317,6 +1317,7 @@ stay with it.
 |---|---|
 | Moving a constant off its terminal | `constant.add` with `name` and `at`, then `wire.connect` with `replace` |
 | Enlarging it there | the same, then `node.resize` |
+| Making a named constant wider or narrower by its left edge | `node.place`, then `node.resize` |
 | Bringing it back to its terminal | `input.set_constant` with `replace`, then `node.delete` |
 | Editing an element of an enlarged array | `input.set_constant` with `replace` on its place (`k.1`) |
 | Adding one by its `+` | `input.add_value`, then `input.set_constant` on the new place |

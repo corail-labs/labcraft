@@ -4349,6 +4349,16 @@ fn named_constant_batch(
     json!({ "commands": commands, "label": label })
 }
 
+/// The `commands.batch` of the left edge of the named constant `constant` (notation 2.7, "Size"), one step: the constant
+/// placed `at`, where that edge goes, and its box of `size`, whose right edge stays.
+fn widen_batch(file: &str, constant: &str, at: (i64, i64), size: (i64, i64)) -> Value {
+    let commands = json!([
+        { "id": "node.place", "params": { "file": file, "node": constant, "at": [at.0, at.1] } },
+        { "id": "node.resize", "params": { "file": file, "node": constant, "size": [size.0, size.1] } },
+    ]);
+    json!({ "commands": commands, "label": "Resize Constant" })
+}
+
 /// The `commands.batch` of a named constant brought back onto its terminal (notation 2.7, "Moving"), one step: its value
 /// written on the input `to`, which replaces its wire, then the named constant deleted.
 fn put_back_batch(file: &str, constant: &str, to: &str, value: &str) -> Value {
@@ -5715,8 +5725,15 @@ impl Content<'_> {
                         self.ide.edits.push((function.to_owned(), reply, None));
                     }
                 }
-                Intent::ResizeConstant { constant, size } => {
+                Intent::ResizeConstant { constant, size, at: None } => {
                     self.ide.send_edit(self.host, view, function, "node.resize", json!({ "node": constant, "size": [size.0, size.1] }));
+                }
+                // By its left edge: its place too, one step.
+                Intent::ResizeConstant { constant, size, at: Some(at) } => {
+                    if let Some(file) = file_of(view, function) {
+                        let reply = self.host.send("commands.batch", widen_batch(&file, &constant, at, size));
+                        self.ide.edits.push((function.to_owned(), reply, None));
+                    }
                 }
                 Intent::ClearConstant { to } => {
                     self.ide.send_edit(self.host, view, function, "input.clear_constant", json!({ "to": to }));
@@ -6039,6 +6056,21 @@ mod field_tests {
         let after = read(&mut session);
         for line in ["    parts = \"MEAS:VOLT:DC?\"\n", "    line = string.concat(parts, \"A\")\n", "    node parts at (40, 32) size (120, 32)\n"] {
             assert!(after.contains(line), "{line} in {after}");
+        }
+    }
+
+    /// Notation 2.7, "Size": the left edge of a named constant dragged 16 left writes its place and its size on its line of
+    /// `layout`, in one step, which undo takes back byte for byte; also for one that had no line.
+    #[test]
+    fn the_left_edge_of_a_constant_is_one_step() {
+        let start = "labcraft 1\n\nfn main() -> (y: string) {\n    k = \"SYST:REM\"\n    y = k\n}\n";
+        let placed = format!("{start}\nlayout {{\n    node k at (40, 32) size (80, 16)\n}}\n");
+        for text in [start.to_owned(), placed] {
+            let mut session = session_of(&text);
+            session.execute("commands.batch", &widen_batch("main.lcf", "k", (24, 32), (96, 16))).unwrap();
+            assert_eq!(read(&mut session), format!("{start}\nlayout {{\n    node k at (24, 32) size (96, 16)\n}}\n"));
+            session.execute("history.undo", &json!({})).unwrap();
+            assert_eq!(read(&mut session), text);
         }
     }
 

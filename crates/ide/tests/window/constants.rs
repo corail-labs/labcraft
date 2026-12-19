@@ -335,16 +335,34 @@ fn the_column_of_the_places_opens_the_whole_array() {
     assert_eq!(text_of(&harness, path()), text.replace(&all, "1.0, 2.0"));
 }
 
-/// Notation 2.7, "Size": the corner of a box of one line whose lines scroll takes a press on any of its three strokes,
-/// drawn over the scroll bar, which would take it otherwise: on the outer one, 13 in from the corner along its diagonal
+/// Notation 2.7, "Size": the corner of a box of one line whose lines scroll takes a press on either of its two strokes,
+/// drawn over the scroll bar, which would take it otherwise: on the outer one, from 8 in from the corner along each edge
 /// (`paint_corner`), a drag of 48 down enlarges the box from 16 to 64, one step of `layout`.
 #[test]
 fn the_corner_of_a_box_of_one_line_that_scrolls_enlarges_it() {
     let text = forty().replace("size (80, 80)", "size (80, 16)");
     let mut harness = on(&text);
     let (area, zoom) = box_of_k(&harness);
-    // On the outer stroke, from (-11, -2) to (-2, -11): its middle.
-    let from = area.max - egui::vec2(6.5, 6.5) * zoom;
+    // On the outer stroke, from (-8, -2) to (-2, -8): its middle.
+    let from = area.max - egui::vec2(5.0, 5.0) * zoom;
     drag_from(&mut harness, from, from + egui::vec2(0.0, 48.0 * zoom));
     assert_eq!(text_of(&harness, path()), text.replace("size (80, 16)", "size (80, 64)"));
+}
+
+/// Notation 2.7, "Size": the left edge of a box dragged 16 left makes it 16 wider, its right edge where it was, so the
+/// constant goes 16 left: its line of `layout` changes in one step, which undo takes back byte for byte.
+#[test]
+fn the_left_edge_of_a_box_changes_its_width() {
+    let mut harness = on(ARRAY);
+    let (area, zoom) = box_of_k(&harness);
+    let from = area.left_center() + egui::vec2(2.0, 0.0) * zoom;
+    drag_from(&mut harness, from, from - egui::vec2(16.0 * zoom, 0.0));
+    let line = |text: &str| text.lines().find(|line| line.trim_start().starts_with("node k at")).unwrap().trim().to_owned();
+    let place = |line: &str| line.split(['(', ',', ')']).filter_map(|part| part.trim().parse::<i64>().ok()).collect::<Vec<_>>();
+    let before = place(&line(ARRAY));
+    let after = place(&line(&text_of(&harness, path())));
+    assert_eq!(after, [before[0] - 16, before[1], before[2] + 16, before[3]]);
+    harness.state().host.session.borrow_mut().execute("history.undo", &json!({})).unwrap();
+    steps(&mut harness, 2);
+    assert_eq!(text_of(&harness, path()), ARRAY);
 }
