@@ -2,15 +2,19 @@
 //! constant, on a dot of a default or on a hole, F2, "Label…" of the context menu, and the template of a `string.format`
 //! inserted. Enter, or a click elsewhere, writes what was typed (decision of the owner, 2026-11-17); Escape writes
 //! nothing. A command that refuses leaves the field open, its text kept, a red border and the message under it.
+//!
+//! A text, a number or a duration is edited in its box itself (notation 2.7, "Editing in its box"; #778): in its font,
+//! at the zoom of the canvas, a text without its quotes; the box grows to the left as one types. Below the zoom where
+//! its text would be under [`LEAST_POINTS`] on the screen, the field opens over the box instead.
 
 use egui::{Pos2, Rect, Vec2};
-use labcraft_diagram::{Area, Drawing, Holds, Opening, Port, Shape};
+use labcraft_diagram::{Area, Drawing, Holds, InBox, Opening, Port, Shape, style};
 
 use crate::arrays;
 use crate::select::Index;
 use crate::sources::{self, Offers};
 use crate::wiring::centre;
-use crate::{Canvas, Frame, Input, Intent};
+use crate::{Canvas, Frame, Input, Intent, fonts};
 
 /// What a field writes, and the command that the host sends for it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -40,7 +44,8 @@ pub enum FieldKind {
     AddCarry { structure: String },
     /// `signature.rename` of a terminal of the frame of the function, `input x` or `output x`.
     TerminalName { terminal: String },
-    /// `signature.set_default` of an input of the function; an empty text makes it required.
+    /// `signature.set_default` of an input of the function; an empty field makes it required, but for a text, which it
+    /// makes `""` (#778).
     TerminalDefault { terminal: String },
     /// `signature.add`: `name: type`, or `name: type = default` for an input; with no type, the host opens the list of
     /// types (decision of the owner, 2026-11-19).
@@ -70,12 +75,139 @@ pub(crate) struct Field {
     pub(crate) offers: Option<Offers>,
     /// A row of that list wrote its name: the field takes the keyboard back, its cursor after the text.
     refocus: bool,
+    /// A text shown without its quotes, which the field writes back (#778).
+    pub(crate) quotes: bool,
+    /// The box of the constant that the field edits in place, when it has one (#778).
+    pub(crate) boxed: Option<Boxed>,
 }
 
 impl Field {
     fn new(kind: FieldKind, text: String, at: Pos2, placed: Option<usize>) -> Field {
-        Field { kind, original: text.clone(), text, at, placed, error: None, pending: false, focused: false, offers: None, refocus: false }
+        Field {
+            kind,
+            original: text.clone(),
+            text,
+            at,
+            placed,
+            error: None,
+            pending: false,
+            focused: false,
+            offers: None,
+            refocus: false,
+            quotes: false,
+            boxed: None,
+        }
     }
+
+    /// The field of a constant that the file writes `literal`, of the type `ty` (#778): a text shows what is between its
+    /// quotes, escapes kept, and in a box of several lines its line breaks as lines; `boxed`, its box, where it is edited
+    /// in place, which the drawing gives a text and a number. A text with no value yet is one when its type is `string`;
+    /// a template always is.
+    pub(crate) fn constant(kind: FieldKind, literal: &str, ty: &str, at: Pos2, placed: Option<usize>, boxed: Option<Boxed>) -> Field {
+        let quotes = literal.starts_with('"') || (literal.is_empty() && ty == "string") || matches!(kind, FieldKind::Template { .. });
+        let text = if quotes { unquoted(literal) } else { literal.to_owned() };
+        let mut field = Field::new(kind, text, at, placed);
+        field.quotes = quotes;
+        field.boxed = boxed;
+        if field.lines() {
+            field.text = broken(&field.text);
+            field.original = field.text.clone();
+        }
+        field
+    }
+
+    /// A text of several lines: Enter makes a line, Ctrl+Enter writes (notation 2.7, "Size").
+    pub(crate) fn lines(&self) -> bool {
+        self.quotes && self.boxed.is_some_and(|boxed| boxed.lines)
+    }
+}
+
+/// The box of a constant as a field edits in it (#778), in units, as the drawing lays it out ([`InBox`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Boxed {
+    /// Where the drawing puts it, without the offset of its node.
+    pub(crate) area: Rect,
+    /// From its left edge to where its text starts, and from where its text ends to its right edge.
+    pub(crate) lead: f32,
+    pub(crate) trail: f32,
+    /// The bar on the left of a text; 0 for another.
+    pub(crate) bar: f32,
+    /// Its outline and that bar, the ink of its family.
+    pub(crate) token: &'static str,
+    /// Its text on lines, enlarged (notation 2.7, "Size").
+    pub(crate) lines: bool,
+    /// Its text against its right edge, as a number in an array, else after the lead.
+    pub(crate) right: bool,
+    /// Its left side rounded, as wide as the lead: a number.
+    pub(crate) rounded: bool,
+}
+
+/// The ink of the outline of a box edited that the drawing lays out none for: that of a hole would read as a refusal.
+const NEUTRAL: &str = "ink.muted";
+
+/// The box `area` of a constant, as a field edits in it, laid out by the drawing as `in_box`; without (a hole, a dot), a
+/// padding on each side and a neutral outline.
+pub(crate) fn boxed(area: Rect, in_box: Option<InBox>) -> Boxed {
+    let unit = |hundredths: i64| hundredths as f32 / 100.0;
+    match in_box {
+        Some(InBox { lead, trail, bar, token, lines, right, rounded }) => {
+            Boxed { area, lead: unit(lead), trail: unit(trail), bar: unit(bar), token, lines, right, rounded }
+        }
+        None => {
+            let padding = unit(style::padding());
+            Boxed { area, lead: padding, trail: padding, bar: 0.0, token: NEUTRAL, lines: false, right: false, rounded: false }
+        }
+    }
+}
+
+/// A text as a field of several lines shows it: each `\n` a line break; another escape kept as it is written.
+pub(crate) fn broken(text: &str) -> String {
+    let mut shown = String::with_capacity(text.len());
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        if c != '\\' {
+            shown.push(c);
+            continue;
+        }
+        match chars.next() {
+            Some('n') => shown.push('\n'),
+            Some(next) => {
+                shown.push(c);
+                shown.push(next);
+            }
+            None => shown.push(c),
+        }
+    }
+    shown
+}
+
+/// A text typed in a field, as a string literal (spec 14.1, #778): a `"` that no `\` escapes gets one, and a line break
+/// is written `\n` (`\r` for a carriage return); a `\` at its end, or before a line break, is one of the text.
+pub fn quoted(text: &str) -> String {
+    let mut literal = String::with_capacity(text.len() + 2);
+    literal.push('"');
+    let mut escaped = false;
+    for c in text.chars() {
+        if c == '\n' || c == '\r' {
+            if escaped {
+                literal.push('\\');
+            }
+            literal.push_str(if c == '\n' { "\\n" } else { "\\r" });
+            escaped = false;
+            continue;
+        }
+        if c == '"' && !escaped {
+            literal.push('\\');
+        }
+        escaped = c == '\\' && !escaped;
+        literal.push(c);
+    }
+    // A `\` at the end would escape the closing quote.
+    if escaped {
+        literal.push('\\');
+    }
+    literal.push('"');
+    literal
 }
 
 /// The list of sources of the field of an arm of the structure `placed`, when it is an `events` (notation 2.6): what has
@@ -137,8 +269,8 @@ fn values_of(drawing: &Drawing, placed: usize) -> Vec<String> {
         .collect()
 }
 
-/// The text of a template as the field shows it: between its quotes, which the host writes back (decision of the owner,
-/// 2026-11-17), so that what one types over it is the template.
+/// The text of a template or of a text as the field shows it: between its quotes, which [`quoted`] writes back (decision
+/// of the owner, 2026-11-17; #778), so that what one types over it is the text.
 pub fn unquoted(literal: &str) -> String {
     let inner = literal.strip_prefix('"').and_then(|rest| rest.strip_suffix('"'));
     inner.unwrap_or(literal).to_owned()
@@ -182,11 +314,39 @@ fn box_of(port: &Port, offset: Vec2) -> Option<Rect> {
     port.constant.filter(|_| matches!(port.holds, Holds::Constant(_) | Holds::Hole | Holds::Missing)).map(|area| units(area).translate(offset))
 }
 
-/// An input of a node under `unit` that a field edits, with the text it opens with, where, and its port, by its index in
-/// [`Drawing::ports`] (notation 2.6): a constant or a hole, by the box of that input (two boxes may show the same text),
-/// else the dot of a default, a hole or an input that holds nothing near its terminal; the template of a `string.format`.
-pub(crate) fn input_under(drawing: &Drawing, placed: usize, unit: Pos2, offset: Vec2) -> Option<(FieldKind, String, Pos2, usize)> {
-    let mut near: Option<(f32, FieldKind, String, Pos2, usize)> = None;
+/// Where the constant of `port` would stand, in units, when it holds none yet (a dot, a wire, nothing): a box of one
+/// line, as wide as two are high, its right edge [`DOT_GAP`] left of the terminal (#778).
+fn box_or_dot(port: &Port) -> Rect {
+    box_of(port, Vec2::ZERO).unwrap_or_else(|| {
+        let height = style::constant_height() as f32 / 100.0;
+        let point = centre(port);
+        Rect::from_min_max(Pos2::new(point.x - DOT_GAP - 2.0 * height, point.y - height / 2.0), Pos2::new(point.x - DOT_GAP, point.y + height / 2.0))
+    })
+}
+
+/// From the right edge of a box that has no constant yet to the centre of its terminal, in units.
+const DOT_GAP: f32 = 8.0;
+
+/// The box a field of `port` edits in (#778): that of its constant when the drawing lays one out for a field, its hole,
+/// or where its constant will stand; none for another constant (a record, a list), whose field opens over it.
+fn box_for(port: &Port) -> Option<Boxed> {
+    match port.holds {
+        Holds::Constant(_) => Some(boxed(box_of(port, Vec2::ZERO)?, Some(port.in_box?))),
+        _ => Some(boxed(box_or_dot(port), None)),
+    }
+}
+
+/// The box of the default of the input of the function `port` (#778), where the drawing lays one out for a field.
+fn box_of_default(port: &Port) -> Option<Boxed> {
+    Some(boxed(units(port.constant?), Some(port.in_box?)))
+}
+
+/// An input of a node under `unit` that a field edits, with the text it opens with as the file writes it, where, its
+/// port, by its index in [`Drawing::ports`], and the box it is edited in (notation 2.6): a constant or a hole, by the
+/// box of that input (two boxes may show the same text), else the dot of a default, a hole or an input that holds
+/// nothing near its terminal; the template of a `string.format`, which has no box to edit in.
+pub(crate) fn input_under(drawing: &Drawing, placed: usize, unit: Pos2, offset: Vec2) -> Option<(FieldKind, String, Pos2, usize, Option<Boxed>)> {
+    let mut near: Option<(f32, FieldKind, String, Pos2, usize, Option<Boxed>)> = None;
     for (index, port) in
         drawing.ports.iter().enumerate().filter(|(_, port)| port.placed == Some(placed) && port.input && !port.order && !port.name.is_empty())
     {
@@ -206,17 +366,17 @@ pub(crate) fn input_under(drawing: &Drawing, placed: usize, unit: Pos2, offset: 
             continue;
         }
         let at = pill.map_or(point - BESIDE, |rect| rect.min) - offset;
-        let (kind, text) = if port.never.is_empty() {
-            (FieldKind::Constant { to: port.name.clone(), held }, opens_with)
+        let (kind, boxed) = if port.never.is_empty() {
+            (FieldKind::Constant { to: port.name.clone(), held }, box_for(port))
         } else {
             match drawing.placed.get(placed) {
-                Some(found) if !found.name.is_empty() => (FieldKind::Template { node: found.name.clone() }, unquoted(&opens_with)),
+                Some(found) if !found.name.is_empty() => (FieldKind::Template { node: found.name.clone() }, None),
                 _ => continue,
             }
         };
-        near = Some((distance, kind, text, at, index));
+        near = Some((distance, kind, opens_with, at, index, boxed));
     }
-    near.map(|(_, kind, text, at, port)| (kind, text, at, port))
+    near.map(|(_, kind, text, at, port, boxed)| (kind, text, at, port, boxed))
 }
 
 /// The box of an inline constant of a node under `unit`, which a drag takes off its terminal (notation 2.7): its input,
@@ -279,7 +439,10 @@ impl Canvas {
     /// A field holds a text typed and not written yet: changed from what it opened with, or written and its answer not
     /// back. Open and unchanged, it holds nothing (the gesture lock, architecture 12.5).
     pub fn typing(&self) -> bool {
-        self.field.as_ref().is_some_and(|field| field.pending || field.text.trim() != field.original.trim())
+        self.field.as_ref().is_some_and(|field| {
+            // A text is written with its spaces (#778).
+            field.pending || if field.quotes { field.text != field.original } else { field.text.trim() != field.original.trim() }
+        })
     }
 
     /// A field written whose answer has not come: no other opens before it, so that the answer is its own.
@@ -367,13 +530,13 @@ impl Canvas {
         }
         let drawing = &frame.drawing;
         let Some((kind, text, at, placed)) = input_field(drawing, port) else { return false };
-        let shaped = drawing.ports.get(port).map(|port| (port.opening, type_of(drawing, port.ty)));
-        match shaped {
-            Some((Opening::List | Opening::Toggle(_), ty)) if !ty.is_empty() => {
+        let Some(port) = drawing.ports.get(port) else { return false };
+        match (port.opening, type_of(drawing, port.ty)) {
+            (Opening::List | Opening::Toggle(_), ty) if !ty.is_empty() => {
                 let at = self.screen_of(at + frame.offset_of(Some(placed)));
                 intents.push(Intent::PickConstant { kind, ty, category: false, current: text, at: Some(at) });
             }
-            _ => self.field = Some(Field::new(kind, text, at, Some(placed))),
+            (_, ty) => self.field = Some(Field::constant(kind, &text, &ty, at, Some(placed), box_for(port))),
         }
         true
     }
@@ -390,6 +553,19 @@ impl Canvas {
             field.original = String::new();
         }
         self.field = Some(field);
+        true
+    }
+
+    /// "Default…" of an input of the function `port` (notation 2.4): the field of its default `text`, `kind`, in its box
+    /// as a double-click opens it (#778), else at `at`.
+    pub(crate) fn edit_default(&mut self, drawing: &Drawing, port: usize, kind: FieldKind, text: String, at: Pos2) -> bool {
+        if self.waiting() {
+            return false;
+        }
+        let port = drawing.ports.get(port);
+        let ty = type_of(drawing, port.and_then(|port| port.ty));
+        let boxed = port.and_then(box_of_default);
+        self.field = Some(Field::constant(kind, &text, &ty, at, None, boxed));
         true
     }
 
@@ -452,7 +628,7 @@ impl Canvas {
             _ => "\"\"".to_owned(),
         };
         let at = box_of(port, Vec2::ZERO).map_or_else(|| self.corner_of(&drawing, placed), |pill| pill.min);
-        self.field = Some(Field::new(FieldKind::Template { node: node.to_owned() }, unquoted(&literal), at, Some(placed)));
+        self.field = Some(Field::constant(FieldKind::Template { node: node.to_owned() }, &literal, "", at, Some(placed), None));
         true
     }
 
@@ -479,8 +655,11 @@ impl Canvas {
         if frame.hovered.is_none()
             && let Some((kind, text, at, port)) = crate::signature::text_under(&drawing, unit)
         {
-            let shaped = port.and_then(|port| drawing.ports.get(port)).map(|port| (port.opening, type_of(&drawing, port.ty)));
-            self.open_constant(kind, text, at, None, shaped, intents);
+            let port = port.and_then(|port| drawing.ports.get(port));
+            let shaped = port.map(|port| (port.opening, type_of(&drawing, port.ty)));
+            // The box of a default, edited in place (#778).
+            let boxed = port.and_then(box_of_default);
+            self.open_constant(kind, text, at, None, shaped, boxed, intents);
             return true;
         }
         // The category of an `errors.make` or an `errors.raise_if`: the list of the categories (notation 2.7).
@@ -516,9 +695,9 @@ impl Canvas {
         let texts = texts_of(&drawing, placed);
         let under = |text: &str| texts.iter().find(|written| written.text == text && written.rect.translate(offset).expand(2.0).contains(unit));
         // An input: a pill of a constant, a dot of a default, a hole; the template of a `string.format`.
-        if let Some((kind, text, at, port)) = input_under(&drawing, placed, unit, offset) {
+        if let Some((kind, text, at, port, boxed)) = input_under(&drawing, placed, unit, offset) {
             let shaped = drawing.ports.get(port).map(|port| (port.opening, type_of(&drawing, port.ty)));
-            self.open_constant(kind, text, at, Some(placed), shaped, intents);
+            self.open_constant(kind, text, at, Some(placed), shaped, boxed, intents);
             return true;
         }
         // The scroll bar of an enlarged array opens no field: two clicks on its track move its lines twice. Not at the coarse
@@ -544,10 +723,12 @@ impl Canvas {
             // Half out of its box, it comes in whole first (decision of the owner, 2026-12-17).
             self.arrays.show(node, place);
             // What its shape says (2.7): a boolean changes, a value of a list is picked, any other has a field.
-            let at = units(self.arrays.element_area(node, place).unwrap_or(element.area)).min;
+            let area = units(self.arrays.element_area(node, place).unwrap_or(element.area));
             let to = format!("{}.{place}", node.name);
             let shaped = Some((element.opening, array.element_ty.clone()));
-            self.open_constant(FieldKind::Element { to }, element.literal.clone(), at, Some(placed), shaped, intents);
+            // Its line of the box, one line high (#778).
+            let line = array.in_box.map(|in_box| boxed(area, Some(in_box)));
+            self.open_constant(FieldKind::Element { to }, element.literal.clone(), area.min, Some(placed), shaped, line, intents);
             return true;
         }
         // The pill of a named constant: its value (#380).
@@ -557,7 +738,16 @@ impl Canvas {
             let kind = FieldKind::NamedConstant { constant: node.name.clone() };
             // Its type, that of its output.
             let ty = drawing.ports.iter().find(|port| port.placed == Some(placed) && !port.input).and_then(|port| port.ty);
-            self.open_constant(kind, node.literal.clone(), pill.min, Some(placed), Some((node.opening, type_of(&drawing, ty))), intents);
+            let shaped = Some((node.opening, type_of(&drawing, ty)));
+            self.open_constant(
+                kind,
+                node.literal.clone(),
+                pill.min,
+                Some(placed),
+                shaped,
+                node.in_box.map(|in_box| boxed(pill, Some(in_box))),
+                intents,
+            );
             return true;
         }
         // The label of the node, and the name of a value it gives.
@@ -594,14 +784,15 @@ impl Canvas {
             Some(Opening::List | Opening::Toggle(_)) if !array.element_ty.is_empty() => {
                 intents.push(Intent::PickConstant { kind, ty: array.element_ty.clone(), category: false, current: String::new(), at: None });
             }
-            _ => self.field = Some(Field::new(kind, String::new(), units(array.plus).min, Some(placed))),
+            _ => self.field = Some(Field::constant(kind, "", &array.element_ty, units(array.plus).min, Some(placed), None)),
         }
     }
 
     /// What a double-click on a constant does, by its shape (notation 2.7), `shaped` giving it with its type: a boolean
-    /// changes, a box with an arrow asks for the list of its values, any other opens the field of `kind`. Without a
-    /// constant (a dot, a hole, nothing), `shaped` is of its type: the list for what is picked, a boolean among them, the
-    /// field for the rest.
+    /// changes, a box with an arrow asks for the list of its values, any other opens the field of `kind`, in `boxed` when
+    /// it has a box (#778). Without a constant (a dot, a hole, nothing), `shaped` is of its type: the list for what is
+    /// picked, a boolean among them, the field for the rest.
+    #[expect(clippy::too_many_arguments, reason = "what a field of a constant opens with")]
     fn open_constant(
         &mut self,
         kind: FieldKind,
@@ -609,26 +800,29 @@ impl Canvas {
         at: Pos2,
         placed: Option<usize>,
         shaped: Option<(Opening, String)>,
+        boxed: Option<Boxed>,
         intents: &mut Vec<Intent>,
     ) {
-        match shaped {
-            Some((Opening::Toggle(on), _)) => intents.push(Intent::Write { kind, text: (!on).to_string() }),
+        let ty = match shaped {
+            Some((Opening::Toggle(on), _)) => return intents.push(Intent::Write { kind, text: (!on).to_string() }),
             // A type that `check` does not know has no list: its field.
-            Some((Opening::List, ty)) if !ty.is_empty() => intents.push(Intent::PickConstant { kind, ty, category: false, current: text, at: None }),
-            _ => self.field = Some(Field::new(kind, text, at, placed)),
-        }
+            Some((Opening::List, ty)) if !ty.is_empty() => {
+                return intents.push(Intent::PickConstant { kind, ty, category: false, current: text, at: None });
+            }
+            Some((_, ty)) => ty,
+            None => String::new(),
+        };
+        self.field = Some(Field::constant(kind, &text, &ty, at, placed, boxed));
     }
 
-    /// The field, over the canvas: Enter or a click elsewhere writes, Escape closes.
+    /// The field: in the box of its constant when its text is large enough to read there (#778), else over the canvas.
+    /// Enter or a click elsewhere writes, Escape closes; in a field of several lines, Enter makes a line and Ctrl+Enter
+    /// writes.
     pub(crate) fn show_field(&mut self, frame: &Frame, input: &mut Input) {
         let Some(field) = &mut self.field else { return };
         let zoom = self.viewport.zoom;
         let origin = self.viewport.origin;
-        let unit = field.at.to_vec2() + frame.offset_of(field.placed);
-        let corner = frame.rect.min + (unit - origin) * zoom;
-        let red = frame.theme.color("mark.invalid");
-        let mut written = None;
-        let mut cancelled = false;
+        let offset = frame.offset_of(field.placed);
         // A row of the list of sources chosen with the arrows: Enter writes its name, and the field keeps the keyboard.
         if !field.pending
             && let Some(offers) = &mut field.offers
@@ -636,74 +830,44 @@ impl Canvas {
         {
             field.refocus = true;
         }
-        let area =
-            egui::Area::new(egui::Id::unique("labcraft-field-in-place")).order(egui::Order::Foreground).fixed_pos(corner).show(&frame.ctx, |ui| {
-                let mut popup = egui::Frame::popup(ui.style());
-                if field.error.is_some() {
-                    popup = popup.stroke(egui::Stroke::new(1.5, red));
-                }
-                popup.show(ui, |ui| {
-                    let width = (field.text.chars().count() as f32 * 8.0 + 24.0).clamp(if field.offers.is_some() { 200.0 } else { 64.0 }, 360.0);
-                    // The area keeps the size of the last field shown, which would hold this one to it.
-                    ui.set_min_width(width);
-                    let edit = egui::TextEdit::singleline(&mut field.text).desired_width(width).interactive(!field.pending);
-                    let output = edit.show(ui);
-                    let response = output.response;
-                    if !field.focused || field.refocus {
-                        // With its filter at once: the arrows that choose a row, pressed on the next frame, must not move
-                        // the focus onto the rows, which the text edit locks only from the frame after.
-                        ui.memory_mut(|memory| memory.request_focus_with_filter(response.id, sources::ARROWS));
-                        // All of it selected: one types over it (decision of the owner, 2026-11-17); after a source chosen, the
-                        // cursor at its end, for `(x)`.
-                        let mut state = output.state;
-                        let end = egui::text::CCursor::new(field.text.chars().count());
-                        let range = if field.refocus {
-                            egui::text::CCursorRange::one(end)
-                        } else {
-                            egui::text::CCursorRange::two(egui::text::CCursor::new(0), end)
-                        };
-                        state.cursor.set_char_range(Some(range));
-                        state.store(ui.ctx(), response.id);
-                        field.focused = true;
-                        field.refocus = false;
-                    }
-                    if let Some(error) = &field.error {
-                        ui.label(egui::RichText::new(error.as_str()).color(red).small());
-                    }
-                    if let Some(offers) = &mut field.offers
-                        && !field.pending
-                        && offers.show(ui, &mut field.text)
-                    {
-                        field.refocus = true;
-                    }
-                    if response.lost_focus() && !field.pending {
-                        if ui.input(|keys| keys.key_pressed(egui::Key::Escape)) {
-                            cancelled = true;
-                        } else {
-                            written = Some(field.text.trim().to_owned());
-                        }
-                    }
-                });
-            });
+        // Ctrl+Enter writes a field of several lines, before its text edit takes it for a line.
+        let ctrl_enter = field.lines()
+            && field.focused
+            && !field.pending
+            && frame.ctx.input_mut(|keys| keys.consume_key(egui::Modifiers::COMMAND, egui::Key::Enter));
+        let screen = |unit: Pos2| frame.rect.min + (unit.to_vec2() + offset - origin) * zoom;
+        let in_box = field.boxed.filter(|_| zoom * style::medium() as f32 / 100.0 >= LEAST_POINTS);
+        let (did, area) = match in_box {
+            Some(boxed) => in_its_box(field, frame, &boxed, (screen(boxed.area.min), screen(boxed.area.max)), zoom),
+            None => over_the_canvas(field, frame, screen(field.at)),
+        };
+        let mut written = match did {
+            Did::Cancelled => {
+                self.arrays.forget_reveal();
+                self.close_field();
+                return;
+            }
+            Did::Wrote(text) => Some(text),
+            Did::Nothing => ctrl_enter.then(|| field.text.clone()),
+        };
         // A press on the list takes the focus from the text: it writes nothing, and the field takes it back. A pointer that
         // only rests there is no press: Enter still writes.
         let on_list = field.offers.is_some()
             && frame.ctx.input(|keys| {
-                (keys.pointer.any_pressed() || keys.pointer.any_released())
-                    && keys.pointer.interact_pos().is_some_and(|at| area.response.rect.contains(at))
+                (keys.pointer.any_pressed() || keys.pointer.any_released()) && keys.pointer.interact_pos().is_some_and(|at| area.contains(at))
             });
         if written.is_some() && (on_list || field.refocus) {
             written = None;
             field.refocus = true;
         }
-        if cancelled {
-            self.arrays.forget_reveal();
-            self.close_field();
-            return;
-        }
         let Some(text) = written else { return };
-        let unchanged = text == field.original.trim();
+        // A text is written as it is typed, its spaces kept (#778).
+        let (text, original) = if field.quotes { (text, field.original.as_str()) } else { (text.trim().to_owned(), field.original.trim()) };
+        let unchanged = text == original;
+        // An empty text is the text `""`; an empty number writes nothing where nothing is to clear (decision of the
+        // owner, 2026-12-19).
         let nothing = text.is_empty()
+            && !field.quotes
             && matches!(
                 field.kind,
                 FieldKind::Constant { held: false, .. } | FieldKind::NamedConstant { .. } | FieldKind::Element { .. } | FieldKind::AddElement { .. }
@@ -722,8 +886,143 @@ impl Canvas {
             *place = now.count;
             self.arrays.reveal(array, now.count);
         }
+        let text = if field.quotes { quoted(&text) } else { text };
         input.intents.push(Intent::Field { kind: field.kind.clone(), text });
     }
+}
+
+/// Below this size of its text on the screen, in points, a constant is not edited in its box: the field opens over it
+/// (#778, decision of the owner, 2026-12-19).
+pub(crate) const LEAST_POINTS: f32 = 10.0;
+
+/// What a text edit did on a frame.
+enum Did {
+    Nothing,
+    /// It lost the keyboard: its text, to write.
+    Wrote(String),
+    /// Escape.
+    Cancelled,
+}
+
+/// The text edit of `field`, of one line or several, `styled`, and what it did: the text written when it lost the
+/// keyboard, or Escape. The first time, it takes the keyboard, all of its text selected (decision of the owner,
+/// 2026-11-17); after a source chosen, the cursor at its end, for `(x)`.
+fn text_edit(ui: &mut egui::Ui, field: &mut Field, styled: impl for<'t> FnOnce(egui::TextEdit<'t>) -> egui::TextEdit<'t>) -> Did {
+    let edit = if field.lines() { egui::TextEdit::multiline(&mut field.text).desired_rows(1) } else { egui::TextEdit::singleline(&mut field.text) };
+    let output = styled(edit.interactive(!field.pending)).show(ui);
+    let response = output.response;
+    if !field.focused || field.refocus {
+        // With its filter at once: the arrows that choose a row, pressed on the next frame, must not move the focus onto
+        // the rows, which the text edit locks only from the frame after.
+        ui.memory_mut(|memory| memory.request_focus_with_filter(response.id, sources::ARROWS));
+        let mut state = output.state;
+        let end = egui::text::CCursor::new(field.text.chars().count());
+        let range = if field.refocus { egui::text::CCursorRange::one(end) } else { egui::text::CCursorRange::two(egui::text::CCursor::new(0), end) };
+        state.cursor.set_char_range(Some(range));
+        state.store(ui.ctx(), response.id);
+        field.focused = true;
+        field.refocus = false;
+    }
+    if response.lost_focus() && !field.pending {
+        if ui.input(|keys| keys.key_pressed(egui::Key::Escape)) {
+            return Did::Cancelled;
+        }
+        return Did::Wrote(field.text.clone());
+    }
+    Did::Nothing
+}
+
+/// The field in the box of its constant, `(min, max)` on the screen (#778): its text in the font of the box, at the zoom
+/// of the canvas; the box shows all of it and grows to the left, its right edge where it was, and down for a text of
+/// several lines. A refusal outlines it in `mark.invalid`, the message under it. What it did, and where it is.
+fn in_its_box(field: &mut Field, frame: &Frame, boxed: &Boxed, (min, max): (Pos2, Pos2), zoom: f32) -> (Did, Rect) {
+    let ctx = &frame.ctx;
+    let points = style::medium() as f32 / 100.0 * zoom;
+    let family = if fonts::has_family(ctx) { fonts::family() } else { egui::FontFamily::Monospace };
+    let font = egui::FontId::new(points, family);
+    let ink = frame.theme.color("pill.text");
+    let red = frame.theme.color("mark.invalid");
+    // What it shows, measured: an empty field keeps the place of a character, and the cursor its own.
+    let shown = if field.text.is_empty() { " ".to_owned() } else { field.text.clone() };
+    let galley = ctx.fonts_mut(|fonts| fonts.layout_job(egui::text::LayoutJob::simple(shown, font.clone(), ink, f32::INFINITY)));
+    let text = galley.size();
+    // The cursor after the last character, drawn over the padding.
+    let cursor = Vec2::new((points * 0.15).max(1.0), 0.0);
+    let row = galley.rows.first().map_or(points * 1.2, |row| row.size.y);
+    let (lead, trail) = (boxed.lead * zoom, boxed.trail * zoom);
+    // Its first line on the middle of a box of one line, where the terminal is.
+    let middle = min.y + style::constant_height() as f32 / 100.0 * zoom / 2.0;
+    let top = middle - row / 2.0;
+    let width = (max.x - min.x).max(lead + text.x + trail);
+    let height = (max.y - min.y).max(top - min.y + text.y + (top - min.y));
+    let rect = Rect::from_min_max(Pos2::new(max.x - width, min.y), Pos2::new(max.x, min.y + height));
+    let outline = if field.error.is_some() { red } else { frame.theme.color(boxed.token) };
+    let stroke = egui::Stroke::new((style::outline() as f32 / 100.0 * zoom).max(1.0), outline);
+    let mut did = Did::Nothing;
+    egui::Area::new(egui::Id::unique("labcraft-field-in-its-box")).order(egui::Order::Foreground).fixed_pos(rect.min).constrain(false).show(
+        ctx,
+        |ui| {
+            // A number keeps its left side rounded, as the drawing rounds it.
+            let round = if boxed.rounded { (boxed.lead * zoom).clamp(0.0, 255.0) as u8 } else { 0 };
+            let corners = egui::CornerRadius { nw: round, sw: round, ne: 0, se: 0 };
+            ui.painter().rect(rect, corners, frame.theme.color("pill.fill"), stroke, egui::StrokeKind::Inside);
+            if boxed.bar > 0.0 {
+                ui.painter().rect_filled(
+                    Rect::from_min_size(rect.min, Vec2::new(boxed.bar * zoom, rect.height())),
+                    0.0,
+                    frame.theme.color(boxed.token),
+                );
+            }
+            ui.allocate_rect(rect, egui::Sense::hover());
+            let left = if boxed.right { rect.max.x - trail - text.x } else { rect.min.x + lead };
+            let place = Rect::from_min_size(Pos2::new(left, top), text + cursor);
+            ui.scope_builder(egui::UiBuilder::new().max_rect(place), |ui| {
+                // No height of a widget: the text edit is as high as its text, in the box.
+                ui.spacing_mut().interact_size = Vec2::ZERO;
+                did = text_edit(ui, field, |edit| {
+                    let size = text + cursor;
+                    edit.frame(egui::Frame::NONE).margin(egui::Margin::ZERO).font(font).text_color(ink).desired_width(size.x).min_size(size)
+                });
+            });
+            if let Some(error) = &field.error {
+                let under = Rect::from_min_size(Pos2::new(rect.min.x, rect.max.y + 2.0), Vec2::new(360.0, 16.0));
+                ui.scope_builder(egui::UiBuilder::new().max_rect(under), |ui| {
+                    ui.add(egui::Label::new(egui::RichText::new(error.as_str()).color(red).small()).wrap_mode(egui::TextWrapMode::Extend));
+                });
+            }
+        },
+    );
+    (did, rect)
+}
+
+/// The field in a popup over the canvas, its corner at `corner` on the screen: below the zoom where a constant is edited
+/// in its box, and for what has no box. What it did, and where it is.
+fn over_the_canvas(field: &mut Field, frame: &Frame, corner: Pos2) -> (Did, Rect) {
+    let red = frame.theme.color("mark.invalid");
+    let mut did = Did::Nothing;
+    let area = egui::Area::new(egui::Id::unique("labcraft-field-in-place")).order(egui::Order::Foreground).fixed_pos(corner).show(&frame.ctx, |ui| {
+        let mut popup = egui::Frame::popup(ui.style());
+        if field.error.is_some() {
+            popup = popup.stroke(egui::Stroke::new(1.5, red));
+        }
+        popup.show(ui, |ui| {
+            let longest = field.text.lines().map(|line| line.chars().count()).max().unwrap_or(0);
+            let width = (longest as f32 * 8.0 + 24.0).clamp(if field.offers.is_some() { 200.0 } else { 64.0 }, 360.0);
+            // The area keeps the size of the last field shown, which would hold this one to it.
+            ui.set_min_width(width);
+            did = text_edit(ui, field, |edit| edit.desired_width(width));
+            if let Some(error) = &field.error {
+                ui.label(egui::RichText::new(error.as_str()).color(red).small());
+            }
+            if let Some(offers) = &mut field.offers
+                && !field.pending
+                && offers.show(ui, &mut field.text)
+            {
+                field.refocus = true;
+            }
+        });
+    });
+    (did, area.response.rect)
 }
 
 /// The type of a terminal as the drawing writes it (`Mode`, `fn(f64) -> f64`), by its index in [`Drawing::types`]; empty

@@ -18,6 +18,7 @@ mod constants;
 mod events;
 mod gestures;
 mod hints;
+mod in_its_box;
 mod open;
 mod reframing;
 mod scrolling;
@@ -280,6 +281,7 @@ fn the_glide_eases_from_the_old_place() {
             opens: String::new(),
             literal: String::new(),
             constant: None,
+            in_box: None,
             opening: labcraft_diagram::Opening::Field,
             box_size: None,
             array: None,
@@ -2082,7 +2084,7 @@ fn a_pill_double_clicked_edits_its_own_input() {
     let nearest = |to: Pos2| *pills.iter().min_by(|a, b| a.right_center().distance(to).total_cmp(&b.right_center().distance(to))).unwrap();
     for to in ["sum.a", "sum.b"] {
         let pill = nearest(port(to));
-        let (kind, shown, _, _) = fields::input_under(&drawn, placed, pill.center(), Vec2::ZERO).unwrap();
+        let (kind, shown, _, _, _) = fields::input_under(&drawn, placed, pill.center(), Vec2::ZERO).unwrap();
         assert_eq!((kind, shown.as_str()), (FieldKind::Constant { to: to.to_owned(), held: true }, "2.0"));
     }
     // F2 on the node selected renames its value; Delete in focus takes the constant out; a field waiting for its answer

@@ -4375,7 +4375,7 @@ fn field_command(file: &str, kind: labcraft_editor::FieldKind, text: &str, accep
     match kind {
         FieldKind::Rename { value } => ("value.rename", json!({ "file": file, "value": value, "name": text })),
         FieldKind::Label { line } => ("node.set_label", json!({ "file": file, "line": line, "label": text })),
-        // An empty field clears the constant (notation 2.6).
+        // An empty field clears the constant (notation 2.6): a number, since a text emptied is the text `""` (#778).
         FieldKind::Constant { to, .. } if text.is_empty() => ("input.clear_constant", json!({ "file": file, "to": to })),
         // An element of an enlarged array too, and one added by its `+`, one step (notation 2.7, "Size").
         FieldKind::Constant { to, .. } | FieldKind::Element { to } => {
@@ -4391,8 +4391,8 @@ fn field_command(file: &str, kind: labcraft_editor::FieldKind, text: &str, accep
         }
         // The value of a named constant: its type is not judged (#380).
         FieldKind::NamedConstant { constant } => ("constant.set", json!({ "file": file, "constant": constant, "value": text })),
-        // The field shows the template between its quotes; a quote typed is one of the text (spec 14.1).
-        FieldKind::Template { node } => ("node.set_template", json!({ "file": file, "node": node, "template": quoted(text) })),
+        // The field gives the template quoted, a quote typed one of the text (spec 14.1, `labcraft_editor::quoted`).
+        FieldKind::Template { node } => ("node.set_template", json!({ "file": file, "node": node, "template": text })),
         // The parts of a structure (notation 2.6).
         FieldKind::AddArm { structure } => ("structure.add_arm", json!({ "file": file, "structure": structure, "patterns": text })),
         FieldKind::Patterns { structure, arm } => {
@@ -4464,26 +4464,6 @@ fn drawn_canvas_refused(ide: &mut Ide, function: &str) {
     if let Some(drawn) = ide.drawn.get_mut(function) {
         drawn.canvas.field_refused("this function has no file now: write it again once the project is read");
     }
-}
-
-/// A template typed in its field, as a string literal: a `"` that no `\\` escapes gets one.
-fn quoted(text: &str) -> String {
-    let mut literal = String::with_capacity(text.len() + 2);
-    literal.push('"');
-    let mut escaped = false;
-    for c in text.chars() {
-        if c == '"' && !escaped {
-            literal.push('\\');
-        }
-        escaped = c == '\\' && !escaped;
-        literal.push(c);
-    }
-    // A `\` at the end would escape the closing quote.
-    if escaped {
-        literal.push('\\');
-    }
-    literal.push('"');
-    literal
 }
 
 /// The editing commands whose results the window follows (`Ide::edits`).
@@ -6141,7 +6121,8 @@ mod field_tests {
         assert_eq!(clear, ("input.clear_constant", json!({ "file": "f.lcf", "to": "a.b" })));
         let named = field_command("f.lcf", FieldKind::NamedConstant { constant: "limit".to_owned() }, "250 V", false);
         assert_eq!(named, ("constant.set", json!({ "file": "f.lcf", "constant": "limit", "value": "250 V" })));
-        let template = field_command("f.lcf", FieldKind::Template { node: "text".to_owned() }, "{v} V", false);
+        // The editor gives the template quoted (#778).
+        let template = field_command("f.lcf", FieldKind::Template { node: "text".to_owned() }, "\"{v} V\"", false);
         assert_eq!(template, ("node.set_template", json!({ "file": "f.lcf", "node": "text", "template": "\"{v} V\"" })));
         // The parts of a structure (notation 2.6).
         let arm = field_command("f.lcf", FieldKind::AddArm { structure: "m".to_owned() }, "1, 3..=5", false);
@@ -6172,14 +6153,6 @@ mod field_tests {
         assert_eq!(add(true, "gain: f64 = 2"), json!({ "file": "f.lcf", "terminal": "input gain", "type": "f64", "default": "2" }));
         assert_eq!(add(false, "count : i64"), json!({ "file": "f.lcf", "terminal": "output count", "type": "i64" }));
         assert_eq!(add(true, "gain"), json!({ "file": "f.lcf", "terminal": "input gain" }));
-    }
-
-    #[test]
-    fn a_template_typed_is_quoted_as_a_literal() {
-        assert_eq!(quoted("{v} V"), "\"{v} V\"");
-        assert_eq!(quoted("say \"hi\""), "\"say \\\"hi\\\"\"");
-        assert_eq!(quoted("kept \\\" and \\n"), "\"kept \\\" and \\n\"");
-        assert_eq!(quoted("end \\"), "\"end \\\\\"");
     }
 }
 

@@ -59,7 +59,7 @@ mod wire_menu;
 pub(crate) mod wiring;
 
 pub use blockview::{BlockIntent, BlockView, MAX_ENLARGED, enlarged_zoom, swatch};
-pub use fields::FieldKind;
+pub use fields::{FieldKind, quoted};
 pub use fonts::{FAMILY, HACK, family, has_family, install_fonts};
 pub use frames::{InFrame, Seen};
 pub use framing::{NewStructure, paint_structure_mark};
@@ -2127,7 +2127,7 @@ impl Canvas {
                 if signature::default_is_cut(&default) {
                     input.intents.push(Intent::Say(signature::CUT_DEFAULT.to_owned()));
                 } else {
-                    self.edit_terminal(FieldKind::TerminalDefault { terminal }, default, at);
+                    self.edit_default(&frame.drawing, port, FieldKind::TerminalDefault { terminal }, default, at);
                 }
             }
             "remove" => input.intents.push(Intent::RemoveTerminal { terminal }),

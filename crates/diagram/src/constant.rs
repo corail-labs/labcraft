@@ -5,7 +5,7 @@
 use labcraft_types::text;
 
 use crate::graph::{Base, Family};
-use crate::shape::{Detail, Paint, Run, Shape, Token, token_of};
+use crate::shape::{Detail, InBox, Paint, Run, Shape, Token, token_of};
 use crate::size::{HOLE_TOKEN, Text, any_text, cells_in, compact_constant, compact_text, medium, small, wire_token};
 use crate::style;
 
@@ -150,6 +150,36 @@ pub fn lines_in(height: i64) -> usize {
     usize::try_from((height.max(NODE_HEIGHT) - above) / LINE).unwrap_or(0).clamp(1, MOST_LINES)
 }
 
+/// From the left edge of a number, or of a hole, to its text: its rounded side, as wide as half its height.
+fn round() -> i64 {
+    (style::constant_height() / 2).max(style::padding())
+}
+
+/// How a field edits `constant` in its box, of the family of what it feeds, `enlarged` or not (notation 2.7, "Editing in
+/// its box"): a text after its bar, a number after its rounded side, as [`ConstantBox::shapes`] draws them. None for a
+/// hole, whose box a field edits as it edits a dot, and for what a field does not edit in its box.
+pub fn in_box(constant: &Constant, family: Family, enlarged: bool) -> Option<InBox> {
+    let padding = style::padding();
+    let (lead, bar, lines, rounded) = match &constant.form {
+        Form::Text(_) => (BAR + padding, BAR, enlarged, false),
+        Form::Number { .. } => (round(), 0, false, true),
+        _ => return None,
+    };
+    Some(InBox { lead, trail: padding, bar, token: wire_token(family), lines, right: false, rounded })
+}
+
+/// How a field edits an element of an enlarged array of `family` in its line, the column of its places `places` wide
+/// (notation 2.7, "Size"), as `array_lines` draws it: its text after them, a number against the bracket on its right,
+/// as `first`, its first element, says; None when it is neither a text nor a number.
+pub fn element_in_box(places: i64, first: Option<&Constant>, family: Family) -> Option<InBox> {
+    let right = match first.map(|first| &first.form) {
+        Some(Form::Number { .. }) => true,
+        Some(Form::Text(_)) => false,
+        _ => return None,
+    };
+    Some(InBox { lead: places, trail: BRACKET + style::padding(), bar: 0, token: wire_token(family), lines: false, right, rounded: false })
+}
+
 /// The box of a constant, laid out: its size, then its shapes where it goes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ConstantBox {
@@ -213,7 +243,7 @@ impl ConstantBox {
     /// The box of `constant`, a number cut at `number` cells and what one picks in a list at `list`.
     fn cut(constant: &Constant, family: Family, (number, list): (u64, u64)) -> ConstantBox {
         let height = style::constant_height();
-        let round = (height / 2).max(style::padding());
+        let round = round();
         let token = if constant.is_hole() { HOLE_TOKEN } else { wire_token(family) };
         let cut = |max: u64| Text::new(&constant.text, max, medium());
         let (width, shown) = match &constant.form {

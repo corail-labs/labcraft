@@ -775,6 +775,9 @@ pub struct Port {
     /// input of the function: what the pointer asks. None without one.
     #[cfg_attr(feature = "serde", serde(default))]
     pub constant: Option<Area>,
+    /// How a field edits that constant in its box; None for a hole, and for what a field does not edit there.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub in_box: Option<InBox>,
     /// What a double-click on that constant does, by its shape; without one, on its dot, its hole or its empty terminal, by
     /// its type: the list of the values of an enumeration, an error, a function or a boolean, else [`Opening::Field`].
     #[cfg_attr(feature = "serde", serde(default))]
@@ -869,6 +872,10 @@ pub struct ArrayBox {
     pub plus: Area,
     /// The type of an element as the language writes it, for the list of its values; empty when `check` does not know it.
     pub element_ty: String,
+    /// How a field edits an element in its line, its text after the column of the places; None for an element that is
+    /// neither a text nor a number.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub in_box: Option<InBox>,
     /// In the window, when its elements do not all hold: its lines, which go up and down in its box; `elements` then
     /// has every element of them, each at its place as if the box showed them all from its top. None otherwise, and
     /// always in an export, whose box ends in a last line `…`.
@@ -984,6 +991,24 @@ impl ArrayScroll {
             offset
         }
     }
+}
+
+/// How a field edits a constant in its box (notation 2.7, "Editing in its box"), in hundredths: from its left edge to
+/// where its text starts, and from where its text ends to its right edge; the bar on the left of a text, 0 for another;
+/// the ink of its outline and of that bar; whether its text is on lines, enlarged (2.7, "Size"); and whether it stands
+/// against the right edge, as a number in an enlarged array, else after the lead; and whether its left side is rounded,
+/// as that of a number, as wide as the lead.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct InBox {
+    pub lead: i64,
+    pub trail: i64,
+    pub bar: i64,
+    #[cfg_attr(feature = "serde", serde(with = "crate::shape::serial::token"))]
+    pub token: Token,
+    pub lines: bool,
+    pub right: bool,
+    pub rounded: bool,
 }
 
 /// An element shown of an enlarged array.
@@ -1327,6 +1352,9 @@ pub struct Placed {
     /// For a named constant, where its value is drawn, its whole box (notation 2.7). None for another node.
     #[cfg_attr(feature = "serde", serde(default))]
     pub constant: Option<Area>,
+    /// How a field edits that value in its box; None for another node, and for what a field does not edit there.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub in_box: Option<InBox>,
     /// What a double-click on that box does, by its shape; [`Opening::Field`] for another node.
     #[cfg_attr(feature = "serde", serde(default))]
     pub opening: Opening,

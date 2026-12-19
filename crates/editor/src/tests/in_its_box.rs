@@ -1,0 +1,160 @@
+//! A constant edited in its box (#778; notation 2.7, "Editing in its box"). What is expected is worked out by hand: a
+//! text shows what is between its quotes, escapes kept, and the field writes the quotes back, a `"` typed escaped and a
+//! line break written `\n`; the box of a text starts its text after its bar, 3.5, and the padding, 4 (2.7), and that of
+//! a number after half its height, 6; both end with the padding.
+
+use super::*;
+use crate::fields::{self, Field, FieldKind, broken, quoted};
+
+const SPLIT: &str = "labcraft 1\n\nuse core\nuse string\n\nfn main(x: string, v: f64) -> (p: [string], y: f64) {\n    \
+                     p = string.split(x, \",\")\n    y = core.mul(v, 2.0)\n}\n";
+
+/// The field that a double-click on the box of the input `name` opens, as the canvas makes it.
+fn field_on(drawing: &Drawing, name: &str) -> Field {
+    let port = drawing.ports.iter().find(|port| port.name == name && port.input).unwrap_or_else(|| panic!("no input {name}"));
+    let (x, y, width, height) = port.constant.unwrap_or_else(|| panic!("no box on {name}"));
+    let centre = Pos2::new((x + width / 2) as f32, (y + height / 2) as f32) / 100.0;
+    let (kind, literal, at, _, boxed) = fields::input_under(drawing, port.placed.unwrap(), centre, Vec2::ZERO).unwrap();
+    let ty = port.ty.and_then(|ty| drawing.types.get(ty)).cloned().unwrap_or_default();
+    Field::constant(kind, &literal, &ty, at, port.placed, boxed)
+}
+
+/// The stroke of the closed shape in `pill.fill` whose corner is that of `area`, read from the drawing by itself.
+fn stroke_at(drawing: &Drawing, area: Rect) -> Option<&'static str> {
+    let corner = |x: i64, y: i64| (Pos2::new(x as f32, y as f32) / 100.0 - area.min).length() < 0.5;
+    drawing.groups.iter().flat_map(|group| &group.shapes).find_map(|shape| match shape {
+        labcraft_diagram::Shape::Rect { x, y, paint, .. } if paint.fill_token() == Some("pill.fill") && corner(*x, *y) => paint.stroke_token(),
+        labcraft_diagram::Shape::Poly { points, paint, closed: true } if paint.fill_token() == Some("pill.fill") => {
+            let x = points.iter().map(|point| point.0).min()?;
+            let y = points.iter().map(|point| point.1).min()?;
+            corner(x, y).then(|| paint.stroke_token()).flatten()
+        }
+        _ => None,
+    })
+}
+
+#[test]
+fn a_text_typed_is_written_with_its_quotes() {
+    assert_eq!(quoted("{v} V"), "\"{v} V\"");
+    assert_eq!(quoted("say \"hi\""), "\"say \\\"hi\\\"\"");
+    assert_eq!(quoted("kept \\\" and \\n"), "\"kept \\\" and \\n\"");
+    assert_eq!(quoted("end \\"), "\"end \\\\\"");
+    assert_eq!(quoted(""), "\"\"");
+    // A line break typed in a field of several lines, and a `\` just before one, which is of the text.
+    assert_eq!(quoted("a\nb"), "\"a\\nb\"");
+    assert_eq!(quoted("a\r\nb"), "\"a\\r\\nb\"");
+    assert_eq!(quoted("end \\\nnext"), "\"end \\\\\\nnext\"");
+}
+
+#[test]
+fn a_field_of_several_lines_shows_each_line_break_as_a_line() {
+    assert_eq!(broken("a\\nb"), "a\nb");
+    // An escaped `\` then an `n` is no line break; another escape stays as written.
+    assert_eq!(broken("a\\\\nb"), "a\\\\nb");
+    assert_eq!(broken("tab\\t \\\" end\\"), "tab\\t \\\" end\\");
+    for inner in ["a\\nb", "a\\\\nb", "say \\\"x\\\"\\n", "end \\\\"] {
+        assert_eq!(quoted(&broken(inner)), format!("\"{inner}\""), "{inner}");
+    }
+}
+
+/// Rule 2 of #778: the text `","` opens as `,`, in its box, which starts its text after its bar; the number `2.0` opens as
+/// it is written, its text after half the height of its box.
+#[test]
+fn a_text_opens_without_its_quotes_in_its_box() {
+    let drawn = drawing(SPLIT, &ViewState::default());
+    let text = field_on(&drawn, "p.separator");
+    assert_eq!((&text.kind, text.text.as_str()), (&FieldKind::Constant { to: "p.separator".to_owned(), held: true }, ","));
+    assert!(text.quotes && !text.lines());
+    let boxed = text.boxed.expect("a box to edit in");
+    let port = drawn.ports.iter().find(|port| port.name == "p.separator").unwrap();
+    assert_eq!(Some(boxed.area), port.constant.map(fields::units));
+    assert_eq!((boxed.bar, boxed.lead, boxed.trail), (3.5, 7.5, 4.0));
+    assert_eq!(Some(boxed.token), stroke_at(&drawn, boxed.area));
+    let number = field_on(&drawn, "y.b");
+    assert_eq!(number.text, "2.0");
+    assert!(!number.quotes && !number.lines());
+    let boxed = number.boxed.expect("a box to edit in");
+    assert_eq!((boxed.bar, boxed.lead, boxed.trail, boxed.right, boxed.rounded), (0.0, 6.0, 4.0, false, true));
+    assert_eq!(Some(boxed.token), stroke_at(&drawn, boxed.area));
+}
+
+/// Rule 4 of #778: a named text in a box of two lines opens with its line break as a line.
+#[test]
+fn an_enlarged_text_opens_on_several_lines() {
+    let text = "labcraft 1\n\nfn main() -> (t: string) {\n    greeting = \"hello\\nworld\"\n    t = greeting\n}\n\nlayout {\n    \
+                node greeting at (40, 40) size (80, 32)\n}\n";
+    let drawn = drawing(text, &ViewState::default());
+    let node = drawn.placed.iter().find(|node| node.name == "greeting").unwrap();
+    let area = fields::units(node.constant.unwrap());
+    let field = Field::constant(
+        FieldKind::NamedConstant { constant: "greeting".to_owned() },
+        &node.literal,
+        "string",
+        area.min,
+        None,
+        Some(fields::boxed(area, node.in_box)),
+    );
+    assert!(field.quotes && field.lines());
+    assert_eq!(field.text, "hello\nworld");
+    assert_eq!(quoted(&field.text), "\"hello\\nworld\"");
+}
+
+/// What has no constant yet: a hole is edited in its box, a text when its type is one; a dot in a box of one line, as
+/// wide as two are high (12), its right edge 8 left of the centre of its terminal.
+#[test]
+fn a_hole_and_a_dot_open_a_box_where_the_constant_will_be() {
+    let text = "labcraft 1\n\nuse core\nuse errors\n\nfn main(x: f64) -> (y: f64, b: error) {\n    y = core.add(x, ?)\n    \
+                b = errors.make(io.timeout)\n}\n";
+    let drawn = drawing(text, &ViewState::default());
+    let hole = field_on(&drawn, "y.b");
+    assert_eq!(hole.text, "");
+    assert!(!hole.quotes);
+    let boxed = hole.boxed.expect("the box of the hole");
+    assert_eq!((boxed.lead, boxed.trail, boxed.token), (4.0, 4.0, "ink.muted"));
+    // The dot of the default `""` of `message`.
+    let port = drawn.ports.iter().find(|port| port.name == "b.message" && port.input).unwrap();
+    let centre = Pos2::new(port.x as f32, port.y as f32) / 100.0;
+    let (kind, literal, at, _, boxed) = fields::input_under(&drawn, port.placed.unwrap(), centre, Vec2::ZERO).unwrap();
+    let dot = Field::constant(kind, &literal, "string", at, port.placed, boxed);
+    assert!(dot.quotes);
+    assert_eq!(dot.text, "");
+    let area = dot.boxed.expect("a box at the dot").area;
+    assert_eq!((area.max.x, area.width(), area.height(), area.center().y), (centre.x - 8.0, 24.0, 12.0, centre.y));
+}
+
+/// An element of an enlarged array is edited on its line, its value after the column of the places, which is smaller
+/// and muted (notation 2.7, "Size"); a number stands against the bracket on the right, where the drawing puts its text.
+#[test]
+fn an_element_is_edited_after_the_column_of_the_places() {
+    let text =
+        "labcraft 1\n\nfn main() -> (z: [f64]) {\n    k = [1.0, 2.0, 3.0]\n    z = k\n}\n\nlayout {\n    node k at (40, 40) size (80, 64)\n}\n";
+    let drawn = drawing(text, &ViewState::default());
+    let array = drawn.placed.iter().find(|node| node.name == "k").and_then(|node| node.array.clone()).unwrap();
+    let line = fields::units(array.elements[1].area);
+    let boxed = fields::boxed(line, array.in_box);
+    assert!(line.min.x + boxed.lead >= fields::units(array.places).max.x, "{boxed:?} after {:?}", array.places);
+    // The text `2.0` as the drawing writes it: it ends where the field ends its text.
+    let drawn_end = drawn.groups.iter().flat_map(|group| &group.shapes).find_map(|shape| match shape {
+        labcraft_diagram::Shape::Text { x, y, width, runs, .. }
+            if runs.iter().map(|run| run.text.as_str()).collect::<String>() == "2.0" && line.contains(Pos2::new(*x as f32, *y as f32) / 100.0) =>
+        {
+            Some((x + width) as f32 / 100.0)
+        }
+        _ => None,
+    });
+    assert!(boxed.right);
+    assert!(drawn_end.is_some_and(|end| (end - (line.max.x - boxed.trail)).abs() < 0.01), "{drawn_end:?} {line:?} {boxed:?}");
+}
+
+/// What the drawing lays out no box for keeps the field over it: an array on an input. The template of a
+/// `string.format` is a text even when it is a hole, which has no type to say so.
+#[test]
+fn an_array_opens_over_its_box_and_a_template_is_a_text() {
+    let text = "labcraft 1\n\nuse string\n\nfn main() -> (t: string) {\n    t = string.join([\"a\", \"b\"])\n}\n";
+    let drawn = drawing(text, &ViewState::default());
+    let array = field_on(&drawn, "t.parts");
+    assert_eq!(array.text, "[\"a\", \"b\"]");
+    assert!(!array.quotes && array.boxed.is_none());
+    let template = Field::constant(FieldKind::Template { node: "f".to_owned() }, "", "", Pos2::ZERO, None, None);
+    assert!(template.quotes);
+}

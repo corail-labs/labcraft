@@ -63,8 +63,8 @@ pub use route::{on_segment, prefix_to, simplify, through_points};
 pub use routing::Routing;
 pub use shape::{
     Area, ArmOf, ArrayBox, ArrayScroll, BEAD, BodyDrawn, BranchOf, CHEVRON_STROKE, COARSE_NODE, CategoryBox, Colour, Corner, Detail, Drawing,
-    ElementBox, ElementInput, FieldOf, Ground, Group, Hint, Holds, Home, IconDrawing, IconDrawn, IconItem, IconShape, Mark, Nameable, OpenPoints,
-    Opening, Paint, Pattern, Placed, Port, Run, Shape, Tab, TabKind, TerminalsOf, Token, WireOf, WireStyle, beads, chevrons, corners,
+    ElementBox, ElementInput, FieldOf, Ground, Group, Hint, Holds, Home, IconDrawing, IconDrawn, IconItem, IconShape, InBox, Mark, Nameable,
+    OpenPoints, Opening, Paint, Pattern, Placed, Port, Run, Shape, Tab, TabKind, TerminalsOf, Token, WireOf, WireStyle, beads, chevrons, corners,
 };
 pub use shift::shift_between;
 pub use surrounding::{FIRST_EVENT, Head, Surrounding, previewed, short_of, surrounding};
@@ -655,6 +655,10 @@ fn shapes(
                 _ => String::new(),
             },
             constant: sized.value.map(|(x, y, width, height)| (at.x + x, at.y + y, width, height)),
+            in_box: match &node.kind {
+                Kind::Constant { value, enlarged, .. } => constant::in_box(value, family_of(node), enlarged.is_some()),
+                _ => None,
+            },
             opening: match &node.kind {
                 Kind::Constant { value, .. } => value.form.opening(),
                 _ => Opening::Field,
@@ -682,7 +686,8 @@ fn shapes(
                     // As wide as the place of the last element shown, as its lines draw it.
                     let places = (area.0, area.1, constant::places_width(elements.len()), height);
                     let scroll = scrolls.then_some(ArrayScroll { area, rows });
-                    Some(ArrayBox { elements, count: *count, places, plus, element_ty: element_ty.clone(), scroll })
+                    let in_box = constant::element_in_box(places.2, first.first(), family_of(node));
+                    Some(ArrayBox { elements, count: *count, places, plus, element_ty: element_ty.clone(), in_box, scroll })
                 }
                 _ => {
                     // No name, which no command could scroll by: the lines that its box holds (never in practice).
@@ -727,8 +732,7 @@ fn shapes(
         if let Kind::Constant { name, value, literal: Some(_), unnamed: true, enlarged: None, .. } = &node.kind
             && !ordered.contains(name.as_str())
         {
-            let family = node.outputs.first().map_or(graph::Family { base: Base::Unknown, dimensions: 0 }, |output| output.family);
-            let boxed = constant::ConstantBox::of(value, family);
+            let boxed = constant::ConstantBox::of(value, family_of(node));
             homes.push((drawing.placed.len() - 1, (boxed.width, boxed.height)));
         }
         let half = style::terminal() / 2;
@@ -1680,6 +1684,11 @@ fn hint_text(terminal: &graph::Terminal) -> String {
         text.push_str(&labcraft_types::cut_text(default));
     }
     text
+}
+
+/// The family of the value of a node, that of its first output: for a named constant, the ink of its box.
+fn family_of(node: &graph::Node<'_>) -> graph::Family {
+    node.outputs.first().map_or(graph::Family { base: Base::Unknown, dimensions: 0 }, |output| output.family)
 }
 
 /// A tooltip around a terminal at (`x`, `y`): at least 8 across, so that a small terminal is easy to reach.

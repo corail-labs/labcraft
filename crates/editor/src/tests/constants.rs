@@ -435,8 +435,9 @@ fn enter_on_an_input_in_focus_asks_for_its_values() {
     assert_eq!((to.as_str(), held, ty.as_str(), current.as_str()), ("y.b", true, "bool", "true"));
 }
 
-/// The field in place is as wide as its text, 8 for a character and 24 more, whatever the field before it was: the one of
-/// `1.0` first, 64 wide, then a text of 34 characters.
+/// Rule 3 of #778: in its box at 100 %, the field is as wide as its text, its right edge where the box ends: the box of
+/// `1.0` as it is drawn; a text of 32 characters whole, at least 7.5 + 32 cells + 4, a cell of Hack 1233/2048 of its
+/// size, 10. Under 10 points, at 50 %, the field over the box is as wide as its text, 8 for a character and 24 more.
 #[test]
 fn a_field_is_as_wide_as_its_text() {
     let long = "\"CONFIGURE:VOLTAGE:DC 10, 0.00001\"";
@@ -445,19 +446,28 @@ fn a_field_is_as_wide_as_its_text() {
     );
     let drawn = drawing(&text, &ViewState::default());
     let (ctx, mut canvas) = canvas_of(&drawn);
-    let id = egui::Id::unique("labcraft-field-in-place");
-    let mut width = |to: &str, time: f64| {
-        double_click(&ctx, &mut canvas, pill_of(&drawn, to).center(), time);
+    let field = |canvas: &mut Canvas, to: &str, time: f64, id: &str| {
+        let pill = pill_of(&drawn, to);
+        let pill = Rect::from_min_max(canvas.screen_of(pill.min), canvas.screen_of(pill.max));
+        double_click(&ctx, canvas, pill.center(), time);
         for step in 1..4 {
-            frame_shown(&ctx, &mut canvas, time + 0.3 + f64::from(step) * 0.1, Vec::new(), &Shown::default());
+            frame_shown(&ctx, canvas, time + 0.3 + f64::from(step) * 0.1, Vec::new(), &Shown::default());
         }
-        let width = ctx.memory(|memory| memory.area_rect(id)).map(|area| area.width()).unwrap();
+        let area = ctx.memory(|memory| memory.area_rect(egui::Id::unique(id))).unwrap();
         canvas.close_field();
-        width
+        (area, pill)
     };
-    assert!(width("y.b", 0.1) < 100.0);
-    let wide = width("line.parts.0", 2.0);
-    assert!(wide >= long.chars().count() as f32 * 8.0 + 24.0, "{wide}");
+    let inside = "labcraft-field-in-its-box";
+    let (one, pill) = field(&mut canvas, "y.b", 0.1, inside);
+    assert!((one.max.x - pill.max.x).abs() < 0.5 && (one.width() - pill.width()).abs() < 0.5, "{one:?} over {pill:?}");
+    let (whole, pill) = field(&mut canvas, "line.parts.0", 2.0, inside);
+    let inner = long.chars().count() as f32 - 2.0;
+    assert!((whole.max.x - pill.max.x).abs() < 0.5, "{whole:?} over {pill:?}");
+    assert!(whole.width() >= 7.5 + inner * 10.0 * 1233.0 / 2048.0 + 4.0 - 0.5, "{whole:?}");
+    canvas.set_viewport(0.5, Vec2::ZERO);
+    frame_with(&ctx, &mut canvas, 4.0, Vec::new());
+    let (over, _) = field(&mut canvas, "line.parts.0", 5.0, "labcraft-field-in-place");
+    assert!(over.width() >= inner * 8.0 + 24.0, "{over:?}");
 }
 
 /// Notation 2.6: a click on the box of an inline constant gives its terminal the focus, what Delete clears, and selects
