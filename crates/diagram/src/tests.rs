@@ -5649,6 +5649,28 @@ fn a_hole_is_a_dashed_pill() {
     assert_eq!(lines.count(), 5);
 }
 
+/// Notation 2.5: a required input that the call leaves out is drawn as the hole that the text writes, `?`, since it is the
+/// same state for the one who draws; a field of a template that nothing gives too. An input with a default keeps its dot.
+#[test]
+fn a_required_input_left_out_is_drawn_as_a_hole() {
+    use crate::Holds;
+    let g = "labcraft 1\n\nuse core\n\nfn g(a: f64, b: f64 = 2.0) -> (y: f64) {\n    y = core.add(a, b)\n}\n";
+    let main = "labcraft 1\n\nuse core\nuse string\n\nfn main(x: f64) -> (y: f64) {\n    s = core.add()\n    p = core.mul(x, ?)\n    q = g()\n    t = string.format(\"{v}\")\n    y = x\n}\n";
+    let (checked, names) = checked(&[("g.lcf", g), ("main.lcf", main)]);
+    let Drawn::Drawing(drawing) = draw(&checked, index_of(&checked, "main.lcf"), &names, &ViewState::default(), &DiagramLimits::default()) else {
+        panic!()
+    };
+    let port = |name: &str| drawing.ports.iter().find(|port| port.input && port.name == name).unwrap_or_else(|| panic!("no input {name}"));
+    for (name, holds) in [("s.a", Holds::Missing), ("s.b", Holds::Missing), ("p.b", Holds::Hole), ("q.a", Holds::Missing), ("t.v", Holds::Missing)] {
+        assert_eq!(port(name).holds, holds, "{name}");
+        assert!(port(name).constant.is_some(), "{name} has its box");
+    }
+    assert_eq!((&port("q.b").holds, port("q.b").constant), (&Holds::Default("2.0".to_owned()), None));
+    let shapes = drawing.loose.iter().chain(drawing.groups.iter().flat_map(|group| &group.shapes));
+    let dashed = shapes.filter(|shape| matches!(shape, Shape::Rect { paint, .. } if paint.dashed && paint.stroke_token() == Some("mark.invalid")));
+    assert_eq!(dashed.count(), 5);
+}
+
 /// Scenario 6 of acceptance-0.8.0.md: a structure that gives nothing has no terminal on its right edge, and no `_`; one
 /// whose value is dropped (`_ = match … { … yield v }`) keeps its hollow one.
 #[test]

@@ -144,7 +144,11 @@ pub(crate) fn stays_under(
     shown: &dyn Fn(usize) -> bool,
 ) -> Option<&'static str> {
     let template = drawing.ports.iter().any(|port| {
-        !port.never.is_empty() && port.placed.is_some() && visible(port.within) && port.constant.is_some_and(|area| units(area).contains(unit))
+        !port.never.is_empty()
+            && matches!(port.holds, Holds::Constant(_))
+            && port.placed.is_some()
+            && visible(port.within)
+            && port.constant.is_some_and(|area| units(area).contains(unit))
     });
     let category = || {
         drawing

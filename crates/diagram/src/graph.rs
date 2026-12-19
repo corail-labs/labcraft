@@ -227,6 +227,18 @@ impl Terminal {
     pub fn is_hole(&self) -> bool {
         self.constant.as_deref().is_some_and(Constant::is_hole)
     }
+
+    /// Makes it a required input that the call leaves out: drawn as a hole (notation 2.5), which the file does not write,
+    /// so that it has no literal.
+    fn leave_out(&mut self) {
+        self.constant = Some(Box::new(Constant::hole()));
+        self.literal = None;
+    }
+
+    /// Whether the call leaves it out although it is required (`LC2101`), rather than writing `?`.
+    pub fn is_left_out(&self) -> bool {
+        self.is_hole() && self.literal.is_none()
+    }
 }
 
 impl StructureKind {
@@ -836,7 +848,8 @@ impl<'a> Builder<'a> {
                     terminal.place = Some(0);
                     inputs.push(terminal);
                 }
-                _ => self.unwired(callee, position, &mut inputs),
+                Some(param) => inputs.push(self.of_param(param)),
+                None => {}
             }
         }
         let outputs = callee
@@ -1995,18 +2008,24 @@ impl<'a> Builder<'a> {
     }
 
     /// The terminal of a field of a template that no argument gives yet: of no type until a value reaches it, and it takes
-    /// any (spec 5.4).
+    /// any (spec 5.4). A hole, as a required input that the call leaves out.
     fn field(&self, name: String) -> Terminal {
         let mut terminal = self.terminal(name, TyId::ERROR, None, false);
         terminal.expects = Expects::Any;
+        terminal.leave_out();
         terminal
     }
 
     /// A parameter that no argument wires: a terminal of its type, or of the family of its table for a primitive; a
-    /// variadic parameter given no value has none, since it has the inputs that the call gives (notation 3.2).
+    /// variadic parameter given no value has none, since it has the inputs that the call gives (notation 3.2). A required
+    /// one is drawn as a hole (notation 2.5).
     fn unwired(&self, callee: &Callee<'_>, position: usize, inputs: &mut Vec<Terminal>) {
         let Some(param) = callee.params.get(position).filter(|param| !param.variadic) else { return };
-        inputs.push(self.of_param(param));
+        let mut terminal = self.of_param(param);
+        if terminal.default.is_none() {
+            terminal.leave_out();
+        }
+        inputs.push(terminal);
     }
 
     /// The terminal of a parameter that no argument wires: of its type, or of the family of its table for a primitive.

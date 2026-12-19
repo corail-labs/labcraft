@@ -775,7 +775,8 @@ pub struct Port {
     /// input of the function: what the pointer asks. None without one.
     #[cfg_attr(feature = "serde", serde(default))]
     pub constant: Option<Area>,
-    /// What a double-click on that constant does, by its shape; [`Opening::Field`] without one.
+    /// What a double-click on that constant does, by its shape; without one, on its dot, its hole or its empty terminal, by
+    /// its type: the list of the values of an enumeration, an error, a function or a boolean, else [`Opening::Field`].
     #[cfg_attr(feature = "serde", serde(default))]
     pub opening: Opening,
     /// Whether that constant is a text or an array, which its corner enlarges (notation 2.7, "Size"); false otherwise.

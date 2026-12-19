@@ -93,6 +93,7 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
                 Holds::Wire
             } else {
                 match (&terminal.constant, &terminal.default) {
+                    (Some(_), _) if terminal.is_left_out() => Holds::Missing,
                     (Some(_), _) if terminal.is_hole() => Holds::Hole,
                     (Some(constant), _) => Holds::Constant(constant.text.clone()),
                     (None, Some(default)) => Holds::Default(default.clone()),
@@ -103,6 +104,7 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
             let (mut meets, mut bound) = (false, None);
             // The type of an input of a type variable is that of the input that settles it, as a refusal writes it.
             let mut ty_text = &terminal.ty_text;
+            let mut settled_family = terminal.family;
             let (key, family) = match terminal.expects {
                 graph::Expects::Type => (Some(Key::Id(terminal.ty)), String::new()),
                 graph::Expects::Fixed(ty) => (fixed(ty).map(Key::Fixed), String::new()),
@@ -118,7 +120,7 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
                     match settled {
                         Some(other) => {
                             (meets, bound) = (true, of_variable);
-                            ty_text = &other.ty_text;
+                            (ty_text, settled_family) = (&other.ty_text, other.family);
                             (Some(Key::Id(other.ty)), String::new())
                         }
                         // A variable that only numbers can be: `Number` or `Integer`, not `Bits`, which holds `bool` too.
@@ -158,7 +160,7 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
                 bound,
                 literal: terminal.literal.clone().unwrap_or_default(),
                 constant: at.constants.get(input).copied().flatten(),
-                opening: terminal.constant.as_ref().map(|constant| constant.form.opening()).unwrap_or_default(),
+                opening: opening(terminal, settled_family),
                 enlarges: terminal.constant.as_ref().is_some_and(|constant| constant.form.enlarges()),
                 holds,
                 value,
@@ -384,7 +386,7 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
                     bound: None,
                     literal: terminal.terminal.literal.clone().unwrap_or_default(),
                     constant,
-                    opening: terminal.terminal.constant.as_ref().map(|constant| constant.form.opening()).unwrap_or_default(),
+                    opening: opening(&terminal.terminal, terminal.terminal.family),
                     enlarges: false,
                     holds,
                     value,
@@ -528,6 +530,19 @@ fn fixed(ty: PrimitiveTy) -> Option<Ty> {
         PrimitiveTy::Error => Ty::ErrorValue,
         _ => return None,
     })
+}
+
+/// What edits the constant of a terminal (notation 2.7): by the shape of the one it holds; without one (a wire, a default, a
+/// hole, nothing), by its type, of `family`, the list of its values when they are picked and never typed, a boolean among
+/// them, which has nothing to change yet.
+fn opening(terminal: &graph::Terminal, family: graph::Family) -> crate::Opening {
+    match (&terminal.constant, family) {
+        (Some(constant), _) if !constant.is_hole() => constant.form.opening(),
+        (_, graph::Family { base: graph::Base::Enum | graph::Base::Error | graph::Base::Function | graph::Base::Bool, dimensions: 0 }) => {
+            crate::Opening::List
+        }
+        _ => crate::Opening::Field,
+    }
 }
 
 /// A family as the judgement compares it; empty for one that a type variable or an error leaves unknown.

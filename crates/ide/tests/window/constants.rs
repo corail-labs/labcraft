@@ -321,6 +321,30 @@ fn the_plus_of_an_array_that_scrolls_shows_the_new_element() {
     assert_eq!(text_of(&harness, path()), added.replace("40.5]", "9.25]"));
 }
 
+/// Notation 2.7: an input of an enumeration that holds nothing yet, a hole, opens the list of its values by a double-click,
+/// with nothing to type: the row `Mode.Slow` clicked is written.
+#[test]
+fn a_hole_of_an_enumeration_is_filled_from_the_list() {
+    let main = MAIN.replace("(y: bool, b: error) {", "(y: bool, b: error, m: Mode) {\n    m = pick(?)");
+    let pick = "labcraft 1\n\nfn pick(mode: Mode) -> (y: Mode) {\n    y = mode\n}\n";
+    let mode = "labcraft 1\n\ntype Mode = enum { Fast, Slow }\n";
+    let mut harness = harness_with(fake_with(&[(path(), &main), ("/p/pick.lcf", pick), ("/p/Mode.lct", mode)]), Prefs::default());
+    harness.state().host.send("view.show_function", json!({ "function": "main" })).take().unwrap().unwrap();
+    steps(&mut harness, 6);
+    let hole =
+        area(&harness, |drawing| drawing.ports.iter().find(|port| port.name == "m.mode" && port.input).and_then(|port| port.constant).unwrap());
+    double_click(&mut harness, hole);
+    shot(&mut harness, "constants-enum-list");
+    let row = harness
+        .query_all_by(|node| node.role() == egui::accesskit::Role::Button && node.label().is_some_and(|label| label == "Mode.Slow"))
+        .map(|node| node.rect().center())
+        .next()
+        .expect("the row `Mode.Slow` in the list of `Mode`");
+    click_at(&mut harness, row, Modifiers::NONE);
+    steps(&mut harness, 4);
+    assert!(body(&harness).contains("    m = pick(Mode.Slow)\n"), "{}", body(&harness));
+}
+
 /// Notation 2.7, "Size": a double-click on the column of the places of an enlarged array, on its left, opens the field of
 /// the whole array, its forty elements, which a value typed replaces (`constant.set`), one step (decision of the owner,
 /// 2026-12-17). The column: the bracket and the padding, 8, then `39`, 10.84, then 8; 4 in, on the place.

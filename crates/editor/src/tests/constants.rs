@@ -55,10 +55,6 @@ fn the_field_of_an_input_opens_on_what_it_holds() {
     // The field opens where the pill is.
     let (.., at, _) = fields::input_field(&drawn, index_of(&drawn, "a.b")).unwrap();
     assert_eq!(at, pill_of(&drawn, "a.b").min);
-    let mut canvas = Canvas::new();
-    canvas.set_drawing(drawn.clone(), false);
-    assert!(canvas.edit_input(index_of(&drawn, "a.a")));
-    assert_eq!(canvas.field.as_ref().map(|field| (field.kind.clone(), field.text.clone())), field("a.a"));
 }
 
 /// Enter on an input in focus that holds a constant opens its field; on a wired one it selects the wire instead.
@@ -333,7 +329,7 @@ fn a_double_click_on_a_box_with_an_arrow_asks_for_its_values() {
         let intents = double_click(&ctx, &mut canvas, at, 0.1);
         assert!(canvas.field.is_none());
         intents.into_iter().find_map(|intent| match intent {
-            Intent::PickConstant { kind, ty, category, current } => Some((kind, ty, category, current)),
+            Intent::PickConstant { kind, ty, category, current, at: None } => Some((kind, ty, category, current)),
             _ => None,
         })
     };
@@ -343,6 +339,125 @@ fn a_double_click_on_a_box_with_an_arrow_asks_for_its_values() {
     let category = drawn.placed.iter().find(|node| node.name == "b").and_then(|node| node.category.clone()).unwrap();
     assert_eq!((category.text.as_str(), category.to.as_str()), ("io.timeout", "b.category"));
     assert_eq!(asked(fields::units(category.area).center()), Some((constant("b.category"), String::new(), true, "io.timeout".to_owned())));
+}
+
+/// A call whose inputs take what is picked and never typed, none of them written: `mode` left to its default
+/// `Mode.Slow`, `on` to `true`, `err` to `none`, `gear` a hole; `low` is a number left to its default.
+const PICKED: [(&str, &str); 3] = [
+    ("main.lcf", "labcraft 1\n\nfn main() -> (m: Mode) {\n    m = pick(?)\n}\n"),
+    (
+        "pick.lcf",
+        "labcraft 1\n\nfn pick(gear: Mode, mode: Mode = Mode.Slow, on: bool = true, low: f64 = 2.0, err: error = none) -> (y: Mode) {\n    y = mode\n}\n",
+    ),
+    ("Mode.lct", "labcraft 1\n\ntype Mode = enum { Fast, Slow }\n"),
+];
+
+/// Notation 2.7: what is picked in a list is never typed, also where no box says it yet. A double-click on the dot of a
+/// default or on a hole asks for the list of the values of its type, with the default as the value it has; a boolean too,
+/// whose dot does not say what would change. A number keeps its field.
+#[test]
+fn a_dot_or_a_hole_asks_for_the_values_of_its_type() {
+    let drawn = drawing_of(&PICKED, &ViewState::default());
+    let constant = |to: &str| FieldKind::Constant { to: to.to_owned(), held: false };
+    let asked = |to: &str| {
+        let (ctx, mut canvas) = canvas_of(&drawn);
+        let intents = double_click(&ctx, &mut canvas, port_of(&drawn, to, true), 0.1);
+        let picked = intents.into_iter().find_map(|intent| match intent {
+            Intent::PickConstant { kind, ty, category: false, current, at: None } => Some((kind, ty, current)),
+            _ => None,
+        });
+        (picked, canvas.field.map(|field| (field.kind, field.text)))
+    };
+    for (to, ty, current) in [("m.gear", "Mode", ""), ("m.mode", "Mode", "Mode.Slow"), ("m.on", "bool", "true"), ("m.err", "error", "none")] {
+        assert_eq!(asked(to), (Some((constant(to), ty.to_owned(), current.to_owned())), None), "{to}");
+    }
+    // The hole by the middle of its box too, the `?` that one sees, away from its terminal.
+    let hole = drawn.ports.get(index_of(&drawn, "m.gear")).and_then(|port| port.constant).map(fields::units).unwrap();
+    assert!(hole.center().distance(port_of(&drawn, "m.gear", true)) > 8.0);
+    let (ctx, mut canvas) = canvas_of(&drawn);
+    let intents = double_click(&ctx, &mut canvas, hole.center(), 0.1);
+    assert!(intents.iter().any(|intent| matches!(intent, Intent::PickConstant { kind, .. } if *kind == constant("m.gear"))), "{intents:?}");
+    assert_eq!(asked("m.low"), (None, Some((constant("m.low"), "2.0".to_owned()))));
+}
+
+/// Notation 2.7: an input of a primitive that takes any type takes that of the input wired beside it (spec 3.5), so its
+/// list: `core.eq` beside a `Mode`, the input left out, and `core.and` beside a boolean, a hole written. Beside a number,
+/// the field.
+#[test]
+fn an_input_settled_by_another_asks_for_the_values_of_its_type() {
+    let source =
+        "labcraft 1\n\nuse core\n\nfn main(m: Mode, c: bool, x: f64) -> () {\n    e = core.eq(m)\n    a = core.and(c, ?)\n    g = core.eq(x)\n}\n";
+    let drawn = drawing_of(&[("main.lcf", source), PICKED[2]], &ViewState::default());
+    let asked = |to: &str| {
+        let (ctx, mut canvas) = canvas_of(&drawn);
+        let intents = double_click(&ctx, &mut canvas, port_of(&drawn, to, true), 0.1);
+        let ty = intents.into_iter().find_map(|intent| match intent {
+            Intent::PickConstant { ty, .. } => Some(ty),
+            _ => None,
+        });
+        (ty, canvas.field.is_some())
+    };
+    assert_eq!(asked("e.b"), (Some("Mode".to_owned()), false));
+    assert_eq!(asked("a.b"), (Some("bool".to_owned()), false));
+    assert_eq!(asked("g.b"), (None, true));
+}
+
+/// Notation 2.6 and 2.7: Enter on an input in focus opens what the double-click does, the list for what is picked, under the
+/// input and not at the pointer; on a boolean that is written, its list, since Enter does not say that it changes it.
+#[test]
+fn enter_on_an_input_in_focus_asks_for_its_values() {
+    let drawn = drawing_of(&PICKED, &ViewState::default());
+    let (ctx, mut canvas) = canvas_of(&drawn);
+    let mode = index_of(&drawn, "m.mode");
+    canvas.port_focus = Some(mode);
+    ctx.memory_mut(|memory| memory.request_focus(egui::Id::NULL));
+    let shown = Shown::default();
+    let enter = || vec![key(egui::Key::Enter, egui::Modifiers::NONE)];
+    let asked = |intents: Vec<Intent>| {
+        intents.into_iter().find_map(|intent| match intent {
+            Intent::PickConstant { kind: FieldKind::Constant { to, held }, ty, current, at: Some(at), .. } => Some((to, held, ty, current, at)),
+            _ => None,
+        })
+    };
+    click(&ctx, &mut canvas, centre_of(&drawn, "m"), 0.1);
+    canvas.port_focus = Some(mode);
+    let (to, held, ty, current, at) = asked(frame_shown(&ctx, &mut canvas, 0.5, enter(), &shown).2).unwrap();
+    assert_eq!((to.as_str(), held, ty.as_str(), current.as_str()), ("m.mode", false, "Mode", "Mode.Slow"));
+    assert!(at.distance(port_of(&drawn, "m.mode", true)) < 40.0, "{at:?}");
+    assert!(canvas.field.is_none());
+    // `and` of two booleans, the second written: a double-click changes it, Enter lists its values.
+    let text = "labcraft 1\n\nuse core\n\nfn main(x: bool) -> (y: bool) {\n    y = core.and(x, true)\n}\n";
+    let drawn = drawing(text, &ViewState::default());
+    let (ctx, mut canvas) = canvas_of(&drawn);
+    click(&ctx, &mut canvas, centre_of(&drawn, "y"), 0.1);
+    canvas.port_focus = Some(index_of(&drawn, "y.b"));
+    let (to, held, ty, current, _) = asked(frame_shown(&ctx, &mut canvas, 0.5, enter(), &shown).2).unwrap();
+    assert_eq!((to.as_str(), held, ty.as_str(), current.as_str()), ("y.b", true, "bool", "true"));
+}
+
+/// The field in place is as wide as its text, 8 for a character and 24 more, whatever the field before it was: the one of
+/// `1.0` first, 64 wide, then a text of 34 characters.
+#[test]
+fn a_field_is_as_wide_as_its_text() {
+    let long = "\"CONFIGURE:VOLTAGE:DC 10, 0.00001\"";
+    let text = format!(
+        "labcraft 1\n\nuse core\nuse string\n\nfn main(x: f64) -> (y: f64, line: string) {{\n    y = core.add(x, 1.0)\n    line = string.concat({long}, \"A\")\n}}\n"
+    );
+    let drawn = drawing(&text, &ViewState::default());
+    let (ctx, mut canvas) = canvas_of(&drawn);
+    let id = egui::Id::unique("labcraft-field-in-place");
+    let mut width = |to: &str, time: f64| {
+        double_click(&ctx, &mut canvas, pill_of(&drawn, to).center(), time);
+        for step in 1..4 {
+            frame_shown(&ctx, &mut canvas, time + 0.3 + f64::from(step) * 0.1, Vec::new(), &Shown::default());
+        }
+        let width = ctx.memory(|memory| memory.area_rect(id)).map(|area| area.width()).unwrap();
+        canvas.close_field();
+        width
+    };
+    assert!(width("y.b", 0.1) < 100.0);
+    let wide = width("line.parts.0", 2.0);
+    assert!(wide >= long.chars().count() as f32 * 8.0 + 24.0, "{wide}");
 }
 
 /// Notation 2.6: a click on the box of an inline constant gives its terminal the focus, what Delete clears, and selects
@@ -540,7 +655,7 @@ fn an_element_does_what_its_shape_says() {
     let (_, intents) = click_with(&ctx, &mut canvas, Pos2::new(area.min.x + 5.0, area.max.y + 7.0), 0.1, egui::Modifiers::NONE, &Shown::default());
     assert!(canvas.field.is_none());
     let kind = FieldKind::AddElement { array: "k".to_owned(), place: 2 };
-    let added = Intent::PickConstant { kind, ty: "bool".to_owned(), category: false, current: String::new() };
+    let added = Intent::PickConstant { kind, ty: "bool".to_owned(), category: false, current: String::new(), at: None };
     assert!(intents.contains(&added), "{intents:?}");
     let drawn = Arc::new(drawing(ARRAY, &ViewState::default()));
     let area = drawn.placed.iter().find(|node| node.name == "k").and_then(|node| node.constant).map(fields::units).unwrap();

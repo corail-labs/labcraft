@@ -244,10 +244,11 @@ pub enum Intent {
     /// A constant written without a field (notation 2.7): a boolean changed by a double-click, a value picked in the list
     /// of its values. The host sends what [`Intent::Field`] sends for `kind`, and says a refusal.
     Write { kind: FieldKind, text: String },
-    /// A double-click on a constant whose box has an arrow (notation 2.7): the host opens, at the pointer, the list of the
+    /// A double-click on a constant whose box has an arrow, or on an input that takes such a constant, "Constant…" and
+    /// Enter on it (notation 2.7): the host opens, at `at` of the screen or else at the pointer, the list of the
     /// values of the type `ty`, as the drawing writes it (`Mode`, `error`, `fn(f64) -> f64`), or of the error categories
     /// when `category`; `current` is what it holds. What is picked is written as [`Intent::Write`] writes it.
-    PickConstant { kind: FieldKind, ty: String, category: bool, current: String },
+    PickConstant { kind: FieldKind, ty: String, category: bool, current: String, at: Option<Pos2> },
     /// "Add arm…" of an `events`, or the `+` after its tabs (notation 2.7): the host opens under `beside`, or over it, the list
     /// of what its new arm can wait on, and sends `structure.add_arm` with the one chosen; "Type it…" is [`Canvas::type_arm`].
     ListArms { structure: String, offers: Vec<sources::Offer>, beside: Rect },
@@ -1716,11 +1717,10 @@ impl Canvas {
             let at = frame.ctx.input(|input| input.pointer.interact_pos()).map(unit_of);
             self.context_at = at;
             let port = at.and_then(|at| port_at(&frame.drawing, at, (6.0 / self.viewport.zoom).max(5.0), &visible));
-            // The pill of an inline constant stands for its input, and an input of a node, outside its box, for its node
-            // (notation 2.6, "Constant…").
-            // Not while nodes glide, where the pills are drawn away from their place in the drawing.
-            let pill =
-                at.filter(|_| frame.offsets.is_none()).and_then(|at| fields::pill_under(&frame.drawing, at, &visible).map(|found| (found, at)));
+            // The pill of an inline constant, or a hole, stands for its input, and an input of a node, outside its box,
+            // for its node (notation 2.6, "Constant…"). Not while nodes glide, where the pills are drawn away from
+            // their place in the drawing.
+            let pill = at.filter(|_| frame.offsets.is_none()).and_then(|at| fields::box_under(&frame.drawing, at, &visible).map(|found| (found, at)));
             let inside = pill.filter(|((_, capsule), at)| capsule.contains(*at)).map(|((port, _), _)| port);
             let target = inside.or(port).or(pill.map(|((port, _), _)| port));
             // An output of a node stands for its node too, for "Take a field ▸".
@@ -2011,7 +2011,7 @@ impl Canvas {
             self.context = None;
         }
         if let Some(port) = constant {
-            self.edit_input(port);
+            self.edit_input(frame, port, &mut input.intents);
             self.context = None;
         }
         if let Some(to) = clear {
@@ -3014,7 +3014,7 @@ impl Canvas {
         let drawing = &drawing;
         let visible = |within: Option<usize>| frame.visible(within);
         let asked = input.intents.len();
-        self.keys_of_focus(ui, input, drawing, &visible);
+        self.keys_of_focus(ui, frame, input, &visible);
         // The canvas scrolls to keep the focus in view (notation 2.6).
         if input.intents.len() > asked
             && let Some(Intent::Select(selection)) = input.intents.last()
@@ -3029,8 +3029,9 @@ impl Canvas {
     }
 
     /// The keys of the focus, each a selection asked for.
-    fn keys_of_focus(&mut self, ui: &mut Ui, input: &mut Input, drawing: &Drawing, visible: &dyn Fn(Option<usize>) -> bool) {
-        if self.wiring_keys(ui, input, drawing, visible) || self.port_keys(ui, input, drawing) {
+    fn keys_of_focus(&mut self, ui: &mut Ui, frame: &Frame, input: &mut Input, visible: &dyn Fn(Option<usize>) -> bool) {
+        let drawing = &frame.drawing;
+        if self.wiring_keys(ui, input, drawing, visible) || self.port_keys(ui, frame, input) {
             return;
         }
         // Exactly these modifiers: Alt or Shift with an arrow is a key of the host (Alt+Left, notation 2.6).
@@ -3211,7 +3212,8 @@ impl Canvas {
 
     /// The keys of a terminal in focus (notation 2.6): Up and Down along its side, Left and Right to the other side,
     /// Enter on a wired one selects its wire, Escape goes back to its node. Whether a key was used.
-    fn port_keys(&mut self, ui: &mut Ui, input: &mut Input, drawing: &Drawing) -> bool {
+    fn port_keys(&mut self, ui: &mut Ui, frame: &Frame, input: &mut Input) -> bool {
+        let drawing = &frame.drawing;
         let Some(focus) = self.port_focus else { return false };
         let Some(port) = drawing.ports.get(focus) else {
             self.port_focus = None;
@@ -3243,7 +3245,7 @@ impl Canvas {
                     input.intents.push(Intent::Select(self.index.name(drawing, &found)));
                 }
                 // A constant, a default, a hole or nothing: the field of the input (notation 2.6).
-                _ if self.edit_input(focus) => self.port_focus = None,
+                _ if self.edit_input(frame, focus, &mut input.intents) => self.port_focus = None,
                 // A field waits for its answer: it keeps the keys.
                 _ if self.field_open() => {}
                 _ if fields::takes_constant(drawing, port) && matches!(port.holds, labcraft_diagram::Holds::Constant(_)) => {

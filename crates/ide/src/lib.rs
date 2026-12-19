@@ -5777,14 +5777,14 @@ impl Content<'_> {
                         self.ide.send_edit(self.host, view, function, id, params);
                     }
                 }
-                // The list of the values of a constant (notation 2.7), at the pointer.
-                Intent::PickConstant { kind, ty, category, current } => {
+                // The list of the values of a constant (notation 2.7), by its input or at the pointer.
+                Intent::PickConstant { kind, ty, category, current, at } => {
                     if let Some(file) = file_of(view, function) {
                         let library = structures::library_of(&file);
                         let callables = &self.ide.callables;
                         let values = picks::values(&callables.catalog, &callables.categories, &ty, category, &library);
                         let canvas = self.ide.canvas_focus.as_ref().filter(|(focused, _)| focused == function).map(|(_, id)| *id);
-                        let at = self.ide.pointer.or_else(|| self.ide.canvas_rect.map(|rect| rect.center())).unwrap_or_default();
+                        let at = at.or(self.ide.pointer).or_else(|| self.ide.canvas_rect.map(|rect| rect.center())).unwrap_or_default();
                         self.ide.picks = Some(picks::PickList::new((function.to_owned(), file), kind, values, current, at, canvas));
                     }
                 }

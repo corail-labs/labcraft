@@ -48,13 +48,18 @@ fn a_double_click_on_an_input_that_holds_nothing_opens_an_empty_field() {
     let drawn = drawing(MISSING, &ViewState::default());
     let port = drawn.ports.iter().find(|port| port.name == "a.b" && port.input).expect("the input a.b");
     assert_eq!(port.holds, labcraft_diagram::Holds::Missing);
-    let (ctx, mut canvas) = canvas_of(&drawn);
-    let intents = double_click(&ctx, &mut canvas, port_of(&drawn, "a.b", true), 0.1);
-    assert!(intents.iter().all(|intent| !matches!(intent, Intent::Field { .. })), "{intents:?}");
-    assert_eq!(
-        canvas.field.as_ref().map(|field| (field.kind.clone(), field.text.clone())),
-        Some((FieldKind::Constant { to: "a.b".to_owned(), held: false }, String::new()))
-    );
+    // On its terminal, then on the `?` drawn left of it (2.5).
+    let hole = port.constant.map(fields::units).expect("its hole").center();
+    for at in [port_of(&drawn, "a.b", true), hole] {
+        let (ctx, mut canvas) = canvas_of(&drawn);
+        let intents = double_click(&ctx, &mut canvas, at, 0.1);
+        assert!(intents.iter().all(|intent| !matches!(intent, Intent::Field { .. })), "{intents:?}");
+        assert_eq!(
+            canvas.field.as_ref().map(|field| (field.kind.clone(), field.text.clone())),
+            Some((FieldKind::Constant { to: "a.b".to_owned(), held: false }, String::new())),
+            "{at:?}"
+        );
+    }
 }
 
 /// The pill of `k = 2.5` opens a field for its value, `2.5` as the file writes it, which `constant.set` writes; its name
