@@ -61,7 +61,7 @@ fn soak_bench(
                 h3 = notifier.send(quit, true, err: e)
                 yield (true, h3)
             }
-            quit(stopping) => yield (stopping, e)
+            quit(asked_to_stop) => yield (asked_to_stop, e)
         }
         next e = h1
         until halt
@@ -84,6 +84,7 @@ fn soak_bench(
         amps = core.with_unit(raw, [A])
         e9 = queue.enqueue(measures, amps, err: e8)
         e10 = time.wait(period, err: e9)
+        asked_to_stop = notifier.latest(quit, after: e10)
         failed = core.ne(e10, none)
         // A failed measure is not shown: the panel keeps the last good one, not the 0 of the failed query.
         good = handle e8 {
@@ -91,11 +92,10 @@ fn soak_bench(
             _ => yield last
         }
         drawn = ui.set(trend, good)
+        halt = core.or(asked_to_stop, failed)
         high = core.gt(good, limit)
         lit = ui.set(over_limit, high)
         shown = ui.set(current, good)
-        stopping = notifier.latest(quit, after: e10)
-        halt = core.or(stopping, failed)
         next e = e10
         next last = amps
         next n = core.add(n, 1)

@@ -330,8 +330,8 @@ fn view_select_takes_every_name_that_the_drawings_of_the_examples_give() {
         // three `s` of the arms of `station` among them (commands.md 9.2).
         assert!(counted.0 > 50 && counted.1 > 50 && counted.2 > 20, "{counted:?}");
         assert!(lines >= 3, "{lines} nodes named by their line");
-        // The notifier of the arm of the HMI of `soak_bench/`, `quit(stopping)`: `h.source.quit` (9.2), the `events` named by
-        // its line, 55, since `halt` names a node of another loop too.
+        // The notifier of the arm of the HMI of `soak_bench/`, `quit(asked_to_stop)`: `h.source.quit` (9.2), the
+        // `events` named by its line, 55, since `halt` names a node of another loop too.
         ok(session, "view.open", json!({ "folder": "soak_bench" }));
         ok(session, "view.show_function", json!({ "function": "soak_bench" }));
         let Some(drawing) = session.view().main.drawing.clone() else { panic!("soak_bench is not drawn") };
