@@ -643,7 +643,7 @@ impl Wiring {
             .iter()
             .enumerate()
             .filter(|(index, port)| visible(port.within) && Some(*index) != start)
-            .map(|(index, port)| (index, centre(port).distance(at)))
+            .map(|(index, port)| (index, distance(port, at)))
             .filter(|(index, distance)| *distance <= reach && self.verdicts.get(*index).is_some_and(Option::is_some))
             .min_by(|a, b| a.1.total_cmp(&b.1))
             .map(|(index, _)| index);
@@ -921,6 +921,13 @@ pub(crate) fn passage_marks(through: &[&str]) -> String {
 /// The centre of a port, in units.
 pub(crate) fn centre(port: &Port) -> Pos2 {
     Pos2::new(port.x as f32, port.y as f32) / 100.0
+}
+
+/// How far `at` is from the terminal `port`: from its centre, or none on the `?` of a hole, which stands for it, so that a
+/// wire starts and ends there (notation 2.6, #741).
+pub(crate) fn distance(port: &Port, at: Pos2) -> f32 {
+    let hole = port.constant.filter(|_| port.input && matches!(port.holds, Holds::Hole | Holds::Missing));
+    if hole.is_some_and(|area| crate::fields::units(area).contains(at)) { 0.0 } else { centre(port).distance(at) }
 }
 
 /// The end of a wire into `input` as `wire.disconnect` names it (commands.md 9.2): `node.input`, or an output of the

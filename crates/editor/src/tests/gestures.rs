@@ -393,3 +393,39 @@ fn a_wire_led_inside_a_loop_stays_that_of_its_carry() {
     canvas.set_drawing(drawing(&text("n", ""), &ViewState::default()), false);
     assert_eq!(from(&canvas), None);
 }
+
+/// The `?` of a hole stands for its terminal: a wire starts from it and ends on it, by a drag and by clicks, for an output
+/// of an arm as for an input of a node (notation 2.6, #741). Its double-click still opens the field of the constant.
+#[test]
+fn the_mark_of_a_hole_takes_a_wire() {
+    let text = "labcraft 1\n\nuse core\n\nfn main(x: f64, on: bool) -> (y: f64) {\n    a = core.abs(x)\n    b = core.add(x, ?)\n    y = match on {\n        true => yield b\n        false => yield ?\n    }\n}\n";
+    let drawn = drawing(text, &ViewState::default());
+    let source = port_of(&drawn, "a", false);
+    for (reader, arm) in [("b.b", ""), ("y", "false")] {
+        let hole = drawn.ports.iter().find(|port| port.input && port.name == reader && port.arm == arm && port.placed.is_some()).unwrap();
+        let terminal = Pos2::new(hole.x as f32, hole.y as f32) / 100.0;
+        let area = hole.constant.map(fields::units).expect("its `?`");
+        let mark = Pos2::new(area.min.x + 2.0, area.center().y);
+        assert!(mark.distance(terminal) > wiring::SNAP, "{reader}: the far side of its `?` is out of the reach of its terminal");
+        for (what, from, to) in [("from it", mark, source), ("to it", source, mark)] {
+            let wired = |intents: &[Intent]| {
+                intents.iter().any(|intent| {
+                    matches!(intent, Intent::Wire { from, to, arm: of, .. } if from == "a" && to == reader && of.as_deref().unwrap_or_default() == arm)
+                })
+            };
+            let (ctx, mut canvas) = canvas_of(&drawn);
+            let intents = drag_with(&ctx, &mut canvas, (from, to), 0.2, &Shown::default());
+            assert!(wired(&intents), "{reader}, {what}, by a drag: {intents:?}");
+            let (ctx, mut canvas) = canvas_of(&drawn);
+            click_with(&ctx, &mut canvas, from, 0.2, egui::Modifiers::NONE, &Shown::default());
+            let intents = click_with(&ctx, &mut canvas, to, 1.0, egui::Modifiers::NONE, &Shown::default()).1;
+            assert!(wired(&intents), "{reader}, {what}, by clicks: {intents:?}");
+        }
+    }
+    let hole = drawn.ports.iter().find(|port| port.name == "b.b").and_then(|port| port.constant).map(fields::units).unwrap();
+    let (ctx, mut canvas) = canvas_of(&drawn);
+    double_click(&ctx, &mut canvas, hole.center(), 0.2);
+    let kind = canvas.field.as_ref().map(|field| field.kind.clone());
+    assert_eq!(kind, Some(FieldKind::Constant { to: "b.b".to_owned(), held: false }));
+    assert!(canvas.wiring.is_none());
+}

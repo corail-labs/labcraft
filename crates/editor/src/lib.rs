@@ -4411,7 +4411,7 @@ fn port_at(drawing: &Drawing, at: Pos2, reach: f32, visible: &dyn Fn(Option<usiz
         .iter()
         .enumerate()
         .filter(|(_, port)| !port.name.is_empty() && visible(port.within))
-        .map(|(index, port)| (index, wiring::centre(port).distance(at)))
+        .map(|(index, port)| (index, wiring::distance(port, at)))
         .filter(|(_, distance)| *distance <= reach)
         .min_by(|a, b| a.1.total_cmp(&b.1))
         .map(|(index, _)| index)
